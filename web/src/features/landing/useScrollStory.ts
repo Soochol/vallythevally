@@ -20,6 +20,7 @@ export function useScrollStory(
     const pin = section?.parentElement;
     if (!enabled || !scroller || !section || !pin) return;
     const slides = Array.from(section.querySelectorAll<HTMLElement>(".landing-slide"));
+    const annotationGroups = Array.from(section.querySelectorAll<HTMLElement>(".landing-annotations-group"));
     const stepCount = slides.length || STEP_COUNT;
     let frame = 0;
     const apply = () => {
@@ -34,6 +35,8 @@ export function useScrollStory(
         const opacity = slideOpacity(progress, index, stepCount);
         slide.style.setProperty("--slide-opacity", opacity.toFixed(3));
         slide.toggleAttribute("data-on", opacity > VISIBLE_OPACITY_THRESHOLD);
+        const group = annotationGroups[index];
+        if (group) group.style.setProperty("--notes-opacity", (opacity * opacity).toFixed(3));
       });
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(apply); };
@@ -49,6 +52,9 @@ export function useScrollStory(
       slides.forEach((slide) => {
         slide.style.removeProperty("--slide-opacity");
         slide.removeAttribute("data-on");
+      });
+      annotationGroups.forEach((group) => {
+        group.style.removeProperty("--notes-opacity");
       });
     };
   }, [container, story, enabled]);

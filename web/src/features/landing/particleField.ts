@@ -1,11 +1,37 @@
-import { HOLD_RATIO, STEP_COUNT } from "./scrollProgress";
+import {
+  buildBacktestForm,
+  buildCandleForm,
+  buildNoiseForm,
+  buildOrderBookForm,
+  buildReviewForm,
+  buildSimilarPatternForm,
+  buildTreemapForm,
+  buildWordmarkForm,
+} from "./particleForms";
+import {
+  clamp,
+  clamp01,
+  createRng,
+  type DiagramAnnotation,
+  type FormSlotWriter,
+  type HeroAnchor,
+  NON_DEPTH_ROW,
+  type ParticleFieldOptions,
+  type StageRect,
+  type TimelineSpan,
+} from "./particleTypes";
+import { HOLD_RATIO, replayClockAtProgress, replayHoldProgress, STEP_COUNT } from "./scrollProgress";
+import { SLIDES } from "./slides";
+
+export { createRng };
+export type { DiagramAnnotation, HeroAnchor, ParticleFieldOptions, StageRect, TimelineSpan };
 
 export const ALPHAS = [0.26, 0.52, 0.9] as const;
-export const FORM_GAIN = [0.85, 1, 1, 1, 0.8] as const;
-export const FORM_SIZE = [1, 1, 1, 1.9, 1] as const;
-export const MIN_PARTICLES = 700;
-export const MAX_PARTICLES = 2600;
-export const PARTICLE_AREA_PX = 520;
+export const FORM_SIZE = [1, 1, 1, 1.9, 1, 1, 1, 1.1] as const;
+export const FORM_GAIN = [0.85, 1, 1, 1, 1, 1, 1, 1] as const;
+export const MIN_PARTICLES = 1500;
+export const MAX_PARTICLES = 5200;
+export const PARTICLE_AREA_PX = 300;
 export const MIN_STILL_PARTICLES = 500;
 export const MAX_STILL_PARTICLES = 1400;
 export const STILL_AREA_PX = 110;
@@ -15,30 +41,15 @@ export const SPRING_STIFFNESS = 0.07;
 export const SPRING_DAMPING = 0.78;
 export const POINTER_RADIUS = 120;
 export const POINTER_PUSH = 5;
-export const MAX_PARTICLE_DELAY = 0.4;
+export const TRANSITION_SWEEP = 0.9;
+export const HERO_SPRING_STIFFNESS = 0.09;
+export const HERO_SPRING_DAMPING = 0.74;
+export const HERO_TRAIL_MAX = 44;
 export const NARROW_BREAKPOINT = 900;
 export const BUCKET_COUNT = 9;
-export const REPLAY_CLOCK_BASE_MS = 37447316;
-export const REPLAY_CLOCK_INTERVAL_MS = 66;
 
 const POINTER_RADIUS_SQ = POINTER_RADIUS * POINTER_RADIUS;
-const MIDPOINT_ROW = 255;
-
-export interface StageRect {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
-
-export interface ParticleFieldOptions {
-  readonly width: number;
-  readonly height: number;
-  readonly stage: StageRect;
-  readonly count: number;
-  readonly compact: boolean;
-  readonly spanFullWidth: boolean;
-}
+const INTRO_DURATION_MS = 1500;
 
 export interface ParticleFieldData {
   readonly count: number;
@@ -48,16 +59,39 @@ export interface ParticleFieldData {
   readonly ys: readonly Float32Array[];
   readonly colors: readonly Uint8Array[];
   readonly alphas: readonly Uint8Array[];
+  readonly orders: readonly Float32Array[];
+  readonly heroes: readonly HeroAnchor[];
+  readonly annotations: readonly (readonly DiagramAnnotation[])[];
+  readonly live: Uint8Array;
+  readonly liveOpenY: number;
+  readonly rows: number;
   readonly rowOf: Uint8Array;
   readonly depthDx: Float32Array;
   readonly depthCx: number;
-  readonly rows: number;
-  readonly delay: Float32Array;
+  readonly timeline: TimelineSpan;
   readonly phase: Float32Array;
   readonly size: Float32Array;
+  readonly sign: Float32Array;
+}
+
+export interface StaticFormData {
+  readonly count: number;
+  readonly xs: Float32Array;
+  readonly ys: Float32Array;
+  readonly colors: Uint8Array;
+  readonly alphas: Uint8Array;
+  readonly size: Float32Array;
+  readonly hero: HeroAnchor;
+  readonly sizeScale: number;
+  readonly rows: number;
+  readonly rowOf: Uint8Array | null;
+  readonly depthDx: Float32Array | null;
+  readonly depthCx: number;
+  readonly timeline: TimelineSpan | null;
 }
 
 export interface TransitionState {
+  readonly scene: number;
   readonly from: number;
   readonly to: number;
   readonly move: number;
@@ -72,6 +106,18 @@ export interface PointerState {
   readonly y: number;
 }
 
+export interface HeroDrawState {
+  readonly x: number;
+  readonly y: number;
+  readonly vx: number;
+  readonly vy: number;
+  readonly size: number;
+  readonly round: number;
+  readonly trail: readonly number[];
+  readonly settled: number;
+  readonly arriveMs: number;
+}
+
 export interface ParticleSimulation {
   readonly px: Float32Array;
   readonly py: Float32Array;
@@ -79,60 +125,23 @@ export interface ParticleSimulation {
   readonly vy: Float32Array;
   readonly bucket: Uint8Array;
   readonly rowGain: Float32Array;
-}
-
-interface SyntheticCandle {
-  readonly open: number;
-  readonly close: number;
-  readonly high: number;
-  readonly low: number;
-  readonly volume: number;
-}
-
-interface TreemapTile {
-  readonly x: number;
-  readonly y: number;
-  readonly w: number;
-  readonly h: number;
-}
-
-type TreemapDot = readonly [number, number, number, number];
-
-function clamp(value: number, min: number, max: number): number {
-  return value < min ? min : value > max ? max : value;
-}
-
-function clamp01(value: number): number {
-  return clamp(value, 0, 1);
-}
-
-function snap(value: number): number {
-  return Math.round(value / 3) * 3;
+  introActive: boolean;
+  introProgress: number;
+  heroX: number;
+  heroY: number;
+  heroVx: number;
+  heroVy: number;
+  readonly heroTrail: number[];
+  heroArriveMs: number;
+  heroLastSettled: number;
+  heroSize: number;
+  heroRound: number;
+  heroActiveScene: number;
+  heroTagOpacity: number;
 }
 
 export function smoothstep(value: number): number {
   return value * value * (3 - 2 * value);
-}
-
-export function formatReplayClock(elapsedSeconds: number): string {
-  const safeElapsed = Number.isFinite(elapsedSeconds) && elapsedSeconds > 0 ? elapsedSeconds : 0;
-  const totalMs = Math.floor(REPLAY_CLOCK_BASE_MS + safeElapsed * 1000);
-  const hours = Math.floor(totalMs / 3600000) % 24;
-  const minutes = Math.floor(totalMs / 60000) % 60;
-  const seconds = Math.floor(totalMs / 1000) % 60;
-  const millis = totalMs % 1000;
-  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}.${String(millis).padStart(3, "0")}`;
-}
-
-export function createRng(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let value = state;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 export function particleCount(width: number, height: number): number {
@@ -151,282 +160,202 @@ export function stageRect(width: number, height: number): StageRect {
   return { x: width * 0.55, y: height * 0.19, w: width * 0.45 - gutter, h: height * 0.58 };
 }
 
-function splitTiles(x: number, y: number, w: number, h: number, weights: readonly number[], out: TreemapTile[]): void {
-  if (weights.length <= 1) {
-    out.push({ x, y, w, h });
-    return;
+function createSlotWriter(
+  options: ParticleFieldOptions,
+  xs: Float32Array,
+  ys: Float32Array,
+  colors: Uint8Array,
+  alphas: Uint8Array,
+  orders: Float32Array,
+  onHero: (anchor: HeroAnchor) => void,
+  annotations: DiagramAnnotation[],
+): FormSlotWriter {
+  const { width, height, stage, count, compact } = options;
+  return {
+    width,
+    height,
+    stage,
+    count,
+    compact,
+    put: (index, x, y, color, alpha, order) => {
+      xs[index] = clamp(x, 0, width);
+      ys[index] = clamp(y, 0, height);
+      colors[index] = color;
+      alphas[index] = alpha;
+      orders[index] = clamp01(order);
+    },
+    setHero: onHero,
+    addAnnotation: (annotation) => {
+      annotations.push(annotation);
+    },
+  };
+}
+
+function buildParticleAttributes(count: number): {
+  readonly phase: Float32Array;
+  readonly size: Float32Array;
+  readonly sign: Float32Array;
+} {
+  const attrRand = createRng(101);
+  const phase = new Float32Array(count);
+  const size = new Float32Array(count);
+  const sign = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    phase[i] = attrRand() * 6.283;
+    size[i] = 1.6 + Math.floor(attrRand() * 3) * 0.5;
+    sign[i] = (attrRand() < 0.5 ? -1 : 1) * (0.5 + attrRand() * 0.5);
   }
-  const total = weights.reduce((sum, value) => sum + value, 0);
-  let acc = 0;
-  let cut = 0;
-  while (cut < weights.length - 1 && acc + weights[cut]! <= total / 2) {
-    acc += weights[cut]!;
-    cut += 1;
+  return { phase, size, sign };
+}
+
+export function buildSingleForm(formIndex: number, options: ParticleFieldOptions): StaticFormData {
+  const form = clamp(formIndex, 0, STEP_COUNT - 1);
+  const { width, height, stage, count } = options;
+  const xs = new Float32Array(count);
+  const ys = new Float32Array(count);
+  const colors = new Uint8Array(count);
+  const alphas = new Uint8Array(count);
+  const orders = new Float32Array(count);
+  let hero: HeroAnchor = {
+    x: clamp(stage.x + stage.w / 2, 0, width),
+    y: clamp(stage.y + stage.h / 2, 0, height),
+    size: 7,
+    round: 0,
+  };
+  const annotations: DiagramAnnotation[] = [];
+  const writer = createSlotWriter(options, xs, ys, colors, alphas, orders, (anchor) => {
+    hero = anchor;
+  }, annotations);
+
+  let rows = 0;
+  let rowOf: Uint8Array | null = null;
+  let depthDx: Float32Array | null = null;
+  let depthCx = 0;
+  let timeline: TimelineSpan | null = null;
+
+  switch (form) {
+    case 0:
+      buildNoiseForm(writer);
+      break;
+    case 1:
+      buildCandleForm(writer);
+      break;
+    case 2: {
+      const extras = buildOrderBookForm(writer);
+      rows = extras.rows;
+      rowOf = extras.rowOf;
+      depthDx = extras.depthDx;
+      depthCx = extras.depthCx;
+      timeline = extras.timeline;
+      break;
+    }
+    case 3:
+      buildTreemapForm(writer);
+      break;
+    case 4:
+      buildSimilarPatternForm(writer);
+      break;
+    case 5:
+      buildBacktestForm(writer);
+      break;
+    case 6:
+      buildReviewForm(writer);
+      break;
+    default:
+      buildWordmarkForm(writer);
+      break;
   }
-  if (cut === 0) {
-    acc = weights[0]!;
-    cut = 1;
-  }
-  const ratio = acc / total;
-  if (w >= h) {
-    splitTiles(x, y, w * ratio, h, weights.slice(0, cut), out);
-    splitTiles(x + w * ratio, y, w * (1 - ratio), h, weights.slice(cut), out);
-  } else {
-    splitTiles(x, y, w, h * ratio, weights.slice(0, cut), out);
-    splitTiles(x, y + h * ratio, w, h * (1 - ratio), weights.slice(cut), out);
-  }
+
+  const { size } = buildParticleAttributes(count);
+  return {
+    count,
+    xs,
+    ys,
+    colors,
+    alphas,
+    size,
+    hero,
+    sizeScale: FORM_SIZE[form] ?? 1,
+    rows,
+    rowOf,
+    depthDx,
+    depthCx,
+    timeline,
+  };
 }
 
 export function buildParticleField(options: ParticleFieldOptions): ParticleFieldData {
-  const { width, height, stage, count, compact, spanFullWidth } = options;
+  const { width, height, stage, count } = options;
   const xs: Float32Array[] = [];
   const ys: Float32Array[] = [];
   const colors: Uint8Array[] = [];
   const alphas: Uint8Array[] = [];
+  const orders: Float32Array[] = [];
+  const heroes: HeroAnchor[] = [];
+  const annotations: DiagramAnnotation[][] = [];
+
   for (let form = 0; form < STEP_COUNT; form++) {
     xs.push(new Float32Array(count));
     ys.push(new Float32Array(count));
     colors.push(new Uint8Array(count));
     alphas.push(new Uint8Array(count));
-  }
-
-  const x0Form = xs[0]!;
-  const y0Form = ys[0]!;
-  const c0Form = colors[0]!;
-  const a0Form = alphas[0]!;
-  {
-    const rand = createRng(11);
-    for (let i = 0; i < count; i++) {
-      x0Form[i] = clamp(rand() * width, 0, width);
-      y0Form[i] = clamp(rand() * height, 0, height);
-      const colorPick = rand();
-      c0Form[i] = colorPick < 0.64 ? 0 : colorPick < 0.82 ? 1 : 2;
-      const alphaPick = rand();
-      a0Form[i] = alphaPick < 0.5 ? 0 : alphaPick < 0.86 ? 1 : 2;
-    }
-  }
-
-  const x1Form = xs[1]!;
-  const y1Form = ys[1]!;
-  const c1Form = colors[1]!;
-  const a1Form = alphas[1]!;
-  {
-    const rand = createRng(23);
-    const candleCount = compact ? 14 : 24;
-    const chartHeight = stage.h * 0.78;
-    const volTop = stage.y + stage.h * 0.84;
-    const volHeight = stage.h * 0.16;
-    const candleWidth = stage.w / candleCount;
-    const bodyWidth = Math.max(6, candleWidth * 0.56);
-    const candles: SyntheticCandle[] = [];
-    let price = 0.3;
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (let k = 0; k < candleCount; k++) {
-      const open = price;
-      const close = open + (rand() - 0.4) * 0.17;
-      const high = Math.max(open, close) + rand() * 0.06;
-      const low = Math.min(open, close) - rand() * 0.06;
-      candles.push({ open, close, high, low, volume: 0.25 + Math.abs(close - open) * 4 + rand() * 0.35 });
-      price = close;
-      lo = Math.min(lo, low);
-      hi = Math.max(hi, high);
-    }
-    const span = hi - lo || 1;
-    const priceToY = (value: number) => stage.y + chartHeight * (0.96 - ((value - lo) / span) * 0.92);
-    const weights = candles.map((candle) => (
-      Math.max(8, Math.abs(priceToY(candle.open) - priceToY(candle.close))) * bodyWidth
-      + (priceToY(candle.low) - priceToY(candle.high)) * 3
-    ));
-    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
-    const maxVolume = Math.max(...candles.map((candle) => candle.volume));
-    const ma = candles.map((_, k) => {
-      let sum = 0;
-      let samples = 0;
-      for (let j = Math.max(0, k - 4); j <= k; j++) {
-        sum += candles[j]!.close;
-        samples += 1;
-      }
-      return sum / samples;
+    orders.push(new Float32Array(count));
+    heroes.push({
+      x: clamp(stage.x + stage.w / 2, 0, width),
+      y: clamp(stage.y + stage.h / 2, 0, height),
+      size: 7,
+      round: 0,
     });
-    const volCount = Math.floor(count * 0.2);
-    const maCount = Math.floor(count * 0.12);
-    for (let i = 0; i < count; i++) {
-      if (i < maCount) {
-        const u = rand() * (candleCount - 1);
-        const k = Math.floor(u);
-        const frac = u - k;
-        const nextMa = ma[Math.min(candleCount - 1, k + 1)]!;
-        const curMa = ma[k]!;
-        x1Form[i] = clamp(stage.x + (u + 0.5) * candleWidth, 0, width);
-        y1Form[i] = clamp(priceToY(curMa + (nextMa - curMa) * frac) - 10, 0, height);
-        c1Form[i] = 0;
-        a1Form[i] = 2;
-        continue;
-      }
-      let pick = rand() * totalWeight;
-      let k = 0;
-      while (k < candleCount - 1 && pick > weights[k]!) {
-        pick -= weights[k]!;
-        k += 1;
-      }
-      const candle = candles[k]!;
-      const up = candle.close >= candle.open;
-      const cx = stage.x + (k + 0.5) * candleWidth;
-      c1Form[i] = up ? 1 : 2;
-      if (i < maCount + volCount) {
-        const barHeight = (candle.volume / maxVolume) * volHeight;
-        x1Form[i] = clamp(snap(cx + (rand() - 0.5) * bodyWidth), 0, width);
-        y1Form[i] = clamp(snap(volTop + volHeight - rand() * barHeight), 0, height);
-        a1Form[i] = 1;
-        continue;
-      }
-      const top = priceToY(Math.max(candle.open, candle.close));
-      const bottom = Math.max(top + 8, priceToY(Math.min(candle.open, candle.close)));
-      const bodyArea = (bottom - top) * bodyWidth;
-      if (rand() * weights[k]! < bodyArea) {
-        x1Form[i] = clamp(snap(cx + (rand() - 0.5) * bodyWidth), 0, width);
-        y1Form[i] = clamp(snap(top + rand() * (bottom - top)), 0, height);
-        a1Form[i] = 2;
-      } else {
-        x1Form[i] = clamp(cx, 0, width);
-        y1Form[i] = clamp(priceToY(candle.low) + rand() * (priceToY(candle.high) - priceToY(candle.low)), 0, height);
-        a1Form[i] = 1;
-      }
-    }
+    annotations.push([]);
   }
 
-  const rows = compact ? 7 : 10;
-  const rowOf = new Uint8Array(count);
-  const depthDx = new Float32Array(count);
-  const depthCx = stage.x + stage.w * 0.5;
-  const x2Form = xs[2]!;
-  const y2Form = ys[2]!;
-  const c2Form = colors[2]!;
-  const a2Form = alphas[2]!;
-  {
-    const rand = createRng(37);
-    const rowHeight = stage.h / (rows * 2 + 1);
-    const halfWidth = stage.w * 0.5;
-    const lengths: number[] = [];
-    for (let j = 0; j < rows * 2; j++) {
-      const dist = j < rows ? rows - j : j - rows + 1;
-      lengths.push(halfWidth * (0.2 + 0.8 * Math.pow(dist / rows, 0.8)) * (0.62 + 0.38 * rand()));
-    }
-    const totalLength = lengths.reduce((sum, length) => sum + length, 0);
-    const midCount = Math.floor(count * 0.04);
-    for (let i = 0; i < count; i++) {
-      if (i < midCount) {
-        rowOf[i] = MIDPOINT_ROW;
-        depthDx[i] = (rand() - 0.5) * halfWidth * 0.5;
-        y2Form[i] = clamp(stage.y + rows * rowHeight + rowHeight * 0.5, 0, height);
-        c2Form[i] = 0;
-        a2Form[i] = 2;
-        continue;
-      }
-      let pick = rand() * totalLength;
-      let j = 0;
-      while (j < rows * 2 - 1 && pick > lengths[j]!) {
-        pick -= lengths[j]!;
-        j += 1;
-      }
-      const ask = j < rows;
-      const u = rand();
-      rowOf[i] = j;
-      depthDx[i] = (ask ? -1 : 1) * u * lengths[j]!;
-      y2Form[i] = clamp(snap(stage.y + ((ask ? j : j + 1) + 0.22 + rand() * 0.56) * rowHeight), 0, height);
-      c2Form[i] = ask ? 2 : 1;
-      a2Form[i] = u < 0.45 ? 2 : 1;
-    }
-    for (let i = 0; i < count; i++) {
-      x2Form[i] = clamp(depthCx + depthDx[i]!, 0, width);
-    }
-  }
+  const writerFor = (form: number) =>
+    createSlotWriter(
+      options,
+      xs[form]!,
+      ys[form]!,
+      colors[form]!,
+      alphas[form]!,
+      orders[form]!,
+      (anchor) => {
+        heroes[form] = anchor;
+      },
+      annotations[form]!,
+    );
 
-  const x3Form = xs[3]!;
-  const y3Form = ys[3]!;
-  const c3Form = colors[3]!;
-  const a3Form = alphas[3]!;
-  {
-    const rand = createRng(53);
-    const tileCount = compact ? 10 : 17;
-    const weights = Array.from({ length: tileCount }, (_, k) => 1 / (k + 1.6) + rand() * 0.05).sort((a, b) => b - a);
-    const tiles: TreemapTile[] = [];
-    splitTiles(stage.x, stage.y, stage.w, stage.h, weights, tiles);
-    const step = Math.sqrt((stage.w * stage.h) / Math.max(1, count)) * 1.16;
-    const gap = step * 0.75;
-    const dots: TreemapDot[] = [];
-    for (const tile of tiles) {
-      const change = (rand() - 0.44) * 10;
-      const color = Math.abs(change) < 0.5 ? 0 : change > 0 ? 1 : 2;
-      const alpha = Math.abs(change) > 3 ? 2 : Math.abs(change) > 1.4 ? 1 : 0;
-      const nx = Math.max(1, Math.floor((tile.w - gap * 2) / step) + 1);
-      const ny = Math.max(1, Math.floor((tile.h - gap * 2) / step) + 1);
-      const ox = tile.x + (tile.w - (nx - 1) * step) / 2;
-      const oy = tile.y + (tile.h - (ny - 1) * step) / 2;
-      for (let a = 0; a < nx; a++) {
-        for (let b = 0; b < ny; b++) {
-          dots.push([ox + a * step, oy + b * step, color, alpha]);
-        }
-      }
-    }
-    for (let i = dots.length - 1; i > 0; i--) {
-      const j = Math.floor(rand() * (i + 1));
-      const swap = dots[i]!;
-      dots[i] = dots[j]!;
-      dots[j] = swap;
-    }
-    for (let i = 0; i < count; i++) {
-      const dot = dots[i % dots.length]!;
-      x3Form[i] = clamp(dot[0], 0, width);
-      y3Form[i] = clamp(dot[1], 0, height);
-      c3Form[i] = dot[2];
-      a3Form[i] = dot[3];
-    }
-  }
+  buildNoiseForm(writerFor(0));
+  const { live, liveOpenY } = buildCandleForm(writerFor(1));
+  const { rows, rowOf, depthDx, depthCx, timeline } = buildOrderBookForm(writerFor(2));
+  buildTreemapForm(writerFor(3));
+  buildSimilarPatternForm(writerFor(4));
+  buildBacktestForm(writerFor(5));
+  buildReviewForm(writerFor(6));
+  buildWordmarkForm(writerFor(7));
 
-  const x4Form = xs[4]!;
-  const y4Form = ys[4]!;
-  const c4Form = colors[4]!;
-  const a4Form = alphas[4]!;
-  {
-    const rand = createRng(71);
-    const fullSpan = spanFullWidth && !compact;
-    const xStart = fullSpan ? width * 0.04 : stage.x;
-    const xEnd = stage.x + stage.w - 8;
-    const yBase = fullSpan ? height * 0.84 : stage.y + stage.h * 0.78;
-    const rise = fullSpan ? height * 0.12 : stage.h * 0.5;
-    const lineY = (u: number) => yBase - Math.pow(u, 1.7) * rise;
-    const dotCount = Math.floor(count * 0.06);
-    for (let i = 0; i < count; i++) {
-      if (i < dotCount) {
-        const angle = rand() * Math.PI * 2;
-        const radius = Math.sqrt(rand()) * 6;
-        x4Form[i] = clamp(xEnd + Math.cos(angle) * radius, 0, width);
-        y4Form[i] = clamp(lineY(1) + Math.sin(angle) * radius, 0, height);
-        c4Form[i] = 1;
-        a4Form[i] = 2;
-        continue;
-      }
-      const u = rand();
-      x4Form[i] = clamp(xStart + u * (xEnd - xStart), 0, width);
-      y4Form[i] = clamp(lineY(u) + (rand() - 0.5) * 2, 0, height);
-      c4Form[i] = 0;
-      a4Form[i] = u > 0.7 ? 1 : 0;
-    }
-  }
+  const { phase, size, sign } = buildParticleAttributes(count);
 
-  const attrRand = createRng(97);
-  const delay = new Float32Array(count);
-  const phase = new Float32Array(count);
-  const size = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    delay[i] = attrRand() * MAX_PARTICLE_DELAY;
-    phase[i] = attrRand() * Math.PI * 2;
-    size[i] = 1.6 + Math.floor(attrRand() * 3) * 0.5;
-  }
-
-  return { count, width, height, xs, ys, colors, alphas, rowOf, depthDx, depthCx, rows, delay, phase, size };
+  return {
+    count,
+    width,
+    height,
+    xs,
+    ys,
+    colors,
+    alphas,
+    orders,
+    heroes,
+    annotations,
+    live,
+    liveOpenY,
+    rows,
+    rowOf,
+    depthDx,
+    depthCx,
+    timeline,
+    phase,
+    size,
+    sign,
+  };
 }
 
 export function transitionOf(progress: number, stepCount: number = STEP_COUNT): TransitionState {
@@ -440,6 +369,7 @@ export function transitionOf(progress: number, stepCount: number = STEP_COUNT): 
   const fromGain = FORM_GAIN[from] ?? 1;
   const toGain = FORM_GAIN[to] ?? 1;
   return {
+    scene,
     from,
     to,
     move,
@@ -449,8 +379,12 @@ export function transitionOf(progress: number, stepCount: number = STEP_COUNT): 
   };
 }
 
-export function particleEase(move: number, delay: number): number {
-  return smoothstep(clamp01((move - delay) / (1 - MAX_PARTICLE_DELAY)));
+export function particleEase(move: number, order: number): number {
+  return smoothstep(clamp01(move * (1 + TRANSITION_SWEEP) - order * TRANSITION_SWEEP));
+}
+
+export function liveCandleGain(elapsed: number): number {
+  return 0.55 + 0.45 * (0.5 + 0.5 * Math.sin(elapsed * 1.3));
 }
 
 export function updateRowGain(rowGain: Float32Array, rows: number, time: number): void {
@@ -464,6 +398,7 @@ export function evaluateTarget(
   form: number,
   index: number,
   time: number,
+  liveGain: number,
   rowGain: Float32Array,
   out: [number, number],
 ): void {
@@ -475,21 +410,78 @@ export function evaluateTarget(
     const phase = field.phase[index] ?? 0;
     x += Math.sin(time * 0.27 + phase) * 16;
     y += Math.cos(time * 0.21 + phase * 1.7) * 16;
+  } else if (form === 1) {
+    if (field.live[index] === 1) {
+      y = field.liveOpenY + (y - field.liveOpenY) * liveGain;
+    }
   } else if (form === 2) {
-    const row = field.rowOf[index] ?? MIDPOINT_ROW;
-    const scale = row === MIDPOINT_ROW ? 1 : (rowGain[row] ?? 1);
-    x = field.depthCx + (field.depthDx[index] ?? 0) * scale;
-  } else if (form === 4) {
-    y += Math.sin(x * 0.011 - time * 0.9) * 2.5;
+    const row = field.rowOf[index] ?? NON_DEPTH_ROW;
+    if (row < field.rows * 2) {
+      x = field.depthCx + (field.depthDx[index] ?? 0) * (rowGain[row] ?? 1);
+    }
   }
   out[0] = x;
   out[1] = y;
 }
 
-export function createSimulation(field: ParticleFieldData, initialForm = 0): ParticleSimulation {
+export function evaluateHeroTarget(
+  field: ParticleFieldData,
+  form: number,
+  elapsed: number,
+  liveGain: number,
+  replayHold: number,
+  out: [number, number],
+): void {
+  const anchor = field.heroes[form];
+  if (!anchor) {
+    out[0] = 0;
+    out[1] = 0;
+    return;
+  }
+  let x = anchor.x;
+  let y = anchor.y;
+  if (form === 0) {
+    x += Math.sin(elapsed * 0.27) * 16;
+    y += Math.cos(elapsed * 0.21) * 16;
+  } else if (form === 1) {
+    y = field.liveOpenY + (anchor.y - field.liveOpenY) * liveGain;
+  } else if (form === 2) {
+    x = field.timeline.x0 + (field.timeline.x1 - field.timeline.x0) * (0.08 + 0.84 * clamp01(replayHold));
+  }
+  out[0] = x;
+  out[1] = y;
+}
+
+export function resolveHeroTagText(
+  sceneIndex: number,
+  field: Pick<ParticleFieldData, "heroes">,
+  progress: number,
+): string {
+  const slide = SLIDES[sceneIndex];
+  if (!slide) return "";
+  const spec = slide.heroTag;
+  switch (spec.kind) {
+    case "fixed":
+      return spec.text;
+    case "replay-clock":
+      return replayClockAtProgress(progress);
+    case "hero-metric":
+      return field.heroes[sceneIndex]?.metricTag ?? "";
+    case "none":
+      return "";
+    default: {
+      const exhaustive: never = spec;
+      return exhaustive;
+    }
+  }
+}
+
+function settledSceneOf(transition: TransitionState): number {
+  return transition.move === 0 ? transition.from : transition.move > 0.98 ? transition.to : -1;
+}
+
+export function createSimulation(field: ParticleFieldData, initialForm = 0, burst = false): ParticleSimulation {
   const form = clamp(initialForm, 0, field.xs.length - 1);
-  const startXs = field.xs[form]!;
-  const startYs = field.ys[form]!;
   const startColors = field.colors[form]!;
   const startAlphas = field.alphas[form]!;
   const px = new Float32Array(field.count);
@@ -498,12 +490,53 @@ export function createSimulation(field: ParticleFieldData, initialForm = 0): Par
   const vy = new Float32Array(field.count);
   const bucket = new Uint8Array(field.count);
   const rowGain = new Float32Array(32);
+  const liveGain = liveCandleGain(0);
+  updateRowGain(rowGain, field.rows, 0);
+  const target: [number, number] = [0, 0];
+  const origin = field.heroes[0]!;
   for (let i = 0; i < field.count; i++) {
-    px[i] = startXs[i]!;
-    py[i] = startYs[i]!;
+    evaluateTarget(field, form, i, 0, liveGain, rowGain, target);
+    px[i] = burst ? origin.x : target[0];
+    py[i] = burst ? origin.y : target[1];
     bucket[i] = startColors[i]! * 3 + startAlphas[i]!;
   }
-  return { px, py, vx, vy, bucket, rowGain };
+  evaluateHeroTarget(field, form, 0, liveGain, 0, target);
+  const heroAnchor = field.heroes[form]!;
+  return {
+    px,
+    py,
+    vx,
+    vy,
+    bucket,
+    rowGain,
+    introActive: burst,
+    introProgress: 0,
+    heroX: target[0],
+    heroY: target[1],
+    heroVx: 0,
+    heroVy: 0,
+    heroTrail: [],
+    heroArriveMs: 0,
+    heroLastSettled: -1,
+    heroSize: heroAnchor.size,
+    heroRound: heroAnchor.round,
+    heroActiveScene: form,
+    heroTagOpacity: 1,
+  };
+}
+
+export function heroDrawStateOf(sim: ParticleSimulation, transition: TransitionState): HeroDrawState {
+  return {
+    x: sim.heroX,
+    y: sim.heroY,
+    vx: sim.heroVx,
+    vy: sim.heroVy,
+    size: sim.heroSize,
+    round: sim.heroRound,
+    trail: sim.heroTrail,
+    settled: settledSceneOf(transition),
+    arriveMs: sim.heroArriveMs,
+  };
 }
 
 export function stepSimulation(
@@ -511,27 +544,57 @@ export function stepSimulation(
   sim: ParticleSimulation,
   transition: TransitionState,
   pointer: PointerState,
-  time: number,
+  elapsed: number,
   dtMs: number,
+  nowMs = 0,
 ): void {
   const dt = Math.min(MAX_FRAME_DT_MS, Math.max(0, dtMs));
   const k = dt / 16.7;
-  updateRowGain(sim.rowGain, field.rows, time);
+  const liveGain = liveCandleGain(elapsed);
+  const replayHold = replayHoldProgress(transition.scene / STEP_COUNT);
+  const bookTime = replayHold * 16 + elapsed * 0.22;
+  updateRowGain(sim.rowGain, field.rows, bookTime);
+
+  if (sim.introActive) {
+    sim.introProgress += dt / INTRO_DURATION_MS;
+    if (sim.introProgress >= 1 || transition.scene > 0.3) {
+      sim.introActive = false;
+    }
+  }
+
   const target: [number, number] = [0, 0];
-  const fromColors = field.colors[transition.from]!;
-  const fromAlphas = field.alphas[transition.from]!;
-  const toColors = field.colors[transition.to]!;
-  const toAlphas = field.alphas[transition.to]!;
+  const from = transition.from;
+  const to = transition.to;
+  const moving = transition.move > 0;
+  const fromColors = field.colors[from]!;
+  const fromAlphas = field.alphas[from]!;
+  const toColors = field.colors[to]!;
+  const toAlphas = field.alphas[to]!;
+  const toOrders = field.orders[to]!;
+  const introOrders = field.orders[0]!;
+  const hx0 = field.heroes[0]!.x;
+  const hy0 = field.heroes[0]!.y;
 
   for (let i = 0; i < field.count; i++) {
-    const ease = particleEase(transition.move, field.delay[i]!);
-    evaluateTarget(field, transition.from, i, time, sim.rowGain, target);
+    evaluateTarget(field, from, i, elapsed, liveGain, sim.rowGain, target);
     let tx = target[0];
     let ty = target[1];
-    if (ease > 0) {
-      evaluateTarget(field, transition.to, i, time, sim.rowGain, target);
-      tx += (target[0] - tx) * ease;
-      ty += (target[1] - ty) * ease;
+    let ease = 0;
+    if (moving) {
+      ease = particleEase(transition.move, toOrders[i]!);
+      if (ease > 0) {
+        evaluateTarget(field, to, i, elapsed, liveGain, sim.rowGain, target);
+        const dx = target[0] - tx;
+        const dy = target[1] - ty;
+        const arc = Math.sin(ease * Math.PI) * 0.16 * field.sign[i]!;
+        tx += dx * ease - dy * arc;
+        ty += dy * ease + dx * arc;
+      }
+    }
+    if (sim.introActive) {
+      const ie = smoothstep(clamp01(sim.introProgress * 1.7 - introOrders[i]! * 0.7));
+      tx = hx0 + (tx - hx0) * ie;
+      ty = hy0 + (ty - hy0) * ie;
     }
     const curX = sim.px[i]!;
     const curY = sim.py[i]!;
@@ -558,4 +621,38 @@ export function stepSimulation(
       ? fromColors[i]! * 3 + fromAlphas[i]!
       : toColors[i]! * 3 + toAlphas[i]!;
   }
+
+  evaluateHeroTarget(field, from, elapsed, liveGain, replayHold, target);
+  let heroTx = target[0];
+  let heroTy = target[1];
+  let heroEase = 0;
+  if (moving) {
+    heroEase = smoothstep(clamp01(transition.move * 1.5));
+    evaluateHeroTarget(field, to, elapsed, liveGain, replayHold, target);
+    const dx = target[0] - heroTx;
+    const dy = target[1] - heroTy;
+    const arc = Math.sin(heroEase * Math.PI) * 0.22;
+    heroTx += dx * heroEase - dy * arc;
+    heroTy += dy * heroEase + dx * arc;
+  }
+  sim.heroVx = (sim.heroVx + (heroTx - sim.heroX) * HERO_SPRING_STIFFNESS * k) * HERO_SPRING_DAMPING;
+  sim.heroVy = (sim.heroVy + (heroTy - sim.heroY) * HERO_SPRING_STIFFNESS * k) * HERO_SPRING_DAMPING;
+  sim.heroX += sim.heroVx * k;
+  sim.heroY += sim.heroVy * k;
+  sim.heroTrail.push(sim.heroX, sim.heroY);
+  if (sim.heroTrail.length > HERO_TRAIL_MAX) {
+    sim.heroTrail.splice(0, 2);
+  }
+  const fromHero = field.heroes[from]!;
+  const toHero = field.heroes[to]!;
+  const heroBlend = smoothstep(heroEase);
+  sim.heroSize = fromHero.size + (toHero.size - fromHero.size) * heroBlend;
+  sim.heroRound = fromHero.round + (toHero.round - fromHero.round) * heroBlend;
+  const settled = settledSceneOf(transition);
+  if (settled !== sim.heroLastSettled) {
+    sim.heroLastSettled = settled;
+    sim.heroArriveMs = nowMs;
+  }
+  sim.heroActiveScene = heroEase < 0.5 ? from : to;
+  sim.heroTagOpacity = clamp01(1 - Math.sin(heroEase * Math.PI) * 1.6);
 }
