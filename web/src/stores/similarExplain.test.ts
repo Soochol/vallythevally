@@ -4,15 +4,17 @@ import type { PatternMatchItem } from "../api/generated/PatternMatchItem";
 import type { PatternReferenceSummary } from "../api/generated/PatternReferenceSummary";
 import {
   alignmentLabel,
-  buildFactChips,
-  buildOneLineReason,
+  buildConfirmNotes,
+  buildRowReason,
   countNonDefaultDetailFilters,
   DEFAULT_SIMILAR_FILTERS,
   describeBar,
   describeFlow,
   filtersSummaryText,
   formatCompactRange,
-  formatDateRange,
+  formatRefRange,
+  formatShortStartDate,
+  isStrongScore,
   relaxationActions,
   stripSizeModifier,
   toMiniBars,
@@ -78,20 +80,29 @@ describe("similar explain", () => {
     expect(describeFlow(sampleRef.bars, sampleRef.coreStartIndex)).toBe("5선 돌파 양봉 → 5선 지지 양봉 → 짧은 음봉");
   });
 
-  it("builds one-line reason and fact chips from rules without LLM", () => {
-    expect(buildOneLineReason(sampleRef, sampleMatch, DEFAULT_SIMILAR_FILTERS)).toBe("마지막 봉 짧은 음봉까지 같음 · ▲▲▼ 순서 그대로");
+  it("names the single most similar factor, or says the last bar matches", () => {
+    expect(buildRowReason(sampleRef, sampleMatch)).toBe("마지막 봉까지 같음");
     const diffLast: PatternMatchItem = {
       ...sampleMatch,
       dirMismatches: 1,
       bars: [...sampleRef.bars.slice(0, 3), makeBar({ open: 10_000, close: 10_400, ma5: 9_800 })],
     };
-    expect(buildOneLineReason(sampleRef, diffLast, DEFAULT_SIMILAR_FILTERS)).toBe("꼬리 길이 89% 일치 · 둘 다 정배열");
-    expect(buildFactChips(sampleRef, sampleMatch, DEFAULT_SIMILAR_FILTERS)).toEqual([
-      "마지막 봉 · 짧은 음봉",
-      "✓ 정배열",
-      "✓ 봉 방향 모두 같음",
-      "같은 ATR 눈금",
-    ]);
+    expect(buildRowReason(sampleRef, diffLast)).toBe("꼬리 89");
+    expect(buildRowReason(sampleRef, { ...diffLast, components: { ...diffLast.components, gap: 91.4 } })).toBe("시가 갭 91");
+  });
+
+  it("lists only the confirmations that hold", () => {
+    expect(buildConfirmNotes(sampleRef, sampleMatch, DEFAULT_SIMILAR_FILTERS)).toEqual(["✓ 정배열", "✓ 봉 방향 모두 같음"]);
+    expect(
+      buildConfirmNotes(sampleRef, { ...sampleMatch, dirMismatches: 2, dtwShift: 1 }, { ...DEFAULT_SIMILAR_FILTERS, align: false }),
+    ).toEqual(["시간 신축 ±1봉"]);
+  });
+
+  it("highlights only scores that round to 90 or more", () => {
+    expect(isStrongScore(89.4)).toBe(false);
+    expect(isStrongScore(89.5)).toBe(true);
+    expect(isStrongScore(94)).toBe(true);
+    expect(isStrongScore(Number.NaN)).toBe(false);
   });
 
   it("counts non-default detail filters and proposes relaxation actions including slope60 and barPosition", () => {
@@ -116,7 +127,9 @@ describe("similar explain", () => {
 
   it("formats dates, alignment labels, and compact ATR mini bars", () => {
     expect(alignmentLabel("full_bullish")).toBe("정배열 5>20>60");
-    expect(formatDateRange("2026-10-29", "2026-11-09")).toBe("2026.10.29 – 11.09");
+    expect(formatRefRange("2026-10-29", "2026-11-09")).toBe("26.10.29–11.09");
+    expect(formatRefRange("2025-12-29", "2026-01-09")).toBe("25.12.29–26.01.09");
+    expect(formatShortStartDate("2024-07-22")).toBe("24.07.22");
     expect(formatCompactRange("2024-07-22", "2024-07-31")).toBe("2024.07.22–07.31");
     const mini = toMiniBars(sampleRef.bars, sampleRef.coreStartIndex);
     expect(mini).toHaveLength(sampleRef.bars.length);
@@ -133,6 +146,6 @@ describe("similar explain", () => {
       bars: [],
       components: { body: Number.NaN, tail: 89, gap: 76, maPosition: null, volume: null },
     };
-    expect(buildOneLineReason(sampleRef, nanMatch, DEFAULT_SIMILAR_FILTERS)).toBe("꼬리 길이 89% 일치 · 둘 다 정배열");
+    expect(buildRowReason(sampleRef, nanMatch)).toBe("꼬리 89");
   });
 });

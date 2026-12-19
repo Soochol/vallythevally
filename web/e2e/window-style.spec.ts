@@ -153,7 +153,7 @@ const STYLE: Record<string, WindowStyle> = {
     ],
   },
   "유사 패턴": {
-    toolbar: rows(2, TOOLBAR_HEIGHT), summary: rows(1, SUMMARY_HEIGHT), colhead: NONE, pressed: 2,
+    toolbar: rows(2, TOOLBAR_HEIGHT), summary: NONE, colhead: NONE, pressed: 2,
     popovers: [
       { name: "패턴 저장", open: "[data-testid=similar-save-btn]" },
       { name: "저장된 패턴", open: "[data-testid=similar-library-trigger]" },

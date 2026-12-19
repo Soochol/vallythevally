@@ -441,6 +441,8 @@ def run_e2e(root, arguments):
         record.plan("dependencies", "wasm", "types", "ui", "static", "playwright")
         environment = environment_for(root, directory / "tmp")
         environment.update({"VALLY_E2E_STATIC_DIR": str(directory / "dist"), "PLAYWRIGHT_HTML_OUTPUT_DIR": str(directory / "report"), "PLAYWRIGHT_HTML_OPEN": "never"})
+        if any("@measure" in arg for arg in arguments):
+            environment["VALLY_E2E_SOURCEMAP"] = "1"
         prepare_e2e(root, environment, record)
         if not any(arg == "--output" or arg.startswith("--output=") for arg in options):
             options.append(f"--output={directory / 'results'}")

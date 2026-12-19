@@ -23,12 +23,12 @@ const PAST_VIEW_MIN_WIDTH: Readonly<Record<ChartHeadLayoutInput["variant"], numb
 };
 
 const LIVE_SIMILAR_MIN_WIDTH: Readonly<Record<ChartHeadLayoutInput["variant"], number>> = {
-  dock: 560,
-  window: 600,
+  dock: 510,
+  window: 550,
 };
 
 const REPLAY_TOOL_WIDTH = 28;
-const SIMILAR_TOOLS_WIDTH = 130;
+const SIMILAR_TOOLS_WIDTH = 80;
 
 export function resolveChartHeadLayout(input: ChartHeadLayoutInput): ChartHeadLayout {
   const { width, variant, pastView, hasPastViewAction, hasSimilar, hasReplay } = input;

@@ -2,7 +2,6 @@ import type { KstDate } from "../api/generated/KstDate";
 import type { PatternAlignment } from "../api/generated/PatternAlignment";
 import type { PatternBar } from "../api/generated/PatternBar";
 import type { PatternBarPosition } from "../api/generated/PatternBarPosition";
-import type { PatternCandleDirection } from "../api/generated/PatternCandleDirection";
 import type { PatternMatchItem } from "../api/generated/PatternMatchItem";
 import type { PatternReferenceSummary } from "../api/generated/PatternReferenceSummary";
 import type { PatternSlope } from "../api/generated/PatternSlope";
@@ -177,75 +176,47 @@ export function lastBarLabelOf(bars: readonly PatternBar[]): string | null {
   return describeBar(last, prev ? prev.close : null);
 }
 
-function directionGlyph(dir: PatternCandleDirection): string {
-  if (dir === "up") return "▲";
-  if (dir === "down") return "▼";
-  return "―";
+export const STRONG_SCORE_THRESHOLD = 90;
+
+export function isStrongScore(score: number): boolean {
+  return Number.isFinite(score) && Math.round(score) >= STRONG_SCORE_THRESHOLD;
 }
 
-export function directionArrows(ref: PatternReferenceSummary): string {
-  return ref.features.map((f) => directionGlyph(f.dir)).join("");
-}
-
-export function buildOneLineReason(
+export function buildRowReason(
   ref: PatternReferenceSummary,
   match: PatternMatchItem,
-  filters: SimilarWindowFilters,
   overrideMatchLastBar?: string | null,
 ): string {
-  const pieces: string[] = [];
   const refLast = lastBarLabelOf(ref.bars);
   const matchLast = overrideMatchLastBar !== undefined ? overrideMatchLastBar : lastBarLabelOf(match.bars);
-
   if (refLast && matchLast && stripSizeModifier(refLast) === stripSizeModifier(matchLast)) {
-    pieces.push(`마지막 봉 ${matchLast}까지 같음`);
-  } else {
-    const candidates: readonly [string, number][] = [
-      ["몸통 크기", match.components.body],
-      ["꼬리 길이", match.components.tail],
-      ["시가 갭", match.components.gap],
-    ];
-    const valid = candidates.filter((item) => Number.isFinite(item[1]));
-    if (valid.length > 0) {
-      let best = valid[0]!;
-      for (const item of valid) {
-        if (item[1] > best[1]) best = item;
-      }
-      pieces.push(`${best[0]} ${Math.round(best[1])}% 일치`);
-    }
+    return "마지막 봉까지 같음";
   }
-
-  if (match.dirMismatches === 0 && ref.features.length > 0) {
-    pieces.push(`${directionArrows(ref)} 순서 그대로`);
-  } else if (filters.align && match.frame.alignment === ref.frame.alignment) {
-    pieces.push(`둘 다 ${alignmentShortLabel(match.frame.alignment)}`);
-  } else if (match.dtwShift > 0) {
-    pieces.push(`${match.dtwShift}봉 신축`);
+  const candidates: readonly [string, number][] = [
+    ["몸통", match.components.body],
+    ["꼬리", match.components.tail],
+    ["시가 갭", match.components.gap],
+  ];
+  let best: readonly [string, number] | null = null;
+  for (const item of candidates) {
+    if (!Number.isFinite(item[1])) continue;
+    if (best === null || item[1] > best[1]) best = item;
   }
-
-  return pieces.slice(0, 2).join(" · ");
+  return best === null ? "" : `${best[0]} ${Math.round(best[1])}`;
 }
 
-export function buildFactChips(
+export function buildConfirmNotes(
   ref: PatternReferenceSummary,
   match: PatternMatchItem,
   filters: SimilarWindowFilters,
-  overrideMatchLastBar?: string | null,
 ): string[] {
-  const chips: string[] = [];
-  const lastLabel = overrideMatchLastBar !== undefined ? overrideMatchLastBar : lastBarLabelOf(match.bars);
-  if (lastLabel) chips.push(`마지막 봉 · ${lastLabel}`);
+  const notes: string[] = [];
   if (filters.align && match.frame.alignment === ref.frame.alignment) {
-    chips.push(`✓ ${alignmentShortLabel(match.frame.alignment)}`);
+    notes.push(`✓ ${alignmentShortLabel(match.frame.alignment)}`);
   }
-  if (match.dirMismatches === 0) {
-    chips.push("✓ 봉 방향 모두 같음");
-  }
-  if (match.dtwShift > 0) {
-    chips.push(`시간 신축 ±${match.dtwShift}봉`);
-  }
-  chips.push("같은 ATR 눈금");
-  return chips;
+  if (match.dirMismatches === 0) notes.push("✓ 봉 방향 모두 같음");
+  if (match.dtwShift > 0) notes.push(`시간 신축 ±${match.dtwShift}봉`);
+  return notes;
 }
 
 export interface RelaxationOption {
@@ -310,16 +281,15 @@ export function toMiniBars(bars: readonly PatternBar[], coreStartIndex: number):
   }));
 }
 
-export function formatDateRange(start: KstDate | null, end: KstDate | null): string {
+export function formatShortStartDate(start: KstDate): string {
+  return `${start.slice(2, 4)}.${start.slice(5, 7)}.${start.slice(8, 10)}`;
+}
+
+export function formatRefRange(start: KstDate | null, end: KstDate | null): string {
   if (!start || !end) return "";
-  const sy = start.slice(0, 4);
-  const ey = end.slice(0, 4);
-  const sm = start.slice(5, 7);
-  const sd = start.slice(8, 10);
-  const em = end.slice(5, 7);
-  const ed = end.slice(8, 10);
-  if (sy === ey) return `${sy}.${sm}.${sd} – ${em}.${ed}`;
-  return `${sy}.${sm}.${sd} – ${ey}.${em}.${ed}`;
+  const startText = formatShortStartDate(start);
+  const endText = start.slice(0, 4) === end.slice(0, 4) ? `${end.slice(5, 7)}.${end.slice(8, 10)}` : formatShortStartDate(end);
+  return `${startText}–${endText}`;
 }
 
 export function formatCompactRange(start: KstDate, end: KstDate): string {

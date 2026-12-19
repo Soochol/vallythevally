@@ -1,7 +1,8 @@
 import type { Bar } from "../../api/generated/Bar";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { ChartController, ChartViewportSnapshot } from "../../chart/ChartController";
-import { kstIsoDate } from "../../lib/kst";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { DAY_SECONDS, kstDayStartOfIsoDate } from "../../lib/kst";
 
 export interface DateIndexRange {
   readonly startIdx: number;
@@ -15,17 +16,24 @@ export function findDateIndices(
   hasOlderBars: boolean,
 ): DateIndexRange | null {
   if (bars.length === 0 || startDate > endDate) return null;
-  const firstDate = kstIsoDate(bars[0]!.t) as KstDate;
-  if (hasOlderBars && firstDate > startDate) return null;
-  let startIdx = -1;
-  let endIdx = -1;
-  for (let i = 0; i < bars.length; i += 1) {
-    const d = kstIsoDate(bars[i]!.t) as KstDate;
-    if (startIdx === -1 && d >= startDate) startIdx = i;
-    if (d <= endDate) endIdx = i;
-  }
-  if (startIdx < 0 || endIdx < startIdx) return null;
+  const startDayStart = kstDayStartOfIsoDate(startDate);
+  const endDayEnd = kstDayStartOfIsoDate(endDate) + DAY_SECONDS;
+  if (hasOlderBars && bars[0]!.t >= startDayStart + DAY_SECONDS) return null;
+  const startIdx = firstIndexAtOrAfter(bars, startDayStart);
+  const endIdx = firstIndexAtOrAfter(bars, endDayEnd) - 1;
+  if (startIdx >= bars.length || endIdx < startIdx) return null;
   return { startIdx, endIdx };
+}
+
+function firstIndexAtOrAfter(bars: readonly Bar[], t: UnixSeconds): number {
+  let low = 0;
+  let high = bars.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (bars[mid]!.t < t) low = mid + 1;
+    else high = mid;
+  }
+  return low;
 }
 
 export function logicalIndexAtX(snapshot: ChartViewportSnapshot, localX: number): number | null {
@@ -34,11 +42,6 @@ export function logicalIndexAtX(snapshot: ChartViewportSnapshot, localX: number)
   const logical = snapshot.xToLogical(plotX);
   if (logical === null || !Number.isFinite(logical)) return null;
   return Math.max(0, Math.min(snapshot.bars.length - 1, Math.round(logical)));
-}
-
-export function xForLogicalIndex(snapshot: ChartViewportSnapshot, index: number): number | null {
-  const coord = snapshot.logicalToX(index);
-  return coord !== null && Number.isFinite(coord) ? coord + snapshot.plotRect.left : null;
 }
 
 export function isPointInsidePlot(snapshot: ChartViewportSnapshot, localX: number, localY: number): boolean {

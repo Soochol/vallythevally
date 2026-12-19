@@ -56,7 +56,7 @@ test("공개 모드에서 검색한 패턴을 저장·목록·삭제하면 계�
   await page.goto("/");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-result-count")).toContainText("닮은 사례 1");
+  await expect(page.getByTestId("similar-result-count")).toContainText("1건");
 
   await page.getByTestId("similar-save-btn").click();
   await page.getByTestId("similar-save-name").fill("공개 모드 눌림");

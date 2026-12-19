@@ -1,3 +1,5 @@
+import { mkdir } from "node:fs/promises";
+import { resolve } from "node:path";
 import type { Page } from "@playwright/test";
 import type { PatternBar } from "../src/api/generated/PatternBar";
 import type { PatternMatchItem } from "../src/api/generated/PatternMatchItem";
@@ -88,7 +90,7 @@ async function openSimilarWindow(page: Page) {
   await expect(page.getByTestId("similar-window")).toBeVisible();
 }
 
-test("유사 패턴 창을 열고 최근 5봉으로 검색해 기준 카드·사례 목록·펼친 견주기를 확인한다", async ({ page, scenario }) => {
+test("유사 패턴 창을 열고 최근 5봉으로 검색해 기준 카드·사례 목록을 확인하고 행을 눌러도 펼침 없이 차트만 이동한다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   const seen: PatternSimilarRequest[] = [];
   scenario.on("/api/patterns/similar", (req) => {
@@ -116,9 +118,12 @@ test("유사 패턴 창을 열고 최근 5봉으로 검색해 기준 카드·사
 
   await expect(page.getByTestId("similar-ref-card")).toBeVisible();
   await expect(page.getByTestId("similar-ref-card")).toContainText("삼성전자");
-  await expect(page.getByTestId("similar-ref-card")).toContainText("정배열 5>20>60");
-  await expect(page.getByTestId("similar-ref-flow")).toContainText("→");
-  await expect(page.getByTestId("similar-result-count")).toHaveText("닮은 사례 2");
+  await expect(page.getByTestId("similar-ref-card")).toContainText("5봉 · 정배열");
+  await expect(page.getByTestId("similar-ref-card")).not.toContainText("005930");
+  await expect(page.getByTestId("similar-ref-summary")).toHaveAttribute("title", /→.*정배열 5>20>60 · 20선 ↗/);
+  await expect(page.getByTestId("similar-result-count")).toHaveText("2건");
+  await expect(page.getByTestId("similar-footer-pos")).toHaveCount(0);
+  await expect(page.getByTestId("similar-window")).not.toContainText("차트에서 구간 고르기");
 
   const rows = page.getByTestId("similar-match-row");
   await expect(rows).toHaveCount(2);
@@ -127,9 +132,14 @@ test("유사 패턴 창을 열고 최근 5봉으로 검색해 기준 카드·사
 
   await rows.nth(1).click();
   await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("similar-row-expand")).toBeVisible();
-  await expect(page.getByTestId("similar-row-expand")).toContainText("같은 ATR 눈금");
-  await expect(page.getByTestId("similar-footer-pos")).toHaveText("2 / 2");
+  await expect(page.getByTestId("similar-row-expand")).toHaveCount(0);
+  await page.keyboard.press("ArrowUp");
+  await expect(rows.nth(0)).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("similar-row-expand")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("similar-row-expand")).toHaveCount(0);
+  await rows.nth(1).click();
+  await expect(rows.nth(1)).toHaveAttribute("aria-selected", "true");
 
   await rows.nth(1).getByTestId("similar-row-star").click();
   await expect(page.getByTestId("similar-starred-filter")).toContainText("1");
@@ -137,13 +147,12 @@ test("유사 패턴 창을 열고 최근 5봉으로 검색해 기준 카드·사
   await page.getByTestId("similar-sort-recent").click();
   await expect(rows.nth(0)).toContainText("NAVER");
   await expect(rows.nth(0)).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByTestId("similar-footer-pos")).toHaveText("1 / 2");
 
   expect(seen.length).toBe(1);
   expect(seen[0]?.ref.kind).toBe("bars");
 });
 
-test("사례 날짜는 2024.07.22–07.26처럼 점으로 잇고 공백이 없다", async ({ page, scenario }) => {
+test("사례 날짜는 시작일만 24.07.22처럼 두 자리 연도로 보인다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES) }));
   await page.goto("/");
@@ -152,7 +161,7 @@ test("사례 날짜는 2024.07.22–07.26처럼 점으로 잇고 공백이 없�
   await expect(page.getByTestId("similar-match-row")).toHaveCount(2);
   const dates = await page.getByTestId("similar-match-row").locator(".sim-row-date").allTextContents();
   expect(dates.length).toBe(2);
-  for (const date of dates) expect(date, JSON.stringify(dates)).toMatch(/^\d{4}\.\d{2}\.\d{2}–(\d{4}\.)?\d{2}\.\d{2}$/);
+  for (const date of dates) expect(date, JSON.stringify(dates)).toMatch(/^\d{2}\.\d{2}\.\d{2}$/);
 });
 
 test("정렬 고르기의 고른 항목은 글자색 본문색·굵기 600이고 안 고른 항목은 보조색이며 기준 카드 미니 차트 띠는 단색 면이다", async ({ page, scenario }) => {
@@ -216,8 +225,11 @@ test("전면 토글·상세 필터 변경과 결과 0건 완화 단추가 즉시
   await expect.poll(() => seen.length).toBe(2);
   expect(seen[1]?.filters?.dtw).toBe(true);
 
+  const listTop = async () => (await page.getByTestId("similar-match-list").boundingBox())!.y;
+  const topBeforeOpen = await listTop();
   await page.getByTestId("similar-detail-toggle").click();
   await expect(page.getByTestId("similar-detail-panel")).toBeVisible();
+  expect(await listTop()).toBe(topBeforeOpen);
   await page.getByTestId("similar-vol-spike").click();
 
   await expect(page.getByTestId("similar-detail-badge")).toHaveText("1");
@@ -231,7 +243,7 @@ test("전면 토글·상세 필터 변경과 결과 0건 완화 단추가 즉시
 });
 
 
-test("점수는 숫자와 막대, 특징은 한 줄 글이고 비교 규모는 풍선말이며 단축키는 단추로 연 공용 틀 popover에 나온다", async ({ page, scenario }) => {
+test("점수는 숫자만, 특징은 가장 닮은 요인 하나이고 비교 규모는 풍선말이며 단축키는 단추로 연 공용 틀 popover에 나온다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
   await page.goto("/");
@@ -243,15 +255,16 @@ test("점수는 숫자와 막대, 특징은 한 줄 글이고 비교 규모는 �
 
   await expect(win.locator("svg circle")).toHaveCount(0);
   await expect(win.locator(".sim-pill")).toHaveCount(0);
-  await expect(rows.nth(0).locator(".sim-score-num")).toHaveText("88");
-  const barWidth = await rows.nth(0).locator(".sim-score-bar > i").evaluate((el) => (el as HTMLElement).style.width);
-  expect(barWidth).toBe("88%");
-  const frameLine = page.locator(".sim-ref-frame");
+  await expect(rows.nth(0).locator(".sim-score")).toHaveText("88");
+  await expect(rows.nth(0).locator(".sim-score")).not.toHaveAttribute("data-strong", "");
+  await expect(win.locator(".sim-score-bar")).toHaveCount(0);
+  await expect(rows.nth(0).locator(".sim-row-reason")).toHaveText("마지막 봉까지 같음");
+  const frameLine = page.getByTestId("similar-ref-summary");
   await expect(frameLine).toHaveCount(1);
   const lineHeights = await frameLine.evaluate((el) => ({ box: el.getBoundingClientRect().height, line: parseFloat(getComputedStyle(el).lineHeight) }));
   expect(lineHeights.box).toBeLessThanOrEqual(lineHeights.line + 1);
 
-  await expect(win.locator(".sim-list-stats")).toHaveAttribute("title", "22,224곳 중 420곳 비교 · 7ms");
+  await expect(page.getByTestId("similar-result-count")).toHaveAttribute("title", "22,224곳 중 420곳 비교 · 7ms");
 
   await expect(page.getByTestId("similar-shortcut-help")).toHaveCount(0);
   await page.getByTestId("similar-help-btn").click();
@@ -295,7 +308,6 @@ test("최소 폭에서 모든 목록 밀도마다 도구 줄·기준 카드·사
         toolbar: shown([...win.querySelectorAll(".sim-toolbar button, .sim-toolbar-hint")]),
         filters: shown([...win.querySelectorAll(".sim-toggles button")]),
         row: shown([...win.querySelectorAll('[data-testid="similar-match-row"]:first-child .sim-row-thumb, [data-testid="similar-match-row"]:first-child .sim-row-info, [data-testid="similar-match-row"]:first-child .sim-score, [data-testid="similar-match-row"]:first-child .sim-star-btn')]),
-        footer: shown([...win.querySelectorAll(".sim-footer > *")]),
       };
       const winBox = rectOf(win);
       const report: Record<string, string[]> = {};
@@ -313,7 +325,7 @@ test("최소 폭에서 모든 목록 밀도마다 도구 줄·기준 카드·사
       }
       return report;
     });
-    expect(clash, density).toEqual({ toolbar: [], filters: [], row: [], footer: [] });
+    expect(clash, density).toEqual({ toolbar: [], filters: [], row: [] });
   }
 });
 
@@ -370,4 +382,32 @@ test("패턴 저장과 단축키 popover는 공용 틀·--overlay 바탕·안쪽
     await expect(pop).toHaveCount(0);
     await expect(trigger).toBeFocused();
   }
+});
+
+test("행에 마우스를 올리면 요인 점수 툴팁이 뜨고 기준 카드와 함께 화면을 남긴다", async ({ page, scenario }) => {
+  setSamsungChart(scenario);
+  scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
+  await page.goto("/");
+  await openSimilarWindow(page);
+  await page.getByTestId("similar-empty-recent-5").click();
+  const rows = page.getByTestId("similar-match-row");
+  await expect(rows).toHaveCount(2);
+
+  await rows.nth(0).hover();
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toBeVisible();
+  await expect(tip).toContainText("SK하이닉스 · 2024.07.22–07.26");
+  await expect(tip).toContainText("몸통91");
+  await expect(tip).toContainText("꼬리85");
+  await expect(tip).toContainText("갭82");
+  await expect(tip).toContainText("이평 위치—");
+  await expect(tip).toContainText("거래량—");
+  await expect(tip).toContainText("✓ 정배열");
+  await expect(tip).toContainText("✓ 봉 방향 모두 같음");
+  await expect(page.getByTestId("similar-row-expand")).toHaveCount(0);
+
+  const directory = resolve("../target/similar-window-ux");
+  await mkdir(directory, { recursive: true });
+  await page.screenshot({ path: resolve(directory, "row-tooltip.png"), animations: "disabled", caret: "hide" });
+  await page.getByTestId("similar-ref-card").screenshot({ path: resolve(directory, "ref-card.png"), animations: "disabled", caret: "hide" });
 });

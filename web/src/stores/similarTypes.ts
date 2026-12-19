@@ -148,7 +148,29 @@ export function buildSavedSnapshotFromSession(session: SearchSession): SavedPatt
   return snapshot;
 }
 
-export function visibleMatchesOf(session: SearchSession): { rows: VisibleMatchRow[]; cursorIndex: number } {
+interface VisibleMatches {
+  readonly rows: readonly VisibleMatchRow[];
+  readonly cursorIndex: number;
+}
+
+const MEMO_FIELDS = ["savedExtras", "bookmarks", "extraMeta", "sort", "starredOnly", "newAfterDay", "cursorKey"] as const satisfies readonly (keyof SearchSession)[];
+
+interface VisibleMatchesMemo {
+  readonly inputs: readonly unknown[];
+  readonly result: VisibleMatches;
+}
+
+const visibleMatchesMemo = new WeakMap<SearchSession["matches"], VisibleMatchesMemo>();
+
+export function visibleMatchesOf(session: SearchSession): VisibleMatches {
+  const memo = visibleMatchesMemo.get(session.matches);
+  if (memo !== undefined && MEMO_FIELDS.every((field, i) => memo.inputs[i] === session[field])) return memo.result;
+  const result = computeVisibleMatches(session);
+  visibleMatchesMemo.set(session.matches, { inputs: MEMO_FIELDS.map((field) => session[field]), result });
+  return result;
+}
+
+function computeVisibleMatches(session: SearchSession): VisibleMatches {
   const bookmarkSet = new Set<CaseKey>(session.bookmarks);
   const sortList = (list: readonly PatternMatchItem[]): PatternMatchItem[] => {
     const copy = [...list];

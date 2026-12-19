@@ -11,11 +11,6 @@ interface CandlePoint {
   readonly ma20: number | null;
 }
 
-export interface EqualAtrScale {
-  readonly min: number;
-  readonly max: number;
-}
-
 function finiteOrNull(v: number | null): number | null {
   return v !== null && Number.isFinite(v) ? v : null;
 }
@@ -46,28 +41,6 @@ function fromMiniBars(bars: readonly SavedMiniBar[]): CandlePoint[] {
     .map((b) => ({ o: b.o, h: b.h, l: b.l, c: b.c, ma5: null, ma20: null }));
 }
 
-export function computeSharedAtrScale(
-  refBars: readonly PatternBar[],
-  refCoreStart: number,
-  caseBars: readonly PatternBar[],
-  caseCoreStart: number,
-  fallbackCaseMini?: readonly SavedMiniBar[] | null,
-): EqualAtrScale {
-  const a = normalizeBars(refBars, refCoreStart);
-  const b = caseBars.length > 0 ? normalizeBars(caseBars, caseCoreStart) : fromMiniBars(fallbackCaseMini ?? []);
-  const all = [...a, ...b];
-  if (all.length === 0) return { min: -1, max: 1 };
-  let min = Infinity;
-  let max = -Infinity;
-  for (const p of all) {
-    min = Math.min(min, p.l, p.ma5 ?? p.l, p.ma20 ?? p.l);
-    max = Math.max(max, p.h, p.ma5 ?? p.h, p.ma20 ?? p.h);
-  }
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return { min: -1, max: 1 };
-  const pad = Math.max((max - min) * 0.12, 0.25);
-  return { min: min - pad, max: max + pad };
-}
-
 interface MiniCandlesProps {
   bars?: readonly PatternBar[];
   miniBars?: readonly SavedMiniBar[] | null;
@@ -75,7 +48,6 @@ interface MiniCandlesProps {
   width: number;
   height: number;
   showMa?: boolean;
-  scale?: EqualAtrScale;
   className?: string;
 }
 
@@ -86,7 +58,6 @@ export function MiniCandles({
   width,
   height,
   showMa = false,
-  scale,
   className,
 }: MiniCandlesProps) {
   const points = bars.length > 0 ? normalizeBars(bars, coreStartIndex) : fromMiniBars(miniBars ?? []);
@@ -98,17 +69,15 @@ export function MiniCandles({
     );
   }
 
-  let min = scale?.min ?? Infinity;
-  let max = scale?.max ?? -Infinity;
-  if (!scale) {
-    for (const p of points) {
-      min = Math.min(min, p.l, showMa && p.ma5 !== null ? p.ma5 : p.l, showMa && p.ma20 !== null ? p.ma20 : p.l);
-      max = Math.max(max, p.h, showMa && p.ma5 !== null ? p.ma5 : p.h, showMa && p.ma20 !== null ? p.ma20 : p.h);
-    }
-    const pad = Math.max((max - min) * 0.12, 0.25);
-    min -= pad;
-    max += pad;
+  let min = Infinity;
+  let max = -Infinity;
+  for (const p of points) {
+    min = Math.min(min, p.l, showMa && p.ma5 !== null ? p.ma5 : p.l, showMa && p.ma20 !== null ? p.ma20 : p.l);
+    max = Math.max(max, p.h, showMa && p.ma5 !== null ? p.ma5 : p.h, showMa && p.ma20 !== null ? p.ma20 : p.h);
   }
+  const pad = Math.max((max - min) * 0.12, 0.25);
+  min -= pad;
+  max += pad;
 
   const padX = 4;
   const padY = 4;
@@ -137,9 +106,6 @@ export function MiniCandles({
   return (
     <svg className={className} width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       <rect x={bandX} y={1} width={Math.max(1, bandW)} height={height - 2} rx={2} fill="var(--hover)" />
-      {scale && (
-        <line x1={padX} y1={yOf(0)} x2={width - padX} y2={yOf(0)} stroke="var(--line)" strokeWidth={1} strokeDasharray="2 2" />
-      )}
       {showMa && (
         <>
           <path d={buildMaPath("ma20")} fill="none" stroke="var(--ind-2)" strokeWidth={1.1} opacity={0.85} />

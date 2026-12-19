@@ -30,7 +30,7 @@ python3 scripts/web.py e2e --grep @measure --workers=1 e2e/design-gallery-screen
 VALLY_E2E_TRACE=retain-on-failure python3 scripts/web.py e2e e2e/search.spec.ts
 ```
 
-`@measure` 태그 시험은 기본 실행에서 빠진다. 갤러리 촬영(`design-gallery-screens.spec.ts`)은 마지막 줄처럼 `--grep @measure`로 단독 실행한다. Playwright `trace`는 기본이 `"off"`이므로 실패한 시험을 추적할 때만 `VALLY_E2E_TRACE=retain-on-failure`(또는 `on`, `1`)를 켜고 해당 spec을 다시 돌린다. trace 파일은 실행 폴더의 `results/`에 남는다.
+`@measure` 태그 시험은 기본 실행에서 빠진다. 갤러리 촬영(`design-gallery-screens.spec.ts`)은 마지막 줄처럼 `--grep @measure`로 단독 실행한다. 인수에 `@measure`가 있으면 `scripts/web.py`가 `VALLY_E2E_SOURCEMAP=1`로 UI를 빌드해 `web/vite.config.ts`의 `build.sourcemap`을 켠다(산출물에 `.map`이 생기고 일반 실행의 빌드는 그대로다). 유사 패턴 사례를 띄운 일봉 6,000봉 차트를 3초간 끄는 비용은 `e2e/similar-drag-perf.spec.ts`가 CDP Profiler로 재서 프레임 수, 프레임당 전체·유사 패턴 코드(`src/features/similar/`, `src/stores/similar*`) 스크립트 시간, 유사 패턴 함수 순위를 출력한다. 호출 프레임은 `web/dev/cpuProfile.ts`가 source map으로 원래 파일에 귀속하고, 결과 JSON과 `.cpuprofile`(Chrome DevTools 성능 탭에서 열린다)은 `target/similar-drag-perf/`(`VALLY_PERF_OUT_DIR`로 바꾼다)에 쓴다. 부하 없는 PC에서 `--workers=1`로 돌린다. Playwright `trace`는 기본이 `"off"`이므로 실패한 시험을 추적할 때만 `VALLY_E2E_TRACE=retain-on-failure`(또는 `on`, `1`)를 켜고 해당 spec을 다시 돌린다. trace 파일은 실행 폴더의 `results/`에 남는다.
 
 frozen 의존성 설치, WASM 준비와 타입 검사, 현재 UI의 Vite 빌드가 성공한 뒤 실행별 정적 호스트와 Playwright를 시작한다. Rust 서버·DB·원천 수집을 준비하지 않는다. 각 시험의 `Scenario`가 생성된 애플리케이션 DTO 타입에 맞는 HTTP·WebSocket 응답과 문서 저장 상태를 제공한다. 알 수 없는 API·외부 통신은 실패한다. 준비 단계가 실패하면 시험을 실행하지 않는다.
 
