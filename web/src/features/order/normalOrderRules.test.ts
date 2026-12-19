@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { buildLimitStripModel, buildPriceChips, describeExecutionHint, quantityForWon, roundPriceToTick } from "./normalOrderRules";
+import { checkOrder } from "./orderCheck";
 import type { BuyingPower } from "./orderRules";
 
 const cashBuying: BuyingPower = {
@@ -60,76 +61,53 @@ describe("normalOrderRules", () => {
     expect(quantityForWon(3_000_000, null)).toBe(0);
   });
 
-  const buy = (funding: "cash" | "cash_margin" | "credit", buying: BuyingPower | null, requiredAmount: number, quantity: number) =>
-    buildLimitStripModel({ side: "buy", funding, nxtNotTraded: false, requiredAmount, evalPrice: 72400, quantity, buying, holdingQuantity: 120, sellableQuantity: 100 });
+  const strip = (side: "buy" | "sell", funding: "cash" | "cash_margin" | "credit", buying: BuyingPower | null, quantity: number, nxtNotTraded = false) =>
+    buildLimitStripModel({
+      check: checkOrder({ side, orderType: "limit", price: 72_400, quantity }, { buying, sellable: 100, nxtNotTraded }),
+      side,
+      funding,
+      holdingQuantity: 120,
+    });
 
-  test("현금은 미수 막대 없이 현금 한도에서 막히고, 미수로 가능하면 현금+미수로 바꾸기를 권한다", () => {
-    const within = buy("cash", cashBuying, 3_620_000, 50);
-    expect(within.blocked).toBe(false);
-    expect(within.marginPct).toBe(0);
-    expect(within.leftLabel).toBe("현금");
-    expect(within.leftValue).toBe("850만");
-    expect(within.rightLabel).toBe("한도");
-    expect(within.rightValue).toBe("850만");
+  test("현금 게이지는 현금과 한도를 보이고 초과 몫을 부족 금액으로 적는다", () => {
+    const within = strip("buy", "cash", cashBuying, 50);
+    expect(within).toMatchObject({ leftLabel: "현금", leftValue: "850만", rightLabel: "한도", rightValue: "850만", marginPct: 0, overPct: 0, dangerText: null });
 
-    const fitsMargin = buy("cash", cashBuying, 13_000_000, 180);
-    expect(fitsMargin.blocked).toBe(true);
-    expect(fitsMargin.marginPct).toBe(0);
-    expect(fitsMargin.fixLabel).toBe("현금+미수로 바꾸기");
-    expect(fitsMargin.fixKind).toBe("funding_cash_margin");
-    expect(fitsMargin.fixQuantity).toBeNull();
+    const fitsMargin = strip("buy", "cash", cashBuying, 180);
+    expect(fitsMargin).toMatchObject({ dangerText: "한도 초과 · 453만 부족", fixLabel: "현금+미수로 바꾸기", marginPct: 0 });
+    expect(fitsMargin.dangerTitle).toBe("현금 한도 8,500,000원을 넘습니다 · 최대 117");
 
-    const beyondMargin = buy("cash", cashBuying, 28_960_000, 400);
-    expect(beyondMargin.fixLabel).toBe("최대로 맞추기");
-    expect(beyondMargin.fixKind).toBe("fit_max_buy");
-    expect(beyondMargin.fixQuantity).toBe(117);
-
-    const noMargin = buy("cash", cashBuyingNoMargin, 13_000_000, 180);
-    expect(noMargin.fixKind).toBe("fit_max_buy");
-    expect(noMargin.fixQuantity).toBe(117);
+    expect(strip("buy", "cash", cashBuying, 400).fixLabel).toBe("최대로 맞추기");
+    expect(strip("buy", "cash", cashBuyingNoMargin, 180).fixLabel).toBe("최대로 맞추기");
   });
 
-  test("현금+미수는 현금을 넘는 몫을 미수 막대로 그리고 미수 한도에서 막힌다", () => {
-    const normal = buy("cash_margin", cashMarginBuying, 3_620_000, 50);
-    expect(normal.blocked).toBe(false);
-    expect(normal.marginPct).toBe(0);
-    expect(normal.leftLabel).toBe("현금");
-    expect(normal.leftValue).toBe("850만");
-    expect(normal.rightLabel).toBe("미수 포함");
-    expect(normal.rightValue).toBe("2,125만");
+  test("현금+미수 게이지는 현금을 넘는 몫을 미수 막대로 그린다", () => {
+    expect(strip("buy", "cash_margin", cashMarginBuying, 50)).toMatchObject({ leftLabel: "현금", leftValue: "850만", rightLabel: "미수 포함", rightValue: "2,125만", marginPct: 0 });
 
-    const margin = buy("cash_margin", cashMarginBuying, 13_000_000, 180);
-    expect(margin.blocked).toBe(false);
+    const margin = strip("buy", "cash_margin", cashMarginBuying, 180);
     expect(margin.marginPct).toBeGreaterThan(0);
     expect(margin.dangerText).toBeNull();
 
-    const over = buy("cash_margin", cashMarginBuying, 28_960_000, 400);
-    expect(over.blocked).toBe(true);
-    expect(over.fixKind).toBe("fit_max_buy");
-    expect(over.fixQuantity).toBe(293);
+    const over = strip("buy", "cash_margin", cashMarginBuying, 400);
+    expect(over.overPct).toBeGreaterThan(0);
+    expect(over.fixLabel).toBe("최대로 맞추기");
 
-    const noMargin = buy("cash_margin", cashMarginBuyingNoMargin, 13_000_000, 180);
-    expect(noMargin.blocked).toBe(true);
-    expect(noMargin.marginPct).toBe(0);
-    expect(noMargin.fixKind).toBe("fit_max_buy");
-    expect(noMargin.fixQuantity).toBe(117);
-    expect(buy("cash_margin", cashMarginBuyingNoMargin, 3_620_000, 50).rightLabel).toBe("한도");
+    expect(strip("buy", "cash_margin", cashMarginBuyingNoMargin, 50).rightLabel).toBe("한도");
   });
 
-  test("한도 스트립은 NXT·신용불가·매도초과를 고정 1줄 모델로 만든다", () => {
-    expect(buy("cash_margin", null, 0, 0).leftLabel).toBe("현금+미수");
+  test("한도를 모르면 값 없이 주문 구분만 보이고, NXT·신용 불가는 막대 전체를 초과로 칠하며 매도는 보유와 매도가능을 보인다", () => {
+    expect(strip("buy", "cash_margin", null, 0)).toMatchObject({ leftLabel: "현금+미수", leftValue: "-", rightValue: "-" });
 
-    const nxt = buildLimitStripModel({ side: "buy", funding: "cash", nxtNotTraded: true, requiredAmount: 72400, evalPrice: 72400, quantity: 1, buying: cashBuying, holdingQuantity: 120, sellableQuantity: 100 });
-    expect(nxt.blocked).toBe(true);
-    expect(nxt.fixKind).toBe("route_sor");
+    expect(strip("buy", "cash", cashBuying, 1, true)).toMatchObject({ overPct: 100, dangerText: "NXT 미거래 종목", fixLabel: "SOR 변경" });
+    expect(strip("buy", "credit", creditBlocked, 1)).toMatchObject({ overPct: 100, dangerText: "신용 불가 종목", dangerTitle: "신용 불가 종목", fixLabel: "현금 전환" });
 
-    const credit = buildLimitStripModel({ side: "buy", funding: "credit", nxtNotTraded: false, requiredAmount: 72400, evalPrice: 72400, quantity: 1, buying: creditBlocked, holdingQuantity: 120, sellableQuantity: 100 });
-    expect(credit.blocked).toBe(true);
-    expect(credit.fixKind).toBe("funding_cash");
+    expect(strip("sell", "cash", cashBuying, 50)).toMatchObject({ leftLabel: "보유", leftValue: "120주", rightLabel: "매도가능", rightValue: "100주", cashPct: 50, sellMode: true });
+    const overSell = strip("sell", "cash", cashBuying, 150);
+    expect(overSell).toMatchObject({ dangerText: "매도가능 100주 초과", fixLabel: "가능 수량 맞춤" });
+    expect(overSell.overPct).toBeCloseTo(100 / 3);
+  });
 
-    const overSell = buildLimitStripModel({ side: "sell", funding: "cash", nxtNotTraded: false, requiredAmount: 0, evalPrice: 72400, quantity: 150, buying: cashBuying, holdingQuantity: 120, sellableQuantity: 100 });
-    expect(overSell.blocked).toBe(true);
-    expect(overSell.fixKind).toBe("fit_max_sell");
-    expect(overSell.fixQuantity).toBe(100);
+  test("수량이나 가격이 비어 있으면 게이지에 막힘을 그리지 않는다", () => {
+    expect(strip("buy", "cash", cashBuying, 0)).toMatchObject({ dangerText: null, leftLabel: "현금" });
   });
 });

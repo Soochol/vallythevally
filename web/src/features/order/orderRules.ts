@@ -4,6 +4,7 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { cashMarginLimit, type CreditFundsState } from "../../orders/order/funds";
+import { CREDIT_INELIGIBLE_TEXT, overLimitText } from "./orderCheck";
 import type { PendingState, PendingWrite } from "./pendingWrites";
 
 export const HIGH_VALUE_WON = 100_000_000;
@@ -226,8 +227,6 @@ export function quantityForRatio(baseQuantity: number, percent: number): number 
   return percent >= 100 ? whole : Math.floor((whole * percent) / 100);
 }
 
-export const CREDIT_INELIGIBLE_TEXT = "이 종목은 신용으로 살 수 없습니다";
-
 export interface BuyingPower {
   readonly funding: OrderFunding;
   readonly amount: number;
@@ -296,12 +295,10 @@ export function buyingPowerOf(
   }
 }
 
-export const maxBuyQuantity = (price: number, amount: number): number => (price > 0 ? Math.floor(amount / price) : 0);
-
 export function buyQuantityForRatio(price: number, amount: number, percent: number): number {
   if (!(price > 0) || !(amount > 0) || !(percent > 0)) return 0;
   const budget = percent >= 100 ? amount : Math.floor((amount * percent) / 100);
-  return maxBuyQuantity(price, budget);
+  return Math.floor(budget / price);
 }
 
 export function orderQuantityForPrice(
@@ -352,46 +349,8 @@ export function resolveQuantityDisplay({
   };
 }
 
-const LIMIT_NAME: Readonly<Record<OrderFunding, string>> = { cash: "현금 한도", cash_margin: "현금+미수 한도", credit: "신용 한도" };
-
-export const marginOf = (won: number, buying: BuyingPower | null): number =>
-  buying !== null && buying.funding === "cash_margin" ? Math.max(0, won - buying.cashAmount) : 0;
-
-export type BuyPreview = "over" | "margin";
-
-export function buyPreview(price: number, quantity: number, buying: BuyingPower | null): BuyPreview | null {
-  if (buying === null || !(quantity > 0)) return null;
-  if (buying.funding === "credit" && !buying.creditEligible) return "over";
-  const won = orderAmount(price, quantity);
-  if (won > buying.amount) return "over";
-  return marginOf(won, buying) > 0 ? "margin" : null;
-}
-
-export interface BuyBlock {
-  readonly text: string;
-  readonly maxQuantity: number;
-  readonly cashMarginFits: boolean;
-}
-
-const overText = (buying: BuyingPower): string =>
-  `${LIMIT_NAME[buying.funding]} ${buying.amount.toLocaleString("ko-KR")}원을 넘습니다`;
-
-export const fitsCashMargin = (buying: BuyingPower, won: number): boolean =>
-  buying.funding === "cash" && buying.marginAmount !== null && won <= buying.marginAmount;
-
-export function buyBlock(price: number, quantity: number, buying: BuyingPower | null): BuyBlock | null {
-  if (buying === null || !(quantity > 0)) return null;
-  if (buying.funding === "credit" && !buying.creditEligible) {
-    return { text: buying.creditUnavailableReason ?? CREDIT_INELIGIBLE_TEXT, maxQuantity: 0, cashMarginFits: false };
-  }
-  if (buyPreview(price, quantity, buying) !== "over") return null;
-  const maxQuantity = maxBuyQuantity(price, buying.amount);
-  const cashMarginFits = fitsCashMargin(buying, orderAmount(price, quantity));
-  return { text: `${overText(buying)} · ${maxQuantity > 0 ? `최대 ${maxQuantity.toLocaleString("ko-KR")}` : "살 수 있는 수량이 없습니다"}`, maxQuantity, cashMarginFits };
-}
-
 const addedAmountProblem = (added: number, buying: BuyingPower | null): string | null =>
-  buying !== null && added > buying.amount ? `정정으로 늘어난 ${added.toLocaleString("ko-KR")}원이 ${overText(buying)}` : null;
+  buying !== null && added > buying.amount ? `정정으로 늘어난 ${added.toLocaleString("ko-KR")}원이 ${overLimitText(buying)}` : null;
 
 export const modifyBuyProblem = (fromPrice: number, toPrice: number, openQuantity: number, buying: BuyingPower | null): string | null =>
   addedAmountProblem(Math.max(0, toPrice - fromPrice) * openQuantity, buying);
@@ -406,10 +365,4 @@ export function amendBuyProblem(orders: readonly TradingOpenOrder[], toPrice: nu
     amendAllBuyProblem(cashOrders, toPrice, buyingForOrder(capacity, false)) ??
     amendAllBuyProblem(creditOrders, toPrice, buyingForOrder(capacity, true))
   );
-}
-
-export function capacityProblem(side: OrderSide, quantity: number, capacity: Capacity): string | null {
-  if (!(quantity > 0)) return "수량을 입력하세요";
-  if (side === "sell" && capacity.sellableQuantity !== null && quantity > capacity.sellableQuantity) return `매도 가능 수량(${capacity.sellableQuantity.toLocaleString("ko-KR")})을 넘습니다`;
-  return null;
 }

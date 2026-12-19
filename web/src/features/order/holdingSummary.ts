@@ -14,6 +14,7 @@ import type { Position, ReplayHolding, UnknownPositionReason } from "../../journ
 import { groupKey, type PriceGroup } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
 import type { HeldNow } from "../replay-fills/useReplayFills";
+import { sellableQuantity } from "./orderCheck";
 import type { AccountBalanceState } from "./useAccountBalance";
 
 export type ProfitUnit = "won" | "percent";
@@ -205,11 +206,8 @@ export function sellOrderQuantity(groups: ReadonlyMap<string, PriceGroup>, write
   return quantity;
 }
 
-export const remainingToSell = (holding: TradingHolding, sellOrdered: number): number => Math.min(holding.sellableQuantity, holding.quantity - sellOrdered);
-
 export function sellableFill(holding: TradingHolding | null, sellOrdered: number): string | null {
-  if (holding === null) return null;
-  const remaining = remainingToSell(holding, sellOrdered);
+  const remaining = sellableQuantity(holding, sellOrdered);
   return remaining > 0 ? String(remaining) : null;
 }
 

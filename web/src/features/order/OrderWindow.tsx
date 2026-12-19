@@ -32,7 +32,7 @@ import { EmptyState, ErrorState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AccountBand, type AccountPanelKind } from "./AccountBand";
-import { atLivePrice, averageRowPrice, heldNowOf, type HoldingView, holdingOf, holdingsForFunding, type ProfitUnit, remainingToSell, sellOrderQuantity, thenAveragePrice, toggledUnit } from "./holdingSummary";
+import { atLivePrice, averageRowPrice, heldNowOf, type HoldingView, holdingOf, holdingsForFunding, type ProfitUnit, sellOrderQuantity, thenAveragePrice, toggledUnit } from "./holdingSummary";
 import { ChevronIcon } from "../../ui/icons";
 import { BuyableChip, HoldingSummary } from "./HoldingSummary";
 import { FALLBACK_NOTICE, namedAccountText, type OrderAccountChoice } from "./orderAccount";
@@ -321,7 +321,6 @@ function OrderBody({
     () => <BuyableChip account={accountRef} accountText={accountText} balance={data.balance} orderable={data.orderable} funding={funding} credit={data.credit} buyableProblem={data.buyableProblem} view={holdingView} />,
     [accountRef, accountText, data.balance, data.orderable, funding, data.credit, data.buyableProblem, holdingView],
   );
-  const sellableRemaining = holding === null ? null : Math.max(0, remainingToSell(holding, sellOrdered));
   const shownLadder = replay.kind === "past" || (replay.kind === "live" && liveView !== null);
   const viState = useViSession(code, market.venueVi, market.expected, replay.kind === "live", shownLadder, market.liveView?.t ?? null);
   const auctionState = useCallAuctionSession(code, market.venue, symbolInfo?.nxtEnabled === true, market.expected, replay.kind === "live" && shownLadder && viState.kind === "inactive", market.liveView?.t ?? null);
@@ -374,7 +373,7 @@ function OrderBody({
           referencePrice={referencePrice}
           hoveredPrice={hoveredPrice}
           buying={data.capacity.buying}
-          sellableRemaining={sellableRemaining}
+          sellableRemaining={data.capacity.sellableQuantity}
           hasHolding={hasHolding}
           onMode={changePresetMode}
           onInput={changeInput}

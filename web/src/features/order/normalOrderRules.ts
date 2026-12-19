@@ -5,7 +5,7 @@ import { tickSize, type PriceBounds, type TickRule } from "../../lib/tick";
 import { AMOUNT_UNIT_WON } from "../../layout/windows/orderSettings";
 import { formatWon } from "../market-window/format";
 import { FUNDING_LABEL } from "../../orders/order/funds";
-import { type BuyingPower, fitsCashMargin } from "./orderRules";
+import { FIX_LABEL, isEntryBlock, type OrderBlock, type OrderCheck, type OrderFix, type OrderUsage } from "./orderCheck";
 
 export const NORMAL_RATIO_PRESETS = [
   { percent: 10, label: "10%" },
@@ -107,11 +107,7 @@ export function amountForPreset(man: number, price: number | null): number {
   return quantityForWon(man * AMOUNT_UNIT_WON, price);
 }
 
-export type LimitFixKind = "route_sor" | "funding_cash" | "funding_cash_margin" | "fit_max_buy" | "fit_max_sell";
-
 export interface LimitStripModel {
-  readonly blocked: boolean;
-  readonly blockedReason: string | null;
   readonly cashPct: number;
   readonly marginPct: number;
   readonly overPct: number;
@@ -123,8 +119,7 @@ export interface LimitStripModel {
   readonly dangerText: string | null;
   readonly dangerTitle: string | null;
   readonly fixLabel: string | null;
-  readonly fixKind: LimitFixKind | null;
-  readonly fixQuantity: number | null;
+  readonly fix: OrderFix | null;
 }
 
 export function formatManCompact(won: number): string {
@@ -132,158 +127,63 @@ export function formatManCompact(won: number): string {
   return man >= 1 ? `${man.toLocaleString("ko-KR")}만` : formatWon(won);
 }
 
+const percentOf = (part: number, total: number): number => (part / total) * 100;
+
+function fixLabelOf(fix: OrderFix | null, side: OrderSide): string | null {
+  if (fix === null) return null;
+  if (fix.kind === "fit_quantity") return side === "buy" ? "최대로 맞추기" : "가능 수량 맞춤";
+  return FIX_LABEL[fix.kind];
+}
+
+function dangerTextOf(block: OrderBlock, usage: OrderUsage | null): string {
+  if (block.kind === "over_limit" && usage !== null) return `한도 초과 · ${formatManCompact(usage.over)} 부족`;
+  if (block.kind === "over_sellable" && usage !== null) return `매도가능 ${usage.limit.toLocaleString("ko-KR")}주 초과`;
+  return block.label;
+}
+
+function idleLabels(check: OrderCheck, side: OrderSide, funding: OrderFunding, holdingQuantity: number) {
+  const { usage } = check;
+  if (side === "sell") {
+    return { leftLabel: "보유", leftValue: `${holdingQuantity.toLocaleString("ko-KR")}주`, rightLabel: "매도가능", rightValue: `${(usage?.limit ?? 0).toLocaleString("ko-KR")}주` };
+  }
+  if (usage === null) return { leftLabel: FUNDING_LABEL[funding], leftValue: "-", rightLabel: "한도", rightValue: "-" };
+  if (funding === "credit") {
+    return { leftLabel: "신용", leftValue: formatManCompact(check.requiredAmount), rightLabel: "신용 한도", rightValue: formatManCompact(usage.limit) };
+  }
+  return {
+    leftLabel: "현금",
+    leftValue: formatManCompact(usage.cashLimit),
+    rightLabel: usage.limit > usage.cashLimit ? "미수 포함" : "한도",
+    rightValue: formatManCompact(usage.limit),
+  };
+}
+
 export function buildLimitStripModel({
+  check,
   side,
   funding,
-  nxtNotTraded,
-  requiredAmount,
-  evalPrice,
-  quantity,
-  buying,
   holdingQuantity,
-  sellableQuantity,
 }: {
+  readonly check: OrderCheck;
   readonly side: OrderSide;
   readonly funding: OrderFunding;
-  readonly nxtNotTraded: boolean;
-  readonly requiredAmount: number;
-  readonly evalPrice: number;
-  readonly quantity: number;
-  readonly buying: BuyingPower | null;
   readonly holdingQuantity: number;
-  readonly sellableQuantity: number;
 }): LimitStripModel {
-  const base: LimitStripModel = {
-    blocked: false,
-    blockedReason: null,
-    cashPct: 0,
-    marginPct: 0,
-    overPct: 0,
-    sellMode: side === "sell",
-    leftLabel: "",
-    leftValue: "",
-    rightLabel: "",
-    rightValue: "",
-    dangerText: null,
-    dangerTitle: null,
-    fixLabel: null,
-    fixKind: null,
-    fixQuantity: null,
-  };
-
-  if (nxtNotTraded) {
-    return {
-      ...base,
-      blocked: true,
-      blockedReason: "NXT 미거래 종목",
-      overPct: 100,
-      dangerText: "NXT 미거래 종목",
-      dangerTitle: "이 종목은 NXT에서 거래되지 않아 주문할 수 없습니다",
-      fixLabel: "SOR 변경",
-      fixKind: "route_sor",
-    };
-  }
-
-  if (side === "buy" && funding === "credit" && buying !== null && !buying.creditEligible) {
-    return {
-      ...base,
-      blocked: true,
-      blockedReason: "신용 불가 종목",
-      overPct: 100,
-      dangerText: "신용 불가 종목",
-      dangerTitle: buying.creditUnavailableReason ?? "이 종목은 신용으로 살 수 없습니다",
-      fixLabel: "현금 전환",
-      fixKind: "funding_cash",
-    };
-  }
-
-  if (side === "buy") {
-    if (buying === null) {
-      return { ...base, leftLabel: FUNDING_LABEL[funding], leftValue: "-", rightLabel: "한도", rightValue: "-" };
-    }
-    const maxBuyQty = evalPrice > 0 ? Math.floor(buying.amount / evalPrice) : 0;
-    if (funding !== "credit") {
-      const totalBar = Math.max(buying.amount, requiredAmount, 1);
-      const cashPart = Math.min(requiredAmount, buying.cashAmount);
-      const marginPart = Math.max(0, Math.min(requiredAmount, buying.amount) - buying.cashAmount);
-      const overPart = Math.max(0, requiredAmount - buying.amount);
-      if (overPart > 0) {
-        const cashMarginFixes = fitsCashMargin(buying, requiredAmount);
-        return {
-          ...base,
-          blocked: true,
-          blockedReason: "주문 가능 한도 초과",
-          cashPct: (cashPart / totalBar) * 100,
-          marginPct: (marginPart / totalBar) * 100,
-          overPct: (overPart / totalBar) * 100,
-          dangerText: `한도 초과 · ${formatManCompact(overPart)} 부족`,
-          dangerTitle: `한도 초과: ${overPart.toLocaleString("ko-KR")}원 부족`,
-          fixLabel: cashMarginFixes ? "현금+미수로 바꾸기" : "최대로 맞추기",
-          fixKind: cashMarginFixes ? "funding_cash_margin" : "fit_max_buy",
-          fixQuantity: cashMarginFixes ? null : maxBuyQty,
-        };
-      }
-      return {
-        ...base,
-        cashPct: (cashPart / totalBar) * 100,
-        marginPct: (marginPart / totalBar) * 100,
-        leftLabel: "현금",
-        leftValue: formatManCompact(buying.cashAmount),
-        rightLabel: buying.amount > buying.cashAmount ? "미수 포함" : "한도",
-        rightValue: formatManCompact(buying.amount),
-      };
-    }
-
-    const totalBar = Math.max(buying.amount, requiredAmount, 1);
-    const used = Math.min(requiredAmount, buying.amount);
-    const over = Math.max(0, requiredAmount - buying.amount);
-    if (over > 0) {
-      return {
-        ...base,
-        blocked: true,
-        blockedReason: "신용 한도 초과",
-        cashPct: (used / totalBar) * 100,
-        overPct: (over / totalBar) * 100,
-        dangerText: `한도 초과 · ${formatManCompact(over)} 부족`,
-        dangerTitle: `신용 한도 초과: ${over.toLocaleString("ko-KR")}원 부족`,
-        fixLabel: "최대로 맞추기",
-        fixKind: "fit_max_buy",
-        fixQuantity: maxBuyQty,
-      };
-    }
-    return {
-      ...base,
-      cashPct: (used / totalBar) * 100,
-      leftLabel: "신용",
-      leftValue: formatManCompact(requiredAmount),
-      rightLabel: "신용 한도",
-      rightValue: formatManCompact(buying.amount),
-    };
-  }
-
-  if (quantity > sellableQuantity) {
-    const safeRatio = quantity > 0 ? (Math.max(0, sellableQuantity) / quantity) * 100 : 0;
-    return {
-      ...base,
-      blocked: true,
-      blockedReason: "매도가능 수량 초과",
-      cashPct: safeRatio,
-      overPct: 100 - safeRatio,
-      dangerText: `매도가능 ${sellableQuantity.toLocaleString("ko-KR")}주 초과`,
-      dangerTitle: `매도가능 수량(${sellableQuantity.toLocaleString("ko-KR")}주)을 초과했습니다`,
-      fixLabel: "가능 수량 맞춤",
-      fixKind: "fit_max_sell",
-      fixQuantity: Math.max(0, sellableQuantity),
-    };
-  }
-
-  const usedRatio = sellableQuantity > 0 ? Math.min(100, (quantity / sellableQuantity) * 100) : 0;
+  const { usage } = check;
+  const total = usage === null ? 1 : Math.max(usage.limit, usage.within + usage.margin + usage.over, 1);
+  const block = isEntryBlock(check.block) ? null : check.block;
+  const wholeBlock = block !== null && (block.kind === "nxt_not_traded" || block.kind === "credit_ineligible");
+  const bars = wholeBlock || usage === null
+    ? { cashPct: 0, marginPct: 0, overPct: wholeBlock ? 100 : 0 }
+    : { cashPct: percentOf(usage.within, total), marginPct: percentOf(usage.margin, total), overPct: percentOf(usage.over, total) };
+  const labels = block === null ? idleLabels(check, side, funding, holdingQuantity) : { leftLabel: "", leftValue: "", rightLabel: "", rightValue: "" };
   return {
-    ...base,
-    cashPct: usedRatio,
-    leftLabel: "보유",
-    leftValue: `${holdingQuantity.toLocaleString("ko-KR")}주`,
-    rightLabel: "매도가능",
-    rightValue: `${sellableQuantity.toLocaleString("ko-KR")}주`,
+    ...bars,
+    ...labels,
+    sellMode: side === "sell",
+    dangerText: block === null ? null : dangerTextOf(block, usage),
+    dangerTitle: block === null ? null : block.text,
+    fixLabel: block === null ? null : fixLabelOf(block.fix, side),
+    fix: block === null ? null : block.fix,
   };
 }
