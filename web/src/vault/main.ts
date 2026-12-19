@@ -604,15 +604,25 @@ export class Vault {
   }
 
   private async remove(expectedAccount: VaultAccountId | null, id: string): Promise<void> {
+    const revision = this.formRevision;
+    const uiRevision = this.uiRevision;
+    const targetKeyId = this.keyId;
+    const sameScreen = () => this.formRevision === revision && this.keyId === targetKeyId;
+    const isTargetShown = () => sameScreen() && this.shownAccount === expectedAccount;
     const account = await this.resolveActiveAccount();
     if (account === null) {
+      const stillSameScreen = sameScreen();
       this.clearRenderedKeys();
-      this.note.textContent = "로그인 상태를 확인할 수 없어 키를 삭제할 수 없습니다.";
+      if (stillSameScreen) {
+        this.note.textContent = "로그인 상태를 확인할 수 없어 키를 삭제할 수 없습니다.";
+      }
       return;
     }
     if (account !== expectedAccount) {
       await this.refresh().catch(() => {});
-      this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
+      if (this.uiRevision === uiRevision && this.keyId === targetKeyId && this.shownAccount === account) {
+        this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
+      }
       return;
     }
     try {
@@ -620,7 +630,7 @@ export class Vault {
       const { keys, ids } = await this.readKeys(scoped);
       if (!ids.includes(id)) {
         await this.refresh().catch(() => {});
-        this.note.textContent = KEY_NOT_FOUND;
+        if (isTargetShown()) this.note.textContent = KEY_NOT_FOUND;
         return;
       }
       await scoped.saveKeys(
@@ -628,12 +638,15 @@ export class Vault {
         { kind: "drop", id },
       );
     } catch {
-      this.note.textContent = KEY_REMOVE_FAILED;
+      if (isTargetShown()) this.note.textContent = KEY_REMOVE_FAILED;
       return;
     }
+    const stillShown = isTargetShown();
     await this.refresh().catch(() => {});
     this.postVaultBroadcast({ type: "changed", reason: "key_removed", account });
-    this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
+    if (stillShown && isTargetShown()) {
+      this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
+    }
     this.reply({ type: "changed", reason: "key_removed", status: this.status() });
   }
 
