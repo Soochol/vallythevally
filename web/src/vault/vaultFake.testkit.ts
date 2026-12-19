@@ -1,6 +1,7 @@
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import { toBase64url } from "./bytes";
 import { parseVaultAccountId, type VaultAccountId, type VaultConfig } from "./config";
+import { Vault } from "./main";
 import { type AccountVaultStore, keyFingerprint, type StoredKey, type VaultStore } from "./store";
 
 export const ACCOUNT_A = parseVaultAccountId("acct-A")!;
@@ -74,3 +75,182 @@ export function submitForm(root: HTMLElement, values: Record<string, string>): v
 
 export const buttonNamed = (root: HTMLElement, name: string): HTMLButtonElement | undefined =>
   [...root.querySelectorAll("button")].find((button) => button.textContent === name && !button.closest("[hidden]"));
+
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
+let nextId = 100;
+
+export const nextCommandId = (): number => nextId++;
+
+export async function view(replies: ReturnType<typeof spyOnVaultReplies>, command: Record<string, unknown>): Promise<number> {
+  const id = nextCommandId();
+  sendToVault({ type: "view", id, ...command });
+  await vi.waitFor(() => expect(replies.all().some((reply) => reply.type === "result" && reply.id === id)).toBe(true));
+  return id;
+}
+
+export const recordsOf = (keys: StoredKey[], disabled: string[] = []) => new Map<string, FakeAccountRecords>([[ACCOUNT_A, { keys, disabled }]]);
+
+export async function openVault(records: Map<string, FakeAccountRecords>, account: () => VaultAccountId | null = () => ACCOUNT_A, store: VaultStore = fakeVaultStore(records)) {
+  const replies = spyOnVaultReplies();
+  const root = document.createElement("div");
+  const vault = new Vault(vaultConfig(), store, root, false, async () => account());
+  await vault.start();
+  return { root, vault, replies };
+}
+
+export async function openGatedVault(
+  records: Map<string, FakeAccountRecords>,
+  store: VaultStore = fakeVaultStore(records),
+  initialView: Record<string, unknown> | null = { view: "keys", broker: "kiwoom" },
+) {
+  const replies = spyOnVaultReplies();
+  const root = document.createElement("div");
+  let currentAccount: VaultAccountId | null = ACCOUNT_A;
+  let pending: { readonly gate: ReturnType<typeof deferred<VaultAccountId | null>>; readonly entered: ReturnType<typeof deferred<void>> } | null = null;
+  const vault = new Vault(vaultConfig(), store, root, false, async () => {
+    if (pending === null) return currentAccount;
+    const current = pending;
+    pending = null;
+    current.entered.resolve();
+    return current.gate.promise;
+  });
+  await vault.start();
+  if (initialView !== null) await view(replies, initialView);
+  replies.clear();
+  const arm = () => {
+    const next = { gate: deferred<VaultAccountId | null>(), entered: deferred<void>() };
+    pending = next;
+    return {
+      entered: next.entered.promise,
+      release: (account: VaultAccountId | null = ACCOUNT_A) => {
+        currentAccount = account;
+        next.gate.resolve(account);
+      },
+    };
+  };
+  return { root, replies, arm };
+}
+
+export function failingSaveStore(records: Map<string, FakeAccountRecords>, error = new DOMException("quota exceeded", "QuotaExceededError")): VaultStore {
+  const base = fakeVaultStore(records);
+  const forAccount = base.forAccount.bind(base);
+  vi.spyOn(base, "forAccount").mockImplementation(async (account) => {
+    const scoped = await forAccount(account);
+    vi.spyOn(scoped, "saveKeys").mockRejectedValue(error);
+    return scoped;
+  });
+  return base;
+}
+
+export function gatedFailingSaveStore(records: Map<string, FakeAccountRecords>) {
+  const store = fakeVaultStore(records);
+  const forAccount = store.forAccount.bind(store);
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
+    const scoped = await forAccount(account);
+    vi.spyOn(scoped, "saveKeys").mockImplementation(async () => {
+      entered.resolve();
+      await release.promise;
+      throw new DOMException("quota exceeded", "QuotaExceededError");
+    });
+    return scoped;
+  });
+  return { store, entered: entered.promise, release: () => release.resolve() };
+}
+
+export function failingDisabledStore(records: Map<string, FakeAccountRecords>, error = new DOMException("quota exceeded", "QuotaExceededError")) {
+  const store = fakeVaultStore(records);
+  const forAccount = store.forAccount.bind(store);
+  const saveKeys = vi.fn(async () => {});
+  const arm = (spySave = true) => {
+    vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
+      const scoped = await forAccount(account);
+      vi.spyOn(scoped, "saveEngineDisabledKeys").mockRejectedValue(error);
+      if (spySave) vi.spyOn(scoped, "saveKeys").mockImplementation(saveKeys);
+      return scoped;
+    });
+  };
+  return { store, saveKeys, arm };
+}
+
+export function gatedKeysStore(records: Map<string, FakeAccountRecords>) {
+  const store = fakeVaultStore(records);
+  const forAccount = store.forAccount.bind(store);
+  let pending: { readonly account?: VaultAccountId; readonly gate: ReturnType<typeof deferred<void>>; readonly entered: ReturnType<typeof deferred<void>> } | null = null;
+  vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
+    const scoped = await forAccount(account);
+    const readKeys = scoped.keys.bind(scoped);
+    vi.spyOn(scoped, "keys").mockImplementation(async () => {
+      if (pending !== null && (pending.account === undefined || pending.account === account)) {
+        const current = pending;
+        pending = null;
+        current.entered.resolve();
+        await current.gate.promise;
+      }
+      return readKeys();
+    });
+    return scoped;
+  });
+  const arm = (account?: VaultAccountId) => {
+    const next = { account, gate: deferred<void>(), entered: deferred<void>() };
+    pending = next;
+    return { entered: next.entered.promise, release: () => next.gate.resolve() };
+  };
+  return { store, arm };
+}
+
+export function afterSaveStore(records: Map<string, FakeAccountRecords>, afterSave: () => void): VaultStore {
+  const store = fakeVaultStore(records);
+  const forAccount = store.forAccount.bind(store);
+  vi.spyOn(store, "forAccount").mockImplementation(async (account) => {
+    const scoped = await forAccount(account);
+    const saveKeys = scoped.saveKeys.bind(scoped);
+    vi.spyOn(scoped, "saveKeys").mockImplementation(async (next) => {
+      await saveKeys(next);
+      afterSave();
+    });
+    return scoped;
+  });
+  return store;
+}
+
+type RejectionListener = (reason: unknown) => void;
+
+interface RejectionEmitter {
+  on(event: "unhandledRejection", listener: RejectionListener): unknown;
+  off(event: "unhandledRejection", listener: RejectionListener): unknown;
+}
+
+function isRejectionEmitter(value: unknown): value is RejectionEmitter {
+  if (typeof value !== "object" || value === null) return false;
+  return typeof Reflect.get(value, "on") === "function" && typeof Reflect.get(value, "off") === "function";
+}
+
+export async function captureUnhandledRejections(run: () => Promise<void>): Promise<unknown[]> {
+  const emitter: unknown = Reflect.get(globalThis, "process");
+  expect(isRejectionEmitter(emitter)).toBe(true);
+  if (!isRejectionEmitter(emitter)) return [];
+  const rejected: unknown[] = [];
+  const onWindowRejection = (event: PromiseRejectionEvent) => {
+    rejected.push(event.reason);
+  };
+  const onProcessRejection: RejectionListener = (reason) => {
+    rejected.push(reason);
+  };
+  window.addEventListener("unhandledrejection", onWindowRejection);
+  emitter.on("unhandledRejection", onProcessRejection);
+  try {
+    await run();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  } finally {
+    window.removeEventListener("unhandledrejection", onWindowRejection);
+    emitter.off("unhandledRejection", onProcessRejection);
+  }
+  return rejected;
+}
