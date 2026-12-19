@@ -6,6 +6,7 @@ import type { Watchlists } from "../../api/generated/Watchlists";
 import { sendJson } from "../../api/http";
 import { windowId } from "../../layout/kinds";
 import type { WatchGrid } from "../../layout/windows/watchGrid";
+import { MAX_WATCHLIST_NAME } from "../../lib/watchlist";
 import { type Autosave, startAutosave } from "../../persist/autosave";
 import { createLayoutReceipt } from "../../persist/layoutReceipt";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
@@ -546,4 +547,134 @@ test("빈 바닥의 메뉴는 그 칸 목록 맨 아래에 빈칸/메모를 넣�
   fireEvent.contextMenu(cellAt(1).querySelector<HTMLElement>("[data-watch-cell-tail]")!);
   fireEvent.click(screen.getByRole("menuitem", { name: "빈칸/메모 추가" }));
   expect(memosByCell()).toEqual([["메모 반도체", "005930", "000660"], ["메모 2차전지", "086520", "메모 인터넷", "035420", "빈칸"]]);
+});
+
+test("종목 메뉴에서 다른 목록으로 옮기기와 복사 피커를 열고 뒤로·Escape·이동·복사·되돌리기가 동작한다", async () => {
+  const lists: Watchlist[] = [
+    {
+      id: "L1",
+      name: "반도체",
+      symbols: ["005930", "000660"],
+      groups: [{ id: "chip", name: "반도체", symbols: ["005930", "000660"] }],
+    },
+    {
+      id: "L2",
+      name: "2차전지",
+      symbols: ["005930", "086520"],
+      groups: [
+        { id: "cell", name: "2차전지", symbols: ["086520"] },
+        { id: "dup", name: "중복묶음", symbols: ["005930"] },
+      ],
+    },
+    {
+      id: "L3",
+      name: "내일 볼 것",
+      symbols: ["035720"],
+      groups: [{ id: "watch", name: "", symbols: ["035720"] }],
+    },
+  ];
+  seed({ cols: 2, rows: 1, slots: ["L2", "L1"] }, lists);
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+
+  fireEvent.contextMenu(cellAt(1).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
+  const rowMenu = screen.getByRole("menu", { name: /행 동작$/ });
+  const rowItems = within(rowMenu).getAllByRole("menuitem").map((el) => el.textContent);
+  expect(rowItems.slice(0, 6)).toEqual([
+    "위에 종목 추가…",
+    "위에 빈칸/메모 추가",
+    expect.stringContaining("맨 위로"),
+    "다른 목록으로 옮기기▸",
+    "다른 목록에 복사▸",
+    "종목코드 복사",
+  ]);
+
+  fireEvent.click(within(rowMenu).getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }));
+  const moveMenu = screen.getByRole("menu", { name: /다른 목록으로 옮기기$/ });
+  expect(moveMenu.textContent).toContain("· 옮길 곳");
+  expect(within(moveMenu).getByRole("button", { name: "뒤로" })).toBeTruthy();
+  const moveFilter = within(moveMenu).getByRole("textbox", { name: "옮길 곳 찾기" });
+  expect(moveFilter.getAttribute("placeholder")).toBe("찾기 또는 새 목록");
+
+  const moveItems = within(moveMenu).getAllByRole("menuitem");
+  expect(moveItems.map((el) => el.textContent)).toEqual([
+    "반도체지금 목록",
+    "2차전지이미 있음 · 여기서 빠짐",
+    "내일 볼 것1",
+  ]);
+  expect(moveItems[0]!.hasAttribute("disabled")).toBe(true);
+  expect(moveItems[1]!.hasAttribute("disabled")).toBe(false);
+  expect(moveItems[2]!.hasAttribute("disabled")).toBe(false);
+
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(screen.getByRole("menu", { name: /행 동작$/ })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }));
+  fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
+  expect(screen.getByRole("menu", { name: /행 동작$/ })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^내일 볼 것/ }));
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(symbolsOf("L1", "chip")).toEqual(["000660"]);
+  expect(symbolsOf("L3", "watch")).toEqual(["035720", "005930"]);
+  expect(useSelectionStore.getState().toast?.text).toContain("내일 볼 것으로 옮겼습니다");
+  undoLast();
+  await waitFor(() => {
+    expect(symbolsOf("L1", "chip")).toEqual(["005930", "000660"]);
+    expect(symbolsOf("L3", "watch")).toEqual(["035720"]);
+  });
+
+  fireEvent.contextMenu(cellAt(1).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
+  fireEvent.click(screen.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^2차전지/ }));
+  expect(symbolsOf("L1", "chip")).toEqual(["000660"]);
+  expect(symbolsOf("L2", "cell")).toEqual(["086520"]);
+  expect(symbolsOf("L2", "dup")).toEqual(["005930"]);
+  undoLast();
+  await waitFor(() => {
+    expect(symbolsOf("L1", "chip")).toEqual(["005930", "000660"]);
+  });
+
+  fireEvent.contextMenu(cellAt(1).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
+  fireEvent.click(screen.getByRole("menuitem", { name: /^다른 목록에 복사/ }));
+  const copyMenu = screen.getByRole("menu", { name: /다른 목록에 복사$/ });
+  expect(copyMenu.textContent).toContain("· 복사할 곳");
+  const copyItems = within(copyMenu).getAllByRole("menuitem");
+  expect(copyItems.map((el) => el.textContent)).toEqual([
+    "반도체지금 목록",
+    "2차전지이미 있음",
+    "내일 볼 것1",
+  ]);
+  expect(copyItems[0]!.hasAttribute("disabled")).toBe(true);
+  expect(copyItems[1]!.hasAttribute("disabled")).toBe(true);
+  expect(copyItems[2]!.hasAttribute("disabled")).toBe(false);
+
+  const copyFilter = within(copyMenu).getByRole("textbox", { name: "복사할 곳 찾기" });
+  fireEvent.change(copyFilter, { target: { value: "가".repeat(MAX_WATCHLIST_NAME + 1) } });
+  const tooLongItem = within(copyMenu).getByRole("menuitem", { name: /목록 만들고 복사/ });
+  expect(tooLongItem.hasAttribute("disabled")).toBe(true);
+  expect(tooLongItem.textContent).toContain(`목록 이름은 ${MAX_WATCHLIST_NAME}자까지입니다`);
+
+  fireEvent.change(copyFilter, { target: { value: "새 후보" } });
+  const createCopyItem = within(copyMenu).getByRole("menuitem", { name: "'새 후보' 목록 만들고 복사" });
+  expect(createCopyItem.hasAttribute("disabled")).toBe(false);
+  fireEvent.click(createCopyItem);
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(symbolsOf("L1", "chip")).toEqual(["005930", "000660"]);
+  expect(useWatchlistStore.getState().lists.at(-1)).toMatchObject({ name: "새 후보", symbols: ["005930"] });
+});
+
+test("옮길 곳 피커에서 새 목록 이름을 입력해 바로 만들고 옮길 수 있다", () => {
+  seed({ cols: 1, rows: 1, slots: ["L1"] }, MULTI_LISTS);
+  renderWithProviders(<WatchPanel id={WINDOW} />);
+
+  fireEvent.contextMenu(cellAt(0).querySelector<HTMLElement>('li[data-code="005930"] [data-main]')!);
+  fireEvent.click(screen.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ }));
+  const filter = screen.getByRole("textbox", { name: "옮길 곳 찾기" });
+  fireEvent.change(filter, { target: { value: "방산" } });
+  fireEvent.click(screen.getByRole("menuitem", { name: "'방산' 목록 만들고 옮기기" }));
+
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(symbolsOf("L1", "chip")).toEqual(["000660"]);
+  expect(useWatchlistStore.getState().lists.at(-1)).toMatchObject({ name: "방산", symbols: ["005930"] });
 });
