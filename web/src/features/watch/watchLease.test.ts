@@ -1,26 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { LeaseOptions } from "../../stores/quoteBook";
-import { capWatchLeases, WATCH_LEASE_DEBOUNCE_MS, WatchLeaseCoordinator, type WatchLeaseTarget } from "./watchLease";
+import { WATCH_LEASE_DEBOUNCE_MS, WatchLeaseCoordinator, type WatchLeaseTarget } from "./watchLease";
 
 function createFakeTarget() {
   const calls: (readonly SymbolCode[])[] = [];
   const optionsCalls: (LeaseOptions | undefined)[] = [];
-  let active = 0;
+  const live = new Set<readonly SymbolCode[]>();
   const target: WatchLeaseTarget = {
     lease(symbols, options) {
       calls.push(symbols);
       optionsCalls.push(options);
-      active += 1;
-      let released = false;
+      live.add(symbols);
       return () => {
-        if (released) return;
-        released = true;
-        active -= 1;
+        live.delete(symbols);
       };
     },
   };
-  return { target, calls, optionsCalls, activeCount: () => active };
+  return { target, calls, optionsCalls, activeCount: () => live.size, liveSymbols: () => [...live].flat() };
 }
 
 const makeCodes = (count: number, base = 100_000): SymbolCode[] =>
@@ -60,7 +57,7 @@ describe("WatchLeaseCoordinator", () => {
 
     coordinator.unregister(win);
     expect(quotes.activeCount()).toBe(0);
-    expect(coordinator.snapshot().leased).toEqual([]);
+    expect(coordinator.leased()).toEqual([]);
   });
 
   test("기본 WatchLeaseCoordinator는 120종목을 넘어도 잘라내지 않고 watch tier로 전체를 lease한다", () => {
@@ -75,42 +72,36 @@ describe("WatchLeaseCoordinator", () => {
     coordinator.register(winA, codesA, false);
     coordinator.register(winB, codesB, true);
 
-    expect(coordinator.snapshot().leased).toEqual([...codesA, ...codesB]);
-    expect(coordinator.snapshot().overflow).toEqual([]);
-    expect(coordinator.snapshot().microLeased).toEqual(codesB);
+    expect(quotes.liveSymbols()).toEqual([...codesA, ...codesB]);
+    expect(micro.liveSymbols()).toEqual(codesB);
     expect(quotes.optionsCalls.at(-1)).toEqual({ tier: "watch" });
 
     coordinator.unregister(winA);
     coordinator.unregister(winB);
+    expect(quotes.activeCount()).toBe(0);
+    expect(micro.activeCount()).toBe(0);
   });
 
-  test("명시한 cap을 주면 여러 관심종목 창의 합을 그 개수로 자르고 나머지를 overflow로 남긴다", () => {
+  test("여러 창이 같은 종목을 담으면 한 번만 lease하고 micro는 필요한 창의 종목만 lease한다", () => {
     const quotes = createFakeTarget();
     const micro = createFakeTarget();
-    const coordinator = new WatchLeaseCoordinator(quotes.target, micro.target, 120);
+    const coordinator = new WatchLeaseCoordinator(quotes.target, micro.target);
     const winA = Symbol("winA");
     const winB = Symbol("winB");
 
-    const codesA = makeCodes(80, 100_000);
-    const codesB = makeCodes(70, 200_000);
-    coordinator.register(winA, codesA, false);
-    coordinator.register(winB, codesB, true);
+    const codesA = makeCodes(90, 100_000);
+    const codesB = [...codesA.slice(0, 20), ...makeCodes(60, 200_000)];
+    coordinator.register(winA, codesA, true);
+    coordinator.register(winB, codesB, false);
 
-    expect(coordinator.snapshot().leased).toHaveLength(120);
-    expect(coordinator.snapshot().overflow).toEqual(codesB.slice(40));
-    expect(coordinator.snapshot().microLeased).toEqual(codesB.slice(0, 40));
+    expect(quotes.liveSymbols()).toEqual([...codesA, ...makeCodes(60, 200_000)]);
+    expect(micro.liveSymbols()).toEqual(codesA);
 
     coordinator.unregister(winA);
-    expect(coordinator.snapshot().leased).toEqual(codesB);
-    expect(coordinator.snapshot().overflow).toEqual([]);
+    vi.advanceTimersByTime(WATCH_LEASE_DEBOUNCE_MS);
+    expect(quotes.liveSymbols()).toEqual(codesB);
+    expect(micro.activeCount()).toBe(0);
 
     coordinator.unregister(winB);
   });
-});
-
-test("여러 칸과 창의 구독을 합칠 때 중복을 빼고, 상한이 있으면 앞쪽만 남긴다", () => {
-  const winA = makeCodes(90, 100_000);
-  const winB = [...winA.slice(0, 20), ...makeCodes(60, 200_000)];
-  expect(capWatchLeases([winA, winB])).toEqual({ leased: [...winA, ...makeCodes(60, 200_000)], overflow: [] });
-  expect(capWatchLeases([winA, winB], 120)).toEqual({ leased: [...winA, ...makeCodes(30, 200_000)], overflow: makeCodes(30, 200_030) });
 });
