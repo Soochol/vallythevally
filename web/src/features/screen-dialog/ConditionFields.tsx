@@ -18,7 +18,7 @@ import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
 import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PREV_BAR_COMPARE, RANK_LABEL, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_UNIT } from "../../lib/screener";
-import { addMaLine, removeMaLine, setQuoteTotalsMode, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
+import { addMaLine, hasPivotBreakoutOption, removeMaLine, setQuoteTotalsMode, togglePivotBreakoutOption, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
 
 export interface LineUi {
   label: string;
@@ -138,6 +138,9 @@ const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}`>, string> = {
   minWallEok: "최소 벽 금액",
   minRatio: "우위 배수",
   minTotalEok: "최소 총잔량",
+  streak: "연속 돌파",
+  closeMinPct: "종가 최소",
+  closeMaxPct: "종가 최대",
 };
 const KIND_FIELD_NAME: { [K in KindChoice]?: Partial<Record<FieldKey, string>> } = {
   new_high: { n: "신고가 기간" },
@@ -146,7 +149,7 @@ const KIND_FIELD_NAME: { [K in KindChoice]?: Partial<Record<FieldKey, string>> }
   traded_value_high: { n: `${NEW_HIGH_NAME.traded_value} 기간` },
   surge: { n: "평균 기간" },
   volume_percent: { minPct: "거래량 %" },
-  volume_pivot_breakout: { n: "신고 기간" },
+  volume_pivot_breakout: { n: "신고 기간", streak: "연속 돌파", within: "첫 돌파 거리", closeMinPct: "종가 최소", closeMaxPct: "종가 최대" },
   ma_position: { length: "이평 기간" },
   ma_cross: { fast: "짧은 이평", slow: "긴 이평" },
   rsi: { length: "RSI 기간" },
@@ -185,6 +188,7 @@ const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly
   loss_rank: RANK_PRESETS,
   quote_wall: { minWallEok: ["0.5", "1", "3", "5", "10"] },
   quote_totals: { minRatio: ["1.2", "1.5", "2", "3"], minTotalEok: ["5", "10", "30", "50", "100"] },
+  volume_pivot_breakout: { streak: ["2", "3", "5"], within: ["3", "5", "10", "20"], closeMinPct: ["-2", "0", "2", "5"], closeMaxPct: ["5", "8", "10", "15"] },
 };
 const BAR_COUNT_FIELDS: ReadonlySet<FieldKey> = new Set(["n", "back"]);
 const MA_FIELDS: ReadonlySet<KindChoice> = new Set(["ma_position", "ma_alignment", "ma_cross"]);
@@ -336,14 +340,73 @@ export function KindFields({ ui, line, onChange }: KindProps) {
           <span>이상인</span>
         </>
       );
-    case "volume_pivot_breakout":
+    case "volume_pivot_breakout": {
+      const hasStreak = hasPivotBreakoutOption(line, "streak");
+      const hasWithin = hasPivotBreakoutOption(line, "within");
+      const hasCloseRange = hasPivotBreakoutOption(line, "closeRange");
+      if (!hasStreak && !hasWithin && !hasCloseRange) {
+        return (
+          <>
+            <span>고가가</span>
+            <Word>{number("n", line.n, (n) => onChange({ ...line, n }))}{unit}</Word>
+            <span>신고거래량 봉 중 가장 최근 봉의 고가를 돌파한</span>
+          </>
+        );
+      }
       return (
         <>
           <span>고가가</span>
           <Word>{number("n", line.n, (n) => onChange({ ...line, n }))}{unit}</Word>
-          <span>신고거래량 봉 중 가장 최근 봉의 고가를 돌파한</span>
+          <span>신고거래량 봉 중 가장 최근 봉의 고가를</span>
+          {hasStreak && (
+            <span className="sentence-word scr-opt">
+              {number("streak", line.streak!, (streak) => onChange({ ...line, streak }))}봉 연속
+              <button
+                type="button"
+                className="scr-opt-x"
+                aria-label="연속 돌파 빼기"
+                title="연속 돌파 빼기"
+                onClick={() => onChange(togglePivotBreakoutOption(line, "streak", false))}
+              >
+                <CloseIcon size={10} />
+              </button>
+            </span>
+          )}
+          <span>{hasWithin || hasCloseRange ? "돌파했고," : "돌파한"}</span>
+          {hasWithin && (
+            <span className="sentence-word scr-opt">
+              첫 돌파는 기준봉 뒤
+              {number("within", line.within!, (within) => onChange({ ...line, within }))}봉 안{hasCloseRange ? "" : "인"}
+              <button
+                type="button"
+                className="scr-opt-x"
+                aria-label="첫 돌파 거리 빼기"
+                title="첫 돌파 거리 빼기"
+                onClick={() => onChange(togglePivotBreakoutOption(line, "within", false))}
+              >
+                <CloseIcon size={10} />
+              </button>
+            </span>
+          )}
+          {hasCloseRange && (
+            <span className="sentence-word scr-opt">
+              종가가 기준봉 고가의
+              {number("closeMinPct", line.closeMinPct ?? "", (closeMinPct) => onChange({ ...line, closeMinPct }))}~
+              {number("closeMaxPct", line.closeMaxPct ?? "", (closeMaxPct) => onChange({ ...line, closeMaxPct }))}% 위인
+              <button
+                type="button"
+                className="scr-opt-x"
+                aria-label="종가 위치 빼기"
+                title="종가 위치 빼기"
+                onClick={() => onChange(togglePivotBreakoutOption(line, "closeRange", false))}
+              >
+                <CloseIcon size={10} />
+              </button>
+            </span>
+          )}
         </>
       );
+    }
     case "ma_position":
       return (
         <>

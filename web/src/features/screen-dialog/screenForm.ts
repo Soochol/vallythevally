@@ -43,7 +43,7 @@ export type KindFields =
   | { kind: "near_extreme"; extreme: Extreme; n: string; withinPct: string }
   | { kind: "surge"; field: SurgeField; n: string; times: string }
   | { kind: "volume_percent"; minPct: string }
-  | { kind: "volume_pivot_breakout"; n: string }
+  | { kind: "volume_pivot_breakout"; n: string; streak?: string; within?: string; closeMinPct?: string; closeMaxPct?: string }
   | { kind: "ma_position"; field: PriceField; method: MaMethod; length: string; side: Side }
   | { kind: "ma_alignment"; method: MaMethod; lengths: readonly string[]; order: MaOrder }
   | { kind: "ma_cross"; method: MaMethod; fastLine: CloseOrMa; fast: string; slow: string; direction: Direction }
@@ -123,7 +123,10 @@ export type FieldKey =
   | "period"
   | "minWallEok"
   | "minRatio"
-  | "minTotalEok";
+  | "minTotalEok"
+  | "streak"
+  | "closeMinPct"
+  | "closeMaxPct";
 
 export type ConditionErrors = Partial<Record<FieldKey, string>>;
 
@@ -270,7 +273,18 @@ function fieldsOf(condition: Condition): KindFields {
     case "volume_percent":
       return { kind: "volume_percent", minPct: numberText(condition.minPct) };
     case "volume_pivot_breakout":
-      return { kind: "volume_pivot_breakout", n: text(condition.n) };
+      return {
+        kind: "volume_pivot_breakout",
+        n: text(condition.n),
+        ...(condition.streak !== undefined ? { streak: text(condition.streak) } : {}),
+        ...(condition.within !== undefined ? { within: text(condition.within) } : {}),
+        ...(condition.closeVsPivotMinPct !== undefined || condition.closeVsPivotMaxPct !== undefined
+          ? {
+              closeMinPct: condition.closeVsPivotMinPct !== undefined ? numberText(condition.closeVsPivotMinPct) : "",
+              closeMaxPct: condition.closeVsPivotMaxPct !== undefined ? numberText(condition.closeVsPivotMaxPct) : "",
+            }
+          : {}),
+      };
     case "ma_position":
       return { kind: "ma_position", field: condition.field, method: condition.method, length: text(condition.length), side: condition.side };
     case "ma_alignment":
@@ -457,6 +471,38 @@ export function placeCondition(draft: ScreenDraft, key: number, target: number):
 
 type Lengths = Extract<ConditionDraft, { kind: "ma_alignment" }>;
 
+export type VolumePivotBreakoutDraft = Extract<ConditionDraft, { kind: "volume_pivot_breakout" }>;
+export type PivotBreakoutOption = "streak" | "within" | "closeRange";
+
+export function hasPivotBreakoutOption(line: VolumePivotBreakoutDraft, option: PivotBreakoutOption): boolean {
+  if (option === "streak") return line.streak !== undefined;
+  if (option === "within") return line.within !== undefined;
+  return line.closeMinPct !== undefined || line.closeMaxPct !== undefined;
+}
+
+export function togglePivotBreakoutOption(
+  line: VolumePivotBreakoutDraft,
+  option: PivotBreakoutOption,
+  enabled?: boolean,
+): VolumePivotBreakoutDraft {
+  const next = enabled ?? !hasPivotBreakoutOption(line, option);
+  if (option === "streak") {
+    if (next) return { ...line, streak: line.streak ?? "2" };
+    const { streak: _dropped, ...rest } = line;
+    return rest;
+  }
+  if (option === "within") {
+    if (next) return { ...line, within: line.within ?? "5" };
+    const { within: _dropped, ...rest } = line;
+    return rest;
+  }
+  if (next) {
+    return { ...line, closeMinPct: line.closeMinPct ?? "0", closeMaxPct: line.closeMaxPct ?? "8" };
+  }
+  const { closeMinPct: _dropMin, closeMaxPct: _dropMax, ...rest } = line;
+  return rest;
+}
+
 export function addMaLine(line: Lengths): Lengths {
   if (line.lengths.length >= MAX_MA_LINES) return line;
   const longest = Number(line.lengths.at(-1));
@@ -602,7 +648,28 @@ function parseCondition(line: ConditionDraft): { reader: LineReader; condition: 
     }
     case "volume_pivot_breakout": {
       const n = r.count("n", line.n);
-      return { reader: r, condition: { kind: "volume_pivot_breakout", period, recentBars: recentBars(), n } };
+      const streak = line.streak !== undefined ? r.count("streak", line.streak) : undefined;
+      const within = line.within !== undefined ? r.count("within", line.within) : undefined;
+      let closeVsPivotMinPct: number | undefined;
+      let closeVsPivotMaxPct: number | undefined;
+      if (line.closeMinPct !== undefined || line.closeMaxPct !== undefined) {
+        const [min, max] = r.bounds("closeMinPct", "closeMaxPct", line.closeMinPct ?? "", line.closeMaxPct ?? "", "any");
+        if (min !== null) closeVsPivotMinPct = min;
+        if (max !== null) closeVsPivotMaxPct = max;
+      }
+      return {
+        reader: r,
+        condition: {
+          kind: "volume_pivot_breakout",
+          period,
+          recentBars: recentBars(),
+          n,
+          ...(streak !== undefined ? { streak } : {}),
+          ...(within !== undefined ? { within } : {}),
+          ...(closeVsPivotMinPct !== undefined ? { closeVsPivotMinPct } : {}),
+          ...(closeVsPivotMaxPct !== undefined ? { closeVsPivotMaxPct } : {}),
+        },
+      };
     }
     case "ma_position": {
       const length = r.length("length", line.length);

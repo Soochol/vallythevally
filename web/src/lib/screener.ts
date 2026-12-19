@@ -182,7 +182,7 @@ export function conditionNeededBars(condition: BarCondition): number {
       case "volume_percent":
         return 2;
       case "volume_pivot_breakout":
-        return condition.n + 1;
+        return condition.n + (condition.streak ?? 1);
       case "ma_position":
         return condition.length;
       case "ma_alignment":
@@ -325,8 +325,21 @@ function claimOf(condition: BarCondition): Claim {
       return { state: `${subject(FIELD_LABEL[condition.field])} 직전 ${bars(condition.n)} 평균의 ${decimal(condition.times)}배 이상` };
     case "volume_percent":
       return { state: `${PREV_BAR_COMPARE[condition.period]} 거래량 ${decimal(condition.minPct)}% 이상` };
-    case "volume_pivot_breakout":
-      return { event: `${subject("고가")} ${bars(condition.n)} 신고거래량 봉 중 가장 최근 봉의 고가를 돌파` };
+    case "volume_pivot_breakout": {
+      const breakout = condition.streak !== undefined ? `${count(condition.streak)}봉 연속 돌파` : "돌파";
+      const extras: string[] = [];
+      if (condition.within !== undefined) extras.push(`첫 돌파는 기준봉 뒤 ${count(condition.within)}봉 안`);
+      if (condition.closeVsPivotMinPct !== undefined || condition.closeVsPivotMaxPct !== undefined) {
+        const min = condition.closeVsPivotMinPct;
+        const max = condition.closeVsPivotMaxPct;
+        if (min !== undefined && max !== undefined) extras.push(`종가가 기준봉 고가의 ${decimal(min)}~${decimal(max)}% 위`);
+        else if (min !== undefined) extras.push(`종가가 기준봉 고가의 ${decimal(min)}% 이상 위`);
+        else if (max !== undefined) extras.push(`종가가 기준봉 고가의 ${decimal(max)}% 이하 위`);
+      }
+      const head = `${subject("고가")} ${bars(condition.n)} 신고거래량 봉 중 가장 최근 봉의 고가를 ${breakout}`;
+      if (extras.length === 0) return { event: head };
+      return { state: `${head}하고, ${extras.join(", ")}` };
+    }
     case "ma_position":
       return { state: `${subject(FIELD_LABEL[condition.field])} ${bars(condition.length)} ${maName(condition.method)} ${SIDE_LABEL[condition.side]}` };
     case "ma_alignment": {

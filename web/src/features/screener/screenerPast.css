@@ -1,0 +1,58 @@
+.scr-period-label {
+  padding-left: var(--s1);
+  font-size: var(--ctrl-fs-s);
+  color: var(--text-3);
+}
+
+.scr-period-note {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+tr.scr-day td {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  height: 26px;
+  padding: 0 var(--win-pad-x);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line-subtle);
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+tr.scr-day td .scr-day-n {
+  margin-left: var(--s2);
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.scr-opt {
+  gap: var(--s0);
+}
+
+.scr-opt-x {
+  display: inline-grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-left: var(--s0);
+  border-radius: var(--r-s);
+  color: var(--text-3);
+}
+
+.scr-opt-x:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+@container win (width < 480px) {
+  .scr-past-symbols {
+    display: none;
+  }
+}
