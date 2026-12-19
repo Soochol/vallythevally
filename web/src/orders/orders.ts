@@ -2,7 +2,7 @@ import { useOutageStore } from "../api/outage/outageStore";
 import type { FillDay } from "../api/generated/contract/FillDay";
 import type { OrderFunding } from "../api/generated/contract/OrderFunding";
 import type { TradingCreditOrderable } from "../api/generated/TradingCreditOrderable";
-import { marginLocked } from "./order/funds";
+import { cashMarginLimit } from "./order/funds";
 import type { NotedCommand } from "./order/notedCommand";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "./order/orderCapabilities";
 import { isBroker } from "../lib/brokers";
@@ -182,7 +182,7 @@ export const browserFunding = (): FundingStore =>
     load: (ref) => {
       try {
         const stored = localStorage.getItem(FUNDING_KEY + ref);
-        return stored === null ? null : stored === "credit" ? "credit" : "cash";
+        return stored === null ? null : stored === "credit" || stored === "cash_margin" ? stored : "cash";
       } catch {
         return null;
       }
@@ -532,24 +532,26 @@ export class DirectOrders {
     if (reply.type !== "buying_power") throw new ApiRequestError("internal", "주문 서버 답이 주문 가능 금액이 아니다");
     const power = reply.power;
     const rate = (centi: number | undefined) => (centi === undefined ? null : centi / 100);
-    const accountRate = rate(power.accountRateCenti);
-    const includesMargin = power.marginWon !== undefined && power.marginQuantity !== undefined && !marginLocked(accountRate);
+    const figures = {
+      cashAmount: power.cashWon,
+      cashQuantity: power.cashQuantity,
+      marginAmount: power.marginWon ?? null,
+      marginQuantity: power.marginQuantity ?? null,
+      accountRate: rate(power.accountRateCenti),
+      appliedRate: rate(power.appliedRateCenti),
+    };
+    const limit = cashMarginLimit(figures);
     return {
       accountRef: accountRefOf(target),
       code,
       side,
       price,
-      amount: includesMargin ? power.marginWon! : power.cashWon,
-      quantity: includesMargin ? power.marginQuantity! : power.cashQuantity,
-      cashAmount: power.cashWon,
-      cashQuantity: power.cashQuantity,
-      marginAmount: power.marginWon ?? null,
-      marginQuantity: power.marginQuantity ?? null,
+      amount: limit.amount,
+      quantity: limit.quantity,
+      ...figures,
       deposit: power.depositWon ?? null,
       unpaid: power.unpaidWon,
       stockRate: rate(power.stockRateCenti),
-      accountRate,
-      appliedRate: rate(power.appliedRateCenti),
     };
   }
 
@@ -732,7 +734,7 @@ export class DirectOrders {
     if (input.funding === "credit" && !capabilities.credit) return this.rejectNow(input.commandId, target, base, "invalid_order");
     if (kind === "limit" && !validPrice(input.price)) return this.rejectNow(input.commandId, target, base, "invalid_order");
     const price: OrderPrice = kind === "limit" ? { kind: "limit", price: input.price! } : { kind };
-    const funding = input.funding === "credit" ? { funding: "credit" as const } : {};
+    const funding = input.funding === undefined || input.funding === "cash" ? {} : { funding: input.funding };
     return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity, ...funding }, base, handOver);
   }
 

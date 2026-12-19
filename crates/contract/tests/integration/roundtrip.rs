@@ -802,13 +802,24 @@ fn amend_and_market_signing_inputs_are_fixed_text_shared_with_the_web() {
     let credit_json = serde_json::to_string(&credit).unwrap();
     assert!(credit_json.contains(r#""funding":"credit""#));
     assert_eq!(serde_json::from_str::<OrderCommand>(&credit_json).unwrap(), credit);
+    let cash_margin = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("000660").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 2, funding: OrderFunding::CashMargin };
+    assert_eq!(cash_margin.signing_input(&key, 8), "tikk-order-v1\ncmd-0000000000000001\n8\nkiwoom\n1234567890\nplace\n000660\nbuy\nkrx\nlimit:70000\n2\ncash_margin");
+    let cash_margin_json = serde_json::to_string(&cash_margin).unwrap();
+    assert!(cash_margin_json.contains(r#""funding":"cash_margin""#));
+    assert_eq!(serde_json::from_str::<OrderCommand>(&cash_margin_json).unwrap(), cash_margin);
+    for (funding, text) in [(OrderFunding::Cash, "cash"), (OrderFunding::CashMargin, "cash_margin"), (OrderFunding::Credit, "credit")] {
+        assert_eq!(serde_json::to_string(&funding).unwrap(), format!("\"{text}\""));
+        assert_eq!(serde_json::from_str::<OrderFunding>(&format!("\"{text}\"")).unwrap(), funding);
+    }
+    assert!(OrderFunding::Cash.is_cash() && !OrderFunding::CashMargin.is_cash() && !OrderFunding::Credit.is_cash());
+    assert!(OrderFunding::Credit.is_credit() && !OrderFunding::Cash.is_credit() && !OrderFunding::CashMargin.is_credit());
     let partial = OrderCommand::Cancel { target, symbol: SymbolCode::parse("005930").unwrap(), original_order_no: OrderNo::parse("0000123").unwrap(), quantity: Some(4) };
     assert_eq!(partial.signing_input(&key, 9), "tikk-order-v1\ncmd-0000000000000001\n9\nkiwoom\n1234567890\ncancel\n005930\n0000123\n4");
     assert_eq!(SignedOrderSwitch::signing_input(false, 10), "tikk-order-switch-v1\noff\n10");
 }
 
 #[test]
-fn buying_power_cash_limit_reflects_margin_and_credit_power_round_trips() {
+fn buying_power_cash_margin_limit_reflects_margin_availability_and_credit_power_round_trips() {
     let base = BuyingPower {
         cash_won: 1_000_000,
         cash_quantity: 10,
@@ -820,24 +831,32 @@ fn buying_power_cash_limit_reflects_margin_and_credit_power_round_trips() {
         account_rate_centi: Some(4_000),
         applied_rate_centi: Some(4_000),
     };
-    assert!(base.includes_margin());
-    assert_eq!((base.cash_limit_won(), base.cash_limit_quantity()), (2_500_000, 25));
+    assert!(base.margin_available());
+    assert_eq!((base.cash_margin_limit_won(), base.cash_margin_limit_quantity()), (2_500_000, 25));
 
-    let full_cash = BuyingPower { account_rate_centi: Some(10_000), ..base };
-    assert!(!full_cash.includes_margin());
-    assert_eq!((full_cash.cash_limit_won(), full_cash.cash_limit_quantity()), (1_000_000, 10));
+    let full_account = BuyingPower { account_rate_centi: Some(10_000), ..base };
+    assert!(!full_account.margin_available());
+    assert_eq!((full_account.cash_margin_limit_won(), full_account.cash_margin_limit_quantity()), (1_000_000, 10));
+
+    let full_applied = BuyingPower { applied_rate_centi: Some(10_000), ..base };
+    assert!(!full_applied.margin_available());
+    assert_eq!((full_applied.cash_margin_limit_won(), full_applied.cash_margin_limit_quantity()), (1_000_000, 10));
 
     let no_margin = BuyingPower { margin_won: None, margin_quantity: None, account_rate_centi: None, ..base };
-    assert!(!no_margin.includes_margin());
-    assert_eq!((no_margin.cash_limit_won(), no_margin.cash_limit_quantity()), (1_000_000, 10));
+    assert!(!no_margin.margin_available());
+    assert_eq!((no_margin.cash_margin_limit_won(), no_margin.cash_margin_limit_quantity()), (1_000_000, 10));
 
     let no_margin_qty = BuyingPower { margin_quantity: None, ..base };
-    assert!(!no_margin_qty.includes_margin());
-    assert_eq!((no_margin_qty.cash_limit_won(), no_margin_qty.cash_limit_quantity()), (1_000_000, 10));
+    assert!(!no_margin_qty.margin_available());
+    assert_eq!((no_margin_qty.cash_margin_limit_won(), no_margin_qty.cash_margin_limit_quantity()), (1_000_000, 10));
 
-    let kis_margin = BuyingPower { account_rate_centi: None, ..base };
-    assert!(kis_margin.includes_margin());
-    assert_eq!((kis_margin.cash_limit_won(), kis_margin.cash_limit_quantity()), (2_500_000, 25));
+    let kis_margin = BuyingPower { account_rate_centi: None, applied_rate_centi: None, ..base };
+    assert!(kis_margin.margin_available());
+    assert_eq!((kis_margin.cash_margin_limit_won(), kis_margin.cash_margin_limit_quantity()), (2_500_000, 25));
+
+    let kis_margin_not_above_cash = BuyingPower { margin_won: Some(1_000_000), margin_quantity: Some(10), account_rate_centi: None, applied_rate_centi: None, ..base };
+    assert!(!kis_margin_not_above_cash.margin_available());
+    assert_eq!((kis_margin_not_above_cash.cash_margin_limit_won(), kis_margin_not_above_cash.cash_margin_limit_quantity()), (1_000_000, 10));
 
     let credit = CreditBuyingPower { eligible: true, amount_won: 3_000_000, quantity: 40, deposit_rate_centi: Some(4_500), reason: None };
     let reply = GatewayReply::CreditBuyingPower { power: credit.clone() };

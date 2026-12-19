@@ -76,12 +76,17 @@ fn check_cached_buying_power(entry: &Entry, command: &OrderCommand) -> Option<(G
         return None;
     };
     match funding {
-        OrderFunding::Cash => {
+        OrderFunding::Cash | OrderFunding::CashMargin => {
             if let OrderPrice::Limit { price } = price
                 && let Some(power) = entry.buying_powers.get(symbol)
-                && u64::from(*price) * u64::from(*quantity) > power.cash_limit_won()
             {
-                return Some((GatewayErrorCode::OverCashLimit, None));
+                let limit_won = match funding {
+                    OrderFunding::CashMargin => power.cash_margin_limit_won(),
+                    _ => power.cash_won,
+                };
+                if u64::from(*price) * u64::from(*quantity) > limit_won {
+                    return Some((GatewayErrorCode::OverCashLimit, None));
+                }
             }
         }
         OrderFunding::Credit => {
@@ -180,7 +185,7 @@ impl Engine {
                         Plan::Direct(OutboundApi::Kis(api), body.to_string())
                     }
                 },
-                (OrderFunding::Cash, _) => match target.broker {
+                (OrderFunding::Cash | OrderFunding::CashMargin, _) => match target.broker {
                     Broker::Kiwoom => {
                         let (api, body) = place_request(symbol, *side, *venue, *price, *quantity);
                         Plan::Direct(OutboundApi::Kiwoom(api), body.to_string())

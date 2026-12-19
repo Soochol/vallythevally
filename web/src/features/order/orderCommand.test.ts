@@ -3,16 +3,17 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { UNSUPPORTED_TEXT } from "./statusText";
 import { createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
+import type { BuyingPower } from "./orderRules";
 import { BROKERS } from "../../lib/brokers";
 import { AMEND_UNSUPPORTED_TEXT } from "../../orders/order/orderCapabilities";
 import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL, STALE_BOOK_TEXT } from "./statusText";
 
 const NEVER_LOCKED = () => false;
 
-const cashBuying = (amount: number, cashAmount = amount, ratioAmount = cashAmount) => ({
+const cashBuying = (amount: number, cashAmount = amount, marginAmount: number | null = null) => ({
   funding: "cash" as const,
   amount,
-  ratioAmount,
+  marginAmount,
   cashAmount,
   creditEligible: true,
   creditUnavailableReason: null,
@@ -175,6 +176,47 @@ describe("createOrderCommands", () => {
     expect(status?.action).toBeDefined();
     status?.action?.run();
     expect(tightSink.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", price: 70_000, quantity: 5 }));
+  });
+
+  it("현금 한도를 넘어도 현금+미수 한도 안이면 현금+미수로 바꾸기를 권하고, 그 밖에는 N주 보내기를 권한다", () => {
+    const withMargin = makeContext({ quantity: 20, capacity: { sellableQuantity: 50, buying: cashBuying(350_000, 350_000, 3_000_000) } });
+    const suggestSink = makeSink();
+    createOrderCommands(() => withMargin, suggestSink.sink, NEVER_LOCKED).place("buy", 70_000);
+    expect(suggestSink.sink.place).not.toHaveBeenCalled();
+    const suggested = vi.mocked(suggestSink.sink.say).mock.calls[0]?.[0];
+    expect(suggested?.tone).toBe("error");
+    expect(suggested?.action?.label).toBe("현금+미수로 바꾸기");
+
+    const aboveMargin = makeContext({ quantity: 50, capacity: { sellableQuantity: 50, buying: cashBuying(350_000, 350_000, 3_000_000) } });
+    const aboveSink = makeSink();
+    createOrderCommands(() => aboveMargin, aboveSink.sink, NEVER_LOCKED).place("buy", 70_000);
+    expect(vi.mocked(aboveSink.sink.say).mock.calls[0]?.[0].action?.label).toBe("5로 보내기");
+
+    const noMargin = makeContext({ quantity: 20, capacity: { sellableQuantity: 50, buying: cashBuying(350_000) } });
+    const noMarginSink = makeSink();
+    createOrderCommands(() => noMargin, noMarginSink.sink, NEVER_LOCKED).place("buy", 70_000);
+    expect(vi.mocked(noMarginSink.sink.say).mock.calls[0]?.[0].action?.label).toBe("5로 보내기");
+
+    const cashMarginLimit: BuyingPower = { ...cashBuying(3_000_000, 350_000, 3_000_000), funding: "cash_margin" };
+    const overMarginCtx = makeContext({ funding: "cash_margin", quantity: 50, capacity: { sellableQuantity: 50, buying: cashMarginLimit } });
+    const overMarginSink = makeSink();
+    createOrderCommands(() => overMarginCtx, overMarginSink.sink, NEVER_LOCKED).place("buy", 70_000);
+    const overMargin = vi.mocked(overMarginSink.sink.say).mock.calls[0]?.[0];
+    expect(overMargin?.text).toContain("현금+미수 한도 3,000,000원을 넘습니다");
+    expect(overMargin?.action?.label).toBe("42로 보내기");
+  });
+
+  it("현금+미수에서 현금을 넘는 부분은 미수 금액으로 싣고 현금에서는 싣지 않는다", () => {
+    const cashMarginPower: BuyingPower = { ...cashBuying(3_000_000, 350_000, 3_000_000), funding: "cash_margin" };
+    const marginCtx = makeContext({ funding: "cash_margin", quantity: 10, capacity: { sellableQuantity: 50, buying: cashMarginPower } });
+    const marginSink = makeSink();
+    createOrderCommands(() => marginCtx, marginSink.sink, NEVER_LOCKED).place("buy", 70_000);
+    expect(marginSink.sink.place).toHaveBeenCalledWith(expect.objectContaining({ quantity: 10, margin: 350_000, funding: "cash_margin" }));
+
+    const cashCtx = makeContext({ funding: "cash", quantity: 5, capacity: { sellableQuantity: 50, buying: cashBuying(350_000, 350_000, 3_000_000) } });
+    const cashSink = makeSink();
+    createOrderCommands(() => cashCtx, cashSink.sink, NEVER_LOCKED).place("buy", 70_000);
+    expect(cashSink.sink.place).toHaveBeenCalledWith(expect.objectContaining({ quantity: 5, margin: 0, funding: "cash" }));
   });
 
   it("정정을 지원하지 않는 계좌에서는 정정 드롭을 보내지 않고 취소 뒤 새 주문을 안내하며 취소는 막지 않는다", () => {
@@ -353,7 +395,7 @@ describe("createOrderCommands", () => {
       funding: "credit",
       capacity: {
         sellableQuantity: 0,
-        buying: { funding: "credit", amount: 0, ratioAmount: 0, cashAmount: 0, creditEligible: false, creditUnavailableReason: "신용 불가 종목입니다" },
+        buying: { funding: "credit", amount: 0, marginAmount: null, cashAmount: 0, creditEligible: false, creditUnavailableReason: "신용 불가 종목입니다" },
       },
     });
     const blockedSink = makeSink();
@@ -366,7 +408,7 @@ describe("createOrderCommands", () => {
       confirmOrders: true,
       capacity: {
         sellableQuantity: 0,
-        buying: { funding: "credit", amount: 10_000_000, ratioAmount: 10_000_000, cashAmount: 0, creditEligible: true, creditUnavailableReason: null },
+        buying: { funding: "credit", amount: 10_000_000, marginAmount: null, cashAmount: 0, creditEligible: true, creditUnavailableReason: null },
       },
     });
     const okSink = makeSink();
@@ -412,7 +454,7 @@ describe("합계 칸 전체 정정", () => {
     const creditIneligible = {
       funding: "credit" as const,
       amount: 0,
-      ratioAmount: 0,
+      marginAmount: null,
       cashAmount: 0,
       creditEligible: false,
       creditUnavailableReason: "신용 불가 종목",
@@ -434,7 +476,7 @@ describe("합계 칸 전체 정정", () => {
     const tightCredit = {
       funding: "credit" as const,
       amount: 500,
-      ratioAmount: 500,
+      marginAmount: null,
       cashAmount: 0,
       creditEligible: true,
       creditUnavailableReason: null,

@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use contract::gateway::{Fill, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, OpenOrder, OrderCommand, OrderFunding, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{Fill, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, OpenOrder, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
 
 pub const PROBE_WINDOW_MS: i64 = 5_000;
 pub const PLACED_AFTER_SEND_MS: i64 = 60_000;
@@ -41,7 +41,7 @@ pub fn judge(command: &OrderCommand, sent_at_ms: i64, known: &HashSet<OrderNo>, 
     let until = sent_at_ms.saturating_add(PLACED_AFTER_SEND_MS);
     let mut candidates: HashSet<OrderNo> = HashSet::new();
     for order in open {
-        if order.credit && *funding == OrderFunding::Cash {
+        if order.credit && !funding.is_credit() {
             continue;
         }
         if order.symbol == *symbol && order.side == *side && order.quantity == *quantity && price_agrees(*price, order.price) && order.placed_at_ms >= since && order.placed_at_ms <= until && !known.contains(&order.order_no) {
@@ -77,6 +77,7 @@ pub fn resolved_outcome(order_no: Option<&OrderNo>) -> GatewayOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use contract::gateway::OrderFunding;
     use contract::SymbolCode;
     use contract::gateway::{BrokerAccountNo, BrokerAccountRef};
 

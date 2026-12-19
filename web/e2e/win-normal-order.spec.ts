@@ -80,6 +80,27 @@ test("한도 초과 시 버튼을 잠그고 최대로 맞추기로 수량을 조
   await expect(win.getByTestId("normal-order-submit")).toBeEnabled();
 });
 
+test("현금 한도를 넘고 미수로 가능하면 현금+미수로 바꾸기로 주문 구분을 바꿔 보낸다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  api.orderable = { cashAmount: 2_100_000, cashQuantity: 30, marginAmount: 5_250_000, marginQuantity: 75, deposit: 2_100_000, unpaid: 0, stockRate: 40, accountRate: 40, appliedRate: 40 };
+  const win = await openNormalOrderRig(page, scenario);
+
+  await win.getByTestId("normal-order-qty-input").fill("50");
+  await expect(win.getByTestId("normal-order-submit")).toBeDisabled();
+  await expect(win.getByTestId("normal-order-limit-danger")).toContainText("한도 초과");
+  await expect(win.getByTestId("normal-order-limit-fix")).toHaveText("현금+미수로 바꾸기");
+
+  await win.getByTestId("normal-order-limit-fix").click();
+  await expect(win.getByTestId("normal-order-qty-input")).toHaveValue("50");
+  await expect(win.getByTestId("normal-order-limit-danger")).toHaveCount(0);
+  await expect(win.getByTestId("normal-order-submit")).toBeEnabled();
+
+  await win.getByTestId("normal-order-submit").click();
+  await expect.poll(() => api.kiwoomOrders.length).toBe(1);
+  expect(api.kiwoomOrders[0]!.body.ord_qty).toBe("50");
+});
+
 test("미체결 탭에서 인라인 정정을 실행한다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000101", "buy", BASE - 100, 5)]);

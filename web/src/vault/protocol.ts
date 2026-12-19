@@ -162,7 +162,7 @@ export function parseOrderCommand(value: unknown): OrderCommand | null {
     const price = parseOrderPrice(value.price);
     const sided = value.side === "buy" || value.side === "sell";
     const venued = value.venue === "krx" || value.venue === "nxt" || value.venue === "sor";
-    const fundingOk = value.funding === undefined || value.funding === "cash" || value.funding === "credit";
+    const fundingOk = value.funding === undefined || value.funding === "cash" || value.funding === "cash_margin" || value.funding === "credit";
     if (!price || !sided || !venued || !fundingOk || !isUnsigned(value.quantity, U32_MAX)) return null;
     return {
       type: "place",
@@ -172,7 +172,7 @@ export function parseOrderCommand(value: unknown): OrderCommand | null {
       venue: value.venue as "krx" | "nxt" | "sor",
       price,
       quantity: value.quantity,
-      ...(value.funding === "credit" ? { funding: "credit" as const } : {}),
+      ...(value.funding === "cash_margin" || value.funding === "credit" ? { funding: value.funding } : {}),
     };
   }
   if (typeof value.originalOrderNo !== "string" || !ORDER_NO.test(value.originalOrderNo)) return null;

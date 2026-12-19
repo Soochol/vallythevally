@@ -15,6 +15,7 @@ import { ETF_ETN_AFTER_HOURS_TEXT, isEtfOrEtnAfterHours, sellQuantityAtPrice } f
 import { withDirectionJosa } from "./josa";
 import type { CurrentAccount } from "./orderAccount";
 import { AMEND_UNSUPPORTED_TEXT, canAmend, priceKindSupported } from "../../orders/order/orderCapabilities";
+import { setOrderFunding } from "./orderApi";
 import {
   amendBuyProblem,
   buyBlock,
@@ -204,7 +205,11 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         sink.say({
           tone: "error",
           text: block.text,
-          action: block.maxQuantity > 0 ? { label: `${withDirectionJosa(block.maxQuantity)} 보내기`, run: () => place(side, price, block.maxQuantity) } : undefined,
+          action: block.cashMarginFits
+            ? { label: "현금+미수로 바꾸기", run: () => void setOrderFunding("cash_margin", ctx.currentAccount?.ref ?? null) }
+            : block.maxQuantity > 0
+              ? { label: `${withDirectionJosa(block.maxQuantity)} 보내기`, run: () => place(side, price, block.maxQuantity) }
+              : undefined,
         });
         return;
       }

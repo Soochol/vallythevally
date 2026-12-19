@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Broker;
-use crate::gateway::{OrderCommand, OrderFunding, OrderPrice, OrderVenue};
+use crate::gateway::{OrderCommand, OrderPrice, OrderVenue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -192,7 +192,7 @@ pub struct TradingCapabilities {
 impl TradingCapabilities {
     pub fn allows(&self, command: &OrderCommand) -> bool {
         match command {
-            OrderCommand::Place { price, venue, funding, .. } => self.prices.allows(*price) && self.venues.allows(*venue) && (*funding == OrderFunding::Cash || self.credit),
+            OrderCommand::Place { price, venue, funding, .. } => self.prices.allows(*price) && self.venues.allows(*venue) && (!funding.is_credit() || self.credit),
             OrderCommand::Amend { price, .. } => self.amend != AmendRule::None && matches!(price, OrderPrice::Limit { .. }) && self.prices.allows(*price),
             OrderCommand::Cancel { quantity, .. } => quantity.is_none() || self.partial_cancel,
         }
@@ -315,6 +315,7 @@ pub fn broker_profiles_module() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gateway::OrderFunding;
 
     #[test]
     fn every_profile_sits_at_the_index_its_broker_looks_up() {

@@ -8,7 +8,7 @@ import { TradeHighlightField } from "../trades/TradeHighlightField";
 import { setLadderRate } from "../workspace/canvasCommands";
 import { Segmented } from "../market-window/parts";
 import { LadderSpacingField } from "./LadderSpacingField";
-import { AMOUNT_PRESET_COUNT, INCLUDE_MARGIN_IN_BUY_RATIO_LABEL, KEEP_LAST_ENTRY_LABEL, ORDER_ROUTES, ORDER_SOUND_LABEL, type OrderSettings, routeLabel, withAmountPreset } from "../../layout/windows/orderSettings";
+import { AMOUNT_PRESET_COUNT, KEEP_LAST_ENTRY_LABEL, ORDER_ROUTES, ORDER_SOUND_LABEL, type OrderSettings, routeLabel, withAmountPreset } from "../../layout/windows/orderSettings";
 import { primeOrderSound } from "../../stores/orderSound";
 import { MOCK_KRX_ONLY_TEXT, REJECT_TEXT } from "./statusText";
 
@@ -26,7 +26,7 @@ interface Props {
   readonly onChange: (settings: OrderSettings) => void;
 }
 
-type FlagKey = "keepLastEntry" | "includeMarginInBuyRatio" | "averageDot" | "divider" | "rate" | "skipSpreadGap" | "maskAccount" | "sound";
+type FlagKey = "keepLastEntry" | "averageDot" | "divider" | "rate" | "skipSpreadGap" | "maskAccount" | "sound";
 
 interface FlagSpec {
   readonly key: FlagKey;
@@ -37,7 +37,6 @@ interface FlagSpec {
 
 const ORDER_FLAGS: readonly FlagSpec[] = [
   { key: "keepLastEntry", label: KEEP_LAST_ENTRY_LABEL, title: "마지막으로 선택한 수량을 그 창의 그 종목마다 기억해 다시 열 때 그 값으로 시작합니다" },
-  { key: "includeMarginInBuyRatio", label: INCLUDE_MARGIN_IN_BUY_RATIO_LABEL, title: "끄면 현금 비율 매수의 전량·비율 단추가 미수 없는 금액까지만 계산합니다" },
 ];
 
 const LADDER_FLAGS: readonly FlagSpec[] = [

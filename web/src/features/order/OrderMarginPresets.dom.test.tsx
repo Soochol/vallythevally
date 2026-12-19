@@ -9,7 +9,6 @@ import { useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { INCLUDE_MARGIN_IN_BUY_RATIO_LABEL } from "../../layout/windows/orderSettings";
 import { OrderWindow } from "./OrderWindow";
 import { ACCOUNT, BASE, CODE, openOrder, setupOrderEnv } from "./orderTestHarness";
 
@@ -81,7 +80,7 @@ test("현금·신용 전환은 즉시 바뀌며 보유 요약·한도·보유 �
   expect(buyable.hasAttribute("data-tone")).toBe(false);
   expect(buyable.getAttribute("aria-label")).toBe("매수 가능 · 현금");
   expect(screen.getByTestId("order-funding").textContent).toBe("현금");
-  expect(buyable.textContent).toContain("1,500,000,000원");
+  expect(buyable.textContent).toContain("500,000,000원");
   expect(buyable.getAttribute("data-unpaid")).toBe("1000000");
   await waitFor(() => expect(screen.getByTestId("summary-quantity").textContent).toContain("100"));
   expect(screen.getByTestId("summary-average").textContent).toContain("68,000");
@@ -99,8 +98,19 @@ test("현금·신용 전환은 즉시 바뀌며 보유 요약·한도·보유 �
   expect(screen.getByTestId("funds-deposit-today").textContent).toContain("520,000,000원");
   expect(env.fundsCalls()).toBe(1);
   expect(screen.getByTestId("funds-no-margin").textContent).toContain("500,000,000원");
-  expect(within(panel).getByTestId("funds-cash").textContent).toBe("현금미수 가능 · 계좌 40%1,500,000,000원");
+  expect(within(panel).getByTestId("funds-cash").textContent).toBe("현금미수 없음500,000,000원");
+  expect(within(panel).getByTestId("funds-cash_margin").textContent).toBe("현금+미수미수 가능 · 계좌 40%1,500,000,000원");
   expect(screen.getByTestId("funds-unpaid")).toBeTruthy();
+
+  fireEvent.click(screen.getByTestId("funds-cash_margin"));
+  await waitFor(() => expect(buyable.getAttribute("data-funding")).toBe("cash_margin"));
+  expect(buyable.getAttribute("aria-label")).toBe("매수 가능 · 현금+미수");
+  expect(screen.getByTestId("order-funding").textContent).toBe("현금+미수");
+  expect(buyable.textContent).toContain("1,500,000,000원");
+  expect(screen.getByTestId("funding-toggle").getAttribute("data-funding")).toBe("cash_margin");
+  expect(screen.getByTestId("summary-quantity").textContent).toContain("100");
+  expect(screen.getByTestId("summary-average").textContent).toContain("68,000");
+  expect(screen.getByTestId("account-tab-holdings").getAttribute("aria-label")).toBe("보유종목 1");
 
   fireEvent.click(screen.getByTestId("funds-credit"));
   await waitFor(() => expect(buyable.getAttribute("data-funding")).toBe("credit"));
@@ -123,7 +133,8 @@ test("현금·신용 전환은 즉시 바뀌며 보유 요약·한도·보유 �
   expect(lockedBuyable.textContent).toContain("400,000,000원");
   fireEvent.click(lockedBuyable);
   const lockedPanel = await screen.findByTestId("funds-panel");
-  expect(within(lockedPanel).getByTestId("funds-cash").textContent).toContain("미수 불가 · 계좌 100%");
+  expect(within(lockedPanel).getByTestId("funds-cash_margin").textContent).toBe("현금+미수미수 불가 · 계좌 100%400,000,000원");
+  expect(within(lockedPanel).getByTestId("funds-cash_margin").hasAttribute("disabled")).toBe(false);
   expect(within(lockedPanel).queryByTestId("funds-no-margin")).toBeNull();
   lockedView.client.clear();
   lockedView.unmount();
@@ -136,7 +147,7 @@ test("현금·신용 전환은 즉시 바뀌며 보유 요약·한도·보유 �
   failedBuyable.client.clear();
 });
 
-test("비율 매수에 미수 포함 토글 OFF는 119주, ON은 298주를 계산하고 토글 OFF여도 직접 입력 200·298주 주문이 들어간다", async () => {
+test("비율 매수 기준은 주문 구분이 정한다. 현금은 119주, 현금+미수는 298주를 계산하고 현금에서 200주는 막혀 현금+미수로 바꾸면 들어간다", async () => {
   const price = 72_000;
   const env = setupOrderEnv({
     quotePrice: price,
@@ -163,6 +174,7 @@ test("비율 매수에 미수 포함 토글 OFF는 119주, ON은 298주를 계�
   const buyPresets = within(row).getByRole("group", { name: "매수 비율 프리셋" });
   const btnFull = requireButton(within(buyPresets).getByRole("button", { name: "전량" }));
   await waitFor(() => expect(btnFull.disabled).toBe(false));
+  expect(btnFull.title).toContain("현금 매수가능");
 
   fireEvent.click(btnFull);
   expect(qtyInput.value).toBe("119");
@@ -170,20 +182,19 @@ test("비율 매수에 미수 포함 토글 OFF는 119주, ON은 298주를 계�
   fireEvent.change(qtyInput, { target: { value: "200", selectionStart: 3 } });
   const cellAt72k = requireElement(`[data-order-cell][data-side="buy"][data-price="${price}"]`);
   fireEvent.dblClick(cellAt72k);
-  await waitFor(() => expect(env.placedBodies()).toHaveLength(1));
-  expect(env.placedBodies()[0]).toMatchObject({ side: "buy", price, quantity: 200 });
+  const status = await screen.findByTestId("order-status");
+  expect(status.textContent).toContain("현금 한도 8,596,000원을 넘습니다");
+  expect(env.placedBodies()).toHaveLength(0);
+  fireEvent.click(within(status).getByRole("button", { name: "현금+미수로 바꾸기" }));
+  await waitFor(() => expect(screen.getByTestId("summary-buyable").getAttribute("data-funding")).toBe("cash_margin"));
+  expect(localStorage.getItem(`tikk-gw-funding:${ACCOUNT}`)).toBeNull();
 
-  fireEvent.change(qtyInput, { target: { value: "298", selectionStart: 3 } });
   fireEvent.dblClick(cellAt72k);
-  await waitFor(() => expect(env.placedBodies()).toHaveLength(2));
-  expect(env.placedBodies()[1]).toMatchObject({ side: "buy", price, quantity: 298 });
+  await waitFor(() => expect(env.placedBodies()).toHaveLength(1));
+  expect(env.placedBodies()[0]).toMatchObject({ side: "buy", price, quantity: 200, funding: "cash_margin" });
+  await waitFor(() => expect(screen.getByTestId("order-status").textContent).toContain("미수 약 5,804,000원"));
 
-  fireEvent.click(screen.getByTestId("order-settings-button"));
-  const settingsPop = await screen.findByTestId("order-settings");
-  const marginRatioCheckbox = within(settingsPop).getByLabelText(INCLUDE_MARGIN_IN_BUY_RATIO_LABEL);
-  fireEvent.click(marginRatioCheckbox);
-  expect(useUiStore.getState().prefs.orderSettings.includeMarginInBuyRatio).toBe(true);
-
+  await waitFor(() => expect(btnFull.title).toContain("현금+미수 매수가능"));
   fireEvent.click(btnFull);
   expect(qtyInput.value).toBe("298");
   client.clear();

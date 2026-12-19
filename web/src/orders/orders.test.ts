@@ -13,7 +13,7 @@ import type { OrderAudit } from "../vault/engine/orderAudit";
 import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { OrderUnanswered } from "./unanswered";
 import { OrderNotSent } from "./notSent";
-import { batchCommandId, CANCELS_IN_FLIGHT, type CommandStore, DirectOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
+import { batchCommandId, browserFunding, CANCELS_IN_FLIGHT, type CommandStore, DirectOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
 
 const KIWOOM_REF = "kiwoom:1234567890";
 const KIS_REF = "kis:12345678-01";
@@ -184,6 +184,15 @@ describe("게이트웨이 주문 어댑터", () => {
     await restricted.orders.status();
     expect(await restricted.orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-00000000c009", funding: "credit" })).toMatchObject({ state: "rejected", reason: "invalid_order" });
     expect(restricted.sentOrders()).toHaveLength(0);
+  });
+
+  test("현금+미수 주문은 funding=cash_margin으로 서명해 보내고 현금 주문에는 funding을 싣지 않는다", async () => {
+    const { orders, sentOrders } = harness((call) => (call.type === "order" ? ok({ type: "order_accepted", orderNo: "0000557", duplicate: false }) : ok(ACCOUNTS)));
+    await orders.status();
+    expect((await orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-00000000c011", funding: "cash_margin" })).state).toBe("accepted");
+    expect(sentOrders()[0]!.command).toMatchObject({ type: "place", funding: "cash_margin" });
+    expect((await orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-00000000c012", funding: "cash" })).state).toBe("accepted");
+    expect(sentOrders()[1]!.command).not.toHaveProperty("funding");
   });
 
   test("0원·NaN·소수 가격의 신규·정정은 보내지 않고 invalid_order로 거절한다", async () => {
@@ -357,6 +366,22 @@ describe("게이트웨이 주문 어댑터", () => {
     stop();
     orders.setFunding("cash", KIWOOM_REF);
     expect(notified).toBe(1);
+  });
+
+  test("저장된 주문 구분은 credit·cash_margin은 그대로 읽고 cash와 알 수 없는 값은 현금으로 이어받는다", () => {
+    const saved = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => void saved.set(key, value) });
+    try {
+      expect(browserFunding().load(KIWOOM_REF)).toBe("cash");
+      for (const [stored, expected] of [["cash", "cash"], ["cash_margin", "cash_margin"], ["credit", "credit"], ["margin", "cash"]] as const) {
+        saved.set(`tikk-gw-funding:${KIWOOM_REF}`, stored);
+        expect(browserFunding().load(KIWOOM_REF), stored).toBe(expected);
+      }
+      browserFunding().save(KIWOOM_REF, "cash_margin");
+      expect(saved.get(`tikk-gw-funding:${KIWOOM_REF}`)).toBe("cash_margin");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test("기간 체결 기록은 fills_range 한 번으로 받고 날짜·시각·종목명을 화면 형식으로 바꾼다", async () => {

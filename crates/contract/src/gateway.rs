@@ -105,12 +105,17 @@ pub enum OrderPrice {
 pub enum OrderFunding {
     #[default]
     Cash,
+    CashMargin,
     Credit,
 }
 
 impl OrderFunding {
     pub fn is_cash(&self) -> bool {
         matches!(self, OrderFunding::Cash)
+    }
+
+    pub fn is_credit(&self) -> bool {
+        matches!(self, OrderFunding::Credit)
     }
 }
 
@@ -178,6 +183,7 @@ impl OrderCommand {
                 };
                 let suffix = match funding {
                     OrderFunding::Cash => "",
+                    OrderFunding::CashMargin => "\ncash_margin",
                     OrderFunding::Credit => "\ncredit",
                 };
                 write!(out, "place\n{symbol}\n{side}\n{venue}\n{}\n{quantity}{suffix}", price_text(*price))
@@ -322,16 +328,26 @@ pub struct BuyingPower {
 }
 
 impl BuyingPower {
-    pub fn includes_margin(&self) -> bool {
-        self.margin_won.is_some() && self.margin_quantity.is_some() && self.account_rate_centi.is_none_or(|rate| rate < 10_000)
+    pub fn margin_available(&self) -> bool {
+        self.margin_won.is_some()
+            && self.margin_quantity.is_some()
+            && self.account_rate_centi.is_none_or(|rate| rate < 10_000)
+            && self.applied_rate_centi.is_none_or(|rate| rate < 10_000)
+            && (self.account_rate_centi.is_some() || self.margin_won.is_some_and(|margin| margin > self.cash_won))
     }
 
-    pub fn cash_limit_won(&self) -> u64 {
-        if self.includes_margin() { self.margin_won.unwrap_or(self.cash_won) } else { self.cash_won }
+    pub fn cash_margin_limit_won(&self) -> u64 {
+        match self.margin_won {
+            Some(margin_won) if self.margin_available() => margin_won,
+            _ => self.cash_won,
+        }
     }
 
-    pub fn cash_limit_quantity(&self) -> u64 {
-        if self.includes_margin() { self.margin_quantity.unwrap_or(self.cash_quantity) } else { self.cash_quantity }
+    pub fn cash_margin_limit_quantity(&self) -> u64 {
+        match self.margin_quantity {
+            Some(margin_quantity) if self.margin_available() => margin_quantity,
+            _ => self.cash_quantity,
+        }
     }
 }
 

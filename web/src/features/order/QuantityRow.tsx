@@ -1,6 +1,7 @@
 import { type ChangeEvent, type FocusEvent, type KeyboardEvent, memo, type MouseEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { formatPrice } from "../../lib/format";
 import { createValueStore, useStoreValue, type ValueStore } from "../../lib/valueStore";
+import { FUNDING_LABEL } from "../../orders/order/funds";
 import { type BuyingPower, buyQuantityForRatio, buyRatioLabel, type BuyRatioPercent, CREDIT_INELIGIBLE_TEXT, maxBuyQuantity, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay } from "./orderRules";
 import { AMOUNT_UNIT_WON, PRESET_MODES, type PresetMode } from "../../layout/windows/orderSettings";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -71,10 +72,9 @@ function buildAmountButtons(amountPresets: readonly number[], referencePrice: nu
 function buildBuyRatioButtons(referencePrice: number | null, buying: BuyingPower | null): PresetButton[] {
   const noPrice = referencePrice === null || !(referencePrice > 0);
   const creditBlocked = buying !== null && buying.funding === "credit" && !buying.creditEligible;
-  const maxQuantity = !noPrice && buying !== null && !creditBlocked ? maxBuyQuantity(referencePrice, buying.ratioAmount) : null;
-  const fundingText = buying?.funding === "credit" ? "신용" : buying !== null && buying.ratioAmount > buying.cashAmount ? "미수 포함" : "현금";
+  const maxQuantity = !noPrice && buying !== null && !creditBlocked ? maxBuyQuantity(referencePrice, buying.amount) : null;
   return RATIO_PRESETS.map(({ percent, label }) => {
-    const quantity = !noPrice && buying !== null && !creditBlocked ? buyQuantityForRatio(referencePrice, buying.ratioAmount, percent) : 0;
+    const quantity = !noPrice && buying !== null && !creditBlocked ? buyQuantityForRatio(referencePrice, buying.amount, percent) : 0;
     const title = noPrice
       ? NO_REFERENCE_PRICE_TEXT
       : buying === null
@@ -85,7 +85,7 @@ function buildBuyRatioButtons(referencePrice: number | null, buying: BuyingPower
             ? NO_BUYABLE_QUANTITY_TEXT
             : quantity === 0
               ? `${label} 계산 결과가 1주 미만입니다`
-              : `${fundingText} 매수가능 ${label} · 클릭 호가 기준 (현재가 약 ${quantity.toLocaleString("ko-KR")}주)`;
+              : `${FUNDING_LABEL[buying.funding]} 매수가능 ${label} · 클릭 호가 기준 (현재가 약 ${quantity.toLocaleString("ko-KR")}주)`;
     return { kind: "buyRatio", key: `buy:${percent}`, label, percent, disabled: noPrice || buying === null || creditBlocked || quantity <= 0, title };
   });
 }

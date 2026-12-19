@@ -234,86 +234,138 @@ impl Rig {
     }
 }
 
-#[test]
-fn kiwoom_cash_limit_uses_margin_for_margin_allowed_account_and_cash_for_100_percent_account() {
-    let mut rig = Rig::kiwoom();
-
-    let margin_allowed = json!({
+fn kiwoom_buying_page(account_rate: &str, applied_rate: &str, margin_columns: bool) -> String {
+    let mut page = json!({
         "stk_profa_rt": "40",
-        "profa_rt": "40",
-        "aplc_rt": "40",
+        "profa_rt": account_rate,
+        "aplc_rt": applied_rate,
         "min_ord_alow_amt": "8596000",
         "min_ord_alowq": "119",
-        "profa_40ord_alow_amt": "21495000",
-        "profa_40ord_alowq": "298",
         "entr": "8596000",
         "uncla": "0",
         "return_code": 0,
         "return_msg": "정상"
-    })
-    .to_string();
-    let asked = rig.query(1, kiwoom_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
+    });
+    if margin_columns {
+        page["profa_40ord_alow_amt"] = json!("21495000");
+        page["profa_40ord_alowq"] = json!("298");
+        page["profa_100ord_alow_amt"] = json!("8596000");
+        page["profa_100ord_alowq"] = json!("119");
+    }
+    page.to_string()
+}
+
+fn kiwoom_buy(rig: &mut Rig, tag: &str, quantity: u32, funding: OrderFunding) -> Vec<Output> {
+    rig.order(tag, place(kiwoom_target(), samsung(), OrderSide::Buy, 72_000, quantity, funding))
+}
+
+fn kiwoom_load_buying_power(rig: &mut Rig, request: u64, page: &str) {
+    let asked = rig.query(request, kiwoom_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
     assert_eq!(calls(&asked)[0].api_id, "kt00011");
-    rig.reply(calls(&asked)[0].id, answer(&margin_allowed));
-
-    let over = rig.order("over-margin", place(kiwoom_target(), samsung(), OrderSide::Buy, 72_000, 300, OrderFunding::Cash));
-    assert!(calls(&over).is_empty());
-    assert_eq!(results(&over, &idem("over-margin")), vec![refused(GatewayErrorCode::OverCashLimit)]);
-
-    let ok = rig.order("ok-margin", place(kiwoom_target(), samsung(), OrderSide::Buy, 72_000, 200, OrderFunding::Cash));
-    assert_eq!(calls(&ok).len(), 1);
-    assert_eq!(calls(&ok)[0].api_id, "kt10000");
-    let settled = rig.reply(calls(&ok)[0].id, kiwoom_ack("0000101"));
-    assert_eq!(results(&settled, &idem("ok-margin")), vec![accepted("0000101")]);
-
-    let full_margin = json!({
-        "stk_profa_rt": "40",
-        "profa_rt": "100",
-        "aplc_rt": "40",
-        "min_ord_alow_amt": "8596000",
-        "min_ord_alowq": "119",
-        "profa_40ord_alow_amt": "21495000",
-        "profa_40ord_alowq": "298",
-        "entr": "8596000",
-        "uncla": "0",
-        "return_code": 0,
-        "return_msg": "정상"
-    })
-    .to_string();
-    let asked = rig.query(2, kiwoom_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
-    rig.reply(calls(&asked)[0].id, answer(&full_margin));
-
-    let over_cash = rig.order("over-cash", place(kiwoom_target(), samsung(), OrderSide::Buy, 72_000, 200, OrderFunding::Cash));
-    assert!(calls(&over_cash).is_empty());
-    assert_eq!(results(&over_cash, &idem("over-cash")), vec![refused(GatewayErrorCode::OverCashLimit)]);
-
-    let ok_cash = rig.order("ok-cash", place(kiwoom_target(), samsung(), OrderSide::Buy, 72_000, 119, OrderFunding::Cash));
-    assert_eq!(calls(&ok_cash).len(), 1);
-    assert_eq!(calls(&ok_cash)[0].api_id, "kt10000");
+    rig.reply(calls(&asked)[0].id, answer(page));
 }
 
 #[test]
-fn kis_cash_limit_uses_margin_won_and_invalidates_cache_on_order_accept_and_notice() {
-    let mut rig = Rig::kis();
-    let buyable = json!({
+fn kiwoom_cash_stays_within_cash_won_even_when_margin_is_available() {
+    let mut rig = Rig::kiwoom();
+    kiwoom_load_buying_power(&mut rig, 1, &kiwoom_buying_page("40", "40", true));
+
+    let over = kiwoom_buy(&mut rig, "cash-over", 200, OrderFunding::Cash);
+    assert!(calls(&over).is_empty());
+    assert_eq!(results(&over, &idem("cash-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let ok = kiwoom_buy(&mut rig, "cash-ok", 119, OrderFunding::Cash);
+    assert_eq!(calls(&ok).len(), 1);
+    assert_eq!(calls(&ok)[0].api_id, "kt10000");
+}
+
+#[test]
+fn kiwoom_cash_margin_goes_up_to_the_margin_limit_when_margin_is_available() {
+    let mut rig = Rig::kiwoom();
+    kiwoom_load_buying_power(&mut rig, 1, &kiwoom_buying_page("40", "40", true));
+
+    let over = kiwoom_buy(&mut rig, "margin-over", 300, OrderFunding::CashMargin);
+    assert!(calls(&over).is_empty());
+    assert_eq!(results(&over, &idem("margin-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let ok = kiwoom_buy(&mut rig, "margin-ok", 200, OrderFunding::CashMargin);
+    assert_eq!(calls(&ok).len(), 1);
+    assert_eq!(calls(&ok)[0].api_id, "kt10000");
+    let settled = rig.reply(calls(&ok)[0].id, kiwoom_ack("0000101"));
+    assert_eq!(results(&settled, &idem("margin-ok")), vec![accepted("0000101")]);
+}
+
+#[test]
+fn kiwoom_cash_margin_falls_back_to_cash_won_when_margin_is_unavailable() {
+    let pages = [
+        ("account 100%", kiwoom_buying_page("100", "40", true)),
+        ("applied 100%", kiwoom_buying_page("40", "100", true)),
+        ("margin unreadable", kiwoom_buying_page("40", "35", true)),
+        ("margin columns missing", kiwoom_buying_page("40", "40", false)),
+    ];
+    for (name, page) in pages {
+        let mut rig = Rig::kiwoom();
+        kiwoom_load_buying_power(&mut rig, 1, &page);
+
+        let over = kiwoom_buy(&mut rig, "margin-over", 200, OrderFunding::CashMargin);
+        assert!(calls(&over).is_empty(), "{name}");
+        assert_eq!(results(&over, &idem("margin-over")), vec![refused(GatewayErrorCode::OverCashLimit)], "{name}");
+
+        let ok = kiwoom_buy(&mut rig, "margin-ok", 119, OrderFunding::CashMargin);
+        assert_eq!(calls(&ok).len(), 1, "{name}");
+        assert_eq!(calls(&ok)[0].api_id, "kt10000", "{name}");
+    }
+}
+
+fn kis_buying_page(cash_won: &str, margin_won: &str) -> String {
+    json!({
         "rt_cd": "0",
         "msg_cd": "MCA00000",
         "output": {
-            "nrcvb_buy_amt": "8596000",
+            "nrcvb_buy_amt": cash_won,
             "nrcvb_buy_qty": "119",
-            "max_buy_amt": "21495000",
+            "max_buy_amt": margin_won,
             "max_buy_qty": "298"
         }
     })
-    .to_string();
-    let asked = rig.query(1, kis_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
-    rig.reply(calls(&asked)[0].id, answer(&buyable));
+    .to_string()
+}
 
-    let over = rig.order("kis-over", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 300, OrderFunding::Cash));
+#[test]
+fn kis_cash_margin_follows_margin_won_only_when_it_exceeds_cash_and_cash_never_does() {
+    let mut rig = Rig::kis();
+    let asked = rig.query(1, kis_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
+    rig.reply(calls(&asked)[0].id, answer(&kis_buying_page("8596000", "21495000")));
+
+    let cash_over = rig.order("kis-cash-over", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 200, OrderFunding::Cash));
+    assert!(calls(&cash_over).is_empty());
+    assert_eq!(results(&cash_over, &idem("kis-cash-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let over = rig.order("kis-over", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 300, OrderFunding::CashMargin));
     assert!(calls(&over).is_empty());
     assert_eq!(results(&over, &idem("kis-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
 
-    let ok = rig.order("kis-ok", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 200, OrderFunding::Cash));
+    let ok = rig.order("kis-ok", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 200, OrderFunding::CashMargin));
+    assert_eq!(calls(&ok).len(), 1);
+    assert_eq!(calls(&ok)[0].api_id, "TTTC0012U");
+    rig.reply(calls(&ok)[0].id, kis_ack("0000201"));
+
+    let mut rig = Rig::kis();
+    let asked = rig.query(1, kis_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
+    rig.reply(calls(&asked)[0].id, answer(&kis_buying_page("8596000", "8596000")));
+    let not_above_cash = rig.order("kis-flat", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 200, OrderFunding::CashMargin));
+    assert!(calls(&not_above_cash).is_empty());
+    assert_eq!(results(&not_above_cash, &idem("kis-flat")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+}
+
+#[test]
+fn kis_cash_limit_invalidates_cache_on_order_accept_and_notice() {
+    let mut rig = Rig::kis();
+    let buyable = kis_buying_page("8596000", "21495000");
+    let asked = rig.query(1, kis_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
+    rig.reply(calls(&asked)[0].id, answer(&buyable));
+
+    let ok = rig.order("kis-ok", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 100, OrderFunding::Cash));
     assert_eq!(calls(&ok).len(), 1);
     assert_eq!(calls(&ok)[0].api_id, "TTTC0012U");
     rig.reply(calls(&ok)[0].id, kis_ack("0000201"));

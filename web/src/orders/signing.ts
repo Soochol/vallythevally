@@ -1,5 +1,6 @@
 import type { AccumulateRule } from "../api/generated/contract/AccumulateRule";
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
+import type { OrderFunding } from "../api/generated/contract/OrderFunding";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
@@ -10,13 +11,15 @@ const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,64}$/;
 
 export const validIdempotencyKey = (key: string): boolean => IDEMPOTENCY_KEY.test(key);
 
+const FUNDING_SUFFIX: Readonly<Record<OrderFunding, string>> = { cash: "", cash_margin: "\ncash_margin", credit: "\ncredit" };
+
 const priceText = (price: OrderPrice): string => (price.kind === "limit" ? `limit:${price.price}` : price.kind);
 
 export function orderSigningInput(command: OrderCommand, idempotencyKey: string, signedAtMs: number): string {
   const head = `tikk-order-v1\n${idempotencyKey}\n${signedAtMs}\n${command.target.broker}\n${command.target.brokerAccount}\n`;
   switch (command.type) {
     case "place":
-      return `${head}place\n${command.symbol}\n${command.side}\n${command.venue}\n${priceText(command.price)}\n${command.quantity}${command.funding === "credit" ? "\ncredit" : ""}`;
+      return `${head}place\n${command.symbol}\n${command.side}\n${command.venue}\n${priceText(command.price)}\n${command.quantity}${FUNDING_SUFFIX[command.funding ?? "cash"]}`;
     case "amend":
       return `${head}amend\n${command.symbol}\n${command.originalOrderNo}\n${priceText(command.price)}\n${command.quantity}`;
     case "cancel":
