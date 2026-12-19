@@ -16,10 +16,11 @@ import { MarginRateTag } from "../market-window/MarginRateTag";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { ColHead } from "../ui/ColHead";
-import { TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
+import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { keyNewestFirstFills, newestFirst } from "./accountLists";
 import { AccountLabel } from "./AccountPicker";
-import { formatFillTime, holdingsForFunding } from "./holdingSummary";
+import { formatFillTime, holdingsForFunding, type HoldingView, type ProfitUnit } from "./holdingSummary";
+import { HoldingSummary } from "./HoldingSummary";
 import { HoldingsPanel } from "./HoldingsPanel";
 import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import type { OrderAccountChoice } from "./orderAccount";
@@ -55,8 +56,11 @@ interface Props {
   readonly onCancel: (orderNo: string) => void;
   readonly panel?: AccountPanelKind | null;
   readonly onPanelChange?: (next: AccountPanelKind | null) => void;
-  readonly trailing?: ReactNode;
-  readonly summary?: ReactNode;
+  readonly sellOrdered: number;
+  readonly profitUnit: ProfitUnit;
+  readonly onProfitUnit: () => void;
+  readonly onFillQuantity: (input: string) => void;
+  readonly holdingView?: HoldingView;
   readonly funds?: ReactNode;
 }
 
@@ -158,8 +162,11 @@ export const AccountBand = memo(function AccountBand({
   onCancel,
   panel: controlledPanel,
   onPanelChange,
-  trailing,
-  summary,
+  sellOrdered,
+  profitUnit,
+  onProfitUnit,
+  onFillQuantity,
+  holdingView,
   funds,
 }: Props) {
   const [localPanel, setLocalPanel] = useState<AccountPanelKind | null>(null);
@@ -199,6 +206,31 @@ export const AccountBand = memo(function AccountBand({
     setPanel(null);
   });
 
+  const tabs = (
+    <div className="od-account-tabs">
+      {TABS.map(({ kind, label, shortLabel, miniLabel }) => (
+        <TextButton
+          key={kind}
+          ref={(el) => { tabButtons.current[kind] = el; }}
+          className="od-tab"
+          data-testid={`account-tab-${kind}`}
+          aria-label={`${label} ${counts[kind]}`}
+          title={`${label} ${counts[kind]}`}
+          expanded={panel === kind}
+          onClick={(e) => {
+            opener.current = e.currentTarget;
+            setPanel(panel === kind ? null : kind);
+          }}
+        >
+          <span className="od-tab-short">{shortLabel}</span>
+          <span className="od-tab-mini">{miniLabel}</span>
+          {" "}
+          <b>{counts[kind]}</b>
+        </TextButton>
+      ))}
+    </div>
+  );
+
   return (
     <div className="od-account" data-testid="order-account" data-mock={mock ? "" : undefined} data-anchor-ready={anchorReady}>
       <WindowToolbar
@@ -206,7 +238,7 @@ export const AccountBand = memo(function AccountBand({
         trailing={(
           <>
             <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />
-            {trailing}
+            {funds}
           </>
         )}
       >
@@ -215,34 +247,9 @@ export const AccountBand = memo(function AccountBand({
           {nxtTraded && <span className="win-tag mw-head-nxt" data-testid="order-symbol-nxt">NXT</span>}
           <MarginRateTag rate={marginRate} testId="order-symbol-margin" />
         </span>
-        {mock && <span className="win-tag od-env" data-tone="accent" data-testid="account-mock">모의투자</span>}
+        {mock && <span className="win-tag od-env" data-tone="accent" data-testid="account-mock">모의</span>}
       </WindowToolbar>
-      {summary}
-      <WindowSummary buttons className="od-tabs-row">
-        <div className="od-account-tabs">
-          {TABS.map(({ kind, label, shortLabel, miniLabel }) => (
-            <TextButton
-              key={kind}
-              ref={(el) => { tabButtons.current[kind] = el; }}
-              className="od-tab"
-              data-testid={`account-tab-${kind}`}
-              aria-label={`${label} ${counts[kind]}`}
-              title={`${label} ${counts[kind]}`}
-              expanded={panel === kind}
-              onClick={(e) => {
-                opener.current = e.currentTarget;
-                setPanel(panel === kind ? null : kind);
-              }}
-            >
-              <span className="od-tab-short">{shortLabel}</span>
-              <span className="od-tab-mini">{miniLabel}</span>
-              {" "}
-              <b>{counts[kind]}</b>
-            </TextButton>
-          ))}
-        </div>
-        {funds}
-      </WindowSummary>
+      <HoldingSummary holding={holding} sellOrdered={sellOrdered} unit={profitUnit} onUnit={onProfitUnit} onFill={onFillQuantity} view={holdingView} trailing={tabs} />
       {panel !== null && activeAnchor !== null && (
         <Popover
           solid

@@ -264,11 +264,11 @@ test("보유 줄은 당시 값과 당시 표시이고 주문 쪽 값은 지금 �
   setup();
   replay.holding = { kind: "known", position: { quantity: 5, averagePrice: BASE } };
   const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
-  await waitFor(() => expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("보유20주"));
+  await waitFor(() => expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("수량20주"));
 
   await pointAt("09:00:00");
   await waitFor(() => expect(within(orderWindow()).getByTestId("summary-then-badge").textContent).toBe("당시"));
-  expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("보유5주");
+  expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("수량5주");
   expect(within(orderWindow()).getByTestId("summary-average").textContent).toBe("평단70,000");
   expect(within(orderWindow()).getByTestId("summary-profit").textContent).toBe("+500원");
   expect((within(orderWindow()).getByTestId("summary-quantity") as HTMLButtonElement).disabled).toBe(true);
@@ -282,7 +282,7 @@ test("보유 줄은 당시 값과 당시 표시이고 주문 쪽 값은 지금 �
     exitOrderLock(CODE, windowId("order"));
   });
   await waitFor(() => expect(within(orderWindow()).queryByTestId("summary-then-badge")).toBeNull());
-  expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("보유20주");
+  expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("수량20주");
   expect(within(orderWindow()).getByTestId("summary-average").textContent).toBe("평단65,000");
   view.client.clear();
 });
@@ -317,7 +317,7 @@ test("복기 공백에서는 보유 줄의 수량·평단은 당시 값이고 �
   setup();
   replay.holding = { kind: "known", position: { quantity: 5, averagePrice: BASE } };
   const view = renderWithProviders(<OrderWindow id={windowId("order")} />);
-  await waitFor(() => expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("보유20주"));
+  await waitFor(() => expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("수량20주"));
 
   await pointAt("09:00:00");
   await waitFor(() => expect(within(orderWindow()).getByTestId("summary-profit").textContent).toBe("+500원"));
@@ -325,7 +325,7 @@ test("복기 공백에서는 보유 줄의 수량·평단은 당시 값이고 �
   await pointAt("09:35:00", "1m");
   await waitFor(() => expect(orderWindow().getAttribute("data-replay")).toBe("none"));
   expect(within(orderWindow()).getByTestId("summary-then-badge").textContent).toBe("당시");
-  expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("보유5주");
+  expect(within(orderWindow()).getByTestId("summary-quantity").textContent).toBe("수량5주");
   expect(within(orderWindow()).getByTestId("summary-average").textContent).toBe("평단70,000");
   expect(within(orderWindow()).getByTestId("summary-profit").textContent).toBe("-");
   view.client.clear();

@@ -13,11 +13,12 @@ import { KiwoomAccountList } from "../system-settings/KiwoomAccountList";
 import { MOCK_KEY_NOTICE } from "../system-settings/KiwoomKeyForm";
 import { MockBadge } from "../topbar/MockBadge";
 import { BookWindow } from "../book/BookWindow";
+import { WindowHeadSlotHost } from "../workspace/windowHeadSlot";
 import { OrderWindow } from "./OrderWindow";
 import type { CurrentAccount } from "./orderAccount";
 import { DEFAULT_ORDER_SETTINGS } from "../../layout/windows/orderSettings";
 import { pendingWrites } from "./pendingWrites";
-import { MOCK_KRX_ONLY_TEXT } from "./statusText";
+import { MOCK_KRX_ONLY_TEXT, REJECT_TEXT } from "./statusText";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
 import { ACCOUNT, BASE, CODE, openOrder, setupOrderEnv } from "./orderTestHarness";
 
@@ -38,6 +39,7 @@ test("모의투자 환경 배지·탭 제목 접두·KRX 강제·설정 비활�
   const { client, unmount } = renderWithProviders(
     <>
       <MockBadge />
+      <WindowHeadSlotHost windowId={windowId("order")} slot="tools" />
       <OrderWindow id={windowId("order")} />
       <KiwoomAccountList onOpenIpHelp={() => {}} />
     </>,
@@ -45,7 +47,7 @@ test("모의투자 환경 배지·탭 제목 접두·KRX 강제·설정 비활�
 
   await screen.findByTestId("price-ladder");
   expect(document.title.startsWith("[모의] ")).toBe(true);
-  expect(screen.getByTestId("account-mock").textContent).toBe("모의투자");
+  expect(screen.getByTestId("account-mock").textContent).toBe("모의");
   expect(screen.getByTestId("order-window").getAttribute("data-venue")).toBe("krx");
   expect((await screen.findByTestId("mock-key-notice")).textContent).toBe(MOCK_KEY_NOTICE);
 
@@ -129,7 +131,12 @@ test("미체결 패널 취소, 계좌번호 가리기 토글·실패 타이틀, 
     },
   });
 
-  const { client } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  const { client } = renderWithProviders(
+    <>
+      <WindowHeadSlotHost windowId={windowId("order")} slot="tools" />
+      <OrderWindow id={windowId("order")} />
+    </>,
+  );
   await screen.findByTestId("price-ladder");
   await waitFor(() => expect(screen.getByTestId("order-window").hasAttribute("data-writable")).toBe(true));
 
@@ -138,7 +145,7 @@ test("미체결 패널 취소, 계좌번호 가리기 토글·실패 타이틀, 
     fireEvent.click(buyQty);
     expect((screen.getByRole("textbox", { name: "수량" }) as HTMLInputElement).value).toBe("70");
   });
-  expect(buyQty.textContent).toBe("보유120주");
+  expect(buyQty.textContent).toBe("수량120주");
 
   fireEvent.click(screen.getByTestId("account-tab-open"));
   const openRow = await screen.findByTestId("account-open-order");
@@ -176,6 +183,7 @@ test("10호가창과 호가주문창 설정에서 호가 간격 밀도를 바꾸
   const { client } = renderWithProviders(
     <>
       <BookWindow id={windowId("book")} />
+      <WindowHeadSlotHost windowId={windowId("order")} slot="tools" />
       <OrderWindow id={windowId("order")} />
     </>,
   );
@@ -424,6 +432,59 @@ test("주문 쓰기 409 orders_off 및 200 거절 account_changed와 잔고 409 
     await client.invalidateQueries({ queryKey: ["order", ACCOUNT, "balance"] });
   });
   await waitFor(() => expect(screen.getByTestId("order-gate").textContent).toContain("잔고 조회 시 주문 꺼짐"));
+
+  unmount();
+  client.clear();
+});
+
+test("호가주문 머리는 두 줄이고 설정 단추는 제목줄 tools 슬롯에 아이콘만 둔다", async () => {
+  setupOrderEnv({
+    nxtEnabled: false,
+    holdings: [{ code: CODE, name: "삼성전자", quantity: 100, sellableQuantity: 100, averagePrice: BASE, currentPrice: BASE, evaluationProfit: 0, profitRateCenti: 0 }],
+  });
+  const { client, container, unmount } = renderWithProviders(
+    <>
+      <WindowHeadSlotHost windowId={windowId("order")} slot="tools" />
+      <OrderWindow id={windowId("order")} />
+    </>,
+  );
+
+  await screen.findByTestId("price-ladder");
+  await waitFor(() => expect(screen.getByTestId("summary-quantity").textContent).toBe("수량100주"));
+
+  const toolsSlot = container.querySelector<HTMLElement>('[data-head-slot="tools"]')!;
+  const account = screen.getByTestId("order-account");
+  const settingsBtn = screen.getByTestId("order-settings-button");
+  expect(toolsSlot.contains(settingsBtn)).toBe(true);
+  expect(account.contains(settingsBtn)).toBe(false);
+  expect(settingsBtn.textContent).toBe("");
+  expect(settingsBtn.getAttribute("aria-label")).toBe("호가주문 설정 · 주문 경로 SOR");
+  expect(settingsBtn.getAttribute("title")).toBe("호가주문 설정 · 주문 경로 SOR");
+  expect(settingsBtn.hasAttribute("data-warn")).toBe(false);
+
+  const accountBar = container.querySelector<HTMLElement>(".od-account-bar")!;
+  const barButtons = [...accountBar.querySelectorAll("button")];
+  expect(barButtons.at(-1)).toBe(screen.getByTestId("summary-buyable"));
+
+  const summary = screen.getByTestId("order-summary");
+  expect(container.querySelector(".od-tabs-row")).toBeNull();
+  for (const kind of ["open", "holdings", "fills"] as const) {
+    expect(summary.contains(screen.getByTestId(`account-tab-${kind}`))).toBe(true);
+  }
+  expect(within(screen.getByTestId("summary-quantity")).getByText("수량")).toBeTruthy();
+  expect(within(screen.getByTestId("account-tab-holdings")).getByText("보유")).toBeTruthy();
+  expect(screen.queryByTestId("order-summary-toggle")).toBeNull();
+
+  act(() => {
+    useUiStore.setState((s) => ({
+      ...s,
+      prefs: { ...s.prefs, orderSettings: { ...s.prefs.orderSettings, venue: "nxt" } },
+    }));
+  });
+  await waitFor(() => expect(settingsBtn.hasAttribute("data-warn")).toBe(true));
+  expect(settingsBtn.textContent).toBe("");
+  expect(settingsBtn.getAttribute("aria-label")).toBe("호가주문 설정 · 주문 경로 NXT");
+  expect(settingsBtn.getAttribute("title")).toBe(REJECT_TEXT.nxt_unavailable);
 
   unmount();
   client.clear();

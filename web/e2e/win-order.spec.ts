@@ -116,8 +116,9 @@ test("기본 주문 경로는 SOR이다: 창에 저장된 KRX는 읽지 않고 �
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario, false, "krx");
-  await expect(routeButton(page)).toContainText("SOR");
+  await expect(routeButton(page)).toHaveText("");
   await expect(routeButton(page)).toHaveAccessibleName("호가주문 설정 · 주문 경로 SOR");
+  await expect(routeButton(page)).toHaveAttribute("title", "호가주문 설정 · 주문 경로 SOR");
   await expect(page.getByRole("group", { name: "주문 경로" })).toHaveCount(0);
   await cellAt(page, "buy", 70_000).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
@@ -134,8 +135,9 @@ test("설정에서 주문 경로를 NXT로 바꾸면 단추와 요청에 실리�
   const routes = page.getByTestId("order-settings").getByRole("group", { name: "주문 경로" });
   await expect(routes.getByRole("button", { name: "SOR" })).toHaveAttribute("aria-pressed", "true");
   await routes.getByRole("button", { name: "NXT" }).click();
-  await expect(routeButton(page)).toContainText("NXT");
+  await expect(routeButton(page)).toHaveText("");
   await expect(routeButton(page)).toHaveAccessibleName("호가주문 설정 · 주문 경로 NXT");
+  await expect(routeButton(page)).toHaveAttribute("title", "호가주문 설정 · 주문 경로 NXT");
   await page.keyboard.press("Escape");
   await cellAt(page, "buy", 70_000).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
@@ -143,7 +145,9 @@ test("설정에서 주문 경로를 NXT로 바꾸면 단추와 요청에 실리�
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown> | undefined)?.orderSettings).toMatchObject({ venue: "nxt" });
   await page.reload();
   await expect(win(page)).toBeVisible();
-  await expect(routeButton(page)).toContainText("NXT");
+  await expect(routeButton(page)).toHaveText("");
+  await expect(routeButton(page)).toHaveAccessibleName("호가주문 설정 · 주문 경로 NXT");
+  await expect(routeButton(page)).toHaveAttribute("title", "호가주문 설정 · 주문 경로 NXT");
   expect((scenario.publicMode.documents.body("layouts", DEFAULT_LAYOUT_ID) as { windows: unknown[] }).windows.find((w: unknown) => (w as { kind?: string }).kind === "order")).toEqual({ id: "order", link: null, kind: "order", venue: "krx" });
 });
 
@@ -532,7 +536,9 @@ test("위 막대를 NXT로 바꾸면 호가주문창의 호가·체결 구독이
   await expect(win(page)).toHaveAttribute("data-quote-venue", "nxt");
   await expect(page.getByTestId("price-ladder").locator(".mw-lr .mw-px-num").first()).toHaveText("66,000");
   await expect(page.locator(".mw-lr[data-current]")).toContainText("65,000");
-  await expect(routeButton(page)).toContainText("SOR");
+  await expect(routeButton(page)).toHaveText("");
+  await expect(routeButton(page)).toHaveAccessibleName("호가주문 설정 · 주문 경로 SOR");
+  await expect(routeButton(page)).toHaveAttribute("title", "호가주문 설정 · 주문 경로 SOR");
   await expect(win(page)).toHaveAttribute("data-venue", "combined");
   await cellAt(page, "buy", 65_000).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
@@ -548,7 +554,9 @@ test("⚙에서 주문 경로를 KRX로 바꿔도 호가·체결 구독은 다�
   const quoteVenuesBefore = requestedVenues(scenario, `/api/symbols/${CODE}/order-book`);
   await routeButton(page).click();
   await page.getByTestId("order-settings").getByRole("group", { name: "주문 경로" }).getByRole("button", { name: "KRX" }).click();
-  await expect(routeButton(page)).toContainText("KRX");
+  await expect(routeButton(page)).toHaveText("");
+  await expect(routeButton(page)).toHaveAccessibleName("호가주문 설정 · 주문 경로 KRX");
+  await expect(routeButton(page)).toHaveAttribute("title", "호가주문 설정 · 주문 경로 KRX");
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveAttribute("data-venue", "krx");
   await expect(win(page)).toHaveAttribute("data-quote-venue", "combined");
@@ -1002,7 +1010,7 @@ test("미체결 조회가 실패하면 상태 줄에 경고와 다시 시도를 
   await expect(win(page).locator(".od-ladder-wrap")).not.toHaveAttribute("data-orders-stale", "");
 });
 
-test("창 폭이 372px로 줄어들어도 주문 경로 글자가 숨지 않는다", async ({ page, scenario }) => {
+test("창 폭이 372px로 줄어들어도 제목줄 설정 아이콘 단추는 보이고 주문 경로를 접근성 이름과 툴팁에 유지한다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
@@ -1012,9 +1020,11 @@ test("창 폭이 372px로 줄어들어도 주문 경로 글자가 숨지 않는�
     target.style.width = "372px";
   });
 
-  const route = routeButton(page).locator(".od-gear-route");
-  await expect(route).toBeVisible();
-  await expect(route).toHaveText("SOR");
+  const button = page.locator('[data-head-slot="tools"]').getByTestId("order-settings-button");
+  await expect(button).toBeVisible();
+  await expect(button).toHaveText("");
+  await expect(button).toHaveAccessibleName("호가주문 설정 · 주문 경로 SOR");
+  await expect(button).toHaveAttribute("title", "호가주문 설정 · 주문 경로 SOR");
 });
 
 test("주문 칩에 초점을 두고 Enter를 누르면 주문 목록 메뉴가 열린다", async ({ page, scenario }) => {

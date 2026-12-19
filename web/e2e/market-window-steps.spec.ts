@@ -88,7 +88,7 @@ const clippedTexts = (root: Locator) => root.evaluate((rootEl) => {
   return cut;
 });
 
-test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기며 낮은 높이에서 빈 상태 줄을 접어 단을 늘리고 열 머리는 예상체결 머리와 같은 자리로 남긴다", async ({ page, scenario }, info) => {
+test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기며 낮은 높이에서 빈 상태 줄을 접고 20행을 스크롤로 유지하며 열 머리는 예상체결 머리와 같은 자리로 남긴다", async ({ page, scenario }, info) => {
   seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -130,7 +130,8 @@ test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기�
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(350);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
   await expect(book.getByTestId("book-column-head")).toHaveCount(0);
-  await expect.poll(() => shown(ladderRows)).toBe(12);
+  await expect.poll(() => shown(ladderRows)).toBe(20);
+  await expect.poll(() => book.locator(".bk-ladder").evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
 });
 
 for (const density of ["spacious", "micro", "nano"] as const) {

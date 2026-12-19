@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { BROKERS } from "../../lib/brokers";
-import { buildLimitStripModel } from "./normalOrderRules";
 import { checkContextOf, createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
 import { checkOrder, CREDIT_INELIGIBLE_TEXT, evaluationPrice, type OrderCheckContext, type OrderEntry, type OrderQuotes, previewTone, sellableQuantity } from "./orderCheck";
 import { type BuyingPower, buyingPowerOf } from "./orderRules";
@@ -160,17 +159,16 @@ describe("게이지와 보내기는 같은 검사를 따른다", () => {
   ] as const)("$name", ({ entry, ctx }) => {
     const context = commandContext(ctx);
     const check = checkOrder(entry, checkContextOf(context, QUOTES));
-    const gauge = buildLimitStripModel({ check, side: entry.side, funding: context.funding!, holdingQuantity: 120 });
     const sink = recordingSink();
     createOrderCommands(() => context, sink, () => false).placeTyped(entry, QUOTES);
     const said = vi.mocked(sink.say).mock.calls[0]?.[0] ?? null;
 
-    expect(said?.text ?? null).toBe(gauge.dangerTitle);
-    expect(sink.place).toHaveBeenCalledTimes(gauge.dangerTitle === null ? 1 : 0);
-    if (gauge.dangerTitle === null) expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ quantity: entry.quantity, margin: check.margin }));
-    if (gauge.fix?.kind === "fit_quantity") {
+    expect(said?.text ?? null).toBe(check.block?.text ?? null);
+    expect(sink.place).toHaveBeenCalledTimes(check.block === null ? 1 : 0);
+    if (check.block === null) expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ quantity: entry.quantity, margin: check.margin }));
+    if (check.block?.fix?.kind === "fit_quantity") {
       said?.action?.run();
-      expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ quantity: gauge.fix.quantity }));
+      expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ quantity: check.block.fix.quantity }));
     }
   });
 });

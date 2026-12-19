@@ -28,7 +28,7 @@ import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { WindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
-import { useRowsPerSide } from "./useRowsPerSide";
+import { useLadderCenterScroll } from "../market-window/useLadderCenterScroll";
 
 function PastPriceLadder({ id, code, market, ladder, rateShown }: { id: WindowId; code: SymbolCode; market: LadderMarket; ladder: LadderRowsView; rateShown: boolean }) {
   const fills = useObservedLadderFills(market, code, id);
@@ -48,9 +48,9 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const otherLinkTickReplay = useOtherLinkTickReplay(id, code);
   const { feed, replay, footer, view } = market;
   const replayActions = useWindowReplayActions(code, id);
-  const rowsPerSide = useRowsPerSide(ladderBox, rowHeightPx);
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
-  const { body, rows, expected, headTime } = useLadderView(market, { code, windowId: id, pager, pickSource: "book", rowsPerSide });
+  const { body, rows, expected, headTime } = useLadderView(market, { code, windowId: id, pager, pickSource: "book" });
+  const onLadderScroll = useLadderCenterScroll(ladderBox, rows);
   const { viState, auctionState, active: expectedBarActive } = expected;
   const expectedPanel = useExpectedPanel({
     windowId: id,
@@ -107,7 +107,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
           onToggleEnded={expectedPanel.endedControl.onToggle}
         />
       ))}
-      <div ref={ladderBox} className="bk-ladder" data-divider={divider ? "" : undefined} data-state={view === null ? "" : undefined}>
+      <div ref={ladderBox} className="bk-ladder" data-divider={divider ? "" : undefined} data-state={view === null ? "" : undefined} onScroll={onLadderScroll}>
         <ExpectedMiniPanelAnchor
           view={expectedPanel.view}
           previousClose={market.headPreviousClose}

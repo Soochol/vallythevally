@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
@@ -23,9 +23,8 @@ import { openSystemSettings } from "../system-settings/open";
 import { AccountLabel } from "./AccountPicker";
 import { formatFillTime, type ProfitUnit, toggledUnit } from "./holdingSummary";
 import { BuyableChip, HoldingSummary } from "./HoldingSummary";
-import { amountForPreset, buildLimitStripModel, buildPriceChips, describeExecutionHint, NORMAL_RATIO_PRESETS, type NormalPresetMode, parsePositiveDigits, quantityForWon, roundPriceToTick } from "./normalOrderRules";
+import { amountForPreset, buildPriceChips, describeExecutionHint, NORMAL_RATIO_PRESETS, type NormalPresetMode, parsePositiveDigits, roundPriceToTick } from "./normalOrderRules";
 import { AFTER_HOURS_CLOSE_ENTRY, checkOrder, fillPrice, type OrderBlock, type OrderEntryType, type OrderQuotes } from "./orderCheck";
-import { setOrderFunding } from "./orderApi";
 import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
 import { isAmendableOrder, openOrderPriceText, orderSideLabel, typedQuantity } from "./orderRules";
@@ -164,10 +163,6 @@ function NormalOrderBody({
     () => checkOrder({ side, orderType: entryType, price: enteredPrice, quantity }, { buying: data.capacity.buying, sellable, nxtNotTraded: checkNxtNotTraded, quotes }),
     [side, entryType, enteredPrice, quantity, data.capacity.buying, sellable, checkNxtNotTraded, quotes],
   );
-  const limitModel = useMemo(
-    () => buildLimitStripModel({ check, side, funding, holdingQuantity: holding?.quantity ?? 0 }),
-    [check, side, funding, holding?.quantity],
-  );
 
   const executionHint = useMemo(
     () => entryType === AFTER_HOURS_CLOSE_ENTRY
@@ -181,7 +176,6 @@ function NormalOrderBody({
     [side, ask1, bid1, referencePrice, holding?.averagePrice],
   );
 
-  const summaryId = useId();
   const toggleProfitUnit = useCallback(() => setProfitUnit(toggledUnit), []);
   const fillSellQuantity = useStableCallback((value: string) => {
     setTab("sell");
@@ -193,22 +187,6 @@ function NormalOrderBody({
     const safe = Math.max(0, Math.floor(next));
     setActiveRatio(null);
     setQtyInput(safe > 0 ? String(safe) : "");
-  };
-
-  const applyLimitFix = () => {
-    const fix = limitModel.fix;
-    if (fix === null) return;
-    if (fix.kind === "route_sor") {
-      setSettings({ ...settings, venue: "combined" });
-    } else if (fix.kind === "funding_cash") {
-      setOrderFunding("cash", accountRef);
-      session.say({ tone: "info", text: "주문 구분을 현금으로 전환했습니다", fades: true });
-    } else if (fix.kind === "funding_cash_margin") {
-      setOrderFunding("cash_margin", accountRef);
-      session.say({ tone: "info", text: "주문 구분을 현금+미수로 전환했습니다", fades: true });
-    } else {
-      changeQty(fix.quantity);
-    }
   };
 
   const submitOrder = () => {
@@ -261,7 +239,7 @@ function NormalOrderBody({
         </span>
       </div>
       <div className="no-summary-row">
-        <HoldingSummary id={summaryId} holding={holding} sellOrdered={sellOrdered} unit={profitUnit} onUnit={toggleProfitUnit} onFill={fillSellQuantity} />
+        <HoldingSummary holding={holding} sellOrdered={sellOrdered} unit={profitUnit} onUnit={toggleProfitUnit} onFill={fillSellQuantity} />
         <BuyableChip account={accountRef} accountText={accountText} balance={data.balance} orderable={data.orderable} funding={funding} credit={data.credit} buyableProblem={data.buyableProblem} />
       </div>
       {replayLocked && <ReplayLockRow playing={replayPlaying} onExit={exitReplay} />}
@@ -350,10 +328,17 @@ function NormalOrderBody({
             <div className="no-field">
               <div className="no-field-top">
                 <span className="no-field-label">수량</span>
-                <div className="no-preset-seg" role="group" aria-label="프리셋 기준">
-                  <button type="button" aria-pressed={presetMode === "ratio"} onClick={() => setPresetMode("ratio")}>비율</button>
-                  <button type="button" aria-pressed={presetMode === "amount"} onClick={() => setPresetMode("amount")}>금액</button>
-                </div>
+                <span className="no-field-trailing">
+                  <span className="no-field-meta num" data-testid="normal-order-qty-max">
+                    {side === "buy"
+                      ? (check.maxQuantity !== null ? `최대 ${check.maxQuantity.toLocaleString("ko-KR")}주` : "")
+                      : `매도가능 ${(sellable ?? 0).toLocaleString("ko-KR")}주`}
+                  </span>
+                  <div className="no-preset-seg" role="group" aria-label="프리셋 기준">
+                    <button type="button" aria-pressed={presetMode === "ratio"} onClick={() => setPresetMode("ratio")}>비율</button>
+                    <button type="button" aria-pressed={presetMode === "amount"} onClick={() => setPresetMode("amount")}>금액</button>
+                  </div>
+                </span>
               </div>
               <div className="no-input-row">
                 <div className="no-num-box">
@@ -411,52 +396,6 @@ function NormalOrderBody({
                         </button>
                       );
                     })}
-              </div>
-            </div>
-
-            <div className="no-field">
-              <div className="no-field-top">
-                <span className="no-field-label">{isMarket ? "예상 주문 금액" : "총 주문 금액"}</span>
-                <span className="no-field-meta num">{side === "buy" ? (check.maxQuantity !== null ? `최대 ${check.maxQuantity.toLocaleString("ko-KR")}주` : "") : `매도가능 ${(sellable ?? 0).toLocaleString("ko-KR")}주`}</span>
-              </div>
-              <div className="no-num-box" data-disabled={isMarket ? "" : undefined} data-tone={limitModel.dangerText !== null && side === "buy" ? "danger" : undefined}>
-                {isMarket && <span className="no-prefix">예상</span>}
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  aria-label="총 주문 금액"
-                  data-testid="normal-order-amount-input"
-                  disabled={isMarket}
-                  value={estimatedWon > 0 ? estimatedWon.toLocaleString("ko-KR") : ""}
-                  onChange={(e) => {
-                    const won = parsePositiveDigits(e.target.value);
-                    changeQty(quantityForWon(won, effectivePrice));
-                  }}
-                />
-                <span className="no-unit">원</span>
-              </div>
-            </div>
-
-            <div className="no-limit-strip num" data-testid="normal-order-limit-strip">
-              <div className="no-gauge">
-                {limitModel.cashPct > 0 && <div className="no-gauge-seg" data-kind={limitModel.sellMode ? "sell" : "cash"} style={{ width: `${limitModel.cashPct}%` }} />}
-                {limitModel.marginPct > 0 && <div className="no-gauge-seg" data-kind="margin" style={{ width: `${limitModel.marginPct}%` }} />}
-                {limitModel.overPct > 0 && <div className="no-gauge-seg" data-kind="over" style={{ width: `${limitModel.overPct}%` }} />}
-              </div>
-              <div className="no-limit-row">
-                {limitModel.dangerText !== null ? (
-                  <>
-                    <span className="no-limit-left" data-danger="" title={limitModel.dangerTitle ?? undefined} data-testid="normal-order-limit-danger">{limitModel.dangerText}</span>
-                    {limitModel.fixLabel !== null && (
-                      <button type="button" className="no-limit-fix" data-testid="normal-order-limit-fix" onClick={applyLimitFix}>{limitModel.fixLabel}</button>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <span className="no-limit-left">{limitModel.leftLabel} <b>{limitModel.leftValue}</b></span>
-                    <span className="no-limit-right">{limitModel.rightLabel} <b>{limitModel.rightValue}</b></span>
-                  </>
-                )}
               </div>
             </div>
 

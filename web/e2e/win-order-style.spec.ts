@@ -201,10 +201,10 @@ test("현재가 줄은 올린 면이고 흰 테두리가 없으며 주문 칸 �
   await expect(chip).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
-test("요약 줄의 보유·평단은 값 앞 이름표로 옅은 글자색이고 값은 본문색이다", async ({ page, scenario }) => {
+test("요약 줄의 수량·평단은 값 앞 이름표로 옅은 글자색이고 값은 본문색이다", async ({ page, scenario }) => {
   await openScene(page, scenario);
   const summary = page.getByTestId("order-summary");
-  await expect(summary.locator(".win-figure-label")).toHaveText(["보유", "평단"]);
+  await expect(summary.locator(".win-figure-label")).toHaveText(["수량", "평단"]);
   const colors = await summary.locator(".win-figure:has(.win-figure-label)").evaluateAll((figures) => figures.map((figure) => [getComputedStyle(figure.querySelector(".win-figure-label")!).color, getComputedStyle(figure.querySelector(".win-figure-value")!).color]));
   for (const [label, value] of colors) expect(label).not.toBe(value);
 });
@@ -316,8 +316,11 @@ test("호가주문의 프리셋 기준은 공용 흰 Segmented이고 수량 칸 
   expect(unitBox.left).toBeGreaterThanOrEqual(inputBox.left);
   expect(unitBox.right).toBeLessThanOrEqual(inputBox.right);
   expect(Math.abs(centerY(unitBox) - centerY(inputBox))).toBeLessThanOrEqual(2);
-  await expect(page.getByTestId("summary-quantity")).toHaveText("보유120주");
-  await expect(page.locator(".od-gear-route")).toHaveCSS("font-weight", "500");
+  await expect(page.getByTestId("summary-quantity")).toHaveText("수량120주");
+  const settingsBtn = page.getByTestId("order-settings-button");
+  await expect(settingsBtn).toHaveText("");
+  await expect(settingsBtn.locator("svg")).toBeVisible();
+  await expect(page.locator(".od-gear-route")).toHaveCount(0);
 });
 
 test("요약 줄의 보유와 수량 입력 칸은 창 왼쪽에서 같은 간격에서 시작한다", async ({ page, scenario }) => {

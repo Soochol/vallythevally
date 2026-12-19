@@ -72,9 +72,10 @@ test("지정가·시장가·최유리 주문을 OrderPlaceInput의 orderType과 
   expect(env.placedBodies()[2]!.price).toBeUndefined();
 });
 
-test("한도 초과 시 고정 1줄 게이지에서 버튼을 잠그고 최대로 맞추기로 복구한다", async () => {
+test("총 주문 금액과 한도 띠 없이 수량 줄에 가능 수량을 보이고 한도 초과 시 주문 버튼을 잠근다", async () => {
   setupOrderEnv({
     orderable: { amount: 2_100_000, cashAmount: 2_100_000, quantity: 30, cashQuantity: 30, unpaid: 0, deposit: 2_100_000, appliedRate: 100 },
+    holdings: [{ code: CODE, name: "삼성전자", quantity: 12, sellableQuantity: 12, averagePrice: 69_000, currentPrice: BASE, evaluationProfit: 12_000, profitRateCenti: 145 }],
   });
   const id = setupNormalOrderLayout("a");
   renderWithProviders(<NormalOrderWindow id={id} />);
@@ -82,14 +83,23 @@ test("한도 초과 시 고정 1줄 게이지에서 버튼을 잠그고 최대�
   await waitFor(() => {
     expect(inputOf("normal-order-price-input").value).toBe("70,000");
   });
+  await waitFor(() => {
+    expect(screen.getByTestId("normal-order-qty-max").textContent).toBe("최대 30주");
+  });
+
+  expect(screen.queryByTestId("normal-order-amount-input")).toBeNull();
+  expect(screen.queryByTestId("normal-order-limit-strip")).toBeNull();
 
   fireEvent.change(inputOf("normal-order-qty-input"), { target: { value: "50" } });
   expect(buttonOf("normal-order-submit").disabled).toBe(true);
-  expect(screen.getByTestId("normal-order-limit-danger").textContent).toContain("한도 초과");
+  expect(buttonOf("normal-order-submit").textContent).toBe("주문 가능 한도 초과");
 
-  fireEvent.click(buttonOf("normal-order-limit-fix"));
+  fireEvent.click(buttonOf("normal-order-ratio-100"));
   expect(inputOf("normal-order-qty-input").value).toBe("30");
   expect(buttonOf("normal-order-submit").disabled).toBe(false);
+
+  fireEvent.click(buttonOf("normal-order-tab-sell"));
+  expect(screen.getByTestId("normal-order-qty-max").textContent).toBe("매도가능 12주");
 });
 
 test("같은 연동 색과 같은 종목의 가격 클릭만 지정가로 전환하며 반영한다", async () => {

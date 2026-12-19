@@ -198,29 +198,120 @@ test("연동 색 점은 A~J 견본과 연동 끄기를 열어 같은 색 창 수
   expect(a.width).toBe(28);
 });
 
-test("고른 견본의 고리와 초점선은 팝오버 안에서 잘리지 않는다", async ({ page, scenario }) => {
-  linkedCharts(scenario);
-  await ready(page);
-  const dot = dotOf(page, "watchlist");
-  await dot.click();
-  await swatchMenu(page).getByRole("menuitemradio", { name: /^A/ }).click();
-  await expect(dot).toHaveAccessibleName("연동 색: A");
-  await dot.click();
-  const chosen = swatchMenu(page).getByRole("menuitemradio", { checked: true });
-  await expect(chosen).toHaveAttribute("data-link", "a");
-  const clippers = await chosen.evaluate((swatch) => {
-    const ringReach = 6;
-    const box = swatch.getBoundingClientRect();
-    const found: string[] = [];
-    for (let el = swatch.parentElement; el !== null; el = el.parentElement) {
-      const style = getComputedStyle(el);
-      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+async function expectInsetUnclippedSwatch(swatch: Locator) {
+  const inspection = await swatch.evaluate((node) => {
+    const style = getComputedStyle(node);
+    const box = node.getBoundingClientRect();
+    const clippers: string[] = [];
+    for (let el = node.parentElement; el !== null; el = el.parentElement) {
+      const parentStyle = getComputedStyle(el);
+      if (parentStyle.overflowX === "visible" && parentStyle.overflowY === "visible") continue;
       const clip = el.getBoundingClientRect();
-      if (box.top - ringReach < clip.top || box.left - ringReach < clip.left || box.bottom + ringReach > clip.bottom || box.right + ringReach > clip.right) found.push(el.className);
+      if (box.top < clip.top || box.left < clip.left || box.bottom > clip.bottom || box.right > clip.right) {
+        clippers.push(el.className);
+      }
     }
-    return found;
+    const shadows: string[] = [];
+    const raw = style.boxShadow;
+    if (raw !== "" && raw !== "none") {
+      let depth = 0;
+      let start = 0;
+      for (let i = 0; i < raw.length; i += 1) {
+        const ch = raw[i];
+        if (ch === "(") depth += 1;
+        else if (ch === ")") depth -= 1;
+        else if (ch === "," && depth === 0) {
+          shadows.push(raw.slice(start, i).trim());
+          start = i + 1;
+        }
+      }
+      shadows.push(raw.slice(start).trim());
+    }
+    return {
+      clippers,
+      outlineStyle: style.outlineStyle,
+      shadows: shadows.filter(Boolean),
+      focusVisible: node.matches(":focus-visible"),
+      hovered: node.matches(":hover"),
+    };
   });
-  expect(clippers).toEqual([]);
+  expect(inspection.clippers).toEqual([]);
+  expect(inspection.outlineStyle).toBe("none");
+  expect(inspection.shadows.length).toBeGreaterThan(0);
+  expect(inspection.shadows.every((layer) => /\binset\b/.test(layer))).toBe(true);
+  return inspection;
+}
+
+test("고른 견본의 고리와 초점선은 팝오버 안에서 잘리지 않는다", async ({ page, scenario }) => {
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const watchlist = layout.windows.find((w) => w.kind === "watchlist") ?? { id: "watchlist", link: null, kind: "watchlist" as const };
+  const windows: LayoutWindow[] = [
+    chart("cell-0", "a", "005930", "D"),
+    { ...watchlist, link: "a" },
+    { id: "book", link: "a", kind: "book" },
+  ];
+  scenario.documents.saveLayout({
+    ...layout,
+    windows,
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        rects: {
+          "cell-0": { x: 0.01, y: 0.01, w: 0.32, h: 0.5 },
+          [watchlist.id]: { x: 0.35, y: 0.01, w: 0.3, h: 0.5 },
+          book: { x: 0.67, y: 0.01, w: 0.3, h: 0.5 },
+        },
+        order: ["cell-0", watchlist.id, "book"],
+      },
+    },
+    revision: layout.revision + 1,
+  });
+  replyOrderFeeds(scenario, ["005930"]);
+  await page.goto("/");
+  await drawn(cell(page, 1), /^칸 1: 삼성전자 .* 일$/);
+
+  const cases = [
+    { id: watchlist.id, expectLockSwitch: false },
+    { id: "book", expectLockSwitch: true },
+  ] as const;
+
+  for (const target of cases) {
+    const dot = dotOf(page, target.id);
+    await expect(dot).toHaveAccessibleName("연동 색: A");
+    await dot.click();
+    const menu = swatchMenu(page);
+    await expect(menu).toBeVisible();
+    if (target.expectLockSwitch) {
+      await expect(page.getByRole("switch", { name: "이 창 종목 고정" })).toBeVisible();
+    } else {
+      await expect(page.getByRole("switch", { name: "이 창 종목 고정" })).toHaveCount(0);
+    }
+
+    const chosen = menu.getByRole("menuitemradio", { checked: true });
+    await expect(chosen).toHaveAttribute("data-link", "a");
+    await expectInsetUnclippedSwatch(chosen);
+
+    const other = menu.locator('.link-swatch[data-link="b"]');
+    await other.hover();
+    const hoveredState = await expectInsetUnclippedSwatch(other);
+    expect(hoveredState.hovered).toBe(true);
+
+    await chosen.hover();
+    const chosenHoverState = await expectInsetUnclippedSwatch(chosen);
+    expect(chosenHoverState.hovered).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await dot.focus();
+    await page.keyboard.press("Enter");
+    await expect(chosen).toBeFocused();
+    const focusedState = await expectInsetUnclippedSwatch(chosen);
+    expect(focusedState.focusVisible).toBe(true);
+
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  }
 });
 
 test("견본 키보드: 열면 지금 값에 초점, 화살표·Home·End·글자로 초점만 옮기고 Enter로 고르면 점으로 돌아오며 Esc는 바꾸지 않는다", async ({ page, scenario }) => {

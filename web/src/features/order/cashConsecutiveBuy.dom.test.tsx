@@ -170,7 +170,7 @@ test("일반주문창은 현금 매수 접수 직후 한도 재조회 전 남은
 
   fireEvent.change(qtyInput, { target: { value: "30" } });
   await waitFor(() => expect(submit.disabled).toBe(true));
-  expect(screen.getByTestId("normal-order-limit-danger").textContent).toContain("한도 초과");
+  expect(submit.textContent).toContain("주문 가능 한도 초과");
   fireEvent.click(submit);
   expect(env.placedBodies()).toHaveLength(1);
   client.clear();
@@ -469,7 +469,7 @@ test("같은 틱 연속 더블클릭과 일반주문 연속 클릭도 렌더 전
 
   await waitFor(() => expect(normalEnv.placedBodies()).toHaveLength(1));
   await waitFor(() => expect(submit.disabled).toBe(true));
-  expect(screen.getByTestId("normal-order-limit-danger").textContent).toContain("한도 초과");
+  expect(submit.textContent).toContain("주문 가능 한도 초과");
   expect(normalEnv.placedBodies()).toHaveLength(1);
   resolveNormalOrder({
     body: {

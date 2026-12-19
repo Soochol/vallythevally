@@ -9,6 +9,7 @@ import { ColHead } from "../ui/ColHead";
 import { chipVisible, type LadderRow, repeatedPrices } from "../market-window/ladder";
 import type { LadderBounds } from "../market-window/ladderMarket";
 import { type DayPrices, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
+import { emptyScrollMemory, type LadderScrollMemory, useLadderCenterScroll } from "../market-window/useLadderCenterScroll";
 import { formatShares } from "../market-window/format";
 import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-history/ExpectedPanelView";
 import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpectedPanel } from "../expected-history/useExpectedPanel";
@@ -40,12 +41,7 @@ export interface LadderActions {
   cancelGroups(keys: readonly PriceKey[]): void;
 }
 
-export interface LadderScrollMemory {
-  top: number | null;
-  restore: boolean;
-}
-
-export const emptyScrollMemory = (): LadderScrollMemory => ({ top: null, restore: false });
+export { emptyScrollMemory, type LadderScrollMemory };
 
 interface Props {
   readonly windowId?: string;
@@ -228,14 +224,6 @@ export function OrderReplayHead({ replayTime }: { readonly replayTime: ReplayHea
 
 const EMPTY_GROUPS: ReadonlyMap<string, PriceGroup> = new Map();
 
-const centerRowOffset = (element: HTMLElement, fallbackToBid: boolean): number | null => {
-  const row = element.querySelector<HTMLElement>(".mw-lr[data-current]") ?? (fallbackToBid ? element.querySelector<HTMLElement>('.mw-lr[data-side="bid"]') : null);
-  if (row === null) return null;
-  const head = element.querySelector<HTMLElement>(".od-colhead")?.offsetHeight ?? 0;
-  const rowCenter = row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop + row.offsetHeight / 2;
-  return Math.max(0, rowCenter - head - (element.clientHeight - head) / 2);
-};
-
 const CHIP_TITLE = "끌어서 정정 · 밖에 놓으면 취소 · 우클릭 목록";
 
 function openChipMenuAt(element: HTMLButtonElement, group: PriceGroup, openMenu: (state: MenuState) => void): void {
@@ -333,55 +321,7 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
 
   useLayoutEffect(() => { drag.remeasure(); }, [drag, rowHeightPx]);
 
-  const hasCurrent = rows.some((row) => row.current);
-  const hasPricedRows = rows.some((row) => row.price !== null);
-  const placed = useRef<number | null>(null);
-  const restoredScroll = useRef(scrollMemory !== undefined && scrollMemory.current.restore ? scrollMemory.current.top : null);
-  const centerCurrentRow = useCallback((fallbackToBid: boolean) => {
-    const element = ladder.current;
-    if (!element) return;
-    const top = centerRowOffset(element, fallbackToBid);
-    if (top === null) {
-      if (fallbackToBid) placed.current = element.scrollTop;
-      return;
-    }
-    element.scrollTop = top;
-    placed.current = element.scrollTop;
-    if (scrollMemory) scrollMemory.current.top = element.scrollTop;
-  }, [ladder, scrollMemory]);
-
-  const wasReplayLocked = useRef(replayLocked);
-  useLayoutEffect(() => {
-    const ended = wasReplayLocked.current && !replayLocked;
-    wasReplayLocked.current = replayLocked;
-    const element = ladder.current;
-    const memory = scrollMemory?.current;
-    if (!ended || element === null || memory === undefined || memory.top === null) return;
-    element.scrollTop = memory.top;
-    placed.current = element.scrollTop;
-    memory.restore = false;
-  }, [replayLocked]);
-
-  useLayoutEffect(() => {
-    const element = ladder.current;
-    const remembered = restoredScroll.current;
-    if (element === null || remembered === null || !hasPricedRows) return;
-    restoredScroll.current = null;
-    element.scrollTop = remembered;
-    placed.current = element.scrollTop;
-    if (scrollMemory && !replayLocked) scrollMemory.current.restore = false;
-  }, [ladder, hasPricedRows]);
-
-  useLayoutEffect(() => {
-    const element = ladder.current;
-    if (!element || !hasPricedRows || placed.current !== null || element.scrollHeight <= element.clientHeight) return;
-    centerCurrentRow(!hasCurrent);
-  }, [hasCurrent, hasPricedRows, centerCurrentRow, ladder]);
-
-  const onLadderScroll = () => {
-    if (placed.current === null || ladder.current?.scrollTop !== placed.current) placed.current = -1;
-    if (scrollMemory && ladder.current) scrollMemory.current.top = ladder.current.scrollTop;
-  };
+  const onLadderScroll = useLadderCenterScroll(ladder, rows, { headSelector: ".od-colhead", scrollMemory, replayLocked });
 
   const filledGhosts = useFilledGhosts(groups);
   const shownGroups = replayLocked ? EMPTY_GROUPS : groups;

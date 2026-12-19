@@ -7,14 +7,13 @@ import { type PricePublisher, usePricePublisher, type PricePick } from "../../st
 import { useTradeHighlightThreshold } from "../../stores/ui";
 import { useViSession, type ViViewState } from "../../stores/viSession";
 import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
-import { visibleLadderRows } from "../book/useRowsPerSide";
 import { useOrderWindowAccount } from "../order/useOrderAccount";
 import type { CurrentAccount } from "../order/orderAccount";
 import { useFillAccount } from "../replay-fills/useFillAccount";
 import { useLadderFills, useReplayMoment } from "../replay-fills/useLadderFills";
 import type { LadderFills } from "../replay-fills/rowFills";
 import type { FillAccount, ReplayMoment } from "../replay-fills/useReplayFills";
-import { buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow, ROWS_ABOVE_BASE, withVisibleRepeats } from "./ladder";
+import { buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow, ROWS_ABOVE_BASE } from "./ladder";
 import type { LadderBounds, ResolvedLadderMarket } from "./ladderMarket";
 import { infoSlot, replayInfoSlot, replayTradeSlot, tradeSlot } from "./LadderSlots";
 import type { DayPrices, LadderRowSlots } from "./PriceLadder";
@@ -75,7 +74,6 @@ export interface LadderViewOptions {
   readonly windowId: WindowId;
   readonly pager: InfoPager;
   readonly pickSource: PricePick["sourceKind"];
-  readonly rowsPerSide?: number;
   readonly holdRows?: boolean;
 }
 
@@ -88,11 +86,7 @@ function useHeldWhile<T>(value: T, hold: boolean, same: (a: T, b: T) => boolean)
 const sameLadderPrices = (a: LadderPrices | null, b: LadderPrices | null): boolean =>
   a === b || (a !== null && b !== null && a.sidesSplit === b.sidesSplit && a.prices.length === b.prices.length && a.prices.every((price, row) => price === b.prices[row]));
 
-function fitRows(rows: readonly LadderRow[], rowsPerSide: number, lastPrice: number | null): readonly LadderRow[] {
-  return rowsPerSide >= ROWS_ABOVE_BASE ? rows : withVisibleRepeats(visibleLadderRows(rows, rowsPerSide), lastPrice);
-}
-
-export function useLadderView(market: LadderMarket, { code, windowId, pager, pickSource, rowsPerSide = ROWS_ABOVE_BASE, holdRows = false }: LadderViewOptions): LadderView {
+export function useLadderView(market: LadderMarket, { code, windowId, pager, pickSource, holdRows = false }: LadderViewOptions): LadderView {
   const { replay, feed, trades, bounds, tickRule, skipSpreadGap, headPreviousClose } = market;
   const liveQuotes = replay.kind === "live" ? market.liveQuotes : null;
   const highlightThreshold = useTradeHighlightThreshold();
@@ -106,11 +100,10 @@ export function useLadderView(market: LadderMarket, { code, windowId, pager, pic
   );
   const prices = useHeldWhile(freshPrices, holdRows, sameLadderPrices);
   const liveRows = useMemo(
-    () => (liveQuotes === null || prices === null ? EMPTY_ROWS : fitRows(buildLadderRows(prices.prices, liveQuotes, prices.sidesSplit), rowsPerSide, feed.lastPrice)),
-    [liveQuotes, prices, rowsPerSide, feed.lastPrice],
+    () => (liveQuotes === null || prices === null ? EMPTY_ROWS : buildLadderRows(prices.prices, liveQuotes, prices.sidesSplit)),
+    [liveQuotes, prices],
   );
-  const pastLastPrice = replay.kind === "past" ? replay.lastPrice : null;
-  const pastRows = useMemo(() => fitRows(market.pastRows, rowsPerSide, pastLastPrice), [market.pastRows, rowsPerSide, pastLastPrice]);
+  const pastRows = market.pastRows;
   const pastLimits = market.replayRef?.bounds ?? bounds;
 
   const body = useMemo<LadderBody>(() => {
@@ -121,7 +114,7 @@ export function useLadderView(market: LadderMarket, { code, windowId, pager, pic
         kind: "past",
         ladder: {
           rows: pastRows,
-          firstBidIndex: rowsPerSide,
+          firstBidIndex: ROWS_ABOVE_BASE,
           previousClose: headPreviousClose,
           dayPrices: replay.dayPrices,
           limits: pastLimits,
@@ -136,7 +129,7 @@ export function useLadderView(market: LadderMarket, { code, windowId, pager, pic
       kind: "live",
       ladder: {
         rows: liveRows,
-        firstBidIndex: rowsPerSide,
+        firstBidIndex: ROWS_ABOVE_BASE,
         previousClose: feed.previousClose,
         dayPrices: feed.dayPrices,
         limits: bounds,
@@ -145,7 +138,7 @@ export function useLadderView(market: LadderMarket, { code, windowId, pager, pic
         onPriceClick,
       },
     };
-  }, [replay, pastRows, liveRows, rowsPerSide, headPreviousClose, pastLimits, bounds, pager, highlightThreshold, liveQuotes, feed.snapshotFailed, feed.retry, feed.previousClose, feed.dayPrices, market.expected, market.info, trades, onPriceClick]);
+  }, [replay, pastRows, liveRows, headPreviousClose, pastLimits, bounds, pager, highlightThreshold, liveQuotes, feed.snapshotFailed, feed.retry, feed.previousClose, feed.dayPrices, market.expected, market.info, trades, onPriceClick]);
 
   const rows = body.kind === "past" || body.kind === "live" ? body.ladder.rows : EMPTY_ROWS;
   return { body, rows, expected, headTime: replayHeadTimeOf(replay) };

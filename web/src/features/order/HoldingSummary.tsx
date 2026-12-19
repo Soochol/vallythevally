@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, type ReactNode, useEffect, useRef, useState } from "react";
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
@@ -12,13 +12,13 @@ import { buyableName, cashMarginLimit, type CreditFundsState, FUNDING_LABEL } fr
 import { costTitle, type HoldingCells, type HoldingView, type ProfitUnit, profitDisplay, profitTone, sellableFill, THEN_UNKNOWN_TEXT, thenCells } from "./holdingSummary";
 
 interface HoldingProps {
-  readonly id: string;
   readonly holding: TradingHolding | null;
   readonly sellOrdered: number;
   readonly unit: ProfitUnit;
   readonly onUnit: () => void;
   readonly onFill: (input: string) => void;
   readonly view?: HoldingView;
+  readonly trailing?: ReactNode;
 }
 
 const NOW_BADGE_TITLE = "복기 시각이 아니라 지금 계좌 값";
@@ -31,7 +31,7 @@ function NowTag() {
   return <span className="win-tag od-now-badge" data-tone="warning" data-testid="summary-now-badge" title={NOW_BADGE_TITLE}>지금</span>;
 }
 
-export const HoldingSummary = memo(function HoldingSummary({ id, holding, sellOrdered, unit, onUnit, onFill, view = LIVE_VIEW }: HoldingProps) {
+export const HoldingSummary = memo(function HoldingSummary({ holding, sellOrdered, unit, onUnit, onFill, view = LIVE_VIEW, trailing }: HoldingProps) {
   const fill = sellableFill(holding, sellOrdered);
   const cells: HoldingCells = view.kind === "then"
     ? thenCells(view, unit)
@@ -44,7 +44,7 @@ export const HoldingSummary = memo(function HoldingSummary({ id, holding, sellOr
         unknownText: null,
       };
   return (
-    <WindowSummary buttons id={id} className="od-summary" data-testid="order-summary">
+    <WindowSummary buttons className="od-summary" data-testid="order-summary">
       {view.kind === "now_during_replay" && <NowTag />}
       {view.kind === "then" && <span className="win-tag od-now-badge" data-tone="accent" data-testid="summary-then-badge" title={THEN_BADGE_TITLE}>당시</span>}
       {cells.unknownText !== null ? (
@@ -53,7 +53,7 @@ export const HoldingSummary = memo(function HoldingSummary({ id, holding, sellOr
         </span>
       ) : (
         <>
-          <FigureButton label="보유" data-testid="summary-quantity" className="od-held" disabled={view.kind === "then" || fill === null} title={cells.title} onClick={() => view.kind !== "then" && fill && onFill(fill)}>
+          <FigureButton label="수량" data-testid="summary-quantity" className="od-held" disabled={view.kind === "then" || fill === null} title={cells.title} onClick={() => view.kind !== "then" && fill && onFill(fill)}>
             {cells.quantity}
           </FigureButton>
           <Figure label="평단" className="od-average" data-testid="summary-average" title={view.kind === "then" ? cells.title : undefined}>
@@ -64,6 +64,7 @@ export const HoldingSummary = memo(function HoldingSummary({ id, holding, sellOr
           </FigureButton>
         </>
       )}
+      {trailing}
     </WindowSummary>
   );
 });

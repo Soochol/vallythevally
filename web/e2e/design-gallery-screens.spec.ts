@@ -157,7 +157,7 @@ directTest("e05 호가주문 미체결과 주문 설정 @measure", async ({ page
   await openOrderWindow(page, scenario);
   await expect(page.locator("[data-order-cell]").filter({ hasText: "20" }).first()).toBeVisible();
   await shotOf(win(page), "e05-order-open-orders");
-  await win(page).getByRole("button", { name: /^호가주문 설정/ }).click();
+  await page.getByTestId("order-settings-button").click();
   await capturePopup(page, "e05-order-settings", page.getByRole("dialog").first());
 });
 
