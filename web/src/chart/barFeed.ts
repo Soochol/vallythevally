@@ -169,7 +169,7 @@ export class BarFeed {
   private fill: OlderFill | null = null;
   private olderFailed = false;
   private abort = new AbortController();
-  private readonly olderWaiters = new Set<() => void>();
+  private readonly olderWaiters = new Set<(failed: boolean) => void>();
 
   constructor(
     private readonly fetchPage: FetchPage,
@@ -192,7 +192,7 @@ export class BarFeed {
     this.abort = new AbortController();
     const gen = ++this.generation;
     this.dropFill();
-    this.settleOlder();
+    this.settleOlder([...this.olderWaiters], false);
     this.history = null;
     this.buffer = [];
     this.seqFloor = null;
@@ -266,10 +266,10 @@ export class BarFeed {
     return new Promise((resolve) => {
       const gen = this.generation;
       let requested = false;
-      const step = (): void => {
+      const step = (failed: boolean): void => {
         const h = this.history;
         if (gen !== this.generation || !h) return resolve("stale");
-        if (requested && this.olderFailed) return resolve("failed");
+        if (requested && (failed || this.olderFailed)) return resolve("failed");
         if (reached(h)) return resolve("reached");
         if (h.nextBefore === null) return resolve("exhausted");
         if (!requested) {
@@ -279,7 +279,7 @@ export class BarFeed {
         this.olderWaiters.add(step);
         this.needOlder();
       };
-      step();
+      step(false);
     });
   }
 
@@ -288,7 +288,7 @@ export class BarFeed {
     this.unsubscribe = null;
     this.generation++;
     this.dropFill();
-    this.settleOlder();
+    this.settleOlder([...this.olderWaiters], false);
     this.key = null;
     this.history = null;
     this.buffer = null;
@@ -309,8 +309,7 @@ export class BarFeed {
         if (nextBefore !== null) fill.nextBefore = nextBefore;
         if (stalled || nextBefore === null || fill.pages >= MAX_FILL_PAGES || fill.bars.length >= fill.wanted) {
           this.dropFill();
-          this.deliver(fill, nextBefore, false);
-          this.settleOlder();
+          this.settleOlderAfter(() => this.deliver(fill, nextBefore, false));
           return;
         }
         fill.partial ??= setTimeout(() => this.deliverPartial(fill), FILL_PARTIAL_MS);
@@ -320,18 +319,18 @@ export class BarFeed {
         if (this.fill !== fill) return;
         this.dropFill();
         this.olderFailed = true;
-        if (fill.bars.length > 0) this.deliver(fill, fill.nextBefore, false);
-        if (this.fill !== null || !this.olderFailed) return;
-        this.listener.olderFailed(e instanceof ApiRequestError ? e : new ApiRequestError("internal", String(e)));
-        this.settleOlder();
+        this.settleOlderAfter(() => {
+          if (fill.bars.length > 0) this.deliver(fill, fill.nextBefore, false);
+          if (this.fill !== null || !this.olderFailed) return;
+          this.listener.olderFailed(e instanceof ApiRequestError ? e : new ApiRequestError("internal", String(e)));
+        }, true);
       },
     );
   }
 
   private deliverPartial(fill: OlderFill): void {
     if (this.fill !== fill || fill.bars.length === 0) return;
-    this.deliver(fill, fill.nextBefore, true);
-    this.settleOlder();
+    this.settleOlderAfter(() => this.deliver(fill, fill.nextBefore, true));
   }
 
   private deliver(fill: OlderFill, nextBefore: UnixSeconds | null, more: boolean): void {
@@ -348,10 +347,17 @@ export class BarFeed {
     this.fill = null;
   }
 
-  private settleOlder(): void {
+  private settleOlderAfter(notify: () => void, failed = false): void {
     const waiters = [...this.olderWaiters];
-    this.olderWaiters.clear();
-    for (const step of waiters) step();
+    notify();
+    this.settleOlder(waiters, failed);
+  }
+
+  private settleOlder(waiters: readonly ((failed: boolean) => void)[], failed: boolean): void {
+    for (const step of waiters) {
+      if (!this.olderWaiters.delete(step)) continue;
+      step(failed);
+    }
   }
 
   private onSocket(m: SubEvent): void {
