@@ -39,7 +39,7 @@ import { fetchBlob, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultS
 import { SyncResetDialog } from "../vault-client/SyncResetDialog";
 import { VaultSyncControls } from "../vault-client/VaultSyncControls";
 import { DIRECT_CONNECT_STAGES, directConnectSummary, publicWizardFacts } from "../vault-client/vaultDriver";
-import { useVaultFrame, VaultFrame } from "../vault-client/vaultFrame";
+import { useVaultFrame, VAULT_UNAVAILABLE_TEXT, VaultFrame } from "../vault-client/vaultFrame";
 
 const STEPS = stepsFor("public");
 
@@ -106,7 +106,7 @@ function PublicVaultWizard({
     };
   }, []);
 
-  const { frameRef, client, status: vaultStatus, setStatus: setVaultStatus, promptOpen, heightPx } = useVaultFrame(vault.origin, {
+  const { frameRef, client, status: vaultStatus, setStatus: setVaultStatus, failed: vaultFailed, promptOpen, heightPx } = useVaultFrame(vault.origin, {
     onReady: (status) => {
       if (initialized.current) return;
       initialized.current = true;
@@ -328,6 +328,7 @@ function PublicVaultWizard({
         onPrev={step !== "broker" ? () => goToStep(prevWizardStep(STEPS, step)) : undefined}
         footerActions={footerActions}
       >
+        {vaultFailed && <p role="alert" className="text-m text-danger">{VAULT_UNAVAILABLE_TEXT}</p>}
         {step === "broker" && (
           <div className="flex flex-col gap-3">
             <p className="text-s text-text-2">연결할 증권사를 고릅니다. 다른 증권사는 연결을 마친 뒤 키를 하나 더 넣어 이어서 추가할 수 있습니다.</p>
