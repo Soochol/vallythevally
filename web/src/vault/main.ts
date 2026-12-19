@@ -22,6 +22,7 @@ const KEY_SAVE_FAILED = "키를 저장하지 못했습니다. 브라우저 저�
 const KEY_REMOVE_FAILED = "키를 삭제하지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
 const KEY_READ_FAILED = "키를 불러오지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
 const KEY_SEAL_FAILED = "키를 암호화하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
+const KEY_OPEN_FAILED = "암호문을 풀지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 
 type FormIntent = "append" | "replace" | null;
 
@@ -349,7 +350,12 @@ export class Vault {
         this.note.textContent = "암호문을 푸는 중입니다.";
         const opened = await openKeys(command.blob, answer.password, account);
         if (!opened.ok) {
-          this.note.textContent = opened.code === "wrong_password" ? "비밀번호가 맞지 않습니다. 비밀번호를 잊었다면 서버 저장 초기화를 진행하세요." : "이 암호문은 풀 수 없습니다.";
+          this.note.textContent =
+            opened.code === "wrong_password"
+              ? "비밀번호가 맞지 않습니다. 비밀번호를 잊었다면 서버 저장 초기화를 진행하세요."
+              : opened.code === "open_failed"
+                ? KEY_OPEN_FAILED
+                : "이 암호문은 풀 수 없습니다.";
           return this.reply({ type: "failed", id: command.id, code: opened.code, status: this.status() });
         }
         const restored = new Set(opened.keys.map((key) => `${key.broker}|${key.appKey}`));

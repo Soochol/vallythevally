@@ -29,7 +29,7 @@ const WORDS = [
   "파랑", "초록", "노랑", "보라", "분홍", "주황", "하양", "검정", "은빛", "금빛", "구리", "진주", "호박", "비취", "수정", "산호",
 ];
 
-export type SyncFailure = "wrong_password" | "weak_kdf" | "bad_blob";
+export type SyncFailure = "wrong_password" | "weak_kdf" | "bad_blob" | "open_failed";
 
 export function passwordProblem(password: string, account: string): string | null {
   if ([...password].length < PASSWORD_MIN_CHARS) return `비밀번호는 ${PASSWORD_MIN_CHARS}자 이상이어야 합니다.`;
@@ -103,7 +103,12 @@ export async function openKeys(blob: VaultBlob, password: string, account: strin
     return { ok: false, code: "bad_blob" };
   }
   if (salt.length !== SALT_BYTES || iv.length !== IV_BYTES) return { ok: false, code: "bad_blob" };
-  const key = await derive(password, salt, blob.kdf);
+  let key: CryptoKey | null;
+  try {
+    key = await derive(password, salt, blob.kdf);
+  } catch {
+    return { ok: false, code: "open_failed" };
+  }
   if (key === null) return { ok: false, code: "weak_kdf" };
   let plain: Uint8Array;
   try {
