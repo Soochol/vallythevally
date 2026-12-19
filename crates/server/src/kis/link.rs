@@ -258,15 +258,17 @@ impl KisLink {
             }
         }
         let mut outcome = LinkState::Connected;
+        let mut pending_clear = None;
         self.0.engine.publish(epoch, || {
             if let Some(halt) = auth.halted() {
                 outcome = LinkState::Failed(failure_of_halt(&halt));
+            } else {
+                pending_clear = auth.clear_disconnected_in_memory(disconnect_seq);
             }
             self.0.engine.set(outcome.clone());
         })?;
-        if outcome == LinkState::Connected {
-            let inner = Arc::clone(&self.0);
-            auth.clear_disconnected_if_unchanged_async(disconnect_seq, move || !inner.engine.aborted(epoch)).await;
+        if let Some(pending_clear) = pending_clear {
+            auth.persist_cleared_disconnected_async(pending_clear).await;
         }
         Ok(outcome)
     }
@@ -423,10 +425,9 @@ mod tests {
         link.disconnect_by_user_async().await;
         assert!(link.kept_disconnected());
 
-        let seq = auth.disconnect_seq();
         let failure = crate::kis::error::judge_market(200, r#"{"rt_cd":"1","msg_cd":"EGW00103","msg1":"유효하지 않은 AppKey입니다."}"#).unwrap();
         auth.halt(failure);
-        auth.clear_disconnected_if_unchanged_async(seq, || true).await;
+        assert!(matches!(link.connect().await, LinkState::Failed(_)));
         assert!(auth.kept_disconnected());
         drop(link);
         drop(auth);
@@ -441,5 +442,107 @@ mod tests {
             let failure = crate::kis::error::judge_market(status, body).unwrap();
             assert_eq!(failure_of(&KisError::Failed(failure)).problem, Problem::Network, "{status} {body}");
         }
+    }
+
+    fn single_blocking_runtime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread().enable_all().max_blocking_threads(1).build().unwrap()
+    }
+
+    fn park_blocking_thread() -> (std::sync::mpsc::Sender<()>, tokio::task::JoinHandle<()>) {
+        let (hold_tx, hold_rx) = std::sync::mpsc::channel::<()>();
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel::<()>();
+        let blocker = tokio::task::spawn_blocking(move || {
+            let _ = entered_tx.send(());
+            let _ = hold_rx.recv();
+        });
+        entered_rx.recv().unwrap();
+        (hold_tx, blocker)
+    }
+
+    struct DisconnectedKis {
+        _dir: tempfile::TempDir,
+        token_path: std::path::PathBuf,
+        clock: Clock,
+        transport: Arc<CountingIssue>,
+        credentials: KisCredentials,
+        auth: KisAuth,
+        link: KisLink,
+    }
+
+    impl DisconnectedKis {
+        async fn new(app_key: &str, app_secret: &str) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let token_path = dir.path().join("state/vallythevally/kis-token.json");
+            let clock = Clock::fake(kst(KstDate::new(2026, 11, 23).unwrap(), 10, 0, 0));
+            let transport = Arc::new(CountingIssue::default());
+            let credentials = KisCredentials { app_key: Secret::new(app_key.into()), app_secret: Secret::new(app_secret.into()) };
+            let auth = KisAuth::new(credentials.clone(), token_path.clone(), transport.clone(), clock.clone());
+            let link = KisLink::new(KisRest::new(transport.clone(), auth.clone()), clock.clone());
+            assert_eq!(link.connect().await, LinkState::Connected);
+            link.disconnect_by_user_async().await;
+            assert!(link.kept_disconnected());
+            Self { _dir: dir, token_path, clock, transport, credentials, auth, link }
+        }
+
+        fn reopen_kept_disconnected(self) -> bool {
+            let Self { _dir, token_path, clock, transport, credentials, auth, link } = self;
+            drop(link);
+            drop(auth);
+            KisAuth::new(credentials, token_path, transport, clock).kept_disconnected()
+        }
+    }
+
+    #[test]
+    fn kept_disconnected_is_already_cleared_when_connected_state_is_published() {
+        single_blocking_runtime().block_on(async {
+            let fixture = DisconnectedKis::new("FAKE-KIS-APPKEY-link", "FAKE-KIS-SECRET-link").await;
+            let (hold_tx, blocker) = park_blocking_thread();
+
+            let mut states = fixture.link.subscribe();
+            let connecting = tokio::spawn({
+                let link = fixture.link.clone();
+                async move { link.connect().await }
+            });
+            states.wait_for(|state| *state == LinkState::Connected).await.unwrap();
+            let kept_at_connected = fixture.link.kept_disconnected();
+
+            let _ = hold_tx.send(());
+            blocker.await.unwrap();
+            assert_eq!(connecting.await.unwrap(), LinkState::Connected);
+            assert!(!kept_at_connected, "Connected가 공개된 시점에 kept_disconnected가 남아 있으면 안 된다");
+
+            assert!(!fixture.reopen_kept_disconnected());
+        });
+    }
+
+    #[test]
+    fn user_disconnect_right_after_connected_is_not_overwritten_by_pending_clear_persist() {
+        single_blocking_runtime().block_on(async {
+            let fixture = DisconnectedKis::new("FAKE-KIS-APPKEY-race", "FAKE-KIS-SECRET-race").await;
+            let (hold_tx, blocker) = park_blocking_thread();
+
+            let mut states = fixture.link.subscribe();
+            let connecting = tokio::spawn({
+                let link = fixture.link.clone();
+                async move { link.connect().await }
+            });
+            states.wait_for(|state| *state == LinkState::Connected).await.unwrap();
+            assert!(!fixture.link.kept_disconnected());
+
+            let disconnecting = tokio::spawn({
+                let link = fixture.link.clone();
+                async move { link.disconnect_by_user_async().await }
+            });
+            tokio::task::yield_now().await;
+            assert!(fixture.link.kept_disconnected());
+
+            let _ = hold_tx.send(());
+            blocker.await.unwrap();
+            assert_eq!(connecting.await.unwrap(), LinkState::Connected);
+            disconnecting.await.unwrap();
+            assert!(fixture.link.kept_disconnected());
+
+            assert!(fixture.reopen_kept_disconnected());
+        });
     }
 }

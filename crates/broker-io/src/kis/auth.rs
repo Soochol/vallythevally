@@ -32,6 +32,10 @@ pub struct TokenLease {
     pub generation: TokenGen,
 }
 
+pub struct PendingClearDisconnected {
+    expected_seq: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Halt {
     Rejected(Failure),
@@ -270,9 +274,19 @@ impl KisAuth {
         let _ = tokio::task::spawn_blocking(move || auth.persist_disconnected_blocking(expected_seq, previous)).await;
     }
 
-    pub async fn clear_disconnected_if_unchanged_async(&self, expected_seq: u64, still_current: impl Fn() -> bool + Send + 'static) {
+    pub fn clear_disconnected_in_memory(&self, expected_seq: u64) -> Option<PendingClearDisconnected> {
+        let mut st = self.lock();
+        if st.halt.is_some() || st.disconnect_seq != expected_seq || !st.disconnected {
+            return None;
+        }
+        st.disconnected = false;
+        st.disconnect_seq = st.disconnect_seq.wrapping_add(1);
+        Some(PendingClearDisconnected { expected_seq: st.disconnect_seq })
+    }
+
+    pub async fn persist_cleared_disconnected_async(&self, pending: PendingClearDisconnected) {
         let auth = self.clone();
-        let _ = tokio::task::spawn_blocking(move || auth.clear_disconnected_if_unchanged_blocking(expected_seq, still_current)).await;
+        let _ = tokio::task::spawn_blocking(move || auth.persist_cleared_disconnected_blocking(pending)).await;
     }
 
     fn persist_disconnected_blocking(&self, expected_seq: u64, previous: bool) {
@@ -293,20 +307,23 @@ impl KisAuth {
         }
     }
 
-    fn clear_disconnected_if_unchanged_blocking(&self, expected_seq: u64, still_current: impl Fn() -> bool) {
+    fn persist_cleared_disconnected_blocking(&self, pending: PendingClearDisconnected) {
         let _io = self.0.file_lock.lock().expect("한투 auth 파일 잠금");
         let payload = {
             let mut st = self.lock();
-            if !still_current() || st.halt.is_some() || st.disconnect_seq != expected_seq || !st.disconnected {
+            if st.disconnect_seq != pending.expected_seq {
                 return;
             }
-            st.disconnected = false;
+            if st.halt.is_some() {
+                st.disconnected = true;
+                return;
+            }
             self.snapshot(&st)
         };
         if let Err(e) = Self::write_snapshot(payload) {
-            tracing::warn!(error = %e, "끊어 둔 기록을 한투 토큰 파일에 쓰지 못했습니다");
+            tracing::warn!(error = %e, "끊어 둔 기록을 지운 상태를 한투 토큰 파일에 쓰지 못했습니다");
             let mut st = self.lock();
-            if st.disconnect_seq == expected_seq {
+            if st.disconnect_seq == pending.expected_seq {
                 st.disconnected = true;
             }
         }
@@ -630,15 +647,15 @@ mod tests {
         assert_eq!(auth.halted(), None);
     }
 
+    struct UnusedTransport;
+    impl Transport for UnusedTransport {
+        fn send(&self, _req: HttpRequest) -> futures::future::BoxFuture<'static, Result<super::super::transport::HttpResponse, TransportError>> {
+            Box::pin(async { Err(TransportError::refused()) })
+        }
+    }
+
     #[tokio::test]
     async fn disconnect_by_user_persists_even_when_halt_races_before_file_write() {
-        struct UnusedTransport;
-        impl Transport for UnusedTransport {
-            fn send(&self, _req: HttpRequest) -> futures::future::BoxFuture<'static, Result<super::super::transport::HttpResponse, TransportError>> {
-                Box::pin(async { Err(TransportError::refused()) })
-            }
-        }
-
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("state").join("kis-token.json");
         let clock = Clock::fake(market_time::kst(KstDate::new(2026, 11, 23).unwrap(), 19, 0, 0));
@@ -652,6 +669,72 @@ mod tests {
         let failure = super::super::error::judge_market(401, r#"{"rt_cd":"1","msg_cd":"EGW00123"}"#).unwrap();
         auth.halt(failure);
         auth.persist_disconnected_async(seq, previous).await;
+        drop(auth);
+
+        let reopened = KisAuth::new(credentials, path, transport, clock);
+        assert!(reopened.kept_disconnected());
+    }
+
+    #[tokio::test]
+    async fn persist_cleared_disconnected_does_not_overwrite_concurrent_disconnect() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state").join("kis-token.json");
+        let clock = Clock::fake(market_time::kst(KstDate::new(2026, 11, 23).unwrap(), 19, 0, 0));
+        let transport: Arc<dyn Transport> = Arc::new(UnusedTransport);
+        let credentials = KisCredentials {
+            app_key: Secret::new("FAKE-KIS-APPKEY-clr".into()),
+            app_secret: Secret::new("FAKE-KIS-SECRET-clr".into()),
+        };
+        let auth = KisAuth::new(credentials.clone(), path.clone(), transport.clone(), clock.clone());
+        let (disc_seq, disc_previous) = auth.mark_disconnected_in_memory().unwrap();
+        auth.persist_disconnected_async(disc_seq, disc_previous).await;
+        assert!(auth.kept_disconnected());
+
+        let pending_clear = auth.clear_disconnected_in_memory(disc_seq).unwrap();
+        assert!(!auth.kept_disconnected());
+
+        let (next_seq, next_previous) = auth.mark_disconnected_in_memory().unwrap();
+        assert!(!next_previous);
+        auth.persist_disconnected_async(next_seq, next_previous).await;
+        assert!(auth.kept_disconnected());
+
+        auth.persist_cleared_disconnected_async(pending_clear).await;
+        assert!(auth.kept_disconnected());
+        drop(auth);
+
+        let reopened = KisAuth::new(credentials, path, transport, clock);
+        assert!(reopened.kept_disconnected());
+    }
+
+    #[tokio::test]
+    async fn persist_cleared_disconnected_restores_memory_on_write_error_and_skips_when_halted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state").join("kis-token.json");
+        let clock = Clock::fake(market_time::kst(KstDate::new(2026, 11, 23).unwrap(), 19, 0, 0));
+        let transport: Arc<dyn Transport> = Arc::new(UnusedTransport);
+        let credentials = KisCredentials {
+            app_key: Secret::new("FAKE-KIS-APPKEY-err".into()),
+            app_secret: Secret::new("FAKE-KIS-SECRET-err".into()),
+        };
+        let auth = KisAuth::new(credentials.clone(), path.clone(), transport.clone(), clock.clone());
+        let (disc_seq, disc_previous) = auth.mark_disconnected_in_memory().unwrap();
+        auth.persist_disconnected_async(disc_seq, disc_previous).await;
+
+        let pending_clear = auth.clear_disconnected_in_memory(disc_seq).unwrap();
+        assert!(!auth.kept_disconnected());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        auth.persist_cleared_disconnected_async(pending_clear).await;
+        assert!(auth.kept_disconnected());
+        std::fs::remove_dir(&path).unwrap();
+
+        let (disc_seq, disc_previous) = auth.mark_disconnected_in_memory().unwrap();
+        auth.persist_disconnected_async(disc_seq, disc_previous).await;
+        let pending_clear = auth.clear_disconnected_in_memory(disc_seq).unwrap();
+        let failure = super::super::error::judge_market(401, r#"{"rt_cd":"1","msg_cd":"EGW00123"}"#).unwrap();
+        auth.halt(failure);
+        auth.persist_cleared_disconnected_async(pending_clear).await;
+        assert!(auth.kept_disconnected());
         drop(auth);
 
         let reopened = KisAuth::new(credentials, path, transport, clock);

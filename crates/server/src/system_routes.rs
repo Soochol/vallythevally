@@ -537,9 +537,11 @@ fn kis_link_status(st: &AppState, lane: &crate::kis::link::KisLane, key_source: 
         realtime_registered: None,
         symbol_count: None,
         registered_ip: None,
-        at_start: Some(if lane.link.kept_disconnected() { KiwoomAtStart::KeptDisconnected } else { KiwoomAtStart::Connects }),
+        at_start: None,
     };
-    match lane.link.state() {
+    let state = lane.link.state();
+    status.at_start = Some(if lane.link.kept_disconnected() { KiwoomAtStart::KeptDisconnected } else { KiwoomAtStart::Connects });
+    match state {
         LinkState::NoKey | LinkState::Disconnected => {
             status.message = match status.at_start {
                 Some(KiwoomAtStart::KeptDisconnected) => "연결을 끊어 두었습니다. 연결하면 다음부터 서버를 켤 때 자동으로 연결합니다",
