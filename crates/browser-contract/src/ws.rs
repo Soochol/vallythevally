@@ -242,13 +242,7 @@ pub struct FeedAfterHoursTotals {
     pub bid_qty: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(rename_all = "snake_case")]
-#[ts(export)]
-pub enum AfterHoursSession {
-    Pre,
-    Post,
-}
+pub use contract::gateway::AfterHoursSession;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

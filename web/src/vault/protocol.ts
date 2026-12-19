@@ -149,6 +149,7 @@ function isUnsigned(value: unknown, max: number): value is number {
 function parseOrderPrice(value: unknown): OrderPrice | null {
   if (!isRecord(value)) return null;
   if (value.kind === "market" || value.kind === "best_limit") return { kind: value.kind };
+  if (value.kind === "after_hours_close") return value.session === "pre" || value.session === "post" ? { kind: "after_hours_close", session: value.session } : null;
   return value.kind === "limit" && isUnsigned(value.price, U32_MAX) ? { kind: "limit", price: value.price } : null;
 }
 

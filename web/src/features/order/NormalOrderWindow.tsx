@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import type { OrderType } from "../../api/generated/OrderType";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
@@ -25,17 +24,37 @@ import { AccountLabel } from "./AccountPicker";
 import { formatFillTime, type ProfitUnit, toggledUnit } from "./holdingSummary";
 import { BuyableChip, HoldingSummary } from "./HoldingSummary";
 import { amountForPreset, buildLimitStripModel, buildPriceChips, describeExecutionHint, NORMAL_RATIO_PRESETS, type NormalPresetMode, parsePositiveDigits, quantityForWon, roundPriceToTick } from "./normalOrderRules";
-import { checkOrder, fillPrice, type OrderQuotes } from "./orderCheck";
+import { AFTER_HOURS_CLOSE_ENTRY, checkOrder, fillPrice, type OrderBlock, type OrderEntryType, type OrderQuotes } from "./orderCheck";
 import { setOrderFunding } from "./orderApi";
 import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
-import { orderSideLabel, typedQuantity } from "./orderRules";
+import { isAmendableOrder, openOrderPriceText, orderSideLabel, typedQuantity } from "./orderRules";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
+import { type AfterHoursOrderGate, afterHoursButtonText, afterHoursHintOf, afterHoursName, afterHoursPriceHint, afterHoursTypeTitle, closePriceOf } from "./afterHoursOrder";
+import { afterHoursGateNow, useAfterHoursOrderGate } from "./useAfterHoursOrderGate";
 import { OrderStatusBar } from "./OrderStatusBar";
 import { ReplayLockRow } from "./ReplayLockRow";
 import { UnresolvedOrders } from "./UnresolvedOrders";
 import { type OrderSessionAccount, useOrderSession, useOrderSessionAccount } from "./useOrderSession";
 import "./normalOrder.css";
+
+interface SubmitTextInput {
+  readonly shutTitle: string | null;
+  readonly afterHoursOpen: Extract<AfterHoursOrderGate, { kind: "open" }> | null;
+  readonly block: OrderBlock | null;
+  readonly entryType: OrderEntryType;
+  readonly sideLabel: string;
+  readonly quantity: number;
+  readonly estimatedWon: number;
+}
+
+function submitText({ shutTitle, afterHoursOpen, block, entryType, sideLabel, quantity, estimatedWon }: SubmitTextInput): string {
+  if (shutTitle !== null) return shutTitle;
+  if (block !== null) return block.label;
+  if (afterHoursOpen !== null) return afterHoursButtonText(afterHoursOpen.session, sideLabel, quantity, estimatedWon);
+  const shares = `${sideLabel} ${quantity.toLocaleString("ko-KR")}주`;
+  return entryType === "limit" ? `${shares} · ${estimatedWon.toLocaleString("ko-KR")}원` : `${shares} · ${entryType === "market" ? "시장가" : "최유리"}`;
+}
 
 type MainTab = "buy" | "sell" | "open";
 type OpenFilter = "symbol" | "all";
@@ -43,10 +62,11 @@ type OpenFilter = "symbol" | "all";
 const DEFAULT_ORDER_QUANTITY = 10;
 const PRICE_FLASH_MS = 280;
 
-const ORDER_TYPES: readonly { readonly value: OrderType; readonly label: string }[] = [
+const ORDER_TYPES: readonly { readonly value: OrderEntryType; readonly label: string }[] = [
   { value: "limit", label: "지정가" },
   { value: "market", label: "시장가" },
   { value: "best_limit", label: "최유리" },
+  { value: AFTER_HOURS_CLOSE_ENTRY, label: "시간외" },
 ];
 
 function NormalOrderBody({
@@ -73,7 +93,7 @@ function NormalOrderBody({
   });
 
   const [tab, setTab] = useState<MainTab>("buy");
-  const [orderType, setOrderType] = useState<OrderType>("limit");
+  const [entryType, setEntryType] = useState<OrderEntryType>("limit");
   const [price, setPrice] = useState<number>(0);
   const [priceEdited, setPriceEdited] = useState(false);
   const [qtyInput, setQtyInput] = useState(kept === null ? String(DEFAULT_ORDER_QUANTITY) : String(kept.quantity));
@@ -119,24 +139,30 @@ function NormalOrderBody({
       triggerFlash();
       return;
     }
-    setOrderType("limit");
+    setEntryType("limit");
     setPrice(lastPick.price);
     setPriceEdited(true);
     triggerFlash();
   }, [lastPick, windowLink, code, tab, editingOrderNo, triggerFlash]);
 
+  const afterHoursGate = useAfterHoursOrderGate(route.capabilities);
+  const isAfterHours = entryType === AFTER_HOURS_CLOSE_ENTRY;
+  const afterHoursOpen = isAfterHours && afterHoursGate.kind === "open" ? afterHoursGate : null;
+  const afterHoursShut = isAfterHours && afterHoursOpen === null;
+  const closePrice = afterHoursOpen === null ? null : closePriceOf(afterHoursOpen.session, { previousClose: market.feed.previousClose, krxClose: market.krxClose });
   const sellable = data.capacity.sellableQuantity;
   const side: OrderSide = tab === "sell" ? "sell" : "buy";
-  const isLimit = orderType === "limit";
-  const isMarket = orderType === "market";
+  const isLimit = entryType === "limit";
+  const isMarket = entryType === "market";
   const upperLimit = bounds.upper;
   const quotes = useMemo<OrderQuotes>(() => ({ ask1, bid1, upperLimit, referencePrice }), [ask1, bid1, upperLimit, referencePrice]);
-  const enteredPrice = isLimit ? price : null;
-  const effectivePrice = fillPrice(side, orderType, enteredPrice, quotes);
+  const enteredPrice = isAfterHours ? closePrice : isLimit ? price : null;
+  const effectivePrice = fillPrice(side, entryType, enteredPrice, quotes);
   const estimatedWon = effectivePrice > 0 && quantity > 0 ? effectivePrice * quantity : 0;
+  const checkNxtNotTraded = isAfterHours ? false : nxtNotTraded;
   const check = useMemo(
-    () => checkOrder({ side, orderType, price: enteredPrice, quantity }, { buying: data.capacity.buying, sellable, nxtNotTraded, quotes }),
-    [side, orderType, enteredPrice, quantity, data.capacity.buying, sellable, nxtNotTraded, quotes],
+    () => checkOrder({ side, orderType: entryType, price: enteredPrice, quantity }, { buying: data.capacity.buying, sellable, nxtNotTraded: checkNxtNotTraded, quotes }),
+    [side, entryType, enteredPrice, quantity, data.capacity.buying, sellable, checkNxtNotTraded, quotes],
   );
   const limitModel = useMemo(
     () => buildLimitStripModel({ check, side, funding, holdingQuantity: holding?.quantity ?? 0 }),
@@ -144,8 +170,10 @@ function NormalOrderBody({
   );
 
   const executionHint = useMemo(
-    () => describeExecutionHint({ side, orderType, price, lastPrice: referencePrice, ask1, bid1 }),
-    [side, orderType, price, referencePrice, ask1, bid1],
+    () => entryType === AFTER_HOURS_CLOSE_ENTRY
+      ? { text: afterHoursHintOf(afterHoursGate), tone: "flat" as const }
+      : describeExecutionHint({ side, orderType: entryType, price, lastPrice: referencePrice, ask1, bid1 }),
+    [entryType, afterHoursGate, side, price, referencePrice, ask1, bid1],
   );
 
   const priceChips = useMemo(
@@ -184,7 +212,12 @@ function NormalOrderBody({
   };
 
   const submitOrder = () => {
-    commands.placeTyped({ side, orderType, price: enteredPrice, quantity }, quotes);
+    if (entryType !== AFTER_HOURS_CLOSE_ENTRY) {
+      commands.placeTyped({ side, orderType: entryType, price: enteredPrice, quantity }, quotes);
+      return;
+    }
+    const now = afterHoursGateNow(route.capabilities);
+    if (now.kind === "open") commands.placeAfterHours(side, { session: now.session, closePrice: closePriceOf(now.session, { previousClose: market.feed.previousClose, krxClose: market.krxClose }), fillsFrom: now.fillsFrom });
   };
 
   const ratioBase = check.maxQuantity ?? 0;
@@ -197,14 +230,14 @@ function NormalOrderBody({
     () => [...data.groups.values()].filter((g) => g.orders.length > 0),
     [data.groups],
   );
+  const symbolAfterHoursOrders = useMemo(
+    () => [...data.afterHoursGroups.values()].flatMap((g) => g.orders),
+    [data.afterHoursGroups],
+  );
 
   const sideLabel = orderSideLabel(side, funding === "credit");
-  const ctaDisabled = !canOrder || check.block !== null;
-  const ctaText = check.block !== null
-    ? check.block.label
-    : isLimit
-      ? `${sideLabel} ${quantity.toLocaleString("ko-KR")}주 · ${estimatedWon.toLocaleString("ko-KR")}원`
-      : `${sideLabel} ${quantity.toLocaleString("ko-KR")}주 · ${orderType === "market" ? "시장가" : "최유리"}`;
+  const ctaDisabled = !canOrder || afterHoursShut || check.block !== null;
+  const ctaText = submitText({ shutTitle: afterHoursShut ? afterHoursTypeTitle(afterHoursGate) : null, afterHoursOpen, block: check.block, entryType, sideLabel, quantity, estimatedWon });
 
   return (
     <div className="no-win" data-testid="normal-order-window" data-symbol={code} data-venue={route.venue} data-writable={canOrder ? "" : undefined}>
@@ -248,16 +281,17 @@ function NormalOrderBody({
                 <span className="no-field-label">주문 유형</span>
                 <span className="no-field-meta num" data-tone={executionHint.tone} data-testid="normal-order-exec-hint">{executionHint.text}</span>
               </div>
-              <div className="no-seg" role="group" aria-label="주문 유형">
+              <div className="no-seg" data-four="" role="group" aria-label="주문 유형">
                 {ORDER_TYPES.map((option) => (
                   <button
                     key={option.value}
                     type="button"
                     className="no-seg-btn"
                     data-testid={`normal-order-type-${option.value}`}
-                    aria-pressed={orderType === option.value}
-                    disabled={!priceKindSupported(route.capabilities, option.value)}
-                    onClick={() => setOrderType(option.value)}
+                    aria-pressed={entryType === option.value}
+                    disabled={option.value === AFTER_HOURS_CLOSE_ENTRY ? afterHoursGate.kind !== "open" : !priceKindSupported(route.capabilities, option.value)}
+                    title={option.value === AFTER_HOURS_CLOSE_ENTRY ? afterHoursTypeTitle(afterHoursGate) : undefined}
+                    onClick={() => setEntryType(option.value)}
                   >
                     {option.label}
                   </button>
@@ -268,7 +302,7 @@ function NormalOrderBody({
             <div className="no-field">
               <div className="no-field-top">
                 <span className="no-field-label">{side === "buy" ? "매수 가격" : "매도 가격"}</span>
-                <span className="no-field-meta num">{isLimit && price > 0 ? `호가단위 ${tickSize(price, tickRule).toLocaleString("ko-KR")}원` : "거래소 체결가 적용"}</span>
+                <span className="no-field-meta num">{afterHoursOpen !== null ? afterHoursPriceHint(afterHoursOpen.session) : isLimit && price > 0 ? `호가단위 ${tickSize(price, tickRule).toLocaleString("ko-KR")}원` : "거래소 체결가 적용"}</span>
               </div>
               <div className="no-input-row">
                 <div className="no-num-box" data-disabled={isLimit ? undefined : ""} data-flash={flashing ? "" : undefined} data-testid="normal-order-price-box">
@@ -278,7 +312,7 @@ function NormalOrderBody({
                     aria-label="주문 가격"
                     data-testid="normal-order-price-input"
                     disabled={!isLimit}
-                    value={isLimit ? (price > 0 ? formatPrice(price, false) : "") : (isMarket ? "시장가" : "최유리")}
+                    value={isAfterHours ? (closePrice === null ? "" : formatPrice(closePrice, false)) : isLimit ? (price > 0 ? formatPrice(price, false) : "") : (isMarket ? "시장가" : "최유리")}
                     onChange={(e) => {
                       const next = parsePositiveDigits(e.target.value);
                       setPriceEdited(true);
@@ -288,7 +322,7 @@ function NormalOrderBody({
                       if (isLimit && price > 0) setPrice(roundPriceToTick(price, bounds, tickRule));
                     }}
                   />
-                  {isLimit && <span className="no-unit">원</span>}
+                  {(isLimit || isAfterHours) && <span className="no-unit">원</span>}
                 </div>
                 <div className="no-steps">
                   <button type="button" className="no-step-btn" aria-label="한 호가 내리기" disabled={!isLimit || !(price > 0)} onClick={() => { setPriceEdited(true); setPrice(Math.max(bounds.lower ?? 1, stepPrice(price, -1, tickRule))); }}>−</button>
@@ -432,6 +466,7 @@ function NormalOrderBody({
               data-side={side}
               data-testid="normal-order-submit"
               disabled={ctaDisabled}
+              title={afterHoursShut ? ctaText : undefined}
               onClick={submitOrder}
             >
               {ctaText}
@@ -444,8 +479,8 @@ function NormalOrderBody({
                 <button type="button" aria-pressed={openFilter === "symbol"} onClick={() => setOpenFilter("symbol")}>이 종목</button>
                 <button type="button" aria-pressed={openFilter === "all"} onClick={() => setOpenFilter("all")}>전체 계좌</button>
               </div>
-              {symbolOpenGroups.length > 0 && (
-                <button type="button" className="no-txt-btn" data-tone="cancel" disabled={!canOrder} onClick={() => commands.cancelGroups(symbolOpenGroups)}>이 종목 일괄 취소</button>
+              {(symbolOpenGroups.length > 0 || symbolAfterHoursOrders.length > 0) && (
+                <button type="button" className="no-txt-btn" data-tone="cancel" disabled={!canOrder} onClick={() => commands.cancelGroups(symbolOpenGroups, symbolAfterHoursOrders)}>이 종목 일괄 취소</button>
               )}
             </div>
             {filteredOpenOrders.length === 0 ? (
@@ -461,14 +496,15 @@ function NormalOrderBody({
                         <span className="no-open-left">
                           <span className="no-open-side" data-side={order.side}>{orderSideLabel(order.side, order.credit)}</span>
                           <span className="no-open-name">{order.name || order.code}</span>
+                          {order.afterHours !== undefined && <span className="win-tag">{afterHoursName(order.afterHours)}</span>}
                           <span className="no-open-time no-hide-w0">{formatFillTime(order.orderedAt)}</span>
                         </span>
-                        <span>{order.openQuantity.toLocaleString("ko-KR")}주 · {formatPrice(order.price, false)}원</span>
+                        <span>{order.openQuantity.toLocaleString("ko-KR")}주 · {openOrderPriceText(order)}</span>
                       </div>
                       <div className="no-open-row">
                         <span className="no-open-time">{order.orderNo}</span>
                         <span className="no-open-actions">
-                          {sameSymbol && (
+                          {sameSymbol && isAmendableOrder(order) && (
                             <button
                               type="button"
                               className="no-txt-btn"

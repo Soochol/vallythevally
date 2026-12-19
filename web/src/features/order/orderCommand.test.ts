@@ -104,7 +104,7 @@ describe("호가가 멈춘 동안의 주문", () => {
     const commands = createOrderCommands(blocked, sink, NEVER_LOCKED);
     commands.cancelOne("ORD-1");
     commands.cancelGroups([{ side: "buy", price: 70_000 }]);
-    expect(sink.cancelOne).toHaveBeenCalledWith("ORD-1");
+    expect(sink.cancelOne).toHaveBeenCalledWith("ORD-1", undefined);
     expect(sink.cancelPrices).toHaveBeenCalledTimes(1);
     expect(sink.say).not.toHaveBeenCalled();
   });
@@ -227,7 +227,7 @@ describe("createOrderCommands", () => {
     expect(sink.modifyAll).not.toHaveBeenCalled();
     expect(sink.say).toHaveBeenCalledWith({ tone: "error", text: AMEND_UNSUPPORTED_TEXT });
     commands.drop({ kind: "order", order: SAMPLE_ORDER }, { kind: "cancel" });
-    expect(sink.cancelOne).toHaveBeenCalledWith("ORD-1");
+    expect(sink.cancelOne).toHaveBeenCalledWith("ORD-1", undefined);
   });
 
   it("정정 불가 드롭 결과(unsupported)를 받으면 주문하지 않고 상태바에 UNSUPPORTED_TEXT를 알린다", () => {
@@ -569,5 +569,84 @@ describe("주문 확인 설정", () => {
     expect(sink.place).toHaveBeenCalledTimes(1);
     expect(sink.cancelOne).toHaveBeenCalledTimes(1);
     expect(sink.cancelPrices).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("시간외 종가 주문", () => {
+  const request = { session: "post" as const, closePrice: 69_500, fillsFrom: null };
+  const afterHoursOrder: TradingOpenOrder = { ...SAMPLE_ORDER, orderNo: "AH-1", price: 0, venue: "krx", afterHours: "post" };
+
+  it("종가를 모르면 보내지 않고 같은 글자로 알린다", () => {
+    const { sink } = makeSink();
+    const commands = createOrderCommands(() => makeContext(), sink, NEVER_LOCKED);
+    commands.placeAfterHours("buy", { ...request, closePrice: null });
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(sink.say).toHaveBeenCalledWith(expect.objectContaining({ tone: "error", text: "종가를 확인하지 못했습니다" }));
+  });
+
+  it("NXT 미거래 종목이어도 KRX 시간외로 보내고 가격 없이 종가를 접수 구간과 함께 보낸다", () => {
+    const { sink } = makeSink();
+    const commands = createOrderCommands(() => makeContext({ nxtNotTraded: true, orderVenue: "nxt" }), sink, NEVER_LOCKED);
+    commands.placeAfterHours("buy", request);
+    expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", price: 0, quantity: 10, afterHours: expect.objectContaining({ session: "post", closePrice: 69_500, routeNote: "NXT 설정이어도 KRX로 보냄" }) }));
+  });
+
+  it("매수 비율은 종가로 계산한 수량으로 보내고 비율 상태를 비운다", () => {
+    const { sink } = makeSink();
+    const commands = createOrderCommands(() => makeContext({ buyRatio: 50 }), sink, NEVER_LOCKED);
+    commands.placeAfterHours("buy", request);
+    expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ quantity: Math.floor(5_000_000 / 69_500) }));
+    expect(sink.clearBuyRatio).toHaveBeenCalledTimes(1);
+  });
+
+  it("매수가능을 넘으면 최대 수량으로 맞추는 길을 준다", () => {
+    const { sink } = makeSink();
+    const commands = createOrderCommands(() => makeContext({ quantity: 500 }), sink, NEVER_LOCKED);
+    commands.placeAfterHours("buy", request);
+    expect(sink.place).not.toHaveBeenCalled();
+    const [status] = vi.mocked(sink.say).mock.calls[0]!;
+    expect(status.action?.label).toContain("143");
+  });
+
+  it("취소는 접수된 시간외 주문의 표식을 함께 보낸다", () => {
+    const { sink } = makeSink();
+    const commands = createOrderCommands(() => makeContext({ openOrders: [afterHoursOrder, SAMPLE_ORDER] }), sink, NEVER_LOCKED);
+    commands.cancelOne("AH-1");
+    commands.cancelOne("ORD-1");
+    expect(sink.cancelOne).toHaveBeenNthCalledWith(1, "AH-1", "post");
+    expect(sink.cancelOne).toHaveBeenNthCalledWith(2, "ORD-1", undefined);
+  });
+
+  it("접수 직후 목록에 아직 없는 시간외 주문도 접수 기억으로 알아보고 표식을 보낸다", () => {
+    const { sink } = makeSink();
+    const pending = { ...sink, readPending: () => [{ kind: "placed" as const, code: "005930", since: 1, order: afterHoursOrder }] };
+    const commands = createOrderCommands(() => makeContext(), pending, NEVER_LOCKED);
+    commands.cancelOne("AH-1");
+    expect(sink.cancelOne).toHaveBeenCalledWith("AH-1", "post");
+  });
+
+  it("이 종목 일괄 취소는 가격 묶음과 시간외 접수를 함께 취소하고 시간외만 있어도 취소한다", () => {
+    const group = { side: "buy" as const, price: 70_000, quantity: 10, orders: [SAMPLE_ORDER] };
+    const both = makeSink();
+    createOrderCommands(() => makeContext({ groups: new Map([["buy:70000", group]]) }), both.sink, NEVER_LOCKED).cancelGroups([{ side: "buy", price: 70_000 }], [afterHoursOrder]);
+    expect(both.sink.cancelPrices).toHaveBeenCalledTimes(1);
+    expect(both.sink.cancelOne).toHaveBeenCalledWith("AH-1", "post");
+
+    const only = makeSink();
+    createOrderCommands(() => makeContext(), only.sink, NEVER_LOCKED).cancelGroups([], [afterHoursOrder]);
+    expect(only.sink.cancelPrices).not.toHaveBeenCalled();
+    expect(only.sink.cancelOne).toHaveBeenCalledWith("AH-1", "post");
+    expect(only.sink.say).not.toHaveBeenCalled();
+  });
+
+  it("확인 창이 켜져 있으면 가격 묶음과 시간외를 한 번에 묻는다", () => {
+    const group = { side: "buy" as const, price: 70_000, quantity: 10, orders: [SAMPLE_ORDER] };
+    const { sink, confirms } = makeSink();
+    createOrderCommands(() => makeContext({ confirmOrders: true, groups: new Map([["buy:70000", group]]) }), sink, NEVER_LOCKED).cancelGroups([{ side: "buy", price: 70_000 }], [afterHoursOrder]);
+    expect(confirms).toHaveLength(1);
+    expect(confirms[0]).toMatchObject({ verb: "취소", count: 2 });
+    confirms[0]!.run();
+    expect(sink.cancelPrices).toHaveBeenCalledTimes(1);
+    expect(sink.cancelOne).toHaveBeenCalledWith("AH-1", "post");
   });
 });

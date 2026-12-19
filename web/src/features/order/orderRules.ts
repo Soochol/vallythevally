@@ -2,6 +2,7 @@ import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
+import { formatPrice } from "../../lib/format";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { cashMarginLimit, type CreditFundsState } from "../../orders/order/funds";
 import { CREDIT_INELIGIBLE_TEXT, overLimitText } from "./orderCheck";
@@ -27,6 +28,36 @@ export interface PriceGroup {
 }
 
 export const groupKey = (side: OrderSide, price: number): string => `${side}:${price}`;
+
+export const isAfterHoursOrder = (order: TradingOpenOrder): boolean => order.afterHours !== undefined;
+
+export const isAmendableOrder = (order: TradingOpenOrder): boolean => !isAfterHoursOrder(order);
+
+export const AFTER_HOURS_PRICE_TEXT = "종가";
+
+const wonText = (price: number): string => `${formatPrice(price, false)}원`;
+
+export const openOrderPriceText = (order: TradingOpenOrder, format: (price: number) => string = wonText): string =>
+  isAfterHoursOrder(order) ? AFTER_HOURS_PRICE_TEXT : format(order.price);
+
+export interface OrderSet {
+  readonly orders: readonly TradingOpenOrder[];
+  readonly writes: readonly PendingWrite[];
+}
+
+export interface AfterHoursSplit {
+  readonly regular: OrderSet;
+  readonly afterHours: OrderSet;
+}
+
+const isAfterHoursWrite = (write: PendingWrite): boolean => (write.kind === "placed" ? isAfterHoursOrder(write.order) : write.afterHours !== undefined);
+
+export function splitAfterHours(orders: readonly TradingOpenOrder[], writes: readonly PendingWrite[]): AfterHoursSplit {
+  return {
+    regular: { orders: orders.filter((order) => !isAfterHoursOrder(order)), writes: writes.filter((write) => !isAfterHoursWrite(write)) },
+    afterHours: { orders: orders.filter(isAfterHoursOrder), writes: writes.filter(isAfterHoursWrite) },
+  };
+}
 
 export interface PriceKey {
   readonly side: OrderSide;

@@ -85,6 +85,7 @@ function listedFrom(kept: readonly TradingOpenOrder[], notice: AccountUpdateOrde
         originalOrderNo: notice.originalOrderNo ?? null,
         venue: origin?.venue ?? "krx",
         credit: notice.credit,
+        ...(notice.price.kind === "after_hours_close" ? { afterHours: notice.price.session } : {}),
       };
   return known ? kept.with(index, row) : [...kept, row];
 }

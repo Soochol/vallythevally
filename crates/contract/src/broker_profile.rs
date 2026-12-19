@@ -83,6 +83,7 @@ pub enum PriceKind {
     Limit,
     Market,
     BestLimit,
+    AfterHoursClose,
 }
 
 impl PriceKind {
@@ -91,6 +92,7 @@ impl PriceKind {
             OrderPrice::Limit { .. } => PriceKind::Limit,
             OrderPrice::Market => PriceKind::Market,
             OrderPrice::BestLimit => PriceKind::BestLimit,
+            OrderPrice::AfterHoursClose { .. } => PriceKind::AfterHoursClose,
         }
     }
 
@@ -99,10 +101,11 @@ impl PriceKind {
             PriceKind::Limit => 1,
             PriceKind::Market => 2,
             PriceKind::BestLimit => 4,
+            PriceKind::AfterHoursClose => 8,
         }
     }
 
-    const ALL: [PriceKind; 3] = [PriceKind::Limit, PriceKind::Market, PriceKind::BestLimit];
+    const ALL: [PriceKind; 4] = [PriceKind::Limit, PriceKind::Market, PriceKind::BestLimit, PriceKind::AfterHoursClose];
 }
 
 const fn venue_bit(venue: OrderVenue) -> u8 {
@@ -256,7 +259,7 @@ const KIWOOM_PROFILE: BrokerProfile = BrokerProfile {
     egress: EgressRule::MustRegister,
     client_order_id: ClientOrderId::None,
     trading: TradingCapabilities {
-        prices: PriceKinds::of(&[PriceKind::Limit, PriceKind::Market, PriceKind::BestLimit]),
+        prices: PriceKinds::of(&[PriceKind::Limit, PriceKind::Market, PriceKind::BestLimit, PriceKind::AfterHoursClose]),
         venues: VenueSet::of(&[OrderVenue::Krx, OrderVenue::Nxt, OrderVenue::Sor]),
         amend: AmendRule::PriceAndQuantity,
         partial_cancel: true,
@@ -460,6 +463,17 @@ mod tests {
     }
 
     #[test]
+    fn after_hours_close_is_a_kiwoom_only_price_and_cannot_amend() {
+        let after_hours = OrderPrice::AfterHoursClose { session: crate::gateway::AfterHoursSession::Post };
+        let amend = OrderCommand::Amend { target: target(), symbol: crate::SymbolCode::parse("005930").unwrap(), original_order_no: crate::gateway::OrderNo::parse("0001").unwrap(), price: after_hours, quantity: 1 };
+        let kiwoom = Broker::Kiwoom.profile().trading;
+        let kis = Broker::Kis.profile().trading;
+        assert!(kiwoom.allows(&place(OrderVenue::Krx, after_hours)));
+        assert!(!kis.allows(&place(OrderVenue::Krx, after_hours)));
+        assert!(!kiwoom.allows(&amend));
+    }
+
+    #[test]
     fn every_listed_profile_allows_the_commands_it_lists() {
         for profile in &BROKER_PROFILES {
             for venue in profile.trading.venues.iter() {
@@ -468,6 +482,7 @@ mod tests {
                         PriceKind::Limit => OrderPrice::Limit { price: 70_000 },
                         PriceKind::Market => OrderPrice::Market,
                         PriceKind::BestLimit => OrderPrice::BestLimit,
+                        PriceKind::AfterHoursClose => OrderPrice::AfterHoursClose { session: crate::gateway::AfterHoursSession::Post },
                     };
                     assert!(profile.trading.allows(&place(venue, price)), "{:?}", profile.broker);
                 }

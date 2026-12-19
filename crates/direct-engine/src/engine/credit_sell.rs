@@ -140,7 +140,7 @@ fn single_leg_call(spec: &CreditSellSpec, leg: &CreditSellLeg) -> Result<(Outbou
         }
         Broker::Kis => {
             let parts = kis_account_parts(&spec.target.broker_account).map_err(|_| GatewayErrorCode::UnknownBrokerAccount)?;
-            let (api, body) = kis_credit_sell_request(&parts, &spec.symbol, spec.venue, spec.price, leg.quantity, &leg.loan_date);
+            let (api, body) = kis_credit_sell_request(&parts, &spec.symbol, spec.venue, spec.price, leg.quantity, &leg.loan_date).ok_or(GatewayErrorCode::Unsupported)?;
             Ok((OutboundApi::Kis(api), body.to_string()))
         }
     }

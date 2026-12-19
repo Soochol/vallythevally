@@ -18,7 +18,7 @@ pub enum Verdict {
 
 fn price_agrees(sent: OrderPrice, seen: OrderPrice) -> bool {
     match sent {
-        OrderPrice::Limit { .. } => sent == seen,
+        OrderPrice::Limit { .. } | OrderPrice::AfterHoursClose { .. } => sent == seen,
         OrderPrice::Market | OrderPrice::BestLimit => true,
     }
 }
@@ -31,7 +31,11 @@ fn fill_price_agrees(sent: OrderPrice, side: OrderSide, price: u32) -> bool {
     }
 }
 
-fn venue_agrees(sent: OrderVenue, seen: OrderVenue) -> bool {
+fn venue_agrees(sent: OrderVenue, price: OrderPrice, seen: OrderVenue) -> bool {
+    let sent = match price {
+        OrderPrice::AfterHoursClose { .. } => OrderVenue::Krx,
+        _ => sent,
+    };
     sent == OrderVenue::Sor || sent == seen
 }
 
@@ -50,7 +54,7 @@ pub fn judge(command: &OrderCommand, sent_at_ms: i64, known: &HashSet<OrderNo>, 
     }
     let mut filled: HashMap<&OrderNo, u64> = HashMap::new();
     for fill in fills {
-        if fill.symbol == *symbol && fill.side == *side && fill.filled_at_ms >= since && venue_agrees(*venue, fill.venue) && fill_price_agrees(*price, *side, fill.price) && !known.contains(&fill.order_no) {
+        if fill.symbol == *symbol && fill.side == *side && fill.filled_at_ms >= since && venue_agrees(*venue, *price, fill.venue) && fill_price_agrees(*price, *side, fill.price) && !known.contains(&fill.order_no) {
             *filled.entry(&fill.order_no).or_default() += fill.quantity;
         }
     }
@@ -77,7 +81,7 @@ pub fn resolved_outcome(order_no: Option<&OrderNo>) -> GatewayOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use contract::gateway::OrderFunding;
+    use contract::gateway::{AfterHoursSession, OrderFunding};
     use contract::SymbolCode;
     use contract::gateway::{BrokerAccountNo, BrokerAccountRef};
 
@@ -133,6 +137,21 @@ mod tests {
         assert_eq!(judge(&command, SENT, &none, &[], &[fill("7", 3, 70_000, OrderVenue::Nxt, SENT)]), Verdict::Absent);
         let smart = place(OrderVenue::Sor, LIMIT, 3);
         assert_eq!(judge(&smart, SENT, &none, &[], &[fill("7", 3, 70_000, OrderVenue::Nxt, SENT)]), Verdict::Found(OrderNo::parse("7").unwrap()));
+    }
+
+    #[test]
+    fn an_after_hours_close_order_fills_on_krx_whatever_venue_was_sent() {
+        let none = HashSet::new();
+        for session in [AfterHoursSession::Pre, AfterHoursSession::Post] {
+            let price = OrderPrice::AfterHoursClose { session };
+            for venue in [OrderVenue::Krx, OrderVenue::Nxt, OrderVenue::Sor] {
+                let command = place(venue, price, 3);
+                assert_eq!(judge(&command, SENT, &none, &[], &[fill("7", 3, 70_000, OrderVenue::Krx, SENT)]), Verdict::Found(OrderNo::parse("7").unwrap()), "{venue:?}");
+                assert_eq!(judge(&command, SENT, &none, &[open("8", price, 3, SENT)], &[]), Verdict::Found(OrderNo::parse("8").unwrap()), "{venue:?}");
+            }
+            let nxt_fill = [fill("7", 3, 70_000, OrderVenue::Nxt, SENT)];
+            assert_eq!(judge(&place(OrderVenue::Nxt, price, 3), SENT, &none, &[], &nxt_fill), Verdict::Absent);
+        }
     }
 
     #[test]

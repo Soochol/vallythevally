@@ -97,6 +97,15 @@ pub enum OrderPrice {
     Limit { price: u32 },
     Market,
     BestLimit,
+    AfterHoursClose { session: AfterHoursSession },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum AfterHoursSession {
+    Pre,
+    Post,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -156,6 +165,8 @@ fn price_text(price: OrderPrice) -> String {
         OrderPrice::Limit { price } => format!("limit:{price}"),
         OrderPrice::Market => "market".to_owned(),
         OrderPrice::BestLimit => "best_limit".to_owned(),
+        OrderPrice::AfterHoursClose { session: AfterHoursSession::Pre } => "after_hours_close:pre".to_owned(),
+        OrderPrice::AfterHoursClose { session: AfterHoursSession::Post } => "after_hours_close:post".to_owned(),
     }
 }
 

@@ -337,6 +337,8 @@ fn an_amend_to_a_market_price_is_unsupported_and_a_cancel_is_allowed_while_a_pla
     let mut rig = Rig::live();
     let market = rig.order("m", amend("0000123", OrderPrice::Market, 1));
     assert_eq!(results(&market, &idem("m")), vec![refused(GatewayErrorCode::Unsupported)]);
+    let after_hours = rig.order("ah", amend("0000123", OrderPrice::AfterHoursClose { session: contract::gateway::AfterHoursSession::Post }, 1));
+    assert_eq!(results(&after_hours, &idem("ah")), vec![refused(GatewayErrorCode::Unsupported)]);
     rig.lost_place("lost");
     let fenced = rig.order("next", place(1));
     assert!(matches!(results(&fenced, &idem("next"))[0], GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, .. } }));

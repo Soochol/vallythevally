@@ -52,11 +52,11 @@ fn auth_order_query_and_notice_helpers_compose_into_wire_shapes() {
     assert!(headers.contains(&("tr_id", "TTTC8434R".into())));
 
     let symbol = SymbolCode::parse("005930").unwrap();
-    let (api, body) = place_request(&parts, &symbol, OrderSide::Buy, OrderVenue::Sor, OrderPrice::Limit { price: 70_000 }, 2);
+    let (api, body) = place_request(&parts, &symbol, OrderSide::Buy, OrderVenue::Sor, OrderPrice::Limit { price: 70_000 }, 2).unwrap();
     assert_eq!((api, body["PDNO"].as_str(), body["ORD_QTY"].as_str()), (KisTradingApiId::CashBuy, Some("005930"), Some("2")));
-    let (cb_api, cb_body) = credit_buy_request(&parts, &symbol, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 2, "20261215");
+    let (cb_api, cb_body) = credit_buy_request(&parts, &symbol, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 2, "20261215").unwrap();
     assert_eq!((cb_api, cb_body["CRDT_TYPE"].as_str()), (KisTradingApiId::CreditBuy, Some("21")));
-    let (cs_api, cs_body) = credit_sell_request(&parts, &symbol, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 2, "20261210");
+    let (cs_api, cs_body) = credit_sell_request(&parts, &symbol, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 2, "20261210").unwrap();
     assert_eq!((cs_api, cs_body["CRDT_TYPE"].as_str()), (KisTradingApiId::CreditSell, Some("25")));
 
     let open_page: KisOpenOrdersPage = serde_json::from_str(r#"{"output":[{"odno":"0000101","pdno":"005930","psbl_qty":"4","ord_gno_brno":"91252","excg_id_dvsn_cd":"KRX"}],"ctx_area_fk100":"FK","ctx_area_nk100":"NK"}"#).unwrap();

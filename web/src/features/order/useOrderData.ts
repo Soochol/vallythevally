@@ -14,7 +14,7 @@ import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { CreditFundsState } from "../../orders/order/funds";
 import { isNotCreditAccountError } from "../../orders/orders";
 import { type OrderAccountChoice, webOrderLocked } from "./orderAccount";
-import { buyingPowerOf, type Capacity, deductOrderable, groupWithPending, type PriceGroup } from "./orderRules";
+import { buyingPowerOf, type Capacity, deductOrderable, groupWithPending, type PriceGroup, splitAfterHours } from "./orderRules";
 import { cashBuyReserve, reservedCashFor } from "./cashBuyReserve";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
 import { fetchCommands, fetchCreditOrderable, fetchOpenOrders, fetchOrderable, getOrderFunding, subscribeOrderFunding } from "./orderApi";
@@ -91,6 +91,7 @@ export interface OrderDataProblem {
 
 export interface OrderBoardData {
   readonly groups: ReadonlyMap<string, PriceGroup>;
+  readonly afterHoursGroups: ReadonlyMap<string, PriceGroup>;
   readonly blocked: boolean;
   readonly capacity: Capacity;
   readonly orderable: TradingOrderable | null;
@@ -102,9 +103,16 @@ export interface OrderBoardData {
   readonly balance: TradingBalance | null;
   readonly executions: readonly TradingExecution[];
   readonly pending: readonly PendingWrite[];
+  readonly afterHoursPending: readonly PendingWrite[];
 }
 
 const NONE: readonly never[] = [];
+
+type SellOrderedSource = Pick<OrderBoardData, "groups" | "afterHoursGroups" | "pending" | "afterHoursPending" | "openOrdersListedAt">;
+
+export const sellOrderedOf = (data: SellOrderedSource, code: string, credit: boolean): number =>
+  sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt, credit)
+  + sellOrderQuantity(data.afterHoursGroups, data.afterHoursPending, code, data.openOrdersListedAt, credit);
 
 const CREDIT_UNSUPPORTED_TEXT = "이 계좌는 신용 주문을 지원하지 않습니다";
 const NOT_CREDIT_ACCOUNT_TEXT = "신용계좌가 아니어서 신용으로 주문할 수 없습니다";
@@ -174,7 +182,9 @@ export function useOrderData(
   const reservations = useSyncExternalStore(cashBuyReserve.subscribe, cashBuyReserve.snapshot);
   const fetchedAt = openOrders.dataUpdatedAt;
   useEffect(() => { if (orders) pendingWrites.observe(code, { orders, at: fetchedAt }); }, [orders, fetchedAt, code]);
-  const groups = useMemo(() => groupWithPending(orders ?? NONE, writes, code), [orders, writes, code]);
+  const split = useMemo(() => splitAfterHours(orders ?? NONE, writes), [orders, writes]);
+  const groups = useMemo(() => groupWithPending(split.regular.orders, split.regular.writes, code), [split, code]);
+  const afterHoursGroups = useMemo(() => groupWithPending(split.afterHours.orders, split.afterHours.writes, code), [split, code]);
   const orderableFetchedSeq = buyable.data?.fetchedSeq ?? 0;
   const reservedCash = useMemo(
     () => reservedCashFor(reservations, account, orderableFetchedSeq),
@@ -201,7 +211,7 @@ export function useOrderData(
     cash: buyingPowerOf(funding === "credit" ? "cash_margin" : funding, effectiveOrderable, credit),
     credit: buyingPowerOf("credit", effectiveOrderable, credit),
   }), [effectiveOrderable, credit, funding]);
-  const sellable = sellableQuantityOf(balance, code, funding, sellOrderQuantity(groups, writes, code, fetchedAt, funding === "credit"));
+  const sellable = sellableQuantityOf(balance, code, funding, sellOrderedOf({ groups, afterHoursGroups, pending: split.regular.writes, afterHoursPending: split.afterHours.writes, openOrdersListedAt: fetchedAt }, code, funding === "credit"));
   const capacity = useMemo<Capacity>(() => ({
     sellableQuantity: sellable,
     buying: funding === "credit" ? buyingPowers.credit : buyingPowers.cash,
@@ -236,6 +246,7 @@ export function useOrderData(
 
   return {
     groups,
+    afterHoursGroups,
     blocked: commands.data?.blocked ?? false,
     openOrders: orders ?? NONE,
     openOrdersListedAt: fetchedAt,
@@ -246,6 +257,7 @@ export function useOrderData(
     capacity,
     buyableProblem: open ? (buyable.error?.message ?? null) : null,
     problem,
-    pending: writes,
+    pending: split.regular.writes,
+    afterHoursPending: split.afterHours.writes,
   };
 }

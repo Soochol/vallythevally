@@ -11,18 +11,19 @@ pub const ORDINARY_SELL: &str = "01";
 pub const KIS_CREDIT_BUY_TYPE: &str = "21";
 pub const KIS_CREDIT_SELL_TYPE: &str = "25";
 
-fn kis_price_fields(price: OrderPrice) -> (&'static str, String) {
+fn kis_price_fields(price: OrderPrice) -> Option<(&'static str, String)> {
     match price {
-        OrderPrice::Limit { price } => (KIS_LIMIT, price.to_string()),
-        OrderPrice::Market => (KIS_MARKET, "0".to_owned()),
-        OrderPrice::BestLimit => (KIS_BEST_LIMIT, "0".to_owned()),
+        OrderPrice::Limit { price } => Some((KIS_LIMIT, price.to_string())),
+        OrderPrice::Market => Some((KIS_MARKET, "0".to_owned())),
+        OrderPrice::BestLimit => Some((KIS_BEST_LIMIT, "0".to_owned())),
+        OrderPrice::AfterHoursClose { .. } => None,
     }
 }
 
-pub fn place_request(account: &KisAccountParts, symbol: &SymbolCode, side: OrderSide, venue: OrderVenue, price: OrderPrice, quantity: u32) -> (KisTradingApiId, Value) {
-    let (division, unit_price) = kis_price_fields(price);
+pub fn place_request(account: &KisAccountParts, symbol: &SymbolCode, side: OrderSide, venue: OrderVenue, price: OrderPrice, quantity: u32) -> Option<(KisTradingApiId, Value)> {
+    let (division, unit_price) = kis_price_fields(price)?;
     let api = if side == OrderSide::Buy { KisTradingApiId::CashBuy } else { KisTradingApiId::CashSell };
-    (
+    Some((
         api,
         json!({
             "CANO": account.cano,
@@ -35,12 +36,12 @@ pub fn place_request(account: &KisAccountParts, symbol: &SymbolCode, side: Order
             "SLL_TYPE": if side == OrderSide::Sell { ORDINARY_SELL } else { "" },
             "CNDT_PRIC": "",
         }),
-    )
+    ))
 }
 
-pub fn credit_buy_request(account: &KisAccountParts, symbol: &SymbolCode, venue: OrderVenue, price: OrderPrice, quantity: u32, loan_date_yyyymmdd: &str) -> (KisTradingApiId, Value) {
-    let (division, unit_price) = kis_price_fields(price);
-    (
+pub fn credit_buy_request(account: &KisAccountParts, symbol: &SymbolCode, venue: OrderVenue, price: OrderPrice, quantity: u32, loan_date_yyyymmdd: &str) -> Option<(KisTradingApiId, Value)> {
+    let (division, unit_price) = kis_price_fields(price)?;
+    Some((
         KisTradingApiId::CreditBuy,
         json!({
             "CANO": account.cano,
@@ -55,12 +56,12 @@ pub fn credit_buy_request(account: &KisAccountParts, symbol: &SymbolCode, venue:
             "SLL_TYPE": "",
             "CNDT_PRIC": "",
         }),
-    )
+    ))
 }
 
-pub fn credit_sell_request(account: &KisAccountParts, symbol: &SymbolCode, venue: OrderVenue, price: OrderPrice, quantity: u32, loan_date_yyyymmdd: &str) -> (KisTradingApiId, Value) {
-    let (division, unit_price) = kis_price_fields(price);
-    (
+pub fn credit_sell_request(account: &KisAccountParts, symbol: &SymbolCode, venue: OrderVenue, price: OrderPrice, quantity: u32, loan_date_yyyymmdd: &str) -> Option<(KisTradingApiId, Value)> {
+    let (division, unit_price) = kis_price_fields(price)?;
+    Some((
         KisTradingApiId::CreditSell,
         json!({
             "CANO": account.cano,
@@ -75,7 +76,7 @@ pub fn credit_sell_request(account: &KisAccountParts, symbol: &SymbolCode, venue
             "SLL_TYPE": ORDINARY_SELL,
             "CNDT_PRIC": "",
         }),
-    )
+    ))
 }
 
 fn revise_cancel_request(account: &KisAccountParts, origin: &OrderOrigin, kind: &str, quantity: u32, price: u32) -> Option<(KisTradingApiId, Value)> {
@@ -108,7 +109,7 @@ pub fn cancel_request(account: &KisAccountParts, origin: &OrderOrigin, quantity:
 
 #[cfg(test)]
 mod tests {
-    use contract::gateway::OrderNo;
+    use contract::gateway::{AfterHoursSession, OrderNo};
 
     use super::*;
 
@@ -130,13 +131,24 @@ mod tests {
     #[test]
     fn place_requests_select_buy_or_sell_tr_and_encode_price_kind_and_sell_type() {
         let code = SymbolCode::parse("005930").unwrap();
-        let (api, body) = place_request(&account(), &code, OrderSide::Buy, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 3);
+        let (api, body) = place_request(&account(), &code, OrderSide::Buy, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 3).unwrap();
         assert_eq!(api, KisTradingApiId::CashBuy);
         assert_eq!(body, json!({"CANO": "50012356", "ACNT_PRDT_CD": "01", "PDNO": "005930", "ORD_DVSN": "00", "ORD_QTY": "3", "ORD_UNPR": "70000", "EXCG_ID_DVSN_CD": "KRX", "SLL_TYPE": "", "CNDT_PRIC": ""}));
-        let (api, body) = place_request(&account(), &code, OrderSide::Sell, OrderVenue::Sor, OrderPrice::Market, 2);
+        let (api, body) = place_request(&account(), &code, OrderSide::Sell, OrderVenue::Sor, OrderPrice::Market, 2).unwrap();
         assert_eq!(api, KisTradingApiId::CashSell);
         assert_eq!((body["ORD_DVSN"].as_str(), body["ORD_UNPR"].as_str(), body["SLL_TYPE"].as_str(), body["EXCG_ID_DVSN_CD"].as_str()), (Some("01"), Some("0"), Some("01"), Some("SOR")));
-        assert_eq!(place_request(&account(), &code, OrderSide::Buy, OrderVenue::Nxt, OrderPrice::BestLimit, 1).1["ORD_DVSN"], "03");
+        assert_eq!(place_request(&account(), &code, OrderSide::Buy, OrderVenue::Nxt, OrderPrice::BestLimit, 1).unwrap().1["ORD_DVSN"], "03");
+    }
+
+    #[test]
+    fn an_after_hours_close_order_has_no_kis_request() {
+        let code = SymbolCode::parse("005930").unwrap();
+        for session in [AfterHoursSession::Pre, AfterHoursSession::Post] {
+            let price = OrderPrice::AfterHoursClose { session };
+            assert!(place_request(&account(), &code, OrderSide::Buy, OrderVenue::Krx, price, 1).is_none());
+            assert!(credit_buy_request(&account(), &code, OrderVenue::Krx, price, 1, "20261215").is_none());
+            assert!(credit_sell_request(&account(), &code, OrderVenue::Krx, price, 1, "20261210").is_none());
+        }
     }
 
     #[test]
@@ -154,11 +166,11 @@ mod tests {
     #[test]
     fn credit_buy_and_sell_requests_use_credit_trs_and_loan_fields() {
         let code = SymbolCode::parse("005930").unwrap();
-        let (api, buy) = credit_buy_request(&account(), &code, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 3, "20261215");
+        let (api, buy) = credit_buy_request(&account(), &code, OrderVenue::Krx, OrderPrice::Limit { price: 70_000 }, 3, "20261215").unwrap();
         assert_eq!(api, KisTradingApiId::CreditBuy);
         assert_eq!(buy, json!({"CANO": "50012356", "ACNT_PRDT_CD": "01", "PDNO": "005930", "CRDT_TYPE": "21", "LOAN_DT": "20261215", "ORD_DVSN": "00", "ORD_QTY": "3", "ORD_UNPR": "70000", "EXCG_ID_DVSN_CD": "KRX", "SLL_TYPE": "", "CNDT_PRIC": ""}));
 
-        let (api, sell) = credit_sell_request(&account(), &code, OrderVenue::Sor, OrderPrice::Market, 2, "20261210");
+        let (api, sell) = credit_sell_request(&account(), &code, OrderVenue::Sor, OrderPrice::Market, 2, "20261210").unwrap();
         assert_eq!(api, KisTradingApiId::CreditSell);
         assert_eq!(sell, json!({"CANO": "50012356", "ACNT_PRDT_CD": "01", "PDNO": "005930", "CRDT_TYPE": "25", "LOAN_DT": "20261210", "ORD_DVSN": "01", "ORD_QTY": "2", "ORD_UNPR": "0", "EXCG_ID_DVSN_CD": "SOR", "SLL_TYPE": "01", "CNDT_PRIC": ""}));
     }

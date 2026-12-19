@@ -7,6 +7,7 @@ import type { WatchQuote } from "../../stores/quoteBook";
 import { quoteBook, useRealtimeStore } from "../../stores/realtime";
 import { formatFillTime, profitText, profitTone, signedWonText } from "../order/holdingSummary";
 import { fetchBalance, fetchOpenOrders } from "../order/orderApi";
+import { openOrderPriceText } from "../order/orderRules";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { ORDER_READ_RETRY } from "../order/orderRefresh";
 import { ORDER_QUERY_KEY } from "../order/useOrderWrites";
@@ -428,7 +429,7 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
                 </span>
                 <span className="phone-me-row-right num">
                   <span className="phone-me-row-val">
-                    {formatPrice(order.price, false)} × {order.openQuantity.toLocaleString("ko-KR")}
+                    {openOrderPriceText(order, (price) => formatPrice(price, false))} × {order.openQuantity.toLocaleString("ko-KR")}
                   </span>
                 </span>
               </li>

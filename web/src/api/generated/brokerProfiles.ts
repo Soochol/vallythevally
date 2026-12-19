@@ -25,7 +25,8 @@ export const BROKER_PROFILE: Record<Broker, BrokerProfile> = {
       "prices": [
         "limit",
         "market",
-        "best_limit"
+        "best_limit",
+        "after_hours_close"
       ],
       "venues": [
         "krx",

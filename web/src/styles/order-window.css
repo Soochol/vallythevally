@@ -97,6 +97,11 @@
 .od-list-side[data-side=buy] { color:var(--up); }
 .od-list-side[data-side=sell] { color:var(--down); }
 .od-total[data-empty] { opacity:.45; }
+.od-total[data-ah-order] { font-weight:600; cursor:pointer; }
+.od-total[data-ah-order][data-side=sell] { background:color-mix(in srgb, var(--down) 26%, transparent); color:var(--down); }
+.od-total[data-ah-order][data-side=buy] { background:color-mix(in srgb, var(--up) 26%, transparent); color:var(--up); }
+.od-total[data-ah-order]:hover { filter:brightness(1.15); }
+.od-total[data-ah-closed] { opacity:.45; cursor:not-allowed; }
 .od-list-empty { margin:0; padding:var(--s2) 0; color:var(--text-3); }
 .ui-popover.od-list-menu { width:var(--size-220); }
 
@@ -136,6 +141,7 @@
 .od-preset[data-side-tone=buy][data-picked] { background:var(--up-soft); border-color:color-mix(in srgb, var(--up) 45%, transparent); color:var(--up); font-weight:600; }
 .od-preset[data-side-tone=sell]:not([data-picked]):hover:not(:disabled) { background:color-mix(in srgb, var(--down) 8%, transparent); border-color:transparent; color:var(--down); }
 .od-preset[data-side-tone=sell][data-picked] { background:var(--down-soft); border-color:color-mix(in srgb, var(--down) 45%, transparent); color:var(--down); font-weight:600; }
+.od-preset[data-ref-close] { box-shadow:inset 0 -2px 0 color-mix(in srgb, var(--warning) 70%, transparent); }
 .od-footer .mw-footer-side > b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @container od (width < 430px) {
   .od-presets { gap:var(--size-2); }

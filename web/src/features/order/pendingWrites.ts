@@ -1,3 +1,4 @@
+import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 
@@ -10,6 +11,7 @@ interface Stamped {
   readonly since: number;
   readonly owner?: string;
   readonly scope?: string;
+  readonly afterHours?: AfterHoursSession;
 }
 
 export type PendingWriteFilter =
@@ -91,6 +93,7 @@ export function createPendingWrites(now: () => number = Date.now): PendingWrites
       const inherited = {
         ...(live.owner !== undefined ? { owner: live.owner } : {}),
         ...(live.scope !== undefined ? { scope: live.scope } : {}),
+        ...(live.afterHours !== undefined ? { afterHours: live.afterHours } : {}),
       };
       set([...writes.filter((write) => keyOf(write) !== key), ...replacements.map((draft) => stamp({ ...inherited, ...draft }))]);
       remember(replacements);
