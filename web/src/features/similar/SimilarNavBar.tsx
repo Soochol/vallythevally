@@ -2,14 +2,13 @@ import { useShallow } from "zustand/react/shallow";
 import type { WindowId } from "../../layout/kinds";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useLayoutStore } from "../../stores/layout";
-import { isChartLinkedToSimilar, useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
+import { useSimilarStore, visibleMatchesOf, type SimilarWindowEntry } from "../../stores/similar";
 import { useUiStore } from "../../stores/ui";
 import type { CaseKey } from "../../stores/similarExplain";
+import { findLinkedCaseEntry, linkedSessionEntries, type LayoutWindows } from "./linkedSimilar";
 import { findMatchByKey, navigateStepCase, navigateToRef, resumeFromFree } from "./navigate";
 import "./similar.css";
 import "./similarChart.css";
-
-type LayoutWindows = ReturnType<typeof useLayoutStore.getState>["layout"]["windows"];
 
 interface CaseBarView {
   readonly kind: "case";
@@ -73,25 +72,13 @@ function findBarForCell(
   layoutWindows: LayoutWindows,
   cellId: WindowId,
 ): NavBarView | null {
-  const chart = layoutWindows.find((w) => w.id === cellId && w.kind === "chart");
-  if (!chart || chart.kind !== "chart") return null;
-  let freeFallback: { winId: WindowId; entry: SimilarWindowEntry } | null = null;
-  for (const [id, entry] of Object.entries(windows) as [WindowId, SimilarWindowEntry][]) {
-    if (!entry.session) continue;
-    const simWin = layoutWindows.find((w) => w.id === id && w.kind === "similar");
-    if (!simWin || simWin.kind !== "similar" || !isChartLinkedToSimilar(chart, simWin)) continue;
-    if (entry.nav.kind === "case" && entry.nav.cellId === cellId) return describeBar(id, entry);
-    if (
-      entry.nav.kind === "free" &&
-      entry.nav.cellId === cellId &&
-      entry.nav.resume !== null &&
-      !entry.nav.dismissed &&
-      freeFallback === null
-    ) {
-      freeFallback = { winId: id, entry };
-    }
-  }
-  return freeFallback ? describeBar(freeFallback.winId, freeFallback.entry) : null;
+  const caseEntry = findLinkedCaseEntry(windows, layoutWindows, cellId);
+  if (caseEntry) return describeBar(caseEntry.winId, caseEntry.entry);
+  const freeEntry = linkedSessionEntries(windows, layoutWindows, cellId).find(
+    ({ entry }) =>
+      entry.nav.kind === "free" && entry.nav.cellId === cellId && entry.nav.resume !== null && !entry.nav.dismissed,
+  );
+  return freeEntry ? describeBar(freeEntry.winId, freeEntry.entry) : null;
 }
 
 export function SimilarNavBar({ cellId }: { cellId: WindowId }) {
