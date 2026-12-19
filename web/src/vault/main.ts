@@ -280,9 +280,13 @@ export class Vault {
     this.keyCount = 0;
     this.storedBrokers = [];
     this.keyRows = [];
+    this.shownAccount = null;
+    this.formRevision += 1;
     this.listSignature = null;
     this.list.replaceChildren();
     this.updateListVisibility();
+    this.formIntent = null;
+    this.syncBrokerFields();
     this.updateFormFold();
   }
 
@@ -837,6 +841,18 @@ export class Vault {
       this.note.textContent = "로그인 상태를 확인할 수 없어 키를 저장할 수 없습니다.";
       return false;
     }
+    if (expectedAccount !== null && account !== expectedAccount) {
+      if (this.formRevision === revision) {
+        this.formIntent = null;
+        this.syncBrokerFields();
+        this.updateFormFold();
+      }
+      await this.refresh().catch(() => {});
+      if (this.formRevision === revision && this.shownAccount === account) {
+        this.note.textContent = "로그인 계정이 바뀌어 키 목록을 새로 불러왔습니다.";
+      }
+      return false;
+    }
     let scoped: AccountVaultStore;
     let keys: StoredKey[];
     try {
@@ -883,7 +899,7 @@ export class Vault {
     }
     await this.refresh().catch(() => {});
     this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
-    const stillOnTarget = stillShown && this.formRevision === revision && (this.shownAccount === account || this.shownAccount === expectedAccount);
+    const stillOnTarget = stillShown && this.formRevision === revision && this.shownAccount === account;
     if (stillOnTarget) this.note.textContent = "키를 저장했습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
     return stillOnTarget;
