@@ -9,14 +9,8 @@ export type WatchLeaseTarget = QuoteLeaseTarget;
 
 export const WATCH_LEASE_DEBOUNCE_MS = 120;
 
-export function dedupeSymbols(lists: readonly (readonly SymbolCode[])[]): SymbolCode[] {
+function dedupeSymbols(lists: readonly (readonly SymbolCode[])[]): SymbolCode[] {
   return [...new Set(lists.flat())];
-}
-
-export function capWatchLeases(lists: readonly (readonly SymbolCode[])[], cap = Number.POSITIVE_INFINITY): Pick<WatchLeaseSnapshot, "leased" | "overflow"> {
-  const unique = dedupeSymbols(lists);
-  const limit = Number.isFinite(cap) ? Math.max(0, Math.floor(cap)) : unique.length;
-  return { leased: unique.slice(0, limit), overflow: unique.slice(limit) };
 }
 
 interface WatchLeaseSlot {
@@ -24,22 +18,14 @@ interface WatchLeaseSlot {
   readonly needsMicro: boolean;
 }
 
-export interface WatchLeaseSnapshot {
-  readonly leased: readonly SymbolCode[];
-  readonly overflow: readonly SymbolCode[];
-  readonly microLeased: readonly SymbolCode[];
-}
-
 export class WatchLeaseCoordinator {
   private readonly quotesHandle: LeaseHandle;
   private readonly microHandle: LeaseHandle;
   private readonly slots: DebouncedSlotLease<WatchLeaseSlot>;
-  private overflow: readonly SymbolCode[] = [];
 
   constructor(
     quotes: WatchLeaseTarget,
     micro: WatchLeaseTarget,
-    private readonly cap = Number.POSITIVE_INFINITY,
     debounceMs = WATCH_LEASE_DEBOUNCE_MS,
   ) {
     this.quotesHandle = new LeaseHandle(quotes, { tier: "watch" });
@@ -59,12 +45,8 @@ export class WatchLeaseCoordinator {
     this.slots.unregister(token);
   }
 
-  snapshot(): WatchLeaseSnapshot {
-    return {
-      leased: this.quotesHandle.current(),
-      overflow: this.overflow,
-      microLeased: this.microHandle.current(),
-    };
+  leased(): readonly SymbolCode[] {
+    return this.quotesHandle.current();
   }
 
   reset(): void {
@@ -80,16 +62,8 @@ export class WatchLeaseCoordinator {
       if (slot.needsMicro) microWanted.push(slot.symbols);
     }
 
-    const { leased, overflow } = capWatchLeases(allLists, this.cap);
-    const leasedSet = new Set(leased);
-    const nextMicro = microWanted.length === 0
-      ? []
-      : dedupeSymbols(microWanted).filter((code) => leasedSet.has(code));
-
-    this.quotesHandle.update(leased);
-    this.microHandle.update(nextMicro);
-
-    this.overflow = overflow;
+    this.quotesHandle.update(dedupeSymbols(allLists));
+    this.microHandle.update(dedupeSymbols(microWanted));
   }
 }
 

@@ -135,9 +135,9 @@ describe("PhoneWatchScreen DOM", () => {
     expect(domRows.length).toBeGreaterThan(0);
     expect(domRows.length).toBeLessThanOrEqual(PHONE_VIRTUAL_MAX_ROWS);
 
-    const snapshotActive = watchLeaseCoordinator.snapshot();
-    expect(snapshotActive.leased.length).toBeGreaterThan(0);
-    expect(snapshotActive.leased.length).toBeLessThanOrEqual(PHONE_MAX_QUOTE_SUBSCRIPTIONS);
+    const leasedActive = watchLeaseCoordinator.leased();
+    expect(leasedActive.length).toBeGreaterThan(0);
+    expect(leasedActive.length).toBeLessThanOrEqual(PHONE_MAX_QUOTE_SUBSCRIPTIONS);
 
     act(() => {
       rerender(
@@ -148,7 +148,7 @@ describe("PhoneWatchScreen DOM", () => {
     });
 
     expect(container.querySelector("section[aria-label='관심종목']")).toBeNull();
-    expect(watchLeaseCoordinator.snapshot().leased).toEqual([]);
+    expect(watchLeaseCoordinator.leased()).toEqual([]);
   });
 
   it("왼쪽 밀기로 빼기를 열고 누르면 목록에서 뺀다", () => {
