@@ -9,7 +9,7 @@ import { Kbd } from "../ui/Kbd";
 import { focusWithoutActivation } from "./focus";
 import { KIND_ICONS } from "./kindIcons";
 import { addWindow, CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, workspaceRoom } from "./manage";
-import { filterWindowKindGroups, LINK_ROLE_DISPLAY } from "./windowPalette";
+import { filterWindowKindGroups } from "./windowPalette";
 
 type ActionMenuItem = Extract<MenuItem, { kind: "action" }>;
 
@@ -20,22 +20,16 @@ function kindItem(
   limitNoticeId: string,
   targetGroup?: string,
 ): ActionMenuItem {
-  const { name, maxCount, link } = WINDOW_KINDS[kind];
+  const { name, maxCount } = WINDOW_KINDS[kind];
   const Icon = KIND_ICONS[kind];
-  const linkDisplay = LINK_ROLE_DISPLAY[link];
   const chartFull = kind === "chart" && count >= maxCount;
   const totalBlocked = windowCount >= MAX_WINDOWS;
   const blockedReason = chartFull ? CHART_LIMIT_REASON : totalBlocked ? WINDOW_LIMIT_REASON : undefined;
   return {
     kind: "action",
     icon: <Icon size={16} />,
-    meta: (
-      <span className="window-palette-link" aria-hidden="true" title={linkDisplay.description}>
-        {linkDisplay.glyph}
-      </span>
-    ),
     label: name,
-    title: blockedReason ?? linkDisplay.description,
+    title: blockedReason,
     disabled: blockedReason !== undefined,
     disabledReason: chartFull ? CHART_LIMIT_REASON : undefined,
     describedBy: !chartFull && totalBlocked ? limitNoticeId : undefined,
@@ -102,15 +96,6 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
       )}
       {atWindowLimit && <div id={limitNoticeId} className="window-palette-limit">{WINDOW_LIMIT_REASON}</div>}
       <div className="window-palette-foot">
-        <span className="window-palette-foot-group">
-          <span className="window-palette-dots" aria-hidden="true">
-            <i className="window-palette-dot" data-link="a" />
-            <i className="window-palette-dot" data-link="b" />
-          </span>
-          <span>연동 색</span>
-        </span>
-        <span>↙ 종목을 따름</span>
-        <span>↗ 종목을 보냄</span>
         <span className="window-palette-shift">
           <Kbd variant="box">Shift</Kbd>
           <span>누른 채 고르면 열어 둠</span>

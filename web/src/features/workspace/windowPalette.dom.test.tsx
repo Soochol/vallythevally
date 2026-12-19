@@ -38,6 +38,12 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     const menu = screen.getByRole("menu", { name: "창 더하기" });
     expect(menu.className).toContain("window-palette");
     expect(within(menu).getByText("묶음 1에 탭으로 더하기")).toBeTruthy();
+    expect(menu.querySelector(".window-palette-link")).toBeNull();
+    expect(menu.textContent).not.toContain("↙");
+    expect(menu.textContent).not.toContain("↗");
+    expect(menu.textContent).not.toContain("연동 색");
+    expect(menu.textContent).not.toContain("종목을 따름");
+    expect(menu.textContent).not.toContain("종목을 보냄");
 
     const grids = [...menu.querySelectorAll<HTMLElement>("[data-menu-grid]")];
     expect(grids.length).toBeGreaterThan(0);
@@ -109,6 +115,13 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     expect(reasonEl).toBe(limitNotice);
     expect(reasonEl?.textContent).toBe(WINDOW_LIMIT_REASON);
     expect(tradesItem.querySelector(".ui-menu-reason")).toBeNull();
+    expect(menu.querySelector(".window-palette-link")).toBeNull();
+    expect(menu.textContent).not.toContain("↙");
+    expect(menu.textContent).not.toContain("↗");
+    expect(menu.textContent).not.toContain("연동 색");
+    expect(menu.textContent).not.toContain("종목을 따름");
+    expect(menu.textContent).not.toContain("종목을 보냄");
+    expect(menu.textContent).toContain("누른 채 고르면 열어 둠");
     expect(menu.querySelector(".window-palette-foot kbd")?.getAttribute("data-variant")).toBe("box");
   });
 
