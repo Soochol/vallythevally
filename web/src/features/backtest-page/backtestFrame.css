@@ -530,7 +530,7 @@
 
 .bt-banner-info {
   background: var(--accent-soft);
-  color: var(--accent-ink);
+  color: var(--text);
 }
 
 .bt-banner-danger {
