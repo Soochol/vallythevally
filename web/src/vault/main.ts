@@ -108,24 +108,40 @@ export class Vault {
   async start(): Promise<void> {
     this.render();
     this.setView("list");
-    const initial = this.refresh();
-    window.addEventListener("message", (event) => {
-      void initial.finally(() => this.onMessage(event));
+    let initialFailed = false;
+    const initial = this.refresh().catch(() => {
+      initialFailed = true;
+      this.note.textContent = KEY_READ_FAILED;
     });
+    const onMessage = (event: MessageEvent) => {
+      void initial.then(() => {
+        if (!initialFailed) return this.onMessage(event);
+      });
+    };
+    window.addEventListener("message", onMessage);
     await initial;
+    if (initialFailed) {
+      window.removeEventListener("message", onMessage);
+      this.formWrap.hidden = true;
+      this.vaultChannel?.close();
+      this.reply({ type: "unavailable" });
+      return;
+    }
     if (this.vaultChannel) {
       this.vaultChannel.onmessage = (event) => {
         const signal = parseVaultBroadcast(event.data);
         if (signal === null || signal.type === "lock") return;
         if (signal.type === "account") {
-          void this.refresh(false);
+          void this.refresh(false).catch(() => {});
           return;
         }
-        void this.refresh(false).then(() => {
-          if (this.activeAccount === signal.account) {
-            this.reply({ type: "changed", reason: signal.reason, status: this.status(), elsewhere: true });
-          }
-        });
+        void this.refresh(false)
+          .then(() => {
+            if (this.activeAccount === signal.account) {
+              this.reply({ type: "changed", reason: signal.reason, status: this.status(), elsewhere: true });
+            }
+          })
+          .catch(() => {});
       };
     }
     window.addEventListener("pagehide", () => {
