@@ -9,7 +9,7 @@ import { AFTER_HOURS_SESSION_LABEL } from "../book/afterHoursSlot";
 import { formatQuantity } from "./format";
 import { type FooterView, type TotalSide, totalLabel } from "./footerView";
 import { ratioSplit } from "./ladder";
-import type { WindowId, WindowKind } from "../../layout/kinds";
+import type { WindowId } from "../../layout/kinds";
 import { useLinkedSymbol } from "./MarketWindowGate";
 import { useShownVenue } from "./useShownVenue";
 
@@ -156,8 +156,6 @@ export function Segmented<T extends string>({ label, options, value, disabled, c
   );
 }
 
-const FOLLOWING_KINDS: readonly WindowKind[] = ["book", "order"];
-
 function SubstitutedBadge({ code }: { code: SymbolCode }) {
   const appVenue = useVenue();
   const shown = useShownVenue(code);
@@ -165,11 +163,7 @@ function SubstitutedBadge({ code }: { code: SymbolCode }) {
   return <span className="mw-integrated" title={`${NXT_UNAVAILABLE}이라 통합 시세를 보입니다`}>통합</span>;
 }
 
-function FollowingBadge({ id }: { id: WindowId }) {
+export function IntegratedBadge({ id }: { id: WindowId }) {
   const code = useLinkedSymbol(id);
   return code === null ? null : <SubstitutedBadge code={code} />;
-}
-
-export function IntegratedBadge({ id, kind }: { id: WindowId; kind: WindowKind }) {
-  return FOLLOWING_KINDS.includes(kind) ? <FollowingBadge id={id} /> : null;
 }

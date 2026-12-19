@@ -23,6 +23,16 @@ export const isChartWindow = (w: WindowState): w is ChartWindowState => w.kind =
 
 export const chartWindows = (layout: EditableLayout): ChartWindowState[] => layout.windows.filter(isChartWindow);
 
+export type CloseAvailability =
+  | { readonly canClose: true; readonly reason: null }
+  | { readonly canClose: false; readonly reason: string };
+
+const CLOSABLE: CloseAvailability = { canClose: true, reason: null };
+const LAST_CHART: CloseAvailability = { canClose: false, reason: "차트 창은 하나 이상 있어야 합니다" };
+
+export const closeAvailability = (layout: EditableLayout, closing: { readonly kind: WindowKind }): CloseAvailability =>
+  closing.kind === "chart" && chartWindows(layout).length <= 1 ? LAST_CHART : CLOSABLE;
+
 export const hasChartInLink = (windows: readonly WindowState[], link: LinkColor): boolean =>
   windows.some((w) => isChartWindow(w) && w.link === link);
 

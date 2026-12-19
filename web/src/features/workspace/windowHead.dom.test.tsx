@@ -1,0 +1,157 @@
+// @vitest-environment happy-dom
+import { QueryClientProvider } from "@tanstack/react-query";
+import { render, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, test } from "vitest";
+import type { GroupNode } from "../../layout/dock/tree";
+import { windowId, type WindowId } from "../../layout/kinds";
+import { blankWindow, chartWindows, closeAvailability, DEFAULT_LAYOUT, useLayoutStore, type WindowState } from "../../stores/layout";
+import { createTestQueryClient, stubFetch } from "../../test/domHarness";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { DockGroup } from "./DockGroup";
+import { WindowHeader } from "./WindowHeader";
+import { WindowHeadSlot } from "./windowHeadSlot";
+
+type Host = "window" | "dock";
+
+const CHART = windowId("cell-0");
+const SECOND_CHART = windowId("cell-1");
+const LAST_CHART_REASON = "차트 창은 하나 이상 있어야 합니다";
+const HOSTS: readonly Host[] = ["window", "dock"];
+const TAB_INTERACTION = { selectTab: () => {}, keyTab: () => false, pressTab: () => {}, contextTab: () => {}, grabbed: null, sorting: null };
+
+function seed(extra: readonly WindowState[] = []) {
+  const layout = structuredClone(DEFAULT_LAYOUT);
+  useLayoutStore.setState({ layout: { ...layout, windows: [...layout.windows, ...extra] }, lockedWindows: [], groupSymbols: {} });
+}
+
+const seedKind = (kind: "index_intraday" | "trades" | "book") => {
+  const id = windowId(kind);
+  seed([blankWindow(id, kind, "krx", "a")]);
+  return id;
+};
+
+const seedSecondChart = () => seed([{ ...chartWindows(DEFAULT_LAYOUT)[0]!, id: SECOND_CHART }]);
+
+const windowOf = (id: WindowId): WindowState => useLayoutStore.getState().layout.windows.find((window) => window.id === id)!;
+
+function HostHead({ host, id }: { host: Host; id: WindowId }) {
+  if (host === "window") {
+    return (
+      <div className="window-frame">
+        <WindowHeader window={windowOf(id)} maximized={false} onMaximize={() => {}} alwaysOnTop={false} onToggleAlwaysOnTop={() => {}} />
+      </div>
+    );
+  }
+  const group: GroupNode = { kind: "group", id: "g-head", tabs: [id], active: id };
+  return <DockGroup group={group} rect={{ x: 0, y: 0, w: 600, h: 400 }} number={1} interaction={TAB_INTERACTION} maximized={false} onToggleMaximize={() => {}} />;
+}
+
+function renderHead(host: Host, id: WindowId, body?: ReactNode) {
+  const view = render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <div data-head-host="">
+        <HostHead host={host} id={id} />
+      </div>
+      {body}
+    </QueryClientProvider>,
+  );
+  const head = view.container.querySelector<HTMLElement>("[data-head-host]")!;
+  const labelOf = (button: HTMLButtonElement) => button.getAttribute("aria-label") ?? button.textContent ?? "";
+  const tools = host === "window"
+    ? [...head.querySelectorAll<HTMLButtonElement>(".window-actions button")].filter((button) => !button.closest(".window-frame-ctl")).map(labelOf)
+    : [...head.querySelectorAll<HTMLButtonElement>(".dock-tab-actions button")].filter((button) => !button.closest(".dock-tab-list, .dock-restore")).map(labelOf);
+  const close = head.querySelector<HTMLButtonElement>(host === "window" ? ".window-action[aria-label$=' 닫기']" : ".dock-tab-close")!;
+  return { head, tools, close, unmount: view.unmount };
+}
+
+function toolsInBothHosts(id: WindowId, body?: ReactNode): Record<Host, readonly string[]> {
+  const shown = (host: Host) => {
+    const { tools, unmount } = renderHead(host, id, body);
+    unmount();
+    return tools;
+  };
+  return { window: shown("window"), dock: shown("dock") };
+}
+
+function BodyHead({ id }: { id: WindowId }) {
+  return (
+    <>
+      <WindowHeadSlot windowId={id} slot="badges"><span data-testid="body-badge">본문 배지</span></WindowHeadSlot>
+      <WindowHeadSlot windowId={id} slot="tools"><button type="button">본문 설정</button></WindowHeadSlot>
+    </>
+  );
+}
+
+beforeEach(() => {
+  installDomShims();
+  stubFetch(() => ({ body: {} }));
+  seed();
+});
+
+resetDomAfterEach();
+
+describe("창 머리 도구", () => {
+  test("차트 창은 틀과 도킹 탭에 같은 차트 머리 도구를 보인다", () => {
+    const shown = toolsInBothHosts(CHART);
+    expect(shown.window).toContain("일");
+    expect(shown.dock).toEqual(shown.window);
+  });
+
+  test("지수 당일 창은 틀과 도킹 탭에 같은 설정 단추를 보인다", () => {
+    expect(toolsInBothHosts(seedKind("index_intraday"))).toEqual({ window: ["지수 당일 설정"], dock: ["지수 당일 설정"] });
+  });
+
+  test("머리 도구가 없는 종류는 틀과 탭 어디에도 종류 도구를 두지 않는다", () => {
+    expect(toolsInBothHosts(windowId("watchlist"))).toEqual({ window: [], dock: [] });
+  });
+
+  test.each(["trades", "book"] as const)("%s 창 본문이 머리로 올린 배지와 도구는 틀과 도킹 탭 모두에 놓인다", (kind) => {
+    const id = seedKind(kind);
+    for (const host of HOSTS) {
+      const { head, tools, unmount } = renderHead(host, id, <BodyHead id={id} />);
+      expect(tools).toEqual(["본문 설정"]);
+      expect(within(head).getByTestId("body-badge")).toBeTruthy();
+      unmount();
+    }
+  });
+
+  test("본문 자리를 두지 않은 종류는 본문이 머리로 올린 내용을 받지 않는다", () => {
+    for (const host of HOSTS) {
+      const { head, unmount } = renderHead(host, windowId("watchlist"), <BodyHead id={windowId("watchlist")} />);
+      expect(within(head).queryByTestId("body-badge")).toBeNull();
+      expect(within(head).queryByRole("button", { name: "본문 설정" })).toBeNull();
+      unmount();
+    }
+  });
+});
+
+describe("닫기 가능 여부", () => {
+  test("차트 창이 하나뿐이면 그 차트만 이유와 함께 닫을 수 없다", () => {
+    const layout = useLayoutStore.getState().layout;
+    expect(closeAvailability(layout, windowOf(CHART))).toEqual({ canClose: false, reason: LAST_CHART_REASON });
+    expect(closeAvailability(layout, windowOf(windowId("watchlist")))).toEqual({ canClose: true, reason: null });
+    seedSecondChart();
+    expect(closeAvailability(useLayoutStore.getState().layout, windowOf(CHART))).toEqual({ canClose: true, reason: null });
+  });
+
+  test("마지막 차트는 틀과 도킹 탭 모두 같은 이유로 닫기가 막히고 스토어도 닫지 않는다", () => {
+    for (const host of HOSTS) {
+      const { close, unmount } = renderHead(host, CHART);
+      expect(close.disabled).toBe(true);
+      expect(close.title).toBe(LAST_CHART_REASON);
+      unmount();
+    }
+    expect(useLayoutStore.getState().closeWindow(CHART)).toBe(false);
+  });
+
+  test("차트가 둘이면 틀과 도킹 탭 모두 차트 닫기를 연다", () => {
+    seedSecondChart();
+    for (const host of HOSTS) {
+      const { close, unmount } = renderHead(host, CHART);
+      expect(close.disabled).toBe(false);
+      expect(close.title).toBe("");
+      unmount();
+    }
+  });
+});
