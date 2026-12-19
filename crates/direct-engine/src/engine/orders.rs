@@ -5,16 +5,17 @@ use broker_core::limit::{KIS_WINDOW, Priority};
 use broker_core::reconcile::should_hold_unknown;
 use broker_core::seats::KeyId;
 use contract::Broker;
-use contract::gateway::{AccountUpdate, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderFunding, OrderNo, OrderPrice, OrderSide};
+use contract::SymbolCode;
+use contract::gateway::{AccountUpdate, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderFunding, OrderNo, OrderPrice, OrderSide};
 use contract::order_diagnostic::{OrderAnswerStage, OrderBrokerFault, OrderUnknownCause};
 use contract::secret::SecretText;
-use kis_core::account::{KisOrderAck, kis_account_parts};
+use kis_core::account::{KisBuyingPage, KisOrderAck, kis_account_parts, kis_buying_power};
 use kis_core::api_id::KisTradingApiId;
 use kis_core::auth::rest_headers;
 use kis_core::classify::kis_code;
 use kis_core::error::{Category as KisCategory, judge_market as kis_judge_market};
 use kis_core::order::{credit_buy_request as kis_credit_buy_request, place_request as kis_place_request};
-use kiwoom_core::account::KiwoomOrderAck;
+use kiwoom_core::account::{KiwoomBuyingPage, KiwoomOrderAck, kiwoom_buying_power, kiwoom_buying_power_body};
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
 use kiwoom_core::error::{Category, judge};
@@ -24,9 +25,10 @@ use crate::call::{FailStage, HttpCall, HttpHeader, HttpResult, Output};
 use crate::event::EngineEvent;
 
 use super::credit_sell::{BrokerRejection, CreditSellMode, CreditSellSpec};
-use super::key::Entry;
+use super::key::{BuyingPowerState, Entry};
 use super::lifecycle::Rejection;
 use super::origin::Change;
+use super::reads::{KisReadKind, Purpose, Read, pages};
 use super::view::{as_duplicate, failed, unknown_outcome};
 use super::{Engine, MAX_UNSENT_MEMORY, ORDER_RATE_LIMIT_RESENDS, Pending};
 
@@ -65,45 +67,82 @@ impl Outbound {
     }
 }
 
+pub(super) struct CashLimitCheckSpec {
+    target: BrokerAccountRef,
+    symbol: SymbolCode,
+    price: u32,
+    order_won: u64,
+    api: OutboundApi,
+    body: String,
+}
+
+pub(super) struct CashLimitCheckRequest {
+    pub(super) idempotency: IdempotencyKey,
+    spec: CashLimitCheckSpec,
+}
+
 enum Plan {
     Direct(OutboundApi, String),
+    CashLimitCheck(CashLimitCheckSpec),
     CreditSell(CreditSellSpec),
     Lookup,
 }
 
-fn check_cached_buying_power(entry: &Entry, command: &OrderCommand) -> Option<(GatewayErrorCode, Option<String>)> {
+enum BuyingPowerCheck {
+    Allow,
+    Refuse(GatewayErrorCode, Option<String>),
+    RefreshCashLimit { symbol: SymbolCode, price: u32, order_won: u64 },
+}
+
+fn check_cached_buying_power(entry: &Entry, command: &OrderCommand, in_flight: u64) -> BuyingPowerCheck {
     let OrderCommand::Place { symbol, side: OrderSide::Buy, price, quantity, funding, .. } = command else {
-        return None;
+        return BuyingPowerCheck::Allow;
     };
     match funding {
-        OrderFunding::Cash | OrderFunding::CashMargin => {
-            if let OrderPrice::Limit { price } = price
-                && let Some(power) = entry.buying_powers.get(symbol)
-            {
-                let limit_won = match funding {
-                    OrderFunding::CashMargin => power.cash_margin_limit_won(),
-                    _ => power.cash_won,
-                };
-                if u64::from(*price) * u64::from(*quantity) > limit_won {
-                    return Some((GatewayErrorCode::OverCashLimit, None));
+        OrderFunding::Cash => {
+            if let OrderPrice::Limit { price } = price {
+                let order_won = u64::from(*price) * u64::from(*quantity);
+                match entry.buying_powers.get(symbol) {
+                    Some(BuyingPowerState::Fresh(power)) => {
+                        if order_won > power.cash_won.saturating_sub(in_flight) {
+                            return BuyingPowerCheck::Refuse(GatewayErrorCode::OverCashLimit, None);
+                        }
+                    }
+                    Some(BuyingPowerState::Deducted { cash_won }) => {
+                        if order_won > cash_won.saturating_sub(in_flight) {
+                            return BuyingPowerCheck::Refuse(GatewayErrorCode::OverCashLimit, None);
+                        }
+                    }
+                    Some(BuyingPowerState::NeedsRefresh) => {
+                        return BuyingPowerCheck::RefreshCashLimit { symbol: symbol.clone(), price: *price, order_won };
+                    }
+                    None => {}
                 }
+            }
+        }
+        OrderFunding::CashMargin => {
+            if let OrderPrice::Limit { price } = price
+                && let Some(BuyingPowerState::Fresh(power)) = entry.buying_powers.get(symbol)
+                && u64::from(*price) * u64::from(*quantity) > power.cash_margin_limit_won()
+            {
+                return BuyingPowerCheck::Refuse(GatewayErrorCode::OverCashLimit, None);
             }
         }
         OrderFunding::Credit => {
             if let Some(credit) = entry.credit_buying_powers.get(symbol) {
                 if !credit.eligible {
                     let text = credit.reason.clone().unwrap_or_else(|| CREDIT_INELIGIBLE_TEXT.to_owned());
-                    return Some((GatewayErrorCode::BusinessRejected, Some(text)));
+                    return BuyingPowerCheck::Refuse(GatewayErrorCode::BusinessRejected, Some(text));
                 }
                 if let OrderPrice::Limit { price } = price
                     && u64::from(*price) * u64::from(*quantity) > credit.amount_won
                 {
-                    return Some((GatewayErrorCode::OverCashLimit, None));
+                    return BuyingPowerCheck::Refuse(GatewayErrorCode::OverCashLimit, None);
                 }
             }
         }
     }
-    None
+    BuyingPowerCheck::Allow
 }
 
 impl Engine {
@@ -158,14 +197,17 @@ impl Engine {
         let Some(owner) = self.owner_for(&target) else {
             return self.refuse_unsent(&key, failed(if self.account_known(&target) { GatewayErrorCode::NotConnected } else { GatewayErrorCode::UnknownBrokerAccount }), out);
         };
-        if let Some(entry) = self.keys.get(&owner)
-            && let Some((code, refusal)) = check_cached_buying_power(entry, &command)
-        {
-            if let Some(text) = refusal {
-                out.push(Output::Event(EngineEvent::OrderRefusal { key: key.clone(), text }));
+        let in_flight = self.in_flight_cash_buy(owner, None);
+        let refresh_cash_limit = match self.keys.get(&owner).map(|entry| check_cached_buying_power(entry, &command, in_flight)) {
+            Some(BuyingPowerCheck::Refuse(code, refusal)) => {
+                if let Some(text) = refusal {
+                    out.push(Output::Event(EngineEvent::OrderRefusal { key: key.clone(), text }));
+                }
+                return self.refuse_unsent(&key, failed(code), out);
             }
-            return self.refuse_unsent(&key, failed(code), out);
-        }
+            Some(BuyingPowerCheck::RefreshCashLimit { symbol, price, order_won }) => Some((symbol, price, order_won)),
+            Some(BuyingPowerCheck::Allow) | None => None,
+        };
         let plan = match &command {
             OrderCommand::Place { symbol, side, venue, price, quantity, funding, .. } => match (funding, side) {
                 (OrderFunding::Credit, OrderSide::Sell) => Plan::CreditSell(CreditSellSpec {
@@ -185,16 +227,29 @@ impl Engine {
                         Plan::Direct(OutboundApi::Kis(api), body.to_string())
                     }
                 },
-                (OrderFunding::Cash | OrderFunding::CashMargin, _) => match target.broker {
-                    Broker::Kiwoom => {
-                        let (api, body) = place_request(symbol, *side, *venue, *price, *quantity);
-                        Plan::Direct(OutboundApi::Kiwoom(api), body.to_string())
+                (OrderFunding::Cash | OrderFunding::CashMargin, _) => {
+                    let (api, body) = match target.broker {
+                        Broker::Kiwoom => {
+                            let (api, body) = place_request(symbol, *side, *venue, *price, *quantity);
+                            (OutboundApi::Kiwoom(api), body.to_string())
+                        }
+                        Broker::Kis => {
+                            let (api, body) = kis_place_request(kis_parts.as_ref().expect("한투 계좌"), symbol, *side, *venue, *price, *quantity);
+                            (OutboundApi::Kis(api), body.to_string())
+                        }
+                    };
+                    match refresh_cash_limit {
+                        Some((check_symbol, check_price, order_won)) => Plan::CashLimitCheck(CashLimitCheckSpec {
+                            target: target.clone(),
+                            symbol: check_symbol,
+                            price: check_price,
+                            order_won,
+                            api,
+                            body,
+                        }),
+                        None => Plan::Direct(api, body),
                     }
-                    Broker::Kis => {
-                        let (api, body) = kis_place_request(kis_parts.as_ref().expect("한투 계좌"), symbol, *side, *venue, *price, *quantity);
-                        Plan::Direct(OutboundApi::Kis(api), body.to_string())
-                    }
-                },
+                }
             },
             OrderCommand::Amend { .. } | OrderCommand::Cancel { .. } => Plan::Lookup,
         };
@@ -202,15 +257,97 @@ impl Engine {
         self.book.begin(key.clone(), command.clone(), ());
         match plan {
             Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true, revoked: false, original: None, credit_sell: None }, out),
+            Plan::CashLimitCheck(spec) => self.start_cash_limit_check(now_ms, owner, key, spec, out),
             Plan::CreditSell(spec) => self.start_credit_sell(now_ms, owner, key, spec, out),
             Plan::Lookup => self.change_order(now_ms, owner, Change { idempotency: key, command }, out),
         }
     }
 
+    pub(super) fn in_flight_cash_buy(&self, owner: KeyId, exclude: Option<&IdempotencyKey>) -> u64 {
+        let sent = self.pending.values().filter_map(|pending| match pending {
+            Pending::Order(sent) => Some(sent),
+            _ => None,
+        });
+        let waiting = self.queued.iter().map(|(_, sent)| sent);
+        sent.chain(waiting)
+            .filter(|sent| sent.key == owner && !sent.revoked && exclude != Some(&sent.idempotency))
+            .filter_map(|sent| self.book.record(&sent.idempotency))
+            .filter_map(|record| match &record.command {
+                OrderCommand::Place {
+                    side: OrderSide::Buy,
+                    price: OrderPrice::Limit { price },
+                    quantity,
+                    funding: OrderFunding::Cash | OrderFunding::CashMargin,
+                    ..
+                } => Some(u64::from(*price) * u64::from(*quantity)),
+                _ => None,
+            })
+            .fold(0u64, u64::saturating_add)
+    }
+
+    fn start_cash_limit_check(&mut self, now_ms: i64, owner: KeyId, idempotency: IdempotencyKey, spec: CashLimitCheckSpec, out: &mut Vec<Output>) {
+        let read = match spec.target.broker {
+            Broker::Kiwoom => {
+                let body = kiwoom_buying_power_body(&spec.symbol, spec.price);
+                Read::kiwoom(owner, TradingApiId::Kt00011, body, Purpose::CashLimitCheck(CashLimitCheckRequest { idempotency, spec }))
+            }
+            Broker::Kis => match kis_account_parts(&spec.target.broker_account) {
+                Ok(parts) => {
+                    let kind = KisReadKind::BuyingPower { symbol: spec.symbol.clone(), price: spec.price };
+                    Read::kis(owner, KisTradingApiId::Buyable, parts, kind, Purpose::CashLimitCheck(CashLimitCheckRequest { idempotency, spec }))
+                }
+                Err(_) => return self.unsent(idempotency, GatewayErrorCode::UnknownBrokerAccount, out),
+            },
+        };
+        self.send_read(now_ms, read, out);
+    }
+
+    pub(super) fn cash_limit_checked(&mut self, now_ms: i64, owner: KeyId, sent_seq: u64, request: CashLimitCheckRequest, bodies: &[String], out: &mut Vec<Output>) {
+        let CashLimitCheckRequest { idempotency, spec } = request;
+        let power = match spec.target.broker {
+            Broker::Kiwoom => pages::<KiwoomBuyingPage>(bodies).and_then(|pages| pages.first().and_then(|page| kiwoom_buying_power(page).ok())),
+            Broker::Kis => pages::<KisBuyingPage>(bodies).and_then(|pages| pages.first().and_then(|page| kis_buying_power(page).ok())),
+        };
+        let Some(power) = power else {
+            return self.unsent(idempotency, GatewayErrorCode::Unknown, out);
+        };
+        let in_flight = self.in_flight_cash_buy(owner, Some(&idempotency));
+        let seq_matches = self.keys.get(&owner).is_some_and(|entry| entry.order_accept_seq == sent_seq);
+        let cash_limit = if seq_matches {
+            if let Some(entry) = self.keys.get_mut(&owner) {
+                entry.buying_powers.insert(spec.symbol.clone(), BuyingPowerState::Fresh(power));
+            }
+            Some(power.cash_won)
+        } else {
+            match self.keys.get(&owner).and_then(|entry| entry.buying_powers.get(&spec.symbol).copied()) {
+                Some(BuyingPowerState::Fresh(current)) => Some(current.cash_won),
+                Some(BuyingPowerState::Deducted { cash_won }) => Some(cash_won),
+                Some(BuyingPowerState::NeedsRefresh) => return self.start_cash_limit_check(now_ms, owner, idempotency, spec, out),
+                None => None,
+            }
+        };
+        if let Some(cash_won) = cash_limit
+            && spec.order_won > cash_won.saturating_sub(in_flight)
+        {
+            return self.unsent(idempotency, GatewayErrorCode::OverCashLimit, out);
+        }
+        self.send_order(
+            now_ms,
+            Outbound { idempotency, key: owner, api: spec.api, body: spec.body, sent_at_ms: now_ms, resends: 0, place: true, revoked: false, original: None, credit_sell: None },
+            out,
+        );
+    }
+
     pub(super) fn withdraw_order(&mut self, key: IdempotencyKey, out: &mut Vec<Output>) {
-        let Some(at) = self.queued.iter().position(|(_, held)| held.idempotency == key && held.can_withdraw()) else { return };
-        self.queued.remove(at);
-        self.unsent(key, GatewayErrorCode::NotSent, out);
+        if let Some(at) = self.queued.iter().position(|(_, held)| held.idempotency == key && held.can_withdraw()) {
+            self.queued.remove(at);
+            self.unsent(key, GatewayErrorCode::NotSent, out);
+            return;
+        }
+        if let Some(at) = self.queued_reads.iter().position(|(_, read)| matches!(&read.purpose, Purpose::CashLimitCheck(request) if request.idempotency == key)) {
+            self.queued_reads.remove(at);
+            self.unsent(key, GatewayErrorCode::NotSent, out);
+        }
     }
 
     pub(super) fn drop_queued_order(&mut self, sent: Outbound, code: GatewayErrorCode, out: &mut Vec<Output>) {
@@ -351,14 +488,21 @@ impl Engine {
         if !sent.revoked && self.accepts_kis_credit(&sent) {
             self.tag_kis_credit_order(sent.key, &order_no);
         }
-        let placed_symbol = self.book.record(&sent.idempotency).and_then(|record| match &record.command {
-            OrderCommand::Place { symbol, .. } => Some(symbol.clone()),
-            _ => None,
-        });
-        if let Some(symbol) = placed_symbol
+        if !sent.revoked
+            && let Some(command) = self.book.record(&sent.idempotency).map(|record| &record.command)
             && let Some(entry) = self.keys.get_mut(&sent.key)
         {
-            entry.invalidate_buying_power(Some(&symbol));
+            match command {
+                OrderCommand::Place {
+                    symbol,
+                    side: OrderSide::Buy,
+                    price: OrderPrice::Limit { price },
+                    quantity,
+                    funding: OrderFunding::Cash | OrderFunding::CashMargin,
+                    ..
+                } => entry.deduct_buying_power(u64::from(*price) * u64::from(*quantity), symbol),
+                OrderCommand::Place { .. } | OrderCommand::Amend { .. } | OrderCommand::Cancel { .. } => entry.invalidate_buying_power(),
+            }
         }
         match sent.credit_sell {
             Some(mode) => self.credit_sell_accepted(now_ms, sent.key, sent.idempotency, order_no, *mode, out),

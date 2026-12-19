@@ -469,7 +469,7 @@ fn kiwoom_and_kis_reread_buying_power_for_cash_buy_after_ws_notice() {
 }
 
 #[test]
-fn kis_cash_limit_invalidates_cache_on_order_accept_and_notice() {
+fn kis_cash_limit_deducts_on_order_accept_and_rereads_after_notice() {
     let mut rig = Rig::kis();
     let buyable = kis_buying_page("8596000", "21495000");
     let asked = rig.query(1, kis_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
@@ -481,8 +481,8 @@ fn kis_cash_limit_invalidates_cache_on_order_accept_and_notice() {
     rig.reply(calls(&ok)[0].id, kis_ack("0000201"));
 
     let after_accept = rig.order("kis-after", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 300, OrderFunding::Cash));
-    assert_eq!(calls(&after_accept).len(), 1);
-    rig.reply(calls(&after_accept)[0].id, kis_ack("0000202"));
+    assert!(calls(&after_accept).is_empty());
+    assert_eq!(results(&after_accept, &idem("kis-after")), vec![refused(GatewayErrorCode::OverCashLimit)]);
 
     let asked = rig.query(2, kis_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
     rig.reply(calls(&asked)[0].id, answer(&buyable));
@@ -490,10 +490,16 @@ fn kis_cash_limit_invalidates_cache_on_order_accept_and_notice() {
 
     let after_notice = rig.order("kis-notice", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 300, OrderFunding::Cash));
     assert_eq!(calls(&after_notice).len(), 1);
+    assert_eq!(calls(&after_notice)[0].api_id, "TTTC8908R");
+    let refreshed = rig.reply(calls(&after_notice)[0].id, answer(&kis_buying_page("25000000", "25000000")));
+    assert_eq!(calls(&refreshed).len(), 1);
+    assert_eq!(calls(&refreshed)[0].api_id, "TTTC0012U");
+    let settled = rig.reply(calls(&refreshed)[0].id, kis_ack("0000202"));
+    assert_eq!(results(&settled, &idem("kis-notice")), vec![accepted("0000202")]);
 }
 
 #[test]
-fn kiwoom_buying_power_cache_clears_on_balance_event_and_ws_disconnect() {
+fn kiwoom_buying_power_cache_refreshes_on_balance_event_and_ws_disconnect() {
     let mut rig = Rig::kiwoom();
     let buyable = json!({
         "profa_rt": "100",
@@ -501,6 +507,17 @@ fn kiwoom_buying_power_cache_clears_on_balance_event_and_ws_disconnect() {
         "min_ord_alow_amt": "1000000",
         "min_ord_alowq": "14",
         "entr": "1000000",
+        "uncla": "0",
+        "return_code": 0,
+        "return_msg": "정상"
+    })
+    .to_string();
+    let expanded = json!({
+        "profa_rt": "100",
+        "aplc_rt": "100",
+        "min_ord_alow_amt": "2000000",
+        "min_ord_alowq": "28",
+        "entr": "2000000",
         "uncla": "0",
         "return_code": 0,
         "return_msg": "정상"
@@ -514,7 +531,12 @@ fn kiwoom_buying_power_cache_clears_on_balance_event_and_ws_disconnect() {
 
     let after_balance = rig.order("after-bal", place(kiwoom_target(), samsung(), OrderSide::Buy, 70_000, 20, OrderFunding::Cash));
     assert_eq!(calls(&after_balance).len(), 1);
-    rig.reply(calls(&after_balance)[0].id, kiwoom_ack("0000301"));
+    assert_eq!(calls(&after_balance)[0].api_id, "kt00011");
+    let sent_after_balance = rig.reply(calls(&after_balance)[0].id, answer(&expanded));
+    assert_eq!(calls(&sent_after_balance).len(), 1);
+    assert_eq!(calls(&sent_after_balance)[0].api_id, "kt10000");
+    let settled = rig.reply(calls(&sent_after_balance)[0].id, kiwoom_ack("0000301"));
+    assert_eq!(results(&settled, &idem("after-bal")), vec![accepted("0000301")]);
 
     let asked = rig.query(2, kiwoom_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 70_000 });
     rig.reply(calls(&asked)[0].id, answer(&buyable));
@@ -522,6 +544,133 @@ fn kiwoom_buying_power_cache_clears_on_balance_event_and_ws_disconnect() {
 
     let after_close = rig.order("after-close", place(kiwoom_target(), samsung(), OrderSide::Buy, 70_000, 20, OrderFunding::Cash));
     assert_eq!(calls(&after_close).len(), 1);
+    assert_eq!(calls(&after_close)[0].api_id, "kt00011");
+    let still_short = rig.reply(calls(&after_close)[0].id, answer(&buyable));
+    assert!(calls(&still_short).is_empty());
+    assert_eq!(results(&still_short, &idem("after-close")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+}
+
+#[test]
+fn rejected_and_failed_cash_buy_release_in_flight_reservation() {
+    let mut kiwoom = Rig::kiwoom();
+    kiwoom_load_buying_power(&mut kiwoom, 1, &kiwoom_buying_page("40", "40", true));
+
+    let first = kiwoom_buy(&mut kiwoom, "k-rej-1", 100, OrderFunding::Cash);
+    assert_eq!(calls(&first).len(), 1);
+    assert_eq!(calls(&first)[0].api_id, "kt10000");
+
+    let blocked = kiwoom_buy(&mut kiwoom, "k-rej-mid", 30, OrderFunding::Cash);
+    assert!(calls(&blocked).is_empty());
+    assert_eq!(results(&blocked, &idem("k-rej-mid")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let rejected = r#"{"return_code":20,"return_msg":"[2000](500001:주문 거절)"}"#;
+    let out = kiwoom.reply(calls(&first)[0].id, answer(rejected));
+    assert_eq!(results(&out, &idem("k-rej-1")), vec![refused(GatewayErrorCode::BusinessRejected)]);
+
+    let retry = kiwoom_buy(&mut kiwoom, "k-rej-2", 100, OrderFunding::Cash);
+    assert_eq!(calls(&retry).len(), 1);
+    assert_eq!(calls(&retry)[0].api_id, "kt10000");
+
+    let mut kis = Rig::kis();
+    let asked = kis.query(1, kis_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
+    kis.reply(calls(&asked)[0].id, answer(&kis_buying_page("8596000", "21495000")));
+
+    let kis_first = kis.order("s-fail-1", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 100, OrderFunding::Cash));
+    assert_eq!(calls(&kis_first).len(), 1);
+    assert_eq!(calls(&kis_first)[0].api_id, "TTTC0012U");
+
+    let kis_blocked = kis.order("s-fail-mid", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 30, OrderFunding::Cash));
+    assert!(calls(&kis_blocked).is_empty());
+    assert_eq!(results(&kis_blocked, &idem("s-fail-mid")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let failed = kis.reply(calls(&kis_first)[0].id, HttpResult::Failed { stage: FailStage::Connect, timed_out: false });
+    assert_eq!(results(&failed, &idem("s-fail-1")), vec![refused(GatewayErrorCode::BrokerUnavailable)]);
+
+    let kis_retry = kis.order("s-fail-2", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 100, OrderFunding::Cash));
+    assert_eq!(calls(&kis_retry).len(), 1);
+    assert_eq!(calls(&kis_retry)[0].api_id, "TTTC0012U");
+}
+
+#[test]
+fn stale_buying_power_reply_after_accepted_buy_does_not_overwrite_deducted_cash() {
+    let mut rig = Rig::kiwoom();
+    let page = kiwoom_buying_page("40", "40", true);
+    kiwoom_load_buying_power(&mut rig, 1, &page);
+
+    let stale_query = rig.query(2, kiwoom_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
+    assert_eq!(calls(&stale_query).len(), 1);
+    assert_eq!(calls(&stale_query)[0].api_id, "kt00011");
+
+    let first = kiwoom_buy(&mut rig, "k-stale-1", 100, OrderFunding::Cash);
+    assert_eq!(calls(&first).len(), 1);
+    rig.reply(calls(&first)[0].id, kiwoom_ack("0000901"));
+
+    let query_done = rig.reply(calls(&stale_query)[0].id, answer(&page));
+    assert!(matches!(query_events(&query_done, 2)[0].0, GatewayOutcome::Ok { reply: GatewayReply::BuyingPower { .. } }));
+
+    let over = kiwoom_buy(&mut rig, "k-stale-over", 30, OrderFunding::Cash);
+    assert!(calls(&over).is_empty());
+    assert_eq!(results(&over, &idem("k-stale-over")), vec![refused(GatewayErrorCode::OverCashLimit)]);
+
+    let ok = kiwoom_buy(&mut rig, "k-stale-ok", 19, OrderFunding::Cash);
+    assert_eq!(calls(&ok).len(), 1);
+    assert_eq!(calls(&ok)[0].api_id, "kt10000");
+}
+
+#[test]
+fn pre_order_cash_limit_check_failure_refuses_unsent_instead_of_sending() {
+    let mut kiwoom = Rig::kiwoom();
+    kiwoom_load_buying_power(&mut kiwoom, 1, &kiwoom_buying_page("40", "40", true));
+    let balance_frame = r#"{"trnm":"REAL","data":[{"type":"04","item":"","values":{"9201":"50000001","9001":"A005930","930":"10","931":"72000","933":"10","10":"72000","8019":"0"}}]}"#;
+    kiwoom.send(Input::WsFrame { key: kiwoom_key_id(), text: balance_frame.to_owned() });
+
+    let pending = kiwoom_buy(&mut kiwoom, "k-check-fail", 10, OrderFunding::Cash);
+    assert_eq!(calls(&pending).len(), 1);
+    assert_eq!(calls(&pending)[0].api_id, "kt00011");
+    let failed = kiwoom.reply(calls(&pending)[0].id, HttpResult::Failed { stage: FailStage::Connect, timed_out: false });
+    assert!(calls(&failed).is_empty());
+    assert_eq!(results(&failed, &idem("k-check-fail")), vec![refused(GatewayErrorCode::BrokerUnavailable)]);
+
+    let mut kis = Rig::kis();
+    let asked = kis.query(1, kis_target(), AccountQuery::BuyingPower { symbol: samsung(), price: 72_000 });
+    kis.reply(calls(&asked)[0].id, answer(&kis_buying_page("8596000", "21495000")));
+    kis.send(Input::WsFrame { key: kis_key_id(), text: KIS_SEALED_NOTICE.to_owned() });
+
+    let kis_pending = kis.order("s-check-fail", place(kis_target(), samsung(), OrderSide::Buy, 72_000, 10, OrderFunding::Cash));
+    assert_eq!(calls(&kis_pending).len(), 1);
+    assert_eq!(calls(&kis_pending)[0].api_id, "TTTC8908R");
+    let rejected = r#"{"rt_cd":"1","msg_cd":"APBK0919","msg1":"조회 실패"}"#;
+    let kis_failed = kis.reply(calls(&kis_pending)[0].id, answer(rejected));
+    assert!(calls(&kis_failed).is_empty());
+    assert_eq!(results(&kis_failed, &idem("s-check-fail")), vec![refused(GatewayErrorCode::BusinessRejected)]);
+}
+
+#[test]
+fn accepted_cancel_marks_deducted_buying_power_for_refresh_before_next_cash_buy() {
+    let mut rig = Rig::kiwoom();
+    kiwoom_load_buying_power(&mut rig, 1, &kiwoom_buying_page("40", "40", true));
+
+    let first = kiwoom_buy(&mut rig, "k-cx-buy-1", 100, OrderFunding::Cash);
+    rig.reply(calls(&first)[0].id, kiwoom_ack("0000901"));
+
+    let cancel = rig.order("k-cx-1", OrderCommand::Cancel { target: kiwoom_target(), symbol: samsung(), original_order_no: order_no("0000901"), quantity: None });
+    assert_eq!(calls(&cancel)[0].api_id, "ka10075");
+    let open_orders = json!({
+        "oso": [{"ord_no": "0000901", "stk_cd": "005930", "ord_qty": "100", "ord_pric": "72000", "oso_qty": "100", "io_tp_nm": "+매수", "trde_tp": "보통", "tm": "093000", "stex_tp": "1"}],
+        "return_code": 0,
+        "return_msg": "정상"
+    })
+    .to_string();
+    let cancel_sent = rig.reply(calls(&cancel)[0].id, answer(&open_orders));
+    assert_eq!(calls(&cancel_sent)[0].api_id, "kt10003");
+    rig.reply(calls(&cancel_sent)[0].id, kiwoom_ack("0000902"));
+
+    let next_buy = kiwoom_buy(&mut rig, "k-cx-buy-2", 100, OrderFunding::Cash);
+    assert_eq!(calls(&next_buy).len(), 1);
+    assert_eq!(calls(&next_buy)[0].api_id, "kt00011");
+    let sent = rig.reply(calls(&next_buy)[0].id, answer(&kiwoom_buying_page("40", "40", true)));
+    assert_eq!(calls(&sent).len(), 1);
+    assert_eq!(calls(&sent)[0].api_id, "kt10000");
 }
 
 #[test]
