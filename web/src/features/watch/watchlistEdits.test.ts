@@ -5,6 +5,7 @@ import { sendJson } from "../../api/http";
 import { useServerModeStore } from "../../api/serverMode";
 import type { WindowId } from "../../layout/kinds";
 import type { WatchGrid } from "../../layout/windows/watchGrid";
+import { MAX_WATCHLIST_NAME, MAX_WATCHLISTS } from "../../lib/watchlist";
 import { THEME_WATCH_PACKS } from "../../lib/watchPacks";
 import { startAutosave, type Autosave } from "../../persist/autosave";
 import { createLayoutReceipt } from "../../persist/layoutReceipt";
@@ -26,6 +27,8 @@ import {
   removeSymbolFromAllWatchlists,
   removeSymbolFromWatchlist,
   removeWatchRow,
+  sendWatchRowToList,
+  sendWatchRowToNewList,
   stepMemo,
   toggleWatchList,
 } from "./watchlistEdits";
@@ -202,6 +205,115 @@ test("다른 목록으로 끈 행은 복사하거나 옮기고 되돌리기 한 
   seed([TWO_PLACES, { ...SECOND, symbols: ["C", "A"], groups: [{ id: "K", name: "", symbols: ["C", "A"] }] }]);
   expect(dropWatchRow("L", { code: "A", groupId: "G" }, "L2", { groupId: "K", before: null }, "copy", "에이")).toBe(false);
   expect(toastText()).toBe("이미 둘째에 있습니다");
+});
+
+test("다른 목록으로 보내기는 옮기기·복사를 첫 묶음에 반영하고 되돌리기 한 번으로 두 목록이 돌아온다", async () => {
+  const multiGroupTarget: Watchlist = {
+    id: "L2",
+    name: "스윙",
+    symbols: ["C", "D"],
+    groups: [
+      { id: "K1", name: "첫째묶음", symbols: ["C"] },
+      { id: "K2", name: "둘째묶음", symbols: ["D"] },
+    ],
+  };
+  seed([TWO_PLACES, multiGroupTarget]);
+
+  expect(sendWatchRowToList("L", { code: "A", groupId: "G" }, "L2", "move", "에이")).toBe(true);
+  expect(toastText()).toBe("에이 · 스윙으로 옮겼습니다");
+  await saved();
+  expect(server.lists[0]!.groups.map((g) => g.symbols)).toEqual([["X"], ["X", "B"]]);
+  expect(server.lists[1]!.groups.map((g) => g.symbols)).toEqual([["C", "A"], ["D"]]);
+  toastUndo().run();
+  await vi.waitFor(() => expect(server.lists).toEqual([TWO_PLACES, multiGroupTarget]));
+
+  expect(sendWatchRowToList("L", { code: "A", groupId: "G" }, "L2", "copy", "에이")).toBe(true);
+  expect(toastText()).toBe("에이 · 스윙에 넣었습니다");
+  await saved();
+  expect(server.lists[0]!.groups.map((g) => g.symbols)).toEqual([["A", "X"], ["X", "B"]]);
+  expect(server.lists[1]!.groups.map((g) => g.symbols)).toEqual([["C", "A"], ["D"]]);
+  toastUndo().run();
+  await vi.waitFor(() => expect(server.lists).toEqual([TWO_PLACES, multiGroupTarget]));
+
+  expect(sendWatchRowToList("L", { code: "X", groupId: "G" }, "L2", "move", "엑스")).toBe(true);
+  await saved();
+  expect(server.lists[0]!.groups.map((g) => g.symbols)).toEqual([["A"], ["X", "B"]]);
+  expect(server.lists[0]!.symbols).toEqual(["A", "X", "B"]);
+  expect(server.lists[1]!.groups.map((g) => g.symbols)).toEqual([["C", "X"], ["D"]]);
+
+  expect(sendWatchRowToList("L", { code: "A", groupId: "G" }, "L", "move", "에이")).toBe(false);
+  expect(sendWatchRowToList("L", { code: "A", groupId: "G" }, "missing", "move", "에이")).toBe(false);
+  expect(sendWatchRowToList("L", { code: "NOPE", groupId: "G" }, "L2", "copy", "없음")).toBe(false);
+});
+
+test("대상 목록의 다른 묶음에 이미 있는 종목은 복사하면 거절하고 옮기면 대상 목록은 그대로 둔 채 현재 행만 뺀다", async () => {
+  const targetWithXInSecondGroup: Watchlist = {
+    id: "L2",
+    name: "둘째",
+    symbols: ["C", "X"],
+    groups: [
+      { id: "K1", name: "첫째묶음", symbols: ["C"] },
+      { id: "K2", name: "둘째묶음", symbols: ["X"] },
+    ],
+  };
+  seed([TWO_PLACES, targetWithXInSecondGroup]);
+
+  expect(sendWatchRowToList("L", { code: "X", groupId: "G" }, "L2", "copy", "엑스")).toBe(false);
+  expect(toastText()).toBe("이미 둘째에 있습니다");
+  expect(useWatchlistStore.getState().lists).toEqual([TWO_PLACES, targetWithXInSecondGroup]);
+
+  expect(sendWatchRowToList("L", { code: "X", groupId: "G" }, "L2", "move", "엑스")).toBe(true);
+  expect(toastText()).toBe("엑스 · 둘째로 옮겼습니다");
+  await saved();
+  expect(server.lists[1]).toEqual(targetWithXInSecondGroup);
+  expect(server.lists[0]!.groups.map((g) => g.symbols)).toEqual([["A"], ["X", "B"]]);
+  expect(server.lists[0]!.symbols).toEqual(["A", "X", "B"]);
+  toastUndo().run();
+  await vi.waitFor(() => expect(server.lists).toEqual([TWO_PLACES, targetWithXInSecondGroup]));
+});
+
+test("새 목록 만들고 보내기는 옮기기·복사를 한 번에 되돌리고 이름·개수 규칙을 지키며 키 한도에 걸리지 않는다", async () => {
+  seed([TWO_PLACES]);
+
+  expect(sendWatchRowToNewList("L", { code: "X", groupId: "G" }, " 반도체2 ", "move", "엑스")).toBe(true);
+  expect(toastText()).toBe("엑스 · 반도체2로 옮겼습니다");
+  await saved();
+  expect(server.lists).toHaveLength(2);
+  expect(server.lists[0]!.groups.map((g) => g.symbols)).toEqual([["A"], ["X", "B"]]);
+  expect(server.lists[1]).toMatchObject({ name: "반도체2", symbols: ["X"] });
+  expect(server.lists[1]!.groups[0]!.symbols).toEqual(["X"]);
+  toastUndo().run();
+  await vi.waitFor(() => expect(server.lists).toEqual([TWO_PLACES]));
+
+  expect(sendWatchRowToNewList("L", { code: "A", groupId: "G" }, "스윙", "copy", "에이")).toBe(true);
+  expect(toastText()).toBe("에이 · 스윙에 넣었습니다");
+  await saved();
+  expect(server.lists[0]).toEqual(TWO_PLACES);
+  expect(server.lists[1]).toMatchObject({ name: "스윙", symbols: ["A"] });
+  toastUndo().run();
+  await vi.waitFor(() => expect(server.lists).toEqual([TWO_PLACES]));
+
+  expect(sendWatchRowToNewList("L", { code: "A", groupId: "G" }, "", "move", "에이")).toBe(false);
+  expect(sendWatchRowToNewList("L", { code: "A", groupId: "G" }, "첫째", "move", "에이")).toBe(false);
+  expect(sendWatchRowToNewList("L", { code: "A", groupId: "G" }, "가".repeat(MAX_WATCHLIST_NAME + 1), "move", "에이")).toBe(false);
+
+  const maxLists: Watchlist[] = Array.from({ length: MAX_WATCHLISTS }, (_, i) => ({
+    id: `L${i}`,
+    name: `목록${i}`,
+    symbols: i === 0 ? ["A"] : [],
+    groups: [{ id: `G${i}`, name: "", symbols: i === 0 ? ["A"] : [] }],
+  }));
+  seed(maxLists);
+  expect(sendWatchRowToNewList("L0", { code: "A", groupId: "G0" }, "초과", "move", "에이")).toBe(false);
+
+  enableSingleDirectKey();
+  const full = Array.from({ length: WATCH_SYMBOLS_PER_KEY }, (_, i) => String(100000 + i));
+  seed([{ id: "L", name: "기본", symbols: full, groups: [{ id: "g1", name: "", symbols: full }] }], 1);
+  expect(sendWatchRowToNewList("L", { code: full[0]!, groupId: "g1" }, "복사본", "copy", "첫종목")).toBe(true);
+  expect(useWatchlistStore.getState().lists.at(-1)).toMatchObject({ name: "복사본", symbols: [full[0]] });
+  expect(sendWatchRowToNewList("L", { code: full[1]!, groupId: "g1" }, "이동본", "move", "둘종목")).toBe(true);
+  expect(useWatchlistStore.getState().lists[0]!.symbols).not.toContain(full[1]);
+  expect(useWatchlistStore.getState().lists.at(-1)).toMatchObject({ name: "이동본", symbols: [full[1]] });
 });
 
 test("메모 옮기기는 목록 안에서도 다른 목록으로도 되돌리기 한 번으로 돌아온다", async () => {
