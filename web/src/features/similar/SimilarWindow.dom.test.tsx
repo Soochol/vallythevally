@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { StrictMode } from "react";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PatternBar } from "../../api/generated/PatternBar";
 import type { PatternMatchItem } from "../../api/generated/PatternMatchItem";
@@ -8,6 +8,7 @@ import type { PatternSimilarResponse } from "../../api/generated/PatternSimilarR
 import { ApiRequestError } from "../../api/http";
 import * as api from "../../api/similarPatterns";
 import { windowId } from "../../layout/kinds";
+import { installDomShims } from "../../test/domSetup";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useSimilarStore } from "../../stores/similar";
@@ -337,5 +338,168 @@ describe("similar link isolation in UI and hotkeys", () => {
     expect(useSimilarStore.getState().windows[simId]?.session?.bookmarks).toEqual(["035420@2026-08-14"]);
     expect(dispatchKey("Escape").defaultPrevented).toBe(true);
     expect(useSimilarStore.getState().windows[simId]?.nav).toEqual({ kind: "ref" });
+  });
+});
+
+describe("SimilarWindow list and cards", () => {
+  const simId = windowId("sim-ux");
+  const chartA = windowId("cell-0");
+
+  function weakerLastBar(): PatternBar {
+    return { ...sampleBar, open: 60200, close: 59000, high: 60400, low: 58900 };
+  }
+
+  function matchWithDifferentLastBar(code: string, name: string, end: string, score: number): PatternMatchItem {
+    return { ...makeMatchItem(code, name, end, score), bars: [sampleBar, sampleBar, weakerLastBar()] };
+  }
+
+  async function renderWithSession(filters = DEFAULT_SIMILAR_FILTERS) {
+    const base = structuredClone(DEFAULT_LAYOUT);
+    const chartTemplate = base.windows.find((w) => w.kind === "chart")!;
+    useLayoutStore.setState({
+      layout: {
+        ...base,
+        id: "lay-ux",
+        windows: [
+          { ...chartTemplate, id: chartA, link: "a" as const, symbol: "005930" },
+          { id: simId, link: "a" as const, kind: "similar" as const, filters },
+        ],
+      },
+      lockedWindows: [],
+      groupSymbols: {},
+    });
+    useSelectionStore.setState({ activeCell: chartA, hoveredCell: null, dialog: null, chartPop: null, toast: null });
+    useSimilarStore.setState({ windows: {}, selectModeByCell: {} });
+    vi.spyOn(api, "fetchSimilarPatterns").mockResolvedValue([]);
+    vi.spyOn(api, "searchSimilarPatterns").mockResolvedValueOnce({
+      ...sampleResponse(),
+      scanned: { total: 12480, passedFrame: 420, aboveMinScore: 3 },
+      elapsedMs: 7,
+      matches: [
+        makeMatchItem("000660", "SK하이닉스", "2026-09-11", 91.2),
+        matchWithDifferentLastBar("005380", "현대차", "2026-09-04", 88),
+        matchWithDifferentLastBar("035420", "NAVER", "2026-08-14", 86),
+      ],
+    });
+    await useSimilarStore.getState().searchByBars(simId, { code: "005930", start: "2026-11-02", end: "2026-11-06" }, { filters });
+    return render(<SimilarWindow id={simId} />);
+  }
+
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    installDomShims();
+    window.sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("moves to a case on click and arrow keys without opening any expanded panel", async () => {
+    await renderWithSession();
+    const rows = screen.getAllByTestId("similar-match-row");
+    expect(rows).toHaveLength(3);
+
+    fireEvent.click(rows[1]!);
+    expect(screen.queryByTestId("similar-row-expand")).toBeNull();
+    expect(useSimilarStore.getState().windows[simId]?.session?.cursorKey).toBe("005380@2026-09-04");
+    expect(screen.getAllByTestId("similar-match-row")[1]!.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(screen.getByTestId("similar-window"), { key: "ArrowDown" });
+    expect(screen.queryByTestId("similar-row-expand")).toBeNull();
+    expect(useSimilarStore.getState().windows[simId]?.session?.cursorKey).toBe("035420@2026-08-14");
+
+    fireEvent.keyDown(screen.getByTestId("similar-window"), { key: "ArrowUp" });
+    fireEvent.keyDown(screen.getByTestId("similar-window"), { key: "Enter" });
+    expect(screen.queryByTestId("similar-row-expand")).toBeNull();
+    expect(useSimilarStore.getState().windows[simId]?.session?.cursorKey).toBe("005380@2026-09-04");
+  });
+
+  it("shows the factor scores and confirmations in a tooltip when a row is hovered", async () => {
+    await renderWithSession();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerEnter(screen.getAllByTestId("similar-match-row")[0]!);
+    const tip = await screen.findByRole("tooltip");
+    expect(tip.textContent).toContain("SK하이닉스 · 2026.09.07–09.11");
+    for (const text of ["몸통91", "꼬리89", "갭87", "이평 위치—", "거래량—", "✓ 정배열", "✓ 봉 방향 모두 같음"]) {
+      expect(tip.textContent).toContain(text);
+    }
+    fireEvent.pointerLeave(screen.getAllByTestId("similar-match-row")[0]!);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+  });
+
+  it("drops the bottom position line and the toolbar hint and puts a shortcut help button in the toolbar", async () => {
+    await renderWithSession();
+    const win = screen.getByTestId("similar-window");
+    expect(win.textContent).not.toContain("차트에서 구간 고르기");
+    expect(screen.queryByTestId("similar-footer-pos")).toBeNull();
+    expect(win.textContent).not.toMatch(/\d+ \/ \d+/);
+    const help = screen.getByTestId("similar-help-btn");
+    expect(help.closest(".sim-toolbar")).not.toBeNull();
+    expect(screen.queryByTestId("similar-shortcut-help")).toBeNull();
+    fireEvent.click(help);
+    expect(await screen.findByTestId("similar-shortcut-help")).toBeTruthy();
+  });
+
+  it("shows the reference card as a name line plus one summary line with details in tooltips", async () => {
+    await renderWithSession();
+    const card = screen.getByTestId("similar-ref-card");
+    expect(card.textContent).toContain("삼성전자");
+    expect(card.textContent).not.toContain("005930");
+    const summary = within(card).getByTestId("similar-ref-summary");
+    expect(summary.textContent).toBe("26.11.02–11.06 · 3봉 · 정배열 · 종가 5·20선 위");
+    expect(summary.getAttribute("title")).toContain("정배열 5>20>60");
+    expect(summary.getAttribute("title")).toContain("20선 ↗");
+    expect(summary.getAttribute("title")).toContain("→");
+    expect(within(card).queryByTestId("similar-ref-flow")).toBeNull();
+    expect(within(card).queryByTestId("similar-prev-search")).toBeNull();
+  });
+
+  it("offers the previous search as an icon button with a tooltip and an accessible name", async () => {
+    await renderWithSession();
+    vi.spyOn(api, "searchSimilarPatterns").mockResolvedValueOnce({ ...sampleResponse(), matches: [] });
+    await useSimilarStore.getState().searchByBars(simId, { code: "000660", start: "2026-11-02", end: "2026-11-06" });
+    const button = await screen.findByTestId("similar-prev-search");
+    expect(button.textContent).toBe("");
+    expect(button.getAttribute("title")).toBe("이전 검색으로 되돌아가기");
+    expect(button.getAttribute("aria-label")).toBe("이전 검색으로 되돌아가기");
+  });
+
+  it("shows the result count as N건 with the scanned range and elapsed time in a tooltip", async () => {
+    await renderWithSession();
+    const count = screen.getByTestId("similar-result-count");
+    expect(count.textContent).toBe("3건");
+    expect(count.getAttribute("title")).toBe("12,480곳 중 420곳 비교 · 7ms");
+  });
+
+  it("renders plain score numbers with strong emphasis only from 90, and one-factor reasons with start dates", async () => {
+    await renderWithSession();
+    const rows = screen.getAllByTestId("similar-match-row");
+    expect(document.querySelector(".sim-score-bar")).toBeNull();
+    const scores = rows.map((row) => row.querySelector(".sim-score")!);
+    expect(scores.map((el) => el.textContent)).toEqual(["91", "88", "86"]);
+    expect(scores.map((el) => el.hasAttribute("data-strong"))).toEqual([true, false, false]);
+    expect(rows[0]!.querySelector(".sim-row-reason")!.textContent).toBe("마지막 봉까지 같음");
+    expect(rows[1]!.querySelector(".sim-row-reason")!.textContent).toBe("몸통 88");
+    expect(rows[0]!.querySelector(".sim-row-date")!.textContent).toBe("26.09.07");
+  });
+
+  it("opens detail conditions as a popover with a changed-count badge without moving the list", async () => {
+    await renderWithSession({ ...DEFAULT_SIMILAR_FILTERS, vol: "spike", scope: "self" });
+    const toggle = screen.getByTestId("similar-detail-toggle");
+    expect(toggle.textContent).toContain("조건");
+    expect(toggle.textContent).not.toContain("상세 필터");
+    expect(screen.getByTestId("similar-detail-badge").textContent).toBe("2");
+    const list = screen.getByTestId("similar-match-list");
+    const topBefore = list.getBoundingClientRect().top;
+    expect(screen.queryByTestId("similar-detail-panel")).toBeNull();
+
+    fireEvent.click(toggle);
+    const panel = await screen.findByTestId("similar-detail-panel");
+    expect(panel.hasAttribute("popover")).toBe(true);
+    expect(panel.getAttribute("role")).toBe("dialog");
+    expect(within(panel).getByTestId("similar-vol-spike")).toBeTruthy();
+    expect(list.getBoundingClientRect().top).toBe(topBefore);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
   });
 });

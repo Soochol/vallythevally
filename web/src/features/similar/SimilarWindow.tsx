@@ -14,7 +14,7 @@ import { SimilarRefCard } from "./SimilarRefCard";
 import { SimilarSaveModal } from "./SimilarSaveModal";
 import { SimilarShortcutHelp } from "./SimilarShortcutHelp";
 import { ChevronIcon } from "../../ui/icons";
-import { TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
+import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import "./similar.css";
 
 export function SimilarWindow({ id }: { id: WindowId }) {
@@ -282,10 +282,21 @@ export function SimilarWindow({ id }: { id: WindowId }) {
               <span>저장된 패턴 {libraryCount}</span>
               <ChevronIcon size={12} />
             </TextButton>
+            <TextButton
+              ref={helpTriggerRef}
+              data-testid="similar-help-btn"
+              aria-haspopup="dialog"
+              aria-label="단축키 도움말"
+              title="유사 패턴 단축키 (?)"
+              expanded={helpOpen}
+              onClick={() => setHelpOpen(true)}
+            >
+              ?
+            </TextButton>
           </>
         }
       >
-        <span className="sim-toolbar-hint">{entry.status === "loading" ? "닮은 구간을 찾는 중..." : "차트에서 구간 고르기"}</span>
+        {entry.status === "loading" && <span className="sim-toolbar-hint">닮은 구간을 찾는 중...</span>}
       </WindowToolbar>
 
       {entry.error && (
@@ -360,15 +371,6 @@ export function SimilarWindow({ id }: { id: WindowId }) {
               void handleResearchSnapshot();
             }}
           />
-
-          <WindowSummary className="sim-footer">
-            <span className="sim-footer-pos" data-testid="similar-footer-pos">
-              {view.cursorIndex >= 0 ? `${view.cursorIndex + 1} / ${view.rows.length}` : `${view.rows.length}건`}
-            </span>
-            <TextButton ref={helpTriggerRef} data-testid="similar-help-btn" aria-haspopup="dialog" title="유사 패턴 단축키 (?)" onClick={() => setHelpOpen(true)}>
-              단축키
-            </TextButton>
-          </WindowSummary>
         </>
       )}
 
@@ -392,7 +394,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
         onOpenSave={() => setSaveOpen(true)}
       />
 
-      <SimilarShortcutHelp open={helpOpen} anchorRef={session ? helpTriggerRef : libraryTriggerRef} onClose={() => setHelpOpen(false)} />
+      <SimilarShortcutHelp open={helpOpen} anchorRef={helpTriggerRef} onClose={() => setHelpOpen(false)} />
     </div>
   );
 }

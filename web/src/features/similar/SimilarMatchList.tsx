@@ -1,18 +1,26 @@
-import { useEffect, useId, useRef, type UIEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type UIEvent } from "react";
 import type { SimilarWindowFilters } from "../../api/generated/SimilarWindowFilters";
 import type { SearchSession, SimilarSort, VisibleMatchRow } from "../../stores/similar";
 import {
-  buildFactChips,
-  buildOneLineReason,
-  formatCompactRange,
+  buildRowReason,
   formatShortDate,
+  formatShortStartDate,
+  isStrongScore,
   relaxationActions,
   type CaseKey,
 } from "../../stores/similarExplain";
 import { StarIcon } from "../../ui/icons";
 import { Segmented } from "../ui/Segmented";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
-import { computeSharedAtrScale, MiniCandles } from "./MiniCandles";
+import { MiniCandles } from "./MiniCandles";
+import { SimilarRowTip } from "./SimilarRowTip";
+
+const TIP_DELAY_MS = 120;
+
+interface TipTarget {
+  readonly key: CaseKey;
+  readonly element: HTMLElement;
+}
 
 interface SimilarMatchListProps {
   session: SearchSession;
@@ -28,37 +36,12 @@ interface SimilarMatchListProps {
   onResearchToday?: () => void;
 }
 
-function ScoreMeter({ score }: { score: number }) {
+function Score({ score }: { score: number }) {
   const rounded = Math.round(Number.isFinite(score) ? score : 0);
-  const fill = Math.max(0, Math.min(100, rounded));
   return (
-    <div className="sim-score" aria-label={`일치도 ${rounded}점`}>
-      <b className="sim-score-num">{rounded}</b>
-      <span className="sim-score-bar" aria-hidden="true">
-        <i style={{ width: `${fill}%` }} />
-      </span>
-    </div>
-  );
-}
-
-function FactorBar({ label, value }: { label: string; value: number | null }) {
-  if (value === null) {
-    return (
-      <div className="sim-factor sim-factor-off">
-        <span className="sim-factor-label">{label}</span>
-        <span className="sim-factor-val">—</span>
-      </div>
-    );
-  }
-  const pct = Math.max(0, Math.min(100, Math.round(value)));
-  return (
-    <div className="sim-factor">
-      <span className="sim-factor-label">{label}</span>
-      <span className="sim-factor-val">{pct}</span>
-      <span className="sim-factor-track" aria-hidden="true">
-        <span className="sim-factor-fill" style={{ width: `${pct}%` }} />
-      </span>
-    </div>
+    <b className="sim-score" data-strong={isStrongScore(score) ? "" : undefined} aria-label={`일치도 ${rounded}점`}>
+      {rounded}
+    </b>
   );
 }
 
@@ -83,6 +66,21 @@ export function SimilarMatchList({
   const wasHiddenRef = useRef<boolean>(false);
   const prevCursorRef = useRef<number>(cursorIndex);
   const prevSessionIdRef = useRef<string>(session.id);
+  const [tipTarget, setTipTarget] = useState<TipTarget | null>(null);
+  const tipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hideTip = useCallback(() => {
+    if (tipTimerRef.current !== null) clearTimeout(tipTimerRef.current);
+    tipTimerRef.current = null;
+    setTipTarget(null);
+  }, []);
+
+  const showTipSoon = useCallback((target: TipTarget) => {
+    if (tipTimerRef.current !== null) clearTimeout(tipTimerRef.current);
+    tipTimerRef.current = setTimeout(() => setTipTarget(target), TIP_DELAY_MS);
+  }, []);
+
+  useEffect(() => hideTip, [hideTip]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -122,10 +120,12 @@ export function SimilarMatchList({
 
   const activeRow = cursorIndex >= 0 ? rows[cursorIndex] ?? null : null;
   const activeOptionId = activeRow ? `${listId}-opt-${cursorIndex}` : undefined;
+  const tipRow = tipTarget ? rows.find((r) => r.key === tipTarget.key) ?? null : null;
   const newCount = session.newAfterDay ? rows.filter((r) => r.isNew).length : 0;
   const bookmarkCount = session.bookmarks.length;
 
   const handleScroll = (e: UIEvent<HTMLDivElement>) => {
+    hideTip();
     if (e.currentTarget.clientHeight === 0) return;
     onScrollChange(e.currentTarget.scrollTop);
   };
@@ -161,17 +161,17 @@ export function SimilarMatchList({
           </>
         }
       >
-        <span className="sim-list-title" data-testid="similar-result-count">
-          닮은 사례 {rows.length}
+        <span
+          className="sim-list-title"
+          data-testid="similar-result-count"
+          title={
+            session.scanned.total > 0
+              ? `${session.scanned.total.toLocaleString()}곳 중 ${session.scanned.passedFrame.toLocaleString()}곳 비교 · ${session.elapsedMs}ms`
+              : undefined
+          }
+        >
+          {rows.length}건
         </span>
-        {session.scanned.total > 0 && (
-          <span
-            className="sim-list-stats"
-            title={`${session.scanned.total.toLocaleString()}곳 중 ${session.scanned.passedFrame.toLocaleString()}곳 비교 · ${session.elapsedMs}ms`}
-          >
-            {session.scanned.total.toLocaleString()}곳에서 찾음
-          </span>
-        )}
       </WindowToolbar>
 
       {session.snapshotOf && (
@@ -242,17 +242,7 @@ export function SimilarMatchList({
             {rows.map((row, idx) => {
               const selected = idx === cursorIndex;
               const { match } = row;
-              const reason = buildOneLineReason(session.reference, match, session.filters, row.extraMeta?.lastBarLabel);
-              const chips = selected ? buildFactChips(session.reference, match, session.filters, row.extraMeta?.lastBarLabel) : [];
-              const sharedScale = selected
-                ? computeSharedAtrScale(
-                    session.reference.bars,
-                    session.reference.coreStartIndex,
-                    match.bars,
-                    match.coreStartIndex,
-                    row.extraMeta?.miniBars,
-                  )
-                : undefined;
+              const reason = buildRowReason(session.reference, match, row.extraMeta?.lastBarLabel);
 
               return (
                 <div
@@ -265,6 +255,9 @@ export function SimilarMatchList({
                   data-testid="similar-match-row"
                   className="sim-row"
                   onClick={() => onSelect(row)}
+                  onPointerEnter={(e) => showTipSoon({ key: row.key, element: e.currentTarget })}
+                  onPointerLeave={hideTip}
+                  onPointerDown={hideTip}
                 >
                   <div className="sim-row-main">
                     <div className="sim-row-thumb">
@@ -280,7 +273,7 @@ export function SimilarMatchList({
                     <div className="sim-row-info">
                       <div className="sim-row-top">
                         <span className="sim-row-name">{match.name}</span>
-                        <span className="sim-row-date">{formatCompactRange(match.start, match.end)}</span>
+                        <span className="sim-row-date">{formatShortStartDate(match.start)}</span>
                         {row.isNew && (
                           <span className="win-tag" data-testid="similar-badge-new">
                             NEW
@@ -294,7 +287,7 @@ export function SimilarMatchList({
                       </div>
                       <div className="sim-row-reason">{reason}</div>
                     </div>
-                    <ScoreMeter score={match.score} />
+                    <Score score={match.score} />
                     <button
                       type="button"
                       className="icon-btn sim-star-btn"
@@ -311,47 +304,13 @@ export function SimilarMatchList({
                     </button>
                   </div>
 
-                  {selected && (
-                    <div className="sim-row-expand" data-testid="similar-row-expand">
-                      <div className="sim-compare-charts">
-                        <div className="sim-compare-pane">
-                          <span className="sim-compare-caption">기준</span>
-                          <MiniCandles
-                            bars={session.reference.bars}
-                            coreStartIndex={session.reference.coreStartIndex}
-                            width={132}
-                            height={58}
-                            scale={sharedScale}
-                          />
-                        </div>
-                        <div className="sim-compare-pane">
-                          <span className="sim-compare-caption">사례</span>
-                          <MiniCandles
-                            bars={match.bars}
-                            miniBars={row.extraMeta?.miniBars}
-                            coreStartIndex={match.coreStartIndex}
-                            width={132}
-                            height={58}
-                            scale={sharedScale}
-                          />
-                        </div>
-                      </div>
-                      <div className="sim-factors">
-                        <FactorBar label="몸통" value={match.components.body} />
-                        <FactorBar label="꼬리" value={match.components.tail} />
-                        <FactorBar label="갭" value={match.components.gap} />
-                        <FactorBar label="이평 위치" value={match.components.maPosition} />
-                        <FactorBar label="거래량" value={match.components.volume} />
-                      </div>
-                      {chips.length > 0 && <p className="sim-row-facts">{chips.join(" · ")}</p>}
-                    </div>
-                  )}
                 </div>
               );
             })}
           </div>
         )}
       </div>
+      {tipTarget && tipRow && <SimilarRowTip session={session} row={tipRow} anchor={tipTarget.element} onClose={hideTip} />}
     </div>
   );
 }

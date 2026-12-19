@@ -77,12 +77,6 @@
   white-space: nowrap;
 }
 
-.sim-ref-code {
-  flex: none;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  font-variant-numeric: tabular-nums;
-}
 
 .sim-ref-actions {
   display: flex;
@@ -92,21 +86,14 @@
   margin-left: auto;
 }
 
-.sim-ref-range {
-  color: var(--text-3);
-  font-size: var(--fs-s);
-  font-variant-numeric: tabular-nums;
-}
 
-.sim-ref-frame {
-  color: var(--text-3);
-  font-size: var(--fs-s);
-}
 
-.sim-ref-flow {
+
+.sim-ref-summary {
   overflow: hidden;
   color: var(--text-3);
   font-size: var(--fs-s);
+  font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -151,6 +138,11 @@
   transform: rotate(180deg);
 }
 
+.sim-detail-pop {
+  width: min(360px, calc(100vw - var(--s4)));
+  max-height: min(600px, 80dvh);
+}
+
 .sim-detail-panel {
   display: flex;
   flex-direction: column;
@@ -184,15 +176,6 @@
   font-weight: 500;
 }
 
-.sim-list-stats {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
 
 .sim-banner {
   display: flex;
@@ -297,33 +280,20 @@
 }
 
 .sim-score {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: var(--s0);
-  width: calc(var(--s6) + var(--s4));
-}
-
-.sim-score-num {
+  min-width: var(--s6);
+  color: var(--text-2);
   font-size: var(--fs-m);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
-.sim-score-bar {
-  display: block;
-  width: 100%;
-  height: var(--s1);
-  border-radius: var(--s0);
-  background: var(--hover);
-  overflow: hidden;
+.sim-score[data-strong] {
+  color: var(--case);
+  font-weight: 600;
 }
 
-.sim-score-bar > i {
-  display: block;
-  height: 100%;
-  background: var(--text-2);
-}
+
 
 .sim-star-btn {
   color: var(--text-3);
@@ -337,85 +307,18 @@
   fill: currentColor;
 }
 
-.sim-row-expand {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s2);
-  padding: var(--s1) var(--s2) var(--s3);
-}
 
-.sim-compare-charts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--s2);
-}
 
-.sim-compare-pane {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s1);
-  min-width: 0;
-}
 
-.sim-compare-pane svg {
-  width: 100%;
-  height: auto;
-  border-radius: var(--r-s);
-  background: var(--hover);
-}
 
-.sim-compare-caption {
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-}
 
-.sim-factors {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(var(--s6), 1fr));
-  gap: var(--s2) var(--s4);
-}
 
-.sim-factor {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: baseline;
-  row-gap: var(--s0);
-  font-size: var(--fs-s);
-}
 
-.sim-factor-off {
-  opacity: 0.45;
-}
 
-.sim-factor-label {
-  color: var(--text-3);
-}
 
-.sim-factor-val {
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
 
-.sim-factor-track {
-  display: block;
-  grid-column: 1 / -1;
-  height: var(--s1);
-  border-radius: var(--s0);
-  background: var(--hover);
-  overflow: hidden;
-}
 
-.sim-factor-fill {
-  display: block;
-  height: 100%;
-  background: var(--text-2);
-}
 
-.sim-row-facts {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-s);
-}
 
 .sim-empty,
 .sim-empty-results {
@@ -460,19 +363,43 @@
   gap: var(--s1);
 }
 
-.sim-footer {
-  justify-content: space-between;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
+
+
+
+.sim-row-tip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  max-width: calc(var(--s6) * 6);
+  font-size: var(--fs-s);
 }
 
-.sim-footer-pos {
-  color: var(--text-2);
+.sim-row-tip-head {
+  font-weight: 600;
+}
+
+.sim-row-tip-factors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s0) var(--s2);
   font-variant-numeric: tabular-nums;
 }
 
-@container win (width < 360px) {
-  .sim-list-stats {
-    display: none;
-  }
+.sim-row-tip-factor {
+  display: inline-flex;
+  gap: var(--s1);
+  color: var(--text-3);
+}
+
+.sim-row-tip-factor b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.sim-row-tip-factor[data-off] b {
+  color: var(--text-3);
+}
+
+.sim-row-tip-notes {
+  color: var(--text-2);
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { SimilarDirectionFilter } from "../../api/generated/SimilarDirectionFilter";
 import type { SimilarPeriodFilter } from "../../api/generated/SimilarPeriodFilter";
 import type { SimilarScopeFilter } from "../../api/generated/SimilarScopeFilter";
@@ -7,6 +7,8 @@ import type { SimilarVolumeFilter } from "../../api/generated/SimilarVolumeFilte
 import type { SimilarWindowFilters } from "../../api/generated/SimilarWindowFilters";
 import { countNonDefaultDetailFilters } from "../../stores/similarExplain";
 import { ChevronIcon } from "../../ui/icons";
+import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Segmented } from "../ui/Segmented";
 import { TextButton } from "../ui/WindowRows";
 
@@ -92,6 +94,7 @@ function SegRow<T extends string>({
 
 export function SimilarFilters({ filters, disabled, onChange }: SimilarFiltersProps) {
   const [open, setOpen] = useState(false);
+  const detailTriggerRef = useRef<HTMLButtonElement>(null);
   const changedCount = countNonDefaultDetailFilters(filters);
 
   return (
@@ -124,8 +127,15 @@ export function SimilarFilters({ filters, disabled, onChange }: SimilarFiltersPr
         >
           시간 신축
         </TextButton>
-        <TextButton className="sim-detail-toggle" data-testid="similar-detail-toggle" expanded={open} onClick={() => setOpen((prev) => !prev)}>
-          <span>상세 필터</span>
+        <TextButton
+          ref={detailTriggerRef}
+          className="sim-detail-toggle"
+          data-testid="similar-detail-toggle"
+          aria-haspopup="dialog"
+          expanded={open}
+          onClick={() => setOpen((prev) => !prev)}
+        >
+          <span>조건</span>
           {changedCount > 0 && (
             <span className="win-tag" data-testid="similar-detail-badge">
               {changedCount}
@@ -136,29 +146,43 @@ export function SimilarFilters({ filters, disabled, onChange }: SimilarFiltersPr
       </div>
 
       {open && (
-        <div className="sim-detail-panel" data-testid="similar-detail-panel">
-          <SegRow label="거래량" value={filters.vol} options={VOL_OPTIONS} disabled={disabled} testIdPrefix="similar-vol" onSelect={(vol) => onChange({ vol })} />
-          <SegRow label="20선 기울기" value={filters.slope} options={SLOPE_OPTIONS} disabled={disabled} testIdPrefix="similar-slope" onSelect={(slope) => onChange({ slope })} />
-          <SegRow
-            label="60선 기울기"
-            value={filters.slope60 ? "same" : "off"}
-            options={SLOPE_OPTIONS}
-            disabled={disabled}
-            testIdPrefix="similar-slope60"
-            onSelect={(next) => onChange({ slope60: next === "same" })}
-          />
-          <SegRow
-            label="끝 봉 위치"
-            value={filters.barPosition ? "same" : "off"}
-            options={MATCH_TOGGLE_OPTIONS}
-            disabled={disabled}
-            testIdPrefix="similar-barpos"
-            onSelect={(next) => onChange({ barPosition: next === "same" })}
-          />
-          <SegRow label="봉 방향" value={filters.dir} options={DIR_OPTIONS} disabled={disabled} testIdPrefix="similar-dir" onSelect={(dir) => onChange({ dir })} />
-          <SegRow label="기간" value={filters.period} options={PERIOD_OPTIONS} disabled={disabled} testIdPrefix="similar-period" onSelect={(period) => onChange({ period })} />
-          <SegRow label="범위" value={filters.scope} options={SCOPE_OPTIONS} disabled={disabled} testIdPrefix="similar-scope" onSelect={(scope) => onChange({ scope })} />
-        </div>
+        <Popover
+          solid
+          anchor={detailTriggerRef}
+          isInside={(target) => detailTriggerRef.current?.contains(target) === true}
+          placement="bottom"
+          onClose={() => setOpen(false)}
+          className="sim-detail-pop"
+          data-testid="similar-detail-panel"
+          role="dialog"
+          aria-label="상세 조건"
+        >
+          <PopoverFrame head={{ title: "상세 조건", onClose: () => setOpen(false) }}>
+            <div className="sim-detail-panel">
+              <SegRow label="거래량" value={filters.vol} options={VOL_OPTIONS} disabled={disabled} testIdPrefix="similar-vol" onSelect={(vol) => onChange({ vol })} />
+              <SegRow label="20선 기울기" value={filters.slope} options={SLOPE_OPTIONS} disabled={disabled} testIdPrefix="similar-slope" onSelect={(slope) => onChange({ slope })} />
+              <SegRow
+                label="60선 기울기"
+                value={filters.slope60 ? "same" : "off"}
+                options={SLOPE_OPTIONS}
+                disabled={disabled}
+                testIdPrefix="similar-slope60"
+                onSelect={(next) => onChange({ slope60: next === "same" })}
+              />
+              <SegRow
+                label="끝 봉 위치"
+                value={filters.barPosition ? "same" : "off"}
+                options={MATCH_TOGGLE_OPTIONS}
+                disabled={disabled}
+                testIdPrefix="similar-barpos"
+                onSelect={(next) => onChange({ barPosition: next === "same" })}
+              />
+              <SegRow label="봉 방향" value={filters.dir} options={DIR_OPTIONS} disabled={disabled} testIdPrefix="similar-dir" onSelect={(dir) => onChange({ dir })} />
+              <SegRow label="기간" value={filters.period} options={PERIOD_OPTIONS} disabled={disabled} testIdPrefix="similar-period" onSelect={(period) => onChange({ period })} />
+              <SegRow label="범위" value={filters.scope} options={SCOPE_OPTIONS} disabled={disabled} testIdPrefix="similar-scope" onSelect={(scope) => onChange({ scope })} />
+            </div>
+          </PopoverFrame>
+        </Popover>
       )}
     </div>
   );
