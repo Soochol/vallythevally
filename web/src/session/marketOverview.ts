@@ -12,7 +12,6 @@ import type { MarketOverviewProCard } from "../api/generated/MarketOverviewProCa
 import type { MarketOverviewScope } from "../api/generated/MarketOverviewScope";
 import type { MarketOverviewSectorsCard } from "../api/generated/MarketOverviewSectorsCard";
 import type { MarketOverviewStreaksCard } from "../api/generated/MarketOverviewStreaksCard";
-import type { MarketOverviewThemesCard } from "../api/generated/MarketOverviewThemesCard";
 import type { MarketOverviewTurnoverCard } from "../api/generated/MarketOverviewTurnoverCard";
 import type { RankingInvestor } from "../api/generated/RankingInvestor";
 import { serverMarketClosedNow } from "../stores/marketClosed";
@@ -96,9 +95,6 @@ export const marketDerivedQuery = (scope: MarketOverviewScope) =>
     placeholderData: (previous) => (previous !== undefined && previous.scope === scope ? previous : undefined),
   });
 
-export const marketThemesQuery = () =>
-  queryOptions({ queryKey: ["market-overview", "themes"], queryFn: ({ signal }) => getCard<MarketOverviewThemesCard>("/api/market-overview/themes", signal), ...refreshing });
-
 export const marketProQuery = (scope: MarketOverviewScope) =>
   queryOptions({
     queryKey: ["market-overview", "pro", scope],
@@ -129,7 +125,6 @@ export const useMarketTurnover = (market: Market, period: MarketOverviewPeriod, 
 export const useMarketCredit = (market: Market, period: MarketOverviewPeriod, { enabled }: Gate) => useQuery({ ...marketCreditQuery(market, period), enabled });
 export const useMarketStreaks = (market: Market, { enabled }: Gate) => useQuery({ ...marketStreaksQuery(market), enabled });
 export const useMarketDerived = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketDerivedQuery(scope), enabled });
-export const useMarketThemes = ({ enabled }: Gate) => useQuery({ ...marketThemesQuery(), enabled });
 export const useMarketNetLeaders = (investor: RankingInvestor, { enabled }: Gate) => useQuery({ ...marketNetLeadersQuery(investor), enabled });
 export const useMarketFeatured = ({ enabled }: Gate) => useQuery({ ...marketFeaturedQuery(), enabled });
 export const useMarketPro = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketProQuery(scope), enabled });

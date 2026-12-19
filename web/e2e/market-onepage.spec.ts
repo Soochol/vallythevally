@@ -7,8 +7,8 @@ const GAP_PX = 32;
 const TITLE_PX = 20;
 const MAX_RATIO = 4.3;
 
-const SECTION_IDS = ["top", "leaders", "turnoverCredit", "sectors", "themes", "breadth", "featured", "disclosures"] as const;
-const SECTION_TITLES = ["순매수 상위 종목", "거래대금 · 신용융자", "업종 · 테마", "장중 테마", "등락 분포", "특징 종목", "주요 공시"];
+const SECTION_IDS = ["top", "leaders", "turnoverCredit", "sectors", "breadth", "featured", "disclosures"] as const;
+const SECTION_TITLES = ["순매수 상위 종목", "거래대금 · 신용융자", "업종 · 테마", "등락 분포", "특징 종목", "주요 공시"];
 
 const evidence = (name: string, value: unknown) => console.log(`[evidence] ${name} ${JSON.stringify(value)}`);
 
@@ -21,7 +21,7 @@ async function loaded(page: Page) {
   await expect(top(page).locator("button.mk-icard").first()).toBeVisible();
   await section(page, "leaders").scrollIntoViewIfNeeded();
   await expect(section(page, "leaders").locator(".mk-rank-row").first()).toBeVisible();
-  await expect(section(page, "themes").locator(".mk-rank-row").first()).toBeVisible();
+  await expect(page.locator("#mk-section-themes")).toHaveCount(0);
   await section(page, "featured").scrollIntoViewIfNeeded();
   await expect(section(page, "featured").locator(".mk-rank-row").first()).toBeVisible();
   await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeVisible();
@@ -279,7 +279,7 @@ test.describe("1440×900 한 장 구성", () => {
     expect(paths()).toContain("/api/market-overview/featured");
   });
 
-  test("업종·테마: 업종 지도와 순환 지도는 같은 너비이고, 업종 순위 표는 위·아래 5개 뒤 펼치면 전부 보인다. 장중 테마 줄을 누르면 순환 지도에서 그 테마가 골라진다", async ({ page }) => {
+  test("업종·테마: 업종 지도와 순환 지도는 같은 너비이고, 업종 순위 표는 위·아래 5개 뒤 펼치면 전부 보이며 업종을 누르면 순환 지도에서 궤적이 켜진다", async ({ page }) => {
     await loaded(page);
     const [sectorBox, rrgBox] = [(await card(page, "업종 지도").boundingBox())!, (await card(page, "순환 지도").boundingBox())!];
     evidence("업종 지도 / 순환 지도 너비", { sector: sectorBox.width, rrg: rrgBox.width, rrgSvgHeight: (await card(page, "순환 지도").locator(".mk-rrg-svg").boundingBox())!.height, mapHeight: (await card(page, "업종 지도").locator(".mk-map").first().boundingBox())!.height });
@@ -298,23 +298,16 @@ test.describe("1440×900 한 장 구성", () => {
     await expect(kospi.locator("tbody tr")).toHaveCount(14);
     evidence("업종 표 줄 수(펼침)", await kospi.locator("tbody tr").count());
 
-    const themes = section(page, "themes");
-    const rows = themes.locator(".mk-rank-row");
-    evidence("장중 테마 줄 수", await rows.count());
-    const columnLefts = await rows.evaluateAll((nodes) => [...new Set(nodes.map((node) => Math.round(node.getBoundingClientRect().left)))]);
-    expect(columnLefts.length).toBe(4);
+    await expect(page.locator("#mk-section-themes")).toHaveCount(0);
     const rrg = card(page, "순환 지도");
     await kospi.getByRole("button", { name: "금융업", exact: true }).click();
     await expect(page).toHaveURL(/rrg=sectors/);
     await expect(rrg.getByRole("button", { name: "업종", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(rrg.locator(".mk-rrg-readout-head strong")).toHaveText("금융업");
-    const target = rows.first();
-    const name = await target.locator(".mk-rank-name b").innerText();
-    await target.click();
-    await expect(rrg.getByRole("button", { name: "테마", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(rrg.locator(".mk-rrg-readout-head strong")).toHaveText(name);
-    await expect(target).toHaveAttribute("aria-pressed", "true");
-    evidence("고른 테마", name);
+    await expect(rrg.locator(".mk-rrg-series")).toHaveCount(1);
+    const row = rrg.locator('.mk-rrg-row[data-selected="true"]');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("금융업");
+    await expect(row).toHaveAttribute("aria-pressed", "true");
   });
 
   test("특징 종목은 네 카드이고 종목 수와 다섯 종목을 보인다. 공시는 알약 개수와 두 열 목록이다. 머리 줄에는 세션 이름과 갱신 주기가 없다", async ({ page }) => {

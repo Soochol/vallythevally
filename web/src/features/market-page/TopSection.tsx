@@ -1,5 +1,5 @@
 import type { Ref } from "react";
-import { MARKET_SECTIONS } from "./marketSections";
+import { sectionOf } from "./marketSections";
 import { FlowChartPanel, type FlowPicker } from "./FlowChartPanel";
 import { IndexCards } from "./IndexCards";
 import { InstitutionRail } from "./InstitutionRail";
@@ -9,7 +9,7 @@ import type { FlowPeriod, FlowUnit } from "./flowPeriod";
 import type { TopSelectionControls } from "./topSelection";
 import { useFlowFigures } from "./useFlowFigures";
 
-const TOP = MARKET_SECTIONS[0];
+const TOP = sectionOf("top");
 
 export function TopSection({ selection, period, unit, picker, cardsRef, enabled }: { selection: TopSelectionControls; period: FlowPeriod; unit: FlowUnit; picker: FlowPicker; cardsRef: Ref<HTMLDivElement>; enabled: boolean }) {
   const figures = useFlowFigures(selection.market, period, enabled);

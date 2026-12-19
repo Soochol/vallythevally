@@ -50,12 +50,38 @@ test.describe("1440×900 격자", () => {
     });
   });
 
-  test("거래대금 막대는 오늘만 강조색이고 평균선 문구가 보인다", async ({ page }) => {
+  test("거래대금 막대는 오늘만 강조색이고 평균 문구는 두 시장 모두 위 띠에 있어 그래프와 막대를 가리지 않는다", async ({ page }) => {
     await page.goto("/market");
-    const turnover = (await revealCard(page, "거래대금 추이")).getByRole("region", { name: "코스피", exact: true });
-    await expect(turnover.getByText(/20일 평균/)).toBeVisible();
-    await expect(turnover.locator('li[data-today="true"]')).toHaveCount(1);
-    const fills = await turnover.locator(".mk-turnover i").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
+    const turnoverCard = await revealCard(page, "거래대금 추이");
+    for (const market of ["코스피", "코스닥"] as const) {
+      const column = turnoverCard.getByRole("region", { name: market, exact: true });
+      const strip = column.locator(".mk-turnover-strip");
+      const legend = strip.locator(".mk-turnover-legend");
+      await expect(strip).toContainText("최대");
+      await expect(legend).toContainText(/20일 평균/);
+      await expect(legend.locator("i")).toHaveCount(1);
+      const plot = column.locator(".mk-turnover-plot");
+      await expect(plot.locator(".mk-turnover-average")).toHaveCount(1);
+      await expect(plot.locator(".mk-turnover-average")).toHaveText("");
+
+      const legendBox = (await legend.boundingBox())!;
+      const plotBox = (await plot.boundingBox())!;
+      expect(legendBox.y + legendBox.height, market).toBeLessThanOrEqual(plotBox.y + 0.5);
+
+      const barOverlaps = await column.locator(".mk-turnover i").evaluateAll(
+        (nodes, rect) =>
+          nodes.filter((node) => {
+            const box = node.getBoundingClientRect();
+            return box.left < rect.right && box.right > rect.left && box.top < rect.bottom && box.bottom > rect.top;
+          }).length,
+        { left: legendBox.x, right: legendBox.x + legendBox.width, top: legendBox.y, bottom: legendBox.y + legendBox.height },
+      );
+      expect(barOverlaps, market).toBe(0);
+    }
+
+    const kospi = turnoverCard.getByRole("region", { name: "코스피", exact: true });
+    await expect(kospi.locator('li[data-today="true"]')).toHaveCount(1);
+    const fills = await kospi.locator(".mk-turnover i").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
     const [accent, ...parsed] = await rgba(page, [await cssVar(page, "--accent"), ...fills]);
     expect(parsed.filter((color) => color.join() === accent!.join())).toHaveLength(1);
     expect(fills.at(-1)).not.toBe(fills[0]);

@@ -35,7 +35,13 @@ function MarketTurnover({ market, period, unit, enabled }: { market: Market; per
               const withYear = days.length > 0 && crossesYear(days[0]!.date, days.at(-1)!.date);
               return (
                 <div className="mk-turnover-chart">
-                  <span className="mk-turnover-max">최대 {formatEok(Math.round(largest))}</span>
+                  <div className="mk-turnover-strip">
+                    <span className="mk-turnover-max">최대 {formatEok(Math.round(largest))}</span>
+                    <span className="mk-turnover-legend">
+                      <i aria-hidden="true" />
+                      <span>{PERIOD_LABEL[card.period]} 평균 {formatEok(Math.round(average))}</span>
+                    </span>
+                  </div>
                   <div className="mk-turnover-plot">
                     <ol className="mk-turnover" aria-label={TURNOVER_LIST_LABEL[unit]}>
                       {bars.map((bar, index) => {
@@ -49,9 +55,7 @@ function MarketTurnover({ market, period, unit, enabled }: { market: Market; per
                         );
                       })}
                     </ol>
-                    <span className="mk-turnover-average" style={{ bottom: `${(average / largest) * 100}%` }}>
-                      <span>{PERIOD_LABEL[card.period]} 평균 {formatEok(Math.round(average))}</span>
-                    </span>
+                    <span className="mk-turnover-average" style={{ bottom: `${(average / largest) * 100}%` }} aria-hidden="true" />
                   </div>
                   {days.length > 0 && (
                     <div className="mk-turnover-dates" aria-hidden="true">

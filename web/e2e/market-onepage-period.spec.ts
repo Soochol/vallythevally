@@ -5,10 +5,52 @@ const flowPanel = (page: import("@playwright/test").Page) => card(page, "누적 
 const periodOf = (page: import("@playwright/test").Page) => flowPanel(page).getByRole("group", { name: "기간" });
 const unitOf = (page: import("@playwright/test").Page) => flowPanel(page).getByRole("group", { name: "단위" });
 
+test("단위 조각은 기간 조각보다 왼쪽에 고정되고 7개 기간을 차례로 눌러도 기간 조각 첫 버튼의 x 위치가 바뀌지 않는다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/market");
+  const controls = flowPanel(page).locator(".mk-card-controls");
+  await expect(controls).toBeVisible();
+  const groupOrder = await controls.locator('[role="group"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+  expect(groupOrder).toEqual(["단위", "기간"]);
+
+  const periods = [
+    { label: "오늘", pressedUnit: "일", enabledUnits: ["일"] },
+    { label: "20일", pressedUnit: "일", enabledUnits: ["일"] },
+    { label: "60일", pressedUnit: "일", enabledUnits: ["일", "주"] },
+    { label: "120일", pressedUnit: "일", enabledUnits: ["일", "주"] },
+    { label: "1년", pressedUnit: "일", enabledUnits: ["일", "주", "월"] },
+    { label: "3년", pressedUnit: "주", enabledUnits: ["주", "월"] },
+    { label: "5년", pressedUnit: "주", enabledUnits: ["주", "월"] },
+  ] as const;
+
+  const firstPeriodBtn = periodOf(page).getByRole("button", { name: "오늘", exact: true });
+  const xs: number[] = [];
+
+  for (const step of periods) {
+    await periodOf(page).getByRole("button", { name: step.label, exact: true }).click();
+    await expect(unitOf(page)).toBeVisible();
+    await expect(unitOf(page).getByRole("button", { name: step.pressedUnit, exact: true })).toHaveAttribute("aria-pressed", "true");
+    for (const unitLabel of ["일", "주", "월"] as const) {
+      const btn = unitOf(page).getByRole("button", { name: unitLabel, exact: true });
+      if ((step.enabledUnits as readonly string[]).includes(unitLabel)) await expect(btn).toBeEnabled();
+      else await expect(btn).toBeDisabled();
+    }
+    const unitBox = (await unitOf(page).boundingBox())!;
+    const periodBox = (await periodOf(page).boundingBox())!;
+    expect(unitBox.x + unitBox.width).toBeLessThanOrEqual(periodBox.x);
+    xs.push((await firstPeriodBtn.boundingBox())!.x);
+  }
+
+  expect(new Set(xs).size, `period first button x values: ${JSON.stringify(xs)}`).toBe(1);
+});
+
 test("기간을 60일로 바꾸면 두 시장의 누적선·거래대금·신용융자를 다시 받고 주 단위가 거래대금에 적용되며 새로고침해도 남는다", async ({ page, scenario }) => {
   await page.goto("/market");
   await expect(periodOf(page).getByRole("button", { name: "오늘" })).toHaveAttribute("aria-pressed", "true");
-  await expect(unitOf(page)).toHaveCount(0);
+  await expect(unitOf(page)).toBeVisible();
+  await expect(unitOf(page).getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(unitOf(page).getByRole("button", { name: "주", exact: true })).toBeDisabled();
+  await expect(unitOf(page).getByRole("button", { name: "월", exact: true })).toBeDisabled();
 
   await periodOf(page).getByRole("button", { name: "60일", exact: true }).click();
   await expect(page).toHaveURL(/period=60/);

@@ -1,20 +1,58 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MarketSection } from "./MarketSection";
-import { MARKET_SECTIONS } from "./marketSections";
+import { sectionOf } from "./marketSections";
 import type { RrgMode } from "./marketUrlState";
 import { RrgQuadrantCard, type RrgPinRequest } from "./RrgQuadrantCard";
 import { SectorCard } from "./SectorCard";
 import { SectorRankTable } from "./SectorRankTable";
+import { scrollBehavior } from "./useMarketScroll";
 
-const SECTION = MARKET_SECTIONS[3];
+const SECTION = sectionOf("sectors");
 
-export function SectorsSection({ rrgMode, onRrgModeChange, rrgPin, onPickSector, enabled }: { rrgMode: RrgMode; onRrgModeChange: (next: RrgMode) => void; rrgPin: RrgPinRequest | null; onPickSector: (code: string) => void; enabled: boolean }) {
+export function SectorsSection({
+  rrgMode,
+  onRrgModeChange,
+  enabled,
+}: {
+  rrgMode: RrgMode;
+  onRrgModeChange: (next: RrgMode) => void;
+  enabled: boolean;
+}) {
+  const [sectorPin, setSectorPin] = useState<RrgPinRequest | null>(null);
+  const rrgScrollPending = useRef(false);
+
+  const pickSector = useCallback(
+    (code: string) => {
+      onRrgModeChange("sectors");
+      rrgScrollPending.current = true;
+      setSectorPin((current) => ({ code, seq: (current?.seq ?? 0) + 1 }));
+    },
+    [onRrgModeChange],
+  );
+
+  const handleModeChange = useCallback(
+    (next: RrgMode) => {
+      if (next !== "sectors") setSectorPin(null);
+      onRrgModeChange(next);
+    },
+    [onRrgModeChange],
+  );
+
+  useEffect(() => {
+    if (!rrgScrollPending.current) return;
+    const target = document.querySelector<HTMLElement>('[data-card="rrg"]');
+    if (target === null) return;
+    rrgScrollPending.current = false;
+    target.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+  }, [sectorPin]);
+
   return (
     <MarketSection section={SECTION}>
       <div className="mk-pair">
-        <SectorCard onPick={onPickSector} enabled={enabled} />
-        <RrgQuadrantCard mode={rrgMode} onModeChange={onRrgModeChange} externalPin={rrgPin} enabled={enabled} />
+        <SectorCard onPick={pickSector} enabled={enabled} />
+        <RrgQuadrantCard mode={rrgMode} onModeChange={handleModeChange} externalPin={sectorPin} enabled={enabled} />
       </div>
-      <SectorRankTable onPick={onPickSector} enabled={enabled} />
+      <SectorRankTable onPick={pickSector} enabled={enabled} />
     </MarketSection>
   );
 }

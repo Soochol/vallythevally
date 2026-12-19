@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef } from "react";
 import { useSearchParams } from "react-router";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
@@ -19,13 +19,11 @@ import { DisclosuresSection } from "./DisclosuresSection";
 import { FeaturedSection } from "./FeaturedSection";
 import { LeadersSection } from "./LeadersSection";
 import { MarketBar } from "./MarketBar";
-import { type RrgPinRequest } from "./RrgQuadrantCard";
 import { SectorsSection } from "./SectorsSection";
-import { ThemesSection } from "./ThemesSection";
 import { TopSection } from "./TopSection";
 import { TurnoverCreditSection } from "./TurnoverCreditSection";
 import { formatSnapshotDayLabel } from "./derivedFormat";
-import { applyMarketUrlPatch, parseMarketUrlState, type MarketUrlPatch, type RrgMode } from "./marketUrlState";
+import { applyMarketUrlPatch, parseMarketUrlState, type MarketUrlPatch } from "./marketUrlState";
 import { scrollBehavior, scrollToView, useInitialScroll, useScrollSpy } from "./useMarketScroll";
 import { useTopSelection } from "./topSelection";
 import type { MarketView } from "./marketSections";
@@ -163,8 +161,6 @@ export function MarketPage() {
   const indexEnabled = connected && indexOn;
   const { view, initialMarket, period, unit, rrg } = parseMarketUrlState(params);
   const selection = useTopSelection(initialMarket);
-  const [rrgPin, setRrgPin] = useState<RrgPinRequest | null>(null);
-  const rrgScrollPending = useRef(false);
   const barRef = useRef<HTMLDivElement>(null);
   const cardsRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -175,25 +171,6 @@ export function MarketPage() {
     },
     [setParams],
   );
-
-  const pinRrg = useCallback(
-    (code: string, mode: RrgMode) => {
-      change({ rrg: mode });
-      rrgScrollPending.current = true;
-      setRrgPin((current) => ({ code, mode, seq: (current?.seq ?? 0) + 1 }));
-    },
-    [change],
-  );
-  const pickSector = useCallback((code: string) => pinRrg(code, "sectors"), [pinRrg]);
-  const pickTheme = useCallback((code: string) => pinRrg(code, "themes"), [pinRrg]);
-
-  useEffect(() => {
-    if (!rrgScrollPending.current) return;
-    const target = document.querySelector<HTMLElement>('[data-card="rrg"]');
-    if (target === null) return;
-    rrgScrollPending.current = false;
-    target.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
-  }, [rrgPin]);
 
   const spy = useScrollSpy(barRef, cardsRef, connected);
   useInitialScroll(view, connected, contentRef);
@@ -232,8 +209,7 @@ export function MarketPage() {
             />
             <LeadersSection enabled={connected} />
             <TurnoverCreditSection period={period} unit={unit} enabled={connected} />
-            <SectorsSection rrgMode={rrg} onRrgModeChange={(next) => change({ rrg: next })} rrgPin={rrgPin} onPickSector={pickSector} enabled={connected} />
-            <ThemesSection selectedCode={rrg === "themes" && rrgPin?.mode === "themes" ? rrgPin.code : null} onPick={pickTheme} enabled={connected} />
+            <SectorsSection rrgMode={rrg} onRrgModeChange={(next) => change({ rrg: next })} enabled={connected} />
             <BreadthSection enabled={connected} />
             <FeaturedSection enabled={connected} />
             <DisclosuresSection enabled={connected} />

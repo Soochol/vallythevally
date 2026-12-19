@@ -29,22 +29,38 @@ export const rrgQuadrantLabel = (quadrant: MarketOverviewRrgQuadrant): string =>
 
 export const formatRrgIndex = (value: number): string => twoDecimals.format(value);
 
-export function computeRrgBounds(seriesList: readonly MarketOverviewRrgSeries[], minHalfSpan = 1.5): RrgBounds {
-  let maxDx = minHalfSpan;
-  let maxDy = minHalfSpan;
-  for (const series of seriesList) {
-    for (const point of series.points) {
-      if (Number.isFinite(point.rsRatio)) maxDx = Math.max(maxDx, Math.abs(point.rsRatio - 100));
-      if (Number.isFinite(point.rsMomentum)) maxDy = Math.max(maxDy, Math.abs(point.rsMomentum - 100));
+export function computeRrgBounds(
+  visibleSeries: readonly MarketOverviewRrgSeries[],
+  trailSeries: readonly MarketOverviewRrgSeries[] = visibleSeries,
+  minPad = 0.25,
+  padRatio = 0.08,
+): RrgBounds {
+  let minX = 100;
+  let maxX = 100;
+  let minY = 100;
+  let maxY = 100;
+  const include = (point: MarketOverviewRrgPoint | undefined) => {
+    if (point === undefined) return;
+    if (Number.isFinite(point.rsRatio)) {
+      minX = Math.min(minX, point.rsRatio);
+      maxX = Math.max(maxX, point.rsRatio);
     }
+    if (Number.isFinite(point.rsMomentum)) {
+      minY = Math.min(minY, point.rsMomentum);
+      maxY = Math.max(maxY, point.rsMomentum);
+    }
+  };
+  for (const series of visibleSeries) include(series.points.at(-1));
+  for (const series of trailSeries) {
+    for (const point of series.points) include(point);
   }
-  const padX = maxDx * 1.18;
-  const padY = maxDy * 1.18;
+  const padX = Math.max(minPad, (maxX - minX) * padRatio);
+  const padY = Math.max(minPad, (maxY - minY) * padRatio);
   return {
-    minX: 100 - padX,
-    maxX: 100 + padX,
-    minY: 100 - padY,
-    maxY: 100 + padY,
+    minX: minX - padX,
+    maxX: maxX + padX,
+    minY: minY - padY,
+    maxY: maxY + padY,
   };
 }
 

@@ -1,18 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { canUseUnit, defaultUnitOf, turnoverBars, turnoverPeriodOf } from "./flowPeriod";
+import { canUseUnit, defaultUnitOf, FLOW_PERIODS, FLOW_UNITS, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 
 const day = (date: string, tradeValueEok: number) => ({ date, tradeValueEok });
 
 describe("flowPeriod", () => {
-  it("주 단위는 60일부터, 월 단위는 1년부터 고르고 3년부터는 일 단위가 없다", () => {
-    expect(canUseUnit("60", "week")).toBe(true);
-    expect(canUseUnit("20", "week")).toBe(false);
-    expect(canUseUnit("today", "week")).toBe(false);
-    expect(canUseUnit("120", "month")).toBe(false);
-    expect(canUseUnit("1y", "month")).toBe(true);
-    expect(canUseUnit("3y", "day")).toBe(false);
-    expect(defaultUnitOf("1y")).toBe("day");
-    expect(defaultUnitOf("5y")).toBe("week");
+  it("모든 7개 기간의 허용 단위와 기본 단위가 규칙과 같다", () => {
+    const expected: Record<FlowPeriod, readonly FlowUnit[]> = {
+      today: ["day"],
+      "20": ["day"],
+      "60": ["day", "week"],
+      "120": ["day", "week"],
+      "1y": ["day", "week", "month"],
+      "3y": ["week", "month"],
+      "5y": ["week", "month"],
+    };
+    for (const period of FLOW_PERIODS) {
+      const allowed = FLOW_UNITS.filter((unit) => canUseUnit(period, unit));
+      expect(allowed, period).toEqual(expected[period]);
+      expect(defaultUnitOf(period), period).toBe(expected[period][0]);
+    }
   });
 
   it("월 막대는 달마다 하루 평균이다", () => {

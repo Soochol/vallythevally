@@ -146,7 +146,7 @@ test("장전(08:00~09:00)에는 지수 카드·등락 종목·거래대금에 NX
   }
 });
 
-test("공개 서버에서도 순매수 상위·특징 종목과 장중 테마를 받아 그린다", async ({ page, scenario }) => {
+test("공개 서버에서도 순매수 상위·특징 종목을 받아 그리고 장중 테마 구획은 없다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   await page.goto("/market");
   await expect(section(page, "top").locator("button.mk-icard").first()).toBeVisible();
@@ -189,9 +189,10 @@ test("공개 서버에서도 순매수 상위·특징 종목과 장중 테마를
   await expect(featuredSection.getByTestId("feed-unavailable")).toHaveCount(0);
   await expect(featuredSection.getByRole("alert")).toHaveCount(0);
 
-  await expect(section(page, "themes").locator(".mk-rank-row").first()).toBeVisible();
+  await expect(page.locator("#mk-section-themes")).toHaveCount(0);
   await expect(main(page).getByRole("alert")).toHaveCount(0);
   const paths = scenario.requests.map((request) => new URL(request.url()).pathname);
+  expect(paths).not.toContain("/api/market-overview/themes");
   expect(paths).toContain("/api/market-overview/net-leaders");
   expect(paths).toContain("/api/market-overview/featured");
 });
@@ -209,7 +210,7 @@ test("공개 서버에서 순매수 상위·특징 종목이 not_prepared(404)�
 
   await page.goto("/market");
   await expect(section(page, "top").locator("button.mk-icard").first()).toBeVisible();
-  await expect(section(page, "themes").locator(".mk-rank-row").first()).toBeVisible();
+  await expect(page.locator("#mk-section-themes")).toHaveCount(0);
 
   for (const id of ["leaders", "featured"] as const) {
     const target = section(page, id);
