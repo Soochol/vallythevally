@@ -401,7 +401,7 @@ describe("createOrderCommands", () => {
     const blockedSink = makeSink();
     createOrderCommands(() => blockedCtx, blockedSink.sink, NEVER_LOCKED).place("buy", 70_000);
     expect(blockedSink.sink.place).not.toHaveBeenCalled();
-    expect(blockedSink.sink.say).toHaveBeenCalledWith({ tone: "error", text: "신용 불가 종목입니다", action: undefined });
+    expect(blockedSink.sink.say).toHaveBeenCalledWith({ tone: "error", text: "신용 불가 종목입니다", action: expect.objectContaining({ label: "현금 전환" }) });
 
     const okCtx = makeContext({
       funding: "credit",

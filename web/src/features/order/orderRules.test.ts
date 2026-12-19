@@ -3,7 +3,7 @@ import type { TradingCreditOrderable } from "../../api/generated/TradingCreditOr
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { PendingWrite } from "./pendingWrites";
-import { type BuyingPower, buyBlock, buyingPowerOf, buyPreview, buyQuantityForRatio, buyRatioLabel, capacityProblem, type DragSource, marginOf, maxBuyQuantity, modifyBuyProblem, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, orderSideLabel, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
+import { type BuyingPower, buyingPowerOf, buyQuantityForRatio, buyRatioLabel, type DragSource, modifyBuyProblem, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, orderSideLabel, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
 
 const order = (orderNo: string, side: "buy" | "sell", price: number, openQuantity: number, code = "005930", credit = false): TradingOpenOrder => ({
   orderNo, code, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "090000", originalOrderNo: null, venue: "krx", credit,
@@ -110,15 +110,6 @@ test("주문 수량은 칸의 수 그대로다", () => {
   expect(typedQuantity("abc")).toBe(0);
 });
 
-test("수량이 없거나 매도 가능 수량을 넘는 주문은 보내기 전에 막는다", () => {
-  const capacity = { sellableQuantity: 10, buying: null };
-  expect(capacityProblem("sell", 11, capacity)).toBe("매도 가능 수량(10)을 넘습니다");
-  expect(capacityProblem("sell", 10, capacity)).toBeNull();
-  expect(capacityProblem("buy", 1_000_000, capacity)).toBeNull();
-  expect(capacityProblem("buy", 0, capacity)).toBe("수량을 입력하세요");
-  expect(capacityProblem("sell", 1_000, { sellableQuantity: null, buying: null })).toBeNull();
-});
-
 const cashPower = (amount: number, cashAmount = amount, marginAmount: number | null = null): BuyingPower => ({
   funding: "cash",
   amount,
@@ -128,17 +119,7 @@ const cashPower = (amount: number, cashAmount = amount, marginAmount: number | n
   creditUnavailableReason: null,
 });
 
-const creditPower = (amount: number, eligible = true, reason: string | null = null): BuyingPower => ({
-  funding: "credit",
-  amount: eligible ? amount : 0,
-  marginAmount: null,
-  cashAmount: 0,
-  creditEligible: eligible,
-  creditUnavailableReason: eligible ? null : reason,
-});
-
 const cashNoMargin = cashPower(1_000_000);
-const cashWithMargin: BuyingPower = { ...cashPower(3_000_000, 1_000_000, 3_000_000), funding: "cash_margin" };
 
 test("매수 비율 수량은 비율 예산을 가격으로 나눠 이중 내림 없이 계산하고 라벨을 제공한다", () => {
   expect(RATIO_PRESETS.map((preset) => buyRatioLabel(preset.percent))).toEqual(["25%", "50%", "75%", "전량"]);
@@ -191,12 +172,6 @@ test("비율 매수 기준은 주문 구분이 정한다. 현금은 119주(미�
   expect(orderQuantityForPrice("buy", 72_000, 10, cashMargin, 100)).toBe(298);
   expect(resolveQuantityDisplay({ input: "10", buyRatio: 100, buying: cash, referencePrice: 72_000, hoveredPrice: null }).text).toBe("119");
   expect(resolveQuantityDisplay({ input: "10", buyRatio: 100, buying: cashMargin, referencePrice: 72_000, hoveredPrice: null }).text).toBe("298");
-  expect(buyBlock(72_000, 119, cash)).toBeNull();
-  expect(buyBlock(72_000, 200, cash)).toEqual({ text: "현금 한도 8,596,000원을 넘습니다 · 최대 119", maxQuantity: 119, cashMarginFits: true });
-  expect(buyBlock(72_000, 299, cash)).toEqual({ text: "현금 한도 8,596,000원을 넘습니다 · 최대 119", maxQuantity: 119, cashMarginFits: false });
-  expect(buyBlock(72_000, 200, cashMargin)).toBeNull();
-  expect(buyPreview(72_000, 200, cashMargin)).toBe("margin");
-  expect(buyBlock(72_000, 299, cashMargin)).toEqual({ text: "현금+미수 한도 21,495,000원을 넘습니다 · 최대 298", maxQuantity: 298, cashMarginFits: false });
 });
 
 test("미수를 쓸 수 없으면 현금+미수 한도는 현금 한도와 같고 현금 한도 초과에 바꾸기를 권하지 않는다", () => {
@@ -221,9 +196,6 @@ test("미수를 쓸 수 없으면 현금+미수 한도는 현금 한도와 같�
   const cashMargin = buyingPowerOf("cash_margin", blocked, { kind: "loading" })!;
   expect(cash.marginAmount).toBeNull();
   expect(cashMargin).toMatchObject({ amount: 8_596_000, marginAmount: null });
-  expect(buyBlock(72_000, 200, cash)?.cashMarginFits).toBe(false);
-  expect(buyBlock(72_000, 200, cashMargin)).toEqual({ text: "현금+미수 한도 8,596,000원을 넘습니다 · 최대 119", maxQuantity: 119, cashMarginFits: false });
-  expect(marginOf(8_000_000, cashMargin)).toBe(0);
 });
 
 test("수량 표시 해석은 고정 입력·현재가 기준 매수 비율·호버 호가 우선·0주·정보 부재 폴백을 구분해 반환한다", () => {
@@ -268,46 +240,6 @@ test("수량 표시 해석은 고정 입력·현재가 기준 매수 비율·호
   expect(resolveQuantityDisplay({ input: "15", buyRatio: 50, buying: null, referencePrice: 70_000, hoveredPrice: 70_100 })).toEqual({ kind: "fixed", text: "15" });
   expect(resolveQuantityDisplay({ input: "15", buyRatio: 50, buying: power, referencePrice: null, hoveredPrice: null })).toEqual({ kind: "fixed", text: "15" });
   expect(resolveQuantityDisplay({ input: "15", buyRatio: 50, buying: power, referencePrice: 0, hoveredPrice: null })).toEqual({ kind: "fixed", text: "15" });
-});
-
-test("현금 한도를 넘는 매수는 최대 수량을 알려 주고 한도 안이면 통과시킨다", () => {
-  expect(buyBlock(71_000, 14, cashNoMargin)).toBeNull();
-  expect(buyBlock(71_000, 15, cashNoMargin)).toEqual({ text: "현금 한도 1,000,000원을 넘습니다 · 최대 14", maxQuantity: 14, cashMarginFits: false });
-  expect(maxBuyQuantity(71_000, 1_000_000)).toBe(14);
-});
-
-test("현금이 가격보다 작으면 살 수 있는 수량이 없다", () => {
-  const poor = cashPower(50_000);
-  expect(buyBlock(71_000, 1, poor)).toEqual({ text: "현금 한도 50,000원을 넘습니다 · 살 수 있는 수량이 없습니다", maxQuantity: 0, cashMarginFits: false });
-  expect(buyBlock(71_000, 1, cashPower(0))?.maxQuantity).toBe(0);
-});
-
-test("현금+미수는 미수 없는 금액을 넘어도 한도 안이면 미수 미리보기로 통과시키고 한도를 넘으면 막는다", () => {
-  expect(buyBlock(71_000, 20, cashWithMargin)).toBeNull();
-  expect(buyPreview(71_000, 20, cashWithMargin)).toBe("margin");
-  expect(marginOf(71_000 * 20, cashWithMargin)).toBe(420_000);
-  expect(buyPreview(71_000, 14, cashWithMargin)).toBeNull();
-  expect(buyBlock(71_000, 43, cashWithMargin)).toEqual({ text: "현금+미수 한도 3,000,000원을 넘습니다 · 최대 42", maxQuantity: 42, cashMarginFits: false });
-});
-
-test("신용 한도는 신용 불가 종목·사용 불가 사유를 막고 신용 가능 종목은 미수 경고를 내지 않는다", () => {
-  const ok = creditPower(2_000_000, true);
-  expect(buyBlock(71_000, 28, ok)).toBeNull();
-  expect(buyPreview(71_000, 28, ok)).toBeNull();
-  expect(marginOf(2_000_000, ok)).toBe(0);
-  expect(buyBlock(71_000, 29, ok)).toEqual({ text: "신용 한도 2,000,000원을 넘습니다 · 최대 28", maxQuantity: 28, cashMarginFits: false });
-
-  const ineligible = creditPower(0, false, "증거금 100% 종목은 신용 불가");
-  expect(buyPreview(71_000, 1, ineligible)).toBe("over");
-  expect(buyBlock(71_000, 1, ineligible)).toEqual({ text: "증거금 100% 종목은 신용 불가", maxQuantity: 0, cashMarginFits: false });
-});
-
-test("한도를 모르거나 수량이 없으면 미리보기도 막음도 없다", () => {
-  expect(buyPreview(71_000, 1_000, null)).toBeNull();
-  expect(buyBlock(71_000, 1_000, null)).toBeNull();
-  expect(buyPreview(71_000, 0, cashNoMargin)).toBeNull();
-  expect(marginOf(9_999_999, cashNoMargin)).toBe(0);
-  expect(marginOf(9_999_999, cashWithMargin)).toBe(8_999_999);
 });
 
 test("매수 정정은 가격을 올려 늘어난 금액만 한도로 검사한다", () => {

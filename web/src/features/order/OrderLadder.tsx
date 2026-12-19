@@ -15,7 +15,8 @@ import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpected
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "./ExpectedHeaderBar";
 import { ReplayHeadTime, type ReplayHeadTimeView } from "../market-window/ReplayHead";
-import { type BuyingPower, buyPreview, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText } from "./orderRules";
+import { checkOrder, previewTone as previewToneOf } from "./orderCheck";
+import { type BuyingPower, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText } from "./orderRules";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { PENDING_CHIP_TEXT, PENDING_TEXT, REPLAY_LOCKED_TEXT, REPLAY_ORDER_TITLE } from "./statusText";
 import { LADDER_ROW_HEIGHT_PX } from "./priceRange";
@@ -253,7 +254,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   const buyRatioZero = side === "buy" && buyRatio !== null && buying !== null && cellQuantity === 0;
   const showsPreview = hovered && canEdit && group === undefined && (cellQuantity > 0 || buyRatioZero);
   const previewTone = showsPreview && side === "buy"
-    ? (buyRatioZero ? "over" : buyPreview(price, cellQuantity, buying))
+    ? (buyRatioZero ? "over" : previewToneOf(checkOrder({ side, orderType: "limit", price, quantity: cellQuantity }, { buying, sellable: null, nxtNotTraded: false })))
     : null;
   return (
     <div

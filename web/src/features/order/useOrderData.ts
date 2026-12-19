@@ -22,7 +22,8 @@ import { detailOf, noticesOf } from "./orderLive";
 import { accountQueryKey, balanceQueryKey, commandsQueryKey, creditOrderableAccountQueryKey, executionsQueryKey, openOrdersQueryKey, orderableAccountQueryKey } from "./orderQueryKeys";
 import { guardOrderRead, ORDER_POLL_MS as POLL_MS, orderExecutionsQuery } from "./orderExecutionsQuery";
 import { isRetryingRateLimit, ORDER_READ_RETRY, refreshAfterQuiet, refreshOrderQueries } from "./orderRefresh";
-import { holdingOf, holdingsForFunding } from "./holdingSummary";
+import { holdingOf, holdingsForFunding, sellOrderQuantity } from "./holdingSummary";
+import { sellableQuantity } from "./orderCheck";
 import type { AccountBalanceState } from "./useAccountBalance";
 import { useAccountUpdates } from "../../orders/useAccountUpdates";
 import { useLiveGate } from "../workspace/windowVisibility";
@@ -107,9 +108,9 @@ const NONE: readonly never[] = [];
 const CREDIT_UNSUPPORTED_TEXT = "이 계좌는 신용 주문을 지원하지 않습니다";
 const NOT_CREDIT_ACCOUNT_TEXT = "신용계좌가 아니어서 신용으로 주문할 수 없습니다";
 
-function sellableQuantityOf(balance: TradingBalance | null, code: string, funding: OrderFunding): number | null {
+function sellableQuantityOf(balance: TradingBalance | null, code: string, funding: OrderFunding, sellOrdered: number): number | null {
   if (balance === null) return null;
-  return holdingOf(holdingsForFunding(balance, funding), code)?.sellableQuantity ?? 0;
+  return sellableQuantity(holdingOf(holdingsForFunding(balance, funding), code), sellOrdered);
 }
 
 export function useOrderData(
@@ -174,16 +175,17 @@ export function useOrderData(
     if (creditBuyable.data !== undefined) return { kind: "ready", data: creditBuyable.data };
     return { kind: "loading" };
   }, [creditSupported, creditBuyable.isError, creditBuyable.error, creditBuyable.data]);
-  const capacity = useMemo<Capacity>(() => {
-    const cashBuying = buyingPowerOf(funding === "credit" ? "cash_margin" : funding, buyable.data ?? null, credit);
-    const creditBuying = buyingPowerOf("credit", buyable.data ?? null, credit);
-    return {
-      sellableQuantity: sellableQuantityOf(balance, code, funding),
-      buying: funding === "credit" ? creditBuying : cashBuying,
-      cashBuying,
-      creditBuying,
-    };
-  }, [balance, buyable.data, code, credit, funding]);
+  const buyingPowers = useMemo(() => ({
+    cash: buyingPowerOf(funding === "credit" ? "cash_margin" : funding, buyable.data ?? null, credit),
+    credit: buyingPowerOf("credit", buyable.data ?? null, credit),
+  }), [buyable.data, credit, funding]);
+  const sellable = sellableQuantityOf(balance, code, funding, sellOrderQuantity(groups, writes, code, fetchedAt, funding === "credit"));
+  const capacity = useMemo<Capacity>(() => ({
+    sellableQuantity: sellable,
+    buying: funding === "credit" ? buyingPowers.credit : buyingPowers.cash,
+    cashBuying: buyingPowers.cash,
+    creditBuying: buyingPowers.credit,
+  }), [buyingPowers, funding, sellable]);
 
   const problem: OrderDataProblem | null = (() => {
     if (!open) return null;

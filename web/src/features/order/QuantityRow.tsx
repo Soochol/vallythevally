@@ -2,7 +2,8 @@ import { type ChangeEvent, type FocusEvent, type KeyboardEvent, memo, type Mouse
 import { formatPrice } from "../../lib/format";
 import { createValueStore, useStoreValue, type ValueStore } from "../../lib/valueStore";
 import { FUNDING_LABEL } from "../../orders/order/funds";
-import { type BuyingPower, buyQuantityForRatio, buyRatioLabel, type BuyRatioPercent, CREDIT_INELIGIBLE_TEXT, maxBuyQuantity, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay } from "./orderRules";
+import { checkOrder, NO_BUYABLE_QUANTITY_TEXT } from "./orderCheck";
+import { type BuyingPower, buyQuantityForRatio, buyRatioLabel, type BuyRatioPercent, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay } from "./orderRules";
 import { AMOUNT_UNIT_WON, PRESET_MODES, type PresetMode } from "../../layout/windows/orderSettings";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 
@@ -10,7 +11,6 @@ const EMPTY_HOVER_PRICE = createValueStore<number | null>(null);
 
 const NO_REFERENCE_PRICE_TEXT = "현재가를 아직 받지 못했습니다";
 const NO_BUYING_POWER_TEXT = "주문가능 금액을 받지 못했습니다";
-const NO_BUYABLE_QUANTITY_TEXT = "살 수 있는 수량이 없습니다";
 const NO_HOLDING_TEXT = "보유 중인 종목이 아닙니다";
 
 const PRESET_GROUP_LABEL: Readonly<Record<PresetMode, string>> = {
@@ -71,22 +71,23 @@ function buildAmountButtons(amountPresets: readonly number[], referencePrice: nu
 
 function buildBuyRatioButtons(referencePrice: number | null, buying: BuyingPower | null): PresetButton[] {
   const noPrice = referencePrice === null || !(referencePrice > 0);
-  const creditBlocked = buying !== null && buying.funding === "credit" && !buying.creditEligible;
-  const maxQuantity = !noPrice && buying !== null && !creditBlocked ? maxBuyQuantity(referencePrice, buying.amount) : null;
+  const check = checkOrder({ side: "buy", orderType: "limit", price: referencePrice, quantity: 1 }, { buying, sellable: null, nxtNotTraded: false });
+  const creditBlock = check.block?.kind === "credit_ineligible" ? check.block : null;
+  const maxQuantity = noPrice || creditBlock !== null ? null : check.maxQuantity;
   return RATIO_PRESETS.map(({ percent, label }) => {
-    const quantity = !noPrice && buying !== null && !creditBlocked ? buyQuantityForRatio(referencePrice, buying.amount, percent) : 0;
+    const quantity = !noPrice && buying !== null && creditBlock === null ? buyQuantityForRatio(referencePrice, buying.amount, percent) : 0;
     const title = noPrice
       ? NO_REFERENCE_PRICE_TEXT
       : buying === null
         ? NO_BUYING_POWER_TEXT
-        : creditBlocked
-          ? (buying.creditUnavailableReason ?? CREDIT_INELIGIBLE_TEXT)
+        : creditBlock !== null
+          ? creditBlock.text
           : maxQuantity === 0
             ? NO_BUYABLE_QUANTITY_TEXT
             : quantity === 0
               ? `${label} 계산 결과가 1주 미만입니다`
               : `${FUNDING_LABEL[buying.funding]} 매수가능 ${label} · 클릭 호가 기준 (현재가 약 ${quantity.toLocaleString("ko-KR")}주)`;
-    return { kind: "buyRatio", key: `buy:${percent}`, label, percent, disabled: noPrice || buying === null || creditBlocked || quantity <= 0, title };
+    return { kind: "buyRatio", key: `buy:${percent}`, label, percent, disabled: noPrice || buying === null || creditBlock !== null || quantity <= 0, title };
   });
 }
 

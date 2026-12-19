@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Quote } from "../../api/generated/Quote";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
-import { atLivePrice, atWatchQuote, averageRowPrice, costTitle, formatFillTime, holdingOf, isEtfOrEtnAfterHours, profitDisplay, profitText, remainingToSell, sellableFill, sellOrderQuantity, sellQuantityAtPrice, toggledUnit } from "./holdingSummary";
+import { atLivePrice, atWatchQuote, averageRowPrice, costTitle, formatFillTime, holdingOf, isEtfOrEtnAfterHours, profitDisplay, profitText, sellableFill, sellOrderQuantity, sellQuantityAtPrice, toggledUnit } from "./holdingSummary";
+import { sellableQuantity } from "./orderCheck";
 import { groupOpenOrders, groupWithPending } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
 
@@ -49,7 +50,7 @@ describe("매입수량 누르기", () => {
 
   it("매입수량에서 매도 주문 잔량을 뺀 만큼을 채운다", () => {
     expect(sellableFill({ ...HOLDING, quantity: 120, sellableQuantity: 120 }, 50)).toBe("70");
-    expect(remainingToSell({ ...HOLDING, quantity: 120, sellableQuantity: 120 }, 50)).toBe(70);
+    expect(sellableQuantity({ ...HOLDING, quantity: 120, sellableQuantity: 120 }, 50)).toBe(70);
   });
 
   it("매도 가능 수량이 더 작으면 그 값을 채운다", () => {
@@ -83,19 +84,19 @@ describe("매입수량 누르기", () => {
     const writes = [sending("a", 71_000, 30, 80)];
     const sellOrdered = ordered([sellOrder("1", 50)], writes);
     expect(sellOrdered).toBe(80);
-    expect(remainingToSell({ ...HOLDING, quantity: 120, sellableQuantity: 120 }, sellOrdered)).toBe(40);
+    expect(sellableQuantity({ ...HOLDING, quantity: 120, sellableQuantity: 120 }, sellOrdered)).toBe(40);
   });
 
   it("다시 읽은 목록에 보내는 중 매도가 이미 들어 있으면 두 번 세지 않는다", () => {
     const writes = [sending("a", 71_000, 30, 80)];
     const sellOrdered = ordered([sellOrder("1", 50), sellOrder("2", 30)], writes);
     expect(sellOrdered).toBe(80);
-    expect(remainingToSell({ ...HOLDING, quantity: 120, sellableQuantity: 120 }, sellOrdered)).toBe(40);
+    expect(sellableQuantity({ ...HOLDING, quantity: 120, sellableQuantity: 120 }, sellOrdered)).toBe(40);
   });
 
   it("보내던 매도가 거절·실패로 끝나면 남은 수량이 돌아온다", () => {
     const sellOrdered = ordered([sellOrder("1", 50)], []);
-    expect(remainingToSell({ ...HOLDING, quantity: 120, sellableQuantity: 120 }, sellOrdered)).toBe(70);
+    expect(sellableQuantity({ ...HOLDING, quantity: 120, sellableQuantity: 120 }, sellOrdered)).toBe(70);
   });
 
   it("같은 가격에 보내는 중 매도가 둘이면 목록에 든 만큼만 덜고 나머지를 더한다", () => {

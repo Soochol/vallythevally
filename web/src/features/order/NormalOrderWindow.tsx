@@ -25,10 +25,11 @@ import { useInfoPager, useLadderMarket } from "../market-window/useLadderMarket"
 import { EmptyState } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { AccountLabel } from "./AccountPicker";
-import { atLivePrice, formatFillTime, holdingOf, holdingsForFunding, type ProfitUnit, remainingToSell, sellOrderQuantity, toggledUnit } from "./holdingSummary";
+import { atLivePrice, formatFillTime, holdingOf, holdingsForFunding, type ProfitUnit, sellOrderQuantity, toggledUnit } from "./holdingSummary";
 import { BuyableChip, HoldingSummary } from "./HoldingSummary";
 import { amountForPreset, buildLimitStripModel, buildPriceChips, describeExecutionHint, NORMAL_RATIO_PRESETS, type NormalPresetMode, parsePositiveDigits, quantityForWon, roundPriceToTick } from "./normalOrderRules";
 import { FALLBACK_NOTICE, namedAccountText, type OrderAccountChoice } from "./orderAccount";
+import { checkOrder, fillPrice, type OrderQuotes } from "./orderCheck";
 import { setOrderFunding } from "./orderApi";
 import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
@@ -208,29 +209,22 @@ function NormalOrderBody({
   );
 
   const sellOrdered = sellOrderQuantity(data.groups, data.pending, code, data.openOrdersListedAt, funding === "credit");
-  const sellableRemaining = holding === null ? 0 : Math.max(0, remainingToSell(holding, sellOrdered));
+  const sellable = data.capacity.sellableQuantity;
   const side: OrderSide = tab === "sell" ? "sell" : "buy";
   const isLimit = orderType === "limit";
   const isMarket = orderType === "market";
-  const effectivePrice = isLimit ? price : (side === "sell" ? (bid1 ?? referencePrice ?? 0) : (ask1 ?? referencePrice ?? 0));
-  const evalPrice = isMarket && side === "buy" ? (bounds.upper ?? effectivePrice) : effectivePrice;
+  const upperLimit = bounds.upper;
+  const quotes = useMemo<OrderQuotes>(() => ({ ask1, bid1, upperLimit, referencePrice }), [ask1, bid1, upperLimit, referencePrice]);
+  const enteredPrice = isLimit ? price : null;
+  const effectivePrice = fillPrice(side, orderType, enteredPrice, quotes);
   const estimatedWon = effectivePrice > 0 && quantity > 0 ? effectivePrice * quantity : 0;
-  const requiredAmount = evalPrice > 0 && quantity > 0 ? evalPrice * quantity : 0;
-
+  const check = useMemo(
+    () => checkOrder({ side, orderType, price: enteredPrice, quantity }, { buying: data.capacity.buying, sellable, nxtNotTraded, quotes }),
+    [side, orderType, enteredPrice, quantity, data.capacity.buying, sellable, nxtNotTraded, quotes],
+  );
   const limitModel = useMemo(
-    () =>
-      buildLimitStripModel({
-        side,
-        funding,
-        nxtNotTraded,
-        requiredAmount,
-        evalPrice,
-        quantity,
-        buying: data.capacity.buying,
-        holdingQuantity: holding?.quantity ?? 0,
-        sellableQuantity: sellableRemaining,
-      }),
-    [side, funding, nxtNotTraded, requiredAmount, evalPrice, quantity, data.capacity.buying, holding?.quantity, sellableRemaining],
+    () => buildLimitStripModel({ check, side, funding, holdingQuantity: holding?.quantity ?? 0 }),
+    [check, side, funding, holding?.quantity],
   );
 
   const executionHint = useMemo(
@@ -259,26 +253,26 @@ function NormalOrderBody({
   };
 
   const applyLimitFix = () => {
-    if (limitModel.fixKind === "route_sor") {
+    const fix = limitModel.fix;
+    if (fix === null) return;
+    if (fix.kind === "route_sor") {
       setSettings({ ...settings, venue: "combined" });
-    } else if (limitModel.fixKind === "funding_cash") {
+    } else if (fix.kind === "funding_cash") {
       setOrderFunding("cash", accountRef);
       writes.say({ tone: "info", text: "주문 구분을 현금으로 전환했습니다", fades: true });
-    } else if (limitModel.fixKind === "funding_cash_margin") {
+    } else if (fix.kind === "funding_cash_margin") {
       setOrderFunding("cash_margin", accountRef);
       writes.say({ tone: "info", text: "주문 구분을 현금+미수로 전환했습니다", fades: true });
-    } else if (limitModel.fixKind === "fit_max_buy" || limitModel.fixKind === "fit_max_sell") {
-      if (limitModel.fixQuantity !== null) changeQty(limitModel.fixQuantity);
+    } else {
+      changeQty(fix.quantity);
     }
   };
 
   const submitOrder = () => {
-    commands.placeTyped(side, orderType, isLimit ? price : null, quantity, referencePrice, bounds.upper);
+    commands.placeTyped({ side, orderType, price: enteredPrice, quantity }, quotes);
   };
 
-  const ratioBase = side === "sell"
-    ? sellableRemaining
-    : (evalPrice > 0 && data.capacity.buying !== null ? Math.floor(data.capacity.buying.amount / evalPrice) : 0);
+  const ratioBase = check.maxQuantity ?? 0;
 
   const filteredOpenOrders = useMemo(
     () => (openFilter === "symbol" ? data.openOrders.filter((o) => o.code === code) : data.openOrders),
@@ -291,14 +285,12 @@ function NormalOrderBody({
 
   const rejection = useShownRejection(feed.rejected, market.feedClosed);
   const sideLabel = orderSideLabel(side, funding === "credit");
-  const ctaDisabled = !canOrder || limitModel.blocked || quantity <= 0 || (isLimit && !(price > 0));
-  const ctaText = limitModel.blocked && limitModel.blockedReason
-    ? limitModel.blockedReason
-    : quantity <= 0
-      ? "수량을 입력하세요"
-      : isLimit
-        ? `${sideLabel} ${quantity.toLocaleString("ko-KR")}주 · ${estimatedWon.toLocaleString("ko-KR")}원`
-        : `${sideLabel} ${quantity.toLocaleString("ko-KR")}주 · ${orderType === "market" ? "시장가" : "최유리"}`;
+  const ctaDisabled = !canOrder || check.block !== null;
+  const ctaText = check.block !== null
+    ? check.block.label
+    : isLimit
+      ? `${sideLabel} ${quantity.toLocaleString("ko-KR")}주 · ${estimatedWon.toLocaleString("ko-KR")}원`
+      : `${sideLabel} ${quantity.toLocaleString("ko-KR")}주 · ${orderType === "market" ? "시장가" : "최유리"}`;
 
   return (
     <div className="no-win" data-testid="normal-order-window" data-symbol={code} data-venue={route.venue} data-writable={canOrder ? "" : undefined}>
@@ -477,9 +469,9 @@ function NormalOrderBody({
             <div className="no-field">
               <div className="no-field-top">
                 <span className="no-field-label">{isMarket ? "예상 주문 금액" : "총 주문 금액"}</span>
-                <span className="no-field-meta num">{side === "buy" ? (evalPrice > 0 && data.capacity.buying !== null ? `최대 ${Math.floor(data.capacity.buying.amount / evalPrice).toLocaleString("ko-KR")}주` : "") : `매도가능 ${sellableRemaining.toLocaleString("ko-KR")}주`}</span>
+                <span className="no-field-meta num">{side === "buy" ? (check.maxQuantity !== null ? `최대 ${check.maxQuantity.toLocaleString("ko-KR")}주` : "") : `매도가능 ${(sellable ?? 0).toLocaleString("ko-KR")}주`}</span>
               </div>
-              <div className="no-num-box" data-disabled={isMarket ? "" : undefined} data-tone={limitModel.blocked && side === "buy" ? "danger" : undefined}>
+              <div className="no-num-box" data-disabled={isMarket ? "" : undefined} data-tone={limitModel.dangerText !== null && side === "buy" ? "danger" : undefined}>
                 {isMarket && <span className="no-prefix">예상</span>}
                 <input
                   type="text"
