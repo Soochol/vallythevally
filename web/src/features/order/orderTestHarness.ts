@@ -31,7 +31,7 @@ import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { type FundingStore, memoryFunding } from "../../orders/orders";
-import { marginLocked } from "../../orders/order/funds";
+import { cashMarginLimit } from "../../orders/order/funds";
 import * as ordersStart from "../../orders/start";
 import * as accountUpdates from "../../orders/useAccountUpdates";
 import { capabilitiesOf } from "../../orders/order/orderCapabilities";
@@ -406,24 +406,26 @@ export function setupOrderEnv(opts: {
         const cashAmount = state.orderable.cashAmount ?? 500_000_000;
         const marginAmount = state.orderable.marginAmount === undefined ? 1_500_000_000 : state.orderable.marginAmount;
         const accountRate = state.orderable.accountRate === undefined ? 40 : state.orderable.accountRate;
-        const includesMargin = marginAmount !== null && !marginLocked(accountRate);
-        const amount = includesMargin ? marginAmount : cashAmount;
+        const figures = {
+          cashAmount,
+          cashQuantity: Math.floor(cashAmount / Math.max(1, price)),
+          marginAmount,
+          marginQuantity: marginAmount === null ? null : Math.floor(marginAmount / Math.max(1, price)),
+          accountRate,
+          appliedRate: accountRate ?? 100,
+        };
+        const limit = cashMarginLimit(figures);
         return {
           accountRef: account ?? ACCOUNT,
           code,
           side,
           price,
-          amount,
-          quantity: Math.floor(amount / Math.max(1, price)),
-          cashAmount,
-          cashQuantity: Math.floor(cashAmount / Math.max(1, price)),
-          marginAmount,
-          marginQuantity: marginAmount === null ? null : Math.floor(marginAmount / Math.max(1, price)),
+          amount: limit.amount,
+          quantity: limit.quantity,
+          ...figures,
           deposit: 520_000_000,
           unpaid: 0,
           stockRate: 100,
-          accountRate,
-          appliedRate: accountRate ?? 100,
           ...state.orderable,
         };
       },

@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::Broker;
-use crate::gateway::{OrderCommand, OrderFunding, OrderPrice, OrderVenue};
+use crate::gateway::{OrderCommand, OrderPrice, OrderVenue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -315,6 +315,7 @@ pub fn broker_profiles_module() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gateway::OrderFunding;
 
     #[test]
     fn every_profile_sits_at_the_index_its_broker_looks_up() {

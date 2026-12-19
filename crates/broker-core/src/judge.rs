@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 
-use contract::gateway::{Fill, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, OpenOrder, OrderCommand, OrderFunding, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{Fill, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, OpenOrder, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
 
 pub const PROBE_WINDOW_MS: i64 = 5_000;
 pub const PLACED_AFTER_SEND_MS: i64 = 60_000;
@@ -77,6 +77,7 @@ pub fn resolved_outcome(order_no: Option<&OrderNo>) -> GatewayOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use contract::gateway::OrderFunding;
     use contract::SymbolCode;
     use contract::gateway::{BrokerAccountNo, BrokerAccountRef};
 
