@@ -442,6 +442,56 @@ export function matchesCompound(compound: CompoundSelector, el: ElementState): b
   return true;
 }
 
+export function elementState(
+  tag: string,
+  classes: readonly string[] = [],
+  attrs: readonly (readonly [string, string])[] = [],
+): ElementState {
+  return {
+    tag,
+    isRoot: false,
+    attrs: new Map(attrs),
+    classes: new Set(classes),
+    ids: new Set(),
+    pseudos: new Set(),
+  };
+}
+
+function matchesChainAt(
+  selector: ComplexSelector,
+  ancestors: readonly ElementState[],
+  compoundIndex: number,
+  ancestorIndex: number,
+): boolean {
+  if (compoundIndex < 0) return true;
+  const compound = selector.compounds[compoundIndex];
+  const combinator = selector.combinators[compoundIndex];
+  if (compound === undefined) return false;
+  if (combinator === ">") {
+    const parent = ancestors[ancestorIndex];
+    return parent !== undefined && matchesCompound(compound, parent) && matchesChainAt(selector, ancestors, compoundIndex - 1, ancestorIndex - 1);
+  }
+  if (combinator !== " ") return false;
+  for (let index = ancestorIndex; index >= 0; index -= 1) {
+    const candidate = ancestors[index];
+    if (candidate !== undefined && matchesCompound(compound, candidate) && matchesChainAt(selector, ancestors, compoundIndex - 1, index - 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function matchesSelectorChain(
+  selector: ComplexSelector,
+  ancestors: readonly ElementState[],
+  target: ElementState,
+): boolean {
+  const lastIndex = selector.compounds.length - 1;
+  const last = selector.compounds[lastIndex];
+  if (last === undefined || !matchesCompound(last, target)) return false;
+  return matchesChainAt(selector, ancestors, lastIndex - 1, ancestors.length - 1);
+}
+
 export function collectCascadedProps(
   rules: readonly CssRule[],
   matches: (selector: ComplexSelector) => boolean,
@@ -461,7 +511,10 @@ export function collectCascadedProps(
   entries.sort((left, right) => compareSpecificity(left.specificity, right.specificity) || left.order - right.order);
   const merged = new Map<string, string>(base);
   for (const entry of entries) {
-    for (const [key, value] of entry.props) merged.set(key, value);
+    for (const [key, value] of entry.props) {
+      if (key === "background") merged.delete("background-color");
+      merged.set(key, value);
+    }
   }
   return merged;
 }
