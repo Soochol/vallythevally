@@ -198,6 +198,31 @@ test("연동 색 점은 A~J 견본과 연동 끄기를 열어 같은 색 창 수
   expect(a.width).toBe(28);
 });
 
+test("고른 견본의 고리와 초점선은 팝오버 안에서 잘리지 않는다", async ({ page, scenario }) => {
+  linkedCharts(scenario);
+  await ready(page);
+  const dot = dotOf(page, "watchlist");
+  await dot.click();
+  await swatchMenu(page).getByRole("menuitemradio", { name: /^A/ }).click();
+  await expect(dot).toHaveAccessibleName("연동 색: A");
+  await dot.click();
+  const chosen = swatchMenu(page).getByRole("menuitemradio", { checked: true });
+  await expect(chosen).toHaveAttribute("data-link", "a");
+  const clippers = await chosen.evaluate((swatch) => {
+    const ringReach = 6;
+    const box = swatch.getBoundingClientRect();
+    const found: string[] = [];
+    for (let el = swatch.parentElement; el !== null; el = el.parentElement) {
+      const style = getComputedStyle(el);
+      if (style.overflowX === "visible" && style.overflowY === "visible") continue;
+      const clip = el.getBoundingClientRect();
+      if (box.top - ringReach < clip.top || box.left - ringReach < clip.left || box.bottom + ringReach > clip.bottom || box.right + ringReach > clip.right) found.push(el.className);
+    }
+    return found;
+  });
+  expect(clippers).toEqual([]);
+});
+
 test("견본 키보드: 열면 지금 값에 초점, 화살표·Home·End·글자로 초점만 옮기고 Enter로 고르면 점으로 돌아오며 Esc는 바꾸지 않는다", async ({ page, scenario }) => {
   linkedCharts(scenario);
   await ready(page);
