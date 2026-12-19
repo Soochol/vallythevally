@@ -21,6 +21,7 @@ const KEY_NOT_FOUND = "키를 찾을 수 없습니다.";
 const KEY_SAVE_FAILED = "키를 저장하지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
 const KEY_REMOVE_FAILED = "키를 삭제하지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
 const KEY_READ_FAILED = "키를 불러오지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
+const STORE_OPEN_FAILED = "금고 저장소를 열지 못했습니다. 브라우저 저장 공간이나 저장소 권한을 확인한 뒤 다시 시도해 주세요.";
 const KEY_SEAL_FAILED = "키를 암호화하지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 const KEY_OPEN_FAILED = "암호문을 풀지 못했습니다. 잠시 뒤 다시 시도해 주세요.";
 
@@ -956,10 +957,10 @@ function embeddedByApp(config: VaultConfig): boolean {
   return !ancestors || (ancestors.length === 1 && ancestors[0] === config.appOrigin);
 }
 
-function announceUnavailable(): void {
+function announceUnavailable(targetOrigin = "*"): void {
   if (window.parent === window) return;
   const reply: VaultReply = { type: "unavailable" };
-  window.parent.postMessage(reply, "*");
+  window.parent.postMessage(reply, targetOrigin);
 }
 
 async function main(): Promise<void> {
@@ -977,7 +978,15 @@ async function main(): Promise<void> {
     return;
   }
   const manageMode = new URLSearchParams(location.search).get("mode") === "manage";
-  await new Vault(config, await VaultStore.open(), root, manageMode).start();
+  let store: VaultStore;
+  try {
+    store = await VaultStore.open();
+  } catch {
+    root.textContent = STORE_OPEN_FAILED;
+    announceUnavailable(config.appOrigin);
+    return;
+  }
+  await new Vault(config, store, root, manageMode).start();
 }
 
 void main();
