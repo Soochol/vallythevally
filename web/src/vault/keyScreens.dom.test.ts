@@ -866,6 +866,36 @@ describe("금고 동기화 복원", () => {
     expect(root.querySelector(".vault-note")?.textContent).toContain("저장하지 못했습니다");
     expect(unhandled).toHaveLength(0);
   }, 30_000);
+
+  it.each(["deriveKey", "importKey"] as const)("sync_open에서 %s가 거부되면 open_failed와 실패 안내를 보이고 미처리 예외 없음을 지킨다", async (method) => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST], [firstId]);
+    const blob = await sealKeys([SECOND], SYNC_PASSWORD, ACCOUNT_A, 1);
+    const { root, replies } = await openVault(records);
+    replies.clear();
+    vi.spyOn(crypto.subtle, method).mockRejectedValue(new DOMException(`${method} failed`, "OperationError"));
+    const id = nextId++;
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      sendToVault({ type: "sync_open", id, blob });
+      await submitSyncPassword(root, SYNC_PASSWORD);
+      await vi.waitFor(() => expect(replies.ofType("failed").some((reply) => reply.id === id)).toBe(true), { timeout: 2_000 });
+    });
+
+    expect(replies.ofType("failed")).toContainEqual({
+      type: "failed",
+      id,
+      code: "open_failed",
+      status: { keys: 1, brokers: [], connected: false },
+    });
+    expect(replies.ofType("result").some((reply) => reply.id === id)).toBe(false);
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(records.get(ACCOUNT_A)?.disabled).toEqual([firstId]);
+    const note = root.querySelector(".vault-note")?.textContent ?? "";
+    expect(note).not.toBe("암호문을 푸는 중입니다.");
+    expect(note).toContain("암호문을 풀지 못했습니다");
+    expect(unhandled).toHaveLength(0);
+  }, 30_000);
 });
 
 describe("금고 동기화 암호화", () => {

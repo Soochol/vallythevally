@@ -1,7 +1,11 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { fromBase64url, toBase64url } from "./bytes";
 import type { StoredKey } from "./store";
 import { kdfText, openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const ACCOUNT = "AAAAAAAAAAAAAAAAAAAAAA";
 const PASSWORD = "합성-비밀번호-하늘-바다";
@@ -32,6 +36,12 @@ describe("키 암호화 서버 저장 암호문", () => {
     const [first, second] = await Promise.all([sealKeys(KEYS, PASSWORD, ACCOUNT, 1), sealKeys(KEYS, PASSWORD, ACCOUNT, 1)]);
     expect(first.salt).not.toBe(second.salt);
     expect(first.iv).not.toBe(second.iv);
+  }, 30_000);
+
+  test.each(["deriveKey", "importKey"] as const)("키 유도 중 %s가 거부되면 open_failed로 돌려준다", async (method) => {
+    const blob = await sealKeys(KEYS, PASSWORD, ACCOUNT, 1);
+    vi.spyOn(crypto.subtle, method).mockRejectedValue(new DOMException(`${method} failed`, "OperationError"));
+    expect(await openKeys(blob, PASSWORD, ACCOUNT)).toEqual({ ok: false, code: "open_failed" });
   }, 30_000);
 });
 
