@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { FeedRejectReason } from "../src/api/generated/contract/FeedRejectReason";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { StreamRef } from "../src/feed/protocol";
@@ -58,6 +58,17 @@ async function showTab(page: Page, name: RegExp, testId: string) {
   await expect(page.getByTestId(testId)).toBeVisible();
 }
 
+async function expectNoticeMatchesSlotHeight(win: Locator, slotTestId: string): Promise<number> {
+  const notice = win.getByTestId("relay-limit-notice");
+  await expect(notice).toBeVisible();
+  const slotBox = await win.getByTestId(slotTestId).boundingBox();
+  const noticeBox = await notice.boundingBox();
+  expect(slotBox).not.toBeNull();
+  expect(noticeBox).not.toBeNull();
+  expect(Math.abs(noticeBox!.height - slotBox!.height)).toBeLessThanOrEqual(1);
+  return noticeBox!.height;
+}
+
 const subscribes = (hub: FakeFeedHub, stream: StreamRef) => hub.messages().filter((m) => m.type === "subscribe" && m.channel === stream.channel && m.venue === stream.venue && m.symbol === stream.symbol);
 const chip = (page: Page) => page.getByTestId("relay-limit-chip");
 
@@ -113,6 +124,43 @@ test.describe("키 없는 사용자의 실시간 한도 화면", () => {
 
     await activateWindow(page, /^10호가/);
     await expect(page.getByTestId("book-window").getByTestId("relay-limit-notice")).toHaveText(line);
+  });
+
+  test("실시간 아님 안내 줄은 한 줄 높이로 고정되어 호가 행과 체결 목록 영역을 짓누르지 않는다", async ({ page, scenario, hub, rejects }) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    marketWindows(scenario);
+    await showTab(page, /^10호가/, "book-window");
+    await expect.poll(() => subscribes(hub, BOOK).length).toBe(1);
+
+    const bookWin = page.getByTestId("book-window");
+    const askRows = bookWin.locator('.mw-lr[data-side="ask"]');
+    const bidRows = bookWin.locator('.mw-lr[data-side="bid"]');
+    await expect(bookWin.getByTestId("price-ladder")).toBeVisible();
+    await expect.poll(() => askRows.count()).toBeGreaterThan(4);
+    await expect.poll(() => bidRows.count()).toBeGreaterThan(4);
+    const baselineAsks = await askRows.count();
+    const baselineBids = await bidRows.count();
+
+    await activateWindow(page, /^체결/);
+    const tradesWin = page.getByTestId("trades-window");
+    await expect(tradesWin).toBeVisible();
+    const baselineTradeBodyBox = await tradesWin.getByTestId("trade-body").boundingBox();
+    expect(baselineTradeBodyBox).not.toBeNull();
+
+    rejects.set(CODE, "not_collected");
+    await page.reload();
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await activateWindow(page, /^10호가/);
+    await expect(bookWin.getByTestId("price-ladder")).toBeVisible();
+    await expectNoticeMatchesSlotHeight(bookWin, "book-status-slot");
+    await expect.poll(() => askRows.count()).toBe(baselineAsks);
+    await expect.poll(() => bidRows.count()).toBe(baselineBids);
+
+    await activateWindow(page, /^체결/);
+    const tradesNoticeH = await expectNoticeMatchesSlotHeight(tradesWin, "trades-status-slot");
+    const limitedTradeBodyBox = await tradesWin.getByTestId("trade-body").boundingBox();
+    expect(limitedTradeBodyBox).not.toBeNull();
+    expect(Math.abs(baselineTradeBodyBox!.height - limitedTradeBodyBox!.height - tradesNoticeH)).toBeLessThanOrEqual(2);
   });
 
   test("200종목 몫을 넘은 종목은 몫 초과 문구를 보이고 거절이 풀리면 사라진다", async ({ page, scenario, hub, rejects }) => {
