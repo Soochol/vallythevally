@@ -29,8 +29,15 @@ async function expectThen(order: Locator, quantity: number, averagePrice: number
   await expect(order.getByTestId("summary-profit")).toContainText(`${Math.abs(won).toLocaleString("ko-KR")}원`);
 }
 
-test("틱 재생에서 시각을 앞뒤로 옮기면 10호가창과 호가주문창에 내 체결이 나타나고 사라지며 매수는 오른쪽 매도는 왼쪽이고 같은 가격은 더해진다", async ({ page, scenario }) => {
-  await openFills(page, scenario);
+const WINDOWED_TICK_SEQUENCE = [
+  hynix("0000101", "buy", 2, 190_000, "090118"),
+  hynix("0000102", "buy", 3, 190_000, "090120"),
+  hynix("0000103", "buy", 5, 190_200, "090409"),
+  hynix("0000104", "sell", 4, 190_300, "090410"),
+];
+
+test("틱 재생에서 시각을 앞뒤로 옮기면 호가 줄 체결은 잔상 창 안에서만 보이고 지나면 사라지며 머리 당시 줄은 당일 누적을 유지한다", async ({ page, scenario }) => {
+  await openFills(page, scenario, { history: { [TODAY]: BOUGHT_TODAY, [DATE]: WINDOWED_TICK_SEQUENCE } });
   await openExplore(page, CHART);
   await clickTimelineAtSecond(page, CHART, secOfDay(9, 1, 30));
   await playOf(page, CHART).click();
@@ -38,23 +45,29 @@ test("틱 재생에서 시각을 앞뒤로 옮기면 10호가창과 호가주문
   await playOf(page, CHART).click();
   await expect(playOf(page, CHART)).toHaveAttribute("data-playing", "false");
 
-  const roots = [bookOf(page, "book-b"), orderOf(page, "order-b")];
+  const book = bookOf(page, "book-b");
+  const order = orderOf(page, "order-b");
+  const roots = [book, order];
   const expectShown = async (expected: Shown[]) => {
     for (const root of roots) await expect.poll(() => shownIn(root)).toEqual(expected);
   };
   await seekTick(page, secOfDay(9, 0, 50));
   await expectShown([]);
-  await seekTick(page, secOfDay(9, 1, 50));
+  await expect(order.getByTestId("summary-then-fills")).toHaveCount(0);
+
+  await seekTick(page, secOfDay(9, 1, 20));
   await expectShown([{ side: "buy", price: 190_000, quantity: 5 }]);
-  await seekTick(page, secOfDay(9, 3, 10));
-  await expectShown([{ side: "buy", price: 190_200, quantity: 5 }, { side: "buy", price: 190_000, quantity: 5 }]);
-  await seekTick(page, secOfDay(9, 5, 10));
-  await expectShown([{ side: "sell", price: 190_300, quantity: 4 }, { side: "buy", price: 190_200, quantity: 5 }, { side: "buy", price: 190_000, quantity: 5 }]);
-  await seekTick(page, secOfDay(9, 1, 50));
-  await expectShown([{ side: "buy", price: 190_000, quantity: 5 }]);
-  await seekTick(page, secOfDay(9, 0, 50));
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 5주 · 2건");
+  await expect(order.getByTestId("summary-then-fills-sell")).toHaveCount(0);
+
+  await seekTick(page, secOfDay(9, 1, 30));
   await expectShown([]);
-  await seekTick(page, secOfDay(9, 8, 10));
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 5주 · 2건");
+
+  await seekTick(page, secOfDay(9, 4, 10));
+  await expectShown([{ side: "sell", price: 190_300, quantity: 4 }, { side: "buy", price: 190_200, quantity: 5 }]);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 3건");
+  await expect(order.getByTestId("summary-then-fills-sell")).toHaveText("매도 4주 · 1건");
 
   for (const root of roots) {
     for (const mark of await root.getByTestId("ladder-fill").all()) {
@@ -66,8 +79,14 @@ test("틱 재생에서 시각을 앞뒤로 옮기면 10호가창과 호가주문
       if (side === "buy") expect(markCenter).toBeGreaterThan(priceCenter);
       else expect(markCenter).toBeLessThan(priceCenter);
     }
-    expect(await root.getByTestId("ladder-fill").count()).toBe(4);
+    expect(await root.getByTestId("ladder-fill").count()).toBe(2);
   }
+
+  await seekTick(page, secOfDay(9, 1, 20));
+  await expectShown([{ side: "buy", price: 190_000, quantity: 5 }]);
+  await seekTick(page, secOfDay(9, 0, 50));
+  await expectShown([]);
+  await expect(order.getByTestId("summary-then-fills")).toHaveCount(0);
   await saveShot(page, "replay-my-fills-1-ladder");
 });
 
@@ -132,10 +151,13 @@ test("호가 복기의 평단가 점은 그 시각의 평단가 줄에 찍히고
   await expect(order.getByTestId("ladder-mark")).toHaveCount(0);
   await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("-");
   await expect(order.getByTestId("summary-then-badge")).toHaveText("당시");
-  await expect.poll(() => order.getByTestId("ladder-fill").evaluateAll((marks) => marks.map((mark) => mark.textContent))).toEqual(["매도 6", "매도 4", "매수 5", "매수 5"]);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 3건");
+  await expect(order.getByTestId("summary-then-fills-sell")).toHaveText("매도 10주 · 2건");
+  await expect(order.getByTestId("ladder-fill")).toHaveCount(0);
 
   await order.getByTestId("order-replay-exit").click();
   await expect(order.getByTestId("summary-then-badge")).toHaveCount(0);
+  await expect(order.getByTestId("summary-then-fills")).toHaveCount(0);
   await expect.poll(() => markRowsOf(order)).toEqual([{ price: "191000", title: "평단가" }]);
   await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("3주");
   await expect(order.getByTestId("summary-average").locator("b")).toHaveText("191,000");
@@ -175,8 +197,8 @@ test("호가 복기 시각에 걸려 있던 내 주문은 호가주문창에 수
       };
       api.dayFills = {
         [DATE]: [
-          { ord_no: "0000101", cntr_qty: "2", cntr_uv: "190000", cntr_tm: "09:01:10" },
-          { ord_no: "0000101", cntr_qty: "3", cntr_uv: "190000", cntr_tm: "09:01:20" },
+          { ord_no: "0000101", cntr_qty: "2", cntr_uv: "190000", cntr_tm: "09:01:57" },
+          { ord_no: "0000101", cntr_qty: "3", cntr_uv: "190000", cntr_tm: "09:01:59" },
         ],
       };
     },
@@ -193,12 +215,14 @@ test("호가 복기 시각에 걸려 있던 내 주문은 호가주문창에 수
   await pointMinute(page, 9, 1);
   await expect.poll(() => chipsIn(order)).toEqual([resting("sell", 190_200, 4)]);
   await expect.poll(() => shownIn(order)).toEqual([{ side: "buy", price: 190_000, quantity: 5 }]);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 5주 · 2건");
   await order.getByTestId("order-chip").click({ button: "right" });
   await expect(page.getByText("이 가격 모두 취소")).toHaveCount(0);
 
   await pointMinute(page, 9, 3);
   await expect.poll(() => chipsIn(order)).toEqual([]);
-  await expect.poll(() => shownIn(order)).toEqual([{ side: "buy", price: 190_000, quantity: 5 }]);
+  await expect.poll(() => shownIn(order)).toEqual([]);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 5주 · 2건");
 
   await pointMinute(page, 9, 0);
   await expect.poll(() => chipsIn(order)).toEqual([resting("buy", 190_000, 5)]);
@@ -237,7 +261,7 @@ test("이력이 잘려 당시 평단가를 확정할 수 없으면 점이 없고
   await expect(order.getByTestId("summary-then-unknown")).toHaveText("당시 평단가를 알 수 없음");
   await expect(order.getByTestId("summary-then-unknown")).toBeVisible();
   await expect(order.getByTestId("summary-then-badge")).toHaveText("당시");
-  await expect.poll(() => shownIn(order)).toEqual([{ side: "buy", price: 190_200, quantity: 10 }]);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 1건");
   await expect(order.getByTestId("ladder-mark")).toHaveCount(0);
   await expect(order.getByTestId("summary-average")).toHaveCount(0);
   await expect(order).not.toContainText(NOW_AVERAGE.toLocaleString("ko-KR"));
@@ -264,8 +288,9 @@ test("체결 이력 응답이 붙잡혀 있어도 호가 복기와 재생이 그
   await expect(playOf(page, CHART)).toHaveAttribute("data-playing", "false");
 
   held.release();
-  await seekTick(page, secOfDay(9, 3, 10));
-  await expect.poll(() => shownIn(order)).toEqual([{ side: "buy", price: 190_200, quantity: 5 }, { side: "buy", price: 190_000, quantity: 5 }]);
+  await seekTick(page, secOfDay(9, 2, 20));
+  await expect.poll(() => shownIn(order)).toEqual([{ side: "buy", price: 190_200, quantity: 5 }]);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 3건");
   await expect.poll(() => chartMarksOf(page)).toHaveLength(2);
 });
 
@@ -297,7 +322,7 @@ test("새로고침한 뒤 같은 날을 다시 복기하면 이미 받은 확정
   const order = orderOf(page, "order-b");
   await openExplore(page, CHART);
   await pointMinute(page, 9, 3);
-  await expect.poll(() => shownIn(order)).toHaveLength(2);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 3건");
   await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("10주");
   const askedBefore = fillDaysAsked(kiwoom);
   expect(askedBefore).toContain(DATE);
@@ -307,18 +332,23 @@ test("새로고침한 뒤 같은 날을 다시 복기하면 이미 받은 확정
   await expect(chartRegion(page, CHART)).toHaveAttribute("aria-busy", "false");
   await openExplore(page, CHART);
   await pointMinute(page, 9, 3);
-  await expect.poll(() => shownIn(order)).toEqual([{ side: "buy", price: 190_200, quantity: 5 }, { side: "buy", price: 190_000, quantity: 5 }]);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 3건");
   await expect(order.getByTestId("summary-quantity").locator("b")).toHaveText("10주");
   const askedAfter = fillDaysAsked(kiwoom).slice(askedBefore.length);
   console.log(`새로고침 뒤 요청한 ord_dt ${askedAfter.length}건: ${[...new Set(askedAfter)].sort().join(",")}`);
   expect(askedAfter.filter((day) => day < TODAY)).toEqual([]);
 });
 
-const OTHER_ACCOUNT_DAY = [hynix("0000301", "buy", 7, 190_300, "090230")];
+const FIRST_ACCOUNT_SWITCH_DAY = [
+  hynix("0000101", "buy", 5, 190_000, "090358"),
+  hynix("0000102", "buy", 5, 190_200, "090359"),
+];
+const OTHER_ACCOUNT_DAY = [hynix("0000301", "buy", 7, 190_300, "090359")];
 
 test("주문 계좌를 바꾸면 호가창·차트·시간 막대의 체결 표시가 그 계좌 것으로 바뀐다", async ({ page, scenario }) => {
   ordersOn(scenario, [otherAccount()], "01", "키 1");
   await openFills(page, scenario, {
+    history: { [TODAY]: BOUGHT_TODAY, [DATE]: FIRST_ACCOUNT_SWITCH_DAY },
     arrange: (api) => {
       api.accounts[SECOND_ACCOUNT] = accountData({
         holdings: [{ ...api.holdings.find((holding) => holding.code === GROUP_B.code)!, quantity: 7, sellableQuantity: 7, averagePrice: 190_300 }],
@@ -332,21 +362,24 @@ test("주문 계좌를 바꾸면 호가창·차트·시간 막대의 체결 표�
   const first = [{ side: "buy", price: 190_200, quantity: 5 }, { side: "buy", price: 190_000, quantity: 5 }] satisfies Shown[];
   await expect.poll(() => shownIn(order)).toEqual(first);
   await expect.poll(() => shownIn(bookOf(page, "book-b"))).toEqual(first);
-  await expect.poll(() => dotSecondsOf(page)).toHaveLength(5);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 2건");
+  await expect.poll(() => dotSecondsOf(page)).toHaveLength(2);
 
   await order.locator('button[data-testid="account-label"]').click();
   await page.getByTestId("account-option").filter({ hasText: "위탁 2" }).click();
   const second = [{ side: "buy", price: 190_300, quantity: 7 }] satisfies Shown[];
   await expect.poll(() => shownIn(order)).toEqual(second);
   await expect.poll(() => shownIn(bookOf(page, "book-b"))).toEqual(second);
-  await expect.poll(() => chartMarksOf(page)).toEqual([{ t: atSec(9, 2), side: "buy", quantity: 7 }]);
-  await expect.poll(() => dotSecondsOf(page)).toEqual([secOfDay(9, 2, 30)]);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 7주 · 1건");
+  await expect.poll(() => chartMarksOf(page)).toEqual([{ t: atSec(9, 3), side: "buy", quantity: 7 }]);
+  await expect.poll(() => dotSecondsOf(page)).toEqual([secOfDay(9, 3, 59)]);
   await expectThen(order, 7, 190_300);
 
   await order.locator('button[data-testid="account-label"]').click();
   await page.getByTestId("account-option").filter({ hasText: "키 1" }).click();
   await expect.poll(() => shownIn(order)).toEqual(first);
-  await expect.poll(() => dotSecondsOf(page)).toHaveLength(5);
+  await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 2건");
+  await expect.poll(() => dotSecondsOf(page)).toHaveLength(2);
 });
 
 interface Layout { readonly rows: readonly number[]; readonly head: number; readonly footer: number }
@@ -362,10 +395,17 @@ const layoutOf = (root: Locator): Promise<Layout> =>
 const shiftBetween = (before: Layout, after: Layout): number =>
   before.rows.length !== after.rows.length ? Number.POSITIVE_INFINITY : Math.max(0, ...before.rows.map((top, i) => Math.abs(top - after.rows[i]!)), Math.abs(before.head - after.head), Math.abs(before.footer - after.footer));
 
+const LAYOUT_FILLS_AT_0906 = [
+  hynix("0000101", "buy", 5, 190_000, "090657"),
+  hynix("0000102", "buy", 5, 190_200, "090658"),
+  hynix("0000103", "sell", 4, 190_300, "090658"),
+  hynix("0000104", "sell", 6, 190_400, "090659"),
+];
+
 for (const width of [1600, 1280]) {
   test(`${width}px 폭에서 체결 표시를 켜고 꺼도 호가 줄이 1px 넘게 움직이지 않고 표시가 잔량 숫자와 체결 목록 가격을 가리지 않는다`, async ({ page, scenario }) => {
     const held = holdExecutionDay(scenario, DATE);
-    await openFills(page, scenario, { plan: rowPlan(width) });
+    await openFills(page, scenario, { plan: rowPlan(width), history: { [TODAY]: BOUGHT_TODAY, [DATE]: LAYOUT_FILLS_AT_0906 } });
     await openExplore(page, CHART);
     await pointMinute(page, 9, 6);
     await held.received;
@@ -390,8 +430,8 @@ for (const width of [1600, 1280]) {
 }
 
 const FILLED_EVERY_ROW = Array.from({ length: 20 }, (_, row) => 189_400 + row * 100).flatMap((price, row) => [
-  hynix(String(1001 + row * 2).padStart(7, "0"), "buy", 120, price, "090110"),
-  hynix(String(1002 + row * 2).padStart(7, "0"), "sell", 120, price, "090110"),
+  hynix(String(1001 + row * 2).padStart(7, "0"), "buy", 120, price, "090659"),
+  hynix(String(1002 + row * 2).padStart(7, "0"), "sell", 120, price, "090659"),
 ]);
 
 const narrowPlanForStage = (width: number) => {
@@ -416,7 +456,7 @@ for (const { width, quantityHidden } of [{ width: 320, quantityHidden: 4 }, { wi
 
 test("기본 폭 10호가창의 체결 목록은 매도 표시가 있는 줄만 자리를 내주고 나머지 줄의 가격을 그대로 보인다", async ({ page, scenario }) => {
   const held = holdExecutionDay(scenario, DATE);
-  await openFills(page, scenario, { plan: narrowPlanForStage(320), history: { [TODAY]: BOUGHT_TODAY, [DATE]: [hynix("0000501", "sell", 5, 190_000, "090110")] } });
+  await openFills(page, scenario, { plan: narrowPlanForStage(320), history: { [TODAY]: BOUGHT_TODAY, [DATE]: [hynix("0000501", "sell", 5, 190_000, "090659")] } });
   await openExplore(page, CHART);
   await pointMinute(page, 9, 6);
   await held.received;
@@ -452,15 +492,24 @@ const boxOf = (target: Locator) => target.evaluate((el) => {
 type Box = Awaited<ReturnType<typeof boxOf>>;
 const overlaps = (a: Box, b: Box): boolean => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
 
+const THEME_FILLS_AT_0904 = [
+  hynix("0000101", "buy", 5, 190_000, "090457"),
+  hynix("0000102", "buy", 5, 190_200, "090458"),
+  hynix("0000103", "sell", 4, 190_300, "090459"),
+  hynix("0000104", "sell", 6, 190_400, "090610"),
+];
+
 for (const theme of ["dark", "light"] as const) {
-  test(`그룹 호가 복기(${theme})에서 주문 잠금 줄, 내 체결 표시, 당시 평단가가 모두 보이고 서로 겹치지 않는다`, async ({ page, scenario }) => {
+  test(`그룹 호가 복기(${theme})에서 주문 잠금 줄, 내 체결 표시, 당시 평단가, 누적 체결 요약이 모두 보이고 서로 겹치지 않는다`, async ({ page, scenario }) => {
     await page.addInitScript((key) => localStorage.setItem("vally.theme", key), theme === "dark" ? "editorial-dark" : "editorial-light");
-    await openFills(page, scenario, { plan: HOLDING_PLAN });
+    await openFills(page, scenario, { plan: HOLDING_PLAN, history: { [TODAY]: BOUGHT_TODAY, [DATE]: THEME_FILLS_AT_0904 } });
     await openExplore(page, CHART);
     await pointMinute(page, 9, 4);
     const order = orderOf(page, "order-b");
     await expectThen(order, 6, 190_100);
     await expect.poll(() => markRowsOf(order)).toEqual([{ price: "190100", title: "당시 평단가" }]);
+    await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 2건");
+    await expect(order.getByTestId("summary-then-fills-sell")).toHaveText("매도 4주 · 1건");
 
     const lock = order.getByTestId("order-replay-lock");
     await expect(lock).toBeVisible();
@@ -478,9 +527,11 @@ for (const theme of ["dark", "light"] as const) {
 
     const quantityBox = await boxOf(order.getByTestId("summary-quantity"));
     const averageBox = await boxOf(order.getByTestId("summary-average"));
+    const fillsSummaryBox = await boxOf(order.getByTestId("summary-then-fills"));
     expect(overlaps(thenBox, quantityBox)).toBe(false);
     expect(overlaps(quantityBox, averageBox)).toBe(false);
-    expect(averageBox.right).toBeLessThanOrEqual(summaryBox.right + 0.5);
+    expect(overlaps(averageBox, fillsSummaryBox)).toBe(false);
+    expect(fillsSummaryBox.right).toBeLessThanOrEqual(summaryBox.right + 0.5);
 
     const fills = await order.getByTestId("ladder-fill").all();
     expect(fills.length).toBeGreaterThan(0);

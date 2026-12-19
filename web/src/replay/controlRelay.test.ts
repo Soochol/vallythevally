@@ -42,6 +42,17 @@ describe("relayControl", () => {
     expect(seen).toEqual([at(1), at(2, false)]);
   });
 
+  it("재생 중 seekSeq가 바뀌면 밀리지 않고 바로 전한다", async () => {
+    const engine = fakeEngine({ ...at(1), seekSeq: 1 });
+    const seen: ReplayEngineControlState[] = [];
+    relayControl(engine, (control) => seen.push(control));
+    engine.emit({ ...at(2), seekSeq: 1 });
+    engine.emit({ ...at(10), seekSeq: 2 });
+    expect(seen).toEqual([{ ...at(1), seekSeq: 1 }, { ...at(10), seekSeq: 2 }]);
+    await nextTask();
+    expect(seen).toEqual([{ ...at(1), seekSeq: 1 }, { ...at(10), seekSeq: 2 }]);
+  });
+
   it("구독을 끊으면 밀린 초를 전하지 않는다", async () => {
     const engine = fakeEngine(at(1));
     const seen: number[] = [];

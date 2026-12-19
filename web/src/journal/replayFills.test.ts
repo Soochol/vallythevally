@@ -1,6 +1,20 @@
 import { describe, expect, test } from "vitest";
 import type { TradingExecution } from "../api/generated/TradingExecution";
-import { fillsOfSymbol, fillsThrough, fillTotals, positionAfter, type PositionState, type ReplayFill } from "./replayFills";
+import {
+  FILL_MIN_OPACITY,
+  FILL_WINDOW_MIN_SECONDS,
+  FILL_WINDOW_REAL_SECONDS,
+  fillOpacity,
+  fillsInWindow,
+  fillsOfSymbol,
+  fillsThrough,
+  fillTotals,
+  fillWindowSeconds,
+  positionAfter,
+  summarizeFills,
+  type PositionState,
+  type ReplayFill,
+} from "./replayFills";
 
 const execution = (over: Partial<TradingExecution>): TradingExecution => ({
   orderNo: "1",
@@ -55,6 +69,82 @@ describe("fillsThrough", () => {
     const fills = [fill("buy", 1, 1, 10), fill("buy", 1, 1, 20)];
     expect(fillsThrough(fills, 10)).toHaveLength(1);
     expect(fillsThrough(fills, 9)).toHaveLength(0);
+  });
+});
+
+describe("fillWindowSeconds", () => {
+  test("배속별 잔상 창 길이는 최소 3초이고 높은 배속은 실제 0.9초에 맞춰 늘어난다", () => {
+    expect(FILL_WINDOW_MIN_SECONDS).toBe(3);
+    expect(FILL_WINDOW_REAL_SECONDS).toBe(0.9);
+    expect(fillWindowSeconds(0.5)).toBe(3);
+    expect(fillWindowSeconds(1)).toBe(3);
+    expect(fillWindowSeconds(2)).toBe(3);
+    expect(fillWindowSeconds(5)).toBe(4.5);
+    expect(fillWindowSeconds(10)).toBe(9);
+    expect(fillWindowSeconds(30)).toBe(27);
+    expect(fillWindowSeconds(60)).toBe(54);
+  });
+
+  test("유효하지 않은 배속은 1배속 기본 창 길이를 돌려준다", () => {
+    expect(fillWindowSeconds(0)).toBe(3);
+    expect(fillWindowSeconds(-5)).toBe(3);
+    expect(fillWindowSeconds(Number.NaN)).toBe(3);
+    expect(fillWindowSeconds(Number.POSITIVE_INFINITY)).toBe(3);
+  });
+});
+
+describe("fillsInWindow", () => {
+  test("(t - window, t] 경계 안의 체결만 남긴다", () => {
+    const fills = [
+      fill("buy", 1, 100, 97),
+      fill("buy", 2, 100, 98),
+      fill("sell", 3, 100, 100),
+      fill("sell", 4, 100, 101),
+    ];
+    expect(fillsInWindow(fills, 100, 3)).toEqual([
+      fill("buy", 2, 100, 98),
+      fill("sell", 3, 100, 100),
+    ]);
+    expect(fillsInWindow(fills, 103, 3)).toEqual([fill("sell", 4, 100, 101)]);
+    expect(fillsInWindow(fills, 104, 3)).toEqual([]);
+  });
+});
+
+describe("fillOpacity", () => {
+  test("경과 0초는 1이고 창 안에서 단조 감소하며 최소 0.25 이상이다", () => {
+    expect(FILL_MIN_OPACITY).toBe(0.25);
+    expect(fillOpacity(0, 3)).toBe(1);
+    expect(fillOpacity(1, 3)).toBe(0.75);
+    expect(fillOpacity(2, 3)).toBe(0.5);
+    expect(fillOpacity(3, 3)).toBe(0.25);
+    expect(fillOpacity(10, 3)).toBe(0.25);
+    expect(fillOpacity(-1, 3)).toBe(1);
+    expect(fillOpacity(1, 0)).toBe(0.25);
+  });
+
+  test("60배속 창에서도 초마다 결정적으로 단조 감소한다", () => {
+    const window = fillWindowSeconds(60);
+    const values = Array.from({ length: window }, (_, age) => fillOpacity(age, window));
+    expect(values[0]).toBe(1);
+    for (let i = 1; i < values.length; i += 1) {
+      expect(values[i]!).toBeLessThan(values[i - 1]!);
+      expect(values[i]!).toBeGreaterThanOrEqual(FILL_MIN_OPACITY);
+    }
+    expect(fillOpacity(12, window)).toBe(fillOpacity(12, window));
+  });
+});
+
+describe("summarizeFills", () => {
+  test("체결이 없으면 null이고 방향별 누적 수량과 건수를 센다", () => {
+    expect(summarizeFills([])).toBeNull();
+    expect(summarizeFills([fill("sell", 100, 70_000, 10), fill("sell", 369, 70_100, 20)])).toEqual({
+      buy: { quantity: 0, count: 0 },
+      sell: { quantity: 469, count: 2 },
+    });
+    expect(summarizeFills([fill("buy", 5, 70_000, 10), fill("buy", 3, 70_100, 11), fill("sell", 4, 70_200, 12)])).toEqual({
+      buy: { quantity: 8, count: 2 },
+      sell: { quantity: 4, count: 1 },
+    });
   });
 });
 

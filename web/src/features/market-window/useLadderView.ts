@@ -7,11 +7,13 @@ import { type PricePublisher, usePricePublisher, type PricePick } from "../../st
 import { useTradeHighlightThreshold } from "../../stores/ui";
 import { useViSession, type ViViewState } from "../../stores/viSession";
 import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
+import { replaySpeedOf, useWindowReplay } from "../tick-replay/scope";
 import { useOrderWindowAccount } from "../order/useOrderAccount";
 import type { CurrentAccount } from "../order/orderAccount";
 import { useFillAccount } from "../replay-fills/useFillAccount";
-import { useLadderFills, useReplayMoment } from "../replay-fills/useLadderFills";
-import type { LadderFills } from "../replay-fills/rowFills";
+import { useLadderFills, useLadderFillsWithSummary, useReplayMoment } from "../replay-fills/useLadderFills";
+import { type ReplayGhostGate, replayGhostGateOf } from "../replay-fills/useLadderOrders";
+import type { LadderFills, LadderFillSummary } from "../replay-fills/rowFills";
 import type { FillAccount, ReplayMoment } from "../replay-fills/useReplayFills";
 import { buildLadderRows, defaultLadderPrices, type LadderPrices, type LadderRow, ROWS_ABOVE_BASE } from "./ladder";
 import type { LadderBounds, ResolvedLadderMarket } from "./ladderMarket";
@@ -147,17 +149,28 @@ export function useLadderView(market: LadderMarket, { code, windowId, pager, pic
 export interface LadderReplayFills {
   readonly moment: ReplayMoment | null;
   readonly account: FillAccount | null;
+  readonly speed: number;
+  readonly ghostGate: ReplayGhostGate;
   readonly fills: LadderFills | null;
+  readonly summary: LadderFillSummary | null;
 }
 
 export function useLadderReplayFills(market: LadderMarket, code: SymbolCode, windowId: WindowId, orderAccount: CurrentAccount | null): LadderReplayFills {
+  const windowReplay = useWindowReplay(windowId, code);
   const cursorMoment = useReplayMoment(useWorkspaceReplayCursor(code, windowId));
   const moment = market.replay.kind === "live" ? null : cursorMoment;
+  const speed = replaySpeedOf(windowReplay);
+  const ghostGate = useMemo(() => replayGhostGateOf(windowReplay), [windowReplay]);
   const account = useFillAccount(orderAccount);
-  const fills = useLadderFills(code, market.replay.kind === "past" ? moment : null, account, market.tickRule);
-  return { moment, account, fills };
+  const { fills, summary } = useLadderFillsWithSummary(code, market.replay.kind === "past" ? moment : null, moment, account, market.tickRule, speed);
+  return { moment, account, speed, ghostGate, fills, summary };
 }
 
 export function useObservedLadderFills(market: LadderMarket, code: SymbolCode, windowId: WindowId): LadderFills | null {
-  return useLadderReplayFills(market, code, windowId, useOrderWindowAccount().current).fills;
+  const windowReplay = useWindowReplay(windowId, code);
+  const cursorMoment = useReplayMoment(useWorkspaceReplayCursor(code, windowId));
+  const moment = market.replay.kind === "past" ? cursorMoment : null;
+  const speed = replaySpeedOf(windowReplay);
+  const account = useFillAccount(useOrderWindowAccount().current);
+  return useLadderFills(code, moment, account, market.tickRule, speed);
 }

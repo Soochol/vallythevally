@@ -1023,4 +1023,77 @@ describe("ReplayEngine", () => {
 
     engine.dispose();
   });
+
+  it("increments seekSeq on explicit seek, stepSec, stepTick(-1), and loop wrap, but not on stepTick(1) or playback", async () => {
+    const { session, meta, spanBuf } = makeFixture();
+    const tickEngine = new ReplayEngine({
+      code: "005930",
+      session,
+      meta,
+      spanFetcher: async () => spanBuf.slice(0),
+      nowPerf: () => 1_000,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+
+    const initialSeq = tickEngine.getControlState().seekSeq!;
+    expect(initialSeq).toBe(1);
+
+    tickEngine.stepTick(1);
+    expect(tickEngine.getControlState().seekSeq).toBe(initialSeq);
+
+    tickEngine.setPlaying(true);
+    tickEngine.stepFrameForTest(400);
+    expect(tickEngine.getControlState().seekSeq).toBe(initialSeq);
+
+    tickEngine.setLoop({ aMs: M540, bMs: M540 + 1_000 });
+    tickEngine.stepFrameForTest(1_500);
+    expect(tickEngine.getControlState().seekSeq).toBe(initialSeq + 1);
+
+    tickEngine.setPlaying(false);
+    tickEngine.setLoop(null);
+    tickEngine.seekSec(540 * 60 + 2);
+    expect(tickEngine.getControlState().seekSeq).toBe(initialSeq + 2);
+
+    tickEngine.stepSec(5);
+    expect(tickEngine.getControlState().seekSeq).toBe(initialSeq + 3);
+
+    tickEngine.stepTick(-1);
+    expect(tickEngine.getControlState().seekSeq).toBe(initialSeq + 4);
+    tickEngine.dispose();
+
+    const minuteDay: BookReplayDay = {
+      symbol: "005930",
+      date: DATE,
+      coverage: "collected",
+      previousClose: 70_000,
+      covered: [[540, 542]],
+      books: [
+        { minute: 540, asks: [[71_100, 100]], bids: [[71_000, 100]], totalAsk: 100, totalBid: 100 },
+      ],
+      trades: [
+        [540, 540 * 60 + 1, 71_000, 10],
+        [540, 540 * 60 + 8, 71_100, 10],
+      ],
+    };
+    const minuteSession = buildReplaySession({
+      day: minuteDay,
+      bars1m: [],
+      quoteTotals: [],
+      programPoints: [],
+      previousClose: 70_000,
+      symbolKind: "common",
+    });
+    const minuteEngine = new ReplayEngine({
+      code: "005930",
+      session: minuteSession,
+      meta: null,
+      initialSec: 540 * 60 + 1,
+    });
+    const minuteSeq = minuteEngine.getControlState().seekSeq!;
+    minuteEngine.stepTick(1);
+    expect(minuteEngine.getControlState().seekSeq).toBe(minuteSeq);
+    minuteEngine.stepTick(-1);
+    expect(minuteEngine.getControlState().seekSeq).toBe(minuteSeq + 1);
+    minuteEngine.dispose();
+  });
 });

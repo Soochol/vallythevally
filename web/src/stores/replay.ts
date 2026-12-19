@@ -237,6 +237,7 @@ function sameControl(a: ReplayEngineControlState, b: ReplayEngineControlState): 
     || a.buffering !== b.buffering
     || a.activeSecond !== b.activeSecond
     || a.loadedSpanCount !== b.loadedSpanCount
+    || (a.seekSeq ?? 0) !== (b.seekSeq ?? 0)
   ) {
     return false;
   }

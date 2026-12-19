@@ -1,7 +1,12 @@
 import type { ReplayEngine, ReplayEngineControlState } from "./replayEngine";
 
 const onlySecondMoved = (a: ReplayEngineControlState, b: ReplayEngineControlState): boolean =>
-  a.playing && b.playing && a.buffering === b.buffering && a.mode === b.mode && a.loadedSpanCount === b.loadedSpanCount;
+  a.playing
+  && b.playing
+  && a.buffering === b.buffering
+  && a.mode === b.mode
+  && a.loadedSpanCount === b.loadedSpanCount
+  && (a.seekSeq ?? 0) === (b.seekSeq ?? 0);
 
 export function relayControl(
   engine: Pick<ReplayEngine, "subscribeControl">,

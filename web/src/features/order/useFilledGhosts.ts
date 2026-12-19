@@ -3,7 +3,7 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { groupKey, type PriceGroup } from "./orderRules";
 import { reportOrderFill, wasOrderFilledSince } from "../../stores/orderSound";
 
-const FILL_GHOST_MS = 900;
+export const FILL_GHOST_MS = 900;
 const NO_GHOSTS: ReadonlyMap<string, PriceGroup> = new Map();
 
 const ordersOf = (groups: ReadonlyMap<string, PriceGroup>): ReadonlyMap<string, TradingOpenOrder> => {

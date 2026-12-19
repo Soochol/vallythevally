@@ -296,6 +296,24 @@ describe("useReplayStore 그룹별 복기", () => {
     expect(setModeA).toHaveBeenLastCalledWith({ kind: "tick", rateHz: 30, filter: "all" });
   });
 
+  test("setControl은 seekSeq 변경을 감지해 상태를 갱신한다", () => {
+    store().open(GROUP_A, CELL_A, SAMSUNG);
+    const runId = store().startTick(GROUP_A, { date: "20261125", start: { kind: "dayStart" }, autoPlay: false });
+    const base = tickPhaseOf(GROUP_A).control;
+    const listener = vi.fn();
+    const unsubscribe = useReplayStore.subscribe(listener);
+    try {
+      store().setControl(GROUP_A, runId, { ...base, seekSeq: 1 });
+      expect(listener).toHaveBeenCalledTimes(1);
+      store().setControl(GROUP_A, runId, { ...base, seekSeq: 1 });
+      expect(listener).toHaveBeenCalledTimes(1);
+      store().setControl(GROUP_A, runId, { ...base, seekSeq: 2 });
+      expect(listener).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   test("setLoad는 같은 값을 거르고 모르는 변형은 그대로 반영한다", () => {
     store().open(GROUP_A, CELL_A, SAMSUNG);
     const runId = store().startTick(GROUP_A, { date: "20261125", start: { kind: "dayStart" }, autoPlay: false });

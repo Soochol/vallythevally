@@ -1,16 +1,19 @@
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
+import type { OrderSide } from "../../api/generated/OrderSide";
 import type { Quote } from "../../api/generated/Quote";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { SIDE_LABEL } from "../../lib/orderSide";
 import { isMarketOpen } from "../../lib/time";
 import { formatPercent, formatPrice, MINUS } from "../../lib/format";
 import { DEFAULT_TRADING_HOURS, formatClockMinute, isAfterMarketUnsupported, sessionSchedule, type TradingHours } from "../../lib/marketSession";
 import type { WatchQuote } from "../../stores/quoteBook";
 import { formatShares, formatWon } from "../market-window/format";
 import { secondOfDay } from "../../feed/tradeTape";
-import type { Position, ReplayHolding, UnknownPositionReason } from "../../journal/replayFills";
+import type { Position, ReplayHolding, SideFillSummary, UnknownPositionReason } from "../../journal/replayFills";
+import type { LadderFillSummary } from "../replay-fills/rowFills";
 import { groupKey, type PriceGroup } from "./orderRules";
 import type { PendingWrite } from "./pendingWrites";
 import type { HeldNow } from "../replay-fills/useReplayFills";
@@ -110,9 +113,21 @@ const figuresDisplay = (figures: ProfitFigures | null, unit: ProfitUnit): Profit
 export type HoldingView =
   | { readonly kind: "live" }
   | { readonly kind: "now_during_replay" }
-  | { readonly kind: "then"; readonly holding: ReplayHolding | null; readonly price: number | null };
+  | { readonly kind: "then"; readonly holding: ReplayHolding | null; readonly price: number | null; readonly fills: LadderFillSummary | null };
 
 export type ThenView = Extract<HoldingView, { readonly kind: "then" }>;
+
+export function sideFillSummaryText(side: OrderSide, summary: SideFillSummary): string {
+  return `${SIDE_LABEL[side]} ${formatShares(summary.quantity)} · ${summary.count.toLocaleString("ko-KR")}건`;
+}
+
+export function fillSummaryTitle(summary: LadderFillSummary): string {
+  const parts: string[] = [];
+  if (summary.buy.count > 0) parts.push(sideFillSummaryText("buy", summary.buy));
+  if (summary.sell.count > 0) parts.push(sideFillSummaryText("sell", summary.sell));
+  const label = `당일 누적 체결 · ${parts.join(" / ")}`;
+  return summary.note === null ? label : `${label} · ${summary.note}`;
+}
 
 export const THEN_UNKNOWN_TEXT = "당시 평단가를 알 수 없음";
 

@@ -134,6 +134,7 @@ export interface ReplayEngineControlState {
   readonly mode: PlaybackMode;
   readonly activeSecond: number;
   readonly loadedSpanCount: number;
+  readonly seekSeq?: number;
 }
 
 export interface ReplayMarketStepEvent {
@@ -424,6 +425,7 @@ export class ReplayEngine {
   private activeSpanStart = -1;
   private eventCursor = -1;
   private activeSecond = -1;
+  private seekSeq = 0;
   private pendingFirstTickSpanStart: number | null = null;
 
   private currentBook: ReplayBookState = EMPTY_BOOK;
@@ -544,6 +546,7 @@ export class ReplayEngine {
       mode: this.mode,
       activeSecond: Math.floor(this.cursorMs / 1000),
       loadedSpanCount: this.loader.cachedKeys().length,
+      seekSeq: this.seekSeq,
     };
   }
 
@@ -671,11 +674,14 @@ export class ReplayEngine {
     this.seekMs(sec * 1000);
   }
 
-  seekMs(targetMs: number, options?: { readonly fromLoop?: boolean }): void {
-    this.seekMsInternal(targetMs, options?.fromLoop === true, false);
+  seekMs(targetMs: number, options?: { readonly fromLoop?: boolean; readonly fromStep?: boolean }): void {
+    this.seekMsInternal(targetMs, options?.fromLoop === true, false, options?.fromStep === true);
   }
 
-  private seekMsInternal(targetMs: number, fromLoop: boolean, preserveFirstTickSnap: boolean): void {
+  private seekMsInternal(targetMs: number, fromLoop: boolean, preserveFirstTickSnap: boolean, fromStep = false): void {
+    if (!fromStep) {
+      this.seekSeq += 1;
+    }
     if (!preserveFirstTickSnap) {
       this.pendingFirstTickSpanStart = null;
     }
@@ -763,7 +769,7 @@ export class ReplayEngine {
     if (this.playing) this.setPlaying(false);
     if (this.resolution === "minute_only") {
       const nextSec = stepTickSec(this.session.frames, this.cursorMs / 1000, dir);
-      this.seekMs(nextSec * 1000);
+      this.seekMs(nextSec * 1000, dir > 0 ? { fromStep: true } : undefined);
       return;
     }
 
