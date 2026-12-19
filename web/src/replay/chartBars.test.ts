@@ -337,6 +337,50 @@ describe("projectTickReplayBars", () => {
     expect(res.bars.map((b) => b.t)).toEqual([DAY_START + 540 * 60]);
     expect(res.current).toEqual({ t: DAY_START + 542 * 60, o: 71_200, h: 71_300, l: 71_200, c: 71_300, v: 80 });
   });
+
+  test("applies per-date tradingHours across prior normal-day bars and CSAT delayed-open session minutes when regularHoursOnly is true", () => {
+    const csatDate = "20261119";
+    const csatDayStart = kstMidnightUnix(csatDate);
+    const prevNormalDayStart = kstMidnightUnix("20261118");
+    const tradingHours = { "20261119": { openMinute: 600, closeMinute: 990 } };
+    const priorBars: Bar[] = [
+      { t: prevNormalDayStart + 8 * 3600 + 50 * 60, o: 69_000, h: 69_100, l: 68_900, c: 69_050, v: 100 },
+      { t: prevNormalDayStart + 9 * 3600, o: 69_500, h: 69_600, l: 69_400, c: 69_550, v: 200 },
+      { t: prevNormalDayStart + 16 * 3600, o: 69_900, h: 70_000, l: 69_800, c: 69_950, v: 300 },
+    ];
+    const csatSession: ReplaySession = {
+      ...makeSession([
+        makeMinute(570, 70_000, 70_100, 69_900, 70_050, 100),
+        makeMinute(600, 71_000, 71_200, 70_900, 71_100, 500),
+        makeMinute(990, 72_000, 72_100, 71_900, 72_050, 400),
+        makeMinute(991, 73_000, 73_100, 72_900, 73_050, 200),
+      ]),
+      date: csatDate,
+      dayStartUnix: csatDayStart,
+      sessionStartSec: 600 * 60,
+      sessionEndSec: 990 * 60,
+    };
+
+    const res = projectTickReplayBars({
+      session: csatSession,
+      frame: makeFrame({
+        cursorMs: 991 * 60_000 + 30_000,
+        formingBar: { minute: 991, open: 73_000, high: 73_100, low: 72_900, close: 73_050, volume: 200 },
+      }),
+      period: "1m",
+      priorBars,
+      regularHoursOnly: true,
+      isArchive: false,
+      tradingHours,
+    });
+
+    expect(res.bars.map((b) => b.t)).toEqual([
+      prevNormalDayStart + 9 * 3600,
+      csatDayStart + 600 * 60,
+      csatDayStart + 990 * 60,
+    ]);
+    expect(res.current).toBeNull();
+  });
 });
 
 describe("planTickReplayTransition", () => {

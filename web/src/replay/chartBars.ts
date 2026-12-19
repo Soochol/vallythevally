@@ -2,6 +2,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { History } from "../chart/barFeed";
 import { PERIOD_ORDER } from "../chart/crosshairSync";
+import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
 import { isRegularHours, toChartTime } from "../lib/time";
 import type { MinutePeriod } from "../lib/symbol";
 import type { ReplayEngineFrame } from "./replayEngine";
@@ -15,6 +16,7 @@ export interface ProjectTickReplayBarsInput {
   readonly priorPeriod?: MinutePeriod | null;
   readonly regularHoursOnly: boolean;
   readonly isArchive: boolean;
+  readonly tradingHours?: TradingHoursByDate;
 }
 
 export interface ProjectedTickReplayBars {
@@ -109,6 +111,7 @@ function aggregatePriorBars(
   period: MinutePeriod,
   dayStartUnix: number,
   regularHoursOnly: boolean,
+  tradingHours?: TradingHoursByDate,
 ): Bar[] {
   const sourceMins = priorPeriod !== null && priorPeriod !== undefined ? PERIOD_ORDER[priorPeriod] : PERIOD_ORDER[period];
   const targetMins = PERIOD_ORDER[period];
@@ -118,7 +121,7 @@ function aggregatePriorBars(
   const out: Bar[] = [];
   for (const bar of priorBars) {
     if (bar.t >= dayStartUnix) continue;
-    if (regularHoursOnly && !isRegularHours(bar.t)) continue;
+    if (regularHoursOnly && !isRegularHours(bar.t, tradingHoursForTime(bar.t, tradingHours))) continue;
     if (targetMins === sourceMins) {
       const last = out[out.length - 1];
       if (last && last.t >= bar.t) continue;
@@ -128,7 +131,7 @@ function aggregatePriorBars(
     const wall = toChartTime(bar.t);
     const dayOffset = ((wall % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
     const bucketT = bar.t - dayOffset + Math.floor(dayOffset / targetSec) * targetSec;
-    if (regularHoursOnly && !isRegularHours(bucketT)) continue;
+    if (regularHoursOnly && !isRegularHours(bucketT, tradingHoursForTime(bucketT, tradingHours))) continue;
     const last = out[out.length - 1];
     if (last && last.t === bucketT) {
       out[out.length - 1] = {
@@ -147,7 +150,7 @@ function aggregatePriorBars(
 }
 
 export function projectTickReplayBars(input: ProjectTickReplayBarsInput): ProjectedTickReplayBars {
-  const { session, frame, period, priorBars, priorPeriod, regularHoursOnly, isArchive } = input;
+  const { session, frame, period, priorBars, priorPeriod, regularHoursOnly, isArchive, tradingHours } = input;
   const periodMins = PERIOD_ORDER[period];
   const curMin = Math.floor(frame.cursorMs / 60_000);
   const curSec = Math.floor(frame.cursorMs / 1_000);
@@ -155,7 +158,7 @@ export function projectTickReplayBars(input: ProjectTickReplayBarsInput): Projec
 
   const bars: Bar[] = isArchive
     ? []
-    : aggregatePriorBars(priorBars, priorPeriod, period, session.dayStartUnix, regularHoursOnly);
+    : aggregatePriorBars(priorBars, priorPeriod, period, session.dayStartUnix, regularHoursOnly, tradingHours);
 
   const buckets = new Map<number, { o: number; h: number; l: number; c: number; v: number }>();
   for (const pt of session.minutes) {
@@ -164,7 +167,7 @@ export function projectTickReplayBars(input: ProjectTickReplayBarsInput): Projec
     if (part === null) continue;
     const startMin = Math.floor(pt.minute / periodMins) * periodMins;
     const bucketT = session.dayStartUnix + startMin * 60;
-    if (regularHoursOnly && !isRegularHours(bucketT)) continue;
+    if (regularHoursOnly && !isRegularHours(bucketT, tradingHoursForTime(bucketT, tradingHours))) continue;
     const existing = buckets.get(startMin);
     if (existing) {
       if (part.high > existing.h) existing.h = part.high;

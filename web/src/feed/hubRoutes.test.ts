@@ -1,4 +1,5 @@
 import type { SeriesKey } from "../api/bars";
+import { useServerCalendarStore } from "../api/serverMode";
 import { describe, expect, test, vi } from "vitest";
 import type { FeedEvent, SubEvent } from "./marketSocket";
 import type { MinuteBar } from "../api/generated/contract/MinuteBar";
@@ -1136,5 +1137,102 @@ describe("정규장 허브·직결 실시간 봉 필터링", () => {
     expect(regularGot.find((e) => e.type === "subscribed")?.current?.c).toBe(71_000);
     stopFull();
     stopRegular();
+  });
+
+  test("개장 지연일 정규장 구독은 09:30을 제외하고 10:00~16:30을 통과시키며 16:31을 무시한다", () => {
+    const csatMs = (hh: number, mm: number) => Date.parse(`2026-11-19T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+09:00`);
+    const csatBar = (hh: number, mm: number, price: number): MinuteBar => ({
+      startMs: csatMs(hh, mm),
+      open: price,
+      high: price,
+      low: price,
+      close: price,
+      volume: 10,
+    });
+    useServerCalendarStore.setState({
+      closedDays: [],
+      openOverrides: [],
+      tradingHours: { "20261119": { openMinute: 600, closeMinute: 990 } },
+    });
+    const { feed, subs } = fakeFeed();
+    const got: SubEvent[] = [];
+    const route = hubBarRoute(feed, async () => null, () => csatMs(16, 30));
+    const stop = route.subscribe({ symbol: "005930", venue: "combined", period: "1m", regularHours: true }, "csat-1", (event) => got.push(event));
+    try {
+      const push = (kind: "snapshot" | "delta", bars: MinuteBar[]) => {
+        subs[0]!.handler({
+          type: "frame",
+          stream: subs[0]!.ref,
+          frame: { kind, venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: csatMs(8, 0), bars } } },
+        });
+      };
+      push("snapshot", [csatBar(9, 30, 60_000)]);
+      expect(got.some((e) => (e.type === "bar" && e.bar.c === 60_000) || (e.type === "subscribed" && e.current?.c === 60_000))).toBe(false);
+
+      push("delta", [csatBar(10, 0, 70_000)]);
+      expect(got.some((e) => (e.type === "bar" && e.bar.c === 70_000) || (e.type === "subscribed" && e.current?.c === 70_000))).toBe(true);
+
+      push("delta", [csatBar(16, 30, 72_000)]);
+      expect(got.some((e) => e.type === "bar" && e.bar.c === 72_000)).toBe(true);
+
+      const countBeforeAfter = got.length;
+      push("delta", [csatBar(16, 31, 80_000)]);
+      expect(got.length).toBe(countBeforeAfter);
+    } finally {
+      stop();
+      useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
+    }
+  });
+
+  test("구독 도중 tradingHours가 도착하면 regularStore를 fullStore에서 다시 구성하고 정규장 뷰에 반영한다", () => {
+    const csatMs = (hh: number, mm: number) => Date.parse(`2026-11-19T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+09:00`);
+    const csatBar = (hh: number, mm: number, price: number): MinuteBar => ({
+      startMs: csatMs(hh, mm),
+      open: price,
+      high: price,
+      low: price,
+      close: price,
+      volume: 10,
+    });
+    useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
+    const { feed, subs } = fakeFeed();
+    const got: SubEvent[] = [];
+    const route = hubBarRoute(feed, async () => null, () => csatMs(16, 30));
+    const stop = route.subscribe({ symbol: "005930", venue: "combined", period: "1m", regularHours: true }, "csat-late", (event) => got.push(event));
+    try {
+      subs[0]!.handler({
+        type: "frame",
+        stream: subs[0]!.ref,
+        frame: {
+          kind: "snapshot",
+          venue: "combined",
+          symbol: 1,
+          sequence: 1,
+          body: {
+            channel: "bars",
+            data: {
+              coveredFromMs: csatMs(8, 0),
+              bars: [csatBar(9, 30, 60_000), csatBar(16, 29, 72_000)],
+            },
+          },
+        },
+      });
+      expect(got).toEqual([
+        { type: "subscribed", sub: "csat-late", seq: UNSEQUENCED_HUB_BAR, current: { t: csatMs(9, 30) / 1000, o: 60_000, h: 60_000, l: 60_000, c: 60_000, v: 10 } },
+      ]);
+
+      useServerCalendarStore.setState({
+        closedDays: [],
+        openOverrides: [],
+        tradingHours: { "20261119": { openMinute: 600, closeMinute: 990 } },
+      });
+      expect(got.slice(1)).toEqual([
+        { type: "resync" },
+        { type: "subscribed", sub: "csat-late", seq: UNSEQUENCED_HUB_BAR, current: { t: csatMs(16, 29) / 1000, o: 72_000, h: 72_000, l: 72_000, c: 72_000, v: 10 } },
+      ]);
+    } finally {
+      stop();
+      useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
+    }
   });
 });

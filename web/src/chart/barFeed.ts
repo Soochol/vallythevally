@@ -6,6 +6,7 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import type { MarketSocketLike, SubEvent } from "../feed/marketSocket";
 import { FILL_PARTIAL_MS, MAX_FILL_PAGES, OLDER_PAGE_MAX, olderPageLimit } from "./olderCover";
+import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
 import { isRegularHours } from "../lib/time";
 
 /** 칸 하나가 지금 가진 봉. bars는 확정 봉(t 오름차순), current는 진행 중 구간의 봉. */
@@ -15,20 +16,23 @@ export interface History {
   nextBefore: UnixSeconds | null;
 }
 
-const regularBarsCache = new WeakMap<readonly Bar[], Bar[]>();
+const regularBarsCache = new WeakMap<
+  readonly Bar[],
+  { readonly tradingHours: TradingHoursByDate | undefined; readonly bars: Bar[] }
+>();
 
-function regularBarsOf(bars: Bar[]): Bar[] {
+function regularBarsOf(bars: Bar[], tradingHours?: TradingHoursByDate): Bar[] {
   const cached = regularBarsCache.get(bars);
-  if (cached) return cached;
-  const filtered = bars.filter((b) => isRegularHours(b.t));
+  if (cached && cached.tradingHours === tradingHours) return cached.bars;
+  const filtered = bars.filter((b) => isRegularHours(b.t, tradingHoursForTime(b.t, tradingHours)));
   const next = filtered.length === bars.length ? bars : filtered;
-  regularBarsCache.set(bars, next);
+  regularBarsCache.set(bars, { tradingHours, bars: next });
   return next;
 }
 
-export function filterRegularHistory(h: History): History {
-  const bars = regularBarsOf(h.bars);
-  const current = h.current && isRegularHours(h.current.t) ? h.current : null;
+export function filterRegularHistory(h: History, tradingHours?: TradingHoursByDate): History {
+  const bars = regularBarsOf(h.bars, tradingHours);
+  const current = h.current && isRegularHours(h.current.t, tradingHoursForTime(h.current.t, tradingHours)) ? h.current : null;
   if (bars === h.bars && current === h.current) return h;
   return {
     bars,

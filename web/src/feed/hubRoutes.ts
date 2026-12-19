@@ -19,12 +19,14 @@ import type { TradePrint } from "../api/generated/contract/TradePrint";
 import { effectiveRegularHours, fetchBarsPage, seriesKeyId, type SeriesKey } from "../api/bars";
 import type { BarsPage } from "../api/generated/BarsPage";
 import { originOf } from "../api/savedSource";
+import { useServerCalendarStore } from "../api/serverMode";
 import { type PastBars, serverPastBars } from "./direct/pastBars";
 import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
 import { AppendLog, AppendReader } from "./appendLog";
 import { reportRelayLimits } from "./relayLimitReporting";
 import { KST_OFFSET_SECONDS } from "../lib/kst";
+import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
 import { isRegularHours } from "../lib/time";
 import { RECENT_PRINTS, RECENT_PROGRAM_ROWS, type FeedGapCause, type HubEvent, type HubFrameKind, type StreamRef } from "./protocol";
 
@@ -944,9 +946,37 @@ interface BarView {
   close?(): void;
 }
 
-function filterRegularMinuteBars(data: MinuteBars): MinuteBars {
-  const bars = data.bars.filter((bar) => isRegularHours(seconds(bar.startMs)));
+function filterRegularMinuteBars(data: MinuteBars, tradingHours?: TradingHoursByDate): MinuteBars {
+  const bars = data.bars.filter((bar) => {
+    const t = seconds(bar.startMs);
+    return isRegularHours(t, tradingHoursForTime(t, tradingHours));
+  });
   return bars.length === data.bars.length ? data : { coveredFromMs: data.coveredFromMs, bars };
+}
+
+function sameMinuteKeys(a: MinuteStore, b: MinuteStore): boolean {
+  if (a.coveredFromMs !== b.coveredFromMs || a.minutes.size !== b.minutes.size) return false;
+  for (const key of a.minutes.keys()) {
+    if (!b.minutes.has(key)) return false;
+  }
+  return true;
+}
+
+function buildRegularStore(fullStore: MinuteStore, tradingHours: TradingHoursByDate): MinuteStore {
+  const regularStore = new MinuteStore();
+  if (fullStore.coveredFromMs !== null) {
+    regularStore.apply(
+      "snapshot",
+      filterRegularMinuteBars(
+        {
+          coveredFromMs: fullStore.coveredFromMs,
+          bars: Array.from(fullStore.minutes.values()),
+        },
+        tradingHours,
+      ),
+    );
+  }
+  return regularStore;
 }
 
 interface SharedMinutes {
@@ -958,7 +988,12 @@ interface SharedMinutes {
   stop: () => void;
 }
 
-export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: FetchSeed = fetchCurrentBar, now: () => number = Date.now, past: PastBars = serverPastBars): BarRoute {
+export function hubBarRoute(
+  hubFeed: Pick<HubFeed, "subscribe">,
+  fetchSeed: FetchSeed = fetchCurrentBar,
+  now: () => number = Date.now,
+  past: PastBars = serverPastBars,
+): BarRoute {
   const feed = reportRelayLimits(hubFeed);
   const shared = new Map<string, SharedMinutes>();
   const seeds = sharedSeeds(fetchSeed);
@@ -976,7 +1011,7 @@ export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: Fetc
         const regularViews = new Set<BarView>();
         const created: SharedMinutes = { fullStore, fullViews, regularStore: null, regularViews, subscribed: false, stop: () => {} };
         shared.set(id, created);
-        created.stop = feed.subscribe(ref, (event) => {
+        const stopFeed = feed.subscribe(ref, (event) => {
           if (event.type === "subscribed") {
             created.subscribed = true;
             for (const view of [...fullViews, ...regularViews]) view.subscribed();
@@ -998,7 +1033,7 @@ export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: Fetc
           const regularStore = created.regularStore;
           if (regularStore !== null) {
             const hadCoverage = regularStore.coveredFromMs !== null;
-            const filtered = filterRegularMinuteBars(body.data);
+            const filtered = filterRegularMinuteBars(body.data, useServerCalendarStore.getState().tradingHours);
             const regularResult = regularStore.apply(kind, filtered);
             const gainedCoverage = !hadCoverage && regularStore.coveredFromMs !== null;
             if (regularResult.change === "restart" || kind !== "delta" || gainedCoverage || filtered.bars.length > 0 || regularResult.evicted.length > 0) {
@@ -1006,6 +1041,18 @@ export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: Fetc
             }
           }
         });
+        const stopCalendar = useServerCalendarStore.subscribe((state, prev) => {
+          if (state.tradingHours === prev.tradingHours) return;
+          if (created.regularStore === null || created.fullStore.coveredFromMs === null) return;
+          const nextRegular = buildRegularStore(created.fullStore, state.tradingHours);
+          if (sameMinuteKeys(created.regularStore, nextRegular)) return;
+          created.regularStore = nextRegular;
+          for (const view of [...regularViews]) view.update(nextRegular, "restart");
+        });
+        created.stop = () => {
+          stopCalendar();
+          stopFeed();
+        };
         entry = created;
       }
       const period = key.period;
@@ -1013,17 +1060,7 @@ export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: Fetc
       const isRegular = effectiveRegularHours(key.venue, Boolean(key.regularHours));
       if (isRegular) {
         if (entry.regularStore === null) {
-          const regularStore = new MinuteStore();
-          if (entry.fullStore.coveredFromMs !== null) {
-            regularStore.apply(
-              "snapshot",
-              filterRegularMinuteBars({
-                coveredFromMs: entry.fullStore.coveredFromMs,
-                bars: Array.from(entry.fullStore.minutes.values()),
-              }),
-            );
-          }
-          entry.regularStore = regularStore;
+          entry.regularStore = buildRegularStore(entry.fullStore, useServerCalendarStore.getState().tradingHours);
         }
         entry.regularViews.add(view);
         view.update(entry.regularStore, "data");

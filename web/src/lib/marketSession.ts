@@ -1,8 +1,7 @@
 import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { isEtfOrEtn } from "./symbol";
-import { isMarketOpen } from "./time";
-import { DAY_SECONDS, KST_OFFSET_SECONDS, kstDay, kstIsoDateOf } from "./kst";
+import { DAY_SECONDS, KST_OFFSET_SECONDS, kstDay } from "./kst";
 
 export type MarketSession = "closed" | "preMarket" | "openingAuction" | "regular" | "closingAuction" | "nxtAfter";
 
@@ -125,13 +124,38 @@ export function isValidTradingHours(openMinute: number, closeMinute: number): bo
   );
 }
 
+const tradingHoursByDayCache = new WeakMap<TradingHoursByDate, ReadonlyMap<number, TradingHours>>();
+
+function parseCompactDateDay(date: string): number | null {
+  if (date.length !== 8) return null;
+  const year = Number(date.slice(0, 4));
+  const month = Number(date.slice(4, 6));
+  const day = Number(date.slice(6, 8));
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  return Math.floor(Date.UTC(year, month - 1, day) / (DAY_SECONDS * 1000));
+}
+
+function tradingHoursMapOf(byDate: TradingHoursByDate): ReadonlyMap<number, TradingHours> {
+  const cached = tradingHoursByDayCache.get(byDate);
+  if (cached !== undefined) return cached;
+  const byDay = new Map<number, TradingHours>();
+  for (const [date, hours] of Object.entries(byDate)) {
+    const day = parseCompactDateDay(date);
+    if (day !== null && hours !== undefined) byDay.set(day, hours);
+  }
+  tradingHoursByDayCache.set(byDate, byDay);
+  return byDay;
+}
+
 export function tradingHoursForDate(date: string, byDate?: TradingHoursByDate): TradingHours {
   if (byDate === undefined || !Object.hasOwn(byDate, date)) return DEFAULT_TRADING_HOURS;
   return byDate[date] ?? DEFAULT_TRADING_HOURS;
 }
 
 export function tradingHoursForDay(day: number, byDate?: TradingHoursByDate): TradingHours {
-  return tradingHoursForDate(kstIsoDateOf(day).replaceAll("-", ""), byDate);
+  if (byDate === undefined) return DEFAULT_TRADING_HOURS;
+  const byDay = tradingHoursMapOf(byDate);
+  return byDay.size === 0 ? DEFAULT_TRADING_HOURS : (byDay.get(day) ?? DEFAULT_TRADING_HOURS);
 }
 
 export function tradingHoursForTime(time: UnixSeconds, byDate?: TradingHoursByDate): TradingHours {
@@ -155,7 +179,7 @@ export function isTradingHoursKst(unixSeconds: UnixSeconds): boolean {
 function isMarketOpenForDay(unixSeconds: UnixSeconds, closedToday?: boolean): boolean {
   if (closedToday === true) return false;
   if (closedToday === false) return isTradingHoursKst(unixSeconds);
-  return isMarketOpen(unixSeconds);
+  return !isWeekendKst(unixSeconds) && isTradingHoursKst(unixSeconds);
 }
 
 export function marketSession(

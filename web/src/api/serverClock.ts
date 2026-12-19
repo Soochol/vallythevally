@@ -6,8 +6,8 @@ import {
   afterHoursWindows,
   DEFAULT_TRADING_HOURS,
   FIRST_SESSION_SECOND,
-  REGULAR_OPEN_SECOND,
   sessionSchedule,
+  type SessionSchedule,
   type TradingHours,
   tradingHoursForTime,
 } from "../lib/marketSession";
@@ -33,7 +33,32 @@ const KST_OFFSET_SECONDS = 9 * 3600;
 const DAY_SECONDS = 86_400;
 const kstSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;
 
-export const PRICE_LIMIT_REFRESHES_KST: readonly number[] = [FIRST_SESSION_SECOND, kstSec(8, 30), kstSec(8, 50), REGULAR_OPEN_SECOND];
+function buildPriceLimitRefreshesKst(schedule: SessionSchedule): readonly number[] {
+  return Object.freeze(
+    Array.from(
+      new Set([
+        FIRST_SESSION_SECOND,
+        schedule.openingAuctionStart,
+        schedule.combinedOpeningAuctionStart,
+        schedule.regularOpen,
+      ]),
+    ).sort((a, b) => a - b),
+  );
+}
+
+const priceLimitRefreshesCache = new WeakMap<SessionSchedule, readonly number[]>();
+
+export const PRICE_LIMIT_REFRESHES_KST: readonly number[] = buildPriceLimitRefreshesKst(sessionSchedule(DEFAULT_TRADING_HOURS));
+priceLimitRefreshesCache.set(sessionSchedule(DEFAULT_TRADING_HOURS), PRICE_LIMIT_REFRESHES_KST);
+
+export function priceLimitRefreshesKst(hours: TradingHours = DEFAULT_TRADING_HOURS): readonly number[] {
+  const schedule = sessionSchedule(hours);
+  const cached = priceLimitRefreshesCache.get(schedule);
+  if (cached !== undefined) return cached;
+  const next = buildPriceLimitRefreshesKst(schedule);
+  priceLimitRefreshesCache.set(schedule, next);
+  return next;
+}
 
 export function afterHoursBoundariesKst(hours: TradingHours): readonly number[] {
   const windows = afterHoursWindows(hours);
@@ -78,16 +103,17 @@ function boundariesForHours(hours: TradingHours): readonly number[] {
   ).sort((a, b) => a - b);
 }
 
+const marketSessionBoundariesCache = new WeakMap<SessionSchedule, readonly number[]>();
 export const MARKET_SESSION_BOUNDARIES_KST: readonly number[] = Object.freeze(boundariesForHours(DEFAULT_TRADING_HOURS));
+marketSessionBoundariesCache.set(sessionSchedule(DEFAULT_TRADING_HOURS), MARKET_SESSION_BOUNDARIES_KST);
 
 export function marketSessionBoundariesFor(hours: TradingHours): readonly number[] {
-  if (
-    hours.openMinute === DEFAULT_TRADING_HOURS.openMinute &&
-    hours.closeMinute === DEFAULT_TRADING_HOURS.closeMinute
-  ) {
-    return MARKET_SESSION_BOUNDARIES_KST;
-  }
-  return boundariesForHours(hours);
+  const schedule = sessionSchedule(hours);
+  const cached = marketSessionBoundariesCache.get(schedule);
+  if (cached !== undefined) return cached;
+  const next = Object.freeze(boundariesForHours(hours));
+  marketSessionBoundariesCache.set(schedule, next);
+  return next;
 }
 
 const EMPTY_SUBSCRIBE = () => () => {};

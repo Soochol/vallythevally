@@ -6,6 +6,8 @@ import type { SymbolInfo } from "./generated/SymbolInfo";
 import { fundamentalsEpoch } from "./fundamentalsFreshness";
 import { getJson } from "./http";
 import { useMarketSessionSeconds } from "./serverClock";
+import { useServerCalendarStore } from "./serverMode";
+import { tradingHoursForTime } from "../lib/marketSession";
 
 const SEARCH_DEBOUNCE_MS = 100;
 
@@ -100,7 +102,8 @@ interface ReceivedFundamentals extends Fundamentals {
 
 export function useFundamentals(code: SymbolCode) {
   const nowSeconds = useMarketSessionSeconds(true, false);
-  const epoch = fundamentalsEpoch(nowSeconds);
+  const tradingHours = useServerCalendarStore((s) => s.tradingHours);
+  const epoch = fundamentalsEpoch(nowSeconds, tradingHoursForTime(nowSeconds, tradingHours));
   const query = useQuery({
     queryKey: ["fundamentals", code],
     queryFn: async ({ signal }): Promise<ReceivedFundamentals> => ({

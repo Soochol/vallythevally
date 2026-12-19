@@ -3,6 +3,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { ApiRequestError } from "../api/http";
+import { useServerCalendarStore } from "../api/serverMode";
 import { isMinutePeriod, type MinutePeriod } from "../lib/symbol";
 import { planTickReplayTransition, projectTickReplayBars } from "../replay/chartBars";
 import type { ReplayEngineFrame } from "../replay/replayEngine";
@@ -288,6 +289,7 @@ export class ChartTickReplay {
       priorPeriod: tr.priorPeriod,
       regularHoursOnly: this.host.regularFilterActive(),
       isArchive: tr.isArchive,
+      tradingHours: useServerCalendarStore.getState().tradingHours,
     });
     const prev = this.host.bars();
     const plan = planTickReplayTransition({

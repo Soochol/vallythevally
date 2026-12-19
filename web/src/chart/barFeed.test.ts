@@ -114,6 +114,38 @@ describe("filterRegularHistory", () => {
       filterSpy.mockRestore();
     }
   });
+
+  test("날짜별 tradingHours를 적용해 일반일과 개장 지연일을 함께 거르고 tradingHours 참조가 바뀌면 캐시를 무효화한다", () => {
+    const kstAt = (date: string, hh: number, mm: number) =>
+      Date.parse(`${date}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+09:00`) / 1000;
+    const normalOpen = bar(kstAt("2026-11-18", 9, 0), 100);
+    const normalClose = bar(kstAt("2026-11-18", 15, 30), 105);
+    const normalAfter = bar(kstAt("2026-11-18", 16, 0), 106);
+    const csatPre = bar(kstAt("2026-11-19", 9, 30), 110);
+    const csatOpen = bar(kstAt("2026-11-19", 10, 0), 115);
+    const csatClose = bar(kstAt("2026-11-19", 16, 30), 120);
+    const csatAfter = bar(kstAt("2026-11-19", 16, 31), 125);
+    const currentClose = bar(kstAt("2026-11-19", 16, 30), 121);
+    const bars = [normalOpen, normalClose, normalAfter, csatPre, csatOpen, csatClose, csatAfter];
+    const h: History = { bars, current: currentClose, nextBefore: 777 };
+
+    const defaultHours = {};
+    const before = filterRegularHistory(h, defaultHours);
+    expect(before).toEqual({
+      bars: [normalOpen, normalClose, csatPre, csatOpen],
+      current: null,
+      nextBefore: 777,
+    });
+
+    const csatHours = { "20261119": { openMinute: 600, closeMinute: 990 } };
+    const after = filterRegularHistory(h, csatHours);
+    expect(after).toEqual({
+      bars: [normalOpen, normalClose, csatOpen, csatClose],
+      current: currentClose,
+      nextBefore: 777,
+    });
+    expect(filterRegularHistory(h, csatHours).bars).toBe(after.bars);
+  });
 });
 
 function fakeSocket() {

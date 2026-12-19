@@ -7,19 +7,21 @@ import { stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
 import { useFundamentals } from "./queries";
 import { useServerClock } from "./serverClock";
+import { useServerCalendarStore } from "./serverMode";
 
 resetDomAfterEach();
 
 afterEach(() => {
   vi.useRealTimers();
   useServerClock.setState({ serverTimeOrigin: null });
+  useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
 });
 
 const TODAY = { symbol: "005930", upperLimit: 91_000, lowerLimit: 49_000 };
 
-function openAt(time: string) {
+function openAt(time: string, date = "2026-12-16") {
   vi.useFakeTimers();
-  const at = Date.parse(`2026-12-16T${time}+09:00`);
+  const at = Date.parse(`${date}T${time}+09:00`);
   vi.setSystemTime(at);
   useServerClock.setState({ serverTimeOrigin: at - performance.now() });
   const reply = { status: 200, body: TODAY as unknown };
@@ -52,4 +54,27 @@ test("받은 뒤에는 다음 경계까지 다시 묻지 않는다", async () =>
   expect(calls).toHaveLength(1);
   await pass(180_000);
   expect(calls).toHaveLength(1);
+});
+
+test("개장 지연일에는 08:30·08:50·09:00에 재조회하지 않고 09:30·09:50·10:00에 다시 받는다", async () => {
+  useServerCalendarStore.setState({
+    closedDays: [],
+    openOverrides: [],
+    tradingHours: { "20261119": { openMinute: 600, closeMinute: 990 } },
+  });
+  const { calls, pass } = openAt("08:29:50", "2026-11-19");
+  await pass(1_000);
+  expect(calls).toHaveLength(1);
+
+  await pass(31 * 60 * 1_000);
+  expect(calls).toHaveLength(1);
+
+  await pass(30 * 60 * 1_000);
+  expect(calls).toHaveLength(2);
+
+  await pass(20 * 60 * 1_000);
+  expect(calls).toHaveLength(3);
+
+  await pass(10 * 60 * 1_000);
+  expect(calls).toHaveLength(4);
 });

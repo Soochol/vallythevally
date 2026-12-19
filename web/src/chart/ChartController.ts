@@ -10,7 +10,7 @@ import { invalidateAxisMeasureCache } from "./axisFormat";
 import { AxisSizer } from "./axisSizer";
 import { SavedMode } from "./savedMode";
 import { useOutageStore } from "../api/outage/outageStore";
-import { isPublicMode } from "../api/serverMode";
+import { isPublicMode, useServerCalendarStore } from "../api/serverMode";
 import { type BarsQuery, effectiveRegularHours, fetchBarsPage, fetchJumpPage, type SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { FinancialsPage } from "../api/generated/FinancialsPage";
@@ -74,6 +74,7 @@ import { addMainSeries, applyMainColors, type MainSeries, priceFormat, setMainDa
 import { type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
 import type { ThemeTokens } from "./theme";
+import { tradingHoursForTime } from "../lib/marketSession";
 import { fromChartTime, isIntraday, isRegularHours, toChartTime } from "../lib/time";
 import type { ChartExtension, ExtensionFactory } from "./extensions";
 import { ChartViewport } from "./chartViewport";
@@ -100,6 +101,15 @@ const PRICE_MODE: Record<PriceScale, PriceScaleMode> = {
   log: PriceScaleMode.Logarithmic,
   percent: PriceScaleMode.Percentage,
 };
+
+function sameBarList(a: readonly Bar[], b: readonly Bar[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
 
 /** 칸 하나의 차트 엔진 래퍼(frontend.md §5.4). React 밖의 명령형 객체다. */
 export class ChartController {
@@ -154,6 +164,7 @@ export class ChartController {
   private realtimeSeen = false;
   private lastSubError: SubErrorCode | null = null;
   private readonly unwatch: () => void;
+  private readonly unwatchCalendar: () => void;
   private readonly detachWheelZoomGuard: () => void;
   private readonly microFeeds: ChartMicroFeeds;
   private microFeedsActive = true;
@@ -520,6 +531,10 @@ export class ChartController {
     );
     this.fineBars = new FineBars(fetchAuxiliaryPage, deps.socket);
     this.unwatch = deps.socket?.watch(() => this.onConnection()) ?? (() => {});
+    this.unwatchCalendar = useServerCalendarStore.subscribe((state, prev) => {
+      if (state.tradingHours === prev.tradingHours) return;
+      this.refilterForTradingHours();
+    });
 
     this.chart.subscribeCrosshairMove((p) => {
       const n = this.bars.length;
@@ -961,6 +976,7 @@ export class ChartController {
     this.resize.disconnect();
     this.hostResize.disconnect();
     this.unwatch();
+    this.unwatchCalendar();
     this.stopMicroFeeds();
     this.feed.dispose();
     this.savedMode.dispose();
@@ -1205,8 +1221,53 @@ export class ChartController {
   }
 
   private deriveHistory(raw: History): History {
-    const base = this.regularIntradayFilterActive() ? filterRegularHistory(raw) : raw;
+    const base = this.regularIntradayFilterActive()
+      ? filterRegularHistory(raw, useServerCalendarStore.getState().tradingHours)
+      : raw;
     return this.view?.period === "D" ? cutHistory(base, this.timeTravel.activeCutoff()) : base;
+  }
+
+  private refilterForTradingHours(): void {
+    if (this.disposed || !this.regularIntradayFilterActive()) return;
+    if (this.tickReplay.isActive()) {
+      this.tickReplay.applyCurrentFrame(false, true);
+      return;
+    }
+    if (this.rawHistory === null) return;
+    const h = this.deriveHistory(this.rawHistory);
+    if (this.history !== null && sameBarList(this.history.bars, h.bars) && this.history.current === h.current) return;
+    const prevLen = this.bars.length;
+    const display = copyDisplayBars(h);
+    this.history = h;
+    const applyDisplay = () => {
+      this.setBars(display, true);
+      this.indicators.refilter(h);
+      this.syncFinancials();
+    };
+    if (prevLen > 0 && display.length > 0) {
+      this.viewport.silently(() => this.viewport.keep(applyDisplay));
+    } else {
+      this.viewport.silently(() => {
+        applyDisplay();
+        if (prevLen === 0 && display.length > 0 && !this.timeTravel.isAwaitingKeep()) this.viewport.showLatest();
+      });
+    }
+    if (this.financialHoverTime !== null) this.hoverIndex = barIndexAt(this.bars, this.financialHoverTime);
+    this.daySeparators.sync();
+    if (!this.timeTravel.isAwaitingKeep()) {
+      if (display.length > 0) {
+        this.refreshReady();
+      } else if (h.nextBefore !== null) {
+        this.ready = null;
+        this.onStatus({ kind: "loading" });
+        this.feed.needOlder();
+      } else {
+        this.ready = null;
+        this.onStatus({ kind: "error", error: new ApiRequestError("internal", "받은 봉이 없습니다") });
+      }
+    }
+    this.legendScheduler.requestLegendSources("base", "indicators", "compare");
+    this.legendScheduler.renderLegend();
   }
 
   private onRealtime(raw: History, bar: Bar, kind: "live" | "confirmed"): void {
@@ -1221,7 +1282,10 @@ export class ChartController {
       this.realtimeSeen = true;
       return;
     }
-    if (this.regularIntradayFilterActive() && !isRegularHours(bar.t)) {
+    if (
+      this.regularIntradayFilterActive() &&
+      !isRegularHours(bar.t, tradingHoursForTime(bar.t, useServerCalendarStore.getState().tradingHours))
+    ) {
       this.realtimeSeen = true;
       return;
     }

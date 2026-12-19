@@ -2,12 +2,14 @@ import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { SeriesKey } from "../api/bars";
+import { useServerCalendarStore } from "../api/serverMode";
 import { type BarRoute, bucketOf, isDayPeriod, periodMinutes, periodStartMs, UNSEQUENCED_HUB_BAR } from "../feed/hubRoutes";
 import type { SubEvent } from "../feed/marketSocket";
 import type { HubEvent, StreamRef } from "../feed/protocol";
 import type { DirectQuoteSubscribeOptions } from "../feed/router";
 import { WANT_PRIORITY } from "../feed/seats";
 import { kstDay } from "../lib/kst";
+import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
 import { isIndexCode } from "../lib/symbol";
 import { isRegularHours } from "../lib/time";
 import { barPollMs, browserPollDeps, latestBarsPath, type PollDeps, PUBLIC_MINUTE_BAR_POLL_MS, type RestPoll, sameBar, startRestPoll } from "./restFeeds";
@@ -56,6 +58,7 @@ export class IndexBarEvents {
     private readonly sub: string,
     private readonly key: SeriesKey,
     private readonly deliver: (event: SubEvent) => void,
+    private readonly getTradingHours: () => TradingHoursByDate = () => useServerCalendarStore.getState().tradingHours,
   ) {}
 
   get isOpened(): boolean {
@@ -129,7 +132,8 @@ export class IndexBarEvents {
     const held = this.current;
     if (held !== null && start < held.t) return;
     if (held !== null && start === held.t) return this.show(withTick(held, tick));
-    if (tick.idle || !isRegularHours(isDayPeriod(this.key.period) ? Math.floor(tick.atMs / 1000) : start)) return;
+    const checkT = isDayPeriod(this.key.period) ? Math.floor(tick.atMs / 1000) : start;
+    if (tick.idle || !isRegularHours(checkT, tradingHoursForTime(checkT, this.getTradingHours()))) return;
     if (held !== null) this.close(held, start, tick.atMs);
     const { level } = tick;
     this.show({ t: start, o: level, h: level, l: level, c: level, v: tick.continuous ? tick.traded : 0 });

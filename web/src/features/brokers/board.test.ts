@@ -59,6 +59,32 @@ describe("거래원 카드 자료", () => {
     expect(boardAxis([kst("08:10"), kst("08:29")], kst("08:30"))).toEqual({ from: kst("08:10"), to: kst("08:30") });
   });
 
+  it("개장 지연일(수능 10:00~16:30) 축은 10:00 시작·16:30 정규 마감·16:40 이후 시간외 20:00을 따른다", () => {
+    const csatKst = (clock: string) => Date.parse(`2026-11-19T${clock}+09:00`) / 1000;
+    const csatHours = { openMinute: 600, closeMinute: 990 };
+
+    expect(boardAxis([csatKst("10:10:00"), csatKst("15:50:00")], csatKst("16:00:00"), csatHours)).toEqual({
+      from: csatKst("10:00:00"),
+      to: csatKst("16:00:00"),
+    });
+    expect(boardAxis([csatKst("10:10:00"), csatKst("16:30:10")], csatKst("17:00:00"), csatHours)).toEqual({
+      from: csatKst("10:00:00"),
+      to: csatKst("16:30:00"),
+    });
+    expect(boardAxis([csatKst("09:10:00"), csatKst("09:20:00")], csatKst("09:30:00"), csatHours)).toEqual({
+      from: csatKst("09:10:00"),
+      to: csatKst("09:30:00"),
+    });
+    expect(boardAxis([csatKst("10:10:00"), csatKst("16:45:00")], csatKst("18:00:00"), csatHours)).toEqual({
+      from: csatKst("10:00:00"),
+      to: csatKst("18:00:00"),
+    });
+    expect(boardAxis([csatKst("10:10:00"), csatKst("16:45:00")], csatKst("22:00:00"), csatHours)).toEqual({
+      from: csatKst("10:00:00"),
+      to: csatKst("20:00:00"),
+    });
+  });
+
   it("거래원 목록은 순매수가 큰 순이고 순매도와 나뉜다", () => {
     const { rows, sellStart } = listOrder([track("a", -5), track("b", 30), track("c", 7), track("d", -80)]);
     expect(rows.map((r) => r.code)).toEqual(["b", "c", "a", "d"]);
