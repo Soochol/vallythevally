@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { entryOfView, MARKET_NAV, MARKET_SECTIONS, MARKET_VIEWS, viewOf } from "./marketSections";
+import { entryOfView, MARKET_NAV, MARKET_SECTIONS, MARKET_VIEWS, sectionOf, viewOf } from "./marketSections";
 
 describe("MARKET_SECTIONS", () => {
   it("구획 순서와 제목", () => {
-    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["top", "leaders", "turnoverCredit", "sectors", "themes", "breadth", "featured", "disclosures"]);
-    expect(MARKET_SECTIONS.map((section) => section.title)).toEqual(["지수 · 누적 순매수", "순매수 상위 종목", "거래대금 · 신용융자", "업종 · 테마", "장중 테마", "등락 분포", "특징 종목", "주요 공시"]);
+    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["top", "leaders", "turnoverCredit", "sectors", "breadth", "featured", "disclosures"]);
+    expect(MARKET_SECTIONS.map((section) => section.title)).toEqual(["지수 · 누적 순매수", "순매수 상위 종목", "거래대금 · 신용융자", "업종 · 테마", "등락 분포", "특징 종목", "주요 공시"]);
+    expect(sectionOf("sectors").title).toBe("업종 · 테마");
+    expect(sectionOf("breadth").group).toBe("breadth");
   });
 
   it("위 줄 단추는 표의 entry에서 나오고 보기마다 하나다", () => {

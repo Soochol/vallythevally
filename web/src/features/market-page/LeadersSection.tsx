@@ -9,13 +9,13 @@ import { useSendSymbol } from "../pages/sendSymbol";
 import { feedBrokerOf } from "../status/marketFeed";
 import { EmptyNote, FeedUnavailable, Loaded } from "./CardPart";
 import { MarketSection, SectionPills, type PillOption } from "./MarketSection";
-import { MARKET_SECTIONS } from "./marketSections";
+import { sectionOf } from "./marketSections";
 import { signedEok, signedRate, toneOf } from "./marketFormat";
 import { MARKET_LABEL } from "./derivedFormat";
 import { MARKETS } from "./marketUrlState";
 import { useInView } from "./useInView";
 
-const SECTION = MARKET_SECTIONS[1];
+const SECTION = sectionOf("leaders");
 const LEADERS_SKELETON = { shape: "card", minHeight: "var(--mk-skeleton-leaders)" } as const;
 
 const INVESTORS: readonly PillOption<RankingInvestor>[] = [

@@ -1,11 +1,11 @@
 import { MarketSection } from "./MarketSection";
-import { MARKET_SECTIONS } from "./marketSections";
+import { sectionOf } from "./marketSections";
 import type { RrgMode } from "./marketUrlState";
 import { RrgQuadrantCard, type RrgPinRequest } from "./RrgQuadrantCard";
 import { SectorCard } from "./SectorCard";
 import { SectorRankTable } from "./SectorRankTable";
 
-const SECTION = MARKET_SECTIONS[3];
+const SECTION = sectionOf("sectors");
 
 export function SectorsSection({ rrgMode, onRrgModeChange, rrgPin, onPickSector, enabled }: { rrgMode: RrgMode; onRrgModeChange: (next: RrgMode) => void; rrgPin: RrgPinRequest | null; onPickSector: (code: string) => void; enabled: boolean }) {
   return (

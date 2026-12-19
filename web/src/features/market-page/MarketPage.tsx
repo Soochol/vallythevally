@@ -21,7 +21,6 @@ import { LeadersSection } from "./LeadersSection";
 import { MarketBar } from "./MarketBar";
 import { type RrgPinRequest } from "./RrgQuadrantCard";
 import { SectorsSection } from "./SectorsSection";
-import { ThemesSection } from "./ThemesSection";
 import { TopSection } from "./TopSection";
 import { TurnoverCreditSection } from "./TurnoverCreditSection";
 import { formatSnapshotDayLabel } from "./derivedFormat";
@@ -185,7 +184,6 @@ export function MarketPage() {
     [change],
   );
   const pickSector = useCallback((code: string) => pinRrg(code, "sectors"), [pinRrg]);
-  const pickTheme = useCallback((code: string) => pinRrg(code, "themes"), [pinRrg]);
 
   useEffect(() => {
     if (!rrgScrollPending.current) return;
@@ -233,7 +231,6 @@ export function MarketPage() {
             <LeadersSection enabled={connected} />
             <TurnoverCreditSection period={period} unit={unit} enabled={connected} />
             <SectorsSection rrgMode={rrg} onRrgModeChange={(next) => change({ rrg: next })} rrgPin={rrgPin} onPickSector={pickSector} enabled={connected} />
-            <ThemesSection selectedCode={rrg === "themes" && rrgPin?.mode === "themes" ? rrgPin.code : null} onPick={pickTheme} enabled={connected} />
             <BreadthSection enabled={connected} />
             <FeaturedSection enabled={connected} />
             <DisclosuresSection enabled={connected} />

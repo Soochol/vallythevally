@@ -2,9 +2,9 @@ import { CreditCard } from "./CreditCard";
 import { MarketSection } from "./MarketSection";
 import { TurnoverCard } from "./TurnoverCard";
 import type { FlowPeriod, FlowUnit } from "./flowPeriod";
-import { MARKET_SECTIONS } from "./marketSections";
+import { sectionOf } from "./marketSections";
 
-const SECTION = MARKET_SECTIONS[2];
+const SECTION = sectionOf("turnoverCredit");
 
 export function TurnoverCreditSection({ period, unit, enabled }: { period: FlowPeriod; unit: FlowUnit; enabled: boolean }) {
   return (

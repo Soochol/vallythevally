@@ -7,7 +7,7 @@ import { ExternalLinkIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { EmptyNote, Loaded, PartView } from "./CardPart";
 import { MarketSection, SectionPills } from "./MarketSection";
-import { MARKET_SECTIONS } from "./marketSections";
+import { sectionOf } from "./marketSections";
 import { formatCount, signedRate, toneOf } from "./marketFormat";
 import {
   dartReportUrl,
@@ -21,7 +21,7 @@ import {
   type DisclosureFilter,
 } from "./proFormat";
 
-const SECTION = MARKET_SECTIONS[7];
+const SECTION = sectionOf("disclosures");
 const PRO_SKELETON = { shape: "card", minHeight: "var(--mk-skeleton-pro)" } as const;
 
 function DisclosureRow({ item }: { item: MarketOverviewDisclosureItem }) {

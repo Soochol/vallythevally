@@ -14,7 +14,6 @@ export const MARKET_SECTIONS = [
   { id: "leaders", title: "순매수 상위 종목", group: "flow" },
   { id: "turnoverCredit", title: "거래대금 · 신용융자", group: "flow" },
   { id: "sectors", title: "업종 · 테마", group: "rotation", entry: "업종·테마" },
-  { id: "themes", title: "장중 테마", group: "rotation" },
   { id: "breadth", title: "등락 분포", group: "breadth", entry: "등락·공시" },
   { id: "featured", title: "특징 종목", group: "breadth" },
   { id: "disclosures", title: "주요 공시", group: "breadth" },
@@ -22,6 +21,8 @@ export const MARKET_SECTIONS = [
 
 export type MarketSectionId = (typeof MARKET_SECTIONS)[number]["id"];
 export type MarketSectionDef = (typeof MARKET_SECTIONS)[number];
+
+export const sectionOf = (id: MarketSectionId): MarketSectionDef => MARKET_SECTIONS.find((section) => section.id === id)!;
 
 export interface MarketNavEntry {
   readonly view: MarketView;

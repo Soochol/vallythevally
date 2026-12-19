@@ -13,11 +13,11 @@ import { feedBrokerOf } from "../status/marketFeed";
 import { Segmented } from "../ui/Segmented";
 import { EmptyNote, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { MarketSection } from "./MarketSection";
-import { MARKET_SECTIONS } from "./marketSections";
+import { sectionOf } from "./marketSections";
 import { formatCount, signedRate, toneOf } from "./marketFormat";
 import { useInView } from "./useInView";
 
-const SECTION = MARKET_SECTIONS[6];
+const SECTION = sectionOf("featured");
 const FEATURED_SKELETON = { shape: "card", minHeight: "var(--mk-skeleton-featured)" } as const;
 const SHOWN_STOCKS = 5;
 

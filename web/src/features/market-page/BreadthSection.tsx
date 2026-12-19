@@ -1,9 +1,9 @@
 import { BreadthXrayCard } from "./BreadthXrayCard";
 import { MaThrustCard } from "./MaThrustCard";
 import { MarketSection } from "./MarketSection";
-import { MARKET_SECTIONS } from "./marketSections";
+import { sectionOf } from "./marketSections";
 
-const SECTION = MARKET_SECTIONS[5];
+const SECTION = sectionOf("breadth");
 
 export function BreadthSection({ enabled }: { enabled: boolean }) {
   return (
