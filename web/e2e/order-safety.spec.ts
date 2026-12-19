@@ -174,10 +174,16 @@ interface CellOverlap {
   readonly position: { readonly x: number; readonly y: number };
 }
 
-async function stretchSellCellsToJustBefore(page: Page, item: Locator): Promise<void> {
+async function stretchSellCells(page: Page, item: Locator, pastItemLeft: number): Promise<void> {
   const itemLeft = (await item.boundingBox())!.x;
   const sellLeft = await page.getByTestId("order-ladder").locator("[data-order-cell][data-side='sell']").first().evaluate((cell) => cell.getBoundingClientRect().left);
-  await page.addStyleTag({ content: `.od.od > * { --od-cell-w: ${Math.floor(itemLeft - sellLeft) - 1}px; }` });
+  await page.addStyleTag({ content: `.od.od > * { --od-cell-w: ${Math.floor(itemLeft - sellLeft) + pastItemLeft}px; }` });
+}
+
+const stretchSellCellsToJustBefore = (page: Page, item: Locator) => stretchSellCells(page, item, -1);
+
+async function stretchSellCellsUnder(page: Page, item: Locator): Promise<void> {
+  await stretchSellCells(page, item, Math.floor((await item.boundingBox())!.width / 2));
 }
 
 async function overlapPointInOrderCell(page: Page, items: Locator): Promise<CellOverlap> {
@@ -439,11 +445,13 @@ test("겹친 자리: 미체결 패널 종목 이름을 주문 칸 위에서 더�
     name: symbol.name,
     orderedAt: `10000${9 - index}`,
   })));
-  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, 540);
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, 400);
   await page.getByTestId("account-tab-open").click();
   const panel = page.getByTestId("account-panel");
   await expect(panel).toBeVisible();
-  const overlap = await overlapPointInOrderCell(page, panel.locator(".od-symbol", { hasText: "삼성전자" }));
+  const target = panel.locator(".od-symbol", { hasText: "삼성전자" });
+  await stretchSellCellsUnder(page, target);
+  const overlap = await overlapPointInOrderCell(page, target);
   await expectDblClickClosesWithoutOrder(page, scenario, api, panel, overlap.item, overlap.position);
 });
 
