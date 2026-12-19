@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { buffer, utf8 } from "./bytes";
 import { parseVaultAccountId } from "./config";
+import { setEngineKeyDisabled } from "./engine/keys";
 import { type StoredKey, VaultStore } from "./store";
 
 const ACCOUNT_A = parseVaultAccountId("acct-A")!;
@@ -410,6 +411,49 @@ describe("계정별 금고 저장소 격리와 마이그레이션", () => {
 
     expect(await storeA.keys()).toEqual([]);
     expect(await storeA.engineDisabledKeys()).toEqual(["fp-keep", "fp-added"]);
+  });
+
+  test("setEngineKeyDisabled가 saveKeys transfer·drop과 어느 순서로 겹쳐도 토글·이동·삭제가 유실되지 않는다", async () => {
+    installFakeIndexedDb();
+    const store = await VaultStore.open();
+    const storeA = await store.forAccount(ACCOUNT_A);
+
+    await storeA.saveKeys([KEY_A]);
+    await storeA.saveEngineDisabledKeys(["fp-old"]);
+
+    await Promise.all([
+      setEngineKeyDisabled(storeA, "fp-other", true),
+      storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-old", to: "fp-new" }),
+    ]);
+    expect((await storeA.engineDisabledKeys()).sort()).toEqual(["fp-new", "fp-other"]);
+
+    await storeA.saveEngineDisabledKeys(["fp-old"]);
+    await Promise.all([
+      storeA.saveKeys([KEY_B_SECOND], { kind: "transfer", from: "fp-old", to: "fp-new" }),
+      setEngineKeyDisabled(storeA, "fp-other", true),
+    ]);
+    expect((await storeA.engineDisabledKeys()).sort()).toEqual(["fp-new", "fp-other"]);
+
+    await storeA.saveEngineDisabledKeys(["fp-old"]);
+    await Promise.all([
+      setEngineKeyDisabled(storeA, "fp-other", true),
+      storeA.saveKeys([], { kind: "drop", id: "fp-old" }),
+    ]);
+    expect(await storeA.engineDisabledKeys()).toEqual(["fp-other"]);
+
+    await storeA.saveEngineDisabledKeys(["fp-old"]);
+    await Promise.all([
+      storeA.saveKeys([], { kind: "drop", id: "fp-old" }),
+      setEngineKeyDisabled(storeA, "fp-other", true),
+    ]);
+    expect(await storeA.engineDisabledKeys()).toEqual(["fp-other"]);
+
+    await storeA.saveEngineDisabledKeys([]);
+    await Promise.all([
+      setEngineKeyDisabled(storeA, "fp-first", true),
+      setEngineKeyDisabled(storeA, "fp-second", true),
+    ]);
+    expect((await storeA.engineDisabledKeys()).sort()).toEqual(["fp-first", "fp-second"]);
   });
 
   test.each([
