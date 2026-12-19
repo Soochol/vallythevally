@@ -543,6 +543,23 @@ describe("금고 화면 keys", () => {
       channel.restore();
     }
   });
+
+  it("삭제 요청 후 계정 조회 대기 중 폼을 새로 열면 삭제 완료 안내가 새 폼을 덮지 않는다", async () => {
+    const records = recordsOf([FIRST, SECOND]);
+    const { root, replies, arm } = await openGatedVault(records);
+
+    const accountGate = arm();
+    buttonNamed(root, "삭제")?.click();
+    await accountGate.entered;
+
+    buttonNamed(root, "키 하나 더 추가")?.click();
+    accountGate.release(ACCOUNT_A);
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([SECOND]);
+    expect(root.querySelector<HTMLFormElement>("form.vault-form")?.hidden).toBe(false);
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+  });
 });
 
 describe("금고 화면 key", () => {
@@ -922,6 +939,178 @@ describe("금고 화면 key", () => {
     expect(root.dataset.view).toBe("keys");
     expect(root.querySelector(".vault-note")?.textContent).toBe("");
     expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("삭제 요청 후 계정 조회 대기 중 화면이 바뀐 뒤 로그아웃이 확인되면 새 화면의 안내를 덮지 않는다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST]);
+    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "key", key: firstId });
+
+    const accountGate = arm();
+    buttonNamed(root, "키 삭제")?.click();
+    await accountGate.entered;
+
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    accountGate.release(null);
+    await vi.waitFor(() => expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(root.dataset.view).toBe("keys");
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("삭제 중 계정 전환 뒤 새로고침을 기다리는 사이 화면이 바뀌면 새 화면의 안내를 덮지 않는다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = new Map<string, FakeAccountRecords>([
+      [ACCOUNT_A, { keys: [FIRST], disabled: [] }],
+      [ACCOUNT_B, { keys: [SECOND], disabled: [] }],
+    ]);
+    const keysStore = gatedKeysStore(records);
+    const { root, replies, arm } = await openGatedVault(records, keysStore.store, { view: "key", key: firstId });
+
+    const accountGate = arm();
+    const refreshGate = keysStore.arm(ACCOUNT_B);
+    buttonNamed(root, "키 삭제")?.click();
+    await accountGate.entered;
+    accountGate.release(ACCOUNT_B);
+    await refreshGate.entered;
+
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    refreshGate.release();
+    await vi.waitFor(() => expect(root.querySelector("ul.vault-keys")?.textContent).toContain("둘째"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(root.dataset.view).toBe("keys");
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(records.get(ACCOUNT_B)?.keys).toEqual([SECOND]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("삭제 대상 키가 사라진 뒤 화면이 바뀌면 새 화면의 안내를 덮지 않는다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST]);
+    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "key", key: firstId });
+
+    const accountGate = arm();
+    buttonNamed(root, "키 삭제")?.click();
+    await accountGate.entered;
+
+    records.get(ACCOUNT_A)!.keys = [];
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    accountGate.release(ACCOUNT_A);
+    await vi.waitFor(() => expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(0));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(root.dataset.view).toBe("keys");
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("삭제 저장소 쓰기 대기 중 다른 화면으로 옮긴 뒤 실패해도 새 화면의 안내를 덮지 않는다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST]);
+    const { store, entered, release } = gatedFailingSaveStore(records);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
+    await view(replies, { view: "key", key: firstId });
+    replies.clear();
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      buttonNamed(root, "키 삭제")?.click();
+      await entered;
+      await view(replies, { view: "add" });
+      release();
+    });
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(root.dataset.view).toBe("add");
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(replies.ofType("changed")).toHaveLength(0);
+    expect(unhandled).toHaveLength(0);
+  });
+
+  it("삭제 저장소 쓰기 대기 중 로그아웃으로 키가 비워지면 실패 안내가 화면을 덮지 않는다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST]);
+    const { store, entered, release } = gatedFailingSaveStore(records);
+    let current: VaultAccountId | null = ACCOUNT_A;
+    const { root, replies } = await openVault(records, () => current, store);
+    await view(replies, { view: "key", key: firstId });
+    replies.clear();
+
+    const unhandled = await captureUnhandledRejections(async () => {
+      buttonNamed(root, "키 삭제")?.click();
+      await entered;
+
+      current = null;
+      const clearId = nextCommandId();
+      sendToVault({ type: "clear_keys", id: clearId });
+      await vi.waitFor(() => expect(replies.ofType("failed").some((reply) => reply.id === clearId && reply.code === "not_signed_in")).toBe(true));
+
+      release();
+    });
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([FIRST]);
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+    expect(replies.ofType("changed")).toHaveLength(0);
+    expect(unhandled).toHaveLength(0);
+  });
+
+  it("삭제 저장 뒤 새로고침을 기다리는 사이 다른 화면으로 옮기면 완료 안내가 새 화면을 덮지 않는다", async () => {
+    const firstId = await idOf(FIRST);
+    const records = recordsOf([FIRST]);
+    const keysStore = gatedKeysStore(records);
+    let refreshGate: ReturnType<typeof keysStore.arm> | null = null;
+    const store = {
+      forAccount: async (account: VaultAccountId) => {
+        const scoped = await keysStore.store.forAccount(account);
+        const saveKeys = scoped.saveKeys.bind(scoped);
+        vi.spyOn(scoped, "saveKeys").mockImplementation(async (next, disabled) => {
+          await saveKeys(next, disabled);
+          refreshGate = keysStore.arm(ACCOUNT_A);
+        });
+        return scoped;
+      },
+    } as typeof keysStore.store;
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
+    await view(replies, { view: "key", key: firstId });
+    replies.clear();
+
+    buttonNamed(root, "키 삭제")?.click();
+    await vi.waitFor(() => expect(refreshGate).not.toBeNull());
+    await refreshGate!.entered;
+
+    await view(replies, { view: "add" });
+    refreshGate!.release();
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([]);
+    expect(root.dataset.view).toBe("add");
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
+  });
+
+  it.each<{ readonly name: string; readonly nextAccount: VaultAccountId | null }>([
+    { name: "로그아웃", nextAccount: null },
+    { name: "다른 계정 전환", nextAccount: ACCOUNT_B },
+  ])("삭제 저장 직후 새로고침에서 [$name] 발생 시 완료 안내가 화면을 덮지 않는다", async ({ nextAccount }) => {
+    const firstId = await idOf(FIRST);
+    const records = new Map<string, FakeAccountRecords>([
+      [ACCOUNT_A, { keys: [FIRST], disabled: [] }],
+      [ACCOUNT_B, { keys: [SECOND], disabled: [] }],
+    ]);
+    let current: VaultAccountId | null = ACCOUNT_A;
+    const store = afterSaveStore(records, () => { current = nextAccount; });
+    const { root, replies } = await openVault(records, () => current, store);
+    await view(replies, { view: "key", key: firstId });
+    replies.clear();
+
+    buttonNamed(root, "키 삭제")?.click();
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)?.keys).toEqual([]);
+    expect(root.querySelector(".vault-note")?.textContent).toBe("");
   });
 
   it("칸 안에서 누른 Esc를 앱에 알리고 한글 조합 중이면 알리지 않는다", async () => {
