@@ -22,6 +22,7 @@ use crate::user_routes::read_json;
 
 pub use cache::RankingCache;
 pub use kiwoom::KiwoomRankings;
+pub(crate) use kiwoom::investor_group;
 use cache::{Served, WalkError};
 
 const REQUEST_LIMIT: usize = 4 * 1024;

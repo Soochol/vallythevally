@@ -1,5 +1,7 @@
 import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import type { Market } from "../api/generated/Market";
+import type { MarketFeatured } from "../api/generated/MarketFeatured";
+import type { MarketNetLeaders } from "../api/generated/MarketNetLeaders";
 import type { MarketOverviewCreditCard } from "../api/generated/MarketOverviewCreditCard";
 import type { MarketOverviewDerivedCard } from "../api/generated/MarketOverviewDerivedCard";
 import type { MarketOverviewFlowCard } from "../api/generated/MarketOverviewFlowCard";
@@ -12,6 +14,7 @@ import type { MarketOverviewSectorsCard } from "../api/generated/MarketOverviewS
 import type { MarketOverviewStreaksCard } from "../api/generated/MarketOverviewStreaksCard";
 import type { MarketOverviewThemesCard } from "../api/generated/MarketOverviewThemesCard";
 import type { MarketOverviewTurnoverCard } from "../api/generated/MarketOverviewTurnoverCard";
+import type { RankingInvestor } from "../api/generated/RankingInvestor";
 import { serverMarketClosedNow } from "../stores/marketClosed";
 import { pollIntervalMs } from "../lib/marketSession";
 import { serverNow, useServerClock } from "../api/serverClock";
@@ -104,6 +107,17 @@ export const marketProQuery = (scope: MarketOverviewScope) =>
     placeholderData: (previous) => (previous !== undefined && previous.scope === scope ? previous : undefined),
   });
 
+export const marketNetLeadersQuery = (investor: RankingInvestor) =>
+  queryOptions({
+    queryKey: ["market-overview", "net-leaders", investor],
+    queryFn: ({ signal }) => getCard<MarketNetLeaders>(`/api/market-overview/net-leaders?investor=${investor}`, signal),
+    ...refreshingBase,
+    placeholderData: (previous) => (previous !== undefined && previous.investor === investor ? previous : undefined),
+  });
+
+export const marketFeaturedQuery = () =>
+  queryOptions({ queryKey: ["market-overview", "featured"], queryFn: ({ signal }) => getCard<MarketFeatured>("/api/market-overview/featured", signal), ...refreshing });
+
 type Gate = { enabled: boolean };
 
 export const useMarketIndex = (market: Market, { enabled }: Gate) => useQuery({ ...marketIndexQuery(market), enabled });
@@ -116,4 +130,6 @@ export const useMarketCredit = (market: Market, period: MarketOverviewPeriod, { 
 export const useMarketStreaks = (market: Market, { enabled }: Gate) => useQuery({ ...marketStreaksQuery(market), enabled });
 export const useMarketDerived = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketDerivedQuery(scope), enabled });
 export const useMarketThemes = ({ enabled }: Gate) => useQuery({ ...marketThemesQuery(), enabled });
+export const useMarketNetLeaders = (investor: RankingInvestor, { enabled }: Gate) => useQuery({ ...marketNetLeadersQuery(investor), enabled });
+export const useMarketFeatured = ({ enabled }: Gate) => useQuery({ ...marketFeaturedQuery(), enabled });
 export const useMarketPro = (scope: MarketOverviewScope, { enabled }: Gate) => useQuery({ ...marketProQuery(scope), enabled });

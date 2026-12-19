@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import type { MarketOverviewProCard } from "../src/api/generated/MarketOverviewProCard";
 import type { MarketOverviewRrgQuadrant } from "../src/api/generated/MarketOverviewRrgQuadrant";
 import type { MarketOverviewRrgSeries } from "../src/api/generated/MarketOverviewRrgSeries";
@@ -9,12 +9,22 @@ const main = (page: Page) => page.getByRole("main", { name: "시장 종합", exa
 const rrgCard = (page: Page) => main(page).getByRole("region", { name: "순환 지도", exact: true });
 
 async function revealRrg(page: Page) {
-  await main(page).getByRole("navigation", { name: "보기" }).getByRole("button", { name: "업종·테마", exact: true }).click();
   const card = rrgCard(page);
   await card.scrollIntoViewIfNeeded();
   await expect(card.locator(".mk-rrg-svg")).toBeVisible();
   return card;
 }
+
+const pinByKey = async (rrg: Locator, code: string) => {
+  await rrg.locator(`.mk-rrg-series[data-code="${code}"]`).focus();
+  await rrg.page().keyboard.press("Enter");
+};
+
+const clickHit = async (rrg: Locator, code: string) => {
+  const box = await rrg.locator(`.mk-rrg-series[data-code="${code}"] .mk-rrg-hit`).boundingBox();
+  expect(box).not.toBeNull();
+  await rrg.page().mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2);
+};
 
 const normalizeRgba = (page: Page, colors: string[]) =>
   page.evaluate((list) => {
@@ -189,7 +199,6 @@ test("테마 60개에서 상위 12 궤적과 나머지 48 흐린 점을 그리�
 
   await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(12);
   await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(48);
-  await expect(rrg.locator(".mk-rrg-chip")).toHaveCount(60);
 
   const trailCtl = rrg.getByRole("group", { name: "궤적 표시" });
   await expect(trailCtl).toBeVisible();
@@ -218,7 +227,7 @@ test("테마 60개에서 상위 12 궤적과 나머지 48 흐린 점을 그리�
   await expect(promoted).toHaveAttribute("data-active", "true");
   await expect(targetRest).toHaveCount(0);
   await promoted.locator(".mk-rrg-hit").click();
-  await expect(rrg.locator('.mk-rrg-chip[data-code="T040"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(rrg.locator(".mk-rrg-svg")).toHaveAttribute("data-pinned-code", "T040");
   await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(13);
   await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(47);
   expect(marketOverviewScopedCalls(scenario, "pro", "all")).toBe(1);
@@ -299,19 +308,19 @@ test("활성 계열은 SVG 맨 위에 그려져 겹친 점을 눌러도 가로�
   await expect(weakeningBtn).toHaveAttribute("aria-pressed", "false");
   await expect(improvingBtn).toBeDisabled();
 
-  await rrg.locator('.mk-rrg-chip[data-code="301"]').click();
+  await pinByKey(rrg, "301");
   await expect(svg).toHaveAttribute("data-has-active", "true");
-  await expect(rrg.locator('.mk-rrg-chip[data-code="301"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(svg).toHaveAttribute("data-pinned-code", "301");
 
   await expect(svg.locator(".mk-rrg-active-overlay")).toHaveAttribute("data-code", "301");
 
   const hitBox = await svg.locator('.mk-rrg-series[data-code="301"] .mk-rrg-hit').boundingBox();
   expect(hitBox).not.toBeNull();
   await page.mouse.click(hitBox!.x + hitBox!.width / 2, hitBox!.y + hitBox!.height / 2);
-  await expect(rrg.locator('.mk-rrg-chip[data-code="301"]')).toHaveAttribute("aria-pressed", "false");
-  await expect(rrg.locator('.mk-rrg-chip[data-code="302"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(rrg.locator(".mk-rrg-svg")).toHaveAttribute("data-pinned-code", "");
+  await expect(rrg.locator(".mk-rrg-svg")).toHaveAttribute("data-pinned-code", "");
 
-  await rrg.locator('.mk-rrg-chip[data-code="301"]').click();
+  await pinByKey(rrg, "301");
   await expect(svg).toHaveAttribute("data-has-active", "true");
 
   await filterGroup.locator('.mk-rrg-filter-btn[data-quadrant="lagging"]').click();
@@ -355,10 +364,7 @@ test("RRG SVG 궤적은 Tab과 Shift+Tab으로 모든 계열을 순서대로 왕
     forwardVisited.push(current.code!);
     if (idx === 1) {
       await page.keyboard.press("Enter");
-      await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[1]}"]`)).toHaveAttribute(
-        "aria-pressed",
-        "true",
-      );
+      await expect(rrg.locator(".mk-rrg-svg")).toHaveAttribute("data-pinned-code", expectedCodes[1]!);
     }
     await page.keyboard.press("Tab");
   }
@@ -382,11 +388,8 @@ test("RRG SVG 궤적은 Tab과 Shift+Tab으로 모든 계열을 순서대로 왕
   await page.keyboard.press("Shift+Tab");
   expect((await activeFocus()).insideSvg).toBe(false);
 
-  await rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[0]}"]`).click();
-  await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[0]}"]`)).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await clickHit(rrg, expectedCodes[0]!);
+  await expect(rrg.locator(".mk-rrg-svg")).toHaveAttribute("data-pinned-code", expectedCodes[0]!);
   await rrg.locator('.mk-rrg-filter-btn[data-quadrant="all"]').focus();
   await page.keyboard.press("Shift+Tab");
   expect(await activeFocus()).toEqual({
@@ -399,20 +402,11 @@ test("RRG SVG 궤적은 Tab과 Shift+Tab으로 모든 계열을 순서대로 왕
   const hitBox = await svg.locator(`.mk-rrg-series[data-code="${expectedCodes[0]}"] .mk-rrg-hit`).boundingBox();
   expect(hitBox).not.toBeNull();
   await page.mouse.click(hitBox!.x + hitBox!.width / 2, hitBox!.y + hitBox!.height / 2);
-  await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[0]}"]`)).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
+  await expect(rrg.locator(".mk-rrg-svg")).toHaveAttribute("data-pinned-code", "");
   await page.mouse.click(hitBox!.x + hitBox!.width / 2, hitBox!.y + hitBox!.height / 2);
-  await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[0]}"]`)).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(rrg.locator(".mk-rrg-svg")).toHaveAttribute("data-pinned-code", expectedCodes[0]!);
   await page.keyboard.press("Enter");
-  await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[0]}"]`)).toHaveAttribute(
-    "aria-pressed",
-    "false",
-  );
+  await expect(rrg.locator(".mk-rrg-svg")).toHaveAttribute("data-pinned-code", "");
   const afterEnterUnpin = await activeFocus();
   expect(afterEnterUnpin.tag).not.toBe("body");
   expect(afterEnterUnpin).toEqual({

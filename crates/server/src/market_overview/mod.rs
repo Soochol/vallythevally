@@ -10,8 +10,11 @@ mod db_stamp;
 pub mod disclosures;
 use crate::api::market_overview as dto;
 mod events;
+mod featured;
 pub mod futures_days;
 mod kiwoom_overview;
+mod list_cache;
+mod net_leaders;
 pub mod pro;
 pub mod rrg;
 mod sampler;
@@ -21,6 +24,7 @@ mod sector_taxonomy;
 mod session;
 mod shared;
 pub mod snapshot_store;
+mod stock_quotes;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -172,6 +176,8 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/market-overview/derived", get(derived::derived::<AppState>))
         .route("/api/market-overview/pro", get(pro::pro::<AppState>))
         .route("/api/market-overview/themes", get(events::themes))
+        .route("/api/market-overview/net-leaders", get(net_leaders::net_leaders))
+        .route("/api/market-overview/featured", get(featured::featured))
 }
 
 #[derive(Default)]
@@ -198,6 +204,8 @@ pub struct MarketOverview {
     financial_db_path: Mutex<Option<PathBuf>>,
     disclosure_cache: disclosures::DisclosureCache,
     pub(crate) snapshot_throttle: snapshot_store::SnapshotThrottle,
+    pub(crate) net_leaders_cache: net_leaders::NetLeadersCache,
+    pub(crate) featured_cache: featured::FeaturedCache,
 }
 
 pub trait OverviewHost: Send + Sync + 'static {
@@ -310,6 +318,8 @@ impl MarketOverview {
             financial_db_path: Mutex::default(),
             disclosure_cache: disclosures::DisclosureCache::default(),
             snapshot_throttle: snapshot_store::SnapshotThrottle::default(),
+            net_leaders_cache: net_leaders::NetLeadersCache::default(),
+            featured_cache: featured::FeaturedCache::default(),
         }
     }
 

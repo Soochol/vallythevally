@@ -1,4 +1,4 @@
-import { memo, useState, type PointerEvent } from "react";
+import { memo, type PointerEvent } from "react";
 import { signedEok, toneOf } from "./marketFormat";
 import {
   dotsPath,
@@ -8,10 +8,10 @@ import {
   linePath,
   linesRange,
   nearestStop,
+  lastValue,
   valueAt,
   xFraction,
   yFraction,
-  type AxisMark,
   type FlowChart,
   type LineKey,
   type PlotPoint,
@@ -19,13 +19,20 @@ import {
 } from "./cumulativeLines";
 
 const FRAME = { width: 320, height: 120 };
+
+export type PlotSize = "flow" | "compact";
+
+export interface FlowHover {
+  at: number;
+  label: string;
+  level: number | null;
+}
+
 const MAX_DOTTED_STOPS = 16;
 const MIN_TICK_GAP = 0.1;
 const LEVEL_TICK_GAP = 0.25;
-const TOOLTIP_FLIP_FRACTION = 0.55;
 
 const wholeLevel = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
-const exactLevel = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 export function LineSwatch({ line }: { line: LineKey }) {
   return <i className="mk-swatch" data-line={line} aria-hidden="true" />;
@@ -83,63 +90,89 @@ function levelTicks(range: PlotRange, base: number | undefined) {
   return [...ends, ...(baseShown ? [base] : [])].map((value) => ({ value, label: wholeLevel.format(value) }));
 }
 
-function PointerLayer({ chart, range, shown }: { chart: FlowChart; range: PlotRange; shown: readonly LineKey[] }) {
-  const [stop, setStop] = useState<AxisMark | null>(null);
+function PlotPointer({ chart, range, hover, onHover, testId }: { chart: FlowChart; range: PlotRange; hover: FlowHover | null; onHover: (next: FlowHover | null) => void; testId?: string }) {
   const onMove = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     const fraction = Math.min(1, Math.max(0, (event.clientX - box.left) / Math.max(box.width, 1)));
-    setStop(nearestStop(chart, range.from + fraction * (range.to - range.from)));
+    const stop = nearestStop(chart, range.from + fraction * (range.to - range.from));
+    onHover({ at: stop.at, label: stop.label, level: levelAt(chart, stop.at) });
   };
-  const left = stop === null ? 0 : Math.min(1, Math.max(0, xFraction(range, stop.at)));
-  const level = stop === null ? null : levelAt(chart, stop.at);
+  const left = hover === null ? 0 : Math.min(1, Math.max(0, xFraction(range, hover.at)));
   return (
-    <div className="mk-lines-pointer" onPointerMove={onMove} onPointerLeave={() => setStop(null)} data-testid="flow-pointer">
-      {stop !== null && (
-        <>
-          <span className="mk-lines-cursor" style={{ left: `${left * 100}%` }} />
-          <div className="mk-lines-tip" role="tooltip" data-side={left > TOOLTIP_FLIP_FRACTION ? "left" : "right"} style={{ left: `${left * 100}%` }}>
-            <strong>{stop.label}</strong>
-            {level !== null && <span data-line="level"><i className="mk-swatch" data-line="level" aria-hidden="true" />지수 <b>{exactLevel.format(level)}</b></span>}
-            {shown.map((key) => {
-              const value = valueAt(chart, key, stop.at);
-              return <span key={key} data-line={key}><LineSwatch line={key} />{LINE_LABEL[key]} <b>{value === null ? "—" : signedEok(Math.round(value))}</b></span>;
-            })}
-          </div>
-        </>
-      )}
+    <div className="mk-lines-pointer" onPointerMove={onMove} onPointerLeave={() => onHover(null)} data-testid={testId}>
+      {hover !== null && <span className="mk-lines-cursor" style={{ left: `${left * 100}%` }} />}
     </div>
   );
 }
 
-export function FlowPlot({ chart, shown, label, seriesLabel = "누적 순매수", levelBase }: { chart: FlowChart; shown: readonly LineKey[]; label: string; seriesLabel?: string; levelBase?: LevelBase }) {
+function LinesLegend({ chart, shown, hover }: { chart: FlowChart; shown: readonly LineKey[]; hover: FlowHover | null }) {
+  const timeLabel = hover?.label ?? chart.stops.at(-1)?.label ?? "";
+  return (
+    <ul className="mk-legend" aria-label="누적선 범례">
+      <li className="mk-legend-time mk-num" data-testid="legend-time">{timeLabel}</li>
+      {shown.map((key) => {
+        const value = hover === null ? lastValue(chart, key) : valueAt(chart, key, hover.at);
+        return (
+          <li key={key} data-line={key}>
+            <LineSwatch line={key} />
+            <span>{LINE_LABEL[key]}</span>
+            <b className="mk-num">{value === null ? "—" : signedEok(Math.round(value))}</b>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function FlowPlot({
+  chart,
+  shown,
+  label,
+  seriesLabel = "누적 순매수",
+  levelBase,
+  size = "flow",
+  hover,
+  onHover,
+}: {
+  chart: FlowChart;
+  shown: readonly LineKey[];
+  label: string;
+  seriesLabel?: string;
+  levelBase?: LevelBase;
+  size?: PlotSize;
+  hover: FlowHover | null;
+  onHover: (next: FlowHover | null) => void;
+}) {
   const range = linesRange(chart, shown);
   const levels = levelsRange(chart, range, levelBase === undefined ? [] : [levelBase.close]);
   const dotted = chart.stops.length <= MAX_DOTTED_STOPS;
   const middle = Math.round((range.from + range.to) / 2);
   return (
-    <div className="mk-lines">
-      <div className="mk-lines-level">
-        {chart.levels.length > 0 && (
-          <>
-            <AxisLabels ticks={levelTicks(levels, levelBase?.close)} range={levels} />
-            <Plot
-              label={`${label} 지수`}
-              lines={[{ key: "level", segments: [chart.levels], tone: levelBase?.tone }]}
-              range={levels}
-              dotted={dotted}
-              rule={levelBase === undefined ? null : { value: levelBase.close, kind: "base" }}
-            />
-          </>
-        )}
+    <div className="mk-lines" data-size={size}>
+      {chart.levels.length > 0 && (
+        <div className="mk-lines-level">
+          <AxisLabels ticks={levelTicks(levels, levelBase?.close)} range={levels} />
+          <Plot
+            label={`${label} 지수`}
+            lines={[{ key: "level", segments: [chart.levels], tone: levelBase?.tone }]}
+            range={levels}
+            dotted={dotted}
+            rule={levelBase === undefined ? null : { value: levelBase.close, kind: "base" }}
+          />
+          <PlotPointer chart={chart} range={range} hover={hover} onHover={onHover} testId="level-pointer" />
+        </div>
+      )}
+      <div className="mk-lines-main">
+        {size === "flow" && <LinesLegend chart={chart} shown={shown} hover={hover} />}
+        <div className="mk-lines-flow">
+          <AxisLabels ticks={flowTicks(range)} range={range} />
+          <Plot label={`${label} ${seriesLabel}`} lines={shown.map((key) => ({ key, segments: chart.series[key] }))} range={range} dotted={dotted} rule={{ value: 0, kind: "zero" }} />
+          <PlotPointer chart={chart} range={range} hover={hover} onHover={onHover} testId="flow-pointer" />
+        </div>
+        <ul className="mk-lines-xaxis" aria-hidden="true">
+          {[range.from, middle, range.to].map((at) => <li key={at}>{chart.markLabel(at)}</li>)}
+        </ul>
       </div>
-      <div className="mk-lines-flow">
-        <AxisLabels ticks={flowTicks(range)} range={range} />
-        <Plot label={`${label} ${seriesLabel}`} lines={shown.map((key) => ({ key, segments: chart.series[key] }))} range={range} dotted={dotted} rule={{ value: 0, kind: "zero" }} />
-      </div>
-      <PointerLayer chart={chart} range={range} shown={shown} />
-      <ul className="mk-lines-xaxis" aria-hidden="true">
-        {[range.from, middle, range.to].map((at) => <li key={at}>{chart.markLabel(at)}</li>)}
-      </ul>
     </div>
   );
 }

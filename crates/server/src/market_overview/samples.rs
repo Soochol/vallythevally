@@ -264,6 +264,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::api::market_overview::MarketInstitutionDetailEok;
 
     #[test]
     fn a_program_line_keeps_the_split_columns_when_the_source_has_them_and_drops_them_when_it_has_not() {
@@ -322,7 +323,27 @@ mod tests {
         assert_eq!(decoded_without, without_contracts);
 
         let legacy_investors: Sample = serde_json::from_str(r#"{"at":60,"received_at":61,"market":"kospi","value":{"kind":"investors","individual_eok":-10,"foreign_eok":20,"institution_eok":-10}}"#).unwrap();
-        assert_eq!(legacy_investors.value, SampleValue::Investors { individual_eok: -10, foreign_eok: 20, institution_eok: -10 });
+        assert_eq!(legacy_investors.value, SampleValue::Investors { individual_eok: -10, foreign_eok: 20, institution_eok: -10, institution_detail: None });
+        assert!(serde_json::to_value(&legacy_investors).unwrap()["value"].get("institution_detail").is_none());
+
+        let detail = MarketInstitutionDetailEok {
+            financial_investment: 1,
+            investment_trust: -2,
+            pension_fund: 3,
+            private_fund: -4,
+            insurance: 5,
+            bank: -6,
+            other_financial: 7,
+            state: -8,
+            other_corporation: 9,
+        };
+        let detailed = Sample { at: 60, received_at: 61, market: Market::Kospi, value: SampleValue::Investors { individual_eok: -10, foreign_eok: 20, institution_eok: -10, institution_detail: Some(detail) } };
+        let encoded = serde_json::to_string(&detailed).unwrap();
+        assert_eq!(serde_json::from_str::<Sample>(&encoded).unwrap(), detailed);
+        assert_eq!(serde_json::to_value(&detailed).unwrap()["value"]["institution_detail"]["financialInvestment"], json!(1));
+
+        let legacy_program: Sample = serde_json::from_str(r#"{"at":60,"received_at":61,"market":"kospi","value":{"kind":"program","total_million_won":5}}"#).unwrap();
+        assert_eq!(legacy_program.value, SampleValue::Program { arbitrage_million_won: None, non_arbitrage_million_won: None, total_million_won: 5 });
     }
 
     #[tokio::test]
@@ -337,7 +358,7 @@ mod tests {
             at,
             received_at: at,
             market: Market::Kospi,
-            value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 },
+            value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0, institution_detail: None },
         };
         book.record(now, investors(10), ticket).await;
         book.record(now, investors(99), ticket).await;
@@ -376,7 +397,7 @@ mod tests {
             at,
             received_at: at,
             market: Market::Kospi,
-            value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 },
+            value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0, institution_detail: None },
         };
         let thu_sample = sample_at(make_time(2026, 11, 5, 15, 20).unix(), 100);
         let fri_sample = sample_at(make_time(2026, 11, 6, 15, 20).unix(), 200);

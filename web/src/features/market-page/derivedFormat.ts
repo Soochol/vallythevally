@@ -1,21 +1,12 @@
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewMaHistoryPoint } from "../../api/generated/MarketOverviewMaHistoryPoint";
-import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 
 const oneDecimal = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-
-export const SCOPE_LABEL: Record<MarketOverviewScope, string> = {
-  all: "전체",
-  kospi: "코스피",
-  kosdaq: "코스닥",
-};
 
 export const MARKET_LABEL: Record<Market, string> = {
   kospi: "코스피",
   kosdaq: "코스닥",
 };
-
-export const scopeLabel = (scope: MarketOverviewScope): string => SCOPE_LABEL[scope];
 
 export const formatPercent = (value: number): string => `${oneDecimal.format(value)}%`;
 

@@ -233,6 +233,17 @@ fn weekdays_back_from(end: KstDate, count: usize) -> Vec<KstDate> {
 }
 
 #[tokio::test]
+async fn net_leaders_and_featured_stocks_are_not_supported_by_the_kis_source_and_ask_kis_nothing() {
+    let h = Harness::start(at(10, 0, 0), route).await;
+    let before = h.kis.total();
+    for path in ["/api/market-overview/net-leaders?investor=foreign", "/api/market-overview/featured"] {
+        let (status, body) = h.get(path).await;
+        assert_eq!((status, body["error"]["code"].as_str(), body["error"]["reason"].as_str()), (400, Some("bad_request"), Some("unsupported_by_source")), "{path}: {body}");
+    }
+    assert_eq!(h.kis.total(), before);
+}
+
+#[tokio::test]
 async fn the_kospi_index_card_asks_the_kis_index_tr_once_and_fills_the_neutral_columns() {
     let h = Harness::start(at(10, 0, 0), route).await;
     let mut body = h.ok("/api/market-overview/index?market=kospi").await;

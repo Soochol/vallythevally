@@ -853,7 +853,7 @@ fn write_venue_snapshot(dir: &Path, kind: DataKind, rows: Vec<shared_data::Snaps
 }
 
 fn write_samples(dir: &Path) {
-    let investors = server::market_overview::Sample { at: at(DAY, 9, 58).unix(), received_at: RECEIVED_AT, market: browser_contract::Market::Kospi, value: server::market_overview::SampleValue::Investors { individual_eok: -120, foreign_eok: 80, institution_eok: 40 } };
+    let investors = server::market_overview::Sample { at: at(DAY, 9, 58).unix(), received_at: RECEIVED_AT, market: browser_contract::Market::Kospi, value: server::market_overview::SampleValue::Investors { individual_eok: -120, foreign_eok: 80, institution_eok: 40, institution_detail: None } };
     let program = server::market_overview::Sample { at: at(DAY, 9, 59).unix(), received_at: RECEIVED_AT + 60, market: browser_contract::Market::Kospi, value: server::market_overview::SampleValue::Program { arbitrage_million_won: None, non_arbitrage_million_won: None, total_million_won: 25_000 } };
     let folder = dir.join(shared_data::SAMPLES_FOLDER);
     std::fs::create_dir_all(&folder).unwrap();
@@ -2461,13 +2461,13 @@ async fn holiday_intraday_flow_falls_back_to_previous_market_samples_without_wri
             at: fri_kospi_at,
             received_at: fri_kospi_at + 1,
             market: browser_contract::Market::Kospi,
-            value: shared_data::SampleValue::Investors { individual_eok: -420, foreign_eok: 400, institution_eok: 20 },
+            value: shared_data::SampleValue::Investors { individual_eok: -420, foreign_eok: 400, institution_eok: 20, institution_detail: None },
         },
         shared_data::Sample {
             at: fri_kosdaq_at,
             received_at: fri_kosdaq_at + 2,
             market: browser_contract::Market::Kosdaq,
-            value: shared_data::SampleValue::Investors { individual_eok: -60, foreign_eok: 45, institution_eok: 15 },
+            value: shared_data::SampleValue::Investors { individual_eok: -60, foreign_eok: 45, institution_eok: 15, institution_detail: None },
         },
     ];
 

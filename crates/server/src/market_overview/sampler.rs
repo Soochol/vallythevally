@@ -140,7 +140,7 @@ async fn take(st: &AppState, market: Market, mark: KstTime, now: KstTime, kind: 
 
 pub async fn investors(source: &dyn OverviewSource, market: Market, now: KstTime) -> Option<SampleValue> {
     match source.intraday_investors(market, now, Priority::Background).await {
-        Ok(net) => net.map(|InvestorNetEok { individual, foreign, institution }| SampleValue::Investors { individual_eok: individual, foreign_eok: foreign, institution_eok: institution }),
+        Ok(net) => net.map(|InvestorNetEok { individual, foreign, institution, institution_detail }| SampleValue::Investors { individual_eok: individual, foreign_eok: foreign, institution_eok: institution, institution_detail }),
         Err(e) => {
             tracing::warn!(?market, reason = %e, "장중 업종별 투자자 표본을 받지 못했습니다. 이 분의 표본은 비웁니다");
             None

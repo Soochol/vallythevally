@@ -1,4 +1,6 @@
 import type { Market } from "../../src/api/generated/Market";
+import type { MarketFeatured } from "../../src/api/generated/MarketFeatured";
+import type { MarketNetLeaders } from "../../src/api/generated/MarketNetLeaders";
 import type { MarketOverviewCreditCard } from "../../src/api/generated/MarketOverviewCreditCard";
 import type { MarketOverviewDerivedCard } from "../../src/api/generated/MarketOverviewDerivedCard";
 import type { MarketOverviewFlowCard } from "../../src/api/generated/MarketOverviewFlowCard";
@@ -12,6 +14,7 @@ import type { MarketOverviewStreak } from "../../src/api/generated/MarketOvervie
 import type { MarketOverviewStreaksCard } from "../../src/api/generated/MarketOverviewStreaksCard";
 import type { MarketOverviewThemesCard } from "../../src/api/generated/MarketOverviewThemesCard";
 import type { MarketOverviewTurnoverCard } from "../../src/api/generated/MarketOverviewTurnoverCard";
+import type { RankingInvestor } from "../../src/api/generated/RankingInvestor";
 import type { RankingPage } from "../../src/api/generated/RankingPage";
 import type { RankingRequest } from "../../src/api/generated/RankingRequest";
 import type { RankingRow } from "../../src/api/generated/RankingRow";
@@ -64,9 +67,39 @@ export const indexCardWithoutBreadth = (market: Market): Wire<MarketOverviewInde
   return { ...card, index: part({ ...card.index.value, breadth: { rising: null, flat: null, falling: null, upperLimit: null, lowerLimit: null } }) };
 };
 
+const INDEX_CHANGE_RATE: Record<Market, number> = { kospi: 0.85, kosdaq: -0.3 };
+const INDEX_SYMBOLS: Record<string, Market> = { "IDX:001": "kospi", "IDX:101": "kosdaq" };
+const KST_OFFSET_SECONDS = 9 * 3_600;
+const SESSION_OPEN_SECONDS = 9 * 3_600;
+const SESSION_CLOSE_SECONDS = 15.5 * 3_600;
+
+export function indexMinuteBarsBaseline(url: URL, method: string, nowMs: number): FixtureReply | null {
+  const market = INDEX_SYMBOLS[url.searchParams.get("symbol") ?? ""];
+  if (method !== "GET" || url.pathname !== "/api/bars" || market === undefined) return null;
+  if (url.searchParams.get("period") !== "1m" || url.searchParams.has("before") || url.searchParams.has("venue")) return null;
+  const nowSec = Math.floor(nowMs / 1000);
+  const dayStart = Math.floor((nowSec + KST_OFFSET_SECONDS) / 86_400) * 86_400 - KST_OFFSET_SECONDS;
+  const open = dayStart + SESSION_OPEN_SECONDS;
+  const last = Math.max(open, Math.min(Math.floor(nowSec / 60) * 60, dayStart + SESSION_CLOSE_SECONDS));
+  const level = MARKET_INDEX_LEVEL[market];
+  const previousClose = level / (1 + INDEX_CHANGE_RATE[market] / 100);
+  const swing = Math.abs(level - previousClose);
+  const total = Math.max(1, (last - open) / 60);
+  const bars = Array.from({ length: (last - open) / 60 + 1 }, (_, minute) => {
+    const progress = minute / total;
+    const close = previousClose + (level - previousClose) * progress + Math.sin(minute / 9) * swing * 0.35 * (1 - progress);
+    return { t: open + minute * 60, o: close, h: close + swing * 0.02, l: close - swing * 0.02, c: close, v: 1_000 };
+  });
+  return { body: { symbol: url.searchParams.get("symbol"), venue: null, period: "1m", bars, current: null, nextBefore: null, seq: null } };
+}
+
 export const SECTOR_NAMES: Record<Market, readonly [string, string, string]> = { kospi: ["전기전자", "금융업", "의약품"], kosdaq: ["반도체", "제약", "IT부품"] };
 
 export const SECTOR_CODES: Record<Market, readonly [string, string, string]> = { kospi: ["013", "021", "009"], kosdaq: ["213", "221", "224"] };
+
+const EXTRA_SECTOR_NAMES = ["화학", "철강금속", "기계", "운수장비", "유통업", "음식료품", "건설업", "통신업", "전기가스업", "증권", "보험"] as const;
+
+const extraSectorCode = (market: Market, at: number): string => `${market === "kospi" ? "0" : "2"}${String(40 + at)}`;
 
 const sectors = (market: Market): Wire<MarketOverviewSectorsCard> => {
   const [a, b, c] = SECTOR_NAMES[market];
@@ -78,12 +111,14 @@ const sectors = (market: Market): Wire<MarketOverviewSectorsCard> => {
       { code: codeA, name: a, level: 900.1, changeRate: 2.1, tradeValueEok: 30_000, partOf: null },
       { code: codeB, name: b, level: 700.2, changeRate: -0.8, tradeValueEok: 12_000, partOf: null },
       { code: codeC, name: c, level: 500.3, changeRate: 0.4, tradeValueEok: 6_000, partOf: null },
+      ...EXTRA_SECTOR_NAMES.map((name, at) => ({ code: extraSectorCode(market, at), name: `${name}`, level: 400 + at, changeRate: 1.8 - at * 0.25, tradeValueEok: 5_000 - at * 300, partOf: null })),
     ]),
     flows: part([
       flowOf("001", `${NAMES[market]} 종합`, true, -1_200, 800, 400),
       flowOf(codeA, a, false, -700, 1_500, -800),
       flowOf(codeB, b, false, 300, -200, -100),
       flowOf(codeC, c, false, 50, 20, -70),
+      ...EXTRA_SECTOR_NAMES.map((name, at) => flowOf(extraSectorCode(market, at), name, false, at * 10 - 40, 60 - at * 9, at * 3 - 15)),
     ]),
   };
 };
@@ -102,6 +137,8 @@ const flow = (market: Market, period: MarketOverviewPeriod): Wire<MarketOverview
   ]),
 });
 
+const DETAIL_KEYS = ["financialInvestment", "investmentTrust", "pensionFund", "privateFund", "insurance", "bank", "otherFinancial", "state", "otherCorporation"] as const;
+
 const intraday = (market: Market): Wire<MarketOverviewIntradayFlow> => ({
   context: context(market),
   day: "2026-11-09",
@@ -110,7 +147,14 @@ const intraday = (market: Market): Wire<MarketOverviewIntradayFlow> => ({
     { at: 1_794_182_460, individualEok: 120, foreignEok: -60, institutionEok: -30, programEok: 15 },
     { at: 1_794_182_520, individualEok: 260, foreignEok: -150, institutionEok: -40, programEok: null },
     { at: 1_794_182_580, individualEok: 310, foreignEok: -210, institutionEok: 20, programEok: 40 },
-  ],
+  ].map((point, step) => ({
+    ...point,
+    ...(market === "kospi" ? {} : { individualEok: Math.round(point.individualEok * 0.4), foreignEok: Math.round(point.foreignEok * 0.4), institutionEok: Math.round(point.institutionEok * 0.4) }),
+    institutionDetailEok: Object.fromEntries(DETAIL_KEYS.map((key, at) => [key, (at - 4) * step * 10])) as Wire<MarketOverviewIntradayFlow>["points"][number]["institutionDetailEok"],
+    programArbitrageEok: step * 5,
+    programNonArbitrageEok: step * 12 - 4,
+    ...(market === "kospi" ? { futuresForeignEok: step * -70, futuresInstitutionEok: step * 45 } : {}),
+  })),
 });
 
 const turnover = (market: Market, period: MarketOverviewPeriod): Wire<MarketOverviewTurnoverCard> => ({
@@ -196,17 +240,32 @@ const themes = (): Wire<MarketOverviewThemesCard> => ({
     { code: "301", name: "HBM·AI반도체", stockCount: 24, changeRate: 3.45, periodReturn: 8.2, rising: 21, falling: 2, leaders: ["SK하이닉스", "삼성전자"] },
     { code: "302", name: "2차전지 소재", stockCount: 18, changeRate: 1.85, periodReturn: 4.1, rising: 14, falling: 3, leaders: ["에코프로", "LG화학"] },
     { code: "303", name: "바이오 신약", stockCount: 15, changeRate: -0.92, periodReturn: -1.4, rising: 4, falling: 10, leaders: ["알테오젠"] },
+    ...["조선·방산", "로봇", "원전", "화장품", "게임", "엔터", "철강", "리츠", "해운"].map((name, at) => ({ code: String(310 + at), name, stockCount: 10 + at, changeRate: 1.5 - at * 0.35, periodReturn: 2 - at, rising: 8 - at, falling: at + 1, leaders: [`${name} 대표`] })),
   ]),
 });
 
 const pro = (scope: MarketOverviewScope): Wire<MarketOverviewProCard> => {
   const isKosdaq = scope === "kosdaq";
-  const allDisclosures = [
+  const base = [
     { code: "000660", name: "SK하이닉스", market: "kospi" as const, category: "contract" as const, reportName: "단일판매·공급계약체결(HBM4 장기공급)", receiptNo: "20261109000101", receiptDate: "20261109", filer: "SK하이닉스", remarks: "", changeRate: 4.1 },
     { code: "005930", name: "삼성전자", market: "kospi" as const, category: "shareholder" as const, reportName: "자기주식 취득 및 소각 결정", receiptNo: "20261109000088", receiptDate: "20261109", filer: "삼성전자", remarks: "", changeRate: 2.4 },
     { code: "196170", name: "알테오젠", market: "kosdaq" as const, category: "earnings" as const, reportName: "영업(잠정)실적(공정공시)", receiptNo: "20261108000210", receiptDate: "20261108", filer: "알테오젠", remarks: "", changeRate: 6.4 },
     { code: "051910", name: "LG화학", market: "kospi" as const, category: "capital" as const, reportName: "전환사채권 발행결정", receiptNo: "20261107000155", receiptDate: "20261107", filer: "LG화학", remarks: "", changeRate: -3.2 },
   ];
+  const filler = ["contract", "shareholder", "earnings", "capital"] as const;
+  const extra = Array.from({ length: 10 }, (_, at) => ({
+    code: String(100_000 + at * 11).padStart(6, "0"),
+    name: `공시종목${at + 1}`,
+    market: (at % 2 === 0 ? "kospi" : "kosdaq") as "kospi" | "kosdaq",
+    category: filler[at % filler.length]!,
+    reportName: `임시 공시 ${at + 1}`,
+    receiptNo: `2026110700${String(300 + at)}`.padEnd(14, "0").slice(0, 14),
+    receiptDate: at < 5 ? "20261109" : "20261107",
+    filer: `공시종목${at + 1}`,
+    remarks: "",
+    changeRate: at - 4,
+  }));
+  const allDisclosures = [...base, ...extra];
   const disclosureItems = scope === "all" ? allDisclosures : allDisclosures.filter((item) => item.market === scope);
   const disclosureCounts = {
     contract: disclosureItems.filter((item) => item.category === "contract").length,
@@ -366,6 +425,38 @@ const pro = (scope: MarketOverviewScope): Wire<MarketOverviewProCard> => {
   };
 };
 
+const LEADER_NAMES: Record<Market, readonly string[]> = {
+  kospi: ["삼성전자", "SK하이닉스", "현대차", "LG에너지솔루션", "POSCO홀딩스", "기아", "NAVER"],
+  kosdaq: ["에코프로비엠", "알테오젠", "HLB", "리노공업", "펄어비스", "셀트리온제약", "엘앤에프"],
+};
+
+const leaderRows = (market: Market, sign: 1 | -1, scale: number): MarketNetLeaders["kospi"]["netBuy"] =>
+  LEADER_NAMES[market].slice(0, 5).map((name, at) => ({ code: `${market === "kospi" ? "00" : "09"}${sign === 1 ? 1 : 2}${String(at).padStart(3, "0")}`, name, netEok: sign * Math.round((1_200 - at * 170) * scale), changeRate: at === 4 ? null : sign * (3.2 - at * 0.7) }));
+
+const netLeaders = (investor: RankingInvestor): Wire<MarketNetLeaders> => ({
+  investor,
+  receivedAt: RECEIVED_AT,
+  source: "kiwoom",
+  kospi: { netBuy: leaderRows("kospi", 1, investor === "foreign" ? 1 : 0.6), netSell: leaderRows("kospi", -1, investor === "foreign" ? 1 : 0.6) },
+  kosdaq: { netBuy: leaderRows("kosdaq", 1, 0.4), netSell: leaderRows("kosdaq", -1, 0.4) },
+});
+
+const featuredStocks = (count: number, note: (at: number) => Wire<MarketFeatured>["limitUp"]["stocks"][number]["note"], prefix: string): Wire<MarketFeatured>["limitUp"] => ({
+  total: count + 7,
+  stocks: Array.from({ length: count }, (_, at) => ({ code: `${prefix}${String(at).padStart(5, "0")}`.slice(0, 6), name: `${prefix === "7" ? "상한" : prefix === "8" ? "고가" : prefix === "9" ? "급증" : "변동"}종목${at + 1}`, price: 12_000 + at * 1_300, changeRate: at === 4 ? null : 29.9 - at * 4.1, note: note(at) })),
+});
+
+const featured = (): Wire<MarketFeatured> => ({
+  receivedAt: RECEIVED_AT,
+  source: "kiwoom",
+  limitUp: featuredStocks(6, (at) => ({ kind: "limitStreak", days: at + 1 }), "7"),
+  limitDown: featuredStocks(2, (at) => ({ kind: "limitStreak", days: at + 1 }), "7"),
+  newHigh: featuredStocks(6, () => ({ kind: "newExtreme", days: 52 }), "8"),
+  newLow: featuredStocks(3, () => ({ kind: "newExtreme", days: 52 }), "8"),
+  volumeSurge: featuredStocks(6, (at) => ({ kind: "volumeSurge", surgeRate: 640 - at * 80 }), "9"),
+  vi: featuredStocks(6, (at) => ({ kind: "vi", viKind: at % 2 === 0 ? "static" : "dynamic", at: at === 3 ? null : RECEIVED_AT - at * 60, count: at + 1 }), "6"),
+});
+
 const BUILDERS: Record<string, (market: Market, period: MarketOverviewPeriod) => unknown> = { index, sectors, flow, "flow/intraday": intraday, turnover, credit, streaks };
 
 const parseScope = (raw: string | null): MarketOverviewScope | null => {
@@ -382,6 +473,11 @@ export function marketOverviewBaseline(url: URL, method: string): FixtureReply |
   const route = /^\/api\/market-overview\/(.+)$/.exec(url.pathname)?.[1];
   if (route === undefined || method !== "GET") return null;
   if (route === "themes") return { body: themes() };
+  if (route === "featured") return { body: featured() };
+  if (route === "net-leaders") {
+    const investor = url.searchParams.get("investor") ?? "foreign";
+    return { body: netLeaders(investor as RankingInvestor) };
+  }
   if (route === "derived") {
     const scope = parseScope(url.searchParams.get("scope"));
     return scope === null ? null : { body: derived(scope) };

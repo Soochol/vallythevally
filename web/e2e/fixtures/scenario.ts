@@ -40,7 +40,7 @@ import type { Watchlists } from "../../src/api/generated/Watchlists";
 import { etfBaseline } from "./etf-data";
 import { KIWOOM_MARKET_SOURCE } from "./market-source";
 import { boardOf, EMPTY_KIWOOM_CATALOG, kiwoomBoardOf, parseOrder, parseSource, type KiwoomCatalog } from "../../dev/fakeHeatmapBoard";
-import { marketOverviewBaseline } from "./market-data";
+import { indexMinuteBarsBaseline, marketOverviewBaseline } from "./market-data";
 import { PublicMode } from "./public-mode-data";
 import { barsPage, findSymbol, publicInfo, quoteOf, resolveVenue, search, SYMBOLS } from "../../dev/fakeMarket";
 
@@ -412,6 +412,8 @@ export class Scenario {
       return { body: { symbol, date: null, price: null } satisfies SymbolKrxClose };
     }
     if (path === "/api/symbol-logos" && method === "GET") return { body: [] };
+    const indexBars = indexMinuteBarsBaseline(url, method, this.now);
+    if (indexBars) return indexBars;
     if (path === "/api/bars" && method === "GET") {
       const symbol = url.searchParams.get("symbol") ?? "";
       const period = url.searchParams.get("period") ?? "D";

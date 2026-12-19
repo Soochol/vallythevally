@@ -1,20 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import * as marketSession from "../../lib/marketSession";
-import { bucketTone, formatPercent, formatSnapshotDayLabel, maSparklinePath, maSparklinePoints, scopeLabel, thrustToneOf } from "./derivedFormat";
+import { bucketTone, formatPercent, formatSnapshotDayLabel, maSparklinePath, maSparklinePoints, thrustToneOf } from "./derivedFormat";
 import { formatClosedFreshness, resolveFreshness, resolveMarketFreshness } from "./MarketPage";
-import { scopeOf } from "./marketUrlState";
 
 describe("derivedFormat", () => {
-  it("범위 이름과 URL 해석을 처리한다", () => {
-    expect(scopeLabel("all")).toBe("전체");
-    expect(scopeLabel("kospi")).toBe("코스피");
-    expect(scopeLabel("kosdaq")).toBe("코스닥");
-    expect(scopeOf("kosdaq", "kospi")).toBe("kosdaq");
-    expect(scopeOf(null, "kosdaq")).toBe("kosdaq");
-    expect(scopeOf(null, null)).toBe("all");
-  });
-
   it("히스토그램 구간 라벨의 방향을 가른다", () => {
     expect(bucketTone("≤-10%")).toBe("down");
     expect(bucketTone("-5~-2%")).toBe("down");
@@ -71,32 +61,27 @@ describe("derivedFormat", () => {
     const kospi = makeCard("kospi", "regular", 1000);
     const kosdaq = makeCard("kosdaq", "afterMarket", 2000);
 
-    expect(resolveFreshness("all", { data: undefined, isError: true }, { data: kosdaq, isError: false })).toEqual({
+    expect(resolveFreshness({ data: undefined, isError: true }, { data: kosdaq, isError: false })).toEqual({
       phase: kosdaq.context.phase,
       receivedAt: 2000,
       failed: false,
     });
-    expect(resolveFreshness("all", { data: kospi, isError: false }, { data: kosdaq, isError: false })).toEqual({
+    expect(resolveFreshness({ data: kospi, isError: false }, { data: kosdaq, isError: false })).toEqual({
       phase: kosdaq.context.phase,
       receivedAt: 2000,
       failed: false,
     });
-    expect(resolveFreshness("all", { data: undefined, isError: true }, { data: undefined, isError: false })).toEqual({
+    expect(resolveFreshness({ data: undefined, isError: true }, { data: undefined, isError: false })).toEqual({
       phase: null,
       receivedAt: null,
       failed: false,
     });
-    expect(resolveFreshness("all", { data: undefined, isError: true }, { data: undefined, isError: true })).toEqual({
+    expect(resolveFreshness({ data: undefined, isError: true }, { data: undefined, isError: true })).toEqual({
       phase: null,
       receivedAt: null,
       failed: true,
     });
-    expect(resolveFreshness("kosdaq", { data: kospi, isError: false }, { data: undefined, isError: true })).toEqual({
-      phase: null,
-      receivedAt: null,
-      failed: true,
-    });
-    expect(resolveFreshness("all", { data: kospi, isError: true }, { data: kosdaq, isError: true })).toEqual({
+    expect(resolveFreshness({ data: kospi, isError: true }, { data: kosdaq, isError: true })).toEqual({
       phase: kosdaq.context.phase,
       receivedAt: 2000,
       failed: true,

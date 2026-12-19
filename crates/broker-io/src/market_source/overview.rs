@@ -1,8 +1,9 @@
-use domain::{KstDate, KstTime, StockCode};
+use domain::{KstDate, KstTime, StockCode, TimeOfDay};
 use futures::future::BoxFuture;
 
 use super::{Priority, SourceError, SourceFailure};
 pub use browser_contract::OverviewFeature;
+use browser_contract::market_overview::MarketViKind;
 use browser_contract::{self as api, ApiErrorCode, ApiErrorReason, InvestorDay, InvestorUnit, Market};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -30,6 +31,10 @@ impl OverviewFeatures {
 
 pub fn unsupported(feature: OverviewFeature) -> SourceError {
     SourceError::Failed(SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, format!("지금 쓰는 시세 공급원은 {}을(를) 받을 수 없습니다", feature.label())))
+}
+
+pub fn unsupported_board(label: &str) -> SourceError {
+    SourceError::Failed(SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, format!("지금 쓰는 시세 공급원은 {label}을(를) 받을 수 없습니다")))
 }
 
 pub fn protocol(message: impl Into<String>) -> SourceError {
@@ -98,6 +103,7 @@ pub struct InvestorNetEok {
     pub individual: i64,
     pub foreign: i64,
     pub institution: i64,
+    pub institution_detail: Option<api::market_overview::MarketInstitutionDetailEok>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +162,46 @@ pub struct StreakRow {
     pub period_change_rate: f64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetLeader {
+    pub code: StockCode,
+    pub name: String,
+    pub net_eok: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetLeaderSide {
+    Buying,
+    Selling,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum FeaturedNote {
+    LimitStreak { days: u32 },
+    NewExtreme { days: u32 },
+    VolumeSurge { surge_rate: f64 },
+    Vi { vi_kind: MarketViKind, at: TimeOfDay, count: u32 },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FeaturedStock {
+    pub code: StockCode,
+    pub name: String,
+    pub price: Option<i64>,
+    pub change_rate: Option<f64>,
+    pub note: FeaturedNote,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FeaturedBoard {
+    pub limit_up: Vec<FeaturedStock>,
+    pub limit_down: Vec<FeaturedStock>,
+    pub new_high: Vec<FeaturedStock>,
+    pub new_low: Vec<FeaturedStock>,
+    pub volume_surge: Vec<FeaturedStock>,
+    pub vi: Vec<FeaturedStock>,
+}
+
 pub trait OverviewSource: Send + Sync + 'static {
     fn broker(&self) -> api::Broker;
 
@@ -172,6 +218,14 @@ pub trait OverviewSource: Send + Sync + 'static {
     fn intraday_investors(&self, market: Market, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<Option<InvestorNetEok>, SourceError>>;
     fn intraday_program(&self, market: Market, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<Option<IntradayProgram>, SourceError>>;
     fn streaks(&self, side: StreakSide, market: Market, priority: Priority) -> BoxFuture<'_, Result<Vec<StreakRow>, SourceError>>;
+
+    fn net_leaders(&self, _investor: api::RankingInvestor, _market: Market, _side: NetLeaderSide, _priority: Priority) -> BoxFuture<'_, Result<Vec<NetLeader>, SourceError>> {
+        Box::pin(async { Err(unsupported_board("투자자별 순매수 상위 종목")) })
+    }
+
+    fn featured(&self, _priority: Priority) -> BoxFuture<'_, Result<FeaturedBoard, SourceError>> {
+        Box::pin(async { Err(unsupported_board("특징 종목 목록")) })
+    }
 
     fn stock_investor_days(&self, code: StockCode, unit: InvestorUnit, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<InvestorDay>, SourceError>>;
     fn foreign_holdings(&self, code: StockCode, range: DayRange, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<api::DayHistory<api::ForeignHoldingDay>, SourceError>>;

@@ -2,7 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 
 const DEFAULT_ROOT_MARGIN = "200px 0px 200px 0px";
 
-function findScrollRoot(element: Element): Element | null {
+export function findScrollRoot(element: Element): Element | null {
   let parent = element.parentElement;
   while (parent !== null) {
     const { overflowY } = getComputedStyle(parent);

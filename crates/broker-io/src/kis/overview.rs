@@ -587,7 +587,7 @@ pub(super) struct InvestorFlowRow {
 impl InvestorFlowRow {
     fn net(&self) -> Option<InvestorNetEok> {
         let eok = |text: &str| signed_whole(text).map(eok_of_million);
-        Some(InvestorNetEok { individual: eok(&self.prsn_ntby_tr_pbmn)?, foreign: eok(&self.frgn_ntby_tr_pbmn)?, institution: eok(&self.orgn_ntby_tr_pbmn)? })
+        Some(InvestorNetEok { individual: eok(&self.prsn_ntby_tr_pbmn)?, foreign: eok(&self.frgn_ntby_tr_pbmn)?, institution: eok(&self.orgn_ntby_tr_pbmn)?, institution_detail: None })
     }
 }
 

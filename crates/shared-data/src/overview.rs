@@ -11,7 +11,7 @@ use super::credit_days::CreditDayRecord;
 use super::flow_days::FlowDayRecord;
 use super::futures_days::FuturesDayRecord;
 use browser_contract::market_overview::{
-    MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewPeriod, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewTurnoverCard,
+    MarketInstitutionDetailEok, MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewPeriod, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewTurnoverCard,
 };
 use browser_contract::{IndexFutures, Market};
 
@@ -21,7 +21,13 @@ const SAMPLES_EXTENSION: &str = ".jsonl";
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum SampleValue {
-    Investors { individual_eok: i64, foreign_eok: i64, institution_eok: i64 },
+    Investors {
+        individual_eok: i64,
+        foreign_eok: i64,
+        institution_eok: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        institution_detail: Option<MarketInstitutionDetailEok>,
+    },
     Program {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         arbitrage_million_won: Option<i64>,
@@ -390,7 +396,7 @@ mod tests {
             at,
             received_at: at + 1,
             market: Market::Kospi,
-            value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 },
+            value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0, institution_detail: None },
         }
     }
 

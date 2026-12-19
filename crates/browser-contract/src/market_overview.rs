@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::rankings::RankingInvestor;
 use crate::{ApiErrorBody, Broker, IndexFutures, KiwoomTheme, KstDate, Market, SymbolCode, UnixSeconds};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -261,6 +262,39 @@ pub struct MarketOverviewIntradayPoint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub futures_institution_contracts: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub institution_detail_eok: Option<MarketInstitutionDetailEok>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub program_arbitrage_eok: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub program_non_arbitrage_eok: Option<f64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketInstitutionDetailEok {
+    #[ts(type = "number")]
+    pub financial_investment: i64,
+    #[ts(type = "number")]
+    pub investment_trust: i64,
+    #[ts(type = "number")]
+    pub pension_fund: i64,
+    #[ts(type = "number")]
+    pub private_fund: i64,
+    #[ts(type = "number")]
+    pub insurance: i64,
+    #[ts(type = "number")]
+    pub bank: i64,
+    #[ts(type = "number")]
+    pub other_financial: i64,
+    #[ts(type = "number")]
+    pub state: i64,
+    #[ts(type = "number")]
+    pub other_corporation: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -554,4 +588,85 @@ pub struct MarketOverviewProCard {
     pub rrg: MarketOverviewPart<MarketOverviewRrg>,
     pub broker_book: MarketOverviewPart<MarketOverviewBrokerBook>,
     pub disclosures: MarketOverviewPart<MarketOverviewDisclosureRadar>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketNetLeaderRow {
+    pub code: SymbolCode,
+    pub name: String,
+    pub net_eok: f64,
+    pub change_rate: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketNetLeaderSides {
+    pub net_buy: Vec<MarketNetLeaderRow>,
+    pub net_sell: Vec<MarketNetLeaderRow>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketNetLeaders {
+    pub investor: RankingInvestor,
+    pub received_at: UnixSeconds,
+    pub source: Broker,
+    pub kospi: MarketNetLeaderSides,
+    pub kosdaq: MarketNetLeaderSides,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MarketViKind {
+    Static,
+    Dynamic,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
+pub enum MarketFeaturedNote {
+    LimitStreak { days: u32 },
+    NewExtreme { days: u32 },
+    VolumeSurge { surge_rate: f64 },
+    Vi { vi_kind: MarketViKind, at: Option<UnixSeconds>, count: u32 },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketFeaturedStock {
+    pub code: SymbolCode,
+    pub name: String,
+    #[ts(type = "number | null")]
+    pub price: Option<i64>,
+    pub change_rate: Option<f64>,
+    pub note: MarketFeaturedNote,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketFeaturedList {
+    pub total: u32,
+    pub stocks: Vec<MarketFeaturedStock>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketFeatured {
+    pub received_at: UnixSeconds,
+    pub source: Broker,
+    pub limit_up: MarketFeaturedList,
+    pub limit_down: MarketFeaturedList,
+    pub new_high: MarketFeaturedList,
+    pub new_low: MarketFeaturedList,
+    pub volume_surge: MarketFeaturedList,
+    pub vi: MarketFeaturedList,
 }

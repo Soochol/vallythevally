@@ -244,13 +244,13 @@ fn write_live_day(dir: &Path, input: LiveDayInput) {
                 at: at(obs_day, 9, 15, 0).unix(),
                 received_at: as_of,
                 market: Market::Kospi,
-                value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 20 },
+                value: SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 20, institution_detail: None },
             },
             Sample {
                 at: at(obs_day, 15, 20, 0).unix(),
                 received_at: as_of,
                 market: Market::Kosdaq,
-                value: SampleValue::Investors { individual_eok: -30, foreign_eok: 15, institution_eok: 15 },
+                value: SampleValue::Investors { individual_eok: -30, foreign_eok: 15, institution_eok: 15, institution_detail: None },
             },
         ],
     );
@@ -1026,19 +1026,19 @@ async fn holiday_intraday_flow_falls_back_to_shared_and_local_sample_files_when_
         at: fri_1000,
         received_at: fri_1000 + 1,
         market: Market::Kospi,
-        value: SampleValue::Investors { individual_eok: -100, foreign_eok: 80, institution_eok: 20 },
+        value: SampleValue::Investors { individual_eok: -100, foreign_eok: 80, institution_eok: 20, institution_detail: None },
     };
     let kospi_close = Sample {
         at: fri_1520,
         received_at: fri_1520 + 1,
         market: Market::Kospi,
-        value: SampleValue::Investors { individual_eok: -420, foreign_eok: 400, institution_eok: 20 },
+        value: SampleValue::Investors { individual_eok: -420, foreign_eok: 400, institution_eok: 20, institution_detail: None },
     };
     let kosdaq_close = Sample {
         at: fri_1520,
         received_at: fri_1520 + 2,
         market: Market::Kosdaq,
-        value: SampleValue::Investors { individual_eok: -30, foreign_eok: 15, institution_eok: 15 },
+        value: SampleValue::Investors { individual_eok: -30, foreign_eok: 15, institution_eok: 15, institution_detail: None },
     };
 
     {

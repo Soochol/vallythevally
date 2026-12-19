@@ -1,34 +1,21 @@
 import { useMemo, useRef, useState } from "react";
 import type { Market } from "../../api/generated/Market";
-import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSector";
-import { useMarketSectors, useMarketThemes } from "../../session/marketOverview";
+import { useMarketSectors } from "../../session/marketOverview";
 import { legendStops, needsStrongInk, rateFill, rateSide, type ColorRange } from "../../lib/heat/colors";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { useMarketSource } from "../../stores/kiwoomLink";
 import { useElementSize } from "../heatmap-page/useElementSize";
-import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
+import { useOverviewOn } from "../status/marketFeed";
 import { Badge } from "../ui/Badge";
-import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { CardShell, EmptyNote, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { MarketColumns, MarketHead } from "./MarketColumns";
-import { SectorPanel } from "./SectorPanel";
-import { ThemePanel } from "./ThemePanel";
 import { MARKET_LABEL } from "./derivedFormat";
 import { formatEok, signedRate, toneOf } from "./marketFormat";
-import { marketsOf } from "./marketUrlState";
 import { layoutSectorMap, SECTOR_RATE_RANGE, sectorTileLabel, sectorTileTier } from "./sectorMap";
 
 const MAP_WIDTH = 100;
 const MAP_HEIGHT = 44;
 const RANGE = SECTOR_RATE_RANGE satisfies ColorRange;
-type SectorView = "sectors" | "themes";
-
-const SECTOR_VIEWS: readonly SegmentedOption<SectorView>[] = [
-  { value: "sectors", label: "업종 수급" },
-  { value: "themes", label: "장중 테마" },
-];
-
 const SECTOR_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-map)" } as const;
 
 function SectorLegend() {
@@ -44,13 +31,11 @@ function SectorLegend() {
 function SectorMap({
   market,
   sectors,
-  selected,
   onHover,
   onSelect,
 }: {
   market: Market;
   sectors: readonly MarketOverviewSector[];
-  selected: string | null;
   onHover: (sector: MarketOverviewSector | null) => void;
   onSelect: (code: string) => void;
 }) {
@@ -80,7 +65,6 @@ function SectorMap({
             data-label={label}
             data-tier={tier}
             data-strong={needsStrongInk(sector.changeRate, RANGE)}
-            aria-pressed={selected === sector.code}
             aria-label={`${sector.name} ${signedRate(sector.changeRate)} 거래대금 ${formatEok(sector.tradeValueEok)}`}
             style={{ left: `${(tile.x / mapW) * 100}%`, top: `${(tile.y / mapH) * 100}%`, width: `${(tile.w / mapW) * 100}%`, height: `${(tile.h / mapH) * 100}%`, background: rateFill(sector.changeRate, RANGE) }}
             onMouseEnter={() => onHover(sector)}
@@ -99,96 +83,27 @@ function SectorMap({
   );
 }
 
-function MarketSectors({
-  scope,
-  market,
-  selectedSector,
-  onSelectSector,
-  onHover,
-  onJumpRrg,
-  panelShown,
-  enabled,
-}: {
-  scope: MarketOverviewScope;
-  market: Market;
-  selectedSector: string | null;
-  onSelectSector: (code: string | null) => void;
-  onHover: (sector: MarketOverviewSector | null) => void;
-  onJumpRrg: (code: string) => void;
-  panelShown: boolean;
-  enabled: boolean;
-}) {
+function MarketSectors({ market, onHover, onPick, enabled }: { market: Market; onHover: (sector: MarketOverviewSector | null) => void; onPick: (code: string) => void; enabled: boolean }) {
   const query = useMarketSectors(market, { enabled });
-  const sectors = query.data?.sectors.status === "ok" ? query.data.sectors.value : null;
-  const selected = sectors?.find((sector) => sector.code === selectedSector) ?? null;
-  const onRetry = () => void query.refetch();
   return (
     <>
       <MarketHead market={market}>{query.data?.context.phase === "preMarket" && <Badge>전일 종가 · 09:00 개시</Badge>}</MarketHead>
-      <div className="mk-sector-layout">
-        <div className="mk-sector-main">
-          <Loaded query={query} label="업종 지도" skeleton={SECTOR_SKELETON}>
-            {(card) => (
-              <PartView part={card.sectors} onRetry={onRetry}>
-                {(shown) => (
-                  <SectorMap
-                    market={market}
-                    sectors={shown}
-                    selected={selected?.code ?? null}
-                    onHover={onHover}
-                    onSelect={(code) => onSelectSector(selected?.code === code ? null : code)}
-                  />
-                )}
-              </PartView>
-            )}
-          </Loaded>
-        </div>
-        {panelShown && (
-          <SectorPanel
-            scope={scope}
-            market={market}
-            sectors={sectors}
-            flowsPart={query.data?.flows ?? null}
-            phase={query.data?.context.phase}
-            selected={selected}
-            onSelectSector={onSelectSector}
-            onJumpRrg={onJumpRrg}
-            onRetry={onRetry}
-            enabled={enabled}
-          />
+      <Loaded query={query} label="업종 지도" skeleton={SECTOR_SKELETON}>
+        {(card) => (
+          <PartView part={card.sectors} onRetry={() => void query.refetch()}>
+            {(shown) => <SectorMap market={market} sectors={shown} onHover={onHover} onSelect={onPick} />}
+          </PartView>
         )}
-      </div>
+      </Loaded>
     </>
   );
 }
 
-export function SectorCard({
-  scope,
-  selectedSector,
-  onSelectSector,
-  onJumpRrg,
-  enabled,
-}: {
-  scope: MarketOverviewScope;
-  selectedSector: string | null;
-  onSelectSector: (code: string | null) => void;
-  onJumpRrg: (code: string) => void;
-  enabled: boolean;
-}) {
+export function SectorCard({ onPick, enabled }: { onPick: (code: string) => void; enabled: boolean }) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const on = useOverviewOn("sectors");
-  const streaksOn = useOverviewOn("streaks");
-  const marketSource = useMarketSource();
-  const themesOn = streaksOn && feedBrokerOf(marketSource) !== "kis";
-  const [view, setView] = useState<SectorView>("sectors");
   const [hovered, setHovered] = useState<MarketOverviewSector | null>(null);
-  const sectorsSource = useMarketSectors(marketsOf(scope)[0], { enabled: enabled && on }).data?.context.source;
-  const themesSource = useMarketThemes({ enabled: enabled && view === "themes" && themesOn }).data?.source;
-
-  const selectSector = (code: string | null) => {
-    setView("sectors");
-    onSelectSector(code);
-  };
+  const source = useMarketSectors("kospi", { enabled: enabled && on }).data?.context.source;
 
   const hint =
     hovered !== null ? (
@@ -202,39 +117,8 @@ export function SectorCard({
     ) : undefined;
 
   return (
-    <CardShell
-      title="업종 지도"
-      card="sector"
-      controls={
-        <>
-          <SectorLegend />
-          <Segmented label="업종 보기" mode="pressed" size="sm" value={view} options={SECTOR_VIEWS} onChange={(next) => setView(next)} />
-        </>
-      }
-      hint={hint}
-      source={view === "themes" && themesOn ? themesSource : sectorsSource}
-    >
-      <div className="mk-sector-body" data-scope={scope} data-view={view}>
-        {!on ? (
-          <FeedUnavailable />
-        ) : (
-          <MarketColumns scope={scope}>
-            {(market) => (
-              <MarketSectors
-                scope={scope}
-                market={market}
-                selectedSector={selectedSector}
-                onSelectSector={selectSector}
-                onHover={setHovered}
-                onJumpRrg={onJumpRrg}
-                panelShown={view === "sectors"}
-                enabled={enabled}
-              />
-            )}
-          </MarketColumns>
-        )}
-        {view === "themes" && <ThemePanel on={themesOn} enabled={enabled} />}
-      </div>
+    <CardShell title="업종 지도" card="sector" controls={<SectorLegend />} hint={hint} source={source}>
+      {!on ? <FeedUnavailable /> : <MarketColumns>{(market) => <MarketSectors market={market} onHover={setHovered} onPick={onPick} enabled={enabled} />}</MarketColumns>}
     </CardShell>
   );
 }

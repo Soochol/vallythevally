@@ -11,10 +11,9 @@ import {
 import type { MarketOverviewRrg } from "../../api/generated/MarketOverviewRrg";
 import type { MarketOverviewRrgQuadrant } from "../../api/generated/MarketOverviewRrgQuadrant";
 import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverviewRrgSeries";
-import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { useMarketPro } from "../../session/marketOverview";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
-import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge } from "./CardPart";
+import { CardShell, EmptyNote, Loaded, PartView } from "./CardPart";
 import { formatCount, signedRate, toneOf } from "./marketFormat";
 import type { RrgMode } from "./marketUrlState";
 import {
@@ -47,6 +46,7 @@ const RRG_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-rrg)" } as 
 
 export interface RrgPinRequest {
   code: string;
+  mode: RrgMode;
   seq: number;
 }
 
@@ -349,14 +349,6 @@ function RrgPlot({
     [togglePin],
   );
 
-  const handleClick = useCallback(
-    (event: MouseEvent<HTMLUListElement>) => {
-      const code = codeFromTarget(event.target);
-      if (code !== null) togglePin(code);
-    },
-    [togglePin],
-  );
-
   const handleSvgKeyDown = useCallback(
     (event: KeyboardEvent<SVGSVGElement>) => {
       if (event.key !== "Enter" && event.key !== " ") return;
@@ -402,6 +394,7 @@ function RrgPlot({
           className="mk-rrg-svg"
           viewBox={`0 0 ${RRG_SVG_W} ${RRG_SVG_H}`}
           data-has-active={activeCode !== null ? "true" : "false"}
+          data-pinned-code={effectivePinnedCode ?? ""}
           role="img"
           aria-label={`순환 지도 4분면 그래프 ${plotList.length}개 궤적`}
           onPointerOver={handlePointerOver}
@@ -583,39 +576,6 @@ function RrgPlot({
             />
           </div>
         )}
-
-        <ul
-          className="mk-rrg-chips"
-          aria-label="궤적 목록"
-          onPointerOver={handlePointerOver}
-          onPointerOut={handlePointerOut}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-          onClick={handleClick}
-        >
-          {plotList.map((series) => {
-            const isSelected = activeSeries.code === series.code;
-            const inTrail = trailCodes.has(series.code);
-            return (
-              <li key={series.code}>
-                <button
-                  type="button"
-                  className="mk-rrg-chip"
-                  data-code={series.code}
-                  data-quadrant={series.quadrant}
-                  data-in-trail={inTrail ? "true" : "false"}
-                  aria-pressed={effectivePinnedCode === series.code}
-                  data-highlighted={isSelected ? "true" : "false"}
-                >
-                  <i className="mk-rrg-chip-dot" data-quadrant={series.quadrant} aria-hidden="true" />
-                  <span className="mk-rrg-chip-name">{series.name}</span>
-                  <span className="mk-rrg-chip-quad">{rrgQuadrantLabel(series.quadrant)}</span>
-                  <span className="mk-num" data-tone={toneOf(series.changeRate)}>{signedRate(series.changeRate)}</span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
       </div>
     </div>
   );
@@ -631,30 +591,27 @@ function RrgContent({
   externalPin: RrgPinRequest | null;
 }) {
   const list = mode === "themes" ? rrg.themes : rrg.sectors;
-  return <RrgPlot key={mode} seriesList={list} externalPin={mode === "sectors" ? externalPin : null} />;
+  return <RrgPlot key={mode} seriesList={list} externalPin={externalPin?.mode === mode ? externalPin : null} />;
 }
 
 export function RrgQuadrantCard({
-  scope,
   mode,
   onModeChange,
   externalPin = null,
   enabled,
 }: {
-  scope: MarketOverviewScope;
   mode: RrgMode;
   onModeChange: (next: RrgMode) => void;
   externalPin?: RrgPinRequest | null;
   enabled: boolean;
 }) {
-  const query = useMarketPro(scope, { enabled });
+  const query = useMarketPro("all", { enabled });
   const asOf = query.data?.rrg.status === "ok" ? query.data.rrg.value.asOf : null;
 
   return (
     <CardShell
       title="순환 지도"
       card="rrg"
-      basis={<ScopeBasisBadge scope={scope} />}
       controls={
         <>
           <Segmented label="순환 지도 대상" mode="pressed" size="sm" value={mode} options={RRG_MODES} onChange={onModeChange} />
