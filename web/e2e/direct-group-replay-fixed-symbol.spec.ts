@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { toChartTime } from "../src/lib/time";
+import { nextChartFrame } from "./chart-probe";
 import { expect, pollSaved } from "./harness";
 import { type Api, test, writesTo } from "./order-window";
 import {
@@ -183,18 +184,56 @@ test("좁은 창에서 접힌 복기 버튼도 비활성화되고 누르면 복�
   await expect(page.getByRole("status").filter({ hasText: BLOCKED_REASON })).toBeVisible();
 });
 
+interface ScreenPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+const COORDINATE_TOLERANCE_PX = 0.5;
+
+async function readSettledBarPoint(page: Page, id: string, unixTime: number): Promise<ScreenPoint | null> {
+  return page.evaluate(
+    async ({ id, time, tolerance }) => {
+      const readPoint = () => {
+        const probe = window.chartProbes.find(
+          (p) => p.chart.chartElement().closest("[data-canvas-window]")?.getAttribute("data-canvas-window") === id,
+        );
+        if (!probe) return null;
+        if (probe.chart.chartElement().closest("[aria-busy]")?.getAttribute("aria-busy") !== "false") return null;
+        const scale = probe.chart.timeScale();
+        const x = scale.timeToCoordinate(time as never);
+        if (x === null || x < 0 || x >= scale.width()) return null;
+        const box = probe.chart.chartElement().getBoundingClientRect();
+        return { x: box.x + x, y: box.y + box.height * 0.5 };
+      };
+      const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      const isClose = (a: ScreenPoint, b: ScreenPoint) =>
+        Math.abs(a.x - b.x) <= tolerance && Math.abs(a.y - b.y) <= tolerance;
+
+      const first = readPoint();
+      if (first === null) return null;
+      await nextFrame();
+      const second = readPoint();
+      if (second === null || !isClose(first, second)) return null;
+      await nextFrame();
+      const third = readPoint();
+      if (third === null || !isClose(second, third)) return null;
+      return third;
+    },
+    { id, time: toChartTime(unixTime), tolerance: COORDINATE_TOLERANCE_PX },
+  );
+}
+
 async function rightClickCellBar(page: Page, id: string, unixTime: number) {
-  const point = await page.evaluate(({ id, time }) => {
-    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("[data-canvas-window]")?.getAttribute("data-canvas-window") === id);
-    if (!probe) throw new Error("차트 좌표가 없습니다");
-    const x = probe.chart.timeScale().timeToCoordinate(time as never);
-    const box = probe.chart.chartElement().getBoundingClientRect();
-    if (x === null || x < 0 || x > probe.chart.timeScale().width()) throw new Error("가리킬 봉이 화면 밖입니다");
-    return { x: box.x + x, y: box.y + box.height * 0.5 };
-  }, { id, time: toChartTime(unixTime) });
-  await page.mouse.move(point.x, point.y);
-  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await page.mouse.click(point.x, point.y, { button: "right" });
+  let point: ScreenPoint | null = null;
+  await expect.poll(async () => {
+    point = await readSettledBarPoint(page, id, unixTime);
+    return point !== null;
+  }).toBe(true);
+  const { x, y } = point!;
+  await page.mouse.move(x, y);
+  await nextChartFrame(page);
+  await page.mouse.click(x, y, { button: "right" });
   const menu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
   await expect(menu).toBeVisible();
   return menu;
@@ -245,7 +284,10 @@ test("다른 종목으로 고정된 차트의 우클릭 틱 복기 메뉴와 단
   await expect(barOf(page, "cell-0")).toHaveCount(0);
 
   await frame(page, "cell-2").getByRole("button", { name: "분봉" }).click();
-  await expect(chartRegion(page, "cell-2")).toHaveAttribute("aria-label", new RegExp(`^칸 \\d+: ${GROUP_B.name} 통합 \\d+분$`));
+  const cell2Region = chartRegion(page, "cell-2");
+  await expect(cell2Region).toHaveAttribute("aria-label", new RegExp(`^칸 \\d+: ${GROUP_B.name} 통합 \\d+분$`));
+  await expect(cell2Region.locator("[data-bar-count]")).toHaveAttribute("data-bar-count", /^(?:[2-9]|\d{2,})$/);
+  await expect(cell2Region).toHaveAttribute("aria-busy", "false");
   const unlockedMenu = await rightClickCellBar(page, "cell-2", atSec(9, 0));
   await expect(unlockedMenu.getByRole("menuitem", { name: /이 시각부터 틱 복기/ })).toBeEnabled();
   await expect(unlockedMenu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ })).toBeEnabled();
