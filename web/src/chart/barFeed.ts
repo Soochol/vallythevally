@@ -292,6 +292,7 @@ export class BarFeed {
     this.key = null;
     this.history = null;
     this.buffer = null;
+    this.olderFailed = false;
     this.abort.abort();
   }
 
@@ -320,8 +321,9 @@ export class BarFeed {
         this.dropFill();
         this.olderFailed = true;
         this.settleOlderAfter(() => {
+          const gen = this.generation;
           if (fill.bars.length > 0) this.deliver(fill, fill.nextBefore, false);
-          if (this.fill !== null || !this.olderFailed) return;
+          if (gen !== this.generation || this.fill !== null || !this.olderFailed) return;
           this.listener.olderFailed(e instanceof ApiRequestError ? e : new ApiRequestError("internal", String(e)));
         }, true);
       },
