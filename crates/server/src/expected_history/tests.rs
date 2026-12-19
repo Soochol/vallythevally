@@ -1,10 +1,20 @@
-use domain::{Price, TimeOfDay, Volume};
+use std::path::{Path, PathBuf};
 
-use super::*;
-use crate::clock::kst;
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use domain::{Price, TimeOfDay, Volume};
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+
+use crate::clock::{Clock, kst};
 use crate::market::expected_history::{BoardOutcome, BoardPoint, BoardViMeta};
 use crate::market_source::stream::Exchange;
 use crate::market_source::vi::ViDirection;
+use crate::shared_data::{CollectorPaths, FlowDescription, FlowRow, FlowWriter, SharedData, flow_path};
+use crate::shared_reads::CollectedReads;
+use crate::symbols::SymbolDirectory;
+
+use super::*;
 
 const SAMSUNG: &str = "005930";
 
@@ -410,26 +420,43 @@ fn query_parsers_validate_venue_and_day() {
     assert!(parse_day(Some("bad-date"), day()).is_err());
 }
 
+fn shared_reads_app(shared_dir: PathBuf, now: KstTime) -> Router {
+    let shared = SharedData::new();
+    shared.enable(shared_dir.clone());
+    let symbols = Arc::new(SymbolDirectory::default());
+    let clock = Clock::fake(now);
+    let paths = CollectorPaths::new(None, Some(shared_dir));
+    let reads = Arc::new(CollectedReads::new(paths, None, shared, symbols, None, clock));
+    reads.routes().with_state(reads)
+}
+
+fn write_flow(shared_dir: &Path, tr: &str, fids: &[u32], rows: &[FlowRow]) {
+    let date_str = format_yyyymmdd(day());
+    let path = flow_path(shared_dir, &date_str, tr, SAMSUNG, "k1");
+    let desc = FlowDescription::new(tr, SAMSUNG, &date_str, "k1", fids);
+    let mut writer = FlowWriter::open(&path, desc).unwrap();
+    writer.append(rows).unwrap();
+}
+
+async fn get_expected_history(app: Router, uri: &str) -> ExpectedHistoryDay {
+    let response = app
+        .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
 #[tokio::test]
 async fn shared_reads_route_backfills_symbol_flow_0h_and_validates_query() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    use crate::clock::Clock;
-    use crate::shared_data::{CollectorPaths, FlowDescription, FlowRow, FlowWriter, SharedData, flow_path};
-    use crate::shared_reads::CollectedReads;
-    use crate::symbols::SymbolDirectory;
-
     let temp = tempfile::tempdir().unwrap();
     let shared_dir = temp.path().to_path_buf();
-    let date_str = "20261124";
-    let path = flow_path(&shared_dir, date_str, "0H", SAMSUNG, "k1");
-    let desc = FlowDescription::new("0H", SAMSUNG, date_str, "k1", &[20, 10, 13]);
-    let mut writer = FlowWriter::open(&path, desc).unwrap();
-    writer
-        .append(&[
+    write_flow(
+        &shared_dir,
+        "0H",
+        &[20, 10, 13],
+        &[
             FlowRow {
                 recv_ms: at(8, 30, 5).unix() * 1000,
                 values: vec![Some("083005".into()), Some("+70100".into()), Some("120".into())],
@@ -438,25 +465,12 @@ async fn shared_reads_route_backfills_symbol_flow_0h_and_validates_query() {
                 recv_ms: at(8, 55, 0).unix() * 1000,
                 values: vec![Some("085500".into()), Some("+70800".into()), Some("540".into())],
             },
-        ])
-        .unwrap();
+        ],
+    );
 
-    let shared = SharedData::new();
-    shared.enable(shared_dir.clone());
-    let symbols = Arc::new(SymbolDirectory::default());
-    let clock = Clock::fake(at(8, 56, 0));
-    let paths = CollectorPaths::new(None, Some(shared_dir));
-    let reads = Arc::new(CollectedReads::new(paths, None, shared, symbols, None, clock));
-    let app = reads.routes().with_state(reads);
+    let app = shared_reads_app(shared_dir, at(8, 56, 0));
 
-    let response = app
-        .clone()
-        .oneshot(Request::get("/api/symbols/005930/expected-history?venue=krx&day=today").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    let body: ExpectedHistoryDay = serde_json::from_slice(&bytes).unwrap();
+    let body = get_expected_history(app.clone(), "/api/symbols/005930/expected-history?venue=krx&day=today").await;
     assert_eq!(body.symbol, SymbolCode(SAMSUNG.into()));
     assert_eq!(body.sessions.len(), 1);
     assert_eq!(body.sessions[0].kind, ExpectedSessionKind::Opening);
@@ -641,63 +655,37 @@ fn closing_tail_backfill_splits_on_first_krx_fill_and_caps_at_1533() {
 
 #[tokio::test]
 async fn shared_reads_route_splits_closing_tail_using_collected_krx_ticks() {
-    use axum::body::Body;
-    use axum::http::{Request, StatusCode};
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-
-    use crate::clock::Clock;
-    use crate::shared_data::{CollectorPaths, FlowDescription, FlowRow, FlowWriter, SharedData, flow_path};
-    use crate::shared_reads::CollectedReads;
-    use crate::symbols::SymbolDirectory;
-
     let temp = tempfile::tempdir().unwrap();
     let shared_dir = temp.path().to_path_buf();
-    let date_str = "20261124";
-    let expected_path = flow_path(&shared_dir, date_str, "0H", SAMSUNG, "k1");
-    let mut expected_writer = FlowWriter::open(&expected_path, FlowDescription::new("0H", SAMSUNG, date_str, "k1", &[20, 10, 13])).unwrap();
-    expected_writer
-        .append(&[
+    write_flow(
+        &shared_dir,
+        "0H",
+        &[20, 10, 13],
+        &[
             FlowRow { recv_ms: at(15, 30, 10).unix() * 1000, values: vec![Some("153010".into()), Some("+71100".into()), Some("100".into())] },
             FlowRow { recv_ms: at(15, 30, 30).unix() * 1000, values: vec![Some("153030".into()), Some("+71200".into()), Some("200".into())] },
-        ])
-        .unwrap();
-    let tick_path = flow_path(&shared_dir, date_str, "0B", SAMSUNG, "k1");
-    let mut tick_writer = FlowWriter::open(&tick_path, FlowDescription::new("0B", SAMSUNG, date_str, "k1", &[20, 10, 15, 1313, 9081])).unwrap();
-    tick_writer
-        .append(&[
+        ],
+    );
+    write_flow(
+        &shared_dir,
+        "0B",
+        &[20, 10, 15, 1313, 9081],
+        &[
             FlowRow { recv_ms: at(15, 30, 5).unix() * 1000, values: vec![Some("153005".into()), Some("71050".into()), Some("+300".into()), None, Some("NXT".into())] },
             FlowRow { recv_ms: at(15, 30, 20).unix() * 1000, values: vec![Some("153020".into()), Some("71150".into()), Some("+900".into()), None, Some("KRX".into())] },
-        ])
-        .unwrap();
+        ],
+    );
 
-    let shared = SharedData::new();
-    shared.enable(shared_dir.clone());
-    let symbols = Arc::new(SymbolDirectory::default());
-    let clock = Clock::fake(at(15, 35, 0));
-    let paths = CollectorPaths::new(None, Some(shared_dir));
-    let reads = Arc::new(CollectedReads::new(paths, None, shared, symbols, None, clock));
-    let app = reads.routes().with_state(reads);
+    let app = shared_reads_app(shared_dir, at(15, 35, 0));
 
-    let combined_res = app
-        .clone()
-        .oneshot(Request::get("/api/symbols/005930/expected-history?venue=combined&day=today").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(combined_res.status(), StatusCode::OK);
-    let combined: ExpectedHistoryDay = serde_json::from_slice(&combined_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let combined = get_expected_history(app.clone(), "/api/symbols/005930/expected-history?venue=combined&day=today").await;
     let closing = combined.sessions.iter().find(|s| s.kind == ExpectedSessionKind::Closing).expect("Closing session");
     let nxt_after = combined.sessions.iter().find(|s| s.kind == ExpectedSessionKind::NxtAfter).expect("NxtAfter session");
     assert_eq!(closing.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 10).unix())]);
     assert_eq!(closing.outcome.map(|o| o.t), Some(UnixSeconds(at(15, 30, 20).unix())));
     assert_eq!(nxt_after.points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 30).unix())]);
 
-    let nxt_res = app
-        .oneshot(Request::get("/api/symbols/005930/expected-history?venue=nxt&day=today").body(Body::empty()).unwrap())
-        .await
-        .unwrap();
-    assert_eq!(nxt_res.status(), StatusCode::OK);
-    let nxt_body: ExpectedHistoryDay = serde_json::from_slice(&nxt_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let nxt_body = get_expected_history(app, "/api/symbols/005930/expected-history?venue=nxt&day=today").await;
     assert_eq!(nxt_body.sessions.len(), 1);
     assert_eq!(nxt_body.sessions[0].kind, ExpectedSessionKind::NxtAfter);
     assert_eq!(nxt_body.sessions[0].points.iter().map(|p| p.t).collect::<Vec<_>>(), vec![UnixSeconds(at(15, 30, 30).unix())]);

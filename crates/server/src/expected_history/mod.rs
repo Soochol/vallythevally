@@ -249,6 +249,11 @@ fn closing_tail_bounds() -> (TimeOfDay, TimeOfDay) {
     (CallAuctionKind::Closing.window().1, CallAuctionKind::Closing.hard_end())
 }
 
+fn closing_tail_window(day: KstDate) -> (KstTime, KstTime) {
+    let (start, end) = closing_tail_bounds();
+    (KstTime::from_kst_civil(day, start), KstTime::from_kst_civil(day, end))
+}
+
 fn in_closing_tail(time: TimeOfDay) -> bool {
     let (start, end) = closing_tail_bounds();
     time >= start && time < end
@@ -263,9 +268,7 @@ fn needs_closing_tail_ticks(ctx: DayContext, collected_expected: &[CollectedExpe
 }
 
 fn first_krx_closing_fill(collected_ticks: &[CollectedTradeTick], day: KstDate) -> Option<KstTime> {
-    let (start, end) = closing_tail_bounds();
-    let tail_start = KstTime::from_kst_civil(day, start);
-    let tail_end = KstTime::from_kst_civil(day, end);
+    let (tail_start, tail_end) = closing_tail_window(day);
     first_tick_outcome(collected_ticks, day, tail_start, Some(tail_end), ViMarket::Krx)
         .map(|outcome| KstTime::from_unix(outcome.t.0))
 }
@@ -498,7 +501,7 @@ fn ingest_collected_expected(
 }
 
 fn sessions_need_tick_outcomes(sessions: &BTreeMap<ExpectedSessionKey, MergedSession>, day: KstDate, now: KstTime) -> bool {
-    let closing_window_end = KstTime::from_kst_civil(day, CallAuctionKind::Closing.window().1);
+    let (closing_window_end, _) = closing_tail_window(day);
     sessions.values().any(|session| {
         if let Some(ended_at) = session.ended_at {
             if session.next_vi_start.is_some_and(|next| ended_at >= next) {
@@ -513,12 +516,12 @@ fn sessions_need_tick_outcomes(sessions: &BTreeMap<ExpectedSessionKey, MergedSes
 }
 
 fn apply_tick_outcomes(sessions: &mut BTreeMap<ExpectedSessionKey, MergedSession>, collected_ticks: &[CollectedTradeTick], day: KstDate, now: KstTime) {
-    let closing_window_end = KstTime::from_kst_civil(day, CallAuctionKind::Closing.window().1);
+    let (closing_window_end, closing_hard_end) = closing_tail_window(day);
     for session in sessions.values_mut() {
         let is_closing = matches!(session.key, ExpectedSessionKey::CallAuction { kind: CallAuctionKind::Closing, .. });
         let ended_at = match session.ended_at {
             Some(ended_at) => ended_at,
-            None if is_closing && now >= closing_window_end => KstTime::from_kst_civil(day, CallAuctionKind::Closing.hard_end()),
+            None if is_closing && now >= closing_window_end => closing_hard_end,
             None => continue,
         };
         if session.next_vi_start.is_some_and(|next| ended_at >= next) {
@@ -528,12 +531,10 @@ fn apply_tick_outcomes(sessions: &mut BTreeMap<ExpectedSessionKey, MergedSession
             ExpectedSessionKey::CallAuction { kind, .. } => KstTime::from_kst_civil(day, kind.window().1),
             ExpectedSessionKey::Vi { .. } => ended_at,
         };
-        let search_before = match session.key {
-            ExpectedSessionKey::CallAuction { kind: CallAuctionKind::Closing, .. } => {
-                let hard_end = KstTime::from_kst_civil(day, CallAuctionKind::Closing.hard_end());
-                Some(session.next_vi_start.map_or(hard_end, |next| next.min(hard_end)))
-            }
-            _ => session.next_vi_start,
+        let search_before = if is_closing {
+            Some(session.next_vi_start.map_or(closing_hard_end, |next| next.min(closing_hard_end)))
+        } else {
+            session.next_vi_start
         };
         let market = session.key.market();
         if let Some(collected) = first_tick_outcome(collected_ticks, day, search_from, search_before, market) {
