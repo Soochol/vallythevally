@@ -192,7 +192,7 @@ pub struct TradingCapabilities {
 impl TradingCapabilities {
     pub fn allows(&self, command: &OrderCommand) -> bool {
         match command {
-            OrderCommand::Place { price, venue, funding, .. } => self.prices.allows(*price) && self.venues.allows(*venue) && (*funding == OrderFunding::Cash || self.credit),
+            OrderCommand::Place { price, venue, funding, .. } => self.prices.allows(*price) && self.venues.allows(*venue) && (!funding.is_credit() || self.credit),
             OrderCommand::Amend { price, .. } => self.amend != AmendRule::None && matches!(price, OrderPrice::Limit { .. }) && self.prices.allows(*price),
             OrderCommand::Cancel { quantity, .. } => quantity.is_none() || self.partial_cancel,
         }

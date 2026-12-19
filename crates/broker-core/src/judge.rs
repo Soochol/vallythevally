@@ -41,7 +41,7 @@ pub fn judge(command: &OrderCommand, sent_at_ms: i64, known: &HashSet<OrderNo>, 
     let until = sent_at_ms.saturating_add(PLACED_AFTER_SEND_MS);
     let mut candidates: HashSet<OrderNo> = HashSet::new();
     for order in open {
-        if order.credit && *funding == OrderFunding::Cash {
+        if order.credit && !funding.is_credit() {
             continue;
         }
         if order.symbol == *symbol && order.side == *side && order.quantity == *quantity && price_agrees(*price, order.price) && order.placed_at_ms >= since && order.placed_at_ms <= until && !known.contains(&order.order_no) {
