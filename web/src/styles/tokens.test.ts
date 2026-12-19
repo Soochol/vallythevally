@@ -226,8 +226,8 @@ for (const theme of THEME_KEYS) {
       expect(hueDistance(toOklch(color("--tile-down")).h, toOklch(color("--candle-down")).h), `${theme} --tile-down`).toBeLessThanOrEqual(2);
     });
 
-    it("십자선·데이터 위 글자·격자는 OKLCH 257°에서 5° 안에 있다", () => {
-      for (const name of ["--crosshair", "--on-data", "--grid", "--grid-h"] as const) {
+    it("십자선·데이터 위 글자·격자·날짜 구분선은 OKLCH 257°에서 5° 안에 있다", () => {
+      for (const name of ["--crosshair", "--on-data", "--grid", "--grid-h", "--day-sep"] as const) {
         expect(hueDistance(toOklch(color(name)).h, COOL_GRAY_HUE), `${theme} ${name}`).toBeLessThanOrEqual(5);
       }
     });
@@ -336,6 +336,16 @@ for (const theme of THEME_KEYS) {
       expect(contrastRatio(over(color("--pane-line"), chartBg), chartBg), theme).toBeGreaterThan(
         contrastRatio(over(color("--grid-h"), chartBg), chartBg),
       );
+    });
+  });
+
+  describe(`[${theme}] 날짜 구분선 --day-sep`, () => {
+    const chartBg = color("--chart-bg");
+    const lift = (name: string) => contrastRatio(over(color(name), chartBg), chartBg);
+
+    it("세로 격자 --grid보다 또렷하고 패널 구분선 --pane-line보다 옅다", () => {
+      expect(lift("--day-sep"), theme).toBeGreaterThan(lift("--grid"));
+      expect(lift("--day-sep"), theme).toBeLessThan(lift("--pane-line"));
     });
   });
 

@@ -78,8 +78,8 @@ function drawAttachedSeparators(pixelRatio = 1) {
   return { strokeStyles, dashes, strokeCalls };
 }
 
-describe("날짜 구분선 모양 통일", () => {
-  test("다크·화이트 두 테마에서 날짜 구분선을 세로 격자선과 같은 색(--grid)의 실선으로 긋는다", async () => {
+describe("날짜 구분선 모양", () => {
+  test("다크·화이트 두 테마에서 날짜 구분선을 --day-sep 색의 3px 점선으로 긋는다", async () => {
     const intradayBars = [
       minBar("2026-11-05T15:20:00"),
       minBar("2026-11-05T15:25:00"),
@@ -95,17 +95,16 @@ describe("날짜 구분선 모양 통일", () => {
 
     for (const theme of THEME_KEYS) {
       const properties = applyThemeCssVariables(theme);
-      const expectedGrid = properties.get("--grid");
-      expect(expectedGrid, `${theme} --grid`).toBeTruthy();
+      const expectedDaySep = properties.get("--day-sep");
+      expect(expectedDaySep, `${theme} --day-sep`).toBeTruthy();
 
       h.controller.setTheme(readThemeTokens());
       const drawn = drawAttachedSeparators(2);
 
       expect(drawn.strokeCalls, theme).toBe(1);
-      expect(drawn.strokeStyles, theme).toEqual([expectedGrid]);
-      expect(mockChartState.vertGridColor, theme).toBe(expectedGrid);
-      expect(drawn.strokeStyles[0], theme).toBe(mockChartState.vertGridColor);
-      expect(drawn.dashes.filter((segments) => segments.length > 0), theme).toEqual([]);
+      expect(drawn.strokeStyles, theme).toEqual([expectedDaySep]);
+      expect(drawn.strokeStyles[0], theme).not.toBe(mockChartState.vertGridColor);
+      expect(drawn.dashes, theme).toEqual([[6, 6]]);
     }
 
     h.controller.apply(h.view("5m", {}, { showDaySeparators: false }));
