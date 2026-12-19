@@ -37,7 +37,7 @@ export function SimilarRowTip({ session, row, anchor, onClose }: SimilarRowTipPr
       className="ui-tooltip sim-row-tip"
       data-testid="similar-row-tip"
     >
-      <div className="sim-row-tip-head">
+      <div className="sim-row-tip-title">
         {match.name} · {formatCompactRange(match.start, match.end)}
       </div>
       <div className="sim-row-tip-factors">

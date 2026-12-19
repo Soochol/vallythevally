@@ -264,38 +264,37 @@ export function SimilarWindow({ id }: { id: WindowId }) {
     >
       <WindowToolbar
         className="sim-toolbar"
+        buttons
         trailing={
-          <>
-            <TextButton data-testid="similar-recent-5" title="연동 차트 종목의 최근 5봉으로 찾기 (R)" onClick={() => void runRecentFiveSearch(id)}>
-              최근 5봉
-            </TextButton>
-            <TextButton
-              ref={libraryTriggerRef}
-              data-testid="similar-library-trigger"
-              aria-haspopup="dialog"
-              expanded={libraryOpen}
-              onClick={() => {
-                if (!libraryOpen) void refreshLibrary();
-                setLibraryOpen((prev) => !prev);
-              }}
-            >
-              <span>저장된 패턴 {libraryCount}</span>
-              <ChevronIcon size={12} />
-            </TextButton>
-            <TextButton
-              ref={helpTriggerRef}
-              data-testid="similar-help-btn"
-              aria-haspopup="dialog"
-              aria-label="단축키 도움말"
-              title="유사 패턴 단축키 (?)"
-              expanded={helpOpen}
-              onClick={() => setHelpOpen(true)}
-            >
-              ?
-            </TextButton>
-          </>
+          <TextButton
+            ref={helpTriggerRef}
+            data-testid="similar-help-btn"
+            aria-haspopup="dialog"
+            aria-label="단축키 도움말"
+            title="유사 패턴 단축키 (?)"
+            expanded={helpOpen}
+            onClick={() => setHelpOpen(true)}
+          >
+            ?
+          </TextButton>
         }
       >
+        <TextButton data-testid="similar-recent-5" title="연동 차트 종목의 최근 5봉으로 찾기 (R)" onClick={() => void runRecentFiveSearch(id)}>
+          최근 5봉
+        </TextButton>
+        <TextButton
+          ref={libraryTriggerRef}
+          data-testid="similar-library-trigger"
+          aria-haspopup="dialog"
+          expanded={libraryOpen}
+          onClick={() => {
+            if (!libraryOpen) void refreshLibrary();
+            setLibraryOpen((prev) => !prev);
+          }}
+        >
+          <span>저장된 패턴 {libraryCount}</span>
+          <ChevronIcon size={12} />
+        </TextButton>
         {entry.status === "loading" && <span className="sim-toolbar-hint">닮은 구간을 찾는 중...</span>}
       </WindowToolbar>
 

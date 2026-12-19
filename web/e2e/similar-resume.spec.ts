@@ -112,7 +112,7 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
   await openSimilarWindow(page);
 
   await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-result-count")).toContainText("닮은 사례 8");
+  await expect(page.getByTestId("similar-result-count")).toContainText("8건");
   expect(searchCount).toBe(1);
 
   await page.locator('[data-case-key="000660@2026-09-11"]').click();
@@ -176,7 +176,7 @@ test("사례 이동·주황 띠·이후 흐름·둘러보기 복귀 상태 머�
   await expect(page.getByTestId("similar-nav-bar")).toHaveAttribute("data-nav-kind", "free");
   await page.getByTestId("similar-nav-dismiss").click();
   await expect(page.getByTestId("similar-nav-bar")).toHaveCount(0);
-  await expect(page.getByTestId("similar-result-count")).toContainText("닮은 사례 8");
+  await expect(page.getByTestId("similar-result-count")).toContainText("8건");
 });
 
 test("새로고침 뒤에도 커서·스크롤 위치·북마크·사례 막대 상태가 복원된다", async ({ page, scenario }) => {
@@ -188,7 +188,7 @@ test("새로고침 뒤에도 커서·스크롤 위치·북마크·사례 막대 
   await page.goto("/");
   await openSimilarWindow(page);
   await page.getByTestId("similar-empty-recent-5").click();
-  await expect(page.getByTestId("similar-result-count")).toContainText("닮은 사례 8");
+  await expect(page.getByTestId("similar-result-count")).toContainText("8건");
 
   await page.locator('[data-case-key="051910@2026-06-12"]').click();
   await page.getByTestId("similar-nav-star").click();

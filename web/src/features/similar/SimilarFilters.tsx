@@ -150,6 +150,7 @@ export function SimilarFilters({ filters, disabled, onChange }: SimilarFiltersPr
           solid
           anchor={detailTriggerRef}
           isInside={(target) => detailTriggerRef.current?.contains(target) === true}
+          releasesClick={(target) => target instanceof Element && target.closest("button") !== null}
           placement="bottom"
           onClose={() => setOpen(false)}
           className="sim-detail-pop"
