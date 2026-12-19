@@ -1,8 +1,17 @@
 import type { UnixSeconds } from "./generated/UnixSeconds";
-import { PRICE_LIMIT_REFRESHES_KST } from "./serverClock";
+import { priceLimitRefreshesKst } from "./serverClock";
 import { kstIsoDate } from "../lib/kst";
-import { secondOfKstDay } from "../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, secondOfKstDay, type TradingHours } from "../lib/marketSession";
 
-const refreshesPassed = (now: UnixSeconds): number => PRICE_LIMIT_REFRESHES_KST.filter((at) => secondOfKstDay(now) >= at).length;
+function latestPassedRefresh(now: UnixSeconds, hours: TradingHours): number {
+  const tod = secondOfKstDay(now);
+  let latest = 0;
+  for (const at of priceLimitRefreshesKst(hours)) {
+    if (tod >= at) latest = at;
+    else break;
+  }
+  return latest;
+}
 
-export const fundamentalsEpoch = (now: UnixSeconds): string => `${kstIsoDate(now)}/${refreshesPassed(now)}`;
+export const fundamentalsEpoch = (now: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): string =>
+  `${kstIsoDate(now)}/${latestPassedRefresh(now, hours)}`;

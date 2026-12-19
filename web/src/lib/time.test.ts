@@ -98,3 +98,33 @@ test("정규장 체결 시각 판정은 KST 09:00:00~15:30:59만 참이다", () 
   expect(isRegularTradeTime(kst(15, 35, 0))).toBe(false);
   expect(isRegularTradeTime(kst(18, 0, 0))).toBe(false);
 });
+
+test("개장 지연일(수능 10:00~16:30, 연초 10:00~15:30)은 넘긴 거래시간을 따른다", () => {
+  const kst = (h: number, m: number, s = 0) => nov6Kst + h * 3600 + m * 60 + s;
+  const csatHours = { openMinute: 600, closeMinute: 990 };
+  const newYearHours = { openMinute: 600, closeMinute: 930 };
+
+  expect(isRegularHours(kst(9, 0), csatHours)).toBe(false);
+  expect(isRegularHours(kst(9, 59), csatHours)).toBe(false);
+  expect(isRegularHours(kst(10, 0), csatHours)).toBe(true);
+  expect(isRegularHours(kst(15, 31), csatHours)).toBe(true);
+  expect(isRegularHours(kst(16, 30), csatHours)).toBe(true);
+  expect(isRegularHours(kst(16, 31), csatHours)).toBe(false);
+
+  expect(isRegularTradeTime(kst(9, 0, 0), csatHours)).toBe(false);
+  expect(isRegularTradeTime(kst(9, 59, 59), csatHours)).toBe(false);
+  expect(isRegularTradeTime(kst(10, 0, 0), csatHours)).toBe(true);
+  expect(isRegularTradeTime(kst(16, 30, 0), csatHours)).toBe(true);
+  expect(isRegularTradeTime(kst(16, 30, 59), csatHours)).toBe(true);
+  expect(isRegularTradeTime(kst(16, 31, 0), csatHours)).toBe(false);
+
+  expect(isRegularHours(kst(9, 59), newYearHours)).toBe(false);
+  expect(isRegularHours(kst(10, 0), newYearHours)).toBe(true);
+  expect(isRegularHours(kst(15, 30), newYearHours)).toBe(true);
+  expect(isRegularHours(kst(15, 31), newYearHours)).toBe(false);
+
+  expect(isRegularTradeTime(kst(9, 59, 59), newYearHours)).toBe(false);
+  expect(isRegularTradeTime(kst(10, 0, 0), newYearHours)).toBe(true);
+  expect(isRegularTradeTime(kst(15, 30, 59), newYearHours)).toBe(true);
+  expect(isRegularTradeTime(kst(15, 31, 0), newYearHours)).toBe(false);
+});

@@ -22,6 +22,8 @@ import {
   type MicroRange,
 } from "../../api/microSeries";
 import { withReadRetry } from "../../api/retry";
+import { useServerCalendarStore } from "../../api/serverMode";
+import { type TradingHoursByDate, tradingHoursForTime } from "../../lib/marketSession";
 import { isIndexCode } from "../../lib/symbol";
 import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import { kstDateOf } from "../barJump";
@@ -327,6 +329,7 @@ export interface MicroFamilyDeps {
   readonly fetchProgramSeries?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ProgramSeriesPage>;
   readonly fetchTapeVelocity?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TapeVelocityPage>;
   readonly fetchForeignBrokerSeries?: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ForeignBrokerSeriesPage>;
+  readonly tradingHours?: () => TradingHoursByDate;
 }
 
 export interface MicroFamilyHost {
@@ -391,9 +394,13 @@ function resetStore<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>, k
   store.pendingLive = [];
 }
 
-function recordLiveLatest<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>, t: UnixSeconds, eventT: UnixSeconds): void {
+function recordLiveLatest<P extends { t: UnixSeconds }, L>(
+  store: SeriesStore<P, L>,
+  t: UnixSeconds,
+  isRegular: boolean,
+): void {
   if (store.liveLatestT === null || t > store.liveLatestT) store.liveLatestT = t;
-  if (isRegularTradeTime(eventT) && (store.liveLatestRegularT === null || t > store.liveLatestRegularT)) {
+  if (isRegular && (store.liveLatestRegularT === null || t > store.liveLatestRegularT)) {
     store.liveLatestRegularT = t;
   }
 }
@@ -461,6 +468,7 @@ export class MicroIndicatorController {
   private readonly fetchProgram: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ProgramSeriesPage>;
   private readonly fetchTape: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<TapeVelocityPage>;
   private readonly fetchForeignBroker: (symbol: SymbolCode, period: Period, range: MicroRange, signal: AbortSignal) => Promise<ForeignBrokerSeriesPage>;
+  private readonly getTradingHours: () => TradingHoursByDate;
   private readonly cvd = emptyStore<TickCvdPoint, FeedTrade>();
   private readonly program = emptyStore<ProgramSeriesPoint, FeedProgramRow>();
   private readonly tape = emptyStore<TapeVelocityPoint, FeedTrade>();
@@ -486,6 +494,7 @@ export class MicroIndicatorController {
     this.fetchProgram = deps.fetchProgramSeries ?? fetchProgramSeries;
     this.fetchTape = deps.fetchTapeVelocity ?? fetchTapeVelocity;
     this.fetchForeignBroker = deps.fetchForeignBrokerSeries ?? fetchForeignBrokerSeries;
+    this.getTradingHours = deps.tradingHours ?? (() => useServerCalendarStore.getState().tradingHours);
   }
 
   private resetTape(key: string | null, state: MicroFeedState): void {
@@ -663,6 +672,7 @@ export class MicroIndicatorController {
     if (this.disposed || !this.liveEnabled || !this.target || this.target.symbol !== symbol || ticks.length === 0) return false;
     if (!isIntraday(this.target.period) || isIndexCode(symbol)) return false;
     const period = this.target.period;
+    const tradingHours = this.getTradingHours();
     let earliestCvdT: UnixSeconds | null = null;
     let latestCvdT: UnixSeconds | null = null;
     let earliestTapeT: UnixSeconds | null = null;
@@ -680,12 +690,16 @@ export class MicroIndicatorController {
           if (this.tape.pendingLive.length < MAX_PENDING_LIVE) this.tape.pendingLive.push(tick);
         }
       }
+      const tickIsRegular =
+        this.cvdActive || this.tapeActive
+          ? isRegularTradeTime(tick.t, tradingHoursForTime(tick.t, tradingHours))
+          : false;
       if (this.cvdActive) {
         const updatedCvd = applyLiveTradeToPoints(this.cvd.points, tick, period, this.cvd.maxTByDay);
         if (updatedCvd) {
           if (this.cvd.state !== "ready") this.cvd.state = "ready";
-          recordLiveLatest(this.cvd, updatedCvd.t, tick.t);
-          if (!this.regularFilterActive() || isRegularTradeTime(tick.t)) {
+          recordLiveLatest(this.cvd, updatedCvd.t, tickIsRegular);
+          if (!this.regularFilterActive() || tickIsRegular) {
             if (earliestCvdT === null || updatedCvd.t < earliestCvdT) earliestCvdT = updatedCvd.t;
             if (latestCvdT === null || updatedCvd.t > latestCvdT) latestCvdT = updatedCvd.t;
           }
@@ -695,8 +709,8 @@ export class MicroIndicatorController {
         const updatedTape = applyLiveTradeToTape(this.tapeBuckets, this.tape.points, tick, period);
         if (updatedTape) {
           if (this.tape.state !== "ready") this.tape.state = "ready";
-          recordLiveLatest(this.tape, updatedTape.t, tick.t);
-          if (!this.regularFilterActive() || isRegularTradeTime(tick.t)) {
+          recordLiveLatest(this.tape, updatedTape.t, tickIsRegular);
+          if (!this.regularFilterActive() || tickIsRegular) {
             if (earliestTapeT === null || updatedTape.t < earliestTapeT) earliestTapeT = updatedTape.t;
             if (latestTapeT === null || updatedTape.t > latestTapeT) latestTapeT = updatedTape.t;
           }
@@ -720,10 +734,11 @@ export class MicroIndicatorController {
     const dayTraded = this.dayTradedWonFor(day);
     const updated = applyLiveProgramToPoints(this.program.points, row, this.target.period, dayTraded);
     if (!updated) return false;
+    const isRegular = isRegularTradeTime(row.t, tradingHoursForTime(row.t, this.getTradingHours()));
     if (this.program.state !== "ready") this.program.state = "ready";
-    recordLiveLatest(this.program, updated.t, row.t);
+    recordLiveLatest(this.program, updated.t, isRegular);
     this.programRev++;
-    if (this.regularFilterActive() && !isRegularTradeTime(row.t)) return false;
+    if (this.regularFilterActive() && !isRegular) return false;
     this.host.onProgramChanged(updated.t);
     return true;
   }
@@ -739,10 +754,11 @@ export class MicroIndicatorController {
     }
     const updated = applyLiveBrokersToPoints(this.foreignBroker.points, snapshot, this.target.period);
     if (!updated) return false;
+    const isRegular = isRegularTradeTime(snapshot.t, tradingHoursForTime(snapshot.t, this.getTradingHours()));
     if (this.foreignBroker.state !== "ready") this.foreignBroker.state = "ready";
-    recordLiveLatest(this.foreignBroker, updated.t, snapshot.t);
+    recordLiveLatest(this.foreignBroker, updated.t, isRegular);
     this.foreignBrokerRev++;
-    if (this.regularFilterActive() && !isRegularTradeTime(snapshot.t)) return false;
+    if (this.regularFilterActive() && !isRegular) return false;
     this.host.onForeignBrokerChanged();
     return true;
   }
@@ -1173,9 +1189,10 @@ export class MicroIndicatorController {
         }
         for (const pt of page.points) store.points.set(pt.t, pt);
         rebuildMaxTByDay(store);
+        const tradingHours = this.getTradingHours();
         for (const tick of toReplay) {
           const updated = applyLiveTradeToPoints(store.points, tick, target.period, store.maxTByDay);
-          if (updated) recordLiveLatest(store, updated.t, tick.t);
+          if (updated) recordLiveLatest(store, updated.t, isRegularTradeTime(tick.t, tradingHoursForTime(tick.t, tradingHours)));
         }
         if (store.points.size > 0) store.state = "ready";
         else store.state = page.state;
@@ -1247,11 +1264,12 @@ export class MicroIndicatorController {
           }
         }
         this.finishProgramFetchTurnover(chunk, target.period, httpByDay);
+        const tradingHours = this.getTradingHours();
         for (const row of toReplay) {
           const bucketT = bucketStartSec(row.t, target.period);
           const dayTraded = bucketT !== null ? this.dayTradedWonFor(kstDateOf(bucketT)) : undefined;
           const updated = applyLiveProgramToPoints(store.points, row, target.period, dayTraded);
-          if (updated) recordLiveLatest(store, updated.t, row.t);
+          if (updated) recordLiveLatest(store, updated.t, isRegularTradeTime(row.t, tradingHoursForTime(row.t, tradingHours)));
         }
         if (store.points.size > 0) store.state = "ready";
         else store.state = page.state;
@@ -1316,9 +1334,10 @@ export class MicroIndicatorController {
           if (dateInRange(kstDateOf(t), chunk)) this.tapeBuckets.delete(t);
         }
         for (const pt of page.points) store.points.set(pt.t, pt);
+        const tradingHours = this.getTradingHours();
         for (const tick of toReplay) {
           const updated = applyLiveTradeToTape(this.tapeBuckets, store.points, tick, target.period);
-          if (updated) recordLiveLatest(store, updated.t, tick.t);
+          if (updated) recordLiveLatest(store, updated.t, isRegularTradeTime(tick.t, tradingHoursForTime(tick.t, tradingHours)));
         }
         if (store.points.size > 0) store.state = "ready";
         else store.state = page.state;
@@ -1377,9 +1396,10 @@ export class MicroIndicatorController {
           if (dateInRange(kstDateOf(t), chunk)) store.points.delete(t);
         }
         for (const pt of page.points) store.points.set(pt.t, pt);
+        const tradingHours = this.getTradingHours();
         for (const snap of toReplay) {
           const updated = applyLiveBrokersToPoints(store.points, snap, target.period);
-          if (updated) recordLiveLatest(store, updated.t, snap.t);
+          if (updated) recordLiveLatest(store, updated.t, isRegularTradeTime(snap.t, tradingHoursForTime(snap.t, tradingHours)));
         }
         if (store.points.size > 0) store.state = "ready";
         else store.state = page.state;

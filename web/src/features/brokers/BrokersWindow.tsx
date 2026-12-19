@@ -5,8 +5,10 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { WindowId } from "../../layout/kinds";
 import { formatPrice, MINUS } from "../../lib/format";
+import { tradingHoursForDate, tradingHoursForTime } from "../../lib/marketSession";
 import { type BrokerBoardScope, type BrokerCards, type BrokerView, useLayoutStore } from "../../stores/layout";
 import { serverNow, useServerClock } from "../../api/serverClock";
+import { useServerCalendarStore } from "../../api/serverMode";
 import type { TickReplayLoadState } from "../../stores/replay";
 import { REPLAY_ARCHIVE_TITLE, ReplayStrip, type ReplayStripView } from "../book-replay/ReplayStrip";
 import { REPLAY_REASON } from "../book-replay/replay";
@@ -214,6 +216,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   }, [feedActive]);
 
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
+  const tradingHours = useServerCalendarStore((s) => s.tradingHours);
   const nowMs = useMemo(() => serverNow(serverTimeOrigin), [serverTimeOrigin, clockTick, feedActive]);
   const today = kstDateOf(nowMs);
 
@@ -313,8 +316,13 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const foreignNet = useMemo(() => foreignSum(top.shown, null), [top]);
   const runsByCode = useMemo(() => (view === "list" ? trackRuns(grid) : EMPTY_RUNS), [grid, view]);
   const axis = useMemo(
-    () => boardAxis(grid.times, Math.floor(nowMs / 1000)),
-    [grid.times, nowMs],
+    () =>
+      boardAxis(
+        grid.times,
+        Math.floor(nowMs / 1000),
+        grid.times[0] !== undefined ? tradingHoursForTime(grid.times[0], tradingHours) : tradingHoursForDate(displayDate, tradingHours),
+      ),
+    [grid.times, nowMs, tradingHours, displayDate],
   );
   const shownTime = viewState.showHeaderReading ? (effectiveCursor ?? grid.times[grid.times.length - 1] ?? null) : null;
   const shownPrice = !viewState.showHeaderReading

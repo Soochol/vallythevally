@@ -253,6 +253,8 @@ describe("조회와 실시간 맞추기", () => {
       const beforeDay = dayH.events.length;
       dayH.push(2_520, kst("09:30:00", "2026-11-19"));
       expect(dayH.events).toHaveLength(beforeDay);
+      dayH.push(2_520, kst("09:59:50", "2026-11-19"));
+      expect(dayH.events).toHaveLength(beforeDay);
       dayH.push(2_521, kst("10:00:01", "2026-11-19"));
       expect(dayH.events.slice(beforeDay).map((event) => event.type)).toEqual(["confirmed", "bar"]);
       expect(dayH.last()).toMatchObject({ bar: bar(sec("00:00:00", "2026-11-19"), [2_521, 2_521, 2_521, 2_521], 1) });

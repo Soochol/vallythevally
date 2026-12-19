@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { MARKET_SESSION_BOUNDARIES_KST, afterHoursBoundariesKst, marketSessionBoundariesFor, useMarketSessionSeconds, useServerClock, useServerSeconds } from "./serverClock";
+import { MARKET_SESSION_BOUNDARIES_KST, PRICE_LIMIT_REFRESHES_KST, afterHoursBoundariesKst, marketSessionBoundariesFor, priceLimitRefreshesKst, useMarketSessionSeconds, useServerClock, useServerSeconds } from "./serverClock";
 import { useServerCalendarStore } from "./serverMode";
 import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import { windowId } from "../layout/kinds";
@@ -141,6 +141,18 @@ test("useMarketSessionSeconds는 개장 지연일(수능)의 이동한 정규·�
   const csatBoundaries = marketSessionBoundariesFor(csatHours);
   expect(csatBoundaries).not.toContain(15 * 3600 + 30 * 60);
   expect(csatBoundaries).not.toContain(15 * 3600 + 31 * 60);
+});
+
+test("priceLimitRefreshesKst는 기본 거래시간과 개장 지연일 기준 시각 목록을 돌려준다", () => {
+  const kstSec = (hour: number, minute: number) => hour * 3600 + minute * 60;
+  expect(priceLimitRefreshesKst()).toBe(PRICE_LIMIT_REFRESHES_KST);
+  expect(priceLimitRefreshesKst()).toEqual([kstSec(8, 0), kstSec(8, 30), kstSec(8, 50), kstSec(9, 0)]);
+  expect(priceLimitRefreshesKst({ openMinute: 600, closeMinute: 990 })).toEqual([
+    kstSec(8, 0),
+    kstSec(9, 30),
+    kstSec(9, 50),
+    kstSec(10, 0),
+  ]);
 });
 
 test("BookWindow는 VI가 꺼진 정규장 60초 동안 타이머 재계산을 0번만 수행한다", async () => {

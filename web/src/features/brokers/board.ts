@@ -1,4 +1,6 @@
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { kstDayStart } from "../../lib/kst";
+import { DEFAULT_TRADING_HOURS, sessionSchedule, type TradingHours } from "../../lib/marketSession";
 import type { BrokerGrid } from "./model";
 
 export interface BrokerTrackEvent {
@@ -33,9 +35,6 @@ export interface TrackRun {
 const KST_OFFSET_SECONDS = 9 * 3600;
 const HOUR_SECONDS = 3600;
 const DAY_SECONDS = 24 * 3600;
-const OPEN_SECONDS = 9 * 3600;
-const REGULAR_CLOSE_SECONDS = 15 * 3600 + 30 * 60;
-const AFTER_HOURS_START_SECONDS = 15 * 3600 + 40 * 60;
 const EXTENDED_CLOSE_SECONDS = 20 * 3600;
 const AXIS_LABEL_MIN_END_GAP_SECONDS = 45 * 60;
 
@@ -172,13 +171,18 @@ export function trackRuns(grid: BrokerGrid): ReadonlyMap<string, readonly TrackR
   return result;
 }
 
-export function boardAxis(times: readonly UnixSeconds[], now: UnixSeconds): BoardAxis {
+export function boardAxis(
+  times: readonly UnixSeconds[],
+  now: UnixSeconds,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+): BoardAxis {
   const reference = times[0] ?? now;
-  const dayStart = Math.floor((reference + KST_OFFSET_SECONDS) / DAY_SECONDS) * DAY_SECONDS - KST_OFFSET_SECONDS;
-  const open = dayStart + OPEN_SECONDS;
-  const regularClose = dayStart + REGULAR_CLOSE_SECONDS;
-  const afterHoursStart = dayStart + AFTER_HOURS_START_SECONDS;
-  const extendedClose = dayStart + EXTENDED_CLOSE_SECONDS;
+  const dayStart = kstDayStart(reference);
+  const schedule = sessionSchedule(hours);
+  const open = dayStart + schedule.regularOpen;
+  const regularClose = dayStart + schedule.regularClose;
+  const afterHoursStart = dayStart + schedule.nxtAfterAuctionEnd;
+  const extendedClose = dayStart + Math.max(EXTENDED_CLOSE_SECONDS, schedule.regularClose);
   const first = times[0];
   const last = times[times.length - 1];
   const from = now < open && first !== undefined && first < open ? first : open;

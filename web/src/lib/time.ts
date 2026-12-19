@@ -2,6 +2,7 @@ import { TickMarkType, type UTCTimestamp } from "lightweight-charts";
 import type { Period } from "../api/generated/Period";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { kstDay } from "./kst";
+import { DEFAULT_TRADING_HOURS, secondOfKstDay, sessionSchedule, type TradingHours } from "./marketSession";
 
 // 계약의 t는 진짜 Unix 초다. Lightweight Charts는 UTC로 표시하므로 KST 벽시계로 보이게 9시간을 더한다.
 // 이 변환은 이 파일에만 둔다(frontend.md §5.4).
@@ -37,20 +38,18 @@ export function isIntraday(period: Period): boolean {
   return period !== "D" && period !== "W" && period !== "M" && period !== "Q" && period !== "Y";
 }
 
-const DAY_SECONDS = 86400;
-const REGULAR_START_SECONDS = 9 * 3600;
-const REGULAR_END_SECONDS = 15 * 3600 + 30 * 60;
-const REGULAR_TRADE_END_SECONDS = 15 * 3600 + 31 * 60;
 export { kstDay };
 
-export function isRegularHours(t: UnixSeconds): boolean {
-  const tod = ((t + KST_OFFSET) % DAY_SECONDS + DAY_SECONDS) % DAY_SECONDS;
-  return tod >= REGULAR_START_SECONDS && tod <= REGULAR_END_SECONDS;
+export function isRegularHours(t: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): boolean {
+  const tod = secondOfKstDay(t);
+  const schedule = sessionSchedule(hours);
+  return tod >= schedule.regularOpen && tod <= schedule.regularClose;
 }
 
-export function isRegularTradeTime(t: UnixSeconds): boolean {
-  const tod = ((t + KST_OFFSET) % DAY_SECONDS + DAY_SECONDS) % DAY_SECONDS;
-  return tod >= REGULAR_START_SECONDS && tod < REGULAR_TRADE_END_SECONDS;
+export function isRegularTradeTime(t: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): boolean {
+  const tod = secondOfKstDay(t);
+  const schedule = sessionSchedule(hours);
+  return tod >= schedule.regularOpen && tod < schedule.closeMinuteEnd;
 }
 
 export function kstDateChanges(bars: readonly { t: UnixSeconds }[]): number[] {
