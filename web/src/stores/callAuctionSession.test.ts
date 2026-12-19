@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { activeCallAuction } from "./callAuctionSession";
+import { isKrxCloseFilledOnDay } from "./expectedHistory";
 
 const kstUnix = (hour: number, minute: number, second = 0): number =>
   Math.floor(Date.UTC(2026, 10, 9, hour - 9, minute, second) / 1000);
@@ -55,5 +56,25 @@ describe("activeCallAuction", () => {
     const cap = kstUnix(15, 33, 0);
     expect(activeCallAuction(cap, "krx", false)).toBeNull();
     expect(activeCallAuction(cap, "combined", true)?.kind).toBe("nxt_after");
+  });
+
+  it("shifts opening, closing, and nxt_after windows and close fill checks on CSAT day (10:00~16:30)", () => {
+    const csat = { openMinute: 600, closeMinute: 990 };
+    expect(activeCallAuction(kstUnix(8, 55, 0), "combined", true, false, csat)).toBeNull();
+    expect(activeCallAuction(kstUnix(9, 30, 0), "krx", true, false, csat)?.kind).toBe("opening");
+    expect(activeCallAuction(kstUnix(9, 49, 59), "combined", true, false, csat)).toBeNull();
+    expect(activeCallAuction(kstUnix(9, 50, 0), "combined", true, false, csat)?.kind).toBe("opening");
+    expect(activeCallAuction(kstUnix(10, 0, 0), "combined", true, false, csat)).toBeNull();
+    expect(activeCallAuction(kstUnix(15, 25, 0), "krx", false, false, csat)).toBeNull();
+    expect(activeCallAuction(kstUnix(16, 20, 0), "krx", false, false, csat)?.kind).toBe("closing");
+    expect(activeCallAuction(kstUnix(16, 30, 10), "combined", true, false, csat)?.kind).toBe("closing");
+    expect(activeCallAuction(kstUnix(16, 30, 10), "combined", true, true, csat)?.kind).toBe("nxt_after");
+    expect(activeCallAuction(kstUnix(16, 33, 0), "krx", false, false, csat)).toBeNull();
+    expect(activeCallAuction(kstUnix(16, 39, 59), "nxt", true, false, csat)?.kind).toBe("nxt_after");
+    expect(activeCallAuction(kstUnix(16, 40, 0), "nxt", true, false, csat)).toBeNull();
+
+    expect(isKrxCloseFilledOnDay(kstUnix(15, 30, 10), kstUnix(15, 30, 10), csat)).toBe(false);
+    expect(isKrxCloseFilledOnDay(kstUnix(16, 29, 59), kstUnix(16, 30, 10), csat)).toBe(false);
+    expect(isKrxCloseFilledOnDay(kstUnix(16, 30, 0), kstUnix(16, 30, 10), csat)).toBe(true);
   });
 });

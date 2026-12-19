@@ -6,9 +6,10 @@ import type { SymbolKrxClose } from "../../api/generated/SymbolKrxClose";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { serverSecondsNow } from "../../api/outage/upstreamOutage";
 import { askUntilSettled, receivedAfterGiveUp, receivedFrom, type Received } from "../../api/received";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { fetchKrxClose } from "../../api/userData";
 import { kstDay as kstDayOf } from "../../lib/kst";
-import { CLOSE_MINUTE_END_SECOND } from "../../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, sessionSchedule, type TradingHours, tradingHoursForDay, tradingHoursForTime } from "../../lib/marketSession";
 import { isDailyCloseSettled, isKrxCloseAskWindow, krxCloseWindowDay, krxDailyClose, krxRegularClose, summaryBehindTradingDay } from "./krxClose";
 
 const KRX_CLOSE_BARS = 1000;
@@ -19,40 +20,71 @@ async function fetchKrxMinuteBars(code: SymbolCode, signal: AbortSignal): Promis
   return page.current === null ? page.bars : [...page.bars, page.current];
 }
 
-export const krxCloseDailyQuery = (code: SymbolCode, windowDay: number) => ({
-  queryKey: ["krx-close", code, windowDay] as const,
+export const krxCloseDailyQuery = (
+  code: SymbolCode,
+  windowDay: number,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+) => ({
+  queryKey: ["krx-close", code, windowDay, hours.closeMinute] as const,
   queryFn: async ({ signal }: { signal: AbortSignal }): Promise<Received<SymbolKrxClose>> => {
     const receivedAt = serverSecondsNow();
     return { data: await fetchKrxClose(code, signal), receivedAt };
   },
-  staleTime: (query: { readonly state: { readonly data?: Received<SymbolKrxClose> } }) =>
-    query.state.data !== undefined && isDailyCloseSettled(query.state.data, windowDay) ? Infinity : DAILY_UNSETTLED_STALE_MS,
+  staleTime: (query: { readonly state: { readonly data?: Received<SymbolKrxClose> } }) => {
+    const received = query.state.data;
+    if (received === undefined) return DAILY_UNSETTLED_STALE_MS;
+    if (isDailyCloseSettled(received, windowDay, hours)) return Infinity;
+    if (!receivedFrom(received.receivedAt, windowDay, sessionSchedule(hours).closeMinuteEnd)) return 0;
+    return DAILY_UNSETTLED_STALE_MS;
+  },
 });
 
-export const krxCloseBarsQuery = (code: SymbolCode, kstDay: number) => ({
-  queryKey: ["krx-close-bars", code, kstDay] as const,
+export const krxCloseBarsQuery = (
+  code: SymbolCode,
+  kstDay: number,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+) => ({
+  queryKey: ["krx-close-bars", code, kstDay, hours.openMinute, hours.closeMinute] as const,
   ...askUntilSettled(
     (signal) => fetchKrxMinuteBars(code, signal),
-    (received) => receivedAfterGiveUp(received, kstDay) || krxRegularClose(received.data, kstDay, received.receivedAt).kind === "final",
+    (received) =>
+      receivedAfterGiveUp(received, kstDay, hours) ||
+      krxRegularClose(received.data, kstDay, received.receivedAt, hours).kind === "final",
   ),
 });
 
 export function useKrxClose(code: SymbolCode, summaryAt: UnixSeconds | null, now: UnixSeconds, enabled: boolean): number | null {
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
   const summaryDay = summaryAt === null ? null : kstDayOf(summaryAt);
   const behind = summaryDay !== null && summaryBehindTradingDay(summaryDay, kstDayOf(now), now);
   const activeSummaryDay = summaryDay !== null && !behind ? summaryDay : null;
-  const dailyQuery = useQuery({ ...krxCloseDailyQuery(code, krxCloseWindowDay(now)), enabled: enabled && isKrxCloseAskWindow(now) && !behind });
+  const nowHours = tradingHoursForTime(now, tradingHours);
+  const windowDay = krxCloseWindowDay(now);
+  const windowHours = tradingHoursForDay(windowDay, tradingHours);
+  const summaryHours = activeSummaryDay === null ? DEFAULT_TRADING_HOURS : tradingHoursForDay(activeSummaryDay, tradingHours);
+  const closeMinuteEnd = sessionSchedule(summaryHours).closeMinuteEnd;
+  const dailyQuery = useQuery({
+    ...krxCloseDailyQuery(code, windowDay, windowHours),
+    enabled: enabled && isKrxCloseAskWindow(now, nowHours) && !behind,
+  });
   const dailyFinal = activeSummaryDay !== null && dailyQuery.data !== undefined
-    ? krxDailyClose(dailyQuery.data.data, activeSummaryDay, dailyQuery.data.receivedAt)
+    ? krxDailyClose(dailyQuery.data.data, activeSummaryDay, dailyQuery.data.receivedAt, summaryHours)
     : null;
+  const dailyReadyForClose =
+    activeSummaryDay !== null &&
+    dailyQuery.data !== undefined &&
+    receivedFrom(dailyQuery.data.receivedAt, activeSummaryDay, closeMinuteEnd);
   const needsBarFallback =
     activeSummaryDay !== null &&
-    receivedFrom(now, activeSummaryDay, CLOSE_MINUTE_END_SECOND) &&
-    (dailyQuery.isError || (dailyQuery.data !== undefined && dailyFinal === null));
-  const barsReceived = useQuery({ ...krxCloseBarsQuery(code, activeSummaryDay ?? 0), enabled: enabled && needsBarFallback }).data;
+    receivedFrom(now, activeSummaryDay, closeMinuteEnd) &&
+    (dailyQuery.isError || (dailyReadyForClose && dailyFinal === null));
+  const barsReceived = useQuery({
+    ...krxCloseBarsQuery(code, activeSummaryDay ?? 0, summaryHours),
+    enabled: enabled && needsBarFallback,
+  }).data;
   if (activeSummaryDay === null) return null;
   if (dailyFinal !== null) return dailyFinal;
   if (!needsBarFallback || barsReceived === undefined) return null;
-  const close = krxRegularClose(barsReceived.data, activeSummaryDay, barsReceived.receivedAt);
+  const close = krxRegularClose(barsReceived.data, activeSummaryDay, barsReceived.receivedAt, summaryHours);
   return close.kind === "pending" ? null : close.price;
 }

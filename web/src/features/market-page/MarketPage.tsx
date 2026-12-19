@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { useMarketIndex } from "../../session/marketOverview";
 import { kstIsoDate } from "../../lib/kst";
-import { describeMarketDay, SESSION_LABEL, type MarketSession } from "../../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, describeMarketDay, SESSION_LABEL, type MarketSession, type TradingHours, tradingHoursForTime } from "../../lib/marketSession";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { EmptyState } from "../overlay/State";
@@ -95,6 +96,7 @@ export function resolveMarketFreshness(
   resolved: ResolvedFreshness,
   nowSec: number,
   serverClosed: boolean | undefined,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
 ): { readonly view: MarketFreshnessView; readonly clock: FreshnessClock } {
   if (resolved.phase === null) {
     return {
@@ -102,7 +104,7 @@ export function resolveMarketFreshness(
       clock: { receivedAt: null, failed: resolved.failed },
     };
   }
-  const day = describeMarketDay(nowSec, serverClosed);
+  const day = describeMarketDay(nowSec, serverClosed, hours);
   if (!day.openNow || (resolved.phase === "closed" && serverClosed !== false)) {
     return {
       view: { kind: "closed", text: formatClosedFreshness(resolved.receivedAt, day.closedToday) },
@@ -123,16 +125,18 @@ export function resolveMarketFreshnessView(
   resolved: ResolvedFreshness,
   nowSec: number,
   serverClosed: boolean | undefined,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
 ): MarketFreshnessView {
-  return resolveMarketFreshness(resolved, nowSec, serverClosed).view;
+  return resolveMarketFreshness(resolved, nowSec, serverClosed, hours).view;
 }
 
 function buildMarketFreshness(
   resolved: ResolvedFreshness,
   nowSec: number,
   serverClosed: boolean | undefined,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
 ): FreshnessState {
-  const { view, clock } = resolveMarketFreshness(resolved, nowSec, serverClosed);
+  const { view, clock } = resolveMarketFreshness(resolved, nowSec, serverClosed, hours);
   if (view.kind === "empty") {
     return { clock, waitKey: WAIT_KEY, content: <span>{view.failed ? "받지 못함" : "자료를 기다립니다"}</span> };
   }
@@ -201,12 +205,13 @@ export function MarketPage() {
     [change],
   );
 
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
   const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled });
   const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled });
   const resolved = resolveFreshness(kospiQuery, kosdaqQuery);
 
   return (
-    <PageFrame title="시장 종합" freshness={connected ? (nowSec, serverClosed) => buildMarketFreshness(resolved, nowSec, serverClosed) : undefined}>
+    <PageFrame title="시장 종합" freshness={connected ? (nowSec, serverClosed) => buildMarketFreshness(resolved, nowSec, serverClosed, tradingHoursForTime(nowSec, tradingHours)) : undefined}>
       {!connected ? (
         <div className="mk-before-connect">
           <EmptyState title="시세 연결 전입니다" action="시스템 설정 열기" onAction={() => openSystemSettings("kiwoom")}>

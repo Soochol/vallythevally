@@ -2,8 +2,8 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { useSymbolInfo } from "../api/queries";
 import { useMarketSessionSeconds } from "../api/serverClock";
-import { describeMarketDay, isAfterMarketUnsupported, isSymbolRegularClosed, type MarketDayState } from "../lib/marketSession";
-import { useServerModeStore } from "../api/serverMode";
+import { describeMarketDay, isAfterMarketUnsupported, isSymbolRegularClosed, type MarketDayState, tradingHoursForTime } from "../lib/marketSession";
+import { useServerCalendarStore, useServerModeStore } from "../api/serverMode";
 import { useRealtimeStore } from "./realtime";
 
 export function resolveServerClosedToday(
@@ -29,7 +29,8 @@ export function useServerMarketClosed(): boolean | undefined {
 }
 
 export function useMarketDayState(nowSec: UnixSeconds): MarketDayState {
-  return describeMarketDay(nowSec, useServerMarketClosed());
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  return describeMarketDay(nowSec, useServerMarketClosed(), tradingHoursForTime(nowSec, tradingHours));
 }
 
 export function useSymbolRegularClosed(code: SymbolCode | null): boolean {
@@ -37,5 +38,6 @@ export function useSymbolRegularClosed(code: SymbolCode | null): boolean {
   const candidate = isAfterMarketUnsupported(info);
   const nowSec = useMarketSessionSeconds(candidate, false);
   const closedToday = useServerMarketClosed();
-  return candidate && isSymbolRegularClosed(info, nowSec, closedToday);
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  return candidate && isSymbolRegularClosed(info, nowSec, closedToday, tradingHoursForTime(nowSec, tradingHours));
 }

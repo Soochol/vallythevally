@@ -3,7 +3,9 @@ import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfo } from "../../api/queries";
 import { useMarketSessionSeconds } from "../../api/serverClock";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { type ExpectedOpening, expectedOpeningQuote, isKrxOnly, isOpeningAuction, isTodayPrice, isTradingSession } from "../../lib/krxOpening";
+import { tradingHoursForTime } from "../../lib/marketSession";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { openingExpected, quoteBook } from "../../stores/realtime";
 
@@ -18,9 +20,11 @@ export function useOpeningQuote(code: SymbolCode, quote: Quote | undefined): Quo
   const krxOnly = isKrxOnly(code, useSymbolInfo(code).data);
   const now = useMarketSessionSeconds(krxOnly, false);
   const closedToday = useServerMarketClosed();
-  const withheld = quote !== undefined && krxOnly && isTradingSession(now, closedToday) && !isTodayPrice(quote, quoteBook.priceReceivedAt(code), now);
-  const expected = useOpeningExpected(code, withheld && isOpeningAuction(now));
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  const hours = tradingHoursForTime(now, tradingHours);
+  const withheld = quote !== undefined && krxOnly && isTradingSession(now, closedToday, hours) && !isTodayPrice(quote, quoteBook.priceReceivedAt(code), now, hours);
+  const expected = useOpeningExpected(code, withheld && isOpeningAuction(now, hours));
   if (!withheld) return quote;
   const opening = expected === null ? null : expectedOpeningQuote(quote, expected);
-  return opening !== null && isTodayPrice(opening, null, now) ? opening : undefined;
+  return opening !== null && isTodayPrice(opening, null, now, hours) ? opening : undefined;
 }

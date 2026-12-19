@@ -7,33 +7,50 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { askUntilSettled, type Received, receivedAfterGiveUp, receivedFrom } from "../../api/received";
 import { useMarketSessionSeconds } from "../../api/serverClock";
+import { useServerCalendarStore } from "../../api/serverMode";
 import { kstDay, kstIsoDate } from "../../lib/kst";
-import { CLOSE_MINUTE_BOOK_READY_SECOND } from "../../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, sessionSchedule, type TradingHours, tradingHoursForTime } from "../../lib/marketSession";
 import { useServerMarketClosed } from "../../stores/marketClosed";
 import { fetchQuoteDepth } from "../../chart/quotes/quoteMinutes";
 import { awaitsOpeningDepth, type BookState, krxOnlyBook, lastDepthUntil, needsClosingDepth } from "./bookModel";
 import { closingBookNote, regularCloseOf } from "./sessionWindows";
 import type { BookFeed } from "./useBookFeed";
 
-function isSettled(received: Received<QuoteDepthPage>, closeAt: UnixSeconds): boolean {
+function isSettled(
+  received: Received<QuoteDepthPage>,
+  closeAt: UnixSeconds,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+): boolean {
   if (!received.data.available) return true;
   const day = kstDay(closeAt);
   const point = lastDepthUntil(received.data.points, closeAt);
-  if (point === null) return receivedAfterGiveUp(received, day);
-  return point.t >= closeAt || receivedFrom(received.receivedAt, day, CLOSE_MINUTE_BOOK_READY_SECOND);
+  if (point === null) return receivedAfterGiveUp(received, day, hours);
+  return point.t >= closeAt || receivedFrom(received.receivedAt, day, sessionSchedule(hours).closeMinuteBookReady);
 }
 
-const closingDepthQuery = (code: SymbolCode, venue: Venue, kstDate: string, closeAt: UnixSeconds) => ({
-  queryKey: ["quote-depth-close", code, venue, kstDate] as const,
+const closingDepthQuery = (
+  code: SymbolCode,
+  venue: Venue,
+  kstDate: string,
+  closeAt: UnixSeconds,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+) => ({
+  queryKey: ["quote-depth-close", code, venue, kstDate, closeAt] as const,
   ...askUntilSettled(
     (signal) => fetchQuoteDepth({ symbol: code, venue, period: "1m", variant: "close" }, { from: kstDate, to: kstDate }, signal),
-    (received) => isSettled(received, closeAt),
+    (received) => isSettled(received, closeAt, hours),
   ),
   select: (received: Received<QuoteDepthPage>) => lastDepthUntil(received.data.points, closeAt),
 });
 
-function useClosingDepth(code: SymbolCode, venue: Venue, now: UnixSeconds, wanted: boolean): QuoteDepthPoint | null {
-  const query = closingDepthQuery(code, venue, kstIsoDate(now), regularCloseOf(now));
+function useClosingDepth(
+  code: SymbolCode,
+  venue: Venue,
+  now: UnixSeconds,
+  wanted: boolean,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+): QuoteDepthPoint | null {
+  const query = closingDepthQuery(code, venue, kstIsoDate(now), regularCloseOf(now, hours), hours);
   return useQuery({ ...query, enabled: wanted }).data ?? null;
 }
 
@@ -62,21 +79,24 @@ export function useClosingBook({
 }: ClosingBookInput): ClosingBookState {
   const nowSeconds = useMarketSessionSeconds(fetchEnabled, false);
   const closedToday = useServerMarketClosed();
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  const hours = tradingHoursForTime(nowSeconds, tradingHours);
   const nxtUnsupported = nxtEnabled === false;
   const servedDepth = useClosingDepth(
     code,
     venue,
     nowSeconds,
-    fetchEnabled && nxtUnsupported && needsClosingDepth(feed.book, feed.closingDepth, nowSeconds),
+    fetchEnabled && nxtUnsupported && needsClosingDepth(feed.book, feed.closingDepth, nowSeconds, hours),
+    hours,
   );
   const resolvedBook = useMemo(
-    () => (nxtUnsupported ? krxOnlyBook(feed.book, feed.closingDepth, servedDepth, nowSeconds, closedToday) : feed.book),
-    [nxtUnsupported, feed.book, feed.closingDepth, servedDepth, nowSeconds, closedToday],
+    () => (nxtUnsupported ? krxOnlyBook(feed.book, feed.closingDepth, servedDepth, nowSeconds, closedToday, hours) : feed.book),
+    [nxtUnsupported, feed.book, feed.closingDepth, servedDepth, nowSeconds, closedToday, hours],
   );
   const closingNote =
     showNote && nxtUnsupported && resolvedBook.phase !== "empty"
-      ? closingBookNote(resolvedBook.view.depthAt, nowSeconds, false)
+      ? closingBookNote(resolvedBook.view.depthAt, nowSeconds, false, hours)
       : null;
-  const awaitingOpening = nxtUnsupported && awaitsOpeningDepth(feed.book, resolvedBook, nowSeconds, closedToday);
+  const awaitingOpening = nxtUnsupported && awaitsOpeningDepth(feed.book, resolvedBook, nowSeconds, closedToday, hours);
   return { book: resolvedBook, closingNote, awaitingOpening };
 }

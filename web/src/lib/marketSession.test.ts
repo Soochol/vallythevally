@@ -60,6 +60,31 @@ describe("marketSession", () => {
     expect(sessionLabelOf("closed", true)).toBe("휴장");
     expect(sessionLabelOf("closed", false)).toBe("장 마감");
   });
+
+  it("개장 지연일(수능 10:00~16:30, 신년 10:00~15:30)은 이동한 세션 경계를 따른다", () => {
+    const csat = { openMinute: 600, closeMinute: 990 };
+    expect(marketSession(kst("2026-11-19T09:49:59"), false, csat)).toBe("preMarket");
+    expect(marketSession(kst("2026-11-19T09:50:00"), false, csat)).toBe("openingAuction");
+    expect(marketSession(kst("2026-11-19T09:59:59"), false, csat)).toBe("openingAuction");
+    expect(marketSession(kst("2026-11-19T10:00:00"), false, csat)).toBe("regular");
+    expect(marketSession(kst("2026-11-19T15:30:00"), false, csat)).toBe("regular");
+    expect(marketSession(kst("2026-11-19T16:19:59"), false, csat)).toBe("regular");
+    expect(marketSession(kst("2026-11-19T16:20:00"), false, csat)).toBe("closingAuction");
+    expect(marketSession(kst("2026-11-19T16:29:59"), false, csat)).toBe("closingAuction");
+    expect(marketSession(kst("2026-11-19T16:30:00"), false, csat)).toBe("nxtAfter");
+    expect(describeMarketDay(kst("2026-11-19T15:45:00"), false, csat)).toEqual({
+      closedToday: false,
+      openNow: true,
+      session: "regular",
+      sessionLabel: "정규장",
+    });
+
+    const newYear = { openMinute: 600, closeMinute: 930 };
+    expect(marketSession(kst("2026-01-02T09:50:00"), false, newYear)).toBe("openingAuction");
+    expect(marketSession(kst("2026-01-02T10:00:00"), false, newYear)).toBe("regular");
+    expect(marketSession(kst("2026-01-02T15:20:00"), false, newYear)).toBe("closingAuction");
+    expect(marketSession(kst("2026-01-02T15:30:00"), false, newYear)).toBe("nxtAfter");
+  });
 });
 
 describe("SESSION_LABEL", () => {
@@ -152,6 +177,18 @@ describe("isAfterMarketUnsupported and isSymbolRegularClosed", () => {
       expect(isSymbolRegularClosed(symbol, night, false)).toBe(false);
       expect(isSymbolRegularClosed(symbol, kst("2026-11-28T10:00:00"))).toBe(false);
       expect(isSymbolRegularClosed(symbol, kst("2026-11-27T10:00:00"), true)).toBe(false);
+    }
+  });
+
+  it("개장 지연일에는 NXT 미지원 ETF·ETN도 지연된 마감 시각 전까지 열림을 유지한다", () => {
+    const csat = { openMinute: 600, closeMinute: 990 };
+    const newYear = { openMinute: 600, closeMinute: 930 };
+    for (const symbol of [etf, etn]) {
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-19T15:30:00"), false, csat)).toBe(false);
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-19T16:29:59"), false, csat)).toBe(false);
+      expect(isSymbolRegularClosed(symbol, kst("2026-11-19T16:30:00"), false, csat)).toBe(true);
+      expect(isSymbolRegularClosed(symbol, kst("2026-01-02T15:29:59"), false, newYear)).toBe(false);
+      expect(isSymbolRegularClosed(symbol, kst("2026-01-02T15:30:00"), false, newYear)).toBe(true);
     }
   });
 });

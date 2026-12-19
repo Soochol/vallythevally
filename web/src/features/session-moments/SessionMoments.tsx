@@ -1,8 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { fetchSymbolInfo } from "../../api/queries";
+import { useServerCalendarStore } from "../../api/serverMode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import type { MarketSession } from "../../lib/marketSession";
+import { type MarketSession, tradingHoursForTime } from "../../lib/marketSession";
 import { PULSE_MS, reducesMotion } from "../../lib/motion";
 import { allWatchlistSymbols } from "../../lib/watchlist";
 import { liveQuoteOf } from "../../stores/quoteBook";
@@ -105,7 +106,8 @@ export function SessionMoments({ nowSec, session, closedToday }: { readonly nowS
     };
   }, [session]);
 
-  const countdown = closedToday ? null : regularOpenCountdown(nowSec, session);
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  const countdown = closedToday ? null : regularOpenCountdown(nowSec, session, tradingHoursForTime(nowSec, tradingHours));
   const shown = countdown !== null ? { moment: "countdown" as const, text: `정규장까지 ${countdown}` } : note;
   return (
     <>

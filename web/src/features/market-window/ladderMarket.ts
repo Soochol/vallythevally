@@ -5,6 +5,7 @@ import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
 import { type BookState, type BookView, regularStrip, type StripTotals } from "../book/bookModel";
 import { isNxtAfterAuction, isRegularSession, visibleExpected } from "../book/sessionWindows";
+import { DEFAULT_TRADING_HOURS, type TradingHours } from "../../lib/marketSession";
 import { isKrxCloseFilledOnDay, viForExpected } from "../../stores/expectedHistory";
 import { type ReplayReference, replayReference, type ReplayView } from "../book-replay/replay";
 import { buildDefaultLadder, type LadderQuotes, type LadderRow, trimSinglePriceLevels } from "./ladder";
@@ -31,6 +32,7 @@ export interface LadderMarketInput {
   readonly skipSpreadGap: boolean;
   readonly awaitingOpening?: boolean;
   readonly krxClosedAt?: UnixSeconds | null;
+  readonly tradingHours?: TradingHours;
 }
 
 export interface ResolvedLadderMarket {
@@ -64,11 +66,12 @@ export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMar
   const replayRef = replay.kind === "past" ? replayReference(replay.at, nowSeconds, { previousClose, bounds }, replay.previousClose) : null;
   const view = replay.kind === "live" ? liveView : replay.kind === "past" ? replay.book : null;
   const tickRule = tickRuleOf(symbolKind, view ? [...view.asks, ...view.bids].map((level) => level.price) : []);
-  const regularSession = isRegularSession(nowSeconds);
+  const hours = input.tradingHours ?? DEFAULT_TRADING_HOURS;
+  const regularSession = isRegularSession(nowSeconds, hours);
   const krxClosedAt = input.krxClosedAt ?? null;
-  const krxClosed = isKrxCloseFilledOnDay(krxClosedAt, nowSeconds);
+  const krxClosed = isKrxCloseFilledOnDay(krxClosedAt, nowSeconds, hours);
   const frameKrxClosed = krxClosed && krxClosedAt !== null && liveView !== null && liveView.t !== null && liveView.t >= krxClosedAt;
-  const nxtAuctionDepth = replay.kind === "live" && liveView !== null && isNxtAfterAuction(nowSeconds, venue, nxtEnabled, krxClosed);
+  const nxtAuctionDepth = replay.kind === "live" && liveView !== null && isNxtAfterAuction(nowSeconds, venue, nxtEnabled, krxClosed, hours);
   const liveQuotes: LadderQuotes | null = liveView
     ? {
         asks: nxtAuctionDepth ? trimSinglePriceLevels(liveView.asks, "ask") : liveView.asks,
@@ -89,9 +92,9 @@ export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMar
           tickRule,
         })
       : [];
-  const expectedVi = viForExpected(venue, vi, nxtVi, nowSeconds, liveView?.t ?? null, krxClosed, frameKrxClosed);
+  const expectedVi = viForExpected(venue, vi, nxtVi, nowSeconds, liveView?.t ?? null, krxClosed, frameKrxClosed, hours);
   const activeVi = expectedVi?.active === true ? expectedVi : null;
-  const expected = replay.kind === "live" && liveView !== null ? visibleExpected(liveView.t, nowSeconds, liveView.expected, expectedVi, venue, nxtEnabled, krxClosedAt) : null;
+  const expected = replay.kind === "live" && liveView !== null ? visibleExpected(liveView.t, nowSeconds, liveView.expected, expectedVi, venue, nxtEnabled, krxClosedAt, hours) : null;
   const totals: StripTotals =
     replay.kind === "live"
       ? regularStrip({ ask: liveView?.totalAsk ?? null, bid: liveView?.totalBid ?? null })

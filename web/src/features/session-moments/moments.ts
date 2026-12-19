@@ -1,6 +1,6 @@
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPercent } from "../../lib/format";
-import { type MarketSession, REGULAR_OPEN_SECOND, secondOfKstDay } from "../../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, type MarketSession, secondOfKstDay, sessionSchedule, type TradingHours } from "../../lib/marketSession";
 import type { FlashStrength } from "../../lib/motion";
 
 export const COUNTDOWN_SECONDS = 10;
@@ -13,9 +13,13 @@ export const AUCTION_NOTE = "동시호가 · 예상체결가로 보입니다";
 
 export type SessionMoment = "regular-open" | "auction" | "regular-close";
 
-export function regularOpenCountdown(nowSec: UnixSeconds, session: MarketSession): number | null {
+export function regularOpenCountdown(
+  nowSec: UnixSeconds,
+  session: MarketSession,
+  hours: TradingHours = DEFAULT_TRADING_HOURS,
+): number | null {
   if (session !== "openingAuction") return null;
-  const remaining = REGULAR_OPEN_SECOND - secondOfKstDay(nowSec);
+  const remaining = sessionSchedule(hours).regularOpen - secondOfKstDay(nowSec);
   return remaining >= 1 && remaining <= COUNTDOWN_SECONDS ? remaining : null;
 }
 

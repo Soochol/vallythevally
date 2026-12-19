@@ -2,11 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getJson } from "../../api/http";
 import { serverSecondsNow } from "../../api/outage/upstreamOutage";
+import { useServerCalendarStore } from "../../api/serverMode";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { SubErrorCode } from "../../api/generated/SubErrorCode";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
+import { tradingHoursForTime } from "../../lib/marketSession";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useDaySummary } from "../../stores/daySummary";
 import { marketSocket } from "../../stores/realtime";
@@ -95,11 +97,20 @@ export function useBookFeed(
     resumeEpoch = enabled ? resumeState.epoch + 1 : resumeState.epoch;
     setResumeState({ enabled, epoch: resumeEpoch });
   }
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
   const [live, fold, commit] = useFrameFold<Live>(() => fresh(code, venue, resumeEpoch, true));
 
   useEffect(() => {
     commit((state) => (sameTarget(state, code, venue) ? state : fresh(code, venue, resumeEpoch, state.socketOpen)));
   }, [code, venue, resumeEpoch, commit]);
+
+  useEffect(() => {
+    commit((state) => {
+      if (!sameTarget(state, code, venue) || state.closingDepth !== null) return state;
+      const restored = readClosingDepth(code, venue, serverSecondsNow(), tradingHours);
+      return restored === null ? state : { ...state, closingDepth: restored };
+    });
+  }, [code, venue, tradingHours, commit]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -110,7 +121,8 @@ export function useBookFeed(
       if (m.type === "feed_book") update((state) => {
         const linked = heard(state);
         const book = acceptLive(linked.book, m.book);
-        return book === linked.book ? linked : { ...linked, book, closingDepth: keepClosingDepth(linked.closingDepth, book) };
+        const hours = tradingHoursForTime(m.book.t, useServerCalendarStore.getState().tradingHours);
+        return book === linked.book ? linked : { ...linked, book, closingDepth: keepClosingDepth(linked.closingDepth, book, hours) };
       });
       else if (m.type === "feed_after_hours") update((state) => ({ ...state, afterHours: acceptAfterHoursLive(m.totals) }));
       else if (m.type === "feed_subscribed") update((state) => (state.linkLive && state.rejected === null ? state : { ...state, linkLive: true, rejected: null }));
@@ -153,13 +165,14 @@ export function useBookFeed(
     if (data === undefined || snapshot.dataUpdatedAt === 0) return;
     const fetchedAt = Math.floor(snapshot.dataUpdatedAt / 1000);
     const serverReceivedAt = serverSecondsNow();
+    const hours = tradingHoursForTime(serverReceivedAt, tradingHours);
     commit((state) => {
       const base = alignSession(state, code, venue, resumeEpoch);
-      const book = acceptSnapshot(isCut(base) ? resumeBook(base.book) : base.book, data, fetchedAt, serverReceivedAt);
+      const book = acceptSnapshot(isCut(base) ? resumeBook(base.book) : base.book, data, fetchedAt, serverReceivedAt, hours);
       const afterHours = acceptAfterHoursSnapshot(base.afterHours, data, fetchedAt);
-      return book === base.book && afterHours === base.afterHours ? base : { ...base, book, closingDepth: keepClosingDepth(base.closingDepth, book), afterHours };
+      return book === base.book && afterHours === base.afterHours ? base : { ...base, book, closingDepth: keepClosingDepth(base.closingDepth, book, hours), afterHours };
     });
-  }, [code, venue, enabled, resumeEpoch, snapshot.data, snapshot.dataUpdatedAt, snapshot.isError, snapshot.errorUpdatedAt, commit]);
+  }, [code, venue, enabled, resumeEpoch, snapshot.data, snapshot.dataUpdatedAt, snapshot.isError, snapshot.errorUpdatedAt, tradingHours, commit]);
 
   const summary = useDaySummary(code, venue, enabled && options?.summary !== false);
   const open = summary?.open ?? null;
@@ -171,8 +184,8 @@ export function useBookFeed(
   const book = matched ? live.book : EMPTY_BOOK;
   const closingDepth = matched ? live.closingDepth : null;
   useEffect(() => {
-    if (closingDepth !== null) recordClosingDepth(code, venue, closingDepth);
-  }, [code, venue, closingDepth]);
+    if (closingDepth !== null) recordClosingDepth(code, venue, closingDepth, tradingHours);
+  }, [code, venue, closingDepth, tradingHours]);
   useEffect(() => () => flushClosingDepth(code, venue), [code, venue]);
   const afterHours = matched ? live.afterHours : null;
   const linkLive = !matched || live.linkLive;
