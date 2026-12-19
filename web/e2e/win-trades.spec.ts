@@ -524,7 +524,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
         strengthWhole: strength !== null && strength.scrollWidth <= strength.clientWidth,
         cumulativeText: cumulative?.textContent ?? null,
         cumulativeEllipsis: cumulative !== null && getComputedStyle(cumulative.parentElement!).textOverflow === "ellipsis",
-        namesKept: names.length === 2 && names.every((name) => getComputedStyle(name).display !== "none" && (name.textContent ?? "").trim() !== ""),
+        namesKept: names.length === 1 && names.every((name) => getComputedStyle(name).display !== "none" && (name.textContent ?? "").trim() !== ""),
         nameLabels: names.map((name) => name.textContent),
         summaryLeft: summaryItems.strength === null ? null : Math.round(summaryItems.strength.left - win.left),
         toolbarLeft: toolbarItems.name === null ? null : Math.round(toolbarItems.name.left - win.left),
@@ -552,7 +552,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     expect(fit.summaryHeight, note).toBe(SUMMARY_HEIGHT);
     expect(fit.sparkInside, note).toBe(fit.sparkAllowed);
     expect(fit.symbolNameText, note).toBe("삼성전자");
-    expect(fit.nameLabels, note).toEqual(["체결강도", "누적"]);
+    expect(fit.nameLabels, note).toEqual(["체결강도"]);
     expect(fit.toolbarOverlaps, note).toEqual([]);
     expect(fit.summaryOverlaps, note).toEqual([]);
     expect(fit.strengthText, note).toBe("123.45%");

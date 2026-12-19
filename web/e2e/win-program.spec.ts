@@ -82,7 +82,11 @@ test("조회 행 뒤에 실시간 행이 붙고 겹치는 조회 행은 사라�
     "history 09:00:00",
   ]);
   await expect(page.getByTestId("program-net-qty")).toHaveText("+15");
+  await expect(page.getByTestId("program-net-amount")).toHaveCount(0);
+  await page.getByTestId("program-net-toggle").click();
   await expect(page.getByTestId("program-net-amount")).toHaveText("+10.50억원");
+  await page.getByTestId("program-net-toggle").click();
+  await expect(page.getByTestId("program-net-qty")).toHaveText("+15");
   await expect(page.getByTestId("program-buy-qty")).toHaveText("5,000");
   await expect(page.getByTestId("program-sell-qty")).toHaveText("3,000");
   await expect(page.locator(".pg-bar, .mw-ratio")).toHaveCount(0);
@@ -296,7 +300,7 @@ test("순매수 수량·금액에 이름표가 있고 폭 315px에서는 현재�
   const frame = page.locator('[data-canvas-window="program"]');
   const win = page.getByTestId("program-window");
   await expect(rowsOf(page)).toHaveCount(10);
-  await expect(win.locator(".win-figure-label")).toHaveText(["순매수", "금액"]);
+  await expect(win.locator(".win-figure-label")).toHaveText(["순매수"]);
   await expect(win.locator(".win-figure-value").first()).toContainText("+60");
 
   const fit = () => win.evaluate((root) => {
@@ -321,7 +325,7 @@ test("순매수 수량·금액에 이름표가 있고 폭 315px에서는 현재�
       report[name] = { inside: boxes.every((box) => box.left >= frameBox.left - 0.5 && box.right <= frameBox.right + 0.5), overlaps, count: boxes.length };
     }
     const priceHead = root.querySelector(".pg-th .pg-price")!;
-    return { width: Math.round(frameBox.width), priceVisible: visible(priceHead), report, summaryLeft: Math.round(rectOf(root.querySelector(".win-summary > *")!).left - frameBox.left), headLeft: Math.round(rectOf(root.querySelector(".pg-th > [role=columnheader]")!).left - frameBox.left) };
+    return { width: Math.round(frameBox.width), priceVisible: visible(priceHead), report, summaryLeft: Math.round(rectOf(root.querySelector(".win-summary .win-figure-label")!).left - frameBox.left), headLeft: Math.round(rectOf(root.querySelector(".pg-th > [role=columnheader]")!).left - frameBox.left) };
   });
 
   for (const width of [200, 220, 260, 315, 480]) {

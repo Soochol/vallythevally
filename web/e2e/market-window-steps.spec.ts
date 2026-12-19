@@ -267,7 +267,7 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   await expect(program.getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(program.locator(".pg-toolbar")).toHaveCount(0);
   await expect(program.getByTestId("program-net-qty")).toBeVisible();
-  await expect(program.getByTestId("program-net-amount")).toBeHidden();
+  await expect(program.getByTestId("program-net-amount")).toHaveCount(0);
   await expect(program.getByTestId("program-trend")).toBeHidden();
   await expect(program.locator(".pg-th .pg-price")).toBeHidden();
   await expect(program.getByTestId("program-fallback-date")).toBeVisible();
@@ -292,7 +292,10 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   await shot(page, info, "program", "program-200x240");
 
   await resize(page, "program", { w: 300 });
+  await program.getByTestId("program-net-toggle").click();
   await expect(program.getByTestId("program-net-amount")).toBeVisible();
+  await program.getByTestId("program-net-toggle").click();
+  await expect(program.getByTestId("program-net-qty")).toBeVisible();
   await expect.poll(() => program.getByTestId("program-fallback-date").innerText()).toBe("11-06 마감");
 });
 

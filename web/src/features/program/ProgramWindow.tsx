@@ -29,7 +29,7 @@ import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { ErrorState, EmptyState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
-import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
+import { FigureButton, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import { LOAD_AHEAD_ROWS } from "../../feed/tradeTape";
 import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramOlderBottom, type ProgramRow, reduceProgramLive, rowsOf, trendSparkPoints, widestSoFar, withOlderPoints } from "./program";
 import { useOlderProgram } from "./useOlderProgram";
@@ -100,10 +100,13 @@ function useWidestColumns(rows: readonly ProgramRow[]): ColumnWidths {
 }
 
 const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackDate, collapsed }: { windowId: WindowId; code: SymbolCode; latest: ProgramRow | undefined; trend: readonly number[]; fallbackDate: string | null; collapsed: boolean }) {
+  const [unit, setUnit] = useState<"qty" | "amount">("qty");
   const net = latest?.netQty ?? 0;
   const amount = eokFromMillionWon(latest?.netAmountMillionWon ?? 0);
   const direction = net > 0 ? "up" : net < 0 ? "down" : "flat";
   const amountDirection = amount > 0 ? "up" : amount < 0 ? "down" : undefined;
+  const showAmount = unit === "amount";
+  const valueTone = showAmount ? amountDirection : (direction === "flat" ? undefined : direction);
   const points = useMemo(() => trendSparkPoints(trend, MAX_SPARK_POINTS), [trend]);
   const buy = latest?.buyQty ?? 0;
   const sell = latest?.sellQty ?? 0;
@@ -131,13 +134,21 @@ const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackD
           <MarketSymbolName windowId={windowId} code={code} />
         </WindowToolbar>
       )}
-      <WindowSummary className="pg-summary" data-direction={direction} title={`순매수 ${netText}주 (${amountText}) · 매수 ${formatQuantity(buy)}주 · 매도 ${formatQuantity(sell)}주`}>
-        <Figure label="순매수" tone={direction === "flat" ? undefined : direction}>
-          <span data-testid="program-net-qty">{netText}</span>주
-        </Figure>
-        <Figure label="금액" data-figure="amount" tone={amountDirection}>
-          <span data-testid="program-net-amount" data-dir={amountDirection}>{amountText}</span>
-        </Figure>
+      <WindowSummary buttons className="pg-summary" data-direction={direction} title={`순매수 ${netText}주 (${amountText}) · 매수 ${formatQuantity(buy)}주 · 매도 ${formatQuantity(sell)}주`}>
+        <FigureButton
+          label="순매수"
+          tone={valueTone}
+          data-testid="program-net-toggle"
+          aria-pressed={showAmount}
+          title={showAmount ? "눌러서 수량 보기" : "눌러서 금액 보기"}
+          onClick={() => setUnit((current) => (current === "qty" ? "amount" : "qty"))}
+        >
+          {showAmount ? (
+            <span data-testid="program-net-amount" data-dir={amountDirection}>{amountText}</span>
+          ) : (
+            <><span data-testid="program-net-qty">{netText}</span>주</>
+          )}
+        </FigureButton>
         <span className="pg-totals">
           <span>매수 <b data-testid="program-buy-qty">{formatQuantity(buy)}</b> · 매도 <b data-testid="program-sell-qty">{formatQuantity(sell)}</b></span>
         </span>
