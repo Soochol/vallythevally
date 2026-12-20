@@ -194,7 +194,7 @@ test("레이아웃을 바꿨다 돌아오면 어느 칸에도 스타일 막대�
   const layoutButton = page.getByRole("button", { name: /^레이아웃:/ });
   const menu = page.getByRole("menu", { name: "레이아웃", exact: true });
   await layoutButton.click();
-  await menu.getByRole("menuitem", { name: "새 이름으로 저장", exact: true }).click();
+  await menu.getByRole("menuitem", { name: "다른 이름으로 저장", exact: true }).click();
   await menu.getByRole("textbox", { name: "레이아웃 이름" }).fill("복기");
   await menu.getByRole("button", { name: "저장", exact: true }).click();
   await expect(menu).toBeHidden();

@@ -146,9 +146,10 @@ test("수평선 도구가 켜져도 지표 범례 버튼은 조작하고 드로�
   await page.keyboard.press("H");
   const row = cell(page).locator('[data-indicator-row="control-ma"]');
   await row.hover();
-  const stored = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/layouts/${layout.id}` && response.request().method() === "PUT" && response.ok());
   await row.getByRole("button", { name: /숨기기/ }).click();
   await expect(row.getByRole("button", { name: /보이기/ })).toHaveCount(1);
+  const stored = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/layouts/${layout.id}` && response.request().method() === "PUT" && response.ok());
+  await page.keyboard.press("Control+s");
   await stored;
   expect(await saved(scenario)).toEqual(before);
   await page.reload();

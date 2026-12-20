@@ -57,6 +57,7 @@ test("겹쳐 가려진 창을 열린 창 목록에서 눌러 맨 위로 올리�
   await expect(frame(page, "cell-0")).toHaveAttribute("data-front", "");
   expect(await zIndexOf(page, "cell-0")).toBeGreaterThan(await zIndexOf(page, "cell-1"));
   expect(await zIndexOf(page, "cell-0")).toBeGreaterThan(await zIndexOf(page, "cell-2"));
+  await page.keyboard.press("Control+s");
   await pollSaved(() => parsePlacement(scenario.documents.layout(DEFAULT_LAYOUT_ID).placement)?.canvas?.order.at(-1)).toBe("cell-0");
 
   await page.reload();

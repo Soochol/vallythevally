@@ -141,6 +141,7 @@ test("캔들을 지표 위에 스위치는 가격 패널 지표와 캔들의 그
   await expect(candlesOnTopSwitch(page)).toHaveAttribute("aria-checked", "false");
   await candlesOnTopSwitch(page).click();
   await expect(candlesOnTopSwitch(page)).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).candlesOnTop).toBe(true);
   await expectMainAboveOverlays(7, "Candlestick");
 
@@ -150,8 +151,9 @@ test("캔들을 지표 위에 스위치는 가격 패널 지표와 캔들의 그
   await expectMainAboveOverlays(7, "Candlestick");
 
   await addTyped(page, "이평 5");
-  await pollSaved(() => saved(scenario).indicators.length).toBe(4);
   await closeAdd(page);
+  await page.keyboard.press("Control+s");
+  await pollSaved(() => saved(scenario).indicators.length).toBe(4);
   await openChartSettings(page, "봉 · 선");
   await expectMainAboveOverlays(8, "Candlestick");
   const styleGroup = dialog(page).getByRole("group", { name: "봉 모양" });
@@ -162,6 +164,7 @@ test("캔들을 지표 위에 스위치는 가격 패널 지표와 캔들의 그
 
   await candlesOnTopSwitch(page).click();
   await expect(candlesOnTopSwitch(page)).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).candlesOnTop).toBe(false);
   await expectMainBehindOverlays(8);
 });
@@ -215,6 +218,7 @@ test("가격만 축에 맞춤 스위치는 SMA 200을 Y축 자동 범위에서 �
   await expect(scalePriceOnlySwitch(page)).toHaveAttribute("aria-checked", "false");
   await scalePriceOnlySwitch(page).click();
   await expect(scalePriceOnlySwitch(page)).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).scalePriceOnly).toBe(true);
 
   await closeSettings(page);
@@ -240,6 +244,7 @@ test("가격만 축에 맞춤 스위치는 SMA 200을 Y축 자동 범위에서 �
   await expect(scalePriceOnlySwitch(page)).toHaveAttribute("aria-checked", "true");
   await scalePriceOnlySwitch(page).click();
   await expect(scalePriceOnlySwitch(page)).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).scalePriceOnly).toBe(false);
 
   await expect.poll(async () => {
@@ -280,6 +285,7 @@ test("가격만 축에 맞춤 스위치는 일목 구름만 켜져 있어도 구
 
   await openChartSettings(page, "축 · 눈금");
   await scalePriceOnlySwitch(page).click();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).scalePriceOnly).toBe(true);
 
   await expect.poll(async () => {
@@ -288,6 +294,7 @@ test("가격만 축에 맞춤 스위치는 일목 구름만 켜져 있어도 구
   }).toBe(true);
 
   await scalePriceOnlySwitch(page).click();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).scalePriceOnly).toBe(false);
 
   await expect.poll(async () => {
@@ -342,6 +349,7 @@ test("Esc로 닫아도 바꾼 값이 남고, 기본값 복원과 구역 수정 �
 
   await page.keyboard.press("Escape");
   await expect(dialog(page)).toBeHidden();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => ({ top: saved(scenario).candlesOnTop, scale: saved(scenario).scalePriceOnly })).toEqual({ top: true, scale: true });
   await expect.poll(async () => {
     const o = await pane0Orders(page);
@@ -361,6 +369,7 @@ test("Esc로 닫아도 바꾼 값이 남고, 기본값 복원과 구역 수정 �
   await expect(resetBtn).toBeDisabled();
   await chooseSettingsMenu(page, "축 · 눈금");
   await expect(scalePriceOnlySwitch(page)).toHaveAttribute("aria-checked", "false");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => ({ top: saved(scenario).candlesOnTop, scale: saved(scenario).scalePriceOnly })).toEqual({ top: false, scale: false });
   await expect.poll(async () => {
     const o = await pane0Orders(page);

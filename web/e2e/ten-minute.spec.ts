@@ -5,7 +5,7 @@ import type { SeriesKey } from "../src/api/bars";
 import type { Drawing } from "../src/api/generated/Drawing";
 import type { Layout } from "../src/api/generated/Layout";
 import { openChartSettings } from "./chart-settings-menu";
-import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
 import { foldedMenuItems, settledMirror } from "./drawing-probe";
 
 const TEN_MINUTES = 600;
@@ -54,13 +54,6 @@ function toolbarLayout(page: Page) {
     return { wrapped, pageOverflow: document.documentElement.scrollWidth - window.innerWidth, toolbarOverflow: bar.scrollWidth - bar.clientWidth };
   });
 }
-
-const layoutSaved = (page: Page, want: { venue: string; period: string }) =>
-  page.waitForResponse((r) => {
-    if (r.request().method() !== "PUT" || !r.url().includes("/api/layouts/") || !r.ok()) return false;
-    const saved = firstChart(r.request().postDataJSON() as Layout);
-    return saved.venue === want.venue && saved.period === want.period;
-  });
 
 test.describe("데스크톱", () => {
   test("분봉 메뉴에서 10분을 골라 거래소마다 10분봉을 그리고, [ ]로 이웃 봉 주기로 옮긴다", async ({ page }) => {
@@ -122,10 +115,18 @@ test.describe("데스크톱", () => {
     await page.goto("/?symbol=005930");
     const periods = chartPeriods(page);
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
-    const saved = layoutSaved(page, { venue: "combined", period: "10m" });
     await choose(periods, "10분");
-    await saved;
-    await expect(page.getByRole("contentinfo").getByText(/^저장됨$/)).toBeVisible();
+    await expectTenMinuteBars(page, requested, "삼성전자 통합 10분", { symbol: "005930", venue: "combined", period: "10m" });
+    expect(scenario.requests.filter((r) => r.method() === "PUT" && new URL(r.url()).pathname.startsWith("/api/layouts/"))).toHaveLength(0);
+    await expect.poll(() =>
+      page.evaluate((layoutId) => {
+        const raw = localStorage.getItem(`vv.layout.draft.${layoutId}`);
+        if (!raw) return null;
+        const draft = JSON.parse(raw) as { body?: string; dirty?: boolean };
+        const parsed = draft.body ? (JSON.parse(draft.body) as Layout) : null;
+        return parsed ? { period: parsed.windows.find((w) => w.kind === "chart")?.period ?? null, dirty: draft.dirty ?? null } : null;
+      }, DEFAULT_LAYOUT_ID),
+    ).toEqual({ period: "10m", dirty: false });
 
     const expectRestored = async () => {
       await expectTenMinuteBars(page, requested, "삼성전자 통합 10분", { symbol: "005930", venue: "combined", period: "10m" });
@@ -135,12 +136,9 @@ test.describe("데스크톱", () => {
     await page.reload();
     await expectRestored();
 
-
     requested.length = 0;
     await page.reload();
     await expectRestored();
-    const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-    expect(firstChart(layout).period).toBe("10m");
   });
 });
 

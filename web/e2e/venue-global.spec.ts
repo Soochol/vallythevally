@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Venue } from "../src/api/generated/Venue";
-import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pickDesktopVenue, desktopVenueCombo, expectDesktopVenue, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pickDesktopVenue, desktopVenueCombo, expectDesktopVenue, pollSaved } from "./harness";
 
 const SETTINGS = { v: 2, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const LEGEND_OFF = { ...SETTINGS, showLegend: false };
@@ -132,7 +132,7 @@ test.describe("데스크톱", () => {
 
     await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^레이아웃:/ }).click();
     const layoutMenu = page.getByRole("menu", { name: "레이아웃", exact: true });
-    await layoutMenu.getByRole("menuitem", { name: "새 이름으로 저장", exact: true }).click();
+    await layoutMenu.getByRole("menuitem", { name: "다른 이름으로 저장", exact: true }).click();
     await layoutMenu.getByRole("textbox", { name: "레이아웃 이름" }).fill("둘째");
     await layoutMenu.getByRole("button", { name: "저장", exact: true }).click();
     await expect(layoutMenu).toBeHidden();
@@ -179,7 +179,9 @@ test.describe("데스크톱", () => {
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await drawn(cell(page, 2), /^칸 2: SK하이닉스 통합 일$/);
     await expectDesktopVenue(page, "통합");
-    await chartPeriods(page).getByRole("button", { name: "주", exact: true }).click();
+    await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기", exact: true }).click();
+    await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^체결/ }).click();
+    await page.keyboard.press("Control+s");
     await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "chart").map((w) => w.kind === "chart" ? w.venue : undefined)).toEqual(["combined", "combined", null]);
   });
 

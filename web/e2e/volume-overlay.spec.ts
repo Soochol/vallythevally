@@ -72,6 +72,7 @@ test("가격 패널에 겹친 거래량은 아래 20%에 자기 축으로 그리
   await expect.poll(() => paneCount(page)).toBe(1);
   await expect(priceRow(page, "volume")).toHaveCount(1);
   await expect(priceRow(page, "volume")).toContainText(/\d/);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedVolume(scenario)?.panel).toBe("price");
   expect(saved(scenario).panels).toEqual([]);
   await rightPanel(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
@@ -108,6 +109,7 @@ test("겹치기를 끄면 거래량 패널이 가격 패널 바로 아래 기본
   await expect.poll(() => paneCount(page)).toBe(3);
   await expect.poll(() => volumeBars(page).then((bars) => bars?.pane)).toBe(1);
   await expect(priceRow(page, "volume")).toHaveCount(0);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).panels.map((p) => p.stretch)).toEqual([0.25, 0.4]);
   expect(saved(scenario).panels.map((p) => p.id)).toEqual([savedVolume(scenario)!.panel, "p-rsi"]);
   const [volumeBox, rsiBox] = await Promise.all([row(page, "volume").boundingBox(), row(page, "rsi").boundingBox()]);
@@ -126,6 +128,8 @@ test("막대 불투명도는 막대 색의 알파로 저장·복원된다", asyn
   await expect(opacitySlider(page)).toHaveValue("80");
   await expect(popover(page).getByText("80%", { exact: true })).toBeVisible();
   await expect.poll(() => volumeBars(page).then((bars) => bars?.alphas)).toEqual([0.8]);
+  await opacitySlider(page).blur();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedVolume(scenario)?.style.barOpacity).toBe(0.8);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -139,12 +143,15 @@ test("범례 팝오버에서 겹치기를 켠 뒤 처음 값으로는 별도 패
   await expect.poll(() => paneCount(page)).toBe(1);
   await opacitySlider(page).focus();
   await page.keyboard.press("ArrowLeft");
+  await opacitySlider(page).blur();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedVolume(scenario)?.style.barOpacity).toBe(0.37);
   await popover(page).getByRole("button", { name: "처음 값으로", exact: true }).click();
   await expect.poll(() => paneCount(page)).toBe(2);
   await page.keyboard.press("Escape");
   await expect(popover(page)).toHaveCount(0);
   await expect.poll(() => volumeBars(page).then((bars) => ({ pane: bars?.pane, alphas: bars?.alphas }))).toEqual({ pane: 1, alphas: [0.38] });
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedVolume(scenario)?.panel).toBe("p-volume");
   expect(saved(scenario).panels).toEqual([{ id: "p-volume", stretch: 0.25 }]);
   expect(savedVolume(scenario)?.style).toEqual(VOLUME.style);
@@ -156,10 +163,13 @@ test("겹치기를 켰다 끈 뒤 처음 값으로는 열 때의 패널 순서�
   await open(page, scenario, [RSI, VOLUME], panels);
   await openPopover(page);
   await overlaySwitch(page).click();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedVolume(scenario)?.panel).toBe("price");
   await overlaySwitch(page).click();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).panels.map((p) => p.stretch)).toEqual([0.25, 0.4]);
   await popover(page).getByRole("button", { name: "처음 값으로", exact: true }).click();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).panels).toEqual(panels);
   await page.keyboard.press("Escape");
   await expect(popover(page)).toHaveCount(0);
@@ -180,6 +190,7 @@ test("하나 더로 넣은 거래량은 말풍선에서 겹치기를 켜면 가�
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();
   await expect.poll(() => paneCount(page)).toBe(2);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).indicators.map((i) => [i.spec.kind, i.panel])).toEqual([["volume", "p-volume"], ["volume", "price"]]);
   expect(saved(scenario).panels).toEqual([{ id: "p-volume", stretch: 0.25 }]);
 });
@@ -211,6 +222,8 @@ test("겹치기 높이는 겹칠 때만 막대 불투명도 아래에 보이고 
   expect(tallerBars.top).toBeLessThan(initialBars.top - initialBars.height * 0.15);
   expect(tallerBars.top).toBeGreaterThanOrEqual(tallerBars.height * 0.5);
   expect(tallerBars.top).toBeLessThanOrEqual(tallerBars.height * 0.65);
+  await overlayHeightSlider(page).blur();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedVolume(scenario)?.style.overlayHeight).toBe(0.45);
 
   await page.reload();
@@ -228,11 +241,14 @@ test("겹치기 높이는 겹칠 때만 막대 불투명도 아래에 보이고 
   for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowLeft");
   await expect(overlayHeightSlider(page)).toHaveValue("30");
   await expect.poll(() => volumeBars(page).then((bars) => bars?.scaleMargins)).toEqual({ top: 0.7, bottom: 0 });
+  await overlayHeightSlider(page).blur();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedVolume(scenario)?.style.overlayHeight).toBe(0.3);
 
   await popover(page).getByRole("button", { name: "처음 값으로", exact: true }).click();
   await expect(overlayHeightSlider(page)).toHaveValue("45");
   await expect.poll(() => volumeBars(page).then((bars) => bars?.scaleMargins)).toEqual({ top: 0.55, bottom: 0 });
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedVolume(scenario)?.style.overlayHeight).toBe(0.45);
 });
 

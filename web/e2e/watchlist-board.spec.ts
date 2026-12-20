@@ -169,6 +169,7 @@ test.describe("관심종목 배열", () => {
     await page.getByTestId("watch-array-2x2").click();
     await expectCells(page, [["반도체", "2차전지", "바이오"], [], [], []]);
     await expect(arrayButton(page)).toHaveAccessibleName("배열 2열 2행");
+    await page.keyboard.press("Control+s");
     await pollSaved(() => savedWatchGrid(scenario, DEFAULT_LAYOUT_ID)).toEqual({ cols: 2, rows: 2, slots: ["L"] });
 
     await page.reload();
@@ -299,6 +300,7 @@ test.describe("관심종목 배열", () => {
     await expect(watchCell(page, 3).locator(`li[data-code="${CODES[4]}"]`)).toBeVisible();
     await expect(watchCell(page, 4)).toContainText("모든 목록이 다른 칸에 있습니다");
     await expect(watchCell(page, 4).getByRole("button", { name: "+ 새 목록" })).toBeVisible();
+    await page.keyboard.press("Control+s");
     await pollSaved(() => savedWatchGrid(scenario, DEFAULT_LAYOUT_ID)).toEqual({ cols: 2, rows: 2, slots: ["L1", "L2", "L3"] });
   });
 

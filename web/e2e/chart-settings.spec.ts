@@ -21,6 +21,16 @@ const barsGroup = (page: Page) => popover(page).getByRole("group", { name: "화�
 const openSettings = openChartSettings;
 const closeSettings = closeChartSettings;
 
+async function saveLayout(page: Page) {
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement) {
+      active.blur();
+    }
+  });
+  await page.keyboard.press("Control+s");
+}
+
 async function choosePeriod(page: Page, label: string) {
   await closeSettings(page);
   await pickChartPeriod(page, label);
@@ -65,6 +75,7 @@ test("차트 설정 패널은 닫기 버튼·Esc 어느 것으로 닫아도 바�
   await open(page);
   await openSettings(page);
   await popover(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).style).toBe("line");
   await popover(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
   await expect(popover(page)).toBeHidden();
@@ -73,6 +84,7 @@ test("차트 설정 패널은 닫기 버튼·Esc 어느 것으로 닫아도 바�
 
   await openSettings(page);
   await popover(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "영역", exact: true }).click();
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).style).toBe("area");
   await page.keyboard.press("Escape");
   await expect(popover(page)).toBeHidden();
@@ -82,6 +94,7 @@ test("차트 설정 패널은 닫기 버튼·Esc 어느 것으로 닫아도 바�
 
   await openSettings(page);
   await popover(page).getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "바", exact: true }).click();
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).style).toBe("bar");
 });
 
@@ -143,6 +156,7 @@ test("가로·세로 격자선 스위치는 각각 독립적으로 차트 격자
   await expect(horzSwitch).toHaveAttribute("aria-checked", "false");
   await expect(vertSwitch).toHaveAttribute("aria-checked", "true");
   await expect.poll(gridVisible).toEqual({ horz: false, vert: true });
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).showHorzGrid).toBe(false);
   expect(saved(scenario).showVertGrid).toBe(true);
 
@@ -157,6 +171,7 @@ test("가로·세로 격자선 스위치는 각각 독립적으로 차트 격자
   await page.keyboard.press("Escape");
   await expect(popover(page)).toBeHidden();
   await expect.poll(gridVisible).toEqual({ horz: false, vert: false });
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).showVertGrid).toBe(false);
 });
 
@@ -169,6 +184,7 @@ test("보이는 봉 수는 고른 대로 맞추고, 다른 주기 프로필과 �
   await barsGroup(page).getByRole("button", { name: "240", exact: true }).click();
   await expectShownBars(page, 240);
   await expect(barsGroup(page).getByRole("button", { name: "240", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).visibleBars).toBe(240);
 
   await choosePeriod(page, "주");
@@ -182,6 +198,7 @@ test("보이는 봉 수는 고른 대로 맞추고, 다른 주기 프로필과 �
   await input.press("Enter");
   await expectShownBars(page, 800);
   await expect.poll(async () => Number(await chartOf(cell(page)).getAttribute("data-bar-count"))).toBeGreaterThan(800);
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).visibleBars).toBe(800);
   await expect(barsGroup(page).getByRole("button", { pressed: true })).toHaveCount(0);
 
@@ -200,6 +217,7 @@ test("보이는 봉 수는 고른 대로 맞추고, 다른 주기 프로필과 �
   await barsGroup(page).getByRole("button", { name: "자동", exact: true }).click();
   await expectShownBars(page, 130);
   await expect(input).toHaveValue("");
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).visibleBars).toBeNull();
 });
 
@@ -218,6 +236,7 @@ test("화면 내 최고·최저 스위치는 보이는 봉의 최고가·최저�
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).showExtremes).toBe(true);
 
   const expected = () => page.evaluate(() => {
@@ -272,6 +291,7 @@ test("화면 내 최고·최저 스위치는 보이는 봉의 최고가·최저�
   await toggle.click();
   await expect(high).toBeHidden();
   await expect(low).toBeHidden();
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).showExtremes).toBe(false);
 });
 
@@ -281,8 +301,10 @@ test("팝오버의 봉 모양과 가격 축은 활성 칸에 바로 반영한다
   const style = settings.getByRole("group", { name: "봉 모양" });
   await style.getByRole("button", { name: "라인", exact: true }).click();
   await expect(style.getByRole("button", { name: "라인", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).style).toBe("line");
   await style.getByRole("button", { name: "캔들", exact: true }).click();
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).style).toBe("candle");
 
   await chooseSettingsMenu(page, "축 · 눈금");
@@ -291,6 +313,7 @@ test("팝오버의 봉 모양과 가격 축은 활성 칸에 바로 반영한다
   await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", "log");
   await scale.getByRole("button", { name: "일반", exact: true }).click();
   await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", "normal");
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).scale).toBe("normal");
 });
 
@@ -506,12 +529,14 @@ test("범례 스위치를 끄면 통합 표시와 봉 값 줄만 한 줄로 남�
   await legendSwitch(page).click();
   await expect(legendSwitch(page)).toHaveAttribute("aria-checked", "false");
   await expectLegendOff(page);
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).showLegend).toBe(false);
   expect(saved(scenario)).not.toHaveProperty("showOhlc");
 
   await expect(ohlcChangeSwitch(page)).toBeEnabled();
   await ohlcChangeSwitch(page).click();
   await expect(ohlc(page).locator(":scope > span").first()).toContainText("(");
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).showOhlcChange).toBe(true);
 
   await closeSettings(page);
@@ -541,6 +566,7 @@ test("범례 스위치를 끄면 통합 표시와 봉 값 줄만 한 줄로 남�
   const venue = await middle(fallbackBadge(page));
   const name = await middle(rows.name);
   expect(Math.abs(venue.y - name.y)).toBeLessThan(8);
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).showLegend).toBe(true);
 });
 
@@ -567,6 +593,7 @@ test("showOhlc: false가 든 옛 설정은 봉 값 줄과 범례를 모두 보�
   await openSettings(page, "봉 · 선");
   await expect(legendSwitch(page)).toHaveAttribute("aria-checked", "true");
   await ohlcChangeSwitch(page).click();
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).showOhlcChange).toBe(true);
   expect(saved(scenario)).toMatchObject({ showLegend: true });
   expect(saved(scenario)).not.toHaveProperty("showOhlc");
@@ -699,6 +726,7 @@ test("봉 값 등락률 스위치는 시·고·저·종 옆에 직전 봉 종가
   await ohlcChangeSwitch(page).click();
   await expect(ohlcChangeSwitch(page)).toHaveAttribute("aria-checked", "true");
   await expect.poll(texts).toEqual(ohlcCells(zigzagBars[last]!, zigzagBars[last - 1]!));
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).showOhlcChange).toBe(true);
   for (const [n, v] of [[0, zigzagBars[last]!.o], [3, zigzagBars[last]!.c]] as const) {
     const change = v - zigzagBars[last - 1]!.c;
@@ -796,6 +824,7 @@ test("최고·최저 등락률을 고가·저가 대비로 바꾸면 꼬리표�
   await expect(extreme).toHaveAttribute("title", /화면 오른쪽 끝 봉 종가/);
   await extreme.click();
   await expect(extreme).toHaveAttribute("aria-pressed", "true");
+  await saveLayout(page);
   await pollSaved(() => saved(scenario).extremeBasis).toBe("extreme");
   await closeSettings(page);
   const extremeTexts = [`${won(highBar.h)} ${pct(highBar.h, lastClose)}`, `${won(lowBar.l)} ${pct(lowBar.l, lastClose)}`];
@@ -812,6 +841,7 @@ test("최고·최저 등락률을 고가·저가 대비로 바꾸면 꼬리표�
   await extremesSwitch(page).click();
   await expect(high).toBeHidden();
   for (const button of [current, extreme]) await expect(button).toBeDisabled();
+  await saveLayout(page);
   await pollSaved(() => saved(scenario)).toMatchObject({ showExtremes: false, extremeBasis: "extreme" });
 });
 

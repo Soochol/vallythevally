@@ -179,6 +179,7 @@ test("분봉 당일·전일 가격선 설정·병합 라벨·테마 전환·유�
 
   await panel.getByRole("switch", { name: /^가격축에 값 표시/ }).click();
 
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).dayLevels?.lines.todayHigh).toEqual({
     on: true,
     color: "pal-orange-base",

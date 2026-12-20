@@ -5,7 +5,7 @@ import type { IndexIntradayView } from "../src/api/generated/IndexIntradayView";
 import type { IndexSeries } from "../src/api/generated/IndexSeries";
 import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { Quote } from "../src/api/generated/Quote";
-import { DEFAULT_LAYOUT_ID, expect, firstChart, withFirstChart, pollSaved, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, withFirstChart, pollSaved, test, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109103000" });
 
@@ -147,18 +147,37 @@ test("새 창은 세 지수의 선과 범례를 하나씩 보이고 칩·읽기 
   await expect(win(page).locator("svg pattern")).toHaveCount(0);
 });
 
+function draftChartSymbol(page: Page) {
+  return page.evaluate((layoutId) => {
+    const raw = localStorage.getItem(`vv.layout.draft.${layoutId}`);
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as { body?: string; dirty?: boolean };
+    if (!draft.body) return null;
+    const parsed = JSON.parse(draft.body) as { windows?: { kind?: string; symbol?: string }[] };
+    return {
+      symbol: parsed.windows?.find((w) => w.kind === "chart")?.symbol ?? null,
+      dirty: draft.dirty ?? null,
+    };
+  }, DEFAULT_LAYOUT_ID);
+}
+
 test("이름표를 누르거나 Enter를 누르면 연동된 차트가 그 지수로 바뀌고 켜 둔 지수는 그대로다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
   await placeIndexWindowCanvas(page, scenario, 480, { link: "a" });
 
   await label(page, "kosdaq").click();
-  await pollSaved(() => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).symbol).toBe("IDX:101");
+  await expect.poll(() => draftChartSymbol(page)).toEqual({ symbol: "IDX:101", dirty: false });
   await label(page, "kospi200").focus();
   await page.keyboard.press("Enter");
-  await pollSaved(() => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).symbol).toBe("IDX:201");
+  await expect.poll(() => draftChartSymbol(page)).toEqual({ symbol: "IDX:201", dirty: false });
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await expect(win(page).locator("[data-series-line]")).toHaveCount(3);
   expect(savedIndexWindow(scenario)?.series).toBeUndefined();
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => draftChartSymbol(page)).toEqual({ symbol: "IDX:201", dirty: false });
 });
 
 test("설정에서 코스닥을 끄면 선과 이름표가 사라지고 새로고침 뒤에도 꺼져 있다", async ({ page, scenario }) => {
@@ -170,6 +189,8 @@ test("설정에서 코스닥을 끄면 선과 이름표가 사라지고 새로�
   await expect(dialog.getByRole("switch")).toHaveCount(3);
   await dialog.getByRole("switch", { name: "코스닥" }).click();
   await expect(label(page, "kosdaq")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedIndexWindow(scenario)?.series).toEqual(["kospi", "kospi200"]);
 
   await page.reload();
@@ -288,12 +309,17 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
   await expect(kospiLine).toHaveAttribute("data-series-width", "4");
   await expect(kospiLine).toHaveAttribute("stroke-width", "4");
 
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedIndexWindow(scenario)?.view?.styles?.kospi).toEqual({ color: "ind-24", width: 4 });
 
-  await dialog.getByRole("button", { name: "코스닥 색·굵기" }).click();
-  const kosdaqPanel = dialog.locator('[data-series-style-panel="kosdaq"]');
+  const nextDialog = await openSettings(page);
+  await nextDialog.getByRole("button", { name: "코스닥 색·굵기" }).click();
+  const kosdaqPanel = nextDialog.locator('[data-series-style-panel="kosdaq"]');
   await kosdaqPanel.getByRole("group", { name: "색상표" }).getByRole("button").nth(20).click();
   await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", "pal-red-soft");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedIndexWindow(scenario)?.view?.styles?.kosdaq?.color).toBe("pal-red-soft");
 
   await page.reload();

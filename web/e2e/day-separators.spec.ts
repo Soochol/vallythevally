@@ -138,6 +138,7 @@ test("분봉에서 날짜 구분선을 켜면 가격·거래량 패널의 날짜
   expect(saved(scenario).showDaySeparators).toBe(false);
 
   await expectSeparatorsOnEveryPane(page, 2);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).showDaySeparators).toBe(true);
 
   await choosePeriod(page, "일");
@@ -155,6 +156,7 @@ test("새로고침 뒤에도 날짜 구분선 스위치가 켜져 있고 구분�
   openMinute(scenario);
   await open(page);
   await setSwitch(page, true);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).showDaySeparators).toBe(true);
   await page.reload();
   await waitChartReady(page);
@@ -164,6 +166,7 @@ test("새로고침 뒤에도 날짜 구분선 스위치가 켜져 있고 구분�
   await closeChartSettings(page);
   await waitChartWidthStable(page);
   await expectSeparatorsOnEveryPane(page, 2);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).showDaySeparators).toBe(true);
 });
 
@@ -185,8 +188,8 @@ test("1024x768에서 날짜 구분선 스위치를 포함한 차트 설정 창�
   await page.setViewportSize({ width: 1024, height: 768 });
   await open(page);
   await openChartSettings(page, "축 · 눈금");
-  if (await daySwitch(page).getAttribute("aria-checked") !== "true") await daySwitch(page).click();
   await expect(daySwitch(page)).toHaveAttribute("title", "분봉에서 날짜가 바뀌는 자리에 세로선");
+  if (await daySwitch(page).getAttribute("aria-checked") !== "true") await daySwitch(page).click();
   const panelBox = (await popover(page).boundingBox())!;
   expect(panelBox.x).toBeGreaterThanOrEqual(0);
   expect(panelBox.y).toBeGreaterThanOrEqual(0);

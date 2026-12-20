@@ -432,6 +432,7 @@ test("창 더하기 메뉴에서 호가주문 창이 열리고 하나만 만들�
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
   await expect(windowHeader(page, "호가주문")).toHaveCount(1);
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => (scenario.publicMode.documents.body("layouts", DEFAULT_LAYOUT_ID) as { windows: { kind?: string }[] } | undefined)?.windows.filter((w) => w.kind === "order")).toEqual([{ id: "order", link: null, kind: "order", venue: "krx" }]);
   await add.click();
   await expect(page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ })).not.toContainText("열림");
