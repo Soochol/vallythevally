@@ -4,6 +4,8 @@ import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import type { Drawing } from "../src/api/generated/Drawing";
 import type { Layout } from "../src/api/generated/Layout";
 import type { Period } from "../src/api/generated/Period";
+import { DEFAULT_DAY_LEVELS } from "../src/chart/dayLevels";
+import type { ChartSettings } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, dragTowardPast, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
 
@@ -43,8 +45,8 @@ async function choose(group: Locator, label: string) {
 async function seed(scenario: Scenario, period: Period) {
   const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const { id, name, sync, placement, revision } = layout;
-  const chartSettings = {
-    v: 2, style: "candle", scale: "normal", visibleBars: null, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, compare: ["IDX:001"],
+  const chartSettings: ChartSettings = {
+    v: 2, style: "candle", scale: "normal", visibleBars: null, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, dayLevels: DEFAULT_DAY_LEVELS, compare: ["IDX:001"],
     indicators: [
       { id: "ma5", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 2 } },
       { id: "volume", spec: { kind: "volume", maPeriod: 5 }, panel: "volume-panel", visible: true, style: { colors: ["ind-1"], width: 1 } },
