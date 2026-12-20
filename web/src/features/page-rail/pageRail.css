@@ -27,4 +27,4 @@
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .desktop-topbar.page-topbar { display: none; } }
 
 .page-stage { position: absolute; inset: 0; z-index: 1; margin: var(--island-gap); overflow-x: hidden; overflow-y: auto; border-radius: var(--r-l); background: var(--bg); }
-@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .page-stage { position: static; grid-area: grid; margin: 0; padding: var(--size-8); } }
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .page-stage { position: static; grid-area: grid; margin: 0; padding: 0 var(--s2) var(--s2); } }
