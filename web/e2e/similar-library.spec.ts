@@ -153,6 +153,8 @@ function installLibraryMock(scenario: Scenario) {
   const tombstones = new Map<string, number>();
   let putCount = 0;
   let deleteCount = 0;
+  let heldDeleteGate: Promise<void> | null = null;
+  let releaseHeldDelete: (() => void) | null = null;
 
   scenario.on("/api/setup/similar-patterns", (req) => {
     if (req.method() === "GET") {
@@ -161,7 +163,7 @@ function installLibraryMock(scenario: Scenario) {
     return { status: 405, body: { code: "method_not_allowed", message: "method not allowed" } };
   });
 
-  scenario.on((url) => url.pathname.startsWith("/api/setup/similar-patterns/"), (req) => {
+  scenario.on((url) => url.pathname.startsWith("/api/setup/similar-patterns/"), async (req) => {
     const id = decodeURIComponent(new URL(req.url()).pathname.split("/").pop()!);
     if (req.method() === "GET") {
       const found = store.get(id);
@@ -202,14 +204,34 @@ function installLibraryMock(scenario: Scenario) {
       const existing = store.get(id);
       tombstones.set(id, Math.max((existing?.revision ?? 0) + 1, Date.now()));
       store.delete(id);
+      const gate = heldDeleteGate;
+      if (gate) {
+        heldDeleteGate = null;
+        await gate;
+      }
       return { status: 204, body: "" };
     }
     return { status: 405, body: { error: { code: "method_not_allowed", message: "method not allowed", reason: null, retryAt: null, manualActionRequired: false } } };
   });
 
+  const releaseDelete = () => {
+    const release = releaseHeldDelete;
+    releaseHeldDelete = null;
+    heldDeleteGate = null;
+    release?.();
+  };
+  scenario.onClose(releaseDelete);
+
   return {
     store,
     counts: () => ({ putCount, deleteCount }),
+    holdNextDelete: () => {
+      releaseDelete();
+      heldDeleteGate = new Promise<void>((resolve) => {
+        releaseHeldDelete = resolve;
+      });
+    },
+    releaseDelete,
   };
 }
 
@@ -280,11 +302,13 @@ test("패턴 저장·스냅숏 불러오기·오늘 시장에서 다시 찾기(N
 
   await page.getByTestId("similar-library-trigger").click();
   await page.getByRole("button", { name: "#눌림목" }).click();
+  lib.holdNextDelete();
   await page.getByTestId(`similar-lib-delete-${savedId}`).click();
   await expect.poll(() => lib.counts().deleteCount).toBe(1);
   await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toHaveCount(0);
 
   await undoLatestToast(page);
+  lib.releaseDelete();
   await expect.poll(() => lib.counts().putCount).toBe(3);
   await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toBeVisible();
 });

@@ -37,6 +37,81 @@ const DELETE_UNDO_MS = 5000;
 
 export type PatternStorageSource = "account" | "local";
 
+type DeleteOutcome =
+  | { readonly kind: "deleted"; readonly deletedAtMs: number }
+  | { readonly kind: "failed"; readonly message: string };
+
+type UndoPhase = "armed" | "undone" | "cancelled";
+
+interface DeleteUndoHandle {
+  isUndone(): boolean;
+  cancel(): void;
+}
+
+function armDeleteUndoToast(patternName: string, onUndo: () => void): DeleteUndoHandle {
+  const state: { phase: UndoPhase } = { phase: "armed" };
+  const timer = setTimeout(() => {
+    if (state.phase === "armed") {
+      state.phase = "cancelled";
+    }
+  }, DELETE_UNDO_MS);
+
+  const undo: ToastUndo = {
+    available: () => state.phase === "armed",
+    run: () => {
+      if (state.phase !== "armed") return;
+      state.phase = "undone";
+      clearTimeout(timer);
+      onUndo();
+    },
+  };
+
+  useSelectionStore.getState().showToast(`‘${patternName}’ 삭제했어요`, { undo });
+  const toastId = useSelectionStore.getState().toast?.id;
+
+  return {
+    isUndone: () => state.phase === "undone",
+    cancel: () => {
+      if (state.phase === "armed") {
+        state.phase = "cancelled";
+        clearTimeout(timer);
+      }
+      if (toastId !== undefined) {
+        useSelectionStore.getState().clearToast(toastId);
+      }
+    },
+  };
+}
+
+async function restoreAccountPattern(captured: SimilarPattern, deletedAtMs: number): Promise<SimilarPattern> {
+  const makeRestoreInput = (rev: number): SimilarPatternInput => ({
+    id: captured.id,
+    name: captured.name,
+    memo: captured.memo,
+    tags: captured.tags,
+    ref: captured.ref,
+    filters: captured.filters,
+    bookmarks: captured.bookmarks,
+    snapshot: captured.snapshot,
+    savedLastDay: captured.savedLastDay,
+    revision: rev,
+  });
+  const initialRev = Math.max(nextPatternRevision(captured.revision), deletedAtMs + 1000);
+  try {
+    return await saveSimilarPattern(makeRestoreInput(initialRev));
+  } catch (err) {
+    if (err instanceof ApiRequestError && err.code === "stale_revision") {
+      const serverRev = parseStaleRevisionFromMessage(err.message);
+      const retryRev = Math.max(
+        initialRev + 1000,
+        serverRev !== null ? serverRev + 1 : nextPatternRevision(initialRev),
+      );
+      return await saveSimilarPattern(makeRestoreInput(retryRev));
+    }
+    throw err;
+  }
+}
+
 export interface LibraryPatternEntry {
   readonly id: string;
   readonly source: PatternStorageSource;
@@ -487,98 +562,79 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
         const nextDocs = readLocalPatterns().filter((doc) => doc.id !== id);
         writeLocalPatterns(nextDocs);
         set({ localItems: localToEntries(nextDocs) });
-      } else {
-        libraryMutationSeq += 1;
-        set((s) => ({ accountItems: s.accountItems.filter((item) => item.id !== id) }));
-        try {
-          await deleteSimilarPattern(id);
-        } catch (err) {
+        useSimilarStore.getState().detachDeletedLibraryPattern(id);
+
+        if (backup) {
+          const captured = backup;
+          armDeleteUndoToast(entry.summary.name, () => {
+            try {
+              const restoredDocs = [captured, ...readLocalPatterns().filter((d) => d.id !== captured.id)];
+              writeLocalPatterns(restoredDocs);
+              set({ localItems: localToEntries(restoredDocs) });
+            } catch {
+              useSelectionStore.getState().showToast("패턴을 되돌리지 못했습니다", { tone: "error" });
+            }
+          });
+        } else {
+          useSelectionStore.getState().showToast(`‘${entry.summary.name}’ 삭제했어요`);
+        }
+
+        return true;
+      }
+
+      libraryMutationSeq += 1;
+      set((s) => ({ accountItems: s.accountItems.filter((item) => item.id !== id) }));
+
+      const deleteOutcome: Promise<DeleteOutcome> = deleteSimilarPattern(id).then(
+        (): DeleteOutcome => ({ kind: "deleted", deletedAtMs: Date.now() }),
+        (err: unknown): DeleteOutcome => {
           libraryMutationSeq += 1;
           set((s) => ({
             accountItems: [entry, ...s.accountItems.filter((item) => item.id !== id)],
           }));
-          const msg = err instanceof Error ? err.message : "패턴을 삭제하지 못했습니다";
-          useSelectionStore.getState().showToast(msg, { tone: "error" });
-          return false;
+          const message = err instanceof Error ? err.message : "패턴을 삭제하지 못했습니다";
+          return { kind: "failed", message };
+        },
+      );
+
+      const undoHandle = backup
+        ? armDeleteUndoToast(entry.summary.name, () => {
+            const captured = backup;
+            const restoreAfterDelete = async () => {
+              const outcome = await deleteOutcome;
+              if (outcome.kind === "failed") return;
+              const saved = await restoreAccountPattern(captured, outcome.deletedAtMs);
+              libraryMutationSeq += 1;
+              const restoredEntry: LibraryPatternEntry = {
+                id: saved.id,
+                source: "account",
+                summary: similarPatternToSummary(saved),
+                full: saved,
+              };
+              set((s) => ({
+                accountItems: [restoredEntry, ...s.accountItems.filter((item) => item.id !== saved.id)],
+              }));
+            };
+            void restoreAfterDelete().catch(() => {
+              useSimilarStore.getState().detachDeletedLibraryPattern(id);
+              useSelectionStore.getState().showToast("패턴을 되돌리지 못했습니다", { tone: "error" });
+            });
+          })
+        : null;
+
+      const outcome = await deleteOutcome;
+      if (outcome.kind === "failed") {
+        undoHandle?.cancel();
+        if (!undoHandle?.isUndone()) {
+          useSelectionStore.getState().showToast(outcome.message, { tone: "error" });
         }
+        return false;
       }
 
-      const deletedAtMs = Date.now();
-      useSimilarStore.getState().detachDeletedLibraryPattern(id);
-
-      if (backup) {
-        const captured = backup;
-        let restored = false;
-        let expired = false;
-        const timer = setTimeout(() => {
-          expired = true;
-        }, DELETE_UNDO_MS);
-
-        const undo: ToastUndo = {
-          available: () => !restored && !expired,
-          run: () => {
-            if (restored || expired) return;
-            restored = true;
-            clearTimeout(timer);
-            if (source === "local") {
-              try {
-                const nextDocs = [captured, ...readLocalPatterns().filter((d) => d.id !== captured.id)];
-                writeLocalPatterns(nextDocs);
-                set({ localItems: localToEntries(nextDocs) });
-              } catch {
-                useSelectionStore.getState().showToast("패턴을 되돌리지 못했습니다", { tone: "error" });
-              }
-              return;
-            }
-            const makeRestoreInput = (rev: number): SimilarPatternInput => ({
-              id: captured.id,
-              name: captured.name,
-              memo: captured.memo,
-              tags: captured.tags,
-              ref: captured.ref,
-              filters: captured.filters,
-              bookmarks: captured.bookmarks,
-              snapshot: captured.snapshot,
-              savedLastDay: captured.savedLastDay,
-              revision: rev,
-            });
-            const initialRev = Math.max(nextPatternRevision(captured.revision), deletedAtMs + 1000);
-            const runRestore = async () => {
-              try {
-                return await saveSimilarPattern(makeRestoreInput(initialRev));
-              } catch (err) {
-                if (err instanceof ApiRequestError && err.code === "stale_revision") {
-                  const serverRev = parseStaleRevisionFromMessage(err.message);
-                  const retryRev = Math.max(
-                    initialRev + 1000,
-                    serverRev !== null ? serverRev + 1 : nextPatternRevision(initialRev),
-                  );
-                  return await saveSimilarPattern(makeRestoreInput(retryRev));
-                }
-                throw err;
-              }
-            };
-            void runRestore()
-              .then((saved) => {
-                libraryMutationSeq += 1;
-                const restoredEntry: LibraryPatternEntry = {
-                  id: saved.id,
-                  source: "account",
-                  summary: similarPatternToSummary(saved),
-                  full: saved,
-                };
-                set((s) => ({
-                  accountItems: [restoredEntry, ...s.accountItems.filter((item) => item.id !== saved.id)],
-                }));
-              })
-              .catch(() => {
-                useSelectionStore.getState().showToast("패턴을 되돌리지 못했습니다", { tone: "error" });
-              });
-          },
-        };
-
-        useSelectionStore.getState().showToast(`‘${entry.summary.name}’ 삭제했어요`, { undo });
-      } else {
+      if (!undoHandle?.isUndone()) {
+        useSimilarStore.getState().detachDeletedLibraryPattern(id);
+      }
+      if (!undoHandle) {
         useSelectionStore.getState().showToast(`‘${entry.summary.name}’ 삭제했어요`);
       }
 
