@@ -13,7 +13,6 @@ import { isStatusExclude, type ScreenDraft } from "../screen-dialog/screenForm";
 export const PAST_STATUS_EXCLUDE_NOTE = "오늘 지정 상태라 지난 날짜에는 적용하지 않습니다";
 export const PAST_RANK_REASON = "순위 조건은 지난 날짜에는 실행할 수 없습니다";
 export const PAST_QUOTE_REASON = "호가 조건은 지난 날짜에는 실행할 수 없습니다";
-export const PAST_WEEKLY_MONTHLY_REASON = "주봉·월봉 조건은 지난 날짜에는 실행할 수 없습니다";
 export const PAST_MINUTE_REASON = "분봉 조건은 지난 날짜에는 실행할 수 없습니다";
 export const PAST_MARKET_CAP_NOTE = "그날 종가 × 지금 상장주식수 근사";
 export const PAST_DEDUPE_NOTE = "같은 종목은 처음 든 날만";
@@ -32,19 +31,13 @@ export interface PastEligibility {
   readonly conditionReasons: ReadonlyMap<number, string>;
 }
 
-function periodBlockReason(period: ScreenPeriod): string | null {
-  if (period === "W" || period === "M") return PAST_WEEKLY_MONTHLY_REASON;
-  if (isMinutePeriod(period)) return PAST_MINUTE_REASON;
-  return null;
-}
-
 function checkConditionReason(
   kind: Screen["conditions"][number]["kind"],
   period: ScreenPeriod | null,
 ): string | null {
   if (kind === "rank") return PAST_RANK_REASON;
   if (kind === "quote_wall" || kind === "quote_totals") return PAST_QUOTE_REASON;
-  if (period !== null) return periodBlockReason(period);
+  if (period !== null) return isMinutePeriod(period) ? PAST_MINUTE_REASON : null;
   return null;
 }
 

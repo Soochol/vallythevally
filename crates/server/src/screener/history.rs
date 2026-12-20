@@ -1,21 +1,23 @@
+#[path = "history_eval.rs"]
+mod eval;
+
 use std::cmp::Ordering;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering as AtomicOrdering};
 use std::time::{Duration, Instant};
 
 use domain::KstDate;
-use indicators::{Folded, Memory};
 
-use super::engine::change_rate;
-use super::exact::Exact;
-use super::line::{Cell, Kind, Line, PivotBreakoutState, extreme_field, near, stored_exponent, within};
-use super::memory::fold::{build_bar_input, max_positive_shift};
-use super::memory::{Edition, PeriodBars, StoredStock};
+use self::eval::{EvalTarget, PeriodScratch, PeriodSeries};
+use super::engine::{Cells, change_rate};
+use super::line::{Cell, Kind, Line};
+use super::memory::fold::PreviewBuf;
+use super::memory::{Edition, StoredStock};
 use super::period::CalendarPeriod;
 use super::rules::{Invalid, RunnableScreen};
 use super::store::{MicroSums, StoreError, exclusion_mask, price_of};
 use crate::api::{
-    self, BarField, Condition, ExcludeKind, Extreme, Screen, ScreenPeriod, ScreenerHistoryExcluded, ScreenerHistoryRefusal,
+    self, BarField, Condition, ExcludeKind, Screen, ScreenPeriod, ScreenerHistoryExcluded, ScreenerHistoryRefusal,
     ScreenerHistoryRefusalTarget, ScreenerHistoryResult, ScreenerHistoryRow, ScreenerHistorySort, SymbolCode,
 };
 use crate::compute_gate::Stop;
@@ -32,7 +34,6 @@ const WORK_CHUNK_STOCKS: usize = 32;
 
 const RANK_REASON: &str = "순위 조건은 지난 날짜에는 실행할 수 없습니다";
 const QUOTE_REASON: &str = "호가 조건은 지난 날짜에는 실행할 수 없습니다";
-const HIGHER_PERIOD_REASON: &str = "주봉·월봉 조건은 지난 날짜에는 실행할 수 없습니다";
 const MINUTE_PERIOD_REASON: &str = "분봉 조건은 지난 날짜에는 실행할 수 없습니다";
 
 #[derive(Debug)]
@@ -108,20 +109,6 @@ fn partition_excludes(excludes: &[ExcludeKind]) -> (Vec<ExcludeKind>, Vec<Exclud
     (applied, skipped)
 }
 
-fn period_refusal(period: ScreenPeriod) -> Option<&'static str> {
-    match period {
-        ScreenPeriod::Day => None,
-        ScreenPeriod::Week | ScreenPeriod::Month => Some(HIGHER_PERIOD_REASON),
-        ScreenPeriod::M1
-        | ScreenPeriod::M3
-        | ScreenPeriod::M5
-        | ScreenPeriod::M10
-        | ScreenPeriod::M15
-        | ScreenPeriod::M30
-        | ScreenPeriod::M60 => Some(MINUTE_PERIOD_REASON),
-    }
-}
-
 fn condition_refusal(condition: &Condition) -> Option<&'static str> {
     match *condition {
         Condition::Rank { .. } => Some(RANK_REASON),
@@ -141,7 +128,7 @@ fn condition_refusal(condition: &Condition) -> Option<&'static str> {
         | Condition::Macd { period, .. }
         | Condition::Stochastic { period, .. }
         | Condition::Bollinger { period, .. }
-        | Condition::Ichimoku { period, .. } => period_refusal(period),
+        | Condition::Ichimoku { period, .. } => super::period::is_minute(period).then_some(MINUTE_PERIOD_REASON),
         Condition::MarketCap { .. }
         | Condition::ProgramNetBuy { .. }
         | Condition::WhaleNetBuy { .. }
@@ -177,22 +164,10 @@ fn merge_standing(current: Standing, next: Standing) -> Standing {
     }
 }
 
-fn stock_start_cell(stock: &StoredStock, cal: &[KstDate]) -> Option<Cell> {
-    let listed = stock.listed_on.and_then(|d| {
-        cal.first().filter(|&&first| first <= d).map(|_| cal.partition_point(|&c| c < d) as Cell)
-    });
-    if stock.complete {
-        let first_stored = stock.first_day.map(|d| cal.partition_point(|&c| c < d) as Cell);
-        listed.max(first_stored)
-    } else {
-        listed
-    }
-}
-
 fn standing_at_bar(
     line: &Line,
     stock: &StoredStock,
-    cal: &[KstDate],
+    cal: &Cells,
     start: Option<Cell>,
     cells: &[u32],
     bar_idx: usize,
@@ -214,9 +189,21 @@ fn standing_at_bar(
     let Some(first_idx) = (total_len as u64).checked_sub(needed) else {
         return Standing::HistoryShort;
     };
-    let first_cell = cells[first_idx as usize] as usize;
-    let covered = stock.first_day.is_some_and(|stored| stored <= cal[first_cell]);
+    let first_cell = Cell::from(cells[first_idx as usize]);
+    let covered = stock
+        .first_day
+        .zip(cal.first_observation_day(first_cell))
+        .is_some_and(|(stored, needed_day)| stored <= needed_day);
     if covered { Standing::Judged } else { Standing::HistoryShort }
+}
+
+fn period_rank(period: ScreenPeriod) -> u8 {
+    match period {
+        ScreenPeriod::Day => 0,
+        ScreenPeriod::Week => 1,
+        ScreenPeriod::Month => 2,
+        _ => 3,
+    }
 }
 
 fn line_cost(line: &Line) -> u8 {
@@ -242,16 +229,47 @@ fn micro_u64(value: f64) -> u64 {
     if value.is_finite() { value.round().max(0.0) as u64 } else { 0 }
 }
 
-fn eligible_bounds(eligible: &[bool], check_start: usize) -> Option<(usize, usize)> {
-    let first = eligible.iter().position(|&b| b)?;
-    let last = eligible.iter().rposition(|&b| b)?;
-    Some((check_start + first, check_start + last))
+#[derive(Clone, Copy)]
+enum HigherPeriod {
+    Week = 0,
+    Month = 1,
+}
+
+impl HigherPeriod {
+    const ALL: [HigherPeriod; 2] = [HigherPeriod::Week, HigherPeriod::Month];
+
+    fn of(period: ScreenPeriod) -> Option<HigherPeriod> {
+        match period {
+            ScreenPeriod::Week => Some(HigherPeriod::Week),
+            ScreenPeriod::Month => Some(HigherPeriod::Month),
+            _ => None,
+        }
+    }
+
+    fn calendar(self) -> CalendarPeriod {
+        match self {
+            HigherPeriod::Week => CalendarPeriod::Week,
+            HigherPeriod::Month => CalendarPeriod::Month,
+        }
+    }
+
+    fn index(self) -> usize {
+        self as usize
+    }
+}
+
+struct HigherSlot<'a> {
+    cal: &'a Cells,
+    series: PeriodSeries<'a>,
+    start: Option<Cell>,
 }
 
 #[derive(Default)]
 struct WorkerScratch {
     eligible: Vec<bool>,
     window: VecDeque<(usize, u128)>,
+    higher: [PeriodScratch; 2],
+    preview_buf: PreviewBuf,
 }
 
 #[derive(Default)]
@@ -261,225 +279,6 @@ struct WorkerOutput {
     no_data: u32,
     listed_too_short: u32,
     history_short: u32,
-}
-
-struct RecentWindow<'a> {
-    eligible: &'a mut [bool],
-    check_start: usize,
-    first_elig: usize,
-    recent_bars: usize,
-    last_hit: Option<usize>,
-}
-
-impl<'a> RecentWindow<'a> {
-    fn new(eligible: &'a mut [bool], check_start: usize, first_elig: usize, recent_bars: usize) -> Self {
-        Self { eligible, check_start, first_elig, recent_bars, last_hit: None }
-    }
-
-    #[inline]
-    fn step(&mut self, bar_idx: usize, hit: bool) {
-        if hit {
-            self.last_hit = Some(bar_idx);
-        }
-        if bar_idx >= self.first_elig {
-            self.eligible[bar_idx - self.check_start] &=
-                self.last_hit.is_some_and(|h| bar_idx - h < self.recent_bars);
-        }
-    }
-}
-
-fn apply_line(
-    line: &Line,
-    bars: &PeriodBars,
-    range: std::ops::Range<usize>,
-    cells: &[u32],
-    check_start: usize,
-    eligible: &mut [bool],
-    window: &mut VecDeque<(usize, u128)>,
-) -> bool {
-    let Some((first_elig, last_elig)) = eligible_bounds(eligible, check_start) else {
-        return false;
-    };
-    let end = last_elig + 1;
-    let recent_bars = usize::try_from(u64::from(line.recent_bars)).unwrap_or(usize::MAX);
-    let hit_start = first_elig.saturating_sub(recent_bars - 1);
-
-    match line.kind {
-        Kind::ValueRange { field, min, max } => {
-            let col = bars.column(field);
-            let exp = stored_exponent(ScreenPeriod::Day, field);
-            let mut recent = RecentWindow::new(eligible, check_start, first_elig, recent_bars);
-            for i in hit_start..end {
-                let hit = within(Exact::new(false, col.at(range.start + i), exp), min, max, 1);
-                recent.step(i, hit);
-            }
-        }
-        Kind::Change { back, min_pct, max_pct } => {
-            let col = bars.column(BarField::Close);
-            let back = back as usize;
-            let scan_start = hit_start.max(back);
-            for i in first_elig..scan_start.min(end) {
-                eligible[i - check_start] = false;
-            }
-            let mut recent = RecentWindow::new(eligible, check_start, first_elig, recent_bars);
-            for i in scan_start..end {
-                let (from, to) = (col.at(range.start + i - back), col.at(range.start + i));
-                let hit = within(Exact::new(to < from, to.abs_diff(from) * 100, 0), min_pct, max_pct, from);
-                recent.step(i, hit);
-            }
-        }
-        Kind::VolumePercent { min_pct } => {
-            let col = bars.column(BarField::Volume);
-            let scan_start = hit_start.max(1);
-            for i in first_elig..scan_start.min(end) {
-                eligible[i - check_start] = false;
-            }
-            let mut recent = RecentWindow::new(eligible, check_start, first_elig, recent_bars);
-            for i in scan_start..end {
-                let prev = col.at(range.start + i - 1);
-                let hit = prev > 0 && Exact::new(false, col.at(range.start + i), 2) >= min_pct.times(prev);
-                recent.step(i, hit);
-            }
-        }
-        Kind::Surge { field, n, times } => {
-            let col = bars.column(field);
-            let n = n as usize;
-            let first = hit_start.max(n);
-            for i in first_elig..first.min(end) {
-                eligible[i - check_start] = false;
-            }
-            if first < end {
-                let mut before: u128 = (first - n..first).map(|j| col.at(range.start + j)).sum();
-                let mut recent = RecentWindow::new(eligible, check_start, first_elig, recent_bars);
-                for i in first..end {
-                    if i > first {
-                        before = before + col.at(range.start + i - 1) - col.at(range.start + i - 1 - n);
-                    }
-                    let val = col.at(range.start + i);
-                    let hit = val > 0 && Exact::new(false, val * n as u128, 0) >= times.times(before);
-                    recent.step(i, hit);
-                }
-            }
-        }
-        Kind::NewExtreme { extreme, field, n } => {
-            let col = bars.column(field);
-            let n = n as usize;
-            let scan_start = hit_start.saturating_sub(n - 1);
-            let outlasts = |older: u128, newer: u128| match extreme {
-                Extreme::High => older > newer,
-                Extreme::Low => older < newer,
-            };
-            window.clear();
-            let mut recent = RecentWindow::new(eligible, check_start, first_elig, recent_bars);
-            for i in scan_start..end {
-                let val = col.at(range.start + i);
-                while window.back().is_some_and(|&(_, prev)| !outlasts(prev, val)) {
-                    window.pop_back();
-                }
-                window.push_back((i, val));
-                while window.front().is_some_and(|&(j, _)| i - j >= n) {
-                    window.pop_front();
-                }
-                let hit = i >= hit_start && i + 1 >= n && val == window[0].1;
-                recent.step(i, hit);
-            }
-        }
-        Kind::NearExtreme { extreme, n, within_pct } => {
-            let ext_col = bars.column(extreme_field(extreme));
-            let close_col = bars.column(BarField::Close);
-            let n = n as usize;
-            let scan_start = hit_start.saturating_sub(n - 1);
-            let outlasts = |older: u128, newer: u128| match extreme {
-                Extreme::High => older > newer,
-                Extreme::Low => older < newer,
-            };
-            window.clear();
-            let mut recent = RecentWindow::new(eligible, check_start, first_elig, recent_bars);
-            for i in scan_start..end {
-                let val = ext_col.at(range.start + i);
-                while window.back().is_some_and(|&(_, prev)| !outlasts(prev, val)) {
-                    window.pop_back();
-                }
-                window.push_back((i, val));
-                while window.front().is_some_and(|&(j, _)| i - j >= n) {
-                    window.pop_front();
-                }
-                let hit = i >= hit_start && i + 1 >= n && near(extreme, close_col.at(range.start + i), window[0].1, within_pct);
-                recent.step(i, hit);
-            }
-        }
-        Kind::VolumePivotBreakout(options) => {
-            let volume_col = bars.column(BarField::Volume);
-            let high_col = bars.column(BarField::High);
-            let close_col = bars.column(BarField::Close);
-            let n = options.n as usize;
-            window.clear();
-            let mut state = PivotBreakoutState::default();
-            let mut recent = RecentWindow::new(eligible, check_start, first_elig, recent_bars);
-            for i in 0..end {
-                let vol = volume_col.at(range.start + i);
-                while window.back().is_some_and(|&(_, prev)| prev <= vol) {
-                    window.pop_back();
-                }
-                window.push_back((i, vol));
-                while window.front().is_some_and(|&(j, _)| i - j >= n) {
-                    window.pop_front();
-                }
-                let is_new_vol_high = i + 1 >= n && window[0].0 == i;
-                let high = high_col.at(range.start + i);
-                let close = close_col.at(range.start + i);
-                let hit = state.step(&options, i, high, close, is_new_vol_high);
-                recent.step(i, hit);
-            }
-        }
-        Kind::Indicator(ref ind) => {
-            let specs = ind.specs();
-            let reads_before = ind.reads_the_bar_before();
-            let checked_before = ind.bars_checked_before();
-            let mask = ind.input_mask();
-            let first_read = hit_start.saturating_sub(checked_before);
-            let mut froms = Vec::with_capacity(specs.len());
-            let mut folded = Vec::with_capacity(specs.len());
-            let mut min_from = end;
-            for spec in specs {
-                let from = match spec.memory() {
-                    Memory::EveryBar => 0,
-                    Memory::LastBars(b) => first_read.saturating_sub(b - 1),
-                };
-                froms.push(from);
-                min_from = min_from.min(from);
-                let keep = max_positive_shift(spec) + usize::from(reads_before) + 1;
-                folded.push(Folded::new(spec, keep));
-            }
-            let mut recent = RecentWindow::new(eligible, check_start, first_elig, recent_bars);
-            let mut ok = true;
-            for (i, &cell) in cells.iter().enumerate().take(end).skip(min_from) {
-                let abs = range.start + i;
-                let bar = build_bar_input(Cell::from(cell), mask, |field| bars.column(field).at(abs));
-                for (k, f) in folded.iter_mut().enumerate() {
-                    if i >= froms[k] && f.push_confirmed_values(&bar).is_err() {
-                        ok = false;
-                        break;
-                    }
-                }
-                if !ok {
-                    break;
-                }
-                let hit = i >= hit_start && ind.eval_confirmed(&folded, bars, abs, i > 0);
-                recent.step(i, hit);
-            }
-            if !ok {
-                eligible.fill(false);
-                return false;
-            }
-        }
-        Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } => {
-            eligible.fill(false);
-            return false;
-        }
-    }
-
-    eligible.iter().any(|&b| b)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -510,7 +309,39 @@ fn eval_stock(
     scratch.eligible.clear();
     scratch.eligible.resize(check_len, false);
 
-    let start = stock_start_cell(stock, cal);
+    let mut need_higher = [false; 2];
+    for &line in ordered_lines {
+        if let Some(hp) = HigherPeriod::of(line.period) {
+            need_higher[hp.index()] = true;
+        }
+    }
+    let day_cal = edition.base_cells(CalendarPeriod::Day);
+    let higher_slots: [Option<HigherSlot<'_>>; 2] = std::array::from_fn(|idx| {
+        if !need_higher[idx] {
+            return None;
+        }
+        let cal_period = HigherPeriod::ALL[idx].calendar();
+        let period_cal = edition.base_cells(cal_period);
+        let period_bars = edition.bars(cal_period);
+        let period_range = period_bars.range(stock_idx);
+        let period_cells = period_bars.cells(period_range.clone());
+        scratch.higher[idx].active_ready = false;
+        eval::fill_period_indices(
+            cells,
+            check_start,
+            hi_idx,
+            period_cal,
+            period_cells,
+            &mut scratch.higher[idx].indices,
+        );
+        Some(HigherSlot {
+            cal: period_cal,
+            series: PeriodSeries { bars: period_bars, range: period_range, cells: period_cells },
+            start: period_cal.start_of_stored(stock),
+        })
+    });
+
+    let day_start = day_cal.start_of_stored(stock);
     let mut any_eligible = false;
     for i in check_start..hi_idx {
         let day = cal[cells[i] as usize];
@@ -523,16 +354,26 @@ fn eval_stock(
         if stock.delisted_on.is_some_and(|d| d <= day) {
             continue;
         }
+        let off = i - check_start;
         let mut st = Standing::Judged;
         for &line in ordered_lines {
-            st = merge_standing(st, standing_at_bar(line, stock, cal, start, cells, i));
+            let line_st = if line.period == ScreenPeriod::Day {
+                standing_at_bar(line, stock, day_cal, day_start, cells, i)
+            } else if let Some(hp) = HigherPeriod::of(line.period) {
+                let idx = hp.index();
+                let slot = higher_slots[idx].as_ref().unwrap();
+                standing_at_bar(line, stock, slot.cal, slot.start, slot.series.cells, scratch.higher[idx].indices[off] as usize)
+            } else {
+                Standing::HistoryShort
+            };
+            st = merge_standing(st, line_st);
             if st == Standing::ListedTooShort {
                 break;
             }
         }
         match st {
             Standing::Judged => {
-                scratch.eligible[i - check_start] = true;
+                scratch.eligible[off] = true;
                 any_eligible = true;
             }
             Standing::ListedTooShort => {
@@ -648,8 +489,38 @@ fn eval_stock(
         }
     }
 
+    let day_series = PeriodSeries { bars, range: range.clone(), cells };
     for &line in ordered_lines {
-        if !apply_line(line, bars, range.clone(), cells, check_start, &mut scratch.eligible, &mut scratch.window) {
+        let alive = if line.period == ScreenPeriod::Day {
+            eval::apply_line(
+                line,
+                &day_series,
+                EvalTarget::Daily { check_start },
+                &mut scratch.eligible,
+                &mut scratch.window,
+                &mut scratch.preview_buf,
+            )
+        } else if let Some(hp) = HigherPeriod::of(line.period) {
+            let idx = hp.index();
+            let slot = higher_slots[idx].as_ref().unwrap();
+            let period_scratch = &mut scratch.higher[idx];
+            if !period_scratch.active_ready {
+                eval::build_active_bars(bars, range.clone(), cells, slot.cal, check_start, hi_idx, period_scratch);
+                period_scratch.active_ready = true;
+            }
+            eval::apply_line(
+                line,
+                &slot.series,
+                EvalTarget::Higher { indices: &period_scratch.indices, active: &period_scratch.active },
+                &mut scratch.eligible,
+                &mut scratch.window,
+                &mut scratch.preview_buf,
+            )
+        } else {
+            scratch.eligible.fill(false);
+            false
+        };
+        if !alive {
             return Ok(());
         }
     }
@@ -756,7 +627,7 @@ pub(crate) fn run_history(
         .collect();
 
     let mut ordered_lines: Vec<&Line> = screen.lines.iter().collect();
-    ordered_lines.sort_by_key(|line| line_cost(line));
+    ordered_lines.sort_by_key(|line| (line_cost(line), period_rank(line.period)));
 
     let threads = if candidates.len() < PARALLEL_MIN_STOCKS {
         1

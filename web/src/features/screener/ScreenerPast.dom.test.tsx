@@ -37,6 +37,18 @@ const DAILY_SCREEN: Screen = {
   conditions: [{ kind: "volume_pivot_breakout", period: "D", recentBars: 3, n: 4 }],
 };
 
+const WEEKLY_MONTHLY_SCREEN: Screen = {
+  id: "weekly-monthly",
+  name: "주봉·월봉·일봉 혼합",
+  markets: [],
+  exclude: ["etf"],
+  conditions: [
+    { kind: "new_high", period: "W", recentBars: 1, field: "high", n: 52 },
+    { kind: "new_high", period: "M", recentBars: 1, field: "high", n: 12 },
+    { kind: "volume_pivot_breakout", period: "D", recentBars: 3, n: 4 },
+  ],
+};
+
 const BLOCKED_SCREEN: Screen = {
   id: "blocked",
   name: "막히는 조건",
@@ -44,7 +56,7 @@ const BLOCKED_SCREEN: Screen = {
   exclude: ["managed"],
   conditions: [
     { kind: "rank", by: "traded_value", within: 50 },
-    { kind: "new_high", period: "W", recentBars: 1, field: "high", n: 52 },
+    { kind: "new_high", period: "10m", recentBars: 1, field: "high", n: 20 },
     { kind: "market_cap", min: 300_000_000_000, max: null },
   ],
 };
@@ -246,7 +258,7 @@ test("AC #9: 과거 실행 불가 조건은 편집기와 결과 띠에 이유를
   const alertBand = await screen.findByRole("alert", { name: "과거 실행 불가" });
   expect(alertBand.textContent).not.toContain("오늘 지정 상태라");
   expect(alertBand.textContent).toContain("순위 조건은 지난 날짜에는 실행할 수 없습니다");
-  expect(alertBand.textContent).toContain("주봉·월봉 조건은 지난 날짜에는 실행할 수 없습니다");
+  expect(alertBand.textContent).toContain("분봉 조건은 지난 날짜에는 실행할 수 없습니다");
 
   const searchBtn = screen.getByRole("button", { name: "검색" }) as HTMLButtonElement;
   expect(searchBtn.disabled).toBe(true);
@@ -318,6 +330,27 @@ test("skippedExcludes가 비어 있으면 과거 결과 위에 미적용 안내�
 
   const pastResults = screen.getByRole("region", { name: "과거 결과" });
   expect(pastResults.querySelector("[data-past-skipped-note]")).toBeNull();
+});
+
+test("과거 모드에서 주봉·월봉·일봉 혼합 조건식은 차단 없이 검색되고 편집기 행에도 불가 배지가 없다", async () => {
+  const env = setupServer([WEEKLY_MONTHLY_SCREEN]);
+  renderWindowedPanel();
+
+  await screen.findByText("주봉·월봉·일봉 혼합");
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+
+  expect(screen.queryByRole("alert", { name: "과거 실행 불가" })).toBeNull();
+  const searchBtn = screen.getByRole("button", { name: "검색" }) as HTMLButtonElement;
+  expect(searchBtn.disabled).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "조건 3개 편집" }));
+  const editorDialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+  expect(editorDialog.querySelectorAll("[data-past-block]")).toHaveLength(0);
+  expect(within(editorDialog).queryByText("과거 실행 불가")).toBeNull();
+
+  fireEvent.click(searchBtn);
+  await waitFor(() => expect(env.historyReqs).toHaveLength(1));
+  expect(env.historyReqs[0]?.screen.conditions).toEqual(WEEKLY_MONTHLY_SCREEN.conditions);
 });
 
 test("AC #10 & #14: 누르면 매칭일로 이동 토글은 과거 모드에서만 보이고, 같은 종목의 다른 날짜는 클릭한 행만 선택된다", async () => {

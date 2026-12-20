@@ -66,11 +66,24 @@ impl ActiveBar {
         }
     }
 
+    pub(crate) fn joined_stored(&self, bars: &PeriodBars, idx: usize) -> ActiveBar {
+        ActiveBar {
+            values: [
+                self.values[BarField::Open as usize],
+                self.values[BarField::High as usize].max(bars.column(BarField::High).at(idx)),
+                self.values[BarField::Low as usize].min(bars.column(BarField::Low).at(idx)),
+                bars.column(BarField::Close).at(idx),
+                self.values[BarField::Volume as usize] + bars.column(BarField::Volume).at(idx),
+                self.values[BarField::TradedValue as usize] + bars.column(BarField::TradedValue).at(idx),
+            ],
+        }
+    }
+
     pub(crate) fn field(&self, field: BarField) -> u128 {
         self.values[field as usize]
     }
 
-    fn to_bar_input(self, t: Cell, mask: u8) -> BarInput {
+    pub(crate) fn to_bar_input(self, t: Cell, mask: u8) -> BarInput {
         build_bar_input(t, mask, |field| self.field(field))
     }
 }
