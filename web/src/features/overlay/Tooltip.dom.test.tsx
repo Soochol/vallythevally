@@ -249,3 +249,128 @@ test("removing title from hovered inner child falls back to outer titled ancesto
   expect(inner.hasAttribute("title")).toBe(false);
   expect(outer.getAttribute("title")).toBe("바깥 설명");
 });
+
+async function expectSuppressionReleased(el: HTMLElement, restoredTitle: string, nextTitle: string) {
+  expect(el.getAttribute("title")).toBe(restoredTitle);
+  expect(el.hasAttribute("aria-description")).toBe(false);
+  act(() => {
+    el.setAttribute("title", nextTitle);
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(el.getAttribute("title")).toBe(nextTitle);
+  expect(el.hasAttribute("aria-description")).toBe(false);
+}
+
+test("unmounting hovered titled element then moving pointer to untitled element releases suppression", async () => {
+  const { rerender } = render(
+    <>
+      <TooltipHost />
+      <button type="button" title="저장하기">저장</button>
+      <div data-testid="plain">빈 영역</div>
+    </>,
+  );
+
+  const btn = screen.getByRole("button", { name: "저장" });
+  const plain = screen.getByTestId("plain");
+
+  fireEvent.pointerOver(btn);
+  expect(btn.hasAttribute("title")).toBe(false);
+  expect(btn.getAttribute("aria-description")).toBe("저장하기");
+
+  rerender(
+    <>
+      <TooltipHost />
+      {null}
+      <div data-testid="plain">빈 영역</div>
+    </>,
+  );
+
+  expect(btn.isConnected).toBe(false);
+  expect(plain.isConnected).toBe(true);
+  fireEvent.pointerOver(plain);
+  await expectSuppressionReleased(btn, "저장하기", "이후 설명");
+});
+
+test("moving pointer to untitled element without pointerout releases prior suppression", async () => {
+  render(
+    <>
+      <TooltipHost />
+      <button type="button" title="첫 번째 동작">A</button>
+      <div data-testid="plain">빈 영역</div>
+    </>,
+  );
+
+  const btn = screen.getByRole("button", { name: "A" });
+  const plain = screen.getByTestId("plain");
+
+  fireEvent.pointerOver(btn);
+  expect(btn.hasAttribute("title")).toBe(false);
+  expect(btn.getAttribute("aria-description")).toBe("첫 번째 동작");
+
+  fireEvent.pointerOver(plain);
+  await expectSuppressionReleased(btn, "첫 번째 동작", "바뀐 동작");
+});
+
+test("moving pointer into inner empty-title child keeps outer suppression active while outside empty-title releases it", () => {
+  render(
+    <>
+      <TooltipHost />
+      <div data-testid="outer" title="바깥 설명">
+        <span data-testid="empty-child" title="">안쪽</span>
+      </div>
+      <span data-testid="outside-empty" title="">바깥 빈 제목</span>
+    </>,
+  );
+
+  const outer = screen.getByTestId("outer");
+  const emptyChild = screen.getByTestId("empty-child");
+  const outsideEmpty = screen.getByTestId("outside-empty");
+
+  fireEvent.pointerOver(outer);
+  expect(outer.hasAttribute("title")).toBe(false);
+  expect(outer.getAttribute("aria-description")).toBe("바깥 설명");
+
+  fireEvent.pointerOver(emptyChild);
+  expect(outer.hasAttribute("title")).toBe(false);
+  expect(outer.getAttribute("aria-description")).toBe("바깥 설명");
+
+  fireEvent.pointerOver(outsideEmpty);
+  expect(outer.getAttribute("title")).toBe("바깥 설명");
+  expect(outer.hasAttribute("aria-description")).toBe(false);
+});
+
+test("unmounting hovered inner titled child then moving pointer onto titled ancestor re-suppresses ancestor", async () => {
+  const { rerender } = render(
+    <>
+      <TooltipHost />
+      <div data-testid="outer" title="바깥 설명">
+        <button type="button" title="안쪽 설명">안쪽</button>
+      </div>
+    </>,
+  );
+
+  const outer = screen.getByTestId("outer");
+  const inner = screen.getByRole("button", { name: "안쪽" });
+
+  fireEvent.pointerOver(inner);
+  expect(inner.hasAttribute("title")).toBe(false);
+  expect(outer.hasAttribute("title")).toBe(false);
+
+  rerender(
+    <>
+      <TooltipHost />
+      <div data-testid="outer" title="바깥 설명" />
+    </>,
+  );
+
+  fireEvent.pointerOver(outer);
+  expect(outer.hasAttribute("title")).toBe(false);
+  expect(outer.getAttribute("aria-description")).toBe("바깥 설명");
+  await expectSuppressionReleased(inner, "안쪽 설명", "이후 안쪽 설명");
+
+  fireEvent.pointerOut(outer, { relatedTarget: document.body });
+  expect(outer.getAttribute("title")).toBe("바깥 설명");
+  expect(outer.hasAttribute("aria-description")).toBe(false);
+});
