@@ -133,7 +133,7 @@ export interface ExploreRankingCardProps {
   readonly leaseLiveQuotes?: boolean;
   readonly showControls?: boolean;
   readonly moreAction?: { readonly label: string; readonly onClick: () => void };
-  readonly cardId?: string;
+  readonly cardId?: string | null;
   readonly homeCard?: string;
 }
 
@@ -485,7 +485,7 @@ export function ExploreRankingCard({
 
   return (
     <section
-      id={cardId}
+      id={cardId ?? undefined}
       aria-label="순위"
       data-home-card={homeCard}
       data-explore-ranking-slice={slice}
@@ -501,7 +501,7 @@ export function ExploreRankingCard({
         {moreAction ? (
           <button
             type="button"
-            className="phone-explore-card-action"
+            className={homeCard ? "ph-card-action" : "phone-explore-card-action"}
             onClick={moreAction.onClick}
           >
             {moreAction.label}
@@ -510,7 +510,7 @@ export function ExploreRankingCard({
           totalRows > previewLimit && (
             <button
               type="button"
-              className="phone-explore-card-action"
+              className={homeCard ? "ph-card-action" : "phone-explore-card-action"}
               onClick={onToggleExpanded}
             >
               {expanded ? "접기" : "전체"}

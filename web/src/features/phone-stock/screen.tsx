@@ -1,30 +1,25 @@
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import type { Period } from "../../api/generated/Period";
 import { useSymbolInfo } from "../../api/queries";
 import type { CellStatus } from "../../chart/ChartController";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
-import { isIndexCode, isPeriod, MINUTE_PERIODS, PERIOD_LABEL } from "../../lib/symbol";
+import { isIndexCode, isPeriod } from "../../lib/symbol";
 import { isVenue } from "../../lib/venue";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useUiStore } from "../../stores/ui";
 import {
   BookIcon,
-  ChevronIcon,
-  CloseIcon,
   CollapseIcon,
   ExpandIcon,
-  IndicatorIcon,
-  MenuIcon,
   PenIcon,
 } from "../../ui/icons";
-import { Menu, type MenuItem } from "../menu/Menu";
 import { PhonePeriodBar } from "../phone/PeriodChips";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { type ConsensusAxisPoint, SectionTabs } from "../phone-ui";
 import { registerPhoneChart } from "../surface/surfacePort";
+import { FullChartBar } from "./FullChartBar";
 import { LandscapeBookStrip } from "./LandscapeBookStrip";
 import { resolveStockListContext, stepStockListSymbol } from "./listNavigation";
 import { PhoneIndicatorSheet } from "./PhoneIndicatorSheet";
@@ -51,8 +46,6 @@ const SECTION_ITEMS = [
   { id: "flow", label: "수급" },
   { id: "info", label: "정보" },
 ] as const satisfies readonly { readonly id: StockSectionId; readonly label: string }[];
-
-const FULL_CHART_PERIODS: readonly Period[] = [...MINUTE_PERIODS, "D", "W", "M", "Q", "Y"];
 
 const HANDLE_DRAG_THRESHOLD = 36;
 const HEIGHT_LABELS: Readonly<Record<ChartHeightTier, string>> = {
@@ -99,7 +92,6 @@ export default function PhoneStockScreen({
   const drawingTool = useDrawingSession((s) => s.tool);
   const [localForcePortrait, setLocalForcePortrait] = useState(false);
   const [landscapeBookOpen, setLandscapeBookOpen] = useState(false);
-  const [periodMenuOpen, setPeriodMenuOpen] = useState(false);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
   const [consensusAxes, setConsensusAxes] = useState<readonly ConsensusAxisPoint[] | undefined>(undefined);
   const [indicatorOpen, setIndicatorOpen] = useState(false);
@@ -107,8 +99,6 @@ export default function PhoneStockScreen({
   const [priceAlertSeed, setPriceAlertSeed] = useState<number | null>(null);
   const dragStartY = useRef<number | null>(null);
   const draggedHandle = useRef(false);
-  const periodMenuRootRef = useRef<HTMLDivElement | null>(null);
-  const periodBtnRef = useRef<HTMLButtonElement | null>(null);
 
   const forcePortrait = forcePortraitProp ?? localForcePortrait;
   const setForcePortrait = onSetForcePortrait ?? setLocalForcePortrait;
@@ -123,12 +113,6 @@ export default function PhoneStockScreen({
       setLandscapeBookOpen(false);
     }
   }, [isLandscapeViewport, setForcePortrait]);
-
-  useEffect(() => {
-    if (!showFullChartChrome) {
-      setPeriodMenuOpen(false);
-    }
-  }, [showFullChartChrome]);
 
   useEffect(() => {
     if (!isLandscape && !isFullChart) {
@@ -231,6 +215,11 @@ export default function PhoneStockScreen({
     setPriceAlertOpen(true);
   }, []);
 
+  const toggleDrawingTool = useCallback(() => {
+    const session = useDrawingSession.getState();
+    session.setTool(PHONE_STOCK_CELL_ID, session.tool === null ? "trendline" : null);
+  }, []);
+
   const handleHandlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     dragStartY.current = event.clientY;
     draggedHandle.current = false;
@@ -264,21 +253,6 @@ export default function PhoneStockScreen({
     [priceAlerts, symbol],
   );
   const symbolAlertCount = symbolPriceAlerts.length;
-
-  const fullChartPeriodItems = useMemo<readonly MenuItem[]>(
-    () =>
-      FULL_CHART_PERIODS.map((candidate): MenuItem => ({
-        kind: "radio",
-        label: PERIOD_LABEL[candidate],
-        value: candidate,
-        checked: period === candidate,
-        onSelect: () => {
-          setPeriod(candidate);
-          setPeriodMenuOpen(false);
-        },
-      })),
-    [period, setPeriod],
-  );
 
   return (
     <div
@@ -337,11 +311,7 @@ export default function PhoneStockScreen({
               className="phone-period-icon-btn"
               aria-label="그리기"
               aria-pressed={drawingTool !== null}
-              onClick={() => {
-                useDrawingSession
-                  .getState()
-                  .setTool(PHONE_STOCK_CELL_ID, drawingTool === null ? "trendline" : null);
-              }}
+              onClick={toggleDrawingTool}
             >
               <PenIcon size={16} />
             </button>
@@ -370,88 +340,18 @@ export default function PhoneStockScreen({
           </div>
         </div>
       ) : showFullChartChrome ? (
-        <div className="phone-stock-fullchart-bar" data-testid="phone-full-chart-head">
-          <button
-            type="button"
-            className="phone-stock-icon-btn"
-            aria-label="메뉴"
-            aria-haspopup="dialog"
-            data-testid="phone-menu-button"
-            onClick={onOpenMenu}
-          >
-            <MenuIcon size={20} />
-          </button>
-          <button
-            type="button"
-            className="phone-stock-fullchart-symbol"
-            data-testid="phone-full-chart-symbol"
-            aria-haspopup="dialog"
-            onClick={onOpenSearch}
-          >
-            <span className="truncate">{displayName}</span>
-          </button>
-          <div ref={periodMenuRootRef} className="phone-stock-fullchart-period-wrap">
-            <button
-              ref={periodBtnRef}
-              type="button"
-              className="phone-stock-fullchart-chip"
-              data-testid="phone-full-chart-period"
-              aria-label={`주기 ${PERIOD_LABEL[period]}`}
-              aria-haspopup="menu"
-              aria-expanded={periodMenuOpen}
-              onClick={() => setPeriodMenuOpen((prev) => !prev)}
-            >
-              <span className="num">{PERIOD_LABEL[period]}</span>
-              <ChevronIcon size={10} />
-            </button>
-            {periodMenuOpen && (
-              <Menu
-                root={periodMenuRootRef}
-                placement="bottom"
-                label="봉 주기"
-                items={fullChartPeriodItems}
-                onClose={(restore) => {
-                  setPeriodMenuOpen(false);
-                  if (restore) periodBtnRef.current?.focus();
-                }}
-                className="fixed max-h-[70vh] overflow-auto"
-              />
-            )}
-          </div>
-          <button
-            type="button"
-            className="phone-stock-icon-btn phone-stock-fullchart-ind"
-            aria-label="지표"
-            aria-haspopup="dialog"
-            onClick={() => setIndicatorOpen(true)}
-          >
-            <IndicatorIcon size={16} />
-            {chartSettings.indicators.length > 0 && (
-              <span className="num phone-period-ind-count">{chartSettings.indicators.length}</span>
-            )}
-          </button>
-          <button
-            type="button"
-            className="phone-stock-icon-btn phone-stock-fullchart-draw"
-            aria-label="그리기"
-            aria-pressed={drawingTool !== null}
-            onClick={() => {
-              useDrawingSession
-                .getState()
-                .setTool(PHONE_STOCK_CELL_ID, drawingTool === null ? "trendline" : null);
-            }}
-          >
-            <PenIcon size={16} />
-          </button>
-          <button
-            type="button"
-            className="phone-stock-icon-btn"
-            aria-label="전체 차트 닫기"
-            onClick={onCloseChart}
-          >
-            <CloseIcon size={18} />
-          </button>
-        </div>
+        <FullChartBar
+          displayName={displayName}
+          period={period}
+          indicatorCount={chartSettings.indicators.length}
+          drawingActive={drawingTool !== null}
+          onOpenMenu={onOpenMenu}
+          onOpenSearch={onOpenSearch}
+          onSelectPeriod={setPeriod}
+          onOpenIndicators={() => setIndicatorOpen(true)}
+          onToggleDrawing={toggleDrawingTool}
+          onCloseChart={onCloseChart}
+        />
       ) : (
         <PhonePeriodBar
           cellId={PHONE_STOCK_CELL_ID}

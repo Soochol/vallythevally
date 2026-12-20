@@ -31,18 +31,6 @@
   white-space: nowrap;
 }
 
-.phone-explore-search-hint {
-  flex: none;
-  padding: var(--s0) var(--s1);
-  border: 0;
-  border-radius: var(--r-s);
-  background: var(--raised);
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
 .phone-explore-tiles {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -127,6 +115,10 @@
   gap: var(--s2);
   min-height: var(--touch-min);
   padding: 0 var(--s1) 0 var(--s3);
+}
+
+.phone-explore-card[data-home-card] .phone-explore-card-head {
+  padding: 0 var(--s3);
 }
 
 .phone-explore-card-title {

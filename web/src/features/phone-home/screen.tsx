@@ -398,7 +398,7 @@ export default function PhoneHomeScreen({
           leaseLiveQuotes={false}
           showControls={false}
           moreAction={rankingMoreAction}
-          cardId={undefined}
+          cardId={null}
           homeCard="ranking"
         />
       </div>

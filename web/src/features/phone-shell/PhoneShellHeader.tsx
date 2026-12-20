@@ -27,7 +27,7 @@ export function PhoneShellHeader({
   const dot = view?.trigger.dot ?? null;
 
   return (
-    <header className="phone-shell-header" data-testid="phone-site-header">
+    <header className="phone-shell-header" data-testid="phone-site-header" inert={menuOpen}>
       <button
         ref={menuButtonRef}
         type="button"

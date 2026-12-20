@@ -9,6 +9,7 @@ import { useSessionCapabilitiesStore } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { getPhoneSurface } from "../surface/surfacePort";
 import {
   createScreenRegistry,
   PHONE_VISIBILITY_GRACE_MS,
@@ -402,5 +403,107 @@ describe("PhoneShell 사이트 헤더 · 메뉴 시트 · 구독 수 상한", ()
     });
 
     expect(seen).toHaveLength(1);
+  });
+
+  it("전체 차트에서 검색으로 종목을 바꾼 뒤 닫으면 새 종목 페이지로 이동한다", async () => {
+    const StockScreen = ({ mode, symbol, onOpenChart, onCloseChart }: PhoneScreenProps) => (
+      <div>
+        <span data-testid="stock-mode">{mode}</span>
+        <span data-testid="stock-code">{symbol}</span>
+        <button type="button" onClick={() => onOpenChart(symbol)}>
+          전체 차트 열기
+        </button>
+        <button type="button" onClick={onCloseChart}>
+          전체 차트 닫기
+        </button>
+      </div>
+    );
+
+    const registry = createScreenRegistry({
+      "../phone-stock/screen.tsx": async () => ({ default: StockScreen }),
+    });
+
+    const LocationProbe = () => {
+      const loc = useLocation();
+      return <span data-testid="probe-url">{`${loc.pathname}${loc.search}`}</span>;
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/?screen=stock&code=005930&list=005930,035420"]}>
+        <PhoneShell page="workspace" registry={registry} />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("stock-mode").textContent).toBe("page"));
+
+    fireEvent.click(screen.getByRole("button", { name: "전체 차트 열기" }));
+    await waitFor(() => expect(screen.getByTestId("stock-mode").textContent).toBe("chart"));
+    expect(screen.getByTestId("stock-code").textContent).toBe("005930");
+
+    act(() => {
+      getPhoneSurface()?.openStock({ code: "000660", name: "SK하이닉스" });
+    });
+    await waitFor(() => expect(screen.getByTestId("stock-code").textContent).toBe("000660"));
+    expect(screen.getByTestId("stock-mode").textContent).toBe("chart");
+    expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=chart&code=000660");
+
+    fireEvent.click(screen.getByRole("button", { name: "전체 차트 닫기" }));
+    await waitFor(() => expect(screen.getByTestId("stock-mode").textContent).toBe("page"));
+    expect(screen.getByTestId("stock-code").textContent).toBe("000660");
+    expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=stock&code=000660");
+  });
+
+  it("메뉴 시트가 열리면 배경 헤더와 본문이 inert가 되고 닫을 때 원래 연 버튼으로 초점을 되돌린다", async () => {
+    const HomeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>홈</div>;
+    const StockScreen = ({ onOpenMenu }: PhoneScreenProps) => (
+      <button type="button" data-testid="full-chart-menu-trigger" onClick={onOpenMenu}>
+        차트 메뉴
+      </button>
+    );
+    const registry = createScreenRegistry({
+      "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
+      "../phone-stock/screen.tsx": async () => ({ default: StockScreen }),
+    });
+
+    const homeView = render(
+      <MemoryRouter initialEntries={["/?screen=home"]}>
+        <PhoneShell page="workspace" registry={registry} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText("홈")).toBeTruthy());
+    const headerMenuBtn = screen.getByTestId("phone-menu-button");
+    const headerEl = screen.getByTestId("phone-site-header");
+    const bodyEl = homeView.container.querySelector<HTMLElement>(".phone-shell-body")!;
+
+    headerMenuBtn.focus();
+    fireEvent.click(headerMenuBtn);
+    expect(headerEl.hasAttribute("inert")).toBe(true);
+    expect(bodyEl.hasAttribute("inert")).toBe(true);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(headerEl.hasAttribute("inert")).toBe(false);
+    expect(bodyEl.hasAttribute("inert")).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(headerMenuBtn));
+    homeView.unmount();
+
+    const chartView = render(
+      <MemoryRouter initialEntries={["/?screen=chart&code=005930"]}>
+        <PhoneShell page="workspace" registry={registry} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("full-chart-menu-trigger")).toBeTruthy());
+    const chartMenuBtn = screen.getByTestId("full-chart-menu-trigger");
+    const chartBodyEl = chartView.container.querySelector<HTMLElement>(".phone-shell-body")!;
+
+    chartMenuBtn.focus();
+    fireEvent.click(chartMenuBtn);
+    expect(chartBodyEl.hasAttribute("inert")).toBe(true);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(chartBodyEl.hasAttribute("inert")).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(chartMenuBtn));
   });
 });

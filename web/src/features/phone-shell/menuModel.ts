@@ -1,5 +1,6 @@
 import {
   type ContentPageId,
+  isContentPage,
   type PageId,
   type PageVisibility,
   railPagesFor,
@@ -38,31 +39,25 @@ export function buildPhoneMenuItems(
 ): readonly PhoneMenuItem[] {
   const items: PhoneMenuItem[] = [];
   for (const page of railPagesFor(publicMode, visibility)) {
-    switch (page.id) {
-      case "workspace":
-        items.push({ id: "chart", label: "차트", target: { kind: "chart" } });
-        items.push({ id: "watch", label: "관심종목", target: { kind: "screen", screen: "watch" } });
-        break;
-      case "market":
-        items.push({ id: "market", label: page.label, target: { kind: "page", page: "market", path: page.path } });
-        break;
-      case "heatmap":
-        items.push({ id: "heatmap", label: page.label, target: { kind: "page", page: "heatmap", path: page.path } });
-        break;
-      case "etf":
-        items.push({ id: "etf", label: page.label, target: { kind: "page", page: "etf", path: page.path } });
-        items.push({ id: "screener", label: "스크리너", target: { kind: "screener" } });
-        items.push({ id: "flow", label: "수급", target: { kind: "flow" } });
-        break;
-      case "journal":
-        items.push({ id: "journal", label: page.label, target: { kind: "page", page: "journal", path: page.path } });
-        break;
-      case "backtest":
-        items.push({ id: "backtest", label: page.label, target: { kind: "page", page: "backtest", path: page.path } });
-        break;
-      case "ops":
-        items.push({ id: "ops", label: page.label, target: { kind: "page", page: "ops", path: page.path } });
-        break;
+    if (page.id === "workspace") {
+      items.push(
+        { id: "chart", label: "차트", target: { kind: "chart" } },
+        { id: "watch", label: "관심종목", target: { kind: "screen", screen: "watch" } },
+      );
+      continue;
+    }
+    if (isContentPage(page.id)) {
+      items.push({
+        id: page.id,
+        label: page.label,
+        target: { kind: "page", page: page.id, path: page.path },
+      });
+      if (page.id === "etf") {
+        items.push(
+          { id: "screener", label: "스크리너", target: { kind: "screener" } },
+          { id: "flow", label: "수급", target: { kind: "flow" } },
+        );
+      }
     }
   }
   return items;

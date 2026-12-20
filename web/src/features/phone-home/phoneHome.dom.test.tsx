@@ -254,6 +254,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
     const sectorsCard = container.querySelector<HTMLElement>("[data-home-card='sectors']")!;
     const moversCard = container.querySelector<HTMLElement>("[data-home-card='movers']")!;
     const rankingCard = container.querySelector<HTMLElement>("[data-home-card='ranking']")!;
+    expect(rankingCard.hasAttribute("id")).toBe(false);
 
     expect(within(watchCard).getByText("SK하이닉스")).toBeTruthy();
     expect(within(moversCard).getByText("SK하이닉스")).toBeTruthy();

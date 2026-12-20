@@ -14,6 +14,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { PhoneLiveProvider, type PhoneScreenProps } from "../phone-shell";
+import { ExploreRankingCard } from "./ExploreRankingCard";
 import PhoneExploreScreen from "./screen";
 
 const SAMPLE_PAGE: RankingPage = {
@@ -353,5 +354,43 @@ describe("PhoneExploreScreen", () => {
       expect(screen.getByText("SK하이닉스")).toBeTruthy();
     });
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("cardId={null}인 순위 카드는 id 속성을 생략하고 homeCard 액션 버튼에 ph-card-action 클래스를 쓴다", async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+    });
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?screen=home"]}>
+          <PhoneLiveProvider active visible resumeCount={0}>
+            <ExploreRankingCard
+              slice="tradeAmount"
+              onSliceChange={vi.fn()}
+              expanded={false}
+              onToggleExpanded={vi.fn()}
+              onOpenStock={vi.fn()}
+              showControls={false}
+              moreAction={{ label: "모두 보기 ›", onClick: vi.fn() }}
+              cardId={null}
+              homeCard="ranking"
+            />
+            <ExploreRankingCard
+              slice="tradeAmount"
+              onSliceChange={vi.fn()}
+              expanded={false}
+              onToggleExpanded={vi.fn()}
+              onOpenStock={vi.fn()}
+            />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const homeRanking = container.querySelector<HTMLElement>("[data-home-card='ranking']")!;
+    expect(homeRanking.hasAttribute("id")).toBe(false);
+    expect(container.querySelectorAll("#phone-explore-ranking")).toHaveLength(1);
+    const moreBtn = within(homeRanking).getByRole("button", { name: "모두 보기 ›" });
+    expect(moreBtn.className).toBe("ph-card-action");
   });
 });
