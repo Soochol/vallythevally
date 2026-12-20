@@ -294,22 +294,48 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
       .map((el) => `${el.className}:${el.scrollWidth}>${el.clientWidth}`),
   );
   expect(overflows).toEqual([]);
-  const netValue = await program.locator(".pg-summary .win-figure-value").evaluate((el) => ({
-    text: el.textContent ?? "",
-    scrollWidth: el.scrollWidth,
-    clientWidth: el.clientWidth,
-  }));
-  expect(netValue.scrollWidth, JSON.stringify(netValue)).toBeLessThanOrEqual(netValue.clientWidth + 1);
-  expect(await clippedTexts(program)).toEqual([]);
+  const netLabel = program.locator(".pg-summary .win-figure-label");
+  const assertNetSummary = async (label: string, expectLabel: boolean, expectedDate: string) => {
+    await expect.poll(() => program.getByTestId("program-fallback-date").innerText()).toBe(expectedDate);
+    if (expectLabel) {
+      await expect(netLabel).toBeVisible();
+      await expect(netLabel).toHaveText("순매수");
+    } else {
+      await expect(netLabel).toBeHidden();
+    }
+    const net = await program.evaluate((root) => {
+      const rootBox = root.getBoundingClientRect();
+      const labelEl = root.querySelector<HTMLElement>(".pg-summary .win-figure-label")!;
+      const value = root.querySelector<HTMLElement>(".pg-summary .win-figure-value")!;
+      const labelVisible = labelEl.getClientRects().length > 0;
+      const first = labelVisible ? labelEl : value;
+      return {
+        text: value.textContent ?? "",
+        labelVisible,
+        summaryLeft: Math.round(first.getBoundingClientRect().left - rootBox.left),
+        scrollWidth: value.scrollWidth,
+        clientWidth: value.clientWidth,
+      };
+    });
+    expect(net.text, `${label} ${JSON.stringify(net)}`).toBe("+12,345,678주");
+    expect(net.scrollWidth, `${label} ${JSON.stringify(net)}`).toBeLessThanOrEqual(net.clientWidth + 1);
+    expect(net.summaryLeft, `${label} ${JSON.stringify(net)}`).toBe(12);
+    expect(await clippedTexts(program), label).toEqual([]);
+  };
+  await expect(program.getByTestId("program-net-toggle")).toHaveAccessibleName("순매수 +12,345,678주");
+  await assertNetSummary("200px", false, "11-06");
   await shot(page, info, "program", "program-200x240");
 
-  await resize(page, "program", { w: 300 });
-  await expect.poll(trendWidth).toBe(54);
+  for (const [w, expectLabel, expectedDate] of [[240, false, "11-06"], [279, false, "11-06"], [280, true, "11-06 마감"], [300, true, "11-06 마감"]] as const) {
+    await resize(page, "program", { w });
+    await expect.poll(() => hostSize(page, "program").then((s) => s.w)).toBe(w);
+    await expect.poll(trendWidth).toBe(54);
+    await assertNetSummary(`${w}px`, expectLabel, expectedDate);
+  }
   await program.getByTestId("program-net-toggle").click();
   await expect(program.getByTestId("program-net-amount")).toBeVisible();
   await program.getByTestId("program-net-toggle").click();
   await expect(program.getByTestId("program-net-qty")).toBeVisible();
-  await expect.poll(() => program.getByTestId("program-fallback-date").innerText()).toBe("11-06 마감");
 });
 
 test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 ⋯ 하나로 접고 펼친 판이 설정 패널 위에 떠 그대로 동작하며 바깥 누름·Esc로 닫힌다", async ({ page, scenario }, info) => {
