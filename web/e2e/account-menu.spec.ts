@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { cell, expect, pollSaved, test } from "./harness";
 import type { PublicSession } from "./fixtures/public-mode-data";
-import { expectNoHorizontalScroll, PHONE } from "./phone";
+import { expectNoHorizontalScroll, openPhoneMenuItem, PHONE } from "./phone";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -236,7 +236,7 @@ test.describe("휴대폰 폭", () => {
     scenario.publicMode.enable(NAVER_SESSION);
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='me']").click();
+    await openPhoneMenuItem(page, "계정 · 설정");
     const mePane = page.locator("[data-phone-pane='me']");
     await expect(mePane).toBeVisible();
     await expect(mePane.getByText("별빛", { exact: true })).toBeVisible();

@@ -2,7 +2,7 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import { closeAt, closeDepthPoint, emptyOrderBook, stubClosingDepth } from "./fixtures/closing-book";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES, nxtTraded } from "./order-window";
-import { emulateSafeArea, expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE } from "./phone";
+import { emulateSafeArea, expectNoHorizontalScroll, expectTouchTargets, openPhoneMenuItem, PHONE, PHONE_LANDSCAPE } from "./phone";
 
 const LANDSCAPE_SAFE_AREA = { top: 0, right: 0, bottom: 21, left: 47 } as const;
 
@@ -98,28 +98,26 @@ test.describe("844×390 휴대폰 가로", () => {
     await expect(page.getByTestId("phone-stock-header")).toBeVisible();
   });
 
-  test("가로 safe-area가 있을 때 탭 화면 레일이 --safe-left를 포함하고 종목 허브도 차트 높이 300px 이상을 유지한다", async ({ page }) => {
-    await page.goto("/?tab=home");
+  test("가로 safe-area가 있을 때 사이트 머리가 --safe-left를 지키고 종목 허브도 차트 높이 300px 이상을 유지한다", async ({ page }) => {
+    await page.goto("/?screen=home");
     await emulateSafeArea(page, LANDSCAPE_SAFE_AREA);
-    const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-    await expect(tabs).toBeVisible();
+    const header = page.getByTestId("phone-site-header");
+    await expect(header).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
 
-    const tabMetrics = await page.evaluate(() => {
-      const nav = document.querySelector("nav[aria-label='휴대폰 탭']")!;
-      const navRect = nav.getBoundingClientRect();
-      const btnRect = nav.querySelector("button")!.getBoundingClientRect();
+    const headerMetrics = await page.evaluate(() => {
+      const el = document.querySelector("[data-testid='phone-site-header']")!;
+      const btnRect = el.querySelector("[data-testid='phone-menu-button']")!.getBoundingClientRect();
       return {
-        navWidth: Math.round(navRect.width),
         btnLeft: Math.round(btnRect.left),
         btnWidth: Math.round(btnRect.width),
         btnHeight: Math.round(btnRect.height),
       };
     });
 
-    expect(tabMetrics.navWidth).toBe(56 + LANDSCAPE_SAFE_AREA.left);
-    expect(tabMetrics.btnLeft).toBeGreaterThanOrEqual(LANDSCAPE_SAFE_AREA.left);
-    expect(tabMetrics.btnWidth).toBeGreaterThanOrEqual(44);
-    expect(tabMetrics.btnHeight).toBeGreaterThanOrEqual(44);
+    expect(headerMetrics.btnLeft).toBeGreaterThanOrEqual(LANDSCAPE_SAFE_AREA.left);
+    expect(headerMetrics.btnWidth).toBeGreaterThanOrEqual(44);
+    expect(headerMetrics.btnHeight).toBeGreaterThanOrEqual(44);
 
     await page.goto("/?screen=stock&code=005930");
     await emulateSafeArea(page, LANDSCAPE_SAFE_AREA);
@@ -127,18 +125,12 @@ test.describe("844×390 휴대폰 가로", () => {
     expect(mainHeight).toBeGreaterThanOrEqual(300);
   });
 
-  test("가로에서 관심종목 탭을 열면 왼쪽 레일 옆에 겹침 화면이 표시된다", async ({ page }) => {
-    await page.goto("/?tab=home");
-    const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-    await tabs.getByRole("button", { name: "관심종목" }).click();
+  test("가로에서 ☰ 메뉴로 관심종목을 열면 가로 넘침 없이 표시된다", async ({ page }) => {
+    await page.goto("/?screen=home");
+    await openPhoneMenuItem(page, "관심종목");
     const watch = page.locator("section[aria-label='관심종목']");
     await expect(watch).toBeVisible();
-    const bounds = await page.evaluate(() => {
-      const nav = document.querySelector("nav[aria-label='휴대폰 탭']")!.getBoundingClientRect();
-      const section = document.querySelector("section[aria-label='관심종목']")!.getBoundingClientRect();
-      return { navRight: Math.round(nav.right), sectionLeft: Math.round(section.left) };
-    });
-    expect(bounds.sectionLeft).toBeGreaterThanOrEqual(bounds.navRight);
+    await expectNoHorizontalScroll(page);
   });
 });
 
@@ -162,7 +154,7 @@ test.describe("태블릿 가로 1024×768 터치", () => {
     await page.goto("/");
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "페이지 메뉴" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
+    await expect(page.getByTestId("phone-site-header")).toHaveCount(0);
   });
 });
 
@@ -172,7 +164,7 @@ test.describe("데스크톱 낮은 창 1440×300 마우스", () => {
   test("정밀 포인터 낮은 창은 데스크톱 위 막대를 유지한다", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
+    await expect(page.getByTestId("phone-site-header")).toHaveCount(0);
   });
 });
 

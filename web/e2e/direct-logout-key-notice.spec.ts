@@ -4,7 +4,7 @@ import { OPEN_PAGE, OPEN_ROW } from "./fixtures/kiwoom-direct/synthetic";
 import { VAULT_ORIGIN } from "./fixtures/vault";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { cell, expect } from "./harness";
-import { expectNoHorizontalScroll, PHONE } from "./phone";
+import { expectNoHorizontalScroll, openPhoneMenuItem, PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
@@ -256,7 +256,7 @@ test.describe("휴대폰 폭", () => {
     await expect.poll(() => owners.of("claim").length).toBe(1);
     await expect.poll(() => kiwoom.apiRequests.some((req) => req.apiId === "ka00001")).toBe(true);
 
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='me']").click();
+    await openPhoneMenuItem(page, "계정 · 설정");
     const mePane = page.locator("[data-phone-pane='me']");
     await expect(mePane).toBeVisible();
     await mePane.getByRole("button", { name: "로그아웃", exact: true }).click();

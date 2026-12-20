@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
-import { expect, type Scenario, test } from "./harness";
 import { marketOverviewCalls } from "./fixtures/market-data";
+import { serveRankings } from "./fixtures/ranking-data";
+import { expect, type Scenario, test } from "./harness";
 import {
   expectNoHorizontalScroll,
   expectTextSizes,
@@ -21,7 +22,7 @@ function seedWatchlist(scenario: Scenario, symbols: readonly string[]): void {
 
 async function readCardBoxes(page: Page) {
   return page.evaluate(() => {
-    const ids = ["indices", "flow", "movers", "sectors"] as const;
+    const ids = ["watch", "indices", "flow", "sectors", "movers"] as const;
     return ids.map((id) => {
       const el = document.querySelector(`[data-home-card='${id}']`)!;
       const rect = el.getBoundingClientRect();
@@ -32,10 +33,12 @@ async function readCardBoxes(page: Page) {
 
 test.use(PHONE);
 
-test("늦게 오는 자료에도 네 카드의 높이와 y 위치가 밀리지 않고 자료 나이·터치 대상·글자 크기를 지킨다", async ({
+test("늦게 오는 자료에도 카드 높이와 y 위치가 밀리지 않고 6개 섹션 순서·자료 나이·터치 대상·글자 크기를 지킨다", async ({
   page,
   scenario,
 }) => {
+  serveRankings(scenario);
+  seedWatchlist(scenario, ["005930", "000660", "035420"]);
   const heldIndex = scenario.hold(
     (url) => url.pathname === "/api/market-overview/index" && url.searchParams.get("market") === "kospi",
   );
@@ -46,9 +49,16 @@ test("늦게 오는 자료에도 네 카드의 높이와 y 위치가 밀리지 �
     (url) => url.pathname === "/api/market-overview/sectors" && url.searchParams.get("market") === "kospi",
   );
 
-  await page.goto("/?tab=home");
-  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  await page.goto("/?screen=home");
+  const home = page.locator("[data-phone-pane='home']");
+  await expect(home).toBeVisible();
+  await expect(home.locator("[data-watch-symbol]")).toHaveCount(3);
   await Promise.all([heldIndex.received, heldFlow.received, heldSectors.received]);
+
+  const cardOrder = await home.locator("[data-home-card]").evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute("data-home-card")),
+  );
+  expect(cardOrder).toEqual(["watch", "indices", "flow", "sectors", "movers", "ranking"]);
 
   const beforeBoxes = await readCardBoxes(page);
 
@@ -103,7 +113,6 @@ test("늦게 오는 자료에도 네 카드의 높이와 y 위치가 밀리지 �
     },
   });
 
-  const home = page.locator("[data-phone-pane='home']");
   await expect(home.locator("[data-index-id='kospi']")).toContainText("2,650.12");
   await expect(home.locator("[data-home-card='flow']")).toBeVisible();
   await expect(home.locator("[data-home-card='breadth']")).toHaveCount(0);
@@ -123,7 +132,7 @@ test("늦게 오는 자료에도 네 카드의 높이와 y 위치가 밀리지 �
 });
 
 test("코스피와 코스닥 지수 카드를 누르면 해당 지수의 종목 허브로 열린다", async ({ page }) => {
-  await page.goto("/?tab=home");
+  await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
   await expect(home.locator("[data-index-id='kospi']")).toContainText("2,650.12");
 
@@ -138,11 +147,12 @@ test("코스피와 코스닥 지수 카드를 누르면 해당 지수의 종목 
   await expect(page).toHaveURL(/code=IDX%3A101|code=IDX:101/);
 });
 
-test("관심종목 5개에서 다축 교차 신호 상위 3종목만 뽑고, 종목 허브·관심 탭·히트맵 이동과 구독·DOM 예산을 지킨다", async ({
+test("관심종목 미리보기 5줄 상한·상위 3종목 교차 신호·각 섹션 모두 보기 이동·구독과 DOM 예산을 지킨다", async ({
   page,
   scenario,
 }) => {
-  seedWatchlist(scenario, ["005930", "000660", "035420", "051910", "028260"]);
+  serveRankings(scenario);
+  seedWatchlist(scenario, ["005930", "000660", "035420", "051910", "028260", "068270", "086520"]);
   scenario.on("/api/watch/micro", () => ({
     body: {
       state: "ready",
@@ -154,8 +164,10 @@ test("관심종목 5개에서 다축 교차 신호 상위 3종목만 뽑고, 종
     },
   }));
 
-  await page.goto("/?tab=home");
+  await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
+  await expect(home.locator("[data-watch-symbol]")).toHaveCount(5);
+
   const moverRows = home.locator("[data-mover-symbol]");
   await expect(moverRows).toHaveCount(3);
   await expect(moverRows.first()).toHaveAttribute("data-mover-symbol", "000660");
@@ -189,20 +201,27 @@ test("관심종목 5개에서 다축 교차 신호 상위 3종목만 뽑고, 종
   await moverRows.first().click();
   await expect(page).toHaveURL(/screen=stock/);
   await expect(page).toHaveURL(/code=000660/);
-
   await page.goBack();
   await expect(home).toBeVisible();
-  await home.getByRole("button", { name: "전체", exact: true }).click();
-  await expect(page).toHaveURL(/tab=watch/);
 
-  await page.goBack();
-  await expect(home).toBeVisible();
-  await home.getByRole("button", { name: "히트맵", exact: true }).click();
-  await expect(page).toHaveURL(/\/heatmap/);
+  const targets: readonly (readonly [string, RegExp])[] = [
+    ["watch", /screen=watch/],
+    ["indices", /\/market$/],
+    ["flow", /screen=flow/],
+    ["sectors", /\/heatmap$/],
+    ["movers", /screen=watch/],
+    ["ranking", /screen=explore/],
+  ];
+  for (const [card, urlPattern] of targets) {
+    await home.locator(`[data-home-card='${card}']`).getByRole("button", { name: "모두 보기 ›", exact: true }).click();
+    await expect(page).toHaveURL(urlPattern);
+    await page.goBack();
+    await expect(home).toBeVisible();
+  }
 });
 
 test("저장된 직전 스냅샷이 있으면 늦은 응답 전에도 첫 화면을 바로 그린다", async ({ page, scenario }) => {
-  await page.goto("/?tab=home");
+  await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
   await expect(home.locator("[data-index-id='kospi']")).toContainText("2,650.12");
   await expect.poll(() => page.evaluate((key) => window.localStorage.getItem(key), HOME_SNAPSHOT_KEY)).not.toBeNull();
@@ -288,7 +307,7 @@ test("화면이 숨겨진 뒤 5초가 지나면 실시간 구독이 0이 되고 
   scenario,
 }) => {
   await page.clock.install();
-  await page.goto("/?tab=home");
+  await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
   await expect(home.locator("[data-index-id='kospi']")).toContainText("2,650.12");
   await expect(home.locator(".ph-home")).toHaveAttribute("data-phone-home-subs", /^[1-9]\d*$/);
@@ -325,7 +344,7 @@ test("화면이 숨겨진 뒤 5초가 지나면 실시간 구독이 0이 되고 
 });
 
 test("중립 문구와 주체 범주색을 지키고 가로 화면 844x390에서도 가로 스크롤이 없다", async ({ page }) => {
-  await page.goto("/?tab=home");
+  await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
   await expect(home.locator("[data-index-id='kospi']")).toContainText("2,650.12");
 

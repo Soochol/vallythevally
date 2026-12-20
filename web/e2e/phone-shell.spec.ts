@@ -1,22 +1,69 @@
+import { mkdir } from "node:fs/promises";
+import path from "node:path";
+import type { Page } from "@playwright/test";
+import { serveRankings } from "./fixtures/ranking-data";
 import { DEFAULT_LAYOUT_ID, expect, test } from "./harness";
-import { emulateSafeArea, expectNoHorizontalScroll, expectSafeAreaRespected, openPhoneMoreItem, openPhoneSearch, PHONE, SAFE_AREA } from "./phone";
+import {
+  emulateSafeArea,
+  expectNoHorizontalScroll,
+  expectSafeAreaRespected,
+  expectTouchTargets,
+  openPhoneMenuItem,
+  openPhoneMoreItem,
+  openPhoneSearch,
+  PHONE,
+  SAFE_AREA,
+} from "./phone";
+
+const SCREENS = path.resolve("../target/ux-screens");
+
+async function shot(page: Page, name: string) {
+  if (process.env.VALLY_E2E_SCREENSHOTS !== "1") return;
+  await mkdir(SCREENS, { recursive: true });
+  await page.screenshot({ path: path.join(SCREENS, name) });
+}
 
 test.use(PHONE);
 
-test("홈 머리와 네 탭 줄, 종목 머리가 safe-area 안에 놓이고 탭 단추 높이가 48px 이상이다", async ({ page }) => {
+test("사이트 머리와 메뉴 시트·종목 머리가 safe-area 안에 놓이고 하단 탭 줄이 없다", async ({ page }) => {
   await page.goto("/");
   await emulateSafeArea(page);
-  const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-  const homeHeader = page.locator("[data-phone-pane='home'] .phone-shell-header");
-  await expectSafeAreaRespected(page, tabs);
-  await expectSafeAreaRespected(page, homeHeader);
+  await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
+
+  const siteHeader = page.getByTestId("phone-site-header");
+  await expectSafeAreaRespected(page, siteHeader);
   await expectNoHorizontalScroll(page);
-  const buttonHeights = await tabs.getByRole("button").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
-  expect(buttonHeights.length).toBe(4);
-  for (const height of buttonHeights) expect(height).toBeGreaterThanOrEqual(48);
+  await expectTouchTargets(page);
+
+  for (const button of [
+    siteHeader.getByTestId("phone-menu-button"),
+    siteHeader.getByTestId("phone-brand-home"),
+    siteHeader.getByRole("button", { name: "종목 검색", exact: true }),
+    siteHeader.getByTestId("phone-header-avatar"),
+  ]) {
+    const box = (await button.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+
+  await siteHeader.getByTestId("phone-menu-button").click();
+  const menuSheet = page.getByTestId("phone-menu-sheet");
+  await expectSafeAreaRespected(page, menuSheet);
+  const menuBox = (await menuSheet.boundingBox())!;
+  expect(Math.round(menuBox.width)).toBe(390);
+  expect(Math.round(menuBox.height)).toBe(844);
+  await menuSheet.getByRole("button", { name: "메뉴 닫기", exact: true }).click();
+  await expect(menuSheet).toHaveCount(0);
+
+  await openPhoneMenuItem(page, "관심종목");
+  await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
+  await siteHeader.getByTestId("phone-brand-home").click();
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
   await page.goto("/?screen=stock");
   await emulateSafeArea(page);
+  await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
+  await expectSafeAreaRespected(page, page.getByTestId("phone-site-header"));
   await expectSafeAreaRespected(page, page.getByTestId("phone-stock-header"));
   await expectNoHorizontalScroll(page);
 });
@@ -29,7 +76,7 @@ test("관심종목 화면이 safe-area 안에 놓인다", async ({ page, scenari
   });
   await page.goto("/");
   await emulateSafeArea(page);
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='watch']").click();
+  await openPhoneMenuItem(page, "관심종목");
   const watch = page.locator("section[aria-label='관심종목']");
   await expect(watch).toContainText("삼성전자");
   await expectSafeAreaRespected(page, watch);
@@ -45,7 +92,7 @@ test("스크리너 화면이 safe-area 안에 놓인다", async ({ page }) => {
   await expectNoHorizontalScroll(page);
 });
 
-test("토스트가 탭 줄과 safe-area 위에 놓인다", async ({ page, scenario }) => {
+test("토스트가 safe-area 안에 놓인다", async ({ page, scenario }) => {
   const current = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({
     revision: current.revision + 1,
@@ -53,7 +100,7 @@ test("토스트가 탭 줄과 safe-area 위에 놓인다", async ({ page, scenar
   });
   await page.goto("/");
   await emulateSafeArea(page);
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='watch']").click();
+  await openPhoneMenuItem(page, "관심종목");
   const watch = page.locator("section[aria-label='관심종목']");
   await watch.getByRole("button", { name: "편집" }).click();
   await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
@@ -61,8 +108,7 @@ test("토스트가 탭 줄과 safe-area 위에 놓인다", async ({ page, scenar
   const toastStack = page.locator(".ui-toast-stack");
   await expectSafeAreaRespected(page, toastStack);
   const toastBottom = await toastStack.evaluate((el) => el.getBoundingClientRect().bottom);
-  const tabsTop = await page.getByRole("navigation", { name: "휴대폰 탭" }).evaluate((el) => el.getBoundingClientRect().top);
-  expect(toastBottom).toBeLessThanOrEqual(tabsTop);
+  expect(toastBottom).toBeLessThanOrEqual(844 - SAFE_AREA.bottom + 0.5);
 });
 
 test("검색 시트와 시스템 설정 시트가 safe-area 안에 놓인다", async ({ page }) => {
@@ -114,12 +160,12 @@ test("경고 버튼과 저장 실패 띠가 safe-area 안에 놓인다", async (
     }
     return route.fallback();
   });
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='watch']").click();
+  await openPhoneMenuItem(page, "관심종목");
   const watch = page.locator("section[aria-label='관심종목']");
   await watch.getByRole("button", { name: "편집" }).click();
   await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
   await page.getByRole("menu", { name: "삼성전자 행 동작" }).getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
-  const alert = watch.getByTestId("shell-alert");
+  const alert = page.getByTestId("phone-site-header").getByTestId("shell-alert");
   await expectSafeAreaRespected(page, alert);
   await expectNoHorizontalScroll(page);
   await alert.click();
@@ -129,37 +175,55 @@ test("경고 버튼과 저장 실패 띠가 safe-area 안에 놓인다", async (
   await expectSafeAreaRespected(page, page.getByTestId("phone-save-band"));
 });
 
-test("env가 0일 때 전체 폭 하단 탭 줄 치수가 유지되고 굵은 포인터 전역 터치 CSS가 적용된다", async ({ page }) => {
-  await page.goto("/?tab=home");
-  const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-  await expect(tabs).toBeVisible();
+test("env가 0일 때 사이트 머리 치수가 유지되고 굵은 포인터 전역 터치 CSS가 적용된다", async ({ page, scenario }) => {
+  serveRankings(scenario);
+  const current = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({
+    revision: current.revision + 1,
+    lists: current.lists.map((list, index) => (index === 0 ? { ...list, symbols: ["005930", "000660", "035420"] } : list)),
+  });
+  await page.goto("/?screen=home");
+  const siteHeader = page.getByTestId("phone-site-header");
+  await expect(siteHeader).toBeVisible();
+  await expect(page.locator("[data-phone-pane='home'] [data-home-card='watch']")).toContainText("삼성전자");
+  await shot(page, "2309-home.png");
+
   const geometry = await page.evaluate(() => {
-    const nav = document.querySelector("nav[aria-label='휴대폰 탭']")!;
-    const activeBtn = nav.querySelector("button[aria-current='page']")!;
+    const header = document.querySelector("[data-testid='phone-site-header']")!;
+    const menuBtn = header.querySelector("[data-testid='phone-menu-button']")!;
     const shell = document.querySelector(".app-shell")!;
-    const navRect = nav.getBoundingClientRect();
+    const headerRect = header.getBoundingClientRect();
     const shellStyle = getComputedStyle(shell);
-    const btnStyle = getComputedStyle(activeBtn);
+    const btnStyle = getComputedStyle(menuBtn);
     return {
-      navWidth: Math.round(navRect.width),
-      navHeight: Math.round(navRect.height),
-      navBottomGap: Math.round(window.innerHeight - navRect.bottom),
-      activeBorderTopWidth: parseFloat(btnStyle.borderTopWidth),
-      activeFontWeight: Number(btnStyle.fontWeight),
+      headerWidth: Math.round(headerRect.width),
+      headerHeight: Math.round(headerRect.height),
+      headerTop: Math.round(headerRect.top),
+      bottomNavCount: document.querySelectorAll("nav[aria-label='휴대폰 탭']").length,
       shellPaddingTop: parseFloat(shellStyle.paddingTop),
       touchAction: btnStyle.touchAction,
       overscrollY: shellStyle.overscrollBehaviorY,
       viewportContent: document.querySelector("meta[name='viewport']")?.getAttribute("content") ?? "",
     };
   });
-  expect(geometry.navWidth).toBe(390);
-  expect(geometry.navHeight).toBeGreaterThanOrEqual(56);
-  expect(geometry.navBottomGap).toBe(0);
-  expect(geometry.activeBorderTopWidth).toBe(0);
-  expect(geometry.activeFontWeight).toBe(600);
+  expect(geometry.headerWidth).toBe(390);
+  expect(geometry.headerHeight).toBeGreaterThanOrEqual(48);
+  expect(geometry.headerTop).toBe(0);
+  expect(geometry.bottomNavCount).toBe(0);
   expect(geometry.shellPaddingTop).toBe(0);
   expect(geometry.touchAction).toBe("manipulation");
   expect(geometry.overscrollY).toBe("none");
   expect(geometry.viewportContent).toContain("viewport-fit=cover");
   expect(geometry.viewportContent).toContain("interactive-widget=resizes-content");
+
+  await siteHeader.getByTestId("phone-menu-button").click();
+  await expect(page.getByTestId("phone-menu-sheet")).toBeVisible();
+  await shot(page, "2309-menu.png");
+  await page.getByTestId("phone-menu-sheet").getByRole("button", { name: "관심종목", exact: true }).click();
+  await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
+  await shot(page, "2309-watch.png");
+
+  await page.goto("/?screen=explore");
+  await expect(page.locator("#phone-explore-ranking tbody tr")).toHaveCount(6);
+  await shot(page, "2309-explore.png");
 });

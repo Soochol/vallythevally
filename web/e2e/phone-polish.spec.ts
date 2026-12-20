@@ -3,7 +3,7 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import { contrastOf, contrastRatio, inkAndFill, over, resolveColors } from "./contrast";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
-import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, openPhoneMenuItem, PHONE } from "./phone";
 
 test.use(PHONE);
 
@@ -44,7 +44,7 @@ function sampleBook(code: string, base: number): OrderBook {
 }
 
 async function openWatchlist(page: Page) {
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+  await openPhoneMenuItem(page, "관심종목");
   const section = page.locator("section[aria-label='관심종목']");
   await expect(section).toContainText("삼성전자");
   return section;
@@ -161,7 +161,7 @@ test("다크·화이트 두 테마에서 새 휴대폰 요소의 대비가 기�
     body: { symbol: "005930", upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
   });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { body: sampleBook("005930", 70_000) });
-  await page.goto("/?tab=watch");
+  await page.goto("/?screen=watch");
   const watchSection = page.locator("section[aria-label='관심종목']");
   await expect(watchSection).toContainText("삼성전자");
 
@@ -172,10 +172,15 @@ test("다크·화이트 두 테마에서 새 휴대폰 요소의 대비가 기�
 
     const bgColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
 
-    const activeTab = page.getByRole("navigation", { name: "휴대폰 탭" }).locator('[aria-current="page"]');
-    const tabPairs = await inkAndFill(activeTab);
-    const tabContrast = await contrastOf(page, tabPairs, bgColor);
-    expect(tabContrast[0], `${theme} active tab`).toBeGreaterThanOrEqual(4.5);
+    await page.getByTestId("phone-menu-button").click();
+    const menuSheet = page.getByTestId("phone-menu-sheet");
+    await expect(menuSheet).toBeVisible();
+    const activeMenu = menuSheet.locator('[aria-current="page"]');
+    const menuPairs = await inkAndFill(activeMenu);
+    const menuContrast = await contrastOf(page, menuPairs, bgColor);
+    expect(menuContrast[0], `${theme} active menu`).toBeGreaterThanOrEqual(4.5);
+    await menuSheet.getByRole("button", { name: "메뉴 닫기", exact: true }).click();
+    await expect(menuSheet).toHaveCount(0);
 
     const firstRow = watchSection.locator('li[data-code="005930"]');
     await dispatchPointerDrag(firstRow.locator("[data-swipe-surface]"), -72, 2);

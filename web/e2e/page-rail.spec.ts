@@ -288,14 +288,18 @@ test.describe("종목 보내기", () => {
 test.describe("390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("세로 메뉴는 없고 하단 탭으로 페이지와 홈·종목 화면을 오간다", async ({ page }) => {
+  test("세로 메뉴는 없고 사이트 머리와 메뉴로 페이지와 홈을 오간다", async ({ page }) => {
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
     await expect(rail(page)).toBeHidden();
-    const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-    await expect(tabs.getByRole("button", { name: "홈", exact: true })).toHaveAttribute("aria-current", "page");
-    await tabs.getByRole("button", { name: "홈", exact: true }).click();
-    await expect(page).toHaveURL(/\/\?tab=home$/);
+    const header = page.getByTestId("phone-site-header");
+    await expect(header).toBeVisible();
+    await header.getByTestId("phone-menu-button").click();
+    const menuSheet = page.getByTestId("phone-menu-sheet");
+    await expect(menuSheet.locator("[data-phone-menu-item='market']")).toHaveAttribute("aria-current", "page");
+    await menuSheet.getByRole("button", { name: "메뉴 닫기", exact: true }).click();
+    await header.getByTestId("phone-brand-home").click();
+    await expect(page).toHaveURL(/\/\?screen=home$/);
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   });
 });
@@ -385,7 +389,7 @@ test.describe("휴대폰 폭", () => {
 
   test("색상 모드 버튼이 보이지 않는다", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("navigation").first()).toBeVisible();
+    await expect(page.getByTestId("phone-site-header")).toBeVisible();
     await expect(page.locator(".page-rail-theme")).toHaveCount(0);
   });
 });

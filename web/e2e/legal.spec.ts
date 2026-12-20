@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import { PUBLIC_APP_BASE_POLICY } from "../src/vault/headers";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { expect, test } from "./harness";
+import { openPhoneMenuItem } from "./phone";
 
 const SCREENS = path.resolve("../target/ux-screens");
 const NAVER_SESSION: PublicSession = {
@@ -206,7 +207,7 @@ test("공개 계정 메뉴에 약관·방침 링크와 네이버 연동 해제 �
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/market");
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='me']").click();
+  await openPhoneMenuItem(page, "계정 · 설정");
   await page.locator("[data-phone-pane='me']").getByRole("button", { name: "계정 설정", exact: true }).click();
   await expect(settings.getByRole("region", { name: "약관 및 정책" }).getByRole("link", { name: "개인정보처리방침" })).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
