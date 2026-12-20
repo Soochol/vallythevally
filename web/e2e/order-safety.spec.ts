@@ -3,7 +3,7 @@ import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import { INNER_EDGE_TOLERANCE_PX } from "../src/features/order/nearestCell";
 import { type Scenario, expect, fixedWait, pollSaved, SEARCH_BUTTON_TITLE } from "./harness";
-import { type Api, accountData, BASE, cellAt, center, chipAt, CODE, commandOf, dragChip, holdOrderIntent, holdOrderWrite, intentIds, openOrder, openOrderWindow, ordersOn, otherAccount, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
+import { type Api, accountData, BASE, cellAt, center, chipAt, CODE, commandOf, confirmOrdersOn, dragChip, holdOrderIntent, holdOrderWrite, intentIds, openOrder, openOrderWindow, ordersOn, otherAccount, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 
 const THREE = () => [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 3), openOrder("0000003", "sell", 70_100, 4)];
 const ROUTE_LABEL = { combined: "SOR", krx: "KRX", nxt: "NXT" } as const;
@@ -59,6 +59,7 @@ test("접수 합계 목록에서 값 글자를 눌러도 취소되지 않고 취
 
 test("1억원을 넘는 주문의 확인 상자에 종목 이름과 계좌 끝자리와 주문 경로가 보이고 확인 전 보내기 버튼은 다른 배경이다", async ({ page, scenario }) => {
   ordersOn(scenario);
+  confirmOrdersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
   await page.getByLabel("수량", { exact: true }).fill("1429");
@@ -377,6 +378,7 @@ test("주문 응답 전에 다른 종목으로 전환해도 이전 종목의 거
 
 test("정정 고액 확인 상자의 주문 경로는 창의 경로가 아니라 원주문의 거래소를 보인다", async ({ page, scenario }) => {
   ordersOn(scenario);
+  confirmOrdersOn(scenario);
   tradingApi(scenario, [openOrder("0000007", "buy", 70_000, 1500)]);
   await openOrderWindow(page, scenario);
   expect(await win(page).getAttribute("data-venue")).toBe("combined");

@@ -229,7 +229,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       });
     };
     const highValue = evalPrice > 0 && needsHighValueConfirm(evalPrice, entry.quantity);
-    if (highValue || ctx.confirmOrders) {
+    if (ctx.confirmOrders) {
       ask(ctx, {
         route: submission.route,
         side: entry.side,
@@ -242,7 +242,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         run: () => send(highValue),
       });
     } else {
-      send(false);
+      send(highValue);
     }
   };
 
@@ -314,7 +314,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         });
       };
       const highValue = orders.some((order) => needsHighValueConfirm(to, order.openQuantity));
-      if (highValue || ctx.confirmOrders) {
+      if (ctx.confirmOrders) {
         ask(ctx, {
           route: routesOf(orders),
           side,
@@ -354,7 +354,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         guardNewOrder(() => sink.amendAll({ side, price: to, orders, retry: (orderNos) => amendSide(side, to, orderNos) }));
       };
       const highValue = orders.some((order) => needsHighValueConfirm(to, order.openQuantity));
-      if (highValue || ctx.confirmOrders) {
+      if (ctx.confirmOrders) {
         const quantity = quantityOf(orders);
         ask(ctx, {
           route: routesOf(orders),

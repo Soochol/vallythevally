@@ -253,6 +253,7 @@ describe("createOrderCommands", () => {
 
   it("requires high-value confirmation and re-checks replay lock when confirmed", () => {
     let ctx = makeContext({
+      confirmOrders: true,
       quantity: 2_000,
       capacity: { sellableQuantity: 2_000, buying: cashBuying(300_000_000) },
     });
@@ -341,6 +342,7 @@ describe("createOrderCommands", () => {
 
   it("매수 비율 주문이 고액 확인을 거칠 때는 확인 실행 시점에만 비율 모드를 해제하고 미확인이나 거절에서는 유지한다", () => {
     let ctx = makeContext({
+      confirmOrders: true,
       quantity: 10,
       buyRatio: 50,
       capacity: { sellableQuantity: 50, buying: cashBuying(300_000_000) },
@@ -648,5 +650,37 @@ describe("시간외 종가 주문", () => {
     confirms[0]!.run();
     expect(sink.cancelPrices).toHaveBeenCalledTimes(1);
     expect(sink.cancelOne).toHaveBeenCalledWith("AH-1", "post");
+  });
+});
+
+describe("1억원 이상 주문", () => {
+  const rich = (confirmOrders: boolean) => () => makeContext({ confirmOrders, quantity: 1_429, capacity: { sellableQuantity: 50, buying: cashBuying(1_000_000_000) } });
+
+  it("주문 전 확인이 꺼져 있으면 묻지 않고 고액 확인 표시를 실어 보낸다", () => {
+    const { sink, confirms } = makeSink();
+    createOrderCommands(rich(false), sink, NEVER_LOCKED).place("buy", 70_000);
+    expect(confirms).toHaveLength(0);
+    expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ quantity: 1_429, confirmHighValue: true }));
+  });
+
+  it("주문 전 확인이 켜져 있으면 고액 표시를 단 확인을 거쳐 보낸다", () => {
+    const { sink, confirms } = makeSink();
+    createOrderCommands(rich(true), sink, NEVER_LOCKED).place("buy", 70_000);
+    expect(sink.place).not.toHaveBeenCalled();
+    expect(confirms.map((request) => request.highValue)).toEqual([true]);
+    confirms[0]!.run();
+    expect(sink.place).toHaveBeenCalledWith(expect.objectContaining({ quantity: 1_429, confirmHighValue: true }));
+  });
+
+  it("주문 전 확인이 꺼져 있으면 1억원 이상 정정도 묻지 않고 보낸다", () => {
+    const big = { ...SAMPLE_ORDER, quantity: 1_429, openQuantity: 1_429 };
+    const group = { side: "buy" as const, price: 70_000, quantity: 1_429, orders: [big] };
+    const { sink, confirms } = makeSink();
+    const commands = createOrderCommands(() => makeContext({ groups: new Map([["buy:70000", group]]), capacity: { sellableQuantity: 50, buying: cashBuying(1_000_000_000) } }), sink, NEVER_LOCKED);
+    commands.modifyOrders("buy", 70_000, [big], 70_100);
+    commands.amendSide("buy", 70_100);
+    expect(confirms).toHaveLength(0);
+    expect(sink.modifyAll).toHaveBeenCalledTimes(1);
+    expect(sink.amendAll).toHaveBeenCalledTimes(1);
   });
 });
