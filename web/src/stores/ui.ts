@@ -14,7 +14,7 @@ import { resolveLadderDensity, type OrderSettings } from "../layout/windows/orde
 import { activeThresholdWon, isValidThresholdWon, presetOf, sameTradeHighlight, type TradeHighlight } from "../layout/windows/tradeHighlight";
 import type { WhaleMinWon } from "../layout/windows/whaleThreshold";
 import { appliedDensity, DEFAULT_DENSITY, subscribeDensity, type Density } from "../persist/density";
-import { type CrosshairSyncPref, DEFAULT_UI_PREFS, MAX_RECENT, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
+import { type CrosshairSyncPref, DEFAULT_UI_PREFS, MAX_RECENT, type ReplayFutureBarsMode, type Theme, type UiExtra, type UiPrefs } from "../persist/uiState";
 import { normalizeDisplayName } from "../persist/profile";
 import { registerWindowReclaim } from "./windowReclaim";
 
@@ -39,6 +39,7 @@ interface UiStore {
   restoreOrderWindow(layoutId: string, window: string, entries: OrderEntries): void;
   setHotkeys(hotkeys: HotkeyOverrides): void;
   setBookReplay(enabled: boolean): void;
+  setReplayFutureBars(mode: ReplayFutureBarsMode): void;
   setBrokerPrefs(patch: Partial<BrokerPrefs>): void;
   setChartPeriodTemplate(profile: PeriodProfile, settings: PeriodChartSettings | undefined): void;
   setTradeHighlight(highlight: TradeHighlight): void;
@@ -102,6 +103,7 @@ export const useUiStore = create<UiStore>()((set, get) => {
       }),
     setHotkeys: (hotkeys) => edit((p) => (p.hotkeys === hotkeys ? p : { ...p, hotkeys })),
     setBookReplay: (bookReplay) => edit((p) => (p.bookReplay === bookReplay ? p : { ...p, bookReplay })),
+    setReplayFutureBars: (replayFutureBars) => edit((p) => (p.replayFutureBars === replayFutureBars ? p : { ...p, replayFutureBars })),
     setBrokerPrefs: (patch) =>
       edit((p) => {
         const brokers = mergeBrokerPrefs(p.brokers, patch);
@@ -211,3 +213,5 @@ export const useLastCustomMinWon = (): number | null => useUiStore((s) => s.last
 export const useKeepDateOnPeriodChange = (): boolean => useUiStore((s) => s.prefs.keepDateOnPeriodChange);
 
 export const useCrosshairSync = (): CrosshairSyncPref => useUiStore((s) => s.prefs.crosshairSync);
+
+export const useReplayFutureBars = (): ReplayFutureBarsMode => useUiStore((s) => s.prefs.replayFutureBars);
