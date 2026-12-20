@@ -923,7 +923,7 @@ test.describe("390px", () => {
     await expect(list(page)).toBeHidden();
   });
 
-  test("390px 상세에서 비교 독이 탭 줄 위 safe-area 안에 놓이고 구성 종목이 두 줄 목록으로 보인다", async ({ page }) => {
+  test("390px 상세에서 비교 독이 safe-area 안에 놓이고 구성 종목이 두 줄 목록으로 보인다", async ({ page }) => {
     await page.goto("/etf?code=444200&tab=holdings&basket=444200,091160");
     await emulateSafeArea(page);
     const dock = page.getByRole("region", { name: "비교 바구니 관리", exact: true });
@@ -931,9 +931,7 @@ test.describe("390px", () => {
     await expect(page.getByRole("list", { name: "비교 바구니" }).locator("li")).toHaveCount(2);
     await expect(page.getByRole("button", { name: "겹침 보기" })).toBeVisible();
 
-    const phoneTabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-    const [dockBox, tabsBox] = [(await dock.boundingBox())!, (await phoneTabs.boundingBox())!];
-    expect(dockBox.y + dockBox.height).toBeLessThanOrEqual(tabsBox.y + 1);
+    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
     await expectSafeAreaRespected(page, dock);
 
     const tabs = page.getByRole("tablist", { name: "ETF 상세" }).getByRole("tab");

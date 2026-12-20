@@ -146,12 +146,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       scenario.live.kiwoomLink = NO_KEY;
       answerKiwoom(scenario);
       await page.goto(viewport.width < 768 ? "/?screen=stock&code=005930" : "/");
-      if (viewport.width < 768) {
-        await page.getByRole("button", { name: "뒤로", exact: true }).click();
-        await openWizard(page, viewport.width);
-      } else {
-        await openWizard(page, viewport.width);
-      }
+      await openWizard(page, viewport.width);
       await wizard(page).getByLabel("포털에 지금 공인 IP를 등록했습니다").check();
       await wizard(page).getByRole("button", { name: "나중에 하기" }).click();
       await expect(wizard(page)).toHaveCount(0);

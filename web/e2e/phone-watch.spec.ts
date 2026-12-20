@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import { expect, pollSaved, type Scenario, test } from "./harness";
-import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, openPhoneMenuItem, PHONE } from "./phone";
 
 test.use(PHONE);
 
@@ -66,7 +66,7 @@ async function dispatchPointerDrag(locator: Locator, dx: number, dy: number, ste
 }
 
 async function openWatchTab(page: Page): Promise<Locator> {
-  await page.goto("/?tab=watch");
+  await page.goto("/?screen=watch");
   const section = page.locator("section[aria-label='관심종목']");
   await expect(section).toBeVisible();
   return section;
@@ -235,11 +235,10 @@ test("200종목 목록에서 DOM 행 30 이하와 보이는 줄 시세 구독 24
     }),
   });
 
-  const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-  await tabs.locator("[data-phone-tab='home']").click();
+  await page.getByTestId("phone-brand-home").click();
   await pollSaved(() => latestWatch()).toEqual([]);
 
-  await tabs.locator("[data-phone-tab='watch']").click();
+  await openPhoneMenuItem(page, "관심종목");
   await pollSaved(() => latestWatch()?.length ?? 0).toBeGreaterThan(0);
   expect(latestWatch()!.length).toBeLessThanOrEqual(24);
 });

@@ -15,11 +15,6 @@ const screen: Screen = {
 
 async function openPanel(page: Page, width: number) {
   if (width < 768) {
-    const back = page.getByRole("button", { name: "뒤로", exact: true });
-    if (await back.isVisible()) {
-      await back.click();
-      await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toBeVisible();
-    }
     await openPhoneMoreItem(page, "스크리너");
   } else {
     await openScreener(page);

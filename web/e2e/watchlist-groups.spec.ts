@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import { type Scenario, expect, test, pollSaved } from "./harness";
+import { openPhoneMenuItem } from "./phone";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const row = (page: Page, code: string) => panel(page).locator(`li[data-code="${code}"]`);
@@ -146,7 +147,7 @@ test("메모 팝오버에 글자·배경색·아이콘 순서로 있고 8색 중
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+  await openPhoneMenuItem(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "purple");
 
@@ -283,7 +284,7 @@ test("휴대폰 관심종목도 메모를 보이고 편집에서 종목을 메�
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+  await openPhoneMenuItem(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.getByRole("button", { name: "메모 반도체", exact: true })).toBeVisible();
   await expect(sheet.getByRole("button", { name: "메모 기타", exact: true })).toBeVisible();
@@ -349,7 +350,7 @@ test("휴대폰에서 두 자리에 있는 종목은 고른 자리에서만 빼�
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+  await openPhoneMenuItem(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await sheet.getByRole("button", { name: "편집", exact: true }).click();
   await sheet.getByRole("list", { name: "둘째", exact: true }).getByRole("button", { name: "에코프로 행 동작", exact: true }).click();
@@ -475,7 +476,7 @@ test("관심종목 머리는 데스크톱과 휴대폰 폭에서 넘치지 않�
   expect(await head(page).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+  await openPhoneMenuItem(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.getByRole("button", { name: "관심종목에 넣기" })).toBeVisible();
   expect(await sheet.locator(".phone-watch-head").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);

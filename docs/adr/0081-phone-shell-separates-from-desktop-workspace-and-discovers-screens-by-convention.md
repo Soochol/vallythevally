@@ -1,5 +1,7 @@
 # 휴대폰은 PC 작업 영역과 분리된 셸을 쓰고 화면은 이름 규약으로 찾는다
 
+> **일부 대체됨:** 하단 탭 4개(`PhoneBottomNav`)와 단일 종목 허브 이동 구조는 [ADR 0112](0112-phone-uses-site-header-menu-stacked-home-and-separate-full-chart.md)로 대체되었다. PC 작업 영역과의 상태 분리(`phoneState.ts`), `import.meta.glob("../phone-*/screen.tsx")` 이름 규약 탐색, 휴대폰 종목 화면 보기 전용 원칙, 숨김·비활성 실시간 구독 중단(`usePhoneVisibility`)은 그대로 유지된다.
+
 지금까지 휴대폰 화면은 PC 작업 영역의 활성 차트 칸 하나를 그대로 띄우고 나머지 기능을 더보기 시트 한 줄 목록에 모아 두었다. 이 구조에서는 고래·프로그램·거래원·투자자·순위·장전·테마·유사 패턴에 닿는 길이 없고, 폰에서 종목이나 주기를 바꾸면 PC 작업 영역의 활성 칸 상태가 함께 바뀌었다. 2026-12-06 사용자 승인을 바탕으로 휴대폰을 PC 작업 영역에서 분리한 독립 셸(`web/src/features/phone-shell/`)로 다시 짠다.
 
 ## 결정

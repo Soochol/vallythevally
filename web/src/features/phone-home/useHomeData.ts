@@ -4,6 +4,12 @@ import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhas
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WatchMicroRow } from "../../api/generated/WatchMicroRow";
+import { fetchWatchMicro } from "../../api/microSeries";
+import { useSymbolInfosQuery } from "../../api/queries";
+import { usePublicMode } from "../../api/serverMode";
+import { fetchQuotes } from "../../api/userData";
+import { isIndexCode } from "../../lib/symbol";
+import { displayOrder } from "../../lib/watchlist";
 import {
   useMarketFlow,
   useMarketIndex,
@@ -11,18 +17,14 @@ import {
   useMarketSectors,
   useMarketStreaks,
 } from "../../session/marketOverview";
-import { fetchWatchMicro } from "../../api/microSeries";
-import { useSymbolInfosQuery } from "../../api/queries";
-import { usePublicMode } from "../../api/serverMode";
-import { fetchQuotes } from "../../api/userData";
-import { isIndexCode } from "../../lib/symbol";
-import { displayOrder } from "../../lib/watchlist";
+import { useAccountStore } from "../../stores/account";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { quoteBook, useRealtimeStore, whaleBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
-import { useWatchlists, useWatchlistStore } from "../../stores/watchlist";
+import { resolveList, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
 import { useIntradaySeries } from "../index-intraday/intradayData";
 import { toneOf } from "../market-page/marketFormat";
+import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { usePhoneLive } from "../phone-shell/usePhoneVisibility";
 import type { MiniMapTile } from "../phone-ui/types";
 import { useOverviewOn } from "../status/marketFeed";
@@ -41,11 +43,13 @@ import {
   HOME_INDEX_SYMBOLS,
   HOME_MAX_LIVE_SUBSCRIPTIONS,
   HOME_MOVER_LIMIT,
+  HOME_WATCH_PREVIEW_LIMIT,
   type HomeConnectionBadge,
   type HomeIndexCardModel,
   type HomeMoverCardModel,
   type HomeSnapshot,
   type HomeSubjectFlowRow,
+  type HomeWatchPreviewRow,
 } from "./types";
 
 const HOME_SNAPSHOT_STALE_MS = 60_000;
@@ -54,6 +58,9 @@ const EMPTY_MOVERS: readonly HomeMoverCardModel[] = [];
 
 export interface HomeDataResult {
   readonly connectionBadge: HomeConnectionBadge;
+  readonly showWatchCard: boolean;
+  readonly watchListName: string;
+  readonly watchPreview: readonly HomeWatchPreviewRow[];
   readonly indices: readonly HomeIndexCardModel[];
   readonly receivedAt: number | null;
   readonly phase: MarketOverviewPhase | null;
@@ -78,11 +85,20 @@ export function useHomeData({
   const [cachedSnapshot] = useState<HomeSnapshot | null>(() => readHomeSnapshot());
   const { resumeCount } = usePhoneLive();
   const connection = useRealtimeStore((state) => state.connection);
+  const accountStatus = useAccountStore((state) => state.status);
   const link = useFeedLink();
   const venue = useVenue();
   const publicMode = usePublicMode();
   const lists = useWatchlists();
+  const watchListId = usePhoneShellStore((state) => state.watchListId);
   const watchlistLoaded = useWatchlistStore((state) => state.loadedRevision !== null);
+
+  const showWatchCard = accountStatus?.state !== "signed_out";
+  const activeList = useMemo(() => resolveList(lists, watchListId), [lists, watchListId]);
+  const watchPreviewSymbols = useMemo(
+    () => (showWatchCard ? displayOrder(activeList).slice(0, HOME_WATCH_PREVIEW_LIMIT) : []),
+    [showWatchCard, activeList],
+  );
 
   const connected = link === null || link.state === "connected";
   const indexOn = useOverviewOn("index");
@@ -116,14 +132,31 @@ export function useHomeData({
     return unique;
   }, [lists]);
 
+  const querySymbols = useMemo(() => {
+    const seen = new Set<SymbolCode>();
+    const combined: SymbolCode[] = [];
+    for (const code of watchPreviewSymbols) {
+      if (seen.has(code)) continue;
+      seen.add(code);
+      combined.push(code);
+    }
+    for (const code of candidates) {
+      if (seen.has(code)) continue;
+      seen.add(code);
+      combined.push(code);
+    }
+    return combined;
+  }, [watchPreviewSymbols, candidates]);
+
   const candidatesKey = candidates.join(",");
-  const symbolInfosQuery = useSymbolInfosQuery(candidates, { enabled: liveGate });
+  const querySymbolsKey = querySymbols.join(",");
+  const symbolInfosQuery = useSymbolInfosQuery(querySymbols, { enabled: liveGate });
   const symbolInfos = symbolInfosQuery.data;
 
   const quotesQuery = useQuery({
-    queryKey: ["phone-home", "quotes", venue, candidatesKey] as const,
-    queryFn: ({ signal }) => fetchQuotes(candidates, venue, signal),
-    enabled: liveGate && candidates.length > 0,
+    queryKey: ["phone-home", "quotes", venue, querySymbolsKey] as const,
+    queryFn: ({ signal }) => fetchQuotes(querySymbols, venue, signal),
+    enabled: liveGate && querySymbols.length > 0,
     placeholderData: keepPreviousData,
     staleTime: HOME_SNAPSHOT_STALE_MS,
     refetchInterval: liveGate && !publicMode ? HOME_SNAPSHOT_STALE_MS : false,
@@ -139,6 +172,21 @@ export function useHomeData({
 
   const quotesSettled = quotesQuery.data !== undefined && !quotesQuery.isPlaceholderData;
 
+  const symbolNames = useMemo(() => {
+    const names = new Map<SymbolCode, string>();
+    for (const item of cachedSnapshot?.movers ?? EMPTY_MOVERS) {
+      if (item.name && item.name !== item.symbol) names.set(item.symbol, item.name);
+    }
+    for (const info of symbolInfos) names.set(info.code, info.name);
+    return names;
+  }, [cachedSnapshot, symbolInfos]);
+
+  const quoteMap = useMemo(() => {
+    const map = new Map<SymbolCode, Quote>();
+    for (const quote of quotesQuery.data ?? []) map.set(quote.symbol, quote);
+    return map;
+  }, [quotesQuery.data]);
+
   const rankedMovers = useMemo(() => {
     if (candidates.length === 0) {
       if (!watchlistLoaded && cachedSnapshot && cachedSnapshot.movers.length > 0) {
@@ -146,15 +194,6 @@ export function useHomeData({
       }
       return [];
     }
-
-    const symbolNames = new Map<SymbolCode, string>();
-    for (const item of cachedSnapshot?.movers ?? EMPTY_MOVERS) {
-      if (item.name && item.name !== item.symbol) symbolNames.set(item.symbol, item.name);
-    }
-    for (const info of symbolInfos) symbolNames.set(info.code, info.name);
-
-    const quoteMap = new Map<SymbolCode, Quote>();
-    for (const quote of quotesQuery.data ?? []) quoteMap.set(quote.symbol, quote);
 
     const microMap = new Map<SymbolCode, WatchMicroRow>();
     for (const row of microQuery.data?.rows ?? []) microMap.set(row.symbol, row);
@@ -206,9 +245,10 @@ export function useHomeData({
     candidates,
     watchlistLoaded,
     cachedSnapshot,
-    symbolInfos,
+    symbolNames,
     quotesSettled,
     quotesQuery.data,
+    quoteMap,
     microQuery.data,
     proQuery.data,
     kospiStreaksQuery.data,
@@ -219,13 +259,30 @@ export function useHomeData({
     () => rankedMovers.map((item) => item.symbol).slice(0, HOME_MOVER_LIMIT),
     [rankedMovers],
   );
-  const topMoverKey = topMoverSymbols.join(",");
 
+  const liveQuoteSymbols = useMemo(() => {
+    const budget = Math.max(0, HOME_MAX_LIVE_SUBSCRIPTIONS - HOME_INDEX_SYMBOLS.length);
+    const seen = new Set<SymbolCode>();
+    const combined: SymbolCode[] = [];
+    for (const sym of watchPreviewSymbols) {
+      if (seen.has(sym) || combined.length >= budget) continue;
+      seen.add(sym);
+      combined.push(sym);
+    }
+    for (const sym of topMoverSymbols) {
+      if (seen.has(sym) || combined.length >= budget) continue;
+      seen.add(sym);
+      combined.push(sym);
+    }
+    return combined;
+  }, [watchPreviewSymbols, topMoverSymbols]);
+
+  const liveQuoteKey = liveQuoteSymbols.join(",");
   const [liveQuotes, setLiveQuotes] = useState<ReadonlyMap<SymbolCode, Quote>>(() => new Map());
 
   useEffect(() => {
-    if (!liveActive || topMoverKey === "") return;
-    const leased = topMoverKey.split(",");
+    if (!liveActive || liveQuoteKey === "") return;
+    const leased = liveQuoteKey.split(",");
     const release = quoteBook.lease(leased);
 
     let dirty = false;
@@ -285,7 +342,33 @@ export function useHomeData({
       if (timerId !== null) clearTimeout(timerId);
       if (rafId !== 0) cancelAnimationFrame(rafId);
     };
-  }, [liveActive, topMoverKey]);
+  }, [liveActive, liveQuoteKey]);
+
+  const cachedMoverBySymbol = useMemo(() => {
+    const map = new Map<SymbolCode, HomeMoverCardModel>();
+    for (const item of cachedSnapshot?.movers ?? EMPTY_MOVERS) {
+      map.set(item.symbol, item);
+    }
+    return map;
+  }, [cachedSnapshot]);
+
+  const watchPreview = useMemo<readonly HomeWatchPreviewRow[]>(() => {
+    if (!showWatchCard) return [];
+    return watchPreviewSymbols.map((code) => {
+      const liveQuote = liveQuotes.get(code);
+      const fetchedQuote = quoteMap.get(code);
+      const cachedMover = cachedMoverBySymbol.get(code);
+      const price = liveQuote?.price ?? fetchedQuote?.price ?? cachedMover?.price ?? null;
+      const changeRate = liveQuote?.changeRate ?? fetchedQuote?.changeRate ?? cachedMover?.changeRate ?? null;
+      return {
+        symbol: code,
+        name: symbolNames.get(code) ?? code,
+        price,
+        changeRate,
+        direction: changeRate !== null ? toneOf(changeRate) : "flat",
+      };
+    });
+  }, [showWatchCard, watchPreviewSymbols, liveQuotes, quoteMap, cachedMoverBySymbol, symbolNames]);
 
   const movers = useMemo(
     () =>
@@ -392,8 +475,10 @@ export function useHomeData({
       void kospiStreaksQuery.refetch();
       void kosdaqStreaksQuery.refetch();
     }
-    if (candidates.length > 0) {
+    if (querySymbols.length > 0) {
       void quotesQuery.refetch();
+    }
+    if (candidates.length > 0) {
       void microQuery.refetch();
     }
   };
@@ -407,16 +492,20 @@ export function useHomeData({
   }, [liveActive, resumeCount]);
 
   const liveSubscriptionCount = liveActive
-    ? Math.min(HOME_MAX_LIVE_SUBSCRIPTIONS, HOME_INDEX_SYMBOLS.length + topMoverSymbols.length)
+    ? Math.min(HOME_MAX_LIVE_SUBSCRIPTIONS, HOME_INDEX_SYMBOLS.length + liveQuoteSymbols.length)
     : 0;
 
-  const renderedRowCount = indices.length + subjects.length + movers.length + sectorTiles.length;
+  const renderedRowCount =
+    watchPreview.length + indices.length + subjects.length + movers.length + sectorTiles.length;
   const hasWatchlistSymbols = candidates.length > 0;
   const watchlistLoading = !watchlistLoaded && cachedSnapshot === null;
   const sectorsLoading = sectorsQuery.isPending && sectorTiles.length === 0;
 
   return {
     connectionBadge,
+    showWatchCard,
+    watchListName: activeList.name,
+    watchPreview,
     indices,
     receivedAt: marketContext.receivedAt,
     phase: marketContext.phase,

@@ -10,6 +10,7 @@ import {
   expectSafeAreaRespected,
   expectTextSizes,
   expectTouchTargets,
+  openPhoneSearch,
   PHONE,
   PHONE_LANDSCAPE,
 } from "./phone";
@@ -62,7 +63,7 @@ function programRows(): RankingRow[] {
   ];
 }
 
-test("탐색 탭 8칸 바로가기, 탐색 탭 두 번 검색, 미구현 칸 준비 중입니다, 터치 대상과 safe-area를 지킨다", async ({ page, scenario }) => {
+test("탐색 화면 8칸 바로가기, 검색 열기, 미구현 칸 준비 중입니다, 터치 대상과 safe-area를 지킨다", async ({ page, scenario }) => {
   serveRankings(scenario);
   const screens: Screen[] = [
     { id: "scr-1", name: "신고가 돌파", markets: [], exclude: [], conditions: [] },
@@ -71,7 +72,7 @@ test("탐색 탭 8칸 바로가기, 탐색 탭 두 번 검색, 미구현 칸 준
   const current = scenario.documents.screens();
   scenario.documents.saveScreens({ revision: current.revision + 1, screens });
 
-  await page.goto("/?tab=explore");
+  await page.goto("/?screen=explore");
   await emulateSafeArea(page);
 
   const pane = page.locator("[data-phone-pane='explore']");
@@ -88,8 +89,7 @@ test("탐색 탭 8칸 바로가기, 탐색 탭 두 번 검색, 미구현 칸 준
   await expectSafeAreaRespected(page, pane);
   await expectTextSizes(page);
 
-  const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-  await tabs.locator("[data-phone-tab='explore']").click();
+  await openPhoneSearch(page);
   await expect(page.getByRole("dialog", { name: "종목 검색" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "종목 검색" })).toHaveCount(0);
@@ -170,7 +170,7 @@ test("순위 조각 전환, 표 가로 스크롤과 첫 열 고정, 공개 모�
     return { body };
   });
 
-  await page.goto("/?tab=explore");
+  await page.goto("/?screen=explore");
   const ranking = page.locator("#phone-explore-ranking");
   await expect(ranking.locator("tbody tr")).toHaveCount(2);
 
@@ -252,7 +252,7 @@ test("순위 조각 전환, 표 가로 스크롤과 첫 열 고정, 공개 모�
 test("순위 미리보기 시세 구독 수가 보이는 줄 수를 넘지 않고 탭을 떠나면 0으로 끊긴다", async ({ page, scenario }) => {
   serveRankings(scenario);
 
-  await page.goto("/?tab=explore");
+  await page.goto("/?screen=explore");
   const ranking = page.locator("#phone-explore-ranking");
   await expect(ranking.locator("tbody tr")).toHaveCount(6);
 
@@ -267,8 +267,8 @@ test("순위 미리보기 시세 구독 수가 보이는 줄 수를 넘지 않�
     return watchFrames[watchFrames.length - 1]?.symbols.length ?? 0;
   }).toBe(6);
 
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='home']").click();
-  await expect(page).toHaveURL(/tab=home/);
+  await page.getByTestId("phone-brand-home").click();
+  await expect(page).toHaveURL(/screen=home/);
 
   await expect.poll(() => {
     const watchFrames = scenario.live.messages.filter((m) => m.type === "watch");
@@ -287,7 +287,7 @@ test("순위 줄을 누르면 종목 허브가 열리고 내 조건식 줄을 �
     ],
   });
 
-  await page.goto("/?tab=explore");
+  await page.goto("/?screen=explore");
   const ranking = page.locator("#phone-explore-ranking");
   await expect(ranking.locator("tbody tr")).toHaveCount(6);
 
@@ -295,7 +295,7 @@ test("순위 줄을 누르면 종목 허브가 열리고 내 조건식 줄을 �
   await expect(page).toHaveURL(/screen=stock/);
   await expect(page).toHaveURL(/code=005930/);
 
-  await page.goto("/?tab=explore");
+  await page.goto("/?screen=explore");
   const myScreens = page.getByRole("region", { name: "내 조건식" });
   await myScreens.getByRole("button", { name: "둘째 식" }).click();
   const screener = page.locator("aside[aria-label='스크리너']");
@@ -306,9 +306,9 @@ test("순위 줄을 누르면 종목 허브가 열리고 내 조건식 줄을 �
 test.describe("가로 844x390", () => {
   test.use(PHONE_LANDSCAPE);
 
-  test("가로 화면에서도 탐색 탭이 가로 넘침 없이 보인다", async ({ page, scenario }) => {
+  test("가로 화면에서도 탐색 화면이 가로 넘침 없이 보인다", async ({ page, scenario }) => {
     serveRankings(scenario);
-    await page.goto("/?tab=explore");
+    await page.goto("/?screen=explore");
     const pane = page.locator("[data-phone-pane='explore']");
     await expect(pane).toBeVisible();
     await expect(pane.locator("#phone-explore-ranking tbody tr")).toHaveCount(6);

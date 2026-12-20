@@ -48,11 +48,91 @@
   padding: var(--s2) var(--s3) var(--s4);
 }
 
+.ph-watch-body {
+  display: flex;
+  flex-direction: column;
+}
+
+.ph-watch-body .ui-state {
+  padding: var(--s3);
+  gap: var(--s1);
+}
+
+.ph-watch-body .ui-state .btn {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--s3);
+}
+
+.ph-watch-row {
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  width: 100%;
+  height: 48px;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--s3);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ph-watch-row:active {
+  background: var(--raised);
+}
+
+.ph-watch-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  gap: var(--s0);
+}
+
+.ph-watch-name {
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--fs-m);
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ph-watch-code {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+.ph-watch-quote {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  gap: var(--s2);
+}
+
+.ph-watch-price {
+  color: var(--text);
+  font-size: var(--fs-m);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .ph-idx-strip {
   display: flex;
   flex: none;
   gap: var(--s2);
   height: 88px;
+  padding: 0 var(--s3) var(--s3);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -89,6 +169,18 @@
 
 .ph-idx-card-static:active {
   background: var(--surface);
+}
+
+.ph-card .ph-idx-card {
+  background: var(--bg);
+}
+
+.ph-card .ph-idx-card:active {
+  background: var(--raised);
+}
+
+.ph-card .ph-idx-card-static:active {
+  background: var(--bg);
 }
 
 .ph-idx-name {
@@ -148,8 +240,8 @@
 
 .ph-card-head-main {
   display: flex;
-  align-items: baseline;
-  gap: var(--s1);
+  align-items: center;
+  gap: var(--s2);
   min-width: 0;
   overflow: hidden;
 }
@@ -178,6 +270,7 @@
   flex: none;
   align-items: center;
   justify-content: flex-end;
+  gap: var(--s2);
   min-height: 20px;
   white-space: nowrap;
 }

@@ -1,19 +1,25 @@
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import type { CellStatus } from "../../chart/ChartController";
 import { useSymbolInfo } from "../../api/queries";
+import type { CellStatus } from "../../chart/ChartController";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isPeriod } from "../../lib/symbol";
 import { isVenue } from "../../lib/venue";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useUiStore } from "../../stores/ui";
-import { BookIcon, CollapseIcon, PenIcon } from "../../ui/icons";
+import {
+  BookIcon,
+  CollapseIcon,
+  ExpandIcon,
+  PenIcon,
+} from "../../ui/icons";
 import { PhonePeriodBar } from "../phone/PeriodChips";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { type ConsensusAxisPoint, SectionTabs } from "../phone-ui";
 import { registerPhoneChart } from "../surface/surfacePort";
+import { FullChartBar } from "./FullChartBar";
 import { LandscapeBookStrip } from "./LandscapeBookStrip";
 import { resolveStockListContext, stepStockListSymbol } from "./listNavigation";
 import { PhoneIndicatorSheet } from "./PhoneIndicatorSheet";
@@ -56,9 +62,14 @@ export default function PhoneStockScreen({
   symbol,
   section,
   stockContext,
+  mode = "page",
+  forcePortrait: forcePortraitProp,
+  onSetForcePortrait,
   onOpenStock,
+  onOpenChart,
+  onCloseChart,
+  onOpenMenu,
   onSetSection,
-  onBack,
   onOpenSearch,
 }: PhoneScreenProps) {
   const period = usePhoneShellStore((s) => s.period);
@@ -79,7 +90,7 @@ export default function PhoneStockScreen({
   const isIndex = isIndexCode(symbol);
   const isLandscapeViewport = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const drawingTool = useDrawingSession((s) => s.tool);
-  const [forcePortrait, setForcePortrait] = useState(false);
+  const [localForcePortrait, setLocalForcePortrait] = useState(false);
   const [landscapeBookOpen, setLandscapeBookOpen] = useState(false);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
   const [consensusAxes, setConsensusAxes] = useState<readonly ConsensusAxisPoint[] | undefined>(undefined);
@@ -89,20 +100,25 @@ export default function PhoneStockScreen({
   const dragStartY = useRef<number | null>(null);
   const draggedHandle = useRef(false);
 
+  const forcePortrait = forcePortraitProp ?? localForcePortrait;
+  const setForcePortrait = onSetForcePortrait ?? setLocalForcePortrait;
+  const isFullChart = mode === "chart";
   const isLandscape = isLandscapeViewport && !forcePortrait;
+  const showFullChartChrome = isFullChart && !isLandscape;
+  const showStockPageChrome = !isFullChart && !isLandscape;
 
   useEffect(() => {
     if (!isLandscapeViewport) {
       setForcePortrait(false);
       setLandscapeBookOpen(false);
     }
-  }, [isLandscapeViewport]);
+  }, [isLandscapeViewport, setForcePortrait]);
 
   useEffect(() => {
-    if (!isLandscape) {
+    if (!isLandscape && !isFullChart) {
       useDrawingSession.getState().setTool(PHONE_STOCK_CELL_ID, null);
     }
-  }, [isLandscape]);
+  }, [isLandscape, isFullChart]);
 
   useEffect(
     () => () => {
@@ -111,7 +127,7 @@ export default function PhoneStockScreen({
     [],
   );
 
-  const drawingEditable = isLandscape && drawingTool !== null;
+  const drawingEditable = (isLandscape || isFullChart) && drawingTool !== null;
 
   useEffect(
     () =>
@@ -154,13 +170,13 @@ export default function PhoneStockScreen({
       useUiStore.getState().setVenue(queryVenue);
     }
     const next = new URLSearchParams();
-    next.set("screen", "stock");
+    next.set("screen", isFullChart ? "chart" : "stock");
     next.set("code", symbol);
     if (section) next.set("section", section);
     const queryList = params.get("list");
     if (queryList) next.set("list", queryList);
     navigate(`/?${next.toString()}`, { replace: true, state: location.state });
-  }, [location.search, location.state, navigate, section, setPeriod, symbol]);
+  }, [location.search, location.state, navigate, section, setPeriod, symbol, isFullChart]);
 
   const listContext = useMemo(
     () => resolveStockListContext(stockContext?.listSymbols, location.search, symbol),
@@ -199,6 +215,11 @@ export default function PhoneStockScreen({
     setPriceAlertOpen(true);
   }, []);
 
+  const toggleDrawingTool = useCallback(() => {
+    const session = useDrawingSession.getState();
+    session.setTool(PHONE_STOCK_CELL_ID, session.tool === null ? "trendline" : null);
+  }, []);
+
   const handleHandlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     dragStartY.current = event.clientY;
     draggedHandle.current = false;
@@ -234,8 +255,14 @@ export default function PhoneStockScreen({
   const symbolAlertCount = symbolPriceAlerts.length;
 
   return (
-    <div className="phone-stock" data-phone-screen="stock" data-symbol={symbol} data-landscape={isLandscape ? "true" : "false"}>
-      {!isLandscape && (
+    <div
+      className="phone-stock"
+      data-phone-screen="stock"
+      data-symbol={symbol}
+      data-landscape={isLandscape ? "true" : "false"}
+      data-full-chart={isFullChart ? "true" : "false"}
+    >
+      {showStockPageChrome && (
         <StockHeader
           cellId={PHONE_STOCK_CELL_ID}
           symbol={symbol}
@@ -248,7 +275,6 @@ export default function PhoneStockScreen({
           swipeEnabled={listContext.swipeEnabled}
           listPositionLabel={listContext.positionLabel}
           onSwipeStep={handleSwipeStep}
-          onBack={onBack}
           onOpenSearch={onOpenSearch}
         />
       )}
@@ -285,11 +311,7 @@ export default function PhoneStockScreen({
               className="phone-period-icon-btn"
               aria-label="그리기"
               aria-pressed={drawingTool !== null}
-              onClick={() => {
-                useDrawingSession
-                  .getState()
-                  .setTool(PHONE_STOCK_CELL_ID, drawingTool === null ? "trendline" : null);
-              }}
+              onClick={toggleDrawingTool}
             >
               <PenIcon size={16} />
             </button>
@@ -317,6 +339,19 @@ export default function PhoneStockScreen({
             </button>
           </div>
         </div>
+      ) : showFullChartChrome ? (
+        <FullChartBar
+          displayName={displayName}
+          period={period}
+          indicatorCount={chartSettings.indicators.length}
+          drawingActive={drawingTool !== null}
+          onOpenMenu={onOpenMenu}
+          onOpenSearch={onOpenSearch}
+          onSelectPeriod={setPeriod}
+          onOpenIndicators={() => setIndicatorOpen(true)}
+          onToggleDrawing={toggleDrawingTool}
+          onCloseChart={onCloseChart}
+        />
       ) : (
         <PhonePeriodBar
           cellId={PHONE_STOCK_CELL_ID}
@@ -351,6 +386,18 @@ export default function PhoneStockScreen({
           onOpenIndicators={() => setIndicatorOpen(true)}
           onSwitchToDaily={() => setPeriod("D")}
         />
+        {showStockPageChrome && (
+          <button
+            type="button"
+            className="phone-stock-fullchart-btn"
+            data-testid="phone-open-full-chart"
+            aria-label="전체 차트"
+            onClick={() => onOpenChart(symbol)}
+          >
+            <ExpandIcon size={14} />
+            <span>전체 차트</span>
+          </button>
+        )}
         {isLandscape && landscapeBookOpen && !isIndex && (
           <LandscapeBookStrip
             key={`land-book-${symbol}`}
@@ -361,7 +408,7 @@ export default function PhoneStockScreen({
         )}
       </main>
 
-      {!isLandscape && (
+      {showStockPageChrome && (
         <>
           <div className="phone-stock-handle-row">
             <button

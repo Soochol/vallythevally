@@ -5,7 +5,7 @@ import { emptyStatus, highResult, readyStatus, resultRows, runError, symbolInfo 
 import { chooseKind, expectKind, expectSentence, expectSentences, fillNumber, renameScreen, expandEditor, savedEditor, addCondition, toggleExclude, screenAction } from "./sentence-editor";
 import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
-import { openPhoneMoreItem } from "./phone";
+import { openPhoneMenuItem, openPhoneMoreItem } from "./phone";
 import { windowHeader } from "./harness";
 import { type Scenario, cell, chartOf, expect, SEARCH_BUTTON_TITLE, test } from "./screener-harness";
 import { editor, expectCellOn, expectRows, openDataStorageSettings, openScreener, panel, pickPeriod, pickVenue, results, rows, savedTo, screenChooser, storageSection, systemSettingsDialog, updateBand, waitForUpdateToFinish, rerun, resultSummary, sortResults } from "./screener-page";
@@ -14,7 +14,6 @@ const SCREEN_NAME = "고가 60일 신고가";
 const EDITED_NAME = "고가 60일 신고가 정지 제외";
 
 const SEEDED_SCREEN: Screen = { id: "seeded", name: SCREEN_NAME, markets: [], exclude: ["etf"], conditions: [{ kind: "new_high", period: "D", recentBars: 20, field: "high", n: 60 }] };
-const phoneTabs = (page: Page) => page.getByRole("navigation", { name: "휴대폰 탭" });
 const openPhoneScreener = (page: Page) => openPhoneMoreItem(page, "스크리너");
 
 async function runSeededScreen(scenario: Scenario, page: Page, openPanel: (page: Page) => Promise<void>) {
@@ -478,12 +477,11 @@ test.describe("휴대폰 390px", () => {
     const held = await holdSymbolInfo(scenario, page, "110030");
     await rows(page).nth(0).getByRole("button").click();
     await held.requested;
-    await page.getByRole("button", { name: "뒤로", exact: true }).click();
-    await phoneTabs(page).getByRole("button", { name: "관심종목" }).click();
-    await expect(phoneTabs(page).getByRole("button", { name: "관심종목" })).toHaveAttribute("aria-current", "page");
+    await openPhoneMenuItem(page, "관심종목");
+    await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
 
     await held.release();
-    await expect(phoneTabs(page).getByRole("button", { name: "관심종목" })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
     await expect(page.locator('[data-phone-screen="stock"]')).toHaveCount(0);
 
     await openPhoneScreener(page);

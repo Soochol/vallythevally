@@ -223,7 +223,7 @@ test("조건식 초안은 휴대폰과 데스크톱 폭을 넘나들어도 남�
   await renameScreen(editor, "데스크톱 초안");
 
   await page.setViewportSize(PHONE);
-  await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toBeVisible();
+  await expect(page.getByTestId("phone-site-header")).toBeVisible();
   await expect(screenChooser(page)).toHaveAccessibleName("조건식: 데스크톱 초안");
   await expect(unsaved(page)).toBeVisible();
   await expectPicker(page, [`데스크톱 초안${CHANGED}`]);
@@ -350,7 +350,7 @@ test("휴대폰 스크리너 결과는 열을 숨기지 않고 첫 열 고정 �
   await expect(page).toHaveURL(new RegExp(`screen=stock.*code=${firstCode}`));
   await expect(panel(page)).toBeHidden();
 
-  await page.getByRole("button", { name: "뒤로" }).click();
+  await page.goBack();
   await openPhone(page);
   await phoneRows(page).first().getByRole("button").click();
   await expect(page).toHaveURL(new RegExp(`screen=stock.*code=${firstCode}`));

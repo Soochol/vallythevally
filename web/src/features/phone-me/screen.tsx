@@ -33,7 +33,6 @@ export default function PhoneMeScreen({
   section,
   onOpenStock,
   onSetSection,
-  onOpenSearch,
 }: PhoneScreenProps) {
   const navigate = useNavigate();
   const activeSection = parseMeSection(section);
@@ -66,7 +65,7 @@ export default function PhoneMeScreen({
 
   return (
     <div className="phone-shell-screen" data-testid="phone-me-screen">
-      <MeHeader onOpenSearch={onOpenSearch} />
+      <MeHeader />
       <div ref={scrollRef} className="phone-shell-scroll">
         <SectionTabs<MeSectionId>
           label="내 것 구획"

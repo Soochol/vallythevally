@@ -1,31 +1,44 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import {
+  activePhoneMenuId,
+  buildPhoneMenuItems,
   buildPhoneUrl,
   createScreenRegistry,
   createVisibilityGate,
   parsePhoneRoute,
+  PHONE_PRIMARY_SCREENS,
   PHONE_SCREEN_NAMES,
-  PHONE_TABS,
   PHONE_VISIBILITY_GRACE_MS,
   screenNameFromGlobPath,
-  tabForContentPage,
   usePhoneShellStore,
 } from "./index";
 
 describe("폰 주소 파싱과 직렬화", () => {
-  it("탭 · 종목 · 구획을 쿼리 주소로 왕복 변환한다", () => {
-    for (const tab of PHONE_TABS) {
-      const url = buildPhoneUrl({ kind: "tab", tab, section: null });
+  it("화면 · 종목 · 차트 · 수급을 쿼리 주소로 왕복 변환한다", () => {
+    for (const screen of PHONE_PRIMARY_SCREENS) {
+      const url = buildPhoneUrl({ kind: "screen", screen, section: null });
       const search = url.slice(url.indexOf("?"));
-      expect(parsePhoneRoute(search, { hasHomeScreen: true })).toEqual({ kind: "tab", tab, section: null });
+      expect(parsePhoneRoute(search, { hasHomeScreen: true })).toEqual({
+        kind: "screen",
+        screen,
+        section: null,
+      });
     }
 
-    const stockUrl = buildPhoneUrl({ kind: "stock", symbol: "000660", section: "book" });
+    const stockUrl = buildPhoneUrl({ kind: "stock", symbol: "000660", section: "book", list: "005930,000660" });
     expect(parsePhoneRoute(stockUrl.slice(stockUrl.indexOf("?")), { hasHomeScreen: true })).toEqual({
       kind: "stock",
       symbol: "000660",
       section: "book",
+      list: "005930,000660",
+    });
+
+    const chartUrl = buildPhoneUrl({ kind: "chart", symbol: "005930", section: "trades" });
+    expect(parsePhoneRoute(chartUrl.slice(chartUrl.indexOf("?")), { hasHomeScreen: true })).toEqual({
+      kind: "chart",
+      symbol: "005930",
+      section: "trades",
     });
 
     const flowUrl = buildPhoneUrl({ kind: "flow", section: "whale" });
@@ -35,23 +48,99 @@ describe("폰 주소 파싱과 직렬화", () => {
     });
   });
 
-  it("기본 경로는 홈 화면 파일이 있으면 홈, 없으면 종목 화면으로 연다", () => {
-    expect(parsePhoneRoute("", { hasHomeScreen: true })).toEqual({ kind: "tab", tab: "home", section: null });
-    expect(parsePhoneRoute("", { hasHomeScreen: false })).toEqual({ kind: "stock", symbol: null, section: null });
-    expect(parsePhoneRoute("?tab=alerts", { hasHomeScreen: true })).toEqual({ kind: "tab", tab: "home", section: null });
+  it("기본 경로와 레거시 ?tab= · ?symbol= 주소를 올바르게 해석한다", () => {
+    expect(parsePhoneRoute("", { hasHomeScreen: true })).toEqual({
+      kind: "screen",
+      screen: "home",
+      section: null,
+    });
+    expect(parsePhoneRoute("", { hasHomeScreen: false })).toEqual({
+      kind: "stock",
+      symbol: null,
+      section: null,
+    });
+    expect(parsePhoneRoute("?tab=watch&section=all", { hasHomeScreen: true })).toEqual({
+      kind: "screen",
+      screen: "watch",
+      section: "all",
+    });
+    expect(parsePhoneRoute("?tab=alerts", { hasHomeScreen: true })).toEqual({
+      kind: "screen",
+      screen: "home",
+      section: null,
+    });
     expect(parsePhoneRoute("?symbol=005930&period=5m", { hasHomeScreen: true })).toEqual({
       kind: "stock",
       symbol: "005930",
       section: null,
     });
   });
+});
 
-  it("콘텐츠 페이지마다 소속 탭을 반환한다", () => {
-    expect(tabForContentPage("market")).toBe("home");
-    expect(tabForContentPage("heatmap")).toBe("explore");
-    expect(tabForContentPage("etf")).toBe("explore");
-    expect(tabForContentPage("journal")).toBe("me");
-    expect(tabForContentPage("backtest")).toBe("me");
+describe("폰 사이트 메뉴 모델", () => {
+  it("pages.ts 기준으로 메뉴 순서를 만들고 운영은 공개 모드 운영자에게만 보인다", () => {
+    const baseOrder = [
+      "chart",
+      "watch",
+      "market",
+      "heatmap",
+      "etf",
+      "screener",
+      "flow",
+      "journal",
+      "backtest",
+    ];
+    expect(buildPhoneMenuItems(false, { operator: false }).map((item) => item.id)).toEqual(baseOrder);
+    expect(buildPhoneMenuItems(false, { operator: true }).map((item) => item.id)).toEqual(baseOrder);
+    expect(buildPhoneMenuItems(true, { operator: false }).map((item) => item.id)).toEqual(baseOrder);
+    expect(buildPhoneMenuItems(true, { operator: true }).map((item) => item.id)).toEqual([
+      ...baseOrder,
+      "ops",
+    ]);
+  });
+
+  it("현재 페이지와 라우트에 따라 활성 메뉴 항목을 계산한다", () => {
+    const homeRoute = { kind: "screen", screen: "home", section: null } as const;
+    expect(activePhoneMenuId({ page: "workspace", route: homeRoute, screenerOpen: false })).toBeNull();
+    expect(activePhoneMenuId({ page: "workspace", route: homeRoute, screenerOpen: true })).toBe("screener");
+    expect(
+      activePhoneMenuId({
+        page: "workspace",
+        route: { kind: "screen", screen: "watch", section: null },
+        screenerOpen: false,
+      }),
+    ).toBe("watch");
+    expect(
+      activePhoneMenuId({
+        page: "workspace",
+        route: { kind: "screen", screen: "me", section: null },
+        screenerOpen: false,
+      }),
+    ).toBe("me");
+    expect(
+      activePhoneMenuId({
+        page: "workspace",
+        route: { kind: "chart", symbol: "005930", section: null },
+        screenerOpen: false,
+      }),
+    ).toBe("chart");
+    expect(
+      activePhoneMenuId({
+        page: "workspace",
+        route: { kind: "stock", symbol: "005930", section: null },
+        screenerOpen: false,
+      }),
+    ).toBeNull();
+    expect(
+      activePhoneMenuId({
+        page: "workspace",
+        route: { kind: "flow", section: null },
+        screenerOpen: false,
+      }),
+    ).toBe("flow");
+    expect(activePhoneMenuId({ page: "market", route: homeRoute, screenerOpen: false })).toBe("market");
+    expect(activePhoneMenuId({ page: "ops", route: homeRoute, screenerOpen: false })).toBe("ops");
+    expect(activePhoneMenuId({ page: "home", route: homeRoute, screenerOpen: false })).toBeNull();
   });
 });
 
@@ -131,6 +220,7 @@ describe("폰 고유 상태 분리(Q5)", () => {
     usePhoneShellStore.getState().setSymbol("000660");
     usePhoneShellStore.getState().setPeriod("15m");
     usePhoneShellStore.getState().setDensity("compact");
+    usePhoneShellStore.getState().setLastScreen("watch");
 
     const pcAfter = chartWindows(useLayoutStore.getState().layout)[0]!;
     expect(pcAfter.symbol).toBe(pcBefore.symbol);
@@ -140,13 +230,16 @@ describe("폰 고유 상태 분리(Q5)", () => {
       period: "15m",
       lastMinute: "15m",
       density: "compact",
+      lastScreen: "watch",
     });
   });
 
   it("watchListId는 vally.phone.state에 저장되고 복원된다", () => {
     const data = new Map<string, string>();
     vi.stubGlobal("localStorage", {
-      get length() { return data.size; },
+      get length() {
+        return data.size;
+      },
       clear: () => data.clear(),
       getItem: (key: string) => data.get(key) ?? null,
       key: (index: number) => [...data.keys()][index] ?? null,

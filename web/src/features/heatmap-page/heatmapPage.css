@@ -428,7 +428,7 @@
 }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
-  .hm-sticky-head { top: calc(-1 * 8px); margin-inline: calc(-1 * var(--s2)); }
+  .hm-sticky-head { top: 0; margin-inline: calc(-1 * var(--s2)); }
   .hm-overview { grid-template-columns: minmax(0, 1fr); gap: var(--s1); min-height: 0; padding: var(--s1) var(--s2); }
   .hm-overview-extremes { display: none; }
   .hm-overview-chips { border-left: 0; border-top: 1px solid var(--line-subtle); }

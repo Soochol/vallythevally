@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { cell, expect, test } from "./harness";
 import type { PublicSession } from "./fixtures/public-mode-data";
-import { expectNoHorizontalScroll, PHONE } from "./phone";
+import { expectNoHorizontalScroll, openPhoneMenuItem, PHONE } from "./phone";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ clockStart: "20261109100000" });
@@ -104,7 +104,7 @@ test.describe("휴대폰 폭", () => {
     scenario.documents.saveWatchlists({ revision: 50, lists: [{ id: "wl-keep", name: "유지 목록", symbols: ["035420"], groups: [] }] });
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='me']").click();
+    await openPhoneMenuItem(page, "계정 · 설정");
     await page.locator("[data-phone-pane='me']").getByRole("button", { name: "계정 설정", exact: true }).click();
     await settings(page).getByRole("button", { name: "시스템 설정 목록으로" }).click();
     await settings(page).getByRole("tab", { name: "데이터" }).click();

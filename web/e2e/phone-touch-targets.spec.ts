@@ -19,9 +19,10 @@ type ScreenId = PhoneTouchTargetScreenId;
 const SLICE_SIZE = 4;
 
 const SLICES: readonly { readonly name: string; readonly screens: readonly ScreenId[] }[] = [
-  { name: "종목·홈·탐색·수급", screens: ["stock", "home", "explore", "flow"] },
-  { name: "내것·지표·관심종목", screens: ["me", "indicator-add", "watchlist"] },
-  { name: "관심편집·스크리너·검색·설정", screens: ["watchlist-edit", "screener", "search", "system-settings"] },
+  { name: "종목·전체차트·홈·탐색", screens: ["stock", "full-chart", "home", "explore"] },
+  { name: "수급·내것·메뉴", screens: ["flow", "me", "menu"] },
+  { name: "지표·관심종목·관심편집", screens: ["indicator-add", "watchlist", "watchlist-edit"] },
+  { name: "스크리너·검색·설정", screens: ["screener", "search", "system-settings"] },
 ];
 
 async function seedWatchlist(scenario: Scenario) {
@@ -38,12 +39,17 @@ async function openScreen(page: Page, screen: ScreenId) {
       await page.goto("/?screen=stock");
       await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
       return;
+    case "full-chart":
+      await page.goto("/?screen=chart");
+      await expect(page.getByTestId("phone-full-chart-head")).toBeVisible();
+      await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+      return;
     case "home":
-      await page.goto("/?tab=home");
+      await page.goto("/?screen=home");
       await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
       return;
     case "explore":
-      await page.goto("/?tab=explore");
+      await page.goto("/?screen=explore");
       await expect(page.locator("[data-phone-pane='explore']")).toBeVisible();
       return;
     case "flow":
@@ -51,8 +57,14 @@ async function openScreen(page: Page, screen: ScreenId) {
       await expect(page.locator("[data-phone-pane='flow']")).toBeVisible();
       return;
     case "me":
-      await page.goto("/?tab=me");
+      await page.goto("/?screen=me");
       await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
+      return;
+    case "menu":
+      await page.goto("/?screen=home");
+      await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+      await page.getByTestId("phone-menu-button").click();
+      await expect(page.getByTestId("phone-menu-sheet")).toBeVisible();
       return;
     case "indicator-add":
       await page.goto("/?screen=stock");
@@ -61,29 +73,29 @@ async function openScreen(page: Page, screen: ScreenId) {
       await expect(page.getByRole("dialog", { name: "지표 더하기" })).toBeVisible();
       return;
     case "watchlist":
-      await page.goto("/?tab=watch");
+      await page.goto("/?screen=watch");
       await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
       return;
     case "watchlist-edit":
-      await page.goto("/?tab=watch");
+      await page.goto("/?screen=watch");
       await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
       await page.locator("section[aria-label='관심종목']").getByRole("button", { name: "편집" }).click();
       await expect(page.getByRole("button", { name: "삼성전자 순서 끌기" })).toBeVisible();
       return;
     case "screener":
-      await page.goto("/?tab=explore");
+      await page.goto("/?screen=explore");
       await expect(page.locator("[data-phone-pane='explore']")).toBeVisible();
       await page.locator("[data-phone-pane='explore']").getByRole("button", { name: "스크리너", exact: true }).click();
       await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
       return;
     case "search":
-      await page.goto("/?tab=home");
+      await page.goto("/?screen=home");
       await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
-      await page.locator("[data-phone-pane='home']").getByRole("button", { name: "종목 검색", exact: true }).click();
+      await openPhoneSearch(page);
       await expect(page.getByRole("dialog", { name: "종목 검색" })).toBeVisible();
       return;
     case "system-settings":
-      await page.goto("/?tab=me");
+      await page.goto("/?screen=me");
       await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
       await page.locator("[data-phone-pane='me']").getByRole("button", { name: "증권사 · 계좌", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "시스템 설정" })).toBeVisible();
@@ -93,7 +105,7 @@ async function openScreen(page: Page, screen: ScreenId) {
 
 test.use(PHONE);
 
-test("터치 대상 그룹 목록이 11개 화면을 빠짐없이 담고 그룹 크기가 4 이하다", () => {
+test("터치 대상 그룹 목록이 13개 화면을 빠짐없이 담고 그룹 크기가 4 이하다", () => {
   for (const slice of SLICES) {
     expect(slice.screens.length).toBeLessThanOrEqual(SLICE_SIZE);
   }

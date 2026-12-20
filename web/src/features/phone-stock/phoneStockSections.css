@@ -222,7 +222,6 @@
   flex: none;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   width: 100%;
-  padding-bottom: var(--safe-bottom);
   background: var(--surface);
   z-index: var(--z-chrome);
 }
@@ -419,6 +418,12 @@
   flex: 1 1 0;
   height: auto;
   min-height: 300px;
+}
+
+.phone-stock[data-full-chart="true"] .phone-stock-chart-stage {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
 }
 
 .phone-stock-flow-scroll,

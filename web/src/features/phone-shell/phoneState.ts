@@ -1,9 +1,9 @@
 import { create } from "zustand";
 import type { Period } from "../../api/generated/Period";
 import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
-import type { PhoneShellTab } from "../../stores/selection";
 import type { PhoneDensity } from "../phone-ui/types";
 import type { PhoneStockContext } from "./registry";
+import type { PhonePrimaryScreen } from "./routes";
 
 export const PHONE_STATE_STORAGE_KEY = "vally.phone.state";
 const LEGACY_PHONE_STOCK_STORAGE_KEY = "vally.phone.stock";
@@ -77,7 +77,7 @@ function readPersistedState(): PersistedPhoneState {
 
 export interface PhoneShellState extends PersistedPhoneState {
   readonly stockContext: PhoneStockContext | null;
-  readonly lastTab: PhoneShellTab;
+  readonly lastScreen: PhonePrimaryScreen;
   readonly screenerOpen: boolean;
   setSymbol(symbol: string): void;
   setPeriod(period: Period): void;
@@ -85,7 +85,7 @@ export interface PhoneShellState extends PersistedPhoneState {
   setDensity(density: PhoneDensity): void;
   setWatchListId(id: string | null): void;
   setStockContext(context: PhoneStockContext | null): void;
-  setLastTab(tab: PhoneShellTab): void;
+  setLastScreen(screen: PhonePrimaryScreen): void;
   setScreenerOpen(open: boolean): void;
   hydrateFromStorage(): void;
 }
@@ -95,7 +95,7 @@ const initial = readPersistedState();
 export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
   ...initial,
   stockContext: null,
-  lastTab: "home",
+  lastScreen: "home",
   screenerOpen: false,
   setSymbol: (symbol) => {
     if (!symbol.trim() || get().symbol === symbol) return;
@@ -127,7 +127,7 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
     patchPhoneStateRecord({ watchListId });
   },
   setStockContext: (stockContext) => set({ stockContext }),
-  setLastTab: (lastTab) => set({ lastTab }),
+  setLastScreen: (lastScreen) => set({ lastScreen }),
   setScreenerOpen: (screenerOpen) => set({ screenerOpen }),
   hydrateFromStorage: () => {
     set(readPersistedState());
