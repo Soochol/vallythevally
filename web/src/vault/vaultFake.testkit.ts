@@ -222,19 +222,23 @@ export function afterSaveStore(records: Map<string, FakeAccountRecords>, afterSa
 export function stubBroadcastChannel() {
   const previous = globalThis.BroadcastChannel;
   let channel: { onmessage: ((event: MessageEvent) => void) | null; closed: boolean } | null = null;
+  const sent = vi.fn();
   class FakeChannel {
     onmessage: ((event: MessageEvent) => void) | null = null;
     closed = false;
     constructor() {
       channel = this;
     }
-    postMessage() {}
+    postMessage(data: unknown) {
+      sent(data);
+    }
     close() {
       this.closed = true;
     }
   }
   vi.stubGlobal("BroadcastChannel", FakeChannel);
   return {
+    sent,
     deliver: (data: unknown) => {
       expect(channel?.closed).toBe(false);
       expect(channel?.onmessage).toBeTypeOf("function");

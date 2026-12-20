@@ -749,6 +749,37 @@ describe("금고 화면 key", () => {
     expect(replies.ofType("changed")[0]).toMatchObject({ reason: "key_removed", status: { keys: 1 } });
   });
 
+  it("키를 지우거나 저장하면 다른 금고 창에 알리기 전에 이 화면에 먼저 알린다", async () => {
+    const channel = stubBroadcastChannel();
+    try {
+      const firstId = await idOf(FIRST);
+      const records = recordsOf([FIRST, SECOND], [firstId, await idOf(SECOND)]);
+      const { root, replies } = await openVault(records);
+      const parentPost = vi.mocked(window.parent.postMessage);
+      const order = (reason: string) => {
+        const replyAt = parentPost.mock.calls.findIndex((call) => (call[0] as { type: string; reason?: string }).type === "changed" && (call[0] as { reason?: string }).reason === reason);
+        const broadcastAt = channel.sent.mock.calls.findIndex((call) => (call[0] as { type: string; reason?: string }).type === "changed" && (call[0] as { reason?: string }).reason === reason);
+        return { reply: parentPost.mock.invocationCallOrder[replyAt]!, broadcast: channel.sent.mock.invocationCallOrder[broadcastAt]! };
+      };
+
+      await view(replies, { view: "key", key: firstId });
+      replies.clear();
+      buttonNamed(root, "키 삭제")!.click();
+      await vi.waitFor(() => expect(channel.sent).toHaveBeenCalledWith(expect.objectContaining({ type: "changed", reason: "key_removed" })));
+      const removed = order("key_removed");
+      expect(removed.reply).toBeLessThan(removed.broadcast);
+
+      await view(replies, { view: "add" });
+      replies.clear();
+      submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
+      await vi.waitFor(() => expect(channel.sent).toHaveBeenCalledWith(expect.objectContaining({ type: "changed", reason: "key_saved" })));
+      const saved = order("key_saved");
+      expect(saved.reply).toBeLessThan(saved.broadcast);
+    } finally {
+      channel.restore();
+    }
+  });
+
   it("삭제에서 saveKeys가 실패하면 삭제 실패 안내를 보이고 기존 상태와 미처리 예외 없음을 지킨다", async () => {
     const firstId = await idOf(FIRST);
     const secondId = await idOf(SECOND);

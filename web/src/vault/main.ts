@@ -646,11 +646,11 @@ export class Vault {
     }
     const stillShown = isTargetShown();
     await this.refresh().catch(() => {});
-    this.postVaultBroadcast({ type: "changed", reason: "key_removed", account });
     if (stillShown && isTargetShown()) {
       this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
     }
     this.reply({ type: "changed", reason: "key_removed", status: this.status() });
+    this.postVaultBroadcast({ type: "changed", reason: "key_removed", account });
   }
 
   private renderShapeHint(container: HTMLElement, issue: KeyShapeIssue | null, trimmed: boolean, pasteBlocked: boolean, applySuggested: (value: string) => void): void {
@@ -883,10 +883,10 @@ export class Vault {
       this.syncBrokerFields();
     }
     await this.refresh().catch(() => {});
-    this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
     const stillOnTarget = stillShown && this.formRevision === revision && this.shownAccount === account;
     if (stillOnTarget) this.note.textContent = "키를 저장했습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
+    this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
     return stillOnTarget;
   }
 
@@ -960,11 +960,11 @@ export class Vault {
       this.syncBrokerFields();
     }
     await this.refresh().catch(() => {});
-    this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
     if (stillShown && this.formRevision === revision && this.viewMode === "key" && this.keyId === replacementId && this.shownAccount === account) {
       this.note.textContent = "키를 바꿨습니다.";
     }
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
+    this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
   }
 }
 
