@@ -165,7 +165,9 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
   await expect(page.getByTestId("order-symbol-name")).toHaveText("SK하이닉스");
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "000660");
 
-  await expect(page.getByTestId("book-window").getByTestId("market-symbol-name")).toHaveCount(0);
+  const bookSymbolName = page.getByTestId("book-window").getByTestId("market-symbol-name");
+  await expect(bookSymbolName).toHaveText("SK하이닉스");
+  await expect(page.getByTestId("book-window").getByTestId("market-symbol-price")).toHaveCount(0);
   await expect(page.getByTestId("trades-window").getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(page.getByTestId("program-window").getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(page.getByTestId("brokers-window").getByTestId("market-symbol-name")).toHaveCount(0);
@@ -181,11 +183,27 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: NAVER /);
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035420");
+  await expect(bookSymbolName).toHaveText("NAVER");
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "035420");
   await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "035420");
   await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "035420");
   await expect(page.getByTestId("order-symbol-name")).toHaveText("NAVER");
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "035420");
+
+  await bookSymbolName.click();
+  const bookInput = page.getByTestId("market-symbol-name-input");
+  await expect(bookInput).toBeFocused();
+  await bookInput.fill("035720");
+  await bookInput.press("Enter");
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 카카오 /);
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 카카오 /);
+  await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035720");
+  await expect(bookSymbolName).toHaveText("카카오");
+  await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "035720");
+  await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "035720");
+  await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "035720");
+  await expect(page.getByTestId("order-symbol-name")).toHaveText("카카오");
+  await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "035720");
 
   await cell(page, 2).locator("[data-inline-symbol-trigger]").click();
   await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /삼성전자/ }).click();
