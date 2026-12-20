@@ -1,7 +1,6 @@
 use crate::secrets::random_string;
 use contract::ticket::AccountId;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use tokio::sync::broadcast;
 
@@ -22,20 +21,18 @@ type ConnectionMap = Arc<RwLock<HashMap<String, (AccountId, Option<String>)>>>;
 pub(crate) struct LiveHub {
     tx: broadcast::Sender<LiveRecord>,
     connections: ConnectionMap,
-    online: Arc<AtomicUsize>,
 }
 
 impl Default for LiveHub {
     fn default() -> Self {
         let (tx, _) = broadcast::channel(LIVE_HUB_CAPACITY);
-        Self { tx, connections: Arc::default(), online: Arc::default() }
+        Self { tx, connections: Arc::default() }
     }
 }
 
 pub(crate) struct ConnectionGuard {
     id: String,
     connections: ConnectionMap,
-    online: Arc<AtomicUsize>,
 }
 
 impl ConnectionGuard {
@@ -46,10 +43,8 @@ impl ConnectionGuard {
 
 impl Drop for ConnectionGuard {
     fn drop(&mut self) {
-        if let Ok(mut guard) = self.connections.write()
-            && guard.remove(&self.id).is_some()
-        {
-            self.online.fetch_sub(1, Ordering::Relaxed);
+        if let Ok(mut guard) = self.connections.write() {
+            guard.remove(&self.id);
         }
     }
 }
@@ -64,16 +59,15 @@ impl LiveHub {
     }
 
     pub(crate) fn online_count(&self) -> usize {
-        self.online.load(Ordering::Relaxed)
+        self.connections.read().map(|guard| guard.len()).unwrap_or(0)
     }
 
     pub(crate) fn register_connection(&self, account: AccountId, initial_symbol: Option<String>) -> ConnectionGuard {
         let id = random_string(24);
         if let Ok(mut guard) = self.connections.write() {
             guard.insert(id.clone(), (account, initial_symbol));
-            self.online.fetch_add(1, Ordering::Relaxed);
         }
-        ConnectionGuard { id, connections: self.connections.clone(), online: self.online.clone() }
+        ConnectionGuard { id, connections: self.connections.clone() }
     }
 
     pub(crate) fn set_focus(&self, account: AccountId, connection_id: &str, symbol: Option<String>) -> bool {

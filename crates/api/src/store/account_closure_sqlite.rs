@@ -1,6 +1,7 @@
 use super::session_cache::Forget;
 use super::sqlite::{SqliteStore, account_id, corrupt};
 use super::sqlite_writer::Verdict;
+use crate::community::policy::WITHDRAWN_AUTHOR_NAME;
 use contract::ticket::AccountId;
 use sqlx::SqliteConnection;
 
@@ -23,23 +24,21 @@ enum Closure {
     Done,
 }
 
-const ANONYMIZED_AUTHOR: &str = "탈퇴한 사용자";
-
 async fn anonymize_community_in(connection: &mut SqliteConnection, account: AccountId) -> Result<(), sqlx::Error> {
     let key = account.to_base64url();
-    sqlx::query("UPDATE community_posts SET author_account = NULL, author_name_snapshot = $2, author_is_operator = 0 WHERE author_account = $1")
+    sqlx::query("UPDATE community_posts SET author_account = NULL, author_name_snapshot = $2 WHERE author_account = $1")
         .bind(&key)
-        .bind(ANONYMIZED_AUTHOR)
+        .bind(WITHDRAWN_AUTHOR_NAME)
         .execute(&mut *connection)
         .await?;
-    sqlx::query("UPDATE community_comments SET author_account = NULL, author_name_snapshot = $2, author_is_operator = 0 WHERE author_account = $1")
+    sqlx::query("UPDATE community_comments SET author_account = NULL, author_name_snapshot = $2 WHERE author_account = $1")
         .bind(&key)
-        .bind(ANONYMIZED_AUTHOR)
+        .bind(WITHDRAWN_AUTHOR_NAME)
         .execute(&mut *connection)
         .await?;
-    sqlx::query("UPDATE community_chat_messages SET account_id = NULL, author_name_snapshot = $2, author_is_operator = 0 WHERE account_id = $1")
+    sqlx::query("UPDATE community_chat_messages SET account_id = NULL, author_name_snapshot = $2 WHERE account_id = $1")
         .bind(&key)
-        .bind(ANONYMIZED_AUTHOR)
+        .bind(WITHDRAWN_AUTHOR_NAME)
         .execute(&mut *connection)
         .await?;
     sqlx::query("UPDATE community_images SET owner_account = NULL WHERE owner_account = $1")
@@ -51,6 +50,10 @@ async fn anonymize_community_in(connection: &mut SqliteConnection, account: Acco
         .execute(&mut *connection)
         .await?;
     sqlx::query("DELETE FROM community_mutes WHERE account_id = $1 OR muted_account_id = $1")
+        .bind(&key)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("DELETE FROM community_live_events WHERE target_account = $1 OR instr(payload, $1) > 0")
         .bind(&key)
         .execute(&mut *connection)
         .await?;

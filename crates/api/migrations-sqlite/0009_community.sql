@@ -16,7 +16,6 @@ CREATE TABLE community_posts (
     body TEXT NOT NULL,
     author_account TEXT,
     author_name_snapshot TEXT NOT NULL,
-    author_is_operator INTEGER NOT NULL CHECK (author_is_operator IN (0, 1)),
     pinned_notice INTEGER NOT NULL CHECK (pinned_notice IN (0, 1)),
     editor_pick INTEGER NOT NULL CHECK (editor_pick IN (0, 1)),
     hidden INTEGER NOT NULL CHECK (hidden IN (0, 1)),
@@ -55,7 +54,6 @@ CREATE TABLE community_comments (
     body TEXT NOT NULL,
     author_account TEXT,
     author_name_snapshot TEXT NOT NULL,
-    author_is_operator INTEGER NOT NULL CHECK (author_is_operator IN (0, 1)),
     hidden INTEGER NOT NULL CHECK (hidden IN (0, 1)),
     hidden_reason TEXT,
     created_at_ms INTEGER NOT NULL
@@ -89,7 +87,6 @@ CREATE TABLE community_chat_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     account_id TEXT,
     author_name_snapshot TEXT NOT NULL,
-    author_is_operator INTEGER NOT NULL CHECK (author_is_operator IN (0, 1)),
     body TEXT NOT NULL,
     hidden INTEGER NOT NULL CHECK (hidden IN (0, 1)),
     deleted_at_ms INTEGER,
@@ -97,6 +94,7 @@ CREATE TABLE community_chat_messages (
 ) STRICT;
 
 CREATE INDEX idx_community_chat_created ON community_chat_messages(created_at_ms);
+CREATE INDEX idx_community_chat_account_created ON community_chat_messages(account_id, created_at_ms);
 
 CREATE TABLE community_broadcasts (
     id TEXT PRIMARY KEY NOT NULL,

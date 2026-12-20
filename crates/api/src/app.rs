@@ -462,6 +462,9 @@ pub(crate) async fn purge_once(state: &AppState) {
     if let Err(error) = state.store.purge_expired(state.clock.now_secs()).await {
         tracing::warn!(%error, "만료 세션과 로그인 대기를 치우지 못했습니다");
     }
+    if let Err(error) = crate::community::store::purge_expired_chat(&state.store, state.clock.now_ms()).await {
+        tracing::warn!(%error, "만료 커뮤니티 채팅을 치우지 못했습니다");
+    }
 }
 
 async fn start_login(State(state): Shared, Path(provider): Path<String>) -> Result<Response, ApiError> {

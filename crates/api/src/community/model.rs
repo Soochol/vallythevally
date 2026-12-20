@@ -494,6 +494,7 @@ pub struct ReportItemView {
     pub target_author_name: Option<String>,
     pub target_hidden: bool,
     pub target_folded: bool,
+    pub target_editor_pick: bool,
     pub target_report_count: i64,
 }
 

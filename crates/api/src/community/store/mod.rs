@@ -1,0 +1,158 @@
+pub(crate) mod chat;
+pub(crate) mod inbox;
+pub(crate) mod moderation;
+pub(crate) mod posts;
+
+pub(crate) use chat::{delete_chat, list_chat, send_chat};
+pub(crate) use inbox::{dismiss_broadcast, get_inbox, live_events_after, mark_inbox_read};
+pub(crate) use moderation::{
+    add_mute, create_broadcast, create_report, create_sanction, hide_post, lift_sanction, list_ops_broadcasts, list_ops_reports, list_sanctions, remove_mute, resolve_post_reports, retract_broadcast,
+    set_editor_pick,
+};
+pub(crate) use posts::{create_comment, create_post, delete_comment, delete_post, get_post_detail, list_posts, load_image, store_image, toggle_vote};
+
+use super::live::LiveRecord;
+use super::model::{BroadcastKind, BroadcastSeverity, BroadcastView, FeedSort, PostCategory, PostKind};
+use super::policy::CHAT_RETENTION_MS;
+use crate::secrets::random_string;
+use crate::store::{Store, Verdict};
+use contract::ticket::AccountId;
+use sqlx::{Row, SqliteConnection};
+use std::collections::HashSet;
+
+pub(super) const POST_SELECT_COLS: &str = "p.id, p.kind, p.category, p.title, p.body, p.author_account, p.author_name_snapshot, p.pinned_notice, p.editor_pick, p.hidden, p.hidden_reason, p.auto_folded, p.vote_count, p.comment_count, p.report_count, p.created_at_ms, p.updated_at_ms";
+
+#[derive(Debug, Clone)]
+pub(crate) struct PostFilter {
+    pub(crate) kind: Option<PostKind>,
+    pub(crate) all_kinds: bool,
+    pub(crate) feed: FeedSort,
+    pub(crate) category: Option<PostCategory>,
+    pub(crate) symbol: Option<String>,
+    pub(crate) query: Option<String>,
+    pub(crate) limit: usize,
+    pub(crate) offset: usize,
+}
+
+pub(crate) enum CommunityWriteError {
+    NotFound,
+    Forbidden(&'static str),
+    Sanctioned(String),
+    Conflict(&'static str, &'static str),
+    Invalid(&'static str),
+    Cooldown(i64),
+    Database(sqlx::Error),
+}
+
+impl From<sqlx::Error> for CommunityWriteError {
+    fn from(error: sqlx::Error) -> Self {
+        CommunityWriteError::Database(error)
+    }
+}
+
+pub(super) fn is_operator_key(operators: &HashSet<AccountId>, key: Option<&str>) -> bool {
+    key.and_then(|raw| AccountId::from_base64url(raw).ok()).is_some_and(|account| operators.contains(&account))
+}
+
+pub(super) fn new_id(prefix: &str) -> String {
+    format!("{prefix}_{}", random_string(18))
+}
+
+pub(super) async fn active_sanction_in(connection: &mut SqliteConnection, account_key: &str, now_ms: i64) -> Result<Option<String>, sqlx::Error> {
+    let row: Option<(String, Option<i64>)> = sqlx::query_as(
+        "SELECT reason, expires_at_ms FROM community_sanctions WHERE account_id = $1 AND lifted_at_ms IS NULL AND (expires_at_ms IS NULL OR expires_at_ms > $2) ORDER BY created_at_ms DESC LIMIT 1",
+    )
+    .bind(account_key)
+    .bind(now_ms)
+    .fetch_optional(&mut *connection)
+    .await?;
+    Ok(row.map(|(reason, _)| reason))
+}
+
+pub(super) async fn insert_live_event_in(
+    connection: &mut SqliteConnection,
+    kind: &str,
+    target_account: Option<&str>,
+    symbol: Option<&str>,
+    payload: &str,
+    created_at_ms: i64,
+) -> Result<LiveRecord, sqlx::Error> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO community_live_events (kind, target_account, symbol, payload, created_at_ms) VALUES ($1, $2, $3, $4, $5) RETURNING id",
+    )
+    .bind(kind)
+    .bind(target_account)
+    .bind(symbol)
+    .bind(payload)
+    .bind(created_at_ms)
+    .fetch_one(&mut *connection)
+    .await?;
+    Ok(LiveRecord {
+        id,
+        kind: kind.to_owned(),
+        target_account: target_account.map(str::to_owned),
+        symbol: symbol.map(str::to_owned),
+        payload: payload.to_owned(),
+    })
+}
+
+pub(crate) async fn max_live_event_id(store: &Store) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT COALESCE(MAX(id), 0) FROM community_live_events")
+        .fetch_one(&store.readers)
+        .await
+}
+
+pub(super) async fn purge_expired_chat_in(connection: &mut SqliteConnection, cutoff_ms: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM community_chat_messages WHERE created_at_ms <= $1")
+        .bind(cutoff_ms)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("DELETE FROM community_live_events WHERE created_at_ms <= $1")
+        .bind(cutoff_ms)
+        .execute(&mut *connection)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn purge_expired_chat(store: &Store, now_ms: i64) -> Result<(), sqlx::Error> {
+    let cutoff_ms = now_ms - CHAT_RETENTION_MS;
+    let has_expired: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM community_chat_messages WHERE created_at_ms <= $1) OR EXISTS(SELECT 1 FROM community_live_events WHERE created_at_ms <= $1)",
+    )
+    .bind(cutoff_ms)
+    .fetch_one(&store.readers)
+    .await?;
+    if !has_expired {
+        return Ok(());
+    }
+    store
+        .synced(move |connection| {
+            Box::pin(async move {
+                purge_expired_chat_in(connection, cutoff_ms).await?;
+                Ok(Verdict::Commit(()))
+            })
+        })
+        .await
+}
+
+pub(super) fn broadcast_from_row(row: &sqlx::sqlite::SqliteRow, dismissed: bool, read: bool) -> Result<BroadcastView, sqlx::Error> {
+    let kind_text: String = row.try_get("kind")?;
+    let severity_text: String = row.try_get("severity")?;
+    let kind = BroadcastKind::parse(&kind_text).ok_or_else(|| sqlx::Error::Decode(format!("unknown broadcast kind {kind_text}").into()))?;
+    let severity = BroadcastSeverity::parse(&severity_text).ok_or_else(|| sqlx::Error::Decode(format!("unknown broadcast severity {severity_text}").into()))?;
+    Ok(BroadcastView {
+        id: row.try_get("id")?,
+        kind,
+        severity,
+        title: row.try_get("title")?,
+        body: row.try_get("body")?,
+        notice_post_id: row.try_get("notice_post_id")?,
+        visible_until_ms: row.try_get("visible_until_ms")?,
+        created_by: row.try_get("created_by")?,
+        created_at_ms: row.try_get("created_at_ms")?,
+        retracted_at_ms: row.try_get("retracted_at_ms")?,
+        retracted_by: row.try_get("retracted_by")?,
+        dismissed,
+        read,
+    })
+}

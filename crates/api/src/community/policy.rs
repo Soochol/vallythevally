@@ -56,6 +56,23 @@ pub struct ValidatedPost {
     pub image_ids: Vec<String>,
 }
 
+fn fold_fullwidth_ascii(ch: char) -> char {
+    match ch {
+        '\u{FF10}'..='\u{FF19}' => char::from_u32(ch as u32 - 0xFF10 + '0' as u32).unwrap_or(ch),
+        '\u{FF21}'..='\u{FF3A}' => char::from_u32(ch as u32 - 0xFF21 + 'A' as u32).unwrap_or(ch),
+        '\u{FF41}'..='\u{FF5A}' => char::from_u32(ch as u32 - 0xFF41 + 'a' as u32).unwrap_or(ch),
+        other => other,
+    }
+}
+
+fn normalize_for_reserved_check(raw: &str) -> String {
+    raw.chars()
+        .map(fold_fullwidth_ascii)
+        .filter(|ch| ch.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 pub fn validate_nickname(raw: &str) -> Result<String, &'static str> {
     let trimmed = raw.trim();
     let count = trimmed.chars().count();
@@ -65,7 +82,7 @@ pub fn validate_nickname(raw: &str) -> Result<String, &'static str> {
     if trimmed.chars().any(char::is_control) {
         return Err("닉네임에 제어 문자를 넣을 수 없습니다");
     }
-    let normalized: String = trimmed.chars().filter(|ch| ch.is_alphanumeric()).flat_map(char::to_lowercase).collect();
+    let normalized = normalize_for_reserved_check(trimmed);
     if normalized.is_empty() {
         return Err("닉네임에는 글자나 숫자가 하나 이상 있어야 합니다");
     }
@@ -269,7 +286,26 @@ mod tests {
 
     #[test]
     fn nickname_rejects_reserved_names_and_impersonation_variants() {
-        for bad in ["", "   ", "운영", "운영자", "운 영 진", "관리자", "어드민", "admin", "ADMIN_1", "tikk", "TIKK", "TIKK_Official", "티크", "티크공식", "탈퇴한 사용자"] {
+        for bad in [
+            "",
+            "   ",
+            "운영",
+            "운영자",
+            "운 영 진",
+            "관리자",
+            "어드민",
+            "admin",
+            "ADMIN_1",
+            "ａｄｍｉｎ",
+            "tikk",
+            "TIKK",
+            "ＴＩＫＫ",
+            "ＴＩＫＫ＿１",
+            "TIKK_Official",
+            "티크",
+            "티크공식",
+            "탈퇴한 사용자",
+        ] {
             assert!(validate_nickname(bad).is_err(), "{bad}");
         }
         assert!(validate_nickname(&"가".repeat(25)).is_err());

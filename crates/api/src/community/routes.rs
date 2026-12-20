@@ -10,7 +10,7 @@ use super::policy::{
     DEFAULT_BROADCAST_HOURS, DISCLAIMER, MAX_BROADCAST_HOURS, validate_broadcast_content, validate_chat_body, validate_comment_body, validate_nickname, validate_report_reason,
     validate_sanction_reason, validate_symbol, validate_user_post,
 };
-use super::store_sqlite::{self, CommunityWriteError, PostFilter};
+use super::store::{self, CommunityWriteError, PostFilter};
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
 use crate::store::{FieldUpdate, ProfileUpdate, SessionRecord};
@@ -126,14 +126,17 @@ async fn upload_image(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
         ImageError::TooLarge => ApiError::payload_too_large("이미지는 5MiB 이하여야 합니다"),
         ImageError::Invalid(reason) => ApiError::invalid_request(reason),
     })?;
-    let stored = store_sqlite::store_image(&state.store, session.account, clean.format.mime(), clean.bytes, clean.width, clean.height, state.clock.now_ms()).await?;
+    let stored = store::store_image(&state.store, session.account, clean.format.mime(), clean.bytes, clean.width, clean.height, state.clock.now_ms())
+        .await
+        .map_err(map_write_error)?;
     let url = format!("/v1/community/images/{}", stored.id);
     Ok((StatusCode::CREATED, Json(ImageUploadResponse { id: stored.id, mime: stored.mime, width: stored.width, height: stored.height, url })))
 }
 
 async fn get_image(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> Result<Response, ApiError> {
-    let (_, _) = state.session(&headers).await?;
-    let stored = store_sqlite::load_image(&state.store, &id).await?.ok_or_else(ApiError::not_found)?;
+    let (_, session) = state.session(&headers).await?;
+    let is_operator = state.roles().is_operator(session.account);
+    let stored = store::load_image(&state.store, &id, is_operator).await?.ok_or_else(ApiError::not_found)?;
     let mime = HeaderValue::from_str(&stored.mime).map_err(|_| ApiError::internal())?;
     Ok((StatusCode::OK, [(CONTENT_TYPE, mime), (X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"))], stored.bytes).into_response())
 }
@@ -180,7 +183,7 @@ async fn list_posts(State(state): Shared, Query(query): Query<PostsQuery>, heade
         limit: query.limit.unwrap_or(20).clamp(1, 100),
         offset: query.offset.unwrap_or(0),
     };
-    let page = store_sqlite::list_posts(&state.store, session.account, &filter, &state.config.operator.accounts).await?;
+    let page = store::list_posts(&state.store, session.account, &filter, &state.config.operator.accounts).await?;
     Ok(Json(PostListResponse { notices: page.notices, posts: page.posts, total: page.total, has_more: page.has_more }))
 }
 
@@ -192,7 +195,7 @@ async fn create_post(State(state): Shared, headers: HeaderMap, body: Bytes) -> R
     let validated = validate_user_post(request.kind, request.category, &request.title, &request.body, &request.symbols, &request.image_ids)
         .map_err(ApiError::invalid_request)?;
     let is_operator = state.roles().is_operator(session.account);
-    let created = store_sqlite::create_post(&state.store, session.account, nickname, is_operator, validated, state.clock.now_ms())
+    let created = store::create_post(&state.store, session.account, nickname, is_operator, validated, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     for event in created.live_events {
@@ -203,7 +206,7 @@ async fn create_post(State(state): Shared, headers: HeaderMap, body: Bytes) -> R
 
 async fn get_post(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> Result<Json<PostDetailResponse>, ApiError> {
     let (_, session) = state.session(&headers).await?;
-    let (post, comments) = store_sqlite::get_post_detail(&state.store, session.account, &id, &state.config.operator.accounts)
+    let (post, comments) = store::get_post_detail(&state.store, session.account, &id, &state.config.operator.accounts)
         .await?
         .ok_or_else(ApiError::not_found)?;
     Ok(Json(PostDetailResponse { post, comments, disclaimer: DISCLAIMER }))
@@ -213,7 +216,7 @@ async fn delete_post(State(state): Shared, Path(id): Path<String>, headers: Head
     state.require_same_origin_json(&headers)?;
     let (_, session) = state.session(&headers).await?;
     let is_operator = state.roles().is_operator(session.account);
-    store_sqlite::delete_post(&state.store, session.account, is_operator, id).await.map_err(map_write_error)?;
+    store::delete_post(&state.store, session.account, is_operator, id).await.map_err(map_write_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -224,7 +227,7 @@ async fn create_comment(State(state): Shared, Path(post_id): Path<String>, heade
     let request: CreateCommentRequest = parse_body(&body)?;
     let clean_body = validate_comment_body(&request.body).map_err(ApiError::invalid_request)?;
     let is_operator = state.roles().is_operator(session.account);
-    let created = store_sqlite::create_comment(&state.store, session.account, nickname, is_operator, post_id, clean_body, state.clock.now_ms())
+    let created = store::create_comment(&state.store, session.account, nickname, is_operator, post_id, clean_body, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     if let Some(event) = created.live_event {
@@ -237,14 +240,14 @@ async fn delete_comment(State(state): Shared, Path(id): Path<String>, headers: H
     state.require_same_origin_json(&headers)?;
     let (_, session) = state.session(&headers).await?;
     let is_operator = state.roles().is_operator(session.account);
-    store_sqlite::delete_comment(&state.store, session.account, is_operator, id).await.map_err(map_write_error)?;
+    store::delete_comment(&state.store, session.account, is_operator, id).await.map_err(map_write_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn toggle_vote(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> Result<Json<VoteResponse>, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, session) = state.session(&headers).await?;
-    let (voted, vote_count) = store_sqlite::toggle_vote(&state.store, session.account, id, state.clock.now_ms())
+    let (voted, vote_count) = store::toggle_vote(&state.store, session.account, id, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     Ok(Json(VoteResponse { voted, vote_count }))
@@ -259,7 +262,7 @@ async fn create_report(State(state): Shared, headers: HeaderMap, body: Bytes) ->
     if target_id.is_empty() {
         return Err(ApiError::invalid_request("신고 대상이 비어 있습니다"));
     }
-    let created = store_sqlite::create_report(&state.store, session.account, request.target_kind, target_id, clean_reason, state.clock.now_ms())
+    let created = store::create_report(&state.store, session.account, request.target_kind, target_id, clean_reason, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     Ok((StatusCode::CREATED, Json(CreateReportResponse { id: created.id, report_count: created.report_count, folded: created.folded })))
@@ -273,7 +276,7 @@ async fn add_mute(State(state): Shared, headers: HeaderMap, body: Bytes) -> Resu
     if target == session.account {
         return Err(ApiError::invalid_request("자기 자신은 차단할 수 없습니다"));
     }
-    store_sqlite::add_mute(&state.store, session.account, target.to_base64url(), state.clock.now_ms()).await?;
+    store::add_mute(&state.store, session.account, target.to_base64url(), state.clock.now_ms()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -281,7 +284,7 @@ async fn remove_mute(State(state): Shared, Path(account_id): Path<String>, heade
     state.require_same_origin_json(&headers)?;
     let (_, session) = state.session(&headers).await?;
     let target = AccountId::from_base64url(account_id.trim()).map_err(|_| ApiError::invalid_request("계정 식별자가 맞지 않습니다"))?;
-    store_sqlite::remove_mute(&state.store, session.account, target.to_base64url()).await?;
+    store::remove_mute(&state.store, session.account, target.to_base64url()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -295,7 +298,7 @@ struct ChatQuery {
 async fn list_chat(State(state): Shared, Query(query): Query<ChatQuery>, headers: HeaderMap) -> Result<Json<ChatListResponse>, ApiError> {
     let (_, session) = state.session(&headers).await?;
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
-    let messages = store_sqlite::list_chat(&state.store, session.account, limit, query.before, state.clock.now_ms(), &state.config.operator.accounts).await?;
+    let messages = store::list_chat(&state.store, session.account, limit, query.before, state.clock.now_ms(), &state.config.operator.accounts).await?;
     Ok(Json(ChatListResponse { messages, online_count: state.live_hub.online_count() }))
 }
 
@@ -306,7 +309,7 @@ async fn send_chat(State(state): Shared, headers: HeaderMap, body: Bytes) -> Res
     let request: SendChatRequest = parse_body(&body)?;
     let clean_body = validate_chat_body(&request.body).map_err(ApiError::invalid_request)?;
     let is_operator = state.roles().is_operator(session.account);
-    let created = store_sqlite::send_chat(&state.store, session.account, nickname, is_operator, clean_body, state.clock.now_ms())
+    let created = store::send_chat(&state.store, session.account, nickname, is_operator, clean_body, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     let event_id = created.live_event.id;
@@ -318,7 +321,7 @@ async fn delete_chat(State(state): Shared, Path(id): Path<i64>, headers: HeaderM
     state.require_same_origin_json(&headers)?;
     let (_, session) = state.session(&headers).await?;
     let is_operator = state.roles().is_operator(session.account);
-    let live_event = store_sqlite::delete_chat(&state.store, session.account, is_operator, id, state.clock.now_ms())
+    let live_event = store::delete_chat(&state.store, session.account, is_operator, id, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     state.live_hub.publish(live_event);
@@ -327,7 +330,7 @@ async fn delete_chat(State(state): Shared, Path(id): Path<i64>, headers: HeaderM
 
 async fn get_inbox(State(state): Shared, headers: HeaderMap) -> Result<Json<InboxResponse>, ApiError> {
     let (_, session) = state.session(&headers).await?;
-    let page = store_sqlite::get_inbox(&state.store, session.account, state.clock.now_ms()).await?;
+    let page = store::get_inbox(&state.store, session.account, state.clock.now_ms()).await?;
     Ok(Json(InboxResponse {
         broadcasts: page.broadcasts,
         important_banner: page.important_banner,
@@ -340,14 +343,14 @@ async fn mark_inbox_read(State(state): Shared, headers: HeaderMap, body: Bytes) 
     state.require_same_origin_json(&headers)?;
     let (_, session) = state.session(&headers).await?;
     let request: MarkInboxReadRequest = parse_optional_body(&body)?;
-    store_sqlite::mark_inbox_read(&state.store, session.account, request.ids, request.broadcast_ids, request.all, state.clock.now_ms()).await?;
+    store::mark_inbox_read(&state.store, session.account, request.ids, request.broadcast_ids, request.all, state.clock.now_ms()).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn dismiss_broadcast(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, session) = state.session(&headers).await?;
-    let live_event = store_sqlite::dismiss_broadcast(&state.store, session.account, id, state.clock.now_ms())
+    let live_event = store::dismiss_broadcast(&state.store, session.account, id, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     state.live_hub.publish(live_event);
@@ -371,6 +374,7 @@ struct LiveStreamState {
     recheck: tokio::time::Interval,
     pending: VecDeque<LiveRecord>,
     last_id: i64,
+    replay_more: bool,
     ready_sent: bool,
     shutdown: tokio::sync::watch::Receiver<bool>,
 }
@@ -421,7 +425,9 @@ impl LiveStreamState {
     }
 
     async fn catch_up(&mut self) -> Result<(), sqlx::Error> {
-        let missed = store_sqlite::live_events_after(&self.state.store, self.account, self.last_id, LIVE_REPLAY_LIMIT).await?;
+        let focus = self.state.live_hub.focus_symbol(self.guard.id());
+        let missed = store::live_events_after(&self.state.store, self.account, self.last_id, focus.as_deref(), LIVE_REPLAY_LIMIT).await?;
+        self.replay_more = (missed.len() as i64) >= LIVE_REPLAY_LIMIT;
         self.pending.extend(missed);
         Ok(())
     }
@@ -452,6 +458,12 @@ impl LiveStreamState {
                 let event = Event::default().id(record.id.to_string()).event(record.kind).data(record.payload);
                 return Some((Ok(event), self));
             }
+            if self.replay_more {
+                if self.catch_up().await.is_err() {
+                    return None;
+                }
+                continue;
+            }
             match next_live_wake(&mut self.receiver, &mut self.recheck, &mut self.shutdown).await {
                 LiveWake::Stop => return None,
                 LiveWake::Recheck => {
@@ -459,7 +471,21 @@ impl LiveStreamState {
                         return None;
                     }
                 }
-                LiveWake::Record(Ok(record)) => self.pending.push_back(record),
+                LiveWake::Record(Ok(record)) => {
+                    if record.id <= self.last_id {
+                        continue;
+                    }
+                    if record.id > self.last_id + 1 {
+                        if self.catch_up().await.is_err() {
+                            return None;
+                        }
+                        if !self.replay_more && self.pending.back().is_none_or(|last| last.id < record.id) {
+                            self.pending.push_back(record);
+                        }
+                    } else {
+                        self.pending.push_back(record);
+                    }
+                }
                 LiveWake::Record(Err(RecvError::Lagged(_))) => {
                     if self.catch_up().await.is_err() {
                         return None;
@@ -481,14 +507,15 @@ async fn live_stream(State(state): Shared, Query(query): Query<LiveQuery>, heade
     let resume_from = header_last_id.or(query.last_event_id);
 
     let receiver = state.live_hub.subscribe();
-    let guard = state.live_hub.register_connection(session.account, initial_symbol);
+    let guard = state.live_hub.register_connection(session.account, initial_symbol.clone());
     let mut pending = VecDeque::new();
-    let last_id = if let Some(after_id) = resume_from {
-        let missed = store_sqlite::live_events_after(&state.store, session.account, after_id, LIVE_REPLAY_LIMIT).await?;
+    let (last_id, replay_more) = if let Some(after_id) = resume_from {
+        let missed = store::live_events_after(&state.store, session.account, after_id, initial_symbol.as_deref(), LIVE_REPLAY_LIMIT).await?;
+        let more = (missed.len() as i64) >= LIVE_REPLAY_LIMIT;
         pending.extend(missed);
-        after_id
+        (after_id, more)
     } else {
-        0
+        (store::max_live_event_id(&state.store).await?, false)
     };
 
     let mut recheck = tokio::time::interval_at(tokio::time::Instant::now() + LIVE_SESSION_RECHECK, LIVE_SESSION_RECHECK);
@@ -504,6 +531,7 @@ async fn live_stream(State(state): Shared, Query(query): Query<LiveQuery>, heade
         recheck,
         pending,
         last_id,
+        replay_more,
         ready_sent: false,
         shutdown: state.shutdown.clone(),
     };
@@ -526,7 +554,7 @@ async fn live_focus(State(state): Shared, headers: HeaderMap, body: Bytes) -> Re
 
 async fn ops_list_broadcasts(State(state): Shared, headers: HeaderMap) -> Result<Json<BroadcastListResponse>, ApiError> {
     let _ = require_operator(&state, &headers).await?;
-    let broadcasts = store_sqlite::list_ops_broadcasts(&state.store).await?;
+    let broadcasts = store::list_ops_broadcasts(&state.store).await?;
     Ok(Json(BroadcastListResponse { broadcasts }))
 }
 
@@ -536,10 +564,14 @@ async fn ops_create_broadcast(State(state): Shared, headers: HeaderMap, body: By
     let request: CreateBroadcastRequest = parse_body(&body)?;
     let (title, clean_body) = validate_broadcast_content(&request.title, &request.body).map_err(ApiError::invalid_request)?;
     let now_ms = state.clock.now_ms();
+    let max_until_ms = now_ms + MAX_BROADCAST_HOURS * 3_600_000;
     let visible_until_ms = match request.visible_until_ms {
         Some(until) => {
             if until <= now_ms {
                 return Err(ApiError::invalid_request("노출 종료 시각은 현재보다 뒤여야 합니다"));
+            }
+            if until > max_until_ms {
+                return Err(ApiError::invalid_request("노출 종료 시각은 최대 90일 이내여야 합니다"));
             }
             until
         }
@@ -549,7 +581,7 @@ async fn ops_create_broadcast(State(state): Shared, headers: HeaderMap, body: By
         }
     };
     let operator_name = session.profile.nickname.clone().unwrap_or_else(|| "운영".to_owned());
-    let created = store_sqlite::create_broadcast(
+    let created = store::create_broadcast(
         &state.store,
         session.account,
         operator_name,
@@ -569,7 +601,7 @@ async fn ops_create_broadcast(State(state): Shared, headers: HeaderMap, body: By
 async fn ops_retract_broadcast(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> Result<Json<BroadcastResponse>, ApiError> {
     state.require_same_origin_json(&headers)?;
     let session = require_operator(&state, &headers).await?;
-    let retracted = store_sqlite::retract_broadcast(&state.store, session.account, session.device_key.map(|key| key.fingerprint()), id, state.clock.now_ms())
+    let retracted = store::retract_broadcast(&state.store, session.account, session.device_key.map(|key| key.fingerprint()), id, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     state.live_hub.publish(retracted.live_event);
@@ -578,7 +610,7 @@ async fn ops_retract_broadcast(State(state): Shared, Path(id): Path<String>, hea
 
 async fn ops_list_reports(State(state): Shared, headers: HeaderMap) -> Result<Json<OpsReportsResponse>, ApiError> {
     let _ = require_operator(&state, &headers).await?;
-    let (reports, symbol_spikes) = store_sqlite::list_ops_reports(&state.store, state.clock.now_ms()).await?;
+    let (reports, symbol_spikes) = store::list_ops_reports(&state.store, state.clock.now_ms()).await?;
     Ok(Json(OpsReportsResponse { reports, symbol_spikes }))
 }
 
@@ -586,7 +618,7 @@ async fn ops_pick_post(State(state): Shared, Path(id): Path<String>, headers: He
     state.require_same_origin_json(&headers)?;
     let session = require_operator(&state, &headers).await?;
     let request: PickPostRequest = parse_optional_body(&body)?;
-    let outcome = store_sqlite::set_editor_pick(&state.store, session.account, id, request.pick, state.clock.now_ms())
+    let outcome = store::set_editor_pick(&state.store, session.account, id, request.pick, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     if let Some(event) = outcome.live_event {
@@ -600,7 +632,7 @@ async fn ops_hide_post(State(state): Shared, Path(id): Path<String>, headers: He
     let _ = require_operator(&state, &headers).await?;
     let request: HidePostRequest = parse_optional_body(&body)?;
     let hidden = request.hidden.unwrap_or(true);
-    let outcome = store_sqlite::hide_post(&state.store, id, hidden, request.reason, state.clock.now_ms())
+    let outcome = store::hide_post(&state.store, id, hidden, request.reason, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     Ok(Json(HidePostResponse { hidden: outcome.hidden, hidden_reason: outcome.hidden_reason }))
@@ -610,7 +642,7 @@ async fn ops_resolve_reports(State(state): Shared, Path(id): Path<String>, heade
     state.require_same_origin_json(&headers)?;
     let session = require_operator(&state, &headers).await?;
     let request: ResolveReportsRequest = parse_optional_body(&body)?;
-    let folded = store_sqlite::resolve_post_reports(&state.store, session.account, id, request.keep_folded, state.clock.now_ms())
+    let folded = store::resolve_post_reports(&state.store, session.account, id, request.keep_folded, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     Ok(Json(ResolveReportsResponse { folded }))
@@ -618,7 +650,7 @@ async fn ops_resolve_reports(State(state): Shared, Path(id): Path<String>, heade
 
 async fn ops_list_sanctions(State(state): Shared, headers: HeaderMap) -> Result<Json<SanctionListResponse>, ApiError> {
     let _ = require_operator(&state, &headers).await?;
-    let sanctions = store_sqlite::list_sanctions(&state.store, state.clock.now_ms()).await?;
+    let sanctions = store::list_sanctions(&state.store, state.clock.now_ms()).await?;
     Ok(Json(SanctionListResponse { sanctions }))
 }
 
@@ -631,13 +663,13 @@ async fn ops_create_sanction(State(state): Shared, headers: HeaderMap, body: Byt
         return Err(ApiError::invalid_request("자기 자신은 제재할 수 없습니다"));
     }
     let clean_reason = validate_sanction_reason(&request.reason).map_err(ApiError::invalid_request)?;
-    let sanction = store_sqlite::create_sanction(&state.store, session.account, target.to_base64url(), request.duration, clean_reason, state.clock.now_ms()).await?;
+    let sanction = store::create_sanction(&state.store, session.account, target.to_base64url(), request.duration, clean_reason, state.clock.now_ms()).await?;
     Ok((StatusCode::CREATED, Json(SanctionResponse { sanction })))
 }
 
 async fn ops_lift_sanction(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
     state.require_same_origin_json(&headers)?;
     let _ = require_operator(&state, &headers).await?;
-    store_sqlite::lift_sanction(&state.store, id, state.clock.now_ms()).await.map_err(map_write_error)?;
+    store::lift_sanction(&state.store, id, state.clock.now_ms()).await.map_err(map_write_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
