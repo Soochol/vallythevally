@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import type { CrosshairScope } from "../../api/generated/CrosshairScope";
 import type { Period } from "../../api/generated/Period";
+import { sameDayLevels } from "../../chart/dayLevels";
 import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, DEFAULT_SHOW_OHLC_CHANGE, defaultPeriodSettings, type ExtremeBasis, PERIOD_PROFILE_LABEL, type PeriodChartSettings, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL } from "../../lib/symbol";
@@ -15,7 +16,8 @@ import { Switch } from "../ui/Switch";
 import { TextButton } from "../ui/WindowRows";
 import type { WindowId } from "../../layout/kinds";
 import { applyPeriodSettingsToAllWithUndo } from "./applyAll";
-import { CHART_SETTINGS_SECTIONS, type ChartSettingsSectionId } from "./menus";
+import { DayLevelsSection } from "./DayLevelsSection";
+import { CHART_SETTINGS_SECTIONS, sectionDescription, type ChartSettingsSectionId } from "./menus";
 
 const BAR_PRESETS = [null, 60, 120, 240, 480] as const;
 const STYLE_OPTIONS = (Object.entries(CHART_STYLE_LABEL) as [ChartStyle, string][]).map(([value, label]): SegmentedOption<ChartStyle> => ({ value, label }));
@@ -35,14 +37,15 @@ const CROSSHAIR_SCOPES = [
   { value: "link", label: "같은 연동 색" },
 ] as const satisfies readonly SegmentedOption<CrosshairScope>[];
 
-function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSettings, defaults: PeriodChartSettings): boolean {
+function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSettings, defaults: PeriodChartSettings, period: Period): boolean {
   if (sectionId === "bars") {
     return settings.style !== defaults.style
       || settings.candlesOnTop !== defaults.candlesOnTop
       || settings.showLegend !== defaults.showLegend
       || settings.showOhlcChange !== DEFAULT_SHOW_OHLC_CHANGE
       || settings.showExtremes !== defaults.showExtremes
-      || settings.extremeBasis !== defaults.extremeBasis;
+      || settings.extremeBasis !== defaults.extremeBasis
+      || (periodProfileOf(period) === "minute" && !sameDayLevels(settings.dayLevels, defaults.dayLevels));
   }
   if (sectionId === "axes") {
     return settings.scale !== defaults.scale
@@ -59,11 +62,11 @@ function useDefaultPeriodSettings(period: Period): PeriodChartSettings {
   return useUiStore((s) => defaultPeriodSettings(periodProfileOf(period), s.prefs.chartPeriodTemplates));
 }
 
-const anySectionModified = (settings: ChartSettings, defaults: PeriodChartSettings): boolean =>
-  CHART_SETTINGS_SECTIONS.some((section) => isSectionModified(section.id, settings, defaults));
+const anySectionModified = (settings: ChartSettings, defaults: PeriodChartSettings, period: Period): boolean =>
+  CHART_SETTINGS_SECTIONS.some((section) => isSectionModified(section.id, settings, defaults, period));
 
 export function useChartSettingsModified({ period, chartSettings }: Pick<ChartWindowState, "period" | "chartSettings">): boolean {
-  return anySectionModified(chartSettings, useDefaultPeriodSettings(period));
+  return anySectionModified(chartSettings, useDefaultPeriodSettings(period), period);
 }
 
 const SHORT_SECTION_LABEL: Record<ChartSettingsSectionId, string> = {
@@ -89,7 +92,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
   const shown = shownScale(settings);
   const locked = settings.compare.length > 0;
   const defaults = useDefaultPeriodSettings(cell.period);
-  const anyModified = anySectionModified(settings, defaults);
+  const anyModified = anySectionModified(settings, defaults, cell.period);
   const currentMeta = CHART_SETTINGS_SECTIONS.find((s) => s.id === activeSection)!;
 
   const commitDraft = () => {
@@ -120,6 +123,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
       regularHoursOnly: defaults.regularHoursOnly,
       candlesOnTop: defaults.candlesOnTop,
       scalePriceOnly: defaults.scalePriceOnly,
+      dayLevels: defaults.dayLevels,
     });
   };
 
@@ -138,6 +142,12 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
             <span className="cs-name">최고·최저 등락률</span>
             <Segmented variant="plain" mode="pressed" label="최고·최저 등락률" options={EXTREME_BASES.map((option): SegmentedOption<ExtremeBasis> => ({ ...option, disabled: !settings.showExtremes }))} value={settings.extremeBasis} onChange={(basis) => setExtremeBasis(cellId, basis)} />
           </div>
+          {periodProfileOf(cell.period) === "minute" && (
+            <>
+              <div className="cs-divider" />
+              <DayLevelsSection cellId={cellId} value={settings.dayLevels} />
+            </>
+          )}
         </div>
       );
     }
@@ -230,7 +240,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
           role="tab"
           aria-label={s.label}
           aria-selected={activeSection === s.id}
-          data-modified={isSectionModified(s.id, settings, defaults) ? "true" : undefined}
+          data-modified={isSectionModified(s.id, settings, defaults, cell.period) ? "true" : undefined}
           className="ui-seg-item cs-dock-pill"
           title={s.label}
           onClick={() => setActiveSection(s.id)}
@@ -248,7 +258,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
           <header className="cs-pane-head">
             <div className="cs-pane-title-wrap">
               <h3 id={`${id}-${activeSection}`} className="cs-pane-title">{currentMeta.label}</h3>
-              <p className="cs-pane-desc">{currentMeta.description}</p>
+              <p className="cs-pane-desc">{sectionDescription(activeSection, cell.period)}</p>
             </div>
           </header>
         )}

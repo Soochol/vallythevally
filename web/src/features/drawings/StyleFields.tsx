@@ -45,11 +45,11 @@ const DashGlyph = ({ dash }: { dash: Dash }) => (
   </svg>
 );
 
-export function WidthInput({ label, value, onChange }: { label: string; value: Width; onChange(v: Width): void }) {
-  return <Select label={label} className={INPUT} value={value} options={([1, 2, 3, 4, 5] as const).map((n) => ({ value: n, label: `${n}px`, icon: <WidthGlyph width={n} /> }))} onChange={onChange} />;
+export function WidthInput({ label, value, disabled = false, showTriggerIcon = true, onChange }: { label: string; value: Width; disabled?: boolean; showTriggerIcon?: boolean; onChange(v: Width): void }) {
+  return <Select label={label} className={INPUT} value={value} disabled={disabled} showTriggerIcon={showTriggerIcon} options={([1, 2, 3, 4, 5] as const).map((n) => ({ value: n, label: `${n}px`, icon: <WidthGlyph width={n} /> }))} onChange={onChange} />;
 }
-export function DashInput({ label, value, onChange }: { label: string; value: Dash; onChange(v: Dash): void }) {
-  return <Select label={label} className={INPUT} value={value} options={([
+export function DashInput({ label, value, disabled = false, showTriggerIcon = true, onChange }: { label: string; value: Dash; disabled?: boolean; showTriggerIcon?: boolean; onChange(v: Dash): void }) {
+  return <Select label={label} className={INPUT} value={value} disabled={disabled} showTriggerIcon={showTriggerIcon} options={([
     { value: "solid", label: "실선", icon: <DashGlyph dash="solid" /> },
     { value: "dashed", label: "파선", icon: <DashGlyph dash="dashed" /> },
     { value: "dotted", label: "점선", icon: <DashGlyph dash="dotted" /> },
