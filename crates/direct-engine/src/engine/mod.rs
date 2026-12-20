@@ -13,7 +13,7 @@ mod view;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use broker_core::ledger::OrderBook;
-use broker_core::seats::{BlockReason, KeyId, SeatPlan, SeatPool};
+use broker_core::seats::{BlockReason, KeyId, SeatPlan, SeatPool, TossSeatPool};
 use contract::Broker;
 use contract::SymbolCode;
 use contract::envelope::BrokerKeyFingerprint;
@@ -34,6 +34,7 @@ use self::lifecycle::{KeyStates, Rejection};
 use self::market_rest::{MarketJob, MarketRest};
 use self::orders::Outbound;
 use self::reads::Read;
+use self::reconcile::IdempotentRetry;
 use self::view::pool_view;
 
 pub const RETRY_MS: i64 = 5_000;
@@ -49,6 +50,7 @@ enum Pending {
     Token(KeyId),
     Approval(KeyId),
     Order(Outbound),
+    IdempotentRetry(IdempotentRetry),
     Read(Box<Read>),
     Market(Box<MarketJob>),
 }
@@ -58,6 +60,8 @@ enum Pending {
 pub struct HostCapabilities {
     #[serde(default)]
     pub kis: bool,
+    #[serde(default)]
+    pub toss: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,6 +83,11 @@ pub struct Engine {
     retry_token: bool,
     learn_account: bool,
     states: KeyStates,
+    toss_seats: TossSeatPool,
+    toss_seat_owner: Option<KeyId>,
+    last_want_symbols: Vec<SymbolCode>,
+    last_want_held: Vec<SymbolCode>,
+    last_want_books: HashSet<SymbolCode>,
     vi_wanted: bool,
     keys: BTreeMap<KeyId, Entry>,
     book: OrderBook<(), ()>,
@@ -89,6 +98,7 @@ pub struct Engine {
     waiters: HashMap<IdempotencyKey, u32>,
     unsent: VecDeque<IdempotencyKey>,
     unmarked: HashSet<IdempotencyKey>,
+    confirm_high_values: HashMap<IdempotencyKey, bool>,
     next_id: u64,
     shown_pool: PoolView,
     shown_overflow: Vec<SymbolCode>,
@@ -106,6 +116,11 @@ impl Engine {
             retry_token: policy.retry_token,
             learn_account: policy.learn_account,
             states: KeyStates::new(policy.capabilities),
+            toss_seats: TossSeatPool::new(),
+            toss_seat_owner: None,
+            last_want_symbols: Vec::new(),
+            last_want_held: Vec::new(),
+            last_want_books: HashSet::new(),
             vi_wanted: false,
             keys: BTreeMap::new(),
             book: OrderBook::new(now_ms),
@@ -116,6 +131,7 @@ impl Engine {
             waiters: HashMap::new(),
             unsent: VecDeque::new(),
             unmarked: HashSet::new(),
+            confirm_high_values: HashMap::new(),
             next_id: 1,
             shown_pool: PoolView::Running,
             shown_overflow: Vec::new(),
@@ -154,7 +170,7 @@ impl Engine {
         match input {
             Input::Command(command) => self.command(now_ms, command, &mut out),
             Input::Http { id, result } => self.http(now_ms, id, result, &mut out),
-            Input::WsOpened { key } => self.ws_opened(key, &mut out),
+            Input::WsOpened { key } => self.ws_opened(now_ms, key, &mut out),
             Input::WsFrame { key, text } => return self.step_frame(now_ms, key, &text),
             Input::WsClosed { key } => self.ws_closed(now_ms, key, &mut out),
             Input::Tick => self.tick(now_ms, &mut out),
@@ -196,7 +212,7 @@ impl Engine {
 
     fn command(&mut self, now_ms: i64, command: Command, out: &mut Vec<Output>) {
         match command {
-            Command::SetHostCapabilities { kis } => self.set_host_capabilities(now_ms, kis, out),
+            Command::SetHostCapabilities { kis, toss } => self.set_host_capabilities(now_ms, kis, toss, out),
             Command::AddKey { id, key } => self.add_key(now_ms, id, key, out),
             Command::RemoveKey { id } => self.remove_key(now_ms, id, out),
             Command::SetKeyDisabled { id, disabled } => self.set_key_disabled(now_ms, id, disabled, out),
@@ -204,11 +220,11 @@ impl Engine {
             Command::TokenRejected { id } => self.block(now_ms, id, BlockReason::TokenRejected, out),
             Command::IpRejected { id } => self.reject_ip(now_ms, id, out),
             Command::RetryKey { id } => self.retry_key(now_ms, id, out),
-            Command::WantSymbols { symbols, held } => self.want_symbols(now_ms, symbols, held, out),
+            Command::WantSymbols { symbols, held, book_symbols } => self.want_symbols(now_ms, symbols, held, book_symbols, out),
             Command::WantVi { wanted } => self.vi_wanted = wanted,
             Command::CallRest { request, key, api_id, body, continue_key } => self.call_rest(request, key, &api_id, body, continue_key, out),
             Command::Reconnect => self.reconnect(now_ms, out),
-            Command::PlaceOrder { key, command } => self.place_order(now_ms, key, command, out),
+            Command::PlaceOrder { key, command, confirm_high_value } => self.place_order(now_ms, key, command, confirm_high_value, out),
             Command::WithdrawOrder { key } => self.withdraw_order(key, out),
             Command::ResolveOrder { key, order_no } => self.resolve_by_user(key, order_no, out),
             Command::ReviveOrders { orders, claimed } => self.revive(now_ms, orders, claimed, out),
@@ -219,7 +235,7 @@ impl Engine {
         }
     }
 
-    fn want_symbols(&mut self, now_ms: i64, symbols: Vec<SymbolCode>, held: Vec<SymbolCode>, out: &mut Vec<Output>) {
+    fn want_symbols(&mut self, now_ms: i64, symbols: Vec<SymbolCode>, held: Vec<SymbolCode>, book_symbols: Vec<SymbolCode>, out: &mut Vec<Output>) {
         let mut valid = Vec::with_capacity(symbols.len());
         let mut invalid = Vec::new();
         let mut seen_valid = BTreeSet::new();
@@ -241,35 +257,93 @@ impl Engine {
         if !invalid.is_empty() {
             out.push(Output::Event(EngineEvent::InvalidSymbols { symbols: invalid }));
         }
-        let held = held.into_iter().filter(|code| Market::parse_symbol(code).is_some_and(|symbol| seen_valid.insert(symbol))).collect();
+        let held: Vec<SymbolCode> = held.into_iter().filter(|code| Market::parse_symbol(code).is_some_and(|symbol| seen_valid.insert(symbol))).collect();
+        self.last_want_symbols = valid.clone();
+        self.last_want_held = held.clone();
+        self.last_want_books = book_symbols.into_iter().collect();
         let plan = self.states.want(valid, held);
-        self.apply_plan(now_ms, plan, out);
+        self.reconcile_seats(now_ms, Some(plan), out);
     }
 
     pub(super) fn apply_plan(&mut self, now_ms: i64, plan: SeatPlan, out: &mut Vec<Output>) {
-        for (symbol, id) in &plan.release {
-            if let Some(entry) = self.keys.get_mut(id) {
-                entry.market.unwant(symbol);
+        self.reconcile_seats(now_ms, Some(plan), out);
+    }
+
+    pub(super) fn reconcile_seats(&mut self, now_ms: i64, kiwoom_plan: Option<SeatPlan>, out: &mut Vec<Output>) {
+        let mut kiwoom_touched = BTreeSet::new();
+        let (mut subscribe, mut release, kiwoom_overflow, status) = match kiwoom_plan {
+            Some(plan) => {
+                for (symbol, id) in &plan.release {
+                    if let Some(entry) = self.keys.get_mut(id) {
+                        entry.market.unwant(symbol);
+                    }
+                    kiwoom_touched.insert(*id);
+                }
+                for (symbol, id) in &plan.subscribe {
+                    if let Some(entry) = self.keys.get_mut(id) {
+                        entry.market.want(symbol);
+                    }
+                    kiwoom_touched.insert(*id);
+                }
+                (plan.subscribe, plan.release, plan.overflow, plan.status)
             }
-        }
-        for (symbol, id) in &plan.subscribe {
-            if let Some(entry) = self.keys.get_mut(id) {
-                entry.market.want(symbol);
+            None => (Vec::new(), Vec::new(), self.states.pool().overflow().to_vec(), self.states.pool().status()),
+        };
+        let mut toss_touched = BTreeSet::new();
+        let overflow = if self.states.has_active_kiwoom_key() {
+            if let Some(prev) = self.toss_seat_owner.take() {
+                let cleared = self.toss_seats.clear();
+                release.extend(cleared.release_seated.into_iter().map(|symbol| (symbol, prev)));
+                if let Some(entry) = self.keys.get_mut(&prev) {
+                    entry.toss_ws.set_targets(entry.toss_account_seq, Vec::new(), Vec::new());
+                }
+                toss_touched.insert(prev);
             }
-        }
-        let touched: BTreeSet<KeyId> = plan.release.iter().chain(&plan.subscribe).map(|(_, id)| *id).collect();
-        let view = pool_view(plan.status);
-        let changed = !plan.is_quiet() || view != self.shown_pool || plan.overflow != self.shown_overflow;
+            kiwoom_overflow
+        } else if let Some(owner) = self.states.first_usable_toss_key() {
+            if let Some(prev) = self.toss_seat_owner.filter(|&prev| prev != owner) {
+                let cleared = self.toss_seats.clear();
+                release.extend(cleared.release_seated.into_iter().map(|symbol| (symbol, prev)));
+                if let Some(entry) = self.keys.get_mut(&prev) {
+                    entry.toss_ws.set_targets(entry.toss_account_seq, Vec::new(), Vec::new());
+                }
+                toss_touched.insert(prev);
+            }
+            let delta = self.toss_seats.update(&self.last_want_symbols, &self.last_want_held, &self.last_want_books);
+            self.toss_seat_owner = Some(owner);
+            subscribe.extend(delta.subscribe_seated.into_iter().map(|symbol| (symbol, owner)));
+            release.extend(delta.release_seated.into_iter().map(|symbol| (symbol, owner)));
+            if let Some(entry) = self.keys.get_mut(&owner) {
+                entry.toss_ws.set_targets(entry.toss_account_seq, delta.allocation.trade, delta.allocation.orderbook);
+            }
+            toss_touched.insert(owner);
+            delta.allocation.overflow
+        } else {
+            if let Some(prev) = self.toss_seat_owner.take() {
+                let cleared = self.toss_seats.clear();
+                release.extend(cleared.release_seated.into_iter().map(|symbol| (symbol, prev)));
+                if let Some(entry) = self.keys.get_mut(&prev) {
+                    entry.toss_ws.set_targets(entry.toss_account_seq, Vec::new(), Vec::new());
+                }
+                toss_touched.insert(prev);
+            }
+            kiwoom_overflow
+        };
+        let view = pool_view(status);
+        let changed = !subscribe.is_empty() || !release.is_empty() || view != self.shown_pool || overflow != self.shown_overflow;
         if view != self.shown_pool && matches!(view, PoolView::IpRegistrationNeeded { .. }) {
             self.halt(now_ms, out);
         }
         if changed {
-            out.push(Output::Event(EngineEvent::Seats { subscribe: plan.subscribe, release: plan.release, overflow: plan.overflow.clone(), pool: view }));
+            out.push(Output::Event(EngineEvent::Seats { subscribe, release, overflow: overflow.clone(), pool: view }));
         }
         self.shown_pool = view;
-        self.shown_overflow = plan.overflow;
-        for id in touched {
+        self.shown_overflow = overflow;
+        for id in kiwoom_touched {
             self.pump_market(now_ms, id, out);
+        }
+        for id in toss_touched {
+            self.pump_toss_ws(now_ms, id, out);
         }
     }
 
@@ -279,6 +353,16 @@ impl Engine {
             return;
         }
         if let Some(text) = entry.market.next_message(now_ms) {
+            out.push(Output::WsSend { key: id, text: SecretText::new(text) });
+        }
+    }
+
+    pub(super) fn pump_toss_ws(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        let Some(entry) = self.keys.get_mut(&id) else { return };
+        if entry.key.broker != Broker::Toss || !entry.socket_is_live() {
+            return;
+        }
+        if let Some(text) = entry.toss_ws.flush(now_ms) {
             out.push(Output::WsSend { key: id, text: SecretText::new(text) });
         }
     }
@@ -295,6 +379,7 @@ impl Engine {
             Some(Pending::Token(key)) => self.token_reply(now_ms, key, id, result, out),
             Some(Pending::Approval(key)) => self.approval_reply(now_ms, key, id, result, out),
             Some(Pending::Order(sent)) => self.order_reply(now_ms, sent, result, out),
+            Some(Pending::IdempotentRetry(retry)) => self.idempotent_retry_reply(now_ms, retry, result, out),
             Some(Pending::Read(read)) => self.read_reply(now_ms, *read, result, out),
             Some(Pending::Market(job)) => self.market_reply(now_ms, *job, result, out),
             None => {}
@@ -332,17 +417,20 @@ impl Engine {
 
     fn tick(&mut self, now_ms: i64, out: &mut Vec<Output>) {
         self.book.expire_unresolved(now_ms);
-        let held: HashSet<&IdempotencyKey> = self.book.unresolved_keys().collect();
+        let held: HashSet<IdempotencyKey> = self.book.unresolved_keys().cloned().collect();
         self.unmarked.retain(|key| held.contains(key));
+        self.confirm_high_values.retain(|key, _| self.book.in_flight(key) || held.contains(key));
         for entry in self.keys.values_mut() {
             entry.windows.forget_idle(now_ms);
+            entry.toss_ws.forget_idle(now_ms);
         }
         let ids: Vec<KeyId> = self.keys.keys().copied().collect();
         for id in ids {
             self.tick_key(now_ms, id, out);
         }
-        let readmitted = self.states.readmit(now_ms);
-        self.apply_optional_plan(now_ms, readmitted, out);
+        if let Some(readmitted) = self.states.readmit(now_ms) {
+            self.reconcile_seats(now_ms, Some(readmitted), out);
+        }
         for entry in self.book.due(now_ms) {
             self.start_probe(now_ms, entry, out);
         }
@@ -389,6 +477,7 @@ impl Engine {
             self.reopen_socket(id, out);
         } else {
             self.pump_market(now_ms, id, out);
+            self.pump_toss_ws(now_ms, id, out);
         }
         if refresh_due {
             self.enter(now_ms, id, PhaseTarget::Issue, out);
@@ -421,7 +510,13 @@ impl Engine {
     fn owner_for(&self, target: &BrokerAccountRef) -> Option<KeyId> {
         self.keys
             .iter()
-            .find(|(id, entry)| entry.key.broker == target.broker && entry.key.account_no.as_ref().is_some_and(|no| same_account_digits(no.as_str(), target.broker_account.as_str())) && matches!(entry.phase, KeyPhase::Authed { .. }) && self.usable(**id))
+            .find(|(id, entry)| {
+                entry.key.broker == target.broker
+                    && (entry.key.broker != Broker::Toss || entry.toss_account_seq.is_some())
+                    && entry.key.account_no.as_ref().is_some_and(|no| same_account_digits(no.as_str(), target.broker_account.as_str()))
+                    && matches!(entry.phase, KeyPhase::Authed { .. })
+                    && self.usable(**id)
+            })
             .map(|(id, _)| *id)
     }
 }

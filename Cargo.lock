@@ -1027,6 +1027,7 @@ dependencies = [
  "kiwoom-core",
  "serde",
  "serde_json",
+ "toss-core",
 ]
 
 [[package]]

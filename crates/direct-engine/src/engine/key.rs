@@ -17,10 +17,15 @@ use kiwoom_core::error::{Category, CodeKey, Failure, judge};
 use kiwoom_core::realtime::{RealItem, quote_data, to_market_data};
 use kiwoom_core::wire::{AccountKind, TokenResponse, WsControl, account_reg_message, parse_kst_datetime};
 use kiwoom_core::ws::{AccountFrame, WsFrame, login_message, parse_ws_frame};
+use toss_core::auth::{parse_token_response as toss_parse_token_response, token_request_body as toss_token_request_body};
+use toss_core::error::{TossErrorCategory, classify_http_error as toss_classify_http_error, classify_ws_error as toss_classify_ws_error};
+use toss_core::wire::TOSS_TOKEN_PATH;
+use toss_core::ws::{TossWsFrame, parse_ws_frame as toss_parse_ws_frame};
 
-use crate::call::{HttpCall, HttpResult, Output};
+use crate::call::{HttpCall, HttpHeader, HttpResult, Output};
 use crate::event::{EngineEvent, KeyView};
 use crate::market::{Market, Refusal};
+use crate::toss_market::TossWsSession;
 
 use super::origin::OriginShelf;
 use super::reads::Purpose;
@@ -28,6 +33,7 @@ use super::{Engine, Pending, REFUSED_SYMBOL_RETRY_MS, TOKEN_REFRESH_MARGIN_MS};
 
 const KIS_TOKEN_API_ID: &str = "oauth2_token";
 const KIS_APPROVAL_API_ID: &str = "oauth2_approval";
+const TOSS_TOKEN_API_ID: &str = "oauth2_token";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ParkReason {
@@ -97,6 +103,8 @@ pub(super) struct Entry {
     pub(super) phase: KeyPhase,
     pub(super) shown: Option<KeyView>,
     pub(super) market: Market,
+    pub(super) toss_ws: TossWsSession,
+    pub(super) toss_account_seq: Option<i64>,
     pub(super) windows: RateWindows,
     pub(super) origins: OriginShelf,
     pub(super) buying_powers: HashMap<SymbolCode, BuyingPowerState>,
@@ -140,6 +148,7 @@ impl Entry {
 
     fn reset_socket_state(&mut self) {
         self.market.reset();
+        self.toss_ws.reset();
         self.origins = OriginShelf::default();
         self.invalidate_buying_power();
         self.kis_approval = None;
@@ -162,6 +171,7 @@ impl Entry {
                 let socket_at = match socket {
                     SocketPhase::Backoff { until } => Some(*until),
                     SocketPhase::Live if self.key.broker == Broker::Kiwoom => self.market.deadline_ms(),
+                    SocketPhase::Live if self.key.broker == Broker::Toss => self.toss_ws.next_wake_ms(),
                     SocketPhase::Live | SocketPhase::Disabled | SocketPhase::Approving { .. } | SocketPhase::Opening | SocketPhase::LoggingIn | SocketPhase::Registering => None,
                 };
                 let account_at = match account {
@@ -237,6 +247,11 @@ impl Engine {
                             let body = token_request_body(entry.key.app_key.expose(), entry.key.app_secret.expose());
                             HttpCall::kis_post(call_id, KIS_TOKEN_PATH.to_owned(), KIS_TOKEN_API_ID.to_owned(), None, Vec::new(), SecretText::new(body), None)
                         }
+                        Broker::Toss => {
+                            let body = toss_token_request_body(entry.key.app_key.expose(), entry.key.app_secret.expose());
+                            let headers = vec![HttpHeader::new("Content-Type", "application/x-www-form-urlencoded")];
+                            HttpCall::toss_post(call_id, TOSS_TOKEN_PATH.to_owned(), TOSS_TOKEN_API_ID.to_owned(), None, headers, SecretText::new(body), None)
+                        }
                     }
                 };
                 self.pending.insert(call_id, Pending::Token(id));
@@ -269,7 +284,7 @@ impl Engine {
                             entry.phase = KeyPhase::Authed { token, refresh, socket: SocketPhase::Opening, account: AccountPhase::Known };
                             ask
                         };
-                        out.push(Output::WsOpen { key: id, broker: Broker::Kiwoom });
+                        out.push(Output::WsOpen { key: id, broker: Broker::Kiwoom, token: None });
                         if ask {
                             self.ask_account(now_ms, id, out);
                         }
@@ -282,6 +297,19 @@ impl Engine {
                         }
                         if wants_socket {
                             self.start_kis_approval(id, out);
+                        }
+                    }
+                    Broker::Toss => {
+                        let has_seq = self.keys.get(&id).is_some_and(|entry| entry.toss_account_seq.is_some());
+                        let ws_token = token.clone();
+                        if let Some(entry) = self.keys.get_mut(&id) {
+                            let socket = if has_seq { SocketPhase::Opening } else { SocketPhase::Disabled };
+                            entry.phase = KeyPhase::Authed { token, refresh, socket, account: AccountPhase::Known };
+                        }
+                        if has_seq {
+                            out.push(Output::WsOpen { key: id, broker: Broker::Toss, token: Some(ws_token) });
+                        } else {
+                            self.ask_account(now_ms, id, out);
                         }
                     }
                 }
@@ -359,10 +387,22 @@ impl Engine {
         for pending in self.pending.values_mut() {
             match pending {
                 Pending::Order(sent) if sent.key == id => sent.revoked = true,
+                Pending::IdempotentRetry(retry) if retry.owner == id => retry.revoked = true,
                 Pending::Read(read) if read.key == id => read.revoked = true,
                 _ => {}
             }
         }
+    }
+
+    pub(super) fn reissue_expired_token(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        if !self.usable(id) {
+            return;
+        }
+        self.leave_phase(id, out);
+        if let Some(entry) = self.keys.get_mut(&id) {
+            entry.phase = KeyPhase::Parked(ParkReason::Idle);
+        }
+        self.enter(now_ms, id, PhaseTarget::Issue, out);
     }
 
     pub(super) fn token_reply(&mut self, now_ms: i64, id: KeyId, call_id: u64, result: HttpResult, out: &mut Vec<Output>) {
@@ -386,6 +426,7 @@ impl Engine {
         match broker {
             Broker::Kiwoom => self.kiwoom_token_reply(now_ms, id, result, out),
             Broker::Kis => self.kis_token_reply(now_ms, id, result, out),
+            Broker::Toss => self.toss_token_reply(now_ms, id, result, out),
         }
     }
 
@@ -468,6 +509,45 @@ impl Engine {
         }
     }
 
+    fn toss_token_reply(&mut self, now_ms: i64, id: KeyId, result: HttpResult, out: &mut Vec<Output>) {
+        let failure = match result {
+            HttpResult::Answered { status, body, .. } if (200..300).contains(&status) => match toss_parse_token_response(&body, now_ms) {
+                Ok(issued) => {
+                    let refresh = TokenRefresh::Scheduled {
+                        at_ms: (issued.expires_at_ms - TOKEN_REFRESH_MARGIN_MS).max(now_ms + self.retry_ms),
+                        expires_ms: issued.expires_at_ms,
+                    };
+                    self.enter(now_ms, id, PhaseTarget::Authed { token: SecretText::new(issued.access_token().to_owned()), refresh }, out);
+                    return;
+                }
+                Err(err) => Some(err),
+            },
+            HttpResult::Answered { status, body, .. } => Some(toss_classify_http_error(status, &body)),
+            HttpResult::Failed { .. } => None,
+        };
+        let category = failure.as_ref().map(|err| err.category);
+        let delay_ms = failure.as_ref().and_then(|err| err.retry_after_ms).filter(|&ms| ms > 0).unwrap_or(self.retry_ms);
+        let still_valid_until = match self.keys.get(&id).map(|entry| &entry.phase) {
+            Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { expires_ms, .. }, .. }) => Some(*expires_ms),
+            _ => None,
+        };
+        let transient = !matches!(category, Some(TossErrorCategory::AuthRejected | TossErrorCategory::IpBlocked | TossErrorCategory::AuthRevoked));
+        if transient && let Some(expires_ms) = still_valid_until.filter(|expires_ms| now_ms + delay_ms < *expires_ms) {
+            if let Some(entry) = self.keys.get_mut(&id)
+                && let KeyPhase::Authed { refresh, .. } = &mut entry.phase
+            {
+                *refresh = TokenRefresh::Scheduled { at_ms: now_ms + delay_ms, expires_ms };
+            }
+            return;
+        }
+        match category {
+            Some(TossErrorCategory::AuthRevoked) => self.block(now_ms, id, BlockReason::TokenLost, out),
+            Some(TossErrorCategory::AuthRejected | TossErrorCategory::IpBlocked) => self.block(now_ms, id, BlockReason::TokenRejected, out),
+            _ if self.retry_token => self.enter(now_ms, id, PhaseTarget::Backoff { until: now_ms + delay_ms }, out),
+            _ => self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Idle), out),
+        }
+    }
+
     pub(super) fn approval_reply(&mut self, now_ms: i64, id: KeyId, call_id: u64, result: HttpResult, out: &mut Vec<Output>) {
         if !self.usable(id) {
             return;
@@ -485,7 +565,7 @@ impl Engine {
                         {
                             entry.kis_approval = Some(SecretText::new(approval.expose().clone()));
                             *socket = SocketPhase::Opening;
-                            out.push(Output::WsOpen { key: id, broker: Broker::Kis });
+                            out.push(Output::WsOpen { key: id, broker: Broker::Kis, token: None });
                         }
                         return;
                     }
@@ -524,10 +604,19 @@ impl Engine {
                     && let KeyPhase::Authed { socket, .. } = &mut entry.phase
                 {
                     *socket = SocketPhase::Opening;
-                    out.push(Output::WsOpen { key: id, broker: Broker::Kiwoom });
+                    out.push(Output::WsOpen { key: id, broker: Broker::Kiwoom, token: None });
                 }
             }
             Broker::Kis => self.start_kis_approval(id, out),
+            Broker::Toss => {
+                if let Some(entry) = self.keys.get_mut(&id)
+                    && entry.toss_account_seq.is_some()
+                    && let KeyPhase::Authed { token, socket, .. } = &mut entry.phase
+                {
+                    *socket = SocketPhase::Opening;
+                    out.push(Output::WsOpen { key: id, broker: Broker::Toss, token: Some(token.clone()) });
+                }
+            }
         }
     }
 
@@ -544,30 +633,42 @@ impl Engine {
         }
     }
 
-    pub(super) fn ws_opened(&mut self, id: KeyId, out: &mut Vec<Output>) {
+    pub(super) fn ws_opened(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         let usable = self.usable(id);
-        let Some(entry) = self.keys.get_mut(&id) else { return };
-        match (&entry.key.broker, &mut entry.phase) {
-            (Broker::Kiwoom, KeyPhase::Authed { token, socket: socket @ SocketPhase::Opening, .. }) if usable => {
-                *socket = SocketPhase::LoggingIn;
-                out.push(Output::WsSend { key: id, text: SecretText::new(login_message(token.expose()).expose().to_owned()) });
-            }
-            (Broker::Kis, KeyPhase::Authed { socket: socket @ SocketPhase::Opening, .. }) if usable => {
-                let message = entry
-                    .kis_approval
-                    .as_ref()
-                    .zip(non_empty_hts_id(&entry.key))
-                    .map(|(approval, hts_id)| fill_notice_subscribe_message(approval.expose(), hts_id));
-                match message {
-                    Some(text) => {
-                        *socket = SocketPhase::Registering;
-                        out.push(Output::WsSend { key: id, text: SecretText::new(text.expose().to_owned()) });
-                    }
-                    None => out.push(Output::WsClose { key: id }),
+        let mut flush_toss = false;
+        {
+            let Some(entry) = self.keys.get_mut(&id) else { return };
+            match (&entry.key.broker, &mut entry.phase) {
+                (Broker::Kiwoom, KeyPhase::Authed { token, socket: socket @ SocketPhase::Opening, .. }) if usable => {
+                    *socket = SocketPhase::LoggingIn;
+                    out.push(Output::WsSend { key: id, text: SecretText::new(login_message(token.expose()).expose().to_owned()) });
                 }
+                (Broker::Kis, KeyPhase::Authed { socket: socket @ SocketPhase::Opening, .. }) if usable => {
+                    let message = entry
+                        .kis_approval
+                        .as_ref()
+                        .zip(non_empty_hts_id(&entry.key))
+                        .map(|(approval, hts_id)| fill_notice_subscribe_message(approval.expose(), hts_id));
+                    match message {
+                        Some(text) => {
+                            *socket = SocketPhase::Registering;
+                            out.push(Output::WsSend { key: id, text: SecretText::new(text.expose().to_owned()) });
+                        }
+                        None => out.push(Output::WsClose { key: id }),
+                    }
+                }
+                (Broker::Toss, KeyPhase::Authed { socket: socket @ SocketPhase::Opening, .. }) if usable => {
+                    *socket = SocketPhase::Live;
+                    entry.toss_ws.set_account_seq(entry.toss_account_seq);
+                    out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Connected }));
+                    flush_toss = true;
+                }
+                (_, KeyPhase::Authed { socket: SocketPhase::LoggingIn | SocketPhase::Registering | SocketPhase::Live, .. }) if usable => {}
+                _ => out.push(Output::WsClose { key: id }),
             }
-            (_, KeyPhase::Authed { socket: SocketPhase::LoggingIn | SocketPhase::Registering | SocketPhase::Live, .. }) if usable => {}
-            _ => out.push(Output::WsClose { key: id }),
+        }
+        if flush_toss {
+            self.pump_toss_ws(now_ms, id, out);
         }
     }
 
@@ -605,6 +706,42 @@ impl Engine {
                 }
             }
             Broker::Kis => self.kis_ws_frame(now_ms, id, text, out),
+            Broker::Toss => self.toss_ws_frame(now_ms, id, text, out),
+        }
+    }
+
+    fn toss_ws_frame(&mut self, now_ms: i64, id: KeyId, text: &str, out: &mut Vec<Output>) {
+        match toss_parse_ws_frame(text) {
+            TossWsFrame::Pong | TossWsFrame::Subscriptions { .. } | TossWsFrame::Other => {}
+            TossWsFrame::Error { code, message } => match toss_classify_ws_error(&code, &message).category {
+                TossErrorCategory::AuthRevoked => self.block(now_ms, id, BlockReason::TokenLost, out),
+                TossErrorCategory::RateLimited => {
+                    if let Some(entry) = self.keys.get_mut(&id) {
+                        entry.toss_ws.on_rate_limited(now_ms);
+                    }
+                }
+                TossErrorCategory::Transient => self.close_authed_socket(now_ms, id, out),
+                _ => {}
+            },
+            TossWsFrame::PersonalOrder(ev) => {
+                let account = self.keys.get(&id).and_then(|entry| {
+                    let seq_matches = ev.account_seq.parse::<i64>().ok() == entry.toss_account_seq;
+                    seq_matches.then(|| entry.key.account_no.clone()).flatten()
+                });
+                let Some(account) = account else { return };
+                let target = BrokerAccountRef { broker: Broker::Toss, broker_account: account };
+                self.book.wake_account(&target, Some(&ev.order_id), now_ms);
+                if let Some(entry) = self.keys.get_mut(&id) {
+                    entry.invalidate_buying_power();
+                }
+                out.push(Output::Event(EngineEvent::Account { target, update: ev.to_account_update() }));
+            }
+            TossWsFrame::Trade(tick) => {
+                out.push(Output::Event(EngineEvent::Market { key: id, data: tick.to_market_data(0) }));
+            }
+            TossWsFrame::OrderBook(book) => {
+                out.push(Output::Event(EngineEvent::Market { key: id, data: vec![book.to_market_data(now_ms)] }));
+            }
         }
     }
 

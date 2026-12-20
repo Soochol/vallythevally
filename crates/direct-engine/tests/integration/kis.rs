@@ -110,7 +110,7 @@ struct Rig {
 impl Rig {
     fn with_kis(kis: bool) -> Rig {
         Rig {
-            engine: Engine::with_policy(0, Policy { capabilities: HostCapabilities { kis }, ..Policy::default() }),
+            engine: Engine::with_policy(0, Policy { capabilities: HostCapabilities { kis, toss: false }, ..Policy::default() }),
             now: 1_000,
         }
     }
@@ -148,16 +148,16 @@ fn host_capabilities_gate_kis_keys_and_activate_parked_keys_when_turned_on() {
     assert_eq!(events(&added), vec![&EngineEvent::Key { key: key_id(1), view: KeyView::Unsupported }]);
     assert_eq!(rig.engine.pool().usable_keys(), 0);
 
-    let enabled = rig.command(Command::SetHostCapabilities { kis: true });
+    let enabled = rig.command(Command::SetHostCapabilities { kis: true, toss: false });
     let issued = calls(&enabled);
     assert_eq!((issued.len(), issued[0].broker, issued[0].method, issued[0].path.as_str()), (1, Broker::Kis, HttpMethod::Post, "/oauth2/tokenP"));
     assert!(events(&enabled).contains(&&EngineEvent::Key { key: key_id(1), view: KeyView::Issuing }));
 
     let approved = rig.reply(issued[0].id, answer(KIS_TOKEN_OK));
     let opened = rig.reply(calls(&approved)[0].id, answer(KIS_APPROVAL_OK));
-    assert!(opened.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kis }));
+    assert!(opened.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kis, token: None }));
 
-    let disabled = rig.command(Command::SetHostCapabilities { kis: false });
+    let disabled = rig.command(Command::SetHostCapabilities { kis: false, toss: false });
     assert!(disabled.contains(&Output::WsClose { key: key_id(1) }));
     assert!(events(&disabled).contains(&&EngineEvent::Key { key: key_id(1), view: KeyView::Unsupported }));
 }
@@ -177,7 +177,7 @@ fn kis_token_approval_notice_socket_and_encrypted_fill_notices_work_end_to_end()
     assert!(approval_call.body.expose().contains("\"secretkey\":\"KIS-SECRET-1\""));
 
     let after_approval = rig.reply(approval_call.id, answer(KIS_APPROVAL_OK));
-    assert!(after_approval.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kis }));
+    assert!(after_approval.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kis, token: None }));
 
     let sub = rig.send(Input::WsOpened { key: key_id(1) });
     let Output::WsSend { text, .. } = &sub[0] else { panic!("{sub:?}") };
@@ -232,7 +232,7 @@ fn kis_issue_rate_limit_waits_ten_minutes_and_kiwoom_ip_halt_does_not_stop_kis()
     let ip_halt = mixed.reply(calls(&kw_added)[0].id, answer(r#"{"return_code":3,"return_msg":"[8050:지정단말기 인증실패]"}"#));
     assert!(!ip_halt.contains(&Output::WsClose { key: key_id(1) }));
     let kis_place = OrderCommand::Place { target: target(account_dashed()), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 2, funding: contract::gateway::OrderFunding::Cash };
-    let sent = mixed.command(Command::PlaceOrder { key: idem("p"), command: kis_place });
+    let sent = mixed.command(Command::PlaceOrder { key: idem("p"), command: kis_place, confirm_high_value: false });
     assert_eq!(calls(&sent).len(), 1);
     assert_eq!(calls(&sent)[0].broker, Broker::Kis);
 }
@@ -241,7 +241,7 @@ fn kis_issue_rate_limit_waits_ten_minutes_and_kiwoom_ip_halt_does_not_stop_kis()
 fn kis_place_amend_and_cancel_send_expected_headers_and_bodies_and_redact_debug() {
     let mut rig = Rig::live();
     let buy = OrderCommand::Place { target: target(account_plain()), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Sor, price: OrderPrice::Limit { price: 70_000 }, quantity: 4, funding: contract::gateway::OrderFunding::Cash };
-    let placed = rig.command(Command::PlaceOrder { key: idem("b1"), command: buy });
+    let placed = rig.command(Command::PlaceOrder { key: idem("b1"), command: buy, confirm_high_value: false });
     let call = calls(&placed)[0].clone();
     assert_eq!((call.broker, call.method, call.path.as_str(), call.api_id.as_str()), (Broker::Kis, HttpMethod::Post, "/uapi/domestic-stock/v1/trading/order-cash", "TTTC0012U"));
     assert_eq!(call.order_key, Some(idem("b1")));
@@ -259,7 +259,7 @@ fn kis_place_amend_and_cancel_send_expected_headers_and_bodies_and_redact_debug(
     assert_eq!(results(&settled, &idem("b1")), vec![accepted("0000912")]);
 
     let amend = OrderCommand::Amend { target: target(account_dashed()), symbol: samsung(), original_order_no: order_no("0000912"), price: OrderPrice::Limit { price: 70_500 }, quantity: 2 };
-    let page1 = rig.command(Command::PlaceOrder { key: idem("a1"), command: amend });
+    let page1 = rig.command(Command::PlaceOrder { key: idem("a1"), command: amend, confirm_high_value: false });
     let lookup1 = calls(&page1)[0].clone();
     assert_eq!((lookup1.broker, lookup1.method, lookup1.api_id.as_str()), (Broker::Kis, HttpMethod::Get, "TTTC0084R"));
     assert!(lookup1.path.starts_with("/uapi/domestic-stock/v1/trading/inquire-psbl-rvsecncl?"));
@@ -277,7 +277,7 @@ fn kis_place_amend_and_cancel_send_expected_headers_and_bodies_and_redact_debug(
     assert_eq!(results(&done, &idem("a1")), vec![accepted("0000912")]);
 
     let cancel = OrderCommand::Cancel { target: target(account_dashed()), symbol: samsung(), original_order_no: order_no("0000912"), quantity: None };
-    let lookup = rig.command(Command::PlaceOrder { key: idem("c1"), command: cancel });
+    let lookup = rig.command(Command::PlaceOrder { key: idem("c1"), command: cancel, confirm_high_value: false });
     let cancelled = rig.reply(calls(&lookup)[0].id, answer(r#"{"rt_cd":"0","msg_cd":"MCA00000","output":[{"odno":"0000912","pdno":"005930","psbl_qty":"4","ord_gno_brno":"91252","excg_id_dvsn_cd":"KRX"}]}"#));
     let cxl_body: serde_json::Value = serde_json::from_str(calls(&cancelled)[0].body.expose()).unwrap();
     assert_eq!((cxl_body["RVSE_CNCL_DVSN_CD"].as_str(), cxl_body["ORD_QTY"].as_str(), cxl_body["ORD_UNPR"].as_str(), cxl_body["QTY_ALL_ORD_YN"].as_str()), (Some("02"), Some("4"), Some("0"), Some("Y")));
@@ -371,7 +371,7 @@ fn kis_fill_page(number: &str, quantity: u32) -> String {
 
 impl Rig {
     fn lost_kis_place(&mut self, tag: &str, account: BrokerAccountNo, quantity: u32) {
-        let sent = self.command(Command::PlaceOrder { key: idem(tag), command: kis_place(account, quantity) });
+        let sent = self.command(Command::PlaceOrder { key: idem(tag), command: kis_place(account, quantity), confirm_high_value: false });
         let lost = self.reply(calls(&sent)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
         assert!(events(&lost).contains(&&EngineEvent::OrderUnresolved { key: idem(tag) }));
     }
@@ -393,7 +393,7 @@ impl Rig {
 fn a_kis_place_answered_by_a_server_error_stays_unresolved_instead_of_failed() {
     for status in [500, 502, 503, 504] {
         let mut rig = Rig::live();
-        let sent = rig.command(Command::PlaceOrder { key: idem("down"), command: kis_place(account_plain(), 1) });
+        let sent = rig.command(Command::PlaceOrder { key: idem("down"), command: kis_place(account_plain(), 1), confirm_high_value: false });
         let answered = rig.reply(calls(&sent)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None, continues_without_key: false });
         assert!(events(&answered).contains(&&EngineEvent::OrderUnresolved { key: idem("down") }), "{status}");
         assert!(calls(&answered).is_empty(), "{status}: 주문은 다시 보내지 않는다");
@@ -415,17 +415,17 @@ fn a_lost_kis_place_fences_dashed_and_plain_targets_probes_open_and_fills_and_li
     let mut rig = Rig::live();
     rig.lost_kis_place("lost1", account_plain(), 2);
 
-    let fenced_dashed = rig.command(Command::PlaceOrder { key: idem("blocked"), command: kis_place(account_dashed(), 1) });
+    let fenced_dashed = rig.command(Command::PlaceOrder { key: idem("blocked"), command: kis_place(account_dashed(), 1), confirm_high_value: false });
     assert!(matches!(results(&fenced_dashed, &idem("blocked"))[0], GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, .. } }));
 
-    let allowed_cancel = rig.command(Command::PlaceOrder { key: idem("cx"), command: OrderCommand::Cancel { target: target(account_dashed()), symbol: samsung(), original_order_no: order_no("0000100"), quantity: None } });
+    let allowed_cancel = rig.command(Command::PlaceOrder { key: idem("cx"), command: OrderCommand::Cancel { target: target(account_dashed()), symbol: samsung(), original_order_no: order_no("0000100"), quantity: None }, confirm_high_value: false });
     assert_eq!(calls(&allowed_cancel)[0].api_id, "TTTC0084R");
     rig.reply(calls(&allowed_cancel)[0].id, answer(KIS_NO_OPEN));
 
     let found = rig.probe_kis_reads(&kis_open_page(&[kis_open_row("0000888", 2, 2)]), KIS_NO_FILLS);
     assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("lost1"), order_no: Some(order_no("0000888")), by: OrderResolvedBy::Probe }]);
 
-    let next = rig.command(Command::PlaceOrder { key: idem("after"), command: kis_place(account_dashed(), 1) });
+    let next = rig.command(Command::PlaceOrder { key: idem("after"), command: kis_place(account_dashed(), 1), confirm_high_value: false });
     assert_eq!(calls(&next)[0].api_id, "TTTC0012U");
 }
 
@@ -479,7 +479,7 @@ fn kis_reconcile_follows_pagination_respects_revived_claimed_numbers_and_hands_a
 fn kis_rate_window_shares_fifteen_sends_per_key_reserves_slots_for_orders_and_resends_egw00201_twice() {
     let mut rig = Rig::live();
     for n in 0..10 {
-        let sent = rig.command(Command::PlaceOrder { key: idem(&format!("o{n}")), command: kis_place(account_dashed(), 1) });
+        let sent = rig.command(Command::PlaceOrder { key: idem(&format!("o{n}")), command: kis_place(account_dashed(), 1), confirm_high_value: false });
         assert_eq!(calls(&sent).len(), 1, "order {n}");
     }
     for req in 0..3 {
@@ -489,10 +489,10 @@ fn kis_rate_window_shares_fifteen_sends_per_key_reserves_slots_for_orders_and_re
     let held_query = rig.command(Command::QueryAccount { request: 99, target: target(account_dashed()), query: AccountQuery::Balance });
     assert!(calls(&held_query).is_empty(), "14th slot is reserved for orders while orders are active");
     for n in 10..12 {
-        let sent = rig.command(Command::PlaceOrder { key: idem(&format!("o{n}")), command: kis_place(account_dashed(), 1) });
+        let sent = rig.command(Command::PlaceOrder { key: idem(&format!("o{n}")), command: kis_place(account_dashed(), 1), confirm_high_value: false });
         assert_eq!(calls(&sent).len(), 1, "order {n} uses reserved slot");
     }
-    let queued_order = rig.command(Command::PlaceOrder { key: idem("o12"), command: kis_place(account_dashed(), 1) });
+    let queued_order = rig.command(Command::PlaceOrder { key: idem("o12"), command: kis_place(account_dashed(), 1), confirm_high_value: false });
     assert!(calls(&queued_order).is_empty(), "16th KIS request in 1s window queues");
     let wake = rig.engine.next_wake_ms().expect("queued kis request");
     assert_eq!(wake, rig.now + broker_core::limit::SEND_WINDOW_MS + broker_core::limit::WINDOW_MARGIN_MS);
@@ -504,7 +504,7 @@ fn kis_rate_window_shares_fifteen_sends_per_key_reserves_slots_for_orders_and_re
     assert_eq!(drained_calls[1].api_id, "TTTC8434R");
 
     let mut retry_rig = Rig::live();
-    let mut call_id = calls(&retry_rig.command(Command::PlaceOrder { key: idem("rl"), command: kis_place(account_dashed(), 1) }))[0].id;
+    let mut call_id = calls(&retry_rig.command(Command::PlaceOrder { key: idem("rl"), command: kis_place(account_dashed(), 1), confirm_high_value: false }))[0].id;
     for _ in 0..2 {
         let limited = retry_rig.reply(call_id, HttpResult::Answered { status: 500, body: KIS_RATE_LIMITED.to_owned(), next_key: None, continues_without_key: false });
         assert!(results(&limited, &idem("rl")).is_empty());
@@ -525,10 +525,10 @@ fn two_kis_keys_have_independent_rate_limit_windows() {
     rig.reply(calls(&added)[0].id, answer(KIS_TOKEN_OK));
 
     for n in 0..15 {
-        assert_eq!(calls(&rig.command(Command::PlaceOrder { key: idem(&format!("k1-{n}")), command: kis_place(account_dashed(), 1) })).len(), 1);
+        assert_eq!(calls(&rig.command(Command::PlaceOrder { key: idem(&format!("k1-{n}")), command: kis_place(account_dashed(), 1), confirm_high_value: false })).len(), 1);
     }
-    assert!(calls(&rig.command(Command::PlaceOrder { key: idem("k1-over"), command: kis_place(account_dashed(), 1) })).is_empty());
-    assert_eq!(calls(&rig.command(Command::PlaceOrder { key: idem("k2-0"), command: kis_place(acc2, 1) })).len(), 1);
+    assert!(calls(&rig.command(Command::PlaceOrder { key: idem("k1-over"), command: kis_place(account_dashed(), 1), confirm_high_value: false })).is_empty());
+    assert_eq!(calls(&rig.command(Command::PlaceOrder { key: idem("k2-0"), command: kis_place(acc2, 1), confirm_high_value: false })).len(), 1);
 }
 
 #[test]
@@ -590,8 +590,8 @@ fn a_kis_block_survives_enable_and_capability_toggles_but_is_cleared_by_disablin
     assert!(calls(&rig.command(Command::KeyInUseElsewhere { id: key_id(1) })).is_empty());
     assert!(calls(&rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: false })).is_empty());
     assert!(calls(&rig.command(Command::Reconnect)).is_empty());
-    assert_eq!(kis_view(&rig.command(Command::SetHostCapabilities { kis: false })), vec![KeyView::Unsupported]);
-    let supported = rig.command(Command::SetHostCapabilities { kis: true });
+    assert_eq!(kis_view(&rig.command(Command::SetHostCapabilities { kis: false, toss: false })), vec![KeyView::Unsupported]);
+    let supported = rig.command(Command::SetHostCapabilities { kis: true, toss: false });
     assert!(calls(&supported).is_empty());
     assert!(matches!(kis_view(&supported)[..], [KeyView::Blocked { since_ms: 1_000, .. }]));
     assert_eq!(kis_view(&rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: true })), vec![KeyView::Disabled]);
@@ -621,7 +621,7 @@ fn a_kis_call_answered_with_an_invalid_token_blocks_the_key_unless_the_call_was_
     let view = KeyView::Blocked { reason: BlockView::TokenLost, since_ms: 1_000 };
 
     let mut ordering = Rig::live();
-    let sent = ordering.command(Command::PlaceOrder { key: idem("deny"), command: kis_place(account_dashed(), 1) });
+    let sent = ordering.command(Command::PlaceOrder { key: idem("deny"), command: kis_place(account_dashed(), 1), confirm_high_value: false });
     let denied = ordering.reply(calls(&sent)[0].id, denial());
     assert_eq!(kis_view(&denied), vec![view]);
     assert_eq!(results(&denied, &idem("deny")), vec![refused(GatewayErrorCode::TokenInvalid)]);
@@ -633,7 +633,7 @@ fn a_kis_call_answered_with_an_invalid_token_blocks_the_key_unless_the_call_was_
     assert_eq!(query_result(&denied, 7), vec![refused(GatewayErrorCode::TokenInvalid)]);
 
     let mut revoked = Rig::live();
-    let sent = revoked.command(Command::PlaceOrder { key: idem("late"), command: kis_place(account_dashed(), 1) });
+    let sent = revoked.command(Command::PlaceOrder { key: idem("late"), command: kis_place(account_dashed(), 1), confirm_high_value: false });
     revoked.command(Command::SetKeyDisabled { id: key_id(1), disabled: true });
     revoked.command(Command::SetKeyDisabled { id: key_id(1), disabled: false });
     let late = revoked.reply(calls(&sent)[0].id, denial());

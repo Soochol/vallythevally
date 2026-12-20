@@ -130,7 +130,7 @@ impl Rig {
     }
 
     fn order(&mut self, tag: &str, command: OrderCommand) -> Vec<Output> {
-        self.command(Command::PlaceOrder { key: idem(tag), command })
+        self.command(Command::PlaceOrder { key: idem(tag), command, confirm_high_value: false })
     }
 
     fn lost_place(&mut self, tag: &str) -> Vec<Output> {

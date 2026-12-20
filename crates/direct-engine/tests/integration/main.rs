@@ -7,4 +7,5 @@ mod market;
 mod origin_share;
 mod scenarios;
 mod sources;
+mod toss;
 mod trading;

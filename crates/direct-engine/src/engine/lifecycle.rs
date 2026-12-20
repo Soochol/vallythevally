@@ -13,10 +13,14 @@ use kiwoom_core::error::{Category, CodeKey, Failure};
 use crate::call::Output;
 use crate::event::EngineEvent;
 use crate::market::Market;
+use crate::toss_market::TossWsSession;
 
 use super::key::{Drain, Entry, KeyPhase, ParkReason, PhaseTarget};
 use super::origin::OriginShelf;
 use super::{Engine, HostCapabilities};
+
+pub(super) const TOSS_REST_SENDS_PER_WINDOW: u32 = 15;
+pub(super) const TOSS_WINDOW: &str = "toss";
 
 enum Standing {
     Unsupported,
@@ -76,13 +80,13 @@ struct Toggle {
 pub(super) struct KeyStates {
     capabilities: HostCapabilities,
     pool: SeatPool,
-    kis: BTreeMap<KeyId, KeyState>,
+    external: BTreeMap<KeyId, (Broker, KeyState)>,
     pending_disabled: HashSet<KeyId>,
 }
 
 impl KeyStates {
     pub(super) fn new(capabilities: HostCapabilities) -> KeyStates {
-        KeyStates { capabilities, pool: SeatPool::new(), kis: BTreeMap::new(), pending_disabled: HashSet::new() }
+        KeyStates { capabilities, pool: SeatPool::new(), external: BTreeMap::new(), pending_disabled: HashSet::new() }
     }
 
     pub(super) fn capabilities(&self) -> HostCapabilities {
@@ -91,6 +95,17 @@ impl KeyStates {
 
     pub(super) fn pool(&self) -> &SeatPool {
         &self.pool
+    }
+
+    pub(super) fn has_active_kiwoom_key(&self) -> bool {
+        self.pool.usable_keys() > 0 && self.pool.status() == PoolStatus::Running
+    }
+
+    pub(super) fn first_usable_toss_key(&self) -> Option<KeyId> {
+        if !self.capabilities.toss {
+            return None;
+        }
+        self.external.iter().find(|&(_, &(broker, state))| broker == Broker::Toss && state == KeyState::Active).map(|(&id, _)| id)
     }
 
     pub(super) fn want(&mut self, symbols: Vec<SymbolCode>, held: Vec<SymbolCode>) -> SeatPlan {
@@ -107,11 +122,15 @@ impl KeyStates {
     }
 
     pub(super) fn state(&self, id: KeyId) -> Option<KeyState> {
-        self.kis.get(&id).copied().or_else(|| self.pool.key_state(&id))
+        self.external.get(&id).map(|(_, state)| *state).or_else(|| self.pool.key_state(&id))
     }
 
     pub(super) fn supports(&self, broker: Broker) -> bool {
-        broker != Broker::Kis || self.capabilities.kis
+        match broker {
+            Broker::Kiwoom => true,
+            Broker::Kis => self.capabilities.kis,
+            Broker::Toss => self.capabilities.toss,
+        }
     }
 
     pub(super) fn awaits_ip_registration(&self, broker: Broker) -> bool {
@@ -119,13 +138,13 @@ impl KeyStates {
     }
 
     pub(super) fn ip_scoped(&self, id: KeyId) -> bool {
-        !self.kis.contains_key(&id)
+        !self.external.contains_key(&id)
     }
 
     fn standing(&self, id: KeyId) -> Option<Standing> {
-        match self.kis.get(&id) {
-            Some(_) if !self.capabilities.kis => Some(Standing::Unsupported),
-            Some(&state) => Some(state.into()),
+        match self.external.get(&id) {
+            Some(&(broker, _)) if !self.supports(broker) => Some(Standing::Unsupported),
+            Some(&(_, state)) => Some(state.into()),
             None => Some(match self.pool.key_state(&id)? {
                 KeyState::Active if self.pool.status() != PoolStatus::Running => Standing::IpRegistrationNeeded,
                 state => state.into(),
@@ -133,8 +152,10 @@ impl KeyStates {
         }
     }
 
-    fn set_kis_supported(&mut self, kis: bool) -> bool {
-        std::mem::replace(&mut self.capabilities.kis, kis) != kis
+    fn set_capabilities(&mut self, kis: bool, toss: bool) -> (bool, bool) {
+        let kis_changed = std::mem::replace(&mut self.capabilities.kis, kis) != kis;
+        let toss_changed = std::mem::replace(&mut self.capabilities.toss, toss) != toss;
+        (kis_changed, toss_changed)
     }
 
     fn add(&mut self, id: KeyId, broker: Broker) -> Option<SeatPlan> {
@@ -146,8 +167,8 @@ impl KeyStates {
                 }
                 Some(self.pool.add_key(id))
             }
-            Broker::Kis => {
-                self.kis.insert(id, if disabled { KeyState::Disabled } else { KeyState::Active });
+            Broker::Kis | Broker::Toss => {
+                self.external.insert(id, (broker, if disabled { KeyState::Disabled } else { KeyState::Active }));
                 None
             }
         }
@@ -155,7 +176,7 @@ impl KeyStates {
 
     fn remove(&mut self, id: KeyId) -> Option<SeatPlan> {
         self.pending_disabled.remove(&id);
-        if self.kis.remove(&id).is_some() {
+        if self.external.remove(&id).is_some() {
             return None;
         }
         self.pool.key_state(&id).is_some().then(|| self.pool.remove_key(id))
@@ -170,8 +191,8 @@ impl KeyStates {
     }
 
     fn set_disabled(&mut self, id: KeyId, disabled: bool) -> Toggle {
-        match self.kis.get_mut(&id) {
-            Some(state) => {
+        match self.external.get_mut(&id) {
+            Some((_, state)) => {
                 *state = match *state {
                     _ if disabled => KeyState::Disabled,
                     KeyState::Disabled => KeyState::Active,
@@ -184,8 +205,8 @@ impl KeyStates {
     }
 
     fn block(&mut self, id: KeyId, reason: BlockReason, now_ms: i64) -> Option<SeatPlan> {
-        match self.kis.get_mut(&id) {
-            Some(state) => {
+        match self.external.get_mut(&id) {
+            Some((_, state)) => {
                 if *state == KeyState::Active {
                     *state = KeyState::Blocked { reason, since_ms: now_ms };
                 }
@@ -196,8 +217,8 @@ impl KeyStates {
     }
 
     fn unblock(&mut self, id: KeyId) -> Option<SeatPlan> {
-        match self.kis.get_mut(&id) {
-            Some(state) => {
+        match self.external.get_mut(&id) {
+            Some((_, state)) => {
                 if matches!(state, KeyState::Blocked { .. }) {
                     *state = KeyState::Active;
                 }
@@ -233,28 +254,31 @@ impl Engine {
         }
     }
 
-    pub(super) fn apply_optional_plan(&mut self, now_ms: i64, plan: Option<SeatPlan>, out: &mut Vec<Output>) {
-        if let Some(plan) = plan {
-            self.apply_plan(now_ms, plan, out);
-        }
-    }
-
     fn ip_scoped_keys(&self) -> Vec<KeyId> {
         self.keys.keys().copied().filter(|id| self.states.ip_scoped(*id)).collect()
     }
 
-    pub(super) fn set_host_capabilities(&mut self, now_ms: i64, kis: bool, out: &mut Vec<Output>) {
-        if !self.states.set_kis_supported(kis) {
+    pub(super) fn set_host_capabilities(&mut self, now_ms: i64, kis: bool, toss: bool, out: &mut Vec<Output>) {
+        let (kis_changed, toss_changed) = self.states.set_capabilities(kis, toss);
+        if !kis_changed && !toss_changed {
             return;
         }
-        let kis_ids: Vec<KeyId> = self.keys.keys().copied().filter(|id| !self.states.ip_scoped(*id)).collect();
-        for id in kis_ids {
+        let affected: Vec<KeyId> = self
+            .keys
+            .iter()
+            .filter(|(_, entry)| (kis_changed && entry.key.broker == Broker::Kis) || (toss_changed && entry.key.broker == Broker::Toss))
+            .map(|(&id, _)| id)
+            .collect();
+        for id in affected {
             if self.usable(id) {
                 self.enter(now_ms, id, PhaseTarget::Issue, out);
             } else {
                 let reason = self.park_reason_for(id);
                 self.enter(now_ms, id, PhaseTarget::Parked(reason), out);
             }
+        }
+        if toss_changed {
+            self.reconcile_seats(now_ms, None, out);
         }
     }
 
@@ -266,10 +290,29 @@ impl Engine {
         let windows = match broker {
             Broker::Kiwoom => RateWindows::kiwoom_real(),
             Broker::Kis => RateWindows::new(KIS_SENDS_PER_WINDOW),
+            Broker::Toss => RateWindows::new(TOSS_REST_SENDS_PER_WINDOW),
         };
-        self.keys.insert(id, Entry { key, phase: KeyPhase::Parked(ParkReason::Idle), shown: None, market: Market::default(), windows, origins: OriginShelf::default(), buying_powers: HashMap::new(), order_accept_seq: 0, credit_buying_powers: HashMap::new(), kis_credit_orders: HashSet::new(), kis_approval: None, kis_cipher: None });
+        self.keys.insert(
+            id,
+            Entry {
+                key,
+                phase: KeyPhase::Parked(ParkReason::Idle),
+                shown: None,
+                market: Market::default(),
+                toss_ws: TossWsSession::new(),
+                toss_account_seq: None,
+                windows,
+                origins: OriginShelf::default(),
+                buying_powers: HashMap::new(),
+                order_accept_seq: 0,
+                credit_buying_powers: HashMap::new(),
+                kis_credit_orders: HashSet::new(),
+                kis_approval: None,
+                kis_cipher: None,
+            },
+        );
         let plan = self.states.add(id, broker);
-        self.apply_optional_plan(now_ms, plan, out);
+        self.reconcile_seats(now_ms, plan, out);
         if self.usable(id) {
             self.enter(now_ms, id, PhaseTarget::Issue, out);
         } else {
@@ -286,7 +329,7 @@ impl Engine {
             self.keys.remove(&id);
         }
         let plan = self.states.remove(id);
-        self.apply_optional_plan(now_ms, plan, out);
+        self.reconcile_seats(now_ms, plan, out);
     }
 
     pub(super) fn set_key_disabled(&mut self, now_ms: i64, id: KeyId, disabled: bool, out: &mut Vec<Output>) {
@@ -302,18 +345,18 @@ impl Engine {
         } else if self.keys.get(&id).is_some_and(|entry| matches!(entry.phase, KeyPhase::Parked(_))) {
             self.enter(now_ms, id, PhaseTarget::Issue, out);
         }
-        self.apply_optional_plan(now_ms, toggle.plan, out);
+        self.reconcile_seats(now_ms, toggle.plan, out);
     }
 
     pub(super) fn retry_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         let plan = self.states.unblock(id);
-        self.apply_optional_plan(now_ms, plan, out);
+        self.reconcile_seats(now_ms, plan, out);
         self.enter(now_ms, id, PhaseTarget::Issue, out);
     }
 
     pub(super) fn reconnect(&mut self, now_ms: i64, out: &mut Vec<Output>) {
         let plan = self.states.reconnect();
-        self.apply_plan(now_ms, plan, out);
+        self.reconcile_seats(now_ms, Some(plan), out);
         for id in self.ip_scoped_keys() {
             self.enter(now_ms, id, PhaseTarget::Issue, out);
         }
@@ -340,12 +383,12 @@ impl Engine {
         let plan = self.states.block(id, reason, now_ms);
         self.enter(now_ms, id, PhaseTarget::Parked(park), out);
         out.push(Output::Event(EngineEvent::Session { key: id, state }));
-        self.apply_optional_plan(now_ms, plan, out);
+        self.reconcile_seats(now_ms, plan, out);
     }
 
     pub(super) fn reject_ip(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         let plan = self.states.reject_ip(id, now_ms);
-        self.apply_optional_plan(now_ms, plan, out);
+        self.reconcile_seats(now_ms, plan, out);
     }
 
     pub(super) fn reject(&mut self, now_ms: i64, id: KeyId, rejection: Rejection, out: &mut Vec<Output>) {

@@ -95,7 +95,7 @@ fn cancel_all_resting(count: usize) -> Timeline {
     for index in 0..count {
         let key = IdempotencyKey::parse(&format!("cancel-{index:02}-aaaaaaaaaaaaaaaaaaaaaaaa")).unwrap();
         let command = OrderCommand::Cancel { target: target(), symbol: SymbolCode::parse("005930").unwrap(), original_order_no: OrderNo::parse(&number(index)).unwrap(), quantity: None };
-        clocked.step(Input::Command(Command::PlaceOrder { key, command }));
+        clocked.step(Input::Command(Command::PlaceOrder { key, command, confirm_high_value: false }));
     }
     clocked.run_until(click + 5_000);
     Timeline {

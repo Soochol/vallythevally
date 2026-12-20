@@ -6,7 +6,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum Command {
-    SetHostCapabilities { kis: bool },
+    SetHostCapabilities {
+        kis: bool,
+        #[serde(default)]
+        toss: bool,
+    },
     AddKey { id: BrokerKeyFingerprint, key: BrokerKey },
     RemoveKey { id: BrokerKeyFingerprint },
     SetKeyDisabled { id: BrokerKeyFingerprint, disabled: bool },
@@ -18,11 +22,18 @@ pub enum Command {
         symbols: Vec<SymbolCode>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         held: Vec<SymbolCode>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        book_symbols: Vec<SymbolCode>,
     },
     WantVi { wanted: bool },
     CallRest { request: u64, key: BrokerKeyFingerprint, api_id: String, body: String, continue_key: Option<String> },
     Reconnect,
-    PlaceOrder { key: IdempotencyKey, command: OrderCommand },
+    PlaceOrder {
+        key: IdempotencyKey,
+        command: OrderCommand,
+        #[serde(default)]
+        confirm_high_value: bool,
+    },
     WithdrawOrder { key: IdempotencyKey },
     ResolveOrder { key: IdempotencyKey, order_no: Option<OrderNo> },
     ReviveOrders { orders: Vec<RevivedOrder>, claimed: Vec<OrderNo> },

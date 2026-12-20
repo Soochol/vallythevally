@@ -1,10 +1,13 @@
+use std::collections::BTreeMap;
+
 use broker_core::account::kst_noon_ms;
-use contract::gateway::{FillDay, GatewayOutcome, GatewayReply, UnservedPast};
+use contract::gateway::{Fill, FillDay, GatewayOutcome, GatewayReply, UnservedPast};
 use domain::{KstDate, KstTime};
 use kis_core::account::{KisFillsPage, kis_fill_days};
 use kiwoom_core::account::{KiwoomFillsPage, kiwoom_fills};
 use kiwoom_core::error::{Category, Failure};
 use kiwoom_core::order_events::{KiwoomDayFillsPage, KiwoomOrderRowsPage, kiwoom_order_events};
+use toss_core::account::parse_closed_orders as toss_parse_closed_orders;
 
 use super::reads::pages;
 
@@ -22,6 +25,10 @@ pub(super) struct DaySpan {
 
 pub(super) fn kst_today(now_ms: i64) -> KstDate {
     KstTime::from_unix(now_ms.div_euclid(1000)).kst_date()
+}
+
+pub(super) fn kst_iso_date(date: KstDate) -> String {
+    format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day())
 }
 
 impl DaySpan {
@@ -75,4 +82,17 @@ pub(super) fn kis_history(bodies: &[String], requested: DaySpan, now_ms: i64) ->
     let days = kis_fill_days(&pages::<KisFillsPage>(bodies)?, requested.single_day()).ok()?;
     let oldest = kis_oldest_served(now_ms);
     Some(fills_reply(days, (requested.from < oldest).then(|| served_from(oldest))))
+}
+
+pub(super) fn toss_history(bodies: &[String]) -> Option<GatewayReply> {
+    let mut grouped: BTreeMap<String, Vec<Fill>> = BTreeMap::new();
+    for body in bodies {
+        let (fills, _) = toss_parse_closed_orders(body).ok()?;
+        for fill in fills {
+            let day = KstTime::from_unix(fill.filled_at_ms.div_euclid(1000)).kst_date().yyyymmdd();
+            grouped.entry(day).or_default().push(fill);
+        }
+    }
+    let days = grouped.into_iter().map(|(day, items)| FillDay { day, items }).collect();
+    Some(fills_reply(days, None))
 }

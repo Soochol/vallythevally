@@ -71,6 +71,14 @@ impl HttpCall {
     pub fn kis_post(id: u64, path: String, api_id: String, token: Option<SecretText>, headers: Vec<HttpHeader>, body: SecretText, order_key: Option<IdempotencyKey>) -> HttpCall {
         HttpCall { id, broker: Broker::Kis, method: HttpMethod::Post, path, api_id, token, headers, body, continue_key: None, order_key }
     }
+
+    pub fn toss_get(id: u64, path: String, api_id: String, token: Option<SecretText>, headers: Vec<HttpHeader>) -> HttpCall {
+        HttpCall { id, broker: Broker::Toss, method: HttpMethod::Get, path, api_id, token, headers, body: SecretText::new(String::new()), continue_key: None, order_key: None }
+    }
+
+    pub fn toss_post(id: u64, path: String, api_id: String, token: Option<SecretText>, headers: Vec<HttpHeader>, body: SecretText, order_key: Option<IdempotencyKey>) -> HttpCall {
+        HttpCall { id, broker: Broker::Toss, method: HttpMethod::Post, path, api_id, token, headers, body, continue_key: None, order_key }
+    }
 }
 
 impl fmt::Debug for HttpCall {
@@ -110,6 +118,8 @@ pub enum Output {
         key: BrokerKeyFingerprint,
         #[serde(default = "default_broker")]
         broker: Broker,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<SecretText>,
     },
     WsSend { key: BrokerKeyFingerprint, text: SecretText },
     WsClose { key: BrokerKeyFingerprint },
