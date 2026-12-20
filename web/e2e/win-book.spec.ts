@@ -1604,7 +1604,7 @@ test("다른 페이지로 이동하면 10호가 book·trades 구독을 해제하
   ).toBe(true);
 
   const beforeReturn = scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "book").length;
-  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
   await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "book").length).toBeGreaterThan(beforeReturn);
 });
 
@@ -1615,7 +1615,7 @@ test("작업 영역으로 돌아오면 호가 스냅샷을 다시 받는 동안 
   await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
   await expect(book(page)).toBeHidden();
   const refetch = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/order-book`);
-  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
   await refetch.received;
   await expect(book(page)).toBeVisible();
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -1632,7 +1632,7 @@ test("작업 영역으로 돌아와 재조회한 스냅샷이 양쪽 모두 비�
   await expect(book(page)).toBeHidden();
   const refetch = scenario.hold((url) => url.pathname === `/api/symbols/${CODE}/order-book`);
   const response = page.waitForResponse((res) => new URL(res.url()).pathname === `/api/symbols/${CODE}/order-book`);
-  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
   await refetch.received;
   refetch.reply({
     body: { ...snapshotOf(70000), asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 },

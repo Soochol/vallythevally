@@ -81,7 +81,7 @@ test("다른 페이지에 가 있으면 이어 받기를 멈춘다", async ({ pa
   const whileAway = counts.polls;
   await fixedWait(page, 2_500, "다른 페이지에 머무는 동안 2초 이어 받기가 멈추는지 확인");
   expect(counts.polls).toBe(whileAway);
-  await page.getByRole("link", { name: "작업 영역" }).click();
+  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
   await expect(window_(page)).toBeVisible();
   await pollSaved(() => counts.polls).toBeGreaterThan(whileAway);
 });
