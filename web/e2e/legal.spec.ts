@@ -215,6 +215,7 @@ test("공개 계정 메뉴에 약관·방침 링크와 네이버 연동 해제 �
 
   await settings.getByRole("button", { name: "계정 삭제…" }).click();
   const deleteRegion = settings.getByRole("alertdialog", { name: "계정을 삭제할까요?" });
+  await expect(deleteRegion).toContainText("커뮤니티에 쓴 글·댓글·채팅은 지워지지 않고 ‘탈퇴한 사용자’로 표시됩니다. 지우려면 계정을 삭제하기 전에 직접 지우세요.");
   await expect(deleteRegion).toContainText("네이버 계정 설정에서 직접 해제할 수 있습니다");
   await deleteRegion.getByRole("textbox").fill("계정 삭제");
   await deleteRegion.getByRole("button", { name: "계정 삭제", exact: true }).click();

@@ -663,6 +663,21 @@
   color: var(--text-2);
 }
 
+.comm-nick-notice {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--text-3);
+}
+
+.comm-nick-link {
+  color: var(--text-2);
+  text-decoration: underline;
+}
+
+.comm-nick-link:hover {
+  color: var(--text);
+}
+
 .comm-nick-form {
   display: flex;
   flex-direction: column;
