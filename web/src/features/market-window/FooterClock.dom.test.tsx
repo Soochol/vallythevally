@@ -25,7 +25,7 @@ test.each([
   [90, 0, ""],
 ] as const)("복기 보기는 시계 대신 매도/매수 비를 가운데에 보인다 (%s/%s)", (ask, bid, text) => {
   installDomShims();
-  render(<FooterClock view={{ kind: "replay", at: 1_800_000_000 }} ask={ask} bid={bid} onToggle={() => {}} />);
+  render(<FooterClock view={{ kind: "replay", at: 1_800_000_000, gap: false }} ask={ask} bid={bid} onToggle={() => {}} />);
   expect(screen.queryByTestId("footer-clock")).toBeNull();
   const ratio = screen.getByTestId("footer-ratio");
   expect(ratio.textContent).toBe(text);
