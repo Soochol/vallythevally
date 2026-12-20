@@ -40,6 +40,7 @@ pub(crate) struct AppState {
     read_limits: crate::read_limit::ReadLimits,
     pub(crate) vault_reads: crate::vault_blob::VaultReads,
     pub(crate) app_login: crate::app_login::AppLogin,
+    pub(crate) live_hub: crate::community::LiveHub,
     pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
     pub(crate) assist: crate::script_assist::Assist,
     connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
@@ -137,6 +138,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         read_limits: crate::read_limit::ReadLimits::with_source_budget(source_budget.unwrap_or_default()),
         vault_reads: crate::vault_blob::VaultReads::default(),
         app_login: crate::app_login::AppLogin::default(),
+        live_hub: crate::community::LiveHub::default(),
         shutdown,
         assist,
         connector,
@@ -170,6 +172,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .merge(crate::heatmap_catalog::routes())
         .merge(crate::script_assist::routes())
         .merge(crate::ops::routes(state.clone()))
+        .merge(crate::community::routes())
         .merge(crate::admission::signup::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
@@ -390,11 +393,16 @@ impl AppState {
         Ok(())
     }
 
-    pub(crate) fn require_same_origin_json(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+    pub(crate) fn require_same_origin(&self, headers: &HeaderMap) -> Result<(), ApiError> {
         let same_origin = headers.get(ORIGIN).and_then(|value| value.to_str().ok()) == Some(self.config.public_url.origin());
         if !same_origin {
             return Err(ApiError::forbidden());
         }
+        Ok(())
+    }
+
+    pub(crate) fn require_same_origin_json(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        self.require_same_origin(headers)?;
         Self::require_json_content_type(headers)
     }
 

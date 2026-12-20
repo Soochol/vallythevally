@@ -27,7 +27,7 @@ const WAL_SIZE_LIMIT_BYTES: &str = "67108864";
 
 #[derive(Clone)]
 pub struct SqliteStore {
-    pub(super) readers: SqlitePool,
+    pub(crate) readers: SqlitePool,
     writer: Writer,
     changes: ChangeHub,
     change_deliveries: Arc<AtomicU64>,
@@ -35,15 +35,15 @@ pub struct SqliteStore {
     sessions: SessionCache,
 }
 
-pub(super) fn corrupt(column: &'static str) -> sqlx::Error {
+pub(crate) fn corrupt(column: &'static str) -> sqlx::Error {
     sqlx::Error::Decode(format!("{column} 값을 읽지 못했다").into())
 }
 
-pub(super) fn encode_error(error: impl std::error::Error + Send + Sync + 'static) -> sqlx::Error {
+pub(crate) fn encode_error(error: impl std::error::Error + Send + Sync + 'static) -> sqlx::Error {
     sqlx::Error::Encode(Box::new(error))
 }
 
-pub(super) fn decode_error(error: impl std::error::Error + Send + Sync + 'static) -> sqlx::Error {
+pub(crate) fn decode_error(error: impl std::error::Error + Send + Sync + 'static) -> sqlx::Error {
     sqlx::Error::Decode(Box::new(error))
 }
 
@@ -117,7 +117,7 @@ impl SqliteStore {
         Ok(store)
     }
 
-    pub(super) async fn synced<T, F>(&self, work: F) -> Result<T, sqlx::Error>
+    pub(crate) async fn synced<T, F>(&self, work: F) -> Result<T, sqlx::Error>
     where
         T: Send + 'static,
         F: for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<Verdict<T>, sqlx::Error>> + Send + 'static,
@@ -125,7 +125,7 @@ impl SqliteStore {
         self.writer.submit(Durability::Synced, Batching::Grouped, work).await
     }
 
-    pub(super) async fn relaxed<T, F>(&self, work: F) -> Result<T, sqlx::Error>
+    pub(crate) async fn relaxed<T, F>(&self, work: F) -> Result<T, sqlx::Error>
     where
         T: Send + 'static,
         F: for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<Verdict<T>, sqlx::Error>> + Send + 'static,

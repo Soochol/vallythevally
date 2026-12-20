@@ -23,12 +23,56 @@ enum Closure {
     Done,
 }
 
+const ANONYMIZED_AUTHOR: &str = "탈퇴한 사용자";
+
+async fn anonymize_community_in(connection: &mut SqliteConnection, account: AccountId) -> Result<(), sqlx::Error> {
+    let key = account.to_base64url();
+    sqlx::query("UPDATE community_posts SET author_account = NULL, author_name_snapshot = $2, author_is_operator = 0 WHERE author_account = $1")
+        .bind(&key)
+        .bind(ANONYMIZED_AUTHOR)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("UPDATE community_comments SET author_account = NULL, author_name_snapshot = $2, author_is_operator = 0 WHERE author_account = $1")
+        .bind(&key)
+        .bind(ANONYMIZED_AUTHOR)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("UPDATE community_chat_messages SET account_id = NULL, author_name_snapshot = $2, author_is_operator = 0 WHERE account_id = $1")
+        .bind(&key)
+        .bind(ANONYMIZED_AUTHOR)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("UPDATE community_images SET owner_account = NULL WHERE owner_account = $1")
+        .bind(&key)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("UPDATE community_posts SET vote_count = MAX(0, vote_count - 1) WHERE id IN (SELECT post_id FROM community_votes WHERE account_id = $1)")
+        .bind(&key)
+        .execute(&mut *connection)
+        .await?;
+    sqlx::query("DELETE FROM community_mutes WHERE account_id = $1 OR muted_account_id = $1")
+        .bind(&key)
+        .execute(&mut *connection)
+        .await?;
+    for statement in [
+        "DELETE FROM community_broadcast_dismissals WHERE account_id = $1",
+        "DELETE FROM community_broadcast_reads WHERE account_id = $1",
+        "DELETE FROM community_inbox_items WHERE account_id = $1",
+        "DELETE FROM community_votes WHERE account_id = $1",
+        "DELETE FROM community_sanctions WHERE account_id = $1",
+    ] {
+        sqlx::query(statement).bind(&key).execute(&mut *connection).await?;
+    }
+    Ok(())
+}
+
 async fn remove_account(connection: &mut SqliteConnection, owner: &[u8]) -> Result<Closure, sqlx::Error> {
     sqlx::query("DELETE FROM accounts WHERE id = $1").bind(owner).execute(connection).await?;
     Ok(Closure::Done)
 }
 
 async fn begin_in(connection: &mut SqliteConnection, account: AccountId) -> Result<Verdict<Closure>, sqlx::Error> {
+    anonymize_community_in(connection, account).await?;
     let owner = account.as_bytes().as_slice();
     let large: bool = sqlx::query_scalar("SELECT (SELECT COUNT(*) FROM (SELECT 1 FROM audit_log WHERE account_id = $1 LIMIT $2)) = $2 OR (SELECT COUNT(*) FROM (SELECT 1 FROM documents WHERE account_id = $1 LIMIT $3)) = $3")
         .bind(owner)
