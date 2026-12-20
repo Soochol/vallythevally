@@ -78,7 +78,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return e;
 }
 
-function priceFields() {
+function priceFields(includeFuture = true) {
   const row = el("div", `${ROW} flex items-baseline gap-2 whitespace-nowrap phone:hidden`);
   row.dataset.priceRow = "";
   const fields = {
@@ -88,7 +88,8 @@ function priceFields() {
     fetched: el("span", NEUTRAL_PILL, "조회 값"),
     future: el("span", NEUTRAL_PILL, "재생 시각 이후"),
   };
-  row.append(fields.close, fields.change, fields.time, fields.fetched, fields.future);
+  row.append(fields.close, fields.change, fields.time, fields.fetched);
+  if (includeFuture) row.append(fields.future);
   return { row, fields };
 }
 
@@ -711,7 +712,8 @@ export class Legend {
     }
     const body = el("div", this.body.className);
     body.hidden = !this.display.showLegend;
-    const price = priceFields();
+    const hasFuture = this.layout.price.future.values.length > 0;
+    const price = priceFields(hasFuture);
     price.row.hidden = !this.layout.present;
     const field = (name: keyof PriceAlternatives): LegendField => {
       const element = price.fields[name];
@@ -720,7 +722,8 @@ export class Legend {
       element.textContent = alternatives[0] ?? "";
       return { element, alternatives };
     };
-    const fields = [field("close"), field("change"), field("time"), field("fetched"), field("future")];
+    const fields = [field("close"), field("change"), field("time"), field("fetched")];
+    if (hasFuture) fields.push(field("future"));
     const classes = ohlcClasses(this.display);
     const line = el("div", classes.line);
     line.dataset.ohlcLine = "";

@@ -97,6 +97,8 @@ test("체결이 없던 분이 있는 종목의 1분봉은 틱 복기를 시작�
   await page.keyboard.press("Space");
   await expect(chartReplayBar(page).getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
 
-  await expect(host).toHaveAttribute("data-bar-count", String(TRADED.length - 1));
-  await expect(host).toHaveAttribute("data-last-bar-t", String(at(9, 16)));
+  await expect(host).toHaveAttribute("data-bar-count", String(TRADED.length));
+  await expect(host).toHaveAttribute("data-known-bar-count", String(TRADED.length - 1));
+  await expect(host).toHaveAttribute("data-dimmed-bar-count", "1");
+  await expect(host).toHaveAttribute("data-last-bar-t", String(at(9, 18)));
 });
