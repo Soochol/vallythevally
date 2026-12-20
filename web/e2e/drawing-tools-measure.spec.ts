@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { isMinutePeriod } from "../src/lib/symbol";
 import { isVenue } from "../src/lib/venue";
 import { cell, chartOf, expect, fixedWait, pickChartPeriod, test, type Scenario, pollSaved } from "./harness";
-import { chartPoint, drawings, mirror, open, pickTool, settledMirror, expandDock, drawingDock, showOnAllPeriods } from "./drawing-probe";
+import { chartPoint, drawings, expectSamePlaces, mirror, open, pickTool, settledMirror, expandDock, drawingDock, showOnAllPeriods } from "./drawing-probe";
 
 async function dragBetween(page: Page, from: [number, number], to: [number, number]) {
   const a = await chartPoint(page, ...from);
@@ -76,15 +76,11 @@ test("측정 그룹 네 도구를 골라 놓고, 포지션 목표가 핸들을 �
   await page.keyboard.press("Escape");
   await expect.poll(async () => (await mirror(page)).some((m) => m.selected)).toBe(false);
   const before = await drawings(scenario);
-  const screens = new Map((await settledMirror(page)).map((m) => [m.id, m.points]));
+  const screens = await settledMirror(page);
   await page.reload();
   await expect.poll(async () => (await mirror(page)).length).toBe(4);
   expect(await drawings(scenario)).toEqual(before);
-  const drift = async () => (await mirror(page)).flatMap((m) => m.points.map((p, i) => {
-    const was = screens.get(m.id)![i]!;
-    return p === null ? Infinity : Math.max(Math.abs(p.x - was.x), Math.abs(p.y - was.y));
-  }));
-  await expect.poll(async () => Math.max(...(await drift()))).toBeLessThan(1);
+  await expectSamePlaces(page, screens);
   expect(errors).toEqual([]);
 });
 
@@ -222,15 +218,11 @@ test("날짜·가격 범위, 기준봉 VWAP, 구간 거래량 프로파일을 �
   await expect.poll(async () => (await placed()).sort()).toEqual(all);
 
   const before = await saved();
-  const screens = new Map((await settledMirror(page)).map((m) => [m.id, m.points]));
+  const screens = await settledMirror(page);
   await page.reload();
   await expect.poll(async () => (await mirror(page)).length).toBe(3);
   expect(await saved()).toEqual(before);
-  const drift = async () => (await mirror(page)).flatMap((m) => m.points.map((p, i) => {
-    const was = screens.get(m.id)![i]!;
-    return p === null ? Infinity : Math.max(Math.abs(p.x - was.x), Math.abs(p.y - was.y));
-  }));
-  await expect.poll(async () => Math.max(...(await drift()))).toBeLessThan(1);
+  await expectSamePlaces(page, screens);
   expect(errors).toEqual([]);
 });
 

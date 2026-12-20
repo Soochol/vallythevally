@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, chartOf, expect, test, pollSaved } from "./harness";
-import { chartPoint, drawings, mirror, open, pickTool, settledMirror, expandDock } from "./drawing-probe";
+import { chartPoint, drawings, expectSamePlaces, mirror, open, pickTool, settledMirror, expandDock } from "./drawing-probe";
 
 async function clickAt(page: Page, spots: readonly (readonly [number, number])[]) {
   for (const [fx, fy] of spots) {
@@ -37,18 +37,11 @@ test("피보나치 되돌림과 확장을 놓고, 수준을 끄고, 새로고침
   await page.keyboard.press("Escape");
   await expect.poll(async () => (await mirror(page)).some((d) => d.selected)).toBe(false);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("fib.png") });
-  const before = await mirror(page);
+  const before = await settledMirror(page);
   const saved = await drawings(scenario);
   await page.reload();
   await expect.poll(async () => (await mirror(page)).length).toBe(2);
-  const after = await mirror(page);
-  for (const d of before) {
-    const restored = after.find((x) => x.id === d.id)!;
-    restored.points.forEach((p, i) => {
-      expect(p!.x).toBeCloseTo(d.points[i]!.x, 0);
-      expect(p!.y).toBeCloseTo(d.points[i]!.y, 0);
-    });
-  }
+  await expectSamePlaces(page, before);
   expect(await drawings(scenario)).toEqual(saved);
   expect(errors).toEqual([]);
 });
@@ -113,10 +106,6 @@ test("피보나치 팬·시간대와 갠 팬·상자를 놓고, 핸들을 끌고
   await page.reload();
   await expect.poll(async () => (await mirror(page)).length).toBe(4);
   expect(await drawings(scenario)).toEqual(saved);
-  const drift = async () => (await mirror(page)).flatMap((d) => d.points.map((p, i) => {
-    const was = before.find((x) => x.id === d.id)!.points[i]!;
-    return p === null ? Infinity : Math.max(Math.abs(p.x - was.x), Math.abs(p.y - was.y));
-  }));
-  await expect.poll(async () => Math.max(...(await drift()))).toBeLessThan(1);
+  await expectSamePlaces(page, before);
   expect(errors).toEqual([]);
 });

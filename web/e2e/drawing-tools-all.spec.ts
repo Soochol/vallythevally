@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, chartOf, expect, pickChartPeriod, saveChartShare, SEARCH_BUTTON_TITLE, test, type Scenario, pollSaved } from "./harness";
-import { bodyAlong, chartPoint, drawings, expandDock, mirror, open, pickTool, settledMirror, showOnAllPeriods } from "./drawing-probe";
+import { bodyAlong, chartPoint, drawings, expandDock, expectSamePlaces, mirror, open, pickTool, settledMirror, showOnAllPeriods } from "./drawing-probe";
 import { TOOLS, toolsByGroup } from "../src/chart/drawings/tools";
 import type { Tool } from "../src/chart/drawings/toolSpec";
 
@@ -141,16 +141,7 @@ for (const [sliceIndex, slice] of SLICES.entries()) {
     await page.reload();
     await expect.poll(async () => (await mirror(page)).map((d) => d.tool).sort()).toEqual(toolNames(slice));
     expect((await mirror(page)).every((d) => d.points.every((p) => p !== null))).toBe(true);
-    const reloadedMirror = await settledMirror(page);
-    for (const placed of placedMirror) {
-      const again = reloadedMirror.find((d) => d.id === placed.id)!;
-      expect(again.tool, placed.tool).toBe(placed.tool);
-      expect(again.points, placed.tool).toHaveLength(placed.points.length);
-      placed.points.forEach((p, i) => {
-        expect(again.points[i]!.x, `${placed.tool} 점 ${i} x`).toBeCloseTo(p!.x, 0);
-        expect(again.points[i]!.y, `${placed.tool} 점 ${i} y`).toBeCloseTo(p!.y, 0);
-      });
-    }
+    await expectSamePlaces(page, placedMirror);
     expect(await drawings(scenario)).toEqual(saved);
     expect((await drawings(scenario)).map((d) => d.tool).sort()).toEqual(toolNames(slice));
 

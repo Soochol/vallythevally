@@ -20,6 +20,22 @@ export async function settledMirror(page: Page, n = 1): Promise<Mirror[]> {
   return mirror(page, n);
 }
 
+export async function expectSamePlaces(page: Page, before: readonly Mirror[], n = 1) {
+  const drift = async () => {
+    const now = await mirror(page, n);
+    return Math.max(0, ...before.flatMap((was) => {
+      const again = now.find((d) => d.id === was.id);
+      if (!again || again.points.length !== was.points.length) return [Infinity];
+      return was.points.map((p, i) => {
+        const q = again.points[i];
+        if (!p || !q) return p === q ? 0 : Infinity;
+        return Math.max(Math.abs(p.x - q.x), Math.abs(p.y - q.y));
+      });
+    }));
+  };
+  await expect.poll(drift, { message: "드로잉 점이 같은 자리로 돌아오지 않음" }).toBeLessThan(1);
+}
+
 export const drawings = async (scenario: Scenario): Promise<Drawing[]> => scenario.documents.drawings("IDX:001");
 
 export async function open(page: Page) {
