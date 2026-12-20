@@ -471,7 +471,11 @@ const KIND_CONTAINERS: Readonly<Record<string, WindowKind>> = {
   thm: "themes",
   "wh-window": "whale",
 };
-const KIND_MIN_SIZES = new Map(Object.entries(KIND_CONTAINERS).map(([name, kind]) => [name, contentMinSize(kind)]));
+const minSizeAcrossDensities = (kind: WindowKind) => ({
+  w: Math.min(...DENSITY_SCALE.map(({ value }) => contentMinSize(kind, value).w)),
+  h: Math.min(...DENSITY_SCALE.map(({ value }) => contentMinSize(kind, value).h)),
+});
+const KIND_MIN_SIZES = new Map(Object.entries(KIND_CONTAINERS).map(([name, kind]) => [name, minSizeAcrossDensities(kind)]));
 
 describe("창 폭·높이 단계 규칙", () => {
   it("win 컨테이너 질의는 W·H 단계 px만 쓴다", () => {

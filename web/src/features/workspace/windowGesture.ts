@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { minWindowSize, type Area } from "../../layout/canvas/geometry";
+import { effectiveMinWindowSize, type Area } from "../../layout/canvas/geometry";
 import { moveRect, resizeRect, type Guides, type ResizeHandle } from "../../layout/canvas/snap";
 import type { Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
@@ -35,11 +35,11 @@ export const topologyOf = (windows: readonly WindowState[]): string => windows.m
 export const isInteractiveTarget = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("button, input, a, select") !== null;
 
-export function minimumWindowNotice(window: WindowState): void {
-  const min = minWindowSize(window.kind, ladderDensity());
+export function minimumWindowNotice(window: WindowState, area: Area): void {
+  const min = effectiveMinWindowSize(window.kind, area, ladderDensity());
   useSelectionStore
     .getState()
-    .showToast(`${windowName(useLayoutStore.getState().layout.windows, window)} 창은 ${min.w}×${min.h}보다 작게 줄일 수 없습니다`);
+    .showToast(`${windowName(useLayoutStore.getState().layout.windows, window)} 창은 ${Math.round(min.w)}×${Math.round(min.h)}보다 작게 줄일 수 없습니다`);
 }
 
 export function applyArrowGeometry(
@@ -52,7 +52,7 @@ export function applyArrowGeometry(
 ): { rect: Rect; guides: Guides; atMinimum: boolean } {
   if (resize) {
     const handle: ResizeHandle = offset.x ? "e" : "s";
-    return resizeRect(rect, handle, offset, minWindowSize(window.kind, ladderDensity()), others, area);
+    return resizeRect(rect, handle, offset, effectiveMinWindowSize(window.kind, area, ladderDensity()), others, area);
   }
   return { ...moveRect(rect, offset, others, area), atMinimum: false };
 }

@@ -46,6 +46,7 @@ const BROKER_SPECS = [
   "**/vault-engine*.spec.ts",
   "**/vault-restore-broker.spec.ts",
   "**/vi-history.spec.ts",
+  "**/win-ladder-min-height.spec.ts",
   "**/win-multi.spec.ts",
   "**/win-normal-order.spec.ts",
   "**/win-order.spec.ts",

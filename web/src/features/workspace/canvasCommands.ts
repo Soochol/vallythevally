@@ -1,12 +1,15 @@
 import { equalizeAll } from "../../layout/dock/balance";
 import { tidyWindows } from "../../layout/canvas/arrange";
 import { toRatio, workArea } from "../../layout/canvas/geometry";
+import { growForLadderDensity } from "../../layout/ladderHeight";
 import { shiftForLadderRate, type DockMemory } from "../../layout/ladderRate";
 import { placementForMode, type LayoutMode, type PlacementRoom } from "../../layout/modes";
 import type { CanvasPlacement, DockPlacement } from "../../layout/placement";
+import { resolveLadderDensity, type LadderSpacing } from "../../layout/windows/orderSettings";
+import { appliedDensity, chooseDensity, densityStep, type Density } from "../../persist/density";
 import { useLayoutStore, windowRefs } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
+import { ladderDensity, useUiStore } from "../../stores/ui";
 import { currentDockGap } from "./size";
 
 export function workspacePlacementRoom(): PlacementRoom | null {
@@ -41,6 +44,29 @@ export function setLadderRate(show: boolean) {
   }
   lastRateShift = { session, restores: !show, docks };
   setOrderSettings({ ...prefs.orderSettings, rate: show });
+}
+
+function growIfWidening(prev: Density, next: Density) {
+  if (densityStep(next) <= densityStep(prev)) return;
+  const room = workspacePlacementRoom();
+  if (!room) return;
+  const mode = useUiStore.getState().prefs.placementMode;
+  useLayoutStore.getState().reshapePlacements(({ windows, placement }) =>
+    growForLadderDensity(placement, { windows: windowRefs(windows, next), mode, room }),
+  );
+}
+
+export function setLadderSpacing(spacing: LadderSpacing) {
+  const { prefs, setOrderSettings } = useUiStore.getState();
+  if (prefs.orderSettings.ladderDensity === spacing) return;
+  growIfWidening(ladderDensity(), resolveLadderDensity(spacing, appliedDensity()));
+  setOrderSettings({ ...prefs.orderSettings, ladderDensity: spacing });
+}
+
+export function setGlobalDensity(density: Density) {
+  const { prefs } = useUiStore.getState();
+  growIfWidening(ladderDensity(), resolveLadderDensity(prefs.orderSettings.ladderDensity, density));
+  chooseDensity(density);
 }
 
 export function tidyCanvas() {

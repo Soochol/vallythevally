@@ -1,4 +1,4 @@
-import { type ComponentProps, type CSSProperties, memo, type MutableRefObject, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ComponentProps, type CSSProperties, memo, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice } from "../../lib/format";
@@ -9,7 +9,7 @@ import { ColHead } from "../ui/ColHead";
 import { chipVisible, type LadderRow, repeatedPrices } from "../market-window/ladder";
 import type { LadderBounds } from "../market-window/ladderMarket";
 import { type DayPrices, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
-import { emptyScrollMemory, type LadderScrollMemory, useLadderCenterScroll } from "../market-window/useLadderCenterScroll";
+import { useLadderCenterScroll } from "../market-window/useLadderCenterScroll";
 import { formatShares } from "../market-window/format";
 import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-history/ExpectedPanelView";
 import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpectedPanel } from "../expected-history/useExpectedPanel";
@@ -41,8 +41,6 @@ export interface LadderActions {
   cancelGroups(keys: readonly PriceKey[]): void;
 }
 
-export { emptyScrollMemory, type LadderScrollMemory };
-
 interface Props {
   readonly windowId?: string;
   readonly sessionScope?: string;
@@ -58,7 +56,6 @@ interface Props {
   readonly amendable?: boolean;
   readonly onReplayBlocked?: () => void;
   readonly replayTime?: ReplayHeadTimeView | null;
-  readonly scrollMemory?: MutableRefObject<LadderScrollMemory>;
   readonly previewQuantity: number;
   readonly buyRatio?: BuyRatioPercent | null;
   readonly buying: BuyingPower | null;
@@ -304,7 +301,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, replayGroups = null, replayGhosts = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replayTime = null, scrollMemory, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, replayGroups = null, replayGhosts = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replayTime = null, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -321,8 +318,6 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
   }, [hover, hoveredPrice]);
 
   useLayoutEffect(() => { drag.remeasure(); }, [drag, rowHeightPx]);
-
-  const onLadderScroll = useLadderCenterScroll(ladder, rows, { headSelector: ".od-colhead", scrollMemory, replayLocked });
 
   const filledGhosts = useFilledGhosts(groups);
   const shownGroups = replayLocked ? EMPTY_GROUPS : groups;
@@ -385,9 +380,14 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     endedChip: expectedPanel.latch.phase === "ended_chip" ? expectedPanel.latch.ended : null,
   });
 
+  useLadderCenterScroll(ladder, rows, {
+    headSelector: ".od-colhead",
+    hasHead: headSlot.kind !== "none",
+    rowHeightPx,
+  });
+
   return (
     <div ref={ladder} className="od-ladder" data-testid="order-ladder" data-dragging={dragging ? "" : undefined} data-divider={divider ? "" : undefined}
-      onScroll={onLadderScroll}
       onPointerLeave={() => {
         hover.set(null);
         hoveredPrice?.set(null);

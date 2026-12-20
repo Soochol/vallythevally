@@ -3,9 +3,11 @@ import { workArea } from "../../layout/canvas/geometry";
 import { windowId } from "../../layout/kinds";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import type { WindowState } from "../../stores/layout";
+import { useSelectionStore } from "../../stores/selection";
 import {
   applyArrowGeometry,
   createPointerGesture,
+  minimumWindowNotice,
   type PointerGestureHost,
   type PointerGestureStart,
 } from "./windowGesture";
@@ -231,5 +233,20 @@ describe("applyArrowGeometry", () => {
 
     const resized = applyArrowGeometry({ x: 100, y: 100, w: 500, h: 400 }, chart, [], area, { x: 16, y: 0 }, true);
     expect(resized.rect.w).toBe(516);
+  });
+});
+
+describe("minimumWindowNotice", () => {
+  it("짧은 작업 영역에서는 클램프된 최소 높이를, 넉넉한 영역에서는 기본 최소 높이를 알린다", () => {
+    const book: WindowState = { id: windowId("book"), link: null, kind: "book" };
+    useSelectionStore.getState().clearToasts();
+
+    minimumWindowNotice(book, workArea(1200, 420.4)!);
+    expect(useSelectionStore.getState().toast?.text).toContain("200×420");
+
+    minimumWindowNotice(book, workArea(1200, 900)!);
+    expect(useSelectionStore.getState().toast?.text).toContain("200×536");
+
+    useSelectionStore.getState().clearToasts();
   });
 });

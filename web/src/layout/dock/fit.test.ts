@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { WINDOW_HEAD_HEIGHT, WINDOW_KIND_LIST, WINDOW_KINDS, windowId, type WindowKind, type WindowRef } from "../kinds";
+import { DOCK_TABS_HEIGHT, WINDOW_KIND_LIST, WINDOW_KINDS, windowId, type WindowKind, type WindowRef } from "../kinds";
 import type { DockNode, DockPlacement } from "../placement";
 import { defaultDock, fitDock, type WindowList } from "./fit";
 import { drawDock, layoutDock, type DockSpace } from "./geometry";
@@ -93,7 +93,7 @@ test("맞출 것이 없으면 받은 배치를 그대로 돌려준다", () => {
 const kindOf = (windows: readonly WindowRef[], id: string) => windows.find((window) => window.id === id)!.kind;
 const lowGroups = (dock: DockPlacement, space: DockSpace) =>
   layoutDock(drawDock(dock, space).dock.root, space.area, space.gap).groups
-    .filter(({ group: node, rect }) => rect.h < WINDOW_KINDS[kindOf(space.windows, node.active)].minSize.h + WINDOW_HEAD_HEIGHT)
+    .filter(({ group: node, rect }) => rect.h < WINDOW_KINDS[kindOf(space.windows, node.active)].minSize.h + DOCK_TABS_HEIGHT)
     .map(({ group: node, rect }) => [node.active, rect.h]);
 
 test("빈 레이아웃에 모든 종류의 창을 차례로 더해도 어느 묶음도 고른 탭 종류의 최소 높이보다 낮게 그려지지 않는다", () => {

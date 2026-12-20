@@ -20,19 +20,18 @@ const placementOf = (dock: DockPlacement | null, canvas: CanvasPlacement | null)
 const run = (placement: Placement, show: boolean, mode?: LayoutMode, memory = none) => shiftForLadderRate(placement, changeTo(show, mode), memory);
 const drawn = (canvas: CanvasPlacement) => rectsForArea(canvas, windows, area);
 
-test("최소 크기는 등락률 켜짐과 상관없이 호가 간격만 따르고 10호가와 호가주문은 최대 밀집·밀집에서만 높이가 낮으며 다른 창은 그대로다", () => {
-  for (const density of ["ultra", "compact", "normal", "spacious"] as const) {
-    expect(contentMinSize("order", density)).toEqual({ w: 280, h: 360 });
-    expect(contentMinSize("book", density)).toEqual({ w: 220, h: 200 });
-  }
-  for (const density of ["nano", "micro"] as const) {
-    expect(contentMinSize("order", density)).toEqual({ w: 280, h: 320 });
-    expect(contentMinSize("book", density)).toEqual({ w: 220, h: 180 });
+test("최소 크기는 등락률 켜짐과 상관없이 호가 간격 6단계를 따르고 10호가 폭은 200px, 호가주문 폭은 280px이며 다른 창은 그대로다", () => {
+  const expectedBook = { nano: 344, micro: 408, ultra: 448, compact: 508, normal: 568, spacious: 648 } as const;
+  const expectedOrder = { nano: 392, micro: 456, ultra: 496, compact: 564, normal: 624, spacious: 704 } as const;
+  for (const density of ["nano", "micro", "ultra", "compact", "normal", "spacious"] as const) {
+    expect(contentMinSize("book", density)).toEqual({ w: 200, h: expectedBook[density] });
+    expect(contentMinSize("order", density)).toEqual({ w: 280, h: expectedOrder[density] });
+    expect(minWindowSize("book", density)).toEqual({ w: 200, h: expectedBook[density] + 28 });
+    expect(minWindowSize("order", density)).toEqual({ w: 280, h: expectedOrder[density] + 28 });
   }
   expect(contentMinSize("chart", "micro")).toBe(contentMinSize("chart"));
-  expect(minWindowSize("order", "micro")).toEqual({ w: 280, h: 348 });
-  expect(minWindowSize("book", "micro")).toEqual({ w: 220, h: 208 });
-  expect(minWindowSize("book")).toEqual({ w: 220, h: 228 });
+  expect(minWindowSize("book")).toEqual({ w: 200, h: 536 });
+  expect(minWindowSize("order")).toEqual({ w: 280, h: 592 });
 });
 
 test("새로 여는 창의 기본 폭은 등락률 켜짐과 상관없이 호가주문 440px, 10호가 320px이다", () => {
@@ -51,13 +50,13 @@ test("자유 배치는 그려진 폭에서 48px을 빼고 왼쪽·높이·다른
   expect(off.order).toBe(canvas.order);
 });
 
-test("최소 폭으로 늘어나 그려지던 창은 호가주문 280, 10호가 220 그대로 열 번 왕복해도 같다", () => {
+test("최소 폭으로 늘어나 그려지던 창은 호가주문 280, 10호가 200 그대로 열 번 왕복해도 같다", () => {
   let canvas = canvasOf({ chart: rect(0, 0.2), order: rect(0.5, 0.1), book: rect(0.22, 0.05) });
   for (let round = 0; round < 10; round += 1) {
     canvas = run(placementOf(null, canvas), false).placement.canvas!;
-    expect([drawn(canvas)[windowId("order")]!.w, drawn(canvas)[windowId("book")]!.w]).toEqual([expect.closeTo(280, 6), expect.closeTo(220, 6)]);
+    expect([drawn(canvas)[windowId("order")]!.w, drawn(canvas)[windowId("book")]!.w]).toEqual([expect.closeTo(280, 6), expect.closeTo(200, 6)]);
     canvas = run(placementOf(null, canvas), true).placement.canvas!;
-    expect([drawn(canvas)[windowId("order")]!.w, drawn(canvas)[windowId("book")]!.w]).toEqual([expect.closeTo(280, 6), expect.closeTo(220, 6)]);
+    expect([drawn(canvas)[windowId("order")]!.w, drawn(canvas)[windowId("book")]!.w]).toEqual([expect.closeTo(280, 6), expect.closeTo(200, 6)]);
   }
 });
 

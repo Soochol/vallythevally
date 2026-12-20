@@ -5,7 +5,7 @@ import type { OrderSettings } from "../../layout/windows/orderSettings";
 import { Popover } from "../../ui/Popover";
 import { PopGroup, PopSwitchRow, PopoverFrame } from "../overlay/PopoverFrame";
 import { TradeHighlightField } from "../trades/TradeHighlightField";
-import { setLadderRate } from "../workspace/canvasCommands";
+import { setLadderRate, setLadderSpacing } from "../workspace/canvasCommands";
 
 interface Props {
   readonly settings: OrderSettings;
@@ -45,7 +45,7 @@ export function BookSettingsPopover({ settings, onChange }: Props) {
             <PopGroup label="호가">
               <LadderSpacingField
                 value={settings.ladderDensity}
-                onChange={(ladderDensity) => onChange({ ...settings, ladderDensity })}
+                onChange={setLadderSpacing}
               />
               <PopSwitchRow label="등락률 표시" checked={settings.rate} onChange={setLadderRate} />
               <PopSwitchRow label="구분선" checked={settings.divider} onChange={(divider) => onChange({ ...settings, divider })} />

@@ -1,4 +1,4 @@
-import { contentMinSize, WINDOW_HEAD_HEIGHT, type WindowId, type WindowRef } from "../kinds";
+import { contentMinSize, DOCK_TABS_HEIGHT, type WindowId, type WindowRef } from "../kinds";
 import type { DockNode, DockPlacement, Rect } from "../placement";
 import { listGroups, rewriteGroups, updateSplit, type GroupNode, type SplitNode, type SplitPath } from "./tree";
 
@@ -13,7 +13,7 @@ export function windowMinSize(windows: readonly WindowRef[], window: WindowId): 
 
 export function tabsMinSize(windows: readonly WindowRef[], tabs: readonly WindowId[]): Size {
   const sizes = tabs.map((tab) => windowMinSize(windows, tab));
-  return { w: Math.max(...sizes.map((size) => size.w)), h: Math.max(...sizes.map((size) => size.h)) + WINDOW_HEAD_HEIGHT };
+  return { w: Math.max(...sizes.map((size) => size.w)), h: Math.max(...sizes.map((size) => size.h)) + DOCK_TABS_HEIGHT };
 }
 
 export function dockMinSize(node: DockNode, space: Pick<DockSpace, "gap" | "windows">): Size {

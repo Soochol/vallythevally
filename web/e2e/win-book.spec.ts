@@ -1335,7 +1335,7 @@ test.describe("10호가 창 높이 축소", () => {
       };
     });
 
-  test("10호가 창 높이가 모자라도 20행을 유지하며 세로 스크롤하고 현재가를 가운데에 둔 뒤 사용자 스크롤 위치를 지킨다", async ({ page, scenario }) => {
+  test("10호가 창 높이가 모자라도 20행을 유지하며 스크롤바 없이 현재가를 중심으로 대칭 잘림을 유지한다", async ({ page, scenario }) => {
     await openFitBookWindow(page, scenario);
     await setBookGroupHeight(page, 260);
     await expect.poll(async () => {
@@ -1349,39 +1349,35 @@ test.describe("10호가 창 높이 축소", () => {
     expect(shortState.scrollTop).toBeGreaterThan(0);
     expect(shortState.firstVisible).toBe(false);
     expect(shortState.lastVisible).toBe(false);
-
-    const box = page.locator(".bk-ladder");
-    await box.evaluate((el) => { el.scrollTop = 0; });
-    await expect.poll(async () => (await ladderViewport(page)).firstVisible).toBe(true);
-    expect((await ladderViewport(page)).scrollTop).toBe(0);
+    expect(await page.locator(".bk-ladder").evaluate((el) => getComputedStyle(el).overflowY)).toBe("hidden");
 
     await setBookGroupHeight(page, 360);
     await expect.poll(async () => (await ladderViewport(page)).clientHeight).toBeGreaterThan(shortState.clientHeight + 50);
-    const mediumState = await ladderViewport(page);
-    expect({ total: mediumState.total, asks: mediumState.asks, bids: mediumState.bids, scrollable: mediumState.scrollable, scrollTop: mediumState.scrollTop }).toEqual({
-      total: FULL_LADDER_ROWS,
-      asks: 10,
-      bids: 10,
-      scrollable: true,
-      scrollTop: 0,
-    });
+    await expect.poll(async () => {
+      const state = await ladderViewport(page);
+      return state.scrollable && state.currentVisible && (state.currentCenterOffset ?? 99) <= 2;
+    }).toBe(true);
 
-    const bottomScrollTop = await box.evaluate((el) => {
-      el.scrollTop = el.scrollHeight - el.clientHeight;
-      return Math.round(el.scrollTop);
-    });
-    await expect.poll(async () => (await ladderViewport(page)).lastVisible).toBe(true);
+    const beforeTradeTop = (await ladderViewport(page)).scrollTop;
     await emitTrade(scenario, 1, BOOK_BASE + 100, 5);
     await expect(page.locator(".mw-lr[data-current]")).toContainText("70,100");
-    expect((await ladderViewport(page)).scrollTop).toBe(bottomScrollTop);
+    await expect.poll(async () => {
+      const state = await ladderViewport(page);
+      return state.currentVisible && (state.currentCenterOffset ?? 99) <= 2 && state.scrollTop < beforeTradeTop;
+    }).toBe(true);
 
     await setBookGroupHeight(page, null);
     await expect.poll(async () => (await ladderViewport(page)).scrollable).toBe(false);
     const fullState = await ladderViewport(page);
-    expect({ total: fullState.total, asks: fullState.asks, bids: fullState.bids }).toEqual({ total: FULL_LADDER_ROWS, asks: 10, bids: 10 });
+    expect({ total: fullState.total, asks: fullState.asks, bids: fullState.bids, scrollTop: fullState.scrollTop }).toEqual({
+      total: FULL_LADDER_ROWS,
+      asks: 10,
+      bids: 10,
+      scrollTop: 0,
+    });
   });
 
-  test("낮은 10호가 창에서 종목을 바꾸면 새 종목의 현재가 줄을 스크롤 영역 가운데에 다시 맞춘다", async ({ page, scenario }) => {
+  test("낮은 작업 영역의 10호가 창에서 종목을 바꾸면 새 종목의 현재가 줄을 가운데에 다시 맞춘다", async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const windows: LayoutWindow[] = [
       { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -1390,9 +1386,9 @@ test.describe("10호가 창 높이 축소", () => {
     ];
     const canvas = {
       rects: {
-        "cell-0": { x: 0.01, y: 0.01, w: 0.3, h: 0.4 },
-        "cell-1": { x: 0.33, y: 0.01, w: 0.3, h: 0.4 },
-        book: { x: 0.66, y: 0.01, w: 0.28, h: 0.28 },
+        "cell-0": { x: 0.01, y: 0.01, w: 0.3, h: 0.9 },
+        "cell-1": { x: 0.33, y: 0.01, w: 0.3, h: 0.9 },
+        book: { x: 0.66, y: 0.01, w: 0.28, h: 0.9 },
       },
       order: ["cell-0", "cell-1", "book"],
     };
@@ -1407,7 +1403,7 @@ test.describe("10호가 창 높이 축소", () => {
     pinQuote(scenario, CODE, BOOK_BASE, 1000);
     pinQuote(scenario, OTHER_CODE, OTHER_BASE, 2000);
 
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1440, height: 420 });
     await page.goto("/");
     await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
     await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
@@ -1418,10 +1414,6 @@ test.describe("10호가 창 높이 축소", () => {
       return state.scrollable && state.currentVisible && (state.currentCenterOffset ?? 99) <= 2;
     }).toBe(true);
 
-    const box = page.locator(".bk-ladder");
-    await box.evaluate((el) => { el.scrollTop = 0; });
-    await expect.poll(async () => (await ladderViewport(page)).currentVisible).toBe(false);
-
     await cell(page, 2).click();
     await expect(book(page)).toHaveAttribute("data-symbol", OTHER_CODE);
     await expect(page.locator(".mw-lr[data-current]")).toContainText("150,000");
@@ -1429,9 +1421,6 @@ test.describe("10호가 창 높이 축소", () => {
       const state = await ladderViewport(page);
       return state.total === FULL_LADDER_ROWS && state.scrollable && state.currentVisible && (state.currentCenterOffset ?? 99) <= 2;
     }).toBe(true);
-
-    await box.evaluate((el) => { el.scrollTop = 0; });
-    await expect.poll(async () => (await ladderViewport(page)).currentVisible).toBe(false);
 
     await cell(page, 1).click();
     await expect(book(page)).toHaveAttribute("data-symbol", CODE);
@@ -1536,7 +1525,7 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(cardHeight).toBe(180);
   });
 
-  test("초촘촘 10호가 창은 자유 배치에서 220×228까지 줄어들고 20행을 세로 스크롤로 보며 현재가가 보인다", async ({ page, scenario }) => {
+  test("초촘촘 10호가 창은 자유 배치에서 200×476까지 줄어들고 20행이 스크롤 없이 모두 보인다", async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const windows: LayoutWindow[] = [
       { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -1558,14 +1547,14 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(async () => {
       const box = (await bookFrame.boundingBox())!;
       return { w: Math.round(box.width), h: Math.round(box.height) };
-    }).toEqual({ w: 220, h: 228 });
+    }).toEqual({ w: 200, h: 476 });
     await expect.poll(async () => {
       const state = await ladderViewport(page);
-      return state.total === FULL_LADDER_ROWS && state.asks === 10 && state.bids === 10 && state.scrollable && state.currentVisible && (state.currentCenterOffset ?? 99) <= 2;
+      return state.total === FULL_LADDER_ROWS && state.asks === 10 && state.bids === 10 && !state.scrollable && state.firstVisible && state.lastVisible && state.currentVisible;
     }).toBe(true);
   });
 
-  test("최소 폭 220px의 10호가 잔량 글자는 고정 11px 대신 호가 간격의 보조 글자를 따르고 최대 밀집에서도 8자리 잔량이 잘리지 않는다", async ({ page, scenario }) => {
+  test("최소 폭 200px의 10호가 잔량 글자는 고정 11px 대신 호가 간격의 보조 글자를 따르고 8자리 잔량이 잘리지 않는다", async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const windows: LayoutWindow[] = [
       { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -1584,7 +1573,7 @@ test.describe("10호가 창 높이 축소", () => {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(book(page)).toHaveAttribute("data-ladder-density", "spacious");
 
-    await expect.poll(async () => Math.round((await page.locator('[data-canvas-window="book"]').boundingBox())!.width)).toBe(220);
+    await expect.poll(async () => Math.round((await page.locator('[data-canvas-window="book"]').boundingBox())!.width)).toBe(200);
     const qtyFont = () => ladderRows(page).locator(".mw-qty-value").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     const priceFont = () => ladderRows(page).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     await expect.poll(qtyFont).toBe(12);

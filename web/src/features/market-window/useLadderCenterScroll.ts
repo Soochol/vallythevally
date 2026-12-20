@@ -1,22 +1,10 @@
-import { type MutableRefObject, type RefObject, useCallback, useLayoutEffect, useRef } from "react";
+import { type RefObject, useCallback, useLayoutEffect } from "react";
 import type { LadderRow } from "./ladder";
-
-export interface LadderScrollMemory {
-  top: number | null;
-  restore: boolean;
-}
-
-export const emptyScrollMemory = (): LadderScrollMemory => ({ top: null, restore: false });
-
-type ScrollPlace =
-  | { readonly kind: "pending" }
-  | { readonly kind: "placed"; readonly top: number }
-  | { readonly kind: "user" };
 
 export interface LadderCenterScrollOptions {
   readonly headSelector?: string;
-  readonly scrollMemory?: MutableRefObject<LadderScrollMemory>;
-  readonly replayLocked?: boolean;
+  readonly hasHead?: boolean;
+  readonly rowHeightPx?: number;
 }
 
 export function centerRowOffset(element: HTMLElement, fallbackToBid: boolean, headSelector?: string): number | null {
@@ -31,79 +19,49 @@ export function useLadderCenterScroll(
   containerRef: RefObject<HTMLElement | null>,
   rows: readonly LadderRow[],
   options: LadderCenterScrollOptions = {},
-): () => void {
-  const { headSelector, scrollMemory, replayLocked = false } = options;
-  const hasCurrent = rows.some((row) => row.current);
+): void {
+  const { headSelector, hasHead = false, rowHeightPx } = options;
+  const currentIndex = rows.findIndex((row) => row.current);
+  const firstBidIndex = rows.findIndex((row) => row.bid !== null);
   const hasPricedRows = rows.some((row) => row.price !== null);
-  const place = useRef<ScrollPlace>({ kind: "pending" });
-  const restoredScroll = useRef(scrollMemory !== undefined && scrollMemory.current.restore ? scrollMemory.current.top : null);
-  const latest = useRef({ hasCurrent, hasPricedRows, headSelector, scrollMemory });
-  latest.current = { hasCurrent, hasPricedRows, headSelector, scrollMemory };
+  const hasCurrent = currentIndex >= 0;
 
-  const wasReplayLocked = useRef(replayLocked);
-  useLayoutEffect(() => {
-    const ended = wasReplayLocked.current && !replayLocked;
-    wasReplayLocked.current = replayLocked;
+  const center = useCallback(() => {
     const element = containerRef.current;
-    const memory = scrollMemory?.current;
-    if (!ended || element === null || memory === undefined || memory.top === null) return;
-    element.scrollTop = memory.top;
-    place.current = { kind: "placed", top: element.scrollTop };
-    memory.restore = false;
-  }, [replayLocked, containerRef, scrollMemory]);
-
-  useLayoutEffect(() => {
-    const element = containerRef.current;
-    const remembered = restoredScroll.current;
-    if (element === null || remembered === null || !hasPricedRows) return;
-    restoredScroll.current = null;
-    element.scrollTop = remembered;
-    place.current = { kind: "placed", top: element.scrollTop };
-    if (scrollMemory && !replayLocked) scrollMemory.current.restore = false;
-  }, [containerRef, hasPricedRows, scrollMemory, replayLocked]);
-
-  const tryCenter = useCallback(() => {
-    const element = containerRef.current;
-    const { hasCurrent: current, hasPricedRows: priced, headSelector: head, scrollMemory: memory } = latest.current;
     if (!element) return;
-    if (!priced || element.scrollHeight <= element.clientHeight) {
-      if (place.current.kind === "placed") place.current = { kind: "pending" };
+    const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+    if (!hasPricedRows || maxScrollTop <= 1) {
+      if (element.scrollTop !== 0) element.scrollTop = 0;
       return;
     }
-    if (place.current.kind !== "pending") return;
-    const fallbackToBid = !current;
-    const top = centerRowOffset(element, fallbackToBid, head);
-    if (top === null) {
-      if (fallbackToBid) place.current = { kind: "placed", top: element.scrollTop };
-      return;
-    }
-    element.scrollTop = top;
-    place.current = { kind: "placed", top: element.scrollTop };
-    if (memory) memory.current.top = element.scrollTop;
-  }, [containerRef]);
+    const raw = centerRowOffset(element, !hasCurrent, headSelector);
+    if (raw === null) return;
+    const target = Math.min(maxScrollTop, raw);
+    if (Math.abs(element.scrollTop - target) >= 1) element.scrollTop = target;
+  }, [containerRef, hasCurrent, hasPricedRows, headSelector]);
 
   useLayoutEffect(() => {
-    tryCenter();
-  }, [hasCurrent, hasPricedRows, tryCenter]);
+    center();
+  }, [currentIndex, firstBidIndex, hasHead, hasPricedRows, rowHeightPx, center]);
 
   useLayoutEffect(() => {
     const element = containerRef.current;
     if (!element) return;
     const observer = new ResizeObserver(() => {
-      tryCenter();
+      center();
     });
     observer.observe(element);
-    return () => observer.disconnect();
-  }, [containerRef, tryCenter]);
-
-  return useCallback(() => {
-    const element = containerRef.current;
-    if (!element) return;
-    const { hasPricedRows: priced, scrollMemory: memory } = latest.current;
-    if (!priced || element.scrollHeight <= element.clientHeight) return;
-    if (place.current.kind !== "placed" || element.scrollTop !== place.current.top) {
-      place.current = { kind: "user" };
-    }
-    if (memory) memory.current.top = element.scrollTop;
-  }, [containerRef]);
+    const content = element.querySelector<HTMLElement>(".mw-ladder") ?? element.firstElementChild;
+    if (content) observer.observe(content);
+    const head = headSelector ? element.querySelector<HTMLElement>(headSelector) : null;
+    if (head && head !== content) observer.observe(head);
+    const onScroll = () => {
+      center();
+    };
+    element.addEventListener("scroll", onScroll);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", onScroll);
+    };
+  }, [containerRef, hasHead, hasPricedRows, headSelector, center]);
 }

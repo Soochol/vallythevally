@@ -1,15 +1,15 @@
-import type { Density } from "../../persist/density";
+import { DEFAULT_DENSITY, type Density } from "../../persist/density";
 import { kindSpec, type WindowId, type WindowKind, type WindowRef } from "../kinds";
 import type { CanvasPlacement, Rect } from "../placement";
-import { clamp, keepHeadInArea, minWindowSize, toPx, toRatio, WINDOW_GAP, type Area } from "./geometry";
+import { clamp, effectiveMinWindowSize, keepHeadInArea, minWindowSize, toPx, toRatio, WINDOW_GAP, type Area } from "./geometry";
 
 export const CASCADE_STEP = 24;
 export const SIDE_COLUMN_WIDTH = 300;
 
 const sameSpot = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
 
-export function placeNewWindow(kind: WindowKind, others: readonly Rect[], area: Area, density: Density = "normal"): Rect {
-  const min = minWindowSize(kind, density);
+export function placeNewWindow(kind: WindowKind, others: readonly Rect[], area: Area, density: Density = DEFAULT_DENSITY): Rect {
+  const min = effectiveMinWindowSize(kind, area, density);
   const wanted = kindSpec(kind).defaultSize;
   const w = Math.max(min.w, Math.min(wanted.w, area.w));
   const h = Math.max(min.h, Math.min(wanted.h, area.h));
@@ -198,7 +198,7 @@ export function rectsForArea(placement: CanvasPlacement, windows: readonly Windo
     const stored = storedRect(placement, id);
     if (!stored) continue;
     const px = toPx(stored, area);
-    const min = minWindowSize(kind, ladderDensity);
+    const min = effectiveMinWindowSize(kind, area, ladderDensity);
     const w = Math.max(px.w, min.w);
     const h = Math.max(px.h, min.h);
     const grown = w === px.w && h === px.h ? px : { x: clamp(px.x, Math.min(px.x, 0), area.w - w), y: clamp(px.y, Math.min(px.y, 0), area.h - h), w, h };

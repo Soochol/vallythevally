@@ -48,7 +48,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const replayActions = useWindowReplayActions(code, id);
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
   const { body, rows, expected, headTime } = useLadderView(market, { code, windowId: id, pager, pickSource: "book" });
-  const onLadderScroll = useLadderCenterScroll(ladderBox, rows);
+  useLadderCenterScroll(ladderBox, rows, { rowHeightPx });
   const { viState, auctionState, active: expectedBarActive } = expected;
   const expectedPanel = useExpectedPanel({
     windowId: id,
@@ -98,7 +98,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
           onToggleEnded={expectedPanel.endedControl.onToggle}
         />
       ))}
-      <div ref={ladderBox} className="bk-ladder" data-divider={divider ? "" : undefined} data-state={view === null ? "" : undefined} onScroll={onLadderScroll}>
+      <div ref={ladderBox} className="bk-ladder" data-divider={divider ? "" : undefined} data-state={view === null ? "" : undefined}>
         <ExpectedMiniPanelAnchor
           view={expectedPanel.view}
           previousClose={market.headPreviousClose}

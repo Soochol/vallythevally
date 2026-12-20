@@ -110,14 +110,14 @@ test("등락률을 끈 10호가 창은 W0(300px) 위에서 정보란이 남고 �
   await expect(book(page).getByTestId("ladder-info-card")).toBeVisible();
 });
 
-test("10호가 창 최소 폭은 등락률과 무관하게 220px이고 그 폭에서는 등락률을 끄고 켜도 넓어지지 않는다", async ({ page, scenario }) => {
+test("10호가 창 최소 폭은 등락률과 무관하게 200px이고 그 폭에서는 등락률을 끄고 켜도 넓어지지 않는다", async ({ page, scenario }) => {
   await canvasWith(page, scenario, { book: { x: 0.02, y: 0.01, w: 0.05, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } });
   const frameOf = frame(page, "book");
-  await expect.poll(() => width(frameOf)).toBeCloseTo(220, 0);
+  await expect.poll(() => width(frameOf)).toBeCloseTo(200, 0);
   await setRate(page, false);
-  await expect.poll(() => width(frameOf)).toBeCloseTo(220, 0);
+  await expect.poll(() => width(frameOf)).toBeCloseTo(200, 0);
   await setRate(page, true);
-  await expect.poll(() => width(frameOf)).toBeCloseTo(220, 0);
+  await expect.poll(() => width(frameOf)).toBeCloseTo(200, 0);
 });
 
 test("10호가와 호가주문 창 모두 거래소에 맞는 시·고·저 뱃지를 가격 왼쪽에 보이고 같은 가격이면 나란히 둔다", async ({ page, scenario }) => {

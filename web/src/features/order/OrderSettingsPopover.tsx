@@ -5,7 +5,7 @@ import { CogIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import { PopGroup, PopRow, PopSwitchRow, PopoverFrame } from "../overlay/PopoverFrame";
 import { TradeHighlightField } from "../trades/TradeHighlightField";
-import { setLadderRate } from "../workspace/canvasCommands";
+import { setLadderRate, setLadderSpacing } from "../workspace/canvasCommands";
 import { Segmented } from "../market-window/parts";
 import { LadderSpacingField } from "./LadderSpacingField";
 import { AMOUNT_PRESET_COUNT, KEEP_LAST_ENTRY_LABEL, ORDER_ROUTES, ORDER_SOUND_LABEL, type OrderSettings, routeLabel, withAmountPreset } from "../../layout/windows/orderSettings";
@@ -126,7 +126,7 @@ export function OrderSettingsPopover({ settings, venue, routes, mock, nxtNotTrad
               <LadderSpacingField
                 value={settings.ladderDensity}
                 title="10호가창에도 적용"
-                onChange={(ladderDensity) => onChange({ ...settings, ladderDensity })}
+                onChange={setLadderSpacing}
               />
               {LADDER_FLAGS.map(flagRow)}
             </PopGroup>
