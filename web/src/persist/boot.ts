@@ -1,10 +1,10 @@
 import { ApiRequestError, sendJson } from "../api/http";
 import { withReadRetry } from "../api/retry";
-import { fetchLayout, layoutPath, fetchLayouts, fetchOtherLayoutWindows, fetchUiState, fetchWatchlists } from "../api/userData";
+import { fetchLayout, fetchLayouts, fetchOtherLayoutWindows, fetchUiState, fetchWatchlists } from "../api/userData";
 import { MAX_WATCH_GROUPS } from "../lib/watchlist";
 import { followLastMinute } from "../stores/lastMinute";
 import { chartWindows, useLayoutStore } from "../stores/layout";
-import { SAVE_TARGETS, usePersistStore } from "../stores/persist";
+import { usePersistStore } from "../stores/persist";
 import { useSelectionStore } from "../stores/selection";
 import { useUiStore } from "../stores/ui";
 import { useWatchlistStore } from "../stores/watchlist";
@@ -12,7 +12,7 @@ import { type Autosave, startAutosave } from "./autosave";
 import { DEFAULT_OPEN_MESSAGE, takeDefaultOpenRequest } from "./defaultOpen";
 import { layoutReceipt } from "./layoutReceipt";
 import { restore } from "./restore";
-import { clearUnsaved, readUnsaved } from "./unsaved";
+import { clearLayoutDraft, clearUnsaved, readLayoutDraft, readUnsaved } from "./unsaved";
 import { DEFAULT_UI_PREFS } from "./uiState";
 
 export const OFFLINE_MESSAGE = "서버에 연결하지 못해 기본 화면으로 열었습니다. 바꾼 것은 저장하지 않습니다";
@@ -60,27 +60,46 @@ export async function boot() {
       layout: (id) => withReadRetry((s) => fetchLayout(id, s), controller.signal),
       watchlists: () => withReadRetry((s) => fetchWatchlists(s), controller.signal),
       unsaved: readUnsaved,
+      layoutDraft: readLayoutDraft,
     });
     if (suspended || controller.signal.aborted) return;
-    useLayoutStore.getState().load(restored.layout);
+    useLayoutStore.getState().load(restored.layout, {
+      savedLayout: restored.savedLayout,
+      dirty: restored.layoutDirty,
+      hasDraft: restored.layoutHasDraft,
+    });
     useSelectionStore.setState({ activeCell: chartWindows(restored.layout)[0]!.id, hoveredCell: null });
     useUiStore.getState().load(restored.ui.prefs, restored.ui.extra);
     useWatchlistStore.getState().load(restored.watchlists);
     for (const notice of restored.watchlistNotices) {
       toast(`${notice.listName}의 메모가 ${MAX_WATCH_GROUPS}개라 미분류 ${notice.count}종목을 ${notice.groupName === "" ? "목록" : `'${notice.groupName}'`} 끝에 넣었습니다`);
     }
-    for (const target of SAVE_TARGETS) clearUnsaved(target, restored.serverRevisions[target], target === "layout" ? layoutPath(restored.layout.id) : undefined);
-    const autosave = startAutosave({ put: (path, json, o) => sendJson("PUT", path, json, o), toast, revisions: restored.revisions, serverCharts: restored.serverCharts, receipt: layoutReceipt, otherLayoutWindows: (excludeLayoutId) => fetchOtherLayoutWindows(excludeLayoutId) });
+    clearUnsaved("ui", restored.serverRevisions.ui);
+    clearUnsaved("watchlist", restored.serverRevisions.watchlist);
+    if (restored.discardedLayoutDraft) clearLayoutDraft(restored.layout.id);
+    const autosave = startAutosave({
+      put: (path, json, o) => sendJson("PUT", path, json, o),
+      getLayout: (id) => withReadRetry((s) => fetchLayout(id, s)),
+      toast,
+      revisions: restored.revisions,
+      layoutMeta: {
+        baseRevision: restored.baseRevision,
+        serverRevision: restored.serverRevisions.layout,
+        savedAt: restored.savedAt,
+        serverCharts: restored.serverCharts,
+      },
+      receipt: layoutReceipt,
+      otherLayoutWindows: (excludeLayoutId) => fetchOtherLayoutWindows(excludeLayoutId),
+    });
     running = autosave;
     followLastMinute();
-    // 탭을 닫거나 새로고침할 때도 hidden이 온다. 미저장 본문은 편집마다 이미 남겨 두었으므로 여기서는 보내 보기만 한다.
     if (visibilityListener !== null) document.removeEventListener("visibilitychange", visibilityListener);
     visibilityListener = () => {
       if (document.visibilityState === "hidden") running?.flush();
     };
     document.addEventListener("visibilitychange", visibilityListener);
     setPhase({ kind: "ready" });
-    if (restored.layoutDirty) autosave.savers.layout.changed();
+    if (restored.bootstrapLayout) void autosave.savers.layout.save({ force: true, allowClean: true });
     if (restored.uiDirty) autosave.savers.ui.changed();
     if (restored.watchlistDirty) autosave.savers.watchlist.changed();
   } catch (e) {

@@ -1,8 +1,17 @@
+import { layoutPath } from "../api/userData";
 import type { SaveTarget } from "../stores/persist";
 import type { Unsaved } from "./saver";
 
-// 서버가 받았다고 확인하지 않은 최신 본문(R2). 시세가 아닌 화면 설정이라 ADR 0003과 부딪히지 않는다(테마 사본도 여기 둔다).
+export interface LayoutDraft {
+  readonly layoutId: string;
+  readonly baseRevision: number;
+  readonly body: string;
+  readonly dirty: boolean;
+  readonly updatedAt: number;
+}
+
 const key = (target: SaveTarget) => `vv.unsaved.${target}`;
+const layoutDraftKey = (layoutId: string) => `vv.layout.draft.${layoutId}`;
 
 function isUnsaved(x: unknown): x is Unsaved {
   if (typeof x !== "object" || x === null) return false;
@@ -10,7 +19,21 @@ function isUnsaved(x: unknown): x is Unsaved {
   return typeof u.path === "string" && typeof u.body === "string" && typeof u.revision === "number" && Number.isSafeInteger(u.revision);
 }
 
-/** 저장소를 못 쓰거나(사생활 모드, 용량) 모양이 틀리면 없는 것으로 본다. 그때는 탭이 살아 있는 동안의 저장만 지킨다. */
+function isLayoutDraft(x: unknown): x is LayoutDraft {
+  if (typeof x !== "object" || x === null) return false;
+  const d = x as Record<string, unknown>;
+  return (
+    typeof d.layoutId === "string" &&
+    d.layoutId.length > 0 &&
+    typeof d.baseRevision === "number" &&
+    Number.isSafeInteger(d.baseRevision) &&
+    typeof d.body === "string" &&
+    typeof d.dirty === "boolean" &&
+    typeof d.updatedAt === "number" &&
+    Number.isFinite(d.updatedAt)
+  );
+}
+
 export function readUnsaved(target: SaveTarget): Unsaved | null {
   try {
     const raw = localStorage.getItem(key(target));
@@ -38,13 +61,62 @@ export function clearUnsaved(target: SaveTarget, upTo: number, path?: string) {
   }
 }
 
-export function unsavedValue(u: Unsaved): Record<string, unknown> | null {
+function parseBodyWithoutRevision(body: string): Record<string, unknown> | null {
   try {
-    const v: unknown = JSON.parse(u.body);
+    const v: unknown = JSON.parse(body);
     if (typeof v !== "object" || v === null || Array.isArray(v)) return null;
     const { revision: _, ...rest } = v as Record<string, unknown>;
     return rest;
   } catch {
     return null;
   }
+}
+
+export function unsavedValue(u: Unsaved): Record<string, unknown> | null {
+  return parseBodyWithoutRevision(u.body);
+}
+
+export function readLayoutDraft(layoutId: string): LayoutDraft | null {
+  try {
+    const raw = localStorage.getItem(layoutDraftKey(layoutId));
+    if (raw === null) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return isLayoutDraft(parsed) && parsed.layoutId === layoutId ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function writeLayoutDraft(draft: LayoutDraft): void {
+  try {
+    localStorage.setItem(layoutDraftKey(draft.layoutId), JSON.stringify(draft));
+  } catch {
+  }
+}
+
+export function clearLayoutDraft(layoutId: string): void {
+  try {
+    localStorage.removeItem(layoutDraftKey(layoutId));
+  } catch {
+  }
+  clearUnsaved("layout", Number.MAX_SAFE_INTEGER, layoutPath(layoutId));
+}
+
+export function layoutDraftValue(draft: LayoutDraft): Record<string, unknown> | null {
+  return parseBodyWithoutRevision(draft.body);
+}
+
+export function readLegacyLayoutUnsaved(
+  layoutId: string,
+  serverRevision: number,
+  legacy: Unsaved | null = readUnsaved("layout"),
+): LayoutDraft | null {
+  if (legacy === null || legacy.path !== layoutPath(layoutId) || legacy.revision <= serverRevision) return null;
+  return {
+    layoutId,
+    baseRevision: serverRevision,
+    body: legacy.body,
+    dirty: true,
+    updatedAt: legacy.revision,
+  };
 }

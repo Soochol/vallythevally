@@ -1701,3 +1701,61 @@ test("저장 칸이 없는 주기로 바꾸면 그 주기의 코드 기본값으
   expect(extractPeriodSettings(firstChart().chartSettings)).toEqual(CODE_DEFAULT_PERIOD_SETTINGS.D);
   expect(firstChart()).not.toHaveProperty("settingsByPeriod");
 });
+
+test("종목·봉 주기·탭 포커스는 조용한 편집(hasDraft만 켜짐)이고 배치·연동·차트 설정은 변경됨(dirty)을 켠다", () => {
+  const id = firstChart().id;
+  state().load(structuredClone(DEFAULT_LAYOUT));
+  expect(state().dirty).toBe(false);
+  expect(state().hasDraft).toBe(false);
+
+  state().setSymbol(id, SK);
+  expect(state().dirty).toBe(false);
+  expect(state().hasDraft).toBe(true);
+
+  state().setPeriod(id, "W");
+  expect(state().dirty).toBe(false);
+  expect(state().hasDraft).toBe(true);
+
+  state().selectTab(windowId("screener"));
+  expect(state().dirty).toBe(false);
+  expect(state().hasDraft).toBe(true);
+
+  state().setStyle(id, "line");
+  expect(state().dirty).toBe(true);
+  expect(state().hasDraft).toBe(true);
+
+  state().setPeriod(id, "M");
+  expect(state().dirty).toBe(true);
+});
+
+test("revert는 savedLayout으로 되돌리고 dirty·hasDraft·steps를 비운다", () => {
+  const id = firstChart().id;
+  state().load(structuredClone(DEFAULT_LAYOUT));
+  const savedBefore = state().savedLayout;
+  state().setLink(id, "b", id);
+  state().openWindow("trades");
+  expect(state().dirty).toBe(true);
+  expect(state().layout.windows.some((w) => w.kind === "trades")).toBe(true);
+
+  const restored = state().revert();
+  expect(restored).toBe(savedBefore);
+  expect(state().layout).toBe(savedBefore);
+  expect(state().dirty).toBe(false);
+  expect(state().hasDraft).toBe(false);
+  expect(state().steps).toEqual([]);
+  expect(state().redos).toEqual([]);
+});
+
+test("applyServerRename은 layout과 savedLayout의 이름만 바꾸고 dirty와 초안을 유지한다", () => {
+  const id = firstChart().id;
+  state().load(structuredClone(DEFAULT_LAYOUT));
+  state().setStyle(id, "line");
+  const revisionBefore = state().revision;
+  state().applyServerRename("새 이름");
+  expect(state().layout.name).toBe("새 이름");
+  expect(state().savedLayout.name).toBe("새 이름");
+  expect(state().dirty).toBe(true);
+  expect(state().hasDraft).toBe(true);
+  expect(state().revision).toBe(revisionBefore);
+  expect(firstChart().chartSettings.style).toBe("line");
+});

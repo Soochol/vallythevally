@@ -7,9 +7,10 @@ import { DEFAULT_LAYOUT, DEFAULT_LAYOUT_ID, useLayoutStore } from "../../stores/
 import { usePersistStore } from "../../stores/persist";
 import { useUiStore } from "../../stores/ui";
 import { setPlacementMode } from "../workspace/canvasCommands";
+import { formatKstClock } from "../../lib/time";
 import { useLayoutsStore } from "./controller";
 import { LayoutPreview, previewBoxes } from "./LayoutPreview";
-import { useLayoutMenuPresentation } from "./presentation";
+import { layoutMenu, useLayoutMenuPresentation } from "./presentation";
 import { WorkspaceMenu } from "./WorkspaceMenu";
 
 const SAMPLE_LAYOUTS = [{ id: DEFAULT_LAYOUT_ID, name: "기본", updatedAt: 1_762_650_000 }];
@@ -117,13 +118,13 @@ test("새 레이아웃 만들기 묶음에 기본 틀만 보이고 호버 시 �
   expect(screen.queryByRole("menu", { name: "레이아웃" })).toBeNull();
 });
 
-test("레이아웃 메뉴 머리와 지금 레이아웃 칸, 고정 새 레이아웃 줄을 규격대로 그린다", async () => {
+test("레이아웃 메뉴 머리와 지금 레이아웃 칸, 저장 막대, 고정 새 레이아웃 줄을 규격대로 그린다", async () => {
   render(<WorkspaceMenu />);
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const menu = await screen.findByRole("menu", { name: "레이아웃" });
 
   expect(menu.querySelector(".pop-frame-head")?.textContent).toContain("레이아웃");
-  expect(menu.querySelector(".pop-frame-head")?.textContent).toContain("자동 저장됨");
+  expect(menu.querySelector(".pop-frame-head")?.textContent).toContain(`저장됨 · ${formatKstClock(SAMPLE_LAYOUTS[0]!.updatedAt)}`);
 
   const currentSection = menu.querySelector(".ws-cur");
   expect(currentSection?.textContent).toContain("지금 레이아웃");
@@ -131,11 +132,15 @@ test("레이아웃 메뉴 머리와 지금 레이아웃 칸, 고정 새 레이�
   expect(currentSection?.querySelector(".ws-cur-name")?.textContent).toBe("기본");
 
   const renameBtn = within(menu).getByRole("menuitem", { name: "이름 바꾸기" });
-  const saveAsBtn = within(menu).getByRole("menuitem", { name: "새 이름으로 저장" });
+  const saveAsBtn = within(menu).getByRole("menuitem", { name: "다른 이름으로 저장" });
   const deleteBtn = within(menu).getByRole("menuitem", { name: "지우기" });
+  const revertBtn = within(menu).getByRole("menuitem", { name: "되돌리기" }) as HTMLButtonElement;
+  const saveBtn = within(menu).getByRole("menuitem", { name: "저장" }) as HTMLButtonElement;
   expect(renameBtn.textContent).toContain("이름 바꾸기");
-  expect(saveAsBtn.textContent).toContain("복제");
+  expect(saveAsBtn.textContent).toContain("다른 이름으로 저장");
   expect(deleteBtn.textContent).toContain("지우기");
+  expect(revertBtn.disabled).toBe(true);
+  expect(saveBtn.disabled).toBe(true);
 
   expect(menu.textContent).toContain("다른 레이아웃으로 바꾸기");
   const listGroup = within(menu).getByRole("group", { name: "레이아웃 목록" });
@@ -149,7 +154,7 @@ test("레이아웃 메뉴 머리와 지금 레이아웃 칸, 고정 새 레이�
   expect(presetGroup?.textContent).toContain("기본 틀 · 창 3");
 
   fireEvent.click(saveAsBtn);
-  expect(menu.querySelector(".ws-namer-label")?.textContent).toBe("복제 — 새 이름으로 저장");
+  expect(menu.querySelector(".ws-namer-label")?.textContent).toBe("다른 이름으로 저장");
 });
 
 test("미리보기 네모는 캔버스·도킹 묶음(+N)·떠 있는 창의 이름표를 싣고 불러오는 동안 빈 틀을 보인다", () => {
@@ -305,14 +310,38 @@ test("레이아웃 1~9는 Kbd로 표시하고 10번째부터는 빈 자리를 �
   expect(scrollSpy).toHaveBeenCalledWith({ block: "nearest" });
 });
 
-test("위 막대 레이아웃 단추의 점은 저장 중·저장 실패일 때만 붙고 평소에는 없다", () => {
+test("위 막대 레이아웃 단추는 변경됨·저장 실패 칩과 저장 중 점을 상태에 맞게 보이고 메뉴 안 Ctrl+S로 저장을 부른다", async () => {
   render(<WorkspaceMenu />);
   const pill = screen.getByRole("button", { name: "레이아웃: 기본" });
+  expect(pill.querySelector(".ws-dirty-chip")).toBeNull();
   expect(pill.querySelector(".ws-dot")).toBeNull();
-  act(() => usePersistStore.setState((s) => ({ saves: { ...s.saves, layout: { kind: "saving" } } })));
-  expect(pill.querySelector(".ws-dot")?.getAttribute("title")).toBe("저장 중");
-  act(() => usePersistStore.setState((s) => ({ saves: { ...s.saves, layout: { kind: "failed", reason: "too_large" } } })));
-  expect(pill.querySelector(".ws-dot")?.getAttribute("title")).toBe("저장 실패");
+
+  act(() => useLayoutStore.getState().setStyle(windowId("cell-0"), "line"));
+  expect(pill.querySelector(".ws-dirty-chip")?.textContent).toContain("변경됨");
+  expect(pill.getAttribute("data-layout-dirty")).toBe("true");
+
+  fireEvent.click(pill);
+  const menu = await screen.findByRole("menu", { name: "레이아웃" });
+  expect(menu.querySelector(".pop-frame-head")?.textContent).toContain("변경됨");
+  expect((within(menu).getByRole("menuitem", { name: "저장" }) as HTMLButtonElement).disabled).toBe(false);
+  expect((within(menu).getByRole("menuitem", { name: "되돌리기" }) as HTMLButtonElement).disabled).toBe(false);
+
+  const saveSpy = vi.spyOn(layoutMenu, "save").mockResolvedValue(undefined);
+  fireEvent.keyDown(menu, { key: "s", code: "KeyS", ctrlKey: true });
+  expect(saveSpy).toHaveBeenCalledOnce();
+  saveSpy.mockRestore();
+
+  act(() => usePersistStore.setState((s) => ({ saves: { ...s.saves, layout: { kind: "failed", reason: "error", message: "실패" } } })));
+  expect(pill.querySelector(".ws-dirty-chip")?.textContent).toContain("저장 실패");
+  expect(within(menu).getByRole("menuitem", { name: "다시 저장" })).toBeDefined();
+
+  act(() => {
+    useLayoutStore.getState().markSaved();
+    usePersistStore.setState((s) => ({ saves: { ...s.saves, layout: { kind: "saving" } } }));
+  });
+  expect(pill.querySelector(".ws-dirty-chip")).toBeNull();
+  expect(pill.querySelector(".ws-dot")?.getAttribute("title")).toBe("저장 중…");
+
   act(() => usePersistStore.setState((s) => ({ saves: { ...s.saves, layout: { kind: "idle" } } })));
   expect(pill.querySelector(".ws-dot")).toBeNull();
 });

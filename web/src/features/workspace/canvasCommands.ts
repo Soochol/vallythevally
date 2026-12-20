@@ -22,7 +22,7 @@ export function setPlacementMode(mode: LayoutMode) {
   if (useUiStore.getState().prefs.placementMode === mode) return;
   const room = workspacePlacementRoom();
   const state = useLayoutStore.getState();
-  if (room) state.settlePlacement(placementForMode(state.layout.placement, windowRefs(state.layout.windows), mode, room));
+  if (room) state.settlePlacement(placementForMode(state.layout.placement, windowRefs(state.layout.windows), mode, room), { dirty: false });
   useUiStore.getState().setPlacementMode(mode);
 }
 

@@ -25,6 +25,7 @@ export interface LayoutSend {
 export interface ReceiptSession {
   send(revision: number, charts: ReadonlySet<string>): LayoutSend;
   state(state: SaveState): void;
+  reconcile(): void;
   end(): void;
 }
 
@@ -115,6 +116,11 @@ export function createLayoutReceipt(): LayoutReceiptRecorder {
           own.failed = failed;
           if (state.kind === "saved") notify("saved");
           else if (changed) notify("changed");
+        },
+        reconcile() {
+          if (!live()) return;
+          own.failed = false;
+          notify("saved");
         },
         end() {
           if (!live()) return;

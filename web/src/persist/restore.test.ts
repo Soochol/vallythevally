@@ -262,7 +262,7 @@ test("차트가 아닌 창과 배치를 순서·연동 색 그대로 열고, 마
   expect(r.layoutDirty).toBe(false);
 });
 
-test("같은 연동 색인데 종목이 다른 차트 창은 창 목록에서 앞선 창의 종목으로 맞춰 열고 저장한다", async () => {
+test("같은 연동 색인데 종목이 다른 차트 창은 창 목록에서 앞선 창의 종목으로 맞춰 연다", async () => {
   const windows: LayoutWindow[] = [
     cell({ id: "cell-0", link: "b", symbol: "IDX:001", venue: null }),
     cell({ id: "cell-1", link: "a", symbol: "005930", venue: "krx", period: "W" }),
@@ -281,7 +281,7 @@ test("같은 연동 색인데 종목이 다른 차트 창은 창 목록에서 �
     ["cell-4", "005935", "D"],
     ["cell-5", "005930", "D"],
   ]);
-  expect(r.layoutDirty).toBe(true);
+  expect(r.layoutDirty).toBe(false);
 });
 
 test("배치는 읽어 둔 모양으로 연다", async () => {
@@ -341,10 +341,11 @@ test.each([
   expect(r.ui.prefs.lastLayoutId).toBe("L2");
 });
 
-test("레이아웃이 하나도 없으면 기본 레이아웃을 만들어 저장한다", async () => {
+test("레이아웃이 하나도 없으면 기본 레이아웃을 초기 생성 대상으로 연다", async () => {
   const r = await restore(sources({ layouts: [] }));
   expect(r.layout).toEqual(DEFAULT_LAYOUT);
-  expect(r.layoutDirty).toBe(true);
+  expect(r.bootstrapLayout).toBe(true);
+  expect(r.layoutDirty).toBe(false);
 });
 
 test("사용자 자료를 읽지 못하면 던진다", async () => {
@@ -644,7 +645,7 @@ function stubLocalStorage(initial: Record<string, string>): Map<string, string> 
   return store;
 }
 
-test("F1: 설정이 없는 tape_matrix 창은 옛 localStorage 값으로 복원하고 레이아웃을 저장 대상으로 접되 옛 키는 남긴다", async () => {
+test("F1: 설정이 없는 tape_matrix 창은 옛 localStorage 값으로 복원하고 옛 키는 남긴다", async () => {
   const store = stubLocalStorage({ "vally:tape-matrix:tm1": JSON.stringify({ cols: "3", symbols: ["000660", "005930", "000660"] }) });
   const stored = { ...layout("L1", cell({})), windows: [cell({}), { id: "tm1", link: null, kind: "tape_matrix" } as LayoutWindow, ...SIDE_WINDOWS] };
   const r = await restore(sources({ layouts: [stored] }));
@@ -654,7 +655,7 @@ test("F1: 설정이 없는 tape_matrix 창은 옛 localStorage 값으로 복원�
     kind: "tape_matrix",
     grid: { cols: 3, rows: 1, cells: [{ symbol: "000660" }, { symbol: "005930" }, { symbol: "000660" }] },
   });
-  expect(r.layoutDirty).toBe(true);
+  expect(r.layoutDirty).toBe(false);
   expect(store.has("vally:tape-matrix:tm1")).toBe(true);
   vi.unstubAllGlobals();
 });
@@ -716,7 +717,7 @@ test("version이 없는 단일 목록은 한 번만 칸별 목록으로 옮기�
   };
   const first = await restore({ ...sources({ layouts: [stored] }), watchlists: async () => ({ lists: single, revision: 30 }) });
   expect(first.watchlists.map((l) => [l.id, l.name])).toEqual([["W1", "반도체"], ["W1:cell-1", "단타"]]);
-  expect([first.watchlistDirty, first.layoutDirty]).toEqual([true, true]);
+  expect([first.watchlistDirty, first.layoutDirty]).toEqual([true, false]);
   expect(first.layout.windows[1]).toEqual({ id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, rows: 1, slots: ["W1", "W1:cell-1"] } });
 
   const savedLayout: Layout = { ...stored, windows: first.layout.windows.map(toWireWindow) };
@@ -732,7 +733,7 @@ test("version이 없는 단일 목록은 한 번만 칸별 목록으로 옮기�
     windows: [cell({}), { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, rows: 1, cells: [["g2"], ["g1"]] } }],
   };
   const later = await restoreLayout(otherLayout, { unsaved: () => null }, first.watchlists);
-  expect(later.dirty).toBe(true);
+  expect(later.dirty).toBe(false);
   expect(later.layout.windows[1]).toEqual({ id: "watchlist", link: null, kind: "watchlist", grid: { cols: 2, rows: 1, slots: ["W1:cell-1", "W1"] } });
 });
 
@@ -745,9 +746,40 @@ test("여러 목록은 합치지 않고 유지하며 옛 list 창은 해당 목�
   const stored: Layout = { ...layout("L1", cell({})), windows };
   const first = await restore({ ...sources({ layouts: [stored] }), watchlists: async () => ({ lists, revision: 30 }) });
   expect(first.watchlists).toHaveLength(2);
-  expect([first.watchlistDirty, first.layoutDirty]).toEqual([true, true]);
+  expect([first.watchlistDirty, first.layoutDirty]).toEqual([true, false]);
   expect(first.layout.windows.slice(1)).toEqual([
     { id: "watchlist", link: null, kind: "watchlist", grid: { cols: 1, rows: 1, slots: ["W2"] } },
     { id: "watchlist-2", link: null, kind: "watchlist" },
   ]);
+});
+
+test("레이아웃별 초안은 dirty/조용한 초안을 구분해 복원하고 서버 판이 더 새로운 조용한 초안은 버린다", async () => {
+  const stored = layout("L1", cell({ symbol: "005930", period: "D" }));
+  const draftBody = JSON.stringify({ ...stored, windows: [cell({ symbol: "000660", period: "W" }), ...SIDE_WINDOWS] });
+
+  const quietCurrent = await restore({
+    ...sources({ layouts: [stored] }),
+    layoutDraft: () => ({ layoutId: "L1", baseRevision: 10, body: draftBody, dirty: false, updatedAt: 100 }),
+  });
+  expect(chartWindows(quietCurrent.layout)[0]).toMatchObject({ symbol: "000660", period: "W" });
+  expect(chartWindows(quietCurrent.savedLayout)[0]).toMatchObject({ symbol: "005930", period: "D" });
+  expect([quietCurrent.layoutDirty, quietCurrent.layoutHasDraft, quietCurrent.discardedLayoutDraft]).toEqual([false, true, false]);
+  expect(quietCurrent.baseRevision).toBe(10);
+
+  const staleQuiet = await restore({
+    ...sources({ layouts: [{ ...stored, revision: 20 }] }),
+    layoutDraft: () => ({ layoutId: "L1", baseRevision: 10, body: draftBody, dirty: false, updatedAt: 100 }),
+  });
+  expect(chartWindows(staleQuiet.layout)[0]).toMatchObject({ symbol: "005930", period: "D" });
+  expect([staleQuiet.layoutDirty, staleQuiet.layoutHasDraft, staleQuiet.discardedLayoutDraft]).toEqual([false, false, true]);
+  expect(staleQuiet.baseRevision).toBe(20);
+
+  const dirtyOlderBase = await restore({
+    ...sources({ layouts: [{ ...stored, revision: 20 }] }),
+    layoutDraft: () => ({ layoutId: "L1", baseRevision: 10, body: draftBody, dirty: true, updatedAt: 100 }),
+  });
+  expect(chartWindows(dirtyOlderBase.layout)[0]).toMatchObject({ symbol: "000660", period: "W" });
+  expect(chartWindows(dirtyOlderBase.savedLayout)[0]).toMatchObject({ symbol: "005930", period: "D" });
+  expect([dirtyOlderBase.layoutDirty, dirtyOlderBase.layoutHasDraft, dirtyOlderBase.discardedLayoutDraft]).toEqual([true, true, false]);
+  expect(dirtyOlderBase.baseRevision).toBe(10);
 });

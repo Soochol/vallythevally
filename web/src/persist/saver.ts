@@ -23,7 +23,6 @@ export interface SaverOptions<T extends object> {
   shrink?(): boolean;
   path(): string;
   revision: number;
-  acceptStaleRevision?: boolean;
   send(path: string, json: string, opts: { keepalive: boolean }): Promise<unknown>;
   unsaved?: { write(u: Unsaved): void; clear(upTo: number): void };
   onState(state: SaveState): void;
@@ -134,7 +133,7 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
     activeSends.delete(entry);
     if (activeSends.size === 0) { settled.forEach((resolve) => resolve()); settled.clear(); }
     if (stopped) return;
-    const done = error === null || (o.acceptStaleRevision !== false && error instanceof ApiRequestError && error.code === "stale_revision");
+    const done = error === null || (error instanceof ApiRequestError && error.code === "stale_revision");
     const tooLarge = error instanceof ApiRequestError && error.code === "payload_too_large";
     if (done || tooLarge) o.unsaved?.clear(req.revision);
     if (done) savedEdits = Math.max(savedEdits, upTo);

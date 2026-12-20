@@ -9,12 +9,12 @@ import { fetchLayout, fetchLayouts, layoutPath } from "../../api/userData";
 import { tidyCanvas } from "../workspace/canvasCommands";
 import { defaultDock } from "../../layout/dock/fit";
 import { layoutFromPreset, presetById, type LayoutPresetId } from "../../layout/presets";
-import { layoutAutosave } from "../../persist/autosave";
+import { layoutAutosave, type LayoutSaveResult } from "../../persist/autosave";
 import { clearBrokerBoardScopes, writeBrokerBoardScopes } from "../../persist/brokerBoardScopes";
 import { clearGroupSymbols, writeGroupSymbols } from "../../persist/groupSymbols";
 import { restoreLayout, type RestoredLayout } from "../../persist/restore";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { clearUnsaved, readUnsaved } from "../../persist/unsaved";
+import { clearLayoutDraft, readLayoutDraft, readUnsaved } from "../../persist/unsaved";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { clearActiveWindow } from "../../stores/activeWindow";
 import { useLayoutStore, chartWindows, windowRefs } from "../../stores/layout";
@@ -61,11 +61,19 @@ function install(next: RestoredLayout) {
   useSelectionStore.setState({ activeCell: chartWindows(next.layout)[0]!.id, hoveredCell: null, dialog: null, chartPop: null, toast: null });
   useDrawingSession.getState().clearCells();
   useIndicatorPreview.setState({ current: null });
-  useLayoutStore.getState().load(next.layout);
-  autosave.replaceLayout(next.layout, next.revision, next.serverCharts);
-  clearUnsaved("layout", next.serverRevision, layoutPath(next.layout.id));
+  useLayoutStore.getState().load(next.layout, {
+    savedLayout: next.savedLayout,
+    dirty: next.dirty,
+    hasDraft: next.hasDraft,
+  });
+  autosave.replaceLayout(next.layout, {
+    baseRevision: next.baseRevision,
+    serverRevision: next.serverRevision,
+    savedAt: next.savedAt,
+    serverCharts: next.serverCharts,
+  });
+  if (next.discardedDraft) clearLayoutDraft(next.layout.id);
   useUiStore.getState().setLastLayoutId(next.layout.id);
-  if (next.dirty) autosave.savers.layout.changed();
   usePersistStore.getState().setPhase({ kind: "ready" });
 }
 
@@ -74,13 +82,13 @@ export interface LayoutCommandsDeps {
   get: typeof fetchLayout;
   put(layout: LayoutInput): Promise<Layout>;
   delete(id: string): Promise<void>;
-  restore(stored: Layout): Promise<RestoredLayout>;
+  restore(stored: Layout, options?: { ignoreDraft?: boolean }): Promise<RestoredLayout>;
   install(next: RestoredLayout): void;
   uuid(): string;
 }
 
 export function createLayoutCommands(deps: LayoutCommandsDeps) {
-  let pendingDelete: { id: string; next: RestoredLayout; resume(): void } | null = null;
+  let pendingDelete: { id: string; next: RestoredLayout } | null = null;
   const refresh = async () => {
     const layouts = await deps.list();
     useLayoutsStore.setState({ layouts });
@@ -92,7 +100,7 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
   };
   const finishDeletion = async (pending: NonNullable<typeof pendingDelete>) => {
     pendingDelete = null;
-    clearUnsaved("layout", Number.MAX_SAFE_INTEGER, layoutPath(pending.id));
+    clearLayoutDraft(pending.id);
     clearGroupSymbols(pending.id);
     clearBrokerBoardScopes(pending.id);
     clearSimilarMirror(pending.id);
@@ -111,19 +119,22 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
       throw new Error(`레이아웃 지우기 결과를 확인하지 못했습니다. 연결을 확인한 뒤 다시 시도하세요. ${error instanceof Error ? error.message : String(error)}`);
     }
     pendingDelete = null;
-    pending.resume();
     return false;
   };
-  const run = async (work: () => Promise<void>) => {
-    if (useLayoutsStore.getState().phase !== "ready" || usePersistStore.getState().phase.kind !== "ready") return;
+  async function run(work: () => Promise<void>): Promise<void>;
+  async function run<T>(work: () => Promise<T>, fallback: T): Promise<T>;
+  async function run<T>(work: () => Promise<T>, fallback?: T): Promise<T | undefined> {
+    if (useLayoutsStore.getState().phase !== "ready" || usePersistStore.getState().phase.kind !== "ready") {
+      return fallback;
+    }
     useLayoutsStore.setState({ phase: "busy" });
     try {
-      if (pendingDelete && await reconcileDeletion()) return;
-      await work();
+      if (pendingDelete && await reconcileDeletion()) return fallback;
+      return await work();
     } finally {
       useLayoutsStore.setState({ phase: "ready" });
     }
-  };
+  }
   const name = (input: string, ownId?: string) => {
     const problem = layoutNameProblem(input, useLayoutsStore.getState().layouts, ownId);
     if (problem) throw new Error(problem);
@@ -131,23 +142,56 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
   };
   return {
     refresh: () => run(async () => { await refresh(); }),
-    open: (id: string) => run(async () => {
+    save: (options?: { force?: boolean }): Promise<LayoutSaveResult> =>
+      run<LayoutSaveResult>(async () => {
+        const result = await layoutAutosave().savers.layout.save(options);
+        if (result.kind === "saved") {
+          const updatedAt = result.layout.updatedAt > 0 ? result.layout.updatedAt : Math.floor(Date.now() / 1000);
+          useLayoutsStore.setState((s) => ({
+            layouts: s.layouts.map((entry) =>
+              entry.id === result.layout.id ? { ...entry, name: result.layout.name, updatedAt } : entry,
+            ),
+          }));
+          useSelectionStore.getState().showToast(`“${result.layout.name}” 저장함`);
+        }
+        return result;
+      }, { kind: "noop" }),
+    revert: () => {
+      if (useLayoutsStore.getState().phase !== "ready" || usePersistStore.getState().phase.kind !== "ready") return;
+      const store = useLayoutStore.getState();
+      if (!store.dirty && !store.hasDraft) return;
+      const saved = store.revert();
+      layoutAutosave().savers.layout.discardDraft(saved);
+      const charts = chartWindows(saved);
+      const activeCell = useSelectionStore.getState().activeCell;
+      if (!charts.some((w) => w.id === activeCell)) {
+        useSelectionStore.setState({ activeCell: charts[0]!.id, hoveredCell: null });
+      }
+      useSelectionStore.getState().showToast("마지막 저장 판으로 되돌렸습니다");
+    },
+    loadServerVersion: (server: Layout) => run(async () => {
+      const currentSaved = useLayoutStore.getState().savedLayout;
+      clearLayoutDraft(server.id);
+      layoutAutosave().savers.layout.discardDraft(currentSaved);
+      const next = await deps.restore(server, { ignoreDraft: true });
+      deps.install(next);
+      await afterMutation();
+    }),
+    open: (id: string, options?: { discardDraft?: boolean }) => run(async () => {
       if (useLayoutStore.getState().layout.id === id) return;
-      const saver = layoutAutosave().savers.layout;
-      await saver.save();
       const next = await deps.restore(await deps.get(id));
-      await saver.saveAndSuspend();
+      if (options?.discardDraft) {
+        layoutAutosave().savers.layout.discardDraft(useLayoutStore.getState().savedLayout);
+      }
       deps.install(next);
     }),
     saveAs: (input: string) => run(async () => {
       const nextName = name(input);
-      const saver = layoutAutosave().savers.layout;
-      await saver.save();
-      const { layout: snapshot, groupSymbols: snapshotGroupSymbols } = useLayoutStore.getState();
+      const { layout: snapshot, savedLayout: originalSaved, groupSymbols: snapshotGroupSymbols } = useLayoutStore.getState();
       const saved = await deps.put({ ...snapshot, windows: snapshot.windows.map(toWireWindow), id: deps.uuid(), name: nextName, revision: Date.now() });
       try {
-        const next = await deps.restore(saved);
-        await saver.saveAndSuspend();
+        const next = await deps.restore(saved, { ignoreDraft: true });
+        layoutAutosave().savers.layout.discardDraft(originalSaved);
         writeGroupSymbols(next.layout, snapshotGroupSymbols);
         writeBrokerBoardScopes({ ...snapshot, id: next.layout.id });
         deps.install(next);
@@ -155,28 +199,32 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
     }),
     createFromPreset: (presetId: LayoutPresetId) => run(async () => {
       const preset = presetById(presetId);
-      const saver = layoutAutosave().savers.layout;
-      await saver.save();
       const nextName = nextPresetLayoutName(preset.name, await refresh());
       const draft = layoutFromPreset(preset, deps.uuid(), nextName, useUiStore.getState().prefs.chartPeriodTemplates);
       const saved = await deps.put({ ...draft, windows: draft.windows.map(toWireWindow), revision: Date.now() });
       try {
-        const next = await deps.restore(saved);
-        await saver.saveAndSuspend();
+        const next = await deps.restore(saved, { ignoreDraft: true });
         deps.install(next);
       } finally { await afterMutation(); }
     }),
     rename: (input: string) => run(async () => {
-      const nextName = name(input, useLayoutStore.getState().layout.id);
+      const { layout: snapshot } = useLayoutStore.getState();
+      const nextName = name(input, snapshot.id);
+      const latest = await deps.get(snapshot.id);
       const saver = layoutAutosave().savers.layout;
-      await saver.saveAndSuspend();
-      try {
-        const snapshot = useLayoutStore.getState().layout;
-        const latest = await deps.get(snapshot.id);
-        const saved = await deps.put({ ...snapshot, windows: snapshot.windows.map(toWireWindow), name: nextName, revision: Math.max(Date.now(), latest.revision + 1) });
-        saver.advanceRevision(saved.revision);
-        useLayoutStore.getState().rename(nextName);
-      } finally { saver.resume(); }
+      const serverWasAhead = latest.revision > saver.baseRevision();
+      const saved = await deps.put({
+        id: latest.id,
+        name: nextName,
+        sync: latest.sync,
+        windows: latest.windows,
+        placement: latest.placement,
+        revision: Math.max(Date.now(), latest.revision + 1),
+      });
+      saver.noteServerSaved(saved.revision, Date.now(), undefined, !serverWasAhead);
+      useLayoutStore.getState().applyServerRename(nextName);
+      const after = useLayoutStore.getState();
+      if (after.hasDraft) saver.recordDraft(after.layout, after.dirty);
       await afterMutation();
     }),
     delete: () => run(async () => {
@@ -184,11 +232,8 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
       const layouts = await refresh();
       const first = layouts.find((layout) => layout.id !== id);
       if (!first) throw new Error("레이아웃은 하나 이상 있어야 합니다");
-      const saver = layoutAutosave().savers.layout;
-      await saver.save();
       const next = await deps.restore(await deps.get(first.id));
-      await saver.saveAndSuspend();
-      const pending = { id, next, resume: () => saver.resume() };
+      const pending = { id, next };
       pendingDelete = pending;
       try { await deps.delete(id); }
       catch (error) {
@@ -211,6 +256,7 @@ export const layoutCommands = createLayoutCommands({
   get: (id) => withReadRetry((s) => fetchLayout(id, s)),
   put: (body) => putJson<Layout>(layoutPath(body.id), body),
   delete: (id) => deleteJson(layoutPath(id)),
-  restore: (stored) => restoreLayout(stored, { unsaved: readUnsaved }, useWatchlistStore.getState().lists),
-  install, uuid: () => crypto.randomUUID(),
+  restore: (stored, options) => restoreLayout(stored, { unsaved: readUnsaved, layoutDraft: readLayoutDraft }, useWatchlistStore.getState().lists, options),
+  install,
+  uuid: () => crypto.randomUUID(),
 });
