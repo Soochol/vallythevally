@@ -309,40 +309,36 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     let raf: number | null = null;
     let lastY = initialY;
     let moved = false;
-    let targetHit: { target: DropTarget; index: number | null } | null = null;
+    let targetHit: DropTarget | null = null;
 
     const updateTarget = () => {
       raf = null;
       const box = listScrollerRef.current;
       if (!box) return;
       const items = box.querySelectorAll<HTMLLIElement>("li[data-row]");
-      let hit: { target: DropTarget; index: number | null } | null = null;
+      let hit: DropTarget | null = null;
       for (const item of items) {
         const rect = item.getBoundingClientRect();
         if (lastY >= rect.top && lastY <= rect.bottom) {
           const code = item.dataset.code;
           const groupId = item.dataset.groupId;
-          const idx = Number(item.dataset.rowIndex);
           if (code && groupId) {
-            hit = {
-              target: { groupId, before: code },
-              index: Number.isFinite(idx) ? idx : null,
-            };
+            hit = { groupId, before: code };
           }
           break;
         }
       }
       targetHit = hit;
-      if (!hit || hit.target.before === null) {
+      if (!hit || hit.before === null) {
         setDropBeforeKey(null);
         return;
       }
       const currentList = listRef.current;
-      if (row.groupId !== hit.target.groupId && "refusal" in dropRow(currentList, row, hit.target, "move")) {
+      if (row.groupId !== hit.groupId && "refusal" in dropRow(currentList, row, hit, "move")) {
         setDropBeforeKey(null);
         return;
       }
-      setDropBeforeKey(rowKey({ code: hit.target.before, groupId: hit.target.groupId }));
+      setDropBeforeKey(rowKey({ code: hit.before, groupId: hit.groupId }));
     };
 
     const onMove = (event: PointerEvent) => {
@@ -373,11 +369,10 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       if (hadPendingFrame && event.type === "pointerup") updateTarget();
       if (event.type === "pointerup" && targetHit !== null) {
         const listId = listRef.current.id;
-        const { target, index: targetIndex } = targetHit;
-        if (row.groupId === target.groupId) {
-          if (targetIndex !== null) reorderWatchRow(listId, row, targetIndex);
+        if (row.groupId === targetHit.groupId) {
+          reorderWatchRow(listId, row, targetHit.before);
         } else {
-          dropWatchRow(listId, row, listId, target, "move", name);
+          dropWatchRow(listId, row, listId, targetHit, "move", name);
         }
       }
       setDragged(null);

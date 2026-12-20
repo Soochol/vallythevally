@@ -361,7 +361,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
         data-memo-drop-end={memoDrag.isOverEnd(cell) ? "" : undefined}
         className={`watch-cell-tail ${tailActive ? GROUP_DROP_ACTIVE : ""}`}
         onContextMenu={openFloorMenu(cell, list.id)}
-        {...drag.tailDropProps(cell, list, last.group.id, last.symbols.length)}
+        {...drag.tailDropProps(cell, list, last.group.id)}
       />
     );
   };
@@ -429,7 +429,7 @@ export function WatchBoard({ sender, lists, slots, cellLists, shape, fit, metric
                 data-symbol-drop-target={drag.isTailDropActive(cell) ? "cell-tail" : undefined}
                 className={`flex min-h-full flex-1 flex-col ${drag.isTailDropActive(cell) ? GROUP_DROP_ACTIVE : ""}`}
                 onContextMenu={openFloorMenu(cell, cellList.id)}
-                {...drag.tailDropProps(cell, cellList, cellList.groups[0]!.id, 0)}
+                {...drag.tailDropProps(cell, cellList, cellList.groups[0]!.id)}
               >
                 <WatchEmpty list={cellList} />
               </div>

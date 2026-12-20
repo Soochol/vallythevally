@@ -225,8 +225,8 @@ export function stepWatchRow(list: Watchlist, row: WatchRowRef, step: RowStep): 
   return moved.row;
 }
 
-export function reorderWatchRow(listId: string, row: WatchRowRef, index: number): void {
-  watchlists().move(listId, row, index);
+export function reorderWatchRow(listId: string, row: WatchRowRef, before: SymbolCode | null): void {
+  watchlists().moveBefore(listId, row, before);
 }
 
 export function dropWatchRow(fromListId: string, row: WatchRowRef, toListId: string, target: DropTarget, how: WatchRowDrop, name: string): boolean {
