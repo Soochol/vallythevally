@@ -118,6 +118,48 @@ test("관심종목 내부 드래그 순서 변경이 기존대로 동작한다",
   ).toEqual(["005935", "005930", "086520"]);
 });
 
+async function dragRowWithMouse(page: Page, source: Locator, target: Locator, whileHovering?: () => Promise<void>) {
+  await expect(source).toBeVisible();
+  await expect(target).toBeVisible();
+  const from = await source.boundingBox();
+  const to = await target.boundingBox();
+  expect(from).not.toBeNull();
+  expect(to).not.toBeNull();
+  if (from === null || to === null) return;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+  if (whileHovering) await whileHovering();
+  await page.mouse.up();
+}
+
+test("관심종목 같은 묶음에서 아래로 끌어 놓으면 선이 보인 행 바로 앞에 들어가고 바로 아래 행 위에서는 그대로다", async ({ scenario, page }) => {
+  await seedLayout(scenario);
+  const currentWatchlists = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({
+    revision: currentWatchlists.revision + 1,
+    lists: [{ id: "main", name: "기본", symbols: ["005930", "086520", "005935", "000660", "035420", "035720"] }],
+  });
+  await page.goto("/");
+  await expect(watchRow(page, "035720")).toBeVisible();
+
+  const rowOrder = () =>
+    watchPanel(page).locator("li[data-code]").evaluateAll((rows) => rows.map((el) => el.getAttribute("data-code")));
+
+  await dragRowWithMouse(page, watchRow(page, "005930"), watchRow(page, "000660"), async () => {
+    await expect(watchRow(page, "000660")).toHaveCSS("box-shadow", /inset/);
+  });
+  await expect.poll(rowOrder).toEqual(["086520", "005935", "005930", "000660", "035420", "035720"]);
+
+  await dragRowWithMouse(page, watchRow(page, "086520"), watchRow(page, "005935"), async () => {
+    await expect(watchRow(page, "005935")).toHaveCSS("box-shadow", /inset/);
+  });
+  await expect.poll(rowOrder).toEqual(["086520", "005935", "005930", "000660", "035420", "035720"]);
+
+  await dragRowWithMouse(page, watchRow(page, "086520"), watchPanel(page).locator("[data-watch-cell-tail]"));
+  await expect.poll(rowOrder).toEqual(["005935", "005930", "000660", "035420", "035720", "086520"]);
+});
+
 test("연동 끔 상태의 관심종목에서 종목 클릭 시 외부 차트는 바뀌지 않고 내부 행만 선택되며 드래그 앤 드롭으로만 전송된다", async ({ scenario, page }) => {
   await seedLayout(scenario);
   const current = scenario.documents.layout(DEFAULT_LAYOUT_ID);
