@@ -1,14 +1,18 @@
+import { useMemo } from "react";
 import { useNavigate } from "react-router";
+import { formatPrice } from "../../lib/format";
+import { isIndexCode } from "../../lib/symbol";
 import { DataAgeNote } from "../data-age/DataAgeNote";
+import { ExploreRankingCard } from "../phone-explore/ExploreRankingCard";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import {
   ConsensusDots,
   DirectionBar,
   EmptyState,
   MiniHeatmap,
+  type PhoneDirection,
   RateBadge,
   Sparkline,
-  type PhoneDirection,
 } from "../phone-ui";
 import {
   formatLevel,
@@ -21,6 +25,8 @@ import { useHomeData } from "./useHomeData";
 import "./phoneHome.css";
 
 const SECTOR_MAP_HEIGHT = 104;
+const HOME_RANKING_PREVIEW_LIMIT = 5;
+const NOOP = () => {};
 
 function RatePill({
   rate,
@@ -71,6 +77,7 @@ export default function PhoneHomeScreen({
   scrollRef,
   onOpenStock,
   onOpenScreen,
+  onOpenFlow,
 }: PhoneScreenProps) {
   const navigate = useNavigate();
   const data = useHomeData({ active, liveActive });
@@ -79,7 +86,12 @@ export default function PhoneHomeScreen({
     1,
     ...data.subjects.map((row) => Math.abs(row.valueEok ?? 0)),
   );
+  const watchPreviewSymbols = data.watchPreview.map((row) => row.symbol);
   const moverSymbols = data.movers.map((item) => item.symbol);
+  const rankingMoreAction = useMemo(
+    () => ({ label: "모두 보기 ›", onClick: () => onOpenScreen("explore") }),
+    [onOpenScreen],
+  );
 
   return (
     <div
@@ -89,51 +101,132 @@ export default function PhoneHomeScreen({
       data-phone-home-hydrated={data.fromCache ? "cache" : "live"}
     >
       <div ref={scrollRef} className="phone-shell-scroll ph-home-scroll">
-        <span
-          className="ph-status-pill"
-          data-kind={data.connectionBadge.kind}
-          data-testid="home-connection-badge"
-        >
-          <span className="ph-status-dot" aria-hidden="true" />
-          <span>{data.connectionBadge.label}</span>
-        </span>
-        <section className="ph-idx-strip" aria-label="주요 지수" data-home-card="indices">
-          {data.indices.map((card) => {
-            const symbol = card.symbol;
-            if (symbol === null) {
+        {data.showWatchCard && (
+          <section className="ph-card" aria-label="내 관심" data-home-card="watch">
+            <div className="ph-card-head">
+              <div className="ph-card-head-main">
+                <h2 className="ph-card-title">내 관심</h2>
+                <span className="ph-card-sub">{data.watchListName}</span>
+              </div>
+              <button
+                type="button"
+                className="ph-card-action"
+                onClick={() => onOpenScreen("watch")}
+              >
+                모두 보기 ›
+              </button>
+            </div>
+
+            <div className="ph-watch-body">
+              {data.watchPreview.length === 0 ? (
+                data.watchlistLoading ? (
+                  <EmptyState kind="waiting" title="관심종목을 불러오는 중입니다" />
+                ) : (
+                  <EmptyState
+                    kind="none"
+                    title="관심종목이 비어 있습니다"
+                    action="관심종목 열기"
+                    onAction={() => onOpenScreen("watch")}
+                  />
+                )
+              ) : (
+                data.watchPreview.map((row) => (
+                  <button
+                    key={row.symbol}
+                    type="button"
+                    className="ph-watch-row"
+                    data-row=""
+                    data-watch-symbol={row.symbol}
+                    onClick={() =>
+                      onOpenStock(row.symbol, {
+                        context: {
+                          listSymbols: watchPreviewSymbols,
+                          previewName: row.name,
+                          ...(row.price !== null ? { previewPrice: row.price } : {}),
+                          ...(row.changeRate !== null ? { previewChangeRate: row.changeRate } : {}),
+                        },
+                      })
+                    }
+                  >
+                    <span className="ph-watch-main">
+                      <strong className="ph-watch-name" data-symbol-name="">
+                        {row.name}
+                      </strong>
+                      <span className="ph-watch-code num">{row.symbol}</span>
+                    </span>
+                    <span className="ph-watch-quote">
+                      <span className="ph-watch-price num">
+                        {row.price === null ? "—" : formatPrice(row.price, isIndexCode(row.symbol))}
+                      </span>
+                      <RatePill rate={row.changeRate} direction={row.direction} />
+                    </span>
+                  </button>
+                ))
+              )}
+            </div>
+          </section>
+        )}
+
+        <section className="ph-card" aria-label="시장 요약" data-home-card="indices">
+          <div className="ph-card-head">
+            <div className="ph-card-head-main">
+              <h2 className="ph-card-title">시장 요약</h2>
+              <span
+                className="ph-status-pill"
+                data-kind={data.connectionBadge.kind}
+                data-testid="home-connection-badge"
+              >
+                <span className="ph-status-dot" aria-hidden="true" />
+                <span>{data.connectionBadge.label}</span>
+              </span>
+            </div>
+            <button
+              type="button"
+              className="ph-card-action"
+              onClick={() => navigate("/market")}
+            >
+              모두 보기 ›
+            </button>
+          </div>
+
+          <div className="ph-idx-strip" role="group" aria-label="주요 지수">
+            {data.indices.map((card) => {
+              const symbol = card.symbol;
+              if (symbol === null) {
+                return (
+                  <div
+                    key={card.id}
+                    role="group"
+                    aria-label={card.name}
+                    className="ph-idx-card ph-idx-card-static"
+                    data-index-id={card.id}
+                  >
+                    <IndexCardBody card={card} />
+                  </div>
+                );
+              }
               return (
-                <div
+                <button
                   key={card.id}
-                  role="group"
-                  aria-label={card.name}
-                  className="ph-idx-card ph-idx-card-static"
+                  type="button"
+                  className="ph-idx-card"
                   data-index-id={card.id}
+                  onClick={() =>
+                    onOpenStock(symbol, {
+                      context: {
+                        listSymbols: HOME_INDEX_SYMBOLS,
+                        previewName: card.name,
+                        ...(card.level !== null ? { previewPrice: card.level } : {}),
+                        ...(card.changeRate !== null ? { previewChangeRate: card.changeRate } : {}),
+                      },
+                    })
+                  }
                 >
                   <IndexCardBody card={card} />
-                </div>
+                </button>
               );
-            }
-            return (
-              <button
-                key={card.id}
-                type="button"
-                className="ph-idx-card"
-                data-index-id={card.id}
-                onClick={() =>
-                  onOpenStock(symbol, {
-                    context: {
-                      listSymbols: HOME_INDEX_SYMBOLS,
-                      previewName: card.name,
-                      ...(card.level !== null ? { previewPrice: card.level } : {}),
-                      ...(card.changeRate !== null ? { previewChangeRate: card.changeRate } : {}),
-                    },
-                  })
-                }
-              >
-                <IndexCardBody card={card} />
-              </button>
-            );
-          })}
+            })}
+          </div>
         </section>
 
         <section className="ph-card" aria-label="주체별 순매수" data-home-card="flow">
@@ -148,6 +241,13 @@ export default function PhoneHomeScreen({
                 cadence="marketOverview"
                 live={data.phase !== "closed"}
               />
+              <button
+                type="button"
+                className="ph-card-action"
+                onClick={() => onOpenFlow()}
+              >
+                모두 보기 ›
+              </button>
             </div>
           </div>
 
@@ -182,6 +282,39 @@ export default function PhoneHomeScreen({
           </ul>
         </section>
 
+        <section className="ph-card" aria-label="업종 지도" data-home-card="sectors">
+          <div className="ph-card-head">
+            <div className="ph-card-head-main">
+              <h2 className="ph-card-title">업종 지도</h2>
+              <span className="ph-card-sub">등락률 · 넓이 거래대금</span>
+            </div>
+            <button
+              type="button"
+              className="ph-card-action"
+              onClick={() => navigate("/heatmap")}
+            >
+              모두 보기 ›
+            </button>
+          </div>
+
+          <div className="ph-sector-map-box">
+            {data.sectorTiles.length > 0 ? (
+              <MiniHeatmap
+                variant="grid"
+                height={SECTOR_MAP_HEIGHT}
+                maxAbsRate={SECTOR_RATE_RANGE}
+                tiles={data.sectorTiles}
+                label="업종 지도"
+                onSelect={() => navigate("/heatmap")}
+              />
+            ) : (
+              <div className="ph-sector-placeholder" role="status">
+                {data.sectorsLoading ? "업종 지도를 불러오는 중입니다" : "표시할 업종이 없습니다"}
+              </div>
+            )}
+          </div>
+        </section>
+
         <section
           className="ph-card"
           aria-label="내 종목에서 달라진 것"
@@ -197,7 +330,7 @@ export default function PhoneHomeScreen({
               className="ph-card-action"
               onClick={() => onOpenScreen("watch")}
             >
-              전체
+              모두 보기 ›
             </button>
           </div>
 
@@ -209,7 +342,7 @@ export default function PhoneHomeScreen({
                 <EmptyState
                   kind="none"
                   title="관심종목이 비어 있습니다"
-                  action="관심 탭 열기"
+                  action="관심종목 열기"
                   onAction={() => onOpenScreen("watch")}
                 >
                   관심종목을 담으면 수급 변화가 큰 3종목을 모아 보여 드립니다.
@@ -255,38 +388,19 @@ export default function PhoneHomeScreen({
           </div>
         </section>
 
-        <section className="ph-card" aria-label="업종 지도" data-home-card="sectors">
-          <div className="ph-card-head">
-            <div className="ph-card-head-main">
-              <h2 className="ph-card-title">업종 지도</h2>
-              <span className="ph-card-sub">등락률 · 넓이 거래대금</span>
-            </div>
-            <button
-              type="button"
-              className="ph-card-action"
-              onClick={() => navigate("/heatmap")}
-            >
-              히트맵
-            </button>
-          </div>
-
-          <div className="ph-sector-map-box">
-            {data.sectorTiles.length > 0 ? (
-              <MiniHeatmap
-                variant="grid"
-                height={SECTOR_MAP_HEIGHT}
-                maxAbsRate={SECTOR_RATE_RANGE}
-                tiles={data.sectorTiles}
-                label="업종 지도"
-                onSelect={() => navigate("/heatmap")}
-              />
-            ) : (
-              <div className="ph-sector-placeholder" role="status">
-                {data.sectorsLoading ? "업종 지도를 불러오는 중입니다" : "표시할 업종이 없습니다"}
-              </div>
-            )}
-          </div>
-        </section>
+        <ExploreRankingCard
+          slice="tradeAmount"
+          onSliceChange={NOOP}
+          expanded={false}
+          onToggleExpanded={NOOP}
+          onOpenStock={onOpenStock}
+          previewLimit={HOME_RANKING_PREVIEW_LIMIT}
+          leaseLiveQuotes={false}
+          showControls={false}
+          moreAction={rankingMoreAction}
+          cardId={undefined}
+          homeCard="ranking"
+        />
       </div>
     </div>
   );

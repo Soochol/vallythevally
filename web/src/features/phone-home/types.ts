@@ -6,6 +6,7 @@ import type { ConsensusAxisPoint, MiniMapTile, PhoneDirection, SpoofingCostTier 
 export type { SpoofingCostTier };
 
 export const HOME_MAX_LIVE_SUBSCRIPTIONS = 12;
+export const HOME_WATCH_PREVIEW_LIMIT = 5;
 export const HOME_MOVER_LIMIT = 3;
 export const HOME_CANDIDATE_LIMIT = 24;
 export const HOME_SECTOR_TILE_LIMIT = 12;
@@ -41,6 +42,14 @@ export interface HomeSubjectFlowRow {
   readonly subject: Subject;
   readonly label: string;
   readonly valueEok: number | null;
+  readonly direction: PhoneDirection;
+}
+
+export interface HomeWatchPreviewRow {
+  readonly symbol: SymbolCode;
+  readonly name: string;
+  readonly price: number | null;
+  readonly changeRate: number | null;
   readonly direction: PhoneDirection;
 }
 

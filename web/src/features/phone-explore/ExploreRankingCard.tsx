@@ -47,6 +47,7 @@ import {
   sortRankingRows,
   sortWhaleRankingRows,
 } from "./exploreModel";
+import "./explore.css";
 
 const SLICE_OPTIONS: readonly SegmentedOption<ExploreRankingSliceId>[] = EXPLORE_RANKING_SLICES.map((slice) => ({
   value: slice.id,
@@ -128,6 +129,12 @@ export interface ExploreRankingCardProps {
     symbol: string,
     options?: { readonly section?: string; readonly context?: PhoneStockContext },
   ) => void;
+  readonly previewLimit?: number;
+  readonly leaseLiveQuotes?: boolean;
+  readonly showControls?: boolean;
+  readonly moreAction?: { readonly label: string; readonly onClick: () => void };
+  readonly cardId?: string;
+  readonly homeCard?: string;
 }
 
 export function ExploreRankingCard({
@@ -136,6 +143,12 @@ export function ExploreRankingCard({
   expanded,
   onToggleExpanded,
   onOpenStock,
+  previewLimit = EXPLORE_PREVIEW_LIMIT,
+  leaseLiveQuotes = true,
+  showControls = true,
+  moreAction,
+  cardId = "phone-explore-ranking",
+  homeCard,
 }: ExploreRankingCardProps) {
   const { live: liveActive, resumeCount } = usePhoneLive();
   const density = usePhoneShellStore((state) => state.density);
@@ -209,7 +222,7 @@ export function ExploreRankingCard({
     [isWhale, whaleSnapshot.events, whaleSnapshot.summaries, whaleNameMap],
   );
 
-  const visibleLimit = expanded ? EXPLORE_EXPANDED_LIMIT : EXPLORE_PREVIEW_LIMIT;
+  const visibleLimit = expanded ? EXPLORE_EXPANDED_LIMIT : previewLimit;
 
   const sortedRankingRows = useMemo(
     () => sortRankingRows(feed.page?.rows ?? [], sort),
@@ -236,7 +249,7 @@ export function ExploreRankingCard({
     [isWhale, shownWhaleRows, shownRankingRows, visibleLimit],
   );
 
-  useExploreQuoteLease(liveActive && connected, quoteCodes);
+  useExploreQuoteLease(leaseLiveQuotes && liveActive && connected, quoteCodes);
 
   const rankingColumns = useMemo<readonly [PhoneTableColumn<RankingRow, string>, ...PhoneTableColumn<RankingRow, string>[]]>(() => {
     const baseCols = columnsFor(ranking);
@@ -472,11 +485,12 @@ export function ExploreRankingCard({
 
   return (
     <section
-      id="phone-explore-ranking"
+      id={cardId}
       aria-label="순위"
+      data-home-card={homeCard}
       data-explore-ranking-slice={slice}
       data-explore-rendered-rows={isWhale ? shownWhaleRows.length : shownRankingRows.length}
-      data-explore-quote-leases={liveActive && connected ? quoteCodes.length : 0}
+      data-explore-quote-leases={leaseLiveQuotes && liveActive && connected ? quoteCodes.length : 0}
       className="phone-explore-card"
     >
       <div className="phone-explore-card-head">
@@ -484,31 +498,43 @@ export function ExploreRankingCard({
         <span className="phone-explore-card-meta" data-testid="explore-ranking-age">
           {metaText ?? ""}
         </span>
-        {totalRows > EXPLORE_PREVIEW_LIMIT && (
+        {moreAction ? (
           <button
             type="button"
             className="phone-explore-card-action"
-            onClick={onToggleExpanded}
+            onClick={moreAction.onClick}
           >
-            {expanded ? "접기" : "전체"}
+            {moreAction.label}
           </button>
+        ) : (
+          totalRows > previewLimit && (
+            <button
+              type="button"
+              className="phone-explore-card-action"
+              onClick={onToggleExpanded}
+            >
+              {expanded ? "접기" : "전체"}
+            </button>
+          )
         )}
       </div>
 
-      <div className="phone-explore-seg-scroll" data-swipe-ignore="true">
-        <Segmented
-          label="순위 종류"
-          options={SLICE_OPTIONS}
-          value={slice}
-          onChange={(next) => {
-            setSort(null);
-            onSliceChange(next);
-          }}
-          className="phone-explore-seg"
-        />
-      </div>
+      {showControls && (
+        <div className="phone-explore-seg-scroll" data-swipe-ignore="true">
+          <Segmented
+            label="순위 종류"
+            options={SLICE_OPTIONS}
+            value={slice}
+            onChange={(next) => {
+              setSort(null);
+              onSliceChange(next);
+            }}
+            className="phone-explore-seg"
+          />
+        </div>
+      )}
 
-      {!isWhale && (
+      {showControls && !isWhale && (
         <div className="phone-explore-filters" data-swipe-ignore="true" role="group" aria-label="순위 조건">
           {marketChoices.map((choice) => (
             <button
@@ -544,7 +570,7 @@ export function ExploreRankingCard({
 
       {renderBody()}
 
-      {hasRows && (
+      {showControls && hasRows && (
         <p className="phone-explore-table-hint">
           표를 옆으로 밀어 모든 열을 볼 수 있습니다
         </p>
