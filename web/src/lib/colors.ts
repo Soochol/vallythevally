@@ -179,6 +179,18 @@ export const paletteTokenName = (token: PaletteColorToken): string => PALETTE_NA
 
 export const paletteHex = (token: PaletteColorToken, mode: "dark" | "light"): HexColor => PALETTE_HEX[mode][token];
 
+export function shiftPaletteToken(token: PaletteColorToken, offset: number): PaletteColorToken {
+  if (offset === 0) return token;
+  for (const row of PALETTE_TABLE) {
+    const index = row.swatches.findIndex((swatch) => swatch.token === token);
+    if (index >= 0) {
+      const length = row.swatches.length;
+      return row.swatches[((index + offset) % length + length) % length]!.token;
+    }
+  }
+  return token;
+}
+
 export interface ColorSwatch { name: string; color: HexColor }
 export interface ColorTableRow { label: string; swatches: readonly ColorSwatch[] }
 

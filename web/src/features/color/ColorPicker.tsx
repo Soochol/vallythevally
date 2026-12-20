@@ -2,12 +2,10 @@ import { Popover } from "../../ui/Popover";
 import { belowTopbar } from "../../ui/position";
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  FALLBACK_PICKED_COLOR,
   fromDrawingPaletteToken,
   hexToHsv,
   hsvToHex,
   isHexColor,
-  isPaletteColorToken,
   normalizeHex,
   paletteCssVar,
   paletteTokenName,
@@ -17,11 +15,12 @@ import {
   type HsvColor,
   type PaletteColorToken,
 } from "../../lib/colors";
-import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme, themeFromKey, type ThemeMode } from "../../persist/theme";
+import { useThemeMode } from "../../persist/useThemeMode";
 import { CheckIcon, ChevronIcon } from "../../ui/icons";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Switch } from "../ui/Switch";
-import { ColorGrid, resolvedPaletteHex } from "./ColorGrid";
+import { ColorGrid } from "./ColorGrid";
+import { resolveColorHex } from "./resolveColor";
 
 const RECENT_KEY = "vv.recent-colors.v1";
 const SELF_ENTER_CONTROL = "button, a[href], [role='button'], [role='tab'], [role='switch'], [role='link']";
@@ -67,22 +66,6 @@ export function useRecentColors(): readonly HexColor[] {
   return useSyncExternalStore(subscribeRecentColors, recentSnapshot, () => EMPTY_RECENT);
 }
 
-export function resolveColorHex(value: string, mode: ThemeMode): HexColor {
-  const direct = normalizeHex(value);
-  if (direct) return direct;
-  if (isPaletteColorToken(value)) return resolvedPaletteHex(value, mode);
-  const drawingToken = fromDrawingPaletteToken(value);
-  if (drawingToken) return resolvedPaletteHex(drawingToken, mode);
-  const varName = /^var\(--([\w-]+)\)$/.exec(value)?.[1];
-  if (varName && isPaletteColorToken(varName)) return resolvedPaletteHex(varName, mode);
-  const cssVar = value.startsWith("$") ? `--${value.slice(1)}` : varName ? `--${varName}` : undefined;
-  if (cssVar && typeof document !== "undefined") {
-    const computed = normalizeHex(getComputedStyle(document.documentElement).getPropertyValue(cssVar));
-    if (computed) return computed;
-  }
-  return FALLBACK_PICKED_COLOR;
-}
-
 export interface ColorOpacityControl {
   value: number;
   min?: number;
@@ -111,8 +94,7 @@ export function ColorPicker({ label, value, width = 1, compact = false, opacity,
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<(() => void) | null>(null);
-  const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
-  const mode = themeFromKey(themeKey).mode;
+  const mode = useThemeMode();
   const swatchOpacity = toggle && !toggle.checked ? 0 : opacity ? opacity.value : 1;
   const cssColor = value.startsWith("$") ? `var(--${value.slice(1)})` : value;
   const token = fromDrawingPaletteToken(value);
@@ -187,8 +169,7 @@ export function ColorDialog({ label, initial, selectedToken = null, width, trigg
   onClose(): void;
 }) {
   const id = useId();
-  const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
-  const mode = themeFromKey(themeKey).mode;
+  const mode = useThemeMode();
   const snapshot = useRef({ color: initial, token: selectedToken, opacity: opacity?.value, checked: toggle?.checked });
   const dirtyHex = useRef(false);
   const dirtyAny = useRef(false);
@@ -249,7 +230,7 @@ export function ColorDialog({ label, initial, selectedToken = null, width, trigg
       const start = snapshot.current;
       if (dirtyAny.current) {
         if (start.token && onChoosePalette) onChoosePalette(start.token);
-        else if (dirtyHex.current || color !== start.color) onChange(start.color);
+        else onChange(start.color);
       }
       if (opacity && start.opacity !== undefined && opacity.value !== start.opacity) opacity.onChange(start.opacity);
       if (toggle && start.checked !== undefined && toggle.checked !== start.checked) toggle.onChange(start.checked);

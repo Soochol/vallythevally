@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { colorName, isHexColor, isPaletteColorToken, paletteCssVar, paletteTokenName, sameColor, type HexColor, type PaletteColorToken } from "../../lib/colors";
 import { adaptHexForBackground } from "../../lib/colorContrast";
 import { readChartBackgroundHex } from "../../chart/theme";
-import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme, themeFromKey } from "../../persist/theme";
+import { useThemeMode } from "../../persist/useThemeMode";
 import { beginSettingsTransaction, flushSettledSettingsTransactions, type SettingsTransaction } from "../../chart/settingsHistory";
 import { ColorGrid, Swatch } from "./ColorGrid";
 import { ChevronIcon } from "../../ui/icons";
 import { type ColorMore } from "./colorMore";
-import { ColorDialog, rememberColor, resolveColorHex, useRecentColors } from "./ColorPicker";
+import { ColorDialog, rememberColor, useRecentColors } from "./ColorPicker";
+import { resolveColorHex } from "./resolveColor";
 
 export interface ThemeSwatch<T extends string> { name: string; value: T; css: string; dashed?: boolean }
 
@@ -28,13 +29,12 @@ export function ColorTable<T extends string = PaletteColorToken>({ label, value,
   const snapshotRef = useRef<HexColor | PaletteColorToken | T>(value);
   const txRef = useRef<SettingsTransaction | null>(null);
   const endModeRef = useRef<"commit" | "cancel" | null>(null);
-  const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
-  const mode = themeFromKey(themeKey).mode;
+  const mode = useThemeMode();
   const paletteToken = isPaletteColorToken(value) ? value : null;
   const themed = paletteToken ? undefined : (theme.find((swatch) => swatch.value === value) ?? legacyTheme.find((swatch) => swatch.value === value));
   const isCustomHex = paletteToken === null && themed === undefined && isHexColor(value);
   const hex = themed ? resolveColorHex(themed.css, mode) : resolveColorHex(value, mode);
-  const chartBg = adaptContrast && isCustomHex && themeKey ? readChartBackgroundHex() : "";
+  const chartBg = adaptContrast && isCustomHex && mode ? readChartBackgroundHex() : "";
   const shownHex = chartBg ? adaptHexForBackground(hex, chartBg) : hex;
   const adapted = adaptContrast && isCustomHex && !sameColor(shownHex, hex);
   const headCss = paletteToken ? paletteCssVar(paletteToken) : themed ? themed.css : shownHex;

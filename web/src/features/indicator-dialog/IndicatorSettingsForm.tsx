@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
-import { applyPrimaryColor, colorLine, editablePartsOf, INDICATOR_COLORS, indicatorCssColor, isDashedIndicatorColor, isFlow, KINDS, partColor, setPartColor, shownColor, type ThemeColorToken } from "../../chart/indicators/kinds";
+import { applyPrimaryColor, colorLine, editablePartsOf, indicatorCssColor, isDashedIndicatorColor, isFlow, KINDS, partColor, setPartColor, shownColor } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, VOLUME_OVERLAY_HEIGHT_MAX, VOLUME_OVERLAY_HEIGHT_MIN, VOLUME_OVERLAY_HEIGHT_STEP, type IchimokuStyle, type LineWidth } from "../../chart/settings";
 import { readChartBackgroundHex } from "../../chart/theme";
@@ -8,7 +8,8 @@ import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persis
 import { Errors, Row } from "../../ui/DialogParts";
 import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
-import { ColorTable, type ThemeSwatch } from "../color/ColorTable";
+import { ColorTable } from "../color/ColorTable";
+import { DASHED_INDICATOR_SWATCHES, LEGACY_INDICATOR_SWATCHES, PART_INDICATOR_SWATCHES } from "../color/indicatorSwatches";
 import { useColorMore } from "../color/colorMore";
 import { canOverlayPrice, draftSpecShape, hasBarOpacity, hasOverlayHeight, indicatorPeriodNotice, placeErrors, type Draft, type FieldError, type Validate } from "./indicatorForm";
 
@@ -38,23 +39,6 @@ const ICHIMOKU_TOGGLES: readonly (readonly [key: keyof Pick<IchimokuStyle, "show
   ["showSpanA", "선행스팬 1"],
   ["showSpanB", "선행스팬 2"],
   ["showLagging", "후행스팬"],
-];
-
-const ALL_INDICATOR_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = INDICATOR_COLORS.map((token, i) => ({
-  name: `테마 ${i + 1}`,
-  value: token,
-  css: indicatorCssColor(token),
-  dashed: isDashedIndicatorColor(token),
-}));
-
-const LEGACY_INDICATOR_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = ALL_INDICATOR_SWATCHES.filter((swatch) => !swatch.dashed);
-
-const DASHED_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = ALL_INDICATOR_SWATCHES.filter((swatch) => swatch.dashed);
-
-const PART_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = [
-  { name: "테마 상승", value: "up", css: indicatorCssColor("up") },
-  { name: "테마 하락", value: "down", css: indicatorCssColor("down") },
-  ...DASHED_THEME_SWATCHES,
 ];
 
 const percent = (opacity: number) => Math.round(opacity * 100);
@@ -348,7 +332,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
             <ColorTable
               label="선 색"
               value={color}
-              theme={DASHED_THEME_SWATCHES}
+              theme={DASHED_INDICATOR_SWATCHES}
               legacyTheme={LEGACY_INDICATOR_SWATCHES}
               width={draft.width}
               more={foldColors ? more : undefined}
@@ -361,7 +345,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
               key={part.id}
               label={part.label}
               value={partColor(spec, draft.colors, part.id)}
-              theme={PART_THEME_SWATCHES}
+              theme={PART_INDICATOR_SWATCHES}
               legacyTheme={LEGACY_INDICATOR_SWATCHES}
               width={draft.width}
               more={foldColors ? more : undefined}

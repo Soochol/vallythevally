@@ -3,7 +3,7 @@ import type { FinancialMetric } from "../../api/generated/FinancialMetric";
 import type { LineId } from "../../api/generated/LineId";
 import type { QuoteDepthSource } from "../../api/generated/QuoteDepthSource";
 import type { SpecValidation } from "../../wasm/indicators/indicators.js";
-import { isHexColor, isPaletteColorToken, PALETTE_GRAYS, PALETTE_HUES, PALETTE_TONES, PRESET_COLORS, type HexColor, type PaletteColorToken } from "../../lib/colors";
+import { isHexColor, isPaletteColorToken, PRESET_COLORS, shiftPaletteToken, type HexColor, type PaletteColorToken } from "../../lib/colors";
 import { adaptHexForBackground } from "../../lib/colorContrast";
 
 export type QuoteDepthSpec = {
@@ -614,23 +614,7 @@ function derivedSlotColor(base: IndicatorColor, slot: number, primarySlot: numbe
     return wrap(offset + slot - primarySlot - 2);
   }
   if (isPaletteColorToken(base)) {
-    if (slot === primarySlot) return base;
-    const [, group, tonePart] = base.split("-");
-    if (group === "gray") {
-      const index = PALETTE_GRAYS.findIndex((step) => String(step) === tonePart);
-      if (index >= 0) {
-        const next = PALETTE_GRAYS[(((index + slot - primarySlot) % PALETTE_GRAYS.length) + PALETTE_GRAYS.length) % PALETTE_GRAYS.length]!;
-        return `pal-gray-${next}`;
-      }
-      return base;
-    }
-    const hueIndex = PALETTE_HUES.findIndex((hue) => hue === group);
-    const tone = PALETTE_TONES.find((entry) => entry === tonePart);
-    if (hueIndex >= 0 && tone !== undefined) {
-      const nextHue = PALETTE_HUES[(((hueIndex + slot - primarySlot) % PALETTE_HUES.length) + PALETTE_HUES.length) % PALETTE_HUES.length]!;
-      return `pal-${nextHue}-${tone}`;
-    }
-    return base;
+    return shiftPaletteToken(base, slot - primarySlot);
   }
   const baseIndex = INDICATOR_COLORS.indexOf(base);
   const groupOffset = Math.floor(baseIndex / INDICATOR_TIER_SIZE) * INDICATOR_TIER_SIZE;
