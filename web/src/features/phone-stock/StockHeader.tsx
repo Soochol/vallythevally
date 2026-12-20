@@ -14,12 +14,11 @@ import { PhoneReplayBar, PhoneTickReplayScrubber } from "../book-replay/PhoneRep
 import { type ReplayBarState, type ReplayToolbarMode, usePhoneReplayToolbarMode } from "../book-replay/replayControls";
 import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { useTickReplayScrubber } from "../book-replay/useTickReplayScrubber";
-import { ArrowLeftIcon, CameraIcon, MoreIcon, SearchIcon } from "../../ui/icons";
+import { CameraIcon, MoreIcon, SearchIcon } from "../../ui/icons";
 import { Menu } from "../menu/Menu";
 import { ConsensusDots, type ConsensusAxisPoint } from "../phone-ui";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
-import { ShellAlertButton } from "../status/ShellAlertButton";
 import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
 import { VenueFallbackBadge, VenuePicker } from "../venue/VenuePicker";
 import { ChartJumpChip } from "../workspace/ChartJumpChip";
@@ -47,7 +46,6 @@ export interface StockHeaderProps {
   readonly swipeEnabled?: boolean;
   readonly listPositionLabel?: string | null;
   readonly onSwipeStep?: (delta: -1 | 1) => void;
-  readonly onBack: () => void;
   readonly onOpenSearch: () => void;
 }
 
@@ -65,7 +63,6 @@ export function StockHeader({
   swipeEnabled = false,
   listPositionLabel = null,
   onSwipeStep,
-  onBack,
   onOpenSearch,
 }: StockHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -221,15 +218,6 @@ export function StockHeader({
       <div className="phone-stock-head-row">
         <button
           type="button"
-          className="phone-stock-icon-btn"
-          aria-label="뒤로"
-          onClick={onBack}
-        >
-          <ArrowLeftIcon size={20} />
-        </button>
-
-        <button
-          type="button"
           className="phone-stock-title-btn"
           aria-haspopup="dialog"
           onClick={() => {
@@ -250,7 +238,6 @@ export function StockHeader({
         </button>
 
         <div className="phone-stock-head-actions">
-          <ShellAlertButton variant="phone" />
           {!isIndex && effectiveVenue !== null && effectiveVenue !== appVenue && <VenueFallbackBadge />}
           <VenuePicker variant="phone" />
           <button

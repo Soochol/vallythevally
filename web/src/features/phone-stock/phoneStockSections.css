@@ -421,6 +421,12 @@
   min-height: 300px;
 }
 
+.phone-stock[data-full-chart="true"] .phone-stock-chart-stage {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+}
+
 .phone-stock-flow-scroll,
 .phone-stock-info-scroll {
   display: flex;
