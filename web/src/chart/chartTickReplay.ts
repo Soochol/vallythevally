@@ -148,6 +148,7 @@ export class ChartTickReplay {
   private lastArchiveBasis: ArchiveBasisState = { kind: "not_archive" };
   private followState: "following" | "detached" = "following";
   private goCursorVisible = false;
+  private pendingProgrammaticRange: { readonly from: number; readonly to: number } | null = null;
 
   constructor(private readonly host: ChartTickReplayHost) {}
 
@@ -213,6 +214,20 @@ export class ChartTickReplay {
 
   onUserRangeChange(): void {
     if (this.current === null) return;
+    const pending = this.pendingProgrammaticRange;
+    if (pending !== null) {
+      const range = this.host.chart().timeScale().getVisibleLogicalRange();
+      this.pendingProgrammaticRange = null;
+      if (
+        range !== null
+        && Math.abs(range.from - pending.from) < 0.5
+        && Math.abs(range.to - pending.to) < 0.5
+      ) {
+        this.updateGoCursorVisible();
+        this.host.daySeparators().syncArchiveTag();
+        return;
+      }
+    }
     this.followState = "detached";
     this.updateGoCursorVisible();
     this.host.daySeparators().syncArchiveTag();
@@ -227,6 +242,7 @@ export class ChartTickReplay {
       const span = range !== null && range.to > range.from ? range.to - range.from : 130;
       const nextTo = cursorIdx + span * 0.25;
       const nextFrom = nextTo - span;
+      this.pendingProgrammaticRange = { from: nextFrom, to: nextTo };
       this.host.viewport().silently(() => {
         this.host.viewport().showRange({ from: nextFrom, to: nextTo });
       });
@@ -352,6 +368,7 @@ export class ChartTickReplay {
     this.lastKnownBar = null;
     this.lastArchiveBasis = { kind: "not_archive" };
     this.followState = "following";
+    this.pendingProgrammaticRange = null;
     this.setGoCursorVisible(false);
     this.host.overlay().setState(null);
     this.host.indicators().setReplayCursor(null);
@@ -522,6 +539,7 @@ export class ChartTickReplay {
         if (span > 0 && cursorIdx > range.to - span * 0.15) {
           const nextTo = cursorIdx + span * 0.15;
           const nextFrom = nextTo - span;
+          this.pendingProgrammaticRange = { from: nextFrom, to: nextTo };
           this.host.viewport().silently(() => {
             this.host.viewport().showRange({ from: nextFrom, to: nextTo });
           });

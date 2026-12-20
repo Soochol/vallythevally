@@ -2459,7 +2459,14 @@ export class IndicatorLayer {
     const future = this.replayFuture;
     if (!future || line.futurePoints.length === 0) return known;
     const dimAfterT = future.dimAfterT;
-    const startIdx = dimAfterT === null ? 0 : firstAtOrAfter(line.futurePoints, dimAfterT + 1);
+    const knownLastT = known.at(-1)?.t ?? null;
+    const cutoffT =
+      dimAfterT === null
+        ? null
+        : knownLastT === null
+          ? dimAfterT
+          : Math.min(dimAfterT, knownLastT);
+    const startIdx = cutoffT === null ? 0 : firstAtOrAfter(line.futurePoints, cutoffT + 1);
     if (startIdx >= line.futurePoints.length) return known;
     const tail: Point[] = [];
     for (let i = startIdx; i < line.futurePoints.length; i++) {
