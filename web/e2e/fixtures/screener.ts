@@ -57,6 +57,7 @@ export function defaultHistoryResult(
     rows: clone([...rows]),
     truncated: options.truncated ?? false,
     excluded: clone(options.excluded ?? { refused: [], noData: 0, listedTooShort: 0, historyShort: 0 }),
+    skippedExcludes: clone(options.skippedExcludes ?? []),
   };
 }
 

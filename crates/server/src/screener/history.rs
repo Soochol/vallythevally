@@ -30,7 +30,6 @@ const MAX_HISTORY_THREADS: usize = 8;
 const PARALLEL_MIN_STOCKS: usize = 64;
 const WORK_CHUNK_STOCKS: usize = 32;
 
-const STATUS_EXCLUDE_REASON: &str = "오늘 지정 상태라 지난 날짜에는 알 수 없습니다";
 const RANK_REASON: &str = "순위 조건은 지난 날짜에는 실행할 수 없습니다";
 const QUOTE_REASON: &str = "호가 조건은 지난 날짜에는 실행할 수 없습니다";
 const HIGHER_PERIOD_REASON: &str = "주봉·월봉 조건은 지난 날짜에는 실행할 수 없습니다";
@@ -94,6 +93,21 @@ fn is_status_exclude(kind: ExcludeKind) -> bool {
     }
 }
 
+fn partition_excludes(excludes: &[ExcludeKind]) -> (Vec<ExcludeKind>, Vec<ExcludeKind>) {
+    let mut applied = Vec::new();
+    let mut skipped = Vec::new();
+    for &exclude in excludes {
+        if is_status_exclude(exclude) {
+            if !skipped.contains(&exclude) {
+                skipped.push(exclude);
+            }
+        } else {
+            applied.push(exclude);
+        }
+    }
+    (applied, skipped)
+}
+
 fn period_refusal(period: ScreenPeriod) -> Option<&'static str> {
     match period {
         ScreenPeriod::Day => None,
@@ -137,14 +151,6 @@ fn condition_refusal(condition: &Condition) -> Option<&'static str> {
 
 pub(crate) fn refused_for_history(screen: &Screen) -> Vec<ScreenerHistoryRefusal> {
     let mut refused = Vec::new();
-    for &exclude in &screen.exclude {
-        if is_status_exclude(exclude) {
-            refused.push(ScreenerHistoryRefusal {
-                target: ScreenerHistoryRefusalTarget::Exclude { exclude },
-                reason: STATUS_EXCLUDE_REASON.to_owned(),
-            });
-        }
-    }
     for (index, condition) in screen.conditions.iter().enumerate() {
         if let Some(reason) = condition_refusal(condition) {
             refused.push(ScreenerHistoryRefusal {
@@ -739,7 +745,8 @@ pub(crate) fn run_history(
         return Err(HistoryRunError::Stopped(stop));
     }
 
-    let unwanted = exclusion_mask(&screen.exclude);
+    let (applied_excludes, skipped_excludes) = partition_excludes(&screen.exclude);
+    let unwanted = exclusion_mask(&applied_excludes);
     let candidates: Vec<usize> = edition
         .stocks
         .iter()
@@ -839,6 +846,7 @@ pub(crate) fn run_history(
         rows: all_rows,
         truncated,
         excluded,
+        skipped_excludes,
     })
 }
 

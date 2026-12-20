@@ -12,7 +12,6 @@ import {
   PAST_MINUTE_REASON,
   PAST_QUOTE_REASON,
   PAST_RANK_REASON,
-  PAST_STATUS_EXCLUDE_REASON,
   PAST_WEEKLY_MONTHLY_REASON,
   sortPastRows,
 } from "./pastEligibility";
@@ -26,7 +25,7 @@ const baseScreen = (patch: Partial<Screen> = {}): Screen => ({
   ...patch,
 });
 
-test("종목 상태 제외 7종만 과거 실행에서 막고 종류 제외는 통과시킨다", () => {
+test("종목 상태 제외 7종은 막지 않고 skippedExcludes에 순서대로 중복 없이 모으고, 종류 제외는 통과시킨다", () => {
   const checked = checkPastScreen(baseScreen({
     exclude: [
       "etf",
@@ -39,15 +38,20 @@ test("종목 상태 제외 7종만 과거 실행에서 막고 종류 제외는 �
       "investment_caution",
       "short_term_overheated",
       "trading_halted",
+      "managed",
+      "trading_halted",
     ],
   }));
-  expect(checked.blocks).toHaveLength(7);
-  for (const block of checked.blocks) {
-    expect(block.target.kind).toBe("exclude");
-    expect(block.reason).toBe(PAST_STATUS_EXCLUDE_REASON);
-  }
-  expect(checked.excludeReasons.has("etf")).toBe(false);
-  expect(checked.excludeReasons.has("managed")).toBe(true);
+  expect(checked.blocks).toHaveLength(0);
+  expect(checked.skippedExcludes).toEqual([
+    "managed",
+    "investment_caution_alert",
+    "investment_warning",
+    "investment_danger",
+    "investment_caution",
+    "short_term_overheated",
+    "trading_halted",
+  ]);
 });
 
 test("순위·호가·주봉·월봉·분봉 조건은 각각 정해진 이유로 막고, 시가총액은 막지 않고 근사 대상으로 표시한다", () => {

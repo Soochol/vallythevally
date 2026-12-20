@@ -201,6 +201,7 @@ test("runScreenHistory는 /api/screener/history에 요청을 보내고 결과를
     rows: [{ symbol: "005930", name: "삼성전자", day: "2026-11-18", close: 71000, changeRate: 2.5, tradedMillionWon: 50000 }],
     truncated: false,
     excluded: { refused: [], noData: 0, listedTooShort: 0, historyShort: 0 },
+    skippedExcludes: [],
   };
   let capturedPath = "";
   let capturedBody: unknown = null;
@@ -217,6 +218,14 @@ test("runScreenHistory는 /api/screener/history에 요청을 보내고 결과를
   expect(capturedPath).toBe("/api/screener/history");
   expect(capturedBody).toEqual(req);
   expect(res).toEqual(historyResult);
+
+  const skippedResult: ScreenerHistoryResult = {
+    ...historyResult,
+    skippedExcludes: ["managed", "trading_halted"],
+  };
+  vi.stubGlobal("fetch", vi.fn(async () => reply(skippedResult)));
+  const resWithSkipped = await runScreenHistory(req);
+  expect(resWithSkipped.skippedExcludes).toEqual(["managed", "trading_halted"]);
 });
 
 test("runScreenHistory는 HTTP 422 ScreenerHistoryRefused를 ScreenerHistoryRefusedError로 파싱한다", async () => {
@@ -225,8 +234,8 @@ test("runScreenHistory는 HTTP 422 ScreenerHistoryRefused를 ScreenerHistoryRefu
     vi.fn(async () => new Response(JSON.stringify({
       error: { code: "bad_request", reason: "unsupported", message: "과거 실행 불가 조건", retryAt: null, manualActionRequired: false },
       refused: [
-        { target: { kind: "exclude", exclude: "managed" }, reason: "오늘 지정 상태라 지난 날짜에는 알 수 없습니다" },
         { target: { kind: "condition", index: 0 }, reason: "순위 조건은 지난 날짜에는 실행할 수 없습니다" },
+        { target: { kind: "condition", index: 1 }, reason: "주봉·월봉 조건은 지난 날짜에는 실행할 수 없습니다" },
       ],
     }), { status: 422 })),
   );
@@ -237,5 +246,5 @@ test("runScreenHistory는 HTTP 422 ScreenerHistoryRefused를 ScreenerHistoryRefu
   const refusedErr = err as ScreenerHistoryRefusedError;
   expect(refusedErr.message).toBe("과거 실행 불가 조건");
   expect(refusedErr.refused).toHaveLength(2);
-  expect(refusedErr.refused[0]).toEqual({ target: { kind: "exclude", exclude: "managed" }, reason: "오늘 지정 상태라 지난 날짜에는 알 수 없습니다" });
+  expect(refusedErr.refused[0]).toEqual({ target: { kind: "condition", index: 0 }, reason: "순위 조건은 지난 날짜에는 실행할 수 없습니다" });
 });

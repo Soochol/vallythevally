@@ -63,6 +63,7 @@ const HISTORY_RESULT: ScreenerHistoryResult = {
   ],
   truncated: false,
   excluded: { refused: [], noData: 0, listedTooShort: 0, historyShort: 0 },
+  skippedExcludes: [],
 };
 
 const SCREENER_WIN = windowId("scr-1");
@@ -235,7 +236,7 @@ test("AC #8: 좁은 창(360px)에서 기간 줄이 한 칸으로 접히고 팝�
   expect(screen.getByRole("button", { name: "기간" }).textContent).toContain("2024-12-19 ~ 2026-12-18");
 });
 
-test("AC #9: 과거 실행 불가 조건·제외는 편집기와 결과 띠에 이유를 보이고, 시가총액은 근사 안내를 적는다", async () => {
+test("AC #9: 과거 실행 불가 조건은 편집기와 결과 띠에 이유를 보이고, 상태 제외·시가총액은 안내를 적는다", async () => {
   const env = setupServer([BLOCKED_SCREEN]);
   renderWindowedPanel();
 
@@ -243,7 +244,7 @@ test("AC #9: 과거 실행 불가 조건·제외는 편집기와 결과 띠에 �
   fireEvent.click(screen.getByRole("radio", { name: "과거" }));
 
   const alertBand = await screen.findByRole("alert", { name: "과거 실행 불가" });
-  expect(alertBand.textContent).toContain("오늘 지정 상태라 지난 날짜에는 알 수 없습니다");
+  expect(alertBand.textContent).not.toContain("오늘 지정 상태라");
   expect(alertBand.textContent).toContain("순위 조건은 지난 날짜에는 실행할 수 없습니다");
   expect(alertBand.textContent).toContain("주봉·월봉 조건은 지난 날짜에는 실행할 수 없습니다");
 
@@ -253,9 +254,70 @@ test("AC #9: 과거 실행 불가 조건·제외는 편집기와 결과 띠에 �
 
   fireEvent.click(within(alertBand).getByRole("button", { name: "조건 고치기" }));
   const editorDialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
-  expect(editorDialog.querySelectorAll("[data-past-block]").length).toBeGreaterThanOrEqual(3);
+  expect(editorDialog.querySelectorAll("[data-past-block]")).toHaveLength(2);
+  expect(within(editorDialog).getByRole("button", { name: "관리종목 제외 해제" }).getAttribute("data-past-skipped")).toBe("true");
+  expect(within(editorDialog).getByText("오늘 지정 상태라 지난 날짜에는 적용하지 않습니다")).toBeTruthy();
   expect(within(editorDialog).getByText("그날 종가 × 지금 상장주식수 근사")).toBeTruthy();
-  expect(within(editorDialog).getByText("과거 실행 불가 3건")).toBeTruthy();
+  expect(within(editorDialog).getByText("과거 실행 불가 2건")).toBeTruthy();
+});
+
+test("AC #5 & #6: 상태 제외만 있는 조건식은 과거 실행을 막지 않고 편집기·결과 위에 미적용 안내를 보인다", async () => {
+  const statusExcludeScreen: Screen = {
+    ...DAILY_SCREEN,
+    id: "status-exclude",
+    name: "상태 제외 일봉",
+    exclude: ["etf", "managed", "trading_halted"],
+  };
+  const skippedResult: ScreenerHistoryResult = {
+    ...HISTORY_RESULT,
+    skippedExcludes: ["managed", "trading_halted"],
+  };
+  const env = setupServer([statusExcludeScreen], skippedResult);
+  renderWindowedPanel();
+
+  await screen.findByText("상태 제외 일봉");
+
+  fireEvent.click(screen.getByRole("button", { name: "조건 1개 편집" }));
+  const todayDialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+  expect(within(todayDialog).getByRole("button", { name: "관리종목 제외 해제" }).getAttribute("data-past-skipped")).toBeNull();
+  expect(todayDialog.querySelector("[data-past-skipped-note]")).toBeNull();
+  fireEvent.click(within(todayDialog).getByRole("button", { name: "닫기" }));
+
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+  expect(screen.queryByRole("alert", { name: "과거 실행 불가" })).toBeNull();
+  const searchBtn = screen.getByRole("button", { name: "검색" }) as HTMLButtonElement;
+  expect(searchBtn.disabled).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "조건 1개 편집" }));
+  const pastDialog = await screen.findByRole("dialog", { name: "조건 편집 창" });
+  expect(pastDialog.querySelectorAll("[data-past-block]")).toHaveLength(0);
+  expect(within(pastDialog).getByRole("button", { name: "ETF 제외 해제" }).getAttribute("data-past-skipped")).toBeNull();
+  expect(within(pastDialog).getByRole("button", { name: "관리종목 제외 해제" }).getAttribute("data-past-skipped")).toBe("true");
+  expect(within(pastDialog).getByRole("button", { name: "거래정지 제외 해제" }).getAttribute("data-past-skipped")).toBe("true");
+  expect(within(pastDialog).getByText("오늘 지정 상태라 지난 날짜에는 적용하지 않습니다")).toBeTruthy();
+  fireEvent.click(within(pastDialog).getByRole("button", { name: "닫기" }));
+
+  fireEvent.click(searchBtn);
+  await waitFor(() => expect(env.historyReqs).toHaveLength(1));
+
+  const pastResults = screen.getByRole("region", { name: "과거 결과" });
+  const notice = pastResults.querySelector("[data-past-skipped-note]");
+  expect(notice).toBeTruthy();
+  expect(notice?.textContent).toContain("관리종목·거래정지");
+  expect(notice?.textContent).toContain("오늘 지정 상태라 지난 날짜에는 적용하지 않습니다");
+});
+
+test("skippedExcludes가 비어 있으면 과거 결과 위에 미적용 안내를 띄우지 않는다", async () => {
+  setupServer([DAILY_SCREEN], HISTORY_RESULT);
+  renderWindowedPanel();
+
+  await screen.findByText("일봉 돌파");
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+  await screen.findByText(/13,560건/);
+
+  const pastResults = screen.getByRole("region", { name: "과거 결과" });
+  expect(pastResults.querySelector("[data-past-skipped-note]")).toBeNull();
 });
 
 test("AC #10 & #14: 누르면 매칭일로 이동 토글은 과거 모드에서만 보이고, 같은 종목의 다른 날짜는 클릭한 행만 선택된다", async () => {

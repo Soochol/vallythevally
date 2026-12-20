@@ -554,6 +554,7 @@ fn screener_history_dtos_json_shape() {
             listed_too_short: 4,
             history_short: 5,
         },
+        skipped_excludes: vec![],
     };
     let result_json = serde_json::to_value(&result).unwrap();
     assert_eq!(
@@ -577,10 +578,23 @@ fn screener_history_dtos_json_shape() {
                 "noData": 3,
                 "listedTooShort": 4,
                 "historyShort": 5
-            }
+            },
+            "skippedExcludes": []
         })
     );
-    assert_eq!(serde_json::from_value::<ScreenerHistoryResult>(result_json).unwrap(), result);
+    assert_eq!(serde_json::from_value::<ScreenerHistoryResult>(result_json.clone()).unwrap(), result);
+
+    let mut omitted_skipped = result_json;
+    omitted_skipped.as_object_mut().unwrap().remove("skippedExcludes");
+    assert_eq!(serde_json::from_value::<ScreenerHistoryResult>(omitted_skipped).unwrap(), result);
+
+    let with_skipped = ScreenerHistoryResult {
+        skipped_excludes: vec![ExcludeKind::Managed, ExcludeKind::TradingHalted],
+        ..result
+    };
+    let with_skipped_json = serde_json::to_value(&with_skipped).unwrap();
+    assert_eq!(with_skipped_json["skippedExcludes"], json!(["managed", "trading_halted"]));
+    assert_eq!(serde_json::from_value::<ScreenerHistoryResult>(with_skipped_json).unwrap(), with_skipped);
 
     let refused = ScreenerHistoryRefused {
         error: ApiErrorBody {

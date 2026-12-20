@@ -311,17 +311,15 @@ async fn history_refuses_unsupported_items_with_422_and_allows_static_excludes_m
         .post("history", json!({"screen": refused_screen, "from": days[0].to_string(), "to": days[9].to_string()}))
         .await;
     assert_eq!(status, 422, "{body}");
+    assert_eq!(body["error"]["message"], "과거 날짜에는 실행할 수 없는 조건이 있습니다");
     let refused = body["refused"].as_array().unwrap();
-    assert_eq!(refused.len(), 9, "{body}");
-    assert_eq!(refused[0]["target"], json!({"kind": "exclude", "exclude": "managed"}));
-    assert_eq!(refused[1]["target"], json!({"kind": "exclude", "exclude": "investment_warning"}));
-    assert_eq!(refused[2]["target"], json!({"kind": "exclude", "exclude": "trading_halted"}));
-    assert_eq!(refused[3]["target"], json!({"kind": "condition", "index": 0}));
-    assert_eq!(refused[4]["target"], json!({"kind": "condition", "index": 1}));
-    assert_eq!(refused[5]["target"], json!({"kind": "condition", "index": 2}));
-    assert_eq!(refused[6]["target"], json!({"kind": "condition", "index": 3}));
-    assert_eq!(refused[7]["target"], json!({"kind": "condition", "index": 4}));
-    assert_eq!(refused[8]["target"], json!({"kind": "condition", "index": 5}));
+    assert_eq!(refused.len(), 6, "{body}");
+    assert_eq!(refused[0]["target"], json!({"kind": "condition", "index": 0}));
+    assert_eq!(refused[1]["target"], json!({"kind": "condition", "index": 1}));
+    assert_eq!(refused[2]["target"], json!({"kind": "condition", "index": 2}));
+    assert_eq!(refused[3]["target"], json!({"kind": "condition", "index": 3}));
+    assert_eq!(refused[4]["target"], json!({"kind": "condition", "index": 4}));
+    assert_eq!(refused[5]["target"], json!({"kind": "condition", "index": 5}));
 
     let allowed_screen = simple_screen(
         json!([{"kind": "market_cap", "min": 40_000_000_000.0, "max": null}]),
@@ -332,6 +330,7 @@ async fn history_refuses_unsupported_items_with_422_and_allows_static_excludes_m
         .post("history", json!({"screen": allowed_screen, "from": days[0].to_string(), "to": days[9].to_string()}))
         .await;
     assert_eq!(ok_status, 200, "{ok_body}");
+    assert_eq!(ok_body["skippedExcludes"], json!([]));
     let syms: Vec<&str> = ok_body["rows"]
         .as_array()
         .unwrap()
@@ -351,6 +350,81 @@ async fn history_refuses_unsupported_items_with_422_and_allows_static_excludes_m
     assert_eq!(micro_status, 200, "{micro_body}");
     assert_eq!(micro_body["total"], 0);
     assert!(micro_body["excluded"]["noData"].as_u64().unwrap() > 0, "{micro_body}");
+}
+
+#[tokio::test]
+async fn history_skips_status_excludes_while_keeping_kind_excludes_and_today_run_still_applies_them() {
+    let days = open_days(day(2026, 1, 2), 6);
+    let normal = stock("200010", "보통주", days.iter().map(|&d| bar(d, 50_000, 1_000)).collect());
+    let mut managed = stock("200020", "관리주", days.iter().map(|&d| bar(d, 50_000, 1_000)).collect());
+    managed.audit_info = "관리종목".into();
+    let mut halted = stock("200030", "정지주", days.iter().map(|&d| bar(d, 50_000, 1_000)).collect());
+    halted.audit_info = "거래정지".into();
+    let mut etf = stock("200040", "KODEX시험", days.iter().map(|&d| bar(d, 50_000, 1_000)).collect());
+    etf.market_code = "8".into();
+    let session = loaded(KrxMarket {
+        days: days.clone(),
+        stocks: vec![normal, managed, halted, etf],
+    })
+    .await;
+
+    let with_status_excludes = simple_screen(
+        json!([{"kind": "value_range", "period": "D", "recentBars": 1, "field": "close", "min": 40_000.0, "max": null}]),
+        json!(["etf", "managed", "trading_halted"]),
+    );
+    let with_kind_only = simple_screen(
+        json!([{"kind": "value_range", "period": "D", "recentBars": 1, "field": "close", "min": 40_000.0, "max": null}]),
+        json!(["etf"]),
+    );
+
+    let (hist_status, hist_body) = session
+        .api
+        .post(
+            "history",
+            json!({
+                "screen": with_status_excludes,
+                "from": days[0].to_string(),
+                "to": days[5].to_string(),
+                "sort": "day_asc"
+            }),
+        )
+        .await;
+    assert_eq!(hist_status, 200, "{hist_body}");
+    assert_eq!(hist_body["skippedExcludes"], json!(["managed", "trading_halted"]));
+
+    let (kind_status, kind_body) = session
+        .api
+        .post(
+            "history",
+            json!({
+                "screen": with_kind_only,
+                "from": days[0].to_string(),
+                "to": days[5].to_string(),
+                "sort": "day_asc"
+            }),
+        )
+        .await;
+    assert_eq!(kind_status, 200, "{kind_body}");
+    assert_eq!(kind_body["skippedExcludes"], json!([]));
+    assert_eq!(hist_body["rows"], kind_body["rows"]);
+
+    let hist_syms: Vec<&str> = hist_body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["symbol"].as_str().unwrap())
+        .collect();
+    assert_eq!(hist_syms, vec!["200010", "200020", "200030"]);
+
+    let (run_status, run_body) = session.api.post("run", with_status_excludes).await;
+    assert_eq!(run_status, 200, "{run_body}");
+    let run_syms: Vec<&str> = run_body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["symbol"].as_str().unwrap())
+        .collect();
+    assert_eq!(run_syms, vec!["200010"]);
 }
 
 #[tokio::test]

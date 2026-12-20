@@ -1758,7 +1758,7 @@ impl Screener {
             return Err(HistoryFailure::Refused(ScreenerHistoryRefused {
                 error: ApiErrorBody {
                     code: api::ApiErrorCode::BadRequest,
-                    message: "과거 날짜에는 실행할 수 없는 조건이나 제외 항목이 있습니다".to_owned(),
+                    message: "과거 날짜에는 실행할 수 없는 조건이 있습니다".to_owned(),
                     reason: Some(ApiErrorReason::Unsupported),
                     retry_at: None,
                     manual_action_required: false,

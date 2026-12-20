@@ -96,18 +96,30 @@ fn sort_rows_breaks_same_day_ties_by_traded_desc_then_symbol_asc_for_day_sorts()
 }
 
 #[test]
-fn refused_for_history_separates_status_excludes_and_unsupported_conditions_from_allowed() {
+fn refused_for_history_refuses_only_unsupported_conditions_and_not_status_excludes() {
     let screen: Screen = serde_json::from_value(json!({
         "id": "S1",
         "name": "검증",
         "markets": ["kospi"],
-        "exclude": ["etf", "preferred", "managed", "trading_halted"],
+        "exclude": [
+            "etf",
+            "preferred",
+            "managed",
+            "investment_caution_alert",
+            "investment_warning",
+            "investment_danger",
+            "investment_caution",
+            "short_term_overheated",
+            "trading_halted"
+        ],
         "conditions": [
             {"kind": "new_high", "period": "D", "recentBars": 1, "field": "high", "n": 20},
             {"kind": "rank", "by": "gain", "within": 10},
             {"kind": "new_high", "period": "W", "recentBars": 1, "field": "high", "n": 5},
+            {"kind": "new_high", "period": "M", "recentBars": 1, "field": "high", "n": 3},
             {"kind": "surge", "period": "5m", "recentBars": 1, "field": "volume", "n": 10, "times": 2.0},
             {"kind": "quote_wall", "period": "5m", "recentBars": 1, "side": "ask", "basis": "same", "test": "reach", "minWallWon": null},
+            {"kind": "quote_totals", "period": "5m", "recentBars": 1, "mode": "buy_dominant", "minRatio": null, "minTotalWon": null},
             {"kind": "market_cap", "min": 100_000_000_000.0, "max": null},
             {"kind": "program_net_buy", "days": 3, "minMillionWon": 100.0, "maxMillionWon": null}
         ]
@@ -115,12 +127,138 @@ fn refused_for_history_separates_status_excludes_and_unsupported_conditions_from
     .unwrap();
     let refused = refused_for_history(&screen);
     assert_eq!(refused.len(), 6);
-    assert_eq!(refused[0].target, ScreenerHistoryRefusalTarget::Exclude { exclude: ExcludeKind::Managed });
-    assert_eq!(refused[1].target, ScreenerHistoryRefusalTarget::Exclude { exclude: ExcludeKind::TradingHalted });
-    assert_eq!(refused[2].target, ScreenerHistoryRefusalTarget::Condition { index: 1 });
-    assert_eq!(refused[3].target, ScreenerHistoryRefusalTarget::Condition { index: 2 });
-    assert_eq!(refused[4].target, ScreenerHistoryRefusalTarget::Condition { index: 3 });
-    assert_eq!(refused[5].target, ScreenerHistoryRefusalTarget::Condition { index: 4 });
+    assert_eq!(refused[0].target, ScreenerHistoryRefusalTarget::Condition { index: 1 });
+    assert_eq!(refused[1].target, ScreenerHistoryRefusalTarget::Condition { index: 2 });
+    assert_eq!(refused[2].target, ScreenerHistoryRefusalTarget::Condition { index: 3 });
+    assert_eq!(refused[3].target, ScreenerHistoryRefusalTarget::Condition { index: 4 });
+    assert_eq!(refused[4].target, ScreenerHistoryRefusalTarget::Condition { index: 5 });
+    assert_eq!(refused[5].target, ScreenerHistoryRefusalTarget::Condition { index: 6 });
+}
+
+#[test]
+fn partition_excludes_separates_kind_and_deduplicated_status_excludes_in_order() {
+    let input = [
+        ExcludeKind::Etf,
+        ExcludeKind::TradingHalted,
+        ExcludeKind::Preferred,
+        ExcludeKind::Managed,
+        ExcludeKind::TradingHalted,
+        ExcludeKind::Reit,
+        ExcludeKind::InvestmentCautionAlert,
+        ExcludeKind::Spac,
+        ExcludeKind::InvestmentWarning,
+        ExcludeKind::Etn,
+        ExcludeKind::InvestmentDanger,
+        ExcludeKind::Infrastructure,
+        ExcludeKind::InvestmentCaution,
+        ExcludeKind::MutualFund,
+        ExcludeKind::ShortTermOverheated,
+        ExcludeKind::Managed,
+    ];
+    let (applied, skipped) = partition_excludes(&input);
+    assert_eq!(
+        applied,
+        vec![
+            ExcludeKind::Etf,
+            ExcludeKind::Preferred,
+            ExcludeKind::Reit,
+            ExcludeKind::Spac,
+            ExcludeKind::Etn,
+            ExcludeKind::Infrastructure,
+            ExcludeKind::MutualFund,
+        ]
+    );
+    assert_eq!(
+        skipped,
+        vec![
+            ExcludeKind::TradingHalted,
+            ExcludeKind::Managed,
+            ExcludeKind::InvestmentCautionAlert,
+            ExcludeKind::InvestmentWarning,
+            ExcludeKind::InvestmentDanger,
+            ExcludeKind::InvestmentCaution,
+            ExcludeKind::ShortTermOverheated,
+        ]
+    );
+}
+
+#[test]
+fn run_history_skips_status_excludes_and_applies_kind_excludes() {
+    let days = open_days(day(2026, 3, 2), 3);
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(&dir.path().join("screener.duckdb")).unwrap();
+    let bar_for = |d| DayBar {
+        day: d,
+        ohlcv: Ohlcv::try_new(
+            Price::from_centi(10_000 * 100).unwrap(),
+            Price::from_centi(10_000 * 100).unwrap(),
+            Price::from_centi(10_000 * 100).unwrap(),
+            Price::from_centi(10_000 * 100).unwrap(),
+            Volume(1_000),
+        )
+        .unwrap(),
+        traded: MillionWon(10),
+    };
+    let entries = [
+        ("310001", "정상주", vec![]),
+        ("310002", "관리주", vec![ExcludeKind::Managed]),
+        ("310003", "정지주", vec![ExcludeKind::TradingHalted]),
+        ("310004", "이티에프", vec![ExcludeKind::Etf]),
+    ];
+    let listings: Vec<ScreenerListing> = entries
+        .iter()
+        .map(|(code, name, excludable_as)| ScreenerListing {
+            code: StockCode::parse(code).unwrap(),
+            name: (*name).to_owned(),
+            listed_on: Some(days[0]),
+            excludable_as: excludable_as.clone(),
+            market: Market::Kospi,
+            listed_shares: NonZeroU64::new(1_000_000),
+        })
+        .collect();
+    store.replace_listing(&listings).unwrap();
+    store.extend_calendar(&days).unwrap();
+    let writes: Vec<Write> = listings
+        .iter()
+        .map(|item| Write::Extend {
+            code: item.code,
+            bars: days.iter().copied().map(bar_for).collect(),
+            reached_origin: true,
+        })
+        .collect();
+    store.write(&writes).unwrap();
+    store.set_last_day(*days.last().unwrap()).unwrap();
+    let edition = Edition::load(&store).unwrap();
+
+    let screen = Screen {
+        id: "S-SKIP".into(),
+        name: "상태제외건너뜀".into(),
+        markets: vec![],
+        exclude: vec![
+            ExcludeKind::Managed,
+            ExcludeKind::Etf,
+            ExcludeKind::TradingHalted,
+            ExcludeKind::Managed,
+        ],
+        conditions: vec![],
+        minute_bars: MinuteBarMode::Confirmed,
+    };
+    let runnable = parse_screen(&screen).unwrap();
+    let cancel = AtomicBool::new(false);
+    let result = run_history(
+        &edition,
+        &runnable,
+        days[0],
+        *days.last().unwrap(),
+        ScreenerHistorySort::DayAsc,
+        DEFAULT_HISTORY_LIMIT,
+        &cancel,
+        None,
+    )
+    .unwrap();
+    assert_eq!(result.skipped_excludes, vec![ExcludeKind::Managed, ExcludeKind::TradingHalted]);
+    let symbols: Vec<&str> = result.rows.iter().map(|r| r.symbol.0.as_str()).collect();
+    assert_eq!(symbols, vec!["310001", "310002", "310003"]);
 }
 
 struct Lcg(u64);

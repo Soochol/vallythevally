@@ -264,6 +264,7 @@ test("과거 실행 상태는 창별로 관리되고, 수동 runHistory만 API�
     ],
     truncated: false,
     excluded: { refused: [], noData: 0, listedTooShort: 0, historyShort: 0 },
+    skippedExcludes: [],
   };
   const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify(historyResult), { status: 200 }));
   vi.stubGlobal("fetch", fetchMock);
@@ -279,7 +280,7 @@ test("과거 실행 상태는 창별로 관리되고, 수동 runHistory만 API�
 
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({
     error: { code: "bad_request", reason: "unsupported", message: "과거 실행 불가", retryAt: null, manualActionRequired: false },
-    refused: [{ target: { kind: "exclude", exclude: "managed" }, reason: "오늘 지정 상태라 지난 날짜에는 알 수 없습니다" }],
+    refused: [{ target: { kind: "condition", index: 0 }, reason: "순위 조건은 지난 날짜에는 실행할 수 없습니다" }],
   }), { status: 422 }));
   await useScreenerStore.getState().runHistory("w1", {
     screen,
