@@ -131,10 +131,15 @@
         margin: 0 0 12px;
         color: var(--text-2);
       }
-      .legal-section ul {
+      .legal-section ul,
+      .legal-section ol {
         margin: 0 0 12px;
         padding-left: 20px;
         color: var(--text-2);
+      }
+      .legal-section ol ul {
+        margin-top: 6px;
+        margin-bottom: 0;
       }
       .legal-section li + li { margin-top: 6px; }
       .legal-dl {
@@ -187,12 +192,12 @@
     <main class="legal-main">
       <article>
         <h1 class="legal-title">이용약관</h1>
-        <p class="legal-meta">시행일 · 버전 <span data-legal-field="effectiveDate">2026-12-07</span></p>
+        <p class="legal-meta">시행일 · 버전 <span data-legal-field="effectiveDate">2026-12-28</span></p>
         <p class="legal-notice" data-legal-pending>운영 주체 및 연락처 정보는 정식 공개 전 준비 중입니다.</p>
 
         <section class="legal-section" aria-labelledby="sec-service">
           <h2 id="sec-service">1. 서비스 내용</h2>
-          <p>tikk은 국내 상장 종목의 차트, 호가·체결 보기, 히트맵, 스크리너, 백테스트, 계정 셋업(관심종목·레이아웃·드로잉·조건식) 저장 및 동기화, AI 전략 코드 보조 도구를 제공합니다.</p>
+          <p>tikk은 국내 상장 종목의 차트, 호가·체결 보기, 히트맵, 스크리너, 백테스트, 게시판·채팅, 계정 셋업(관심종목·레이아웃·드로잉·조건식) 저장 및 동기화, AI 전략 코드 보조 도구를 제공합니다.</p>
           <p>시세·계좌·주문 연결에 쓰는 증권사 API 키는 이용자 기기(브라우저 금고 또는 앱)에만 보관하며 서비스 서버는 받지 않습니다.</p>
         </section>
 
@@ -215,17 +220,42 @@
             <li>사용 한도를 우회하기 위해 반복 가입·탈퇴하거나 다수의 계정을 만드는 행위</li>
             <li>타인의 계정을 도용하거나 보안 장치를 우회해 무단 접근을 시도하는 행위</li>
             <li>관계 법령이나 이 약관을 위반하는 행위</li>
+            <li>4조(커뮤니티)에서 정한 올릴 수 없는 게시물을 올리는 행위</li>
           </ul>
           <p>위반 또는 남용이 확인되면 요청 한도 적용, 일부 기능 제한 또는 계정 이용 제한 조치를 할 수 있습니다.</p>
         </section>
 
+        <section class="legal-section" aria-labelledby="community">
+          <h2 id="community">4. 커뮤니티(게시판·채팅)</h2>
+          <ol>
+            <li><strong>게시물의 책임</strong>: 이용자가 올린 게시글·댓글·채팅·이미지(이하 "게시물")의 책임은 올린 이용자에게 있습니다. 게시물은 이용자 개인의 의견이며 tikk의 의견이나 투자 권유가 아닙니다. 종목 글 아래에는 이 점을 늘 표시합니다.</li>
+            <li><strong>공개 범위</strong>: 게시물과 닉네임은 다른 이용자에게 공개됩니다. 개인정보나 다른 사람의 정보를 게시물에 적지 마세요.</li>
+            <li>
+              <strong>올릴 수 없는 게시물</strong>: 다음 게시물은 올릴 수 없으며, 일부는 등록 단계에서 막습니다.
+              <ul>
+                <li>유료 종목 추천, 리딩방 모집, 수익 보장 등 투자 권유·유인 목적의 글</li>
+                <li>외부 메신저(오픈채팅, 텔레그램 등) 연결이나 전화번호를 통한 연락 유도</li>
+                <li>시세 조종이나 허위 사실 유포로 의심되는 글</li>
+                <li>욕설·비방·차별, 다른 사람의 개인정보나 권리를 침해하는 글</li>
+                <li>운영자나 tikk을 사칭하는 닉네임·글</li>
+                <li>관계 법령이나 이 약관을 위반하는 글</li>
+              </ul>
+            </li>
+            <li><strong>신고와 자동 접힘</strong>: 이용자는 부적절한 게시물을 신고할 수 있습니다. 서로 다른 이용자의 신고가 3건 쌓인 게시글은 운영자가 검토할 때까지 자동으로 접혀 본문이 보이지 않습니다. 운영자가 검토한 뒤 다시 펼치거나 숨길 수 있습니다.</li>
+            <li><strong>운영 조치</strong>: 위 게시물이 확인되면 사전 통지 없이 숨기거나 삭제할 수 있고, 위반 정도에 따라 커뮤니티 이용을 1일, 7일 또는 영구히 제한할 수 있습니다.</li>
+            <li><strong>채팅 보관</strong>: 채팅은 작성 후 30일이 지나면 자동으로 삭제되며, 쓴 뒤 2분 안에만 직접 지울 수 있습니다.</li>
+            <li><strong>탈퇴와 게시물</strong>: 탈퇴해도 게시글·댓글·채팅은 삭제되지 않고 작성자가 "탈퇴한 사용자"로 표시됩니다. 탈퇴 뒤에는 본인 글을 지울 수 없으므로, 지우고 싶은 게시물은 탈퇴 전에 삭제해 주세요.</li>
+            <li><strong>게시물의 이용</strong>: 게시물의 권리는 작성자에게 있습니다. tikk은 서비스 안에서 게시물을 보여 주고 운영 목적으로 보관·배열하는 범위에서만 사용합니다.</li>
+          </ol>
+        </section>
+
         <section class="legal-section" aria-labelledby="sec-change-service">
-          <h2 id="sec-change-service">4. 서비스 중단 및 변경</h2>
+          <h2 id="sec-change-service">5. 서비스 중단 및 변경</h2>
           <p>운영·보안·장애 대응 등 필요한 사유가 있을 때 서비스의 전부 또는 일부를 변경하거나 일시 중단할 수 있습니다. 중요한 변경은 서비스 화면을 통해 안내합니다.</p>
         </section>
 
         <section class="legal-section" aria-labelledby="sec-ai">
-          <h2 id="sec-ai">5. AI 보조 한도</h2>
+          <h2 id="sec-ai">6. AI 보조 한도</h2>
           <ul>
             <li>AI 전략 코드 보조 기능은 가입 후 24시간이 지난 계정부터 이용할 수 있습니다.</li>
             <li>계정별 일일·월간 호출 횟수 및 토큰 한도와 서비스 전체 일일 예산 상한이 적용되며, 한도에 도달하면 다음 초기화 시각까지 이용이 제한됩니다.</li>
@@ -234,13 +264,13 @@
         </section>
 
         <section class="legal-section" aria-labelledby="sec-responsibility">
-          <h2 id="sec-responsibility">6. 투자 판단과 주문의 책임</h2>
-          <p>서비스가 제공하는 차트, 지표, 스크리너, 백테스트, AI 보조 결과는 참고 도구이며 투자 자문이나 매매 권유가 아닙니다.</p>
+          <h2 id="sec-responsibility">7. 투자 판단과 주문의 책임</h2>
+          <p>서비스가 제공하는 차트, 지표, 스크리너, 백테스트, AI 보조 결과와 다른 이용자의 게시물은 참고 자료이며 투자 자문이나 매매 권유가 아닙니다.</p>
           <p>모든 투자 판단과 주문의 입력·실행·취소·체결 확인에 따른 책임은 전적으로 이용자 본인에게 있습니다.</p>
         </section>
 
         <section class="legal-section" aria-labelledby="sec-disclaimer">
-          <h2 id="sec-disclaimer">7. 면책</h2>
+          <h2 id="sec-disclaimer">8. 면책</h2>
           <ul>
             <li>통신 장애, 외부 시세·증권사 연결의 지연·누락·오류, 이용자의 설정·전략 코드·주문 입력 착오로 발생한 손실에 대해 고의 또는 중대한 과실이 없는 한 책임을 지지 않습니다.</li>
             <li>이용자의 기기 보안 관리 소홀이나 증권사 API 키 관리 부주의로 발생한 손해에 대해 책임을 지지 않습니다.</li>
@@ -248,12 +278,12 @@
         </section>
 
         <section class="legal-section" aria-labelledby="sec-amend">
-          <h2 id="sec-amend">8. 약관 변경</h2>
+          <h2 id="sec-amend">9. 약관 변경</h2>
           <p>약관을 변경할 때에는 적용일과 변경 내용을 서비스 화면과 이 페이지에 고지합니다.</p>
         </section>
 
         <section class="legal-section" aria-labelledby="sec-operator">
-          <h2 id="sec-operator">9. 운영 주체 및 문의</h2>
+          <h2 id="sec-operator">10. 운영 주체 및 문의</h2>
           <dl class="legal-dl">
             <dt>운영 주체</dt>
             <dd data-legal-field="operatorName" data-empty="true">준비 중</dd>

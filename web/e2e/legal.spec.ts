@@ -57,11 +57,16 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await page.goto("/privacy.html");
   await expect(page.getByRole("heading", { level: 1, name: "개인정보처리방침" })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
+  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-28");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("준비 중");
   await expect(page.locator('[data-legal-field="privacyOfficer"]')).toHaveText("준비 중");
   await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveText("준비 중");
   await expect(page.locator('[data-legal-field="address"]')).toHaveText("준비 중");
   await expect(page.locator("[data-legal-pending]")).toBeVisible();
+  await expect(page.getByText("커뮤니티 활동 정보")).toBeVisible();
+  await expect(page.getByText(/30일이 지나면 자동으로 삭제/)).toBeVisible();
+  await expect(page.getByText(/탈퇴한 사용자/)).toBeVisible();
+  await expect(page.getByText(/1년 동안 보관한 뒤 삭제/)).toBeVisible();
   await expect(page.getByText("Cloudflare, Inc.")).toBeVisible();
   await expect(page.getByText("Anthropic, PBC")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: /만 14세 미만/ })).toBeVisible();
@@ -71,12 +76,22 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await page.goto("/terms.html");
   await expect(page.getByRole("heading", { level: 1, name: "이용약관" })).toBeVisible();
   await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", "index, follow");
+  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-28");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("준비 중");
   await expect(page.locator("[data-legal-pending]")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "4. 커뮤니티(게시판·채팅)" })).toBeVisible();
+  await expect(page.getByText(/신고가 3건 쌓인 게시글/)).toBeVisible();
   await expect(page.getByText(/가입 후 24시간/)).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: /투자 판단과 주문/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "7. 투자 판단과 주문의 책임" })).toBeVisible();
+  await expect(page.getByText(/다른 이용자의 게시물은 참고 자료/)).toBeVisible();
   expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
   await shot(page, "legal-terms-1440.png");
+
+  await page.goto("/terms.html#community");
+  await expect(page.locator("h2#community")).toBeVisible();
+  await expect(page.locator("h2#community")).toHaveText("4. 커뮤니티(게시판·채팅)");
+  await expect(page.locator("h2#community")).toBeInViewport();
+  await shot(page, "legal-terms-community-1440.png");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/privacy.html");
@@ -105,12 +120,13 @@ test("legal-operator.json에 값이 채워지면 페이지에 반영되고 실�
         privacyOfficer: "홍길동",
         contactEmail: "privacy@example.test",
         address: "서울특별시 중구 예시로 1",
-        effectiveDate: "2026-12-07",
+        effectiveDate: "2026-12-28",
       }),
     }),
   );
 
   await page.goto("/privacy.html");
+  await expect(page.locator('[data-legal-field="effectiveDate"]')).toHaveText("2026-12-28");
   await expect(page.locator('[data-legal-field="operatorName"]')).toHaveText("예시 운영 주체");
   await expect(page.locator('[data-legal-field="privacyOfficer"]')).toHaveText("홍길동");
   await expect(page.locator('[data-legal-field="contactEmail"]')).toHaveAttribute("href", "mailto:privacy@example.test");
