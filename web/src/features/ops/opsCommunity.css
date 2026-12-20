@@ -1,0 +1,200 @@
+.ops-comm-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+
+.ops-comm-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s4);
+  border: 0;
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+
+.ops-comm-section-title {
+  margin: 0;
+  font-size: var(--fs-l);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ops-comm-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.ops-comm-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.ops-comm-label {
+  font-size: var(--fs-s);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.ops-comm-textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 96px;
+}
+
+.ops-comm-duration-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.ops-comm-custom-hours {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--fs-s);
+  color: var(--text-2);
+}
+
+.ops-comm-hours-input {
+  width: 88px;
+}
+
+.ops-comm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+
+.ops-comm-error {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--danger);
+}
+
+.ops-comm-confirm-line {
+  margin: 0;
+  font-size: var(--fs-b);
+  color: var(--text);
+}
+
+.ops-comm-confirm-warn {
+  margin: 0;
+  font-size: var(--fs-s);
+  color: var(--warning);
+}
+
+.ops-comm-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.ops-comm-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-s);
+}
+
+.ops-comm-table th,
+.ops-comm-table td {
+  padding: var(--s2);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.ops-comm-table tbody tr {
+  border-top: 1px solid var(--line-subtle);
+}
+
+.ops-comm-cell-title {
+  font-weight: 500;
+  color: var(--text);
+}
+
+.ops-comm-spikes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.ops-comm-spike-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r-m);
+  background: var(--bg);
+}
+
+.ops-comm-spike-count {
+  font-size: var(--fs-xs);
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.ops-comm-report-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ops-comm-report-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s3);
+  border-radius: var(--r-m);
+  background: var(--bg);
+}
+
+.ops-comm-report-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.ops-comm-report-preview {
+  margin: 0;
+  font-size: var(--fs-b);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.ops-comm-meta-text {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.ops-comm-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.ops-comm-sanction-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.ops-comm-account-input {
+  min-width: 200px;
+  flex: 1;
+}
+
+.ops-comm-reason-input {
+  min-width: 180px;
+  flex: 1;
+}
