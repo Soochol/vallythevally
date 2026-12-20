@@ -3,9 +3,10 @@ import type { PatternBar } from "../../api/generated/PatternBar";
 import type { SimilarPattern } from "../../api/generated/SimilarPattern";
 import { ApiRequestError } from "../../api/http";
 import * as api from "../../api/similarPatterns";
+import { windowId } from "../../layout/kinds";
 import { useAccountStore } from "../../stores/account";
-import { useSelectionStore } from "../../stores/selection";
-import type { SearchSession } from "../../stores/similar";
+import { runLatestToastUndo, useSelectionStore, visibleToasts } from "../../stores/selection";
+import { useSimilarStore, type SearchSession } from "../../stores/similar";
 import { DEFAULT_SIMILAR_FILTERS } from "../../stores/similarExplain";
 import {
   buildSimilarPatternInput,
@@ -351,6 +352,167 @@ describe("similar libraryStore helpers", () => {
       expect(useSimilarLibraryStore.getState().error).toBe("요청이 너무 잦습니다");
     } finally {
       vi.useRealTimers();
+      vi.restoreAllMocks();
+    }
+  });
+
+  const seedSignedInAccountPattern = (id: string, name: string) => {
+    vi.restoreAllMocks();
+    useSelectionStore.getState().clearToasts();
+    useAccountStore.setState({ status: { state: "signed_in", user: { id: "u1", email: "a@b.c", name: "u" } } as never });
+    const session = makeSession();
+    const doc: SimilarPattern = {
+      ...buildSimilarPatternInput(session, { id, name, memo: "", tags: [], revision: 10 }),
+      updatedAt: 1000,
+    };
+    const entry: LibraryPatternEntry = {
+      id: doc.id,
+      source: "account",
+      summary: similarPatternToSummary(doc),
+      full: doc,
+    };
+    useSimilarLibraryStore.setState({ accountItems: [entry], localItems: [], deletingKeys: [], loaded: true, loading: false, error: null });
+    return { session, doc };
+  };
+
+  it("restores an account pattern via runLatestToastUndo while DELETE is still in flight without detaching the open session", async () => {
+    const { session, doc } = seedSignedInAccountPattern("pat-inflight-undo", "진행중 복구");
+    const winId = windowId("similar-1");
+    useSimilarStore.setState({
+      windows: {
+        [winId]: {
+          session: { ...session, libId: doc.id, libName: doc.name },
+          history: [],
+          nav: { kind: "ref" },
+          status: "idle",
+          error: null,
+          retryAt: null,
+        },
+      },
+    });
+
+    let resolveDelete!: () => void;
+    vi.spyOn(api, "deleteSimilarPattern").mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveDelete = resolve; }),
+    );
+    const saveSpy = vi.spyOn(api, "saveSimilarPattern").mockImplementationOnce(
+      async (input) => ({ ...input, updatedAt: 2000 }),
+    );
+
+    try {
+      const deletePromise = useSimilarLibraryStore.getState().deleteWithUndo(doc.id, "account");
+      expect(useSimilarLibraryStore.getState().accountItems).toHaveLength(0);
+
+      expect(runLatestToastUndo()).toBe(true);
+      expect(saveSpy).not.toHaveBeenCalled();
+
+      resolveDelete();
+      expect(await deletePromise).toBe(true);
+      await vi.waitFor(() => {
+        expect(useSimilarLibraryStore.getState().accountItems.map((e) => e.id)).toEqual([doc.id]);
+      });
+      expect(saveSpy).toHaveBeenCalledTimes(1);
+      expect(useSimilarStore.getState().windows[winId]?.session?.libId).toBe(doc.id);
+    } finally {
+      useSelectionStore.getState().clearToasts();
+      useSimilarStore.setState({ windows: {} });
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("detaches the open session when in-flight undo fails during restore PUT", async () => {
+    const { session, doc } = seedSignedInAccountPattern("pat-inflight-put-fail", "복원 실패");
+    const winId = windowId("similar-1");
+    useSimilarStore.setState({
+      windows: {
+        [winId]: {
+          session: { ...session, libId: doc.id, libName: doc.name },
+          history: [],
+          nav: { kind: "ref" },
+          status: "idle",
+          error: null,
+          retryAt: null,
+        },
+      },
+    });
+
+    let resolveDelete!: () => void;
+    vi.spyOn(api, "deleteSimilarPattern").mockImplementationOnce(
+      () => new Promise<void>((resolve) => { resolveDelete = resolve; }),
+    );
+    vi.spyOn(api, "saveSimilarPattern").mockRejectedValueOnce(new Error("복원 실패"));
+
+    try {
+      const deletePromise = useSimilarLibraryStore.getState().deleteWithUndo(doc.id, "account");
+      expect(runLatestToastUndo()).toBe(true);
+
+      resolveDelete();
+      expect(await deletePromise).toBe(true);
+      await vi.waitFor(() => {
+        expect(useSimilarStore.getState().windows[winId]?.session?.libId).toBeNull();
+      });
+      expect(useSimilarLibraryStore.getState().accountItems).toHaveLength(0);
+      expect(visibleToasts(useSelectionStore.getState()).some((t) => t.tone === "error" && t.text === "패턴을 되돌리지 못했습니다")).toBe(true);
+    } finally {
+      useSelectionStore.getState().clearToasts();
+      useSimilarStore.setState({ windows: {} });
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("rolls back without saving or showing an error toast when an in-flight DELETE rejects after undo", async () => {
+    const { doc } = seedSignedInAccountPattern("pat-inflight-fail", "실패중 복구");
+
+    let rejectDelete!: (err: Error) => void;
+    vi.spyOn(api, "deleteSimilarPattern").mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => { rejectDelete = reject; }),
+    );
+    const saveSpy = vi.spyOn(api, "saveSimilarPattern").mockImplementation(
+      async (input) => ({ ...input, updatedAt: 2000 }),
+    );
+
+    try {
+      const deletePromise = useSimilarLibraryStore.getState().deleteWithUndo(doc.id, "account");
+      expect(useSimilarLibraryStore.getState().accountItems).toHaveLength(0);
+      expect(runLatestToastUndo()).toBe(true);
+
+      rejectDelete(new Error("삭제 실패"));
+      expect(await deletePromise).toBe(false);
+      await Promise.resolve();
+
+      expect(useSimilarLibraryStore.getState().accountItems.map((e) => e.id)).toEqual([doc.id]);
+      expect(saveSpy).not.toHaveBeenCalled();
+      expect(visibleToasts(useSelectionStore.getState()).filter((t) => t.tone === "error")).toHaveLength(0);
+    } finally {
+      useSelectionStore.getState().clearToasts();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("rolls back, clears the undo toast, and shows an error toast when DELETE rejects before undo", async () => {
+    const { doc } = seedSignedInAccountPattern("pat-fail-no-undo", "실패 취소");
+
+    let rejectDelete!: (err: Error) => void;
+    vi.spyOn(api, "deleteSimilarPattern").mockImplementationOnce(
+      () => new Promise<void>((_resolve, reject) => { rejectDelete = reject; }),
+    );
+
+    try {
+      const deletePromise = useSimilarLibraryStore.getState().deleteWithUndo(doc.id, "account");
+      expect(useSimilarLibraryStore.getState().accountItems).toHaveLength(0);
+      expect(visibleToasts(useSelectionStore.getState()).some((t) => t.undo?.available() === true)).toBe(true);
+
+      rejectDelete(new Error("삭제 실패"));
+      expect(await deletePromise).toBe(false);
+
+      expect(useSimilarLibraryStore.getState().accountItems.map((e) => e.id)).toEqual([doc.id]);
+      const toasts = visibleToasts(useSelectionStore.getState());
+      expect(toasts).toHaveLength(1);
+      expect(toasts[0]?.tone).toBe("error");
+      expect(toasts[0]?.text).toBe("삭제 실패");
+      expect(runLatestToastUndo()).toBe(false);
+    } finally {
+      useSelectionStore.getState().clearToasts();
       vi.restoreAllMocks();
     }
   });
