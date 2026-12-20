@@ -175,23 +175,27 @@ test("목록 밀도를 따르는 호가주문창은 자유 배치에서 전역 �
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 592 });
 
   await pickGlobalDensity(page, "micro");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 348 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 484 });
 
   await pickGlobalDensity(page, "nano");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "nano");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 348 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 420 });
 
   await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
 
   await pickGlobalDensity(page, "spacious");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 732 });
+
+  await pickGlobalDensity(page, "compact");
+  await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
+  await expect.poll(frameSize).toEqual({ w: 280, h: 732 });
 });
 
 const heightOf = (locator: Locator) => locator.evaluate((el) => Math.round(el.getBoundingClientRect().height));

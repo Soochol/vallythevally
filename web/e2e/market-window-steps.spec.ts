@@ -88,22 +88,22 @@ const clippedTexts = (root: Locator) => root.evaluate((rootEl) => {
   return cut;
 });
 
-test("10호가는 최소 220×200까지 줄어들고 W0에서 세 열만 남기며 낮은 높이에서 빈 상태 줄을 접고 20행을 스크롤로 유지하며 열 머리는 예상체결 머리와 같은 자리로 남긴다", async ({ page, scenario }, info) => {
+test("10호가는 최소 200×568까지 줄어들고 W0에서 세 열만 남기며 낮은 높이에서 빈 상태 줄을 접고 20행을 유지하며 열 머리는 예상체결 머리와 같은 자리로 남긴다", async ({ page, scenario }, info) => {
   seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const book = frame(page, "book").getByTestId("book-window");
   await expect(book.locator(".mw-qty-value").first()).toHaveText(/\d/);
-  await expect.poll(async () => { const box = (await frame(page, "book").boundingBox())!; return { w: Math.round(box.width), h: Math.round(box.height) }; }).toEqual({ w: 220, h: 228 });
-  await expect.poll(() => hostSize(page, "book")).toEqual({ w: 220, h: 200 });
+  await expect.poll(async () => { const box = (await frame(page, "book").boundingBox())!; return { w: Math.round(box.width), h: Math.round(box.height) }; }).toEqual({ w: 200, h: 596 });
+  await expect.poll(() => hostSize(page, "book")).toEqual({ w: 200, h: 568 });
   expect(await shown(book.locator(".mw-box-layer"))).toBe(0);
   expect(await shown(book.locator(".mw-info-layer"))).toBe(0);
   expect(await shown(book.getByTestId("footer-clock"))).toBe(1);
   await expect(book.getByTestId("book-column-head")).toHaveCount(0);
-  await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
-  expect(await shown(book.locator(".mw-lr[data-side=ask]:not([data-empty])"))).toBeGreaterThanOrEqual(2);
+  await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 24);
+  expect(await shown(book.locator(".mw-lr[data-side=ask]:not([data-empty])"))).toBe(10);
   expect(await clippedTexts(book)).toEqual([]);
-  await shot(page, info, "book", "book-220x200");
+  await shot(page, info, "book", "book-200x568");
 
   await resize(page, "book", { w: 340, h: 700 });
   await expect(book.getByTestId("book-column-head")).toHaveCount(0);
@@ -142,21 +142,21 @@ for (const density of ["spacious", "micro", "nano"] as const) {
     const book = frame(page, "book").getByTestId("book-window");
     await expect(book).toHaveAttribute("data-ladder-density", density);
     await expect(book.locator(".mw-qty-value").first()).toHaveText(/^12,345,6\d\d$/);
-    await expect.poll(async () => Math.round((await frame(page, "book").boundingBox())!.width)).toBe(220);
+    await expect.poll(async () => Math.round((await frame(page, "book").boundingBox())!.width)).toBe(200);
     expect(await clippedTexts(book)).toEqual([]);
     expect(await book.locator(".mw-px").first().evaluate((el) => getComputedStyle(el).paddingLeft)).toBe("2px");
-    await shot(page, info, "book", `book-220-${density}`);
+    await shot(page, info, "book", `book-200-${density}`);
   });
 }
 
-for (const density of ["normal", "spacious"] as const) {
+for (const [density, expectedHeight] of [["normal", 568], ["spacious", 648]] as const) {
   test(`${density} 호가 간격의 최소 높이 10호가는 상태 줄에 거절 글이 올라와도 총잔량 띠가 잘리지 않는다`, async ({ page, scenario }) => {
     seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } }, density);
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const book = frame(page, "book").getByTestId("book-window");
     await expect(book.locator(".mw-qty-value").first()).toHaveText(/\d/);
-    await expect.poll(() => hostSize(page, "book")).toEqual({ w: 220, h: 200 });
+    await expect.poll(() => hostSize(page, "book")).toEqual({ w: 200, h: expectedHeight });
     await pollSaved(() => scenario.live.messages.some((m) => m.type === "subscribe_feed" && m.kind === "book")).toBe(true);
     for (const m of scenario.live.messages) if (m.type === "subscribe_feed" && m.kind === "book") scenario.live.emit({ type: "sub_error", sub: m.sub, code: "realtime_limit" });
     await expect(book.getByTestId("feed-rejected")).toBeVisible();

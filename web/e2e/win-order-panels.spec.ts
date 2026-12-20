@@ -526,14 +526,14 @@ test("높이 440px 아래 호가주문 창은 보유 요약과 현금 단추를 
   expect(await slotHeight()).toBe(24);
 });
 
-test("등락률을 끈 10호가 창을 최소 폭 220px로 줄여도 잔량·총잔량 글자가 잘리지 않는다", async ({ page, scenario }) => {
+test("등락률을 끈 10호가 창을 최소 폭 200px로 줄여도 잔량·총잔량 글자가 잘리지 않는다", async ({ page, scenario }) => {
   await openNarrowest(page, scenario);
   const book = page.getByTestId("book-window");
-  expect((await page.locator('[data-canvas-window="book"]').boundingBox())!.width).toBeCloseTo(220, 0);
+  expect((await page.locator('[data-canvas-window="book"]').boundingBox())!.width).toBeCloseTo(200, 0);
   expect(await cutTexts(book)).toEqual([]);
 });
 
-test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×388까지 줄어들고 300px 아래에서는 정보 카드를 숨기며 체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
+test("호가주문 창은 호가 간격별 20행 최소 높이와 최소 폭 280px을 지키고 300px 아래에서는 정보 카드를 숨기며 체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 69_900, 10)]);
   api.holdings = [HOLDING];
@@ -565,13 +565,13 @@ test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×3
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 652 });
 
   await openSettings(page);
   await pickLadderSpacing(page.getByTestId("order-settings"), "ultra");
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
 
   const assertCompactLayout = async (label: string) => {
     const ladderBox = (await page.getByTestId("price-ladder").boundingBox())!;
@@ -626,13 +626,13 @@ test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×3
   await openSettings(page);
   await page.getByRole("switch", { name: "등락률 표시" }).uncheck();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
   await assertCompactLayout("ultra 280px rate off");
 
   await openSettings(page);
   await page.getByRole("switch", { name: "등락률 표시" }).check();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
   await orderFrame.evaluate((element) => { element.style.width = "420px"; });
   await expect.poll(async () => Math.round((await orderFrame.boundingBox())!.width)).toBe(420);
   await assertCompactLayout("ultra 420px rate on");
