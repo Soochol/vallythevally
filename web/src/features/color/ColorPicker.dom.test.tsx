@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { beforeEach, expect, test, vi } from "vitest";
-import { FALLBACK_PICKED_COLOR, type HexColor } from "../../lib/colors";
+import type { HexColor, PaletteColorToken } from "../../lib/colors";
 import { windowId } from "../../layout/kinds";
 import { chartWindow, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -24,14 +24,12 @@ function pointerDown(target: Element) {
 
 function ColorPickerHarness({
   initialRaw = "$draw",
-  initialColor = FALLBACK_PICKED_COLOR,
   initialOpacity = 0.25,
   initialChecked = false,
   withControls = false,
   coupleOpacityToToggle = false,
 }: {
   initialRaw?: string;
-  initialColor?: HexColor;
   initialOpacity?: number;
   initialChecked?: boolean;
   withControls?: boolean;
@@ -41,7 +39,6 @@ function ColorPickerHarness({
   const [opacity, setOpacity] = useState(initialOpacity);
   const [checked, setChecked] = useState(initialChecked);
   const snapshot = useRef({ raw, opacity, checked });
-  const display = raw.startsWith("#") ? raw : initialColor;
 
   return (
     <div>
@@ -49,7 +46,7 @@ function ColorPickerHarness({
       <output data-testid="state">{JSON.stringify({ raw, opacity, checked })}</output>
       <ColorPicker
         label="선 색"
-        value={display}
+        value={raw}
         opacity={withControls ? {
           value: opacity,
           min: 0,
@@ -72,18 +69,18 @@ function ColorPickerHarness({
   );
 }
 
-const THEME: readonly ThemeSwatch<"ind-1" | "ind-2">[] = [
+const LEGACY_THEME: readonly ThemeSwatch<"ind-1" | "ind-2">[] = [
   { name: "테마 1", value: "ind-1", css: "#E3BE76" },
   { name: "테마 2", value: "ind-2", css: "#B9A6FF" },
 ];
 
-function ColorTableHarness({ initial = "ind-1" }: { initial?: HexColor | "ind-1" | "ind-2" }) {
-  const [value, setValue] = useState<HexColor | "ind-1" | "ind-2">(initial);
+function ColorTableHarness({ initial = "ind-1" }: { initial?: HexColor | PaletteColorToken | "ind-1" | "ind-2" }) {
+  const [value, setValue] = useState<HexColor | PaletteColorToken | "ind-1" | "ind-2">(initial);
   return (
     <div>
       <button type="button" data-testid="outside">바깥</button>
       <output data-testid="table-value">{value}</output>
-      <ColorTable<"ind-1" | "ind-2"> label="선 색" value={value} theme={THEME} onChange={setValue} />
+      <ColorTable<"ind-1" | "ind-2"> label="선 색" value={value} legacyTheme={LEGACY_THEME} onChange={setValue} />
     </div>
   );
 }
@@ -106,20 +103,20 @@ test("ColorDialog는 하단 취소·선택 버튼을 두지 않고 스와치·�
   expect(within(dialog).queryByRole("button", { name: "선택" })).toBeNull();
   expect(within(dialog).getByRole("button", { name: "색상 선택 닫기" })).toBeTruthy();
 
-  const redSwatch = within(dialog).getByRole("button", { name: "빨강 #FF6B78" });
+  const redSwatch = within(dialog).getByRole("button", { name: "빨강 #EE6D76" });
   fireEvent.click(redSwatch);
   expect(screen.getByRole("dialog", { name: "선 색" })).toBeTruthy();
-  expect(JSON.parse(screen.getByTestId("state").textContent!)).toEqual({ raw: "#FF6B78", opacity: 0.25, checked: false });
+  expect(JSON.parse(screen.getByTestId("state").textContent!)).toEqual({ raw: "$pal-red-base", opacity: 0.25, checked: false });
 
   fireEvent.click(within(dialog).getByRole("switch", { name: "채움 켜기" }));
   fireEvent.change(within(dialog).getByRole("slider", { name: "선 색 불투명도" }), { target: { value: "60" } });
-  expect(JSON.parse(screen.getByTestId("state").textContent!)).toEqual({ raw: "#FF6B78", opacity: 0.6, checked: true });
+  expect(JSON.parse(screen.getByTestId("state").textContent!)).toEqual({ raw: "$pal-red-base", opacity: 0.6, checked: true });
 
   fireEvent.click(within(dialog).getByRole("tab", { name: "사용자 지정" }));
   const hue = within(dialog).getByRole("slider", { name: "색조" });
   fireEvent.change(hue, { target: { value: "120" } });
   const afterHue = JSON.parse(screen.getByTestId("state").textContent!) as { raw: string };
-  expect(afterHue.raw).not.toBe("#FF6B78");
+  expect(afterHue.raw).toMatch(/^#[0-9A-F]{6}$/);
 
   const sv = within(dialog).getByRole("group", { name: "채도와 밝기. 화살표로 조절" });
   sv.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
@@ -142,33 +139,90 @@ test("ColorDialog는 하단 취소·선택 버튼을 두지 않고 스와치·�
   expect(screen.getByRole("dialog", { name: "선 색" })).toBeTruthy();
 });
 
-test("바깥 클릭·상단 닫기 버튼·Enter는 현재 적용된 색과 최근 색상 기록을 유지한 채 팝오버를 닫는다", () => {
+test("기본 색상 탭은 $pal-* 토큰을 저장하고 최근 HEX에 남기지 않으며, 사용자 지정 HEX는 최근 색상에 기록한다", () => {
   const { unmount } = render(<ColorPickerHarness />);
 
   fireEvent.click(screen.getByRole("button", { name: "선 색 선택" }));
-  fireEvent.click(within(screen.getByRole("dialog", { name: "선 색" })).getByRole("button", { name: "빨강 #FF6B78" }));
+  fireEvent.click(within(screen.getByRole("dialog", { name: "선 색" })).getByRole("button", { name: "빨강 #EE6D76" }));
   pointerDown(screen.getByTestId("outside"));
   expect(screen.queryByRole("dialog", { name: "선 색" })).toBeNull();
-  expect(JSON.parse(screen.getByTestId("state").textContent!).raw).toBe("#FF6B78");
-  expect(readRecent().map(String)).toEqual(["#FF6B78"]);
+  expect(JSON.parse(screen.getByTestId("state").textContent!).raw).toBe("$pal-red-base");
+  expect(screen.getByRole("button", { name: "선 색 선택" }).textContent).toContain("빨강");
+  expect(readRecent().map(String)).toEqual([]);
 
   fireEvent.click(screen.getByRole("button", { name: "선 색 선택" }));
   const dialog2 = screen.getByRole("dialog", { name: "선 색" });
-  fireEvent.click(within(dialog2).getByRole("button", { name: "청록 #5FCDB8" }));
+  expect(within(dialog2).getByRole("button", { name: "빨강 #EE6D76" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(within(dialog2).getByRole("button", { name: "청록 #00A993" }));
   fireEvent.click(within(dialog2).getByRole("button", { name: "색상 선택 닫기" }));
   expect(screen.queryByRole("dialog", { name: "선 색" })).toBeNull();
-  expect(JSON.parse(screen.getByTestId("state").textContent!).raw).toBe("#5FCDB8");
-  expect(readRecent().map(String)).toEqual(["#5FCDB8", "#FF6B78"]);
+  expect(JSON.parse(screen.getByTestId("state").textContent!).raw).toBe("$pal-teal-base");
+  expect(readRecent().map(String)).toEqual([]);
 
   fireEvent.click(screen.getByRole("button", { name: "선 색 선택" }));
   const dialog3 = screen.getByRole("dialog", { name: "선 색" });
-  const blueSwatch = within(dialog3).getByRole("button", { name: "진한 파랑 #4A7FE0" });
-  fireEvent.click(blueSwatch);
-  fireEvent.keyDown(dialog3, { key: "Enter" });
+  fireEvent.click(within(dialog3).getByRole("tab", { name: "사용자 지정" }));
+  const hexInput = within(dialog3).getByRole("textbox", { name: "HEX" });
+  fireEvent.change(hexInput, { target: { value: "#336699" } });
+  fireEvent.keyDown(hexInput, { key: "Enter" });
   expect(screen.queryByRole("dialog", { name: "선 색" })).toBeNull();
-  expect(JSON.parse(screen.getByTestId("state").textContent!).raw).toBe("#4A7FE0");
-  expect(readRecent().map(String)).toEqual(["#4A7FE0", "#5FCDB8", "#FF6B78"]);
+  expect(JSON.parse(screen.getByTestId("state").textContent!).raw).toBe("#336699");
+  expect(readRecent().map(String)).toEqual(["#336699"]);
   unmount();
+});
+
+test("IndicatorSettingsForm ColorTable은 pal-* 유채·무채 토큰을 저장하고 기존 ind-* 지표는 머리말에 테마 N을 보인다", async () => {
+  const CELL = windowId("cell-0");
+  const initialIndicator = {
+    id: "rsi",
+    spec: { kind: "rsi" as const, period: 14, signal: null },
+    panel: "p2",
+    visible: true,
+    style: { colors: ["ind-2" as const], width: 1 as const },
+  };
+  useLayoutStore.setState({
+    layout: {
+      ...structuredClone(DEFAULT_LAYOUT),
+      windows: structuredClone(DEFAULT_LAYOUT).windows.map((w) =>
+        w.id === CELL && w.kind === "chart"
+          ? { ...w, chartSettings: { ...w.chartSettings, indicators: [initialIndicator], panels: [{ id: "p2", stretch: 1 }] } }
+          : w,
+      ),
+    },
+  });
+
+  function IndicatorFormHarness() {
+    const live = useLiveIndicatorDraft(CELL, initialIndicator);
+    return <IndicatorSettingsForm draft={live.draft} errors={live.check.errors} onChange={live.setDraft} />;
+  }
+
+  render(<IndicatorFormHarness />);
+  const colorOf = () => chartWindow(useLayoutStore.getState().layout, CELL).chartSettings.indicators[0]!.style.colors[0];
+  const colorGroup = screen.getByRole("group", { name: "선 색" });
+  expect(colorGroup.textContent).toContain("테마 2");
+
+  fireEvent.click(within(colorGroup).getByRole("button", { name: "직접 고르기" }));
+  const customDialog = screen.getByRole("dialog", { name: "선 색" });
+  fireEvent.change(within(customDialog).getByRole("textbox", { name: "HEX" }), { target: { value: "#112233" } });
+  await waitFor(() => expect(colorOf()).toBe("#112233"));
+  fireEvent.keyDown(customDialog, { key: "Escape" });
+  await waitFor(() => expect(colorOf()).toBe("ind-2"));
+  expect(colorGroup.textContent).toContain("테마 2");
+
+  fireEvent.click(within(colorGroup).getByRole("button", { name: "강한 빨강 #FBA7AA" }));
+  await waitFor(() => expect(colorOf()).toBe("pal-red-strong"));
+
+  fireEvent.click(within(colorGroup).getByRole("button", { name: "청록 #00A993" }));
+  await waitFor(() => expect(colorOf()).toBe("pal-teal-base"));
+
+  fireEvent.click(within(colorGroup).getByRole("button", { name: "약한 파랑 #3B6DC0" }));
+  await waitFor(() => expect(colorOf()).toBe("pal-blue-soft"));
+
+  fireEvent.click(within(colorGroup).getByRole("button", { name: "무채색 1 #E8ECF1" }));
+  await waitFor(() => expect(colorOf()).toBe("pal-gray-1"));
+
+  fireEvent.click(within(colorGroup).getByRole("button", { name: "무채색 10 #43474B" }));
+  await waitFor(() => expect(colorOf()).toBe("pal-gray-10"));
 });
 
 test("F7: ColorDialog는 스와치·탭·스위치 버튼에서 Enter를 가로채지 않고 비버튼 컨트롤에서만 확정한다", () => {
@@ -176,7 +230,7 @@ test("F7: ColorDialog는 스와치·탭·스위치 버튼에서 Enter를 가로�
   fireEvent.click(screen.getByRole("button", { name: "선 색 선택" }));
   const dialog = screen.getByRole("dialog", { name: "선 색" });
 
-  const swatch = within(dialog).getByRole("button", { name: "빨강 #FF6B78" });
+  const swatch = within(dialog).getByRole("button", { name: "빨강 #EE6D76" });
   const swatchEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
   swatch.dispatchEvent(swatchEnter);
   expect(swatchEnter.defaultPrevented).toBe(false);
@@ -205,7 +259,7 @@ test("F7: ColorDialog는 스와치·탭·스위치 버튼에서 Enter를 가로�
 });
 
 test("F8: fill.on=false에서 불투명도 조절 후 토글을 끄고 Escape를 눌러도 fill.on이 true로 뒤집히지 않는다", () => {
-  render(<ColorPickerHarness initialRaw="$draw" initialColor={FALLBACK_PICKED_COLOR} initialOpacity={0.25} initialChecked={false} withControls coupleOpacityToToggle />);
+  render(<ColorPickerHarness initialRaw="$draw" initialOpacity={0.25} initialChecked={false} withControls coupleOpacityToToggle />);
   fireEvent.click(screen.getByRole("button", { name: "선 색 선택" }));
   const dialog = screen.getByRole("dialog", { name: "선 색" });
 
@@ -220,14 +274,16 @@ test("F8: fill.on=false에서 불투명도 조절 후 토글을 끄고 Escape를
   expect(JSON.parse(screen.getByTestId("state").textContent!)).toEqual({ raw: "$draw", opacity: 0.25, checked: false });
 });
 
-test("F13: 트리거 버튼 재클릭으로 닫을 때도 확정 경로를 거쳐 최근 색상이 기록된다", () => {
+test("F13: 트리거 버튼 재클릭으로 닫을 때도 확정 경로를 거쳐 사용자 지정 최근 색상이 기록된다", () => {
   const { unmount } = render(<ColorPickerHarness />);
   const trigger = screen.getByRole("button", { name: "선 색 선택" });
   fireEvent.click(trigger);
-  fireEvent.click(within(screen.getByRole("dialog", { name: "선 색" })).getByRole("button", { name: "빨강 #FF6B78" }));
+  const dialog1 = screen.getByRole("dialog", { name: "선 색" });
+  fireEvent.click(within(dialog1).getByRole("tab", { name: "사용자 지정" }));
+  fireEvent.change(within(dialog1).getByRole("textbox", { name: "HEX" }), { target: { value: "#114477" } });
   fireEvent.click(trigger);
   expect(screen.queryByRole("dialog", { name: "선 색" })).toBeNull();
-  expect(readRecent().map(String)).toEqual(["#FF6B78"]);
+  expect(readRecent().map(String)).toEqual(["#114477"]);
   unmount();
 
   render(<ColorTableHarness initial="ind-1" />);
@@ -237,7 +293,7 @@ test("F13: 트리거 버튼 재클릭으로 닫을 때도 확정 경로를 거�
   fireEvent.change(within(dialog).getByRole("textbox", { name: "HEX" }), { target: { value: "#336699" } });
   fireEvent.click(tableTrigger);
   expect(screen.queryByRole("dialog", { name: "선 색" })).toBeNull();
-  expect(readRecent().map(String)).toEqual(["#336699", "#FF6B78"]);
+  expect(readRecent().map(String)).toEqual(["#336699", "#114477"]);
 });
 
 test("F12: ColorTable 직접 고르기 중 700ms 이상 미리보기와 Esc 복구는 settingsHistory를 오염시키지 않고 확정 시 단일 항목으로 기록된다", async () => {
@@ -307,15 +363,15 @@ test("F12: ColorTable 직접 고르기 중 700ms 이상 미리보기와 Esc 복�
 });
 
 test("Escape는 열기 직전 raw 색상·불투명도·토글 상태로 복구하고 최근 색상을 기록하지 않는다", () => {
-  render(<ColorPickerHarness initialRaw="$draw" initialColor={FALLBACK_PICKED_COLOR} initialOpacity={0.25} initialChecked={false} withControls />);
+  render(<ColorPickerHarness initialRaw="$draw" initialOpacity={0.25} initialChecked={false} withControls />);
 
   fireEvent.click(screen.getByRole("button", { name: "선 색 선택" }));
   const dialog = screen.getByRole("dialog", { name: "선 색" });
 
-  fireEvent.click(within(dialog).getByRole("button", { name: "빨강 #FF6B78" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "빨강 #EE6D76" }));
   fireEvent.click(within(dialog).getByRole("switch", { name: "채움 켜기" }));
   fireEvent.change(within(dialog).getByRole("slider", { name: "선 색 불투명도" }), { target: { value: "80" } });
-  expect(JSON.parse(screen.getByTestId("state").textContent!)).toEqual({ raw: "#FF6B78", opacity: 0.8, checked: true });
+  expect(JSON.parse(screen.getByTestId("state").textContent!)).toEqual({ raw: "$pal-red-base", opacity: 0.8, checked: true });
 
   fireEvent.keyDown(dialog, { key: "Escape" });
   expect(screen.queryByRole("dialog", { name: "선 색" })).toBeNull();

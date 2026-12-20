@@ -5,6 +5,7 @@ import type { InvestorNetSharesDay } from "../../api/generated/InvestorNetShares
 import type { KstDate } from "../../api/generated/KstDate";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { ApiRequestError } from "../../api/http";
+import { PALETTE_HEX } from "../../lib/colors";
 import type { IndicatorConfig } from "../settings";
 import type { ThemeTokens } from "../theme";
 import { InvestorFlowController } from "./investorFamily";
@@ -42,6 +43,7 @@ const TOKENS = {
     "ind-13": "#987949", "ind-14": "#E24701", "ind-15": "#7D77AA", "ind-16": "#AD7280", "ind-17": "#E6229C", "ind-18": "#518C00",
     "ind-19": "#058E6D", "ind-20": "#FFBCBC", "ind-21": "#F2D1FF", "ind-22": "#8661FF", "ind-23": "#FF1F6C", "ind-24": "#FE0132",
   },
+  pal: PALETTE_HEX.dark,
   cmp: { 1: "#111111", 2: "#222222", 3: "#333333" },
 } satisfies ThemeTokens;
 

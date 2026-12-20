@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
-import { normalizeHex } from "../../lib/colors";
-import { applyPrimaryColor, colorsFrom, editablePartsOf, firstUnusedColor, INDICATOR_COLORS, initialColorsFor, isDashedIndicatorColor, isFinancial, isFlow, isForeignFlow, isInstitutionFlow, isInvestorFlow, isMicro, isProgramFlow, isQuote, isQuoteDepth, isQuoteTotals, isTechnical, isTickCvd, KIND_ORDER, KINDS, lineColor, colorLine, partColor, partsOf, placementsOf, setPartColor, shownColor, specLines, specName, nameParts, VOLUME_PROFILE_BINS_MAX, VOLUME_PROFILE_BINS_MIN, VOLUME_PROFILE_VA_MAX, VOLUME_PROFILE_VA_MIN } from "./kinds";
+import { normalizeHex, PALETTE_TOKENS } from "../../lib/colors";
+import { applyPrimaryColor, colorsFrom, editablePartsOf, firstUnusedColor, INDICATOR_COLORS, indicatorCssColor, initialColorsFor, isDashedIndicatorColor, isFinancial, isFlow, isForeignFlow, isIndicatorColor, isInstitutionFlow, isInvestorFlow, isMicro, isProgramFlow, isQuote, isQuoteDepth, isQuoteTotals, isTechnical, isThemeColorToken, isTickCvd, KIND_ORDER, KINDS, lineColor, colorLine, partColor, partsOf, placementsOf, setPartColor, shownColor, specLines, specName, nameParts, VOLUME_PROFILE_BINS_MAX, VOLUME_PROFILE_BINS_MIN, VOLUME_PROFILE_VA_MAX, VOLUME_PROFILE_VA_MIN } from "./kinds";
 import { validateNonTechnicalSpec } from "./validate";
 
 test("기본값은 backend.md §9.5 표를 따른다", () => {
@@ -209,4 +209,41 @@ test("매물대는 가격 위 primitive 오버레이이고 vpPoc 부품 색과 �
   expect(validateNonTechnicalSpec({ ...spec, bins: VOLUME_PROFILE_BINS_MAX + 1 }).ok).toBe(false);
   expect(validateNonTechnicalSpec({ ...spec, valueAreaPct: VOLUME_PROFILE_VA_MIN - 1 }).ok).toBe(false);
   expect(validateNonTechnicalSpec({ ...spec, valueAreaPct: VOLUME_PROFILE_VA_MAX + 1 }).ok).toBe(false);
+});
+
+test("공용 테마 팔레트 pal-* 토큰은 지표 색으로 허용되고 실선이며 같은 줄 안에서 순환 파생된다", () => {
+  for (const token of PALETTE_TOKENS) {
+    expect(isThemeColorToken(token)).toBe(true);
+    expect(isIndicatorColor(token)).toBe(true);
+    expect(isDashedIndicatorColor(token)).toBe(false);
+    expect(indicatorCssColor(token)).toBe(`var(--${token})`);
+  }
+  expect(isIndicatorColor("pal-red-bright")).toBe(false);
+  expect(isIndicatorColor("pal-gray-0")).toBe(false);
+  expect(isIndicatorColor("pal-gray-11")).toBe(false);
+
+  const ichimoku = { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 } as const;
+  expect(colorsFrom(ichimoku, "pal-blue-base")).toEqual([
+    "pal-blue-base",
+    "pal-purple-base",
+    "pal-pink-base",
+    "pal-red-base",
+    "pal-orange-base",
+  ]);
+  expect(colorsFrom(ichimoku, "pal-pink-strong")).toEqual([
+    "pal-pink-strong",
+    "pal-red-strong",
+    "pal-orange-strong",
+    "pal-yellow-strong",
+    "pal-lime-strong",
+  ]);
+  expect(colorsFrom(ichimoku, "pal-gray-8")).toEqual([
+    "pal-gray-8",
+    "pal-gray-9",
+    "pal-gray-10",
+    "pal-gray-1",
+    "pal-gray-2",
+  ]);
+  expect(colorsFrom({ kind: "volume", maPeriod: 20 }, "pal-red-soft")).toEqual(["pal-pink-soft", "pal-red-soft"]);
+  expect(colorsFrom({ kind: "volume", maPeriod: 20 }, "pal-gray-1")).toEqual(["pal-gray-10", "pal-gray-1"]);
 });

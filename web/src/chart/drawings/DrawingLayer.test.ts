@@ -1,4 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
+import tokensCss from "../../styles/tokens.css?raw";
+import { parseThemeProperties } from "../../styles/colorMath";
 import { drawingColor, paintShape } from "./DrawingLayer";
 import type { ScreenPoint } from "./types";
 
@@ -47,4 +49,20 @@ test("drawingColor는 data-theme이 바뀌면 캐시를 무효화한다", () => 
   expect(drawingColor("$accent")).toBe("#ECEEF1");
   dataset.theme = "light";
   expect(drawingColor("$accent")).toBe("#16181C");
+});
+
+test("drawingColor는 $pal-* 토큰을 다크·라이트 테마에 맞춰 해석한다", () => {
+  const darkProps = parseThemeProperties(tokensCss, "editorial-dark");
+  const lightProps = parseThemeProperties(tokensCss, "editorial-light");
+  const dataset: Record<string, string> = { theme: "dark" };
+  vi.stubGlobal("document", { documentElement: { dataset } });
+  vi.stubGlobal("getComputedStyle", () => ({
+    getPropertyValue: (name: string) => (dataset.theme === "light" ? lightProps.get(name) : darkProps.get(name)) ?? "",
+  }));
+
+  expect(drawingColor("$pal-red-base")).toBe("#EE6D76");
+  expect(drawingColor("$pal-gray-1")).toBe("#E8ECF1");
+  dataset.theme = "light";
+  expect(drawingColor("$pal-red-base")).toBe("#B63043");
+  expect(drawingColor("$pal-gray-1")).toBe("#24272A");
 });

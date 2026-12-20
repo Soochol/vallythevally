@@ -6,10 +6,10 @@ import type { IndexSeriesStyle } from "../../api/generated/IndexSeriesStyle";
 import type { IndexSpan } from "../../api/generated/IndexSpan";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { isIndicatorToken, type IndicatorToken } from "../../chart/indicators/kinds";
-import { isHexColor, type HexColor } from "../../lib/colors";
+import { isHexColor, isPaletteColorToken, type HexColor, type PaletteColorToken } from "../../lib/colors";
 
 export type IndexLineWidth = 1 | 2 | 3 | 4;
-export type IndexSeriesColor = IndicatorToken | HexColor;
+export type IndexSeriesColor = IndicatorToken | PaletteColorToken | HexColor;
 
 export interface IndexSeriesMeta {
   readonly id: IndexSeries;
@@ -93,7 +93,7 @@ export function isIndexArrangement(value: unknown): value is IndexArrangement {
 }
 
 export function isIndexSeriesColor(value: unknown): value is IndexSeriesColor {
-  return isIndicatorToken(value) || isHexColor(value);
+  return isIndicatorToken(value) || isPaletteColorToken(value) || isHexColor(value);
 }
 
 export function isIndexLineWidth(value: unknown): value is IndexLineWidth {

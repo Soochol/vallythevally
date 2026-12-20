@@ -63,8 +63,8 @@ test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로�
   await expect(row(page, "rsi")).toContainText("10");
   const colors = detail.getByRole("group", { name: "색상표", exact: true });
   await expect(colors.getByRole("button")).toHaveCount(40);
-  const swatch = colors.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true });
-  const color = "#4A7FE0";
+  const swatch = colors.getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true });
+  const color = "pal-blue-soft";
   await swatch.click();
   await expect(swatch).toHaveAttribute("aria-pressed", "true");
   await detail.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "5", exact: true }).click();

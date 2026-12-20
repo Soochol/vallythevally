@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeHex } from "../../lib/colors";
+import { normalizeHex, PALETTE_HEX } from "../../lib/colors";
 import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../../lib/colorContrast";
 import { DEFAULT_ICHIMOKU_STYLE, type LineWidth } from "../settings";
 import type { ThemeTokens } from "../theme";
@@ -58,6 +58,7 @@ const DARK_TOKENS: ThemeTokens = {
     "ind-23": "#FF1F6C",
     "ind-24": "#FE0132",
   },
+  pal: PALETTE_HEX.dark,
   cmp: { 1: "#F2B866", 2: "#EE9DD0", 3: "#6EC7D8" },
 };
 
@@ -66,6 +67,7 @@ const LIGHT_TOKENS: ThemeTokens = {
   chartBg: "#F8F7F4",
   up: "#B61E31",
   down: "#1453BD",
+  pal: PALETTE_HEX.light,
   ind: {
     "ind-1": "#8C6214",
     "ind-2": "#463599",

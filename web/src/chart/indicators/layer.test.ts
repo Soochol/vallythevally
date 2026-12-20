@@ -4,7 +4,7 @@ import type { FinancialsPage } from "../../api/generated/FinancialsPage";
 import type { FinancialPoint } from "../../api/generated/FinancialPoint";
 import type { Bar } from "../../api/generated/Bar";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { normalizeHex } from "../../lib/colors";
+import { normalizeHex, PALETTE_HEX } from "../../lib/colors";
 import type { History } from "../barFeed";
 import { trackedValuesOf } from "../legendShapes";
 import type { IndicatorConfig, Panel } from "../settings";
@@ -96,7 +96,7 @@ class FakeSeries {
   }
 }
 
-const TOKENS = { text2: "text2", line: "line", up: "#FF6B78", down: "#5B9BFF", upVol: "upVol", downVol: "downVol", candleUp: "#F84B54", candleDown: "#3689F7", ind: {} } as unknown as ThemeTokens;
+const TOKENS = { text2: "text2", line: "line", up: "#FF6B78", down: "#5B9BFF", upVol: "upVol", downVol: "downVol", candleUp: "#F84B54", candleDown: "#3689F7", ind: {}, pal: PALETTE_HEX.dark } as unknown as ThemeTokens;
 
 const T0 = Date.parse("2026-11-09T09:00:00+09:00") / 1000;
 const at = (minute: number): UnixSeconds => T0 + minute * 60;

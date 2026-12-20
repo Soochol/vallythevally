@@ -1,7 +1,7 @@
 import { type RefObject, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import type { IndexIntradayView } from "../../api/generated/IndexIntradayView";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
-import { INDICATOR_COLORS, indicatorCssColor, isDashedIndicatorColor, type IndicatorToken } from "../../chart/indicators/kinds";
+import { indicatorCssColor } from "../../chart/indicators/kinds";
 import { readChartBackgroundHex } from "../../chart/theme";
 import type { WindowId } from "../../layout/kinds";
 import {
@@ -19,18 +19,12 @@ import { useIndexSettingsPanel } from "../../stores/indexSettingsPanel";
 import { Popover } from "../../ui/Popover";
 import { belowTopbar } from "../../ui/position";
 import { useColorMore } from "../color/colorMore";
-import { ColorTable, type ThemeSwatch } from "../color/ColorTable";
+import { ColorTable } from "../color/ColorTable";
+import { DASHED_INDICATOR_SWATCHES, LEGACY_INDICATOR_SWATCHES } from "../color/indicatorSwatches";
 import { PopoverFrame, PopRow, PopSwitchRow } from "../overlay/PopoverFrame";
 import { Segmented } from "../ui/Segmented";
 import { TextButton } from "../ui/WindowRows";
 import "./indexIntraday.css";
-
-const INDEX_THEME_SWATCHES: readonly ThemeSwatch<IndicatorToken>[] = INDICATOR_COLORS.map((token, i) => ({
-  name: `테마 ${i + 1}`,
-  value: token,
-  css: indicatorCssColor(token),
-  dashed: isDashedIndicatorColor(token),
-}));
 
 const WIDTH_OPTIONS = INDEX_LINE_WIDTHS.map((width) => ({
   value: String(width),
@@ -141,7 +135,8 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
                   <ColorTable
                     label="선 색"
                     value={style.color}
-                    theme={INDEX_THEME_SWATCHES}
+                    theme={DASHED_INDICATOR_SWATCHES}
+                    legacyTheme={LEGACY_INDICATOR_SWATCHES}
                     width={style.width}
                     more={colorMore}
                     adaptContrast

@@ -10,12 +10,11 @@ import { Switch } from "../ui/Switch";
 
 export const INPUT = "draw-input";
 export function ColorInput({ label, value, compact = false, onChange }: { label: string; value: string; compact?: boolean; onChange(v: string): void }) {
-  const color = drawingColor(value);
   const snapshot = useRef(value);
   return (
     <ColorPicker
       label={label}
-      value={color}
+      value={value}
       compact={compact}
       onOpen={() => { snapshot.current = value; }}
       onChange={onChange}

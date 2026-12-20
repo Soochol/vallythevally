@@ -1,11 +1,26 @@
 import { Popover } from "../../ui/Popover";
 import { belowTopbar } from "../../ui/position";
 import { useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { FALLBACK_PICKED_COLOR, hexToHsv, hsvToHex, isHexColor, normalizeHex, type HexColor, type HsvColor } from "../../lib/colors";
+import {
+  fromDrawingPaletteToken,
+  hexToHsv,
+  hsvToHex,
+  isHexColor,
+  normalizeHex,
+  paletteCssVar,
+  paletteTokenName,
+  toDrawingPaletteToken,
+  type DrawingPaletteToken,
+  type HexColor,
+  type HsvColor,
+  type PaletteColorToken,
+} from "../../lib/colors";
+import { useThemeMode } from "../../persist/useThemeMode";
 import { CheckIcon, ChevronIcon } from "../../ui/icons";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Switch } from "../ui/Switch";
 import { ColorGrid } from "./ColorGrid";
+import { resolveColorHex } from "./resolveColor";
 
 const RECENT_KEY = "vv.recent-colors.v1";
 const SELF_ENTER_CONTROL = "button, a[href], [role='button'], [role='tab'], [role='switch'], [role='link']";
@@ -51,13 +66,6 @@ export function useRecentColors(): readonly HexColor[] {
   return useSyncExternalStore(subscribeRecentColors, recentSnapshot, () => EMPTY_RECENT);
 }
 
-export function resolvedColor(value: string): HexColor {
-  const direct = normalizeHex(value);
-  if (direct) return direct;
-  const variable = typeof document === "undefined" ? undefined : /^var\((--[\w-]+)\)$/.exec(value)?.[1];
-  return (variable ? normalizeHex(getComputedStyle(document.documentElement).getPropertyValue(variable)) : null) ?? FALLBACK_PICKED_COLOR;
-}
-
 export interface ColorOpacityControl {
   value: number;
   min?: number;
@@ -79,14 +87,25 @@ export function ColorPicker({ label, value, width = 1, compact = false, opacity,
   opacity?: ColorOpacityControl;
   toggle?: ColorToggleControl;
   onOpen?(): void;
-  onChange(color: HexColor): void;
+  onChange(color: DrawingPaletteToken | HexColor): void;
   onConfirm?(): void;
   onRevert?(): void;
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<(() => void) | null>(null);
+  const mode = useThemeMode();
   const swatchOpacity = toggle && !toggle.checked ? 0 : opacity ? opacity.value : 1;
+  const cssColor = value.startsWith("$") ? `var(--${value.slice(1)})` : value;
+  const token = fromDrawingPaletteToken(value);
+  const resolvedHex = resolveColorHex(value, mode);
+  const triggerLabel = token
+    ? paletteTokenName(token)
+    : isHexColor(value)
+      ? value.toUpperCase()
+      : value.startsWith("$")
+        ? resolvedHex
+        : "색상 선택";
   return (
     <div className="color-control" data-compact={compact}>
       <button
@@ -105,23 +124,25 @@ export function ColorPicker({ label, value, width = 1, compact = false, opacity,
           setOpen(true);
         }}
       >
-        <i className={opacity || toggle ? "color-swatch-alpha" : undefined} style={opacity || toggle ? undefined : { background: value }}>
-          {(opacity || toggle) && <span style={{ background: value, opacity: swatchOpacity }} />}
+        <i className={opacity || toggle ? "color-swatch-alpha" : undefined} style={opacity || toggle ? undefined : { background: cssColor }}>
+          {(opacity || toggle) && <span style={{ background: cssColor, opacity: swatchOpacity }} />}
         </i>
-        <span>{isHexColor(value) ? value.toUpperCase() : "색상 선택"}</span>
+        <span>{triggerLabel}</span>
         <ChevronIcon />
       </button>
-      <span className="color-line-sample" role="img" aria-label={`${label} · 굵기 ${width} 선 샘플`}><i style={{ background: value, height: width, opacity: swatchOpacity }} /></span>
+      <span className="color-line-sample" role="img" aria-label={`${label} · 굵기 ${width} 선 샘플`}><i style={{ background: cssColor, height: width, opacity: swatchOpacity }} /></span>
       {open && (
         <ColorDialog
           label={label}
-          initial={resolvedColor(value)}
+          initial={resolvedHex}
+          selectedToken={token}
           width={width}
           opacity={opacity}
           toggle={toggle}
           trigger={trigger}
           confirmRef={confirmRef}
-          onChange={onChange}
+          onChoosePalette={(nextToken) => onChange(toDrawingPaletteToken(nextToken))}
+          onChange={(hex) => onChange(hex)}
           onConfirm={onConfirm}
           onRevert={onRevert}
           onClose={() => setOpen(false)}
@@ -131,9 +152,10 @@ export function ColorPicker({ label, value, width = 1, compact = false, opacity,
   );
 }
 
-export function ColorDialog({ label, initial, width, trigger, confirmRef, startCustom = false, opacity, toggle, onChange, onConfirm, onRevert, onClose }: {
+export function ColorDialog({ label, initial, selectedToken = null, width, trigger, confirmRef, startCustom = false, opacity, toggle, onChange, onChoosePalette, onConfirm, onRevert, onClose }: {
   label: string;
   initial: HexColor;
+  selectedToken?: PaletteColorToken | null;
   width: number;
   startCustom?: boolean;
   opacity?: ColorOpacityControl;
@@ -141,45 +163,60 @@ export function ColorDialog({ label, initial, width, trigger, confirmRef, startC
   trigger: React.RefObject<HTMLButtonElement | null>;
   confirmRef?: React.RefObject<(() => void) | null>;
   onChange(color: HexColor): void;
+  onChoosePalette?(token: PaletteColorToken): void;
   onConfirm?(): void;
   onRevert?(): void;
   onClose(): void;
 }) {
   const id = useId();
-  const snapshot = useRef({ color: initial, opacity: opacity?.value, checked: toggle?.checked });
-  const dirtyColor = useRef(false);
+  const mode = useThemeMode();
+  const snapshot = useRef({ color: initial, token: selectedToken, opacity: opacity?.value, checked: toggle?.checked });
+  const dirtyHex = useRef(false);
   const dirtyAny = useRef(false);
   const closed = useRef(false);
   const [custom, setCustom] = useState(startCustom);
+  const [pickedToken, setPickedToken] = useState<PaletteColorToken | null>(selectedToken);
   const [hsv, setHsv] = useState(() => hexToHsv(initial));
   const [text, setText] = useState<string>(initial);
   const recent = useRecentColors();
   const color = hsvToHex(hsv);
   const valid = normalizeHex(text) !== null;
 
-  const emitColor = (next: HexColor) => {
-    dirtyColor.current = true;
+  const emitHex = (next: HexColor) => {
+    setPickedToken(null);
+    dirtyHex.current = true;
     dirtyAny.current = true;
     onChange(next);
   };
 
-  const choose = (next: HexColor) => {
+  const chooseHex = (next: HexColor) => {
     setHsv(hexToHsv(next));
     setText(next);
-    emitColor(next);
+    emitHex(next);
+  };
+
+  const choosePalette = (token: PaletteColorToken) => {
+    const nextHex = resolveColorHex(token, mode);
+    setPickedToken(token);
+    setHsv(hexToHsv(nextHex));
+    setText(nextHex);
+    dirtyHex.current = false;
+    dirtyAny.current = true;
+    if (onChoosePalette) onChoosePalette(token);
+    else onChange(nextHex);
   };
 
   const changeHsv = (next: HsvColor) => {
     const nextHex = hsvToHex(next);
     setHsv(next);
     setText(nextHex);
-    emitColor(nextHex);
+    emitHex(nextHex);
   };
 
   const confirm = () => {
     if (closed.current) return;
     closed.current = true;
-    if (dirtyColor.current) rememberColor(color);
+    if (dirtyHex.current) rememberColor(color);
     onConfirm?.();
     onClose();
   };
@@ -191,7 +228,10 @@ export function ColorDialog({ label, initial, width, trigger, confirmRef, startC
       if (dirtyAny.current) onRevert();
     } else {
       const start = snapshot.current;
-      if (dirtyColor.current || color !== start.color) onChange(start.color);
+      if (dirtyAny.current) {
+        if (start.token && onChoosePalette) onChoosePalette(start.token);
+        else onChange(start.color);
+      }
       if (opacity && start.opacity !== undefined && opacity.value !== start.opacity) opacity.onChange(start.opacity);
       if (toggle && start.checked !== undefined && toggle.checked !== start.checked) toggle.onChange(start.checked);
     }
@@ -212,11 +252,15 @@ export function ColorDialog({ label, initial, width, trigger, confirmRef, startC
     changeHsv({ ...hsv, s: Math.max(0, Math.min(1, (e.clientX - box.left) / box.width)), v: Math.max(0, Math.min(1, 1 - (e.clientY - box.top) / box.height)) });
   };
 
-  const swatch = (c: HexColor, name: string) => (
-    <button key={c} type="button" className="color-swatch" style={{ background: c }} aria-label={`${name} ${c}`} aria-pressed={c === color} onClick={() => choose(c)}>{c === color && <CheckIcon size={13} />}</button>
-  );
+  const swatch = (c: HexColor, name: string) => {
+    const active = pickedToken === null && c === color;
+    return (
+      <button key={c} type="button" className="color-swatch" style={{ background: c }} aria-label={`${name} ${c}`} aria-pressed={active} onClick={() => chooseHex(c)}>{active && <CheckIcon size={13} />}</button>
+    );
+  };
 
   const opacityPct = opacity ? Math.round(opacity.value * 100) : 100;
+  const sampleColor = pickedToken ? paletteCssVar(pickedToken) : color;
 
   return (
     <Popover data-chart-control="" anchor={trigger} solid minTop={belowTopbar} onClose={(reason) => (reason === "escape" ? revert() : confirm())} role="dialog" aria-modal="false" aria-labelledby={`${id}-title`} className="color-popover"
@@ -263,10 +307,10 @@ export function ColorDialog({ label, initial, width, trigger, confirmRef, startC
             e.preventDefault(); e.stopPropagation();
           }}><i style={{ left: `${hsv.s * 100}%`, top: `${(1 - hsv.v) * 100}%` }} /></div>
           <input type="range" className="color-hue" aria-label="색조" min={0} max={359} value={hsv.h} onChange={(e) => changeHsv({ ...hsv, h: Number(e.target.value) })} />
-          <label className="color-hex">HEX<input type="text" aria-label="HEX" value={text} maxLength={7} spellCheck={false} aria-invalid={!valid} aria-describedby={!valid ? `${id}-error` : undefined} onChange={(e) => { setText(e.target.value); const c = normalizeHex(e.target.value); if (c) { setHsv(hexToHsv(c)); emitColor(c); } }} onBlur={() => { if (valid) setText(color); }} /><i style={{ background: color }} /></label>
+          <label className="color-hex">HEX<input type="text" aria-label="HEX" value={text} maxLength={7} spellCheck={false} aria-invalid={!valid} aria-describedby={!valid ? `${id}-error` : undefined} onChange={(e) => { setText(e.target.value); const c = normalizeHex(e.target.value); if (c) { setHsv(hexToHsv(c)); emitHex(c); } }} onBlur={() => { if (valid) setText(color); }} /><i style={{ background: color }} /></label>
           {!valid && <p id={`${id}-error`} role="alert" className="mt-2 text-xs text-danger"># 뒤에 6자리 색상 코드를 입력하세요.</p>}
         </div>
-      ) : <div id={`${id}-palette`} role="tabpanel" aria-labelledby={`${id}-palette-tab`}><ColorGrid label="기본 색상" selected={color} onChoose={choose} /></div>}
+      ) : <div id={`${id}-palette`} role="tabpanel" aria-labelledby={`${id}-palette-tab`}><ColorGrid label="기본 색상" selected={pickedToken} onChoose={choosePalette} /></div>}
       {opacity && (
         <div className="color-opacity-row">
           <span>불투명도</span>
@@ -275,7 +319,7 @@ export function ColorDialog({ label, initial, width, trigger, confirmRef, startC
         </div>
       )}
       <div className="color-recent"><span>최근</span><div className="color-grid" aria-label="최근 쓴 색상">{recent.length ? recent.map((c) => swatch(c, "최근 색상")) : <p>고른 색이 여기에 모입니다</p>}</div></div>
-      <div className="color-picker-sample"><span>선 샘플</span><div><i style={{ background: color, height: width, opacity: opacity ? opacity.value : 1 }} /></div><span>{width} px</span></div>
+      <div className="color-picker-sample"><span>선 샘플</span><div><i style={{ background: sampleColor, height: width, opacity: opacity ? opacity.value : 1 }} /></div><span>{width} px</span></div>
       </PopoverFrame>
     </Popover>
   );

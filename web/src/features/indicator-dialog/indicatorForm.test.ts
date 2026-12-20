@@ -180,12 +180,16 @@ test("새 지표의 색은 이 칸에서 아직 쓰지 않은 첫 색이다", ()
   expect(nextColor(withMa.indicators)).toBe("ind-6");
 });
 
-test("테마 색은 토큰 그대로, 표에서 고른 색은 HEX 그대로 초안과 저장 색이 된다", () => {
+test("테마 색과 공용 팔레트 토큰은 토큰 그대로, 직접 고른 색은 HEX 그대로 초안과 저장 색이 된다", () => {
   const ma = { kind: "ma", method: "sma", period: 20 } as const;
   const config = (colors: IndicatorConfig["style"]["colors"]): IndicatorConfig => ({ id: "x", spec: ma, panel: "price", visible: true, style: { colors, width: 1 } });
   expect(startDraft(config(["ind-3"]), "ma").colors).toEqual(["ind-3"]);
+  expect(startDraft(config(["pal-teal-base"]), "ma").colors).toEqual(["pal-teal-base"]);
+  expect(startDraft(config(["pal-gray-3"]), "ma").colors).toEqual(["pal-gray-3"]);
   expect(startDraft(config(["#4A7FE0" as HexColor]), "ma").colors).toEqual(["#4A7FE0"]);
   expect(colorsFrom(ma, "ind-3")).toEqual(["ind-3"]);
+  expect(colorsFrom(ma, "pal-teal-base")).toEqual(["pal-teal-base"]);
+  expect(colorsFrom(ma, "pal-gray-3")).toEqual(["pal-gray-3"]);
   expect(colorsFrom(ma, "#4A7FE0" as HexColor)).toEqual(["#4A7FE0"]);
 });
 

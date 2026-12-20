@@ -143,10 +143,10 @@ describe("DrawingOverlay FloatingBar F8 원자 복구", () => {
     const bar = screen.getByRole("toolbar", { name: "드로잉 스타일" });
     fireEvent.click(within(bar).getByRole("button", { name: "선 색 선택" }));
     const dialog = screen.getByRole("dialog", { name: "선 색" });
-    fireEvent.click(within(dialog).getByRole("button", { name: "진한 파랑 #4A7FE0" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "약한 파랑 #3B6DC0" }));
 
-    expect((state.drawings[0]!.style as { line: { color: string } }).line.color).toBe("#4A7FE0");
-    expect((state.drawings[1]!.style as { line: { color: string } }).line.color).toBe("#4A7FE0");
+    expect((state.drawings[0]!.style as { line: { color: string } }).line.color).toBe("$pal-blue-soft");
+    expect((state.drawings[1]!.style as { line: { color: string } }).line.color).toBe("$pal-blue-soft");
 
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect((state.drawings[0]!.style as { line: { color: string } }).line.color).toBe("#FF6B78");

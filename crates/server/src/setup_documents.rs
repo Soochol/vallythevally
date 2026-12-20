@@ -509,6 +509,12 @@ mod tests {
         );
 
         let mut valid_colors: Vec<String> = (1..=24).map(|n| format!("ind-{n}")).collect();
+        for hue in ["red", "orange", "yellow", "lime", "green", "teal", "sky", "blue", "purple", "pink"] {
+            for tone in ["strong", "base", "soft"] {
+                valid_colors.push(format!("pal-{hue}-{tone}"));
+            }
+        }
+        valid_colors.extend((1..=10).map(|step| format!("pal-gray-{step}")));
         valid_colors.extend(["#000000", "#ff6b78", "#ABCDEF"].map(String::from));
         for color in valid_colors {
             let mut styles = std::collections::BTreeMap::new();
@@ -523,7 +529,27 @@ mod tests {
             assert!(check_layout("L1", &make_layout(content)).is_ok(), "{color}");
         }
 
-        for bad_color in ["", "ind-0", "ind-01", "ind-25", "up", "down", "#fff", "#GGGGGG", "ff6b78", "red"] {
+        for bad_color in [
+            "",
+            "ind-0",
+            "ind-01",
+            "ind-25",
+            "up",
+            "down",
+            "#fff",
+            "#GGGGGG",
+            "ff6b78",
+            "red",
+            "pal-",
+            "pal-red",
+            "pal-red-light",
+            "pal-cyan-base",
+            "pal-gray-0",
+            "pal-gray-01",
+            "pal-gray-11",
+            "pal-red-base-1",
+            "$pal-red-base",
+        ] {
             let mut styles = std::collections::BTreeMap::new();
             styles.insert(
                 api::IndexSeries::Kospi,

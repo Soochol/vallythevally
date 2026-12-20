@@ -112,7 +112,7 @@ test("지표 더하기 창은 화면 폭과 상관없이 화면 안에 열리고
   }
 });
 
-test("범례에서 연 지표 설정 패널은 색 더 보기를 누르면 색상표가 보이고 새로고침 뒤에도 펼침 상태가 남는다", async ({ page, scenario }) => {
+test("범례에서 연 지표 설정 패널은 색상표가 기본으로 보이고 색 더 보기로 최근·직접 고르기를 펼치면 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
   seedMovingAverage(scenario);
   await open(page, { width: 1440, height: 900 });
   await expect(legendRow(page, "ma")).toContainText("이동평균");
@@ -121,16 +121,18 @@ test("범례에서 연 지표 설정 패널은 색 더 보기를 누르면 색�
   await expect(detail).toBeVisible();
   await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
   const palette = detail.getByRole("group", { name: "색상표", exact: true });
-  await expect(palette).toHaveCount(0);
-  await expect(detail.getByRole("group", { name: "테마 색", exact: true })).toBeVisible();
-  await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
   await expect(palette).toBeVisible();
   await expect(palette.getByRole("button")).toHaveCount(40);
+  await expect(detail.getByRole("group", { name: "테마 색", exact: true })).toBeVisible();
+  await expect(detail.getByRole("button", { name: "직접 고르기", exact: true })).toHaveCount(0);
+  await detail.getByRole("button", { name: "색 더 보기", exact: true }).click();
+  await expect(detail.getByRole("group", { name: "최근 쓴 색상", exact: true })).toBeVisible();
+  await expect(detail.getByRole("button", { name: "직접 고르기", exact: true })).toBeVisible();
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await legendRow(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
   await detail.getByRole("button", { name: "이동평균 5 색·굵기", exact: true }).click();
-  await expect(detail.getByRole("group", { name: "색상표", exact: true })).toBeVisible();
+  await expect(detail.getByRole("button", { name: "직접 고르기", exact: true })).toBeVisible();
 });
 
 test("지표와 드로잉에서 연 색 창의 제목이 같다", async ({ page, scenario }) => {

@@ -384,7 +384,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await expect(maDetail).toBeVisible();
   await maDetail.getByRole("button", { name: "이동평균 9 색·굵기", exact: true }).click();
   await maDetail.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
-  await maDetail.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 4 / }).click();
+  await maDetail.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "주황 #E77733", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(maDetail).toHaveCount(0);
   await page.locator("[data-canvas-window]").first().getByRole("button", { name: "차트 설정 패널", exact: true }).click();
@@ -433,7 +433,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
     c2Style: "bar",
     c2Compare: ["035420"],
     c2MaSpec: { kind: "ma", method: "sma", period: 9 },
-    c2MaStyle: { colors: ["ind-4"], width: 3 },
+    c2MaStyle: { colors: ["pal-orange-base"], width: 3 },
     c2RsiSpec: { kind: "rsi", period: 7, signal: null },
     c3MinuteStyle: "candle",
     c3MinuteSpecs: [

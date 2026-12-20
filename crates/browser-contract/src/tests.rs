@@ -596,3 +596,58 @@ fn screener_history_dtos_json_shape() {
     let refused_json = serde_json::to_value(&refused).unwrap();
     assert_eq!(serde_json::from_value::<ScreenerHistoryRefused>(refused_json).unwrap(), refused);
 }
+
+#[test]
+fn palette_and_index_series_color_validation() {
+    let hues = ["red", "orange", "yellow", "lime", "green", "teal", "sky", "blue", "purple", "pink"];
+    let tones = ["strong", "base", "soft"];
+    let mut valid_palette = Vec::new();
+    for hue in hues {
+        for tone in tones {
+            valid_palette.push(format!("pal-{hue}-{tone}"));
+        }
+    }
+    for step in 1..=10 {
+        valid_palette.push(format!("pal-gray-{step}"));
+    }
+    assert_eq!(valid_palette.len(), 40);
+
+    for color in &valid_palette {
+        assert!(is_valid_palette_color(color), "{color}");
+        assert!(is_valid_index_series_color(color), "{color}");
+    }
+
+    for non_palette_index_color in ["ind-1", "ind-24", "#000000", "#ff6b78", "#ABCDEF"] {
+        assert!(!is_valid_palette_color(non_palette_index_color), "{non_palette_index_color}");
+        assert!(is_valid_index_series_color(non_palette_index_color), "{non_palette_index_color}");
+    }
+
+    for invalid in [
+        "",
+        "pal",
+        "pal-",
+        "pal-red",
+        "pal-red-",
+        "pal-red-light",
+        "pal-cyan-base",
+        "pal-gray",
+        "pal-gray-",
+        "pal-gray-0",
+        "pal-gray-01",
+        "pal-gray-11",
+        "pal-gray-base",
+        "pal-red-1",
+        "pal-red-base-1",
+        "pal-gray-1-extra",
+        "$pal-red-base",
+        "$pal-gray-1",
+        "PAL-red-base",
+        "pal-Red-base",
+        "pal-red-Base",
+        " pal-red-base",
+        "pal-red-base ",
+    ] {
+        assert!(!is_valid_palette_color(invalid), "{invalid}");
+        assert!(!is_valid_index_series_color(invalid), "{invalid}");
+    }
+}

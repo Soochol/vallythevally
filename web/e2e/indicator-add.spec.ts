@@ -387,10 +387,10 @@ test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바�
 
   await lineRow.getByRole("button", { name: "이동평균 25 색·굵기", exact: true }).click();
   await lineRow.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
-  await lineRow.getByRole("group", { name: "테마 색" }).getByRole("button", { name: /^테마 4 / }).click();
+  await lineRow.getByRole("group", { name: "색상표" }).getByRole("button", { name: "주황 #E77733", exact: true }).click();
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "m20")).toMatchObject({
     spec: { kind: "ma", method: "sma", period: 25 },
-    style: { colors: ["ind-4"], width: 3 },
+    style: { colors: ["pal-orange-base"], width: 3 },
   });
 
   await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
@@ -469,8 +469,8 @@ test("일목균형표의 구름대만 보기·표시 요소 토글·스팬 색·
 
   const spanAGroup = detail.getByRole("group", { name: "선행스팬 A (양운)" });
   const spanBGroup = detail.getByRole("group", { name: "선행스팬 B (음운)" });
-  await spanAGroup.getByRole("button", { name: "청록 #5FCDB8", exact: true }).click();
-  await spanBGroup.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true }).click();
+  await spanAGroup.getByRole("button", { name: "청록 #00A993", exact: true }).click();
+  await spanBGroup.getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true }).click();
   await detail.getByRole("button", { name: "단기 (7·22·44)", exact: true }).click();
 
   await pollSaved(() => savedIchimoku()?.spec).toEqual({
@@ -489,7 +489,7 @@ test("일목균형표의 구름대만 보기·표시 요소 토글·스팬 색·
     showLagging: false,
     cloudOpacity: 0.3,
   });
-  await pollSaved(() => savedIchimoku()?.style.colors.slice(2, 4)).toEqual(["#5FCDB8", "#4A7FE0"]);
+  await pollSaved(() => savedIchimoku()?.style.colors.slice(2, 4)).toEqual(["pal-teal-base", "pal-blue-soft"]);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
