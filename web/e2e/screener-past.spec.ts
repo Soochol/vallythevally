@@ -260,7 +260,7 @@ test("과거 불가 조건·시가총액 근사 안내와 거래량 기준봉 �
   await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
   const alertBand = panel(page).getByRole("alert", { name: "과거 실행 불가" });
   await expect(alertBand).toBeVisible();
-  await expect(alertBand).toContainText("오늘 지정 상태라 지난 날짜에는 알 수 없습니다");
+  await expect(alertBand).not.toContainText("오늘 지정 상태라");
   await expect(alertBand).toContainText("순위 조건은 지난 날짜에는 실행할 수 없습니다");
   await expect(panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true })).toBeDisabled();
 
@@ -268,7 +268,8 @@ test("과거 불가 조건·시가총액 근사 안내와 거래량 기준봉 �
   const dialog = editorWindow(page);
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("과거 실행 불가", { exact: true }).first()).toBeVisible();
-  await expect(dialog.getByText("과거 실행 불가 2건")).toBeVisible();
+  await expect(dialog.getByText("과거 실행 불가 1건")).toBeVisible();
+  await expect(dialog.getByText("오늘 지정 상태라 지난 날짜에는 적용하지 않습니다")).toBeVisible();
   await expect(dialog.getByText("그날 종가 × 지금 상장주식수 근사")).toBeVisible();
   await closeEditorWindow(page);
 
@@ -319,4 +320,36 @@ test("과거 불가 조건·시가총액 근사 안내와 거래량 기준봉 �
     closeVsPivotMinPct: 0,
     closeVsPivotMaxPct: 8,
   });
+});
+
+test("상태 제외가 있는 일봉 조건식은 과거 실행이 열려 있고 결과 위에 한 줄 미적용 안내를 보인다", async ({ scenario, screener, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  seedLayout(scenario, 0.52);
+  const statusExcludeScreen: Screen = {
+    ...DAILY_SCREEN,
+    id: "daily-status-excludes",
+    name: "상태 제외 일봉",
+    exclude: ["etf", "managed", "trading_halted"],
+  };
+  scenario.documents.saveScreens({ screens: [statusExcludeScreen], revision: 1 });
+  screener.showStatus({ ...readyStatus(), lastDay: "2026-11-18", needDay: "2026-11-18" });
+  screener.showHistory({ ...NOV_HISTORY, skippedExcludes: ["managed", "trading_halted"] });
+
+  await page.goto("/");
+  await openScreener(page);
+  await expect(screenChooser(page)).toContainText("상태 제외 일봉");
+
+  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await expect(panel(page).getByRole("alert", { name: "과거 실행 불가" })).toHaveCount(0);
+
+  const searchBtn = panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true });
+  await expect(searchBtn).toBeEnabled();
+  await searchBtn.click();
+  await pollSaved(() => screener.historyRequests().length).toBe(1);
+
+  const pastResults = panel(page).getByRole("region", { name: "과거 결과" });
+  const skippedNote = pastResults.locator("[data-past-skipped-note]");
+  await expect(skippedNote).toBeVisible();
+  await expect(skippedNote).toContainText("관리종목·거래정지");
+  await expect(skippedNote).toContainText("오늘 지정 상태라 지난 날짜에는 적용하지 않습니다");
 });

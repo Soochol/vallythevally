@@ -7,6 +7,7 @@ import type { ScreenerHistorySort } from "../../api/generated/ScreenerHistorySor
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatMillionWonCompact, formatPercent, formatPrice } from "../../lib/format";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { EXCLUDE_LABEL, excludedInOrder } from "../../lib/screener";
 import { densitySpec, listRowHeightPx, PAIR_ROW_EXTRA_PX } from "../../persist/density";
 import { type PastRun, pastShownResult } from "../../stores/screener";
 import { symbolDragProps } from "../../stores/symbolDrag";
@@ -30,6 +31,7 @@ import { RetryButton, StatePanel } from "./ScreenerStatusBands";
 import {
   formatPastDayHeading,
   groupPastRowsByDay,
+  PAST_STATUS_EXCLUDE_NOTE,
   type PastBlock,
   pastRowKey,
 } from "./pastEligibility";
@@ -484,6 +486,11 @@ export function PastResults(props: PastResultsProps) {
   const result = pastShownResult(props.run);
   const searching = props.run.kind === "running";
   const failed = props.run.kind === "failed" ? props.run : null;
+  const skippedExcludes = result?.skippedExcludes ?? [];
+  const orderedSkipped = skippedExcludes.length > 0
+    ? [...excludedInOrder(skippedExcludes), ...skippedExcludes.filter((kind) => !(kind in EXCLUDE_LABEL))]
+    : [];
+  const skippedLabels = orderedSkipped.map((kind) => EXCLUDE_LABEL[kind] ?? kind).join("·");
 
   return (
     <section aria-label="과거 결과" aria-busy={searching} className="flex min-h-0 flex-1 flex-col">
@@ -496,6 +503,18 @@ export function PastResults(props: PastResultsProps) {
           </span>
           <RetryButton disabled={props.blocks.length > 0} onClick={props.onSearch} />
         </div>
+      )}
+      {orderedSkipped.length > 0 && (
+        <p
+          data-past-skipped-note
+          role="status"
+          title={`${skippedLabels} · ${PAST_STATUS_EXCLUDE_NOTE}`}
+          className="flex-none truncate border-b border-line-subtle px-3 py-1 text-xs text-text-3"
+        >
+          <span className="text-text-2">{skippedLabels}</span>
+          {" · "}
+          <span>{PAST_STATUS_EXCLUDE_NOTE}</span>
+        </p>
       )}
       {renderPastBody(props, result, searching, failed)}
     </section>

@@ -8,9 +8,9 @@ import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow"
 import type { ScreenerHistorySort } from "../../api/generated/ScreenerHistorySort";
 import { parseKstDate, formatKstDate } from "../../lib/kstDate";
 import { EXCLUDE_LABEL, isBarCondition, isBarKind, isMinutePeriod, KIND_LABEL, type PastDateRange, type PastRangePreset, PERIOD_NAME, RANK_LABEL } from "../../lib/screener";
-import type { ScreenDraft } from "../screen-dialog/screenForm";
+import { isStatusExclude, type ScreenDraft } from "../screen-dialog/screenForm";
 
-export const PAST_STATUS_EXCLUDE_REASON = "오늘 지정 상태라 지난 날짜에는 알 수 없습니다";
+export const PAST_STATUS_EXCLUDE_NOTE = "오늘 지정 상태라 지난 날짜에는 적용하지 않습니다";
 export const PAST_RANK_REASON = "순위 조건은 지난 날짜에는 실행할 수 없습니다";
 export const PAST_QUOTE_REASON = "호가 조건은 지난 날짜에는 실행할 수 없습니다";
 export const PAST_WEEKLY_MONTHLY_REASON = "주봉·월봉 조건은 지난 날짜에는 실행할 수 없습니다";
@@ -18,18 +18,6 @@ export const PAST_MINUTE_REASON = "분봉 조건은 지난 날짜에는 실행�
 export const PAST_MARKET_CAP_NOTE = "그날 종가 × 지금 상장주식수 근사";
 export const PAST_DEDUPE_NOTE = "같은 종목은 처음 든 날만";
 export const PAST_DEDUPE_TOOLTIP = "최근 기간 안에 계속 맞는 동안은 다시 세지 않습니다";
-
-const STATUS_EXCLUDES: ReadonlySet<ExcludeKind> = new Set<ExcludeKind>([
-  "managed",
-  "investment_caution_alert",
-  "investment_warning",
-  "investment_danger",
-  "investment_caution",
-  "short_term_overheated",
-  "trading_halted",
-]);
-
-export const isPastBlockedExclude = (exclude: ExcludeKind): boolean => STATUS_EXCLUDES.has(exclude);
 
 export interface PastBlock {
   readonly target: ScreenerHistoryRefusalTarget;
@@ -39,8 +27,8 @@ export interface PastBlock {
 
 export interface PastEligibility {
   readonly blocks: readonly PastBlock[];
+  readonly skippedExcludes: readonly ExcludeKind[];
   readonly marketCapConditionIndices: ReadonlySet<number>;
-  readonly excludeReasons: ReadonlyMap<ExcludeKind, string>;
   readonly conditionReasons: ReadonlyMap<number, string>;
 }
 
@@ -87,18 +75,15 @@ function evaluatePastEligibility<C>(
   inspect: (condition: C) => EligibilityConditionInfo,
 ): PastEligibility {
   const blocks: PastBlock[] = [];
+  const skippedExcludes: ExcludeKind[] = [];
+  const seenSkipped = new Set<ExcludeKind>();
   const marketCapConditionIndices = new Set<number>();
-  const excludeReasons = new Map<ExcludeKind, string>();
   const conditionReasons = new Map<number, string>();
 
   for (const item of exclude) {
-    if (!STATUS_EXCLUDES.has(item)) continue;
-    excludeReasons.set(item, PAST_STATUS_EXCLUDE_REASON);
-    blocks.push({
-      target: { kind: "exclude", exclude: item },
-      label: EXCLUDE_LABEL[item],
-      reason: PAST_STATUS_EXCLUDE_REASON,
-    });
+    if (!isStatusExclude(item) || seenSkipped.has(item)) continue;
+    seenSkipped.add(item);
+    skippedExcludes.push(item);
   }
 
   conditions.forEach((condition, index) => {
@@ -117,7 +102,7 @@ function evaluatePastEligibility<C>(
     });
   });
 
-  return { blocks, marketCapConditionIndices, excludeReasons, conditionReasons };
+  return { blocks, skippedExcludes, marketCapConditionIndices, conditionReasons };
 }
 
 export function checkPastScreen(screen: Pick<Screen, "exclude" | "conditions">): PastEligibility {

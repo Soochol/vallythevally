@@ -157,6 +157,7 @@ const EXCLUDE_GROUP: Record<ExcludeKind, ExcludeGroup> = {
   trading_halted: "status",
 };
 export const excludesIn = (group: ExcludeGroup): ExcludeKind[] => excludedInOrder(Object.keys(EXCLUDE_GROUP) as ExcludeKind[]).filter((k) => EXCLUDE_GROUP[k] === group);
+export const isStatusExclude = (kind: ExcludeKind): boolean => EXCLUDE_GROUP[kind] === "status";
 
 export const MARKETS: readonly Market[] = ["kospi", "kosdaq"];
 

@@ -9,7 +9,7 @@ import { Select } from "../menu/Select";
 import { PopGroup, PopoverFrame, PopSearchField } from "../overlay/PopoverFrame";
 import { Popover } from "../../ui/Popover";
 import { MINUTE_PERIOD_SELECT_OPTIONS, PERIOD_SELECT_OPTIONS } from "./NumberToken";
-import { checkPastDraft, PAST_MARKET_CAP_NOTE, PAST_STATUS_EXCLUDE_REASON } from "./pastEligibility";
+import { checkPastDraft, PAST_MARKET_CAP_NOTE, PAST_STATUS_EXCLUDE_NOTE, type PastEligibility } from "./pastEligibility";
 import { ScreenerMenu } from "./ScreenerMenu";
 
 interface Props {
@@ -17,6 +17,7 @@ interface Props {
   locked: boolean;
   ids?: string;
   pastMode?: boolean;
+  pastEligibility?: PastEligibility | null;
   onChange(change: (draft: ScreenDraft) => ScreenDraft): void;
 }
 
@@ -27,7 +28,8 @@ const EXCLUDE_GROUPS = [{ group: "kind", label: "종류" }, { group: "status", l
 
 export function SentenceFields({ draft, locked, pastMode = false, onChange }: Props) {
   const pastEligibility = pastMode ? checkPastDraft(draft) : null;
-  const hasBlockedExclude = pastEligibility !== null && pastEligibility.excludeReasons.size > 0;
+  const skippedExcludes = pastEligibility?.skippedExcludes ?? [];
+  const hasSkippedExclude = skippedExcludes.length > 0;
   return <fieldset data-chart-control disabled={locked} aria-label="문장형 조건식" className="min-w-0 space-y-3 border-0 px-3 pb-3 text-s disabled:text-text-3 disabled:[&_*]:text-text-3">
     <div className="space-y-1">
       <div className={TARGET_ROW} role="group" aria-label="대상 시장">
@@ -37,32 +39,24 @@ export function SentenceFields({ draft, locked, pastMode = false, onChange }: Pr
       </div>
       <div className={TARGET_ROW} role="group" aria-label="제외">
         <span className="mr-1">제외</span>
-        {EXCLUDE_GROUPS.flatMap(({ group }) => excludesIn(group)).filter((kind) => draft.exclude.includes(kind)).map((kind) => {
-          const blocked = pastEligibility?.excludeReasons.has(kind) ?? false;
-          return (
-            <button
-              key={kind}
-              type="button"
-              data-past-blocked={blocked ? "true" : undefined}
-              aria-label={`${EXCLUDE_LABEL[kind]} 제외 해제`}
-              className="ui-chip"
-              onClick={() => onChange((d) => toggleExclude(d, kind))}
-            >
-              {EXCLUDE_LABEL[kind]}
-              <CloseIcon size={10} />
-            </button>
-          );
-        })}
-        {hasBlockedExclude && (
-          <span data-past-block className="rounded-s bg-[var(--danger-soft)] px-2 py-0.5 text-xs text-danger">
-            과거 실행 불가
-          </span>
-        )}
+        {EXCLUDE_GROUPS.flatMap(({ group }) => excludesIn(group)).filter((kind) => draft.exclude.includes(kind)).map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            data-past-skipped={skippedExcludes.includes(kind) ? "true" : undefined}
+            aria-label={`${EXCLUDE_LABEL[kind]} 제외 해제`}
+            className="ui-chip"
+            onClick={() => onChange((d) => toggleExclude(d, kind))}
+          >
+            {EXCLUDE_LABEL[kind]}
+            <CloseIcon size={10} />
+          </button>
+        ))}
         <ScreenerMenu label="제외 추가" className={ROW_ADD} items={EXCLUDE_GROUPS.map(({ group, label }) => ({ kind: "group", label, labelShown: true, items: excludesIn(group).map((kind) => ({ kind: "check", label: EXCLUDE_LABEL[kind], checked: draft.exclude.includes(kind), onSelect: () => onChange((d) => toggleExclude(d, kind)) })) }))}><PlusIcon size={12} /></ScreenerMenu>
       </div>
-      {hasBlockedExclude && <p role="alert" className="text-xs text-danger">{PAST_STATUS_EXCLUDE_REASON}</p>}
+      {hasSkippedExclude && <p data-past-skipped-note className="text-xs text-text-3">{PAST_STATUS_EXCLUDE_NOTE}</p>}
     </div>
-    <SentenceConditions draft={draft} locked={locked} pastMode={pastMode} onChange={onChange} />
+    <SentenceConditions draft={draft} locked={locked} pastMode={pastMode} pastEligibility={pastEligibility} onChange={onChange} />
   </fieldset>;
 }
 
@@ -74,7 +68,7 @@ function duplicateCondition(draft: ScreenDraft, key: number): ScreenDraft {
   return { ...draft, conditions: [...draft.conditions.slice(0, index + 1), copy, ...draft.conditions.slice(index + 1)] };
 }
 
-export function SentenceConditions({ draft, locked, ids: given, pastMode = false, onChange }: Props) {
+export function SentenceConditions({ draft, locked, ids: given, pastMode = false, pastEligibility: givenEligibility, onChange }: Props) {
   const own = useId();
   const ids = given ?? own;
   const [dragKey, setDragKey] = useState<number | null>(null);
@@ -83,7 +77,7 @@ export function SentenceConditions({ draft, locked, ids: given, pastMode = false
   const hasMinute = draft.conditions.some((line) => isBarKind(line.kind) && isMinutePeriod(line.period));
   const minuteMode = draftMinuteBars(draft);
   const hasUncoveredKind = hasMinute && MINUTE_UNCOVERED_EXCLUDES.some((kind) => !draft.exclude.includes(kind));
-  const pastEligibility = pastMode ? checkPastDraft(draft) : null;
+  const pastEligibility = givenEligibility !== undefined ? givenEligibility : pastMode ? checkPastDraft(draft) : null;
   return <div className="space-y-2">
     {hasMinute && (
       <div role="group" aria-label="분봉 기준" className="flex flex-wrap items-center gap-1">
