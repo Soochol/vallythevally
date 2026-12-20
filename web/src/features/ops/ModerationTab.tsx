@@ -44,6 +44,7 @@ export function ModerationTab() {
   const showToast = useSelectionStore((s) => s.showToast);
 
   const [hideReasons, setHideReasons] = useState<Readonly<Record<string, string>>>({});
+  const [pickedPosts, setPickedPosts] = useState<Readonly<Record<string, boolean>>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [sanctionAccountId, setSanctionAccountId] = useState("");
   const [sanctionDuration, setSanctionDuration] = useState<SanctionDuration>("1d");
@@ -74,7 +75,7 @@ export function ModerationTab() {
   const handleToggleHide = async (report: OpsReportItem) => {
     setBusyId(report.id);
     try {
-      const nextHidden = !report.hidden;
+      const nextHidden = !report.targetHidden;
       const reason = hideReasons[report.targetId]?.trim() || "신고 검토 후 숨김";
       await setPostHidden(report.targetId, nextHidden, nextHidden ? reason : undefined);
       showToast(nextHidden ? "글을 숨겼습니다" : "숨김을 해제했습니다", { tone: "info" });
@@ -102,9 +103,10 @@ export function ModerationTab() {
   const handleTogglePick = async (report: OpsReportItem) => {
     setBusyId(report.id);
     try {
-      const nextPicked = !(report.editorPick === true);
-      await setPostEditorPick(report.targetId, nextPicked);
-      showToast(nextPicked ? "운영 추천으로 지정했습니다" : "운영 추천을 해제했습니다", { tone: "info" });
+      const nextPicked = !(pickedPosts[report.targetId] === true);
+      const res = await setPostEditorPick(report.targetId, nextPicked);
+      setPickedPosts((prev) => ({ ...prev, [report.targetId]: res.editorPick }));
+      showToast(res.editorPick ? "운영 추천으로 지정했습니다" : "운영 추천을 해제했습니다", { tone: "info" });
       refreshReports();
     } catch (err) {
       showToast(err instanceof ApiRequestError ? err.message : "추천 변경에 실패했습니다", { tone: "error" });
@@ -163,7 +165,9 @@ export function ModerationTab() {
             {spikes.map((spike) => (
               <div key={spike.symbol} className="ops-comm-spike-item">
                 <SymbolChip code={spike.symbol} />
-                <span className="ops-comm-spike-count num">{spike.countLastHour}건</span>
+                <span className="ops-comm-spike-count num">
+                  {spike.postCount}건 · {spike.uniqueAuthors}명
+                </span>
               </div>
             ))}
           </div>
@@ -183,22 +187,25 @@ export function ModerationTab() {
             {reports.map((report) => {
               const isPost = report.targetKind === "post";
               const isBusy = busyId === report.id;
+              const isPicked = pickedPosts[report.targetId] === true;
+              const authorLabel = report.targetAuthorName ?? "알 수 없음";
               return (
                 <li key={report.id} className="ops-comm-report-item">
                   <div className="ops-comm-report-top">
                     <Badge tone="neutral">{TARGET_LABELS[report.targetKind]}</Badge>
-                    <Badge tone="warning">신고 {report.reportCount}건</Badge>
-                    {report.folded && <Badge tone="warning">접힘</Badge>}
-                    {report.hidden && <Badge tone="danger">숨김</Badge>}
-                    {report.editorPick && <Badge tone="accent">운영 추천</Badge>}
+                    <Badge tone="warning">신고 {report.targetReportCount}건</Badge>
+                    {report.targetFolded && <Badge tone="warning">접힘</Badge>}
+                    {report.targetHidden && <Badge tone="danger">숨김</Badge>}
+                    {isPicked && <Badge tone="accent">운영 추천</Badge>}
                     <span className="ops-comm-meta-text">
-                      작성자: {report.targetAuthorName} ({report.targetAuthorId})
+                      작성자: {authorLabel}
+                      {report.targetAuthorAccount ? ` (${report.targetAuthorAccount})` : ""}
                     </span>
                     <span className="ops-comm-meta-text num">{formatCommunityTime(report.createdAtMs)}</span>
                   </div>
-                  <p className="ops-comm-report-preview">{report.targetPreview}</p>
+                  <p className="ops-comm-report-preview">{report.targetPreview ?? "(내용 없음)"}</p>
                   <p className="ops-comm-meta-text">
-                    신고 사유: {report.reason} · 신고자: {report.reporterName}
+                    신고 사유: {report.reason} · 신고자: {report.reporterAccount}
                   </p>
                   <div className="ops-comm-report-actions">
                     {isPost && (
@@ -215,13 +222,13 @@ export function ModerationTab() {
                         />
                         <button
                           type="button"
-                          className={report.hidden ? "btn btn-sm" : "btn-danger btn-sm"}
+                          className={report.targetHidden ? "btn btn-sm" : "btn-danger btn-sm"}
                           disabled={isBusy}
                           onClick={() => void handleToggleHide(report)}
                         >
-                          {report.hidden ? "숨김 해제" : "숨기기"}
+                          {report.targetHidden ? "숨김 해제" : "숨기기"}
                         </button>
-                        {report.folded && (
+                        {report.targetFolded && (
                           <button
                             type="button"
                             className="btn btn-sm"
@@ -237,20 +244,22 @@ export function ModerationTab() {
                           disabled={isBusy}
                           onClick={() => void handleTogglePick(report)}
                         >
-                          {report.editorPick ? "추천 해제" : "운영 추천"}
+                          {isPicked ? "추천 해제" : "운영 추천"}
                         </button>
                       </>
                     )}
-                    <button
-                      type="button"
-                      className="btn-ghost btn-sm"
-                      onClick={() => {
-                        setSanctionAccountId(report.targetAuthorId);
-                        setSanctionReason(report.reason);
-                      }}
-                    >
-                      작성자 제재 채우기
-                    </button>
+                    {report.targetAuthorAccount !== null && (
+                      <button
+                        type="button"
+                        className="btn-ghost btn-sm"
+                        onClick={() => {
+                          setSanctionAccountId(report.targetAuthorAccount!);
+                          setSanctionReason(report.reason);
+                        }}
+                      >
+                        작성자 제재 채우기
+                      </button>
+                    )}
                   </div>
                 </li>
               );
@@ -323,9 +332,7 @@ export function ModerationTab() {
               <tbody>
                 {sanctions.map((item) => (
                   <tr key={item.id}>
-                    <td>
-                      {item.nickname ? `${item.nickname} (${item.accountId})` : item.accountId}
-                    </td>
+                    <td>{item.accountId}</td>
                     <td>
                       <Badge tone={item.duration === "permanent" ? "danger" : "warning"}>
                         {DURATION_LABELS[item.duration]}
@@ -336,13 +343,17 @@ export function ModerationTab() {
                       {item.expiresAtMs === null ? "영구" : formatFullDateTime(item.expiresAtMs)}
                     </td>
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        onClick={() => void handleLiftSanction(item.id)}
-                      >
-                        해제
-                      </button>
+                      {item.active ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => void handleLiftSanction(item.id)}
+                        >
+                          해제
+                        </button>
+                      ) : (
+                        <Badge tone="neutral">해제됨</Badge>
+                      )}
                     </td>
                   </tr>
                 ))}

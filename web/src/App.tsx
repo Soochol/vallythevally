@@ -1,8 +1,9 @@
 import { useRefetchNamesOnConnect } from "./session/refetchNamesOnConnect";
 import { lazy, Suspense, useEffect } from "react";
 import { useLocation } from "react-router";
+import { usePublicMode } from "./api/serverMode";
 import { PageRail } from "./features/page-rail/PageRail";
-import { PageStage } from "./features/page-rail/PageStage";
+import { PageStage, type StagePageId } from "./features/page-rail/PageStage";
 import { preloadShellDialogs, RouteShell } from "./features/shell/RouteShell";
 import { preloadWhenIdle } from "./features/shell/idlePreload";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
@@ -15,6 +16,7 @@ import { ChartPopHost, preloadChartPops } from "./features/indicator-command/Cha
 import { watchChartSettings } from "./chart/settingsHistory";
 import { Landing } from "./features/landing/Landing";
 import { useAccountStore } from "./stores/account";
+import { useCommPanelStore } from "./stores/commPanel";
 import { lazyDialog } from "./features/shell/lazyDialog";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
 import { RealtimeStopHost } from "./features/status/RealtimeStopHost";
@@ -49,24 +51,75 @@ watchChartSettings();
 const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog/ScreenDialog").then((module) => module.ScreenDialog));
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
+const LazyCommPanel = lazy(() => import("./features/community/CommPanel").then((module) => ({ default: module.CommPanel })));
+const LazyImportantNoticeBanner = lazy(() => import("./features/community/ImportantNoticeBanner").then((module) => ({ default: module.ImportantNoticeBanner })));
 
 const isAnySoundEnabled = (): boolean => {
   const { orderSettings, tradeHighlight } = useUiStore.getState().prefs;
   return orderSettings.sound || isTradeHighlightSoundEnabled(tradeHighlight);
 };
 
+function useCommunityLiveSync(): void {
+  const publicMode = usePublicMode();
+  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
+
+  useEffect(() => {
+    if (!publicMode || !signedIn) {
+      const store = useCommPanelStore.getState();
+      if (store.importantBanner !== null) store.setImportantBanner(null);
+      if (store.unreadNews !== 0) store.setUnreadNews(0);
+      return;
+    }
+
+    let cancelled = false;
+    let stopLive: (() => void) | null = null;
+    const controller = new AbortController();
+
+    void Promise.all([
+      import("./api/community"),
+      import("./features/community/liveClient"),
+    ])
+      .then(([{ fetchInbox }, { liveClient }]) => {
+        if (cancelled) return;
+        stopLive = () => liveClient.stop();
+        liveClient.start();
+        void fetchInbox(controller.signal)
+          .then((data) => {
+            if (cancelled) return;
+            const store = useCommPanelStore.getState();
+            store.setUnreadNews(data.unreadCount);
+            if (data.importantBanner && data.importantBanner.retractedAtMs == null) {
+              store.setImportantBanner(data.importantBanner);
+            } else {
+              store.setImportantBanner(null);
+            }
+          })
+          .catch(() => {});
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+      stopLive?.();
+    };
+  }, [publicMode, signedIn]);
+}
+
 export function ChartRoute() {
   const rawPage = pageOfPath(useLocation().pathname) ?? "workspace";
   const page: PageId = rawPage;
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const restoring = usePersistStore((s) => s.phase.kind === "restoring");
+  const showLandingOverlay = !desktop && page === "home";
   useRefetchNamesOnConnect();
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
   useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, preloadShellDialogs, preloadChartPops]), []);
   return (
-    <RouteShell overlaysEnabled={!restoring} accountDialogs={page !== "home"}>
+    <RouteShell overlaysEnabled={!restoring} accountDialogs={!showLandingOverlay}>
       {restoring ? <ShellSkeleton restoring={restoring} /> : <ChartScreen page={page} />}
-      {page === "home" && <div className="fixed inset-0 z-50 bg-bg"><Landing /></div>}
+      {showLandingOverlay && <div className="fixed inset-0 z-[var(--z-dialog)] bg-bg"><Landing /></div>}
     </RouteShell>
   );
 }
@@ -77,6 +130,8 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const cell = useCell(cellId);
   const info = useSymbolInfo(cell.symbol).data;
   const pushRecent = useUiStore((s) => s.pushRecent);
+  const commPanelOpen = useCommPanelStore((s) => s.open);
+  const importantBanner = useCommPanelStore((s) => s.importantBanner);
 
   useWorkspaceTabGuard(onWorkspace);
   useOpenFromAddress(onWorkspace);
@@ -84,12 +139,19 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
     if (info) pushRecent(info.code);
   }, [info, pushRecent]);
 
-  const shownPage = isContentPage(page) ? page : null;
+  const shownPage: StagePageId | null = page === "home" ? "home" : isContentPage(page) ? page : null;
 
   return (
     <>
       <WorkspaceSeatKeeper />
-      {onWorkspace ? <Topbar /> : <PageTopbar />}
+      {onWorkspace ? <Topbar /> : <PageTopbar page={page} />}
+      {importantBanner !== null && (
+        <div className="mx-[var(--island-gap)] mt-[var(--island-gap)] flex-none phone:hidden">
+          <Suspense fallback={null}>
+            <LazyImportantNoticeBanner />
+          </Suspense>
+        </div>
+      )}
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="relative flex min-h-0 min-w-0 flex-1">
           <div inert={!onWorkspace} className={"absolute inset-0 flex" + (onWorkspace ? "" : " invisible")}>
@@ -100,7 +162,14 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
           </div>
           {shownPage && <PageStage page={shownPage} />}
         </div>
-        <PageRail page={page} />
+        {commPanelOpen && (
+          <div className="my-[var(--island-gap)] mr-[var(--island-gap)] flex min-h-0 flex-none phone:hidden">
+            <Suspense fallback={null}>
+              <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} />
+            </Suspense>
+          </div>
+        )}
+        {onWorkspace && <PageRail page={page} />}
       </div>
       <StatusBar />
     </>
@@ -110,7 +179,9 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
 function ChartScreen({ page }: { page: PageId }) {
   const onWorkspace = page === "workspace";
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  const hideShellForLanding = !desktop && page === "home";
 
+  useCommunityLiveSync();
   useHiddenWorkspaceKeys(!onWorkspace);
   useHotkeys(onWorkspace);
   useSimilarHotkeys(onWorkspace);
@@ -129,10 +200,10 @@ function ChartScreen({ page }: { page: PageId }) {
 
   return (
     <div
-      inert={page === "home"}
+      inert={hideShellForLanding}
       className={
         "app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg" +
-        (page === "home" ? " invisible" : "")
+        (hideShellForLanding ? " invisible" : "")
       }
     >
       <ConnectionViewHost />

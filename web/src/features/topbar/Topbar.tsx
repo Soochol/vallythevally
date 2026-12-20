@@ -8,7 +8,6 @@ import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
 import { SearchIcon } from "../../ui/icons";
 import { WorkspaceMenu } from "../layouts/WorkspaceMenu";
-import { VenuePicker } from "../venue/VenuePicker";
 import { AddWindowMenu } from "../workspace/AddWindowMenu";
 import { OpenWindowsMenu } from "../workspace/OpenWindowsMenu";
 import { ShellAlertButton } from "../status/ShellAlertButton";
@@ -33,9 +32,6 @@ export function Topbar() {
       <div className="topbar-zone" data-zone="app">
         <BrandLink />
         <MockBadge />
-      </div>
-      <div className="topbar-zone" data-zone="cell">
-        <VenuePicker variant="desktop" />
       </div>
       <div className="topbar-search-slot">
         <button

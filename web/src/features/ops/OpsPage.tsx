@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from "react";
+import { lazy, Suspense, useCallback, useId, useState } from "react";
 import { Navigate } from "react-router";
 import { useOpsStatus } from "../../api/ops";
 import { CollectorBoard } from "../collector-board/CollectorBoard";
@@ -8,15 +8,20 @@ import { panelDomId, tabDomId, Tabs } from "../ui/Tabs";
 import { ServiceStatus } from "./ServiceStatus";
 import "./opsPage.css";
 
-type OpsTabId = "status" | "collector";
+const LazyBroadcastTab = lazy(() => import("./BroadcastTab").then((module) => ({ default: module.BroadcastTab })));
+const LazyModerationTab = lazy(() => import("./ModerationTab").then((module) => ({ default: module.ModerationTab })));
+
+type OpsTabId = "status" | "collector" | "broadcast" | "moderation";
 
 const OPS_TABS = [
   { id: "status", label: "서비스 상태" },
   { id: "collector", label: "수집 현황판" },
+  { id: "broadcast", label: "공지·메시지" },
+  { id: "moderation", label: "신고·제재" },
 ] as const satisfies readonly { readonly id: OpsTabId; readonly label: string }[];
 
 function isOpsTabId(id: string): id is OpsTabId {
-  return id === "status" || id === "collector";
+  return id === "status" || id === "collector" || id === "broadcast" || id === "moderation";
 }
 
 export function OpsPage() {
@@ -75,8 +80,16 @@ export function OpsPage() {
           ) : (
             <ServiceStatus status={statusResult.status} />
           )
-        ) : (
+        ) : tab === "collector" ? (
           <CollectorBoard onDenied={handleCollectorDenied} />
+        ) : tab === "broadcast" ? (
+          <Suspense fallback={<Skeleton label="공지·메시지를 불러오는 중" shape="card" rows={3} />}>
+            <LazyBroadcastTab />
+          </Suspense>
+        ) : (
+          <Suspense fallback={<Skeleton label="신고·제재를 불러오는 중" shape="card" rows={3} />}>
+            <LazyModerationTab />
+          </Suspense>
         )}
       </div>
     </div>

@@ -27,7 +27,7 @@ interface PostEditorDialogProps {
 
 export function PostEditorDialog({ open, initialSymbol, onClose, onCreated }: PostEditorDialogProps) {
   const titleId = useId();
-  const [category, setCategory] = useState<BoardCategoryId>("chart");
+  const [category, setCategory] = useState<BoardCategoryId>("analysis");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [symbols, setSymbols] = useState<readonly string[]>(() => (initialSymbol ? [initialSymbol] : []));

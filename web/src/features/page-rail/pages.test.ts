@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ALL_PAGES, isContentPage, isPageShown, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, SHORTCUT_PAGES, shortcutPagesFor } from "./pages";
+import { ALL_PAGES, chartRailPagesFor, isContentPage, isPageShown, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, SHORTCUT_PAGES, shortcutPagesFor } from "./pages";
 
 test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", () => {
   expect(pageOfPath("/")).toBe("workspace");
@@ -7,10 +7,14 @@ test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", 
   expect(pageOfPath("/market")).toBe("market");
   expect(pageOfPath("/heatmap/")).toBe("heatmap");
   expect(pageOfPath("/etf")).toBe("etf");
+  expect(pageOfPath("/board")).toBe("board");
+  expect(pageOfPath("/board/")).toBe("board");
+  expect(pageOfPath("/board/post-123")).toBe("board");
   expect(pageOfPath("/journal")).toBe("journal");
   expect(pageOfPath("/journal/analytics")).toBe("journal");
   expect(pageOfPath("/ops")).toBe("ops");
   expect(pageOfPath("/ops/")).toBe("ops");
+  expect(isContentPage("board")).toBe(true);
   expect(isContentPage("ops")).toBe(true);
 });
 
@@ -29,6 +33,16 @@ test("모든 페이지는 자기 주소로 돌아온다", () => {
 test("바로가기 목록은 작업 영역과 운영을 제외한다", () => {
   expect(SHORTCUT_PAGES.map((page) => page.id)).not.toContain("workspace");
   expect(SHORTCUT_PAGES.map((page) => page.id)).not.toContain("ops");
+});
+
+test("차트 옆 막대 목록은 작업 영역을 제외하고 권한에 따라 운영을 제어한다", () => {
+  const withoutWorkspaceAndOps = RAIL_PAGES.map((page) => page.id).filter((id) => id !== "workspace" && id !== "ops");
+  expect(chartRailPagesFor(false).map((page) => page.id)).toEqual(withoutWorkspaceAndOps);
+  expect(chartRailPagesFor(true, { operator: false }).map((page) => page.id)).toEqual(withoutWorkspaceAndOps);
+  expect(chartRailPagesFor(true, { operator: true }).map((page) => page.id)).toEqual([
+    ...withoutWorkspaceAndOps,
+    "ops",
+  ]);
 });
 
 test("로컬 모드에서는 운영 페이지를 숨긴다", () => {

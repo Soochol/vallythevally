@@ -19,12 +19,12 @@ export type ChartHeightTier = "collapsed" | "default" | "expanded";
 
 export const CHART_HEIGHT_TIERS: readonly ChartHeightTier[] = ["collapsed", "default", "expanded"];
 
-export type StockSectionId = "book" | "trades" | "flow" | "info";
+export type StockSectionId = "book" | "trades" | "flow" | "info" | "community";
 
-export const STOCK_SECTIONS: readonly StockSectionId[] = ["book", "trades", "flow", "info"];
+export const STOCK_SECTIONS: readonly StockSectionId[] = ["book", "trades", "flow", "info", "community"];
 
 export function isStockSectionId(value: string | null | undefined): value is StockSectionId {
-  return value === "book" || value === "trades" || value === "flow" || value === "info";
+  return value === "book" || value === "trades" || value === "flow" || value === "info" || value === "community";
 }
 
 export interface PhonePriceAlert {

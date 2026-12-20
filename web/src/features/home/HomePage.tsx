@@ -11,7 +11,6 @@ import {
   SlidersIcon,
   WorkspaceIcon,
 } from "../../ui/icons";
-import { ImportantNoticeBanner } from "../community/ImportantNoticeBanner";
 import { PopularCommunityCard } from "../community/PopularCommunityCard";
 import { PageFrame } from "../pages/PageFrame";
 import "./homePage.css";
@@ -38,8 +37,6 @@ export function HomePage() {
   return (
     <PageFrame title="홈">
       <div className="home-page" data-testid="logged-in-home">
-        <ImportantNoticeBanner />
-
         <section className="home-launch-card" aria-label="차트 작업 영역">
           <div className="home-launch-text">
             <h2 className="home-launch-title">차트 작업 영역</h2>

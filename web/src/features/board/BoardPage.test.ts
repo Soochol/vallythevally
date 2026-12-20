@@ -11,10 +11,10 @@ describe("BoardPage query helpers", () => {
     });
 
     expect(
-      parseBoardQuery(new URLSearchParams("feed=picks&cat=chart&symbol=005930&q=반도체")),
+      parseBoardQuery(new URLSearchParams("feed=picks&cat=analysis&symbol=005930&q=반도체")),
     ).toEqual({
       feed: "picks",
-      cat: "chart",
+      cat: "analysis",
       symbol: "005930",
       q: "반도체",
     });
@@ -33,8 +33,8 @@ describe("BoardPage query helpers", () => {
     ).toBe("");
 
     expect(
-      buildBoardSearchParams({ feed: "latest", cat: "earnings", symbol: "000660", q: "HBM" }).toString(),
-    ).toBe("feed=latest&cat=earnings&symbol=000660&q=HBM");
+      buildBoardSearchParams({ feed: "latest", cat: "strategy", symbol: "000660", q: "HBM" }).toString(),
+    ).toBe("feed=latest&cat=strategy&symbol=000660&q=HBM");
   });
 
   it("extracts post id from route param or /board/:id pathname", () => {

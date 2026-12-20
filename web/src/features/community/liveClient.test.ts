@@ -85,11 +85,13 @@ const SAMPLE_IMPORTANT_BROADCAST: BroadcastItem = {
 };
 
 const SAMPLE_CHAT: ChatMessageItem = {
-  id: "c-1",
-  body: "$005930 거래량 증가",
-  authorId: "acc-1",
+  id: 1,
+  accountId: "acc-1",
   authorName: "테스터",
   authorIsOperator: false,
+  isMine: false,
+  body: "$005930 거래량 증가",
+  hidden: false,
   createdAtMs: 3000,
 };
 
@@ -183,8 +185,8 @@ describe("liveClient", () => {
     followerTab.setFocusSymbol("005930");
     expect(focusCalls).toEqual([{ connectionId: "conn-42", symbol: "005930" }]);
 
-    sources[0]!.emit("chat", { message: SAMPLE_CHAT, eventId: 7 });
-    expect(followerEvents.some((e) => e.type === "chat" && e.message.id === "c-1")).toBe(true);
+    sources[0]!.emit("chat", SAMPLE_CHAT);
+    expect(followerEvents.some((e) => e.type === "chat" && e.message.id === 1)).toBe(true);
 
     leaderTab.stop();
     followerTab.stop();
@@ -210,13 +212,13 @@ describe("liveClient", () => {
     expect(useCommPanelStore.getState().importantBanner?.id).toBe("b-important");
     expect(useCommPanelStore.getState().unreadNews).toBe(2);
 
-    source.emit("broadcast_retracted", { id: "b-important" });
+    source.emit("broadcast_retracted", { broadcastId: "b-important" });
     expect(useCommPanelStore.getState().importantBanner).toBeNull();
 
     source.emit("broadcast", { broadcast: SAMPLE_IMPORTANT_BROADCAST });
     expect(useCommPanelStore.getState().importantBanner?.id).toBe("b-important");
 
-    source.emit("broadcast_dismissed", { id: "b-important" });
+    source.emit("broadcast_dismissed", { broadcastId: "b-important" });
     expect(useCommPanelStore.getState().importantBanner).toBeNull();
 
     client.stop();
@@ -238,7 +240,7 @@ describe("liveClient", () => {
     useCommPanelStore.getState().openTab("chat");
     expect(useCommPanelStore.getState().unreadChat).toBe(0);
 
-    source.emit("chat", { message: { ...SAMPLE_CHAT, id: "c-2" } });
+    source.emit("chat", { ...SAMPLE_CHAT, id: 2 });
     expect(useCommPanelStore.getState().unreadChat).toBe(0);
 
     client.stop();

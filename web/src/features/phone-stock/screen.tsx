@@ -1,4 +1,4 @@
-import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type PointerEvent, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useSymbolInfo } from "../../api/queries";
 import type { CellStatus } from "../../chart/ChartController";
@@ -14,6 +14,7 @@ import {
   ExpandIcon,
   PenIcon,
 } from "../../ui/icons";
+import { Skeleton } from "../overlay/State";
 import { PhonePeriodBar } from "../phone/PeriodChips";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
@@ -40,11 +41,16 @@ import {
 import "./phoneStock.css";
 import "./phoneStockSections.css";
 
+const LazySymbolNotesSection = lazy(() =>
+  import("../community/SymbolNotesSection").then((module) => ({ default: module.SymbolNotesSection })),
+);
+
 const SECTION_ITEMS = [
   { id: "book", label: "호가" },
   { id: "trades", label: "체결" },
   { id: "flow", label: "수급" },
   { id: "info", label: "정보" },
+  { id: "community", label: "커뮤니티" },
 ] as const satisfies readonly { readonly id: StockSectionId; readonly label: string }[];
 
 const HANDLE_DRAG_THRESHOLD = 36;
@@ -473,6 +479,11 @@ export default function PhoneStockScreen({
                 liveActive={liveActive}
                 currentPrice={currentPrice}
               />
+            )}
+            {activeSection === "community" && (
+              <Suspense fallback={<Skeleton label="종목 글을 불러오는 중" shape="card" rows={3} />}>
+                <LazySymbolNotesSection key={`community-${symbol}`} symbol={symbol} />
+              </Suspense>
             )}
           </SectionTabs>
 

@@ -83,7 +83,7 @@ impl FeedSort {
         match text {
             "latest" => Some(FeedSort::Latest),
             "popular" => Some(FeedSort::Popular),
-            "picked" => Some(FeedSort::Picked),
+            "picked" | "picks" => Some(FeedSort::Picked),
             _ => None,
         }
     }

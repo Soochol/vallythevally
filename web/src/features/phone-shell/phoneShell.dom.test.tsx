@@ -116,6 +116,7 @@ describe("PhoneShell 사이트 헤더 · 메뉴 시트 · 구독 수 상한", ()
     expect(within(sheet).getByRole("button", { name: "시장 종합" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "히트맵" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "ETF" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "커뮤니티" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "스크리너" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "수급" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "매매 복기" })).toBeTruthy();

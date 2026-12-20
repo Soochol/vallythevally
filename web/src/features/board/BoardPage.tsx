@@ -9,6 +9,7 @@ import {
   formatCommunityTime,
   type PostItem,
 } from "../../api/community";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { CloseIcon, PenIcon, SearchIcon } from "../../ui/icons";
@@ -104,7 +105,7 @@ function BoardCard({ post, isOperator, search }: BoardCardProps) {
       ) : (
         <>
           <Link to={detailPath} className="board-card-title-link">
-            <h3 className="board-card-title">{post.title ?? post.body.slice(0, 50)}</h3>
+            <h3 className="board-card-title">{post.title || post.body.slice(0, 50)}</h3>
           </Link>
           {thumb !== null ? (
             <Link to={detailPath} className="board-card-thumb-link">
@@ -137,17 +138,18 @@ function BoardCard({ post, isOperator, search }: BoardCardProps) {
 }
 
 export function BoardPage() {
-  const params = useParams<{ id?: string }>();
+  const params = useParams<{ id?: string; postId?: string }>();
   const location = useLocation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
 
   const isOp = useIsOperator();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const nickname = useResolvedNickname();
 
-  const postId = extractBoardPostId(location.pathname, params.id);
+  const postId = extractBoardPostId(location.pathname, params.postId ?? params.id);
   const filter = parseBoardQuery(searchParams);
 
   const [searchDraft, setSearchDraft] = useState(filter.q ?? "");
@@ -169,12 +171,14 @@ export function BoardPage() {
     setSearchParams(buildBoardSearchParams(next));
   };
 
+  const postKind = filter.cat === "notice" ? "notice" : "analysis";
+
   const postsQuery = useQuery({
-    queryKey: ["community", "board", filter.feed, filter.cat, filter.symbol, filter.q],
+    queryKey: ["community", "board", postKind, filter.feed, filter.cat, filter.symbol, filter.q],
     queryFn: ({ signal }) =>
       fetchPosts(
         {
-          kind: "analysis",
+          kind: postKind,
           feed: filter.feed,
           cat: filter.cat ?? undefined,
           symbol: filter.symbol ?? undefined,
@@ -191,7 +195,7 @@ export function BoardPage() {
   const handleLoadMore = async () => {
     const nextOffset = extraOffset + PAGE_LIMIT;
     const more = await fetchPosts({
-      kind: "analysis",
+      kind: postKind,
       feed: filter.feed,
       cat: filter.cat ?? undefined,
       symbol: filter.symbol ?? undefined,
@@ -234,7 +238,7 @@ export function BoardPage() {
     return (
       <PageFrame title="게시판">
         <div className="board-page">
-          <ImportantNoticeBanner />
+          {!desktop && <ImportantNoticeBanner />}
           <PostDetailView
             postId={postId}
             onBack={() => navigate({ pathname: "/board", search: location.search })}
@@ -253,7 +257,7 @@ export function BoardPage() {
   return (
     <PageFrame title="게시판" actions={headerActions}>
       <div className="board-page">
-        <ImportantNoticeBanner />
+        {!desktop && <ImportantNoticeBanner />}
 
         <div className="board-controls">
           <Segmented
@@ -360,7 +364,7 @@ export function BoardPage() {
                 className="board-notice-row"
               >
                 <Badge tone="warning">공지</Badge>
-                <span className="board-notice-title">{notice.title ?? notice.body.slice(0, 60)}</span>
+                <span className="board-notice-title">{notice.title || notice.body.slice(0, 60)}</span>
                 <span className="comm-time num">{formatCommunityTime(notice.createdAtMs)}</span>
               </Link>
             ))}

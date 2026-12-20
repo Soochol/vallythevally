@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dismissBroadcast, fetchInbox } from "../../api/community";
+import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { useCommPanelStore } from "../../stores/commPanel";
 import { CloseIcon } from "../../ui/icons";
@@ -8,6 +9,7 @@ import { Badge } from "../ui/Badge";
 import "./community.css";
 
 export function ImportantNoticeBanner() {
+  const publicMode = usePublicMode();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const banner = useCommPanelStore((s) => s.importantBanner);
   const openTab = useCommPanelStore((s) => s.openTab);
@@ -19,7 +21,7 @@ export function ImportantNoticeBanner() {
   const inboxQuery = useQuery({
     queryKey: ["community", "inbox"],
     queryFn: ({ signal }) => fetchInbox(signal),
-    enabled: signedIn,
+    enabled: publicMode && signedIn,
     staleTime: 30_000,
   });
 

@@ -34,7 +34,7 @@ export function ChatTab() {
   const setChatBadgeMuted = useCommPanelStore((s) => s.setChatBadgeMuted);
 
   const [liveMessages, setLiveMessages] = useState<readonly ChatMessageItem[]>([]);
-  const [deletedIds, setDeletedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [deletedIds, setDeletedIds] = useState<ReadonlySet<number>>(() => new Set());
   const [mutedAccounts, setMutedAccounts] = useState<ReadonlySet<string>>(() => new Set());
   const [body, setBody] = useState("");
   const [sending, setSending] = useState(false);
@@ -69,7 +69,7 @@ export function ChatTab() {
   }, []);
 
   const messages = useMemo(() => {
-    const map = new Map<string, ChatMessageItem>();
+    const map = new Map<number, ChatMessageItem>();
     for (const msg of chatQuery.data?.messages ?? []) {
       map.set(msg.id, msg);
     }
@@ -77,7 +77,7 @@ export function ChatTab() {
       map.set(msg.id, msg);
     }
     return Array.from(map.values())
-      .filter((msg) => !deletedIds.has(msg.id) && !mutedAccounts.has(msg.authorId))
+      .filter((msg) => !msg.hidden && !deletedIds.has(msg.id) && (msg.accountId === null || !mutedAccounts.has(msg.accountId)))
       .sort((a, b) => a.createdAtMs - b.createdAtMs);
   }, [chatQuery.data?.messages, deletedIds, liveMessages, mutedAccounts]);
 
@@ -131,7 +131,7 @@ export function ChatTab() {
     void performSend();
   };
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (id: number) => {
     try {
       await deleteChatMessage(id);
       setDeletedIds((prev) => {
@@ -159,9 +159,9 @@ export function ChatTab() {
     }
   };
 
-  const handleReport = async (id: string) => {
+  const handleReport = async (id: number) => {
     try {
-      await reportContent({ targetKind: "chat", targetId: id, reason: "부적절한 채팅" });
+      await reportContent({ targetKind: "chat", targetId: String(id), reason: "부적절한 채팅" });
       showToast("신고가 접수되었습니다", { tone: "info" });
     } catch (err) {
       showToast(err instanceof ApiRequestError ? err.message : "신고를 접수하지 못했습니다", { tone: "error" });
@@ -197,7 +197,7 @@ export function ChatTab() {
           </EmptyState>
         ) : (
           messages.map((msg) => {
-            const isOwn = currentAccountId !== null && msg.authorId === currentAccountId;
+            const isOwn = msg.isMine || (currentAccountId !== null && msg.accountId === currentAccountId);
             const canDelete = isOwn && nowMs - msg.createdAtMs <= CHAT_DELETE_WINDOW_MS;
             return (
               <div key={msg.id} className="comm-chat-msg">
@@ -225,13 +225,15 @@ export function ChatTab() {
                         >
                           신고
                         </button>
-                        <button
-                          type="button"
-                          className="comm-inline-action"
-                          onClick={() => void handleMute(msg.authorId, msg.authorName)}
-                        >
-                          차단
-                        </button>
+                        {msg.accountId !== null && (
+                          <button
+                            type="button"
+                            className="comm-inline-action"
+                            onClick={() => void handleMute(msg.accountId!, msg.authorName)}
+                          >
+                            차단
+                          </button>
+                        )}
                       </>
                     )}
                   </div>

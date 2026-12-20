@@ -3,10 +3,9 @@ import { deleteJson, getJson, putJson, responseError, sendJson, sendNoContent } 
 export const COMMUNITY_DISCLAIMER = "사용자 의견이며 투자 권유가 아닙니다";
 
 export const BOARD_CATEGORIES = [
-  { id: "chart", label: "차트" },
-  { id: "theme", label: "테마" },
-  { id: "earnings", label: "실적" },
-  { id: "macro", label: "시황" },
+  { id: "analysis", label: "분석" },
+  { id: "strategy", label: "전략" },
+  { id: "question", label: "질문" },
   { id: "free", label: "자유" },
 ] as const;
 
@@ -29,42 +28,49 @@ export interface ImageItem {
 export interface PostItem {
   readonly id: string;
   readonly kind: PostKind;
-  readonly category: string | null;
-  readonly title: string | null;
+  readonly category: string;
+  readonly title: string;
   readonly body: string;
   readonly symbols: readonly string[];
   readonly images: readonly ImageItem[];
-  readonly authorId: string;
+  readonly authorAccount: string | null;
   readonly authorName: string;
   readonly authorIsOperator: boolean;
+  readonly isMine: boolean;
+  readonly pinnedNotice: boolean;
+  readonly editorPick: boolean;
+  readonly hidden: boolean;
+  readonly hiddenReason: string | null;
+  readonly folded: boolean;
   readonly voteCount: number;
   readonly voted: boolean;
   readonly commentCount: number;
-  readonly editorPick: boolean;
-  readonly folded: boolean;
-  readonly hidden: boolean;
-  readonly hiddenReason: string | null;
+  readonly reportCount: number;
   readonly createdAtMs: number;
-  readonly updatedAtMs?: number;
+  readonly updatedAtMs: number;
 }
 
 export interface CommentItem {
   readonly id: string;
   readonly postId: string;
   readonly body: string;
-  readonly authorId: string;
+  readonly authorAccount: string | null;
   readonly authorName: string;
   readonly authorIsOperator: boolean;
-  readonly folded: boolean;
+  readonly isMine: boolean;
+  readonly hidden: boolean;
+  readonly hiddenReason: string | null;
   readonly createdAtMs: number;
 }
 
 export interface ChatMessageItem {
-  readonly id: string;
-  readonly body: string;
-  readonly authorId: string;
+  readonly id: number;
+  readonly accountId: string | null;
   readonly authorName: string;
   readonly authorIsOperator: boolean;
+  readonly isMine: boolean;
+  readonly body: string;
+  readonly hidden: boolean;
   readonly createdAtMs: number;
 }
 
@@ -74,12 +80,14 @@ export interface BroadcastItem {
   readonly severity: BroadcastSeverity;
   readonly title: string;
   readonly body: string;
-  readonly authorName?: string;
-  readonly createdAtMs: number;
+  readonly noticePostId?: string | null;
   readonly visibleUntilMs: number;
-  readonly read?: boolean;
-  readonly dismissed?: boolean;
+  readonly createdBy?: string;
+  readonly createdAtMs: number;
   readonly retractedAtMs?: number | null;
+  readonly retractedBy?: string | null;
+  readonly dismissed?: boolean;
+  readonly read?: boolean;
 }
 
 export interface InboxNotificationItem {
@@ -87,13 +95,12 @@ export interface InboxNotificationItem {
   readonly kind: string;
   readonly title: string;
   readonly body: string;
-  readonly postId?: string | null;
-  readonly read: boolean;
+  readonly refId: string | null;
+  readonly readAtMs: number | null;
   readonly createdAtMs: number;
 }
 
 export interface OpsBroadcastItem extends BroadcastItem {
-  readonly authorId?: string;
   readonly retractedAtMs: number | null;
 }
 
@@ -101,31 +108,36 @@ export interface OpsReportItem {
   readonly id: string;
   readonly targetKind: ReportTargetKind;
   readonly targetId: string;
-  readonly targetPreview: string;
-  readonly targetAuthorId: string;
-  readonly targetAuthorName: string;
+  readonly reporterAccount: string;
   readonly reason: string;
-  readonly reporterName: string;
-  readonly reportCount: number;
-  readonly folded: boolean;
-  readonly hidden: boolean;
-  readonly editorPick?: boolean;
+  readonly status: string;
   readonly createdAtMs: number;
+  readonly reviewedBy: string | null;
+  readonly reviewedAtMs: number | null;
+  readonly targetPreview: string | null;
+  readonly targetAuthorAccount: string | null;
+  readonly targetAuthorName: string | null;
+  readonly targetHidden: boolean;
+  readonly targetFolded: boolean;
+  readonly targetReportCount: number;
 }
 
 export interface SymbolSpikeItem {
   readonly symbol: string;
-  readonly countLastHour: number;
+  readonly postCount: number;
+  readonly uniqueAuthors: number;
 }
 
 export interface SanctionItem {
   readonly id: string;
   readonly accountId: string;
-  readonly nickname?: string | null;
   readonly duration: SanctionDuration;
   readonly reason: string;
-  readonly createdAtMs: number;
   readonly expiresAtMs: number | null;
+  readonly issuedBy: string;
+  readonly createdAtMs: number;
+  readonly liftedAtMs: number | null;
+  readonly active: boolean;
 }
 
 export interface FetchPostsParams {
@@ -189,7 +201,11 @@ const ALLOWED_IMAGE_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
 
 export function categoryLabelOf(cat: string | null | undefined): string {
   if (!cat) return "";
-  return BOARD_CATEGORIES.find((item) => item.id === cat)?.label ?? cat;
+  const found = BOARD_CATEGORIES.find((item) => item.id === cat);
+  if (found) return found.label;
+  if (cat === "notice") return "공지";
+  if (cat === "symbol_note") return "종목";
+  return cat;
 }
 
 export function formatCommunityTime(ms: number, nowMs = Date.now()): string {
@@ -303,12 +319,12 @@ export function unmuteAccount(accountId: string): Promise<void> {
 }
 
 export function fetchChatMessages(
-  params: { readonly limit?: number; readonly beforeId?: string } = {},
+  params: { readonly limit?: number; readonly beforeId?: number } = {},
   signal?: AbortSignal,
 ): Promise<ChatListResponse> {
   const query = new URLSearchParams();
   query.set("limit", String(params.limit ?? 50));
-  if (params.beforeId) query.set("beforeId", params.beforeId);
+  if (params.beforeId !== undefined) query.set("beforeId", String(params.beforeId));
   return getJson<ChatListResponse>(`/v1/community/chat?${query}`, signal);
 }
 
@@ -320,8 +336,8 @@ export function sendChatMessage(body: string): Promise<{ message: ChatMessageIte
   );
 }
 
-export function deleteChatMessage(id: string): Promise<void> {
-  return deleteJson(`/v1/community/chat/${encodeURIComponent(id)}`);
+export function deleteChatMessage(id: number): Promise<void> {
+  return deleteJson(`/v1/community/chat/${id}`);
 }
 
 export function fetchInbox(signal?: AbortSignal): Promise<InboxResponse> {
@@ -329,8 +345,8 @@ export function fetchInbox(signal?: AbortSignal): Promise<InboxResponse> {
 }
 
 export function markInboxRead(payload: {
+  readonly ids?: readonly string[];
   readonly broadcastIds?: readonly string[];
-  readonly notificationIds?: readonly string[];
   readonly all?: boolean;
 }): Promise<void> {
   return sendNoContent("POST", "/v1/community/inbox/read", JSON.stringify(payload));
@@ -370,7 +386,7 @@ export function setPostEditorPick(id: string, picked: boolean): Promise<{ editor
   return sendJson<{ editorPick: boolean }>(
     "POST",
     `/v1/ops/community/posts/${encodeURIComponent(id)}/pick`,
-    JSON.stringify({ picked }),
+    JSON.stringify({ pick: picked }),
   );
 }
 
@@ -386,8 +402,8 @@ export function setPostHidden(
   );
 }
 
-export function resolvePostReports(id: string): Promise<{ folded: false }> {
-  return sendJson<{ folded: false }>(
+export function resolvePostReports(id: string): Promise<{ folded: boolean }> {
+  return sendJson<{ folded: boolean }>(
     "POST",
     `/v1/ops/community/posts/${encodeURIComponent(id)}/resolve-reports`,
     "{}",

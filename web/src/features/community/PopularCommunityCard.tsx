@@ -1,6 +1,7 @@
 import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { categoryLabelOf, fetchPosts, formatCommunityTime } from "../../api/community";
+import { usePublicMode } from "../../api/serverMode";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
 import { SymbolChip } from "./SymbolChip";
@@ -8,17 +9,21 @@ import "./community.css";
 
 export interface PopularCommunityCardProps {
   readonly limit?: number;
+  readonly enabled?: boolean;
   readonly className?: string;
 }
 
-export function PopularCommunityCard({ limit = 3, className = "" }: PopularCommunityCardProps) {
+export function PopularCommunityCard({ limit = 3, enabled, className = "" }: PopularCommunityCardProps) {
+  const publicMode = usePublicMode();
+  const queryEnabled = enabled ?? publicMode;
   const postsQuery = useQuery({
     queryKey: ["community", "popular-preview", limit],
     queryFn: ({ signal }) => fetchPosts({ kind: "analysis", feed: "popular", limit }, signal),
+    enabled: queryEnabled,
     staleTime: 30_000,
   });
 
-  const posts = (postsQuery.data?.posts ?? []).slice(0, limit);
+  const posts = queryEnabled ? (postsQuery.data?.posts ?? []).slice(0, limit) : [];
 
   return (
     <section
@@ -33,9 +38,9 @@ export function PopularCommunityCard({ limit = 3, className = "" }: PopularCommu
         </Link>
       </div>
 
-      {postsQuery.isPending ? (
+      {queryEnabled && postsQuery.isPending ? (
         <Skeleton label="인기 글을 불러오는 중" shape="row" rows={3} />
-      ) : postsQuery.isError ? (
+      ) : queryEnabled && postsQuery.isError ? (
         <ErrorState message="인기 글을 불러오지 못했습니다" retry={() => void postsQuery.refetch()} />
       ) : posts.length === 0 ? (
         <EmptyState title="아직 올라온 분석 글이 없습니다" />
@@ -49,7 +54,7 @@ export function PopularCommunityCard({ limit = 3, className = "" }: PopularCommu
                   {post.editorPick && <Badge tone="accent">운영 추천</Badge>}
                 </div>
                 <Link to={`/board/${encodeURIComponent(post.id)}`} className="comm-popular-link">
-                  {post.folded ? "신고 접수로 임시 접힌 글입니다" : (post.title ?? post.body.slice(0, 60))}
+                  {post.folded ? "신고 접수로 임시 접힌 글입니다" : (post.title || post.body.slice(0, 60))}
                 </Link>
                 {post.symbols.length > 0 && (
                   <div className="comm-popular-symbols">

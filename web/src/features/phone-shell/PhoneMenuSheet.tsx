@@ -11,6 +11,7 @@ import {
   BacktestIcon,
   ChartIcon,
   CloseIcon,
+  DocumentIcon,
   EtfIcon,
   FunnelIcon,
   HeatmapIcon,
@@ -42,6 +43,8 @@ function menuItemIcon(id: PhoneMenuItem["id"]): ReactNode {
       return <HeatmapIcon size={18} />;
     case "etf":
       return <EtfIcon size={18} />;
+    case "community":
+      return <DocumentIcon size={18} />;
     case "screener":
       return <FunnelIcon size={18} />;
     case "flow":

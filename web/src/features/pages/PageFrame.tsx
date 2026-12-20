@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { useSymbolInfo } from "../../api/queries";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useUiStore } from "../../stores/ui";
 import { FreshnessDisplay, type FreshnessSource, useFreshnessView } from "./Freshness";
-import { usePageSlot } from "./pageSlot";
 import { useSendSymbol } from "./sendSymbol";
 import "./pageFrame.css";
 
@@ -21,22 +19,18 @@ const WIDE_TOPBAR_QUERY = "(width >= 80rem) and (not ((height < 30rem) and (poin
 export function PageFrame({ title, freshness, actions, fullWidth = false, children }: PageFrameProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const inlineFreshness = useMediaQuery(WIDE_TOPBAR_QUERY);
-  const slot = usePageSlot();
   const freshnessView = useFreshnessView(freshness);
   const status = freshnessView !== null ? <FreshnessDisplay view={freshnessView} /> : null;
-  const topbarContent = (
-    <>
-      <h1 className="page-frame-title">{title}</h1>
-      {inlineFreshness && status}
-      <div className="page-frame-spacer" />
-      {actions}
-    </>
-  );
   return (
     <div className="page-frame" data-full-width={fullWidth ? "" : undefined}>
       {desktop ? (
         <>
-          {slot && createPortal(topbarContent, slot)}
+          <header className="page-frame-bar">
+            <h1 className="page-frame-title">{title}</h1>
+            {inlineFreshness && status}
+            <div className="page-frame-spacer" />
+            {actions}
+          </header>
           {!inlineFreshness && status && <div className="page-frame-status-strip">{status}</div>}
         </>
       ) : (

@@ -17,7 +17,7 @@ const LEADER_TIMEOUT_MS = 5500;
 export type LiveEvent =
   | { readonly type: "ready"; readonly connectionId: string }
   | { readonly type: "chat"; readonly message: ChatMessageItem; readonly eventId?: number }
-  | { readonly type: "chat_deleted"; readonly id: string }
+  | { readonly type: "chat_deleted"; readonly id: number }
   | { readonly type: "symbol_note"; readonly post: PostItem }
   | { readonly type: "broadcast"; readonly broadcast: BroadcastItem }
   | { readonly type: "broadcast_retracted"; readonly id: string }
@@ -107,12 +107,12 @@ function parseLiveEvent(type: string, raw: string): LiveEvent | null {
     }
     case "chat": {
       const msg = (asRecord(parsed.message) ?? parsed) as unknown as ChatMessageItem;
-      if (typeof msg.id !== "string") return null;
+      if (typeof msg.id !== "number") return null;
       const eventId = typeof parsed.eventId === "number" ? parsed.eventId : undefined;
       return { type: "chat", message: msg, eventId };
     }
     case "chat_deleted": {
-      if (typeof parsed.id !== "string") return null;
+      if (typeof parsed.id !== "number") return null;
       return { type: "chat_deleted", id: parsed.id };
     }
     case "symbol_note": {
@@ -126,12 +126,14 @@ function parseLiveEvent(type: string, raw: string): LiveEvent | null {
       return { type: "broadcast", broadcast };
     }
     case "broadcast_retracted": {
-      if (typeof parsed.id !== "string") return null;
-      return { type: "broadcast_retracted", id: parsed.id };
+      const id = typeof parsed.broadcastId === "string" ? parsed.broadcastId : typeof parsed.id === "string" ? parsed.id : null;
+      if (id === null) return null;
+      return { type: "broadcast_retracted", id };
     }
     case "broadcast_dismissed": {
-      if (typeof parsed.id !== "string") return null;
-      return { type: "broadcast_dismissed", id: parsed.id };
+      const id = typeof parsed.broadcastId === "string" ? parsed.broadcastId : typeof parsed.id === "string" ? parsed.id : null;
+      if (id === null) return null;
+      return { type: "broadcast_dismissed", id };
     }
     case "inbox": {
       const notification = (asRecord(parsed.notification) ?? parsed) as unknown as InboxNotificationItem;

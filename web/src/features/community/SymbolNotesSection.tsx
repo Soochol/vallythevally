@@ -114,7 +114,7 @@ function NoteReplies({ postId, currentAccountId, onRequireNickname, onCommentCre
           ) : (
             <ul className="comm-reply-list">
               {detailQuery.data.comments.map((comment) => {
-                const isOwn = currentAccountId !== null && comment.authorId === currentAccountId;
+                const isOwn = comment.isMine || (currentAccountId !== null && comment.authorAccount === currentAccountId);
                 return (
                   <li key={comment.id} className="comm-reply-item">
                     <div className="comm-item-meta">
@@ -141,7 +141,7 @@ function NoteReplies({ postId, currentAccountId, onRequireNickname, onCommentCre
                       )}
                     </div>
                     <p className="comm-reply-body">
-                      {comment.folded ? "신고 접수로 임시 접힌 답글입니다" : <RichSymbolText text={comment.body} />}
+                      {comment.hidden ? (comment.hiddenReason ?? "숨겨진 답글입니다") : <RichSymbolText text={comment.body} />}
                     </p>
                   </li>
                 );
@@ -188,7 +188,7 @@ function NoteCard({ post, currentAccountId, onRequireNickname, onRefresh }: Note
     setVoteCount(post.voteCount);
   }, [post.voted, post.voteCount]);
 
-  const isOwn = currentAccountId !== null && post.authorId === currentAccountId;
+  const isOwn = post.isMine || (currentAccountId !== null && post.authorAccount === currentAccountId);
 
   const handleVote = async () => {
     if (voting) return;

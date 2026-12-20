@@ -195,7 +195,7 @@ export function PostDetailView({ postId, onBack }: PostDetailViewProps) {
   }
 
   const { post, comments, disclaimer } = detailQuery.data;
-  const isOwn = currentAccountId !== null && post.authorId === currentAccountId;
+  const isOwn = post.isMine || (currentAccountId !== null && post.authorAccount === currentAccountId);
 
   return (
     <div className="board-detail">
@@ -215,7 +215,7 @@ export function PostDetailView({ postId, onBack }: PostDetailViewProps) {
           {post.folded && <Badge tone="warning">신고 접힘</Badge>}
         </div>
 
-        <h2 className="board-detail-title">{post.title ?? "제목 없음"}</h2>
+        <h2 className="board-detail-title">{post.title || "제목 없음"}</h2>
 
         <div className="board-detail-meta">
           <span className="comm-author">{post.authorName}</span>
@@ -380,7 +380,7 @@ export function PostDetailView({ postId, onBack }: PostDetailViewProps) {
         ) : (
           <ul className="board-comment-list">
             {comments.map((comment) => {
-              const ownComment = currentAccountId !== null && comment.authorId === currentAccountId;
+              const ownComment = comment.isMine || (currentAccountId !== null && comment.authorAccount === currentAccountId);
               return (
                 <li key={comment.id} className="board-comment-item">
                   <div className="comm-item-meta">
@@ -407,7 +407,7 @@ export function PostDetailView({ postId, onBack }: PostDetailViewProps) {
                     )}
                   </div>
                   <p className="board-comment-body">
-                    {comment.folded ? "신고 접수로 임시 접힌 댓글입니다" : <RichSymbolText text={comment.body} />}
+                    {comment.hidden ? (comment.hiddenReason ?? "숨겨진 댓글입니다") : <RichSymbolText text={comment.body} />}
                   </p>
                 </li>
               );

@@ -96,7 +96,7 @@ test("시스템 설정에서 바꾼 키가 판에 보이고 바꾸기는 단축�
 
 test("레일에는 단축키 단추가 없고 계정 메뉴의 단축키는 판이 아니라 시스템 설정의 단축키를 연다", () => {
   render(<Harness />);
-  const rail = screen.getByRole("navigation", { name: "페이지 메뉴" });
+  const rail = screen.getByRole("navigation", { name: "옆 막대" });
   expect(rail.querySelector("button[title='단축키 (?)']")).toBeNull();
   fireEvent.click(screen.getByTestId("account-menu-button"));
   fireEvent.click(screen.getByRole("menuitem", { name: "단축키" }));

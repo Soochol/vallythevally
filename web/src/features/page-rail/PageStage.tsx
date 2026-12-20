@@ -9,16 +9,20 @@ function lazyPage<K extends string>(load: () => Promise<Record<K, ComponentType>
   return lazy<ComponentType>(() => load().then((module) => ({ default: module[key] })));
 }
 
-const BODIES: Record<ContentPageId, ComponentType> = {
+export type StagePageId = ContentPageId | "home";
+
+const BODIES: Record<StagePageId, ComponentType> = {
+  home: lazyPage(() => import("../home/HomePage"), "HomePage"),
   market: lazyPage(() => import("../market-page/MarketPage"), "MarketPage"),
   heatmap: lazyPage(() => import("../heatmap-page/HeatmapPage"), "HeatmapPage"),
   etf: lazyPage(() => import("../etf-page/EtfPage"), "EtfPage"),
+  board: lazyPage(() => import("../board/BoardPage"), "BoardPage"),
   journal: lazyPage(() => import("../journal-page/JournalPage"), "JournalPage"),
   backtest: lazyPage(() => import("../backtest-page/BacktestPage"), "BacktestPage"),
   ops: lazyPage(() => import("../ops/OpsPage"), "OpsPage"),
 };
 
-export function PageStage({ page, fallback = null }: { page: ContentPageId; fallback?: ReactNode }) {
+export function PageStage({ page, fallback = null }: { page: StagePageId; fallback?: ReactNode }) {
   const publicMode = usePublicMode();
   const operator = useIsOperator();
   if (!isPageShown(page, publicMode, { operator })) return <Navigate to="/" replace />;

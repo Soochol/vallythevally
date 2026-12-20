@@ -1,7 +1,10 @@
 import { useMemo } from "react";
 import { useNavigate } from "react-router";
+import { usePublicMode } from "../../api/serverMode";
 import { formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
+import { ImportantNoticeBanner } from "../community/ImportantNoticeBanner";
+import { PopularCommunityCard } from "../community/PopularCommunityCard";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { ExploreRankingCard } from "../phone-explore/ExploreRankingCard";
 import type { PhoneScreenProps } from "../phone-shell/registry";
@@ -80,6 +83,7 @@ export default function PhoneHomeScreen({
   onOpenFlow,
 }: PhoneScreenProps) {
   const navigate = useNavigate();
+  const publicMode = usePublicMode();
   const data = useHomeData({ active, liveActive });
 
   const maxAbsFlow = Math.max(
@@ -101,6 +105,7 @@ export default function PhoneHomeScreen({
       data-phone-home-hydrated={data.fromCache ? "cache" : "live"}
     >
       <div ref={scrollRef} className="phone-shell-scroll ph-home-scroll">
+        <ImportantNoticeBanner />
         {data.showWatchCard && (
           <section className="ph-card" aria-label="내 관심" data-home-card="watch">
             <div className="ph-card-head">
@@ -401,6 +406,8 @@ export default function PhoneHomeScreen({
           cardId={null}
           homeCard="ranking"
         />
+
+        <PopularCommunityCard enabled={publicMode && liveActive} />
       </div>
     </div>
   );

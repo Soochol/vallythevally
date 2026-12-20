@@ -73,7 +73,7 @@ export function NewsTab() {
       entryKind: "notification",
       id: `n:${item.id}`,
       createdAtMs: item.createdAtMs,
-      read: item.read,
+      read: item.readAtMs !== null,
       item,
     }));
     return [...broadcasts, ...notifications].sort((a, b) => b.createdAtMs - a.createdAtMs);
@@ -95,15 +95,17 @@ export function NewsTab() {
         if (entry.entryKind === "broadcast") {
           await markInboxRead({ broadcastIds: [entry.item.id] });
         } else {
-          await markInboxRead({ notificationIds: [entry.item.id] });
+          await markInboxRead({ ids: [entry.item.id] });
         }
         void queryClient.invalidateQueries({ queryKey: ["community", "inbox"] });
       } catch {
         return;
       }
     }
-    if (entry.entryKind === "notification" && entry.item.postId) {
-      navigate(`/board/${encodeURIComponent(entry.item.postId)}`);
+    if (entry.entryKind === "notification" && entry.item.refId) {
+      navigate(`/board/${encodeURIComponent(entry.item.refId)}`);
+    } else if (entry.entryKind === "broadcast" && entry.item.noticePostId) {
+      navigate(`/board/${encodeURIComponent(entry.item.noticePostId)}`);
     }
   };
 
