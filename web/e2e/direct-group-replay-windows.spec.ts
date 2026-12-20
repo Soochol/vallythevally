@@ -28,6 +28,7 @@ test("같은 그룹의 차트·10호가·호가주문·체결·프로그램 체�
   await expect(bookOf(page, "book-a").getByTestId("book-total-ask")).toHaveText(group(lastBook.totalAsk));
   await expect(orderOf(page, "order-a").getByTestId("order-total-ask")).toHaveText(group(lastBook.totalAsk));
   const tradedVolume = day.trades.filter((row) => row.sec <= POINTED_SECOND).reduce((sum, row) => sum + Math.abs(row.qty), 0);
+  await tradesOf(page, "trades-a").getByTestId("trade-figure-toggle").click();
   await expect(tradesOf(page, "trades-a").getByTestId("trade-cumulative")).toHaveText(group(tradedVolume));
   const program = [...day.programDay.rows].reverse().find((row) => row.secondOfDay <= POINTED_SECOND)!;
   await expect(programOf(page, "program-a").getByTestId("program-net-qty")).toHaveText(`${program.netQty >= 0 ? "+" : "-"}${group(Math.abs(program.netQty))}`);

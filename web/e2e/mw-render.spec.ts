@@ -152,16 +152,12 @@ test("호가 프레임 100개가 한 프레임씩 와도 줄은 값이 바뀐 �
   expect(counts.quantityRow).toBe(0);
 });
 
-test("잔량 막대와 비율 막대는 폭을 전환하지 않는다", async ({ page, scenario }) => {
+test("잔량 막대는 폭을 전환하지 않는다", async ({ page, scenario }) => {
   await openLiveOrderWindow(page, scenario);
   const properties = (selector: string) => page.locator(selector).first().evaluate((element) => getComputedStyle(element).transitionProperty.split(",").map((name) => name.trim()));
   const quantityBar = await properties(".mw-qty-bar");
   expect(quantityBar).not.toContain("width");
   expect(quantityBar).not.toContain("all");
-  await openTradesWindow(page, scenario);
-  const ratioBar = await properties(".mw-ratio i");
-  expect(ratioBar).not.toContain("width");
-  expect(ratioBar).not.toContain("all");
 });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };

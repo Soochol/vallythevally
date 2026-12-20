@@ -47,9 +47,9 @@ fn normalized(content: WindowContent) -> WindowContent {
 
 pub(crate) fn check(window_id: &str, content: &WindowContent) -> Result<(), Refusal> {
     match content {
-        WindowContent::Trades { symbol }
+        WindowContent::Trades { symbol, .. }
         | WindowContent::Book { symbol }
-        | WindowContent::Program { symbol }
+        | WindowContent::Program { symbol, .. }
         | WindowContent::Brokers { symbol, .. }
         | WindowContent::Order { symbol, .. }
         | WindowContent::PreMarket { symbol } => check_pinned_symbol(window_id, symbol),

@@ -1,7 +1,8 @@
-import { type CSSProperties, memo, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, memo, useEffect, useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { formatPrice } from "../../lib/format";
+import { useLayoutStore } from "../../stores/layout";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useProgramReplay } from "../book-replay/useProgramReplay";
@@ -42,7 +43,11 @@ function useWidestColumns(rows: readonly ProgramRow[]): ColumnWidths {
 }
 
 const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackDate, collapsed }: { windowId: WindowId; code: SymbolCode; latest: ProgramRow | undefined; trend: readonly number[]; fallbackDate: string | null; collapsed: boolean }) {
-  const [unit, setUnit] = useState<"qty" | "amount">("qty");
+  const unit = useLayoutStore((s) => {
+    const win = s.layout.windows.find((w) => w.id === windowId);
+    return win?.kind === "program" ? (win.unit ?? "qty") : "qty";
+  });
+  const setProgramNetUnit = useLayoutStore((s) => s.setProgramNetUnit);
   const net = latest?.netQty ?? 0;
   const amount = eokFromMillionWon(latest?.netAmountMillionWon ?? 0);
   const direction = net > 0 ? "up" : net < 0 ? "down" : "flat";
@@ -83,7 +88,7 @@ const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackD
           data-testid="program-net-toggle"
           aria-pressed={showAmount}
           title={showAmount ? "눌러서 수량 보기" : "눌러서 금액 보기"}
-          onClick={() => setUnit((current) => (current === "qty" ? "amount" : "qty"))}
+          onClick={() => setProgramNetUnit(windowId, showAmount ? "qty" : "amount")}
         >
           {showAmount ? (
             <span data-testid="program-net-amount" data-dir={amountDirection}>{amountText}</span>

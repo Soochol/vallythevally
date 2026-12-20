@@ -38,10 +38,6 @@ button.mw-strip-clock:focus-visible { outline:none; box-shadow:var(--ring-focus)
 .mw-status-button:hover { background:var(--hover); }
 .mw-status .mw-replay-venue { margin-left:0; }
 
-.mw-ratio { position:relative; flex:1; min-width:60px; height:2px; overflow:hidden; border-radius:0; background:var(--line); }
-.mw-ratio i { position:absolute; inset:0; transition:transform var(--dur-slow) var(--ease); }
-.mw-ratio i:first-child { transform-origin:left; } .mw-ratio i:last-child { transform-origin:right; }
-.mw-ratio-buy { background:var(--up); } .mw-ratio-sell { background:var(--down); }
 
 .bk, .od { --mw-head-h:var(--win-head-h); --mw-colhead-h:max(var(--win-colhead-h), calc(var(--ctl-s) - var(--s0))); --mw-footer-h:max(calc(var(--win-colhead-h) + 2px), calc(var(--ctl-s) + 4px)); --mw-status-h:max(var(--win-colhead-h), var(--ctl-s)); --mw-row-h:var(--size-24); --mw-px-h:20px; --mw-row-fs:var(--fs-row-5); --mw-bar-inset:2px; --mw-dot-h:20px; --mw-card-fs:var(--fs-row-sub-5); }
 .bk[data-ladder-density=nano], .od[data-ladder-density=nano] { --mw-row-h:14px; --mw-px-h:12px; --mw-row-fs:var(--fs-row-1); --mw-bar-inset:1px; --mw-dot-h:10px; --mw-card-fs:var(--fs-row-sub-1); }
@@ -288,13 +284,13 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 @container pg (width < 480px) {
   .pg-totals { display:none; }
 }
-@container pg (width < 280px) {
-  .pg-summary .mw-spark { display:none; }
+@container pg (width < 240px) {
+  .pg .mw-spark { width:calc(var(--s6) + var(--s1)); }
 }
 @container pg (width < 240px) {
   .pg-tr { grid-template-columns:max(var(--pg-time), 60px) minmax(0, 1fr); }
   .pg-price { display:none; }
-  .pg-toolbar .mw-spark, .pg-date-suffix, .pg-gap-detail { display:none; }
+  .pg-date-suffix, .pg-gap-detail { display:none; }
   .pg-tr { gap:var(--s1); }
   .pg-change em { padding-left:0; }
 }

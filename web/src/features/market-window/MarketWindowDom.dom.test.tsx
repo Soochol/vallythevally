@@ -777,13 +777,41 @@ test("체결 소리 설정은 끄기·켜기 전환, suspended 상태 안내와 
   }
 });
 
+test("체결창은 체결강도를 누르면 당일 누적 거래량으로 바뀌고 그 선택을 창 상태에 남기며 다시 누르면 돌아온다", async () => {
+  setupOrderEnv();
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
+    },
+  }));
+  const tradesWindow = () => useLayoutStore.getState().layout.windows.find((w) => w.id === windowId("trades"));
+  const { client, unmount } = renderWithProviders(<WithHeadSlots id={windowId("trades")}><TradesWindow id={windowId("trades")} /></WithHeadSlots>);
+  await screen.findByTestId("trade-strength");
+  expect(screen.queryByTestId("trade-cumulative")).toBeNull();
+  expect(document.querySelector(".mw-ratio")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("trade-figure-toggle"));
+  await waitFor(() => expect(screen.getByTestId("trade-cumulative").textContent).toBe("1,230,000"));
+  expect(screen.queryByTestId("trade-strength")).toBeNull();
+  expect(tradesWindow()).toMatchObject({ kind: "trades", figure: "cumulative" });
+
+  fireEvent.click(screen.getByTestId("trade-figure-toggle"));
+  expect(screen.getByTestId("trade-strength")).toBeTruthy();
+  expect(tradesWindow()).not.toHaveProperty("figure");
+
+  client.clear();
+  unmount();
+});
+
 test("체결창은 day-summary 캐시가 갱신돼도 이전 실시간 체결량을 중복 집계하지 않고 이후 체결만 더한다", async () => {
   const env = setupOrderEnv();
   useLayoutStore.setState((s) => ({
     ...s,
     layout: {
       ...s.layout,
-      windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades" }],
+      windows: [...s.layout.windows, { id: windowId("trades"), link: "a", kind: "trades", figure: "cumulative" }],
     },
   }));
   const { client, unmount } = renderWithProviders(<WithHeadSlots id={windowId("trades")}><TradesWindow id={windowId("trades")} /></WithHeadSlots>);

@@ -378,7 +378,7 @@ test("TradesWindow keeps previous tape rows visible while loading a new day and 
       ...s.layout,
       windows: [
         { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: SAVED_CHART_BASE_SETTINGS },
-        { id: windowId("trades"), link: "a", kind: "trades" },
+        { id: windowId("trades"), link: "a", kind: "trades", figure: "cumulative" },
       ],
     },
   }));

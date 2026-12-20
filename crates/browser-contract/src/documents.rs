@@ -216,6 +216,20 @@ pub enum BrokerCards {
     Numbers,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum TradesFigure {
+    Strength,
+    Cumulative,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum ProgramNetUnit {
+    Qty,
+    Amount,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
@@ -866,6 +880,9 @@ pub enum WindowContent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         symbol: Option<SymbolCode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, inline)]
+        figure: Option<TradesFigure>,
     },
     Book {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -876,6 +893,9 @@ pub enum WindowContent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         symbol: Option<SymbolCode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional, inline)]
+        unit: Option<ProgramNetUnit>,
     },
     Brokers {
         #[serde(default, skip_serializing_if = "Option::is_none")]

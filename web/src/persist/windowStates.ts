@@ -5,6 +5,7 @@ import { carriesPinnedSymbol, windowId, type WindowKind } from "../layout/kinds"
 import { isBrokerBoardScope, isBrokerCards, isBrokerView } from "../layout/windows/brokerPrefs";
 import { isIndexIntradayView, normalizeIndexIntradayView, normalizeIndexSeries } from "../layout/windows/indexSeries";
 import { isRanking } from "../layout/windows/rankingShape";
+import { isProgramNetUnit, isTradesFigure } from "../layout/windows/summaryFigures";
 import { isSimilarLastRef, readSimilarWindowFilters } from "../layout/windows/similarShape";
 import { hasStoredTapeMatrixFields, isTapeMatrixDraftFields, readLegacyTapeMatrixConfig, restoreTapeMatrixFields } from "../layout/windows/tapeMatrixConfig";
 import { isLegacyWatchView, isWatchGrid, normalizeWatchGrid, sameWatchGrid, type WatchGrid } from "../layout/windows/watchGrid";
@@ -79,9 +80,17 @@ const WINDOW_STATES: { readonly [K in WindowKind]: WindowStateCodec<K> } = {
     restore: (wire) => ({ ...base(wire), kind: wire.kind, ...optional("screen", wire.screen) }),
     toWire: (state) => state,
   },
-  trades: { accepts: anyDraft, restore: (wire) => ({ ...base(wire), kind: wire.kind, ...optional("symbol", wire.symbol) }), toWire: (state) => state },
+  trades: {
+    accepts: (w) => absent(w.figure) || isTradesFigure(w.figure),
+    restore: (wire) => ({ ...base(wire), kind: wire.kind, ...optional("symbol", wire.symbol), ...(wire.figure === "cumulative" ? { figure: wire.figure } : {}) }),
+    toWire: (state) => state,
+  },
   book: { accepts: anyDraft, restore: (wire) => ({ ...base(wire), kind: wire.kind, ...optional("symbol", wire.symbol) }), toWire: (state) => state },
-  program: { accepts: anyDraft, restore: (wire) => ({ ...base(wire), kind: wire.kind, ...optional("symbol", wire.symbol) }), toWire: (state) => state },
+  program: {
+    accepts: (w) => absent(w.unit) || isProgramNetUnit(w.unit),
+    restore: (wire) => ({ ...base(wire), kind: wire.kind, ...optional("symbol", wire.symbol), ...(wire.unit === "amount" ? { unit: wire.unit } : {}) }),
+    toWire: (state) => state,
+  },
   brokers: {
     accepts: (w) => (absent(w.view) || isBrokerView(w.view))
       && (absent(w.cards) || isBrokerCards(w.cards))

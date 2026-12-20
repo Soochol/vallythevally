@@ -8,7 +8,6 @@ import { useLiveGate } from "../workspace/windowVisibility";
 import { AFTER_HOURS_SESSION_LABEL } from "../book/afterHoursSlot";
 import { formatQuantity } from "./format";
 import { type FooterView, type TotalSide, totalLabel } from "./footerView";
-import { ratioSplit } from "./ladder";
 import type { WindowId } from "../../layout/kinds";
 import { useLinkedSymbol } from "./MarketWindowGate";
 import { useShownVenue } from "./useShownVenue";
@@ -98,13 +97,6 @@ export function LadderFooter({ view, ask, bid, onToggle, left, right, className,
       <div className="mw-footer-side">{right}</div>
     </div>
   );
-}
-
-export function RatioBar({ buy, sell, sellFirst, label }: { buy: number; sell: number; sellFirst?: boolean; label: string }) {
-  const split = ratioSplit(buy, sell);
-  const sellPart = <i key="sell" className="mw-ratio-sell" style={{ transform: `scaleX(${split.sell / 100})` }} />;
-  const buyPart = <i key="buy" className="mw-ratio-buy" style={{ transform: `scaleX(${split.buy / 100})` }} />;
-  return <div className="mw-ratio" role="img" aria-label={label} title={label}>{sellFirst ? [sellPart, buyPart] : [buyPart, sellPart]}</div>;
 }
 
 interface TotalFigureProps {
