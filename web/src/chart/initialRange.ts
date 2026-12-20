@@ -29,7 +29,6 @@ export interface FitInput {
   visibleBars: number | null;
   narrow: boolean;
   rightOffset?: number;
-  replaying?: boolean;
   plotWidth?: number;
 }
 
@@ -37,9 +36,9 @@ export function minuteBarsFitting(width: number): number {
   return Math.min(MAX_FIRST_BARS, Math.max(1, Math.floor(width / MIN_BAR_PX)));
 }
 
-function readableMinuteBars(input: Pick<FitInput, "period" | "visibleBars" | "replaying" | "plotWidth" | "rightOffset">): number | null {
+function readableMinuteBars(input: Pick<FitInput, "period" | "visibleBars" | "plotWidth" | "rightOffset">): number | null {
   const wide = input.plotWidth !== undefined && input.plotWidth > 0;
-  if (input.visibleBars !== null || input.replaying || !isIntraday(input.period) || !wide) return null;
+  if (input.visibleBars !== null || !isIntraday(input.period) || !wide) return null;
   return Math.max(1, minuteBarsFitting(input.plotWidth!) - (input.rightOffset ?? RIGHT_OFFSET));
 }
 
@@ -85,7 +84,7 @@ interface HeldFit {
 }
 
 function fitShapeOf(input: FitInput): string {
-  return [input.period, input.visibleBars, input.narrow, input.replaying ?? false].join("|");
+  return [input.period, input.visibleBars, input.narrow].join("|");
 }
 
 export class InitialRange {

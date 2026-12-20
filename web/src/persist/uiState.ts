@@ -20,6 +20,10 @@ import { NO_PROFILE, parseProfilePrefs, type ProfilePrefs } from "./profile";
 
 export type Theme = UiState["theme"];
 
+export type ReplayFutureBarsMode = "dim" | "hide";
+
+export const DEFAULT_REPLAY_FUTURE_BARS: ReplayFutureBarsMode = "dim";
+
 export type CrosshairSyncPref = Readonly<{
   enabled: boolean;
   scope: CrosshairScope;
@@ -43,6 +47,7 @@ export interface UiPrefs {
   orderEntries: OrderEntries;
   hotkeys: HotkeyOverrides;
   bookReplay: boolean;
+  replayFutureBars: ReplayFutureBarsMode;
   brokers: BrokerPrefs;
   chartPeriodTemplates: PeriodSettingsMap;
   tradeHighlight: TradeHighlight;
@@ -77,6 +82,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   orderEntries: NO_ORDER_ENTRIES,
   hotkeys: NO_HOTKEY_OVERRIDES,
   bookReplay: false,
+  replayFutureBars: DEFAULT_REPLAY_FUTURE_BARS,
   brokers: DEFAULT_BROKER_PREFS,
   chartPeriodTemplates: {},
   tradeHighlight: DEFAULT_TRADE_HIGHLIGHT,
@@ -106,7 +112,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, replayFutureBars, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -138,6 +144,13 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     orderEntries: parseOrderEntries(orderEntries),
     hotkeys: parsedHotkeys.hotkeys,
     bookReplay: pick("bookReplay", bookReplay, (x): x is boolean => typeof x === "boolean", DEFAULT_UI_PREFS.bookReplay, true),
+    replayFutureBars: pick(
+      "replayFutureBars",
+      replayFutureBars,
+      (x): x is ReplayFutureBarsMode => x === "dim" || x === "hide",
+      DEFAULT_REPLAY_FUTURE_BARS,
+      true,
+    ),
     brokers: parseBrokerPrefs(brokers),
     chartPeriodTemplates: parsedChartPeriodTemplates.templates,
     tradeHighlight: parseTradeHighlight(tradeHighlight),

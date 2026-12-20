@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { isPaletteColorToken, PALETTE_HEX, PALETTE_TOKENS, type HexColor } from "../lib/colors";
 import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
-import { indicatorColorValue, readThemeTokens, resolvePartColor, type ThemeTokens } from "./theme";
+import { indicatorColorValue, mixOpaqueHex, readThemeTokens, resolvePartColor, type ThemeTokens } from "./theme";
 import { KINDS } from "./indicators/kinds";
 
 function makeTokens(
@@ -30,6 +30,9 @@ function makeTokens(
     raised: "#242424",
     onData: "#0B0B0B",
     accent: "#F3F1EC",
+    accentInk: "#08090B",
+    warning: "#EBC470",
+    warningSoft: "rgba(235,196,112,0.14)",
     crosshair: "#85827A",
     up: "#FF7272",
     down: "#6FABFF",
@@ -37,8 +40,12 @@ function makeTokens(
     downVol: "rgba(111,171,255,0.3)",
     candleUp: "#FF7272",
     candleDown: "#6FABFF",
+    candleUpDim: "#5B3336",
+    candleDownDim: "#304460",
     candleUpVol: "rgba(255,114,114,0.3)",
     candleDownVol: "rgba(111,171,255,0.3)",
+    candleUpVolDim: "#362528",
+    candleDownVolDim: "#222D3C",
     seriesLine: "#F3F1EC",
     seriesFill: "rgba(243,241,236,0.08)",
     fontFamily: "sans-serif",
@@ -174,5 +181,12 @@ describe("indicatorColorValue", () => {
       expect(indicatorColorValue(dark, palToken)).toBe(PALETTE_HEX.dark[palToken]);
       expect(indicatorColorValue(light, palToken)).toBe(PALETTE_HEX.light[palToken]);
     }
+  });
+
+  it("mixOpaqueHex는 전경과 배경을 sRGB 비율로 섞은 불투명 hex를 돌려준다", () => {
+    expect(mixOpaqueHex("#FF7272", "#15181C", 0.3)).toBe("#5B3336");
+    expect(mixOpaqueHex("#6FABFF", "#15181C", 0.14)).toBe("#222D3C");
+    expect(mixOpaqueHex("#F84B54", "#FFFFFF", 0.3)).toBe("#FDC9CC");
+    expect(mixOpaqueHex("#3689F7", "#FFFFFF", 0.14)).toBe("#E3EEFE");
   });
 });

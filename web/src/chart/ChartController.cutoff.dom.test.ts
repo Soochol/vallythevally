@@ -674,8 +674,12 @@ describe("ChartController 실시간 프레임과 시세 중단", () => {
       isArchive: true,
     });
     archiveH.controller.reload();
-    expect(archiveH.normal).toHaveLength(0);
+    expect(archiveH.normal).toHaveLength(1);
     expect(archiveH.statuses.at(-1)?.kind).not.toBe("error");
+    archiveH.normal.shift()!.resolve(pageOf("1m", [minBar("2026-11-06T15:19:00", 70_000)]));
+    await flush();
+    expect(archiveH.statuses.at(-1)?.kind).toBe("ready");
+    expect(archiveH.el.dataset.barCount).toBe("1");
     archiveH.controller.dispose();
   });
 

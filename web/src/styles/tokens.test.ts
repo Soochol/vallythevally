@@ -302,6 +302,25 @@ for (const theme of THEME_KEYS) {
       }
     });
 
+    it("흐린 캔들·거래량 토큰은 차트 바탕과 30%·14%로 섞은 불투명 단색이다", () => {
+      const chartBg = color("--chart-bg");
+      const mix = (fg: Rgba, ratio: number): Rgba => ({
+        r: Math.round(fg.r * ratio + chartBg.r * (1 - ratio)),
+        g: Math.round(fg.g * ratio + chartBg.g * (1 - ratio)),
+        b: Math.round(fg.b * ratio + chartBg.b * (1 - ratio)),
+        a: 1,
+      });
+      for (const side of ["up", "down"] as const) {
+        const candle = color(`--candle-${side}`);
+        const dimCandle = color(`--candle-${side}-dim`);
+        const dimVol = color(`--candle-${side}-vol-dim`);
+        expect(dimCandle.a, `${theme} --candle-${side}-dim`).toBe(1);
+        expect(dimVol.a, `${theme} --candle-${side}-vol-dim`).toBe(1);
+        expect(dimCandle, `${theme} --candle-${side}-dim`).toEqual(mix(candle, 0.3));
+        expect(dimVol, `${theme} --candle-${side}-vol-dim`).toEqual(mix(candle, 0.14));
+      }
+    });
+
     it("고른 면(--accent-soft) 위 본문 글자와 방향 틴트 면 위 방향색이 4.5:1 이상이다", () => {
       const picked = over(color("--accent-soft"), surfaces["--surface"]);
       expect(ratio("--text", picked), `${theme} --text × --accent-soft`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);

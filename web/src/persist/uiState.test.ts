@@ -32,6 +32,7 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     orderEntries: {},
     hotkeys: {},
     bookReplay: false,
+    replayFutureBars: "dim",
     brokers: DEFAULT_UI_PREFS.brokers,
     chartPeriodTemplates: {},
     tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight,
@@ -43,7 +44,7 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
   });
   const { mergedWatchLists: _retired, collapsedWatchGroups: _retiredCollapsed, ...keptRaw } = raw;
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...keptRaw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, whaleMinWon: 50_000_000, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
+  expect(toUiState(prefs, extra)).toEqual({ ...keptRaw, theme: "dark", placementMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, replayFutureBars: "dim", brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinWon: 0, whaleMinWon: 50_000_000, keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {
@@ -394,6 +395,27 @@ test("화면 안내 상태는 키가 없으면 done으로 읽고 pending·done�
   expect(readCoachState(doneExtra)).toBe("done");
   expect(doneExtra).toEqual({ future: 7, coach: "done" });
   expect(withCoachState(doneExtra, "done")).toBe(doneExtra);
+});
+
+test("재생 시각 뒤 봉 표시는 없으면 경고 없이 dim, dim·hide는 extra로 새지 않고 왕복하며 틀린 값은 기본값과 경고로 연다", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  expect(parseUiState({ lastLayoutId: null, theme: "dark" }).prefs.replayFutureBars).toBe("dim");
+  expect(warn).not.toHaveBeenCalled();
+
+  for (const mode of ["dim", "hide"] as const) {
+    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", replayFutureBars: mode });
+    expect(prefs.replayFutureBars).toBe(mode);
+    expect(extra).toEqual({});
+    expect(parseUiState(toUiState(prefs, extra)).prefs.replayFutureBars).toBe(mode);
+  }
+  expect(warn).not.toHaveBeenCalled();
+
+  for (const bad of ["show", true, 1, null]) {
+    const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", replayFutureBars: bad });
+    expect(prefs.replayFutureBars).toBe("dim");
+    expect(extra).toEqual({});
+  }
+  expect(warn).toHaveBeenCalledTimes(4);
 });
 
 test("고래 기준 금액은 여섯 금액만 받고 없거나 틀리면 5천만원이다", () => {

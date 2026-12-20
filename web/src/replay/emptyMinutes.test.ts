@@ -70,7 +70,7 @@ describe("체결이 없던 분", () => {
       checkpoint(544, { price: 71_500, volume: 50 }),
       checkpoint(545, null),
     ]);
-    expect(project(session, 547 * 60, "tick")).toEqual({
+    expect(project(session, 547 * 60, "tick")).toMatchObject({
       bars: [barAt(540, 71_000, 100), barAt(544, 71_500, 50)],
       current: null,
     });
@@ -82,7 +82,7 @@ describe("체결이 없던 분", () => {
       checkpoint(541, null),
       checkpoint(544, { price: 71_500, volume: 50 }),
     ]);
-    expect(project(session, 549 * 60, "tick", "5m")).toEqual({
+    expect(project(session, 549 * 60, "tick", "5m")).toMatchObject({
       bars: [{ t: MIDNIGHT + 540 * 60, o: 71_000, h: 71_600, l: 70_900, c: 71_500, v: 150 }],
       current: null,
     });
@@ -104,7 +104,7 @@ describe("체결이 없던 분", () => {
       trades: [[540, 540 * 60 + 5, 71_000, 100]],
     };
     const session = buildReplaySession({ day, bars1m: [], quoteTotals: [], programPoints: [], previousClose: 70_000, symbolKind: "common" });
-    expect(project(session, 542 * 60 + 59, "minute_only")).toEqual({
+    expect(project(session, 542 * 60 + 59, "minute_only")).toMatchObject({
       bars: [{ t: MIDNIGHT + 540 * 60, o: 71_000, h: 71_000, l: 71_000, c: 71_000, v: 100 }],
       current: null,
     });

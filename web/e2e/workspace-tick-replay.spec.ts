@@ -221,6 +221,7 @@ const SPAN_540_BYTES = new Uint8Array(
 const ARCHIVE_META: BookReplayMeta = {
   ...REPLAY_META_TICK,
   date: ARCHIVE_DATE,
+  previousClose: 69_100,
   venueScope: "krx_archive",
   spans: [{ startMinute: 540, bookRows: 2, tradeRows: 2, programRows: 0 }],
   minutes: REPLAY_META_TICK.minutes.slice(0, 2),
@@ -383,6 +384,7 @@ function seedSixWindowLayout(scenario: Scenario, chartSettings: object = SETTING
 
 interface TickReplayMarketOverrides {
   readonly meta?: BookReplayMeta;
+  readonly archiveMeta?: BookReplayMeta;
   readonly spanStart?: number;
   readonly spanBytes?: Uint8Array;
   readonly bars1m?: readonly Bar[];
@@ -393,6 +395,7 @@ interface TickReplayMarketOverrides {
 
 function seedTickReplayMarket(scenario: Scenario, overrides: TickReplayMarketOverrides = {}) {
   const dayMeta = overrides.meta ?? REPLAY_META_TICK;
+  const archiveMeta = overrides.archiveMeta ?? ARCHIVE_META;
   const daySpanStart = overrides.spanStart ?? 540;
   const daySpanBytes = overrides.spanBytes ?? SPAN_540_BYTES;
   const initialBars = overrides.bars1m ?? BARS_1M;
@@ -444,7 +447,7 @@ function seedTickReplayMarket(scenario: Scenario, overrides: TickReplayMarketOve
   );
   scenario.reply(
     (url) => url.pathname === `/api/symbols/${CODE}/book-replay/meta` && url.searchParams.get("date") === ARCHIVE_DATE,
-    { body: ARCHIVE_META },
+    { body: archiveMeta },
   );
   scenario.reply(
     (url) =>
@@ -714,13 +717,19 @@ test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주�
   await cellAt(page, "buy", 71_000).dblclick();
   expect(api.writes).toEqual([]);
 
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "3");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "9");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "3");
+  await expect(chartHost(page)).toHaveAttribute("data-dimmed-bar-count", "6");
 
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText("11/25 09:00:15");
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "4");
-  await expect(chartHost(page)).toHaveAttribute("data-last-close", "71000");
-  await expect(chartHost(page)).toHaveAttribute("data-last-volume", "100");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "9");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "4");
+  await expect(chartHost(page)).toHaveAttribute("data-dimmed-bar-count", "5");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-close", "71000");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-volume", "100");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-full-close", "71200");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-full-volume", "900");
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(1);
   await expect(tradesWin(page).getByTestId("trade-cumulative")).toHaveText("100");
@@ -731,10 +740,13 @@ test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주�
 
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText("11/25 09:00:45");
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "4");
-  await expect(chartHost(page)).toHaveAttribute("data-last-close", "71200");
-  await expect(chartHost(page)).toHaveAttribute("data-last-high", "71200");
-  await expect(chartHost(page)).toHaveAttribute("data-last-volume", "900");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "9");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "4");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-close", "71200");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-high", "71200");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-volume", "900");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-full-close", "71200");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-full-volume", "900");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(2);
   await expect(tradesWin(page).getByTestId("trade-cumulative")).toHaveText("900");
 
@@ -747,8 +759,9 @@ test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주�
 
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText("11/25 09:01:25");
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "5");
-  await expect(chartHost(page)).toHaveAttribute("data-last-close", "71300");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "9");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "5");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-close", "71300");
 
   const speedTrigger = replayToolbar(page).getByTestId("tick-replay-speed-trigger");
   const speedValue = replayToolbar(page).getByTestId("tick-replay-speed-value");
@@ -777,19 +790,50 @@ test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주�
   await expect(cell(page)).toHaveAttribute("aria-label", / 5분$/);
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText(clockBeforePeriodSwitch);
   await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "3");
-  await expect(chartHost(page)).toHaveAttribute("data-last-volume", "1450");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "3");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "4");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-volume", "1450");
 
   await page.keyboard.press("Digit3");
   await expect(cell(page)).toHaveAttribute("aria-label", / 3분$/);
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText(clockBeforePeriodSwitch);
   await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "3");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "3");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "4");
 });
 
-test("호갑플레이 아카이브 날짜에서 틱 복기를 시작하면 KRX 단독 배지를 보이고 정상 재생한다", async ({ page, scenario }) => {
+test("아카이브 날짜에서 틱 복기를 시작하면 전일 종가가 맞을 때 1m·3m·30m 지난 날 봉과 과거 불러오기가 동작하고 날짜 구분선에 KRX 단독 이름표를 보인다", async ({ page, scenario }) => {
+  const olderDayMidnight = Date.parse("2026-11-20T00:00:00+09:00") / 1000;
+  const priorBars: Bar[] = Array.from({ length: 70 }, (_, idx) => ({
+    t: at(UNCOLLECTED_MIDNIGHT, 9, idx),
+    o: 69_000,
+    h: 69_200,
+    l: 68_900,
+    c: idx === 69 ? 69_100 : 69_050,
+    v: 300,
+  }));
+  const olderBars: Bar[] = Array.from({ length: 10 }, (_, idx) => ({
+    t: at(olderDayMidnight, 14, idx),
+    o: 68_000 + idx * 10,
+    h: 68_100 + idx * 10,
+    l: 67_900 + idx * 10,
+    c: 68_050 + idx * 10,
+    v: 150,
+  }));
+  let olderRequests = 0;
+
   seedSixWindowLayout(scenario);
-  seedTickReplayMarket(scenario);
+  seedTickReplayMarket(scenario, {
+    bars1m: [...priorBars, ...BARS_1M.slice(1)],
+    nextBefore: at(UNCOLLECTED_MIDNIGHT, 9, 0),
+    olderPage: { bars: olderBars, nextBefore: at(olderDayMidnight, 13, 59) },
+  });
+  page.on("request", (req) => {
+    const url = new URL(req.url());
+    if (url.pathname === "/api/bars" && url.searchParams.get("symbol") === CODE && url.searchParams.has("before")) {
+      olderRequests += 1;
+    }
+  });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -800,13 +844,39 @@ test("호갑플레이 아카이브 날짜에서 틱 복기를 시작하면 KRX �
   await expect(replayToolbar(page)).toHaveAttribute("data-mode", "tick");
   await expect(replayToolbar(page).getByTestId("tick-replay-archive-badge")).toHaveText("KRX 단독");
   await expect(bookWin(page).getByTestId("replay-archive-badge")).toHaveText("KRX 단독");
+  await expect(cell(page).getByTestId("day-separator-archive-tag")).toHaveText("KRX 단독");
+  await expect(cell(page).getByTestId("day-separator-archive-tag")).toHaveAttribute("data-archive-basis", "matched");
+
+  await page.keyboard.press("Space");
+  await expect(replayToolbar(page).getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
 
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText("11/24 09:00:15");
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "1");
-  await expect(chartHost(page)).toHaveAttribute("data-last-close", "70200");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "71");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "78");
+  await expect(chartHost(page)).toHaveAttribute("data-forming-close", "70200");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(1);
   await expect(cell(page).getByText("더 이전 봉이 없습니다")).toHaveCount(0);
+  expect(olderRequests).toBe(0);
+
+  await page.evaluate(() => {
+    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+    if (!probe) throw new Error("차트 프로브가 없습니다");
+    probe.chart.timeScale().setVisibleLogicalRange({ from: -1, to: 18 });
+  });
+  await expect.poll(() => olderRequests).toBeGreaterThanOrEqual(1);
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "81");
+
+  await cell(page).click({ position: { x: 40, y: 40 } });
+  await page.keyboard.press("Digit3");
+  await expect(cell(page)).toHaveAttribute("aria-label", / 3분$/);
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+  await expect.poll(async () => Number(await chartHost(page).getAttribute("data-known-bar-count"))).toBeGreaterThan(1);
+
+  await page.keyboard.press("Shift+Digit3");
+  await expect(cell(page)).toHaveAttribute("aria-label", / 30분$/);
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+  await expect.poll(async () => Number(await chartHost(page).getAttribute("data-known-bar-count"))).toBeGreaterThan(1);
 });
 
 test("실시간 복귀 버튼, Esc 키, 연동 그룹 종목 변경으로 틱 복기가 즉시 종료되고 실시간으로 돌아온다", async ({ page, scenario }) => {
@@ -1005,7 +1075,9 @@ test("틱 복기 재생 중에 과거로 스크롤해도 1년 이내 과거 분�
   await expect(replayToolbar(page)).toHaveAttribute("data-mode", "tick");
   await page.keyboard.press("Space");
   await expect(replayToolbar(page).getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "70");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "70");
+  await expect(chartHost(page)).toHaveAttribute("data-dimmed-bar-count", "6");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "76");
   expect(olderRequests).toBe(0);
 
   await page.evaluate(() => {
@@ -1015,7 +1087,8 @@ test("틱 복기 재생 중에 과거로 스크롤해도 1년 이내 과거 분�
   });
 
   await expect.poll(() => olderRequests).toBeGreaterThanOrEqual(1);
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "85");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "85");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "91");
   await expect(cell(page).getByText("더 이전 봉이 없습니다")).toHaveCount(0);
 });
 
@@ -1076,7 +1149,8 @@ test("틱 복기 재생 중 이동평균선(MA)이 깜빡이거나 사라지지 
 
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText("11/25 09:00:15");
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "4");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "4");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "9");
 
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
@@ -1085,13 +1159,14 @@ test("틱 복기 재생 중 이동평균선(MA)이 깜빡이거나 사라지지 
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText("11/25 09:01:25");
-  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "5");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "5");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "9");
 
   await expect.poll(async () => {
     const snap = await page.evaluate(() => window.frameProbe.snapshot());
     const ma = snap.find((s) => s.type === "Custom");
     return ma ? { len: ma.data.length, updates: ma.updates.length } : { len: 0, updates: 0 };
-  }).toEqual(expect.objectContaining({ len: 5 }));
+  }).toEqual(expect.objectContaining({ len: 9 }));
 
   const maUpdates = await page.evaluate(() => window.frameProbe.snapshot().find((s) => s.type === "Custom")?.updates.length ?? 0);
   expect(maUpdates).toBeGreaterThanOrEqual(4);
@@ -1360,4 +1435,132 @@ test("틱 복기 재생 중에는 마지막 봉 오른쪽 빈 영역을 가리�
   await expect(bookWin(page)).toHaveAttribute("data-replay", "past");
   await expect(orderWin(page)).toHaveAttribute("data-replay", "past");
   expect(await bookWin(page).getByTestId("price-ladder").innerText()).toBe(ladder);
+});
+
+test("틱 복기 시작 시 보던 범위를 유지하고, 화면을 옮기면 재생 시각으로 단추가 떠 눌렀을 때 재생 시각으로 돌아간다", async ({ page, scenario }) => {
+  const manyPriorBars: Bar[] = Array.from({ length: 60 }, (_, idx) => ({
+    t: at(ARCHIVE_MIDNIGHT, 9, idx),
+    o: 70_000 + idx * 10,
+    h: 70_100 + idx * 10,
+    l: 69_900 + idx * 10,
+    c: 70_050 + idx * 10,
+    v: 200,
+  }));
+  seedSixWindowLayout(scenario);
+  seedTickReplayMarket(scenario, { bars1m: [...manyPriorBars, ...BARS_1M.slice(3)] });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const readRange = () =>
+    page.evaluate(() => {
+      const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+      if (!probe) throw new Error("차트 프로브가 없습니다");
+      return probe.chart.timeScale().getVisibleLogicalRange();
+    });
+
+  const beforeRange = (await readRange())!;
+  expect(beforeRange).not.toBeNull();
+
+  const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
+  await menu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+  await page.keyboard.press("Space");
+  await expect(replayToolbar(page).getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
+
+  const afterRange = (await readRange())!;
+  expect(Math.abs(afterRange.from - beforeRange.from)).toBeLessThan(1.5);
+  expect(Math.abs(afterRange.to - beforeRange.to)).toBeLessThan(1.5);
+
+  await page.evaluate(() => {
+    const probe = window.chartProbes.find((p) => p.chart.chartElement().closest("section")?.getAttribute("aria-label")?.startsWith("칸 1: "));
+    if (!probe) throw new Error("차트 프로브가 없습니다");
+    probe.chart.timeScale().setVisibleLogicalRange({ from: 0, to: 20 });
+  });
+
+  const goCursor = cell(page).getByTestId("tick-replay-go-cursor");
+  await expect(goCursor).toBeVisible();
+  await expect(goCursor).toHaveText("재생 시각으로");
+
+  await goCursor.click();
+  await expect(goCursor).toHaveCount(0);
+  const returnedRange = (await readRange())!;
+  expect(returnedRange.from).toBeLessThanOrEqual(60);
+  expect(returnedRange.to).toBeGreaterThanOrEqual(60);
+});
+
+test("흐린 뒤 봉을 가리키면 범례에 값과 재생 시각 이후 이름표를 보이고, 복기 설정에서 숨김으로 바꾸면 뒤 봉만 사라지며 새로고침 후 유지된다", async ({ page, scenario }) => {
+  seedSixWindowLayout(scenario);
+  seedTickReplayMarket(scenario);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const menu = await rightClickBar(page, at(MIDNIGHT, 9, 0));
+  await menu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+  await page.keyboard.press("Space");
+  await expect(replayToolbar(page).getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
+
+  await replayToolbar(page).getByTestId("tick-replay-step-next").click();
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "4");
+  await expect(chartHost(page)).toHaveAttribute("data-dimmed-bar-count", "5");
+
+  await hoverBar(page, at(MIDNIGHT, 9, 3));
+  await expect(cell(page).getByTestId("legend-future-tag")).toBeVisible();
+  await expect(cell(page).getByTestId("legend-future-tag")).toHaveText("재생 시각 이후");
+  await expect(cell(page).locator("[data-ohlc]")).toContainText("71,500");
+
+  await replayToolbar(page).getByTestId("tick-replay-speed-trigger").click();
+  const popover = page.getByTestId("tick-replay-settings-popover");
+  await expect(popover).toBeVisible();
+  const futureGroup = popover.getByTestId("tick-replay-future-bars");
+  await expect(futureGroup.getByRole("radio", { name: "흐리게", exact: true })).toHaveAttribute("aria-checked", "true");
+
+  const uiSaved = page.waitForResponse(
+    (res) =>
+      res.request().method() === "PUT"
+      && (res.url().includes("/v1/documents/settings/main") || res.url().endsWith("/api/ui-state"))
+      && res.ok(),
+  );
+  await futureGroup.getByRole("radio", { name: "숨김", exact: true }).click();
+  await expect(futureGroup.getByRole("radio", { name: "숨김", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect(chartHost(page)).toHaveAttribute("data-dimmed-bar-count", "0");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "4");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "4");
+  await page.keyboard.press("Escape");
+
+  await uiSaved;
+
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const menuAfterReload = await rightClickBar(page, at(MIDNIGHT, 9, 0));
+  await menuAfterReload.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+  await page.keyboard.press("Space");
+  await expect(replayToolbar(page).getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
+  await expect(chartHost(page)).toHaveAttribute("data-dimmed-bar-count", "0");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "3");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "3");
+
+  await replayToolbar(page).getByTestId("tick-replay-speed-trigger").click();
+  await expect(page.getByTestId("tick-replay-future-bars").getByRole("radio", { name: "숨김", exact: true })).toHaveAttribute("aria-checked", "true");
+});
+
+test("아카이브 날짜의 전일 종가가 차트 전날 종가와 다르면 다른 날 봉을 숨기고 날짜 구분선에 이유를 보인다", async ({ page, scenario }) => {
+  seedSixWindowLayout(scenario);
+  seedTickReplayMarket(scenario, {
+    archiveMeta: { ...ARCHIVE_META, previousClose: 35_000 },
+  });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const menu = await rightClickBar(page, at(ARCHIVE_MIDNIGHT, 9, 0));
+  await menu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();
+  await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
+  await page.keyboard.press("Space");
+  await expect(replayToolbar(page).getByTestId("tick-replay-play")).toHaveAttribute("data-playing", "false");
+
+  await expect(cell(page).getByTestId("day-separator-archive-tag")).toHaveText("KRX 단독 · 전일 종가 다름");
+  await expect(cell(page).getByTestId("day-separator-archive-tag")).toHaveAttribute("data-archive-basis", "mismatched");
+  await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "0");
+  await expect(chartHost(page)).toHaveAttribute("data-bar-count", "2");
 });

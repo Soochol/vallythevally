@@ -17,6 +17,7 @@ import type { MicroRange } from "../api/microSeries";
 import type { ChartSource } from "../api/savedSource";
 import type { MarketSocketLike } from "../feed/marketSocket";
 import type { ShownVenue } from "../lib/venue";
+import type { ReplayFutureBarsMode } from "../persist/uiState";
 import type { ReplayEngine } from "../replay/replayEngine";
 import type { ReplaySession } from "../replay/replayModel";
 import type { FetchPage } from "./barFeed";
@@ -29,7 +30,7 @@ import type { QuoteKey, QuoteRange } from "./quotes/feed";
 import type { ChartSettings, Panel, PriceReorderPlace } from "./settings";
 import type { ThemeTokens } from "./theme";
 
-export function barIndexAtOrAfter(bars: readonly Bar[], t: UnixSeconds): number {
+export function barIndexAtOrAfter(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
   let lo = 0;
   let hi = bars.length;
   while (lo < hi) {
@@ -40,12 +41,12 @@ export function barIndexAtOrAfter(bars: readonly Bar[], t: UnixSeconds): number 
   return lo < bars.length ? lo : -1;
 }
 
-export function barIndexAt(bars: readonly Bar[], t: UnixSeconds): number {
+export function barIndexAt(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
   const index = barIndexAtOrAfter(bars, t);
   return index >= 0 && bars[index]!.t === t ? index : -1;
 }
 
-export function barIndexAfter(bars: readonly Bar[], t: UnixSeconds): number {
+export function barIndexAfter(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
   let lo = 0;
   let hi = bars.length;
   while (lo < hi) {
@@ -66,6 +67,7 @@ export interface ChartTickReplayConfig {
   readonly session: ReplaySession;
   readonly engine: ReplayEngine;
   readonly isArchive: boolean;
+  readonly futureBars?: ReplayFutureBarsMode;
 }
 
 export interface CellView {
@@ -127,6 +129,7 @@ export interface ControllerDeps {
   onMatchedDay?: (day: KstDate | null) => void;
   onNotice?: (message: string) => void;
   onSource?: (source: ChartSource | null) => void;
+  onReplayGoCursor?: (visible: boolean) => void;
 }
 
 export interface ChartBarsView {

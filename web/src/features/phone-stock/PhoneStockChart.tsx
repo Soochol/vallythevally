@@ -154,6 +154,7 @@ export function PhoneStockChart({
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
   const [source, setSource] = useState<ChartSource | null>(null);
+  const [replayGoCursor, setReplayGoCursor] = useState(false);
 
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
@@ -177,6 +178,7 @@ export function PhoneStockChart({
         else if (command === "edit") onOpenIndicatorsRef.current();
       },
       onSource: setSource,
+      onReplayGoCursor: setReplayGoCursor,
     });
     ctl.current = controller;
     setVenueAnchor(controller.venueAnchor);
@@ -257,6 +259,8 @@ export function PhoneStockChart({
         onRetryOlder={() => ctl.current?.retryOlder()}
         onSwitchToDaily={onSwitchToDaily}
         onRunCellAction={runtime.runCellAction}
+        replayGoCursor={replayGoCursor}
+        onReplayGoCursor={() => ctl.current?.jumpToReplayCursor()}
         classNames={PHONE_CHART_OVERLAY_CLASSES}
       />
     </section>

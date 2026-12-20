@@ -11,7 +11,7 @@
 | 글자색 3단 | `--text` `--text-2` `--text-3` | `--text`(제목·값·본문 강조) · `--text-2`(본문·보조 값·축 눈금·범례·보합 값) · `--text-3`(이름표·단위·설명·열 머리). `--accent`는 면·선·초점 고리용 잉크이며 글자색으로 쓰지 않는다. |
 | 비활성 글자색 | `--text-off` | 누를 수 없는 조작부. 투명도로 흐리지 않는다. 읽어야 하는 잠긴 입력 묶음은 `--text-3`. |
 | 뜻 색 | `--up` `--down` `--success` `--warning` `--danger` | 등락 방향과 상태에만. |
-| 캔들 색 | `--candle-up` `--candle-down` | 캔들과 거래량 막대. 두 테마 모두 `--up`·`--down`의 별칭이다. 라이트 등락색은 글자 대비 4.5:1 대신 3:1을 지킨다([ADR 0106](../adr/0106-direction-colors-are-the-candle-colors-in-both-themes.md)). |
+| 캔들 색 | `--candle-up` `--candle-down` `--candle-up-dim` `--candle-down-dim` `--candle-up-vol-dim` `--candle-down-vol-dim` | 캔들과 거래량 막대. 두 테마 모두 `--candle-up`·`--candle-down`은 `--up`·`--down`의 별칭이다. 라이트 등락색은 글자 대비 4.5:1 대신 3:1을 지킨다([ADR 0106](../adr/0106-direction-colors-are-the-candle-colors-in-both-themes.md)). 복기 재생 시각 뒤 봉에 쓰는 `*-dim` 4개는 캔들 색을 차트 바탕 `--chart-bg`와 sRGB 비율(캔들 30%, 거래량 14%)로 섞은 불투명 단색이다. |
 | 그래프 색상표 | `--ind-1`~`--ind-24` `--series-1`~`--series-10` `--cmp-1`~`--cmp-3` `--link-a`~`--link-j` `--inv-*` | 모든 그래프 색은 OKLCH 8개 색조 × 2단(채도 0.12 이하)의 기본 16색(`--ind-1`~`--ind-16`)에서 나온다. `--ind-17`~`--ind-24`는 상위 8색(`--ind-1`~`--ind-8`)을 점선으로 되풀이한다. 상태색(`--success`·`--warning`·`--danger`)은 글자와 아이콘에만 쓰므로 그래프 색상표와 ΔE00 거리를 띄우지 않는다. 투자자 선은 외국인 보라·기관 초록·개인 살구이며 네 가지 색각에서 서로 ΔE00 12 이상 떨어진다. 타일 색(`--tile-up`·`--tile-down`)은 캔들 색조의 ±2° 안에 두고, 십자선(`--crosshair`)·데이터 위 글자(`--on-data`)·격자(`--grid`·`--grid-h`)·날짜 구분선(`--day-sep`)은 차가운 회색(OKLCH 257° ± 5°)으로 맞춘다. |
 | 간격 | `--s0`~`--s6` | 2 · 4 · 8 · 12 · 16 · 24 · 32px |
 | 조작부 높이 | `--ctl-s` `--ctl-m` `--ctl-l` | 24 · 28 · 36px, 터치 `--touch-min` 44px. 밀도는 목록 줄 높이를 바꾸고 조작부 높이는 바꾸지 않는다. 메뉴 줄 `--menu-row`는 조작 밀도를 따르며 처음 값(촘촘)에서 28px다. |

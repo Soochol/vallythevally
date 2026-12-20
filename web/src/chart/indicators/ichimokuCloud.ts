@@ -15,7 +15,7 @@ import {
 import type { Bar } from "../../api/generated/Bar";
 import { isLightHex } from "../../lib/colorContrast";
 import type { IchimokuStyle, LineWidth } from "../settings";
-import { resolvePartColor, type ThemeTokens } from "../theme";
+import { isDimmedAt, resolvePartColor, type ThemeTokens } from "../theme";
 import { toChartTime } from "../../lib/time";
 import { KINDS, type IndicatorColor } from "./kinds";
 import type { Point } from "./protocol";
@@ -29,6 +29,9 @@ export interface IchimokuCloudPoint extends CustomData<Time> {
 export interface IchimokuCloudOptions extends CustomSeriesOptions {
   bullColor: string;
   bearColor: string;
+  dimAfterTime?: number | null;
+  dimBullColor?: string;
+  dimBearColor?: string;
   opacity: number;
 }
 
@@ -167,10 +170,13 @@ export class IchimokuCloudView implements ICustomSeriesPaneView<Time, IchimokuCl
             const ya1 = toY(a1);
             const yb1 = toY(b1);
             if (ya0 === null || yb0 === null || ya1 === null || yb1 === null) continue;
+            const isDim = isDimmedAt(p1.originalData.time as number, options.dimAfterTime);
+            const bull = isDim && options.dimBullColor ? options.dimBullColor : options.bullColor;
+            const bear = isDim && options.dimBearColor ? options.dimBearColor : options.bearColor;
             const d0 = a0 - b0;
             const d1 = a1 - b1;
             if ((d0 >= 0 && d1 >= 0) || (d0 <= 0 && d1 <= 0)) {
-              ctx.fillStyle = d0 + d1 >= 0 ? options.bullColor : options.bearColor;
+              ctx.fillStyle = d0 + d1 >= 0 ? bull : bear;
               ctx.beginPath();
               ctx.moveTo(p0.x, ya0);
               ctx.lineTo(p1.x, ya1);
@@ -182,14 +188,14 @@ export class IchimokuCloudView implements ICustomSeriesPaneView<Time, IchimokuCl
               const frac = d0 / (d0 - d1);
               const xc = p0.x + (p1.x - p0.x) * frac;
               const yc = ya0 + (ya1 - ya0) * frac;
-              ctx.fillStyle = d0 >= 0 ? options.bullColor : options.bearColor;
+              ctx.fillStyle = d0 >= 0 ? bull : bear;
               ctx.beginPath();
               ctx.moveTo(p0.x, ya0);
               ctx.lineTo(xc, yc);
               ctx.lineTo(p0.x, yb0);
               ctx.closePath();
               ctx.fill();
-              ctx.fillStyle = d1 >= 0 ? options.bullColor : options.bearColor;
+              ctx.fillStyle = d1 >= 0 ? bull : bear;
               ctx.beginPath();
               ctx.moveTo(xc, yc);
               ctx.lineTo(p1.x, ya1);

@@ -1,5 +1,7 @@
 import { type KeyboardEvent as ReactKeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { type ReplayScopeKey, useReplayStore } from "../../stores/replay";
+import { useReplayFutureBars, useUiStore } from "../../stores/ui";
+import type { ReplayFutureBarsMode } from "../../persist/uiState";
 import { ChevronIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
 import {
@@ -7,7 +9,7 @@ import {
   TICK_REPLAY_RATES,
   WORKSPACE_TIME_SPEEDS,
 } from "../../replay/replayEngine";
-import { PopGroup, PopSwitchRow, PopoverFrame } from "../overlay/PopoverFrame";
+import { PopGroup, PopRow, PopSwitchRow, PopoverFrame } from "../overlay/PopoverFrame";
 import { Chip } from "../ui/Chip";
 import { Kbd } from "../ui/Kbd";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -24,6 +26,11 @@ const PLAYBACK_KIND_OPTIONS: readonly SegmentedOption<PlaybackMode["kind"]>[] = 
   { value: "tick", label: "틱 기준" },
 ];
 
+const FUTURE_BARS_OPTIONS: readonly SegmentedOption<ReplayFutureBarsMode>[] = [
+  { value: "dim", label: "흐리게" },
+  { value: "hide", label: "숨김" },
+];
+
 export interface ReplaySettingsControlProps {
   readonly replayKey: ReplayScopeKey;
   readonly open?: boolean;
@@ -31,6 +38,7 @@ export interface ReplaySettingsControlProps {
 
 export function ReplaySettingsControl({ replayKey, open = true }: ReplaySettingsControlProps) {
   const { prefs, mode } = usePlaybackControls(replayKey);
+  const futureBars = useReplayFutureBars();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [prevOpen, setPrevOpen] = useState(open);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -190,6 +198,21 @@ export function ReplaySettingsControl({ replayKey, open = true }: ReplaySettings
                 </div>
               </PopGroup>
             )}
+
+            <PopGroup label="차트">
+              <PopRow label="재생 시각 뒤 봉">
+                <div data-testid="tick-replay-future-bars">
+                  <Segmented
+                    label="재생 시각 뒤 봉"
+                    options={FUTURE_BARS_OPTIONS}
+                    value={futureBars}
+                    onChange={(next) => useUiStore.getState().setReplayFutureBars(next)}
+                    size="sm"
+                    variant="plain"
+                  />
+                </div>
+              </PopRow>
+            </PopGroup>
           </PopoverFrame>
         </Popover>
       )}

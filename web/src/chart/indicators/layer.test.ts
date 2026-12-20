@@ -96,7 +96,23 @@ class FakeSeries {
   }
 }
 
-const TOKENS = { text2: "text2", line: "line", up: "#FF6B78", down: "#5B9BFF", upVol: "upVol", downVol: "downVol", candleUp: "#F84B54", candleDown: "#3689F7", ind: {}, pal: PALETTE_HEX.dark } as unknown as ThemeTokens;
+const TOKENS = {
+  chartBg: "#15181C",
+  text2: "text2",
+  line: "line",
+  up: "#FF6B78",
+  down: "#5B9BFF",
+  upVol: "upVol",
+  downVol: "downVol",
+  candleUp: "#F84B54",
+  candleDown: "#3689F7",
+  candleUpDim: "#5B3336",
+  candleDownDim: "#304460",
+  candleUpVolDim: "#362528",
+  candleDownVolDim: "#222D3C",
+  ind: { "ind-1": "#FEC1A6" },
+  pal: PALETTE_HEX.dark,
+} as unknown as ThemeTokens;
 
 const T0 = Date.parse("2026-11-09T09:00:00+09:00") / 1000;
 const at = (minute: number): UnixSeconds => T0 + minute * 60;
@@ -2170,4 +2186,244 @@ test("17번째 지표(--ind-17)는 --ind-1과 같은 색의 점선이고 1~16번
   expect(optionOf(f.series[16]!, "lineStyle")).toBe("dashed");
   expect(optionOf(f.series[16]!, "color")).toBe(ind["ind-1"]);
   f.layer.dispose();
+});
+
+test("replay future mode keeps known indicator values at t <= dimAfterT identical to hide mode while rendering dimmed future values", () => {
+  const maConfig: IndicatorConfig = {
+    id: "ma-3",
+    spec: { kind: "ma", method: "sma", period: 3 },
+    panel: "price",
+    visible: true,
+    style: { colors: ["ind-1"], width: 1 },
+  };
+  const volConfig: IndicatorConfig = {
+    id: "vol-1",
+    spec: { kind: "volume", maPeriod: null },
+    panel: "p-vol",
+    visible: true,
+    style: { colors: [], width: 1 },
+  };
+  const panels: Panel[] = [{ id: "p-vol", stretch: 0.25, collapsed: false }];
+  const seriesByChart = new Map<number, { listener: PortListener; sent: ToWorker[] }>();
+  let nextChart = 0;
+  const createdSeries: FakeSeries[] = [];
+  const add = (_definition: unknown, options: object, pane = 0) => {
+    const s = new FakeSeries();
+    s.pane = pane;
+    s.applyOptions(options);
+    createdSeries.push(s);
+    return s;
+  };
+  const chart = {
+    addSeries: add,
+    addCustomSeries: add,
+    removeSeries: () => {},
+    panes: () => [],
+  };
+  const layer = new IndicatorLayer(
+    {
+      chart: chart as unknown as IChartApi,
+      tokens: () => TOKENS,
+      isIndex: () => false,
+      period: () => "1m",
+      requestFrame: () => {},
+      axisFormatted: () => {},
+      axisCoordinates: () => [],
+      axisFailed: () => {},
+      guard: (draw) => draw(),
+    },
+    (listener) => {
+      const id = ++nextChart;
+      const sent: ToWorker[] = [];
+      seriesByChart.set(id, { listener, sent });
+      return { chart: id, post: (m) => sent.push(m), close: () => {} };
+    },
+  );
+  layer.setConfigs([maConfig, volConfig], panels);
+
+  const knownBars = [bar(0, 100), bar(1, 200), bar(2, 300)];
+  const futureBars = [bar(3, 900), bar(4, 1500)];
+  const fullBars = [...knownBars, ...futureBars];
+
+  layer.reset({ bars: knownBars, current: null, nextBefore: null });
+  const primary = seriesByChart.get(1)!;
+  expect(primary.sent.filter((m) => m.type === "create")).toHaveLength(1);
+  const primaryCreate = primary.sent.find((m) => m.type === "create")!;
+  expect(primaryCreate.type === "create" && primaryCreate.cols.c.length).toBe(3);
+
+  primary.listener.message({
+    type: "created",
+    chart: 1,
+    results: [{
+      id: "ma-3",
+      gen: 1,
+      ok: true,
+      lines: [{ id: "ma", shift: 0 }],
+      draws: [{ op: "set", points: [{ t: at(2), v: 200 }] }],
+    }],
+  });
+
+  const hideKnownRow = layer.rows(at(2));
+
+  layer.setReplayFuture({
+    fullBars,
+    dimAfterT: at(2),
+    formingFull: null,
+    hasFormingCurrent: false,
+  });
+
+  const secondary = seriesByChart.get(2)!;
+  expect(secondary).toBeDefined();
+  const secondaryCreate = secondary.sent.find((m) => m.type === "create")!;
+  expect(secondaryCreate.type === "create" && secondaryCreate.cols.c.length).toBe(5);
+  expect(primary.sent.filter((m) => m.type === "create")).toHaveLength(1);
+
+  secondary.listener.message({
+    type: "created",
+    chart: 2,
+    results: [{
+      id: "ma-3",
+      gen: 1,
+      ok: true,
+      lines: [{ id: "ma", shift: 0 }],
+      draws: [{
+        op: "set",
+        points: [
+          { t: at(2), v: 999 },
+          { t: at(3), v: 467 },
+          { t: at(4), v: 900 },
+        ],
+      }],
+    }],
+  });
+
+  expect(layer.rows(at(2))).toEqual(hideKnownRow);
+  expect(layer.rows(at(3))[0]?.values[0]?.text).toBe("467");
+
+  const maSeries = createdSeries[0]!;
+  const maAt2 = maSeries.data.find((d) => d.time === toChartTime(at(2)));
+  const maAt3 = maSeries.data.find((d) => d.time === toChartTime(at(3))) as Datum & { dim?: true };
+  expect(maAt2?.value).toBe(200);
+  expect(maAt3?.value).toBe(467);
+  expect(maAt3?.dim).toBe(true);
+
+  const volSeries = createdSeries[1]!;
+  const volAt3 = volSeries.data.find((d) => d.time === toChartTime(at(3))) as Datum & { color?: string };
+  expect(volAt3?.color).toBe(TOKENS.candleUpVolDim);
+  expect(optionOf(volSeries, "lastValueVisible")).toBe(false);
+
+  layer.setReplayFuture(null);
+  expect(optionOf(volSeries, "lastValueVisible")).toBe(true);
+  layer.dispose();
+});
+
+test("replay future mode keeps strictly ascending timestamps and aligned cloud dim boundary for shifted Ichimoku lines", () => {
+  const ports = new Map<number, { listener: PortListener; sent: ToWorker[] }>();
+  let nextChart = 0;
+  const createdSeries: FakeSeries[] = [];
+  const add = (_definition: unknown, options: object, pane = 0) => {
+    const s = new FakeSeries();
+    s.pane = pane;
+    s.applyOptions(options);
+    createdSeries.push(s);
+    return s;
+  };
+  const chart = {
+    addSeries: add,
+    addCustomSeries: add,
+    removeSeries: () => {},
+    panes: () => [],
+  };
+  const layer = new IndicatorLayer(
+    {
+      chart: chart as unknown as IChartApi,
+      tokens: () => TOKENS,
+      isIndex: () => false,
+      period: () => "1m",
+      requestFrame: () => {},
+      axisFormatted: () => {},
+      axisCoordinates: () => [],
+      axisFailed: () => {},
+      guard: (draw) => draw(),
+    },
+    (listener) => {
+      const id = ++nextChart;
+      const sent: ToWorker[] = [];
+      ports.set(id, { listener, sent });
+      return { chart: id, post: (m) => sent.push(m), close: () => {} };
+    },
+  );
+  layer.setConfigs([ICHIMOKU], []);
+
+  const knownBars = range(0, 19).map((m) => bar(m));
+  const fullBars = range(0, 29).map((m) => bar(m));
+  layer.reset({ bars: knownBars, current: null, nextBefore: null });
+
+  const primary = ports.get(1)!;
+  primary.listener.message(created(1));
+
+  layer.setReplayFuture({
+    fullBars,
+    dimAfterT: at(19),
+    formingFull: null,
+    hasFormingCurrent: false,
+  });
+
+  const secondary = ports.get(2)!;
+  expect(secondary).toBeDefined();
+  secondary.listener.message({
+    type: "created",
+    chart: 2,
+    results: [{
+      id: ICHIMOKU.id,
+      gen: 1,
+      ok: true,
+      lines: LINES.map((id) => ({ id, shift: SHIFTS[id] })),
+      draws: inLineOrder({
+        conversion: set(range(0, 29), 2),
+        base: set(range(0, 29), 2),
+        spanA: set(range(5, 34), 2),
+        spanB: set(range(5, 34), 2),
+        lagging: set(range(0, 24), 2),
+      }),
+    }],
+  });
+
+  const assertStrictlyAscending = (rows: readonly Datum[]) => {
+    for (let i = 1; i < rows.length; i++) {
+      expect(rows[i]!.time).toBeGreaterThan(rows[i - 1]!.time);
+    }
+  };
+
+  for (let i = 0; i < LINES.length; i++) {
+    assertStrictlyAscending(createdSeries[i]!.data);
+  }
+
+  const spanA = createdSeries[LINES.indexOf("spanA")]!;
+  const spanB = createdSeries[LINES.indexOf("spanB")]!;
+  const lagging = createdSeries[LINES.indexOf("lagging")]!;
+  const cloud = createdSeries[LINES.length]!;
+
+  assertStrictlyAscending(cloud.data);
+
+  const spanAReal = spanA.data.filter((d) => d.value !== undefined) as (Datum & { dim?: true })[];
+  expect(spanAReal.map((d) => d.time)).toEqual(range(5, 34).map((m) => toChartTime(at(m))));
+  expect(spanAReal.find((d) => d.time === toChartTime(at(24)))?.dim).toBeUndefined();
+  expect(spanAReal.find((d) => d.time === toChartTime(at(24)))?.value).toBe(1);
+  expect(spanAReal.find((d) => d.time === toChartTime(at(25)))?.dim).toBe(true);
+  expect(spanAReal.find((d) => d.time === toChartTime(at(25)))?.value).toBe(2);
+
+  const spanBReal = spanB.data.filter((d) => d.value !== undefined) as (Datum & { dim?: true })[];
+  expect(spanBReal.map((d) => d.time)).toEqual(range(5, 34).map((m) => toChartTime(at(m))));
+
+  const laggingReal = lagging.data.filter((d) => d.value !== undefined) as (Datum & { dim?: true })[];
+  expect(laggingReal.map((d) => d.time)).toEqual(range(0, 24).map((m) => toChartTime(at(m))));
+  expect(laggingReal.find((d) => d.time === toChartTime(at(14)))?.dim).toBeUndefined();
+  expect(laggingReal.find((d) => d.time === toChartTime(at(15)))?.dim).toBe(true);
+
+  expect(optionOf(cloud, "dimAfterTime")).toBe(toChartTime(at(24)));
+
+  layer.setReplayFuture(null);
+  expect(optionOf(cloud, "dimAfterTime")).toBeUndefined();
+  layer.dispose();
 });

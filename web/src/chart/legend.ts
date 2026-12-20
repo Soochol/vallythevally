@@ -27,8 +27,8 @@ const WARNING_PILL = `${STATUS_PILL} border border-warning text-warning`;
 export interface LegendBar {
   bar: Bar;
   prev: Bar | null;
-  /** 진행 중 구간(BarsPage.current)의 봉이면 `조회 값`을 붙인다. */
   isCurrent: boolean;
+  isFuture?: boolean;
   isIndex: boolean;
   period: Period;
 }
@@ -78,7 +78,7 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: string, te
   return e;
 }
 
-function priceFields() {
+function priceFields(includeFuture = true) {
   const row = el("div", `${ROW} flex items-baseline gap-2 whitespace-nowrap phone:hidden`);
   row.dataset.priceRow = "";
   const fields = {
@@ -86,8 +86,10 @@ function priceFields() {
     change: el("span", "text-s whitespace-pre"),
     time: el("span", "text-xs text-text-2"),
     fetched: el("span", NEUTRAL_PILL, "조회 값"),
+    future: el("span", NEUTRAL_PILL, "재생 시각 이후"),
   };
   row.append(fields.close, fields.change, fields.time, fields.fetched);
+  if (includeFuture) row.append(fields.future);
   return { row, fields };
 }
 
@@ -159,7 +161,10 @@ function syncOhlcCell(cell: OhlcCellEls, [label, value, change]: LegendParts["ce
 }
 
 function statusParts(value: LegendBar) {
-  return { fetched: value.isCurrent ? "조회 값" : "" };
+  return {
+    fetched: value.isCurrent ? "조회 값" : "",
+    future: value.isFuture ? "재생 시각 이후" : "",
+  };
 }
 
 type PriceAlternatives = {
@@ -167,6 +172,7 @@ type PriceAlternatives = {
   change: TrackedValues;
   time: TrackedValues;
   fetched: OptionalTrackedValues;
+  future: OptionalTrackedValues;
 };
 type LayoutAlternatives = { price: PriceAlternatives; cells: { label: string; values: TrackedValues }[]; present: boolean; count: number };
 
@@ -177,6 +183,7 @@ function emptyAlternatives(): LayoutAlternatives {
       change: new TrackedValues(),
       time: new TrackedValues(),
       fetched: new OptionalTrackedValues(),
+      future: new OptionalTrackedValues(),
     },
     cells: [],
     present: false,
@@ -248,6 +255,7 @@ export class Legend {
   private lastShownBar: Bar | null = null;
   private lastShownPrev: Bar | null = null;
   private lastShownIsCurrent = false;
+  private lastShownIsFuture = false;
   private lastShownIsIndex = false;
   private lastShownPeriod: Period | null = null;
   private lastShownLegend = true;
@@ -259,6 +267,7 @@ export class Legend {
   private lastChangeClass = "";
   private lastTimeText = "";
   private lastFetchedHidden: boolean | null = null;
+  private lastFutureHidden: boolean | null = null;
   private lastPriceHidden: boolean | null = null;
   private lastOhlcHidden: boolean | null = null;
   private lastOhlcLineHidden: boolean | null = null;
@@ -314,6 +323,8 @@ export class Legend {
     this.price.row.dataset.priceRow = "";
     this.ohlc.dataset.ohlc = "";
     this.price.fields.fetched.title = "실시간이 아니라 조회로 받은 값";
+    this.price.fields.future.dataset.testid = "legend-future-tag";
+    this.price.fields.future.hidden = true;
     this.venueAndOhlc.append(this.ohlc);
     this.ohlcLine.append(this.venueAndOhlc);
     this.body.append(this.ohlcLine);
@@ -430,6 +441,7 @@ export class Legend {
       && v.bar === this.lastShownBar
       && v.prev === this.lastShownPrev
       && v.isCurrent === this.lastShownIsCurrent
+      && (v.isFuture === true) === this.lastShownIsFuture
       && v.isIndex === this.lastShownIsIndex
       && v.period === this.lastShownPeriod
       && this.display.showLegend === this.lastShownLegend
@@ -479,6 +491,7 @@ export class Legend {
     this.lastShownBar = v.bar;
     this.lastShownPrev = v.prev;
     this.lastShownIsCurrent = v.isCurrent;
+    this.lastShownIsFuture = v.isFuture === true;
     this.lastShownIsIndex = v.isIndex;
     this.lastShownPeriod = v.period;
     const parts = legendParts(v);
@@ -510,6 +523,11 @@ export class Legend {
     if (this.lastFetchedHidden !== fetchedHidden) {
       this.lastFetchedHidden = fetchedHidden;
       this.price.fields.fetched.hidden = fetchedHidden;
+    }
+    const futureHidden = status.future === "";
+    if (this.lastFutureHidden !== futureHidden) {
+      this.lastFutureHidden = futureHidden;
+      this.price.fields.future.hidden = futureHidden;
     }
     if (this.ohlcCells.length !== parts.cells.length) {
       this.ohlcCells = parts.cells.map((cell) => createOhlcCell(cell, withChange));
@@ -572,13 +590,15 @@ export class Legend {
     const changeChanged = layout.price.change.setAt(index, parts.change);
     const timeChanged = layout.price.time.setAt(index, parts.time);
     const fetchedChanged = layout.price.fetched.setAt(index, status.fetched);
+    const futureChanged = layout.price.future.setAt(index, status.future);
     const closeNew = this.recordTailShape("close", parts.close);
     const changeNew = this.recordTailShape("change", parts.change);
     const timeNew = this.recordTailShape("time", parts.time);
     const fetchedNew = this.recordTailShape("fetched", status.fetched);
+    const futureNew = this.recordTailShape("future", status.future);
     if (tailOnly) {
-      if (closeNew || changeNew || timeNew || fetchedNew) changed = true;
-    } else if (closeChanged || changeChanged || timeChanged || fetchedChanged) {
+      if (closeNew || changeNew || timeNew || fetchedNew || futureNew) changed = true;
+    } else if (closeChanged || changeChanged || timeChanged || fetchedChanged || futureChanged) {
       changed = true;
     }
     for (let i = 0; i < parts.cells.length; i++) {
@@ -603,6 +623,7 @@ export class Legend {
     if (layout.price.change.truncate(length)) changed = true;
     if (layout.price.time.truncate(length)) changed = true;
     if (layout.price.fetched.truncate(length)) changed = true;
+    if (layout.price.future.truncate(length)) changed = true;
     for (const cell of layout.cells) if (cell.values.truncate(length)) changed = true;
     return changed;
   }
@@ -691,7 +712,8 @@ export class Legend {
     }
     const body = el("div", this.body.className);
     body.hidden = !this.display.showLegend;
-    const price = priceFields();
+    const hasFuture = this.layout.price.future.values.length > 0;
+    const price = priceFields(hasFuture);
     price.row.hidden = !this.layout.present;
     const field = (name: keyof PriceAlternatives): LegendField => {
       const element = price.fields[name];
@@ -701,6 +723,7 @@ export class Legend {
       return { element, alternatives };
     };
     const fields = [field("close"), field("change"), field("time"), field("fetched")];
+    if (hasFuture) fields.push(field("future"));
     const classes = ohlcClasses(this.display);
     const line = el("div", classes.line);
     line.dataset.ohlcLine = "";

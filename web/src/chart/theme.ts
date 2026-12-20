@@ -1,5 +1,6 @@
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { partColor, type ColorPartId, type IndicatorColor, type IndicatorSpec, type IndicatorToken } from "./indicators/kinds";
-import { isHexColor, isPaletteColorToken, PALETTE_TOKENS, type PaletteColorToken } from "../lib/colors";
+import { isHexColor, isPaletteColorToken, normalizeHex, PALETTE_TOKENS, type PaletteColorToken } from "../lib/colors";
 import { adaptHexForBackground, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
 
 /** 차트가 쓰는 토큰 값. CSS 변수에서 읽는다(테마를 바꾸면 다시 읽어 setTheme). */
@@ -17,6 +18,9 @@ export interface ThemeTokens {
   raised: string;
   onData: string;
   accent: string;
+  accentInk: string;
+  warning: string;
+  warningSoft: string;
   crosshair: string;
   up: string;
   down: string;
@@ -24,8 +28,12 @@ export interface ThemeTokens {
   downVol: string;
   candleUp: string;
   candleDown: string;
+  candleUpDim: string;
+  candleDownDim: string;
   candleUpVol: string;
   candleDownVol: string;
+  candleUpVolDim: string;
+  candleDownVolDim: string;
   seriesLine: string;
   seriesFill: string;
   fontFamily: string;
@@ -56,6 +64,9 @@ export function readThemeTokens(root: HTMLElement = document.documentElement): T
     raised: v("--raised"),
     onData: v("--on-data"),
     accent: v("--accent"),
+    accentInk: v("--accent-ink"),
+    warning: v("--warning"),
+    warningSoft: v("--warning-soft"),
     crosshair: v("--crosshair"),
     up: v("--up"),
     down: v("--down"),
@@ -63,8 +74,12 @@ export function readThemeTokens(root: HTMLElement = document.documentElement): T
     downVol: v("--down-vol"),
     candleUp: v("--candle-up"),
     candleDown: v("--candle-down"),
+    candleUpDim: v("--candle-up-dim"),
+    candleDownDim: v("--candle-down-dim"),
     candleUpVol: v("--candle-up-vol"),
     candleDownVol: v("--candle-down-vol"),
+    candleUpVolDim: v("--candle-up-vol-dim"),
+    candleDownVolDim: v("--candle-down-vol-dim"),
     seriesLine: v("--series-line"),
     seriesFill: v("--series-fill"),
     fontFamily: v("--font-sans"),
@@ -119,3 +134,40 @@ export const resolvePartColor = (
   tokens: ThemeTokens,
   alpha = 1,
 ): string => indicatorColorValue(tokens, partColor(config.spec, config.style.colors, partId), alpha);
+
+const RGB_FUNC = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i;
+
+function parseRgbChannels(value: string): readonly [number, number, number] | null {
+  if (typeof value !== "string") return null;
+  const hex = value.startsWith("#") ? normalizeHex(value) : null;
+  if (hex) {
+    return [
+      parseInt(hex.slice(1, 3), 16),
+      parseInt(hex.slice(3, 5), 16),
+      parseInt(hex.slice(5, 7), 16),
+    ];
+  }
+  const match = RGB_FUNC.exec(value.trim());
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+export const SERIES_DIM_MIX = 0.3;
+export const INDICATOR_DIM_MIX = 0.35;
+
+export function isDimmedAt(t: UnixSeconds, dimAfterT: UnixSeconds | null | undefined): boolean {
+  if (dimAfterT === undefined) return false;
+  return dimAfterT === null || t > dimAfterT;
+}
+
+export function mixOpaqueHex(fg: string, bg: string, ratio: number): string {
+  const f = parseRgbChannels(fg);
+  const b = parseRgbChannels(bg);
+  if (!f || !b) return fg;
+  const r = Math.min(1, Math.max(0, ratio));
+  const channel = (i: 0 | 1 | 2) =>
+    Math.min(255, Math.max(0, Math.round(f[i] * r + b[i] * (1 - r))))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${channel(0)}${channel(1)}${channel(2)}`.toUpperCase();
+}

@@ -18,6 +18,7 @@ export interface OverlayPoint extends CustomData<Time> {
   base: number;
   connect?: boolean;
   break?: true;
+  dim?: true;
 }
 
 const HALO_WIDTH = 8;
@@ -30,6 +31,7 @@ export interface OverlayOptions extends CustomSeriesOptions {
   halo: boolean;
   lineStyle: OverlayLineStyle;
   opacity: number;
+  dimColor?: string;
 }
 
 export type OverlaySeries = ISeriesApi<"Custom", Time, OverlayPoint | WhitespaceData<Time>, OverlayOptions>;
@@ -45,40 +47,70 @@ export class OverlayLineView implements ICustomSeriesPaneView<Time, OverlayPoint
         target.useMediaCoordinateSpace(({ context: ctx }) => {
           const { data, options } = this;
           if (!data?.visibleRange || !options) return;
-          ctx.beginPath();
-          let started = false;
-          for (let i = data.visibleRange.from; i < data.visibleRange.to; i++) {
-            const bar = data.bars[i];
-            const v = bar?.originalData.value;
-            if (bar === undefined || v === undefined) continue;
-            const y = toY(v);
-            if (y === null) continue;
-            if (bar.originalData.connect === false || bar.originalData.break) started = false;
-            if (started) ctx.lineTo(bar.x, y);
-            else ctx.moveTo(bar.x, y);
-            started = true;
-            if (bar.originalData.connect !== undefined) {
-              ctx.moveTo(bar.x + 2, y);
-              ctx.arc(bar.x, y, 2, 0, 2 * Math.PI);
-              ctx.moveTo(bar.x, y);
+
+          const strokePass = (wantDim: boolean, color: string, withHalo: boolean): void => {
+            ctx.beginPath();
+            let hasDraw = false;
+            let prevX: number | null = null;
+            let prevY: number | null = null;
+            let penAtPrev = false;
+
+            for (let i = data.visibleRange!.from; i < data.visibleRange!.to; i++) {
+              const bar = data.bars[i];
+              const v = bar?.originalData.value;
+              if (bar === undefined || v === undefined) continue;
+              const y = toY(v);
+              if (y === null) continue;
+              if (bar.originalData.connect === false || bar.originalData.break) {
+                prevX = null;
+                prevY = null;
+                penAtPrev = false;
+              }
+              const isDim = bar.originalData.dim === true;
+              if (isDim === wantDim) {
+                if (prevX !== null && prevY !== null) {
+                  if (!penAtPrev) ctx.moveTo(prevX, prevY);
+                  ctx.lineTo(bar.x, y);
+                  hasDraw = true;
+                  penAtPrev = true;
+                } else {
+                  ctx.moveTo(bar.x, y);
+                  penAtPrev = true;
+                }
+                if (bar.originalData.connect !== undefined) {
+                  ctx.moveTo(bar.x + 2, y);
+                  ctx.arc(bar.x, y, 2, 0, 2 * Math.PI);
+                  ctx.moveTo(bar.x, y);
+                  hasDraw = true;
+                  penAtPrev = true;
+                }
+              } else {
+                penAtPrev = false;
+              }
+              prevX = bar.x;
+              prevY = y;
             }
-          }
-          ctx.save();
-          ctx.strokeStyle = options.color;
-          ctx.lineJoin = "round";
-          ctx.lineCap = "butt";
-          ctx.setLineDash?.(options.lineStyle === "dashed" ? [4, 3] : []);
-          if (options.halo) {
+            if (!hasDraw) return;
             ctx.save();
-            ctx.globalAlpha = HALO_ALPHA;
-            ctx.lineWidth = HALO_WIDTH;
+            ctx.strokeStyle = color;
+            ctx.lineJoin = "round";
+            ctx.lineCap = "butt";
+            ctx.setLineDash?.(options.lineStyle === "dashed" ? [4, 3] : []);
+            if (withHalo) {
+              ctx.save();
+              ctx.globalAlpha = HALO_ALPHA;
+              ctx.lineWidth = HALO_WIDTH;
+              ctx.stroke();
+              ctx.restore();
+            }
+            ctx.globalAlpha = options.opacity;
+            ctx.lineWidth = options.lineWidth;
             ctx.stroke();
             ctx.restore();
-          }
-          ctx.globalAlpha = options.opacity;
-          ctx.lineWidth = options.lineWidth;
-          ctx.stroke();
-          ctx.restore();
+          };
+
+          strokePass(false, options.color, options.halo);
+          strokePass(true, options.dimColor ?? options.color, false);
         }),
     };
   }
@@ -88,7 +120,6 @@ export class OverlayLineView implements ICustomSeriesPaneView<Time, OverlayPoint
     this.options = options;
   }
 
-  /** Lightweight Charts는 마지막 값을 종가로 보고 % 기준으로 쓴다. */
   priceValueBuilder(p: OverlayPoint): number[] {
     if (!this.priceOverlay) return [p.value ?? p.base];
     return p.value === undefined ? [p.base] : [p.value, p.base];

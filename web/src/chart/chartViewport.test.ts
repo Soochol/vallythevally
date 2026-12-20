@@ -60,7 +60,6 @@ function stage(overrides: Partial<ChartViewportHost> = {}) {
     visibleBars: () => visibleBars,
     narrow: () => false,
     rightOffset: () => rightOffset,
-    replaying: () => false,
     endShown: () => { endsShown++; },
     afterNextPaint: (callback) => { afterPaint.push(callback); },
     ...overrides,

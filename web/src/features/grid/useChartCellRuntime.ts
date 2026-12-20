@@ -20,6 +20,7 @@ import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { createReplayPointScheduler } from "../../replay/pointScheduler";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
+import { useReplayFutureBars } from "../../stores/ui";
 import { NOT_CONNECTED_FALLBACK, useBeforeConnect } from "../status/beforeConnect";
 import { openSystemSettings } from "../system-settings/open";
 import { useExploreReplayKey, useTickReplayMatch } from "../tick-replay/scope";
@@ -77,6 +78,7 @@ export function useChartCellRuntime({
   const viTimes = useSymbolViTimes(symbol, venue);
   const theme = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
   const tickReplay = useTickReplayMatch(cellId, symbol);
+  const replayFutureBars = useReplayFutureBars();
   const exploreKey = useExploreReplayKey(cellId, symbol);
 
   useEffect(() => {
@@ -122,11 +124,12 @@ export function useChartCellRuntime({
         session: tickReplay.session,
         engine: tickReplay.engine,
         isArchive: tickReplay.isArchive,
+        futureBars: replayFutureBars,
       });
     } else {
       controller.setTickReplay(null);
     }
-  }, [tickReplay?.session, tickReplay?.engine, tickReplay?.isArchive, period, ctl]);
+  }, [tickReplay?.session, tickReplay?.engine, tickReplay?.isArchive, replayFutureBars, period, ctl]);
 
   useEffect(() => {
     ctl.current?.setFinancials(financial.data ?? null, financial.error ? "재무자료 조회 실패" : undefined);

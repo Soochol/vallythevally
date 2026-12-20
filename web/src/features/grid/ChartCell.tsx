@@ -99,6 +99,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const [symbolAnchor, setSymbolAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
   const [source, setSource] = useState<ChartSource | null>(null);
+  const [replayGoCursor, setReplayGoCursor] = useState(false);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   const cellIdRef = useRef(cellId);
@@ -124,6 +125,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       onCompareRemove: (code) => useLayoutStore.getState().removeCompare(cellIdRef.current, code),
       onCorner: setCorner,
       onSource: setSource,
+      onReplayGoCursor: setReplayGoCursor,
     });
     ctl.current = c;
     setVenueAnchor(c.venueAnchor);
@@ -276,6 +278,9 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
         onRetryOlder={() => ctl.current?.retryOlder()}
         onSwitchToDaily={() => useLayoutStore.getState().setPeriod(cellId, "D")}
         onRunCellAction={runtime.runCellAction}
+        replayGoCursor={replayGoCursor}
+        onReplayGoCursor={() => ctl.current?.jumpToReplayCursor()}
+        replayGoCursorRightPx={corner.width + 8}
       />
     </section>
   );

@@ -14,6 +14,7 @@ export interface LastPriceHost {
   textColor(): string;
   color(seriesColor: string): string;
   hidden?(): boolean;
+  override?(): { readonly price: number; readonly color: string } | null;
 }
 
 interface Placed {
@@ -72,6 +73,11 @@ export class LastPriceTag implements ISeriesPrimitive<Time> {
   private locate(): Placed | null {
     const series = this.series;
     if (!series || this.host.hidden?.()) return null;
+    const override = this.host.override?.();
+    if (override) {
+      const y = series.priceToCoordinate(override.price);
+      return y === null ? null : { y, text: this.host.text(override.price), color: this.host.color(override.color) };
+    }
     const last = series.lastValueData(false);
     if (last.noData) return null;
     const y = series.priceToCoordinate(last.price);

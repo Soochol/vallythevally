@@ -36,6 +36,8 @@ export interface LegendSchedulerHost {
   readonly bars: () => readonly Bar[];
   readonly history: () => History | null;
   readonly hoverIndex: () => number | null;
+  readonly defaultLegendIndex?: () => number;
+  readonly isFutureBar?: (t: UnixSeconds) => boolean;
   readonly financialHoverTime: () => number | null;
   readonly realtimeSeen: () => boolean;
   readonly disposed: () => boolean;
@@ -178,6 +180,7 @@ export class LegendScheduler {
       bar,
       prev: bars[index - 1] ?? null,
       isCurrent: this.host.history()?.current?.t === bar.t && !this.host.realtimeSeen(),
+      isFuture: this.host.isFutureBar?.(bar.t) ?? false,
       isIndex: isIndexCode(view.symbol),
       period: view.period,
     };
@@ -274,7 +277,7 @@ export class LegendScheduler {
     const view = this.host.view();
     const bars = this.host.bars();
     const hoverIndex = this.host.hoverIndex();
-    const i = hoverIndex ?? bars.length - 1;
+    const i = hoverIndex ?? (this.host.defaultLegendIndex ? this.host.defaultLegendIndex() : bars.length - 1);
     const bar = bars[i];
     const rowTime = this.host.financialHoverTime() ?? bar?.t ?? null;
     const paneLayout = this.pendingPaneLayout;
@@ -299,6 +302,7 @@ export class LegendScheduler {
       bar,
       prev: bars[i - 1] ?? null,
       isCurrent: this.host.history()?.current?.t === bar.t && !this.host.realtimeSeen(),
+      isFuture: this.host.isFutureBar?.(bar.t) ?? false,
       isIndex: isIndexCode(view.symbol),
       period: view.period,
     }, hoverIndex !== null);
