@@ -1,7 +1,8 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TapeMatrixGrid } from "../src/api/generated/TapeMatrixGrid";
 import type { DockNode } from "../src/layout/placement";
+import { undoLatestToast } from "./fixtures/toasts";
 import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, type Scenario } from "./harness";
 import { BASE, pinQuote, snapshot } from "./order-window";
 import { ALL_DENSITIES, applyDensity } from "./window-probes";
@@ -73,8 +74,6 @@ async function sizeWindow(page: Page, width: number, height: number) {
     target.style.height = `${size.height}px`;
   }, { width, height });
 }
-
-const undoToast = (page: Page): Locator => page.locator("button:not([disabled])", { hasText: "되돌리기" });
 
 test("새 호가 미니 그리드 창은 빈 호가창 2×2로 열리고 단수·열 수·그룹·종목 추가·편집 단추가 없다", async ({ page, scenario }) => {
   stubBooks(scenario);
@@ -187,7 +186,7 @@ test("관심종목을 빈 칸과 찬 칸에 끌어 놓으면 그 칸만 바뀌�
 
   await watchRow(page, "005935").dragTo(cellAt(page, 0));
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005935" }, null, null, { symbol: "086520" }]);
-  await undoToast(page).click();
+  await undoLatestToast(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, null, null, { symbol: "086520" }]);
 
   await watchRow(page, "005930").dragTo(cellAt(page, 1));
@@ -223,7 +222,7 @@ test("찬 칸을 빈 칸에 끌면 종목과 거래소가 복사되고 원래 �
 
   await cellAt(page, 2).dragTo(cellAt(page, 1));
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "000660" }, { symbol: "000660" }]);
-  await undoToast(page).click();
+  await undoLatestToast(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "krx" }, { symbol: "000660" }]);
 });
 
@@ -272,7 +271,7 @@ test("찬 칸의 바꾸기 단추는 그 칸만 바꾸고 검색을 닫으며 �
   await cellAt(page, 1).hover();
   await cellAt(page, 1).getByTestId("tape-clear-1").click();
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "035720", venue: "nxt" }]);
-  await undoToast(page).click();
+  await undoLatestToast(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "035720", venue: "nxt" }, { symbol: "000660" }]);
 });
 
@@ -349,7 +348,7 @@ test("모두 비우기는 종목만 비우고 배열을 두며 되돌리기로 �
   await tapeWindow(page).getByTestId("tape-clear-all-btn").click();
   await expect(tapeWindow(page).locator('[data-tape-cell][data-state="empty"]')).toHaveCount(3);
   await expect.poll(() => savedGrid(scenario)()).toEqual({ cols: 3, rows: 1, cells: [] });
-  await undoToast(page).click();
+  await undoLatestToast(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, null, { symbol: "000660" }]);
 });
 
