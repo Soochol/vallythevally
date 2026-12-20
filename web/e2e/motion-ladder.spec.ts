@@ -86,3 +86,39 @@ test("현재가 테두리는 한 상자가 사다리 위에서 현재가 줄을 
   const boxLayer = (await page.getByTestId("ladder-current-box").boundingBox())!;
   expect(Math.abs(boxLayer.y + boxLayer.height / 2 - (rowBox.y + rowBox.height / 2))).toBeLessThanOrEqual(2);
 });
+
+function emitTrade(scenario: Scenario, sub: string, seq: number, price: number) {
+  scenario.live.emit({ type: "feed_trades", sub, seq, trades: [{ t: scenario.now / 1000 + seq, price, qty: 1, venue: null, strength: 101.5 }] });
+}
+
+test("현재가가 한 호가 움직이면 테두리가 미끄러지고 두 호가 이상 뛰면 전환 없이 바로 옮겨간다", async ({ page, scenario }) => {
+  await openBook(page, scenario, 380);
+  const tradesSub = await subOf(scenario, "trades");
+  const moveDuration = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.transitionDuration = "var(--dur-move)";
+    document.body.append(probe);
+    const duration = getComputedStyle(probe).transitionDuration;
+    probe.remove();
+    return duration;
+  });
+  const layer = page.getByTestId("ladder-current-box");
+  const current = page.locator(".mw-lr[data-current]");
+  await expect(current).toHaveAttribute("data-price", "70000");
+
+  emitTrade(scenario, tradesSub, 1, 70_100);
+  await expect(current).toHaveAttribute("data-price", "70100");
+  await expect(layer).not.toHaveAttribute("data-jump", /.*/);
+  await expect(layer).toHaveCSS("transition-property", "transform");
+  await expect(layer).toHaveCSS("transition-duration", moveDuration);
+
+  emitTrade(scenario, tradesSub, 2, 69_800);
+  await expect(current).toHaveAttribute("data-price", "69800");
+  await expect(layer).toHaveAttribute("data-jump", "");
+  await expect(layer).toHaveCSS("transition-property", "none");
+  await expect(layer).toHaveCSS("transition-duration", "0s");
+
+  const rowBox = (await current.boundingBox())!;
+  const boxLayer = (await layer.boundingBox())!;
+  expect(Math.abs(boxLayer.y + boxLayer.height / 2 - (rowBox.y + rowBox.height / 2))).toBeLessThanOrEqual(2);
+});

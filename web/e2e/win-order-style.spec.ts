@@ -2,7 +2,11 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TradingExecution } from "../src/api/generated/TradingExecution";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
+import { sendTo } from "./fixtures/direct-app";
+import { tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
+import { KEY_ONE } from "./fixtures/vault-engine";
 import { type Scenario, expect, pollSaved } from "./harness";
+import { expectLadderCurrentStyle, ladderCurrentTokens } from "./ladder-current-probes";
 import { BASE, CODE, cellAt, chipAt, openOrder, openOrderWindow, ordersOn, otherAccount, snapshot, test, tradingApi, win } from "./order-window";
 import { tokenColor, rectsOf } from "./window-probes";
 
@@ -168,21 +172,18 @@ test("호가주문창의 매도 가격 칸은 옅은 파랑, 매수 가격 칸�
   }
 });
 
-test("현재가 줄은 올린 면이고 흰 테두리가 없으며 주문 칸 띠는 매도 옅은 파랑·매수 옅은 빨강이고 칩은 옅은 채움이다", async ({ page, scenario }) => {
+test("현재가 칸은 같은 쪽 호가 바탕에 방향색 2px 안쪽 테두리이고 주문 칸 띠는 매도 옅은 파랑·매수 옅은 빨강이고 칩은 옅은 채움이다", async ({ page, scenario, kiwoom }) => {
   await openScene(page, scenario);
-  const raised = await page.evaluate(() => {
-    const probe = document.createElement("div");
-    probe.style.background = "var(--raised)";
-    document.body.append(probe);
-    const color = getComputedStyle(probe).backgroundColor;
-    probe.remove();
-    return color;
-  });
-  const current = win(page).locator(".mw-lr[data-current] .mw-px");
-  await expect(current).toHaveCSS("background-color", raised);
-  await expect(current).toHaveCSS("box-shadow", "none");
-  await expect(win(page).getByTestId("ladder-current-box")).toHaveCSS("box-shadow", "none");
-  await expect(win(page).locator(".mw-current-box")).toHaveCSS("box-shadow", "none");
+  await pollSaved(() => kiwoom.liveSockets().some((socket) => kiwoom.registered(socket).includes(`0B:${CODE}_AL`))).toBe(true);
+  const tokens = await ladderCurrentTokens(page);
+
+  await expectLadderCurrentStyle(win(page), tokens, { price: 70_000, side: "bid", tone: "flat" });
+
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 70_100, { "20": "100020", "11": "+100", "13": "1234568" }));
+  await expectLadderCurrentStyle(win(page), tokens, { price: 70_100, side: "ask", tone: "up" });
+
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame(CODE, 69_900, { "20": "100021", "11": "-100", "13": "1234569" }));
+  await expectLadderCurrentStyle(win(page), tokens, { price: 69_900, side: "bid", tone: "down" });
 
   const band = (target: Locator) => target.evaluate((el) => getComputedStyle(el).backgroundImage);
   const tint = (token: string) => page.evaluate((name) => {
