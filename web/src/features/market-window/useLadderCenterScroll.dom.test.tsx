@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { useRef } from "react";
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { LadderRow } from "./ladder";
@@ -88,12 +88,14 @@ const attachedNodes = new WeakSet<HTMLElement>();
 function Harness({
   rows,
   metrics,
+  rowHeightPx = ROW_HEIGHT,
 }: {
   readonly rows: readonly LadderRow[];
   readonly metrics: LayoutMetrics;
+  readonly rowHeightPx?: number;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const onScroll = useLadderCenterScroll(ref, rows);
+  useLadderCenterScroll(ref, rows, { rowHeightPx });
   return (
     <div
       ref={(node) => {
@@ -104,7 +106,6 @@ function Harness({
         }
       }}
       data-testid="ladder-box"
-      onScroll={onScroll}
     >
       {rows.map((row, index) => (
         <div
@@ -157,23 +158,19 @@ describe("centerRowOffset", () => {
 });
 
 describe("useLadderCenterScroll", () => {
-  test("낮은 창에서 처음 열리면 현재가 줄을 가운데에 놓고 사용자가 스크롤하면 그 위치를 유지한다", () => {
-    const resize = installResizeSpy();
+  test("낮은 창에서 처음 열리면 현재가 줄을 가운데에 놓고 현재가가 옮겨 가도 항상 가운데로 다시 맞춘다", () => {
+    installResizeSpy();
     const metrics: LayoutMetrics = { clientHeight: 140, scrollHeight: 404 };
     const view = render(<Harness key="005930" rows={makeRows(10)} metrics={metrics} />);
     const box = view.getByTestId("ladder-box");
 
     expect(box.scrollTop).toBe(144);
 
-    box.scrollTop = 30;
-    fireEvent.scroll(box);
-
     view.rerender(<Harness key="005930" rows={makeRows(8)} metrics={metrics} />);
-    act(() => resize.fire());
-    expect(box.scrollTop).toBe(30);
+    expect(box.scrollTop).toBe(104);
   });
 
-  test("높은 창으로 열렸다 낮아지면 처음 스크롤이 생길 때 현재가 줄을 가운데에 놓는다", () => {
+  test("높은 창으로 열렸다 낮아지면 현재가 줄을 가운데에 놓고 다시 커지면 맨 위로 되돌린다", () => {
     const resize = installResizeSpy();
     const metrics: LayoutMetrics = { clientHeight: 460, scrollHeight: 404 };
     const view = render(<Harness key="005930" rows={makeRows(10)} metrics={metrics} />);
@@ -184,36 +181,22 @@ describe("useLadderCenterScroll", () => {
     metrics.clientHeight = 140;
     act(() => resize.fire());
     expect(box.scrollTop).toBe(144);
-  });
-
-  test("종목이 바뀌어 다시 마운트되면 새 종목의 현재가 줄을 가운데에 놓는다", () => {
-    installResizeSpy();
-    const metrics: LayoutMetrics = { clientHeight: 140, scrollHeight: 404 };
-    const view = render(<Harness key="005930" rows={makeRows(10)} metrics={metrics} />);
-    const box = view.getByTestId("ladder-box");
-    box.scrollTop = 20;
-    fireEvent.scroll(box);
-    expect(box.scrollTop).toBe(20);
-
-    view.rerender(<Harness key="000660" rows={makeRows(9)} metrics={metrics} />);
-    expect(view.getByTestId("ladder-box").scrollTop).toBe(124);
-  });
-
-  test("가운데 맞춘 뒤 창이 커져 스크롤이 사라졌다 다시 줄어들면 현재가 줄을 다시 가운데에 놓는다", () => {
-    const resize = installResizeSpy();
-    const metrics: LayoutMetrics = { clientHeight: 140, scrollHeight: 404 };
-    const view = render(<Harness key="005930" rows={makeRows(10)} metrics={metrics} />);
-    const box = view.getByTestId("ladder-box");
-    expect(box.scrollTop).toBe(144);
 
     metrics.clientHeight = 460;
-    box.scrollTop = 0;
-    fireEvent.scroll(box);
     act(() => resize.fire());
     expect(box.scrollTop).toBe(0);
+  });
 
-    metrics.clientHeight = 140;
-    act(() => resize.fire());
+  test("현재가가 없으면 첫 매수 줄을 가운데에 맞추고 행 높이가 바뀌어도 다시 맞춘다", () => {
+    installResizeSpy();
+    const metrics: LayoutMetrics = { clientHeight: 140, scrollHeight: 404 };
+    const view = render(<Harness key="005930" rows={makeRows(null)} metrics={metrics} rowHeightPx={20} />);
+    const box = view.getByTestId("ladder-box");
+
+    expect(box.scrollTop).toBe(144);
+
+    box.scrollTop = 0;
+    view.rerender(<Harness key="005930" rows={makeRows(null)} metrics={metrics} rowHeightPx={24} />);
     expect(box.scrollTop).toBe(144);
   });
 });
