@@ -954,3 +954,62 @@ fn toss_order_rate_limit_honors_retry_after_ms_before_resending() {
     let acked = rig.reply(resend_calls[0].id, ok(r#"{"result":{"orderId":"ord-after-429"}}"#));
     assert_eq!(results(&acked, &key), vec![accepted("ord-after-429")]);
 }
+
+#[test]
+fn revived_toss_market_order_preserves_confirm_high_value_on_idempotent_retry() {
+    let t0 = base_day_ms();
+    let mut rig = Rig::live_at(t0);
+    let high_key = idem("rev-mkt-high");
+    let low_key = idem("rev-mkt-low");
+    let delayed_key = idem("rev-mkt-delay");
+    let market_buy = |quantity: u32| OrderCommand::Place {
+        target: toss_target(),
+        symbol: samsung(),
+        side: OrderSide::Buy,
+        venue: OrderVenue::Sor,
+        price: OrderPrice::Market,
+        quantity,
+        funding: OrderFunding::Cash,
+    };
+
+    let revive: Command = serde_json::from_value(json!({
+        "type": "revive_orders",
+        "orders": [
+            { "key": high_key.as_str(), "command": market_buy(1_200), "atMs": t0, "sendStarted": true, "confirmHighValue": true },
+            { "key": low_key.as_str(), "command": market_buy(10), "atMs": t0, "sendStarted": true, "confirmHighValue": false },
+            { "key": delayed_key.as_str(), "command": market_buy(1_500), "atMs": t0, "sendStarted": false, "confirmHighValue": true }
+        ],
+        "claimed": []
+    }))
+    .unwrap();
+    rig.command(revive);
+
+    let first_retry = rig.tick_at(t0 + 5_000);
+    let retry_calls = calls(&first_retry);
+    assert_eq!(retry_calls.len(), 2);
+    let body_for = |key: &IdempotencyKey| -> Value {
+        retry_calls
+            .iter()
+            .map(|call| serde_json::from_str::<Value>(call.body.expose()).unwrap())
+            .find(|body| body["clientOrderId"] == key.as_str())
+            .unwrap()
+    };
+    assert_eq!(body_for(&high_key)["confirmHighValueOrder"], true);
+    assert_eq!(body_for(&low_key)["confirmHighValueOrder"], false);
+
+    let sync_marked: Command = serde_json::from_value(json!({
+        "type": "sync_orders",
+        "orders": [
+            { "key": delayed_key.as_str(), "command": market_buy(1_500), "atMs": t0, "sendStarted": true, "confirmHighValue": true }
+        ],
+        "claimed": []
+    }))
+    .unwrap();
+    rig.now = t0 + 6_000;
+    rig.command(sync_marked);
+    let delayed_retry = rig.tick_at(t0 + 6_000);
+    let delayed_calls = calls(&delayed_retry);
+    assert_eq!(delayed_calls.len(), 1);
+    let delayed_body: Value = serde_json::from_str(delayed_calls[0].body.expose()).unwrap();
+    assert_eq!(delayed_body["confirmHighValueOrder"], true);
+}

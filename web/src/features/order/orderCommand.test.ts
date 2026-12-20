@@ -683,4 +683,44 @@ describe("1억원 이상 주문", () => {
     expect(sink.modifyAll).toHaveBeenCalledTimes(1);
     expect(sink.amendAll).toHaveBeenCalledTimes(1);
   });
+
+  it("시장가 매수는 평가 가격(상한가 우선)이 1억원 이상이면 기준가가 1억원 미만이거나 없어도 고액 확인을 싣고 주문 전 확인 설정을 따른다", () => {
+    const quotesWithRef = { ask1: 70_100, bid1: 70_000, upperLimit: 91_000, referencePrice: 70_000 };
+    const quotesNoRef = { ask1: null, bid1: null, upperLimit: 91_000, referencePrice: null };
+    const quotesAsk1Fallback = { ask1: 85_000, bid1: 84_900, upperLimit: null, referencePrice: 70_000 };
+    const marketBuy = { side: "buy" as const, orderType: "market" as const, price: null, quantity: 1_200 };
+    const marketSell = { side: "sell" as const, orderType: "market" as const, price: null, quantity: 1_200 };
+    const context = (confirmOrders: boolean) => () =>
+      makeContext({
+        confirmOrders,
+        capacity: { sellableQuantity: 2_000, buying: cashBuying(1_000_000_000) },
+      });
+
+    const direct = makeSink();
+    createOrderCommands(context(false), direct.sink, NEVER_LOCKED).placeTyped(marketBuy, quotesWithRef);
+    expect(direct.confirms).toHaveLength(0);
+    expect(direct.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", orderType: "market", quantity: 1_200, confirmHighValue: true }));
+
+    const noRef = makeSink();
+    createOrderCommands(context(false), noRef.sink, NEVER_LOCKED).placeTyped(marketBuy, quotesNoRef);
+    expect(noRef.confirms).toHaveLength(0);
+    expect(noRef.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", orderType: "market", quantity: 1_200, confirmHighValue: true }));
+
+    const askFallback = makeSink();
+    createOrderCommands(context(false), askFallback.sink, NEVER_LOCKED).placeTyped(marketBuy, quotesAsk1Fallback);
+    expect(askFallback.confirms).toHaveLength(0);
+    expect(askFallback.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", orderType: "market", quantity: 1_200, confirmHighValue: true }));
+
+    const confirmed = makeSink();
+    createOrderCommands(context(true), confirmed.sink, NEVER_LOCKED).placeTyped(marketBuy, quotesWithRef);
+    expect(confirmed.sink.place).not.toHaveBeenCalled();
+    expect(confirmed.confirms).toHaveLength(1);
+    expect(confirmed.confirms[0]).toMatchObject({ highValue: true, amount: 91_000 * 1_200 });
+    confirmed.confirms[0]!.run();
+    expect(confirmed.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", orderType: "market", quantity: 1_200, confirmHighValue: true }));
+
+    const sell = makeSink();
+    createOrderCommands(context(false), sell.sink, NEVER_LOCKED).placeTyped(marketSell, quotesWithRef);
+    expect(sell.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "sell", orderType: "market", quantity: 1_200, confirmHighValue: false }));
+  });
 });
