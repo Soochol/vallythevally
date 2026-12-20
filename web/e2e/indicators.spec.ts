@@ -344,7 +344,7 @@ test.describe("체결 없던 분 뒤", () => {
   });
 });
 
-test("범례 설정 패널에서 테마 색을 고르면 토큰을, 색상표의 색을 고르면 HEX를 저장하고 고친 색도 같은 규칙을 따른다", async ({ page, scenario }) => {
+test("범례 설정 패널에서 색상표·점선 테마 색을 고르면 토큰을 저장하고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
   const saved = async () => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings).indicators.filter((i) => i.spec.kind === "ma").map((i) => i.style.colors);
   const baseMaColors = [["ind-1"], ["ind-2"], ["ind-3"], ["ind-4"]];
   await page.goto("/?symbol=005930");
@@ -359,39 +359,38 @@ test("범례 설정 패널에서 테마 색을 고르면 토큰을, 색상표의
     await expect(panel).toBeVisible();
     const dot = panel.getByRole("button", { name: `이동평균 ${period} 색·굵기`, exact: true });
     if ((await dot.getAttribute("aria-expanded")) !== "true") await dot.click();
-    const more = panel.getByRole("button", { name: "색 더 보기", exact: true });
-    if ((await more.count()) > 0) await more.click();
     return { panel, theme: panel.getByRole("group", { name: "테마 색", exact: true }), table: panel.getByRole("group", { name: "색상표", exact: true }) };
   };
 
   const first = await openMaStyle("이동평균 9", 9);
-  await expect(first.theme.getByRole("button")).toHaveCount(24);
-  for (let i = 1; i <= 24; i += 1) {
+  await expect(first.table.getByRole("button")).toHaveCount(40);
+  await expect(first.theme.getByRole("button")).toHaveCount(8);
+  for (let i = 17; i <= 24; i += 1) {
     await expect(first.theme.getByRole("button", { name: new RegExp(`^테마 ${i} `) })).toBeVisible();
   }
-  await expect(first.theme.getByRole("button", { name: /^테마 5 / })).toHaveAttribute("aria-pressed", "true");
+  await expect(first.panel.getByRole("group", { name: "선 색", exact: true })).toContainText("테마 5");
   await first.theme.getByRole("button", { name: /^테마 24 / }).click();
   await expect(first.theme.getByRole("button", { name: /^테마 24 / })).toHaveAttribute("aria-pressed", "true");
   await pollSaved(saved).toEqual([...baseMaColors, ["ind-24"], ["ind-6"]]);
 
   const second = await openMaStyle("이동평균 11", 11);
-  await second.table.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true }).click();
-  await expect(second.table.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await second.table.getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true }).click();
+  await expect(second.table.getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(second.theme.getByRole("button", { pressed: true })).toHaveCount(0);
-  await pollSaved(saved).toEqual([...baseMaColors, ["ind-24"], ["#4A7FE0"]]);
+  await pollSaved(saved).toEqual([...baseMaColors, ["ind-24"], ["pal-blue-soft"]]);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const again = await openMaStyle("이동평균 9", 9);
   await expect(again.theme.getByRole("button", { name: /^테마 24 / })).toHaveAttribute("aria-pressed", "true");
-  await again.table.getByRole("button", { name: "청록 #5FCDB8", exact: true }).click();
-  await pollSaved(saved).toEqual([...baseMaColors, ["#5FCDB8"], ["#4A7FE0"]]);
+  await again.table.getByRole("button", { name: "청록 #00A993", exact: true }).click();
+  await pollSaved(saved).toEqual([...baseMaColors, ["pal-teal-base"], ["pal-blue-soft"]]);
 
   const last = await openMaStyle("이동평균 11", 11);
-  await expect(last.table.getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await last.theme.getByRole("button", { name: /^테마 1 / }).click();
-  await pollSaved(saved).toEqual([...baseMaColors, ["#5FCDB8"], ["ind-1"]]);
+  await expect(last.table.getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await last.theme.getByRole("button", { name: /^테마 17 / }).click();
+  await pollSaved(saved).toEqual([...baseMaColors, ["pal-teal-base"], ["ind-17"]]);
 });
 
 test("일목균형표 설정에서 표시 요소 토글·보기 프리셋·구름대 불투명도를 바꾸면 차트 시리즈에 즉시 반영되고 새로고침 후에도 유지된다", async ({ page, scenario }) => {
@@ -563,9 +562,7 @@ test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 �
   const lineColorGroup = editor.getByRole("group", { name: "선 색", exact: true });
   const spanAColorGroup = editor.getByRole("group", { name: "선행스팬 A (양운)", exact: true });
   const spanBColorGroup = editor.getByRole("group", { name: "선행스팬 B (음운)", exact: true });
-  const more = lineColorGroup.getByRole("button", { name: "색 더 보기", exact: true });
-  if ((await more.count()) > 0) await more.click();
-  await lineColorGroup.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 4 / }).click();
+  await lineColorGroup.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 20 / }).click();
   await expect.poll(async () => (await readState()).lineColors[0]).not.toBe(initial.lineColors[0]);
   const themed = await readState();
   expect(themed.lineColors[1]).not.toBe(initial.lineColors[1]);
@@ -580,27 +577,32 @@ test("일목균형표 기간 파라미터·선 색상·선 굵기·구름/선 �
   expect(themedLegend.swatchColor).not.toBe(initialLegend.swatchColor);
   expect(themedLegend.values[0]?.color).toBe(themedLegend.swatchColor);
 
-  await lineColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "진한 파랑 #4A7FE0", exact: true }).click();
+  await lineColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true }).click();
   await expect.poll(async () => (await readState()).lineColors[0]).not.toBe(themed.lineColors[0]);
   const hexLegend = await legendState();
   expect(hexLegend.swatchColor).not.toBe(themedLegend.swatchColor);
 
-  await spanAColorGroup.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 9 / }).click();
+  await spanAColorGroup.getByRole("group", { name: "테마 색", exact: true }).getByRole("button", { name: /^테마 17 / }).click();
   await expect.poll(async () => {
     const s = await readState();
     return s.lineColors[2] === s.cloudBullColor && s.lineColors[2] !== themed.lineColors[2];
   }).toBe(true);
 
-  await spanAColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "청록 #5FCDB8", exact: true }).click();
-  await spanBColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "보라 #A48CFA", exact: true }).click();
+  await spanAColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "청록 #00A993", exact: true }).click();
+  await spanBColorGroup.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "보라 #9D85F4", exact: true }).click();
   await expect.poll(async () => {
     const s = await readState();
-    return { a: s.lineColors[2], b: s.lineColors[3], bull: s.cloudBullColor, bear: s.cloudBearColor };
+    return {
+      a: s.lineColors[2]?.toUpperCase(),
+      b: s.lineColors[3]?.toUpperCase(),
+      bull: s.cloudBullColor?.toUpperCase(),
+      bear: s.cloudBearColor?.toUpperCase(),
+    };
   }).toEqual({
-    a: "#5FCDB8",
-    b: "#A48CFA",
-    bull: "#5FCDB8",
-    bear: "#A48CFA",
+    a: "#00A993",
+    b: "#9D85F4",
+    bull: "#00A993",
+    bear: "#9D85F4",
   });
 
   await editor.getByRole("button", { name: "구름대만 보기", exact: true }).click();
@@ -756,7 +758,11 @@ test("이평선 6개는 모두 테마 토큰을 받고, 커스텀 밝은 HEX는 
   await panel.getByRole("button", { name: "이동평균 20 색·굵기", exact: true }).click();
   const more = panel.getByRole("button", { name: "색 더 보기", exact: true });
   if ((await more.count()) > 0) await more.click();
-  await panel.getByRole("group", { name: "색상표", exact: true }).getByRole("button", { name: "밝은 노랑 #F6E3A0", exact: true }).click();
+  await panel.getByRole("button", { name: "직접 고르기", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "선 색", exact: true });
+  await picker.getByRole("textbox", { name: "HEX", exact: true }).fill("#F6E3A0");
+  await page.keyboard.press("Enter");
+  await expect(picker).toBeHidden();
   await pollSaved(savedMaColors).toEqual(["ind-1", "#F6E3A0", "ind-3", "ind-4", "ind-5", "ind-6"]);
   await page.keyboard.press("Escape");
   await expect(rightPanel(page)).toBeHidden();

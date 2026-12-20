@@ -277,8 +277,9 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
 
   await stylePanel.getByRole("radiogroup", { name: "코스피 선 굵기" }).getByRole("radio", { name: "4px" }).click();
   const themeGroup = stylePanel.getByRole("group", { name: "테마 색" });
-  await expect(themeGroup.getByRole("button")).toHaveCount(24);
-  for (let i = 1; i <= 24; i += 1) {
+  await expect(stylePanel.getByRole("group", { name: "색상표" }).getByRole("button")).toHaveCount(40);
+  await expect(themeGroup.getByRole("button")).toHaveCount(8);
+  for (let i = 17; i <= 24; i += 1) {
     await expect(themeGroup.getByRole("button", { name: new RegExp(`^테마 ${i} `) })).toBeVisible();
   }
   await themeGroup.getByRole("button", { name: /^테마 24 / }).click();
@@ -291,17 +292,16 @@ test("시리즈 선 색과 굵기를 바꾸면 SVG에 즉시 반영되고 새로
 
   await dialog.getByRole("button", { name: "코스닥 색·굵기" }).click();
   const kosdaqPanel = dialog.locator('[data-series-style-panel="kosdaq"]');
-  await kosdaqPanel.getByRole("button", { name: "색 더 보기" }).click();
   await kosdaqPanel.getByRole("group", { name: "색상표" }).getByRole("button").nth(20).click();
-  await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", /^#[0-9a-f]{6}$/i);
-  await pollSaved(() => savedIndexWindow(scenario)?.view?.styles?.kosdaq?.color).toMatch(/^#[0-9a-f]{6}$/i);
+  await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", "pal-red-soft");
+  await pollSaved(() => savedIndexWindow(scenario)?.view?.styles?.kosdaq?.color).toBe("pal-red-soft");
 
   await page.reload();
   const reloadedLine = page.locator('[data-index-intraday-window]').first().locator('[data-series-line="kospi"]');
   await expect(reloadedLine).toHaveAttribute("data-series-color", "ind-24");
   await expect(reloadedLine).toHaveAttribute("data-series-width", "4");
   await expect(reloadedLine).toHaveAttribute("stroke-width", "4");
-  await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", /^#[0-9a-f]{6}$/i);
+  await expect(win(page).locator('[data-series-line="kosdaq"]')).toHaveAttribute("data-series-color", "pal-red-soft");
 });
 
 interface Box {

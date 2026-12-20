@@ -1,38 +1,44 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { colorName, isHexColor, sameColor, type HexColor } from "../../lib/colors";
+import { colorName, isHexColor, isPaletteColorToken, paletteCssVar, paletteTokenName, sameColor, type HexColor, type PaletteColorToken } from "../../lib/colors";
 import { adaptHexForBackground } from "../../lib/colorContrast";
 import { readChartBackgroundHex } from "../../chart/theme";
-import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
+import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme, themeFromKey } from "../../persist/theme";
 import { beginSettingsTransaction, flushSettledSettingsTransactions, type SettingsTransaction } from "../../chart/settingsHistory";
 import { ColorGrid, Swatch } from "./ColorGrid";
 import { ChevronIcon } from "../../ui/icons";
 import { type ColorMore } from "./colorMore";
-import { ColorDialog, rememberColor, resolvedColor, useRecentColors } from "./ColorPicker";
+import { ColorDialog, rememberColor, resolveColorHex, useRecentColors } from "./ColorPicker";
 
 export interface ThemeSwatch<T extends string> { name: string; value: T; css: string; dashed?: boolean }
 
-export function ColorTable<T extends string = never>({ label, value, theme = [], width = 1, more, adaptContrast = false, onChange }: {
+export function ColorTable<T extends string = PaletteColorToken>({ label, value, theme = [], legacyTheme = [], width = 1, more, adaptContrast = false, onChange }: {
   label: string;
-  value: HexColor | T;
+  value: HexColor | PaletteColorToken | T;
   theme?: readonly ThemeSwatch<T>[];
+  legacyTheme?: readonly ThemeSwatch<T>[];
   width?: number;
   more?: ColorMore;
   adaptContrast?: boolean;
-  onChange(color: HexColor | T): void;
+  onChange(color: HexColor | PaletteColorToken | T): void;
 }) {
   const recent = useRecentColors();
   const [custom, setCustom] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const confirmRef = useRef<(() => void) | null>(null);
-  const snapshotRef = useRef<HexColor | T>(value);
+  const snapshotRef = useRef<HexColor | PaletteColorToken | T>(value);
   const txRef = useRef<SettingsTransaction | null>(null);
   const endModeRef = useRef<"commit" | "cancel" | null>(null);
   const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
-  const themed = theme.find((swatch) => swatch.value === value);
-  const hex = isHexColor(value) ? value : resolvedColor(themed?.css ?? "");
-  const chartBg = adaptContrast && !themed && themeKey ? readChartBackgroundHex() : "";
+  const mode = themeFromKey(themeKey).mode;
+  const paletteToken = isPaletteColorToken(value) ? value : null;
+  const themed = paletteToken ? undefined : (theme.find((swatch) => swatch.value === value) ?? legacyTheme.find((swatch) => swatch.value === value));
+  const isCustomHex = paletteToken === null && themed === undefined && isHexColor(value);
+  const hex = themed ? resolveColorHex(themed.css, mode) : resolveColorHex(value, mode);
+  const chartBg = adaptContrast && isCustomHex && themeKey ? readChartBackgroundHex() : "";
   const shownHex = chartBg ? adaptHexForBackground(hex, chartBg) : hex;
-  const adapted = adaptContrast && !themed && !sameColor(shownHex, hex);
+  const adapted = adaptContrast && isCustomHex && !sameColor(shownHex, hex);
+  const headCss = paletteToken ? paletteCssVar(paletteToken) : themed ? themed.css : shownHex;
+  const headName = paletteToken ? paletteTokenName(paletteToken) : themed ? themed.name : colorName(hex);
   const chooseHex = (color: HexColor) => { rememberColor(color); onChange(color); };
   const folded = more !== undefined && !more.open;
 
@@ -40,9 +46,9 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
     const tx = txRef.current;
     if (tx === null) return;
     txRef.current = null;
-    const mode = endModeRef.current ?? "commit";
+    const txMode = endModeRef.current ?? "commit";
     endModeRef.current = null;
-    tx.settle(mode);
+    tx.settle(txMode);
     if (flushNow) tx.flush();
   };
 
@@ -64,25 +70,34 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
     setCustom(true);
   };
   return <div role="group" aria-label={label} className="color-table">
-    <div className="color-table-head"><span>{label}</span><span><i style={{ background: themed?.css ?? shownHex }} />{themed?.name ?? colorName(hex)}</span></div>
+    <div className="color-table-head"><span>{label}</span><span><i style={{ background: headCss }} />{headName}</span></div>
     {adapted && <div className="color-table-adapt"><i style={{ background: shownHex }} /><span>테마 대비 자동 보정 표시 ({shownHex})</span></div>}
-    {theme.length > 0 && <>
+    <ColorGrid label="색상표" selected={paletteToken} onChoose={(token) => onChange(token)} />
+    {theme.length > 0 && (
       <div role="group" aria-label="테마 색" className="color-table-row">
-        <span aria-hidden="true">테마</span>
+        <span aria-hidden="true">{theme.every((s) => s.dashed) ? "점선" : "테마"}</span>
         <div className="color-table-swatches">
-          {theme.map((swatch) => <Swatch key={swatch.value} name={swatch.name} css={swatch.css} hex={resolvedColor(swatch.css)} dashed={swatch.dashed} pressed={swatch.value === value} onClick={() => onChange(swatch.value)} />)}
+          {theme.map((swatch) => (
+            <Swatch
+              key={swatch.value}
+              name={swatch.name}
+              css={swatch.css}
+              hex={resolveColorHex(swatch.css, mode)}
+              dashed={swatch.dashed}
+              pressed={swatch.value === value}
+              onClick={() => onChange(swatch.value)}
+            />
+          ))}
         </div>
       </div>
-    </>}
+    )}
     {more && <button type="button" className="color-more" aria-expanded={more.open} onClick={more.toggle}>{more.open ? "색 줄이기" : "색 더 보기"}<span aria-hidden="true" data-open={more.open}><ChevronIcon /></span></button>}
     {!folded && <>
-    <hr />
-    <ColorGrid label="색상표" selected={themed ? "" : hex} onChoose={chooseHex} />
     <hr />
     <div role="group" aria-label="최근 쓴 색상" className="color-table-row">
       <span aria-hidden="true">최근</span>
       {recent.length
-        ? <div className="color-table-cells">{recent.map((color) => <Swatch key={color} name="최근 색상" css={color} hex={color} pressed={!themed && sameColor(hex, color)} onClick={() => chooseHex(color)} />)}</div>
+        ? <div className="color-table-cells">{recent.map((color) => <Swatch key={color} name="최근 색상" css={color} hex={color} pressed={isCustomHex && sameColor(hex, color)} onClick={() => chooseHex(color)} />)}</div>
         : <p>고른 색이 여기에 모입니다</p>}
     </div>
     <div className="color-table-foot">
@@ -94,11 +109,13 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
       <ColorDialog
         label={label}
         initial={hex}
+        selectedToken={paletteToken}
         width={width}
         trigger={trigger}
         confirmRef={confirmRef}
         startCustom
-        onChange={onChange}
+        onChoosePalette={(token) => onChange(token)}
+        onChange={(nextHex) => onChange(nextHex)}
         onConfirm={() => { endModeRef.current = "commit"; }}
         onRevert={() => {
           endModeRef.current = "cancel";

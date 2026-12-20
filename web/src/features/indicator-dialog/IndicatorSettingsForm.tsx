@@ -40,17 +40,21 @@ const ICHIMOKU_TOGGLES: readonly (readonly [key: keyof Pick<IchimokuStyle, "show
   ["showLagging", "후행스팬"],
 ];
 
-const PRIMARY_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = INDICATOR_COLORS.map((token, i) => ({
+const ALL_INDICATOR_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = INDICATOR_COLORS.map((token, i) => ({
   name: `테마 ${i + 1}`,
   value: token,
   css: indicatorCssColor(token),
   dashed: isDashedIndicatorColor(token),
 }));
 
+const LEGACY_INDICATOR_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = ALL_INDICATOR_SWATCHES.filter((swatch) => !swatch.dashed);
+
+const DASHED_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = ALL_INDICATOR_SWATCHES.filter((swatch) => swatch.dashed);
+
 const PART_THEME_SWATCHES: readonly ThemeSwatch<ThemeColorToken>[] = [
   { name: "테마 상승", value: "up", css: indicatorCssColor("up") },
   { name: "테마 하락", value: "down", css: indicatorCssColor("down") },
-  ...PRIMARY_THEME_SWATCHES,
+  ...DASHED_THEME_SWATCHES,
 ];
 
 const percent = (opacity: number) => Math.round(opacity * 100);
@@ -344,7 +348,8 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
             <ColorTable
               label="선 색"
               value={color}
-              theme={PRIMARY_THEME_SWATCHES}
+              theme={DASHED_THEME_SWATCHES}
+              legacyTheme={LEGACY_INDICATOR_SWATCHES}
               width={draft.width}
               more={foldColors ? more : undefined}
               adaptContrast
@@ -357,6 +362,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
               label={part.label}
               value={partColor(spec, draft.colors, part.id)}
               theme={PART_THEME_SWATCHES}
+              legacyTheme={LEGACY_INDICATOR_SWATCHES}
               width={draft.width}
               more={foldColors ? more : undefined}
               adaptContrast

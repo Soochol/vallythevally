@@ -25,12 +25,15 @@ import { Segmented } from "../ui/Segmented";
 import { TextButton } from "../ui/WindowRows";
 import "./indexIntraday.css";
 
-const INDEX_THEME_SWATCHES: readonly ThemeSwatch<IndicatorToken>[] = INDICATOR_COLORS.map((token, i) => ({
+const ALL_INDICATOR_SWATCHES: readonly ThemeSwatch<IndicatorToken>[] = INDICATOR_COLORS.map((token, i) => ({
   name: `테마 ${i + 1}`,
   value: token,
   css: indicatorCssColor(token),
   dashed: isDashedIndicatorColor(token),
 }));
+
+const LEGACY_INDICATOR_SWATCHES: readonly ThemeSwatch<IndicatorToken>[] = ALL_INDICATOR_SWATCHES.filter((swatch) => !swatch.dashed);
+const DASHED_THEME_SWATCHES: readonly ThemeSwatch<IndicatorToken>[] = ALL_INDICATOR_SWATCHES.filter((swatch) => swatch.dashed);
 
 const WIDTH_OPTIONS = INDEX_LINE_WIDTHS.map((width) => ({
   value: String(width),
@@ -141,7 +144,8 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
                   <ColorTable
                     label="선 색"
                     value={style.color}
-                    theme={INDEX_THEME_SWATCHES}
+                    theme={DASHED_THEME_SWATCHES}
+                    legacyTheme={LEGACY_INDICATOR_SWATCHES}
                     width={style.width}
                     more={colorMore}
                     adaptContrast

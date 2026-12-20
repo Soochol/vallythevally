@@ -195,13 +195,14 @@ test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두
   const panel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
   const settings = panel.getByRole("region", { name: "이동평균 설정", exact: true });
   await settings.getByRole("button", { name: "이동평균 9 색·굵기", exact: true }).click();
-  await expect(settings.getByRole("group", { name: "색상표" })).toHaveCount(0);
-  await settings.getByRole("button", { name: "색 더 보기", exact: true }).click();
   await expect(settings.getByRole("group", { name: "색상표" }).getByRole("button")).toHaveCount(40);
-  const mint = settings.getByRole("button", { name: "청록 #5FCDB8", exact: true });
+  await expect(settings.getByRole("button", { name: "직접 고르기", exact: true })).toHaveCount(0);
+  await settings.getByRole("button", { name: "색 더 보기", exact: true }).click();
+  await expect(settings.getByRole("button", { name: "직접 고르기", exact: true })).toBeVisible();
+  const mint = settings.getByRole("button", { name: "청록 #00A993", exact: true });
   await mint.click();
   await expect(mint).toHaveAttribute("aria-pressed", "true");
-  await expect(settings.getByRole("group", { name: "선 색", exact: true })).toContainText("#5FCDB8");
+  await expect(settings.getByRole("group", { name: "선 색", exact: true })).toContainText("#00A993");
   await settings.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "3", exact: true }).click();
   await settings.locator('input[data-field="period"]').last().fill("25");
   await expect(cell(page).getByRole("button", { name: "이동평균 25 설정 열기", exact: true })).toBeVisible();
