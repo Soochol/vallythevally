@@ -17,6 +17,7 @@ impl MarketOrigin {
         match broker {
             Broker::Kiwoom => Some(MarketOrigin::Kiwoom),
             Broker::Kis => Some(MarketOrigin::Kis),
+            Broker::Toss => None,
         }
     }
 
@@ -37,6 +38,7 @@ mod tests {
     fn every_quoting_broker_maps_to_its_own_origin() {
         assert_eq!(MarketOrigin::of_broker(Broker::Kiwoom), Some(MarketOrigin::Kiwoom));
         assert_eq!(MarketOrigin::of_broker(Broker::Kis), Some(MarketOrigin::Kis));
+        assert_eq!(MarketOrigin::of_broker(Broker::Toss), None);
     }
 
     #[test]

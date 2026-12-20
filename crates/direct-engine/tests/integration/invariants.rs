@@ -99,16 +99,16 @@ fn rust_repro_2_queued_orders_settle_as_unsent_on_ip_halt_disable_and_remove() {
 
     let mut first_call = 0;
     for i in 0..5 {
-        let out = engine.step(now, Input::Command(Command::PlaceOrder { key: idem(&format!("w{i}")), command: place(1, 1) }));
+        let out = engine.step(now, Input::Command(Command::PlaceOrder { key: idem(&format!("w{i}")), command: place(1, 1), confirm_high_value: false }));
         let calls = http_calls(&out);
         assert_eq!(calls.len(), 1);
         if i == 0 {
             first_call = calls[0].id;
         }
     }
-    let queued = engine.step(now, Input::Command(Command::PlaceOrder { key: idem("q1"), command: place(1, 1) }));
+    let queued = engine.step(now, Input::Command(Command::PlaceOrder { key: idem("q1"), command: place(1, 1), confirm_high_value: false }));
     assert!(http_calls(&queued).is_empty() && order_results(&queued, &idem("q1")).is_empty());
-    let waiter = engine.step(now, Input::Command(Command::PlaceOrder { key: idem("q1"), command: place(1, 1) }));
+    let waiter = engine.step(now, Input::Command(Command::PlaceOrder { key: idem("q1"), command: place(1, 1), confirm_high_value: false }));
     assert!(waiter.is_empty());
 
     let halted = engine.step(now, Input::Http { id: first_call, result: answer(IP_BODY) });
@@ -122,14 +122,14 @@ fn rust_repro_2_queued_orders_settle_as_unsent_on_ip_halt_disable_and_remove() {
     let reconnected = engine.step(now + 10_000, Input::Command(Command::Reconnect));
     let call = http_calls(&reconnected)[0].id;
     engine.step(now + 10_000, Input::Http { id: call, result: answer(TOKEN_BODY) });
-    let retried = engine.step(now + 12_000, Input::Command(Command::PlaceOrder { key: idem("q1"), command: place(1, 1) }));
+    let retried = engine.step(now + 12_000, Input::Command(Command::PlaceOrder { key: idem("q1"), command: place(1, 1), confirm_high_value: false }));
     assert_eq!(http_calls(&retried).len(), 1, "안 보냄 처리된 주문은 같은 키로 다시 보낼 수 있다");
 
     for i in 0..4 {
-        let out = engine.step(now + 12_000, Input::Command(Command::PlaceOrder { key: idem(&format!("d{i}")), command: place(1, 1) }));
+        let out = engine.step(now + 12_000, Input::Command(Command::PlaceOrder { key: idem(&format!("d{i}")), command: place(1, 1), confirm_high_value: false }));
         assert_eq!(http_calls(&out).len(), 1);
     }
-    let q2 = engine.step(now + 12_000, Input::Command(Command::PlaceOrder { key: idem("q2"), command: place(1, 1) }));
+    let q2 = engine.step(now + 12_000, Input::Command(Command::PlaceOrder { key: idem("q2"), command: place(1, 1), confirm_high_value: false }));
     assert!(http_calls(&q2).is_empty());
     let disabled = engine.step(now + 12_000, Input::Command(Command::SetKeyDisabled { id: key_id(1), disabled: true }));
     assert_eq!(order_results(&disabled, &idem("q2")).len(), 1);
@@ -139,10 +139,10 @@ fn rust_repro_2_queued_orders_settle_as_unsent_on_ip_halt_disable_and_remove() {
     let call = http_calls(&reenabled)[0].id;
     engine.step(now + 15_000, Input::Http { id: call, result: answer(TOKEN_BODY) });
     for i in 0..5 {
-        let out = engine.step(now + 15_000, Input::Command(Command::PlaceOrder { key: idem(&format!("r{i}")), command: place(1, 1) }));
+        let out = engine.step(now + 15_000, Input::Command(Command::PlaceOrder { key: idem(&format!("r{i}")), command: place(1, 1), confirm_high_value: false }));
         assert_eq!(http_calls(&out).len(), 1);
     }
-    let q3 = engine.step(now + 15_000, Input::Command(Command::PlaceOrder { key: idem("q3"), command: place(1, 1) }));
+    let q3 = engine.step(now + 15_000, Input::Command(Command::PlaceOrder { key: idem("q3"), command: place(1, 1), confirm_high_value: false }));
     assert!(http_calls(&q3).is_empty());
     let removed = engine.step(now + 15_000, Input::Command(Command::RemoveKey { id: key_id(1) }));
     assert_eq!(order_results(&removed, &idem("q3")).len(), 1);
@@ -171,7 +171,7 @@ fn rust_repro_5_late_token_reply_and_late_ws_open_are_dropped_after_park() {
     let stale = engine.step(now + 20, Input::Http { id: call1, result: answer(TOKEN_BODY) });
     assert!(stale.is_empty(), "이전 발급 호출의 늦은 응답은 버린다: {stale:?}");
     let fresh = engine.step(now + 30, Input::Http { id: call2, result: answer(TOKEN_BODY) });
-    assert!(fresh.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kiwoom }));
+    assert!(fresh.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kiwoom, token: None }));
 
     let mut engine = Engine::new(0);
     let added = engine.step(now, Input::Command(Command::AddKey { id: key_id(1), key: broker_key(1, true) }));
@@ -194,9 +194,9 @@ fn a_failed_token_refresh_before_expiry_keeps_the_live_socket_and_queued_orders_
     engine.step(start, Input::WsFrame { key: key_id(1), text: LOGIN_OK.to_owned() });
     engine.step(start, Input::WsFrame { key: key_id(1), text: REG_OK.to_owned() });
     for i in 0..5 {
-        engine.step(start, Input::Command(Command::PlaceOrder { key: idem(&format!("w{i}")), command: place(1, 1) }));
+        engine.step(start, Input::Command(Command::PlaceOrder { key: idem(&format!("w{i}")), command: place(1, 1), confirm_high_value: false }));
     }
-    engine.step(start, Input::Command(Command::PlaceOrder { key: idem("q1"), command: place(1, 1) }));
+    engine.step(start, Input::Command(Command::PlaceOrder { key: idem("q1"), command: place(1, 1), confirm_high_value: false }));
 
     let refresh_at = expires_ms - 300_000;
     let refreshing = engine.step(refresh_at, Input::Tick);
@@ -246,7 +246,7 @@ fn rust_repro_6_next_wake_is_never_in_the_past_after_tick() {
     engine.step(now, Input::WsOpened { key: key_id(1) });
     engine.step(now, Input::WsFrame { key: key_id(1), text: LOGIN_OK.to_owned() });
     engine.step(now, Input::WsFrame { key: key_id(1), text: REG_OK.to_owned() });
-    engine.step(now, Input::Command(Command::WantSymbols { symbols: vec![sym("005930")], held: Vec::new() }));
+    engine.step(now, Input::Command(Command::WantSymbols { symbols: vec![sym("005930")], held: Vec::new(), book_symbols: Vec::new() }));
     engine.step(now + 5_000, Input::Http { id: acct_call, result: answer("{}") });
     now += 10_000;
     engine.step(now, Input::Tick);
@@ -259,7 +259,7 @@ fn rust_repro_12_standard_index_name_and_invalid_symbols() {
     let now = 1_000;
     bring_live(&mut engine, now, 1);
 
-    let out = engine.step(now, Input::Command(Command::WantSymbols { symbols: vec![sym("IDX:001"), sym("005930"), sym("BOGUS"), sym("IDX:ABCD"), sym("BOGUS")], held: Vec::new() }));
+    let out = engine.step(now, Input::Command(Command::WantSymbols { symbols: vec![sym("IDX:001"), sym("005930"), sym("BOGUS"), sym("IDX:ABCD"), sym("BOGUS")], held: Vec::new(), book_symbols: Vec::new() }));
     assert!(events(&out).contains(&&EngineEvent::InvalidSymbols { symbols: vec![sym("BOGUS"), sym("IDX:ABCD")] }), "{out:?}");
     assert_eq!(engine.pool().seats_used(&key_id(1)), 2);
     assert_eq!(engine.pool().served_by(&sym("BOGUS")), None);
@@ -426,7 +426,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                         list.push(valid_pool[rng.range(valid_pool.len())].clone());
                     }
                 }
-                Input::Command(Command::WantSymbols { symbols: list, held: Vec::new() })
+                Input::Command(Command::WantSymbols { symbols: list, held: Vec::new(), book_symbols: Vec::new() })
             }
             9 => Input::Command(Command::WantVi { wanted: rng.range(2) == 0 }),
             10 => {
@@ -449,7 +449,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                     oracle.non_place_keys.insert(key.clone());
                 }
                 *oracle.expected_results.entry(key.clone()).or_default() += 1;
-                Input::Command(Command::PlaceOrder { key, command })
+                Input::Command(Command::PlaceOrder { key, command, confirm_high_value: false })
             }
             11 => {
                 let req = query_seq;
@@ -619,7 +619,7 @@ fn key_view_transitions_match_key_phase_for_disabled_blocked_and_ready() {
 
 #[test]
 fn kis_keys_hold_invariants_i1_to_i3_across_capability_toggles_rate_limits_and_reconcile() {
-    let mut engine = Engine::with_policy(0, Policy { capabilities: direct_engine::HostCapabilities { kis: true }, ..Policy::default() });
+    let mut engine = Engine::with_policy(0, Policy { capabilities: direct_engine::HostCapabilities { kis: true, toss: false }, ..Policy::default() });
     let mut now = 1_000_i64;
     let id = key_id(5);
     let acc = BrokerAccountNo::parse("50012356-01").unwrap();
@@ -639,7 +639,7 @@ fn kis_keys_hold_invariants_i1_to_i3_across_capability_toggles_rate_limits_and_r
         let k = idem(&format!("kis-inv-{n}"));
         *expected.entry(k.clone()).or_default() += 1;
         let cmd = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1, funding: contract::gateway::OrderFunding::Cash };
-        let out = engine.step(now, Input::Command(Command::PlaceOrder { key: k, command: cmd }));
+        let out = engine.step(now, Input::Command(Command::PlaceOrder { key: k, command: cmd, confirm_high_value: false }));
         for call in http_calls(&out) {
             pending_orders.push(call.id);
         }
@@ -651,7 +651,7 @@ fn kis_keys_hold_invariants_i1_to_i3_across_capability_toggles_rate_limits_and_r
     }
     assert_eq!(pending_orders.len(), broker_core::limit::KIS_SENDS_PER_WINDOW as usize);
 
-    let toggled_off = engine.step(now, Input::Command(Command::SetHostCapabilities { kis: false }));
+    let toggled_off = engine.step(now, Input::Command(Command::SetHostCapabilities { kis: false, toss: false }));
     for event in events(&toggled_off) {
         if let EngineEvent::OrderResult { key, .. } = event {
             *seen.entry(key.clone()).or_default() += 1;

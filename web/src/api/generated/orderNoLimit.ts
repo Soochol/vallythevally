@@ -1,1 +1,1 @@
-export const ORDER_NO_MAX_LENGTH = 10;
+export const ORDER_NO_MAX_LENGTH = 128;

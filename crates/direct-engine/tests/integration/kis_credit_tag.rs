@@ -144,7 +144,7 @@ impl KisRig {
 
     fn with_token(token_body: &str) -> KisRig {
         let mut rig = KisRig {
-            engine: Engine::with_policy(DAY_MS, Policy { capabilities: HostCapabilities { kis: true }, ..Policy::default() }),
+            engine: Engine::with_policy(DAY_MS, Policy { capabilities: HostCapabilities { kis: true, toss: false }, ..Policy::default() }),
             now: DAY_MS + 1_000,
             next_request: 1,
         };
@@ -167,7 +167,7 @@ impl KisRig {
     }
 
     fn order(&mut self, tag: &str, command: OrderCommand) -> Vec<Output> {
-        self.command(Command::PlaceOrder { key: idem(tag), command })
+        self.command(Command::PlaceOrder { key: idem(tag), command, confirm_high_value: false })
     }
 
     fn accept_credit_buy(&mut self, tag: &str, number: &str) {

@@ -65,6 +65,10 @@ impl KeyRing {
                         };
                         (EntryLane::Kis(kis.lane(key.paths.token.clone(), &key.credentials)), None)
                     }
+                    Broker::Toss => {
+                        tracing::warn!("토스 키는 로컬 서버 키 링에서 쓰지 않습니다");
+                        return None;
+                    }
                 };
                 Some(Entry { serial: next_serial(), id: key.id, alias: key.alias, origin: key.origin, broker: key.broker, credentials: key.credentials, paths: key.paths, lane, registered_ip, account: key.account, disabled: key.disabled })
             })

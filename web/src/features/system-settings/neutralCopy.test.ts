@@ -14,7 +14,7 @@ test("접속 대상은 증권사 이름과 주소 없이 말하고 로컬 시험
 });
 
 test("증권사는 번호로만 부르고 하나뿐이면 붙이지 않는다", () => {
-  expect(brokerOrder().map(neutralBrokerName)).toEqual(["증권사 1", "증권사 2"]);
+  expect(brokerOrder().map(neutralBrokerName)).toEqual(["증권사 1", "증권사 2", "증권사 3"]);
   expect(brokerTagAmong("kis", [{ broker: "kis" }, { broker: "kis" }])).toBeNull();
   expect(brokerTagAmong("kis", [{ broker: "kiwoom" }, { broker: "kis" }])).toBe("증권사 2");
 });

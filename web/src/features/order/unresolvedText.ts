@@ -57,4 +57,4 @@ export const UNRESOLVED_TEXTS: readonly string[] = [
 
 export const acceptedText = (orderNo: string): string => `주문됨 · ${orderNo}`;
 
-export const ORDER_NO_PATTERN = new RegExp(`^[0-9]{1,${ORDER_NO_MAX_LENGTH}}$`);
+export const ORDER_NO_PATTERN = new RegExp(`^[A-Za-z0-9_-]{1,${ORDER_NO_MAX_LENGTH}}$`);

@@ -3,6 +3,7 @@ import type { OrderDiagnostic } from "../../api/generated/contract/OrderDiagnost
 import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { AfterHoursState } from "../../api/generated/contract/AfterHoursState";
 import type { BookState } from "../../api/generated/contract/BookState";
+import type { Broker } from "../../api/generated/contract/Broker";
 import type { BrokerSessionState } from "../../api/generated/contract/BrokerSessionState";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
@@ -53,7 +54,7 @@ export interface EngineHttpHeader {
 
 export interface EngineHttpCall {
   readonly id: number;
-  readonly broker?: "kiwoom" | "kis";
+  readonly broker?: Broker;
   readonly method?: "GET" | "POST";
   readonly path: string;
   readonly apiId: string;
@@ -66,7 +67,7 @@ export interface EngineHttpCall {
 
 export type EngineOutput =
   | { readonly type: "http"; readonly value: EngineHttpCall }
-  | { readonly type: "ws_open"; readonly value: { readonly key: string; readonly broker?: "kiwoom" | "kis" } }
+  | { readonly type: "ws_open"; readonly value: { readonly key: string; readonly broker?: Broker; readonly token?: string } }
   | { readonly type: "ws_send"; readonly value: { readonly key: string; readonly text: string } }
   | { readonly type: "ws_close"; readonly value: { readonly key: string } }
   | { readonly type: "event"; readonly value: EngineEvent };
@@ -89,7 +90,7 @@ export interface EngineAccountTarget {
 
 export type EngineOrderWire =
   | { readonly type: "query_account"; readonly request: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
-  | { readonly type: "place_order"; readonly key: string; readonly command: OrderCommand }
+  | { readonly type: "place_order"; readonly key: string; readonly command: OrderCommand; readonly confirmHighValue?: boolean }
   | { readonly type: "withdraw_order"; readonly key: string }
   | { readonly type: "sync_orders"; readonly orders: readonly { readonly key: string; readonly command: OrderCommand; readonly atMs: number; readonly sendStarted: boolean }[]; readonly claimed: readonly string[]; readonly announce?: boolean };
 
@@ -126,13 +127,13 @@ export const MARKET_EVENT_TYPES: readonly string[] = ["market_query_result"];
 export type EngineCommandWire =
   | EngineOrderWire
   | EngineMarketWire
-  | { readonly type: "set_host_capabilities"; readonly kis: boolean }
+  | { readonly type: "set_host_capabilities"; readonly kis: boolean; readonly toss?: boolean }
   | { readonly type: "add_key"; readonly id: string; readonly key: { readonly broker: string; readonly label: string; readonly appKey: string; readonly appSecret: string; readonly htsId?: string; readonly accountNo?: string } }
   | { readonly type: "remove_key"; readonly id: string }
   | { readonly type: "set_key_disabled"; readonly id: string; readonly disabled: boolean }
   | { readonly type: "key_in_use_elsewhere"; readonly id: string }
   | { readonly type: "retry_key"; readonly id: string }
-  | { readonly type: "want_symbols"; readonly symbols: readonly string[]; readonly held?: readonly string[] }
+  | { readonly type: "want_symbols"; readonly symbols: readonly string[]; readonly held?: readonly string[]; readonly bookSymbols?: readonly string[] }
   | { readonly type: "reconnect" };
 
 export const FRAME_MARKET = 1;

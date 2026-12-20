@@ -173,9 +173,8 @@ export function UnresolvedOrderRow({ line, candidates, onResolve, onResolveOutsi
                       className="w-32 rounded-s border border-line bg-surface px-1.5 py-0.5 text-text"
                       data-testid="unresolved-manual-no"
                       aria-label={UNRESOLVED_ORDER_NO_LABEL}
-                      inputMode="numeric"
                       value={typed}
-                      onChange={(event) => setTyped(event.target.value.replace(/[^0-9]/g, "").slice(0, ORDER_NO_MAX_LENGTH))}
+                      onChange={(event) => setTyped(event.target.value.replace(/[^A-Za-z0-9_-]/g, "").slice(0, ORDER_NO_MAX_LENGTH))}
                     />
                   </label>
                   <button type="submit" className="mw-status-button" disabled={busy || !ORDER_NO_PATTERN.test(typed)}>{UNRESOLVED_SUBMIT}</button>

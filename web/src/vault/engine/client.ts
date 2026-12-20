@@ -2,6 +2,7 @@ import type { VaultAccountId } from "../config";
 import type { EnginePlace, EngineUnavailableReason } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
 import type { KisBridgeConfig } from "./kisBridge";
+import type { TossBridgeConfig } from "./tossBridge";
 import type { ControlToWorker, WorkerToControl } from "./portProtocol";
 
 export interface ClientControlPort {
@@ -45,7 +46,7 @@ export class EngineClient {
     private readonly sink: EngineClientSink,
   ) {}
 
-  hello(account: VaultAccountId, claimFirst = false, measure = false, place?: EnginePlace, kisBridge?: KisBridgeConfig | null): void {
+  hello(account: VaultAccountId, claimFirst = false, measure = false, place?: EnginePlace, kisBridge?: KisBridgeConfig | null, tossBridge?: TossBridgeConfig | null): void {
     if (!this.deps.openPort) return this.sink.unavailable("no_shared_worker");
     if (!this.control) {
       const port = this.deps.openPort();
@@ -66,6 +67,7 @@ export class EngineClient {
           ...(measure ? { measure } : {}),
           ...(place === "app" ? { place } : {}),
           ...(kisBridge ? { kisBridge } : {}),
+          ...(tossBridge ? { tossBridge } : {}),
           ...(tabLock ? { tabLock } : {}),
         },
         [workerPort],
@@ -83,8 +85,8 @@ export class EngineClient {
     });
   }
 
-  setBridge(bridge: KisBridgeConfig): void {
-    this.control?.postMessage({ type: "shell_bridge", bridge });
+  setBridge(bridge: KisBridgeConfig, tossBridge?: TossBridgeConfig | null): void {
+    this.control?.postMessage({ type: "shell_bridge", bridge, ...(tossBridge !== undefined ? { tossBridge } : {}) });
   }
 
   lock(): void {

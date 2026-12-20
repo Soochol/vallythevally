@@ -1,4 +1,4 @@
-import { isBrokerAccount } from "../brokerKeys";
+import { isBroker, isBrokerAccount, takesKeyField } from "../brokerKeys";
 import type { EngineKeyListing } from "../protocol";
 import type { AppOnlyAccountListing, EngineWorkerKey } from "./keys";
 import type { RunningEngine } from "./serviceTypes";
@@ -56,7 +56,7 @@ export class KeyRoster {
   isKeyAccountPending(keyId: string, open: boolean): boolean {
     if (!open) return false;
     const held = this.heldKeys.get(keyId);
-    if (!held || held.disabled || held.key.broker !== "kiwoom") return false;
+    if (!held || held.disabled || !isBroker(held.key.broker) || takesKeyField(held.key.broker, "account_no")) return false;
     if (this.accountViews.get(keyId)?.type === "key_account") return false;
     if (this.elsewhere.has(keyId)) return false;
     const keyView = this.keyViews.get(keyId);

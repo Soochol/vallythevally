@@ -14,6 +14,7 @@ const BROKER_SPECS = [
   "**/crossed-chips.spec.ts",
   "**/design-gallery-screens.spec.ts",
   "**/desktop-kis.spec.ts",
+  "**/desktop-toss.spec.ts",
   "**/direct-*.spec.ts",
   "**/expected-history-restore.spec.ts",
   "**/inline-symbol-input.spec.ts",

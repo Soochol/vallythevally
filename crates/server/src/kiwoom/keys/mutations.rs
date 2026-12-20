@@ -60,6 +60,7 @@ impl KeyRing {
         let kis = match broker {
             Broker::Kiwoom => None,
             Broker::Kis => Some(self.kis.as_ref().ok_or(KeyError::NoStore)?),
+            Broker::Toss => return Err(KeyError::UnsupportedBroker),
         };
         let _mutate = self.lock_mutation();
         let (id, proposed, kiwoom_plan) = {
@@ -202,6 +203,7 @@ impl KeyRing {
             let kis = match broker {
                 Broker::Kiwoom => None,
                 Broker::Kis => Some(self.kis.as_ref().ok_or(KeyError::NoStore)?),
+                Broker::Toss => return Err(KeyError::UnsupportedBroker),
             };
             let mut proposed = inner.file_list();
             if let Some(key) = proposed.keys.iter_mut().find(|key| key.id == *id) {

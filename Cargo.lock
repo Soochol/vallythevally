@@ -1027,6 +1027,7 @@ dependencies = [
  "kiwoom-core",
  "serde",
  "serde_json",
+ "toss-core",
 ]
 
 [[package]]
@@ -3864,6 +3865,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
 dependencies = [
  "winnow",
+]
+
+[[package]]
+name = "toss-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "broker-core",
+ "contract",
+ "domain",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]

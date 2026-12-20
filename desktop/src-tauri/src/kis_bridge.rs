@@ -29,14 +29,19 @@ pub const REAL_REST_BASE: &str = "https://openapi.koreainvestment.com:9443";
 pub const MOCK_REST_BASE: &str = "https://openapivts.koreainvestment.com:29443";
 pub const REAL_WS_URL: &str = "ws://ops.koreainvestment.com:21000";
 pub const MOCK_WS_URL: &str = "ws://ops.koreainvestment.com:31000";
+pub const TOSS_REST_BASE: &str = "https://openapi.tossinvest.com";
+pub const TOSS_WS_URL: &str = "wss://openapi-ws.tossinvest.com/ws/v1";
 pub const DEFAULT_VAULT_ORIGIN: &str = "https://vault.tikk.trading";
 pub const TICKET_HEADER: &str = "x-tikk-bridge-ticket";
 pub const WS_PROTOCOL_PREFIX: &str = "tikk-bridge.";
+pub const WS_BEARER_PREFIX: &str = "tikk-bearer.";
 
 const REAL_REST_OVERRIDE: &str = "TIKK_DESKTOP_KIS_REAL_REST_URL";
 const MOCK_REST_OVERRIDE: &str = "TIKK_DESKTOP_KIS_MOCK_REST_URL";
 const REAL_WS_OVERRIDE: &str = "TIKK_DESKTOP_KIS_REAL_WS_URL";
 const MOCK_WS_OVERRIDE: &str = "TIKK_DESKTOP_KIS_MOCK_WS_URL";
+const TOSS_REST_OVERRIDE: &str = "TIKK_DESKTOP_TOSS_REST_URL";
+const TOSS_WS_OVERRIDE: &str = "TIKK_DESKTOP_TOSS_WS_URL";
 
 const TICKET_BYTES: usize = 32;
 const MAX_REQUEST_BODY_BYTES: usize = 2 * 1024 * 1024;
@@ -46,6 +51,12 @@ const UPSTREAM_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(50);
 
 type LogSink = Arc<dyn Fn(&str) + Send + Sync>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrokerPolicy {
+    Kis,
+    Toss,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KisEnv {
@@ -63,9 +74,25 @@ impl KisEnv {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeTarget {
+    Kis(KisEnv),
+    Toss,
+}
+
+impl BridgeTarget {
+    pub fn broker(self) -> BrokerPolicy {
+        match self {
+            Self::Kis(_) => BrokerPolicy::Kis,
+            Self::Toss => BrokerPolicy::Toss,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestPrefix {
     Oauth2,
     Uapi,
+    ApiV1,
 }
 
 impl RestPrefix {
@@ -73,14 +100,15 @@ impl RestPrefix {
         match self {
             Self::Oauth2 => "/oauth2/",
             Self::Uapi => "/uapi/",
+            Self::ApiV1 => "/api/v1/",
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BridgeRoute {
-    Rest { env: KisEnv, prefix: RestPrefix, upstream_path: String },
-    Ws { env: KisEnv },
+    Rest { target: BridgeTarget, prefix: RestPrefix, upstream_path: String },
+    Ws { target: BridgeTarget },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +117,8 @@ pub struct BridgeTargets {
     pub mock_rest: String,
     pub real_ws: String,
     pub mock_ws: String,
+    pub toss_rest: String,
+    pub toss_ws: String,
 }
 
 impl BridgeTargets {
@@ -98,6 +128,8 @@ impl BridgeTargets {
             mock_rest: MOCK_REST_BASE.to_string(),
             real_ws: REAL_WS_URL.to_string(),
             mock_ws: MOCK_WS_URL.to_string(),
+            toss_rest: TOSS_REST_BASE.to_string(),
+            toss_ws: TOSS_WS_URL.to_string(),
         }
     }
 
@@ -107,6 +139,8 @@ impl BridgeTargets {
             std::env::var(MOCK_REST_OVERRIDE).ok().as_deref(),
             std::env::var(REAL_WS_OVERRIDE).ok().as_deref(),
             std::env::var(MOCK_WS_OVERRIDE).ok().as_deref(),
+            std::env::var(TOSS_REST_OVERRIDE).ok().as_deref(),
+            std::env::var(TOSS_WS_OVERRIDE).ok().as_deref(),
             cfg!(debug_assertions),
         )
     }
@@ -116,6 +150,8 @@ impl BridgeTargets {
         mock_rest: Option<&str>,
         real_ws: Option<&str>,
         mock_ws: Option<&str>,
+        toss_rest: Option<&str>,
+        toss_ws: Option<&str>,
         allow_override: bool,
     ) -> Self {
         let defaults = Self::production();
@@ -127,20 +163,24 @@ impl BridgeTargets {
             mock_rest: pick_override(mock_rest, &["http", "https"]).unwrap_or(defaults.mock_rest),
             real_ws: pick_override(real_ws, &["ws", "wss"]).unwrap_or(defaults.real_ws),
             mock_ws: pick_override(mock_ws, &["ws", "wss"]).unwrap_or(defaults.mock_ws),
+            toss_rest: pick_override(toss_rest, &["http", "https"]).unwrap_or(defaults.toss_rest),
+            toss_ws: pick_override(toss_ws, &["ws", "wss"]).unwrap_or(defaults.toss_ws),
         }
     }
 
-    fn rest_base(&self, env: KisEnv) -> &str {
-        match env {
-            KisEnv::Real => &self.real_rest,
-            KisEnv::Mock => &self.mock_rest,
+    fn rest_base(&self, target: BridgeTarget) -> &str {
+        match target {
+            BridgeTarget::Kis(KisEnv::Real) => &self.real_rest,
+            BridgeTarget::Kis(KisEnv::Mock) => &self.mock_rest,
+            BridgeTarget::Toss => &self.toss_rest,
         }
     }
 
-    fn ws_url(&self, env: KisEnv) -> &str {
-        match env {
-            KisEnv::Real => &self.real_ws,
-            KisEnv::Mock => &self.mock_ws,
+    fn ws_url(&self, target: BridgeTarget) -> &str {
+        match target {
+            BridgeTarget::Kis(KisEnv::Real) => &self.real_ws,
+            BridgeTarget::Kis(KisEnv::Mock) => &self.mock_ws,
+            BridgeTarget::Toss => &self.toss_ws,
         }
     }
 }
@@ -161,12 +201,18 @@ fn generate_ticket() -> Result<String, String> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
-pub fn format_rest_log(env: KisEnv, prefix: RestPrefix, status: u16, elapsed_ms: u128) -> String {
-    format!("[kis-bridge] rest {} {} status={} {}ms", env.as_str(), prefix.as_str(), status, elapsed_ms)
+pub fn format_rest_log(target: BridgeTarget, prefix: RestPrefix, status: u16, elapsed_ms: u128) -> String {
+    match target {
+        BridgeTarget::Kis(env) => format!("[kis-bridge] rest {} {} status={} {}ms", env.as_str(), prefix.as_str(), status, elapsed_ms),
+        BridgeTarget::Toss => format!("[toss-bridge] rest {} status={} {}ms", prefix.as_str(), status, elapsed_ms),
+    }
 }
 
-pub fn format_ws_log(env: KisEnv, event: &str, elapsed_ms: u128) -> String {
-    format!("[kis-bridge] ws {} {} {}ms", env.as_str(), event, elapsed_ms)
+pub fn format_ws_log(target: BridgeTarget, event: &str, elapsed_ms: u128) -> String {
+    match target {
+        BridgeTarget::Kis(env) => format!("[kis-bridge] ws {} {} {}ms", env.as_str(), event, elapsed_ms),
+        BridgeTarget::Toss => format!("[toss-bridge] ws {} {}ms", event, elapsed_ms),
+    }
 }
 
 #[derive(Clone)]
@@ -191,6 +237,8 @@ pub struct ShellInfo {
     pub version: String,
     pub kis_bridge_port: Option<u16>,
     pub kis_bridge_ticket: Option<String>,
+    pub toss_bridge_port: Option<u16>,
+    pub toss_bridge_ticket: Option<String>,
 }
 
 pub fn shell_info_from(version: String, bridge: Option<&KisBridgeHandle>) -> ShellInfo {
@@ -199,11 +247,15 @@ pub fn shell_info_from(version: String, bridge: Option<&KisBridgeHandle>) -> She
             version,
             kis_bridge_port: Some(bridge.port()),
             kis_bridge_ticket: Some(bridge.ticket().to_string()),
+            toss_bridge_port: Some(bridge.port()),
+            toss_bridge_ticket: Some(bridge.ticket().to_string()),
         },
         None => ShellInfo {
             version,
             kis_bridge_port: None,
             kis_bridge_ticket: None,
+            toss_bridge_port: None,
+            toss_bridge_ticket: None,
         },
     }
 }
@@ -300,11 +352,11 @@ async fn handle_http(req: Request<Incoming>, state: Arc<BridgeState>) -> Result<
     }
     let route = match parse_route(req.uri().path()) {
         Ok(route) => route,
-        Err(status) => return Ok(plain_response(status, "허용되지 않은 경로입니다", Some(&state.allowed_origin))),
+        Err(status) => return Ok(plain_response(status, "허용되지 않은 경로입니다", Some((BrokerPolicy::Kis, &state.allowed_origin)))),
     };
     match route {
-        BridgeRoute::Ws { env } => Ok(handle_ws_upgrade(req, env, state).await),
-        BridgeRoute::Rest { env, prefix, upstream_path } => Ok(handle_rest(req, env, prefix, upstream_path, state).await),
+        BridgeRoute::Ws { target } => Ok(handle_ws_upgrade(req, target, state).await),
+        BridgeRoute::Rest { target, prefix, upstream_path } => Ok(handle_rest(req, target, prefix, upstream_path, state).await),
     }
 }
 

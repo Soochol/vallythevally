@@ -1,5 +1,5 @@
 import type { Broker } from "../api/generated/contract/Broker";
-import { BROKER_GUIDE } from "./brokerGuides";
+import { BROKER_NAMES } from "./brokerNames";
 
 export type KeyShapeSeverity = "warning" | "error";
 
@@ -92,7 +92,7 @@ export function checkKeyPairShape(appKey: string, appSecret: string): KeyPairSha
 }
 
 export function defaultVaultKeyLabel(existingLabels: readonly string[], broker: Broker = "kiwoom"): string {
-  const prefix = BROKER_GUIDE[broker].keyLabelPrefix;
+  const prefix = BROKER_NAMES[broker].keyLabelPrefix;
   const used = new Set(existingLabels.map((label) => label.trim()));
   let index = 1;
   while (used.has(`${prefix} ${index}`)) index += 1;

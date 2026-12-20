@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { Broker } from "../../src/api/generated/contract/Broker";
 import type { OrderAuditOrigin } from "../../src/api/generated/contract/OrderAuditOrigin";
 import type { OrderCommand } from "../../src/api/generated/contract/OrderCommand";
 import type { LayoutWindow } from "../../src/api/generated/LayoutWindow";
@@ -267,7 +268,7 @@ export async function routeHubTickets(context: BrowserContext, hub: FakeFeedHub)
 }
 
 export interface VaultSeedKey {
-  readonly broker?: "kiwoom" | "kis";
+  readonly broker?: Broker;
   readonly label: string;
   readonly appKey: string;
   readonly appSecret: string;

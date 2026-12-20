@@ -945,6 +945,128 @@ describe("QuoteBook", () => {
       releaseHeat();
     });
   });
+
+  describe("기준가 없는 실시간 틱 병합", () => {
+    test("REST 기준가가 먼저 있으면 withoutPreviousClose 틱이 가격을 갱신하고 등락·등락률·거래량·거래대금을 유지·재계산한다", async () => {
+      const { book, fetches, emit } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      fetches[0]!.resolve([
+        {
+          symbol: "005930",
+          price: 70_000,
+          change: 1_000,
+          changeRate: (1_000 / 69_000) * 100,
+          volume: 1_000_000,
+          tradedMillionWon: 70_000,
+          t: 1_000,
+          source: "polled",
+          venue: "combined",
+        },
+      ]);
+      await settle();
+
+      emit({
+        type: "quotes",
+        venue: "combined",
+        quotes: [{ symbol: "005930", price: 72_500, change: 0, changeRate: 0, volume: 0, t: 1_005, source: "realtime", venue: "combined" }],
+        withoutPreviousClose: ["005930"],
+      });
+
+      expect(book.get("005930").quote).toEqual({
+        symbol: "005930",
+        price: 72_500,
+        change: 3_500,
+        changeRate: (3_500 / 69_000) * 100,
+        volume: 1_000_000,
+        tradedMillionWon: 70_000,
+        t: 1_005,
+        source: "realtime",
+        venue: "combined",
+      });
+
+      emit({
+        type: "quotes",
+        venue: "combined",
+        quotes: [{ symbol: "005930", price: 71_000, change: 0, changeRate: 0, volume: 0, t: 1_010, source: "realtime", venue: "combined" }],
+        withoutPreviousClose: ["005930"],
+      });
+
+      expect(book.get("005930").quote).toEqual({
+        symbol: "005930",
+        price: 71_000,
+        change: 2_000,
+        changeRate: (2_000 / 69_000) * 100,
+        volume: 1_000_000,
+        tradedMillionWon: 70_000,
+        t: 1_010,
+        source: "realtime",
+        venue: "combined",
+      });
+    });
+
+    test("withoutPreviousClose 틱이 REST보다 먼저 와도 뒤늦은 REST 기준가로 등락·등락률·거래량을 백필한다", async () => {
+      const { book, fetches, emit } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      emit({
+        type: "quotes",
+        venue: "combined",
+        quotes: [{ symbol: "005930", price: 72_500, change: 0, changeRate: 0, volume: 0, t: 1_005, source: "realtime", venue: "combined" }],
+        withoutPreviousClose: ["005930"],
+      });
+      emit({
+        type: "quotes",
+        venue: "combined",
+        quotes: [{ symbol: "005930", price: 73_000, change: 0, changeRate: 0, volume: 0, t: 1_006, source: "realtime", venue: "combined" }],
+        withoutPreviousClose: ["005930"],
+      });
+      expect(book.get("005930").quote).toMatchObject({ price: 73_000, change: 0, changeRate: 0, volume: 0 });
+
+      fetches[0]!.resolve([
+        {
+          symbol: "005930",
+          price: 70_000,
+          change: 1_000,
+          changeRate: (1_000 / 69_000) * 100,
+          volume: 1_000_000,
+          tradedMillionWon: 70_000,
+          t: 1_000,
+          source: "polled",
+          venue: "combined",
+        },
+      ]);
+      await settle();
+
+      expect(book.get("005930").quote).toEqual({
+        symbol: "005930",
+        price: 73_000,
+        change: 4_000,
+        changeRate: (4_000 / 69_000) * 100,
+        volume: 1_000_000,
+        tradedMillionWon: 70_000,
+        t: 1_006,
+        source: "realtime",
+        venue: "combined",
+      });
+
+      emit({
+        type: "quotes",
+        venue: "combined",
+        quotes: [{ symbol: "005930", price: 73_500, change: 0, changeRate: 0, volume: 0, t: 1_007, source: "realtime", venue: "combined" }],
+        withoutPreviousClose: ["005930"],
+      });
+      expect(book.get("005930").quote).toMatchObject({
+        price: 73_500,
+        change: 4_500,
+        changeRate: (4_500 / 69_000) * 100,
+        volume: 1_000_000,
+        tradedMillionWon: 70_000,
+      });
+    });
+  });
 });
 
 describe("liveQuoteOf", () => {

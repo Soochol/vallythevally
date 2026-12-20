@@ -23,6 +23,7 @@ fn target(broker: Broker) -> BrokerAccountRef {
     let account = match broker {
         Broker::Kiwoom => "50000001",
         Broker::Kis => "50123456-01",
+        Broker::Toss => "12345678901",
     };
     BrokerAccountRef { broker, broker_account: BrokerAccountNo::parse(account).unwrap() }
 }
@@ -121,7 +122,7 @@ impl Rig {
 
     fn kis_without_a_notice_socket() -> Rig {
         let mut rig = Rig { engine: Engine::new(0), now: 1_000, http_calls: Vec::new() };
-        rig.command(Command::SetHostCapabilities { kis: true });
+        rig.command(Command::SetHostCapabilities { kis: true, toss: false });
         let issued = rig.command(Command::AddKey { id: key_id(), key: BrokerKey { broker: Broker::Kis, label: "키".to_owned(), app_key: SecretText::new("APPKEY-2".to_owned()), app_secret: SecretText::new("APPSECRET-2".to_owned()), hts_id: None, account_no: Some(target(Broker::Kis).broker_account) } });
         rig.reply(calls(&issued)[0].id, answer(KIS_TOKEN));
         rig.http_calls.clear();
@@ -155,7 +156,7 @@ impl Rig {
     }
 
     fn order(&mut self, tag: &str, command: OrderCommand) -> Vec<Output> {
-        self.command(Command::PlaceOrder { key: idem(tag), command })
+        self.command(Command::PlaceOrder { key: idem(tag), command, confirm_high_value: false })
     }
 
     fn lookup(&mut self, tag: &str, command: OrderCommand) -> u64 {

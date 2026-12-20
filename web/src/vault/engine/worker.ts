@@ -86,11 +86,13 @@ const service = new EngineService({
   startEngine: async (bytes, endpoints, onEvent, onMarket, hooks): Promise<RunningEngine> => {
     await init({ module_or_path: bytes });
     const kisBridge = hooks.kisBridge ?? null;
+    const tossBridge = hooks.tossBridge ?? null;
     const host = new EngineHost(
       {
-        engine: EngineHandle.withCapabilities(Date.now(), ENGINE_RETRY_MS, kisBridge !== null),
+        engine: EngineHandle.withCapabilities(Date.now(), ENGINE_RETRY_MS, kisBridge !== null, tossBridge !== null),
         endpoints,
         kisBridge,
+        tossBridge,
         fetch: (url, request) => fetch(url, { ...request, credentials: "omit", referrerPolicy: "no-referrer" }),
         openSocket: (url, protocols) => (protocols && protocols.length > 0 ? new WebSocket(url, [...protocols]) : new WebSocket(url)),
         now: () => Date.now(),

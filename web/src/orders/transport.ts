@@ -12,7 +12,7 @@ import { isBrokerAppOnlyHere } from "../shell";
 import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";
 import type { DeskEvent, EngineAccountQuery, EngineAccountTarget } from "../vault/engine/types";
 import { OrderUnanswered } from "./unanswered";
-import type { OrderCaller } from "./orders";
+import type { OrderCaller, OrderCallOptions } from "./orders";
 
 export const QUERY_WAIT_MS = 15_000;
 export const HISTORY_WAIT_MS = 60_000;
@@ -61,9 +61,19 @@ export class EngineTransport {
     return this.send("query", { type: "query", target, query }, query.type === "fills_range" || query.type === "order_events" ? HISTORY_WAIT_MS : QUERY_WAIT_MS, false);
   }
 
-  order(order: SignedOrder): Promise<EngineAnswer> {
+  order(order: SignedOrder, confirmHighValue = false): Promise<EngineAnswer> {
     const tClick = this.channel.isMeasuring ? performance.timeOrigin + performance.now() : undefined;
-    return this.send("order", tClick === undefined ? { type: "order", order } : { type: "order", order, tClick }, ORDER_WAIT_MS, true);
+    return this.send(
+      "order",
+      {
+        type: "order",
+        order,
+        ...(tClick === undefined ? {} : { tClick }),
+        ...(confirmHighValue ? { confirmHighValue: true } : {}),
+      },
+      ORDER_WAIT_MS,
+      true,
+    );
   }
 
   heard(version: number): void {
@@ -191,7 +201,7 @@ export class EngineCaller implements OrderCaller {
     return answer.outcome;
   }
 
-  async call(call: GatewayCall): Promise<GatewayOutcome> {
+  async call(call: GatewayCall, options?: OrderCallOptions): Promise<GatewayOutcome> {
     switch (call.type) {
       case "balance":
       case "holdings":
@@ -204,7 +214,7 @@ export class EngineCaller implements OrderCaller {
       case "credit_buying_power":
         return this.runQuery(call.target, { type: "credit_buying_power", symbol: call.symbol, price: call.price });
       case "order": {
-        const answer = await this.transport.order(call.order);
+        const answer = await this.transport.order(call.order, options?.confirmHighValue === true);
         if (answer.text !== undefined) this.notes.set(call.order.idempotencyKey, answer.text);
         return answer.outcome;
       }
@@ -264,7 +274,7 @@ export interface DirectCallerDeps {
 export class DirectCaller implements OrderCaller {
   constructor(private readonly deps: DirectCallerDeps) {}
 
-  async call(call: GatewayCall): Promise<GatewayOutcome> {
+  async call(call: GatewayCall, options?: OrderCallOptions): Promise<GatewayOutcome> {
     const engine = this.deps.engine();
     const ready = engine !== null && (this.deps.engineReady ? this.deps.engineReady() : true);
     switch (call.type) {
@@ -281,7 +291,7 @@ export class DirectCaller implements OrderCaller {
         if (target === null || isBrokerAppOnlyHere(target.broker)) return unsupported();
         if (!ready) return failure("not_connected");
         if (!engine.knows(target) && this.isAppOnlyFallback(target)) return unsupported();
-        return engine.call(call);
+        return engine.call(call, options);
       }
     }
   }

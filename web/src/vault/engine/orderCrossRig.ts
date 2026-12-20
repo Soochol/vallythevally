@@ -652,6 +652,7 @@ export class CrossRun {
             }
             host.command(command);
           },
+          setBridges: (kis, toss) => host.setBridges(kis, toss),
           dispose: () => host.dispose(),
         });
       },

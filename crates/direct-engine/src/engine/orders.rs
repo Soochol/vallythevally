@@ -3,7 +3,7 @@ use broker_core::capability::reject_unsupported;
 use broker_core::ledger::{OrderState, Unresolved};
 use broker_core::limit::{KIS_WINDOW, Priority};
 use broker_core::reconcile::should_hold_unknown;
-use broker_core::seats::KeyId;
+use broker_core::seats::{BlockReason, KeyId};
 use contract::Broker;
 use contract::SymbolCode;
 use contract::gateway::{AccountUpdate, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderFunding, OrderNo, OrderPrice, OrderSide};
@@ -20,23 +20,43 @@ use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
 use kiwoom_core::error::{Category, judge};
 use kiwoom_core::order::{credit_buy_request, place_request};
+use toss_core::account::parse_buying_power as toss_parse_buying_power;
+use toss_core::error::{TossErrorCategory, classify_http_error as toss_classify_http_error};
+use toss_core::order::{cancel_request_body as toss_cancel_request_body, client_order_id_for as toss_client_order_id_for, modify_request_body as toss_modify_request_body, parse_order_ack as toss_parse_order_ack, place_request_body as toss_place_request_body};
+use toss_core::wire::{TOSS_ORDERS_PATH, cancel_order_path as toss_cancel_order_path, modify_order_path as toss_modify_order_path, rest_headers as toss_rest_headers};
 
 use crate::call::{FailStage, HttpCall, HttpHeader, HttpResult, Output};
 use crate::event::EngineEvent;
 
 use super::credit_sell::{BrokerRejection, CreditSellMode, CreditSellSpec};
 use super::key::{BuyingPowerState, Entry};
-use super::lifecycle::Rejection;
+use super::lifecycle::{Rejection, TOSS_WINDOW};
 use super::origin::Change;
-use super::reads::{KisReadKind, Purpose, Read, pages};
+use super::reads::{KisReadKind, Purpose, Read, TossReadKind, pages};
 use super::view::{as_duplicate, failed, unknown_outcome};
 use super::{Engine, MAX_UNSENT_MEMORY, ORDER_RATE_LIMIT_RESENDS, Pending};
 
 pub(super) const CREDIT_INELIGIBLE_TEXT: &str = "이 종목은 신용으로 살 수 없습니다";
+pub(super) const TOSS_PLACE_API_ID: &str = "toss_place_order";
+const TOSS_MODIFY_API_ID: &str = "toss_modify_order";
+const TOSS_CANCEL_API_ID: &str = "toss_cancel_order";
+const TOSS_OPPOSITE_PENDING_FALLBACK: &str = "반대 방향 미체결 주문이 있습니다";
+
+pub(super) fn toss_get_headers(token: &str, account_seq: Option<i64>) -> Vec<HttpHeader> {
+    let seq_text = account_seq.map(|seq| seq.to_string());
+    toss_rest_headers(token, seq_text.as_deref()).into_iter().map(|(name, value)| HttpHeader::new(name, value)).collect()
+}
+
+pub(super) fn toss_json_headers(token: &str, account_seq: Option<i64>) -> Vec<HttpHeader> {
+    let mut headers = toss_get_headers(token, account_seq);
+    headers.push(HttpHeader::new("Content-Type", "application/json"));
+    headers
+}
 
 pub(super) enum OutboundApi {
     Kiwoom(TradingApiId),
     Kis(KisTradingApiId),
+    Toss { path: String, api_id: &'static str },
 }
 
 impl OutboundApi {
@@ -44,6 +64,7 @@ impl OutboundApi {
         match self {
             OutboundApi::Kiwoom(api) => api.as_str(),
             OutboundApi::Kis(_) => KIS_WINDOW,
+            OutboundApi::Toss { .. } => TOSS_WINDOW,
         }
     }
 }
@@ -83,6 +104,7 @@ pub(super) struct CashLimitCheckRequest {
 
 enum Plan {
     Direct(OutboundApi, String),
+    DirectChange { api: OutboundApi, body: String, original: OrderNo },
     CashLimitCheck(CashLimitCheckSpec),
     CreditSell(CreditSellSpec),
     Lookup,
@@ -146,7 +168,7 @@ fn check_cached_buying_power(entry: &Entry, command: &OrderCommand, in_flight: u
 }
 
 impl Engine {
-    pub(super) fn place_order(&mut self, now_ms: i64, key: IdempotencyKey, command: OrderCommand, out: &mut Vec<Output>) {
+    pub(super) fn place_order(&mut self, now_ms: i64, key: IdempotencyKey, command: OrderCommand, confirm_high_value: bool, out: &mut Vec<Output>) {
         let refuse = |out: &mut Vec<Output>, code| out.push(Output::Event(EngineEvent::OrderResult { key: key.clone(), outcome: failed(code) }));
         let target = command.target().clone();
         if !self.states.supports(target.broker) {
@@ -156,7 +178,7 @@ impl Engine {
             return self.refuse_unsent(&key, failed(code), out);
         }
         let kis_parts = match target.broker {
-            Broker::Kiwoom => None,
+            Broker::Kiwoom | Broker::Toss => None,
             Broker::Kis => match kis_account_parts(&target.broker_account) {
                 Ok(parts) => Some(parts),
                 Err(_) => return self.refuse_unsent(&key, failed(GatewayErrorCode::UnknownBrokerAccount), out),
@@ -228,6 +250,7 @@ impl Engine {
                         };
                         Plan::Direct(OutboundApi::Kis(api), body.to_string())
                     }
+                    Broker::Toss => return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out),
                 },
                 (OrderFunding::Cash | OrderFunding::CashMargin, _) => {
                     let (api, body) = match target.broker {
@@ -240,6 +263,13 @@ impl Engine {
                                 return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out);
                             };
                             (OutboundApi::Kis(api), body.to_string())
+                        }
+                        Broker::Toss => {
+                            let client_order_id = toss_client_order_id_for(&key);
+                            let Some(body) = toss_place_request_body(symbol, *side, *price, *quantity, &client_order_id, confirm_high_value) else {
+                                return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out);
+                            };
+                            (OutboundApi::Toss { path: TOSS_ORDERS_PATH.to_owned(), api_id: TOSS_PLACE_API_ID }, body)
                         }
                     };
                     match refresh_cash_limit {
@@ -255,12 +285,32 @@ impl Engine {
                     }
                 }
             },
+            OrderCommand::Amend { original_order_no, price, quantity, .. } if target.broker == Broker::Toss => {
+                let Some(body) = toss_modify_request_body(*price, *quantity, confirm_high_value) else {
+                    return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out);
+                };
+                Plan::DirectChange {
+                    api: OutboundApi::Toss { path: toss_modify_order_path(original_order_no.as_str()), api_id: TOSS_MODIFY_API_ID },
+                    body,
+                    original: original_order_no.clone(),
+                }
+            }
+            OrderCommand::Cancel { original_order_no, quantity: None, .. } if target.broker == Broker::Toss => Plan::DirectChange {
+                api: OutboundApi::Toss { path: toss_cancel_order_path(original_order_no.as_str()), api_id: TOSS_CANCEL_API_ID },
+                body: toss_cancel_request_body().to_owned(),
+                original: original_order_no.clone(),
+            },
+            OrderCommand::Cancel { quantity: Some(_), .. } if target.broker == Broker::Toss => {
+                return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out);
+            }
             OrderCommand::Amend { .. } | OrderCommand::Cancel { .. } => Plan::Lookup,
         };
         self.unsent.retain(|held| *held != key);
         self.book.begin(key.clone(), command.clone(), ());
+        self.confirm_high_values.insert(key.clone(), confirm_high_value);
         match plan {
             Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true, revoked: false, original: None, credit_sell: None }, out),
+            Plan::DirectChange { api, body, original } => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: false, revoked: false, original: Some(original), credit_sell: None }, out),
             Plan::CashLimitCheck(spec) => self.start_cash_limit_check(now_ms, owner, key, spec, out),
             Plan::CreditSell(spec) => self.start_credit_sell(now_ms, owner, key, spec, out),
             Plan::Lookup => self.change_order(now_ms, owner, Change { idempotency: key, command }, out),
@@ -302,6 +352,13 @@ impl Engine {
                 }
                 Err(_) => return self.unsent(idempotency, GatewayErrorCode::UnknownBrokerAccount, out),
             },
+            Broker::Toss => {
+                let Some(account_seq) = self.keys.get(&owner).and_then(|entry| entry.toss_account_seq) else {
+                    return self.unsent(idempotency, GatewayErrorCode::NotConnected, out);
+                };
+                let kind = TossReadKind::BuyingPower;
+                Read::toss(owner, Some(account_seq), kind, Purpose::CashLimitCheck(CashLimitCheckRequest { idempotency, spec }))
+            }
         };
         self.send_read(now_ms, read, out);
     }
@@ -311,6 +368,7 @@ impl Engine {
         let power = match spec.target.broker {
             Broker::Kiwoom => pages::<KiwoomBuyingPage>(bodies).and_then(|pages| pages.first().and_then(|page| kiwoom_buying_power(page).ok())),
             Broker::Kis => pages::<KisBuyingPage>(bodies).and_then(|pages| pages.first().and_then(|page| kis_buying_power(page).ok())),
+            Broker::Toss => bodies.first().and_then(|body| toss_parse_buying_power(body, spec.price).ok()),
         };
         let Some(power) = power else {
             return self.unsent(idempotency, GatewayErrorCode::Unknown, out);
@@ -381,7 +439,7 @@ impl Engine {
         }
         let call_id = self.fresh_id();
         let order_key = sent.place.then(|| sent.idempotency.clone());
-        let call = match sent.api {
+        let call = match &sent.api {
             OutboundApi::Kiwoom(api) => HttpCall::kiwoom(call_id, api.path().to_owned(), api.as_str().to_owned(), Some(token), SecretText::new(sent.body.clone()), None, order_key),
             OutboundApi::Kis(api) => {
                 let headers = rest_headers(app_key.expose(), app_secret.expose(), token.expose(), api.tr_id(), false)
@@ -389,6 +447,13 @@ impl Engine {
                     .map(|(name, value)| HttpHeader::new(name, value))
                     .collect();
                 HttpCall::kis_post(call_id, api.path().to_owned(), api.tr_id().to_owned(), Some(token), headers, SecretText::new(sent.body.clone()), order_key)
+            }
+            OutboundApi::Toss { path, api_id } => {
+                let Some(account_seq) = self.keys.get(&sent.key).and_then(|entry| entry.toss_account_seq) else {
+                    return self.drop_queued_order(sent, GatewayErrorCode::NotConnected, out);
+                };
+                let headers = toss_json_headers(token.expose(), Some(account_seq));
+                HttpCall::toss_post(call_id, path.clone(), (*api_id).to_owned(), Some(token), headers, SecretText::new(sent.body.clone()), order_key)
             }
         };
         out.push(Output::Http(call));
@@ -467,6 +532,61 @@ impl Engine {
                     },
                 },
             },
+            OutboundApi::Toss { .. } => {
+                if (200..300).contains(&status) {
+                    match toss_parse_order_ack(&body) {
+                        Ok(order_no) => self.on_order_accepted(now_ms, sent, order_no, out),
+                        Err(_) => self.credit_sell_unknown(now_ms, sent, unreadable, out),
+                    }
+                } else {
+                    let err = toss_classify_http_error(status, &body);
+                    match err.category {
+                        TossErrorCategory::RateLimited if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
+                            if let Some(entry) = self.keys.get_mut(&sent.key) {
+                                entry.windows.rate_limited(TOSS_WINDOW, now_ms);
+                            }
+                            sent.resends += 1;
+                            if let Some(retry_after_ms) = err.retry_after_ms.filter(|&ms| ms > 0) {
+                                self.queued.push((now_ms + retry_after_ms, sent));
+                            } else {
+                                self.send_order(now_ms, sent, out);
+                            }
+                        }
+                        TossErrorCategory::RateLimited => self.settle(&sent.idempotency, failed(GatewayErrorCode::RateLimited), out),
+                        TossErrorCategory::AuthRevoked => {
+                            if !sent.revoked {
+                                self.block(now_ms, sent.key, BlockReason::TokenLost, out);
+                            }
+                            self.settle(&sent.idempotency, failed(GatewayErrorCode::AuthBlocked), out);
+                        }
+                        TossErrorCategory::TokenExpired => {
+                            if !sent.revoked {
+                                self.reissue_expired_token(now_ms, sent.key, out);
+                            }
+                            self.settle(&sent.idempotency, failed(GatewayErrorCode::TokenInvalid), out);
+                        }
+                        TossErrorCategory::AuthRejected | TossErrorCategory::IpBlocked => {
+                            if !sent.revoked {
+                                self.block(now_ms, sent.key, BlockReason::TokenRejected, out);
+                            }
+                            self.settle(&sent.idempotency, failed(GatewayErrorCode::AuthBlocked), out);
+                        }
+                        TossErrorCategory::RequestInProgress | TossErrorCategory::Transient => {
+                            self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::Transient), out);
+                        }
+                        TossErrorCategory::Unknown => {
+                            self.credit_sell_unknown(now_ms, sent, faulted(OrderBrokerFault::Unclassified), out);
+                        }
+                        TossErrorCategory::OppositePendingOrder => {
+                            let reason = err.refusal_text().unwrap_or(TOSS_OPPOSITE_PENDING_FALLBACK).to_owned();
+                            self.settle_rejected(&sent.idempotency, GatewayErrorCode::BusinessRejected, Some(reason), out);
+                        }
+                        TossErrorCategory::BusinessRejected => {
+                            self.settle_rejected(&sent.idempotency, GatewayErrorCode::BusinessRejected, err.refusal_text().map(str::to_owned), out);
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -529,11 +649,15 @@ impl Engine {
     }
 
     pub(super) fn settle(&mut self, key: &IdempotencyKey, outcome: GatewayOutcome, out: &mut Vec<Output>) {
+        if !matches!(outcome, GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::Unknown, .. } }) {
+            self.confirm_high_values.remove(key);
+        }
         self.book.finish(key, outcome.clone());
         self.announce(key, outcome, out);
     }
 
     pub(super) fn unsent(&mut self, key: IdempotencyKey, code: GatewayErrorCode, out: &mut Vec<Output>) {
+        self.confirm_high_values.remove(&key);
         self.book.forget(&key);
         self.remember_unsent(&key);
         self.announce(&key, failed(code), out);

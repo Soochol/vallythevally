@@ -50,7 +50,7 @@ export function orderAccessOf(
   const key = current.keyId === null ? undefined : keys?.find((item) => item.keyId === current.keyId);
   if (key !== undefined) {
     if (key.link.state !== "connected") return { open: false, reason: DISCONNECTED_REASON };
-  } else if (current.broker !== "kis" && (account === undefined || account.market) && marketLink !== null && marketLink.state !== "connected") {
+  } else if (current.broker === "kiwoom" && (account === undefined || account.market) && marketLink !== null && marketLink.state !== "connected") {
     return { open: false, reason: DISCONNECTED_REASON };
   }
   if (current.state !== "on") return { open: false, reason: current.message || "주문 사용이 꺼져 있습니다" };

@@ -20,7 +20,7 @@ fn place_of(text: &str) -> Result<KeyOwnerPlace, sqlx::Error> {
 }
 
 fn broker_of(wire: i64) -> Result<Broker, sqlx::Error> {
-    [Broker::Kiwoom, Broker::Kis].into_iter().find(|broker| i64::from(broker.wire()) == wire).ok_or_else(|| decode_error("키 주인 증권사 값을 알 수 없다"))
+    contract::broker_profile::BROKER_PROFILES.iter().find(|profile| i64::from(profile.wire) == wire).map(|profile| profile.broker).ok_or_else(|| decode_error("키 주인 증권사 값을 알 수 없다"))
 }
 
 async fn claim_in(connection: &mut SqliteConnection, request: KeyOwnerRequest, now_ms: i64) -> Result<Verdict<KeyOwnerClaimOutcome>, sqlx::Error> {
@@ -152,5 +152,19 @@ impl SqliteStore {
 
     pub async fn key_owner_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar("SELECT COUNT(*) FROM key_owners WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_one(&self.readers).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn broker_of_round_trips_every_broker_including_toss_and_rejects_unknown_wires() {
+        for broker in [Broker::Kiwoom, Broker::Kis, Broker::Toss] {
+            assert_eq!(broker_of(i64::from(broker.wire())).unwrap(), broker);
+        }
+        assert!(broker_of(0).is_err());
+        assert!(broker_of(4).is_err());
     }
 }

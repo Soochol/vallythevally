@@ -7,6 +7,7 @@ import type { SignedOrderResolution } from "../api/generated/contract/SignedOrde
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
 import { isBroker, isBrokerAccount } from "./brokerKeys";
 import { parseKisBridgeConfig } from "./engine/kisBridge";
+import { parseTossBridgeConfig } from "./engine/tossBridge";
 import type { EngineAccountQuery, EngineAccountTarget } from "./engine/types";
 
 export type VaultBroker = Broker;
@@ -37,7 +38,7 @@ export type DirectVaultCommand =
   | { readonly type: "sync_seal"; readonly id: number; readonly version: number }
   | { readonly type: "sync_open"; readonly id: number; readonly blob: VaultBlob }
   | { readonly type: "engine_hello"; readonly id: number; readonly version: number; readonly claimFirst?: boolean; readonly measure?: boolean; readonly place?: EnginePlace }
-  | { readonly type: "shell_bridge"; readonly id: number; readonly port: number; readonly ticket: string }
+  | { readonly type: "shell_bridge"; readonly id: number; readonly port: number; readonly ticket: string; readonly tossPort?: number; readonly tossTicket?: string }
   | { readonly type: "public_ip"; readonly id: number }
   | { readonly type: "clear_keys"; readonly id: number };
 
@@ -49,7 +50,7 @@ const ENGINE_SYMBOL = /^[A-Z0-9:]{1,12}$/;
 export const ENGINE_KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 
 export type EngineAppCommand =
-  | { readonly type: "want_symbols"; readonly symbols: readonly string[]; readonly held?: readonly string[]; readonly windows?: number; readonly hidden?: boolean }
+  | { readonly type: "want_symbols"; readonly symbols: readonly string[]; readonly held?: readonly string[]; readonly bookSymbols?: readonly string[]; readonly windows?: number; readonly hidden?: boolean }
   | { readonly type: "set_key_disabled"; readonly id: string; readonly disabled: boolean }
   | { readonly type: "key_in_use_elsewhere"; readonly id: string }
   | { readonly type: "key_owner"; readonly id: string; readonly owned: boolean }
@@ -132,7 +133,7 @@ function isViewMode(value: unknown): value is VaultViewMode {
 const isVaultTheme = (value: unknown): value is VaultTheme => value === "dark" || value === "light";
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,64}$/;
-const ORDER_NO = new RegExp(`^[0-9]{1,${ORDER_NO_MAX_LENGTH}}$`);
+const ORDER_NO = new RegExp(`^[A-Za-z0-9_-]{1,${ORDER_NO_MAX_LENGTH}}$`);
 const ORDER_SYMBOL = /^[A-Z0-9]{6}$/;
 const SIGNATURE_TEXT = /^[A-Za-z0-9_-]{40,120}$/;
 const DEVICE_KEY_TEXT = /^[A-Za-z0-9_-]{20,100}$/;
@@ -244,12 +245,19 @@ const isSymbolList = (value: unknown): value is string[] =>
 
 export function parseEngineCommand(value: unknown): EngineAppCommand | null {
   if (typeof value !== "object" || value === null) return null;
-  const { type, symbols, held, windows, hidden, id, disabled, owned } = value as { type?: unknown; symbols?: unknown; held?: unknown; windows?: unknown; hidden?: unknown; id?: unknown; disabled?: unknown; owned?: unknown };
+  const { type, symbols, held, bookSymbols, windows, hidden, id, disabled, owned } = value as { type?: unknown; symbols?: unknown; held?: unknown; bookSymbols?: unknown; windows?: unknown; hidden?: unknown; id?: unknown; disabled?: unknown; owned?: unknown };
   if (type === "reconnect") return { type };
   if (type === "want_symbols") {
-    if (!isSymbolList(symbols) || (held !== undefined && !isSymbolList(held)) || (hidden !== undefined && typeof hidden !== "boolean")) return null;
+    if (!isSymbolList(symbols) || (held !== undefined && !isSymbolList(held)) || (bookSymbols !== undefined && !isSymbolList(bookSymbols)) || (hidden !== undefined && typeof hidden !== "boolean")) return null;
     if (windows !== undefined && !(Number.isInteger(windows) && (windows as number) >= 0 && (windows as number) <= symbols.length)) return null;
-    return { type, symbols, ...(held === undefined ? {} : { held }), ...(windows === undefined ? {} : { windows: windows as number }), ...(hidden === undefined ? {} : { hidden }) };
+    return {
+      type,
+      symbols,
+      ...(held === undefined ? {} : { held }),
+      ...(bookSymbols === undefined ? {} : { bookSymbols }),
+      ...(windows === undefined ? {} : { windows: windows as number }),
+      ...(hidden === undefined ? {} : { hidden }),
+    };
   }
   if (typeof id !== "string" || !ENGINE_KEY_ID.test(id)) return null;
   if (type === "set_key_disabled") return typeof disabled === "boolean" ? { type, id, disabled } : null;
@@ -260,7 +268,7 @@ export function parseEngineCommand(value: unknown): EngineAppCommand | null {
 
 export function parseCommand(data: unknown): DirectVaultCommand | { readonly type: "unknown"; readonly id: number } | null {
   if (typeof data !== "object" || data === null) return null;
-  const { type, id, ticket, version, claimFirst, measure, place, port, blob, view, broker, key, theme } = data as {
+  const { type, id, ticket, version, claimFirst, measure, place, port, tossPort, tossTicket, blob, view, broker, key, theme } = data as {
     type?: unknown;
     id?: unknown;
     ticket?: unknown;
@@ -269,6 +277,8 @@ export function parseCommand(data: unknown): DirectVaultCommand | { readonly typ
     measure?: unknown;
     place?: unknown;
     port?: unknown;
+    tossPort?: unknown;
+    tossTicket?: unknown;
     blob?: unknown;
     view?: unknown;
     broker?: unknown;
@@ -306,7 +316,13 @@ export function parseCommand(data: unknown): DirectVaultCommand | { readonly typ
   }
   if (type === "shell_bridge") {
     const parsed = parseKisBridgeConfig({ port, ticket });
-    return parsed ? { type, id, port: parsed.port, ticket: parsed.ticket } : { type: "unknown", id };
+    if (!parsed) return { type: "unknown", id };
+    const hasToss = tossPort !== undefined || tossTicket !== undefined;
+    const parsedToss = hasToss ? parseTossBridgeConfig({ port: tossPort, ticket: tossTicket }) : null;
+    if (hasToss && parsedToss === null) return { type: "unknown", id };
+    return parsedToss === null
+      ? { type, id, port: parsed.port, ticket: parsed.ticket }
+      : { type, id, port: parsed.port, ticket: parsed.ticket, tossPort: parsedToss.port, tossTicket: parsedToss.ticket };
   }
   if (type === "disconnect" || type === "lock" || type === "status" || type === "public_ip" || type === "clear_keys") return { type, id };
   return { type: "unknown", id };

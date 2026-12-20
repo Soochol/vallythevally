@@ -78,9 +78,9 @@ impl EngineHandle {
     }
 
     #[wasm_bindgen(js_name = withCapabilities)]
-    pub fn with_capabilities(now_ms: f64, retry_ms: f64, kis: bool) -> EngineHandle {
+    pub fn with_capabilities(now_ms: f64, retry_ms: f64, kis: bool, toss: bool) -> EngineHandle {
         EngineHandle {
-            engine: Engine::with_policy(now_ms as i64, Policy { retry_ms: retry_ms as i64, capabilities: HostCapabilities { kis }, ..Policy::default() }),
+            engine: Engine::with_policy(now_ms as i64, Policy { retry_ms: retry_ms as i64, capabilities: HostCapabilities { kis, toss }, ..Policy::default() }),
             market: Vec::new(),
             outputs: String::new(),
             skipped: 0,
@@ -179,7 +179,7 @@ mod tests {
 
     #[test]
     fn host_capabilities_enable_kis_keys_and_emit_broker_and_headers_in_http_calls() {
-        let mut handle = EngineHandle::with_capabilities(0.0, 5000.0, false);
+        let mut handle = EngineHandle::with_capabilities(0.0, 5000.0, false, false);
         let id = "A".repeat(43);
         let add = serde_json::json!({
             "type": "command",
@@ -331,5 +331,91 @@ mod tests {
         assert!(!res.market.is_empty());
         let actual_other: serde_json::Value = serde_json::from_str(&res.outputs).unwrap();
         assert_eq!(actual_other, serde_json::to_value(&expected_other).unwrap());
+    }
+
+    #[test]
+    fn toss_capabilities_and_ws_frames_encode_trade_and_orderbook_into_market_wire() {
+        let mut handle = EngineHandle::with_capabilities(0.0, 5000.0, false, false);
+        let id = format!("{}A", "B".repeat(42));
+        let add = serde_json::json!({
+            "type": "command",
+            "value": {
+                "type": "add_key",
+                "id": id,
+                "key": {
+                    "broker": "toss",
+                    "label": "토스",
+                    "appKey": "TOSS-CLIENT-ID",
+                    "appSecret": "TOSS-CLIENT-SECRET"
+                }
+            }
+        })
+        .to_string();
+        let unsupported: serde_json::Value = serde_json::from_str(&handle.step(10.0, &add)).unwrap();
+        assert_eq!(unsupported[0]["value"]["view"]["type"], "unsupported");
+
+        let enable = r#"{"type":"command","value":{"type":"set_host_capabilities","kis":false,"toss":true}}"#;
+        let issued: serde_json::Value = serde_json::from_str(&handle.step(20.0, enable)).unwrap();
+        assert_eq!(issued[0]["type"], "http");
+        assert_eq!(issued[0]["value"]["broker"], "toss");
+        assert_eq!(issued[0]["value"]["method"], "POST");
+        assert_eq!(issued[0]["value"]["path"], "/oauth2/token");
+
+        let token_call = issued[0]["value"]["id"].as_u64().unwrap();
+        let token_reply = serde_json::json!({
+            "type": "http",
+            "value": {
+                "id": token_call,
+                "result": {
+                    "type": "answered",
+                    "status": 200,
+                    "body": r#"{"access_token":"TOSS-TOK-WASM","token_type":"Bearer","expires_in":86400}"#
+                }
+            }
+        })
+        .to_string();
+        let after_token: serde_json::Value = serde_json::from_str(&handle.step(30.0, &token_reply)).unwrap();
+        assert_eq!(after_token[0]["type"], "http");
+        assert_eq!(after_token[0]["value"]["path"], "/api/v1/accounts");
+
+        let accounts_call = after_token[0]["value"]["id"].as_u64().unwrap();
+        let accounts_reply = serde_json::json!({
+            "type": "http",
+            "value": {
+                "id": accounts_call,
+                "result": {
+                    "type": "answered",
+                    "status": 200,
+                    "body": r#"{"result":[{"accountNo":"12345678901","accountSeq":3,"accountType":"BROKERAGE"}]}"#
+                }
+            }
+        })
+        .to_string();
+        let after_accounts: serde_json::Value = serde_json::from_str(&handle.step(40.0, &accounts_reply)).unwrap();
+        let ws_open = after_accounts.as_array().unwrap().iter().find(|item| item["type"] == "ws_open").unwrap();
+        assert_eq!(ws_open["value"]["broker"], "toss");
+        assert_eq!(ws_open["value"]["token"], "TOSS-TOK-WASM");
+
+        let opened = serde_json::json!({ "type": "ws_opened", "value": { "key": id } }).to_string();
+        let declared: serde_json::Value = serde_json::from_str(&handle.step(50.0, &opened)).unwrap();
+        assert!(declared.as_array().unwrap().iter().any(|item| item["type"] == "ws_send"));
+
+        let trade = r#"{"type":"message","topic":"trade:kr:005930","data":{"price":"72000","volume":"120","timestamp":"2026-03-25T09:30:42.500+09:00","currency":"KRW"}}"#;
+        let trade_flags = handle.ws_frame(60.0, &id, trade);
+        assert_eq!(trade_flags, FRAME_MARKET);
+        let trade_bytes = handle.take_market();
+        assert!(trade_bytes.len() > 3);
+        assert_eq!(trade_bytes[0], market_wire::MARKET_WIRE_VERSION);
+        assert_eq!(u16::from_le_bytes([trade_bytes[1], trade_bytes[2]]), 2);
+        assert_eq!(handle.take_outputs(), "");
+
+        let book = r#"{"type":"message","topic":"orderbook:kr:005930","data":{"timestamp":"2026-03-25T09:30:43.000+09:00","currency":"KRW","asks":[{"price":"72100","volume":"10"}],"bids":[{"price":"72000","volume":"15"}]}}"#;
+        let book_flags = handle.ws_frame(61.0, &id, book);
+        assert_eq!(book_flags, FRAME_MARKET);
+        let book_bytes = handle.take_market();
+        assert!(book_bytes.len() > 3);
+        assert_eq!(book_bytes[0], market_wire::MARKET_WIRE_VERSION);
+        assert_eq!(u16::from_le_bytes([book_bytes[1], book_bytes[2]]), 1);
+        assert_eq!(handle.skipped_market_items(), 0);
     }
 }

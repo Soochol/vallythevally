@@ -191,7 +191,7 @@ impl Rig {
 
     fn kis() -> Rig {
         let mut rig = Rig {
-            engine: Engine::with_policy(DAY_MS, Policy { capabilities: HostCapabilities { kis: true }, ..Policy::default() }),
+            engine: Engine::with_policy(DAY_MS, Policy { capabilities: HostCapabilities { kis: true, toss: false }, ..Policy::default() }),
             now: DAY_MS + 1_000,
         };
         let added = rig.command(Command::AddKey {
@@ -226,7 +226,7 @@ impl Rig {
     }
 
     fn order(&mut self, tag: &str, command: OrderCommand) -> Vec<Output> {
-        self.command(Command::PlaceOrder { key: idem(tag), command })
+        self.command(Command::PlaceOrder { key: idem(tag), command, confirm_high_value: false })
     }
 
     fn query(&mut self, request: u64, target: BrokerAccountRef, query: AccountQuery) -> Vec<Output> {

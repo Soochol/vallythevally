@@ -13,6 +13,7 @@ export const HUB_BARS_WAIT_MS = 5_000;
 
 export interface PresenceView {
   direct(symbol: string): boolean;
+  directOnly?(symbol: string): boolean;
   subscribe(listener: () => void): () => void;
 }
 
@@ -49,8 +50,10 @@ interface EventKinds<Event> {
   gapAfterSwitch?(shown: Event | null, next: Event, openedAtMs: number): Event | null;
 }
 
+type HandleWhich = "direct" | "fallback" | "limited";
+
 interface Handle<Event> {
-  readonly which: "direct" | "fallback";
+  readonly which: HandleWhich;
   readonly buffer: Event[];
   lost: Event | null;
   stop: () => void;
@@ -61,8 +64,10 @@ interface Switching<Request, Event> {
   readonly sub: string;
   readonly symbol: string;
   readonly carries: boolean;
+  readonly blockFallback?: boolean;
   readonly direct: Source<Request, Event>;
   readonly fallback: Source<Request, Event>;
+  readonly limited?: Source<Request, Event>;
   readonly kinds: EventKinds<Event>;
   readonly engine: { readonly presence: PresenceView; readonly wants: Pick<SeatWants, "add"> };
   readonly deps: RouterDeps;
@@ -79,6 +84,8 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     awaitingDirectDrop = o.engine.presence.direct(o.symbol);
   };
   const wantDirect = (): boolean => o.carries && !awaitingDirectDrop && o.engine.presence.direct(o.symbol);
+  const wantLimited = (): boolean => (o.blockFallback ?? o.carries) && o.limited !== undefined && o.engine.presence.directOnly?.(o.symbol) === true;
+  const desired = (): HandleWhich => (wantDirect() ? "direct" : wantLimited() ? "limited" : "fallback");
   let closed = false;
   let delivered = false;
   let reportedDown = false;
@@ -134,11 +141,11 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     if (!alreadyReported && active.lost !== null) deliver(active.lost);
   };
 
-  const open = (which: "direct" | "fallback"): Handle<Event> => {
+  const open = (which: HandleWhich): Handle<Event> => {
     const handle: Handle<Event> = { which, buffer: [], lost: null, stop: () => {} };
     if (pending === null && active === undefined) active = handle;
     else pending = handle;
-    const source = which === "direct" ? o.direct : o.fallback;
+    const source = which === "direct" ? o.direct : which === "limited" ? o.limited! : o.fallback;
     handle.stop = source.subscribe(o.request, o.sub, (event) => onEvent(handle, event));
     return handle;
   };
@@ -189,7 +196,7 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     if (closed) return;
     if (awaitingDirectDrop && !o.engine.presence.direct(o.symbol)) awaitingDirectDrop = false;
     if (pending !== null) return;
-    const which = wantDirect() ? "direct" : "fallback";
+    const which = desired();
     if (which === active.which) return;
     if (which === "direct") {
       const wait = lastUpgradeAt + UPGRADE_HYSTERESIS_MS - deps.now();
@@ -211,7 +218,7 @@ function switching<Request, Event>(o: Switching<Request, Event>): () => void {
     }, HANDOVER_MAX_MS);
   };
 
-  const first = wantDirect() ? "direct" : "fallback";
+  const first = desired();
   if (first === "direct") lastUpgradeAt = deps.now();
   open(first);
   const stopPresence = o.engine.presence.subscribe(evaluate);
@@ -296,6 +303,27 @@ const unsupportedSource: Source<StreamRef, HubEvent> = {
   },
 };
 
+const limitedQuoteSource: Source<StreamRef, HubEvent> = {
+  subscribe: (ref, _sub, handler) => {
+    handler({ type: "rejected", stream: ref, reason: "subscription_limit" });
+    return () => {};
+  },
+};
+
+const limitedFeedSource: Source<FeedRequest, FeedEvent> = {
+  subscribe: (_request, sub, handler) => {
+    handler({ type: "sub_error", sub, code: "realtime_limit" });
+    return () => {};
+  },
+};
+
+const limitedBarSource: Source<SeriesKey, SubEvent> = {
+  subscribe: (_key, sub, handler) => {
+    handler({ type: "sub_error", sub, code: "realtime_limit" });
+    return () => {};
+  },
+};
+
 const engineCarriesFeed = (request: FeedRequest): boolean => {
   if (request.kind === "program" || request.kind === "brokers" || request.kind === "book") return true;
   return request.kind === "trades" && (request.venue ?? "combined") === "combined";
@@ -314,7 +342,23 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
     subscribe: (request, sub, handler) => {
       const continuity = new FeedContinuity(deps.now());
       const continued = (route: FeedRoute): Source<FeedRequest, FeedEvent> => ({ subscribe: (wanted, id, receive) => route.subscribe(wanted, id, receive, continuity) });
-      return switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct: continued(direct), fallback: continued(fallback), kinds: feedKinds, engine, deps, priority: feedPriority(request), handler });
+      const carries = direct.handles(request) && engineCarriesFeed(request);
+      const blockFallback = carries || request.kind === "trades";
+      return switching<FeedRequest, FeedEvent>({
+        request,
+        sub,
+        symbol: request.symbol,
+        carries,
+        blockFallback,
+        direct: continued(direct),
+        fallback: continued(fallback),
+        limited: limitedFeedSource,
+        kinds: feedKinds,
+        engine,
+        deps,
+        priority: feedPriority(request),
+        handler,
+      });
     },
   };
 }
@@ -325,7 +369,20 @@ export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: P
   return {
     handles: () => true,
     subscribe: (key, sub, handler) =>
-      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: direct.handles(key), direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, handler }),
+      switching<SeriesKey, SubEvent>({
+        request: key,
+        sub,
+        symbol: key.symbol,
+        carries: direct.handles(key),
+        direct,
+        fallback,
+        limited: limitedBarSource,
+        kinds: barKinds,
+        engine,
+        deps,
+        priority: WANT_PRIORITY.bars,
+        handler,
+      }),
   };
 }
 
@@ -407,6 +464,7 @@ export function directQuoteSource(
         carries: ref.channel === "quote",
         direct,
         fallback: fallbackSource,
+        limited: limitedQuoteSource,
         kinds: quoteKinds,
         engine,
         deps,

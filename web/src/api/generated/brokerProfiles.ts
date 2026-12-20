@@ -84,6 +84,44 @@ export const BROKER_PROFILE: Record<Broker, BrokerProfile> = {
       "web": "app_only",
       "app": "direct"
     }
+  },
+  "toss": {
+    "broker": "toss",
+    "wire": 3,
+    "keyFields": [
+      "app_key",
+      "app_secret"
+    ],
+    "token": {
+      "lifetimeSecs": 86400,
+      "singleLive": true,
+      "minReissueSecs": 0
+    },
+    "secretRetention": "token_only",
+    "egress": "must_register",
+    "clientOrderId": {
+      "kind": "native",
+      "maxLen": 36,
+      "ttlSecs": 600
+    },
+    "trading": {
+      "prices": [
+        "limit",
+        "market"
+      ],
+      "venues": [
+        "sor"
+      ],
+      "amend": "price_and_quantity",
+      "partialCancel": false,
+      "credit": false,
+      "fillNotice": "socket"
+    },
+    "mock": "unavailable",
+    "placement": {
+      "web": "app_only",
+      "app": "direct"
+    }
   }
 };
 

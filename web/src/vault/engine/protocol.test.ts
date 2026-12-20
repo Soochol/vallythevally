@@ -154,8 +154,15 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
     expect(parseAppPortMessage({ type: "order", id: 1, order: signed(amend) })).toEqual({ type: "order", id: 1, order: signed(amend) });
     expect(parseAppPortMessage({ type: "order", id: 2, order: signed(cancel) })).toEqual({ type: "order", id: 2, order: signed(cancel) });
     expect(parseAppPortMessage({ type: "order", id: 3, order: signed({ ...cancel, quantity: 1 }) })?.type).toBe("order");
-    expect(parseAppPortMessage({ type: "order", id: 4, order: signed({ ...cancel, originalOrderNo: "12ab" }) })).toEqual({ type: "unknown", id: 4 });
+    expect(parseAppPortMessage({ type: "order", id: 4, order: signed({ ...cancel, originalOrderNo: "12 ab" }) })).toEqual({ type: "unknown", id: 4 });
     expect(parseAppPortMessage({ type: "order", id: 5, order: signed({ ...amend, originalOrderNo: undefined }) })).toEqual({ type: "unknown", id: 5 });
+    expect(parseAppPortMessage({ type: "order", id: 6, order: signed({ ...cancel, originalOrderNo: "ord_12-AB" }), confirmHighValue: true })).toEqual({
+      type: "order",
+      id: 6,
+      order: signed({ ...cancel, originalOrderNo: "ord_12-AB" }),
+      confirmHighValue: true,
+    });
+    expect(parseAppPortMessage({ type: "order", id: 7, order: signed(cancel), confirmHighValue: "yes" })).toEqual({ type: "unknown", id: 7 });
   });
 
   test("들은 장부 버전은 모양이 맞을 때만 통과하고, 사용자 확정과 없어진 스위치 명령은 워커 입구가 받지 않는다", () => {

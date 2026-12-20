@@ -6,7 +6,7 @@ import type { VaultBroker } from "./protocol";
 const DB_NAME = "tikk-vault";
 const STORE = "vault";
 const BROKER_KEY_CONTEXT = utf8("tikk-broker-key-v1\0");
-const BROKER_WIRE: Record<VaultBroker, number> = { kiwoom: 1, kis: 2 };
+const BROKER_WIRE: Record<VaultBroker, number> = { kiwoom: 1, kis: 2, toss: 3 };
 const ACCOUNT_NO_MAX = 20;
 const SCOPED_RECORD_IDS = ["keys", "engineDisabledKeys"] as const;
 

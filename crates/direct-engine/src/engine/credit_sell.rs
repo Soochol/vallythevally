@@ -143,6 +143,7 @@ fn single_leg_call(spec: &CreditSellSpec, leg: &CreditSellLeg) -> Result<(Outbou
             let (api, body) = kis_credit_sell_request(&parts, &spec.symbol, spec.venue, spec.price, leg.quantity, &leg.loan_date).ok_or(GatewayErrorCode::Unsupported)?;
             Ok((OutboundApi::Kis(api), body.to_string()))
         }
+        Broker::Toss => Err(GatewayErrorCode::Unsupported),
     }
 }
 
@@ -161,6 +162,7 @@ impl Engine {
                 Ok(parts) => Read::kis(owner, KisTradingApiId::Balance, parts, KisReadKind::Balance, Purpose::CreditLots(CreditSellRequest { idempotency, spec })),
                 Err(_) => return self.unsent(idempotency, GatewayErrorCode::UnknownBrokerAccount, out),
             },
+            Broker::Toss => return self.unsent(idempotency, GatewayErrorCode::Unsupported, out),
         };
         self.send_read(now_ms, read, out);
     }
@@ -173,6 +175,7 @@ impl Engine {
         let holdings = match spec.target.broker {
             Broker::Kiwoom => pages::<KiwoomBalancePage>(bodies).and_then(|pages| kiwoom_holdings(&pages).ok()),
             Broker::Kis => pages::<KisBalancePage>(bodies).and_then(|pages| kis_holdings(&pages).ok()),
+            Broker::Toss => None,
         };
         let Some(holdings) = holdings else {
             return self.unsent(idempotency, GatewayErrorCode::Unknown, out);

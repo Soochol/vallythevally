@@ -38,6 +38,7 @@ fn listed_origins(broker: Broker, bodies: &[String]) -> Option<Vec<OrderOrigin>>
     match broker {
         Broker::Kiwoom => pages::<KiwoomOpenOrdersPage>(bodies).and_then(|pages| kiwoom_order_origins(&pages).ok()),
         Broker::Kis => pages::<KisOpenOrdersPage>(bodies).and_then(|pages| kis_order_origins(&pages).ok()),
+        Broker::Toss => None,
     }
 }
 
@@ -149,6 +150,14 @@ impl Engine {
         let read = match target.broker {
             Broker::Kiwoom => Read::kiwoom(owner, TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned(), purpose),
             Broker::Kis => Read::kis_open_orders(owner, kis_account_parts(&target.broker_account).expect("한투 계좌"), purpose),
+            Broker::Toss => {
+                if let Purpose::Origin(sharers) = purpose {
+                    for change in sharers.into_changes() {
+                        self.unsent(change.idempotency, GatewayErrorCode::Unsupported, out);
+                    }
+                }
+                return;
+            }
         };
         self.send_read(now_ms, read, out);
     }
@@ -223,6 +232,7 @@ impl Engine {
                     None => return self.unsent(idempotency, GatewayErrorCode::BusinessRejected, out),
                 }
             }
+            Broker::Toss => return self.unsent(idempotency, GatewayErrorCode::Unsupported, out),
         };
         self.send_order(now_ms, Outbound { idempotency, key, api, body, sent_at_ms: now_ms, resends: 0, place: false, revoked, original, credit_sell: None }, out);
     }

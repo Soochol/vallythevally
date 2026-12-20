@@ -254,7 +254,7 @@ def domain_prefixes_for(path):
     if len(parts) >= 2 and parts[0] == "crates":
         return CRATE_SPEC_PREFIXES.get(parts[1], ())
     if parts == ("web", "e2e", "fixtures", "broker-args.ts"):
-        return ("desktop-kis", "direct-", "order-lock", "sunset", "vault-engine", "vault-restore-broker")
+        return ("desktop-kis", "desktop-toss", "direct-", "order-lock", "sunset", "vault-engine", "vault-restore-broker")
     return ()
 
 

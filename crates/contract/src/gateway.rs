@@ -9,7 +9,7 @@ use crate::{Broker, DecodeError, SymbolCode};
 
 pub const IDEMPOTENCY_KEY_BYTES: std::ops::RangeInclusive<usize> = 16..=64;
 pub const BROKER_ACCOUNT_MAX_BYTES: usize = 20;
-pub const ORDER_NO_MAX_BYTES: usize = 10;
+pub const ORDER_NO_MAX_BYTES: usize = 128;
 
 pub fn order_no_limit_module() -> String {
     format!("export const ORDER_NO_MAX_LENGTH = {ORDER_NO_MAX_BYTES};\n")
@@ -59,7 +59,7 @@ macro_rules! checked_text {
 
 checked_text!(BrokerAccountNo, "brokerAccount", 1..=BROKER_ACCOUNT_MAX_BYTES, |b: u8| b.is_ascii_digit() || b == b'-');
 checked_text!(IdempotencyKey, "idempotencyKey", IDEMPOTENCY_KEY_BYTES, |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-checked_text!(OrderNo, "orderNo", 1..=ORDER_NO_MAX_BYTES, |b: u8| b.is_ascii_alphanumeric() || b == b'-');
+checked_text!(OrderNo, "orderNo", 1..=ORDER_NO_MAX_BYTES, |b: u8| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -726,4 +726,19 @@ pub enum BrokerRefusal {
     IpNotRegistered,
     KeyRejected,
     BrokerDown,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn order_no_accepts_toss_opaque_ids_with_underscores_up_to_128_bytes() {
+        let toss_id = "bAGzNvMOOTa5Uy0xVzYNbxDJ3Qpobwau4jDF3hyZZGWbpHm7wha8CFZc7aXVOWAl";
+        assert_eq!(OrderNo::parse(toss_id).unwrap().as_str(), toss_id);
+        assert_eq!(OrderNo::parse("ord_123-ABC").unwrap().as_str(), "ord_123-ABC");
+        assert!(OrderNo::parse(&"a".repeat(128)).is_ok());
+        assert!(OrderNo::parse(&"a".repeat(129)).is_err());
+        assert!(OrderNo::parse("ord 123").is_err());
+    }
 }

@@ -47,6 +47,7 @@ interface Waiter<TPort extends OrderTarget> {
 interface Flight<TPort extends OrderTarget> {
   readonly key: string;
   readonly command: OrderCommand;
+  readonly confirmHighValue: boolean;
   readonly accountRef: string;
   readonly deadlineMs: number;
   readonly waiters: Waiter<TPort>[];
@@ -199,7 +200,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     if (this.running && this.ledger.behind(version)) void this.readLedger();
   }
 
-  place(port: TPort, id: number, order: SignedOrder, tClick?: number): Promise<void> {
+  place(port: TPort, id: number, order: SignedOrder, tClick?: number, confirmHighValue = false): Promise<void> {
     const key = order.idempotencyKey;
     if (!this.running) return Promise.resolve(this.answer(port, id, key, failure("not_connected")));
     const flying = this.flights.get(key);
@@ -213,6 +214,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     const flight: Flight<TPort> = {
       key,
       command: order.command,
+      confirmHighValue,
       accountRef: accountRefOfTarget(order.command.target),
       deadlineMs: arrivedMs + SEND_DEADLINE_MS,
       waiters: [{ port, id }],
@@ -299,7 +301,12 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
         if (this.deps.now() >= flight.deadlineMs) return this.abandon(flight, ORDER_UNSENT_TEXT);
         this.applyLedger(verdict.ledger);
         flight.stage = "sent";
-        this.deps.send({ type: "place_order", key, command: order.command });
+        this.deps.send({
+          type: "place_order",
+          key,
+          command: order.command,
+          ...(flight.confirmHighValue ? { confirmHighValue: true } : {}),
+        });
         return;
       case "duplicate":
         this.flights.delete(key);

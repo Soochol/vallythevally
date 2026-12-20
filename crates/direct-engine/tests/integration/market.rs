@@ -98,7 +98,7 @@ impl Rig {
     }
 
     fn want(&mut self, symbols: &[usize]) -> Vec<Output> {
-        self.command(Command::WantSymbols { symbols: symbols.iter().map(|n| symbol(*n)).collect(), held: Vec::new() })
+        self.command(Command::WantSymbols { symbols: symbols.iter().map(|n| symbol(*n)).collect(), held: Vec::new(), book_symbols: Vec::new() })
     }
 
     fn frame(&mut self, n: u8, text: &str) -> Vec<Output> {
@@ -188,7 +188,7 @@ fn a_reopened_socket_registers_everything_again_after_the_account_registration()
     rig.send(Input::WsClosed { key: key_id(1) });
     rig.now += 5_000;
     let reopened = rig.send(Input::Tick);
-    assert!(reopened.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kiwoom }));
+    assert!(reopened.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kiwoom, token: None }));
     rig.send(Input::WsOpened { key: key_id(1) });
     let logged_in = rig.frame(1, LOGIN_OK);
     assert!(market_sends(&logged_in, 1).is_empty());
@@ -412,7 +412,7 @@ fn registered_types(outputs: &[Output], key: u8) -> Vec<(String, String)> {
 fn an_index_is_registered_as_0j_only_and_its_frame_becomes_an_index_event() {
     let mut rig = Rig::new();
     rig.live(1);
-    let wanted = rig.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)], held: Vec::new() });
+    let wanted = rig.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)], held: Vec::new(), book_symbols: Vec::new() });
     let first = registered_types(&wanted, 1);
     assert!(first.contains(&("0J".to_owned(), "001".to_owned())));
     assert!(!first.iter().any(|(kind, item)| item == "001" && kind != "0J"));
@@ -458,7 +458,7 @@ fn step_frame_matches_step_ws_frame_for_every_frame_kind() {
     let mut b = Rig::new();
     for r in [&mut a, &mut b] {
         r.live(1);
-        r.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)], held: Vec::new() });
+        r.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)], held: Vec::new(), book_symbols: Vec::new() });
         r.command(Command::WantVi { wanted: true });
     }
     let frames = [
