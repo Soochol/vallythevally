@@ -186,6 +186,9 @@ test("리스트 탭을 아래로 스크롤해도 상단 요약·테마 칩·보�
   await expect(chips).toBeVisible();
   await expect(toolbar).toBeVisible();
 
+  const stageTop = await main(page).evaluate((stage) => stage.getBoundingClientRect().top + stage.clientTop);
+  const frameBarHeight = await main(page).locator(".page-frame-bar").evaluate((el) => el.getBoundingClientRect().height);
+
   const measureHeader = async () => ({
     overviewTop: await overview.evaluate((el) => el.getBoundingClientRect().top),
     chipsTop: await chips.evaluate((el) => el.getBoundingClientRect().top),
@@ -193,17 +196,29 @@ test("리스트 탭을 아래로 스크롤해도 상단 요약·테마 칩·보�
   });
   const before = await measureHeader();
 
+  const midScrolled = await main(page).evaluate((stage, targetTop) => {
+    stage.scrollTop = targetTop;
+    return { scrollTop: stage.scrollTop };
+  }, Math.ceil(frameBarHeight) + 60);
+  expect(midScrolled.scrollTop).toBeGreaterThan(frameBarHeight);
+  const mid = await measureHeader();
+
   const scrolled = await main(page).evaluate((stage) => {
     stage.scrollTop = stage.scrollHeight;
     return { scrollTop: stage.scrollTop, scrollHeight: stage.scrollHeight, clientHeight: stage.clientHeight };
   });
   expect(scrolled.scrollHeight).toBeGreaterThan(scrolled.clientHeight);
   expect(scrolled.scrollTop).toBeGreaterThan(100);
+  expect(scrolled.scrollTop - midScrolled.scrollTop).toBeGreaterThan(50);
 
   const after = await measureHeader();
-  expect(Math.abs(after.overviewTop - before.overviewTop)).toBeLessThanOrEqual(1);
-  expect(Math.abs(after.chipsTop - before.chipsTop)).toBeLessThanOrEqual(1);
-  expect(Math.abs(after.toolbarTop - before.toolbarTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.overviewTop - stageTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs((before.overviewTop - after.overviewTop) - frameBarHeight)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.overviewTop - mid.overviewTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.chipsTop - mid.chipsTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs(after.toolbarTop - mid.toolbarTop)).toBeLessThanOrEqual(1);
+  expect(Math.abs((after.chipsTop - after.overviewTop) - (before.chipsTop - before.overviewTop))).toBeLessThanOrEqual(1);
+  expect(Math.abs((after.toolbarTop - after.overviewTop) - (before.toolbarTop - before.overviewTop))).toBeLessThanOrEqual(1);
 
   await expect(overview).toBeVisible();
   await expect(chips).toBeVisible();
