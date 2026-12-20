@@ -651,3 +651,170 @@ fn palette_and_index_series_color_validation() {
         assert!(!is_valid_index_series_color(invalid), "{invalid}");
     }
 }
+
+#[test]
+fn day_level_color_accepts_palette_and_six_digit_hex_only() {
+    let hues = ["red", "orange", "yellow", "lime", "green", "teal", "sky", "blue", "purple", "pink"];
+    let tones = ["strong", "base", "soft"];
+    let mut valid_palette = Vec::new();
+    for hue in hues {
+        for tone in tones {
+            valid_palette.push(format!("pal-{hue}-{tone}"));
+        }
+    }
+    for step in 1..=10 {
+        valid_palette.push(format!("pal-gray-{step}"));
+    }
+    assert_eq!(valid_palette.len(), 40);
+
+    for color in &valid_palette {
+        assert!(is_valid_day_level_color(color), "{color}");
+    }
+    for hex in ["#000000", "#ffffff", "#FFFFFF", "#ff6b78", "#ABCDEF", "#0a1B2c"] {
+        assert!(is_valid_day_level_color(hex), "{hex}");
+    }
+    for invalid in [
+        "",
+        "ind-1",
+        "ind-24",
+        "pal-gray-0",
+        "pal-gray-11",
+        "pal-red-light",
+        "#fff",
+        "#FFFF",
+        "#1234567",
+        "#GGGGGG",
+        "ff6b78",
+        "red",
+        "rgb(255,0,0)",
+    ] {
+        assert!(!is_valid_day_level_color(invalid), "{invalid}");
+    }
+}
+
+fn sample_day_levels() -> serde_json::Value {
+    json!({
+        "lines": {
+            "todayOpen": {"on": true, "color": "pal-orange-base", "width": 1, "dash": "solid"},
+            "todayHigh": {"on": true, "color": "pal-red-strong", "width": 2, "dash": "dashed"},
+            "todayLow": {"on": true, "color": "pal-blue-soft", "width": 3, "dash": "dotted"},
+            "prevOpen": {"on": false, "color": "pal-gray-5", "width": 4, "dash": "solid"},
+            "prevHigh": {"on": false, "color": "#ff6b78", "width": 5, "dash": "dashed"},
+            "prevLow": {"on": true, "color": "#ABCDEF", "width": 1, "dash": "dotted"},
+            "prevBase": {"on": true, "color": "#000000", "width": 2, "dash": "solid"}
+        },
+        "showAxisLabels": true,
+        "fitToScale": false
+    })
+}
+
+#[test]
+fn validate_chart_day_levels_accepts_valid_and_absent_shapes() {
+    for absent in [
+        json!({}),
+        json!({"v": 1, "future": [1, 2]}),
+        json!({"byPeriod": {"day": {"showVolume": true}, "minute": null}}),
+        json!(null),
+        json!([]),
+        json!("legacy"),
+    ] {
+        assert!(validate_chart_day_levels(&absent).is_ok(), "{absent}");
+    }
+
+    assert!(validate_chart_day_levels(&json!({"dayLevels": sample_day_levels()})).is_ok());
+    assert!(
+        validate_chart_day_levels(&json!({
+            "byPeriod": {
+                "minute": {"dayLevels": sample_day_levels()},
+                "day": {"v": 1}
+            }
+        }))
+        .is_ok()
+    );
+    assert!(
+        validate_chart_day_levels(&json!({
+            "dayLevels": sample_day_levels(),
+            "byPeriod": {"minute": {"dayLevels": sample_day_levels()}}
+        }))
+        .is_ok()
+    );
+}
+
+#[test]
+fn validate_chart_day_levels_rejects_malformed_shapes() {
+    for bad_root in [json!(null), json!([]), json!(true), json!("off")] {
+        assert!(validate_chart_day_levels(&json!({"dayLevels": bad_root})).is_err(), "{bad_root}");
+    }
+
+    let mut missing_show_axis = sample_day_levels();
+    missing_show_axis.as_object_mut().unwrap().remove("showAxisLabels");
+    assert!(validate_chart_day_levels(&json!({"dayLevels": missing_show_axis})).is_err());
+
+    let mut missing_fit = sample_day_levels();
+    missing_fit.as_object_mut().unwrap().remove("fitToScale");
+    assert!(validate_chart_day_levels(&json!({"dayLevels": missing_fit})).is_err());
+
+    let mut missing_lines = sample_day_levels();
+    missing_lines.as_object_mut().unwrap().remove("lines");
+    assert!(validate_chart_day_levels(&json!({"dayLevels": missing_lines})).is_err());
+
+    let mut extra_root_key = sample_day_levels();
+    extra_root_key["extra"] = json!(true);
+    assert!(validate_chart_day_levels(&json!({"dayLevels": extra_root_key})).is_err());
+
+    for bad_bool in [json!(1), json!("true"), json!(null)] {
+        let mut bad_axis = sample_day_levels();
+        bad_axis["showAxisLabels"] = bad_bool.clone();
+        assert!(validate_chart_day_levels(&json!({"dayLevels": bad_axis})).is_err(), "{bad_bool}");
+
+        let mut bad_fit = sample_day_levels();
+        bad_fit["fitToScale"] = bad_bool.clone();
+        assert!(validate_chart_day_levels(&json!({"dayLevels": bad_fit})).is_err(), "{bad_bool}");
+
+        let mut bad_on = sample_day_levels();
+        bad_on["lines"]["todayOpen"]["on"] = bad_bool.clone();
+        assert!(validate_chart_day_levels(&json!({"dayLevels": bad_on})).is_err(), "{bad_bool}");
+    }
+
+    for key in ["todayOpen", "todayHigh", "todayLow", "prevOpen", "prevHigh", "prevLow", "prevBase"] {
+        let mut missing_line = sample_day_levels();
+        missing_line["lines"].as_object_mut().unwrap().remove(key);
+        assert!(validate_chart_day_levels(&json!({"dayLevels": missing_line})).is_err(), "{key}");
+    }
+
+    let mut extra_line_key = sample_day_levels();
+    extra_line_key["lines"]["extraLine"] = json!({"on": true, "color": "pal-red-base", "width": 1, "dash": "solid"});
+    assert!(validate_chart_day_levels(&json!({"dayLevels": extra_line_key})).is_err());
+
+    let mut extra_field = sample_day_levels();
+    extra_field["lines"]["todayOpen"]["opacity"] = json!(0.5);
+    assert!(validate_chart_day_levels(&json!({"dayLevels": extra_field})).is_err());
+
+    for field in ["on", "color", "width", "dash"] {
+        let mut missing_field = sample_day_levels();
+        missing_field["lines"]["todayOpen"].as_object_mut().unwrap().remove(field);
+        assert!(validate_chart_day_levels(&json!({"dayLevels": missing_field})).is_err(), "{field}");
+    }
+
+    for bad_color in [json!("ind-1"), json!("pal-gray-11"), json!("#fff"), json!("#GGGGGG"), json!("red"), json!(""), json!(123)] {
+        let mut bad = sample_day_levels();
+        bad["lines"]["todayHigh"]["color"] = bad_color.clone();
+        assert!(validate_chart_day_levels(&json!({"dayLevels": bad})).is_err(), "{bad_color}");
+    }
+
+    for bad_width in [json!(0), json!(6), json!(-1), json!(1.5), json!(1.0), json!("2"), json!(true), json!(null)] {
+        let mut bad = sample_day_levels();
+        bad["lines"]["todayLow"]["width"] = bad_width.clone();
+        assert!(validate_chart_day_levels(&json!({"dayLevels": bad})).is_err(), "{bad_width}");
+    }
+
+    for bad_dash in [json!("double"), json!(""), json!(1), json!(null)] {
+        let mut bad = sample_day_levels();
+        bad["lines"]["prevBase"]["dash"] = bad_dash.clone();
+        assert!(validate_chart_day_levels(&json!({"dayLevels": bad})).is_err(), "{bad_dash}");
+    }
+
+    let mut bad_nested = sample_day_levels();
+    bad_nested["lines"]["prevClose"] = bad_nested["lines"].as_object_mut().unwrap().remove("prevBase").unwrap();
+    assert!(validate_chart_day_levels(&json!({"byPeriod": {"minute": {"dayLevels": bad_nested}}})).is_err());
+}

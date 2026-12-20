@@ -61,8 +61,9 @@ pub(crate) fn check(window_id: &str, content: &WindowContent) -> Result<(), Refu
         WindowContent::Similar { last_ref, .. } => check_similar_ref(window_id, last_ref),
         WindowContent::IndexIntraday { series, view } => check_index_intraday(window_id, series, view),
         WindowContent::TapeMatrix(settings) => check_tape_matrix(window_id, settings),
-        WindowContent::Chart { .. }
-        | WindowContent::Ranking { .. }
+        WindowContent::Chart { chart_settings, .. } => api::validate_chart_day_levels(chart_settings)
+            .map_err(|reason| invalid(format!("창 {window_id}의 당일·전일 가격선 설정이 올바르지 않습니다: {reason}"))),
+        WindowContent::Ranking { .. }
         | WindowContent::Themes
         | WindowContent::Whale
         | WindowContent::Investors { .. }

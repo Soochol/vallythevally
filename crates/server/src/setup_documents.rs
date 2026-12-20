@@ -919,4 +919,56 @@ mod tests {
         };
         assert!(check_layout("L1", &tape_matrix_layout_with(legacy_duplicate)).is_err());
     }
+
+    #[test]
+    fn chart_window_validates_day_levels_in_top_level_and_by_period() {
+        let make_layout = |chart_settings: serde_json::Value| LayoutInput {
+            id: "L1".into(),
+            name: "가격선".into(),
+            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
+            windows: vec![api::LayoutWindow {
+                id: api::WindowId::try_from("c1".to_string()).unwrap(),
+                link: None,
+                content: WindowContent::Chart {
+                    feed: api::ChartFeed(Feed::Stock(domain::StockCode::parse("005930").unwrap(), Venue::Krx)),
+                    period: api::Period::M5,
+                    chart_settings,
+                },
+            }],
+            placement: serde_json::Map::new(),
+            revision: api::Revision(1),
+        };
+        let valid_day_levels = serde_json::json!({
+            "lines": {
+                "todayOpen": {"on": true, "color": "pal-orange-base", "width": 1, "dash": "solid"},
+                "todayHigh": {"on": true, "color": "pal-red-strong", "width": 2, "dash": "dashed"},
+                "todayLow": {"on": false, "color": "pal-blue-soft", "width": 3, "dash": "dotted"},
+                "prevOpen": {"on": false, "color": "pal-gray-5", "width": 4, "dash": "solid"},
+                "prevHigh": {"on": true, "color": "#ff6b78", "width": 5, "dash": "dashed"},
+                "prevLow": {"on": false, "color": "#ABCDEF", "width": 1, "dash": "dotted"},
+                "prevBase": {"on": true, "color": "#112233", "width": 2, "dash": "solid"}
+            },
+            "showAxisLabels": true,
+            "fitToScale": false
+        });
+
+        assert!(check_layout("L1", &make_layout(serde_json::json!({"dayLevels": valid_day_levels}))).is_ok());
+        assert!(
+            check_layout("L1", &make_layout(serde_json::json!({"byPeriod": {"minute": {"dayLevels": valid_day_levels}}}))).is_ok()
+        );
+
+        let mut bad_color = valid_day_levels.clone();
+        bad_color["lines"]["todayOpen"]["color"] = serde_json::json!("ind-1");
+        assert_eq!(
+            as_http(&check_layout("L1", &make_layout(serde_json::json!({"dayLevels": bad_color}))).unwrap_err()).0,
+            StatusCode::BAD_REQUEST
+        );
+
+        let mut bad_width = valid_day_levels;
+        bad_width["lines"]["prevBase"]["width"] = serde_json::json!(1.5);
+        assert_eq!(
+            as_http(&check_layout("L1", &make_layout(serde_json::json!({"byPeriod": {"minute": {"dayLevels": bad_width}}}))).unwrap_err()).0,
+            StatusCode::BAD_REQUEST
+        );
+    }
 }

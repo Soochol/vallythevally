@@ -2,6 +2,7 @@
 //! ts-rs가 `web/src/api/generated/`에 TypeScript 정의를 쓴다(`cargo test`).
 
 pub mod chart;
+pub mod chart_day_levels;
 pub mod common;
 pub mod documents;
 pub mod error;
@@ -22,6 +23,7 @@ pub mod ws;
 mod tests;
 
 pub use chart::*;
+pub use chart_day_levels::*;
 pub use common::*;
 pub use documents::*;
 pub use error::*;
