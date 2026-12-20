@@ -77,6 +77,32 @@ export async function measureUiDetails(page: Page): Promise<UiDetails> {
     };
 
     const invisibleColor = (color: string): boolean => color === "transparent" || color === gridLine || /(?:,\s*|\/\s*)0\)$/.test(color);
+    const clipsOverflow = (value: string): boolean => value === "hidden" || value === "clip" || value === "scroll" || value === "auto";
+    const isFixedContainingBlock = (ancestorStyle: CSSStyleDeclaration): boolean =>
+      ancestorStyle.transform !== "none" ||
+      ancestorStyle.perspective !== "none" ||
+      ancestorStyle.filter !== "none" ||
+      /\b(paint|layout|strict|content)\b/.test(ancestorStyle.contain);
+    const isClippedByAncestor = (rect: DOMRect, start: Element | null, fixedLayer: boolean): boolean => {
+      let checkOverflow = !fixedLayer;
+      for (let current = start; current && current !== document.documentElement; current = current.parentElement) {
+        const ancestorStyle = getComputedStyle(current);
+        if (ancestorStyle.display === "none") return true;
+        if (ancestorStyle.display === "contents") continue;
+        if (ancestorStyle.opacity === "0") return true;
+        if (!checkOverflow && isFixedContainingBlock(ancestorStyle)) checkOverflow = true;
+        if (!checkOverflow) continue;
+        const clipsX = clipsOverflow(ancestorStyle.overflowX);
+        const clipsY = clipsOverflow(ancestorStyle.overflowY);
+        if (clipsX || clipsY) {
+          const clip = current.getBoundingClientRect();
+          if (clipsX && (clip.width <= 0 || rect.right <= clip.left || rect.left >= clip.right)) return true;
+          if (clipsY && (clip.height <= 0 || rect.bottom <= clip.top || rect.top >= clip.bottom)) return true;
+        }
+        if (ancestorStyle.position === "fixed") checkOverflow = false;
+      }
+      return false;
+    };
     const controlSelector = "button, [role=button], [role=tab], input, select, [role=combobox]";
     const tileSelector = ".etf-tile, .hm-tile, .mk-tile";
     const sides = [
@@ -97,7 +123,8 @@ export async function measureUiDetails(page: Page): Promise<UiDetails> {
       const box = element.getBoundingClientRect();
       if (box.width === 0 || box.height === 0 || box.right <= 0 || box.bottom <= 0 || box.left >= innerWidth || box.top >= innerHeight) continue;
       const style = getComputedStyle(element);
-      if (style.visibility === "hidden" || style.display === "none") continue;
+      if (style.visibility === "hidden" || style.display === "none" || style.opacity === "0") continue;
+      if (isClippedByAncestor(box, element.parentElement, style.position === "fixed")) continue;
       let selector: string | null = null;
       const selectorOf = (): string => {
         if (selector === null) selector = describeElement(element);
