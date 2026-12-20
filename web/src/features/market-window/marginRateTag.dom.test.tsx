@@ -26,6 +26,15 @@ for (const { name, element, prefix } of WINDOWS) {
     expect(badge.title).toBe("종목 증거금률 100%");
   });
 
+  test(`${name} 창은 증거금률 뱃지 다음에 NXT 지원 뱃지를 둔다`, async () => {
+    setupOrderEnv({ marginRate: 30 });
+    renderWithProviders(element);
+    const badge = await screen.findByTestId(`${prefix}-margin`);
+    const nxt = screen.getByTestId(`${prefix}-nxt`);
+    expect(nxt.textContent).toBe("NXT 지원");
+    expect(badge.nextElementSibling).toBe(nxt);
+  });
+
   test(`${name} 창은 증거금률을 모르면 뱃지를 두지 않는다`, async () => {
     setupOrderEnv();
     renderWithProviders(element);

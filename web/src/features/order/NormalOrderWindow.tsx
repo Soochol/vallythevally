@@ -15,7 +15,7 @@ import { matchesPricePick, usePricePickStore } from "../../stores/pricePick";
 import { useOrderSettings, useUiStore } from "../../stores/ui";
 import { useBookReplayOrderLockPlaying } from "../book-replay/useBookReplay";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
-import { MarginRateTag } from "../market-window/MarginRateTag";
+import { SymbolTags } from "../market-window/SymbolTags";
 import { StockSymbolGate, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { EmptyState } from "../overlay/State";
@@ -229,8 +229,7 @@ function NormalOrderBody({
       <div className="no-account-bar">
         <span className="no-head-inline">
           <InlineSymbolInput windowId={id} code={code} name={symbolInfo?.name ?? null} className="mw-head-name" testId="normal-order-symbol-name" />
-          {symbolInfo?.nxtEnabled === true && <span className="win-tag mw-head-nxt">NXT</span>}
-          <MarginRateTag rate={symbolInfo?.marginRate} testId="normal-order-symbol-margin" />
+          <SymbolTags marginRate={symbolInfo?.marginRate} nxtTraded={symbolInfo?.nxtEnabled === true} testIdPrefix="normal-order-symbol" />
           {route.mock && <span className="win-tag od-env" data-tone="accent">모의투자</span>}
         </span>
         <span className="no-trailing">

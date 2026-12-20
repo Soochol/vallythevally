@@ -254,7 +254,6 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .mw-head-rate { flex:none; font-size:var(--ctrl-fs-s); font-weight:500; }
 .mw-head-rate[data-tone=up] { color:var(--up); } .mw-head-rate[data-tone=down] { color:var(--down); }
 .mw-head-nxt { display:flex; flex:none; }
-.mw-head-nxt .ui-badge { height:var(--win-tag-h); padding:0 var(--s1); background:var(--raised); color:var(--text-2); font-size:var(--fs-xs); font-weight:400; }
 .bk .mw-head { border-bottom:0; font-size:var(--fs-s); }
 .mw-head > .ui-seg, .mw-head > :not(.ui-popover) > .ui-seg { flex:none; }
 .mw-head > .ui-seg .ui-seg-item, .mw-head > :not(.ui-popover) > .ui-seg .ui-seg-item { height:var(--ctl-s); min-width:0; padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-sub); white-space:nowrap; }

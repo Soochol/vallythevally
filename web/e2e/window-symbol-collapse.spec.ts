@@ -34,7 +34,7 @@ const NEWS_SCENE: WindowScene = {
 
 const TARGETS: readonly TargetSpec[] = [
   { kind: "trades", symbolSelector: "[data-testid=market-symbol-name]", headSettingsTestId: "trades-settings-button", scene: sceneOf("trades") },
-  { kind: "book", symbolSelector: "[data-testid=market-symbol-head]", headSettingsTestId: "book-settings-button", scene: sceneOf("book") },
+  { kind: "book", symbolSelector: "[data-testid=market-symbol-price]", scene: sceneOf("book") },
   { kind: "program", symbolSelector: "[data-testid=market-symbol-name]", scene: sceneOf("program") },
   { kind: "brokers", symbolSelector: "[data-testid=market-symbol-name]", scene: sceneOf("brokers") },
   { kind: "premarket", symbolSelector: "[data-testid=premarket-symbol-name]", scene: sceneOf("premarket") },
@@ -93,7 +93,9 @@ for (const target of TARGETS) {
         await expect(linkedHead.getByTestId(target.headSettingsTestId)).toBeVisible();
       }
       if (target.kind === "book") {
-        await expect(linkedPanel.getByTestId("market-symbol-nxt")).toHaveCount(0);
+        await expect(linkedPanel.getByTestId("market-symbol-name")).toBeVisible();
+        await expect(linkedPanel.getByTestId("book-settings-button")).toBeVisible();
+        await expect(linkedHead.getByTestId("book-settings-button")).toHaveCount(0);
       }
       await page.mouse.move(1420, 880);
       if (process.env.VALLY_E2E_SCREENSHOTS === "1") {

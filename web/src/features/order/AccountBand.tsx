@@ -12,7 +12,7 @@ import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { formatQuantity } from "../market-window/format";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
-import { MarginRateTag } from "../market-window/MarginRateTag";
+import { SymbolTags } from "../market-window/SymbolTags";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { ColHead } from "../ui/ColHead";
@@ -244,8 +244,7 @@ export const AccountBand = memo(function AccountBand({
       >
         <span className="od-head-inline" data-testid="order-symbol-head">
           <InlineSymbolInput windowId={windowId} code={symbolCode} name={symbolName} className="mw-head-name" testId="order-symbol-name" />
-          {nxtTraded && <span className="win-tag mw-head-nxt" data-testid="order-symbol-nxt">NXT</span>}
-          <MarginRateTag rate={marginRate} testId="order-symbol-margin" />
+          <SymbolTags marginRate={marginRate} nxtTraded={nxtTraded} testIdPrefix="order-symbol" />
         </span>
         {mock && <span className="win-tag od-env" data-tone="accent" data-testid="account-mock">모의</span>}
       </WindowToolbar>

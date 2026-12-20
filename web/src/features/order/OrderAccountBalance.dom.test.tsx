@@ -343,7 +343,7 @@ test("현금·신용 동시 보유 종목은 합치지 않고 상대 수량을 �
   const creditSamsung = creditRows[0]!;
   const badge = creditSamsung.querySelector(".od-h-credit")!;
   expect(badge.textContent).toBe("신용");
-  expect(badge.getAttribute("data-tone")).toBe("neutral");
+  expect(badge.getAttribute("data-tone")).toBe("danger");
   expect(creditSamsung.querySelector(".od-h-meta")!.textContent).toBe("30주 · 71,700 · 현금 120");
   expect(screen.getByTestId("holdings-total-profit").textContent).toBe("−51,000원");
   expect(screen.getByTestId("holdings-other-funding").textContent).toBe("현금 2종목 별도 · −4,800원");

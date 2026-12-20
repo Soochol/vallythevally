@@ -20,12 +20,10 @@ import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessio
 import { ladderRowHeightPx } from "../../layout/windows/orderSettings";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { ErrorState, Skeleton } from "../overlay/State";
-import { Badge } from "../ui/Badge";
 import { ColHead } from "../ui/ColHead";
 import { useWindowReplayActions } from "../book-replay/useWindowReplayActions";
 import { useOtherLinkTickReplay } from "../tick-replay/scope";
 import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
-import { WindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { BookSettingsPopover } from "./BookSettingsPopover";
 import { useLadderCenterScroll } from "../market-window/useLadderCenterScroll";
@@ -81,14 +79,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   return (
     <div className="bk" data-testid="book-window" data-symbol={code} data-connected={feed.connected || market.feedClosed ? "" : undefined} data-rate-hidden={rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
       {collapsed ? (
-        <>
-          <WindowHeadSlot windowId={id} slot="badges">
-            {market.symbolInfo?.nxtEnabled === true && (
-              <span className="mw-head-nxt" data-testid="market-symbol-nxt"><Badge>NXT</Badge></span>
-            )}
-          </WindowHeadSlot>
-          <WindowHeadSlot windowId={id} slot="tools">{settingsPopover}</WindowHeadSlot>
-        </>
+        <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={null} previousClose={null} nxtTraded={market.symbolInfo?.nxtEnabled === true} marginRate={market.symbolInfo?.marginRate} mock={false} withPrice={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       ) : replay.kind === "live" ? (
         <MarketHead windowId={id} code={code} venue={market.venue} lastPrice={feed.lastPrice} priceWithheld={market.pricesWithheld} previousClose={feed.previousClose} badges trailing={settingsPopover} />
       ) : (
