@@ -187,9 +187,15 @@ test("1024x768에서 날짜 구분선 스위치를 포함한 차트 설정 창�
   await openChartSettings(page, "축 · 눈금");
   if (await daySwitch(page).getAttribute("aria-checked") !== "true") await daySwitch(page).click();
   await expect(daySwitch(page)).toHaveAttribute("title", "분봉에서 날짜가 바뀌는 자리에 세로선");
+  const panelBox = (await popover(page).boundingBox())!;
+  expect(panelBox.x).toBeGreaterThanOrEqual(0);
+  expect(panelBox.y).toBeGreaterThanOrEqual(0);
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(1024);
+  expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(768);
   for (const menu of ["봉 · 선", "축 · 눈금", "시간"] as const) {
     await chooseSettingsMenu(page, menu);
-    for (const control of await popover(page).locator("button, input").all()) {
+    for (const control of await popover(page).locator("button, input, select").all()) {
+      await control.scrollIntoViewIfNeeded();
       const box = (await control.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.y).toBeGreaterThanOrEqual(0);

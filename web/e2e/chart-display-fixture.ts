@@ -1,6 +1,7 @@
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { FinancialPeriod } from "../src/api/generated/FinancialPeriod";
 import type { FinancialsPage } from "../src/api/generated/FinancialsPage";
+import { DEFAULT_DAY_LEVELS } from "../src/chart/dayLevels";
 import { type ChartSettings, extractPeriodSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { DEFAULT_LAYOUT_ID, type Scenario, withFirstChart } from "./harness";
 import { financialPage } from "./financial-update-helpers";
@@ -37,7 +38,7 @@ export async function seedChartDisplay(scenario: Scenario, period: FinancialPeri
     scenario.reply(url => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "000660" && url.searchParams.get("period") === value, { body: chartDisplayBars(value) });
   }
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const chartSettings: ChartSettings = { v: 2, style: "candle", scale: "normal", visibleBars: null, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, compare: [], indicators: METRICS.map(kind => ({
+  const chartSettings: ChartSettings = { v: 2, style: "candle", scale: "normal", visibleBars: null, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, dayLevels: DEFAULT_DAY_LEVELS, compare: [], indicators: METRICS.map(kind => ({
     id: kind, spec: { kind }, panel: kind, visible: true, style: { colors: ["ind-1"], width: 1 },
   })), panels: METRICS.map(id => ({ id, stretch: 0.3 })) };
   const otherPeriod = period === "Y" ? "Q" : "Y";
