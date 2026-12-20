@@ -226,7 +226,9 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
   .mw-lhead.od-xhead .od-xbar-qty, .mw-lhead.od-xhead .xh-ended-diff, .mw-lhead.od-xhead[data-trap] .od-xbar-latest span { display:none; }
 }
 @container book (width < 240px) {
-  .bk :is(.mw-lr, .mw-lhead) { padding-inline:var(--s0); }
+  .bk > * { --mw-price-col:70px; }
+  .bk :is(.mw-lr, .mw-lhead, .mw-footer) { padding-inline:var(--s0); }
+  .bk .mw-qty-value { letter-spacing:-0.04em; }
 }
 @container win (height < 360px) {
   .bk > .mw-status-slot:empty { height:0; }
