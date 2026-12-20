@@ -29,14 +29,24 @@ export function indexQuote(symbol: SymbolCode, state: IndexState, fallbackBaseCe
   };
 }
 
-export function stockQuote(symbol: SymbolCode, state: QuoteState, venue: Venue = "combined"): Quote | null {
-  if (state.previousClose <= 0) return null;
-  const change = state.price - state.previousClose;
+export function stockQuote(
+  symbol: SymbolCode,
+  state: QuoteState,
+  venue: Venue = "combined",
+  fallbackPreviousClose?: number,
+): Quote | null {
+  if (state.price <= 0) return null;
+  const previousClose = state.previousClose > 0
+    ? state.previousClose
+    : fallbackPreviousClose !== undefined && fallbackPreviousClose > 0
+      ? fallbackPreviousClose
+      : 0;
+  const change = previousClose > 0 ? state.price - previousClose : 0;
   const quote: Quote = {
     symbol,
     price: state.price,
     change,
-    changeRate: (change / state.previousClose) * 100,
+    changeRate: previousClose > 0 ? (change / previousClose) * 100 : 0,
     volume: state.volume,
     t: Math.floor(state.atMs / 1000),
     source: "realtime",
@@ -100,9 +110,13 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
     emitLimited();
   };
 
-  const emitQuote = (quote: Quote | null, venue: Venue = currentVenue): void => {
+  const emitQuote = (quote: Quote | null, venue: Venue = currentVenue, withoutPreviousClose = false): void => {
     if (quote !== null && currentEmit !== null) {
-      currentEmit({ type: "quotes", venue, quotes: [quote] });
+      currentEmit(
+        withoutPreviousClose
+          ? { type: "quotes", venue, quotes: [quote], withoutPreviousClose: [quote.symbol] }
+          : { type: "quotes", venue, quotes: [quote] },
+      );
     }
   };
 
@@ -165,6 +179,8 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
 
   const openStock = (slot: StockSlot): void => {
     const subscribedVenue = slot.venue;
+    let previousClose: number | undefined;
+    let baseDay: number | null = null;
     attachSlot(
       slot,
       { channel: "quote", venue: subscribedVenue, symbol: slot.code },
@@ -172,7 +188,13 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
         if (event.frame.body.channel !== "quote") return;
         if (event.frame.venue !== subscribedVenue || event.frame.venue !== currentVenue) return;
         markLimited(slot.code, false);
-        emitQuote(stockQuote(slot.code, event.frame.body.data, event.frame.venue), event.frame.venue);
+        const data = event.frame.body.data;
+        const day = kstDay(Math.floor(data.atMs / 1000));
+        if (baseDay !== null && baseDay !== day) previousClose = undefined;
+        baseDay = day;
+        if (data.previousClose > 0) previousClose = data.previousClose;
+        const resolvedClose = data.previousClose > 0 ? data.previousClose : previousClose;
+        emitQuote(stockQuote(slot.code, data, event.frame.venue, resolvedClose), event.frame.venue, resolvedClose === undefined);
       },
       slot.tier,
     );

@@ -53,7 +53,16 @@ function union(lists: Iterable<readonly SymbolCode[]>): SymbolCode[] {
 const sameOrder = (a: readonly SymbolCode[], b: readonly SymbolCode[]) => a.length === b.length && a.every((c, i) => c === b[i]);
 
 const preservesDayVolume = (quote: Quote): boolean =>
-  quote.source === "expected" || ((quote.venue === "krx" || quote.venue === "nxt") && quote.volume === 0);
+  quote.source === "expected" || (quote.venue !== null && quote.volume === 0);
+
+function applyPreviousClose(target: Quote, baseline: Quote): Quote {
+  const previousClose = baseline.price - baseline.change;
+  if (previousClose <= 0) return target;
+  const change = target.price - previousClose;
+  const changeRate = (change / previousClose) * 100;
+  if (change === target.change && changeRate === target.changeRate) return target;
+  return { ...target, change, changeRate };
+}
 
 function fillMissingDayTotals(target: Quote, baseline: Quote, onlyWhenZero: boolean): Quote {
   const preserveVolume = preservesDayVolume(target);
@@ -68,12 +77,20 @@ function fillMissingDayTotals(target: Quote, baseline: Quote, onlyWhenZero: bool
   return tradedMillionWon === undefined ? { ...target, volume } : { ...target, volume, tradedMillionWon };
 }
 
-function mergeRealtimeQuote(incoming: Quote, previous: Quote | undefined): Quote {
-  return previous ? fillMissingDayTotals(incoming, previous, false) : incoming;
+function mergeRealtimeQuote(
+  incoming: Quote,
+  previous: Quote | undefined,
+  missingPreviousClose: boolean,
+  previousMissingClose: boolean,
+): Quote {
+  if (!previous) return incoming;
+  const priced = missingPreviousClose && !previousMissingClose ? applyPreviousClose(incoming, previous) : incoming;
+  return fillMissingDayTotals(priced, previous, false);
 }
 
-function backfillFromPolled(existing: Quote, polled: Quote): Quote {
-  return fillMissingDayTotals(existing, polled, true);
+function backfillFromPolled(existing: Quote, polled: Quote, missingPreviousClose: boolean): Quote {
+  const priced = missingPreviousClose ? applyPreviousClose(existing, polled) : existing;
+  return fillMissingDayTotals(priced, polled, true);
 }
 
 /**
@@ -91,6 +108,7 @@ export class QuoteBook {
   // 서버는 이 집합이 바뀔 때만 다시 보낸다. 줄이 빠졌다 들어와도 서버가 새로 알리기 전까지는 이 값이 맞다.
   private serverLimited = new Set<SymbolCode>();
   private readonly rows = new Map<SymbolCode, WatchQuote>();
+  private readonly missingClose = new Set<SymbolCode>();
   private readonly pricedAt = new Map<SymbolCode, UnixSeconds>();
   private readonly listeners = new Map<SymbolCode, Set<() => void>>();
   private readonly primes = new Set<readonly SymbolCode[]>();
@@ -151,6 +169,7 @@ export class QuoteBook {
     this.primeAsked = new Set();
     this.scheduled = false;
     this.live = true;
+    this.missingClose.clear();
     for (const code of [...this.rows.keys()]) this.drop(code);
     this.listeners.clear();
   }
@@ -269,7 +288,10 @@ export class QuoteBook {
     if (!sameVenue()) return;
     for (const code of page.symbols) if (this.entries.has(code)) asked.delete(code);
     for (const q of quotes) {
-      if (this.needsPrime(q.symbol)) this.receive({ quote: q, limited: false, stale: true });
+      if (this.needsPrime(q.symbol)) {
+        this.missingClose.delete(q.symbol);
+        this.receive({ quote: q, limited: false, stale: true });
+      }
     }
   }
 
@@ -358,6 +380,7 @@ export class QuoteBook {
   private needsBackfill(code: SymbolCode): boolean {
     const q = this.get(code).quote;
     if (q === undefined) return false;
+    if (this.missingClose.has(code)) return true;
     if (preservesDayVolume(q) && q.volume === 0) return true;
     return q.tradedMillionWon === undefined && !isIndexCode(code);
   }
@@ -367,9 +390,12 @@ export class QuoteBook {
       if (!sameEntry(q.symbol)) continue;
       const row = this.get(q.symbol);
       if (this.needsQuote(q.symbol, acceptStale)) {
+        this.missingClose.delete(q.symbol);
         this.receive({ quote: q, limited: row.limited, stale: !this.live || row.limited });
       } else if (row.quote !== undefined) {
-        const merged = backfillFromPolled(row.quote, q);
+        const lackingClose = this.missingClose.has(q.symbol);
+        const merged = backfillFromPolled(row.quote, q, lackingClose);
+        if (lackingClose && q.price - q.change > 0) this.missingClose.delete(q.symbol);
         if (merged !== row.quote) this.put(q.symbol, { quote: merged, limited: row.limited, stale: row.stale });
       }
     }
@@ -397,15 +423,22 @@ export class QuoteBook {
 
   private onEvent(e: QuoteEvent): void {
     switch (e.type) {
-      case "quotes":
+      case "quotes": {
         if (e.venue !== this.venue) return;
+        const withoutClose = e.withoutPreviousClose ? new Set(e.withoutPreviousClose) : null;
         for (const q of e.quotes) {
           if (!this.entries.has(q.symbol)) continue;
           const row = this.get(q.symbol);
-          const quote = mergeRealtimeQuote(q, row.quote);
+          const lackingClose = withoutClose?.has(q.symbol) === true;
+          const prevLackingClose = this.missingClose.has(q.symbol);
+          const quote = mergeRealtimeQuote(q, row.quote, lackingClose, prevLackingClose);
+          const resolvedClose = !lackingClose || (row.quote !== undefined && !prevLackingClose && row.quote.price - row.quote.change > 0);
+          if (resolvedClose) this.missingClose.delete(q.symbol);
+          else this.missingClose.add(q.symbol);
           this.receive({ quote, limited: row.limited, stale: !this.live || row.limited });
         }
         return;
+      }
       case "watch_limited": {
         this.serverLimited = new Set(e.symbols);
         const recovered: SymbolCode[] = [];
@@ -447,6 +480,7 @@ export class QuoteBook {
   }
 
   private drop(code: SymbolCode): void {
+    this.missingClose.delete(code);
     this.pricedAt.delete(code);
     if (this.rows.delete(code)) this.notify(code);
   }

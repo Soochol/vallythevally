@@ -252,8 +252,7 @@ export class EngineService {
     this.tossBridge = parsedToss;
     const engine = this.loader.running();
     if (!engine || (sameKis && sameToss)) return;
-    if (engine.setBridges) engine.setBridges(this.kisBridge, this.tossBridge);
-    else engine.setKisBridge?.(this.kisBridge);
+    engine.setBridges(this.kisBridge, this.tossBridge);
     void this.reloadKeys(true);
   }
 

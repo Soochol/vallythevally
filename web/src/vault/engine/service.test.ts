@@ -160,6 +160,7 @@ function rig(options: {
       if (options.failLoad) return Promise.reject(new Error("bad module"));
       const engine: RunningEngine = {
         command: (command) => commands.push(command),
+        setBridges: () => undefined,
         dispose: () => {
           disposed += 1;
         },
@@ -834,7 +835,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
       clearTimer: clock.clearTimer,
       openStore: () => Promise.resolve(store),
       createAudit: () => audit,
-      startEngine: async () => ({ command: () => {}, dispose: () => {} }),
+      startEngine: async () => ({ command: () => {}, setBridges: () => {}, dispose: () => {} }),
     });
 
     const first = new FakeAppPort();

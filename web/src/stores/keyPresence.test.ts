@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
-import { accountSignatureOf, countsAsSeatKey, directKiwoomUsable, directUsable, hasDirectAccount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, tossDirectOnly, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
+import { accountSignatureOf, countsAsSeatKey, directFeedLive, directKiwoomUsable, directUsable, hasDirectAccount, kiwoomSeatReadyCount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, tossDirectOnly, tossSeatReadyCount, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
 
 const A = "A".repeat(43);
 const B = "B".repeat(43);
@@ -451,5 +451,36 @@ describe("키 보유 스토어", () => {
     expect(directKiwoomUsable(state())).toBe(true);
     expect(tossDirectOnly(state())).toBe(false);
     expect(watchlistSymbolCap(state(), true)).toBe(150);
+  });
+
+  test("키움과 토스가 공존할 때 키움 풀이 ip_registration_needed여도 토스 직결 자리와 75종목 상한이 유지된다", () => {
+    state().setEngine("ready");
+    state().receiveKeys([
+      { id: A, broker: "kiwoom", alias: "키움" },
+      { id: B, broker: "toss", alias: "토스" },
+    ]);
+    state().receiveEvent(view(A, "ready"));
+    state().receiveEvent(view(B, "ready"));
+    state().setOwner(A, "owned");
+    state().setOwner(B, "owned");
+    state().receiveEvent({
+      type: "seats",
+      subscribe: [["005930", B], ["000660", A]],
+      release: [],
+      overflow: [],
+      pool: { type: "ip_registration_needed", sinceMs: 1 },
+    });
+
+    expect(kiwoomSeatReadyCount(state())).toBe(0);
+    expect(tossSeatReadyCount(state())).toBe(1);
+    expect(usableDirectKeyCount(state())).toBe(1);
+    expect(directUsable(state())).toBe(true);
+    expect(directKiwoomUsable(state())).toBe(false);
+    expect(tossDirectOnly(state())).toBe(true);
+    expect(watchlistSymbolCap(state(), true)).toBe(75);
+    expect(directFeedLive(state())).toBe(true);
+    expect(seatDirectLive(state(), "005930")).toBe(true);
+    expect(seatDirectLive(state(), "000660")).toBe(false);
+    expect([...liveDirectSeats(state())]).toEqual(["005930"]);
   });
 });

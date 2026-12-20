@@ -22,7 +22,10 @@ export type SubEvent =
   | { type: "resync" };
 
 /** 관심종목 현재가 쪽 메시지. `resync`는 새 연결이라 서버의 `watch_limited`가 빈 상태부터 다시 온다는 뜻이다. */
-export type QuoteEvent = Extract<ServerMessage, { type: "quotes" | "watch_limited" }> | { type: "resync" };
+export type QuoteEvent =
+  | (Extract<ServerMessage, { type: "quotes" }> & { readonly withoutPreviousClose?: readonly SymbolCode[] })
+  | Extract<ServerMessage, { type: "watch_limited" }>
+  | { type: "resync" };
 
 export type FeedEvent =
   | Extract<ServerMessage, { type: "feed_subscribed" | "feed_trades" | "feed_book" | "feed_after_hours" | "feed_program" | "feed_brokers" | "feed_micro" | "feed_fresh_wall" | "feed_ofi" | "sub_error" }>

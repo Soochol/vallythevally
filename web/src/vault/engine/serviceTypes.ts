@@ -24,8 +24,7 @@ export interface AppPort {
 
 export interface RunningEngine {
   command(command: import("./types").EngineCommandWire): void;
-  setKisBridge?(bridge: KisBridgeConfig | null): void;
-  setBridges?(kis: KisBridgeConfig | null, toss: TossBridgeConfig | null): void;
+  setBridges(kis: KisBridgeConfig | null, toss: TossBridgeConfig | null): void;
   dispose(): void;
 }
 

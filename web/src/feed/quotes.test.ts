@@ -155,12 +155,88 @@ describe("주식 현재가 변환", () => {
     });
   });
 
-  test("기준가가 0 이하이면 무시하고 거래대금이 0이면 tradedMillionWon을 비워 둔다", () => {
-    expect(stockQuote("005930", sampleQuoteState({ previousClose: 0 }))).toBeNull();
-    expect(stockQuote("005930", sampleQuoteState({ previousClose: -100 }))).toBeNull();
+  test("현재가가 0 이하이면 무시하고 기준가가 0 이하인 체결가는 기준가 없이 실시간 Quote로 만든다", () => {
+    expect(stockQuote("005930", sampleQuoteState({ price: 0 }))).toBeNull();
+    expect(stockQuote("005930", sampleQuoteState({ price: -100 }))).toBeNull();
+    expect(stockQuote("005930", sampleQuoteState({ price: 72_500, previousClose: 0, volume: 0, tradedWon: 0 }))).toEqual({
+      symbol: "005930",
+      price: 72_500,
+      change: 0,
+      changeRate: 0,
+      volume: 0,
+      t: 1_795_000_005,
+      source: "realtime",
+      venue: "combined",
+    });
+    expect(stockQuote("005930", sampleQuoteState({ price: 72_500, previousClose: 0, volume: 0, tradedWon: 0 }), "combined", 70_000)).toEqual({
+      symbol: "005930",
+      price: 72_500,
+      change: 2_500,
+      changeRate: (2_500 / 70_000) * 100,
+      volume: 0,
+      t: 1_795_000_005,
+      source: "realtime",
+      venue: "combined",
+    });
     const quote = stockQuote("005930", sampleQuoteState({ tradedWon: 0 }));
     expect(quote).not.toBeNull();
     expect("tradedMillionWon" in quote!).toBe(false);
+  });
+
+  test("기준가 없는 직결 주식 프레임은 withoutPreviousClose와 함께 내보내고 같은 날 기준가를 받으면 이어서 쓴다", () => {
+    const direct = fakeDirect(["005930"]);
+    const emitted: QuoteEvent[] = [];
+    const route = publicWatchRoute({ hub: null, direct: direct.engine, deps: direct.clock.deps });
+
+    route.watch(["005930"], "combined", (event) => emitted.push(event));
+    const sub = direct.subs[0]!;
+    sub.handler({
+      type: "frame",
+      stream: sub.ref,
+      frame: {
+        kind: "delta",
+        venue: "combined",
+        symbol: 0,
+        sequence: 1,
+        body: { channel: "quote", data: sampleQuoteState({ atMs: 1_795_000_001_000, price: 72_500, previousClose: 0, open: 0, high: 0, low: 0, volume: 0, tradedWon: 0 }) },
+      },
+    });
+    expect(emitted).toEqual([
+      {
+        type: "quotes",
+        venue: "combined",
+        quotes: [{ symbol: "005930", price: 72_500, change: 0, changeRate: 0, volume: 0, t: 1_795_000_001, source: "realtime", venue: "combined" }],
+        withoutPreviousClose: ["005930"],
+      },
+    ]);
+
+    sub.handler({
+      type: "frame",
+      stream: sub.ref,
+      frame: {
+        kind: "delta",
+        venue: "combined",
+        symbol: 0,
+        sequence: 2,
+        body: { channel: "quote", data: sampleQuoteState({ atMs: 1_795_000_002_000, price: 73_000, previousClose: 70_000, tradedWon: 0 }) },
+      },
+    });
+    sub.handler({
+      type: "frame",
+      stream: sub.ref,
+      frame: {
+        kind: "delta",
+        venue: "combined",
+        symbol: 0,
+        sequence: 3,
+        body: { channel: "quote", data: sampleQuoteState({ atMs: 1_795_000_003_000, price: 73_500, previousClose: 0, volume: 0, tradedWon: 0 }) },
+      },
+    });
+    expect(emitted.at(-1)).toEqual({
+      type: "quotes",
+      venue: "combined",
+      quotes: [{ symbol: "005930", price: 73_500, change: 3_500, changeRate: (3_500 / 70_000) * 100, volume: 0, t: 1_795_000_003, source: "realtime", venue: "combined" }],
+    });
   });
 });
 

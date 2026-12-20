@@ -67,11 +67,6 @@ export class EngineHost {
     return this.faultCount;
   }
 
-  setKisBridge(bridge: KisBridgeConfig | null): void {
-    this.kisBridge = bridge;
-    this.command({ type: "set_host_capabilities", kis: this.kisBridge !== null, toss: this.tossBridge !== null });
-  }
-
   setBridges(kis: KisBridgeConfig | null, toss: TossBridgeConfig | null): void {
     this.kisBridge = kis;
     this.tossBridge = toss;

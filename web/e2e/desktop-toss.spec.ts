@@ -377,7 +377,6 @@ test("앱의 토스 단독 사용자는 호가 2건·기타 1건으로 99건 안
 
   const watchStocks = [CODE, ...makeCodes(200001, 102)];
   registerSymbols(scenario, watchStocks);
-  servePolledQuotes(scenario, watchStocks);
   scenario.documents.saveWatchlists({
     revision: 100,
     lists: [{ id: "L", name: "토스관심", symbols: ["IDX:001", ...watchStocks] }],
@@ -395,6 +394,7 @@ test("앱의 토스 단독 사용자는 호가 2건·기타 1건으로 99건 안
     { "300001": { rate: 1.5, traded: 500_000 } },
     { revision: 100, themes: [{ id: "T1", name: "반도체", symbols: ["300001"] }] },
   );
+  servePolledQuotes(scenario, [...watchStocks, "300001"]);
 
   await seedVaultKeys(page, [{ broker: "toss", ...TOSS_KEY }]);
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -429,6 +429,13 @@ test("앱의 토스 단독 사용자는 호가 2건·기타 1건으로 99건 안
   );
   await expect(page.getByTestId("book-total-ask")).toHaveText("111");
   await expect(page.getByTestId("book-total-bid")).toHaveText("222");
+
+  const watch = page.getByRole("complementary", { name: "관심종목" });
+  const stockRow = watch.locator(`li[data-code="${CODE}"]`);
+  await expect(stockRow).toContainText("10,000");
+  tossBridge.liveSocket()!.sendTrade(CODE, 10_500, 120);
+  await expect(stockRow).toContainText("10,500");
+  await expect(stockRow).toContainText("+5.00%");
 
   await expect.poll(() => activeHubStockSymbols(hub).size).toBe(0);
   await expect.poll(() => hubStreams(hub).some((stream) => stream === "index|combined|IDX:001")).toBe(true);

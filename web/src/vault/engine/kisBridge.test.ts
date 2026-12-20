@@ -204,7 +204,7 @@ describe("EngineHost 한투 다리 실행", () => {
     ]);
   });
 
-  test("다리가 없으면 한투 호출을 즉시 실패 처리하고 setKisBridge로 능력을 켠다", async () => {
+  test("다리가 없으면 한투 호출을 즉시 실패 처리하고 setBridges로 능력을 켠다", async () => {
     const rig = makeRig();
     const host = new EngineHost(rig.deps(() => Promise.resolve({ status: 200, text: () => Promise.resolve("{}") })), () => undefined, () => undefined);
     rig.engine.reply([
@@ -219,7 +219,7 @@ describe("EngineHost 한투 다리 실행", () => {
     expect(rig.engine.inputs.map((item) => item.input)).toContainEqual({ type: "http", value: { id: 1, result: { type: "failed", stage: "connect", timedOut: false } } });
     expect(rig.engine.inputs.map((item) => item.input)).toContainEqual({ type: "ws_closed", value: { key: "KIS-1" } });
 
-    host.setKisBridge(BRIDGE);
+    host.setBridges(BRIDGE, null);
     expect(rig.engine.inputs.at(-1)!.input).toEqual({ type: "command", value: { type: "set_host_capabilities", kis: true, toss: false } });
   });
 
@@ -304,7 +304,7 @@ describe("워커 한투 키 적재와 자리 app", () => {
 
     const engine: RunningEngine = {
       command: (command) => commands.push(command),
-      setKisBridge: (bridge) => bridges.push(bridge),
+      setBridges: (kis) => bridges.push(kis),
       dispose: () => undefined,
     };
     const store: WorkerStore = {

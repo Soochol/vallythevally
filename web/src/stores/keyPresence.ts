@@ -160,31 +160,49 @@ const isOwnedReadyKey = (key: Pick<PresenceKey, "owner" | "view" | "disabled">):
 const keySeatReady = (key: Pick<PresenceKey, "broker" | "owner" | "view" | "disabled">): boolean =>
   SEAT_BROKER[key.broker] && isOwnedReadyKey(key);
 
+const isEngineReady = (state: Pick<KeyPresenceState, "engine">): boolean => state.engine === "ready";
+
 const isPoolRunning = (state: Pick<KeyPresenceState, "engine" | "pool">): boolean =>
-  state.engine === "ready" && (state.pool === null || state.pool.type === "running");
+  isEngineReady(state) && (state.pool === null || state.pool.type === "running");
+
+const brokerPoolReady = (state: Pick<KeyPresenceState, "engine" | "pool">, broker: PresenceKey["broker"]): boolean => {
+  switch (broker) {
+    case "kiwoom":
+      return isPoolRunning(state);
+    case "toss":
+      return isEngineReady(state);
+    case "kis":
+      return false;
+  }
+};
+
+const keyDirectReady = (
+  state: Pick<KeyPresenceState, "engine" | "pool">,
+  key: Pick<PresenceKey, "broker" | "owner" | "view" | "disabled">,
+): boolean => brokerPoolReady(state, key.broker) && keySeatReady(key);
 
 const sessionLive = (session: BrokerSessionState | undefined): boolean => session === undefined || session === "connected";
 
 export const kiwoomSeatReadyCount = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): number =>
   isPoolRunning(state) ? state.keys.filter((key) => key.broker === "kiwoom" && isOwnedReadyKey(key)).length : 0;
 
-export const tossSeatReadyCount = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): number =>
-  isPoolRunning(state) ? state.keys.filter((key) => key.broker === "toss" && isOwnedReadyKey(key)).length : 0;
+export const tossSeatReadyCount = (state: Pick<KeyPresenceState, "engine" | "keys">): number =>
+  isEngineReady(state) ? state.keys.filter((key) => key.broker === "toss" && isOwnedReadyKey(key)).length : 0;
 
 export const usableDirectKeyCount = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): number =>
-  isPoolRunning(state) ? state.keys.filter(keySeatReady).length : 0;
+  state.keys.filter((key) => keyDirectReady(state, key)).length;
 
 export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
   usableDirectKeyCount(state) > 0;
 
 export const tossDirectOnly = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
-  isPoolRunning(state) && kiwoomSeatReadyCount(state) === 0 && tossSeatReadyCount(state) > 0;
+  kiwoomSeatReadyCount(state) === 0 && tossSeatReadyCount(state) > 0;
 
 export function watchlistSymbolCap(
   state: Pick<KeyPresenceState, "engine" | "pool" | "keys">,
   publicMode: boolean,
 ): number | null {
-  if (!publicMode || !isPoolRunning(state)) return null;
+  if (!publicMode) return null;
   const kiwoom = kiwoomSeatReadyCount(state);
   if (kiwoom > 0) return WATCH_SYMBOLS_PER_KEY * kiwoom;
   return tossSeatReadyCount(state) > 0 ? TOSS_WATCH_SYMBOLS_LIMIT : null;
@@ -202,18 +220,19 @@ export function seatDirectLive(
   state: Pick<KeyPresenceState, "engine" | "pool" | "keys" | "seats" | "sessions">,
   symbol: string,
 ): boolean {
-  if (!isPoolRunning(state)) return false;
   const keyId = state.seats.get(symbol);
   if (keyId === undefined) return false;
   const key = state.keys.find((candidate) => candidate.id === keyId);
-  return key !== undefined && keySeatReady(key) && sessionLive(state.sessions[keyId]);
+  return key !== undefined && keyDirectReady(state, key) && sessionLive(state.sessions[keyId]);
 }
 
 export const directFeedLive = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys" | "sessions">): boolean =>
-  isPoolRunning(state) && state.keys.some((key) => keySeatReady(key) && sessionLive(state.sessions[key.id]));
+  state.keys.some((key) => keyDirectReady(state, key) && sessionLive(state.sessions[key.id]));
 
-export function liveDirectSeats(state: Pick<KeyPresenceState, "keys" | "seats" | "sessions">): Set<string> {
-  const readyKeys = new Set(state.keys.filter(keySeatReady).map((key) => key.id));
+export function liveDirectSeats(
+  state: Pick<KeyPresenceState, "engine" | "pool" | "keys" | "seats" | "sessions">,
+): Set<string> {
+  const readyKeys = new Set(state.keys.filter((key) => keyDirectReady(state, key)).map((key) => key.id));
   const live = new Set<string>();
   for (const [symbol, keyId] of state.seats) {
     if (readyKeys.has(keyId) && sessionLive(state.sessions[keyId])) live.add(symbol);
