@@ -324,7 +324,9 @@ fn tap_record(recv_ms: i64, kind: u8, payload: &str) -> Vec<u8> {
 
 async fn next_source_state(socket: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>) -> contract::feed::SourceState {
     loop {
-        if let FeedServerMessage::Source { state, channel: FeedChannel::Trades, .. } = next_control(socket).await {
+        let reply = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+        let Message::Text(text) = reply else { continue };
+        if let FeedServerMessage::Source { state, channel: FeedChannel::Trades, .. } = serde_json::from_str(&text).unwrap() {
             return state;
         }
     }

@@ -1236,3 +1236,86 @@ fn quote_venues_route_independently_without_cross_venue_mixing() {
     assert_eq!(combined_frames.len(), 1);
     assert_eq!((combined_frames[0].venue, &combined_frames[0].body), (FeedVenue::Combined, &FeedBody::Quote(combined_state)));
 }
+
+#[test]
+fn a_trade_reaches_subscribers_without_waiting_for_the_upkeep_flush() {
+    let mut hub = Hub::new(config());
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    hub.flush_ready();
+    drain(&outbox);
+    hub.ingest(trades("005930", vec![print(1)]));
+    hub.flush_ready();
+    let first = frames(drain(&outbox));
+    assert_eq!(first.iter().map(|frame| (frame.kind, frame.sequence)).collect::<Vec<_>>(), vec![(FrameKind::Snapshot, Sequence(1))]);
+    hub.ingest(trades("005930", vec![print(2)]));
+    hub.flush_ready();
+    let second = frames(drain(&outbox));
+    assert_eq!(second.iter().map(|frame| (frame.kind, frame.sequence)).collect::<Vec<_>>(), vec![(FrameKind::Delta, Sequence(2))]);
+    assert_eq!(prints_of(&second), vec![print(2)]);
+    hub.ingest(trades("005930", vec![print(3)]));
+    hub.ingest(trades("005930", vec![print(4)]));
+    hub.flush_ready();
+    let arrived_together = frames(drain(&outbox));
+    assert_eq!(arrived_together.len(), 1, "한 번에 꺼낸 체결은 프레임 하나로 간다");
+    assert_eq!(prints_of(&arrived_together), vec![print(3), print(4)]);
+    hub.flush();
+    assert!(drain(&outbox).is_empty(), "이미 보낸 자료는 정기 flush가 다시 보내지 않는다");
+}
+
+#[test]
+fn a_new_subscriber_gets_the_snapshot_without_waiting_for_the_upkeep_flush() {
+    let mut hub = Hub::new(config());
+    let first = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Book, "005930", None));
+    hub.ingest(book("005930", 7));
+    hub.flush_ready();
+    drain(&first);
+    let joining = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Book, "005930", None));
+    hub.flush_ready();
+    let snapshot = frames(drain(&joining));
+    assert_eq!(snapshot.len(), 1);
+    assert_eq!(snapshot[0].kind, FrameKind::Snapshot);
+    assert!(matches!(&snapshot[0].body, FeedBody::Book(state) if state.bids[0].price == 7));
+    assert!(drain(&first).is_empty(), "기존 구독자에게는 새 구독 때문에 다시 보내지 않는다");
+}
+
+#[test]
+fn only_subscribers_of_the_changed_stream_receive_it() {
+    let mut hub = Hub::new(config());
+    let samsung = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    let hynix = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Trades, "000660", None));
+    hub.flush_ready();
+    drain(&samsung);
+    drain(&hynix);
+    hub.ingest(trades("005930", vec![print(1)]));
+    hub.flush_ready();
+    assert_eq!(prints_of(&frames(drain(&samsung))), vec![print(1)]);
+    assert!(drain(&hynix).is_empty());
+}
+
+#[test]
+fn a_lagging_connection_waits_for_the_upkeep_flush_and_loses_no_trades() {
+    let config = HubConfig { outbox_bytes: 500, slow_flushes: 100, ..config() };
+    let mut hub = Hub::new(config);
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    hub.flush_ready();
+    drain(&outbox);
+    let mut sent = Vec::new();
+    for round in 0..20u32 {
+        let batch: Vec<TradePrint> = (0..10).map(|n| print(round * 100 + n)).collect();
+        sent.extend(batch.clone());
+        hub.ingest(trades("005930", batch));
+        hub.flush_ready();
+    }
+    assert!(outbox.bytes() >= 500, "밀린 연결은 상한에서 더 받지 않는다: {}", outbox.bytes());
+    let mut received = prints_of(&frames(drain(&outbox)));
+    assert!(received.len() < sent.len(), "즉시 경로는 밀린 연결을 건너뛴다");
+    hub.flush();
+    received.extend(prints_of(&frames(drain(&outbox))));
+    assert_eq!(received, sent, "정기 flush가 밀린 연결을 따라잡게 한다");
+}

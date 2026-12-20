@@ -9,7 +9,7 @@ use contract::feed::{FeedChannel, FeedClientMessage, FeedServerMessage, FeedVenu
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use contract::ticket::{AccountId, Audience, TicketClaims, TicketId, TicketSigner};
 use domain::{KstDate, KstTime, TimeOfDay};
-use feed_hub::{BATCH_INTERVAL, ConnId, ConnectionLimits, Hub, HubConfig, Now, Outbox, router, spawn_hub};
+use feed_hub::{ConnId, ConnectionLimits, Hub, HubConfig, Now, Outbox, UPKEEP_INTERVAL, router, spawn_hub};
 use feed_ingest::tap::SOURCE_LOG_WINDOW;
 use feed_ingest::{IngestCommand, KeyName, TapConfig, TapKeyPlan, TapPlan, spawn_tap};
 use futures_util::{SinkExt, StreamExt};
@@ -265,7 +265,7 @@ fn websocket_close_logs_code_reason_and_duration_without_secrets() {
                     .collect();
                 seq += 1;
                 ingest.send(IngestEvent::Data { data: MarketData::Trades { symbol: code("005930"), venue: FeedVenue::Combined, prints } }).await.unwrap();
-                tokio::time::sleep(BATCH_INTERVAL).await;
+                tokio::time::sleep(UPKEEP_INTERVAL).await;
                 assert!(seq < 40, "느린 소비자 종료가 일어나지 않았다");
             }
 
