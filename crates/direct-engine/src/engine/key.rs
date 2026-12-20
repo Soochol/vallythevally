@@ -159,6 +159,14 @@ impl Entry {
         matches!(self.phase, KeyPhase::Authed { socket: SocketPhase::Live, .. })
     }
 
+    pub(super) fn socket_timed_out(&self, now_ms: i64) -> bool {
+        match self.key.broker {
+            Broker::Kiwoom => self.market.timed_out(now_ms),
+            Broker::Toss => self.toss_ws.timed_out(now_ms),
+            Broker::Kis => false,
+        }
+    }
+
     pub(super) fn next_wake_ms(&self) -> Option<i64> {
         match &self.phase {
             KeyPhase::Parked(_) | KeyPhase::Issuing { .. } => None,
@@ -749,7 +757,12 @@ impl Engine {
 
     fn toss_ws_frame(&mut self, now_ms: i64, id: KeyId, text: &str, out: &mut Vec<Output>) {
         match toss_parse_ws_frame(text) {
-            TossWsFrame::Pong | TossWsFrame::Subscriptions { .. } | TossWsFrame::Other => {}
+            TossWsFrame::Pong => {
+                if let Some(entry) = self.keys.get_mut(&id) {
+                    entry.toss_ws.on_pong(now_ms);
+                }
+            }
+            TossWsFrame::Subscriptions { .. } | TossWsFrame::Other => {}
             TossWsFrame::Error { code, message } => match toss_classify_ws_error(&code, &message).category {
                 TossErrorCategory::AuthRevoked => {
                     let refreshing = matches!(
