@@ -221,7 +221,7 @@ test.describe("일반주문창 시간외 선택 중 16:00 넘김", () => {
     const reopens = "다음 거래일 08:30 장전 시간외에 열립니다";
     await expect(typeCell(window, "after_hours_close")).toBeDisabled();
     await expect(typeCell(window, "after_hours_close")).toHaveAttribute("aria-pressed", "true");
-    await expect(typeCell(window, "after_hours_close")).toHaveAttribute("title", reopens);
+    await expect(typeCell(window, "after_hours_close")).toHaveAccessibleDescription(reopens);
     await expect(typeCell(window, "limit")).toHaveAttribute("aria-pressed", "false");
     await expect(window.getByTestId("normal-order-price-input")).toBeDisabled();
     await expect(window.getByTestId("normal-order-submit")).toBeDisabled();
