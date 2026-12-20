@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
 import type { Screen } from "../src/api/generated/Screen";
@@ -345,7 +346,7 @@ test("키 사용자의 관심종목 한도는 150×쓸 수 있는 키 수이며 
   await expect(blockedOption).toHaveAttribute("aria-disabled", "false");
   await blockedOption.click();
 
-  await expect(page.locator(".ui-toast").filter({ hasText: "관심종목은 150종목까지 넣을 수 있습니다" })).toBeVisible();
+  await expect(toasts(page).filter({ hasText: "관심종목은 150종목까지 넣을 수 있습니다" })).toBeVisible();
   await expect(capLabel).toHaveText("206 / 150종목");
 });
 

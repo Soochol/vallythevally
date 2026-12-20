@@ -9,19 +9,13 @@ import { type ChartWindowState, chartWindow, chartWindows, DEFAULT_LAYOUT, type 
 export interface ToastUndo {
   available(): boolean;
   run(): void;
-  subscribe(listener: () => void): () => void;
-  shortcut?: string;
-}
-
-export interface ToastAction {
-  readonly label: string;
-  readonly run: () => void;
 }
 
 export type ToastTone = "info" | "success" | "warning" | "error";
-export interface ToastOptions { tone?: ToastTone; undo?: ToastUndo; action?: ToastAction }
-export interface ToastEntry { id: number; text: string; tone: ToastTone; undo?: ToastUndo; action?: ToastAction }
+export interface ToastOptions { tone?: ToastTone; undo?: ToastUndo }
+export interface ToastEntry { id: number; text: string; tone: ToastTone; undo?: ToastUndo }
 export const MAX_TOASTS = 3;
+export const TOAST_MS = 6000;
 
 const isUndo = (value: ToastUndo | ToastOptions): value is ToastUndo => "run" in value;
 
@@ -209,11 +203,12 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   openHotkeySheet: () => set({ dialog: { kind: "hotkey-sheet" } }),
   openSystemSettings: (place) => set({ dialog: { kind: "system-settings", place } }),
   closeDialog: () => set({ dialog: null }),
-  showToast: (text, options = {}) => set((s) => {
-    const { tone = "info", undo, action }: ToastOptions = isUndo(options) ? { undo: options } : options;
-    const entry: ToastEntry = { id: ++toastId, text, tone, undo, action };
-    return toastState(keepNewest([...visibleToasts(s).filter((toast) => toast.text !== text || toast.tone !== tone), entry]));
-  }),
+  showToast: (text, options = {}) => {
+    const { tone = "info", undo }: ToastOptions = isUndo(options) ? { undo: options } : options;
+    const entry: ToastEntry = { id: ++toastId, text, tone, undo };
+    set((s) => toastState(keepNewest([...visibleToasts(s).filter((toast) => toast.text !== text || toast.tone !== tone), entry])));
+    setTimeout(() => useSelectionStore.getState().clearToast(entry.id), TOAST_MS);
+  },
   clearToast: (id) => set((s) => (visibleToasts(s).some((toast) => toast.id === id) ? toastState(visibleToasts(s).filter((toast) => toast.id !== id)) : s)),
   clearToasts: () => set(toastState([])),
 }));
@@ -235,6 +230,15 @@ const NO_TOASTS: readonly ToastEntry[] = [];
 
 export function visibleToasts(state: Pick<SelectionState, "toast" | "toasts">): readonly ToastEntry[] {
   return state.toast === null ? NO_TOASTS : state.toasts;
+}
+
+export function runLatestToastUndo(): boolean {
+  const state = useSelectionStore.getState();
+  const entry = visibleToasts(state).findLast((toast) => toast.undo?.available() === true);
+  if (entry?.undo === undefined) return false;
+  entry.undo.run();
+  state.clearToast(entry.id);
+  return true;
 }
 
 export function periodTargetChart(

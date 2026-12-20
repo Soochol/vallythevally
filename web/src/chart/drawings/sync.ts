@@ -158,7 +158,7 @@ export class DrawingSync {
   commitWithUndo(cellId: WindowId, ops: readonly DrawingOp[], message: string) {
     if (!this.commit(cellId, ops)) return;
     const action = historyUndo(() => this.history(cellId), () => this.undo(cellId));
-    useSelectionStore.getState().showToast(message, { ...action, subscribe: this.subscribe, shortcut: "Ctrl+Z" });
+    useSelectionStore.getState().showToast(message, action);
   }
 
   undo(cellId: WindowId, redo = false) {

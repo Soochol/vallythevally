@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
 import { expect, pollSaved, test, type Scenario } from "./harness";
@@ -129,7 +130,7 @@ test("확대 화면 옆 목록에서 종목을 빼면 지도에서도 사라지�
   await expect(zoom.locator('.hm-tile[data-code="000660"]')).toHaveCount(0);
   await expect(zoom.locator('.hm-list-row[data-code="000660"]')).toHaveCount(0);
 
-  await page.locator(".ui-toast").last().getByRole("button", { name: /되돌리기/ }).click();
+  await undoLatestToast(page);
   await expect(zoom.locator('.hm-tile[data-code="000660"]')).toBeVisible();
   await expect(zoom.locator('.hm-list-row[data-code="000660"]')).toBeVisible();
 });

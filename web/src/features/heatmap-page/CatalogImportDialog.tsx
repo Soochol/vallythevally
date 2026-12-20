@@ -297,7 +297,7 @@ export function CatalogImportDialog({ catalog, mine, names, onImport, onClose }:
       {confirmReplace && (
         <div className="hm-cat-warn">
           <Notice tone="danger">
-            내 테마 {mine.length}개(종목 {catalogSymbolCount(mine)})가 지워지고 추천 테마 {pickedThemes.length}개로 바뀝니다. 토스트의 되돌리기나 Ctrl+Z로 되돌릴 수 있습니다.
+            내 테마 {mine.length}개(종목 {catalogSymbolCount(mine)})가 지워지고 추천 테마 {pickedThemes.length}개로 바뀝니다. Ctrl+Z로 되돌릴 수 있습니다.
           </Notice>
         </div>
       )}

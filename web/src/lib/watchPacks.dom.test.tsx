@@ -67,8 +67,7 @@ test("관심종목 빈 상태에서 묶음 칩을 누르면 종목과 그룹이 
   expect(list.groups).toHaveLength(1);
   expect(list.groups[0]?.name).toBe("반도체");
 
-  const undoButton = await screen.findByRole("button", { name: "되돌리기" });
-  fireEvent.click(undoButton);
+  fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", ctrlKey: true });
 
   await waitFor(() => {
     expect(useWatchlistStore.getState().lists[0]?.symbols).toEqual([]);

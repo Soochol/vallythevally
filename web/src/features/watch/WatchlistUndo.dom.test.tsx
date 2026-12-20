@@ -55,7 +55,7 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-test("종목 빼기 후 되돌리기 토스트에서 3회 충돌 시 토스트 안내가 뜨고 서버 자료를 덮어쓰지 않는다", async () => {
+test("종목 빼기 후 Ctrl+Z 되돌리기에서 3회 충돌 시 토스트 안내가 뜨고 서버 자료를 덮어쓰지 않는다", async () => {
   const { client } = renderWithProviders(
     <>
       <ShellAlertButton variant="desktop" />
@@ -69,7 +69,7 @@ test("종목 빼기 후 되돌리기 토스트에서 3회 충돌 시 토스트 �
   await waitFor(() => expect(server.lists[0]!.symbols).toEqual(["005930", "005935"]));
 
   putMode = "conflict";
-  fireEvent.click(await screen.findByRole("button", { name: /^되돌리기$/ }));
+  fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", ctrlKey: true });
   expect(await screen.findByText("다른 곳에서 바뀌어 되돌리지 못했습니다")).toBeTruthy();
   expect(server.lists[0]!.symbols).toEqual(["005930", "005935"]);
   client.clear();
@@ -90,7 +90,7 @@ test("저장 실패 경고가 뜬 뒤 되돌리기는 실패 본문을 재전송
   expect((await screen.findByTestId("shell-alert")).textContent).toBe("저장 실패");
 
   putMode = "ok";
-  fireEvent.click(await screen.findByRole("button", { name: /^되돌리기$/ }));
+  fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", ctrlKey: true });
   await waitFor(() => expect(server.lists[0]!.symbols).toEqual(["005930", "086520", "005935"]));
   expect(useWatchlistStore.getState().lists[0]!.symbols).toEqual(["005930", "086520", "005935"]);
   client.clear();

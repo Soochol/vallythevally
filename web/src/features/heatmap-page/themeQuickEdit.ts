@@ -38,10 +38,9 @@ export async function addSymbolToThemeNow(client: QueryClient, theme: ThemeChoic
 }
 
 function restoreUndo(restore: () => void): ToastUndo & { done(): void } {
-  const listeners = new Set<() => void>();
   let used = false;
-  const done = () => { used = true; listeners.forEach((listener) => listener()); };
-  return { available: () => !used, run: () => { done(); restore(); }, subscribe: (listener) => { listeners.add(listener); return () => void listeners.delete(listener); }, done };
+  const done = () => { used = true; };
+  return { available: () => !used, run: () => { done(); restore(); }, done };
 }
 
 async function restoreSymbolToTheme(client: QueryClient, theme: ThemeChoice, code: SymbolCode, index: number, symbolName: string): Promise<void> {

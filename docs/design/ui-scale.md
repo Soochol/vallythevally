@@ -20,7 +20,7 @@
 | 반경 | `--r-s` `--r-m` `--r-l` | 4 조작부 · 6 뜨는 면 · 8 창. 알약(`--r-round`)은 칩·스위치와 종목 글자 원(`.symbol-mark`)만. |
 | 그림자·고리 | `--shadow-s` `--shadow` `--ring-line` `--ring-strong` `--ring-focus` | 메뉴·풍선 · 대화상자 · 안쪽 선 |
 | 스크롤바 | `--scrollbar-w` `--scrollbar-thumb` | 폭 4px · 막대 색. 모양은 `index.css`의 공통 규칙 하나가 모든 스크롤 영역에 준다. 터치 기기는 브라우저가 내용 위에 띄우는 막대를 그대로 쓰므로 폭이 0이다. |
-| 겹침 순서 | `--z-sticky` `--z-rail` `--z-pop` `--z-dialog` `--z-toast` | 아래에서 위 순서 |
+| 겹침 순서 | `--z-sticky` `--z-rail` `--z-pop` `--z-dialog` | 아래에서 위 순서 |
 | 전환 | `--dur` `--dur-fast` | 120ms 이하 |
 
 ## 하지 말 것
@@ -88,7 +88,7 @@
 | 입력·표시 | `ui/Field` `ui/Badge` `ui/Notice` `ui/Kbd` `data-age/DataAgeNote` |
 | 열 머리 | `ui/ColHead` |
 | 뜨는 틀 | `overlay/PopoverFrame` `PopSearchField` `PopGroup` `PopRow` `PopSwitchRow` `PopItem` |
-| 뜨는 것 | `menu/Menu` `menu/RadioMenu` `overlay/Popover` `overlay/Tooltip` `overlay/Confirm` `dialog/DialogParts` `toast/Toast` |
+| 뜨는 것 | `menu/Menu` `menu/RadioMenu` `overlay/Popover` `overlay/Tooltip` `overlay/Confirm` `dialog/DialogParts` |
 | 빈 화면·불러오기·오류 | `overlay/State` |
 
 ## 감사 시험

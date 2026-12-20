@@ -8,7 +8,7 @@
 - **기준점은 화면 오른쪽 끝 봉의 봉 구간이다.** 바로가기(`jumpAnchor`)와 같은 기준(`periodKeepAnchor(bars, rightEdgeT(prev.period), prev.period, liveAtEnd)`)을 쓴다. 일반 상태에서 오른쪽 끝 봉이 마지막 봉이거나 봉이 비어 있으면 `null`을 돌려 실시간 추적을 유지한다. 바로가기 모드에서 일·주·월·분기·연봉으로 바꿀 때는 모드 끝 봉이 실시간이 아니므로 그 끝 봉의 날짜를 붙잡는다.
 - **새 주기에서 구간과 겹치는 마지막 봉을 오른쪽 끝에 둔다.** `lastBarBefore(bars, interval, nextPeriod)`는 짧은 주기에서 긴 주기로 바뀔 때도 대상 봉 구간(`barInterval(bar.t, nextPeriod).end > interval.start`)이 기준 구간과 겹치면 `moved`로 판정한다.
 - **과거 분봉 전환은 바로가기 모드로 1회 직행한다.** 대상이 분봉이고 기준 날짜가 오늘보다 이르면 `JumpableFeed.open(key, { date })`로 일반 봉 조회 없이 바로가기 모드를 곧바로 연다. 오늘 날짜 분봉은 일반 조회 뒤 `fitEndingAt`으로 옮기고, 일·주·월·분기·연봉은 바로가기 모드를 끝내고 `extend`로 과거 봉을 이어 받되 페이지 상한(`MAX_JUMP_PRESERVE_PAGES`)을 둔다.
-- **로딩 중 맞춤을 미루고 폴백만 토스트로 알린다.** `settleKeep`이 끝나기 전까지 상태를 `loading`으로 두고 `fitInitialRange`를 미뤄 최신 화면이 먼저 번쩍이지 않게 한다. 결과가 `moved`나 `cancelled`면 토스트를 띄우지 않고, `previous`·`empty`·`failed`는 `periodKeepNotice`(`jumpNotice` 문구 재사용)로 알린다. `empty`와 `failed`는 바로가기 모드를 끝내고 최신 봉으로 돌아간다.
+- **로딩 중 맞춤을 미루고 폴백만 알린다.** `settleKeep`이 끝나기 전까지 상태를 `loading`으로 두고 `fitInitialRange`를 미뤄 최신 화면이 먼저 번쩍이지 않게 한다. 결과가 `moved`나 `cancelled`면 알리지 않고, `previous`·`empty`·`failed`는 `periodKeepNotice`(`jumpNotice` 문구 재사용)로 알린다. `empty`와 `failed`는 바로가기 모드를 끝내고 최신 봉으로 돌아간다.
 - **틱 복기 재생과 진행 중 바로가기의 우선순위를 지킨다.** 같은 종목·거래소의 분봉끼리 틱 복기 재생 중 전환은 `preservesTickReplay`가 우선한다. 토글이 꺼져 있어도 바로가기 모드의 분봉끼리 전환 유지는 그대로 남긴다. 진행 중인 바로가기(`jumpToBar`)와 주기 전환이 겹치면 `jumpToken`으로 앞 작업을 취소한다. 종목이나 거래소가 함께 바뀌면 날짜를 유지하지 않는다.
 
 ## 따져 본 다른 길
@@ -36,5 +36,5 @@
 `keepDateOnPeriodChange`가 켜져 있더라도 바로가기 모드가 아닌 실시간 분봉 차트를 과거 날짜로 끌어 본 상태에서 다른 분봉으로 바꿀 때마다 바로가기 모드로 직행하면, 실시간 구독이 끊기고 다시 실시간으로 돌아오는 조작이 매번 필요하다. 이를 막기 위해 분봉끼리 전환 규칙을 아래처럼 고쳤다(`web/src/chart/chartTimeTravel.ts`, `web/src/chart/barJump.ts`).
 
 - **실시간 분봉끼리 전환은 실시간 차트와 구독을 유지한다.** 바로가기 모드 밖(`wasInJumpMode === false`)이며 직접 진입 대기(`pendingDirectEnter`)나 아카이브 틱 복기 전환이 아닐 때, 과거 날짜로 스크롤한 분봉에서 다른 분봉으로 바꾸면 `/api/bars/jump`를 열지 않고 `jumpRoute`의 `liveExtend` 경로(`extend`)로 일반 조회와 실시간 구독을 유지한 채 최대 `MAX_JUMP_PRESERVE_PAGES`페이지까지 과거 봉을 이어 받아 오른쪽 끝 봉 구간에 맞춘다. 로딩·정착 중 분봉을 연달아 전환해도 같은 `liveExtend` 경로를 유지하고, 정착이 끝나기 전 도착한 실시간 봉은 봉 배열에만 반영하고 `ready` 전환은 미룬다.
-- **이어 받기 한도를 넘으면 최신 봉으로 돌아가고 이동 버튼을 띄운다.** `MAX_JUMP_PRESERVE_PAGES`페이지를 받아도 기준 구간에 닿지 않고 더 받을 봉이 남아 있으면(`nextBefore !== null`), 실시간 상태를 유지한 채 최신 봉을 보이고 `periodKeepCappedNotice` 토스트에 `<날짜>로 이동` 버튼을 붙여 사용자가 원할 때만 그 기준 구간으로 바로가기 모드에 진입하게 한다. `nextBefore === null`로 끝난 경우는 한도 초과가 아닌 기존 `empty` 안내만 버튼 없이 띄운다.
+- **이어 받기 한도를 넘으면 최신 봉으로 돌아가고 한도 초과를 알린다.** `MAX_JUMP_PRESERVE_PAGES`페이지를 받아도 기준 구간에 닿지 않고 더 받을 봉이 남아 있으면(`nextBefore !== null`), 실시간 상태를 유지한 채 최신 봉을 보이고 `periodKeepCappedNotice`로 알린다. `nextBefore === null`로 끝난 경우는 한도 초과가 아닌 기존 `empty` 안내를 낸다.
 - **나머지 진입 규칙은 그대로 둔다.** 이미 바로가기 모드에 있거나 직접 진입 대기 중인 분봉 전환, 일·주·월·분기·연봉(일봉 시점 차단 포함)에서 과거 분봉으로의 전환, `keepDateOnPeriodChange` 꺼짐 동작은 바꾸지 않는다.

@@ -155,7 +155,7 @@ function dropOn(el: Element) {
   fireEvent.drop(el);
 }
 
-const clickUndo = () => fireEvent.click(screen.getAllByRole("button", { name: "되돌리기" }).at(-1)!);
+const pressUndo = () => fireEvent.keyDown(document.body, { code: "KeyZ", key: "z", ctrlKey: true });
 
 beforeEach(() => {
   installDomShims();
@@ -370,7 +370,7 @@ describe("칸", () => {
     expect(cellsOf()).toEqual([null, { symbol: "000660" }]);
     expect(cellEl(0).dataset.state).toBe("empty");
     expect(screen.getByText("1번 칸에서 삼성전자을(를) 뺐습니다")).toBeTruthy();
-    clickUndo();
+    pressUndo();
     expect(cellsOf()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "000660" }]);
   });
 
@@ -402,7 +402,7 @@ describe("칸", () => {
     expect(allCells()).toHaveLength(6);
     expect(screen.getByText("2종목을 모두 비웠습니다")).toBeTruthy();
     expect((screen.getByTestId("tape-clear-all-btn") as HTMLButtonElement).disabled).toBe(true);
-    clickUndo();
+    pressUndo();
     expect(cellsOf()).toEqual(cells);
   });
 
@@ -411,7 +411,8 @@ describe("칸", () => {
     renderWindow();
     fireEvent.click(screen.getByTestId("tape-clear-all-btn"));
     act(() => useLayoutStore.getState().setWindowTapeMatrix(winId, { grid: { cols: 4, rows: 1, cells: [] } }));
-    expect((screen.getByRole("button", { name: "되돌리기" }) as HTMLButtonElement).disabled).toBe(true);
+    pressUndo();
+    expect(cellsOf()).toEqual([]);
   });
 });
 
@@ -423,7 +424,7 @@ describe("끌어 놓기", () => {
     dropOn(cellEl(3));
     expect(cellsOf()).toEqual([{ symbol: "005930" }, null, null, { symbol: "000660" }]);
     expect(useSymbolDragStore.getState().payload).toBeNull();
-    clickUndo();
+    pressUndo();
     expect(cellsOf()).toEqual([{ symbol: "005930" }]);
   });
 
@@ -435,7 +436,7 @@ describe("끌어 놓기", () => {
     dropOn(cellEl(0));
     expect(cellsOf()).toEqual([{ symbol: "012450", venue: "nxt" }, { symbol: "000660" }, { symbol: "035420" }]);
     expect(screen.getByText("1번 칸: 삼성전자 → 한화에어로스페이스")).toBeTruthy();
-    clickUndo();
+    pressUndo();
     expect(cellsOf()).toEqual(cells);
   });
 
@@ -467,7 +468,7 @@ describe("끌어 놓기", () => {
     fireEvent.dragStart(cellEl(0));
     dropOn(cellEl(2));
     expect(cellsOf()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "krx" }]);
-    clickUndo();
+    pressUndo();
     expect(cellsOf()[2]).toEqual({ symbol: "000660", venue: "nxt" });
   });
 
@@ -480,7 +481,7 @@ describe("끌어 놓기", () => {
     expect(cellsOf()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "krx" }]);
     expect(screen.getByText("2번 칸: 삼성전자 거래소 앱 전체 따름 → KRX")).toBeTruthy();
     expect(screen.queryByText(/삼성전자 → 삼성전자/)).toBeNull();
-    clickUndo();
+    pressUndo();
     expect(cellsOf()).toEqual(cells);
   });
 

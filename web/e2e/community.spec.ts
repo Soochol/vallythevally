@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
@@ -337,7 +338,7 @@ test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 �
 
     await expect(newsButtonA.locator(".page-rail-badge")).toHaveText(String(badgeBefore + 1));
     await expect(page.getByTestId("important-notice-banner")).toHaveCount(0);
-    await expect(page.locator(".ui-toast")).toHaveCount(0);
+    await expect(toasts(page)).toHaveCount(0);
   } finally {
     await contextB.close();
   }

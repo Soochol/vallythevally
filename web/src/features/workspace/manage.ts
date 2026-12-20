@@ -41,7 +41,6 @@ export function latestArrangementUndo(): ToastUndo {
   return {
     available,
     run: () => { if (available()) useLayoutStore.getState().undoArrangement(); },
-    subscribe: (listener) => useLayoutStore.subscribe(listener),
   };
 }
 

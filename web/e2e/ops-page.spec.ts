@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import { expect, test } from "./harness";
 import { assertNoForbiddenCopy, setupPublicOpsSession } from "./fixtures/operator/opsData";
 
@@ -74,7 +75,7 @@ test("비운영자 세션은 레일에 운영이 없고 /ops 직접 접근은 �
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   await expect(rail.getByRole("link", { name: "시장 종합" })).toBeVisible();
   await expect(rail.getByRole("link", { name: "운영" })).toHaveCount(0);
-  await expect(page.locator(".ui-toast")).toHaveCount(0);
+  await expect(toasts(page)).toHaveCount(0);
   expect(scenario.requests.filter((req) => new URL(req.url()).pathname.startsWith("/v1/ops/"))).toEqual([]);
 });
 
@@ -87,7 +88,7 @@ test("운영자 세션이라도 /v1/ops/status가 404면 토스트 없이 작업
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("navigation", { name: "옆 막대" })).toBeVisible();
-  await expect(page.locator(".ui-toast")).toHaveCount(0);
+  await expect(toasts(page)).toHaveCount(0);
 });
 
 test("수집 현황판 탭에서 운영자 권한이 회수돼 /v1/ops/collector/*가 404를 돌려주면 작업 영역으로 이탈한다", async ({ page, scenario }) => {
@@ -102,7 +103,7 @@ test("수집 현황판 탭에서 운영자 권한이 회수돼 /v1/ops/collector
 
   await main.getByRole("tab", { name: "수집 현황판" }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator(".ui-toast")).toHaveCount(0);
+  await expect(toasts(page)).toHaveCount(0);
 });
 
 test("공개 모드 시스템 설정 대화상자는 수집 현황판 메뉴를 숨기고 /api/collector/access를 부르지 않는다", async ({ page, scenario }) => {

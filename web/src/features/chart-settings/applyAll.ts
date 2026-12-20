@@ -30,7 +30,6 @@ export function applyPeriodSettingsToAllWithUndo(cellId: WindowId, scope: Period
         clearPeriodSettingsHistory(profile);
         withoutSettingsHistory(() => useLayoutStore.getState().restorePeriodSettingsBatch(snapshot));
       },
-      subscribe: (listener) => useLayoutStore.subscribe(listener),
     },
   });
   return result;

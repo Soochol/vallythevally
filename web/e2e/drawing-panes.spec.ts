@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import type { Logical } from "lightweight-charts";
 import type { Locator, Page } from "@playwright/test";
 import type { DrawingPanel } from "../src/api/generated/DrawingPanel";
@@ -466,7 +467,7 @@ test("RSI 지우기는 드로잉을 삭제하지 않고 없는 패널 그룹으�
   await expect(missingGroup).toContainText("이 칸에 없는 패널");
   await expect(missingGroup).toContainText("70.00");
 
-  await page.getByRole("status").getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await expect.poll(() => paneCount(page)).toBe(4);
   await expect.poll(async () => (await mirror(page)).some((item) => item.id === RSI_HLINE_ID)).toBe(true);
   await expect(missingGroup).toHaveCount(0);

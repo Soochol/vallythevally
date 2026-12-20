@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
@@ -422,7 +423,7 @@ test("바로가기 첫 페이지가 장외 봉뿐이어도 이전 페이지에�
 
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(jumpRegularBars.at(-1)!.t));
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-bar-count", String(jumpRegularBars.length));
-  await expect(page.locator(".ui-toast")).toContainText(`5분 차트를 ${targetDate} 기준으로 옮겼습니다`);
+  await expect(toasts(page)).toContainText(`5분 차트를 ${targetDate} 기준으로 옮겼습니다`);
 });
 
 test("정규장만 보기 중 장외 실시간 수급 틱이 CVD·프로그램 지표와 시간축에 누수되지 않고 토글 전환 시 재조회하지 않는다", async ({ page, scenario }) => {

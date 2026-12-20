@@ -1,3 +1,4 @@
+import { toasts, undoLatestToast } from "./fixtures/toasts";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { Bar } from "../src/api/generated/Bar";
@@ -527,9 +528,8 @@ for (const closing of ["screener", "cell-1"] as const) {
     await expect(frame(page, "cell-0")).toHaveAttribute("data-active-cell", "");
     await expect(page.locator(":focus")).toBeInViewport({ ratio: 1 });
     await exposed(page.locator(":focus"));
-    const undo = page.getByRole("status").filter({ hasText: `${closing === "cell-1" ? "차트 2" : "스크리너"} 창을 닫았습니다` }).getByRole("button", { name: "되돌리기", exact: true });
-    await expect(undo).toBeEnabled({ timeout: 1500 });
-    await undo.click();
+    await expect(toasts(page).filter({ hasText: `${closing === "cell-1" ? "차트 2" : "스크리너"} 창을 닫았습니다` })).toHaveCount(1);
+    await undoLatestToast(page);
     await expect(head(page, closing)).toBeVisible();
     await pollSaved(() => windows(scenario).map((window) => window.id)).toEqual(original.map((window) => window.id));
     await pollSaved(() => placement(scenario)).toEqual(before);

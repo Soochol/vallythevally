@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
@@ -401,7 +402,7 @@ test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바�
   await pollSaved(() => settings(scenario).indicators.map((item) => item.id)).toEqual(["m60"]);
   await expect(row(page, "m60")).toBeVisible();
 
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(() => specs(scenario)).toEqual([
     { kind: "ma", method: "sma", period: 60 },
     { kind: "ma", method: "sma", period: 25 },

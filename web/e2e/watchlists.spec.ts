@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { WatchGrid } from "../src/api/generated/WatchGrid";
 import type { Watchlist } from "../src/api/generated/Watchlist";
@@ -187,7 +188,7 @@ test("목록 메뉴에서 새 목록 만들기·이름 바꾸기·지우기 및 
   await pickerMenu(page).getByRole("menuitem", { name: "목록 지우기" }).click();
   await pollSaved(() => scenario.documents.watchlists().lists.map((list) => list.id)).toEqual(["L1"]);
   expect(scenario.documents.watchlists().lists.flatMap((list) => list.symbols)).toEqual(["005930"]);
-  await page.locator(".ui-toast").last().getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(() => scenario.documents.watchlists().lists.map((list) => [list.id, list.symbols, list.groups.map((g) => g.name)])).toEqual([
     ["L1", ["005930"], ["핵심"]],
     ["L2", ["086520", "005930"], ["배터리"]],

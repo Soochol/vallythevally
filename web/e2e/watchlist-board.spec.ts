@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import type { Locator, Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
@@ -225,7 +226,7 @@ test.describe("관심종목 배열", () => {
       ["L1", [["반도체", CODES.slice(0, 2)]]],
       ["L2", [["2차전지", CODES.slice(2, 4)], ["바이오", [CODES[0], CODES[4], CODES[5]]]]],
     ]);
-    await page.locator(".ui-toast").last().getByRole("button", { name: /^되돌리기$/ }).click();
+    await undoLatestToast(page);
     await pollSaved(() => savedListGroups(scenario)).toEqual([
       ["L1", [["반도체", CODES.slice(0, 2)]]],
       ["L2", [["2차전지", CODES.slice(2, 4)], ["바이오", CODES.slice(4, 6)]]],
@@ -244,7 +245,7 @@ test.describe("관심종목 배열", () => {
       ["L1", [["반도체", [CODES[1]]]]],
       ["L2", [["2차전지", [CODES[0], CODES[2], CODES[3]]], ["바이오", CODES.slice(4, 6)]]],
     ]);
-    await page.locator(".ui-toast").last().getByRole("button", { name: /^되돌리기$/ }).click();
+    await undoLatestToast(page);
     await pollSaved(() => savedListGroups(scenario)).toEqual([
       ["L1", [["반도체", CODES.slice(0, 2)]]],
       ["L2", [["2차전지", CODES.slice(2, 4)], ["바이오", CODES.slice(4, 6)]]],
@@ -313,7 +314,7 @@ test.describe("관심종목 배열", () => {
       ["L1", [["", []]]],
       ["L2", [["2차전지", CODES.slice(2, 4)], ["반도체", CODES.slice(0, 2)], ["바이오", CODES.slice(4, 6)]]],
     ]);
-    await page.locator(".ui-toast").last().getByRole("button", { name: /^되돌리기$/ }).click();
+    await undoLatestToast(page);
     await expectCells(page, [["반도체"], ["2차전지", "바이오"]]);
     await pollSaved(() => savedListGroups(scenario)).toEqual([
       ["L1", [["반도체", CODES.slice(0, 2)]]],

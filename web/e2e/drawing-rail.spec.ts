@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
@@ -165,7 +166,7 @@ for (const legacyCase of [
     if (legacyCase.favoritesVisible) await expect(favorites).toBeVisible();
     else await expect(favorites).toHaveCount(0);
     await expect(page.getByRole("alert")).toHaveCount(0);
-    await expect(page.locator(".ui-toast")).toHaveCount(0);
+    await expect(toasts(page)).toHaveCount(0);
   });
 }
 

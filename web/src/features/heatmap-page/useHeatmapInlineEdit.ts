@@ -29,7 +29,7 @@ import {
 } from "../../lib/heatmapThemes";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { quoteBook } from "../../stores/realtime";
-import { type ToastUndo, useSelectionStore } from "../../stores/selection";
+import { runLatestToastUndo, type ToastUndo, useSelectionStore } from "../../stores/selection";
 import type { HeatmapSettings } from "./settings";
 import { createSerialQueue, projectBoardThemes, snapshotVisualThemes, themesFromBoard, type LiveMemberQuote } from "./themeInlineEdit";
 
@@ -41,7 +41,6 @@ interface UndoEntry {
   prevSettings: HeatmapSettings;
   undoTransform: (themes: HeatmapTheme[]) => HeatmapTheme[];
   used: boolean;
-  listeners: Set<() => void>;
 }
 
 export interface InlineEditActions {
@@ -74,17 +73,7 @@ function makeToastUndo(entry: UndoEntry, runUndo: (entry: UndoEntry) => void): T
   return {
     available: () => !entry.used,
     run: () => runUndo(entry),
-    subscribe: (listener) => {
-      entry.listeners.add(listener);
-      return () => void entry.listeners.delete(listener);
-    },
   };
-}
-
-function markUsed(entry: UndoEntry) {
-  if (entry.used) return;
-  entry.used = true;
-  entry.listeners.forEach((listener) => listener());
 }
 
 export function useHeatmapInlineEdit(
@@ -165,7 +154,7 @@ export function useHeatmapInlineEdit(
 
   const runUndoEntry = useCallback((entry: UndoEntry) => {
     if (entry.used) return;
-    markUsed(entry);
+    entry.used = true;
     undoStackRef.current = undoStackRef.current.filter((item) => item.id !== entry.id);
     optimisticRef.current = entry.prevThemes;
     setOptimisticThemes(entry.prevThemes);
@@ -189,15 +178,17 @@ export function useHeatmapInlineEdit(
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing || event.shiftKey || event.altKey) return;
+      if (event.defaultPrevented || event.isComposing || event.shiftKey || event.altKey) return;
       if (!(event.ctrlKey || event.metaKey)) return;
       if (event.code !== "KeyZ" && event.key.toLowerCase() !== "z") return;
       if (isTypingTarget(event.target)) return;
       const top = undoStackRef.current.at(-1);
-      if (!top) return;
+      if (!runLatestToastUndo()) {
+        if (!top) return;
+        runUndoEntry(top);
+      }
       event.preventDefault();
       event.stopPropagation();
-      runUndoEntry(top);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
@@ -218,7 +209,6 @@ export function useHeatmapInlineEdit(
       prevSettings,
       undoTransform: spec.undoTransform,
       used: false,
-      listeners: new Set(),
     };
     undoStackRef.current = [...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)), entry];
     optimisticRef.current = spec.nextThemes;
@@ -239,7 +229,7 @@ export function useHeatmapInlineEdit(
         await changeThemesNow(client, (latest) => ({ themes: spec.transform(latest), result: undefined }));
         finishJob(false);
       } catch (error) {
-        markUsed(entry);
+        entry.used = true;
         undoStackRef.current = undoStackRef.current.filter((item) => item.id !== entry.id);
         if (spec.nextSettings) onChangeSettings(prevSettings);
         finishJob(true);

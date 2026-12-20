@@ -1,7 +1,6 @@
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { Watchlist } from "../../api/generated/Watchlist";
-import { fetchWatchlists } from "../../api/userData";
 import type { WindowId } from "../../layout/kinds";
 import {
   assignCellSlot,
@@ -46,7 +45,6 @@ import {
 import type { WatchPack } from "../../lib/watchPacks";
 import { commitWatchlist } from "../../persist/autosave";
 import { useLayoutStore } from "../../stores/layout";
-import { usePersistStore } from "../../stores/persist";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
 import { currentWatchlistSymbolCap, listById, resolveList, type WatchlistRemoval, useWatchlistStore } from "../../stores/watchlist";
 import { watchlistCapToast, watchlistPartialAddToast } from "../../vault-client/directFeedCopy";
@@ -90,30 +88,6 @@ function undoOf(edit: WatchlistRemoval | null, onRestored?: () => void): ToastUn
         },
         () => toast(UNDO_UNREAD),
       );
-    },
-    subscribe: (listener) => {
-      let active = true;
-      let request = 0;
-      const refresh = async () => {
-        const state = usePersistStore.getState().saves.watchlist;
-        if (!available() || (state.kind !== "idle" && state.kind !== "saved")) return;
-        const id = ++request;
-        try {
-          const latest = await fetchWatchlists();
-          if (active && available() && id === request) watchlists().load(latest.lists);
-        } catch {}
-      };
-      const check = () => { void refresh(); };
-      const unsubscribe = edit.subscribe(listener);
-      window.addEventListener("focus", check);
-      window.addEventListener("storage", check);
-      check();
-      return () => {
-        active = false;
-        unsubscribe();
-        window.removeEventListener("focus", check);
-        window.removeEventListener("storage", check);
-      };
     },
   };
 }

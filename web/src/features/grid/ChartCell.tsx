@@ -112,7 +112,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       socket: marketSocket,
       onJumpBadge: (next) => useJumpBadgeStore.getState().setJumpBadge(cellIdRef.current, next),
       onMatchedDay: (day) => useMatchedDayStore.getState().setMatchedDay(cellIdRef.current, day),
-      onNotice: (message, action) => useSelectionStore.getState().showToast(message, action ? { action } : undefined),
+      onNotice: (message) => useSelectionStore.getState().showToast(message),
       onIndicatorCommand: (id, command, anchor, field) => {
         if (command !== "edit") return runIndicatorCommand(cellIdRef.current, id, command);
         openIndicatorBubble(cellIdRef.current, id, anchor, field ?? null);
