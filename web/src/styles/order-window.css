@@ -16,7 +16,6 @@
 @container od (width >= 680px) {
   .od-ladder .mw-ladder, .od-ladder .xh-stage, .od-ladder .xh-mini-anchor, .od-colhead, .od-totals, .od-footer { margin-inline:auto; }
 }
-.od:is([data-ladder-density=nano], [data-ladder-density=micro], [data-ladder-density=ultra]) { --mw-head-h:max(var(--size-28), calc(var(--ctl-s) + var(--size-2))); }
 .od:is([data-ladder-density=nano], [data-ladder-density=micro], [data-ladder-density=ultra]) .od-qty { height:max(var(--size-28), calc(var(--ctl-s) + var(--size-4))); }
 .od-colhead { position:sticky; top:0; z-index:3; }
 .xh-ended-chip { flex:none; display:inline-flex; align-items:center; height:var(--win-chip-h); padding:0 var(--win-gap); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:var(--raised); color:var(--text-2); font-size:var(--fs-row-sub); font-weight:500; line-height:1; white-space:nowrap; cursor:pointer; }

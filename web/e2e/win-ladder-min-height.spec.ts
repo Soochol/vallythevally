@@ -5,7 +5,7 @@ import { contentMinSize, DOCK_TABS_HEIGHT } from "../src/layout/kinds";
 import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { DENSITY_SCALE, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pickLadderSpacing, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, nxtTraded, ordersOn, pickLadderSpacing, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
 
 type LadderTarget = "book" | "order";
 
@@ -349,12 +349,14 @@ for (const kind of ["book", "order"] as const) {
   });
 }
 
-test("자유 배치 최소 폭은 10호가 200px(설정 버튼·종목 줄 안 잘림), 호가주문 280px이다", async ({ page, scenario }) => {
+test("자유 배치 최소 폭은 10호가 200px(연동·비연동 모두 설정 버튼·종목 줄 안 잘림), 호가주문 280px이다", async ({ page, scenario }) => {
   seedMarket(scenario);
+  nxtTraded(scenario, true);
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
     ladderWindowSpec("book"),
+    { id: "book-unlinked", link: null, kind: "book", symbol: CODE },
     ladderWindowSpec("order"),
   ];
   scenario.documents.saveLayout({
@@ -365,11 +367,12 @@ test("자유 배치 최소 폭은 10호가 200px(설정 버튼·종목 줄 안 �
       dock: null,
       canvas: {
         rects: {
-          "cell-0": { x: 0.01, y: 0.02, w: 0.25, h: 0.4 },
-          book: { x: 0.28, y: 0.02, w: 0.28, h: 0.7 },
-          order: { x: 0.6, y: 0.02, w: 0.35, h: 0.8 },
+          "cell-0": { x: 0.01, y: 0.02, w: 0.2, h: 0.4 },
+          book: { x: 0.22, y: 0.02, w: 0.24, h: 0.7 },
+          "book-unlinked": { x: 0.48, y: 0.02, w: 0.24, h: 0.7 },
+          order: { x: 0.73, y: 0.02, w: 0.26, h: 0.8 },
         },
-        order: ["cell-0", "book", "order"],
+        order: ["cell-0", "book", "book-unlinked", "order"],
       },
     },
     revision: layout.revision + 1,
@@ -382,21 +385,41 @@ test("자유 배치 최소 폭은 10호가 200px(설정 버튼·종목 줄 안 �
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(rootOf(page, "book").getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
+  const linkedFrame = canvasFrame(page, "book");
+  const unlinkedFrame = page.locator('[data-canvas-window="book-unlinked"]');
+  await expect(linkedFrame.getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
+  await expect(unlinkedFrame.getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
   await expect(rootOf(page, "order").getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
 
-  const bookFrame = canvasFrame(page, "book");
-  await dragBy(page, bookFrame.locator('[data-resize-handle="e"]'), -400, 0);
-  await expect.poll(async () => Math.round((await bookFrame.boundingBox())!.width)).toBe(200);
+  await dragBy(page, linkedFrame.locator('[data-resize-handle="e"]'), -400, 0);
+  await expect.poll(async () => Math.round((await linkedFrame.boundingBox())!.width)).toBe(200);
 
-  const frameBox = (await bookFrame.boundingBox())!;
-  const headBox = (await page.getByTestId("market-symbol-head").boundingBox())!;
-  const gearBox = (await page.getByTestId("book-settings-button").boundingBox())!;
+  const frameBox = (await linkedFrame.boundingBox())!;
+  const headBox = (await linkedFrame.getByTestId("market-symbol-head").boundingBox())!;
+  const gearBox = (await linkedFrame.getByTestId("book-settings-button").boundingBox())!;
   expect(headBox.x).toBeGreaterThanOrEqual(frameBox.x - 0.5);
   expect(headBox.x + headBox.width).toBeLessThanOrEqual(frameBox.x + frameBox.width + 0.5);
   expect(gearBox.width).toBeGreaterThanOrEqual(24);
   expect(gearBox.x).toBeGreaterThanOrEqual(frameBox.x);
   expect(gearBox.x + gearBox.width).toBeLessThanOrEqual(frameBox.x + frameBox.width + 0.5);
+
+  await dragBy(page, unlinkedFrame.locator('[data-resize-handle="e"]'), -400, 0);
+  await expect.poll(async () => Math.round((await unlinkedFrame.boundingBox())!.width)).toBe(200);
+  await expect(unlinkedFrame.getByTestId("market-symbol-nxt")).toBeHidden();
+  await expect(unlinkedFrame.locator(".mw-head-rate")).toBeHidden();
+
+  const unlinkedBox = (await unlinkedFrame.boundingBox())!;
+  const unlinkedNameBox = (await unlinkedFrame.getByTestId("market-symbol-name").boundingBox())!;
+  const unlinkedPrice = unlinkedFrame.getByTestId("market-symbol-price");
+  const unlinkedPriceBox = (await unlinkedPrice.boundingBox())!;
+  const unlinkedGearBox = (await unlinkedFrame.getByTestId("book-settings-button").boundingBox())!;
+  expect(unlinkedNameBox.width).toBeGreaterThan(20);
+  expect(unlinkedNameBox.x).toBeGreaterThanOrEqual(unlinkedBox.x - 0.5);
+  expect(unlinkedPriceBox.x + unlinkedPriceBox.width).toBeLessThanOrEqual(unlinkedGearBox.x + 0.5);
+  expect(await unlinkedPrice.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  expect(unlinkedGearBox.width).toBeGreaterThanOrEqual(24);
+  expect(unlinkedGearBox.x).toBeGreaterThanOrEqual(unlinkedBox.x);
+  expect(unlinkedGearBox.x + unlinkedGearBox.width).toBeLessThanOrEqual(unlinkedBox.x + unlinkedBox.width + 0.5);
 
   const orderFrame = canvasFrame(page, "order");
   await dragBy(page, orderFrame.locator('[data-resize-handle="e"]'), -400, 0);
