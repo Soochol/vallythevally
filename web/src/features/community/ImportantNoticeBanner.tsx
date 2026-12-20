@@ -29,9 +29,9 @@ export function ImportantNoticeBanner() {
     const data = inboxQuery.data;
     if (!data) return;
     setUnreadNews(data.unreadCount);
-    if (data.importantBanner && data.importantBanner.retractedAtMs == null) {
-      setImportantBanner(data.importantBanner);
-    }
+    setImportantBanner(
+      data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
+    );
   }, [inboxQuery.data, setImportantBanner, setUnreadNews]);
 
   if (banner === null) return null;

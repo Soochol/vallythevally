@@ -44,7 +44,6 @@ export function ModerationTab() {
   const showToast = useSelectionStore((s) => s.showToast);
 
   const [hideReasons, setHideReasons] = useState<Readonly<Record<string, string>>>({});
-  const [pickedPosts, setPickedPosts] = useState<Readonly<Record<string, boolean>>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
   const [sanctionAccountId, setSanctionAccountId] = useState("");
   const [sanctionDuration, setSanctionDuration] = useState<SanctionDuration>("1d");
@@ -103,9 +102,8 @@ export function ModerationTab() {
   const handleTogglePick = async (report: OpsReportItem) => {
     setBusyId(report.id);
     try {
-      const nextPicked = !(pickedPosts[report.targetId] === true);
+      const nextPicked = !report.targetEditorPick;
       const res = await setPostEditorPick(report.targetId, nextPicked);
-      setPickedPosts((prev) => ({ ...prev, [report.targetId]: res.editorPick }));
       showToast(res.editorPick ? "운영 추천으로 지정했습니다" : "운영 추천을 해제했습니다", { tone: "info" });
       refreshReports();
     } catch (err) {
@@ -187,12 +185,14 @@ export function ModerationTab() {
             {reports.map((report) => {
               const isPost = report.targetKind === "post";
               const isBusy = busyId === report.id;
-              const isPicked = pickedPosts[report.targetId] === true;
+              const isPicked = report.targetEditorPick;
+              const isReviewed = report.status === "reviewed";
               const authorLabel = report.targetAuthorName ?? "알 수 없음";
               return (
                 <li key={report.id} className="ops-comm-report-item">
                   <div className="ops-comm-report-top">
                     <Badge tone="neutral">{TARGET_LABELS[report.targetKind]}</Badge>
+                    <Badge tone={isReviewed ? "success" : "warning"}>{isReviewed ? "검토 완료" : "미검토"}</Badge>
                     <Badge tone="warning">신고 {report.targetReportCount}건</Badge>
                     {report.targetFolded && <Badge tone="warning">접힘</Badge>}
                     {report.targetHidden && <Badge tone="danger">숨김</Badge>}

@@ -15,6 +15,7 @@ import {
   SymbolNoteIcon,
 } from "../../ui/icons";
 import { VenuePicker } from "../venue/VenuePicker";
+import { formatBadgeCount } from "../community/badgeCount";
 import { chartRailPagesFor, type PageId } from "./pages";
 import { ThemeToggle } from "./ThemeToggle";
 import "./pageRail.css";
@@ -28,10 +29,6 @@ const ICONS = {
   backtest: BacktestIcon,
   ops: SlidersIcon,
 } as const;
-
-function formatBadgeCount(count: number): string {
-  return count > 99 ? "99+" : String(count);
-}
 
 export function PageRail({ page }: { page: PageId }) {
   const railPages = chartRailPagesFor(usePublicMode(), { operator: useIsOperator() });

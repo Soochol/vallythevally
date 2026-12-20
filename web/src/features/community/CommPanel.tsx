@@ -6,6 +6,7 @@ import {
   useCommPanelStore,
 } from "../../stores/commPanel";
 import { CloseIcon } from "../../ui/icons";
+import { formatBadgeCount } from "./badgeCount";
 import { ChatTab } from "./ChatTab";
 import { NewsTab } from "./NewsTab";
 import { SymbolNotesTab } from "./SymbolNotesTab";
@@ -117,7 +118,7 @@ export function CommPanel({ layer }: CommPanelProps) {
               >
                 <span>{item.label}</span>
                 {item.count !== undefined && (
-                  <span className="comm-panel-badge num">{item.count > 99 ? "99+" : item.count}</span>
+                  <span className="comm-panel-badge num">{formatBadgeCount(item.count)}</span>
                 )}
               </button>
             ))}

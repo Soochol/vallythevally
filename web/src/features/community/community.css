@@ -43,8 +43,7 @@
   justify-content: space-between;
   gap: var(--s2);
   min-height: var(--ctl-l);
-  padding: var(--s1) var(--s2) var(--s1) var(--s3);
-  border-bottom: 1px solid var(--line-subtle);
+  padding: var(--s2) var(--s2) var(--s1) var(--s3);
 }
 
 .comm-panel-tabs {
@@ -120,7 +119,6 @@
   justify-content: space-between;
   gap: var(--s2);
   padding: var(--s2) var(--s3);
-  border-bottom: 1px solid var(--line-subtle);
 }
 
 .comm-symbol-identity {
@@ -372,7 +370,6 @@
   flex-direction: column;
   gap: var(--s2);
   padding-top: var(--s2);
-  border-top: 1px solid var(--line-subtle);
 }
 
 .comm-replies-empty {
@@ -425,8 +422,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s1);
-  padding-top: var(--s1);
-  border-top: 1px solid var(--line-subtle);
+  padding-top: var(--s2);
 }
 
 .comm-disclaimer {
@@ -443,7 +439,6 @@
   justify-content: space-between;
   gap: var(--s2);
   padding: var(--s1) var(--s3);
-  border-bottom: 1px solid var(--line-subtle);
 }
 
 .comm-chat-online,
@@ -491,7 +486,6 @@
   flex-direction: column;
   gap: var(--s1);
   padding: var(--s2) var(--s3);
-  border-top: 1px solid var(--line-subtle);
 }
 
 .comm-chat-input-row {

@@ -12,16 +12,18 @@ class FakeEventSource implements EventSourceLike {
   readonly listeners = new Map<string, ((event: MessageEvent<string>) => void)[]>();
   closed = false;
 
+  constructor(readonly url: string = "/v1/live") {}
+
   addEventListener(type: string, listener: (event: MessageEvent<string>) => void): void {
     const list = this.listeners.get(type) ?? [];
     list.push(listener);
     this.listeners.set(type, list);
   }
 
-  emit(type: string, payload: unknown): void {
+  emit(type: string, payload: unknown, lastEventId = ""): void {
     const data = JSON.stringify(payload);
     for (const listener of this.listeners.get(type) ?? []) {
-      listener({ data } as MessageEvent<string>);
+      listener({ data, lastEventId } as MessageEvent<string>);
     }
   }
 
@@ -244,5 +246,74 @@ describe("liveClient", () => {
     expect(useCommPanelStore.getState().unreadChat).toBe(0);
 
     client.stop();
+  });
+
+  it("clears connectionId on stop()", () => {
+    const source = new FakeEventSource();
+    const client = createLiveClient({
+      tabId: "stop-test",
+      createChannel: () => null,
+      createEventSource: () => source,
+      postFocus: async () => {},
+    });
+
+    client.start();
+    source.emit("ready", { connectionId: "conn-99" });
+    expect(client.getConnectionId()).toBe("conn-99");
+
+    client.stop();
+    expect(client.getConnectionId()).toBeNull();
+  });
+
+  it("passes tracked lastEventId when follower takes over during leader failover", () => {
+    const bus = new FakeChannelBus();
+    const sources: FakeEventSource[] = [];
+
+    const leaderTab = createLiveClient({
+      tabId: "a-leader",
+      createChannel: () => bus.connect(),
+      createEventSource: (url) => {
+        const es = new FakeEventSource(url);
+        sources.push(es);
+        return es;
+      },
+      postFocus: async () => {},
+      electionDelayMs: 100,
+    });
+
+    const followerTab = createLiveClient({
+      tabId: "b-follower",
+      createChannel: () => bus.connect(),
+      createEventSource: (url) => {
+        const es = new FakeEventSource(url);
+        sources.push(es);
+        return es;
+      },
+      postFocus: async () => {},
+      electionDelayMs: 100,
+    });
+
+    leaderTab.start();
+    vi.advanceTimersByTime(120);
+    expect(leaderTab.isLeader()).toBe(true);
+    expect(sources[0]!.url).toBe("/v1/live");
+
+    followerTab.start();
+    vi.advanceTimersByTime(250);
+    expect(followerTab.isLeader()).toBe(false);
+
+    sources[0]!.emit("ready", { connectionId: "conn-1" });
+    sources[0]!.emit("chat", { message: SAMPLE_CHAT }, "42");
+    sources[0]!.emit("broadcast", { broadcast: SAMPLE_NORMAL_BROADCAST }, "47");
+
+    leaderTab.stop();
+    expect(leaderTab.getConnectionId()).toBeNull();
+
+    vi.advanceTimersByTime(150);
+    expect(followerTab.isLeader()).toBe(true);
+    expect(sources).toHaveLength(2);
+    expect(sources[1]!.url).toBe("/v1/live?lastEventId=47");
+
+    followerTab.stop();
   });
 });

@@ -119,6 +119,7 @@ export interface OpsReportItem {
   readonly targetAuthorName: string | null;
   readonly targetHidden: boolean;
   readonly targetFolded: boolean;
+  readonly targetEditorPick: boolean;
   readonly targetReportCount: number;
 }
 
@@ -319,12 +320,12 @@ export function unmuteAccount(accountId: string): Promise<void> {
 }
 
 export function fetchChatMessages(
-  params: { readonly limit?: number; readonly beforeId?: number } = {},
+  params: { readonly limit?: number; readonly before?: number } = {},
   signal?: AbortSignal,
 ): Promise<ChatListResponse> {
   const query = new URLSearchParams();
   query.set("limit", String(params.limit ?? 50));
-  if (params.beforeId !== undefined) query.set("beforeId", String(params.beforeId));
+  if (params.before !== undefined) query.set("before", String(params.before));
   return getJson<ChatListResponse>(`/v1/community/chat?${query}`, signal);
 }
 

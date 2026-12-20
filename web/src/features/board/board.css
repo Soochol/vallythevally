@@ -206,7 +206,6 @@
   gap: var(--s1);
   margin-top: auto;
   padding-top: var(--s2);
-  border-top: 1px solid var(--line-subtle);
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
@@ -254,7 +253,7 @@
 
 .board-detail-title {
   margin: 0;
-  font-size: var(--fs-h);
+  font-size: var(--fs-l);
   font-weight: 600;
   line-height: 1.3;
   color: var(--text);
@@ -266,7 +265,6 @@
   align-items: center;
   gap: var(--s2);
   padding-bottom: var(--s2);
-  border-bottom: 1px solid var(--line-subtle);
 }
 
 .board-detail-symbols {

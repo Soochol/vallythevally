@@ -53,7 +53,7 @@ export function SymbolNotesTab() {
           <span>{isPinned ? "고정 해제" : "종목 고정"}</span>
         </button>
       </div>
-      <SymbolNotesSection symbol={effectiveSymbol} />
+      <SymbolNotesSection key={effectiveSymbol} symbol={effectiveSymbol} />
     </div>
   );
 }

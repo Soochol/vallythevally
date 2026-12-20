@@ -1,4 +1,5 @@
 import { useRefetchNamesOnConnect } from "./session/refetchNamesOnConnect";
+import { useQueryClient } from "@tanstack/react-query";
 import { lazy, Suspense, useEffect } from "react";
 import { useLocation } from "react-router";
 import { usePublicMode } from "./api/serverMode";
@@ -60,6 +61,7 @@ const isAnySoundEnabled = (): boolean => {
 };
 
 function useCommunityLiveSync(): void {
+  const queryClient = useQueryClient();
   const publicMode = usePublicMode();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
 
@@ -73,6 +75,7 @@ function useCommunityLiveSync(): void {
 
     let cancelled = false;
     let stopLive: (() => void) | null = null;
+    let unsubscribe: (() => void) | null = null;
     const controller = new AbortController();
 
     void Promise.all([
@@ -81,18 +84,57 @@ function useCommunityLiveSync(): void {
     ])
       .then(([{ fetchInbox }, { liveClient }]) => {
         if (cancelled) return;
+        const syncInbox = () =>
+          queryClient
+            .fetchQuery({
+              queryKey: ["community", "inbox"],
+              queryFn: ({ signal }) => fetchInbox(signal),
+              staleTime: 0,
+            })
+            .then((data) => {
+              if (cancelled) return;
+              const store = useCommPanelStore.getState();
+              store.setUnreadNews(data.unreadCount);
+              store.setImportantBanner(
+                data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
+              );
+            })
+            .catch(() => {});
+
+        unsubscribe = liveClient.subscribe((event) => {
+          switch (event.type) {
+            case "broadcast":
+            case "broadcast_retracted":
+            case "broadcast_dismissed":
+            case "inbox":
+              void queryClient.invalidateQueries({ queryKey: ["community", "inbox"] });
+              if (event.type === "broadcast_retracted") {
+                void syncInbox();
+              }
+              break;
+            case "chat":
+            case "chat_deleted":
+              void queryClient.invalidateQueries({ queryKey: ["community", "chat"] });
+              break;
+            case "symbol_note":
+              void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes"] });
+              break;
+            default:
+              break;
+          }
+        });
+
         stopLive = () => liveClient.stop();
         liveClient.start();
         void fetchInbox(controller.signal)
           .then((data) => {
             if (cancelled) return;
+            queryClient.setQueryData(["community", "inbox"], data);
             const store = useCommPanelStore.getState();
             store.setUnreadNews(data.unreadCount);
-            if (data.importantBanner && data.importantBanner.retractedAtMs == null) {
-              store.setImportantBanner(data.importantBanner);
-            } else {
-              store.setImportantBanner(null);
-            }
+            store.setImportantBanner(
+              data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
+            );
           })
           .catch(() => {});
       })
@@ -101,9 +143,10 @@ function useCommunityLiveSync(): void {
     return () => {
       cancelled = true;
       controller.abort();
+      unsubscribe?.();
       stopLive?.();
     };
-  }, [publicMode, signedIn]);
+  }, [publicMode, queryClient, signedIn]);
 }
 
 export function ChartRoute() {

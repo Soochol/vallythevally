@@ -12,7 +12,6 @@ import { useAccountStore } from "../../stores/account";
 import { useCommPanelStore } from "../../stores/commPanel";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
-import { liveClient } from "./liveClient";
 
 type NewsTimelineEntry =
   | { readonly entryKind: "broadcast"; readonly id: string; readonly createdAtMs: number; readonly read: boolean; readonly item: BroadcastItem }
@@ -36,26 +35,10 @@ export function NewsTab() {
     const data = inboxQuery.data;
     if (!data) return;
     setUnreadNews(data.unreadCount);
-    if (data.importantBanner === null) {
-      const current = useCommPanelStore.getState().importantBanner;
-      if (current && !data.broadcasts.some((b) => b.id === current.id && b.retractedAtMs == null)) {
-        setImportantBanner(null);
-      }
-    }
+    setImportantBanner(
+      data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
+    );
   }, [inboxQuery.data, setImportantBanner, setUnreadNews]);
-
-  useEffect(() => {
-    return liveClient.subscribe((event) => {
-      if (
-        event.type === "broadcast" ||
-        event.type === "broadcast_retracted" ||
-        event.type === "broadcast_dismissed" ||
-        event.type === "inbox"
-      ) {
-        void queryClient.invalidateQueries({ queryKey: ["community", "inbox"] });
-      }
-    });
-  }, [queryClient]);
 
   const timeline = useMemo<readonly NewsTimelineEntry[]>(() => {
     const data = inboxQuery.data;

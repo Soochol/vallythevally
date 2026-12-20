@@ -352,7 +352,7 @@ export function PostDetailView({ postId, onBack }: PostDetailViewProps) {
           <textarea
             className="ui-field board-comment-input"
             rows={2}
-            maxLength={500}
+            maxLength={1000}
             value={commentBody}
             disabled={!signedIn}
             aria-label="댓글 내용"

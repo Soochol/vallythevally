@@ -22,7 +22,6 @@ import { useSelectionStore } from "../../stores/selection";
 import { CameraIcon, CloseIcon, TrashIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { Segmented } from "../ui/Segmented";
-import { liveClient } from "./liveClient";
 import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
 import { RichSymbolText } from "./SymbolChip";
 import "./community.css";
@@ -152,7 +151,7 @@ function NoteReplies({ postId, currentAccountId, onRequireNickname, onCommentCre
             <input
               type="text"
               className="ui-field comm-reply-input"
-              maxLength={300}
+              maxLength={1000}
               value={replyBody}
               placeholder="답글 쓰기"
               aria-label="답글 내용"
@@ -341,14 +340,6 @@ export function SymbolNotesSection({ symbol, showSort = true, className = "" }: 
     enabled: symbol !== "",
     staleTime: SYMBOL_NOTES_STALE_MS,
   });
-
-  useEffect(() => {
-    return liveClient.subscribe((event) => {
-      if (event.type !== "symbol_note") return;
-      if (!event.post.symbols.includes(symbol)) return;
-      void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes", symbol] });
-    });
-  }, [queryClient, symbol]);
 
   const requireNickname = (action: () => void) => {
     if (!signedIn) {

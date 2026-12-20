@@ -191,7 +191,7 @@ export function BroadcastTab() {
               id="ops-broadcast-body"
               className="ui-field ops-comm-textarea"
               rows={4}
-              maxLength={2000}
+              maxLength={5000}
               value={body}
               placeholder="전달할 내용"
               onChange={(event) => {

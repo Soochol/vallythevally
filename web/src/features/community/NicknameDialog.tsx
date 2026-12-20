@@ -1,14 +1,17 @@
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useEffect, useId, useState } from "react";
 import { updateNickname } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
+import { usePublicMode } from "../../api/serverMode";
 import { graphemeCount, MAX_DISPLAY_NAME, normalizeProviderNickname, resolveNickname } from "../../persist/profile";
 import { useSessionProfileStore } from "../../session/session";
 import { useUiStore } from "../../stores/ui";
 import { DialogFrame } from "../../ui/DialogParts";
 
 export function useResolvedNickname(): string | null {
+  const publicMode = usePublicMode();
   const providerNickname = useSessionProfileStore((s) => s.nickname);
   const customName = useUiStore((s) => s.prefs.profile.displayName);
+  if (publicMode) return normalizeProviderNickname(providerNickname);
   return resolveNickname(customName, providerNickname);
 }
 
@@ -24,6 +27,12 @@ export function NicknameDialog({ open, onClose, onSaved }: NicknameDialogProps) 
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setDraft(useUiStore.getState().prefs.profile.displayName ?? "");
+    setError(null);
+  }, [open]);
 
   if (!open) return null;
 
@@ -69,7 +78,7 @@ export function NicknameDialog({ open, onClose, onSaved }: NicknameDialogProps) 
             type="text"
             className="ui-field"
             value={draft}
-            maxLength={24}
+            maxLength={MAX_DISPLAY_NAME}
             autoFocus
             autoComplete="off"
             spellCheck={false}

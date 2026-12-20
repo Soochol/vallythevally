@@ -492,12 +492,14 @@ export class CommunityFixture {
     const id = `rep-${this.nextReportSeq++}`;
     let reportCount = 1;
     let folded = false;
+    let editorPick = false;
     if (payload.targetKind === "post") {
       const idx = this.posts.findIndex((p) => p.id === payload.targetId);
       if (idx >= 0) {
         const post = this.posts[idx]!;
         reportCount = post.reportCount + 1;
         folded = reportCount >= 3 || post.folded;
+        editorPick = post.editorPick;
         this.posts[idx] = { ...post, reportCount, folded };
       }
     }
@@ -516,6 +518,7 @@ export class CommunityFixture {
       targetAuthorName: null,
       targetHidden: false,
       targetFolded: folded,
+      targetEditorPick: editorPick,
       targetReportCount: reportCount,
     });
     return { status: 201, body: { id, reportCount, folded } };
@@ -539,10 +542,10 @@ export class CommunityFixture {
     if (request.method() === "GET") {
       const url = new URL(request.url());
       const limit = Number(url.searchParams.get("limit") ?? "50");
-      const beforeIdParam = url.searchParams.get("beforeId");
-      const beforeId = beforeIdParam ? Number(beforeIdParam) : null;
+      const beforeParam = url.searchParams.get("before");
+      const before = beforeParam ? Number(beforeParam) : null;
       const visible = this.chatMessages
-        .filter((m) => !m.hidden && (beforeId === null || m.id < beforeId))
+        .filter((m) => !m.hidden && (before === null || m.id < before))
         .slice(-limit)
         .map((m) => ({ ...m, isMine: m.accountId === this.accountId }));
       const body: ChatListResponse = { messages: visible, onlineCount: this.onlineCount };
@@ -697,6 +700,12 @@ export class CommunityFixture {
     if (idx < 0) return failure(404, "not_found", "글을 찾을 수 없습니다");
     const editorPick = payload.pick === true;
     this.posts[idx] = { ...this.posts[idx]!, editorPick };
+    for (let i = 0; i < this.reports.length; i++) {
+      const report = this.reports[i]!;
+      if (report.targetKind === "post" && report.targetId === id) {
+        this.reports[i] = { ...report, targetEditorPick: editorPick };
+      }
+    }
     return { body: { editorPick } };
   }
 

@@ -1,4 +1,4 @@
-import { type ChangeEvent, type FormEvent, useId, useRef, useState } from "react";
+import { type ChangeEvent, type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
   BOARD_CATEGORIES,
   type BoardCategoryId,
@@ -38,6 +38,18 @@ export function PostEditorDialog({ open, initialSymbol, onClose, onCreated }: Po
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setCategory("analysis");
+    setTitle("");
+    setBody("");
+    setSymbols(initialSymbol ? [initialSymbol] : []);
+    setSymbolQuery("");
+    setSymbolMatches([]);
+    setImages([]);
+    setError(null);
+  }, [open, initialSymbol]);
 
   if (!open) return null;
 

@@ -26,7 +26,7 @@
 
 .home-launch-title {
   margin: 0;
-  font-size: var(--fs-h);
+  font-size: var(--fs-l);
   font-weight: 600;
   color: var(--text);
 }

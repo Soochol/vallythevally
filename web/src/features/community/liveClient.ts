@@ -1,8 +1,12 @@
 import {
   type BroadcastItem,
+  type BroadcastKind,
+  type BroadcastSeverity,
   type ChatMessageItem,
+  type ImageItem,
   type InboxNotificationItem,
   type PostItem,
+  type PostKind,
   sendLiveFocus,
 } from "../../api/community";
 import { useCommPanelStore } from "../../stores/commPanel";
@@ -31,7 +35,7 @@ type ChannelEnvelope =
   | { readonly kind: "heartbeat"; readonly leaderId: string; readonly connectionId: string | null; readonly ts: number }
   | { readonly kind: "claim"; readonly leaderId: string; readonly ts: number }
   | { readonly kind: "resign"; readonly leaderId: string }
-  | { readonly kind: "event"; readonly event: LiveEvent }
+  | { readonly kind: "event"; readonly event: LiveEvent; readonly lastEventId: number | null }
   | { readonly kind: "focus"; readonly symbol: string | null };
 
 export interface EventSourceLike {
@@ -93,21 +97,204 @@ function parseJson(raw: string): unknown {
   }
 }
 
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : null;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function parseLiveEvent(type: string, raw: string): LiveEvent | null {
-  const parsed = asRecord(parseJson(raw));
-  if (parsed === null) return null;
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+function isPostKind(value: unknown): value is PostKind {
+  return value === "analysis" || value === "symbol_note" || value === "notice";
+}
+
+function isBroadcastKind(value: unknown): value is BroadcastKind {
+  return value === "broadcast" || value === "notice" || value === "both";
+}
+
+function isBroadcastSeverity(value: unknown): value is BroadcastSeverity {
+  return value === "normal" || value === "important";
+}
+
+function parseEventId(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isInteger(raw) && raw > 0) return raw;
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const parsed = Number(trimmed);
+      if (Number.isSafeInteger(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return null;
+}
+
+function parseImageItem(raw: unknown): ImageItem | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== "string" ||
+    typeof raw.mime !== "string" ||
+    typeof raw.width !== "number" ||
+    typeof raw.height !== "number" ||
+    typeof raw.url !== "string"
+  ) {
+    return null;
+  }
+  return { id: raw.id, mime: raw.mime, width: raw.width, height: raw.height, url: raw.url };
+}
+
+function parseChatMessageItem(raw: unknown): ChatMessageItem | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== "number" ||
+    !isNullableString(raw.accountId) ||
+    typeof raw.authorName !== "string" ||
+    typeof raw.authorIsOperator !== "boolean" ||
+    typeof raw.isMine !== "boolean" ||
+    typeof raw.body !== "string" ||
+    typeof raw.hidden !== "boolean" ||
+    typeof raw.createdAtMs !== "number"
+  ) {
+    return null;
+  }
+  return {
+    id: raw.id,
+    accountId: raw.accountId,
+    authorName: raw.authorName,
+    authorIsOperator: raw.authorIsOperator,
+    isMine: raw.isMine,
+    body: raw.body,
+    hidden: raw.hidden,
+    createdAtMs: raw.createdAtMs,
+  };
+}
+
+function parsePostItem(raw: unknown): PostItem | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== "string" ||
+    !isPostKind(raw.kind) ||
+    typeof raw.category !== "string" ||
+    typeof raw.title !== "string" ||
+    typeof raw.body !== "string" ||
+    !isStringArray(raw.symbols) ||
+    !Array.isArray(raw.images) ||
+    !isNullableString(raw.authorAccount) ||
+    typeof raw.authorName !== "string" ||
+    typeof raw.authorIsOperator !== "boolean" ||
+    typeof raw.isMine !== "boolean" ||
+    typeof raw.pinnedNotice !== "boolean" ||
+    typeof raw.editorPick !== "boolean" ||
+    typeof raw.hidden !== "boolean" ||
+    !isNullableString(raw.hiddenReason) ||
+    typeof raw.folded !== "boolean" ||
+    typeof raw.voteCount !== "number" ||
+    typeof raw.voted !== "boolean" ||
+    typeof raw.commentCount !== "number" ||
+    typeof raw.reportCount !== "number" ||
+    typeof raw.createdAtMs !== "number" ||
+    typeof raw.updatedAtMs !== "number"
+  ) {
+    return null;
+  }
+  const images: ImageItem[] = [];
+  for (const entry of raw.images) {
+    const img = parseImageItem(entry);
+    if (img === null) return null;
+    images.push(img);
+  }
+  return {
+    id: raw.id,
+    kind: raw.kind,
+    category: raw.category,
+    title: raw.title,
+    body: raw.body,
+    symbols: raw.symbols,
+    images,
+    authorAccount: raw.authorAccount,
+    authorName: raw.authorName,
+    authorIsOperator: raw.authorIsOperator,
+    isMine: raw.isMine,
+    pinnedNotice: raw.pinnedNotice,
+    editorPick: raw.editorPick,
+    hidden: raw.hidden,
+    hiddenReason: raw.hiddenReason,
+    folded: raw.folded,
+    voteCount: raw.voteCount,
+    voted: raw.voted,
+    commentCount: raw.commentCount,
+    reportCount: raw.reportCount,
+    createdAtMs: raw.createdAtMs,
+    updatedAtMs: raw.updatedAtMs,
+  };
+}
+
+function parseBroadcastItem(raw: unknown): BroadcastItem | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== "string" ||
+    !isBroadcastKind(raw.kind) ||
+    !isBroadcastSeverity(raw.severity) ||
+    typeof raw.title !== "string" ||
+    typeof raw.body !== "string" ||
+    typeof raw.visibleUntilMs !== "number" ||
+    typeof raw.createdAtMs !== "number"
+  ) {
+    return null;
+  }
+  return {
+    id: raw.id,
+    kind: raw.kind,
+    severity: raw.severity,
+    title: raw.title,
+    body: raw.body,
+    noticePostId: typeof raw.noticePostId === "string" ? raw.noticePostId : raw.noticePostId === null ? null : undefined,
+    visibleUntilMs: raw.visibleUntilMs,
+    createdBy: typeof raw.createdBy === "string" ? raw.createdBy : undefined,
+    createdAtMs: raw.createdAtMs,
+    retractedAtMs: typeof raw.retractedAtMs === "number" ? raw.retractedAtMs : raw.retractedAtMs === null ? null : undefined,
+    retractedBy: typeof raw.retractedBy === "string" ? raw.retractedBy : raw.retractedBy === null ? null : undefined,
+    dismissed: typeof raw.dismissed === "boolean" ? raw.dismissed : undefined,
+    read: typeof raw.read === "boolean" ? raw.read : undefined,
+  };
+}
+
+function parseInboxNotificationItem(raw: unknown): InboxNotificationItem | null {
+  if (!isRecord(raw)) return null;
+  if (
+    typeof raw.id !== "string" ||
+    typeof raw.kind !== "string" ||
+    typeof raw.title !== "string" ||
+    typeof raw.body !== "string" ||
+    typeof raw.createdAtMs !== "number"
+  ) {
+    return null;
+  }
+  return {
+    id: raw.id,
+    kind: raw.kind,
+    title: raw.title,
+    body: raw.body,
+    refId: typeof raw.refId === "string" ? raw.refId : null,
+    readAtMs: typeof raw.readAtMs === "number" ? raw.readAtMs : null,
+    createdAtMs: raw.createdAtMs,
+  };
+}
+
+function parseLiveEventRecord(type: string, parsed: Record<string, unknown>): LiveEvent | null {
   switch (type) {
     case "ready": {
       if (typeof parsed.connectionId !== "string") return null;
       return { type: "ready", connectionId: parsed.connectionId };
     }
     case "chat": {
-      const msg = (asRecord(parsed.message) ?? parsed) as unknown as ChatMessageItem;
-      if (typeof msg.id !== "number") return null;
+      const candidate = isRecord(parsed.message) ? parsed.message : parsed;
+      const msg = parseChatMessageItem(candidate);
+      if (msg === null) return null;
       const eventId = typeof parsed.eventId === "number" ? parsed.eventId : undefined;
       return { type: "chat", message: msg, eventId };
     }
@@ -116,13 +303,15 @@ function parseLiveEvent(type: string, raw: string): LiveEvent | null {
       return { type: "chat_deleted", id: parsed.id };
     }
     case "symbol_note": {
-      const post = (asRecord(parsed.post) ?? parsed) as unknown as PostItem;
-      if (typeof post.id !== "string") return null;
+      const candidate = isRecord(parsed.post) ? parsed.post : parsed;
+      const post = parsePostItem(candidate);
+      if (post === null) return null;
       return { type: "symbol_note", post };
     }
     case "broadcast": {
-      const broadcast = (asRecord(parsed.broadcast) ?? parsed) as unknown as BroadcastItem;
-      if (typeof broadcast.id !== "string") return null;
+      const candidate = isRecord(parsed.broadcast) ? parsed.broadcast : parsed;
+      const broadcast = parseBroadcastItem(candidate);
+      if (broadcast === null) return null;
       return { type: "broadcast", broadcast };
     }
     case "broadcast_retracted": {
@@ -136,13 +325,25 @@ function parseLiveEvent(type: string, raw: string): LiveEvent | null {
       return { type: "broadcast_dismissed", id };
     }
     case "inbox": {
-      const notification = (asRecord(parsed.notification) ?? parsed) as unknown as InboxNotificationItem;
-      if (typeof notification.id !== "string") return null;
+      const candidate = isRecord(parsed.notification) ? parsed.notification : parsed;
+      const notification = parseInboxNotificationItem(candidate);
+      if (notification === null) return null;
       return { type: "inbox", notification };
     }
     default:
       return null;
   }
+}
+
+function parseLiveEvent(type: string, raw: string): LiveEvent | null {
+  const parsed = parseJson(raw);
+  if (!isRecord(parsed)) return null;
+  return parseLiveEventRecord(type, parsed);
+}
+
+function parseRelayedLiveEvent(raw: unknown): LiveEvent | null {
+  if (!isRecord(raw) || typeof raw.type !== "string") return null;
+  return parseLiveEventRecord(raw.type, raw);
 }
 
 export function applyLiveEventToCommPanel(event: LiveEvent): void {
@@ -203,6 +404,7 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
   let leader = false;
   let currentLeaderId: string | null = null;
   let connectionId: string | null = null;
+  let lastEventId: number | null = null;
   let desiredSymbol: string | null = null;
   let channel: BroadcastChannelLike | null = null;
   let es: EventSourceLike | null = null;
@@ -210,6 +412,11 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
   let unloadHandler: (() => void) | null = null;
+
+  const recordEventId = (id: number | null) => {
+    if (id === null) return;
+    lastEventId = lastEventId === null ? id : Math.max(lastEventId, id);
+  };
 
   const clearTimers = () => {
     if (electionTimer !== null) {
@@ -290,14 +497,17 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
     sendChannel({ kind: "claim", leaderId: tabId, ts: Date.now() });
     closeEventSource();
     if (typeof EventSource !== "undefined" || options.createEventSource !== undefined) {
-      const source = makeEs(LIVE_SSE_URL);
+      const url = lastEventId !== null ? `${LIVE_SSE_URL}?lastEventId=${lastEventId}` : LIVE_SSE_URL;
+      const source = makeEs(url);
       es = source;
       for (const eventName of NAMED_SSE_EVENTS) {
         source.addEventListener(eventName, (rawEvent) => {
           const parsed = parseLiveEvent(eventName, rawEvent.data);
           if (parsed === null) return;
+          const sseId = parseEventId(rawEvent.lastEventId) ?? (parsed.type === "chat" ? parseEventId(parsed.eventId) : null);
+          recordEventId(sseId);
           emitLocal(parsed);
-          sendChannel({ kind: "event", event: parsed });
+          sendChannel({ kind: "event", event: parsed, lastEventId: sseId ?? lastEventId });
         });
       }
     }
@@ -309,27 +519,26 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
   };
 
   const handleChannelMessage = (raw: unknown) => {
-    const data = asRecord(raw) as ChannelEnvelope | null;
-    if (data === null || typeof data.kind !== "string") return;
-    switch (data.kind) {
+    if (!isRecord(raw) || typeof raw.kind !== "string") return;
+    switch (raw.kind) {
       case "hello": {
-        if (leader && data.tabId !== tabId) {
+        if (leader && typeof raw.tabId === "string" && raw.tabId !== tabId) {
           sendChannel({ kind: "heartbeat", leaderId: tabId, connectionId, ts: Date.now() });
         }
         return;
       }
       case "heartbeat": {
-        if (data.leaderId === tabId) return;
+        if (typeof raw.leaderId !== "string" || raw.leaderId === tabId) return;
         if (leader) {
-          if (data.leaderId < tabId) {
-            stepDown(data.leaderId);
+          if (raw.leaderId < tabId) {
+            stepDown(raw.leaderId);
           } else {
             sendChannel({ kind: "heartbeat", leaderId: tabId, connectionId, ts: Date.now() });
           }
           return;
         }
-        currentLeaderId = data.leaderId;
-        if (data.connectionId !== null) connectionId = data.connectionId;
+        currentLeaderId = raw.leaderId;
+        if (typeof raw.connectionId === "string") connectionId = raw.connectionId;
         if (electionTimer !== null) {
           clearTimeout(electionTimer);
           electionTimer = null;
@@ -338,15 +547,15 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
         return;
       }
       case "claim": {
-        if (data.leaderId === tabId) return;
+        if (typeof raw.leaderId !== "string" || raw.leaderId === tabId) return;
         if (leader) {
-          if (data.leaderId < tabId) {
-            stepDown(data.leaderId);
+          if (raw.leaderId < tabId) {
+            stepDown(raw.leaderId);
           } else {
             sendChannel({ kind: "heartbeat", leaderId: tabId, connectionId, ts: Date.now() });
           }
         } else {
-          currentLeaderId = data.leaderId;
+          currentLeaderId = raw.leaderId;
           if (electionTimer !== null) {
             clearTimeout(electionTimer);
             electionTimer = null;
@@ -356,7 +565,7 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
         return;
       }
       case "resign": {
-        if (data.leaderId === currentLeaderId && !leader) {
+        if (typeof raw.leaderId === "string" && raw.leaderId === currentLeaderId && !leader) {
           currentLeaderId = null;
           if (watchdogTimer !== null) {
             clearTimeout(watchdogTimer);
@@ -370,13 +579,18 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
       }
       case "event": {
         if (leader) return;
-        emitLocal(data.event);
+        const event = parseRelayedLiveEvent(raw.event);
+        if (event === null) return;
+        const relayedId = parseEventId(raw.lastEventId) ?? (event.type === "chat" ? parseEventId(event.eventId) : null);
+        recordEventId(relayedId);
+        emitLocal(event);
         return;
       }
       case "focus": {
-        desiredSymbol = data.symbol;
+        if (!isNullableString(raw.symbol)) return;
+        desiredSymbol = raw.symbol;
         if (leader && connectionId !== null) {
-          void postFocus(connectionId, data.symbol).catch(() => {});
+          void postFocus(connectionId, raw.symbol).catch(() => {});
         }
         return;
       }
@@ -393,6 +607,8 @@ export function createLiveClient(options: LiveClientOptions = {}): LiveClient {
     }
     leader = false;
     currentLeaderId = null;
+    connectionId = null;
+    lastEventId = null;
     clearTimers();
     closeEventSource();
     if (channel !== null) {

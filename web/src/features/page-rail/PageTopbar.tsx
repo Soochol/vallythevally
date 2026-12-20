@@ -14,11 +14,8 @@ import { ShellAlertButton } from "../status/ShellAlertButton";
 import { MockBadge } from "../topbar/MockBadge";
 import { TopbarClock } from "../topbar/TopbarClock";
 import { BrandLink } from "./BrandLink";
+import { formatBadgeCount } from "../community/badgeCount";
 import { type PageId } from "./pages";
-
-function formatBadgeCount(count: number): string {
-  return count > 99 ? "99+" : String(count);
-}
 
 export function PageTopbar({ page }: { page: PageId }) {
   const keys = useActionKeys();

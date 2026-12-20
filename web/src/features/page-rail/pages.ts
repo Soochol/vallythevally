@@ -46,9 +46,6 @@ export const railPagesFor = (publicMode: boolean, visibility?: PageVisibility): 
 export const chartRailPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly ChartRailPage[] =>
   RAIL_PAGES.filter(isChartRailPage).filter((page) => isPageShown(page.id, publicMode, visibility));
 
-export const siteMenuPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly RailPage[] =>
-  railPagesFor(publicMode, visibility);
-
 export const shortcutPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly ShortcutPage[] =>
   SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
 
