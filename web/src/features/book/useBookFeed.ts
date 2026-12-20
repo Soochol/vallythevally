@@ -16,6 +16,7 @@ import type { DayPrices } from "../market-window/PriceLadder";
 import type { LastTrade } from "../../feed/tradeTape";
 import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, EMPTY_BOOK, keepClosingDepth, resumeAfterHours, resumeBook, type AfterHoursState, type BookState, type BookView } from "./bookModel";
 import { flushClosingDepth, readClosingDepth, recordClosingDepth } from "./closingDepthCache";
+import { reachedDayPrices } from "./reachedDayPrices";
 
 export interface BookFeed {
   readonly book: BookState;
@@ -175,9 +176,7 @@ export function useBookFeed(
   }, [code, venue, enabled, resumeEpoch, snapshot.data, snapshot.dataUpdatedAt, snapshot.isError, snapshot.errorUpdatedAt, tradingHours, commit]);
 
   const summary = useDaySummary(code, venue, enabled && options?.summary !== false);
-  const open = summary?.open ?? null;
-  const high = summary?.high ?? null;
-  const low = summary?.low ?? null;
+  const { open, high, low } = reachedDayPrices({ open: summary?.open ?? null, high: summary?.high ?? null, low: summary?.low ?? null }, summary?.t ?? null, lastTrade);
   const dayPrices = useMemo<DayPrices>(() => ({ open, high, low }), [open, high, low]);
 
   const matched = sameTarget(live, code, venue);
