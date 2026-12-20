@@ -1078,6 +1078,7 @@ test("판정 계산이 다른 요청에 밀려 409로 취소되면 한 번 다�
   const verdict = page.getByRole("region", { name: "판정 띠" });
   await expect(verdict).toHaveAttribute("data-light", /^(ok|warn|bad)$/);
   await expect(verdict.locator("[data-signal]")).toHaveCount(6);
+  await expect(verdict.locator('[data-signal="oos"]')).not.toHaveAttribute("data-tone", "pending");
   expect(verdictCalls.length).toBe(2);
 });
 

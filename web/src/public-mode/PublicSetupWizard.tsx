@@ -94,7 +94,7 @@ function PublicVaultWizard({
 
   const [step, setStep] = useState<WizardStepId>(() => ((initialProgress.broker ?? null) === null ? "broker" : initialProgress.ipConfirmedAt !== null ? "keys" : "prepare"));
 
-  const initialized = useRef(false);
+  const stepDecided = useRef(false);
   const remoteBlobChecked = useRef(false);
   const mounted = useRef(true);
   const syncEpoch = useRef(0);
@@ -108,8 +108,8 @@ function PublicVaultWizard({
 
   const { frameRef, client, status: vaultStatus, setStatus: setVaultStatus, failed: vaultFailed, promptOpen, heightPx } = useVaultFrame(vault.origin, {
     onReady: (status) => {
-      if (initialized.current) return;
-      initialized.current = true;
+      if (stepDecided.current) return;
+      stepDecided.current = true;
       setStep(resumeStep("public", publicWizardFacts(status, readWizardProgress(accountId), null)));
     },
   });
@@ -173,6 +173,7 @@ function PublicVaultWizard({
   };
 
   const goToStep = (next: WizardStepId) => {
+    stepDecided.current = true;
     if (next !== step) cancelVaultPrompt(next === "keys" ? "keys" : "list");
     setStep(next);
   };
@@ -203,6 +204,7 @@ function PublicVaultWizard({
   };
 
   const handleSelectBroker = (next: Broker) => {
+    stepDecided.current = true;
     if (next === broker) return;
     setBroker(next);
     setIpConfirmed(false);
@@ -211,6 +213,7 @@ function PublicVaultWizard({
   };
 
   const handleIpConfirmed = (checked: boolean) => {
+    stepDecided.current = true;
     setIpConfirmed(checked);
     const current = readWizardProgress(accountId);
     writeWizardProgress(accountId, { ...current, ipConfirmedAt: checked ? Date.now() : null });
