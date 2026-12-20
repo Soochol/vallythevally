@@ -1,6 +1,6 @@
 # 주문·계좌·내 종목 실시간은 사용자 PC의 직결 엔진이 하고, 서버는 사용자 키를 받지 않으며, 공용 실시간은 수집기가 받은 것만 허브가 나눠 준다
 
-> **후속 결정:** 주식 모으기는 없앴다([ADR 0109](0109-stock-accumulation-is-removed.md)).
+> **후속 결정:** 주식 모으기는 없앴다([ADR 0109](0109-stock-accumulation-is-removed.md)). 허브는 0.1초 묶음 없이 받는 즉시 보낸다([ADR 0115](0115-the-hub-sends-collector-data-as-soon-as-it-arrives.md)).
 
 주문·계좌·내 종목 실시간은 사용자 PC에서 증권사로 직접 가고 서버는 사용자 키를 받지 않는다. 서버의 운영자 키는 모두 수집기로 가고, 허브는 수집기가 이미 받은 실시간만 나눠 준다. 서버에는 게이트웨이 홉이 없다([ADR 0085](0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)). 설계에서 성능이 첫 축이므로 주문 경로를 줄이고, 수집기 쓰기 경로는 허브 때문에 느려지지 않게 하는 것이 두 결정의 공통 조건이다.
 

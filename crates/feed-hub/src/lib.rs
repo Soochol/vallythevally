@@ -11,4 +11,4 @@ pub use hub::{ConnId, DEFAULT_MAX_SUBSCRIPTIONS, Hub, HubConfig, MAX_EPOCH, MAX_
 pub use quota::DEFAULT_ACCOUNT_SYMBOLS;
 pub use outbox::{Outbound, Outbox};
 pub use stats::HubStats;
-pub use server::{BATCH_INTERVAL, ConnectionLimits, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, HubCommand, HubHandle, KEEPALIVE_INTERVAL, Now, SystemNow, close_code, router, spawn_hub};
+pub use server::{ConnectionLimits, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, HubCommand, HubHandle, KEEPALIVE_INTERVAL, Now, SystemNow, UPKEEP_INTERVAL, close_code, router, spawn_hub};

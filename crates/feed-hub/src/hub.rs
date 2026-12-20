@@ -114,6 +114,8 @@ pub struct Hub {
     stats: Arc<HubStats>,
     resync_log: RingResyncBatch,
     resync_flushes: u32,
+    changed: HashSet<StreamKey>,
+    joined: Vec<(ConnId, StreamKey)>,
 }
 
 const RESYNC_LOG_FLUSHES: u32 = 10;
@@ -164,6 +166,35 @@ fn text(message: &FeedServerMessage) -> Outbound {
     Outbound::Text(serde_json::to_string(message).expect("제어 메시지는 늘 JSON이 된다"))
 }
 
+#[derive(Default)]
+struct Delivered {
+    sent: u64,
+    dropped: u64,
+}
+
+fn deliver(outbox: &Outbox, key: StreamKey, cursor: &mut Option<Sequence>, stream: &mut Stream, registry: &Registry, resync_log: &mut RingResyncBatch, delivered: &mut Delivered) {
+    let seq = stream.seq();
+    let frames = match (*cursor, stream.delivery()) {
+        (Some(at), _) if at == seq => return,
+        (Some(at), Delivery::Ring) => stream.after(at).unwrap_or_else(|| {
+            let missed = seq.0 - at.0;
+            delivered.dropped += missed;
+            resync_log.record(registry.code(key.symbol).clone(), key.channel, missed);
+            stream.snapshot(key)
+        }),
+        (Some(at), Delivery::Latest) => {
+            delivered.dropped += seq.0 - at.0 - 1;
+            stream.latest().into_iter().collect()
+        }
+        (None, _) => stream.snapshot(key),
+    };
+    delivered.sent += frames.len() as u64;
+    for frame in frames {
+        outbox.push(Outbound::Binary(frame));
+    }
+    *cursor = Some(seq);
+}
+
 impl Hub {
     pub fn new(config: HubConfig) -> Hub {
         Hub {
@@ -180,6 +211,8 @@ impl Hub {
             stats: Arc::new(HubStats::new(config.whales_enabled)),
             resync_log: RingResyncBatch::default(),
             resync_flushes: 0,
+            changed: HashSet::new(),
+            joined: Vec::new(),
         }
     }
 
@@ -279,6 +312,7 @@ impl Hub {
                     if let Some(stream) = self.streams.get_mut(&key) {
                         stream.watch();
                     }
+                    self.joined.push((id, key));
                     if counted {
                         self.quota.acquire(conn.account, key.symbol);
                     }
@@ -313,6 +347,7 @@ impl Hub {
                 let demand = data.key();
                 let key = self.key(demand.channel, demand.venue, &demand.symbol);
                 self.stream(key).absorb(data);
+                self.changed.insert(key);
             }
             IngestEvent::Source { key: demand, state } => {
                 let key = self.key(demand.channel, demand.venue, &demand.symbol);
@@ -330,14 +365,50 @@ impl Hub {
         }
     }
 
+    pub fn flush_ready(&mut self) {
+        if self.changed.is_empty() && self.joined.is_empty() {
+            return;
+        }
+        let config = self.config;
+        let mut sealed = Vec::new();
+        for key in std::mem::take(&mut self.changed) {
+            if let Some(stream) = self.streams.get_mut(&key)
+                && stream.seal(key, config.ring_frames, config.recent_prints)
+            {
+                sealed.push(key);
+            }
+        }
+        let joined = std::mem::take(&mut self.joined);
+        let mut delivered = Delivered::default();
+        let registry = &self.registry;
+        let resync_log = &mut self.resync_log;
+        if !sealed.is_empty() {
+            for conn in self.conns.values_mut().filter(|conn| conn.outbox.bytes() < config.outbox_bytes) {
+                for key in &sealed {
+                    let (Some(cursor), Some(stream)) = (conn.cursors.get_mut(key), self.streams.get_mut(key)) else { continue };
+                    deliver(&conn.outbox, *key, cursor, stream, registry, resync_log, &mut delivered);
+                }
+            }
+        }
+        for (id, key) in joined {
+            let Some(conn) = self.conns.get_mut(&id).filter(|conn| conn.outbox.bytes() < config.outbox_bytes) else { continue };
+            let (Some(cursor), Some(stream)) = (conn.cursors.get_mut(&key), self.streams.get_mut(&key).filter(|stream| stream.has_data())) else { continue };
+            deliver(&conn.outbox, key, cursor, stream, registry, resync_log, &mut delivered);
+        }
+        self.stats.count_batch(delivered.sent);
+        self.stats.count_dropped(delivered.dropped);
+    }
+
     pub fn flush(&mut self) -> Vec<ConnId> {
         let config = self.config;
+        self.changed.clear();
+        self.joined.clear();
         self.streams.retain(|key, stream| matches!(key.channel, FeedChannel::Vi | FeedChannel::Whales) || stream.idle() <= config.idle_flushes);
         for (key, stream) in &mut self.streams {
             stream.seal(*key, config.ring_frames, config.recent_prints);
         }
         let mut slow = Vec::new();
-        let (mut sent, mut dropped) = (0u64, 0u64);
+        let mut delivered = Delivered::default();
         let registry = &self.registry;
         let resync_log = &mut self.resync_log;
         for (id, conn) in &mut self.conns {
@@ -352,26 +423,7 @@ impl Hub {
             conn.lagging = 0;
             for (key, cursor) in &mut conn.cursors {
                 let Some(stream) = self.streams.get_mut(key).filter(|stream| stream.has_data()) else { continue };
-                let seq = stream.seq();
-                let frames = match (*cursor, stream.delivery()) {
-                    (Some(at), _) if at == seq => continue,
-                    (Some(at), Delivery::Ring) => stream.after(at).unwrap_or_else(|| {
-                        let missed = seq.0 - at.0;
-                        dropped += missed;
-                        resync_log.record(registry.code(key.symbol).clone(), key.channel, missed);
-                        stream.snapshot(*key)
-                    }),
-                    (Some(at), Delivery::Latest) => {
-                        dropped += seq.0 - at.0 - 1;
-                        stream.latest().into_iter().collect()
-                    }
-                    (None, _) => stream.snapshot(*key),
-                };
-                sent += frames.len() as u64;
-                for frame in frames {
-                    conn.outbox.push(Outbound::Binary(frame));
-                }
-                *cursor = Some(seq);
+                deliver(&conn.outbox, *key, cursor, stream, registry, resync_log, &mut delivered);
             }
         }
         if self.resync_log.count > 0 {
@@ -383,8 +435,8 @@ impl Hub {
         } else {
             self.resync_flushes = 0;
         }
-        self.stats.count_batch(sent);
-        self.stats.count_dropped(dropped);
+        self.stats.count_batch(delivered.sent);
+        self.stats.count_dropped(delivered.dropped);
         for id in &slow {
             self.disconnect(*id);
         }

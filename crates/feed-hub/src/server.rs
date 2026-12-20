@@ -26,7 +26,9 @@ use crate::hub::{ConnId, Hub, HubConfig};
 use crate::outbox::{Outbound, Outbox};
 use crate::stats::HubStats;
 
-pub const BATCH_INTERVAL: Duration = Duration::from_millis(100);
+pub const UPKEEP_INTERVAL: Duration = Duration::from_millis(100);
+pub const INGEST_DRAIN: usize = 256;
+pub const WRITES_PER_FLUSH: usize = 64;
 pub const CLIENT_MESSAGE_BYTES: usize = 4096;
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
@@ -90,7 +92,7 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
     let mut hub = Hub::new(config);
     let stats = hub.stats();
     let task = tokio::spawn(async move {
-        let mut tick = interval(BATCH_INTERVAL);
+        let mut tick = interval(UPKEEP_INTERVAL);
         tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             tokio::select! {
@@ -101,7 +103,13 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
                     Some(HubCommand::Collected(collected)) => hub.set_collected(collected),
                     None => return,
                 },
-                Some(event) = ingest.recv() => hub.ingest(event),
+                Some(event) = ingest.recv() => {
+                    hub.ingest(event);
+                    for _ in 1..INGEST_DRAIN {
+                        let Ok(event) = ingest.try_recv() else { break };
+                        hub.ingest(event);
+                    }
+                }
                 _ = tick.tick() => {
                     hub.flush();
                     if let Some(keys) = hub.pending_demand()
@@ -111,6 +119,7 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
                     }
                 }
             }
+            hub.flush_ready();
         }
     });
     (HubHandle { id, commands, next: Arc::new(AtomicU64::new(1)), stats }, task)
@@ -271,11 +280,8 @@ fn log_ws_close(conn: Option<ConnId>, outcome: &CloseOutcome, duration_ms: u64) 
     }
 }
 
-async fn send_timed<S>(sink: &mut S, message: Message, error_reason: &'static str, timeout_reason: &'static str) -> Option<CloseOutcome>
-where
-    S: SinkExt<Message> + Unpin,
-{
-    match tokio::time::timeout(SEND_TIMEOUT, sink.send(message)).await {
+async fn timed<E>(operation: impl Future<Output = Result<(), E>>, error_reason: &'static str, timeout_reason: &'static str) -> Option<CloseOutcome> {
+    match tokio::time::timeout(SEND_TIMEOUT, operation).await {
         Ok(Ok(())) => None,
         Ok(Err(_)) => Some(CloseOutcome::borrowed(None, error_reason)),
         Err(_) => Some(CloseOutcome::borrowed(None, timeout_reason)),
@@ -310,6 +316,7 @@ async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
         let mut keepalive = interval_at(Instant::now() + KEEPALIVE_INTERVAL, KEEPALIVE_INTERVAL);
         keepalive.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
+            let mut unflushed = 0;
             while let Some(item) = writer_outbox.pop() {
                 let message = match item {
                     Outbound::Text(text) => Message::Text(text.into()),
@@ -320,14 +327,26 @@ async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
                         return CloseOutcome::borrowed(Some(code), text);
                     }
                 };
-                if let Some(outcome) = send_timed(&mut sink, message, "send_error", "send_timeout").await {
+                if let Some(outcome) = timed(sink.feed(message), "send_error", "send_timeout").await {
                     return outcome;
                 }
+                unflushed += 1;
+                if unflushed == WRITES_PER_FLUSH {
+                    if let Some(outcome) = timed(sink.flush(), "send_error", "send_timeout").await {
+                        return outcome;
+                    }
+                    unflushed = 0;
+                }
+            }
+            if unflushed > 0
+                && let Some(outcome) = timed(sink.flush(), "send_error", "send_timeout").await
+            {
+                return outcome;
             }
             tokio::select! {
                 () = writer_outbox.ready() => {}
                 _ = keepalive.tick() => {
-                    if let Some(outcome) = send_timed(&mut sink, Message::Ping(Default::default()), "ping_error", "ping_timeout").await {
+                    if let Some(outcome) = timed(sink.send(Message::Ping(Default::default())), "ping_error", "ping_timeout").await {
                         return outcome;
                     }
                 }
