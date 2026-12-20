@@ -323,7 +323,6 @@ export class ChartController {
       visibleBars: () => this.view?.settings.visibleBars ?? null,
       narrow: () => this.axisSizer.narrow,
       rightOffset: () => this.axisSizer.rightOffset(),
-      replaying: () => this.tickReplay.isActive(),
       endShown: () => {
         if (this.timeTravel.isPastView()) this.timeTravel.renderBadge();
       },

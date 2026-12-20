@@ -119,7 +119,6 @@ describe("the automatic minute range keeps bars readable and starts on a day bou
 
   test.each([
     ["a chosen bar count", { period: "1m" as const, visibleBars: 50 }, 150],
-    ["tick replay", { period: "1m" as const, visibleBars: null, replaying: true }, 70],
     ["daily bars", { period: "D" as const, visibleBars: null }, 70],
   ])("%s keeps counting bars", (_, chosen, from) => {
     const input = { bars: minuteDays(2, 100), narrow: false, plotWidth: 600, ...chosen };

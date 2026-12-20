@@ -16,7 +16,6 @@ export interface ChartViewportHost {
   readonly visibleBars: () => number | null;
   readonly narrow: () => boolean;
   readonly rightOffset: () => number;
-  readonly replaying: () => boolean;
   readonly endShown: () => void;
   readonly afterNextPaint: (callback: () => void) => void;
 }
@@ -176,7 +175,6 @@ export class ChartViewport {
       visibleBars: this.host.visibleBars(),
       narrow: this.host.narrow(),
       rightOffset,
-      replaying: this.host.replaying(),
     };
   }
 

@@ -4,11 +4,12 @@ import { displayBars, type History } from "../chart/barFeed";
 import { syncOp } from "../chart/indicators/sync";
 import type { ReplayEngineFrame } from "./replayEngine";
 import { kstMidnightUnix, type ReplayFrame, type ReplayMinutePoint, type ReplaySession } from "./replayModel";
-import { planTickReplayTransition, projectTickReplayBars } from "./chartBars";
+import { evaluateArchiveBasis, planTickReplayTransition, projectTickReplayBars } from "./chartBars";
 
 const DATE = "20261125";
 const DAY_START = kstMidnightUnix(DATE);
 const PREV_DAY_START = DAY_START - 86_400;
+const NEXT_DAY_START = DAY_START + 86_400;
 
 function makeMinute(minute: number, o: number, h: number, l: number, c: number, volume: number): ReplayMinutePoint {
   return {
@@ -180,11 +181,12 @@ describe("projectTickReplayBars", () => {
     expect(p15.current).toEqual({ t: DAY_START + 540 * 60, o: 71_000, h: 71_800, l: 70_900, c: 71_750, v: 2_700 });
   });
 
-  test("preserves prior-day bars for non-archive sessions and filters regular hours, omitting them on archive", () => {
+  test("preserves prior-day bars for non-archive and matched archive sessions, omitting other days only on archive basis mismatch", () => {
     const priorBars: Bar[] = [
       { t: PREV_DAY_START + 8 * 3600 + 30 * 60, o: 69_000, h: 69_100, l: 68_900, c: 69_050, v: 100 },
       { t: PREV_DAY_START + 15 * 3600 + 25 * 60, o: 69_900, h: 70_100, l: 69_800, c: 70_000, v: 300 },
       { t: DAY_START + 9 * 3600, o: 99_999, h: 99_999, l: 99_999, c: 99_999, v: 999 },
+      { t: NEXT_DAY_START + 9 * 3600, o: 72_500, h: 72_800, l: 72_400, c: 72_700, v: 400 },
     ];
     const frame = makeFrame({
       cursorMs: 540 * 60_000 + 15_000,
@@ -194,13 +196,145 @@ describe("projectTickReplayBars", () => {
     const normal = projectTickReplayBars({ session, frame, period: "1m", priorBars, regularHoursOnly: false, isArchive: false });
     expect(normal.bars.map((b) => b.t)).toEqual([priorBars[0]!.t, priorBars[1]!.t]);
     expect(normal.current?.c).toBe(71_000);
+    expect(normal.archiveBasis).toEqual({ kind: "not_archive" });
+    expect(normal.futureBars.at(-1)?.t).toBe(priorBars[3]!.t);
 
     const regularOnly = projectTickReplayBars({ session, frame, period: "1m", priorBars, regularHoursOnly: true, isArchive: false });
     expect(regularOnly.bars.map((b) => b.t)).toEqual([priorBars[1]!.t]);
 
-    const archive = projectTickReplayBars({ session, frame, period: "1m", priorBars, regularHoursOnly: false, isArchive: true });
-    expect(archive.bars).toEqual([]);
-    expect(archive.current?.c).toBe(71_000);
+    const archiveMatched = projectTickReplayBars({ session, frame, period: "1m", priorBars, regularHoursOnly: false, isArchive: true });
+    expect(archiveMatched.archiveBasis).toEqual({ kind: "matched" });
+    expect(archiveMatched.bars.map((b) => b.t)).toEqual([priorBars[0]!.t, priorBars[1]!.t]);
+    expect(archiveMatched.futureBars.at(-1)?.t).toBe(priorBars[3]!.t);
+
+    for (const period of ["3m", "30m"] as const) {
+      const multi = projectTickReplayBars({
+        session,
+        frame,
+        period,
+        priorBars,
+        priorPeriod: "1m",
+        regularHoursOnly: false,
+        isArchive: true,
+      });
+      expect(multi.archiveBasis).toEqual({ kind: "matched" });
+      expect(multi.bars.length).toBeGreaterThan(0);
+      expect(multi.futureBars.some((b) => b.t >= NEXT_DAY_START)).toBe(true);
+    }
+
+    const mismatchedSession: ReplaySession = { ...session, previousClose: 35_000 };
+    const archiveMismatch = projectTickReplayBars({
+      session: mismatchedSession,
+      frame,
+      period: "1m",
+      priorBars,
+      regularHoursOnly: false,
+      isArchive: true,
+    });
+    expect(archiveMismatch.archiveBasis).toEqual({
+      kind: "mismatched",
+      archivePrevClose: 35_000,
+      chartPrevClose: 70_000,
+    });
+    expect(archiveMismatch.bars).toEqual([]);
+    expect(archiveMismatch.current?.c).toBe(71_000);
+    expect(archiveMismatch.futureBars.every((b) => b.t < NEXT_DAY_START)).toBe(true);
+  });
+
+  test("evaluates archive price basis across non-archive, matched, null prevClose, and mismatched cases", () => {
+    const prior: Bar[] = [{ t: PREV_DAY_START + 929 * 60, o: 69_900, h: 70_100, l: 69_800, c: 70_000, v: 300 }];
+    expect(evaluateArchiveBasis(false, 35_000, prior, DAY_START)).toEqual({ kind: "not_archive" });
+    expect(evaluateArchiveBasis(true, 70_000, prior, DAY_START)).toEqual({ kind: "matched" });
+    expect(evaluateArchiveBasis(true, null, prior, DAY_START)).toEqual({ kind: "matched" });
+    expect(evaluateArchiveBasis(true, 35_000, [], DAY_START)).toEqual({ kind: "matched" });
+    expect(evaluateArchiveBasis(true, 35_000, prior, DAY_START)).toEqual({
+      kind: "mismatched",
+      archivePrevClose: 35_000,
+      chartPrevClose: 70_000,
+    });
+  });
+
+  test("keeps formingFull constant while current grows across two timestamps in the same minute", () => {
+    const t1 = projectTickReplayBars({
+      session,
+      frame: makeFrame({
+        cursorMs: 541 * 60_000 + 10_000,
+        formingBar: { minute: 541, open: 71_100, high: 71_150, low: 71_100, close: 71_150, volume: 120 },
+      }),
+      period: "1m",
+      priorBars: [],
+      regularHoursOnly: false,
+      isArchive: false,
+      futureMode: "dim",
+    });
+    const t2 = projectTickReplayBars({
+      session,
+      frame: makeFrame({
+        cursorMs: 541 * 60_000 + 45_000,
+        formingBar: { minute: 541, open: 71_100, high: 71_350, low: 71_050, close: 71_250, volume: 420 },
+      }),
+      period: "1m",
+      priorBars: [],
+      regularHoursOnly: false,
+      isArchive: false,
+      futureMode: "dim",
+    });
+    const expectedFull: Bar = { t: DAY_START + 541 * 60, o: 71_100, h: 71_400, l: 71_000, c: 71_300, v: 600 };
+    expect(t1.formingFull).toEqual(expectedFull);
+    expect(t2.formingFull).toEqual(expectedFull);
+    expect(t1.current?.c).toBe(71_150);
+    expect(t2.current?.c).toBe(71_250);
+    expect(t1.current?.v).toBe(120);
+    expect(t2.current?.v).toBe(420);
+    expect(t1.dimAfterT).toBe(DAY_START + 541 * 60);
+    expect(t1.knownCount).toBe(2);
+    expect(t1.dimmedCount).toBe(4);
+    expect(t1.displayBars).toHaveLength(6);
+    expect(t1.fullBars[1]).toEqual(expectedFull);
+  });
+
+  test("switches between dim and hide futureMode while preserving prior-day bars in both modes", () => {
+    const priorAndNext: Bar[] = [
+      { t: PREV_DAY_START + 929 * 60, o: 69_900, h: 70_100, l: 69_800, c: 70_000, v: 300 },
+      { t: NEXT_DAY_START + 540 * 60, o: 72_500, h: 72_800, l: 72_400, c: 72_700, v: 400 },
+    ];
+    const frame = makeFrame({ cursorMs: 540 * 60_000, formingBar: null });
+
+    const dim = projectTickReplayBars({
+      session,
+      frame,
+      period: "1m",
+      priorBars: priorAndNext,
+      regularHoursOnly: false,
+      isArchive: false,
+      futureMode: "dim",
+    });
+    expect(dim.bars).toHaveLength(1);
+    expect(dim.current).toBeNull();
+    expect(dim.formingFull?.t).toBe(DAY_START + 540 * 60);
+    expect(dim.futureBars).toHaveLength(6);
+    expect(dim.displayBars).toHaveLength(8);
+    expect(dim.knownCount).toBe(1);
+    expect(dim.dimmedCount).toBe(7);
+    expect(dim.dimAfterT).toBe(priorAndNext[0]!.t);
+    expect(dim.cursorBarT).toBe(DAY_START + 540 * 60);
+
+    const hide = projectTickReplayBars({
+      session,
+      frame,
+      period: "1m",
+      priorBars: priorAndNext,
+      regularHoursOnly: false,
+      isArchive: false,
+      futureMode: "hide",
+    });
+    expect(hide.bars).toHaveLength(1);
+    expect(hide.current).toBeNull();
+    expect(hide.futureBars).toEqual([]);
+    expect(hide.displayBars).toHaveLength(1);
+    expect(hide.knownCount).toBe(1);
+    expect(hide.dimmedCount).toBe(0);
+    expect(hide.cursorBarT).toBe(priorAndNext[0]!.t);
   });
 
   test("aggregates minute_only trades up to curSec and falls back to checkpoint at second 59", () => {

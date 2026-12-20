@@ -5,8 +5,14 @@ import { PERIOD_ORDER } from "../chart/crosshairSync";
 import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
 import { isRegularHours, toChartTime } from "../lib/time";
 import type { MinutePeriod } from "../lib/symbol";
+import { DEFAULT_REPLAY_FUTURE_BARS, type ReplayFutureBarsMode } from "../persist/uiState";
 import type { ReplayEngineFrame } from "./replayEngine";
 import type { ReplayFrame, ReplayMinutePoint, ReplaySession } from "./replayModel";
+
+export type ArchiveBasisState =
+  | { readonly kind: "not_archive" }
+  | { readonly kind: "matched" }
+  | { readonly kind: "mismatched"; readonly archivePrevClose: number; readonly chartPrevClose: number };
 
 export interface ProjectTickReplayBarsInput {
   readonly session: ReplaySession;
@@ -16,12 +22,22 @@ export interface ProjectTickReplayBarsInput {
   readonly priorPeriod?: MinutePeriod | null;
   readonly regularHoursOnly: boolean;
   readonly isArchive: boolean;
+  readonly futureMode?: ReplayFutureBarsMode;
   readonly tradingHours?: TradingHoursByDate;
 }
 
 export interface ProjectedTickReplayBars {
   readonly bars: Bar[];
   readonly current: Bar | null;
+  readonly formingFull: Bar | null;
+  readonly futureBars: Bar[];
+  readonly displayBars: Bar[];
+  readonly fullBars: Bar[];
+  readonly dimAfterT: UnixSeconds | null;
+  readonly cursorBarT: UnixSeconds | null;
+  readonly knownCount: number;
+  readonly dimmedCount: number;
+  readonly archiveBasis: ArchiveBasisState;
 }
 
 interface OhlcvPart {
@@ -30,6 +46,34 @@ interface OhlcvPart {
   readonly low: number;
   readonly close: number;
   readonly volume: number;
+}
+
+interface MutableBucket {
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+}
+
+const DAY_SECONDS = 86_400;
+
+export function evaluateArchiveBasis(
+  isArchive: boolean,
+  archivePrevClose: number | null,
+  chartBars: readonly Bar[],
+  dayStartUnix: UnixSeconds,
+): ArchiveBasisState {
+  if (!isArchive) return { kind: "not_archive" };
+  let lastPrior: Bar | null = null;
+  for (const bar of chartBars) {
+    if (bar.t >= dayStartUnix) continue;
+    if (lastPrior === null || bar.t > lastPrior.t) lastPrior = bar;
+  }
+  if (archivePrevClose !== null && lastPrior !== null && archivePrevClose !== lastPrior.c) {
+    return { kind: "mismatched", archivePrevClose, chartPrevClose: lastPrior.c };
+  }
+  return { kind: "matched" };
 }
 
 function minuteOnlyCurrentPart(
@@ -74,6 +118,12 @@ function minuteOnlyCurrentPart(
   return null;
 }
 
+function resolveFullMinuteOhlcv(pt: ReplayMinutePoint): OhlcvPart | null {
+  if (pt.inGap && pt.volume === 0) return null;
+  if (pt.volume === 0 || pt.open === null || pt.high === null || pt.low === null || pt.close === null) return null;
+  return { open: pt.open, high: pt.high, low: pt.low, close: pt.close, volume: pt.volume };
+}
+
 function resolveMinuteOhlcv(
   pt: ReplayMinutePoint,
   session: ReplaySession,
@@ -99,17 +149,44 @@ function resolveMinuteOhlcv(
     }
     return minuteOnlyCurrentPart(session.frames, pt, curMin, curSec);
   }
-  if (pt.volume === 0 || pt.open === null || pt.high === null || pt.low === null || pt.close === null) return null;
-  return { open: pt.open, high: pt.high, low: pt.low, close: pt.close, volume: pt.volume };
+  return resolveFullMinuteOhlcv(pt);
 }
 
-const DAY_SECONDS = 86_400;
+function mergeBucket(buckets: Map<number, MutableBucket>, startMin: number, part: OhlcvPart): void {
+  const existing = buckets.get(startMin);
+  if (existing) {
+    if (part.high > existing.h) existing.h = part.high;
+    if (part.low < existing.l) existing.l = part.low;
+    existing.c = part.close;
+    existing.v += part.volume;
+  } else {
+    buckets.set(startMin, {
+      o: part.open,
+      h: part.high,
+      l: part.low,
+      c: part.close,
+      v: part.volume,
+    });
+  }
+}
 
-function aggregatePriorBars(
-  priorBars: readonly Bar[],
+function toBar(dayStartUnix: UnixSeconds, startMin: number, agg: MutableBucket): Bar {
+  return {
+    t: dayStartUnix + startMin * 60,
+    o: agg.o,
+    h: agg.h,
+    l: agg.l,
+    c: agg.c,
+    v: agg.v,
+  };
+}
+
+function aggregateChartBarsRange(
+  chartBars: readonly Bar[],
   priorPeriod: MinutePeriod | null | undefined,
   period: MinutePeriod,
-  dayStartUnix: number,
+  minT: UnixSeconds | null,
+  maxTExclusive: UnixSeconds | null,
   regularHoursOnly: boolean,
   tradingHours?: TradingHoursByDate,
 ): Bar[] {
@@ -119,8 +196,9 @@ function aggregatePriorBars(
 
   const targetSec = targetMins * 60;
   const out: Bar[] = [];
-  for (const bar of priorBars) {
-    if (bar.t >= dayStartUnix) continue;
+  for (const bar of chartBars) {
+    if (minT !== null && bar.t < minT) continue;
+    if (maxTExclusive !== null && bar.t >= maxTExclusive) continue;
     if (regularHoursOnly && !isRegularHours(bar.t, tradingHoursForTime(bar.t, tradingHours))) continue;
     if (targetMins === sourceMins) {
       const last = out[out.length - 1];
@@ -150,61 +228,126 @@ function aggregatePriorBars(
 }
 
 export function projectTickReplayBars(input: ProjectTickReplayBarsInput): ProjectedTickReplayBars {
-  const { session, frame, period, priorBars, priorPeriod, regularHoursOnly, isArchive, tradingHours } = input;
+  const {
+    session,
+    frame,
+    period,
+    priorBars,
+    priorPeriod,
+    regularHoursOnly,
+    isArchive,
+    futureMode = DEFAULT_REPLAY_FUTURE_BARS,
+    tradingHours,
+  } = input;
   const periodMins = PERIOD_ORDER[period];
   const curMin = Math.floor(frame.cursorMs / 60_000);
   const curSec = Math.floor(frame.cursorMs / 1_000);
   const curBucketStart = Math.floor(curMin / periodMins) * periodMins;
+  const dayStart = session.dayStartUnix;
+  const nextDayStart = dayStart + DAY_SECONDS;
 
-  const bars: Bar[] = isArchive
-    ? []
-    : aggregatePriorBars(priorBars, priorPeriod, period, session.dayStartUnix, regularHoursOnly, tradingHours);
+  const archiveBasis = evaluateArchiveBasis(isArchive, session.previousClose, priorBars, dayStart);
+  const allowOtherDays = archiveBasis.kind !== "mismatched";
 
-  const buckets = new Map<number, { o: number; h: number; l: number; c: number; v: number }>();
+  const bars: Bar[] = allowOtherDays
+    ? aggregateChartBarsRange(priorBars, priorPeriod, period, null, dayStart, regularHoursOnly, tradingHours)
+    : [];
+
+  const knownBuckets = new Map<number, MutableBucket>();
+  const fullBuckets = new Map<number, MutableBucket>();
+  const sessionBucketStarts = new Set<number>();
+
   for (const pt of session.minutes) {
-    if (pt.minute > curMin) break;
-    const part = resolveMinuteOhlcv(pt, session, frame, curMin, curSec);
-    if (part === null) continue;
     const startMin = Math.floor(pt.minute / periodMins) * periodMins;
-    const bucketT = session.dayStartUnix + startMin * 60;
+    const bucketT = dayStart + startMin * 60;
     if (regularHoursOnly && !isRegularHours(bucketT, tradingHoursForTime(bucketT, tradingHours))) continue;
-    const existing = buckets.get(startMin);
-    if (existing) {
-      if (part.high > existing.h) existing.h = part.high;
-      if (part.low < existing.l) existing.l = part.low;
-      existing.c = part.close;
-      existing.v += part.volume;
-    } else {
-      buckets.set(startMin, {
-        o: part.open,
-        h: part.high,
-        l: part.low,
-        c: part.close,
-        v: part.volume,
-      });
+    sessionBucketStarts.add(startMin);
+
+    const fullPart = resolveFullMinuteOhlcv(pt);
+    if (fullPart !== null) {
+      mergeBucket(fullBuckets, startMin, fullPart);
+    }
+    if (pt.minute <= curMin) {
+      const knownPart = resolveMinuteOhlcv(pt, session, frame, curMin, curSec);
+      if (knownPart !== null) {
+        mergeBucket(knownBuckets, startMin, knownPart);
+      }
     }
   }
 
-  const sortedStarts = [...buckets.keys()].sort((a, b) => a - b);
+  if (!isArchive) {
+    const sameDayExternal = aggregateChartBarsRange(
+      priorBars,
+      priorPeriod,
+      period,
+      dayStart,
+      nextDayStart,
+      regularHoursOnly,
+      tradingHours,
+    );
+    for (const bar of sameDayExternal) {
+      const startMin = Math.floor((bar.t - dayStart) / 60);
+      if (sessionBucketStarts.has(startMin)) continue;
+      const part: OhlcvPart = { open: bar.o, high: bar.h, low: bar.l, close: bar.c, volume: bar.v };
+      mergeBucket(fullBuckets, startMin, part);
+      if (startMin < curBucketStart) {
+        mergeBucket(knownBuckets, startMin, part);
+      }
+    }
+  }
+
+  const allStarts = [...new Set([...knownBuckets.keys(), ...fullBuckets.keys()])].sort((a, b) => a - b);
   let current: Bar | null = null;
-  for (const startMin of sortedStarts) {
-    const agg = buckets.get(startMin)!;
-    const bar: Bar = {
-      t: session.dayStartUnix + startMin * 60,
-      o: agg.o,
-      h: agg.h,
-      l: agg.l,
-      c: agg.c,
-      v: agg.v,
-    };
-    if (startMin === curBucketStart) {
-      current = bar;
+  let formingFull: Bar | null = null;
+  const sameDayAfterCurBucket: Bar[] = [];
+
+  for (const startMin of allStarts) {
+    if (startMin < curBucketStart) {
+      const agg = knownBuckets.get(startMin);
+      if (agg) bars.push(toBar(dayStart, startMin, agg));
+    } else if (startMin === curBucketStart) {
+      const knownAgg = knownBuckets.get(startMin);
+      if (knownAgg) current = toBar(dayStart, startMin, knownAgg);
+      const fullAgg = fullBuckets.get(startMin);
+      if (fullAgg) formingFull = toBar(dayStart, startMin, fullAgg);
     } else {
-      bars.push(bar);
+      const fullAgg = fullBuckets.get(startMin);
+      if (fullAgg) sameDayAfterCurBucket.push(toBar(dayStart, startMin, fullAgg));
     }
   }
 
-  return { bars, current };
+  const nextDayBars = allowOtherDays
+    ? aggregateChartBarsRange(priorBars, priorPeriod, period, nextDayStart, null, regularHoursOnly, tradingHours)
+    : [];
+
+  const futureBars = futureMode === "dim" ? [...sameDayAfterCurBucket, ...nextDayBars] : [];
+  const activeDisplayBar = current ?? (futureMode === "dim" ? formingFull : null);
+  const displayBars: Bar[] = activeDisplayBar
+    ? [...bars, activeDisplayBar, ...futureBars]
+    : [...bars, ...futureBars];
+  const fullCenterBar = formingFull ?? current;
+  const fullBars: Bar[] = fullCenterBar
+    ? [...bars, fullCenterBar, ...futureBars]
+    : [...bars, ...futureBars];
+
+  const dimAfterT: UnixSeconds | null = current?.t ?? bars.at(-1)?.t ?? null;
+  const cursorBarT: UnixSeconds | null = current?.t ?? (futureMode === "dim" ? formingFull?.t : null) ?? bars.at(-1)?.t ?? null;
+  const knownCount = bars.length + (current ? 1 : 0);
+  const dimmedCount = displayBars.length - knownCount;
+
+  return {
+    bars,
+    current,
+    formingFull,
+    futureBars,
+    displayBars,
+    fullBars,
+    dimAfterT,
+    cursorBarT,
+    knownCount,
+    dimmedCount,
+    archiveBasis,
+  };
 }
 
 export interface TickReplayTransitionInput {
