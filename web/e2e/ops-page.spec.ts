@@ -9,7 +9,7 @@ test("운영자 세션은 레일에서 운영 페이지를 열어 서비스 상�
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   await page.goto("/");
 
-  const rail = page.getByRole("navigation", { name: "페이지 메뉴" });
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
   const opsLink = rail.getByRole("link", { name: "운영" });
   await expect(opsLink).toBeVisible();
   await opsLink.click();
@@ -46,6 +46,14 @@ test("운영자 세션은 레일에서 운영 페이지를 열어 서비스 상�
 
   await assertNoForbiddenCopy(page, main);
 
+  await main.getByRole("tab", { name: "공지·메시지" }).click();
+  await expect(main.getByRole("heading", { name: "공지 · 전체 메시지 발송" })).toBeVisible();
+  await assertNoForbiddenCopy(page, main);
+
+  await main.getByRole("tab", { name: "신고·제재" }).click();
+  await expect(main.getByRole("heading", { name: "신고 검토" })).toBeVisible();
+  await assertNoForbiddenCopy(page, main);
+
   const opsAndCollectorRequests = scenario.requests.filter((req) => {
     const { pathname } = new URL(req.url());
     return pathname.startsWith("/v1/ops/") || pathname.startsWith("/api/collector/");
@@ -63,8 +71,8 @@ test("비운영자 세션은 레일에 운영이 없고 /ops 직접 접근은 �
   await page.goto("/ops");
 
   await expect(page).toHaveURL(/\/$/);
-  const rail = page.getByRole("navigation", { name: "페이지 메뉴" });
-  await expect(rail.getByRole("link", { name: "작업 영역" })).toBeVisible();
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  await expect(rail.getByRole("link", { name: "시장 종합" })).toBeVisible();
   await expect(rail.getByRole("link", { name: "운영" })).toHaveCount(0);
   await expect(page.locator(".ui-toast")).toHaveCount(0);
   expect(scenario.requests.filter((req) => new URL(req.url()).pathname.startsWith("/v1/ops/"))).toEqual([]);
@@ -78,7 +86,7 @@ test("운영자 세션이라도 /v1/ops/status가 404면 토스트 없이 작업
   await page.goto("/ops");
 
   await expect(page).toHaveURL(/\/$/);
-  await expect(page.getByRole("navigation", { name: "페이지 메뉴" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "옆 막대" })).toBeVisible();
   await expect(page.locator(".ui-toast")).toHaveCount(0);
 });
 

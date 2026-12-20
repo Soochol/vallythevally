@@ -352,7 +352,7 @@ test("운영 페이지: 서비스 상태 7개 영역과 수집 현황판 표시,
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
 
-  const rail = page.getByRole("navigation", { name: "페이지 메뉴" });
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
   const opsLink = rail.getByRole("link", { name: "운영" });
   await expect(opsLink).toBeVisible();
   await opsLink.click();
@@ -382,7 +382,7 @@ test("차단: 비운영자 세션은 /ops 접근 시 작업 영역으로 이동�
   await page.goto("/ops");
 
   await expect(page).toHaveURL(/\/$/);
-  const rail = page.getByRole("navigation", { name: "페이지 메뉴" });
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
   await expect(rail.getByRole("link", { name: "운영" })).toHaveCount(0);
 
   const statusCode = await page.evaluate(async () => (await fetch("/v1/ops/status")).status);

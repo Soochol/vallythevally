@@ -39,6 +39,12 @@ function RailVenuePicker() {
         title={`거래소: ${VENUE_LABEL[venue]}`}
         className="page-rail-item page-rail-venue"
         onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
       >
         <strong className="page-rail-venue-val">{VENUE_LABEL[venue]}</strong>
         <span>거래소</span>

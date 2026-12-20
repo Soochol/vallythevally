@@ -258,9 +258,15 @@ export class Scenario {
   private failures: string[] = [];
   private contexts = new Set<BrowserContext>();
   private holds = new Set<() => void>();
+  private cleanups = new Set<() => void>();
+  private closed = false;
   constructor(readonly now = Date.parse("2026-11-09T10:00:00+09:00")) { this.market = new MarketFixtures(now); this.live = new LiveFrames(now, this.market); }
   reply(match: Matcher, response: FixtureReply): void { this.on(match, () => clone(response)); }
   on(match: Matcher, handler: Handler): void { this.handlers.push({ match, handler }); }
+  onClose(cleanup: () => void): () => void {
+    this.cleanups.add(cleanup);
+    return () => { this.cleanups.delete(cleanup); };
+  }
   hold(match: Matcher) {
     let release: (reply: FixtureReply) => void = () => {};
     let received: (request: Request) => void = () => {};
@@ -304,18 +310,26 @@ export class Scenario {
       await new Promise(resolve => setTimeout(resolve, this.bootDelayMs));
     }
     const reply = await this.respond(request);
-    if (reply.status === 204) { await route.fulfill({ status: 204 }); return; }
-    if (reply.body instanceof Uint8Array) {
-      await route.fulfill({
-        status: reply.status ?? 200,
-        body: Buffer.from(reply.body),
-        contentType: "application/octet-stream",
-        headers: { date: new Date(this.now).toUTCString(), ...reply.headers },
-      });
-      return;
+    if (this.closed) return;
+    try {
+      if (reply.status === 204) { await route.fulfill({ status: 204 }); return; }
+      if (reply.body instanceof Uint8Array) {
+        await route.fulfill({
+          status: reply.status ?? 200,
+          body: Buffer.from(reply.body),
+          contentType: "application/octet-stream",
+          headers: { date: new Date(this.now).toUTCString(), ...reply.headers },
+        });
+        return;
+      }
+      if (reply.text !== undefined) { await route.fulfill({ status: reply.status ?? 200, body: reply.text, contentType: "text/event-stream", headers: { date: new Date(this.now).toUTCString(), ...reply.headers } }); return; }
+      await route.fulfill({ status: reply.status ?? 200, json: reply.body ?? null, headers: { date: new Date(this.now).toUTCString(), ...reply.headers } });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!this.closed && !msg.includes("closed") && !msg.includes("handled")) {
+        throw new Error(`Route fulfill failed: ${request.method()} ${request.url()} (${msg})`);
+      }
     }
-    if (reply.text !== undefined) { await route.fulfill({ status: reply.status ?? 200, body: reply.text, contentType: "text/event-stream", headers: { date: new Date(this.now).toUTCString(), ...reply.headers } }); return; }
-    await route.fulfill({ status: reply.status ?? 200, json: reply.body ?? null, headers: { date: new Date(this.now).toUTCString(), ...reply.headers } });
   }
   async respond(request: Request): Promise<FixtureReply> {
     for (const { match, handler } of this.handlers.toReversed()) if (matches(match, request)) return handler(request);
@@ -452,9 +466,32 @@ export class Scenario {
       if (venue !== "combined" && venue !== "krx" && venue !== "nxt") return error(400, "bad_request", "Invalid venue");
       return { body: { available: true, venue, source: "priceMax", days: [], points: [] } satisfies QuoteDepthPage };
     }
+    if (path === "/v1/community/inbox" && method === "GET") {
+      return { body: { broadcasts: [], importantBanner: null, notifications: [], unreadCount: 0 } };
+    }
+    if (path === "/v1/community/posts" && method === "GET") {
+      return { body: { notices: [], posts: [], total: 0, hasMore: false } };
+    }
+    if (path === "/v1/community/chat" && method === "GET") {
+      return { body: { messages: [], onlineCount: 0 } };
+    }
+    if (path === "/v1/live" && method === "GET") {
+      return { text: 'retry: 60000\nevent: ready\ndata: {"connectionId":"e2e-conn"}\n\n' };
+    }
+    if (path === "/v1/live/focus" && method === "POST") {
+      return { status: 204 };
+    }
     const description = `Unconfigured API fixture: ${method} ${url.pathname}${url.search}`;
     this.failures.push(description);
     return error(599, "internal", description);
   }
-  async close(): Promise<void> { for (const release of this.holds) release(); this.holds.clear(); this.live.close(); if (this.failures.length) throw new Error(this.failures.join("\n")); }
+  async close(): Promise<void> {
+    this.closed = true;
+    for (const release of this.holds) release();
+    this.holds.clear();
+    for (const cleanup of this.cleanups) cleanup();
+    this.cleanups.clear();
+    this.live.close();
+    if (this.failures.length) throw new Error(this.failures.join("\n"));
+  }
 }

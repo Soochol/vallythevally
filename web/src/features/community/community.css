@@ -782,7 +782,13 @@
   .comm-action-btn,
   .comm-inline-action,
   .comm-symbol-chip,
-  .comm-panel-tab {
+  .comm-panel-tab,
+  .comm-board-link,
+  .comm-notice-banner-actions button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--touch-min);
     min-height: var(--touch-min);
     padding-inline: var(--s3);
   }

@@ -29,7 +29,6 @@ const CLOCK_PATTERN = /^\d{2}:\d{2}:\d{2}\.\d{3}$/;
 const RATE_PATTERN = /^\+\d+\.\d%$/;
 
 const landing = (page: Page) => page.getByTestId("landing");
-const headerBar = (page: Page) => page.getByRole("banner");
 const story = (page: Page) => page.getByRole("region", { name: "스크롤 이야기" });
 const pageShortcuts = (page: Page) => page.getByRole("region", { name: "페이지 바로가기" });
 const rail = (page: Page) => page.getByRole("list", { name: "장 이동" });
@@ -206,33 +205,21 @@ test.describe("1440×900", () => {
     await expect(ctaLoginButton(page)).toBeFocused();
   });
 
-  test("로컬 모드 /home에서는 작업 영역 열기·바로가기 5개·장별 설명·바닥 문구가 동작한다", async ({ page }) => {
+  test("로컬 모드 데스크톱 /home에서는 로그인 홈의 작업 영역 열기·바로가기 6개·커뮤니티 인기 카드가 동작한다", async ({ page }) => {
     await page.goto("/home");
-    await expect(landing(page)).toBeVisible();
-    await expect(headerBar(page).getByRole("link", { name: "작업 영역 열기", exact: true })).toBeVisible();
+    await expect(page.getByTestId("logged-in-home")).toBeVisible();
+    await expect(landing(page)).toHaveCount(0);
     await expect(loginButton(page)).toHaveCount(0);
-    await expect(pageShortcuts(page).getByRole("link")).toHaveCount(5);
+    await expect(pageShortcuts(page).getByRole("link")).toHaveCount(6);
+    await expect(page.getByTestId("popular-community-card")).toBeVisible();
 
-    await scrollToScene(page, 2);
-    await expect(story(page)).toHaveAttribute("data-step", "3");
-    await expect(caption(page)).toContainText(CAPTION_FIGURES[2]);
-    await expect(heroTag(page)).toHaveText(CLOCK_PATTERN);
-
-    await scrollToScene(page, 7);
-    await expect(story(page)).toHaveAttribute("data-step", "8");
-    await expect(caption(page)).toContainText(CAPTION_FIGURES[7]);
-    const workspaceLink = story(page).getByRole("link", { name: "작업 영역 열기", exact: true });
+    const workspaceLink = page.getByRole("link", { name: "작업 영역 열기", exact: true });
     await expect(workspaceLink).toBeVisible();
     await expect(workspaceLink).toHaveAttribute("href", "/");
-    await expect(ctaLoginButton(page)).toHaveCount(0);
     await shot(page, "landing-home-desktop.png");
 
-    await scrollToEnd(page);
-    await expect(page.getByText(FOOTER_COPY, { exact: true })).toBeInViewport();
-
-    const overflow = await horizontalOverflow(page);
-    expect(overflow.document).toBeLessThanOrEqual(1440);
-    expect(overflow.landing).toBeLessThanOrEqual(1440);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(overflow).toBeLessThanOrEqual(1440);
   });
 
   test("로그인 단추가 창을 열고 Esc로 닫으면 초점이 단추로 돌아온다. 창 밖을 눌러도 닫힌다", async ({ page, scenario }) => {

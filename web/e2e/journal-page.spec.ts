@@ -684,13 +684,13 @@ test("선택한 봉 주기가 다른 거래 선택, 다른 페이지 왕복, 새
   await expect(chart).toHaveAttribute("data-period", "10m");
   await expect.poll(() => requestedBars.some((r) => r.period === "10m")).toBe(true);
 
-  const rail = page.getByRole("navigation", { name: "페이지 메뉴" });
-  await rail.getByRole("link", { name: "시장 종합", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "사이트 메뉴" });
+  await nav.getByRole("link", { name: "시장 종합", exact: true }).click();
   await expect(page).toHaveURL(/\/market$/);
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
 
   requestedBars.length = 0;
-  await rail.getByRole("link", { name: "매매 복기", exact: true }).click();
+  await nav.getByRole("link", { name: "매매 복기", exact: true }).click();
   await expect(page).toHaveURL(/\/journal$/);
   await expect(tfGroup.getByRole("button", { name: "10분", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(chart).toHaveAttribute("data-tf", "10");

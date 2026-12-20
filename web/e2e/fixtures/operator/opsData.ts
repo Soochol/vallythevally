@@ -159,4 +159,9 @@ export function setupPublicOpsSession(
   scenario.reply("/v1/ops/collector/status", { body: options.collectorStatus ?? SAMPLE_COLLECTOR_STATUS_PAGE });
   scenario.reply("/v1/ops/collector/coverage", { body: options.collectorCoverage ?? SAMPLE_COLLECTOR_COVERAGE });
   scenario.reply("/v1/ops/collector/disk", { body: options.collectorDisk ?? SAMPLE_COLLECTOR_DISK });
+  const isOperator = options.roles.includes("operator");
+  const deniedReply: FixtureReply = { status: 404, body: { code: "not_found", message: "없는 경로입니다" } };
+  scenario.reply("/v1/ops/broadcasts", isOperator ? { body: { broadcasts: [] } } : deniedReply);
+  scenario.reply("/v1/ops/community/reports", isOperator ? { body: { reports: [], symbolSpikes: [] } } : deniedReply);
+  scenario.reply("/v1/ops/community/sanctions", isOperator ? { body: { sanctions: [] } } : deniedReply);
 }

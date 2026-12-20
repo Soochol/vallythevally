@@ -32,7 +32,7 @@ test("차트 Topbar에 초까지 KST 시계와 장 상태가 표시되고 초가
 
 test("PageTopbar에 KST 시계가 표시되고 좁은 폭에서는 장 상태 라벨만 숨긴다", async ({ page, scenario }) => {
   await openAtPausedClock(page, "/market", scenario.now);
-  const bar = page.getByRole("toolbar", { name: "페이지 도구 막대" });
+  const bar = page.getByRole("toolbar", { name: "사이트 메뉴" });
   const clock = bar.getByTestId("topbar-clock");
   await expect(clock).toBeVisible();
   await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00:00");

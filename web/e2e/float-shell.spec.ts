@@ -20,7 +20,7 @@ async function open(page: Page) {
 test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 8px 띄우며 상태 줄은 화면 바닥의 얇은 줄이다", async ({ page }, info) => {
   await open(page);
   const bar = await boxOf(toolbar(page));
-  const pages = await boxOf(page.getByRole("navigation", { name: "페이지 메뉴" }));
+  const pages = await boxOf(page.getByRole("navigation", { name: "옆 막대" }));
   const railLocator = page.getByRole("navigation", { name: "드로잉 도구" });
   await expect(railLocator).toBeVisible();
   const area = await boxOf(workspace(page));

@@ -91,6 +91,10 @@ export function ChatTab() {
   const performSend = async () => {
     const trimmed = body.trim();
     if (!trimmed || sending) return;
+    if ([...trimmed].length > CHAT_MAX_LENGTH) {
+      setError(`채팅은 ${CHAT_MAX_LENGTH}자 이내로 입력해 주세요`);
+      return;
+    }
     const now = Date.now();
     const waitMs = CHAT_COOLDOWN_MS - (now - lastSentAt);
     if (waitMs > 0) {
@@ -252,7 +256,6 @@ export function ChatTab() {
           <input
             type="text"
             className="ui-field comm-chat-input"
-            maxLength={CHAT_MAX_LENGTH}
             value={body}
             disabled={!signedIn}
             aria-label="채팅 메시지"
@@ -268,7 +271,7 @@ export function ChatTab() {
         </div>
         <div className="comm-chat-foot">
           <span className="comm-char-count num">
-            {body.length}/{CHAT_MAX_LENGTH}
+            {[...body].length}/{CHAT_MAX_LENGTH}
           </span>
           {error !== null && <span role="alert" className="comm-field-error">{error}</span>}
         </div>

@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 
 const TOPBAR = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
-const RAIL = (page: Page) => page.getByRole("navigation", { name: "페이지 메뉴" });
+const RAIL = (page: Page) => page.getByRole("navigation", { name: "옆 막대" });
 const STATUS_BAR = (page: Page) => page.getByRole("contentinfo");
 const SKELETON = (page: Page) => page.locator("[data-shell-skeleton]");
 const RESTORING_STATUS = "마지막 화면을 불러오는 중…";

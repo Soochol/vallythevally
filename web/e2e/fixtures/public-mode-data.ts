@@ -126,8 +126,25 @@ export class PublicMode {
     if (pathname === "/v1/account" && method === "DELETE") return this.signOut();
     if (/^\/v1\/session\/[a-z]+\/start$/.test(pathname)) return { body: {} };
     if (this.session === null && pathname.startsWith("/api/")) return refusal(401, "signed_out", "로그인이 필요합니다");
-    if (this.session === null && pathname.startsWith("/v1/documents")) return failure(401, "unauthorized", "로그인이 필요합니다");
+    if (this.session === null && (pathname.startsWith("/v1/documents") || pathname.startsWith("/v1/community") || pathname.startsWith("/v1/live"))) {
+      return failure(401, "unauthorized", "로그인이 필요합니다");
+    }
     if (pathname === "/v1/heatmap/catalog" && method === "GET") return this.session ? { body: { version: 0, updatedAtMs: 0, themes: [] } } : failure(401, "unauthorized", "로그인이 필요합니다");
+    if (pathname === "/v1/community/inbox" && method === "GET") {
+      return { body: { broadcasts: [], importantBanner: null, notifications: [], unreadCount: 0 } };
+    }
+    if (pathname === "/v1/community/posts" && method === "GET") {
+      return { body: { notices: [], posts: [], total: 0, hasMore: false } };
+    }
+    if (pathname === "/v1/community/chat" && method === "GET") {
+      return { body: { messages: [], onlineCount: 0 } };
+    }
+    if (pathname === "/v1/live" && method === "GET") {
+      return { text: 'retry: 60000\nevent: ready\ndata: {"connectionId":"e2e-conn"}\n\n' };
+    }
+    if (pathname === "/v1/live/focus" && method === "POST") {
+      return { status: 204 };
+    }
     const documentReply = this.documents.handle(request);
     if (documentReply) return documentReply;
     if (UNAVAILABLE_API.test(pathname)) return refusal(404, "not_found", "공개 리스너에 없는 경로입니다");
