@@ -182,7 +182,7 @@ test("모드 중에는 실시간 프레임이 와도 봉이 늘지 않고, 뱃�
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(latest.t + 300));
 });
 
-test("수정주가를 반영하지 못한 날짜가 있으면 칩에 부가 표식을 띄우고 호버 툴팁에 날짜를 안내한다", async ({ page, scenario }) => {
+test("수정주가를 반영하지 못한 날짜가 있으면 칩에 부가 표식을 띄우고 날짜 버튼 초점 툴팁에 날짜를 안내한다", async ({ page, scenario }) => {
   scenario.on("/api/bars/jump", (request) => {
     const q = new URL(request.url()).searchParams;
     const page = scenario.market.jumpPage({ symbol: q.get("symbol")!, period: q.get("period") as Period, date: q.get("date")!, before: q.has("before") ? Number(q.get("before")) : null });
@@ -196,6 +196,10 @@ test("수정주가를 반영하지 못한 날짜가 있으면 칩에 부가 표�
   await expect(badge(page, 2).locator("[data-jump-unadjusted-mark]")).toHaveText("*");
   await expect(badge(page, 2).locator(".chart-jump-chip-extra, .chart-jump-chip-dot, .chart-jump-live-dot, .chart-jump-pill-sep")).toHaveCount(0);
   await badge(page, 2).hover();
+  await expect(jumpTooltip(page)).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await badge(page, 2).locator("[data-jump-date]").focus();
+  await expect(jumpTooltip(page)).toHaveCount(1);
   await expect(jumpTooltip(page)).toContainText("일부 날짜 수정주가 미반영");
   await expect(jumpTooltip(page)).toContainText("2026-10-28");
 });
@@ -208,7 +212,7 @@ test("비교 종목이 있는 분봉 차트는 모드 중 비교 선이 숨고 �
   await scrollTo(page, 1, 8);
   await (await openJumpMenu(page, scenario, 8)).getByRole("menuitem", { name: /^분봉차트에서 보기 · / }).click();
   await expect(badge(page, 2)).toHaveAttribute("data-compare-hidden", "");
-  await badge(page, 2).hover();
+  await badge(page, 2).locator("[data-jump-date]").focus();
   await expect(jumpTooltip(page)).toContainText("비교 종목 숨김");
   await expect(rows).toHaveCount(0);
   await badge(page, 2).locator("[data-jump-live]").click();
@@ -456,7 +460,7 @@ test("모드 중 새 기준일을 받는 동안 칩에 앞 기준일의 수정�
   await expect(badge(page, 2)).not.toHaveAttribute("data-unadjusted", "");
 });
 
-test("과거 보기 칩은 차트 창 머리에 인라인으로 붙어 캔버스를 가리지 않고 범례를 밀지 않으며 호버 시 상세 툴팁을 보인다", async ({ page, scenario }) => {
+test("과거 보기 칩은 차트 창 머리에 인라인으로 붙어 캔버스를 가리지 않고 범례를 밀지 않으며 날짜 버튼 초점에서 상세 툴팁을 보인다", async ({ page, scenario }) => {
   seed(scenario, [DAILY, MINUTE]);
   await ready(page);
   const legendBoxBeforeJump = (await cell(page, 2).locator(".chart-legend").boundingBox())!;
@@ -503,6 +507,10 @@ test("과거 보기 칩은 차트 창 머리에 인라인으로 붙어 캔버스
   }
 
   await jumpBadge.hover();
+  await expect(jumpTooltip(page)).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await jumpBadge.locator("[data-jump-date]").focus();
+  await expect(jumpTooltip(page)).toHaveCount(1);
   await expect(jumpTooltip(page)).toBeVisible();
   await expect(jumpTooltip(page)).toContainText(`과거 보기 · ${date}`);
   await expect(jumpTooltip(page)).toContainText("실시간 멈춤 · 오늘 기준 수정주가");
@@ -1014,7 +1022,7 @@ test("과거 보기 중 앞 날짜로 스크롤하면 기준일은 고정되고 
 
   await expect(badge(page, 1)).toContainText("2026-11-05");
   await expect(badge(page, 1).locator("[data-jump-viewing]")).toHaveText("· 11-04");
-  await badge(page, 1).hover();
+  await badge(page, 1).locator("[data-jump-date]").focus();
   await expect(jumpTooltip(page)).toContainText("과거 보기 · 2026-11-05");
   await expect(jumpTooltip(page)).toContainText("화면 오른쪽 끝 · 2026-11-04");
 

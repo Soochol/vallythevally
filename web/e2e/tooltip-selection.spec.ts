@@ -57,12 +57,13 @@ async function dragAcross(page: Page, target: Locator, line: "middle" | "first" 
   });
 }
 
-test("보이는 글자와 같은 안내는 잘렸을 때만 뜬다", async ({ page }) => {
+test("보이는 글자와 같은 안내는 호버에서 뜨지 않고 초점에서도 잘렸을 때만 뜬다", async ({ page }) => {
   await open(page);
   await page.evaluate(() => {
     for (const [i, width] of [300, 60].entries()) {
       const probe = document.createElement("div");
       probe.dataset.testid = width === 300 ? "whole" : "cut";
+      probe.tabIndex = 0;
       probe.title = "보이는 글자와 같은 안내";
       probe.textContent = probe.title;
       probe.style.cssText = `position:fixed;left:40px;top:${40 + i * 60}px;width:${width}px;height:30px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;z-index:2147483647`;
@@ -70,13 +71,28 @@ test("보이는 글자와 같은 안내는 잘렸을 때만 뜬다", async ({ pa
     }
   });
   await freeze(page);
-  await hoverPastDelay(page, page.getByTestId("whole"));
+  const whole = page.getByTestId("whole");
+  const cut = page.getByTestId("cut");
+  await hoverPastDelay(page, whole);
+  await expect(whole).not.toHaveAttribute("title");
   await expect(tip(page)).toHaveCount(0);
-  await hoverPastDelay(page, page.getByTestId("cut"));
+  await hoverPastDelay(page, cut);
+  await expect(cut).not.toHaveAttribute("title");
+  await expect(tip(page)).toHaveCount(0);
+
+  await page.mouse.move(700, 450);
+  await expect(whole).toHaveAttribute("title", "보이는 글자와 같은 안내");
+  await expect(cut).toHaveAttribute("title", "보이는 글자와 같은 안내");
+
+  await whole.focus();
+  await page.clock.runFor(1000);
+  await expect(tip(page)).toHaveCount(0);
+  await cut.focus();
+  await page.clock.runFor(1000);
   await expect(tip(page)).toHaveText("보이는 글자와 같은 안내");
 });
 
-test("관심종목 이름은 코드 없이 잘린 이름만 툴팁으로 보인다", async ({ page, scenario }) => {
+test("잘린 관심종목 이름에 마우스를 올려도 커스텀·기본 툴팁이 모두 뜨지 않고 떠나면 title이 복원된다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   await open(page);
   await expect(watchName(page, "0000D0")).toHaveText(LONG_NAME);
@@ -85,10 +101,13 @@ test("관심종목 이름은 코드 없이 잘린 이름만 툴팁으로 보인�
   await hoverPastDelay(page, watchName(page, "005930"));
   await expect(tip(page)).toHaveCount(0);
   await hoverPastDelay(page, watchName(page, "0000D0"));
-  await expect(tip(page)).toHaveText(LONG_NAME);
+  await expect(tip(page)).toHaveCount(0);
+  await expect(watchName(page, "0000D0")).not.toHaveAttribute("title");
+  await page.mouse.move(700, 450);
+  await expect(watchName(page, "0000D0")).toHaveAttribute("title", LONG_NAME);
 });
 
-test("끌기 안내와 닫기 단추에는 툴팁이 없고 단축키와 닫을 수 없는 이유는 뜬다", async ({ page, scenario }) => {
+test("마우스 호버에서는 툴팁이 뜨지 않고 키보드 초점에서만 단축키가 뜨며 닫을 수 없는 이유는 title에 남는다", async ({ page, scenario }) => {
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, watchColumns: ["price", "changeRate", "program"], revision: ui.revision + 1 });
   await open(page);
@@ -98,14 +117,27 @@ test("끌기 안내와 닫기 단추에는 툴팁이 없고 단축키와 닫을 
   await hoverPastDelay(page, page.getByRole("button", { name: "관심종목 닫기", exact: true }));
   await expect(tip(page)).toHaveCount(0);
 
-  await hoverPastDelay(page, chartPeriods(page).getByRole("button", { name: "일", exact: true }));
-  await expect(tip(page)).toHaveText("일D");
-  await hoverPastDelay(page, page.getByRole("button", { name: "추세선", exact: true }));
-  await expect(tip(page)).toContainText("추세선");
+  const day = chartPeriods(page).getByRole("button", { name: "일", exact: true });
+  const trendline = page.getByRole("button", { name: "추세선", exact: true });
+  const closeChart = page.getByRole("button", { name: "차트 닫기", exact: true });
 
-  await page.getByRole("button", { name: "차트 닫기", exact: true }).hover({ force: true });
+  await hoverPastDelay(page, day);
+  await expect(tip(page)).toHaveCount(0);
+  await hoverPastDelay(page, trendline);
+  await expect(tip(page)).toHaveCount(0);
+  await closeChart.hover({ force: true });
   await page.clock.runFor(1000);
-  await expect(tip(page)).toHaveText("차트 창은 하나 이상 있어야 합니다");
+  await expect(tip(page)).toHaveCount(0);
+
+  await page.mouse.move(700, 450);
+  await expect(closeChart).toHaveAttribute("title", "차트 창은 하나 이상 있어야 합니다");
+
+  await day.focus();
+  await page.clock.runFor(1000);
+  await expect(tip(page)).toHaveText("일D");
+  await trendline.focus();
+  await page.clock.runFor(1000);
+  await expect(tip(page)).toContainText("추세선");
 });
 
 test("관심종목과 순위 숫자, 설정 글은 끌어도 선택되지 않는다", async ({ page, scenario }) => {
