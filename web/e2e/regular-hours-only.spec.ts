@@ -125,6 +125,7 @@ test("분봉에서 정규장만 보기를 켜고 끄면 regular=1을 붙여 재�
   await expect(regularBadge(page)).toHaveText("정규장");
   await expect(smaRow).toContainText("62,800");
   await expect(compareRow).toContainText("+23.64%");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).regularHoursOnly).toBe(true);
   await pollSaved(() => barRequests.slice(requestsBeforeToggle).some(isRegularSearch)).toBe(true);
 
@@ -141,6 +142,7 @@ test("분봉에서 정규장만 보기를 켜고 끄면 regular=1을 붙여 재�
   await expect(regularBadge(page)).toBeHidden();
   await expect(smaRow).toContainText("90,000");
   await expect(compareRow).toContainText("+100.00%");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).regularHoursOnly).toBe(false);
   await pollSaved(() => barRequests.slice(requestsBeforeToggleOff).some((s) => !isRegularSearch(s))).toBe(true);
 });
@@ -158,6 +160,7 @@ test("정규장만 보기 설정은 새로고침 뒤 유지되고 Esc로 닫아�
   await openChartSettings(page, "시간");
   await regularSwitch(page).click();
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).regularHoursOnly).toBe(true);
   await popover(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
   await expect(popover(page)).toBeHidden();
@@ -175,6 +178,7 @@ test("정규장만 보기 설정은 새로고침 뒤 유지되고 Esc로 닫아�
   await expect(popover(page)).toBeHidden();
   await expect(chart).toHaveAttribute("data-bar-count", String(FULL_DAY_BARS.length));
   await expect(regularBadge(page)).toBeHidden();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).regularHoursOnly).toBe(false);
 
   await openChartSettings(page, "시간");

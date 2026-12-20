@@ -5,7 +5,7 @@ import { SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../src/chart/s
 import { formatPercent, formatPrice } from "../src/lib/format";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, type Scenario, test, withFirstChart } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, type Scenario, test, withFirstChart } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -203,8 +203,17 @@ test("월봉·분기봉·연봉 전환과 새로고침 뒤에도 봉 값 등락�
     await page.mouse.move(0, 0);
   }
 
-  await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.kind === "chart")?.period).toBe("Y");
+  await expect.poll(() =>
+    page.evaluate((layoutId) => {
+      const raw = localStorage.getItem(`vv.layout.draft.${layoutId}`);
+      if (!raw) return null;
+      const draft = JSON.parse(raw) as { body?: string; dirty?: boolean };
+      const parsed = draft.body ? (JSON.parse(draft.body) as { windows?: { kind?: string; period?: string }[] }) : null;
+      return parsed ? { period: parsed.windows?.find((w) => w.kind === "chart")?.period ?? null, dirty: draft.dirty ?? null } : null;
+    }, DEFAULT_LAYOUT_ID),
+  ).toEqual({ period: "Y", dirty: false });
   await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-label", / 년$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expectOhlcMatches(page, yearlyBars.at(-1)!, yearlyBars.at(-2)!);
 });

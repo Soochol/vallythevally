@@ -1390,7 +1390,12 @@ const OTHER_HOLDING: TradingHolding = { ...HOLDING, code: OTHER, name: "SK하이
 const OTHER_FILL: TradingExecution = { ...FILL, orderNo: "0000011", code: OTHER, name: "SK하이닉스", time: "101500" };
 
 const chartWindow = (id: string, link: LinkColor | null, symbol: string): LayoutWindow => ({ id, link, kind: "chart", symbol, venue: "combined", period: "D", chartSettings: SETTINGS });
-const savedSymbols = (scenario: Scenario) => publicLayout(scenario).windows.flatMap((w) => (w.kind === "chart" ? [[w.id, w.symbol]] : []));
+const draftSymbols = (page: Page) => page.evaluate((id) => {
+  const raw = localStorage.getItem(`vv.layout.draft.${id}`);
+  if (!raw) return [];
+  const body = JSON.parse((JSON.parse(raw) as { body: string }).body) as { windows: LayoutWindow[] };
+  return body.windows.flatMap((w) => (w.kind === "chart" ? [[w.id, w.symbol]] : []));
+}, DEFAULT_LAYOUT_ID);
 
 function linkedArrangement(orderLink: LinkColor | null, orderSymbol?: string): (windows: LayoutWindow[]) => LayoutWindow[] {
   return (windows) => [
@@ -1412,7 +1417,7 @@ test("보유종목 이름을 누르면 같은 연동 색의 차트와 따르는 
   await page.getByRole("button", { name: "SK하이닉스로 이동" }).click();
   await expect(page.getByTestId("account-panel")).toHaveCount(0);
   await expect(win(page)).toHaveAttribute("data-symbol", OTHER);
-  await pollSaved(() => savedSymbols(scenario)).toEqual([["cell-0", OTHER], ["cell-1", OTHER], ["cell-2", "035420"]]);
+  await expect.poll(() => draftSymbols(page)).toEqual([["cell-0", OTHER], ["cell-1", OTHER], ["cell-2", "035420"]]);
   await activateWindow(page, "10호가");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", OTHER);
   await expect(page.getByRole("status").filter({ hasText: "SK하이닉스" })).toHaveCount(0);
@@ -1426,7 +1431,7 @@ test("내 체결과 미체결의 종목명도 같은 방식으로 이동한다",
   await page.getByTestId("account-tab-fills").click();
   await page.getByRole("button", { name: "SK하이닉스로 이동" }).click();
   await expect(win(page)).toHaveAttribute("data-symbol", OTHER);
-  await pollSaved(() => savedSymbols(scenario)).toEqual([["cell-0", OTHER], ["cell-1", OTHER], ["cell-2", "035420"]]);
+  await expect.poll(() => draftSymbols(page)).toEqual([["cell-0", OTHER], ["cell-1", OTHER], ["cell-2", "035420"]]);
 
   await page.getByTestId("account-tab-open").click();
   await page.getByRole("button", { name: "취소" }).waitFor();
@@ -1449,7 +1454,7 @@ test("연동 끔인 호가주문창에서 누르면 활성 칸 차트와 이 창
   await page.getByTestId("account-tab-holdings").click();
   await page.getByRole("button", { name: "SK하이닉스로 이동" }).click();
   await expect(win(page)).toHaveAttribute("data-symbol", OTHER);
-  await pollSaved(() => savedSymbols(scenario)).toEqual([["cell-0", OTHER], ["cell-1", "035420"]]);
+  await expect.poll(() => draftSymbols(page)).toEqual([["cell-0", OTHER], ["cell-1", "035420"]]);
 });
 
 test("고정 종목이 있는 호가주문창에서 누르면 고정이 풀리고 그 종목으로 바뀐다", async ({ page, scenario }) => {
@@ -1461,6 +1466,7 @@ test("고정 종목이 있는 호가주문창에서 누르면 고정이 풀리�
   await page.getByTestId("account-tab-holdings").click();
   await page.getByRole("button", { name: "SK하이닉스로 이동" }).click();
   await expect(win(page)).toHaveAttribute("data-symbol", OTHER);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => publicLayout(scenario).windows.find((w) => w.id === "order")).not.toHaveProperty("symbol");
 });
 
@@ -1546,6 +1552,7 @@ test("호가주문창 둘에서 같은 종목: 1번 창에서 37로 주문해도
   await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
   await expect(page.locator('[data-canvas-window="order-2"]')).toBeVisible();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => publicLayout(scenario).windows.some((w) => w.id === "order-2")).toBe(true);
   await activateWindow(page, "호가주문 1");
   const first = page.locator('[data-canvas-window="order"]');
@@ -1771,6 +1778,7 @@ test("계좌 둘이면 계좌 단추로 목록을 열어 B를 고르면 미체�
   await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
   await expect(page.locator('[data-canvas-window="order-2"]')).toBeVisible();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => publicLayout(scenario).windows.some((w) => w.id === "order-2")).toBe(true);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

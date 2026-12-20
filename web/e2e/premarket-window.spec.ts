@@ -211,6 +211,7 @@ test("장전 동시호가 창이 과거 2중 범위 밴드, 오늘 돌파 강조
   await page.getByTestId("premarket-unit-turnover").click();
   await expect(page.getByTestId("premarket-head-metrics")).toContainText("억");
 
+  await page.keyboard.press("Control+s");
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.some((w) => w.kind === "premarket")).toBe(true);
   await page.reload();
   await expect(tabOf(page, "premarket")).toHaveCount(1);

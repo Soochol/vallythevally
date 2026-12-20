@@ -134,6 +134,7 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   await expect(ma9Button(page)).toHaveCount(1);
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(0);
   await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => {
     const first = firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID));
     const bundle = parseChartSettingsBundle(first.chartSettings, first.period);
@@ -162,6 +163,7 @@ test("주기 프로필별 지표와 시간 설정은 새로고침 뒤에도 일�
   await addRsiToMinute(page);
   await pickPeriod(page, "일");
   await expect(ma9Button(page)).toHaveCount(1);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => {
     const first = firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID));
     const minute = parseChartSettingsBundle(first.chartSettings, first.period).settingsByPeriod?.minute;
@@ -279,6 +281,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   await expect(ma9Button(page, 2)).toHaveCount(1);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
 
+  await page.keyboard.press("Control+s");
   await pollSaved(() => ({
     c2Style: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).style,
     c2DaySep: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).showDaySeparators,
@@ -296,6 +299,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   await undoLatestToast(page);
   await expect(ma9Button(page, 2)).toHaveCount(0);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => ({
     c2Style: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).style,
     c2DaySep: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).showDaySeparators,
@@ -411,6 +415,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(1);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
 
+  await page.keyboard.press("Control+s");
   await pollSaved(() => {
     const c1Settings = savedChart(scenario, "cell-0").chartSettings as ChartSettings;
     const c2Settings = savedChart(scenario, "cell-1").chartSettings as ChartSettings;
@@ -455,6 +460,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(0);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
 
+  await page.keyboard.press("Control+s");
   await pollSaved(() => ({
     c2Style: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).style,
     c2Specs: (savedChart(scenario, "cell-1").chartSettings as ChartSettings).indicators.map((item) => item.spec),

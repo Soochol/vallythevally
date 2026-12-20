@@ -1,3 +1,4 @@
+import type { Layout } from "../api/generated/Layout";
 import type { LayoutInput } from "../api/generated/LayoutInput";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import { ApiRequestError } from "../api/http";
@@ -5,7 +6,7 @@ import { withReadRetry } from "../api/retry";
 import type { UiState } from "../api/generated/UiState";
 import type { Watchlists } from "../api/generated/Watchlists";
 import { fetchWatchlists, layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
-import { chartWindows, type EditableLayout, useLayoutStore } from "../stores/layout";
+import { type EditableLayout, useLayoutStore } from "../stores/layout";
 import { type SaveTarget, usePersistStore } from "../stores/persist";
 import { useUiStore } from "../stores/ui";
 import { useWatchlistStore } from "../stores/watchlist";
@@ -13,46 +14,84 @@ import { WATCHLISTS_VERSION } from "../lib/watchlist";
 import { discardLegacyTapeMatrixConfig, hasStoredTapeMatrixFields, readLegacyTapeMatrixConfig } from "../layout/windows/tapeMatrixConfig";
 import { windowId } from "../layout/kinds";
 import { exceedsLimit, WATCHLISTS_LIMIT_BYTES } from "./bytes";
-import { type CommitOutcome, type ConditionalCommit, createSaver, type Saver, type SaverOptions } from "./saver";
-import { clearUnsaved, writeUnsaved } from "./unsaved";
+import { type CommitOutcome, type ConditionalCommit, createSaver, type Saver, type SaverOptions, type SaveState } from "./saver";
+import { clearLayoutDraft, clearUnsaved, type LayoutDraft, writeLayoutDraft, writeUnsaved } from "./unsaved";
 import { toWireWindow } from "./windowStates";
 import { toUiState } from "./uiState";
 import type { LayoutReceiptRecorder, ReceiptSession } from "./layoutReceipt";
 
 const DEBOUNCE_MS = 1000;
 export const RECENT_CLEARED = "최근 본 종목 기록을 지웠습니다";
+const LAYOUT_TOO_LARGE_MESSAGE = "레이아웃이 저장 한도를 넘습니다";
+
+export type LayoutSaveResult =
+  | { readonly kind: "saved"; readonly layout: Layout }
+  | { readonly kind: "conflict"; readonly server: Layout }
+  | { readonly kind: "failed"; readonly reason: "too_large" | "error"; readonly message: string }
+  | { readonly kind: "noop" };
+
+export interface LayoutMeta {
+  readonly baseRevision: number;
+  readonly serverRevision: number;
+  readonly savedAt: number | null;
+  readonly serverCharts?: readonly string[];
+}
+
+export interface LayoutSaver {
+  recordDraft(layout: EditableLayout, dirty: boolean): void;
+  save(options?: { force?: boolean; allowClean?: boolean }): Promise<LayoutSaveResult>;
+  discardDraft(savedLayout: EditableLayout): void;
+  noteServerSaved(revision: number, savedAtMs: number | null, serverCharts?: readonly string[], advanceBase?: boolean): void;
+  baseRevision(): number;
+  savedAt(): number | null;
+  stop(): Promise<void>;
+}
 
 export interface AutosaveDeps {
   put(path: string, json: string, opts: { keepalive: boolean }): Promise<unknown>;
+  getLayout?(id: string): Promise<Layout>;
   toast(text: string): void;
   revisions: Record<SaveTarget, number>;
+  layoutMeta?: LayoutMeta;
   serverCharts?: readonly string[];
   receipt: LayoutReceiptRecorder;
   unsaved?: (target: SaveTarget) => SaverOptions<object>["unsaved"];
+  layoutDraft?: {
+    write(draft: LayoutDraft): void;
+    clear(layoutId: string): void;
+  };
   otherLayoutWindows?: (excludeLayoutId: string) => Promise<readonly LayoutWindow[]>;
+  now?(): number;
 }
 
 type WatchlistsBody = Omit<Watchlists, "revision">;
 
 export interface Autosave {
-  savers: { layout: Saver<Omit<LayoutInput, "revision">>; ui: Saver<Omit<UiState, "revision">>; watchlist: Saver<WatchlistsBody> };
+  savers: { layout: LayoutSaver; ui: Saver<Omit<UiState, "revision">>; watchlist: Saver<WatchlistsBody> };
   retry(): void;
   flush(): void;
   stop(): void;
-  replaceLayout(layout: EditableLayout, revision: number, serverCharts: readonly string[]): void;
+  replaceLayout(layout: EditableLayout, meta: LayoutMeta): void;
 }
 
 let active: Autosave | null = null;
 interface LayoutSession {
   current: EditableLayout;
-  saver: Saver<Omit<LayoutInput, "revision">>;
+  saver: LayoutSaver;
   owned: boolean;
   receipt: ReceiptSession;
 }
 
-function layoutSent(json: string): { revision: number; charts: ReadonlySet<string> } {
-  const { windows, revision } = JSON.parse(json) as Pick<LayoutInput, "windows" | "revision">;
-  return { revision, charts: new Set(windows.filter((w) => w.kind === "chart").map((w) => w.id)) };
+function isLayoutResponse(value: unknown): value is Layout {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.id === "string" &&
+    typeof candidate.name === "string" &&
+    typeof candidate.revision === "number" &&
+    typeof candidate.updatedAt === "number" &&
+    Array.isArray(candidate.windows)
+  );
 }
 
 async function discardMigratedTapeMatrixKeys(json: string, otherLayoutWindows: NonNullable<AutosaveDeps["otherLayoutWindows"]>, keptForOthers: Set<string>): Promise<void> {
@@ -95,10 +134,13 @@ export function commitWatchlist(c: Pick<ConditionalCommit<WatchlistsBody>, "next
   });
 }
 
-const addsChartWindow = (before: EditableLayout, after: EditableLayout) => {
-  const known = new Set<string>(chartWindows(before).map((w) => w.id));
-  return before.id === after.id && chartWindows(after).some((w) => !known.has(w.id));
-};
+const wireOf = (layout: EditableLayout): Omit<LayoutInput, "revision"> => ({
+  id: layout.id,
+  name: layout.name,
+  sync: layout.sync,
+  windows: layout.windows.map(toWireWindow),
+  placement: layout.placement,
+});
 
 const exceedsServerFieldLimits = (l: Omit<LayoutInput, "revision">) =>
   l.windows.some((w) => w.kind === "chart" && exceedsLimit(w.chartSettings)) || exceedsLimit(l.placement);
@@ -106,49 +148,197 @@ const exceedsServerFieldLimits = (l: Omit<LayoutInput, "revision">) =>
 export function startAutosave(deps: AutosaveDeps): Autosave {
   const tapeMatrixKeysKeptForOthers = new Set<string>();
   const setSave = usePersistStore.getState().setSave;
+  const now = deps.now ?? Date.now;
   const unsaved =
     deps.unsaved ?? ((target: SaveTarget) => ({ write: (u) => writeUnsaved(target, u), clear: (upTo) => clearUnsaved(target, upTo) }));
+  const draftStore = deps.layoutDraft ?? (deps.unsaved ? undefined : { write: writeLayoutDraft, clear: clearLayoutDraft });
 
-  function createLayoutSession(current: EditableLayout, revision: number, serverCharts?: readonly string[]): LayoutSession {
-    const path = layoutPath(current.id);
-    const drafts = deps.unsaved ? unsaved("layout") : { write: (u: Parameters<typeof writeUnsaved>[1]) => writeUnsaved("layout", u), clear: (upTo: number) => clearUnsaved("layout", upTo, path) };
-    let shown = current;
-    const receipt = deps.receipt.begin(() => shown, serverCharts);
+  function createLayoutSession(initialLayout: EditableLayout, meta: LayoutMeta): LayoutSession {
+    const path = layoutPath(initialLayout.id);
+    let shown = initialLayout;
+    let baseRevision = meta.baseRevision;
+    let serverRevision = meta.serverRevision;
+    let savedAt = meta.savedAt;
+    let stopped = false;
+    let inFlight: Promise<LayoutSaveResult> | null = null;
+    let lastState: SaveState = { kind: "idle" };
+    const receipt = deps.receipt.begin(() => shown, meta.serverCharts);
+
+    const setLayoutSave = (state: SaveState) => {
+      if (!owner.owned || stopped) return;
+      lastState = state;
+      setSave("layout", state);
+      receipt.state(state);
+    };
+
+    const recordDraft = (layout: EditableLayout, dirty: boolean) => {
+      if (stopped || !owner.owned) return;
+      shown = layout;
+      const wire = wireOf(layout);
+      if (exceedsServerFieldLimits(wire)) return;
+      draftStore?.write({
+        layoutId: layout.id,
+        baseRevision,
+        body: JSON.stringify(wire),
+        dirty,
+        updatedAt: now(),
+      });
+    };
+
+    const runSave = async (options?: { force?: boolean; allowClean?: boolean }): Promise<LayoutSaveResult> => {
+      if (stopped || !owner.owned) return { kind: "noop" };
+      const force = options?.force === true;
+      const allowClean = options?.allowClean === true;
+      const store = useLayoutStore.getState();
+      const current = store.layout.id === shown.id ? store.layout : shown;
+      const snapshotRevision = store.revision;
+      shown = current;
+      const wasFailed = usePersistStore.getState().saves.layout.kind === "failed";
+      if (!allowClean && !store.dirty && !wasFailed) return { kind: "noop" };
+
+      const wire = wireOf(current);
+      if (exceedsServerFieldLimits(wire)) {
+        setLayoutSave({ kind: "failed", reason: "too_large" });
+        return { kind: "failed", reason: "too_large", message: LAYOUT_TOO_LARGE_MESSAGE };
+      }
+
+      const priorState: SaveState =
+        lastState.kind === "failed" || lastState.kind === "saving"
+          ? savedAt !== null
+            ? { kind: "saved", at: savedAt }
+            : { kind: "idle" }
+          : lastState;
+      setLayoutSave({ kind: "saving" });
+
+      let latestRevision = Math.max(baseRevision, serverRevision);
+      if (deps.getLayout && (force || baseRevision > 0)) {
+        try {
+          const latest = await deps.getLayout(current.id);
+          if (stopped || !owner.owned) return { kind: "noop" };
+          serverRevision = Math.max(serverRevision, latest.revision);
+          if (!force && baseRevision > 0 && latest.revision > baseRevision) {
+            setLayoutSave(priorState);
+            return { kind: "conflict", server: latest };
+          }
+          latestRevision = Math.max(latestRevision, latest.revision);
+        } catch (error) {
+          if (stopped || !owner.owned) return { kind: "noop" };
+          if (!(error instanceof ApiRequestError && error.code === "not_found")) {
+            const message = error instanceof Error ? error.message : String(error);
+            setLayoutSave({ kind: "failed", reason: "error", message });
+            return { kind: "failed", reason: "error", message };
+          }
+        }
+      }
+
+      const nextRevision = Math.max(now(), latestRevision + 1);
+      const json = JSON.stringify({ ...wire, revision: nextRevision });
+      const charts = new Set(wire.windows.filter((w) => w.kind === "chart").map((w) => w.id));
+      const sending = receipt.send(nextRevision, charts);
+
+      try {
+        const response = await deps.put(path, json, { keepalive: false });
+        sending.saved();
+        void discardMigratedTapeMatrixKeys(json, deps.otherLayoutWindows ?? (async () => []), tapeMatrixKeysKeptForOthers);
+        if (stopped || !owner.owned) return { kind: "noop" };
+        const responseLayout = isLayoutResponse(response) ? response : null;
+        const confirmedRevision = responseLayout ? Math.max(nextRevision, responseLayout.revision) : nextRevision;
+        baseRevision = confirmedRevision;
+        serverRevision = Math.max(serverRevision, confirmedRevision);
+        const at = now();
+        savedAt = at;
+        const returnedLayout: Layout = responseLayout ?? { ...wire, revision: confirmedRevision, updatedAt: Math.floor(at / 1000) };
+        const latestStore = useLayoutStore.getState();
+        if (latestStore.layout.id === current.id) {
+          if (latestStore.revision === snapshotRevision) {
+            draftStore?.clear(current.id);
+            latestStore.markSaved(current);
+          } else {
+            latestStore.noteSavedBaseline(current);
+            recordDraft(latestStore.layout, latestStore.dirty);
+          }
+        } else {
+          draftStore?.clear(current.id);
+        }
+        setLayoutSave({ kind: "saved", at });
+        return { kind: "saved", layout: returnedLayout };
+      } catch (error) {
+        const isStale = error instanceof ApiRequestError && error.code === "stale_revision";
+        sending.unsure(isStale);
+        if (stopped || !owner.owned) return { kind: "noop" };
+        if (isStale && !force && deps.getLayout) {
+          try {
+            const latest = await deps.getLayout(current.id);
+            if (stopped || !owner.owned) return { kind: "noop" };
+            serverRevision = Math.max(serverRevision, latest.revision);
+            setLayoutSave(priorState);
+            return { kind: "conflict", server: latest };
+          } catch {
+          }
+        }
+        if (error instanceof ApiRequestError && error.code === "payload_too_large") {
+          setLayoutSave({ kind: "failed", reason: "too_large" });
+          return { kind: "failed", reason: "too_large", message: LAYOUT_TOO_LARGE_MESSAGE };
+        }
+        const message = error instanceof Error ? error.message : String(error);
+        setLayoutSave({ kind: "failed", reason: "error", message });
+        return { kind: "failed", reason: "error", message };
+      }
+    };
+
+    const saver: LayoutSaver = {
+      recordDraft,
+      save(options) {
+        if (inFlight !== null) return inFlight;
+        const task = runSave(options).finally(() => {
+          if (inFlight === task) inFlight = null;
+        });
+        inFlight = task;
+        return task;
+      },
+      discardDraft(savedLayout) {
+        if (stopped || !owner.owned) return;
+        draftStore?.clear(savedLayout.id);
+        shown = savedLayout;
+        const nextState: SaveState = savedAt !== null ? { kind: "saved", at: savedAt } : { kind: "idle" };
+        lastState = nextState;
+        setSave("layout", nextState);
+        receipt.reconcile();
+      },
+      noteServerSaved(revision, savedAtMs, _serverCharts, advanceBase = true) {
+        if (stopped || !owner.owned) return;
+        serverRevision = Math.max(serverRevision, revision);
+        if (advanceBase) baseRevision = Math.max(baseRevision, revision);
+        if (savedAtMs !== null) savedAt = savedAtMs;
+        if (!useLayoutStore.getState().dirty && savedAtMs !== null) {
+          setLayoutSave({ kind: "saved", at: savedAtMs });
+        }
+      },
+      baseRevision: () => baseRevision,
+      savedAt: () => savedAt,
+      async stop() {
+        stopped = true;
+        if (inFlight !== null) await inFlight.catch(() => {});
+      },
+    };
+
     const owner: LayoutSession = {
       get current() { return shown; },
       set current(next) { shown = next; },
       owned: true,
       receipt,
-      saver: createSaver<Omit<LayoutInput, "revision">>({
-        debounceMs: DEBOUNCE_MS,
-        read: () => {
-          const { id, name, sync, windows, placement } = owner.current;
-          return { id, name, sync, windows: windows.map(toWireWindow), placement };
-        },
-        tooLarge: exceedsServerFieldLimits,
-        path: () => path,
-        revision,
-        acceptStaleRevision: false,
-        send: async (path, json, opts) => {
-          const { revision, charts } = layoutSent(json);
-          const sending = receipt.send(revision, charts);
-          try {
-            const saved = await deps.put(path, json, opts);
-            sending.saved();
-            void discardMigratedTapeMatrixKeys(json, deps.otherLayoutWindows ?? (async () => []), tapeMatrixKeysKeptForOthers);
-            return saved;
-          } catch (e) {
-            sending.unsure(e instanceof ApiRequestError && e.code === "stale_revision");
-            throw e;
-          }
-        },
-        unsaved: drafts && { write: (u) => { if (owner.owned) drafts.write(u); }, clear: (upTo) => { if (owner.owned) drafts.clear(upTo); } },
-        onState: (s) => { if (owner.owned) { setSave("layout", s); receipt.state(s); } },
-      }),
+      saver,
     };
     return owner;
   }
-  let layoutSession = createLayoutSession(useLayoutStore.getState().layout, deps.revisions.layout, deps.serverCharts);
+
+  const initialMeta: LayoutMeta = deps.layoutMeta ?? {
+    baseRevision: deps.revisions.layout,
+    serverRevision: deps.revisions.layout,
+    savedAt: null,
+    serverCharts: deps.serverCharts,
+  };
+  let layoutSession = createLayoutSession(useLayoutStore.getState().layout, initialMeta);
 
   const ui = createSaver({
     debounceMs: DEBOUNCE_MS,
@@ -156,7 +346,6 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
       const { prefs, extra } = useUiStore.getState();
       return toUiState(prefs, extra);
     },
-    // 서버는 revision까지 담은 본문을 잰다. 가장 긴 revision으로 잰다.
     tooLarge: (v) => exceedsLimit({ ...v, revision: Number.MAX_SAFE_INTEGER }),
     shrink: () => {
       const store = useUiStore.getState();
@@ -170,6 +359,7 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
     send: deps.put,
     unsaved: unsaved("ui"),
     onState: (s) => setSave("ui", s),
+    now,
   });
 
   const watchlist = createSaver<WatchlistsBody>({
@@ -181,34 +371,42 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
     send: deps.put,
     unsaved: unsaved("watchlist"),
     onState: (s) => setSave("watchlist", s),
+    now,
   });
 
   const unsubscribe = [
     useLayoutStore.subscribe((s, prev) => {
       if (s.layout.id !== layoutSession.current.id) return;
       layoutSession.current = s.layout;
-      if (s.revision !== prev.revision) layoutSession.saver.changed(addsChartWindow(prev.layout, s.layout) ? "now" : "soon");
+      if (s.revision !== prev.revision) layoutSession.saver.recordDraft(s.layout, s.dirty);
     }),
     useUiStore.subscribe((s, prev) => s.revision !== prev.revision && ui.changed()),
     useWatchlistStore.subscribe((s, prev) => s.revision !== prev.revision && s.revision !== s.loadedRevision && watchlist.changed()),
   ];
   const savers = { get layout() { return layoutSession.saver; }, ui, watchlist };
-  const all = () => Object.values(savers);
   const autosave: Autosave = {
     savers,
-    replaceLayout(layout, revision, serverCharts) {
+    replaceLayout(layout, meta) {
       layoutSession.owned = false;
       void layoutSession.saver.stop();
-      layoutSession = createLayoutSession(layout, revision, serverCharts);
+      layoutSession = createLayoutSession(layout, meta);
       setSave("layout", { kind: "idle" });
     },
-    retry: () => all().forEach((s) => s.retry()),
-    flush: () => all().forEach((s) => s.flush()),
+    retry: () => {
+      ui.retry();
+      watchlist.retry();
+    },
+    flush: () => {
+      ui.flush();
+      watchlist.flush();
+    },
     stop: () => {
       unsubscribe.forEach((u) => u());
       layoutSession.owned = false;
       layoutSession.receipt.end();
-      all().forEach((s) => { void s.stop(); });
+      void layoutSession.saver.stop();
+      void ui.stop();
+      void watchlist.stop();
       if (active === autosave) active = null;
     },
   };
@@ -218,7 +416,7 @@ export function startAutosave(deps: AutosaveDeps): Autosave {
 
 export async function saveAllAndWait(): Promise<void> {
   if (!active) return;
-  await Promise.all(Object.values(active.savers).map((saver) => saver.save()));
+  await Promise.all([active.savers.ui.save(), active.savers.watchlist.save()]);
 }
 
 export function layoutAutosave(): Autosave {

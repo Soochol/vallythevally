@@ -40,7 +40,7 @@ function add(input: string) {
 test("입력으로 여러 지표를 계속 추가하고 확정한 설정만 저장·복원한다", async () => {
   for (const input of ["이평 20", "bb 20 2", "rsi", "이평 20"]) add(input);
   expect(settings().indicators.map((config) => config.spec.kind)).toEqual(["volume", "ma", "ma", "ma", "ma", "ma", "ma", "bollinger", "rsi", "ma"]);
-  await vi.advanceTimersByTimeAsync(1100);
+  await autosave.savers.layout.save();
   expect(puts).toHaveLength(1);
   expect(puts[0]).toMatchObject({
     windows: [
@@ -89,7 +89,7 @@ test("띄운 지표를 숨기고 지워도 나머지 지표와 패널은 보존�
   useLayoutStore.getState().updateIndicator(CELL, id, { visible: false });
   expect(settings().indicators.at(-1)?.visible).toBe(false);
   useLayoutStore.getState().removeIndicator(CELL, id);
-  await vi.advanceTimersByTimeAsync(1100);
+  await autosave.savers.layout.save();
   expect(settings()).toEqual(chartWindows(DEFAULT_LAYOUT)[0]!.chartSettings);
   expect(puts).toHaveLength(1);
 });
@@ -99,7 +99,7 @@ test("비교 종목 추가는 중복·현재 종목·4번째를 막고 % 축과 
   for (const code of ["000660", "005930", "035420"]) expect(executeCommand(CELL, { kind: "compare", code })).toBe(false);
   expect(shownScale(settings())).toBe("percent");
   expect(settings().compare).toEqual(["000660", "006400", "IDX:001"]);
-  await vi.advanceTimersByTimeAsync(1100);
+  await autosave.savers.layout.save();
   expect(puts).toHaveLength(1);
   expect(parseChartSettings(JSON.parse(JSON.stringify(settings()))).compare).toEqual(settings().compare);
 });

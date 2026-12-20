@@ -18,11 +18,12 @@ test("이미 고른 배치 방식을 다시 실행하면 빈 배치를 채우거
   expect(useLayoutStore.getState().layout.placement).toEqual({ v: 1, dock: null, canvas: null });
 });
 
-test("다른 배치 방식으로 바꾸면 배치를 맞추고 UI 설정을 갱신한다", () => {
+test("다른 배치 방식으로 바꾸면 배치를 맞추고 UI 설정만 갱신하며 레이아웃 변경됨은 켜지 않는다", () => {
   useUiStore.getState().setPlacementMode("canvas");
   const revisionBefore = useLayoutStore.getState().revision;
   setPlacementMode("dock");
   expect(useUiStore.getState().prefs.placementMode).toBe("dock");
-  expect(useLayoutStore.getState().revision).toBe(revisionBefore + 1);
+  expect(useLayoutStore.getState().revision).toBe(revisionBefore);
+  expect(useLayoutStore.getState().dirty).toBe(false);
   expect(useLayoutStore.getState().layout.placement.dock).not.toBeNull();
 });

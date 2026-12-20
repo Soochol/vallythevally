@@ -13,6 +13,7 @@ import { ApiRequestError } from "../api/http";
 import { restore } from "./restore";
 import { DEFAULT_UI_PREFS, toUiState } from "./uiState";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID, MAX_WATCHLIST_NAME } from "../lib/watchlist";
+import { toWireWindow } from "./windowStates";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
 const [CHART, ...OTHER_WINDOWS] = DEFAULT_LAYOUT.windows;
@@ -34,6 +35,7 @@ beforeEach(() => {
   puts = [];
   toasts = [];
   receipt = createLayoutReceipt();
+  usePersistStore.setState({ phase: { kind: "ready" }, saves: { layout: { kind: "idle" }, ui: { kind: "idle" }, watchlist: { kind: "idle" } } });
   useLayoutStore.getState().load(DEFAULT_LAYOUT);
   useUiStore.getState().load({ ...DEFAULT_UI_PREFS, lastLayoutId: DEFAULT_LAYOUT.id, recentSymbols: ["005930"] }, { phone: 1 });
   useWatchlistStore.getState().load([firstList(["005930"])]);
@@ -61,13 +63,17 @@ test("복원한 값을 싣기만 하면 아무것도 보내지 않는다", async
   expect(puts).toEqual([]);
 });
 
-test("칸을 바꾸면 1초 뒤 레이아웃을 통째로 보내고 저장됨이 된다", async () => {
+test("레이아웃 편집은 시간이 지나거나 flush해도 자동 저장하지 않고 명시 save() 한 번에 PUT한다", async () => {
   useLayoutStore.getState().setPeriod(CELL, "W");
   useLayoutStore.getState().setStyle(CELL, "line");
-  await vi.advanceTimersByTimeAsync(999);
+  await vi.advanceTimersByTimeAsync(60_000);
+  autosave.flush();
+  await vi.advanceTimersByTimeAsync(10_000);
   expect(puts).toEqual([]);
-  expect(usePersistStore.getState().saves.layout).toEqual({ kind: "pending" });
-  await vi.advanceTimersByTimeAsync(1);
+  expect(useLayoutStore.getState().dirty).toBe(true);
+
+  const saved = await autosave.savers.layout.save();
+  expect(saved.kind).toBe("saved");
   expect(puts).toHaveLength(1);
   expect(puts[0]!.path).toBe(`/api/layouts/${DEFAULT_LAYOUT.id}`);
   expect(puts[0]!.body).toEqual({
@@ -80,19 +86,129 @@ test("칸을 바꾸면 1초 뒤 레이아웃을 통째로 보내고 저장됨이
   });
   expect(puts[0]!.body).not.toHaveProperty("updatedAt");
   expect(usePersistStore.getState().saves.layout.kind).toBe("saved");
+  expect(useLayoutStore.getState().dirty).toBe(false);
+
+  const second = await autosave.savers.layout.save();
+  expect(second).toEqual({ kind: "noop" });
+  expect(puts).toHaveLength(1);
 });
 
-test("차트 창을 더하면 기다리지 않고 레이아웃을 보내고, 다른 창을 더하거나 닫으면 1초 뒤에 보낸다", async () => {
+test("차트 창을 더하거나 닫아도 자동 저장하지 않고 save()할 때 보낸다", async () => {
   useLayoutStore.getState().showWindow("themes");
   useLayoutStore.getState().closeWindow(windowId("screener"));
-  await vi.advanceTimersByTimeAsync(999);
-  expect(puts).toEqual([]);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(puts).toHaveLength(1);
   const id = useLayoutStore.getState().addChart(CELL, null)!;
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(puts).toEqual([]);
+
+  const result = await autosave.savers.layout.save();
+  expect(result.kind).toBe("saved");
+  expect(puts).toHaveLength(1);
+  expect((puts[0]!.body as { windows: { id: string }[] }).windows.map((w) => w.id)).toContain(id);
+});
+
+test("서버가 더 새 판이면 save()가 conflict를 돌려주고 force: true면 최신 revision 다음으로 덮어쓴다", async () => {
+  autosave.stop();
+  const serverVersion: Layout = {
+    ...DEFAULT_LAYOUT,
+    windows: DEFAULT_LAYOUT.windows.map(toWireWindow),
+    name: "서버 판",
+    revision: 50,
+    updatedAt: 500,
+  };
+  autosave = startAutosave({
+    put: async (path, json, { keepalive }) => {
+      puts.push({ path, body: JSON.parse(json), keepalive });
+    },
+    getLayout: async () => serverVersion,
+    toast: (t) => toasts.push(t),
+    revisions: { layout: 10, ui: 0, watchlist: 0 },
+    layoutMeta: { baseRevision: 10, serverRevision: 10, savedAt: 1000, serverCharts: [CELL] },
+    unsaved: () => undefined,
+    receipt,
+  });
+
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const conflict = await autosave.savers.layout.save();
+  expect(conflict).toEqual({ kind: "conflict", server: serverVersion });
+  expect(puts).toEqual([]);
+  expect(useLayoutStore.getState().dirty).toBe(true);
+  expect(usePersistStore.getState().saves.layout).toEqual({ kind: "idle" });
+
+  const forced = await autosave.savers.layout.save({ force: true });
+  expect(forced.kind).toBe("saved");
+  expect(puts).toHaveLength(1);
+  expect((puts[0]!.body as { revision: number }).revision).toBeGreaterThan(50);
+  expect(useLayoutStore.getState().dirty).toBe(false);
+});
+
+test("getLayout을 기다리는 동안 들어온 편집은 PUT이 끝나도 dirty와 새 초안을 유지한다", async () => {
+  autosave.stop();
+  let resolveGet!: (layout: Layout) => void;
+  const serverVersion: Layout = {
+    ...DEFAULT_LAYOUT,
+    windows: DEFAULT_LAYOUT.windows.map(toWireWindow),
+    revision: 10,
+    updatedAt: 100,
+  };
+  const drafts = new Map<string, { layoutId: string; baseRevision: number; body: string; dirty: boolean; updatedAt: number }>();
+  autosave = startAutosave({
+    put: async (path, json, { keepalive }) => {
+      puts.push({ path, body: JSON.parse(json), keepalive });
+    },
+    getLayout: () => new Promise<Layout>((resolve) => { resolveGet = resolve; }),
+    toast: () => {},
+    revisions: { layout: 10, ui: 0, watchlist: 0 },
+    layoutMeta: { baseRevision: 10, serverRevision: 10, savedAt: 1000, serverCharts: [CELL] },
+    layoutDraft: {
+      write: (draft) => drafts.set(draft.layoutId, draft),
+      clear: (layoutId) => drafts.delete(layoutId),
+    },
+    receipt,
+  });
+
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const saving = autosave.savers.layout.save();
   await vi.advanceTimersByTimeAsync(0);
-  expect(puts).toHaveLength(2);
-  expect((puts[1]!.body as { windows: { id: string }[] }).windows.map((w) => w.id)).toContain(id);
+  expect(puts).toEqual([]);
+
+  useLayoutStore.getState().setStyle(CELL, "bar");
+  resolveGet(serverVersion);
+  const result = await saving;
+
+  expect(result.kind).toBe("saved");
+  expect(puts).toHaveLength(1);
+  expect((puts[0]!.body as { windows: { chartSettings: { style: string } }[] }).windows[0]!.chartSettings.style).toBe("line");
+  const state = useLayoutStore.getState();
+  expect(state.dirty).toBe(true);
+  expect(state.hasDraft).toBe(true);
+  expect(chartWindows(state.savedLayout)[0]!.chartSettings.style).toBe("line");
+  expect(chartWindows(state.layout)[0]!.chartSettings.style).toBe("bar");
+  const keptDraft = drafts.get(DEFAULT_LAYOUT.id);
+  expect(keptDraft).toBeDefined();
+  expect(keptDraft!.dirty).toBe(true);
+  expect(keptDraft!.baseRevision).toBe((puts[0]!.body as { revision: number }).revision);
+  expect((JSON.parse(keptDraft!.body) as { windows: { chartSettings: { style: string } }[] }).windows[0]!.chartSettings.style).toBe("bar");
+});
+
+test("PUT이 stale_revision으로 거절되면 서버 판을 읽어 conflict를 돌려준다", async () => {
+  autosave.stop();
+  let getCount = 0;
+  const oldServer: Layout = { ...DEFAULT_LAYOUT, windows: DEFAULT_LAYOUT.windows.map(toWireWindow), revision: 10, updatedAt: 100 };
+  const newerServer: Layout = { ...oldServer, name: "다른 기기", revision: 99, updatedAt: 999 };
+  autosave = startAutosave({
+    put: async () => { throw new ApiRequestError("stale_revision", "더 새 판"); },
+    getLayout: async () => (++getCount === 1 ? oldServer : newerServer),
+    toast: () => {},
+    revisions: { layout: 10, ui: 0, watchlist: 0 },
+    layoutMeta: { baseRevision: 10, serverRevision: 10, savedAt: null, serverCharts: [CELL] },
+    unsaved: () => undefined,
+    receipt,
+  });
+
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const result = await autosave.savers.layout.save();
+  expect(result).toEqual({ kind: "conflict", server: newerServer });
+  expect(useLayoutStore.getState().dirty).toBe(true);
 });
 
 test("서버가 가진 차트 창은 보낸 레이아웃이 성공한 뒤에 바뀌고, 보내는 중인 본문에 없는 창은 서버에 없을 수 있다", async () => {
@@ -109,14 +225,16 @@ test("서버가 가진 차트 창은 보낸 레이아웃이 성공한 뒤에 바
   expect(holds(CELL)).toBe(false);
   const id = useLayoutStore.getState().addChart(CELL, null)!;
   expect(holds(id)).toBe(true);
-  await vi.advanceTimersByTimeAsync(0);
+  const firstSave = autosave.savers.layout.save();
   expect(puts).toHaveLength(1);
   expect(holds(id)).toBe(true);
   finish();
-  await vi.advanceTimersByTimeAsync(0);
+  await firstSave;
   expect(holds(id)).toBe(false);
   useLayoutStore.getState().closeWindow(id);
-  await vi.advanceTimersByTimeAsync(1000);
+  const secondSave = autosave.savers.layout.save();
+  finish();
+  await secondSave;
   expect(puts).toHaveLength(2);
   expect(holds(id)).toBe(true);
   expect(holds(CELL)).toBe(false);
@@ -138,73 +256,30 @@ test("결과를 모르는 레이아웃 저장 뒤에는 보낸 본문에 없던 
   });
   expect(holds(second)).toBe(false);
   useLayoutStore.getState().closeWindow(second);
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  await vi.advanceTimersByTimeAsync(1000);
+  await autosave.savers.layout.save();
   expect(puts).toHaveLength(1);
   useLayoutStore.getState().load({ ...layout, windows: [...layout.windows, { ...chartWindows(layout)[0]!, id: second }] });
   expect(holds(second)).toBe(true);
   expect(holds(CELL)).toBe(false);
   reply = async () => { throw new ApiRequestError("stale_revision", "더 새 편집"); };
-  useLayoutStore.getState().setPeriod(CELL, "M");
-  await vi.advanceTimersByTimeAsync(10_000);
+  useLayoutStore.getState().setStyle(CELL, "line");
+  await autosave.savers.layout.save();
   expect(holds(CELL)).toBe(true);
-});
-
-test("이미 확정된 레이아웃보다 오래된 요청의 응답은 성공이든 stale이든 서버 차트 창을 바꾸지 않는다", async () => {
-  autosave.stop();
-  const second = windowId("second");
-  const replies: { resolve(): void; reject(e: unknown): void }[] = [];
-  autosave = startAutosave({
-    put: (path, json, { keepalive }) => {
-      puts.push({ path, body: JSON.parse(json), keepalive });
-      return new Promise<void>((resolve, reject) => { replies.push({ resolve, reject }); });
-    },
-    toast: (t) => toasts.push(t),
-    revisions: { layout: 0, ui: 0, watchlist: 0 },
-    serverCharts: [CELL, second],
-    unsaved: () => undefined,
-    receipt,
-  });
-  const layout = useLayoutStore.getState().layout;
-  useLayoutStore.getState().load({ ...layout, windows: [...layout.windows, { ...chartWindows(layout)[0]!, id: second }] });
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  await vi.advanceTimersByTimeAsync(1000);
-  useLayoutStore.getState().closeWindow(second);
-  autosave.flush();
-  expect(puts).toHaveLength(2);
-  replies[1]!.resolve();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(holds(second)).toBe(true);
-  replies[0]!.resolve();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(holds(second)).toBe(true);
-  expect(holds(CELL)).toBe(false);
-
-  useLayoutStore.getState().setPeriod(CELL, "M");
-  await vi.advanceTimersByTimeAsync(1000);
-  useLayoutStore.getState().setPeriod(CELL, "D");
-  autosave.flush();
-  expect(puts).toHaveLength(4);
-  replies[3]!.resolve();
-  await vi.advanceTimersByTimeAsync(0);
-  replies[2]!.reject(new ApiRequestError("stale_revision", "더 새 편집"));
-  await vi.advanceTimersByTimeAsync(0);
-  expect(holds(CELL)).toBe(false);
 });
 
 test("표시 뒤에 보낸 레이아웃 본문에 차트 창이 빠졌는지 알려 준다", async () => {
   const id = useLayoutStore.getState().addChart(CELL, null)!;
-  await vi.advanceTimersByTimeAsync(0);
+  await autosave.savers.layout.save();
   const mark = receipt.mark();
   expect(receipt.droppedSince(id, mark)).toBe(false);
   useLayoutStore.getState().closeWindow(id);
-  await vi.advanceTimersByTimeAsync(1000);
+  await autosave.savers.layout.save();
   expect(receipt.droppedSince(id, mark)).toBe(true);
   expect(receipt.droppedSince(CELL, mark)).toBe(false);
   expect(receipt.droppedSince(id, receipt.mark())).toBe(false);
 });
 
-test("레이아웃 저장이 실패하면 확인 port가 실패를 알리고 다시 저장되면 풀린다", async () => {
+test("레이아웃 저장이 실패하면 자동 재시도하지 않고 확인 port가 실패를 알리며 다시 저장되면 풀린다", async () => {
   autosave.stop();
   let reply: () => Promise<void> = async () => { throw new ApiRequestError("bad_request", "거절"); };
   autosave = startAutosave({
@@ -217,14 +292,19 @@ test("레이아웃 저장이 실패하면 확인 port가 실패를 알리고 다
   });
   const changes: ReceiptChange[] = [];
   receipt.subscribe((change) => changes.push(change));
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  await vi.advanceTimersByTimeAsync(1000);
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const failed = await autosave.savers.layout.save();
+  expect(failed.kind).toBe("failed");
   expect(usePersistStore.getState().saves.layout.kind).toBe("failed");
   expect(receipt.failed()).toBe(true);
   expect(changes).toContain("changed");
-  reply = async () => {};
+  await vi.advanceTimersByTimeAsync(120_000);
   autosave.retry();
   await vi.advanceTimersByTimeAsync(0);
+  expect(puts).toHaveLength(1);
+  reply = async () => {};
+  const recovered = await autosave.savers.layout.save();
+  expect(recovered.kind).toBe("saved");
   expect(receipt.failed()).toBe(false);
   expect(changes.at(-1)).toBe("saved");
 });
@@ -416,8 +496,9 @@ test("chartSettings가 64KB를 넘으면 레이아웃을 보내지 않는다", a
   const chart = chartWindows(DEFAULT_LAYOUT)[0]!;
   const big = { ...chart.chartSettings, compare: Array.from({ length: 8000 }, (_, i) => String(i).padStart(6, "0")) };
   useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: [{ ...chart, chartSettings: big }, ...OTHER_WINDOWS] });
-  useLayoutStore.getState().setPeriod(CELL, "M");
-  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const result = await autosave.savers.layout.save();
+  expect(result.kind).toBe("failed");
   expect(puts).toEqual([]);
   expect(usePersistStore.getState().saves.layout).toEqual({ kind: "failed", reason: "too_large" });
 });
@@ -426,17 +507,19 @@ test("placement가 64KB를 넘으면 레이아웃을 보내지 않는다", async
   const order = Array.from({ length: 3000 }, (_, i) => windowId(`window-${i}`));
   const rects = Object.fromEntries(order.map((id) => [id, { x: 0.125, y: 0.25, w: 0.5, h: 0.5 }])) as Record<WindowId, Rect>;
   useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, placement: { v: 1, dock: null, canvas: { rects, order } } });
-  useLayoutStore.getState().setPeriod(CELL, "M");
-  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const result = await autosave.savers.layout.save();
+  expect(result.kind).toBe("failed");
   expect(puts).toEqual([]);
   expect(usePersistStore.getState().saves.layout).toEqual({ kind: "failed", reason: "too_large" });
 });
 
-test("탭이 숨으면 기다리던 레이아웃을 keepalive로 곧바로 보낸다", async () => {
-  useLayoutStore.getState().setPeriod(CELL, "W");
+test("탭이 숨어도 flush()는 UI 설정만 keepalive로 보내고 레이아웃은 보내지 않는다", async () => {
+  useLayoutStore.getState().setStyle(CELL, "line");
+  useUiStore.getState().setBookReplay(true);
   autosave.flush();
   await vi.advanceTimersByTimeAsync(0);
-  expect(puts.map((p) => [p.path, p.keepalive])).toEqual([[`/api/layouts/${DEFAULT_LAYOUT.id}`, true]]);
+  expect(puts.map((p) => [p.path, p.keepalive])).toEqual([["/api/ui-state", true]]);
 });
 
 test("칸마다 저장돼 있던 거래소는 저장할 때 주식 창에 combined, 지수 창에 null로 바뀐다", async () => {
@@ -455,10 +538,10 @@ test("칸마다 저장돼 있던 거래소는 저장할 때 주식 창에 combin
     unsaved: () => null,
   });
   useLayoutStore.getState().load(r.layout);
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  await vi.advanceTimersByTimeAsync(1000);
+  useLayoutStore.getState().setStyle(CELL, "line");
+  await autosave.savers.layout.save();
   expect(puts).toHaveLength(1);
-  expect(puts[0]!.body).toMatchObject({ windows: [{ symbol: "005930", venue: "combined", period: "W" }, { symbol: "IDX:001", venue: null }, ...OTHER_WINDOWS] });
+  expect(puts[0]!.body).toMatchObject({ windows: [{ symbol: "005930", venue: "combined" }, { symbol: "IDX:001", venue: null }, ...OTHER_WINDOWS] });
 });
 
 const stubLocalStorage = () => {
@@ -476,9 +559,8 @@ test("옛 tape-matrix 키는 레이아웃 저장이 성공한 뒤에만 지운�
   stubLocalStorage();
   localStorage.setItem(key, JSON.stringify({ cols: "3", symbols: ["000660"] }));
   useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: [...DEFAULT_LAYOUT.windows, { id, link: null, kind: "tape_matrix", grid: { cols: 1, rows: 1, cells: [{ symbol: "000660" }] } }] });
-  autosave.savers.layout.changed();
   expect(localStorage.getItem(key)).not.toBeNull();
-  await vi.advanceTimersByTimeAsync(1000);
+  await autosave.savers.layout.save({ allowClean: true });
   expect(puts).toHaveLength(1);
   expect(localStorage.getItem(key)).toBeNull();
   vi.unstubAllGlobals();
@@ -501,8 +583,8 @@ describe("옛 tape-matrix 키를 같은 창 id의 다른 레이아웃이 아직 
     stubLocalStorage();
     localStorage.setItem(key, JSON.stringify({ cols: "3", symbols: ["000660"] }));
     useLayoutStore.getState().load({ ...DEFAULT_LAYOUT, windows: [...DEFAULT_LAYOUT.windows, { id, link: null, kind: "tape_matrix", grid: { cols: 1, rows: 1, cells: [{ symbol: "000660" }] } }] });
-    autosave.savers.layout.changed();
-    await vi.advanceTimersByTimeAsync(1000);
+    await autosave.savers.layout.save({ allowClean: true });
+    await Promise.resolve();
   };
 
   afterEach(() => {
@@ -524,8 +606,7 @@ describe("옛 tape-matrix 키를 같은 창 id의 다른 레이아웃이 아직 
     await saveSharedWindow(others);
     for (let n = 0; n < 3; n += 1) {
       useLayoutStore.getState().rename(`이름 ${n}`);
-      autosave.savers.layout.changed();
-      await vi.advanceTimersByTimeAsync(1000);
+      await autosave.savers.layout.save();
     }
     expect(others).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(key)).not.toBeNull();
@@ -535,8 +616,7 @@ describe("옛 tape-matrix 키를 같은 창 id의 다른 레이아웃이 아직 
     const others = vi.fn(async () => { throw new Error("offline"); });
     await saveSharedWindow(others);
     useLayoutStore.getState().rename("다시");
-    autosave.savers.layout.changed();
-    await vi.advanceTimersByTimeAsync(1000);
+    await autosave.savers.layout.save();
     expect(others).toHaveBeenCalledTimes(2);
   });
 

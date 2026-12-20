@@ -106,6 +106,7 @@ test("같은 종류 둘을 저장하고 새로 고침하면 둘 다 같은 연�
   await expect(titles(page).filter({ hasText: /^체결 \d$/ })).toHaveCount(2);
   await chooseLink(page, "trades", "B");
   await chooseLink(page, "trades-2", "B");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedWindows(scenario, "trades").map((w) => [w.id, w.link])).toEqual([["trades", "b"], ["trades-2", "b"]]);
 
   await page.reload();
@@ -154,6 +155,7 @@ test("관심종목 창 둘을 열 수 있고 저장한 뒤 새로 고쳐도 둘�
   await expect(kindItem(page, "관심종목")).not.toContainText("열림");
   await kindItem(page, "관심종목").click();
   await expect(titles(page).filter({ hasText: /^관심종목 \d$/ })).toHaveText(["관심종목 1", "관심종목 2"]);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedWindows(scenario, "watchlist").map((w) => w.id)).toEqual(["watchlist", "watchlist-2"]);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -170,6 +172,7 @@ test("창 49개가 든 레이아웃에서 하나를 더하면 50개가 되고 �
 
   await addWindow(page, "체결");
   await expect(frames(page)).toHaveCount(50);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).windows.length).toBe(50);
 
   await addButton(page).click();
@@ -223,6 +226,8 @@ test("활성 칸을 다른 차트로 바꿔도 고정된 창은 그대로이고 
   await expect(lockToggle(page)).toHaveAttribute("aria-checked", "false");
   await expect(books.nth(1)).toHaveAttribute("data-symbol", "000660");
   await expect(headOf(page, "book-2").locator(".link-dot[data-locked]")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => pinned(scenario, "book")).toEqual([["book", null], ["book-2", null]]);
 });
 
@@ -232,6 +237,7 @@ test("고정된 창에서 연동 색을 고르면 고정이 풀리고 그 색의
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035420");
   await chooseLink(page, "book", "A");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "005930");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => pinned(scenario, "book")).toEqual([["book", null]]);
   await pollSaved(() => savedWindows(scenario, "book").map((w) => w.link)).toEqual(["a"]);
 });
@@ -289,6 +295,7 @@ test("관심종목 창 둘에서 각자 다른 목록을 고르면 창마다 저
     await expect(watchRow(page, 1, "000660")).toHaveCount(0);
   };
   await expectSplit();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => windowSlots(scenario)).toEqual([["B"], ["A"]]);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -384,9 +391,11 @@ test("스크리너 창 둘에서 각자 다른 조건식을 고르면 저절로 
   await expect(screenerRows(panels.nth(1))).toHaveCount(2);
   await expect(screenerRows(panels.nth(0)).first()).toHaveAttribute("data-code", "110030");
   await expect(screenerRows(panels.nth(1)).first()).toHaveAttribute("data-code", "110040");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedScreens(scenario)).toEqual([["screener", undefined], ["screener-2", SCREEN_B.id]]);
 
   await chooseScreen(page, panels.nth(0), SCREEN_A.name);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedScreens(scenario)).toEqual([["screener", SCREEN_A.id], ["screener-2", SCREEN_B.id]]);
 
   await page.reload();

@@ -34,6 +34,14 @@ const addInput = (page: Page) => addDialog(page).getByRole("combobox", { name: "
 const kindOption = (page: Page, name: string) => addDialog(page).getByRole("option", { name, exact: true });
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 
+async function saveLayout(page: Page) {
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement) active.blur();
+  });
+  await page.keyboard.press("Control+s");
+}
+
 test("범례의 숫자를 누르면 우측 패널이 그 칸에 초점을 주고, 바꾼 값은 바로 차트에 반영된다", async ({ page, scenario }) => {
   seed(scenario, [MA20]);
   await open(page);
@@ -45,6 +53,7 @@ test("범례의 숫자를 누르면 우측 패널이 그 칸에 초점을 주고
   await expect(period).toBeFocused();
   await period.fill("60");
   await expect(row(page, "m20")).toContainText("이동평균 60");
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);
 });
 
@@ -63,6 +72,7 @@ test("Esc는 우측 패널을 닫기만 하고 바꾼 값을 남기며, 처음 �
   await page.keyboard.press("Escape");
   await expect(rightPanel(page)).toBeHidden();
   await expect(row(page, "rsi")).toContainText("RSI 9");
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([
     { kind: "ma", method: "sma", period: 20 },
     { kind: "rsi", period: 9, signal: null },
@@ -98,8 +108,9 @@ test("더하기 창의 스위치로 넣고 빼며, 다시 켜면 마지막 설�
   await kindOption(page, "RSI").click();
   await expect(kindOption(page, "RSI")).toHaveAttribute("aria-selected", "true");
   await expect(addDialog(page)).toBeVisible();
-  await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }, { kind: "rsi", period: 14, signal: null }]);
   await page.keyboard.press("Escape");
+  await saveLayout(page);
+  await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }, { kind: "rsi", period: 14, signal: null }]);
   const rsiRow = page.locator("[data-indicator-row]", { hasText: "RSI 14" });
   await rsiRow.locator("[data-indicator-token]").click();
   await detailRegion(page, "RSI 14 설정").locator('input[data-field="period"]').fill("7");
@@ -108,8 +119,13 @@ test("더하기 창의 스위치로 넣고 빼며, 다시 켜면 마지막 설�
   await openAdd(page);
   await kindOption(page, "RSI").click();
   await expect(kindOption(page, "RSI")).toHaveAttribute("aria-selected", "false");
+  await page.keyboard.press("Escape");
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }]);
+  await openAdd(page);
   await kindOption(page, "RSI").click();
+  await page.keyboard.press("Escape");
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 20 }, { kind: "rsi", period: 7, signal: null }]);
 });
 
@@ -124,13 +140,14 @@ test("입력으로 숫자까지 적으면 Enter가 그 지표를 더하고 창�
     await expect(addInput(page)).toHaveValue("");
     await expect(addDialog(page)).toBeVisible();
   }
+  await addInput(page).press("Escape");
+  await expect(addDialog(page)).toBeHidden();
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([
     { kind: "ma", method: "sma", period: 7 },
     { kind: "bollinger", period: 12, k: 2 },
     { kind: "rsi", period: 9, signal: null },
   ]);
-  await addInput(page).press("Escape");
-  await expect(addDialog(page)).toBeHidden();
   await pollSaved(() => specs(scenario).length).toBe(3);
 });
 
@@ -144,8 +161,13 @@ test("이동평균 기간 칩은 켜고 끄는 스위치이고, 하나 더는 �
   await expect(chips.getByRole("button", { name: "이동평균 60", exact: true })).toHaveAttribute("aria-pressed", "true");
   await chips.getByRole("button", { name: "이동평균 20", exact: true }).click();
   await expect(chips.getByRole("button", { name: "이동평균 20", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "ma", method: "sma", period: 60 }]);
+  await openAdd(page);
   await addDialog(page).getByRole("button", { name: "이동평균 하나 더", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await saveLayout(page);
   await pollSaved(() => specs(scenario).map((spec) => spec.kind)).toEqual(["ma", "ma"]);
 });
 
@@ -185,6 +207,7 @@ test("차트 헤더 톱니가 우측 고정 패널을 열고 차트 설정 탭�
   await panel.getByRole("group", { name: "봉 모양" }).getByRole("button", { name: "라인", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
+  await saveLayout(page);
   await pollSaved(() => settings(scenario).style).toBe("line");
   await headerToggle.click();
   await panel.getByRole("tab", { name: "차트 설정", exact: true }).click();
@@ -201,6 +224,7 @@ test("우측 패널의 자세히에서 패널 자리 UI는 보이지 않고 합�
   await expect(detail.getByRole("button", { name: /패널에 합치기/ })).toHaveCount(0);
   await expect(detail.getByRole("group", { name: "패널 순서와 접기" })).toBeVisible();
   await detail.getByRole("group", { name: "Y축" }).getByRole("button", { name: "왼쪽", exact: true }).click();
+  await saveLayout(page);
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "rsi")?.axis).toBe("left");
 });
 
@@ -307,6 +331,7 @@ test("패널에서 RSI를 켜고 설정으로 들어가 기간을 9로 바꾸면
 
   await detail.locator('input[data-field="period"]').fill("9");
   await expect(page.locator("[data-indicator-row]", { hasText: "RSI 9" })).toBeVisible();
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([
     { kind: "ma", method: "sma", period: 20 },
     { kind: "rsi", period: 9, signal: null },
@@ -389,6 +414,7 @@ test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바�
   await lineRow.getByRole("button", { name: "이동평균 25 색·굵기", exact: true }).click();
   await lineRow.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
   await lineRow.getByRole("group", { name: "색상표" }).getByRole("button", { name: "주황 #E77733", exact: true }).click();
+  await saveLayout(page);
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "m20")).toMatchObject({
     spec: { kind: "ma", method: "sma", period: 25 },
     style: { colors: ["pal-orange-base"], width: 3 },
@@ -396,13 +422,16 @@ test("이동평균 설정 화면에서 선 하나의 기간·색·굵기를 바�
 
   await lineRow.getByRole("button", { name: "지표 숨기기", exact: true }).click();
   await expect(group.locator('[data-indicator-group-item="m20"]')).toHaveAttribute("data-indicator-state", "hidden");
+  await saveLayout(page);
   await pollSaved(() => settings(scenario).indicators.find((item) => item.id === "m20")?.visible).toBe(false);
 
   await lineRow.getByRole("button", { name: "지표 지우기", exact: true }).click();
+  await saveLayout(page);
   await pollSaved(() => settings(scenario).indicators.map((item) => item.id)).toEqual(["m60"]);
   await expect(row(page, "m60")).toBeVisible();
 
   await undoLatestToast(page);
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([
     { kind: "ma", method: "sma", period: 60 },
     { kind: "ma", method: "sma", period: 25 },
@@ -473,6 +502,7 @@ test("일목균형표의 구름대만 보기·표시 요소 토글·스팬 색·
   await spanAGroup.getByRole("button", { name: "청록 #00A993", exact: true }).click();
   await spanBGroup.getByRole("button", { name: "약한 파랑 #3B6DC0", exact: true }).click();
   await detail.getByRole("button", { name: "단기 (7·22·44)", exact: true }).click();
+  await saveLayout(page);
 
   await pollSaved(() => savedIchimoku()?.spec).toEqual({
     kind: "ichimoku",
@@ -517,13 +547,16 @@ test("설정 화면에서 지우면 같은 종류가 더 있으면 그 지표로
   await expect(secondDetail).toBeVisible();
 
   await secondDetail.locator('input[data-field="period"]').fill("7");
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 7, signal: null }]);
 
   await secondDetail.getByRole("button", { name: "지표 목록으로", exact: true }).click();
   await panelOption(page, "RSI").click();
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([]);
 
   await panelOption(page, "RSI").click();
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 7, signal: null }]);
 
   await configButton(page, "RSI").click();
@@ -545,6 +578,7 @@ test("설정 화면에서 Ctrl+Z가 방금 바꾼 값을 되돌리고 입력칸�
 
   const period = detail.locator('input[data-field="period"]');
   await period.fill("9");
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 9, signal: null }]);
 
   await detail.getByRole("button", { name: "처음 값으로", exact: true }).focus();
@@ -552,6 +586,7 @@ test("설정 화면에서 Ctrl+Z가 방금 바꾼 값을 되돌리고 입력칸�
 
   await expect(row(page, "rsi")).toContainText("RSI 14");
   await expect(period).toHaveValue("14");
+  await saveLayout(page);
   await pollSaved(() => specs(scenario)).toEqual([{ kind: "rsi", period: 14, signal: null }]);
 });
 
@@ -604,6 +639,7 @@ test("목록 화면 바닥의 일봉에 모두 적용이 다른 일봉 차트 �
   await panelOption(page, "RSI").click();
   await expect(panelOption(page, "RSI")).toHaveAttribute("aria-selected", "true");
   await rightPanel(page).getByRole("button", { name: "일봉에 모두 적용", exact: true }).click();
+  await saveLayout(page);
 
   await pollSaved(() => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);

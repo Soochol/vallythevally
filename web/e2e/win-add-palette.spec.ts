@@ -102,6 +102,7 @@ test("팔레트 검색은 이름과 초성으로 종류를 좁히고 Enter로 �
 
   await expect(palette(page)).toBeHidden();
   await expect(windowHeader(page, "체결")).toBeVisible();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(1);
 });
 
@@ -151,16 +152,18 @@ test("Shift를 누른 채 클릭하거나 Enter를 누르면 팔레트를 열어
   await kindItem(page, "체결").click({ modifiers: ["Shift"] });
 
   await expect(palette(page)).toBeVisible();
-  await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(1);
+  await expect(page.locator('[data-window-kind="trades"]')).toHaveCount(1);
   await expect(kindItem(page, "체결")).not.toContainText("열림");
 
   await filterInput(page).fill("ㅊㄱ");
   await page.keyboard.press("Shift+Enter");
   await expect(palette(page)).toBeVisible();
-  await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(2);
+  await expect(page.locator('[data-window-kind="trades"]')).toHaveCount(2);
 
   await kindItem(page, "체결").click();
   await expect(palette(page)).toBeHidden();
+  await expect(page.locator('[data-window-kind="trades"]')).toHaveCount(3);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(3);
 });
 

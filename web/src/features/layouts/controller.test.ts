@@ -8,14 +8,23 @@ import { brokerBoardScopesKey, readBrokerBoardScopes } from "../../persist/broke
 import { groupSymbolsKey, readGroupSymbols } from "../../persist/groupSymbols";
 import { toWireWindow } from "../../persist/windowStates";
 import { restoreLayout } from "../../persist/restore";
+import { clearLayoutDraft, readLayoutDraft, writeLayoutDraft } from "../../persist/unsaved";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { createLayoutCommands, layoutCommands, layoutNameProblem, nextPresetLayoutName, useLayoutsStore } from "./controller";
 import { createLayoutReceipt } from "../../persist/layoutReceipt";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
-const stored = (id: string): Layout => ({ ...DEFAULT_LAYOUT, windows: DEFAULT_LAYOUT.windows.map(toWireWindow), id, name: id, revision: 10, updatedAt: 0 });
-const summary = (id: string) => ({ id, name: id, updatedAt: 0 });
+const stored = (id: string, overrides: Partial<Layout> = {}): Layout => ({
+  ...DEFAULT_LAYOUT,
+  windows: DEFAULT_LAYOUT.windows.map(toWireWindow),
+  id,
+  name: id,
+  revision: 10,
+  updatedAt: 100,
+  ...overrides,
+});
+const summary = (id: string) => ({ id, name: id, updatedAt: 100 });
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
@@ -25,24 +34,42 @@ function deferred<T>() {
 let autosave: Autosave;
 let sent: LayoutInput[];
 let put: (value: LayoutInput) => Promise<unknown>;
+let serverLayouts: Map<string, Layout>;
 let install = vi.fn<Parameters<typeof createLayoutCommands>[0]["install"]>();
 function setup(overrides: Partial<Parameters<typeof createLayoutCommands>[0]> = {}) {
   return createLayoutCommands({
     list: async () => [summary(DEFAULT_LAYOUT.id), summary("next")],
-    get: async (id) => stored(id),
-    put: async (value) => ({ ...value, updatedAt: 0 }), delete: async () => {},
-    restore: (value) => restoreLayout(value, { unsaved: () => null }, []),
-    install, uuid: () => "copy", ...overrides,
+    get: async (id) => serverLayouts.get(id) ?? stored(id),
+    put: async (value) => ({ ...value, updatedAt: 200 }),
+    delete: async () => {},
+    restore: (value, options) => restoreLayout(value, { unsaved: () => null }, [], options),
+    install,
+    uuid: () => "copy",
+    ...overrides,
   });
 }
 beforeEach(() => {
   vi.useFakeTimers();
-  usePersistStore.setState({ phase: { kind: "ready" } });
+  usePersistStore.setState({ phase: { kind: "ready" }, saves: { layout: { kind: "idle" }, ui: { kind: "idle" }, watchlist: { kind: "idle" } } });
   useLayoutsStore.setState({ phase: "ready", layouts: [summary(DEFAULT_LAYOUT.id), summary("next")] });
   useLayoutStore.getState().load(DEFAULT_LAYOUT);
   sent = [];
   put = async () => {};
-  autosave = startAutosave({ put: async (_path, json) => { const value: LayoutInput = JSON.parse(json); sent.push(value); await put(value); }, toast: () => {}, revisions: { layout: 10, ui: 0, watchlist: 0 }, unsaved: () => undefined, receipt: createLayoutReceipt() });
+  serverLayouts = new Map([[DEFAULT_LAYOUT.id, stored(DEFAULT_LAYOUT.id, { name: "기본" })], ["next", stored("next")]]);
+  autosave = startAutosave({
+    put: async (_path, json) => {
+      const value: LayoutInput = JSON.parse(json);
+      sent.push(value);
+      await put(value);
+      return { ...value, updatedAt: 200 };
+    },
+    getLayout: async (id) => serverLayouts.get(id) ?? stored(id),
+    toast: () => {},
+    revisions: { layout: 10, ui: 0, watchlist: 0 },
+    layoutMeta: { baseRevision: 10, serverRevision: 10, savedAt: 100_000, serverCharts: [CELL] },
+    unsaved: () => undefined,
+    receipt: createLayoutReceipt(),
+  });
   install = vi.fn<Parameters<typeof createLayoutCommands>[0]["install"]>();
 });
 afterEach(() => { autosave.stop(); vi.useRealTimers(); });
@@ -56,28 +83,98 @@ test("이름은 공백을 빼고 유니코드 코드 포인트를 세며 자기 
   expect(layoutNameProblem(" 기본 ", [{ id: "a", name: "기본", updatedAt: 0 }], "a")).toBeNull();
 });
 
-test("보내지 못한 편집 저장에 실패하면 다음 레이아웃을 읽거나 열지 않는다", async () => {
-  const get = vi.fn(async (id: string) => stored(id));
-  put = async () => { throw new Error("저장 실패"); };
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  await expect(setup({ get }).open("next")).rejects.toThrow("저장 실패");
-  expect(get).not.toHaveBeenCalled();
-  expect(install).not.toHaveBeenCalled();
-  expect(useLayoutStore.getState().layout.id).toBe(DEFAULT_LAYOUT.id);
+test("save()는 초안을 서버에 한 번 PUT하고 dirty를 끄며, 서버가 더 새로우면 conflict를 돌려준다", async () => {
+  const commands = setup();
+  useLayoutStore.getState().setStyle(CELL, "line");
+  const saved = await commands.save();
+  expect(saved.kind).toBe("saved");
+  expect(sent).toHaveLength(1);
+  expect(useLayoutStore.getState().dirty).toBe(false);
+
+  const serverNewer = stored(DEFAULT_LAYOUT.id, { name: "다른 기기", revision: Date.now() + 50_000 });
+  serverLayouts.set(DEFAULT_LAYOUT.id, serverNewer);
+  useLayoutStore.getState().setStyle(CELL, "bar");
+  const conflict = await commands.save();
+  expect(conflict).toEqual({ kind: "conflict", server: serverNewer });
+  expect(sent).toHaveLength(1);
+
+  const forced = await commands.save({ force: true });
+  expect(forced.kind).toBe("saved");
+  expect(sent).toHaveLength(2);
+  expect(sent[1]!.revision).toBeGreaterThan(serverNewer.revision);
 });
 
-test.each([false, true])("레이아웃 저장 순서가 거절되면 배경 저장 여부와 관계없이 전환하지 않는다: %s", async (background) => {
-  put = async () => { throw new ApiRequestError("stale_revision", "더 새 레이아웃이 있습니다"); };
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  if (background) await vi.advanceTimersByTimeAsync(1000);
-  await expect(setup().open("next")).rejects.toThrow("더 새 레이아웃이 있습니다");
-  expect(install).not.toHaveBeenCalled();
-  expect(useLayoutStore.getState().layout.id).toBe(DEFAULT_LAYOUT.id);
-  expect(chartWindows(useLayoutStore.getState().layout)[0]!.period).toBe("W");
-  expect(usePersistStore.getState().saves.layout.kind).toBe("failed");
+test("loadServerVersion은 로컬 초안을 버리고 서버 판을 깨끗하게 연다", async () => {
+  const serverNewer = stored(DEFAULT_LAYOUT.id, { name: "서버 판", revision: 99 });
+  const commands = setup({
+    install: (next) => {
+      useLayoutStore.getState().load(next.layout, { savedLayout: next.savedLayout, dirty: next.dirty, hasDraft: next.hasDraft });
+      autosave.replaceLayout(next.layout, { baseRevision: next.baseRevision, serverRevision: next.serverRevision, savedAt: next.savedAt, serverCharts: next.serverCharts });
+    },
+  });
+  useLayoutStore.getState().setStyle(CELL, "line");
+  await commands.loadServerVersion(serverNewer);
+  expect(useLayoutStore.getState().layout.name).toBe("서버 판");
+  expect(useLayoutStore.getState().dirty).toBe(false);
+  expect(chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.style).toBe("candle");
 });
 
-test.each([false, true])("지우기 결과를 확인할 수 없으면 저장을 멈추고 다음 명령에서 실제 존재 여부를 확인한다: %s", async (deleted) => {
+test("revert는 마지막 저장 판으로 되돌리고 서버 PUT을 보내지 않으며 receipt에 알린다", () => {
+  const receipt = createLayoutReceipt();
+  autosave.stop();
+  autosave = startAutosave({
+    put: async (_path, json) => { sent.push(JSON.parse(json)); },
+    toast: () => {},
+    revisions: { layout: 10, ui: 0, watchlist: 0 },
+    layoutMeta: { baseRevision: 10, serverRevision: 10, savedAt: 100_000, serverCharts: [CELL] },
+    unsaved: () => undefined,
+    receipt,
+  });
+  const changes: string[] = [];
+  receipt.subscribe((c) => changes.push(c));
+  const added = useLayoutStore.getState().addChart(CELL, null)!;
+  expect(useLayoutStore.getState().dirty).toBe(true);
+  expect(receipt.current()?.charts.has(added)).toBe(true);
+
+  setup().revert();
+  expect(useLayoutStore.getState().dirty).toBe(false);
+  expect(chartWindows(useLayoutStore.getState().layout).map((w) => w.id)).toEqual([CELL]);
+  expect(receipt.current()?.charts.has(added)).toBe(false);
+  expect(changes.at(-1)).toBe("saved");
+  expect(sent).toHaveLength(0);
+});
+
+test("open은 현재 레이아웃을 자동 저장하지 않고, discardDraft 옵션이면 현재 초안을 비운다", async () => {
+  const memory = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => memory.get(key) ?? null,
+    setItem: (key: string, value: string) => memory.set(key, value),
+    removeItem: (key: string) => memory.delete(key),
+  });
+  try {
+    autosave.stop();
+    autosave = startAutosave({
+      put: async (_path, json) => { sent.push(JSON.parse(json)); },
+      toast: () => {},
+      revisions: { layout: 10, ui: 0, watchlist: 0 },
+      layoutMeta: { baseRevision: 10, serverRevision: 10, savedAt: 100_000, serverCharts: [CELL] },
+      layoutDraft: { write: writeLayoutDraft, clear: clearLayoutDraft },
+      receipt: createLayoutReceipt(),
+    });
+    useLayoutStore.getState().setStyle(CELL, "line");
+    expect(readLayoutDraft(DEFAULT_LAYOUT.id)).not.toBeNull();
+
+    await setup().open("next", { discardDraft: true });
+    expect(sent).toHaveLength(0);
+    expect(readLayoutDraft(DEFAULT_LAYOUT.id)).toBeNull();
+    expect(install).toHaveBeenCalledOnce();
+    expect(install.mock.calls[0]![0].layout.id).toBe("next");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test.each([false, true])("지우기 결과를 확인할 수 없으면 다음 명령에서 실제 존재 여부를 확인한다: %s", async (deleted) => {
   const deletion = deferred<void>();
   let available = false;
   const commands = setup({
@@ -92,12 +189,9 @@ test.each([false, true])("지우기 결과를 확인할 수 없으면 저장을 
   const deleting = commands.delete();
   const rejected = expect(deleting).rejects.toThrow("지우기 결과를 확인하지 못했습니다");
   await vi.advanceTimersByTimeAsync(0);
-  useLayoutStore.getState().setPeriod(CELL, "W");
+  useLayoutStore.getState().setStyle(CELL, "line");
   deletion.reject(new ApiRequestError("network", "응답 끊김"));
   await rejected;
-  autosave.flush();
-  autosave.retry();
-  await vi.advanceTimersByTimeAsync(70_000);
   expect(sent).toHaveLength(0);
   available = true;
   await commands.refresh();
@@ -108,117 +202,63 @@ test.each([false, true])("지우기 결과를 확인할 수 없으면 저장을 
     expect(sent).toHaveLength(0);
   } else {
     expect(install).not.toHaveBeenCalled();
-    expect(sent.at(-1)).toMatchObject({ id: DEFAULT_LAYOUT.id, windows: [{ period: "W" }, {}, {}] });
+    expect(sent).toHaveLength(0);
   }
 });
 
-test("다음 레이아웃을 읽는 동안의 편집도 바꾸기 전에 원래 레이아웃에 저장하고 명령을 겹치지 않는다", async () => {
-  const reading = deferred<Layout>();
-  const get = vi.fn(() => reading.promise);
-  const commands = setup({ get });
-  const opening = commands.open("next");
-  await vi.advanceTimersByTimeAsync(0);
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  await commands.open("other");
-  expect(get).toHaveBeenCalledTimes(1);
-  reading.resolve(stored("next"));
-  await opening;
-  expect(sent).toHaveLength(1);
-  expect(sent[0]).toMatchObject({ id: DEFAULT_LAYOUT.id, windows: [{ period: "W" }, {}, {}] });
-  expect(install).toHaveBeenCalledOnce();
+test("이름 바꾸기는 서버 판의 이름만 즉시 바꾸고 로컬 초안과 변경됨 상태를 유지한다", async () => {
+  const puts: LayoutInput[] = [];
+  const commands = setup({
+    put: async (value) => {
+      puts.push(value);
+      return { ...value, updatedAt: 200 };
+    },
+  });
+  useLayoutStore.getState().setStyle(CELL, "line");
+  expect(useLayoutStore.getState().dirty).toBe(true);
+  await commands.rename(" 새 이름 ");
+
+  expect(puts).toHaveLength(1);
+  expect(puts[0]!.name).toBe("새 이름");
+  expect(puts[0]!.windows[0]).toMatchObject({ chartSettings: { style: "candle" } });
+  expect(useLayoutStore.getState().layout.name).toBe("새 이름");
+  expect(useLayoutStore.getState().savedLayout.name).toBe("새 이름");
+  expect(useLayoutStore.getState().dirty).toBe(true);
+  expect(chartWindows(useLayoutStore.getState().layout)[0]!.chartSettings.style).toBe("line");
+  expect(sent).toHaveLength(0);
 });
 
-test("삭제는 진행 중 PUT을 모두 기다리고 DELETE 동안 저장을 막으며 거절 뒤 새 편집을 저장한다", async () => {
-  const first = deferred<void>();
-  const second = deferred<void>();
-  const deletion = deferred<void>();
-  put = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockResolvedValue(undefined);
-  const remove = vi.fn(() => deletion.promise);
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  await vi.advanceTimersByTimeAsync(1000);
-  useLayoutStore.getState().setPeriod(CELL, "M");
-  autosave.flush();
-  const commands = setup({ delete: remove });
-  const deleting = commands.delete();
-  const rejected = expect(deleting).rejects.toThrow("범위 드로잉");
-  await vi.advanceTimersByTimeAsync(0);
-  second.resolve();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(remove).not.toHaveBeenCalled();
-  first.resolve();
-  await vi.advanceTimersByTimeAsync(0);
-  expect(remove).toHaveBeenCalledOnce();
-  const count = sent.length;
-  useLayoutStore.getState().setPeriod(CELL, "Q");
-  autosave.flush();
-  autosave.retry();
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(sent).toHaveLength(count);
-  deletion.reject(new Error("범위 드로잉"));
-  await rejected;
-  await vi.advanceTimersByTimeAsync(0);
-  expect(sent.at(-1)).toMatchObject({ windows: [{ period: "Q" }, {}, {}] });
-  expect(install).not.toHaveBeenCalled();
-});
-
-test("이름 바꾸기 거절은 제안 이름을 자동 저장하지 않고 도중 편집과 배치 기록을 지킨다", async () => {
+test("이름 바꾸기 거절은 이름과 배치 기록·초안을 유지한다", async () => {
   const proposal = deferred<Layout>();
   const commands = setup({ put: () => proposal.promise });
   useLayoutStore.getState().closeWindow(DEFAULT_LAYOUT.windows[2]!.id);
   const renaming = commands.rename("새 이름");
   const rejection = expect(renaming).rejects.toThrow("중복");
   await vi.advanceTimersByTimeAsync(0);
-  useLayoutStore.getState().setPeriod(CELL, "W");
   proposal.reject(new Error("중복"));
   await rejection;
-  await vi.advanceTimersByTimeAsync(0);
   expect(useLayoutStore.getState().layout.name).toBe("기본");
   expect(useLayoutStore.getState().steps).toHaveLength(1);
-  expect(sent.at(-1)).toMatchObject({ name: "기본", windows: [{ period: "W" }, {}] });
+  expect(useLayoutStore.getState().dirty).toBe(true);
+  expect(sent).toHaveLength(0);
 });
 
-test("거래소 확인을 기다리는 동안의 편집도 마지막 장벽으로 저장한다", async () => {
-  const normalized = deferred<Awaited<ReturnType<typeof restoreLayout>>>();
-  const normalize = vi.fn(() => normalized.promise);
-  const commands = setup({ restore: normalize });
-  const opening = commands.open("next");
-  await vi.advanceTimersByTimeAsync(0);
-  expect(normalize).toHaveBeenCalledOnce();
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  normalized.resolve(await restoreLayout(stored("next"), { unsaved: () => null }, []));
-  await opening;
-  expect(sent.at(-1)).toMatchObject({ id: DEFAULT_LAYOUT.id, windows: [{ period: "W" }, {}, {}] });
-  expect(install).toHaveBeenCalledOnce();
-});
-
-test("진행 중이던 저장이 실패하면 다음 레이아웃으로 바꾸지 않는다", async () => {
-  const pending = deferred<void>();
-  put = () => pending.promise;
-  const get = vi.fn(async (id: string) => stored(id));
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  await vi.advanceTimersByTimeAsync(1000);
-  const opening = setup({ get }).open("next");
-  const rejection = expect(opening).rejects.toThrow("진행 중 실패");
-  pending.reject(new Error("진행 중 실패"));
-  await rejection;
-  expect(get).not.toHaveBeenCalled();
-  expect(install).not.toHaveBeenCalled();
-});
-
-test("새 이름 저장은 처음 저장 뒤의 창·배치·연동 설정을 복사하고 그동안의 새 편집은 원본에 저장한다", async () => {
-  const creation = deferred<Layout>();
+test("다른 이름으로 저장은 원본을 서버에 저장하지 않고 현재 초안으로 새 레이아웃을 만들고 원본 초안을 비운다", async () => {
   let copy: LayoutInput | undefined;
-  const commands = setup({ put: async (value) => { copy = value; return creation.promise; } });
+  const commands = setup({
+    put: async (value) => {
+      copy = value;
+      return { ...value, updatedAt: 200 };
+    },
+  });
   useLayoutStore.getState().setPeriod(CELL, "W");
-  const saving = commands.saveAs(" 복기 ");
-  await vi.advanceTimersByTimeAsync(0);
+  useLayoutStore.getState().setStyle(CELL, "line");
+  await commands.saveAs(" 복기 ");
+  expect(sent).toHaveLength(0);
   expect(copy).toMatchObject({ id: "copy", name: "복기", sync: DEFAULT_LAYOUT.sync, placement: DEFAULT_LAYOUT.placement });
-  expect(copy?.windows[0]).toMatchObject({ period: "W" });
-  useLayoutStore.getState().setPeriod(CELL, "M");
-  creation.resolve({ ...stored("copy"), ...copy, updatedAt: 0 });
-  await saving;
-  expect(sent.map((value) => value.windows[0])).toMatchObject([{ period: "W" }, { period: "M" }]);
-  expect(install.mock.calls[0]?.[0].layout.windows[0]).toMatchObject({ period: "W" });
+  expect(copy?.windows[0]).toMatchObject({ period: "W", chartSettings: { style: "line" } });
+  expect(install.mock.calls[0]?.[0].layout.id).toBe("copy");
+  expect(install.mock.calls[0]?.[0].dirty).toBe(false);
 });
 
 test("기본 배치는 창 목록과 캔버스 배치를 지키고 배치 되돌리기로 돌아온다", () => {
@@ -234,22 +274,7 @@ test("기본 배치는 창 목록과 캔버스 배치를 지키고 배치 되돌
   expect(useLayoutStore.getState().layout.placement).toBe(previous);
 });
 
-test("이름 바꾸기 성공은 도중 편집을 지키고 서버가 받은 번호 다음으로 저장한다", async () => {
-  const proposal = deferred<Layout>();
-  const commands = setup({ put: () => proposal.promise });
-  const renaming = commands.rename(" 새 이름 ");
-  await vi.advanceTimersByTimeAsync(0);
-  useLayoutStore.getState().setPeriod(CELL, "W");
-  const revision = Date.now() + 100_000;
-  proposal.resolve({ ...stored(DEFAULT_LAYOUT.id), name: "새 이름", revision });
-  await renaming;
-  await vi.advanceTimersByTimeAsync(0);
-  expect(useLayoutStore.getState().layout.name).toBe("새 이름");
-  expect(sent.at(-1)).toMatchObject({ name: "새 이름", windows: [{ period: "W" }, {}, {}] });
-  expect(sent.at(-1)!.revision).toBeGreaterThan(revision);
-});
-
-test("새 이름 저장은 차트 없는 연동 종목을 새 레이아웃 ID로 이어 쓰고 삭제는 지운 레이아웃의 저장 키를 정리한다", async () => {
+test("다른 이름으로 저장은 차트 없는 연동 종목을 새 레이아웃 ID로 이어 쓰고 삭제는 지운 레이아웃의 저장 키를 정리한다", async () => {
   const memory = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => memory.get(key) ?? null,
@@ -270,8 +295,8 @@ test("새 이름 저장은 차트 없는 연동 종목을 새 레이아웃 ID로
     const commands = setup({
       get: async (id) => (id === DEFAULT_LAYOUT.id ? originalSaved : stored(id)),
       install: (next) => {
-        useLayoutStore.getState().load(next.layout);
-        autosave.replaceLayout(next.layout, next.revision, next.serverCharts);
+        useLayoutStore.getState().load(next.layout, { savedLayout: next.savedLayout, dirty: next.dirty, hasDraft: next.hasDraft });
+        autosave.replaceLayout(next.layout, { baseRevision: next.baseRevision, serverRevision: next.serverRevision, savedAt: next.savedAt, serverCharts: next.serverCharts });
       },
     });
     await commands.saveAs("사본");
@@ -289,7 +314,7 @@ test("새 이름 저장은 차트 없는 연동 종목을 새 레이아웃 ID로
   }
 });
 
-test("새 이름 저장 중 원본 레이아웃이 바뀌어도 저장 시점의 차트 없는 연동 종목 스냅샷을 사본에 유지한다", async () => {
+test("다른 이름으로 저장 중 원본 레이아웃이 바뀌어도 저장 시점의 차트 없는 연동 종목 스냅샷을 사본에 유지한다", async () => {
   const memory = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => memory.get(key) ?? null,
@@ -307,8 +332,8 @@ test("새 이름 저장 중 원본 레이아웃이 바뀌어도 저장 시점의
         return putDeferred.promise;
       },
       install: (next) => {
-        useLayoutStore.getState().load(next.layout);
-        autosave.replaceLayout(next.layout, next.revision, next.serverCharts);
+        useLayoutStore.getState().load(next.layout, { savedLayout: next.savedLayout, dirty: next.dirty, hasDraft: next.hasDraft });
+        autosave.replaceLayout(next.layout, { baseRevision: next.baseRevision, serverRevision: next.serverRevision, savedAt: next.savedAt, serverCharts: next.serverCharts });
       },
     });
     const saving = commands.saveAs("사본");
@@ -325,7 +350,7 @@ test("새 이름 저장 중 원본 레이아웃이 바뀌어도 저장 시점의
   }
 });
 
-test("새 이름 저장은 거래원 전체 보기 범위를 새 레이아웃 ID로 이어 쓰고 삭제는 지운 레이아웃의 저장 키를 정리한다", async () => {
+test("다른 이름으로 저장은 거래원 전체 보기 범위를 새 레이아웃 ID로 이어 쓰고 삭제는 지운 레이아웃의 저장 키를 정리한다", async () => {
   const memory = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => memory.get(key) ?? null,
@@ -368,8 +393,8 @@ test("새 이름 저장은 거래원 전체 보기 범위를 새 레이아웃 ID
         return putDeferred.promise;
       },
       install: (next) => {
-        useLayoutStore.getState().load(next.layout);
-        autosave.replaceLayout(next.layout, next.revision, next.serverCharts);
+        useLayoutStore.getState().load(next.layout, { savedLayout: next.savedLayout, dirty: next.dirty, hasDraft: next.hasDraft });
+        autosave.replaceLayout(next.layout, { baseRevision: next.baseRevision, serverRevision: next.serverRevision, savedAt: next.savedAt, serverCharts: next.serverCharts });
       },
     });
 
@@ -404,7 +429,7 @@ test("nextPresetLayoutName은 이름이 겹치면 숫자를 붙인다", () => {
   ).toBe("기본 3");
 });
 
-test("createFromPreset은 새 id로 틀을 저장하고 기존 레이아웃을 바꾸지 않는다", async () => {
+test("createFromPreset은 현재 초안을 저장하지 않고 새 id로 틀을 저장한다", async () => {
   const created: LayoutInput[] = [];
   useLayoutsStore.setState({ phase: "ready", layouts: [{ id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 }] });
   const commands = setup({
@@ -418,6 +443,7 @@ test("createFromPreset은 새 id로 틀을 저장하고 기존 레이아웃을 �
       ...(created.length > 0 ? [{ id: "preset-default-copy", name: "기본 2", updatedAt: 100 }] : []),
     ],
   });
+  useLayoutStore.getState().setStyle(CELL, "line");
 
   await commands.createFromPreset("default");
 
@@ -428,50 +454,7 @@ test("createFromPreset은 새 id로 틀을 저장하고 기존 레이아웃을 �
   expect(install).toHaveBeenCalledOnce();
   expect(install.mock.calls[0]![0].layout.id).toBe("preset-default-copy");
   expect(sent).toHaveLength(0);
-  expect(useLayoutStore.getState().layout.id).toBe(DEFAULT_LAYOUT.id);
   expect(useLayoutsStore.getState().layouts.map((layout) => layout.name)).toEqual(["기본", "기본 2"]);
-});
-
-test("createFromPreset은 같은 이름의 레이아웃이 있으면 숫자를 붙인다", async () => {
-  const created: LayoutInput[] = [];
-  useLayoutsStore.setState({ phase: "ready", layouts: [{ id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 }] });
-  const commands = setup({
-    uuid: () => "preset-default-2",
-    put: async (value) => {
-      created.push(value);
-      return { ...value, updatedAt: 100 };
-    },
-    list: async () => [
-      { id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 },
-      ...(created.length > 0 ? [{ id: "preset-default-2", name: "기본 2", updatedAt: 100 }] : []),
-    ],
-  });
-
-  await commands.createFromPreset("default");
-
-  expect(created[0]?.name).toBe("기본 2");
-});
-
-test("createFromPreset은 현재 레이아웃의 대기 중 저장이 끝난 뒤 목록을 읽어 이름을 정한다", async () => {
-  const created: LayoutInput[] = [];
-  useLayoutsStore.setState({ phase: "ready", layouts: [] });
-  const commands = setup({
-    uuid: () => "preset-default-copy",
-    put: async (value) => {
-      created.push(value);
-      return { ...value, updatedAt: 100 };
-    },
-    list: async () => [
-      ...(sent.length > 0 ? [{ id: DEFAULT_LAYOUT.id, name: "기본", updatedAt: 0 }] : []),
-      ...created.map((value) => ({ id: value.id, name: value.name, updatedAt: 100 })),
-    ],
-  });
-  useLayoutStore.getState().setPeriod(CELL, "W");
-
-  await commands.createFromPreset("default");
-
-  expect(sent.length).toBeGreaterThan(0);
-  expect(created[0]?.name).toBe("기본 2");
 });
 
 test("layoutCommands의 list와 get은 429 retryAt 뒤 재시도해 성공하고 3연속이면 실패한다", async () => {

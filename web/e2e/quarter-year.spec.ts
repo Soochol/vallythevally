@@ -97,10 +97,15 @@ for (const phone of [false, true]) {
             }),
           ).toBe("Y");
         } else {
-          await pollSaved(async () => {
-            const stored: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-            return firstChart(stored).period;
-          }).toBe("Y");
+          await expect.poll(() =>
+            page.evaluate((layoutId) => {
+              const raw = localStorage.getItem(`vv.layout.draft.${layoutId}`);
+              if (!raw) return null;
+              const draft = JSON.parse(raw) as { body?: string; dirty?: boolean };
+              const parsed = draft.body ? (JSON.parse(draft.body) as Layout) : null;
+              return parsed ? { period: parsed.windows.find((w) => w.kind === "chart")?.period ?? null, dirty: draft.dirty ?? null } : null;
+            }, DEFAULT_LAYOUT_ID),
+          ).toEqual({ period: "Y", dirty: false });
         }
         await page.reload();
         await ready(page, `${name} 년`);
@@ -148,10 +153,8 @@ for (const { period, label, bar } of PERIODS) {
     await choose(group, "월");
     await ready(page, "삼성전자 통합 월");
     await expect.poll(async () => JSON.parse((await cell(page).locator(".drawing-mirror").getAttribute("data-drawings")) ?? "[]").length).toBe(0);
-    const saved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/layouts/") && firstChart(r.request().postDataJSON()).period === period && r.ok());
     await choose(group, label);
     await verify();
-    await saved;
 
     await page.reload();
     await verify();

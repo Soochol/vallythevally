@@ -26,6 +26,7 @@ import { CoachTourHost } from "./features/coach/CoachTour";
 import { TickReplayHost } from "./features/tick-replay/TickReplayHost";
 import { Topbar } from "./features/topbar/Topbar";
 import { useHotkeys } from "./features/useHotkeys";
+import { useLayoutSaveKey } from "./features/layouts/useLayoutSaveKey";
 import { useSimilarHotkeys } from "./features/similar/useSimilarHotkeys";
 import { useArrangementKeys } from "./features/workspace/useArrangementKeys";
 import { useWorkspaceTabGuard } from "./features/workspace/useWorkspaceTabGuard";
@@ -227,6 +228,7 @@ function ChartScreen({ page }: { page: PageId }) {
   useCommunityLiveSync();
   useHiddenWorkspaceKeys(!onWorkspace);
   useHotkeys(onWorkspace);
+  useLayoutSaveKey(onWorkspace);
   useSimilarHotkeys(onWorkspace);
   useArrangementKeys(onWorkspace);
   useEffect(() => {

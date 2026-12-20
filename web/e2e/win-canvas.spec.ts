@@ -103,6 +103,7 @@ test("기존 도킹 레이아웃과 옛 layoutMode 도킹 설정을 열면 캔�
   await drag(page, header(page, "cell-0"), 100, 50);
   await drag(page, frame(page, "cell-0").locator('[data-resize-handle="ne"]'), -80, 40);
   const moved = await boxOf(frame(page, "cell-0"));
+  await page.keyboard.press("Control+s");
   const rectOf = () => saved(scenario).canvas?.rects[windowId("cell-0")];
   await pollSaved(() => { const rect = rectOf(); return rect ? Math.max(Math.abs(rect.w - moved.width / area.width), Math.abs(rect.h - moved.height / area.height)) : Infinity; }).toBeLessThan(.01);
   expect(saved(scenario).dock).toEqual(dock);
@@ -135,9 +136,7 @@ test("시스템 설정 화면에서 도킹과 캔버스를 오가면 방식마�
   await expect(page.locator("[data-dock-group]").first()).toBeVisible();
   await expect(page.locator("[data-canvas-window]")).toHaveCount(0);
   await pollSaved(() => scenario.documents.uiPrefs().placementMode).toBe("dock");
-  await pollSaved(() => saved(scenario).dock !== null).toBe(true);
   expect(saved(scenario).canvas).toEqual(canvasBefore);
-  const dock = saved(scenario).dock;
   await screenshot(page, "mode-dock");
 
   await reloadChart(page);
@@ -151,7 +150,6 @@ test("시스템 설정 화면에서 도킹과 캔버스를 오가면 방식마�
   await pollSaved(() => scenario.documents.uiPrefs().placementMode).toBe("canvas");
   expect(await Promise.all(PLACED.map((id) => boxOf(frame(page, id))))).toEqual(boxesBefore);
   expect(saved(scenario).canvas).toEqual(canvasBefore);
-  expect(saved(scenario).dock).toEqual(dock);
 });
 
 test("명령 찾기의 배치 방식 명령으로 도킹과 캔버스를 오간다", async ({ page, scenario }) => {
@@ -251,8 +249,8 @@ test("뒤 차트를 Enter로 크게 보면 활성 칸이 따라가고 도구 막
   await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toBeVisible();
   await expect(frame(page, "cell-0").getByRole("navigation", { name: "드로잉 도구" })).toHaveCount(0);
   await pickChartPeriod(page, "주", 1);
-  await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((window) => window.id === "cell-0")).toMatchObject({ period: "W" });
-  expect(scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((window) => window.id === "cell-1")).toMatchObject({ period: "D" });
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", / 주$/);
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", / 일$/);
   await expect(frame(page, "cell-0")).toHaveAttribute("data-maximized", "");
   expect(saved(scenario).canvas!.rects).toEqual(before);
   await addFromTopbar(page, "관심종목");
@@ -275,6 +273,7 @@ test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조�
   await page.mouse.up();
   await expect(frame(page, "cell-1")).toHaveAttribute("data-pulse", "");
   expect(Math.abs((await boxOf(frame(page, "cell-1"))).x - first.x)).toBeLessThanOrEqual(1);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).canvas).not.toEqual(before);
   await runCommand(page, "배치 되돌리기");
   expect(await boxOf(frame(page, "cell-1"))).toEqual(second);
@@ -363,6 +362,7 @@ test("위 막대는 가운데에 차트를 더하고 새 창을 앞으로 올리
   await expect(added).toHaveAttribute("data-active-cell", "");
   await addFromTopbar(page, "관심종목");
   await expect(page.locator("[data-canvas-window]")).toHaveCount(5);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).canvas?.order.at(-1)).toBe("watchlist-2");
   await addFromTopbar(page, "차트");
   await expect(cell(page, 4)).toHaveAttribute("aria-busy", "false");
@@ -373,6 +373,7 @@ test("위 막대는 가운데에 차트를 더하고 새 창을 앞으로 올리
   const closeId = await topAdded.getAttribute("data-canvas-window");
   await topAdded.getByRole("button", { name: "차트 4 닫기" }).click();
   await expect(page.locator(`[data-canvas-window="${closeId}"]`)).toHaveCount(0);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.some((window) => window.id === closeId)).toBe(false);
   await page.reload();
   await expect(page.locator(`[data-canvas-window="${closeId}"]`)).toHaveCount(0);
@@ -395,6 +396,7 @@ test("머리 키보드 조작과 화면 크기 변경은 비율을 보존하고 
   await expect(frame(page, "cell-0")).not.toHaveAttribute("data-maximized");
   const current = await boxOf(frame(page, "cell-0"));
   const currentArea = await boxOf(stage(page));
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).canvas?.rects[windowId("cell-0")]?.w).toBeCloseTo(current.width / currentArea.width, 4);
   await drag(page, header(page, "cell-0"), 80, 50, false);
   await page.keyboard.press("Escape");
@@ -708,6 +710,7 @@ test("항상 위를 켠 창은 다른 일반 창을 눌러도 위에 머물고 �
   await expect(frame(page, "cell-1")).toHaveAttribute("data-active-cell", "");
   expect(await zIndexOf("cell-0")).toBeGreaterThan(await zIndexOf("cell-1"));
 
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).canvas?.alwaysOnTop).toEqual(["cell-0"]);
   await page.reload();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
@@ -725,11 +728,13 @@ test("항상 위를 켠 창은 다른 일반 창을 눌러도 위에 머물고 �
 
   await frame(page, "watchlist").getByRole("button", { name: "관심종목 닫기" }).click();
   await expect(frame(page, "watchlist")).toHaveCount(0);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).canvas?.alwaysOnTop).toEqual(["cell-0"]);
 
   await frame(page, "cell-0").getByRole("button", { name: "차트 1 항상 위 해제" }).click();
   await expect(frame(page, "cell-0")).not.toHaveAttribute("data-always-on-top");
   await expect(frame(page, "cell-0").getByRole("button", { name: "차트 1 항상 위" })).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).canvas?.alwaysOnTop).toBeUndefined();
 
   await clickUncoveredCell1();

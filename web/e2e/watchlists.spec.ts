@@ -56,8 +56,6 @@ test("여러 목록은 합치지 않고 그대로 지키며, 옛 list 필드는 
     ["B", "단타", ["086520"]],
     ["C", "스윙", ["005935", "005930"]],
   ]);
-  await pollSaved(() => savedWatch(scenario)).toMatchObject({ grid: { cols: 1, rows: 1, slots: ["C"] } });
-  expect(savedWatch(scenario)).not.toHaveProperty("list");
 
   await page.reload();
   await expect.poll(() => groupNames(page)).toEqual(["c1", "c2"]);
@@ -70,6 +68,9 @@ test("여러 목록은 합치지 않고 그대로 지키며, 옛 list 필드는 
   await expect(secondCell.getByRole("button", { name: /^단타/ })).toBeVisible();
   await expect(secondCell.getByRole("button", { name: /^스윙/ })).toHaveCount(0);
   await expect(secondCell.getByRole("button", { name: "+ 새 목록" })).toBeVisible();
+  await page.keyboard.press("Control+s");
+  await pollSaved(() => savedWatch(scenario)).toMatchObject({ grid: { cols: 2, rows: 1, slots: ["C"] } });
+  expect(savedWatch(scenario)).not.toHaveProperty("list");
 });
 
 test("1×1에서는 창 머리에서 목록을 고르고, 2×2에서는 각 칸 머리에서 독립적으로 고른다", async ({ scenario, page }) => {
@@ -118,6 +119,7 @@ test("다른 칸에 이미 보이는 목록을 고르면 자리 바꿈을 알리
 
   await expect(watchPicker(page, 0)).toContainText("2차전지");
   await expect(watchPicker(page, 1)).toContainText("반도체");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedWatch(scenario)).toMatchObject({ grid: { cols: 2, rows: 1, slots: ["L2", "L1"] } });
 });
 
@@ -170,6 +172,7 @@ test("비어 있는 칸에는 안 보이는 목록과 새 목록 버튼이 나�
 
   await expect(watchPicker(page, 2)).toContainText("바이오");
   await expect(emptyCell.locator('li[data-code="000660"]')).toBeVisible();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedWatch(scenario)).toMatchObject({ grid: { cols: 2, rows: 2, slots: ["L1", "L2", "L3"] } });
 });
 

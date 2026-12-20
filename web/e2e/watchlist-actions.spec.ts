@@ -210,6 +210,7 @@ test("우클릭의 맨 위로·복사와 키보드 비교·이동·끌기를 지
   await page.keyboard.press("Escape");
   await row(page, "086520").locator("[data-main]").press("Shift+Enter");
   await expect(page.getByRole("status").getByText("비교에 추가했습니다: 에코프로")).toBeVisible();
+  await page.keyboard.press("Control+s");
   await pollSaved(async () => parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings).compare).toEqual(["086520"]);
   await action(page, "086520", "맨 위로");
   await expect.poll(() => codes(page)).toEqual(["086520", "005930", "005935"]);

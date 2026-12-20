@@ -5,9 +5,17 @@ import { serverNow, useServerClock } from "../../api/serverClock";
 import { usePersistStore } from "../../stores/persist";
 import { CheckIcon } from "../../ui/icons";
 import { useDrawingSave } from "../../chart/drawings/sync";
+import { layoutMenu } from "../layouts/presentation";
 import { STATUS_BUTTON } from "./statusButton";
 
-export const retryAll = () => { retryFailedSaves(); useDrawingSave.getState().retry(); };
+export const retryAll = () => {
+  retryFailedSaves();
+  useDrawingSave.getState().retry();
+  const layoutSave = usePersistStore.getState().saves.layout;
+  if (layoutSave.kind === "failed" && layoutSave.reason === "error") {
+    void layoutMenu.save();
+  }
+};
 
 const savedClock = (at: number, origin: number | null): string => formatKstClockSeconds(at / 1000 + (serverNow(origin) - Date.now()) / 1000);
 

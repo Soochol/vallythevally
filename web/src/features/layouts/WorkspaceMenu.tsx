@@ -1,5 +1,6 @@
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { LAYOUT_PRESETS, presetById, type LayoutPresetId } from "../../layout/presets";
+import { formatKstClock } from "../../lib/time";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useLadderDensity, useUiStore } from "../../stores/ui";
@@ -13,6 +14,7 @@ import { useLayoutsStore } from "./controller";
 import { formatLayoutUpdatedAt, LayoutPreview } from "./LayoutPreview";
 import { useHoveredLayoutPreview } from "./layoutPreviewCache";
 import { acknowledgeLayoutMenuFocus, layoutMenu, type LayoutNaming, useLayoutMenuPresentation } from "./presentation";
+import { matchesLayoutSaveKey } from "./useLayoutSaveKey";
 
 const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"]';
 
@@ -26,6 +28,7 @@ export function WorkspaceMenu() {
   const nameInput = useRef<HTMLInputElement>(null);
   const { surface, focus } = useLayoutMenuPresentation();
   const layout = useLayoutStore((s) => s.layout);
+  const dirty = useLayoutStore((s) => s.dirty);
   const canvasArea = useLayoutStore((s) => s.canvasArea);
   const placementMode = useUiStore((s) => s.prefs.placementMode);
   const density = useLadderDensity();
@@ -35,9 +38,9 @@ export function WorkspaceMenu() {
 
   const offline = persistPhase.kind !== "ready";
   const busy = phase === "busy";
-  const saving = busy || persistPhase.kind === "restoring" || layoutSave.kind === "pending" || layoutSave.kind === "saving";
+  const saving = persistPhase.kind === "restoring" || layoutSave.kind === "saving";
   const saveFailed = layoutSave.kind === "failed" || persistPhase.kind === "offline";
-  const menuOpen = surface.kind === "menu" && (!busy || surface.naming !== null);
+  const menuOpen = surface.kind === "menu";
   const naming = surface.kind === "menu" ? surface.naming : null;
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
 
@@ -88,6 +91,12 @@ export function WorkspaceMenu() {
     if (event.nativeEvent.isComposing) return;
     if (naming !== null) return;
 
+    if (matchesLayoutSaveKey(event.nativeEvent)) {
+      event.preventDefault();
+      void layoutMenu.save();
+      return;
+    }
+
     if (event.key === "Tab") {
       layoutMenu.dismissMenu();
       return;
@@ -119,14 +128,32 @@ export function WorkspaceMenu() {
   };
 
   const nowSec = Math.floor(Date.now() / 1000);
-  const dotState = saving || saveFailed ? "saving" : "saved";
-  const statusText = saving ? "저장 중" : saveFailed ? "저장 실패" : "자동 저장됨";
+  const currentSummary = layouts.find((entry) => entry.id === layout.id) ?? null;
+  const savedAtMs = layoutSave.kind === "saved"
+    ? layoutSave.at
+    : currentSummary && currentSummary.updatedAt > 0
+      ? currentSummary.updatedAt * 1000
+      : null;
+  const savedClock = savedAtMs !== null ? formatKstClock(Math.floor(savedAtMs / 1000)) : null;
+
+  const dotState = saving ? "saving" : saveFailed ? "failed" : dirty ? "dirty" : "saved";
+  const statusText = saving
+    ? "저장 중…"
+    : saveFailed
+      ? "저장 실패"
+      : dirty
+        ? "변경됨"
+        : savedClock
+          ? `저장됨 · ${savedClock}`
+          : "저장됨";
 
   return (
     <div className="ws-pill">
       <button
         ref={trigger}
         data-layout-trigger=""
+        data-layout-dirty={dirty ? "true" : undefined}
+        data-layout-save-failed={saveFailed ? "true" : undefined}
         type="button"
         className="ws-pill-main"
         aria-label={`레이아웃: ${layout.name}`}
@@ -138,7 +165,19 @@ export function WorkspaceMenu() {
       >
         <DockIcon size={15} />
         <span className="ws-pill-name">{layout.name}</span>
-        {dotState === "saving" && <span className="ws-dot" data-state={dotState} aria-hidden="true" title={statusText} />}
+        {saveFailed ? (
+          <span className="ws-dirty-chip" data-state="failed">
+            <span className="ws-dot" data-state="failed" aria-hidden="true" />
+            저장 실패
+          </span>
+        ) : dirty ? (
+          <span className="ws-dirty-chip" data-state="dirty">
+            <span className="ws-dot" data-state="dirty" aria-hidden="true" />
+            변경됨
+          </span>
+        ) : saving ? (
+          <span className="ws-dot" data-state="saving" aria-hidden="true" title="저장 중…" />
+        ) : null}
         <ChevronIcon size={12} />
       </button>
       {menuOpen && (
@@ -169,45 +208,91 @@ export function WorkspaceMenu() {
               <InlineNameForm naming={naming} busy={busy} inputRef={nameInput} />
             ) : (
               <>
-                <div className="ws-cur-info">
-                  <span className="ws-cur-label">지금 레이아웃</span>
-                  <strong className="ws-cur-name">{layout.name}</strong>
+                <div className="ws-cur-top">
+                  <div className="ws-cur-info">
+                    <span className="ws-cur-label">지금 레이아웃</span>
+                    <strong className="ws-cur-name">{layout.name}</strong>
+                  </div>
+                  <div className="ws-cur-acts">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="ws-act"
+                      aria-label="이름 바꾸기"
+                      disabled={busy}
+                      onClick={() => layoutMenu.startNaming("rename")}
+                    >
+                      <PenIcon size={13} />
+                      <span>이름 바꾸기</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="ws-act"
+                      aria-label="다른 이름으로 저장"
+                      disabled={busy}
+                      onClick={() => layoutMenu.startNaming("saveAs")}
+                    >
+                      <CopyIcon size={13} />
+                      <span>다른 이름으로 저장</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="ws-act ws-act-danger"
+                      aria-label="지우기"
+                      title={layouts.length <= 1 ? "레이아웃은 하나 이상 있어야 합니다" : "이 레이아웃 지우기"}
+                      disabled={layouts.length <= 1 || busy}
+                      onClick={() => { void layoutMenu.confirmDelete(); }}
+                    >
+                      <TrashIcon size={13} />
+                      <span>지우기</span>
+                    </button>
+                  </div>
                 </div>
-                <div className="ws-cur-acts">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="ws-act"
-                    aria-label="이름 바꾸기"
-                    disabled={busy}
-                    onClick={() => layoutMenu.startNaming("rename")}
-                  >
-                    <PenIcon size={13} />
-                    <span>이름 바꾸기</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="ws-act"
-                    aria-label="새 이름으로 저장"
-                    disabled={busy}
-                    onClick={() => layoutMenu.startNaming("saveAs")}
-                  >
-                    <CopyIcon size={13} />
-                    <span>복제</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="ws-act ws-act-danger"
-                    aria-label="지우기"
-                    title={layouts.length <= 1 ? "레이아웃은 하나 이상 있어야 합니다" : "이 레이아웃 지우기"}
-                    disabled={layouts.length <= 1 || busy}
-                    onClick={() => { void layoutMenu.confirmDelete(); }}
-                  >
-                    <TrashIcon size={13} />
-                    <span>지우기</span>
-                  </button>
+                <div className="ws-savebar">
+                  <div className="ws-savebar-msg">
+                    <span className={saveFailed ? "ws-savebar-title ws-savebar-title-failed" : "ws-savebar-title"}>
+                      {saving
+                        ? "저장 중…"
+                        : saveFailed
+                          ? "저장하지 못했습니다"
+                          : dirty
+                            ? "저장하지 않은 변경이 있습니다"
+                            : "마지막 저장 판과 같습니다"}
+                    </span>
+                    {saveFailed ? (
+                      <span className="ws-savebar-sub">
+                        {layoutSave.kind === "failed" && layoutSave.reason === "too_large"
+                          ? "설정이 64KB를 넘습니다. 지표나 비교 종목을 줄이세요"
+                          : "초안은 이 브라우저에 남아 있습니다"}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="ws-savebar-acts">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="ws-act"
+                      aria-label="되돌리기"
+                      disabled={!dirty || saving || busy}
+                      onClick={() => { layoutMenu.revert(); }}
+                    >
+                      되돌리기
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="ws-act ws-act-primary"
+                      aria-label={saveFailed ? "다시 저장" : "저장"}
+                      aria-keyshortcuts="Control+S Meta+S"
+                      disabled={(!dirty && !saveFailed) || saving || busy}
+                      onClick={() => { void layoutMenu.save(); }}
+                    >
+                      <span>{saveFailed ? "다시 저장" : "저장"}</span>
+                      <Kbd className="ws-save-kbd" aria-hidden="true">Ctrl S</Kbd>
+                    </button>
+                  </div>
                 </div>
               </>
             )}
@@ -314,9 +399,9 @@ export function WorkspaceMenu() {
 
 function InlineNameForm({ naming, busy, inputRef }: { naming: LayoutNaming; busy: boolean; inputRef: React.RefObject<HTMLInputElement | null> }) {
   const id = useId();
-  const title = naming.operation === "saveAs" ? "복제 — 새 이름으로 저장" : "이름 바꾸기";
+  const title = naming.operation === "saveAs" ? "다른 이름으로 저장" : "이름 바꾸기";
   const rule = naming.operation === "saveAs"
-    ? "지금 배치를 복제합니다 · 1~20자 · Enter 저장 · Esc 취소"
+    ? "지금 화면을 새 레이아웃으로 저장합니다 · 1~20자 · Enter 저장 · Esc 취소"
     : "1~20자 · Enter 저장 · Esc 취소";
   const describedBy = naming.error ? `${id}-error ${id}-rule` : `${id}-rule`;
 

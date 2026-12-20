@@ -305,6 +305,7 @@ test("차트가 연동 끔 상태인 레이아웃에서 프로그램 체결 창�
   await expect(program).toHaveAttribute("data-symbol", CODE);
   await expect(program.getByTestId("market-symbol-name")).toHaveText(NAME);
   await expect(canvasWindow(page, "program").locator(".link-dot")).toHaveAccessibleName("연동 색: 끔");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "program")).toEqual([{ id: "program", link: null, kind: "program" }]);
 });
 
@@ -320,6 +321,7 @@ test("연동 차트를 끔으로 바꾼 뒤 프로그램 체결 창을 열고 �
   const program = page.getByTestId("program-window");
   await expect(program).toBeVisible();
   await expect(program).toHaveAttribute("data-symbol", CODE);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "program")).toEqual([{ id: "program", link: null, kind: "program" }]);
 
   await page.reload();

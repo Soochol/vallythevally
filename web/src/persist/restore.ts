@@ -10,7 +10,7 @@ import { MAX_WINDOWS, WINDOW_KINDS, type WindowKind } from "../layout/kinds";
 import { parsePlacement } from "../layout/placement";
 import type { WatchGrid } from "../layout/windows/watchGrid";
 import { alignLinks, DEFAULT_LAYOUT, type EditableLayout } from "../stores/layout";
-import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
+import { UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import {
   normalizeWatchlists,
   parseWatchlists,
@@ -22,7 +22,7 @@ import { isPublicMode } from "../api/serverMode";
 import type { SaveTarget } from "../stores/persist";
 import type { Unsaved } from "./saver";
 import { DEFAULT_CROSSHAIR_SYNC, parseUiState, withCoachState, type UiExtra, type UiPrefs } from "./uiState";
-import { unsavedValue } from "./unsaved";
+import { type LayoutDraft, layoutDraftValue, readLegacyLayoutUnsaved, unsavedValue } from "./unsaved";
 import { acceptsDraftState, restoreWindowState } from "./windowStates";
 
 export interface RestoreSources {
@@ -31,13 +31,20 @@ export interface RestoreSources {
   layout(id: string): Promise<Layout>;
   watchlists(): Promise<Watchlists>;
   unsaved(target: SaveTarget): Unsaved | null;
+  layoutDraft?(layoutId: string): LayoutDraft | null;
   publicMode?: boolean;
 }
 
 export interface Restored {
   layout: EditableLayout;
+  savedLayout: EditableLayout;
   layoutDirty: boolean;
+  layoutHasDraft: boolean;
+  discardedLayoutDraft: boolean;
+  bootstrapLayout: boolean;
   serverCharts: readonly string[];
+  baseRevision: number;
+  savedAt: number | null;
   ui: { prefs: UiPrefs; extra: UiExtra };
   uiDirty: boolean;
   watchlists: readonly Watchlist[];
@@ -87,6 +94,32 @@ function asLayout(v: Record<string, unknown>, stored: Layout): Layout | null {
   return ok ? ({ ...stored, ...v, sync: { ...stored.sync, ...sync }, windows } as Layout) : null;
 }
 
+function resolveLayoutDraft(
+  stored: Layout,
+  src: Pick<RestoreSources, "unsaved" | "layoutDraft">,
+  ignoreDraft: boolean,
+): { opened: Layout; draft: LayoutDraft | null; discardedDraft: boolean } {
+  if (ignoreDraft) return { opened: stored, draft: null, discardedDraft: false };
+  const perLayout = src.layoutDraft ? src.layoutDraft(stored.id) : null;
+  if (perLayout !== null) {
+    if (!perLayout.dirty && perLayout.baseRevision < stored.revision) {
+      return { opened: stored, draft: null, discardedDraft: true };
+    }
+    const value = layoutDraftValue(perLayout);
+    const parsed = value && asLayout(value, stored);
+    if (parsed) return { opened: parsed, draft: perLayout, discardedDraft: false };
+    return { opened: stored, draft: null, discardedDraft: true };
+  }
+  const legacy = readLegacyLayoutUnsaved(stored.id, stored.revision, src.unsaved("layout"));
+  if (legacy !== null) {
+    const value = layoutDraftValue(legacy);
+    const parsed = value && asLayout(value, stored);
+    if (parsed) return { opened: parsed, draft: legacy, discardedDraft: false };
+    return { opened: stored, draft: null, discardedDraft: true };
+  }
+  return { opened: stored, draft: null, discardedDraft: false };
+}
+
 export async function restore(src: RestoreSources): Promise<Restored> {
   const [rawUi, serverWatch] = await Promise.all([src.uiState(), src.watchlists()]);
   const serverUi = revisionOf(rawUi);
@@ -101,8 +134,8 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     : serverWatch.version;
 
   const stored = await openLayout(src, ui.prefs.lastLayoutId);
-  const localLayout = stored ? newer(src.unsaved("layout"), layoutPath(stored.id), stored.revision) : null;
-  const openedLayout = stored ? ((localLayout && asLayout(localLayout.value, stored)) || stored) : null;
+  const resolved = stored ? resolveLayoutDraft(stored, src, false) : null;
+  const openedLayout = resolved?.opened ?? null;
 
   let watchlists = normalizedWatch.lists;
   let watchlistDirty = localLists !== null || normalizedWatch.changed;
@@ -116,10 +149,23 @@ export async function restore(src: RestoreSources): Promise<Restored> {
     }
   }
 
-  const restored = stored && openedLayout
-    ? restoreOpenedLayout(stored, openedLayout, localLayout?.revision ?? 0, watchlists, migratedWindowGrids)
+  const defaultLayout: EditableLayout = {
+    ...DEFAULT_LAYOUT,
+    windows: withDefaultChartSettings(DEFAULT_LAYOUT.windows, ui.prefs.chartPeriodTemplates),
+  };
+  const restored: RestoredLayout = stored && resolved
+    ? restoreOpenedLayout(stored, resolved.opened, resolved.draft, resolved.discardedDraft, watchlists, migratedWindowGrids)
     : {
-      layout: { ...DEFAULT_LAYOUT, windows: withDefaultChartSettings(DEFAULT_LAYOUT.windows, ui.prefs.chartPeriodTemplates) }, dirty: true, serverCharts: [], revision: 0, serverRevision: 0,
+      layout: defaultLayout,
+      savedLayout: defaultLayout,
+      dirty: false,
+      hasDraft: false,
+      discardedDraft: false,
+      serverCharts: [],
+      serverRevision: 0,
+      baseRevision: 0,
+      savedAt: null,
+      revision: 0,
     };
   const { layout } = restored;
   const uiDocumentPresent = isFields(rawUi) && (serverUi > 0 || "lastLayoutId" in rawUi || "coach" in rawUi);
@@ -142,8 +188,14 @@ export async function restore(src: RestoreSources): Promise<Restored> {
   const uiChanged = lastLayoutFixed || migratedCrosshair || nextExtra !== ui.extra;
   return {
     layout,
+    savedLayout: restored.savedLayout,
     layoutDirty: restored.dirty,
+    layoutHasDraft: restored.hasDraft,
+    discardedLayoutDraft: restored.discardedDraft,
+    bootstrapLayout: stored === null,
     serverCharts: restored.serverCharts,
+    baseRevision: restored.baseRevision,
+    savedAt: restored.savedAt,
     ui: uiChanged ? { prefs: nextPrefs, extra: nextExtra } : ui,
     uiDirty: uiChanged || localUi !== null,
     watchlists,
@@ -160,9 +212,14 @@ export async function restore(src: RestoreSources): Promise<Restored> {
 
 export interface RestoredLayout {
   layout: EditableLayout;
+  savedLayout: EditableLayout;
   dirty: boolean;
+  hasDraft: boolean;
+  discardedDraft: boolean;
   serverCharts: readonly string[];
   serverRevision: number;
+  baseRevision: number;
+  savedAt: number | null;
   revision: number;
 }
 
@@ -170,34 +227,59 @@ function watchlistWindowsOf(layout: Layout): LegacyWatchWindow[] {
   return layout.windows.flatMap((w) => (w.kind === "watchlist" ? [{ id: w.id, grid: w.grid, view: w.view, list: w.list }] : []));
 }
 
-function restoreOpenedLayout(
-  stored: Layout,
-  opened: Layout,
-  localRevision: number,
+function buildEditableLayout(
+  source: Layout,
   lists: readonly Watchlist[],
   gridOverrides: ReadonlyMap<string, WatchGrid> | null,
-): RestoredLayout {
-  let migratedLegacy = false;
-  const restoredWindows = opened.windows.map((w) => {
+): EditableLayout {
+  const restoredWindows = source.windows.map((w) => {
     const gridOverride = gridOverrides?.get(w.id);
     const restored = restoreWindowState(w, { lists, ...(gridOverride !== undefined ? { gridOverride } : {}) });
-    if (restored.migratedLegacy) migratedLegacy = true;
     return restored.state;
   });
   const linkedWindows = alignLinks(restoredWindows);
   return {
-    layout: { id: opened.id, name: opened.name, sync: opened.sync, windows: linkedWindows, placement: parsePlacement(opened.placement) },
-    dirty: opened !== stored || linkedWindows !== restoredWindows || migratedLegacy,
-    serverCharts: stored.windows.filter((w) => w.kind === "chart").map((w) => w.id),
-    serverRevision: stored.revision,
-    revision: Math.max(stored.revision, opened !== stored ? localRevision : 0),
+    id: source.id,
+    name: source.name,
+    sync: source.sync,
+    windows: linkedWindows,
+    placement: parsePlacement(source.placement),
   };
 }
 
-export async function restoreLayout(stored: Layout, src: Pick<RestoreSources, "unsaved">, lists: readonly Watchlist[]): Promise<RestoredLayout> {
-  const local = newer(src.unsaved("layout"), layoutPath(stored.id), stored.revision);
-  const opened = (local && asLayout(local.value, stored)) || stored;
-  return restoreOpenedLayout(stored, opened, local?.revision ?? 0, lists, null);
+function restoreOpenedLayout(
+  stored: Layout,
+  opened: Layout,
+  draft: LayoutDraft | null,
+  discardedDraft: boolean,
+  lists: readonly Watchlist[],
+  gridOverrides: ReadonlyMap<string, WatchGrid> | null,
+): RestoredLayout {
+  const savedLayout = buildEditableLayout(stored, lists, gridOverrides);
+  const layout = opened === stored ? savedLayout : buildEditableLayout(opened, lists, gridOverrides);
+  const restoredFromDraft = draft !== null && opened !== stored;
+  return {
+    layout,
+    savedLayout,
+    dirty: restoredFromDraft && draft.dirty,
+    hasDraft: restoredFromDraft,
+    discardedDraft,
+    serverCharts: stored.windows.filter((w) => w.kind === "chart").map((w) => w.id),
+    serverRevision: stored.revision,
+    baseRevision: restoredFromDraft ? draft.baseRevision : stored.revision,
+    savedAt: stored.updatedAt > 0 ? stored.updatedAt * 1000 : null,
+    revision: Math.max(stored.revision, restoredFromDraft ? draft.updatedAt : 0),
+  };
+}
+
+export async function restoreLayout(
+  stored: Layout,
+  src: Pick<RestoreSources, "unsaved" | "layoutDraft">,
+  lists: readonly Watchlist[],
+  options?: { ignoreDraft?: boolean },
+): Promise<RestoredLayout> {
+  const resolved = resolveLayoutDraft(stored, src, options?.ignoreDraft === true);
+  return restoreOpenedLayout(stored, resolved.opened, resolved.draft, resolved.discardedDraft, lists, null);
 }
 
 async function openLayout(src: RestoreSources, id: string | null): Promise<Layout | null> {

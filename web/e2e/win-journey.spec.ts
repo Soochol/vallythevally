@@ -6,7 +6,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { toChartTime } from "../src/lib/time";
 import { parsePlacement } from "../src/layout/placement";
 import { installChartProbe } from "./chart-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, pickChartPeriod, expect, type Scenario, test, pollSaved, shellAlert, openShellAlert } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
@@ -121,6 +121,7 @@ test("하루의 창 편집을 캔버스와 이름 저장·다시 열기·새로�
   await ready(page);
   await addChart(page);
   await addChart(page);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => charts(scenario).length).toBe(3);
   const added = charts(scenario).filter((window) => window.id !== "cell-0");
   const first = added[0], second = added[1];
@@ -140,9 +141,8 @@ test("하루의 창 편집을 캔버스와 이름 저장·다시 열기·새로�
   await expect.poll(() => overlapCount(page)).toBeGreaterThan(0);
   await runCommand(page, "가지런히 놓기");
   await expect.poll(() => overlapCount(page)).toBe(0);
-  await pollSaved(() => placement(scenario).canvas).not.toBeNull();
   await layoutButton(page).click();
-  await layoutMenu(page).getByRole("menuitem", { name: "새 이름으로 저장", exact: true }).click();
+  await layoutMenu(page).getByRole("menuitem", { name: "다른 이름으로 저장", exact: true }).click();
   await layoutMenu(page).getByRole("textbox", { name: "레이아웃 이름" }).fill("복기");
   await layoutMenu(page).getByRole("button", { name: "저장", exact: true }).click();
   await expect(layoutMenu(page)).toBeHidden();
@@ -179,7 +179,8 @@ test("연동 차트와 창 범위 드로잉은 캔버스 이동·겹침과 닫�
   await page.goto("/");
   await ready(page, 2);
   await page.getByRole("complementary", { name: "관심종목" }).locator('li[data-code="035420"] [data-main]').click();
-  await pollSaved(() => charts(scenario).map((window) => window.symbol)).toEqual(["035420", "035420"]);
+  await expect(cell(page)).toHaveAttribute("aria-label", /NAVER/);
+  await expect(cell(page, 2)).toHaveAttribute("aria-label", /NAVER/);
   await expect(chartOf(cell(page, 2)).locator(".drawing-mirror")).toHaveAttribute("data-drawings", new RegExp(drawingId));
   await expect(chartOf(cell(page)).locator(".drawing-mirror")).not.toHaveAttribute("data-drawings", new RegExp(drawingId));
   await chooseLink(page, head(page, "cell-1").getByRole("button", { name: "연동 색: A" }), "C");
@@ -191,6 +192,7 @@ test("연동 차트와 창 범위 드로잉은 캔버스 이동·겹침과 닫�
   await expect(frame(page, "cell-1")).toHaveCount(0);
   await expect(head(page, "cell-0")).toBeFocused();
   await exposed(head(page, "cell-0"));
+  await page.keyboard.press("Control+s");
   await pollSaved(() => scenario.documents.drawings("035420")[0]?.scope).toEqual({ kind: "layout", layoutId: DEFAULT_LAYOUT_ID });
   await expect(chartOf(cell(page)).locator(".drawing-mirror")).toHaveAttribute("data-drawings", new RegExp(drawingId));
 });
@@ -228,8 +230,8 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마
   await page.goto("/");
   await ready(page);
   const pending = scenario.hold((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "PUT");
-  await pickChartPeriod(page, "주");
-  await pollSaved(() => scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}`).length).toBeGreaterThan(0);
+  await chooseLink(page, head(page, "cell-0").getByRole("button", { name: /^연동 색:/ }), "A");
+  await page.keyboard.press("Control+s");
   await pending.received;
   const source = head(page, "watchlist").locator(".window-title");
   const original = await boxOf(frame(page, "watchlist"));
@@ -238,19 +240,20 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마
   const draft = frame(page, "watchlist");
   const dragging = await boxOf(draft);
   pending.reply({ status: 503, body: { error: { code: "internal", message: "저장 연결 끊김" } } });
-  await expect(shellAlert(page)).toHaveText("저장 실패");
+  await expect(layoutButton(page).getByText("저장 실패")).toBeVisible();
   expect(await boxOf(draft)).toEqual(dragging);
   await page.mouse.up();
   const moved = await boxOf(frame(page, "watchlist"));
   expect(moved).not.toEqual(original);
-  await expect(shellAlert(page)).toHaveText("저장 실패");
+  await expect(layoutButton(page).getByText("저장 실패")).toBeVisible();
   await topbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^고래 체결/ }).click();
   await page.getByRole("button", { name: "고래 체결 닫기", exact: true }).click();
   await expect.poll(() => page.getByRole("button", { name: "고래 체결 닫기", exact: true }).count()).toBe(0);
-  await expect(shellAlert(page)).toHaveText("저장 실패");
+  await expect(layoutButton(page).getByText("저장 실패")).toBeVisible();
   scenario.on((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "PUT", (request) => ({ body: scenario.documents.saveLayout(request.postDataJSON()) }));
-  await (await openShellAlert(page)).getByRole("button", { name: "다시 저장" }).click();
+  await layoutButton(page).click();
+  await layoutMenu(page).getByRole("menuitem", { name: "다시 저장", exact: true }).click();
   await expect(page.getByRole("contentinfo")).toContainText("저장됨");
   expect(await boxOf(frame(page, "watchlist"))).toEqual(moved);
   expect(windows(scenario).map((window) => window.kind)).toEqual(["chart", "watchlist", "screener"]);
@@ -269,20 +272,21 @@ test("다른 탭의 더 새 저장 순서는 오래된 창 편집을 덮어쓰�
   await second.clock.install({ time: new Date("2030-01-01T00:00:00+09:00") });
   await second.goto("/");
   await ready(second);
-  await pickChartPeriod(second, "주");
-  await pollSaved(() => charts(scenario)[0]?.period).toBe("W");
-  const stale = page.waitForResponse((response) => new URL(response.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && response.request().method() === "PUT" && response.status() === 409);
-  await pickChartPeriod(page, "월");
-  expect(await (await stale).json()).toMatchObject({ error: { code: "stale_revision" } });
-  await expect(shellAlert(page)).toHaveText("저장 실패");
-  expect(charts(scenario)[0]?.period).toBe("W");
-  await expect(cell(page)).toHaveAttribute("aria-label", / 월$/);
-  await expect.poll(() => page.evaluate(() => {
-    const raw = localStorage.getItem("vv.unsaved.layout");
-    return raw ? JSON.parse(raw).body : null;
-  })).toContain('"period":"M"');
-  await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-label", / 주$/);
+  await addChart(second);
+  await ready(second, 2);
+  await second.keyboard.press("Control+s");
+  await pollSaved(() => charts(scenario).length).toBe(2);
+
+  await frame(page, "screener").getByRole("button", { name: "스크리너 닫기", exact: true }).click();
+  await expect(frame(page, "screener")).toHaveCount(0);
+  await page.keyboard.press("Control+s");
+  const conflict = page.getByRole("alertdialog");
+  await expect(conflict).toBeVisible();
+  expect(charts(scenario)).toHaveLength(2);
+  expect(windows(scenario).some((w) => w.kind === "screener")).toBe(true);
+  await conflict.getByRole("button", { name: "서버 판 열기", exact: true }).click();
+  await ready(page, 2);
+  await expect(frame(page, "screener")).toBeVisible();
   await second.close();
 });
 
@@ -294,6 +298,7 @@ test("빈 옛 placement는 기본으로 열고 첫 배치 편집을 새 모양�
   const before = scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}`);
   expect(before).toHaveLength(0);
   await head(page, "watchlist").press("ArrowLeft");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => placement(scenario).canvas).not.toBeNull();
   expect(scenario.documents.layout().placement).toMatchObject({ v: 1 });
   const saved = placement(scenario);
@@ -389,6 +394,8 @@ test("키보드만으로 창 더하기·캔버스 이동/크기·닫기·레이�
   await page.keyboard.press("Enter");
   await page.keyboard.press("Home");
   await page.keyboard.press("Enter");
+  await expect(cell(page, 2)).toBeVisible();
+  await page.keyboard.press("Control+s");
   await pollSaved(() => charts(scenario).length).toBe(2);
   const added = charts(scenario).find((window) => window.id !== "cell-0");
   if (!added) throw new Error("키보드로 더한 창이 없습니다");
@@ -407,6 +414,8 @@ test("키보드만으로 창 더하기·캔버스 이동/크기·닫기·레이�
   await expect(frame(page, added.id)).toHaveCount(0);
   await expect(page.locator(":focus")).toBeVisible();
   await expect(page.locator(":focus")).not.toHaveJSProperty("tagName", "BODY");
+  await page.keyboard.press("Control+s");
+  await pollSaved(() => charts(scenario).length).toBe(1);
   await focusInView(layoutButton(page));
   await page.keyboard.press("Enter");
   await expect(layoutMenu(page).getByRole("menuitemradio").first()).toBeFocused();
@@ -515,14 +524,11 @@ for (const closing of ["screener", "cell-1"] as const) {
     await exposed(head(page, closing));
     await focusInView(head(page, "whale").getByRole("button", { name: "고래 체결 닫기", exact: true }));
     await exposed(page.locator(":focus"));
-    await pollSaved(() => placement(scenario).canvas?.order.at(-1)).toBe("whale");
     await focusInView(head(page, closing));
     await exposed(head(page, closing));
     await focusInView(head(page, closing).getByRole("button").first());
     await exposed(page.locator(":focus"));
     await focusInView(head(page, closing));
-    await pollSaved(() => placement(scenario).canvas?.order.at(-1)).toBe(closing);
-    const before = placement(scenario);
     await page.keyboard.press("Delete");
     await expect(head(page, closing)).toHaveCount(0);
     await expect(frame(page, "cell-0")).toHaveAttribute("data-active-cell", "");
@@ -531,8 +537,9 @@ for (const closing of ["screener", "cell-1"] as const) {
     await expect(toasts(page).filter({ hasText: `${closing === "cell-1" ? "차트 2" : "스크리너"} 창을 닫았습니다` })).toHaveCount(1);
     await undoLatestToast(page);
     await expect(head(page, closing)).toBeVisible();
+    await page.keyboard.press("Control+s");
     await pollSaved(() => windows(scenario).map((window) => window.id)).toEqual(original.map((window) => window.id));
-    await pollSaved(() => placement(scenario)).toEqual(before);
+    await pollSaved(() => placement(scenario).canvas?.order.at(-1)).toBe(closing);
   });
 }
 

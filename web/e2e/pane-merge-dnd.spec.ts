@@ -72,6 +72,7 @@ test("보조지표 범례를 다른 패널 중앙에 드롭하면 합쳐지고 �
   expect(await panesWithLeftAxis(page)).toEqual([false, false, false]);
   await expect(row(page, "volume").locator("[data-indicator-axis]")).toHaveText("R");
   await expect(row(page, "rsi").locator("[data-indicator-axis]")).toHaveText("독립");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).panels.map((p) => p.id)).toEqual(["p-volume", "p-macd"]);
   await pollSaved(() => saved(scenario).indicators.map((i) => [i.id, i.panel])).toEqual([
     ["volume", "p-volume"],
@@ -104,6 +105,7 @@ test("합쳐진 패널에서 축 배지는 R과 독립만 오가며 누른 지�
   await axisBtn.click();
   await expect(axisBtn).toHaveText("R");
   await expect(volumeAxisBtn).toHaveText("독립");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).indicators.find((i) => i.id === "rsi")?.axis).toBe("right");
 
   await volumeAxisBtn.click();
@@ -112,12 +114,14 @@ test("합쳐진 패널에서 축 배지는 R과 독립만 오가며 누른 지�
 
   await volumeAxisBtn.click();
   await expect(volumeAxisBtn).toHaveText("독립");
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).indicators.find((i) => i.id === "volume")?.axis).toBe("overlay");
 
   const panes = await paneBoxes(page);
   const macdPane = panes[2]!;
   await dragRowTo(page, "rsi", macdPane.x + macdPane.width * 0.45, macdPane.top + macdPane.height - 6);
   await expect.poll(() => paneCount(page)).toBe(4);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).panels.length).toBe(3);
   await expect(row(page, "rsi").locator("[data-indicator-axis]")).toBeHidden();
 });
@@ -140,6 +144,7 @@ test("지표 설정에서 왼쪽 축을 고르면 그 패널에만 축 띠가 �
   await expect.poll(() => panesWithLeftAxis(page)).toEqual([false, true, false]);
   expect(await plotWidth(page)).toBe(widthBefore);
   expect((await row(page, "rsi").boundingBox())!.x).toBe(legendBefore);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).indicators.find((i) => i.id === "rsi")?.axis).toBe("left");
 
   await page.keyboard.press("Escape");
@@ -161,6 +166,7 @@ test("합쳐진 지표는 패널 경계선에 드롭해 분리하고 단독 패�
 
   await dragRowTo(page, "rsi", macdPane.x + macdPane.width * 0.45, macdPane.top + macdPane.height - 6);
   await expect.poll(() => paneCount(page)).toBe(4);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).panels.length).toBe(3);
   const splitOrder = saved(scenario).panels.map((p) => p.id);
   expect(splitOrder[0]).toBe("p-volume");
@@ -169,6 +175,7 @@ test("합쳐진 지표는 패널 경계선에 드롭해 분리하고 단독 패�
   const updatedPanes = await paneBoxes(page);
   const topPane = updatedPanes[1]!;
   await dragRowTo(page, "macd", topPane.x + topPane.width * 0.45, topPane.top + 6);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).panels.map((p) => p.id)).toEqual(["p-macd", "p-volume", splitOrder[2]]);
 });
 
@@ -181,11 +188,13 @@ test("거래량 범례를 가격 패널 중앙으로 끌면 가격 패널에 겹
   const pricePane = panes[0]!;
   await dragRowTo(page, "volume", pricePane.x + pricePane.width * 0.5, pricePane.top + pricePane.height * 0.4);
   await expect.poll(() => paneCount(page)).toBe(2);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).indicators.find((i) => i.id === "volume")?.panel).toBe("price");
 
   const afterPanes = await paneBoxes(page);
   const rsiPane = afterPanes[1]!;
   await dragRowTo(page, "volume", rsiPane.x + rsiPane.width * 0.5, rsiPane.top + rsiPane.height - 6);
   await expect.poll(() => paneCount(page)).toBe(3);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).panels.length).toBe(2);
 });

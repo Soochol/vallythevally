@@ -187,7 +187,7 @@ test("화면 저장: 레이아웃 저장과 차트 그리기가 같은 계정의
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   await layoutTrigger(page).click();
-  await layoutMenu(page).getByRole("menuitem", { name: "새 이름으로 저장", exact: true }).click();
+  await layoutMenu(page).getByRole("menuitem", { name: "다른 이름으로 저장", exact: true }).click();
   await layoutMenu(page).getByRole("textbox", { name: "레이아웃 이름" }).fill("운영 배치");
   await layoutMenu(page).getByRole("button", { name: "저장", exact: true }).click();
   await expect(layoutTrigger(page)).toHaveAccessibleName("레이아웃: 운영 배치");

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
-import { cell, chartPeriods, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
+import { cell, chartPeriods, expect, test, withFirstChart, pollSaved } from "./harness";
 import { openAdd } from "./indicator-ui";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
@@ -170,8 +170,8 @@ test("옛 저장값의 고정 분봉은 꺼내지 않고 버리며, 열 때 활�
   expect(scenario.documents.uiState()).not.toHaveProperty("pinnedMinutes");
   await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
-  await pollSaved(async () => firstChart(scenario.documents.layout()).period).toBe("D");
   await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
   await expect(minutes).toHaveText("10분");
   await expect(minutes).toHaveAttribute("aria-pressed", "false");
   await minutes.click();

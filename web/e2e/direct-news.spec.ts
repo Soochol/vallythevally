@@ -594,6 +594,7 @@ test("창 더하기로 연 뉴스 창은 범위만 레이아웃에 저장하고 
     const doc = scenario.publicMode.documents.body("layouts", DEFAULT_LAYOUT_ID) as { windows?: LayoutWindow[] } | undefined;
     return doc?.windows?.find((w) => w.kind === "news");
   };
+  await page.keyboard.press("Control+s");
   await pollSaved(() => {
     const saved = readSavedNews();
     return saved && saved.kind === "news" ? saved.scope : undefined;

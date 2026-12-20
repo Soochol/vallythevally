@@ -52,17 +52,20 @@ test("캔버스에서 창을 옮긴 뒤 Ctrl+Z로 되돌리고 Ctrl+Shift+Z·Ctr
   await moveWindow(page, "cell-0", 100, 50);
   await expect.poll(async () => (await boxOf(frame)).x).not.toBe(before.x);
   const movedBox = await boxOf(frame);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedCanvas(scenario)?.rects[windowId("cell-0")]?.x).not.toBe(0.04);
   const moved = savedCanvas(scenario);
 
   await page.keyboard.press("Control+z");
   await expect(notice(page, "배치를 되돌렸습니다")).toBeVisible();
   expect(await boxOf(frame)).toEqual(before);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedCanvas(scenario)).toEqual(original);
 
   await page.keyboard.press("Control+Shift+z");
   await expect(notice(page, "배치를 다시 했습니다")).toBeVisible();
   expect(await boxOf(frame)).toEqual(movedBox);
+  await page.keyboard.press("Control+s");
   await pollSaved(() => savedCanvas(scenario)).toEqual(moved);
 
   await page.keyboard.press("Control+z");

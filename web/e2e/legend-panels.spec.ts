@@ -68,8 +68,10 @@ test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로�
   await swatch.click();
   await expect(swatch).toHaveAttribute("aria-pressed", "true");
   await detail.getByRole("group", { name: "굵기", exact: true }).getByRole("button", { name: "5", exact: true }).click();
+  await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.style).toEqual({ colors: [color], width: 5 });
   await detail.getByRole("button", { name: "처음 값으로", exact: true }).click();
+  await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.spec).toEqual({ kind: "rsi", period: 14, signal: null });
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.style).toEqual({ colors: ["ind-2"], width: 1 });
   await detail.getByRole("textbox", { name: "기간", exact: true }).fill("12");
@@ -77,6 +79,7 @@ test("범례 설정은 기간·색·굵기를 즉시 그리고 처음 값으로�
   await page.keyboard.press("Escape");
   await expect(rightPanel(page)).toHaveCount(0);
   await expect(row(page, "rsi")).toContainText("12");
+  await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).indicators[2]?.spec).toEqual({ kind: "rsi", period: 12, signal: null });
   await expect(row(page, "rsi").getByRole("button", { name: /설정 열기/ })).toBeFocused();
 });
@@ -86,11 +89,13 @@ test("높이와 접기를 저장하고 새로고침해 복원하며 접힌 패�
   const before = await heights(page);
   await resize(page);
   await expect.poll(() => heights(page).then((values) => values[1]! - before[1]!)).toBeGreaterThan(35);
+  await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).panels[0]?.stretch).toBeGreaterThan(0.25);
   const resized = await heights(page);
   await collapsePanel(page, "volume");
   await expect.poll(() => heights(page).then((values) => values[1])).toBeLessThanOrEqual(31);
   await expect(row(page, "volume")).toContainText(/거래량.*\d/);
+  await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).panels[0]?.collapsed).toBe(true);
 
   await page.reload();
@@ -128,6 +133,7 @@ for (const key of ["T", "H"]) {
     await row(page, "ma").getByRole("button", { name: /숨기기/ }).click();
     await resize(page);
     await collapsePanel(page, "rsi");
+    await page.keyboard.press("Control+s");
     await pollSaved(async () => (await settings(scenario)).panels[1]?.collapsed).toBe(true);
     expect(scenario.documents.drawings("005930")).toEqual(before);
     expect(mutations).toEqual([]);
@@ -154,6 +160,7 @@ test("손잡이 화살표는 고른 드로잉을 움직이지 않고 범례에�
   await cell(page).locator('[data-panel-resize="p-volume"]').focus();
   await page.keyboard.press("ArrowUp");
   await expect.poll(() => heights(page).then((values) => values[1]! - height)).toBeGreaterThan(10);
+  await page.keyboard.press("Control+s");
   await pollSaved(async () => (await settings(scenario)).panels[0]?.stretch).toBeGreaterThan(0.25);
   expect(scenario.documents.drawings("005930")).toEqual(before);
   expect(mutations).toEqual([]);
@@ -224,11 +231,14 @@ for (const [id, label, period] of [["rsi", "아래 패널 지표", "9"], ["ma", 
       ? detail.locator('[data-ma-line="ma"] input[data-field="period"]')
       : detail.getByRole("textbox", { name: "기간", exact: true });
     await input.fill(period);
+    await input.blur();
+    await page.keyboard.press("Control+s");
     await pollSaved(async () => (await settings(scenario)).indicators.find((i) => i.id === id)?.spec).toMatchObject({ period: Number(period) });
     await row(page, id).hover();
     await row(page, id).getByRole("button", { name: /숨기기/ }).click();
     await expect(row(page, id).getByRole("button", { name: /보이기/ })).toHaveCount(1);
     await expect(rightPanel(page)).toBeVisible();
+    await page.keyboard.press("Control+s");
     await pollSaved(async () => (await settings(scenario)).indicators.find((i) => i.id === id)).toMatchObject({ visible: false, spec: { period: Number(period) } });
   });
 }
@@ -333,6 +343,7 @@ test.describe("범례 패널 회귀", () => {
     expect(shown.map((pane) => pane.stretch)).toEqual([1, 0.25, 0.25, 0.3, 0.3, 0.3, 0.3]);
     await row(page, "ma1").hover();
     await row(page, "ma1").getByRole("button", { name: /숨기기/ }).click();
+    await page.keyboard.press("Control+s");
     await pollSaved(async () => firstChart(await layoutOf(scenario)).chartSettings).toMatchObject({ panels: [{ id: "p0", stretch: 0.25 }, { id: "p1", stretch: 0.25 }, { id: "p2", stretch: 0.3 }, { id: "p3", stretch: 0.3 }, { id: "p4", stretch: 0.3 }, { id: "p5", stretch: 0.3 }] });
   });
 
@@ -369,6 +380,7 @@ test.describe("범례 패널 회귀", () => {
     await expect(rightPanel(page)).toHaveCount(0);
     await expect(row(page, "rsi0")).toContainText("RSI 9");
     await expect(row(page, "rsi1")).toContainText("RSI 25");
+    await page.keyboard.press("Control+s");
     await pollSaved(async () => firstChart(await layoutOf(scenario)).chartSettings).toMatchObject({ indicators: [{ id: "ma0", spec: { period: 5 } }, { id: "ma1", spec: { period: 20 } }, { id: "rsi0", spec: { period: 9 } }, { id: "rsi1", spec: { period: 25 } }, ...Array.from({ length: 4 }, (_, i) => ({ id: `rsi${i + 2}` }))] });
   });
 
