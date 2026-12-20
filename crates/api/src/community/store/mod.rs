@@ -13,7 +13,7 @@ pub(crate) use posts::{create_comment, create_post, delete_comment, delete_post,
 
 use super::live::LiveRecord;
 use super::model::{BroadcastKind, BroadcastSeverity, BroadcastView, FeedSort, PostCategory, PostKind};
-use super::policy::CHAT_RETENTION_MS;
+use super::policy::{CHAT_RETENTION_MS, REPORT_RETENTION_MS};
 use crate::secrets::random_string;
 use crate::store::{Store, Verdict};
 use contract::ticket::AccountId;
@@ -129,6 +129,28 @@ pub(crate) async fn purge_expired_chat(store: &Store, now_ms: i64) -> Result<(),
         .synced(move |connection| {
             Box::pin(async move {
                 purge_expired_chat_in(connection, cutoff_ms).await?;
+                Ok(Verdict::Commit(()))
+            })
+        })
+        .await
+}
+
+pub(crate) async fn purge_expired_reports(store: &Store, now_ms: i64) -> Result<(), sqlx::Error> {
+    let cutoff_ms = now_ms - REPORT_RETENTION_MS;
+    let has_expired: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM community_reports WHERE COALESCE(reviewed_at_ms, created_at_ms) <= $1)")
+        .bind(cutoff_ms)
+        .fetch_one(&store.readers)
+        .await?;
+    if !has_expired {
+        return Ok(());
+    }
+    store
+        .synced(move |connection| {
+            Box::pin(async move {
+                sqlx::query("DELETE FROM community_reports WHERE COALESCE(reviewed_at_ms, created_at_ms) <= $1")
+                    .bind(cutoff_ms)
+                    .execute(&mut *connection)
+                    .await?;
                 Ok(Verdict::Commit(()))
             })
         })

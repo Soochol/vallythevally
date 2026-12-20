@@ -7,7 +7,6 @@ use common::{Harness, START_SECS, TICKET_SEED};
 use contract::session::LoginProvider;
 use contract::ticket::{AccountId, TicketSigner};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
-use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,22 +14,8 @@ async fn outside(path: &std::path::Path) -> SqlitePool {
     SqlitePool::connect_with(SqliteConnectOptions::new().filename(path).foreign_keys(true)).await.unwrap()
 }
 
-async fn without_auto_advance<T>(fut: impl Future<Output = T>) -> T {
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let (running, started) = tokio::sync::oneshot::channel();
-    let holder = tokio::task::spawn_blocking(move || {
-        let _ = running.send(());
-        let _ = held.recv();
-    });
-    started.await.unwrap();
-    let out = fut.await;
-    drop(release);
-    holder.await.unwrap();
-    out
-}
-
 async fn expired_counts(pool: &SqlitePool, now: i64) -> (i64, i64) {
-    without_auto_advance(async {
+    common::without_auto_advance(async {
         let pending: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pending_logins WHERE expires_at <= $1").bind(now).fetch_one(pool).await.unwrap();
         let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions WHERE created_at <= $1").bind(now - SESSION_ABSOLUTE_SECONDS).fetch_one(pool).await.unwrap();
         (pending, sessions)
@@ -127,7 +112,7 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
     wait_for_purged(&pool, START_SECS).await;
 
     let now_before_tick = clock.now_secs();
-    without_auto_advance(async {
+    common::without_auto_advance(async {
         store
             .insert_pending_login(
                 NewPendingLogin {
@@ -160,7 +145,7 @@ async fn purger_sweeps_on_start_every_sixty_seconds_and_stops_on_shutdown() {
     tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(10))).await.unwrap();
 
     let after_stop = clock.now_secs();
-    without_auto_advance(async {
+    common::without_auto_advance(async {
         store
             .insert_pending_login(
                 NewPendingLogin {
@@ -226,7 +211,7 @@ async fn purger_keeps_running_after_a_failed_purge() {
     tokio::task::spawn_blocking(|| std::thread::sleep(Duration::from_millis(20))).await.unwrap();
     assert_eq!(expired_counts(&pool, START_SECS).await.0, 1);
 
-    without_auto_advance(sqlx::query("DROP TRIGGER fail_purge").execute(&pool)).await.unwrap();
+    common::without_auto_advance(sqlx::query("DROP TRIGGER fail_purge").execute(&pool)).await.unwrap();
     tokio::time::advance(Duration::from_secs(60)).await;
     wait_for_purged(&pool, START_SECS).await;
 }

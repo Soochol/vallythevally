@@ -23,6 +23,7 @@ pub const CHAT_SELF_DELETE_WINDOW_MS: i64 = 120_000;
 
 pub const REPORT_REASON_MAX_CHARS: usize = 300;
 pub const REPORT_AUTO_FOLD_THRESHOLD: i64 = 3;
+pub const REPORT_RETENTION_MS: i64 = 365 * 86_400_000;
 
 pub const BROADCAST_TITLE_MAX_CHARS: usize = 100;
 pub const BROADCAST_BODY_MAX_CHARS: usize = 5_000;
