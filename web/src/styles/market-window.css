@@ -288,14 +288,15 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 @container pg (width < 480px) {
   .pg-totals { display:none; }
 }
-@container pg (width < 240px) {
-  .pg .mw-spark { width:calc(var(--s6) + var(--s1)); }
+@container pg (width < 280px) {
+  .pg-date-suffix, .pg-summary:has(.pg-date) .win-figure-label { display:none; }
+  .win-summary.pg-summary[data-buttons]:has(.pg-date) { padding-left:max(var(--s0), calc(var(--win-pad-x) - var(--s1))); }
+  .win-summary.pg-summary[data-buttons]:has(.pg-date) > .win-figure { padding-inline:var(--s1); }
 }
 @container pg (width < 240px) {
-  .pg-tr { grid-template-columns:max(var(--pg-time), 60px) minmax(0, 1fr); }
-  .pg-price { display:none; }
-  .pg-date-suffix, .pg-gap-detail { display:none; }
-  .pg-tr { gap:var(--s1); }
+  .pg .mw-spark { width:calc(var(--s6) + var(--s1)); }
+  .pg-tr { grid-template-columns:max(var(--pg-time), 60px) minmax(0, 1fr); gap:var(--s1); }
+  .pg-price, .pg-gap-detail { display:none; }
   .pg-change em { padding-left:0; }
 }
 

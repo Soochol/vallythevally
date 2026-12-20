@@ -86,6 +86,7 @@ const Summary = memo(function Summary({ windowId, code, latest, trend, fallbackD
           label="순매수"
           tone={valueTone}
           data-testid="program-net-toggle"
+          aria-label={`순매수 ${showAmount ? amountText : `${netText}주`}`}
           aria-pressed={showAmount}
           title={showAmount ? "눌러서 수량 보기" : "눌러서 금액 보기"}
           onClick={() => setProgramNetUnit(windowId, showAmount ? "qty" : "amount")}
