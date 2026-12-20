@@ -1,14 +1,16 @@
 import { createRef, lazy, type RefObject, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import { type PhoneShellTab, useSelectionStore } from "../../stores/selection";
+import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
+import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { isContentPage, type PageId } from "../page-rail/pages";
 import { PageStage } from "../page-rail/PageStage";
 import { PhoneSaveBand } from "../status/SaveStatus";
-import { WindowVisibleProvider } from "../workspace/windowVisibility";
 import { registerPhoneSurface } from "../surface/surfacePort";
-import { PhoneBottomNav } from "./PhoneBottomNav";
+import { WindowVisibleProvider } from "../workspace/windowVisibility";
+import { activePhoneMenuId, type PhoneMenuTarget } from "./menuModel";
+import { PhoneMenuSheet } from "./PhoneMenuSheet";
 import { PhoneShellHeader } from "./PhoneShellHeader";
 import { usePhoneShellStore } from "./phoneState";
 import {
@@ -17,7 +19,13 @@ import {
   type PhoneScreenRegistry,
   type PhoneStockContext,
 } from "./registry";
-import { buildPhoneUrl, parsePhoneRoute, PHONE_TAB_META, PHONE_TABS, type PhoneScreenName, tabForContentPage } from "./routes";
+import {
+  buildPhoneUrl,
+  parsePhoneRoute,
+  PHONE_PRIMARY_SCREENS,
+  type PhonePrimaryScreen,
+  type PhoneScreenName,
+} from "./routes";
 import { PhoneLiveProvider, usePhoneVisibility } from "./usePhoneVisibility";
 
 const LazyPhoneScreener = lazy(() =>
@@ -25,19 +33,12 @@ const LazyPhoneScreener = lazy(() =>
 );
 
 function MissingScreenFallback({
-  title,
   scrollRef,
-  onOpenSearch,
-  onBack,
 }: {
-  readonly title: string;
   readonly scrollRef: RefObject<HTMLDivElement | null>;
-  readonly onOpenSearch: () => void;
-  readonly onBack?: () => void;
 }) {
   return (
     <div className="phone-shell-screen">
-      <PhoneShellHeader title={title} onOpenSearch={onOpenSearch} onBack={onBack} />
       <div ref={scrollRef} className="phone-shell-scroll">
         <EmptyState kind="none" title="준비 중입니다" />
       </div>
@@ -50,6 +51,11 @@ function readHistoryStockContext(state: unknown): PhoneStockContext | null {
   const candidate = (state as { readonly phoneStockContext?: unknown }).phoneStockContext;
   if (typeof candidate !== "object" || candidate === null) return null;
   return candidate as PhoneStockContext;
+}
+
+function readHistoryChartFromStock(state: unknown): boolean {
+  if (typeof state !== "object" || state === null || !("phoneChartFromStock" in state)) return false;
+  return (state as { readonly phoneChartFromStock?: unknown }).phoneChartFromStock === true;
 }
 
 export interface PhoneShellProps {
@@ -65,23 +71,27 @@ export function PhoneShell({
   const navigate = useNavigate();
   const { visible, resumeCount } = usePhoneVisibility();
   const phoneSymbol = usePhoneShellStore((state) => state.symbol);
-  const lastTab = usePhoneShellStore((state) => state.lastTab);
+  const lastScreen = usePhoneShellStore((state) => state.lastScreen);
   const screenerOpen = usePhoneShellStore((state) => state.screenerOpen);
   const setScreenerOpen = usePhoneShellStore((state) => state.setScreenerOpen);
 
   const hasHomeScreen = registry.has("home");
-  const hasStockScreen = registry.has("stock");
   const onWorkspace = page === "workspace";
+  const isLandscapeViewport = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const route = useMemo(
     () => parsePhoneRoute(location.search, { hasHomeScreen }),
     [location.search, hasHomeScreen],
   );
 
-  const [visitedTabs, setVisitedTabs] = useState<readonly PhoneShellTab[]>(() =>
-    onWorkspace && route.kind === "tab" ? [route.tab] : [],
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [forcePortrait, setForcePortrait] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  const [visitedScreens, setVisitedScreens] = useState<readonly PhonePrimaryScreen[]>(() =>
+    onWorkspace && route.kind === "screen" ? [route.screen] : [],
   );
 
-  const tabScrollRefs = useRef<Record<PhoneShellTab, RefObject<HTMLDivElement | null>>>({
+  const screenScrollRefs = useRef<Record<PhonePrimaryScreen, RefObject<HTMLDivElement | null>>>({
     home: createRef<HTMLDivElement | null>(),
     watch: createRef<HTMLDivElement | null>(),
     explore: createRef<HTMLDivElement | null>(),
@@ -91,26 +101,36 @@ export function PhoneShell({
   const flowScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!onWorkspace || route.kind !== "tab") return;
-    usePhoneShellStore.getState().setLastTab(route.tab);
-    setVisitedTabs((prev) => (prev.includes(route.tab) ? prev : [...prev, route.tab]));
+    if (!isLandscapeViewport) setForcePortrait(false);
+  }, [isLandscapeViewport]);
+
+  useEffect(() => {
+    if (!onWorkspace || route.kind !== "screen") return;
+    usePhoneShellStore.getState().setLastScreen(route.screen);
+    setVisitedScreens((prev) => (prev.includes(route.screen) ? prev : [...prev, route.screen]));
   }, [onWorkspace, route]);
 
-  const routeStockContext = onWorkspace && route.kind === "stock" ? readHistoryStockContext(location.state) : null;
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname, location.search]);
+
+  const stockOrChartRoute =
+    onWorkspace && (route.kind === "stock" || route.kind === "chart") ? route : null;
+  const routeStockContext = stockOrChartRoute !== null ? readHistoryStockContext(location.state) : null;
 
   useEffect(() => {
     usePhoneShellStore.getState().setStockContext(routeStockContext);
   }, [routeStockContext]);
 
   useEffect(() => {
-    if (onWorkspace && route.kind === "stock" && route.symbol) {
-      usePhoneShellStore.getState().setSymbol(route.symbol);
-      useUiStore.getState().pushRecent(route.symbol);
+    if (stockOrChartRoute !== null && stockOrChartRoute.symbol) {
+      usePhoneShellStore.getState().setSymbol(stockOrChartRoute.symbol);
+      useUiStore.getState().pushRecent(stockOrChartRoute.symbol);
     }
-  }, [onWorkspace, route]);
+  }, [stockOrChartRoute]);
 
   useEffect(() => {
-    if (!onWorkspace || route.kind !== "tab" || route.tab !== "explore") {
+    if (!onWorkspace || route.kind !== "screen" || route.screen !== "explore") {
       setScreenerOpen(false);
     }
   }, [onWorkspace, route, setScreenerOpen]);
@@ -119,33 +139,14 @@ export function PhoneShell({
     useSelectionStore.getState().openSearch(onWorkspace ? "open" : "page");
   }, [onWorkspace]);
 
-  const openTab = useCallback(
-    (tab: PhoneShellTab) => {
-      const selection = useSelectionStore.getState();
-      selection.closeDialog();
+  const openScreen = useCallback(
+    (screen: PhonePrimaryScreen) => {
+      useSelectionStore.getState().closeDialog();
       setScreenerOpen(false);
-      navigate(buildPhoneUrl({ kind: "tab", tab, section: null }));
+      setMenuOpen(false);
+      navigate(buildPhoneUrl({ kind: "screen", screen, section: null }));
     },
-    [navigate],
-  );
-
-  const retapTab = useCallback(
-    (tab: PhoneShellTab) => {
-      if (!onWorkspace) {
-        openTab(tab);
-        return;
-      }
-      if (tab === "explore") {
-        if (screenerOpen) {
-          setScreenerOpen(false);
-          return;
-        }
-        openSearch();
-        return;
-      }
-      tabScrollRefs.current[tab].current?.scrollTo({ top: 0, behavior: "smooth" });
-    },
-    [onWorkspace, screenerOpen, openSearch, openTab],
+    [navigate, setScreenerOpen],
   );
 
   const openStock = useCallback(
@@ -153,6 +154,7 @@ export function PhoneShell({
       const nextContext = options?.context ?? null;
       useSelectionStore.getState().closeDialog();
       setScreenerOpen(false);
+      setMenuOpen(false);
       usePhoneShellStore.getState().setSymbol(symbol);
       usePhoneShellStore.getState().setStockContext(nextContext);
       useUiStore.getState().pushRecent(symbol);
@@ -160,30 +162,70 @@ export function PhoneShell({
         state: { phoneStockContext: nextContext },
       });
     },
-    [navigate],
+    [navigate, setScreenerOpen],
   );
+
+  const openChart = useCallback(
+    (symbol: string) => {
+      useSelectionStore.getState().closeDialog();
+      setScreenerOpen(false);
+      setMenuOpen(false);
+      usePhoneShellStore.getState().setSymbol(symbol);
+      useUiStore.getState().pushRecent(symbol);
+      const fromStock = onWorkspace && route.kind === "stock";
+      const section = fromStock ? route.section : null;
+      const list = fromStock ? (route.list ?? null) : null;
+      const prevState =
+        typeof location.state === "object" && location.state !== null
+          ? (location.state as Record<string, unknown>)
+          : {};
+      navigate(buildPhoneUrl({ kind: "chart", symbol, section, list }), {
+        state: { ...prevState, phoneChartFromStock: fromStock },
+      });
+    },
+    [navigate, onWorkspace, route, location.state, setScreenerOpen],
+  );
+
+  const closeChart = useCallback(() => {
+    const sym = (stockOrChartRoute !== null && stockOrChartRoute.symbol) || phoneSymbol;
+    if (readHistoryChartFromStock(location.state)) {
+      navigate(-1);
+      return;
+    }
+    const section = onWorkspace && route.kind === "chart" ? route.section : null;
+    const list = onWorkspace && route.kind === "chart" ? (route.list ?? null) : null;
+    navigate(buildPhoneUrl({ kind: "stock", symbol: sym, section, list }), {
+      state: location.state,
+    });
+  }, [navigate, stockOrChartRoute, phoneSymbol, location.state, onWorkspace, route]);
 
   const openFlow = useCallback(
     (section?: string) => {
       useSelectionStore.getState().closeDialog();
       setScreenerOpen(false);
+      setMenuOpen(false);
       navigate(buildPhoneUrl({ kind: "flow", section: section ?? null }));
     },
-    [navigate],
+    [navigate, setScreenerOpen],
   );
 
   const setSection = useCallback(
     (section: string) => {
       if (!onWorkspace) return;
-      if (route.kind === "stock") {
+      if (route.kind === "stock" || route.kind === "chart") {
         navigate(
-          buildPhoneUrl({ kind: "stock", symbol: route.symbol ?? phoneSymbol, section, list: route.list ?? null }),
+          buildPhoneUrl({
+            kind: route.kind,
+            symbol: route.symbol ?? phoneSymbol,
+            section,
+            list: route.list ?? null,
+          }),
           { replace: true, state: location.state },
         );
       } else if (route.kind === "flow") {
         navigate(buildPhoneUrl({ kind: "flow", section }), { replace: true });
       } else {
-        navigate(buildPhoneUrl({ kind: "tab", tab: route.tab, section }), { replace: true });
+        navigate(buildPhoneUrl({ kind: "screen", screen: route.screen, section }), { replace: true });
       }
     },
     [onWorkspace, route, phoneSymbol, navigate, location.state],
@@ -195,42 +237,99 @@ export function PhoneShell({
       navigate(-1);
       return;
     }
-    openTab(lastTab);
-  }, [navigate, openTab, lastTab]);
+    openScreen(lastScreen);
+  }, [navigate, openScreen, lastScreen]);
 
   const openScreener = useCallback(() => {
-    const selection = useSelectionStore.getState();
-    selection.closeDialog();
+    useSelectionStore.getState().closeDialog();
+    setMenuOpen(false);
     setScreenerOpen(true);
-    if (!onWorkspace || route.kind !== "tab" || route.tab !== "explore") {
-      navigate(buildPhoneUrl({ kind: "tab", tab: "explore", section: null }));
+    if (!onWorkspace || route.kind !== "screen" || route.screen !== "explore") {
+      navigate(buildPhoneUrl({ kind: "screen", screen: "explore", section: null }));
     }
-  }, [onWorkspace, route, navigate]);
+  }, [onWorkspace, route, navigate, setScreenerOpen]);
+
+  const openMenu = useCallback(() => {
+    setMenuOpen(true);
+  }, []);
+
+  const closeMenu = useCallback((restoreFocus: boolean) => {
+    setMenuOpen(false);
+    if (restoreFocus) {
+      requestAnimationFrame(() => menuButtonRef.current?.focus());
+    }
+  }, []);
+
+  const handleSelectMenuTarget = useCallback(
+    (target: PhoneMenuTarget) => {
+      switch (target.kind) {
+        case "chart":
+          openChart(phoneSymbol);
+          return;
+        case "screen":
+          openScreen(target.screen);
+          return;
+        case "page":
+          useSelectionStore.getState().closeDialog();
+          setScreenerOpen(false);
+          navigate(target.path);
+          return;
+        case "screener":
+          openScreener();
+          return;
+        case "flow":
+          openFlow();
+          return;
+      }
+    },
+    [openChart, phoneSymbol, openScreen, setScreenerOpen, navigate, openScreener, openFlow],
+  );
 
   useEffect(
     () =>
       registerPhoneSurface({
-        openStock: (target) =>
+        openStock: (target) => {
+          if (onWorkspace && route.kind === "chart") {
+            const nextContext = target.name ? { previewName: target.name } : null;
+            useSelectionStore.getState().closeDialog();
+            setScreenerOpen(false);
+            usePhoneShellStore.getState().setSymbol(target.code);
+            usePhoneShellStore.getState().setStockContext(nextContext);
+            useUiStore.getState().pushRecent(target.code);
+            navigate(
+              buildPhoneUrl({
+                kind: "chart",
+                symbol: target.code,
+                section: route.section,
+                list: route.list ?? null,
+              }),
+              {
+                state: {
+                  phoneStockContext: nextContext,
+                  phoneChartFromStock: readHistoryChartFromStock(location.state),
+                },
+              },
+            );
+            return;
+          }
           openStock(target.code, {
             context: target.name ? { previewName: target.name } : undefined,
-          }),
+          });
+        },
         openScreener,
       }),
-    [openStock, openScreener],
+    [openStock, openScreener, onWorkspace, route, navigate, location.state, setScreenerOpen],
   );
 
-  const activeNavTab: PhoneShellTab | null = !onWorkspace
-    ? page === "home"
-      ? null
-      : tabForContentPage(page)
-    : route.kind === "tab"
-      ? route.tab
-      : route.kind === "flow"
-        ? "explore"
-        : null;
-
-  const showBottomNav = page !== "home" && !(onWorkspace && route.kind === "stock" && hasStockScreen);
+  const stockOrChartActive = stockOrChartRoute !== null;
+  const isFullChart = onWorkspace && route.kind === "chart";
+  const isStockLandscape = stockOrChartActive && isLandscapeViewport && !forcePortrait;
+  const showSiteHeader = page !== "home" && !isFullChart && !isStockLandscape;
   const shownPage = isContentPage(page) ? page : null;
+  const activeMenuId = useMemo(
+    () => activePhoneMenuId({ page, route, screenerOpen }),
+    [page, route, screenerOpen],
+  );
 
   const makeScreenProps = (
     name: PhoneScreenName,
@@ -241,39 +340,41 @@ export function PhoneShell({
     active,
     liveActive: active && visible,
     scrollRef,
-    symbol: name === "stock" ? (route.kind === "stock" && route.symbol ? route.symbol : phoneSymbol) : phoneSymbol,
+    symbol: name === "stock" && stockOrChartRoute?.symbol ? stockOrChartRoute.symbol : phoneSymbol,
     section,
     stockContext: name === "stock" ? routeStockContext : null,
+    mode: name === "stock" ? (isFullChart ? "chart" : "page") : undefined,
+    forcePortrait: name === "stock" ? forcePortrait : undefined,
+    onSetForcePortrait: name === "stock" ? setForcePortrait : undefined,
     onOpenStock: openStock,
-    onOpenTab: openTab,
+    onOpenChart: openChart,
+    onCloseChart: closeChart,
+    onOpenScreen: openScreen,
     onOpenFlow: openFlow,
+    onOpenMenu: openMenu,
     onSetSection: setSection,
     onBack: goBack,
     onOpenSearch: openSearch,
   });
 
-  const renderTabContent = (tab: PhoneShellTab, active: boolean) => {
+  const renderPrimaryScreen = (screen: PhonePrimaryScreen, active: boolean) => {
     const liveActive = active && visible;
-    const Discovered = registry.get(tab);
-    const scrollRef = tabScrollRefs.current[tab];
-    const section = route.kind === "tab" && route.tab === tab ? route.section : null;
+    const Discovered = registry.get(screen);
+    const scrollRef = screenScrollRefs.current[screen];
+    const section = route.kind === "screen" && route.screen === screen ? route.section : null;
 
     const content = Discovered ? (
       <Suspense fallback={<Skeleton shape="card" rows={4} />}>
-        <Discovered {...makeScreenProps(tab, active, scrollRef, section)} />
+        <Discovered {...makeScreenProps(screen, active, scrollRef, section)} />
       </Suspense>
     ) : (
-      <MissingScreenFallback
-        title={PHONE_TAB_META[tab].title}
-        scrollRef={scrollRef}
-        onOpenSearch={openSearch}
-      />
+      <MissingScreenFallback scrollRef={scrollRef} />
     );
 
     return (
       <div
-        key={tab}
-        data-phone-pane={tab}
+        key={screen}
+        data-phone-pane={screen}
         data-phone-live={liveActive ? "true" : "false"}
         hidden={!active}
         inert={!active}
@@ -286,35 +387,46 @@ export function PhoneShell({
     );
   };
 
-  const stockActive = onWorkspace && route.kind === "stock";
   const flowActive = onWorkspace && route.kind === "flow";
   const DiscoveredStock = registry.get("stock");
   const DiscoveredFlow = registry.get("flow");
 
   return (
     <div className="phone-shell" data-phone-visible={visible ? "true" : "false"}>
+      {showSiteHeader && (
+        <PhoneShellHeader
+          menuOpen={menuOpen}
+          menuButtonRef={menuButtonRef}
+          onOpenMenu={openMenu}
+          onOpenHome={() => openScreen("home")}
+          onOpenSearch={openSearch}
+          onOpenMe={() => openScreen("me")}
+        />
+      )}
+
       <div className="phone-shell-body">
-        {PHONE_TABS.filter((tab) => visitedTabs.includes(tab)).map((tab) =>
-          renderTabContent(tab, onWorkspace && route.kind === "tab" && route.tab === tab && !screenerOpen),
+        {PHONE_PRIMARY_SCREENS.filter((screen) => visitedScreens.includes(screen)).map((screen) =>
+          renderPrimaryScreen(
+            screen,
+            onWorkspace && route.kind === "screen" && route.screen === screen && !screenerOpen,
+          ),
         )}
 
-        {stockActive && (
+        {stockOrChartActive && (
           <div
-            data-phone-pane="stock"
+            key="stock"
+            data-phone-pane={isFullChart ? "chart" : "stock"}
             data-phone-live={visible ? "true" : "false"}
             className="phone-shell-pane"
           >
             <PhoneLiveProvider active visible={visible} resumeCount={resumeCount}>
               <Suspense fallback={<Skeleton shape="chart" rows={1} />}>
                 {DiscoveredStock ? (
-                  <DiscoveredStock {...makeScreenProps("stock", true, stockScrollRef, route.section)} />
-                ) : (
-                  <MissingScreenFallback
-                    title="종목"
-                    scrollRef={stockScrollRef}
-                    onOpenSearch={openSearch}
-                    onBack={goBack}
+                  <DiscoveredStock
+                    {...makeScreenProps("stock", true, stockScrollRef, stockOrChartRoute.section)}
                   />
+                ) : (
+                  <MissingScreenFallback scrollRef={stockScrollRef} />
                 )}
               </Suspense>
             </PhoneLiveProvider>
@@ -332,12 +444,7 @@ export function PhoneShell({
                 {DiscoveredFlow ? (
                   <DiscoveredFlow {...makeScreenProps("flow", true, flowScrollRef, route.section)} />
                 ) : (
-                  <MissingScreenFallback
-                    title="수급"
-                    scrollRef={flowScrollRef}
-                    onOpenSearch={openSearch}
-                    onBack={goBack}
-                  />
+                  <MissingScreenFallback scrollRef={flowScrollRef} />
                 )}
               </Suspense>
             </PhoneLiveProvider>
@@ -351,13 +458,14 @@ export function PhoneShell({
         )}
       </div>
 
-      {showBottomNav && (
-        <PhoneBottomNav
-          activeTab={activeNavTab}
-          onSelect={openTab}
-          onRetap={retapTab}
-        />
-      )}
+      <PhoneMenuSheet
+        open={menuOpen}
+        activeId={activeMenuId}
+        onSelect={handleSelectMenuTarget}
+        onOpenHome={() => openScreen("home")}
+        onOpenMe={() => openScreen("me")}
+        onClose={closeMenu}
+      />
 
       {screenerOpen && (
         <Suspense fallback={null}>

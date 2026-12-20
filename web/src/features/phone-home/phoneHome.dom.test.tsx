@@ -110,8 +110,11 @@ function makeProps(overrides: Partial<PhoneScreenProps> = {}): PhoneScreenProps 
     section: null,
     stockContext: null,
     onOpenStock: vi.fn(),
-    onOpenTab: vi.fn(),
+    onOpenChart: vi.fn(),
+    onCloseChart: vi.fn(),
+    onOpenScreen: vi.fn(),
     onOpenFlow: vi.fn(),
+    onOpenMenu: vi.fn(),
     onSetSection: vi.fn(),
     onBack: vi.fn(),
     onOpenSearch: vi.fn(),
@@ -260,7 +263,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "전체" }));
-    expect(props.onOpenTab).toHaveBeenCalledWith("watch");
+    expect(props.onOpenScreen).toHaveBeenCalledWith("watch");
 
     fireEvent.click(screen.getByRole("button", { name: "히트맵" }));
     expect(screen.getByTestId("heatmap-route")).toBeTruthy();
@@ -275,7 +278,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
     expect(screen.getByText("관심종목이 비어 있습니다")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "관심 탭 열기" }));
-    expect(props.onOpenTab).toHaveBeenCalledWith("watch");
+    expect(props.onOpenScreen).toHaveBeenCalledWith("watch");
   });
 
   it("stops market-overview polling when liveActive becomes false even while active stays true", () => {

@@ -1,8 +1,12 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useCallback } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useCallback, useEffect } from "react";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useServerModeStore } from "../../api/serverMode";
+import { applyTheme } from "../../persist/theme";
+import { useSessionCapabilitiesStore } from "../../session/session";
+import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import {
@@ -10,7 +14,6 @@ import {
   PHONE_VISIBILITY_GRACE_MS,
   type PhoneScreenProps,
   PhoneShell,
-  PhoneShellHeader,
   usePhoneLive,
   usePhoneShellStore,
   usePhoneSubscription,
@@ -30,8 +33,12 @@ beforeEach(() => {
   originalVisibilityState = Object.getOwnPropertyDescriptor(document, "visibilityState");
   installDomShims();
   setDocumentVisibility("visible");
+  applyTheme({ mode: "dark" });
+  useServerModeStore.setState({ kind: "local", marketClosedToday: null });
+  useAccountStore.setState({ status: null, pushes: 0, loginFailure: null });
+  useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
   useSelectionStore.setState({ dialog: null });
-  usePhoneShellStore.setState({ symbol: "005930", lastTab: "home" });
+  usePhoneShellStore.setState({ symbol: "005930", lastScreen: "home", screenerOpen: false });
 });
 
 resetDomAfterEach();
@@ -45,12 +52,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("PhoneShell DOM 동작과 구독 수 상한", () => {
-  it("탭 전환 시 숨긴 화면은 DOM에 남기되 구독 수를 0으로 끊고, 파일 없는 탭은 준비 중입니다를 보인다", async () => {
+describe("PhoneShell 사이트 헤더 · 메뉴 시트 · 구독 수 상한", () => {
+  it("하단 탭 줄 없이 사이트 헤더와 메뉴로 화면을 전환하고 숨긴 화면의 구독을 0으로 끊는다", async () => {
     const activeSubs = { home: 0, watch: 0 };
     const subEvents: string[] = [];
 
-    const HomeScreen = ({ scrollRef, onOpenSearch }: PhoneScreenProps) => {
+    const HomeScreen = ({ scrollRef }: PhoneScreenProps) => {
       const subscribe = useCallback(() => {
         activeSubs.home += 1;
         subEvents.push("sub:home");
@@ -62,13 +69,12 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
       usePhoneSubscription(true, subscribe);
       return (
         <div className="phone-shell-screen">
-          <PhoneShellHeader title="홈" onOpenSearch={onOpenSearch} />
           <div ref={scrollRef} data-testid="home-scroll">홈 본문</div>
         </div>
       );
     };
 
-    const WatchScreen = ({ scrollRef, onOpenSearch }: PhoneScreenProps) => {
+    const WatchScreen = ({ scrollRef }: PhoneScreenProps) => {
       const subscribe = useCallback(() => {
         activeSubs.watch += 1;
         subEvents.push("sub:watch");
@@ -80,7 +86,6 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
       usePhoneSubscription(true, subscribe);
       return (
         <div className="phone-shell-screen">
-          <PhoneShellHeader title="관심" onOpenSearch={onOpenSearch} />
           <div ref={scrollRef}>관심 본문</div>
         </div>
       );
@@ -98,28 +103,169 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
     );
 
     await waitFor(() => expect(screen.getByText("홈 본문")).toBeTruthy());
+    expect(screen.queryByRole("navigation", { name: "휴대폰 탭" })).toBeNull();
+    expect(screen.getByTestId("phone-site-header")).toBeTruthy();
     expect(activeSubs).toEqual({ home: 1, watch: 0 });
 
-    const nav = screen.getByRole("navigation", { name: "휴대폰 탭" });
-    expect(nav.querySelectorAll("button")).toHaveLength(4);
+    fireEvent.click(screen.getByTestId("phone-menu-button"));
+    const sheet = screen.getByTestId("phone-menu-sheet");
+    expect(sheet.getAttribute("role")).toBe("dialog");
+    expect(within(sheet).getByRole("button", { name: "차트" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "관심종목" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "시장 종합" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "히트맵" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "ETF" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "스크리너" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "수급" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "매매 복기" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "백테스트" })).toBeTruthy();
+    expect(within(sheet).queryByRole("button", { name: "운영" })).toBeNull();
 
-    fireEvent.click(nav.querySelector("[data-phone-tab='watch']")!);
+    fireEvent.click(within(sheet).getByRole("button", { name: "관심종목" }));
     await waitFor(() => expect(screen.getByText("관심 본문")).toBeTruthy());
     expect(activeSubs).toEqual({ home: 0, watch: 1 });
     expect(container.querySelector("[data-phone-pane='home']")?.hasAttribute("hidden")).toBe(true);
 
-    fireEvent.click(nav.querySelector("[data-phone-tab='me']")!);
+    fireEvent.click(screen.getByTestId("phone-menu-button"));
+    const reopened = screen.getByTestId("phone-menu-sheet");
+    const activeWatchRow = within(reopened).getByRole("button", { name: "관심종목" });
+    expect(activeWatchRow.getAttribute("aria-current")).toBe("page");
+    expect(activeWatchRow.getAttribute("data-current")).toBe("true");
+
+    fireEvent.click(within(reopened).getByRole("button", { name: "계정 · 설정" }));
     await waitFor(() => expect(screen.getByText("준비 중입니다")).toBeTruthy());
     expect(activeSubs).toEqual({ home: 0, watch: 0 });
 
-    expect(subEvents).toEqual(["sub:home", "unsub:home", "sub:watch", "unsub:watch"]);
+    fireEvent.click(screen.getByTestId("phone-brand-home"));
+    await waitFor(() => expect(activeSubs).toEqual({ home: 1, watch: 0 }));
+
+    expect(subEvents).toEqual(["sub:home", "unsub:home", "sub:watch", "unsub:watch", "sub:home"]);
+  });
+
+  it("공개 모드에서 운영자에게만 운영 메뉴를 보이고 다크 테마 스위치가 테마를 전환한다", async () => {
+    const HomeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>홈</div>;
+    const registry = createScreenRegistry({
+      "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
+    });
+
+    useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+    useAccountStore.setState({
+      status: {
+        state: "signed_in",
+        accountId: "acc-1",
+        provider: "naver",
+        signedInAt: 1_794_186_000,
+        sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+      },
+      pushes: 1,
+      loginFailure: null,
+    });
+    useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: "acc-1" });
+
+    render(
+      <MemoryRouter initialEntries={["/?screen=home"]}>
+        <PhoneShell page="workspace" registry={registry} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText("홈")).toBeTruthy());
+
+    fireEvent.click(screen.getByTestId("phone-menu-button"));
+    let sheet = screen.getByTestId("phone-menu-sheet");
+    expect(within(sheet).queryByRole("button", { name: "운영" })).toBeNull();
+
+    const themeSwitch = within(sheet).getByRole("switch", { name: "다크 테마" });
+    expect(themeSwitch.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(themeSwitch);
+    expect(themeSwitch.getAttribute("aria-checked")).toBe("false");
+    expect(document.documentElement.dataset.theme).toBe("light");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByTestId("phone-menu-sheet")).toBeNull();
+
+    act(() => {
+      useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator"], accountId: "acc-1" });
+    });
+
+    fireEvent.click(screen.getByTestId("phone-menu-button"));
+    sheet = screen.getByTestId("phone-menu-sheet");
+    expect(within(sheet).getByRole("button", { name: "운영" })).toBeTruthy();
+  });
+
+  it("사이트 헤더의 검색과 아바타 버튼이 검색 대화상자와 계정 화면을 연다", async () => {
+    const HomeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>홈 화면</div>;
+    const MeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>내 것 화면</div>;
+    const registry = createScreenRegistry({
+      "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
+      "../phone-me/screen.tsx": async () => ({ default: MeScreen }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/?screen=home"]}>
+        <PhoneShell page="workspace" registry={registry} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByText("홈 화면")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "종목 검색" }));
+    expect(useSelectionStore.getState().dialog).toEqual({ kind: "search", purpose: "open" });
+
+    fireEvent.click(screen.getByTestId("phone-header-avatar"));
+    await waitFor(() => expect(screen.getByText("내 것 화면")).toBeTruthy());
+  });
+
+  it("종목 페이지에서 전체 차트로 오갈 때 차트 화면을 언마운트하지 않고 사이트 헤더만 숨긴다", async () => {
+    let mountCount = 0;
+
+    const StockScreen = ({ mode, symbol, onOpenChart, onCloseChart }: PhoneScreenProps) => {
+      useEffect(() => {
+        mountCount += 1;
+      }, []);
+      return (
+        <div>
+          <span data-testid="stock-mode">{mode}</span>
+          <span data-testid="stock-code">{symbol}</span>
+          <button type="button" onClick={() => onOpenChart(symbol)}>
+            전체 차트 열기
+          </button>
+          <button type="button" onClick={onCloseChart}>
+            전체 차트 닫기
+          </button>
+        </div>
+      );
+    };
+
+    const registry = createScreenRegistry({
+      "../phone-stock/screen.tsx": async () => ({ default: StockScreen }),
+    });
+
+    render(
+      <MemoryRouter initialEntries={["/?screen=stock&code=005930"]}>
+        <PhoneShell page="workspace" registry={registry} />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("stock-mode").textContent).toBe("page"));
+    expect(screen.getByTestId("phone-site-header")).toBeTruthy();
+    expect(mountCount).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "전체 차트 열기" }));
+    await waitFor(() => expect(screen.getByTestId("stock-mode").textContent).toBe("chart"));
+    expect(screen.queryByTestId("phone-site-header")).toBeNull();
+    expect(mountCount).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "전체 차트 닫기" }));
+    await waitFor(() => expect(screen.getByTestId("stock-mode").textContent).toBe("page"));
+    expect(screen.getByTestId("phone-site-header")).toBeTruthy();
+    expect(mountCount).toBe(1);
   });
 
   it("화면이 숨겨진 뒤 5초가 지나면 구독이 0이 되고 복귀 시 다시 잇는다", async () => {
     let activeCount = 0;
     let seenResumeCount = 0;
 
-    const HomeScreen = ({ scrollRef, onOpenSearch }: PhoneScreenProps) => {
+    const HomeScreen = ({ scrollRef }: PhoneScreenProps) => {
       const { resumeCount } = usePhoneLive();
       seenResumeCount = resumeCount;
       const subscribe = useCallback(() => {
@@ -131,7 +277,6 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
       usePhoneSubscription(true, subscribe);
       return (
         <div className="phone-shell-screen">
-          <PhoneShellHeader title="홈" onOpenSearch={onOpenSearch} />
           <div ref={scrollRef}>홈 가시성</div>
         </div>
       );
@@ -142,7 +287,7 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
     });
 
     render(
-      <MemoryRouter initialEntries={["/?tab=home"]}>
+      <MemoryRouter initialEntries={["/?screen=home"]}>
         <PhoneShell page="workspace" registry={registry} />
       </MemoryRouter>,
     );
@@ -164,51 +309,14 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
     expect(seenResumeCount).toBe(1);
   });
 
-  it("탐색 탭을 다시 누르면 검색이 열리고, 활성 탭을 다시 누르면 맨 위로 이동하며, 알림 점이 표시된다", async () => {
-    const scrollTo = vi.fn();
-    const HomeScreen = ({ scrollRef, onOpenSearch }: PhoneScreenProps) => (
-      <div className="phone-shell-screen">
-        <PhoneShellHeader title="홈" onOpenSearch={onOpenSearch} />
-        <div
-          ref={(node) => {
-            scrollRef.current = node;
-            if (node) node.scrollTo = scrollTo;
-          }}
-        >
-          홈 스크롤
-        </div>
-      </div>
-    );
-
-    const registry = createScreenRegistry({
-      "../phone-home/screen.tsx": async () => ({ default: HomeScreen }),
-    });
-
-    render(
-      <MemoryRouter initialEntries={["/?tab=home"]}>
-        <PhoneShell page="workspace" registry={registry} />
-      </MemoryRouter>,
-    );
-
-    await waitFor(() => expect(screen.getByText("홈 스크롤")).toBeTruthy());
-
-    const nav = screen.getByRole("navigation", { name: "휴대폰 탭" });
-    fireEvent.click(nav.querySelector("[data-phone-tab='home']")!);
-    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "smooth" });
-
-    fireEvent.click(nav.querySelector("[data-phone-tab='explore']")!);
-    expect(useSelectionStore.getState().dialog).toBeNull();
-    fireEvent.click(nav.querySelector("[data-phone-tab='explore']")!);
-    expect(useSelectionStore.getState().dialog).toEqual({ kind: "search", purpose: "open" });
-  });
-
-  it("랜딩 페이지(page=home)에서는 하단 탭 줄을 보이지 않는다", () => {
+  it("랜딩 페이지(page=home)에서는 사이트 헤더와 하단 탭 줄을 모두 보이지 않는다", () => {
     const registry = createScreenRegistry({});
     render(
       <MemoryRouter initialEntries={["/home"]}>
         <PhoneShell page="home" registry={registry} />
       </MemoryRouter>,
     );
+    expect(screen.queryByTestId("phone-site-header")).toBeNull();
     expect(screen.queryByRole("navigation", { name: "휴대폰 탭" })).toBeNull();
   });
 

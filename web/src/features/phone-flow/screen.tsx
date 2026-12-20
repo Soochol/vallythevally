@@ -1,4 +1,3 @@
-import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { SectionTabs } from "../phone-ui";
 import { BrokersSection } from "./BrokersSection";
@@ -15,8 +14,6 @@ export default function PhoneFlowScreen({
   section,
   onOpenStock,
   onSetSection,
-  onBack,
-  onOpenSearch,
 }: PhoneScreenProps) {
   const activeSection = resolveFlowSection(section);
 
@@ -39,7 +36,6 @@ export default function PhoneFlowScreen({
 
   return (
     <div className="phone-shell-screen phone-flow" data-testid="phone-flow-screen" data-flow-section={activeSection}>
-      <PhoneShellHeader title="수급" onBack={onBack} onOpenSearch={onOpenSearch} />
       <SectionTabs<FlowSectionId>
         label="수급 구획"
         idPrefix="phone-flow"

@@ -1,6 +1,5 @@
 import { useNavigate } from "react-router";
 import { DataAgeNote } from "../data-age/DataAgeNote";
-import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import {
   ConsensusDots,
@@ -71,8 +70,7 @@ export default function PhoneHomeScreen({
   liveActive,
   scrollRef,
   onOpenStock,
-  onOpenTab,
-  onOpenSearch,
+  onOpenScreen,
 }: PhoneScreenProps) {
   const navigate = useNavigate();
   const data = useHomeData({ active, liveActive });
@@ -90,22 +88,15 @@ export default function PhoneHomeScreen({
       data-phone-home-rows={data.renderedRowCount}
       data-phone-home-hydrated={data.fromCache ? "cache" : "live"}
     >
-      <PhoneShellHeader
-        title="홈"
-        onOpenSearch={onOpenSearch}
-        actions={
-          <span
-            className="ph-status-pill"
-            data-kind={data.connectionBadge.kind}
-            data-testid="home-connection-badge"
-          >
-            <span className="ph-status-dot" aria-hidden="true" />
-            <span>{data.connectionBadge.label}</span>
-          </span>
-        }
-      />
-
       <div ref={scrollRef} className="phone-shell-scroll ph-home-scroll">
+        <span
+          className="ph-status-pill"
+          data-kind={data.connectionBadge.kind}
+          data-testid="home-connection-badge"
+        >
+          <span className="ph-status-dot" aria-hidden="true" />
+          <span>{data.connectionBadge.label}</span>
+        </span>
         <section className="ph-idx-strip" aria-label="주요 지수" data-home-card="indices">
           {data.indices.map((card) => {
             const symbol = card.symbol;
@@ -204,7 +195,7 @@ export default function PhoneHomeScreen({
             <button
               type="button"
               className="ph-card-action"
-              onClick={() => onOpenTab("watch")}
+              onClick={() => onOpenScreen("watch")}
             >
               전체
             </button>
@@ -219,7 +210,7 @@ export default function PhoneHomeScreen({
                   kind="none"
                   title="관심종목이 비어 있습니다"
                   action="관심 탭 열기"
-                  onAction={() => onOpenTab("watch")}
+                  onAction={() => onOpenScreen("watch")}
                 >
                   관심종목을 담으면 수급 변화가 큰 3종목을 모아 보여 드립니다.
                 </EmptyState>

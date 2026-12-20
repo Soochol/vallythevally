@@ -38,7 +38,7 @@ import { ColHead } from "../ui/ColHead";
 import { LONG_PRESS_MOVE_PX, useLongPress } from "./useLongPress";
 
 export default function PhoneWatchScreen(props: PhoneScreenProps) {
-  const { active, liveActive, scrollRef, symbol, onOpenStock, onOpenSearch } = props;
+  const { active, liveActive, scrollRef, symbol, onOpenStock } = props;
   const lists = useWatchlists();
   const watchListId = usePhoneShellStore((s) => s.watchListId);
   const list = resolveList(lists, watchListId);
@@ -459,7 +459,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
             return !prev;
           });
         }}
-        onOpenSearch={onOpenSearch}
       />
 
       <PhoneWatchToolbar

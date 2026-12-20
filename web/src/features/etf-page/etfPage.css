@@ -615,7 +615,7 @@
   .etf-layout .ui-tabs { overflow-x: auto; scrollbar-width: none; gap: var(--s1); padding-inline: 0; border-bottom: 0; }
   .etf-layout .ui-tabs button { min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--s3); border: 1px solid var(--line); border-radius: var(--r-pill); background: var(--surface); }
   .etf-layout .ui-tabs [aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
-  .etf-dock { position: fixed; right: var(--safe-right); bottom: calc(var(--phone-tabs-h) + var(--safe-bottom)); left: var(--safe-left); z-index: var(--z-chrome); border-radius: var(--r-l) var(--r-l) 0 0; }
+  .etf-dock { position: fixed; right: var(--safe-right); bottom: var(--safe-bottom); left: var(--safe-left); z-index: var(--z-chrome); border-radius: var(--r-l) var(--r-l) 0 0; }
   .etf-basket-chip { height: auto; min-height: var(--touch-min); padding-right: 0; }
   .etf-basket-chip button { width: var(--touch-min); height: var(--touch-min); min-width: var(--touch-min); min-height: var(--touch-min); }
   .etf-layout .btn-sm, .etf-dock-actions .btn, .etf-overlap-link, .etf-entity-actions .btn, .etf-row-actions .btn, .etf-show-all, .etf-table-tools .ui-chip { height: auto; min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--s3); }

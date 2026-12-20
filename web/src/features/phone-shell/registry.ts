@@ -1,6 +1,5 @@
 import { type ComponentType, lazy, type LazyExoticComponent, type RefObject } from "react";
-import type { PhoneShellTab } from "../../stores/selection";
-import { isPhoneScreenName, type PhoneScreenName } from "./routes";
+import { isPhoneScreenName, type PhonePrimaryScreen, type PhoneScreenName } from "./routes";
 
 export interface PhoneStockContext {
   readonly listSymbols?: readonly string[];
@@ -16,12 +15,18 @@ export interface PhoneScreenProps {
   readonly symbol: string;
   readonly section: string | null;
   readonly stockContext: PhoneStockContext | null;
+  readonly mode?: "page" | "chart";
+  readonly forcePortrait?: boolean;
+  readonly onSetForcePortrait?: (value: boolean) => void;
   readonly onOpenStock: (
     symbol: string,
     options?: { readonly section?: string; readonly context?: PhoneStockContext },
   ) => void;
-  readonly onOpenTab: (tab: PhoneShellTab) => void;
+  readonly onOpenChart: (symbol: string) => void;
+  readonly onCloseChart: () => void;
+  readonly onOpenScreen: (screen: PhonePrimaryScreen) => void;
   readonly onOpenFlow: (section?: string) => void;
+  readonly onOpenMenu: () => void;
   readonly onSetSection: (section: string) => void;
   readonly onBack: () => void;
   readonly onOpenSearch: () => void;

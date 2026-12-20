@@ -1,4 +1,11 @@
-export { PhoneBottomNav, type PhoneBottomNavProps } from "./PhoneBottomNav";
+export {
+  activePhoneMenuId,
+  buildPhoneMenuItems,
+  type PhoneMenuItem,
+  type PhoneMenuItemId,
+  type PhoneMenuTarget,
+} from "./menuModel";
+export { PhoneMenuSheet, type PhoneMenuSheetProps } from "./PhoneMenuSheet";
 export { PhoneShell, type PhoneShellProps } from "./PhoneShell";
 export { PhoneShellHeader, type PhoneShellHeaderProps } from "./PhoneShellHeader";
 export { type PhoneShellState, usePhoneShellStore } from "./phoneState";
@@ -14,16 +21,14 @@ export {
 } from "./registry";
 export {
   buildPhoneUrl,
+  isPhonePrimaryScreen,
   isPhoneScreenName,
-  isPhoneShellTab,
   parsePhoneRoute,
+  PHONE_PRIMARY_SCREENS,
   PHONE_SCREEN_NAMES,
-  PHONE_TAB_META,
-  PHONE_TABS,
+  type PhonePrimaryScreen,
   type PhoneRoute,
   type PhoneScreenName,
-  type PhoneTabMeta,
-  tabForContentPage,
 } from "./routes";
 export {
   createVisibilityGate,

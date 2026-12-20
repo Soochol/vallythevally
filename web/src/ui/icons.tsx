@@ -24,6 +24,7 @@ export function Icon({ children, path, size = 18, ...rest }: SVGProps<SVGSVGElem
 type P = { size?: number };
 
 export const GripIcon = ({ size = 14 }: P) => <Icon size={size} path="M9 5h.01M15 5h.01M9 12h.01M15 12h.01M9 19h.01M15 19h.01" />;
+export const MenuIcon = ({ size = 20 }: P) => <Icon size={size} path="M4 7h16M4 12h16M4 17h16" />;
 
 export const BrandIcon = ({ size = 22 }: P) => (
   <Icon size={size}>

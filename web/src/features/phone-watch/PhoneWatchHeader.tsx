@@ -8,8 +8,7 @@ import {
 import { useWatchlistSymbolCap } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
-import { ChevronIcon, PlusIcon, SearchIcon, SlidersIcon } from "../../ui/icons";
-import { ShellAlertButton } from "../status/ShellAlertButton";
+import { ChevronIcon, PlusIcon, SlidersIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 
 export interface PhoneWatchHeaderProps {
@@ -19,7 +18,6 @@ export interface PhoneWatchHeaderProps {
   readonly editing: boolean;
   readonly onSelectList: (id: string) => void;
   readonly onToggleEditing: () => void;
-  readonly onOpenSearch: () => void;
 }
 
 export function putGroupForPhoneList(list: Watchlist): string {
@@ -33,7 +31,6 @@ export function PhoneWatchHeader({
   editing,
   onSelectList,
   onToggleEditing,
-  onOpenSearch,
 }: PhoneWatchHeaderProps) {
   const openSearch = useSelectionStore((s) => s.openSearch);
   const cap = useWatchlistSymbolCap();
@@ -49,7 +46,6 @@ export function PhoneWatchHeader({
       )}
       <span className="flex-1" />
       <PhoneWatchMenu />
-      <ShellAlertButton variant="phone" />
       <button
         type="button"
         className="phone-watch-add-btn"
@@ -70,14 +66,6 @@ export function PhoneWatchHeader({
         onClick={onToggleEditing}
       >
         {editing ? "완료" : "편집"}
-      </button>
-      <button
-        type="button"
-        className="phone-shell-icon-btn"
-        aria-label="종목 검색"
-        onClick={onOpenSearch}
-      >
-        <SearchIcon size={20} />
       </button>
     </div>
   );

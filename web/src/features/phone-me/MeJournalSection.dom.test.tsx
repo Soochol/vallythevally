@@ -204,8 +204,11 @@ test("F26: 매매 차트를 열었다가 뒤로 돌아와도 이동한 월과 �
       section="journal"
       stockContext={null}
       onOpenStock={() => {}}
-      onOpenTab={() => {}}
+      onOpenChart={() => {}}
+      onCloseChart={() => {}}
+      onOpenScreen={() => {}}
       onOpenFlow={() => {}}
+      onOpenMenu={() => {}}
       onSetSection={() => {}}
       onBack={() => {}}
       onOpenSearch={() => {}}

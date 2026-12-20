@@ -15,10 +15,7 @@ import {
   ThemesIcon,
 } from "../../ui/icons";
 import { type PageId, pathOfPage } from "../page-rail/pages";
-import {
-  type PhoneScreenProps,
-  PhoneShellHeader,
-} from "../phone-shell";
+import type { PhoneScreenProps } from "../phone-shell";
 import { ExploreRankingCard } from "./ExploreRankingCard";
 import { ExploreScreensCard } from "./ExploreScreensCard";
 import {
@@ -135,7 +132,6 @@ export default function PhoneExploreScreen({
 
   return (
     <div className="phone-shell-screen" data-phone-screen="explore">
-      <PhoneShellHeader title="탐색" onOpenSearch={onOpenSearch} />
       <div ref={scrollRef} className="phone-shell-scroll">
         <div className="phone-explore">
           <button
@@ -146,7 +142,6 @@ export default function PhoneExploreScreen({
           >
             <SearchIcon size={16} />
             <span className="phone-explore-search-text">종목 · 조건식 · 기능 찾기</span>
-            <span className="phone-explore-search-hint">탐색 탭 두 번</span>
           </button>
 
           <div className="phone-explore-tiles" role="group" aria-label="탐색 바로가기">
