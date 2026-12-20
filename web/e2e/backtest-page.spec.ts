@@ -1205,7 +1205,7 @@ test("풍선 도움말이 떠 있어도 Ctrl+S로 저장하고 브라우저 저�
   const { puts } = serveStrategies(scenario);
   await page.goto("/backtest");
   await expect(page.getByRole("img", { name: "수익곡선" })).toBeVisible();
-  await page.getByRole("button", { name: "A로 고정" }).hover();
+  await page.getByRole("button", { name: "A로 고정" }).focus();
   await expect(page.locator("[popover]:popover-open")).not.toHaveCount(0);
   await page.keyboard.press("Control+KeyS");
   await expect.poll(() => puts.length).toBe(1);

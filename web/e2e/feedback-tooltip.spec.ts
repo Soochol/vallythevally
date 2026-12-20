@@ -13,35 +13,36 @@ async function open(page: Page) {
 const searchButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·지표·명령 찾기", exact: true });
 const dayButton = (page: Page) => chartPeriods(page).getByRole("button", { name: "일", exact: true });
 
-test("툴팁이 닫힌 직후 옆 단추로 옮기면 80ms 만에 뜨고 쉬었다 오르면 다시 400ms를 기다린다", async ({ page }) => {
+test("마우스를 올려도 툴팁은 뜨지 않고 기본 title만 숨기며 초점에서는 툴팁이 뜬다", async ({ page }) => {
   await page.clock.install();
   await open(page);
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   const tip = page.getByRole("tooltip");
+  const search = searchButton(page);
+  const day = dayButton(page);
 
-  await searchButton(page).hover();
-  await page.clock.runFor(400);
-  await expect(tip).toHaveText("종목 검색/");
-
-  await dayButton(page).hover();
-  await page.clock.runFor(79);
+  await search.hover();
+  await expect(search).not.toHaveAttribute("title");
+  await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
-  await page.clock.runFor(1);
-  await expect(tip).toHaveText("일D");
+
+  await day.hover();
+  await expect(day).not.toHaveAttribute("title");
+  await expect(search).toHaveAttribute("title", "종목 검색 (/)");
+  await page.clock.runFor(1000);
+  await expect(tip).toHaveCount(0);
 
   await page.mouse.move(AWAY.x, AWAY.y);
-  await expect(tip).toHaveCount(0);
-  await page.clock.runFor(700);
-  await searchButton(page).hover();
-  await page.clock.runFor(80);
-  await expect(tip).toHaveCount(0);
-  await page.clock.runFor(320);
+  await expect(day).toHaveAttribute("title", "일 (D)");
+
+  await search.focus();
+  await page.clock.runFor(400);
   await expect(tip).toHaveText("종목 검색/");
 });
 
-test("단축키가 있는 명령의 툴팁은 이름 옆에 키 칩을 붙인다", async ({ page }) => {
+test("단축키가 있는 명령의 툴팁은 키보드 초점에서 이름 옆에 키 칩을 붙인다", async ({ page }) => {
   await open(page);
-  await searchButton(page).hover();
+  await searchButton(page).focus();
   const tip = page.getByRole("tooltip");
   await expect(tip.locator("kbd")).toHaveText("/");
 });

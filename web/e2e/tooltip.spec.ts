@@ -22,7 +22,7 @@ function descriptionReader(cdp: CDPSession) {
 
 const searchButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·지표·명령 찾기", exact: true });
 
-test("마우스를 올린 단추는 툴팁이 뜨기 전 지연 동안에도 접근 가능한 설명을 유지한다", async ({ page }) => {
+test("마우스를 올린 단추는 툴팁을 띄우지 않으면서 기본 title을 숨기고 접근 가능한 설명을 유지하며 떠나면 복원한다", async ({ page }) => {
   await page.clock.install();
   await open(page);
   const description = descriptionReader(await page.context().newCDPSession(page));
@@ -33,25 +33,8 @@ test("마우스를 올린 단추는 툴팁이 뜨기 전 지연 동안에도 접
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await search.hover();
   await expect(search).not.toHaveAttribute("title");
+  await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
-
-  await page.clock.runFor(400);
-  await expect(tip).toHaveText("종목 검색/");
-  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 /");
-});
-
-test("마우스를 올린 채 키를 눌러 툴팁을 닫아도 단추의 접근 가능한 설명은 포인터가 떠날 때까지 남는다", async ({ page }) => {
-  await open(page);
-  const description = descriptionReader(await page.context().newCDPSession(page));
-  const search = searchButton(page);
-  const tip = page.getByRole("tooltip");
-
-  await search.hover();
-  await expect(tip).toHaveText("종목 검색/");
-  await page.keyboard.press("Shift");
-  await expect(tip).toHaveCount(0);
-  await expect(search).not.toHaveAttribute("title");
   expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
 
   await page.mouse.move(AWAY.x, AWAY.y);
@@ -59,7 +42,20 @@ test("마우스를 올린 채 키를 눌러 툴팁을 닫아도 단추의 접근
   expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
 });
 
-test("글자와 같은 title은 툴팁도 접근 가능한 설명도 만들지 않는다", async ({ page }) => {
+test("키보드 초점을 옮기면 툴팁이 뜨고 Shift를 눌러 닫아도 접근 가능한 설명이 유지된다", async ({ page }) => {
+  await open(page);
+  const description = descriptionReader(await page.context().newCDPSession(page));
+  const search = searchButton(page);
+  const tip = page.getByRole("tooltip");
+
+  await search.focus();
+  await expect(tip).toHaveText("종목 검색/");
+  await page.keyboard.press("Shift");
+  await expect(tip).toHaveCount(0);
+  expect(await description("button", "종목·지표·명령 찾기")).toBe("종목 검색 (/)");
+});
+
+test("글자와 같은 title은 호버에서도 초점에서도 툴팁과 접근 가능한 설명을 만들지 않는다", async ({ page }) => {
   await page.clock.install();
   await open(page);
   const description = descriptionReader(await page.context().newCDPSession(page));
@@ -72,6 +68,13 @@ test("글자와 같은 title은 툴팁도 접근 가능한 설명도 만들지 �
   await quarter.hover();
   await expect(quarter).not.toHaveAttribute("title");
   expect(await description("button", "분기")).toBe("");
+  await page.clock.runFor(1000);
+  await expect(tip).toHaveCount(0);
+  expect(await description("button", "분기")).toBe("");
+
+  await page.mouse.move(AWAY.x, AWAY.y);
+  await expect(quarter).toHaveAttribute("title", "분기");
+  await quarter.focus();
   await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
   expect(await description("button", "분기")).toBe("");
@@ -101,6 +104,7 @@ test("요소가 가진 설명과 글자와 공백만 다른 title은 마우스�
     expect(await description("button", name)).toBe(text);
     await probe.hover();
     await expect(probe).not.toHaveAttribute("title");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
     expect(await description("button", name)).toBe(text);
     await page.mouse.move(AWAY.x, AWAY.y);
     await expect(probe).toHaveAttribute("title");
@@ -109,6 +113,7 @@ test("요소가 가진 설명과 글자와 공백만 다른 title은 마우스�
 });
 
 test("마우스를 올린 동안 화면이 쓴 aria-description은 title이 바뀌어도, 포인터가 떠난 뒤에도 그대로다", async ({ page }) => {
+  await page.clock.install();
   await open(page);
   const description = descriptionReader(await page.context().newCDPSession(page));
   await page.evaluate(() => {
@@ -121,12 +126,14 @@ test("마우스를 올린 동안 화면이 쓴 aria-description은 title이 바�
   });
   const probe = page.getByRole("button", { name: "툴팁 시험 단추", exact: true });
 
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await probe.hover();
   await expect(probe).not.toHaveAttribute("title");
   await probe.evaluate((node) => node.setAttribute("aria-description", "화면 설명"));
   await probe.evaluate((node) => node.setAttribute("title", "바뀐 안내"));
-  await expect(page.getByRole("tooltip")).toHaveText("바뀐 안내");
-  await page.keyboard.press("Shift");
+  await expect(probe).not.toHaveAttribute("title");
+  await page.clock.runFor(1000);
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
   expect(await description("button", "툴팁 시험 단추")).toBe("화면 설명");
   await page.mouse.move(AWAY.x, AWAY.y);
   await expect(probe).toHaveAttribute("title", "바뀐 안내");
@@ -134,7 +141,8 @@ test("마우스를 올린 동안 화면이 쓴 aria-description은 title이 바�
   expect(await description("button", "툴팁 시험 단추")).toBe("화면 설명");
 });
 
-test("마우스를 올린 동안 화면이 title을 바꾸거나 지우면 툴팁과 포인터가 떠난 뒤의 title과 접근 가능한 설명이 그 값을 따른다", async ({ page }) => {
+test("마우스를 올린 동안 화면이 title을 바꾸거나 지우면 호버 툴팁 없이 포인터가 떠난 뒤의 title과 접근 가능한 설명이 그 값을 따른다", async ({ page }) => {
+  await page.clock.install();
   await open(page);
   const description = descriptionReader(await page.context().newCDPSession(page));
   await page.evaluate(() => {
@@ -148,28 +156,35 @@ test("마우스를 올린 동안 화면이 title을 바꾸거나 지우면 툴�
   const probe = page.getByRole("button", { name: "툴팁 시험 단추", exact: true });
   const tip = page.getByRole("tooltip");
 
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await probe.hover();
-  await expect(tip).toHaveText("처음 안내");
+  await expect(probe).not.toHaveAttribute("title");
+  await page.clock.runFor(1000);
+  await expect(tip).toHaveCount(0);
+  expect(await description("button", "툴팁 시험 단추")).toBe("처음 안내");
+
   await probe.evaluate((node) => node.setAttribute("title", "바뀐 안내"));
-  await expect(tip).toHaveText("바뀐 안내");
-  await page.keyboard.press("Shift");
+  await expect(probe).not.toHaveAttribute("title");
+  await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
   expect(await description("button", "툴팁 시험 단추")).toBe("바뀐 안내");
   await page.mouse.move(AWAY.x, AWAY.y);
   await expect(probe).toHaveAttribute("title", "바뀐 안내");
 
   await probe.hover();
-  await expect(tip).toHaveText("바뀐 안내");
+  await expect(probe).not.toHaveAttribute("title");
   await probe.evaluate((node) => node.removeAttribute("title"));
+  await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
   expect(await description("button", "툴팁 시험 단추")).toBe("");
   await page.mouse.move(AWAY.x, AWAY.y);
   await expect(probe).not.toHaveAttribute("title");
   await probe.hover();
+  await page.clock.runFor(1000);
   await expect(tip).toHaveCount(0);
 });
 
-test("차트 지표 범례의 이름과 단추에 마우스를 올리면 커스텀 툴팁만 하나 뜨고 조상에 기본 title이 남지 않는다", async ({ page, scenario }) => {
+test("차트 지표 범례의 이름과 단추에 마우스를 올리면 툴팁이 뜨지 않고 조상에 기본 title이 남지 않으며 떠나면 복원된다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({
     ...layout,
@@ -187,6 +202,7 @@ test("차트 지표 범례의 이름과 단추에 마우스를 올리면 커스�
       },
     }),
   });
+  await page.clock.install();
   await open(page);
   const row = cell(page).locator('[data-indicator-row="ema20"]');
   await expect(row).toBeVisible();
@@ -196,23 +212,24 @@ test("차트 지표 범례의 이름과 단추에 마우스를 올리면 커스�
   expect(label).not.toBe("");
   const tip = page.getByRole("tooltip");
 
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await name.hover();
-  await expect(tip).toHaveCount(1);
-  await expect(tip).toHaveText(label);
+  await page.clock.runFor(1000);
+  await expect(tip).toHaveCount(0);
   expect(await name.evaluate((node) => node.closest("[title]") !== null)).toBe(false);
 
   const toggle = row.locator('[data-indicator-command="toggle"]');
   await toggle.hover();
-  await expect(tip).toHaveCount(1);
-  await expect(tip).toHaveText("숨기기");
+  await page.clock.runFor(1000);
+  await expect(tip).toHaveCount(0);
   expect(await toggle.evaluate((node) => node.closest("[title]") !== null)).toBe(false);
 
   const groupedItem = cell(page).locator('[data-indicator-group="ma:sma"] [data-indicator-edit]').first();
   const groupedLabel = (await groupedItem.getAttribute("title")) ?? "";
   expect(groupedLabel).toBe("이동평균 5");
   await groupedItem.hover();
-  await expect(tip).toHaveCount(1);
-  await expect(tip).toHaveText(groupedLabel);
+  await page.clock.runFor(1000);
+  await expect(tip).toHaveCount(0);
   expect(await groupedItem.evaluate((node) => node.closest("[title]") !== null)).toBe(false);
 
   await page.mouse.move(AWAY.x, AWAY.y);
@@ -222,7 +239,8 @@ test("차트 지표 범례의 이름과 단추에 마우스를 올리면 커스�
   await expect(groupedItem).toHaveAttribute("title", groupedLabel);
 });
 
-test("중첩된 title 요소의 자식에 마우스를 올리면 조상의 기본 title도 함께 숨겨 툴팁이 두 개 뜨지 않고 떠나면 둘 다 복원된다", async ({ page }) => {
+test("중첩된 title 요소의 자식에 마우스를 올리면 조상의 기본 title도 함께 숨기고 툴팁은 뜨지 않으며 떠나면 둘 다 복원된다", async ({ page }) => {
+  await page.clock.install();
   await open(page);
   await page.evaluate(() => {
     const outer = document.createElement("div");
@@ -241,15 +259,16 @@ test("중첩된 title 요소의 자식에 마우스를 올리면 조상의 기�
   const inner = page.getByTestId("nested-tip-inner");
   const tip = page.getByRole("tooltip");
 
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
   await inner.hover();
-  await expect(tip).toHaveCount(1);
-  await expect(tip).toHaveText("안쪽 안내");
+  await page.clock.runFor(1000);
+  await expect(tip).toHaveCount(0);
   await expect(inner).not.toHaveAttribute("title");
   await expect(outer).not.toHaveAttribute("title");
 
   await outer.hover({ position: { x: 4, y: 4 } });
-  await expect(tip).toHaveCount(1);
-  await expect(tip).toHaveText("바깥 안내");
+  await page.clock.runFor(1000);
+  await expect(tip).toHaveCount(0);
   await expect(inner).toHaveAttribute("title", "안쪽 안내");
   await expect(outer).not.toHaveAttribute("title");
 

@@ -3,7 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TapeMatrixGrid } from "../src/api/generated/TapeMatrixGrid";
 import type { DockNode } from "../src/layout/placement";
 import { undoLatestToast } from "./fixtures/toasts";
-import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, type Scenario } from "./harness";
+import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, firstChart, fixedWait, pollSaved, test, type Scenario } from "./harness";
 import { BASE, pinQuote, snapshot } from "./order-window";
 import { ALL_DENSITIES, applyDensity } from "./window-probes";
 
@@ -594,13 +594,19 @@ test("카드와 호가 줄에 선이 없고 현재가 줄은 올린 면이며 �
   await expect(first.getByTestId("tape-totals-0")).toContainText("매수");
 });
 
-test("빈 칸의 끌어다 놓거나 눌러서 검색 안내는 풍선말로만 나오고 빈 칸을 누르면 종목 검색이 열린다", async ({ page, scenario }) => {
+test("빈 칸의 끌어다 놓거나 눌러서 검색 안내는 호버에서는 뜨지 않고 초점 툴팁으로 나오며 빈 칸을 누르면 종목 검색이 열린다", async ({ page, scenario }) => {
   seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }] } });
   await page.goto("/");
   const empty = cellAt(page, 1);
   await expect(empty).toHaveAttribute("data-state", "empty");
   await expect(empty).toHaveText("2번 칸에 종목 넣기");
   await empty.hover();
+  await expect(empty).not.toHaveAttribute("title");
+  await fixedWait(page, 450, "빈 칸 호버 시 툴팁이 뜨지 않음을 확인");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await expect(empty).toHaveAttribute("title", "끌어다 놓거나 눌러서 검색");
+  await empty.focus();
   await expect(page.getByRole("tooltip")).toHaveText("끌어다 놓거나 눌러서 검색");
   await empty.click();
   const dialog = page.getByRole("dialog");

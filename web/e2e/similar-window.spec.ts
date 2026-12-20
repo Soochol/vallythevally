@@ -5,7 +5,7 @@ import type { PatternBar } from "../src/api/generated/PatternBar";
 import type { PatternMatchItem } from "../src/api/generated/PatternMatchItem";
 import type { PatternSimilarRequest } from "../src/api/generated/PatternSimilarRequest";
 import type { PatternSimilarResponse } from "../src/api/generated/PatternSimilarResponse";
-import { DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
+import { DEFAULT_LAYOUT_ID, expect, fixedWait, test, withFirstChart, type Scenario } from "./harness";
 import { ALL_DENSITIES, applyDensity, tokenColor } from "./window-probes";
 
 function setSamsungChart(scenario: Scenario) {
@@ -384,7 +384,7 @@ test("패턴 저장과 단축키 popover는 공용 틀·--overlay 바탕·안쪽
   }
 });
 
-test("행에 마우스를 올리면 요인 점수 툴팁이 뜨고 기준 카드와 함께 화면을 남긴다", async ({ page, scenario }) => {
+test("행에 마우스를 올려도 요인 점수 툴팁이 뜨지 않으며 기준 카드 화면을 남긴다", async ({ page, scenario }) => {
   setSamsungChart(scenario);
   scenario.on("/api/patterns/similar", () => ({ body: makeSimilarResponse(MATCHES, 7) }));
   await page.goto("/");
@@ -394,20 +394,12 @@ test("행에 마우스를 올리면 요인 점수 툴팁이 뜨고 기준 카드
   await expect(rows).toHaveCount(2);
 
   await rows.nth(0).hover();
-  const tip = page.getByRole("tooltip");
-  await expect(tip).toBeVisible();
-  await expect(tip).toContainText("SK하이닉스 · 2024.07.22–07.26");
-  await expect(tip).toContainText("몸통91");
-  await expect(tip).toContainText("꼬리85");
-  await expect(tip).toContainText("갭82");
-  await expect(tip).toContainText("이평 위치—");
-  await expect(tip).toContainText("거래량—");
-  await expect(tip).toContainText("✓ 정배열");
-  await expect(tip).toContainText("✓ 봉 방향 모두 같음");
+  await fixedWait(page, 450, "호버 요인 점수 카드가 뜨지 않음을 확인");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await expect(page.getByTestId("similar-row-tip")).toHaveCount(0);
   await expect(page.getByTestId("similar-row-expand")).toHaveCount(0);
 
   const directory = resolve("../target/similar-window-ux");
   await mkdir(directory, { recursive: true });
-  await page.screenshot({ path: resolve(directory, "row-tooltip.png"), animations: "disabled", caret: "hide" });
   await page.getByTestId("similar-ref-card").screenshot({ path: resolve(directory, "ref-card.png"), animations: "disabled", caret: "hide" });
 });
