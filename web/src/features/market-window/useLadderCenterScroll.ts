@@ -1,8 +1,9 @@
-import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
+import { type RefObject, useCallback, useLayoutEffect } from "react";
 import type { LadderRow } from "./ladder";
 
 export interface LadderCenterScrollOptions {
   readonly headSelector?: string;
+  readonly hasHead?: boolean;
   readonly rowHeightPx?: number;
 }
 
@@ -19,29 +20,29 @@ export function useLadderCenterScroll(
   rows: readonly LadderRow[],
   options: LadderCenterScrollOptions = {},
 ): void {
-  const { headSelector, rowHeightPx } = options;
+  const { headSelector, hasHead = false, rowHeightPx } = options;
   const currentIndex = rows.findIndex((row) => row.current);
   const firstBidIndex = rows.findIndex((row) => row.bid !== null);
   const hasPricedRows = rows.some((row) => row.price !== null);
   const hasCurrent = currentIndex >= 0;
-  const latest = useRef({ hasCurrent, hasPricedRows, headSelector });
-  latest.current = { hasCurrent, hasPricedRows, headSelector };
 
   const center = useCallback(() => {
     const element = containerRef.current;
     if (!element) return;
-    const { hasCurrent: current, hasPricedRows: priced, headSelector: head } = latest.current;
-    if (!priced || element.scrollHeight <= element.clientHeight + 1) {
+    const maxScrollTop = Math.max(0, element.scrollHeight - element.clientHeight);
+    if (!hasPricedRows || maxScrollTop <= 1) {
       if (element.scrollTop !== 0) element.scrollTop = 0;
       return;
     }
-    const top = centerRowOffset(element, !current, head);
-    if (top !== null) element.scrollTop = top;
-  }, [containerRef]);
+    const raw = centerRowOffset(element, !hasCurrent, headSelector);
+    if (raw === null) return;
+    const target = Math.min(maxScrollTop, raw);
+    if (Math.abs(element.scrollTop - target) >= 1) element.scrollTop = target;
+  }, [containerRef, hasCurrent, hasPricedRows, headSelector]);
 
   useLayoutEffect(() => {
     center();
-  }, [currentIndex, firstBidIndex, hasPricedRows, rowHeightPx, center]);
+  }, [currentIndex, firstBidIndex, hasHead, hasPricedRows, rowHeightPx, center]);
 
   useLayoutEffect(() => {
     const element = containerRef.current;
@@ -52,6 +53,15 @@ export function useLadderCenterScroll(
     observer.observe(element);
     const content = element.querySelector<HTMLElement>(".mw-ladder") ?? element.firstElementChild;
     if (content) observer.observe(content);
-    return () => observer.disconnect();
-  }, [containerRef, hasPricedRows, center]);
+    const head = headSelector ? element.querySelector<HTMLElement>(headSelector) : null;
+    if (head && head !== content) observer.observe(head);
+    const onScroll = () => {
+      center();
+    };
+    element.addEventListener("scroll", onScroll);
+    return () => {
+      observer.disconnect();
+      element.removeEventListener("scroll", onScroll);
+    };
+  }, [containerRef, hasHead, hasPricedRows, headSelector, center]);
 }

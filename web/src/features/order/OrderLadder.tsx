@@ -319,8 +319,6 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
 
   useLayoutEffect(() => { drag.remeasure(); }, [drag, rowHeightPx]);
 
-  useLadderCenterScroll(ladder, rows, { headSelector: ".od-colhead", rowHeightPx });
-
   const filledGhosts = useFilledGhosts(groups);
   const shownGroups = replayLocked ? EMPTY_GROUPS : groups;
   const cellGroups = replayLocked ? (replayGroups ?? EMPTY_GROUPS) : groups;
@@ -380,6 +378,12 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     auctionState,
     endedHold: expectedPanel.latch.phase === "ended_hold" ? expectedPanel.latch.ended : null,
     endedChip: expectedPanel.latch.phase === "ended_chip" ? expectedPanel.latch.ended : null,
+  });
+
+  useLadderCenterScroll(ladder, rows, {
+    headSelector: ".od-colhead",
+    hasHead: headSlot.kind !== "none",
+    rowHeightPx,
   });
 
   return (
