@@ -412,6 +412,41 @@ test("조건부 저장은 진행 중 전송과 대기 중 편집을 먼저 비�
   expect(t.ns()).toEqual([1, 2, 2]);
 });
 
+test("조건부 저장은 최신 편집이 이미 전송 중이면 중복 keepalive를 보내지 않고 그 요청이 끝난 뒤 읽는다", async () => {
+  const first = deferred<void>();
+  const t = setup({ send: (_, json) => isConditional(json) ? Promise.resolve() : first.promise });
+  t.edit({ n: 1 });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(t.send).toHaveBeenCalledOnce();
+  const c = conditions();
+  const result = t.saver.commitConditional(c);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(t.send).toHaveBeenCalledOnce();
+  expect(c.read).not.toHaveBeenCalled();
+  first.resolve();
+  expect(await result).toBe("committed");
+  expect(c.read).toHaveBeenCalledOnce();
+  expect(t.ns()).toEqual([1, 99]);
+  expect(t.state()).toEqual({ kind: "saved", at: 42 });
+});
+
+test("최신 편집이 전송 중일 때 조건부 저장의 읽기가 실패해도 중복 전송이 생기지 않는다", async () => {
+  const first = deferred<void>();
+  const t = setup({ send: () => first.promise });
+  t.edit({ n: 1 });
+  await vi.advanceTimersByTimeAsync(1000);
+  const c = conditions({ read: vi.fn<Conditions["read"]>(async () => { throw new ApiRequestError("network", "읽기 실패"); }) });
+  const result = t.saver.commitConditional(c);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(t.send).toHaveBeenCalledOnce();
+  expect(c.read).not.toHaveBeenCalled();
+  first.resolve();
+  await expect(result).rejects.toThrow("읽기 실패");
+  expect(c.read).toHaveBeenCalledOnce();
+  expect(t.ns()).toEqual([1]);
+  expect(t.state()).toEqual({ kind: "saved", at: 42 });
+});
+
 test("조건부 저장이 현재 편집을 멈춰도 더 나중의 로컬 편집은 저장한다", async () => {
   const t = setup();
   const latest = deferred<Latest>();
