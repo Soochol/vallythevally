@@ -221,6 +221,7 @@ export class ChartMatchedDay implements ChartTimeTravelLiveFocus {
       period: this.host.period(),
       currentRange: effectiveRange,
       fallbackSpan: this.defaultVisibleSpan(),
+      rightOffset: this.host.axisSizer().rightOffset(),
       timeToIndex: (time) => scale.timeToIndex(time, false),
     });
     if (!range) return false;

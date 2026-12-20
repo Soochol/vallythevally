@@ -42,6 +42,7 @@ export interface PositionMatchedDayInput {
   readonly period: Period;
   readonly currentRange: LogicalRange | null;
   readonly fallbackSpan: number;
+  readonly rightOffset: number;
   readonly timeToIndex: (time: Time) => number | null;
   readonly followBars?: number;
 }
@@ -62,7 +63,9 @@ export function positionMatchedDayRange(input: PositionMatchedDayInput): Logical
     input.currentRange.to > input.currentRange.from
       ? input.currentRange.to - input.currentRange.from
       : Math.max(1, input.fallbackSpan);
-  return { from: endLogical - span, to: endLogical };
+  const rightOffset = Number.isFinite(input.rightOffset) ? Math.max(0, input.rightOffset) : 0;
+  const to = endLogical + rightOffset;
+  return { from: to - span, to };
 }
 
 export function matchedDayBandWidth(

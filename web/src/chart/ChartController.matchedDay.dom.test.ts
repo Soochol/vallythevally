@@ -19,8 +19,9 @@ import {
   setupChartControllerDomTest,
   type PendingRequest,
 } from "./chartControllerTestHarness";
+import { RIGHT_OFFSET } from "./initialRange";
 import { MatchedDayBandPrimitive } from "./matchedDayBand";
-import { SAVED_CHART_BASE_SETTINGS, type ChartSettings } from "./settings";
+import { addIndicator, SAVED_CHART_BASE_SETTINGS, type ChartSettings } from "./settings";
 import { readThemeTokens } from "./theme";
 import type { CellStatus, CellView } from "./chartTypes";
 import type { JumpBadgeState } from "./jumpBadge";
@@ -103,7 +104,7 @@ function makeHarness() {
 }
 
 describe("ChartController matched-day live focus", () => {
-  test("실시간 상태를 유지하며 마지막 봉을 매칭일 + 10거래일에 맞추고 봉 폭을 유지한다", async () => {
+  test("실시간 상태를 유지하며 매칭일 + 10거래일 뒤에 rightOffset 여백을 두고 후속 봉을 잘라내지 않으며 봉 폭을 유지한다", async () => {
     const h = makeHarness();
     const dates = tradingDates(30);
     const bars: Bar[] = dates.map((d, i) => dayBar(d, 70_000 + i * 100));
@@ -120,22 +121,56 @@ describe("ChartController matched-day live focus", () => {
     expect(h.controller.jumpBadgeState()).toBeNull();
     expect(h.jumps).toHaveLength(0);
     expect(h.controller.barsView()?.bars).toHaveLength(30);
-    expect(h.controller.visibleLastBarTime()).toBe(bars[20]!.t);
+    expect(mockChartState.range).toEqual({ from: 20 + RIGHT_OFFSET - 16, to: 20 + RIGHT_OFFSET });
     expect(mockChartState.range!.to - mockChartState.range!.from).toBe(16);
+    expect(h.controller.visibleLastBarTime()).toBe(bars[20 + RIGHT_OFFSET]!.t);
+    expect(h.controller.visibleLastBarTime()!).toBeGreaterThan(bars[20]!.t);
 
     const updatedLast: Bar = { ...bars[29]!, c: 79_000, h: 79_500 };
     h.emitLive({ type: "bar", sub: "sub-1", bar: updatedLast, seq: 1 });
     expect(h.controller.barsView()?.bars.at(-1)?.c).toBe(79_000);
 
-    await h.controller.focusMatchedDay(dates[25]!);
-    expect(h.controller.visibleLastBarTime()).toBe(bars[29]!.t);
+    await h.controller.focusMatchedDay(dates[19]!);
+    expect(mockChartState.range).toEqual({ from: 29 + RIGHT_OFFSET - 16, to: 29 + RIGHT_OFFSET });
     expect(mockChartState.range!.to - mockChartState.range!.from).toBe(16);
+    expect(h.controller.visibleLastBarTime()).toBe(bars[29]!.t);
+
+    await h.controller.focusMatchedDay(dates[25]!);
+    expect(mockChartState.range).toEqual({ from: 29 + RIGHT_OFFSET - 16, to: 29 + RIGHT_OFFSET });
+    expect(mockChartState.range!.to - mockChartState.range!.from).toBe(16);
+    expect(h.controller.visibleLastBarTime()).toBe(bars[29]!.t);
 
     h.controller.clearMatchedDay({ returnToLatest: true });
     expect(h.controller.matchedDay()).toBeNull();
     expect(h.matchedDays.at(-1)).toBeNull();
+    expect(mockChartState.range).toEqual({ from: 29 + RIGHT_OFFSET - 16, to: 29 + RIGHT_OFFSET });
     expect(h.controller.visibleLastBarTime()).toBe(bars[29]!.t);
     expect(mockChartState.range!.to - mockChartState.range!.from).toBe(16);
+
+    h.controller.dispose();
+  });
+
+  test("일목균형표로 오른쪽 여백이 넓어지면 매칭일 포커스도 동일한 axisSizer.rightOffset을 적용하고 봉 폭을 유지한다", async () => {
+    const h = makeHarness();
+    const dates = tradingDates(60);
+    const bars: Bar[] = dates.map((d, i) => dayBar(d, 70_000 + i * 100));
+    const ichimokuSettings = addIndicator(
+      SAVED_CHART_BASE_SETTINGS,
+      { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 },
+      { colors: ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5"], width: 1 },
+    ).settings;
+
+    h.controller.apply(h.view("D", {}, { indicators: ichimokuSettings.indicators, panels: ichimokuSettings.panels }));
+    h.normal.shift()!.resolve(pageOf("D", bars, null, bars.at(-1)!));
+    await flush();
+
+    mockChartState.range = { from: 10, to: 30 };
+    await h.controller.focusMatchedDay(dates[10]!);
+
+    const expectedOffset = 30;
+    expect(mockChartState.range).toEqual({ from: 20 + expectedOffset - 20, to: 20 + expectedOffset });
+    expect(mockChartState.range!.to - mockChartState.range!.from).toBe(20);
+    expect(h.controller.visibleLastBarTime()).toBe(bars[20 + expectedOffset]!.t);
 
     h.controller.dispose();
   });
@@ -159,7 +194,8 @@ describe("ChartController matched-day live focus", () => {
 
     expect(h.controller.jumpBadgeState()).toBeNull();
     expect(h.controller.barsView()?.bars).toHaveLength(30);
-    expect(h.controller.visibleLastBarTime()).toBe(bars[18]!.t);
+    expect(mockChartState.range).toEqual({ from: 18 + RIGHT_OFFSET - 12, to: 18 + RIGHT_OFFSET });
+    expect(h.controller.visibleLastBarTime()).toBe(bars[18 + RIGHT_OFFSET]!.t);
     expect(mockChartState.range!.to - mockChartState.range!.from).toBe(12);
 
     h.controller.dispose();
@@ -189,7 +225,8 @@ describe("ChartController matched-day live focus", () => {
 
     expect(h.controller.jumpBadgeState()).toBeNull();
     expect(h.controller.barsView()?.bars).toHaveLength(40);
-    expect(h.controller.visibleLastBarTime()).toBe(allBars[20]!.t);
+    expect(mockChartState.range).toEqual({ from: 20 + RIGHT_OFFSET - 13, to: 20 + RIGHT_OFFSET });
+    expect(h.controller.visibleLastBarTime()).toBe(allBars[20 + RIGHT_OFFSET]!.t);
     expect(mockChartState.range!.to - mockChartState.range!.from).toBe(13);
 
     h.controller.dispose();
@@ -214,7 +251,8 @@ describe("ChartController matched-day live focus", () => {
     h.normal.shift()!.resolve(pageOf("D", hynixBars, null, hynixBars.at(-1)!, "000660"));
     await flush();
 
-    expect(h.controller.visibleLastBarTime()).toBe(hynixBars[18]!.t);
+    expect(mockChartState.range).toEqual({ from: 18 + RIGHT_OFFSET - 14, to: 18 + RIGHT_OFFSET });
+    expect(h.controller.visibleLastBarTime()).toBe(hynixBars[18 + RIGHT_OFFSET]!.t);
     expect(mockChartState.range!.to - mockChartState.range!.from).toBe(14);
 
     h.controller.apply(h.view("D", { symbol: "035420" }));

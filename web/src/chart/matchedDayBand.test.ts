@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { Bar } from "../api/generated/Bar";
 import type { KstDate } from "../api/generated/KstDate";
 import { toChartTime } from "../lib/time";
+import { RIGHT_OFFSET } from "./initialRange";
 import {
   findMatchedBarIndex,
   MATCHED_DAY_FOLLOW_BARS,
@@ -59,7 +60,7 @@ describe("findMatchedBarIndex", () => {
 });
 
 describe("positionMatchedDayRange", () => {
-  test("현재 봉 폭을 유지하면서 마지막 봉을 매칭일 + 10거래일에 맞춘다", () => {
+  test("현재 봉 폭을 유지하면서 매칭일 + 10거래일 봉 뒤에 rightOffset 여백을 둔다", () => {
     const bars = tradingDays(30);
     const matchDate = new Date(toChartTime(bars[10]!.t) * 1000).toISOString().slice(0, 10);
     const range = positionMatchedDayRange({
@@ -68,13 +69,15 @@ describe("positionMatchedDayRange", () => {
       period: "D",
       currentRange: { from: 12, to: 27 },
       fallbackSpan: 130,
+      rightOffset: RIGHT_OFFSET,
       timeToIndex: (time) => bars.findIndex((b) => toChartTime(b.t) === time),
     });
-    expect(range).toEqual({ from: 20 - 15, to: 10 + MATCHED_DAY_FOLLOW_BARS });
+    const endLogical = 10 + MATCHED_DAY_FOLLOW_BARS;
+    expect(range).toEqual({ from: endLogical + RIGHT_OFFSET - 15, to: endLogical + RIGHT_OFFSET });
     expect(range!.to - range!.from).toBe(15);
   });
 
-  test("매칭일 뒤에 10거래일이 모자라면 최신 봉에 맞추고 봉 폭은 그대로 둔다", () => {
+  test("매칭일 뒤에 10거래일이 모자라면 최신 봉 뒤에 rightOffset 여백을 두고 봉 폭은 그대로 둔다", () => {
     const bars = tradingDays(30);
     const matchDate = new Date(toChartTime(bars[25]!.t) * 1000).toISOString().slice(0, 10);
     const range = positionMatchedDayRange({
@@ -83,10 +86,48 @@ describe("positionMatchedDayRange", () => {
       period: "D",
       currentRange: { from: 5, to: 23 },
       fallbackSpan: 130,
+      rightOffset: RIGHT_OFFSET,
       timeToIndex: (time) => bars.findIndex((b) => toChartTime(b.t) === time),
     });
-    expect(range).toEqual({ from: 29 - 18, to: 29 });
+    expect(range).toEqual({ from: 29 + RIGHT_OFFSET - 18, to: 29 + RIGHT_OFFSET });
     expect(range!.to - range!.from).toBe(18);
+  });
+
+  test("일목균형표 등으로 rightOffset이 커져도 오른쪽 끝을 정확히 그만큼 밀고 봉 폭을 유지한다", () => {
+    const bars = tradingDays(30);
+    const matchDate = new Date(toChartTime(bars[10]!.t) * 1000).toISOString().slice(0, 10);
+    const ichimokuOffset = 30;
+    const range = positionMatchedDayRange({
+      bars,
+      matchedDay: matchDate,
+      period: "D",
+      currentRange: { from: 4, to: 20 },
+      fallbackSpan: 130,
+      rightOffset: ichimokuOffset,
+      timeToIndex: (time) => bars.findIndex((b) => toChartTime(b.t) === time),
+    });
+    const endLogical = 10 + MATCHED_DAY_FOLLOW_BARS;
+    expect(range).toEqual({ from: endLogical + ichimokuOffset - 16, to: endLogical + ichimokuOffset });
+    expect(range!.to - range!.from).toBe(16);
+  });
+
+  test("rightOffset이 0이거나 음수·비유한 값이면 여백 0으로 보정하고 봉 폭을 유지한다", () => {
+    const bars = tradingDays(30);
+    const matchDate = new Date(toChartTime(bars[10]!.t) * 1000).toISOString().slice(0, 10);
+    const endLogical = 10 + MATCHED_DAY_FOLLOW_BARS;
+    for (const badOffset of [0, -5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const range = positionMatchedDayRange({
+        bars,
+        matchedDay: matchDate,
+        period: "D",
+        currentRange: { from: 12, to: 27 },
+        fallbackSpan: 130,
+        rightOffset: badOffset,
+        timeToIndex: (time) => bars.findIndex((b) => toChartTime(b.t) === time),
+      });
+      expect(range).toEqual({ from: endLogical - 15, to: endLogical });
+      expect(range!.to - range!.from).toBe(15);
+    }
   });
 
   test("현재 범위가 없으면 fallbackSpan을 쓰고 logical offset과 상장 전 날짜를 처리한다", () => {
@@ -99,12 +140,13 @@ describe("positionMatchedDayRange", () => {
       period: "D",
       currentRange: null,
       fallbackSpan: 90,
+      rightOffset: RIGHT_OFFSET,
       timeToIndex: (time) => {
         const idx = bars.findIndex((b) => toChartTime(b.t) === time);
         return idx >= 0 ? idx + offset : null;
       },
     });
-    expect(range).toEqual({ from: 15 + offset - 90, to: 15 + offset });
+    expect(range).toEqual({ from: 15 + offset + RIGHT_OFFSET - 90, to: 15 + offset + RIGHT_OFFSET });
 
     expect(positionMatchedDayRange({
       bars,
@@ -112,6 +154,7 @@ describe("positionMatchedDayRange", () => {
       period: "D",
       currentRange: { from: 0, to: 10 },
       fallbackSpan: 90,
+      rightOffset: RIGHT_OFFSET,
       timeToIndex: (time) => bars.findIndex((b) => toChartTime(b.t) === time),
     })).toBeNull();
   });
