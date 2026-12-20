@@ -58,17 +58,28 @@ export interface EngineKeySet {
   readonly appOnlyAccounts: readonly AppOnlyAccountListing[];
 }
 
-export function connectsDirect(key: Pick<StoredKey, "broker">, kisEnabled = false): boolean {
-  if (!isBroker(key.broker)) return false;
-  const placement = BROKER_PROFILE[key.broker].placement.web;
-  return placement === "direct" || (kisEnabled && key.broker === "kis" && placement === "app_only");
+export interface DirectBrokerCapabilities {
+  readonly kis: boolean;
+  readonly toss: boolean;
 }
 
-export async function engineKeySet(source: EngineKeySource, kisEnabled = false): Promise<EngineKeySet> {
+const resolveCapabilities = (capabilities: boolean | DirectBrokerCapabilities): DirectBrokerCapabilities =>
+  typeof capabilities === "boolean" ? { kis: capabilities, toss: false } : capabilities;
+
+export function connectsDirect(key: Pick<StoredKey, "broker">, capabilities: boolean | DirectBrokerCapabilities = false): boolean {
+  if (!isBroker(key.broker)) return false;
+  const placement = BROKER_PROFILE[key.broker].placement.web;
+  if (placement === "direct") return true;
+  if (placement !== "app_only") return false;
+  const enabled = resolveCapabilities(capabilities);
+  return (key.broker === "kis" && enabled.kis) || (key.broker === "toss" && enabled.toss);
+}
+
+export async function engineKeySet(source: EngineKeySource, capabilities: boolean | DirectBrokerCapabilities = false): Promise<EngineKeySet> {
   const [keys, disabled] = await Promise.all([source.keys(), source.engineDisabledKeys()]);
   const off = new Set(disabled);
-  const direct = keys.filter((key) => connectsDirect(key, kisEnabled));
-  const stored = keys.filter((key) => isBroker(key.broker) && BROKER_PROFILE[key.broker].placement.web === "app_only" && !connectsDirect(key, kisEnabled));
+  const direct = keys.filter((key) => connectsDirect(key, capabilities));
+  const stored = keys.filter((key) => isBroker(key.broker) && BROKER_PROFILE[key.broker].placement.web === "app_only" && !connectsDirect(key, capabilities));
   const printsOf = (list: readonly StoredKey[]) => Promise.all(list.map(async (key) => toBase64url(await keyFingerprint(key))));
   const [prints, storedPrints] = await Promise.all([printsOf(direct), printsOf(stored)]);
   const appOnlyAccounts = stored.map((key, index): AppOnlyAccountListing => ({

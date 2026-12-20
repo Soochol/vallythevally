@@ -94,6 +94,7 @@ const KIWOOM_WALK: readonly PortalAction[] = [
 export const PORTAL_WALK: Record<Broker, readonly PortalAction[] | null> = {
   kiwoom: KIWOOM_WALK,
   kis: null,
+  toss: null,
 };
 
 export const stagesOf = (walk: readonly PortalAction[]): readonly string[] => [...new Set(walk.map((action) => action.stage))];

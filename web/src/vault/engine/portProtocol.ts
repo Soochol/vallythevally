@@ -18,6 +18,7 @@ import {
 import type { EngineEndpoints } from "./endpoints";
 import type { AppOnlyAccountListing } from "./keys";
 import type { KisBridgeConfig } from "./kisBridge";
+import type { TossBridgeConfig } from "./tossBridge";
 import type {
   DeskEvent,
   EngineAccountQuery,
@@ -44,8 +45,8 @@ export interface OrderTiming {
 }
 
 export type ControlToWorker =
-  | { readonly type: "attach_app"; readonly account: VaultAccountId; readonly endpoints: EngineEndpoints; readonly auditOrigin: string; readonly claimFirst?: boolean; readonly measure?: boolean; readonly place?: EnginePlace; readonly kisBridge?: KisBridgeConfig; readonly tabLock?: string }
-  | { readonly type: "shell_bridge"; readonly bridge: KisBridgeConfig }
+  | { readonly type: "attach_app"; readonly account: VaultAccountId; readonly endpoints: EngineEndpoints; readonly auditOrigin: string; readonly claimFirst?: boolean; readonly measure?: boolean; readonly place?: EnginePlace; readonly kisBridge?: KisBridgeConfig; readonly tossBridge?: TossBridgeConfig; readonly tabLock?: string }
+  | { readonly type: "shell_bridge"; readonly bridge: KisBridgeConfig; readonly tossBridge?: TossBridgeConfig | null }
   | { readonly type: "module"; readonly bytes: ArrayBuffer }
   | { readonly type: "module_failed" }
   | { readonly type: "lock" }
@@ -55,7 +56,7 @@ export type WorkerToControl = { readonly type: "need_module" };
 
 export type AppToWorker =
   | { readonly type: "command"; readonly id?: number; readonly command: EngineAppCommand }
-  | { readonly type: "order"; readonly id: number; readonly order: SignedOrder; readonly tClick?: number }
+  | { readonly type: "order"; readonly id: number; readonly order: SignedOrder; readonly tClick?: number; readonly confirmHighValue?: boolean }
   | { readonly type: "order_ledger_heard"; readonly version: number }
   | { readonly type: "order_withdraw"; readonly key: string }
   | { readonly type: "query"; readonly id: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
@@ -200,7 +201,7 @@ export type ParsedAppPortMessage = AppToWorker | { readonly type: "unknown"; rea
 
 export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
-  const { type, id, command, order, tClick, target, query, version, key } = raw as Record<string, unknown>;
+  const { type, id, command, order, tClick, confirmHighValue, target, query, version, key } = raw as Record<string, unknown>;
   if (type === "bye") return { type: "bye" };
   if (type === "order_withdraw") return typeof key === "string" && WITHDRAWN_KEY.test(key) ? { type: "order_withdraw", key } : null;
   if (type === "order_ledger_heard") return typeof version === "number" && Number.isSafeInteger(version) && version >= 0 ? { type: "order_ledger_heard", version } : null;
@@ -216,7 +217,14 @@ export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
     const parsed = parseSignedOrder(order);
     if (!parsed) return { type: "unknown", id };
     if (tClick !== undefined && (typeof tClick !== "number" || !Number.isFinite(tClick))) return { type: "unknown", id };
-    return tClick === undefined ? { type: "order", id, order: parsed } : { type: "order", id, order: parsed, tClick };
+    if (confirmHighValue !== undefined && typeof confirmHighValue !== "boolean") return { type: "unknown", id };
+    return {
+      type: "order",
+      id,
+      order: parsed,
+      ...(tClick === undefined ? {} : { tClick }),
+      ...(confirmHighValue === true ? { confirmHighValue: true } : {}),
+    };
   }
   if (type === "query") {
     const parsedTarget = parseAccountTarget(target);

@@ -20,6 +20,7 @@ type BrokerText = Pick<BrokerEntry, "name" | "shortName" | "blurb" | "sourceNote
 const BROKER_TEXT: Record<Broker, BrokerText> = {
   kiwoom: { name: "키움증권", shortName: "키움", blurb: "앱키와 시크릿으로 연결합니다", sourceNote: null, realtimeLimit: null },
   kis: { name: "한국투자증권", shortName: "한투", blurb: "앱키·시크릿과 계좌번호로 연결합니다", sourceNote: "이 키의 시세는 분봉을 1분봉에서 만들고, 실시간은 40건까지입니다", realtimeLimit: 40 },
+  toss: { name: "토스증권", shortName: "토스", blurb: "앱키와 시크릿으로 연결합니다", sourceNote: "토스증권은 통합(SOR) 시세만 제공하며 실시간은 99건까지입니다", realtimeLimit: 99 },
 };
 
 const INPUT_OF_KEY_FIELD: Record<KeyField, InputField> = { app_key: "appKey", app_secret: "appSecret", account_no: "accountNo", hts_id: "htsId" };
@@ -29,7 +30,7 @@ const entryOf = (broker: Broker): BrokerEntry => {
   return { ...BROKER_TEXT[broker], inputFields: ["alias", ...profile.keyFields.map((field) => INPUT_OF_KEY_FIELD[field])], trading: profile.trading };
 };
 
-export const BROKERS: Record<Broker, BrokerEntry> = { kiwoom: entryOf("kiwoom"), kis: entryOf("kis") };
+export const BROKERS: Record<Broker, BrokerEntry> = { kiwoom: entryOf("kiwoom"), kis: entryOf("kis"), toss: entryOf("toss") };
 
 export const brokerOrder = (): Broker[] => BROKER_PROFILES.map((profile) => profile.broker);
 

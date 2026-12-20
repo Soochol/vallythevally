@@ -158,6 +158,24 @@ test("IP가 막히면 이유 글이 IP 상세를 연다", () => {
   expect(place()).toEqual(detailPlace({ kind: "ip" }));
 });
 
+test("토스 키가 token_lost로 막히면 다른 곳에서 토스에 연결함을 보이고 누르면 다시 연결을 호출한다", () => {
+  renderTab();
+  const TOSS_ID = "T".repeat(43);
+  act(() => {
+    state().receiveKeys([{ id: TOSS_ID, broker: "toss", alias: "토스 계좌" }]);
+    state().setOwner(TOSS_ID, "owned");
+    state().receiveEvent({ type: "key", key: TOSS_ID, view: { type: "ready" } });
+  });
+  expect(seatTotal()).toBe("99종목");
+  expect(screen.getByText("실시간 99건까지")).toBeTruthy();
+
+  act(() => state().receiveEvent({ type: "key", key: TOSS_ID, view: { type: "blocked", reason: "token_lost", sinceMs: 9 } }));
+  const retryButton = screen.getByRole("button", { name: "토스 계좌 다른 곳에서 토스에 연결함" });
+  expect(retryButton.textContent).toBe("다른 곳에서 토스에 연결함");
+  fireEvent.click(retryButton);
+  expect(calls).toEqual([`retry:${TOSS_ID}`]);
+});
+
 test("키 스위치는 켜면 이 기기에서 쓰고, 끄면 쓰지 않기와 다시 쓰기 명령을 부른다", () => {
   renderTab();
   expect(screen.getByRole("switch", { name: "주계좌 이 기기에서 쓰기" }).getAttribute("aria-checked")).toBe("true");

@@ -1,12 +1,13 @@
 import { describe, expect, test } from "vitest";
 
 const BROKER_NAME_LITERAL = /키움|한투|한국투자/;
-const BROKER_NAME_ACCESS = /(?:BROKERS\[[^\]]+\]|BROKER_GUIDE(?:\[[^\]]+\])?|\bguide)\??\.(?:name|shortName|keyLabelPrefix)\b|\{[^{}]*\b(?:shortName|keyLabelPrefix)\b[^{}]*\}\s*=\s*(?:BROKERS|BROKER_GUIDE)|\bWIZARD_BROKER_NAME\b/;
+const BROKER_NAME_ACCESS = /(?:BROKERS\[[^\]]+\]|BROKER_GUIDE(?:\[[^\]]+\])?|BROKER_NAMES(?:\[[^\]]+\])?|\bguide)\??\.(?:name|shortName|keyLabelPrefix)\b|\{[^{}]*\b(?:shortName|keyLabelPrefix)\b[^{}]*\}\s*=\s*(?:BROKERS|BROKER_GUIDE|BROKER_NAMES)|\bWIZARD_BROKER_NAME\b/;
 
 const SOURCES = import.meta.glob<string>(["/src/**/*.{ts,tsx}", "!/src/**/*.test.{ts,tsx}", "!/src/api/generated/**", "!/src/test/**"], { query: "?raw", import: "default", eager: true });
 
 const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "/src/lib/brokerGuides.ts": "key_issue_guide",
+  "/src/lib/brokerNames.ts": "key_issue_guide",
   "/src/lib/kiwoomPortal.ts": "key_issue_guide",
   "/src/vault-client/keyFlow.ts": "key_wizard",
   "/src/lib/brokers.ts": "broker_picker",

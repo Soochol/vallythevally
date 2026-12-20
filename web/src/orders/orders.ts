@@ -50,8 +50,12 @@ import type { OrderFence } from "./order/unresolved";
 import { confirmByUser, type OrderAudit } from "../vault/engine/orderAudit";
 import { signOrder, signResolution } from "./signing";
 
+export interface OrderCallOptions {
+  readonly confirmHighValue?: boolean;
+}
+
 export interface OrderCaller {
-  call(call: GatewayCall): Promise<GatewayOutcome>;
+  call(call: GatewayCall, options?: OrderCallOptions): Promise<GatewayOutcome>;
   withdraw?(idempotencyKey: string): void;
 }
 
@@ -695,7 +699,7 @@ export class DirectOrders {
     return command;
   }
 
-  private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, handOver?: PlaceHandOver): Promise<NotedCommand> {
+  private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, handOver?: PlaceHandOver, confirmHighValue = false): Promise<NotedCommand> {
     const at = Math.floor(this.deps.now() / 1000);
     const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null, note?: string): NotedCommand => {
       if (state === "unknown" && command.type === "place" && this.engineRoute(target)) this.deps.fence?.ask(commandId);
@@ -712,7 +716,7 @@ export class DirectOrders {
         this.signed.delete(commandId);
         return this.rejectNow(commandId, target, base, "not_sent");
       }
-      const answering = this.deps.gateway.call({ type: "order", order });
+      const answering = this.deps.gateway.call({ type: "order", order }, confirmHighValue ? { confirmHighValue: true } : undefined);
       handOver?.handedOver(() => this.deps.gateway.withdraw?.(commandId));
       outcome = await answering;
     } catch (error) {
@@ -749,7 +753,7 @@ export class DirectOrders {
     if (kind === "limit" && !validPrice(input.price)) return this.rejectNow(input.commandId, target, base, "invalid_order");
     const price = placePrice(kind, input);
     const funding = input.funding === undefined || input.funding === "cash" ? {} : { funding: input.funding };
-    return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity, ...funding }, base, handOver);
+    return this.send(input.commandId, target, { type: "place", target, symbol: input.code, side: input.side, venue: venueOf(input.venue), price, quantity: input.quantity, ...funding }, base, handOver, input.confirmHighValue);
   }
 
   private async openOrder(target: BrokerAccountRef, orderNo: string): Promise<OpenOrder | null> {
@@ -764,7 +768,7 @@ export class DirectOrders {
     const base = { kind: "modify", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: input.price, targetOrderNo: input.orderNo } as const;
     if (!order) return this.rejectNow(input.commandId, target, base, "order_not_found");
     if (!validPrice(input.price) || !canAmend(this.capabilitiesOfTarget(target))) return this.rejectNow(input.commandId, target, base, "invalid_order");
-    return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price: { kind: "limit", price: input.price }, quantity: order.remainingQuantity }, base);
+    return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price: { kind: "limit", price: input.price }, quantity: order.remainingQuantity }, base, undefined, input.confirmHighValue);
   }
 
   async cancel(input: OrderCancelInput): Promise<NotedCommand> {

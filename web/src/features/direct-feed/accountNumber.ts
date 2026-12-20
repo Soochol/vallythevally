@@ -8,5 +8,7 @@ export const maskedAccount = (account: string): string => maskedTail(digitsOf(ac
 
 export const fullAccount = (broker: Broker, account: string): string => {
   const digits = digitsOf(account);
-  return broker === "kis" ? `${digits.slice(0, 8)}-${digits.slice(8, 10)}` : `${digits.slice(0, 4)}-${digits.slice(4, 8)}`;
+  if (broker === "kis") return `${digits.slice(0, 8)}-${digits.slice(8, 10)}`;
+  if (broker === "toss") return account.includes("-") ? account : digits;
+  return `${digits.slice(0, 4)}-${digits.slice(4, 8)}`;
 };

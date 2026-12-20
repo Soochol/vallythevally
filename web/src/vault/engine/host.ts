@@ -1,6 +1,8 @@
+import type { Broker } from "../../api/generated/contract/Broker";
 import { FRAME_BAD_KEY, FRAME_MARKET, FRAME_OUTPUTS, type EngineCommandWire, type EngineEvent, type EngineFailStage, type EngineHttpCall, type EngineHttpResult, type EngineInput, type EngineLike, type EngineOutput } from "./types";
 import type { EngineEndpoints } from "./endpoints";
 import { buildKisHttpRequest, isKisOrderPath, kisBridgeWsTarget, kisNextPageKey, type KisBridgeConfig } from "./kisBridge";
+import { buildTossHttpRequest, isTossOrderPath, tossBridgeWsTarget, type TossBridgeConfig } from "./tossBridge";
 
 export const HTTP_TIMEOUT_MS = 10_000;
 const MAX_TIMER_MS = 2_147_483_647;
@@ -19,6 +21,7 @@ export interface HostDeps {
   readonly engine: EngineLike;
   readonly endpoints: EngineEndpoints;
   readonly kisBridge?: KisBridgeConfig | null;
+  readonly tossBridge?: TossBridgeConfig | null;
   readonly fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<{ readonly status: number; readonly headers?: { get(name: string): string | null }; text(): Promise<string> }>;
   readonly openSocket: (url: string, protocols?: readonly string[]) => HostSocket;
   readonly now: () => number;
@@ -49,6 +52,7 @@ export class EngineHost {
   private disposed = false;
   private faultCount = 0;
   private kisBridge: KisBridgeConfig | null;
+  private tossBridge: TossBridgeConfig | null;
 
   constructor(
     private readonly deps: HostDeps,
@@ -56,6 +60,7 @@ export class EngineHost {
     private readonly onMarket: (batch: Uint8Array, timing?: { readonly t1: number; readonly t2: number }) => void,
   ) {
     this.kisBridge = deps.kisBridge ?? null;
+    this.tossBridge = deps.tossBridge ?? null;
   }
 
   faults(): number {
@@ -64,7 +69,13 @@ export class EngineHost {
 
   setKisBridge(bridge: KisBridgeConfig | null): void {
     this.kisBridge = bridge;
-    this.command({ type: "set_host_capabilities", kis: bridge !== null });
+    this.command({ type: "set_host_capabilities", kis: this.kisBridge !== null, toss: this.tossBridge !== null });
+  }
+
+  setBridges(kis: KisBridgeConfig | null, toss: TossBridgeConfig | null): void {
+    this.kisBridge = kis;
+    this.tossBridge = toss;
+    this.command({ type: "set_host_capabilities", kis: this.kisBridge !== null, toss: this.tossBridge !== null });
   }
 
   command(command: EngineCommandWire): void {
@@ -138,7 +149,7 @@ export class EngineHost {
       case "http":
         return this.http(output.value);
       case "ws_open":
-        return this.open(output.value.key, output.value.broker ?? "kiwoom");
+        return this.open(output.value.key, output.value.broker ?? "kiwoom", output.value.token);
       case "ws_send": {
         const socket = this.sockets.get(output.value.key);
         if (socket?.readyState === SOCKET_OPEN) socket.send(output.value.text);
@@ -164,7 +175,7 @@ export class EngineHost {
     socket.close();
   }
 
-  private open(key: string, broker: "kiwoom" | "kis"): void {
+  private open(key: string, broker: Broker, token?: string): void {
     const previous = this.sockets.get(key);
     if (previous) this.detach(previous);
     let socket: HostSocket;
@@ -174,6 +185,13 @@ export class EngineHost {
         return;
       }
       const target = kisBridgeWsTarget(this.kisBridge);
+      socket = this.deps.openSocket(target.url, target.protocols);
+    } else if (broker === "toss") {
+      if (this.tossBridge === null || !token) {
+        this.dispatch({ type: "ws_closed", value: { key } });
+        return;
+      }
+      const target = tossBridgeWsTarget(this.tossBridge, token);
       socket = this.deps.openSocket(target.url, target.protocols);
     } else {
       socket = this.deps.openSocket(this.deps.endpoints.wsUrl);
@@ -208,17 +226,27 @@ export class EngineHost {
   }
 
   private fetchCall(call: EngineHttpCall, orderKey?: string): void {
-    const isKis = call.broker === "kis";
+    const broker = call.broker ?? "kiwoom";
     let url: string;
     let method: "GET" | "POST";
     let headers: Record<string, string>;
     let body: string | undefined;
-    if (isKis) {
+    if (broker === "kis") {
       if (this.kisBridge === null) {
         this.dispatch({ type: "http", value: { id: call.id, result: failed("connect", false) } });
         return;
       }
       const request = buildKisHttpRequest(this.kisBridge, call);
+      url = request.url;
+      method = request.method;
+      headers = request.headers;
+      body = request.body;
+    } else if (broker === "toss") {
+      if (this.tossBridge === null) {
+        this.dispatch({ type: "http", value: { id: call.id, result: failed("connect", false) } });
+        return;
+      }
+      const request = buildTossHttpRequest(this.tossBridge, call);
       url = request.url;
       method = request.method;
       headers = request.headers;
@@ -234,7 +262,7 @@ export class EngineHost {
       }
       body = call.body;
     }
-    const orderPath = isKis ? isKisOrderPath(call.path) : KIWOOM_ORDER_PATHS.has(call.path);
+    const orderPath = broker === "kis" ? isKisOrderPath(call.path) : broker === "toss" ? isTossOrderPath(call.path) : KIWOOM_ORDER_PATHS.has(call.path);
     const abort = new AbortController();
     let timedOut = false;
     const timer = this.deps.setTimer(() => {
@@ -248,10 +276,10 @@ export class EngineHost {
         async (response): Promise<EngineHttpResult> => {
           try {
             const responseBody = await response.text();
-            const contYn = !isKis ? response.headers?.get("cont-yn") : null;
+            const contYn = broker === "kiwoom" ? response.headers?.get("cont-yn") : null;
             const rawKiwoomNext = contYn === "Y" ? response.headers?.get("next-key")?.trim() : "";
-            const nextKey = isKis ? kisNextPageKey(response.headers) : rawKiwoomNext ? rawKiwoomNext : undefined;
-            const continuesWithoutKey = !isKis && contYn === "Y" && nextKey === undefined;
+            const nextKey = broker === "kis" ? kisNextPageKey(response.headers) : broker === "kiwoom" && rawKiwoomNext ? rawKiwoomNext : undefined;
+            const continuesWithoutKey = broker === "kiwoom" && contYn === "Y" && nextKey === undefined;
             return {
               type: "answered",
               status: response.status,

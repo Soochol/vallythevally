@@ -67,16 +67,16 @@ test("수동 줄은 안내와 단추 둘을 보이고, 후보를 고르면 그 �
   await waitFor(() => expect(onResolve).toHaveBeenCalledWith(KEY, "0000702"));
 });
 
-test("후보가 없으면 숫자만 받는 주문번호 칸을 보이고 입력한 번호로 확정한다", async () => {
+test("후보가 없으면 허용된 주문번호 문자만 받는 칸을 보이고 입력한 번호로 확정한다", async () => {
   const { onResolve } = mount({ ...base, stage: "manual" }, { candidates: () => Promise.resolve([]) });
   fireEvent.click(screen.getByTestId("unresolved-confirm-placed"));
   const input = await screen.findByTestId("unresolved-manual-no");
   const submit = screen.getByRole("button", { name: "확정" });
   expect((submit as HTMLButtonElement).disabled).toBe(true);
-  fireEvent.change(input, { target: { value: "12a3-4" } });
-  expect((input as HTMLInputElement).value).toBe("1234");
+  fireEvent.change(input, { target: { value: "ord_12a3-4 !@" } });
+  expect((input as HTMLInputElement).value).toBe("ord_12a3-4");
   fireEvent.click(submit);
-  await waitFor(() => expect(onResolve).toHaveBeenCalledWith(KEY, "1234"));
+  await waitFor(() => expect(onResolve).toHaveBeenCalledWith(KEY, "ord_12a3-4"));
 });
 
 test("주문 안 됨으로 확정은 2초 안에 한 번 더 눌러야 보내고, 2초가 지나면 처음으로 돌아간다", async () => {

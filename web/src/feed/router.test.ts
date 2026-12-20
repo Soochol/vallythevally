@@ -715,4 +715,39 @@ describe("직결 라우터(quote)", () => {
       { channel: "index", venue: "krx", symbol: "IDX:001" },
     ]);
   });
+
+  test("directOnly가 켜져 있으면 좌석 없는 종목은 허브로 넘기지 않고 rejected로 마감하며 지수는 허브를 쓴다", () => {
+    const r = rig();
+    let directOnlyFlag = true;
+    const engine: DirectEngine = {
+      ...r.engine,
+      presence: {
+        direct: (symbol) => r.presence.direct(symbol),
+        directOnly: () => directOnlyFlag,
+        subscribe: (listener) => r.presence.subscribe(listener),
+      },
+    };
+    const fallbackSubs: StreamRef[] = [];
+    const fallback: Pick<HubFeed, "subscribe"> = {
+      subscribe: (ref, handler) => {
+        fallbackSubs.push(ref);
+        handler({ type: "subscribed", stream: ref });
+        return () => {};
+      },
+    };
+    const source = directQuoteSource(engine, fallback, r.clock.deps);
+    const stockEvents: HubEvent[] = [];
+    const indexEvents: HubEvent[] = [];
+
+    source.subscribe({ channel: "quote", venue: "combined", symbol: "005930" }, (event) => stockEvents.push(event));
+    source.subscribe({ channel: "index", venue: "combined", symbol: "IDX:001" }, (event) => indexEvents.push(event));
+
+    expect(fallbackSubs).toEqual([{ channel: "index", venue: "combined", symbol: "IDX:001" }]);
+    expect(stockEvents).toEqual([{ type: "rejected", stream: { channel: "quote", venue: "combined", symbol: "005930" }, reason: "subscription_limit" }]);
+    expect(indexEvents).toEqual([{ type: "subscribed", stream: { channel: "index", venue: "combined", symbol: "IDX:001" } }]);
+
+    directOnlyFlag = false;
+    r.presence.set(["005930"]);
+    expect(r.engineSubs.some((sub) => sub.ref.symbol === "005930")).toBe(true);
+  });
 });

@@ -11,7 +11,7 @@ import { fakeApi } from "./dev/fakeApi.ts";
 const FIRST_LOAD_BUDGETS: readonly FirstLoadBudget[] = [{ entry: "main", maxGzipKb: 835 }, { entry: "vault", maxGzipKb: 17 }];
 
 const OUTSIDE_APP_GROUP = /([\\/]vault\.html$|[\\/]index\.html$|[\\/]src[\\/]main\.tsx$|[\\/]src[\\/]vault[\\/]|[\\/]src[\\/]wasm[\\/]engine[\\/])/;
-const VAULT_SHARED = /([\\/]src[\\/]vault[\\/](brokerKeys|bytes|protocol|sync|engine[\\/]kisBridge)\.ts$|[\\/]src[\\/]api[\\/]generated[\\/]brokerProfiles\.ts$|[\\/]src[\\/]lib[\\/](brokerGuides|keyShape|kiwoomPortal)\.ts$|[\\/]modulepreload-polyfill\.js$)/;
+const VAULT_SHARED = /([\\/]src[\\/]vault[\\/](brokerKeys|bytes|protocol|sync|engine[\\/](?:kisBridge|tossBridge))\.ts$|[\\/]src[\\/]api[\\/]generated[\\/]brokerProfiles\.ts$|[\\/]src[\\/]lib[\\/](brokerNames|keyShape)\.ts$|[\\/]modulepreload-polyfill\.js$)/;
 
 const CONFIG_DIR = dirname(fileURLToPath(import.meta.url));
 const ISOLATED_TEST_PATTERN = /\bvi\.(?:do)?(?:mock|unmock|Mock|Unmock)\(|\bvi\.resetModules\(/;

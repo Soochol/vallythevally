@@ -6,12 +6,14 @@ function rig() {
   const sent: (readonly string[])[] = [];
   const held: (readonly string[])[] = [];
   const windows: number[] = [];
+  const books: (readonly string[])[] = [];
   const timers: { at: number; run: () => void; live: boolean }[] = [];
   let now = 0;
-  const wants = new SeatWants((symbols, heldSymbols, windowCount) => {
+  const wants = new SeatWants((symbols, heldSymbols, windowCount, bookSymbols) => {
     sent.push(symbols);
     held.push(heldSymbols);
     windows.push(windowCount);
+    books.push(bookSymbols);
   }, {
     setTimer: (run, ms) => {
       const timer = { at: now + ms, run, live: true };
@@ -27,7 +29,7 @@ function rig() {
       timer.run();
     }
   };
-  return { wants, sent, held, windows, advance };
+  return { wants, sent, held, windows, books, advance };
 }
 
 describe("원하는 종목 목록", () => {
@@ -195,5 +197,20 @@ describe("원하는 종목 목록", () => {
     close();
     r.advance(WANT_DEBOUNCE_MS);
     expect(r.held.at(-1)).toEqual(["000001", "000002"]);
+  });
+
+  test("호가 순위 종목만 books 목록으로 따로 전달하고, 호가창을 닫아 체결만 남으면 books가 비어 다시 전송한다", () => {
+    const r = rig();
+    const stopBook = r.wants.add("005930", WANT_PRIORITY.book);
+    r.wants.add("005930", WANT_PRIORITY.trades);
+    r.wants.add("000660", WANT_PRIORITY.watch);
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.sent.at(-1)).toEqual(["005930", "000660"]);
+    expect(r.books.at(-1)).toEqual(["005930"]);
+
+    stopBook();
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.sent.at(-1)).toEqual(["005930", "000660"]);
+    expect(r.books.at(-1)).toEqual([]);
   });
 });

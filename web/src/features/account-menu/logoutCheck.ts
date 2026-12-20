@@ -5,6 +5,7 @@ import { accountRefOf } from "../../orders/orders";
 import { ordersRuntime } from "../../orders/start";
 import { isBrokerDirectHere } from "../../shell";
 import { useKeyPresenceStore, type PresenceKey } from "../../stores/keyPresence";
+import { takesKeyField } from "../../vault/brokerKeys";
 import type { AppOnlyAccountListing } from "../../vault/engine/keys";
 import type { KeyStorage } from "./accountMenuView";
 
@@ -50,7 +51,7 @@ export function hasStoredDeviceKeys(presence: Pick<PresenceKeySummary, "vault" |
 function isKeySettling(key: Pick<PresenceKey, "broker" | "owner" | "view" | "account">): boolean {
   if (key.owner === "elsewhere" || key.owner === "taken_over") return false;
   if (key.owner === "pending") return key.view === null || key.view.type === "issuing" || key.view.type === "waiting" || key.view.type === "disabled";
-  if (key.broker === "kiwoom" && key.account === null && key.view?.type === "ready") return true;
+  if (!takesKeyField(key.broker, "account_no") && key.account === null && key.view?.type === "ready") return true;
   return key.view === null || key.view.type === "issuing" || key.view.type === "waiting";
 }
 

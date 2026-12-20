@@ -1,4 +1,5 @@
 import { type Dispatch, type ReactNode, useState } from "react";
+import type { Broker } from "../../api/generated/Broker";
 import { checkKeyPairShape, KEY_TRIMMED_NOTICE, type KeyShapeIssue } from "../../lib/keyShape";
 import { KIWOOM_PORTAL_URL } from "../../lib/kiwoomPortal";
 import { ExternalLinkIcon } from "../../ui/icons";
@@ -34,8 +35,9 @@ export function CommandAlert({ error, mapped }: { error: string | null; mapped: 
   return error === null ? null : <p role="alert" className={mapped ? "sr-only" : "text-m text-danger"}>{error}</p>;
 }
 
-export function KeyPortalNote({ broker = "kiwoom" }: { broker?: "kiwoom" | "kis" }) {
+export function KeyPortalNote({ broker = "kiwoom" }: { broker?: Broker }) {
   if (broker === "kis") return <p className="text-s text-text-2">앱키·시크릿은 한국투자증권 Open API에서 받고, 계좌번호는 그 앱키를 신청한 계좌를 넣습니다</p>;
+  if (broker === "toss") return <p className="text-s text-text-2">앱키·시크릿은 토스증권 Open API 포털에서 받습니다</p>;
   return (
     <div className="text-s flex flex-wrap items-center justify-between gap-2 text-text-2">
       <p className="min-w-0">앱키는 키움 REST API 포털의 계좌 App Key 관리에서 받습니다</p>

@@ -5,6 +5,7 @@ import type { BatcherDeps, BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
 import type { EngineDisabledKeyStore, EngineKeySource, VaultBroadcastMessage } from "./keys";
 import type { KisBridgeConfig } from "./kisBridge";
+import type { TossBridgeConfig } from "./tossBridge";
 import type { MarketQueryTarget } from "./marketQueries";
 import type { ModuleRelay } from "./moduleRelay";
 import type { OrderAudit } from "./orderAudit";
@@ -24,6 +25,7 @@ export interface AppPort {
 export interface RunningEngine {
   command(command: import("./types").EngineCommandWire): void;
   setKisBridge?(bridge: KisBridgeConfig | null): void;
+  setBridges?(kis: KisBridgeConfig | null, toss: TossBridgeConfig | null): void;
   dispose(): void;
 }
 
@@ -35,6 +37,7 @@ export interface EngineStartHooks {
   readonly beforeOrderSend: (key: string) => Promise<boolean>;
   readonly onOrderSend: (key: string, atMs: number) => void;
   readonly kisBridge?: KisBridgeConfig | null;
+  readonly tossBridge?: TossBridgeConfig | null;
 }
 
 export type VaultSignal = VaultBroadcastMessage;
@@ -65,6 +68,7 @@ export interface AppPortState {
   hidden: boolean;
   wants: readonly string[];
   held: readonly string[];
+  bookSymbols: readonly string[];
   wantSet: ReadonlySet<string>;
   tabLock: string | null;
   measure: boolean;

@@ -1,5 +1,6 @@
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
 import type { VaultKdf } from "../api/generated/contract/VaultKdf";
+import { isBroker } from "./brokerKeys";
 import { buffer, fromBase64url, toBase64url, utf8 } from "./bytes";
 import type { StoredKey } from "./store";
 
@@ -88,7 +89,7 @@ function isStoredKey(value: unknown): value is StoredKey {
   if (typeof value !== "object" || value === null) return false;
   const key = value as Record<string, unknown>;
   const optional = (field: unknown) => field === undefined || typeof field === "string";
-  return (key.broker === "kiwoom" || key.broker === "kis") && typeof key.label === "string" && typeof key.appKey === "string" && typeof key.appSecret === "string" && optional(key.htsId) && optional(key.accountNo);
+  return isBroker(key.broker) && typeof key.label === "string" && typeof key.appKey === "string" && typeof key.appSecret === "string" && optional(key.htsId) && optional(key.accountNo);
 }
 
 export async function openKeys(blob: VaultBlob, password: string, account: string): Promise<{ readonly ok: true; readonly keys: StoredKey[] } | { readonly ok: false; readonly code: SyncFailure }> {

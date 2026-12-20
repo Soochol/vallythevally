@@ -40,11 +40,12 @@ export class SeatWants {
   private timer: unknown = null;
   private sent: readonly string[] = [];
   private sentWindows = 0;
+  private sentBooks: readonly string[] = [];
   private held: readonly string[] = [];
   private workspace: WorkspaceSeats = NO_WORKSPACE_SEATS;
 
   constructor(
-    private readonly send: (symbols: readonly string[], held: readonly string[], windows: number) => void,
+    private readonly send: (symbols: readonly string[], held: readonly string[], windows: number, books: readonly string[]) => void,
     private readonly deps: SeatWantsDeps,
   ) {}
 
@@ -86,7 +87,8 @@ export class SeatWants {
       const ranked = this.ranked();
       const next = ranked.map((want) => want.symbol);
       const windows = ranked.filter((want) => want.priority < WANT_PRIORITY.watch).length;
-      if (windows === this.sentWindows && sameSymbols(next, this.sent)) return;
+      const books = ranked.filter((want) => want.priority === WANT_PRIORITY.book).map((want) => want.symbol);
+      if (windows === this.sentWindows && sameSymbols(next, this.sent) && sameSymbols(books, this.sentBooks)) return;
       const wanted = new Set(next);
       const justLeft = this.sent.filter((symbol) => !wanted.has(symbol));
       const left = [...justLeft, ...this.held.filter((symbol) => !wanted.has(symbol))];
@@ -94,7 +96,8 @@ export class SeatWants {
       this.held = [...left.filter((symbol) => watched.has(symbol)), ...left.filter((symbol) => !watched.has(symbol))].slice(0, MAX_WANTED_SYMBOLS - next.length);
       this.sent = next;
       this.sentWindows = windows;
-      this.send(next, this.held, windows);
+      this.sentBooks = books;
+      this.send(next, this.held, windows, books);
     }, WANT_DEBOUNCE_MS);
   }
 }

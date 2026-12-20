@@ -2,7 +2,7 @@ import { installDirectMarketRoute } from "../api/http";
 import { isBrokerDirectHere } from "../shell";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../orders/transport";
 import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../orders/unresolvedWatch";
-import { directKiwoomUsable, directUsable, liveDirectSeats, seatDirectLive, useKeyPresenceStore } from "../stores/keyPresence";
+import { directKiwoomUsable, directUsable, liveDirectSeats, seatDirectLive, tossDirectOnly, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
@@ -79,7 +79,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   const onVisible = () => {
     if (document.visibilityState === "visible") void ledger?.refresh();
   };
-  const wants = new SeatWants((symbols, held, windows) => port.setWants(symbols, held, windows), browserSeatWantsDeps);
+  const wants = new SeatWants((symbols, held, windows, books) => port.setWants(symbols, held, windows, books), browserSeatWantsDeps);
   const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger?.versionHeard(version), () => void ledger?.refresh());
   const controls = createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
   let marketClient: DirectMarketClient | null = null;
@@ -131,7 +131,11 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   return {
     engine: {
       feed,
-      presence: { direct: (symbol) => seatDirectLive(presence.getState(), symbol), subscribe: (listener) => presence.subscribe(listener) },
+      presence: {
+        direct: (symbol) => seatDirectLive(presence.getState(), symbol),
+        directOnly: () => tossDirectOnly(presence.getState()),
+        subscribe: (listener) => presence.subscribe(listener),
+      },
       wants,
     },
     start: () => {

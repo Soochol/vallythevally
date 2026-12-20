@@ -22,14 +22,20 @@ const MAX_LOAD_RETRIES = 3;
 
 type UnavailableCause = EngineUnavailableReason | "timeout" | "protocol";
 
+export interface ShellBridgeConfig extends KisBridgeConfig {
+  readonly tossPort?: number;
+  readonly tossTicket?: string;
+}
+
 interface SentWants {
   readonly symbols: readonly string[];
   readonly held: readonly string[];
+  readonly bookSymbols: readonly string[];
   readonly windows: number;
   readonly hidden: boolean;
 }
 
-const NO_WANTS: SentWants = { symbols: [], held: [], windows: 0, hidden: false };
+const NO_WANTS: SentWants = { symbols: [], held: [], bookSymbols: [], windows: 0, hidden: false };
 
 const KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 
@@ -94,7 +100,7 @@ export interface EnginePortDeps {
   readonly visibility: PageVisibility;
   readonly measure?: boolean;
   readonly place?: EnginePlace;
-  readonly readShellBridge?: () => Promise<KisBridgeConfig | null>;
+  readonly readShellBridge?: () => Promise<ShellBridgeConfig | null>;
   readonly epochNow?: () => number;
   readonly recordMeasure?: (kind: "market" | "order", entry: MarketMeasureEntry | OrderMeasureEntry) => void;
 }
@@ -149,9 +155,9 @@ export class EnginePort {
   private retryCount = 0;
   private vaultKeys = 0;
   private vaultReport: VaultReport = VAULT_UNKNOWN;
-  private bridgePromise: Promise<KisBridgeConfig | null> | null = null;
+  private bridgePromise: Promise<ShellBridgeConfig | null> | null = null;
   private bridgeResolved = false;
-  private bridgeValue: KisBridgeConfig | null = null;
+  private bridgeValue: ShellBridgeConfig | null = null;
   private startEpoch = 0;
 
   constructor(private readonly deps: EnginePortDeps) {}
@@ -212,14 +218,14 @@ export class EnginePort {
     this.setState("off");
   }
 
-  setWants(symbols: readonly string[], held: readonly string[] = [], windows = 0): void {
-    this.lastWants = { symbols, held, windows, hidden: false };
+  setWants(symbols: readonly string[], held: readonly string[] = [], windows = 0, bookSymbols: readonly string[] = []): void {
+    this.lastWants = { symbols, held, bookSymbols, windows, hidden: false };
     this.syncWants();
   }
 
   command(command: EngineAppCommand): void {
     if (command.type === "want_symbols") {
-      this.setWants(command.symbols, command.held, command.windows);
+      this.setWants(command.symbols, command.held, command.windows, command.bookSymbols);
       return;
     }
     if ((this.current !== "starting" && this.current !== "ready") || this.workerPort === null) return;
@@ -262,15 +268,32 @@ export class EnginePort {
   private syncWants(): void {
     const next = this.activeWants();
     const sent = this.lastSentWants;
-    if (sameSymbols(next.symbols, sent.symbols) && sameSymbols(next.held, sent.held) && next.windows === sent.windows && next.hidden === sent.hidden) return;
+    if (
+      sameSymbols(next.symbols, sent.symbols) &&
+      sameSymbols(next.held, sent.held) &&
+      sameSymbols(next.bookSymbols, sent.bookSymbols) &&
+      next.windows === sent.windows &&
+      next.hidden === sent.hidden
+    ) return;
     this.postWants(next);
   }
 
   private postWants(wants: SentWants): void {
     if ((this.current !== "starting" && this.current !== "ready") || this.workerPort === null) return;
     this.lastSentWants = wants;
-    const { symbols, held, windows, hidden } = wants;
-    this.workerPort.postMessage({ type: "command", id: this.nextId++, command: { type: "want_symbols", symbols, ...(held.length > 0 ? { held } : {}), ...(windows > 0 ? { windows } : {}), ...(hidden ? { hidden } : {}) } });
+    const { symbols, held, bookSymbols, windows, hidden } = wants;
+    this.workerPort.postMessage({
+      type: "command",
+      id: this.nextId++,
+      command: {
+        type: "want_symbols",
+        symbols,
+        ...(held.length > 0 ? { held } : {}),
+        ...(bookSymbols.length > 0 ? { bookSymbols } : {}),
+        ...(windows > 0 ? { windows } : {}),
+        ...(hidden ? { hidden } : {}),
+      },
+    });
   }
 
   private closeWorkerPort(): void {
@@ -434,8 +457,17 @@ export class EnginePort {
       this.readyTimer = null;
       if (this.current === "starting") this.unavailable("timeout");
     }, ENGINE_READY_WAIT_MS);
-    const sendHello = (bridge: KisBridgeConfig | null) => {
-      if (bridge !== null) this.postFrame({ type: "shell_bridge", port: bridge.port, ticket: bridge.ticket });
+    const sendHello = (bridge: ShellBridgeConfig | null) => {
+      if (bridge !== null) {
+        this.postFrame({
+          type: "shell_bridge",
+          port: bridge.port,
+          ticket: bridge.ticket,
+          ...(bridge.tossPort !== undefined && bridge.tossTicket !== undefined
+            ? { tossPort: bridge.tossPort, tossTicket: bridge.tossTicket }
+            : {}),
+        });
+      }
       this.postFrame({
         type: "engine_hello",
         version: ENGINE_VERSION,
@@ -516,7 +548,14 @@ export function browserEnginePortDeps(vault: VaultLocation): EnginePortDeps {
           place: "app" as const,
           readShellBridge: async () => {
             const info = await readShellInfo();
-            return info === null ? null : { port: info.kisBridgePort, ticket: info.kisBridgeTicket };
+            if (info === null) return null;
+            return {
+              port: info.kisBridgePort,
+              ticket: info.kisBridgeTicket,
+              ...(info.tossBridgePort !== undefined && info.tossBridgeTicket !== undefined
+                ? { tossPort: info.tossBridgePort, tossTicket: info.tossBridgeTicket }
+                : {}),
+            };
           },
         }
       : {}),

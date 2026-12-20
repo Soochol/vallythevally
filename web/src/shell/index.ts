@@ -10,6 +10,8 @@ export interface ShellInfo {
   readonly version: string;
   readonly kisBridgePort: number;
   readonly kisBridgeTicket: string;
+  readonly tossBridgePort?: number;
+  readonly tossBridgeTicket?: string;
 }
 
 export interface ShellHost {
@@ -20,6 +22,7 @@ export interface ShellHost {
 const APP_VAULT_PREFIX = "/app/";
 const BRIDGE_TICKET = /^[A-Za-z0-9._-]{1,256}$/;
 const hostsWithoutBridge = new WeakSet<ShellHost>();
+const hostsWithoutTossBridge = new WeakSet<ShellHost>();
 
 declare global {
   interface Window {
@@ -94,18 +97,38 @@ export function parseShellInfo(value: unknown): ShellInfo | null {
   if (version === "" || typeof port !== "number" || !Number.isSafeInteger(port) || port < 1 || port > 65535 || !BRIDGE_TICKET.test(ticket)) {
     return null;
   }
-  return { version, kisBridgePort: port, kisBridgeTicket: ticket };
+  const rawTossPort = value.tossBridgePort;
+  const rawTossTicket = typeof value.tossBridgeTicket === "string" ? value.tossBridgeTicket.trim() : "";
+  const validToss =
+    typeof rawTossPort === "number" &&
+    Number.isSafeInteger(rawTossPort) &&
+    rawTossPort >= 1 &&
+    rawTossPort <= 65535 &&
+    BRIDGE_TICKET.test(rawTossTicket);
+  return validToss
+    ? { version, kisBridgePort: port, kisBridgeTicket: ticket, tossBridgePort: rawTossPort, tossBridgeTicket: rawTossTicket }
+    : { version, kisBridgePort: port, kisBridgeTicket: ticket };
 }
 
 export async function readShellInfo(host: ShellHost | null = defaultHost()): Promise<ShellInfo | null> {
   if (!isDesktopApp(host) || host === null) return null;
   try {
     const parsed = parseShellInfo(await invokeShellCommand("shell_info", undefined, host));
-    if (parsed === null) hostsWithoutBridge.add(host);
-    else hostsWithoutBridge.delete(host);
+    if (parsed === null) {
+      hostsWithoutBridge.add(host);
+      hostsWithoutTossBridge.add(host);
+    } else {
+      hostsWithoutBridge.delete(host);
+      if (parsed.tossBridgePort !== undefined && parsed.tossBridgeTicket !== undefined) {
+        hostsWithoutTossBridge.delete(host);
+      } else {
+        hostsWithoutTossBridge.add(host);
+      }
+    }
     return parsed;
   } catch {
     hostsWithoutBridge.add(host);
+    hostsWithoutTossBridge.add(host);
     return null;
   }
 }
@@ -124,7 +147,11 @@ export function resolveVaultUrl(rawUrl: string, host: ShellHost | null = default
 
 export function isBrokerAppOnlyHere(broker: Broker, host: ShellHost | null = defaultHost()): boolean {
   const placement = BROKER_PROFILE[broker].placement;
-  const appAvailable = isDesktopApp(host) && !(host !== null && hostsWithoutBridge.has(host));
+  const hasHostBridge =
+    host !== null &&
+    !hostsWithoutBridge.has(host) &&
+    (broker !== "toss" || !hostsWithoutTossBridge.has(host));
+  const appAvailable = isDesktopApp(host) && hasHostBridge;
   return (appAvailable ? placement.app : placement.web) === "app_only";
 }
 

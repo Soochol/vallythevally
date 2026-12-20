@@ -18,7 +18,7 @@ function tick(clock: FakeClock, ms: number): number {
 
 function bootWasm(symbols: readonly string[]) {
   const clock = new FakeClock();
-  const handle = EngineHandle.withCapabilities(clock.nowMs, 5_000, false);
+  const handle = EngineHandle.withCapabilities(clock.nowMs, 5_000, false, false);
   const keyId = "A".repeat(43);
   const issued = JSON.parse(
     handle.step(
@@ -113,7 +113,7 @@ describe("실제 WASM 교차·SeatWants 정합 (3-W4b)", () => {
     }
 
     const hostClock = new FakeClock();
-    const hostHandle = EngineHandle.withCapabilities(hostClock.nowMs, 5_000, false);
+    const hostHandle = EngineHandle.withCapabilities(hostClock.nowMs, 5_000, false, false);
     handles.push(hostHandle);
     const sockets: FakeSocket[] = [];
     const actual: EngineMarketData[] = [];

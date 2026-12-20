@@ -5,7 +5,8 @@ import { isBrokerDirectHere } from "../shell";
 import { accountRefOf } from "../orders/orders";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import { type EngineState, VAULT_UNKNOWN, type VaultReport } from "../feed/enginePort";
-import { WATCH_SYMBOLS_PER_KEY } from "../vault-client/directFeedCopy";
+import { TOSS_WATCH_SYMBOLS_LIMIT, WATCH_SYMBOLS_PER_KEY } from "../vault-client/directFeedCopy";
+import { takesKeyField } from "../vault/brokerKeys";
 import type { AppOnlyAccountListing } from "../vault/engine/keys";
 import type { EngineAppEvent, EngineKeyView, EnginePoolView } from "../vault/engine/types";
 import type { EngineKeyListing } from "../vault/protocol";
@@ -147,6 +148,7 @@ const withoutKey = <T,>(record: Readonly<Record<string, T>>, key: string): Recor
 const SEAT_BROKER: Readonly<Record<PresenceKey["broker"], boolean>> = {
   kiwoom: true,
   kis: false,
+  toss: true,
 };
 
 export const countsAsSeatKey = (key: Pick<PresenceKey, "broker" | "owner" | "disabled">): boolean =>
@@ -163,30 +165,38 @@ const isPoolRunning = (state: Pick<KeyPresenceState, "engine" | "pool">): boolea
 
 const sessionLive = (session: BrokerSessionState | undefined): boolean => session === undefined || session === "connected";
 
+export const kiwoomSeatReadyCount = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): number =>
+  isPoolRunning(state) ? state.keys.filter((key) => key.broker === "kiwoom" && isOwnedReadyKey(key)).length : 0;
+
+export const tossSeatReadyCount = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): number =>
+  isPoolRunning(state) ? state.keys.filter((key) => key.broker === "toss" && isOwnedReadyKey(key)).length : 0;
+
 export const usableDirectKeyCount = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): number =>
   isPoolRunning(state) ? state.keys.filter(keySeatReady).length : 0;
 
 export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
   usableDirectKeyCount(state) > 0;
 
-const capFromUsableKeys = (usable: number, publicMode: boolean): number | null =>
-  publicMode && usable > 0 ? WATCH_SYMBOLS_PER_KEY * usable : null;
+export const tossDirectOnly = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
+  isPoolRunning(state) && kiwoomSeatReadyCount(state) === 0 && tossSeatReadyCount(state) > 0;
 
 export function watchlistSymbolCap(
   state: Pick<KeyPresenceState, "engine" | "pool" | "keys">,
   publicMode: boolean,
 ): number | null {
-  return capFromUsableKeys(usableDirectKeyCount(state), publicMode);
+  if (!publicMode || !isPoolRunning(state)) return null;
+  const kiwoom = kiwoomSeatReadyCount(state);
+  if (kiwoom > 0) return WATCH_SYMBOLS_PER_KEY * kiwoom;
+  return tossSeatReadyCount(state) > 0 ? TOSS_WATCH_SYMBOLS_LIMIT : null;
 }
 
 export function useWatchlistSymbolCap(): number | null {
   const publicMode = usePublicMode();
-  const usable = useKeyPresenceStore(usableDirectKeyCount);
-  return capFromUsableKeys(usable, publicMode);
+  return useKeyPresenceStore((state) => watchlistSymbolCap(state, publicMode));
 }
 
 export const directKiwoomUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
-  isPoolRunning(state) && state.keys.some((key) => key.broker === "kiwoom" && isOwnedReadyKey(key));
+  kiwoomSeatReadyCount(state) > 0;
 
 export function seatDirectLive(
   state: Pick<KeyPresenceState, "engine" | "pool" | "keys" | "seats" | "sessions">,
@@ -238,7 +248,7 @@ export function presenceAccountsSettling(state: Pick<KeyPresenceState, "vault" |
   if (state.engine !== "ready") return true;
   if (state.keys.length === 0 && state.appOnlyAccounts.length === 0) return true;
   return state.keys.some((key) => {
-    if (key.disabled || key.broker !== "kiwoom" || !isBrokerDirectHere(key.broker) || key.account !== null) return false;
+    if (key.disabled || takesKeyField(key.broker, "account_no") || !isBrokerDirectHere(key.broker) || key.account !== null) return false;
     if (key.owner === "elsewhere" || key.owner === "taken_over") return false;
     if (key.owner === "pending" && key.view?.type === "disabled") return true;
     return key.view === null || !SETTLED_KEY_VIEWS.has(key.view.type);

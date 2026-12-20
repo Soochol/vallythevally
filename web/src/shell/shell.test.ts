@@ -167,6 +167,40 @@ describe("껍데기 정보와 앱 전용 금고 경로", () => {
     expect(await readShellInfo(brokenHost)).toBeNull();
     expect(isBrokerAppOnlyHere("kis", brokenHost)).toBe(true);
     expect(isBrokerDirectHere("kis", brokenHost)).toBe(false);
+    expect(isBrokerAppOnlyHere("toss", brokenHost)).toBe(true);
+    expect(isBrokerDirectHere("toss", brokenHost)).toBe(false);
     expect(isBrokerDirectHere("kiwoom", brokenHost)).toBe(true);
+
+    const legacyAppHost = {
+      __TAURI_INTERNALS__: {
+        invoke: vi.fn(async () => ({ version: "0.1.0", kisBridgePort: 45555, kisBridgeTicket: "T-123" })),
+      },
+    };
+    expect(await readShellInfo(legacyAppHost)).toEqual({ version: "0.1.0", kisBridgePort: 45555, kisBridgeTicket: "T-123" });
+    expect(isBrokerDirectHere("kis", legacyAppHost)).toBe(true);
+    expect(isBrokerAppOnlyHere("toss", legacyAppHost)).toBe(true);
+    expect(isBrokerDirectHere("toss", legacyAppHost)).toBe(false);
+
+    const tossAppHost = {
+      __TAURI_INTERNALS__: {
+        invoke: vi.fn(async () => ({
+          version: "0.2.0",
+          kisBridgePort: 45555,
+          kisBridgeTicket: "T-123",
+          tossBridgePort: 45555,
+          tossBridgeTicket: "T-123",
+        })),
+      },
+    };
+    expect(await readShellInfo(tossAppHost)).toEqual({
+      version: "0.2.0",
+      kisBridgePort: 45555,
+      kisBridgeTicket: "T-123",
+      tossBridgePort: 45555,
+      tossBridgeTicket: "T-123",
+    });
+    expect(isBrokerAppOnlyHere("toss", tossAppHost)).toBe(false);
+    expect(isBrokerDirectHere("toss", tossAppHost)).toBe(true);
+    expect(isBrokerAppOnlyHere("toss", {})).toBe(true);
   });
 });

@@ -75,7 +75,7 @@ describe("real WASM market REST cross-boundary verification", () => {
   ) {
     const clock = new FakeClock();
     clock.nowMs = KST_2026_11_09_10_01;
-    const handle = EngineHandle.withCapabilities(clock.nowMs, 5_000, false);
+    const handle = EngineHandle.withCapabilities(clock.nowMs, 5_000, false, false);
     handles.push(handle);
     const fetches: RecordedFetch[] = [];
     const results = new Map<number, EngineMarketQueryOutcome>();
