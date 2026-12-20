@@ -1,5 +1,5 @@
-import type { Density } from "../../persist/density";
-import { contentMinSize, WINDOW_HEAD_HEIGHT, type WindowKind } from "../kinds";
+import { DEFAULT_DENSITY, type Density } from "../../persist/density";
+import { contentMinSize, isLadderKind, WINDOW_HEAD_HEIGHT, type WindowKind } from "../kinds";
 import type { Rect } from "../placement";
 
 export type Size = { w: number; h: number };
@@ -15,9 +15,14 @@ export const toPx = (rect: Rect, area: Area): Rect => ({ x: rect.x * area.w, y: 
 
 export const toRatio = (rect: Rect, area: Area): Rect => ({ x: rect.x / area.w, y: rect.y / area.h, w: rect.w / area.w, h: rect.h / area.h });
 
-export function minWindowSize(kind: WindowKind, density: Density = "normal"): Size {
+export function minWindowSize(kind: WindowKind, density: Density = DEFAULT_DENSITY): Size {
   const { w, h } = contentMinSize(kind, density);
   return { w, h: h + WINDOW_HEAD_HEIGHT };
+}
+
+export function effectiveMinWindowSize(kind: WindowKind, area: Area, density: Density = DEFAULT_DENSITY): Size {
+  const min = minWindowSize(kind, density);
+  return isLadderKind(kind) ? { w: min.w, h: Math.min(min.h, area.h) } : min;
 }
 
 export const clamp = (value: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, value));

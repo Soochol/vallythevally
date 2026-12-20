@@ -46,9 +46,9 @@ test("1256×684 영역에서 묶음과 경계가 빈틈도 겹침도 없이 영�
   expect(layout.groups[3]?.rect).toEqual({ x: 909, y: 414, w: 347, h: 270 });
 });
 
-test("묶음의 최소 크기는 탭 최소 크기의 큰 값에 창 머리를 더하고, 나눔은 간격과 함께 더한다", () => {
-  expect(dockMinSize(group("g3", ["w", "s"]), space)).toEqual({ w: 280, h: 240 + 28 });
-  expect(dockMinSize(tree, space)).toEqual({ w: 280 + 280 + 6, h: Math.max(188 + 188 + 6, 268 + 228 + 6) });
+test("묶음의 최소 크기는 탭 최소 크기의 큰 값에 탭 줄을 더하고, 나눔은 간격과 함께 더한다", () => {
+  expect(dockMinSize(group("g3", ["w", "s"]), space)).toEqual({ w: 280, h: 240 + 32 });
+  expect(dockMinSize(tree, space)).toEqual({ w: 280 + 280 + 6, h: Math.max(192 + 192 + 6, 272 + 232 + 6) });
 });
 
 test("경계를 옮기면 비율이 바뀌고, 최소 크기에 닿으면 멈췄다고 알린다", () => {
@@ -62,7 +62,7 @@ test("경계를 옮기면 비율이 바뀌고, 최소 크기에 닿으면 멈췄
 
   const pulled = moveDivider(dock, ["first"], 0.01, space);
   expect(pulled.clamped).toBe(true);
-  expect(layoutDock(pulled.dock.root, space.area, space.gap).groups[0]?.rect.h).toBe(160 + 28);
+  expect(layoutDock(pulled.dock.root, space.area, space.gap).groups[0]?.rect.h).toBe(160 + 32);
   expect(dock.root).toBe(tree);
 });
 

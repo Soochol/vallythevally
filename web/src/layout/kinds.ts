@@ -1,7 +1,8 @@
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
-import type { Density } from "../persist/density";
+import { DEFAULT_DENSITY, densitySpec, type Density } from "../persist/density";
 
 export const WINDOW_HEAD_HEIGHT = 28;
+export const DOCK_TABS_HEIGHT = 32;
 export const WINDOW_BORDER_X = 2;
 export const MAX_WINDOWS = 50;
 
@@ -10,11 +11,42 @@ export type HomeSpot = "wide" | "side";
 export type SeatRank = "book" | "trades" | "bars" | "other";
 type KindSize = { readonly w: number; readonly h: number };
 
+const LADDER_ROW_COUNT = 20;
+const LADDER_PADDING_TOP = 4;
+const BOOK_HEAD_HEIGHT = 32;
+const ORDER_ACCOUNT_HEIGHT = 52;
+const LADDER_FOOTER_HEIGHT = 28;
+const LADDER_STATUS_HEIGHT = 24;
+const ORDER_QTY_TIGHT_HEIGHT = 28;
+const ORDER_QTY_HEIGHT = 36;
+const TIGHT_ORDER_QTY_DENSITIES: ReadonlySet<Density> = new Set<Density>(["nano", "micro", "ultra"]);
+
+const ladderContentHeight = (density: Density): number =>
+  LADDER_ROW_COUNT * densitySpec(density).ladderRowPx + LADDER_PADDING_TOP;
+
+const ladderStatusHeight = (density: Density): number => (density === "nano" ? 0 : LADDER_STATUS_HEIGHT);
+
+const minSizeByDensity = (w: number, chromeHeight: (density: Density) => number): Readonly<Record<Density, KindSize>> =>
+  Object.freeze({
+    nano: { w, h: chromeHeight("nano") + ladderContentHeight("nano") + ladderStatusHeight("nano") },
+    micro: { w, h: chromeHeight("micro") + ladderContentHeight("micro") + ladderStatusHeight("micro") },
+    ultra: { w, h: chromeHeight("ultra") + ladderContentHeight("ultra") + ladderStatusHeight("ultra") },
+    compact: { w, h: chromeHeight("compact") + ladderContentHeight("compact") + ladderStatusHeight("compact") },
+    normal: { w, h: chromeHeight("normal") + ladderContentHeight("normal") + ladderStatusHeight("normal") },
+    spacious: { w, h: chromeHeight("spacious") + ladderContentHeight("spacious") + ladderStatusHeight("spacious") },
+  });
+
+const BOOK_MIN_SIZE_BY_DENSITY = minSizeByDensity(200, () => BOOK_HEAD_HEIGHT + LADDER_FOOTER_HEIGHT);
+const ORDER_MIN_SIZE_BY_DENSITY = minSizeByDensity(
+  280,
+  (density) => ORDER_ACCOUNT_HEIGHT + (TIGHT_ORDER_QTY_DENSITIES.has(density) ? ORDER_QTY_TIGHT_HEIGHT : ORDER_QTY_HEIGHT) + LADDER_FOOTER_HEIGHT,
+);
+
 export interface WindowKindSpec {
   readonly name: string;
   readonly keywords?: string;
   readonly minSize: KindSize;
-  readonly denseMinSize?: KindSize;
+  readonly minSizeByDensity?: Readonly<Record<Density, KindSize>>;
   readonly defaultSize: KindSize;
   readonly maxCount: number;
   readonly link: LinkRole;
@@ -30,10 +62,10 @@ export const WINDOW_KINDS = Object.freeze({
   watchlist: { name: "관심종목", minSize: { w: 220, h: 180 }, defaultSize: { w: 320, h: 400 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   screener: { name: "스크리너", minSize: { w: 280, h: 240 }, defaultSize: { w: 320, h: 400 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   trades: { name: "체결", minSize: { w: 220, h: 200 }, defaultSize: { w: 300, h: 400 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, collapsesSymbolRow: true, seat: "trades" },
-  book: { name: "10호가", minSize: { w: 220, h: 200 }, denseMinSize: { w: 220, h: 180 }, defaultSize: { w: 320, h: 580 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, collapsesSymbolRow: true, seat: "book" },
+  book: { name: "10호가", minSize: BOOK_MIN_SIZE_BY_DENSITY[DEFAULT_DENSITY], minSizeByDensity: BOOK_MIN_SIZE_BY_DENSITY, defaultSize: { w: 320, h: 580 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, collapsesSymbolRow: true, seat: "book" },
   program: { name: "프로그램 체결", minSize: { w: 200, h: 240 }, defaultSize: { w: 300, h: 400 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, collapsesSymbolRow: true, seat: "other" },
   brokers: { name: "거래원 입체분석", minSize: { w: 480, h: 320 }, defaultSize: { w: 420, h: 420 }, maxCount: MAX_WINDOWS, link: "follows", home: "wide", pinsSymbol: true, collapsesSymbolRow: true, seat: "other" },
-  order: { name: "호가주문", minSize: { w: 280, h: 360 }, denseMinSize: { w: 280, h: 320 }, defaultSize: { w: 440, h: 660 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, seat: "book", needsBrokerKey: true },
+  order: { name: "호가주문", minSize: ORDER_MIN_SIZE_BY_DENSITY[DEFAULT_DENSITY], minSizeByDensity: ORDER_MIN_SIZE_BY_DENSITY, defaultSize: { w: 440, h: 660 }, maxCount: MAX_WINDOWS, link: "follows", home: "side", pinsSymbol: true, seat: "book", needsBrokerKey: true },
   normal_order: { name: "일반주문", keywords: "일반주문 매수 매도 주문 지정가 시장가 최유리 order", minSize: { w: 280, h: 360 }, defaultSize: { w: 360, h: 460 }, maxCount: MAX_WINDOWS, link: "follows", home: "side" },
   ranking: { name: "순위", minSize: { w: 320, h: 240 }, defaultSize: { w: 460, h: 520 }, maxCount: MAX_WINDOWS, link: "sends", home: "side" },
   premarket: { name: "장전 동시호가", minSize: { w: 420, h: 320 }, defaultSize: { w: 740, h: 480 }, maxCount: MAX_WINDOWS, link: "follows", home: "wide", pinsSymbol: true, collapsesSymbolRow: true, seat: "other" },
@@ -83,13 +115,11 @@ export interface WindowRef extends WindowIdentity {
   ladderDensity?: Density;
 }
 
-export type LadderKind = SpecKinds<"denseMinSize">;
+export type LadderKind = SpecKinds<"minSizeByDensity">;
 
-export const isLadderKind = (kind: WindowKind): kind is LadderKind => kindSpec(kind).denseMinSize !== undefined;
+export const isLadderKind = (kind: WindowKind): kind is LadderKind => kindSpec(kind).minSizeByDensity !== undefined;
 
-const DENSE_LADDER_DENSITIES: ReadonlySet<Density> = new Set<Density>(["nano", "micro"]);
-
-export const contentMinSize = (kind: WindowKind, ladderDensity: Density = "normal"): WindowKindSpec["minSize"] => {
-  const { minSize, denseMinSize } = kindSpec(kind);
-  return denseMinSize !== undefined && DENSE_LADDER_DENSITIES.has(ladderDensity) ? denseMinSize : minSize;
+export const contentMinSize = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY): WindowKindSpec["minSize"] => {
+  const { minSize, minSizeByDensity } = kindSpec(kind);
+  return minSizeByDensity?.[ladderDensity] ?? minSize;
 };

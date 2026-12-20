@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { minWindowSize, type Area } from "../../layout/canvas/geometry";
+import { effectiveMinWindowSize, minWindowSize, type Area } from "../../layout/canvas/geometry";
 import { moveRect, resizeRect, type Guides, type ResizeHandle } from "../../layout/canvas/snap";
 import type { Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
@@ -52,7 +52,7 @@ export function applyArrowGeometry(
 ): { rect: Rect; guides: Guides; atMinimum: boolean } {
   if (resize) {
     const handle: ResizeHandle = offset.x ? "e" : "s";
-    return resizeRect(rect, handle, offset, minWindowSize(window.kind, ladderDensity()), others, area);
+    return resizeRect(rect, handle, offset, effectiveMinWindowSize(window.kind, area, ladderDensity()), others, area);
   }
   return { ...moveRect(rect, offset, others, area), atMinimum: false };
 }

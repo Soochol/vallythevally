@@ -286,4 +286,13 @@ describe("작업 영역 크기가 바뀔 때", () => {
     const double = area(AREA.w * 2, AREA.h * 2);
     expectRectClose(rectsForArea(placement, WINDOWS, double)[id("o")], { x: 1912, y: 0, w: 600, h: 1232 });
   });
+
+  test("작업 영역 높이가 호가창 최소 높이보다 작으면 10호가와 호가주문 창 높이를 영역 높이에 맞춘다", () => {
+    const short = area(1200, 400);
+    expect(placeNewWindow("book", [], short, "compact")).toMatchObject({ y: 0, h: 400 });
+    expect(placeNewWindow("order", [], short, "spacious")).toMatchObject({ y: 0, h: 400 });
+    const book = { id: id("b"), kind: "book" as const, ladderDensity: "spacious" as const };
+    const placement = { rects: { [book.id]: { x: 0.1, y: 0.2, w: 0.2, h: 0.5 } }, order: [book.id] };
+    expectRectClose(rectsForArea(placement, [book], short)[book.id], { x: 120, y: 0, w: 240, h: 400 });
+  });
 });

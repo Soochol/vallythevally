@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { bringToFront, rectsForArea, toggleAlwaysOnTop as toggleCanvasAlwaysOnTop } from "../../layout/canvas/arrange";
-import { minWindowSize, toRatio, type Area } from "../../layout/canvas/geometry";
+import { effectiveMinWindowSize, toRatio, type Area } from "../../layout/canvas/geometry";
 import { moveRect, resizeRect, type ResizeHandle } from "../../layout/canvas/snap";
 import type { WindowId, WindowRef } from "../../layout/kinds";
 import type { CanvasPlacement, Rect } from "../../layout/placement";
@@ -81,7 +81,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
       const boxes = rectsForArea(start.expected, latest.current.refs, start.area);
       const others = latest.current.windows.filter((window) => window.id !== start.window.id).map((window) => boxes[window.id]!);
-      const result = start.operation.kind === "move" ? { ...moveRect(start.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.rect, start.operation.handle, offset, minWindowSize(start.window.kind, ladderDensity()), others, start.area);
+      const result = start.operation.kind === "move" ? { ...moveRect(start.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.rect, start.operation.handle, offset, effectiveMinWindowSize(start.window.kind, start.area, ladderDensity()), others, start.area);
       const front = bringToFront(start.expected, start.window.id);
       const next = { ...front, rects: { ...front.rects, [start.window.id]: toRatio(result.rect, start.area) } };
       pendingRef.current = { next, atMinimum: result.atMinimum };
