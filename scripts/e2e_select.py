@@ -274,6 +274,7 @@ def affected_specs(root, specs, changed_paths):
     direct_specs = []
     domain_specs = []
     broad_paths = []
+    broad_specs = []
     importers = direct_import_importers(root, specs)
 
     for path in changed_paths:
@@ -285,43 +286,38 @@ def affected_specs(root, specs, changed_paths):
         direct_users = sorted(importers.get(path, ()))
         if len(direct_users) > BROAD_IMPORT_THRESHOLD:
             broad_paths.append(path)
+            broad_specs.extend(direct_users)
         else:
             domain_specs.extend(direct_users)
         domain_specs.extend(matching_specs_by_prefix(specs, domain_prefixes_for(path)))
-    return list(dict.fromkeys(direct_specs)), list(dict.fromkeys(domain_specs)), broad_paths
+    return list(dict.fromkeys(direct_specs)), list(dict.fromkeys(domain_specs)), broad_paths, list(dict.fromkeys(broad_specs))
 
 
-def select_quick_e2e_specs(root, base="origin/main", changed=None):
+def select_e2e_specs(root, base, changed, core):
     specs = available_specs(root)
-    core = [spec for spec in CORE_E2E_SPECS if spec in specs]
+    core = [spec for spec in core if spec in specs]
     changed_paths = changed_files_in_repo(root, base) if changed is None else sorted(set(changed))
-    direct_specs, domain_specs, broad_paths = affected_specs(root, specs, changed_paths)
+    direct_specs, domain_specs, broad_paths, broad_specs = affected_specs(root, specs, changed_paths)
     chosen = list(dict.fromkeys([*direct_specs, *core]))
-    candidates = specs if broad_paths else domain_specs
-    remaining = [spec for spec in candidates if spec not in chosen]
-    truncated = not broad_paths and len(remaining) > MAX_QUICK_AFFECTED
-    if truncated:
-        remaining = remaining[:MAX_QUICK_AFFECTED]
+    domain = [spec for spec in domain_specs if spec not in chosen]
+    truncated = len(domain) > MAX_QUICK_AFFECTED
+    domain = domain[:MAX_QUICK_AFFECTED]
+    broad_users = [spec for spec in broad_specs if spec not in chosen and spec not in domain]
     return {
-        "specs": [*chosen, *remaining],
+        "specs": [*chosen, *domain, *broad_users],
         "core": core,
         "direct": direct_specs,
-        "domain": remaining,
+        "domain": domain,
+        "broad": broad_paths,
+        "broad_users": broad_users,
         "changed": changed_paths,
         "truncated": truncated,
     }
 
 
+def select_quick_e2e_specs(root, base="origin/main", changed=None):
+    return select_e2e_specs(root, base, changed, CORE_E2E_SPECS)
+
+
 def select_changed_e2e_specs(root, base="origin/main", changed=None):
-    specs = available_specs(root)
-    changed_paths = changed_files_in_repo(root, base) if changed is None else sorted(set(changed))
-    direct_specs, domain_specs, broad_paths = affected_specs(root, specs, changed_paths)
-    remaining = [spec for spec in domain_specs if spec not in direct_specs]
-    return {
-        "specs": [*direct_specs, *remaining[:MAX_QUICK_AFFECTED]],
-        "direct": direct_specs,
-        "domain": remaining[:MAX_QUICK_AFFECTED],
-        "changed": changed_paths,
-        "truncated": len(remaining) > MAX_QUICK_AFFECTED,
-        "broad": broad_paths,
-    }
+    return select_e2e_specs(root, base, changed, ())
