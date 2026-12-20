@@ -90,7 +90,7 @@ const STYLE: Record<string, WindowStyle> = {
     ],
   },
   "10호가": {
-    toolbar: NONE, summary: NONE, colhead: NONE, pressed: 1,
+    toolbar: rows(1, 32), summary: NONE, colhead: NONE, pressed: 1,
     popovers: [{ name: "10호가 설정", open: "[data-testid=book-settings-button]" }],
   },
   "호가주문": {

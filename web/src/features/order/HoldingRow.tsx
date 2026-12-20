@@ -26,7 +26,7 @@ export const HoldingRow = memo(function HoldingRow({ row, funding, current, goTo
     >
       <div className="od-h-main">
         <div className="od-h-title">
-          {funding === "credit" && <Badge className="od-h-credit">신용</Badge>}
+          {funding === "credit" && <Badge tone="danger" className="od-h-credit">신용</Badge>}
           <SymbolName code={holding.code} name={holding.name} title={holding.name} goTo={goTo} />
         </div>
         <div className="od-h-meta">
