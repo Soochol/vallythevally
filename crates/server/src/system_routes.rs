@@ -272,7 +272,7 @@ fn kiwoom_usage(usage: &Usage) -> api::KiwoomUsage {
 
 fn key_failure(error: KeyError) -> ApiFailure {
     match error {
-        KeyError::Limit | KeyError::DuplicateAppKey | KeyError::DuplicateAccount | KeyError::AccountRequired | KeyError::NotKis | KeyError::Alias(_) => ApiFailure::bad_request(error.to_string()),
+        KeyError::Limit | KeyError::DuplicateAppKey | KeyError::DuplicateAccount | KeyError::AccountRequired | KeyError::NotKis | KeyError::UnsupportedBroker | KeyError::Alias(_) => ApiFailure::bad_request(error.to_string()),
         KeyError::Unknown => ApiFailure::new(ApiErrorCode::NotFound, error.to_string()),
         KeyError::EnvReadOnly => env_key_conflict(),
         KeyError::NoStore | KeyError::File(_) => ApiFailure::new(ApiErrorCode::Internal, error.to_string()),

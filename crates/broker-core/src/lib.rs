@@ -6,3 +6,4 @@ pub mod ledger;
 pub mod limit;
 pub mod reconcile;
 pub mod seats;
+pub mod toss_seats;

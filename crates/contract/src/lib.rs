@@ -70,6 +70,7 @@ impl fmt::Display for SymbolCode {
 pub enum Broker {
     Kiwoom,
     Kis,
+    Toss,
 }
 
 impl Broker {
@@ -81,6 +82,7 @@ impl Broker {
         match self {
             Broker::Kiwoom => "kiwoom",
             Broker::Kis => "kis",
+            Broker::Toss => "toss",
         }
     }
 }

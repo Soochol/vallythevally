@@ -3867,6 +3867,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "toss-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "broker-core",
+ "contract",
+ "domain",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "tower"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

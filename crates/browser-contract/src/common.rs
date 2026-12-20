@@ -122,6 +122,7 @@ impl From<Venue> for domain::Venue {
 pub enum Broker {
     Kiwoom,
     Kis,
+    Toss,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

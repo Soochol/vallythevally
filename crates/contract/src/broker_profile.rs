@@ -290,13 +290,34 @@ const KIS_PROFILE: BrokerProfile = BrokerProfile {
     placement: Placement { web: WebPlacement::AppOnly, app: AppPlacement::Direct },
 };
 
-pub const BROKER_PROFILES: [BrokerProfile; 2] = [KIWOOM_PROFILE, KIS_PROFILE];
+const TOSS_PROFILE: BrokerProfile = BrokerProfile {
+    broker: Broker::Toss,
+    wire: 3,
+    key_fields: &[KeyField::AppKey, KeyField::AppSecret],
+    token: TokenPolicy { lifetime_secs: 86_400, single_live: true, min_reissue_secs: 0 },
+    secret_retention: SecretRetention::TokenOnly,
+    egress: EgressRule::MustRegister,
+    client_order_id: ClientOrderId::Native { max_len: 36, ttl_secs: 600 },
+    trading: TradingCapabilities {
+        prices: PriceKinds::of(&[PriceKind::Limit, PriceKind::Market]),
+        venues: VenueSet::of(&[OrderVenue::Sor]),
+        amend: AmendRule::PriceAndQuantity,
+        partial_cancel: false,
+        credit: false,
+        fill_notice: FillNotice::Socket,
+    },
+    mock: MockRule::Unavailable,
+    placement: Placement { web: WebPlacement::AppOnly, app: AppPlacement::Direct },
+};
+
+pub const BROKER_PROFILES: [BrokerProfile; 3] = [KIWOOM_PROFILE, KIS_PROFILE, TOSS_PROFILE];
 
 impl Broker {
     pub const fn profile(self) -> &'static BrokerProfile {
         match self {
             Broker::Kiwoom => &BROKER_PROFILES[0],
             Broker::Kis => &BROKER_PROFILES[1],
+            Broker::Toss => &BROKER_PROFILES[2],
         }
     }
 }
@@ -325,7 +346,7 @@ mod tests {
         for profile in &BROKER_PROFILES {
             assert_eq!(profile.broker.profile(), profile);
         }
-        assert_eq!(BROKER_PROFILES.len(), 2);
+        assert_eq!(BROKER_PROFILES.len(), 3);
     }
 
     #[test]
@@ -340,8 +361,10 @@ mod tests {
     fn only_kis_holds_the_secret_for_every_call_and_takes_an_account_and_hts_id() {
         assert_eq!(Broker::Kiwoom.profile().secret_retention, SecretRetention::TokenOnly);
         assert_eq!(Broker::Kis.profile().secret_retention, SecretRetention::PerCall);
+        assert_eq!(Broker::Toss.profile().secret_retention, SecretRetention::TokenOnly);
         assert!(!Broker::Kiwoom.profile().takes(KeyField::AccountNo) && !Broker::Kiwoom.profile().takes(KeyField::HtsId));
         assert!(Broker::Kis.profile().takes(KeyField::AccountNo) && Broker::Kis.profile().takes(KeyField::HtsId));
+        assert!(!Broker::Toss.profile().takes(KeyField::AccountNo) && !Broker::Toss.profile().takes(KeyField::HtsId));
     }
 
     #[test]
@@ -367,7 +390,7 @@ mod tests {
     #[test]
     fn every_profile_wire_value_is_unique_and_matches_its_broker() {
         let wires: Vec<u8> = BROKER_PROFILES.iter().map(|profile| profile.wire).collect();
-        assert_eq!(wires, [1, 2]);
+        assert_eq!(wires, [1, 2, 3]);
         for profile in &BROKER_PROFILES {
             assert_eq!(profile.broker.wire(), profile.wire);
         }
@@ -378,16 +401,55 @@ mod tests {
         let module = broker_profiles_module();
         let kiwoom = module.find("\"kiwoom\": {").unwrap();
         let kis = module.find("\"kis\": {").unwrap();
-        assert!(kiwoom < kis);
+        let toss = module.find("\"toss\": {").unwrap();
+        assert!(kiwoom < kis && kis < toss);
         assert!(module.contains("\"prices\": [\n"));
     }
 
     #[test]
-    fn kiwoom_is_direct_on_web_and_app_and_kis_is_app_only_on_web() {
+    fn kiwoom_is_direct_on_web_and_app_and_kis_and_toss_are_app_only_on_web() {
         assert_eq!(Broker::Kiwoom.profile().placement, Placement { web: WebPlacement::Direct, app: AppPlacement::Direct });
         assert_eq!(Broker::Kis.profile().placement, Placement { web: WebPlacement::AppOnly, app: AppPlacement::Direct });
+        assert_eq!(Broker::Toss.profile().placement, Placement { web: WebPlacement::AppOnly, app: AppPlacement::Direct });
         assert!(Broker::Kiwoom.profile().orders_on_web());
         assert!(!Broker::Kis.profile().orders_on_web());
+        assert!(!Broker::Toss.profile().orders_on_web());
+    }
+
+    #[test]
+    fn toss_profile_matches_adr_0116_and_enforces_its_trading_capabilities() {
+        let profile = Broker::Toss.profile();
+        assert_eq!(profile.broker, Broker::Toss);
+        assert_eq!(profile.wire, 3);
+        assert_eq!(Broker::Toss.label(), "toss");
+        assert_eq!(profile.key_fields, &[KeyField::AppKey, KeyField::AppSecret]);
+        assert_eq!(profile.token, TokenPolicy { lifetime_secs: 86_400, single_live: true, min_reissue_secs: 0 });
+        assert_eq!(profile.secret_retention, SecretRetention::TokenOnly);
+        assert_eq!(profile.egress, EgressRule::MustRegister);
+        assert_eq!(profile.client_order_id, ClientOrderId::Native { max_len: 36, ttl_secs: 600 });
+        assert_eq!(profile.mock, MockRule::Unavailable);
+        assert_eq!(profile.placement, Placement { web: WebPlacement::AppOnly, app: AppPlacement::Direct });
+        assert_eq!(profile.trading.amend, AmendRule::PriceAndQuantity);
+        assert!(!profile.trading.partial_cancel);
+        assert!(!profile.trading.credit);
+        assert_eq!(profile.trading.fill_notice, FillNotice::Socket);
+
+        let trading = profile.trading;
+        let amend = |price| OrderCommand::Amend { target: target(), symbol: crate::SymbolCode::parse("005930").unwrap(), original_order_no: crate::gateway::OrderNo::parse("0001").unwrap(), price, quantity: 1 };
+        let cancel = |quantity| OrderCommand::Cancel { target: target(), symbol: crate::SymbolCode::parse("005930").unwrap(), original_order_no: crate::gateway::OrderNo::parse("0001").unwrap(), quantity };
+        let after_hours = OrderPrice::AfterHoursClose { session: crate::gateway::AfterHoursSession::Post };
+
+        assert!(trading.allows(&place(OrderVenue::Sor, OrderPrice::Limit { price: 70_000 })));
+        assert!(trading.allows(&place(OrderVenue::Sor, OrderPrice::Market)));
+        assert!(trading.allows(&amend(OrderPrice::Limit { price: 70_500 })));
+        assert!(trading.allows(&cancel(None)));
+
+        assert!(!trading.allows(&place(OrderVenue::Sor, OrderPrice::BestLimit)));
+        assert!(!trading.allows(&place(OrderVenue::Sor, after_hours)));
+        assert!(!trading.allows(&place(OrderVenue::Krx, OrderPrice::Limit { price: 70_000 })));
+        assert!(!trading.allows(&place(OrderVenue::Nxt, OrderPrice::Limit { price: 70_000 })));
+        assert!(!trading.allows(&place_with(OrderVenue::Sor, OrderPrice::Limit { price: 70_000 }, OrderFunding::Credit)));
+        assert!(!trading.allows(&cancel(Some(1))));
     }
 
     #[test]

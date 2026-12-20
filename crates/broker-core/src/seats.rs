@@ -3,6 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use contract::SymbolCode;
 use contract::envelope::BrokerKeyFingerprint;
 
+pub use crate::toss_seats::{
+    TOSS_BOOK_TOPIC_COST, TOSS_PERSONAL_ORDER_TOPICS, TOSS_STOCK_TOPIC_BUDGET, TOSS_TOTAL_TOPICS, TOSS_TRADE_TOPIC_COST, TossSeatAllocation, TossSeatDelta, TossSeatPool, allocate_toss_seats,
+};
+
 pub const SEATS_PER_KEY: usize = 198;
 
 pub type KeyId = BrokerKeyFingerprint;

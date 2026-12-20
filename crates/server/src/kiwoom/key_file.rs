@@ -201,6 +201,7 @@ impl KeyFile {
             let account = match entry.broker {
                 Broker::Kiwoom => KisAccountSettings::default(),
                 Broker::Kis => KisAccountSettings::read(entry.account_no.as_deref(), entry.hts_id.as_deref()).map_err(|reason| self.list.error(format_args!("{reason}, 쓰지 않습니다")))?,
+                Broker::Toss => return Err(self.list.error("토스 키는 로컬 서버 키 파일에서 지원하지 않습니다")),
             };
             keys.push(StoredKey { id, alias, broker: entry.broker, credentials: KiwoomCredentials { app_key: Secret::new(entry.app_key), app_secret: Secret::new(entry.app_secret) }, account, disabled: entry.disabled });
         }
@@ -382,6 +383,7 @@ pub fn startup_keys_with_kis(env: Option<KiwoomCredentials>, kis: KisStartup, fi
         let paths = match stored.broker {
             Broker::Kiwoom => paths_for_key(bases, environment, &stored.credentials, keys.iter().any(|key| key.broker == Broker::Kiwoom && key.paths.token == bases.token), &listed),
             Broker::Kis => kis_paths(bases, kis_token_path(&kis.token_base, &stored.credentials), &stored.credentials),
+            Broker::Toss => continue,
         };
         keys.push(StartupKey { id: stored.id, alias: stored.alias, origin: KeyOrigin::File, broker: stored.broker, credentials: stored.credentials, paths, account: stored.account, disabled: stored.disabled });
     }
