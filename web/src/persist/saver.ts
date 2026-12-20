@@ -73,7 +73,7 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
   let urgent = false;
   const nextDelay = () => (urgent ? 0 : o.debounceMs);
   let savedEdits = 0;
-  let inFlight = 0;
+  const activeSends = new Set<{ readonly upTo: number }>();
   let failures = 0;
   let revision = o.revision;
   let newest = 0;
@@ -122,7 +122,8 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
     const req = body(value);
     o.unsaved?.write(req);
     newest = req.revision;
-    inFlight++;
+    const entry = { upTo };
+    activeSends.add(entry);
     show({ kind: "saving" });
     let error: unknown = null;
     try {
@@ -130,21 +131,21 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
     } catch (e) {
       error = e;
     }
-    inFlight--;
-    if (inFlight === 0) { settled.forEach((resolve) => resolve()); settled.clear(); }
+    activeSends.delete(entry);
+    if (activeSends.size === 0) { settled.forEach((resolve) => resolve()); settled.clear(); }
     if (stopped) return;
     const done = error === null || (o.acceptStaleRevision !== false && error instanceof ApiRequestError && error.code === "stale_revision");
     const tooLarge = error instanceof ApiRequestError && error.code === "payload_too_large";
     if (done || tooLarge) o.unsaved?.clear(req.revision);
     if (done) savedEdits = Math.max(savedEdits, upTo);
-    if (inFlight === 0 && edits === savedEdits) {
+    if (activeSends.size === 0 && edits === savedEdits) {
       cancel();
       failures = 0;
       show({ kind: "saved", at: now() });
       return;
     }
     if (req.revision !== newest) {
-      if (inFlight === 0 && edits > savedEdits && timer === null) schedule(nextDelay());
+      if (activeSends.size === 0 && edits > savedEdits && timer === null) schedule(nextDelay());
       return;
     }
     if (tooLarge) {
@@ -160,18 +161,18 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
     failures = 0;
     if (edits > savedEdits) {
       show({ kind: "pending" });
-      if (inFlight === 0) schedule(nextDelay());
+      if (activeSends.size === 0) schedule(nextDelay());
     } else {
       show({ kind: "saved", at: now() });
     }
   }
 
   function run() {
-    if (stopped || suspended || barrier || inFlight > 0 || edits === savedEdits || edits === pause?.edits) return;
+    if (stopped || suspended || barrier || activeSends.size > 0 || edits === savedEdits || edits === pause?.edits) return;
     void send(false);
   }
 
-  const settle = () => inFlight === 0 ? Promise.resolve() : new Promise<void>((resolve) => settled.add(resolve));
+  const settle = () => activeSends.size === 0 ? Promise.resolve() : new Promise<void>((resolve) => settled.add(resolve));
   const advanceRevision = (received: number) => { revision = Math.max(revision, received); };
   function acceptSaved(received: number) {
     advanceRevision(received);
@@ -190,6 +191,11 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
     pause = null;
     run();
   }
+  const hasUnflushedEdits = () => {
+    if (edits === savedEdits || edits === pause?.edits) return false;
+    for (const active of activeSends) if (active.upTo >= edits) return false;
+    return true;
+  };
   function flush() {
     if (stopped || suspended || barrier || edits === savedEdits || edits === pause?.edits) return;
     void send(true);
@@ -197,7 +203,7 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
 
   async function commitConditional(c: ConditionalCommit<T>): Promise<CommitOutcome> {
     if (stopped) return "superseded";
-    flush();
+    if (hasUnflushedEdits()) flush();
     await settle();
     if (stopped) return "superseded";
     pauseCurrent();
@@ -243,7 +249,7 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
     if (stopped || suspended || barrier) throw new Error("저장기를 사용할 수 없습니다");
     barrier = true;
     cancel();
-    const waiting = inFlight > 0;
+    const waiting = activeSends.size > 0;
     try {
       await settle();
       if (stopped) throw new Error("저장기를 사용할 수 없습니다");
@@ -266,7 +272,7 @@ export function createSaver<T extends object>(o: SaverOptions<T>): Saver<T> {
       edits++;
       urgent ||= when === "now";
       keep();
-      if (suspended || barrier || inFlight > 0) return;
+      if (suspended || barrier || activeSends.size > 0) return;
       failures = 0;
       show({ kind: "pending" });
       schedule(nextDelay());
