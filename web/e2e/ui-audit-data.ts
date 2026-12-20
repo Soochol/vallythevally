@@ -59,6 +59,37 @@ export function serveMarketData(scenario: Scenario): void {
       skippedRows: 0,
     },
   });
+  scenario.reply((url) => url.pathname === "/api/news", {
+    body: {
+      items: [
+        {
+          id: "20261109:0002:01:10",
+          date: "2026-11-09",
+          time: "09:40:00",
+          seq: "0002",
+          pressCode: "01",
+          categoryCode: "10",
+          pressName: "합성언론",
+          title: "삼성전자 반도체 투자 확대 발표",
+          symbols: ["005930"],
+          symbolName: "삼성전자",
+        },
+        {
+          id: "20261109:0001:01:10",
+          date: "2026-11-09",
+          time: "09:15:00",
+          seq: "0001",
+          pressCode: "01",
+          categoryCode: "10",
+          pressName: "합성통신",
+          title: "삼성전자 4분기 실적 전망 상향",
+          symbols: ["005930"],
+          symbolName: "삼성전자",
+        },
+      ],
+      nextCursor: null,
+    },
+  });
 }
 
 const investorDay = (index: number) => {

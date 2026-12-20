@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fetchBarsPage } from "../../api/bars";
-import { fetchNewsArticle, fetchNewsList, type NewsErrorReason } from "../../api/directNews";
+import { fetchNewsArticle, fetchNewsList } from "../../api/directNews";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { NewsItem } from "../../api/generated/NewsItem";
 import type { NewsScope } from "../../api/generated/NewsScope";
@@ -10,12 +10,10 @@ import { kstDateOf } from "../../chart/barJump";
 import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useGroupDateStore } from "../../stores/groupDate";
-import { directKiwoomUsable, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useLayoutStore } from "../../stores/layout";
 import { UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
-import { openSystemSettings } from "../system-settings/open";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { JumpCalendar } from "../workspace/JumpCalendar";
@@ -50,7 +48,7 @@ type ListStatus = "idle" | "loading" | "ready" | "error";
 type BodyEntry =
   | { readonly status: "loading" }
   | { readonly status: "ok"; readonly pressName: string | null; readonly nodes: readonly SafeNewsNode[] }
-  | { readonly status: "error"; readonly reason: NewsErrorReason };
+  | { readonly status: "error" };
 
 interface DailyReturnsState {
   readonly returns: ReadonlyMap<KstDate, number>;
@@ -134,11 +132,10 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
   });
   const link = useLayoutStore((s) => s.layout.windows.find((w) => w.id === id)?.link ?? null);
   const code = useLinkedSymbol(id);
-  const directUsable = useKeyPresenceStore(directKiwoomUsable);
 
   const isStock = code !== null && !isIndexCode(code);
-  const canFetch = directUsable && (scope === "all" || isStock);
-  const symbolInfo = useSymbolInfo(directUsable && scope === "symbol" && isStock ? code : null);
+  const canFetch = scope === "all" || isStock;
+  const symbolInfo = useSymbolInfo(scope === "symbol" && isStock ? code : null);
   const symbolLabel = symbolInfo.data?.name ?? code ?? "";
 
   const [selectedDate, setSelectedDate] = useState<KstDate | null>(null);
@@ -246,7 +243,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
         setItems(mergeNewsItems(result.data.items, []));
         setNextCursor(result.data.nextCursor);
         setListStatus("ready");
-      } else if (result.reason !== "cancelled") {
+      } else if (!result.cancelled) {
         setListStatus("error");
       }
     });
@@ -272,7 +269,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
   }, [items, selectedDate]);
 
   useEffect(() => {
-    if (!directUsable || scope !== "symbol" || !isStock || code === null || dateBounds === null) return;
+    if (scope !== "symbol" || !isStock || code === null || dateBounds === null) return;
     const prev = fetchedBarsRef.current;
     if (prev && prev.code === code && prev.minDate <= dateBounds.minDate && prev.maxDate >= dateBounds.maxDate) {
       return;
@@ -316,7 +313,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
     return () => {
       controller.abort();
     };
-  }, [directUsable, scope, isStock, code, dateBounds]);
+  }, [scope, isStock, code, dateBounds]);
 
   const live = useLiveGate(canFetch && selectedDate === null && listStatus === "ready");
 
@@ -388,7 +385,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
             nodes: sanitizeNewsHtml(result.data.bodyHtml),
           });
         } else {
-          bodyCacheRef.current.set(item.id, { status: "error", reason: result.reason });
+          bodyCacheRef.current.set(item.id, { status: "error" });
         }
         setBodyVersion((v) => v + 1);
       });
@@ -427,7 +424,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
       if (result.ok) {
         setItems((prev) => mergeNewsItems(prev, result.data.items));
         setNextCursor(result.data.nextCursor);
-      } else if (result.reason !== "cancelled") {
+      } else if (!result.cancelled) {
         setLoadMoreError(true);
       }
     });
@@ -445,7 +442,6 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
   const headingText = scope === "all" ? "전체 뉴스" : symbolLabel || "뉴스";
 
   const renderDateTrigger = () => {
-    if (!directUsable) return null;
     if (selectedDate !== null) {
       return (
         <span ref={dateAnchorRef} className="news-date-anchor">
@@ -492,19 +488,6 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
   };
 
   const renderContent = () => {
-    if (!directUsable) {
-      return (
-        <div className="news-state-wrap">
-          <EmptyState
-            title="키움 키를 연결하면 뉴스를 볼 수 있습니다"
-            action="키 연결"
-            onAction={() => openSystemSettings("kiwoom")}
-          >
-            <p>뉴스는 내 키로 직접 조회합니다.</p>
-          </EmptyState>
-        </div>
-      );
-    }
     if (scope === "symbol" && code === null) {
       return <UnlinkedEmptyState id={id} />;
     }
@@ -651,7 +634,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
       <WindowToolbar
         className="news-toolbar"
         data-testid="news-toolbar"
-        buttons={hideSymbolTitle && directUsable && selectedDate === null}
+        buttons={hideSymbolTitle && selectedDate === null}
         trailing={
           <>
             {renderDateTrigger()}
@@ -682,7 +665,7 @@ export function NewsWindow({ id }: { readonly id: WindowId }) {
           </span>
         )}
       </WindowToolbar>
-      {calendarOpen && directUsable && (
+      {calendarOpen && (
         <JumpCalendar
           anchor={dateAnchorRef}
           selectedDate={selectedDate ?? today}

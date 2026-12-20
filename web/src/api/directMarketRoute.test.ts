@@ -134,6 +134,9 @@ describe("directMarketRoute", () => {
       ["GET", "/api/heatmap/board?venue=combined", "shared_heatmap"],
       ["GET", "/api/heatmap/themes", "shared_heatmap"],
       ["GET", "/v1/heatmap/catalog", "shared_heatmap"],
+      ["GET", "/api/news?date=2026-11-09", "shared_news"],
+      ["GET", "/api/news?date=2026-11-09&symbol=005930&cursor=0%3Anext", "shared_news"],
+      ["GET", "/api/news/article?date=2026-11-09&seq=0001&pressCode=01&categoryCode=10", "shared_news"],
     ];
     for (const [method, path, reason] of cases) {
       expect(classifyMarketRequest(method, path, NOW_SEC), `${method} ${path}`).toEqual({ route: "front_door", reason });
@@ -167,6 +170,8 @@ describe("directMarketRoute", () => {
       ["GET", "/api/kiwoom-themes?periodDays=0"],
       ["GET", "/api/kiwoom-themes?periodDays=100"],
       ["GET", "/api/kiwoom-themes/TOOLONGCODE?periodDays=1"],
+      ["POST", "/api/news?date=2026-11-09"],
+      ["POST", "/api/news/article?date=2026-11-09&seq=1&pressCode=01&categoryCode=10"],
       ["GET", "/api/ui-state"],
     ];
     for (const [method, path] of invalid) {

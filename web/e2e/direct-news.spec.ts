@@ -1,58 +1,32 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
+import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { CHART_SETTINGS, CODE, OTHER, registeredSymbols, seedVaultKeys, showDirectMeta, test, APP_ORIGIN } from "./fixtures/direct-app";
+import type { NewsArticle } from "../src/api/generated/NewsArticle";
+import type { NewsItem } from "../src/api/generated/NewsItem";
+import type { NewsPage } from "../src/api/generated/NewsPage";
+import { CHART_SETTINGS, CODE, OTHER, registeredSymbols, seedVaultKeys, showDirectMeta, test } from "./fixtures/direct-app";
 import type { ApiAnswer, ApiRequest, SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
+import type { FixtureReply } from "./fixtures/scenario";
 import { canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, SEARCH_BUTTON_TITLE, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100500" });
 
 const SHOTS_DIR = process.env.VALLY_NEWS_SHOTS_DIR ?? "";
 
-interface RawNewsRow {
-  readonly ssil: string;
-  readonly ctim: string;
-  readonly nwck: string;
-  readonly nwgbcd?: string;
-  readonly ngbcd?: string;
-  readonly stk_cd?: string;
-  readonly nwobj: string;
-  readonly nwissr?: string;
-  readonly hnam?: string;
-}
-
-function newsRow(row: RawNewsRow): Record<string, string> {
-  return {
-    ssil: row.ssil,
-    ctim: row.ctim,
-    nwck: row.nwck,
-    nwgbcd: row.nwgbcd ?? "01",
-    ngbcd: row.ngbcd ?? "10",
-    stk_cd: row.stk_cd ?? CODE,
-    nwobj: row.nwobj,
-    nwissr: row.nwissr ?? "합성언론",
-    hnam: row.hnam ?? "가람전자",
-  };
-}
-
-function newsListBody(rows: readonly RawNewsRow[]): string {
-  return JSON.stringify({
-    return_code: 0,
-    return_msg: "",
-    result_list: rows.map(newsRow),
-  });
-}
-
-function newsArticleBody(nwbdy: string, nwissr = "합성통신", nwobj = ""): string {
-  return JSON.stringify({
-    return_code: 0,
-    return_msg: "",
-    nwbdy,
-    nwissr,
-    nwobj,
-  });
+function dailyBarsPage(symbol: string, entries: readonly { readonly dt: string; readonly close: number }[]): BarsPage {
+  const sorted = [...entries].sort((a, b) => a.dt.localeCompare(b.dt));
+  const bars = sorted.map(({ dt, close }) => ({
+    t: Math.floor(Date.parse(`${dt.slice(0, 4)}-${dt.slice(4, 6)}-${dt.slice(6, 8)}T09:00:00+09:00`) / 1000),
+    o: close,
+    h: close + 100,
+    l: Math.max(100, close - 100),
+    c: close,
+    v: 10_000,
+  }));
+  return { symbol, venue: "combined", period: "D", bars, current: null, nextBefore: null, seq: null };
 }
 
 function dailyBarsBody(entries: readonly { readonly dt: string; readonly close: number }[]): string {
@@ -78,15 +52,8 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-function trackFrontDoorNews(page: Page): string[] {
-  const hits: string[] = [];
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (url.origin === APP_ORIGIN && (url.pathname.includes("/api/news") || url.pathname.includes("/api/dostk/news"))) {
-      hits.push(url.pathname);
-    }
-  });
-  return hits;
+function kiwoomNewsRequests(kiwoom: SyntheticKiwoom): ApiRequest[] {
+  return kiwoom.apiRequests.filter((r) => r.apiId === "ka07020" || r.apiId === "ka07021");
 }
 
 function setupDockLayout(scenario: Scenario, withNews: boolean, newsRatio = 0.65): void {
@@ -194,51 +161,392 @@ async function saveShot(target: Locator, filename: string): Promise<void> {
   await target.screenshot({ path: path.join(SHOTS_DIR, filename) });
 }
 
-test("키움 키 없이 뉴스 창을 열면 키 연결 안내를 보이고 프론트도어 뉴스 요청은 0건이다", async ({ page, context, scenario, kiwoom, gateway }) => {
+const HOSTILE_NEWS_HTML = [
+  "<script>alert(1)</script>",
+  '<img src="https://evil.example/x.png" onerror="alert(2)">',
+  '<a href="https://ad.example">광고</a>',
+  "<style>.x{color:red}</style>",
+  '<ahref="https://bad.example">깨진태그</a>',
+  "<p>정상 합성 문단입니다",
+  "<table><tr><td>셀A<td>셀B</table>",
+].join("");
+
+function frontDoorItem(overrides: Partial<NewsItem> & Pick<NewsItem, "id" | "seq" | "title">): NewsItem {
+  return {
+    date: "2026-11-09",
+    time: "09:30:00",
+    pressCode: "01",
+    categoryCode: "10",
+    pressName: "합성언론",
+    symbols: [CODE],
+    symbolName: "가람전자",
+    ...overrides,
+  };
+}
+
+async function assertSanitizedBody(body: Locator): Promise<void> {
+  await expect(body).toContainText("정상 합성 문단입니다");
+  await expect(body.locator("table")).toBeVisible();
+  await expect(body.locator("td")).toHaveText(["셀A", "셀B"]);
+  expect(await body.locator("script, img, a, style").count()).toBe(0);
+  const forbiddenAttrs = await body.evaluate((root) => {
+    const found: string[] = [];
+    for (const el of [root, ...Array.from(root.querySelectorAll("*"))]) {
+      for (const attr of ["onerror", "href", "src", "style"]) {
+        if (el.hasAttribute(attr)) found.push(`${el.tagName}:${attr}`);
+      }
+    }
+    return found;
+  });
+  expect(forbiddenAttrs).toEqual([]);
+  await expect(body).not.toContainText("alert(1)");
+  await expect(body).not.toContainText(".x{color:red}");
+}
+
+test("키 없는 공개 모드 사용자는 프론트도어로 오늘·전체·종목 전환·페이지네이션·정제 본문을 읽고 직결 뉴스 호출은 0건이다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await showDirectMeta(context, gateway);
   setupDockLayout(scenario, false);
-  const frontDoor = trackFrontDoorNews(page);
+
+  const listQueries: string[] = [];
+  const articleQueries: string[] = [];
+
+  scenario.on((url) => url.pathname === "/api/news", (request) => {
+    const url = new URL(request.url());
+    listQueries.push(`${url.pathname}${url.search}`);
+    const symbol = url.searchParams.get("symbol");
+    const cursor = url.searchParams.get("cursor");
+    if (symbol === null) {
+      const pageBody: NewsPage = {
+        items: [
+          frontDoorItem({
+            id: "20261109:0201:01:10",
+            seq: "0201",
+            time: "09:50:00",
+            title: "프론트도어 전체 오늘 기사",
+            symbols: [OTHER],
+            symbolName: "SK하이닉스",
+          }),
+        ],
+        nextCursor: null,
+      };
+      return { body: pageBody };
+    }
+    if (symbol === OTHER) {
+      if (cursor === "fd-other-p2") {
+        const page2: NewsPage = {
+          items: [
+            frontDoorItem({
+              id: "20261109:0301:01:10",
+              seq: "0301",
+              time: "09:40:00",
+              title: "프론트도어 하이닉스 첫 페이지 기사",
+              symbols: [OTHER],
+              symbolName: "SK하이닉스",
+            }),
+            frontDoorItem({
+              id: "20261109:0300:01:10",
+              seq: "0300",
+              time: "09:10:00",
+              title: "프론트도어 하이닉스 이전 페이지 기사",
+              symbols: [OTHER],
+              symbolName: "SK하이닉스",
+            }),
+          ],
+          nextCursor: null,
+        };
+        return { body: page2 };
+      }
+      const page1: NewsPage = {
+        items: [
+          frontDoorItem({
+            id: "20261109:0301:01:10",
+            seq: "0301",
+            time: "09:40:00",
+            title: "프론트도어 하이닉스 첫 페이지 기사",
+            symbols: [OTHER],
+            symbolName: "SK하이닉스",
+          }),
+        ],
+        nextCursor: "fd-other-p2",
+      };
+      return { body: page1 };
+    }
+    const pageBody: NewsPage = {
+      items: [
+        frontDoorItem({
+          id: "20261109:0101:01:10",
+          seq: "0101",
+          time: "09:30:00",
+          title: "프론트도어 삼성전자 오늘 기사",
+          symbols: [CODE],
+          symbolName: "삼성전자",
+        }),
+      ],
+      nextCursor: null,
+    };
+    return { body: pageBody };
+  });
+
+  scenario.on((url) => url.pathname === "/api/news/article", (request) => {
+    const url = new URL(request.url());
+    articleQueries.push(`${url.pathname}${url.search}`);
+    const article: NewsArticle = {
+      id: "20261109:0301:01:10",
+      pressName: "합성프론트통신",
+      title: "프론트도어 하이닉스 첫 페이지 기사",
+      bodyHtml: HOSTILE_NEWS_HTML,
+    };
+    return { body: article };
+  });
 
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date(scenario.now));
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   await addNewsWindow(page);
   const win = newsWindow(page);
-  await expect(win).toContainText("키움 키를 연결하면 뉴스를 볼 수 있습니다");
-  await expect(win.getByRole("button", { name: "키 연결" })).toBeVisible();
-  expect(frontDoor).toEqual([]);
-  expect(kiwoom.apiRequests.filter((r) => r.apiId === "ka07020" || r.apiId === "ka07021")).toEqual([]);
+  await expect(win).toContainText("프론트도어 삼성전자 오늘 기사");
+
+  await win.getByRole("radiogroup", { name: "뉴스 범위" }).getByRole("radio", { name: "전체" }).click();
+  await expect(win).toContainText("프론트도어 전체 오늘 기사");
+
+  await win.getByRole("radiogroup", { name: "뉴스 범위" }).getByRole("radio", { name: "종목" }).click();
+  await expect(win).toContainText("프론트도어 삼성전자 오늘 기사");
+
+  await switchSymbol(page, OTHER);
+  await expect(win).toContainText("프론트도어 하이닉스 첫 페이지 기사");
+  await expect(win).not.toContainText("프론트도어 삼성전자 오늘 기사");
+
+  const loadMore = win.getByTestId("news-load-more");
+  await expect(loadMore).toBeVisible();
+  await loadMore.click();
+  await expect(win).toContainText("프론트도어 하이닉스 이전 페이지 기사");
+  await expect(win.getByRole("button", { name: /프론트도어 하이닉스 첫 페이지 기사/ })).toHaveCount(1);
+  await expect(loadMore).toHaveCount(0);
+
+  await win.getByRole("button", { name: /프론트도어 하이닉스 첫 페이지 기사/ }).click();
+  const body = win.locator(".news-body");
+  await assertSanitizedBody(body);
+  await expect(win.locator(".news-meta")).toContainText("합성프론트통신");
+
+  await saveShot(win, "news-public-front-door.png");
+
+  expect(listQueries).toContain("/api/news?date=2026-11-09&symbol=005930");
+  expect(listQueries).toContain("/api/news?date=2026-11-09");
+  expect(listQueries).toContain("/api/news?date=2026-11-09&symbol=000660");
+  expect(listQueries).toContain("/api/news?date=2026-11-09&symbol=000660&cursor=fd-other-p2");
+  expect(articleQueries).toEqual(["/api/news/article?date=2026-11-09&seq=0301&pressCode=01&categoryCode=10"]);
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
 });
 
-test("ka07020 오류 시 다시 시도를 보이고 클릭하면 프론트도어 요청 없이 목록을 불러온다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
+test("키움 외 증권사 키만 있는 공개 모드 사용자는 프론트도어로 뉴스 목록과 본문을 읽는다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await showDirectMeta(context, gateway);
+  setupDockLayout(scenario, true);
+
+  const listQueries: string[] = [];
+  const articleQueries: string[] = [];
+
+  scenario.on((url) => url.pathname === "/api/news", (request) => {
+    const url = new URL(request.url());
+    listQueries.push(`${url.pathname}${url.search}`);
+    const pageBody: NewsPage = {
+      items: [
+        frontDoorItem({
+          id: "20261109:0401:02:20",
+          seq: "0401",
+          pressCode: "02",
+          categoryCode: "20",
+          title: "비키움 사용자 프론트도어 뉴스",
+        }),
+      ],
+      nextCursor: null,
+    };
+    return { body: pageBody };
+  });
+
+  scenario.on((url) => url.pathname === "/api/news/article", (request) => {
+    const url = new URL(request.url());
+    articleQueries.push(`${url.pathname}${url.search}`);
+    const article: NewsArticle = {
+      id: "20261109:0401:02:20",
+      pressName: "합성비키움통신",
+      title: "비키움 사용자 프론트도어 뉴스",
+      bodyHtml: HOSTILE_NEWS_HTML,
+    };
+    return { body: article };
+  });
+
+  await seedVaultKeys(page, [
+    {
+      broker: "kis",
+      label: "한투계좌",
+      appKey: "SYNTH-KIS-APPKEY-news",
+      appSecret: "SYNTH-KIS-SECRET-news",
+      accountNo: "50112233-01",
+    },
+  ]);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.setFixedTime(new Date(scenario.now));
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const win = newsWindow(page);
+  await expect(win).toContainText("비키움 사용자 프론트도어 뉴스");
+
+  const desktopOrderNotice = page.getByRole("alertdialog", { name: "주문은 데스크톱 앱에서" });
+  await expect(desktopOrderNotice).toBeVisible();
+  await desktopOrderNotice.getByRole("button", { name: "확인" }).click();
+  await expect(desktopOrderNotice).toBeHidden();
+
+  await win.getByRole("button", { name: /비키움 사용자 프론트도어 뉴스/ }).click();
+  await assertSanitizedBody(win.locator(".news-body"));
+
+  expect(listQueries).toEqual(["/api/news?date=2026-11-09&symbol=005930"]);
+  expect(articleQueries).toEqual(["/api/news/article?date=2026-11-09&seq=0401&pressCode=02&categoryCode=20"]);
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
+});
+
+test("키움 키 사용자도 뉴스를 프론트도어로 받고 직결 ka07020·ka07021 호출은 0건이다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
+  await showDirectMeta(context, gateway);
+  const listQueries: string[] = [];
+  const articleQueries: string[] = [];
+
+  kiwoom.apiAnswer = (request: ApiRequest): ApiAnswer | undefined => {
+    if (request.apiId === "ka10081") {
+      return { body: dailyBarsBody([{ dt: "20261109", close: 70_000 }, { dt: "20261106", close: 69_000 }]) };
+    }
+    return undefined;
+  };
+  scenario.on((url) => url.pathname === "/api/news", (request) => {
+    const url = new URL(request.url());
+    listQueries.push(`${url.pathname}${url.search}`);
+    const symbol = url.searchParams.get("symbol");
+    const cursor = url.searchParams.get("cursor");
+    if (symbol === OTHER) {
+      if (cursor === "kw-other-p2") {
+        const page2: NewsPage = {
+          items: [
+            frontDoorItem({
+              id: "20261109:0502:01:10",
+              seq: "0502",
+              time: "09:40:00",
+              title: "키움키 프론트도어 하이닉스 1쪽",
+              symbols: [OTHER],
+              symbolName: "SK하이닉스",
+            }),
+            frontDoorItem({
+              id: "20261109:0501:01:10",
+              seq: "0501",
+              time: "09:10:00",
+              title: "키움키 프론트도어 하이닉스 2쪽",
+              symbols: [OTHER],
+              symbolName: "SK하이닉스",
+            }),
+          ],
+          nextCursor: null,
+        };
+        return { body: page2 };
+      }
+      const page1: NewsPage = {
+        items: [
+          frontDoorItem({
+            id: "20261109:0502:01:10",
+            seq: "0502",
+            time: "09:40:00",
+            title: "키움키 프론트도어 하이닉스 1쪽",
+            symbols: [OTHER],
+            symbolName: "SK하이닉스",
+          }),
+        ],
+        nextCursor: "kw-other-p2",
+      };
+      return { body: page1 };
+    }
+    const pageBody: NewsPage = {
+      items: [
+        frontDoorItem({
+          id: "20261109:0500:01:10",
+          seq: "0500",
+          time: "09:30:00",
+          title: "키움키 프론트도어 삼성전자 오늘 기사",
+          symbols: [CODE],
+          symbolName: "삼성전자",
+        }),
+      ],
+      nextCursor: null,
+    };
+    return { body: pageBody };
+  });
+  scenario.on((url) => url.pathname === "/api/news/article", (request) => {
+    const url = new URL(request.url());
+    articleQueries.push(`${url.pathname}${url.search}`);
+    const article: NewsArticle = {
+      id: "20261109:0502:01:10",
+      pressName: "합성공용통신",
+      title: "키움키 프론트도어 하이닉스 1쪽",
+      bodyHtml: HOSTILE_NEWS_HTML,
+    };
+    return { body: article };
+  });
+  setupDockLayout(scenario, true);
+
+  await bootDirectReady(page, kiwoom, owners, scenario.now);
+  const win = newsWindow(page);
+  await expect(win).toContainText("키움키 프론트도어 삼성전자 오늘 기사");
+
+  await switchSymbol(page, OTHER);
+  await expect(win).toContainText("키움키 프론트도어 하이닉스 1쪽");
+
+  const loadMore = win.getByTestId("news-load-more");
+  await expect(loadMore).toBeVisible();
+  await loadMore.click();
+  await expect(win).toContainText("키움키 프론트도어 하이닉스 2쪽");
+  await expect(loadMore).toHaveCount(0);
+
+  await win.getByRole("button", { name: /키움키 프론트도어 하이닉스 1쪽/ }).click();
+  await assertSanitizedBody(win.locator(".news-body"));
+  await expect(win.locator(".news-meta")).toContainText("합성공용통신");
+
+  expect(listQueries).toContain("/api/news?date=2026-11-09&symbol=005930");
+  expect(listQueries).toContain("/api/news?date=2026-11-09&symbol=000660");
+  expect(listQueries).toContain("/api/news?date=2026-11-09&symbol=000660&cursor=kw-other-p2");
+  expect(articleQueries).toEqual(["/api/news/article?date=2026-11-09&seq=0502&pressCode=01&categoryCode=10"]);
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
+});
+
+test("프론트도어 뉴스 오류 시 다시 시도를 보이고 클릭하면 직결 호출 없이 목록을 불러온다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
   await showDirectMeta(context, gateway);
   let attempts = 0;
   kiwoom.apiAnswer = (request: ApiRequest): ApiAnswer | undefined => {
     if (request.apiId === "ka10081") {
       return { body: dailyBarsBody([{ dt: "20261109", close: 70_000 }, { dt: "20261106", close: 69_000 }]) };
     }
-    if (request.apiId === "ka07020") {
-      attempts += 1;
-      if (attempts === 1) return { status: 502, body: "{}" };
-      return { body: newsListBody([{ ssil: "20261109", ctim: "093000", nwck: "0001", nwobj: "합성 재시도 성공 기사" }]) };
-    }
     return undefined;
   };
+  scenario.on((url) => url.pathname === "/api/news", () => {
+    attempts += 1;
+    if (attempts === 1) return { status: 502, body: {} };
+    const pageBody: NewsPage = {
+      items: [frontDoorItem({ id: "20261109:0001:01:10", seq: "0001", title: "합성 재시도 성공 기사" })],
+      nextCursor: null,
+    };
+    return { body: pageBody };
+  });
   setupDockLayout(scenario, true);
-  const frontDoor = trackFrontDoorNews(page);
 
   await bootDirectReady(page, kiwoom, owners, scenario.now);
   const win = newsWindow(page);
   await expect(win).toContainText("뉴스를 불러오지 못했습니다");
   const retry = win.getByRole("button", { name: "다시 시도" });
   await expect(retry).toBeVisible();
-  expect(frontDoor).toEqual([]);
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
 
   await retry.click();
   await expect(win).toContainText("합성 재시도 성공 기사");
   expect(attempts).toBe(2);
-  expect(frontDoor).toEqual([]);
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
 });
 
 test("창 더하기로 연 뉴스 창은 범위만 레이아웃에 저장하고 새로고침 시 날짜는 오늘로 돌아간다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
@@ -247,34 +555,40 @@ test("창 더하기로 연 뉴스 창은 범위만 레이아웃에 저장하고 
     if (request.apiId === "ka10081") {
       return { body: dailyBarsBody([{ dt: "20261109", close: 70_000 }, { dt: "20261106", close: 69_000 }]) };
     }
-    if (request.apiId === "ka07020") {
-      return {
-        body: newsListBody([
-          {
-            ssil: request.body.ssil || "20261109",
-            ctim: "091000",
-            nwck: "0001",
-            stk_cd: request.body.stk_cd || CODE,
-            nwobj: `합성 기사 ${request.body.stk_cd || "ALL"} ${request.body.ssil}`,
-          },
-        ]),
-      };
-    }
     return undefined;
   };
+  scenario.on((url) => url.pathname === "/api/news", (request) => {
+    const url = new URL(request.url());
+    const date = url.searchParams.get("date") ?? "2026-11-09";
+    const symbol = url.searchParams.get("symbol");
+    const pageBody: NewsPage = {
+      items: [
+        frontDoorItem({
+          id: `${date.replaceAll("-", "")}:0001:01:10`,
+          date,
+          time: "09:10:00",
+          seq: "0001",
+          symbols: [symbol ?? CODE],
+          title: `합성 기사 ${symbol ?? "ALL"} ${date}`,
+        }),
+      ],
+      nextCursor: null,
+    };
+    return { body: pageBody };
+  });
   setupDockLayout(scenario, false);
 
   await bootDirectReady(page, kiwoom, owners, scenario.now);
   await addNewsWindow(page);
   const win = newsWindow(page);
-  await expect(win).toContainText(`합성 기사 ${CODE} 20261109`);
+  await expect(win).toContainText(`합성 기사 ${CODE} 2026-11-09`);
 
   await win.getByRole("radiogroup", { name: "뉴스 범위" }).getByRole("radio", { name: "전체" }).click();
-  await expect(win).toContainText("합성 기사 ALL 20261109");
+  await expect(win).toContainText("합성 기사 ALL 2026-11-09");
 
   await pickCalendarDate(page, "2026-11-06");
   await expect(win.getByTestId("news-date-btn")).toHaveText("11/06");
-  await expect(win).toContainText("합성 기사 ALL 20261106");
+  await expect(win).toContainText("합성 기사 ALL 2026-11-06");
 
   const readSavedNews = () => {
     const doc = scenario.publicMode.documents.body("layouts", DEFAULT_LAYOUT_ID) as { windows?: LayoutWindow[] } | undefined;
@@ -294,55 +608,63 @@ test("창 더하기로 연 뉴스 창은 범위만 레이아웃에 저장하고 
   await expect(reloadedWin.getByRole("radiogroup", { name: "뉴스 범위" }).getByRole("radio", { name: "전체" })).toHaveAttribute("aria-checked", "true");
   await expect(reloadedWin.getByTestId("news-date-btn")).toHaveText("오늘");
   await expect(reloadedWin.getByTestId("news-date-chip")).toHaveCount(0);
-  await expect(reloadedWin).toContainText("합성 기사 ALL 20261109");
+  await expect(reloadedWin).toContainText("합성 기사 ALL 2026-11-09");
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
 });
 
 test("날짜별 등락률·휴장, 1회 본문 조회와 HTML 정제, 전체 범위 날짜 전용 헤더를 검증한다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
   await showDirectMeta(context, gateway);
-  const hostileHtml = [
-    "<script>alert(1)</script>",
-    '<img src="https://evil.example/x.png" onerror="alert(2)">',
-    '<a href="https://ad.example">광고</a>',
-    "<style>.x{color:red}</style>",
-    '<ahref="https://bad.example">깨진태그</a>',
-    "<p>정상 합성 문단입니다",
-    "<table><tr><td>셀A<td>셀B</table>",
-  ].join("");
+  let articleCalls = 0;
+  const dailyEntries = [
+    { dt: "20261109", close: 10_080 },
+    { dt: "20261106", close: 10_080 },
+    { dt: "20261105", close: 10_500 },
+    { dt: "20261104", close: 10_000 },
+  ];
 
   kiwoom.apiAnswer = (request: ApiRequest): ApiAnswer | undefined => {
     if (request.apiId === "ka10081") {
-      return {
-        body: dailyBarsBody([
-          { dt: "20261109", close: 10_080 },
-          { dt: "20261106", close: 10_080 },
-          { dt: "20261105", close: 10_500 },
-          { dt: "20261104", close: 10_000 },
-        ]),
-      };
-    }
-    if (request.apiId === "ka07020") {
-      if (request.body.stk_cd === "") {
-        return {
-          body: newsListBody([
-            { ssil: "20261109", ctim: "092000", nwck: "0101", nwobj: "합성 전체 기사 오늘", hnam: "나래반도체" },
-            { ssil: "20261107", ctim: "110000", nwck: "0102", nwobj: "합성 전체 기사 주말", hnam: "" },
-          ]),
-        };
-      }
-      return {
-        body: newsListBody([
-          { ssil: "20261105", ctim: "085000", nwck: "0004", nwobj: "합성 기사 목요일" },
-          { ssil: "20261109", ctim: "093000", nwck: "0001", nwobj: "합성 기사 본문 확인" },
-          { ssil: "20261106", ctim: "141000", nwck: "0003", nwobj: "합성 기사 금요일" },
-          { ssil: "20261107", ctim: "100000", nwck: "0002", nwobj: "합성 기사 토요일" },
-        ]),
-      };
-    }
-    if (request.apiId === "ka07021") {
-      return { body: newsArticleBody(hostileHtml, "합성통신", "합성 기사 본문 확인") };
+      return { body: dailyBarsBody(dailyEntries) };
     }
     return undefined;
   };
+  scenario.on(
+    (url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === CODE && url.searchParams.get("period") === "D",
+    () => ({ body: dailyBarsPage(CODE, dailyEntries) }),
+  );
+  scenario.on((url) => url.pathname === "/api/news", (request) => {
+    const symbol = new URL(request.url()).searchParams.get("symbol");
+    if (symbol === null) {
+      const pageBody: NewsPage = {
+        items: [
+          frontDoorItem({ id: "20261109:0101:01:10", date: "2026-11-09", time: "09:20:00", seq: "0101", title: "합성 전체 기사 오늘", symbolName: "나래반도체" }),
+          frontDoorItem({ id: "20261107:0102:01:10", date: "2026-11-07", time: "11:00:00", seq: "0102", title: "합성 전체 기사 주말", symbolName: null }),
+        ],
+        nextCursor: null,
+      };
+      return { body: pageBody };
+    }
+    const pageBody: NewsPage = {
+      items: [
+        frontDoorItem({ id: "20261105:0004:01:10", date: "2026-11-05", time: "08:50:00", seq: "0004", title: "합성 기사 목요일" }),
+        frontDoorItem({ id: "20261109:0001:01:10", date: "2026-11-09", time: "09:30:00", seq: "0001", title: "합성 기사 본문 확인" }),
+        frontDoorItem({ id: "20261106:0003:01:10", date: "2026-11-06", time: "14:10:00", seq: "0003", title: "합성 기사 금요일" }),
+        frontDoorItem({ id: "20261107:0002:01:10", date: "2026-11-07", time: "10:00:00", seq: "0002", title: "합성 기사 토요일" }),
+      ],
+      nextCursor: null,
+    };
+    return { body: pageBody };
+  });
+  scenario.on((url) => url.pathname === "/api/news/article", () => {
+    articleCalls += 1;
+    const article: NewsArticle = {
+      id: "20261109:0001:01:10",
+      pressName: "합성통신",
+      title: "합성 기사 본문 확인",
+      bodyHtml: HOSTILE_NEWS_HTML,
+    };
+    return { body: article };
+  });
   setupDockLayout(scenario, true, 0.6);
 
   await bootDirectReady(page, kiwoom, owners, scenario.now);
@@ -361,25 +683,9 @@ test("날짜별 등락률·휴장, 1회 본문 조회와 HTML 정제, 전체 범
   const headline = win.getByRole("button", { name: /합성 기사 본문 확인/ });
   await headline.click();
   const body = win.locator(".news-body");
-  await expect(body).toContainText("정상 합성 문단입니다");
   await expect(win.locator(".news-meta")).toContainText("합성통신");
-  await expect(body.locator("table")).toBeVisible();
-  await expect(body.locator("td")).toHaveText(["셀A", "셀B"]);
-
-  expect(await body.locator("script, img, a, style").count()).toBe(0);
-  const forbiddenAttrs = await body.evaluate((root) => {
-    const found: string[] = [];
-    for (const el of [root, ...Array.from(root.querySelectorAll("*"))]) {
-      for (const attr of ["onerror", "href", "src", "style"]) {
-        if (el.hasAttribute(attr)) found.push(`${el.tagName}:${attr}`);
-      }
-    }
-    return found;
-  });
-  expect(forbiddenAttrs).toEqual([]);
-  await expect(body).not.toContainText("alert(1)");
-  await expect(body).not.toContainText(".x{color:red}");
-  expect(kiwoom.apiRequests.filter((r) => r.apiId === "ka07021")).toHaveLength(1);
+  await assertSanitizedBody(body);
+  expect(articleCalls).toBe(1);
 
   await saveShot(win, "news-normal.png");
 
@@ -387,7 +693,7 @@ test("날짜별 등락률·휴장, 1회 본문 조회와 HTML 정제, 전체 범
   await expect(body).toHaveCount(0);
   await headline.click();
   await expect(body).toContainText("정상 합성 문단입니다");
-  expect(kiwoom.apiRequests.filter((r) => r.apiId === "ka07021")).toHaveLength(1);
+  expect(articleCalls).toBe(1);
 
   await win.getByRole("radiogroup", { name: "뉴스 범위" }).getByRole("radio", { name: "전체" }).click();
   await expect(win).toContainText("합성 전체 기사 오늘");
@@ -395,6 +701,7 @@ test("날짜별 등락률·휴장, 1회 본문 조회와 HTML 정제, 전체 범
   await expect(win.locator('.news-day .win-tag', { hasText: "휴장" })).toHaveCount(0);
   const allHeaders = await win.locator(".news-day-bar").allInnerTexts();
   expect(allHeaders.every((text) => !text.includes("%") && !text.includes("휴장"))).toBe(true);
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
 });
 
 async function assertToolbarSingleLineNoOverflow(win: Locator): Promise<void> {
@@ -440,11 +747,16 @@ test("도구 막대 순서·한 줄 정렬·오늘/과거 칩과 280px 폭 넘�
     if (request.apiId === "ka10081") {
       return { body: dailyBarsBody([{ dt: "20261109", close: 70_000 }, { dt: "20261106", close: 69_000 }]) };
     }
-    if (request.apiId === "ka07020") {
-      return { body: newsListBody([{ ssil: request.body.ssil || "20261109", ctim: "093000", nwck: "0001", nwobj: "합성 좁은 폭 검증 헤드라인 테스트" }]) };
-    }
     return undefined;
   };
+  scenario.on((url) => url.pathname === "/api/news", (request) => {
+    const date = new URL(request.url()).searchParams.get("date") ?? "2026-11-09";
+    const pageBody: NewsPage = {
+      items: [frontDoorItem({ id: `${date.replaceAll("-", "")}:0001:01:10`, date, seq: "0001", title: "합성 좁은 폭 검증 헤드라인 테스트" })],
+      nextCursor: null,
+    };
+    return { body: pageBody };
+  });
   setupCanvasLayout(scenario, 280);
 
   await bootDirectReady(page, kiwoom, owners, scenario.now);
@@ -471,33 +783,46 @@ test("도구 막대 순서·한 줄 정렬·오늘/과거 칩과 280px 폭 넘�
   await win.getByTestId("news-date-today").click();
   await expect(win.getByTestId("news-date-btn")).toHaveText("오늘");
   await expect(win.getByTestId("news-date-chip")).toHaveCount(0);
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
 });
 
 test("달력 주말 선택·미래 비활성·빈 날짜 고정, 이전 뉴스 더 보기 중복 제거, 제목 검색을 검증한다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
   await showDirectMeta(context, gateway);
+  const listQueries: string[] = [];
   kiwoom.apiAnswer = (request: ApiRequest): ApiAnswer | undefined => {
     if (request.apiId === "ka10081") {
       return { body: dailyBarsBody([{ dt: "20261106", close: 70_000 }, { dt: "20261105", close: 69_000 }]) };
     }
-    if (request.apiId === "ka07020") {
-      if (request.body.ssil === "20261109") {
-        return { body: newsListBody([{ ssil: "20261109", ctim: "090000", nwck: "0001", nwobj: "합성 오늘 초기 기사" }]) };
-      }
-      if (request.continueFlag === "Y" && request.continueKey === "p2") {
-        return {
-          body: newsListBody([
-            { ssil: "20261106", ctim: "150000", nwck: "0010", nwobj: "합성 금요일 공통 기사" },
-            { ssil: "20261105", ctim: "110000", nwck: "0009", nwobj: "합성 목요일 추가 기사" },
-          ]),
-        };
-      }
-      return {
-        continueKey: "p2",
-        body: newsListBody([{ ssil: "20261106", ctim: "150000", nwck: "0010", nwobj: "합성 금요일 공통 기사" }]),
-      };
-    }
     return undefined;
   };
+  scenario.on((url) => url.pathname === "/api/news", (request) => {
+    const url = new URL(request.url());
+    listQueries.push(`${url.pathname}${url.search}`);
+    const date = url.searchParams.get("date");
+    const cursor = url.searchParams.get("cursor");
+    if (date === "2026-11-09") {
+      const pageBody: NewsPage = {
+        items: [frontDoorItem({ id: "20261109:0001:01:10", date: "2026-11-09", time: "09:00:00", seq: "0001", title: "합성 오늘 초기 기사" })],
+        nextCursor: null,
+      };
+      return { body: pageBody };
+    }
+    if (cursor === "p2") {
+      const page2: NewsPage = {
+        items: [
+          frontDoorItem({ id: "20261106:0010:01:10", date: "2026-11-06", time: "15:00:00", seq: "0010", title: "합성 금요일 공통 기사" }),
+          frontDoorItem({ id: "20261105:0009:01:10", date: "2026-11-05", time: "11:00:00", seq: "0009", title: "합성 목요일 추가 기사" }),
+        ],
+        nextCursor: null,
+      };
+      return { body: page2 };
+    }
+    const page1: NewsPage = {
+      items: [frontDoorItem({ id: "20261106:0010:01:10", date: "2026-11-06", time: "15:00:00", seq: "0010", title: "합성 금요일 공통 기사" })],
+      nextCursor: "p2",
+    };
+    return { body: page1 };
+  });
   setupDockLayout(scenario, true);
 
   await bootDirectReady(page, kiwoom, owners, scenario.now);
@@ -526,39 +851,50 @@ test("달력 주말 선택·미래 비활성·빈 날짜 고정, 이전 뉴스 �
   await expect(win).toContainText("합성 목요일 추가 기사");
   await expect(win.getByRole("button", { name: /합성 금요일 공통 기사/ })).toHaveCount(1);
   await expect(loadMore).toHaveCount(0);
-  const page2Req = kiwoom.apiRequests.find((r) => r.apiId === "ka07020" && r.continueKey === "p2");
-  expect(page2Req?.continueFlag).toBe("Y");
+  expect(listQueries).toContain(`/api/news?date=2026-11-08&symbol=${CODE}&cursor=p2`);
 
-  const listCountBeforeSearch = kiwoom.apiRequests.filter((r) => r.apiId === "ka07020").length;
+  const listCountBeforeSearch = listQueries.length;
   await win.getByTestId("news-search").fill("목요일");
   await expect(win).toContainText("합성 목요일 추가 기사");
   await expect(win).not.toContainText("합성 금요일 공통 기사");
-  expect(kiwoom.apiRequests.filter((r) => r.apiId === "ka07020")).toHaveLength(listCountBeforeSearch);
+  expect(listQueries).toHaveLength(listCountBeforeSearch);
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
 });
 
 test("연동 종목 전환 시 늦게 도착한 이전 종목 응답이 덮어쓰지 않고 선택한 과거 날짜를 유지한다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
   await showDirectMeta(context, gateway);
   const heldOldReceived = deferred<void>();
-  const releaseOld = deferred<ApiAnswer>();
+  const releaseOld = deferred<FixtureReply>();
   let heldOnce = false;
 
-  kiwoom.apiAnswer = (request: ApiRequest): ApiAnswer | Promise<ApiAnswer | undefined> | undefined => {
+  kiwoom.apiAnswer = (request: ApiRequest): ApiAnswer | undefined => {
     if (request.apiId === "ka10081") {
       return { body: dailyBarsBody([{ dt: "20261109", close: 70_000 }, { dt: "20261106", close: 69_000 }]) };
     }
-    if (request.apiId === "ka07020") {
-      if (request.body.stk_cd === CODE && request.body.ssil === "20261106" && !heldOnce) {
-        heldOnce = true;
-        heldOldReceived.resolve();
-        return releaseOld.promise;
-      }
-      if (request.body.stk_cd === OTHER) {
-        return { body: newsListBody([{ ssil: "20261106", ctim: "130000", nwck: "0020", stk_cd: OTHER, nwobj: "합성 새종목 기사" }]) };
-      }
-      return { body: newsListBody([{ ssil: "20261109", ctim: "090000", nwck: "0001", nwobj: "합성 초기 종목 기사" }]) };
-    }
     return undefined;
   };
+  scenario.on((url) => url.pathname === "/api/news", (request) => {
+    const url = new URL(request.url());
+    const date = url.searchParams.get("date");
+    const symbol = url.searchParams.get("symbol");
+    if (symbol === CODE && date === "2026-11-06" && !heldOnce) {
+      heldOnce = true;
+      heldOldReceived.resolve();
+      return releaseOld.promise;
+    }
+    if (symbol === OTHER) {
+      const pageBody: NewsPage = {
+        items: [frontDoorItem({ id: "20261106:0020:01:10", date: "2026-11-06", time: "13:00:00", seq: "0020", symbols: [OTHER], title: "합성 새종목 기사" })],
+        nextCursor: null,
+      };
+      return { body: pageBody };
+    }
+    const pageBody: NewsPage = {
+      items: [frontDoorItem({ id: "20261109:0001:01:10", date: "2026-11-09", time: "09:00:00", seq: "0001", title: "합성 초기 종목 기사" })],
+      nextCursor: null,
+    };
+    return { body: pageBody };
+  });
   setupDockLayout(scenario, true);
 
   await bootDirectReady(page, kiwoom, owners, scenario.now);
@@ -572,13 +908,16 @@ test("연동 종목 전환 시 늦게 도착한 이전 종목 응답이 덮어�
   await expect(win).toContainText("합성 새종목 기사");
   await expect(win.getByTestId("news-date-btn")).toHaveText("11/06");
 
-  releaseOld.resolve({
-    body: newsListBody([{ ssil: "20261106", ctim: "140000", nwck: "0099", stk_cd: CODE, nwobj: "합성 늦은 이전종목 기사" }]),
-  });
-  await fixedWait(page, 200, "지연된 이전 종목 ka07020 응답이 화면을 덮어쓰지 않음을 확인");
+  const stalePage: NewsPage = {
+    items: [frontDoorItem({ id: "20261106:0099:01:10", date: "2026-11-06", time: "14:00:00", seq: "0099", symbols: [CODE], title: "합성 늦은 이전종목 기사" })],
+    nextCursor: null,
+  };
+  releaseOld.resolve({ body: stalePage });
+  await fixedWait(page, 200, "지연된 이전 종목 /api/news 응답이 화면을 덮어쓰지 않음을 확인");
   await expect(win).toContainText("합성 새종목 기사");
   await expect(win).not.toContainText("합성 늦은 이전종목 기사");
   await expect(win.getByTestId("news-date-btn")).toHaveText("11/06");
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
 });
 
 test("같은 그룹 차트 봉 클릭은 뉴스 날짜를 옮기고 드래그와 그리기 도구 클릭은 옮기지 않는다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
@@ -587,12 +926,16 @@ test("같은 그룹 차트 봉 클릭은 뉴스 날짜를 옮기고 드래그와
     if (request.apiId === "ka10081") {
       return { body: dailyBarsBody([{ dt: "20261109", close: 70_000 }, { dt: "20261106", close: 69_000 }]) };
     }
-    if (request.apiId === "ka07020") {
-      const ssil = request.body.ssil || "20261109";
-      return { body: newsListBody([{ ssil, ctim: "100000", nwck: "0001", nwobj: `합성 차트연동 기사 ${ssil}` }]) };
-    }
     return undefined;
   };
+  scenario.on((url) => url.pathname === "/api/news", (request) => {
+    const date = new URL(request.url()).searchParams.get("date") ?? "2026-11-09";
+    const pageBody: NewsPage = {
+      items: [frontDoorItem({ id: `${date.replaceAll("-", "")}:0001:01:10`, date, time: "10:00:00", seq: "0001", title: `합성 차트연동 기사 ${date}` })],
+      nextCursor: null,
+    };
+    return { body: pageBody };
+  });
   setupDockLayout(scenario, true, 0.7);
 
   await bootDirectReady(page, kiwoom, owners, scenario.now);
@@ -625,6 +968,7 @@ test("같은 그룹 차트 봉 클릭은 뉴스 날짜를 옮기고 드래그와
   await page.mouse.click(box!.x + box!.width - 320, clickY);
   await fixedWait(page, 150, "그리기 도구 활성 중 차트 클릭으로 뉴스 날짜가 바뀌지 않음을 확인");
   await expect(win.getByTestId("news-date-btn")).toHaveText(movedLabel);
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
 });
 
 test("오늘 날짜가 보일 때 30초마다 새 뉴스를 폴링해 위에 붙인다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
@@ -634,20 +978,26 @@ test("오늘 날짜가 보일 때 30초마다 새 뉴스를 폴링해 위에 붙
     if (request.apiId === "ka10081") {
       return { body: dailyBarsBody([{ dt: "20261109", close: 70_000 }, { dt: "20261106", close: 69_000 }]) };
     }
-    if (request.apiId === "ka07020") {
-      calls += 1;
-      if (calls === 1) {
-        return { body: newsListBody([{ ssil: "20261109", ctim: "090000", nwck: "0001", nwobj: "합성 폴링 기존 기사" }]) };
-      }
-      return {
-        body: newsListBody([
-          { ssil: "20261109", ctim: "100500", nwck: "0002", nwobj: "합성 폴링 신규 기사" },
-          { ssil: "20261109", ctim: "090000", nwck: "0001", nwobj: "합성 폴링 기존 기사" },
-        ]),
-      };
-    }
     return undefined;
   };
+  scenario.on((url) => url.pathname === "/api/news", () => {
+    calls += 1;
+    if (calls === 1) {
+      const page1: NewsPage = {
+        items: [frontDoorItem({ id: "20261109:0001:01:10", date: "2026-11-09", time: "09:00:00", seq: "0001", title: "합성 폴링 기존 기사" })],
+        nextCursor: null,
+      };
+      return { body: page1 };
+    }
+    const page2: NewsPage = {
+      items: [
+        frontDoorItem({ id: "20261109:0002:01:10", date: "2026-11-09", time: "10:05:00", seq: "0002", title: "합성 폴링 신규 기사" }),
+        frontDoorItem({ id: "20261109:0001:01:10", date: "2026-11-09", time: "09:00:00", seq: "0001", title: "합성 폴링 기존 기사" }),
+      ],
+      nextCursor: null,
+    };
+    return { body: page2 };
+  });
   setupDockLayout(scenario, true);
 
   await bootDirectReady(page, kiwoom, owners, scenario.now, { installClock: true });
@@ -658,4 +1008,5 @@ test("오늘 날짜가 보일 때 30초마다 새 뉴스를 폴링해 위에 붙
   await page.clock.fastForward(30_000);
   await expect(win).toContainText("합성 폴링 신규 기사");
   expect(calls).toBe(2);
+  expect(kiwoomNewsRequests(kiwoom)).toEqual([]);
 });

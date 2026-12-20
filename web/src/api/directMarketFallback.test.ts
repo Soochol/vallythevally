@@ -221,6 +221,30 @@ describe("directMarketFallback", () => {
     client.dispose();
   });
 
+  test("shared news routes always go to front-door even when direct Kiwoom client is usable", async () => {
+    const channel = new FakeChannel();
+    const clock = new FakeClock();
+    const client = new DirectMarketClient(channel, {
+      usable: () => true,
+      nowSec: () => 1_794_214_800,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    installDirectMarketRoute(client);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify({ items: [], nextCursor: null }), { status: 200, headers: { "Content-Type": "application/json" } }),
+      ),
+    );
+
+    await expect(getJson("/api/news?date=2026-11-09&symbol=005930")).resolves.toEqual({ items: [], nextCursor: null });
+    await expect(getJson("/api/news/article?date=2026-11-09&seq=0001&pressCode=01&categoryCode=10")).resolves.toEqual({ items: [], nextCursor: null });
+
+    expect(channel.sent).toEqual([]);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    client.dispose();
+  });
+
   test("directKiwoomUsable requires an owned ready kiwoom key", () => {
     expect(
       directKiwoomUsable({

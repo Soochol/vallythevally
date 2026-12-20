@@ -87,7 +87,6 @@ const STOCK_SYMBOL = /^[0-9A-Z]{6}$/;
 const INDEX_SYMBOL = /^IDX:[0-9]{3}$/;
 const THEME_CODE = /^[A-Za-z0-9]{1,6}$/;
 const KST_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-const CONTROL_CHAR = /\p{Cc}/u;
 const VENUES: ReadonlySet<string> = new Set<Venue>(["combined", "krx", "nxt"]);
 const PERIODS: ReadonlySet<string> = new Set<Period>(["1m", "3m", "5m", "10m", "15m", "30m", "60m", "D", "W", "M", "Q", "Y"]);
 const INVESTOR_UNITS: ReadonlySet<string> = new Set<InvestorUnit>(["amount", "shares"]);
@@ -101,8 +100,6 @@ const isInvestorUnit = (value: unknown): value is InvestorUnit => typeof value =
 const isIntIn = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;
 const isNonNegInt = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-const isBoundedText = (value: unknown, maxLen: number): value is string =>
-  typeof value === "string" && value.length > 0 && value.length <= maxLen && !CONTROL_CHAR.test(value);
 
 function isValidKstDate(value: unknown): value is string {
   if (typeof value !== "string") return false;
@@ -193,18 +190,6 @@ export function parseMarketQuery(raw: unknown): EngineMarketQuery | null {
       const { code, periodDays, venue } = raw;
       if (typeof code !== "string" || !THEME_CODE.test(code) || !isIntIn(periodDays, 1, 99) || !isVenue(venue)) return null;
       return { type: "kiwoom_theme_members", code, periodDays, venue };
-    }
-    case "news_list": {
-      const { date, symbol, cursor } = raw;
-      if (!isValidKstDate(date)) return null;
-      if (symbol !== null && !isStockSymbol(symbol)) return null;
-      if (cursor !== null && !isBoundedText(cursor, 320)) return null;
-      return { type: "news_list", date, symbol, cursor };
-    }
-    case "news_article": {
-      const { date, seq, pressCode, categoryCode } = raw;
-      if (!isValidKstDate(date) || !isBoundedText(seq, 64) || !isBoundedText(pressCode, 64) || !isBoundedText(categoryCode, 64)) return null;
-      return { type: "news_article", date, seq, pressCode, categoryCode };
     }
     default:
       return null;
