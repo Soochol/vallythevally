@@ -1,7 +1,9 @@
 import { expect, test } from "vitest";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
+import { draftOf } from "../screen-dialog/screenForm";
 import {
+  checkPastDraft,
   checkPastScreen,
   clampPastRange,
   defaultPastRange,
@@ -12,7 +14,6 @@ import {
   PAST_MINUTE_REASON,
   PAST_QUOTE_REASON,
   PAST_RANK_REASON,
-  PAST_WEEKLY_MONTHLY_REASON,
   sortPastRows,
 } from "./pastEligibility";
 
@@ -54,8 +55,8 @@ test("종목 상태 제외 7종은 막지 않고 skippedExcludes에 순서대로
   ]);
 });
 
-test("순위·호가·주봉·월봉·분봉 조건은 각각 정해진 이유로 막고, 시가총액은 막지 않고 근사 대상으로 표시한다", () => {
-  const checked = checkPastScreen(baseScreen({
+test("일봉·주봉·월봉 조건은 통과시키고, 순위·호가·분봉 조건은 각각 정해진 이유로 막으며 시가총액은 근사 대상으로 표시한다", () => {
+  const target = baseScreen({
     conditions: [
       { kind: "new_high", period: "D", recentBars: 1, field: "high", n: 60 },
       { kind: "rank", by: "traded_value", within: 30 },
@@ -66,17 +67,19 @@ test("순위·호가·주봉·월봉·분봉 조건은 각각 정해진 이유�
       { kind: "new_high", period: "10m", recentBars: 1, field: "high", n: 20 },
       { kind: "market_cap", min: 100_000_000_000, max: null },
     ],
-  }));
-  expect(checked.conditionReasons.has(0)).toBe(false);
-  expect(checked.conditionReasons.get(1)).toBe(PAST_RANK_REASON);
-  expect(checked.conditionReasons.get(2)).toBe(PAST_QUOTE_REASON);
-  expect(checked.conditionReasons.get(3)).toBe(PAST_QUOTE_REASON);
-  expect(checked.conditionReasons.get(4)).toBe(PAST_WEEKLY_MONTHLY_REASON);
-  expect(checked.conditionReasons.get(5)).toBe(PAST_WEEKLY_MONTHLY_REASON);
-  expect(checked.conditionReasons.get(6)).toBe(PAST_MINUTE_REASON);
-  expect(checked.conditionReasons.has(7)).toBe(false);
-  expect(checked.marketCapConditionIndices.has(7)).toBe(true);
-  expect(checked.blocks).toHaveLength(6);
+  });
+  for (const checked of [checkPastScreen(target), checkPastDraft(draftOf(target))]) {
+    expect(checked.conditionReasons.has(0)).toBe(false);
+    expect(checked.conditionReasons.get(1)).toBe(PAST_RANK_REASON);
+    expect(checked.conditionReasons.get(2)).toBe(PAST_QUOTE_REASON);
+    expect(checked.conditionReasons.get(3)).toBe(PAST_QUOTE_REASON);
+    expect(checked.conditionReasons.has(4)).toBe(false);
+    expect(checked.conditionReasons.has(5)).toBe(false);
+    expect(checked.conditionReasons.get(6)).toBe(PAST_MINUTE_REASON);
+    expect(checked.conditionReasons.has(7)).toBe(false);
+    expect(checked.marketCapConditionIndices.has(7)).toBe(true);
+    expect(checked.blocks).toHaveLength(4);
+  }
 });
 
 test("기본 과거 기간은 6개월·1년·2년을 계산하고 2년 초과 여부를 판정·클램프한다", () => {

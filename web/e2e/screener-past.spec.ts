@@ -16,6 +16,17 @@ const DAILY_SCREEN: Screen = {
   conditions: [{ kind: "volume_pivot_breakout", period: "D", recentBars: 3, n: 4 }],
 };
 
+const WEEKLY_MONTHLY_SCREEN: Screen = {
+  id: "weekly-monthly-high",
+  name: "주봉·월봉 신고가",
+  markets: [],
+  exclude: ["etf"],
+  conditions: [
+    { kind: "new_high", period: "W", recentBars: 1, field: "high", n: 52 },
+    { kind: "new_high", period: "M", recentBars: 1, field: "high", n: 12 },
+  ],
+};
+
 const BLOCKED_SCREEN: Screen = {
   id: "past-blocked",
   name: "과거 차단 조건",
@@ -352,4 +363,37 @@ test("상태 제외가 있는 일봉 조건식은 과거 실행이 열려 있고
   await expect(skippedNote).toBeVisible();
   await expect(skippedNote).toContainText("관리종목·거래정지");
   await expect(skippedNote).toContainText("오늘 지정 상태라 지난 날짜에는 적용하지 않습니다");
+});
+
+test("과거 모드에서 주봉·월봉 조건식은 편집기 불가 배지 없이 검색되고 과거 결과를 받는다", async ({ scenario, screener, page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  seedLayout(scenario, 0.52);
+  scenario.documents.saveScreens({ screens: [WEEKLY_MONTHLY_SCREEN], revision: 1 });
+  screener.showStatus({ ...readyStatus(), lastDay: "2026-11-18", needDay: "2026-11-18" });
+  screener.showHistory(NOV_HISTORY);
+
+  await page.goto("/");
+  await openScreener(page);
+  await expect(screenChooser(page)).toContainText("주봉·월봉 신고가");
+
+  await page.getByRole("radiogroup", { name: "스크리너 기준" }).getByRole("radio", { name: "과거" }).click();
+  await expect(panel(page).getByRole("alert", { name: "과거 실행 불가" })).toHaveCount(0);
+
+  await editButton(page).click();
+  const dialog = editorWindow(page);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".sentence-lines > li")).toHaveCount(2);
+  await expect(dialog.locator("[data-past-block]")).toHaveCount(0);
+  await expect(dialog.getByText("과거 실행 불가")).toHaveCount(0);
+  await closeEditorWindow(page);
+
+  const searchButton = panel(page).locator('[data-slot="period"]').getByRole("button", { name: "검색", exact: true });
+  await expect(searchButton).toBeEnabled();
+  await searchButton.click();
+
+  await pollSaved(() => screener.historyRequests().length).toBe(1);
+  expect(screener.historyRequests()[0]?.screen.conditions).toEqual(WEEKLY_MONTHLY_SCREEN.conditions);
+
+  const pastResults = panel(page).getByRole("region", { name: "과거 결과" });
+  await expect(pastResults.locator('tr.scr-day[data-day-group="2026-11-18"]')).toContainText("11월 18일 (수)");
 });
