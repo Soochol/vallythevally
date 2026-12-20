@@ -101,7 +101,7 @@ env VALLY_E2E_CPU_THROTTLE=4 python3 scripts/web.py e2e --repeat-each=20 --worke
 
 ## 부하 실패는 기록하고 모아서 고친다
 
-부하 때만 실패한 시험은 [`web/e2e/FLAKY.md`](../web/e2e/FLAKY.md)의 표에 한 줄을 더한다.
+부하 때만 실패한 시험은 `flaky` 라벨을 붙인 GitHub 이슈로 연다. 같은 spec의 이슈가 열려 있으면 그 이슈에 댓글로 더한다. 시험을 끄거나 시간 제한만 늘리는 것은 고침이 아니다.
 
 ## 기계 검사
 
