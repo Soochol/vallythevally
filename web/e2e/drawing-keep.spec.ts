@@ -54,7 +54,7 @@ test("도구를 두 번 눌러 그 도구만 연속으로 두면 다 그린 뒤�
   await open(page);
   await dock(page).getByRole("button", { name: "추세선", exact: true }).dblclick();
   await picked(page, "추세선");
-  await expect(dock(page).getByRole("button", { name: "추세선", exact: true })).toHaveAttribute("title", /연속/);
+  await expect(dock(page).getByRole("button", { name: "추세선", exact: true })).toHaveAccessibleDescription(/연속/);
   const a = await chartPoint(page, 0.3, 0.6); const b = await chartPoint(page, 0.5, 0.4);
   await page.mouse.click(a.x, a.y);
   await page.mouse.click(b.x, b.y);
