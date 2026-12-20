@@ -269,19 +269,24 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   await expect(program.locator(".pg-toolbar")).toHaveCount(0);
   await expect(program.getByTestId("program-net-qty")).toBeVisible();
   await expect(program.getByTestId("program-net-amount")).toHaveCount(0);
-  await expect(program.getByTestId("program-trend")).toBeHidden();
+  const trend = program.getByTestId("program-trend");
+  const trendWidth = () => trend.evaluate((el) => Math.round(el.getBoundingClientRect().width));
+  await expect(trend).toBeVisible();
+  await expect.poll(trendWidth).toBe(36);
   await expect(program.locator(".pg-th .pg-price")).toBeHidden();
   await expect(program.getByTestId("program-fallback-date")).toBeVisible();
   await expect.poll(() => program.getByTestId("program-fallback-date").innerText()).toBe("11-06");
   await expect(program.getByTestId("program-truncated")).toBeVisible();
 
-  const [netBox, dateBox, summaryBox] = await Promise.all([
-    program.getByTestId("program-net-qty").boundingBox(),
+  const [netBox, dateBox, trendBox, summaryBox] = await Promise.all([
+    program.getByTestId("program-net-toggle").boundingBox(),
     program.getByTestId("program-fallback-date").boundingBox(),
+    trend.boundingBox(),
     program.locator(".pg-summary").boundingBox(),
   ]);
   expect(netBox!.x + netBox!.width).toBeLessThanOrEqual(dateBox!.x + 0.5);
-  expect(dateBox!.x + dateBox!.width).toBeLessThanOrEqual(summaryBox!.x + summaryBox!.width + 0.5);
+  expect(dateBox!.x + dateBox!.width).toBeLessThanOrEqual(trendBox!.x + 0.5);
+  expect(trendBox!.x + trendBox!.width).toBeLessThanOrEqual(summaryBox!.x + summaryBox!.width + 0.5);
 
   const overflows = await program.evaluate((root) =>
     [root, ...root.querySelectorAll<HTMLElement>(".pg-toolbar, .pg-summary, .pg-table, .pg-body, .pg-th, .pg-tr, .pg-truncated")]
@@ -293,6 +298,7 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   await shot(page, info, "program", "program-200x240");
 
   await resize(page, "program", { w: 300 });
+  await expect.poll(trendWidth).toBe(54);
   await program.getByTestId("program-net-toggle").click();
   await expect(program.getByTestId("program-net-amount")).toBeVisible();
   await program.getByTestId("program-net-toggle").click();
