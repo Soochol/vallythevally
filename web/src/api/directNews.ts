@@ -1,50 +1,17 @@
-import type { EngineMarketQuery, EngineMarketQueryError, EngineMarketQueryOutcome } from "./directMarketRoute";
+import { getJson } from "./http";
 import type { KstDate } from "./generated/KstDate";
 import type { NewsArticle } from "./generated/NewsArticle";
 import type { NewsItem } from "./generated/NewsItem";
 import type { NewsPage } from "./generated/NewsPage";
 
-export type DirectMarketCaller = (query: EngineMarketQuery, signal?: AbortSignal) => Promise<EngineMarketQueryOutcome>;
-
-export type NewsErrorReason =
-  | "not_connected"
-  | "rate_limited"
-  | "broker_unavailable"
-  | "invalid_request"
-  | "cancelled";
-
 export type NewsResult<T> =
   | { readonly ok: true; readonly data: T }
-  | { readonly ok: false; readonly reason: NewsErrorReason };
-
-let activeCaller: DirectMarketCaller | null = null;
-
-export function installDirectMarketCaller(caller: DirectMarketCaller | null): void {
-  activeCaller = caller;
-}
+  | { readonly ok: false; readonly cancelled: boolean };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const isNullableString = (value: unknown): value is string | null => value === null || typeof value === "string";
-
-function mapQueryError(reason: EngineMarketQueryError): NewsErrorReason {
-  switch (reason) {
-    case "not_connected":
-    case "rate_limited":
-    case "broker_unavailable":
-    case "invalid_request":
-    case "cancelled":
-      return reason;
-    case "beyond_direct_range":
-    case "unknown_symbol":
-      return "invalid_request";
-    default: {
-      const _exhaustive: never = reason;
-      return _exhaustive;
-    }
-  }
-}
 
 function parseNewsItem(raw: unknown): NewsItem | null {
   if (!isRecord(raw)) return null;
@@ -87,29 +54,50 @@ function parseNewsArticle(raw: unknown): NewsArticle | null {
   return { id, pressName, title, bodyHtml };
 }
 
-async function callDirect<T>(
-  query: EngineMarketQuery,
+export function newsListPath(params: {
+  readonly date: KstDate;
+  readonly symbol: string | null;
+  readonly cursor: string | null;
+}): string {
+  const query = new URLSearchParams({ date: params.date });
+  if (params.symbol !== null) query.set("symbol", params.symbol);
+  if (params.cursor !== null) query.set("cursor", params.cursor);
+  return `/api/news?${query.toString()}`;
+}
+
+export function newsArticlePath(params: {
+  readonly date: KstDate;
+  readonly seq: string;
+  readonly pressCode: string;
+  readonly categoryCode: string;
+}): string {
+  const query = new URLSearchParams({
+    date: params.date,
+    seq: params.seq,
+    pressCode: params.pressCode,
+    categoryCode: params.categoryCode,
+  });
+  return `/api/news/article?${query.toString()}`;
+}
+
+function isAbortError(error: unknown): boolean {
+  return (error instanceof DOMException || error instanceof Error) && error.name === "AbortError";
+}
+
+async function fetchNews<T>(
+  path: string,
   parse: (raw: unknown) => T | null,
   signal?: AbortSignal,
 ): Promise<NewsResult<T>> {
-  if (signal?.aborted) return { ok: false, reason: "cancelled" };
-  const caller = activeCaller;
-  if (caller === null) return { ok: false, reason: "not_connected" };
-  let outcome: EngineMarketQueryOutcome;
+  if (signal?.aborted) return { ok: false, cancelled: true };
+  let raw: unknown;
   try {
-    outcome = await caller(query, signal);
-  } catch {
-    return { ok: false, reason: signal?.aborted ? "cancelled" : "broker_unavailable" };
+    raw = await getJson<unknown>(path, signal);
+  } catch (error) {
+    return { ok: false, cancelled: Boolean(signal?.aborted || isAbortError(error)) };
   }
-  if (outcome.status === "err") return { ok: false, reason: mapQueryError(outcome.reason) };
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(outcome.json);
-  } catch {
-    return { ok: false, reason: "broker_unavailable" };
-  }
-  const data = parse(parsedJson);
-  if (data === null) return { ok: false, reason: "broker_unavailable" };
+  const data = parse(raw);
+  if (data === null) return { ok: false, cancelled: false };
   return { ok: true, data };
 }
 
@@ -117,26 +105,12 @@ export function fetchNewsList(
   params: { readonly date: KstDate; readonly symbol: string | null; readonly cursor: string | null },
   signal?: AbortSignal,
 ): Promise<NewsResult<NewsPage>> {
-  return callDirect(
-    { type: "news_list", date: params.date, symbol: params.symbol, cursor: params.cursor },
-    parseNewsPage,
-    signal,
-  );
+  return fetchNews(newsListPath(params), parseNewsPage, signal);
 }
 
 export function fetchNewsArticle(
   params: { readonly date: KstDate; readonly seq: string; readonly pressCode: string; readonly categoryCode: string },
   signal?: AbortSignal,
 ): Promise<NewsResult<NewsArticle>> {
-  return callDirect(
-    {
-      type: "news_article",
-      date: params.date,
-      seq: params.seq,
-      pressCode: params.pressCode,
-      categoryCode: params.categoryCode,
-    },
-    parseNewsArticle,
-    signal,
-  );
+  return fetchNews(newsArticlePath(params), parseNewsArticle, signal);
 }

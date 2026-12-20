@@ -14,9 +14,7 @@ export type EngineMarketQuery =
   | { readonly type: "investor_net_shares"; readonly symbol: string; readonly from: string; readonly to: string }
   | { readonly type: "investor_days"; readonly symbol: string; readonly from: string; readonly to: string; readonly unit: InvestorUnit }
   | { readonly type: "kiwoom_themes"; readonly periodDays: number; readonly venue: Venue }
-  | { readonly type: "kiwoom_theme_members"; readonly code: string; readonly periodDays: number; readonly venue: Venue }
-  | { readonly type: "news_list"; readonly date: string; readonly symbol: string | null; readonly cursor: string | null }
-  | { readonly type: "news_article"; readonly date: string; readonly seq: string; readonly pressCode: string; readonly categoryCode: string };
+  | { readonly type: "kiwoom_theme_members"; readonly code: string; readonly periodDays: number; readonly venue: Venue };
 
 export type EngineMarketQueryError =
   | "not_connected"
@@ -49,6 +47,7 @@ export type FrontDoorReason =
   | "shared_quotes"
   | "shared_symbol_directory"
   | "shared_heatmap"
+  | "shared_news"
   | "other";
 
 export type MarketRouteDecision =
@@ -277,6 +276,7 @@ export function classifyMarketRequest(method: string, path: string, nowSec: numb
   if (verb !== "GET") return frontDoor("other");
   if (pathname === "/api/bars") return classifyBars(searchParams, nowSec);
   if (pathname === "/api/bars/jump") return frontDoor("jump_bars");
+  if (startsWithSegment(pathname, "/api/news")) return frontDoor("shared_news");
   if (pathname === "/api/symbols") return frontDoor("shared_symbol_directory");
   if (pathname.startsWith("/api/symbols/")) {
     const segments = pathname.slice("/api/symbols/".length).split("/");

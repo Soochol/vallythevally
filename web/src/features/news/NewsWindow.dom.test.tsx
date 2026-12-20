@@ -2,9 +2,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as barsApi from "../../api/bars";
-import { ApiRequestError } from "../../api/http";
-import type { EngineMarketQuery } from "../../api/directMarketRoute";
-import { installDirectMarketCaller } from "../../api/directNews";
+import { ApiRequestError, installDirectMarketRoute } from "../../api/http";
 import type { NewsArticle } from "../../api/generated/NewsArticle";
 import type { NewsItem } from "../../api/generated/NewsItem";
 import type { NewsPage } from "../../api/generated/NewsPage";
@@ -14,7 +12,6 @@ import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import type { EngineMarketQueryOutcome } from "../../vault/engine/types";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
 import { NewsWindow } from "./NewsWindow";
 
@@ -36,20 +33,26 @@ function makeItem(id: string, title: string, date = "2026-12-18", time = "09:30:
   };
 }
 
-function okPage(items: NewsItem[], nextCursor: string | null = null): EngineMarketQueryOutcome {
-  const page: NewsPage = { items, nextCursor };
-  return { status: "ok", json: JSON.stringify(page) };
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
-function okArticle(id: string, bodyHtml: string, pressName: string | null = "합성언론"): EngineMarketQueryOutcome {
+function pageResponse(items: NewsItem[], nextCursor: string | null = null): Response {
+  const page: NewsPage = { items, nextCursor };
+  return jsonResponse(page);
+}
+
+function articleResponse(id: string, bodyHtml: string, pressName: string | null = "합성언론"): Response {
   const article: NewsArticle = { id, pressName, title: null, bodyHtml };
-  return { status: "ok", json: JSON.stringify(article) };
+  return jsonResponse(article);
 }
 
 function setKiwoomReady(ready: boolean): void {
   useKeyPresenceStore.setState({
+    vault: ready ? { type: "keys", count: 1 } : { type: "unknown" },
     engine: ready ? "ready" : "off",
     pool: ready ? { type: "running" } : null,
+    appOnlyAccounts: [],
     keys: ready
       ? [
           {
@@ -126,59 +129,122 @@ describe("NewsWindow", () => {
   resetDomAfterEach();
 
   afterEach(() => {
-    installDirectMarketCaller(null);
+    installDirectMarketRoute(null);
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
-  test("shows key connection prompt when key is absent and makes zero fetch calls", async () => {
-    const caller = vi.fn<(_q: EngineMarketQuery) => Promise<EngineMarketQueryOutcome>>();
-    installDirectMarketCaller(caller);
+  test("loads list, pagination, symbol switch, and sanitized article via front door", async () => {
+    const seenUrls: string[] = [];
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const rawUrl = String(input);
+      seenUrls.push(rawUrl);
+      const url = new URL(rawUrl, "http://local.invalid");
+      if (url.pathname === "/api/news/article") {
+        return articleResponse(
+          "20261218:0001:01:10",
+          '<script>alert(1)</script><img src="https://evil.example/x.png" onerror="alert(2)"><a href="https://ad.example">광고</a><style>.x{color:red}</style><p>안전 본문</p><table><tr><td>셀1</td></tr></table>',
+          "합성통신",
+        );
+      }
+      if (url.searchParams.get("symbol") === "000660") {
+        return pageResponse([makeItem("other-1", "다른 종목 프론트도어 기사", "2026-12-18", "11:00:00", "0003")]);
+      }
+      if (url.searchParams.get("cursor") === "fd:cursor-2") {
+        return pageResponse([
+          makeItem("20261218:0001:01:10", "프론트도어 첫 기사", "2026-12-18", "10:00:00", "0001"),
+          makeItem("20261218:0002:01:10", "프론트도어 둘째 기사", "2026-12-18", "09:00:00", "0002"),
+        ]);
+      }
+      return pageResponse(
+        [makeItem("20261218:0001:01:10", "프론트도어 첫 기사", "2026-12-18", "10:00:00", "0001")],
+        "fd:cursor-2",
+      );
+    });
 
     render(<NewsWindow id={NEWS_ID} />);
     await flush();
 
-    expect(screen.getByText("키움 키를 연결하면 뉴스를 볼 수 있습니다")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "키 연결" })).toBeTruthy();
-    expect(caller).not.toHaveBeenCalled();
-    expect(barsSpy).not.toHaveBeenCalled();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.getByText("프론트도어 첫 기사")).toBeTruthy();
+
+    fireEvent.click(screen.getByTestId("news-load-more"));
+    await flush();
+    expect(screen.getAllByText("프론트도어 첫 기사")).toHaveLength(1);
+    expect(screen.getByText("프론트도어 둘째 기사")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /프론트도어 첫 기사/ }));
+    await flush();
+    const body = document.querySelector(".news-body");
+    expect(body?.textContent).toContain("안전 본문");
+    expect(body?.querySelector("table td")?.textContent).toBe("셀1");
+    expect(body?.querySelectorAll("script, img, a, style")).toHaveLength(0);
+
+    await act(async () => {
+      useLayoutStore.getState().setSymbol(CHART_ID, { code: "000660" });
+    });
+    await flush();
+    expect(screen.getByText("다른 종목 프론트도어 기사")).toBeTruthy();
+
+    expect(seenUrls).toEqual([
+      "/api/news?date=2026-12-18&symbol=005930",
+      "/api/news?date=2026-12-18&symbol=005930&cursor=fd%3Acursor-2",
+      "/api/news/article?date=2026-12-18&seq=0001&pressCode=01&categoryCode=10",
+      "/api/news?date=2026-12-18&symbol=000660",
+    ]);
   });
 
-  test("shows retry on failure without calling fetch and succeeds on retry", async () => {
+  test("fetches news from front door even when Kiwoom key is ready", async () => {
     setKiwoomReady(true);
+    const directSpy = vi.fn(async () => null);
+    installDirectMarketRoute({ tryFetch: directSpy });
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://local.invalid");
+      if (url.pathname === "/api/news/article") return articleResponse("k1", "<p>공용 본문</p>");
+      return pageResponse([makeItem("k1", "키움 사용자도 공용 뉴스")]);
+    });
+
+    render(<NewsWindow id={NEWS_ID} />);
+    await flush();
+
+    expect(screen.getByText("키움 사용자도 공용 뉴스")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /키움 사용자도 공용 뉴스/ }));
+    await flush();
+    expect(screen.getByText("공용 본문")).toBeTruthy();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+
+  test("shows retry on failure and succeeds on retry", async () => {
     let attempt = 0;
-    installDirectMarketCaller(async () => {
+    fetchSpy.mockImplementation(async () => {
       attempt += 1;
-      if (attempt === 1) return { status: "err", reason: "broker_unavailable" };
-      return okPage([makeItem("1", "재시도 성공 합성 기사")]);
+      if (attempt === 1) return jsonResponse({ error: { code: "kiwoom_unavailable", message: "down" } }, 503);
+      return pageResponse([makeItem("1", "재시도 성공 합성 기사")]);
     });
 
     render(<NewsWindow id={NEWS_ID} />);
     await flush();
 
     expect(screen.getByText("뉴스를 불러오지 못했습니다")).toBeTruthy();
-    expect(fetchSpy).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
     await flush();
 
     expect(screen.getByText("재시도 성공 합성 기사")).toBeTruthy();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(attempt).toBe(2);
   });
 
   test("ignores stale out-of-order response on symbol switch and preserves selected date", async () => {
-    setKiwoomReady(true);
-    const first = deferred<EngineMarketQueryOutcome>();
-    const second = deferred<EngineMarketQueryOutcome>();
-    const past = deferred<EngineMarketQueryOutcome>();
-    const seen: EngineMarketQuery[] = [];
+    const first = deferred<Response>();
+    const second = deferred<Response>();
+    const past = deferred<Response>();
+    const seen: string[] = [];
 
-    installDirectMarketCaller((query) => {
-      seen.push(query);
-      if (query.type !== "news_list") return Promise.resolve({ status: "err", reason: "invalid_request" });
-      if (query.date === "2026-12-18" && query.symbol === "005930") return first.promise;
-      if (query.date === "2026-12-15" && query.symbol === "005930") return past.promise;
+    fetchSpy.mockImplementation((input: RequestInfo | URL) => {
+      const rawUrl = String(input);
+      seen.push(rawUrl);
+      const url = new URL(rawUrl, "http://local.invalid");
+      if (url.searchParams.get("date") === "2026-12-18" && url.searchParams.get("symbol") === "005930") return first.promise;
+      if (url.searchParams.get("date") === "2026-12-15" && url.searchParams.get("symbol") === "005930") return past.promise;
       return second.promise;
     });
 
@@ -197,32 +263,31 @@ describe("NewsWindow", () => {
     await flush();
     expect(screen.getByTestId("news-date-btn").textContent).toBe("12/15");
 
-    second.resolve(okPage([makeItem("new-1", "새 종목 합성 기사", "2026-12-15")]));
+    second.resolve(pageResponse([makeItem("new-1", "새 종목 합성 기사", "2026-12-15")]));
     await flush();
     expect(screen.getByText("새 종목 합성 기사")).toBeTruthy();
 
-    past.resolve(okPage([makeItem("old-1", "이전 종목 늦은 응답", "2026-12-15")]));
-    first.resolve(okPage([makeItem("old-0", "초기 늦은 응답", "2026-12-18")]));
+    past.resolve(pageResponse([makeItem("old-1", "이전 종목 늦은 응답", "2026-12-15")]));
+    first.resolve(pageResponse([makeItem("old-0", "초기 늦은 응답", "2026-12-18")]));
     await flush();
 
     expect(screen.getByText("새 종목 합성 기사")).toBeTruthy();
     expect(screen.queryByText("이전 종목 늦은 응답")).toBeNull();
     expect(screen.queryByText("초기 늦은 응답")).toBeNull();
-    expect(seen.at(-1)).toEqual({ type: "news_list", date: "2026-12-15", symbol: "000660", cursor: null });
+    expect(seen.at(-1)).toBe("/api/news?date=2026-12-15&symbol=000660");
   });
 
   test("fetches article body once and reuses in-memory cache on re-expand", async () => {
-    setKiwoomReady(true);
     let articleCalls = 0;
     const item = makeItem("20261218:0001:01:10", "본문 캐시 시험 기사");
 
-    installDirectMarketCaller(async (query) => {
-      if (query.type === "news_list") return okPage([item]);
-      if (query.type === "news_article") {
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://local.invalid");
+      if (url.pathname === "/api/news/article") {
         articleCalls += 1;
-        return okArticle(item.id, "<p>캐시된 합성 본문</p>");
+        return articleResponse(item.id, "<p>캐시된 합성 본문</p>");
       }
-      return { status: "err", reason: "invalid_request" };
+      return pageResponse([item]);
     });
 
     render(<NewsWindow id={NEWS_ID} />);
@@ -243,16 +308,16 @@ describe("NewsWindow", () => {
   });
 
   test("load more passes nextCursor and deduplicates overlapping items", async () => {
-    setKiwoomReady(true);
     const cursors: (string | null)[] = [];
 
-    installDirectMarketCaller(async (query) => {
-      if (query.type !== "news_list") return { status: "err", reason: "invalid_request" };
-      cursors.push(query.cursor);
-      if (query.cursor === null) {
-        return okPage([makeItem("1", "첫째 기사", "2026-12-18", "10:00:00", "0002")], "k1:cursor-2");
+    fetchSpy.mockImplementation(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input), "http://local.invalid");
+      const cursor = url.searchParams.get("cursor");
+      cursors.push(cursor);
+      if (cursor === null) {
+        return pageResponse([makeItem("1", "첫째 기사", "2026-12-18", "10:00:00", "0002")], "0:cursor-2");
       }
-      return okPage([
+      return pageResponse([
         makeItem("1", "첫째 기사", "2026-12-18", "10:00:00", "0002"),
         makeItem("2", "둘째 기사", "2026-12-18", "09:00:00", "0001"),
       ]);
@@ -264,23 +329,21 @@ describe("NewsWindow", () => {
     fireEvent.click(screen.getByTestId("news-load-more"));
     await flush();
 
-    expect(cursors).toEqual([null, "k1:cursor-2"]);
+    expect(cursors).toEqual([null, "0:cursor-2"]);
     expect(screen.getAllByText("첫째 기사")).toHaveLength(1);
     expect(screen.getByText("둘째 기사")).toBeTruthy();
     expect(screen.queryByTestId("news-load-more")).toBeNull();
   });
 
   test("polls every 30s only when today and visible, and adjusts scrollTop when prepending", async () => {
-    setKiwoomReady(true);
     let listCalls = 0;
 
-    installDirectMarketCaller(async (query) => {
-      if (query.type !== "news_list") return { status: "err", reason: "invalid_request" };
+    fetchSpy.mockImplementation(async () => {
       listCalls += 1;
       if (listCalls === 1) {
-        return okPage([makeItem("1", "기존 합성 기사", "2026-12-18", "09:00:00", "0001")]);
+        return pageResponse([makeItem("1", "기존 합성 기사", "2026-12-18", "09:00:00", "0001")]);
       }
-      return okPage([
+      return pageResponse([
         makeItem("2", "새로 온 합성 기사", "2026-12-18", "10:00:00", "0002"),
         makeItem("1", "기존 합성 기사", "2026-12-18", "09:00:00", "0001"),
       ]);
@@ -352,8 +415,7 @@ describe("NewsWindow", () => {
   });
 
   test("retries daily bars fetch on 429 retryAt and renders return rate without error", async () => {
-    setKiwoomReady(true);
-    installDirectMarketCaller(async () => okPage([makeItem("1", "등락률 기사", "2026-12-18")]));
+    fetchSpy.mockImplementation(async () => pageResponse([makeItem("1", "등락률 기사", "2026-12-18")]));
     const limited = () => new ApiRequestError("rate_limited", "한도 초과", { reason: "rate_limited", retryAt: Math.ceil(Date.now() / 1000) + 1 });
     let barCalls = 0;
     barsSpy.mockImplementation(async () => {

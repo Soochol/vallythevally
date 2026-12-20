@@ -1,7 +1,6 @@
 mod bars;
 mod history;
 mod intraday;
-mod news;
 
 use std::collections::{HashMap, VecDeque};
 
@@ -26,7 +25,6 @@ use super::{Engine, Pending};
 use self::bars::{BarsCache, BarsJob, BarsRequest, ParsedBarsRequest};
 use self::history::{ForeignHoldingsJob, InvestorHistoryJob, InvestorKind, KiwoomThemeMembersJob, KiwoomThemesJob};
 use self::intraday::{DaySummaryJob, FundamentalsJob, KrxCloseJob, OrderBookJob, ProgramTradesJob, TradesJob};
-use self::news::{NewsArticleJob, NewsListJob};
 
 const MARKET_RATE_LIMIT_RESENDS: u8 = 2;
 
@@ -63,8 +61,6 @@ enum JobState {
     InvestorHistory(Box<InvestorHistoryJob>),
     KiwoomThemes(Box<KiwoomThemesJob>),
     KiwoomThemeMembers(Box<KiwoomThemeMembersJob>),
-    NewsList(NewsListJob),
-    NewsArticle(NewsArticleJob),
 }
 
 impl JobState {
@@ -88,8 +84,6 @@ impl JobState {
             JobState::InvestorHistory(job) => job.on_answer(now_ms, answer),
             JobState::KiwoomThemes(job) => job.on_answer(now_ms, answer),
             JobState::KiwoomThemeMembers(job) => job.on_answer(now_ms, answer),
-            JobState::NewsList(job) => job.on_answer(answer),
-            JobState::NewsArticle(job) => job.on_answer(answer),
         }
     }
 
@@ -251,12 +245,6 @@ impl Engine {
             MarketQuery::KiwoomThemes { period_days, venue } => KiwoomThemesJob::start(period_days, venue).map(|(job, spec)| (JobState::KiwoomThemes(Box::new(job)), JobStep::Call(spec))),
             MarketQuery::KiwoomThemeMembers { code, period_days, venue } => {
                 KiwoomThemeMembersJob::start(&code, period_days, venue).map(|(job, spec)| (JobState::KiwoomThemeMembers(Box::new(job)), JobStep::Call(spec)))
-            }
-            MarketQuery::NewsList { date, symbol, cursor } => {
-                NewsListJob::start(&date, symbol.as_deref(), cursor.as_deref()).map(|(job, spec)| (JobState::NewsList(job), JobStep::Call(spec)))
-            }
-            MarketQuery::NewsArticle { date, seq, press_code, category_code } => {
-                NewsArticleJob::start(&date, &seq, &press_code, &category_code).map(|(job, spec)| (JobState::NewsArticle(job), JobStep::Call(spec)))
             }
         };
         let (state, step) = match built {

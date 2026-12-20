@@ -54,13 +54,13 @@ describe("DirectMarketClient.query", () => {
       timeoutMs: 1_000,
     });
 
-    await expect(client.query({ type: "news_list", date: "2026-12-18", symbol: null, cursor: null })).resolves.toEqual({
+    await expect(client.query({ type: "fundamentals", symbol: "005930" })).resolves.toEqual({
       status: "err",
       reason: "not_connected",
     });
 
     usable = true;
-    const rateLimited = client.query({ type: "news_list", date: "2026-12-18", symbol: "005930", cursor: null });
+    const rateLimited = client.query({ type: "fundamentals", symbol: "005930" });
     channel.emitReply({
       type: "market_query_result",
       id: channel.sent.at(-1)!.id,
@@ -68,23 +68,17 @@ describe("DirectMarketClient.query", () => {
     });
     await expect(rateLimited).resolves.toEqual({ status: "err", reason: "rate_limited" });
 
-    const timedOut = client.query({
-      type: "news_article",
-      date: "2026-12-18",
-      seq: "1",
-      pressCode: "01",
-      categoryCode: "10",
-    });
+    const timedOut = client.query({ type: "krx_close", symbol: "005930" });
     const timedOutId = channel.sent.at(-1)!.id;
     clock.advance(1_000);
     await expect(timedOut).resolves.toEqual({ status: "err", reason: "broker_unavailable" });
     expect(channel.cancelled).toContain(timedOutId);
 
-    const failed = client.query({ type: "news_list", date: "2026-12-18", symbol: null, cursor: null });
+    const failed = client.query({ type: "fundamentals", symbol: "005930" });
     channel.emitReply({ type: "failed", id: channel.sent.at(-1)!.id, code: "not_ready" });
     await expect(failed).resolves.toEqual({ status: "err", reason: "broker_unavailable" });
 
-    const disconnected = client.query({ type: "news_list", date: "2026-12-18", symbol: null, cursor: null });
+    const disconnected = client.query({ type: "fundamentals", symbol: "005930" });
     channel.emitState("off");
     await expect(disconnected).resolves.toEqual({ status: "err", reason: "not_connected" });
 

@@ -47,6 +47,7 @@ pub mod micro_events;
 pub mod after_hours;
 pub mod fresh_walls;
 pub mod micro_series;
+pub mod news;
 pub mod pattern_run;
 pub mod premarket;
 pub mod public_ip;

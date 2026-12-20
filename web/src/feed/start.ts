@@ -1,4 +1,3 @@
-import { installDirectMarketCaller } from "../api/directNews";
 import { installDirectMarketRoute } from "../api/http";
 import { isBrokerDirectHere } from "../shell";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../orders/transport";
@@ -97,8 +96,6 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       clearTimer: (handle) => clearTimeout(handle as number),
     });
     installDirectMarketRoute(marketClient);
-    const activeMarketClient = marketClient;
-    installDirectMarketCaller((query, signal) => activeMarketClient.query(query, signal));
     ledger ??= openLedger();
     installLedgerWatch(ledger);
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
@@ -147,7 +144,6 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       installEngineCaller(null);
       installDirectControls(null);
       installDirectMarketRoute(null);
-      installDirectMarketCaller(null);
       marketClient?.dispose();
       marketClient = null;
       port.stop();

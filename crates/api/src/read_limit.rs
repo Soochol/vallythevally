@@ -47,7 +47,7 @@ impl ReadClass {
             return ReadClass::BacktestSweep;
         }
         let operator_symbol_read = path.strip_prefix("/api/symbols/").and_then(|rest| rest.split_once('/')).is_some_and(|(_, tail)| OPERATOR_SYMBOL_READS.contains(&tail));
-        let operator_list = ["/api/bars", "/api/quotes", "/api/kiwoom-themes"].iter().any(|prefix| path == *prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')));
+        let operator_list = ["/api/bars", "/api/quotes", "/api/kiwoom-themes", "/api/news"].iter().any(|prefix| path == *prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')));
         if operator_symbol_read || operator_list { ReadClass::Operator } else { ReadClass::Shared }
     }
 
@@ -183,10 +183,10 @@ mod tests {
 
     #[test]
     fn operator_paths_are_the_routes_that_can_reach_the_operator_key() {
-        for path in ["/api/bars", "/api/bars/jump", "/api/quotes", "/api/kiwoom-themes", "/api/kiwoom-themes/101", "/api/symbols/005930/trades", "/api/symbols/005930/order-book", "/api/symbols/005930/day-summary", "/api/symbols/005930/krx-close", "/api/symbols/005930/fundamentals", "/api/symbols/005930/trades/older", "/api/symbols/005930/program-trades", "/api/symbols/005930/program-series", "/api/symbols/005930/investor-net-shares", "/api/symbols/005930/investor-days", "/api/symbols/005930/foreign-holdings"] {
+        for path in ["/api/bars", "/api/bars/jump", "/api/quotes", "/api/kiwoom-themes", "/api/kiwoom-themes/101", "/api/news", "/api/news/article", "/api/symbols/005930/trades", "/api/symbols/005930/order-book", "/api/symbols/005930/day-summary", "/api/symbols/005930/krx-close", "/api/symbols/005930/fundamentals", "/api/symbols/005930/trades/older", "/api/symbols/005930/program-trades", "/api/symbols/005930/program-series", "/api/symbols/005930/investor-net-shares", "/api/symbols/005930/investor-days", "/api/symbols/005930/foreign-holdings"] {
             assert_eq!(ReadClass::of(path), ReadClass::Operator, "{path}");
         }
-        for path in ["/api/symbols", "/api/symbols/005930", "/api/symbols/005930/quote-depth", "/api/symbols/005930/after-hours", "/api/barsx", "/api/market-overview/index", "/api/heatmap/board", "/api/symbols/005930/trades/x"] {
+        for path in ["/api/symbols", "/api/symbols/005930", "/api/symbols/005930/quote-depth", "/api/symbols/005930/after-hours", "/api/barsx", "/api/newsx", "/api/market-overview/index", "/api/heatmap/board", "/api/symbols/005930/trades/x"] {
             assert_eq!(ReadClass::of(path), ReadClass::Shared, "{path}");
         }
     }

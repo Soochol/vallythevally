@@ -417,6 +417,8 @@ impl Reads {
                     .route("/api/symbols/{code}/trades", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.trades(&code, &q)).await }))
                     .route("/api/kiwoom-themes", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.theme_list(&q)).await }))
                     .route("/api/kiwoom-themes/{code}", get(|State(m): State<Arc<MarketReads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.theme_members(&code, &q)).await }))
+                    .route("/api/news", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.news_list(&q)).await }))
+                    .route("/api/news/article", get(|State(m): State<Arc<MarketReads>>, Query(q): Query<HashMap<String, String>>| async move { m.shown(|reads| reads.news_article(&q)).await }))
                     .with_state(market.clone()),
             );
         }
