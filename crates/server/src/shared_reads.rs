@@ -426,11 +426,13 @@ pub struct OperatorReads {
     trade_tapes: std::sync::Mutex<HashMap<TradeTapeKey, (domain::KstTime, crate::api::TradeTape)>>,
     source: std::sync::Arc<dyn crate::market_source::MarketSource>,
     themes_from: Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>>,
+    news_from: Option<std::sync::Arc<dyn crate::news::NewsPages>>,
     overview: Option<std::sync::Arc<dyn crate::market_source::OverviewSource>>,
     partial_quotes: crate::quotes::PartialQuotes,
     bars: std::sync::Arc<BarService>,
     quotes: crate::heatmap_board::QuoteCache,
     themes: crate::kiwoom_themes::ThemeCache,
+    news: crate::news::NewsCache,
     shared: std::sync::Arc<SharedData>,
     symbols: std::sync::Arc<crate::symbols::SymbolDirectory>,
     clock: crate::clock::Clock,
@@ -446,7 +448,12 @@ pub struct MarketReads {
 pub enum OperatorMarket {
     Kiwoom(KiwoomRest),
     Source(std::sync::Arc<dyn crate::market_source::MarketSource>),
-    Sources { market: std::sync::Arc<dyn crate::market_source::MarketSource>, overview: std::sync::Arc<dyn crate::market_source::OverviewSource>, themes: Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>> },
+    Sources {
+        market: std::sync::Arc<dyn crate::market_source::MarketSource>,
+        overview: std::sync::Arc<dyn crate::market_source::OverviewSource>,
+        themes: Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>>,
+        news: Option<std::sync::Arc<dyn crate::news::NewsPages>>,
+    },
     SnapshotOnly,
 }
 
@@ -456,19 +463,43 @@ impl MarketReads {
             OperatorMarket::SnapshotOnly => crate::quotes::PartialQuotes::SnapshotOnly,
             _ => crate::quotes::PartialQuotes::WhenAnyFound,
         };
-        let (source, themes_from, overview): (std::sync::Arc<dyn crate::market_source::MarketSource>, Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>>, _) = match market {
+        struct ResolvedMarket {
+            source: std::sync::Arc<dyn crate::market_source::MarketSource>,
+            themes: Option<std::sync::Arc<dyn crate::kiwoom_themes::ThemePages>>,
+            news: Option<std::sync::Arc<dyn crate::news::NewsPages>>,
+            overview: Option<std::sync::Arc<dyn crate::market_source::OverviewSource>>,
+        }
+        let resolved = match market {
             OperatorMarket::Kiwoom(rest) => {
                 let overview: std::sync::Arc<dyn crate::market_source::OverviewSource> = std::sync::Arc::new(crate::market_overview::KiwoomOverview::new(crate::market_source::KiwoomHandle::connected(rest.clone())));
-                (rest.clone().into(), Some(std::sync::Arc::new(rest)), Some(overview))
+                let rest_arc = std::sync::Arc::new(rest.clone());
+                ResolvedMarket { source: rest.into(), themes: Some(rest_arc.clone()), news: Some(rest_arc), overview: Some(overview) }
             }
-            OperatorMarket::Source(source) => (source, None, None),
-            OperatorMarket::Sources { market, overview, themes } => (market, themes, Some(overview)),
-            OperatorMarket::SnapshotOnly => (std::sync::Arc::new(NoBroker) as std::sync::Arc<dyn crate::market_source::MarketSource>, None, None),
+            OperatorMarket::Source(source) => ResolvedMarket { source, themes: None, news: None, overview: None },
+            OperatorMarket::Sources { market, overview, themes, news } => ResolvedMarket { source: market, themes, news, overview: Some(overview) },
+            OperatorMarket::SnapshotOnly => ResolvedMarket { source: std::sync::Arc::new(NoBroker), themes: None, news: None, overview: None },
         };
-        let collected_first: std::sync::Arc<dyn crate::market_source::MarketSource> = std::sync::Arc::new(CollectedFirst::new(source.clone(), shared.clone(), clock.clone()));
+        let collected_first: std::sync::Arc<dyn crate::market_source::MarketSource> = std::sync::Arc::new(CollectedFirst::new(resolved.source.clone(), shared.clone(), clock.clone()));
         let bars = std::sync::Arc::new(BarService::new(collected_first, symbols.clone(), clock.clone()).reusing_latest_for(latest_reuse));
         let quotes = crate::heatmap_board::QuoteCache::with_generation(crate::market_source::SourceGeneration::default());
-        MarketReads { operator: OperatorReads { trade_tapes: std::sync::Mutex::new(HashMap::new()), source, themes_from, overview, partial_quotes, bars, quotes, themes: crate::kiwoom_themes::ThemeCache::default(), shared, symbols, clock, saved: None } }
+        MarketReads {
+            operator: OperatorReads {
+                trade_tapes: std::sync::Mutex::new(HashMap::new()),
+                source: resolved.source,
+                themes_from: resolved.themes,
+                news_from: resolved.news,
+                overview: resolved.overview,
+                partial_quotes,
+                bars,
+                quotes,
+                themes: crate::kiwoom_themes::ThemeCache::default(),
+                news: crate::news::NewsCache::default(),
+                shared,
+                symbols,
+                clock,
+                saved: None,
+            },
+        }
     }
 
     pub fn answering_saved_bars(mut self, screener: Option<std::sync::Arc<crate::screener::Screener>>) -> MarketReads {
@@ -571,6 +602,18 @@ impl OperatorReads {
             return Err(ApiFailure::new(crate::api::ApiErrorCode::NotFound, format!("지금 테마 목록에 없는 테마입니다: {code}")));
         }
         pages.members(&self.themes, self.clock.now(), &members).await
+    }
+
+    pub async fn news_list(&self, query: &HashMap<String, String>) -> Result<crate::api::NewsPage, ApiFailure> {
+        let parsed = crate::news::parse_list_query(query)?;
+        let pages = self.news_from.as_ref().ok_or_else(|| not_prepared("뉴스는 운영자 키움 키가 있어야 받습니다"))?;
+        pages.list(&self.news, &self.clock, parsed).await
+    }
+
+    pub async fn news_article(&self, query: &HashMap<String, String>) -> Result<crate::api::NewsArticle, ApiFailure> {
+        let parsed = crate::news::parse_article_query(query)?;
+        let pages = self.news_from.as_ref().ok_or_else(|| not_prepared("뉴스는 운영자 키움 키가 있어야 받습니다"))?;
+        pages.article(&self.news, &self.clock, parsed).await
     }
 }
 

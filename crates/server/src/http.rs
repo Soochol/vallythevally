@@ -178,6 +178,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::symbol_logos::routes())
         .merge(crate::heatmap_board::routes(state.heatmap_quotes.clone()))
         .merge(crate::kiwoom_themes::routes())
+        .merge(crate::news::routes())
         .merge(crate::heatmap_flow::routes(state.heatmap_flow.clone()))
         .merge(crate::quote_minutes::routes(state.quote_minutes.clone()))
         .merge(crate::system_routes::routes(state.clone()))
@@ -404,6 +405,7 @@ pub(crate) enum Lookup {
     Rankings,
     MarketOverview,
     KiwoomThemes,
+    News,
 }
 
 impl Lookup {
@@ -424,6 +426,7 @@ impl Lookup {
             Lookup::Rankings => "순위",
             Lookup::MarketOverview => "시장 종합",
             Lookup::KiwoomThemes => "키움 테마",
+            Lookup::News => "뉴스",
         }
     }
 

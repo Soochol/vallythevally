@@ -1282,7 +1282,7 @@ impl broker_io::market_source::OverviewSource for FakeOverview {
 
 fn with_overview(overview: Arc<FakeOverview>) -> Harness {
     let dir = work_dir();
-    let market = server::shared_reads::OperatorMarket::Sources { market: FakeBroker::with(Vec::new()), overview, themes: None };
+    let market = server::shared_reads::OperatorMarket::Sources { market: FakeBroker::with(Vec::new()), overview, themes: None, news: None };
     let reads = Reads::with_market(&config(dir.path()), clock(), Some(market)).unwrap();
     let app = reads.router(None);
     Harness { reads, app, dir }
@@ -2614,4 +2614,53 @@ async fn holiday_intraday_flow_falls_back_to_previous_market_samples_without_wri
 
         assert_eq!(snapshot_tree(h.shared()), before);
     }
+}
+
+#[tokio::test]
+async fn news_routes_are_absent_without_query_or_market_and_reject_or_report_unprepared_without_news_pages() {
+    let bare = Harness::start();
+    for path in [
+        "/api/news?date=2026-11-09",
+        "/api/news/article?date=2026-11-09&seq=0001&pressCode=24&categoryCode=02",
+    ] {
+        let answer = bare.get(path).await;
+        assert_eq!(answer.0, 404, "{path}: {answer:?}");
+        assert!(!not_prepared(&answer), "{path}: {answer:?}");
+    }
+
+    let broker = FakeBroker::with(Vec::new());
+    let h = with_broker(broker.clone());
+    for bad in [
+        "/api/news",
+        "/api/news?date=20261109",
+        "/api/news?date=2026-11-09&symbol=",
+        "/api/news?date=2026-11-09&symbol=IDX:001",
+        "/api/news/article?date=2026-11-09&seq=0001&pressCode=24",
+        "/api/news/article?date=2026-11-09&seq=00:01&pressCode=24&categoryCode=02",
+    ] {
+        let (status, body) = h.get(bad).await;
+        assert_eq!((status, body["error"]["code"].as_str()), (400, Some("bad_request")), "{bad}: {body}");
+    }
+    for valid in [
+        "/api/news?date=2026-11-09",
+        "/api/news?date=2026-11-09&symbol=005930",
+        "/api/news/article?date=2026-11-09&seq=0001&pressCode=24&categoryCode=02",
+    ] {
+        let answer = h.get(valid).await;
+        assert!(not_prepared(&answer), "{valid}: {answer:?}");
+    }
+    assert!(broker.calls().is_empty(), "{:?}", broker.calls());
+}
+
+#[tokio::test]
+async fn news_routes_forward_to_the_query_socket_without_holding_a_kiwoom_key() {
+    let query = fake_query();
+    let h = with_query(&query.socket, 100, 100);
+    let list_path = "/api/news?date=2026-11-09&symbol=005930&cursor=0:NEXT-1";
+    let article_path = "/api/news/article?date=2026-11-09&seq=0001&pressCode=24&categoryCode=02";
+    let (list_status, list_body) = h.get(list_path).await;
+    assert_eq!((list_status, list_body["echo"].as_str()), (200, Some(list_path)));
+    let (article_status, article_body) = h.get(article_path).await;
+    assert_eq!((article_status, article_body["echo"].as_str()), (200, Some(article_path)));
+    assert_eq!(query.asked.lock().unwrap().as_slice(), [list_path, article_path]);
 }

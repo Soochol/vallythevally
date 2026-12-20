@@ -17,7 +17,7 @@ use server::saved_bars::SavedBars;
 use tokio::net::UnixStream;
 use tower::ServiceExt;
 
-pub const QUERY_PATHS: [&str; 15] = [
+pub const QUERY_PATHS: [&str; 17] = [
     "/api/bars",
     "/api/bars/jump",
     "/api/quotes",
@@ -33,6 +33,8 @@ pub const QUERY_PATHS: [&str; 15] = [
     "/api/symbols/{code}/investor-days",
     "/api/kiwoom-themes",
     "/api/kiwoom-themes/{code}",
+    "/api/news",
+    "/api/news/article",
 ];
 const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 const RETRY_AFTER_SECS: i64 = 3;

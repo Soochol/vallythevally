@@ -546,7 +546,7 @@ async fn net_leaders_and_featured_never_call_operator_market_overview_or_query_f
         if with_query {
             cfg.query = Some(shared_reads::QuerySettings { socket: dir.path().join("absent-query.sock"), per_second: 1, burst: 1 });
         }
-        let market = server::shared_reads::OperatorMarket::Sources { market: Arc::new(PanickingMarket), overview: Arc::new(PanickingOverview), themes: None };
+        let market = server::shared_reads::OperatorMarket::Sources { market: Arc::new(PanickingMarket), overview: Arc::new(PanickingOverview), themes: None, news: None };
         let reads = Reads::with_market(&cfg, clock(), Some(market)).unwrap();
         let h = Harness { app: reads.router(None), reads, dir };
         h.refresh().await;

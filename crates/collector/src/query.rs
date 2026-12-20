@@ -58,7 +58,7 @@ struct Prepared {
 impl Prepared {
     async fn read(answer: &Answer, pool: &Arc<RestPool>, shared_dir: &Path, clock: &Clock) -> Result<Prepared, String> {
         let config = ReadsConfig { shared_dir: shared_dir.to_owned(), poll: SHARED_POLL, financial_db: None, screener_db: None, snapshot_stale_limit: SNAPSHOT_STALE_LIMIT, etf: None, hoga_dir: answer.hoga_dir.clone(), archive_dir: None, query: None, latest_reuse: LATEST_REUSE };
-        let market = OperatorMarket::Sources { market: Arc::new(PooledSource::new(pool.clone())), overview: Arc::new(KiwoomOverview::new(pool.clone())), themes: Some(Arc::new(pool.clone())) };
+        let market = OperatorMarket::Sources { market: Arc::new(PooledSource::new(pool.clone())), overview: Arc::new(KiwoomOverview::new(pool.clone())), themes: Some(Arc::new(pool.clone())), news: Some(Arc::new(pool.clone())) };
         let reads = Reads::with_market(&config, clock.clone(), Some(market)).map_err(|error| error.to_string())?;
         reads.refresh(shared_dir).await;
         Ok(Prepared { reads, config, pool: pool.clone() })
@@ -672,5 +672,224 @@ mod tests {
         assert!(matches!(events.as_slice(), [Event::Hello { .. }, Event::Lanes { lanes }] if lanes.is_empty()), "{events:?}");
         command_sink.send(Ok(Command::Shutdown)).unwrap();
         child.await.unwrap().unwrap();
+    }
+
+    struct NewsTransport {
+        list_calls: std::sync::atomic::AtomicUsize,
+        article_calls: std::sync::atomic::AtomicUsize,
+    }
+
+    impl NewsTransport {
+        fn new() -> Self {
+            Self {
+                list_calls: std::sync::atomic::AtomicUsize::new(0),
+                article_calls: std::sync::atomic::AtomicUsize::new(0),
+            }
+        }
+    }
+
+    impl Transport for NewsTransport {
+        fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            let api = request.api_id.as_str().to_owned();
+            let payload: serde_json::Value = serde_json::from_str(request.body.expose()).unwrap_or(serde_json::Value::Null);
+            let cont = request.cont.as_ref().map(|c| c.as_str().to_owned());
+            let (body, next_key) = match api.as_str() {
+                "ka07020" => {
+                    self.list_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let stk_cd = payload["stk_cd"].as_str().unwrap_or("");
+                    match (stk_cd, cont.as_deref()) {
+                        ("", None) => (
+                            serde_json::json!({
+                                "return_code": 0,
+                                "return_msg": "",
+                                "result_list": [{
+                                    "ssil": "20261109",
+                                    "ctim": "091530",
+                                    "nwck": "0001",
+                                    "nwgbcd": "24",
+                                    "ngbcd": "02",
+                                    "stk_cd": "005930_AL",
+                                    "nwobj": "All news headline",
+                                    "nwissr": "PressA",
+                                    "hnam": "Alpha"
+                                }]
+                            })
+                            .to_string(),
+                            None,
+                        ),
+                        ("005930", None) => (
+                            serde_json::json!({
+                                "return_code": 0,
+                                "return_msg": "",
+                                "result_list": [{
+                                    "ssil": "20261109",
+                                    "ctim": "091400",
+                                    "nwck": "0002",
+                                    "nwgbcd": "24",
+                                    "ngbcd": "02",
+                                    "stk_cd": "005930",
+                                    "nwobj": "Samsung page 1",
+                                    "nwissr": "PressB",
+                                    "hnam": "Alpha"
+                                }]
+                            })
+                            .to_string(),
+                            Some("NEXT-1".to_owned()),
+                        ),
+                        ("005930", Some("NEXT-1")) => (
+                            serde_json::json!({
+                                "return_code": 0,
+                                "return_msg": "",
+                                "result_list": [{
+                                    "ssil": "20261109",
+                                    "ctim": "091000",
+                                    "nwck": "0003",
+                                    "nwgbcd": "24",
+                                    "ngbcd": "02",
+                                    "stk_cd": "005930",
+                                    "nwobj": "Samsung page 2",
+                                    "nwissr": "PressB",
+                                    "hnam": "Alpha"
+                                }]
+                            })
+                            .to_string(),
+                            None,
+                        ),
+                        other => panic!("unexpected ka07020 request: {other:?}"),
+                    }
+                }
+                "ka07021" => {
+                    self.article_calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    assert_eq!(payload["ssil"], "20261109");
+                    assert_eq!(payload["nwck"], "0001");
+                    assert_eq!(payload["nwgbcd"], "24");
+                    assert_eq!(payload["ngbcd"], "02");
+                    (
+                        serde_json::json!({
+                            "return_code": 0,
+                            "return_msg": "",
+                            "nwissr": "PressA",
+                            "nwobj": "All news headline",
+                            "nwbdy": "<p>Synthetic article body</p>"
+                        })
+                        .to_string(),
+                        None,
+                    )
+                }
+                other => panic!("unexpected api_id: {other}"),
+            };
+            Box::pin(async move {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                Ok(HttpResponse { status: 200, next_key, body })
+            })
+        }
+    }
+
+    async fn get_json(socket: &Path, target: &str) -> (u16, serde_json::Value) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut stream = tokio::net::UnixStream::connect(socket).await.unwrap();
+        stream.write_all(format!("GET {target} HTTP/1.1\r\nHost: query\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).await.unwrap();
+        let (head, body) = reply.split_once("\r\n\r\n").unwrap();
+        let status = head.split_whitespace().nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
+        (status, serde_json::from_str(body).unwrap())
+    }
+
+    #[tokio::test]
+    async fn concurrent_news_list_pagination_and_article_requests_over_the_socket_reach_kiwoom_once_each() {
+        let root = tempfile::Builder::new().prefix("vq-news").tempdir_in("/tmp").unwrap();
+        let only = lane(root.path(), "collect-01");
+        write_token(&only);
+        let shared_dir = root.path().join("shared");
+        write_symbols(&shared_dir);
+        let socket = root.path().join("run").join("query.sock");
+        let transport = Arc::new(NewsTransport::new());
+        let (event_sink, _events) = std::sync::mpsc::channel();
+        let (command_sink, commands) = mpsc::unbounded_channel();
+        let (stop, shutdown) = watch::channel(false);
+        let clock = Clock::fake(market_time::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
+        let answer = Answer { socket: socket.clone(), hoga_dir: None };
+        let parts = QueryParts { transport: transport.clone(), clock, settings: PoolSettings::default(), shared_dir, answer: Some(answer), commands, events: Events::to(event_sink), shutdown };
+        let child = tokio::spawn(run_query(parts));
+        command_sink.send(Ok(Command::Lanes { lanes: vec![only] })).unwrap();
+        until_bound(&socket).await;
+
+        let all_tasks: Vec<_> = (0..50)
+            .map(|_| {
+                let socket = socket.clone();
+                tokio::spawn(async move { get_json(&socket, "/api/news?date=2026-11-09").await })
+            })
+            .collect();
+        for task in all_tasks {
+            let (status, body) = task.await.unwrap();
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(body["items"].as_array().unwrap().len(), 1);
+            assert_eq!(body["items"][0]["id"], "20261109:0001:24:02");
+            assert_eq!(body["items"][0]["title"], "All news headline");
+            assert_eq!(body["nextCursor"], serde_json::Value::Null);
+        }
+        assert_eq!(transport.list_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        let page1_tasks: Vec<_> = (0..50)
+            .map(|_| {
+                let socket = socket.clone();
+                tokio::spawn(async move { get_json(&socket, "/api/news?date=2026-11-09&symbol=005930").await })
+            })
+            .collect();
+        let mut cursor = None;
+        for task in page1_tasks {
+            let (status, body) = task.await.unwrap();
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(body["items"][0]["id"], "20261109:0002:24:02");
+            assert_eq!(body["items"][0]["title"], "Samsung page 1");
+            let next = body["nextCursor"].as_str().expect("nextCursor").to_owned();
+            if let Some(prev) = &cursor {
+                assert_eq!(prev, &next);
+            } else {
+                cursor = Some(next);
+            }
+        }
+        assert_eq!(transport.list_calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        let next_cursor = cursor.unwrap();
+        assert!(next_cursor.ends_with(":NEXT-1"), "{next_cursor}");
+
+        let page2_target = format!("/api/news?date=2026-11-09&symbol=005930&cursor={next_cursor}");
+        let page2_tasks: Vec<_> = (0..50)
+            .map(|_| {
+                let socket = socket.clone();
+                let target = page2_target.clone();
+                tokio::spawn(async move { get_json(&socket, &target).await })
+            })
+            .collect();
+        for task in page2_tasks {
+            let (status, body) = task.await.unwrap();
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(body["items"][0]["id"], "20261109:0003:24:02");
+            assert_eq!(body["items"][0]["title"], "Samsung page 2");
+            assert_eq!(body["nextCursor"], serde_json::Value::Null);
+        }
+        assert_eq!(transport.list_calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+
+        let article_tasks: Vec<_> = (0..50)
+            .map(|_| {
+                let socket = socket.clone();
+                tokio::spawn(async move { get_json(&socket, "/api/news/article?date=2026-11-09&seq=0001&pressCode=24&categoryCode=02").await })
+            })
+            .collect();
+        for task in article_tasks {
+            let (status, body) = task.await.unwrap();
+            assert_eq!(status, 200, "{body}");
+            assert_eq!(body["id"], "20261109:0001:24:02");
+            assert_eq!(body["pressName"], "PressA");
+            assert_eq!(body["title"], "All news headline");
+            assert_eq!(body["bodyHtml"], "<p>Synthetic article body</p>");
+        }
+        assert_eq!(transport.list_calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+        assert_eq!(transport.article_calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+        stop.send(true).unwrap();
+        child.await.unwrap().unwrap();
+        assert!(!socket.exists());
     }
 }
