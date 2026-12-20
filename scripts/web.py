@@ -400,34 +400,31 @@ def resolve_e2e_options(root, arguments):
             raise ValueError("--base는 --quick이나 --changed와 함께 사용하세요")
         return rest
     selection = e2e_select.select_quick_e2e_specs(root, base=base)
-    selected = with_selected_specs(selection["specs"], rest)
-    suffix = " (영향 상한 적용)" if selection["truncated"] else ""
-    print(
-        f"dev-web: 빠른 E2E 선택 {len(selection['specs'])}개 "
-        f"(핵심 {len(selection['core'])}, 직접 {len(selection['direct'])}, 영향 {len(selection['domain'])}{suffix}): "
-        f"{' '.join(selection['specs'])}",
-        flush=True,
-    )
-    return selected
+    report_selection("빠른", selection)
+    return with_selected_specs(selection["specs"], rest)
 
 
 def with_selected_specs(specs, rest):
     return [*specs, *(item for item in rest if item.startswith("-") or item not in specs)]
 
 
-def resolve_changed_options(selection, rest):
+def report_selection(kind, selection):
     if selection["broad"]:
-        print(f"dev-web: 여러 spec이 함께 쓰는 파일이 바뀌어 관련 spec을 다 고르지 못했습니다({' '.join(selection['broad'])}). PR 전에 --quick으로 확인하세요", flush=True)
+        print(f"dev-web: 여러 spec이 함께 쓰는 파일이 바뀌어 그 파일을 쓰는 spec {len(selection['broad_users'])}개를 상한 없이 더합니다({' '.join(selection['broad'])})", flush=True)
+    counts = [f"핵심 {len(selection['core'])}"] if selection["core"] else []
+    counts += [f"직접 {len(selection['direct'])}", f"영향 {len(selection['domain'])}"]
+    if selection["truncated"]:
+        counts[-1] += " (영향 상한 적용, 나머지는 돌리지 않음)"
+    if selection["broad"]:
+        counts.append(f"공용 파일 사용 {len(selection['broad_users'])}")
+    print(f"dev-web: {kind} E2E 선택 {len(selection['specs'])}개 ({', '.join(counts)}): {' '.join(selection['specs'])}", flush=True)
+
+
+def resolve_changed_options(selection, rest):
     if not selection["specs"] and not any(item.endswith(".spec.ts") for item in rest):
         print("dev-web: 바뀐 것과 관련된 E2E spec이 없어 돌리지 않습니다", flush=True)
         return None
-    suffix = " (영향 상한 적용, 나머지는 돌리지 않음)" if selection["truncated"] else ""
-    print(
-        f"dev-web: 변경 E2E 선택 {len(selection['specs'])}개 "
-        f"(직접 {len(selection['direct'])}, 영향 {len(selection['domain'])}{suffix}): "
-        f"{' '.join(selection['specs'])}",
-        flush=True,
-    )
+    report_selection("변경", selection)
     return with_selected_specs(selection["specs"], rest)
 
 

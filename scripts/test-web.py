@@ -779,12 +779,16 @@ class E2ESelectorTests(unittest.TestCase):
         )
         self.assertEqual(picked["specs"], ["e2e/vault.spec.ts", "e2e/drawing-cells.spec.ts", "e2e/search.spec.ts"])
 
-    def test_select_changed_reports_a_broad_helper_without_running_everything(self):
-        for index in range(e2e_select.BROAD_IMPORT_THRESHOLD):
-            (self.root / "web/e2e" / f"extra-{index:02d}.spec.ts").write_text("import { test } from './fixtures/scenario';\n", encoding="utf-8")
-        picked = e2e_select.select_changed_e2e_specs(self.root, changed=["web/e2e/fixtures/scenario.ts", "web/e2e/vault.spec.ts"])
-        self.assertEqual(picked["specs"], ["e2e/vault.spec.ts"])
-        self.assertEqual(picked["broad"], ["web/e2e/fixtures/scenario.ts"])
+    def test_select_changed_runs_every_user_of_a_broad_helper_and_nothing_else(self):
+        (self.root / "web/e2e/probe.ts").write_text("export {};\n", encoding="utf-8")
+        users = [f"e2e/extra-{index:02d}.spec.ts" for index in range(e2e_select.BROAD_IMPORT_THRESHOLD + 1)]
+        for spec in users:
+            (self.root / "web" / spec).write_text("import { probe } from './probe';\n", encoding="utf-8")
+        picked = e2e_select.select_changed_e2e_specs(self.root, changed=["web/e2e/probe.ts", "web/e2e/vault.spec.ts"])
+        self.assertEqual(picked["specs"], ["e2e/vault.spec.ts", *users])
+        self.assertEqual(picked["broad"], ["web/e2e/probe.ts"])
+        self.assertEqual(picked["broad_users"], users)
+        self.assertFalse(picked["truncated"])
 
     def test_changed_without_related_specs_runs_nothing(self):
         with patch.object(e2e_select, "changed_files_in_repo", return_value=["docs/web-checks.md"]):
@@ -860,7 +864,7 @@ class E2ESelectorTests(unittest.TestCase):
                 picked = e2e_select.select_changed_e2e_specs(self.root, changed=[changed_path])
                 self.assertEqual(picked["specs"], [spec])
 
-    def test_select_quick_maps_grid_phone_ui_ui_gateway_engine_wasm_and_expands_broad_helper(self):
+    def test_select_quick_maps_grid_phone_ui_ui_gateway_engine_wasm_and_adds_broad_helper_users(self):
         extra = (
             "e2e/chart-readability.spec.ts",
             "e2e/phone-home.spec.ts",
@@ -886,7 +890,9 @@ class E2ESelectorTests(unittest.TestCase):
         for index in range(25):
             (self.root / f"web/e2e/broad-{index:02d}.spec.ts").write_text("import './order-window';\n", encoding="utf-8")
         picked = e2e_select.select_quick_e2e_specs(self.root, changed=["web/e2e/order-window.ts"])
-        self.assertEqual(set(picked["specs"]), set(e2e_select.available_specs(self.root)))
+        broad_users = [f"e2e/broad-{index:02d}.spec.ts" for index in range(25)]
+        self.assertEqual(picked["specs"], [*e2e_select.CORE_E2E_SPECS, *broad_users])
+        self.assertNotIn("e2e/backtest-page.spec.ts", picked["specs"])
         self.assertFalse(picked["truncated"])
 
     def test_select_quick_maps_direct_engine_crate_and_market_rrg(self):

@@ -66,13 +66,13 @@ python3 scripts/web.py e2e --workers=6 --shard=2/2
 
 | 시점 | 명령 | 도는 것 |
 |---|---|---|
-| 개발 중·PR 전 | `python3 scripts/web.py e2e --changed` | 고치거나 새로 만든 spec + 바뀐 코드의 영향 spec |
-| `--changed`가 다 고르지 못했다고 알린 PR 전 한 번 | `python3 scripts/web.py e2e --quick` | 위 범위 + 핵심 묶음 8개 |
+| 개발 중·PR 전 | `python3 scripts/web.py e2e --changed` | 고치거나 새로 만든 spec + 바뀐 코드의 영향 spec + 바뀐 공용 파일을 가져오는 spec |
+| 여러 화면이 함께 쓰는 부품을 고친 PR 전 한 번 | `python3 scripts/web.py e2e --quick` | 위 범위 + 핵심 묶음 8개 |
 | 배포 전 한 번 | `python3 scripts/web.py e2e` | 전체 |
 
-`--changed`는 `--quick`과 같은 기준으로 변경분과 영향 spec(최대 10개)을 찾고, 핵심 묶음은 변경과 관련될 때만 돌린다. 관련 spec이 없으면 빌드 없이 성공으로 끝난다. 20개가 넘는 spec이 함께 가져오는 파일이 바뀌어도 전체로 확대하지 않고, PR 전에 `--quick`으로 확인하라고 알린다. 비교 기준은 `--quick`처럼 `--base`로 바꾼다.
+`--changed`는 [`scripts/e2e_select.py`](../scripts/e2e_select.py)의 `select_e2e_specs`로 `origin/main`과의 변경분·작업 트리에서 직접 바뀐 spec, 도메인·임포트 영향 spec(최대 10개)을 고른다. 20개가 넘는 spec이 함께 가져오는 파일이 바뀌면 그 파일을 가져오는 spec을 상한 없이 더한다. 모든 spec이 가져오는 `harness.ts`를 고치면 전체가 된다. 핵심 묶음은 변경과 관련될 때만 돈다. 관련 spec이 없으면 빌드 없이 성공으로 끝난다. 비교 기준은 `--base`로 바꾼다.
 
-`--quick`은 **영향 spec + 핵심 묶음**(약 1분)을 돌린다. `--quick`을 넘기면 [`scripts/e2e_select.py`](../scripts/e2e_select.py)가 `origin/main`과의 변경분·작업 트리에서 직접 바뀐 spec과 도메인/임포트 영향 spec(최대 10개, 다만 공용 임포트 영향이 20개 spec을 넘으면 전체 E2E로 확대)에 핵심 묶음 8개(`boot-states`, `page-frame`, `win-canvas`, `search`, `indicators`, `screener`, `direct-ux`, `phone-shell`)를 합쳐 한 번에 돌린다. `--base` 기준이 없거나 비어 있으면 오류로 종료한다.
+`--quick`은 `--changed`와 같은 범위에 핵심 묶음 8개(`boot-states`, `page-frame`, `win-canvas`, `search`, `indicators`, `screener`, `direct-ux`, `phone-shell`)를 합쳐 한 번에 돌린다. `--base` 기준이 없거나 비어 있으면 오류로 종료한다.
 
 ```sh
 python3 scripts/web.py e2e --quick
