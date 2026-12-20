@@ -17,23 +17,21 @@ use kiwoom_core::error::{Category, CodeKey, Failure, judge};
 use kiwoom_core::realtime::{RealItem, quote_data, to_market_data};
 use kiwoom_core::wire::{AccountKind, TokenResponse, WsControl, account_reg_message, parse_kst_datetime};
 use kiwoom_core::ws::{AccountFrame, WsFrame, login_message, parse_ws_frame};
-use toss_core::auth::{parse_token_response as toss_parse_token_response, token_request_body as toss_token_request_body};
-use toss_core::error::{TossErrorCategory, classify_http_error as toss_classify_http_error, classify_ws_error as toss_classify_ws_error};
-use toss_core::wire::TOSS_TOKEN_PATH;
+use toss_core::error::{TossErrorCategory, classify_ws_error as toss_classify_ws_error};
 use toss_core::ws::{TossWsFrame, parse_ws_frame as toss_parse_ws_frame};
 
-use crate::call::{HttpCall, HttpHeader, HttpResult, Output};
+use crate::call::{HttpCall, HttpResult, Output};
 use crate::event::{EngineEvent, KeyView};
 use crate::market::{Market, Refusal};
 use crate::toss_market::TossWsSession;
 
 use super::origin::OriginShelf;
 use super::reads::Purpose;
+use super::toss;
 use super::{Engine, Pending, REFUSED_SYMBOL_RETRY_MS, TOKEN_REFRESH_MARGIN_MS};
 
 const KIS_TOKEN_API_ID: &str = "oauth2_token";
 const KIS_APPROVAL_API_ID: &str = "oauth2_approval";
-const TOSS_TOKEN_API_ID: &str = "oauth2_token";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ParkReason {
@@ -83,6 +81,77 @@ pub(super) enum PhaseTarget {
     Issue,
     Backoff { until: i64 },
     Authed { token: SecretText, refresh: TokenRefresh },
+}
+
+pub(super) enum TokenOutcome {
+    Issued { token: SecretText, refresh: TokenRefresh },
+    RejectIp,
+    Block(BlockReason),
+    Retry { delay_ms: i64 },
+}
+
+pub(super) fn scheduled_refresh(now_ms: i64, expires_ms: i64, retry_ms: i64) -> TokenRefresh {
+    TokenRefresh::Scheduled {
+        at_ms: (expires_ms - TOKEN_REFRESH_MARGIN_MS).max(now_ms + retry_ms),
+        expires_ms,
+    }
+}
+
+fn token_request_call(call_id: u64, key: &BrokerKey) -> HttpCall {
+    match key.broker {
+        Broker::Kiwoom => {
+            let body = kiwoom_core::wire::issue_request_body(key.app_key.expose(), key.app_secret.expose());
+            HttpCall::kiwoom(call_id, Endpoint::ISSUE.path().to_owned(), Endpoint::ISSUE.as_str().to_owned(), None, SecretText::new(body), None, None)
+        }
+        Broker::Kis => {
+            let body = token_request_body(key.app_key.expose(), key.app_secret.expose());
+            HttpCall::kis_post(call_id, KIS_TOKEN_PATH.to_owned(), KIS_TOKEN_API_ID.to_owned(), None, Vec::new(), SecretText::new(body), None)
+        }
+        Broker::Toss => toss::token_call(call_id, key),
+    }
+}
+
+fn kiwoom_token_outcome(now_ms: i64, retry_ms: i64, result: HttpResult) -> TokenOutcome {
+    let failure = match result {
+        HttpResult::Answered { status, body, .. } => match judge(Endpoint::ISSUE, status, &body) {
+            Ok(_) => match serde_json::from_str::<TokenResponse>(&body) {
+                Ok(issued) if !issued.token.is_empty() => {
+                    let refresh = parse_kst_datetime(&issued.expires_dt)
+                        .map_or(TokenRefresh::None, |time| scheduled_refresh(now_ms, time.unix() * 1000, retry_ms));
+                    return TokenOutcome::Issued { token: SecretText::new(issued.token), refresh };
+                }
+                _ => None,
+            },
+            Err(failure) => Some(failure),
+        },
+        HttpResult::Failed { .. } => None,
+    };
+    match failure.as_ref().map(Failure::category) {
+        Some(Category::AuthBlocked) if failure.as_ref().and_then(Failure::detail) == Some(CodeKey::Rest(8050)) => TokenOutcome::RejectIp,
+        Some(Category::AuthBlocked | Category::TokenInvalid | Category::AuthIndeterminate) => TokenOutcome::Block(BlockReason::TokenRejected),
+        _ => TokenOutcome::Retry { delay_ms: retry_ms },
+    }
+}
+
+fn kis_token_outcome(now_ms: i64, retry_ms: i64, result: HttpResult) -> TokenOutcome {
+    let failure = match result {
+        HttpResult::Answered { status, body, .. } => match kis_judge_issue(status, &body) {
+            None => match parse_token_response(&body, now_ms) {
+                Some(issued) => {
+                    let refresh = scheduled_refresh(now_ms, issued.expires_ms, retry_ms);
+                    return TokenOutcome::Issued { token: SecretText::new(issued.token().expose().clone()), refresh };
+                }
+                None => None,
+            },
+            Some(failure) => Some(failure),
+        },
+        HttpResult::Failed { .. } => None,
+    };
+    match failure.as_ref().map(|failure| failure.category()) {
+        Some(KisCategory::AuthBlocked | KisCategory::TokenInvalid) => TokenOutcome::Block(BlockReason::TokenRejected),
+        Some(KisCategory::IssueLimited) => TokenOutcome::Retry { delay_ms: MIN_ISSUE_INTERVAL_MS },
+        _ => TokenOutcome::Retry { delay_ms: retry_ms },
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -257,21 +326,7 @@ impl Engine {
                     } else {
                         entry.phase = KeyPhase::Issuing { call: call_id };
                     }
-                    match entry.key.broker {
-                        Broker::Kiwoom => {
-                            let body = kiwoom_core::wire::issue_request_body(entry.key.app_key.expose(), entry.key.app_secret.expose());
-                            HttpCall::kiwoom(call_id, Endpoint::ISSUE.path().to_owned(), Endpoint::ISSUE.as_str().to_owned(), None, SecretText::new(body), None, None)
-                        }
-                        Broker::Kis => {
-                            let body = token_request_body(entry.key.app_key.expose(), entry.key.app_secret.expose());
-                            HttpCall::kis_post(call_id, KIS_TOKEN_PATH.to_owned(), KIS_TOKEN_API_ID.to_owned(), None, Vec::new(), SecretText::new(body), None)
-                        }
-                        Broker::Toss => {
-                            let body = toss_token_request_body(entry.key.app_key.expose(), entry.key.app_secret.expose());
-                            let headers = vec![HttpHeader::new("Content-Type", "application/x-www-form-urlencoded")];
-                            HttpCall::toss_post(call_id, TOSS_TOKEN_PATH.to_owned(), TOSS_TOKEN_API_ID.to_owned(), None, headers, SecretText::new(body), None)
-                        }
-                    }
+                    token_request_call(call_id, &entry.key)
                 };
                 if close_toss_ws {
                     out.push(Output::WsClose { key: id });
@@ -468,128 +523,36 @@ impl Engine {
         if !matches_call {
             return;
         }
-        match broker {
-            Broker::Kiwoom => self.kiwoom_token_reply(now_ms, id, result, out),
-            Broker::Kis => self.kis_token_reply(now_ms, id, result, out),
-            Broker::Toss => self.toss_token_reply(now_ms, id, result, out),
-        }
-    }
-
-    fn kiwoom_token_reply(&mut self, now_ms: i64, id: KeyId, result: HttpResult, out: &mut Vec<Output>) {
-        let failure = match result {
-            HttpResult::Answered { status, body, .. } => match judge(Endpoint::ISSUE, status, &body) {
-                Ok(_) => match serde_json::from_str::<TokenResponse>(&body) {
-                    Ok(issued) if !issued.token.is_empty() => {
-                        let refresh = parse_kst_datetime(&issued.expires_dt).map_or(TokenRefresh::None, |time| {
-                            let expires_ms = time.unix() * 1000;
-                            TokenRefresh::Scheduled { at_ms: (expires_ms - TOKEN_REFRESH_MARGIN_MS).max(now_ms + self.retry_ms), expires_ms }
-                        });
-                        self.enter(now_ms, id, PhaseTarget::Authed { token: SecretText::new(issued.token), refresh }, out);
-                        return;
-                    }
+        let outcome = match broker {
+            Broker::Kiwoom => kiwoom_token_outcome(now_ms, self.retry_ms, result),
+            Broker::Kis => kis_token_outcome(now_ms, self.retry_ms, result),
+            Broker::Toss => toss::token_outcome(now_ms, self.retry_ms, result),
+        };
+        match outcome {
+            TokenOutcome::Issued { token, refresh } => {
+                self.enter(now_ms, id, PhaseTarget::Authed { token, refresh }, out);
+            }
+            TokenOutcome::RejectIp => self.reject_ip(now_ms, id, out),
+            TokenOutcome::Block(reason) => self.block(now_ms, id, reason, out),
+            TokenOutcome::Retry { delay_ms } => {
+                let still_valid_until = match self.keys.get(&id).map(|entry| &entry.phase) {
+                    Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { expires_ms, .. }, .. }) => Some(*expires_ms),
                     _ => None,
-                },
-                Err(failure) => Some(failure),
-            },
-            HttpResult::Failed { .. } => None,
-        };
-        let still_valid_until = match self.keys.get(&id).map(|entry| &entry.phase) {
-            Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { expires_ms, .. }, .. }) => Some(*expires_ms),
-            _ => None,
-        };
-        let transient = !matches!(failure.as_ref().map(Failure::category), Some(Category::AuthBlocked | Category::TokenInvalid | Category::AuthIndeterminate));
-        if transient && let Some(expires_ms) = still_valid_until.filter(|expires_ms| now_ms + self.retry_ms < *expires_ms) {
-            if let Some(entry) = self.keys.get_mut(&id)
-                && let KeyPhase::Authed { refresh, .. } = &mut entry.phase
-            {
-                *refresh = TokenRefresh::Scheduled { at_ms: now_ms + self.retry_ms, expires_ms };
-            }
-            return;
-        }
-        match failure.as_ref().map(Failure::category) {
-            Some(Category::AuthBlocked) if failure.as_ref().and_then(Failure::detail) == Some(CodeKey::Rest(8050)) => self.reject_ip(now_ms, id, out),
-            Some(Category::AuthBlocked | Category::TokenInvalid | Category::AuthIndeterminate) => self.block(now_ms, id, BlockReason::TokenRejected, out),
-            _ if self.retry_token => self.enter(now_ms, id, PhaseTarget::Backoff { until: now_ms + self.retry_ms }, out),
-            _ => self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Idle), out),
-        }
-    }
-
-    fn kis_token_reply(&mut self, now_ms: i64, id: KeyId, result: HttpResult, out: &mut Vec<Output>) {
-        let failure = match result {
-            HttpResult::Answered { status, body, .. } => match kis_judge_issue(status, &body) {
-                None => match parse_token_response(&body, now_ms) {
-                    Some(issued) => {
-                        let refresh = TokenRefresh::Scheduled {
-                            at_ms: (issued.expires_ms - TOKEN_REFRESH_MARGIN_MS).max(now_ms + self.retry_ms),
-                            expires_ms: issued.expires_ms,
-                        };
-                        self.enter(now_ms, id, PhaseTarget::Authed { token: SecretText::new(issued.token().expose().clone()), refresh }, out);
-                        return;
+                };
+                if let Some(expires_ms) = still_valid_until.filter(|expires_ms| now_ms + delay_ms < *expires_ms) {
+                    if let Some(entry) = self.keys.get_mut(&id)
+                        && let KeyPhase::Authed { refresh, .. } = &mut entry.phase
+                    {
+                        *refresh = TokenRefresh::Scheduled { at_ms: now_ms + delay_ms, expires_ms };
                     }
-                    None => None,
-                },
-                Some(failure) => Some(failure),
-            },
-            HttpResult::Failed { .. } => None,
-        };
-        let category = failure.as_ref().map(|failure| failure.category());
-        let delay_ms = if category == Some(KisCategory::IssueLimited) { MIN_ISSUE_INTERVAL_MS } else { self.retry_ms };
-        let still_valid_until = match self.keys.get(&id).map(|entry| &entry.phase) {
-            Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { expires_ms, .. }, .. }) => Some(*expires_ms),
-            _ => None,
-        };
-        let transient = !matches!(category, Some(KisCategory::AuthBlocked | KisCategory::TokenInvalid));
-        if transient && let Some(expires_ms) = still_valid_until.filter(|expires_ms| now_ms + delay_ms < *expires_ms) {
-            if let Some(entry) = self.keys.get_mut(&id)
-                && let KeyPhase::Authed { refresh, .. } = &mut entry.phase
-            {
-                *refresh = TokenRefresh::Scheduled { at_ms: now_ms + delay_ms, expires_ms };
-            }
-            return;
-        }
-        match category {
-            Some(KisCategory::AuthBlocked | KisCategory::TokenInvalid) => self.block(now_ms, id, BlockReason::TokenRejected, out),
-            _ if self.retry_token => self.enter(now_ms, id, PhaseTarget::Backoff { until: now_ms + delay_ms }, out),
-            _ => self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Idle), out),
-        }
-    }
-
-    fn toss_token_reply(&mut self, now_ms: i64, id: KeyId, result: HttpResult, out: &mut Vec<Output>) {
-        let failure = match result {
-            HttpResult::Answered { status, body, .. } if (200..300).contains(&status) => match toss_parse_token_response(&body, now_ms) {
-                Ok(issued) => {
-                    let refresh = TokenRefresh::Scheduled {
-                        at_ms: (issued.expires_at_ms - TOKEN_REFRESH_MARGIN_MS).max(now_ms + self.retry_ms),
-                        expires_ms: issued.expires_at_ms,
-                    };
-                    self.enter(now_ms, id, PhaseTarget::Authed { token: SecretText::new(issued.access_token().to_owned()), refresh }, out);
                     return;
                 }
-                Err(err) => Some(err),
-            },
-            HttpResult::Answered { status, body, .. } => Some(toss_classify_http_error(status, &body)),
-            HttpResult::Failed { .. } => None,
-        };
-        let category = failure.as_ref().map(|err| err.category);
-        let delay_ms = failure.as_ref().and_then(|err| err.retry_after_ms).filter(|&ms| ms > 0).unwrap_or(self.retry_ms);
-        let still_valid_until = match self.keys.get(&id).map(|entry| &entry.phase) {
-            Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { expires_ms, .. }, .. }) => Some(*expires_ms),
-            _ => None,
-        };
-        let transient = !matches!(category, Some(TossErrorCategory::AuthRejected | TossErrorCategory::IpBlocked | TossErrorCategory::AuthRevoked));
-        if transient && let Some(expires_ms) = still_valid_until.filter(|expires_ms| now_ms + delay_ms < *expires_ms) {
-            if let Some(entry) = self.keys.get_mut(&id)
-                && let KeyPhase::Authed { refresh, .. } = &mut entry.phase
-            {
-                *refresh = TokenRefresh::Scheduled { at_ms: now_ms + delay_ms, expires_ms };
+                if self.retry_token {
+                    self.enter(now_ms, id, PhaseTarget::Backoff { until: now_ms + delay_ms }, out);
+                } else {
+                    self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Idle), out);
+                }
             }
-            return;
-        }
-        match category {
-            Some(TossErrorCategory::AuthRevoked) => self.block(now_ms, id, BlockReason::TokenLost, out),
-            Some(TossErrorCategory::AuthRejected | TossErrorCategory::IpBlocked) => self.block(now_ms, id, BlockReason::TokenRejected, out),
-            _ if self.retry_token => self.enter(now_ms, id, PhaseTarget::Backoff { until: now_ms + delay_ms }, out),
-            _ => self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Idle), out),
         }
     }
 

@@ -17,10 +17,8 @@ use crate::toss_market::TossWsSession;
 
 use super::key::{Drain, Entry, KeyPhase, ParkReason, PhaseTarget};
 use super::origin::OriginShelf;
+use super::toss::TOSS_REST_SENDS_PER_WINDOW;
 use super::{Engine, HostCapabilities};
-
-pub(super) const TOSS_REST_SENDS_PER_WINDOW: u32 = 15;
-pub(super) const TOSS_WINDOW: &str = "toss";
 
 enum Standing {
     Unsupported,
