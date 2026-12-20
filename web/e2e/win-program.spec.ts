@@ -128,7 +128,7 @@ test("작업 영역으로 돌아오면 당일 프로그램 체결을 다시 받�
   await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
   await expect(page.getByTestId("program-net-qty")).toBeHidden();
   const refetch = scenario.hold((url) => url.pathname === "/api/symbols/005930/program-trades");
-  await page.getByRole("navigation").getByRole("link", { name: "작업 영역" }).click();
+  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
   await refetch.received;
   await expect(page.getByTestId("program-net-qty")).toBeVisible();
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -146,7 +146,7 @@ test("돌아왔다가 재조회 응답 전에 다시 떠나면 숨은 동안 온
   await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:01:00", 12, 2, 100) }));
   await expect(rowsOf(page)).toHaveCount(2);
   const heatmap = page.getByRole("navigation").getByRole("link", { name: "히트맵" });
-  const workspace = page.getByRole("navigation").getByRole("link", { name: "작업 영역" });
+  const workspace = page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true });
 
   await heatmap.click();
   await expect(page.getByTestId("program-net-qty")).toBeHidden();
