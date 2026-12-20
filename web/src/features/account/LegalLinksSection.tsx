@@ -1,5 +1,6 @@
 export const LEGAL_PATHS = {
   terms: "/terms.html",
+  communityTerms: "/terms.html#community",
   privacy: "/privacy.html",
 } as const;
 
