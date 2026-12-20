@@ -424,6 +424,7 @@ button.phone-matrix-cell {
   min-height: 0;
   padding-top: var(--safe-top);
   padding-right: var(--safe-right);
+  padding-bottom: var(--safe-bottom);
   padding-left: var(--safe-left);
   background: var(--bg);
   overflow: hidden;
@@ -530,7 +531,6 @@ button.phone-matrix-cell {
   flex: 1 1 0;
   min-width: 0;
   min-height: 0;
-  padding-bottom: var(--safe-bottom);
   overflow-y: auto;
   overscroll-behavior-y: contain;
 }
@@ -715,10 +715,4 @@ button.phone-matrix-cell {
 .phone-me-rate-pill:is([data-direction="down"], [data-tone="down"]) {
   background: var(--down-soft);
   color: var(--down);
-}
-
-@media (orientation: landscape) and (height < 30rem) and (pointer: coarse) {
-  .phone-shell {
-    padding-bottom: var(--safe-bottom);
-  }
 }

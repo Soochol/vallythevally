@@ -115,6 +115,7 @@
 
 .phone-explore-card {
   display: flex;
+  flex: none;
   flex-direction: column;
   min-width: 0;
   overflow: hidden;
