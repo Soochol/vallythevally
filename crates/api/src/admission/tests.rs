@@ -245,6 +245,7 @@ async fn creating_an_account_records_the_terms_version_once() {
     let cookie = server.cookie("alice").await;
     let account = server.account(&cookie).await;
     let accepted = server.store.terms_acceptance(account).await.unwrap().unwrap();
+    assert_eq!(accepted.version.as_str(), "2026-12-28");
     assert_eq!((accepted.version.as_str(), accepted.accepted_at), (signup::TERMS_VERSION, START_MS / 1000));
     server.clock.advance_ms(60_000);
     server.cookie("alice").await;
