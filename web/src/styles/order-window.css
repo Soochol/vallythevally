@@ -195,7 +195,7 @@
 }
 @container od (width < 300px) {
   .od > * { --od-cell-w:var(--size-32); }
-  .od :is(.mw-lr, .od-colhead, .mw-box-layer, .od-footer) { padding-inline:var(--size-2); }
+  .od :is(.mw-lr, .od-colhead, .mw-box-layer, .mw-current-layer, .od-footer) { padding-inline:var(--size-2); }
   .od .mw-info-layer { display:none; }
   .od-ladder .mw-trade-price { display:none; }
   .od-ladder .mw-tscroll { grid-template-columns:minmax(0, 1fr); }

@@ -1,5 +1,5 @@
 import { type CSSProperties, isValidElement, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { direction, formatPercent, formatPrice } from "../../lib/format";
+import { direction, type Direction, formatPercent, formatPrice } from "../../lib/format";
 import { PULSE_MS } from "../../lib/motion";
 import { formatQuantity, withSign } from "./format";
 import type { LadderBounds } from "./ladderMarket";
@@ -84,12 +84,15 @@ export function useRenewedDayTags(dayPrices: DayPrices | null | undefined): Read
 
 type LimitSide = "up" | "down";
 
-export function limitSideOf(rows: readonly LadderRow[], limits: LadderBounds | null): LimitSide | null {
-  const price = rows.find((row) => row.current)?.price;
+const limitOfPrice = (price: number | null | undefined, limits: LadderBounds | null): LimitSide | null => {
   if (price === null || price === undefined || limits === null) return null;
   if (price === limits.upper) return "up";
   if (price === limits.lower) return "down";
   return null;
+};
+
+export function limitSideOf(rows: readonly LadderRow[], limits: LadderBounds | null): LimitSide | null {
+  return limitOfPrice(rows.find((row) => row.current)?.price, limits);
 }
 
 interface Props {
@@ -138,7 +141,7 @@ const Quantity = memo(function Quantity({ side, quantity, change, ratio, mark }:
   );
 });
 
-export const priceTone = (price: number, previousClose: number | null): "up" | "down" | "flat" =>
+export const priceTone = (price: number, previousClose: number | null): Direction =>
   previousClose === null || !(previousClose > 0) ? "flat" : direction(price - previousClose);
 
 export function tradeBoxStart(rows: readonly LadderRow[], firstBidIndex = ROWS_ABOVE_BASE): number {
@@ -252,7 +255,10 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
   const boxRows = rows.length - boxStart;
   const cardRows = infoCardRows(rows);
   const renewed = useRenewedDayTags(dayPrices);
-  const limit = limitSideOf(rows, limits);
+  const currentIndex = rows.findIndex((row) => row.current);
+  const currentPrice = rows[currentIndex]?.price ?? null;
+  const limit = limitOfPrice(currentPrice, limits);
+  const currentTone: Direction = limit ?? (currentPrice === null ? "flat" : priceTone(currentPrice, previousClose));
   const repeated = fills === null ? null : repeatedPrices(rows);
   const lineFills = fills === null ? null : rows.map((row) => ({ buy: fillAt(fills, "buy", row, repeated), sell: fillAt(fills, "sell", row, repeated) }));
   const boxSells = lineFills === null ? NO_FILL_SELLS : lineFills.slice(boxStart).map((line) => line.sell?.quantity ?? 0);
@@ -261,7 +267,6 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
   const zoneOf = (index: number): FillZone | null => (lineFills === null ? null : rowSlots?.bottomLeft && index >= boxStart ? "box" : index < cardLines ? "card" : null);
   const gutterStyle = cardWidths === null ? undefined : cardWidthStyle(cardWidths);
   const fillNote = fills?.note ?? null;
-  const currentIndex = rows.findIndex((row) => row.current);
   const previousIndex = useRef(currentIndex);
   const jumped = previousIndex.current < 0 || currentIndex < 0 || Math.abs(currentIndex - previousIndex.current) >= 2;
   useEffect(() => {
@@ -279,7 +284,7 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
           onRowPointerEnter={onRowPointerEnter} onRowPointerLeave={onRowPointerLeave} onPriceClick={onPriceClick} />
       ))}
       {currentIndex >= 0 && (
-        <div className="mw-current-layer" data-testid="ladder-current-box" data-jump={jumped ? "" : undefined} data-limit={limit ?? undefined} style={{ ["--current-index" as string]: currentIndex, gridTemplateColumns: columns }}>
+        <div className="mw-current-layer" data-testid="ladder-current-box" data-tone={currentTone} data-jump={jumped ? "" : undefined} style={{ ["--current-index" as string]: currentIndex, gridTemplateColumns: columns }}>
           <div className="mw-current-box" style={{ gridColumn: slots?.left ? 3 : 2 }} />
         </div>
       )}
