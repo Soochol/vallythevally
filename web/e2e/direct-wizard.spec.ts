@@ -85,6 +85,29 @@ test("키를 저장하면 입력 폼이 접히고, 하나 더 추가는 기존 �
   expect(gateway.received).toEqual([]);
 });
 
+test("보안 칸이 늦게 준비돼도 이미 고른 증권사 단계에서 넘어가지 않고 차례대로 키 입력까지 간다", async ({ page, gateway }) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route((url) => url.origin === VAULT_ORIGIN, async (route) => {
+    if (route.request().resourceType() === "document") await held;
+    await route.fallback();
+  });
+  const wizard = await openWizard(page);
+  const steps = wizard.getByRole("list", { name: "설정 단계" }).getByRole("listitem");
+  await wizard.getByRole("button", { name: /^키움증권/ }).click();
+  release();
+  await expect(vault(page).locator("#vault")).toHaveAttribute("data-view", /.+/);
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(steps.nth(0)).toHaveAttribute("aria-current", "step");
+  await wizard.getByRole("button", { name: "다음" }).click();
+  await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
+  await wizard.getByRole("button", { name: "다음" }).click();
+  await expect(steps.nth(2)).toHaveAttribute("aria-current", "step");
+  expect(gateway.received).toEqual([]);
+});
+
 test("보안 칸 띠는 개발자 표현 없이 한 줄이고 주소는 자세히를 눌러야 보인다", async ({ page, gateway }) => {
   const wizard = await openWizard(page);
   await toKeyStep(wizard);
