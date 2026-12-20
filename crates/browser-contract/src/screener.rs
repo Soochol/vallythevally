@@ -652,6 +652,8 @@ pub struct ScreenerHistoryResult {
     pub rows: Vec<ScreenerHistoryRow>,
     pub truncated: bool,
     pub excluded: ScreenerHistoryExcluded,
+    #[serde(default)]
+    pub skipped_excludes: Vec<ExcludeKind>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
