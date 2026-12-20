@@ -55,7 +55,7 @@ fn signed(device: &Device, command: OrderCommand, key: &IdempotencyKey, signed_a
 }
 
 fn intent_body(order: SignedOrder, origin: OrderAuditOrigin) -> String {
-    serde_json::to_string(&OrderIntentRequest { order, origin }).unwrap()
+    serde_json::to_string(&OrderIntentRequest { order, origin, confirm_high_value: false }).unwrap()
 }
 
 impl Seat {
@@ -219,7 +219,7 @@ async fn a_gateway_cancel_unknown_does_not_fence_user_places() {
     let mut seat = seat(&harness, "gw-cancel-unknown").await;
     let now = harness.now_ms();
     let account = seat.account;
-    harness.store.record_order_intent(account, None, NewOrderIntent { key: key("order-key-000000010"), command: cancel(), origin: OrderAuditOrigin::Gateway }, now).await.unwrap();
+    harness.store.record_order_intent(account, None, NewOrderIntent { key: key("order-key-000000010"), command: cancel(), origin: OrderAuditOrigin::Gateway, confirm_high_value: false }, now).await.unwrap();
     assert!(seat.open().await.orders.is_empty());
     harness.store.record_order_result(account, None, &key("order-key-000000010"), OrderAuditResult::Unknown, now).await.unwrap();
     assert_eq!(harness.store.open_order_rows_of(account).await.unwrap(), 0);
@@ -377,7 +377,7 @@ async fn a_gateway_origin_open_intent_fences_the_user_path_and_shows_its_origin(
     let mut seat = seat(&harness, "gateway-fence").await;
     let now = harness.now_ms();
     let account = seat.account;
-    harness.store.record_order_intent(account, None, NewOrderIntent { key: key("order-key-000000009"), command: place(5), origin: OrderAuditOrigin::Gateway }, now).await.unwrap();
+    harness.store.record_order_intent(account, None, NewOrderIntent { key: key("order-key-000000009"), command: place(5), origin: OrderAuditOrigin::Gateway, confirm_high_value: false }, now).await.unwrap();
     assert_eq!(harness.store.open_order_rows_of(seat.account).await.unwrap(), 1);
     harness.clock.advance_ms(ORDER_ANSWER_LATEST_MS);
     assert_eq!(code(seat.intent(&harness, place(1), "order-key-000000001").await).await, (409, "unknown_pending".to_owned()));

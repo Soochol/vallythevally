@@ -86,7 +86,7 @@ async fn walk_the_case_table(open: impl AsyncFn() -> TestStore) {
                 match step {
                     Step::Intent { at, key, command, origin, expect } => {
                         let command = commands.get(command).unwrap_or_else(|| panic!("{place}: 명령 {command}이 표에 없다")).clone();
-                        let outcome = store.record_order_intent(account, None, NewOrderIntent { key: key.clone(), command, origin: *origin }, *at).await.unwrap();
+                        let outcome = store.record_order_intent(account, None, NewOrderIntent { key: key.clone(), command, origin: *origin, confirm_high_value: false }, *at).await.unwrap();
                         assert_eq!(intent_word(outcome), expect, "{place}");
                     }
                     Step::Result { at, key, result, expect } => {

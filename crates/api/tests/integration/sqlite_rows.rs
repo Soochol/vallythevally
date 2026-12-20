@@ -52,7 +52,7 @@ async fn deleting_an_account_cascades_through_the_append_only_triggers() {
     sqlx::query("INSERT INTO account_cells (account_id, cell) VALUES ($1, 0)").bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
     store.mutate_document(account, DocumentKind::Layouts, "main", Mutation::Put { read_version: 0, body: serde_json::json!({}) }, 1).await.unwrap();
     store.append_audit(account, 2, None, AuditEvent::Login { provider: LoginProvider::Google }).await.unwrap();
-    store.record_order_intent(account, None, NewOrderIntent { key: IdempotencyKey::parse("leaving-order-00000001").unwrap(), command: place_order(), origin: OrderAuditOrigin::Web }, 3).await.unwrap();
+    store.record_order_intent(account, None, NewOrderIntent { key: IdempotencyKey::parse("leaving-order-00000001").unwrap(), command: place_order(), origin: OrderAuditOrigin::Web, confirm_high_value: false }, 3).await.unwrap();
     store.publish_heatmap_catalog(0, themes("t-1"), None, CatalogPublisher::Session { account, device_key: None }, 4).await.unwrap();
 
     let before = rows_of(&pool, account).await;
@@ -101,7 +101,7 @@ async fn a_send_start_mark_waits_for_the_write_lock_and_sees_a_close_made_under_
     let store = common::sqlite_store().await;
     let account = account(&store, "send-lock").await;
     let key = IdempotencyKey::parse("send-lock-order-000001").unwrap();
-    store.record_order_intent(account, None, NewOrderIntent { key: key.clone(), command: place_order(), origin: OrderAuditOrigin::Web }, 20).await.unwrap();
+    store.record_order_intent(account, None, NewOrderIntent { key: key.clone(), command: place_order(), origin: OrderAuditOrigin::Web, confirm_high_value: false }, 20).await.unwrap();
     let pool = outside(&store.database.sqlite_path().unwrap()).await;
     let mut closing = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
     sqlx::query("UPDATE order_intents SET result = '{\"result\":\"duplicate\"}', settled_at_ms = 25 WHERE account_id = $1").bind(account.as_bytes().as_slice()).execute(&mut *closing).await.unwrap();
@@ -237,7 +237,7 @@ async fn writes_for_an_account_mid_closure_are_refused_and_leave_no_rows() {
         device_key: None,
     };
     assert!(store.claim_key_owner(key_claim, 100).await.is_err());
-    let intent = NewOrderIntent { key: IdempotencyKey::parse("closing-order-00000001").unwrap(), command: place_order(), origin: OrderAuditOrigin::Web };
+    let intent = NewOrderIntent { key: IdempotencyKey::parse("closing-order-00000001").unwrap(), command: place_order(), origin: OrderAuditOrigin::Web, confirm_high_value: false };
     assert!(store.record_order_intent(leaving, None, intent, 101).await.is_err());
     assert!(!matches!(
         store.mutate_document(leaving, DocumentKind::Layouts, "during-close", Mutation::Put { read_version: 0, body: serde_json::json!({}) }, 102).await,

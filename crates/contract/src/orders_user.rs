@@ -18,6 +18,9 @@ pub fn order_answer_limit_module() -> String {
 pub struct OrderIntentRequest {
     pub order: SignedOrder,
     pub origin: OrderAuditOrigin,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub confirm_high_value: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -68,6 +71,9 @@ pub struct OrderIntentOpen {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub answer_left_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub confirm_high_value: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -208,9 +214,39 @@ mod tests {
 
     #[test]
     fn an_open_row_from_a_server_without_the_send_start_mark_reads_as_unmarked() {
-        let mut row = serde_json::to_value(OrderIntentOpen { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-0000000001"), command: place(), at_ms: 5, send_started: true, unknown_reported: false, answer_left_ms: None }).unwrap();
+        let mut row = serde_json::to_value(OrderIntentOpen { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-0000000001"), command: place(), at_ms: 5, send_started: true, unknown_reported: false, answer_left_ms: None, confirm_high_value: false }).unwrap();
+        assert!(row.as_object().unwrap().get("confirmHighValue").is_none());
         row.as_object_mut().unwrap().remove("sendStarted");
-        assert!(!serde_json::from_value::<OrderIntentOpen>(row).unwrap().send_started);
+        let parsed = serde_json::from_value::<OrderIntentOpen>(row).unwrap();
+        assert!(!parsed.send_started);
+        assert!(!parsed.confirm_high_value);
+    }
+
+    #[test]
+    fn confirm_high_value_defaults_to_false_and_serializes_only_when_true() {
+        let open_true = OrderIntentOpen { origin: OrderAuditOrigin::Web, idempotency_key: key("order-key-0000000003"), command: place(), at_ms: 5, send_started: true, unknown_reported: false, answer_left_ms: None, confirm_high_value: true };
+        let open_value = serde_json::to_value(&open_true).unwrap();
+        assert_eq!(open_value.get("confirmHighValue"), Some(&serde_json::json!(true)));
+        assert_eq!(serde_json::from_value::<OrderIntentOpen>(open_value).unwrap(), open_true);
+
+        let mut key_bytes = [0u8; 65];
+        key_bytes[0] = 0x04;
+        let signed = SignedOrder {
+            device_key: crate::device::DevicePublicKey::parse(&key_bytes).unwrap(),
+            command: place(),
+            idempotency_key: key("order-key-0000000004"),
+            signed_at_ms: 10,
+            signature: crate::device::DeviceSignature::from_bytes([2u8; 64]),
+        };
+        let req_false = OrderIntentRequest { order: signed.clone(), origin: OrderAuditOrigin::Web, confirm_high_value: false };
+        let req_false_value = serde_json::to_value(&req_false).unwrap();
+        assert!(req_false_value.as_object().unwrap().get("confirmHighValue").is_none());
+        assert_eq!(serde_json::from_value::<OrderIntentRequest>(req_false_value).unwrap(), req_false);
+
+        let req_true = OrderIntentRequest { order: signed, origin: OrderAuditOrigin::Web, confirm_high_value: true };
+        let req_true_value = serde_json::to_value(&req_true).unwrap();
+        assert_eq!(req_true_value.get("confirmHighValue"), Some(&serde_json::json!(true)));
+        assert_eq!(serde_json::from_value::<OrderIntentRequest>(req_true_value).unwrap(), req_true);
     }
 
     fn place() -> OrderCommand {

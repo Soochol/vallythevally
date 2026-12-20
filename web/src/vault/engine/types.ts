@@ -92,7 +92,7 @@ export type EngineOrderWire =
   | { readonly type: "query_account"; readonly request: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
   | { readonly type: "place_order"; readonly key: string; readonly command: OrderCommand; readonly confirmHighValue?: boolean }
   | { readonly type: "withdraw_order"; readonly key: string }
-  | { readonly type: "sync_orders"; readonly orders: readonly { readonly key: string; readonly command: OrderCommand; readonly atMs: number; readonly sendStarted: boolean }[]; readonly claimed: readonly string[]; readonly announce?: boolean };
+  | { readonly type: "sync_orders"; readonly orders: readonly { readonly key: string; readonly command: OrderCommand; readonly atMs: number; readonly sendStarted: boolean; readonly confirmHighValue?: boolean }[]; readonly claimed: readonly string[]; readonly announce?: boolean };
 
 export type EngineOrderEvent =
   | { readonly type: "order_result"; readonly key: string; readonly outcome: GatewayOutcome }

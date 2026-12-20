@@ -9,7 +9,7 @@ use contract::secret::SecretText;
 use direct_engine::call::{FailStage, HttpMethod};
 use direct_engine::engine::{RETRY_MS, TOKEN_REFRESH_MARGIN_MS};
 use direct_engine::event::BlockView;
-use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HostCapabilities, HttpCall, HttpResult, Input, KeyView, Output, Policy, PoolView};
+use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HostCapabilities, HttpCall, HttpResult, Input, KeyView, Output, Policy, PoolView, RevivedOrder};
 use domain::{KstDate, KstTime, TimeOfDay};
 use serde_json::{Value, json};
 use toss_core::wire::{TOSS_WS_PING_INTERVAL_MS, TOSS_WS_PONG_TIMEOUT_MS};
@@ -1012,4 +1012,42 @@ fn revived_toss_market_order_preserves_confirm_high_value_on_idempotent_retry() 
     assert_eq!(delayed_calls.len(), 1);
     let delayed_body: Value = serde_json::from_str(delayed_calls[0].body.expose()).unwrap();
     assert_eq!(delayed_body["confirmHighValueOrder"], true);
+}
+
+#[test]
+fn revived_order_struct_honors_confirm_high_value_and_keeps_limit_threshold_fallback() {
+    let t0 = base_day_ms();
+    let mut rig = Rig::live_at(t0);
+    let market_high_key = idem("rev-s-mkt");
+    let limit_fallback_key = idem("rev-s-lim");
+    let market_buy = OrderCommand::Place {
+        target: toss_target(),
+        symbol: samsung(),
+        side: OrderSide::Buy,
+        venue: OrderVenue::Sor,
+        price: OrderPrice::Market,
+        quantity: 1_200,
+        funding: OrderFunding::Cash,
+    };
+
+    rig.command(Command::ReviveOrders {
+        orders: vec![
+            RevivedOrder { key: market_high_key.clone(), command: market_buy, at_ms: t0, send_started: true, confirm_high_value: true },
+            RevivedOrder { key: limit_fallback_key.clone(), command: place_limit_buy(100_000, 1_000), at_ms: t0, send_started: true, confirm_high_value: false },
+        ],
+        claimed: Vec::new(),
+    });
+
+    let retry = rig.tick_at(t0 + 5_000);
+    let retry_calls = calls(&retry);
+    assert_eq!(retry_calls.len(), 2);
+    let body_for = |key: &IdempotencyKey| -> Value {
+        retry_calls
+            .iter()
+            .map(|call| serde_json::from_str::<Value>(call.body.expose()).unwrap())
+            .find(|body| body["clientOrderId"] == key.as_str())
+            .unwrap()
+    };
+    assert_eq!(body_for(&market_high_key)["confirmHighValueOrder"], true);
+    assert_eq!(body_for(&limit_fallback_key)["confirmHighValueOrder"], true);
 }

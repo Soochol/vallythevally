@@ -483,14 +483,13 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const isLimit = orderType === "limit";
-      const displayPrice = isLimit ? price! : (quotes.referencePrice ?? 0);
       const funding = ctx.funding ?? "cash";
       submit(ctx, {
         entry,
         contextOf: (latest) => liveCheckContext(latest, quotes),
         route: routeLabel(ctx.orderVenue),
         funding,
-        evalPrice: displayPrice,
+        evalPrice: check.evaluationPrice,
         detail: isLimit ? `${formatShares(orderQuantity)} · ${formatPrice(price!, false)}원` : `${formatShares(orderQuantity)} · ${orderType === "market" ? "시장가" : "최유리"}`,
         usedBuyRatio: false,
         resend,

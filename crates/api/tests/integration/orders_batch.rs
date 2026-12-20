@@ -61,7 +61,7 @@ impl Seat {
         let now = harness.now_ms();
         let signature = self.device.sign(&command.signing_input(&key(number), now));
         let order = SignedOrder { device_key: self.device.public_key(), command, idempotency_key: key(number), signed_at_ms: now, signature };
-        OrderIntentRequest { order, origin: OrderAuditOrigin::Web }
+        OrderIntentRequest { order, origin: OrderAuditOrigin::Web, confirm_high_value: false }
     }
 
     async fn intents(&mut self, requests: &[OrderIntentRequest]) -> reqwest::Response {
@@ -274,7 +274,7 @@ async fn account_in(store: &TestStore) -> AccountId {
 }
 
 fn intent(number: usize, command: OrderCommand) -> NewOrderIntent {
-    NewOrderIntent { key: key(number), command, origin: OrderAuditOrigin::Web }
+    NewOrderIntent { key: key(number), command, origin: OrderAuditOrigin::Web, confirm_high_value: false }
 }
 
 async fn a_batch_leaves_the_ledger_a_run_of_single_calls_would(open: impl AsyncFn() -> TestStore) {

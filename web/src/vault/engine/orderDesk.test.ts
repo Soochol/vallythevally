@@ -732,4 +732,38 @@ describe("교차 실행에서 찾은 데스크 결함", () => {
     await flush();
     expect(r.events).toContainEqual({ type: "order_closed", key: KEY, result: { result: "accepted", orderNo: "0000999" } });
   });
+
+  test("고액 주문 확인은 의도 기록과 재개 시 sync_orders까지 유지되고 거짓이면 생략된다", async () => {
+    const r = await opened();
+    const marketBuy: OrderCommand = { type: "place", target: { broker: "toss", brokerAccount: "12345678901" }, symbol: "005930", side: "buy", venue: "sor", price: { kind: "market" }, quantity: 1_200 };
+    await r.desk.place(r.port, 1, signed(KEY, marketBuy), undefined, true);
+    await r.desk.markSendStarted(KEY);
+    const highIntent = r.server.calls.find((call) => call.path === "intent")?.body as OrderIntentRequest;
+    expect(highIntent.confirmHighValue).toBe(true);
+
+    r.desk.lock();
+    r.sent.length = 0;
+    r.clock.advance(ORDER_ANSWER_LATEST_MS + 1);
+    r.server.nowMs = r.clock.nowMs;
+    await r.desk.open();
+    await flush();
+    const highSync = r.sent.find((command) => command.type === "sync_orders") as Extract<EngineOrderWire, { type: "sync_orders" }>;
+    expect(highSync.orders).toEqual([{ key: KEY, command: marketBuy, atMs: 1_000, sendStarted: true, confirmHighValue: true }]);
+
+    const normal = await opened();
+    await normal.desk.place(normal.port, 1, signed(OTHER, marketBuy), undefined, false);
+    await normal.desk.markSendStarted(OTHER);
+    const lowIntent = normal.server.calls.find((call) => call.path === "intent")?.body as OrderIntentRequest;
+    expect("confirmHighValue" in lowIntent).toBe(false);
+
+    normal.desk.lock();
+    normal.sent.length = 0;
+    normal.clock.advance(ORDER_ANSWER_LATEST_MS + 1);
+    normal.server.nowMs = normal.clock.nowMs;
+    await normal.desk.open();
+    await flush();
+    const lowSync = normal.sent.find((command) => command.type === "sync_orders") as Extract<EngineOrderWire, { type: "sync_orders" }>;
+    expect(lowSync.orders).toEqual([{ key: OTHER, command: marketBuy, atMs: 1_000, sendStarted: true }]);
+    expect("confirmHighValue" in lowSync.orders[0]!).toBe(false);
+  });
 });

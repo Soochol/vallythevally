@@ -58,10 +58,14 @@ fn user_confirmed() -> OrderAuditResult {
 
 impl Seat {
     async fn intent_with(&mut self, harness: &Harness, command: OrderCommand, key_text: &str, path: &str) -> reqwest::Response {
+        self.intent_with_confirm(harness, command, key_text, path, false).await
+    }
+
+    async fn intent_with_confirm(&mut self, harness: &Harness, command: OrderCommand, key_text: &str, path: &str, confirm_high_value: bool) -> reqwest::Response {
         let now = harness.now_ms();
         let signature = self.device.sign(&command.signing_input(&key(key_text), now));
         let order = SignedOrder { device_key: self.device.public_key(), command, idempotency_key: key(key_text), signed_at_ms: now, signature };
-        self.browser.post(path, &serde_json::to_string(&OrderIntentRequest { order, origin: OrderAuditOrigin::Web }).unwrap()).await
+        self.browser.post(path, &serde_json::to_string(&OrderIntentRequest { order, origin: OrderAuditOrigin::Web, confirm_high_value }).unwrap()).await
     }
 
     async fn intent(&mut self, harness: &Harness, command: OrderCommand, key_text: &str) -> reqwest::Response {
@@ -271,7 +275,7 @@ async fn only_broker_backed_numbered_results_replace_an_unnumbered_resolution() 
 async fn a_late_gateway_acceptance_numbers_a_confirmed_other_device_order() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "ledger-rule3-gateway").await;
-    harness.store.record_order_intent(seat.account, None, NewOrderIntent { key: key("order-key-000000009"), command: place(5), origin: OrderAuditOrigin::Gateway }, harness.now_ms()).await.unwrap();
+    harness.store.record_order_intent(seat.account, None, NewOrderIntent { key: key("order-key-000000009"), command: place(5), origin: OrderAuditOrigin::Gateway, confirm_high_value: false }, harness.now_ms()).await.unwrap();
     let opened = seat.view("").await;
     assert_eq!(opened.open.iter().map(|order| order.origin).collect::<Vec<_>>(), vec![OrderAuditOrigin::Gateway]);
     let confirmed = result_reply(seat.confirm(&harness, "order-key-000000009").await).await;
@@ -307,7 +311,7 @@ async fn the_ledger_answers_only_closed_asked_keys_and_refuses_too_many_or_malfo
 async fn the_unresolved_list_and_the_fence_read_the_same_rows() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "ledger-one-table").await;
-    harness.store.record_order_intent(seat.account, None, NewOrderIntent { key: key("order-key-000000009"), command: place(5), origin: OrderAuditOrigin::Gateway }, harness.now_ms()).await.unwrap();
+    harness.store.record_order_intent(seat.account, None, NewOrderIntent { key: key("order-key-000000009"), command: place(5), origin: OrderAuditOrigin::Gateway, confirm_high_value: false }, harness.now_ms()).await.unwrap();
     harness.clock.advance_ms(10);
     intent_reply(seat.intent(&harness, place_at("87654321", 1), "order-key-000000001").await).await;
     let view = seat.view("").await;
@@ -345,7 +349,7 @@ async fn a_write_after_a_row_expired_counts_the_expiry_before_its_own_change() {
     assert_eq!(open_keys(&next.open), vec!["order-key-000000002"]);
 
     harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS + 1_000);
-    harness.store.record_order_intent(seat.account, None, NewOrderIntent { key: key("order-key-000000009"), command: place_at("87654321", 1), origin: OrderAuditOrigin::Gateway }, harness.now_ms()).await.unwrap();
+    harness.store.record_order_intent(seat.account, None, NewOrderIntent { key: key("order-key-000000009"), command: place_at("87654321", 1), origin: OrderAuditOrigin::Gateway, confirm_high_value: false }, harness.now_ms()).await.unwrap();
     let mirrored = seat.view("").await;
     assert_eq!(mirrored.version, next.version + 2);
     assert_eq!(open_keys(&mirrored.open), vec!["order-key-000000009"]);
@@ -610,5 +614,37 @@ async fn every_ledger_reply_carries_the_claimed_numbers_read_with_its_snapshot()
     assert_eq!(numbered.ledger.claimed, vec![order_no("0000123"), order_no("0000456")]);
     let view = seat.view("").await;
     assert_eq!((view.version, view.claimed), (numbered.ledger.version, numbered.ledger.claimed));
+}
+
+#[tokio::test]
+async fn confirm_high_value_persists_through_intent_and_ledger_while_false_is_omitted() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-confirm-high-value").await;
+    let market_buy = OrderCommand::Place {
+        target: BrokerAccountRef { broker: Broker::Toss, broker_account: BrokerAccountNo::parse("12345678901").unwrap() },
+        symbol: SymbolCode::parse("005930").unwrap(),
+        side: OrderSide::Buy,
+        venue: OrderVenue::Sor,
+        price: OrderPrice::Market,
+        quantity: 1_200,
+        funding: contract::gateway::OrderFunding::Cash,
+    };
+
+    let high = intent_reply(seat.intent_with_confirm(&harness, market_buy, "order-key-high-000001", "/v1/orders/intent?ledger=1", true).await).await;
+    assert_eq!(high.state, OrderIntentState::Recorded);
+    assert!(high.ledger.open.iter().find(|row| row.idempotency_key.as_str() == "order-key-high-000001").unwrap().confirm_high_value);
+
+    let normal = intent_reply(seat.intent_with_confirm(&harness, place(1), "order-key-low-0000002", "/v1/orders/intent?ledger=1", false).await).await;
+    assert_eq!(normal.state, OrderIntentState::Recorded);
+    assert!(!normal.ledger.open.iter().find(|row| row.idempotency_key.as_str() == "order-key-low-0000002").unwrap().confirm_high_value);
+
+    let response = seat.ledger("").await;
+    assert_eq!(response.status(), 200);
+    let raw: serde_json::Value = response.json().await.unwrap();
+    let open = raw["open"].as_array().unwrap();
+    let high_row = open.iter().find(|row| row["idempotencyKey"] == "order-key-high-000001").unwrap();
+    let low_row = open.iter().find(|row| row["idempotencyKey"] == "order-key-low-0000002").unwrap();
+    assert_eq!(high_row.get("confirmHighValue"), Some(&serde_json::json!(true)));
+    assert_eq!(low_row.get("confirmHighValue"), None);
 }
 

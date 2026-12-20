@@ -10,7 +10,7 @@ use contract::orders_user::{OrderIntentOpen, OrderLedgerResult};
 use contract::ticket::AccountId;
 use sqlx::{Row, SqliteConnection};
 
-const INSERT_INTENT: &str = "INSERT INTO order_intents (account_id, idempotency_key, broker, broker_account, command, origin, at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7)";
+const INSERT_INTENT: &str = "INSERT INTO order_intents (account_id, idempotency_key, broker, broker_account, command, origin, at_ms, confirm_high_value) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)";
 
 const BUMP_VERSION: &str = "UPDATE accounts SET order_version = order_version + 1 WHERE id = $1";
 
@@ -28,7 +28,7 @@ const KEEP_DIAGNOSTICS: &str = "UPDATE order_intents SET diagnostics = $3 WHERE 
 
 const OPEN_FOR_SEND: &str = "SELECT result IS NULL AND NOT lapsed AND at_ms >= $3 FROM order_intents WHERE account_id = $1 AND idempotency_key = $2";
 
-const LEDGER: &str = "SELECT a.order_version, i.origin, i.idempotency_key, i.command, i.at_ms, i.result, i.settled_at_ms, i.send_started_at_ms, i.unknown_reported
+const LEDGER: &str = "SELECT a.order_version, i.origin, i.idempotency_key, i.command, i.at_ms, i.result, i.settled_at_ms, i.send_started_at_ms, i.unknown_reported, i.confirm_high_value
     FROM accounts a
     LEFT JOIN order_intents i ON i.account_id = a.id
         AND ((i.result IS NULL AND i.kind = 'place' AND NOT i.lapsed) OR (i.result IS NOT NULL AND (i.settled_at_ms >= $2 OR i.idempotency_key IN (SELECT value FROM json_each($3)))))
@@ -100,6 +100,7 @@ async fn ledger_in(executor: impl sqlx::SqliteExecutor<'_>, owner: &[u8], asked:
             send_started: row.try_get::<Option<i64>, _>("send_started_at_ms")?.is_some(),
             unknown_reported: row.try_get("unknown_reported")?,
             answer_left_ms: Some(answer_left_ms(at_ms, now_ms)),
+            confirm_high_value: row.try_get("confirm_high_value")?,
         });
     }
     settled.sort_by(|(a_at, a_key, _), (b_at, b_key, _)| (a_at, a_key).cmp(&(b_at, b_key)));
@@ -182,7 +183,7 @@ async fn judge_intent_in(connection: &mut SqliteConnection, account: AccountId, 
             return Ok(OrderIntentOutcome::UnknownPending);
         }
     }
-    sqlx::query(INSERT_INTENT).bind(owner).bind(intent.key.as_str()).bind(broker).bind(target.broker_account.as_str()).bind(&command).bind(intent.origin.label()).bind(at_ms).execute(&mut *connection).await?;
+    sqlx::query(INSERT_INTENT).bind(owner).bind(intent.key.as_str()).bind(broker).bind(target.broker_account.as_str()).bind(&command).bind(intent.origin.label()).bind(at_ms).bind(intent.confirm_high_value).execute(&mut *connection).await?;
     sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *connection).await?;
     let event = AuditEvent::UserOrderIntent { origin: intent.origin, idempotency_key: intent.key, command: intent.command };
     append_audit_in(connection, account, at_ms, device_key, event).await?;

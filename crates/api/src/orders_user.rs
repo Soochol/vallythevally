@@ -138,7 +138,7 @@ fn user_seat(request: &OrderIntentRequest) -> Result<(), ApiError> {
 fn signed_intent(state: &AppState, device_key: DevicePublicKey, request: OrderIntentRequest) -> Result<NewOrderIntent, ApiError> {
     let order = request.order;
     check_signature(state, device_key, order.device_key, order.signed_at_ms, &order.signing_input(), &order.signature)?;
-    Ok(NewOrderIntent { key: order.idempotency_key, command: order.command, origin: request.origin })
+    Ok(NewOrderIntent { key: order.idempotency_key, command: order.command, origin: request.origin, confirm_high_value: request.confirm_high_value })
 }
 
 fn parse_batch<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<Vec<T>, ApiError> {
