@@ -46,7 +46,7 @@ const FIXED_SYMBOL_PLAN: Plan = {
     ["cell-0", "cell-2"],
     ["order-a", "order-a2"],
   ],
-  viewport: { width: 1600, height: 1100 },
+  viewport: { width: 1600, height: 1300 },
 };
 
 const NARROW_FIXED_PLAN: Plan = {

@@ -411,18 +411,25 @@ async function setHostWidth(window: Locator, width: number): Promise<void> {
   await expect.poll(async () => Math.abs(widthOf(await rectsOf(window)) - width)).toBeLessThanOrEqual(4);
 }
 
-test("종목 증거금률 뱃지는 두 창의 NXT 뱃지 뒤에 같은 높이로 붙고 좁으면 숨는다", async ({ page, scenario }) => {
+test("종목 증거금률 뱃지는 두 창의 NXT 뱃지 앞에 같은 높이로 붙고 좁으면 숨는다", async ({ page, scenario }) => {
   scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true, marginRate: 40 } });
   await openScene(page, scenario, { book: true });
-  for (const { window, prefix } of [{ window: page.getByTestId("book-window"), prefix: "market-symbol" }, { window: win(page), prefix: "order-symbol" }]) {
+  for (const { window, prefix, wide, narrow } of [
+    { window: page.getByTestId("book-window"), prefix: "market-symbol", wide: 330, narrow: 285 },
+    { window: win(page), prefix: "order-symbol", wide: 400, narrow: 320 },
+  ]) {
     const badge = window.getByTestId(`${prefix}-margin`);
-    await setHostWidth(window, 330);
+    const nxtBadge = window.getByTestId(`${prefix}-nxt`);
+    await setHostWidth(window, wide);
+    await expect(badge).toBeVisible();
     await expect(badge).toHaveText("증 40%");
     await expect(badge).toHaveAttribute("title", "종목 증거금률 40%");
-    const [margin, nxt] = await Promise.all([rectsOf(badge), rectsOf(window.getByTestId(`${prefix}-nxt`))]);
-    expect(margin.left, prefix).toBeGreaterThanOrEqual(nxt.right);
+    await expect(nxtBadge).toBeVisible();
+    await expect(nxtBadge).toHaveText("NXT 지원");
+    const [margin, nxt] = await Promise.all([rectsOf(badge), rectsOf(nxtBadge)]);
+    expect(nxt.left, prefix).toBeGreaterThanOrEqual(margin.right);
     expect([margin.top, margin.bottom], prefix).toEqual([nxt.top, nxt.bottom]);
-    await setHostWidth(window, 285);
+    await setHostWidth(window, narrow);
     await expect(badge).toBeHidden();
     await expect(window.getByTestId(`${prefix}-name`)).toBeVisible();
   }
