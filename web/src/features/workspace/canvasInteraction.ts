@@ -101,7 +101,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       if (!accepted || !pending) return;
       useLayoutStore.getState().commitCanvas({ session: start.session, expected: start.expected, next: pending.next });
       if (wasDragging && start.operation.kind === "move") pulseFrame(start.window.id);
-      if (wasDragging && pending.atMinimum) minimumWindowNotice(start.window);
+      if (wasDragging && pending.atMinimum) minimumWindowNotice(start.window, start.area);
     },
     onIdleEscape: visible && maximized ? () => setMaximization(null) : undefined,
   });
@@ -172,7 +172,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     const front = bringToFront(canvas, window.id);
     useLayoutStore.getState().commitCanvas({ session, expected: canvas, next: { ...front, rects: { ...front.rects, [window.id]: toRatio(result.rect, area) } } });
     choose(window);
-    if (result.atMinimum) minimumWindowNotice(window);
+    if (result.atMinimum) minimumWindowNotice(window, area);
   };
   const bindings = (window: WindowState): FrameBindings => ({
     activate: (event) => {

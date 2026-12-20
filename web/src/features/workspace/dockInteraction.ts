@@ -168,7 +168,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
         if (result.landing.kind === "area" && result.landing.plan.kind === "blocked") useSelectionStore.getState().showToast(result.landing.plan.label, { tone: "warning" });
         if (result.landing.kind === "strip" && result.landing.refusal) useSelectionStore.getState().showToast(result.landing.refusal, { tone: "warning" });
         if (result.next !== start.saved) useLayoutStore.getState().commitDock({ session: start.session, expected: start.expected, next: result.next });
-        if (result.atMinimum) minimumWindowNotice(start.window);
+        if (result.atMinimum) minimumWindowNotice(start.window, start.area);
         if (start.operation.kind !== "tab" || result.next !== start.saved) choose(start.window.id);
         focusTab(start.window.id);
       } else if (start.operation.kind === "tab") {
@@ -290,7 +290,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
           const result = applyArrowGeometry(rect, window, others, area, offset, event.shiftKey);
           useLayoutStore.getState().commitDock({ session, expected: saved, next: moveFloat(frontFloat(saved, window.id), window.id, toRatio(result.rect, area)) });
           choose(window.id);
-          if (result.atMinimum) minimumWindowNotice(window);
+          if (result.atMinimum) minimumWindowNotice(window, area);
         },
       },
       resize: (handle) => (event) => { if (rect) press(event, window, { kind: "float-resize", rect, handle }); },
