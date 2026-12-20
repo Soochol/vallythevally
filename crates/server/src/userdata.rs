@@ -788,9 +788,9 @@ mod tests {
         let mut windows = vec![chart("c", "005930", Some(Venue::Krx))];
         windows.push(pinned(WindowContent::Watchlist { list: Some("L-등락".into()), view: None, grid: None }));
         windows.push(pinned(WindowContent::Screener { screen: Some("S1".into()) }));
-        windows.push(pinned(WindowContent::Trades { symbol: Some(SymbolCode("000660".into())) }));
+        windows.push(pinned(WindowContent::Trades { symbol: Some(SymbolCode("000660".into())), figure: None }));
         windows.push(pinned(WindowContent::Book { symbol: Some(SymbolCode("0000D0".into())) }));
-        windows.push(pinned(WindowContent::Program { symbol: Some(SymbolCode("035720".into())) }));
+        windows.push(pinned(WindowContent::Program { symbol: Some(SymbolCode("035720".into())), unit: None }));
         windows.push(pinned(WindowContent::Brokers { symbol: Some(SymbolCode("005930".into())), view: None, cards: None }));
         windows.push(pinned(WindowContent::Order { venue: Venue::Nxt, symbol: Some(SymbolCode("373220".into())) }));
         windows
@@ -821,7 +821,7 @@ mod tests {
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "screener"})), WindowContent::Screener { screen: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "book"})), WindowContent::Book { symbol: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "order", "venue": "nxt"})), WindowContent::Order { venue: Venue::Nxt, symbol: None });
-        assert_eq!(read(json!({"id": "w", "link": null, "kind": "trades", "symbol": null})), WindowContent::Trades { symbol: None });
+        assert_eq!(read(json!({"id": "w", "link": null, "kind": "trades", "symbol": null})), WindowContent::Trades { symbol: None, figure: None });
         let written = serde_json::to_value(LayoutWindow { id: window_id("w"), link: None, content: WindowContent::Watchlist { list: None, view: None, grid: None } }).unwrap();
         assert_eq!(written, json!({"id": "w", "link": null, "kind": "watchlist"}), "비어 있으면 JSON에 쓰지 않는다");
     }
@@ -829,7 +829,7 @@ mod tests {
     #[test]
     fn a_state_field_on_another_kind_is_dropped_on_reading_not_stored() {
         let read = |w: serde_json::Value| serde_json::from_value::<LayoutWindow>(w).unwrap().content;
-        assert_eq!(read(json!({"id": "w", "link": null, "kind": "trades", "list": "L1", "screen": "S1"})), WindowContent::Trades { symbol: None });
+        assert_eq!(read(json!({"id": "w", "link": null, "kind": "trades", "list": "L1", "screen": "S1"})), WindowContent::Trades { symbol: None, figure: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "watchlist", "symbol": "005930", "screen": "S1"})), WindowContent::Watchlist { list: None, view: None, grid: None });
         assert_eq!(read(json!({"id": "w", "link": null, "kind": "screener", "list": "L1"})), WindowContent::Screener { screen: None });
     }
@@ -843,10 +843,10 @@ mod tests {
         };
         let check = |content: WindowContent| crate::setup_documents::check_layout("L2", &with(content));
         for kind in [
-            WindowContent::Trades { symbol: Some(SymbolCode("IDX:001".into())) },
+            WindowContent::Trades { symbol: Some(SymbolCode("IDX:001".into())), figure: None },
             WindowContent::Book { symbol: Some(SymbolCode("IDX:101".into())) },
             WindowContent::Order { venue: Venue::Krx, symbol: Some(SymbolCode("IDX:001".into())) },
-            WindowContent::Program { symbol: Some(SymbolCode("5930".into())) },
+            WindowContent::Program { symbol: Some(SymbolCode("5930".into())), unit: None },
             WindowContent::Brokers { symbol: Some(SymbolCode("abcdef".into())), view: None, cards: None },
             WindowContent::Watchlist { list: Some(String::new()), view: None, grid: None },
             WindowContent::Watchlist { list: Some("x".repeat(setup::MAX_WATCHLIST_ID_BYTES + 1)), view: None, grid: None },
@@ -856,7 +856,7 @@ mod tests {
             let failure = check(kind.clone()).expect_err(&format!("{kind:?}"));
             assert!(matches!(failure, crate::setup_documents::Refusal::Invalid(_)), "{kind:?}");
         }
-        assert!(check(WindowContent::Trades { symbol: Some(SymbolCode("005930".into())) }).is_ok());
+        assert!(check(WindowContent::Trades { symbol: Some(SymbolCode("005930".into())), figure: None }).is_ok());
         assert!(check(WindowContent::Watchlist { list: Some("지워진 목록".into()), view: None, grid: None }).is_ok(), "없는 id여도 형식만 맞으면 받는다");
         assert!(check(WindowContent::Screener { screen: Some("x".repeat(64)) }).is_ok());
     }
@@ -902,7 +902,7 @@ mod tests {
         );
         assert_eq!(migrated.windows[1].content, WindowContent::Watchlist { list: None, view: None, grid: None });
         assert_eq!(migrated.windows[2].content, WindowContent::Screener { screen: None });
-        assert_eq!(migrated.windows[3].content, WindowContent::Trades { symbol: None });
+        assert_eq!(migrated.windows[3].content, WindowContent::Trades { symbol: None, figure: None });
         assert_eq!(migrated.windows[4].content, WindowContent::Order { venue: Venue::Krx, symbol: None });
         assert_eq!(migrated.windows[0].content, WindowContent::Chart { feed: parse_layout_feed("005930", Some(Venue::Nxt)).unwrap(), period: Period::Day, chart_settings: json!({"v": 1}) });
 
@@ -1007,7 +1007,7 @@ mod tests {
         screener.link = Some(LinkColor::C);
         let mut last = chart("last", "000660", Some(Venue::Krx));
         last.link = Some(LinkColor::J);
-        let windows = vec![screener, linked, side(WindowContent::Themes), chart("left", "IDX:101", None), side(WindowContent::Trades { symbol: None }), last];
+        let windows = vec![screener, linked, side(WindowContent::Themes), chart("left", "IDX:101", None), side(WindowContent::Trades { symbol: None, figure: None }), last];
         let saved = put_layout(&db, &layout("L2", "둘", windows.clone()), UnixSeconds(100)).await.unwrap();
         let read = get_layout(&db, "L2").await.unwrap();
         assert_eq!(saved, read);
@@ -1026,7 +1026,7 @@ mod tests {
     }
 
     fn market_windows() -> Vec<LayoutWindow> {
-        vec![side(WindowContent::Trades { symbol: None }), side(WindowContent::Book { symbol: None }), side(WindowContent::Program { symbol: None }), side(WindowContent::Brokers { symbol: None, view: None, cards: None }), side(WindowContent::Order { venue: Venue::Nxt, symbol: None })]
+        vec![side(WindowContent::Trades { symbol: None, figure: None }), side(WindowContent::Book { symbol: None }), side(WindowContent::Program { symbol: None, unit: None }), side(WindowContent::Brokers { symbol: None, view: None, cards: None }), side(WindowContent::Order { venue: Venue::Nxt, symbol: None })]
     }
 
     #[tokio::test]
@@ -1091,7 +1091,7 @@ mod tests {
         assert_eq!(read.windows, windows);
         assert!(kinds(&read).iter().skip(1).all(|(_, kind, link)| kind == "ranking" && *link == Some(LinkColor::C)));
 
-        let replaced = vec![chart("c", "005930", Some(Venue::Krx)), side(WindowContent::Trades { symbol: None })];
+        let replaced = vec![chart("c", "005930", Some(Venue::Krx)), side(WindowContent::Trades { symbol: None, figure: None })];
         put_layout(&db, &layout_at("L2", "순위 창", replaced.clone(), 2), UnixSeconds(101)).await.unwrap();
         assert_eq!(get_layout(&db, "L2").await.unwrap().windows, replaced);
         assert_eq!(stored_state(&db, "L2", "trades").await, json!({}), "순위 창을 바꿔 치우면 순위 조건도 남지 않는다");
@@ -1138,7 +1138,7 @@ mod tests {
                     WindowContent::Order { venue, symbol } => (symbol.as_ref().map(|s| s.0.clone()), Some(wire_name(venue)), None, None, None, None),
                     WindowContent::Watchlist { list, .. } => (None, None, None, None, list.clone(), None),
                     WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone()),
-                    WindowContent::Trades { symbol } | WindowContent::Book { symbol } | WindowContent::Program { symbol } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
+                    WindowContent::Trades { symbol, .. } | WindowContent::Book { symbol } | WindowContent::Program { symbol, .. } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
                     WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } | WindowContent::News { .. } | WindowContent::NormalOrder => unreachable!(),
                 };
                 sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen) VALUES ('L3', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
@@ -1181,9 +1181,9 @@ mod tests {
         vec![
             WindowContent::Watchlist { list: None, view: None, grid: None },
             WindowContent::Screener { screen: None },
-            WindowContent::Trades { symbol: None },
+            WindowContent::Trades { symbol: None, figure: None },
             WindowContent::Book { symbol: None },
-            WindowContent::Program { symbol: None },
+            WindowContent::Program { symbol: None, unit: None },
             WindowContent::Brokers { symbol: None, view: None, cards: None },
             WindowContent::Order { venue: Venue::Krx, symbol: None },
             WindowContent::Ranking { ranking: every_ranking().remove(0) },
@@ -1207,7 +1207,7 @@ mod tests {
     fn a_layout_holds_up_to_fifty_windows() {
         let layout_of = |count: usize| {
             let mut windows = vec![chart("c", "005930", Some(Venue::Krx))];
-            windows.extend((1..count).map(|n| LayoutWindow { id: window_id(&format!("trades-{n}")), link: None, content: WindowContent::Trades { symbol: None } }));
+            windows.extend((1..count).map(|n| LayoutWindow { id: window_id(&format!("trades-{n}")), link: None, content: WindowContent::Trades { symbol: None, figure: None } }));
             layout("L2", "많음", windows)
         };
         assert!(crate::setup_documents::check_layout("L2", &layout_of(50)).is_ok());

@@ -3,7 +3,7 @@ import type { FeedTrade } from "../api/generated/FeedTrade";
 import type { TradeTape } from "../api/generated/TradeTape";
 import type { TradeTapeOlder } from "../api/generated/TradeTapeOlder";
 import type { Venue } from "../api/generated/Venue";
-import { cumulativeDayVolume, cumulativeQuantity, emptyTape, heldRowCount, MAX_HELD_ROWS, MAX_SECOND_OF_DAY, MAX_TAPE_ROWS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, tapeReducer, visibleEntries, type TapeAction, type TapeState } from "./tradeTape";
+import { cumulativeDayVolume, cumulativeQuantity, emptyTape, heldRowCount, MAX_HELD_ROWS, MAX_SECOND_OF_DAY, MAX_TAPE_ROWS, minAmountWon, pendingTradeCount, syncDayVolumeAnchor, tapeReducer, visibleEntries, type TapeAction, type TapeState } from "./tradeTape";
 
 const DAY = Date.UTC(2026, 10, 9) / 1000 - 9 * 3600;
 const at = (hhmmss: string): number => {
@@ -145,7 +145,6 @@ test("수량의 부호가 방향이고 누적은 줄 수 상한과 무관하다"
   const state = run({ type: "history", tape: tapeOf([print("09:59:00", 100, -4)]) }, { type: "live", trades: [live("10:00:00", 100, 3)], receivedAt: 0 });
   const entries = visibleEntries(state, "combined", 0).entries;
   expect(entries.map((e) => (e.kind === "trade" ? [e.side, e.quantity] : []))).toEqual([["buy", 3], ["sell", 4]]);
-  expect(recentBuySell(entries)).toEqual({ buy: 3, sell: 4 });
   expect(cumulativeQuantity(state, "combined")).toBe(7);
   const many = run(...Array.from({ length: MAX_TAPE_ROWS + 10 }, (_, i): TapeAction => ({ type: "live", trades: [live("10:00:00", 100, 1 + (i % 2))], receivedAt: 0 })));
   expect(cumulativeQuantity(many, "combined")).toBe(Math.ceil((MAX_TAPE_ROWS + 10) / 2) * 1 + Math.floor((MAX_TAPE_ROWS + 10) / 2) * 2);

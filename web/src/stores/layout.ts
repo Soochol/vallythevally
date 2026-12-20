@@ -43,6 +43,7 @@ import { canCreateWindow, isLadderKind, MAX_WINDOWS, windowId, WINDOW_KINDS, typ
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
 import type { BrokerBoardScope, BrokerCards, BrokerView } from "../layout/windows/brokerPrefs";
+import type { ProgramNetUnit, TradesFigure } from "../layout/windows/summaryFigures";
 import { addSymbolToTapeMatrixFields, patchTapeMatrixFields, type TapeMatrixAddResult, type TapeMatrixWindowPatch } from "../layout/windows/tapeMatrixConfig";
 import type { WatchGrid } from "../layout/windows/watchGrid";
 import type { Density } from "../persist/density";
@@ -177,6 +178,8 @@ interface LayoutState {
   addTapeMatrixSymbol(window: WindowId, code: SymbolCode, venue?: Venue): TapeMatrixAddResult;
   setBrokersView(window: WindowId, view: BrokerView): void;
   setBrokersCards(window: WindowId, cards: BrokerCards): void;
+  setTradesFigure(window: WindowId, figure: TradesFigure): void;
+  setProgramNetUnit(window: WindowId, unit: ProgramNetUnit): void;
   setBrokersBoardScope(window: WindowId, scope: BrokerBoardScope): void;
   pinSymbol(window: WindowId, code: SymbolCode | null): void;
   setPeriod(cellId: WindowId, p: Period): void;
@@ -687,6 +690,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     },
     setBrokersView: (id, view) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "view", view === "board" ? null : view) : w)),
     setBrokersCards: (id, cards) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "cards", cards === "both" ? null : cards) : w)),
+    setTradesFigure: (id, figure) => patchWindows((w) => (w.id === id && w.kind === "trades" ? withOptional(w, "figure", figure === "strength" ? null : figure) : w)),
+    setProgramNetUnit: (id, unit) => patchWindows((w) => (w.id === id && w.kind === "program" ? withOptional(w, "unit", unit === "qty" ? null : unit) : w)),
     setBrokersBoardScope: (id, scope) => patchWindows((w) => (w.id === id && w.kind === "brokers" ? withOptional(w, "boardScope", scope === "top" ? null : scope) : w)),
     pinSymbol: (id, code) => {
       const win = get().layout.windows.find((w) => w.id === id);

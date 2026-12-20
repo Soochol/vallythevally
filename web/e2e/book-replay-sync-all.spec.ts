@@ -298,6 +298,7 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
   await expect(tradesWin(page).getByTestId("replay-strip")).toContainText("수집 체결 · 11/23 09:04:59");
   await expect(tradesWin(page).getByTestId("replay-strip")).toHaveClass(/mw-status/);
   await expect(tradesWin(page).getByTestId("trade-strength")).toHaveText("250.00%");
+  await tradesWin(page).getByTestId("trade-figure-toggle").click();
   await expect(tradesWin(page).getByTestId("trade-cumulative")).toHaveText("3,500");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(3);
   await expect(tradesWin(page).getByTestId("trade-row").first()).toContainText("09:04:20");

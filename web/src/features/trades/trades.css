@@ -14,7 +14,6 @@
 .tr-row[data-side=sell] .tr-qty { color:var(--down); }
 .tr-toolbar { overflow:hidden; }
 .tr-settings { position:relative; flex:none; display:inline-flex; align-items:center; gap:var(--s1); }
-.tr-summary .mw-ratio { flex:0 0 34px; min-width:20px; }
 .tr-summary .win-figure[data-figure="strength"] { flex-shrink:0; }
 .tr-summary .mw-spark { margin-left:auto; margin-right:0; }
 .tr-toolbar .mw-head-name { min-width:var(--s6); }
@@ -23,12 +22,8 @@
 .tr-filter-chip-btn:hover { background:var(--hover); }
 .tr-filter-chip-clear { display:inline-grid; place-items:center; height:100%; padding:0 var(--s1); border:0; border-radius:0 var(--r-s) var(--r-s) 0; background:transparent; color:var(--text-2); font:inherit; cursor:pointer; }
 .tr-filter-chip-clear:hover { background:var(--hover); color:var(--text); }
-@container tr (width < 480px) {
-  .tr-summary .mw-ratio { flex:0 0 24px; }
-}
 .dock-tab-group .window-head-slot .tr-detail { position:absolute; width:1px; height:1px; margin:0; padding:0; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; }
 @container tr (width < 360px) {
-  .tr-summary .mw-ratio { display:none; }
   .tr-toolbar .tr-detail { position:absolute; width:1px; height:1px; margin:0; padding:0; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; }
 }
 @container (width < 360px) {

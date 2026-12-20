@@ -338,7 +338,7 @@ function seedSixWindowLayout(scenario: Scenario, chartSettings: object = SETTING
     { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings },
     { id: "book-0", link: "a", kind: "book" },
     { id: "order-0", link: "a", kind: "order", venue: "krx" },
-    { id: "trades-0", link: "a", kind: "trades" },
+    { id: "trades-0", link: "a", kind: "trades", figure: "cumulative" },
     { id: "program-0", link: "a", kind: "program" },
     { id: "brokers-0", link: "a", kind: "brokers" },
   ];

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { basePrice, buildDefaultLadder, buildLadder, buildLadderRows, defaultLadderPrices, gridPrices, isSinglePriceBook, LADDER_ROWS, maxBookQuantity, ratioSplit, trimSinglePriceLevels, type BookLevel } from "./ladder";
+import { basePrice, buildDefaultLadder, buildLadder, buildLadderRows, defaultLadderPrices, gridPrices, isSinglePriceBook, LADDER_ROWS, maxBookQuantity, trimSinglePriceLevels, type BookLevel } from "./ladder";
 import { infoCardRows, placeInfoItems, quoteInfoItems } from "./quoteInfo";
 
 const NO_BOUNDS = { lower: null, upper: null };
@@ -96,11 +96,6 @@ test("격자 가격 목록은 기준이 없으면 모두 비고 있으면 내림
 test("가격 목록을 직접 주면 그 가격으로 행을 만든다", () => {
   const rows = buildLadderRows([70_300, 70_200, null], { asks: [level(70_200, 40)], bids: [], lastPrice: 70_300, previousClose: 70_000 });
   expect(rows.map((row) => [row.price, row.ask?.quantity ?? null, row.current])).toEqual([[70_300, null, true], [70_200, 40, false], [null, null, false]]);
-});
-
-test("매수·매도 비율은 합이 100이고 둘 다 0이면 반반이다", () => {
-  expect(ratioSplit(3, 1)).toEqual({ buy: 75, sell: 25 });
-  expect(ratioSplit(0, 0)).toEqual({ buy: 50, sell: 50 });
 });
 
 test("ETF 호가 단위(2,000원 이상 5원)로 만든 격자에 받은 스무 단이 모두 자기 행에 있다", () => {

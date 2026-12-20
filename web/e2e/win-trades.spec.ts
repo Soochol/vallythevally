@@ -62,6 +62,7 @@ test("당일 체결을 먼저 구독한 뒤 조회하고 겹치는 행은 실시
   });
   const sub = await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
+  await page.getByTestId("trade-figure-toggle").click();
   await expect(page.getByTestId("trade-cumulative")).toHaveText("125,000");
   await expect(rows(page).first()).toContainText("10:00:03");
   expect(feedRequests(scenario)[0]).toMatchObject({ symbol: "005930", kind: "trades", venue: "combined" });
@@ -75,6 +76,7 @@ test("당일 체결을 먼저 구독한 뒤 조회하고 겹치는 행은 실시
   await expect(rows(page).nth(1)).toContainText("10:00:02");
   await expect(rows(page).nth(2)).toContainText("10:00:01");
   await expect(rows(page).nth(3)).toContainText("09:59:59");
+  await page.getByTestId("trade-figure-toggle").click();
   await expect(page.getByTestId("trade-strength")).toHaveText("113.50%");
   await expect(rows(page).nth(0)).toHaveAttribute("data-side", "sell");
 
@@ -328,6 +330,7 @@ test("작업 영역 복귀 중 당일 체결 응답 전에 받은 실시간 체�
   await page.clock.install({ time: scenario.now });
   const sub = await openTradesWindow(page, scenario);
   await expect(rows(page)).toHaveCount(4);
+  await page.getByTestId("trade-figure-toggle").click();
   await expect(page.getByTestId("trade-cumulative")).toHaveText("125,000");
   emit(scenario, sub, [live("10:00:04", 71_400, 35, "krx")]);
   await expect(page.getByTestId("trade-cumulative")).toHaveText("125,035");
@@ -493,9 +496,8 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
         gear: rectOf(box("[data-testid=trades-settings-button]")),
       };
       const summaryItems = {
-        strength: rectOf(box("[data-figure=strength]")),
-        ratio: rectOf(box(".tr-summary .mw-ratio")),
-        cumulative: rectOf(box("[data-figure=cumulative]")),
+        figure: rectOf(box("[data-testid=trade-figure-toggle]")),
+        spark: rectOf(box(".tr-summary [data-testid=trade-strength-trend]")),
       };
       const overlaps = (items: Record<string, DOMRect | null>) => {
         const present = Object.entries(items).filter((entry): entry is [string, DOMRect] => entry[1] !== null && entry[1].width > 0);
@@ -520,8 +522,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
         sparkInside: within(toolbarItems.spark, toolbar),
         sparkAllowed: window.clientWidth >= sparkMinWidth,
         gearInside: within(toolbarItems.gear, toolbar),
-        strengthInside: within(summaryItems.strength, summary),
-        cumulativeInside: within(summaryItems.cumulative, summary),
+        figureInside: within(summaryItems.figure, summary),
         toolbarOverlaps: overlaps(toolbarItems),
         summaryOverlaps: overlaps(summaryItems),
         symbolNameText: box("[data-testid=market-symbol-name]")?.textContent?.trim() ?? null,
@@ -531,7 +532,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
         cumulativeEllipsis: cumulative !== null && getComputedStyle(cumulative.parentElement!).textOverflow === "ellipsis",
         namesKept: names.length === 1 && names.every((name) => getComputedStyle(name).display !== "none" && (name.textContent ?? "").trim() !== ""),
         nameLabels: names.map((name) => name.textContent),
-        summaryLeft: summaryItems.strength === null ? null : Math.round(summaryItems.strength.left - win.left),
+        summaryLeft: names[0] === undefined ? null : Math.round(names[0].getBoundingClientRect().left - win.left),
         toolbarLeft: toolbarItems.name === null ? null : Math.round(toolbarItems.name.left - win.left),
         padX,
       };
@@ -550,7 +551,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
 
   async function expectNarrowStrip(page: Page, where: string, integrated: boolean) {
     await expect.poll(async () => (await stripFit(page)).toolbarHeight, { message: where }).toBe(TOOLBAR_HEIGHT);
-    const settled = async () => { const fit = await stripFit(page); return fit.nameInside && fit.strengthInside && fit.gearInside && fit.namesKept && (!integrated || fit.badgeInside === true); };
+    const settled = async () => { const fit = await stripFit(page); return fit.nameInside && fit.figureInside && fit.gearInside && fit.namesKept && (!integrated || fit.badgeInside === true); };
     await expect.poll(settled, { message: where }).toBe(true);
     const fit = await stripFit(page);
     const note = `${where} ${JSON.stringify(fit)}`;
@@ -562,9 +563,17 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     expect(fit.summaryOverlaps, note).toEqual([]);
     expect(fit.strengthText, note).toBe("123.45%");
     expect(fit.strengthWhole, note).toBe(true);
-    expect(fit.cumulativeEllipsis, note).toBe(true);
-    expect(fit.cumulativeText, note).toMatch(/^\d{1,2},\d{3},\d{3}$/);
     expect(fit.summaryLeft, note).toBe(WINDOW_PAD_X);
+    await page.getByTestId("trade-figure-toggle").click();
+    await expect(page.getByTestId("trade-cumulative"), note).toHaveText(/^\d{1,2},\d{3},\d{3}$/);
+    const cumulativeFit = await stripFit(page);
+    const cumulativeNote = `${where} 누적 ${JSON.stringify(cumulativeFit)}`;
+    expect(cumulativeFit.figureInside, cumulativeNote).toBe(true);
+    expect(cumulativeFit.cumulativeEllipsis, cumulativeNote).toBe(true);
+    expect(cumulativeFit.nameLabels, cumulativeNote).toEqual(["누적"]);
+    expect(cumulativeFit.summaryOverlaps, cumulativeNote).toEqual([]);
+    await page.getByTestId("trade-figure-toggle").click();
+    await expect(page.getByTestId("trade-strength"), note).toHaveText("123.45%");
     if (integrated) {
       await expect(page.getByTestId("trade-integrated-only"), note).toBeVisible();
       expect((await page.getByTestId("trade-integrated-only").boundingBox())!.width, note).toBeGreaterThan(0);

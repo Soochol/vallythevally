@@ -17,7 +17,6 @@ export const tradeHistoryPath = (code: SymbolCode, venue: Venue, pages?: number,
 
 export const olderTradesPath = (code: SymbolCode, venue: Venue, untilSecond: number, minWon: number, cursor?: string): string =>
   `/api/symbols/${encodeURIComponent(code)}/trades/older?venue=${venue}&untilSec=${untilSecond}&minWon=${minWon}&limit=${OLDER_PAGE_ROWS}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`;
-export const RECENT_RATIO_ROWS = 100;
 
 export const MIN_AMOUNT_OPTIONS = [
   { value: "all", label: "전체", won: 0 },
@@ -844,20 +843,3 @@ export function pendingTradeCount(state: TapeState, venue: Venue, minWon: number
   return count;
 }
 
-export interface BuySellSplit {
-  readonly buy: number;
-  readonly sell: number;
-}
-
-export function recentBuySell(entries: readonly TapeEntry[]): BuySellSplit {
-  let buy = 0;
-  let sell = 0;
-  let seen = 0;
-  for (const entry of entries) {
-    if (entry.kind !== "trade") continue;
-    if (seen++ >= RECENT_RATIO_ROWS) break;
-    if (entry.side === "buy") buy += entry.quantity;
-    else if (entry.side === "sell") sell += entry.quantity;
-  }
-  return { buy, sell };
-}

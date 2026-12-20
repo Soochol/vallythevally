@@ -83,11 +83,13 @@ test("순매수 수량이 양수이고 금액이 음수면 금액 표식은 down
   expect(amount.getAttribute("data-dir")).toBe("down");
   expect(amount.textContent).toBe("−1.23억원");
   expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  expect(useLayoutStore.getState().layout.windows.find((w) => w.id === programId)).toMatchObject({ kind: "program", unit: "amount" });
 
   fireEvent.click(toggle);
   expect(screen.getByTestId("program-net-qty")).toBeTruthy();
   expect(screen.queryByTestId("program-net-amount")).toBeNull();
   expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  expect(useLayoutStore.getState().layout.windows.find((w) => w.id === programId)).not.toHaveProperty("unit");
   client.clear();
 });
 

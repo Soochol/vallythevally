@@ -276,14 +276,3 @@ export function repeatedPrices(rows: readonly LadderRow[]): ReadonlySet<number> 
 
 export const chipVisible = (side: OrderSide, row: LadderRow, repeated: ReadonlySet<number> | null): boolean =>
   row.price === null || repeated === null || !repeated.has(row.price) ? true : side === "buy" ? row.repeat : !row.repeat;
-
-export interface RatioSplit {
-  readonly buy: number;
-  readonly sell: number;
-}
-
-export function ratioSplit(buy: number, sell: number): RatioSplit {
-  const total = buy + sell;
-  if (!(total > 0)) return { buy: 50, sell: 50 };
-  return { buy: (buy / total) * 100, sell: (sell / total) * 100 };
-}

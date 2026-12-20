@@ -32,6 +32,7 @@ import {
   samePeriodSettings,
 } from "../chart/settings";
 import type { BrokerBoardScope, BrokerCards, BrokerView } from "../layout/windows/brokerPrefs";
+import type { ProgramNetUnit, TradesFigure } from "../layout/windows/summaryFigures";
 import { withDefaultChartSettings } from "../layout/chartDefaults";
 import type { DockOrigins } from "../layout/dock/floats";
 import type { Size } from "../layout/dock/geometry";
@@ -71,9 +72,9 @@ type NoFields = Record<never, never>;
 interface OtherWindowFields {
   watchlist: { grid?: WatchGrid };
   screener: { screen?: string };
-  trades: PinnedSymbol;
+  trades: PinnedSymbol & { figure?: TradesFigure };
   book: PinnedSymbol;
-  program: PinnedSymbol;
+  program: PinnedSymbol & { unit?: ProgramNetUnit };
   brokers: PinnedSymbol & { view?: BrokerView; cards?: BrokerCards; boardScope?: BrokerBoardScope };
   order: PinnedSymbol & { venue: Venue };
   normal_order: NoFields;

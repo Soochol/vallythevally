@@ -4,6 +4,7 @@ import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
 import { formatDecimal } from "../../lib/format";
 import { BUSY_WINDOW_PER_SECOND, countRecent } from "../../lib/motion";
+import { useLayoutStore } from "../../stores/layout";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useTradeHighlightThreshold, useTradesMinWon, useUiStore, useVenue } from "../../stores/ui";
@@ -19,7 +20,6 @@ import { useShownRejection } from "../market-window/feedStatus";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { Notice } from "../ui/Notice";
-import { RatioBar } from "../market-window/parts";
 import { TrendSpark } from "../market-window/TrendSpark";
 import { formatQuantity } from "../market-window/format";
 import { scrollAction } from "../market-window/recentTrades";
@@ -29,11 +29,11 @@ import { useSymbolRowCollapsed } from "../market-window/useSymbolRowCollapsed";
 import { WindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { ColHead } from "../ui/ColHead";
-import { Figure, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
+import { FigureButton, TextButton, WindowSummary, WindowToolbar } from "../ui/WindowRows";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
 import type { MinAmountFocusRequest } from "./MinAmountField";
-import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, type DayVolumeAnchor, type TapeEntry } from "../../feed/tradeTape";
+import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, pendingTradeCount, syncDayVolumeAnchor, type DayVolumeAnchor, type TapeEntry } from "../../feed/tradeTape";
 import { prependStrengths, type StrengthPoint } from "../../feed/strengthTrend";
 import { useDayStrength } from "./useDayStrength";
 import { useTradeTape } from "./useTradeTape";
@@ -65,6 +65,11 @@ interface TradesContentSnapshot {
 
 function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue: Venue }) {
   const collapsed = useSymbolRowCollapsed(id);
+  const figure = useLayoutStore((s) => {
+    const win = s.layout.windows.find((w) => w.id === id);
+    return win?.kind === "trades" ? (win.figure ?? "strength") : "strength";
+  });
+  const setTradesFigure = useLayoutStore((s) => s.setTradesFigure);
   const windowVisible = useWindowVisible();
   const highlightThreshold = useTradeHighlightThreshold();
   const replayEnabled = useBookReplayEnabled(code, id);
@@ -149,7 +154,6 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
   const cumulative = shownContent?.cumulative ?? null;
   const shownPreviousClose = shownContent?.previousClose ?? previousClose;
   const integratedOnly = shownContent?.integratedOnly ?? false;
-  const split = recentBuySell(entries);
   const windowed = useWindowedRows(entries.length);
   if (windowed.range.end !== reachedRows) setReachedRows(windowed.range.end);
   const empty = entries.length === 0;
@@ -261,16 +265,16 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
           <MarketSymbolName windowId={id} code={code} />
         </WindowToolbar>
       )}
-      <WindowSummary className="tr-summary">
-        {strength !== null && strengthTone !== null && (
-          <Figure label="체결강도" tone={strengthTone} data-figure="strength">
-            <span data-testid="trade-strength" data-dir={strengthTone}>{`${formatDecimal(strength)}%`}</span>
-          </Figure>
+      <WindowSummary buttons className="tr-summary">
+        {figure === "strength" ? (
+          <FigureButton label="체결강도" tone={strengthTone ?? undefined} data-figure="strength" data-testid="trade-figure-toggle" aria-pressed={false} title="눌러서 당일 누적 거래량 보기" onClick={() => setTradesFigure(id, "cumulative")}>
+            <span data-testid="trade-strength" data-dir={strengthTone ?? undefined}>{strength === null ? "—" : `${formatDecimal(strength)}%`}</span>
+          </FigureButton>
+        ) : (
+          <FigureButton label="누적" data-figure="cumulative" data-testid="trade-figure-toggle" aria-pressed title="눌러서 체결강도 보기" onClick={() => setTradesFigure(id, "strength")}>
+            <span data-testid="trade-cumulative">{cumulative === null ? "—" : formatQuantity(cumulative)}</span>주
+          </FigureButton>
         )}
-        <RatioBar buy={split.buy} sell={split.sell} label="최근 체결의 매수·매도 비율" />
-        <Figure data-figure="cumulative" aria-label="당일 누적 거래량" title="당일 누적 거래량">
-          <span data-testid="trade-cumulative">{cumulative === null ? "—" : formatQuantity(cumulative)}</span>
-        </Figure>
         {collapsed && strengthTrendSpark}
       </WindowSummary>
       {replay.kind === "live" && <RelayLimitNotice code={code} />}
