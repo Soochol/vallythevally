@@ -571,3 +571,23 @@ test("끊긴 동안 호가를 1초마다 이어받고, 3초 넘게 못 받으면
   unmount();
   client.clear();
 });
+
+test("고가를 넘는 체결이 오면 하루 요약을 다시 받기 전에도 시고저의 고가가 그 체결가로 바로 오른다", async () => {
+  installMockWebSocket(marketSocket);
+  const dayAt = 1_766_100_000;
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) return jsonResponse(makeSnapshot(70_000, 145, 245));
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, venue: "krx", price: 70_400, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: dayAt });
+    return undefined;
+  });
+  let latest!: BookFeed;
+  function Probe({ trade }: { trade: { price: number; t: number } | null }) {
+    latest = useBookFeed(CODE, "krx", trade, true);
+    return null;
+  }
+  const { rerender, unmount } = mountWithQuery(<Probe trade={null} />);
+  await waitFor(() => expect(latest.dayPrices.high).toBe(70_400));
+  rerender(<Probe trade={{ price: 70_500, t: dayAt + 3 }} />);
+  expect(latest.dayPrices).toEqual({ open: 69_900, high: 70_500, low: 69_400 });
+  unmount();
+});
