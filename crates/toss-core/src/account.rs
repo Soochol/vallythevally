@@ -1,7 +1,6 @@
 use broker_core::account::{Unreadable, stock_code};
-use contract::SymbolCode;
+use broker_core::toss_seats::is_kr_stock;
 use contract::gateway::{AccountBalance, AccountFunds, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, OrderSide, OrderVenue};
-use domain::Symbol;
 use serde::Deserialize;
 
 use crate::parse::{parse_decimal_i64, parse_decimal_u32, parse_decimal_u64, parse_iso8601_ms, parse_ratio_percent_centi};
@@ -143,10 +142,6 @@ pub struct TossHoldings {
     pub profit_rate_centi: Option<i32>,
 }
 
-fn is_kr_stock(symbol: &SymbolCode) -> bool {
-    matches!(Symbol::parse(symbol.as_str()), Ok(Symbol::Stock(_)))
-}
-
 pub fn parse_holdings(body: &str) -> Result<TossHoldings, Unreadable> {
     let envelope: ResultEnvelope<HoldingsResult> = serde_json::from_str(body).map_err(|_| Unreadable("보유종목 응답 형식"))?;
     let result = envelope.result;
@@ -160,12 +155,14 @@ pub fn parse_holdings(body: &str) -> Result<TossHoldings, Unreadable> {
         if item.market_country != "KR" || item.currency != "KRW" {
             continue;
         }
-        let quantity = parse_decimal_u64(&item.quantity).ok_or(Unreadable("보유수량"))?;
-        if quantity == 0 {
+        let Ok(symbol) = stock_code(&item.symbol) else {
+            continue;
+        };
+        if !is_kr_stock(&symbol) {
             continue;
         }
-        let symbol = stock_code(&item.symbol)?;
-        if !is_kr_stock(&symbol) {
+        let quantity = parse_decimal_u64(&item.quantity).ok_or(Unreadable("보유수량"))?;
+        if quantity == 0 {
             continue;
         }
         let average_price = parse_decimal_u32(&item.average_purchase_price).ok_or(Unreadable("평균단가"))?;
@@ -192,9 +189,8 @@ pub fn parse_holdings(body: &str) -> Result<TossHoldings, Unreadable> {
     })
 }
 
-pub fn parse_funds(buying_power_body: &str, holdings_body: &str) -> Result<AccountFunds, Unreadable> {
+pub fn parse_funds(buying_power_body: &str) -> Result<AccountFunds, Unreadable> {
     let power = parse_buying_power(buying_power_body, 0)?;
-    let _ = parse_holdings(holdings_body)?;
     let deposit_won = i64::try_from(power.cash_won).map_err(|_| Unreadable("예수금 범위 초과"))?;
     Ok(AccountFunds {
         deposit_won,
@@ -251,14 +247,16 @@ fn parse_side(side: &str) -> Result<OrderSide, Unreadable> {
     }
 }
 
-pub fn parse_open_orders(body: &str) -> Result<Vec<OpenOrder>, Unreadable> {
+pub fn parse_open_orders(body: &str) -> Result<(Vec<OpenOrder>, Option<String>), Unreadable> {
     let envelope: ResultEnvelope<OrdersPageResult> = serde_json::from_str(body).map_err(|_| Unreadable("미체결 응답 형식"))?;
     let mut orders = Vec::new();
     for item in envelope.result.orders {
         if item.currency != "KRW" {
             continue;
         }
-        let symbol = stock_code(&item.symbol)?;
+        let Ok(symbol) = stock_code(&item.symbol) else {
+            continue;
+        };
         if !is_kr_stock(&symbol) {
             continue;
         }
@@ -289,7 +287,8 @@ pub fn parse_open_orders(body: &str) -> Result<Vec<OpenOrder>, Unreadable> {
             credit: false,
         });
     }
-    Ok(orders)
+    let next_cursor = if envelope.result.has_next { envelope.result.next_cursor.filter(|cursor| !cursor.is_empty()) } else { None };
+    Ok((orders, next_cursor))
 }
 
 pub fn parse_closed_orders(body: &str) -> Result<(Vec<Fill>, Option<String>), Unreadable> {
@@ -299,7 +298,9 @@ pub fn parse_closed_orders(body: &str) -> Result<(Vec<Fill>, Option<String>), Un
         if item.currency != "KRW" {
             continue;
         }
-        let symbol = stock_code(&item.symbol)?;
+        let Ok(symbol) = stock_code(&item.symbol) else {
+            continue;
+        };
         if !is_kr_stock(&symbol) {
             continue;
         }
@@ -401,8 +402,9 @@ mod tests {
         assert_eq!((parsed.holdings[0].quantity, parsed.holdings[0].sellable_quantity, parsed.holdings[0].average_price, parsed.holdings[0].current_price, parsed.holdings[0].evaluation_won, parsed.holdings[0].profit_won, parsed.holdings[0].credit), (100, 100, 65_000, 72_000, 7_200_000, 700_000, false));
 
         let bp_body = r#"{"result":{"currency":"KRW","cashBuyingPower":"3000000"}}"#;
-        let funds = parse_funds(bp_body, holdings_body).unwrap();
+        let funds = parse_funds(bp_body).unwrap();
         assert_eq!(funds, AccountFunds { deposit_won: 3_000_000, next_day_deposit_won: 3_000_000, settled_deposit_won: 3_000_000, withdrawable_won: None, loan_won: None, collateral_rate_centi: None });
+        assert!(parse_funds(r#"{"result":{"currency":"USD","cashBuyingPower":"100"}}"#).is_err());
     }
 
     #[test]
@@ -421,11 +423,12 @@ mod tests {
                 "orderedAt":"2026-03-29T09:30:00.000+09:00","canceledAt":null,
                 "execution":{"filledQuantity":"0","averageFilledPrice":null,"filledAmount":null,"commission":null,"tax":null,"filledAt":null,"settlementDate":null}
             }
-        ],"nextCursor":null,"hasNext":false}}"#;
-        let open = parse_open_orders(open_body).unwrap();
+        ],"nextCursor":"open-page-2","hasNext":true}}"#;
+        let (open, open_cursor) = parse_open_orders(open_body).unwrap();
         assert_eq!(open.len(), 1);
         assert_eq!(open[0].order_no.as_str(), "bAGzNvMOOTa5Uy0xVzYNbxDJ3Qpobwau4jDF3hyZZGWbpHm7wha8CFZc7aXVOWAl");
         assert_eq!((open[0].symbol.as_str(), open[0].side, open[0].price, open[0].quantity, open[0].remaining_quantity), ("005930", OrderSide::Buy, OrderPrice::Limit { price: 70_000 }, 10, 7));
+        assert_eq!(open_cursor.as_deref(), Some("open-page-2"));
 
         let closed_body = r#"{"result":{"orders":[
             {
@@ -446,5 +449,70 @@ mod tests {
         assert_eq!((fills[0].order_no.as_str(), fills[0].symbol.as_str(), fills[0].side, fills[0].quantity, fills[0].price, fills[0].venue), ("ord_filled_1", "005930", OrderSide::Sell, 5, 71_100, OrderVenue::Sor));
         assert_eq!(fills[0].filled_at_ms, parse_iso8601_ms("2026-03-29T09:31:15.250+09:00").unwrap());
         assert_eq!(cursor.as_deref(), Some("cursor-page-2"));
+    }
+
+    #[test]
+    fn non_six_char_krw_symbols_are_skipped_without_aborting_valid_rows() {
+        let holdings_body = r#"{"result":{
+            "totalPurchaseAmount":{"krw":"6500000"},
+            "marketValue":{"amount":{"krw":"7200000"}},
+            "profitLoss":{"amount":{"krw":"700000"},"rate":"0.1077"},
+            "items":[
+                {
+                    "symbol":"KR103501GE37","name":"국고채","marketCountry":"KR","currency":"KRW",
+                    "quantity":"10","lastPrice":"10000","averagePurchasePrice":"10000",
+                    "marketValue":{"amount":"100000"},"profitLoss":{"amount":"0"}
+                },
+                {
+                    "symbol":"J5123456","name":"신주인수권","marketCountry":"KR","currency":"KRW",
+                    "quantity":"5","lastPrice":"500","averagePurchasePrice":"400",
+                    "marketValue":{"amount":"2500"},"profitLoss":{"amount":"500"}
+                },
+                {
+                    "symbol":"005930","name":"삼성전자","marketCountry":"KR","currency":"KRW",
+                    "quantity":"100","lastPrice":"72000","averagePurchasePrice":"65000",
+                    "marketValue":{"amount":"7200000"},"profitLoss":{"amount":"700000"}
+                }
+            ]
+        }}"#;
+        let parsed = parse_holdings(holdings_body).unwrap();
+        assert_eq!(parsed.holdings.len(), 1);
+        assert_eq!(parsed.holdings[0].symbol.as_str(), "005930");
+
+        let open_body = r#"{"result":{"orders":[
+            {
+                "orderId":"ord-bond-1","symbol":"KR103501GE37","side":"BUY","orderType":"LIMIT",
+                "price":"10000","quantity":"1","currency":"KRW",
+                "orderedAt":"2026-03-29T09:30:00.000+09:00","execution":{"filledQuantity":"0"}
+            },
+            {
+                "orderId":"ord-kr-1","symbol":"005930","side":"BUY","orderType":"LIMIT",
+                "price":"70000","quantity":"2","currency":"KRW",
+                "orderedAt":"2026-03-29T09:30:00.000+09:00","execution":{"filledQuantity":"0"}
+            }
+        ],"nextCursor":null,"hasNext":false}}"#;
+        let (open, open_cursor) = parse_open_orders(open_body).unwrap();
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].order_no.as_str(), "ord-kr-1");
+        assert_eq!(open_cursor, None);
+
+        let closed_body = r#"{"result":{"orders":[
+            {
+                "orderId":"ord-warrant-1","symbol":"J5123456","side":"SELL","orderType":"LIMIT",
+                "price":"500","quantity":"3","currency":"KRW",
+                "orderedAt":"2026-03-29T09:30:00.000+09:00",
+                "execution":{"filledQuantity":"3","averageFilledPrice":"500","filledAt":"2026-03-29T09:31:00.000+09:00"}
+            },
+            {
+                "orderId":"ord-fill-1","symbol":"005930","side":"SELL","orderType":"LIMIT",
+                "price":"71000","quantity":"4","currency":"KRW",
+                "orderedAt":"2026-03-29T09:30:00.000+09:00",
+                "execution":{"filledQuantity":"4","averageFilledPrice":"71000","filledAt":"2026-03-29T09:31:00.000+09:00"}
+            }
+        ],"nextCursor":null,"hasNext":false}}"#;
+        let (fills, closed_cursor) = parse_closed_orders(closed_body).unwrap();
+        assert_eq!(fills.len(), 1);
+        assert_eq!(fills[0].order_no.as_str(), "ord-fill-1");
+        assert_eq!(closed_cursor, None);
     }
 }

@@ -16,6 +16,21 @@ pub const TOSS_WS_PING_FRAME: &str = "PING";
 pub const TOSS_CLIENT_ORDER_ID_MAX_LEN: usize = 36;
 pub const TOSS_CLIENT_ORDER_ID_TTL_MS: i64 = 600_000;
 
+pub fn percent_encode(input: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            out.push('%');
+            out.push(HEX[(byte >> 4) as usize] as char);
+            out.push(HEX[(byte & 0x0f) as usize] as char);
+        }
+    }
+    out
+}
+
 pub fn order_detail_path(order_id: &str) -> String {
     format!("{TOSS_ORDERS_PATH}/{order_id}")
 }
@@ -50,5 +65,6 @@ mod tests {
             vec![("Authorization", "Bearer tok-1".to_owned()), ("X-Tossinvest-Account", "12345678901".to_owned())]
         );
         assert_eq!(rest_headers("tok-1", None), vec![("Authorization", "Bearer tok-1".to_owned())]);
+        assert_eq!(percent_encode("a+b/c=1 ~._-"), "a%2Bb%2Fc%3D1%20~._-");
     }
 }

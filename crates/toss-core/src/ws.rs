@@ -1,9 +1,9 @@
 use broker_core::account::stock_code;
+use broker_core::toss_seats::is_kr_stock;
 use contract::SymbolCode;
 use contract::feed::{BookLevel, BookState, FeedVenue, MAX_BOOK_LEVELS, PrintVenue, QuoteState, TradePrint, TradeSide};
 use contract::gateway::{AccountUpdate, AccountUpdateOrder, AccountUpdateOrderState, OrderNo, OrderPrice, OrderSide};
 use contract::ingest::MarketData;
-use domain::Symbol;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -136,21 +136,15 @@ pub struct TossOrderBook {
 
 impl TossOrderBook {
     pub fn to_market_data(&self, fallback_at_ms: i64) -> MarketData {
-        let mut asks = self.asks.clone();
-        asks.sort_by_key(|level| level.price);
-        asks.truncate(MAX_BOOK_LEVELS);
-        let mut bids = self.bids.clone();
-        bids.sort_by_key(|level| std::cmp::Reverse(level.price));
-        bids.truncate(MAX_BOOK_LEVELS);
-        let total_ask_quantity = asks.iter().map(|level| level.quantity).sum();
-        let total_bid_quantity = bids.iter().map(|level| level.quantity).sum();
+        let total_ask_quantity = self.asks.iter().map(|level| level.quantity).sum();
+        let total_bid_quantity = self.bids.iter().map(|level| level.quantity).sum();
         MarketData::Book {
             symbol: self.symbol.clone(),
             venue: FeedVenue::Combined,
             state: BookState {
                 at_ms: self.timestamp_ms.unwrap_or(fallback_at_ms),
-                asks,
-                bids,
+                asks: self.asks.clone(),
+                bids: self.bids.clone(),
                 total_ask_quantity,
                 total_bid_quantity,
                 expected: None,
@@ -271,10 +265,6 @@ struct RawOrderEventData {
     #[serde(rename = "accountSeq")]
     account_seq: String,
     order: RawOrderSnapshot,
-}
-
-fn is_kr_stock(symbol: &SymbolCode) -> bool {
-    matches!(Symbol::parse(symbol.as_str()), Ok(Symbol::Stock(_)))
 }
 
 fn parse_trade_message(symbol_text: &str, data: Value) -> Option<TossTradeTick> {

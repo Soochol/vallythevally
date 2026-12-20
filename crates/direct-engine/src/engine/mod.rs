@@ -269,6 +269,15 @@ impl Engine {
         self.reconcile_seats(now_ms, Some(plan), out);
     }
 
+    fn clear_toss_seats(&mut self, prev: KeyId, release: &mut Vec<(SymbolCode, KeyId)>, toss_touched: &mut BTreeSet<KeyId>) {
+        let cleared = self.toss_seats.clear();
+        release.extend(cleared.release_seated.into_iter().map(|symbol| (symbol, prev)));
+        if let Some(entry) = self.keys.get_mut(&prev) {
+            entry.toss_ws.set_targets(entry.toss_account_seq, Vec::new(), Vec::new());
+        }
+        toss_touched.insert(prev);
+    }
+
     pub(super) fn reconcile_seats(&mut self, now_ms: i64, kiwoom_plan: Option<SeatPlan>, out: &mut Vec<Output>) {
         let mut kiwoom_touched = BTreeSet::new();
         let (mut subscribe, mut release, kiwoom_overflow, status) = match kiwoom_plan {
@@ -292,22 +301,12 @@ impl Engine {
         let mut toss_touched = BTreeSet::new();
         let overflow = if self.states.has_active_kiwoom_key() {
             if let Some(prev) = self.toss_seat_owner.take() {
-                let cleared = self.toss_seats.clear();
-                release.extend(cleared.release_seated.into_iter().map(|symbol| (symbol, prev)));
-                if let Some(entry) = self.keys.get_mut(&prev) {
-                    entry.toss_ws.set_targets(entry.toss_account_seq, Vec::new(), Vec::new());
-                }
-                toss_touched.insert(prev);
+                self.clear_toss_seats(prev, &mut release, &mut toss_touched);
             }
             kiwoom_overflow
         } else if let Some(owner) = self.states.first_usable_toss_key() {
             if let Some(prev) = self.toss_seat_owner.filter(|&prev| prev != owner) {
-                let cleared = self.toss_seats.clear();
-                release.extend(cleared.release_seated.into_iter().map(|symbol| (symbol, prev)));
-                if let Some(entry) = self.keys.get_mut(&prev) {
-                    entry.toss_ws.set_targets(entry.toss_account_seq, Vec::new(), Vec::new());
-                }
-                toss_touched.insert(prev);
+                self.clear_toss_seats(prev, &mut release, &mut toss_touched);
             }
             let delta = self.toss_seats.update(&self.last_want_symbols, &self.last_want_held, &self.last_want_books);
             self.toss_seat_owner = Some(owner);
@@ -320,12 +319,7 @@ impl Engine {
             delta.allocation.overflow
         } else {
             if let Some(prev) = self.toss_seat_owner.take() {
-                let cleared = self.toss_seats.clear();
-                release.extend(cleared.release_seated.into_iter().map(|symbol| (symbol, prev)));
-                if let Some(entry) = self.keys.get_mut(&prev) {
-                    entry.toss_ws.set_targets(entry.toss_account_seq, Vec::new(), Vec::new());
-                }
-                toss_touched.insert(prev);
+                self.clear_toss_seats(prev, &mut release, &mut toss_touched);
             }
             kiwoom_overflow
         };

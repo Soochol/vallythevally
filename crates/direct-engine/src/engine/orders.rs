@@ -546,7 +546,11 @@ impl Engine {
                                 entry.windows.rate_limited(TOSS_WINDOW, now_ms);
                             }
                             sent.resends += 1;
-                            self.send_order(now_ms, sent, out);
+                            if let Some(retry_after_ms) = err.retry_after_ms.filter(|&ms| ms > 0) {
+                                self.queued.push((now_ms + retry_after_ms, sent));
+                            } else {
+                                self.send_order(now_ms, sent, out);
+                            }
                         }
                         TossErrorCategory::RateLimited => self.settle(&sent.idempotency, failed(GatewayErrorCode::RateLimited), out),
                         TossErrorCategory::AuthRevoked => {

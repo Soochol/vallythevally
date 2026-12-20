@@ -38,7 +38,7 @@ impl TossSeatDelta {
     }
 }
 
-fn is_kr_stock(symbol: &SymbolCode) -> bool {
+pub fn is_kr_stock(symbol: &SymbolCode) -> bool {
     matches!(Symbol::parse(symbol.as_str()), Ok(Symbol::Stock(_)))
 }
 

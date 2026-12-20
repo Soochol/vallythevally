@@ -226,14 +226,25 @@ impl Engine {
                     Some(KeyPhase::Authed { .. }) => true,
                     Some(KeyPhase::Parked(_) | KeyPhase::Backoff { .. }) => false,
                 };
+                if action && self.keys.get(&id).is_some_and(|entry| entry.key.broker == Broker::Toss) {
+                    self.spoil_open_listings(id, None);
+                }
                 let call_id = self.fresh_id();
+                let mut close_toss_ws = false;
                 let call = {
                     let Some(entry) = self.keys.get_mut(&id) else { return };
                     if action {
-                        if let KeyPhase::Authed { refresh, .. } = &mut entry.phase
+                        if let KeyPhase::Authed { refresh, socket, .. } = &mut entry.phase
                             && let TokenRefresh::Scheduled { expires_ms, .. } = *refresh
                         {
                             *refresh = TokenRefresh::Refreshing { call: call_id, expires_ms };
+                            if entry.key.broker == Broker::Toss {
+                                if !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. }) {
+                                    close_toss_ws = true;
+                                }
+                                *socket = SocketPhase::Disabled;
+                                entry.toss_ws.reset();
+                            }
                         }
                     } else {
                         entry.phase = KeyPhase::Issuing { call: call_id };
@@ -254,6 +265,9 @@ impl Engine {
                         }
                     }
                 };
+                if close_toss_ws {
+                    out.push(Output::WsClose { key: id });
+                }
                 self.pending.insert(call_id, Pending::Token(id));
                 out.push(Output::Http(call));
             }
@@ -263,11 +277,34 @@ impl Engine {
                 }
                 let already_authed = matches!(self.keys.get(&id).map(|entry| &entry.phase), Some(KeyPhase::Authed { .. }));
                 if already_authed {
+                    let mut reopen_toss = None;
+                    let mut close_toss_ws = false;
+                    let mut ask_toss_account = false;
                     if let Some(entry) = self.keys.get_mut(&id)
-                        && let KeyPhase::Authed { token: slot, refresh: refresh_slot, .. } = &mut entry.phase
+                        && let KeyPhase::Authed { token: slot, refresh: refresh_slot, socket, .. } = &mut entry.phase
                     {
-                        *slot = token;
+                        *slot = token.clone();
                         *refresh_slot = refresh;
+                        if entry.key.broker == Broker::Toss {
+                            if entry.toss_account_seq.is_some() {
+                                if !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. }) {
+                                    close_toss_ws = true;
+                                }
+                                entry.toss_ws.reset();
+                                *socket = SocketPhase::Opening;
+                                reopen_toss = Some(token);
+                            } else {
+                                ask_toss_account = true;
+                            }
+                        }
+                    }
+                    if close_toss_ws {
+                        out.push(Output::WsClose { key: id });
+                    }
+                    if let Some(ws_token) = reopen_toss {
+                        out.push(Output::WsOpen { key: id, broker: Broker::Toss, token: Some(ws_token) });
+                    } else if ask_toss_account {
+                        self.ask_account(now_ms, id, out);
                     }
                     return;
                 }
@@ -714,7 +751,15 @@ impl Engine {
         match toss_parse_ws_frame(text) {
             TossWsFrame::Pong | TossWsFrame::Subscriptions { .. } | TossWsFrame::Other => {}
             TossWsFrame::Error { code, message } => match toss_classify_ws_error(&code, &message).category {
-                TossErrorCategory::AuthRevoked => self.block(now_ms, id, BlockReason::TokenLost, out),
+                TossErrorCategory::AuthRevoked => {
+                    let refreshing = matches!(
+                        self.keys.get(&id).map(|entry| &entry.phase),
+                        Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { .. }, .. })
+                    );
+                    if !refreshing {
+                        self.block(now_ms, id, BlockReason::TokenLost, out);
+                    }
+                }
                 TossErrorCategory::RateLimited => {
                     if let Some(entry) = self.keys.get_mut(&id) {
                         entry.toss_ws.on_rate_limited(now_ms);

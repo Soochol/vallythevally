@@ -7,6 +7,7 @@ use contract::gateway::{AccountBalance, AccountFunds, AccountUpdate, AccountUpda
 use contract::ingest::MarketData;
 use contract::secret::SecretText;
 use direct_engine::call::{FailStage, HttpMethod};
+use direct_engine::engine::TOKEN_REFRESH_MARGIN_MS;
 use direct_engine::event::BlockView;
 use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HostCapabilities, HttpCall, HttpResult, Input, KeyView, Output, Policy, PoolView};
 use domain::{KstDate, KstTime, TimeOfDay};
@@ -435,10 +436,16 @@ fn after_ten_minute_ttl_engine_switches_from_idempotent_retry_to_query_reconcili
     let after_ttl = rig.tick_at(t0 + 601_000);
     let open_calls = calls(&after_ttl);
     assert_eq!(open_calls.len(), 1);
-    assert_eq!((open_calls[0].method, open_calls[0].path.as_str()), (HttpMethod::Get, "/api/v1/orders?status=OPEN"));
+    assert_eq!((open_calls[0].method, open_calls[0].path.as_str()), (HttpMethod::Get, "/api/v1/orders?status=OPEN&limit=100"));
+
+    let open_page1 = r#"{"result":{"orders":[],"nextCursor":"open+cur2","hasNext":true}}"#;
+    let ask_open_page2 = rig.reply(open_calls[0].id, ok(open_page1));
+    let open_calls2 = calls(&ask_open_page2);
+    assert_eq!(open_calls2.len(), 1);
+    assert_eq!((open_calls2[0].method, open_calls2[0].path.as_str()), (HttpMethod::Get, "/api/v1/orders?status=OPEN&limit=100&cursor=open%2Bcur2"));
 
     let open_body = r#"{"result":{"orders":[{"orderId":"ord-found-by-query","symbol":"005930","side":"BUY","orderType":"LIMIT","timeInForce":"DAY","status":"PENDING","price":"70000","quantity":"10","orderAmount":null,"currency":"KRW","orderedAt":"2026-03-29T09:30:02.000+09:00","canceledAt":null,"execution":{"filledQuantity":"0","averageFilledPrice":null,"filledAmount":null,"commission":null,"tax":null,"filledAt":null,"settlementDate":null}}],"nextCursor":null,"hasNext":false}}"#;
-    let ask_closed = rig.reply(open_calls[0].id, ok(open_body));
+    let ask_closed = rig.reply(open_calls2[0].id, ok(open_body));
     let closed_calls = calls(&ask_closed);
     assert_eq!(closed_calls.len(), 1);
     assert_eq!((closed_calls[0].method, closed_calls[0].path.as_str()), (HttpMethod::Get, "/api/v1/orders?status=CLOSED&from=2026-03-29&to=2026-03-29&limit=100"));
@@ -723,12 +730,16 @@ fn account_queries_support_balance_holdings_open_orders_paginated_fills_buying_p
     assert_eq!((items[0].symbol.as_str(), items[0].quantity, items[0].credit), ("005930", 100, false));
 
     let q_open = rig.command(Command::QueryAccount { request: 3, target: toss_target(), query: AccountQuery::OpenOrders });
-    assert_eq!(calls(&q_open)[0].path, "/api/v1/orders?status=OPEN");
-    let open_body = r#"{"result":{"orders":[{"orderId":"ord-open-1","symbol":"005930","side":"BUY","orderType":"LIMIT","price":"70000","quantity":"10","currency":"KRW","orderedAt":"2026-03-29T09:30:00.000+09:00","execution":{"filledQuantity":"2"}}],"nextCursor":null,"hasNext":false}}"#;
-    let a_open = rig.reply(calls(&q_open)[0].id, ok(open_body));
+    assert_eq!(calls(&q_open)[0].path, "/api/v1/orders?status=OPEN&limit=100");
+    let open_page1 = r#"{"result":{"orders":[{"orderId":"ord-open-1","symbol":"005930","side":"BUY","orderType":"LIMIT","price":"70000","quantity":"10","currency":"KRW","orderedAt":"2026-03-29T09:30:00.000+09:00","execution":{"filledQuantity":"2"}}],"nextCursor":"open+2","hasNext":true}}"#;
+    let ask_open_page2 = rig.reply(calls(&q_open)[0].id, ok(open_page1));
+    assert_eq!(calls(&ask_open_page2)[0].path, "/api/v1/orders?status=OPEN&limit=100&cursor=open%2B2");
+    let open_page2 = r#"{"result":{"orders":[{"orderId":"ord-open-2","symbol":"000660","side":"SELL","orderType":"LIMIT","price":"180000","quantity":"4","currency":"KRW","orderedAt":"2026-03-29T09:31:00.000+09:00","execution":{"filledQuantity":"1"}}],"nextCursor":null,"hasNext":false}}"#;
+    let a_open = rig.reply(calls(&ask_open_page2)[0].id, ok(open_page2));
     let GatewayOutcome::Ok { reply: GatewayReply::OpenOrders { items: open_items } } = &query_result(&a_open, 3)[0] else { panic!("expected OpenOrders") };
-    assert_eq!(open_items.len(), 1);
+    assert_eq!(open_items.len(), 2);
     assert_eq!((open_items[0].order_no.as_str(), open_items[0].remaining_quantity), ("ord-open-1", 8));
+    assert_eq!((open_items[1].order_no.as_str(), open_items[1].remaining_quantity), ("ord-open-2", 3));
 
     let q_fills = rig.command(Command::QueryAccount { request: 4, target: toss_target(), query: AccountQuery::Fills });
     assert_eq!(calls(&q_fills)[0].path, "/api/v1/orders?status=CLOSED&from=2026-03-29&to=2026-03-29&limit=100");
@@ -749,9 +760,8 @@ fn account_queries_support_balance_holdings_open_orders_paginated_fills_buying_p
 
     let q_funds = rig.command(Command::QueryAccount { request: 6, target: toss_target(), query: AccountQuery::Funds });
     assert_eq!(calls(&q_funds)[0].path, "/api/v1/buying-power?currency=KRW");
-    let step2 = rig.reply(calls(&q_funds)[0].id, ok(r#"{"result":{"currency":"KRW","cashBuyingPower":"3000000"}}"#));
-    assert_eq!(calls(&step2)[0].path, "/api/v1/holdings");
-    let a_funds = rig.reply(calls(&step2)[0].id, ok(holdings_body));
+    let a_funds = rig.reply(calls(&q_funds)[0].id, ok(r#"{"result":{"currency":"KRW","cashBuyingPower":"3000000"}}"#));
+    assert!(calls(&a_funds).is_empty());
     assert_eq!(
         query_result(&a_funds, 6),
         vec![GatewayOutcome::Ok { reply: GatewayReply::Funds { funds: AccountFunds { deposit_won: 3_000_000, next_day_deposit_won: 3_000_000, settled_deposit_won: 3_000_000, withdrawable_won: None, loan_won: None, collateral_rate_centi: None } } }]
@@ -764,4 +774,80 @@ fn account_queries_support_balance_holdings_open_orders_paginated_fills_buying_p
     let q_events = rig.command(Command::QueryAccount { request: 8, target: toss_target(), query: AccountQuery::OrderEvents { day: "20260329".to_owned() } });
     assert!(calls(&q_events).is_empty());
     assert_eq!(query_result(&q_events, 8), vec![refused(GatewayErrorCode::Unsupported)]);
+}
+
+#[test]
+fn scheduled_toss_token_refresh_closes_old_ws_ignores_stale_revoked_and_reopens_with_new_token() {
+    let mut rig = Rig::live_at(0);
+    rig.now = 1_000;
+    let wanted = rig.command(Command::WantSymbols {
+        symbols: vec![samsung(), sym("000660")],
+        held: Vec::new(),
+        book_symbols: vec![samsung()],
+    });
+    assert_eq!(ws_sends(&wanted).len(), 1);
+
+    let refresh_at = 86_400_000 - TOKEN_REFRESH_MARGIN_MS;
+    let refreshed = rig.tick_at(refresh_at);
+    let close_pos = refreshed.iter().position(|output| matches!(output, Output::WsClose { key } if *key == key_id(1))).expect("expected WsClose before token refresh");
+    let http_pos = refreshed.iter().position(|output| matches!(output, Output::Http(call) if call.path == "/oauth2/token")).expect("expected POST /oauth2/token");
+    assert!(close_pos < http_pos);
+    assert!(!events(&refreshed).iter().any(|ev| matches!(ev, EngineEvent::Session { state: BrokerSessionState::AuthBlocked, .. } | EngineEvent::Key { view: KeyView::Blocked { .. }, .. })));
+
+    let token_call_id = calls(&refreshed)[0].id;
+    let stale_revoked = rig.send(Input::WsFrame {
+        key: key_id(1),
+        text: r#"{"type":"error","error":{"code":"auth-revoked","message":"token is no longer valid"}}"#.to_owned(),
+    });
+    assert!(stale_revoked.is_empty());
+
+    let old_closed = rig.send(Input::WsClosed { key: key_id(1) });
+    assert!(old_closed.is_empty());
+
+    let new_token_body = r#"{"access_token":"TOSS-TOKEN-0002","token_type":"Bearer","expires_in":86400}"#;
+    let after_refresh = rig.reply(token_call_id, ok(new_token_body));
+    assert!(after_refresh.contains(&Output::WsOpen {
+        key: key_id(1),
+        broker: Broker::Toss,
+        token: Some(SecretText::new("TOSS-TOKEN-0002".to_owned())),
+    }));
+    assert!(!events(&after_refresh).iter().any(|ev| matches!(ev, EngineEvent::Key { view: KeyView::Blocked { .. }, .. })));
+
+    let reopened = rig.send(Input::WsOpened { key: key_id(1) });
+    assert!(events(&reopened).contains(&&EngineEvent::Session { key: key_id(1), state: BrokerSessionState::Connected }));
+    let sends = ws_sends(&reopened);
+    assert_eq!(sends.len(), 1);
+    let declared: Value = serde_json::from_str(sends[0].1).unwrap();
+    assert_eq!(declared, json!([
+        {"type": "personal:order", "codes": ["3"]},
+        {"type": "trade:kr", "codes": ["005930", "000660"]},
+        {"type": "orderbook:kr", "codes": ["005930"]}
+    ]));
+}
+
+#[test]
+fn toss_order_rate_limit_honors_retry_after_ms_before_resending() {
+    let t0 = base_day_ms();
+    let mut rig = Rig::live_at(t0);
+    let key = idem("rl-retry");
+    let sent = rig.command(Command::PlaceOrder { key: key.clone(), command: place_limit_buy(70_000, 1), confirm_high_value: false });
+    let first_id = calls(&sent)[0].id;
+
+    let limited = rig.reply(
+        first_id,
+        answer(429, r#"{"error":{"requestId":"r-429","code":"rate-limit-exceeded","message":"slow down","data":{"retryAfterSeconds":3}}}"#),
+    );
+    assert!(calls(&limited).is_empty());
+    assert!(results(&limited, &key).is_empty());
+
+    let too_early = rig.tick_at(t0 + 2_999);
+    assert!(calls(&too_early).is_empty());
+
+    let resent = rig.tick_at(t0 + 3_000);
+    let resend_calls = calls(&resent);
+    assert_eq!(resend_calls.len(), 1);
+    assert_eq!((resend_calls[0].method, resend_calls[0].path.as_str()), (HttpMethod::Post, "/api/v1/orders"));
+
+    let acked = rig.reply(resend_calls[0].id, ok(r#"{"result":{"orderId":"ord-after-429"}}"#));
+    assert_eq!(results(&acked, &key), vec![accepted("ord-after-429")]);
 }

@@ -3,6 +3,7 @@ use std::fmt;
 use serde::Deserialize;
 
 use crate::error::{TossError, TossErrorCategory, classify_http_error};
+use crate::wire::percent_encode;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct TossToken {
@@ -24,21 +25,6 @@ impl fmt::Debug for TossToken {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TossToken").field("access_token", &"[가림]").field("expires_at_ms", &self.expires_at_ms).finish()
     }
-}
-
-fn percent_encode(input: &str) -> String {
-    const HEX: &[u8; 16] = b"0123456789ABCDEF";
-    let mut out = String::with_capacity(input.len());
-    for byte in input.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push('%');
-            out.push(HEX[(byte >> 4) as usize] as char);
-            out.push(HEX[(byte & 0x0f) as usize] as char);
-        }
-    }
-    out
 }
 
 pub fn token_request_body(client_id: &str, client_secret: &str) -> String {
