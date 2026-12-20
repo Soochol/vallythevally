@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, windowHeader } from "./harness";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
-import { BASE, CODE, DIRECT_ACCOUNT_REF, HELD, cellAt, center, chipAt, commandOf, dragChip, emitAccountUpdate, feedSubscriptions, holdOrderIntent, holdOrderWrite, intentIds, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, accountData, snapshot, status, test, tradingApi, venueScene, win, writesTo } from "./order-window";
+import { BASE, CODE, DIRECT_ACCOUNT_REF, HELD, cellAt, center, chipAt, commandOf, confirmOrdersOn, dragChip, emitAccountUpdate, feedSubscriptions, holdOrderIntent, holdOrderWrite, intentIds, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, accountData, snapshot, status, test, tradingApi, venueScene, win, writesTo } from "./order-window";
 
 test("더블클릭이 그 가격에 지정가 신규를 내고 실시간 호가를 따른다", async ({ page, scenario }) => {
   ordersOn(scenario);
@@ -315,29 +315,34 @@ test("일괄 취소에서 답을 못 받으면 경고를 보이고 다시 누르
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(3);
 });
 
-test("1억원 이상 주문은 확인 상자를 눌러야 보내진다", async ({ page, scenario }) => {
+test("주문 전 확인이 꺼져 있으면 1억원 이상 주문도 확인 없이 보내진다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  const quantity = page.getByLabel("수량", { exact: true });
-
-  await quantity.fill("1428");
+  await page.getByLabel("수량", { exact: true }).fill("1429");
   await cellAt(page, "buy", 70_000).dblclick();
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   await expect(page.getByTestId("order-confirm")).toHaveCount(0);
+  expect(writesTo(api, "place")[0]!.body).toMatchObject({ quantity: 1429, price: 70_000 });
+});
 
-  await quantity.fill("1429");
+test("주문 전 확인을 켜면 1억원 이상 주문은 확인 상자를 눌러야 보내진다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  confirmOrdersOn(scenario);
+  const api = tradingApi(scenario);
+  await openOrderWindow(page, scenario);
+  await page.getByLabel("수량", { exact: true }).fill("1429");
   await cellAt(page, "buy", 70_000).dblclick();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("고액 주문 확인");
   const send = dialog.getByRole("button", { name: "주문 보내기" });
   await expect(send).toBeDisabled();
-  expect(writesTo(api, "place")).toHaveLength(1);
+  expect(writesTo(api, "place")).toHaveLength(0);
   await dialog.getByRole("checkbox").check();
   await expect(send).toBeEnabled();
   await send.click();
-  await pollSaved(() => writesTo(api, "place")).toHaveLength(2);
-  expect(writesTo(api, "place")[1]!.body).toMatchObject({ quantity: 1429, price: 70_000 });
+  await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
+  expect(writesTo(api, "place")[0]!.body).toMatchObject({ quantity: 1429, price: 70_000 });
 });
 
 test("서버가 거절한 사유를 상태 줄에 그대로 보인다", async ({ page, scenario }) => {

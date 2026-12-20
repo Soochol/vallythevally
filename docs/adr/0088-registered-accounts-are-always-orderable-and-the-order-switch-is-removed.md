@@ -1,6 +1,6 @@
 # 등록해 연결한 계좌는 늘 주문할 수 있고 주문 스위치를 없앤다
 
-> **후속 결정:** 로컬 서버(`crates/server`)의 주문 사용 스위치(`kiwoom-orders.json`)와 `trading/` 모듈도 제거되었다. 주문은 사용자 PC 직결 엔진([ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md))으로만 실행한다.
+> **후속 결정:** 로컬 서버(`crates/server`)의 주문 사용 스위치(`kiwoom-orders.json`)와 `trading/` 모듈도 제거되었다. 주문은 사용자 PC 직결 엔진([ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md))으로만 실행한다. 1억 원 이상 주문 확인은 주문 전 확인을 켰을 때만 묻는다([ADR 0117](0117-the-high-value-order-check-shows-only-when-order-confirmation-is-on.md)).
 
 직결 주문에는 브라우저마다 하나인 주문 스위치가 있었다. 기본은 꺼짐이고, 켤 때 계좌번호 끝 2자리를 확인했다. 워커와 엔진이 두 겹으로 막았고 서버는 켬·끔을 감사에 남기기만 했다. "주문 켜기"는 없다. 증권사 키를 등록해 연결한 것이 곧 그 계좌로 주문하겠다는 뜻이다.
 

@@ -7,7 +7,7 @@ import { tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { type Scenario, expect, pollSaved } from "./harness";
 import { expectLadderCurrentStyle, ladderCurrentTokens } from "./ladder-current-probes";
-import { BASE, CODE, cellAt, chipAt, openOrder, openOrderWindow, ordersOn, otherAccount, snapshot, test, tradingApi, win } from "./order-window";
+import { BASE, CODE, cellAt, chipAt, confirmOrdersOn, openOrder, openOrderWindow, ordersOn, otherAccount, snapshot, test, tradingApi, win } from "./order-window";
 import { tokenColor, rectsOf } from "./window-probes";
 
 const HOLDING: TradingHolding = { code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 100, averagePrice: 70_040, currentPrice: BASE, evaluationProfit: -4_800, profitRateCenti: -57 };
@@ -152,6 +152,7 @@ test("이 가격의 주문·한쪽 주문 전체·모두 취소 메뉴는 틀 �
 });
 
 test("고액 주문 확인은 틀 모양이고 확인 상자는 그대로 있다", async ({ page, scenario }) => {
+  confirmOrdersOn(scenario);
   await openScene(page, scenario);
   await page.getByLabel("수량", { exact: true }).fill("1429");
   await cellAt(page, "buy", 70_000).dblclick();
@@ -384,6 +385,7 @@ test("주문 계좌·이 가격의 주문·한쪽 주문 전체·모두 취소 �
 });
 
 test("고액 주문 확인은 바탕 상자 없이 줄이 나뉘고 방향은 글자색이며 수량은 주로 끝난다", async ({ page, scenario }) => {
+  confirmOrdersOn(scenario);
   await openScene(page, scenario);
   await page.getByLabel("수량", { exact: true }).fill("1429");
   await cellAt(page, "buy", 70_000).dblclick();

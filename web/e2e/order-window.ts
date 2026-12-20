@@ -18,7 +18,7 @@ import type { TradePrint } from "../src/api/generated/contract/TradePrint";
 import type { ViRow } from "../src/api/generated/contract/ViRow";
 import { VI_STREAM_SYMBOL } from "../src/feed/frame";
 import type { StreamRef } from "../src/feed/protocol";
-import type { LadderSpacing } from "../src/layout/windows/orderSettings";
+import { DEFAULT_ORDER_SETTINGS, type LadderSpacing } from "../src/layout/windows/orderSettings";
 import { densityStep } from "../src/persist/density";
 import { type HeldAuditCall, type KeyOwnerDesk, type OrderAuditDesk, seedVaultKeys as seedVaultStorage, sendTo, showDirectMeta, test as directAppTest, type VaultSeedKey } from "./fixtures/direct-app";
 import type { FakeFeedHub } from "./fixtures/feed-hub";
@@ -748,6 +748,10 @@ export function emitAccountUpdate(scenario: Scenario, orderNo = "0000001"): void
       }],
     }),
   );
+}
+
+export function confirmOrdersOn(scenario: Scenario): void {
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), orderSettings: { ...DEFAULT_ORDER_SETTINGS, confirmOrders: true } });
 }
 
 export function ordersOn(scenario: Scenario, others: OrdersAccount[] = [], marketTail = "01", firstAlias?: string): void {
