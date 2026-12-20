@@ -1,23 +1,13 @@
-import type { Locator, Page } from "@playwright/test";
 import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
-import { cell, expect, pollSaved, test, windowHeader } from "./harness";
+import { cell, expect, pollSaved, test } from "./harness";
 import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const NO_KEY: KiwoomLinkStatus = { ...CONNECTED_KIWOOM, keySource: "none", appKeyTail: null, state: "noKey", message: "키움 키가 없습니다", realtimeRegistered: null, symbolCount: null };
 
-async function keepsFocus(page: Page, target: Locator) {
-  await target.focus();
-  await expect(target).toBeFocused();
-  for (const key of ["Tab", "Shift+Tab"]) {
-    await page.keyboard.press(key);
-    await expect(target).toBeFocused();
-  }
-}
-
-test("드로잉 스타일 막대와 알림에서도 Tab은 초점을 옮기지 않는다", async ({ page, scenario }) => {
+test("드로잉 스타일 막대에서도 Tab은 초점을 옮기지 않는다", async ({ page, scenario }) => {
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const bounds = await cell(page).boundingBox();
@@ -36,13 +26,7 @@ test("드로잉 스타일 막대와 알림에서도 Tab은 초점을 옮기지 �
   for (const key of ["Tab", "Shift+Tab"]) {
     await page.keyboard.press(key);
     await expect(widthButton).toBeFocused();
-  }
-
-  await windowHeader(page, "관심종목").getByRole("button", { name: "관심종목 닫기", exact: true }).click();
-  const undoButton = page.getByRole("status").filter({ hasText: "관심종목 창을 닫았습니다" }).getByRole("button", { name: "되돌리기", exact: true });
-  await expect(undoButton).toBeVisible();
-  await keepsFocus(page, undoButton);
-});
+  }});
 
 test("시스템 설정 안에서는 Tab이 초점을 옮긴다", async ({ page }) => {
   await page.goto("/?symbol=005930");

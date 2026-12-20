@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
@@ -138,7 +139,7 @@ test("일봉에서 우클릭하면 이 날로 과거 보기와 같은 누른 봉
   expect(jumpCalls(scenario).map((q) => ({ symbol: q.get("symbol"), period: q.get("period"), date: q.get("date"), before: q.get("before") }))).toEqual([{ symbol: SYMBOL, period: "5m", date, before: null }]);
   await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(expected);
   expect((await viewOf(page, 2)).shown).toBe(SHOW);
-  await expect(page.locator(".ui-toast")).toContainText(`5분 차트를 ${date} 기준으로 옮겼습니다`);
+  await expect(toasts(page)).toContainText(`5분 차트를 ${date} 기준으로 옮겼습니다`);
   const afterDate = Date.parse(`${date}T00:00:00+09:00`) / 1000 + 86400;
   expect(expected).toBeLessThan(afterDate);
 
@@ -248,7 +249,7 @@ test("Alt+G는 처음 화면에서 마지막 봉, 곧 오늘이라 모드 없이
   await cell(page, 1).focus();
   await page.keyboard.press("Alt+KeyG");
   await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(Number(await target.getAttribute("data-last-bar-t")));
-  await expect(page.locator(".ui-toast")).toContainText("5분 차트를 2026-11-09 기준으로 옮겼습니다");
+  await expect(toasts(page)).toContainText("5분 차트를 2026-11-09 기준으로 옮겼습니다");
   await expect(badge(page, 2)).toBeHidden();
   expect(jumpCalls(scenario)).toEqual([]);
   expect((await viewOf(page, 2)).shown).toBe(SHOW);
@@ -264,7 +265,7 @@ test("분봉 차트가 이미 가진 날짜(어제 등)로 가면 /api/bars/jump
   await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(expected);
   expect(jumpCalls(scenario)).toEqual([]);
   await expect(badge(page, 2)).toBeHidden();
-  await expect(page.locator(".ui-toast")).toContainText(`5분 차트를 ${date} 기준으로 옮겼습니다`);
+  await expect(toasts(page)).toContainText(`5분 차트를 ${date} 기준으로 옮겼습니다`);
 
   const view = await viewOf(page, 2);
   expect(view.shown).toBe(SHOW);
@@ -306,7 +307,7 @@ test("같은 종목의 더 짧은 주기 차트가 없으면 알림만 보이고
   await scrollTo(page, 1, 8);
   await cell(page, 1).focus();
   await page.keyboard.press("Alt+KeyG");
-  await expect(page.locator(".ui-toast")).toContainText(NO_TARGET);
+  await expect(toasts(page)).toContainText(NO_TARGET);
   expect(scenario.requests.length).toBe(requests);
   const menu = await openJumpMenu(page, scenario, 8);
   await expect(menu.getByRole("menuitem", { name: /차트에서 보기/ })).toHaveCount(0);
@@ -332,7 +333,7 @@ test("빈 첫 페이지면 모드에 들지 않고 키움이 주지 않는다는
   const last = Number(await chartOf(cell(page, 2)).getAttribute("data-last-bar-t"));
   await scrollTo(page, 1, 8);
   await (await openJumpMenu(page, scenario, 8)).getByRole("menuitem", { name: /^분봉차트에서 보기 · / }).click();
-  await expect(page.locator(".ui-toast")).toContainText(`${date} 분봉을 받을 수 없습니다`);
+  await expect(toasts(page)).toContainText(`${date} 분봉을 받을 수 없습니다`);
   await expect(badge(page, 2)).toBeHidden();
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", String(last));
   await expect.poll(() => scenario.live.subscriptions().some((s) => s.symbol === SYMBOL && s.period === "5m")).toBe(true);
@@ -404,7 +405,7 @@ test("주봉에서 가면 일봉 차트가 그 주 끝까지 과거 봉을 이�
   await scrollTo(page, 1, back);
   await cell(page, 1).focus();
   await page.keyboard.press("Alt+KeyG");
-  await expect(page.locator(".ui-toast")).toContainText("일 차트를");
+  await expect(toasts(page)).toContainText("일 차트를");
   await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(expected);
   expect((await viewOf(page, 2)).count).toBeGreaterThan(held);
   expect((await viewOf(page, 2)).shown).toBe(SHOW);
@@ -798,7 +799,7 @@ test("과거 보기 중 다른 날짜 점프가 실패해도 뒤이어 분봉 �
   await scrollTo(page, 1, 9);
   await cell(page, 1).focus();
   await page.keyboard.press("Alt+KeyG");
-  await expect(page.locator(".ui-toast", { hasText: "받지 못했습니다" })).toBeVisible();
+  await expect(toasts(page).filter({ hasText: "받지 못했습니다" })).toBeVisible();
   await expect(badge(page, 2)).toContainText(firstDate);
 
   await cell(page, 2).focus();
@@ -873,8 +874,8 @@ test("첫 페이지 밖 과거 시각 진입, 같은 기준일 더 이른 시각
   const jumpCallsBeforeEarlier = jumpCalls(scenario).filter((q) => q.get("period") === "1m").length;
   await cell(page, 2).focus();
   await page.keyboard.press("Alt+KeyG");
-  await expect(page.locator(".ui-toast").filter({ hasText: new RegExp(`^1분 차트를 ${date} 기준으로 옮겼습니다$`) })).toBeVisible();
-  await expect(page.locator(".ui-toast", { hasText: "키움이 주지 않습니다" })).toHaveCount(0);
+  await expect(toasts(page).filter({ hasText: new RegExp(`^1분 차트를 ${date} 기준으로 옮겼습니다$`) })).toBeVisible();
+  await expect(toasts(page).filter({ hasText: "키움이 주지 않습니다" })).toHaveCount(0);
   await expect.poll(async () => (await viewOf(page, 3)).edgeT).toBeLessThan(morningInterval.end);
   expect((await viewOf(page, 3)).edgeT!).toBeGreaterThanOrEqual(morningInterval.start);
   const earlierCalls = jumpCalls(scenario).filter((q) => q.get("period") === "1m").slice(jumpCallsBeforeEarlier);
@@ -890,8 +891,8 @@ test("첫 페이지 밖 과거 시각 진입, 같은 기준일 더 이른 시각
   await expect(badge(page, 3)).toContainText(date);
   await expect.poll(async () => (await viewOf(page, 3)).edgeT).toBeLessThan(morningInterval.end);
   expect((await viewOf(page, 3)).edgeT!).toBeGreaterThanOrEqual(morningInterval.start);
-  await expect(page.locator(".ui-toast").filter({ hasText: new RegExp(`^1분 차트를 ${date} 기준으로 옮겼습니다$`) })).toBeVisible();
-  await expect(page.locator(".ui-toast", { hasText: "키움이 주지 않습니다" })).toHaveCount(0);
+  await expect(toasts(page).filter({ hasText: new RegExp(`^1분 차트를 ${date} 기준으로 옮겼습니다$`) })).toBeVisible();
+  await expect(toasts(page).filter({ hasText: "키움이 주지 않습니다" })).toHaveCount(0);
 
   await badge(page, 2).locator("[data-jump-live]").click();
   await expect(badge(page, 2)).toBeHidden();
@@ -949,7 +950,7 @@ test("과거 보기 필의 전·다음 거래일 버튼은 모드를 유지한 �
 
   await badge(page, 1).locator("[data-jump-next]").click();
   await expect(badge(page, 1)).toBeHidden();
-  await expect(page.locator(".ui-toast")).toContainText("오늘이라 실시간으로 돌아왔습니다");
+  await expect(toasts(page)).toContainText("오늘이라 실시간으로 돌아왔습니다");
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(latest5m));
   await expect.poll(() => scenario.live.subscriptions().some((s) => s.symbol === SYMBOL && s.period === "5m")).toBe(true);
 });
@@ -1091,7 +1092,7 @@ test("단축키 Alt+←/→, Alt+Shift+G, Alt+End로 과거 보기 진입·전�
 
   await page.keyboard.press("Alt+ArrowRight");
   await expect(badge(page, 1)).toBeHidden();
-  await expect(page.locator(".ui-toast")).toContainText("오늘이라 실시간으로 돌아왔습니다");
+  await expect(toasts(page)).toContainText("오늘이라 실시간으로 돌아왔습니다");
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", latest5m);
 
   await page.keyboard.press("Alt+ArrowLeft");
@@ -1241,7 +1242,7 @@ test("주봉 차트에서 Alt+←와 Alt+→로 봉 단위로 이동하고 최�
 
   await page.keyboard.press("Alt+ArrowRight");
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(latestWeekT);
-  await expect(page.locator(".ui-toast")).toContainText("오늘이라 실시간으로 돌아왔습니다");
+  await expect(toasts(page)).toContainText("오늘이라 실시간으로 돌아왔습니다");
   expect(jumpCalls(scenario)).toEqual([]);
 });
 
@@ -1406,7 +1407,7 @@ test("분기봉 기본 전체 보기 차트에서 Alt+←와 Alt+→로 앞뒤 �
 
   await page.keyboard.press("Alt+ArrowRight");
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(latestQuarterT);
-  await expect(page.locator(".ui-toast")).toContainText("오늘이라 실시간으로 돌아왔습니다");
+  await expect(toasts(page)).toContainText("오늘이라 실시간으로 돌아왔습니다");
   expect(jumpCalls(scenario)).toEqual([]);
 });
 

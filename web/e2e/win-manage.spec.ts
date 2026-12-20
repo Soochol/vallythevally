@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import type { Locator, Page } from "@playwright/test";
 import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import type { Layout } from "../src/api/generated/Layout";
@@ -91,7 +92,7 @@ test("스크리너 창을 닫으면 사라지고 알림의 되돌리기를 누�
   await pollSaved(() => saved(scenario).windows.some((w) => w.kind === "screener")).toBe(false);
   expectServerRules(saved(scenario));
 
-  await toast(page).getByRole("button", { name: "되돌리기" }).click();
+  await undoLatestToast(page);
   await expect(windowHeader(page, "스크리너")).toBeVisible();
   await pollSaved(() => saved(scenario).windows.some((w) => w.kind === "screener")).toBe(true);
 });
@@ -186,7 +187,7 @@ test("저장 전에 닫은 차트 창을 되돌리면 그 창의 드로잉 편�
   await lockDrawing(page, 2);
   await pollSaved(() => puts).toBe(1);
   await closeButton(page, "차트 2").click();
-  await toast(page).getByRole("button", { name: "되돌리기" }).click();
+  await undoLatestToast(page);
   await expect(cell(page, 2)).toBeVisible();
   await pollRetried(page, () => scenario.documents.drawings("005930")[0], { timeout: 15_000 }).toMatchObject({ locked: true, scope: { kind: "cell", windowId: "cell-1" } });
   expect(saved(scenario).windows.filter((w) => w.kind === "chart").map((w) => w.id)).toEqual(["cell-0", "cell-1"]);
@@ -366,7 +367,7 @@ test("닫기 저장의 응답이 오기 전에 되돌리고 그 창에 그려도
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await closeButton(page, "차트 2").click();
   await pollSaved(() => saved(scenario).windows.filter((w) => w.kind === "chart").length).toBe(1);
-  await toast(page).getByRole("button", { name: "되돌리기" }).click();
+  await undoLatestToast(page);
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await drawLine(page, 2);
   await expect.poll(() => stagedDrawings(page)).toBeGreaterThan(0);
@@ -463,7 +464,7 @@ test("서버가 반영하고 연결이 끊긴 닫기 저장 뒤 되돌려 그린
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await closeButton(page, "차트 2").click();
   await pollSaved(() => saved(scenario).windows.filter((w) => w.kind === "chart").length).toBe(1);
-  await toast(page).getByRole("button", { name: "되돌리기" }).click();
+  await undoLatestToast(page);
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await pollSaved(() => layoutPuts).toBe(2);
   await drawLine(page, 2);
@@ -512,7 +513,7 @@ test("드로잉이 서버에 머무는 사이 그 창을 닫았다 되돌려도 
   await pollSaved(() => drawingPuts).toBe(1);
   await closeButton(page, "차트 2").click();
   await pollSaved(() => drawingJudged).toBe(true);
-  await toast(page).getByRole("button", { name: "되돌리기" }).click();
+  await undoLatestToast(page);
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   releaseClose();
   await pollSaved(() => undoAnswered).toBe(true);

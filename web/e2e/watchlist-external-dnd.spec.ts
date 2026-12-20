@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Ranking } from "../src/api/generated/Ranking";
@@ -23,7 +24,7 @@ const LOWER_HALF = { targetPosition: { x: 40, y: 36 } };
 const watchMembership = (page: Page, groupName: string, code: string) =>
   watchPanel(page).getByRole("list", { name: groupName, exact: true }).locator(`li[data-code="${code}"]`);
 const rankingRow = (page: Page, code: string) => page.locator(`[data-testid=ranking-row][data-code="${code}"]`);
-const toast = (page: Page) => page.locator(".ui-toast").last();
+const toast = (page: Page) => toasts(page).last();
 const savedList = (scenario: Scenario) => scenario.documents.watchlists().lists[0]!;
 const savedGroups = (scenario: Scenario) => savedList(scenario).groups.map((g) => [g.name, g.symbols]);
 

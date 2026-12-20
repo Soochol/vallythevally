@@ -109,19 +109,15 @@ for (const source of ["선택 막대", "개체 메뉴", "차트 메뉴"] as cons
     }
     await expect.poll(() => visibleDrawings(page)).toBe(0);
     await pollSaved(async () => (await savedDrawings(scenario)).length).toBe(0);
-    const undo = page.getByRole("status").filter({ hasText: /드로잉.*지웠습니다/ }).getByRole("button", { name: "되돌리기", exact: true });
-    await expect(undo).toBeEnabled();
     await cell(page).focus(); await page.keyboard.press("Control+z");
     await expect.poll(() => visibleDrawings(page)).toBe(1);
     await pollSaved(async () => (await savedDrawings(scenario)).map((d) => ({ id: d.id, points: d.points }))).toEqual([{ id: original.id, points: original.points }]);
-    await expect(undo).toBeDisabled(); await undo.dispatchEvent("click");
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect.poll(() => visibleDrawings(page)).toBe(1);
     await pollSaved(async () => (await savedDrawings(scenario)).map((d) => ({ id: d.id, points: d.points }))).toEqual([{ id: original.id, points: original.points }]);
     await cell(page).focus(); await page.keyboard.press("Control+Shift+z");
     await expect.poll(() => visibleDrawings(page)).toBe(0);
     await pollSaved(async () => (await savedDrawings(scenario)).length).toBe(0);
-    await expect(undo).toBeDisabled(); await undo.dispatchEvent("click");
     await expect.poll(() => visibleDrawings(page)).toBe(0);
     await pollSaved(async () => (await savedDrawings(scenario)).length).toBe(0);
   });

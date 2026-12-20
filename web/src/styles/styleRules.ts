@@ -685,7 +685,6 @@ export function findTextTierViolations(files: readonly SourceFile[]): RuleViolat
 
 export const POPOVER_FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   "/src/features/overlay/Tooltip.tsx": "풍선 도움말",
-  "/src/features/toast/Toast.tsx": "토스트",
   "/src/ui/DialogParts.tsx": "대화 상자 바탕",
   "/src/features/phone/PeriodChips.tsx": "휴대폰",
   "/src/features/landing/LoginPopover.tsx": "소개 페이지",
@@ -735,7 +734,7 @@ function popoverOpeningTags(text: string): string[] {
   return tags;
 }
 const OVERLAY_HOST_CLASSES: ReadonlySet<string> = new Set(["ui-popover", "ui-dialog"]);
-const OVERLAY_SKIP_CLASSES: ReadonlySet<string> = new Set(["ui-dialog-backdrop", "ui-toast-stack", "ui-tooltip", "ip-sheet-host"]);
+const OVERLAY_SKIP_CLASSES: ReadonlySet<string> = new Set(["ui-dialog-backdrop", "ui-tooltip", "ip-sheet-host"]);
 const FORBIDDEN_OVERLAY_BG = /\bvar\(\s*--(?:raised|surface)(?=\s*[,)])/;
 const MENU_HEADING_TOKEN = /(?:\.ui-menu-heading|\.pop-group-label)(?![\w-])|\[data-menu-group-label\]/;
 const COLOR_TEXT3_VALUE = /^var\(--text-3\)$/;

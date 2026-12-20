@@ -15,6 +15,5 @@ export function undoUntilLayoutChanges(restore: () => void): ToastUndo {
       used = true;
       restore();
     },
-    subscribe: (listener) => useLayoutStore.subscribe(listener),
   };
 }

@@ -78,10 +78,7 @@ test("다른 그룹 편집과 서버 재적재 뒤 오래된 빼기 되돌리기
   const s = useWatchlistStore.getState();
   s.addAll(FIRST_WATCHLIST_ID, ["000660", "005930"]);
   const undo = s.removeFromListWithUndo(FIRST_WATCHLIST_ID, "005930")!;
-  const notified = { count: 0 };
-  const unsubscribe = undo.subscribe(() => notified.count++);
   s.createGroupWithSymbols(FIRST_WATCHLIST_ID, "next", "", []);
-  expect(notified.count).toBeGreaterThan(0);
   expect(undo.available()).toBe(false);
   commit(undo);
   expect(useWatchlistStore.getState().lists[0]!.symbols).toEqual(["000660"]);
@@ -90,7 +87,6 @@ test("다른 그룹 편집과 서버 재적재 뒤 오래된 빼기 되돌리기
   commit(next);
   expect(next.available()).toBe(false);
   expect(useWatchlistStore.getState().lists[0]!.symbols).toEqual(["035420"]);
-  unsubscribe();
 });
 
 test.each([

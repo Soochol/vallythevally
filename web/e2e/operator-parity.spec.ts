@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import { readFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import { SUPPORTED_KIND_SPECS, type SupportedDocumentKind } from "../src/features/setup-bundle/types";
@@ -128,7 +129,7 @@ test("히트맵: 테마에 종목 추가·저장 뒤 서버 공용 카탈로그 
   await publishDialog.getByRole("button", { name: "v6로 게시" }).click();
 
   await expect(publishDialog).toHaveCount(0);
-  await expect(page.locator(".ui-toast").last()).toContainText("추천 테마를 v6로 게시했습니다");
+  await expect(toasts(page).last()).toContainText("추천 테마를 v6로 게시했습니다");
   expect(env.getCatalog().version).toBe(6);
   expect(env.getCatalog().themes.find((theme) => theme.name === "반도체")?.symbols).toContain("000660");
   await assertNoForbiddenCopy(page);

@@ -169,7 +169,7 @@ export function PhoneStockChart({
       onStatus: (next) => onStatusRef.current(next),
       socket: gated.socket,
       onJumpBadge: (next) => useJumpBadgeStore.getState().setJumpBadge(PHONE_STOCK_CELL_ID, next),
-      onNotice: (message, action) => useSelectionStore.getState().showToast(message, action ? { action } : undefined),
+      onNotice: (message) => useSelectionStore.getState().showToast(message),
       onIndicatorCommand: (id, command) => {
         const store = usePhoneStockStore.getState();
         if (command === "toggle") store.toggleIndicatorVisible(id);

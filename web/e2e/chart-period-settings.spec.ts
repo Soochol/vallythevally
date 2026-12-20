@@ -1,3 +1,4 @@
+import { toasts, undoLatestToast } from "./fixtures/toasts";
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import {
@@ -273,7 +274,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   await openThreeLinkedCharts(page, scenario);
   const applyAllBtn = await prepareMinuteLineWithMovingAverage(page);
 
-  const toast = page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 적용했습니다" });
+  const toast = toasts(page).filter({ hasText: "분봉 차트 3개에 적용했습니다" });
   await expect(toast).toBeVisible();
   await expect(ma9Button(page, 2)).toHaveCount(1);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
@@ -292,7 +293,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
     templateStyle: "line",
   });
 
-  await toast.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await expect(ma9Button(page, 2)).toHaveCount(0);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
   await pollSaved(() => ({
@@ -308,7 +309,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   });
 
   await applyAllBtn.click();
-  await expect(page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 적용했습니다" })).toBeVisible();
+  await expect(toasts(page).filter({ hasText: "분봉 차트 3개에 적용했습니다" })).toBeVisible();
   await pollSaved(() => savedTemplates(scenario).minute?.style).toBe("line");
 });
 
@@ -316,7 +317,7 @@ test("같은 주기에 모두 적용한 값은 새로고침 뒤에도 남고 새
   await openThreeLinkedCharts(page, scenario);
   const applyAllBtn = await prepareMinuteLineWithMovingAverage(page);
   await applyAllBtn.click();
-  await expect(page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 적용했습니다" })).toBeVisible();
+  await expect(toasts(page).filter({ hasText: "분봉 차트 3개에 적용했습니다" })).toBeVisible();
   await pollSaved(() => savedTemplates(scenario).minute?.style).toBe("line");
   await closeSettings(page);
 
@@ -404,7 +405,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await applyAllBtn.click();
 
   const defaultSpecs = SAVED_CHART_BASE_SETTINGS.indicators.map((item) => item.spec);
-  const toast = page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 지표를 적용했습니다" });
+  const toast = toasts(page).filter({ hasText: "분봉 차트 3개에 지표를 적용했습니다" });
   await expect(toast).toBeVisible();
   await expect(ma9Button(page, 2)).toHaveCount(1);
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(1);
@@ -449,7 +450,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
     ],
   });
 
-  await toast.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await expect(ma9Button(page, 2)).toHaveCount(0);
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "RSI 7" })).toHaveCount(0);
   await expect(cell(page, 2).locator('[data-compare-row="035420"]')).toBeVisible();
@@ -467,7 +468,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   });
 
   await applyAllBtn.click();
-  await expect(page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 지표를 적용했습니다" })).toBeVisible();
+  await expect(toasts(page).filter({ hasText: "분봉 차트 3개에 지표를 적용했습니다" })).toBeVisible();
   await pollSaved(() => savedTemplates(scenario).minute?.indicators.map((item) => item.spec)).toEqual([
     ...defaultSpecs,
     { kind: "ma", method: "sma", period: 9 },
@@ -480,7 +481,7 @@ test("우측 패널에서 모두 적용한 지표는 새로고침 뒤에도 남�
   const rightPanel = await addMinuteIndicatorsFromRightPanel(page);
   await switchToLineFromRightPanel(rightPanel);
   await rightPanel.getByRole("button", { name: "분봉에 모두 적용", exact: true }).click();
-  await expect(page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 지표를 적용했습니다" })).toBeVisible();
+  await expect(toasts(page).filter({ hasText: "분봉 차트 3개에 지표를 적용했습니다" })).toBeVisible();
   await pollSaved(() => savedTemplates(scenario).minute?.indicators.map((item) => item.spec)).toEqual([
     ...SAVED_CHART_BASE_SETTINGS.indicators.map((item) => item.spec),
     { kind: "ma", method: "sma", period: 9 },
@@ -559,9 +560,9 @@ test("시간 탭의 주기 전환 날짜 유지 스위치는 전역으로 저장
   await expect(timeTab).not.toHaveAttribute("data-modified", "true");
 
   await dialog.getByRole("button", { name: "일봉에 모두 적용", exact: true }).click();
-  const toast = page.locator(".ui-toast").filter({ hasText: "일봉 차트" });
+  const toast = toasts(page).filter({ hasText: "일봉 차트" });
   await expect(toast).toBeVisible();
-  await toast.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await expect(keepSwitch).toHaveAttribute("aria-checked", "true");
 
   await pickMinute(page, "3분");

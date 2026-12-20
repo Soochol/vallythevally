@@ -1,3 +1,4 @@
+import { toasts, undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import type { Watchlist } from "../src/api/generated/Watchlist";
@@ -9,7 +10,7 @@ const dialog = (page: Page) => page.getByRole("dialog", { name: "관심종목에
 const input = (page: Page) => dialog(page).getByRole("combobox", { name: "종목 검색" });
 const pill = (page: Page, name: string) => dialog(page).getByRole("button", { name: `넣을 곳: ${name}`, exact: true });
 const menu = (page: Page) => page.getByRole("menu", { name: "넣을 곳" });
-const toast = (page: Page) => page.locator(".ui-toast").last();
+const toast = (page: Page) => toasts(page).last();
 const served = (scenario: Scenario) => scenario.documents.watchlists().lists[0]!;
 const servedGroups = (scenario: Scenario) => served(scenario).groups.map((g) => [g.name, g.symbols]);
 const servedLists = (scenario: Scenario) => scenario.documents.watchlists().lists.map((l) => [l.name, l.symbols]);
@@ -90,7 +91,9 @@ test("알약 메뉴에는 목록 이름만 보이고 메모 묶음은 숨기며 
   await menu(page).getByRole("menuitemradio", { name: /^2차전지/ }).click();
   await put(page, "000660");
   await pollSaved(() => servedLists(scenario)).toEqual([["반도체", ["005930"]], ["2차전지", ["086520", "000660"]]]);
-  await toast(page).getByRole("button", { name: "되돌리기" }).click();
+  await dialog(page).getByRole("button", { name: "검색 닫기" }).click();
+  await expect(dialog(page)).toBeHidden();
+  await undoLatestToast(page);
   await pollSaved(() => servedLists(scenario)).toEqual([["반도체", ["005930"]], ["2차전지", ["086520"]]]);
 });
 
@@ -113,7 +116,9 @@ test("이미 다른 목록에 있는 종목도 고른 목록에 더하고 되돌
   await expect(other).toContainText("✓ 반도체에 있음");
   await pollSaved(() => servedLists(scenario)).toEqual([["반도체", ["005930", "086520"]], ["2차전지", ["086520"]]]);
 
-  await toast(page).getByRole("button", { name: "되돌리기" }).click();
+  await dialog(page).getByRole("button", { name: "검색 닫기" }).click();
+  await expect(dialog(page)).toBeHidden();
+  await undoLatestToast(page);
   await pollSaved(() => servedLists(scenario)).toEqual([["반도체", ["005930"]], ["2차전지", ["086520"]]]);
 });
 

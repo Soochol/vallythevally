@@ -1,3 +1,4 @@
+import { toasts, undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import { type Scenario, expect, test, pollSaved } from "./harness";
@@ -11,7 +12,7 @@ const tail = (page: Page) => panel(page).locator("[data-watch-cell-tail]");
 const LOWER_HALF = { targetPosition: { x: 40, y: 36 } };
 const served = (scenario: Scenario) => scenario.documents.watchlists().lists[0]!;
 const servedGroups = (scenario: Scenario) => served(scenario).groups.map((g) => [g.name, g.symbols]);
-const toast = (page: Page) => page.locator(".ui-toast").last();
+const toast = (page: Page) => toasts(page).last();
 
 const DEFAULT_SYMBOLS = ["005930", "086520", "005935", "000660"];
 
@@ -239,7 +240,7 @@ test("메모를 지우면 아래 종목은 위에 붙고 되돌리면 메모가 
   await memoAction(page, "2차전지", "빈칸/메모 지우기");
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005935", "005930", "086520"]], ["기타", ["000660"]]]);
   await expect(toast(page)).toContainText("지웠습니다. 종목은 그대로입니다");
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005935", "005930"]], ["2차전지", ["086520"]], ["기타", ["000660"]]]);
 
   await memo(page, "반도체").press("Delete");
@@ -258,7 +259,7 @@ test("한 자리에만 있던 종목을 지우면 목록에서도 빠지고 되�
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005935", "000660"]], ["기타", ["005930"]]]);
   expect(served(scenario).symbols).not.toContain("086520");
   await expect(toast(page)).toContainText("관심종목에서 뺐습니다: 에코프로");
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005935", "086520", "000660"]], ["기타", ["005930"]]]);
   expect(served(scenario).symbols).toContain("086520");
 });
@@ -318,12 +319,12 @@ test("두 자리에 있는 종목의 정렬·끌기·빼기·되돌리기·전�
   await second.press("Delete");
   await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["005935", "086520"]], ["둘째", ["000660", "005935"]]]);
   expect(served(scenario).symbols).toContain("086520");
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["005935", "086520"]], ["둘째", ["000660", "086520", "005935"]]]);
   await membershipAction(page, "둘째", "086520", "관심종목에서 빼기");
   await pollSaved(() => served(scenario).symbols).not.toContain("086520");
   expect(served(scenario).groups.every((group) => !group.symbols.includes("086520"))).toBe(true);
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(() => served(scenario).groups[1]!.symbols).toEqual(["000660", "086520", "005935"]);
   await page.reload();
   await expect(membership(page, "첫째", "086520")).toBeVisible();
@@ -401,7 +402,7 @@ test("메모 줄을 끌어 종목 사이에 놓으면 메모만 옮겨지고 종
   await memo(page, "둘째").dragTo(membership(page, "첫째", "086520"), { targetPosition: { x: 40, y: 4 } });
   await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["005935"]], ["둘째", ["086520", "000660", "005930"]]]);
   expect(await codes(page)).toEqual(["005935", "086520", "000660", "005930"]);
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["005935", "086520"]], ["둘째", ["000660", "005930"]]]);
 });
 

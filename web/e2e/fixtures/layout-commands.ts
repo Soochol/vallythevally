@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { expect } from "../harness";
+import { toasts } from "./toasts";
 
 export async function runCommand(page: Page, label: string) {
   await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "종목·지표·명령 찾기", exact: true }).click();
@@ -16,10 +17,8 @@ export const overlapCount = (page: Page) => page.locator("[data-canvas-window]")
 });
 
 export async function expectNothingToUndo(page: Page) {
-  const notice = page.getByRole("status").filter({ hasText: "되돌릴 배치 변경이 없습니다" });
+  const notice = toasts(page).filter({ hasText: "되돌릴 배치 변경이 없습니다" });
   await expect(notice).toHaveCount(0);
   await runCommand(page, "배치 되돌리기");
-  await expect(notice).toBeVisible();
-  await notice.getByRole("button", { name: "알림 닫기" }).click();
-  await expect(notice).toHaveCount(0);
+  await expect(notice).toHaveCount(1);
 }

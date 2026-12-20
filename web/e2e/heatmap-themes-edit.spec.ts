@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import { HEATMAP_TABLE, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
 import { expect, pollSaved, test, type Scenario } from "./harness";
@@ -9,7 +10,6 @@ const listGroup = (page: Page, name: string) => main(page).getByRole("region", {
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
 const stored = (scenario: Scenario) => scenario.documents.heatmapThemes();
 const storedShape = (scenario: Scenario) => stored(scenario).themes.map((theme) => [theme.name, theme.symbols]);
-const toast = (page: Page) => page.locator(".ui-toast").last();
 const groupNames = (page: Page) => main(page).locator(".hm-list-group .hm-list-title h2").allTextContents();
 const rowCodes = (page: Page, themeName: string) => listGroup(page, themeName).locator(".hm-list-row").evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).dataset.code));
 
@@ -69,7 +69,7 @@ test("종목을 같은 그룹 안에서 끌어 순서를 바꾸면 내 순서로
   await expect.poll(() => rowCodes(page, "반도체")).toEqual(["000660", "005930"]);
   await pollSaved(() => storedShape(scenario)).toEqual([["반도체", ["000660", "005930"]]]);
 
-  await toast(page).getByRole("button", { name: /되돌리기/ }).click();
+  await undoLatestToast(page);
   await expect.poll(() => rowCodes(page, "반도체")).toEqual(["000660", "028260", "005930"]);
   await pollSaved(() => storedShape(scenario)).toEqual([["반도체", ["000660", "028260", "005930"]]]);
 });

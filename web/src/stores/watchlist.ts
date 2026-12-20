@@ -98,7 +98,6 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
         if (!sameWatchlist(target, after)) return null;
         return lists.map((l) => l.id === list ? source : l);
       },
-      subscribe: (listener) => useWatchlistStore.subscribe(listener),
     };
   };
   const editListsWithUndo = (transform: (lists: readonly Watchlist[]) => readonly Watchlist[] | null): WatchlistRemoval | null => {
@@ -116,7 +115,6 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
         if (!sameWatchlists(lists, after)) return null;
         return [...before];
       },
-      subscribe: (listener) => useWatchlistStore.subscribe(listener),
     };
   };
   return {

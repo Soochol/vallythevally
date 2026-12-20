@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { PatternBar } from "../src/api/generated/PatternBar";
 import type { PatternSimilarRequest } from "../src/api/generated/PatternSimilarRequest";
@@ -283,7 +284,7 @@ test("패턴 저장·스냅숏 불러오기·오늘 시장에서 다시 찾기(N
   await expect.poll(() => lib.counts().deleteCount).toBe(1);
   await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toHaveCount(0);
 
-  await page.getByRole("button", { name: "되돌리기" }).click();
+  await undoLatestToast(page);
   await expect.poll(() => lib.counts().putCount).toBe(3);
   await expect(page.getByTestId(`similar-lib-card-${savedId}`)).toBeVisible();
 });

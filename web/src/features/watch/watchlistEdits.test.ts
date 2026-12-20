@@ -560,18 +560,3 @@ test("같은 되돌리기를 두 번 실행해도 조건부 PUT은 한 번뿐이
   expect(writes).toHaveLength(1);
 });
 
-test("되돌리기 알림은 주기적으로 조회하지 않고 focus 또는 storage 때만 갱신한다", async () => {
-  const undo = await removeX();
-  const stop = undo.subscribe(() => {});
-  await saved();
-  expect(reads).toHaveLength(1);
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(reads).toHaveLength(1);
-  window.dispatchEvent(new Event("focus"));
-  await saved();
-  expect(reads).toHaveLength(2);
-  stop();
-  window.dispatchEvent(new Event("storage"));
-  await saved();
-  expect(reads).toHaveLength(2);
-});

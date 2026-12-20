@@ -9,7 +9,7 @@ import { copyDisplayBars, displayBars, type History } from "./barFeed";
 import { barAtRightEdge, type JumpAnchor, jumpAnchor, jumpHeld, type JumpOutcome, jumpRoute, kstDateOf, lastBarBefore, type PeriodKeepAnchor, periodKeepAnchor, periodKeepCappedNotice, periodKeepNotice } from "./barJump";
 import type { AxisSizer } from "./axisSizer";
 import type { ChartTickReplay } from "./chartTickReplay";
-import { barIndexAt, type CellStatus, type CellView, type HistoryEnd, type JumpRequest, type NoticeAction, type ReadyStatus } from "./chartTypes";
+import { barIndexAt, type CellStatus, type CellView, type HistoryEnd, type JumpRequest, type ReadyStatus } from "./chartTypes";
 import type { ChartViewport } from "./chartViewport";
 import type { CompareLayer } from "./compare";
 import type { BarInterval } from "./crosshairSync";
@@ -114,7 +114,7 @@ export interface ChartTimeTravelHost {
   readonly onStatus: (status: CellStatus) => void;
   readonly onJumpBadge?: (state: JumpBadgeState | null) => void;
   readonly liveFocus?: () => ChartTimeTravelLiveFocus;
-  readonly onNotice?: (message: string, action?: NoticeAction) => void;
+  readonly onNotice?: (message: string) => void;
   readonly feed: () => JumpableFeed;
   readonly viewport: () => ChartViewport;
   readonly savedMode: () => SavedMode;
@@ -898,30 +898,11 @@ export class ChartTimeTravel {
     this.olderFill.coverNextFrame();
   }
 
-  private cappedNoticeAction(keep: PeriodKeepAnchor): NoticeAction | undefined {
-    const view = this.host.view();
-    if (!view || keep.date >= kstDateOf(nowSeconds()) || !isIntraday(this.host.period())) return undefined;
-    const { symbol, venue } = view;
-    return {
-      label: `${keep.date}로 이동`,
-      run: () => {
-        const current = this.host.view();
-        if (this.host.disposed() || this.host.tickReplay().isActive()) return;
-        if (!current || current.symbol !== symbol || current.venue !== venue || !isIntraday(current.period)) return;
-        void this.jumpTo({ date: keep.date, interval: keep.interval, forceMode: true }).then((next) => {
-          if (this.host.disposed() || next === "moved" || next === "cancelled") return;
-          const fallback = periodKeepNotice(next, keep.date, this.host.period());
-          if (fallback) this.host.onNotice?.(fallback);
-        });
-      },
-    };
-  }
-
   private fallbackPendingKeep(keep: PeriodKeepAnchor, outcome: KeepFallback): void {
     this.pendingKeep = null;
     this.jumpInterval = null;
     if (outcome === "capped") {
-      this.host.onNotice?.(periodKeepCappedNotice(keep.date, this.host.period()), this.cappedNoticeAction(keep));
+      this.host.onNotice?.(periodKeepCappedNotice(keep.date, this.host.period()));
     } else {
       const notice = periodKeepNotice(outcome, keep.date, this.host.period());
       if (notice) this.host.onNotice?.(notice);

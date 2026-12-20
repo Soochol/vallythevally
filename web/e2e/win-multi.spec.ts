@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import type { Locator, Page } from "@playwright/test";
 import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { FeedBook } from "../src/api/generated/FeedBook";
@@ -304,7 +305,7 @@ test("둘째 창의 ＋ 검색은 둘째 창 목록에 들어가고, 두 창이 
   await input.fill("035420");
   await expect(dialog.getByRole("option").filter({ hasText: "035420" })).toHaveAttribute("aria-disabled", "false");
   await input.press("Enter");
-  await expect(page.locator(".ui-toast")).toContainText("나에 넣었습니다");
+  await expect(toasts(page)).toContainText("나에 넣었습니다");
   await pollSaved(() => savedListSymbols(scenario)).toEqual([["A", ["005930"]], ["B", ["000660", "035420"]]]);
   await dialog.getByRole("button", { name: "검색 닫기" }).click();
   await expect(watchRow(page, 1, "035420")).toHaveCount(1);

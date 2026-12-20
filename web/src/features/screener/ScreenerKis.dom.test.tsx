@@ -132,9 +132,6 @@ test("업데이트 단추가 눌린 사이 서버가 거절하면 서버의 거�
   });
   await waitFor(() => expect(update.hasAttribute("disabled")).toBe(false));
   fireEvent.click(update);
-  await waitFor(() => {
-    const toast = document.querySelector(".ui-toast");
-    expect(toast?.textContent).toContain(REFUSAL);
-  });
+  await waitFor(() => expect(screen.getByRole("status").textContent).toContain(REFUSAL));
   activeClient?.clear();
 });

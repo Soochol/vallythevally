@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
@@ -149,7 +150,7 @@ test("토글 켜짐에서 오늘 과거 시각의 5분봉을 1분봉으로 바�
 
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBeLessThan(interval.end);
   expect((await viewOf(page, 1)).edgeT!).toBeGreaterThanOrEqual(interval.start);
-  await expect(page.locator(".ui-toast")).toHaveCount(0);
+  await expect(toasts(page)).toHaveCount(0);
 });
 
 test("토글 켜짐에서 과거 일봉을 5분봉으로 바꾸면 일반 5분 조회 없이 바로가기 모드 1회로 그 날짜를 보인다", async ({ page, scenario }) => {
@@ -170,7 +171,7 @@ test("토글 켜짐에서 과거 일봉을 5분봉으로 바꾸면 일반 5분 �
   const expected = lastBarOfDate(scenario, date, "5m");
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(expected));
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(expected);
-  await expect(page.locator(".ui-toast")).toHaveCount(0);
+  await expect(toasts(page)).toHaveCount(0);
 });
 
 test("토글 켜짐에서 1분 바로가기 모드를 일봉으로 바꾸면 과거 보기 기준일과 칩을 이어 가고 그 날이 마지막 봉이다", async ({ page, scenario }) => {
@@ -193,7 +194,7 @@ test("토글 켜짐에서 1분 바로가기 모드를 일봉으로 바꾸면 과
   await expect(badge(page, 1)).toHaveAttribute("aria-label", new RegExp(date));
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(expectedDailyT));
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(expectedDailyT);
-  await expect(page.locator(".ui-toast")).toHaveCount(0);
+  await expect(toasts(page)).toHaveCount(0);
 });
 
 test("토글 켜짐에서 1년 밖 과거 일봉을 5분봉으로 바꾸면 최신 화면이 먼저 번쩍이지 않고 폴백 토스트와 함께 최신 봉으로 돌아온다", async ({ page, scenario }) => {
@@ -214,7 +215,7 @@ test("토글 켜짐에서 1년 밖 과거 일봉을 5분봉으로 바꾸면 최�
   held.reply({ body: { symbol: SYMBOL, venue: "combined", period: "5m", date, bars: [], nextBefore: null, unadjustedDays: [] } });
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toBeHidden();
-  await expect(page.locator(".ui-toast")).toContainText(`${date} 분봉을 받을 수 없습니다 · 분봉은 대개 최근 1년까지입니다`);
+  await expect(toasts(page)).toContainText(`${date} 분봉을 받을 수 없습니다 · 분봉은 대개 최근 1년까지입니다`);
 
   const latest5m = scenario.market.page({ symbol: SYMBOL, period: "5m" }).current!.t;
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(latest5m));
@@ -241,7 +242,7 @@ test("토글 켜짐에서 휴장일 분봉 응답이 직전 영업일 봉만 주
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toContainText(targetDate);
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(prevEnd);
-  await expect(page.locator(".ui-toast")).toContainText("직전 봉까지");
+  await expect(toasts(page)).toContainText("직전 봉까지");
 });
 
 test("진행 중인 바로가기와 대상 차트의 주기 전환이 겹치면 앞 바로가기가 취소되고 화면이 섞이지 않는다", async ({ page, scenario }) => {
@@ -267,7 +268,7 @@ test("진행 중인 바로가기와 대상 차트의 주기 전환이 겹치면 
   await frames(page);
   await expect(badge(page, 2)).toBeHidden();
   await expect(chartOf(cell(page, 2))).toHaveAttribute("data-last-bar-t", settled!);
-  await expect(page.locator(".ui-toast")).toHaveCount(0);
+  await expect(toasts(page)).toHaveCount(0);
 });
 
 test("settleKeep 과거 봉 이어 받기 중 다른 차트의 바로가기가 들어오면 로딩이 멈추지 않고 옮긴 날짜로 완료된다", async ({ page, scenario }) => {
@@ -489,7 +490,7 @@ test("토글 켜짐에서 2거래일 전으로 스크롤한 1분봉을 3분봉�
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(nextBar.t));
 });
 
-test("토글 켜짐에서 실시간 분봉 이어 받기가 한도를 넘으면 최신 봉을 보이고 토스트 버튼으로 바로가기 모드에 든다", async ({ page, scenario }) => {
+test("토글 켜짐에서 실시간 분봉 이어 받기가 한도를 넘으면 최신 봉을 보이고 한도 초과를 알린다", async ({ page, scenario }) => {
   seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "1m" }], true);
   const targetDate = dateBack(scenario, 20);
   const targetT = lastBarOfDate(scenario, targetDate, "1m");
@@ -537,10 +538,7 @@ test("토글 켜짐에서 실시간 분봉 이어 받기가 한도를 넘으면 
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(latest3m.t));
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(latest3m.t);
 
-  const toast = page.locator(".ui-toast");
+  const toast = toasts(page);
   await expect(toast).toContainText(targetDate);
   await expect(toast).toContainText("이어 받기 한도");
-  await toast.getByRole("button", { name: `${targetDate}로 이동` }).click();
-  await expect(badge(page, 1)).toBeVisible();
-  await expect(badge(page, 1)).toContainText(targetDate);
 });

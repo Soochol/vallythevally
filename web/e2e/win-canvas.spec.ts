@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
@@ -214,7 +215,7 @@ test("활성 차트를 닫은 알림의 되돌리기 한 번은 남은 차트가
   await expect(frame(page, "cell-1")).toHaveCount(0);
   await expect(frame(page, "cell-0")).toHaveAttribute("data-active-cell", "");
   await expect(frame(page, "cell-0")).toHaveCSS("z-index", "2");
-  await page.getByRole("status").filter({ hasText: "차트 2 창을 닫았습니다" }).getByRole("button", { name: "되돌리기" }).click();
+  await undoLatestToast(page);
   await expect(frame(page, "cell-1")).toHaveCount(1);
   expect(await boxOf(frame(page, "cell-1"))).toEqual(closing);
   await pollSaved(() => saved(scenario).canvas).toEqual(before);

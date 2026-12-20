@@ -1,3 +1,4 @@
+import { toasts } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { UTCTimestamp } from "lightweight-charts";
 import type { Bar } from "../src/api/generated/Bar";
@@ -200,7 +201,7 @@ test("Alt+→를 누르면 한 봉씩 늘고 휴장일은 건너뛰며 오늘에
   await expect(badge(page)).toBeHidden();
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-bar-count", "5");
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-last-bar-t", String(kst("2026-11-09T00:00:00")));
-  await expect(page.locator(".ui-toast")).toContainText("오늘이라 실시간으로 돌아왔습니다");
+  await expect(toasts(page)).toContainText("오늘이라 실시간으로 돌아왔습니다");
 });
 
 test("첫 봉에서 전 거래일 버튼을 누르면 과거 페이지를 받는 동안 칩이 receiving 상태를 지난다", async ({ page, scenario }) => {

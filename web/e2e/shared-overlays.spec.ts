@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
@@ -134,6 +135,6 @@ test("되돌릴 수 있는 드로잉 삭제는 공통 알림에서 복원한다"
   await pollSaved(async () => (await drawings()).length).toBe(0);
   const toast = page.getByRole("status").filter({ hasText: "드로잉 1개를 지웠습니다" });
   await expect(toast).toBeVisible();
-  await toast.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(async () => (await drawings()).map((d) => d.id)).toEqual([original]);
 });

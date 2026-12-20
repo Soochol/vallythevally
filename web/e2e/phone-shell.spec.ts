@@ -92,25 +92,6 @@ test("스크리너 화면이 safe-area 안에 놓인다", async ({ page }) => {
   await expectNoHorizontalScroll(page);
 });
 
-test("토스트가 safe-area 안에 놓인다", async ({ page, scenario }) => {
-  const current = scenario.documents.watchlists();
-  scenario.documents.saveWatchlists({
-    revision: current.revision + 1,
-    lists: current.lists.map((list, index) => (index === 0 ? { ...list, symbols: ["005930", "000660"] } : list)),
-  });
-  await page.goto("/");
-  await emulateSafeArea(page);
-  await openPhoneMenuItem(page, "관심종목");
-  const watch = page.locator("section[aria-label='관심종목']");
-  await watch.getByRole("button", { name: "편집" }).click();
-  await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
-  await page.getByRole("menu", { name: "삼성전자 행 동작" }).getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
-  const toastStack = page.locator(".ui-toast-stack");
-  await expectSafeAreaRespected(page, toastStack);
-  const toastBottom = await toastStack.evaluate((el) => el.getBoundingClientRect().bottom);
-  expect(toastBottom).toBeLessThanOrEqual(844 - SAFE_AREA.bottom + 0.5);
-});
-
 test("검색 시트와 시스템 설정 시트가 safe-area 안에 놓인다", async ({ page }) => {
   await page.goto("/");
   await emulateSafeArea(page);

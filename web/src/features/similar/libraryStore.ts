@@ -510,28 +510,16 @@ export const useSimilarLibraryStore = create<SimilarLibraryState>((set, get) => 
         const captured = backup;
         let restored = false;
         let expired = false;
-        const listeners = new Set<() => void>();
-        const notify = () => {
-          for (const listener of listeners) listener();
-        };
         const timer = setTimeout(() => {
           expired = true;
-          notify();
         }, DELETE_UNDO_MS);
 
         const undo: ToastUndo = {
           available: () => !restored && !expired,
-          subscribe: (listener) => {
-            listeners.add(listener);
-            return () => {
-              listeners.delete(listener);
-            };
-          },
           run: () => {
             if (restored || expired) return;
             restored = true;
             clearTimeout(timer);
-            notify();
             if (source === "local") {
               try {
                 const nextDocs = [captured, ...readLocalPatterns().filter((d) => d.id !== captured.id)];

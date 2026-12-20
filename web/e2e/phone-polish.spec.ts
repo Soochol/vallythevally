@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import type { Locator, Page } from "@playwright/test";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { contrastOf, contrastRatio, inkAndFill, over, resolveColors } from "./contrast";
@@ -76,7 +77,7 @@ test("관심종목 줄은 세로 스크롤을 방해하지 않고 왼쪽 밀기�
 
   await removeBtn.click();
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["000660", "035420"]);
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "000660", "035420"]);
 
   const mainBtn = firstRow.locator("[data-main]");

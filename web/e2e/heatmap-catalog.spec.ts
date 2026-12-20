@@ -1,3 +1,4 @@
+import { toasts, undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import { boardOf, parseOrder } from "../dev/fakeHeatmapBoard";
 import type { HeatmapThemes } from "../src/api/generated/HeatmapThemes";
@@ -12,7 +13,7 @@ test.use({ clockStart: "20261109100000" });
 
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
-const toast = (page: Page) => page.locator(".ui-toast").last();
+const toast = (page: Page) => toasts(page).last();
 
 const SYNTHETIC_CATALOG_THEMES: readonly CatalogTheme[] = [
   { id: "t-semi", name: "반도체", symbols: ["005930", "000660"] },
@@ -112,7 +113,7 @@ test("빈 화면에서 서버 추천 테마 전체 가져오기 후 되돌리기
   expect(storedPublicThemes(scenario).map((t) => t.id)).not.toContain("t-semi");
 
   await expect(toast(page)).toContainText("추천 테마 15개를 가져왔습니다.");
-  await toast(page).getByRole("button", { name: /되돌리기/ }).click();
+  await undoLatestToast(page);
 
   await expect(main(page).getByText("테마가 없습니다")).toBeVisible();
   await pollSaved(() => storedPublicThemes(scenario).length).toBe(0);
@@ -166,7 +167,7 @@ test("사용 중 화면에서 골라 담기 add-new와 replace 확인·되돌리
   await expect(main(page).getByRole("region", { name: "이차전지 목록" })).toBeVisible();
   await pollSaved(() => storedPublicThemes(scenario).map((t) => t.name)).toEqual(["이차전지"]);
 
-  await toast(page).getByRole("button", { name: /되돌리기/ }).click();
+  await undoLatestToast(page);
   await expect(main(page).locator(".hm-list-group")).toHaveCount(3);
   await pollSaved(() => storedPublicThemes(scenario).map((t) => t.name)).toEqual(["반도체", "지주", "조선"]);
 });

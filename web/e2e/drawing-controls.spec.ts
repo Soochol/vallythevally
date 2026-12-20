@@ -1,3 +1,4 @@
+import { undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -54,7 +55,7 @@ test("추세선 작은 막대의 색·굵기·잠금·복제·삭제 되돌리�
   expect(cloned.style).toEqual((await drawings(scenario)).find((d) => d.id === original.id)!.style);
   await bar.getByRole("button", { name: "드로잉 지우기", exact: true }).click();
   await pollSaved(async () => (await drawings(scenario)).map((d) => d.id)).toEqual([original.id]);
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(async () => (await drawings(scenario)).map((d) => d.id).sort()).toEqual([original.id, cloned.id].sort());
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
     await mkdir(resolve("../target/ux-screens"), { recursive: true });

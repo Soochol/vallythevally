@@ -102,7 +102,6 @@ export function removeIndicatorWithUndo(cellId: WindowId, config: IndicatorConfi
       forgetRemembered(cellId, profile, snapshot.spec.kind);
       restoreIndicatorsInProfile(cellId, profile, [snapshot]);
     },
-    subscribe: (listener) => useLayoutStore.subscribe(listener),
   });
 }
 
@@ -134,6 +133,5 @@ export function removeIndicatorsWithUndo(cellId: WindowId, configs: readonly Ind
       for (const config of snapshot) forgetRemembered(cellId, profile, config.spec.kind);
       restoreIndicatorsInProfile(cellId, profile, snapshot);
     },
-    subscribe: (listener) => useLayoutStore.subscribe(listener),
   });
 }

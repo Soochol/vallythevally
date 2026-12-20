@@ -1,11 +1,12 @@
-import { beforeEach, expect, test } from "vitest";
-import { MAX_TOASTS, useSelectionStore, visibleToasts, type ToastAction, type ToastUndo } from "./selection";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { MAX_TOASTS, runLatestToastUndo, TOAST_MS, useSelectionStore, visibleToasts, type ToastUndo } from "./selection";
 
 const store = () => useSelectionStore.getState();
 const texts = () => visibleToasts(store()).map((toast) => toast.text);
-const undo: ToastUndo = { available: () => true, run: () => undefined, subscribe: () => () => undefined };
+const undo: ToastUndo = { available: () => true, run: () => undefined };
 
 beforeEach(() => store().clearToasts());
+afterEach(() => vi.useRealTimers());
 
 test("종류를 주지 않으면 info이고 둘째 인수로 되돌리기를 주는 기존 호출이 그대로 동작한다", () => {
   store().showToast("기존 호출", undo);
@@ -67,11 +68,42 @@ test("error가 셋 쌓인 뒤에 온 알림은 밀려나지 않고 가장 오래
   expect(texts()).toEqual(["나", "다", "관심종목에서 뺐습니다"]);
 });
 
-test("action 옵션은 ToastUndo로 오인하지 않고 알림 항목에 그대로 담는다", () => {
-  const action: ToastAction = { label: "2026-10-15로 이동", run: () => undefined };
-  store().showToast("한도를 넘었습니다", { action });
-  const [entry] = visibleToasts(store());
-  expect(entry?.tone).toBe("info");
-  expect(entry?.undo).toBeUndefined();
-  expect(entry?.action).toBe(action);
+test("알림은 error도 TOAST_MS가 지나면 사라진다", () => {
+  vi.useFakeTimers();
+  store().showToast("가");
+  store().showToast("저장하지 못했습니다", { tone: "error" });
+  vi.advanceTimersByTime(TOAST_MS - 1);
+  expect(texts()).toEqual(["가", "저장하지 못했습니다"]);
+  vi.advanceTimersByTime(1);
+  expect(texts()).toEqual([]);
+});
+
+function recordedUndo(): ToastUndo & { runs: number; enabled: boolean } {
+  const entry = { runs: 0, enabled: true, available: () => entry.enabled, run: () => void (entry.runs += 1) };
+  return entry;
+}
+
+test("Ctrl+Z 되돌리기는 쓸 수 있는 가장 최근 되돌리기를 한 번 실행하고 그 알림을 지운다", () => {
+  const older = recordedUndo();
+  const newer = recordedUndo();
+  const stale = recordedUndo();
+  store().showToast("가", older);
+  store().showToast("나", newer);
+  store().showToast("다", stale);
+  stale.enabled = false;
+  expect(runLatestToastUndo()).toBe(true);
+  expect([older.runs, newer.runs, stale.runs]).toEqual([0, 1, 0]);
+  expect(texts()).toEqual(["가", "다"]);
+  expect(runLatestToastUndo()).toBe(true);
+  expect(older.runs).toBe(1);
+  expect(runLatestToastUndo()).toBe(false);
+});
+
+test("알림이 사라진 뒤에는 Ctrl+Z 되돌리기가 실행되지 않는다", () => {
+  vi.useFakeTimers();
+  const undo = recordedUndo();
+  store().showToast("관심종목에서 뺐습니다", undo);
+  vi.advanceTimersByTime(TOAST_MS);
+  expect(runLatestToastUndo()).toBe(false);
+  expect(undo.runs).toBe(0);
 });

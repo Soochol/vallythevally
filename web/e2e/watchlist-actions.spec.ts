@@ -1,3 +1,4 @@
+import { toasts, undoLatestToast } from "./fixtures/toasts";
 import { parseChartSettings } from "../src/chart/settings";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -128,7 +129,7 @@ test("되돌리기 직전 최신 조회가 실패하면 서버 목록을 바꾸�
   await page.route("**/api/watchlists", (route) => route.request().method() === "GET"
     ? route.fulfill({ status: 503, json: { error: { code: "internal", message: "연결 실패" } } })
     : route.fallback());
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await expect(page.getByRole("status").getByText("관심종목을 확인하지 못해 되돌리지 않았습니다. 다시 불러와 주세요")).toBeVisible();
   expect(scenario.documents.watchlists()).toEqual(before);
 });
@@ -147,7 +148,7 @@ test("빼기 저장이 처음 실패해도 되돌린 목록을 다시 저장한�
   });
   await action(page, "086520", "관심종목에서 빼기");
   await expect(shellAlert(page)).toHaveText("저장 실패");
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await expect(row(page, "086520")).toBeVisible();
   await expect(page.getByRole("contentinfo")).toContainText("저장됨");
   expect(scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "086520", "005935"]);
@@ -166,12 +167,12 @@ test("다른 탭이 메모를 더하면 되돌리기는 눌리지 않고 더한 
   await pollSaved(() => scenario.documents.watchlists().lists[0]!.groups.length).toBe(2);
   await page.bringToFront();
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByRole("button", { name: "되돌리기", exact: true })).toBeDisabled();
+  await undoLatestToast(page);
   expect(scenario.documents.watchlists().lists[0]).toMatchObject({ symbols: ["005930", "005935"] });
   expect(scenario.documents.watchlists().lists[0]!.groups).toHaveLength(2);
 });
 
-test("다른 탭이 같은 목록을 바꾸면 빼기 되돌리기를 비활성화한다", async ({ scenario, page, context }) => {
+test("다른 탭이 같은 목록을 바꾸면 빼기를 Ctrl+Z로 되돌리지 않는다", async ({ scenario, page, context }) => {
   await seed(scenario);
   await page.goto("/");
   await expect(row(page, "086520")).toContainText("에코프로");
@@ -183,9 +184,9 @@ test("다른 탭이 같은 목록을 바꾸면 빼기 되돌리기를 비활성�
   await row(other, "005935").locator("[data-main]").press("Alt+ArrowUp");
   await pollSaved(async () => scenario.documents.watchlists().lists[0]!.groups[0]!.symbols).toEqual(["005935", "005930"]);
   await page.bringToFront();
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await expect(page.getByRole("button", { name: "되돌리기", exact: true })).toBeDisabled();
-  await expect.poll(() => codes(page)).toEqual(["005935", "005930"]);
+  await undoLatestToast(page);
+  await expect(toasts(page).filter({ hasText: "다른 곳에서 바뀌어 되돌리지 못했습니다" })).toHaveCount(1);
+  expect(scenario.documents.watchlists().lists[0]!.groups[0]!.symbols).toEqual(["005935", "005930"]);
 });
 
 test("우클릭 메뉴의 종목코드 복사는 코드를 클립보드에 넣고 알린다", async ({ scenario, page, context, baseURL }) => {
@@ -231,11 +232,11 @@ test("빼기 알림은 원래 위치를 복원하고 다른 편집 뒤에는 되
   await expect(row(page, "086520")).toContainText("에코프로");
   await action(page, "086520", "관심종목에서 빼기");
   await expect.poll(() => codes(page)).toEqual(["005930", "005935"]);
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await expect.poll(() => codes(page)).toEqual(["005930", "086520", "005935"]);
   await action(page, "086520", "관심종목에서 빼기");
   await row(page, "005935").locator("[data-main]").press("Alt+ArrowUp");
-  await expect(page.getByRole("button", { name: "되돌리기", exact: true })).toBeDisabled();
+  await undoLatestToast(page);
   await expect.poll(() => codes(page)).toEqual(["005935", "005930"]);
 });
 
@@ -348,6 +349,6 @@ test("우클릭 행 메뉴에서 다른 목록으로 옮기기·복사 피커를
   await expect(page.getByRole("status").getByText("삼성전자 · 내일 볼 것으로 옮겼습니다")).toBeVisible();
   await pollSaved(() => scenario.documents.watchlists().lists.map((l) => l.symbols)).toEqual([["000660"], ["086520", "005930"], ["035420", "005930"]]);
 
-  await page.getByRole("button", { name: "되돌리기", exact: true }).click();
+  await undoLatestToast(page);
   await pollSaved(() => scenario.documents.watchlists().lists.map((l) => l.symbols)).toEqual([["005930", "000660"], ["086520", "005930"], ["035420"]]);
 });
