@@ -85,6 +85,7 @@ describe("SimilarWindow lastRef auto-restore retry", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
   });
 
@@ -202,6 +203,7 @@ describe("similar link isolation in UI and hotkeys", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
   });
 
@@ -395,6 +397,7 @@ describe("SimilarWindow list and cards", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
   });
 
@@ -418,17 +421,15 @@ describe("SimilarWindow list and cards", () => {
     expect(useSimilarStore.getState().windows[simId]?.session?.cursorKey).toBe("005380@2026-09-04");
   });
 
-  it("shows the factor scores and confirmations in a tooltip when a row is hovered", async () => {
+  it("does not open a tooltip when a result row is hovered", async () => {
     await renderWithSession();
+    vi.useFakeTimers();
     expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(screen.queryByTestId("similar-row-tip")).toBeNull();
     fireEvent.pointerEnter(screen.getAllByTestId("similar-match-row")[0]!);
-    const tip = await screen.findByRole("tooltip");
-    expect(tip.textContent).toContain("SK하이닉스 · 2026.09.07–09.11");
-    for (const text of ["몸통91", "꼬리89", "갭87", "이평 위치—", "거래량—", "✓ 정배열", "✓ 봉 방향 모두 같음"]) {
-      expect(tip.textContent).toContain(text);
-    }
-    fireEvent.pointerLeave(screen.getAllByTestId("similar-match-row")[0]!);
-    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(screen.queryByTestId("similar-row-tip")).toBeNull();
   });
 
   it("drops the bottom position line and the toolbar hint and puts a shortcut help button in the toolbar", async () => {

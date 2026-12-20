@@ -3,10 +3,16 @@ import { Kbd } from "../ui/Kbd";
 import { Popover } from "../../ui/Popover";
 
 const SHOW_DELAY_MS = 400;
-const SWEEP_DELAY_MS = 80;
-const SWEEP_WINDOW_MS = 600;
 
-interface HeldTitle { target: HTMLElement; text: string | null; restore: (() => void) | null }
+interface SuppressedElement {
+  read: () => string | null;
+  restore: () => void;
+}
+
+interface SuppressedChain {
+  target: HTMLElement;
+  restore: () => void;
+}
 
 const withoutSpaces = (text: string) => text.replace(/\s+/g, "");
 const clips = (overflow: string) => overflow === "hidden" || overflow === "clip";
@@ -26,7 +32,7 @@ function showsWholeText(target: HTMLElement, text: string): boolean {
 
 const dropTitle = (target: HTMLElement) => Element.prototype.removeAttribute.call(target, "title");
 
-function suppressElementTitle(target: HTMLElement, onChange?: (text: string | null) => void): () => void {
+function suppressElementTitle(target: HTMLElement, onChange?: (text: string | null) => void): SuppressedElement {
   let text: string | null = target.getAttribute("title");
   let mirrored: string | null = null;
   const ownsDescription = () => target.getAttribute("aria-description") === mirrored;
@@ -52,11 +58,14 @@ function suppressElementTitle(target: HTMLElement, onChange?: (text: string | nu
   };
   takeTitle();
   watcher.observe(target, { attributes: true, attributeFilter: ["title"] });
-  return () => {
-    watcher.disconnect();
-    Reflect.deleteProperty(target, "removeAttribute");
-    if (mirrored !== null && ownsDescription()) target.removeAttribute("aria-description");
-    if (text !== null && !target.hasAttribute("title")) target.title = text;
+  return {
+    read: () => text,
+    restore: () => {
+      watcher.disconnect();
+      Reflect.deleteProperty(target, "removeAttribute");
+      if (mirrored !== null && ownsDescription()) target.removeAttribute("aria-description");
+      if (text !== null && !target.hasAttribute("title")) target.title = text;
+    },
   };
 }
 
@@ -64,82 +73,141 @@ export function TooltipHost() {
   const [tip, setTip] = useState<{ target: HTMLElement; text: string } | null>(null);
   const id = useId();
   useEffect(() => {
+    let suppressed: SuppressedChain | null = null;
+    const suppressedTitles = new Map<HTMLElement, () => string | null>();
+
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let held: HeldTitle | null = null;
-    let shown = false;
-    let closedAt = Number.NEGATIVE_INFINITY;
+    let focused: HTMLElement | null = null;
+    let focusFromPointer = false;
+
+    const titleOf = (el: HTMLElement): string | null => suppressedTitles.get(el)?.() ?? el.getAttribute("title");
+
+    const findTitledAncestor = (start: Element): HTMLElement | null => {
+      for (let cur: Element | null = start; cur; cur = cur.parentElement) {
+        if (cur instanceof HTMLElement && cur.tagName !== "IFRAME" && titleOf(cur) !== null) {
+          return cur;
+        }
+      }
+      return null;
+    };
+
     const hide = () => {
       clearTimeout(timer);
-      if (shown) closedAt = performance.now();
-      shown = false;
       setTip(null);
     };
-    const showAfter = (next: HeldTitle, target: HTMLElement, delay: number) => {
+
+    const showAfter = (target: HTMLElement, delay: number) => {
+      hide();
       const reveal = () => {
-        if (!next.text || showsWholeText(target, next.text)) return;
-        shown = true;
-        setTip({ target, text: next.text });
+        const text = titleOf(target);
+        if (!text || showsWholeText(target, text)) return;
+        setTip({ target, text });
       };
       if (delay === 0) reveal(); else timer = setTimeout(reveal, delay);
     };
-    const release = () => {
-      hide();
-      held?.restore?.();
-      held = null;
+
+    const onTitleChange = (el: HTMLElement, nextText: string | null) => {
+      if (el !== focused) return;
+      setTip((shown) => shown && (nextText && !showsWholeText(el, nextText) ? { target: el, text: nextText } : null));
     };
-    const suppressNativeTip = (next: HeldTitle) => {
-      const { target } = next;
-      const restores: (() => void)[] = [
-        suppressElementTitle(target, (text) => {
-          next.text = text;
-          setTip((shown) => shown && (text && !showsWholeText(target, text) ? { target, text } : null));
-        }),
-      ];
+
+    const releaseSuppressed = () => {
+      suppressed?.restore();
+      suppressed = null;
+    };
+
+    const suppressNativeTip = (target: HTMLElement): SuppressedChain => {
+      const entries: { el: HTMLElement; entry: SuppressedElement }[] = [];
+      const suppress = (el: HTMLElement) => {
+        const entry = suppressElementTitle(el, (nextText) => onTitleChange(el, nextText));
+        suppressedTitles.set(el, entry.read);
+        entries.push({ el, entry });
+      };
+      suppress(target);
       for (let ancestor = target.parentElement; ancestor; ancestor = ancestor.parentElement) {
-        if (ancestor.hasAttribute("title")) restores.push(suppressElementTitle(ancestor));
+        if (ancestor.hasAttribute("title")) suppress(ancestor);
       }
-      next.restore = () => {
-        for (const restore of restores) restore();
+      return {
+        target,
+        restore: () => {
+          for (const { el, entry } of entries) {
+            suppressedTitles.delete(el);
+            entry.restore();
+          }
+        },
       };
     };
-    const hold = (target: HTMLElement, byPointer: boolean) => {
-      const next: HeldTitle = { target, text: target.title, restore: null };
-      if (byPointer) suppressNativeTip(next);
-      held = next;
-      const sweeping = performance.now() - closedAt < SWEEP_WINDOW_MS;
-      const byKeyboard = !byPointer && target.matches(":focus-visible");
-      showAfter(next, target, byKeyboard ? 0 : sweeping ? SWEEP_DELAY_MS : SHOW_DELAY_MS);
-    };
-    const show = (e: Event) => {
+
+    const onPointerOver = (e: Event) => {
       if (!(e.target instanceof Element)) return;
-      const byPointer = e.type === "pointerover";
       const next = e.target.closest<HTMLElement>("[title]:not(iframe)");
-      if (held?.target.contains(e.target) && (!next || next.contains(held.target))) {
-        if (byPointer && !held.restore) suppressNativeTip(held);
-        return;
-      }
+      if (suppressed?.target.contains(e.target) && (!next || next.contains(suppressed.target))) return;
       if (!next?.title) return;
-      release();
-      hold(next, byPointer);
+      releaseSuppressed();
+      suppressed = suppressNativeTip(next);
     };
-    const leave = (e: Event) => {
-      if (e instanceof PointerEvent && e.relatedTarget instanceof Node && held?.target.contains(e.relatedTarget)) return;
-      release();
+
+    const onPointerOut = (e: Event) => {
+      if (e instanceof PointerEvent && e.relatedTarget instanceof Node && suppressed?.target.contains(e.relatedTarget)) return;
+      releaseSuppressed();
     };
-    document.addEventListener("pointerover", show);
-    document.addEventListener("focusin", show);
-    document.addEventListener("pointerout", leave);
-    document.addEventListener("focusout", leave);
-    document.addEventListener("pointerdown", hide);
-    document.addEventListener("keydown", hide);
+
+    const onPointerDown = () => {
+      focusFromPointer = true;
+      hide();
+    };
+
+    const onPointerUp = () => {
+      focusFromPointer = false;
+    };
+
+    const onKeyDown = () => {
+      focusFromPointer = false;
+      hide();
+    };
+
+    const onFocusIn = (e: Event) => {
+      const fromPointer = focusFromPointer;
+      focusFromPointer = false;
+      focused = null;
+      hide();
+      if (fromPointer || !(e.target instanceof Element)) return;
+      const next = findTitledAncestor(e.target);
+      if (!next || next.hasAttribute("data-own-tooltip")) return;
+      const text = titleOf(next);
+      if (!text) return;
+      focused = next;
+      showAfter(next, next.matches(":focus-visible") ? 0 : SHOW_DELAY_MS);
+    };
+
+    const onFocusOut = () => {
+      focused = null;
+      hide();
+    };
+
+    document.addEventListener("pointerover", onPointerOver, true);
+    document.addEventListener("pointerout", onPointerOut, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("pointerup", onPointerUp, true);
+    document.addEventListener("pointercancel", onPointerUp, true);
+    document.addEventListener("mousedown", onPointerDown, true);
+    document.addEventListener("mouseup", onPointerUp, true);
+    document.addEventListener("focusin", onFocusIn, true);
+    document.addEventListener("focusout", onFocusOut, true);
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
-      release();
-      document.removeEventListener("pointerover", show);
-      document.removeEventListener("focusin", show);
-      document.removeEventListener("pointerout", leave);
-      document.removeEventListener("focusout", leave);
-      document.removeEventListener("pointerdown", hide);
-      document.removeEventListener("keydown", hide);
+      hide();
+      releaseSuppressed();
+      document.removeEventListener("pointerover", onPointerOver, true);
+      document.removeEventListener("pointerout", onPointerOut, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("pointerup", onPointerUp, true);
+      document.removeEventListener("pointercancel", onPointerUp, true);
+      document.removeEventListener("mousedown", onPointerDown, true);
+      document.removeEventListener("mouseup", onPointerUp, true);
+      document.removeEventListener("focusin", onFocusIn, true);
+      document.removeEventListener("focusout", onFocusOut, true);
+      document.removeEventListener("keydown", onKeyDown, true);
     };
   }, []);
   useEffect(() => {

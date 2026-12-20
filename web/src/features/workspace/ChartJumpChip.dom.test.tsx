@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { Period } from "../../api/generated/Period";
@@ -10,6 +10,7 @@ import { windowId } from "../../layout/kinds";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { useLayoutStore } from "../../stores/layout";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { TooltipHost } from "../overlay/Tooltip";
 import { ChartCalendarTrigger, ChartJumpChip } from "./ChartJumpChip";
 
 interface MockController {
@@ -83,7 +84,12 @@ describe("ChartJumpChip", () => {
       compareHidden: true,
     });
 
-    const { container } = render(<ChartJumpChip cellId={CELL} />);
+    const { container } = render(
+      <>
+        <ChartJumpChip cellId={CELL} />
+        <TooltipHost />
+      </>,
+    );
     const group = container.querySelector<HTMLElement>(`[data-jump-chip="${CELL}"]`);
     expect(group).not.toBeNull();
     expect(group?.getAttribute("role")).toBe("group");
@@ -113,6 +119,24 @@ describe("ChartJumpChip", () => {
     expect(liveBtn.querySelector(".chart-jump-sync-icon")).toBeNull();
 
     fireEvent.pointerEnter(group!);
+    fireEvent.pointerOver(dateBtn);
+    expect(dateBtn.hasAttribute("title")).toBe(false);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerOut(dateBtn);
+    expect(dateBtn.hasAttribute("title")).toBe(true);
+
+    fireEvent.pointerDown(dateBtn);
+    fireEvent.focus(dateBtn);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerUp(dateBtn);
+    fireEvent.blur(dateBtn);
+
+    fireEvent.focus(dateBtn);
+    fireEvent.focusIn(dateBtn);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.getAllByRole("tooltip")).toHaveLength(1);
     const tooltip = screen.getByRole("tooltip");
     expect(tooltip.querySelector(".chart-jump-chip-dot")).toBeNull();
     expect(tooltip.textContent).toContain("과거 보기 · 2026-11-05 (목)");
@@ -121,6 +145,10 @@ describe("ChartJumpChip", () => {
     expect(tooltip.textContent).toContain("비교 종목 숨김");
     expect(tooltip.textContent).toContain("일부 날짜 수정주가 미반영 (2026-11-03)");
     expect(tooltip.textContent).toContain("날짜 클릭: 달력 선택 · 실시간 클릭: 오늘로 복귀");
+
+    fireEvent.blur(dateBtn);
+    fireEvent.focusOut(dateBtn);
+    expect(screen.queryByRole("tooltip")).toBeNull();
 
     fireEvent.click(within(group!).getByRole("button", { name: "전 거래일" }));
     expect(ctrl.stepJumpDate).toHaveBeenCalledWith(-1);
@@ -143,7 +171,12 @@ describe("ChartJumpChip", () => {
       compareHidden: false,
     });
 
-    const { container } = render(<ChartJumpChip cellId={CELL} />);
+    const { container } = render(
+      <>
+        <ChartJumpChip cellId={CELL} />
+        <TooltipHost />
+      </>,
+    );
     const dateBtn = container.querySelector<HTMLButtonElement>("[data-jump-date]")!;
     expect(dateBtn.querySelector("[data-jump-viewing]")).toBeNull();
     expect(dateBtn.querySelector("[data-jump-unadjusted-mark]")).toBeNull();
@@ -281,7 +314,12 @@ describe("ChartJumpChip", () => {
       unadjustedDays: [],
       compareHidden: false,
     });
-    const { container } = render(<ChartJumpChip cellId={CELL} />);
+    const { container } = render(
+      <>
+        <ChartJumpChip cellId={CELL} />
+        <TooltipHost />
+      </>,
+    );
     const group = container.querySelector<HTMLElement>(`[data-jump-chip="${CELL}"]`);
     expect(group?.hasAttribute("data-returning")).toBe(true);
     expect(group?.querySelector(".chart-jump-rewind-icon")).not.toBeNull();
@@ -298,7 +336,12 @@ describe("ChartJumpChip", () => {
       unadjustedDays: [],
       compareHidden: false,
     });
-    const { container } = render(<ChartJumpChip cellId={CELL} />);
+    const { container } = render(
+      <>
+        <ChartJumpChip cellId={CELL} />
+        <TooltipHost />
+      </>,
+    );
     const group = container.querySelector<HTMLElement>(`[data-jump-chip="${CELL}"]`)!;
     fireEvent.click(within(group).getByRole("button", { name: "전 거래일" }));
     fireEvent.click(container.querySelector<HTMLButtonElement>("[data-jump-date]")!);

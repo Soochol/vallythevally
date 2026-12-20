@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type UIEvent } from "react";
+import { useEffect, useId, useRef, type UIEvent } from "react";
 import type { SimilarWindowFilters } from "../../api/generated/SimilarWindowFilters";
 import type { SearchSession, SimilarSort, VisibleMatchRow } from "../../stores/similar";
 import {
@@ -13,14 +13,6 @@ import { StarIcon } from "../../ui/icons";
 import { Segmented } from "../ui/Segmented";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { MiniCandles } from "./MiniCandles";
-import { SimilarRowTip } from "./SimilarRowTip";
-
-const TIP_DELAY_MS = 120;
-
-interface TipTarget {
-  readonly key: CaseKey;
-  readonly element: HTMLElement;
-}
 
 interface SimilarMatchListProps {
   session: SearchSession;
@@ -66,21 +58,6 @@ export function SimilarMatchList({
   const wasHiddenRef = useRef<boolean>(false);
   const prevCursorRef = useRef<number>(cursorIndex);
   const prevSessionIdRef = useRef<string>(session.id);
-  const [tipTarget, setTipTarget] = useState<TipTarget | null>(null);
-  const tipTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const hideTip = useCallback(() => {
-    if (tipTimerRef.current !== null) clearTimeout(tipTimerRef.current);
-    tipTimerRef.current = null;
-    setTipTarget(null);
-  }, []);
-
-  const showTipSoon = useCallback((target: TipTarget) => {
-    if (tipTimerRef.current !== null) clearTimeout(tipTimerRef.current);
-    tipTimerRef.current = setTimeout(() => setTipTarget(target), TIP_DELAY_MS);
-  }, []);
-
-  useEffect(() => hideTip, [hideTip]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -120,12 +97,10 @@ export function SimilarMatchList({
 
   const activeRow = cursorIndex >= 0 ? rows[cursorIndex] ?? null : null;
   const activeOptionId = activeRow ? `${listId}-opt-${cursorIndex}` : undefined;
-  const tipRow = tipTarget ? rows.find((r) => r.key === tipTarget.key) ?? null : null;
   const newCount = session.newAfterDay ? rows.filter((r) => r.isNew).length : 0;
   const bookmarkCount = session.bookmarks.length;
 
   const handleScroll = (e: UIEvent<HTMLDivElement>) => {
-    hideTip();
     if (e.currentTarget.clientHeight === 0) return;
     onScrollChange(e.currentTarget.scrollTop);
   };
@@ -255,9 +230,6 @@ export function SimilarMatchList({
                   data-testid="similar-match-row"
                   className="sim-row"
                   onClick={() => onSelect(row)}
-                  onPointerEnter={(e) => showTipSoon({ key: row.key, element: e.currentTarget })}
-                  onPointerLeave={hideTip}
-                  onPointerDown={hideTip}
                 >
                   <div className="sim-row-main">
                     <div className="sim-row-thumb">
@@ -309,7 +281,6 @@ export function SimilarMatchList({
           </div>
         )}
       </div>
-      {tipTarget && tipRow && <SimilarRowTip session={session} row={tipRow} anchor={tipTarget.element} onClose={hideTip} />}
     </div>
   );
 }

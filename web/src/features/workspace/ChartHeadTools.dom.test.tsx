@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { GroupNode } from "../../layout/dock/tree";
@@ -55,6 +55,7 @@ beforeEach(() => {
 resetDomAfterEach();
 
 afterEach(() => {
+  vi.useRealTimers();
   resetReplayStores();
 });
 
@@ -271,15 +272,26 @@ describe("ChartHeadTools 호가 복기 토글", () => {
     useLayoutStore.setState({ layout });
   }
 
-  test("일봉·지수 차트에서는 호가 복기가 비활성 상태로 자리를 지키고 툴팁을 보이며 눌러도 반응하지 않는다", async () => {
+  test("일봉·지수 차트에서는 호가 복기가 비활성 상태로 자리를 지키고 호버에서는 툴팁을 띄우지 않으며 포커스에서만 이유 툴팁을 보인다", async () => {
     seedMinuteCharts("D");
     const { unmount } = renderTools(<><ChartHeadTools cellId={CELL} variant="dock" /><TooltipHost /><Toast /></>);
     const dailyToggle = await screen.findByTestId("chart-replay-toggle");
     expect(dailyToggle.getAttribute("aria-disabled")).toBe("true");
     expect(dailyToggle.hasAttribute("aria-pressed")).toBe(false);
     expect(dailyToggle.getAttribute("title")).toBe("분봉에서 쓸 수 있습니다");
+    vi.useFakeTimers();
     fireEvent.pointerOver(dailyToggle);
-    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("분봉에서 쓸 수 있습니다"));
+    expect(dailyToggle.hasAttribute("title")).toBe(false);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerOut(dailyToggle);
+    expect(dailyToggle.getAttribute("title")).toBe("분봉에서 쓸 수 있습니다");
+    fireEvent.focusIn(dailyToggle);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.getByRole("tooltip").textContent).toBe("분봉에서 쓸 수 있습니다");
+    fireEvent.focusOut(dailyToggle);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    vi.useRealTimers();
     fireEvent.click(dailyToggle);
     expect(useReplayStore.getState().replays.size).toBe(0);
     expect(screen.queryByRole("status")).toBeNull();
@@ -295,8 +307,19 @@ describe("ChartHeadTools 호가 복기 토글", () => {
     expect(indexToggle.getAttribute("aria-disabled")).toBe("true");
     expect(indexToggle.hasAttribute("aria-pressed")).toBe(false);
     expect(indexToggle.getAttribute("title")).toBe("종목 분봉에서 쓸 수 있습니다");
+    vi.useFakeTimers();
     fireEvent.pointerOver(indexToggle);
-    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe("종목 분봉에서 쓸 수 있습니다"));
+    expect(indexToggle.hasAttribute("title")).toBe(false);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    fireEvent.pointerOut(indexToggle);
+    expect(indexToggle.getAttribute("title")).toBe("종목 분봉에서 쓸 수 있습니다");
+    fireEvent.focusIn(indexToggle);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.getByRole("tooltip").textContent).toBe("종목 분봉에서 쓸 수 있습니다");
+    fireEvent.focusOut(indexToggle);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    vi.useRealTimers();
     fireEvent.click(indexToggle);
     expect(useReplayStore.getState().replays.size).toBe(0);
     expect(screen.queryByRole("status")).toBeNull();
@@ -403,7 +426,7 @@ describe("ChartHeadTools 호가 복기 토글", () => {
     useLayoutStore.setState({ layout, lockedWindows: [CELL], groupSymbols: { a: "000660" } });
   }
 
-  test("연동 종목과 다른 고정 차트는 토글이 비활성화되고 호버·포커스 시 툴팁으로 이유를 보여준다", async () => {
+  test("연동 종목과 다른 고정 차트는 토글이 비활성화되고 호버에서는 title만 숨기며 포커스 시 툴팁으로 이유를 보여준다", async () => {
     seedLockedMismatch();
     renderTools(<><ChartHeadTools cellId={CELL} variant="window" /><TooltipHost /><Toast /></>);
     const toggle = await screen.findByTestId("chart-replay-toggle");
@@ -411,13 +434,20 @@ describe("ChartHeadTools 호가 복기 토글", () => {
     expect(toggle.getAttribute("aria-disabled")).toBe("true");
     expect(toggle.hasAttribute("aria-pressed")).toBe(false);
 
+    vi.useFakeTimers();
     fireEvent.pointerOver(toggle);
-    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe(BLOCKED_REASON));
+    expect(toggle.hasAttribute("title")).toBe(false);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.queryByRole("tooltip")).toBeNull();
     fireEvent.pointerOut(toggle);
-    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    expect(toggle.getAttribute("title")).toBe(BLOCKED_REASON);
 
     fireEvent.focusIn(toggle);
-    await waitFor(() => expect(screen.getByRole("tooltip").textContent).toBe(BLOCKED_REASON));
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(screen.getByRole("tooltip").textContent).toBe(BLOCKED_REASON);
+    fireEvent.focusOut(toggle);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    vi.useRealTimers();
   });
 
   test("비활성 토글을 인라인과 접힌 팝오버에서 눌러도 복기가 열리거나 옮겨지지 않고 토스트가 뜬다", async () => {

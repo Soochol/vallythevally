@@ -117,6 +117,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
 
   const pillRef = useRef<HTMLDivElement>(null);
   const dateBtnRef = useRef<HTMLButtonElement>(null);
+  const pointerFocusRef = useRef(false);
   const [tooltipOpen, setTooltipOpen] = useState(false);
   const tooltipId = useId();
 
@@ -153,8 +154,6 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           event.stopPropagation();
           activateCell();
         }}
-        onPointerEnter={() => { if (!calOpen) setTooltipOpen(true); }}
-        onPointerLeave={() => setTooltipOpen(false)}
       >
         <button
           type="button"
@@ -171,14 +170,24 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
           type="button"
           className="chart-jump-pill-btn chart-jump-pill-date"
           data-jump-date=""
+          data-own-tooltip=""
           aria-label={`과거 보기 ${state.date} · 날짜 선택`}
           aria-haspopup="dialog"
           aria-expanded={calOpen}
           aria-describedby={tooltipOpen && !calOpen ? tooltipId : undefined}
           title={keyTitle("날짜 선택", actionKeys, "jumpCalendar")}
-          onFocus={() => { if (!calOpen) setTooltipOpen(true); }}
-          onBlur={() => setTooltipOpen(false)}
-          onClick={() => { if (state.returningToLive) return; activateCell(); setTooltipOpen(false); toggleCalendar(cellId); }}
+          onPointerDown={() => { pointerFocusRef.current = true; setTooltipOpen(false); }}
+          onPointerUp={() => { pointerFocusRef.current = false; }}
+          onPointerCancel={() => { pointerFocusRef.current = false; }}
+          onMouseDown={() => { pointerFocusRef.current = true; setTooltipOpen(false); }}
+          onMouseUp={() => { pointerFocusRef.current = false; }}
+          onFocus={() => {
+            const fromPointer = pointerFocusRef.current;
+            pointerFocusRef.current = false;
+            if (!fromPointer && !calOpen) setTooltipOpen(true);
+          }}
+          onBlur={() => { pointerFocusRef.current = false; setTooltipOpen(false); }}
+          onClick={() => { pointerFocusRef.current = false; setTooltipOpen(false); if (state.returningToLive) return; activateCell(); toggleCalendar(cellId); }}
         >
           <RewindIcon size={12} />
           <span className="chart-jump-date-full">{dateParts.full}</span>
