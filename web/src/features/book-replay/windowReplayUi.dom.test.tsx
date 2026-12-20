@@ -74,22 +74,27 @@ async function startReplayAt(clock: string, period: "1m" | "5m" = "5m") {
   });
 }
 
-test("복기 중에는 열 머리 가운데에 복기 시각이 오고 호가 수집 문구와 실시간 시계는 사라진다", async () => {
+test("복기 중에는 별도 열 머리 없이 바닥 가운데 시계 자리에 복기 시각이 오고 실시간 시계는 대체된다", async () => {
   setup();
   const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
   await waitFor(() => expect(within(orderWindow()).getAllByTestId("order-chip")).toHaveLength(1));
-  expect(within(bookWindow()).queryByTestId("replay-head-time")).toBeNull();
+  expect(within(bookWindow()).queryByTestId("book-column-head")).toBeNull();
+  expect(within(orderWindow()).queryByTestId("order-colhead")).toBeNull();
 
   await startReplayAt("09:00:00");
 
   await waitFor(() => {
     for (const root of [bookWindow(), orderWindow()]) {
-      const time = within(root).getByTestId("replay-head-time");
-      expect(time.textContent).toBe("11/09 09:04:59");
-      expect(time.getAttribute("data-second")).toBe(String(unixKst("09:04:59")));
-      expect(time.hasAttribute("data-gap")).toBe(false);
-      expect(within(root).queryByTestId("footer-clock")).toBeNull();
-      expect(within(root).getByTestId("footer-ratio").textContent).toMatch(/^매도\/매수 \d+\.\d{2}$/);
+      expect(within(root).queryByTestId("book-column-head")).toBeNull();
+      expect(within(root).queryByTestId("order-colhead")).toBeNull();
+      expect(within(root).queryByTestId("replay-head-time")).toBeNull();
+      expect(within(root).queryByTestId("footer-ratio")).toBeNull();
+      const clock = within(root).getByTestId("footer-clock");
+      expect(clock.getAttribute("data-view")).toBe("replay");
+      expect(clock.getAttribute("data-second")).toBe(String(unixKst("09:04:59")));
+      expect(clock.textContent).toBe("09:04:59");
+      expect(clock.hasAttribute("data-gap")).toBe(false);
+      expect(clock.getAttribute("title")).toMatch(/^수집 호가 11\/09 09:04:59 · 매도\/매수 \d+\.\d{2}$/);
       expect(root.textContent).not.toContain("수집 호가");
     }
   });
@@ -152,19 +157,25 @@ test("수집이 끊긴 구간에서는 구간과 앞뒤 보기 단추를 보이�
       expect(within(root).getByTestId("replay-gap-range").textContent).toBe("09:30 ~ 09:46");
       expect(within(root).getByTestId("replay-gap-before").textContent).toBe("09:29 보기");
       expect(within(root).getByTestId("replay-gap-after").textContent).toBe("09:46 보기");
-      expect(within(root).getByTestId("replay-head-time").hasAttribute("data-gap")).toBe(true);
+      expect(within(root).queryByTestId("book-column-head")).toBeNull();
+      expect(within(root).queryByTestId("order-colhead")).toBeNull();
+      expect(within(root).queryByTestId("replay-head-time")).toBeNull();
+      expect(within(root).queryByTestId("footer-ratio")).toBeNull();
+      const clock = within(root).getByTestId("footer-clock");
+      expect(clock.getAttribute("data-view")).toBe("replay");
+      expect(clock.hasAttribute("data-gap")).toBe(true);
     }
   });
 
   fireEvent.click(within(bookWindow()).getByTestId("replay-gap-before"));
-  await waitFor(() => expect(within(bookWindow()).getByTestId("replay-head-time").textContent).toBe("11/09 09:29:59"));
-  expect(within(orderWindow()).getByTestId("replay-head-time").textContent).toBe("11/09 09:29:59");
+  await waitFor(() => expect(within(bookWindow()).getByTestId("footer-clock").textContent).toBe("09:29:59"));
+  expect(within(orderWindow()).getByTestId("footer-clock").textContent).toBe("09:29:59");
   expect(within(bookWindow()).getByTestId("price-ladder")).not.toBeNull();
 
   await startReplayAt("09:30:00");
   await waitFor(() => expect(within(orderWindow()).getByTestId("replay-gap-after")).not.toBeNull());
   fireEvent.click(within(orderWindow()).getByTestId("replay-gap-after"));
-  await waitFor(() => expect(within(orderWindow()).getByTestId("replay-head-time").textContent).toBe("11/09 09:46:59"));
+  await waitFor(() => expect(within(orderWindow()).getByTestId("footer-clock").textContent).toBe("09:46:59"));
   view.client.clear();
 });
 

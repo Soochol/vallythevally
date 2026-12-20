@@ -27,7 +27,7 @@ import { AccountBand, type AccountPanelKind } from "./AccountBand";
 import { averageRowPrice, heldNowOf, type HoldingView, type ProfitUnit, thenAveragePrice, toggledUnit } from "./holdingSummary";
 import { BuyableChip } from "./HoldingSummary";
 import { orderEntryKey } from "../../layout/windows/orderEntries";
-import { type HoverCell, type LadderActions, OrderLadder, OrderReplayHead } from "./OrderLadder";
+import { type HoverCell, type LadderActions, OrderLadder } from "./OrderLadder";
 import { type BuyRatioPercent, orderQuantityForPrice, type PriceGroup, type PriceKey, quantityForAmount, typedQuantity } from "./orderRules";
 import { AMOUNT_UNIT_WON, ladderRowHeightPx, type PresetMode } from "../../layout/windows/orderSettings";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
@@ -154,7 +154,7 @@ function OrderBody({
   const ladderOrders = useLadderOrders(code, replay.kind === "past" ? replayFills.moment : null, replayFills.account, replayFills.ghostGate);
   const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome), canAmend(route.capabilities));
   const dragging = useStoreValue(drag.views, (view) => view !== null);
-  const { body, rows, expected, headTime } = useLadderView(market, { code, windowId: id, pager: infoPager, pickSource: "order", holdRows: dragging });
+  const { body, rows, expected } = useLadderView(market, { code, windowId: id, pager: infoPager, pickSource: "order", holdRows: dragging });
   const averagePrice = useMemo(() => {
     if (!settings.averageDot) return null;
     if (replayViewingPast) return thenAveragePrice(thenHolding, rows.map((row) => row.price));
@@ -297,12 +297,9 @@ function OrderBody({
       )}
       <div className="bk-ladder od-ladder-wrap" data-orders-stale={data.problem?.ordersStale ? "" : undefined} data-state={shownLadder ? undefined : ""}>
         {body.kind === "replayNone" ? (
-          <>
-            {headTime !== null && <OrderReplayHead replayTime={headTime} />}
-            <ReplayNoneEmpty replay={body.replay} actions={replayActions} />
-          </>
+          <ReplayNoneEmpty replay={body.replay} actions={replayActions} />
         ) : body.kind === "past" || body.kind === "live" ? (
-          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={body.ladder.rows} previousClose={body.ladder.previousClose} groups={data.groups} replayGroups={body.kind === "past" ? ladderOrders.groups : null} replayGhosts={body.kind === "past" ? ladderOrders.ghosts : null} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replayTime={headTime} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={body.kind === "past" ? replayFills.fills : null} dayPrices={body.ladder.dayPrices} limits={body.ladder.limits} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={body.ladder.expectedPrice} viState={expected.viState} auctionState={expected.auctionState} rowSlots={body.ladder.rowSlots} actions={ladderActions} onPriceClick={body.ladder.onPriceClick} />
+          <OrderLadder windowId={id} sessionScope={`${code}:${market.venue}`} lastPrice={replay.kind === "live" ? feed.lastPrice : null} lastPriceAt={replay.kind === "live" ? feed.lastPriceAt : null} rows={body.ladder.rows} previousClose={body.ladder.previousClose} groups={data.groups} replayGroups={body.kind === "past" ? ladderOrders.groups : null} replayGhosts={body.kind === "past" ? ladderOrders.ghosts : null} writable={writable} replayLocked={replayLocked} amendable={canAmend(route.capabilities)} onReplayBlocked={commands.notifyReplayLocked} replaying={replayViewingPast} previewQuantity={quantity} buyRatio={buyRatioActive} buying={data.capacity.buying} hover={hover} hoveredPrice={hoveredPrice} averagePrice={averagePrice} averageLabel={replayViewingPast ? "당시 평단가" : "평단가"} fills={body.kind === "past" ? replayFills.fills : null} dayPrices={body.ladder.dayPrices} limits={body.ladder.limits} divider={settings.divider} rateShown={settings.rate} rowHeightPx={rowHeightPx} ladder={ladder} drag={drag} expectedPrice={body.ladder.expectedPrice} viState={expected.viState} auctionState={expected.auctionState} rowSlots={body.ladder.rowSlots} actions={ladderActions} onPriceClick={body.ladder.onPriceClick} />
         ) : body.failed ? (
           <ErrorState message="호가를 불러오지 못했습니다" retry={body.retry} />
         ) : (

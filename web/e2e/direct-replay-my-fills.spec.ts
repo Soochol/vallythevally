@@ -276,7 +276,8 @@ test("체결 이력 응답이 붙잡혀 있어도 호가 복기와 재생이 그
   await pointMinute(page, 9, 3);
   await held.received;
   await expect(order.locator(".mw-lr")).toHaveCount(20);
-  await expect(order.getByTestId("replay-head-time")).toHaveText("11/25 09:03:59");
+  await expect(order.getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(order.getByTestId("footer-clock")).toHaveText("11/25 09:03:59");
   expect(await shownIn(order)).toEqual([]);
   expect(await chartMarksOf(page)).toEqual([]);
 

@@ -169,6 +169,7 @@
   .od-presets { padding-left:var(--size-3); }
   .od-preset { min-width:max-content; }
   .od-ladder .mw-qty-change { display:none; }
+  .od-footer .mw-strip-clock-date { display:none; }
 }
 @container od (width < 360px) {
   .od > * { --mw-price-col:var(--size-72); }

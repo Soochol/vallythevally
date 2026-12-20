@@ -103,15 +103,18 @@ test("호가 복기 ON 직후와 과거 호가 동안 호가주문창은 수량 
   await expect(win(page)).toHaveAttribute("data-replay", "past");
   expect(await win(page).evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
   expect(await win(page).locator(".od-ladder-wrap").evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
-  await expect(win(page).getByTestId("replay-head-time")).toHaveText("11/23 09:04:59");
+  await expect(win(page).getByTestId("order-colhead")).toHaveCount(0);
+  await expect(win(page).getByTestId("replay-head-time")).toHaveCount(0);
+  await expect(win(page).getByTestId("footer-ratio")).toHaveCount(0);
+  await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(win(page).getByTestId("footer-clock")).toHaveText("09:04:59");
+  await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("title", "수집 호가 11/23 09:04:59 · 매도/매수 0.53");
   await expect(lockRow(page)).toBeVisible();
-  const replayHead = (await win(page).getByTestId("order-colhead").boundingBox())!;
   const ladderDuring = (await win(page).getByTestId("order-ladder").boundingBox())!;
   expect(Math.abs(ladderDuring.y - ladderBefore.y)).toBeLessThanOrEqual(1);
-  expect(Math.abs(ladderDuring.height - (ladderBefore.height + replayHead.height))).toBeLessThanOrEqual(1);
+  expect(Math.abs(ladderDuring.height - ladderBefore.height)).toBeLessThanOrEqual(1);
   await expect(win(page).getByTestId("order-total-ask")).toHaveText("1,234");
   await expect(win(page).getByTestId("order-total-bid")).toHaveText("2,345");
-  await expect(win(page).getByTestId("footer-ratio")).toHaveText("매도/매수 0.53");
   await expect(win(page).getByTestId("order-symbol-price")).toHaveCount(0);
   await expect(win(page).locator(".mw-lr[data-current] .mw-px-num")).toHaveText("70,300");
   await expect(win(page).getByTestId("ladder-trade")).toHaveCount(2);
@@ -133,7 +136,8 @@ test("호가 복기 ON 직후와 과거 호가 동안 호가주문창은 수량 
   await expect(win(page)).toHaveAttribute("data-writable", "");
   await expect(lockRow(page)).toHaveCount(0);
   await expect(win(page).getByTestId("order-quantity-row")).toBeVisible();
-  await expect(win(page).getByTestId("replay-head-time")).toHaveCount(0);
+  await expect(win(page).getByTestId("order-colhead")).toHaveCount(0);
+  await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
   await expect(status(page)).toHaveCount(0);
   await expect(win(page).getByTestId("order-total-ask")).toHaveText("1,000");
   await cellAt(page, "buy", 70_100).dblclick();
@@ -228,13 +232,15 @@ test("과거 호가를 보는 동안 미체결 칩과 합계 칩은 그려지지
   expect(api.writes).toEqual([]);
 });
 
-test("수집 호가가 없는 봉이면 호가주문창 사다리를 비우고 열 머리에 끊김 시각을 보이며 잠금 줄을 유지한다", async ({ page, scenario }) => {
+test("수집 호가가 없는 봉이면 호가주문창 사다리를 비우고 바닥 시계에 끊김 시각을 보이며 잠금 줄을 유지한다", async ({ page, scenario }) => {
   const api = await openReady(page, scenario);
   await pointAt(page, at(9, 25));
   await expect(win(page)).toHaveAttribute("data-replay", "none");
   await expect(lockRow(page)).toBeVisible();
   await expect(lockRow(page).getByTestId("order-replay-exit")).toBeVisible();
-  await expect(win(page).getByTestId("replay-head-time")).toHaveAttribute("data-gap", "");
+  await expect(win(page).getByTestId("order-colhead")).toHaveCount(0);
+  await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-gap", "");
   await expect(win(page).getByTestId("replay-gap-range")).toHaveText("09:21 ~ 09:30");
   await expect(win(page).getByTestId("price-ladder")).toHaveCount(0);
   await expect(win(page).getByTestId("order-total-ask")).toHaveText("-");

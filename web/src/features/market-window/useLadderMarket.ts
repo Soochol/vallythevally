@@ -18,7 +18,7 @@ import { useAfterHoursTotals } from "../book/useAfterHoursTotals";
 import { useClosingBook } from "../book/useClosingDepth";
 import { useTradingCalendar } from "../book/useTradingCalendar";
 import { type BookFeed, useBookFeed } from "../book/useBookFeed";
-import type { ReplayView } from "../book-replay/replay";
+import { isReplayGap, type ReplayView } from "../book-replay/replay";
 import { useBookReplay, useBookReplayEnabled, useBookReplayOrderLock } from "../book-replay/useBookReplay";
 import type { LastTrade, TradeRow } from "../../feed/tradeTape";
 import { useTradeTape } from "../trades/useTradeTape";
@@ -156,10 +156,24 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const current = shownAfterHours(nowSeconds, calendar);
   const shown = useMemo(() => ({ slot: { session: current.slot.session, day: current.slot.day }, live: current.live }), [current.slot.session, current.slot.day, current.live]);
   const nxtEnabledKnown = symbolInfo === undefined ? null : nxtEnabled;
-  const replayAt = replay.kind === "live" ? null : replay.at;
+  const replayKind = replay.kind;
+  const replayAt = replayKind === "live" ? null : replay.at;
+  const replayGap = isReplayGap(replay);
   const footerView = useMemo(
-    () => footerViewOf({ replayKind: replay.kind, replayAt, venue, nxtEnabled: nxtEnabledKnown, shown, choice: pager.totalsChoice }),
-    [replay.kind, replayAt, venue, nxtEnabledKnown, shown, pager.totalsChoice],
+    () =>
+      footerViewOf({
+        replay:
+          replayKind === "live"
+            ? { kind: "live" }
+            : replayKind === "past" && replayAt !== null
+              ? { kind: "past", at: replayAt }
+              : { kind: "none", at: replayAt, gap: replayGap },
+        venue,
+        nxtEnabled: nxtEnabledKnown,
+        shown,
+        choice: pager.totalsChoice,
+      }),
+    [replayKind, replayAt, replayGap, venue, nxtEnabledKnown, shown, pager.totalsChoice],
   );
   const afterHoursTotals = useAfterHoursTotals({ code, shown, feed: feed.afterHours, asking: footerView.kind === "afterHours" && liveEnabled && !isIndexCode(code) });
   const { chooseTotals } = pager;

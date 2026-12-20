@@ -51,6 +51,10 @@ export const REPLAY_REASON = {
   failed: "수집 호가를 불러오지 못했습니다",
 } as const;
 
+export function isReplayGap(replay: ReplayView): boolean {
+  return replay.kind === "none" && (replay.gap !== undefined || replay.reason === REPLAY_REASON.gap);
+}
+
 const MAX_REPLAY_TRADES = 10;
 const REGULAR_OPEN_MINUTE = 9 * 60;
 const EMPTY_DAY_PRICES: DayPrices = { open: null, high: null, low: null };

@@ -291,7 +291,8 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
   await hoverBar(page, at(9, 0));
 
   await expect(bookWin(page)).toHaveAttribute("data-replay", "past");
-  await expect(bookWin(page).getByTestId("replay-head-time")).toHaveText("11/23 09:04:59");
+  await expect(bookWin(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(bookWin(page).getByTestId("footer-clock")).toHaveText("09:04:59");
   await expect(bookWin(page).getByTestId("price-ladder")).toContainText("71,200");
 
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
@@ -510,7 +511,8 @@ test("진행 중 봉, 수집 끊김, 미수집 종목 상태에서 4창이 일�
     await expect(win).toHaveAttribute("data-replay", "none");
   }
   await expect(bookWin(page).locator(".ui-state-title")).toHaveText("호가 수집이 끊긴 구간입니다");
-  await expect(bookWin(page).getByTestId("replay-head-time")).toHaveAttribute("data-gap", "");
+  await expect(bookWin(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(bookWin(page).getByTestId("footer-clock")).toHaveAttribute("data-gap", "");
   for (const win of [tradesWin(page), programWin(page), brokersWin(page)]) {
     await expect(win.getByTestId("replay-strip")).toHaveText("수집이 끊긴 시각입니다");
   }

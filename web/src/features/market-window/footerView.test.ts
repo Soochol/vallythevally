@@ -5,7 +5,7 @@ import { footerTotals, footerViewOf, totalLabel } from "./footerView";
 
 const LIVE_PRE: ShownAfterHours = { slot: { session: "pre", day: 20_500 }, live: true };
 const IDLE_POST: ShownAfterHours = { slot: { session: "post", day: 20_500 }, live: false };
-const base = { replayKind: "live", replayAt: null, venue: "combined", nxtEnabled: false, shown: LIVE_PRE, choice: null } as const;
+const base = { replay: { kind: "live" }, venue: "combined", nxtEnabled: false, shown: LIVE_PRE, choice: null } as const;
 
 describe("footerViewOf", () => {
   it("진행 중이면 시간외, 아니면 시계가 처음 모양이다", () => {
@@ -35,9 +35,10 @@ describe("footerViewOf", () => {
   });
 
   it("복기 시각을 알면 지나간 호가든 자료 없는 구간이든 복기 보기이고 시각을 모르면 전환할 수 없는 시계다", () => {
-    expect(footerViewOf({ ...base, replayKind: "past", replayAt: 1_800_000_000, choice: "afterHours" })).toEqual({ kind: "replay", at: 1_800_000_000 });
-    expect(footerViewOf({ ...base, replayKind: "none", replayAt: 1_800_000_000, choice: "afterHours" })).toEqual({ kind: "replay", at: 1_800_000_000 });
-    expect(footerViewOf({ ...base, replayKind: "none", choice: "afterHours" })).toEqual({ kind: "fixedClock" });
+    expect(footerViewOf({ ...base, replay: { kind: "past", at: 1_800_000_000 }, choice: "afterHours" })).toEqual({ kind: "replay", at: 1_800_000_000, gap: false });
+    expect(footerViewOf({ ...base, replay: { kind: "none", at: 1_800_000_000, gap: false }, choice: "afterHours" })).toEqual({ kind: "replay", at: 1_800_000_000, gap: false });
+    expect(footerViewOf({ ...base, replay: { kind: "none", at: 1_800_000_000, gap: true }, choice: "afterHours" })).toEqual({ kind: "replay", at: 1_800_000_000, gap: true });
+    expect(footerViewOf({ ...base, replay: { kind: "none", at: null, gap: false }, choice: "afterHours" })).toEqual({ kind: "fixedClock" });
   });
 });
 

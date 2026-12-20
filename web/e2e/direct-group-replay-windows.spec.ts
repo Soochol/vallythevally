@@ -20,9 +20,12 @@ test("같은 그룹의 차트·10호가·호가주문·체결·프로그램 체�
 
   const sameGroup = [bookOf(page, "book-a"), orderOf(page, "order-a"), tradesOf(page, "trades-a"), programOf(page, "program-a"), brokersOf(page, "brokers-a")];
   for (const root of sameGroup) await expect(root).toHaveAttribute("data-replay", "past");
+  await expect(bookOf(page, "book-a").getByTestId("book-column-head")).toHaveCount(0);
+  await expect(orderOf(page, "order-a").getByTestId("order-colhead")).toHaveCount(0);
   for (const root of [bookOf(page, "book-a"), orderOf(page, "order-a")]) {
-    await expect(root.getByTestId("replay-head-time")).toHaveAttribute("data-second", String(MIDNIGHT + POINTED_SECOND));
-    await expect(root.getByTestId("replay-head-time")).toHaveText("11/25 09:02:59");
+    await expect(root.getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+    await expect(root.getByTestId("footer-clock")).toHaveAttribute("data-second", String(MIDNIGHT + POINTED_SECOND));
+    await expect(root.getByTestId("footer-clock")).toHaveText("11/25 09:02:59");
   }
   const lastBook = day.dayBook.books.find((book) => book.minute === 542)!;
   await expect(bookOf(page, "book-a").getByTestId("book-total-ask")).toHaveText(group(lastBook.totalAsk));
@@ -36,7 +39,7 @@ test("같은 그룹의 차트·10호가·호가주문·체결·프로그램 체�
 
   const otherGroup = [bookOf(page, "book-b"), orderOf(page, "order-b"), tradesOf(page, "trades-b"), programOf(page, "program-b"), brokersOf(page, "brokers-b")];
   for (const root of otherGroup) await expect(root).not.toHaveAttribute("data-replay");
-  await expect(bookOf(page, "book-b").getByTestId("replay-head-time")).toHaveCount(0);
+  await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
   await pollSaved(() => activeFeedSubs(scenario, "book", GROUP_B.code).length).toBeGreaterThan(0);
 
   const bookSub = activeFeedSubs(scenario, "book", GROUP_B.code).at(-1)!.sub;
@@ -61,11 +64,12 @@ test("09:20 1분봉을 가리키면 막대와 그 그룹의 모든 창이 09:20:
   await expect(clockOf(page, "cell-0")).toHaveAttribute("data-second", String(expectedSecond));
   await expect(clockOf(page, "cell-0")).toHaveText("11/25 09:20:59");
   for (const root of [bookOf(page, "book-a"), orderOf(page, "order-a")]) {
-    await expect(root.getByTestId("replay-head-time")).toHaveAttribute("data-second", String(MIDNIGHT + expectedSecond));
-    await expect(root.getByTestId("replay-head-time")).toHaveText("11/25 09:20:59");
+    await expect(root.getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+    await expect(root.getByTestId("footer-clock")).toHaveAttribute("data-second", String(MIDNIGHT + expectedSecond));
+    await expect(root.getByTestId("footer-clock")).toHaveText("11/25 09:20:59");
   }
   await expect(brokersOf(page, "brokers-a").getByTestId("brokers-time")).toHaveText("09:20");
-  await expect(bookOf(page, "book-b").getByTestId("replay-head-time")).toHaveCount(0);
+  await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
 });
 
 const rowsOf = (root: Locator) => root.getByTestId("ladder-info").evaluateAll((rows): [string, string][] => rows.map((row) => [row.querySelector("span")?.textContent ?? "", row.querySelector("b")?.textContent ?? ""]));
@@ -94,14 +98,16 @@ test("수집이 끊긴 시각을 고르면 재생이 꺼지고 호가창에 끊�
   await expect(clockOf(page, "cell-0")).toHaveAttribute("data-second", String(secOfDay(9, 7, 59)));
   await expect(barOf(page, "cell-0")).toHaveAttribute("data-mode", "explore");
   await expect(playOf(page, "cell-0")).toBeDisabled();
+  await expect(bookOf(page, "book-a").getByTestId("book-column-head")).toHaveCount(0);
+  await expect(orderOf(page, "order-a").getByTestId("order-colhead")).toHaveCount(0);
   for (const root of [bookOf(page, "book-a"), orderOf(page, "order-a")]) {
-    await expect(root.getByTestId("replay-head-time")).toHaveAttribute("data-gap", "");
+    await expect(root.getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+    await expect(root.getByTestId("footer-clock")).toHaveAttribute("data-gap", "");
     await expect(root.getByTestId("replay-gap-range")).toHaveText("09:05 ~ 09:10");
     await expect(root.getByTestId("replay-gap-before")).toHaveText("09:04 보기");
     await expect(root.getByTestId("replay-gap-after")).toHaveText("09:10 보기");
-    await expect(root.getByTestId("footer-clock")).toHaveCount(0);
   }
-  await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toBeVisible();
+  await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
   await releaseFocus(page);
   await page.keyboard.press("Space");
   await expect(barOf(page, "cell-0")).toHaveAttribute("data-mode", "explore");

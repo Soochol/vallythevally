@@ -4,29 +4,33 @@ import type { Venue } from "../../api/generated/Venue";
 import { AFTER_HOURS_SESSION_LABEL, type ShownAfterHours } from "../book/afterHoursSlot";
 import { type StripTotals, stripTotals } from "../book/bookModel";
 import { type AfterHoursTotals, tradesAlongsideNxt } from "../book/sessionWindows";
-import type { ReplayView } from "../book-replay/replay";
 import { formatQuantity } from "./format";
 
 export type TotalsChoice = "clock" | "afterHours";
+
+export type FooterReplay =
+  | { readonly kind: "live" }
+  | { readonly kind: "past"; readonly at: UnixSeconds }
+  | { readonly kind: "none"; readonly at: UnixSeconds | null; readonly gap: boolean };
 
 export type FooterView =
   | { readonly kind: "clock"; readonly session: AfterHoursSession }
   | { readonly kind: "fixedClock" }
   | { readonly kind: "afterHours"; readonly session: AfterHoursSession }
-  | { readonly kind: "replay"; readonly at: UnixSeconds };
+  | { readonly kind: "replay"; readonly at: UnixSeconds; readonly gap: boolean };
 
 export interface FooterViewInput {
-  readonly replayKind: ReplayView["kind"];
-  readonly replayAt: UnixSeconds | null;
+  readonly replay: FooterReplay;
   readonly venue: Venue;
   readonly nxtEnabled: boolean | null;
   readonly shown: ShownAfterHours;
   readonly choice: TotalsChoice | null;
 }
 
-export function footerViewOf({ replayKind, replayAt, venue, nxtEnabled, shown, choice }: FooterViewInput): FooterView {
-  if (replayKind !== "live" && replayAt !== null) return { kind: "replay", at: replayAt };
-  if (replayKind !== "live" || venue === "nxt") return { kind: "fixedClock" };
+export function footerViewOf({ replay, venue, nxtEnabled, shown, choice }: FooterViewInput): FooterView {
+  if (replay.kind === "past") return { kind: "replay", at: replay.at, gap: false };
+  if (replay.kind === "none") return replay.at !== null ? { kind: "replay", at: replay.at, gap: replay.gap } : { kind: "fixedClock" };
+  if (venue === "nxt") return { kind: "fixedClock" };
   const session = shown.slot.session;
   const showsAfterHoursByDefault = shown.live && nxtEnabled !== null && !tradesAlongsideNxt(venue, nxtEnabled);
   const wanted = choice ?? (showsAfterHoursByDefault ? "afterHours" : "clock");
