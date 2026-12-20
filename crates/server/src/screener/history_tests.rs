@@ -7,7 +7,7 @@ use serde_json::json;
 
 use super::*;
 use crate::api::{
-    BollingerTest, Bound, Broker, Direction, IchimokuTest, MaOrder, MacdTest, Market, MinuteBarMode,
+    BollingerTest, Bound, Broker, Direction, Extreme, IchimokuTest, MaOrder, MacdTest, Market, MinuteBarMode,
     PriceField, RecentBars, RsiTest, Side, StochasticTest, SurgeField,
 };
 use crate::kiwoom::wire::{MillionWon, ScreenerListing};
@@ -126,13 +126,11 @@ fn refused_for_history_refuses_only_unsupported_conditions_and_not_status_exclud
     }))
     .unwrap();
     let refused = refused_for_history(&screen);
-    assert_eq!(refused.len(), 6);
+    assert_eq!(refused.len(), 4);
     assert_eq!(refused[0].target, ScreenerHistoryRefusalTarget::Condition { index: 1 });
-    assert_eq!(refused[1].target, ScreenerHistoryRefusalTarget::Condition { index: 2 });
-    assert_eq!(refused[2].target, ScreenerHistoryRefusalTarget::Condition { index: 3 });
-    assert_eq!(refused[3].target, ScreenerHistoryRefusalTarget::Condition { index: 4 });
-    assert_eq!(refused[4].target, ScreenerHistoryRefusalTarget::Condition { index: 5 });
-    assert_eq!(refused[5].target, ScreenerHistoryRefusalTarget::Condition { index: 6 });
+    assert_eq!(refused[1].target, ScreenerHistoryRefusalTarget::Condition { index: 4 });
+    assert_eq!(refused[2].target, ScreenerHistoryRefusalTarget::Condition { index: 5 });
+    assert_eq!(refused[3].target, ScreenerHistoryRefusalTarget::Condition { index: 6 });
 }
 
 #[test]
@@ -272,6 +270,10 @@ impl Lcg {
     fn range(&mut self, lo: u64, hi: u64) -> u64 {
         lo + (self.next() % (hi - lo + 1))
     }
+
+    fn coin(&mut self) -> bool {
+        self.next().is_multiple_of(2)
+    }
 }
 
 struct SyntheticStock {
@@ -323,24 +325,29 @@ fn build_store_up_to(
     store.write(&writes).unwrap();
     store.set_last_day(cutoff).unwrap();
 
-    let (_, conn) = store.reader_at_generation().unwrap();
-    for s in stocks {
-        for &(d, prog, whale, vi) in &s.micro {
-            if d <= cutoff {
-                let ymd = d.year() * 10_000 + i32::from(d.month()) * 100 + i32::from(d.day());
-                conn.execute(
-                    "INSERT INTO daily_micro (symbol, date, program_net_won, whale_net_won, vi_count) VALUES (?, ?, ?, ?, ?)",
-                    duckdb::params![s.code.as_str(), ymd, prog, whale, vi],
-                )
-                .unwrap();
+    let (_, mut conn) = store.reader_at_generation().unwrap();
+    let tx = conn.transaction().unwrap();
+    {
+        let mut stmt = tx
+            .prepare(
+                "INSERT INTO daily_micro (symbol, date, program_net_won, whale_net_won, vi_count) VALUES (?, ?, ?, ?, ?)",
+            )
+            .unwrap();
+        for s in stocks {
+            for &(d, prog, whale, vi) in &s.micro {
+                if d <= cutoff {
+                    let ymd = d.year() * 10_000 + i32::from(d.month()) * 100 + i32::from(d.day());
+                    stmt.execute(duckdb::params![s.code.as_str(), ymd, prog, whale, vi]).unwrap();
+                }
             }
         }
     }
+    tx.commit().unwrap();
     let edition = Edition::load(&store).unwrap();
     (dir, store, edition)
 }
 
-fn today_picks(edition: &Edition, store: &Store, screen: &RunnableScreen) -> BTreeSet<StockCode> {
+fn today_screen_result(edition: &Edition, store: &Store, screen: &RunnableScreen) -> crate::api::ScreenerResult {
     let stored_day = edition.last_day().unwrap();
     let at = KstTime::from_kst_civil(stored_day, TimeOfDay::MIDNIGHT);
     let stocks: BTreeMap<_, _> = edition
@@ -357,19 +364,40 @@ fn today_picks(edition: &Edition, store: &Store, screen: &RunnableScreen) -> BTr
         completed_at: at,
         stocks,
     };
-    let result = engine::screen(edition, screen, &batch, Observation::PreviousOnly(stored_day), store, None, engine::MicroContext::default()).unwrap();
-    result.rows.iter().map(|r| StockCode::parse(&r.symbol.0).unwrap()).collect()
+    engine::screen(edition, screen, &batch, Observation::PreviousOnly(stored_day), store, None, engine::MicroContext::default()).unwrap()
 }
 
-fn build_synthetic_market(seed: u64, with_halts: bool) -> (Vec<KstDate>, Vec<SyntheticStock>) {
+fn today_picks(edition: &Edition, store: &Store, screen: &RunnableScreen) -> BTreeSet<StockCode> {
+    today_screen_result(edition, store, screen)
+        .rows
+        .iter()
+        .map(|r| StockCode::parse(&r.symbol.0).unwrap())
+        .collect()
+}
+
+fn open_days_with_empty_holiday_week(from: KstDate, total: usize) -> (Vec<KstDate>, usize) {
+    let raw = open_days(from, total + 5);
+    let holiday_mon = raw
+        .iter()
+        .copied()
+        .skip(90)
+        .find(|d| d.weekday() == Weekday::Mon)
+        .unwrap();
+    let holiday_fri = holiday_mon.add_days(4);
+    let days: Vec<KstDate> = raw.into_iter().filter(|&d| d < holiday_mon || d > holiday_fri).collect();
+    let after_holiday_idx = days.iter().position(|&d| d > holiday_fri).unwrap();
+    (days, after_holiday_idx)
+}
+
+fn build_synthetic_market(seed: u64, with_halts: bool) -> (Vec<KstDate>, usize, Vec<SyntheticStock>) {
     let mut rng = Lcg(seed);
-    let days = open_days(day(2025, 1, 2), 90);
+    let (days, after_holiday_idx) = open_days_with_empty_holiday_week(day(2025, 1, 2), 180);
     let mut stocks = Vec::new();
     for i in 0..10 {
         let code = StockCode::parse(&format!("{:06}", 300_000 + i)).unwrap();
-        let start_idx = if i < 6 { 0 } else { (rng.next() % 25) as usize };
-        let complete = i % 3 != 0;
-        let listed_on = Some(days[start_idx]);
+        let start_idx = if i < 6 { 0 } else if i == 8 { 25 } else { (rng.next() % 45) as usize };
+        let complete = i != 8 && i % 3 != 0;
+        let listed_on = if i == 8 { Some(days[0]) } else { Some(days[start_idx]) };
         let listed_shares = if i == 9 { None } else { NonZeroU64::new(rng.range(500_000, 5_000_000)) };
         let mut price = rng.range(5_000, 30_000) * 100;
         let mut bars = Vec::new();
@@ -411,52 +439,173 @@ fn build_synthetic_market(seed: u64, with_halts: bool) -> (Vec<KstDate>, Vec<Syn
             micro,
         });
     }
-    (days, stocks)
+    (days, after_holiday_idx, stocks)
 }
 
-fn random_screen(rng: &mut Lcg) -> Screen {
+fn random_period_condition(rng: &mut Lcg, period: ScreenPeriod) -> Condition {
     let rb = |n| RecentBars::try_from(n).unwrap();
-    let pool: Vec<Condition> = vec![
-        Condition::NewHigh { period: ScreenPeriod::Day, recent_bars: rb(rng.range(1, 3)), field: BarField::High, n: rng.range(3, 12) as u32 },
-        Condition::ValueRange { period: ScreenPeriod::Day, recent_bars: rb(rng.range(1, 2)), field: BarField::Close, min: Bound(Some(6_000.0)), max: Bound(Some(25_000.0)) },
-        Condition::Change { period: ScreenPeriod::Day, recent_bars: rb(rng.range(1, 3)), back: rng.range(1, 4) as u32, min_pct: Bound(Some(-3.0)), max_pct: Bound(Some(8.0)) },
-        Condition::NearExtreme { period: ScreenPeriod::Day, recent_bars: rb(1), extreme: Extreme::High, n: 8, within_pct: 12.0 },
-        Condition::Surge { period: ScreenPeriod::Day, recent_bars: rb(rng.range(1, 2)), field: SurgeField::Volume, n: 5, times: 1.2 },
-        Condition::VolumePercent { period: ScreenPeriod::Day, recent_bars: rb(rng.range(1, 2)), min_pct: 110.0 },
-        Condition::VolumePivotBreakout {
-            period: ScreenPeriod::Day,
-            recent_bars: rb(rng.range(1, 2)),
-            n: 4,
+    let recent = rb(rng.range(1, 3));
+    let (short_n, med_n, fast_len, slow_len, sig_len, disp) = match period {
+        ScreenPeriod::Day => (rng.range(3, 10) as u32, 6u16, 3u16, 7u16, 3u16, 5u16),
+        ScreenPeriod::Week => (rng.range(2, 6) as u32, 4u16, 2u16, 5u16, 2u16, 3u16),
+        ScreenPeriod::Month => (rng.range(1, 3) as u32, 3u16, 2u16, 3u16, 2u16, 2u16),
+        _ => unreachable!(),
+    };
+    let vol_min = match period {
+        ScreenPeriod::Day => 5_000.0,
+        ScreenPeriod::Week => 30_000.0,
+        ScreenPeriod::Month => 150_000.0,
+        _ => unreachable!(),
+    };
+    match rng.next() % 18 {
+        0 => Condition::NewHigh { period, recent_bars: recent, field: BarField::High, n: short_n },
+        1 => Condition::NewLow { period, recent_bars: recent, field: BarField::Low, n: short_n },
+        2 => {
+            if rng.coin() {
+                Condition::ValueRange {
+                    period,
+                    recent_bars: recent,
+                    field: BarField::Close,
+                    min: Bound(Some(6_000.0)),
+                    max: Bound(None),
+                }
+            } else {
+                Condition::ValueRange {
+                    period,
+                    recent_bars: recent,
+                    field: BarField::Volume,
+                    min: Bound(Some(vol_min)),
+                    max: Bound(None),
+                }
+            }
+        }
+        3 => Condition::Change {
+            period,
+            recent_bars: recent,
+            back: rng.range(1, u64::from(short_n.min(3))) as u32,
+            min_pct: Bound(Some(-4.0)),
+            max_pct: Bound(Some(10.0)),
+        },
+        4 => Condition::NearExtreme {
+            period,
+            recent_bars: recent,
+            extreme: if rng.coin() { Extreme::High } else { Extreme::Low },
+            n: short_n,
+            within_pct: 12.0,
+        },
+        5 => Condition::Surge {
+            period,
+            recent_bars: recent,
+            field: if rng.coin() { SurgeField::Volume } else { SurgeField::TradedValue },
+            n: short_n.max(2),
+            times: 1.1,
+        },
+        6 => Condition::VolumePercent { period, recent_bars: recent, min_pct: 90.0 },
+        7 => Condition::VolumePivotBreakout {
+            period,
+            recent_bars: recent,
+            n: short_n.max(2),
             streak: None,
             within: None,
             close_vs_pivot_min_pct: None,
             close_vs_pivot_max_pct: None,
         },
-        Condition::VolumePivotBreakout {
-            period: ScreenPeriod::Day,
-            recent_bars: rb(rng.range(1, 2)),
-            n: 4,
+        8 => Condition::VolumePivotBreakout {
+            period,
+            recent_bars: recent,
+            n: short_n.max(2),
             streak: Some(2),
-            within: Some(5),
+            within: Some(4),
             close_vs_pivot_min_pct: Some(-10.0),
             close_vs_pivot_max_pct: Some(20.0),
         },
-        Condition::MaPosition { period: ScreenPeriod::Day, recent_bars: rb(1), field: PriceField::Close, method: MaMethod::Sma, length: 5, side: Side::Above },
-        Condition::MaAlignment { period: ScreenPeriod::Day, recent_bars: rb(1), method: MaMethod::Ema, lengths: vec![3, 7], order: MaOrder::Bullish },
-        Condition::MaCross { period: ScreenPeriod::Day, recent_bars: rb(3), method: MaMethod::Sma, fast: Some(3), slow: 7, direction: Direction::Up },
-        Condition::Rsi { period: ScreenPeriod::Day, recent_bars: rb(2), length: 6, test: RsiTest::Range { min: Bound(Some(35.0)), max: Bound(None) } },
-        Condition::Macd { period: ScreenPeriod::Day, recent_bars: rb(2), fast: 4, slow: 9, signal: 3, test: MacdTest::VsSignal { side: Side::Above } },
-        Condition::Stochastic { period: ScreenPeriod::Day, recent_bars: rb(2), k: 5, d: 3, smooth: 3, test: StochasticTest::Range { min: Bound(Some(20.0)), max: Bound(Some(85.0)) } },
-        Condition::Bollinger { period: ScreenPeriod::Day, recent_bars: rb(2), length: 6, k: 1.0, test: BollingerTest::Outside { side: Side::Above } },
-        Condition::Ichimoku { period: ScreenPeriod::Day, recent_bars: rb(1), conversion: 3, base: 6, span_b: 10, displacement: 5, test: IchimokuTest::Cloud { side: Side::Above } },
-        Condition::MarketCap { min: Bound(Some(1_000_000_000.0)), max: Bound(None) },
-        Condition::ProgramNetBuy { days: 3, min_million_won: Bound(Some(-500.0)), max_million_won: Bound(None) },
-    ];
-    let count = rng.range(1, 3) as usize;
-    let mut conditions = Vec::with_capacity(count);
-    for _ in 0..count {
-        let pick = (rng.next() as usize) % pool.len();
-        conditions.push(pool[pick].clone());
+        9 => Condition::MaPosition {
+            period,
+            recent_bars: recent,
+            field: PriceField::Close,
+            method: if rng.coin() { MaMethod::Sma } else { MaMethod::Ema },
+            length: med_n,
+            side: if rng.coin() { Side::Above } else { Side::Below },
+        },
+        10 => Condition::MaAlignment {
+            period,
+            recent_bars: recent,
+            method: MaMethod::Ema,
+            lengths: vec![fast_len, slow_len],
+            order: if rng.coin() { MaOrder::Bullish } else { MaOrder::Bearish },
+        },
+        11 => Condition::MaCross {
+            period,
+            recent_bars: recent,
+            method: MaMethod::Sma,
+            fast: if rng.coin() { Some(fast_len) } else { None },
+            slow: slow_len,
+            direction: if rng.coin() { Direction::Up } else { Direction::Down },
+        },
+        12 => Condition::Rsi {
+            period,
+            recent_bars: recent,
+            length: med_n,
+            test: RsiTest::Range { min: Bound(Some(35.0)), max: Bound(None) },
+        },
+        13 => Condition::Macd {
+            period,
+            recent_bars: recent,
+            fast: fast_len,
+            slow: slow_len,
+            signal: sig_len,
+            test: MacdTest::VsSignal { side: Side::Above },
+        },
+        14 => Condition::Stochastic {
+            period,
+            recent_bars: recent,
+            k: med_n,
+            d: sig_len,
+            smooth: sig_len,
+            test: StochasticTest::Range { min: Bound(Some(20.0)), max: Bound(Some(85.0)) },
+        },
+        15 => Condition::Bollinger {
+            period,
+            recent_bars: recent,
+            length: med_n,
+            k: 1.0,
+            test: BollingerTest::Outside { side: Side::Above },
+        },
+        16 => Condition::Ichimoku {
+            period,
+            recent_bars: recent,
+            conversion: fast_len,
+            base: slow_len,
+            span_b: slow_len + 1,
+            displacement: disp,
+            test: IchimokuTest::Cloud { side: Side::Above },
+        },
+        _ => {
+            if rng.coin() {
+                Condition::MarketCap { min: Bound(Some(1_000_000_000.0)), max: Bound(None) }
+            } else {
+                Condition::ProgramNetBuy { days: 3, min_million_won: Bound(Some(-500.0)), max_million_won: Bound(None) }
+            }
+        }
+    }
+}
+
+fn random_screen(rng: &mut Lcg, trial: usize) -> Screen {
+    let periods: &[ScreenPeriod] = match trial % 6 {
+        0 => &[ScreenPeriod::Week],
+        1 => &[ScreenPeriod::Month],
+        2 => &[ScreenPeriod::Day, ScreenPeriod::Week],
+        3 => &[ScreenPeriod::Day, ScreenPeriod::Month],
+        4 => &[ScreenPeriod::Week, ScreenPeriod::Month],
+        _ => &[ScreenPeriod::Day, ScreenPeriod::Week, ScreenPeriod::Month],
+    };
+    let mut conditions = Vec::with_capacity(periods.len() + 1);
+    for &period in periods {
+        conditions.push(random_period_condition(rng, period));
+    }
+    if rng.next().is_multiple_of(3) {
+        let extra = periods[(rng.next() as usize) % periods.len()];
+        conditions.push(random_period_condition(rng, extra));
     }
     Screen {
         id: "P1".into(),
@@ -471,15 +620,31 @@ fn random_screen(rng: &mut Lcg) -> Screen {
 #[test]
 fn property_history_matches_today_run_difference_on_contiguous_and_halted_markets() {
     for &(seed, with_halts) in &[(11u64, false), (29u64, false), (47u64, true)] {
-        let (days, stocks) = build_synthetic_market(seed, with_halts);
+        let (days, after_holiday_idx, stocks) = build_synthetic_market(seed, with_halts);
         let last_day = *days.last().unwrap();
         let (_full_dir, _full_store, full_edition) = build_store_up_to(&stocks, &days, last_day);
         let mut rng = Lcg(seed ^ 0x9e37_79b9_7f4a_7c15);
-        let target_indices = [48usize, 62, 76, days.len() - 1];
+
+        let week_first_idx = (110..days.len())
+            .find(|&i| days[i].weekday() == Weekday::Mon && i != after_holiday_idx)
+            .unwrap();
+        let month_first_idx = (110..days.len())
+            .find(|&i| days[i].month() != days[i - 1].month())
+            .unwrap();
+        let mid_week_month_idx = (130..days.len() - 5)
+            .find(|&i| days[i].weekday() == Weekday::Wed && days[i].day() >= 10 && days[i].day() <= 20)
+            .unwrap();
+        let target_indices = [
+            after_holiday_idx,
+            week_first_idx,
+            month_first_idx,
+            mid_week_month_idx,
+            days.len() - 1,
+        ];
         let mut store_cache: BTreeMap<KstDate, (tempfile::TempDir, Store, Edition)> = BTreeMap::new();
 
-        for trial in 0..24 {
-            let screen = random_screen(&mut rng);
+        for trial in 0..60 {
+            let screen = random_screen(&mut rng, trial);
             let runnable = parse_screen(&screen).unwrap();
             let target_idx = target_indices[trial % target_indices.len()];
             let target_day = days[target_idx];
@@ -553,3 +718,6 @@ fn property_history_matches_today_run_difference_on_contiguous_and_halted_market
         }
     }
 }
+
+#[path = "history_higher_tests.rs"]
+mod higher_tests;

@@ -4,7 +4,7 @@ use std::path::Path;
 
 use domain::{Bucket, KstDate, KstTime, Period, Price, StockCode, TimeOfDay};
 use super::memory::fold::{ActiveBar, LineFold, PreviewBuf};
-use super::memory::{Bar, Edition, PeriodBars};
+use super::memory::{Bar, Edition, PeriodBars, StoredStock};
 use super::micro::MicroRule;
 use super::summary::{MissingSummary, SummaryBatch};
 use super::Observation;
@@ -70,6 +70,18 @@ impl Cells {
         self.start_days.len().checked_sub(1).map(|i| i as u32)
     }
 
+    fn at_or_after(&self, day: KstDate) -> Cell {
+        self.end_days.partition_point(|&end| end <= day) as Cell
+    }
+
+    pub(super) fn start_of_stored(&self, stock: &StoredStock) -> Option<Cell> {
+        CalendarView { base: self, extra: None }.start_of_parts(stock.listed_on, stock.complete, stock.first_day)
+    }
+
+    pub(super) fn first_observation_day(&self, cell: Cell) -> Option<KstDate> {
+        usize::try_from(cell).ok().and_then(|i| self.first_observation_days.get(i).copied())
+    }
+
     fn view<'a>(&'a self, period: Period, extra_day: Option<KstDate>) -> CalendarView<'a> {
         let extra = extra_day.and_then(|day| {
             let bucket = period.bucket(midnight(day));
@@ -105,21 +117,20 @@ impl CalendarView<'_> {
                 self.base.end_days.len() as Cell
             };
         }
-        self.base.end_days.partition_point(|&end| end <= day) as Cell
+        self.base.at_or_after(day)
     }
 
     fn of_listing(&self, day: KstDate) -> Option<Cell> {
         self.first_start_day().filter(|&first| first <= day).map(|_| self.at_or_after(day))
     }
 
+    fn start_of_parts(&self, listed_on: Option<KstDate>, complete: bool, first_day: Option<KstDate>) -> Option<Cell> {
+        let listed = listed_on.and_then(|d| self.of_listing(d));
+        if complete { listed.max(first_day.map(|d| self.at_or_after(d))) } else { listed }
+    }
+
     fn start_of(&self, stock: &Stock<'_>) -> Option<Cell> {
-        let listed = stock.listed_on.and_then(|d| self.of_listing(d));
-        if stock.complete {
-            let first_stored_cell = stock.first_stored_day.map(|d| self.at_or_after(d));
-            listed.max(first_stored_cell)
-        } else {
-            listed
-        }
+        self.start_of_parts(stock.listed_on, stock.complete, stock.first_stored_day)
     }
 
     fn start_day(&self, cell: Cell) -> KstDate {
@@ -133,8 +144,8 @@ impl CalendarView<'_> {
 
     fn first_observation_day(&self, cell: Cell) -> Option<KstDate> {
         let idx = usize::try_from(cell).ok()?;
-        if idx < self.base.first_observation_days.len() {
-            Some(self.base.first_observation_days[idx])
+        if let Some(obs) = self.base.first_observation_day(cell) {
+            Some(obs)
         } else if idx == self.base.first_observation_days.len() {
             self.extra.map(|(_, _, obs)| obs)
         } else {

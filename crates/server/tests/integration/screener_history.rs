@@ -10,11 +10,12 @@ use common::support::krx::{DailyAnswer, KrxBar, KrxMarket, KrxStock};
 use common::{ScriptedTransport, Server};
 use domain::{KstDate, KstTime, Ohlcv, Price, StockCode, TimeOfDay, Volume, Weekday};
 use futures::TryStreamExt;
+use indicators::MaMethod;
 use market_time::Clock;
 use serde_json::{Value, json};
 use server::api::{
-    self, BarField, Bound, Condition, Market, MinuteBarMode, RecentBars, Screen, ScreenPeriod, ScreenerHistoryRequest,
-    ScreenerHistorySort,
+    self, BarField, Bound, Condition, Market, MinuteBarMode, PriceField, RecentBars, Screen, ScreenPeriod,
+    ScreenerHistoryRequest, ScreenerHistorySort, Side,
 };
 use server::bars::BarService;
 use server::kiwoom::auth::KiwoomAuth;
@@ -313,13 +314,11 @@ async fn history_refuses_unsupported_items_with_422_and_allows_static_excludes_m
     assert_eq!(status, 422, "{body}");
     assert_eq!(body["error"]["message"], "과거 날짜에는 실행할 수 없는 조건이 있습니다");
     let refused = body["refused"].as_array().unwrap();
-    assert_eq!(refused.len(), 6, "{body}");
+    assert_eq!(refused.len(), 4, "{body}");
     assert_eq!(refused[0]["target"], json!({"kind": "condition", "index": 0}));
-    assert_eq!(refused[1]["target"], json!({"kind": "condition", "index": 1}));
-    assert_eq!(refused[2]["target"], json!({"kind": "condition", "index": 2}));
-    assert_eq!(refused[3]["target"], json!({"kind": "condition", "index": 3}));
-    assert_eq!(refused[4]["target"], json!({"kind": "condition", "index": 4}));
-    assert_eq!(refused[5]["target"], json!({"kind": "condition", "index": 5}));
+    assert_eq!(refused[1]["target"], json!({"kind": "condition", "index": 3}));
+    assert_eq!(refused[2]["target"], json!({"kind": "condition", "index": 4}));
+    assert_eq!(refused[3]["target"], json!({"kind": "condition", "index": 5}));
 
     let allowed_screen = simple_screen(
         json!([{"kind": "market_cap", "min": 40_000_000_000.0, "max": null}]),
@@ -425,6 +424,128 @@ async fn history_skips_status_excludes_while_keeping_kind_excludes_and_today_run
         .map(|r| r["symbol"].as_str().unwrap())
         .collect();
     assert_eq!(run_syms, vec!["200010"]);
+}
+
+#[tokio::test]
+async fn history_evaluates_weekly_monthly_and_mixed_daily_weekly_conditions() {
+    let w1 = open_days(day(2026, 1, 5), 5);
+    let w2 = open_days(day(2026, 1, 12), 5);
+    let feb = open_days(day(2026, 2, 2), 5);
+    let mut days = Vec::new();
+    days.extend_from_slice(&w1);
+    days.extend_from_slice(&w2);
+    days.extend_from_slice(&feb);
+
+    let mut bars_a = Vec::new();
+    let mut bars_b = Vec::new();
+    for &d in &w1 {
+        bars_a.push(candle(d, [10_000, 10_000, 9_900, 10_000], 1_000));
+        bars_b.push(candle(d, [10_000, 10_000, 9_900, 10_000], 1_000));
+    }
+    bars_a.push(candle(w2[0], [9_800, 9_900, 9_700, 9_800], 1_000));
+    bars_a.push(candle(w2[1], [9_900, 10_500, 9_800, 10_400], 1_000));
+    bars_a.push(candle(w2[2], [10_400, 11_200, 10_300, 11_000], 5_000));
+    bars_a.push(candle(w2[3], [11_000, 11_500, 10_900, 11_400], 5_000));
+    bars_a.push(candle(w2[4], [11_400, 11_600, 11_200, 11_500], 2_000));
+    bars_a.push(candle(feb[0], [11_500, 11_500, 11_400, 11_500], 1_000));
+    bars_a.push(candle(feb[1], [11_500, 12_500, 11_400, 12_400], 2_000));
+    bars_a.push(candle(feb[2], [12_400, 13_000, 12_300, 12_900], 2_000));
+    bars_a.push(candle(feb[3], [12_900, 13_200, 12_800, 13_100], 2_000));
+    bars_a.push(candle(feb[4], [13_100, 13_300, 13_000, 13_200], 2_000));
+
+    for &d in &w2 {
+        bars_b.push(candle(d, [9_500, 9_600, 9_400, 9_500], 1_000));
+    }
+    for &d in &feb {
+        bars_b.push(candle(d, [9_500, 9_600, 9_400, 9_500], 1_000));
+    }
+
+    let session = loaded(KrxMarket {
+        days: days.clone(),
+        stocks: vec![stock("200010", "주월봉통과", bars_a), stock("200020", "미달종목", bars_b)],
+    })
+    .await;
+
+    let weekly_screen = simple_screen(
+        json!([{"kind": "new_high", "period": "W", "recentBars": 1, "field": "high", "n": 2}]),
+        json!([]),
+    );
+    let (w_status, w_body) = session
+        .api
+        .post(
+            "history",
+            json!({
+                "screen": weekly_screen,
+                "from": w2[0].to_string(),
+                "to": w2[4].to_string(),
+                "sort": "day_asc"
+            }),
+        )
+        .await;
+    assert_eq!(w_status, 200, "{w_body}");
+    let w_pairs: Vec<(&str, &str)> = w_body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["symbol"].as_str().unwrap(), r["day"].as_str().unwrap()))
+        .collect();
+    let expected_w2_1 = w2[1].to_string();
+    assert_eq!(w_pairs, vec![("200010", expected_w2_1.as_str())], "{w_body}");
+
+    let monthly_screen = simple_screen(
+        json!([{"kind": "new_high", "period": "M", "recentBars": 1, "field": "high", "n": 2}]),
+        json!([]),
+    );
+    let (m_status, m_body) = session
+        .api
+        .post(
+            "history",
+            json!({
+                "screen": monthly_screen,
+                "from": feb[0].to_string(),
+                "to": feb[4].to_string(),
+                "sort": "day_asc"
+            }),
+        )
+        .await;
+    assert_eq!(m_status, 200, "{m_body}");
+    let m_pairs: Vec<(&str, &str)> = m_body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["symbol"].as_str().unwrap(), r["day"].as_str().unwrap()))
+        .collect();
+    let expected_feb_1 = feb[1].to_string();
+    assert_eq!(m_pairs, vec![("200010", expected_feb_1.as_str())], "{m_body}");
+
+    let mixed_screen = simple_screen(
+        json!([
+            {"kind": "new_high", "period": "W", "recentBars": 1, "field": "high", "n": 2},
+            {"kind": "value_range", "period": "D", "recentBars": 1, "field": "volume", "min": 4_000.0, "max": null}
+        ]),
+        json!([]),
+    );
+    let (x_status, x_body) = session
+        .api
+        .post(
+            "history",
+            json!({
+                "screen": mixed_screen,
+                "from": w2[0].to_string(),
+                "to": w2[4].to_string(),
+                "sort": "day_asc"
+            }),
+        )
+        .await;
+    assert_eq!(x_status, 200, "{x_body}");
+    let x_pairs: Vec<(&str, &str)> = x_body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["symbol"].as_str().unwrap(), r["day"].as_str().unwrap()))
+        .collect();
+    let expected_w2_2 = w2[2].to_string();
+    assert_eq!(x_pairs, vec![("200010", expected_w2_2.as_str())], "{x_body}");
 }
 
 #[tokio::test]
@@ -689,9 +810,7 @@ async fn resolve_bench_db_path() -> PathBuf {
     cache_path
 }
 
-#[tokio::test]
-#[ignore]
-async fn bench_history_two_years_pivot_breakout_with_options() {
+async fn run_two_year_history_bench(screen: Screen) {
     let db_path = resolve_bench_db_path().await;
     let (stocks, bar_count) = read_bench_dataset_stats(&db_path);
     let store = Store::open_read_only(&db_path).expect("벤치 스크리너 DB 열기");
@@ -707,32 +826,6 @@ async fn bench_history_two_years_pivot_breakout_with_options() {
     let symbols = Arc::new(SymbolDirectory::default());
     let bars = Arc::new(BarService::new(rest.clone(), symbols.clone(), clock.clone()));
     let screener = Arc::new(Screener::new(store, rest, bars, symbols, clock));
-
-    let screen = Screen {
-        id: "BENCH".into(),
-        name: "R-T1-T2 벤치".into(),
-        markets: vec![],
-        exclude: vec![],
-        conditions: vec![
-            Condition::VolumePivotBreakout {
-                period: ScreenPeriod::Day,
-                recent_bars: RecentBars::try_from(1).unwrap(),
-                n: 5,
-                streak: Some(2),
-                within: Some(5),
-                close_vs_pivot_min_pct: Some(0.0),
-                close_vs_pivot_max_pct: Some(8.0),
-            },
-            Condition::ValueRange {
-                period: ScreenPeriod::Day,
-                recent_bars: RecentBars::try_from(1).unwrap(),
-                field: BarField::TradedValue,
-                min: Bound(Some(5_000_000_000.0)),
-                max: Bound(None),
-            },
-        ],
-        minute_bars: MinuteBarMode::Confirmed,
-    };
 
     let warmup_req = ScreenerHistoryRequest {
         screen: screen.clone(),
@@ -786,4 +879,74 @@ async fn bench_history_two_years_pivot_breakout_with_options() {
     let max_ms = sorted[sorted.len() - 1];
     println!("summary: min={min_ms:.2} ms, median={median_ms:.2} ms, max={max_ms:.2} ms, range={from}..={last_day}");
     assert!(median_ms <= 2000.0, "중앙값 {median_ms:.2} ms가 2000 ms 예산을 초과했습니다");
+}
+
+#[tokio::test]
+#[ignore]
+async fn bench_history_two_years_pivot_breakout_with_options() {
+    let screen = Screen {
+        id: "BENCH".into(),
+        name: "R-T1-T2 벤치".into(),
+        markets: vec![],
+        exclude: vec![],
+        conditions: vec![
+            Condition::VolumePivotBreakout {
+                period: ScreenPeriod::Day,
+                recent_bars: RecentBars::try_from(1).unwrap(),
+                n: 5,
+                streak: Some(2),
+                within: Some(5),
+                close_vs_pivot_min_pct: Some(0.0),
+                close_vs_pivot_max_pct: Some(8.0),
+            },
+            Condition::ValueRange {
+                period: ScreenPeriod::Day,
+                recent_bars: RecentBars::try_from(1).unwrap(),
+                field: BarField::TradedValue,
+                min: Bound(Some(5_000_000_000.0)),
+                max: Bound(None),
+            },
+        ],
+        minute_bars: MinuteBarMode::Confirmed,
+    };
+    run_two_year_history_bench(screen).await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn bench_history_two_years_pivot_breakout_with_weekly_condition() {
+    let screen = Screen {
+        id: "BENCH-W".into(),
+        name: "R-T1-T2 주봉 벤치".into(),
+        markets: vec![],
+        exclude: vec![],
+        conditions: vec![
+            Condition::VolumePivotBreakout {
+                period: ScreenPeriod::Day,
+                recent_bars: RecentBars::try_from(1).unwrap(),
+                n: 5,
+                streak: Some(2),
+                within: Some(5),
+                close_vs_pivot_min_pct: Some(0.0),
+                close_vs_pivot_max_pct: Some(8.0),
+            },
+            Condition::ValueRange {
+                period: ScreenPeriod::Day,
+                recent_bars: RecentBars::try_from(1).unwrap(),
+                field: BarField::TradedValue,
+                min: Bound(Some(5_000_000_000.0)),
+                max: Bound(None),
+            },
+            Condition::MaPosition {
+                period: ScreenPeriod::Week,
+                recent_bars: RecentBars::try_from(1).unwrap(),
+                field: PriceField::Close,
+                method: MaMethod::Sma,
+                length: 10,
+                side: Side::Above,
+            },
+        ],
+        minute_bars: MinuteBarMode::Confirmed,
+    };
+    run_two_year_history_bench(screen).await;
 }
