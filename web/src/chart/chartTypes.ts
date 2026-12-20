@@ -17,6 +17,7 @@ import type { MicroRange } from "../api/microSeries";
 import type { ChartSource } from "../api/savedSource";
 import type { MarketSocketLike } from "../feed/marketSocket";
 import type { ShownVenue } from "../lib/venue";
+import type { ReplayFutureBarsMode } from "../persist/uiState";
 import type { ReplayEngine } from "../replay/replayEngine";
 import type { ReplaySession } from "../replay/replayModel";
 import type { FetchPage } from "./barFeed";
@@ -66,6 +67,7 @@ export interface ChartTickReplayConfig {
   readonly session: ReplaySession;
   readonly engine: ReplayEngine;
   readonly isArchive: boolean;
+  readonly futureBars?: ReplayFutureBarsMode;
 }
 
 export interface CellView {
@@ -127,6 +129,7 @@ export interface ControllerDeps {
   onMatchedDay?: (day: KstDate | null) => void;
   onNotice?: (message: string) => void;
   onSource?: (source: ChartSource | null) => void;
+  onReplayGoCursor?: (visible: boolean) => void;
 }
 
 export interface ChartBarsView {

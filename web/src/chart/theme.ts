@@ -137,6 +137,7 @@ export const resolvePartColor = (
 const RGB_FUNC = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i;
 
 function parseRgbChannels(value: string): readonly [number, number, number] | null {
+  if (typeof value !== "string") return null;
   const hex = value.startsWith("#") ? normalizeHex(value) : null;
   if (hex) {
     return [

@@ -18,6 +18,7 @@ export interface Point {
   v: number;
   up?: boolean;
   break?: true;
+  dim?: true;
 }
 
 export type LineDraw = { op: "set"; points: Point[] } | { op: "update"; point: Point } | { op: "none" };

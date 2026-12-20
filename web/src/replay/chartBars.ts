@@ -60,7 +60,7 @@ const DAY_SECONDS = 86_400;
 
 export function evaluateArchiveBasis(
   isArchive: boolean,
-  archivePrevClose: number | null,
+  archivePrevClose: number | null | undefined,
   chartBars: readonly Bar[],
   dayStartUnix: UnixSeconds,
 ): ArchiveBasisState {
@@ -70,7 +70,7 @@ export function evaluateArchiveBasis(
     if (bar.t >= dayStartUnix) continue;
     if (lastPrior === null || bar.t > lastPrior.t) lastPrior = bar;
   }
-  if (archivePrevClose !== null && lastPrior !== null && archivePrevClose !== lastPrior.c) {
+  if (typeof archivePrevClose === "number" && lastPrior !== null && archivePrevClose !== lastPrior.c) {
     return { kind: "mismatched", archivePrevClose, chartPrevClose: lastPrior.c };
   }
   return { kind: "matched" };

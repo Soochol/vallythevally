@@ -84,6 +84,7 @@ import { ChartViewport } from "./chartViewport";
 import { minuteBarsFitting, RIGHT_OFFSET } from "./initialRange";
 import { attachChartPageZoomGuard } from "./wheelZoomGuard";
 import { readTimeScaleCoords } from "./timeScaleCoords";
+import { TickReplayOverlay } from "./tickReplayOverlay";
 
 export type { CellStatus, CellView, ChartBarsView, ChartTickReplayConfig, ChartViewportSnapshot, ControllerDeps, HistoryEnd, JumpRequest };
 
@@ -173,6 +174,7 @@ export class ChartController {
   private readonly microFeeds: ChartMicroFeeds;
   private microFeedsActive = true;
   private readonly tickReplay: ChartTickReplay;
+  private readonly tickReplayOverlay: TickReplayOverlay;
   private readonly timeTravel: ChartTimeTravel;
   private readonly matchedDayCoordinator: ChartMatchedDay;
   private readonly resize: ResizeObserver;
@@ -204,6 +206,8 @@ export class ChartController {
       bars: () => this.bars,
       history: () => this.history,
       hoverIndex: () => this.hoverIndex,
+      defaultLegendIndex: () => this.tickReplay.defaultLegendIndex(this.bars),
+      isFutureBar: (t) => this.tickReplay.isFutureBar(t),
       financialHoverTime: () => this.financialHoverTime,
       realtimeSeen: () => this.realtimeSeen,
       disposed: () => this.disposed,
@@ -217,6 +221,7 @@ export class ChartController {
       axisLabels: () => this.axisLabels,
       indicators: () => this.indicators,
       savedModeActive: () => this.savedMode?.active ?? false,
+      lastPriceOverride: () => this.tickReplay.lastPriceOverride(this.tokens),
       view: () => this.view,
       tokens: () => this.tokens,
       period: () => this.period(),
@@ -271,10 +276,13 @@ export class ChartController {
       legendScheduler: () => this.legendScheduler,
       tickReplay: () => this.tickReplay,
     });
+    this.tickReplayOverlay = new TickReplayOverlay();
     this.tickReplay = new ChartTickReplay({
       el,
+      chart: () => this.chart,
       disposed: () => this.disposed,
       view: () => this.view,
+      tokens: () => this.tokens,
       seriesKey: (view) => this.seriesKey(view),
       bars: () => this.bars,
       setBarsRef: (bars, owned) => {
@@ -303,12 +311,14 @@ export class ChartController {
       refreshReady: () => this.refreshReady(),
       updateHistoryEnd: () => this.timeTravel.updateHistoryEnd(),
       onStatus: (status) => this.onStatus(status),
+      onGoCursorChange: deps.onReplayGoCursor,
       viewport: () => this.viewport,
       feed: () => this.feed,
       fineBars: () => this.fineBars,
       indicators: () => this.indicators,
       compare: () => this.compare,
       daySeparators: () => this.daySeparators,
+      overlay: () => this.tickReplayOverlay,
       legendScheduler: () => this.legendScheduler,
       syncCompare: () => this.syncCompare(),
       syncMicroFeeds: () => this.syncMicroFeeds(),
@@ -339,6 +349,7 @@ export class ChartController {
     // 주 시리즈를 바꿔 붙이는 동안 가격 pane이 비어도 라이브러리가 지우지 않게 한다. 지우면 지표 패널이 0번이 된다.
     this.chart.panes()[0]?.setPreserveEmptyPane(true);
     this.main = addMainSeries(this.chart, "candle", this.tokens, false, this.axisSizer.lastPriceHost, this.axisSizer.priceAxisGeometry());
+    this.main.api.attachPrimitive(this.tickReplayOverlay);
     this.matchedDayCoordinator = new ChartMatchedDay(
       {
         disposed: () => this.disposed,
@@ -385,7 +396,8 @@ export class ChartController {
       shown: () => this.view !== null && this.view.settings.showDaySeparators && isIntraday(this.view.period),
       bars: () => this.bars,
       color: () => this.tokens.daySep,
-    });
+      archiveTag: () => this.tickReplay.archiveTag(),
+    }, el);
     this.indicators = new IndicatorLayer(
       {
         chart: this.chart,
@@ -581,6 +593,7 @@ export class ChartController {
       const r = this.viewport.rangeChanged();
       if (r === "own") return;
       if (r && this.userMove !== null && r.from < this.userMove.from) this.viewport.markSoughtPast();
+      this.tickReplay.onUserRangeChange();
       this.timeTravel.ensureOlderCover();
       this.timeTravel.updateHistoryEnd();
       if (this.timeTravel.isPastView()) this.timeTravel.renderBadge();
@@ -699,7 +712,7 @@ export class ChartController {
     if (prev !== null && prev.settings.scalePriceOnly !== next.settings.scalePriceOnly) this.indicators.syncPriceScale();
     if (targetChanged || configsChanged) this.syncMicroFeeds();
     if (preserveTickReplay && this.tickReplay.isActive()) {
-      this.tickReplay.applyCurrentFrame(true);
+      this.tickReplay.onPeriodSwitch();
     } else if (!targetChanged && regularChanged && isIntraday(next.period) && this.tickReplay.isActive()) {
       this.tickReplay.reloadPriorBars();
     } else if (!reopenSeries && prev && prev.settings.visibleBars !== next.settings.visibleBars) {
@@ -952,6 +965,10 @@ export class ChartController {
     this.legendScheduler.markPaneLayoutDirty();
     this.chart.applyOptions(this.axisSizer.chartOptions(false));
     applyMainColors(this.main, tokens);
+    if (this.tickReplay.isActive()) {
+      setMainData(this.main, this.bars, this.tokens, this.tickReplay.dimAfterT());
+      this.tickReplay.syncOverlay();
+    }
     this.indicators.setTheme();
     this.compare.setTheme();
     this.dayLevels.setTheme(tokens);
@@ -967,6 +984,10 @@ export class ChartController {
     this.dayLevels.sync(this.view, this.tokens);
   }
 
+  jumpToReplayCursor(): void {
+    this.tickReplay.jumpToReplayCursor();
+  }
+
   isTickReplayActive(): boolean {
     return this.tickReplay.isActive();
   }
@@ -975,6 +996,8 @@ export class ChartController {
     this.disposed = true;
     this.dayLevels.dispose();
     this.matchedDayCoordinator.dispose(this.main.api);
+    this.main.api.detachPrimitive(this.tickReplayOverlay);
+    this.daySeparators.dispose();
     this.timeTravel.dispose();
     this.rawFinancials = null;
     this.tickReplay.detach();
@@ -1177,11 +1200,14 @@ export class ChartController {
       const replaced = this.main;
       this.indicators.detachMainSeries(replaced.api);
       this.matchedDayCoordinator.detach(replaced.api);
+      replaced.api.detachPrimitive(this.tickReplayOverlay);
       this.main = addMainSeries(this.chart, this.view?.settings.style ?? "candle", this.tokens, isIndex, this.axisSizer.lastPriceHost, this.axisSizer.priceAxisGeometry());
       this.dayLevels.reattach(this.main.api);
       this.chart.removeSeries(replaced.api);
       this.indicators.attachMainSeries(this.main.api);
       this.matchedDayCoordinator.attach(this.main.api);
+      this.main.api.attachPrimitive(this.tickReplayOverlay);
+      this.tickReplay.syncOverlay();
       this.priceAlertLines.reattach(this.main.api, this.tokens.accent, this.el);
       this.extensions.forEach((ext) => ext.reattach());
       this.notifyDrawingTargets();
@@ -1195,7 +1221,7 @@ export class ChartController {
     this.legendScheduler.requestLegendSources("base", "indicators", "compare");
     this.pendingDraw.clear();
     this.pendingViewportNotify = false;
-    setMainData(this.main, bars);
+    setMainData(this.main, bars, this.tokens, this.tickReplay.dimAfterT());
     this.compare.realign(bars);
     this.exposeBarsToE2e();
     this.matchedDayCoordinator.refreshBandIfActive();
@@ -1309,7 +1335,10 @@ export class ChartController {
       return;
     }
     this.rawHistory = raw;
-    if (this.tickReplay.isActive()) return;
+    if (this.tickReplay.isActive()) {
+      this.tickReplay.onRealtime(raw);
+      return;
+    }
     useOutageStore.getState().noteServed();
     if (this.timeTravel.isCutoffBlockingRealtime()) {
       this.realtimeSeen = true;
@@ -1445,6 +1474,7 @@ export class ChartController {
     this.syncPriceMargins();
     this.renderExtremes();
     this.crosshairMarker.refresh();
+    this.daySeparators.syncArchiveTag();
   }
 
   private syncPriceMargins(): void {
@@ -1488,8 +1518,13 @@ export class ChartController {
     if (this.pendingDraw.size === 0) return;
     const notifyViewport = this.pendingViewportNotify;
     this.pendingViewportNotify = false;
+    const lastDisplayedT = this.bars[this.bars.length - 1]?.t;
+    const dimAfterT = this.tickReplay.dimAfterT();
     this.viewport.silently(() => {
-      for (const b of this.pendingDraw.values()) updateMainBar(this.main, b);
+      for (const b of this.pendingDraw.values()) {
+        const historicalUpdate = lastDisplayedT !== undefined && b.t < lastDisplayedT;
+        updateMainBar(this.main, b, this.tokens, dimAfterT, historicalUpdate);
+      }
     });
     this.pendingDraw.clear();
     this.exposeBarsToE2e();

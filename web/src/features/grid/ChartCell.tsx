@@ -99,6 +99,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const [symbolAnchor, setSymbolAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
   const [source, setSource] = useState<ChartSource | null>(null);
+  const [replayGoCursor, setReplayGoCursor] = useState(false);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
   const cellIdRef = useRef(cellId);
@@ -124,6 +125,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       onCompareRemove: (code) => useLayoutStore.getState().removeCompare(cellIdRef.current, code),
       onCorner: setCorner,
       onSource: setSource,
+      onReplayGoCursor: setReplayGoCursor,
     });
     ctl.current = c;
     setVenueAnchor(c.venueAnchor);
@@ -254,6 +256,18 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       className="relative min-h-0 min-w-0 flex-1 bg-chart-bg outline-none"
     >
       <div ref={chartEl} className="isolate absolute inset-0" />
+      {replayGoCursor && (
+        <button
+          type="button"
+          data-testid="tick-replay-go-cursor"
+          data-chart-control=""
+          style={{ right: corner.width + 8 }}
+          onClick={() => ctl.current?.jumpToReplayCursor()}
+          className="absolute top-2 z-[var(--z-chart-hud)] h-[var(--ctl-s)] rounded-s border border-line bg-overlay px-2 text-s text-text hover:bg-raised"
+        >
+          재생 시각으로
+        </button>
+      )}
       {status.kind === "ready" && <AxisMode cellId={cellId} corner={corner} />}
       {symbolAnchor && createPortal(<><CompanyMark code={cell.symbol} name={name} size="name" /><InlineSymbolInput windowId={cellId} code={cell.symbol} name={info?.name ?? null} allowIndex className="inline-sym-chart" /></>, symbolAnchor)}
       <DrawingOverlay cellId={cellId} />

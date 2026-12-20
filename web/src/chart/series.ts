@@ -8,13 +8,13 @@ import {
   type PriceFormat,
 } from "lightweight-charts";
 import type { Bar } from "../api/generated/Bar";
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { axisPriceFormat, type AxisGeometry } from "./axisFormat";
 import type { ChartStyle } from "./settings";
-import type { ThemeTokens } from "./theme";
+import { mixOpaqueHex, type ThemeTokens } from "./theme";
 import { type LastPriceHost, LastPriceTag } from "./lastPriceTag";
 import { toChartTime } from "../lib/time";
 
-/** 봉 모양마다 시리즈 종류가 다르다. 모양을 바꾸면 지우고 새로 만든다(frontend.md §5.7). */
 export type MainSeries =
   | { style: "candle"; api: ISeriesApi<"Candlestick"> }
   | { style: "bar"; api: ISeriesApi<"Bar"> }
@@ -60,29 +60,86 @@ export function applyMainColors(main: MainSeries, t: ThemeTokens): void {
   main.api.applyOptions(colors(main.style, t));
 }
 
-export function setMainData(main: MainSeries, bars: Bar[]): void {
+function isDimmed(t: UnixSeconds, dimAfterT: UnixSeconds | null | undefined): boolean {
+  if (dimAfterT === undefined) return false;
+  return dimAfterT === null || t > dimAfterT;
+}
+
+function candleDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined) {
+  const time = toChartTime(b.t);
+  if (tokens !== undefined && isDimmed(b.t, dimAfterT)) {
+    const color = b.c >= b.o ? tokens.candleUpDim : tokens.candleDownDim;
+    return { time, open: b.o, high: b.h, low: b.l, close: b.c, color, borderColor: color, wickColor: color };
+  }
+  return { time, open: b.o, high: b.h, low: b.l, close: b.c };
+}
+
+function barDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined) {
+  const time = toChartTime(b.t);
+  if (tokens !== undefined && isDimmed(b.t, dimAfterT)) {
+    const color = b.c >= b.o ? tokens.candleUpDim : tokens.candleDownDim;
+    return { time, open: b.o, high: b.h, low: b.l, close: b.c, color };
+  }
+  return { time, open: b.o, high: b.h, low: b.l, close: b.c };
+}
+
+function lineDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined) {
+  const time = toChartTime(b.t);
+  if (tokens !== undefined && isDimmed(b.t, dimAfterT)) {
+    return { time, value: b.c, color: mixOpaqueHex(tokens.seriesLine, tokens.chartBg, 0.3) };
+  }
+  return { time, value: b.c };
+}
+
+function areaDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined) {
+  const time = toChartTime(b.t);
+  if (tokens !== undefined && isDimmed(b.t, dimAfterT)) {
+    return { time, value: b.c, lineColor: mixOpaqueHex(tokens.seriesLine, tokens.chartBg, 0.3) };
+  }
+  return { time, value: b.c };
+}
+
+export function setMainData(
+  main: MainSeries,
+  bars: Bar[],
+  tokens?: ThemeTokens,
+  dimAfterT?: UnixSeconds | null,
+): void {
   switch (main.style) {
     case "candle":
+      main.api.setData(bars.map((b) => candleDatum(b, tokens, dimAfterT)));
+      return;
     case "bar":
-      main.api.setData(bars.map((b) => ({ time: toChartTime(b.t), open: b.o, high: b.h, low: b.l, close: b.c })));
+      main.api.setData(bars.map((b) => barDatum(b, tokens, dimAfterT)));
       return;
     case "line":
+      main.api.setData(bars.map((b) => lineDatum(b, tokens, dimAfterT)));
+      return;
     case "area":
-      main.api.setData(bars.map((b) => ({ time: toChartTime(b.t), value: b.c })));
+      main.api.setData(bars.map((b) => areaDatum(b, tokens, dimAfterT)));
       return;
   }
 }
 
-/** 마지막 봉 하나를 바꾸거나 뒤에 붙인다. b.t는 시리즈의 마지막 시각보다 이르면 안 된다. */
-export function updateMainBar(main: MainSeries, b: Bar): void {
+export function updateMainBar(
+  main: MainSeries,
+  b: Bar,
+  tokens?: ThemeTokens,
+  dimAfterT?: UnixSeconds | null,
+  historicalUpdate?: boolean,
+): void {
   switch (main.style) {
     case "candle":
+      main.api.update(candleDatum(b, tokens, dimAfterT), historicalUpdate);
+      return;
     case "bar":
-      main.api.update({ time: toChartTime(b.t), open: b.o, high: b.h, low: b.l, close: b.c });
+      main.api.update(barDatum(b, tokens, dimAfterT), historicalUpdate);
       return;
     case "line":
+      main.api.update(lineDatum(b, tokens, dimAfterT), historicalUpdate);
+      return;
     case "area":
-      main.api.update({ time: toChartTime(b.t), value: b.c });
+      main.api.update(areaDatum(b, tokens, dimAfterT), historicalUpdate);
       return;
   }
 }

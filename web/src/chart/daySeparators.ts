@@ -7,14 +7,24 @@ type TimedBars = readonly { t: UnixSeconds }[];
 
 export const DAY_SEPARATOR_DASH_CSS_PX = 3;
 
+export interface ArchiveDaySeparatorTag {
+  readonly dayStartUnix: UnixSeconds;
+  readonly reason: string | null;
+}
+
 export interface DaySeparatorSource {
   shown(): boolean;
   bars(): TimedBars;
   color(): string;
+  archiveTag?(): ArchiveDaySeparatorTag | null;
 }
+
+const ARCHIVE_TAG_CLASS =
+  "pointer-events-none absolute top-2 z-[var(--z-chart-hud)] whitespace-nowrap rounded-s bg-[var(--warning-soft)] px-1 py-0.5 text-xs font-semibold text-warning";
 
 export class DaySeparators {
   private readonly attached = new Map<IPaneApi<Time>, PaneSeparators>();
+  private readonly archiveTagEl: HTMLDivElement | null = null;
   private starts: { bars: TimedBars; length: number; firstT: UnixSeconds | null; lastT: UnixSeconds | null; indices: number[] } = {
     bars: [],
     length: 0,
@@ -23,7 +33,24 @@ export class DaySeparators {
     indices: [],
   };
 
-  constructor(private readonly chart: IChartApi, private readonly source: DaySeparatorSource) {}
+  constructor(
+    private readonly chart: IChartApi,
+    private readonly source: DaySeparatorSource,
+    container?: HTMLElement,
+  ) {
+    if (container) {
+      const el = document.createElement("div");
+      el.className = ARCHIVE_TAG_CLASS;
+      el.dataset.testid = "day-separator-archive-tag";
+      el.hidden = true;
+      container.append(el);
+      this.archiveTagEl = el;
+    }
+  }
+
+  dispose(): void {
+    this.archiveTagEl?.remove();
+  }
 
   sync(): void {
     const panes = this.chart.panes();
@@ -35,6 +62,53 @@ export class DaySeparators {
       this.attached.set(pane, separators);
     }
     this.attached.forEach((separators) => separators.redraw());
+    this.syncArchiveTag();
+  }
+
+  syncArchiveTag(): void {
+    const tag = this.archiveTagEl;
+    if (!tag) return;
+    const info = this.source.archiveTag?.() ?? null;
+    if (info === null) {
+      tag.hidden = true;
+      return;
+    }
+    const bars = this.source.bars();
+    const scale = this.chart.timeScale();
+    const width = scale.width();
+    if (bars.length === 0 || width <= 0) {
+      tag.hidden = true;
+      return;
+    }
+    let firstIdx = -1;
+    for (let i = 0; i < bars.length; i++) {
+      if (bars[i]!.t >= info.dayStartUnix) {
+        firstIdx = i;
+        break;
+      }
+    }
+    if (firstIdx < 0) {
+      tag.hidden = true;
+      return;
+    }
+    const after = scale.timeToCoordinate(toChartTime(bars[firstIdx]!.t));
+    let x: number | null = null;
+    if (firstIdx > 0) {
+      const before = scale.timeToCoordinate(toChartTime(bars[firstIdx - 1]!.t));
+      if (before !== null && after !== null) x = (before + after) / 2;
+      else if (after !== null) x = after;
+    } else if (after !== null) {
+      x = Math.max(4, after - scale.options().barSpacing / 2);
+    }
+    if (x === null || !Number.isFinite(x) || x < 0 || x > width) {
+      tag.hidden = true;
+      return;
+    }
+    const text = info.reason === null ? "KRX 단독" : `KRX 단독 · ${info.reason}`;
+    if (tag.textContent !== text) tag.textContent = text;
+    tag.dataset.archiveBasis = info.reason === null ? "matched" : "mismatched";
+    tag.style.left = `${Math.round(x + 4)}px`;
+    tag.hidden = false;
   }
 
   private xs(): number[] {

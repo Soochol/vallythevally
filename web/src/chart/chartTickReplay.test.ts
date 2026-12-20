@@ -31,8 +31,10 @@ test("setTickReplay(null)은 host.seriesKey(view)로 feed와 fineBars를 다시 
   };
   const host: ChartTickReplayHost = {
     el,
+    chart: () => ({ timeScale: () => ({ getVisibleLogicalRange: () => null }) }) as never,
     disposed: () => false,
     view: () => view,
+    tokens: () => ({}) as never,
     seriesKey: (current) => ({
       symbol: current.symbol,
       venue: current.venue,
@@ -63,9 +65,10 @@ test("setTickReplay(null)은 host.seriesKey(view)로 feed와 fineBars를 다시 
     viewport: () => ({ release: () => {} }) as never,
     feed: () => ({ open: (key: SeriesKey) => { feedOpened.push(key); } }) as never,
     fineBars: () => ({ open: (key: SeriesKey) => { fineOpened.push(key); } }) as never,
-    indicators: () => ({ setReplayCursor: () => {} }) as never,
+    indicators: () => ({ setReplayCursor: () => {}, setReplayFuture: () => {} }) as never,
     compare: () => ({}) as never,
-    daySeparators: () => ({ sync: () => {} }) as never,
+    daySeparators: () => ({ sync: () => {}, syncArchiveTag: () => {} }) as never,
+    overlay: () => ({ setState: () => {} }) as never,
     legendScheduler: () => ({}) as never,
     syncCompare: () => {},
     syncMicroFeeds: () => {},
