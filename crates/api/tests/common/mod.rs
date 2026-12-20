@@ -331,3 +331,17 @@ pub fn captured_logs() -> &'static Captured {
         logs
     })
 }
+
+pub async fn without_auto_advance<T>(fut: impl std::future::Future<Output = T>) -> T {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    let (running, started) = tokio::sync::oneshot::channel();
+    let holder = tokio::task::spawn_blocking(move || {
+        let _ = running.send(());
+        let _ = held.recv();
+    });
+    started.await.unwrap();
+    let out = fut.await;
+    drop(release);
+    holder.await.unwrap();
+    out
+}
