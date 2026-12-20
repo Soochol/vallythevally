@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { normalizeHex } from "../lib/colors";
+import { DEFAULT_DAY_LEVELS } from "./dayLevels";
 import { INDICATOR_COLORS, SEMANTIC_COLORS, type IndicatorColor } from "./indicators/kinds";
 import {
   addCompare,
@@ -79,6 +80,7 @@ const rsi: ChartSettings = {
   regularHoursOnly: true,
   candlesOnTop: true,
   scalePriceOnly: true,
+  dayLevels: DEFAULT_DAY_LEVELS,
 };
 
 test("맞는 v2 모양은 그대로 읽는다", () => {
