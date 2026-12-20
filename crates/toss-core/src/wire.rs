@@ -12,6 +12,7 @@ pub const TOSS_HEADER_AUTHORIZATION: &str = "Authorization";
 
 pub const TOSS_WS_DECLARE_PER_SEC: u32 = 5;
 pub const TOSS_WS_PING_INTERVAL_MS: i64 = 60_000;
+pub const TOSS_WS_PONG_TIMEOUT_MS: i64 = 10_000;
 pub const TOSS_WS_PING_FRAME: &str = "PING";
 pub const TOSS_CLIENT_ORDER_ID_MAX_LEN: usize = 36;
 pub const TOSS_CLIENT_ORDER_ID_TTL_MS: i64 = 600_000;

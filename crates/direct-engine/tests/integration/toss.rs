@@ -7,11 +7,12 @@ use contract::gateway::{AccountBalance, AccountFunds, AccountUpdate, AccountUpda
 use contract::ingest::MarketData;
 use contract::secret::SecretText;
 use direct_engine::call::{FailStage, HttpMethod};
-use direct_engine::engine::TOKEN_REFRESH_MARGIN_MS;
+use direct_engine::engine::{RETRY_MS, TOKEN_REFRESH_MARGIN_MS};
 use direct_engine::event::BlockView;
 use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HostCapabilities, HttpCall, HttpResult, Input, KeyView, Output, Policy, PoolView};
 use domain::{KstDate, KstTime, TimeOfDay};
 use serde_json::{Value, json};
+use toss_core::wire::{TOSS_WS_PING_INTERVAL_MS, TOSS_WS_PONG_TIMEOUT_MS};
 
 const TOSS_TOKEN_OK: &str = r#"{"access_token":"TOSS-TOKEN-0001","token_type":"Bearer","expires_in":86400}"#;
 const TOSS_ACCOUNTS_OK: &str = r#"{"result":[{"accountNo":"99999999999","accountSeq":2,"accountType":"PENSION_SAVINGS"},{"accountNo":"12345678901","accountSeq":3,"accountType":"BROKERAGE"}]}"#;
@@ -466,6 +467,7 @@ fn personal_order_ws_frames_emit_account_updates_wake_unresolved_and_invalidate_
         ("PARTIAL_FILL", "PARTIAL_FILLED", "4", "\"70000\"", AccountUpdateOrderState::Filled, Some(4), 6),
         ("FILL", "FILLED", "10", "\"70100\"", AccountUpdateOrderState::Filled, Some(10), 0),
         ("CANCELED", "CANCELED", "0", "null", AccountUpdateOrderState::Cancelled, None, 10),
+        ("REPLACED", "REPLACED", "0", "null", AccountUpdateOrderState::Cancelled, None, 10),
     ];
     for (event, status, filled, avg_json, expected_state, expected_filled, expected_rem) in frames {
         let frame = format!(
@@ -555,6 +557,107 @@ fn ws_keepalive_ping_is_emitted_after_sixty_seconds_of_idle() {
 
     let ping2 = rig.tick_at(t0 + 120_000);
     assert_eq!(ws_sends(&ping2), vec![(key_id(1), "PING")]);
+}
+
+#[test]
+fn ws_unresponsive_ping_closes_and_reconnects_after_pong_timeout() {
+    let t0 = 1_000;
+    let mut rig = Rig::live_at(t0);
+    let wanted = rig.command(Command::WantSymbols {
+        symbols: vec![samsung(), sym("000660")],
+        held: Vec::new(),
+        book_symbols: vec![samsung()],
+    });
+    assert_eq!(ws_sends(&wanted).len(), 1);
+
+    let ping_at = t0 + TOSS_WS_PING_INTERVAL_MS;
+    let ping = rig.tick_at(ping_at);
+    assert_eq!(ws_sends(&ping), vec![(key_id(1), "PING")]);
+
+    let deadline = ping_at + TOSS_WS_PONG_TIMEOUT_MS;
+    assert_eq!(rig.engine.next_wake_ms(), Some(deadline));
+
+    let before_deadline = rig.tick_at(deadline - 1);
+    assert!(!before_deadline.contains(&Output::WsClose { key: key_id(1) }));
+    assert!(!events(&before_deadline).contains(&&EngineEvent::Session { key: key_id(1), state: BrokerSessionState::Reconnecting }));
+
+    let timed_out = rig.tick_at(deadline);
+    assert!(timed_out.contains(&Output::WsClose { key: key_id(1) }));
+    assert!(events(&timed_out).contains(&&EngineEvent::Session { key: key_id(1), state: BrokerSessionState::Reconnecting }));
+
+    let reopen_at = deadline + RETRY_MS;
+    assert_eq!(rig.engine.next_wake_ms(), Some(reopen_at));
+    assert!(!rig.tick_at(reopen_at - 1).iter().any(|output| matches!(output, Output::WsOpen { .. })));
+
+    let reopened_call = rig.tick_at(reopen_at);
+    assert!(reopened_call.contains(&Output::WsOpen {
+        key: key_id(1),
+        broker: Broker::Toss,
+        token: Some(SecretText::new("TOSS-TOKEN-0001".to_owned())),
+    }));
+
+    let opened = rig.send(Input::WsOpened { key: key_id(1) });
+    assert!(events(&opened).contains(&&EngineEvent::Session { key: key_id(1), state: BrokerSessionState::Connected }));
+    let sends = ws_sends(&opened);
+    assert_eq!(sends.len(), 1);
+    let declared: Value = serde_json::from_str(sends[0].1).unwrap();
+    assert_eq!(declared, json!([
+        {"type": "personal:order", "codes": ["3"]},
+        {"type": "trade:kr", "codes": ["005930", "000660"]},
+        {"type": "orderbook:kr", "codes": ["005930"]}
+    ]));
+
+    let next_ping_at = reopen_at + TOSS_WS_PING_INTERVAL_MS;
+    assert_eq!(rig.engine.next_wake_ms(), Some(next_ping_at));
+    assert_eq!(ws_sends(&rig.tick_at(next_ping_at)), vec![(key_id(1), "PING")]);
+}
+
+#[test]
+fn declare_while_awaiting_pong_keeps_deadline_and_timely_pong_reschedules_ping() {
+    let t0 = 1_000;
+    let ping_at = t0 + TOSS_WS_PING_INTERVAL_MS;
+    let deadline = ping_at + TOSS_WS_PONG_TIMEOUT_MS;
+
+    let mut rig = Rig::live_at(t0);
+    assert_eq!(ws_sends(&rig.tick_at(ping_at)), vec![(key_id(1), "PING")]);
+
+    rig.now = ping_at + 2_000;
+    let declared = rig.command(Command::WantSymbols {
+        symbols: vec![samsung()],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+    });
+    assert_eq!(ws_sends(&declared).len(), 1);
+    assert_eq!(rig.engine.next_wake_ms(), Some(deadline));
+
+    assert!(!rig.tick_at(deadline - 1).contains(&Output::WsClose { key: key_id(1) }));
+    let timed_out = rig.tick_at(deadline);
+    assert!(timed_out.contains(&Output::WsClose { key: key_id(1) }));
+    assert!(events(&timed_out).contains(&&EngineEvent::Session { key: key_id(1), state: BrokerSessionState::Reconnecting }));
+
+    let mut rig = Rig::live_at(t0);
+    assert_eq!(ws_sends(&rig.tick_at(ping_at)), vec![(key_id(1), "PING")]);
+
+    rig.now = ping_at + 2_000;
+    let declared = rig.command(Command::WantSymbols {
+        symbols: vec![samsung()],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+    });
+    assert_eq!(ws_sends(&declared).len(), 1);
+    assert_eq!(rig.engine.next_wake_ms(), Some(deadline));
+
+    let pong_at = deadline - 1;
+    rig.now = pong_at;
+    let pong = rig.send(Input::WsFrame { key: key_id(1), text: r#"{"type":"pong"}"#.to_owned() });
+    assert!(pong.is_empty());
+
+    let next_ping_at = pong_at + TOSS_WS_PING_INTERVAL_MS;
+    assert_eq!(rig.engine.next_wake_ms(), Some(next_ping_at));
+    let at_old_deadline = rig.tick_at(deadline);
+    assert!(!at_old_deadline.contains(&Output::WsClose { key: key_id(1) }));
+    assert!(ws_sends(&at_old_deadline).is_empty());
+    assert_eq!(ws_sends(&rig.tick_at(next_ping_at)), vec![(key_id(1), "PING")]);
 }
 
 #[test]

@@ -55,14 +55,12 @@ impl TossOrderEvent {
             "PENDING" => AccountUpdateOrderState::Accepted,
             "PARTIAL_FILL" | "FILL" => AccountUpdateOrderState::Filled,
             "CANCELING" | "REPLACING" => AccountUpdateOrderState::ChangeRequested,
-            "CANCELED" => AccountUpdateOrderState::Cancelled,
-            "REPLACED" => AccountUpdateOrderState::Amended,
+            "CANCELED" | "REPLACED" => AccountUpdateOrderState::Cancelled,
             "REJECTED" | "CANCEL_REJECTED" | "REPLACE_REJECTED" => AccountUpdateOrderState::Rejected,
             _ => match self.status.as_str() {
                 "PARTIAL_FILLED" | "FILLED" => AccountUpdateOrderState::Filled,
                 "PENDING_CANCEL" | "PENDING_REPLACE" => AccountUpdateOrderState::ChangeRequested,
-                "CANCELED" => AccountUpdateOrderState::Cancelled,
-                "REPLACED" => AccountUpdateOrderState::Amended,
+                "CANCELED" | "REPLACED" => AccountUpdateOrderState::Cancelled,
                 "REJECTED" | "CANCEL_REJECTED" | "REPLACE_REJECTED" => AccountUpdateOrderState::Rejected,
                 _ => AccountUpdateOrderState::Accepted,
             },
@@ -495,7 +493,8 @@ mod tests {
             ("PARTIAL_FILL", "PARTIAL_FILLED", "4", Some("70000"), AccountUpdateOrderState::Filled, 6),
             ("FILL", "FILLED", "10", Some("70100"), AccountUpdateOrderState::Filled, 0),
             ("CANCELED", "CANCELED", "0", None, AccountUpdateOrderState::Cancelled, 10),
-            ("REPLACED", "REPLACED", "0", None, AccountUpdateOrderState::Amended, 10),
+            ("REPLACED", "REPLACED", "0", None, AccountUpdateOrderState::Cancelled, 10),
+            ("UNKNOWN_EVENT", "REPLACED", "0", None, AccountUpdateOrderState::Cancelled, 10),
             ("REJECTED", "REJECTED", "0", None, AccountUpdateOrderState::Rejected, 10),
         ];
         for (event, status, filled, avg, expected_state, expected_remaining) in cases {

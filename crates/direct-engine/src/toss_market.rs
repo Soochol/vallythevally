@@ -1,10 +1,17 @@
 use broker_core::limit::{Priority, RateWindows};
 use contract::SymbolCode;
-use toss_core::wire::{TOSS_WS_DECLARE_PER_SEC, TOSS_WS_PING_FRAME, TOSS_WS_PING_INTERVAL_MS};
+use toss_core::wire::{TOSS_WS_DECLARE_PER_SEC, TOSS_WS_PING_FRAME, TOSS_WS_PING_INTERVAL_MS, TOSS_WS_PONG_TIMEOUT_MS};
 use toss_core::ws::build_declare_message;
 
 const DECLARE_WINDOW: &str = "declare";
 const RATE_LIMIT_PAUSE_MS: i64 = 1_000;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Keepalive {
+    Idle,
+    Scheduled { ping_at_ms: i64 },
+    AwaitingPong { deadline_ms: i64 },
+}
 
 pub struct TossWsSession {
     account_seq: Option<i64>,
@@ -14,7 +21,7 @@ pub struct TossWsSession {
     dirty: bool,
     declare_windows: RateWindows,
     declare_retry_ms: Option<i64>,
-    next_ping_ms: Option<i64>,
+    keepalive: Keepalive,
 }
 
 impl Default for TossWsSession {
@@ -33,7 +40,7 @@ impl TossWsSession {
             dirty: true,
             declare_windows: RateWindows::new(TOSS_WS_DECLARE_PER_SEC),
             declare_retry_ms: None,
-            next_ping_ms: None,
+            keepalive: Keepalive::Idle,
         }
     }
 
@@ -67,7 +74,9 @@ impl TossWsSession {
                     self.declared_payload = Some(payload.clone());
                     self.dirty = false;
                     self.declare_retry_ms = None;
-                    self.next_ping_ms = Some(now_ms + TOSS_WS_PING_INTERVAL_MS);
+                    if !matches!(self.keepalive, Keepalive::AwaitingPong { .. }) {
+                        self.keepalive = Keepalive::Scheduled { ping_at_ms: now_ms + TOSS_WS_PING_INTERVAL_MS };
+                    }
                     return Some(payload);
                 }
                 Err(at_ms) => {
@@ -75,11 +84,21 @@ impl TossWsSession {
                 }
             }
         }
-        if self.next_ping_ms.is_some_and(|at| at <= now_ms) {
-            self.next_ping_ms = Some(now_ms + TOSS_WS_PING_INTERVAL_MS);
+        if matches!(self.keepalive, Keepalive::Scheduled { ping_at_ms } if ping_at_ms <= now_ms) {
+            self.keepalive = Keepalive::AwaitingPong { deadline_ms: now_ms + TOSS_WS_PONG_TIMEOUT_MS };
             return Some(TOSS_WS_PING_FRAME.to_owned());
         }
         None
+    }
+
+    pub fn on_pong(&mut self, now_ms: i64) {
+        if matches!(self.keepalive, Keepalive::AwaitingPong { .. }) {
+            self.keepalive = Keepalive::Scheduled { ping_at_ms: now_ms + TOSS_WS_PING_INTERVAL_MS };
+        }
+    }
+
+    pub fn timed_out(&self, now_ms: i64) -> bool {
+        matches!(self.keepalive, Keepalive::AwaitingPong { deadline_ms } if deadline_ms <= now_ms)
     }
 
     pub fn on_rate_limited(&mut self, now_ms: i64) {
@@ -94,7 +113,7 @@ impl TossWsSession {
         self.declared_payload = None;
         self.dirty = true;
         self.declare_retry_ms = None;
-        self.next_ping_ms = None;
+        self.keepalive = Keepalive::Idle;
     }
 
     pub fn forget_idle(&mut self, now_ms: i64) {
@@ -103,6 +122,11 @@ impl TossWsSession {
 
     pub fn next_wake_ms(&self) -> Option<i64> {
         let declare = self.dirty.then_some(self.declare_retry_ms).flatten();
-        declare.into_iter().chain(self.next_ping_ms).min()
+        let keepalive = match self.keepalive {
+            Keepalive::Idle => None,
+            Keepalive::Scheduled { ping_at_ms } => Some(ping_at_ms),
+            Keepalive::AwaitingPong { deadline_ms } => Some(deadline_ms),
+        };
+        declare.into_iter().chain(keepalive).min()
     }
 }

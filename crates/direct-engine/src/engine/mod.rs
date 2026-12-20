@@ -8,6 +8,7 @@ mod orders;
 mod origin;
 mod reads;
 mod reconcile;
+mod toss;
 mod view;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -447,14 +448,14 @@ impl Engine {
     }
 
     fn tick_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
-        let (backoff_due, market_timed_out, socket_reopen, refresh_due, account_due) = {
+        let (backoff_due, socket_timed_out, socket_reopen, refresh_due, account_due) = {
             let Some(entry) = self.keys.get(&id) else { return };
             match &entry.phase {
                 KeyPhase::Parked(_) | KeyPhase::Issuing { .. } => (false, false, false, false, false),
                 KeyPhase::Backoff { until } => (*until <= now_ms, false, false, false, false),
                 KeyPhase::Authed { refresh, socket, account, .. } => (
                     false,
-                    entry.key.broker == Broker::Kiwoom && *socket == SocketPhase::Live && entry.market.timed_out(now_ms),
+                    *socket == SocketPhase::Live && entry.socket_timed_out(now_ms),
                     matches!(socket, SocketPhase::Backoff { until } if *until <= now_ms),
                     matches!(refresh, TokenRefresh::Scheduled { at_ms, .. } if *at_ms <= now_ms),
                     matches!(account, AccountPhase::Backoff { until } if *until <= now_ms),
@@ -465,7 +466,7 @@ impl Engine {
             self.enter(now_ms, id, PhaseTarget::Issue, out);
             return;
         }
-        if market_timed_out {
+        if socket_timed_out {
             self.close_authed_socket(now_ms, id, out);
         } else if socket_reopen {
             self.reopen_socket(id, out);

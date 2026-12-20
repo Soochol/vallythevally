@@ -4,10 +4,10 @@ use broker_core::account::kst_day_text;
 use broker_core::judge::judge as judge_placed;
 use broker_core::limit::{HISTORY_SPARE_SLOTS, KIS_WINDOW, Priority};
 use broker_core::reconcile::{ProbeDecision, apply_verdict};
-use broker_core::seats::{BlockReason, KeyId};
+use broker_core::seats::KeyId;
 use contract::Broker;
 use contract::SymbolCode;
-use contract::gateway::{BrokerAccountNo, BrokerAccountRef, CreditBuyingPower, Fill, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderNo, same_account_digits};
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef, CreditBuyingPower, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderNo, same_account_digits};
 use domain::KstDate;
 use contract::secret::SecretText;
 use kis_core::account::{KisAccountParts, KisBalancePage, KisBuyingPage, KisCreditBuyingPage, KisFillsPage, KisOpenOrdersPage, kis_account_parts, kis_balance, kis_buying_power, kis_credit_buying_power, kis_fills, kis_funds, kis_holdings, kis_open_orders};
@@ -22,9 +22,6 @@ use kiwoom_core::classify::kiwoom_code;
 use kiwoom_core::error::{CONFIRM_DELAY, Category, judge};
 use kiwoom_core::order_events::{kiwoom_day_fills_body, kiwoom_order_rows_body};
 use serde::de::DeserializeOwned;
-use toss_core::account::{parse_accounts as toss_parse_accounts, parse_buying_power as toss_parse_buying_power, parse_closed_orders as toss_parse_closed_orders, parse_funds as toss_parse_funds, parse_holdings as toss_parse_holdings, parse_open_orders as toss_parse_open_orders};
-use toss_core::error::{TossErrorCategory, classify_http_error as toss_classify_http_error};
-use toss_core::wire::{TOSS_ACCOUNTS_PATH, TOSS_BUYING_POWER_PATH, TOSS_HOLDINGS_PATH, TOSS_ORDERS_PATH, percent_encode};
 
 use crate::call::{HttpCall, HttpHeader, HttpResult, Output};
 use crate::command::AccountQuery;
@@ -33,65 +30,12 @@ use crate::event::EngineEvent;
 use super::credit_sell::CreditSellRequest;
 use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history, kiwoom_order_events_reply, kst_iso_date, kst_today, served_from, toss_history};
 use super::key::{AccountPhase, BuyingPowerState, Entry, KeyPhase, SocketPhase};
-use super::lifecycle::{Rejection, TOSS_WINDOW};
-use super::orders::{CREDIT_INELIGIBLE_TEXT, CashLimitCheckRequest, toss_get_headers};
+use super::lifecycle::Rejection;
+use super::orders::{CREDIT_INELIGIBLE_TEXT, CashLimitCheckRequest};
 use super::origin::{Sharers, names};
+use super::toss::{self, TossHttpOutcome, TossReadKind};
 use super::view::failed;
 use super::{Engine, MAX_READ_PAGES, ORDER_RATE_LIMIT_RESENDS, Pending};
-
-pub(super) enum TossReadKind {
-    Accounts,
-    Holdings,
-    OpenOrders,
-    ClosedOrders { from: String, to: String },
-    BuyingPower,
-}
-
-impl TossReadKind {
-    fn api_id(&self) -> &'static str {
-        match self {
-            TossReadKind::Accounts => "toss_accounts",
-            TossReadKind::Holdings => "toss_holdings",
-            TossReadKind::OpenOrders => "toss_open_orders",
-            TossReadKind::ClosedOrders { .. } => "toss_closed_orders",
-            TossReadKind::BuyingPower => "toss_buying_power",
-        }
-    }
-
-    fn path(&self, cursor: Option<&str>) -> String {
-        match self {
-            TossReadKind::Accounts => TOSS_ACCOUNTS_PATH.to_owned(),
-            TossReadKind::Holdings => TOSS_HOLDINGS_PATH.to_owned(),
-            TossReadKind::OpenOrders => match cursor {
-                Some(cursor) => format!("{TOSS_ORDERS_PATH}?status=OPEN&limit=100&cursor={}", percent_encode(cursor)),
-                None => format!("{TOSS_ORDERS_PATH}?status=OPEN&limit=100"),
-            },
-            TossReadKind::ClosedOrders { from, to } => match cursor {
-                Some(cursor) => format!("{TOSS_ORDERS_PATH}?status=CLOSED&from={from}&to={to}&limit=100&cursor={}", percent_encode(cursor)),
-                None => format!("{TOSS_ORDERS_PATH}?status=CLOSED&from={from}&to={to}&limit=100"),
-            },
-            TossReadKind::BuyingPower => format!("{TOSS_BUYING_POWER_PATH}?currency=KRW"),
-        }
-    }
-}
-
-fn toss_open_orders_from_pages(bodies: &[String]) -> Option<Vec<OpenOrder>> {
-    let mut all = Vec::new();
-    for body in bodies {
-        let (orders, _) = toss_parse_open_orders(body).ok()?;
-        all.extend(orders);
-    }
-    Some(all)
-}
-
-fn toss_fills_from_pages(bodies: &[String]) -> Option<Vec<Fill>> {
-    let mut all = Vec::new();
-    for body in bodies {
-        let (fills, _) = toss_parse_closed_orders(body).ok()?;
-        all.extend(fills);
-    }
-    Some(all)
-}
 
 pub(super) enum KisReadKind {
     Balance,
@@ -130,7 +74,7 @@ impl ReadSpec {
         match self {
             ReadSpec::Kiwoom { api, .. } => api.as_str(),
             ReadSpec::Kis { .. } => KIS_WINDOW,
-            ReadSpec::Toss { .. } => TOSS_WINDOW,
+            ReadSpec::Toss { .. } => toss::TOSS_WINDOW,
         }
     }
 }
@@ -162,7 +106,7 @@ pub(super) enum Purpose {
 }
 
 impl Purpose {
-    fn asked(request: u64, history: Option<DaySpan>, query: AccountQuery, broker: Broker, account: BrokerAccountNo) -> Purpose {
+    pub(super) fn asked(request: u64, history: Option<DaySpan>, query: AccountQuery, broker: Broker, account: BrokerAccountNo) -> Purpose {
         match history {
             Some(span) => Purpose::History { request, span },
             None => Purpose::Query { request, query, broker, account, changed_meanwhile: Vec::new() },
@@ -269,28 +213,9 @@ impl Engine {
                 let Some(account_seq) = self.keys.get(&owner).and_then(|entry| entry.toss_account_seq) else {
                     return refuse(GatewayErrorCode::NotConnected);
                 };
-                match &query {
-                    AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } => return refuse(GatewayErrorCode::Unsupported),
-                    AccountQuery::Balance | AccountQuery::Holdings => {
-                        Read::toss(owner, Some(account_seq), TossReadKind::Holdings, Purpose::asked(request, None, query, Broker::Toss, target.broker_account))
-                    }
-                    AccountQuery::OpenOrders => {
-                        Read::toss(owner, Some(account_seq), TossReadKind::OpenOrders, Purpose::asked(request, None, query, Broker::Toss, target.broker_account))
-                    }
-                    AccountQuery::Fills => {
-                        let today = kst_iso_date(kst_today(now_ms));
-                        Read::toss(owner, Some(account_seq), TossReadKind::ClosedOrders { from: today.clone(), to: today }, Purpose::asked(request, None, query, Broker::Toss, target.broker_account))
-                    }
-                    AccountQuery::FillsRange { from, to } => {
-                        let Some(span) = DaySpan::parse(from, to, now_ms) else {
-                            return refuse(GatewayErrorCode::Unsupported);
-                        };
-                        let kind = TossReadKind::ClosedOrders { from: kst_iso_date(span.from), to: kst_iso_date(span.to) };
-                        Read::toss(owner, Some(account_seq), kind, Purpose::History { request, span })
-                    }
-                    AccountQuery::BuyingPower { .. } | AccountQuery::Funds => {
-                        Read::toss(owner, Some(account_seq), TossReadKind::BuyingPower, Purpose::asked(request, None, query, Broker::Toss, target.broker_account))
-                    }
+                match toss::read_for_query(owner, account_seq, request, target.broker_account, query, now_ms) {
+                    Some(read) => read,
+                    None => return refuse(GatewayErrorCode::Unsupported),
                 }
             }
         };
@@ -349,7 +274,7 @@ impl Engine {
             }
             ReadSpec::Toss { account_seq, kind, cursor, .. } => {
                 let path = kind.path(cursor.as_deref());
-                let headers = toss_get_headers(token.expose(), *account_seq);
+                let headers = toss::get_headers(token.expose(), *account_seq);
                 HttpCall::toss_get(call_id, path, kind.api_id().to_owned(), Some(token), headers)
             }
         };
@@ -454,12 +379,7 @@ impl Engine {
             }
             ReadSpec::Toss { kind, cursor, seen, .. } => {
                 if (200..300).contains(&status) {
-                    let next_cursor = match kind {
-                        TossReadKind::OpenOrders => toss_parse_open_orders(&body).map(|(_, next)| next),
-                        TossReadKind::ClosedOrders { .. } => toss_parse_closed_orders(&body).map(|(_, next)| next),
-                        TossReadKind::Accounts | TossReadKind::Holdings | TossReadKind::BuyingPower => Ok(None),
-                    };
-                    match next_cursor {
+                    match toss::next_page_cursor(kind, &body) {
                         Ok(Some(next)) if read.bodies.len() + 1 < page_cap && seen.insert(next.clone()) => {
                             read.bodies.push(body);
                             *cursor = Some(next);
@@ -473,45 +393,20 @@ impl Engine {
                         }
                     }
                 } else {
-                    let err = toss_classify_http_error(status, &body);
-                    match err.category {
-                        TossErrorCategory::RateLimited if read.resends < ORDER_RATE_LIMIT_RESENDS => {
-                            if let Some(entry) = self.keys.get_mut(&read.key) {
-                                entry.windows.rate_limited(TOSS_WINDOW, now_ms);
-                            }
+                    match self.resolve_toss_http_error(now_ms, read.key, read.revoked, status, &body, out) {
+                        TossHttpOutcome::AuthHandled(code) => self.read_failed(now_ms, read, code, None, out),
+                        TossHttpOutcome::RateLimited { retry_after_ms, .. } if read.resends < ORDER_RATE_LIMIT_RESENDS => {
                             read.resends += 1;
-                            if let Some(retry_after_ms) = err.retry_after_ms.filter(|&ms| ms > 0) {
+                            if let Some(retry_after_ms) = retry_after_ms {
                                 self.queued_reads.push((now_ms + retry_after_ms, read));
                             } else {
                                 self.send_read(now_ms, read, out);
                             }
                         }
-                        TossErrorCategory::AuthRevoked => {
-                            if !read.revoked {
-                                self.block(now_ms, read.key, BlockReason::TokenLost, out);
-                            }
-                            self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, None, out);
-                        }
-                        TossErrorCategory::TokenExpired => {
-                            if !read.revoked {
-                                self.reissue_expired_token(now_ms, read.key, out);
-                            }
-                            self.read_failed(now_ms, read, GatewayErrorCode::TokenInvalid, None, out);
-                        }
-                        TossErrorCategory::AuthRejected | TossErrorCategory::IpBlocked => {
-                            if !read.revoked {
-                                self.block(now_ms, read.key, BlockReason::TokenRejected, out);
-                            }
-                            self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, None, out);
-                        }
-                        TossErrorCategory::RateLimited => self.read_failed(now_ms, read, GatewayErrorCode::RateLimited, err.refusal_text().map(str::to_owned), out),
-                        TossErrorCategory::BusinessRejected | TossErrorCategory::OppositePendingOrder => {
-                            self.read_failed(now_ms, read, GatewayErrorCode::BusinessRejected, err.refusal_text().map(str::to_owned), out);
-                        }
-                        TossErrorCategory::Transient | TossErrorCategory::RequestInProgress => {
-                            self.read_failed(now_ms, read, GatewayErrorCode::BrokerUnavailable, err.refusal_text().map(str::to_owned), out);
-                        }
-                        TossErrorCategory::Unknown => self.read_failed(now_ms, read, GatewayErrorCode::Unknown, err.refusal_text().map(str::to_owned), out),
+                        TossHttpOutcome::RateLimited { text, .. } => self.read_failed(now_ms, read, GatewayErrorCode::RateLimited, text, out),
+                        TossHttpOutcome::BusinessRejected { text } => self.read_failed(now_ms, read, GatewayErrorCode::BusinessRejected, text, out),
+                        TossHttpOutcome::Transient { text } => self.read_failed(now_ms, read, GatewayErrorCode::BrokerUnavailable, text, out),
+                        TossHttpOutcome::Unknown { text } => self.read_failed(now_ms, read, GatewayErrorCode::Unknown, text, out),
                     }
                 }
             }
@@ -589,16 +484,9 @@ impl Engine {
                 }
             }
             Broker::Toss => {
-                let accounts = bodies.first().and_then(|body| toss_parse_accounts(body).ok()).unwrap_or_default();
                 let owned_seats = (self.toss_seat_owner == Some(id)).then(|| self.toss_seats.current().clone());
                 let Some(entry) = self.keys.get_mut(&id) else { return };
-                let found = entry
-                    .key
-                    .account_no
-                    .as_ref()
-                    .and_then(|existing| accounts.iter().find(|acc| same_account_digits(existing.as_str(), acc.account_no.as_str())))
-                    .or_else(|| accounts.first())
-                    .cloned();
+                let found = toss::select_account(bodies, entry.key.account_no.as_ref());
                 let KeyPhase::Authed { token, socket, account, .. } = &mut entry.phase else { return };
                 match found {
                     Some(found) => {
@@ -772,7 +660,7 @@ impl Engine {
                         self.send_read(now_ms, fills, out);
                     }
                     Broker::Toss => {
-                        let open = toss_open_orders_from_pages(&bodies);
+                        let open = toss::open_orders_from_pages(&bodies);
                         let Some(open) = open else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
                         let Some(account_seq) = self.keys.get(&key).and_then(|item| item.toss_account_seq) else {
                             return self.postpone_probe(now_ms, &entry, GatewayErrorCode::NotConnected, out);
@@ -788,7 +676,7 @@ impl Engine {
                 let fills = match held.command.target().broker {
                     Broker::Kiwoom => pages::<KiwoomFillsPage>(&bodies).and_then(|pages| kiwoom_fills(&pages, now_ms).ok()),
                     Broker::Kis => pages::<KisFillsPage>(&bodies).and_then(|pages| kis_fills(&pages, now_ms).ok()),
-                    Broker::Toss => toss_fills_from_pages(&bodies),
+                    Broker::Toss => toss::fills_from_pages(&bodies),
                 };
                 let Some(fills) = fills else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
                 if self.wait_for_look_alike(now_ms, &entry) {
@@ -836,15 +724,7 @@ fn account_reply(broker: Broker, query: &AccountQuery, account: &BrokerAccountNo
             AccountQuery::Funds => Some(GatewayReply::Funds { funds: kis_funds(&pages::<KisBalancePage>(bodies)?).ok()? }),
             AccountQuery::FillsRange { .. } | AccountQuery::OrderEvents { .. } => None,
         },
-        Broker::Toss => match query {
-            AccountQuery::Balance => Some(GatewayReply::Balance { balance: toss_parse_holdings(bodies.first()?).ok()?.balance }),
-            AccountQuery::Holdings => Some(GatewayReply::Holdings { items: toss_parse_holdings(bodies.first()?).ok()?.holdings }),
-            AccountQuery::OpenOrders => Some(GatewayReply::OpenOrders { items: toss_open_orders_from_pages(bodies)? }),
-            AccountQuery::Fills => Some(GatewayReply::Fills { items: toss_fills_from_pages(bodies)? }),
-            AccountQuery::BuyingPower { price, .. } => Some(GatewayReply::BuyingPower { power: toss_parse_buying_power(bodies.first()?, *price).ok()? }),
-            AccountQuery::Funds => Some(GatewayReply::Funds { funds: toss_parse_funds(bodies.first()?).ok()? }),
-            AccountQuery::FillsRange { .. } | AccountQuery::CreditBuyingPower { .. } | AccountQuery::OrderEvents { .. } => None,
-        },
+        Broker::Toss => toss::account_reply(query, bodies),
     }
 }
 
