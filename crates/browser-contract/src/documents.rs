@@ -542,6 +542,22 @@ impl IndexSeriesStyle {
     }
 }
 
+pub fn is_valid_palette_color(color: &str) -> bool {
+    let Some(rest) = color.strip_prefix("pal-") else {
+        return false;
+    };
+    let Some((hue, tail)) = rest.split_once('-') else {
+        return false;
+    };
+    match hue {
+        "gray" => matches!(tail, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10"),
+        "red" | "orange" | "yellow" | "lime" | "green" | "teal" | "sky" | "blue" | "purple" | "pink" => {
+            matches!(tail, "strong" | "base" | "soft")
+        }
+        _ => false,
+    }
+}
+
 pub fn is_valid_index_series_color(color: &str) -> bool {
     if let Some(rest) = color.strip_prefix("ind-") {
         return matches!(
@@ -549,6 +565,9 @@ pub fn is_valid_index_series_color(color: &str) -> bool {
             "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10" | "11" | "12"
                 | "13" | "14" | "15" | "16" | "17" | "18" | "19" | "20" | "21" | "22" | "23" | "24"
         );
+    }
+    if is_valid_palette_color(color) {
+        return true;
     }
     let bytes = color.as_bytes();
     bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit)
