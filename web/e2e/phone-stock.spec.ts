@@ -76,8 +76,8 @@ test("종목 페이지는 사이트 머리·차트·구획·행동 막대를 그
   await shot(page, "2309-stock.png");
 
   const tabs = page.getByRole("tablist", { name: "종목 구획" });
-  await expect(tabs.getByRole("tab")).toHaveCount(4);
-  for (const label of ["호가", "체결", "수급", "정보"]) {
+  await expect(tabs.getByRole("tab")).toHaveCount(5);
+  for (const label of ["호가", "체결", "수급", "정보", "커뮤니티"]) {
     await expect(tabs.getByRole("tab", { name: label, exact: true })).toBeVisible();
   }
 

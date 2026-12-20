@@ -99,11 +99,12 @@ describe("phone-stock store isolation and persistence", () => {
     expect(cycleChartHeightTier("expanded")).toBe("default");
   });
 
-  test("section id guard accepts only the four hub sections", () => {
+  test("section id guard accepts the five hub sections", () => {
     expect(isStockSectionId("book")).toBe(true);
     expect(isStockSectionId("trades")).toBe(true);
     expect(isStockSectionId("flow")).toBe(true);
     expect(isStockSectionId("info")).toBe(true);
+    expect(isStockSectionId("community")).toBe(true);
     expect(isStockSectionId("orders")).toBe(false);
     expect(isStockSectionId(null)).toBe(false);
   });

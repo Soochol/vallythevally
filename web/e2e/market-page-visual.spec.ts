@@ -127,7 +127,7 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).not.toContainText("자료가 늦어지고 있습니다");
       await expect(freshness).not.toContainText("1분마다 갱신");
 
-      const clock = page.getByRole("toolbar", { name: "페이지 도구 막대" }).getByTestId("topbar-clock");
+      const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
       await expect(clock).toHaveAttribute("data-session", "closed");
       await expect(clock.locator(".topbar-clock-session")).toHaveText("휴장");
     });
@@ -158,7 +158,7 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).not.toContainText("자료가 늦어지고 있습니다");
       await expect(freshness).not.toContainText("1분마다 갱신");
 
-      const clock = page.getByRole("toolbar", { name: "페이지 도구 막대" }).getByTestId("topbar-clock");
+      const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
       await expect(clock).toHaveAttribute("data-session", "closed");
       await expect(clock.locator(".topbar-clock-session")).toHaveText("휴장");
     });
@@ -188,7 +188,7 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).not.toContainText("자료가 늦어지고 있습니다");
       await expect(freshness).not.toContainText("1분마다 갱신");
 
-      const clock = page.getByRole("toolbar", { name: "페이지 도구 막대" }).getByTestId("topbar-clock");
+      const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
       await expect(clock).toHaveAttribute("data-session", "closed");
       await expect(clock.locator(".topbar-clock-session")).toHaveText("장 마감");
     });
@@ -252,7 +252,7 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).toContainText("휴장 · 11/06 마감 기준");
       await expect(freshness).not.toContainText("받지 못함");
       await expect(freshness).not.toContainText("정규장");
-      const clock = page.getByRole("toolbar", { name: "페이지 도구 막대" }).getByTestId("topbar-clock");
+      const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
       await expect(clock).toHaveAttribute("data-session", "closed");
       await expect(clock.locator(".topbar-clock-session")).toHaveText("휴장");
     });
@@ -268,7 +268,7 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await page.clock.install({ time: scenario.now });
       await page.goto("/market");
 
-      const clock = page.getByRole("toolbar", { name: "페이지 도구 막대" }).getByTestId("topbar-clock");
+      const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
       await expect(clock).toHaveAttribute("data-session", "regular");
       await expect(clock.locator(".topbar-clock-session")).toHaveText("정규장");
 
@@ -301,7 +301,7 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await page.clock.install({ time: scenario.now });
       await page.goto("/market");
 
-      const clock = page.getByRole("toolbar", { name: "페이지 도구 막대" }).getByTestId("topbar-clock");
+      const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
       await expect(clock).toHaveAttribute("data-session", "closed");
       await expect(clock.locator(".topbar-clock-session")).toHaveText("장 마감");
 
@@ -346,7 +346,7 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
 
       failRefetch = true;
       await page.clock.runFor(10_000);
-      const clock = page.getByRole("toolbar", { name: "페이지 도구 막대" }).getByTestId("topbar-clock");
+      const clock = page.getByRole("toolbar", { name: "사이트 메뉴" }).getByTestId("topbar-clock");
       await expect(clock.locator(".topbar-clock-session")).toHaveText("장전");
       await expect(freshness).toHaveAttribute("data-tone", "stale");
       await expect(freshness).toContainText("받지 못함");

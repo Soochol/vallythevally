@@ -58,16 +58,16 @@ test("다른 화면에 가거나 탭을 가렸다 돌아와도 직결 등록과 
   await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
   const sockets = kiwoom.sockets.length;
   const removals = () => kiwoom.sockets.flatMap((socket) => socket.received).filter((message) => message.trnm === "REMOVE").length;
-  const menu = page.getByRole("navigation", { name: "페이지 메뉴" });
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
 
-  await menu.getByRole("link", { name: "히트맵", exact: true }).click();
+  await rail.getByRole("link", { name: "히트맵", exact: true }).click();
   await expect(page).toHaveURL(/\/heatmap/);
   await setVisible(page, false);
   await fixedWait(page, 1_000, "등록 해제는 50ms 묶음으로 나가므로 해제가 오지 않는지 보려면 실제 시간이 지나야 한다");
   expect(registeredSymbols(kiwoom).has(CODE)).toBe(true);
   sendTo(kiwoom, KEY_ONE.appKey, exchangeBookFrame(CODE, 70_000, { ask: 21, bid: 22 }, { ask: 31, bid: 32 }));
   await setVisible(page, true);
-  await menu.getByRole("link", { name: "작업 영역", exact: true }).click();
+  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
 
   await expect(page.getByTestId("book-total-ask")).not.toHaveText("5,100");
   expect(hubStreams(hub)).not.toContain(BOOK_KEY);

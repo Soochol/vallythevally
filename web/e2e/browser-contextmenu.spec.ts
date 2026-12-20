@@ -46,7 +46,7 @@ test("일반 앱 크롬은 기본 컨텍스트 메뉴를 막고 Shift 우클릭�
 
   const topbarClock = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByTestId("topbar-clock");
   const statusBar = page.getByRole("contentinfo");
-  const pageRail = page.getByRole("navigation", { name: "페이지 메뉴" });
+  const pageRail = page.getByRole("navigation", { name: "옆 막대" });
 
   await expect(topbarClock).toBeVisible();
   await expect(statusBar).toBeVisible();

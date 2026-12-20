@@ -62,7 +62,7 @@ pub(super) enum Batching {
     Alone,
 }
 
-pub(super) enum Verdict<T> {
+pub(crate) enum Verdict<T> {
     Commit(T),
     CommitAndAnnounce(T, AccountChange),
     CommitAndForget(T, Forget),

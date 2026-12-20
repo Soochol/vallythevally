@@ -6,10 +6,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 pub const SESSION_CACHE_SECONDS: i64 = 10;
 const SESSION_CACHE_ENTRIES: usize = 8192;
 
-pub(super) type TokenHash = [u8; 32];
+pub(crate) type TokenHash = [u8; 32];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Forget {
+pub(crate) enum Forget {
     Session(TokenHash),
     Account(AccountId),
 }

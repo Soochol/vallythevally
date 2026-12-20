@@ -29,7 +29,7 @@ function recordBars(page: Page): BarRequest[] {
 
 const lastRequest = (seen: BarRequest[], symbol: string) => seen.filter((r) => r.symbol === symbol).at(-1);
 const venues = (page: Page) => page.getByRole("group", { name: "거래소", exact: true });
-const topbarCombo = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("combobox", { name: "거래소", exact: true });
+const railCombo = (page: Page) => page.getByRole("navigation", { name: "옆 막대" }).getByRole("combobox", { name: "거래소", exact: true });
 const fallbackBadge = (c: Locator) => c.getByText("통합", { exact: true });
 const savedVenue = (scenario: Scenario) => scenario.documents.uiState().venue;
 
@@ -40,29 +40,30 @@ async function drawn(c: Locator, label: RegExp) {
 }
 
 test.describe("데스크톱", () => {
-  test("위 막대에 거래소 콤보박스가 있고 범례에는 거래소 버튼이 없다", async ({ page, scenario }) => {
+  test("옆 막대에 거래소 콤보박스가 있고 위 막대와 범례에는 거래소 버튼이 없다", async ({ page, scenario }) => {
     seedCharts(scenario, [chart("cell-0", "005930", "combined"), chart("cell-1", "000660", "combined", LEGEND_OFF)]);
     await page.goto("/");
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await drawn(cell(page, 2), /^칸 2: SK하이닉스 통합 일$/);
-    await expect(topbarCombo(page)).toBeVisible();
-    await expect(topbarCombo(page)).toContainText("통합");
+    await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("combobox", { name: "거래소", exact: true })).toHaveCount(0);
+    await expect(railCombo(page)).toBeVisible();
+    await expect(railCombo(page)).toContainText("통합");
     await expect(desktopVenueCombo(page)).toHaveCount(1);
     await expect(venues(page)).toHaveCount(0);
     for (const n of [1, 2]) await expect(cell(page, n).getByRole("button", { name: /^(KRX|NXT|통합)/ })).toHaveCount(0);
   });
 
   for (const width of [1440, 1180]) {
-    test(`위 막대의 거래소 묶음은 검색 칸 왼쪽 구역에 있고 봉 주기는 없다 (${width}px)`, async ({ page }) => {
+    test(`옆 막대의 거래소는 설정 묶음 맨 위에 있고 위 막대에는 거래소와 봉 주기가 없다 (${width}px)`, async ({ page }) => {
       await page.setViewportSize({ width, height: 860 });
       await page.goto("/");
       const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
-      const zone = bar.locator('[data-zone="cell"]');
-      await expect(zone.locator(".venue-picker")).toBeVisible();
+      await expect(bar.locator(".venue-picker")).toHaveCount(0);
       await expect(bar.getByRole("group", { name: "봉 주기" })).toHaveCount(0);
-      const venue = await zone.locator(".venue-picker").boundingBox();
-      const search = await bar.getByRole("button", { name: "종목·지표·명령 찾기" }).boundingBox();
-      expect(search!.x).toBeGreaterThan(venue!.x + venue!.width);
+      const settings = page.getByRole("navigation", { name: "옆 막대" }).locator('[data-group="settings"]');
+      const venue = await settings.getByRole("combobox", { name: "거래소", exact: true }).boundingBox();
+      const theme = await settings.getByRole("button", { name: /모드로 바꾸기$/ }).boundingBox();
+      expect(venue!.y + venue!.height).toBeLessThanOrEqual(theme!.y);
     });
   }
 
@@ -223,11 +224,11 @@ test.describe("휴대폰 390px", () => {
   });
 });
 
-test("보이는 거래소 글자를 눌러도 콤보박스가 열린다", async ({ page }) => {
+test("옆 막대의 보이는 거래소 글자를 눌러도 콤보박스가 열린다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(desktopVenueCombo(page)).toBeVisible();
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByText("거래소", { exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByText("거래소", { exact: true }).click();
   await expect(desktopVenueCombo(page)).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("menu", { name: "거래소", exact: true })).toBeVisible();
 });

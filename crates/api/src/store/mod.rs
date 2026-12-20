@@ -26,15 +26,18 @@ use contract::session::LoginProvider;
 use contract::ticket::AccountId;
 use contract::vault_blob::VaultBlobView;
 
+pub(crate) use audit_sqlite::append_audit_in;
 pub use change_hub::{ACCOUNT_CHANGE_CAPACITY, ChangeHub, ChangeSubscription};
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, OrderDiagnosticOutcome};
 pub use session_cache::{SESSION_CACHE_SECONDS, SessionCacheStats};
 pub use sqlite::SqliteStore as Store;
+pub(crate) use sqlite::encode_error;
 pub use sqlite_check::{CheckError, Verified, verify_database};
 pub use sqlite_restore::{RESTORE_VERSION_JUMP, RestoreError, restore_database};
 pub use sqlite_stats::{Histogram, StorageStats};
 pub use sqlite_writer::GroupCommit;
+pub(crate) use sqlite_writer::Verdict;
 
 pub const PENDING_LOGIN_SECONDS: i64 = 10 * 60;
 pub const SESSION_IDLE_SECONDS: i64 = 30 * 24 * 60 * 60;

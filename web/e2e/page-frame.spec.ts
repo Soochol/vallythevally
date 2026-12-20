@@ -26,42 +26,45 @@ const CHROME_VIEWPORTS = [
   { width: 832, height: 900 },
   { width: 768, height: 900 },
 ] as const;
-const bar = (page: Page) => page.getByRole("toolbar", { name: "페이지 도구 막대" });
+const bar = (page: Page) => page.getByRole("toolbar", { name: "사이트 메뉴" });
+const siteNav = (page: Page) => page.getByRole("navigation", { name: "사이트 메뉴" });
 
 async function expectChromeAligned(page: Page): Promise<void> {
   const toolbar = bar(page);
   await expect(toolbar).toBeVisible();
   const overflow = await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
+  const nav = siteNav(page);
   const avatar = toolbar.getByTestId("account-menu-button");
   const search = toolbar.getByRole("button", { name: "종목 찾기" });
   const clock = toolbar.getByTestId("topbar-clock");
+  await expect(nav).toBeVisible();
   await expect(avatar).toBeVisible();
   await expect(search).toBeVisible();
   await expect(clock).toBeVisible();
   const barBox = (await toolbar.boundingBox())!;
+  const navBox = (await nav.boundingBox())!;
   const avatarBox = (await avatar.boundingBox())!;
   const searchBox = (await search.boundingBox())!;
   const clockBox = (await clock.boundingBox())!;
   expect(barBox.x + barBox.width - (avatarBox.x + avatarBox.width)).toBeLessThanOrEqual(24);
   expect(avatarBox.x).toBeGreaterThanOrEqual(barBox.x);
-  const groupCenter = (searchBox.x + clockBox.x + clockBox.width) / 2;
-  const barCenter = barBox.x + barBox.width / 2;
-  expect(Math.abs(groupCenter - barCenter)).toBeLessThanOrEqual(24);
+  expect(navBox.x + navBox.width).toBeLessThanOrEqual(searchBox.x + 2);
   expect(searchBox.x + searchBox.width).toBeLessThanOrEqual(clockBox.x);
   expect(clockBox.x + clockBox.width).toBeLessThanOrEqual(avatarBox.x);
 }
 
 for (const [label, path] of PAGES) {
-  test(`${label}: 본문은 y=80 안에서 시작하고 위 막대에 주소 조각 없이 페이지 이름이 있다`, async ({ page }) => {
+  test(`${label}: 본문 머리가 위 막대 바로 아래에 있고 위 막대에 주소 조각이 없다`, async ({ page }) => {
     await page.goto(path);
-    await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
-    await expect(bar(page).getByRole("heading", { name: label, level: 1 })).toBeVisible();
+    const main = page.getByRole("main", { name: label, exact: true });
+    await expect(main).toBeVisible();
+    await expect(main.getByRole("heading", { name: label, level: 1 })).toBeVisible();
     await expect(bar(page).getByLabel("현재 주소")).toHaveCount(0);
     await expect(page.locator(".page-topbar-path")).toHaveCount(0);
-    await expect(page.locator(".page-frame-bar")).toHaveCount(0);
-    const first = await page.locator(".page-frame-body > *").first().boundingBox();
-    expect(first!.y).toBeLessThanOrEqual(80);
+    await expect(page.locator(".page-frame-bar")).toBeVisible();
+    const headerBar = await page.locator(".page-frame-bar").boundingBox();
+    expect(headerBar!.y).toBeLessThanOrEqual(80);
     await expect(page.getByRole("link", { name: "작업 영역으로" })).toBeHidden();
   });
 }
@@ -108,7 +111,7 @@ for (const viewport of CHROME_VIEWPORTS) {
       await page.setViewportSize(viewport);
       for (const [index, [label, path]] of slice.pages.entries()) {
         if (index === 0) await page.goto(path);
-        else await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: label, exact: true }).click();
+        else await siteNav(page).getByRole("link", { name: label, exact: true }).click();
         await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
         await expectChromeAligned(page);
         await expectFreshnessNotClipped(page, viewport.width);
@@ -144,7 +147,7 @@ test("시장 종합 미연결·히트맵 빈 화면에서도 시계·종목 찾�
   await expect(page.getByRole("main", { name: "시장 종합", exact: true }).getByText("시세 연결 전입니다")).toBeVisible();
   await expectChromeAligned(page);
 
-  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "히트맵", exact: true }).click();
+  await siteNav(page).getByRole("link", { name: "히트맵", exact: true }).click();
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).getByText("테마가 없습니다")).toBeVisible();
   await expectChromeAligned(page);
 });
@@ -156,7 +159,7 @@ test("페이지에는 보낼 연동 색 단추가 없고 종목 찾기로 고르
   serveMarketRankings(scenario);
   await page.goto("/");
   await cell(page, 2).click();
-  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "시장 종합", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "시장 종합", exact: true }).click();
   await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
@@ -182,7 +185,7 @@ test("F13: 차트를 닫고 연동 체결창만 남긴 뒤 /market에서 종목�
   await page.getByRole("button", { name: "차트 2 닫기" }).click();
   await expect(page.getByRole("region", { name: "차트 2 창" })).toHaveCount(0);
 
-  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "시장 종합", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "시장 종합", exact: true }).click();
   await bar(page).getByRole("button", { name: "종목 찾기" }).click();
   const dialog1 = page.getByRole("dialog", { name: "종목 검색" });
   await dialog1.getByRole("combobox", { name: "종목 검색" }).fill("삼성물산");

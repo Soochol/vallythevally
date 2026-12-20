@@ -1,6 +1,6 @@
 # 운영자도 정문만 쓰고, 운영 화면은 읽기 전용 운영 라우트이며, 서버를 움직이는 조작은 관리 채널에 남긴다
 
-> **후속 결정:** 주식 모으기는 없앴다([ADR 0109](0109-stock-accumulation-is-removed.md)).
+> **후속 결정:** 주식 모으기는 없앴다([ADR 0109](0109-stock-accumulation-is-removed.md)). 공지·전체 메시지·운영 추천·숨김·제재 등 커뮤니티 운영 쓰기는 [ADR 0113](0113-two-layer-navigation-communication-panel-and-community-moderation.md)으로 정문 운영자 쓰기 범위를 넓혔다.
 
 운영자도 `https://tikk.trading` 정문만 쓴다. 서버 PC의 공용 정문(`tikk-api`, `tikk-feed`)과 별도로 있던 1인용 운영자 리스너(`vally-server`, `tailscale serve` 443)는 퇴역 대상이다. 이중 구성은 배포 절차, 사용자 DB, 스크리너·ETF 쓰기 경로, 운영자 시세·주문 키 관리를 두 벌로 남기기 때문이다.
 

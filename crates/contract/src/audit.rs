@@ -279,6 +279,8 @@ pub enum AuditEvent {
     },
     KeyOwner { broker: Broker, key_fingerprint_prefix: String, place: KeyOwnerPlace, change: KeyOwnerChange },
     OpsViewed { surface: OpsSurface },
+    BroadcastSent { broadcast_id: String, kind: String, severity: String },
+    BroadcastRetracted { broadcast_id: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

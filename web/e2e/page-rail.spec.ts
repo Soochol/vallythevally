@@ -1,17 +1,20 @@
 import type { Page } from "@playwright/test";
 import { inkAndFill } from "./contrast";
-import { cell, expect, test, withFirstChart, type Scenario } from "./harness";
+import { cell, desktopVenueCombo, expect, test, withFirstChart, type Scenario } from "./harness";
 import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 const PAGES = [["시장 종합", "/market"], ["히트맵", "/heatmap"], ["ETF", "/etf"], ["매매 복기", "/journal"]] as const;
 
-const rail = (page: Page) => page.getByRole("navigation", { name: "페이지 메뉴" });
+const rail = (page: Page) => page.getByRole("navigation", { name: "옆 막대" });
 const railLink = (page: Page, name: string) => rail(page).getByRole("link", { name, exact: true });
+const siteNav = (page: Page) => page.getByRole("navigation", { name: "사이트 메뉴" });
+const siteNavLink = (page: Page, name: string) => siteNav(page).getByRole("link", { name, exact: true });
 const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
 const brand = (page: Page) => page.getByRole("link", { name: "tikk", exact: true });
 const landing = (page: Page) => page.getByTestId("landing");
+const loggedInHome = (page: Page) => page.getByTestId("logged-in-home");
 const barRequests = (scenario: Scenario) => scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/bars").length;
 const clickDisclosureOf = async (page: Page, code: string) => {
   await page.getByRole("navigation", { name: "보기" }).getByRole("button", { name: "등락·공시", exact: true }).click();
@@ -21,23 +24,29 @@ const clickDisclosureOf = async (page: Page, code: string) => {
 };
 const unsubscribes = (scenario: Scenario) => scenario.live.messages.filter((m) => m.type === "unsubscribe").length;
 
-test("세로 메뉴의 아이콘을 누르면 그 주소로 이동하고 지금 페이지가 표시된다", async ({ page }) => {
+test("차트 옆 막대와 페이지 사이트 메뉴로 페이지를 오가고 지금 페이지가 표시된다", async ({ page }) => {
   await page.goto("/");
-  await expect(railLink(page, "작업 영역")).toHaveAttribute("aria-current", "page");
-  await expect(rail(page).getByRole("button")).toHaveCount(1);
-  await expect(rail(page).getByRole("button")).toHaveAccessibleName("화이트 모드로 바꾸기");
-  for (const [label, path] of PAGES) {
-    await railLink(page, label).click();
+  await expect(rail(page)).toBeVisible();
+  await expect(rail(page).getByRole("button", { name: "화이트 모드로 바꾸기" })).toBeVisible();
+  await expect(rail(page).getByRole("combobox", { name: "거래소", exact: true })).toBeVisible();
+  await railLink(page, "시장 종합").click();
+  await expect(page).toHaveURL(/\/market$/);
+  await expect(rail(page)).toHaveCount(0);
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await expect(siteNavLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
+  await expect(workspace(page)).toBeHidden();
+  for (const [label, path] of PAGES.slice(1)) {
+    await siteNavLink(page, label).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
-    await expect(railLink(page, label)).toHaveAttribute("aria-current", "page");
-    await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
+    await expect(siteNavLink(page, label)).toHaveAttribute("aria-current", "page");
+    await expect(siteNav(page).locator("[aria-current=page]")).toHaveCount(1);
     await expect(workspace(page)).toBeHidden();
   }
-  await railLink(page, "작업 영역").click();
+  await siteNavLink(page, "차트").click();
   await expect(page).toHaveURL(/\/$/);
   await expect(workspace(page)).toBeVisible();
-  await expect(railLink(page, "작업 영역")).toHaveAttribute("aria-current", "page");
+  await expect(rail(page)).toBeVisible();
 });
 
 test("아바타 메뉴의 단축키 항목은 시스템 설정의 단축키를 연다", async ({ page }) => {
@@ -52,11 +61,13 @@ test("아바타 메뉴의 단축키 항목은 시스템 설정의 단축키를 �
   await expect(page).toHaveURL(/\/market$/);
 });
 
-test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단추가 없으며 활성 메뉴는 가장자리 없이 면·글자색·굵기로 표시된다", async ({ page }) => {
+test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단추가 없으며 활성 항목은 가장자리 없이 면·글자색·굵기로 표시된다", async ({ page }) => {
   await page.goto("/");
   await expect(rail(page).getByRole("button", { name: "시스템 설정", exact: true })).toHaveCount(0);
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByTestId("account-menu-button")).toBeVisible();
-  const current = railLink(page, "작업 영역");
+  const current = rail(page).getByRole("button", { name: "이 종목", exact: true });
+  await current.click();
+  await expect(current).toHaveAttribute("aria-pressed", "true");
   await expect(current).toHaveCSS("box-shadow", "none");
   await expect(current).toHaveCSS("font-weight", "600");
   const [selected] = await inkAndFill(current);
@@ -89,11 +100,11 @@ test("시장 종합에서 새로 고침해도 그 주소이고, 뒤로 가기로
   await page.reload();
   await expect(page).toHaveURL(/\/market$/);
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-  await expect(railLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
+  await expect(siteNavLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect(page).toHaveURL(/\/$/);
   await expect(workspace(page)).toBeVisible();
-  await expect(railLink(page, "작업 영역")).toHaveAttribute("aria-current", "page");
+  await expect(rail(page)).toBeVisible();
 });
 
 test("페이지에 갔다 와도 작업 영역 차트는 다시 불러오지 않고 구독도 풀리지 않는다", async ({ page, scenario }) => {
@@ -108,9 +119,9 @@ test("페이지에 갔다 와도 작업 영역 차트는 다시 불러오지 않
 
   await railLink(page, "히트맵").click();
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
-  await railLink(page, "ETF").click();
+  await siteNavLink(page, "ETF").click();
   await expect(page.getByRole("main", { name: "ETF", exact: true })).toBeVisible();
-  await railLink(page, "작업 영역").click();
+  await siteNavLink(page, "차트").click();
   await expect(cell(page)).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -133,36 +144,37 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "종목 찾기" }).focus();
   await page.keyboard.press("Escape");
-  await railLink(page, "작업 영역").click();
+  await siteNavLink(page, "차트").click();
   await expect(workspace(page)).toBeVisible();
   await expect(restoreButton).toHaveAttribute("aria-pressed", "true");
 });
 
-test("tikk 로고를 누르면 랜딩으로 가고, 로컬 모드 랜딩에 작업 영역 열기와 바로가기 5개가 있다", async ({ page }) => {
+test("tikk 로고를 누르면 로그인 홈으로 가고, 작업 영역 열기와 바로가기 6개가 있다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toBeVisible();
   await brand(page).click();
   await expect(page).toHaveURL(/\/home$/);
-  await expect(landing(page)).toBeVisible();
+  await expect(loggedInHome(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toHaveCount(0);
   const shortcuts = page.getByRole("region", { name: "페이지 바로가기" });
-  await expect(shortcuts.getByRole("link")).toHaveCount(5);
+  await expect(shortcuts.getByRole("link")).toHaveCount(6);
   await expect(shortcuts.getByRole("link", { name: /^시장 종합/ })).toHaveAttribute("href", "/market");
   await expect(shortcuts.getByRole("link", { name: /^히트맵/ })).toHaveAttribute("href", "/heatmap");
   await expect(shortcuts.getByRole("link", { name: /^ETF/ })).toHaveAttribute("href", "/etf");
+  await expect(shortcuts.getByRole("link", { name: /^게시판/ })).toHaveAttribute("href", "/board");
   await expect(shortcuts.getByRole("link", { name: /^매매 복기/ })).toHaveAttribute("href", "/journal");
   await expect(shortcuts.getByRole("link", { name: /^백테스트/ })).toHaveAttribute("href", "/backtest");
 
   await page.getByRole("link", { name: "작업 영역 열기", exact: true }).click();
   await expect(page).toHaveURL(/\/$/);
-  await expect(landing(page)).toHaveCount(0);
+  await expect(loggedInHome(page)).toHaveCount(0);
   await expect(workspace(page)).toBeVisible();
 });
 
-test("랜딩 오른쪽 위 설정 메뉴에서 단축키와 시스템 설정이 열리고 닫힌다", async ({ page }) => {
+test("홈 오른쪽 위 설정 메뉴에서 단축키와 시스템 설정이 열리고 닫힌다", async ({ page }) => {
   await page.goto("/home");
-  await expect(landing(page)).toBeVisible();
-  const header = page.locator(".landing-bar");
+  await expect(loggedInHome(page)).toBeVisible();
+  const header = page.getByRole("toolbar", { name: "사이트 메뉴" });
   const avatar = header.getByTestId("account-menu-button");
   await expect(avatar).toBeVisible();
   const headerBox = (await header.boundingBox())!;
@@ -222,11 +234,11 @@ test("수집 현황판 헤더 오른쪽 끝에 설정 메뉴가 있고 단축키
   await expect(hotkeys).toHaveCount(0);
 });
 
-test("페이지의 로고도 랜딩으로 가고, 바로가기로 다른 페이지에 간다", async ({ page }) => {
+test("페이지의 로고도 로그인 홈으로 가고, 바로가기로 다른 페이지에 간다", async ({ page }) => {
   await page.goto("/etf");
   await brand(page).click();
   await expect(page).toHaveURL(/\/home$/);
-  await expect(landing(page)).toBeVisible();
+  await expect(loggedInHome(page)).toBeVisible();
   await page.getByRole("region", { name: "페이지 바로가기" }).getByRole("link", { name: /^히트맵/ }).click();
   await expect(page).toHaveURL(/\/heatmap$/);
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
@@ -355,27 +367,22 @@ test("레일 버튼과 계정 메뉴와 시스템 설정의 색상 모드가 서
   await expect(setting("다크")).toHaveAttribute("aria-checked", "true");
 });
 
-test("색상 모드 버튼은 모든 쪽에서 레일 항목과 겹치지 않고 맨 아래에 44px로 있다", async ({ page }) => {
+test("색상 모드 버튼은 차트 옆 막대에서 거래소 아래 맨 끝에 44px로 있고 겹치지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
-  for (const label of ["작업 영역", ...PAGES.map(([name]) => name), "백테스트"]) {
-    await railLink(page, label).click();
-    await expect(railLink(page, label)).toHaveAttribute("aria-current", "page");
-    await expect(themeToggle(page)).toBeVisible();
-    const button = (await themeToggle(page).boundingBox())!;
-    const last = (await rail(page).getByRole("link").last().boundingBox())!;
-    const frame = (await rail(page).boundingBox())!;
-    expect(button.height).toBe(44);
-    expect(button.y).toBeGreaterThanOrEqual(last.y + last.height);
-    expect(frame.y + frame.height - (button.y + button.height)).toBe(4);
-  }
+  await expect(themeToggle(page)).toBeVisible();
+  const button = (await themeToggle(page).boundingBox())!;
+  const venue = (await desktopVenueCombo(page).boundingBox())!;
+  const frame = (await rail(page).boundingBox())!;
+  expect(button.height).toBe(44);
+  expect(button.y).toBeGreaterThanOrEqual(venue.y + venue.height);
+  expect(frame.y + frame.height - (button.y + button.height)).toBe(4);
 });
 
-test("색상 모드 버튼은 Tab으로 닿고 키보드 Enter와 Space로 바뀐다", async ({ page }) => {
-  await page.goto("/market");
+test("색상 모드 버튼은 키보드 초점을 받고 Enter와 Space로 바뀐다", async ({ page }) => {
+  await page.goto("/");
   const html = page.locator("html");
-  await railLink(page, "백테스트").focus();
-  await page.keyboard.press("Tab");
+  await themeToggle(page).focus();
   await expect(themeToggle(page)).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(html).toHaveAttribute("data-theme", "light");

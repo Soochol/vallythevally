@@ -18,7 +18,6 @@ import { DataAgeNote, STALE_NOTE } from "../features/data-age/DataAgeNote";
 import { MarketPage, resolveMarketFreshnessView } from "../features/market-page/MarketPage";
 import { Freshness } from "../features/pages/Freshness";
 import { PageFrame } from "../features/pages/PageFrame";
-import { setPageSlot } from "../features/pages/pageSlot";
 import { TopbarClock } from "../features/topbar/TopbarClock";
 import { resolveServerClosedToday } from "./marketClosed";
 
@@ -99,7 +98,6 @@ function renderMarketPage() {
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/market"]}>
-        <div ref={setPageSlot} data-testid="test-page-slot" />
         <TopbarClock />
         <MarketPage />
       </MemoryRouter>
@@ -117,7 +115,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  setPageSlot(null);
   vi.useRealTimers();
 });
 
@@ -398,7 +395,6 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
 
     render(
       <MemoryRouter>
-        <div ref={setPageSlot} data-testid="test-page-slot" />
         <PageFrame title="시장 종합" freshness={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }}>
           <div>본문</div>
         </PageFrame>
@@ -431,7 +427,6 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
 
     render(
       <MemoryRouter>
-        <div ref={setPageSlot} data-testid="test-page-slot" />
         <PageFrame title="시장 종합" freshness={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }}>
           <div>본문</div>
         </PageFrame>
@@ -496,7 +491,6 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
 
     const { rerender } = render(
       <MemoryRouter>
-        <div ref={setPageSlot} data-testid="test-page-slot" />
         <PageFrame title="시장 종합" freshness={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }}>
           <div>본문</div>
         </PageFrame>
@@ -506,7 +500,6 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
 
     rerender(
       <MemoryRouter>
-        <div ref={setPageSlot} data-testid="test-page-slot" />
         <PageFrame title="시장 종합" freshness={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }}>
           <div>본문</div>
         </PageFrame>
@@ -526,7 +519,6 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
 
     rerender(
       <MemoryRouter>
-        <div ref={setPageSlot} data-testid="test-page-slot" />
         <PageFrame title="시장 종합">
           <div>본문</div>
         </PageFrame>
@@ -534,7 +526,6 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
     );
     rerender(
       <MemoryRouter>
-        <div ref={setPageSlot} data-testid="test-page-slot" />
         <PageFrame title="시장 종합" freshness={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }}>
           <div>본문</div>
         </PageFrame>

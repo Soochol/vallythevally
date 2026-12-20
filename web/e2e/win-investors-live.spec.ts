@@ -150,13 +150,13 @@ test("숨은 일별 투자자 창은 60초가 지나도 당일 폴링 요청을 
   await expect(page.getByTestId("investors-table")).toBeVisible();
   await expect.poll(() => requests.length).toBe(1);
 
-  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "히트맵" }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "히트맵" }).click();
   await expect(page.getByTestId("investors-window")).toBeHidden();
 
   await page.clock.fastForward(180_000);
   expect(requests).toHaveLength(1);
 
-  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "작업 영역" }).click();
+  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
   await expect(page.getByTestId("investors-table")).toBeVisible();
   await page.clock.fastForward(60_000);
   await expect.poll(() => requests.length).toBe(2);

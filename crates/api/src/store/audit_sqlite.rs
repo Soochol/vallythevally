@@ -18,7 +18,7 @@ fn event_type_name(event: &AuditEvent) -> Option<String> {
     serde_json::to_value(event).ok()?.get("type")?.as_str().map(str::to_owned)
 }
 
-pub(super) async fn append_audit_in(connection: &mut SqliteConnection, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+pub(crate) async fn append_audit_in(connection: &mut SqliteConnection, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
     let owner = account.as_bytes().as_slice();
     let head: Option<(i64, Vec<u8>)> = sqlx::query_as("SELECT audit_seq, audit_head FROM accounts WHERE id = $1").bind(owner).fetch_optional(&mut *connection).await?;
     let Some((head_seq, head_hash)) = head else { return Ok(()) };

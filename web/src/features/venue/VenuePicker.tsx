@@ -1,4 +1,5 @@
-import type { MouseEvent } from "react";
+import { type MouseEvent, useId, useRef, useState } from "react";
+import { Menu, type MenuItem } from "../menu/Menu";
 import { Select } from "../menu/Select";
 import { VENUE_LABEL, VENUES } from "../../lib/venue";
 import { useUiStore, useVenue } from "../../stores/ui";
@@ -7,9 +8,59 @@ const VENUE_HINT = { combined: "KRX와 NXT를 합친 시세", krx: "한국거래
 const VENUE_MENU_HEADING = "거래소 · 모든 차트와 관심종목에 적용";
 const VENUE_OPTIONS = VENUES.map((value) => ({ value, label: VENUE_LABEL[value], hint: VENUE_HINT[value], group: VENUE_MENU_HEADING }));
 
-export function VenuePicker({ variant }: { variant: "desktop" | "phone" }) {
+function RailVenuePicker() {
   const venue = useVenue();
   const setVenue = useUiStore((s) => s.setVenue);
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const root = useRef<HTMLSpanElement>(null);
+  const items: MenuItem[] = [
+    { kind: "heading", label: VENUE_MENU_HEADING },
+    ...VENUES.map((value) => ({
+      kind: "radio" as const,
+      label: VENUE_LABEL[value],
+      hint: VENUE_HINT[value],
+      value,
+      checked: value === venue,
+      onSelect: () => setVenue(value),
+    })),
+  ];
+
+  return (
+    <span ref={root} className="page-rail-venue-wrap">
+      <button
+        type="button"
+        role="combobox"
+        aria-label="거래소"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        data-value={venue}
+        title={`거래소: ${VENUE_LABEL[venue]}`}
+        className="page-rail-item page-rail-venue"
+        onClick={() => setOpen((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <strong className="page-rail-venue-val">{VENUE_LABEL[venue]}</strong>
+        <span>거래소</span>
+      </button>
+      {open && <Menu id={menuId} label="거래소" root={root} items={items} placement="left" onClose={() => setOpen(false)} />}
+    </span>
+  );
+}
+
+export function VenuePicker({ variant }: { variant: "desktop" | "phone" | "rail" }) {
+  const venue = useVenue();
+  const setVenue = useUiStore((s) => s.setVenue);
+
+  if (variant === "rail") {
+    return <RailVenuePicker />;
+  }
 
   if (variant === "desktop") {
     const openFromLabel = (e: MouseEvent<HTMLDivElement>) => {
@@ -35,7 +86,6 @@ export function VenuePicker({ variant }: { variant: "desktop" | "phone" }) {
 
 export const NXT_FALLBACK_TITLE = "NXT에서 거래되지 않는 종목이라 통합 시세로 보입니다";
 
-/** 앱 전체 거래소와 다른 거래소로 보이는 칸의 읽기 전용 표시. */
 export function VenueFallbackBadge() {
   return (
     <span className="pointer-events-auto inline-flex h-6 flex-none items-center rounded-s px-1.5 text-xs text-text-3" title={NXT_FALLBACK_TITLE}>

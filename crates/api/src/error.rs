@@ -85,6 +85,34 @@ impl ApiError {
         Self::new(StatusCode::FORBIDDEN, "catalog_forbidden", "추천 테마를 게시할 권한이 없습니다")
     }
 
+    pub const fn operator_forbidden() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "operator_forbidden", "운영자만 사용할 수 있습니다")
+    }
+
+    pub const fn forbidden_action(message: &'static str) -> Self {
+        Self::new(StatusCode::FORBIDDEN, "forbidden", message)
+    }
+
+    pub fn sanctioned(message: impl Into<Cow<'static, str>>) -> Self {
+        Self { status: StatusCode::FORBIDDEN, code: "sanctioned", message: message.into(), retry_after_secs: None, retry_at_secs: None }
+    }
+
+    pub const fn nickname_required() -> Self {
+        Self::new(StatusCode::BAD_REQUEST, "nickname_required", "닉네임을 먼저 설정해 주세요")
+    }
+
+    pub const fn conflict(code: &'static str, message: &'static str) -> Self {
+        Self::new(StatusCode::CONFLICT, code, message)
+    }
+
+    pub const fn unsupported_image_type() -> Self {
+        Self::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type", "PNG, JPEG, WebP 이미지만 올릴 수 있습니다")
+    }
+
+    pub const fn payload_too_large(message: &'static str) -> Self {
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large", message)
+    }
+
     pub const fn unsupported_media_type() -> Self {
         Self::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type", "본문은 application/json이어야 합니다")
     }

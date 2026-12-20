@@ -13,6 +13,7 @@ export type PhoneMenuItemId =
   | "market"
   | "heatmap"
   | "etf"
+  | "community"
   | "screener"
   | "flow"
   | "journal"
@@ -46,18 +47,20 @@ export function buildPhoneMenuItems(
       );
       continue;
     }
+    if (page.id === "board") {
+      items.push(
+        { id: "community", label: "커뮤니티", target: { kind: "page", page: "board", path: page.path } },
+        { id: "screener", label: "스크리너", target: { kind: "screener" } },
+        { id: "flow", label: "수급", target: { kind: "flow" } },
+      );
+      continue;
+    }
     if (isContentPage(page.id)) {
       items.push({
         id: page.id,
         label: page.label,
         target: { kind: "page", page: page.id, path: page.path },
       });
-      if (page.id === "etf") {
-        items.push(
-          { id: "screener", label: "스크리너", target: { kind: "screener" } },
-          { id: "flow", label: "수급", target: { kind: "flow" } },
-        );
-      }
     }
   }
   return items;
@@ -74,7 +77,9 @@ export function activePhoneMenuId({
 }): PhoneMenuItemId | null {
   if (screenerOpen) return "screener";
   if (page !== "workspace") {
-    return page === "home" ? null : page;
+    if (page === "home") return null;
+    if (page === "board") return "community";
+    return page;
   }
   switch (route.kind) {
     case "chart":

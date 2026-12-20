@@ -4,6 +4,7 @@ mod common;
 mod ai_ledger;
 mod app_login;
 mod audit;
+mod community;
 mod documents;
 mod heatmap_catalog;
 mod heatmap_workspace;

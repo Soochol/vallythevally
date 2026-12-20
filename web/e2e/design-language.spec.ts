@@ -69,19 +69,19 @@ for (const themeKey of THEME_KEYS) {
     await expectFaceSelected(page, dialog.getByRole("tab", { selected: true }), dialog.getByRole("tab", { selected: false }).first(), `${themeKey} 시스템 설정 메뉴`);
   });
 
-  test(`${themeKey}: 페이지 레일의 지금 페이지는 가장자리 없이 면·글자색·굵기로 가리고 글자가 칸과 화면을 넘치지 않는다`, async ({ page, scenario }) => {
+  test(`${themeKey}: 사이트 메뉴의 지금 페이지는 가장자리 없이 면·글자색·굵기로 가리고 글자가 칸과 화면을 넘치지 않는다`, async ({ page, scenario }) => {
     serveMarketRankings(scenario);
     await useTheme(page, themeKey);
     await page.goto("/market");
     const main = page.getByRole("main", { name: "시장 종합", exact: true });
     await expect(main).toBeVisible();
-    const current = page.locator(".page-rail-item[aria-current='page']");
-    await expectFaceSelected(page, current, page.locator(".page-rail-item:not([aria-current])").first(), `${themeKey} 페이지 레일`);
+    const current = page.locator(".site-nav-item[aria-current='page']");
+    await expectFaceSelected(page, current, page.locator(".site-nav-item:not([aria-current])").first(), `${themeKey} 사이트 메뉴`);
     const [resting] = await inkAndFill(current);
     await current.hover();
     await current.evaluate((item) => Promise.all(item.getAnimations().map((animation) => animation.finished)));
     expect((await inkAndFill(current))[0], `${themeKey} 고른 항목 hover`).toEqual(resting);
-    const spill = await current.evaluate((item) => item.querySelector("span")!.getBoundingClientRect().width - item.getBoundingClientRect().width);
+    const spill = await current.evaluate((item) => item.scrollWidth - item.clientWidth);
     expect(spill, `${themeKey} 고른 글자 넘침`).toBeLessThanOrEqual(0);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `${themeKey} 가로 넘침`).toBeLessThanOrEqual(0);

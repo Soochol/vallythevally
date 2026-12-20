@@ -472,3 +472,14 @@ export const SimilarIcon = ({ size }: P) => (
     <path d="M3 17.5h6M15 6.5h6" />
   </Icon>
 );
+export const ChatIcon = ({ size = 16 }: P) => (
+  <Icon size={size}>
+    <path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z" />
+  </Icon>
+);
+export const SymbolNoteIcon = ({ size = 16 }: P) => (
+  <Icon size={size}>
+    <rect x="4" y="4" width="16" height="16" rx="2" />
+    <path d="M8 9h8M8 13h8M8 17h5" />
+  </Icon>
+);

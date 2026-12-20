@@ -85,6 +85,7 @@ describe("폰 사이트 메뉴 모델", () => {
       "market",
       "heatmap",
       "etf",
+      "community",
       "screener",
       "flow",
       "journal",
@@ -139,6 +140,7 @@ describe("폰 사이트 메뉴 모델", () => {
       }),
     ).toBe("flow");
     expect(activePhoneMenuId({ page: "market", route: homeRoute, screenerOpen: false })).toBe("market");
+    expect(activePhoneMenuId({ page: "board", route: homeRoute, screenerOpen: false })).toBe("community");
     expect(activePhoneMenuId({ page: "ops", route: homeRoute, screenerOpen: false })).toBe("ops");
     expect(activePhoneMenuId({ page: "home", route: homeRoute, screenerOpen: false })).toBeNull();
   });

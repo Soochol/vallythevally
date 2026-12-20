@@ -3,6 +3,7 @@ mod app;
 mod app_login;
 pub mod connector;
 pub mod clock;
+pub mod community;
 pub mod config;
 pub mod documents;
 mod heatmap_catalog;

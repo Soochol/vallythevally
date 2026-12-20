@@ -9,7 +9,7 @@ import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
 import { retryDelay, shouldRetry } from "./api/retry";
 import { ChartRoute } from "./App";
 import { takeLoginFailure } from "./lib/loginFailure";
-import { ALL_PAGES, JOURNAL_ANALYTICS_PATH } from "./features/page-rail/pages";
+import { ALL_PAGES, BOARD_DETAIL_PATH, JOURNAL_ANALYTICS_PATH } from "./features/page-rail/pages";
 import { installBrowserContextMenuGuard } from "./features/shell/browserContextMenu";
 import { ShellErrorBoundary } from "./features/shell/ShellErrorBoundary";
 import { initJournalHistoryCacheLifecycle } from "./journal/historyCache";
@@ -69,7 +69,7 @@ const registeredPages = ALL_PAGES;
 const router = createBrowserRouter([
   {
     element: <ShellErrorBoundary><ChartRoute /></ShellErrorBoundary>,
-    children: [...registeredPages.map(({ path }) => ({ path })), { path: JOURNAL_ANALYTICS_PATH }],
+    children: [...registeredPages.map(({ path }) => ({ path })), { path: JOURNAL_ANALYTICS_PATH }, { path: BOARD_DETAIL_PATH }],
   },
   { path: "/collector", element: <ShellErrorBoundary><Suspense fallback={null}><CollectorPage /></Suspense></ShellErrorBoundary> },
   { path: "*", element: <Navigate to="/" replace /> },
