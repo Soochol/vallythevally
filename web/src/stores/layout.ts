@@ -12,6 +12,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { Venue } from "../api/generated/Venue";
 import type { IndicatorSpec, Placement as IndicatorPlacement } from "../chart/indicators/kinds";
 import { clearLastLink, readLastLink, writeLastLink } from "../persist/lastLink";
+import { sameDayLevels, type DayLevelsSettings } from "../chart/dayLevels";
 import * as edit from "../chart/settings";
 import {
   applyPeriodSettings,
@@ -196,6 +197,7 @@ interface LayoutState {
   setRegularHoursOnly(cellId: WindowId, on: boolean): void;
   setCandlesOnTop(cellId: WindowId, on: boolean): void;
   setScalePriceOnly(cellId: WindowId, on: boolean): void;
+  setDayLevels(cellId: WindowId, dayLevels: DayLevelsSettings): void;
   setChartSettings(cellId: WindowId, settings: ChartSettings): void;
   patchPeriodSettings(cellId: WindowId, profile: PeriodProfile, edit: (settings: PeriodChartSettings) => PeriodChartSettings): void;
   applyPeriodSettingsToAll(sourceCellId: WindowId, scope?: PeriodApplyScope): PeriodApplyAllResult | null;
@@ -717,6 +719,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setRegularHoursOnly: (cellId, on) => patchSetting(cellId, "regularHoursOnly", on),
     setCandlesOnTop: (cellId, on) => patchSetting(cellId, "candlesOnTop", on),
     setScalePriceOnly: (cellId, on) => patchSetting(cellId, "scalePriceOnly", on),
+    setDayLevels: (cellId, dayLevels) =>
+      patchSettings(cellId, (s) => (sameDayLevels(s.dayLevels, dayLevels) ? s : { ...s, dayLevels })),
     setChartSettings: (cellId, settings) => patchSettings(cellId, () => settings),
     patchPeriodSettings: (cellId, profile, update) =>
       patchCell(cellId, (c) => {

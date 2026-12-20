@@ -10,7 +10,9 @@ import { invalidateAxisMeasureCache } from "./axisFormat";
 import { AxisSizer } from "./axisSizer";
 import { SavedMode } from "./savedMode";
 import { useOutageStore } from "../api/outage/outageStore";
+import { serverNow, useServerClock } from "../api/serverClock";
 import { isPublicMode, useServerCalendarStore } from "../api/serverMode";
+import { fetchDaySummary } from "../api/userData";
 import { type BarsQuery, effectiveRegularHours, fetchBarsPage, fetchJumpPage, type SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { FinancialsPage } from "../api/generated/FinancialsPage";
@@ -51,6 +53,7 @@ import { CompareLayer, compareVenue } from "./compare";
 import { CompareLegend } from "./compareLegend";
 import { CrosshairMarker } from "./crosshairMarker";
 import { type BarInterval, barInterval, crosshairVisible, matchingBarTime, type PointedBar, type PointedBarListener } from "./crosshairSync";
+import { DayLevelsFeed } from "./dayLevelsFeed";
 import { DaySeparators } from "./daySeparators";
 import { PaneLeftAxes } from "./paneLeftAxis";
 import { cutHistory } from "./dayCutoff";
@@ -127,6 +130,7 @@ export class ChartController {
   private readonly compareLegend: CompareLegend;
   private readonly legend: Legend;
   private readonly extremeTags: ExtremeTags;
+  private readonly dayLevels: DayLevelsFeed;
   private readonly daySeparators: DaySeparators;
   private readonly paneLeftAxes: PaneLeftAxes;
   private readonly crosshairMarker: CrosshairMarker;
@@ -472,6 +476,17 @@ export class ChartController {
     });
     const fetchLatest = deps.fetchPage ?? fetchBarsPage;
     const fetchAuxiliaryPage: FetchPage = (q, signal) => withReadRetry((s) => fetchLatest(q, s ?? signal), signal);
+    this.dayLevels = new DayLevelsFeed({
+      chart: this.chart,
+      el,
+      fetchPage: fetchAuxiliaryPage,
+      fetchDaySummary: deps.fetchDaySummary ?? fetchDaySummary,
+      now: deps.now ?? (() => Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000)),
+      regularDailyActive: (view) => this.regularDailyActiveFor(view),
+      suppressed: () => this.tickReplay.isActive() || this.timeTravel.isPastView(),
+      tokens: this.tokens,
+    });
+    this.dayLevels.reattach(this.main.api);
     const fetchFirstFitting: FetchPage = (q, signal) => fetchLatest(this.withFirstPageLimit(q), signal);
     const fetchJump = deps.fetchJump ?? fetchJumpPage;
     const fetchJumpFirstFitting: FetchJump = (q, signal) => fetchJump(this.withFirstPageLimit(q), signal);
@@ -502,9 +517,18 @@ export class ChartController {
       this.savedMode.observe(fetchFirstFitting),
       fetchJumpFirstFitting,
       {
-        reset: (h) => this.timeTravel.onReset(h),
-        jumpEntered: (h) => this.timeTravel.onJumpEntered(h),
-        modeChanged: () => this.timeTravel.onModeChanged(),
+        reset: (h) => {
+          this.timeTravel.onReset(h);
+          this.dayLevels.sync(this.view, this.tokens);
+        },
+        jumpEntered: (h) => {
+          this.timeTravel.onJumpEntered(h);
+          this.dayLevels.sync(this.view, this.tokens);
+        },
+        modeChanged: () => {
+          this.timeTravel.onModeChanged();
+          this.dayLevels.sync(this.view, this.tokens);
+        },
         prepended: (h, added, more) => this.timeTravel.onPrepended(h, added, more),
         failed: (e) => this.timeTravel.onFailed(e),
         olderFailed: (e) => this.timeTravel.onOlderFailed(e),
@@ -687,6 +711,7 @@ export class ChartController {
     this.indicators.setPreview(next.previewIndicator ?? null);
     this.syncCompare();
     this.timeTravel.renderBadge();
+    this.dayLevels.sync(next, this.tokens);
     this.daySeparators.sync();
     this.paneLeftAxes.sync();
     this.legend.setDisplay(next.settings);
@@ -882,6 +907,7 @@ export class ChartController {
     this.onStatus({ kind: "loading" });
     this.feed.reload();
     this.compare.reload();
+    this.dayLevels.reload();
   }
 
   /** 실패한 과거 페이지를 다시 받는다(과거 봉 오류의 `다시 시도`). */
@@ -929,6 +955,7 @@ export class ChartController {
     applyMainColors(this.main, tokens);
     this.indicators.setTheme();
     this.compare.setTheme();
+    this.dayLevels.setTheme(tokens);
     this.daySeparators.sync();
     this.matchedDayCoordinator.setTheme(tokens);
     this.priceAlertLines.sync(this.main.api, this.tokens.accent, this.el);
@@ -938,6 +965,7 @@ export class ChartController {
 
   setTickReplay(config: ChartTickReplayConfig | null): void {
     this.tickReplay.setTickReplay(config);
+    this.dayLevels.sync(this.view, this.tokens);
   }
 
   isTickReplayActive(): boolean {
@@ -946,6 +974,7 @@ export class ChartController {
 
   dispose(): void {
     this.disposed = true;
+    this.dayLevels.dispose();
     this.matchedDayCoordinator.dispose(this.main.api);
     this.timeTravel.dispose();
     this.rawFinancials = null;
@@ -1150,6 +1179,7 @@ export class ChartController {
       this.indicators.detachMainSeries(replaced.api);
       this.matchedDayCoordinator.detach(replaced.api);
       this.main = addMainSeries(this.chart, this.view?.settings.style ?? "candle", this.tokens, isIndex, this.axisSizer.lastPriceHost, this.axisSizer.priceAxisGeometry());
+      this.dayLevels.reattach(this.main.api);
       this.chart.removeSeries(replaced.api);
       this.indicators.attachMainSeries(this.main.api);
       this.matchedDayCoordinator.attach(this.main.api);
@@ -1184,6 +1214,10 @@ export class ChartController {
     d.lastHigh = String(last?.h ?? "");
     d.lastLow = String(last?.l ?? "");
     d.lastVolume = String(last?.v ?? "");
+  }
+
+  private regularDailyActiveFor(view: CellView): boolean {
+    return effectiveRegularHours(view.venue, view.settings.regularHoursOnly) && view.regularCalendarSupported !== false;
   }
 
   private regularSeriesActiveFor(view: CellView): boolean {
@@ -1315,6 +1349,7 @@ export class ChartController {
       });
     }
     this.indicators.advance(h, bar, kind);
+    this.dayLevels.noteIntradayBar(bar);
     if (tail && prevRealtimeSeen === this.realtimeSeen) {
       this.legendScheduler.requestTailLegendSources(this.bars.length - 1);
     } else {

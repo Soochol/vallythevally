@@ -28,7 +28,7 @@ FEATURE_SPEC_PREFIXES = {
     "book": ("win-book", "crossed-book", "crossed-chips", "ladder-", "motion-ladder"),
     "book-replay": ("book-replay", "phone-replay", "chart-replay-bar", "group-replay", "replay-window"),
     "brokers": ("win-brokers",),
-    "chart-settings": ("chart-settings", "chart-period-settings", "chart-display", "chart-day-cutoff", "sync-settings"),
+    "chart-settings": ("chart-settings", "chart-period-settings", "chart-display", "chart-day-cutoff", "chart-day-levels", "sync-settings"),
     "coach": ("onboarding",),
     "collector-board": ("collector-board",),
     "color": ("color-popover", "theme", "chart-settings"),

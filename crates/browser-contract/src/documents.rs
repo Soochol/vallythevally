@@ -566,11 +566,7 @@ pub fn is_valid_index_series_color(color: &str) -> bool {
                 | "13" | "14" | "15" | "16" | "17" | "18" | "19" | "20" | "21" | "22" | "23" | "24"
         );
     }
-    if is_valid_palette_color(color) {
-        return true;
-    }
-    let bytes = color.as_bytes();
-    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit)
+    crate::chart_day_levels::is_valid_day_level_color(color)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]

@@ -1,7 +1,8 @@
 import { beforeEach, expect, test } from "vitest";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../stores/layout";
 import { useSelectionStore } from "../stores/selection";
-import { clearSettingsHistory, isUndoKey, registerDrawingDepth, SETTINGS_COALESCE_MS, undoChartSettings, watchChartSettings } from "./settingsHistory";
+import { beginSettingsTransaction, clearSettingsHistory, isUndoKey, registerDrawingDepth, SETTINGS_COALESCE_MS, undoChartSettings, watchChartSettings } from "./settingsHistory";
+import { normalizeHex } from "../lib/colors";
 
 const CELL = chartWindows(DEFAULT_LAYOUT)[0]!.id;
 const style = () => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.style;
@@ -120,4 +121,37 @@ test("다른 주기에서 편집한 뒤 원래 주기로 돌아와도 원래 주
   expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.showOhlcChange).toBe(false);
   expect(undoChartSettings({ kind: "open" }, true)).toBe(true);
   expect(chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.showOhlcChange).toBe(true);
+});
+
+test("당일·전일 가격선 직접 색 미리보기 트랜잭션은 700ms를 넘겨도 확정 시 단일 이력, 취소 시 0건을 남긴다", () => {
+  const store = useLayoutStore.getState();
+  store.setPeriod(CELL, "5m");
+  const current = () => chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === CELL)!.chartSettings.dayLevels;
+  const setHighColor = (color: typeof current extends () => infer S ? S extends { lines: { todayHigh: { color: infer C } } } ? C : never : never) => {
+    const dl = current();
+    useLayoutStore.getState().setDayLevels(CELL, {
+      ...dl,
+      lines: { ...dl.lines, todayHigh: { ...dl.lines.todayHigh, color } },
+    });
+  };
+
+  const cancelTx = beginSettingsTransaction();
+  setHighColor(normalizeHex("#112233")!);
+  clock.now += SETTINGS_COALESCE_MS + 100;
+  setHighColor(normalizeHex("#445566")!);
+  setHighColor("pal-gray-6");
+  cancelTx.settle("cancel");
+  cancelTx.flush();
+  expect(undoChartSettings({ kind: "open" })).toBe(false);
+
+  const commitTx = beginSettingsTransaction();
+  setHighColor(normalizeHex("#112233")!);
+  clock.now += SETTINGS_COALESCE_MS + 100;
+  setHighColor(normalizeHex("#AA33CC")!);
+  commitTx.settle("commit");
+  commitTx.flush();
+  expect(current().lines.todayHigh.color).toBe("#AA33CC");
+  expect(undoChartSettings({ kind: "open" })).toBe(true);
+  expect(current().lines.todayHigh.color).toBe("pal-gray-6");
+  expect(undoChartSettings({ kind: "open" })).toBe(false);
 });
