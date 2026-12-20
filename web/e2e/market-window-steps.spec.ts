@@ -294,6 +294,12 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
       .map((el) => `${el.className}:${el.scrollWidth}>${el.clientWidth}`),
   );
   expect(overflows).toEqual([]);
+  const netValue = await program.locator(".pg-summary .win-figure-value").evaluate((el) => ({
+    text: el.textContent ?? "",
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(netValue.scrollWidth, JSON.stringify(netValue)).toBeLessThanOrEqual(netValue.clientWidth + 1);
   expect(await clippedTexts(program)).toEqual([]);
   await shot(page, info, "program", "program-200x240");
 
