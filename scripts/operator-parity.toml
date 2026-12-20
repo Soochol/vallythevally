@@ -204,6 +204,11 @@ class = "front-door"
 where = "crates/shared-reads"
 
 [[route]]
+prefix = "/api/news"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
 path = "/api/heatmap/board"
 class = "front-door"
 where = "crates/shared-reads"
