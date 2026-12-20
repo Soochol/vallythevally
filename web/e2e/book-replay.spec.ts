@@ -154,7 +154,8 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(bookWindow(page)).toBeVisible();
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
-  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("book-column-head")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(exploreToolbar(page)).toHaveCount(0);
 
@@ -172,16 +173,18 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
 
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
   expect(await bookWindow(page).evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
-  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveText("11/23 09:04:59");
-  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveAttribute("data-second", String(at(9, 4) + 59));
+  await expect(bookWindow(page).getByTestId("book-column-head")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("footer-ratio")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveText("09:04:59");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-second", String(at(9, 4) + 59));
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("title", "수집 호가 11/23 09:04:59 · 매도/매수 0.50");
   await expect(page.getByTestId("tick-replay-clock")).toHaveText("11/23 09:04:59");
   await expect(bookWindow(page).getByTestId("replay-venue")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("71,200");
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("71,200");
   await expect(bookWindow(page).getByTestId("book-total-ask")).toHaveText("1,200");
   await expect(bookWindow(page).getByTestId("book-total-bid")).toHaveText("2,400");
-  await expect(bookWindow(page).getByTestId("footer-ratio")).toHaveText("매도/매수 0.50");
-  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveCount(0);
   await expect(bookWindow(page).getByRole("button", { name: /시간외|정규장/ })).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("ladder-info-card")).toBeVisible();
   await expect(bookWindow(page).getByTestId("ladder-strength")).toHaveCount(0);
@@ -214,7 +217,8 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(exploreToolbar(page)).toHaveCount(0);
   await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
-  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("book-column-head")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
 });
 
@@ -226,10 +230,11 @@ test("available=false면 스위치가 보이지 않고 10호가창이 지금과 
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
   await expect(replayToggle(page)).toHaveCount(0);
   await expect(exploreToolbar(page)).toHaveCount(0);
-  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("book-column-head")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
 });
 
-test("수집 호가가 끊긴 봉은 열 머리에 끊김 표시와 구간을 보이고 총잔량과 현재가를 비운다", async ({ page, scenario }) => {
+test("수집 호가가 끊긴 봉은 바닥 시계에 끊김 표시와 구간을 보이고 총잔량과 현재가를 비운다", async ({ page, scenario }) => {
   seedLayout(scenario);
   seedMarket(scenario, 80_000);
   seedBookReplay(scenario, CODE, [REPLAY_DAY]);
@@ -244,8 +249,11 @@ test("수집 호가가 끊긴 봉은 열 머리에 끊김 표시와 구간을 �
   await frames(page);
 
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
-  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveText("11/23 09:29:59");
-  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveAttribute("data-gap", "");
+  await expect(bookWindow(page).getByTestId("book-column-head")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("footer-ratio")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveText("09:29:59");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-gap", "");
   await expect(bookWindow(page).getByTestId("replay-gap-range")).toHaveText("09:21 ~ 09:30");
   await expect(chartReplayBar(page).getByTestId("tick-replay-clock")).toHaveText("11/23 09:29:59");
   await expect(chartReplayBar(page).locator('[data-gap="true"]')).toBeVisible();
@@ -277,7 +285,8 @@ test("새로고침하면 호가 복기가 꺼지고 10호가창은 실시간으�
   await expect(replayToggle(page)).toHaveAttribute("aria-pressed", "false");
   await expect(exploreToolbar(page)).toHaveCount(0);
   await expect(bookWindow(page)).not.toHaveAttribute("data-replay");
-  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("book-column-head")).toHaveCount(0);
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("80,000");
   expect(scenario.documents.uiPrefs().bookReplay).not.toBe(true);
 });
@@ -336,13 +345,27 @@ test("지난 날 봉은 등락률 없이 오늘 상·하한가 밖 호가도 그
   await frames(page);
 
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
-  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveText("11/22 09:04:59");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveText("11/22 09:04:59");
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("120,000");
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveAttribute("data-tone", "flat");
   await expect(bookWindow(page).locator(".mw-head-rate")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("120,000");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("119,900");
   await expect(bookWindow(page).locator(".mw-px small")).toHaveCount(0);
+
+  const clock = bookWindow(page).getByTestId("footer-clock");
+  const dateSpan = clock.locator(".mw-strip-clock-date");
+  const secSpan = clock.locator(".mw-strip-clock-sec");
+  await bookWindow(page).evaluate((el) => { (el as HTMLElement).style.width = "318px"; });
+  await expect(dateSpan).toBeVisible();
+  await expect(secSpan).toBeVisible();
+  await bookWindow(page).evaluate((el) => { (el as HTMLElement).style.width = "308px"; });
+  await expect(dateSpan).toBeHidden();
+  await expect(secSpan).toBeVisible();
+  await bookWindow(page).evaluate((el) => { (el as HTMLElement).style.width = "290px"; });
+  await expect(dateSpan).toBeHidden();
+  await expect(secSpan).toBeHidden();
 });
 
 test("과거일과 마지막 거래일 다음날 전환에서도 수집 기준가로 10호가창 색상과 등락률이 적용되고 오늘 상·하한 밖 호가도 남는다", async ({ page, scenario }) => {
@@ -627,7 +650,8 @@ test("첫 수집일 이전 날짜는 symbol_not_collected여도 MM/DD부터 있�
   await page.mouse.move(missingDayPos.x, missingDayPos.y);
   await frames(page);
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
-  await expect(bookWindow(page).getByTestId("replay-head-time")).toHaveText("11/22 09:04:59");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveText("11/22 09:04:59");
   await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("이 날짜 이전 자료는 없습니다");
   await expect(bookWindow(page).locator(".ui-state-body")).toHaveText("11/23부터 있습니다");
 });

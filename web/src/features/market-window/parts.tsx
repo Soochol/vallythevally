@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useServerSeconds } from "../../api/serverClock";
-import { formatKstClockSeconds } from "../../lib/time";
+import { formatKstClockSeconds, kstDay } from "../../lib/time";
 import { NXT_UNAVAILABLE } from "../../lib/venue";
 import { useVenue } from "../../stores/ui";
+import { formatReplayAt } from "../book-replay/ReplayStrip";
 import { useLiveGate } from "../workspace/windowVisibility";
 import { AFTER_HOURS_SESSION_LABEL } from "../book/afterHoursSlot";
 import { formatQuantity } from "./format";
@@ -38,14 +39,35 @@ interface FooterClockProps {
   readonly onToggle: () => void;
 }
 
-export function replayRatioText(ask: number | null, bid: number | null): string {
+function replayRatioText(ask: number | null, bid: number | null): string {
   return ask === null || bid === null || !(bid > 0) ? "" : `매도/매수 ${(ask / bid).toFixed(2)}`;
 }
 
 export function FooterClock({ view, ask, bid, onToggle }: FooterClockProps) {
   const liveSec = useServerSeconds(useLiveGate(view.kind !== "replay"));
   if (view.kind === "replay") {
-    return <span className="mw-strip-clock" data-testid="footer-ratio" data-view="replay">{replayRatioText(ask, bid)}</span>;
+    const atText = formatReplayAt(view.at);
+    const monthDay = atText.slice(0, "MM/DD".length);
+    const clock = formatKstClockSeconds(view.at);
+    const showDate = kstDay(view.at) !== kstDay(liveSec);
+    const ratio = replayRatioText(ask, bid);
+    const baseLabel = view.gap ? `수집 끊긴 구간 ${atText}` : `수집 호가 ${atText}`;
+    const title = ratio === "" ? baseLabel : `${baseLabel} · ${ratio}`;
+    return (
+      <time
+        className="mw-strip-clock"
+        dateTime={new Date(view.at * 1000).toISOString()}
+        title={title}
+        aria-label={title}
+        data-testid="footer-clock"
+        data-view="replay"
+        data-second={view.at}
+        data-gap={view.gap ? "" : undefined}
+      >
+        {showDate && <span className="mw-strip-clock-date">{`${monthDay} `}</span>}
+        <ClockText clock={clock} />
+      </time>
+    );
   }
   const clock = formatKstClockSeconds(liveSec);
   const ratio = formatTotalRatio(ask, bid);

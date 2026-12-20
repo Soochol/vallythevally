@@ -20,7 +20,7 @@ import type { LadderBounds, ResolvedLadderMarket } from "./ladderMarket";
 import { infoSlot, replayInfoSlot, replayTradeSlot, tradeSlot } from "./LadderSlots";
 import type { DayPrices, LadderRowSlots } from "./PriceLadder";
 import { placeInfoItems, replayInfoItems } from "./quoteInfo";
-import { type ReplayHeadTimeView, replayHeadTimeOf, type ReplayNone } from "./ReplayHead";
+import type { ReplayNone } from "./ReplayHead";
 import type { InfoPager, LadderMarket } from "./useLadderMarket";
 
 const EMPTY_ROWS: readonly LadderRow[] = [];
@@ -68,7 +68,6 @@ export interface LadderView {
   readonly body: LadderBody;
   readonly rows: readonly LadderRow[];
   readonly expected: ExpectedSessions;
-  readonly headTime: ReplayHeadTimeView | null;
 }
 
 export interface LadderViewOptions {
@@ -143,7 +142,7 @@ export function useLadderView(market: LadderMarket, { code, windowId, pager, pic
   }, [replay, pastRows, liveRows, headPreviousClose, pastLimits, bounds, pager, highlightThreshold, liveQuotes, feed.snapshotFailed, feed.retry, feed.previousClose, feed.dayPrices, market.expected, market.info, trades, onPriceClick]);
 
   const rows = body.kind === "past" || body.kind === "live" ? body.ladder.rows : EMPTY_ROWS;
-  return { body, rows, expected, headTime: replayHeadTimeOf(replay) };
+  return { body, rows, expected };
 }
 
 export interface LadderReplayFills {

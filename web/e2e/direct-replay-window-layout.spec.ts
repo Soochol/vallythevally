@@ -62,7 +62,7 @@ async function open(page: Page, scenario: Scenario, density: string) {
   await expect(book(page).getByTestId("price-ladder").locator(".mw-lr").first()).toBeVisible();
 }
 
-interface Layout { readonly rows: readonly number[]; readonly head: number; readonly headHeight: number; readonly footer: number; readonly footerLimit: number; readonly lockOrQuantity: number | null }
+interface Layout { readonly rows: readonly number[]; readonly head: number; readonly footer: number; readonly lockOrQuantity: number | null }
 
 const layoutOf = (page: Page, root: "book" | "order") => (root === "book" ? book(page) : win(page)).evaluate((el, which): Layout => {
   const top = (node: Element | null) => node?.getBoundingClientRect().top ?? -1;
@@ -71,26 +71,19 @@ const layoutOf = (page: Page, root: "book" | "order") => (root === "book" ? book
   const headEl = el.querySelector(which === "book" ? ".mw-lhead" : ".od-colhead");
   const headRect = headEl?.getBoundingClientRect() ?? null;
   const footerRect = el.querySelector(".mw-footer")?.getBoundingClientRect() ?? null;
-  const statusRect = el.querySelector(".mw-status-slot")?.getBoundingClientRect() ?? null;
-  const bottomLimit = statusRect ? statusRect.top : el.getBoundingClientRect().bottom;
   const qty = el.querySelector('[data-testid="order-quantity-row"], [data-testid="order-replay-lock"]');
   return {
     rows: lines.map(top),
     head: headRect?.top ?? -1,
-    headHeight: headRect?.height ?? 0,
     footer: footerRect?.top ?? -1,
-    footerLimit: bottomLimit - (footerRect?.height ?? 0),
     lockOrQuantity: qty ? top(qty) : null,
   };
 }, root);
 
 const shiftFrom = (before: Layout, after: Layout): number => {
-  if (before.rows.length !== after.rows.length) return Number.POSITIVE_INFINITY;
-  const expectedOffset = before.head === -1 && after.head !== -1 ? after.headHeight : 0;
-  const rowShifts = before.rows.map((value, index) => Math.abs(after.rows[index]! - value - expectedOffset));
-  const headShift = before.head === -1 && after.head !== -1 ? 0 : Math.abs(before.head - after.head);
-  const expectedFooter = Math.min(before.footer + expectedOffset, after.footerLimit);
-  return Math.max(0, ...rowShifts, headShift, Math.abs(after.footer - expectedFooter), Math.abs((before.lockOrQuantity ?? 0) - (after.lockOrQuantity ?? 0)));
+  if (before.rows.length !== after.rows.length || after.head !== -1) return Number.POSITIVE_INFINITY;
+  const rowShifts = before.rows.map((value, index) => Math.abs(after.rows[index]! - value));
+  return Math.max(0, ...rowShifts, Math.abs(before.head - after.head), Math.abs(after.footer - before.footer), Math.abs((before.lockOrQuantity ?? 0) - (after.lockOrQuantity ?? 0)));
 };
 
 for (const density of ["nano", "compact", "normal", "spacious"]) {
@@ -115,7 +108,8 @@ for (const density of ["nano", "compact", "normal", "spacious"]) {
     await pointAt(page, at(9, 0));
     await expect(win(page)).toHaveAttribute("data-replay", "past");
     await expect(book(page)).toHaveAttribute("data-replay", "past");
-    await expect(win(page).getByTestId("replay-head-time")).toHaveText("11/23 09:04:59");
+    await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+    await expect(win(page).getByTestId("footer-clock")).toHaveText("09:04:59");
     await steady("봉 가리킴");
     await saveShot(page, `group-replay-10-${density}-after`);
 
@@ -126,19 +120,24 @@ for (const density of ["nano", "compact", "normal", "spacious"]) {
   });
 }
 
-test("수집이 끊긴 구간에서는 열 머리에 시각과 경고 표시가 남고 앞뒤 보기 단추가 그 분으로 옮긴다", async ({ page, scenario }) => {
+test("수집이 끊긴 구간에서는 바닥 시계에 시각과 경고 표시가 남고 앞뒤 보기 단추가 그 분으로 옮긴다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 1500 });
   await open(page, scenario, "compact");
   await replayToggle(page).click();
   await pointAt(page, at(9, 20));
   for (const root of [book(page), win(page)]) {
-    await expect(root.getByTestId("replay-head-time")).toHaveText("11/23 09:24:59");
-    await expect(root.getByTestId("replay-head-time")).toHaveAttribute("data-gap", "");
+    await expect(root.getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+    await expect(root.getByTestId("footer-clock")).toHaveText("09:24:59");
+    await expect(root.getByTestId("footer-clock")).toHaveAttribute("data-gap", "");
     await expect(root.getByTestId("replay-gap-range")).toHaveText("09:21 ~ 09:30");
     await expect(root.getByTestId("replay-gap-before")).toHaveText("09:20 보기");
     await expect(root.getByTestId("replay-gap-after")).toHaveText("09:30 보기");
   }
+  await expect(book(page).getByTestId("book-column-head")).toHaveCount(0);
+  await expect(win(page).getByTestId("order-colhead")).toHaveCount(0);
+  await saveShot(page, "group-replay-10-compact-gap");
   await book(page).getByTestId("replay-gap-before").click();
-  await expect(win(page).getByTestId("replay-head-time")).toHaveText("11/23 09:20:59");
+  await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
+  await expect(win(page).getByTestId("footer-clock")).toHaveText("09:20:59");
   await expect(win(page).getByTestId("order-replay-lock")).toBeVisible();
 });

@@ -18,6 +18,7 @@ import { pointForTest, resetReplayStores, unpointAllForTest } from "../../test/r
 import { ACCOUNT, BASE, setupOrderEnv } from "../order/orderTestHarness";
 import { useOrderWindowAccount } from "../order/useOrderAccount";
 import type { FillAccount } from "../replay-fills/useReplayFills";
+import type { FooterView } from "./footerView";
 import { useInfoPager, useLadderMarket } from "./useLadderMarket";
 import { type LadderReplayFills, type LadderView, useLadderReplayFills, useLadderView } from "./useLadderView";
 
@@ -60,6 +61,7 @@ const DAY: BookReplayDay = {
 };
 
 let seenView: LadderView | null = null;
+let seenFooterView: FooterView | null = null;
 let seenFills: LadderReplayFills | null = null;
 let holdRows: (hold: boolean) => void = () => {};
 
@@ -69,12 +71,14 @@ function Probe() {
   holdRows = setHold;
   const market = useLadderMarket(CODE, pager, false, BOOK);
   const account = useOrderWindowAccount();
+  seenFooterView = market.footer.view;
   seenView = useLadderView(market, { code: CODE, windowId: BOOK, pager, pickSource: "book", holdRows: hold });
   seenFills = useLadderReplayFills(market, CODE, BOOK, account.current);
   return null;
 }
 
 const view = (): LadderView => seenView!;
+const footerView = (): FooterView => seenFooterView!;
 const fills = (): LadderReplayFills => seenFills!;
 const prices = () => view().rows.map((row) => row.price);
 const ladderOf = () => {
@@ -208,7 +212,7 @@ test("과거 시각의 사다리는 잔상 창 안의 체결만 보이고 누적
   expect(ladder.expectedPrice).toBeNull();
   expect(ladder.onPriceClick).toBeUndefined();
   expect(ladder.rowSlots.infoLineCount).toBeGreaterThan(0);
-  expect(view().headTime).toEqual({ at: unixKst("09:04:59"), gap: false });
+  expect(footerView()).toEqual({ kind: "replay", at: unixKst("09:04:59"), gap: false });
   await waitFor(() => expect(fills().fills).not.toBeNull());
   expect(fills().account).toEqual({ ref: ACCOUNT, broker: "kiwoom" });
   expect(fills().moment).toEqual({ date: "20261109", today: "20261109", secondOfDay: secondOf("09:04:59") });
@@ -233,7 +237,7 @@ test("수집이 끊긴 시각은 사다리 대신 끊긴 구간을 알리고 사
   await waitFor(() => expect(view().body.kind).toBe("replayNone"));
   const { body } = view();
   expect(body.kind === "replayNone" && body.replay.gap).toEqual({ startMinute: 570, endMinute: 585 });
-  expect(view().headTime?.gap).toBe(true);
+  expect(footerView()).toEqual({ kind: "replay", at: unixKst("09:35:59"), gap: true });
   expect(view().rows).toEqual([]);
   expect(fills().moment).not.toBeNull();
   expect(fills().fills).toBeNull();

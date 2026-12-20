@@ -148,7 +148,11 @@ test("복기 시각이 체결 잔상 창에 들면 두 창에 방향·수량이 
   await waitFor(() => expect(within(orderWindow()).getByTestId("order-ladder")).not.toBeNull());
 
   await pointAt("09:00:00", "1m");
-  await waitFor(() => expect(within(bookWindow()).getByTestId("replay-head-time").textContent).toBe("11/09 09:00:59"));
+  await waitFor(() => {
+    const clock = within(bookWindow()).getByTestId("footer-clock");
+    expect(clock.getAttribute("data-view")).toBe("replay");
+    expect(clock.textContent).toBe("09:00:59");
+  });
   expect(marksIn(bookWindow())).toEqual([]);
   expect(marksIn(orderWindow())).toEqual([]);
   expect(within(orderWindow()).queryByTestId("summary-then-fills")).toBeNull();

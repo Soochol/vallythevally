@@ -15,7 +15,6 @@ import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-histor
 import { type ExpectedEndedControl, type ExpectedHeaderPanelControl, useExpectedPanel } from "../expected-history/useExpectedPanel";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "./ExpectedHeaderBar";
-import { ReplayHeadTime, type ReplayHeadTimeView } from "../market-window/ReplayHead";
 import { checkOrder, previewTone as previewToneOf } from "./orderCheck";
 import { type BuyingPower, type BuyRatioPercent, groupKey, orderQuantityForPrice, type PriceGroup, type PriceKey, previewText } from "./orderRules";
 import { SIDE_LABEL } from "../../lib/orderSide";
@@ -55,7 +54,7 @@ interface Props {
   readonly replayLocked?: boolean;
   readonly amendable?: boolean;
   readonly onReplayBlocked?: () => void;
-  readonly replayTime?: ReplayHeadTimeView | null;
+  readonly replaying?: boolean;
   readonly previewQuantity: number;
   readonly buyRatio?: BuyRatioPercent | null;
   readonly buying: BuyingPower | null;
@@ -142,23 +141,22 @@ type LadderHeadSlot =
   | { readonly kind: "none" }
   | { readonly kind: "expected"; readonly viState: ViViewState; readonly auctionState: CallAuctionViewState }
   | { readonly kind: "ended"; readonly ended: EndedSessionSnapshot }
-  | { readonly kind: "chip"; readonly endedChip: EndedSessionSnapshot }
-  | { readonly kind: "replay"; readonly replayTime: ReplayHeadTimeView };
+  | { readonly kind: "chip"; readonly endedChip: EndedSessionSnapshot };
 
 function resolveHeadSlot({
-  replayTime,
+  replaying,
   viState,
   auctionState,
   endedHold,
   endedChip,
 }: {
-  readonly replayTime: ReplayHeadTimeView | null;
+  readonly replaying: boolean;
   readonly viState: ViViewState;
   readonly auctionState: CallAuctionViewState;
   readonly endedHold: EndedSessionSnapshot | null;
   readonly endedChip: EndedSessionSnapshot | null;
 }): LadderHeadSlot {
-  if (replayTime !== null) return { kind: "replay", replayTime };
+  if (replaying) return { kind: "none" };
   if (viState.kind === "active" || auctionState.kind === "active") return { kind: "expected", viState, auctionState };
   if (endedHold !== null) return { kind: "ended", ended: endedHold };
   if (endedChip !== null) return { kind: "chip", endedChip };
@@ -203,21 +201,11 @@ function OrderLadderHead({
           <ExpectedEndedChip ended={slot.endedChip} expanded={endedControl.expanded} onToggle={endedControl.onToggle} />
         </ColHead>
       );
-    case "replay":
-      return <OrderReplayHead replayTime={slot.replayTime} />;
     default: {
       const _exhaustive: never = slot;
       return _exhaustive;
     }
   }
-}
-
-export function OrderReplayHead({ replayTime }: { readonly replayTime: ReplayHeadTimeView }) {
-  return (
-    <ColHead className="od-colhead" data-testid="order-colhead">
-      <ReplayHeadTime {...replayTime} />
-    </ColHead>
-  );
 }
 
 const EMPTY_GROUPS: ReadonlyMap<string, PriceGroup> = new Map();
@@ -301,7 +289,7 @@ const OrderCell = memo(function OrderCell({ rowKey, side, price, group, writable
   );
 });
 
-export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, replayGroups = null, replayGhosts = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replayTime = null, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick }: Props) {
+export function OrderLadder({ windowId = "order", sessionScope = "order", lastPrice = null, lastPriceAt = null, rows, previousClose, groups, replayGroups = null, replayGhosts = null, writable, replayLocked = false, amendable = true, onReplayBlocked, replaying = false, previewQuantity, buyRatio = null, buying, hover, hoveredPrice, actions, averagePrice, averageLabel = "평단가", fills = null, dayPrices = null, limits = null, divider, rateShown, rowHeightPx = LADDER_ROW_HEIGHT_PX, ladder, drag, rowSlots, expectedPrice, viState, auctionState, onPriceClick }: Props) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const canEdit = writable && !replayLocked;
@@ -367,13 +355,13 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     rows,
     rowHeightPx,
     headSelector: ".od-colhead",
-    enabled: replayTime === null,
+    enabled: !replaying,
     lastPrice,
     lastPriceAt,
     previousClose,
   });
   const headSlot = resolveHeadSlot({
-    replayTime,
+    replaying,
     viState,
     auctionState,
     endedHold: expectedPanel.latch.phase === "ended_hold" ? expectedPanel.latch.ended : null,

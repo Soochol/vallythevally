@@ -10,7 +10,7 @@ import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
 import { PriceLadder } from "../market-window/PriceLadder";
-import { ReplayHeadTime, type ReplayHeadTimeView, ReplayNoneEmpty } from "../market-window/ReplayHead";
+import { ReplayNoneEmpty } from "../market-window/ReplayHead";
 import { SymbolHead } from "../market-window/SymbolHead";
 import { type InfoPager, type LadderMarket, useInfoPager, useLadderMarket } from "../market-window/useLadderMarket";
 import { type LadderRowsView, useLadderView, useObservedLadderFills } from "../market-window/useLadderView";
@@ -47,7 +47,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   const { feed, replay, footer, view } = market;
   const replayActions = useWindowReplayActions(code, id);
   useTradeSoundWatch(code, windowVisible && replay.kind === "live");
-  const { body, rows, expected, headTime } = useLadderView(market, { code, windowId: id, pager, pickSource: "book" });
+  const { body, rows, expected } = useLadderView(market, { code, windowId: id, pager, pickSource: "book" });
   useLadderCenterScroll(ladderBox, rows, { rowHeightPx });
   const { viState, auctionState, active: expectedBarActive } = expected;
   const expectedPanel = useExpectedPanel({
@@ -86,13 +86,12 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
         <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} nxtTraded={market.symbolInfo?.nxtEnabled === true} marginRate={market.symbolInfo?.marginRate} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       )}
       {replay.kind === "live" && <RelayLimitNotice code={code} />}
-      {(view !== null || headTime !== null) && (expectedBarActive ? (
+      {view !== null && (expectedBarActive ? (
         <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} panelControl={expectedPanel.headerControl} variant="book" />
       ) : expectedPanel.latch.phase === "ended_hold" ? (
         <ExpectedEndedHeaderBar ended={expectedPanel.latch.ended} control={expectedPanel.endedControl} variant="book" />
       ) : (
         <BookColumnHead
-          replayTime={headTime}
           endedChip={expectedPanel.latch.phase === "ended_chip" ? expectedPanel.latch.ended : null}
           endedExpanded={expectedPanel.endedControl.expanded}
           onToggleEnded={expectedPanel.endedControl.onToggle}
@@ -133,23 +132,14 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
 }
 
 function BookColumnHead({
-  replayTime,
   endedChip,
   endedExpanded,
   onToggleEnded,
 }: {
-  readonly replayTime: ReplayHeadTimeView | null;
   readonly endedChip: EndedSessionSnapshot | null;
   readonly endedExpanded: boolean;
   readonly onToggleEnded: () => void;
 }) {
-  if (replayTime !== null) {
-    return (
-      <ColHead className="mw-lhead" data-testid="book-column-head">
-        <ReplayHeadTime {...replayTime} />
-      </ColHead>
-    );
-  }
   if (endedChip !== null) {
     return (
       <ColHead className="mw-lhead" data-testid="book-column-head">
