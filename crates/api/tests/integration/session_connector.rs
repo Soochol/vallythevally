@@ -119,7 +119,7 @@ async fn the_exchanged_session_binds_a_device_key_and_records_an_app_order_inten
     let key = IdempotencyKey::parse("order-app-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").unwrap();
     let signed_at_ms = rig.harness.now_ms();
     let order = SignedOrder { device_key: device.public_key(), signature: device.sign(&command.signing_input(&key, signed_at_ms)), command, idempotency_key: key, signed_at_ms };
-    let body = serde_json::to_string(&OrderIntentRequest { order, origin: OrderAuditOrigin::App }).unwrap();
+    let body = serde_json::to_string(&OrderIntentRequest { order, origin: OrderAuditOrigin::App, confirm_high_value: false }).unwrap();
     let recorded = rig.http.post(format!("{}/v1/orders/intent", origin)).header("origin", &origin).header("content-type", "application/json").header("cookie", &cookie).body(body).send().await.unwrap();
     assert_eq!(recorded.status(), 200);
     let reply: OrderIntentReply = recorded.json().await.unwrap();

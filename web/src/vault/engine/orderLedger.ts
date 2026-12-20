@@ -9,6 +9,7 @@ export interface EngineSyncOrder {
   readonly command: OrderCommand;
   readonly atMs: number;
   readonly sendStarted: boolean;
+  readonly confirmHighValue?: boolean;
 }
 
 export interface EngineSync {
@@ -44,7 +45,7 @@ export const isOpen = (snapshot: OrderLedgerSnapshot | null, key: string): boole
 export function engineSyncOf(snapshot: OrderLedgerSnapshot, skips: (key: string) => boolean = () => false, origin: OrderAuditOrigin = "web"): EngineSync {
   const orders = snapshot.open
     .filter((row) => row.origin === origin && row.command.type === "place" && !skips(row.idempotencyKey))
-    .map((row) => ({ key: row.idempotencyKey, command: row.command, atMs: row.atMs, sendStarted: row.sendStarted }));
+    .map((row) => ({ key: row.idempotencyKey, command: row.command, atMs: row.atMs, sendStarted: row.sendStarted, ...(row.confirmHighValue === true ? { confirmHighValue: true } : {}) }));
   return { orders, claimed: snapshot.claimed };
 }
 

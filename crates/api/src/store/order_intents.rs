@@ -10,6 +10,7 @@ pub struct NewOrderIntent {
     pub key: IdempotencyKey,
     pub command: OrderCommand,
     pub origin: OrderAuditOrigin,
+    pub confirm_high_value: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

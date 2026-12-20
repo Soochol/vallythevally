@@ -265,6 +265,9 @@ impl Engine {
                 continue;
             }
             if let Some(phase) = self.book.unresolved_mut(&order.key).map(|held| held.phase) {
+                if order.confirm_high_value {
+                    self.confirm_high_values.insert(order.key.clone(), true);
+                }
                 if order.send_started && self.unmarked.remove(&order.key) {
                     self.start_probing(now_ms, &order.key, order.at_ms, out);
                     continue;
@@ -284,6 +287,9 @@ impl Engine {
             }
             self.book.begin(order.key.clone(), order.command.clone(), ());
             self.book.finish(&order.key, unknown_outcome());
+            if order.confirm_high_value {
+                self.confirm_high_values.insert(order.key.clone(), true);
+            }
             if !order.send_started {
                 let mut entry = Unresolved::new((), order.key.clone(), order.command, order.at_ms, now_ms);
                 entry.phase = Phase::Manual;

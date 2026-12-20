@@ -2,4 +2,4 @@
 import type { OrderAuditOrigin } from "./OrderAuditOrigin";
 import type { SignedOrder } from "./SignedOrder";
 
-export type OrderIntentRequest = { order: SignedOrder, origin: OrderAuditOrigin, };
+export type OrderIntentRequest = { order: SignedOrder, origin: OrderAuditOrigin, confirmHighValue?: boolean, };

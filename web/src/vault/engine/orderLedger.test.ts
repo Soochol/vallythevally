@@ -111,4 +111,18 @@ describe("engine sync", () => {
     expect(engineSyncOf({ ...ledger, claimed: ["0000001"] }, (key) => key === "sending")).toEqual({ orders: [{ key: "a", command: place(), atMs: 10, sendStarted: true }], claimed: ["0000001"] });
     expect(engineSyncOf(snap(5)).orders).toEqual([]);
   });
+
+  test("preserves confirmHighValue only when true on open rows", () => {
+    const high: OrderIntentOpen = { ...row("high"), confirmHighValue: true };
+    const low: OrderIntentOpen = { ...row("low"), confirmHighValue: false };
+    const omitted: OrderIntentOpen = row("omitted");
+    const sync = engineSyncOf(snap(6, high, low, omitted));
+    expect(sync.orders).toEqual([
+      { key: "high", command: place(), atMs: 10, sendStarted: true, confirmHighValue: true },
+      { key: "low", command: place(), atMs: 10, sendStarted: true },
+      { key: "omitted", command: place(), atMs: 10, sendStarted: true },
+    ]);
+    expect("confirmHighValue" in sync.orders[1]!).toBe(false);
+    expect("confirmHighValue" in sync.orders[2]!).toBe(false);
+  });
 });

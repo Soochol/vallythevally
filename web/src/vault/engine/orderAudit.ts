@@ -76,7 +76,13 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const isVersion = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 const isOpenRow = (value: unknown): value is OrderIntentOpen =>
-  isRecord(value) && (value.origin === "web" || value.origin === "app" || value.origin === "gateway") && typeof value.idempotencyKey === "string" && parseOrderCommand(value.command) !== null && Number.isSafeInteger(value.atMs) && typeof value.sendStarted === "boolean";
+  isRecord(value) &&
+  (value.origin === "web" || value.origin === "app" || value.origin === "gateway") &&
+  typeof value.idempotencyKey === "string" &&
+  parseOrderCommand(value.command) !== null &&
+  Number.isSafeInteger(value.atMs) &&
+  typeof value.sendStarted === "boolean" &&
+  (value.confirmHighValue === undefined || typeof value.confirmHighValue === "boolean");
 
 const RESOLVERS: ReadonlySet<unknown> = new Set(["probe", "fill_notice", "user"]);
 

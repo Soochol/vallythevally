@@ -283,7 +283,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     const { key } = flight;
     this.reporter.flush(flight.accountRef);
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditStart = this.deps.epochNow();
-    const verdict = await this.deps.audit.intent({ order, origin: this.orderOrigin });
+    const verdict = await this.deps.audit.intent({ order, origin: this.orderOrigin, ...(flight.confirmHighValue ? { confirmHighValue: true } : {}) });
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditEnd = this.deps.epochNow();
     if (this.accountEpoch !== accountEpoch) return;
     if (flight.aborted) {

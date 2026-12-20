@@ -582,7 +582,7 @@ fn an_order_from_an_earlier_day_goes_to_manual_once_without_asking_the_broker() 
 fn a_revived_order_from_an_earlier_day_is_manual_at_once() {
     let mut rig = Rig::live();
     rig.now += 15 * 3_600_000;
-    let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("stale"), command: place(1), at_ms: 500, send_started: true }], claimed: Vec::new() });
+    let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("stale"), command: place(1), at_ms: 500, send_started: true, confirm_high_value: false }], claimed: Vec::new() });
     assert_eq!(events(&revived), vec![&EngineEvent::OrderUnresolved { key: idem("stale") }, &EngineEvent::OrderManual { key: idem("stale") }]);
     let tick = rig.send(Input::Tick);
     assert!(events(&tick).iter().all(|event| !matches!(event, EngineEvent::OrderManual { .. })));
@@ -591,7 +591,7 @@ fn a_revived_order_from_an_earlier_day_is_manual_at_once() {
 #[test]
 fn revived_orders_are_unresolved_again_and_their_claimed_numbers_are_not_candidates() {
     let mut rig = Rig::live();
-    let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("old"), command: place(1), at_ms: 500, send_started: true }, RevivedOrder { key: idem("oldcx"), command: cancel("0000123", None), at_ms: 600, send_started: true }], claimed: vec![order_no("0000777")] });
+    let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("old"), command: place(1), at_ms: 500, send_started: true, confirm_high_value: false }, RevivedOrder { key: idem("oldcx"), command: cancel("0000123", None), at_ms: 600, send_started: true, confirm_high_value: false }], claimed: vec![order_no("0000777")] });
     assert_eq!(events(&revived), vec![&EngineEvent::OrderUnresolved { key: idem("old") }]);
     assert_eq!(rig.engine.ignored_non_place_revivals(), 1);
     let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
@@ -603,15 +603,15 @@ fn revived_orders_are_unresolved_again_and_their_claimed_numbers_are_not_candida
 }
 
 fn synced(entries: &[(&str, OrderCommand)]) -> Command {
-    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900, send_started: true }).collect(), claimed: Vec::new(), announce: false }
+    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900, send_started: true, confirm_high_value: false }).collect(), claimed: Vec::new(), announce: false }
 }
 
 fn announced(entries: &[(&str, OrderCommand)]) -> Command {
-    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900, send_started: true }).collect(), claimed: Vec::new(), announce: true }
+    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900, send_started: true, confirm_high_value: false }).collect(), claimed: Vec::new(), announce: true }
 }
 
 fn unmarked(entries: &[(&str, OrderCommand)], announce: bool) -> Command {
-    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900, send_started: false }).collect(), claimed: Vec::new(), announce }
+    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900, send_started: false, confirm_high_value: false }).collect(), claimed: Vec::new(), announce }
 }
 
 fn unknown_pending(outputs: &[Output], key: &IdempotencyKey) -> bool {
@@ -624,7 +624,7 @@ fn an_unmarked_order_that_expired_leaves_no_mark_that_would_restart_its_probe_on
     rig.command(unmarked(&[("aged", place(1))], false));
     rig.now += 86_400_000 + 1_000;
     rig.send(Input::Tick);
-    let marked = || Command::SyncOrders { orders: vec![RevivedOrder { key: idem("aged"), command: place(1), at_ms: 86_401_000, send_started: true }], claimed: Vec::new(), announce: false };
+    let marked = || Command::SyncOrders { orders: vec![RevivedOrder { key: idem("aged"), command: place(1), at_ms: 86_401_000, send_started: true, confirm_high_value: false }], claimed: Vec::new(), announce: false };
     let held_again = rig.command(marked());
     assert_eq!(events(&held_again), vec![&EngineEvent::OrderUnresolved { key: idem("aged") }]);
     let same_again = rig.command(marked());

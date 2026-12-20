@@ -99,4 +99,6 @@ pub struct RevivedOrder {
     pub command: OrderCommand,
     pub at_ms: i64,
     pub send_started: bool,
+    #[serde(default)]
+    pub confirm_high_value: bool,
 }

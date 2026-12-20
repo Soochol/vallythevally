@@ -14,6 +14,7 @@ interface FakeRow {
   readonly origin: OrderAuditOrigin;
   readonly command: OrderCommand;
   readonly atMs: number;
+  readonly confirmHighValue?: boolean;
   result: OrderAuditResult | null;
   settledAtMs?: number;
   lapsed?: boolean;
@@ -58,12 +59,12 @@ export class FakeLedgerServer implements OrderAudit {
   }
 
   snapshot(): OrderLedgerSnapshot {
-    const open = [...this.rows.values()].filter((row) => this.openPlace(row)).sort((a, b) => a.atMs - b.atMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStartedAtMs !== undefined, unknownReported: row.unknownReported === true }));
+    const open = [...this.rows.values()].filter((row) => this.openPlace(row)).sort((a, b) => a.atMs - b.atMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStartedAtMs !== undefined, unknownReported: row.unknownReported === true, ...(row.confirmHighValue === true ? { confirmHighValue: true } : {}) }));
     return { version: this.version, open, claimed: this.claimed() };
   }
 
-  open(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web"): void {
-    this.rows.set(key, { key, origin, command, atMs: this.nowMs, result: null, ...(origin === "gateway" ? { sendStartedAtMs: this.nowMs } : {}) });
+  open(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web", confirmHighValue?: boolean): void {
+    this.rows.set(key, { key, origin, command, atMs: this.nowMs, result: null, ...(confirmHighValue === true ? { confirmHighValue: true } : {}), ...(origin === "gateway" ? { sendStartedAtMs: this.nowMs } : {}) });
     this.version += 1;
   }
 
@@ -89,7 +90,7 @@ export class FakeLedgerServer implements OrderAudit {
   async intent(request: OrderIntentRequest): Promise<IntentVerdict> {
     this.calls.push({ path: "intent", body: request });
     if (this.down) return { kind: "unreachable" };
-    const { order, origin } = request;
+    const { order, origin, confirmHighValue } = request;
     const key = order.idempotencyKey;
     this.lapse();
     for (const [held, row] of this.rows) if ((row.settledAtMs ?? row.atMs) < this.nowMs - ORDER_WINDOW_MS) this.rows.delete(held);
@@ -101,7 +102,7 @@ export class FakeLedgerServer implements OrderAudit {
     const account = accountRefOfTarget(order.command.target);
     const fenced = order.command.type === "place" && [...this.rows.values()].some((row) => this.openPlace(row) && resultUnknown({ atMs: row.atMs, unknownReported: row.unknownReported === true }, this.nowMs) && accountRefOfTarget(row.command.target) === account);
     if (fenced) return { kind: "refused", code: "unknown_pending", ledger: this.snapshot() };
-    this.open(key, order.command, origin);
+    this.open(key, order.command, origin, confirmHighValue);
     return { kind: "recorded", ledger: this.snapshot() };
   }
 

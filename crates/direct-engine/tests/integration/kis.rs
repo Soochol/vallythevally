@@ -457,7 +457,7 @@ fn a_lost_kis_place_can_resolve_from_fills_from_absent_twice_or_from_encrypted_f
 fn kis_reconcile_follows_pagination_respects_revived_claimed_numbers_and_hands_ambiguous_or_broken_probes_to_user() {
     let mut rig = Rig::live();
     let revived = rig.command(Command::ReviveOrders {
-        orders: vec![RevivedOrder { key: idem("rev"), command: kis_place(account_dashed(), 1), at_ms: 900, send_started: true }],
+        orders: vec![RevivedOrder { key: idem("rev"), command: kis_place(account_dashed(), 1), at_ms: 900, send_started: true, confirm_high_value: false }],
         claimed: vec![order_no("0000501")],
     });
     assert_eq!(events(&revived), vec![&EngineEvent::OrderUnresolved { key: idem("rev") }]);

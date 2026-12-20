@@ -389,6 +389,9 @@ test("F99 장부 경계는 명령과 결과의 필드까지 확인한다", () =>
   const row = { origin: "web", idempotencyKey: "order-key-0000000001", command: PLACE, atMs: 1, sendStarted: true };
   const snapshot = (command: unknown) => ({ version: 1, open: [{ ...row, command }], claimed: [] });
   expect(isLedgerSnapshot(snapshot(PLACE))).toBe(true);
+  expect(isLedgerSnapshot({ version: 1, open: [{ ...row, confirmHighValue: true }], claimed: [] })).toBe(true);
+  expect(isLedgerSnapshot({ version: 1, open: [{ ...row, confirmHighValue: false }], claimed: [] })).toBe(true);
+  expect(isLedgerSnapshot({ version: 1, open: [{ ...row, confirmHighValue: "yes" }], claimed: [] })).toBe(false);
   expect(isLedgerSnapshot(snapshot({ type: "cancel", target: TARGET, symbol: "005930", originalOrderNo: "0000111" }))).toBe(true);
   expect(isLedgerSnapshot(snapshot({ type: "place" }))).toBe(false);
   expect(isLedgerSnapshot(snapshot({ ...PLACE, quantity: "3" }))).toBe(false);
