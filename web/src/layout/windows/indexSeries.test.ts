@@ -43,7 +43,15 @@ test("잘못된 색 토큰이나 굵기는 뷰 타입 가드가 거절한다", (
   expect(isIndexIntradayView({ styles: { kospi: { color: "ind-12", width: 4 } } })).toBe(true);
   expect(isIndexIntradayView({ styles: { kospi: { color: "ind-13", width: 2 } } })).toBe(true);
   expect(isIndexIntradayView({ styles: { kospi: { color: "ind-24", width: 4 } } })).toBe(true);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "pal-red-base", width: 2 } } })).toBe(true);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "pal-pink-strong", width: 3 } } })).toBe(true);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "pal-gray-1", width: 1 } } })).toBe(true);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "pal-gray-10", width: 4 } } })).toBe(true);
   expect(isIndexIntradayView({ styles: { kospi: { color: "#12abEF", width: 1 } } })).toBe(true);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "pal-red-bright" } } })).toBe(false);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "pal-gray-0" } } })).toBe(false);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "pal-gray-11" } } })).toBe(false);
+  expect(isIndexIntradayView({ styles: { kospi: { color: "$pal-red-base" } } })).toBe(false);
   expect(isIndexIntradayView({ styles: { kospi: { color: "ind-0" } } })).toBe(false);
   expect(isIndexIntradayView({ styles: { kospi: { color: "ind-25" } } })).toBe(false);
   expect(isIndexIntradayView({ styles: { kospi: { color: "red" } } })).toBe(false);

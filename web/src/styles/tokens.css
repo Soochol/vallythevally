@@ -34,6 +34,10 @@
   --ind-1: #FEC1A6; --ind-2: #FDC773; --ind-3: #D6D781; --ind-4: #A5E59B; --ind-5: #73EBCA; --ind-6: #5EE8F7; --ind-7: #D0CAFE; --ind-8: #F9B6FA;
   --ind-9: #DB865F; --ind-10: #C8943E; --ind-11: #A4A443; --ind-12: #74B16A; --ind-13: #35B697; --ind-14: #19B3C1; --ind-15: #9E92E2; --ind-16: #C483C6;
   --ind-17: var(--ind-1); --ind-18: var(--ind-2); --ind-19: var(--ind-3); --ind-20: var(--ind-4); --ind-21: var(--ind-5); --ind-22: var(--ind-6); --ind-23: var(--ind-7); --ind-24: var(--ind-8);
+  --pal-red-strong: #FBA7AA; --pal-orange-strong: #F6AD87; --pal-yellow-strong: #D2BD70; --pal-lime-strong: #ADC77E; --pal-green-strong: #86CD9B; --pal-teal-strong: #69CFBB; --pal-sky-strong: #63CCDF; --pal-blue-strong: #98BFFE; --pal-purple-strong: #C1B5FC; --pal-pink-strong: #EFA8D4;
+  --pal-red-base: #EE6D76; --pal-orange-base: #E77733; --pal-yellow-base: #B29400; --pal-lime-base: #7DA315; --pal-green-base: #20AC5F; --pal-teal-base: #00A993; --pal-sky-base: #00A5BB; --pal-blue-base: #5995F8; --pal-purple-base: #9D85F4; --pal-pink-base: #DD70B8;
+  --pal-red-soft: #B74B54; --pal-orange-soft: #B15416; --pal-yellow-soft: #846D00; --pal-lime-soft: #5B7800; --pal-green-soft: #008042; --pal-teal-soft: #007D6C; --pal-sky-soft: #007A8A; --pal-blue-soft: #3B6DC0; --pal-purple-soft: #7560BC; --pal-pink-soft: #A94E8B;
+  --pal-gray-1: #E8ECF1; --pal-gray-2: #CFD4D8; --pal-gray-3: #B9BEC2; --pal-gray-4: #A5A9AE; --pal-gray-5: #92979B; --pal-gray-6: #818589; --pal-gray-7: #707479; --pal-gray-8: #616569; --pal-gray-9: #525659; --pal-gray-10: #43474B;
   --series-1: var(--ind-1); --series-2: var(--ind-2); --series-3: var(--ind-3); --series-4: var(--ind-4); --series-5: var(--ind-5);
   --series-6: var(--ind-6); --series-7: var(--ind-7); --series-8: var(--ind-8); --series-9: var(--ind-9); --series-10: var(--ind-10);
   --inv-foreign: var(--ind-7); --inv-institution: var(--ind-4); --inv-individual: var(--ind-9); --inv-program: var(--text-3);
@@ -121,6 +125,10 @@
   --ind-1: #A3522A; --ind-2: #8E620A; --ind-3: #717009; --ind-4: #427B39; --ind-5: #027D65; --ind-6: #077A84; --ind-7: #6C5EAC; --ind-8: #8E5290;
   --ind-9: #732C00; --ind-10: #5D3E00; --ind-11: #494801; --ind-12: #16540B; --ind-13: #075141; --ind-14: #014F56; --ind-15: #46367F; --ind-16: #642967;
   --ind-17: var(--ind-1); --ind-18: var(--ind-2); --ind-19: var(--ind-3); --ind-20: var(--ind-4); --ind-21: var(--ind-5); --ind-22: var(--ind-6); --ind-23: var(--ind-7); --ind-24: var(--ind-8);
+  --pal-red-strong: #82212F; --pal-orange-strong: #763100; --pal-yellow-strong: #544400; --pal-lime-strong: #394C00; --pal-green-strong: #005128; --pal-teal-strong: #004F44; --pal-sky-strong: #004D59; --pal-blue-strong: #16438B; --pal-purple-strong: #4C3788; --pal-pink-strong: #76265E;
+  --pal-red-base: #B63043; --pal-orange-base: #A44700; --pal-yellow-base: #776100; --pal-lime-base: #516C00; --pal-green-base: #00723A; --pal-teal-base: #007061; --pal-sky-base: #006D7D; --pal-blue-base: #215FC4; --pal-purple-base: #6D4EBF; --pal-pink-base: #A63685;
+  --pal-red-soft: #DF5F6A; --pal-orange-soft: #D96923; --pal-yellow-soft: #A38600; --pal-lime-soft: #719400; --pal-green-soft: #009D53; --pal-teal-soft: #009A86; --pal-sky-soft: #0096AB; --pal-blue-soft: #4C87E9; --pal-purple-soft: #9177E5; --pal-pink-soft: #CE63AB;
+  --pal-gray-1: #24272A; --pal-gray-2: #34373B; --pal-gray-3: #43464A; --pal-gray-4: #515458; --pal-gray-5: #606368; --pal-gray-6: #6F7378; --pal-gray-7: #808388; --pal-gray-8: #91959A; --pal-gray-9: #A4A8AD; --pal-gray-10: #B8BCC1;
   --series-1: var(--ind-1); --series-2: var(--ind-2); --series-3: var(--ind-3); --series-4: var(--ind-4); --series-5: var(--ind-5);
   --series-6: var(--ind-6); --series-7: var(--ind-7); --series-8: var(--ind-8); --series-9: var(--ind-9); --series-10: var(--ind-10);
   --inv-foreign: var(--ind-15); --inv-institution: var(--ind-4); --inv-individual: var(--ind-9); --inv-program: var(--text-3);

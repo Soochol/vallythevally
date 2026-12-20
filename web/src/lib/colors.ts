@@ -12,6 +12,173 @@ export function normalizeHex(value: string): HexColor | null {
 const HUES = ["빨강", "주황", "노랑", "라임", "초록", "청록", "하늘", "파랑", "보라", "분홍"] as const;
 const GRAYS = ["흰색", "회색 1", "회색 2", "회색 3", "회색 4", "회색 5", "회색 6", "회색 7", "회색 8", "회색 9"] as const;
 
+export const PALETTE_HUES = ["red", "orange", "yellow", "lime", "green", "teal", "sky", "blue", "purple", "pink"] as const;
+export const PALETTE_TONES = ["strong", "base", "soft"] as const;
+export const PALETTE_GRAYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+
+export type PaletteHue = (typeof PALETTE_HUES)[number];
+export type PaletteTone = (typeof PALETTE_TONES)[number];
+export type PaletteGrayStep = (typeof PALETTE_GRAYS)[number];
+export type PaletteColorToken = `pal-${PaletteHue}-${PaletteTone}` | `pal-gray-${PaletteGrayStep}`;
+export type DrawingPaletteToken = `$${PaletteColorToken}`;
+
+export interface PaletteSwatch {
+  readonly token: PaletteColorToken;
+  readonly name: string;
+  readonly css: `var(--${PaletteColorToken})`;
+}
+
+export interface PaletteRow {
+  readonly label: string;
+  readonly swatches: readonly PaletteSwatch[];
+}
+
+function requireHex(value: string): HexColor {
+  const color = normalizeHex(value);
+  if (!color) throw new Error("색상표 값이 올바르지 않습니다");
+  return color;
+}
+
+export const paletteCssVar = (token: PaletteColorToken): `var(--${PaletteColorToken})` => `var(--${token})`;
+
+const PALETTE_TONE_ROW: Record<PaletteTone, { readonly label: string; readonly prefix: string }> = {
+  strong: { label: "강하게", prefix: "강한 " },
+  base: { label: "기본", prefix: "" },
+  soft: { label: "약하게", prefix: "약한 " },
+};
+
+export const PALETTE_TABLE: readonly PaletteRow[] = [
+  ...PALETTE_TONES.map((tone) => ({
+    label: PALETTE_TONE_ROW[tone].label,
+    swatches: PALETTE_HUES.map((hue, index): PaletteSwatch => {
+      const token: PaletteColorToken = `pal-${hue}-${tone}`;
+      return { token, name: `${PALETTE_TONE_ROW[tone].prefix}${HUES[index]!}`, css: paletteCssVar(token) };
+    }),
+  })),
+  {
+    label: "무채색",
+    swatches: PALETTE_GRAYS.map((step): PaletteSwatch => {
+      const token: PaletteColorToken = `pal-gray-${step}`;
+      return { token, name: `무채색 ${step}`, css: paletteCssVar(token) };
+    }),
+  },
+];
+
+export const PALETTE_TOKENS: readonly PaletteColorToken[] = PALETTE_TABLE.flatMap((row) =>
+  row.swatches.map((swatch) => swatch.token),
+);
+
+const PALETTE_TOKEN_SET: ReadonlySet<string> = new Set(PALETTE_TOKENS);
+
+const PALETTE_NAME_MAP: ReadonlyMap<PaletteColorToken, string> = new Map(
+  PALETTE_TABLE.flatMap((row) => row.swatches.map((swatch) => [swatch.token, swatch.name] as const)),
+);
+
+export const PALETTE_HEX: Readonly<Record<"dark" | "light", Readonly<Record<PaletteColorToken, HexColor>>>> = {
+  dark: {
+    "pal-red-strong": requireHex("#FBA7AA"),
+    "pal-orange-strong": requireHex("#F6AD87"),
+    "pal-yellow-strong": requireHex("#D2BD70"),
+    "pal-lime-strong": requireHex("#ADC77E"),
+    "pal-green-strong": requireHex("#86CD9B"),
+    "pal-teal-strong": requireHex("#69CFBB"),
+    "pal-sky-strong": requireHex("#63CCDF"),
+    "pal-blue-strong": requireHex("#98BFFE"),
+    "pal-purple-strong": requireHex("#C1B5FC"),
+    "pal-pink-strong": requireHex("#EFA8D4"),
+    "pal-red-base": requireHex("#EE6D76"),
+    "pal-orange-base": requireHex("#E77733"),
+    "pal-yellow-base": requireHex("#B29400"),
+    "pal-lime-base": requireHex("#7DA315"),
+    "pal-green-base": requireHex("#20AC5F"),
+    "pal-teal-base": requireHex("#00A993"),
+    "pal-sky-base": requireHex("#00A5BB"),
+    "pal-blue-base": requireHex("#5995F8"),
+    "pal-purple-base": requireHex("#9D85F4"),
+    "pal-pink-base": requireHex("#DD70B8"),
+    "pal-red-soft": requireHex("#B74B54"),
+    "pal-orange-soft": requireHex("#B15416"),
+    "pal-yellow-soft": requireHex("#846D00"),
+    "pal-lime-soft": requireHex("#5B7800"),
+    "pal-green-soft": requireHex("#008042"),
+    "pal-teal-soft": requireHex("#007D6C"),
+    "pal-sky-soft": requireHex("#007A8A"),
+    "pal-blue-soft": requireHex("#3B6DC0"),
+    "pal-purple-soft": requireHex("#7560BC"),
+    "pal-pink-soft": requireHex("#A94E8B"),
+    "pal-gray-1": requireHex("#E8ECF1"),
+    "pal-gray-2": requireHex("#CFD4D8"),
+    "pal-gray-3": requireHex("#B9BEC2"),
+    "pal-gray-4": requireHex("#A5A9AE"),
+    "pal-gray-5": requireHex("#92979B"),
+    "pal-gray-6": requireHex("#818589"),
+    "pal-gray-7": requireHex("#707479"),
+    "pal-gray-8": requireHex("#616569"),
+    "pal-gray-9": requireHex("#525659"),
+    "pal-gray-10": requireHex("#43474B"),
+  },
+  light: {
+    "pal-red-strong": requireHex("#82212F"),
+    "pal-orange-strong": requireHex("#763100"),
+    "pal-yellow-strong": requireHex("#544400"),
+    "pal-lime-strong": requireHex("#394C00"),
+    "pal-green-strong": requireHex("#005128"),
+    "pal-teal-strong": requireHex("#004F44"),
+    "pal-sky-strong": requireHex("#004D59"),
+    "pal-blue-strong": requireHex("#16438B"),
+    "pal-purple-strong": requireHex("#4C3788"),
+    "pal-pink-strong": requireHex("#76265E"),
+    "pal-red-base": requireHex("#B63043"),
+    "pal-orange-base": requireHex("#A44700"),
+    "pal-yellow-base": requireHex("#776100"),
+    "pal-lime-base": requireHex("#516C00"),
+    "pal-green-base": requireHex("#00723A"),
+    "pal-teal-base": requireHex("#007061"),
+    "pal-sky-base": requireHex("#006D7D"),
+    "pal-blue-base": requireHex("#215FC4"),
+    "pal-purple-base": requireHex("#6D4EBF"),
+    "pal-pink-base": requireHex("#A63685"),
+    "pal-red-soft": requireHex("#DF5F6A"),
+    "pal-orange-soft": requireHex("#D96923"),
+    "pal-yellow-soft": requireHex("#A38600"),
+    "pal-lime-soft": requireHex("#719400"),
+    "pal-green-soft": requireHex("#009D53"),
+    "pal-teal-soft": requireHex("#009A86"),
+    "pal-sky-soft": requireHex("#0096AB"),
+    "pal-blue-soft": requireHex("#4C87E9"),
+    "pal-purple-soft": requireHex("#9177E5"),
+    "pal-pink-soft": requireHex("#CE63AB"),
+    "pal-gray-1": requireHex("#24272A"),
+    "pal-gray-2": requireHex("#34373B"),
+    "pal-gray-3": requireHex("#43464A"),
+    "pal-gray-4": requireHex("#515458"),
+    "pal-gray-5": requireHex("#606368"),
+    "pal-gray-6": requireHex("#6F7378"),
+    "pal-gray-7": requireHex("#808388"),
+    "pal-gray-8": requireHex("#91959A"),
+    "pal-gray-9": requireHex("#A4A8AD"),
+    "pal-gray-10": requireHex("#B8BCC1"),
+  },
+};
+
+export const isPaletteColorToken = (value: unknown): value is PaletteColorToken =>
+  typeof value === "string" && PALETTE_TOKEN_SET.has(value);
+
+export const isDrawingPaletteToken = (value: unknown): value is DrawingPaletteToken =>
+  typeof value === "string" && value.startsWith("$") && PALETTE_TOKEN_SET.has(value.slice(1));
+
+export const toDrawingPaletteToken = (token: PaletteColorToken): DrawingPaletteToken => `$${token}`;
+
+export function fromDrawingPaletteToken(value: string): PaletteColorToken | null {
+  if (!value.startsWith("$")) return null;
+  const token = value.slice(1);
+  return isPaletteColorToken(token) ? token : null;
+}
+
+export const paletteTokenName = (token: PaletteColorToken): string => PALETTE_NAME_MAP.get(token) ?? token;
+
+export const paletteHex = (token: PaletteColorToken, mode: "dark" | "light"): HexColor => PALETTE_HEX[mode][token];
+
 export interface ColorSwatch { name: string; color: HexColor }
 export interface ColorTableRow { label: string; swatches: readonly ColorSwatch[] }
 

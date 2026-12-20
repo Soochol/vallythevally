@@ -5,6 +5,7 @@ import { ichimokuPalette } from "../../chart/indicators/ichimokuCloud";
 import { initialColorsFor, isBarLine, isFinancial, isFinancialBar, isQuoteTotals, KIND_ORDER, KINDS, placementOf, specLines, type IndicatorSpec } from "../../chart/indicators/kinds";
 import { DEFAULT_ICHIMOKU_STYLE, ichimokuStyleOf, type IndicatorConfig } from "../../chart/settings";
 import { resolvePartColor, type ThemeTokens } from "../../chart/theme";
+import { PALETTE_HEX } from "../../lib/colors";
 import { chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { IndicatorSettingsForm } from "./IndicatorSettingsForm";
@@ -67,6 +68,7 @@ const TEST_TOKENS: ThemeTokens = {
     "ind-23": "#FF1F6C",
     "ind-24": "#FE0132",
   },
+  pal: PALETTE_HEX.dark,
   cmp: { 1: "#F2B866", 2: "#EE9DD0", 3: "#6EC7D8" },
 };
 

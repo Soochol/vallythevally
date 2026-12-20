@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { HexColor } from "../lib/colors";
+import { isPaletteColorToken, PALETTE_HEX, PALETTE_TOKENS, type HexColor } from "../lib/colors";
 import { contrastRatioHex, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
 import { indicatorColorValue, readThemeTokens, resolvePartColor, type ThemeTokens } from "./theme";
 import { KINDS } from "./indicators/kinds";
@@ -14,6 +14,7 @@ function makeTokens(
     | "ind-13" | "ind-14" | "ind-15" | "ind-16" | "ind-17" | "ind-18"
     | "ind-19" | "ind-20" | "ind-21" | "ind-22" | "ind-23" | "ind-24"
   >,
+  pal: ThemeTokens["pal"],
 ): ThemeTokens {
   return {
     chartBg,
@@ -53,6 +54,7 @@ function makeTokens(
       "ind-8": "#D8DFE8",
       ...extra,
     },
+    pal,
     cmp: { 1: "#F2B866", 2: "#EE9DD0", 3: "#6EC7D8" },
   };
 }
@@ -75,7 +77,7 @@ describe("indicatorColorValue", () => {
     "ind-22": "#8661FF",
     "ind-23": "#FF1F6C",
     "ind-24": "#FE0132",
-  });
+  }, PALETTE_HEX.dark);
   const light = makeTokens("#FFFFFF", "#8C6214", "#0D6494", {
     "ind-9": "#047B8B",
     "ind-10": "#AD14D6",
@@ -93,7 +95,7 @@ describe("indicatorColorValue", () => {
     "ind-22": "#0000FD",
     "ind-23": "#DB005F",
     "ind-24": "#7E0007",
-  });
+  }, PALETTE_HEX.light);
 
   it("테마 토큰은 현재 테마의 시맨틱 팔레트 값을 그대로 반환한다", () => {
     expect(indicatorColorValue(dark, "ind-1")).toBe("#E3BE76");
@@ -147,15 +149,30 @@ describe("indicatorColorValue", () => {
     expect(contrastRatioHex(adaptedNavy, dark.chartBg)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
   });
 
-  it("readThemeTokens는 --chart-day-band를 dayBand로 읽는다", () => {
+  it("readThemeTokens는 --chart-day-band와 40개 --pal-* 토큰을 모두 읽는다", () => {
     vi.stubGlobal("getComputedStyle", () => ({
-      getPropertyValue: (name: string) => (name === "--chart-day-band" ? " rgba(255, 255, 255, 0.07) " : ""),
+      getPropertyValue: (name: string) => {
+        if (name === "--chart-day-band") return " rgba(255, 255, 255, 0.07) ";
+        const palKey = name.startsWith("--") ? name.slice(2) : "";
+        if (isPaletteColorToken(palKey)) return ` ${PALETTE_HEX.dark[palKey]} `;
+        return "";
+      },
     }));
     try {
       const tokens = readThemeTokens({} as HTMLElement);
       expect(tokens.dayBand).toBe("rgba(255, 255, 255, 0.07)");
+      for (const palToken of PALETTE_TOKENS) {
+        expect(tokens.pal[palToken]).toBe(PALETTE_HEX.dark[palToken]);
+      }
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("indicatorColorValue는 모든 pal-* 토큰을 보정 없이 다크·라이트 테마의 정확한 HEX로 반환한다", () => {
+    for (const palToken of PALETTE_TOKENS) {
+      expect(indicatorColorValue(dark, palToken)).toBe(PALETTE_HEX.dark[palToken]);
+      expect(indicatorColorValue(light, palToken)).toBe(PALETTE_HEX.light[palToken]);
     }
   });
 });

@@ -1,5 +1,5 @@
 import { partColor, type ColorPartId, type IndicatorColor, type IndicatorSpec, type IndicatorToken } from "./indicators/kinds";
-import { isHexColor } from "../lib/colors";
+import { isHexColor, isPaletteColorToken, PALETTE_TOKENS, type PaletteColorToken } from "../lib/colors";
 import { adaptHexForBackground, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
 
 /** 차트가 쓰는 토큰 값. CSS 변수에서 읽는다(테마를 바꾸면 다시 읽어 setTheme). */
@@ -31,7 +31,12 @@ export interface ThemeTokens {
   fontFamily: string;
   fontSize: number;
   ind: Record<IndicatorToken, string>;
+  pal: Record<PaletteColorToken, string>;
   cmp: Record<1 | 2 | 3, string>;
+}
+
+function readPaletteTokens(read: (name: string) => string): Record<PaletteColorToken, string> {
+  return Object.fromEntries(PALETTE_TOKENS.map((token) => [token, read(`--${token}`)])) as Record<PaletteColorToken, string>;
 }
 
 export function readThemeTokens(root: HTMLElement = document.documentElement): ThemeTokens {
@@ -90,6 +95,7 @@ export function readThemeTokens(root: HTMLElement = document.documentElement): T
       "ind-23": v("--ind-23"),
       "ind-24": v("--ind-24"),
     },
+    pal: readPaletteTokens(v),
     cmp: { 1: v("--cmp-1"), 2: v("--cmp-2"), 3: v("--cmp-3") },
   };
 }
@@ -101,6 +107,7 @@ export function readChartBackgroundHex(root: HTMLElement | undefined = typeof do
 
 export const indicatorColorValue = (tokens: ThemeTokens, color: IndicatorColor, alpha = 1): string => {
   if (isHexColor(color)) return adaptHexForBackground(color, tokens.chartBg, INDICATOR_MIN_CONTRAST, alpha);
+  if (isPaletteColorToken(color)) return tokens.pal[color];
   if (color === "up") return tokens.up;
   if (color === "down") return tokens.down;
   return tokens.ind[color];

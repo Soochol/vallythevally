@@ -14,6 +14,7 @@ import { MicroIndicatorController } from "../chart/indicators/microFamily";
 import { SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../chart/settings";
 import type { ThemeTokens } from "../chart/theme";
 import { createTodayBrokerFeed } from "../features/brokers/dayFeed";
+import { PALETTE_HEX } from "../lib/colors";
 import { shownVenue } from "../lib/venue";
 import { encodeMarketBatch } from "../vault/engine/marketWireEncode.testkit";
 import { ENGINE_VERSION } from "../vault/protocol";
@@ -89,6 +90,7 @@ const TOKENS = {
     "ind-23": "#ff1f6c",
     "ind-24": "#fe0132",
   },
+  pal: PALETTE_HEX.dark,
   cmp: { 1: "#111111", 2: "#222222", 3: "#333333" },
 } satisfies ThemeTokens;
 

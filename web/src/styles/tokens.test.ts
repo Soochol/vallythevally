@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { PALETTE_GRAYS, PALETTE_HEX, PALETTE_HUES as THEME_PALETTE_HUES, PALETTE_TOKENS, PALETTE_TONES } from "../lib/colors";
 import { DENSITY_SCALE } from "../persist/density";
 import { MEMO_COLOR_NAMES } from "../features/watch/memoColors";
-import { THEME_KEYS } from "../persist/theme";
+import { THEME_KEYS, themeFromKey } from "../persist/theme";
 import { CONTROL_DENSITY_TOKENS, parseControlDensityTable } from "./styleRules";
 import tokensCss from "./tokens.css?raw";
 import { COLOR_VISIONS, contrastRatio, deltaE2000, hueDistance, over, parseColor, parseThemeProperties, simulateCvd, toOklch, type Rgba } from "./colorMath";
@@ -357,6 +358,36 @@ for (const theme of THEME_KEYS) {
         for (const fg of ["--text", "--text-2", ...directionText]) {
           expect(ratio(fg, bg), `${theme} ${fg} × ${bgName}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
         }
+      }
+    });
+  });
+
+  describe(`[${theme}] 공용 테마 색상표 4×10 --pal-*`, () => {
+    const mode = themeFromKey(theme).mode;
+    const chartBg = color("--chart-bg");
+
+    it("40개 토큰이 모두 정의돼 있고 PALETTE_HEX와 정확히 일치한다", () => {
+      for (const palToken of PALETTE_TOKENS) {
+        const cssName = `--${palToken}`;
+        expect(tokens.has(cssName), `${theme} ${cssName}`).toBe(true);
+        expect(token(cssName).toUpperCase(), `${theme} ${cssName}`).toBe(PALETTE_HEX[mode][palToken]);
+      }
+    });
+
+    it("유채색 30개는 --chart-bg 위에서 대비비 3.5:1 이상이다", () => {
+      for (const tone of PALETTE_TONES) {
+        for (const hue of THEME_PALETTE_HUES) {
+          const cssName = `--pal-${hue}-${tone}`;
+          expect(ratio(cssName, chartBg), `${theme} ${cssName} × --chart-bg`).toBeGreaterThanOrEqual(3.5);
+        }
+      }
+    });
+
+    it("무채색 --pal-gray-1~10은 --chart-bg 대비비가 엄격히 단조 감소한다", () => {
+      for (let i = 0; i < PALETTE_GRAYS.length - 1; i++) {
+        const current = `--pal-gray-${PALETTE_GRAYS[i]!}`;
+        const next = `--pal-gray-${PALETTE_GRAYS[i + 1]!}`;
+        expect(ratio(current, chartBg), `${theme} ${current} > ${next}`).toBeGreaterThan(ratio(next, chartBg));
       }
     });
   });
