@@ -35,7 +35,7 @@ export interface WatchRowMenuState {
 export interface RowDrag {
   start(listId: string, row: WatchRowRef): void;
   over(e: React.DragEvent, listId: string, row: WatchRowRef): void;
-  drop(e: React.DragEvent, listId: string, row: WatchRowRef, index: number): void;
+  drop(e: React.DragEvent, listId: string, row: WatchRowRef): void;
   end(): void;
 }
 
@@ -133,7 +133,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
         drag.start(list.id, row);
       }}
       onDragOver={(e) => drag.over(e, list.id, row)}
-      onDrop={(e) => drag.drop(e, list.id, row, index)}
+      onDrop={(e) => drag.drop(e, list.id, row)}
       onDragEnd={() => {
         useSymbolDragStore.getState().end();
         drag.end();

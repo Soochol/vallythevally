@@ -41,6 +41,7 @@ import {
   validateWatchlistName,
   watchGroupLabel,
   moveSymbol,
+  moveSymbolBefore,
   moveSymbolBy,
   normalizeWatchlists,
   parseWatchlists,
@@ -98,6 +99,33 @@ test("끌어 놓으면 그 자리로 옮긴다", () => {
   expect(symbolsOf(moveSymbol(flat, { code: "005930", groupId: "G0" }, 99))).toEqual(["000660", "035420", "005930"]);
   expect(moveSymbol(flat, { code: "005930", groupId: "G0" }, 0)).toBe(flat);
   expect(moveSymbol(flat, { code: "999999", groupId: "G0" }, 0)).toBe(flat);
+});
+
+test("moveSymbolBefore는 같은 그룹 안에서 지정 종목 바로 앞이나 끝으로 옮기고 변함이 없으면 그대로 돌려준다", () => {
+  const four: Watchlist = {
+    id: "L",
+    name: "기본",
+    symbols: ["1", "2", "3", "4"],
+    groups: [{ id: "G0", name: "기본", symbols: ["1", "2", "3", "4"] }],
+  };
+  const movedDown = moveSymbolBefore(four, { code: "1", groupId: "G0" }, "4");
+  expect(symbolsOf(movedDown)).toEqual(["2", "3", "1", "4"]);
+  assertGrouped(movedDown);
+
+  const movedUp = moveSymbolBefore(four, { code: "4", groupId: "G0" }, "2");
+  expect(symbolsOf(movedUp)).toEqual(["1", "4", "2", "3"]);
+  assertGrouped(movedUp);
+
+  const movedEnd = moveSymbolBefore(four, { code: "1", groupId: "G0" }, null);
+  expect(symbolsOf(movedEnd)).toEqual(["2", "3", "4", "1"]);
+  assertGrouped(movedEnd);
+
+  expect(moveSymbolBefore(four, { code: "1", groupId: "G0" }, "2")).toBe(four);
+  expect(moveSymbolBefore(four, { code: "2", groupId: "G0" }, "2")).toBe(four);
+  expect(moveSymbolBefore(four, { code: "4", groupId: "G0" }, null)).toBe(four);
+  expect(moveSymbolBefore(four, { code: "9", groupId: "G0" }, "2")).toBe(four);
+  expect(moveSymbolBefore(four, { code: "1", groupId: "Z" }, "2")).toBe(four);
+  expect(moveSymbolBefore(four, { code: "1", groupId: "G0" }, "9")).toBe(four);
 });
 
 test("Alt+↑/↓는 한 칸씩 옮기고, 끝에서는 그대로다", () => {

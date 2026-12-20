@@ -75,7 +75,7 @@ interface UseWatchDragOptions {
 
 interface DragHandlersRef {
   hoverOver(e: React.DragEvent, listId: string, target: DropTarget): void;
-  dropOn(e: React.DragEvent, listId: string, target: DropTarget, sameSectionIndex: number | null): void;
+  dropOn(e: React.DragEvent, listId: string, target: DropTarget): void;
   start(listId: string, row: WatchRowRef): void;
   end(): void;
 }
@@ -204,7 +204,7 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
     setNextHover({ mode: "internal", listId, cell: owner.cell, target, how, memo });
   };
 
-  const dropOn = (e: React.DragEvent, listId: string, target: DropTarget, sameSectionIndex: number | null) => {
+  const dropOn = (e: React.DragEvent, listId: string, target: DropTarget) => {
     edge.stop();
     const owner = listAt(listId);
     if (owner === null) {
@@ -220,7 +220,7 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
     const current = dragged;
     if (current !== null) {
       if (current.listId === listId && current.row.groupId === target.groupId) {
-        if (sameSectionIndex !== null) reorderWatchRow(listId, current.row, sameSectionIndex);
+        reorderWatchRow(listId, current.row, target.before);
       } else {
         const how = howFor(e, current, listId, target.groupId);
         const name = useSymbolDragStore.getState().payload?.name ?? current.row.code;
@@ -240,7 +240,7 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
   const rowDrag = useMemo<RowDrag>(() => ({
     start: (listId, row) => latest.current.start(listId, row),
     over: (e, listId, row) => latest.current.hoverOver(e, listId, { groupId: row.groupId, before: row.code }),
-    drop: (e, listId, row, index) => latest.current.dropOn(e, listId, { groupId: row.groupId, before: row.code }, index),
+    drop: (e, listId, row) => latest.current.dropOn(e, listId, { groupId: row.groupId, before: row.code }),
     end: () => latest.current.end(),
   }), []);
 
@@ -279,9 +279,7 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
   };
 
   const dropOnHead = (e: React.DragEvent, list: Watchlist, groupId: string) => {
-    const target = headTarget(e, list, groupId);
-    const length = list.groups.find((g) => g.id === target.groupId)?.symbols.length ?? 0;
-    dropOn(e, list.id, target, target.before === null ? Math.max(0, length - 1) : 0);
+    dropOn(e, list.id, headTarget(e, list, groupId));
   };
 
   const headDrop = (list: Watchlist, groupId: string): HeadDrop => {
@@ -345,7 +343,7 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
     },
   });
 
-  const tailDropProps = (tailCell: number, list: Watchlist, groupId: string, sectionLength: number) => ({
+  const tailDropProps = (tailCell: number, list: Watchlist, groupId: string) => ({
     onDragOver: (e: React.DragEvent) => {
       if (isExternalSymbolDrag(e)) {
         hoverExternal(e, { mode: "external", listId: list.id, cell: tailCell, target: { groupId, before: null }, fromStore: externalFromStore(), tailCell });
@@ -381,8 +379,7 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
         return;
       }
       if (dragged === null) return;
-      const sameSectionIndex = dragged.listId === list.id && dragged.row.groupId === groupId && sectionLength > 0 ? sectionLength - 1 : null;
-      dropOn(e, list.id, { groupId, before: null }, sameSectionIndex);
+      dropOn(e, list.id, { groupId, before: null });
     },
   });
 

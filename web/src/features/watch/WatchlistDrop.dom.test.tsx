@@ -291,3 +291,62 @@ test("끌기 중 위아래 24px 가장자리에서 requestAnimationFrame으로 �
     cancelSpy.mockRestore();
   }
 });
+
+function makeInternalTransfer() {
+  const values = new Map<string, string>();
+  return {
+    get types() {
+      return [...values.keys()];
+    },
+    dropEffect: "none",
+    effectAllowed: "all",
+    getData: (type: string) => values.get(type) ?? "",
+    setData: (type: string, value: string) => {
+      values.set(type, value);
+    },
+    setDragImage: vi.fn(),
+  };
+}
+
+test("같은 그룹 안에서 종목을 아래·위·바닥으로 끌면 삽입선 위치에 맞게 순서가 바뀐다", () => {
+  const initial = ["005930", "086520", "005935", "000660", "035420", "035720"];
+  seedWatchlist({
+    id: "L",
+    name: "기본",
+    symbols: initial,
+    groups: [{ id: "g1", name: "반도체", symbols: initial }],
+  });
+  renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
+
+  const rowOf = (code: string) => document.querySelector<HTMLLIElement>(`[data-watch-group="g1"] li[data-code="${code}"]`)!;
+  const symbolsOf = () => useWatchlistStore.getState().lists[0]!.groups[0]!.symbols;
+
+  const downTransfer = makeInternalTransfer();
+  const downTarget = rowOf("000660");
+  fireEvent.dragStart(rowOf("005930"), { dataTransfer: downTransfer });
+  fireEvent.dragOver(downTarget, { dataTransfer: downTransfer });
+  expect(downTarget.className).toContain("shadow-[inset_0_2px_0_var(--accent)]");
+  fireEvent.drop(downTarget, { dataTransfer: downTransfer });
+  expect(symbolsOf()).toEqual(["086520", "005935", "005930", "000660", "035420", "035720"]);
+
+  const revisionBeforeNoop = useWatchlistStore.getState().revision;
+  const noopTransfer = makeInternalTransfer();
+  fireEvent.dragStart(rowOf("086520"), { dataTransfer: noopTransfer });
+  fireEvent.dragOver(rowOf("005935"), { dataTransfer: noopTransfer });
+  fireEvent.drop(rowOf("005935"), { dataTransfer: noopTransfer });
+  expect(symbolsOf()).toEqual(["086520", "005935", "005930", "000660", "035420", "035720"]);
+  expect(useWatchlistStore.getState().revision).toBe(revisionBeforeNoop);
+
+  const upTransfer = makeInternalTransfer();
+  fireEvent.dragStart(rowOf("000660"), { dataTransfer: upTransfer });
+  fireEvent.dragOver(rowOf("086520"), { dataTransfer: upTransfer });
+  fireEvent.drop(rowOf("086520"), { dataTransfer: upTransfer });
+  expect(symbolsOf()).toEqual(["000660", "086520", "005935", "005930", "035420", "035720"]);
+
+  const tailTransfer = makeInternalTransfer();
+  const tail = document.querySelector<HTMLElement>("[data-watch-cell-tail]")!;
+  fireEvent.dragStart(rowOf("000660"), { dataTransfer: tailTransfer });
+  fireEvent.dragOver(tail, { dataTransfer: tailTransfer });
+  fireEvent.drop(tail, { dataTransfer: tailTransfer });
+  expect(symbolsOf()).toEqual(["086520", "005935", "005930", "035420", "035720", "000660"]);
+});

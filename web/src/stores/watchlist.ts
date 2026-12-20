@@ -17,6 +17,7 @@ import {
   type MemoContent,
   moveGroupBefore,
   moveSymbol,
+  moveSymbolBefore,
   moveSymbolBy,
   normalizeWatchlists,
   type PutOutcome,
@@ -57,6 +58,7 @@ interface WatchlistState {
   removeFromListWithUndo(list: string, code: SymbolCode): WatchlistRemoval | null;
   removeRowWithUndo(list: string, row: WatchRowRef): WatchlistRemoval | null;
   move(list: string, row: WatchRowRef, to: number): void;
+  moveBefore(list: string, row: WatchRowRef, before: SymbolCode | null): void;
   moveBy(list: string, row: WatchRowRef, step: -1 | 1): void;
   moveToNewMemo(list: string, row: WatchRowRef, id: string): WatchlistRemoval | null;
   editMemo(list: string, id: string, content: MemoContent): void;
@@ -190,6 +192,7 @@ export const useWatchlistStore = create<WatchlistState>()((set, get) => {
     removeFromListWithUndo: (list, code) => editWithUndo(list, (l) => removeSymbol(l, code)),
     removeRowWithUndo: (list, row) => editWithUndo(list, (l) => removeRow(l, row)),
     move: (list, row, to) => editList(list, (l) => moveSymbol(l, row, to)),
+    moveBefore: (list, row, before) => editList(list, (l) => moveSymbolBefore(l, row, before)),
     moveBy: (list, row, step) => editList(list, (l) => moveSymbolBy(l, row, step)),
     moveToNewMemo: (list, row, id) => editWithUndo(list, (l) => {
       if (!rowExists(l, row)) return l;

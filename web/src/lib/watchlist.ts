@@ -329,6 +329,15 @@ export function moveSymbol(list: Watchlist, row: WatchRowRef, to: number): Watch
   return symbols === group.symbols ? list : withGroups(list, (gs) => gs.map((g) => g === group ? { ...g, symbols: [...symbols] } : g));
 }
 
+export function moveSymbolBefore(list: Watchlist, row: WatchRowRef, before: SymbolCode | null): Watchlist {
+  if (before === row.code) return list;
+  const group = list.groups.find((g) => g.id === row.groupId);
+  if (!group || !group.symbols.includes(row.code)) return list;
+  if (before !== null && !group.symbols.includes(before)) return list;
+  const next = insertBefore(group.symbols.filter((c) => c !== row.code), row.code, before);
+  return sameCodes(group.symbols, next) ? list : withGroups(list, (gs) => gs.map((g) => (g === group ? { ...g, symbols: next } : g)));
+}
+
 export function moveSymbolBy(list: Watchlist, row: WatchRowRef, step: -1 | 1): Watchlist {
   const group = list.groups.find((g) => g.id === row.groupId);
   if (!group) return list;
