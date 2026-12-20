@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, expect, test, pollSaved } from "./harness";
-import { chartPoint, drawings, mirror, open, pickTool } from "./drawing-probe";
+import { chartPoint, drawings, expectSamePlaces, mirror, open, pickTool, settledMirror } from "./drawing-probe";
 
 async function drag(page: Page, from: [number, number], to: [number, number]) {
   const a = await chartPoint(page, ...from); const b = await chartPoint(page, ...to);
@@ -52,16 +52,11 @@ test("주석 도구: 글자·말풍선·가격 라벨·화살표를 놓고 새�
 
   expect(saved.map((d) => d.text)).toEqual(expect.arrayContaining(["한글 메모", "실적 발표"]));
 
-  const byId = (ms: Awaited<ReturnType<typeof mirror>>) => Object.fromEntries(ms.map((m) => [m.id, m.points]));
-  const before = byId(await mirror(page));
-  expect(Object.values(before).flat().every((p) => p !== null)).toBe(true);
+  const before = await settledMirror(page);
+  expect(before.flatMap((m) => m.points).every((p) => p !== null)).toBe(true);
   await page.reload();
   await expect.poll(async () => (await mirror(page)).length).toBe(4);
-  const after = byId(await mirror(page));
-  for (const [id, points] of Object.entries(before)) {
-    expect(after[id]).toHaveLength(points.length);
-    points.forEach((p, i) => { expect(after[id]![i]!.x).toBeCloseTo(p!.x, 0); expect(after[id]![i]!.y).toBeCloseTo(p!.y, 0); });
-  }
+  await expectSamePlaces(page, before);
   expect((await drawings(scenario)).map((d) => d.points)).toEqual(saved.map((d) => d.points));
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("note-tools.png") });
   expect(errors).toEqual([]);

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, chartOf, expect, test, pollSaved } from "./harness";
-import { chartPoint, drawings, mirror, open, pickTool, expandDock } from "./drawing-probe";
+import { chartPoint, drawings, expectSamePlaces, mirror, open, pickTool, settledMirror, expandDock } from "./drawing-probe";
 
 const KST = 9 * 3600;
 const DAY = 86400;
@@ -68,21 +68,13 @@ test("도형 도구: 사각형·타원·꺾은선·붓을 그리고 새로고침
   const offBarStart = stroke.points.filter((p) => (p.t + KST) % DAY !== 0).length;
   expect(offBarStart / stroke.points.length).toBeGreaterThan(0.5);
 
-  const before = await mirror(page);
+  const before = await settledMirror(page);
   expect(before.map((d) => d.tool).sort()).toEqual(["brush", "ellipse", "path", "rect", "rect"]);
   const saved = await drawings(scenario);
   await page.reload();
   await expect.poll(async () => (await mirror(page)).length).toBe(5);
   expect(await drawings(scenario)).toEqual(saved);
-  const after = await mirror(page);
-  for (const d of before) {
-    const again = after.find((x) => x.id === d.id)!;
-    expect(again.points).toHaveLength(d.points.length);
-    d.points.forEach((p, i) => {
-      expect(again.points[i]!.x).toBeCloseTo(p!.x, 0);
-      expect(again.points[i]!.y).toBeCloseTo(p!.y, 0);
-    });
-  }
+  await expectSamePlaces(page, before);
   expect(errors).toEqual([]);
 });
 
@@ -140,14 +132,10 @@ test("삼각형: 도형 그룹 메뉴에서 골라 세 점을 찍으면 점 셋�
   expect(saved.points).toHaveLength(3);
   await expect.poll(async () => (await mirror(page))[0]?.handles.length).toBe(3);
 
-  const before = (await mirror(page))[0]!;
+  const before = await settledMirror(page);
   await page.reload();
   await expect.poll(async () => (await mirror(page)).length).toBe(1);
   expect(await drawings(scenario)).toEqual([saved]);
-  const after = (await mirror(page))[0]!;
-  before.points.forEach((p, i) => {
-    expect(after.points[i]!.x).toBeCloseTo(p!.x, 0);
-    expect(after.points[i]!.y).toBeCloseTo(p!.y, 0);
-  });
+  await expectSamePlaces(page, before);
   expect(errors).toEqual([]);
 });
