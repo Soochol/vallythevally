@@ -2310,5 +2310,120 @@ test("replay future mode keeps known indicator values at t <= dimAfterT identica
   const volSeries = createdSeries[1]!;
   const volAt3 = volSeries.data.find((d) => d.time === toChartTime(at(3))) as Datum & { color?: string };
   expect(volAt3?.color).toBe(TOKENS.candleUpVolDim);
+  expect(optionOf(volSeries, "lastValueVisible")).toBe(false);
+
+  layer.setReplayFuture(null);
+  expect(optionOf(volSeries, "lastValueVisible")).toBe(true);
+  layer.dispose();
+});
+
+test("replay future mode keeps strictly ascending timestamps and aligned cloud dim boundary for shifted Ichimoku lines", () => {
+  const ports = new Map<number, { listener: PortListener; sent: ToWorker[] }>();
+  let nextChart = 0;
+  const createdSeries: FakeSeries[] = [];
+  const add = (_definition: unknown, options: object, pane = 0) => {
+    const s = new FakeSeries();
+    s.pane = pane;
+    s.applyOptions(options);
+    createdSeries.push(s);
+    return s;
+  };
+  const chart = {
+    addSeries: add,
+    addCustomSeries: add,
+    removeSeries: () => {},
+    panes: () => [],
+  };
+  const layer = new IndicatorLayer(
+    {
+      chart: chart as unknown as IChartApi,
+      tokens: () => TOKENS,
+      isIndex: () => false,
+      period: () => "1m",
+      requestFrame: () => {},
+      axisFormatted: () => {},
+      axisCoordinates: () => [],
+      axisFailed: () => {},
+      guard: (draw) => draw(),
+    },
+    (listener) => {
+      const id = ++nextChart;
+      const sent: ToWorker[] = [];
+      ports.set(id, { listener, sent });
+      return { chart: id, post: (m) => sent.push(m), close: () => {} };
+    },
+  );
+  layer.setConfigs([ICHIMOKU], []);
+
+  const knownBars = range(0, 19).map((m) => bar(m));
+  const fullBars = range(0, 29).map((m) => bar(m));
+  layer.reset({ bars: knownBars, current: null, nextBefore: null });
+
+  const primary = ports.get(1)!;
+  primary.listener.message(created(1));
+
+  layer.setReplayFuture({
+    fullBars,
+    dimAfterT: at(19),
+    formingFull: null,
+    hasFormingCurrent: false,
+  });
+
+  const secondary = ports.get(2)!;
+  expect(secondary).toBeDefined();
+  secondary.listener.message({
+    type: "created",
+    chart: 2,
+    results: [{
+      id: ICHIMOKU.id,
+      gen: 1,
+      ok: true,
+      lines: LINES.map((id) => ({ id, shift: SHIFTS[id] })),
+      draws: inLineOrder({
+        conversion: set(range(0, 29), 2),
+        base: set(range(0, 29), 2),
+        spanA: set(range(5, 34), 2),
+        spanB: set(range(5, 34), 2),
+        lagging: set(range(0, 24), 2),
+      }),
+    }],
+  });
+
+  const assertStrictlyAscending = (rows: readonly Datum[]) => {
+    for (let i = 1; i < rows.length; i++) {
+      expect(rows[i]!.time).toBeGreaterThan(rows[i - 1]!.time);
+    }
+  };
+
+  for (let i = 0; i < LINES.length; i++) {
+    assertStrictlyAscending(createdSeries[i]!.data);
+  }
+
+  const spanA = createdSeries[LINES.indexOf("spanA")]!;
+  const spanB = createdSeries[LINES.indexOf("spanB")]!;
+  const lagging = createdSeries[LINES.indexOf("lagging")]!;
+  const cloud = createdSeries[LINES.length]!;
+
+  assertStrictlyAscending(cloud.data);
+
+  const spanAReal = spanA.data.filter((d) => d.value !== undefined) as (Datum & { dim?: true })[];
+  expect(spanAReal.map((d) => d.time)).toEqual(range(5, 34).map((m) => toChartTime(at(m))));
+  expect(spanAReal.find((d) => d.time === toChartTime(at(24)))?.dim).toBeUndefined();
+  expect(spanAReal.find((d) => d.time === toChartTime(at(24)))?.value).toBe(1);
+  expect(spanAReal.find((d) => d.time === toChartTime(at(25)))?.dim).toBe(true);
+  expect(spanAReal.find((d) => d.time === toChartTime(at(25)))?.value).toBe(2);
+
+  const spanBReal = spanB.data.filter((d) => d.value !== undefined) as (Datum & { dim?: true })[];
+  expect(spanBReal.map((d) => d.time)).toEqual(range(5, 34).map((m) => toChartTime(at(m))));
+
+  const laggingReal = lagging.data.filter((d) => d.value !== undefined) as (Datum & { dim?: true })[];
+  expect(laggingReal.map((d) => d.time)).toEqual(range(0, 24).map((m) => toChartTime(at(m))));
+  expect(laggingReal.find((d) => d.time === toChartTime(at(14)))?.dim).toBeUndefined();
+  expect(laggingReal.find((d) => d.time === toChartTime(at(15)))?.dim).toBe(true);
+
+  expect(optionOf(cloud, "dimAfterTime")).toBe(toChartTime(at(24)));
+
+  layer.setReplayFuture(null);
+  expect(optionOf(cloud, "dimAfterTime")).toBeUndefined();
   layer.dispose();
 });

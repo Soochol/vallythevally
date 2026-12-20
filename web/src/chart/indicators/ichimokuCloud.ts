@@ -15,7 +15,7 @@ import {
 import type { Bar } from "../../api/generated/Bar";
 import { isLightHex } from "../../lib/colorContrast";
 import type { IchimokuStyle, LineWidth } from "../settings";
-import { resolvePartColor, type ThemeTokens } from "../theme";
+import { isDimmedAt, resolvePartColor, type ThemeTokens } from "../theme";
 import { toChartTime } from "../../lib/time";
 import { KINDS, type IndicatorColor } from "./kinds";
 import type { Point } from "./protocol";
@@ -170,9 +170,7 @@ export class IchimokuCloudView implements ICustomSeriesPaneView<Time, IchimokuCl
             const ya1 = toY(a1);
             const yb1 = toY(b1);
             if (ya0 === null || yb0 === null || ya1 === null || yb1 === null) continue;
-            const isDim =
-              options.dimAfterTime !== undefined
-              && (options.dimAfterTime === null || (p1.originalData.time as number) > options.dimAfterTime);
+            const isDim = isDimmedAt(p1.originalData.time as number, options.dimAfterTime);
             const bull = isDim && options.dimBullColor ? options.dimBullColor : options.bullColor;
             const bear = isDim && options.dimBearColor ? options.dimBearColor : options.bearColor;
             const d0 = a0 - b0;

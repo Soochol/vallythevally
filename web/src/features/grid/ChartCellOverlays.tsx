@@ -41,6 +41,9 @@ export interface ChartCellOverlaysProps {
   readonly onRetryOlder: () => void;
   readonly onSwitchToDaily: () => void;
   readonly onRunCellAction: (action: CellAction) => void;
+  readonly replayGoCursor?: boolean;
+  readonly onReplayGoCursor?: () => void;
+  readonly replayGoCursorRightPx?: number;
   readonly classNames?: ChartOverlayClassNames;
 }
 
@@ -60,10 +63,25 @@ export function ChartCellOverlays({
   onRetryOlder,
   onSwitchToDaily,
   onRunCellAction,
+  replayGoCursor,
+  onReplayGoCursor,
+  replayGoCursorRightPx,
   classNames = DESKTOP_CHART_OVERLAY_CLASSES,
 }: ChartCellOverlaysProps) {
   return (
     <>
+      {replayGoCursor && onReplayGoCursor && (
+        <button
+          type="button"
+          data-testid="tick-replay-go-cursor"
+          data-chart-control=""
+          style={replayGoCursorRightPx !== undefined ? { right: replayGoCursorRightPx } : undefined}
+          onClick={onReplayGoCursor}
+          className={`absolute top-2 z-[var(--z-chart-hud)] h-[var(--ctl-s)] rounded-s border border-line bg-overlay px-2 text-s text-text hover:bg-raised${replayGoCursorRightPx === undefined ? " right-16" : ""}`}
+        >
+          재생 시각으로
+        </button>
+      )}
       {venueAnchor && venue !== null && venue !== appVenue && createPortal(<VenueFallbackBadge />, venueAnchor)}
       {sourceAnchor && source !== null && createPortal(<SavedBadge source={source} />, sourceAnchor)}
       {showLoading && (

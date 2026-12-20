@@ -1,3 +1,4 @@
+import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { partColor, type ColorPartId, type IndicatorColor, type IndicatorSpec, type IndicatorToken } from "./indicators/kinds";
 import { isHexColor, isPaletteColorToken, normalizeHex, PALETTE_TOKENS, type PaletteColorToken } from "../lib/colors";
 import { adaptHexForBackground, INDICATOR_MIN_CONTRAST } from "../lib/colorContrast";
@@ -149,6 +150,14 @@ function parseRgbChannels(value: string): readonly [number, number, number] | nu
   const match = RGB_FUNC.exec(value.trim());
   if (!match) return null;
   return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+export const SERIES_DIM_MIX = 0.3;
+export const INDICATOR_DIM_MIX = 0.35;
+
+export function isDimmedAt(t: UnixSeconds, dimAfterT: UnixSeconds | null | undefined): boolean {
+  if (dimAfterT === undefined) return false;
+  return dimAfterT === null || t > dimAfterT;
 }
 
 export function mixOpaqueHex(fg: string, bg: string, ratio: number): string {

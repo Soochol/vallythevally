@@ -241,13 +241,25 @@ describe("projectTickReplayBars", () => {
     expect(archiveMismatch.futureBars.every((b) => b.t < NEXT_DAY_START)).toBe(true);
   });
 
-  test("evaluates archive price basis across non-archive, matched, null prevClose, and mismatched cases", () => {
+  test("evaluates archive price basis across non-archive, matched, null prevClose, mismatched, and combined NXT after-hours drift cases", () => {
     const prior: Bar[] = [{ t: PREV_DAY_START + 929 * 60, o: 69_900, h: 70_100, l: 69_800, c: 70_000, v: 300 }];
     expect(evaluateArchiveBasis(false, 35_000, prior, DAY_START)).toEqual({ kind: "not_archive" });
     expect(evaluateArchiveBasis(true, 70_000, prior, DAY_START)).toEqual({ kind: "matched" });
     expect(evaluateArchiveBasis(true, null, prior, DAY_START)).toEqual({ kind: "matched" });
     expect(evaluateArchiveBasis(true, 35_000, [], DAY_START)).toEqual({ kind: "matched" });
     expect(evaluateArchiveBasis(true, 35_000, prior, DAY_START)).toEqual({
+      kind: "mismatched",
+      archivePrevClose: 35_000,
+      chartPrevClose: 70_000,
+    });
+
+    const priorWithAfterHours: Bar[] = [
+      { t: PREV_DAY_START + 929 * 60, o: 69_900, h: 70_100, l: 69_800, c: 70_000, v: 300 },
+      { t: PREV_DAY_START + 19 * 3600 + 55 * 60, o: 70_200, h: 70_500, l: 70_100, c: 70_400, v: 150 },
+    ];
+    expect(evaluateArchiveBasis(true, 70_000, priorWithAfterHours, DAY_START)).toEqual({ kind: "matched" });
+    expect(evaluateArchiveBasis(true, 70_400, priorWithAfterHours, DAY_START)).toEqual({ kind: "matched" });
+    expect(evaluateArchiveBasis(true, 35_000, priorWithAfterHours, DAY_START)).toEqual({
       kind: "mismatched",
       archivePrevClose: 35_000,
       chartPrevClose: 70_000,

@@ -243,17 +243,6 @@ export function PhoneStockChart({
       className="phone-stock-chart-cell"
     >
       <div ref={chartEl} className="phone-stock-chart-canvas" />
-      {replayGoCursor && (
-        <button
-          type="button"
-          data-testid="tick-replay-go-cursor"
-          data-chart-control=""
-          onClick={() => ctl.current?.jumpToReplayCursor()}
-          className="absolute right-16 top-2 z-[var(--z-chart-hud)] h-[var(--ctl-s)] rounded-s border border-line bg-overlay px-2 text-s text-text hover:bg-raised"
-        >
-          재생 시각으로
-        </button>
-      )}
       <ChartCellOverlays
         venueAnchor={venueAnchor}
         venue={venue}
@@ -270,6 +259,8 @@ export function PhoneStockChart({
         onRetryOlder={() => ctl.current?.retryOlder()}
         onSwitchToDaily={onSwitchToDaily}
         onRunCellAction={runtime.runCellAction}
+        replayGoCursor={replayGoCursor}
+        onReplayGoCursor={() => ctl.current?.jumpToReplayCursor()}
         classNames={PHONE_CHART_OVERLAY_CLASSES}
       />
     </section>

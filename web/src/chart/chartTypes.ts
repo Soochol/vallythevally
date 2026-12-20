@@ -30,7 +30,7 @@ import type { QuoteKey, QuoteRange } from "./quotes/feed";
 import type { ChartSettings, Panel, PriceReorderPlace } from "./settings";
 import type { ThemeTokens } from "./theme";
 
-export function barIndexAtOrAfter(bars: readonly Bar[], t: UnixSeconds): number {
+export function barIndexAtOrAfter(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
   let lo = 0;
   let hi = bars.length;
   while (lo < hi) {
@@ -41,12 +41,12 @@ export function barIndexAtOrAfter(bars: readonly Bar[], t: UnixSeconds): number 
   return lo < bars.length ? lo : -1;
 }
 
-export function barIndexAt(bars: readonly Bar[], t: UnixSeconds): number {
+export function barIndexAt(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
   const index = barIndexAtOrAfter(bars, t);
   return index >= 0 && bars[index]!.t === t ? index : -1;
 }
 
-export function barIndexAfter(bars: readonly Bar[], t: UnixSeconds): number {
+export function barIndexAfter(bars: readonly { readonly t: UnixSeconds }[], t: UnixSeconds): number {
   let lo = 0;
   let hi = bars.length;
   while (lo < hi) {

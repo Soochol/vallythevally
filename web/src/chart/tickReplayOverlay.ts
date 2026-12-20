@@ -133,6 +133,7 @@ export class TickReplayOverlay implements ISeriesPrimitive<Time> {
     const chart = this.chart;
     const state = this.state;
     if (!chart || !state || !state.active || state.formingGhost === null) return null;
+    if (state.style !== "candle" && state.style !== "bar") return null;
     const idx = chart.timeScale().timeToIndex(toChartTime(state.formingGhost.t), false);
     if (idx === null || idx < startTimePoint || idx > endTimePoint) return null;
     return {
@@ -256,7 +257,7 @@ export class VolumeFormingGhost implements ISeriesPrimitive<Time> {
   autoscaleInfo(startTimePoint: Logical, endTimePoint: Logical): AutoscaleInfo | null {
     const chart = this.chart;
     const ghost = this.ghost;
-    if (!chart || !ghost) return null;
+    if (!chart || !ghost || ghost.v <= 0) return null;
     const idx = chart.timeScale().timeToIndex(toChartTime(ghost.t), false);
     if (idx === null || idx < startTimePoint || idx > endTimePoint) return null;
     return {

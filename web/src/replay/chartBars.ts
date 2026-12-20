@@ -3,7 +3,7 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { History } from "../chart/barFeed";
 import { PERIOD_ORDER } from "../chart/crosshairSync";
 import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
-import { isRegularHours, toChartTime } from "../lib/time";
+import { isRegularHours, kstDay, toChartTime } from "../lib/time";
 import type { MinutePeriod } from "../lib/symbol";
 import { DEFAULT_REPLAY_FUTURE_BARS, type ReplayFutureBarsMode } from "../persist/uiState";
 import type { ReplayEngineFrame } from "./replayEngine";
@@ -58,11 +58,22 @@ interface MutableBucket {
 
 const DAY_SECONDS = 86_400;
 
+export function isCompatiblePeriod(
+  source: MinutePeriod | null | undefined,
+  target: MinutePeriod,
+): boolean {
+  if (source === null || source === undefined) return true;
+  const sourceMins = PERIOD_ORDER[source];
+  const targetMins = PERIOD_ORDER[target];
+  return targetMins >= sourceMins && targetMins % sourceMins === 0;
+}
+
 export function evaluateArchiveBasis(
   isArchive: boolean,
   archivePrevClose: number | null | undefined,
   chartBars: readonly Bar[],
   dayStartUnix: UnixSeconds,
+  tradingHours?: TradingHoursByDate,
 ): ArchiveBasisState {
   if (!isArchive) return { kind: "not_archive" };
   let lastPrior: Bar | null = null;
@@ -70,10 +81,28 @@ export function evaluateArchiveBasis(
     if (bar.t >= dayStartUnix) continue;
     if (lastPrior === null || bar.t > lastPrior.t) lastPrior = bar;
   }
-  if (typeof archivePrevClose === "number" && lastPrior !== null && archivePrevClose !== lastPrior.c) {
-    return { kind: "mismatched", archivePrevClose, chartPrevClose: lastPrior.c };
+  if (typeof archivePrevClose !== "number" || lastPrior === null) {
+    return { kind: "matched" };
   }
-  return { kind: "matched" };
+  const priorDay = kstDay(lastPrior.t);
+  let lastPriorRegular: Bar | null = null;
+  for (const bar of chartBars) {
+    if (bar.t >= dayStartUnix) continue;
+    if (kstDay(bar.t) !== priorDay) continue;
+    if (!isRegularHours(bar.t, tradingHoursForTime(bar.t, tradingHours))) continue;
+    if (lastPriorRegular === null || bar.t > lastPriorRegular.t) lastPriorRegular = bar;
+  }
+  if (
+    archivePrevClose === lastPrior.c
+    || (lastPriorRegular !== null && archivePrevClose === lastPriorRegular.c)
+  ) {
+    return { kind: "matched" };
+  }
+  return {
+    kind: "mismatched",
+    archivePrevClose,
+    chartPrevClose: (lastPriorRegular ?? lastPrior).c,
+  };
 }
 
 function minuteOnlyCurrentPart(
@@ -190,9 +219,9 @@ function aggregateChartBarsRange(
   regularHoursOnly: boolean,
   tradingHours?: TradingHoursByDate,
 ): Bar[] {
+  if (!isCompatiblePeriod(priorPeriod, period)) return [];
   const sourceMins = priorPeriod !== null && priorPeriod !== undefined ? PERIOD_ORDER[priorPeriod] : PERIOD_ORDER[period];
   const targetMins = PERIOD_ORDER[period];
-  if (targetMins < sourceMins || targetMins % sourceMins !== 0) return [];
 
   const targetSec = targetMins * 60;
   const out: Bar[] = [];
@@ -246,7 +275,7 @@ export function projectTickReplayBars(input: ProjectTickReplayBarsInput): Projec
   const dayStart = session.dayStartUnix;
   const nextDayStart = dayStart + DAY_SECONDS;
 
-  const archiveBasis = evaluateArchiveBasis(isArchive, session.previousClose, priorBars, dayStart);
+  const archiveBasis = evaluateArchiveBasis(isArchive, session.previousClose, priorBars, dayStart, tradingHours);
   const allowOtherDays = archiveBasis.kind !== "mismatched";
 
   const bars: Bar[] = allowOtherDays

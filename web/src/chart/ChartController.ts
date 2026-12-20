@@ -593,7 +593,7 @@ export class ChartController {
       const r = this.viewport.rangeChanged();
       if (r === "own") return;
       if (r && this.userMove !== null && r.from < this.userMove.from) this.viewport.markSoughtPast();
-      this.tickReplay.onUserRangeChange();
+      this.tickReplay.onUserRangeChange(this.userMove !== null);
       this.timeTravel.ensureOlderCover();
       this.timeTravel.updateHistoryEnd();
       if (this.timeTravel.isPastView()) this.timeTravel.renderBadge();

@@ -11,7 +11,7 @@ import type { Bar } from "../api/generated/Bar";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { axisPriceFormat, type AxisGeometry } from "./axisFormat";
 import type { ChartStyle } from "./settings";
-import { mixOpaqueHex, type ThemeTokens } from "./theme";
+import { isDimmedAt, mixOpaqueHex, SERIES_DIM_MIX, type ThemeTokens } from "./theme";
 import { type LastPriceHost, LastPriceTag } from "./lastPriceTag";
 import { toChartTime } from "../lib/time";
 
@@ -60,14 +60,9 @@ export function applyMainColors(main: MainSeries, t: ThemeTokens): void {
   main.api.applyOptions(colors(main.style, t));
 }
 
-function isDimmed(t: UnixSeconds, dimAfterT: UnixSeconds | null | undefined): boolean {
-  if (dimAfterT === undefined) return false;
-  return dimAfterT === null || t > dimAfterT;
-}
-
 function candleDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined) {
   const time = toChartTime(b.t);
-  if (tokens !== undefined && isDimmed(b.t, dimAfterT)) {
+  if (tokens !== undefined && isDimmedAt(b.t, dimAfterT)) {
     const color = b.c >= b.o ? tokens.candleUpDim : tokens.candleDownDim;
     return { time, open: b.o, high: b.h, low: b.l, close: b.c, color, borderColor: color, wickColor: color };
   }
@@ -76,7 +71,7 @@ function candleDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSec
 
 function barDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined) {
   const time = toChartTime(b.t);
-  if (tokens !== undefined && isDimmed(b.t, dimAfterT)) {
+  if (tokens !== undefined && isDimmedAt(b.t, dimAfterT)) {
     const color = b.c >= b.o ? tokens.candleUpDim : tokens.candleDownDim;
     return { time, open: b.o, high: b.h, low: b.l, close: b.c, color };
   }
@@ -85,16 +80,16 @@ function barDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSecond
 
 function lineDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined) {
   const time = toChartTime(b.t);
-  if (tokens !== undefined && isDimmed(b.t, dimAfterT)) {
-    return { time, value: b.c, color: mixOpaqueHex(tokens.seriesLine, tokens.chartBg, 0.3) };
+  if (tokens !== undefined && isDimmedAt(b.t, dimAfterT)) {
+    return { time, value: b.c, color: mixOpaqueHex(tokens.seriesLine, tokens.chartBg, SERIES_DIM_MIX) };
   }
   return { time, value: b.c };
 }
 
 function areaDatum(b: Bar, tokens: ThemeTokens | undefined, dimAfterT: UnixSeconds | null | undefined) {
   const time = toChartTime(b.t);
-  if (tokens !== undefined && isDimmed(b.t, dimAfterT)) {
-    return { time, value: b.c, lineColor: mixOpaqueHex(tokens.seriesLine, tokens.chartBg, 0.3) };
+  if (tokens !== undefined && isDimmedAt(b.t, dimAfterT)) {
+    return { time, value: b.c, lineColor: mixOpaqueHex(tokens.seriesLine, tokens.chartBg, SERIES_DIM_MIX) };
   }
   return { time, value: b.c };
 }

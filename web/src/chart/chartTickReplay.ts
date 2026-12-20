@@ -9,6 +9,7 @@ import { isMinutePeriod, type MinutePeriod } from "../lib/symbol";
 import { DEFAULT_REPLAY_FUTURE_BARS, type ReplayFutureBarsMode } from "../persist/uiState";
 import {
   type ArchiveBasisState,
+  isCompatiblePeriod,
   planTickReplayTransition,
   type ProjectedTickReplayBars,
   projectTickReplayBars,
@@ -19,14 +20,13 @@ import { lastBarBefore } from "./barJump";
 import { barIndexAt, type CellStatus, type CellView, type ChartTickReplayConfig, type ReadyStatus } from "./chartTypes";
 import type { CompareLayer } from "./compare";
 import type { BarInterval } from "./crosshairSync";
-import { PERIOD_ORDER } from "./crosshairSync";
 import type { ArchiveDaySeparatorTag, DaySeparators } from "./daySeparators";
 import type { FineBars } from "./fineBars";
 import type { IndicatorLayer } from "./indicators/layer";
 import type { ChartViewport } from "./chartViewport";
 import type { JumpableFeed } from "./jumpFeed";
 import type { LegendScheduler } from "./legendScheduler";
-import type { ThemeTokens } from "./theme";
+import { isDimmedAt, type ThemeTokens } from "./theme";
 import type { TickReplayOverlay } from "./tickReplayOverlay";
 
 interface ActiveChartTickReplay extends ChartTickReplayConfig {
@@ -79,11 +79,6 @@ export interface ChartTickReplayHost {
   readonly renderBadge: () => void;
 }
 
-function isDimmed(t: UnixSeconds, dimAfterT: UnixSeconds | null | undefined): boolean {
-  if (dimAfterT === undefined) return false;
-  return dimAfterT === null || t > dimAfterT;
-}
-
 function sameBarValues(a: Bar, b: Bar): boolean {
   return a.t === b.t && a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v;
 }
@@ -114,7 +109,7 @@ function canPatchDisplayWithDrawBars(
       if (prev.t !== next.t) return false;
       if (patchedTimes.has(next.t)) continue;
       if (!sameBarValues(prev, next)) return false;
-      if (isDimmed(prev.t, prevDimAfterT) !== isDimmed(next.t, nextDimAfterT)) return false;
+      if (isDimmedAt(prev.t, prevDimAfterT) !== isDimmedAt(next.t, nextDimAfterT)) return false;
     }
     return true;
   }
@@ -148,7 +143,9 @@ export class ChartTickReplay {
   private lastArchiveBasis: ArchiveBasisState = { kind: "not_archive" };
   private followState: "following" | "detached" = "following";
   private goCursorVisible = false;
-  private pendingProgrammaticRange: { readonly from: number; readonly to: number } | null = null;
+  private programmaticRangeCount = 0;
+  private programmaticRangeToken = 0;
+  private readonly pendingProgrammaticRafs = new Set<number>();
 
   constructor(private readonly host: ChartTickReplayHost) {}
 
@@ -165,8 +162,8 @@ export class ChartTickReplay {
   }
 
   isFutureBar(t: UnixSeconds): boolean {
-    if (this.current === null || this.lastDimAfterT === undefined) return false;
-    return this.lastDimAfterT === null || t > this.lastDimAfterT;
+    if (this.current === null) return false;
+    return isDimmedAt(t, this.lastDimAfterT);
   }
 
   defaultLegendIndex(bars: readonly Bar[]): number {
@@ -212,21 +209,12 @@ export class ChartTickReplay {
     });
   }
 
-  onUserRangeChange(): void {
+  onUserRangeChange(isUserGesture: boolean): void {
     if (this.current === null) return;
-    const pending = this.pendingProgrammaticRange;
-    if (pending !== null) {
-      const range = this.host.chart().timeScale().getVisibleLogicalRange();
-      this.pendingProgrammaticRange = null;
-      if (
-        range !== null
-        && Math.abs(range.from - pending.from) < 0.5
-        && Math.abs(range.to - pending.to) < 0.5
-      ) {
-        this.updateGoCursorVisible();
-        this.host.daySeparators().syncArchiveTag();
-        return;
-      }
+    if (!isUserGesture && this.programmaticRangeCount > 0) {
+      this.updateGoCursorVisible();
+      this.host.daySeparators().syncArchiveTag();
+      return;
     }
     this.followState = "detached";
     this.updateGoCursorVisible();
@@ -242,9 +230,10 @@ export class ChartTickReplay {
       const span = range !== null && range.to > range.from ? range.to - range.from : 130;
       const nextTo = cursorIdx + span * 0.25;
       const nextFrom = nextTo - span;
-      this.pendingProgrammaticRange = { from: nextFrom, to: nextTo };
-      this.host.viewport().silently(() => {
-        this.host.viewport().showRange({ from: nextFrom, to: nextTo });
+      this.runProgrammaticRange(() => {
+        this.host.viewport().silently(() => {
+          this.host.viewport().showRange({ from: nextFrom, to: nextTo });
+        });
       });
       this.host.daySeparators().syncArchiveTag();
     }
@@ -368,7 +357,7 @@ export class ChartTickReplay {
     this.lastKnownBar = null;
     this.lastArchiveBasis = { kind: "not_archive" };
     this.followState = "following";
-    this.pendingProgrammaticRange = null;
+    this.clearProgrammaticRangeGuard();
     this.setGoCursorVisible(false);
     this.host.overlay().setState(null);
     this.host.indicators().setReplayCursor(null);
@@ -382,9 +371,7 @@ export class ChartTickReplay {
     const view = this.host.view();
     if (!tr || !view || !isMinutePeriod(view.period)) return false;
     if (this.lastArchiveBasis.kind === "mismatched") return false;
-    const sourceMins = tr.chartPeriod !== null ? PERIOD_ORDER[tr.chartPeriod] : PERIOD_ORDER[view.period];
-    const targetMins = PERIOD_ORDER[view.period];
-    return targetMins >= sourceMins && targetMins % sourceMins === 0;
+    return isCompatiblePeriod(tr.chartPeriod, view.period);
   }
 
   nextBefore(): UnixSeconds | null {
@@ -400,9 +387,7 @@ export class ChartTickReplay {
     const tr = this.current;
     const view = this.host.view();
     if (!tr || !view || !isMinutePeriod(view.period)) return;
-    const sourceMins = tr.chartPeriod !== null ? PERIOD_ORDER[tr.chartPeriod] : PERIOD_ORDER[view.period];
-    const targetMins = PERIOD_ORDER[view.period];
-    const compatible = tr.chartPeriod !== null && targetMins >= sourceMins && targetMins % sourceMins === 0;
+    const compatible = tr.chartPeriod !== null && isCompatiblePeriod(tr.chartPeriod, view.period);
     if (!compatible) {
       this.current = { ...tr, chartBars: [], chartPeriod: view.period };
       const key = this.host.seriesKey(view);
@@ -410,7 +395,16 @@ export class ChartTickReplay {
       this.host.feed().open(key, date !== null ? { date } : undefined);
       this.host.fineBars().open(key);
     }
-    this.applyFrame(tr.engine.getFrame(), true, false);
+    this.applyFrame(tr.engine.getFrame(), false, false);
+    if (this.lastCursorBarT !== null) {
+      this.jumpToReplayCursor();
+    } else if (this.host.bars().length > 0) {
+      this.runProgrammaticRange(() => {
+        this.host.viewport().silently(() => {
+          this.host.viewport().showLatest();
+        });
+      });
+    }
   }
 
   reload(period: Period): boolean {
@@ -461,6 +455,7 @@ export class ChartTickReplay {
   onRealtime(raw: History): boolean {
     if (this.current === null) return false;
     this.current = { ...this.current, chartBars: displayBars(raw) };
+    if (this.lastArchiveBasis.kind === "mismatched") return true;
     if (this.current.futureBars === "dim") {
       this.applyFrame(this.current.engine.getFrame(), false, true);
     }
@@ -474,7 +469,11 @@ export class ChartTickReplay {
     this.applyFrame(this.current.engine.getFrame(), false);
     const bars = this.host.bars();
     const end = jumpInterval ? lastBarBefore(bars, jumpInterval) : null;
-    if (end) this.host.viewport().showEndingAt(bars[end.index]!.t);
+    if (end) {
+      this.runProgrammaticRange(() => {
+        this.host.viewport().showEndingAt(bars[end.index]!.t);
+      });
+    }
     this.host.compare().coverFrom(this.host.legendScheduler().leftT());
     this.host.updateHistoryEnd();
     return true;
@@ -530,6 +529,41 @@ export class ChartTickReplay {
     this.setGoCursorVisible(this.followState === "detached" || cursorOffscreen);
   }
 
+  private clearProgrammaticRangeGuard(): void {
+    this.programmaticRangeToken += 1;
+    this.programmaticRangeCount = 0;
+    if (typeof cancelAnimationFrame === "function") {
+      for (const id of this.pendingProgrammaticRafs) cancelAnimationFrame(id);
+    }
+    this.pendingProgrammaticRafs.clear();
+  }
+
+  private runProgrammaticRange(fn: () => void): void {
+    this.programmaticRangeCount += 1;
+    const token = this.programmaticRangeToken;
+    try {
+      fn();
+    } finally {
+      if (typeof requestAnimationFrame === "function") {
+        let outerId = 0;
+        let innerId = 0;
+        outerId = requestAnimationFrame(() => {
+          this.pendingProgrammaticRafs.delete(outerId);
+          if (this.programmaticRangeToken !== token) return;
+          innerId = requestAnimationFrame(() => {
+            this.pendingProgrammaticRafs.delete(innerId);
+            if (this.programmaticRangeToken !== token) return;
+            this.programmaticRangeCount = Math.max(0, this.programmaticRangeCount - 1);
+          });
+          this.pendingProgrammaticRafs.add(innerId);
+        });
+        this.pendingProgrammaticRafs.add(outerId);
+      } else {
+        this.programmaticRangeCount = Math.max(0, this.programmaticRangeCount - 1);
+      }
+    }
+  }
+
   private syncFollowAndGoCursor(playing: boolean): void {
     if (playing && this.followState === "following") {
       const cursorIdx = this.cursorBarIndex();
@@ -537,11 +571,12 @@ export class ChartTickReplay {
       if (cursorIdx >= 0 && range !== null) {
         const span = range.to - range.from;
         if (span > 0 && cursorIdx > range.to - span * 0.15) {
-          const nextTo = cursorIdx + span * 0.15;
+          const nextTo = cursorIdx + span * 0.2;
           const nextFrom = nextTo - span;
-          this.pendingProgrammaticRange = { from: nextFrom, to: nextTo };
-          this.host.viewport().silently(() => {
-            this.host.viewport().showRange({ from: nextFrom, to: nextTo });
+          this.runProgrammaticRange(() => {
+            this.host.viewport().silently(() => {
+              this.host.viewport().showRange({ from: nextFrom, to: nextTo });
+            });
           });
         }
       }
@@ -661,10 +696,12 @@ export class ChartTickReplay {
       this.host.legendScheduler().requestTailLegendSources(Math.max(0, projected.knownCount - 1));
     } else if (plan.kind === "noop" || (plan.kind === "reset" && plan.preserveRange) || (preserveRange && prevDisplay.length > 0)) {
       if (plan.kind !== "noop") this.knownBars = plan.bars;
-      this.host.viewport().keep(() => {
-        this.host.setBars(nextDisplay);
-        if (plan.kind !== "noop") indicators.reset(plan.history);
-        this.syncIndicatorFuture(projected, tr.futureBars);
+      this.runProgrammaticRange(() => {
+        this.host.viewport().keep(() => {
+          this.host.setBars(nextDisplay);
+          if (plan.kind !== "noop") indicators.reset(plan.history);
+          this.syncIndicatorFuture(projected, tr.futureBars);
+        });
       });
       const hoverTime = this.host.financialHoverTime();
       if (hoverTime !== null) this.host.setHoverIndex(barIndexAt(this.host.bars(), hoverTime));
@@ -673,11 +710,13 @@ export class ChartTickReplay {
       this.knownBars = plan.bars;
       this.host.setHoverIndex(null);
       this.host.setFinancialHoverTime(null);
-      this.host.viewport().silently(() => {
-        this.host.setBars(nextDisplay);
-        indicators.reset(plan.history);
-        this.syncIndicatorFuture(projected, tr.futureBars);
-        if ((refit || prevDisplay.length === 0) && nextDisplay.length > 0) this.host.viewport().showLatest();
+      this.runProgrammaticRange(() => {
+        this.host.viewport().silently(() => {
+          this.host.setBars(nextDisplay);
+          indicators.reset(plan.history);
+          this.syncIndicatorFuture(projected, tr.futureBars);
+          if ((refit || prevDisplay.length === 0) && nextDisplay.length > 0) this.host.viewport().showLatest();
+        });
       });
       this.host.legendScheduler().renderLegend();
     }
