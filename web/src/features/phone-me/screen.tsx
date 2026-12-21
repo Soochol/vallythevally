@@ -4,6 +4,7 @@ import { chooseThemeMode, THEME_MODE_OPTIONS } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
+import { useWizardStore } from "../../stores/setupWizardOpen";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
 import { brokerMenuAvailable } from "../../vault-client/config";
 import { AccountAvatar } from "../account-menu/AccountAvatar";
@@ -156,6 +157,27 @@ export default function PhoneMeScreen({
             <p className="phone-me-group-note">
               개인 엔진에 연결한 기기에서 보유 종목과 미체결을 볼 수 있습니다.
             </p>
+            {accountMenuView?.key.action && (
+              <button
+                type="button"
+                className="phone-me-row"
+                data-testid="phone-me-key-action"
+                onClick={() => {
+                  if (accountMenuView.key.action === "start_wizard") {
+                    useWizardStore.getState().show();
+                  } else {
+                    openSystemSettings("kiwoom");
+                  }
+                }}
+              >
+                <span className="phone-me-row-label">
+                  {accountMenuView.key.action === "start_wizard" ? "키 등록 시작" : "고치기"}
+                </span>
+                <span className="phone-me-row-end">
+                  <ChevronRightIcon size={16} />
+                </span>
+              </button>
+            )}
           </section>
 
           <section aria-label="화면" className="phone-me-group">

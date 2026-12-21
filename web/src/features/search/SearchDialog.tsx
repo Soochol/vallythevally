@@ -62,7 +62,7 @@ const commandRowsOf = (commands: readonly SearchCommand[], query: string, comman
 const directionOf = (rate: number): ChangeDirection => rate > 0 ? "up" : rate < 0 ? "down" : "flat";
 
 const ROW_GRID = "grid min-h-[36px] cursor-pointer items-center gap-2 rounded-m px-3 text-b";
-const PHONE_ROW_GRID = "grid min-h-12 cursor-pointer items-center gap-2 rounded-m px-3 text-m";
+const PHONE_ROW_GRID = "grid min-h-12 cursor-pointer items-center gap-2 rounded-m px-3 text-m phone-land:min-h-[var(--touch-min)]";
 const SYMBOL_COLUMNS = "grid-cols-[16px_var(--mark-result)_minmax(0,1fr)_56px_96px_72px]";
 const PHONE_SYMBOL_COLUMNS = "grid-cols-[var(--mark-result)_minmax(0,1fr)_auto_var(--touch-min)]";
 const COMMAND_COLUMNS = "grid-cols-[16px_minmax(0,1fr)_auto]";
@@ -273,7 +273,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
     ]
     : [];
   const phoneShortcutsNode = showPhoneShortcuts ? (
-    <li role="presentation" className="pb-2">
+    <li role="presentation" data-search-secondary="" className="pb-2">
       <div className="px-3 pb-1 pt-3 text-xs font-medium text-text-3">바로 가기</div>
       <div role="group" aria-label="바로 가기" className="flex flex-wrap gap-2 px-3">
         {phoneShortcuts.map((item) => (
