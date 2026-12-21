@@ -240,7 +240,7 @@ test("push 모드 사이드 시트 실제 폭을 --status-comm에 반영하고 o
     render(
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <StatusBar rail />
+          <StatusBar />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -322,7 +322,7 @@ test("sheetContainerRef 크기 변경과 sheetVisible=false 상태를 --status-c
     const view = render(
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <StatusBar rail sheetVisible sheetContainerRef={containerRef} />
+          <StatusBar sheetVisible sheetContainerRef={containerRef} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
@@ -340,7 +340,7 @@ test("sheetContainerRef 크기 변경과 sheetVisible=false 상태를 --status-c
     view.rerender(
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <StatusBar rail sheetVisible={false} sheetContainerRef={containerRef} />
+          <StatusBar sheetVisible={false} sheetContainerRef={containerRef} />
         </MemoryRouter>
       </QueryClientProvider>,
     );
