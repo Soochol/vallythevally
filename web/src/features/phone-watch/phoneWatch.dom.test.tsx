@@ -6,25 +6,41 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
+import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
+import { watchMicroBook } from "../../stores/watchMicro";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
+import {
+  PhoneHeaderSlotsProvider,
+  type PhoneScreenProps,
+  PhoneShellHeader,
+  usePhoneShellStore,
+} from "../phone-shell";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, PHONE_VIRTUAL_MAX_ROWS } from "../phone-ui";
 import { watchLeaseCoordinator } from "../watch/watchLease";
 import { PhoneWatchRowMenu } from "./PhoneWatchRowMenu";
 import PhoneWatchScreen from "./screen";
-import { phoneSparklineBook } from "./sparklineBook";
 
-function makeClient(symbols: readonly string[]): QueryClient {
+function makeClient(
+  symbols: readonly string[],
+  kindOverrides: Readonly<Record<string, SymbolInfo["kind"]>> = {},
+): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   for (const code of symbols) {
     const info: SymbolInfo = {
       code,
-      name: code === "005930" ? "삼성전자" : code === "000660" ? "SK하이닉스" : `종목${code}`,
+      name:
+        code === "005930"
+          ? "삼성전자"
+          : code === "000660"
+            ? "SK하이닉스"
+            : code === "069500"
+              ? "KODEX 200"
+              : `종목${code}`,
       market: "kospi",
-      kind: "common",
+      kind: kindOverrides[code] ?? "common",
       nxtEnabled: false,
     };
     client.setQueryData(["symbol", code], info);
@@ -32,9 +48,32 @@ function makeClient(symbols: readonly string[]): QueryClient {
   return client;
 }
 
+function WatchHarness({
+  client,
+  screenProps,
+}: {
+  readonly client: QueryClient;
+  readonly screenProps: PhoneScreenProps;
+}) {
+  return (
+    <QueryClientProvider client={client}>
+      <PhoneHeaderSlotsProvider>
+        <PhoneShellHeader
+          menuOpen={false}
+          title="관심종목"
+          onOpenMenu={screenProps.onOpenMenu}
+          onOpenSearch={screenProps.onOpenSearch}
+        />
+        <PhoneWatchScreen {...screenProps} />
+      </PhoneHeaderSlotsProvider>
+    </QueryClientProvider>
+  );
+}
+
 function renderWatch(
   symbols: readonly string[],
   overrides: Partial<PhoneScreenProps> = {},
+  kindOverrides: Readonly<Record<string, SymbolInfo["kind"]>> = {},
 ) {
   useWatchlistStore.setState({
     lists: [
@@ -48,7 +87,7 @@ function renderWatch(
     revision: 1,
     loadedRevision: 1,
   });
-  const client = makeClient(symbols);
+  const client = makeClient(symbols, kindOverrides);
   const props: PhoneScreenProps = {
     active: true,
     liveActive: true,
@@ -65,11 +104,7 @@ function renderWatch(
     onOpenSearch: vi.fn(),
     ...overrides,
   };
-  const utils = render(
-    <QueryClientProvider client={client}>
-      <PhoneWatchScreen {...props} />
-    </QueryClientProvider>,
-  );
+  const utils = render(<WatchHarness client={client} screenProps={props} />);
   return { ...utils, props, client };
 }
 
@@ -78,54 +113,204 @@ beforeEach(() => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (url.includes("/api/watch/micro")) {
-      return new Response(JSON.stringify({ state: "disabled", rows: [] }), { status: 200, headers: { "content-type": "application/json" } });
+      return new Response(JSON.stringify({ state: "disabled", rows: [] }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
     }
-    return new Response(JSON.stringify([]), { status: 200, headers: { "content-type": "application/json" } });
+    return new Response(JSON.stringify([]), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
   });
   watchLeaseCoordinator.reset();
-  phoneSparklineBook.clear();
+  quoteBook.clear();
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
   useSelectionStore.setState({ dialog: null });
-  usePhoneShellStore.setState({ density: "normal", symbol: "005930", watchListId: null });
+  usePhoneShellStore.setState({
+    density: "normal",
+    symbol: "005930",
+    watchListId: null,
+    watchTab: "list",
+  });
 });
 
 resetDomAfterEach();
 
 afterEach(() => {
   watchLeaseCoordinator.reset();
+  quoteBook.clear();
   vi.restoreAllMocks();
 });
 
 describe("PhoneWatchScreen DOM", () => {
-  it("목록·표·지도 세 보기를 전환하고 행 탭 시 onOpenStock을 문맥과 함께 호출한다", () => {
+  it("공용 PhoneStockRow와 누운 봉을 그리고 하단 4탭(목록·표·지도·편집)을 전환한다", () => {
     const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const quoteMap = new Map([
+      [
+        "005930",
+        {
+          quote: {
+            symbol: "005930",
+            price: 72_000,
+            change: 1_500,
+            changeRate: 2.13,
+            open: 70_800,
+            high: 72_500,
+            low: 70_400,
+            volume: 1_200_000,
+            tradedMillionWon: 85_000,
+            t: 1_794_186_000,
+            venue: "combined" as const,
+            source: "realtime" as const,
+          },
+          limited: false,
+          stale: false,
+        },
+      ],
+      [
+        "069500",
+        {
+          quote: {
+            symbol: "069500",
+            price: 36_400,
+            change: -200,
+            changeRate: -0.55,
+            volume: 420_000,
+            tradedMillionWon: 15_000,
+            t: 1_794_186_000,
+            venue: "combined" as const,
+            source: "realtime" as const,
+          },
+          limited: false,
+          stale: false,
+        },
+      ],
+    ]);
+    const emptyQuote = { quote: undefined, limited: false, stale: false };
+    vi.spyOn(quoteBook, "get").mockImplementation((code) => quoteMap.get(code) ?? emptyQuote);
+    const readyMicro = { whaleNetMillionWon: 400, programNetMillionWon: 350 };
+    const emptyMicro = { whaleNetMillionWon: undefined, programNetMillionWon: undefined };
+    vi.spyOn(watchMicroBook, "get").mockImplementation((code) =>
+      code === "005930" ? readyMicro : emptyMicro,
+    );
+
     const onOpenStock = vi.fn();
-    const { container } = renderWatch(["005930", "000660"], { onOpenStock });
+    const { container } = renderWatch(["005930", "069500"], { onOpenStock }, { "069500": "etf" });
 
     expect(container.querySelector("section[aria-label='관심종목']")).toBeTruthy();
-    expect(container.querySelectorAll("svg.phone-spark")).toHaveLength(2);
-    expect(container.querySelectorAll(".phone-consensus")).toHaveLength(2);
+    expect(container.querySelectorAll("svg.phone-spark")).toHaveLength(0);
+    expect(container.querySelectorAll(".phone-consensus")).toHaveLength(0);
+    expect(container.querySelectorAll(".phone-stock-row")).toHaveLength(2);
+    expect(container.querySelectorAll("[data-horizontal-candle]")).toHaveLength(1);
 
     const firstRow = container.querySelector("li[data-code='005930']")!;
     expect(firstRow.textContent).toContain("삼성전자");
+    expect(firstRow.textContent).toContain("3축 매수");
     expect(firstRow.textContent).not.toContain("005930");
+    expect(firstRow.textContent).not.toContain("코스피");
+    expect(firstRow.querySelector("[data-horizontal-candle]")).not.toBeNull();
+
+    const etfRow = container.querySelector("li[data-code='069500']")!;
+    expect(etfRow.querySelector("[data-horizontal-candle]")).toBeNull();
+    expect(etfRow.querySelector(".symbol-mark")).not.toBeNull();
+    expect(etfRow.querySelector(".symbol-mark img")).toBeNull();
+
     fireEvent.click(firstRow.querySelector("[data-main]")!);
     expect(onOpenStock).toHaveBeenCalledWith(
       "005930",
       expect.objectContaining({
         context: expect.objectContaining({
-          listSymbols: ["005930", "000660"],
+          listSymbols: ["005930", "069500"],
           previewName: "삼성전자",
         }),
       }),
     );
 
-    fireEvent.click(screen.getByRole("radio", { name: "표" }));
-    expect(screen.getByRole("table", { name: "관심종목 시세 표" })).toBeTruthy();
+    const bottomBar = screen.getByTestId("phone-bottom-bar");
+    expect(within(bottomBar).getAllByRole("tab").map((el) => el.textContent)).toEqual([
+      "목록",
+      "표",
+      "지도",
+      "편집",
+    ]);
 
-    fireEvent.click(screen.getByRole("radio", { name: "지도" }));
+    fireEvent.click(within(bottomBar).getByRole("tab", { name: "표" }));
+    expect(screen.getByRole("table", { name: "관심종목 시세 표" })).toBeTruthy();
+    expect(usePhoneShellStore.getState().watchTab).toBe("table");
+
+    fireEvent.click(within(bottomBar).getByRole("tab", { name: "지도" }));
     expect(screen.getByRole("img", { name: "관심종목 지도" })).toBeTruthy();
+    expect(usePhoneShellStore.getState().watchTab).toBe("map");
+
+    fireEvent.click(within(bottomBar).getByRole("tab", { name: "편집" }));
+    expect(usePhoneShellStore.getState().watchTab).toBe("edit");
+    expect(container.querySelector("section[data-watch-view='edit']")).not.toBeNull();
+    expect(container.querySelectorAll("[data-watch-edit-remove]")).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "보기 설정" })).toBeNull();
+    expect(screen.getByRole("button", { name: "관심종목에 넣기" })).toBeTruthy();
     getContext.mockRestore();
+  });
+
+  it("편집 탭에서 화면을 벗어나면 목록으로 돌아가고 표·지도 탭은 유지한다", () => {
+    const { rerender, props, client } = renderWatch(["005930", "000660"]);
+    const bottomBar = screen.getByTestId("phone-bottom-bar");
+
+    fireEvent.click(within(bottomBar).getByRole("tab", { name: "편집" }));
+    expect(usePhoneShellStore.getState().watchTab).toBe("edit");
+
+    act(() => {
+      rerender(<WatchHarness client={client} screenProps={{ ...props, active: false, liveActive: false }} />);
+    });
+    expect(usePhoneShellStore.getState().watchTab).toBe("list");
+
+    act(() => {
+      rerender(<WatchHarness client={client} screenProps={{ ...props, active: true, liveActive: true }} />);
+    });
+    fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "표" }));
+    expect(usePhoneShellStore.getState().watchTab).toBe("table");
+
+    act(() => {
+      rerender(<WatchHarness client={client} screenProps={{ ...props, active: false, liveActive: false }} />);
+    });
+    expect(usePhoneShellStore.getState().watchTab).toBe("table");
+  });
+
+  it("머리글 보기 설정 시트에서 줄 높이와 표 열을 바꾸면 즉시 반영된다", () => {
+    const { container } = renderWatch(["005930", "000660"]);
+    const header = screen.getByTestId("phone-site-header");
+
+    expect(within(header).getByRole("button", { name: /^정렬:/ })).toBeTruthy();
+    expect(within(header).getByRole("button", { name: "관심종목에 넣기" })).toBeTruthy();
+
+    fireEvent.click(within(header).getByRole("button", { name: "보기 설정" }));
+    const sheet = screen.getByRole("dialog", { name: "보기 설정" });
+
+    fireEvent.click(within(sheet).getByRole("radio", { name: "촘촘" }));
+    expect(usePhoneShellStore.getState().density).toBe("compact");
+    expect((container.querySelector("li[data-code='005930']") as HTMLElement).style.height).toBe("44px");
+
+    const tradedSwitch = within(sheet).getByRole("switch", { name: "거래대금" });
+    expect(tradedSwitch.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(tradedSwitch);
+    expect(useUiStore.getState().prefs.watchColumns).toContain("tradedValue");
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "보기 설정" })).toBeNull();
+
+    fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "표" }));
+    const table = screen.getByRole("table", { name: "관심종목 시세 표" });
+    expect(within(table).getByRole("columnheader", { name: "종목" })).toBeTruthy();
+    expect(within(table).getByRole("columnheader", { name: "거래대금" })).toBeTruthy();
+    expect(within(table).queryByRole("columnheader", { name: "거래량" })).toBeNull();
+  });
+
+  it("편집 모드의 왼쪽 빼기 단추로 종목을 목록에서 뺀다", () => {
+    const { container } = renderWatch(["005930", "000660"]);
+    fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "편집" }));
+    fireEvent.click(screen.getByRole("button", { name: "삼성전자 빼기" }));
+    expect(container.querySelector("li[data-code='005930']")).toBeNull();
+    expect(container.querySelector("li[data-code='000660']")).not.toBeNull();
   });
 
   it("200종목에서 DOM 행 30 이하와 임대 종목 24 이하를 지키고 liveActive=false에서 임대를 0으로 끊는다", () => {
@@ -141,11 +326,7 @@ describe("PhoneWatchScreen DOM", () => {
     expect(leasedActive.length).toBeLessThanOrEqual(PHONE_MAX_QUOTE_SUBSCRIPTIONS);
 
     act(() => {
-      rerender(
-        <QueryClientProvider client={client}>
-          <PhoneWatchScreen {...props} active={false} liveActive={false} />
-        </QueryClientProvider>,
-      );
+      rerender(<WatchHarness client={client} screenProps={{ ...props, active: false, liveActive: false }} />);
     });
 
     expect(container.querySelector("section[aria-label='관심종목']")).toBeNull();
@@ -185,7 +366,7 @@ describe("PhoneWatchScreen DOM", () => {
   it("순서 끌기 도중 언마운트되면 window 포인터 리스너를 정리해 스토어 순서를 변조하지 않는다", () => {
     const { container, unmount } = renderWatch(["005930", "000660"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "편집" }));
+    fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "편집" }));
     const handle = container.querySelector("li[data-code='005930'] [data-watch-drag-handle]")!;
     fireEvent.pointerDown(handle, { pointerId: 7, button: 0, clientY: 10 });
 
@@ -224,7 +405,8 @@ describe("PhoneWatchScreen DOM", () => {
     expect(container.querySelector("li[data-code='005930']")).not.toBeNull();
     expect(container.querySelector("li[data-code='000660']")).toBeNull();
 
-    const trigger = container.querySelector<HTMLButtonElement>("[data-phone-watch-list-picker]")!;
+    const header = screen.getByTestId("phone-site-header");
+    const trigger = header.querySelector<HTMLButtonElement>("[data-phone-watch-list-picker]")!;
     expect(trigger.textContent).toContain("기본");
     fireEvent.click(trigger);
 

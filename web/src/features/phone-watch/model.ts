@@ -225,6 +225,24 @@ export function deriveWatchConsensus(
   ];
 }
 
+export function formatWatchConsensusSignal(
+  consensus: readonly ConsensusAxisPoint[],
+): string | null {
+  let upCount = 0;
+  let downCount = 0;
+  for (const axis of consensus) {
+    if (axis.direction === "up") upCount += 1;
+    else if (axis.direction === "down") downCount += 1;
+  }
+  if (upCount >= 3 && upCount > downCount) {
+    return upCount === 5 ? "5축 모두 매수" : `${upCount}축 매수`;
+  }
+  if (downCount >= 3 && downCount > upCount) {
+    return downCount === 5 ? "5축 모두 매도" : `${downCount}축 매도`;
+  }
+  return null;
+}
+
 export function formatSignedRateWithMark(changeRate: number): string {
   const dir = direction(changeRate);
   const signed = formatPercent(changeRate);

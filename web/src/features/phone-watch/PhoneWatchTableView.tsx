@@ -13,6 +13,7 @@ import {
 import { isIndexCode } from "../../lib/symbol";
 import { isMicroWatchColumn, WATCH_COLUMN_LABEL, type WatchColumn } from "../../lib/watchlist";
 import { quoteBook } from "../../stores/realtime";
+import { useUiStore } from "../../stores/ui";
 import { useWatchMicro } from "../../stores/watchMicro";
 import { useWatchQuote } from "../../stores/watchQuote";
 import { DIRECTION_TEXT, PriceText, RateBadge, SymbolName } from "../list/listRow";
@@ -116,6 +117,7 @@ export function PhoneWatchTableView({
   onSortChange,
   onOpenStock,
 }: PhoneWatchTableViewProps) {
+  const watchColumns = useUiStore((s) => s.prefs.watchColumns);
   const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null);
 
   const handleTableScrollRef = useCallback(
@@ -155,7 +157,7 @@ export function PhoneWatchTableView({
         defaultSort: "asc",
         render: (code) => <TableSymbolCell code={code} />,
       },
-      ...TABLE_COLUMNS_ORDER.map(
+      ...TABLE_COLUMNS_ORDER.filter((col) => watchColumns.includes(col)).map(
         (col): PhoneTableColumn<SymbolCode, TableSortKey> => ({
           key: col,
           label: WATCH_COLUMN_LABEL[col],
@@ -167,7 +169,7 @@ export function PhoneWatchTableView({
         }),
       ),
     ],
-    [],
+    [watchColumns],
   );
 
   const tableSort: PhoneTableSort<TableSortKey> | null =

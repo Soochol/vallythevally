@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Quote } from "../../api/generated/Quote";
 import type { WatchSection } from "../../lib/watchlist";
-import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, PHONE_VIRTUAL_MAX_ROWS } from "../phone-ui";
+import {
+  type ConsensusAxisPoint,
+  PHONE_MAX_QUOTE_SUBSCRIPTIONS,
+  PHONE_VIRTUAL_MAX_ROWS,
+  type PhoneDirection,
+} from "../phone-ui";
 import {
   buildWatchMapTiles,
   deriveWatchConsensus,
+  formatWatchConsensusSignal,
   planPhoneWatchList,
   planPhoneWatchTable,
   sortSectionSymbols,
@@ -123,6 +129,39 @@ describe("deriveWatchConsensus", () => {
     const zeroVol = makeQuote("005930", { change: 500, changeRate: 1.0, volume: 0 });
     const axes = deriveWatchConsensus(zeroVol, { whaleNetMillionWon: undefined, programNetMillionWon: undefined });
     expect(axes.every((axis) => axis.direction === "flat" && axis.strength === 0)).toBe(true);
+  });
+});
+
+describe("formatWatchConsensusSignal", () => {
+  const makeAxes = (dirs: readonly PhoneDirection[]): readonly ConsensusAxisPoint[] =>
+    dirs.map((dir, index) => ({
+      key: (["whale", "program", "broker", "etf", "pressure"] as const)[index % 5]!,
+      label: `축${index}`,
+      direction: dir,
+      strength: dir === "flat" ? 0 : 0.6,
+    }));
+
+  it("returns null when fewer than 3 axes agree", () => {
+    expect(formatWatchConsensusSignal(makeAxes(["flat", "flat", "flat", "flat", "flat"]))).toBeNull();
+    expect(formatWatchConsensusSignal(makeAxes(["up", "flat", "flat", "flat", "flat"]))).toBeNull();
+    expect(formatWatchConsensusSignal(makeAxes(["up", "up", "down", "flat", "flat"]))).toBeNull();
+    expect(formatWatchConsensusSignal(makeAxes(["down", "down", "flat", "flat", "flat"]))).toBeNull();
+  });
+
+  it("formats 3 or 4 aligned axes as N축 매수/매도", () => {
+    expect(formatWatchConsensusSignal(makeAxes(["up", "up", "up", "flat", "flat"]))).toBe("3축 매수");
+    expect(formatWatchConsensusSignal(makeAxes(["down", "down", "down", "up", "flat"]))).toBe("3축 매도");
+    expect(formatWatchConsensusSignal(makeAxes(["up", "up", "up", "up", "down"]))).toBe("4축 매수");
+    expect(formatWatchConsensusSignal(makeAxes(["down", "down", "down", "down", "flat"]))).toBe("4축 매도");
+  });
+
+  it("formats 5 aligned axes as 5축 모두 매수/매도", () => {
+    expect(formatWatchConsensusSignal(makeAxes(["up", "up", "up", "up", "up"]))).toBe("5축 모두 매수");
+    expect(formatWatchConsensusSignal(makeAxes(["down", "down", "down", "down", "down"]))).toBe("5축 모두 매도");
+  });
+
+  it("returns null on a tie", () => {
+    expect(formatWatchConsensusSignal(makeAxes(["up", "up", "up", "down", "down", "down"]))).toBeNull();
   });
 });
 
