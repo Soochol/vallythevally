@@ -529,6 +529,48 @@ test.describe("떠 있는 창 머리", () => {
     expect(box.width).toBeCloseTo(legacyRect.w * area.width, 0);
     expect(box.height).toBeCloseTo(legacyRect.h * area.height, 0);
   });
+
+  test("비활성 떠 있는 차트 탭을 끌다 취소하거나 제자리에 놓아도 활성 차트와 앞뒤 순서가 안 바뀌고 마지막 탭을 닫으면 남은 탭으로 초점이 옮겨간다", async ({ page, scenario }) => {
+    seed(
+      scenario,
+      [chart("cell-0", "a", "005930"), chart("cell-1", null, "000660"), ...SIDE],
+      group("g1", ["cell-0"]),
+      [
+        { id: "f1", tabs: ["watchlist", "cell-1"], active: "watchlist", rect: { x: 0.08, y: 0.14, w: 0.34, h: 0.45 } },
+        { id: "f2", tabs: ["screener"], active: "screener", rect: { x: 0.56, y: 0.14, w: 0.34, h: 0.45 } },
+      ],
+    );
+    await open(page);
+    await expect(tabButton(page, "cell-0")).toHaveAttribute("data-active-cell", "");
+    await expect(tabButton(page, "cell-1")).not.toHaveAttribute("data-active-cell", "");
+    await expect(floatFrameById(page, "f1")).toHaveCSS("z-index", "1");
+    await expect(floatFrameById(page, "f2")).toHaveCSS("z-index", "2");
+
+    const inactive = await boxOf(tabButton(page, "cell-1"));
+    await page.mouse.move(inactive.x + inactive.width / 2, inactive.y + inactive.height / 2);
+    await page.mouse.down();
+    await dragTo(page, { x: inactive.x + inactive.width / 2 + 24, y: inactive.y + inactive.height / 2 });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect(tabButton(page, "cell-0")).toHaveAttribute("data-active-cell", "");
+    await expect(tabButton(page, "cell-1")).not.toHaveAttribute("data-active-cell", "");
+    await expect(floatFrameById(page, "f1")).toHaveCSS("z-index", "1");
+    await expect(floatFrameById(page, "f2")).toHaveCSS("z-index", "2");
+
+    await page.mouse.move(inactive.x + inactive.width / 2, inactive.y + inactive.height / 2);
+    await page.mouse.down();
+    await dragTo(page, { x: inactive.x + inactive.width / 2 + 10, y: inactive.y + inactive.height / 2 });
+    await page.mouse.up();
+    await expect(tabButton(page, "cell-0")).toHaveAttribute("data-active-cell", "");
+    await expect(tabButton(page, "cell-1")).not.toHaveAttribute("data-active-cell", "");
+    await expect(floatFrameById(page, "f1")).toHaveCSS("z-index", "1");
+    await expect(floatFrameById(page, "f2")).toHaveCSS("z-index", "2");
+
+    await tabSlot(page, "screener").hover();
+    await tabSlot(page, "screener").locator(".dock-tab-close").click();
+    await expect(floatFrameById(page, "f2")).toHaveCount(0);
+    await expect(page.locator('[role="tab"][aria-selected="true"]:focus')).toHaveCount(1);
+  });
 });
 
 test.describe("탭 줄", () => {

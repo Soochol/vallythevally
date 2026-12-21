@@ -9,18 +9,9 @@ import { useLadderDensity } from "../../stores/ui";
 import { DockIcon } from "../../ui/icons";
 import { floatPanelId, type DockInteraction } from "./dockInteraction";
 import { DockTabStrip, TabListMenu, useStripOverflow } from "./DockTabStrip";
-import { focusWithoutActivation } from "./focus";
 import { WindowFrame } from "./WindowFrame";
 import { WindowHeadLeadTools, WindowHeadTools } from "./windowHead";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
-
-function focusShownFloatTab(floatId: string) {
-  requestAnimationFrame(() => {
-    const frame = document.querySelector(`[data-dock-float-id="${floatId}"]`);
-    const tab = frame?.querySelector<HTMLElement>('[role=tab][aria-selected=true]');
-    if (tab) focusWithoutActivation(tab);
-  });
-}
 
 function FloatHeader({ float, windows, activeWindow, activeName, interaction }: {
   float: DockFloat;
@@ -32,25 +23,19 @@ function FloatHeader({ float, windows, activeWindow, activeName, interaction }: 
   const strip = useRef<HTMLDivElement>(null);
   const stripOverflow = useStripOverflow(strip, float.tabs.join(" "));
   const tabWindows = float.tabs.map((tab) => windows.find((candidate) => candidate.id === tab) ?? null);
-  const sorting = interaction.sorting?.host.kind === "float" && interaction.sorting.host.id === float.id ? interaction.sorting : null;
   return (
     <>
       <div className="dock-tabs-lead">
         <DockTabStrip
+          host={{ kind: "float", id: float.id }}
           tabs={float.tabs}
           active={float.active}
           windows={tabWindows}
           panelId={floatPanelId(float.id)}
           stripLabel={`${activeName} 창 탭`}
-          headHost="window"
           stripRef={strip}
           stripOverflow={stripOverflow}
-          sorting={sorting}
-          grabbed={interaction.grabbed}
-          onSelect={interaction.selectTab}
-          onKeyTab={interaction.keyTab}
-          onPressTab={interaction.pressTab}
-          onTabClosed={() => focusShownFloatTab(float.id)}
+          interaction={interaction}
         />
         <WindowHeadLeadTools window={activeWindow} host="window" />
       </div>

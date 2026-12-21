@@ -436,8 +436,14 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       }
       const dock = fittedDock(layout);
       const float = floatOfWindow(dock, window);
-      if (float) arrangeDock(layout.windows, frontFloat(selectTab(dock, window), float.id), "quiet");
-      else settle(selectTab(dock, window));
+      if (float) {
+        const selected = selectTab(dock, window);
+        const fronted = frontFloat(selected, float.id);
+        if (fronted !== selected) arrangeDock(layout.windows, fronted, "quiet");
+        else if (selected !== dock) settle(selected);
+      } else {
+        settle(selectTab(dock, window));
+      }
     },
     showWindow: (kind, targetGroup, options) => {
       const { windows, placement } = get().layout;

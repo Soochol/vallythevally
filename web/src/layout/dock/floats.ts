@@ -1,10 +1,10 @@
 import { placeNewWindow } from "../canvas/arrange";
-import { clamp, effectiveMinWindowSize, keepHeadInArea, toPx, toRatio, type Area, type Size } from "../canvas/geometry";
+import { drawRatioRect, effectiveMinWindowSize, keepHeadInArea, toRatio, type Area, type Size } from "../canvas/geometry";
 import type { WindowId, WindowRef } from "../kinds";
-import type { DockFloat, DockPlacement, Rect } from "../placement";
-import { defaultDock, fitDock, type WindowList } from "./fit";
+import { nextFloatId, type DockFloat, type DockPlacement, type Rect } from "../placement";
+import { defaultDock, fitDock, promoteFirstFloat, type WindowList } from "./fit";
 import { layoutDock, type DockSpace } from "./geometry";
-import { findGroup, groupOfWindow, listGroups, newGroupId, putTab, selectTab, singleGroup, withoutTabFrom, withoutWindow, withTabIn } from "./tree";
+import { findGroup, groupOfWindow, listGroups, newGroupId, putTab, reorderTabIn, selectTab, singleGroup, withoutTabFrom, withoutWindow, withTabIn } from "./tree";
 
 export type DockOrigins = ReadonlyMap<WindowId, string>;
 export const LAST_DOCKED_NOTICE = "마지막으로 도킹된 창은 띄울 수 없습니다";
@@ -19,10 +19,7 @@ export const isFloating = (dock: DockPlacement, window: WindowId): boolean =>
   floatOfWindow(dock, window) !== null;
 
 export function newFloatId(floats: readonly DockFloat[]): string {
-  const used = new Set(floats.map((float) => float.id));
-  let n = 1;
-  while (used.has(`f${n}`)) n += 1;
-  return `f${n}`;
+  return nextFloatId(new Set(floats.map((float) => float.id)));
 }
 
 export function floatMinSize(float: DockFloat, windows: readonly WindowRef[], area: Area): Size {
@@ -40,17 +37,18 @@ export function floatMinSize(float: DockFloat, windows: readonly WindowRef[], ar
 
 export const canDetach = (dock: DockPlacement, window: WindowId): boolean => !!groupOfWindow(dock.root, window) && listGroups(dock.root).reduce((count, group) => count + group.tabs.length, 0) > 1;
 
-export function detachWindow(dock: DockPlacement, window: WindowId, rect: Rect): DockPlacement {
-  if (!canDetach(dock, window)) return dock;
+function appendFloat(dock: DockPlacement, window: WindowId, rect: Rect): DockPlacement {
   const rest = withoutWindow(dock, window);
   return rest ? { ...rest, floats: [...rest.floats, { id: newFloatId(rest.floats), tabs: [window], active: window, rect }] } : dock;
 }
 
+export function detachWindow(dock: DockPlacement, window: WindowId, rect: Rect): DockPlacement {
+  return canDetach(dock, window) ? appendFloat(dock, window, rect) : dock;
+}
+
 export function detachFloatTab(dock: DockPlacement, window: WindowId, rect: Rect): DockPlacement {
   const source = floatOfWindow(dock, window);
-  if (!source || source.tabs.length <= 1) return dock;
-  const rest = withoutWindow(dock, window);
-  return rest ? { ...rest, floats: [...rest.floats, { id: newFloatId(rest.floats), tabs: [window], active: window, rect }] } : dock;
+  return source && source.tabs.length > 1 ? appendFloat(dock, window, rect) : dock;
 }
 
 export function putTabInFloat(dock: DockPlacement, window: WindowId, floatId: string, at?: number): DockPlacement {
@@ -58,12 +56,8 @@ export function putTabInFloat(dock: DockPlacement, window: WindowId, floatId: st
   if (!target) return dock;
   if (groupOfWindow(dock.root, window) && !canDetach(dock, window)) return dock;
   if (target.tabs.includes(window)) {
-    const restTabs = target.tabs.filter((tab) => tab !== window);
-    const index = Math.max(0, Math.min(at ?? restTabs.length, restTabs.length));
-    const tabs = [...restTabs.slice(0, index), window, ...restTabs.slice(index)];
-    const sameOrder = tabs.every((tab, i) => tab === target.tabs[i]);
-    if (sameOrder && target.active === window) return dock;
-    const updated: DockFloat = { ...target, tabs, active: window };
+    const updated = reorderTabIn(target, window, at);
+    if (updated === target) return dock;
     return frontFloat({ ...dock, floats: dock.floats.map((float) => (float.id === floatId ? updated : float)) }, floatId);
   }
   const rest = withoutWindow(dock, window);
@@ -117,14 +111,7 @@ export function reconcileOrigins(before: DockPlacement | null, next: DockPlaceme
 export function floatRects(dock: DockPlacement, windows: readonly WindowRef[], area: Area): Record<string, Rect> {
   const drawn = new Map<string, Rect>();
   for (const float of dock.floats) {
-    const px = toPx(float.rect, area);
-    const min = floatMinSize(float, windows, area);
-    const w = Math.max(px.w, min.w);
-    const h = Math.max(px.h, min.h);
-    const grown = w === px.w && h === px.h
-      ? px
-      : { x: clamp(px.x, Math.min(px.x, 0), area.w - w), y: clamp(px.y, Math.min(px.y, 0), area.h - h), w, h };
-    drawn.set(float.id, keepHeadInArea(grown, area));
+    drawn.set(float.id, drawRatioRect(float.rect, floatMinSize(float, windows, area), area));
   }
   return Object.fromEntries(drawn);
 }
@@ -149,9 +136,7 @@ export function closeDockWindow(dock: DockPlacement, window: WindowId, windows: 
     const next = withoutTabFrom(float, window);
     return next ? [next] : [];
   });
-  const [promoted, ...restFloats] = remaining;
-  if (!promoted) return defaultDock(windows);
-  const leftover = withoutTabFrom(promoted, promoted.active);
-  const floats = leftover ? [leftover, ...restFloats] : restFloats;
-  return fitDock({ root: singleGroup(newGroupId(dock.root), promoted.active), floats }, windows);
+  const promotion = promoteFirstFloat(remaining);
+  if (!promotion) return defaultDock(windows);
+  return fitDock({ root: singleGroup(newGroupId(dock.root), promotion.promoted), floats: promotion.rest }, windows);
 }

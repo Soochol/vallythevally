@@ -4,7 +4,7 @@ import type { DockNode, DockPlacement } from "../placement";
 import { defaultDock, fitDock, type WindowList } from "./fit";
 import { layoutDock, moveDivider, type DockSpace } from "./geometry";
 import { splitArea, splitGroup } from "./split";
-import { findGroup, groupOfWindow, listGroups, putTab, removeWindow, selectTab } from "./tree";
+import { findGroup, groupOfWindow, listGroups, putTab, removeWindow, reorderTabIn, sameTabOrder, selectTab } from "./tree";
 
 const ref = (id: string, kind: WindowKind): WindowRef => ({ id: windowId(id), kind });
 const group = (id: string, tabs: string[], active = tabs[0] ?? ""): DockNode => ({ kind: "group", id, tabs: tabs.map(windowId), active: windowId(active) });
@@ -69,6 +69,19 @@ test("탭을 더하고, 순서를 바꾸고, 다른 묶음으로 옮긴다", () 
   const emptied = putTab(defaultDock([c1, c2, w]), id("c2"), "g1");
   expect(listGroups(emptied.root).map((node) => node.id)).toEqual(["g1", "g3"]);
   expect(putTab(dock, id("o"), "g9")).toBe(dock);
+});
+
+test("sameTabOrder와 reorderTabIn은 순서를 비교하고 변경이 없을 때 원래 객체를 유지한다", () => {
+  const holder = { id: "g1", tabs: [id("w"), id("s"), id("o")], active: id("s") };
+  expect(sameTabOrder(holder.tabs, id("s"), 1)).toBe(true);
+  expect(sameTabOrder(holder.tabs, id("s"), 0)).toBe(false);
+  expect(sameTabOrder(holder.tabs, id("o"), undefined)).toBe(true);
+  expect(sameTabOrder(holder.tabs, id("o"), 99)).toBe(true);
+
+  expect(reorderTabIn(holder, id("s"), 1)).toBe(holder);
+  expect(reorderTabIn(holder, id("w"), 0)).toEqual({ ...holder, active: id("w") });
+  expect(reorderTabIn(holder, id("o"), 0)).toEqual({ id: "g1", tabs: [id("o"), id("w"), id("s")], active: id("o") });
+  expect(reorderTabIn(holder, id("w"), 99)).toEqual({ id: "g1", tabs: [id("s"), id("o"), id("w")], active: id("w") });
 });
 
 test("떠 있는 창을 묶음에 탭으로 넣으면 떠 있는 항목이 사라진다", () => {

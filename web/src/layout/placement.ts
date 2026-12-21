@@ -46,7 +46,7 @@ function readDockNode(raw: unknown, depth: number, groupIds: Set<string>): DockN
   return first && second ? { kind: "split", dir, ratio, first, second } : null;
 }
 
-function nextFloatId(used: ReadonlySet<string>): string {
+export function nextFloatId(used: ReadonlySet<string>): string {
   let n = 1;
   while (used.has(`f${n}`)) n += 1;
   return `f${n}`;
@@ -57,18 +57,22 @@ function readDock(raw: unknown): DockPlacement | null {
   const root = readDockNode(raw.root, 0, new Set());
   if (!root) return null;
   const floatIds = new Set<string>();
+  for (const float of raw.floats) {
+    if (!isFields(float)) return null;
+    if ("tabs" in float) {
+      if ("window" in float || !isString(float.id) || float.id.length === 0 || floatIds.has(float.id)) return null;
+      floatIds.add(float.id);
+    }
+  }
   const floats: DockFloat[] = [];
   for (const float of raw.floats) {
     if (!isFields(float)) return null;
     const rect = readRect(float.rect);
     if (!rect) return null;
     if ("tabs" in float) {
-      if ("window" in float) return null;
-      const { id, active } = float;
       const tabs = readWindowIds(float.tabs);
-      if (!isString(id) || id.length === 0 || floatIds.has(id) || !tabs || tabs.length === 0 || !isString(active) || !tabs.includes(windowId(active))) return null;
-      floatIds.add(id);
-      floats.push({ id, tabs, active: windowId(active), rect });
+      if (!isString(float.id) || !tabs || tabs.length === 0 || !isString(float.active) || !tabs.includes(windowId(float.active))) return null;
+      floats.push({ id: float.id, tabs, active: windowId(float.active), rect });
     } else {
       if (!isString(float.window)) return null;
       const id = nextFloatId(floatIds);

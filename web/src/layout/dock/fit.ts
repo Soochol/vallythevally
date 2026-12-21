@@ -54,6 +54,13 @@ function insertMissing(root: DockNode, window: WindowRef, windows: readonly Wind
   };
 }
 
+export function promoteFirstFloat(floats: readonly DockFloat[]): { promoted: WindowId; rest: DockFloat[] } | null {
+  const [first, ...others] = floats;
+  if (!first) return null;
+  const leftover = withoutTabFrom(first, first.active);
+  return { promoted: first.active, rest: leftover ? [leftover, ...others] : others };
+}
+
 export function fitDock(dock: DockPlacement | null, windows: WindowList): DockPlacement {
   if (!dock) return defaultDock(windows);
   const known = new Set(windows.map((window) => window.id));
@@ -91,11 +98,10 @@ export function fitDock(dock: DockPlacement | null, windows: WindowList): DockPl
   if (!kept) {
     const [first, ...more] = missing;
     if (first) return { root: defaultDock([first, ...more]).root, floats };
-    const [docked, ...stillFloating] = floats;
-    const dockedRef = docked && windows.find((window) => window.id === docked.active);
-    if (!docked || !dockedRef) return defaultDock(windows);
-    const leftover = withoutTabFrom(docked, docked.active);
-    return { root: defaultDock([dockedRef]).root, floats: leftover ? [leftover, ...stillFloating] : stillFloating };
+    const promotion = promoteFirstFloat(floats);
+    const dockedRef = promotion && windows.find((window) => window.id === promotion.promoted);
+    if (!promotion || !dockedRef) return defaultDock(windows);
+    return { root: defaultDock([dockedRef]).root, floats: promotion.rest };
   }
   const root = missing.reduce((node, window) => insertMissing(node, window, windows), kept);
   return root === dock.root && !floatsChanged ? dock : { root, floats: floatsChanged ? floats : dock.floats };

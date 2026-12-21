@@ -114,6 +114,23 @@ export function selectTab(dock: DockPlacement, window: WindowId): DockPlacement 
   return root === dock.root && !floatsChanged ? dock : { root, floats: floatsChanged ? floats : dock.floats };
 }
 
+function reorderedTabs(tabs: readonly WindowId[], window: WindowId, at: number | undefined): WindowId[] {
+  const rest = tabs.filter((tab) => tab !== window);
+  const index = Math.max(0, Math.min(at ?? rest.length, rest.length));
+  return [...rest.slice(0, index), window, ...rest.slice(index)];
+}
+
+export function sameTabOrder(tabs: readonly WindowId[], window: WindowId, at: number | undefined): boolean {
+  const next = reorderedTabs(tabs, window, at);
+  return next.length === tabs.length && next.every((tab, index) => tab === tabs[index]);
+}
+
+export function reorderTabIn<T extends { tabs: WindowId[]; active: WindowId }>(holder: T, window: WindowId, at: number | undefined): T {
+  const tabs = reorderedTabs(holder.tabs, window, at);
+  const sameOrder = tabs.length === holder.tabs.length && tabs.every((tab, index) => tab === holder.tabs[index]);
+  return sameOrder && holder.active === window ? holder : { ...holder, tabs, active: window };
+}
+
 export function withTabIn<T extends { tabs: WindowId[]; active: WindowId }>(holder: T, window: WindowId, at: number | undefined): T {
   const index = Math.max(0, Math.min(at ?? holder.tabs.length, holder.tabs.length));
   return { ...holder, tabs: [...holder.tabs.slice(0, index), window, ...holder.tabs.slice(index)], active: window };

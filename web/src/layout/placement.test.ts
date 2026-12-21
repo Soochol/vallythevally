@@ -155,3 +155,23 @@ test("다중 탭 떠 있는 창은 그대로 왕복하고 예전 단일 창 형�
   ]);
   expect(warn).not.toHaveBeenCalled();
 });
+
+test("예전 형식 떠 있는 창이 새 형식 f1 앞에 있어도 겹치지 않는 id를 받는다", () => {
+  const warn = silence();
+  const mixed = {
+    v: 1,
+    dock: {
+      root: dock.root,
+      floats: [
+        { window: "i", rect: { x: 0.6, y: 0.1, w: 0.3, h: 0.4 } },
+        { id: "f1", tabs: ["j", "k"], active: "k", rect: { x: 0.1, y: 0.2, w: 0.25, h: 0.35 } },
+      ],
+    },
+    canvas: null,
+  };
+  expect(parsePlacement(mixed).dock?.floats).toEqual([
+    { id: "f2", tabs: ["i"], active: "i", rect: { x: 0.6, y: 0.1, w: 0.3, h: 0.4 } },
+    { id: "f1", tabs: ["j", "k"], active: "k", rect: { x: 0.1, y: 0.2, w: 0.25, h: 0.35 } },
+  ]);
+  expect(warn).not.toHaveBeenCalled();
+});

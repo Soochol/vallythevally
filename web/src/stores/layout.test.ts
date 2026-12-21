@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "vitest";
 import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../chart/settings";
 import { normalizeHex } from "../lib/colors";
-import { detachWindow, moveFloat } from "../layout/dock/floats";
+import { detachWindow, moveFloat, putTabInFloat } from "../layout/dock/floats";
 import { useUiStore } from "./ui";
 import { orderEntryKey, type OrderEntry } from "../layout/windows/orderEntries";
 import { DEFAULT_UI_PREFS } from "../persist/uiState";
@@ -1786,4 +1786,29 @@ test("applyServerRename은 layout과 savedLayout의 이름만 바꾸고 dirty와
   expect(state().hasDraft).toBe(true);
   expect(state().revision).toBe(revisionBefore);
   expect(firstChart().chartSettings.style).toBe("line");
+});
+
+test("맨 앞 다중 탭 떠 있는 창의 탭 전환은 되돌리기 단계를 쌓지 않고, 뒤 떠 있는 창 선택은 앞으로 가져온다", () => {
+  state().openWindow("trades");
+  const base = fittedDock(state().layout);
+  const f1Dock = putTabInFloat(detachWindow(base, windowId("screener"), { x: 0.1, y: 0.1, w: 0.3, h: 0.4 }), windowId("trades"), "f1");
+  const twoFloats = detachWindow(f1Dock, windowId("watchlist"), { x: 0.5, y: 0.1, w: 0.3, h: 0.4 });
+  state().setDock(twoFloats);
+  expect(state().layout.placement.dock?.floats.map((float) => float.id)).toEqual(["f1", "f2"]);
+
+  const stepsBeforeFront = state().steps.length;
+  state().selectTab(windowId("screener"));
+  expect(state().layout.placement.dock?.floats.map((float) => float.id)).toEqual(["f2", "f1"]);
+  expect(state().layout.placement.dock?.floats.at(-1)?.active).toBe(windowId("screener"));
+  expect(state().steps).toHaveLength(stepsBeforeFront + 1);
+
+  const stepsBeforeSwitch = state().steps.length;
+  state().selectTab(windowId("trades"));
+  expect(state().layout.placement.dock?.floats.at(-1)?.active).toBe(windowId("trades"));
+  expect(state().steps).toHaveLength(stepsBeforeSwitch);
+
+  const revisionBeforeRepeat = state().revision;
+  state().selectTab(windowId("trades"));
+  expect(state().revision).toBe(revisionBeforeRepeat);
+  expect(state().steps).toHaveLength(stepsBeforeSwitch);
 });

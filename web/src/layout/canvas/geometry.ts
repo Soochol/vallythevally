@@ -43,6 +43,16 @@ export function keepHeadInArea(rect: Rect, area: Area): Rect {
   return x === rect.x && y === rect.y ? rect : { ...rect, x, y };
 }
 
+export function drawRatioRect(stored: Rect, min: Size, area: Area): Rect {
+  const px = toPx(stored, area);
+  const w = Math.max(px.w, min.w);
+  const h = Math.max(px.h, min.h);
+  const grown = w === px.w && h === px.h
+    ? px
+    : { x: clamp(px.x, Math.min(px.x, 0), area.w - w), y: clamp(px.y, Math.min(px.y, 0), area.h - h), w, h };
+  return keepHeadInArea(grown, area);
+}
+
 const OVERLAP_TOLERANCE = 0.5;
 
 const overlaps = (a: Rect, b: Rect): boolean =>

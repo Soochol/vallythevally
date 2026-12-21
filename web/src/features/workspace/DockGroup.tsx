@@ -8,9 +8,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
 import { CollapseIcon } from "../../ui/icons";
 import { AddWindowMenu } from "./AddWindowMenu";
-import type { DockInteraction } from "./dockInteraction";
-import { DockTabStrip, tabId, TabListMenu, useStripOverflow } from "./DockTabStrip";
-import { focusWithoutActivation } from "./focus";
+import { DockTabStrip, tabId, TabListMenu, useStripOverflow, type StripInteraction } from "./DockTabStrip";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
 import { WindowHeadLeadTools, WindowHeadTools } from "./windowHead";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
@@ -19,14 +17,7 @@ export { tabId };
 
 const panelId = (group: string) => `window-panel-${group}`;
 
-function focusShownTab(group: string) {
-  requestAnimationFrame(() => {
-    const tabs = document.querySelector(`[data-dock-group="${group}"]`) ?? document;
-    focusWithoutActivation(tabs.querySelector<HTMLElement>('[role=tab][aria-selected=true]'));
-  });
-}
-
-export function DockGroup({ group, rect, number, interaction, maximized, onToggleMaximize }: { group: GroupNode; rect: Rect; number: number; interaction: Pick<DockInteraction, "selectTab" | "keyTab" | "pressTab" | "contextTab" | "grabbed" | "sorting">; maximized: boolean; onToggleMaximize(): void }) {
+export function DockGroup({ group, rect, number, interaction, maximized, onToggleMaximize }: { group: GroupNode; rect: Rect; number: number; interaction: StripInteraction; maximized: boolean; onToggleMaximize(): void }) {
   const groupWindows = useLayoutStore(
     useShallow((s) => group.tabs.map((tab) => s.layout.windows.find((w) => w.id === tab) ?? null)),
   );
@@ -37,7 +28,6 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   const strip = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const stripOverflow = useStripOverflow(strip, group.tabs.join(" "));
-  const sorting = interaction.sorting?.host.kind === "group" && interaction.sorting.host.id === group.id ? interaction.sorting : null;
   const shownId = shown?.id ?? null;
   const shownKind = shown?.kind ?? null;
   useLayoutEffect(() => {
@@ -85,21 +75,15 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
       <div className="dock-tabs" onDoubleClick={(event) => { if (!(event.target instanceof Element) || !event.target.closest("button, .link-dot, [popover]")) onToggleMaximize(); }}>
         <div className="dock-tabs-lead">
           <DockTabStrip
+            host={{ kind: "group", id: group.id }}
             tabs={group.tabs}
             active={group.active}
             windows={groupWindows}
             panelId={panelId(group.id)}
             stripLabel={`창 묶음 ${number}`}
-            headHost="dock"
             stripRef={strip}
             stripOverflow={stripOverflow}
-            sorting={sorting}
-            grabbed={interaction.grabbed}
-            onSelect={select}
-            onKeyTab={interaction.keyTab}
-            onPressTab={interaction.pressTab}
-            onContextTab={interaction.contextTab}
-            onTabClosed={() => focusShownTab(group.id)}
+            interaction={interaction}
           />
           <AddWindowMenu targetGroup={group.id} />
           <WindowHeadLeadTools window={shown} host="dock" />
