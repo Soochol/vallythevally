@@ -1,6 +1,7 @@
 import type { Bar } from "../../api/generated/Bar";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewCreditDay } from "../../api/generated/MarketOverviewCreditDay";
+import type { MarketOverviewFuturesDay } from "../../api/generated/MarketOverviewFuturesDay";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
 import {
@@ -9,6 +10,10 @@ import {
   computeTimeScale,
   computeTimeTicks,
   formatMinuteClock,
+  FUTURES_DAY_END,
+  FUTURES_DAY_START,
+  REGULAR_END,
+  REGULAR_START,
 } from "../../lib/intradayTimeAxis";
 import { kstIsoDate } from "../../lib/kst";
 import { formatKstClock } from "../../lib/time";
@@ -59,7 +64,14 @@ export interface AxisMark {
 }
 
 export type FlowXAxis =
-  | { readonly kind: "intraday"; readonly dayStart: number; readonly latestAt: number; readonly lastStopAt: number }
+  | {
+      readonly kind: "intraday";
+      readonly dayStart: number;
+      readonly latestAt: number;
+      readonly lastStopAt: number;
+      readonly sessionStartMinute?: number;
+      readonly sessionEndMinute?: number;
+    }
   | { readonly kind: "linear" };
 
 export interface PlotFoldBand {
@@ -106,6 +118,7 @@ export interface FlowChart {
   stops: readonly AxisMark[];
   series: Record<LineKey, readonly (readonly PlotPoint[])[]>;
   levels: readonly PlotPoint[];
+  contracts?: Readonly<Partial<Record<LineKey, ReadonlyMap<number, number>>>>;
   markLabel: (at: number) => string;
 }
 
@@ -228,6 +241,148 @@ export function periodChart(investors: readonly MarketOverviewInvestorDay[], day
   };
 }
 
+const FUTURES_TALLY_END_SECONDS = 16 * 3_600 + 10 * 60;
+
+interface ClampedFuturesSample {
+  readonly at: number;
+  foreign: number | null;
+  institution: number | null;
+  individual: number | null;
+  foreignContracts: number | null;
+  institutionContracts: number | null;
+  individualContracts: number | null;
+}
+
+export function futuresIntradayChart(day: KstDate, points: readonly MarketOverviewIntradayPoint[]): FlowChart | null {
+  const ordered = points.toSorted((a, b) => a.at - b.at);
+  const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
+  const from = dayStart + FUTURES_DAY_START * 60;
+  const to = dayStart + FUTURES_DAY_END * 60;
+  const tallyEnd = dayStart + FUTURES_TALLY_END_SECONDS;
+
+  const levels: PlotPoint[] = [];
+  const flowByAt = new Map<number, ClampedFuturesSample>();
+
+  for (const point of ordered) {
+    if (point.futuresPrice !== undefined && point.at >= from && point.at <= to) {
+      levels.push({ at: point.at, value: point.futuresPrice });
+    }
+    const hasFlow =
+      point.futuresForeignEok !== undefined ||
+      point.futuresInstitutionEok !== undefined ||
+      point.futuresIndividualEok !== undefined;
+    if (!hasFlow || point.at < from || point.at > tallyEnd) continue;
+    const clampedAt = Math.min(point.at, to);
+    const existing = flowByAt.get(clampedAt);
+    if (existing === undefined) {
+      flowByAt.set(clampedAt, {
+        at: clampedAt,
+        foreign: point.futuresForeignEok ?? null,
+        institution: point.futuresInstitutionEok ?? null,
+        individual: point.futuresIndividualEok ?? null,
+        foreignContracts: point.futuresForeignContracts ?? null,
+        institutionContracts: point.futuresInstitutionContracts ?? null,
+        individualContracts: point.futuresIndividualContracts ?? null,
+      });
+    } else {
+      if (point.futuresForeignEok !== undefined) existing.foreign = point.futuresForeignEok;
+      if (point.futuresInstitutionEok !== undefined) existing.institution = point.futuresInstitutionEok;
+      if (point.futuresIndividualEok !== undefined) existing.individual = point.futuresIndividualEok;
+      if (point.futuresForeignContracts !== undefined) existing.foreignContracts = point.futuresForeignContracts;
+      if (point.futuresInstitutionContracts !== undefined) existing.institutionContracts = point.futuresInstitutionContracts;
+      if (point.futuresIndividualContracts !== undefined) existing.individualContracts = point.futuresIndividualContracts;
+    }
+  }
+
+  const flowSamples = [...flowByAt.values()].toSorted((a, b) => a.at - b.at);
+  const stopTimes = [...new Set([...flowSamples.map((sample) => sample.at), ...levels.map((level) => level.at)])].toSorted(
+    (a, b) => a - b,
+  );
+  const lastStopAt = stopTimes.at(-1);
+  if (lastStopAt === undefined) return null;
+
+  const foreignContracts = new Map<number, number>();
+  const institutionContracts = new Map<number, number>();
+  const individualContracts = new Map<number, number>();
+  for (const sample of flowSamples) {
+    if (sample.foreignContracts !== null) foreignContracts.set(sample.at, sample.foreignContracts);
+    if (sample.institutionContracts !== null) institutionContracts.set(sample.at, sample.institutionContracts);
+    if (sample.individualContracts !== null) individualContracts.set(sample.at, sample.individualContracts);
+  }
+
+  const empty = byLine((): PlotPoint[][] => []);
+  return {
+    from,
+    to,
+    xAxis: {
+      kind: "intraday",
+      dayStart,
+      latestAt: lastStopAt,
+      lastStopAt,
+      sessionStartMinute: FUTURES_DAY_START,
+      sessionEndMinute: FUTURES_DAY_END,
+    },
+    stops: stopTimes.map((at) => ({ at, label: formatKstClock(at) })),
+    series: {
+      ...empty,
+      foreign: segmentsOf(flowSamples.map((sample) => ({ at: sample.at, value: sample.foreign }))),
+      institution: segmentsOf(flowSamples.map((sample) => ({ at: sample.at, value: sample.institution }))),
+      individual: segmentsOf(flowSamples.map((sample) => ({ at: sample.at, value: sample.individual }))),
+    },
+    levels,
+    contracts: {
+      foreign: foreignContracts,
+      institution: institutionContracts,
+      individual: individualContracts,
+    },
+    markLabel: formatKstClock,
+  };
+}
+
+export function futuresPeriodChart(days: readonly MarketOverviewFuturesDay[]): FlowChart | null {
+  if (days.length === 0) return null;
+  const ordered = days.toSorted((a, b) => a.date.localeCompare(b.date));
+  const dates = ordered.map((day) => day.date);
+  const lineOf = (netOf: (day: MarketOverviewFuturesDay) => number) =>
+    segmentsOf(runningTotals(dates, new Map(ordered.map((day) => [day.date, netOf(day)]))));
+  const cumulativeContracts = (read: (day: MarketOverviewFuturesDay) => number | undefined): Map<number, number> => {
+    const map = new Map<number, number>();
+    if (!ordered.every((day) => read(day) !== undefined)) return map;
+    let total = 0;
+    map.set(0, 0);
+    for (let index = 0; index < ordered.length; index += 1) {
+      total += read(ordered[index]!)!;
+      map.set(index + 1, total);
+    }
+    return map;
+  };
+  const labelAt = (at: number): string => (at === 0 ? dates[0]! : dates[at - 1]!);
+  const sliceStart = crossesYear(dates[0]!, dates.at(-1)!) ? 2 : 5;
+  const empty = byLine((): PlotPoint[][] => []);
+  return {
+    from: 0,
+    to: dates.length,
+    xAxis: { kind: "linear" },
+    stops: [
+      { at: 0, label: "시작" },
+      ...dates.map((date, index) => ({ at: index + 1, label: dotted(date) })),
+    ],
+    series: {
+      ...empty,
+      foreign: lineOf((day) => day.foreignEok),
+      institution: lineOf((day) => day.institutionEok),
+      individual: lineOf((day) => day.individualEok),
+    },
+    levels: [],
+    contracts: {
+      foreign: cumulativeContracts((day) => day.foreignContracts),
+      institution: cumulativeContracts((day) => day.institutionContracts),
+      individual: cumulativeContracts((day) => day.individualContracts),
+    },
+    markLabel: (at) => dotted(labelAt(at).slice(sliceStart)),
+  };
+}
+
 export function creditChart(days: readonly MarketOverviewCreditDay[], unit: FlowUnit): FlowChart | null {
   const ordered = days.toSorted((a, b) => a.date.localeCompare(b.date));
   const base = ordered[0];
@@ -278,21 +433,30 @@ export function buildPlotXProjection(chart: FlowChart, xRange: PlotXRange, width
   const plotWidth = Math.max(1, width);
   switch (chart.xAxis.kind) {
     case "intraday": {
-      const { dayStart, latestAt, lastStopAt } = chart.xAxis;
+      const {
+        dayStart,
+        latestAt,
+        lastStopAt,
+        sessionStartMinute = REGULAR_START,
+        sessionEndMinute = REGULAR_END,
+      } = chart.xAxis;
       const latestMinute = (latestAt - dayStart) / 60;
       const lastStopMinute = (lastStopAt - dayStart) / 60;
-      const domain = computeTimeDomain([
-        Math.floor((xRange.from - dayStart) / 60),
-        Math.ceil((xRange.to - dayStart) / 60),
-        latestMinute,
-      ]);
+      const domain = computeTimeDomain(
+        [
+          Math.floor((xRange.from - dayStart) / 60),
+          Math.ceil((xRange.to - dayStart) / 60),
+          latestMinute,
+        ],
+        { min: sessionStartMinute, max: sessionEndMinute },
+      );
       const scale = computeTimeScale(domain, latestMinute, 0, plotWidth, plotWidth);
       const fold: PlotFoldBand | null =
         scale.fold === null ? null : { x: scale.fold.x, width: plotWidth - scale.fold.x, markX: scale.fold.markX };
       const shownRight = scale.fold === null ? plotWidth : scale.fold.x;
       const rawTicks =
         scale.fold === null
-          ? computeTimeTicks(domain, 0, plotWidth, plotWidth)
+          ? computeTimeTicks(domain, 0, plotWidth, plotWidth, [domain.min, 12 * 60, domain.max])
           : computeFoldedTimeTicks(scale, scale.fold, plotWidth, plotWidth);
       return {
         kind: "intraday",
@@ -365,3 +529,6 @@ export const valueAt = (chart: FlowChart, key: LineKey, at: number): number | nu
 export const levelAt = (chart: FlowChart, at: number): number | null => chart.levels.findLast((point) => point.at <= at)?.value ?? null;
 
 export const lastValue = (chart: FlowChart, key: LineKey): number | null => chart.series[key].at(-1)?.at(-1)?.value ?? null;
+
+export const contractsAt = (chart: FlowChart, key: LineKey, at: number): number | null =>
+  chart.contracts?.[key]?.get(at) ?? null;

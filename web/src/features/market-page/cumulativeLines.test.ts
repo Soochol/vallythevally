@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
+import type { MarketOverviewFuturesDay } from "../../api/generated/MarketOverviewFuturesDay";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
 import {
   buildPlotXProjection,
+  contractsAt,
   creditChart,
+  futuresIntradayChart,
+  futuresPeriodChart,
   intradayChart,
   lastValue,
   levelAt,
@@ -274,5 +278,86 @@ describe("buildPlotXProjection", () => {
     expect(projection.xOf(range.from)).toBe(0);
     expect(projection.xOf(range.to)).toBe(640);
     expect(projection.atOf(320)).toBeCloseTo(2);
+  });
+});
+
+describe("futuresIntradayChart", () => {
+  it("가격과 3개 주체 누적선만 담고 현물 세부·프로그램 선은 비운다", () => {
+    const detail = { financialInvestment: 12, investmentTrust: -4, pensionFund: 0, privateFund: 3, insurance: 1, bank: 2, otherFinancial: 5, state: -7, otherCorporation: 9 };
+    const chart = futuresIntradayChart(DAY, [
+      point("08:45", 10, -10, 0, 5, {
+        institutionDetailEok: detail,
+        programArbitrageEok: 4,
+        programNonArbitrageEok: -6,
+        futuresPrice: 560.5,
+        futuresForeignEok: 120,
+        futuresInstitutionEok: -80,
+        futuresIndividualEok: -40,
+        futuresForeignContracts: 200,
+        futuresInstitutionContracts: -130,
+        futuresIndividualContracts: -70,
+      }),
+      point("15:45", 20, -20, 0, 10, {
+        futuresPrice: 562.45,
+        futuresForeignEok: 3500,
+        futuresInstitutionEok: -2100,
+        futuresIndividualEok: -1400,
+        futuresForeignContracts: 3200,
+        futuresInstitutionContracts: -1900,
+        futuresIndividualContracts: -1300,
+      }),
+    ])!;
+    expect(presentKeys(chart)).toEqual(["foreign", "institution", "individual"]);
+    expect(chart.levels.map((level) => level.value)).toEqual([560.5, 562.45]);
+    expect(contractsAt(chart, "foreign", at("15:45"))).toBe(3200);
+    expect(contractsAt(chart, "institution", at("08:45"))).toBe(-130);
+
+    const range = linesRange(chart, ["foreign", "institution", "individual"]);
+    const projection = buildPlotXProjection(chart, range, 640);
+    if (projection.kind !== "intraday") throw new Error("expected intraday projection");
+    expect(projection.fold).toBeNull();
+    expect(projection.ticks[0]!.label).toBe("08:45");
+    expect(projection.ticks.at(-1)!.label).toBe("15:45");
+  });
+
+  it("15:46~16:10 집계 표본은 15:45 끝점으로 접어 가로축을 늘리지 않고 최종 수급을 반영한다", () => {
+    const chart = futuresIntradayChart(DAY, [
+      point("08:45", null, null, null, null, { futuresPrice: 560.0, futuresForeignEok: 100, futuresInstitutionEok: -50, futuresIndividualEok: -50, futuresForeignContracts: 150 }),
+      point("15:45", null, null, null, null, { futuresPrice: 562.0, futuresForeignEok: 1000, futuresInstitutionEok: -600, futuresIndividualEok: -400, futuresForeignContracts: 1200 }),
+      point("15:46", null, null, null, null, { futuresForeignEok: 1150, futuresInstitutionEok: -680, futuresIndividualEok: -470, futuresForeignContracts: 1380 }),
+      point("16:10", null, null, null, null, { futuresForeignEok: 1210, futuresInstitutionEok: -700, futuresIndividualEok: -510, futuresForeignContracts: 1450 }),
+    ])!;
+    expect(chart.stops.map((stop) => stop.label)).toEqual(["08:45", "15:45"]);
+    expect(lastValue(chart, "foreign")).toBe(1210);
+    expect(contractsAt(chart, "foreign", at("15:45"))).toBe(1450);
+    expect(chart.levels.map((level) => level.value)).toEqual([560.0, 562.0]);
+  });
+
+  it("선물 가격이 없어도 3개 누적선을 그리고 가격과 수급이 모두 없으면 null이다", () => {
+    const flowOnly = futuresIntradayChart(DAY, [
+      point("09:00", null, null, null, null, { futuresForeignEok: 300, futuresInstitutionEok: -180, futuresIndividualEok: -120 }),
+    ])!;
+    expect(flowOnly.levels).toEqual([]);
+    expect(presentKeys(flowOnly)).toEqual(["foreign", "institution", "individual"]);
+    expect(futuresIntradayChart(DAY, [point("09:00", 10, -10, 0, 0)])).toBeNull();
+  });
+});
+
+describe("futuresPeriodChart", () => {
+  const DAYS: MarketOverviewFuturesDay[] = [
+    { date: "2026-11-05", foreignEok: -250, institutionEok: 130, individualEok: 120, foreignContracts: -430, institutionContracts: 220, individualContracts: 210 },
+    { date: "2026-11-06", foreignEok: 420, institutionEok: -340, individualEok: -80, foreignContracts: 730, institutionContracts: -590, individualContracts: -140 },
+    { date: "2026-11-09", foreignEok: 310, institutionEok: -110, individualEok: -200, foreignContracts: 540, institutionContracts: -190, individualContracts: -350 },
+  ];
+
+  it("3개 주체 누적 순매수와 누적 계약 수를 선형 축으로 만들고 빈 목록이면 null이다", () => {
+    expect(futuresPeriodChart([])).toBeNull();
+    const chart = futuresPeriodChart(DAYS)!;
+    expect(chart.xAxis.kind).toBe("linear");
+    expect(presentKeys(chart)).toEqual(["foreign", "institution", "individual"]);
+    expect(chart.levels).toEqual([]);
+    expect(chart.series.foreign.flat().map((p) => p.value)).toEqual([0, -250, 170, 480]);
+    expect(contractsAt(chart, "foreign", 3)).toBe(840);
+    expect(contractsAt(chart, "institution", 2)).toBe(-370);
   });
 });

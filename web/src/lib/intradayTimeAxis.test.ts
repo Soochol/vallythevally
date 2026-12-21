@@ -7,6 +7,8 @@ import {
   computeTimeTicks,
   FOLD_WIDTH,
   formatMinuteClock,
+  FUTURES_DAY_END,
+  FUTURES_DAY_START,
   overlapsFoldMark,
   REGULAR_END,
   REGULAR_START,
@@ -20,6 +22,19 @@ const minuteOf = (hour: number, minute: number) => hour * 60 + minute;
 test("시간축은 기본 범위와 실제 자료 범위의 합집합을 써 수능일 연장 시간도 담는다", () => {
   expect(computeTimeDomain([540, 600, 930])).toEqual({ min: REGULAR_START, max: REGULAR_END });
   expect(computeTimeDomain([600, 990])).toEqual({ min: REGULAR_START, max: 990 });
+  expect(computeTimeDomain([540, 930], { min: FUTURES_DAY_START, max: FUTURES_DAY_END })).toEqual({
+    min: FUTURES_DAY_START,
+    max: FUTURES_DAY_END,
+  });
+});
+
+test("선물 주간 시간축(08:45~15:45)은 08:45·12:00·15:45를 기준 눈금으로 둔다", () => {
+  const domain = { min: FUTURES_DAY_START, max: FUTURES_DAY_END };
+  const ticks = computeTimeTicks(domain, 0, 640, 640);
+  const labels = ticks.map((tick) => formatMinuteClock(tick.minute));
+  expect(labels[0]).toBe("08:45");
+  expect(labels).toContain("12:00");
+  expect(labels.at(-1)).toBe("15:45");
 });
 
 const PLOT_LEFT = 46;

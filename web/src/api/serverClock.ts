@@ -225,6 +225,14 @@ const marketBoundaryStore = createServerClockStore(
     }),
 );
 
+const FUTURES_BOUNDARIES_KST: readonly number[] = Object.freeze([
+  kstSec(7, 45),
+  kstSec(8, 45),
+  kstSec(15, 45),
+  kstSec(16, 10),
+]);
+const futuresBoundaryStore = createServerClockStore((nowMs) => nextBoundaryDelayMs(nowMs, FUTURES_BOUNDARIES_KST));
+
 function useClockStore(store: ReturnType<typeof createServerClockStore>, enabled: boolean): UnixSeconds {
   const origin = useServerClock((s) => s.serverTimeOrigin);
   const frozen = useMemo(() => readServerSecond(origin), [origin, enabled]);
@@ -244,4 +252,8 @@ export function useMarketSessionSeconds(enabled: boolean, tickEverySecond: boole
   const fast = useClockStore(serverSecondsStore, enabled && tickEverySecond);
   const boundary = useClockStore(marketBoundaryStore, enabled && !tickEverySecond);
   return tickEverySecond ? fast : boundary;
+}
+
+export function useFuturesBoundarySeconds(enabled: boolean): UnixSeconds {
+  return useClockStore(futuresBoundaryStore, enabled);
 }
