@@ -43,6 +43,14 @@ pub const RETRY_MS: i64 = 5_000;
 pub const REFUSED_SYMBOL_RETRY_MS: i64 = 60_000;
 pub const TOKEN_REFRESH_MARGIN_MS: i64 = 300_000;
 pub const ORDER_RATE_LIMIT_RESENDS: u8 = 2;
+
+struct WantedSymbols {
+    symbols: Vec<SymbolCode>,
+    held: Vec<SymbolCode>,
+    book_symbols: Vec<SymbolCode>,
+    windows: Option<usize>,
+    venue_books: Vec<VenueBook>,
+}
 pub const MAX_READ_PAGES: usize = 20;
 pub const MAX_UNSENT_MEMORY: usize = 1_024;
 pub const ORIGIN_REUSE_MS: i64 = 5_000;
@@ -230,7 +238,9 @@ impl Engine {
             Command::TokenRejected { id } => self.block(now_ms, id, BlockReason::TokenRejected, out),
             Command::IpRejected { id } => self.reject_ip(now_ms, id, out),
             Command::RetryKey { id } => self.retry_key(now_ms, id, out),
-            Command::WantSymbols { symbols, held, book_symbols, windows, venue_books } => self.want_symbols(now_ms, symbols, held, book_symbols, windows, venue_books, out),
+            Command::WantSymbols { symbols, held, book_symbols, windows, venue_books } => {
+                self.want_symbols(now_ms, WantedSymbols { symbols, held, book_symbols, windows, venue_books }, out)
+            }
             Command::WantVi { wanted } => self.vi_wanted = wanted,
             Command::CallRest { request, key, api_id, body, continue_key } => self.call_rest(request, key, &api_id, body, continue_key, out),
             Command::Reconnect => self.reconnect(now_ms, out),
@@ -245,16 +255,8 @@ impl Engine {
         }
     }
 
-    fn want_symbols(
-        &mut self,
-        now_ms: i64,
-        symbols: Vec<SymbolCode>,
-        held: Vec<SymbolCode>,
-        book_symbols: Vec<SymbolCode>,
-        windows: Option<usize>,
-        venue_books: Vec<VenueBook>,
-        out: &mut Vec<Output>,
-    ) {
+    fn want_symbols(&mut self, now_ms: i64, wanted: WantedSymbols, out: &mut Vec<Output>) {
+        let WantedSymbols { symbols, held, book_symbols, windows, venue_books } = wanted;
         let mut valid = Vec::with_capacity(symbols.len());
         let mut invalid = Vec::new();
         let mut seen_valid = BTreeSet::new();
