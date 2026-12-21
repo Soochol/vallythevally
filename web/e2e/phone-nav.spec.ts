@@ -7,7 +7,8 @@ const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.pars
 
 test.use(PHONE);
 
-test("사이트 머리와 ☰ 메뉴로 홈·관심·탐색·수급·내 것·콘텐츠 페이지를 오가고 현재 항목과 다크 테마가 반영된다", async ({ page }) => {
+test("사이트 머리와 ☰ 메뉴로 홈·관심·탐색·수급·내 것·콘텐츠 페이지를 오가고 현재 항목과 다크 테마가 반영된다", async ({ page, scenario }) => {
+  scenario.reply("/api/backtest/run", { body: { kind: "invalid", diagnostics: [] } });
   await page.goto("/");
   await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
   const header = page.getByTestId("phone-site-header");
