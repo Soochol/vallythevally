@@ -251,7 +251,14 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .symbol-drop-badge { padding:var(--size-6) var(--size-12); border:var(--size-1) solid var(--accent); border-radius:var(--r-pill); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-s); font-weight:500; white-space:nowrap; }
 .dock-floats { position:absolute; inset:0; z-index:var(--z-dock-floats); pointer-events:none; isolation:isolate; }
 .dock-floats .window-frame { pointer-events:auto; background:var(--surface); box-shadow:var(--shadow-s); }
-.dock-floats .window-head { background:var(--raised); }
+.dock-floats .window-head { height:var(--win-toolbar-h); min-height:var(--win-toolbar-h); align-items:stretch; gap:var(--s1); padding:0 var(--s1); background:var(--raised); --strip-cover:var(--raised); }
+.dock-floats .window-head .dock-tabs-lead { margin-right:0; }
+.dock-floats .window-head .window-actions { margin-left:0; }
+.float-head-space { flex:1 0 var(--s5); }
+.dock-floats .window-head .dock-tab-group:not([data-selected]):hover { background:var(--hover); }
+.dock-floats .window-head .dock-tab { cursor:grab; }
+.dock-floats .window-frame[data-leaving] { background:transparent; box-shadow:none; outline:1px dashed var(--line-strong); outline-offset:-1px; pointer-events:none; }
+.dock-floats .window-frame[data-leaving] > * { visibility:hidden; }
 .ws-cluster { display:inline-flex; flex:none; align-items:stretch; height:var(--ctl-m); min-width:0; border:0; border-radius:var(--r-s); overflow:visible; }
 .ws-cluster .ws-pill { position:relative; height:100%; border:0; border-radius:calc(var(--r-s) - var(--size-1)) 0 0 calc(var(--r-s) - var(--size-1)); overflow:visible; }
 .ws-cluster .ws-pill:focus-within, .ws-cluster .ow:focus-within { z-index:1; }
