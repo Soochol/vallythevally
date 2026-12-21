@@ -17,7 +17,7 @@ import { ChartPopHost, preloadChartPops } from "./features/indicator-command/Cha
 import { watchChartSettings } from "./chart/settingsHistory";
 import { Landing } from "./features/landing/Landing";
 import { useAccountStore } from "./stores/account";
-import { useCommPanelStore } from "./stores/commPanel";
+import { syncInboxToCommPanel, useCommPanelStore } from "./stores/commPanel";
 import { lazyDialog } from "./features/shell/lazyDialog";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
 import { RealtimeStopHost } from "./features/status/RealtimeStopHost";
@@ -94,13 +94,7 @@ function useCommunityLiveSync(): void {
             })
             .then((data) => {
               if (cancelled) return;
-              const store = useCommPanelStore.getState();
-              if (!(store.open && store.tab === "news")) {
-                store.setUnreadNews(data.unreadCount);
-              }
-              store.setImportantBanner(
-                data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
-              );
+              syncInboxToCommPanel(data);
             })
             .catch(() => {});
 
@@ -133,13 +127,7 @@ function useCommunityLiveSync(): void {
           .then((data) => {
             if (cancelled) return;
             queryClient.setQueryData(["community", "inbox"], data);
-            const store = useCommPanelStore.getState();
-            if (!(store.open && store.tab === "news")) {
-              store.setUnreadNews(data.unreadCount);
-            }
-            store.setImportantBanner(
-              data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
-            );
+            syncInboxToCommPanel(data);
           })
           .catch(() => {});
       })

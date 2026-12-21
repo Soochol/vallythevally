@@ -294,6 +294,13 @@ test("이 종목 사이드 시트 기본 half·드래그 스냅·작업 영역 �
   ).toBe(true);
   await expect(panel).toContainText("SK하이닉스 거래대금 급증 구간입니다");
   await expect(panel).not.toContainText("삼성전자 외국인 매수세가 강합니다");
+
+  await panel.getByRole("radiogroup", { name: "판 폭" }).getByRole("radio", { name: "절반", exact: true }).click();
+  await expect(panel).toHaveAttribute("data-sheet-layout", "split");
+  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("SK하이닉스 거래대금 급증 구간입니다");
+
+  await cell(page, 1).click();
+  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("삼성전자 외국인 매수세가 강합니다");
 });
 
 test("레일 사이드 시트: 한 번에 하나 열림, 3단 폭 프리셋·드래그 스냅·시트별 폭 유지, 1열/2열 전환과 스크린샷", async ({ page, scenario }) => {

@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { BroadcastItem } from "../api/community";
+import type { BroadcastItem, InboxResponse } from "../api/community";
 
 export const COMM_PANEL_STORAGE_KEY = "vally.commPanel";
 export const COMM_PANEL_MIN_WIDTH = 280;
@@ -46,6 +46,9 @@ export interface CommPanelState extends PersistedCommPanel {
   toggleTab(tab: CommPanelTab): void;
   openTab(tab: CommPanelTab): void;
   openNewsItem(broadcastId: string): void;
+  openBoardPost(postId: string): void;
+  selectNewsItem(newsId: string): void;
+  selectBoardPost(postId: string | null): void;
   close(): void;
   setWidth(width: number): void;
   setSheetWidth(tab: SideSheetTab, preset: SheetWidthPreset): void;
@@ -146,6 +149,10 @@ function savePersistedCommPanel(state: PersistedCommPanel): void {
   }
 }
 
+function widenIfNarrow(sheetWidths: SheetWidthsMap, tab: SideSheetTab): SheetWidthsMap {
+  return sheetWidths[tab] === "narrow" ? { ...sheetWidths, [tab]: "half" } : sheetWidths;
+}
+
 function withTabUnread(
   prev: CommPanelState,
   tab: CommPanelTab,
@@ -210,11 +217,26 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
         open: true,
         tab: "news",
         selectedNewsId: `b:${broadcastId}`,
-        sheetWidths:
-          prev.sheetWidths.news === "narrow"
-            ? { ...prev.sheetWidths, news: "half" }
-            : prev.sheetWidths,
+        sheetWidths: widenIfNarrow(prev.sheetWidths, "news"),
         ...withTabUnread(prev, "news", 0),
+      })),
+    openBoardPost: (postId) =>
+      updatePersisted((prev) => ({
+        open: true,
+        tab: "board",
+        selectedBoardPostId: postId,
+        sheetWidths: widenIfNarrow(prev.sheetWidths, "board"),
+        ...withTabUnread(prev, "board", 0),
+      })),
+    selectNewsItem: (newsId) =>
+      updatePersisted((prev) => ({
+        selectedNewsId: newsId,
+        sheetWidths: widenIfNarrow(prev.sheetWidths, "news"),
+      })),
+    selectBoardPost: (postId) =>
+      updatePersisted((prev) => ({
+        selectedBoardPostId: postId,
+        sheetWidths: postId !== null ? widenIfNarrow(prev.sheetWidths, "board") : prev.sheetWidths,
       })),
     close: () => updatePersisted(() => ({ open: false })),
     setWidth: (width) => updatePersisted(() => ({ width: clampCommPanelWidth(width) })),
@@ -241,4 +263,14 @@ export function hydrateCommPanelFromStorage(): void {
     ...loadPersistedCommPanel(),
     ...createRuntimeDefaults(),
   });
+}
+
+export function syncInboxToCommPanel(data: Pick<InboxResponse, "unreadCount" | "importantBanner">): void {
+  const store = useCommPanelStore.getState();
+  if (!(store.open && store.tab === "news")) {
+    store.setUnreadNews(data.unreadCount);
+  }
+  store.setImportantBanner(
+    data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
+  );
 }

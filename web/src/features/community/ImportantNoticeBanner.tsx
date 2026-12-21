@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dismissBroadcast, fetchInbox } from "../../api/community";
 import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
-import { useCommPanelStore } from "../../stores/commPanel";
+import { syncInboxToCommPanel, useCommPanelStore } from "../../stores/commPanel";
 import { CloseIcon } from "../../ui/icons";
 import { Badge } from "../ui/Badge";
 import "./community.css";
@@ -14,7 +14,6 @@ export function ImportantNoticeBanner() {
   const banner = useCommPanelStore((s) => s.importantBanner);
   const openNewsItem = useCommPanelStore((s) => s.openNewsItem);
   const setImportantBanner = useCommPanelStore((s) => s.setImportantBanner);
-  const setUnreadNews = useCommPanelStore((s) => s.setUnreadNews);
   const queryClient = useQueryClient();
   const [dismissing, setDismissing] = useState(false);
 
@@ -26,16 +25,8 @@ export function ImportantNoticeBanner() {
   });
 
   useEffect(() => {
-    const data = inboxQuery.data;
-    if (!data) return;
-    const store = useCommPanelStore.getState();
-    if (!(store.open && store.tab === "news")) {
-      setUnreadNews(data.unreadCount);
-    }
-    setImportantBanner(
-      data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
-    );
-  }, [inboxQuery.data, setImportantBanner, setUnreadNews]);
+    if (inboxQuery.data) syncInboxToCommPanel(inboxQuery.data);
+  }, [inboxQuery.data]);
 
   if (banner === null) return null;
 

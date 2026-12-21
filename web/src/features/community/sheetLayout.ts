@@ -14,6 +14,7 @@ export type SheetPaneLayout = "single" | "split";
 
 export const SHEET_NARROW_WIDTH = 360;
 export const SHEET_MIN_DRAG_WIDTH = 280;
+export const SHEET_SPLIT_MIN_WIDTH = 460;
 export const SHEET_PUSH_MIN_VIEWPORT = 1280;
 export const SHEET_PUSH_QUERY = `(width >= ${SHEET_PUSH_MIN_VIEWPORT}px)`;
 export const SHEET_PRESETS = ["narrow", "half", "wide"] as const satisfies readonly SheetWidthPreset[];
@@ -66,6 +67,8 @@ export function stepSheetPreset(preset: SheetWidthPreset, direction: "wider" | "
   return SHEET_PRESETS[Math.max(0, index - 1)]!;
 }
 
-export function sheetPaneLayoutFor(preset: SheetWidthPreset): SheetPaneLayout {
-  return preset === "narrow" ? "single" : "split";
+export function sheetPaneLayoutFor(preset: SheetWidthPreset, widthPx?: number): SheetPaneLayout {
+  if (preset === "narrow") return "single";
+  if (widthPx !== undefined && widthPx < SHEET_SPLIT_MIN_WIDTH) return "single";
+  return "split";
 }

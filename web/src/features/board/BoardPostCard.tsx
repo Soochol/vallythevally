@@ -1,8 +1,14 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { categoryLabelOf, formatCommunityTime, type PostItem } from "../../api/community";
+import { type BoardFeed, categoryLabelOf, formatCommunityTime, type PostItem } from "../../api/community";
 import { SymbolChip } from "../community/SymbolChip";
 import { Badge } from "../ui/Badge";
+
+export const BOARD_FEED_OPTIONS = [
+  { value: "popular", label: "인기" },
+  { value: "picks", label: "운영 추천" },
+  { value: "latest", label: "최신" },
+] as const satisfies readonly { readonly value: BoardFeed; readonly label: string }[];
 
 export interface BoardPostCardProps {
   readonly post: PostItem;
@@ -52,37 +58,37 @@ export function BoardPostCard({
             </button>
           )}
         </div>
-      ) : onSelect ? (
-        <>
-          <button
-            type="button"
-            className="board-card-title-btn"
-            aria-current={selected ? "true" : undefined}
-            onClick={() => onSelect(post)}
-          >
-            <h3 className="board-card-title">{heading}</h3>
-            {thumb === null && <p className="board-card-excerpt">{post.body}</p>}
-          </button>
-          {thumb !== null && (
-            <button
-              type="button"
-              className="board-card-thumb-btn"
-              aria-label={`${heading} 본문 보기`}
-              onClick={() => onSelect(post)}
-            >
-              <img src={thumb.url} alt="" className="board-card-thumb" loading="lazy" />
-            </button>
-          )}
-        </>
       ) : (
         <>
-          <Link to={detailPath} className="board-card-title-link">
-            <h3 className="board-card-title">{heading}</h3>
-          </Link>
-          {thumb !== null ? (
-            <Link to={detailPath} className="board-card-thumb-link">
-              <img src={thumb.url} alt="" className="board-card-thumb" loading="lazy" />
+          {onSelect ? (
+            <button
+              type="button"
+              className="board-card-title-btn"
+              aria-current={selected ? "true" : undefined}
+              onClick={() => onSelect(post)}
+            >
+              <h3 className="board-card-title">{heading}</h3>
+            </button>
+          ) : (
+            <Link to={detailPath} className="board-card-title-link">
+              <h3 className="board-card-title">{heading}</h3>
             </Link>
+          )}
+          {thumb !== null ? (
+            onSelect ? (
+              <button
+                type="button"
+                className="board-card-thumb-btn"
+                aria-label={`${heading} 본문 보기`}
+                onClick={() => onSelect(post)}
+              >
+                <img src={thumb.url} alt="" className="board-card-thumb" loading="lazy" />
+              </button>
+            ) : (
+              <Link to={detailPath} className="board-card-thumb-link">
+                <img src={thumb.url} alt="" className="board-card-thumb" loading="lazy" />
+              </Link>
+            )
           ) : (
             <p className="board-card-excerpt">{post.body}</p>
           )}

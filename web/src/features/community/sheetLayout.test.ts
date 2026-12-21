@@ -84,9 +84,12 @@ describe("sheetLayout", () => {
     expect(stepSheetPreset("narrow", "narrower")).toBe("narrow");
   });
 
-  it("maps narrow preset to single pane and half/wide to split pane", () => {
+  it("maps narrow preset or squeezed width to single pane and half/wide to split pane", () => {
     expect(sheetPaneLayoutFor("narrow")).toBe("single");
     expect(sheetPaneLayoutFor("half")).toBe("split");
     expect(sheetPaneLayoutFor("wide")).toBe("split");
+    expect(sheetPaneLayoutFor("half", 360)).toBe("single");
+    expect(sheetPaneLayoutFor("half", 515)).toBe("split");
+    expect(sheetPaneLayoutFor("wide", 685)).toBe("split");
   });
 });

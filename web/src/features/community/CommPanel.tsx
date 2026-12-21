@@ -60,6 +60,53 @@ export interface CommPanelProps {
   readonly containerRef?: RefObject<HTMLElement | null>;
 }
 
+function shouldHandleSheetEscape(event: KeyboardEvent): boolean {
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return false;
+  if (ownsChartKeyboard(event)) return false;
+  if (useSelectionStore.getState().dialog !== null) return false;
+  if (document.querySelector("[role='dialog'], [role='alertdialog']") !== null) return false;
+  if (event.target instanceof Element && event.target.closest("[popover]") !== null) return false;
+  return true;
+}
+
+function usePanelEscape(open: boolean, layer: "workspace" | "page", close: () => void): void {
+  useEffect(() => {
+    if (!open) return;
+    if (layer === "workspace") {
+      const onKeyDown = (event: KeyboardEvent) => {
+        if (!shouldHandleSheetEscape(event)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+      };
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    }
+
+    const root = document.getElementById("root");
+    const shell = document.querySelector<HTMLElement>(".app-shell");
+    const onInsideShell = (event: KeyboardEvent) => {
+      if (!shouldHandleSheetEscape(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    const onOutsideRoot = (event: KeyboardEvent) => {
+      if (root !== null && event.target instanceof Node && root.contains(event.target)) return;
+      if (!shouldHandleSheetEscape(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    shell?.addEventListener("keydown", onInsideShell);
+    window.addEventListener("keydown", onOutsideRoot, true);
+    return () => {
+      shell?.removeEventListener("keydown", onInsideShell);
+      window.removeEventListener("keydown", onOutsideRoot, true);
+    };
+  }, [close, layer, open]);
+}
+
 function useAvailableSheetWidth(containerRef?: RefObject<HTMLElement | null>): number {
   const [containerWidth, setContainerWidth] = useState<number>(() => {
     const measured = containerRef?.current?.clientWidth;
@@ -89,25 +136,110 @@ function useAvailableSheetWidth(containerRef?: RefObject<HTMLElement | null>): n
   return Math.max(320, containerWidth - RAIL_RESERVE_PX);
 }
 
-export function CommPanel({ layer, containerRef }: CommPanelProps) {
+function ChatPanel({ close }: { readonly close: () => void }) {
+  const width = useCommPanelStore((s) => s.width);
+  const setWidth = useCommPanelStore((s) => s.setWidth);
+  const dragging = useRef<{ startX: number; startWidth: number } | null>(null);
+
+  const onResizeDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragging.current = { startX: event.clientX, startWidth: width };
+  };
+
+  const onResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragging.current === null) return;
+    const delta = dragging.current.startX - event.clientX;
+    setWidth(dragging.current.startWidth + delta);
+  };
+
+  const onResizeUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragging.current === null) return;
+    dragging.current = null;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const onResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "ArrowLeft") {
+      event.preventDefault();
+      setWidth(width + 20);
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+      setWidth(width - 20);
+    }
+  };
+
+  return (
+    <aside
+      className="comm-panel phone:hidden"
+      style={{ width }}
+      aria-label="채팅 판"
+      data-testid="comm-panel"
+      data-panel-kind="chat"
+    >
+      <div
+        className="comm-panel-resize"
+        data-testid="comm-panel-resize"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="채팅 판 폭 조절"
+        aria-valuenow={width}
+        aria-valuemin={COMM_PANEL_MIN_WIDTH}
+        aria-valuemax={COMM_PANEL_MAX_WIDTH}
+        tabIndex={0}
+        onPointerDown={onResizeDown}
+        onPointerMove={onResizeMove}
+        onPointerUp={onResizeUp}
+        onPointerCancel={onResizeUp}
+        onKeyDown={onResizeKeyDown}
+      />
+      <div className="comm-panel-inner">
+        <header className="comm-sheet-header">
+          <div className="comm-sheet-title-group">
+            <h3 className="comm-sheet-title">채팅</h3>
+          </div>
+          <div className="comm-sheet-actions">
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="판 닫기"
+              title="닫기 (Esc)"
+              onClick={close}
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
+        </header>
+        <div className="comm-panel-content">
+          <ChatTab />
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+interface RailSideSheetProps {
+  readonly tab: SideSheetTab;
+  readonly containerRef?: RefObject<HTMLElement | null>;
+  readonly close: () => void;
+}
+
+function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const nickname = useResolvedNickname();
 
-  const open = useCommPanelStore((s) => s.open);
-  const tab = useCommPanelStore((s) => s.tab);
-  const width = useCommPanelStore((s) => s.width);
-  const sheetWidths = useCommPanelStore((s) => s.sheetWidths);
+  const preset = useCommPanelStore((s) => s.sheetWidths[tab]);
   const selectedNewsId = useCommPanelStore((s) => s.selectedNewsId);
   const selectedBoardPostId = useCommPanelStore((s) => s.selectedBoardPostId);
   const pinnedSymbol = useCommPanelStore((s) => s.pinnedSymbol);
-  const openTab = useCommPanelStore((s) => s.openTab);
-  const close = useCommPanelStore((s) => s.close);
-  const setWidth = useCommPanelStore((s) => s.setWidth);
   const setSheetWidth = useCommPanelStore((s) => s.setSheetWidth);
-  const setSelectedNewsId = useCommPanelStore((s) => s.setSelectedNewsId);
-  const setSelectedBoardPostId = useCommPanelStore((s) => s.setSelectedBoardPostId);
+  const selectNewsItem = useCommPanelStore((s) => s.selectNewsItem);
+  const openBoardPost = useCommPanelStore((s) => s.openBoardPost);
+  const selectBoardPost = useCommPanelStore((s) => s.selectBoardPost);
   const setPinnedSymbol = useCommPanelStore((s) => s.setPinnedSymbol);
   const setUnreadNews = useCommPanelStore((s) => s.setUnreadNews);
 
@@ -125,126 +257,23 @@ export function CommPanel({ layer, containerRef }: CommPanelProps) {
   const [boardEditorOpen, setBoardEditorOpen] = useState(false);
   const [nickDialogOpen, setNickDialogOpen] = useState(false);
 
-  const chatDragging = useRef<{ startX: number; startWidth: number } | null>(null);
-  const sheetDragging = useRef<{ startX: number; startWidth: number } | null>(null);
-  const dragWidthRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
-      if (ownsChartKeyboard(event)) return;
-      if (useSelectionStore.getState().dialog !== null) return;
-      if (event.target instanceof Element && event.target.closest("[role='dialog'], [role='alertdialog'], [popover]") !== null) return;
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [close, open]);
+  const sheetDragging = useRef<{ startX: number; startWidth: number; latestWidth: number } | null>(null);
 
   useEffect(() => {
     setDragWidth(null);
-    dragWidthRef.current = null;
     sheetDragging.current = null;
-  }, [tab, open]);
+  }, [tab]);
 
-  if (!open) return null;
-  if (layer === "page" && tab === "symbol") return null;
-
-  if (!isSideSheetTab(tab)) {
-    const onChatResizeDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-      event.preventDefault();
-      event.currentTarget.setPointerCapture(event.pointerId);
-      chatDragging.current = { startX: event.clientX, startWidth: width };
-    };
-
-    const onChatResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (chatDragging.current === null) return;
-      const delta = chatDragging.current.startX - event.clientX;
-      setWidth(chatDragging.current.startWidth + delta);
-    };
-
-    const onChatResizeUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-      if (chatDragging.current === null) return;
-      chatDragging.current = null;
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
-    };
-
-    const onChatResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        setWidth(width + 20);
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault();
-        setWidth(width - 20);
-      }
-    };
-
-    return (
-      <aside
-        className="comm-panel phone:hidden"
-        style={{ width }}
-        aria-label="채팅 판"
-        data-testid="comm-panel"
-        data-panel-kind="chat"
-      >
-        <div
-          className="comm-panel-resize"
-          data-testid="comm-panel-resize"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="채팅 판 폭 조절"
-          aria-valuenow={width}
-          aria-valuemin={COMM_PANEL_MIN_WIDTH}
-          aria-valuemax={COMM_PANEL_MAX_WIDTH}
-          tabIndex={0}
-          onPointerDown={onChatResizeDown}
-          onPointerMove={onChatResizeMove}
-          onPointerUp={onChatResizeUp}
-          onPointerCancel={onChatResizeUp}
-          onKeyDown={onChatResizeKeyDown}
-        />
-        <div className="comm-panel-inner">
-          <header className="comm-sheet-header">
-            <div className="comm-sheet-title-group">
-              <h3 className="comm-sheet-title">채팅</h3>
-            </div>
-            <div className="comm-sheet-actions">
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="판 닫기"
-                title="닫기 (Esc)"
-                onClick={close}
-              >
-                <CloseIcon size={14} />
-              </button>
-            </div>
-          </header>
-          <div className="comm-panel-content">
-            <ChatTab />
-          </div>
-        </div>
-      </aside>
-    );
-  }
-
-  const preset = sheetWidths[tab];
   const resolvedWidth = resolveSheetWidthPx(preset, availableWidth);
   const displayedWidth = dragWidth ?? resolvedWidth;
-  const layout = sheetPaneLayoutFor(preset);
+  const layout = sheetPaneLayoutFor(preset, resolvedWidth);
   const mode: SheetDisplayMode = isPush ? "push" : "overlay";
   const maxWidth = resolveSheetWidthPx("wide", availableWidth);
 
   const onSheetResizeDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    sheetDragging.current = { startX: event.clientX, startWidth: resolvedWidth };
-    dragWidthRef.current = resolvedWidth;
+    sheetDragging.current = { startX: event.clientX, startWidth: resolvedWidth, latestWidth: resolvedWidth };
     setDragWidth(resolvedWidth);
   };
 
@@ -252,21 +281,19 @@ export function CommPanel({ layer, containerRef }: CommPanelProps) {
     if (sheetDragging.current === null) return;
     const delta = sheetDragging.current.startX - event.clientX;
     const next = clampSheetDragWidth(sheetDragging.current.startWidth + delta, availableWidth);
-    dragWidthRef.current = next;
+    sheetDragging.current.latestWidth = next;
     setDragWidth(next);
   };
 
   const onSheetResizeUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (sheetDragging.current === null) return;
-    const finalWidth = dragWidthRef.current ?? resolvedWidth;
+    const finalWidth = sheetDragging.current.latestWidth;
     sheetDragging.current = null;
-    dragWidthRef.current = null;
     setDragWidth(null);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
-    const snapped = nearestSheetPreset(finalWidth, availableWidth);
-    setSheetWidth(tab, snapped);
+    setSheetWidth(tab, nearestSheetPreset(finalWidth, availableWidth));
   };
 
   const onSheetResizeDoubleClick = () => {
@@ -422,38 +449,21 @@ export function CommPanel({ layer, containerRef }: CommPanelProps) {
         </header>
 
         <div className="comm-sheet-body">
-          {tab === "symbol" && <SymbolNotesTab layout={layout} hideHeader />}
+          {tab === "symbol" && <SymbolNotesTab layout={layout} />}
           {tab === "news" && (
             <NewsTab
               layout={layout}
               selectedId={selectedNewsId}
-              onSelectId={(id) => setSelectedNewsId(id)}
-              onExpandToSplit={() => {
-                if (sheetWidths.news === "narrow") {
-                  setSheetWidth("news", "half");
-                }
-              }}
-              onOpenBoardPost={(postId) => {
-                setSelectedBoardPostId(postId);
-                openTab("board");
-                if (useCommPanelStore.getState().sheetWidths.board === "narrow") {
-                  setSheetWidth("board", "half");
-                }
-              }}
+              onSelectId={selectNewsItem}
+              onOpenBoardPost={openBoardPost}
               onUnreadChange={setNewsHasUnread}
-              hideSubbar
             />
           )}
           {tab === "board" && (
             <BoardSheetTab
               layout={layout}
               selectedPostId={selectedBoardPostId}
-              onSelectPost={(postId) => {
-                setSelectedBoardPostId(postId);
-                if (postId !== null && sheetWidths.board === "narrow") {
-                  setSheetWidth("board", "half");
-                }
-              }}
+              onSelectPost={selectBoardPost}
               editorOpen={boardEditorOpen}
               onCloseEditor={() => setBoardEditorOpen(false)}
               onOpenEditor={handleOpenBoardEditor}
@@ -472,4 +482,17 @@ export function CommPanel({ layer, containerRef }: CommPanelProps) {
       />
     </aside>
   );
+}
+
+export function CommPanel({ layer, containerRef }: CommPanelProps) {
+  const open = useCommPanelStore((s) => s.open);
+  const tab = useCommPanelStore((s) => s.tab);
+  const close = useCommPanelStore((s) => s.close);
+
+  const visible = open && !(layer === "page" && tab === "symbol");
+  usePanelEscape(visible, layer, close);
+
+  if (!visible) return null;
+  if (!isSideSheetTab(tab)) return <ChatPanel close={close} />;
+  return <RailSideSheet tab={tab} containerRef={containerRef} close={close} />;
 }

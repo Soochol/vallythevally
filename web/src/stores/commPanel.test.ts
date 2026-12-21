@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_SHEET_WIDTHS } from "../features/community/sheetLayout";
 import {
   clampCommPanelWidth,
   COMM_PANEL_DEFAULT_WIDTH,
@@ -7,8 +6,10 @@ import {
   COMM_PANEL_MIN_WIDTH,
   COMM_PANEL_STORAGE_KEY,
   type CommPanelTab,
+  DEFAULT_SHEET_WIDTHS,
   hydrateCommPanelFromStorage,
   loadPersistedCommPanel,
+  syncInboxToCommPanel,
   useCommPanelStore,
 } from "./commPanel";
 
@@ -199,5 +200,36 @@ describe("commPanel store", () => {
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatBadgeMuted: false,
     });
+  });
+
+  it("widens narrow sheet on selectNewsItem/selectBoardPost/openBoardPost and syncs inbox without overwriting open news badge", () => {
+    const store = useCommPanelStore.getState();
+    store.setSheetWidth("board", "narrow");
+    store.setUnread("board", 2);
+    store.openBoardPost("post-77");
+    expect(useCommPanelStore.getState().open).toBe(true);
+    expect(useCommPanelStore.getState().tab).toBe("board");
+    expect(useCommPanelStore.getState().selectedBoardPostId).toBe("post-77");
+    expect(useCommPanelStore.getState().sheetWidths.board).toBe("half");
+    expect(useCommPanelStore.getState().unreadByTab.board).toBe(0);
+
+    store.setSheetWidth("board", "narrow");
+    store.selectBoardPost("post-88");
+    expect(useCommPanelStore.getState().selectedBoardPostId).toBe("post-88");
+    expect(useCommPanelStore.getState().sheetWidths.board).toBe("half");
+
+    store.setSheetWidth("news", "narrow");
+    store.selectNewsItem("b:bc-1");
+    expect(useCommPanelStore.getState().selectedNewsId).toBe("b:bc-1");
+    expect(useCommPanelStore.getState().sheetWidths.news).toBe("half");
+
+    store.close();
+    syncInboxToCommPanel({ unreadCount: 3, importantBanner: null });
+    expect(useCommPanelStore.getState().unreadNews).toBe(3);
+
+    store.openTab("news");
+    expect(useCommPanelStore.getState().unreadNews).toBe(0);
+    syncInboxToCommPanel({ unreadCount: 3, importantBanner: null });
+    expect(useCommPanelStore.getState().unreadNews).toBe(0);
   });
 });

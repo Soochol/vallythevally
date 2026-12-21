@@ -19,7 +19,7 @@ import { PageFrame } from "../pages/PageFrame";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented } from "../ui/Segmented";
-import { BoardPostCard } from "./BoardPostCard";
+import { BOARD_FEED_OPTIONS, BoardPostCard } from "./BoardPostCard";
 import { PostDetailView } from "./PostDetailView";
 import { PostEditorDialog } from "./PostEditorDialog";
 import "./board.css";
@@ -32,12 +32,6 @@ export interface BoardFilterState {
   readonly symbol: string | null;
   readonly q: string | null;
 }
-
-const FEED_OPTIONS = [
-  { value: "popular", label: "인기" },
-  { value: "picks", label: "운영 추천" },
-  { value: "latest", label: "최신" },
-] as const;
 
 export function parseBoardQuery(params: URLSearchParams): BoardFilterState {
   const rawFeed = params.get("feed");
@@ -195,7 +189,7 @@ export function BoardPage() {
             label="게시판 정렬"
             variant="plain"
             size="sm"
-            options={FEED_OPTIONS}
+            options={BOARD_FEED_OPTIONS}
             value={filter.feed}
             onChange={(next) => updateFilter({ feed: next })}
           />
