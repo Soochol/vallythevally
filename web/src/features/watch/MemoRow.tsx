@@ -1,9 +1,10 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import { ariaShortcutsOf, matchWatchRowHotkey } from "../../lib/hotkeys";
+import { useThemeMode } from "../../persist/useThemeMode";
 import { currentActionKeys, useActionKeys } from "../../stores/ui";
-import { isMemoColor, memoColorLabel, memoColorToken } from "./memoColors";
-import { MemoIcon, memoIconLabel } from "./memoIcons";
+import { computeMemoRowPaint, memoColorLabel } from "../../lib/memoStyle";
+import { MemoIcon, memoIconLabel, useMemoIconCatalog } from "./memoIcons";
 import type { HeadDrop } from "./useWatchDrag";
 import type { MemoHead } from "./watchVirtual";
 
@@ -39,19 +40,39 @@ export function memoTitle(group: WatchGroup): string {
 }
 
 export function MemoRow({ group, head, editing, drop, dragProps, trailing, editOnPress = false, onEdit, onMenu, onRemove, onStep }: MemoRowProps) {
-  const color = group.color !== undefined && isMemoColor(group.color) ? group.color : undefined;
-  const style = color === undefined ? undefined : ({ "--watch-memo-bg": memoColorToken(color) } as CSSProperties);
+  const mode = useThemeMode();
+  useMemoIconCatalog(group.icon !== undefined);
+  const hasContent = group.name !== "" || group.icon !== undefined;
+  const paint = computeMemoRowPaint({
+    color: group.color,
+    opacity: group.opacity,
+    effect: group.effect,
+    iconTint: group.iconTint,
+    mode,
+    hasContent,
+  });
+  const dropActive = drop !== undefined && drop.state !== "idle";
   const keyShortcuts = `${ariaShortcutsOf(useActionKeys(), MEMO_ROW_ACTION_IDS)} Shift+F10`.trim();
   const main = (from: HTMLElement) => from.closest("[data-memo-row]")!.querySelector<HTMLElement>("[data-memo]")!;
+  const content = (
+    <>
+      <MemoIcon icon={group.icon} color={paint.iconColor} />
+      {group.name !== "" && <span className="watch-memo-text">{group.name}</span>}
+    </>
+  );
+
   return (
     <div
       {...dragProps}
       data-memo-row={head}
-      data-memo-color={color}
+      data-memo-color={paint.color}
+      data-memo-effect={paint.color === undefined ? undefined : paint.effect}
+      data-memo-opacity={paint.color === undefined ? undefined : String(paint.opacity)}
+      data-memo-icon-tint={paint.iconColor === undefined ? undefined : ""}
       data-editing={editing ? "" : undefined}
-      data-drop-state={drop === undefined || drop.state === "idle" ? undefined : drop.state}
+      data-drop-state={dropActive ? drop.state : undefined}
       className="watch-memo"
-      style={style}
+      style={dropActive ? undefined : paint.rowStyle}
       onDragOver={drop?.over}
       onDragLeave={drop?.leave}
       onDrop={drop?.drop}
@@ -91,8 +112,11 @@ export function MemoRow({ group, head, editing, drop, dragProps, trailing, editO
           }
         }}
       >
-        <MemoIcon icon={group.icon} />
-        {group.name !== "" && <span className="watch-memo-text">{group.name}</span>}
+        {paint.chipStyle !== undefined ? (
+          <span className={hasContent ? "watch-memo-chip" : "watch-memo-chip watch-memo-chip-blank"} style={paint.chipStyle}>{content}</span>
+        ) : (
+          content
+        )}
       </button>
       {drop !== undefined && drop.note !== null && <span className="watch-memo-note" data-tone={drop.note.tone}>{drop.note.text}</span>}
       {trailing}

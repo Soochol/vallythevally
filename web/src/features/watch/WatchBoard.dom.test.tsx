@@ -412,24 +412,24 @@ test("색이 있는 메모를 지우면 색도 지워지고, 되돌리기를 누
     {
       ...SINGLE_LIST,
       groups: [
-        { id: "chip", name: "반도체", icon: "chip", color: "purple", symbols: ["005930", "000660"] },
-        { id: "cell", name: "2차전지", color: "yellow", symbols: ["086520"] },
+        { id: "chip", name: "반도체", icon: "cpu", color: "#6D4EBF", symbols: ["005930", "000660"] },
+        { id: "cell", name: "2차전지", color: "#776100", symbols: ["086520"] },
         { id: "net", name: "인터넷", symbols: ["035420"] },
       ],
     },
   ]);
   renderWithProviders(<WatchPanel id={WINDOW} />);
-  fireEvent.keyDown(screen.getByRole("button", { name: "메모 2차전지, 노랑 배경" }), { key: "Delete", code: "Delete" });
-  expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => [g.id, g.color])).toEqual([["chip", "purple"], ["net", undefined]]);
+  fireEvent.keyDown(screen.getByRole("button", { name: "메모 2차전지, 기본 노랑 배경" }), { key: "Delete", code: "Delete" });
+  expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => [g.id, g.color])).toEqual([["chip", "#6D4EBF"], ["net", undefined]]);
   undoLast();
   await waitFor(() => {
-    expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => [g.id, g.color])).toEqual([["chip", "purple"], ["cell", "yellow"], ["net", undefined]]);
+    expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => [g.id, g.color])).toEqual([["chip", "#6D4EBF"], ["cell", "#776100"], ["net", undefined]]);
   });
-  fireEvent.keyDown(screen.getByRole("button", { name: "메모 반도체, 보라 배경" }), { key: "Delete", code: "Delete" });
+  fireEvent.keyDown(screen.getByRole("button", { name: "메모 반도체, 기본 보라 배경" }), { key: "Delete", code: "Delete" });
   expect(useWatchlistStore.getState().lists[0]!.groups[0]).toEqual({ id: "chip", name: "", symbols: ["005930", "000660"] });
   undoLast();
   await waitFor(() => {
-    expect(useWatchlistStore.getState().lists[0]!.groups[0]).toEqual({ id: "chip", name: "반도체", icon: "chip", color: "purple", symbols: ["005930", "000660"] });
+    expect(useWatchlistStore.getState().lists[0]!.groups[0]).toEqual({ id: "chip", name: "반도체", icon: "cpu", color: "#6D4EBF", symbols: ["005930", "000660"] });
   });
 });
 
@@ -446,11 +446,11 @@ test("칸 맨 위 빈칸에 색만 골라 닫아도 빈칸 높이의 색 띠로 
   renderWithProviders(<WatchPanel id={WINDOW} />);
   expect(document.querySelectorAll(".watch-memo-fold, .watch-memo-line")).toHaveLength(0);
   act(() => {
-    useWatchlistStore.getState().editMemo("L", "top", { name: "", icon: undefined, color: "teal" });
+    useWatchlistStore.getState().editMemo("L", "top", { name: "", icon: undefined, color: "#007061" });
   });
-  const topButton = screen.getByRole("button", { name: "빈칸, 청록 배경" });
+  const topButton = screen.getByRole("button", { name: "빈칸, 기본 청록 배경" });
   expect(topButton.closest("[data-memo-row]")?.getAttribute("data-memo-row")).toBe("blank");
-  expect(topButton.closest("[data-memo-row]")?.getAttribute("data-memo-color")).toBe("teal");
+  expect(topButton.closest("[data-memo-row]")?.getAttribute("data-memo-color")).toBe("#007061");
 });
 
 test("원래 있던 빈칸에서 종목 찾기를 열었다가 닫아도 빈칸은 남는다", () => {
@@ -464,7 +464,7 @@ test("원래 있던 빈칸에서 종목 찾기를 열었다가 닫아도 빈칸�
   expect(useWatchlistStore.getState().lists[0]!.groups.map((g) => g.id)).toEqual(["chip", "cell", "net", "gap"]);
 });
 
-test("종목 메뉴의 위에 빈칸/메모 추가는 그 줄 위에 빈칸을 넣고 글자 칸을 열며, 쓴 글자는 곧바로 메모가 된다", () => {
+test("종목 메뉴의 위에 빈칸/메모 추가는 그 줄 위에 빈칸을 넣고 글자 칸을 열며, 쓴 글자는 곧바로 메모가 된다", async () => {
   seed(null);
   renderWithProviders(<WatchPanel id={WINDOW} />);
   fireEvent.contextMenu(cellAt(0).querySelector<HTMLElement>('li[data-code="000660"] [data-main]')!);
@@ -474,7 +474,8 @@ test("종목 메뉴의 위에 빈칸/메모 추가는 그 줄 위에 빈칸을 �
   const input = screen.getByRole("textbox", { name: "메모 글자" });
   expect(document.activeElement).toBe(input);
   fireEvent.change(input, { target: { value: "관찰" } });
-  fireEvent.click(screen.getByRole("button", { name: "별" }));
+  const starButton = await screen.findByRole("button", { name: "별" });
+  fireEvent.click(starButton);
   fireEvent.keyDown(input, { key: "Enter" });
   expect(screen.queryByRole("textbox", { name: "메모 글자" })).toBeNull();
   expect(memosByCell()[0]!.slice(0, 4)).toEqual(["메모 반도체", "005930", "메모 관찰", "000660"]);

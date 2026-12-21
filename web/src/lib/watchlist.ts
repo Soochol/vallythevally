@@ -1,6 +1,8 @@
+import type { MemoEffect } from "../api/generated/MemoEffect";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { WatchGroup } from "../api/generated/WatchGroup";
 import type { Watchlist } from "../api/generated/Watchlist";
+import { clampMemoOpacity, isMemoEffect, MAX_MEMO_OPACITY, migrateWatchGroup, MIN_MEMO_OPACITY } from "./memoStyle";
 
 export const WATCHLISTS_VERSION = 3;
 export const MAX_WATCHLISTS = 20;
@@ -98,7 +100,12 @@ const sameCodes = (a: readonly SymbolCode[], b: readonly SymbolCode[]) => a.leng
 
 export function sameWatchlist(a: Watchlist, b: Watchlist): boolean {
   return a.id === b.id && a.name === b.name && sameCodes(a.symbols, b.symbols) && a.groups.length === b.groups.length &&
-    a.groups.every((g, i) => g.id === b.groups[i]!.id && g.name === b.groups[i]!.name && g.icon === b.groups[i]!.icon && g.color === b.groups[i]!.color && sameCodes(g.symbols, b.groups[i]!.symbols));
+    a.groups.every((g, i) => {
+      const other = b.groups[i]!;
+      return g.id === other.id && g.name === other.name && g.icon === other.icon && g.color === other.color &&
+        g.opacity === other.opacity && g.effect === other.effect && (g.iconTint === true) === (other.iconTint === true) &&
+        sameCodes(g.symbols, other.symbols);
+    });
 }
 
 export function sameWatchlists(a: readonly Watchlist[], b: readonly Watchlist[]): boolean {
@@ -197,16 +204,26 @@ export function normalizeWatchlists(
   const taken = new Set(lists.flatMap((list) => list.groups.map((group) => group.id)));
   const next = lists.map((list) => {
     const looseCount = list.groups.length >= MAX_WATCH_GROUPS ? looseSymbols(list).length : 0;
-    const normalized = groupLooseSymbols(list, newId, taken);
-    if (normalized !== list) {
+    const grouped = groupLooseSymbols(list, newId, taken);
+    if (grouped !== list) {
       changed = true;
-      for (const group of normalized.groups) taken.add(group.id);
+      for (const group of grouped.groups) taken.add(group.id);
       if (looseCount > 0) {
-        const last = normalized.groups[normalized.groups.length - 1]!;
+        const last = grouped.groups[grouped.groups.length - 1]!;
         cappedMerges.push({ listName: list.name, groupName: last.name, count: looseCount });
       }
     }
-    return normalized;
+    let groupMigrated = false;
+    const migratedGroups = grouped.groups.map((group) => {
+      const migrated = migrateWatchGroup(group);
+      if (migrated !== group) groupMigrated = true;
+      return migrated;
+    });
+    if (groupMigrated) {
+      changed = true;
+      return { ...grouped, groups: migratedGroups };
+    }
+    return grouped;
   });
   return { lists: changed ? next : lists, changed, cappedMerges };
 }
@@ -351,40 +368,87 @@ const insertGroup = (list: Watchlist, at: number, group: WatchGroup): Watchlist 
 
 export type MemoPlace = { readonly after: string } | { readonly before: string } | null;
 
-export function addMemo(list: Watchlist, id: string, place: MemoPlace, codes: readonly SymbolCode[] = []): Watchlist {
+export interface MemoInitialStyle {
+  readonly color?: string | undefined;
+  readonly opacity?: number | undefined;
+  readonly effect?: MemoEffect | undefined;
+}
+
+function buildMemoGroup(id: string, symbols: SymbolCode[], initial?: MemoInitialStyle): WatchGroup {
+  if (initial?.color === undefined) return { id, name: "", symbols };
+  return {
+    id,
+    name: "",
+    color: initial.color,
+    ...(initial.opacity === undefined ? {} : { opacity: clampMemoOpacity(initial.opacity) }),
+    ...(initial.effect !== undefined && isMemoEffect(initial.effect) ? { effect: initial.effect } : {}),
+    symbols,
+  };
+}
+
+export function addMemo(list: Watchlist, id: string, place: MemoPlace, codes: readonly SymbolCode[] = [], initial?: MemoInitialStyle): Watchlist {
   if (!canAddGroup(list, id)) return list;
   const members = [...new Set(codes)].filter((c) => list.symbols.includes(c));
   const at = place === null ? -1 : list.groups.findIndex((g) => g.id === ("after" in place ? place.after : place.before));
-  return insertGroup(list, at < 0 ? list.groups.length : at + (place !== null && "after" in place ? 1 : 0), { id, name: "", symbols: members });
+  return insertGroup(list, at < 0 ? list.groups.length : at + (place !== null && "after" in place ? 1 : 0), buildMemoGroup(id, members, initial));
 }
 
-export function addMemoAboveRow(list: Watchlist, row: WatchRowRef, id: string): Watchlist {
+export function addMemoAboveRow(list: Watchlist, row: WatchRowRef, id: string, initial?: MemoInitialStyle): Watchlist {
   if (!canAddGroup(list, id)) return list;
   const group = list.groups.find((g) => g.id === row.groupId);
   const at = group?.symbols.indexOf(row.code) ?? -1;
   if (group === undefined || at < 0) return list;
   const above = withGroups(list, (gs) => gs.map((g) => (g === group ? { ...g, symbols: g.symbols.slice(0, at) } : g)));
-  return insertGroup(above, above.groups.findIndex((g) => g.id === group.id) + 1, { id, name: "", symbols: group.symbols.slice(at) });
+  return insertGroup(above, above.groups.findIndex((g) => g.id === group.id) + 1, buildMemoGroup(id, group.symbols.slice(at), initial));
 }
 
 export interface MemoContent {
   readonly name: string;
   readonly icon: string | undefined;
   readonly color: string | undefined;
+  readonly opacity?: number | undefined;
+  readonly effect?: MemoEffect | undefined;
+  readonly iconTint?: boolean | undefined;
 }
 
 const memoText = (typed: string): string => [...typed.trim()].slice(0, MAX_WATCH_MEMO).join("").trim();
 
-export function editMemo(list: Watchlist, id: string, { name, icon, color }: MemoContent): Watchlist {
-  const text = memoText(name);
-  if (!list.groups.some((g) => g.id === id && (g.name !== text || g.icon !== icon || g.color !== color))) return list;
-  return withGroups(list, (gs) => gs.map((g) => (g.id === id ? { id, name: text, ...(icon === undefined ? {} : { icon }), ...(color === undefined ? {} : { color }), symbols: g.symbols } : g)));
+export function editMemo(list: Watchlist, id: string, patch: MemoContent): Watchlist {
+  const current = list.groups.find((g) => g.id === id);
+  if (current === undefined) return list;
+  const text = memoText(patch.name);
+  const nextIcon = patch.icon;
+  const nextColor = patch.color;
+  const rawOpacity = "opacity" in patch ? patch.opacity : current.opacity;
+  const rawEffect = "effect" in patch ? patch.effect : current.effect;
+  const rawIconTint = "iconTint" in patch ? patch.iconTint : current.iconTint;
+  const nextOpacity = nextColor === undefined || rawOpacity === undefined ? undefined : clampMemoOpacity(rawOpacity);
+  const nextEffect = nextColor === undefined || rawEffect === undefined || !isMemoEffect(rawEffect) ? undefined : rawEffect;
+  const nextIconTint = nextColor !== undefined && rawIconTint === true ? true : undefined;
+  if (
+    current.name === text &&
+    current.icon === nextIcon &&
+    current.color === nextColor &&
+    current.opacity === nextOpacity &&
+    current.effect === nextEffect &&
+    (current.iconTint === true) === (nextIconTint === true)
+  ) return list;
+  return withGroups(list, (gs) => gs.map((g) => (g.id === id ? {
+    id,
+    name: text,
+    ...(nextIcon === undefined ? {} : { icon: nextIcon }),
+    ...(nextColor === undefined ? {} : { color: nextColor }),
+    ...(nextOpacity === undefined ? {} : { opacity: nextOpacity }),
+    ...(nextEffect === undefined ? {} : { effect: nextEffect }),
+    ...(nextIconTint === true ? { iconTint: true } : {}),
+    symbols: g.symbols,
+  } : g)));
 }
 
 export function removeMemo(list: Watchlist, id: string, above: string | null): Watchlist {
   if (above !== null) return deleteGroup(list, id, { moveTo: above });
   const vacant = list.groups.length > 1 && list.groups.some((g) => g.id === id && g.symbols.length === 0);
-  return vacant ? deleteGroup(list, id) : editMemo(list, id, { name: "", icon: undefined, color: undefined });
+  return vacant ? deleteGroup(list, id) : editMemo(list, id, { name: "", icon: undefined, color: undefined, opacity: undefined, effect: undefined, iconTint: undefined });
 }
 
 export type RowStep = -1 | 1 | "top";
@@ -714,7 +778,23 @@ export function parseWatchlists(x: unknown): Watchlist[] | null {
       id: l.id,
       name: l.name,
       symbols: [...members],
-      groups: groups.map((g) => ({ id: g.id, name: g.name, ...("icon" in g && typeof g.icon === "string" ? { icon: g.icon } : {}), ...("color" in g && typeof g.color === "string" ? { color: g.color } : {}), symbols: [...new Set(g.symbols)].filter((c) => members.has(c)) })),
+      groups: groups.map((g) => {
+        const opacity = "opacity" in g && typeof g.opacity === "number" && Number.isFinite(g.opacity) && g.opacity >= MIN_MEMO_OPACITY && g.opacity <= MAX_MEMO_OPACITY
+          ? Math.round(g.opacity)
+          : undefined;
+        const effect = "effect" in g && isMemoEffect(g.effect) ? g.effect : undefined;
+        const iconTint = "iconTint" in g && g.iconTint === true ? true : undefined;
+        return {
+          id: g.id,
+          name: g.name,
+          ...("icon" in g && typeof g.icon === "string" ? { icon: g.icon } : {}),
+          ...("color" in g && typeof g.color === "string" ? { color: g.color } : {}),
+          ...(opacity === undefined ? {} : { opacity }),
+          ...(effect === undefined ? {} : { effect }),
+          ...(iconTint === true ? { iconTint: true } : {}),
+          symbols: [...new Set(g.symbols)].filter((c) => members.has(c)),
+        };
+      }),
     });
   }
   return lists;

@@ -1,3 +1,4 @@
+export type ThemeMode = "dark" | "light";
 export type HexColor = string & { readonly __brand: "HexColor" };
 
 export const isHexColor = (value: unknown): value is HexColor => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value);
@@ -74,7 +75,7 @@ const PALETTE_NAME_MAP: ReadonlyMap<PaletteColorToken, string> = new Map(
   PALETTE_TABLE.flatMap((row) => row.swatches.map((swatch) => [swatch.token, swatch.name] as const)),
 );
 
-export const PALETTE_HEX: Readonly<Record<"dark" | "light", Readonly<Record<PaletteColorToken, HexColor>>>> = {
+export const PALETTE_HEX: Readonly<Record<ThemeMode, Readonly<Record<PaletteColorToken, HexColor>>>> = {
   dark: {
     "pal-red-strong": requireHex("#FBA7AA"),
     "pal-orange-strong": requireHex("#F6AD87"),
@@ -177,7 +178,7 @@ export function fromDrawingPaletteToken(value: string): PaletteColorToken | null
 
 export const paletteTokenName = (token: PaletteColorToken): string => PALETTE_NAME_MAP.get(token) ?? token;
 
-export const paletteHex = (token: PaletteColorToken, mode: "dark" | "light"): HexColor => PALETTE_HEX[mode][token];
+export const paletteHex = (token: PaletteColorToken, mode: ThemeMode): HexColor => PALETTE_HEX[mode][token];
 
 export function shiftPaletteToken(token: PaletteColorToken, offset: number): PaletteColorToken {
   if (offset === 0) return token;

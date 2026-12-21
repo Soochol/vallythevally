@@ -1,10 +1,25 @@
-import { type CSSProperties, type RefObject, useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
+import type { MemoEffect } from "../../api/generated/MemoEffect";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
+import type { HexColor } from "../../lib/colors";
+import {
+  clampMemoOpacity,
+  DEFAULT_MEMO_EFFECT,
+  DEFAULT_MEMO_OPACITY,
+  isMemoEffect,
+  migrateMemoColor,
+  migrateMemoIcon,
+  readLastMemoStyle,
+  writeLastMemoStyle,
+} from "../../lib/memoStyle";
 import { MAX_WATCH_MEMO } from "../../lib/watchlist";
+import { rememberColor } from "../../persist/recentColors";
+import { useThemeMode } from "../../persist/useThemeMode";
 import { Popover } from "../../ui/Popover";
-import { PopGroup, PopoverFrame } from "../overlay/PopoverFrame";
-import { MEMO_COLOR_NAMES, MEMO_COLORS, memoColorToken } from "./memoColors";
-import { MEMO_ICON_NAMES, MEMO_ICONS, MemoIcon } from "./memoIcons";
+import { PopoverFrame } from "../overlay/PopoverFrame";
+import { MemoColorControls } from "./MemoColorControls";
+import { MemoIconPicker, useMemoIconPickerState } from "./MemoIconPicker";
+import { rememberMemoIcon } from "./memoIcons";
 import { editMemo } from "./watchlistEdits";
 
 interface MemoEditorProps {
@@ -15,22 +30,111 @@ interface MemoEditorProps {
   readonly onClose: () => void;
 }
 
+const isArrowPagingIgnored = (target: EventTarget | null): boolean =>
+  target instanceof HTMLInputElement ||
+  target instanceof HTMLTextAreaElement ||
+  (target instanceof Element && target.closest('[role="tab"]') !== null);
+
 export function MemoEditor({ listId, group, root, onRemove, onClose }: MemoEditorProps) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   const [typed, setTyped] = useState(group.name);
+  const [fallbackStyle, setFallbackStyle] = useState(() => readLastMemoStyle());
   const [row] = useState<RefObject<HTMLElement | null>>(() => ({
     get current() {
       return root.current?.querySelector<HTMLElement>(`[data-watch-group="${CSS.escape(group.id)}"] [data-memo]`) ?? null;
     },
   }));
-  const edit = (name: string, icon: string | undefined, color: string | undefined) =>
-    editMemo(listId, group.id, { name, icon, color });
+
+  const mode = useThemeMode();
+  const iconPicker = useMemoIconPickerState();
+
+  const currentColor = migrateMemoColor(group.color);
+  const currentIcon = migrateMemoIcon(group.icon);
+  const currentOpacity = currentColor === undefined
+    ? fallbackStyle.opacity
+    : group.opacity === undefined
+      ? DEFAULT_MEMO_OPACITY
+      : clampMemoOpacity(group.opacity);
+  const currentEffect: MemoEffect = currentColor === undefined
+    ? fallbackStyle.effect
+    : group.effect !== undefined && isMemoEffect(group.effect)
+      ? group.effect
+      : DEFAULT_MEMO_EFFECT;
+  const currentIconTint = currentColor !== undefined && group.iconTint === true;
+
+  const commit = (patch: {
+    readonly name?: string;
+    readonly icon?: string | undefined;
+    readonly color?: HexColor | undefined;
+    readonly opacity?: number | undefined;
+    readonly effect?: MemoEffect | undefined;
+    readonly iconTint?: boolean | undefined;
+  }) => {
+    editMemo(listId, group.id, {
+      name: "name" in patch ? patch.name! : typed,
+      icon: "icon" in patch ? patch.icon : currentIcon,
+      color: "color" in patch ? patch.color : currentColor,
+      ...("opacity" in patch ? { opacity: patch.opacity } : {}),
+      ...("effect" in patch ? { effect: patch.effect } : {}),
+      ...("iconTint" in patch ? { iconTint: patch.iconTint } : {}),
+    });
+  };
+
+  const rememberStyle = (color: HexColor | null, opacity: number, effect: MemoEffect) => {
+    const next = { color, opacity, effect };
+    setFallbackStyle(next);
+    writeLastMemoStyle(next);
+  };
+
+  const pickColor = (hex: HexColor | undefined) => {
+    if (hex !== undefined) rememberColor(hex);
+    commit({ color: hex, opacity: currentOpacity, effect: currentEffect });
+    rememberStyle(hex ?? null, currentOpacity, currentEffect);
+  };
+
+  const changeOpacity = (nextOpacity: number) => {
+    const clamped = clampMemoOpacity(nextOpacity);
+    commit({ opacity: clamped, effect: currentEffect });
+    rememberStyle(currentColor ?? null, clamped, currentEffect);
+  };
+
+  const pickEffect = (nextEffect: MemoEffect) => {
+    commit({ opacity: currentOpacity, effect: nextEffect });
+    rememberStyle(currentColor ?? null, currentOpacity, nextEffect);
+  };
+
+  const pickIcon = (name: string | undefined) => {
+    if (name !== undefined) rememberMemoIcon(name);
+    commit({ icon: name });
+  };
+
   return (
-    <Popover anchor={row} follow role="dialog" aria-label="빈칸/메모 고치기" className="watch-memo-pop" onClose={onClose} onKeyDown={(e) => e.stopPropagation()}>
+    <Popover
+      anchor={row}
+      follow
+      role="dialog"
+      aria-label="빈칸/메모 고치기"
+      className="watch-memo-pop"
+      onClose={onClose}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (isArrowPagingIgnored(e.target)) return;
+        if (e.key === "ArrowRight" && iconPicker.stepPage(1)) {
+          e.preventDefault();
+        } else if (e.key === "ArrowLeft" && iconPicker.stepPage(-1)) {
+          e.preventDefault();
+        }
+      }}
+    >
       <PopoverFrame
         head={{ title: "빈칸/메모", onClose }}
-        footer={<button type="button" className="btn-ghost btn-sm" onClick={onRemove}>지우기</button>}
+        footer={
+          <>
+            <button type="button" className="btn-ghost btn-sm" onClick={onRemove}>지우기</button>
+            <span className="watch-memo-foot-hint">← → 쪽 넘김</span>
+          </>
+        }
       >
         <input
           ref={input}
@@ -43,7 +147,7 @@ export function MemoEditor({ listId, group, root, onRemove, onClose }: MemoEdito
           value={typed}
           onChange={(e) => {
             setTyped(e.target.value);
-            edit(e.target.value, group.icon, group.color);
+            commit({ name: e.target.value });
           }}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
@@ -51,32 +155,23 @@ export function MemoEditor({ listId, group, root, onRemove, onClose }: MemoEdito
             onClose();
           }}
         />
-        <PopGroup label="배경색" className="watch-memo-group">
-          <div className="watch-memo-colors">
-            <button type="button" aria-pressed={group.color === undefined} onClick={() => edit(typed, group.icon, undefined)}>없음</button>
-            {MEMO_COLOR_NAMES.map((color) => (
-              <button
-                key={color}
-                type="button"
-                aria-label={MEMO_COLORS[color]}
-                title={MEMO_COLORS[color]}
-                aria-pressed={group.color === color}
-                style={{ "--watch-memo-swatch": memoColorToken(color) } as CSSProperties}
-                onClick={() => edit(typed, group.icon, color)}
-              />
-            ))}
-          </div>
-        </PopGroup>
-        <PopGroup label="아이콘" className="watch-memo-group">
-          <div className="watch-memo-icons">
-            <button type="button" aria-pressed={group.icon === undefined} onClick={() => edit(typed, undefined, group.color)}>없음</button>
-            {MEMO_ICON_NAMES.map((icon) => (
-              <button key={icon} type="button" aria-label={MEMO_ICONS[icon].label} title={MEMO_ICONS[icon].label} aria-pressed={group.icon === icon} onClick={() => edit(typed, icon, group.color)}>
-                <MemoIcon icon={icon} />
-              </button>
-            ))}
-          </div>
-        </PopGroup>
+        <MemoColorControls
+          color={currentColor}
+          opacity={currentOpacity}
+          effect={currentEffect}
+          mode={mode}
+          onPickColor={pickColor}
+          onChangeOpacity={changeOpacity}
+          onPickEffect={pickEffect}
+        />
+        <MemoIconPicker
+          state={iconPicker}
+          icon={currentIcon}
+          iconTint={currentIconTint}
+          hasColor={currentColor !== undefined}
+          onPickIcon={pickIcon}
+          onToggleIconTint={(checked) => commit({ iconTint: checked })}
+        />
       </PopoverFrame>
     </Popover>
   );

@@ -1,3 +1,5 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
 import { toasts, undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
@@ -116,7 +118,7 @@ test("메모와 빈칸에는 접기 단추와 가로 선이 없고, 예전 colla
   }
 });
 
-test("메모 팝오버에 글자·배경색·아이콘 순서로 있고 8색 중 고르면 바로 칠해지며 새로고침과 휴대폰에도 남는다", async ({ scenario, page }) => {
+test("메모 팝오버에 글자·배경색(40색+없음)·효과·아이콘 순서로 있고 색을 고르면 hex로 저장되며 새로고침과 휴대폰에도 남는다", async ({ scenario, page }) => {
   await seed(scenario, [
     { id: "A", name: "반도체", icon: "chip", symbols: ["005930", "000660"] },
     { id: "B", name: "", symbols: ["086520"] },
@@ -127,32 +129,35 @@ test("메모 팝오버에 글자·배경색·아이콘 순서로 있고 8색 중
   const dialog = page.getByRole("dialog", { name: "빈칸/메모 고치기" });
   const input = dialog.getByRole("textbox", { name: "메모 글자" });
   const colorGroup = dialog.getByRole("group", { name: "배경색" });
+  const effectGroup = dialog.getByRole("group", { name: "효과" });
   const iconGroup = dialog.getByRole("group", { name: "아이콘" });
-  const boxes = await Promise.all([input.boundingBox(), colorGroup.boundingBox(), iconGroup.boundingBox()]);
+  const boxes = await Promise.all([input.boundingBox(), colorGroup.boundingBox(), effectGroup.boundingBox(), iconGroup.boundingBox()]);
   expect(boxes[0]!.y).toBeLessThan(boxes[1]!.y);
   expect(boxes[1]!.y).toBeLessThan(boxes[2]!.y);
-  const swatchNames = await colorGroup.getByRole("button").evaluateAll((buttons) =>
-    buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent?.trim()),
-  );
-  expect(swatchNames).toEqual(["없음", "회색", "노랑", "주황", "초록", "청록", "보라", "분홍"]);
+  expect(boxes[2]!.y).toBeLessThan(boxes[3]!.y);
+  await expect(colorGroup.locator("[data-memo-swatch]")).toHaveCount(40);
+  await expect(colorGroup.getByRole("button", { name: "없음", exact: true })).toBeVisible();
 
-  await colorGroup.getByRole("button", { name: "보라", exact: true }).click();
+  await colorGroup.getByRole("button", { name: "기본 보라", exact: true }).click();
   const paintedRow = panel(page).locator('[data-watch-group="A"] [data-memo-row]');
-  await expect(paintedRow).toHaveAttribute("data-memo-color", "purple");
+  await expect(paintedRow).toHaveAttribute("data-memo-color", "#6D4EBF");
+  await expect(paintedRow).toHaveAttribute("data-memo-effect", "fade");
+  await expect(paintedRow).toHaveAttribute("data-memo-opacity", "35");
   expect(await row(page, "005930").evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(stockBgBefore);
-  await pollSaved(() => served(scenario).groups[0]!.color).toBe("purple");
+  await pollSaved(() => served(scenario).groups[0]!.color).toBe("#6D4EBF");
+  await pollSaved(() => served(scenario).groups[0]!.icon).toBe("cpu");
   await page.keyboard.press("Escape");
 
   await page.reload();
-  await expect(panel(page).locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "purple");
+  await expect(panel(page).locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "#6D4EBF");
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await openPhoneMenuItem(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
-  await expect(sheet.locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "purple");
+  await expect(sheet.locator('[data-watch-group="A"] [data-memo-row]')).toHaveAttribute("data-memo-color", "#6D4EBF");
 
-  await sheet.getByRole("button", { name: "메모 반도체, 보라 배경", exact: true }).click();
+  await sheet.getByRole("button", { name: "메모 반도체, 기본 보라 배경", exact: true }).click();
   await page.getByRole("dialog", { name: "빈칸/메모 고치기" }).getByRole("group", { name: "배경색" }).getByRole("button", { name: "없음", exact: true }).click();
   await expect(sheet.locator('[data-watch-group="A"] [data-memo-row]')).not.toHaveAttribute("data-memo-color");
   await pollSaved(() => served(scenario).groups[0]!.color).toBeUndefined();
@@ -185,17 +190,17 @@ test("글자와 아이콘 없이 색만 고른 빈칸은 칸 맨 위에서도 �
   await open(page);
   await expect(panel(page).locator('[data-watch-group="A"] [data-memo-row]')).toHaveCount(0);
   await rowAction(page, "005930", "위에 빈칸/메모 추가");
-  await page.getByRole("dialog", { name: "빈칸/메모 고치기" }).getByRole("group", { name: "배경색" }).getByRole("button", { name: "청록", exact: true }).click();
+  await page.getByRole("dialog", { name: "빈칸/메모 고치기" }).getByRole("group", { name: "배경색" }).getByRole("button", { name: "기본 청록", exact: true }).click();
   await page.keyboard.press("Escape");
 
   const topStrip = panel(page).locator('[data-watch-group="A"] [data-memo-row]');
   await expect(topStrip).toHaveAttribute("data-memo-row", "blank");
-  await expect(topStrip).toHaveAttribute("data-memo-color", "teal");
+  await expect(topStrip).toHaveAttribute("data-memo-color", "#007061");
   const topBox = (await topStrip.boundingBox())!;
   const midBox = (await panel(page).locator('[data-watch-group="B"] [data-memo-row]').boundingBox())!;
   expect(Math.round(topBox.height)).toBe(Math.round(midBox.height));
   expect(Math.round(topBox.height)).toBe(Math.round((await row(page, "005930").boundingBox())!.height));
-  await pollSaved(() => served(scenario).groups[0]!.color).toBe("teal");
+  await pollSaved(() => served(scenario).groups[0]!.color).toBe("#007061");
 });
 
 test("글자 없이 닫으면 빈칸으로 남고 이름이 같은 메모도 따로 둔다", async ({ scenario, page }) => {
@@ -505,4 +510,86 @@ test("메모 글자는 --text-2로 보이고 종목 이름과 현재가는 본�
   const price = row(page, "086520").locator('[data-cell="price"] > span');
   await expect(price).toHaveCSS("color", colors.text);
   expect(colors.text).not.toBe(colors.text2);
+});
+
+test("메모 7종 효과 모두 높이가 기본 메모 줄과 같고 애니메이션·흐림·번지는 그림자가 없다", async ({ scenario, page }) => {
+  const effectGroups: WatchGroup[] = [
+    { id: "g-plain", name: "기본 메모", icon: "eye", symbols: ["005930"] },
+    { id: "g-flat", name: "평면 반도체", icon: "cpu", color: "#215FC4", opacity: 40, effect: "flat", symbols: ["000660"] },
+    { id: "g-fade", name: "흐려짐 2차전지", icon: "battery-charging", color: "#00723A", opacity: 45, effect: "fade", iconTint: true, symbols: ["086520"] },
+    { id: "g-edge", name: "막대 조선", icon: "ship", color: "#A44700", opacity: 50, effect: "edge", symbols: [] },
+    { id: "g-line", name: "밑줄 배당", icon: "hand-coins", color: "#6D4EBF", opacity: 50, effect: "line", symbols: [] },
+    { id: "g-chip", name: "꼬리표 바이오", icon: "dna", color: "#B63043", opacity: 50, effect: "chip", iconTint: true, symbols: [] },
+    { id: "g-sheen", name: "광택 AI", icon: "brain", color: "#006D7D", opacity: 45, effect: "sheen", symbols: [] },
+    { id: "g-hatch", name: "빗금 구분", icon: "sparkles", color: "#6F7378", opacity: 45, effect: "hatch", symbols: ["005935"] },
+  ];
+  await seed(scenario, effectGroups);
+  await open(page);
+  await expect(panel(page).locator('[data-watch-group="g-hatch"] [data-memo-row] svg')).toBeVisible();
+
+  const inspectEffects = async () =>
+    panel(page).evaluate((root) => {
+      const ids = ["g-plain", "g-flat", "g-fade", "g-edge", "g-line", "g-chip", "g-sheen", "g-hatch"];
+      return ids.map((id) => {
+        const el = root.querySelector<HTMLElement>(`[data-watch-group="${id}"] [data-memo-row]`)!;
+        const cs = getComputedStyle(el);
+        const shadowBlurs: string[] = [];
+        if (cs.boxShadow && cs.boxShadow !== "none") {
+          for (const layer of cs.boxShadow.split(/,(?![^(]*\))/)) {
+            const px = [...layer.matchAll(/-?\d+(?:\.\d+)?px/g)].map((m) => m[0]);
+            if (px.length >= 3) shadowBlurs.push(px[2]!);
+          }
+        }
+        return {
+          id,
+          effect: el.dataset.memoEffect ?? "plain",
+          height: Math.round(el.getBoundingClientRect().height * 100) / 100,
+          animationName: cs.animationName,
+          filter: cs.filter,
+          backdropFilter: cs.backdropFilter,
+          shadowBlurs,
+        };
+      });
+    });
+
+  const measured = await inspectEffects();
+  const baseHeight = measured[0]!.height;
+  for (const item of measured) {
+    expect(item.height, `${item.id} (${item.effect}) height`).toBe(baseHeight);
+    expect(item.animationName, `${item.id} animation`).toBe("none");
+    expect(item.filter, `${item.id} filter`).toBe("none");
+    expect(item.backdropFilter === "none" || item.backdropFilter === "", `${item.id} backdropFilter`).toBe(true);
+    for (const blur of item.shadowBlurs) {
+      expect(blur, `${item.id} box-shadow blur`).toBe("0px");
+    }
+  }
+
+  test.info().annotations.push({
+    type: "memo-effect-heights",
+    description: JSON.stringify(measured.map((m) => ({ effect: m.effect, height: m.height }))),
+  });
+
+  await panel(page).locator('[data-watch-group="g-fade"] [data-memo]').press("Enter");
+  const dialog = page.getByRole("dialog", { name: "빈칸/메모 고치기" });
+  await expect(dialog.locator("[data-memo-icon]").first()).toBeVisible();
+
+  const shotDir = path.resolve("../target/memo-verify");
+  await mkdir(shotDir, { recursive: true });
+  await writeFile(path.join(shotDir, "heights.json"), `${JSON.stringify(measured, null, 2)}\n`, "utf8");
+  await page.screenshot({ path: path.join(shotDir, "memo-dark.png") });
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "화이트 모드로 바꾸기" }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await panel(page).locator('[data-watch-group="g-fade"] [data-memo]').press("Enter");
+  await expect(dialog.locator("[data-memo-icon]").first()).toBeVisible();
+  await page.screenshot({ path: path.join(shotDir, "memo-light.png") });
+
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?screen=watch");
+  const phoneWatch = page.locator("section[aria-label='관심종목']");
+  await expect(phoneWatch.locator('[data-watch-group="g-chip"] .watch-memo-chip')).toBeVisible();
+  await expect(phoneWatch.locator('[data-watch-group="g-hatch"] [data-memo-row] svg')).toBeVisible();
+  await page.screenshot({ path: path.join(shotDir, "memo-mobile.png") });
 });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PALETTE_GRAYS, PALETTE_HEX, PALETTE_HUES as THEME_PALETTE_HUES, PALETTE_TOKENS, PALETTE_TONES } from "../lib/colors";
 import { DENSITY_SCALE } from "../persist/density";
-import { MEMO_COLOR_NAMES } from "../features/watch/memoColors";
 import { THEME_KEYS, themeFromKey } from "../persist/theme";
 import { CONTROL_DENSITY_TOKENS, parseControlDensityTable } from "./styleRules";
 import tokensCss from "./tokens.css?raw";
@@ -369,18 +368,6 @@ for (const theme of THEME_KEYS) {
     it("세로 격자 --grid보다 또렷하고 패널 구분선 --pane-line보다 옅다", () => {
       expect(lift("--day-sep"), theme).toBeGreaterThan(lift("--grid"));
       expect(lift("--day-sep"), theme).toBeLessThan(lift("--pane-line"));
-    });
-  });
-
-  describe(`[${theme}] 메모 배경색 7색`, () => {
-    it("7색 모두 정의돼 있고 메모 글자와 상승·하락 글자의 대비가 4.5:1 이상이다", () => {
-      for (const name of MEMO_COLOR_NAMES) {
-        const bgName = `--memo-${name}`;
-        const bg = color(bgName);
-        for (const fg of ["--text", "--text-2", ...directionText]) {
-          expect(ratio(fg, bg), `${theme} ${fg} × ${bgName}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
-        }
-      }
     });
   });
 

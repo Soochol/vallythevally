@@ -311,6 +311,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MaMethod>(),
         generated::<MaOrder>(),
         generated::<Market>(),
+        generated::<MemoEffect>(),
         generated::<Period>(),
         generated::<PriceField>(),
         generated::<Quote>(),

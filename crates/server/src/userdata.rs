@@ -3,7 +3,7 @@ use sqlx::Row;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqliteRow;
 
-use crate::api::{HeatmapTheme, HeatmapThemes, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, UiState, UnixSeconds, WatchGroup, Watchlist, Watchlists, WindowId, is_legacy_watchlist_merge};
+use crate::api::{HeatmapTheme, HeatmapThemes, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, UiState, UnixSeconds, WatchGroup, Watchlist, Watchlists, WindowId, is_legacy_watchlist_merge, migrate_legacy_watch_group};
 use crate::db::{AppDb, DbError};
 use crate::window_state::StoredWindow;
 
@@ -62,11 +62,31 @@ pub(crate) async fn get_watchlists_in(tx: &mut SqliteConnection) -> Result<Watch
         let list = lists.iter_mut().find(|l| l.id == list_id).ok_or_else(|| corrupt("watchlist_items", &list_id))?;
         list.symbols.push(SymbolCode(item.get("symbol")));
     }
-    let groups = sqlx::query("SELECT id, list_id, name, icon, color FROM watch_groups ORDER BY list_id, position").fetch_all(&mut *tx).await?;
+    let groups = sqlx::query("SELECT id, list_id, name, icon, color, opacity, effect, icon_tint FROM watch_groups ORDER BY list_id, position").fetch_all(&mut *tx).await?;
     for group in groups {
         let list_id: String = group.get("list_id");
         let list = lists.iter_mut().find(|l| l.id == list_id).ok_or_else(|| corrupt("watch_groups", &list_id))?;
-        list.groups.push(WatchGroup { id: group.get("id"), name: group.get("name"), icon: group.get("icon"), color: group.get("color"), symbols: Vec::new() });
+        let opacity = group
+            .get::<Option<i64>, _>("opacity")
+            .map(|v| u8::try_from(v).map_err(|e| corrupt("watch_groups.opacity", e)))
+            .transpose()?;
+        let effect = group
+            .get::<Option<String>, _>("effect")
+            .map(|v| from_wire_name("watch_groups.effect", v))
+            .transpose()?;
+        let icon_tint = group.get::<Option<i64>, _>("icon_tint").map(|v| v != 0);
+        let mut item = WatchGroup {
+            id: group.get("id"),
+            name: group.get("name"),
+            icon: group.get("icon"),
+            color: group.get("color"),
+            opacity,
+            effect,
+            icon_tint,
+            symbols: Vec::new(),
+        };
+        migrate_legacy_watch_group(&mut item);
+        list.groups.push(item);
     }
     let grouped = sqlx::query("SELECT group_id, list_id, symbol FROM watch_group_items ORDER BY group_id, position").fetch_all(&mut *tx).await?;
     for item in grouped {
@@ -116,12 +136,15 @@ pub(crate) async fn store_watchlists(tx: &mut SqliteConnection, all: &Watchlists
                 .await?;
         }
         for (group_position, group) in list.groups.iter().enumerate() {
-            sqlx::query("INSERT INTO watch_groups (id, list_id, name, icon, color, position) VALUES (?, ?, ?, ?, ?, ?)")
+            sqlx::query("INSERT INTO watch_groups (id, list_id, name, icon, color, opacity, effect, icon_tint, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
                 .bind(&group.id)
                 .bind(&list.id)
                 .bind(&group.name)
                 .bind(&group.icon)
                 .bind(&group.color)
+                .bind(group.opacity.map(i64::from))
+                .bind(group.effect.as_ref().map(wire_name))
+                .bind(group.icon_tint.map(i64::from))
                 .bind(group_position as i64)
                 .execute(&mut *tx)
                 .await?;
@@ -387,7 +410,7 @@ mod tests {
 
     use super::*;
     use crate::api::{
-        BalanceSort, CrosshairScope, Excludes, ExpectedSort, InvestorView, LayoutSync, LinkColor, Market, MinTradeAmount, NetDirection, NewsScope, Period, Ranking, RankingInvestor, RankingMarket, SurgeBaseline,
+        BalanceSort, CrosshairScope, Excludes, ExpectedSort, InvestorView, LayoutSync, LinkColor, Market, MemoEffect, MinTradeAmount, NetDirection, NewsScope, Period, Ranking, RankingInvestor, RankingMarket, SurgeBaseline,
         SurgeSort, TapeMatrixSettings, TradeUnit, TradingSession, Venue, ViewSpan, WatchGrid, WatchView, WindowContent, parse_layout_feed,
     };
 
@@ -408,7 +431,7 @@ mod tests {
     }
 
     fn group(id: &str, name: &str, codes: &[&str]) -> WatchGroup {
-        WatchGroup { id: id.into(), name: name.into(), icon: None, color: None, symbols: symbols(codes) }
+        WatchGroup { id: id.into(), name: name.into(), icon: None, color: None, opacity: None, effect: None, icon_tint: None, symbols: symbols(codes) }
     }
 
     fn watch(lists: Vec<Watchlist>, revision: i64) -> Watchlists {
@@ -565,7 +588,7 @@ mod tests {
 
         original.groups[0].name = String::new();
         original.groups[1].icon = Some("star".into());
-        original.groups[1].color = Some("purple".into());
+        original.groups[1].color = Some("#6D4EBF".into());
         original.groups.push(group("G3", "", &[]));
         original.groups.push(group("G4", "반도체", &["0158S0"]));
         let memos = watch(vec![original], 42);
@@ -595,16 +618,108 @@ mod tests {
         let db = AppDb::open(&path).await.unwrap();
         let mut expected = list(FIRST_LIST_ID, "기본", &["0158S0", "005930"]);
         expected.groups = vec![
-            WatchGroup { id: "G1".into(), name: "반도체".into(), icon: Some("chip".into()), color: None, symbols: symbols(&["005930"]) },
-            WatchGroup { id: "G2".into(), name: String::new(), icon: None, color: None, symbols: symbols(&["0158S0"]) },
+            WatchGroup { id: "G1".into(), name: "반도체".into(), icon: Some("cpu".into()), color: None, opacity: None, effect: None, icon_tint: None, symbols: symbols(&["005930"]) },
+            WatchGroup { id: "G2".into(), name: String::new(), icon: None, color: None, opacity: None, effect: None, icon_tint: None, symbols: symbols(&["0158S0"]) },
         ];
         assert_eq!(get_watchlists(&db).await.unwrap(), Watchlists { lists: vec![expected.clone()], revision: Revision(7), version: Some(3) });
 
-        expected.groups[0].color = Some("yellow".into());
-        expected.groups[1].color = Some("teal".into());
+        expected.groups[0].color = Some("#776100".into());
+        expected.groups[1].color = Some("#007061".into());
         let colored = Watchlists { lists: vec![expected], revision: Revision(8), version: Some(3) };
         put_watchlists(&db, &colored).await.unwrap();
         assert_eq!(get_watchlists(&db).await.unwrap(), colored);
+    }
+
+    #[tokio::test]
+    async fn reading_legacy_watch_groups_migrates_all_old_colors_and_icons() {
+        struct LegacyRow {
+            id: &'static str,
+            old_icon: Option<&'static str>,
+            old_color: Option<&'static str>,
+            want_icon: Option<&'static str>,
+            want_color: Option<&'static str>,
+        }
+        let row = |id, old_icon, old_color, want_icon, want_color| LegacyRow { id, old_icon, old_color, want_icon, want_color };
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("vally.db");
+        let legacy_rows = [
+            row("L01", Some("bolt"), Some("gray"), Some("zap"), Some("#6F7378")),
+            row("L02", Some("chip"), Some("yellow"), Some("cpu"), Some("#776100")),
+            row("L03", Some("battery"), Some("orange"), Some("battery-full"), Some("#A44700")),
+            row("L04", Some("flask"), Some("green"), Some("flask-conical"), Some("#00723A")),
+            row("L05", Some("coin"), Some("teal"), Some("coins"), Some("#007061")),
+            row("L06", Some("star"), Some("purple"), Some("star"), Some("#6D4EBF")),
+            row("L07", Some("flag"), Some("pink"), Some("flag"), Some("#A63685")),
+            row("L08", Some("eye"), None, Some("eye"), None),
+            row("L09", Some("clock"), None, Some("clock"), None),
+            row("L10", Some("pin"), None, Some("pin"), None),
+            row("L11", Some("ship"), None, Some("ship"), None),
+            row("L12", Some("heart"), None, Some("heart"), None),
+            row("L13", Some("check"), None, Some("check"), None),
+        ];
+        {
+            let pool = SqlitePoolOptions::new()
+                .connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true).synchronous(SqliteSynchronous::Off).foreign_keys(true))
+                .await
+                .unwrap();
+            sqlx::migrate!("./migrations").run_to(55, &pool).await.unwrap();
+            for (position, entry) in legacy_rows.iter().enumerate() {
+                sqlx::query("INSERT INTO watch_groups (id, list_id, name, icon, color, position) VALUES (?, ?, ?, ?, ?, ?)")
+                    .bind(entry.id)
+                    .bind(FIRST_LIST_ID)
+                    .bind(format!("메모 {position}"))
+                    .bind(entry.old_icon)
+                    .bind(entry.old_color)
+                    .bind(position as i64)
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+            }
+            pool.close().await;
+        }
+        let db = AppDb::open(&path).await.unwrap();
+        let loaded = get_watchlists(&db).await.unwrap();
+        let got: Vec<_> = loaded.lists[0]
+            .groups
+            .iter()
+            .map(|g| (g.id.as_str(), g.icon.as_deref(), g.color.as_deref(), g.opacity, g.effect, g.icon_tint))
+            .collect();
+        let want: Vec<_> = legacy_rows
+            .iter()
+            .map(|entry| (entry.id, entry.want_icon, entry.want_color, None, None, None))
+            .collect();
+        assert_eq!(got, want);
+    }
+
+    #[tokio::test]
+    async fn watch_groups_round_trip_memo_style_fields() {
+        let db = AppDb::test_temp().await;
+        let mut first = list(FIRST_LIST_ID, "기본", &["005930", "000660"]);
+        first.groups = vec![
+            WatchGroup {
+                id: "S1".into(),
+                name: "반도체".into(),
+                icon: Some("building-2".into()),
+                color: Some("#215FC4".into()),
+                opacity: Some(45),
+                effect: Some(MemoEffect::Fade),
+                icon_tint: Some(true),
+                symbols: symbols(&["005930"]),
+            },
+            WatchGroup {
+                id: "S2".into(),
+                name: "관찰".into(),
+                icon: Some("gamepad-2".into()),
+                color: Some("#8A6200".into()),
+                opacity: Some(100),
+                effect: Some(MemoEffect::Hatch),
+                icon_tint: Some(false),
+                symbols: symbols(&["000660"]),
+            },
+        ];
+        let styled = watch(vec![first], 1);
+        put_watchlists(&db, &styled).await.unwrap();
+        assert_eq!(get_watchlists(&db).await.unwrap(), styled);
     }
 
     #[tokio::test]
