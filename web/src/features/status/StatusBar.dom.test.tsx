@@ -6,6 +6,7 @@ import { useServerModeStore } from "../../api/serverMode";
 import { defaultSlotColor } from "../../chart/indicators/kinds";
 import { addIndicator, SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
+import { hydrateCommPanelFromStorage, useCommPanelStore } from "../../stores/commPanel";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomStore } from "../../stores/kiwoom";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
@@ -51,6 +52,8 @@ function resetStores() {
   useKeyPresenceStore.getState().setEngine("off");
   useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
   useSelectionStore.setState({ activeCell: windowId("cell-0") });
+  localStorage.clear();
+  hydrateCommPanelFromStorage();
 }
 
 beforeEach(() => {
@@ -202,4 +205,62 @@ test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고
   expect(within(footer()).getByTestId("relay-limit-chip").textContent).toBe("실시간 200종목까지");
   expect(within(footer()).queryByTestId("direct-seat-chip")).toBeNull();
   client.clear();
+});
+
+test("push 모드 사이드 시트 실제 폭을 --status-comm에 반영하고 overlay 모드에서는 0px로 둔다", () => {
+  const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
+  let pushMatches = true;
+  const listeners = new Set<() => void>();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(width >= 1280px)" ? pushMatches : query.includes("min-width") || query.includes("width >="),
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: (_event: string, listener: () => void) => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_event: string, listener: () => void) => {
+      listeners.delete(listener);
+    },
+    dispatchEvent: () => false,
+  }));
+
+  try {
+    Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true, writable: true });
+    renderWithProviders(<StatusBar rail />);
+    const footer = () => screen.getByRole("contentinfo");
+    const statusComm = () => footer().style.getPropertyValue("--status-comm");
+
+    act(() => useCommPanelStore.getState().openTab("news"));
+    expect(statusComm()).toBe("calc(360px + var(--island-gap))");
+
+    act(() => useCommPanelStore.getState().openTab("board"));
+    expect(statusComm()).toBe("calc(685px + var(--island-gap))");
+
+    act(() => useCommPanelStore.getState().openTab("symbol"));
+    expect(statusComm()).toBe("calc(685px + var(--island-gap))");
+
+    act(() => useCommPanelStore.getState().setSheetWidth("symbol", "wide"));
+    expect(statusComm()).toBe("calc(913px + var(--island-gap))");
+
+    act(() => {
+      pushMatches = false;
+      for (const listener of listeners) listener();
+    });
+    expect(statusComm()).toBe("0px");
+
+    act(() => {
+      pushMatches = true;
+      for (const listener of listeners) listener();
+    });
+    expect(statusComm()).toBe("calc(913px + var(--island-gap))");
+
+    act(() => useCommPanelStore.getState().close());
+    expect(statusComm()).toBe("0px");
+  } finally {
+    if (originalInnerWidth) {
+      Object.defineProperty(window, "innerWidth", originalInnerWidth);
+    }
+  }
 });
