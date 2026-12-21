@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, hubStreams, kstMs, marketLayout, registeredSymbols, seedVaultKeys, sendTo, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
-import { clickVaultButton, leaveSavedKeyStep, waitVaultFrame } from "./fixtures/vault";
+import { clickVaultButton, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, fixedWait, openShellAlert, shellAlert, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
@@ -212,24 +212,18 @@ function suite(withGateway: boolean): void {
       await gate.getByRole("button", { name: "키 연결하기" }).click();
       await connectAccountFromSettings(page);
 
-      const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
-      await expect(wizard).toBeVisible();
-      await wizard.getByRole("button", { name: /^키움증권/ }).click();
-      await wizard.getByRole("button", { name: "다음" }).click();
-      await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
-      await wizard.getByRole("button", { name: "다음" }).click();
-
-      const frame = await waitVaultFrame(wizard, "keys");
+      const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+      await settings.getByRole("radio", { name: /^키움증권/ }).click();
+      const frame = await waitVaultFrame(settings, "add");
       await frame.getByRole("textbox", { name: "키 이름" }).fill(KEY_ONE.label);
       await frame.getByRole("textbox", { name: "앱키" }).fill(KEY_ONE.appKey);
       await frame.getByLabel("시크릿").fill(KEY_ONE.appSecret);
-      await clickVaultButton(wizard, "keys", "키 저장");
-      await leaveSavedKeyStep(wizard);
+      await clickVaultButton(settings, "add", "키움 키 저장");
 
-      await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
-      expect(await wizard.innerText()).not.toContain("게이트웨이");
-      await wizard.getByRole("button", { name: "완료" }).click();
-      await expect(wizard).toHaveCount(0);
+      await expect(settings.getByRole("heading", { name: "증권사 · 계좌", level: 2 })).toBeVisible();
+      expect(await settings.innerText()).not.toContain("게이트웨이");
+      await settings.getByRole("button", { name: "닫기" }).first().click();
+      await expect(settings).toHaveCount(0);
 
       await expect(page.getByTestId("key-gate")).toHaveCount(0);
       await expect(win(page)).toBeVisible();

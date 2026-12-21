@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { APP_ORIGIN, showDirectMeta } from "./fixtures/direct-app";
 import { clickVaultButton, SyntheticGateway, waitVaultFrame } from "./fixtures/vault";
 import { cell, expect, test as base } from "./harness";
-import { openSystemSettings } from "./system-menu";
+import { openKeyWizardFromMenu } from "./system-menu";
 
 const APP_KEY = "SYNTH-APPKEY-picker-e2e";
 const SECRET = "SYNTH-SECRET-picker-e2e";
@@ -23,8 +23,7 @@ async function openWizard(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await openSystemSettings(page);
-  await page.getByRole("button", { name: "계좌 연결" }).click();
+  await openKeyWizardFromMenu(page);
   const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   await expect(wizard).toBeVisible();
   return wizard;

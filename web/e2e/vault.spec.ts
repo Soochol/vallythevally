@@ -4,7 +4,7 @@ import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { clickVaultButton, expectVaultFitsContent, leaveSavedKeyStep, SyntheticGateway, VAULT_ORIGIN, vaultHeights, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { cell, expect, fixedWait, test as base } from "./harness";
-import { openSystemSettings } from "./system-menu";
+import { openKeyWizardFromMenu, openSystemSettings } from "./system-menu";
 
 const SECRET = "SYNTH-SECRET-vault-e2e";
 const APP_KEY = "SYNTH-APPKEY-vault-e2e";
@@ -71,7 +71,11 @@ async function startDirectSettings(page: Page) {
 }
 
 async function openWizardKeysStep(page: Page) {
-  await dialog(page).getByRole("button", { name: "계좌 연결" }).click();
+  if ((await dialog(page).count()) > 0) {
+    await dialog(page).getByRole("button", { name: "닫기" }).first().click();
+    await expect(dialog(page)).toHaveCount(0);
+  }
+  await openKeyWizardFromMenu(page);
   const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   await expect(wizard).toBeVisible();
   if ((await wizard.getByRole("group", { name: "증권사 고르기" }).count()) > 0) {
@@ -448,6 +452,7 @@ test("웹 변형 금고 헤더는 127.0.0.1 연결을 CSP로 막고, 앱 전용 
   await expect(settingsTab.or(connectAccount).first()).toBeVisible();
   if ((await connectAccount.count()) === 0) await settingsTab.click();
   await connectAccount.click();
+  await dialog(appPage).getByRole("radio", { name: /^키움증권/ }).click();
   await expect.poll(() => iframeMetrics(appPage)).toMatchObject({ src: `${VAULT_ORIGIN}/app/vault.html` });
   const appVaultFrame = appPage.frames().find((frame) => frame.url().startsWith(`${VAULT_ORIGIN}/app/vault.html`))!;
   const appResult = await appVaultFrame.evaluate(async (port: number) => {
@@ -530,9 +535,10 @@ test("계좌 연결 화면은 새 키 폼만 보이고 기존 키와 삭제 버�
   void gateway;
   await startWithKeys(page, kiwoom, [ALFA]);
   await page.getByRole("button", { name: "계좌 연결" }).click();
+  await dialog(page).getByRole("radio", { name: /^키움증권/ }).click();
   const frame = await waitVaultFrame(dialog(page), "add");
   await expect(frame.getByRole("textbox", { name: "앱키" })).toBeVisible();
-  await expect(frame.getByRole("button", { name: "키 저장" })).toBeVisible();
+  await expect(frame.getByRole("button", { name: "키움 키 저장" })).toBeVisible();
   await expect(frame.getByRole("button", { name: /삭제|키 하나 더 추가|키 교체/ })).toHaveCount(0);
   await expect(frame.getByText("ALFA")).toHaveCount(0);
 

@@ -442,20 +442,16 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 실시�
   await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
 
   await openSystemSettings(page);
-  await page.getByRole("dialog", { name: "시스템 설정" }).getByRole("button", { name: "계좌 연결" }).click();
-  const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
-  await expect(wizard).toBeVisible();
-  await wizard.getByRole("button", { name: /^키움증권/ }).click();
-  await wizard.getByRole("button", { name: "다음" }).click();
-  await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
-  await wizard.getByRole("button", { name: "다음" }).click();
-  const frame = await waitVaultFrame(wizard, "keys");
+  const settings = settingsDialog(page);
+  await settings.getByRole("button", { name: "계좌 연결" }).click();
+  await settings.getByRole("radio", { name: /^키움증권/ }).click();
+  const frame = await waitVaultFrame(settings, "add");
   await frame.getByRole("textbox", { name: "키 이름" }).fill(KEY_ONE.label);
   await frame.getByRole("textbox", { name: "앱키" }).fill(KEY_ONE.appKey);
   await frame.getByLabel("시크릿").fill(KEY_ONE.appSecret);
-  await clickVaultButton(wizard, "keys", "키 저장");
-  await expect(frame.getByText(`키움 · ${KEY_ONE.label}`)).toBeVisible();
-  await wizard.getByRole("button", { name: "나중에 하기" }).click();
+  await clickVaultButton(settings, "add", "키움 키 저장");
+  await expect(settings.getByRole("heading", { name: "증권사 · 계좌", level: 2 })).toBeVisible();
+  await settings.getByRole("button", { name: "닫기" }).click();
 
   await expect.poll(() => kiwoom.tokenRequests.filter((request) => request.appKey === KEY_ONE.appKey).length).toBe(1);
   await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);

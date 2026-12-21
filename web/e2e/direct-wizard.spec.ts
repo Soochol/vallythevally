@@ -4,8 +4,8 @@ import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { clickVaultButton, leaveSavedKeyStep, SyntheticGateway, VAULT_ORIGIN, waitVaultFrame } from "./fixtures/vault";
 import { ACCOUNT } from "./fixtures/vault-engine";
 import { cell, expect, test as base } from "./harness";
-import { openPhoneMoreItem, PHONE } from "./phone";
-import { openSystemSettings } from "./system-menu";
+import { PHONE } from "./phone";
+import { accountMenuButton, openKeyWizardFromMenu } from "./system-menu";
 
 const APP_KEY = "SYNTH-APPKEY-wizard-e2e";
 const SECRET = "SYNTH-SECRET-wizard-e2e";
@@ -47,8 +47,7 @@ async function toKeyStep(wizard: Locator) {
 async function openWizard(page: Page) {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await openSystemSettings(page);
-  await page.getByRole("button", { name: "계좌 연결" }).click();
+  await openKeyWizardFromMenu(page);
   return page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
 }
 
@@ -86,6 +85,11 @@ test("키를 저장하면 입력 폼이 접히고, 하나 더 추가는 기존 �
 });
 
 test("보안 칸이 늦게 준비돼도 이미 고른 증권사 단계에서 넘어가지 않고 차례대로 키 입력까지 간다", async ({ page, gateway }) => {
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await accountMenuButton(page).click();
+  const startWizard = page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "키 등록 시작" });
+  await expect(startWizard).toBeVisible();
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -94,7 +98,8 @@ test("보안 칸이 늦게 준비돼도 이미 고른 증권사 단계에서 넘
     if (route.request().resourceType() === "document") await held;
     await route.fallback();
   });
-  const wizard = await openWizard(page);
+  await startWizard.click();
+  const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   const steps = wizard.getByRole("list", { name: "설정 단계" }).getByRole("listitem");
   await wizard.getByRole("button", { name: /^키움증권/ }).click();
   release();
@@ -162,8 +167,7 @@ test.describe("휴대폰", () => {
 
   test("단계 표시는 지금 단계 한 줄이다", async ({ page, gateway }) => {
     await page.goto("/?tab=me");
-    await openPhoneMoreItem(page, "증권사 · 계좌");
-    await page.getByRole("button", { name: "계좌 연결" }).click();
+    await openKeyWizardFromMenu(page);
     const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
     await toKeyStep(wizard);
     await expect(wizard.getByText("3 / 4 · 키 입력")).toBeVisible();
@@ -172,8 +176,7 @@ test.describe("휴대폰", () => {
 
   test("금고 입력 칸은 가로로 넘치지 않고 누를 것이 모두 44px 이상이다", async ({ page, gateway }) => {
     await page.goto("/?tab=me");
-    await openPhoneMoreItem(page, "증권사 · 계좌");
-    await page.getByRole("button", { name: "계좌 연결" }).click();
+    await openKeyWizardFromMenu(page);
     await toKeyStep(page.getByRole("dialog", { name: "처음 설정 · 증권사 키" }));
     const frame = vault(page);
     await expect(frame.getByRole("textbox", { name: "앱키" })).toBeVisible();
