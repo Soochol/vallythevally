@@ -124,13 +124,18 @@ const sectors = (market: Market): Wire<MarketOverviewSectorsCard> => {
   };
 };
 
+const DETAIL_KEYS = ["financialInvestment", "investmentTrust", "pensionFund", "privateFund", "insurance", "bank", "otherFinancial", "state", "otherCorporation"] as const;
+
+const detailOf = (step: number) =>
+  Object.fromEntries(DETAIL_KEYS.map((key, at) => [key, (at - 4) * step * 10])) as Wire<MarketOverviewIntradayFlow>["points"][number]["institutionDetailEok"];
+
 const flow = (market: Market, period: MarketOverviewPeriod): Wire<MarketOverviewFlowCard> => ({
   context: context(market),
   period,
   investors: part([
-    { date: "2026-11-05", individualEok: 500, foreignEok: -300, institutionEok: -200 },
-    { date: "2026-11-06", individualEok: -100, foreignEok: 600, institutionEok: -500 },
-    { date: "2026-11-09", individualEok: -400, foreignEok: 100, institutionEok: 300 },
+    { date: "2026-11-05", individualEok: 500, foreignEok: -300, institutionEok: -200, institutionDetailEok: detailOf(1) },
+    { date: "2026-11-06", individualEok: -100, foreignEok: 600, institutionEok: -500, institutionDetailEok: detailOf(2) },
+    { date: "2026-11-09", individualEok: -400, foreignEok: 100, institutionEok: 300, institutionDetailEok: detailOf(3) },
   ]),
   program: part([
     { date: "2026-11-06", arbitrageEok: 10, nonArbitrageEok: 90, totalEok: 100 },
@@ -150,8 +155,6 @@ const flow = (market: Market, period: MarketOverviewPeriod): Wire<MarketOverview
       }
     : {}),
 });
-
-const DETAIL_KEYS = ["financialInvestment", "investmentTrust", "pensionFund", "privateFund", "insurance", "bank", "otherFinancial", "state", "otherCorporation"] as const;
 
 const intraday = (market: Market): Wire<MarketOverviewIntradayFlow> => ({
   context: context(market),

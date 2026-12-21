@@ -27,7 +27,7 @@ export function TopSection({
   enabled: boolean;
 }) {
   const isFutures = selection.target === "futures";
-  const figures = useFlowFigures(selection.market, period, enabled && !isFutures);
+  const { figures, detailCoverage } = useFlowFigures(selection.market, period, enabled && !isFutures);
   return (
     <MarketSection section={TOP}>
       <div className="mk-top" data-target={selection.target}>
@@ -41,7 +41,7 @@ export function TopSection({
           </div>
         </div>
         {!isFutures && (
-          <InstitutionRail market={selection.market} period={period} figures={figures} lines={selection.lines} onToggle={selection.toggleLine} />
+          <InstitutionRail market={selection.market} period={period} figures={figures} detailCoverage={detailCoverage} lines={selection.lines} onToggle={selection.toggleLine} />
         )}
       </div>
     </MarketSection>

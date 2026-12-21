@@ -100,6 +100,7 @@ button.mk-icard:focus-visible { outline: 2px solid var(--accent); outline-offset
 .mk-rail-row:hover:not(:disabled) { background: var(--hover); }
 .mk-rail-row[aria-pressed="true"] { background: var(--accent-soft); font-weight: 600; }
 .mk-rail-row:disabled { color: var(--text-off); cursor: default; }
+.mk-rail-row:disabled[data-has-value="true"] { color: var(--text); }
 .mk-rail-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .mk-rail-row b { font-weight: inherit; }
 .mk-rail-mark { display: inline-flex; align-items: center; }
