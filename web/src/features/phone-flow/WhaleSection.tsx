@@ -3,33 +3,68 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WhaleEvent } from "../../api/generated/WhaleEvent";
 import { useSymbolInfos } from "../../api/queries";
 import { formatWonShort } from "../../lib/won";
+import { Select } from "../menu/Select";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
-import { Badge, EmptyState, PHONE_DENSITY_HEIGHT, PHONE_VIRTUAL_OVERSCAN, Skeleton, VirtualList } from "../phone-ui";
+import {
+  Badge,
+  EmptyState,
+  PHONE_DENSITY_HEIGHT,
+  PHONE_VIRTUAL_OVERSCAN,
+  Segmented,
+  type SegmentedOption,
+  Skeleton,
+  VirtualList,
+} from "../phone-ui";
 import { LiveStatus } from "../ui/LiveStatus";
 import { formatWhaleTime } from "../whale/whaleModel";
-import type { ScatterPointInput } from "./flowModel";
+import {
+  filterWhaleEvents,
+  WHALE_AMOUNT_OPTIONS,
+  WHALE_BIG_TRADE_WON,
+  type WhaleAmountPreset,
+  type WhaleProgramPairInput,
+  type WhaleScope,
+} from "./flowModel";
 import { usePhoneWhaleStream } from "./usePhoneWhaleStream";
 import { useWatchlistFlowData } from "./useWatchlistFlowData";
-import { WhaleProgramScatter } from "./WhaleProgramScatter";
+import { WhaleProgramGroups } from "./WhaleProgramGroups";
 
 export interface WhaleSectionProps {
   readonly live: boolean;
   readonly onOpenStock: (symbol: SymbolCode) => void;
 }
 
-const DEFAULT_MIN_BAR_WON = 300_000_000;
+const SCOPE_OPTIONS: readonly SegmentedOption<WhaleScope>[] = [
+  { value: "mine", label: "내 종목" },
+  { value: "all", label: "전체" },
+];
 
 export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
   const density = usePhoneShellStore((state) => state.density);
   const rowHeight = PHONE_DENSITY_HEIGHT[density];
   const stream = usePhoneWhaleStream(live);
-  const watchFlow = useWatchlistFlowData({ live, leaseQuotes: true });
+  const watchFlow = useWatchlistFlowData({ live, leaseQuotes: false });
+  const [userScope, setUserScope] = useState<WhaleScope | null>(null);
+  const [minAmountWon, setMinAmountWon] = useState<WhaleAmountPreset>(0);
   const [visibleRange, setVisibleRange] = useState<{ readonly start: number; readonly end: number }>({
     start: 0,
     end: 24,
   });
 
-  const events = stream.snapshot.events;
+  const scope: WhaleScope = userScope ?? (watchFlow.symbols.length > 0 ? "mine" : "all");
+  const watchlistSet = useMemo(() => new Set<SymbolCode>(watchFlow.symbols), [watchFlow.symbols]);
+
+  const allEvents = stream.snapshot.events;
+  const events = useMemo(
+    () => filterWhaleEvents(allEvents, scope, watchlistSet, minAmountWon),
+    [allEvents, scope, watchlistSet, minAmountWon],
+  );
+  const hasAllMatchingAmount = useMemo(
+    () =>
+      scope === "mine" &&
+      filterWhaleEvents(allEvents, "all", watchlistSet, minAmountWon).length > 0,
+    [allEvents, scope, watchlistSet, minAmountWon],
+  );
 
   const requestedCodes = useMemo(() => {
     const set = new Set<SymbolCode>(watchFlow.symbols);
@@ -49,36 +84,23 @@ export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
     return map;
   }, [symbolInfos]);
 
-  const scatterPoints = useMemo<readonly ScatterPointInput[]>(() => {
-    const points: ScatterPointInput[] = [];
+  const pairItems = useMemo<readonly WhaleProgramPairInput[]>(() => {
+    const items: WhaleProgramPairInput[] = [];
     for (const code of watchFlow.symbols) {
       const summary = stream.snapshot.summaries.get(code);
       const micro = watchFlow.microBySymbol.get(code);
-      const whaleNet = summary !== undefined
-        ? summary.netWon / 1_000_000
-        : micro?.whaleNetMillionWon;
+      const whaleNet = summary !== undefined ? summary.netWon / 1_000_000 : micro?.whaleNetMillionWon;
       const programNet = micro?.programNetMillionWon;
       if (whaleNet === undefined || programNet === undefined) continue;
-      const whaleTotal = summary !== undefined ? (summary.buyWon + summary.sellWon) / 1_000_000 : 0;
-      const turnover = watchFlow.turnoverBySymbol.get(code) ?? whaleTotal;
-      points.push({
+      items.push({
         symbol: code,
         name: nameByCode.get(code) ?? code,
         whaleNetMillionWon: whaleNet,
         programNetMillionWon: programNet,
-        turnoverMillionWon: turnover,
       });
     }
-    return points;
-  }, [watchFlow.symbols, watchFlow.microBySymbol, watchFlow.turnoverBySymbol, stream.snapshot.summaries, nameByCode]);
-
-  const maxAmount = useMemo(() => {
-    let max = DEFAULT_MIN_BAR_WON;
-    for (const ev of events.slice(0, 60)) {
-      if (ev.amountWon > max) max = ev.amountWon;
-    }
-    return max;
-  }, [events]);
+    return items;
+  }, [watchFlow.symbols, watchFlow.microBySymbol, stream.snapshot.summaries, nameByCode]);
 
   const handleVisibleRange = useCallback((start: number, end: number) => {
     setVisibleRange((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
@@ -86,8 +108,8 @@ export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
 
   const renderRow = useCallback(
     (ev: WhaleEvent) => {
-      const barPct = Math.min(100, Math.round((ev.amountWon / maxAmount) * 100));
-      const sideMark = ev.side === "buy" ? "▲ 매수" : "▼ 매도";
+      const isBig = ev.amountWon >= WHALE_BIG_TRADE_WON;
+      const sideLabel = ev.side === "buy" ? "매수" : "매도";
       const displayName = nameByCode.get(ev.symbol) ?? ev.symbol;
       return (
         <button
@@ -96,43 +118,64 @@ export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
           data-row={String(ev.id)}
           data-symbol={ev.symbol}
           data-side={ev.side}
+          data-big={isBig ? "true" : undefined}
           onClick={() => onOpenStock(ev.symbol)}
         >
           <span className="phone-flow-whale-time num">{formatWhaleTime(ev.at)}</span>
           <span className="phone-flow-whale-name" data-symbol-name="">
             {displayName}
           </span>
-          <span className="phone-flow-whale-bar-track" aria-hidden="true">
-            <span
-              className="phone-flow-whale-bar-fill"
-              data-side={ev.side}
-              style={{ width: `${barPct}%` }}
-            />
+          <span className="phone-flow-whale-side" data-side={ev.side}>
+            {sideLabel}
           </span>
           <span className="phone-flow-whale-amt num" data-side={ev.side}>
-            {sideMark} {formatWonShort(ev.amountWon)}
+            {formatWonShort(ev.amountWon)}
           </span>
         </button>
       );
     },
-    [maxAmount, nameByCode, onOpenStock],
+    [nameByCode, onOpenStock],
   );
 
   const availability = stream.snapshot.availability;
-  const streamEmpty = availability === "signed_out" ? (
-    <EmptyState kind="none" title="로그인하면 고래 체결을 볼 수 있습니다" />
-  ) : availability === "no_source" ? (
-    <EmptyState kind="none" title="고래 체결 자료가 연결되지 않았습니다" />
-  ) : !stream.snapshot.initialized && live ? (
-    <Skeleton shape="row" rows={5} label="고래 체결을 불러오는 중입니다" />
-  ) : (
-    <EmptyState kind="waiting" title="고래 체결을 기다리는 중입니다" />
-  );
+  const hasAnyEvents = allEvents.length > 0;
+  const streamEmpty =
+    availability === "signed_out" ? (
+      <EmptyState kind="none" title="로그인하면 고래 체결을 볼 수 있습니다" />
+    ) : availability === "no_source" ? (
+      <EmptyState kind="none" title="고래 체결 자료가 연결되지 않았습니다" />
+    ) : !stream.snapshot.initialized && live ? (
+      <Skeleton shape="row" rows={5} label="고래 체결을 불러오는 중입니다" />
+    ) : hasAllMatchingAmount ? (
+      <EmptyState kind="none" title="내 종목의 고래 체결이 없습니다">
+        <button
+          type="button"
+          className="btn phone-flow-all-btn"
+          data-testid="flow-whale-show-all"
+          onClick={() => setUserScope("all")}
+        >
+          전체 보기
+        </button>
+      </EmptyState>
+    ) : hasAnyEvents && minAmountWon > 0 ? (
+      <EmptyState kind="none" title="선택한 금액 이상의 고래 체결이 없습니다">
+        <button
+          type="button"
+          className="btn phone-flow-all-btn"
+          data-testid="flow-whale-reset-amount"
+          onClick={() => setMinAmountWon(0)}
+        >
+          전체 금액 보기
+        </button>
+      </EmptyState>
+    ) : (
+      <EmptyState kind="waiting" title="고래 체결을 기다리는 중입니다" />
+    );
 
   return (
     <div className="phone-flow-whale" data-testid="flow-whale-section">
-      <WhaleProgramScatter
-        points={scatterPoints}
+      <WhaleProgramGroups
+        items={pairItems}
         hasWatchlist={watchFlow.symbols.length > 0}
         onSelectSymbol={onOpenStock}
       />
@@ -169,6 +212,24 @@ export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
               onToggle={stream.toggleManualPause}
             />
           </div>
+        </div>
+
+        <div className="phone-flow-stream-filters">
+          <Segmented<WhaleScope>
+            label="고래 체결 대상"
+            size="sm"
+            options={SCOPE_OPTIONS}
+            value={scope}
+            onChange={setUserScope}
+          />
+          <Select<WhaleAmountPreset>
+            label="최소 체결 금액"
+            value={minAmountWon}
+            options={WHALE_AMOUNT_OPTIONS}
+            onChange={setMinAmountWon}
+            showTriggerIcon={false}
+            className="phone-flow-filter-select"
+          />
         </div>
 
         <div

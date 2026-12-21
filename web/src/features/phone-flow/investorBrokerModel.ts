@@ -1,72 +1,11 @@
-import type { Bar } from "../../api/generated/Bar";
 import type { FeedBroker } from "../../api/generated/FeedBroker";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
-import type { InvestorDay } from "../../api/generated/InvestorDay";
+import type { KstDate } from "../../api/generated/KstDate";
+import type { MarketInstitutionDetailEok } from "../../api/generated/MarketInstitutionDetailEok";
 import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewFlowCard";
-import { brokerTracks, foreignSum } from "../brokers/board";
-import type { BrokerGrid } from "../brokers/model";
-import { buildTransferSteps, computeTransfer } from "../brokers/transfer";
-import { ALL_INVESTOR_COLUMNS, type InvestorFieldKey, investorFieldValue } from "../investors/columns";
-import { SUBJECT_LABEL, SUBJECTS, type Subject } from "../market-page/cumulativeLines";
+import { LINE_LABEL, SUBJECT_LABEL, SUBJECTS, type Subject } from "../market-page/cumulativeLines";
 import { investorTotals } from "../market-page/investorTotals";
-import type { PhoneDirection, PhoneTableSort } from "../phone-ui/types";
-
-export interface InvestorActorColumn {
-  readonly key: InvestorFieldKey;
-  readonly label: string;
-}
-
-export const INVESTOR_ACTOR_COLUMNS: readonly InvestorActorColumn[] = ALL_INVESTOR_COLUMNS.flatMap((col) =>
-  col.kind === "investor" && col.investorKey !== undefined
-    ? [{ key: col.investorKey, label: col.label }]
-    : [],
-);
-
-export type InvestorTableColumnKey = "day" | InvestorFieldKey;
-
-export interface InvestorActorBar {
-  readonly key: InvestorFieldKey;
-  readonly label: string;
-  readonly value: number;
-  readonly direction: PhoneDirection;
-  readonly seriesIndex: number;
-}
-
-export function buildTopInvestorBars(
-  latestDay: InvestorDay | undefined,
-  limit = 7,
-): readonly InvestorActorBar[] {
-  if (latestDay === undefined) return [];
-  const entries = INVESTOR_ACTOR_COLUMNS.map((col, index) => {
-    const value = investorFieldValue(latestDay, col.key);
-    const direction: PhoneDirection = value > 0 ? "up" : value < 0 ? "down" : "flat";
-    return {
-      key: col.key,
-      label: col.label,
-      value,
-      direction,
-      seriesIndex: (index % 10) + 1,
-      order: index,
-    };
-  });
-  entries.sort((a, b) => Math.abs(b.value) - Math.abs(a.value) || a.order - b.order);
-  return entries.slice(0, limit).map(({ order: _order, ...bar }) => bar);
-}
-
-export function sortInvestorDays(
-  rows: readonly InvestorDay[],
-  sort: PhoneTableSort<InvestorTableColumnKey> | null,
-): readonly InvestorDay[] {
-  if (sort === null) return rows;
-  const dir = sort.direction === "asc" ? 1 : -1;
-  return [...rows].sort((a, b) => {
-    if (sort.key === "day") {
-      return a.day.localeCompare(b.day) * dir;
-    }
-    const diff = investorFieldValue(a, sort.key) - investorFieldValue(b, sort.key);
-    return diff !== 0 ? diff * dir : b.day.localeCompare(a.day);
-  });
-}
+import type { PhoneDirection } from "../phone-ui/types";
 
 export interface MarketActorTotal {
   readonly subject: Subject;
@@ -92,6 +31,177 @@ export function buildMarketActorTotals(
       direction,
     };
   });
+}
+
+export type MarketActorSubjectKey =
+  | "foreign"
+  | "program"
+  | "institution"
+  | "individual"
+  | keyof MarketInstitutionDetailEok;
+
+export interface MarketTodayActorBar {
+  readonly subject: MarketActorSubjectKey;
+  readonly label: string;
+  readonly eok: number;
+  readonly direction: PhoneDirection;
+}
+
+export interface MarketTodayModel {
+  readonly date: KstDate | null;
+  readonly bars: readonly MarketTodayActorBar[];
+}
+
+const CORE_DETAIL_KEYS: readonly (keyof MarketInstitutionDetailEok)[] = [
+  "pensionFund",
+  "privateFund",
+  "investmentTrust",
+  "financialInvestment",
+];
+
+const EXTRA_DETAIL_KEYS: readonly (keyof MarketInstitutionDetailEok)[] = [
+  "insurance",
+  "bank",
+  "otherFinancial",
+  "state",
+  "otherCorporation",
+];
+
+function directionOf(value: number): PhoneDirection {
+  return value > 0 ? "up" : value < 0 ? "down" : "flat";
+}
+
+export function buildMarketTodayActorBars(
+  flowCard: MarketOverviewFlowCard | undefined,
+): MarketTodayModel {
+  if (flowCard === undefined) return { date: null, bars: [] };
+  const investors =
+    flowCard.investors.status === "ok"
+      ? [...flowCard.investors.value].sort((a, b) => a.date.localeCompare(b.date))
+      : [];
+  const programs =
+    flowCard.program.status === "ok"
+      ? [...flowCard.program.value].sort((a, b) => a.date.localeCompare(b.date))
+      : [];
+
+  const latestInvestor = investors.at(-1);
+  const matchingProgram =
+    latestInvestor !== undefined
+      ? (programs.find((day) => day.date === latestInvestor.date) ?? programs.at(-1))
+      : programs.at(-1);
+
+  if (latestInvestor === undefined) {
+    if (matchingProgram === undefined) return { date: null, bars: [] };
+    return {
+      date: matchingProgram.date,
+      bars: [
+        {
+          subject: "program",
+          label: SUBJECT_LABEL.program,
+          eok: matchingProgram.totalEok,
+          direction: directionOf(matchingProgram.totalEok),
+        },
+      ],
+    };
+  }
+
+  const bars: MarketTodayActorBar[] = [];
+  const foreignEok = Number(latestInvestor.foreignEok);
+  bars.push({
+    subject: "foreign",
+    label: LINE_LABEL.foreign,
+    eok: foreignEok,
+    direction: directionOf(foreignEok),
+  });
+
+  if (matchingProgram !== undefined) {
+    bars.push({
+      subject: "program",
+      label: SUBJECT_LABEL.program,
+      eok: matchingProgram.totalEok,
+      direction: directionOf(matchingProgram.totalEok),
+    });
+  }
+
+  const detail = latestInvestor.institutionDetailEok;
+  if (detail !== undefined) {
+    for (const key of CORE_DETAIL_KEYS) {
+      const value = detail[key];
+      bars.push({
+        subject: key,
+        label: LINE_LABEL[key],
+        eok: value,
+        direction: directionOf(value),
+      });
+    }
+    for (const key of EXTRA_DETAIL_KEYS) {
+      const value = detail[key];
+      if (value === 0) continue;
+      bars.push({
+        subject: key,
+        label: LINE_LABEL[key],
+        eok: value,
+        direction: directionOf(value),
+      });
+    }
+  } else {
+    const institutionEok = Number(latestInvestor.institutionEok);
+    bars.push({
+      subject: "institution",
+      label: LINE_LABEL.institution,
+      eok: institutionEok,
+      direction: directionOf(institutionEok),
+    });
+  }
+
+  const individualEok = Number(latestInvestor.individualEok);
+  bars.push({
+    subject: "individual",
+    label: LINE_LABEL.individual,
+    eok: individualEok,
+    direction: directionOf(individualEok),
+  });
+
+  return {
+    date: latestInvestor.date,
+    bars,
+  };
+}
+
+export interface MarketRecentInvestorRow {
+  readonly date: KstDate;
+  readonly dateLabel: string;
+  readonly foreignEok: number;
+  readonly institutionEok: number;
+  readonly individualEok: number;
+}
+
+export function formatMarketDayShort(date: KstDate): string {
+  const parts = date.split("-");
+  if (parts.length === 3) {
+    return `${parts[1]}/${parts[2]}`;
+  }
+  if (date.length === 8) {
+    return `${date.slice(4, 6)}/${date.slice(6, 8)}`;
+  }
+  return date;
+}
+
+export function buildMarketRecentDays(
+  flowCard: MarketOverviewFlowCard | undefined,
+  limit = 5,
+): readonly MarketRecentInvestorRow[] {
+  if (flowCard === undefined || flowCard.investors.status !== "ok") return [];
+  return [...flowCard.investors.value]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, limit)
+    .map((day) => ({
+      date: day.date,
+      dateLabel: formatMarketDayShort(day.date),
+      foreignEok: Number(day.foreignEok),
+      institutionEok: Number(day.institutionEok),
+      individualEok: Number(day.individualEok),
+    }));
 }
 
 export interface BrokerMirrorPair {
@@ -129,47 +239,4 @@ export function buildBrokerMirrorRows(
     });
   }
   return pairs;
-}
-
-export interface ForeignStreak {
-  readonly direction: "buy" | "sell";
-  readonly days: number;
-}
-
-export function computeForeignConsecutiveDays(rowsDesc: readonly InvestorDay[]): ForeignStreak | null {
-  const first = rowsDesc[0];
-  if (first === undefined || first.foreign === 0) return null;
-  const positive = first.foreign > 0;
-  let days = 0;
-  for (const row of rowsDesc) {
-    if (positive ? row.foreign > 0 : row.foreign < 0) days += 1;
-    else break;
-  }
-  return { direction: positive ? "buy" : "sell", days };
-}
-
-export interface BrokerTransferEstimate {
-  readonly src: string;
-  readonly dst: string;
-  readonly qty: number;
-}
-
-export function pickPrimaryTransferEstimate(
-  snapshots: readonly FeedBrokers[],
-  gapBefore: readonly boolean[],
-  bars: readonly Bar[],
-): BrokerTransferEstimate | null {
-  const steps = buildTransferSteps(snapshots, gapBefore, bars);
-  const first = steps[0];
-  const last = steps.at(-1);
-  if (first === undefined || last === undefined) return null;
-  const summary = computeTransfer(steps, { from: first.t, to: last.t }, "net");
-  const primary = summary.edges.find((edge) => !edge.isOther);
-  if (primary === undefined) return null;
-  return { src: primary.src, dst: primary.dst, qty: primary.qty };
-}
-
-export function computeBrokerForeignNet(grid: BrokerGrid): number | null {
-  const tracks = brokerTracks(grid);
-  return foreignSum(tracks, null);
 }

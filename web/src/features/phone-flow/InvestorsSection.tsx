@@ -1,171 +1,98 @@
 import { useMemo, useState } from "react";
-import type { InvestorDay } from "../../api/generated/InvestorDay";
 import type { Market } from "../../api/generated/Market";
-import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useMarketFlow } from "../../session/marketOverview";
-import { useSymbolInfos } from "../../api/queries";
-import { isIndexCode } from "../../lib/symbol";
-import {
-  formatDayShort,
-  formatInvestorValue,
-  investorFieldValue,
-  UNIT_SUFFIX,
-  valueTone,
-} from "../investors/columns";
-import { useInvestorDays } from "../investors/useInvestorDays";
-import { signedEok } from "../market-page/marketFormat";
-import { usePhoneShellStore } from "../phone-shell/phoneState";
+import { signedEok, toneOf } from "../market-page/marketFormat";
 import {
   DirectionBar,
   EmptyState,
   ErrorState,
-  PhoneTable,
-  type PhoneTableColumn,
-  type PhoneTableSort,
   Segmented,
   type SegmentedOption,
   Skeleton,
 } from "../phone-ui";
 import { useOverviewOn } from "../status/marketFeed";
-import {
-  buildMarketActorTotals,
-  buildTopInvestorBars,
-  INVESTOR_ACTOR_COLUMNS,
-  type InvestorTableColumnKey,
-  sortInvestorDays,
-} from "./investorBrokerModel";
-
-type InvestorsViewMode = "top7" | "all";
+import { TableHead } from "../ui/ColHead";
+import { buildMarketRecentDays, buildMarketTodayActorBars } from "./investorBrokerModel";
 
 const MARKET_OPTIONS: readonly SegmentedOption<Market>[] = [
   { value: "kospi", label: "코스피" },
   { value: "kosdaq", label: "코스닥" },
 ];
 
-const VIEW_OPTIONS: readonly SegmentedOption<InvestorsViewMode>[] = [
-  { value: "top7", label: "주요 7" },
-  { value: "all", label: "전체" },
-];
-
-const TABLE_ROW_CAP = 20;
-
 export interface InvestorsSectionProps {
   readonly live: boolean;
-  readonly symbol: SymbolCode;
-  readonly onOpenStock: (symbol: SymbolCode) => void;
 }
 
-export function InvestorsSection({ live, symbol, onOpenStock }: InvestorsSectionProps) {
+export function InvestorsSection({ live }: InvestorsSectionProps) {
   const [market, setMarket] = useState<Market>("kospi");
-  const [viewMode, setViewMode] = useState<InvestorsViewMode>("top7");
-  const [sort, setSort] = useState<PhoneTableSort<InvestorTableColumnKey> | null>({
-    key: "day",
-    direction: "desc",
-  });
-
-  const density = usePhoneShellStore((state) => state.density);
   const flowOn = useOverviewOn("flow");
   const marketFlow = useMarketFlow(market, "5", { enabled: live && flowOn });
-  const validSymbol = !isIndexCode(symbol);
-  const investorDays = useInvestorDays(symbol, "eok", live && validSymbol, live);
 
-  const symbolInfos = useSymbolInfos(validSymbol ? [symbol] : []);
-  const symbolName = symbolInfos[0]?.name ?? symbol;
-
-  const marketTotals = useMemo(() => buildMarketActorTotals(marketFlow.data), [marketFlow.data]);
-  const marketMaxAbs = useMemo(
-    () => Math.max(1, ...marketTotals.map((item) => Math.abs(item.eok ?? 0))),
-    [marketTotals],
+  const todayModel = useMemo(
+    () => buildMarketTodayActorBars(marketFlow.data),
+    [marketFlow.data],
+  );
+  const recentRows = useMemo(
+    () => buildMarketRecentDays(marketFlow.data, 5),
+    [marketFlow.data],
   );
 
-  const latestDay = investorDays.rows[0];
-  const top7Bars = useMemo(() => buildTopInvestorBars(latestDay, 7), [latestDay]);
-  const top7MaxAbs = useMemo(
-    () => Math.max(1, ...top7Bars.map((bar) => Math.abs(bar.value))),
-    [top7Bars],
+  const todayMaxAbs = useMemo(
+    () => Math.max(1, ...todayModel.bars.map((item) => Math.abs(item.eok))),
+    [todayModel.bars],
   );
 
-  const tableRows = useMemo(
-    () => sortInvestorDays(investorDays.rows.slice(0, TABLE_ROW_CAP), sort),
-    [investorDays.rows, sort],
-  );
-
-  const unit = investorDays.effectiveViewUnit;
-  const unitSuffix = UNIT_SUFFIX[unit];
-
-  const tableColumns = useMemo<
-    readonly [PhoneTableColumn<InvestorDay, InvestorTableColumnKey>, ...PhoneTableColumn<InvestorDay, InvestorTableColumnKey>[]]
-  >(
-    () => [
-      {
-        key: "day",
-        label: "일자",
-        align: "left",
-        sortable: true,
-        render: (row) => <span className="num">{formatDayShort(row.day)}</span>,
-      },
-      ...INVESTOR_ACTOR_COLUMNS.map(
-        (col): PhoneTableColumn<InvestorDay, InvestorTableColumnKey> => ({
-          key: col.key,
-          label: col.label,
-          align: "right",
-          numeric: true,
-          sortable: true,
-          render: (row) => {
-            const val = investorFieldValue(row, col.key);
-            const tone = valueTone(val);
-            return (
-              <span className="phone-flow-cell-val num" data-tone={tone}>
-                {val > 0 ? "▲ " : val < 0 ? "▼ " : ""}
-                {formatInvestorValue(val, unit)}
-              </span>
-            );
-          },
-        }),
-      ),
-    ],
-    [unit],
-  );
+  const isPending = flowOn && marketFlow.isPending && todayModel.bars.length === 0;
+  const isError = flowOn && marketFlow.isError && todayModel.bars.length === 0;
 
   return (
     <div className="phone-flow-scroll" data-testid="flow-investors-section">
-      <section className="phone-flow-card" aria-label="시장 주체별 순매수" data-testid="flow-investors-market">
+      <div className="phone-flow-market-switch">
+        <Segmented<Market>
+          label="투자자 시장 선택"
+          size="sm"
+          options={MARKET_OPTIONS}
+          value={market}
+          onChange={setMarket}
+        />
+      </div>
+
+      <section
+        className="phone-flow-card"
+        aria-label="투자자별 순매수"
+        data-testid="flow-investors-market"
+      >
         <div className="phone-flow-head">
           <h2 className="phone-flow-heading">
-            <span>시장 표본</span>
-            <span className="phone-flow-sub">5거래일 · 억 원</span>
+            <span>투자자별 순매수</span>
+            <span className="phone-flow-sub">오늘, 억 원</span>
           </h2>
-          <Segmented<Market>
-            label="투자자 시장 선택"
-            size="sm"
-            options={MARKET_OPTIONS}
-            value={market}
-            onChange={setMarket}
-          />
         </div>
 
         {!flowOn ? (
-          <EmptyState kind="none" title="현재 연결에서는 시장 표본 집계를 볼 수 없습니다" />
-        ) : marketFlow.isPending && marketTotals.length === 0 ? (
-          <Skeleton shape="row" rows={4} label="시장 주체별 순매수를 불러오는 중입니다" />
-        ) : marketFlow.isError && marketTotals.length === 0 ? (
-          <ErrorState message="시장 표본을 불러오지 못했습니다" retry={() => void marketFlow.refetch()} />
+          <EmptyState kind="none" title="현재 연결에서는 시장 투자자 집계를 볼 수 없습니다" />
+        ) : isPending ? (
+          <Skeleton shape="row" rows={5} label="투자자별 순매수를 불러오는 중입니다" />
+        ) : isError ? (
+          <ErrorState
+            message="투자자별 순매수를 불러오지 못했습니다"
+            retry={() => void marketFlow.refetch()}
+          />
+        ) : todayModel.bars.length === 0 ? (
+          <EmptyState kind="none" title="투자자별 순매수 자료가 없습니다" />
         ) : (
           <ul className="phone-flow-bar-list">
-            {marketTotals.map((item, index) => (
+            {todayModel.bars.map((item) => (
               <li key={item.subject} className="phone-flow-actor-row" data-subject={item.subject}>
-                <span className="phone-flow-actor-label">
-                  <span className="phone-flow-swatch" data-series={index + 1} aria-hidden="true" />
-                  <span>{item.label}</span>
-                </span>
+                <span className="phone-flow-actor-label">{item.label}</span>
                 <DirectionBar
-                  value={item.eok ?? 0}
-                  maxAbs={marketMaxAbs}
-                  width={112}
-                  label={`${item.label} 순매수 ${item.eok === null ? "없음" : signedEok(item.eok)}`}
+                  value={item.eok}
+                  maxAbs={todayMaxAbs}
+                  width="100%"
+                  label={`${item.label} 순매수 ${signedEok(Math.round(item.eok))}`}
                 />
                 <span className="phone-flow-bar-val num" data-tone={item.direction}>
-                  {item.eok === null ? "—" : `${item.eok > 0 ? "▲ " : item.eok < 0 ? "▼ " : ""}${signedEok(item.eok)}`}
+                  {signedEok(Math.round(item.eok))}
                 </span>
               </li>
             ))}
@@ -173,85 +100,65 @@ export function InvestorsSection({ live, symbol, onOpenStock }: InvestorsSection
         )}
       </section>
 
-      <section className="phone-flow-card" aria-label="투자자별 순매수 13주체" data-testid="flow-investors-actors">
+      <section
+        className="phone-flow-card"
+        aria-label="최근 5일 투자자별 순매수"
+        data-testid="flow-investors-recent"
+      >
         <div className="phone-flow-head">
           <h2 className="phone-flow-heading">
-            <span>투자자별 순매수</span>
-            <span className="phone-flow-sub">{validSymbol ? `${symbolName} · ${unitSuffix}` : "종목 선택 필요"}</span>
+            <span>최근 5일</span>
+            <span className="phone-flow-sub">억 원</span>
           </h2>
-          <Segmented<InvestorsViewMode>
-            label="투자자 보기 방식"
-            size="sm"
-            options={VIEW_OPTIONS}
-            value={viewMode}
-            onChange={setViewMode}
-          />
         </div>
 
-        {!validSymbol ? (
-          <EmptyState kind="none" title="개별 종목을 선택하면 13주체 순매수가 보입니다" />
-        ) : investorDays.isPending && investorDays.rows.length === 0 ? (
-          <Skeleton shape="row" rows={7} label="투자자별 순매수를 불러오는 중입니다" />
-        ) : investorDays.isError && investorDays.rows.length === 0 ? (
-          <ErrorState message="투자자별 순매수를 불러오지 못했습니다" retry={investorDays.refetch} />
-        ) : latestDay === undefined ? (
-          <EmptyState kind="none" title="투자자별 순매수 자료가 없습니다" />
-        ) : viewMode === "top7" ? (
-          <>
-            <ul className="phone-flow-bar-list" data-testid="flow-investors-top7">
-              {top7Bars.map((bar) => (
-                <li key={bar.key} className="phone-flow-actor-row" data-actor={bar.key}>
-                  <span className="phone-flow-actor-label">
-                    <span className="phone-flow-swatch" data-series={bar.seriesIndex} aria-hidden="true" />
-                    <span>{bar.label}</span>
-                  </span>
-                  <DirectionBar
-                    value={bar.value}
-                    maxAbs={top7MaxAbs}
-                    width={112}
-                    label={`${bar.label} 순매수 ${formatInvestorValue(bar.value, unit)}${unitSuffix}`}
-                  />
-                  <span className="phone-flow-bar-val num" data-tone={bar.direction}>
-                    {bar.value > 0 ? "▲ " : bar.value < 0 ? "▼ " : ""}
-                    {formatInvestorValue(bar.value, unit)}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="phone-flow-actors-foot">
-              <span className="phone-flow-sub">13주체 가운데 크기 순 7개 · {formatDayShort(latestDay.day)}</span>
-              <div className="phone-flow-foot-actions">
-                <button
-                  type="button"
-                  className="btn phone-flow-all-btn"
-                  onClick={() => onOpenStock(symbol)}
-                >
-                  종목 보기
-                </button>
-                <button
-                  type="button"
-                  className="btn phone-flow-all-btn"
-                  data-testid="flow-investors-show-all"
-                  onClick={() => setViewMode("all")}
-                >
-                  전체 13주체 표
-                </button>
-              </div>
-            </div>
-          </>
+        {!flowOn ? (
+          <EmptyState kind="none" title="현재 연결에서는 최근 5일 집계를 볼 수 없습니다" />
+        ) : isPending ? (
+          <Skeleton shape="row" rows={4} label="최근 5일 순매수를 불러오는 중입니다" />
+        ) : isError ? (
+          <ErrorState
+            message="최근 5일 순매수를 불러오지 못했습니다"
+            retry={() => void marketFlow.refetch()}
+          />
+        ) : recentRows.length === 0 ? (
+          <EmptyState kind="none" title="최근 5일 투자자 자료가 없습니다" />
         ) : (
-          <div data-testid="flow-investors-table">
-            <PhoneTable
-              columns={tableColumns}
-              rows={tableRows}
-              getRowKey={(row) => row.day}
-              density={density}
-              sort={sort}
-              onSortChange={setSort}
-              caption={`${symbolName} 13주체 일별 순매수`}
-              ariaLabel="13주체 투자자 순매수 표"
-            />
-          </div>
+          <table className="phone-flow-recent-table num" aria-label="최근 5일 시장 투자자 순매수">
+            <TableHead data-surface="phone">
+              <tr>
+                <th scope="col" className="text-left">날짜</th>
+                <th scope="col" className="text-right">외국인</th>
+                <th scope="col" className="text-right">기관</th>
+                <th scope="col" className="text-right">개인</th>
+              </tr>
+            </TableHead>
+            <tbody>
+              {recentRows.map((row) => (
+                <tr key={row.date} data-day={row.date}>
+                  <td className="text-left phone-flow-recent-date">{row.dateLabel}</td>
+                  <td
+                    className="text-right phone-flow-cell-val"
+                    data-tone={toneOf(row.foreignEok)}
+                  >
+                    {signedEok(Math.round(row.foreignEok))}
+                  </td>
+                  <td
+                    className="text-right phone-flow-cell-val"
+                    data-tone={toneOf(row.institutionEok)}
+                  >
+                    {signedEok(Math.round(row.institutionEok))}
+                  </td>
+                  <td
+                    className="text-right phone-flow-cell-val"
+                    data-tone={toneOf(row.individualEok)}
+                  >
+                    {signedEok(Math.round(row.individualEok))}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
       </section>
     </div>
