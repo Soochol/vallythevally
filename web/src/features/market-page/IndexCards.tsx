@@ -6,6 +6,7 @@ import { FuturesStatusTag, useFuturesIntraday } from "./FuturesStatusTag";
 import { MARKET_LABEL } from "./derivedFormat";
 import {
   formatContractMonthLabel,
+  futuresNightSpark,
   futuresPriceSpark,
   latestFuturesFlow,
 } from "./futuresModel";
@@ -72,17 +73,30 @@ function FuturesCard({
   onSelect: () => void;
   enabled: boolean;
 }) {
-  const { intraday, status, snapshotDay } = useFuturesIntraday(enabled);
-  const quote = intraday?.futuresQuote ?? null;
+  const { intraday, dayStatus, nightStatus, autoSession, waitingForNight, snapshotDay } = useFuturesIntraday(enabled);
+  const night = autoSession.kind === "night" ? (intraday?.futuresNight ?? null) : null;
+  const quote = night !== null ? night.quote : (intraday?.futuresQuote ?? null);
   const contractLabel = quote === null ? "" : formatContractMonthLabel(quote.contractMonth);
   const latestFlow = latestFuturesFlow(intraday?.points ?? []);
-  const foreignEok = latestFlow.foreignEok;
+  const foreignEok = night === null ? latestFlow.foreignEok : null;
   const tone = quote === null ? "flat" : toneOf(quote.change);
-  const foreignTone = foreignEok === null ? undefined : toneOf(foreignEok);
+  const subTone = night === null && foreignEok !== null ? toneOf(foreignEok) : undefined;
+  const status = night !== null ? nightStatus : dayStatus;
   const spark =
-    intraday !== undefined && quote !== null
-      ? futuresPriceSpark(intraday.day, intraday.points, quote.basePrice, SPARK_WIDTH, SPARK_HEIGHT)
-      : null;
+    night !== null
+      ? futuresNightSpark(night, SPARK_WIDTH, SPARK_HEIGHT)
+      : intraday !== undefined && quote !== null
+        ? futuresPriceSpark(intraday.day, intraday.points, quote.basePrice, SPARK_WIDTH, SPARK_HEIGHT)
+        : null;
+  const daySubText = foreignEok === null ? `외국인 ${MISSING}` : `외국인 ${signedEok(Math.round(foreignEok))}`;
+  const subText =
+    night !== null
+      ? nightStatus === "night"
+        ? "야간 · 수급 없음"
+        : "주간 08:45 개장"
+      : waitingForNight
+        ? `${daySubText} · 야간 대기`
+        : daySubText;
 
   return (
     <button type="button" className="mk-icard" data-card-target="futures" aria-pressed={selected} onClick={onSelect}>
@@ -90,7 +104,7 @@ function FuturesCard({
         코스피200 선물
         {contractLabel !== "" && <span className="mk-futures-tag" data-testid="futures-contract">{contractLabel}</span>}
         <FuturesStatusTag status={status} />
-        <SnapshotBadge day={snapshotDay} />
+        {night === null && <SnapshotBadge day={snapshotDay} />}
       </span>
       <span className="mk-icard-body">
         <span className="mk-icard-value">
@@ -98,12 +112,24 @@ function FuturesCard({
           <span className="mk-num" data-tone={tone} data-testid="futures-change">
             {quote === null ? MISSING : `${signedPoints(quote.change)} (${signedRate(quote.changeRate)})`}
           </span>
-          <span className="mk-icard-sub mk-num" data-tone={foreignTone} data-testid="futures-foreign">
-            {foreignEok === null ? `외국인 ${MISSING}` : `외국인 ${signedEok(Math.round(foreignEok))}`}
+          <span
+            className="mk-icard-sub mk-num"
+            data-tone={subTone}
+            data-night-waiting={night === null && waitingForNight ? "true" : undefined}
+            data-testid="futures-foreign"
+          >
+            {subText}
           </span>
         </span>
         {spark !== null && (
-          <svg className="mk-icard-spark" viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`} width={SPARK_WIDTH} height={SPARK_HEIGHT} role="img" aria-label="코스피200 선물 주간 가격선">
+          <svg
+            className="mk-icard-spark"
+            viewBox={`0 0 ${SPARK_WIDTH} ${SPARK_HEIGHT}`}
+            width={SPARK_WIDTH}
+            height={SPARK_HEIGHT}
+            role="img"
+            aria-label={night !== null ? "코스피200 선물 야간 가격선" : "코스피200 선물 주간 가격선"}
+          >
             <line className="mk-lines-base" x1={0} x2={SPARK_WIDTH} y1={spark.baseY} y2={spark.baseY} />
             <path className="mk-line" data-line="level" data-tone={tone} d={spark.path} vectorEffect="non-scaling-stroke" />
           </svg>

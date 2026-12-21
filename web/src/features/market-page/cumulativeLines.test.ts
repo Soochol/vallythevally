@@ -8,6 +8,7 @@ import {
   contractsAt,
   creditChart,
   futuresIntradayChart,
+  futuresNightChart,
   futuresPeriodChart,
   intradayChart,
   lastValue,
@@ -359,5 +360,44 @@ describe("futuresPeriodChart", () => {
     expect(chart.series.foreign.flat().map((p) => p.value)).toEqual([0, -250, 170, 480]);
     expect(contractsAt(chart, "foreign", 3)).toBe(840);
     expect(contractsAt(chart, "institution", 2)).toBe(-370);
+  });
+});
+
+describe("futuresNightChart", () => {
+  it("18:00~00:00~06:00 감싼 시간축과 60초 초과 공백 구간 분리를 만들고 수급 선은 비운다", () => {
+    expect(
+      futuresNightChart({
+        sessionDay: DAY,
+        quote: { contractCode: "A01612", contractMonth: "202612", price: 564.0, basePrice: 562.8, change: 1.2, changeRate: 0.21 },
+        points: [],
+      }),
+    ).toBeNull();
+
+    const chart = futuresNightChart({
+      sessionDay: DAY,
+      quote: { contractCode: "A01612", contractMonth: "202612", price: 565.2, basePrice: 562.8, change: 2.4, changeRate: 0.43 },
+      points: [
+        { at: at("18:00", DAY), price: 564.0 },
+        { at: at("18:01", DAY), price: 564.2 },
+        { at: at("00:00", "2026-11-10"), price: 564.8 },
+        { at: at("06:00", "2026-11-10"), price: 565.2 },
+      ],
+    })!;
+
+    expect(presentKeys(chart)).toEqual([]);
+    expect(chart.levelSegments).toHaveLength(3);
+    expect(chart.levelSegments![0]!.map((point) => point.value)).toEqual([564.0, 564.2]);
+    expect(chart.levelSegments![1]!.map((point) => point.value)).toEqual([564.8]);
+    expect(chart.levelSegments![2]!.map((point) => point.value)).toEqual([565.2]);
+
+    const range = linesRange(chart, []);
+    const projection = buildPlotXProjection(chart, range, 640);
+    expect(projection.kind).toBe("intraday");
+    if (projection.kind !== "intraday") throw new Error("expected intraday projection");
+    expect(projection.fold).toBeNull();
+    const labels = projection.ticks.map((tick) => tick.label);
+    expect(labels[0]).toBe("18:00");
+    expect(labels).toContain("00:00");
+    expect(labels.at(-1)).toBe("06:00");
   });
 });

@@ -274,6 +274,7 @@ export function FlowPlot({
   levelDecimals = 0,
   lineLabels,
   levelBase,
+  flowEmptyMessage,
   size = "flow",
   hover,
   onHover,
@@ -286,6 +287,7 @@ export function FlowPlot({
   levelDecimals?: number;
   lineLabels?: Partial<Record<LineKey, string>>;
   levelBase?: LevelBase;
+  flowEmptyMessage?: string;
   size?: PlotSize;
   hover: FlowHover | null;
   onHover: (next: FlowHover | null) => void;
@@ -309,8 +311,8 @@ export function FlowPlot({
   const dotted = chart.stops.length <= MAX_DOTTED_STOPS;
 
   const levelLines = useMemo<readonly PlottedLine[]>(
-    () => [{ key: "level", segments: [chart.levels], tone: levelBase?.tone }],
-    [chart.levels, levelBase?.tone],
+    () => [{ key: "level", segments: chart.levelSegments ?? [chart.levels], tone: levelBase?.tone }],
+    [chart.levelSegments, chart.levels, levelBase?.tone],
   );
   const flowLines = useMemo<readonly PlottedLine[]>(
     () => shown.map((key) => ({ key, segments: chart.series[key] })),
@@ -340,19 +342,29 @@ export function FlowPlot({
         </div>
       )}
       <div className="mk-lines-main">
-        {size === "flow" && <LinesLegend chart={chart} shown={shown} hover={hover} lineLabels={lineLabels} />}
+        {size === "flow" && flowEmptyMessage === undefined && (
+          <LinesLegend chart={chart} shown={shown} hover={hover} lineLabels={lineLabels} />
+        )}
         <div ref={flowRef} className="mk-lines-flow">
-          <AxisLabels ticks={flowTicks(range)} range={range} />
-          <Plot
-            label={`${label} ${seriesLabel}`}
-            lines={flowLines}
-            range={range}
-            dotted={dotted}
-            rule={flowRule}
-            projection={projection}
-            height={flowHeight}
-          />
-          <PlotPointer chart={chart} projection={projection} hover={hover} onHover={onHover} testId="flow-pointer" />
+          {flowEmptyMessage !== undefined ? (
+            <div className="mk-lines-empty-flow" data-testid="futures-night-no-flow">
+              {flowEmptyMessage}
+            </div>
+          ) : (
+            <>
+              <AxisLabels ticks={flowTicks(range)} range={range} />
+              <Plot
+                label={`${label} ${seriesLabel}`}
+                lines={flowLines}
+                range={range}
+                dotted={dotted}
+                rule={flowRule}
+                projection={projection}
+                height={flowHeight}
+              />
+              <PlotPointer chart={chart} projection={projection} hover={hover} onHover={onHover} testId="flow-pointer" />
+            </>
+          )}
         </div>
         {projection.kind === "intraday" ? (
           <ul className="mk-lines-xaxis" data-mode="intraday" aria-hidden="true">

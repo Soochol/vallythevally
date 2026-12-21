@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   describeMarketDay,
   isAfterMarketUnsupported,
+  isFuturesNightOpenForStartDate,
+  isFuturesNightPollWindowKst,
+  isKstIsoDateTradingDay,
   isPollWindowKst,
   isSymbolRegularClosed,
   isWeekendKst,
@@ -10,6 +13,7 @@ import {
   POLL_GRACE_SECONDS,
   SESSION_LABEL,
   sessionLabelOf,
+  type NightCalendar,
 } from "./marketSession";
 
 const kst = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
@@ -190,5 +194,43 @@ describe("isAfterMarketUnsupported and isSymbolRegularClosed", () => {
       expect(isSymbolRegularClosed(symbol, kst("2026-01-02T15:29:59"), false, newYear)).toBe(false);
       expect(isSymbolRegularClosed(symbol, kst("2026-01-02T15:30:00"), false, newYear)).toBe(true);
     }
+  });
+});
+
+describe("야간 선물 거래일·폴링 창 판정", () => {
+  const emptyCalendar: NightCalendar = { closedDays: [], openOverrides: [], marketClosedToday: null };
+
+  it("월~목 야간은 열리고 금·토·일 야간과 휴장일·휴장 전날 야간은 닫힌다", () => {
+    expect(isFuturesNightOpenForStartDate("2026-11-09", kst("2026-11-09T18:00:00"), emptyCalendar)).toBe(true);
+    expect(isFuturesNightOpenForStartDate("2026-11-12", kst("2026-11-12T18:00:00"), emptyCalendar)).toBe(true);
+    expect(isFuturesNightOpenForStartDate("2026-11-13", kst("2026-11-13T18:00:00"), emptyCalendar)).toBe(false);
+    expect(isFuturesNightOpenForStartDate("2026-11-14", kst("2026-11-14T18:00:00"), emptyCalendar)).toBe(false);
+    expect(isFuturesNightOpenForStartDate("2026-11-15", kst("2026-11-15T18:00:00"), emptyCalendar)).toBe(false);
+
+    const holidayToday: NightCalendar = { closedDays: ["20261109"], openOverrides: [], marketClosedToday: true };
+    expect(isFuturesNightOpenForStartDate("2026-11-09", kst("2026-11-09T18:00:00"), holidayToday)).toBe(false);
+
+    const holidayTomorrow: NightCalendar = { closedDays: ["20261110"], openOverrides: [], marketClosedToday: false };
+    expect(isFuturesNightOpenForStartDate("2026-11-09", kst("2026-11-09T18:00:00"), holidayTomorrow)).toBe(false);
+
+    const closedTodayOnly: NightCalendar = { closedDays: [], openOverrides: [], marketClosedToday: true };
+    expect(isKstIsoDateTradingDay("2026-11-09", kst("2026-11-09T18:00:00"), closedTodayOnly)).toBe(false);
+    expect(isFuturesNightOpenForStartDate("2026-11-09", kst("2026-11-09T18:00:00"), closedTodayOnly)).toBe(false);
+
+    const overrideOpen: NightCalendar = { closedDays: ["20261114"], openOverrides: ["20261114"], marketClosedToday: null };
+    expect(isKstIsoDateTradingDay("2026-11-14", kst("2026-11-13T18:00:00"), overrideOpen)).toBe(true);
+    expect(isFuturesNightOpenForStartDate("2026-11-13", kst("2026-11-13T18:00:00"), overrideOpen)).toBe(true);
+  });
+
+  it("야간 폴링 창은 열리는 날의 18:00~익일 06:05까지만 참이다", () => {
+    expect(isFuturesNightPollWindowKst(kst("2026-11-09T17:59:59"), emptyCalendar)).toBe(false);
+    expect(isFuturesNightPollWindowKst(kst("2026-11-09T18:00:00"), emptyCalendar)).toBe(true);
+    expect(isFuturesNightPollWindowKst(kst("2026-11-09T23:59:59"), emptyCalendar)).toBe(true);
+    expect(isFuturesNightPollWindowKst(kst("2026-11-10T00:00:00"), emptyCalendar)).toBe(true);
+    expect(isFuturesNightPollWindowKst(kst("2026-11-10T06:05:00"), emptyCalendar)).toBe(true);
+    expect(isFuturesNightPollWindowKst(kst("2026-11-10T06:05:01"), emptyCalendar)).toBe(false);
+
+    expect(isFuturesNightPollWindowKst(kst("2026-11-13T21:00:00"), emptyCalendar)).toBe(false);
+    expect(isFuturesNightPollWindowKst(kst("2026-11-14T02:00:00"), emptyCalendar)).toBe(false);
   });
 });

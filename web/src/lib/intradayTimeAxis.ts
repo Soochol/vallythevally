@@ -2,15 +2,21 @@ export const REGULAR_START = 9 * 60;
 export const REGULAR_END = 15 * 60 + 30;
 export const FUTURES_DAY_START = 8 * 60 + 45;
 export const FUTURES_DAY_END = 15 * 60 + 45;
+export const FUTURES_NIGHT_START = 18 * 60;
+export const FUTURES_NIGHT_END = 30 * 60;
 export const OBSERVATION_ROLLOVER_SEC = 7 * 3_600 + 45 * 60;
 export const FUTURES_DAY_START_SEC = FUTURES_DAY_START * 60;
 export const FUTURES_TALLY_START_SEC = FUTURES_DAY_END * 60;
 export const FUTURES_TALLY_END_SEC = 16 * 3_600 + 10 * 60;
+export const FUTURES_NIGHT_START_SEC = FUTURES_NIGHT_START * 60;
+export const FUTURES_NIGHT_END_SEC = 6 * 3_600;
 export const FUTURES_STATUS_BOUNDARIES_KST: readonly number[] = Object.freeze([
+  FUTURES_NIGHT_END_SEC,
   OBSERVATION_ROLLOVER_SEC,
   FUTURES_DAY_START_SEC,
   FUTURES_TALLY_START_SEC,
   FUTURES_TALLY_END_SEC,
+  FUTURES_NIGHT_START_SEC,
 ]);
 
 export interface NumericRange {
@@ -146,5 +152,14 @@ export function formatMinuteClock(minute: number): string {
   const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(minute)));
   const hh = String(Math.floor(clamped / 60)).padStart(2, "0");
   const mm = String(clamped % 60).padStart(2, "0");
+  return `${hh}:${mm}`;
+}
+
+const MINUTES_PER_DAY = 24 * 60;
+
+export function formatWrappedMinuteClock(minute: number): string {
+  const wrapped = ((Math.round(minute) % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
+  const hh = String(Math.floor(wrapped / 60)).padStart(2, "0");
+  const mm = String(wrapped % 60).padStart(2, "0");
   return `${hh}:${mm}`;
 }

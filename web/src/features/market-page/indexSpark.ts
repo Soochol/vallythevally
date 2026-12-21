@@ -17,6 +17,7 @@ export function seriesSparkOf(
   baseValue: number,
   width: number,
   height: number,
+  maxGapSec?: number,
 ): Spark | null {
   const session = points.filter((point) => point.at >= open && point.at <= close).toSorted((a, b) => a.at - b.at);
   if (session.length === 0) return null;
@@ -24,7 +25,13 @@ export function seriesSparkOf(
   const [low, high] = [Math.min(...values), Math.max(...values)];
   const yOf = (value: number) => (high === low ? height / 2 : height - ((value - low) / (high - low)) * height);
   const xOf = (at: number) => ((at - open) / (close - open)) * width;
-  const path = session.map((point, index) => `${index === 0 ? "M" : "L"}${xOf(point.at).toFixed(1)} ${yOf(point.value).toFixed(1)}`).join(" ");
+  const path = session
+    .map((point, index) => {
+      const prev = index > 0 ? session[index - 1] : undefined;
+      const command = prev === undefined || (maxGapSec !== undefined && point.at - prev.at > maxGapSec) ? "M" : "L";
+      return `${command}${xOf(point.at).toFixed(1)} ${yOf(point.value).toFixed(1)}`;
+    })
+    .join(" ");
   return { path, baseY: yOf(baseValue) };
 }
 
