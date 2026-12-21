@@ -1,6 +1,8 @@
 import { Link } from "react-router";
+import { useOpsPendingRequestsCount } from "../../api/opsRequestsSummary";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
+import { useAccountStore } from "../../stores/account";
 import { useCommPanelStore } from "../../stores/commPanel";
 import {
   BacktestIcon,
@@ -11,6 +13,7 @@ import {
   HeatmapIcon,
   HomeIcon,
   JournalIcon,
+  MailIcon,
   MarketIcon,
   SlidersIcon,
   SymbolNoteIcon,
@@ -18,7 +21,7 @@ import {
 } from "../../ui/icons";
 import { VenuePicker } from "../venue/VenuePicker";
 import { formatBadgeCount } from "../community/badgeCount";
-import { type PageId } from "./pages";
+import { isPageShown, type PageId } from "./pages";
 import {
   railNavPagesFor,
   railPagePanelsFor,
@@ -43,8 +46,18 @@ const PANEL_ICONS = {
   symbol: SymbolNoteIcon,
 } as const satisfies Record<RailPagePanelId, typeof SymbolNoteIcon>;
 
+function OpsRailBadge() {
+  const count = useOpsPendingRequestsCount(true);
+  if (count <= 0) return null;
+  return <span className="page-rail-badge num">{formatBadgeCount(count)}</span>;
+}
+
 export function PageRail({ page }: { page: PageId }) {
-  const railNavPages = railNavPagesFor(usePublicMode(), { operator: useIsOperator() });
+  const publicMode = usePublicMode();
+  const isOperator = useIsOperator();
+  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
+  const railNavPages = railNavPagesFor(publicMode, { operator: isOperator, signedIn });
+  const showRequestsLink = isPageShown("requests", publicMode, { signedIn });
   const pagePanels = railPagePanelsFor(page);
   const commOpen = useCommPanelStore((s) => s.open);
   const commTab = useCommPanelStore((s) => s.tab);
@@ -67,6 +80,7 @@ export function PageRail({ page }: { page: PageId }) {
             <Link key={id} to={path} className="page-rail-item" aria-current={page === id ? "page" : undefined}>
               <Glyph size={19} />
               <span>{label}</span>
+              {id === "ops" && publicMode && isOperator && <OpsRailBadge />}
             </Link>
           );
         })}
@@ -128,6 +142,16 @@ export function PageRail({ page }: { page: PageId }) {
           <span>게시판</span>
           {showBoardBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadByTab.board)}</span>}
         </button>
+        {showRequestsLink && (
+          <Link
+            to="/requests"
+            className="page-rail-item"
+            aria-current={page === "requests" ? "page" : undefined}
+          >
+            <MailIcon size={19} />
+            <span>요청사항</span>
+          </Link>
+        )}
       </div>
 
       <div className="page-rail-sep" role="separator" />

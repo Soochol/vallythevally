@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
+import { useAccountStore } from "../../stores/account";
 import { isPageShown, labelOfPage, type ContentPageId } from "./pages";
 import "./pageRail.css";
 
@@ -17,6 +18,7 @@ const BODIES: Record<StagePageId, ComponentType> = {
   heatmap: lazyPage(() => import("../heatmap-page/HeatmapPage"), "HeatmapPage"),
   etf: lazyPage(() => import("../etf-page/EtfPage"), "EtfPage"),
   board: lazyPage(() => import("../board/BoardPage"), "BoardPage"),
+  requests: lazyPage(() => import("../requests/RequestsPage"), "RequestsPage"),
   journal: lazyPage(() => import("../journal-page/JournalPage"), "JournalPage"),
   backtest: lazyPage(() => import("../backtest-page/BacktestPage"), "BacktestPage"),
   ops: lazyPage(() => import("../ops/OpsPage"), "OpsPage"),
@@ -25,7 +27,8 @@ const BODIES: Record<StagePageId, ComponentType> = {
 export function PageStage({ page, fallback = null }: { page: StagePageId; fallback?: ReactNode }) {
   const publicMode = usePublicMode();
   const operator = useIsOperator();
-  if (!isPageShown(page, publicMode, { operator })) return <Navigate to="/" replace />;
+  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
+  if (!isPageShown(page, publicMode, { operator, signedIn })) return <Navigate to="/" replace />;
   const Body = BODIES[page];
   return (
     <main aria-label={labelOfPage(page)} className="page-stage">

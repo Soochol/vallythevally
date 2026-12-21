@@ -7,9 +7,10 @@ import { CREATABLE_WINDOW_KINDS, kindSpec, WINDOW_KINDS } from "../../layout/kin
 import { layoutCommands, useLayoutsStore } from "../layouts/controller";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
-import { BacktestIcon, CameraIcon, CopyIcon, DockIcon, DocumentIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
+import { BacktestIcon, CameraIcon, CopyIcon, DockIcon, DocumentIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MailIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../../ui/icons";
 import { isPublicMode } from "../../api/serverMode";
 import { isOperator } from "../../session/session";
+import { useAccountStore } from "../../stores/account";
 import { railPagesFor } from "../page-rail/pages";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
 import { WINDOW_KIND_VIEWS } from "../workspace/windowKindViews";
@@ -44,7 +45,7 @@ export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<Scre
   },
 });
 
-const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, board: DocumentIcon, journal: TradesIcon, backtest: BacktestIcon, ops: SlidersIcon } as const;
+const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, board: DocumentIcon, requests: MailIcon, journal: TradesIcon, backtest: BacktestIcon, ops: SlidersIcon } as const;
 
 const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS.map((kind): SearchCommand => ({
   id: `add-window-${kind}`,
@@ -79,7 +80,11 @@ const placementModeCommand = (docked: boolean) => layoutCommand({ id: "layout-pl
   setPlacementMode(docked ? "canvas" : "dock");
 });
 
-const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode(), { operator: isOperator() }).map(({ id, path, label }): SearchCommand => ({
+const pageCommands = (): readonly SearchCommand[] =>
+  railPagesFor(isPublicMode(), {
+    operator: isOperator(),
+    signedIn: useAccountStore.getState().status?.state === "signed_in",
+  }).map(({ id, path, label }): SearchCommand => ({
   id: `page-${id}`,
   label: `${label} 열기`,
   keywords: `페이지 이동 ${id}`,

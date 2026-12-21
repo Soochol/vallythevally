@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { ALL_PAGES } from "./pages";
 import { PAGE_RAIL_PANELS, RAIL_NAV_PAGES, railNavPagesFor, railPagePanelsFor } from "./railModel";
 
-test("옆 막대 페이지 목록은 정해진 순서와 이름표를 가지며 홈을 맨 위에 두고 게시판만 제외한다", () => {
+test("옆 막대 페이지 목록은 정해진 순서와 이름표를 가지며 홈을 맨 위에 두고 게시판과 요청사항만 제외한다", () => {
   expect(RAIL_NAV_PAGES).toEqual([
     { id: "home", path: "/home", label: "홈" },
     { id: "workspace", path: "/", label: "차트" },
@@ -14,8 +14,9 @@ test("옆 막대 페이지 목록은 정해진 순서와 이름표를 가지며 
     { id: "ops", path: "/ops", label: "운영" },
   ]);
   expect(RAIL_NAV_PAGES.map((page) => page.id)).not.toContain("board");
+  expect(RAIL_NAV_PAGES.map((page) => page.id)).not.toContain("requests");
   expect(RAIL_NAV_PAGES.map((page) => page.id).sort()).toEqual(
-    ALL_PAGES.map((page) => page.id).filter((id) => id !== "board").sort(),
+    ALL_PAGES.map((page) => page.id).filter((id) => id !== "board" && id !== "requests").sort(),
   );
 });
 

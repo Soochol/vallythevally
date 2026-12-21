@@ -311,6 +311,10 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
               selectedId={selectedNewsId}
               onSelectId={selectNewsItem}
               onOpenBoardPost={openBoardPost}
+              onOpenRequest={(requestId) => {
+                close();
+                void navigate(`/requests/${encodeURIComponent(requestId)}`);
+              }}
               onUnreadChange={setNewsHasUnread}
             />
           )}

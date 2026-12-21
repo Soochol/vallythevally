@@ -54,6 +54,9 @@ export function useCommunityLiveSync() {
             case "broadcast_dismissed":
             case "inbox":
               void queryClient.invalidateQueries({ queryKey: ["community", "inbox"] });
+              if (event.type === "inbox") {
+                void queryClient.invalidateQueries({ queryKey: ["requests"] });
+              }
               if (event.type === "broadcast_retracted") {
                 void syncInbox();
               }

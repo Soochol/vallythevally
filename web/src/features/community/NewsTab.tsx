@@ -24,6 +24,7 @@ export interface NewsTabProps {
   readonly selectedId: string | null;
   readonly onSelectId: (id: string) => void;
   readonly onOpenBoardPost: (postId: string) => void;
+  readonly onOpenRequest: (requestId: string) => void;
   readonly onUnreadChange: (hasUnread: boolean) => void;
 }
 
@@ -32,6 +33,7 @@ export function NewsTab({
   selectedId,
   onSelectId,
   onOpenBoardPost,
+  onOpenRequest,
   onUnreadChange,
 }: NewsTabProps) {
   const queryClient = useQueryClient();
@@ -94,8 +96,16 @@ export function NewsTab({
     }
   };
 
+  const linkedRequestId =
+    selectedEntry !== null &&
+    selectedEntry.entryKind === "notification" &&
+    selectedEntry.item.kind === "request_reply" &&
+    selectedEntry.item.refId
+      ? selectedEntry.item.refId
+      : null;
+
   const linkedPostId =
-    selectedEntry === null
+    linkedRequestId !== null || selectedEntry === null
       ? null
       : selectedEntry.entryKind === "notification"
         ? selectedEntry.item.refId
@@ -176,13 +186,19 @@ export function NewsTab({
       {selectedEntry.item.body && (
         <p className="comm-news-detail-body">{selectedEntry.item.body}</p>
       )}
-      {linkedPostId && (
+      {linkedRequestId !== null ? (
+        <div className="comm-news-detail-actions">
+          <button type="button" className="btn btn-sm" onClick={() => onOpenRequest(linkedRequestId)}>
+            요청 보기
+          </button>
+        </div>
+      ) : linkedPostId ? (
         <div className="comm-news-detail-actions">
           <button type="button" className="btn btn-sm" onClick={() => onOpenBoardPost(linkedPostId)}>
             관련 글 보기
           </button>
         </div>
-      )}
+      ) : null}
     </article>
   );
 

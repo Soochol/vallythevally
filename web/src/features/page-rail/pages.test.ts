@@ -10,11 +10,15 @@ test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", 
   expect(pageOfPath("/board")).toBe("board");
   expect(pageOfPath("/board/")).toBe("board");
   expect(pageOfPath("/board/post-123")).toBe("board");
+  expect(pageOfPath("/requests")).toBe("requests");
+  expect(pageOfPath("/requests/")).toBe("requests");
+  expect(pageOfPath("/requests/req-1")).toBe("requests");
   expect(pageOfPath("/journal")).toBe("journal");
   expect(pageOfPath("/journal/analytics")).toBe("journal");
   expect(pageOfPath("/ops")).toBe("ops");
   expect(pageOfPath("/ops/")).toBe("ops");
   expect(isContentPage("board")).toBe(true);
+  expect(isContentPage("requests")).toBe(true);
   expect(isContentPage("ops")).toBe(true);
 });
 
@@ -33,30 +37,38 @@ test("모든 페이지는 자기 주소와 이름을 돌려준다", () => {
   }
 });
 
-test("바로가기 목록은 작업 영역과 운영을 제외한다", () => {
+test("바로가기 목록은 작업 영역과 운영과 요청사항을 제외한다", () => {
   expect(SHORTCUT_PAGES.map((page) => page.id)).not.toContain("workspace");
   expect(SHORTCUT_PAGES.map((page) => page.id)).not.toContain("ops");
+  expect(SHORTCUT_PAGES.map((page) => page.id)).not.toContain("requests");
 });
 
-test("로컬 모드에서는 운영 페이지를 숨긴다", () => {
-  const withoutOps = RAIL_PAGES.map((page) => page.id).filter((id) => id !== "ops");
-  expect(railPagesFor(false).map((page) => page.id)).toEqual(withoutOps);
-  expect(railPagesFor(false, { operator: true }).map((page) => page.id)).toEqual(withoutOps);
+test("로컬 모드에서는 운영과 요청사항 페이지를 숨긴다", () => {
+  const withoutRestricted = RAIL_PAGES.map((page) => page.id).filter((id) => id !== "ops" && id !== "requests");
+  expect(railPagesFor(false).map((page) => page.id)).toEqual(withoutRestricted);
+  expect(railPagesFor(false, { operator: true, signedIn: true }).map((page) => page.id)).toEqual(withoutRestricted);
   expect(shortcutPagesFor(false)).toEqual(SHORTCUT_PAGES);
   expect(isPageShown("ops", false, { operator: false })).toBe(false);
   expect(isPageShown("ops", false, { operator: true })).toBe(false);
+  expect(isPageShown("requests", false, { signedIn: true })).toBe(false);
 });
 
-test("공개 모드 비운영자는 운영만 숨기고 나머지 페이지는 모두 보인다", () => {
-  expect(railPagesFor(true, { operator: false }).map((page) => page.id)).toEqual(RAIL_PAGES.map((page) => page.id).filter((id) => id !== "ops"));
+test("공개 모드 비로그인은 운영과 요청사항을 숨기고 로그인한 비운영자는 요청사항만 보인다", () => {
+  const withoutOpsAndRequests = RAIL_PAGES.map((page) => page.id).filter((id) => id !== "ops" && id !== "requests");
+  const withoutOps = RAIL_PAGES.map((page) => page.id).filter((id) => id !== "ops");
+  expect(railPagesFor(true, { operator: false, signedIn: false }).map((page) => page.id)).toEqual(withoutOpsAndRequests);
+  expect(railPagesFor(true, { operator: false, signedIn: true }).map((page) => page.id)).toEqual(withoutOps);
   expect(shortcutPagesFor(true)).toEqual(SHORTCUT_PAGES);
-  expect(isPageShown("ops", true, { operator: false })).toBe(false);
-  for (const page of ALL_PAGES.filter((entry) => entry.id !== "ops")) {
-    expect(isPageShown(page.id, true, { operator: false })).toBe(true);
+  expect(isPageShown("ops", true, { operator: false, signedIn: true })).toBe(false);
+  expect(isPageShown("requests", true, { operator: false, signedIn: false })).toBe(false);
+  expect(isPageShown("requests", true, { operator: false, signedIn: true })).toBe(true);
+  for (const page of ALL_PAGES.filter((entry) => entry.id !== "ops" && entry.id !== "requests")) {
+    expect(isPageShown(page.id, true, { operator: false, signedIn: false })).toBe(true);
   }
 });
 
-test("공개 모드 운영자는 레일에 운영이 보인다", () => {
-  expect(railPagesFor(true, { operator: true })).toEqual(RAIL_PAGES);
-  expect(isPageShown("ops", true, { operator: true })).toBe(true);
+test("공개 모드 로그인한 운영자는 레일에 운영과 요청사항이 모두 보인다", () => {
+  expect(railPagesFor(true, { operator: true, signedIn: true })).toEqual(RAIL_PAGES);
+  expect(isPageShown("ops", true, { operator: true, signedIn: true })).toBe(true);
+  expect(isPageShown("requests", true, { operator: true, signedIn: true })).toBe(true);
 });

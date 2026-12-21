@@ -143,7 +143,7 @@ describe("폰 주소 파싱과 직렬화", () => {
 });
 
 describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
-  it("세 묶음 메뉴를 만들고 운영은 공개 모드 운영자에게만 보인다", () => {
+  it("세 묶음 메뉴를 만들고 요청사항은 공개 모드 로그인 사용자에게, 운영은 운영자에게만 보인다", () => {
     const groups = buildPhoneMenuGroups(false, { operator: false });
     expect(groups.map((group) => ({ id: group.id, label: group.label, ids: group.items.map((item) => item.id) }))).toEqual([
       { id: "mine", label: "내 화면", ids: ["home", "watch", "journal"] },
@@ -167,10 +167,35 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
       "me",
     ];
     expect(buildPhoneMenuItems(false, { operator: false }).map((item) => item.id)).toEqual(baseOrder);
-    expect(buildPhoneMenuItems(false, { operator: true }).map((item) => item.id)).toEqual(baseOrder);
-    expect(buildPhoneMenuItems(true, { operator: false }).map((item) => item.id)).toEqual(baseOrder);
-    expect(buildPhoneMenuItems(true, { operator: true }).map((item) => item.id)).toEqual([
-      ...baseOrder,
+    expect(buildPhoneMenuItems(false, { operator: true, signedIn: true }).map((item) => item.id)).toEqual(baseOrder);
+    expect(buildPhoneMenuItems(true, { operator: false, signedIn: false }).map((item) => item.id)).toEqual(baseOrder);
+    expect(buildPhoneMenuItems(true, { operator: false, signedIn: true }).map((item) => item.id)).toEqual([
+      "home",
+      "watch",
+      "journal",
+      "market",
+      "heatmap",
+      "flow",
+      "etf",
+      "screener",
+      "community",
+      "backtest",
+      "requests",
+      "me",
+    ]);
+    expect(buildPhoneMenuItems(true, { operator: true, signedIn: true }).map((item) => item.id)).toEqual([
+      "home",
+      "watch",
+      "journal",
+      "market",
+      "heatmap",
+      "flow",
+      "etf",
+      "screener",
+      "community",
+      "backtest",
+      "requests",
+      "me",
       "ops",
     ]);
   });
@@ -223,6 +248,7 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
     ).toBe("flow");
     expect(activePhoneMenuId({ page: "market", route: homeRoute, screenerOpen: false })).toBe("market");
     expect(activePhoneMenuId({ page: "board", route: homeRoute, screenerOpen: false })).toBe("community");
+    expect(activePhoneMenuId({ page: "requests", route: homeRoute, screenerOpen: false })).toBe("requests");
     expect(activePhoneMenuId({ page: "ops", route: homeRoute, screenerOpen: false })).toBe("ops");
     expect(activePhoneMenuId({ page: "home", route: homeRoute, screenerOpen: false })).toBeNull();
   });
@@ -295,6 +321,9 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
     expect(
       resolvePhoneHeaderTitle({ page: "board", route: homeRoute, pathname: "/board", screenerOpen: false }),
     ).toEqual({ kind: "title", title: "커뮤니티" });
+    expect(
+      resolvePhoneHeaderTitle({ page: "requests", route: homeRoute, pathname: "/requests", screenerOpen: false }),
+    ).toEqual({ kind: "title", title: "요청사항" });
     expect(
       resolvePhoneHeaderTitle({ page: "journal", route: homeRoute, pathname: "/journal", screenerOpen: false }),
     ).toEqual({ kind: "title", title: "매매 복기" });
