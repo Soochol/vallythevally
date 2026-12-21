@@ -9,13 +9,11 @@ import type { WindowId } from "../../layout/kinds";
 import { isFollowsWindow, useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import {
-  isListKeyBlocked,
-  type ListKeyEvent,
+  type ListRowAction,
+  listRowAction,
   revealElementInScroller,
   useListKeyNav,
 } from "../list/listKeys";
-
-export type RankingKeyAction = "up" | "down" | "home" | "end";
 
 export interface RankingActiveRowStore {
   get(): SymbolCode | null;
@@ -32,13 +30,6 @@ interface ExternalRankingState {
   readonly link: LinkColor | null;
   readonly watched: SymbolCode | null;
 }
-
-const RANKING_KEY_ACTIONS: Readonly<Record<string, RankingKeyAction>> = {
-  ArrowUp: "up",
-  ArrowDown: "down",
-  Home: "home",
-  End: "end",
-};
 
 function readExternalState(sender: WindowId): ExternalRankingState {
   const layoutState = useLayoutStore.getState();
@@ -159,15 +150,9 @@ export function createRankingActiveRowStore(sender: WindowId): RankingActiveRowS
   };
 }
 
-export function rankingKeyAction(event: ListKeyEvent): RankingKeyAction | null {
-  const action = RANKING_KEY_ACTIONS[event.key];
-  if (action === undefined || isListKeyBlocked(event)) return null;
-  return action;
-}
-
 export function nextRankingRow(
   rows: readonly RankingRow[],
-  action: RankingKeyAction,
+  action: ListRowAction,
   currentCode: SymbolCode | null,
 ): RankingRow | null {
   if (rows.length === 0) return null;
@@ -222,12 +207,12 @@ export function useRankingKeys({
 }: UseRankingKeysOptions): void {
   const queryClient = useQueryClient();
 
-  useListKeyNav<RankingRow, RankingKeyAction>({
+  useListKeyNav<RankingRow, ListRowAction>({
     enabled,
     sender,
     scroller,
     resetKey,
-    parseEvent: rankingKeyAction,
+    parseEvent: listRowAction,
     resolve: (action) => ({
       hasRows: rows.length > 0,
       next: nextRankingRow(rows, action, activeRow.get()),
