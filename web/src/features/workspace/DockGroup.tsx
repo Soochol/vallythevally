@@ -1,7 +1,7 @@
-import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { GroupNode } from "../../layout/dock/tree";
-import type { WindowId } from "../../layout/kinds";
+import { dockScrollContentHeight, type WindowId } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
 import { useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -144,6 +144,9 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   }, [group.active, group.tabs.length, stripOverflow.overflowing]);
   const shownId = shown?.id ?? null;
   const shownKind = shown?.kind ?? null;
+  useLayoutEffect(() => {
+    if (panelRef.current) panelRef.current.scrollTop = 0;
+  }, [shownId]);
   useEffect(() => {
     const el = panelRef.current;
     if (!el || shownId === null || shownKind === null || !isSymbolDropKind(shownKind)) return;
@@ -176,6 +179,8 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   }, [shownId, shownKind]);
   if (!shown) return null;
   const { overflow } = WINDOW_KIND_VIEWS[shown.kind].content;
+  const scrollMinHeight = dockScrollContentHeight(shown.kind);
+  const scrolls = scrollMinHeight !== null;
   const select = interaction.selectTab;
   const panelDropActive = dragPayload !== null && dragPayload.sourceWindow !== shown.id && dragTarget?.surface === "panel" && dragTarget.windowId === shown.id;
   const move = (event: KeyboardEvent<HTMLButtonElement>, from: WindowId) => {
@@ -251,7 +256,16 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
           {maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>}
         </span>
       </div>
-      <div ref={panelRef} id={panelId(group.id)} role="tabpanel" aria-labelledby={tabId(shown.id)} data-window-id={shown.id} className={`dock-panel ${overflow === "auto" ? "overflow-auto" : "overflow-hidden"}`} />
+      <div
+        ref={panelRef}
+        id={panelId(group.id)}
+        role="tabpanel"
+        aria-labelledby={tabId(shown.id)}
+        data-window-id={shown.id}
+        data-scroll-y={scrolls ? "" : undefined}
+        style={scrolls ? ({ "--dock-content-min-h": `${scrollMinHeight}px` } as CSSProperties) : undefined}
+        className={overflow === "auto" ? "dock-panel overflow-auto" : scrolls ? "dock-panel" : "dock-panel overflow-hidden"}
+      />
       {panelDropActive && dragPayload && <SymbolDropOverlay kind={shown.kind} payload={dragPayload} />}
     </div>
   );

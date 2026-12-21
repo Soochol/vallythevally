@@ -1,7 +1,10 @@
 import { expect, test } from "vitest";
-import { windowId, type WindowKind, type WindowRef } from "../kinds";
+import { DENSITY_SCALE } from "../../persist/density";
+import { minWindowSize } from "../canvas/geometry";
+import { contentMinSize, DOCK_MIN_HEIGHT, DOCK_TABS_HEIGHT, dockWindowMinSize, isLadderKind, WINDOW_HEAD_HEIGHT, WINDOW_KIND_LIST, windowId, type WindowKind, type WindowRef } from "../kinds";
 import type { DockNode, DockPlacement, Rect } from "../placement";
-import { dockMinSize, drawDock, dropTarget, heldMinSize, layoutDock, moveDivider, tabsMinSize, type DockSpace } from "./geometry";
+import { leadRange } from "./axis";
+import { dockMinSize, drawDock, dropTarget, EDGE_ZONE_SHARE, heldMinSize, layoutDock, moveDivider, tabsMinSize, type DockSpace } from "./geometry";
 import { listGroups } from "./tree";
 
 const ref = (id: string, kind: WindowKind): WindowRef => ({ id: windowId(id), kind });
@@ -46,9 +49,52 @@ test("1256×684 영역에서 묶음과 경계가 빈틈도 겹침도 없이 영�
   expect(layout.groups[3]?.rect).toEqual({ x: 909, y: 414, w: 347, h: 270 });
 });
 
-test("묶음의 최소 크기는 탭 최소 크기의 큰 값에 탭 줄을 더하고, 나눔은 간격과 함께 더한다", () => {
-  expect(dockMinSize(group("g3", ["w", "s"]), space)).toEqual({ w: 280, h: 240 + 32 });
-  expect(dockMinSize(tree, space)).toEqual({ w: 280 + 280 + 6, h: Math.max(192 + 192 + 6, 272 + 232 + 6) });
+test("묶음의 최소 크기는 탭 최소 크기의 큰 값이고, 나눔은 간격과 함께 더한다", () => {
+  expect(dockMinSize(group("g3", ["w", "s"]), space)).toEqual({ w: 280, h: 120 });
+  expect(dockMinSize(tree, space)).toEqual({ w: 280 + 280 + 6, h: 120 + 120 + 6 });
+});
+
+test("도킹 최소 높이는 10호가·호가주문을 빼고 모두 120px이고, 캔버스·부유 최소 크기는 변하지 않는다", () => {
+  const expectedLadderDockH = {
+    book: { nano: 376, micro: 440, ultra: 480, compact: 540, normal: 600, spacious: 680 },
+    order: { nano: 424, micro: 488, ultra: 528, compact: 596, normal: 656, spacious: 736 },
+  } as const;
+  for (const kind of WINDOW_KIND_LIST) {
+    if (isLadderKind(kind)) {
+      for (const { value: density } of DENSITY_SCALE) {
+        const content = contentMinSize(kind, density);
+        expect(dockWindowMinSize(kind, density)).toEqual({ w: content.w, h: expectedLadderDockH[kind][density] });
+        expect(dockWindowMinSize(kind, density).h).toBe(content.h + DOCK_TABS_HEIGHT);
+      }
+    } else {
+      expect(dockWindowMinSize(kind)).toEqual({ w: contentMinSize(kind).w, h: DOCK_MIN_HEIGHT });
+    }
+  }
+  const expectedCanvasMin: Record<WindowKind, { w: number; h: number }> = {
+    chart: { w: 280, h: 188 },
+    watchlist: { w: 220, h: 208 },
+    screener: { w: 280, h: 268 },
+    trades: { w: 220, h: 228 },
+    book: { w: 200, h: 536 },
+    program: { w: 200, h: 268 },
+    brokers: { w: 480, h: 348 },
+    order: { w: 280, h: 592 },
+    normal_order: { w: 280, h: 388 },
+    ranking: { w: 320, h: 268 },
+    premarket: { w: 420, h: 348 },
+    themes: { w: 300, h: 268 },
+    tape_matrix: { w: 360, h: 288 },
+    whale: { w: 340, h: 268 },
+    similar: { w: 300, h: 288 },
+    index_intraday: { w: 300, h: 208 },
+    investors: { w: 300, h: 268 },
+    news: { w: 280, h: 248 },
+  };
+  for (const kind of WINDOW_KIND_LIST) {
+    const content = contentMinSize(kind);
+    expect(minWindowSize(kind)).toEqual({ w: content.w, h: content.h + WINDOW_HEAD_HEIGHT });
+    expect(minWindowSize(kind)).toEqual(expectedCanvasMin[kind]);
+  }
 });
 
 test("경계를 옮기면 비율이 바뀌고, 최소 크기에 닿으면 멈췄다고 알린다", () => {
@@ -62,7 +108,7 @@ test("경계를 옮기면 비율이 바뀌고, 최소 크기에 닿으면 멈췄
 
   const pulled = moveDivider(dock, ["first"], 0.01, space);
   expect(pulled.clamped).toBe(true);
-  expect(layoutDock(pulled.dock.root, space.area, space.gap).groups[0]?.rect.h).toBe(160 + 32);
+  expect(layoutDock(pulled.dock.root, space.area, space.gap).groups[0]?.rect.h).toBe(120);
   expect(dock.root).toBe(tree);
 });
 
@@ -74,12 +120,21 @@ test("이미 최소 크기 합보다 작은 자리의 경계는 바꾸지 않는
 });
 
 test("포인터가 가장자리에 가까우면 그쪽, 아니면 가운데를 가리킨다", () => {
+  expect(EDGE_ZONE_SHARE).toBe(0.33);
   const rect = { x: 100, y: 100, w: 400, h: 200 };
   expect(dropTarget(rect, { x: 110, y: 200 })).toEqual({ zone: "left", preview: { x: 100, y: 100, w: 200, h: 200 } });
   expect(dropTarget(rect, { x: 490, y: 200 })).toEqual({ zone: "right", preview: { x: 300, y: 100, w: 200, h: 200 } });
   expect(dropTarget(rect, { x: 300, y: 110 })).toEqual({ zone: "top", preview: { x: 100, y: 100, w: 400, h: 100 } });
   expect(dropTarget(rect, { x: 300, y: 290 })).toEqual({ zone: "bottom", preview: { x: 100, y: 200, w: 400, h: 100 } });
   expect(dropTarget(rect, { x: 300, y: 200 })).toEqual({ zone: "center", preview: rect });
+  expect(dropTarget(rect, { x: 231, y: 200 }).zone).toBe("left");
+  expect(dropTarget(rect, { x: 233, y: 200 }).zone).toBe("center");
+  expect(dropTarget(rect, { x: 369, y: 200 }).zone).toBe("right");
+  expect(dropTarget(rect, { x: 367, y: 200 }).zone).toBe("center");
+  expect(dropTarget(rect, { x: 300, y: 165 }).zone).toBe("top");
+  expect(dropTarget(rect, { x: 300, y: 167 }).zone).toBe("center");
+  expect(dropTarget(rect, { x: 300, y: 235 }).zone).toBe("bottom");
+  expect(dropTarget(rect, { x: 300, y: 233 }).zone).toBe("center");
 });
 
 test("바깥 경계를 끝까지 옮겨도 안쪽 묶음은 최소 크기를 지킨다", () => {
@@ -183,4 +238,88 @@ test("높이가 모자란 세로 쌓기는 높이를 넘긴 묶음을 접고, �
   const lone: DockPlacement = { root: group("g1", ["o"]), floats: [] };
   expect(drawDock(lone, at(300, 300))).toEqual({ dock: lone, folds: 0 });
   expect(drawDock(stacked, at(0, 0)).dock).toBe(stacked);
+});
+
+const columnOf = (ratio: number, first: DockNode, second: DockNode): DockNode => ({ kind: "split", dir: "column", ratio, first, second });
+
+test("두 열이 똑같은 높이만큼 넘쳐도 넘치지 않을 때까지 묶음을 탭으로 접고 모든 경계의 leadRange가 열린다", () => {
+  const refs = [
+    ref("c1", "chart"),
+    ref("s1", "screener"),
+    ref("t1", "trades"),
+    ref("b1", "book"),
+    ref("s2", "screener"),
+    ref("t2", "trades"),
+    ref("b2", "book"),
+  ];
+  const saved: DockPlacement = {
+    root: rowOf(
+      0.34,
+      group("g1", ["c1"]),
+      rowOf(
+        0.5,
+        columnOf(0.33, group("g2", ["s1"]), columnOf(0.5, group("g3", ["t1"]), group("g4", ["b1"]))),
+        columnOf(0.33, group("g5", ["s2"]), columnOf(0.5, group("g6", ["t2"]), group("g7", ["b2"]))),
+      ),
+    ),
+    floats: [],
+  };
+  const tight: DockSpace = { area: { w: 1310, h: 720 }, gap: 8, windows: refs };
+  const drawn = drawDock(saved, tight);
+  expect(drawn.folds).toBeGreaterThan(0);
+  expect(undersized(drawn.dock.root, tight)).toEqual([]);
+  const layout = layoutDock(drawn.dock.root, tight.area, tight.gap);
+  expect(layout.gutters.every((gutter) => leadRange(gutter, tight) !== null)).toBe(true);
+  const wide: DockSpace = { area: { w: 1900, h: 1200 }, gap: 8, windows: refs };
+  expect(listGroups(drawDock(saved, wide).dock.root)).toHaveLength(7);
+});
+
+test("두 행이 똑같은 폭만큼 넘쳐도 넘치지 않을 때까지 묶음을 탭으로 접고 모든 경계의 leadRange가 열린다", () => {
+  const refs = [
+    ref("c1", "chart"),
+    ref("b1", "brokers"),
+    ref("s1", "screener"),
+    ref("t1", "trades"),
+    ref("b2", "brokers"),
+    ref("s2", "screener"),
+    ref("t2", "trades"),
+  ];
+  const saved: DockPlacement = {
+    root: columnOf(
+      0.34,
+      group("g1", ["c1"]),
+      columnOf(
+        0.5,
+        rowOf(0.5, group("g2", ["b1"]), rowOf(0.5, group("g3", ["s1"]), group("g4", ["t1"]))),
+        rowOf(0.5, group("g5", ["b2"]), rowOf(0.5, group("g6", ["s2"]), group("g7", ["t2"]))),
+      ),
+    ),
+    floats: [],
+  };
+  const narrow: DockSpace = { area: { w: 860, h: 1000 }, gap: 8, windows: refs };
+  const drawn = drawDock(saved, narrow);
+  expect(drawn.folds).toBeGreaterThan(0);
+  expect(undersized(drawn.dock.root, narrow)).toEqual([]);
+  const layout = layoutDock(drawn.dock.root, narrow.area, narrow.gap);
+  expect(layout.gutters.every((gutter) => leadRange(gutter, narrow) !== null)).toBe(true);
+  const wide: DockSpace = { area: { w: 1400, h: 1000 }, gap: 8, windows: refs };
+  expect(listGroups(drawDock(saved, wide).dock.root)).toHaveLength(7);
+});
+
+test("2×2 격자가 높이로 넘쳐도 넘치지 않을 때까지 접고 모든 경계의 leadRange가 열린다", () => {
+  const refs = [ref("c1", "chart"), ref("c2", "chart"), ref("w", "watchlist"), ref("s", "screener")];
+  const grid: DockPlacement = {
+    root: columnOf(
+      0.5,
+      rowOf(0.5, group("g1", ["c1"]), group("g2", ["c2"])),
+      rowOf(0.5, group("g3", ["w"]), group("g4", ["s"])),
+    ),
+    floats: [],
+  };
+  const low: DockSpace = { area: { w: 1000, h: 200 }, gap: 8, windows: refs };
+  const drawn = drawDock(grid, low);
+  expect(drawn.folds).toBeGreaterThan(0);
+  expect(undersized(drawn.dock.root, low)).toEqual([]);
+  const layout = layoutDock(drawn.dock.root, low.area, low.gap);
+  expect(layout.gutters.every((gutter) => leadRange(gutter, low) !== null)).toBe(true);
 });

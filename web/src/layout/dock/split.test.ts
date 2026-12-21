@@ -34,19 +34,21 @@ test.each([
 });
 
 test("반으로 나누면 최소 크기를 못 지킬 때 비율을 옮겨 양쪽을 지킨다", () => {
-  const short: DockSpace = { ...space, area: { w: 1256, h: 500 } };
-  const result = splitGroup(dock, windowId("s"), "g1", "bottom", short);
+  const book = ref("b", "book");
+  const bookDock = defaultDock([c1, book, s]);
+  const bookSpace: DockSpace = { area: { w: 1256, h: 700 }, gap: 6, windows: [c1, book, s] };
+  const result = splitGroup(bookDock, windowId("b"), "g1", "bottom", bookSpace);
   if (!result.ok) throw new Error(result.reason);
-  const boxes = layoutDock(result.dock.root, short.area, short.gap).groups;
-  expect(boxes.map((box) => [box.group.id, box.rect.h])).toEqual([["g1", 500 - 6 - 272], ["g3", 240 + 32], ["g2", 500]]);
+  const boxes = layoutDock(result.dock.root, bookSpace.area, bookSpace.gap).groups;
+  expect(boxes.map((box) => [box.group.id, box.rect.h])).toEqual([["g1", 700 - 6 - 540], ["g3", 540], ["g2", 700]]);
 });
 
 test("어떤 비율로도 최소 크기를 못 지키면 나누지 않고 자리가 작다고 알린다", () => {
   const charts = defaultDock([c1, c2, w, s, o]);
-  expect(splitGroup(charts, windowId("s"), "g3", "left", space)).toEqual({ ok: false, reason: "too-small" });
-  expect(splitGroup(charts, windowId("s"), "g1", "bottom", space)).toEqual({ ok: false, reason: "too-small" });
-  expect(splitGroup(dock, windowId("s"), "g1", "right", { ...space, area: { w: 1256, h: 260 } })).toEqual({ ok: false, reason: "too-small" });
-  expect(splitGroup(dock, windowId("o"), "g1", "right", { ...space, area: { w: 1256, h: 190 } })).toEqual({ ok: false, reason: "too-small" });
+  expect(splitGroup(charts, windowId("s"), "g3", "left", { ...space, area: { w: 780, h: 684 } })).toEqual({ ok: false, reason: "too-small" });
+  expect(splitGroup(charts, windowId("s"), "g1", "bottom", { ...space, area: { w: 1256, h: 360 } })).toEqual({ ok: false, reason: "too-small" });
+  expect(splitGroup(dock, windowId("s"), "g1", "right", { ...space, area: { w: 1256, h: 110 } })).toEqual({ ok: false, reason: "too-small" });
+  expect(splitGroup(dock, windowId("o"), "g1", "right", { ...space, area: { w: 1256, h: 110 } })).toEqual({ ok: false, reason: "too-small" });
 });
 
 test("하나뿐인 탭을 자기 묶음에 나눠 놓으면 아무것도 바꾸지 않는다", () => {
@@ -79,9 +81,65 @@ test("떠 있는 창을 가장자리에 놓으면 떠 있는 항목이 사라진
   expect(splitGroup(floating, windowId("w"), "g1", "right", space)).toEqual({ ok: true, dock: { root: split("row", 0.5, group("g1", ["c1"]), group("g2", ["w"])), floats: [] } });
 });
 
-test("나눈 뒤 안쪽 비율 때문에 이웃 묶음이 최소 크기 아래로 가면 자리가 작다고 알린다", () => {
+test("화면 가장자리에 놓을 때 전체 최소 크기가 영역에 맞으면 안쪽 묶음을 줄여 나누고, 넘치면 거절한다", () => {
   const floating: DockPlacement = { root: split("row", 0.72, group("g1", ["c1"]), group("g2", ["w", "s", "o"])), floats: [{ window: windowId("c2"), rect: { x: 0.1, y: 0.1, w: 0.3, h: 0.3 } }] };
-  expect(splitArea(floating, windowId("c2"), "left", space)).toEqual({ ok: false, reason: "too-small" });
+  const fitted = splitArea(floating, windowId("c2"), "left", space);
+  expect(fitted.ok).toBe(true);
+  if (fitted.ok) expect(undersized(fitted.dock.root, space)).toEqual([]);
+  expect(splitArea(floating, windowId("c2"), "left", { ...space, area: { w: 840, h: 684 } })).toEqual({ ok: false, reason: "too-small" });
+});
+
+test("대상 칸이 좁아도 전체 최소 폭이 맞으면 형제 폭을 줄여 나누기를 허용한다", () => {
+  const result = splitGroup(dock, windowId("s"), "g2", "left", space);
+  if (!result.ok) throw new Error(result.reason);
+  const boxes = layoutDock(result.dock.root, space.area, space.gap).groups;
+  expect(boxes.map((box) => [box.group.id, box.rect.w])).toEqual([["g1", 744], ["g3", 280], ["g2", 220]]);
+  expect(undersized(result.dock.root, space)).toEqual([]);
+});
+
+test("대상 칸이 낮아도 전체 최소 높이가 맞으면 형제 높이를 줄여 나누기를 허용한다", () => {
+  const tallTop: DockPlacement = { root: split("column", 0.8, group("g1", ["c1"]), group("g2", ["w", "s"])), floats: [] };
+  const short: DockSpace = { ...space, area: { w: 1256, h: 400 } };
+  const result = splitGroup(tallTop, windowId("s"), "g2", "bottom", short);
+  if (!result.ok) throw new Error(result.reason);
+  const boxes = layoutDock(result.dock.root, short.area, short.gap).groups;
+  expect(boxes.map((box) => [box.group.id, box.rect.h])).toEqual([["g1", 148], ["g2", 120], ["g3", 120]]);
+  expect(undersized(result.dock.root, short)).toEqual([]);
+});
+
+test("대상 칸이 이미 충분하면 다른 묶음의 크기를 건드리지 않는다", () => {
+  const before = layoutDock(dock.root, space.area, space.gap).groups;
+  const result = splitGroup(dock, windowId("s"), "g1", "bottom", space);
+  if (!result.ok) throw new Error(result.reason);
+  const after = layoutDock(result.dock.root, space.area, space.gap).groups;
+  expect(result.dock.root.kind === "split" && result.dock.root.ratio).toBe(0.72);
+  expect(after.find((box) => box.group.id === "g2")?.rect).toEqual(before.find((box) => box.group.id === "g2")?.rect);
+});
+
+test("1440×900 작업 영역(1310×808, 간격 8)에서 호가 창 아래 나누기와 세로 3단 쌓기는 허용하고 10호가+호가주문 세로 쌓기는 거절한다", () => {
+  const book = ref("book", "book");
+  const order = ref("order", "order");
+  const scr = ref("scr", "screener");
+  const tr = ref("tr", "trades");
+  const work: DockSpace = { area: { w: 1310, h: 808 }, gap: 8, windows: [c1, book, order, scr, tr] };
+
+  const bookBase: DockPlacement = { root: split("row", 0.72, group("g1", ["c1"]), group("g2", ["book", "scr", "tr"])), floats: [] };
+  const scrBelowBook = splitGroup(bookBase, windowId("scr"), "g2", "bottom", work);
+  expect(scrBelowBook.ok).toBe(true);
+  if (scrBelowBook.ok) {
+    expect(undersized(scrBelowBook.dock.root, work)).toEqual([]);
+    const thirdBelow = splitGroup(scrBelowBook.dock, windowId("tr"), "g3", "bottom", work);
+    expect(thirdBelow.ok).toBe(true);
+    if (thirdBelow.ok) expect(undersized(thirdBelow.dock.root, work)).toEqual([]);
+  }
+
+  const orderBase: DockPlacement = { root: split("row", 0.72, group("g1", ["c1"]), group("g2", ["order", "tr"])), floats: [] };
+  const trBelowOrder = splitGroup(orderBase, windowId("tr"), "g2", "bottom", work);
+  expect(trBelowOrder.ok).toBe(true);
+  if (trBelowOrder.ok) expect(undersized(trBelowOrder.dock.root, work)).toEqual([]);
+
+  const bothLadders: DockPlacement = { root: split("row", 0.72, group("g1", ["c1"]), group("g2", ["book", "order"])), floats: [] };
+  expect(splitGroup(bothLadders, windowId("order"), "g2", "bottom", work)).toEqual({ ok: false, reason: "too-small" });
 });
 
 test("나누기에 성공하면 모든 묶음이 최소 크기를 지킨다", () => {

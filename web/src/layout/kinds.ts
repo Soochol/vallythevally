@@ -3,6 +3,7 @@ import { DEFAULT_DENSITY, densitySpec, type Density } from "../persist/density";
 
 export const WINDOW_HEAD_HEIGHT = 28;
 export const DOCK_TABS_HEIGHT = 32;
+export const DOCK_MIN_HEIGHT = 120;
 export const WINDOW_BORDER_X = 2;
 export const MAX_WINDOWS = 50;
 
@@ -123,3 +124,14 @@ export const contentMinSize = (kind: WindowKind, ladderDensity: Density = DEFAUL
   const { minSize, minSizeByDensity } = kindSpec(kind);
   return minSizeByDensity?.[ladderDensity] ?? minSize;
 };
+
+export const dockWindowMinSize = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY): WindowKindSpec["minSize"] => {
+  const content = contentMinSize(kind, ladderDensity);
+  return isLadderKind(kind) ? { w: content.w, h: content.h + DOCK_TABS_HEIGHT } : { w: content.w, h: DOCK_MIN_HEIGHT };
+};
+
+export const comfortableDockMinHeight = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY): number =>
+  contentMinSize(kind, ladderDensity).h + DOCK_TABS_HEIGHT;
+
+export const dockScrollContentHeight = (kind: WindowKind): number | null =>
+  kind === "chart" || isLadderKind(kind) ? null : contentMinSize(kind).h;

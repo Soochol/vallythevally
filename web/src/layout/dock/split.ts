@@ -1,11 +1,23 @@
 import type { WindowId } from "../kinds";
 import type { DockNode, DockPlacement, Rect } from "../placement";
-import { heldMinSize, layoutDock, ratioForLead, tabsMinSize, wholePixels, type DockSpace, type Edge } from "./geometry";
-import { newGroupId, putTab, rewriteGroups, singleGroup, withoutWindow, type SplitNode } from "./tree";
+import { dockMinSize, drawDock, heldMinSize, layoutDock, ratioForLead, tabsMinSize, wholePixels, type DockSpace, type Edge } from "./geometry";
+import { newGroupId, nodeAt, pathOfGroup, putTab, replaceAt, singleGroup, withoutWindow, type SplitNode, type SplitPath } from "./tree";
 
 export type SplitResult = { ok: true; dock: DockPlacement } | { ok: false; reason: "too-small" };
 
 export const SPLIT_SHARE = 0.5;
+
+function wrapSplit(target: DockNode, added: DockNode, edge: Edge, ratio: number): SplitNode {
+  const row = edge === "left" || edge === "right";
+  const leads = edge === "left" || edge === "top";
+  return {
+    kind: "split",
+    dir: row ? "row" : "column",
+    ratio,
+    first: leads ? added : target,
+    second: leads ? target : added,
+  };
+}
 
 export function splitBeside(target: DockNode, rect: Rect, window: WindowId, edge: Edge, id: string, space: DockSpace): SplitNode | null {
   const row = edge === "left" || edge === "right";
@@ -18,32 +30,36 @@ export function splitBeside(target: DockNode, rect: Rect, window: WindowId, edge
   const across = row ? rect.h : rect.w;
   if (needAlong + space.gap + keepAlong > along || across < Math.max(row ? need.h : need.w, row ? keep.h : keep.w)) return null;
   const share = Math.min(along - space.gap - keepAlong, Math.max(needAlong, Math.floor((along - space.gap) * SPLIT_SHARE)));
-  const group = singleGroup(id, window);
-  return {
-    kind: "split",
-    dir: row ? "row" : "column",
-    ratio: ratioForLead(leads ? share : along - space.gap - share, along, space.gap),
-    first: leads ? group : target,
-    second: leads ? target : group,
-  };
+  return wrapSplit(target, singleGroup(id, window), edge, ratioForLead(leads ? share : along - space.gap - share, along, space.gap));
+}
+
+export function splitAtPath(rest: DockPlacement, path: SplitPath, rect: Rect, window: WindowId, edge: Edge, space: DockSpace): SplitResult {
+  const px = wholePixels(space);
+  const target = nodeAt(rest.root, path);
+  if (!target) return { ok: true, dock: rest };
+  const id = newGroupId(rest.root);
+  const split = splitBeside(target, rect, window, edge, id, px);
+  if (split) return { ok: true, dock: { ...rest, root: replaceAt(rest.root, path, split) } };
+  const candidate = replaceAt(rest.root, path, wrapSplit(target, singleGroup(id, window), edge, SPLIT_SHARE));
+  const min = dockMinSize(candidate, px);
+  if (min.w > px.area.w || min.h > px.area.h) return { ok: false, reason: "too-small" };
+  return { ok: true, dock: drawDock({ ...rest, root: candidate }, px).dock };
 }
 
 export function splitGroup(dock: DockPlacement, window: WindowId, groupId: string, edge: Edge, space: DockSpace): SplitResult {
   const px = wholePixels(space);
   const rest = withoutWindow(dock, window);
   const box = rest && layoutDock(rest.root, px.area, px.gap).groups.find((candidate) => candidate.group.id === groupId);
-  if (!rest || !box) return { ok: true, dock };
-  const split = splitBeside(box.group, box.rect, window, edge, newGroupId(rest.root), px);
-  if (!split) return { ok: false, reason: "too-small" };
-  return { ok: true, dock: { ...rest, root: rewriteGroups(rest.root, (group) => (group.id === groupId ? split : group)) } };
+  const path = rest && box ? pathOfGroup(rest.root, groupId) : null;
+  if (!rest || !box || !path) return { ok: true, dock };
+  return splitAtPath(rest, path, box.rect, window, edge, px);
 }
 
 export function splitArea(dock: DockPlacement, window: WindowId, edge: Edge, space: DockSpace): SplitResult {
   const px = wholePixels(space);
   const rest = withoutWindow(dock, window);
   if (!rest) return { ok: true, dock };
-  const split = splitBeside(rest.root, { x: 0, y: 0, ...px.area }, window, edge, newGroupId(rest.root), px);
-  return split ? { ok: true, dock: { ...rest, root: split } } : { ok: false, reason: "too-small" };
+  return splitAtPath(rest, [], { x: 0, y: 0, ...px.area }, window, edge, px);
 }
 
 export function placeBeside(dock: DockPlacement, window: WindowId, beside: WindowId, space: DockSpace): DockPlacement {

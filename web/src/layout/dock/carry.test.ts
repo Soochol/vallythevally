@@ -99,6 +99,41 @@ test("저장 묶음에 혼자인 탭을 접힌 묶음에서 다른 묶음으로 
   expect(carryMove(lone, loneFolded, next, windowId("b")).root).toEqual(row(0.35, group("g1", ["c", "b"], "b"), group("g3", ["o"])));
 });
 
+test("형제 폭이 줄어든 나누기는 줄어든 상위 비율까지 저장 배치에 옮겨 한 번에 되돌릴 수 있다", () => {
+  const refs = [ref("c", "chart"), ref("w", "watchlist"), ref("s", "screener"), ref("o", "trades")];
+  const space: DockSpace = { area: { w: 1256, h: 684 }, gap: 6, windows: refs };
+  const saved = placed(row(0.72, group("g1", ["c"]), group("g2", ["w", "s", "o"])));
+  const split = splitGroup(saved, windowId("s"), "g2", "left", space);
+  if (!split.ok) throw new Error(split.reason);
+  const carried = carryMove(saved, saved, split.dock, windowId("s"));
+  expect(carried).toEqual(split.dock);
+  expect(carried.root.kind === "split" && carried.root.ratio).toBeLessThan(0.72);
+  expect(saved.root.kind === "split" && saved.root.ratio).toBe(0.72);
+});
+
+test("대상 칸이 충분해 형제를 줄이지 않은 나누기는 상위 비율을 그대로 둔다", () => {
+  const refs = [ref("c", "chart"), ref("w", "watchlist"), ref("s", "screener"), ref("o", "trades")];
+  const space: DockSpace = { area: { w: 1256, h: 684 }, gap: 6, windows: refs };
+  const saved = placed(row(0.72, group("g1", ["c"]), group("g2", ["w", "s", "o"])));
+  const split = splitGroup(saved, windowId("s"), "g1", "bottom", space);
+  if (!split.ok) throw new Error(split.reason);
+  const carried = carryMove(saved, saved, split.dock, windowId("s"));
+  expect(carried).toEqual(split.dock);
+  expect(carried.root.kind === "split" && carried.root.ratio).toBe(0.72);
+});
+
+test("접혀 있던 묶음의 유일한 탭을 좁은 이웃 옆에 나눠 놓아도 상위 비율이 새 나눔이 아니라 상위 나눔에 반영된다", () => {
+  const wide: DockSpace = { area: { w: 1100, h: 800 }, gap: 6, windows: loneWindows };
+  const split = splitGroup(loneFolded, windowId("b"), "g1", "right", wide);
+  if (!split.ok) throw new Error(split.reason);
+  const carried = carryMove(lone, loneFolded, split.dock, windowId("b"));
+  if (carried.root.kind !== "split" || carried.root.first.kind !== "split") throw new Error("나눔 구조가 아닙니다");
+  if (split.dock.root.kind !== "split" || split.dock.root.first.kind !== "split") throw new Error("나눔 구조가 아닙니다");
+  expect(carried.root.ratio).toBe(split.dock.root.ratio);
+  expect(carried.root.first.ratio).toBe(split.dock.root.first.ratio);
+  expect(carried.root.ratio).toBeGreaterThan(0.35);
+});
+
 const EDGES = ["left", "right", "top", "bottom"] as const;
 const everyWindow = (dock: DockPlacement) => [...listGroups(dock.root).flatMap((node) => node.tabs), ...dock.floats.map((float) => float.window)].sort();
 const partition = (dock: DockPlacement) => listGroups(dock.root).map((node) => [...node.tabs].sort().join(",")).sort();

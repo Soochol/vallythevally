@@ -1,4 +1,4 @@
-import { contentMinSize, DOCK_TABS_HEIGHT, type WindowId, type WindowRef } from "../kinds";
+import { dockWindowMinSize, type WindowId, type WindowRef } from "../kinds";
 import type { DockNode, DockPlacement, Rect } from "../placement";
 import { listGroups, rewriteGroups, updateSplit, type GroupNode, type SplitNode, type SplitPath } from "./tree";
 
@@ -8,12 +8,12 @@ export type DockSpace = { area: Size; gap: number; windows: readonly WindowRef[]
 export function windowMinSize(windows: readonly WindowRef[], window: WindowId): Size {
   const ref = windows.find((candidate) => candidate.id === window);
   if (!ref) throw new Error(`창 목록에 없는 창 ${window}의 최소 크기를 찾았습니다`);
-  return contentMinSize(ref.kind, ref.ladderDensity);
+  return dockWindowMinSize(ref.kind, ref.ladderDensity);
 }
 
 export function tabsMinSize(windows: readonly WindowRef[], tabs: readonly WindowId[]): Size {
   const sizes = tabs.map((tab) => windowMinSize(windows, tab));
-  return { w: Math.max(...sizes.map((size) => size.w)), h: Math.max(...sizes.map((size) => size.h)) + DOCK_TABS_HEIGHT };
+  return { w: Math.max(...sizes.map((size) => size.w)), h: Math.max(...sizes.map((size) => size.h)) };
 }
 
 export function dockMinSize(node: DockNode, space: Pick<DockSpace, "gap" | "windows">): Size {
@@ -112,13 +112,38 @@ function foldGroup(node: DockNode, id: string): DockNode {
   return first === node.first && second === node.second ? node : { ...node, first, second };
 }
 
+function overflowGroups(node: DockNode, dir: SplitNode["dir"], limit: number, space: DockSpace): GroupNode[] {
+  if (node.kind === "group") return [];
+  const along = (size: Size) => (dir === "row" ? size.w : size.h);
+  if (along(dockMinSize(node, space)) <= limit) return [];
+  if (node.dir !== dir) return [...overflowGroups(node.first, dir, limit, space), ...overflowGroups(node.second, dir, limit, space)];
+  const firstMin = along(dockMinSize(node.first, space));
+  const secondMin = along(dockMinSize(node.second, space));
+  const direct = [
+    ...(node.first.kind === "group" ? [node.first] : []),
+    ...(node.second.kind === "group" ? [node.second] : []),
+    ...overflowGroups(node.first, dir, limit - space.gap - secondMin, space),
+    ...overflowGroups(node.second, dir, limit - space.gap - firstMin, space),
+  ];
+  return direct.length > 0 ? direct : listGroups(node);
+}
+
 function foldToFit(root: DockNode, space: DockSpace): { root: DockNode; folds: number } {
   let current = root;
   let folds = 0;
   for (let over = overflowOf(current, space); over > 0 && current.kind === "split"; over = overflowOf(current, space)) {
     const groups = listGroups(current).reverse();
-    const relieved = groups.map((group) => foldGroup(current, group.id)).find((tried) => overflowOf(tried, space) < over);
-    if (!relieved) break;
+    let relieved = groups.map((group) => foldGroup(current, group.id)).find((tried) => overflowOf(tried, space) < over);
+    if (!relieved) {
+      const least = dockMinSize(current, space);
+      const ids = new Set<string>([
+        ...(least.w > space.area.w ? overflowGroups(current, "row", space.area.w, space) : []),
+        ...(least.h > space.area.h ? overflowGroups(current, "column", space.area.h, space) : []),
+      ].map((group) => group.id));
+      const target = groups.find((group) => ids.has(group.id));
+      relieved = target ? foldGroup(current, target.id) : undefined;
+    }
+    if (!relieved || relieved === current) break;
     current = relieved;
     folds += 1;
   }
@@ -179,7 +204,7 @@ export type Edge = "left" | "right" | "top" | "bottom";
 export type DropZone = Edge | "center";
 export type DropTarget = { zone: DropZone; preview: Rect };
 
-export const EDGE_ZONE_SHARE = 0.24;
+export const EDGE_ZONE_SHARE = 0.33;
 
 export function edgePreview(rect: Rect, edge: Edge): Rect {
   switch (edge) {
