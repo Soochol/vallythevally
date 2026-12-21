@@ -1,12 +1,13 @@
 import type { ScreenContext } from "../../api/requests";
 import { isDesktopApp, readShellInfo } from "../../shell";
+import { DEFAULT_SCREEN_LABEL } from "./screenTracker";
 export {
+  DEFAULT_SCREEN_LABEL,
   getPreviousScreenLabel,
   recordVisitedScreen,
   resetVisitedScreen,
 } from "./screenTracker";
 
-const DEFAULT_SCREEN_LABEL = "차트";
 const FALLBACK_APP_VERSION = "0.1.0";
 
 function detectOs(userAgent: string): string {

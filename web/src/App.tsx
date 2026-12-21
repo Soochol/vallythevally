@@ -63,7 +63,7 @@ const isAnySoundEnabled = (): boolean => {
 };
 
 export function ChartRoute() {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const rawPage = pageOfPath(pathname) ?? "workspace";
   const page: PageId = rawPage;
   const desktop = useMediaQuery(DESKTOP_QUERY);
@@ -71,8 +71,8 @@ export function ChartRoute() {
   const showLandingOverlay = !desktop && page === "home";
   useRefetchNamesOnConnect();
   useEffect(() => {
-    recordVisitedScreen(pathname);
-  }, [pathname]);
+    recordVisitedScreen(pathname, search);
+  }, [pathname, search]);
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
   useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, preloadShellDialogs, preloadChartPops]), []);

@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchInbox } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
 import {
   createRequestMessage,
@@ -8,10 +9,12 @@ import {
   fetchMyRequestDetail,
   fetchMyRequests,
   markRequestRead,
+  type MyRequestListResponse,
   type RequestDetailItem,
   type RequestSummaryItem,
 } from "../../api/requests";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { syncInboxToCommPanel } from "../../stores/commPanel";
 import { ArrowLeftIcon, ListIcon, PenIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
@@ -69,14 +72,32 @@ export function RequestsPage() {
     if (!shouldMarkRead || selectedId === null) return;
     if (readingIdsRef.current.has(selectedId)) return;
     readingIdsRef.current.add(selectedId);
-    void markRequestRead(selectedId)
+    const targetId = selectedId;
+    void markRequestRead(targetId)
       .then(() => {
+        queryClient.setQueryData<RequestDetailItem>(["requests", "detail", targetId], (prev) =>
+          prev ? { ...prev, hasUnreadReply: false } : prev,
+        );
+        queryClient.setQueryData<MyRequestListResponse>(["requests", "list"], (prev) => {
+          if (!prev) return prev;
+          const items = prev.items.map((item) =>
+            item.id === targetId ? { ...item, hasUnreadReply: false } : item,
+          );
+          return { items, unreadCount: items.filter((item) => item.hasUnreadReply).length };
+        });
         void queryClient.invalidateQueries({ queryKey: ["requests"] });
-        void queryClient.invalidateQueries({ queryKey: ["community", "inbox"] });
+        void queryClient
+          .fetchQuery({
+            queryKey: ["community", "inbox"],
+            queryFn: ({ signal }) => fetchInbox(signal),
+            staleTime: 0,
+          })
+          .then((data) => syncInboxToCommPanel(data))
+          .catch(() => {});
       })
       .catch(() => {})
       .finally(() => {
-        readingIdsRef.current.delete(selectedId);
+        readingIdsRef.current.delete(targetId);
       });
   }, [queryClient, selectedId, shouldMarkRead]);
 
@@ -123,7 +144,14 @@ export function RequestsPage() {
       await deleteMyRequest(selectedId);
       queryClient.removeQueries({ queryKey: ["requests", "detail", selectedId] });
       void queryClient.invalidateQueries({ queryKey: ["requests", "list"] });
-      void queryClient.invalidateQueries({ queryKey: ["community", "inbox"] });
+      void queryClient
+        .fetchQuery({
+          queryKey: ["community", "inbox"],
+          queryFn: ({ signal }) => fetchInbox(signal),
+          staleTime: 0,
+        })
+        .then((data) => syncInboxToCommPanel(data))
+        .catch(() => {});
       void navigate("/requests", { replace: true });
     } catch (error) {
       setThreadError(error instanceof ApiRequestError ? error.message : "요청을 삭제하지 못했습니다");
@@ -243,24 +271,26 @@ export function RequestsPage() {
               </button>
             </div>
             <div className="rq-ph-body">{renderDetailContent(false)}</div>
-            <form className="rq-ph-send" onSubmit={(event) => void handlePhoneReplySubmit(event)}>
-              <input
-                type="text"
-                className="ui-field rq-ph-input"
-                maxLength={REQUEST_BODY_MAX}
-                placeholder="더 적을 내용"
-                aria-label="더 적을 내용"
-                value={phoneReply}
-                onChange={(event) => setPhoneReply(event.target.value)}
-              />
-              <button
-                type="submit"
-                className="btn-primary"
-                disabled={busy || phoneReply.trim().length === 0}
-              >
-                보내기
-              </button>
-            </form>
+            {detailQuery.isSuccess && detailQuery.data !== undefined && (
+              <form className="rq-ph-send" onSubmit={(event) => void handlePhoneReplySubmit(event)}>
+                <input
+                  type="text"
+                  className="ui-field rq-ph-input"
+                  maxLength={REQUEST_BODY_MAX}
+                  placeholder="더 적을 내용"
+                  aria-label="더 적을 내용"
+                  value={phoneReply}
+                  onChange={(event) => setPhoneReply(event.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={busy || phoneReply.trim().length === 0}
+                >
+                  보내기
+                </button>
+              </form>
+            )}
           </>
         ) : (
           <>
@@ -275,10 +305,7 @@ export function RequestsPage() {
               label="요청사항 보기"
               items={phoneTabs}
               activeId={phoneTab}
-              onSelect={(next) => {
-                setPhoneTab(next);
-                if (selectedId !== null) void navigate("/requests");
-              }}
+              onSelect={setPhoneTab}
             />
           </>
         )}

@@ -46,15 +46,19 @@ export function RequestComposer({ onCreated, textareaRef }: RequestComposerProps
     void resolveClientAppVersion().then((resolved) => {
       if (!cancelled) setAppVersion(resolved);
     });
-    const onResize = () => setResizeTick((tick) => tick + 1);
-    window.addEventListener("resize", onResize);
     return () => {
       cancelled = true;
-      window.removeEventListener("resize", onResize);
     };
   }, []);
 
-  const screenContext = collectScreenDiagnostics(getPreviousScreenLabel(), appVersion);
+  useEffect(() => {
+    if (kind !== "bug") return;
+    const onResize = () => setResizeTick((tick) => tick + 1);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [kind]);
+
+  const screenContext = kind === "bug" ? collectScreenDiagnostics(getPreviousScreenLabel(), appVersion) : null;
 
   const handleImagePick = async (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
@@ -65,10 +69,7 @@ export function RequestComposer({ onCreated, textareaRef }: RequestComposerProps
     setUploading(true);
     setUploadError(null);
     try {
-      const uploaded: RequestImageItem[] = [];
-      for (const file of files.slice(0, remaining)) {
-        uploaded.push(await uploadRequestImage(file));
-      }
+      const uploaded = await Promise.all(files.slice(0, remaining).map((file) => uploadRequestImage(file)));
       setImages((prev) => [...prev, ...uploaded]);
     } catch (error) {
       setUploadError(error instanceof Error ? error.message : "그림을 올리지 못했습니다");
@@ -88,7 +89,7 @@ export function RequestComposer({ onCreated, textareaRef }: RequestComposerProps
         kind,
         body: trimmed,
         ...(images.length > 0 ? { imageIds: images.map((img) => img.id) } : {}),
-        ...(kind === "bug" && includeScreen ? { screenContext } : {}),
+        ...(screenContext !== null && includeScreen ? { screenContext } : {}),
       });
       setBody("");
       setImages([]);
@@ -198,7 +199,7 @@ export function RequestComposer({ onCreated, textareaRef }: RequestComposerProps
         {uploadError !== null && <Notice tone="danger">{uploadError}</Notice>}
       </div>
 
-      {kind === "bug" && (
+      {screenContext !== null && (
         <label className="rq-info" data-testid="request-screen-context">
           <div>
             <p>보던 화면 정보 함께 보내기</p>

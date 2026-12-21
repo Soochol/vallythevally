@@ -305,7 +305,7 @@ async fn lifecycle_images_ops_queue_inbox_sse_and_status_transitions() {
 
     let reply_resp = a
         .operator
-        .post(&format!("/v1/ops/requests/{req1_id}/reply"), &json!({ "body": "단축키 지원 예정입니다.\n다음 배포에 반영합니다." }).to_string())
+        .post(&format!("/v1/ops/requests/{req1_id}/replies"), &json!({ "body": "단축키 지원 예정입니다.\n다음 배포에 반영합니다." }).to_string())
         .await;
     assert_eq!(reply_resp.status(), 201);
     let replied: Value = reply_resp.json().await.unwrap();
@@ -387,7 +387,7 @@ async fn lifecycle_images_ops_queue_inbox_sse_and_status_transitions() {
     a.harness.clock.advance_ms(2_000);
     assert_eq!(
         a.operator
-            .post(&format!("/v1/ops/requests/{req1_id}/reply"), &json!({ "body": "Alt+1도 함께 검토하겠습니다" }).to_string())
+            .post(&format!("/v1/ops/requests/{req1_id}/replies"), &json!({ "body": "Alt+1도 함께 검토하겠습니다" }).to_string())
             .await
             .status(),
         201
@@ -497,7 +497,7 @@ async fn authorization_matrix_across_every_route() {
         (Method::GET, "/v1/ops/requests".to_owned(), None, Vec::new()),
         (Method::GET, "/v1/ops/requests/summary".to_owned(), None, Vec::new()),
         (Method::GET, format!("/v1/ops/requests/{req_id}"), None, Vec::new()),
-        (Method::POST, format!("/v1/ops/requests/{req_id}/reply"), None, Vec::new()),
+        (Method::POST, format!("/v1/ops/requests/{req_id}/replies"), None, Vec::new()),
         (Method::POST, format!("/v1/ops/requests/{req_id}/status"), None, Vec::new()),
         (Method::PATCH, format!("/v1/ops/requests/{req_id}/status"), None, Vec::new()),
     ];
@@ -516,7 +516,7 @@ async fn authorization_matrix_across_every_route() {
     assert_eq!(a.alice.get(&format!("{}/v1/ops/requests", a.base)).await.status(), 403);
     assert_eq!(a.alice.get(&format!("{}/v1/ops/requests/summary", a.base)).await.status(), 403);
     assert_eq!(a.alice.get(&format!("{}/v1/ops/requests/{req_id}", a.base)).await.status(), 403);
-    assert_eq!(a.alice.post(&format!("/v1/ops/requests/{req_id}/reply"), &json!({ "body": "위장 답변" }).to_string()).await.status(), 403);
+    assert_eq!(a.alice.post(&format!("/v1/ops/requests/{req_id}/replies"), &json!({ "body": "위장 답변" }).to_string()).await.status(), 403);
     assert_eq!(a.alice.post(&format!("/v1/ops/requests/{req_id}/status"), &json!({ "action": "done" }).to_string()).await.status(), 403);
     assert_eq!(
         a.alice
@@ -558,7 +558,7 @@ async fn delete_request_and_account_closure_erase_all_data() {
     let req1_id = req1["id"].as_str().unwrap().to_owned();
     assert_eq!(
         a.operator
-            .post(&format!("/v1/ops/requests/{req1_id}/reply"), &json!({ "body": "답변" }).to_string())
+            .post(&format!("/v1/ops/requests/{req1_id}/replies"), &json!({ "body": "답변" }).to_string())
             .await
             .status(),
         201
@@ -593,7 +593,7 @@ async fn delete_request_and_account_closure_erase_all_data() {
     let req2_id = req2["id"].as_str().unwrap().to_owned();
     assert_eq!(
         a.operator
-            .post(&format!("/v1/ops/requests/{req2_id}/reply"), &json!({ "body": "답변입니다" }).to_string())
+            .post(&format!("/v1/ops/requests/{req2_id}/replies"), &json!({ "body": "답변입니다" }).to_string())
             .await
             .status(),
         201
@@ -846,8 +846,8 @@ async fn purger_expires_done_requests_after_one_year_and_uses_retention_index() 
     let reopened_id = reopened_req["id"].as_str().unwrap().to_owned();
 
     without_auto_advance(async {
-        assert_eq!(operator.post(&format!("/v1/ops/requests/{done_id}/reply"), &json!({ "body": "답변 완료" }).to_string()).await.status(), 201);
-        assert_eq!(operator.post(&format!("/v1/ops/requests/{answered_id}/reply"), &json!({ "body": "답변만" }).to_string()).await.status(), 201);
+        assert_eq!(operator.post(&format!("/v1/ops/requests/{done_id}/replies"), &json!({ "body": "답변 완료" }).to_string()).await.status(), 201);
+        assert_eq!(operator.post(&format!("/v1/ops/requests/{answered_id}/replies"), &json!({ "body": "답변만" }).to_string()).await.status(), 201);
     })
     .await;
 

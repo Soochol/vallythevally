@@ -362,7 +362,7 @@ export class CommunityFixture {
       this.requireSession(() =>
         this.isOperator
           ? { body: { waitingCount: 0 } }
-          : failure(404, "not_found", "없는 경로입니다"),
+          : failure(403, "operator_forbidden", "운영자 권한이 필요합니다"),
       ),
     );
     this.scenario.on("/v1/requests", () =>

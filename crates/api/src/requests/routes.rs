@@ -36,7 +36,7 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/ops/requests", get(ops_list_requests))
         .route("/v1/ops/requests/summary", get(ops_summary))
         .route("/v1/ops/requests/{id}", get(ops_get_request))
-        .route("/v1/ops/requests/{id}/reply", post(ops_reply_request))
+        .route("/v1/ops/requests/{id}/replies", post(ops_reply_request))
         .route("/v1/ops/requests/{id}/status", post(ops_update_status).patch(ops_update_status))
         .layer(DefaultBodyLimit::max(REQUEST_JSON_BODY_LIMIT));
 

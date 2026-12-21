@@ -243,21 +243,6 @@ pub(crate) async fn create_request(
                     return Ok(Verdict::Rollback(Err(RequestWriteError::RateLimited { wait_ms })));
                 }
 
-                let mut images = Vec::with_capacity(validated.image_ids.len());
-                for image_id in &validated.image_ids {
-                    let row = sqlx::query(
-                        "SELECT id, mime, width, height FROM user_request_images WHERE id = $1 AND owner_account = $2 AND request_id IS NULL",
-                    )
-                    .bind(image_id)
-                    .bind(&author_key)
-                    .fetch_optional(&mut *connection)
-                    .await?;
-                    let Some(row) = row else {
-                        return Ok(Verdict::Rollback(Err(RequestWriteError::Invalid("첨부할 이미지를 찾을 수 없습니다"))));
-                    };
-                    images.push(image_from_row(&row)?);
-                }
-
                 let screen_context_json = validated
                     .screen_context
                     .as_ref()
@@ -290,20 +275,21 @@ pub(crate) async fn create_request(
                 .execute(&mut *connection)
                 .await?;
 
-                for (position, image) in images.iter().enumerate() {
-                    let updated = sqlx::query(
-                        "UPDATE user_request_images SET request_id = $1, position = $2 WHERE id = $3 AND owner_account = $4 AND request_id IS NULL",
+                let mut images = Vec::with_capacity(validated.image_ids.len());
+                for (position, image_id) in validated.image_ids.iter().enumerate() {
+                    let row = sqlx::query(
+                        "UPDATE user_request_images SET request_id = $1, position = $2 WHERE id = $3 AND owner_account = $4 AND request_id IS NULL RETURNING id, mime, width, height",
                     )
                     .bind(&request_id)
                     .bind(i64::try_from(position).unwrap_or(0))
-                    .bind(&image.id)
+                    .bind(image_id)
                     .bind(&author_key)
-                    .execute(&mut *connection)
-                    .await?
-                    .rows_affected();
-                    if updated != 1 {
+                    .fetch_optional(&mut *connection)
+                    .await?;
+                    let Some(row) = row else {
                         return Ok(Verdict::Rollback(Err(RequestWriteError::Invalid("첨부할 이미지를 찾을 수 없습니다"))));
-                    }
+                    };
+                    images.push(image_from_row(&row)?);
                 }
 
                 sqlx::query("INSERT INTO user_request_submissions (id, account_id, created_at_ms) VALUES ($1, $2, $3)")
@@ -468,12 +454,11 @@ pub(crate) async fn ops_list_requests(store: &Store, filter: OpsRequestFilter) -
     };
     let rows = sqlx::query(query).fetch_all(&store.readers).await?;
     let items = rows.iter().map(summary_from_row).collect::<Result<Vec<_>, _>>()?;
-    let waiting_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_requests WHERE status = 'waiting'")
-        .fetch_one(&store.readers)
-        .await?;
-    let total_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_requests")
-        .fetch_one(&store.readers)
-        .await?;
+    let (waiting_count, total_count): (i64, i64) = sqlx::query_as(
+        "SELECT COALESCE(SUM(CASE WHEN status = 'waiting' THEN 1 ELSE 0 END), 0), COUNT(*) FROM user_requests",
+    )
+    .fetch_one(&store.readers)
+    .await?;
     Ok(OpsRequestListResponse { items, waiting_count, total_count })
 }
 

@@ -199,7 +199,7 @@ export class RequestsFixture {
     );
     this.scenario.on("/v1/ops/requests/summary", () =>
       this.requireSession(() => {
-        if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+        if (!this.isOperator) return failure(403, "operator_forbidden", "운영자 권한이 필요합니다");
         const waitingCount = this.requests.filter((item) => item.status === "waiting").length;
         return { body: { waitingCount } };
       }),
@@ -350,7 +350,7 @@ export class RequestsFixture {
   }
 
   private handleOpsList(request: Request): FixtureReply {
-    if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+    if (!this.isOperator) return failure(403, "operator_forbidden", "운영자 권한이 필요합니다");
     if (request.method() !== "GET") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const filter = new URL(request.url()).searchParams.get("filter") ?? "todo";
     const allSummaries = this.requests.map((item) => this.toSummary(item));
@@ -370,7 +370,7 @@ export class RequestsFixture {
   }
 
   private handleOpsDetail(request: Request): FixtureReply {
-    if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+    if (!this.isOperator) return failure(403, "operator_forbidden", "운영자 권한이 필요합니다");
     if (request.method() !== "GET") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const id = decodeURIComponent(new URL(request.url()).pathname.split("/")[4] ?? "");
     const found = this.requests.find((item) => item.id === id);
@@ -379,7 +379,7 @@ export class RequestsFixture {
   }
 
   private handleOpsReply(request: Request): FixtureReply {
-    if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+    if (!this.isOperator) return failure(403, "operator_forbidden", "운영자 권한이 필요합니다");
     if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const id = decodeURIComponent(new URL(request.url()).pathname.split("/")[4] ?? "");
     const payload = request.postDataJSON() as { body?: string };
@@ -389,7 +389,7 @@ export class RequestsFixture {
   }
 
   private handleOpsStatus(request: Request): FixtureReply {
-    if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+    if (!this.isOperator) return failure(403, "operator_forbidden", "운영자 권한이 필요합니다");
     if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const id = decodeURIComponent(new URL(request.url()).pathname.split("/")[4] ?? "");
     const found = this.requests.find((item) => item.id === id);

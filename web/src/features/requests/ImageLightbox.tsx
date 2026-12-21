@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { RequestImageItem } from "../../api/requests";
+import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";
 
 export interface ImageLightboxProps {
@@ -8,49 +9,39 @@ export interface ImageLightboxProps {
 }
 
 export function ImageLightbox({ image, onClose }: ImageLightboxProps) {
+  const titleId = useId();
   const closeRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (image === null) return;
     closeRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [image, onClose]);
+  }, [image]);
 
   if (image === null) return null;
 
   return (
-    <div
-      className="rq-lightbox-backdrop"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+    <DialogFrame
+      labelledBy={titleId}
+      width="w-auto max-w-[min(92vw,960px)]"
+      size="compact"
+      onClose={onClose}
+      panelClassName="rq-lightbox"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="첨부 그림 크게 보기"
-        className="rq-lightbox"
-      >
-        <div className="rq-lightbox-head">
-          <button
-            ref={closeRef}
-            type="button"
-            className="icon-btn rq-lightbox-close"
-            aria-label="닫기"
-            onClick={onClose}
-          >
-            <CloseIcon size={16} />
-          </button>
-        </div>
+      <div className="rq-lightbox-head">
+        <h2 id={titleId} className="sr-only">첨부 그림 크게 보기</h2>
+        <button
+          ref={closeRef}
+          type="button"
+          className="icon-btn rq-lightbox-close"
+          aria-label="닫기"
+          onClick={onClose}
+        >
+          <CloseIcon size={16} />
+        </button>
+      </div>
+      <div className="rq-lightbox-body">
         <img src={image.url} alt="첨부 그림" className="rq-lightbox-img" />
       </div>
-    </div>
+    </DialogFrame>
   );
 }

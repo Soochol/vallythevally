@@ -10,11 +10,17 @@ export interface RequestKindOption {
   readonly placeholder: string;
 }
 
-export const REQUEST_KINDS = [
-  { id: "feature", label: "기능 요청", placeholder: "어떤 기능이 왜 필요한지 적어 주세요" },
-  { id: "bug", label: "오류", placeholder: "무엇을 하다가 어떤 문제가 생겼는지 적어 주세요" },
-  { id: "other", label: "기타", placeholder: "궁금한 점이나 하고 싶은 말을 적어 주세요" },
-] as const satisfies readonly RequestKindOption[];
+const REQUEST_KIND_META: Readonly<Record<RequestKind, RequestKindOption>> = {
+  feature: { id: "feature", label: "기능 요청", placeholder: "어떤 기능이 왜 필요한지 적어 주세요" },
+  bug: { id: "bug", label: "오류", placeholder: "무엇을 하다가 어떤 문제가 생겼는지 적어 주세요" },
+  other: { id: "other", label: "기타", placeholder: "궁금한 점이나 하고 싶은 말을 적어 주세요" },
+};
+
+export const REQUEST_KINDS: readonly RequestKindOption[] = [
+  REQUEST_KIND_META.feature,
+  REQUEST_KIND_META.bug,
+  REQUEST_KIND_META.other,
+];
 
 export interface RequestStatusBadge {
   readonly label: string;
@@ -34,33 +40,11 @@ const OPS_STATUS_BADGES: Readonly<Record<RequestStatus, RequestStatusBadge>> = {
 };
 
 export function requestKindLabel(kind: RequestKind): string {
-  switch (kind) {
-    case "feature":
-      return "기능 요청";
-    case "bug":
-      return "오류";
-    case "other":
-      return "기타";
-    default: {
-      const _exhaustive: never = kind;
-      return _exhaustive;
-    }
-  }
+  return REQUEST_KIND_META[kind].label;
 }
 
 export function requestKindPlaceholder(kind: RequestKind): string {
-  switch (kind) {
-    case "feature":
-      return REQUEST_KINDS[0].placeholder;
-    case "bug":
-      return REQUEST_KINDS[1].placeholder;
-    case "other":
-      return REQUEST_KINDS[2].placeholder;
-    default: {
-      const _exhaustive: never = kind;
-      return _exhaustive;
-    }
-  }
+  return REQUEST_KIND_META[kind].placeholder;
 }
 
 export function userRequestStatusBadge(status: RequestStatus): RequestStatusBadge {
