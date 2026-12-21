@@ -49,6 +49,7 @@ def scenario_login_handoff(bus):
             "window.__TAURI__.core.invoke('begin_login', { provider: 'google' })"
             ".catch((error) => fetch('/probe?login_error=' + encodeURIComponent(String(error))));"
             "</script></body></html>",
+            [("Referrer-Policy", "no-referrer")],
         )
 
     def post_handler(path, headers, body):
