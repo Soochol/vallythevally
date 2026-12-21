@@ -721,6 +721,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn investor_day_preserves_institution_detail_columns() {
+        let page = json!({
+            "inds_netprps": [{
+                "inds_cd": "001_AL",
+                "inds_nm": "종합(KOSPI)",
+                "cur_prc": "+265000",
+                "flu_rt": "100",
+                "ind_netprps": "-100",
+                "frgnr_netprps": "+200",
+                "orgn_netprps": "-100",
+                "sc_netprps": "11",
+                "invtrt_netprps": "-12",
+                "endw_netprps": "13",
+                "samo_fund_netprps": "-14",
+                "insrnc_netprps": "15",
+                "bank_netprps": "-16",
+                "jnsinkm_netprps": "17",
+                "natn_netprps": "-18",
+                "etc_corp_netprps": "19"
+            }]
+        });
+        let overview = KiwoomOverview::new(RecordingPages::new(vec![(page, None)]));
+        let net = overview.investor_day(Market::Kospi, day(2026, 11, 9), Priority::Background).await.unwrap().unwrap();
+        assert_eq!(
+            net.institution_detail,
+            Some(api::market_overview::MarketInstitutionDetailEok {
+                financial_investment: 11,
+                investment_trust: -12,
+                pension_fund: 13,
+                private_fund: -14,
+                insurance: 15,
+                bank: -16,
+                other_financial: 17,
+                state: -18,
+                other_corporation: 19,
+            })
+        );
+    }
+
+    #[tokio::test]
     async fn foreign_holdings_keeps_background_across_all_pages() {
         let overview = KiwoomOverview::new(RecordingPages::new(vec![
             (foreign_page(&["20261109"]), Some(Cursor::new("f1"))),
