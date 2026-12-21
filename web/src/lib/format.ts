@@ -35,6 +35,10 @@ export function formatPercent(pct: number): string {
   return sign(rounded) + two.format(Math.abs(rounded)) + "%";
 }
 
+export function formatUnsignedPercent(pct: number): string {
+  return two.format(Math.abs(Math.round(pct * 100) / 100)) + "%";
+}
+
 /** 거래량. `33만`, `25.6억`. 만 아래는 그대로. */
 export function formatVolume(v: number): string {
   const man = Math.round(v / 1e4);

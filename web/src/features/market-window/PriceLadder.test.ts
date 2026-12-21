@@ -18,7 +18,7 @@ test("행은 스무 개이고 현재가 행에만 강조가 붙으며 등락률�
   const html = render();
   expect(html.match(/class="mw-lr"/g)).toHaveLength(20);
   expect(html.match(/data-current/g)).toHaveLength(1);
-  expect(html).toContain("<small>+2.14%</small>");
+  expect(html).toContain("<small>2.14%</small>");
   expect(html.match(/<small>/g)).toHaveLength(20);
 });
 
