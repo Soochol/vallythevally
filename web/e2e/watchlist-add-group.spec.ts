@@ -224,7 +224,7 @@ test("휴대폰 폭에서도 알약이 바닥에 보이고 바닥 줄이 넘치�
   await page.setViewportSize({ width: 360, height: 740 });
   await page.goto("/");
   await openPhoneMenuItem(page, "관심종목");
-  await page.getByRole("region", { name: "관심종목", exact: true }).getByRole("button", { name: "관심종목에 넣기" }).click();
+  await page.getByTestId("phone-site-header").getByRole("button", { name: "관심종목에 넣기" }).click();
   const bar = dialog(page).locator("div.border-t").last();
   await expect(pill(page, "기본")).toBeVisible();
   await pill(page, "기본").click();
