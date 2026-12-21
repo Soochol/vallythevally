@@ -193,19 +193,27 @@ test("특징 종목 목록이 연속 조회 상한으로 잘리면 N+종목으�
 test.describe("390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("가로 넘침이 없고 3열 카드가 세로로 쌓이며 막대 버튼·알약·기관 세부 버튼의 터치 대상이 44px 이상이다", async ({ page }) => {
-    await loadedPage(page);
-    const overflow = await main(page).evaluate((root) => root.scrollWidth - root.clientWidth);
+  test("가로 넘침이 없고 하단 3칸과 터치 대상 44px 이상을 지킨다", async ({ page }) => {
+    await page.goto("/market");
+    const phoneScreen = page.getByTestId("phone-market-screen");
+    await expect(phoneScreen).toBeVisible();
+    await expect(page.getByRole("tablist", { name: "시장 종합 하단 메뉴" }).getByRole("tab")).toHaveText([
+      "수급",
+      "업종 · 테마",
+      "등락 · 공시",
+    ]);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
-    const cols = ["kospi", "kosdaq", "futures"] as const;
-    const boxes = await Promise.all(
-      cols.map(async (col) => (await section(page, "top").locator(`article.mk-mcol[data-market-col="${col}"]`).boundingBox())!),
-    );
-    expect(boxes[0]!.y + boxes[0]!.height).toBeLessThanOrEqual(boxes[1]!.y + 1);
-    expect(boxes[1]!.y + boxes[1]!.height).toBeLessThanOrEqual(boxes[2]!.y + 1);
-    const small = await main(page)
-      .locator(".mk-nav-btn, .mk-pills button, .mk-dt-list-btn")
-      .evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 43.5 && node.getBoundingClientRect().height > 0).map((node) => node.className));
+    const small = await phoneScreen
+      .locator("button")
+      .evaluateAll((nodes) =>
+        nodes
+          .filter((node) => {
+            const rect = node.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0 && rect.height < 43.5;
+          })
+          .map((node) => `${node.className}(${Math.round(node.getBoundingClientRect().height)})`),
+      );
     expect(small).toEqual([]);
   });
 });

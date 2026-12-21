@@ -231,10 +231,9 @@ test.describe("390px/320px 좁은 폭", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}px 문서`).toBeLessThanOrEqual(0);
 
       await page.goto(`/etf?basket=${basket}`);
-      await expect(page.getByRole("list", { name: "비교 바구니" }).getByRole("listitem")).toHaveCount(4);
-      const chips = await overflowOf(page, ".etf-basket-chips");
-      expect(chips.scrollWidth, `${width}px 칩 ${JSON.stringify(chips)}`).toBeLessThanOrEqual(chips.parentClientWidth);
-      expect(chips.spill, `${width}px 칩 ${JSON.stringify(chips)}`).toBeLessThanOrEqual(1);
+      const basketStrip = page.getByRole("region", { name: "비교 바구니" });
+      await expect(basketStrip).toBeVisible();
+      await expect(basketStrip.getByRole("button", { name: "비교 보기 (4/4)" })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${width}px 문서`).toBeLessThanOrEqual(0);
     }
   });

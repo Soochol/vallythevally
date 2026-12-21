@@ -372,11 +372,11 @@ test("리스트는 CSS 다단 없이 폭에 맞춘 열에 그룹을 순서대로
 
   await page.setViewportSize({ width: 600, height: 900 });
   await expect(groups).toHaveAttribute("data-layout", "stacked");
-  await expect.poll(async () => (await shape()).columns.length).toBe(1);
-  const stacked = listGroup(page, "테마4").locator('.hm-list-row[data-code="010140"]');
-  await expect(stacked).toHaveAttribute("data-variant", "stacked");
-  await expect(stacked.locator(".hm-list-meta")).toHaveText("010140 · 500억");
-  await expect(listGroup(page, "테마6").locator(".hm-list-head-sub")).toContainText("7종목");
+  await expect.poll(async () => groups.locator(":scope > .hm-list-col").count()).toBe(1);
+  const stacked = listGroup(page, "테마4").locator('.hm-list-phone-row[data-code="010140"] .phone-stock-row');
+  await expect(stacked).toBeVisible();
+  await expect(stacked.locator(".phone-stock-row-sub")).toContainText("500억");
+  await expect(listGroup(page, "테마6").locator(".hm-phone-group-summary")).toContainText("상승");
 });
 
 test("다른 테마를 접거나 종목 추가가 열린 동안 종목을 넣거나 검색해도 그룹이 열을 옮기지 않아 입력 중인 검색어가 남고 닫으면 다시 나눈다", async ({ page, scenario }) => {
@@ -458,29 +458,19 @@ test("등락률 순서에서 종목을 넣어 테마 순서가 바뀌어도 종�
 test.describe("휴대폰 리스트 보기", () => {
   test.use(PHONE);
 
-  test("390×844에서 리스트 줄 48px·터치 대상 44px·그룹/줄 메뉴·보기 설정 시트와 넘침 없음을 지킨다", async ({ page, scenario }) => {
+  test("390×844에서 공용 종목 줄·터치 대상 44px·그룹/줄 메뉴·보기 설정 시트와 넘침 없음을 지킨다", async ({ page, scenario }) => {
     seedHeatmapThemes(scenario, table());
     await page.goto("/heatmap?view=list");
 
-    const freshness = page.locator(".page-frame-freshness");
-    await expect(freshness).toBeVisible();
-    expect((await freshness.boundingBox())!.height).toBeLessThanOrEqual(32);
+    const status = page.getByTestId("phone-heatmap-status");
+    await expect(status).toBeVisible();
+    expect((await status.boundingBox())!.height).toBeLessThanOrEqual(32);
 
-    const firstRow = row(page, "005930");
+    const firstRow = main(page).locator('.hm-list-phone-row[data-code="005930"] .phone-stock-row');
     await expect(firstRow).toBeVisible();
-    expect((await firstRow.boundingBox())!.height).toBeGreaterThanOrEqual(47.5);
-    expect(await firstRow.locator(".hm-list-name").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBe(14);
-    await expect(firstRow).toHaveAttribute("data-variant", "stacked");
-    await expect(firstRow.locator(".hm-list-traded")).toBeVisible();
-    await expect(firstRow.locator(".hm-list-meta")).toHaveText("005930 · 3,000억");
-    await expect(listGroup(page, "반도체").locator(".hm-list-head-sub")).toContainText("거래대금 5,000억");
-    await expect(firstRow.locator(".hm-list-rm")).toHaveCount(0);
-
-    const grip = listGroup(page, "반도체").locator(".hm-list-grip");
-    const gripBox = (await grip.boundingBox())!;
-    expect(gripBox.width).toBeGreaterThanOrEqual(43.5);
-    expect(gripBox.height).toBeGreaterThanOrEqual(43.5);
-    expect(await grip.evaluate((el) => getComputedStyle(el).touchAction)).toBe("none");
+    expect((await firstRow.boundingBox())!.height).toBeGreaterThanOrEqual(52);
+    await expect(firstRow.locator(".phone-stock-row-sub")).toContainText("3,000억");
+    await expect(listGroup(page, "반도체").locator(".hm-phone-group-summary")).toContainText("5,000억");
 
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
@@ -494,13 +484,13 @@ test.describe("휴대폰 리스트 보기", () => {
     await expect(groupMenu.getByRole("menuitem", { name: "지우기", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await firstRow.getByRole("button", { name: "삼성전자 메뉴", exact: true }).click();
+    await listGroup(page, "반도체").getByRole("button", { name: "삼성전자 메뉴", exact: true }).click();
     const rowMenu = page.getByRole("menu", { name: "삼성전자 칸 동작", exact: true });
     await expect(rowMenu.getByRole("menuitem", { name: "이 테마에서 빼기", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await main(page).getByRole("button", { name: "보기 설정", exact: true }).click();
-    const settingsSheet = page.getByRole("dialog", { name: "보기 설정", exact: true });
+    await page.getByTestId("phone-heatmap-more").click();
+    const settingsSheet = page.getByTestId("phone-heatmap-settings-sheet");
     await expect(settingsSheet).toBeVisible();
     await settingsSheet.getByRole("group", { name: "종목 정렬" }).getByRole("button", { name: "거래대금" }).click();
     await expect(page).toHaveURL(/[?&]sort=traded(&|$)/);

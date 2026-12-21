@@ -376,16 +376,33 @@ for (const view of PINNED_VIEWS) {
   });
 }
 
+const PHONE_PINNED_VIEWS = [
+  { name: "목록", path: "/heatmap?view=list", ready: ".phone-stock-row", phone: { width: 390, height: 844 } },
+  { name: "통합 지도", path: "/heatmap?view=board", ready: ".hm-atlas", phone: { width: 844, height: 390 } },
+  { name: "테마별 지도", path: "/heatmap?view=board&map=themes", ready: ".hm-map", phone: { width: 390, height: 844 } },
+  { name: "테마 확대", path: "/heatmap?view=board&zoom=theme-0", ready: ".hm-zoom", phone: { width: 390, height: 844 } },
+] as const;
+
 test.describe("휴대폰 히트맵 보기", () => {
   test.use(PHONE);
 
-  for (const view of PINNED_VIEWS) {
-    test(`${view.phone.width}×${view.phone.height} ${view.name} 보기에서 스크롤해도 툴바가 위 끝에 불투명하게 붙어 있다`, async ({ page, scenario }) => {
+  for (const view of PHONE_PINNED_VIEWS) {
+    test(`${view.phone.width}×${view.phone.height} ${view.name} 보기에서 스크롤해도 머리글과 하단 메뉴가 고정된다`, async ({ page, scenario }) => {
       await page.setViewportSize(view.phone);
       seedWideBoard(scenario, wideTable());
       await page.goto(view.path);
       await expect(main(page).locator(view.ready).first()).toBeVisible();
-      await expectToolbarPinned(page);
+      const header = page.getByTestId("phone-site-header");
+      const bottomBar = page.getByTestId("phone-bottom-bar");
+      const beforeHeaderTop = (await header.boundingBox())!.y;
+      const beforeBottomTop = (await bottomBar.boundingBox())!.y;
+      const scrolled = await main(page).locator(".phone-shell-scroll").evaluate((scroller) => {
+        scroller.scrollTop = scroller.scrollHeight;
+        return scroller.scrollTop;
+      });
+      expect(scrolled).toBeGreaterThan(20);
+      expect(Math.abs((await header.boundingBox())!.y - beforeHeaderTop)).toBeLessThanOrEqual(1);
+      expect(Math.abs((await bottomBar.boundingBox())!.y - beforeBottomTop)).toBeLessThanOrEqual(1);
     });
   }
 

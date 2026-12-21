@@ -325,19 +325,25 @@ test("시장 카드 그래프 간격, 등락 막대 신장, 이동평균선 왼�
   const desktopOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(desktopOverflow).toBeLessThanOrEqual(0);
 
-  for (const viewport of [{ width: 1024, height: 900 }, PHONE.viewport] as const) {
-    await page.setViewportSize(viewport);
-    const responsiveXray = await revealCard(page, "등락 종목");
-    await expect(responsiveXray.locator(".mk-hist-btn").first()).toBeVisible();
-    await expect.poll(async () => {
-      const heights = await responsiveXray.locator(".mk-hist-track i").evaluateAll((nodes) =>
-        nodes.map((node) => node.getBoundingClientRect().height),
-      );
-      return Math.max(0, ...heights);
-    }).toBeGreaterThan(0);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(overflow, `${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(0);
-  }
+  await page.setViewportSize({ width: 1024, height: 900 });
+  const responsiveXray = await revealCard(page, "등락 종목");
+  await expect(responsiveXray.locator(".mk-hist-btn").first()).toBeVisible();
+  await expect.poll(async () => {
+    const heights = await responsiveXray.locator(".mk-hist-track i").evaluateAll((nodes) =>
+      nodes.map((node) => node.getBoundingClientRect().height),
+    );
+    return Math.max(0, ...heights);
+  }).toBeGreaterThan(0);
+  const tabletOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(tabletOverflow, "1024x900").toBeLessThanOrEqual(0);
+
+  await page.setViewportSize(PHONE.viewport);
+  await page.getByRole("tablist", { name: "시장 종합 하단 메뉴" }).getByRole("tab", { name: "등락 · 공시", exact: true }).click();
+  const phoneBreadth = page.getByTestId("phone-breadth-distribution");
+  await expect(phoneBreadth).toBeVisible();
+  await expect(phoneBreadth.getByTestId("phone-breadth-tick")).toHaveCount(8);
+  const phoneOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(phoneOverflow, "390x844").toBeLessThanOrEqual(0);
 });
 
 test("390×844에서 카드 오류의 다시 시도 단추 높이가 44px 이상이다", async ({ page, scenario }) => {
@@ -347,8 +353,10 @@ test("390×844에서 카드 오류의 다시 시도 단추 높이가 44px 이상
   }));
   await page.setViewportSize(PHONE.viewport);
   await page.goto("/market");
-  const retry = (await revealCard(page, "거래대금 추이")).getByRole("button", { name: "다시 시도", exact: true }).first();
+  const turnover = page.getByTestId("phone-market-turnover");
+  await turnover.scrollIntoViewIfNeeded();
+  const retry = turnover.getByRole("button", { name: "다시 시도", exact: true }).first();
   await expect(retry).toBeVisible();
   expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
-  await expect(main(page).getByRole("alert").first()).toBeVisible();
+  await expect(turnover.getByRole("alert").first()).toBeVisible();
 });

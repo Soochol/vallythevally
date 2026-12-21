@@ -386,13 +386,19 @@ test.describe("1440×900 한 장 구성", () => {
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const mobileOverflow = await main(page).evaluate((root) => root.scrollWidth - root.clientWidth);
+    const phoneScreen = page.getByTestId("phone-market-screen");
+    await expect(phoneScreen).toBeVisible();
+    const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(mobileOverflow).toBeLessThanOrEqual(0);
-    const [kospiBox, kosdaqBox, futuresBox] = await marketColBoxes(page);
-    expect(kospiBox.y + kospiBox.height).toBeLessThanOrEqual(kosdaqBox.y + 1);
-    expect(kosdaqBox.y + kosdaqBox.height).toBeLessThanOrEqual(futuresBox.y + 1);
-    await expect(section(page, "detail").locator(".mk-dt-list")).toBeVisible();
-    await expect(section(page, "detail").locator(".mk-dt")).toBeHidden();
+    await expect(page.getByRole("tablist", { name: "시장 종합 하단 메뉴" }).getByRole("tab")).toHaveText([
+      "수급",
+      "업종 · 테마",
+      "등락 · 공시",
+    ]);
+    await expect(phoneScreen.getByTestId("phone-market-index-strip")).toBeVisible();
+    await expect(phoneScreen.getByTestId("phone-institution-detail")).toBeVisible();
+    await expect(phoneScreen.getByTestId("phone-market-rotation")).toHaveCount(0);
+    await expect(phoneScreen.getByTestId("phone-breadth-distribution")).toHaveCount(0);
   });
 
   test("한 줄 그래프(신용융자·20일선 위 비율): 손을 올리면 머리 줄에 날짜와 값이 보이고 그래프 위에 글자가 겹치지 않는다", async ({ page }) => {
