@@ -1064,7 +1064,7 @@ test("다른 페이지로 이동해 작업 영역이 가려진 동안 주문 창
   expect(api.seen).toHaveLength(tradingBeforeHide);
   expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/system/kiwoom/keys")).toHaveLength(keysBeforeHide);
 
-  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "차트", exact: true }).click();
   await expect(win(page)).toBeVisible();
   await page.clock.runFor(100);
   await expect.poll(() => api.seen.filter((s) => s.path === "/api/trading/open-orders").length).toBeGreaterThan(

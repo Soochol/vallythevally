@@ -342,7 +342,7 @@ test("작업 영역 복귀 중 당일 체결 응답 전에 받은 실시간 체�
   const refetch = scenario.hold((url) => url.pathname === "/api/symbols/005930/trades");
   const summaryResponse = page.waitForResponse((r) => r.url().includes("/api/symbols/005930/day-summary"));
   const beforeReturn = feedRequests(scenario).length;
-  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "차트", exact: true }).click();
   await refetch.received;
   await summaryResponse;
   await pollSaved(() => feedRequests(scenario).length).toBeGreaterThan(beforeReturn);
@@ -365,7 +365,7 @@ test("다른 페이지로 이동하면 체결 실시간 구독을 해제하고 �
   await pollSaved(() => scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === firstSub)).toBe(true);
 
   const beforeReturn = feedRequests(scenario).length;
-  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "차트", exact: true }).click();
   await pollSaved(() => feedRequests(scenario).length).toBeGreaterThan(beforeReturn);
   await expect(rows(page)).toHaveCount(4);
 });
@@ -378,7 +378,7 @@ test("작업 영역으로 돌아오면 당일 체결을 다시 받는 동안 보
   await page.getByRole("navigation").getByRole("link", { name: "히트맵" }).click();
   await expect(page.getByTestId("trades-window")).toBeHidden();
   const refetch = scenario.hold((url) => url.pathname === "/api/symbols/005930/trades");
-  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "차트", exact: true }).click();
   await refetch.received;
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
