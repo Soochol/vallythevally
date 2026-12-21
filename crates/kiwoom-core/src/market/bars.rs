@@ -3,8 +3,31 @@ use serde::{Deserialize, Serialize};
 
 use crate::api_id::ApiId;
 use crate::market::MarketRequest;
+pub use crate::market::rollup::{
+    MAX_REPEATED_ROLLUP_CURSOR, MAX_STAGNANT_ROLLUP_PAGES, RollupStalled, RollupState, RollupStep, rollup_rows,
+};
 use crate::realtime::kiwoom_stock_code;
 use crate::wire::{WireError, parse_kst_datetime, stock_price, unsigned};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KiwoomChartPeriod {
+    Minute(Period),
+    Day,
+    Week,
+    Month,
+    Year,
+}
+
+pub const fn kiwoom_chart_period(period: Period) -> Option<KiwoomChartPeriod> {
+    match period {
+        Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60 => Some(KiwoomChartPeriod::Minute(period)),
+        Period::Day => Some(KiwoomChartPeriod::Day),
+        Period::Week => Some(KiwoomChartPeriod::Week),
+        Period::Month => Some(KiwoomChartPeriod::Month),
+        Period::Year => Some(KiwoomChartPeriod::Year),
+        Period::M120 | Period::M240 | Period::Quarter => None,
+    }
+}
 
 const ADJUSTED_PRICE: &str = "1";
 
@@ -131,7 +154,10 @@ impl MarketRequest for IndexMinuteChart {
 }
 
 fn tic_scope(period: Period) -> Option<String> {
-    period.minutes().map(|n| n.to_string())
+    match kiwoom_chart_period(period) {
+        Some(KiwoomChartPeriod::Minute(p)) => p.minutes().map(|n| n.to_string()),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -324,4 +350,63 @@ pub fn parse_regular_close(body: &RegularDailyChartResponse, base_dt: KstDate) -
             Some(current) if current.day >= row.day => Some(current),
             _ => Some(row),
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tic_scope_maps_only_kiwoom_native_minute_periods() {
+        for (period, expected) in [
+            (Period::M1, Some("1")),
+            (Period::M3, Some("3")),
+            (Period::M5, Some("5")),
+            (Period::M10, Some("10")),
+            (Period::M15, Some("15")),
+            (Period::M30, Some("30")),
+            (Period::M60, Some("60")),
+            (Period::M120, None),
+            (Period::M240, None),
+            (Period::Day, None),
+            (Period::Week, None),
+            (Period::Month, None),
+            (Period::Quarter, None),
+            (Period::Year, None),
+        ] {
+            assert_eq!(tic_scope(period).as_deref(), expected, "{period:?}");
+        }
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let stock = StockCode::parse("005930").unwrap();
+        for rollup in [Period::M120, Period::M240] {
+            assert!(MinuteChart::new(stock, Venue::Combined, rollup, day).is_none());
+            assert!(RegularMinuteChart::new(stock, Venue::Combined, rollup, day).is_none());
+            assert!(IndexMinuteChart::new(IndexCode::KOSPI, rollup, day).is_none());
+        }
+        assert!(MinuteChart::new(stock, Venue::Combined, Period::M60, day).is_some());
+        assert!(RegularMinuteChart::new(stock, Venue::Combined, Period::M60, day).is_some());
+        assert!(IndexMinuteChart::new(IndexCode::KOSPI, Period::M60, day).is_some());
+    }
+
+    #[test]
+    fn kiwoom_chart_period_classifies_all_periods() {
+        for (period, expected) in [
+            (Period::M1, Some(KiwoomChartPeriod::Minute(Period::M1))),
+            (Period::M3, Some(KiwoomChartPeriod::Minute(Period::M3))),
+            (Period::M5, Some(KiwoomChartPeriod::Minute(Period::M5))),
+            (Period::M10, Some(KiwoomChartPeriod::Minute(Period::M10))),
+            (Period::M15, Some(KiwoomChartPeriod::Minute(Period::M15))),
+            (Period::M30, Some(KiwoomChartPeriod::Minute(Period::M30))),
+            (Period::M60, Some(KiwoomChartPeriod::Minute(Period::M60))),
+            (Period::M120, None),
+            (Period::M240, None),
+            (Period::Day, Some(KiwoomChartPeriod::Day)),
+            (Period::Week, Some(KiwoomChartPeriod::Week)),
+            (Period::Month, Some(KiwoomChartPeriod::Month)),
+            (Period::Quarter, None),
+            (Period::Year, Some(KiwoomChartPeriod::Year)),
+        ] {
+            assert_eq!(kiwoom_chart_period(period), expected, "{period:?}");
+        }
+    }
 }

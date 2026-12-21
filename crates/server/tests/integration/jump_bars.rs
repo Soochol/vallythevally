@@ -33,6 +33,7 @@ struct Chart {
     replies: Arc<Mutex<HashMap<(String, Request), Answer>>>,
     rejected_once: Arc<Mutex<Vec<(String, Request)>>>,
     sent: Arc<Mutex<Vec<(String, Request)>>>,
+    bodies: Arc<Mutex<Vec<(String, Value)>>>,
 }
 
 impl Chart {
@@ -48,6 +49,10 @@ impl Chart {
 
     fn sent(&self, api: &str) -> Vec<Request> {
         self.sent.lock().unwrap().iter().filter(|(id, _)| id == api).map(|(_, r)| r.clone()).collect()
+    }
+
+    fn sent_bodies(&self, api: &str) -> Vec<Value> {
+        self.bodies.lock().unwrap().iter().filter(|(id, _)| id == api).map(|(_, body)| body.clone()).collect()
     }
 }
 
@@ -65,6 +70,7 @@ impl Transport for Chart {
         let cont = req.cont.as_ref().map(|c| c.as_str().to_owned());
         let api = req.api_id.as_str().to_owned();
         self.sent.lock().unwrap().push((api.clone(), (base.clone(), cont.clone())));
+        self.bodies.lock().unwrap().push((api.clone(), body));
         let asked = (api.clone(), (base.clone(), cont.clone()));
         let mut rejected_once = self.rejected_once.lock().unwrap();
         if let Some(position) = rejected_once.iter().position(|rejected| *rejected == asked) {
@@ -468,5 +474,64 @@ async fn the_route_answers_with_the_page_shape_and_the_error_codes() {
     ] {
         let (status, body) = get(&client, &base, path).await;
         assert_eq!((status, body["error"]["code"].as_str()), (400, Some("bad_request")), "{path}: {body}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn jump_page_rolls_up_120m_and_240m_from_60m_and_applies_adjustment() {
+    let chart = Chart::default()
+        .reply(
+            MINUTE_API,
+            "20260714",
+            None,
+            minute_body(&[
+                ("20260714130000", 2_200, 2_400, 2_100, 2_300, 30),
+                ("20260714120000", 2_000, 2_250, 1_950, 2_200, 20),
+                ("20260714110000", 1_900, 2_100, 1_850, 2_000, 15),
+            ]),
+            Some("p2"),
+        )
+        .reply(
+            MINUTE_API,
+            "20260714",
+            Some("p2"),
+            minute_body(&[
+                ("20260714100000", 1_800, 1_950, 1_750, 1_900, 10),
+                ("20260714090000", 1_700, 1_850, 1_650, 1_800, 5),
+            ]),
+            None,
+        )
+        .reply(DAILY_API, "20260714", None, daily_body(&[("20260714", 2_000)]), None)
+        .reply(DAILY_API, TODAY, None, daily_body(&[("20261106", 1_000), ("20260714", 1_000)]), None);
+    let h = harness(&chart);
+
+    let key_120 = SeriesKey::all(Feed::new(Symbol::parse(SYMBOL).unwrap(), Some(Venue::Combined)).unwrap(), Period::M120);
+    let first_120 = h.bars.jump_page(key_120, day(2026, 7, 14), None, 1).await.unwrap();
+    assert_eq!(first_120.bars.len(), 1);
+    assert_eq!(start_of(&first_120.bars[0]), kst(day(2026, 7, 14), 12, 0, 0));
+    assert_eq!(won(&first_120.bars[0]), (1_000, 1_200, 975, 1_150));
+    assert_eq!(first_120.bars[0].ohlcv.volume().0, 50);
+
+    let older_120 = h.bars.jump_page(key_120, day(2026, 7, 14), first_120.next_before, 10).await.unwrap();
+    assert_eq!(older_120.bars.iter().map(start_of).collect::<Vec<_>>(), [kst(day(2026, 7, 14), 8, 0, 0), kst(day(2026, 7, 14), 10, 0, 0)]);
+    assert_eq!(won(&older_120.bars[0]), (850, 925, 825, 900));
+    assert_eq!(older_120.bars[0].ohlcv.volume().0, 5);
+    assert_eq!(won(&older_120.bars[1]), (900, 1_050, 875, 1_000));
+    assert_eq!(older_120.bars[1].ohlcv.volume().0, 25);
+
+    let key_240 = SeriesKey::all(Feed::new(Symbol::parse(SYMBOL).unwrap(), Some(Venue::Combined)).unwrap(), Period::M240);
+    let page_240 = h.bars.jump_page(key_240, day(2026, 7, 14), None, 10).await.unwrap();
+    assert_eq!(page_240.bars.iter().map(start_of).collect::<Vec<_>>(), [kst(day(2026, 7, 14), 8, 0, 0), kst(day(2026, 7, 14), 12, 0, 0)]);
+    assert_eq!(won(&page_240.bars[0]), (850, 1_050, 825, 1_000));
+    assert_eq!(page_240.bars[0].ohlcv.volume().0, 30);
+    assert_eq!(won(&page_240.bars[1]), (1_000, 1_200, 975, 1_150));
+    assert_eq!(page_240.bars[1].ohlcv.volume().0, 50);
+
+    let bodies = chart.sent_bodies(MINUTE_API);
+    assert!(!bodies.is_empty());
+    for req_body in bodies {
+        assert_eq!(req_body["tic_scope"], "60");
+        assert_ne!(req_body["tic_scope"], "120");
+        assert_ne!(req_body["tic_scope"], "240");
     }
 }

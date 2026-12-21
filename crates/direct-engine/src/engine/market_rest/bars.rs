@@ -2,14 +2,15 @@ use std::collections::HashMap;
 
 use broker_core::limit::Priority;
 use broker_core::seats::KeyId;
-use domain::{BarSession, Bucket, ConfirmedBar, Feed, KstDate, KstTime, Ohlcv, Period, SeriesKey, Symbol, TimeOfDay, Volume};
+use domain::{BarSession, Bucket, ConfirmedBar, Feed, KstDate, KstTime, Period, SeriesKey, Symbol, TimeOfDay};
 use kiwoom_core::error::Category;
 use kiwoom_core::market::MarketRequest;
 use kiwoom_core::market::bars::{
     ChartRows, DailyChart, DailyChartResponse, IndexDailyChart, IndexDailyChartResponse, IndexMinuteChart, IndexMinuteChartResponse, IndexMonthlyChart, IndexMonthlyChartResponse, IndexWeeklyChart,
-    IndexWeeklyChartResponse, IndexYearlyChart, IndexYearlyChartResponse, MinuteChart, MinuteChartResponse, MonthlyChart, MonthlyChartResponse, PeriodBar, RegularDailyChart,
+    IndexWeeklyChartResponse, IndexYearlyChart, IndexYearlyChartResponse, KiwoomChartPeriod, MinuteChart, MinuteChartResponse, MonthlyChart, MonthlyChartResponse, PeriodBar, RegularDailyChart,
     RegularDailyChartResponse, RegularMinuteChart, RegularMinuteChartResponse, RegularMonthlyChart, RegularMonthlyChartResponse, RegularWeeklyChart, RegularWeeklyChartResponse,
-    RegularYearlyChart, RegularYearlyChartResponse, WeeklyChart, WeeklyChartResponse, YearlyChart, YearlyChartResponse, parse_chart, uses_regular_chart_tr,
+    RegularYearlyChart, RegularYearlyChartResponse, RollupStalled, RollupState, RollupStep, WeeklyChart, WeeklyChartResponse, YearlyChart, YearlyChartResponse, kiwoom_chart_period, parse_chart,
+    uses_regular_chart_tr,
 };
 
 use crate::event::MarketQueryError;
@@ -21,8 +22,6 @@ const MAX_LIMIT: usize = 1000;
 const MAX_BARS_CACHE_SERIES: usize = 64;
 const CONT_FRESH_SECS: i64 = 15 * 60;
 const MAX_PAGINATION_PAGES: usize = 512;
-const MAX_STAGNANT_MONTHLY_PAGES: usize = 8;
-const MAX_REPEATED_MONTHLY_CURSOR: usize = 3;
 
 #[derive(Clone)]
 pub(super) struct Cont {
@@ -30,8 +29,8 @@ pub(super) struct Cont {
     pub(super) key_id: KeyId,
     pub(super) base: KstDate,
     pub(super) received_at: KstTime,
-    pub(super) pending_months: Vec<PeriodBar>,
-    pub(super) months_before: Option<KstTime>,
+    pub(super) pending_source: Vec<PeriodBar>,
+    pub(super) source_before: Option<KstTime>,
 }
 
 pub(super) struct CachedSeries {
@@ -136,41 +135,6 @@ impl ExtendGuard {
     }
 }
 
-struct MonthlyProgress {
-    oldest: Option<KstTime>,
-    cursor: Option<String>,
-    stagnant: usize,
-    repeated: usize,
-}
-
-impl MonthlyProgress {
-    fn new(cont: Option<&Cont>) -> Self {
-        MonthlyProgress {
-            oldest: cont.and_then(|c| c.pending_months.first().map(|m| m.bucket.start()).or(c.months_before)),
-            cursor: cont.map(|c| c.key.clone()),
-            stagnant: 0,
-            repeated: 0,
-        }
-    }
-
-    fn advance(&mut self, oldest: Option<KstTime>, cursor: &str) -> Result<(), MarketQueryError> {
-        if oldest.is_some_and(|t| self.oldest.is_none_or(|old| t < old)) {
-            self.oldest = oldest;
-            self.stagnant = 0;
-            self.repeated = 0;
-        } else {
-            self.stagnant += 1;
-            self.repeated = if self.cursor.as_deref() == Some(cursor) { self.repeated + 1 } else { 0 };
-        }
-        self.cursor = Some(cursor.to_owned());
-        if self.stagnant >= MAX_STAGNANT_MONTHLY_PAGES || self.repeated >= MAX_REPEATED_MONTHLY_CURSOR {
-            Err(MarketQueryError::BrokerUnavailable)
-        } else {
-            Ok(())
-        }
-    }
-}
-
 struct FetchedPage {
     rows: Vec<PeriodBar>,
     next: Option<Cont>,
@@ -180,11 +144,9 @@ enum FetchState {
     Direct {
         base: KstDate,
     },
-    Quarter {
+    Rollup {
         base: KstDate,
-        before: Option<KstTime>,
-        pending_months: Vec<PeriodBar>,
-        progress: MonthlyProgress,
+        state: RollupState,
     },
 }
 
@@ -334,12 +296,15 @@ impl BarsJob {
         let priority = self.next_priority();
         let continue_key = cont.map(|c| c.key.clone());
         let pin_key = cont.map(|c| c.key_id);
-        self.fetch = if self.key.period == Period::Quarter {
-            FetchState::Quarter {
+        self.fetch = if self.key.period.rollup_source().is_some() {
+            FetchState::Rollup {
                 base,
-                before: cont.and_then(|c| c.months_before),
-                pending_months: cont.map(|c| c.pending_months.clone()).unwrap_or_default(),
-                progress: MonthlyProgress::new(cont),
+                state: RollupState::new(
+                    self.key.period,
+                    cont.and_then(|c| c.source_before),
+                    cont.map(|c| c.pending_source.clone()).unwrap_or_default(),
+                    cont.map(|c| c.key.as_str()),
+                ),
             }
         } else {
             FetchState::Direct { base }
@@ -349,42 +314,35 @@ impl BarsJob {
     }
 
     fn finish_or_continue_fetch(&mut self, now: KstTime, rows: Vec<PeriodBar>, key_id: KeyId, next_key: Option<String>) -> Result<FetchAdvance, MarketQueryError> {
-        let next_monthly = match &mut self.fetch {
+        let next_rollup = match &mut self.fetch {
             FetchState::Direct { base } => {
                 let base = *base;
-                let next = next_key.map(|key| Cont { key, key_id, base, received_at: now, pending_months: Vec::new(), months_before: None });
+                let next = next_key.map(|key| Cont { key, key_id, base, received_at: now, pending_source: Vec::new(), source_before: None });
                 return Ok(FetchAdvance::Ready(FetchedPage { rows, next }));
             }
-            FetchState::Quarter { base, before, pending_months, progress } => {
+            FetchState::Rollup { base, state } => {
                 let base = *base;
-                let before_cutoff = *before;
-                let mut combined: Vec<PeriodBar> = rows.into_iter().filter(|r| before_cutoff.is_none_or(|t| r.bucket.start() < t)).collect();
-                combined.extend(std::mem::take(pending_months));
-                combined.sort_by_key(|r| r.bucket);
-                combined.dedup_by_key(|r| r.bucket);
-                let pending_end = combined
-                    .first()
-                    .filter(|r| next_key.is_some() && r.bucket.start() != Period::Quarter.bucket(r.bucket.start()).start())
-                    .map_or(0, |r| combined.partition_point(|m| Period::Quarter.bucket(m.bucket.start()) == Period::Quarter.bucket(r.bucket.start())));
-                *pending_months = combined.drain(..pending_end).collect();
-                let quarters = quarterly_rows(&combined);
-                if !quarters.is_empty() || next_key.is_none() {
-                    let next = next_key.map(|key| Cont {
-                        key,
-                        key_id,
-                        base,
-                        received_at: now,
-                        pending_months: std::mem::take(pending_months),
-                        months_before: quarters.first().map(|q| q.bucket.start()).or(before_cutoff),
-                    });
-                    return Ok(FetchAdvance::Ready(FetchedPage { rows: quarters, next }));
+                match state.push_page(rows, next_key.as_deref(), next_key.is_some()) {
+                    Ok(RollupStep::Ready { rows, carry, next_before }) => {
+                        let next = next_key.map(|key| Cont {
+                            key,
+                            key_id,
+                            base,
+                            received_at: now,
+                            pending_source: carry,
+                            source_before: next_before,
+                        });
+                        return Ok(FetchAdvance::Ready(FetchedPage { rows, next }));
+                    }
+                    Ok(RollupStep::More) => {
+                        let cursor = next_key.expect("next_key present");
+                        (base, cursor)
+                    }
+                    Err(RollupStalled) => return Err(MarketQueryError::BrokerUnavailable),
                 }
-                let cursor = next_key.expect("next_key present");
-                progress.advance(pending_months.first().map(|m| m.bucket.start()), &cursor)?;
-                (base, cursor)
             }
         };
-        let (base, cursor) = next_monthly;
+        let (base, cursor) = next_rollup;
         let priority = self.next_priority();
         let spec = build_chart_spec(self.key, base, Some(cursor), priority, Some(key_id))?;
         Ok(FetchAdvance::More(spec))
@@ -536,95 +494,81 @@ enum FetchAdvance {
     Ready(FetchedPage),
 }
 
-fn quarterly_rows(months: &[PeriodBar]) -> Vec<PeriodBar> {
-    let mut quarters: Vec<PeriodBar> = Vec::new();
-    for month in months {
-        let bucket = Period::Quarter.bucket(month.bucket.start());
-        if let Some(q) = quarters.last_mut().filter(|q| q.bucket == bucket) {
-            let (a, b) = (q.ohlcv, month.ohlcv);
-            q.ohlcv = Ohlcv::try_new(a.open(), a.high().max(b.high()), a.low().min(b.low()), b.close(), Volume(a.volume().0.saturating_add(b.volume().0))).expect("quarterly rollup");
-        } else {
-            quarters.push(PeriodBar { bucket, ohlcv: month.ohlcv });
-        }
-    }
-    quarters
-}
-
 pub(super) fn build_chart_spec(key: SeriesKey, base: KstDate, continue_key: Option<String>, priority: Priority, pin_key: Option<KeyId>) -> Result<MarketHttpSpec, MarketQueryError> {
-    let fetch_period = if key.period == Period::Quarter { Period::Month } else { key.period };
+    let fetch_period = key.period.rollup_source().unwrap_or(key.period);
+    let chart_period = kiwoom_chart_period(fetch_period).ok_or(MarketQueryError::InvalidRequest)?;
     let regular = uses_regular_chart_tr(key.feed, key.session);
-    let (api, body) = match (key.feed, fetch_period) {
-        (Feed::Stock(code, venue), p @ (Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60)) if regular => {
+    let (api, body) = match (key.feed, chart_period) {
+        (Feed::Stock(code, venue), KiwoomChartPeriod::Minute(p)) if regular => {
             let req = RegularMinuteChart::new(code, venue, p, base).ok_or(MarketQueryError::InvalidRequest)?;
             (RegularMinuteChart::API_ID, serde_json::to_string(&req).map_err(|_| MarketQueryError::InvalidRequest)?)
         }
-        (Feed::Stock(code, venue), Period::Day) if regular => {
+        (Feed::Stock(code, venue), KiwoomChartPeriod::Day) if regular => {
             (RegularDailyChart::API_ID, serde_json::to_string(&RegularDailyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?)
         }
-        (Feed::Stock(code, venue), Period::Week) if regular => {
+        (Feed::Stock(code, venue), KiwoomChartPeriod::Week) if regular => {
             (RegularWeeklyChart::API_ID, serde_json::to_string(&RegularWeeklyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?)
         }
-        (Feed::Stock(code, venue), Period::Month) if regular => {
+        (Feed::Stock(code, venue), KiwoomChartPeriod::Month) if regular => {
             (RegularMonthlyChart::API_ID, serde_json::to_string(&RegularMonthlyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?)
         }
-        (Feed::Stock(code, venue), Period::Year) if regular => {
+        (Feed::Stock(code, venue), KiwoomChartPeriod::Year) if regular => {
             (RegularYearlyChart::API_ID, serde_json::to_string(&RegularYearlyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?)
         }
-        (Feed::Stock(code, venue), p @ (Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60)) => {
+        (Feed::Stock(code, venue), KiwoomChartPeriod::Minute(p)) => {
             let req = MinuteChart::new(code, venue, p, base).ok_or(MarketQueryError::InvalidRequest)?;
             (MinuteChart::API_ID, serde_json::to_string(&req).map_err(|_| MarketQueryError::InvalidRequest)?)
         }
-        (Feed::Stock(code, venue), Period::Day) => (DailyChart::API_ID, serde_json::to_string(&DailyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
-        (Feed::Stock(code, venue), Period::Week) => (WeeklyChart::API_ID, serde_json::to_string(&WeeklyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
-        (Feed::Stock(code, venue), Period::Month) => (MonthlyChart::API_ID, serde_json::to_string(&MonthlyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
-        (Feed::Stock(code, venue), Period::Year) => (YearlyChart::API_ID, serde_json::to_string(&YearlyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
-        (Feed::Index(code), p @ (Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60)) => {
+        (Feed::Stock(code, venue), KiwoomChartPeriod::Day) => (DailyChart::API_ID, serde_json::to_string(&DailyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
+        (Feed::Stock(code, venue), KiwoomChartPeriod::Week) => (WeeklyChart::API_ID, serde_json::to_string(&WeeklyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
+        (Feed::Stock(code, venue), KiwoomChartPeriod::Month) => (MonthlyChart::API_ID, serde_json::to_string(&MonthlyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
+        (Feed::Stock(code, venue), KiwoomChartPeriod::Year) => (YearlyChart::API_ID, serde_json::to_string(&YearlyChart::new(code, venue, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
+        (Feed::Index(code), KiwoomChartPeriod::Minute(p)) => {
             let req = IndexMinuteChart::new(code, p, base).ok_or(MarketQueryError::InvalidRequest)?;
             (IndexMinuteChart::API_ID, serde_json::to_string(&req).map_err(|_| MarketQueryError::InvalidRequest)?)
         }
-        (Feed::Index(code), Period::Day) => (IndexDailyChart::API_ID, serde_json::to_string(&IndexDailyChart::new(code, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
-        (Feed::Index(code), Period::Week) => (IndexWeeklyChart::API_ID, serde_json::to_string(&IndexWeeklyChart::new(code, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
-        (Feed::Index(code), Period::Month) => (IndexMonthlyChart::API_ID, serde_json::to_string(&IndexMonthlyChart::new(code, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
-        (Feed::Index(code), Period::Year) => (IndexYearlyChart::API_ID, serde_json::to_string(&IndexYearlyChart::new(code, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
-        (_, Period::Quarter) => return Err(MarketQueryError::InvalidRequest),
+        (Feed::Index(code), KiwoomChartPeriod::Day) => (IndexDailyChart::API_ID, serde_json::to_string(&IndexDailyChart::new(code, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
+        (Feed::Index(code), KiwoomChartPeriod::Week) => (IndexWeeklyChart::API_ID, serde_json::to_string(&IndexWeeklyChart::new(code, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
+        (Feed::Index(code), KiwoomChartPeriod::Month) => (IndexMonthlyChart::API_ID, serde_json::to_string(&IndexMonthlyChart::new(code, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
+        (Feed::Index(code), KiwoomChartPeriod::Year) => (IndexYearlyChart::API_ID, serde_json::to_string(&IndexYearlyChart::new(code, base)).map_err(|_| MarketQueryError::InvalidRequest)?),
     };
     Ok(MarketHttpSpec { api, body, continue_key, priority, pin_key })
 }
 
 pub(super) fn parse_chart_response(key: SeriesKey, body: &str) -> Result<ChartRows, MarketQueryError> {
-    let fetch_period = if key.period == Period::Quarter { Period::Month } else { key.period };
+    let fetch_period = key.period.rollup_source().unwrap_or(key.period);
+    let chart_period = kiwoom_chart_period(fetch_period).ok_or(MarketQueryError::InvalidRequest)?;
     let regular = uses_regular_chart_tr(key.feed, key.session);
-    let parsed = match (key.feed, fetch_period) {
-        (Feed::Stock(_, _), p @ (Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60)) if regular => {
+    let parsed = match (key.feed, chart_period) {
+        (Feed::Stock(_, _), KiwoomChartPeriod::Minute(p)) if regular => {
             parse_chart(serde_json::from_str::<RegularMinuteChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, p)
         }
-        (Feed::Stock(_, _), Period::Day) if regular => {
+        (Feed::Stock(_, _), KiwoomChartPeriod::Day) if regular => {
             parse_chart(serde_json::from_str::<RegularDailyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Day)
         }
-        (Feed::Stock(_, _), Period::Week) if regular => {
+        (Feed::Stock(_, _), KiwoomChartPeriod::Week) if regular => {
             parse_chart(serde_json::from_str::<RegularWeeklyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Week)
         }
-        (Feed::Stock(_, _), Period::Month) if regular => {
+        (Feed::Stock(_, _), KiwoomChartPeriod::Month) if regular => {
             parse_chart(serde_json::from_str::<RegularMonthlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Month)
         }
-        (Feed::Stock(_, _), Period::Year) if regular => {
+        (Feed::Stock(_, _), KiwoomChartPeriod::Year) if regular => {
             parse_chart(serde_json::from_str::<RegularYearlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Year)
         }
-        (Feed::Stock(_, _), p @ (Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60)) => {
+        (Feed::Stock(_, _), KiwoomChartPeriod::Minute(p)) => {
             parse_chart(serde_json::from_str::<MinuteChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, p)
         }
-        (Feed::Stock(_, _), Period::Day) => parse_chart(serde_json::from_str::<DailyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Day),
-        (Feed::Stock(_, _), Period::Week) => parse_chart(serde_json::from_str::<WeeklyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Week),
-        (Feed::Stock(_, _), Period::Month) => parse_chart(serde_json::from_str::<MonthlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Month),
-        (Feed::Stock(_, _), Period::Year) => parse_chart(serde_json::from_str::<YearlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Year),
-        (Feed::Index(_), p @ (Period::M1 | Period::M3 | Period::M5 | Period::M10 | Period::M15 | Period::M30 | Period::M60)) => {
+        (Feed::Stock(_, _), KiwoomChartPeriod::Day) => parse_chart(serde_json::from_str::<DailyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Day),
+        (Feed::Stock(_, _), KiwoomChartPeriod::Week) => parse_chart(serde_json::from_str::<WeeklyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Week),
+        (Feed::Stock(_, _), KiwoomChartPeriod::Month) => parse_chart(serde_json::from_str::<MonthlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Month),
+        (Feed::Stock(_, _), KiwoomChartPeriod::Year) => parse_chart(serde_json::from_str::<YearlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Year),
+        (Feed::Index(_), KiwoomChartPeriod::Minute(p)) => {
             parse_chart(serde_json::from_str::<IndexMinuteChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, p)
         }
-        (Feed::Index(_), Period::Day) => parse_chart(serde_json::from_str::<IndexDailyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Day),
-        (Feed::Index(_), Period::Week) => parse_chart(serde_json::from_str::<IndexWeeklyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Week),
-        (Feed::Index(_), Period::Month) => parse_chart(serde_json::from_str::<IndexMonthlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Month),
-        (Feed::Index(_), Period::Year) => parse_chart(serde_json::from_str::<IndexYearlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Year),
-        (_, Period::Quarter) => return Err(MarketQueryError::InvalidRequest),
+        (Feed::Index(_), KiwoomChartPeriod::Day) => parse_chart(serde_json::from_str::<IndexDailyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Day),
+        (Feed::Index(_), KiwoomChartPeriod::Week) => parse_chart(serde_json::from_str::<IndexWeeklyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Week),
+        (Feed::Index(_), KiwoomChartPeriod::Month) => parse_chart(serde_json::from_str::<IndexMonthlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Month),
+        (Feed::Index(_), KiwoomChartPeriod::Year) => parse_chart(serde_json::from_str::<IndexYearlyChartResponse>(body).map_err(|_| MarketQueryError::BrokerUnavailable)?, Period::Year),
     };
     parsed.map_err(|_| MarketQueryError::BrokerUnavailable)
 }

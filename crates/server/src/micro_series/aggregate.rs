@@ -124,13 +124,13 @@ pub fn period_seconds(period: Period) -> Option<i64> {
     period.minutes().map(|minutes| minutes * 60)
 }
 
-fn bucket_start(unix_sec: i64, period_secs: i64) -> i64 {
-    unix_sec.div_euclid(period_secs) * period_secs
+fn bucket_start(unix_sec: i64, period: Period) -> i64 {
+    period.bucket(KstTime::from_unix(unix_sec)).start().unix()
 }
 
-fn in_requested_range(bucket_t: i64, from: Option<i64>, to: Option<i64>, period_secs: i64) -> bool {
+fn in_requested_range(bucket_t: i64, from: Option<i64>, to: Option<i64>, period: Period) -> bool {
     if let Some(start) = from
-        && bucket_t < bucket_start(start, period_secs)
+        && bucket_t < bucket_start(start, period)
     {
         return false;
     }
@@ -144,20 +144,20 @@ fn in_requested_range(bucket_t: i64, from: Option<i64>, to: Option<i64>, period_
 
 pub fn rollup_foreign_broker_day(
     minutes: &[BrokerMinuteBucket],
-    period_secs: i64,
+    period: Period,
     from: Option<i64>,
     to: Option<i64>,
 ) -> Vec<ForeignBrokerSeriesPoint> {
-    if minutes.is_empty() || period_secs <= 0 {
+    if minutes.is_empty() || period_seconds(period).is_none() {
         return Vec::new();
     }
     let mut out = Vec::new();
     let mut idx = 0usize;
     while idx < minutes.len() {
-        let bar_t = bucket_start(minutes[idx].minute_unix, period_secs);
+        let bar_t = bucket_start(minutes[idx].minute_unix, period);
         let mut last = minutes[idx];
         idx += 1;
-        while idx < minutes.len() && bucket_start(minutes[idx].minute_unix, period_secs) == bar_t {
+        while idx < minutes.len() && bucket_start(minutes[idx].minute_unix, period) == bar_t {
             let next = minutes[idx];
             last = BrokerMinuteBucket {
                 minute_unix: next.minute_unix,
@@ -166,7 +166,7 @@ pub fn rollup_foreign_broker_day(
             };
             idx += 1;
         }
-        if in_requested_range(bar_t, from, to, period_secs) {
+        if in_requested_range(bar_t, from, to, period) {
             out.push(ForeignBrokerSeriesPoint {
                 t: UnixSeconds(bar_t),
                 foreign_est_net_qty: last.foreign_est_net_qty,
@@ -184,15 +184,15 @@ pub fn aggregate_foreign_broker_day(
     from: Option<i64>,
     to: Option<i64>,
 ) -> Vec<ForeignBrokerSeriesPoint> {
-    let Some(period_secs) = period_seconds(period) else {
+    if period_seconds(period).is_none() {
         return Vec::new();
-    };
+    }
     let minutes = bucket_brokers_by_minute(date, snapshots);
-    rollup_foreign_broker_day(&minutes, period_secs, from, to)
+    rollup_foreign_broker_day(&minutes, period, from, to)
 }
 
-pub fn rollup_tick_cvd_day(minutes: &[TickMinuteBucket], period_secs: i64, from: Option<i64>, to: Option<i64>) -> Vec<TickCvdPoint> {
-    if minutes.is_empty() {
+pub fn rollup_tick_cvd_day(minutes: &[TickMinuteBucket], period: Period, from: Option<i64>, to: Option<i64>) -> Vec<TickCvdPoint> {
+    if minutes.is_empty() || period_seconds(period).is_none() {
         return Vec::new();
     }
     let mut out = Vec::new();
@@ -202,8 +202,8 @@ pub fn rollup_tick_cvd_day(minutes: &[TickMinuteBucket], period_secs: i64, from:
     let mut cum_retail: i128 = 0;
     let mut idx = 0usize;
     while idx < minutes.len() {
-        let bar_t = bucket_start(minutes[idx].minute_unix, period_secs);
-        while idx < minutes.len() && bucket_start(minutes[idx].minute_unix, period_secs) == bar_t {
+        let bar_t = bucket_start(minutes[idx].minute_unix, period);
+        while idx < minutes.len() && bucket_start(minutes[idx].minute_unix, period) == bar_t {
             let bucket = &minutes[idx];
             cum_whale += bucket.whale_won;
             cum_large += bucket.large_won;
@@ -211,7 +211,7 @@ pub fn rollup_tick_cvd_day(minutes: &[TickMinuteBucket], period_secs: i64, from:
             cum_retail += bucket.retail_won;
             idx += 1;
         }
-        if in_requested_range(bar_t, from, to, period_secs) {
+        if in_requested_range(bar_t, from, to, period) {
             out.push(TickCvdPoint {
                 t: UnixSeconds(bar_t),
                 whale_net_million_won: cum_whale as f64 / WON_PER_MILLION,
@@ -231,20 +231,23 @@ pub fn aggregate_tick_cvd_day(
     from: Option<i64>,
     to: Option<i64>,
 ) -> Vec<TickCvdPoint> {
-    let Some(period_secs) = period_seconds(period) else {
+    if period_seconds(period).is_none() {
         return Vec::new();
-    };
+    }
     let minutes = bucket_ticks_by_minute(date, ticks);
-    rollup_tick_cvd_day(&minutes, period_secs, from, to)
+    rollup_tick_cvd_day(&minutes, period, from, to)
 }
 
 pub fn rollup_program_day(
     program_minutes: &[ProgramMinuteBucket],
     tick_minutes: &[TickMinuteBucket],
-    period_secs: i64,
+    period: Period,
     from: Option<i64>,
     to: Option<i64>,
 ) -> Vec<ProgramSeriesPoint> {
+    let Some(period_secs) = period_seconds(period) else {
+        return Vec::new();
+    };
     if program_minutes.is_empty() {
         return Vec::new();
     }
@@ -253,10 +256,10 @@ pub fn rollup_program_day(
     let mut cum_traded_won: u128 = 0;
     let mut idx = 0usize;
     while idx < program_minutes.len() {
-        let bar_t = bucket_start(program_minutes[idx].minute_unix, period_secs);
+        let bar_t = bucket_start(program_minutes[idx].minute_unix, period);
         let mut last = program_minutes[idx];
         idx += 1;
-        while idx < program_minutes.len() && bucket_start(program_minutes[idx].minute_unix, period_secs) == bar_t {
+        while idx < program_minutes.len() && bucket_start(program_minutes[idx].minute_unix, period) == bar_t {
             last = program_minutes[idx];
             idx += 1;
         }
@@ -265,7 +268,7 @@ pub fn rollup_program_day(
             cum_traded_won += tick_minutes[tick_idx].total_traded_won;
             tick_idx += 1;
         }
-        if in_requested_range(bar_t, from, to, period_secs) {
+        if in_requested_range(bar_t, from, to, period) {
             let buy_million = last.buy_amount_million_won as f64;
             let sell_million = last.sell_amount_million_won as f64;
             let (program_share_pct, day_traded_million_won) = if cum_traded_won > 0 {
@@ -296,12 +299,12 @@ pub fn aggregate_program_day(
     from: Option<i64>,
     to: Option<i64>,
 ) -> Vec<ProgramSeriesPoint> {
-    let Some(period_secs) = period_seconds(period) else {
+    if period_seconds(period).is_none() {
         return Vec::new();
-    };
+    }
     let program_minutes = bucket_program_by_minute(date, rows);
     let tick_minutes = bucket_ticks_by_minute(date, ticks);
-    rollup_program_day(&program_minutes, &tick_minutes, period_secs, from, to)
+    rollup_program_day(&program_minutes, &tick_minutes, period, from, to)
 }
 
 #[derive(Default)]
@@ -354,16 +357,19 @@ pub fn rollup_program_daily_bars(rows: &[DailyProgramInput], period: Period) -> 
 
 pub fn rollup_tape_velocity_day(
     minutes: &[TickMinuteBucket],
-    period_secs: i64,
+    period: Period,
     from: Option<i64>,
     to: Option<i64>,
 ) -> Vec<TapeVelocityPoint> {
-    if minutes.is_empty() || period_secs <= 0 {
+    let Some(period_secs) = period_seconds(period) else {
+        return Vec::new();
+    };
+    if minutes.is_empty() {
         return Vec::new();
     }
     let mut grouped: BTreeMap<i64, (u64, u128, u64, u64)> = BTreeMap::new();
     for m in minutes {
-        let bucket = bucket_start(m.minute_unix, period_secs);
+        let bucket = bucket_start(m.minute_unix, period);
         let entry = grouped.entry(bucket).or_insert((0, 0, 0, 0));
         entry.0 = entry.0.saturating_add(m.tick_count);
         entry.1 = entry.1.saturating_add(m.total_traded_won);
@@ -376,7 +382,7 @@ pub fn rollup_tape_velocity_day(
     for (bucket_t, (ticks, traded_won, buy_vol, sell_vol)) in grouped {
         cum_buy = cum_buy.saturating_add(buy_vol);
         cum_sell = cum_sell.saturating_add(sell_vol);
-        if !in_requested_range(bucket_t, from, to, period_secs) {
+        if !in_requested_range(bucket_t, from, to, period) {
             continue;
         }
         let total_vol = buy_vol.saturating_add(sell_vol);

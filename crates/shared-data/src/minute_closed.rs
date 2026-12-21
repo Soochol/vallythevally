@@ -131,7 +131,7 @@ impl ClosedMinutePeriod {
             Period::M15 => Some(ClosedMinutePeriod::M15),
             Period::M30 => Some(ClosedMinutePeriod::M30),
             Period::M60 => Some(ClosedMinutePeriod::M60),
-            Period::Day | Period::Week | Period::Month | Period::Quarter | Period::Year => None,
+            Period::M120 | Period::M240 | Period::Day | Period::Week | Period::Month | Period::Quarter | Period::Year => None,
         }
     }
 
@@ -799,6 +799,8 @@ mod tests {
             assert_eq!(period.to_domain(), domain_period);
         }
         assert_eq!(ClosedMinutePeriod::from_minutes(7), None);
+        assert_eq!(ClosedMinutePeriod::from_domain(Period::M120), None);
+        assert_eq!(ClosedMinutePeriod::from_domain(Period::M240), None);
         assert_eq!(ClosedMinutePeriod::from_domain(Period::Day), None);
         assert_eq!(ClosedMinutePeriod::from_domain(Period::Week), None);
     }

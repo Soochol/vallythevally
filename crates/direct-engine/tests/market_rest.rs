@@ -1386,3 +1386,145 @@ fn a_program_cursor_reads_only_its_own_day_and_rejects_malformed_cursors() {
         assert_eq!(market_results(&res), vec![(req, MarketQueryOutcome::Err { reason: MarketQueryError::InvalidRequest })], "{bad:?}");
     }
 }
+
+#[test]
+fn m120_and_m240_rollup_from_60m_holds_split_buckets_and_sends_tic_scope_60() {
+    let base_ms = kst_ms(2026, 11, 9, 12, 30, 0);
+    let mut rig = Rig::at(base_ms);
+    rig.add_authed_key(1);
+
+    let assert_tic_scope_60 = |call: &HttpCall| {
+        let body: serde_json::Value = serde_json::from_str(call.body.expose()).unwrap();
+        assert_eq!(body["tic_scope"], "60");
+        assert_ne!(body["tic_scope"], "120");
+        assert_ne!(body["tic_scope"], "240");
+    };
+
+    let stock_rows = |rows: &[(&str, u64, u64, u64, u64, u64)]| -> String {
+        let entries: Vec<serde_json::Value> = rows
+            .iter()
+            .map(|(tm, o, h, l, c, v)| serde_json::json!({
+                "cntr_tm": tm,
+                "open_pric": o.to_string(),
+                "high_pric": h.to_string(),
+                "low_pric": l.to_string(),
+                "cur_prc": c.to_string(),
+                "trde_qty": v.to_string(),
+            }))
+            .collect();
+        serde_json::json!({ "return_code": 0, "return_msg": "", "stk_min_pole_chart_qry": entries }).to_string()
+    };
+
+    let p1_rows = [
+        ("20261109120000", 50_000, 56_000, 49_000, 54_000, 50),
+        ("20261109110000", 42_000, 48_000, 41_000, 47_000, 40),
+    ];
+    let p2_rows = [
+        ("20261109100000", 38_000, 45_000, 36_000, 42_000, 30),
+        ("20261109090000", 34_000, 39_000, 32_000, 37_000, 20),
+    ];
+    let p3_rows = [
+        ("20261109080000", 30_000, 35_000, 29_000, 33_000, 10),
+        ("20261106150000", 26_000, 28_000, 24_000, 27_000, 8),
+        ("20261106140000", 22_000, 27_000, 21_000, 25_000, 7),
+    ];
+
+    let out1 = rig.query(1, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M120, before: None, limit: 1, regular_hours: false });
+    let c1 = sent_call(&mut rig, out1);
+    assert_eq!(c1.api_id, "ka10080");
+    assert_tic_scope_60(&c1);
+    let out1_p2 = rig.reply(c1.id, answer_next(&stock_rows(&p1_rows), "M60-2"));
+    assert!(market_results(&out1_p2).is_empty());
+    let c2 = sent_call(&mut rig, out1_p2);
+    assert_eq!(c2.api_id, "ka10080");
+    assert_eq!(c2.continue_key.as_deref(), Some("M60-2"));
+    assert_tic_scope_60(&c2);
+    let page1_120: BarsPage = ok_dto(&rig.reply(c2.id, answer_next(&stock_rows(&p2_rows), "M60-3")), 1);
+    assert_eq!(page1_120.period, Period::M120);
+    assert_eq!(page1_120.current.unwrap().t.0, kst_ms(2026, 11, 9, 12, 0, 0) / 1000);
+    assert_eq!(page1_120.bars.len(), 1);
+    assert_eq!(page1_120.bars[0].t.0, kst_ms(2026, 11, 9, 10, 0, 0) / 1000);
+    assert_eq!((page1_120.bars[0].o, page1_120.bars[0].h, page1_120.bars[0].l, page1_120.bars[0].c, page1_120.bars[0].v), (38_000.0, 48_000.0, 36_000.0, 47_000.0, 70));
+
+    let out2 = rig.query(2, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M120, before: Some(page1_120.next_before.unwrap().0), limit: 10, regular_hours: false });
+    let c3 = sent_call(&mut rig, out2);
+    assert_eq!(c3.continue_key.as_deref(), Some("M60-3"));
+    assert_tic_scope_60(&c3);
+    let page2_120: BarsPage = ok_dto(&rig.reply(c3.id, answer(&stock_rows(&p3_rows))), 2);
+    assert_eq!(page2_120.next_before, None);
+    assert_eq!(page2_120.bars.iter().map(|b| b.t.0).collect::<Vec<_>>(), vec![kst_ms(2026, 11, 6, 14, 0, 0) / 1000, kst_ms(2026, 11, 9, 8, 0, 0) / 1000]);
+    assert_eq!((page2_120.bars[0].o, page2_120.bars[0].h, page2_120.bars[0].l, page2_120.bars[0].c, page2_120.bars[0].v), (22_000.0, 28_000.0, 21_000.0, 27_000.0, 15));
+    assert_eq!((page2_120.bars[1].o, page2_120.bars[1].h, page2_120.bars[1].l, page2_120.bars[1].c, page2_120.bars[1].v), (30_000.0, 39_000.0, 29_000.0, 37_000.0, 30));
+
+    let out3 = rig.query(3, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Combined), period: Period::M240, before: None, limit: 10, regular_hours: false });
+    let d1 = sent_call(&mut rig, out3);
+    assert_eq!(d1.api_id, "ka10080");
+    assert_tic_scope_60(&d1);
+    let out3_p2 = rig.reply(d1.id, answer_next(&stock_rows(&p1_rows), "M240-2"));
+    assert!(market_results(&out3_p2).is_empty());
+    let d2 = sent_call(&mut rig, out3_p2);
+    assert_eq!(d2.continue_key.as_deref(), Some("M240-2"));
+    assert_tic_scope_60(&d2);
+    let out3_p3 = rig.reply(d2.id, answer_next(&stock_rows(&p2_rows), "M240-3"));
+    assert!(market_results(&out3_p3).is_empty());
+    let d3 = sent_call(&mut rig, out3_p3);
+    assert_eq!(d3.continue_key.as_deref(), Some("M240-3"));
+    assert_tic_scope_60(&d3);
+    let page_240: BarsPage = ok_dto(&rig.reply(d3.id, answer(&stock_rows(&p3_rows))), 3);
+    assert_eq!(page_240.period, Period::M240);
+    assert_eq!(page_240.current.unwrap().t.0, kst_ms(2026, 11, 9, 12, 0, 0) / 1000);
+    assert_eq!(page_240.bars.iter().map(|b| b.t.0).collect::<Vec<_>>(), vec![kst_ms(2026, 11, 6, 12, 0, 0) / 1000, kst_ms(2026, 11, 9, 8, 0, 0) / 1000]);
+    assert_eq!((page_240.bars[0].o, page_240.bars[0].h, page_240.bars[0].l, page_240.bars[0].c, page_240.bars[0].v), (22_000.0, 28_000.0, 21_000.0, 27_000.0, 15));
+    assert_eq!((page_240.bars[1].o, page_240.bars[1].h, page_240.bars[1].l, page_240.bars[1].c, page_240.bars[1].v), (30_000.0, 48_000.0, 29_000.0, 47_000.0, 100));
+
+    let out_reg = rig.query(4, MarketQuery::Bars { symbol: "005930".into(), venue: Some(Venue::Krx), period: Period::M120, before: None, limit: 10, regular_hours: true });
+    let reg_call = sent_call(&mut rig, out_reg);
+    assert_eq!(reg_call.api_id, "ka11080");
+    assert_tic_scope_60(&reg_call);
+    let reg_body = serde_json::json!({
+        "return_code": 0,
+        "return_msg": "",
+        "result_list": [
+            { "cntr_tm": "20261109110000", "open_pric": "42000", "high_pric": "48000", "low_pric": "41000", "cur_prc": "47000", "trde_qty": "40" },
+            { "cntr_tm": "20261109100000", "open_pric": "38000", "high_pric": "45000", "low_pric": "36000", "cur_prc": "42000", "trde_qty": "30" }
+        ]
+    })
+    .to_string();
+    let page_reg: BarsPage = ok_dto(&rig.reply(reg_call.id, answer(&reg_body)), 4);
+    assert_eq!(page_reg.bars.len(), 1);
+    assert_eq!((page_reg.bars[0].o, page_reg.bars[0].h, page_reg.bars[0].l, page_reg.bars[0].c, page_reg.bars[0].v), (38_000.0, 48_000.0, 36_000.0, 47_000.0, 70));
+
+    let idx_p1 = serde_json::json!({
+        "return_code": 0,
+        "return_msg": "",
+        "inds_min_pole_qry": [
+            { "cntr_tm": "20261109110000", "open_pric": "261000", "high_pric": "264000", "low_pric": "260500", "cur_prc": "263500", "trde_qty": "400" }
+        ]
+    })
+    .to_string();
+    let idx_p2 = serde_json::json!({
+        "return_code": 0,
+        "return_msg": "",
+        "inds_min_pole_qry": [
+            { "cntr_tm": "20261109100000", "open_pric": "260000", "high_pric": "262000", "low_pric": "259000", "cur_prc": "261000", "trde_qty": "300" },
+            { "cntr_tm": "20261109090000", "open_pric": "258000", "high_pric": "260500", "low_pric": "257500", "cur_prc": "260000", "trde_qty": "200" }
+        ]
+    })
+    .to_string();
+    let out_idx = rig.query(5, MarketQuery::Bars { symbol: "IDX:001".into(), venue: None, period: Period::M240, before: None, limit: 10, regular_hours: false });
+    let i1 = sent_call(&mut rig, out_idx);
+    assert_eq!(i1.api_id, "ka20005");
+    assert_tic_scope_60(&i1);
+    let out_idx2 = rig.reply(i1.id, answer_next(&idx_p1, "IDX-2"));
+    assert!(market_results(&out_idx2).is_empty());
+    let i2 = sent_call(&mut rig, out_idx2);
+    assert_eq!(i2.api_id, "ka20005");
+    assert_eq!(i2.continue_key.as_deref(), Some("IDX-2"));
+    assert_tic_scope_60(&i2);
+    let page_idx: BarsPage = ok_dto(&rig.reply(i2.id, answer(&idx_p2)), 5);
+    assert_eq!(page_idx.symbol.0, "IDX:001");
+    assert_eq!(page_idx.period, Period::M240);
+    assert_eq!(page_idx.bars.len(), 1);
+    assert_eq!(page_idx.bars[0].t.0, kst_ms(2026, 11, 9, 8, 0, 0) / 1000);
+    assert_eq!((page_idx.bars[0].o, page_idx.bars[0].h, page_idx.bars[0].l, page_idx.bars[0].c, page_idx.bars[0].v), (2580.0, 2640.0, 2575.0, 2635.0, 900));
+}

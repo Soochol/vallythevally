@@ -986,3 +986,90 @@ async fn kis_regular_hours_filters_stock_minutes_to_regular_window_and_keeps_dai
     let daily = source.chart_page(daily_key, today, None, Priority::Screen, MergeScope::Shared).await.unwrap();
     assert!(!daily.bars.is_empty());
 }
+
+#[tokio::test(start_paused = true)]
+async fn kis_120m_and_240m_bars_build_accurately_directly_and_through_bar_service() {
+    let day = friday_evening().kst_date();
+    let handler = move |sent: &Sent| {
+        if sent.path == KisApiId::TodayMinuteChart.path() {
+            let hour = sent.get("FID_INPUT_HOUR_1");
+            let all = [
+                (15, 0, 150, 70),
+                (14, 0, 140, 60),
+                (13, 0, 130, 50),
+                (12, 0, 120, 40),
+                (11, 0, 110, 30),
+                (10, 0, 100, 20),
+                (9, 0, 90, 10),
+                (8, 0, 80, 5),
+            ];
+            let rows: Vec<String> = all
+                .into_iter()
+                .filter(|(h, m, _, _)| format!("{h:02}{m:02}00").as_str() <= hour)
+                .map(|(h, m, c, v)| minute_row(day, h, m, c, v))
+                .collect();
+            return minute_body(&rows);
+        }
+        if sent.path == KisApiId::IndexMinuteChart.path() {
+            let row = |h: u32, m: u32, c: &str, v: u64| {
+                format!(
+                    r#"{{"stck_bsop_date":"{}","stck_cntg_hour":"{h:02}{m:02}00","bstp_nmix_prpr":"{c}","bstp_nmix_oprc":"{c}","bstp_nmix_hgpr":"{c}","bstp_nmix_lwpr":"{c}","cntg_vol":"{v}"}}"#,
+                    day.yyyymmdd()
+                )
+            };
+            let rows = [
+                row(14, 0, "2740.00", 60),
+                row(13, 0, "2730.00", 50),
+                row(12, 0, "2720.00", 40),
+                row(11, 0, "2710.00", 30),
+                row(10, 0, "2700.00", 20),
+                row(9, 0, "2690.00", 10),
+            ];
+            return ok_more(format!(r#"{{"rt_cd":"0","output2":[{}]}}"#, rows.join(",")), false);
+        }
+        minute_body(&[])
+    };
+
+    let at = |h, m| KstTime::from_kst_civil(day, TimeOfDay::hms(h, m, 0).unwrap());
+
+    let direct_rig = rig(handler);
+    let source: &dyn MarketSource = direct_rig.market.as_ref();
+
+    let direct_120 = source.chart_page(samsung_key(Venue::Krx, Period::M120), day, None, Priority::Screen, MergeScope::Shared).await.unwrap();
+    assert_eq!(direct_120.bars.iter().map(|b| b.bucket.start()).collect::<Vec<_>>(), [at(8, 0), at(10, 0), at(12, 0), at(14, 0)]);
+    assert_eq!((direct_120.bars[0].ohlcv.open().centi(), direct_120.bars[0].ohlcv.high().centi(), direct_120.bars[0].ohlcv.low().centi(), direct_120.bars[0].ohlcv.close().centi(), direct_120.bars[0].ohlcv.volume().0), (8_000, 9_500, 7_500, 9_000, 15));
+    assert_eq!((direct_120.bars[1].ohlcv.open().centi(), direct_120.bars[1].ohlcv.high().centi(), direct_120.bars[1].ohlcv.low().centi(), direct_120.bars[1].ohlcv.close().centi(), direct_120.bars[1].ohlcv.volume().0), (10_000, 11_500, 9_500, 11_000, 50));
+
+    let direct_240 = source.chart_page(samsung_key(Venue::Krx, Period::M240), day, None, Priority::Screen, MergeScope::Shared).await.unwrap();
+    assert_eq!(direct_240.bars.iter().map(|b| b.bucket.start()).collect::<Vec<_>>(), [at(8, 0), at(12, 0)]);
+    assert_eq!((direct_240.bars[0].ohlcv.open().centi(), direct_240.bars[0].ohlcv.high().centi(), direct_240.bars[0].ohlcv.low().centi(), direct_240.bars[0].ohlcv.close().centi(), direct_240.bars[0].ohlcv.volume().0), (8_000, 11_500, 7_500, 11_000, 65));
+    assert_eq!((direct_240.bars[1].ohlcv.open().centi(), direct_240.bars[1].ohlcv.high().centi(), direct_240.bars[1].ohlcv.low().centi(), direct_240.bars[1].ohlcv.close().centi(), direct_240.bars[1].ohlcv.volume().0), (12_000, 15_500, 11_500, 15_000, 220));
+
+    let idx_240 = source.chart_page(SeriesKey::all(Feed::Index(IndexCode::KOSPI), Period::M240), day, None, Priority::Screen, MergeScope::Shared).await.unwrap();
+    assert_eq!(idx_240.bars.iter().map(|b| b.bucket.start()).collect::<Vec<_>>(), [at(8, 0), at(12, 0)]);
+    assert_eq!((idx_240.bars[0].ohlcv.open().centi(), idx_240.bars[0].ohlcv.close().centi(), idx_240.bars[0].ohlcv.volume().0), (269_000, 271_000, 60));
+    assert_eq!((idx_240.bars[1].ohlcv.open().centi(), idx_240.bars[1].ohlcv.close().centi(), idx_240.bars[1].ohlcv.volume().0), (272_000, 274_000, 150));
+
+    let svc_rig = rig(handler);
+    let symbols = ready_directory(&svc_rig.market).await;
+    let market = Arc::try_unwrap(svc_rig.market).ok().expect("single owner");
+    let service = BarService::new(market, symbols, svc_rig.clock.clone());
+
+    let svc_120 = service.page(samsung_key(Venue::Krx, Period::M120), None, 100).await.unwrap();
+    assert_eq!(svc_120.bars.len(), direct_120.bars.len());
+    for (got, want) in svc_120.bars.iter().zip(&direct_120.bars) {
+        assert_eq!((got.bucket, got.ohlcv), (want.bucket, want.ohlcv));
+    }
+
+    let svc_240 = service.page(samsung_key(Venue::Krx, Period::M240), None, 100).await.unwrap();
+    assert_eq!(svc_240.bars.len(), direct_240.bars.len());
+    for (got, want) in svc_240.bars.iter().zip(&direct_240.bars) {
+        assert_eq!((got.bucket, got.ohlcv), (want.bucket, want.ohlcv));
+    }
+
+    let svc_idx_240 = service.page(SeriesKey::all(Feed::Index(IndexCode::KOSPI), Period::M240), None, 100).await.unwrap();
+    assert_eq!(svc_idx_240.bars.len(), idx_240.bars.len());
+    for (got, want) in svc_idx_240.bars.iter().zip(&idx_240.bars) {
+        assert_eq!((got.bucket, got.ohlcv), (want.bucket, want.ohlcv));
+    }
+}

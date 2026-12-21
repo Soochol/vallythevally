@@ -398,7 +398,7 @@ async fn load_tick_series<H: CollectedHost, P>(
     st: &H,
     cache: &MicroSeriesCache,
     query: &MicroQuery,
-    rollup: impl Fn(&[crate::shared_data::micro_minutes::TickMinuteBucket], i64, Option<i64>, Option<i64>) -> Vec<P>,
+    rollup: impl Fn(&[crate::shared_data::micro_minutes::TickMinuteBucket], Period, Option<i64>, Option<i64>) -> Vec<P>,
 ) -> Result<(MicroSeriesState, Vec<P>), ApiFailure> {
     let prep = match prepare_intraday(st, cache, query, IntradayKind::Ticks, false).await? {
         IntradayPrep::State(state) => return Ok((state, Vec::new())),
@@ -414,7 +414,7 @@ async fn load_tick_series<H: CollectedHost, P>(
                     any_collected = true;
                 }
                 if !buckets.ticks.is_empty() {
-                    points.extend(rollup(&buckets.ticks, query.period_secs, query.from, query.to));
+                    points.extend(rollup(&buckets.ticks, query.period, query.from, query.to));
                 }
             }
             Some(DaySummary::NoSummary) | None => {
@@ -428,7 +428,7 @@ async fn load_tick_series<H: CollectedHost, P>(
                     .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
                 if collected {
                     any_collected = true;
-                    points.extend(rollup(&minutes, query.period_secs, query.from, query.to));
+                    points.extend(rollup(&minutes, query.period, query.from, query.to));
                 }
             }
         }
@@ -532,7 +532,7 @@ pub(super) async fn foreign_broker_series<H: CollectedHost>(
                 Some(DaySummary::Ready(buckets)) => {
                     if !buckets.brokers.is_empty() {
                         any_collected = true;
-                        points.extend(rollup_foreign_broker_day(&buckets.brokers, query.period_secs, query.from, query.to));
+                        points.extend(rollup_foreign_broker_day(&buckets.brokers, query.period, query.from, query.to));
                         continue;
                     }
                     let date_str = format_yyyymmdd(date);
@@ -546,7 +546,7 @@ pub(super) async fn foreign_broker_series<H: CollectedHost>(
                             .map_err(|e| internal_error("아카이브 거래원 자료를 읽지 못했습니다", e))?;
                         if collected {
                             any_collected = true;
-                            points.extend(rollup_foreign_broker_day(&minutes, query.period_secs, query.from, query.to));
+                            points.extend(rollup_foreign_broker_day(&minutes, query.period, query.from, query.to));
                             continue;
                         }
                     }
@@ -565,7 +565,7 @@ pub(super) async fn foreign_broker_series<H: CollectedHost>(
                         .map_err(|e| internal_error("수집 거래원 자료를 읽지 못했습니다", e))?;
                     if collected {
                         any_collected = true;
-                        points.extend(rollup_foreign_broker_day(&minutes, query.period_secs, query.from, query.to));
+                        points.extend(rollup_foreign_broker_day(&minutes, query.period, query.from, query.to));
                     }
                 }
             }
@@ -737,7 +737,7 @@ async fn program_series_intraday<H: CollectedHost>(
                     any_collected = true;
                 }
                 if !buckets.program.is_empty() {
-                    points.extend(rollup_program_day(&buckets.program, &buckets.ticks, query.period_secs, query.from, query.to));
+                    points.extend(rollup_program_day(&buckets.program, &buckets.ticks, query.period, query.from, query.to));
                 }
             }
             Some(DaySummary::NoSummary) | None => {
@@ -755,7 +755,7 @@ async fn program_series_intraday<H: CollectedHost>(
                         .load_tick_minutes(st, prep.paths.clone(), query.stock, date, &date_str, prep.now)
                         .await
                         .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
-                    points.extend(rollup_program_day(&program_minutes, &tick_minutes, query.period_secs, query.from, query.to));
+                    points.extend(rollup_program_day(&program_minutes, &tick_minutes, query.period, query.from, query.to));
                 }
             }
         }

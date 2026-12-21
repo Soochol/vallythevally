@@ -3,6 +3,7 @@ pub mod intraday;
 pub mod investors;
 pub mod news;
 pub mod quotes;
+pub mod rollup;
 pub mod themes;
 
 #[cfg(test)]
