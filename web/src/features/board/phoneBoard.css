@@ -309,8 +309,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--s2);
+  min-width: 0;
   font-size: var(--fs-s);
   color: var(--text-2);
+}
+
+.phone-board-detail-meta .comm-author-btn {
+  max-width: 100%;
+  font-size: var(--fs-b);
 }
 
 .phone-board-sym-cards {

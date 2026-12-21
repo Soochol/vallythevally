@@ -190,8 +190,13 @@ describe("liveClient", () => {
     followerTab.setFocusSymbol("005930");
     expect(focusCalls).toEqual([{ connectionId: "conn-42", symbol: "005930" }]);
 
-    sources[0]!.emit("chat", SAMPLE_CHAT);
-    expect(followerEvents.some((e) => e.type === "chat" && e.message.id === 1)).toBe(true);
+    sources[0]!.emit("chat", { ...SAMPLE_CHAT, authorLevel: 16, authorAttendanceDays: 42 });
+    const received = followerEvents.find((e) => e.type === "chat" && e.message.id === 1);
+    expect(received?.type).toBe("chat");
+    if (received?.type === "chat") {
+      expect(received.message.authorLevel).toBe(16);
+      expect(received.message.authorAttendanceDays).toBe(42);
+    }
 
     leaderTab.stop();
     followerTab.stop();

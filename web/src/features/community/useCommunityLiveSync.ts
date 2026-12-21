@@ -5,7 +5,6 @@ import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { syncInboxToCommPanel, useCommPanelStore } from "../../stores/commPanel";
-import { patchChatVote, removeChatMessage, upsertChatMessage } from "./chatCache";
 
 export function useCommunityLiveSync() {
   const queryClient = useQueryClient();
@@ -31,8 +30,9 @@ export function useCommunityLiveSync() {
     void Promise.all([
       import("../../api/community"),
       import("./liveClient"),
+      import("./chatCache"),
     ])
-      .then(([{ fetchInbox, fetchMutedAccounts }, { liveClient }]) => {
+      .then(([{ fetchInbox, fetchMutedAccounts }, { liveClient }, { patchChatVote, removeChatMessage, upsertChatMessage }]) => {
         if (cancelled) return;
         const syncInbox = () =>
           queryClient

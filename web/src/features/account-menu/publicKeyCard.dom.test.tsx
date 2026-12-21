@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -49,7 +50,14 @@ resetDomAfterEach();
 const card = () => within(screen.getByRole("region", { name: "시세 연결" }));
 const present = (state: Record<string, unknown>) => act(() => useKeyPresenceStore.setState(state));
 const open = () => {
-  render(<MemoryRouter><AccountMenuButton /></MemoryRouter>);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <AccountMenuButton />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
   fireEvent.click(screen.getByTestId("account-menu-button"));
 };
 

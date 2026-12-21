@@ -47,7 +47,7 @@ import {
 } from "./chatCache";
 import { ChatComposer } from "./ChatComposer";
 import { ChatMessageGroup } from "./ChatMessageGroup";
-import { buildChatTimeline, sanctionDurationLabel } from "./chatModel";
+import { buildChatTimeline, sanctionAppliedMessage } from "./chatModel";
 import { ChatOverlays, type ChatOverlayState } from "./ChatOverlays";
 import { liveClient } from "./liveClient";
 import { useChatSymbolQuotes } from "./useChatSymbolQuotes";
@@ -300,6 +300,7 @@ export function ChatTab({
       queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
         patchChatAuthorSanction(prev, accountId, null),
       );
+      void queryClient.invalidateQueries({ queryKey: ["community", "profile", accountId] });
       showChatToast(`${authorName} 님의 활동 제한을 풀었습니다`);
     } catch (err) {
       showChatToast(err instanceof ApiRequestError ? err.message : "활동 제한 해제에 실패했습니다");
@@ -307,7 +308,7 @@ export function ChatTab({
   };
 
   const handleSanction = async (params: {
-    readonly message: ChatMessageItem;
+    readonly message: ChatMessageItem | null;
     readonly accountId: string;
     readonly authorName: string;
     readonly duration: SanctionDuration;
@@ -335,20 +336,22 @@ export function ChatTab({
         expiresAtMs: sanctionRes.sanction.expiresAtMs,
       }),
     );
+    void queryClient.invalidateQueries({ queryKey: ["community", "profile", params.accountId] });
 
     let deleteFailed = false;
-    if (params.deleteMessage) {
+    if (params.deleteMessage && params.message !== null) {
+      const targetMsg = params.message;
       try {
-        await deleteChatMessage(params.message.id);
-        setReplyTarget((current) => (current?.id === params.message.id ? null : current));
+        await deleteChatMessage(targetMsg.id);
+        setReplyTarget((current) => (current?.id === targetMsg.id ? null : current));
         queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
-          removeChatMessage(prev, params.message.id),
+          removeChatMessage(prev, targetMsg.id),
         );
       } catch (err) {
         if (err instanceof ApiRequestError && err.code === "not_found") {
-          setReplyTarget((current) => (current?.id === params.message.id ? null : current));
+          setReplyTarget((current) => (current?.id === targetMsg.id ? null : current));
           queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
-            removeChatMessage(prev, params.message.id),
+            removeChatMessage(prev, targetMsg.id),
           );
         } else {
           deleteFailed = true;
@@ -356,13 +359,9 @@ export function ChatTab({
       }
     }
 
-    const durationText =
-      params.duration === "permanent"
-        ? "영구히"
-        : `${sanctionDurationLabel(params.duration)} 동안`;
     const toastMessage = deleteFailed
       ? `${params.authorName} 님의 활동을 제한했으나 메시지는 삭제하지 못했습니다`
-      : `${params.authorName} 님의 활동을 ${durationText} 제한했습니다`;
+      : sanctionAppliedMessage(params.authorName, params.duration);
     showChatToast(toastMessage, "제한 풀기", () => {
       void handleLiftSanction(sanctionRes.sanction.id, params.accountId, params.authorName);
     });
@@ -378,7 +377,10 @@ export function ChatTab({
   const onlineCount = liveOnlineCount ?? chatQuery.data?.onlineCount ?? 0;
   const inBlocks = panel === "blocks";
   const headerIconSize = surface === "phone" ? 20 : 16;
-  const overlayMsgId = overlay.kind !== "none" ? overlay.message.id : null;
+  const overlayMsgId =
+    overlay.kind === "menu" || overlay.kind === "confirm_delete" || overlay.kind === "sanction"
+      ? overlay.message.id
+      : null;
 
   return (
     <div className="ch-root">
@@ -529,6 +531,10 @@ export function ChatTab({
                       }
                       onVote={(msg, isOwn) => void handleVote(msg, isOwn)}
                       onReply={startReply}
+                      onOpenProfile={(profileState) => {
+                        setActiveToolsMsgId(null);
+                        setOverlay({ kind: "profile", ...profileState });
+                      }}
                       onOpenMenu={(menuState) => setOverlay({ kind: "menu", ...menuState })}
                     />
                   ),
@@ -569,7 +575,9 @@ export function ChatTab({
       <ChatOverlays
         surface={surface}
         overlay={overlay}
+        signedIn={signedIn}
         isOperator={isOperator}
+        currentAccountId={currentAccountId}
         onChangeOverlay={setOverlay}
         onDeleteOwn={handleDeleteMessage}
         onConfirmDelete={handleDeleteMessage}

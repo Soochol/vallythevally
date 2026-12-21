@@ -21,10 +21,10 @@ BROAD_IMPORT_THRESHOLD = 20
 
 FEATURE_SPEC_PREFIXES = {
     "account": ("account-",),
-    "account-menu": ("account-menu", "account-band", "direct-logout"),
+    "account-menu": ("account-menu", "account-band", "direct-logout", "level-badge"),
     "array-picker": ("tape-matrix", "watchlist-board"),
     "backtest-page": ("backtest-",),
-    "board": ("community", "page-rail", "page-frame"),
+    "board": ("community", "level-badge", "page-rail", "page-frame"),
     "book": ("win-book", "crossed-book", "crossed-chips", "ladder-", "motion-ladder"),
     "book-replay": ("book-replay", "phone-replay", "chart-replay-bar", "group-replay", "replay-window"),
     "brokers": ("win-brokers",),
@@ -33,7 +33,7 @@ FEATURE_SPEC_PREFIXES = {
     "collector-board": ("collector-board",),
     "color": ("color-popover", "theme", "chart-settings"),
     "commands": ("completion-controls", "hotkey-bindings"),
-    "community": ("community", "chat-bubbles", "page-rail"),
+    "community": ("community", "chat-bubbles", "level-badge", "page-rail"),
     "data-age": ("pending-frame", "realtime"),
     "dialog": ("float-menus", "shared-overlays"),
     "direct-feed": ("direct-feed",),

@@ -21,6 +21,11 @@ import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { ArrowLeftIcon, CloseIcon, TrashIcon } from "../../ui/icons";
+import {
+  AuthorProfilePopover,
+  useAuthorProfilePopover,
+} from "../community/AuthorProfilePopover";
+import { CommunityAuthorMeta } from "../community/CommunityAuthorMeta";
 import { NicknameDialog, useResolvedNickname } from "../community/NicknameDialog";
 import { RichSymbolText, SymbolChip } from "../community/SymbolChip";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -52,6 +57,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
   const [hideFormOpen, setHideFormOpen] = useState(false);
   const [opBusy, setOpBusy] = useState(false);
   const pendingComment = useRef(false);
+  const profilePopover = useAuthorProfilePopover();
 
   const detailQuery = useQuery({
     queryKey: ["community", "post-detail", postId],
@@ -62,6 +68,11 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["community", "post-detail", postId] });
     void queryClient.invalidateQueries({ queryKey: ["community", "board"] });
+  };
+
+  const invalidateActivity = () => {
+    void queryClient.invalidateQueries({ queryKey: ["community", "my-level"] });
+    void queryClient.invalidateQueries({ queryKey: ["community", "profile"] });
   };
 
   const handleVote = async () => {
@@ -89,6 +100,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
       await deletePost(postId);
       showToast("글을 삭제했습니다", { tone: "info" });
       void queryClient.invalidateQueries({ queryKey: ["community", "board"] });
+      invalidateActivity();
       onBack();
     } catch (err) {
       showToast(err instanceof ApiRequestError ? err.message : "글을 삭제하지 못했습니다", { tone: "error" });
@@ -107,6 +119,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
       await createComment(postId, trimmed);
       setCommentBody("");
       invalidate();
+      invalidateActivity();
     } catch (err) {
       setCommentError(err instanceof ApiRequestError ? err.message : "댓글을 등록하지 못했습니다");
     } finally {
@@ -133,6 +146,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
     try {
       await deleteComment(commentId);
       invalidate();
+      invalidateActivity();
     } catch (err) {
       showToast(err instanceof ApiRequestError ? err.message : "댓글을 삭제하지 못했습니다", { tone: "error" });
     }
@@ -153,6 +167,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
       await setPostEditorPick(postId, picked);
       showToast(picked ? "운영 추천으로 지정했습니다" : "운영 추천을 해제했습니다", { tone: "info" });
       invalidate();
+      invalidateActivity();
     } catch (err) {
       showToast(err instanceof ApiRequestError ? err.message : "처리에 실패했습니다", { tone: "error" });
     } finally {
@@ -168,6 +183,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
       setHideReason("");
       showToast(hidden ? "글을 숨겼습니다" : "숨김을 해제했습니다", { tone: "info" });
       invalidate();
+      invalidateActivity();
     } catch (err) {
       showToast(err instanceof ApiRequestError ? err.message : "처리에 실패했습니다", { tone: "error" });
     } finally {
@@ -248,8 +264,24 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
         <h2 className="board-detail-title">{post.title || "제목 없음"}</h2>
 
         <div className="board-detail-meta">
-          <span className="comm-author">{post.authorName}</span>
-          {post.authorIsOperator && <span className="comm-op-badge">운영</span>}
+          <CommunityAuthorMeta
+            accountId={post.authorAccount}
+            authorName={post.authorName}
+            authorIsOperator={post.authorIsOperator}
+            authorLevel={post.authorLevel}
+            showAvatar
+            onOpenProfile={(target) =>
+              profilePopover.openProfile(target, {
+                reportTarget: {
+                  kind: "post",
+                  id: postId,
+                  reason: "부적절한 게시글",
+                  onReported: invalidate,
+                },
+                onBlocked: onBack,
+              })
+            }
+          />
           <time className="comm-time num">{formatFullDateTime(post.createdAtMs)}</time>
         </div>
 
@@ -414,8 +446,25 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
               return (
                 <li key={comment.id} className="board-comment-item">
                   <div className="comm-item-meta">
-                    <span className="comm-author">{comment.authorName}</span>
-                    {comment.authorIsOperator && <span className="comm-op-badge">운영</span>}
+                    <CommunityAuthorMeta
+                      accountId={comment.authorAccount}
+                      authorName={comment.authorName}
+                      authorIsOperator={comment.authorIsOperator}
+                      authorLevel={comment.authorLevel}
+                      onOpenProfile={(target) =>
+                        profilePopover.openProfile(target, {
+                          reportTarget: {
+                            kind: "comment",
+                            id: comment.id,
+                            reason: "부적절한 댓글",
+                          },
+                          onBlocked:
+                            post.authorAccount !== null && post.authorAccount === comment.authorAccount
+                              ? onBack
+                              : undefined,
+                        })
+                      }
+                    />
                     <span className="comm-time num">{formatCommunityTime(comment.createdAtMs)}</span>
                     <div className="comm-meta-spacer" />
                     {ownComment ? (
@@ -458,6 +507,19 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
           삭제한 글은 되돌릴 수 없습니다.
         </ConfirmDialog>
       )}
+
+      <AuthorProfilePopover
+        target={profilePopover.target}
+        surface="desktop"
+        signedIn={signedIn}
+        isOperator={isOp}
+        currentAccountId={currentAccountId}
+        onClose={profilePopover.closeProfile}
+        onReport={profilePopover.handleReport}
+        onBlock={profilePopover.handleBlock}
+        onSanction={profilePopover.handleSanction}
+        onLiftSanction={profilePopover.handleLiftSanction}
+      />
 
       <NicknameDialog
         open={nickDialogOpen}

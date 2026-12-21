@@ -109,6 +109,13 @@ function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
+function parseOptionalNullableNumber(value: unknown): { readonly ok: true; readonly value: number | null | undefined } | { readonly ok: false } {
+  if (value === undefined) return { ok: true, value: undefined };
+  if (value === null) return { ok: true, value: null };
+  if (typeof value === "number" && Number.isFinite(value)) return { ok: true, value };
+  return { ok: false };
+}
+
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
@@ -216,11 +223,16 @@ function parseChatMessageItem(raw: unknown): ChatMessageItem | null {
   const replyTo = parseChatReplyItem(raw.replyTo);
   if (voteCount === null || voted === null || replyTo === undefined) return null;
   const authorSanction = parseChatAuthorSanctionItem(raw.authorSanction);
+  const authorLevel = parseOptionalNullableNumber(raw.authorLevel);
+  const authorAttendanceDays = parseOptionalNullableNumber(raw.authorAttendanceDays);
+  if (!authorLevel.ok || !authorAttendanceDays.ok) return null;
   return {
     id: raw.id,
     accountId: raw.accountId,
     authorName: raw.authorName,
     authorIsOperator: raw.authorIsOperator,
+    ...(authorLevel.value !== undefined ? { authorLevel: authorLevel.value } : {}),
+    ...(authorAttendanceDays.value !== undefined ? { authorAttendanceDays: authorAttendanceDays.value } : {}),
     isMine: raw.isMine,
     body: raw.body,
     hidden: raw.hidden,
@@ -266,6 +278,8 @@ function parsePostItem(raw: unknown): PostItem | null {
     if (img === null) return null;
     images.push(img);
   }
+  const authorLevel = parseOptionalNullableNumber(raw.authorLevel);
+  if (!authorLevel.ok) return null;
   return {
     id: raw.id,
     kind: raw.kind,
@@ -277,6 +291,7 @@ function parsePostItem(raw: unknown): PostItem | null {
     authorAccount: raw.authorAccount,
     authorName: raw.authorName,
     authorIsOperator: raw.authorIsOperator,
+    ...(authorLevel.value !== undefined ? { authorLevel: authorLevel.value } : {}),
     isMine: raw.isMine,
     pinnedNotice: raw.pinnedNotice,
     editorPick: raw.editorPick,

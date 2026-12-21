@@ -1,8 +1,10 @@
-import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, lazy, type RefObject, Suspense, useEffect, useRef, useState } from "react";
 import { chooseThemeMode, type ThemeMode } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
 import { useReplayCoachTour } from "../coach/useReplayCoachTour";
 import { ExternalLinkIcon, GearIcon, InfoIcon, KeyboardIcon, MoonIcon, SunIcon, UserIcon, WalletIcon } from "../../ui/icons";
+
+const AccountMenuLevelHead = lazy(() => import("./AccountMenuLevelHead"));
 import { useWizardStore } from "../../stores/setupWizardOpen";
 import { openSystemSettings } from "../system-settings/open";
 import { Kbd } from "../ui/Kbd";
@@ -13,7 +15,7 @@ import type { AccountMenuItemId, AccountMenuView, KeyStorage } from "./accountMe
 import { LogoutConfirm } from "./LogoutConfirm";
 import "./account-menu.css";
 
-const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled), .acct-body[data-sheet] button:not(:disabled)';
+const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled), .acct-me-rule > summary, .acct-body[data-sheet] button:not(:disabled)';
 
 const STORAGE_TEXT: Record<KeyStorage, string> = { browser_vault: "키는 브라우저 금고에 보관", keychain: "키는 PC 키체인에 보관" };
 
@@ -82,16 +84,28 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && moveMenuFocus(panel?.current ?? event.currentTarget, event.key)) event.preventDefault();
   };
 
+  const defaultHead = (
+    <div className="acct-head">
+      <AccountAvatar mark={view.trigger.mark} size={28} badge />
+      <div className="acct-head-text">
+        <b title={head.title}>{head.title}</b>
+        <span>{head.sub}</span>
+      </div>
+    </div>
+  );
+
+  const showLevelCard = !sheet && !head.local;
+
   return (
     <>
     <div className="acct-body" data-sheet={sheet ? "" : undefined} onKeyDown={onKeyDown}>
-      <div className="acct-head">
-        <AccountAvatar mark={view.trigger.mark} size={28} badge />
-        <div className="acct-head-text">
-          <b title={head.title}>{head.title}</b>
-          <span>{head.sub}</span>
-        </div>
-      </div>
+      {showLevelCard ? (
+        <Suspense fallback={defaultHead}>
+          <AccountMenuLevelHead title={head.title} fallback={defaultHead} />
+        </Suspense>
+      ) : (
+        defaultHead
+      )}
       <section aria-label="시세 연결" className="acct-key" data-tone={key.tone}>
         <div className="acct-key-line">
           <span className="conn-dot" data-tone={key.tone} aria-hidden="true" />

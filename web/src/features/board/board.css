@@ -376,6 +376,31 @@
   align-items: center;
   gap: var(--s2);
   padding-bottom: var(--s2);
+  min-width: 0;
+}
+
+.board-detail-av-btn {
+  display: inline-flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-round);
+  background: transparent;
+  cursor: pointer;
+  margin: calc(-1 * var(--s1)) 0 calc(-1 * var(--s1)) calc(-1 * var(--s1));
+}
+
+.board-detail-av-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+
+.board-detail-meta > .ch-av {
+  margin: calc(-1 * var(--s1)) 0 calc(-1 * var(--s1)) calc(-1 * var(--s1));
+}
+
+.board-detail-meta .comm-author-btn {
+  font-size: var(--fs-b);
 }
 
 .board-detail-symbols {

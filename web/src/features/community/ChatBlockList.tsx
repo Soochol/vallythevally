@@ -32,7 +32,13 @@ export function ChatBlockList({
       ) : (
         mutes.map((item) => (
           <div key={item.accountId} className="ch-brow" data-testid="chat-block-row">
-            <ChatAvatar accountId={item.accountId} size="sm" />
+            <ChatAvatar
+              accountId={item.accountId}
+              level={item.level ?? null}
+              showLevelPill
+              size="sm"
+              edge="overlay"
+            />
             <div className="ch-brow-meta">
               <strong className="ch-brow-name">{item.displayName}</strong>
               <span className="ch-brow-date num">{formatBlockedDateKst(item.createdAtMs)}</span>

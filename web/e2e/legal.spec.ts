@@ -64,9 +64,10 @@ test("개인정보처리방침과 이용약관은 로그인 없이 CSP 위반 �
   await expect(page.locator('[data-legal-field="address"]')).toHaveText("준비 중");
   await expect(page.locator("[data-legal-pending]")).toBeVisible();
   await expect(page.getByText("출석 날짜", { exact: true })).toBeVisible();
-  await expect(page.getByText(/누적 출석일 집계 및 향후 계정 레벨 산정/)).toBeVisible();
+  await expect(page.getByText(/누적 출석일 집계 및 계정 레벨 산정/)).toBeVisible();
   await expect(page.getByText(/출석 날짜.*즉시 삭제합니다/)).toBeVisible();
   await expect(page.getByText("커뮤니티 활동 정보")).toBeVisible();
+  await expect(page.getByText(/닉네임, 레벨, 출석 일수, 게시글·댓글 수\(운영 추천 수 포함\)와 게시글·댓글·채팅 내용은 다른 이용자에게 공개됩니다/)).toBeVisible();
   await expect(page.getByText(/30일이 지나면 자동으로 삭제/)).toBeVisible();
   await expect(page.getByText(/탈퇴한 사용자/)).toBeVisible();
   await expect(page.getByText(/1년 동안 보관한 뒤 삭제/)).toBeVisible();
