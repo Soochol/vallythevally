@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import type { AccountStatus } from "../api/accountTypes";
 import { usePublicMode } from "../api/serverMode";
@@ -26,11 +26,12 @@ function takeLoginMarker(): boolean {
   }
 }
 
-export type LoginReturn = "open" | "none";
+export type LoginReturn = "open" | "home" | "none";
 
-export function loginReturn(status: AccountStatus, marked: boolean, publicMode = false): LoginReturn {
-  if (!marked || publicMode) return "none";
-  return status.state === "signed_in" ? "open" : "none";
+export function loginReturn(status: AccountStatus, marked: boolean, publicMode = false, desktop = true): LoginReturn {
+  if (!marked || status.state !== "signed_in") return "none";
+  if (publicMode) return desktop ? "home" : "none";
+  return "open";
 }
 
 export const wizardVisible = (status: AccountStatus | null, open: boolean): boolean =>
@@ -52,13 +53,26 @@ export function openKeyWizard(): void {
   useWizardStore.getState().show();
 }
 
-export function useWizardOpening(status: AccountStatus | null): void {
+export interface WizardOpeningOptions {
+  readonly desktop?: boolean | (() => boolean);
+  readonly onHome?: () => void;
+}
+
+export function useWizardOpening(status: AccountStatus | null, options?: WizardOpeningOptions): void {
   const show = useWizardStore((s) => s.show);
   const publicMode = usePublicMode();
   const state = status?.state;
+  const desktopRef = useRef(options?.desktop);
+  desktopRef.current = options?.desktop;
+  const onHomeRef = useRef(options?.onHome);
+  onHomeRef.current = options?.onHome;
   useEffect(() => {
     if (!status || startedInThisDocument) return;
     const marked = takeLoginMarker();
-    if (loginReturn(status, marked, publicMode) === "open") show();
+    const rawDesktop = desktopRef.current;
+    const isDesktop = typeof rawDesktop === "function" ? rawDesktop() : (rawDesktop ?? true);
+    const action = loginReturn(status, marked, publicMode, isDesktop);
+    if (action === "open") show();
+    else if (action === "home") onHomeRef.current?.();
   }, [state, publicMode, show]);
 }

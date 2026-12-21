@@ -6,11 +6,14 @@ const sync = { state: "running" as const, lastSuccessAt: null, pendingDocuments:
 const signedIn: AccountStatus = { state: "signed_in", provider: "google", accountId: "0123456789abcdef0123", signedInAt: 1, sync };
 
 describe("마법사를 여는 때", () => {
-  test("이 탭에서 로그인을 시작해 돌아왔을 때만 연다. 공개 모드는 자동으로 열지 않는다", () => {
+  test("로컬 로그인 복귀는 마법사를 열고, 공개 데스크톱 복귀는 홈으로 보내며, 모바일 복귀는 이동하지 않는다", () => {
     expect(loginReturn(signedIn, true)).toBe("open");
-    expect(loginReturn(signedIn, true, true)).toBe("none");
+    expect(loginReturn(signedIn, true, true, true)).toBe("home");
+    expect(loginReturn(signedIn, true, true, false)).toBe("none");
+    expect(loginReturn(signedIn, false, true, true)).toBe("none");
     expect(loginReturn(signedIn, false)).toBe("none");
     expect(loginReturn({ state: "signed_out" }, true)).toBe("none");
+    expect(loginReturn({ state: "signed_out" }, true, true, true)).toBe("none");
     expect(loginReturn({ state: "local_only" }, true)).toBe("none");
   });
 
