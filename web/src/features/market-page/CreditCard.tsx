@@ -41,7 +41,7 @@ function MarketCredit({ market, period, unit, enabled }: { market: Market; perio
         {(card) => {
           const plot = creditChart(card.days, unit);
           if (plot === null) return <div className="mk-flow-empty"><EmptyNote>이 기간의 신용융자 잔고가 없습니다</EmptyNote></div>;
-          return <FlowPlot chart={plot} shown={CREDIT_SHOWN} label={`${MARKET_LABEL[market]} 최근 ${PERIOD_LABEL[card.period]}`} seriesLabel="신용융자 잔고 증감" size="compact" hover={hover} onHover={setHover} />;
+          return <FlowPlot chart={plot} shown={CREDIT_SHOWN} label={`${MARKET_LABEL[market]} 최근 ${PERIOD_LABEL[card.period]}`} seriesLabel="신용융자 잔고 증감" hover={hover} onHover={setHover} />;
         }}
       </Loaded>
     </>

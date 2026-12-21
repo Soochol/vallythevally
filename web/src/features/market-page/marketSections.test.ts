@@ -3,8 +3,9 @@ import { entryOfView, MARKET_NAV, MARKET_SECTIONS, MARKET_VIEWS, sectionOf, view
 
 describe("MARKET_SECTIONS", () => {
   it("구획 순서와 제목", () => {
-    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["top", "leaders", "turnoverCredit", "sectors", "breadth", "featured", "disclosures"]);
-    expect(MARKET_SECTIONS.map((section) => section.title)).toEqual(["지수 · 누적 순매수", "순매수 상위 종목", "거래대금 · 신용융자", "업종 · 테마", "등락 분포", "특징 종목", "주요 공시"]);
+    expect(MARKET_SECTIONS.map((section) => section.id)).toEqual(["top", "detail", "leaders", "turnoverCredit", "sectors", "breadth", "featured", "disclosures"]);
+    expect(MARKET_SECTIONS.map((section) => section.title)).toEqual(["지수 · 누적 순매수", "기관 세부 순매수", "순매수 상위 종목", "거래대금 · 신용융자", "업종 · 테마", "등락 분포", "특징 종목", "주요 공시"]);
+    expect(sectionOf("detail").group).toBe("flow");
     expect(sectionOf("sectors").title).toBe("업종 · 테마");
     expect(sectionOf("breadth").group).toBe("breadth");
   });

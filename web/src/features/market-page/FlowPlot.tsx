@@ -1,19 +1,16 @@
-import { memo, type PointerEvent, type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { formatSignedContracts } from "./futuresModel";
+import { memo, type PointerEvent, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatLevel, signedEok, toneOf } from "./marketFormat";
 import {
   buildPlotXProjection,
-  contractsAt,
-  lastValue,
   levelAt,
   levelsRange,
-  LINE_LABEL,
   linesRange,
   nearestStop,
   projectedDotsPath,
   projectedLinePath,
-  valueAt,
+  projectedY,
   yFraction,
+  type AxisMark,
   type FlowChart,
   type Frame,
   type LineKey,
@@ -22,11 +19,9 @@ import {
   type PlotXProjection,
 } from "./cumulativeLines";
 
-const FRAME: Frame = { width: 320, height: 120 };
-const FLOW_FALLBACK: Frame = { width: 640, height: 220 };
-const LEVEL_FALLBACK: Frame = { width: 640, height: 52 };
-
-export type PlotSize = "flow" | "compact";
+const FLOW_FALLBACK: Frame = { width: 320, height: 124 };
+const LEVEL_FALLBACK: Frame = { width: 320, height: 42 };
+const COMPACT_FALLBACK: Frame = { width: 320, height: 120 };
 
 export interface FlowHover {
   at: number;
@@ -38,6 +33,10 @@ const MAX_DOTTED_STOPS = 16;
 const MIN_TICK_GAP = 0.1;
 const LEVEL_TICK_GAP = 0.25;
 const END_DOT_RADIUS = 3.5;
+const LEVEL_PAD = 6;
+const FLOW_PAD = 10;
+const VOID_LABEL_MIN_PX = 70;
+const VOID_TEXT_BELOW_THRESHOLD = 40;
 
 const wholeLevel = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
 
@@ -90,6 +89,10 @@ const Plot = memo(function Plot({
   rule,
   projection,
   height,
+  pad = 0,
+  showEndDots = false,
+  voidUntilAt,
+  stretchLinear = true,
 }: {
   label: string;
   lines: readonly PlottedLine[];
@@ -98,17 +101,46 @@ const Plot = memo(function Plot({
   rule: PlotRule | null;
   projection: PlotXProjection;
   height: number;
+  pad?: number;
+  showEndDots?: boolean;
+  voidUntilAt?: number;
+  stretchLinear?: boolean;
 }) {
   const svgHeight = Math.max(1, height);
-  const ruleY = rule === null ? 0 : yFraction(range, rule.value) * svgHeight;
+  const ruleY = rule === null ? svgHeight / 2 : projectedY(range, rule.value, svgHeight, pad);
+  const voidX =
+    voidUntilAt === undefined ? 0 : Math.max(0, Math.min(projection.width, projection.xOf(voidUntilAt)));
   return (
     <svg
       className="mk-lines-plot"
       viewBox={`0 0 ${projection.width} ${svgHeight}`}
       role="img"
       aria-label={label}
-      preserveAspectRatio={projection.kind === "linear" ? "none" : undefined}
+      preserveAspectRatio={stretchLinear && projection.kind === "linear" ? "none" : undefined}
     >
+      {voidX > 0 && (
+        <>
+          <rect
+            className="mk-lines-void-band"
+            data-void-band=""
+            x={0}
+            y={0}
+            width={voidX}
+            height={svgHeight}
+            rx={6}
+          />
+          {voidX > VOID_LABEL_MIN_PX && (
+            <text
+              className="mk-lines-void-text"
+              x={voidX / 2}
+              y={ruleY < VOID_TEXT_BELOW_THRESHOLD ? ruleY + 24 : ruleY - 10}
+              textAnchor="middle"
+            >
+              모으기 전
+            </text>
+          )}
+        </>
+      )}
       {projection.fold !== null && (
         <rect
           className="mk-lines-fold-band"
@@ -144,7 +176,7 @@ const Plot = memo(function Plot({
           className="mk-line"
           data-line={key}
           data-tone={tone}
-          d={projectedLinePath(segments, range, svgHeight, projection.xOf)}
+          d={projectedLinePath(segments, range, svgHeight, projection.xOf, pad)}
           vectorEffect="non-scaling-stroke"
         />
       ))}
@@ -155,11 +187,11 @@ const Plot = memo(function Plot({
             className="mk-line-dots"
             data-line={key}
             data-tone={tone}
-            d={projectedDotsPath(segments, range, svgHeight, projection.xOf)}
+            d={projectedDotsPath(segments, range, svgHeight, projection.xOf, pad)}
             vectorEffect="non-scaling-stroke"
           />
         ))}
-      {projection.kind === "intraday" &&
+      {(showEndDots || projection.kind === "intraday") &&
         lines.map(({ key, segments, tone }) => {
           const last = segments.at(-1)?.at(-1);
           if (last === undefined) return null;
@@ -171,7 +203,7 @@ const Plot = memo(function Plot({
               data-tone={tone}
               data-end-dot={key}
               cx={projection.xOf(last.at)}
-              cy={yFraction(range, last.value) * svgHeight}
+              cy={projectedY(range, last.value, svgHeight, pad)}
               r={END_DOT_RADIUS}
             />
           );
@@ -180,12 +212,28 @@ const Plot = memo(function Plot({
   );
 });
 
-function AxisLabels({ ticks, range }: { ticks: readonly { value: number; label: string }[]; range: PlotRange }) {
+function AxisLabels({
+  ticks,
+  range,
+  height,
+  pad = 0,
+}: {
+  ticks: readonly { value: number; label: string }[];
+  range: PlotRange;
+  height?: number;
+  pad?: number;
+}) {
   return (
     <ul className="mk-lines-yaxis" aria-hidden="true">
-      {ticks.map(({ value, label }) => (
-        <li key={value} style={{ top: `${yFraction(range, value) * 100}%` }}>{label}</li>
-      ))}
+      {ticks.map(({ value, label }) => {
+        const top =
+          height !== undefined && pad > 0
+            ? `${Math.min(height - 6, Math.max(8, projectedY(range, value, height, pad)))}px`
+            : `${yFraction(range, value) * 100}%`;
+        return (
+          <li key={value} style={{ top }}>{label}</li>
+        );
+      })}
     </ul>
   );
 }
@@ -202,17 +250,21 @@ function levelTicks(range: PlotRange, base: number | undefined, decimals: number
   return [...ends, ...(baseShown ? [base] : [])].map((value) => ({ value, label: format(value) }));
 }
 
+function cursorLeftPercent(projection: PlotXProjection, at: number): number {
+  return Math.min(1, Math.max(0, projection.xOf(at) / Math.max(projection.width, 1))) * 100;
+}
+
 function PlotPointer({
   chart,
   projection,
-  hover,
-  onHover,
+  hoveredAt,
+  onSelectStop,
   testId,
 }: {
   chart: FlowChart;
   projection: PlotXProjection;
-  hover: FlowHover | null;
-  onHover: (next: FlowHover | null) => void;
+  hoveredAt: number | null;
+  onSelectStop: (stop: AxisMark | null) => void;
   testId?: string;
 }) {
   const onMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -220,48 +272,198 @@ function PlotPointer({
     const x = ((event.clientX - box.left) / Math.max(box.width, 1)) * projection.width;
     const at = projection.atOf(x);
     if (at === null) {
-      onHover(null);
+      onSelectStop(null);
       return;
     }
-    const stop = nearestStop(chart, at);
-    onHover({ at: stop.at, label: stop.label, level: levelAt(chart, stop.at) });
+    onSelectStop(nearestStop(chart, at));
   };
-  const left = hover === null ? 0 : Math.min(1, Math.max(0, projection.xOf(hover.at) / Math.max(projection.width, 1)));
   return (
-    <div className="mk-lines-pointer" onPointerMove={onMove} onPointerLeave={() => onHover(null)} data-testid={testId}>
-      {hover !== null && <span className="mk-lines-cursor" style={{ left: `${left * 100}%` }} />}
+    <div className="mk-lines-pointer" onPointerMove={onMove} onPointerLeave={() => onSelectStop(null)} data-testid={testId}>
+      {hoveredAt !== null && <span className="mk-lines-cursor" style={{ left: `${cursorLeftPercent(projection, hoveredAt)}%` }} />}
     </div>
   );
 }
 
-function LinesLegend({
+export function PlotXAxis({ projection }: { projection: PlotXProjection }) {
+  if (projection.kind === "intraday") {
+    return (
+      <ul className="mk-lines-xaxis" data-mode="intraday" aria-hidden="true">
+        {projection.ticks.map((tick) => (
+          <li key={tick.key} data-time-tick={tick.label} style={{ left: `${tick.x}px` }}>
+            {tick.label}
+          </li>
+        ))}
+        {projection.fold !== null && (
+          <li data-time-fold="" style={{ left: `${projection.fold.markX}px` }}>
+            ⋯
+          </li>
+        )}
+      </ul>
+    );
+  }
+  const lastIndex = Math.max(1, projection.labels.length - 1);
+  return (
+    <ul className="mk-lines-xaxis" data-mode="linear" aria-hidden="true">
+      {projection.labels.map((mark, index) => (
+        <li
+          key={`${mark}-${index}`}
+          data-edge={index === 0 ? "l" : index === lastIndex ? "r" : undefined}
+          style={{ left: `${(index / lastIndex) * 100}%` }}
+        >
+          {mark}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export interface FlowPlotLayout {
+  readonly range: PlotRange;
+  readonly levels: PlotRange;
+  readonly projection: PlotXProjection;
+  readonly flowHeight: number;
+  readonly levelHeight: number;
+  readonly levelLines: readonly PlottedLine[];
+  readonly flowLines: readonly PlottedLine[];
+  readonly levelRule: PlotRule | null;
+  readonly flowRule: PlotRule;
+}
+
+export function useFlowPlotLayout({
   chart,
   shown,
-  hover,
-  lineLabels,
+  levelBase,
+  flowRef,
+  levelRef,
+  hasEmptyFlow = false,
+}: {
+  chart: FlowChart | null;
+  shown: readonly LineKey[];
+  levelBase?: LevelBase;
+  flowRef: RefObject<HTMLDivElement | null>;
+  levelRef: RefObject<HTMLDivElement | null>;
+  hasEmptyFlow?: boolean;
+}): FlowPlotLayout | null {
+  const hasLevels = chart !== null && chart.levels.length > 0;
+  const measureFlow = chart !== null && (!hasEmptyFlow || !hasLevels);
+  const measureLevel = chart !== null && hasLevels;
+  const flowSize = useMeasuredSize(flowRef, FLOW_FALLBACK, measureFlow);
+  const levelSize = useMeasuredSize(levelRef, LEVEL_FALLBACK, measureLevel);
+
+  return useMemo(() => {
+    if (chart === null) return null;
+    const range = linesRange(chart, shown);
+    const levels = levelsRange(chart, range, levelBase === undefined ? [] : [levelBase.close]);
+    const plotWidth = measureFlow ? flowSize.width : levelSize.width;
+    const projection = buildPlotXProjection(chart, { from: range.from, to: range.to }, plotWidth);
+    return {
+      range,
+      levels,
+      projection,
+      flowHeight: flowSize.height,
+      levelHeight: levelSize.height,
+      levelLines: [{ key: "level", segments: chart.levelSegments ?? [chart.levels], tone: levelBase?.tone }],
+      flowLines: shown.map((key) => ({ key, segments: chart.series[key] })),
+      levelRule: levelBase === undefined ? null : { value: levelBase.close, kind: "base" },
+      flowRule: { value: 0, kind: "zero" },
+    };
+  }, [chart, shown, levelBase, measureFlow, flowSize.width, flowSize.height, levelSize.width, levelSize.height]);
+}
+
+export function LevelPlotPane({
+  chart,
+  layout,
+  label,
+  levelLabel = "지수",
+  levelDecimals = 0,
+  levelBase,
+  hoveredStop,
+  onPointerHover,
 }: {
   chart: FlowChart;
-  shown: readonly LineKey[];
-  hover: FlowHover | null;
-  lineLabels?: Partial<Record<LineKey, string>>;
+  layout: FlowPlotLayout;
+  label: string;
+  levelLabel?: string;
+  levelDecimals?: number;
+  levelBase?: LevelBase;
+  hoveredStop: AxisMark | null;
+  onPointerHover: (stop: AxisMark | null) => void;
 }) {
-  const timeLabel = hover?.label ?? chart.stops.at(-1)?.label ?? "";
   return (
-    <ul className="mk-legend" aria-label="누적선 범례">
-      <li className="mk-legend-time mk-num" data-testid="legend-time">{timeLabel}</li>
-      {shown.map((key) => {
-        const value = hover === null ? lastValue(chart, key) : valueAt(chart, key, hover.at);
-        const contracts = hover === null ? null : contractsAt(chart, key, hover.at);
-        return (
-          <li key={key} data-line={key}>
-            <LineSwatch line={key} />
-            <span>{lineLabels?.[key] ?? LINE_LABEL[key]}</span>
-            <b className="mk-num">{value === null ? "—" : signedEok(Math.round(value))}</b>
-            {contracts !== null && <span className="mk-legend-contracts mk-num">({formatSignedContracts(contracts)})</span>}
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <AxisLabels
+        ticks={levelTicks(layout.levels, levelBase?.close, levelDecimals)}
+        range={layout.levels}
+        height={layout.levelHeight}
+        pad={LEVEL_PAD}
+      />
+      <Plot
+        label={`${label} ${levelLabel}`}
+        lines={layout.levelLines}
+        range={layout.levels}
+        dotted={false}
+        rule={layout.levelRule}
+        projection={layout.projection}
+        height={layout.levelHeight}
+        pad={LEVEL_PAD}
+        showEndDots
+        stretchLinear={false}
+      />
+      <PlotPointer
+        chart={chart}
+        projection={layout.projection}
+        hoveredAt={hoveredStop?.at ?? null}
+        onSelectStop={onPointerHover}
+        testId="level-pointer"
+      />
+    </>
+  );
+}
+
+export function FlowPlotPane({
+  chart,
+  layout,
+  label,
+  seriesLabel = "누적 순매수",
+  hoveredStop,
+  onPointerHover,
+}: {
+  chart: FlowChart;
+  layout: FlowPlotLayout;
+  label: string;
+  seriesLabel?: string;
+  hoveredStop: AxisMark | null;
+  onPointerHover: (stop: AxisMark | null) => void;
+}) {
+  return (
+    <>
+      <AxisLabels
+        ticks={flowTicks(layout.range)}
+        range={layout.range}
+        height={layout.flowHeight}
+        pad={FLOW_PAD}
+      />
+      <Plot
+        label={`${label} ${seriesLabel}`}
+        lines={layout.flowLines}
+        range={layout.range}
+        dotted={false}
+        rule={layout.flowRule}
+        projection={layout.projection}
+        height={layout.flowHeight}
+        pad={FLOW_PAD}
+        showEndDots
+        voidUntilAt={chart.voidUntilAt}
+        stretchLinear={false}
+      />
+      <PlotPointer
+        chart={chart}
+        projection={layout.projection}
+        hoveredAt={hoveredStop?.at ?? null}
+        onSelectStop={onPointerHover}
+        testId="flow-pointer"
+      />
+    </>
   );
 }
 
@@ -270,12 +472,6 @@ export function FlowPlot({
   shown,
   label,
   seriesLabel = "누적 순매수",
-  levelLabel = "지수",
-  levelDecimals = 0,
-  lineLabels,
-  levelBase,
-  emptyFlow,
-  size = "flow",
   hover,
   onHover,
 }: {
@@ -283,106 +479,54 @@ export function FlowPlot({
   shown: readonly LineKey[];
   label: string;
   seriesLabel?: string;
-  levelLabel?: string;
-  levelDecimals?: number;
-  lineLabels?: Partial<Record<LineKey, string>>;
-  levelBase?: LevelBase;
-  emptyFlow?: ReactNode;
-  size?: PlotSize;
   hover: FlowHover | null;
   onHover: (next: FlowHover | null) => void;
 }) {
   const flowRef = useRef<HTMLDivElement>(null);
-  const levelRef = useRef<HTMLDivElement>(null);
   const isIntraday = chart.xAxis.kind === "intraday";
-  const hasLevels = chart.levels.length > 0;
-  const measureFlow = isIntraday && (emptyFlow === undefined || !hasLevels);
-  const flowSize = useMeasuredSize(flowRef, FLOW_FALLBACK, measureFlow);
-  const levelSize = useMeasuredSize(levelRef, LEVEL_FALLBACK, isIntraday && hasLevels);
+  const flowSize = useMeasuredSize(flowRef, COMPACT_FALLBACK, isIntraday);
 
   const range = useMemo(() => linesRange(chart, shown), [chart, shown]);
-  const levels = useMemo(() => levelsRange(chart, range, levelBase === undefined ? [] : [levelBase.close]), [chart, range, levelBase]);
-  const plotWidth = isIntraday ? (measureFlow ? flowSize.width : levelSize.width) : FRAME.width;
+  const plotWidth = isIntraday ? flowSize.width : COMPACT_FALLBACK.width;
   const projection = useMemo(
     () => buildPlotXProjection(chart, { from: range.from, to: range.to }, plotWidth),
     [chart, range.from, range.to, plotWidth],
   );
-  const flowHeight = isIntraday ? flowSize.height : FRAME.height;
-  const levelHeight = isIntraday ? levelSize.height : FRAME.height;
+  const flowHeight = isIntraday ? flowSize.height : COMPACT_FALLBACK.height;
   const dotted = chart.stops.length <= MAX_DOTTED_STOPS;
 
-  const levelLines = useMemo<readonly PlottedLine[]>(
-    () => [{ key: "level", segments: chart.levelSegments ?? [chart.levels], tone: levelBase?.tone }],
-    [chart.levelSegments, chart.levels, levelBase?.tone],
-  );
   const flowLines = useMemo<readonly PlottedLine[]>(
     () => shown.map((key) => ({ key, segments: chart.series[key] })),
     [chart.series, shown],
   );
-  const levelRule = useMemo<PlotRule | null>(
-    () => (levelBase === undefined ? null : { value: levelBase.close, kind: "base" }),
-    [levelBase],
-  );
   const flowRule = useMemo<PlotRule>(() => ({ value: 0, kind: "zero" }), []);
 
   return (
-    <div className="mk-lines" data-size={size}>
-      {hasLevels && (
-        <div ref={levelRef} className="mk-lines-level">
-          <AxisLabels ticks={levelTicks(levels, levelBase?.close, levelDecimals)} range={levels} />
-          <Plot
-            label={`${label} ${levelLabel}`}
-            lines={levelLines}
-            range={levels}
-            dotted={dotted}
-            rule={levelRule}
-            projection={projection}
-            height={levelHeight}
-          />
-          <PlotPointer chart={chart} projection={projection} hover={hover} onHover={onHover} testId="level-pointer" />
-        </div>
-      )}
+    <div className="mk-lines">
       <div className="mk-lines-main">
-        {size === "flow" && emptyFlow === undefined && (
-          <LinesLegend chart={chart} shown={shown} hover={hover} lineLabels={lineLabels} />
-        )}
         <div ref={flowRef} className="mk-lines-flow">
-          {emptyFlow ?? (
-            <>
-              <AxisLabels ticks={flowTicks(range)} range={range} />
-              <Plot
-                label={`${label} ${seriesLabel}`}
-                lines={flowLines}
-                range={range}
-                dotted={dotted}
-                rule={flowRule}
-                projection={projection}
-                height={flowHeight}
-              />
-              <PlotPointer chart={chart} projection={projection} hover={hover} onHover={onHover} testId="flow-pointer" />
-            </>
-          )}
+          <AxisLabels ticks={flowTicks(range)} range={range} />
+          <Plot
+            label={`${label} ${seriesLabel}`}
+            lines={flowLines}
+            range={range}
+            dotted={dotted}
+            rule={flowRule}
+            projection={projection}
+            height={flowHeight}
+            voidUntilAt={chart.voidUntilAt}
+          />
+          <PlotPointer
+            chart={chart}
+            projection={projection}
+            hoveredAt={hover?.at ?? null}
+            onSelectStop={(stop) =>
+              onHover(stop === null ? null : { at: stop.at, label: stop.label, level: levelAt(chart, stop.at) })
+            }
+            testId="flow-pointer"
+          />
         </div>
-        {projection.kind === "intraday" ? (
-          <ul className="mk-lines-xaxis" data-mode="intraday" aria-hidden="true">
-            {projection.ticks.map((tick) => (
-              <li key={tick.key} data-time-tick={tick.label} style={{ left: `${tick.x}px` }}>
-                {tick.label}
-              </li>
-            ))}
-            {projection.fold !== null && (
-              <li data-time-fold="" style={{ left: `${projection.fold.markX}px` }}>
-                ⋯
-              </li>
-            )}
-          </ul>
-        ) : (
-          <ul className="mk-lines-xaxis" aria-hidden="true">
-            {projection.labels.map((mark, index) => (
-              <li key={`${mark}-${index}`}>{mark}</li>
-            ))}
-          </ul>
-        )}
+        <PlotXAxis projection={projection} />
       </div>
     </div>
   );

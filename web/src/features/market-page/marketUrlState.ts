@@ -10,10 +10,6 @@ export type RrgMode = (typeof RRG_MODE_IDS)[number];
 const DEFAULT_PERIOD: FlowPeriod = "today";
 const DEFAULT_RRG: RrgMode = "themes";
 
-export function initialMarketOf(scopeParam: string | null, legacyMarketParam: string | null): Market {
-  return scopeParam === "kosdaq" || (scopeParam === null && legacyMarketParam === "kosdaq") ? "kosdaq" : "kospi";
-}
-
 export const periodOf = (value: string | null): FlowPeriod => FLOW_PERIODS.find((period) => period === value) ?? DEFAULT_PERIOD;
 
 export const unitOf = (value: string | null, period: FlowPeriod): FlowUnit => FLOW_UNITS.find((unit) => unit === value && canUseUnit(period, unit)) ?? defaultUnitOf(period);
@@ -25,7 +21,6 @@ export function rrgModeOf(value: string | null): RrgMode {
 
 export interface MarketUrlState {
   readonly view: MarketView | null;
-  readonly initialMarket: Market;
   readonly period: FlowPeriod;
   readonly unit: FlowUnit;
   readonly rrg: RrgMode;
@@ -42,7 +37,6 @@ export function parseMarketUrlState(params: URLSearchParams): MarketUrlState {
   const period = periodOf(params.get("period"));
   return {
     view: viewOf(params.get("view")),
-    initialMarket: initialMarketOf(params.get("scope"), params.get("market")),
     period,
     unit: unitOf(params.get("unit"), period),
     rrg: rrgModeOf(params.get("rrg")),
@@ -58,6 +52,7 @@ export function applyMarketUrlPatch(currentParams: URLSearchParams, patch: Marke
 
   const query = new URLSearchParams(currentParams);
   query.delete("market");
+  query.delete("scope");
   query.delete("tab");
   query.delete("sector");
 
