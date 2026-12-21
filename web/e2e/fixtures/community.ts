@@ -25,6 +25,7 @@ import type { PublicSession } from "./public-mode-data";
 import type { FixtureReply, Scenario } from "./scenario";
 
 export interface CommunityFixtureOptions {
+  readonly session?: PublicSession | null;
   readonly accountId?: string;
   readonly nickname?: string | null;
   readonly roles?: readonly Role[];
@@ -132,7 +133,7 @@ export class CommunityFixture {
     }
     this.nextChatId = this.chatMessages.reduce((max, msg) => Math.max(max, msg.id), 0) + 1;
 
-    this.install();
+    this.install(options.session);
   }
 
   get isOperator(): boolean {
@@ -177,20 +178,34 @@ export class CommunityFixture {
     this.liveWaiters.clear();
   }
 
-  private install(): void {
-    const session: PublicSession = {
+  private requireSession(run: () => FixtureReply | Promise<FixtureReply>): FixtureReply | Promise<FixtureReply> {
+    if (this.scenario.publicMode.session === null) {
+      return failure(401, "unauthorized", "로그인이 필요합니다");
+    }
+    return run();
+  }
+
+  private install(initialSession?: PublicSession | null): void {
+    const defaultSession: PublicSession = {
       provider: "google",
       createdAt: Math.floor(this.scenario.now / 1000) - 1800,
       nickname: this.nickname,
     };
-    this.scenario.publicMode.enable(session);
+    this.scenario.publicMode.enable(initialSession === undefined ? defaultSession : initialSession);
     this.scenario.onClose(() => this.close());
 
     this.scenario.on("/v1/session", (request) => {
       if (request.method() !== "GET") return { status: 204 };
+      const current = this.scenario.publicMode.session;
+      if (current === null) {
+        return {
+          status: 401,
+          body: { error: { code: "signed_out", message: "로그인이 필요합니다", reason: null, retryAt: null, manualActionRequired: false } },
+        };
+      }
       return {
         body: {
-          ...session,
+          ...current,
           account: this.accountId,
           nickname: this.nickname,
           catalogEditor: this.roles.includes("catalog_editor") || this.isOperator,
@@ -199,84 +214,88 @@ export class CommunityFixture {
       };
     });
 
-    this.scenario.on("/v1/profile/nickname", (request) => {
-      if (request.method() !== "PUT") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
-      const payload = request.postDataJSON() as { nickname?: string };
-      const cleaned = (payload.nickname ?? "").trim();
-      if ([...cleaned].length < 2) return failure(400, "bad_request", "닉네임은 2자 이상 입력하세요");
-      this.nickname = cleaned;
-      return { body: { nickname: cleaned } };
-    });
+    this.scenario.on("/v1/profile/nickname", (request) =>
+      this.requireSession(() => {
+        if (request.method() !== "PUT") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
+        const payload = request.postDataJSON() as { nickname?: string };
+        const cleaned = (payload.nickname ?? "").trim();
+        if ([...cleaned].length < 2) return failure(400, "bad_request", "닉네임은 2자 이상 입력하세요");
+        this.nickname = cleaned;
+        return { body: { nickname: cleaned } };
+      }),
+    );
 
-    this.scenario.on("/v1/live", (request) => this.handleLiveSse(request));
+    this.scenario.on("/v1/live", (request) => this.requireSession(() => this.handleLiveSse(request)));
 
-    this.scenario.on("/v1/live/focus", (request) => {
-      if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
-      const payload = request.postDataJSON() as { connectionId?: string; symbol?: string | null };
-      this.focusHistory.push({
-        connectionId: payload.connectionId ?? "",
-        symbol: payload.symbol ?? null,
-      });
-      return { status: 204 };
-    });
+    this.scenario.on("/v1/live/focus", (request) =>
+      this.requireSession(() => {
+        if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
+        const payload = request.postDataJSON() as { connectionId?: string; symbol?: string | null };
+        this.focusHistory.push({
+          connectionId: payload.connectionId ?? "",
+          symbol: payload.symbol ?? null,
+        });
+        return { status: 204 };
+      }),
+    );
 
     this.scenario.on("/v1/community/posts", (request) => this.handlePostsCollection(request));
     this.scenario.on(
       (url) => /^\/v1\/community\/posts\/[^/]+$/.test(url.pathname),
-      (request) => this.handlePostItem(request),
+      (request) => this.requireSession(() => this.handlePostItem(request)),
     );
     this.scenario.on(
       (url) => /^\/v1\/community\/posts\/[^/]+\/vote$/.test(url.pathname),
-      (request) => this.handlePostVote(request),
+      (request) => this.requireSession(() => this.handlePostVote(request)),
     );
     this.scenario.on(
       (url) => /^\/v1\/community\/posts\/[^/]+\/comments$/.test(url.pathname),
-      (request) => this.handleCreateComment(request),
+      (request) => this.requireSession(() => this.handleCreateComment(request)),
     );
     this.scenario.on(
       (url) => /^\/v1\/community\/comments\/[^/]+$/.test(url.pathname),
-      (request) => this.handleDeleteComment(request),
+      (request) => this.requireSession(() => this.handleDeleteComment(request)),
     );
-    this.scenario.on("/v1/community/reports", (request) => this.handleReport(request));
-    this.scenario.on("/v1/community/mutes", (request) => this.handleMute(request));
+    this.scenario.on("/v1/community/reports", (request) => this.requireSession(() => this.handleReport(request)));
+    this.scenario.on("/v1/community/mutes", (request) => this.requireSession(() => this.handleMute(request)));
     this.scenario.on(
       (url) => /^\/v1\/community\/mutes\/[^/]+$/.test(url.pathname),
-      (request) => this.handleUnmute(request),
+      (request) => this.requireSession(() => this.handleUnmute(request)),
     );
-    this.scenario.on("/v1/community/chat", (request) => this.handleChatCollection(request));
+    this.scenario.on("/v1/community/chat", (request) => this.requireSession(() => this.handleChatCollection(request)));
     this.scenario.on(
       (url) => /^\/v1\/community\/chat\/\d+$/.test(url.pathname),
-      (request) => this.handleDeleteChat(request),
+      (request) => this.requireSession(() => this.handleDeleteChat(request)),
     );
-    this.scenario.on("/v1/community/inbox", (request) => this.handleInbox(request));
-    this.scenario.on("/v1/community/inbox/read", (request) => this.handleInboxRead(request));
+    this.scenario.on("/v1/community/inbox", (request) => this.requireSession(() => this.handleInbox(request)));
+    this.scenario.on("/v1/community/inbox/read", (request) => this.requireSession(() => this.handleInboxRead(request)));
     this.scenario.on(
       (url) => /^\/v1\/community\/broadcasts\/[^/]+\/dismiss$/.test(url.pathname),
-      (request) => this.handleDismissBroadcast(request),
+      (request) => this.requireSession(() => this.handleDismissBroadcast(request)),
     );
 
-    this.scenario.on("/v1/ops/broadcasts", (request) => this.handleOpsBroadcasts(request));
+    this.scenario.on("/v1/ops/broadcasts", (request) => this.requireSession(() => this.handleOpsBroadcasts(request)));
     this.scenario.on(
       (url) => /^\/v1\/ops\/broadcasts\/[^/]+\/retract$/.test(url.pathname),
-      (request) => this.handleOpsRetractBroadcast(request),
+      (request) => this.requireSession(() => this.handleOpsRetractBroadcast(request)),
     );
-    this.scenario.on("/v1/ops/community/reports", (request) => this.handleOpsReports(request));
+    this.scenario.on("/v1/ops/community/reports", (request) => this.requireSession(() => this.handleOpsReports(request)));
     this.scenario.on(
       (url) => /^\/v1\/ops\/community\/posts\/[^/]+\/pick$/.test(url.pathname),
-      (request) => this.handleOpsPick(request),
+      (request) => this.requireSession(() => this.handleOpsPick(request)),
     );
     this.scenario.on(
       (url) => /^\/v1\/ops\/community\/posts\/[^/]+\/hide$/.test(url.pathname),
-      (request) => this.handleOpsHide(request),
+      (request) => this.requireSession(() => this.handleOpsHide(request)),
     );
     this.scenario.on(
       (url) => /^\/v1\/ops\/community\/posts\/[^/]+\/resolve-reports$/.test(url.pathname),
-      (request) => this.handleOpsResolveReports(request),
+      (request) => this.requireSession(() => this.handleOpsResolveReports(request)),
     );
-    this.scenario.on("/v1/ops/community/sanctions", (request) => this.handleOpsSanctions(request));
+    this.scenario.on("/v1/ops/community/sanctions", (request) => this.requireSession(() => this.handleOpsSanctions(request)));
     this.scenario.on(
       (url) => /^\/v1\/ops\/community\/sanctions\/[^/]+$/.test(url.pathname),
-      (request) => this.handleOpsDeleteSanction(request),
+      (request) => this.requireSession(() => this.handleOpsDeleteSanction(request)),
     );
   }
 
@@ -333,11 +352,12 @@ export class CommunityFixture {
       const offset = Number(url.searchParams.get("offset") ?? "0");
       this.postRequests.push({ kind, feed, cat, symbol, q });
 
-      const visible = this.posts.filter((p) => !p.hidden || this.isOperator);
+      const signedIn = this.scenario.publicMode.session !== null;
+      const visible = this.posts.filter((p) => !p.hidden || (signedIn && this.isOperator));
       const notices = visible
         .filter((p) => p.kind === "notice" && p.pinnedNotice)
         .sort((a, b) => b.createdAtMs - a.createdAtMs)
-        .map((p) => this.decoratePost(p));
+        .map((p) => this.decoratePost(p, signedIn));
 
       let filtered = visible.filter((p) => {
         if (kind && p.kind !== kind) return false;
@@ -355,7 +375,7 @@ export class CommunityFixture {
         return b.createdAtMs - a.createdAtMs;
       });
 
-      const pageSlice = filtered.slice(offset, offset + limit).map((p) => this.decoratePost(p));
+      const pageSlice = filtered.slice(offset, offset + limit).map((p) => this.decoratePost(p, signedIn));
       const body: PostsListResponse = {
         notices: kind === "symbol_note" ? [] : notices,
         posts: pageSlice,
@@ -366,6 +386,9 @@ export class CommunityFixture {
     }
 
     if (request.method() === "POST") {
+      if (this.scenario.publicMode.session === null) {
+        return failure(401, "unauthorized", "로그인이 필요합니다");
+      }
       const payload = request.postDataJSON() as CreatePostInput;
       const trimmedBody = (payload.body ?? "").trim();
       if (!trimmedBody) return failure(400, "bad_request", "내용을 입력하세요");
@@ -553,6 +576,9 @@ export class CommunityFixture {
     }
 
     if (request.method() === "POST") {
+      if (this.scenario.publicMode.session === null) {
+        return failure(401, "unauthorized", "로그인이 필요합니다");
+      }
       const payload = request.postDataJSON() as { body?: string };
       const trimmed = (payload.body ?? "").trim();
       if (!trimmed) return failure(400, "bad_request", "메시지를 입력하세요");
@@ -648,6 +674,9 @@ export class CommunityFixture {
       return { body: { broadcasts: this.broadcasts } };
     }
     if (request.method() === "POST") {
+      if (this.scenario.publicMode.session === null) {
+        return failure(401, "unauthorized", "로그인이 필요합니다");
+      }
       const payload = request.postDataJSON() as CreateOpsBroadcastInput;
       const broadcast: OpsBroadcastItem = {
         id: `bc-new-${this.nextBroadcastSeq++}`,
@@ -735,6 +764,9 @@ export class CommunityFixture {
     if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
     if (request.method() === "GET") return { body: { sanctions: this.sanctions } };
     if (request.method() === "POST") {
+      if (this.scenario.publicMode.session === null) {
+        return failure(401, "unauthorized", "로그인이 필요합니다");
+      }
       const payload = request.postDataJSON() as { accountId: string; duration: SanctionDuration; reason: string };
       const now = this.nowFn();
       const durationMs = payload.duration === "1d" ? 86_400_000 : payload.duration === "7d" ? 7 * 86_400_000 : null;
@@ -765,11 +797,12 @@ export class CommunityFixture {
     return { status: 204 };
   }
 
-  private decoratePost(post: PostItem): PostItem {
+  private decoratePost(post: PostItem, signedIn = true): PostItem {
     return {
       ...post,
-      isMine: post.authorAccount === this.accountId,
-      voted: this.votedPostIds.has(post.id),
+      authorAccount: signedIn ? post.authorAccount : null,
+      isMine: signedIn && post.authorAccount === this.accountId,
+      voted: signedIn && this.votedPostIds.has(post.id),
     };
   }
 }

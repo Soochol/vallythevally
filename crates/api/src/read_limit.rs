@@ -1,8 +1,15 @@
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use contract::ticket::AccountId;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ReadSubject {
+    Account(AccountId),
+    Anonymous(IpAddr),
+}
 
 pub const OPERATOR_READS_PER_SEC: i64 = 20;
 pub const OPERATOR_READ_BURST: i64 = 120;
@@ -105,11 +112,11 @@ impl Default for SourceBudget {
 
 #[derive(Debug, Default)]
 pub struct ReadLimits {
-    buckets: Mutex<HashMap<(AccountId, ReadClass), Bucket>>,
+    buckets: Mutex<HashMap<(ReadSubject, ReadClass), Bucket>>,
     rejected: [AtomicU64; ReadClass::Ops as usize + 1],
     source: SourceBudget,
     retry_turn: AtomicU64,
-    warned_at_ms: Mutex<HashMap<(AccountId, ReadClass), i64>>,
+    warned_at_ms: Mutex<HashMap<(ReadSubject, ReadClass), i64>>,
 }
 
 impl ReadLimits {
@@ -124,9 +131,9 @@ impl ReadLimits {
         }
     }
 
-    pub fn refund(&self, account: AccountId, class: ReadClass) {
+    pub fn refund(&self, subject: ReadSubject, class: ReadClass) {
         let (_, burst) = self.budget(class);
-        if let Some(bucket) = self.buckets.lock().expect("읽기 한도 잠금").get_mut(&(account, class)) {
+        if let Some(bucket) = self.buckets.lock().expect("읽기 한도 잠금").get_mut(&(subject, class)) {
             bucket.ticks = bucket.ticks.saturating_add(TOKEN).min(burst * TOKEN);
         }
     }
@@ -135,30 +142,30 @@ impl ReadLimits {
         (self.retry_turn.fetch_add(1, Ordering::Relaxed) % (ACCOUNT_RETRY_SPREAD_SECS + 1)) as i64 * 1000
     }
 
-    pub fn claim_rejection_warning(&self, account: AccountId, class: ReadClass, now_ms: i64) -> bool {
+    pub fn claim_rejection_warning(&self, subject: ReadSubject, class: ReadClass, now_ms: i64) -> bool {
         let mut warned = self.warned_at_ms.lock().expect("읽기 한도 경고 잠금");
         if warned.len() > PRUNE_ABOVE_BUCKETS {
             warned.retain(|_, at_ms| now_ms - *at_ms < REJECTION_WARN_EVERY_MS);
         }
-        if warned.get(&(account, class)).is_some_and(|at_ms| now_ms - *at_ms < REJECTION_WARN_EVERY_MS) {
+        if warned.get(&(subject, class)).is_some_and(|at_ms| now_ms - *at_ms < REJECTION_WARN_EVERY_MS) {
             return false;
         }
-        warned.insert((account, class), now_ms);
+        warned.insert((subject, class), now_ms);
         true
     }
 
-    pub fn admit(&self, account: AccountId, class: ReadClass, now_ms: i64) -> Result<(), i64> {
+    pub fn admit(&self, subject: ReadSubject, class: ReadClass, now_ms: i64) -> Result<(), i64> {
         let (per_min, burst) = self.budget(class);
         let mut buckets = self.buckets.lock().expect("읽기 한도 잠금");
         if buckets.len() > PRUNE_ABOVE_BUCKETS {
             buckets.retain(|(_, class), bucket| bucket.refilled(self.budget(*class), now_ms).ticks < self.budget(*class).1 * TOKEN);
         }
-        let bucket = buckets.get(&(account, class)).map_or(Bucket { ticks: burst * TOKEN, at_ms: now_ms }, |bucket| bucket.refilled((per_min, burst), now_ms));
+        let bucket = buckets.get(&(subject, class)).map_or(Bucket { ticks: burst * TOKEN, at_ms: now_ms }, |bucket| bucket.refilled((per_min, burst), now_ms));
         if bucket.ticks >= TOKEN {
-            buckets.insert((account, class), Bucket { ticks: bucket.ticks - TOKEN, ..bucket });
+            buckets.insert((subject, class), Bucket { ticks: bucket.ticks - TOKEN, ..bucket });
             return Ok(());
         }
-        buckets.insert((account, class), bucket);
+        buckets.insert((subject, class), bucket);
         self.rejected[class as usize].fetch_add(1, Ordering::Relaxed);
         let wait_ms = (TOKEN - bucket.ticks + per_min - 1) / per_min;
         Err(now_ms + wait_ms)
@@ -177,8 +184,12 @@ impl ReadLimits {
 mod tests {
     use super::*;
 
-    fn account(byte: u8) -> AccountId {
-        AccountId::from_bytes([byte; 16])
+    fn account(byte: u8) -> ReadSubject {
+        ReadSubject::Account(AccountId::from_bytes([byte; 16]))
+    }
+
+    fn anonymous(last_octet: u8) -> ReadSubject {
+        ReadSubject::Anonymous(IpAddr::V4(std::net::Ipv4Addr::new(198, 51, 100, last_octet)))
     }
 
     #[test]
@@ -315,10 +326,28 @@ mod tests {
         for index in 0..=PRUNE_ABOVE_BUCKETS {
             let mut bytes = [0u8; 16];
             bytes[..8].copy_from_slice(&(index as u64).to_le_bytes());
-            limits.admit(AccountId::from_bytes(bytes), ReadClass::Shared, 0).unwrap();
+            limits.admit(ReadSubject::Account(AccountId::from_bytes(bytes)), ReadClass::Shared, 0).unwrap();
         }
         assert_eq!(limits.tracked(), PRUNE_ABOVE_BUCKETS + 1);
         limits.admit(account(9), ReadClass::Shared, 60_000).unwrap();
         assert_eq!(limits.tracked(), 1);
+    }
+
+    #[test]
+    fn anonymous_subjects_enforce_independent_per_ip_buckets() {
+        let limits = ReadLimits::with_source_budget(SourceBudget { per_second: 1, burst: 2 });
+        let first_ip = anonymous(1);
+        let second_ip = anonymous(2);
+        assert!(limits.admit(first_ip, ReadClass::Operator, 0).is_ok());
+        assert!(limits.admit(first_ip, ReadClass::Operator, 0).is_ok());
+        assert_eq!(limits.admit(first_ip, ReadClass::Operator, 0), Err(1000));
+        assert!(limits.admit(second_ip, ReadClass::Operator, 0).is_ok());
+        assert!(limits.admit(account(1), ReadClass::Operator, 0).is_ok());
+        assert!(limits.admit(first_ip, ReadClass::Shared, 0).is_ok());
+        limits.refund(first_ip, ReadClass::Operator);
+        assert!(limits.admit(first_ip, ReadClass::Operator, 0).is_ok());
+        assert!(limits.claim_rejection_warning(first_ip, ReadClass::Operator, 0));
+        assert!(!limits.claim_rejection_warning(first_ip, ReadClass::Operator, REJECTION_WARN_EVERY_MS - 1));
+        assert!(limits.claim_rejection_warning(second_ip, ReadClass::Operator, 1));
     }
 }

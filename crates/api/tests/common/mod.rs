@@ -76,6 +76,7 @@ pub struct Options {
     pub catalog_token: Option<String>,
     pub assist: Option<AssistSetup>,
     pub connector: Option<Arc<dyn api::connector::ConnectorVerifier>>,
+    pub guard: Option<api::admission::GuardSettings>,
 }
 
 pub struct AssistSetup {
@@ -85,7 +86,7 @@ pub struct AssistSetup {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { max_accounts: 100, reads: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None, assist: None, connector: None }
+        Options { max_accounts: 100, reads: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None, assist: None, connector: None, guard: None }
     }
 }
 
@@ -134,7 +135,10 @@ impl Harness {
         let mut stop = options.shutdown.clone().unwrap_or_else(|| tokio::sync::watch::channel(false).1);
         let assist = options.assist.map_or_else(api::script_assist::Assist::disabled, |setup| api::script_assist::Assist::with_provider(setup.config, setup.provider, clock.clone()));
         let extras = api::Extras { reads: options.reads, shutdown: options.shutdown.unwrap_or_else(|| tokio::sync::watch::channel(false).1), assist, connector: options.connector };
-        let app = api::router_with_assist(config.clone(), store.clone(), signer, clock.clone(), extras);
+        let app = match options.guard {
+            Some(guard) => api::router_with_guard(config.clone(), store.clone(), signer, clock.clone(), extras, guard),
+            None => api::router_with_assist(config.clone(), store.clone(), signer, clock.clone(), extras),
+        };
         let server = tokio::spawn(async move {
             axum::serve(listener, app)
                 .with_graceful_shutdown(async move {

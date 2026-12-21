@@ -159,7 +159,7 @@ test.describe("데스크톱 앱", () => {
 test("s08 소개와 로그인 @measure", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await page.goto("/");
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await shot(page, "s08-landing");
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "로그인" })).toBeVisible();

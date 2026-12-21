@@ -171,7 +171,7 @@ impl Admission {
         self.settings.client_ip_header.as_ref().is_some_and(|name| headers.contains_key(name))
     }
 
-    fn client_ip(&self, headers: &HeaderMap) -> Option<IpAddr> {
+    pub(crate) fn client_ip(&self, headers: &HeaderMap) -> Option<IpAddr> {
         let name = self.settings.client_ip_header.as_ref()?;
         let line = headers.get_all(name).iter().next_back()?.to_str().ok()?;
         line.rsplit(',').next()?.trim().parse::<IpAddr>().ok().map(|address| address.to_canonical())
@@ -204,7 +204,7 @@ impl Admission {
     }
 }
 
-fn client_fingerprint(address: IpAddr) -> String {
+pub(crate) fn client_fingerprint(address: IpAddr) -> String {
     crate::secrets::sha256(&address.to_string()).iter().take(4).map(|byte| format!("{byte:02x}")).collect()
 }
 

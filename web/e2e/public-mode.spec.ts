@@ -26,7 +26,9 @@ function listenerOnlyForbidden(scenario: Scenario) {
 test("Google·네이버 단추는 브라우저 로그인 시작 경로로 최상위 이동하고 로그인 전에는 금지 API를 부르지 않는다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await page.goto("/");
-  await expect(landing(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await expect(landing(page)).toHaveCount(0);
   expect(scenario.requests.filter((r) => pathOf(r) === "/v1/session")).toHaveLength(1);
   listenerOnlyForbidden(scenario);
 

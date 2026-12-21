@@ -29,8 +29,14 @@ async fn shared_reads_answer_only_a_signed_in_session_and_keep_the_legacy_error_
     let harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
 
     let mut stranger = harness.browser();
-    let refused = stranger.get(&format!("{}/api/symbols/005930", harness.base)).await;
-    assert_eq!(refused.status(), 401);
+    for path in [
+        "/api/symbols/005930/quote-totals",
+        "/api/symbols/005930/quote-depth",
+        "/api/quotes?symbols=005930",
+        "/api/heatmap/board",
+    ] {
+        assert_eq!(stranger.get(&format!("{}{path}", harness.base)).await.status(), 401, "{path}");
+    }
 
     let mut alice = harness.login("google", "alice").await;
     let found = alice.get(&format!("{}/api/symbols/005930", harness.base)).await;
@@ -127,7 +133,12 @@ async fn server_mode_is_public_beside_signed_in_shared_reads_while_screener_stat
     let body: serde_json::Value = mode.json().await.unwrap();
     assert_eq!(body, serde_json::json!({ "mode": "public", "marketClosedToday": false }));
     assert_eq!(stranger.get(&format!("{}/api/screener/status", harness.base)).await.status(), 401);
-    assert_eq!(stranger.get(&format!("{}/api/symbols/005930", harness.base)).await.status(), 401);
+    assert_eq!(stranger.get(&format!("{}/api/symbols/005930/quote-totals", harness.base)).await.status(), 401);
+    assert_eq!(stranger.get(&format!("{}/api/symbols/005930/quote-depth", harness.base)).await.status(), 401);
+    assert_eq!(stranger.get(&format!("{}/api/quotes?symbols=005930", harness.base)).await.status(), 401);
+    assert_eq!(stranger.get(&format!("{}/api/heatmap/board", harness.base)).await.status(), 401);
+    assert_eq!(stranger.post("/api/backtest/run", "{}").await.status(), 401);
+    assert_eq!(stranger.post("/api/patterns/similar", SIMILAR_BODY).await.status(), 401);
 
     let mut alice = harness.login("google", "alice").await;
     let signed_in_mode = alice.get(&format!("{}/api/server-mode", harness.base)).await;
@@ -306,4 +317,126 @@ async fn similar_pattern_searches_are_limited_per_account_apart_from_other_share
     harness.clock.advance_ms(60_000 / PATTERN_SEARCHES_PER_MIN);
     assert_ne!(alice.send(reqwest::Method::POST, "/api/patterns/similar", SIMILAR_BODY).await.status(), 429);
     assert_eq!(alice.send(reqwest::Method::POST, "/api/patterns/similar", SIMILAR_BODY).await.status(), 429);
+}
+
+#[tokio::test]
+async fn public_home_reads_answer_unauthenticated_visitors_with_per_ip_limits() {
+    use api::admission::GuardSettings;
+    use axum::Router;
+    use axum::http::HeaderName;
+    use browser_contract::{Excludes, Ranking, RankingMarket, Venue};
+    use serde_json::json;
+    use shared_data::{ConditionEntry, ConditionState, OverviewBody, RankingsPartBody, ReceivedRanking, SharedRankingRow, condition_key, part_path};
+    use shared_reads::QuerySettings;
+
+    let shared = tempfile::Builder::new().prefix("api-public-home").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let sockets = tempfile::Builder::new().prefix("ph").tempdir_in("/tmp").unwrap();
+    let socket = sockets.path().join("q.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let fake_query = Router::new().fallback(|| async { axum::Json(json!({ "ok": true })) });
+    tokio::spawn(async move { axum::serve(listener, fake_query).await.unwrap() });
+
+    let day = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let received_at = KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()).unix();
+    let mk_header = |kind| Header::new(kind, day, received_at, received_at, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+
+    write_snapshot_at(data_path(shared.path(), DataKind::Symbols, DAY, "json"), mk_header(DataKind::Symbols), SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
+
+    let ranking = Ranking::TradeAmount { market: RankingMarket::All, venue: Venue::Combined, excludes: Excludes { etf_etn: false, preferred: false }, exclude_managed: false };
+    let ranking_row: SharedRankingRow = serde_json::from_value(json!({"code": "005930", "name": "삼성전자", "price": 70000, "changeRate": 1.2, "figures": {"kind": "tradeAmount", "tradeAmount": 100, "volume": 50, "placesGained": null}})).unwrap();
+    let ranking_entry = ConditionEntry {
+        key: condition_key(&ranking),
+        state: ConditionState::Ready,
+        last: Some(ReceivedRanking { rows: vec![ranking_row], pages: 1, end: true, limited: false, received_at, broker: Broker::Kiwoom, page_rows: vec![1] }),
+    };
+    write_snapshot_at(part_path(shared.path(), DAY, "rest-01"), mk_header(DataKind::Rankings), RankingsPartBody { period_secs: 10, pages: 5, conditions: vec![ranking_entry] }).unwrap();
+
+    let ctx = json!({"market": "kospi", "phase": "regular", "receivedAt": received_at, "source": "kiwoom"});
+    let overview: OverviewBody = serde_json::from_value(json!({
+        "kospi": {
+            "index": {"context": ctx, "index": {"status": "ok", "value": {"code": "001", "name": "종합", "level": 2500.0, "changeRate": 0.5, "breadth": {"rising": 1, "flat": 2, "falling": 3, "upperLimit": 4, "lowerLimit": 5}, "tradeValueEok": 9.0, "volatility": null}}},
+            "sectors": {"context": ctx, "sectors": {"status": "ok", "value": []}, "flows": {"status": "ok", "value": []}},
+            "flow": [
+                {"context": ctx, "period": "5", "investors": {"status": "ok", "value": []}, "program": {"status": "ok", "value": []}},
+                {"context": ctx, "period": "20", "investors": {"status": "ok", "value": []}, "program": {"status": "ok", "value": []}}
+            ],
+            "turnover": []
+        },
+        "kosdaq": {"flow": [], "turnover": []}
+    })).unwrap();
+    write_snapshot_at(data_path(shared.path(), DataKind::MarketOverview, DAY, "json"), mk_header(DataKind::MarketOverview), overview).unwrap();
+
+    let operator = server::shared_reads::ScreenerStore::open(&shared.path().join("operator.duckdb")).unwrap();
+    let screener_copy = shared.path().join("screener-copy.duckdb");
+    operator.export_copy(&screener_copy).unwrap();
+
+    let config = ReadsConfig {
+        shared_dir: shared.path().to_owned(),
+        poll: Duration::from_secs(1),
+        financial_db: None,
+        screener_db: Some(screener_copy),
+        snapshot_stale_limit: Duration::from_secs(120),
+        etf: None,
+        hoga_dir: None,
+        archive_dir: None,
+        query: Some(QuerySettings { socket, per_second: 1, burst: 2 }),
+        latest_reuse: Duration::ZERO,
+    };
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    reads.refresh(shared.path()).await;
+    let guard = GuardSettings { client_ip_header: Some(HeaderName::from_static("cf-connecting-ip")), legal_ready: false };
+    let harness = Harness::start_with(Options { reads: Some(reads), guard: Some(guard), ..Options::default() }).await;
+
+    let mut stranger = harness.browser();
+    for path in [
+        "/api/market-overview/index?market=kospi",
+        "/api/market-overview/flow?market=kospi",
+        "/api/market-overview/sectors?market=kospi",
+        "/api/symbols/005930",
+        "/api/bars?symbol=IDX:001",
+        "/api/quotes?symbols=IDX:001,IDX:101",
+    ] {
+        let response = stranger.get_signed(path, &[("cf-connecting-ip", "203.0.113.1".to_owned())]).await;
+        assert_eq!(response.status(), 200, "{path}");
+    }
+    let ranking_body = json!({"ranking": serde_json::to_value(ranking).unwrap(), "pages": 1, "trigger": "user"}).to_string();
+    let rankings_response = stranger
+        .http
+        .post(format!("{}/api/rankings", harness.base))
+        .header("content-type", "application/json")
+        .header("cf-connecting-ip", "203.0.113.1")
+        .body(ranking_body)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(rankings_response.status(), 200);
+
+    for path in [
+        "/api/bars?symbol=005930",
+        "/api/quotes?symbols=005930",
+        "/api/quotes?symbols=IDX:001,005930",
+        "/api/symbols/005930/order-book",
+        "/api/symbols/005930/trades",
+        "/api/symbols/005930/day-summary",
+        "/api/symbols/005930/quote-totals",
+        "/api/symbols/005930/quote-depth",
+        "/api/screener/status",
+        "/api/heatmap/board",
+    ] {
+        let response = stranger.get_signed(path, &[("cf-connecting-ip", "203.0.113.2".to_owned())]).await;
+        assert_eq!(response.status(), 401, "{path}");
+    }
+    assert_eq!(stranger.get_signed("/api/rankings", &[("cf-connecting-ip", "203.0.113.2".to_owned())]).await.status(), 405);
+    assert_eq!(stranger.post("/api/backtest/run", "{}").await.status(), 401);
+    assert_eq!(stranger.post("/api/patterns/similar", SIMILAR_BODY).await.status(), 401);
+
+    assert_eq!(stranger.get_signed("/api/bars?symbol=IDX:001", &[("cf-connecting-ip", "203.0.113.10".to_owned())]).await.status(), 200);
+    assert_eq!(stranger.get_signed("/api/bars?symbol=IDX:101", &[("cf-connecting-ip", "203.0.113.10".to_owned())]).await.status(), 200);
+    let limited = stranger.get_signed("/api/bars?symbol=IDX:001", &[("cf-connecting-ip", "203.0.113.10".to_owned())]).await;
+    assert_eq!(limited.status(), 429);
+    assert_eq!(limited.headers().get("cache-control").and_then(|v| v.to_str().ok()), Some("no-store"));
+    let body: serde_json::Value = limited.json().await.unwrap();
+    assert_eq!(body["error"]["reason"], "account_read_limit", "{body}");
+    assert_eq!(stranger.get_signed("/api/symbols/005930", &[("cf-connecting-ip", "203.0.113.10".to_owned())]).await.status(), 200);
+    assert_eq!(stranger.get_signed("/api/bars?symbol=IDX:001", &[("cf-connecting-ip", "203.0.113.11".to_owned())]).await.status(), 200);
 }

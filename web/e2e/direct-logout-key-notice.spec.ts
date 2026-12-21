@@ -87,7 +87,9 @@ test("키 유무에 따라 키 삭제 토글이 숨겨지거나 꺼짐으로 보
   await page.screenshot({ path: testInfo.outputPath("logout-confirm-with-key.png") });
 
   await withKey.getByRole("button", { name: "로그아웃", exact: true }).click();
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
 
   scenario.publicMode.enable(PUBLIC_SESSION);
   await page.goto("/");
@@ -130,7 +132,9 @@ test("키 삭제 토글을 켜고 로그아웃하면 현재 계정 키만 지워
   await expect(confirm).toContainText("다른 계정 키와 서버 동기화 묶음은 남습니다.");
 
   await confirm.getByRole("button", { name: "키 지우고 로그아웃", exact: true }).click();
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
   expect(gateway.blob).not.toBeNull();
   expect(gateway.blobRequests.filter((req) => req.method === "DELETE")).toHaveLength(0);
 
@@ -148,7 +152,9 @@ test("키 삭제 토글을 켜고 로그아웃하면 현재 계정 키만 지워
   const logoutA = await openLogoutConfirm(page);
   await expect(logoutA.getByRole("switch", { name: "이 기기에서 키도 지우기" })).toHaveCount(0);
   await logoutA.getByRole("button", { name: "로그아웃", exact: true }).click();
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
 
   activeAccount = ACCOUNT_B;
   scenario.publicMode.enable(PUBLIC_SESSION);
@@ -195,6 +201,7 @@ test("키 삭제가 실패하면 로그아웃하지 않고 로그인 상태를 �
   await expect(alert).toBeVisible();
   await expect(alert).toContainText("로그인 상태를 확인하지 못해 이 기기의 키를 지우지 못했습니다.");
   await expect(page.getByTestId("landing")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "로그인", exact: true })).toHaveCount(0);
   expect(logoutPosts).toBe(0);
 });
 

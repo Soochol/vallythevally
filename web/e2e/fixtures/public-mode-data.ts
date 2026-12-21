@@ -14,6 +14,35 @@ export interface PublicSession {
 }
 
 const UNAVAILABLE_API = /^\/api\/(ws|account|system|trading)(\/|$)/;
+const PUBLIC_HOME_INDEX_SYMBOLS = new Set(["IDX:001", "IDX:101"]);
+const PUBLIC_HOME_SYMBOL_PATH = /^\/api\/symbols\/[^/]+$/;
+
+export function isPublicHomeRead(method: string, url: URL): boolean {
+  const { pathname, searchParams } = url;
+  if (method === "GET") {
+    if (
+      pathname === "/api/market-overview/index"
+      || pathname === "/api/market-overview/flow"
+      || pathname === "/api/market-overview/sectors"
+      || pathname === "/v1/community/posts"
+    ) {
+      return true;
+    }
+    if (PUBLIC_HOME_SYMBOL_PATH.test(pathname)) return true;
+    if (pathname === "/api/bars") {
+      const symbols = searchParams.getAll("symbol");
+      return symbols.length === 1 && PUBLIC_HOME_INDEX_SYMBOLS.has(symbols[0]!);
+    }
+    if (pathname === "/api/quotes") {
+      const values = searchParams.getAll("symbols");
+      if (values.length !== 1 || !values[0]) return false;
+      const symbols = values[0].split(",").map((token) => token.trim());
+      return symbols.length > 0 && symbols.every((symbol) => PUBLIC_HOME_INDEX_SYMBOLS.has(symbol));
+    }
+    return false;
+  }
+  return method === "POST" && pathname === "/api/rankings";
+}
 
 const refusal = (status: number, code: ApiError["error"]["code"], message: string): FixtureReply => ({
   status,
@@ -117,7 +146,8 @@ export class PublicMode {
   }
 
   baseline(request: Request): FixtureReply | null {
-    const { pathname } = new URL(request.url());
+    const url = new URL(request.url());
+    const { pathname } = url;
     const method = request.method();
     if (pathname === "/api/server-mode" && method === "GET") return { body: { mode: this.kind } };
     if (this.kind !== "public") return null;
@@ -125,9 +155,11 @@ export class PublicMode {
     if (pathname === "/v1/session/logout" && method === "POST") return this.signOut();
     if (pathname === "/v1/account" && method === "DELETE") return this.signOut();
     if (/^\/v1\/session\/[a-z]+\/start$/.test(pathname)) return { body: {} };
-    if (this.session === null && pathname.startsWith("/api/")) return refusal(401, "signed_out", "로그인이 필요합니다");
-    if (this.session === null && (pathname.startsWith("/v1/documents") || pathname.startsWith("/v1/community") || pathname.startsWith("/v1/live"))) {
-      return failure(401, "unauthorized", "로그인이 필요합니다");
+    if (this.session === null && !isPublicHomeRead(method, url)) {
+      if (pathname.startsWith("/api/")) return refusal(401, "signed_out", "로그인이 필요합니다");
+      if (pathname.startsWith("/v1/documents") || pathname.startsWith("/v1/community") || pathname.startsWith("/v1/live")) {
+        return failure(401, "unauthorized", "로그인이 필요합니다");
+      }
     }
     if (pathname === "/v1/heatmap/catalog" && method === "GET") return this.session ? { body: { version: 0, updatedAtMs: 0, themes: [] } } : failure(401, "unauthorized", "로그인이 필요합니다");
     if (pathname === "/v1/community/inbox" && method === "GET") {

@@ -4,7 +4,7 @@ import type { BarRoute, FeedRoute } from "../feed/hubRoutes";
 import type { WatchRoute } from "../feed/marketSocket";
 import type { DirectEngine } from "../feed/router";
 import { SeatWants } from "../feed/seats";
-import { bindEnginePort, installPublicMarketRoutes, marketSocket, startRealtime } from "./realtime";
+import { bindEnginePort, bindPublicWatchRoute, installPublicMarketRoutes, marketSocket, startRealtime } from "./realtime";
 
 const fallbackFeeds: FeedRoute = { handles: () => true, subscribe: vi.fn(() => () => {}) };
 const fallbackBars: BarRoute = { handles: () => true, subscribe: vi.fn(() => () => {}) };
@@ -16,33 +16,75 @@ const engine = (): DirectEngine => ({
 });
 
 describe("공개 모드 시세 조립", () => {
-  test("직결이 꺼져 있으면 허브·REST 대체 라우터와 허브 관심종목 경로를 꽂는다", () => {
-    const hub = { subscribe: vi.fn(() => () => {}) };
-    const socket = { routeFeeds: vi.fn(), routeBars: vi.fn(), routeWatch: vi.fn() };
-    installPublicMarketRoutes(socket, { feeds: fallbackFeeds, bars: fallbackBars, hub }, null);
+  test("직결이 꺼져 있으면 허브·REST 대체 라우터를 꽂는다", () => {
+    const socket = { routeFeeds: vi.fn(), routeBars: vi.fn() };
+    installPublicMarketRoutes(socket, { feeds: fallbackFeeds, bars: fallbackBars }, null);
     expect(socket.routeFeeds).toHaveBeenCalledWith(fallbackFeeds);
     expect(socket.routeBars).toHaveBeenCalledWith(fallbackBars);
-    const watch = socket.routeWatch.mock.calls[0]![0] as WatchRoute;
-    watch.watch(["005930"], "combined", () => {});
-    expect(hub.subscribe).toHaveBeenCalledWith({ channel: "quote", venue: "combined", symbol: "005930" }, expect.any(Function), { tier: "watch" });
   });
 
   test("직결이 켜져 있으면 직결 라우터를 꽂고, 자리가 없는 구독은 대체로 간다", () => {
-    const hub = { subscribe: vi.fn(() => () => {}) };
-    const socket = { routeFeeds: vi.fn(), routeBars: vi.fn(), routeWatch: vi.fn() };
+    const socket = { routeFeeds: vi.fn(), routeBars: vi.fn() };
     const direct = engine();
-    installPublicMarketRoutes(socket, { feeds: fallbackFeeds, bars: fallbackBars, hub }, direct);
+    installPublicMarketRoutes(socket, { feeds: fallbackFeeds, bars: fallbackBars }, direct);
     const feeds = socket.routeFeeds.mock.calls[0]![0] as FeedRoute;
     const bars = socket.routeBars.mock.calls[0]![0] as BarRoute;
-    const watch = socket.routeWatch.mock.calls[0]![0] as WatchRoute;
     expect(feeds).not.toBe(fallbackFeeds);
     expect(bars).not.toBe(fallbackBars);
     feeds.subscribe({ symbol: "005930", kind: "book" }, "s1", () => {});
     bars.subscribe({ symbol: "005930", venue: "combined", period: "1m" }, "s2", () => {});
-    watch.watch(["005930"], "combined", () => {});
     expect(fallbackFeeds.subscribe).toHaveBeenCalledTimes(1);
     expect(fallbackBars.subscribe).toHaveBeenCalledTimes(1);
+  });
+
+  test("bindPublicWatchRoute는 로그인 전에는 watch 경로를 비우고 로그인 시에만 허브·직결 구독을 연다", () => {
+    const hub = { subscribe: vi.fn(() => () => {}) };
+    const direct = engine();
+    const socket = { routeWatch: vi.fn() };
+    let status: AccountStatus | null = null;
+    const listeners = new Set<(value: { status: AccountStatus | null }) => void>();
+    const account = {
+      getState: () => ({ status }),
+      subscribe: (listener: (value: { status: AccountStatus | null }) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      set: (next: AccountStatus | null) => {
+        status = next;
+        for (const listener of listeners) listener({ status });
+      },
+    };
+
+    const stop = bindPublicWatchRoute(socket, hub, direct, account);
+    expect(socket.routeWatch).toHaveBeenCalledTimes(1);
+    expect(socket.routeWatch).toHaveBeenLastCalledWith(null);
+
+    account.set({ state: "signed_out" });
+    expect(socket.routeWatch).toHaveBeenCalledTimes(1);
+    expect(hub.subscribe).not.toHaveBeenCalled();
+
+    const signedIn: AccountStatus = {
+      state: "signed_in",
+      provider: "google",
+      accountId: "acct-1",
+      signedInAt: 1,
+      sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    };
+
+    account.set(signedIn);
+    expect(socket.routeWatch).toHaveBeenCalledTimes(2);
+    const watch = socket.routeWatch.mock.calls[1]![0] as WatchRoute;
+    expect(watch).not.toBeNull();
+    watch.watch(["005930"], "combined", () => {});
     expect(hub.subscribe).toHaveBeenCalledWith({ channel: "quote", venue: "combined", symbol: "005930" }, expect.any(Function), { tier: "watch" });
+
+    account.set({ state: "signed_out" });
+    expect(socket.routeWatch).toHaveBeenCalledTimes(3);
+    expect(socket.routeWatch).toHaveBeenLastCalledWith(null);
+
+    stop();
+    account.set(signedIn);
+    expect(socket.routeWatch).toHaveBeenCalledTimes(3);
   });
 });
 

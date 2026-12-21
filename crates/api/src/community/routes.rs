@@ -13,6 +13,7 @@ use super::policy::{
 use super::store::{self, CommunityWriteError, PostFilter};
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
+use crate::read_limit::ReadClass;
 use crate::store::{FieldUpdate, ProfileUpdate, SessionRecord};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
@@ -154,7 +155,16 @@ struct PostsQuery {
 }
 
 async fn list_posts(State(state): Shared, Query(query): Query<PostsQuery>, headers: HeaderMap) -> Result<Json<PostListResponse>, ApiError> {
-    let (_, session) = state.session(&headers).await?;
+    let viewer = state.optional_session(&headers).await?.map(|(_, session)| session.account);
+    if viewer.is_none()
+        && let Err((now_ms, retry_at_ms)) = state.admit_read_limit(state.anonymous_subject(&headers), ReadClass::Shared)
+    {
+        return Err(ApiError::too_many_requests_after(retry_at_ms - now_ms));
+    }
+    Ok(Json(list_posts_page(&state, query, viewer).await?))
+}
+
+async fn list_posts_page(state: &AppState, query: PostsQuery, viewer: Option<AccountId>) -> Result<PostListResponse, ApiError> {
     let (kind, all_kinds) = match query.kind.as_deref() {
         None | Some("") => (None, false),
         Some("all") => (None, true),
@@ -183,8 +193,8 @@ async fn list_posts(State(state): Shared, Query(query): Query<PostsQuery>, heade
         limit: query.limit.unwrap_or(20).clamp(1, 100),
         offset: query.offset.unwrap_or(0),
     };
-    let page = store::list_posts(&state.store, session.account, &filter, &state.config.operator.accounts).await?;
-    Ok(Json(PostListResponse { notices: page.notices, posts: page.posts, total: page.total, has_more: page.has_more }))
+    let page = store::list_posts(&state.store, viewer, &filter, &state.config.operator.accounts).await?;
+    Ok(PostListResponse { notices: page.notices, posts: page.posts, total: page.total, has_more: page.has_more })
 }
 
 async fn create_post(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<(StatusCode, Json<CreatePostResponse>), ApiError> {

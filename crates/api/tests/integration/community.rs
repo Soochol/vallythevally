@@ -750,3 +750,125 @@ async fn operator_badge_hide_sanctions_and_account_withdrawal_anonymization() {
         .unwrap();
     assert_eq!(leaked_live, 0);
 }
+
+#[tokio::test]
+async fn unauthenticated_visitors_can_read_community_post_list_only_with_redaction_and_limits() {
+    use api::admission::GuardSettings;
+    use api::read_limit::SHARED_READ_BURST;
+    use axum::http::HeaderName;
+
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.operator, "별빛지기").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.alice, "익명검증글쓴이").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.bob, "익명검증독자").await.status(), 200);
+
+    let op_post: Value = a
+        .operator
+        .post("/v1/community/posts", &json!({ "title": "운영 공지 분석", "body": "공개 목록에서 운영 배지 확인" }).to_string())
+        .await
+        .json()
+        .await
+        .unwrap();
+    let op_post_id = op_post["post"]["id"].as_str().unwrap().to_owned();
+
+    let normal_post: Value = a
+        .alice
+        .post("/v1/community/posts", &json!({ "title": "공개 일반 글", "body": "일반 분석 본문입니다" }).to_string())
+        .await
+        .json()
+        .await
+        .unwrap();
+    let normal_post_id = normal_post["post"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(a.bob.post(&format!("/v1/community/posts/{normal_post_id}/vote"), "{}").await.status(), 200);
+
+    let uploaded: Value = upload_raw_image(&mut a.alice, "image/png", sample_png_with_exif()).await.json().await.unwrap();
+    let img_id = uploaded["id"].as_str().unwrap().to_owned();
+    let folded_post: Value = a
+        .alice
+        .post(
+            "/v1/community/posts",
+            &json!({ "title": "접힌 글 제목", "body": "가려져야할본문토큰9876", "imageIds": [&img_id] }).to_string(),
+        )
+        .await
+        .json()
+        .await
+        .unwrap();
+    let folded_post_id = folded_post["post"]["id"].as_str().unwrap().to_owned();
+    for reporter in [&mut a.bob, &mut a.carol, &mut a.dave] {
+        let rep = reporter
+            .post("/v1/community/reports", &json!({ "targetKind": "post", "targetId": folded_post_id, "reason": "부적절" }).to_string())
+            .await;
+        assert_eq!(rep.status(), 201);
+    }
+
+    let hidden_post: Value = a
+        .alice
+        .post("/v1/community/posts", &json!({ "title": "숨김 처리 글", "body": "보이면 안 됩니다" }).to_string())
+        .await
+        .json()
+        .await
+        .unwrap();
+    let hidden_post_id = hidden_post["post"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        a.operator
+            .post(&format!("/v1/ops/community/posts/{hidden_post_id}/hide"), &json!({ "hidden": true, "reason": "비공개" }).to_string())
+            .await
+            .status(),
+        200
+    );
+
+    let mut stranger = a.harness.browser().on(a.base.clone());
+    let list_resp = stranger.get(&format!("{}/v1/community/posts", a.base)).await;
+    assert_eq!(list_resp.status(), 200);
+    let list: Value = list_resp.json().await.unwrap();
+    let posts = list["posts"].as_array().unwrap();
+    assert_eq!(list["total"], 3);
+    assert_eq!(posts.len(), 3);
+    assert!(posts.iter().all(|p| p["id"] != hidden_post_id));
+
+    let normal_view = posts.iter().find(|p| p["id"] == normal_post_id).unwrap();
+    assert_eq!(normal_view["body"], "일반 분석 본문입니다");
+    assert_eq!(normal_view["authorName"], "익명검증글쓴이");
+    assert_eq!(normal_view["authorIsOperator"], false);
+    assert!(normal_view["authorAccount"].is_null());
+    assert_eq!(normal_view["isMine"], false);
+    assert_eq!(normal_view["voted"], false);
+    assert_eq!(normal_view["voteCount"], 1);
+
+    let op_view = posts.iter().find(|p| p["id"] == op_post_id).unwrap();
+    assert_eq!(op_view["authorName"], "별빛지기");
+    assert_eq!(op_view["authorIsOperator"], true);
+    assert!(op_view["authorAccount"].is_null());
+    assert_eq!(op_view["isMine"], false);
+
+    let folded_view = posts.iter().find(|p| p["id"] == folded_post_id).unwrap();
+    assert_eq!(folded_view["folded"], true);
+    assert_eq!(folded_view["body"], "");
+    assert_eq!(folded_view["images"], json!([]));
+    assert!(folded_view["authorAccount"].is_null());
+    assert_eq!(folded_view["isMine"], false);
+    assert_eq!(folded_view["voted"], false);
+
+    let folded_probe: Value = stranger.get(&format!("{}/v1/community/posts?q=가려져야할본문토큰9876", a.base)).await.json().await.unwrap();
+    assert!(folded_probe["posts"].as_array().unwrap().is_empty());
+
+    assert_eq!(stranger.get(&format!("{}/v1/community/posts/{normal_post_id}", a.base)).await.status(), 401);
+    assert_eq!(stranger.post("/v1/community/posts", &json!({ "title": "무단", "body": "무단" }).to_string()).await.status(), 401);
+    assert_eq!(stranger.get(&format!("{}/v1/community/chat", a.base)).await.status(), 401);
+    assert_eq!(stranger.get(&format!("{}/v1/community/inbox", a.base)).await.status(), 401);
+    assert_eq!(stranger.get(&format!("{}/v1/live", a.base)).await.status(), 401);
+    assert_eq!(stranger.get(&format!("{}/v1/community/images/{img_id}", a.base)).await.status(), 401);
+
+    let guard = GuardSettings { client_ip_header: Some(HeaderName::from_static("cf-connecting-ip")), legal_ready: false };
+    let guarded = Harness::start_with(common::Options { guard: Some(guard), ..common::Options::default() }).await;
+    let mut visitor = guarded.browser();
+    for _ in 0..SHARED_READ_BURST {
+        assert_eq!(visitor.get_signed("/v1/community/posts", &[("cf-connecting-ip", "203.0.113.20".to_owned())]).await.status(), 200);
+    }
+    let limited = visitor.get_signed("/v1/community/posts", &[("cf-connecting-ip", "203.0.113.20".to_owned())]).await;
+    assert_eq!(limited.status(), 429);
+    assert!(limited.headers().get("retry-after").is_some());
+    let limited_body: Value = limited.json().await.unwrap();
+    assert_eq!(limited_body["code"], "rate_limited", "{limited_body}");
+    assert_eq!(visitor.get_signed("/v1/community/posts", &[("cf-connecting-ip", "203.0.113.21".to_owned())]).await.status(), 200);
+}

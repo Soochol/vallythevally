@@ -144,36 +144,47 @@ test("legal-operator.json에 값이 채워지면 페이지에 반영되고 실�
   await expectNoCspViolations();
 });
 
-test("랜딩 하단과 로그인 창에서 이용약관·개인정보처리방침 링크와 동의 문구가 1440px·390px 모두 잘 맞는다", async ({ page, scenario }) => {
+test("로그아웃 로그인 창과 모바일 랜딩 하단에서 이용약관·개인정보처리방침 링크와 동의 문구가 1440px·390px 모두 잘 맞는다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
 
-  for (const [label, viewport] of [
-    ["1440", { width: 1440, height: 900 }],
-    ["390", { width: 390, height: 844 }],
-  ] as const) {
-    await page.setViewportSize(viewport);
-    await page.goto("/");
-    const landing = page.getByTestId("landing");
-    await expect(landing).toBeVisible();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await expect(page.getByTestId("landing")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "로그인", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "로그인", exact: true });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByText("로그인하면 이용약관과 개인정보처리방침에 동의합니다.")).toBeVisible();
-    await expect(dialog.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms.html");
-    await expect(dialog.getByRole("link", { name: "개인정보처리방침" })).toHaveAttribute("href", "/privacy.html");
-    await shot(page, `legal-landing-login-${label}.png`);
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  const desktopDialog = page.getByRole("dialog", { name: "로그인", exact: true });
+  await expect(desktopDialog).toBeVisible();
+  await expect(desktopDialog.getByText("로그인하면 이용약관과 개인정보처리방침에 동의합니다.")).toBeVisible();
+  await expect(desktopDialog.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms.html");
+  await expect(desktopDialog.getByRole("link", { name: "개인정보처리방침" })).toHaveAttribute("href", "/privacy.html");
+  await shot(page, "legal-landing-login-1440.png");
+  await page.keyboard.press("Escape");
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
 
-    await page.keyboard.press("Escape");
-    await landing.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-    });
-    const footer = page.locator("footer.landing-footer");
-    await expect(footer.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms.html");
-    await expect(footer.getByRole("link", { name: "개인정보처리방침" })).toHaveAttribute("href", "/privacy.html");
-    expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
-    await shot(page, `legal-landing-footer-${label}.png`);
-  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  const landing = page.getByTestId("landing");
+  await expect(landing).toBeVisible();
+
+  await page.getByRole("button", { name: "로그인", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "로그인", exact: true });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("로그인하면 이용약관과 개인정보처리방침에 동의합니다.")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms.html");
+  await expect(dialog.getByRole("link", { name: "개인정보처리방침" })).toHaveAttribute("href", "/privacy.html");
+  await shot(page, "legal-landing-login-390.png");
+
+  await page.keyboard.press("Escape");
+  await landing.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  const footer = page.locator("footer.landing-footer");
+  await expect(footer.getByRole("link", { name: "이용약관" })).toHaveAttribute("href", "/terms.html");
+  await expect(footer.getByRole("link", { name: "개인정보처리방침" })).toHaveAttribute("href", "/privacy.html");
+  expect(await horizontalOverflow(page)).toBeLessThanOrEqual(0);
+  await shot(page, "legal-landing-footer-390.png");
 });
 
 test("가입 중지와 가입 상한 로그인 실패 사유는 로그인 창을 열어 지정된 중립 문구를 보이고 URL 질의를 지운다", async ({ page, scenario }) => {
@@ -187,7 +198,7 @@ test("가입 중지와 가입 상한 로그인 실패 사유는 로그인 창을
     const dialog = page.getByRole("dialog", { name: "로그인", exact: true });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("status")).toHaveText(expected);
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/home$/);
   }
 });
 
