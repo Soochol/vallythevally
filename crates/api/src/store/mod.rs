@@ -1,6 +1,8 @@
 pub mod ai;
 mod account_closure_sqlite;
 mod ai_sqlite;
+mod attendance_cache;
+mod attendance_sqlite;
 mod audit_sqlite;
 mod change_hub;
 mod documents_sqlite;

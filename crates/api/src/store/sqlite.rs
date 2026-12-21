@@ -1,4 +1,5 @@
 use super::ai::AiQuotaKey;
+use super::attendance_cache::AttendanceCache;
 use super::change_hub::{ChangeHub, ChangeSubscription};
 use super::session_cache::{Forget, SessionCache, SessionCacheStats};
 use super::sqlite_new_file::private_file;
@@ -33,6 +34,7 @@ pub struct SqliteStore {
     change_deliveries: Arc<AtomicU64>,
     pub(super) document_body_reads: Arc<AtomicU64>,
     sessions: SessionCache,
+    pub(super) attendance: AttendanceCache,
 }
 
 pub(crate) fn corrupt(column: &'static str) -> sqlx::Error {
@@ -112,7 +114,7 @@ impl SqliteStore {
         let sessions = SessionCache::default();
         let writer = Writer::start(writer, writing, group_commit, AfterCommit { changes: changes.clone(), change_deliveries: change_deliveries.clone(), sessions: sessions.clone() });
         tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
-        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions };
+        let store = SqliteStore { readers, writer, changes, change_deliveries, document_body_reads: Arc::default(), sessions, attendance: AttendanceCache::default() };
         store.finish_closures().await?;
         Ok(store)
     }
@@ -363,6 +365,7 @@ impl SqliteStore {
     pub async fn touch_session(&self, session: &str, now: i64) -> Result<Option<SessionRecord>, sqlx::Error> {
         let hash = sha256_bytes(session);
         if let Some(record) = self.sessions.get(&hash, now) {
+            self.record_attendance_best_effort(record.account, now).await;
             return Ok(Some(record));
         }
         let ticket = self.sessions.begin_fill();
@@ -404,6 +407,7 @@ impl SqliteStore {
         let Some(provider) = LoginProvider::parse(row.get::<&str, _>("provider")) else { return Ok(None) };
         let record = SessionRecord { account, provider, created_at, device_key: device_key(row.get("device_key")), profile: AccountProfile { nickname: row.get("nickname"), email: row.get("email") } };
         self.sessions.fill(ticket, hash, &record, last_used_at_after_touch, now);
+        self.record_attendance_best_effort(record.account, now).await;
         Ok(Some(record))
     }
 
@@ -560,7 +564,7 @@ fn vault_blob_view(row: &SqliteRow) -> Result<VaultBlobView, sqlx::Error> {
     Ok(VaultBlobView { blob, updated_at_ms: row.get("updated_at_ms") })
 }
 
-async fn active_account_in(connection: &mut SqliteConnection, account: &[u8]) -> Result<bool, sqlx::Error> {
+pub(super) async fn active_account_in(connection: &mut SqliteConnection, account: &[u8]) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = id))")
         .bind(account)
         .fetch_one(connection)
