@@ -15,7 +15,7 @@
   position: absolute;
   top: var(--island-gap);
   bottom: var(--island-gap);
-  right: calc(54px + var(--island-gap) * 2);
+  right: var(--island-gap);
   margin: 0;
   z-index: var(--z-pop);
   box-shadow: var(--shadow);

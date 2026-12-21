@@ -4,7 +4,7 @@ import path from "node:path";
 import { createServer } from "vite";
 import { parseDrawingBody, recordKey, UNSAVED_PREFIX } from "../src/chart/drawings/outbox";
 import { parseJournalRecord, stageKey, STAGING_PREFIX, COMPLETION_PREFIX, completionKey } from "../src/chart/drawings/journal";
-import { test, expect, cell, chartOf, openShellAlert, shellAlert, type Scenario, pollSaved } from "./harness";
+import { expectSaved, test, expect, cell, chartOf, openShellAlert, shellAlert, type Scenario, pollSaved } from "./harness";
 import type {} from "./journal-probe";
 import { settledMirror } from "./drawing-probe";
 
@@ -53,7 +53,7 @@ async function pendingRecords(page: Page) {
 test("frontend journal + saved documents: delayed older admission cannot replace the same document's newer DELETE", async ({ page, scenario }, info) => {
   await open(page);
   await createLine(page);
-  await expect(page.getByText(/^저장됨$/)).toBeVisible();
+  await expectSaved(page);
   const [original] = await storedDrawings(scenario);
   if (original === undefined) throw new Error("Expected the seeded drawing");
   const requests: string[] = [];
@@ -78,7 +78,7 @@ test("frontend journal + saved documents: delayed older admission cannot replace
     expect(locks.pending?.filter((lock) => lock.name === `vv.drawing.journal.${original.id}`).length).toBeGreaterThan(0);
     expect(requests).toEqual([]);
     await page.evaluate(() => window.dispatchEvent(new Event("release-journal-control")));
-    await expect(page.getByText(/^저장됨$/)).toBeVisible();
+    await expectSaved(page);
     await pollSaved(() => storedDrawings(scenario)).toEqual([]);
     await expect.poll(() => pendingRecords(page)).toEqual([]);
     expect(requests).toEqual(["DELETE"]);
@@ -132,7 +132,7 @@ for (const failure of ["locks-unsupported", "locks-rejected", "staging-write", "
 test("frontend journal + saved documents: reload transmits the staged PUT's fixed revision", async ({ page, scenario }, info) => {
   await open(page);
   await createLine(page);
-  await expect(page.getByText(/^저장됨$/)).toBeVisible();
+  await expectSaved(page);
   const [original] = await storedDrawings(scenario);
   if (original === undefined) throw new Error("Expected the seeded drawing");
   await page.evaluate(() => {
@@ -196,7 +196,7 @@ test("frontend journal + saved documents: completion quota failure retains recov
   await page.evaluate(() => { document.documentElement.dataset.denyCompletion = "false"; });
   if (!(await retry.isVisible())) await openShellAlert(page);
   await retry.click();
-  await expect(page.getByText(/^저장됨$/)).toBeVisible();
+  await expectSaved(page);
   await expect.poll(() => pendingRecords(page)).toEqual([]);
   const completion = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? "null"), completionKey(saved.id));
   expect(completion).toMatchObject({ id: saved.id, lastRevision: saved.revision });

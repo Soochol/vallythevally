@@ -357,6 +357,7 @@ impl Reads {
             .route("/api/market-overview/net-leaders", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move { reads::overview_net_leaders(r.as_ref(), &q).await }))
             .route("/api/market-overview/featured", get(|State(r): State<Arc<Reads>>| async move { reads::overview_featured(r.as_ref()).await }))
             .route("/api/market-overview/global-indices", get(|State(r): State<Arc<Reads>>| async move { reads::overview_global_indices(&r.shared) }))
+            .route("/api/market-overview/us-index-futures", get(|State(r): State<Arc<Reads>>| async move { reads::overview_us_index_futures(&r.shared) }))
             .with_state(self.clone());
         match &self.query {
             Some(query) => {

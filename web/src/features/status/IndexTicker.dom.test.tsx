@@ -7,6 +7,8 @@ import type { HubEvent, StreamRef } from "../../feed/protocol";
 import { publicWatchRoute } from "../../feed/quotes";
 import { browserSeatWantsDeps, SeatWants } from "../../feed/seats";
 import { GLOBAL_INDICES_QUERY_KEY } from "../../api/globalIndices";
+import type { UsIndexFuturesSnapshot } from "../../api/generated/UsIndexFuturesSnapshot";
+import { US_INDEX_FUTURES_QUERY_KEY } from "../../api/usIndexFutures";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { marketSocket } from "../../stores/realtime";
 import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
@@ -29,6 +31,20 @@ const FULL_GLOBAL: GlobalIndicesSnapshot = {
   ],
 };
 
+const FULL_FUTURES: UsIndexFuturesSnapshot = {
+  updatedAt: 1_795_000_000,
+  items: [
+    { id: "nasdaq100", price: 28122, change: 3.75, changeRate: 0.0133, asOf: 1_795_000_000 },
+    { id: "sp500", price: 7370.25, change: -1.75, changeRate: -0.0237, asOf: 1_795_000_000 },
+    { id: "dow", price: 49972, change: -31, changeRate: -0.062, asOf: 1_795_000_000 },
+    { id: "russell2000", price: 2705.2, change: -2.2, changeRate: -0.0813, asOf: 1_795_000_000 },
+  ],
+};
+
+const EMPTY_FUTURES: UsIndexFuturesSnapshot = { updatedAt: null, items: [] };
+
+const shownIds = (ticker: HTMLElement) => [...ticker.querySelectorAll("[data-ticker-item]")].map((n) => n.getAttribute("data-ticker-item"));
+
 function stubMatchMedia(reduced: boolean) {
   Object.defineProperty(window, "matchMedia", {
     configurable: true,
@@ -50,6 +66,7 @@ beforeEach(() => {
   stubMatchMedia(false);
   stubFetch(({ pathname }) => {
     if (pathname === "/api/market-overview/global-indices") return { body: FULL_GLOBAL };
+    if (pathname === "/api/market-overview/us-index-futures") return { body: EMPTY_FUTURES };
     if (pathname === "/api/quotes") return { body: [] };
     return { body: {} };
   });
@@ -199,5 +216,58 @@ test("국내 지수 3종을 구독해도 직결 seats.size는 변하지 않고 �
   expect(directSubs).toEqual([]);
 
   unmount();
+  client.clear();
+});
+
+test("선물이 있으면 국내 → 미국 → 미국 선물 순서로 돌고 선물 묶음에만 「미국 선물」과 「10분 지연」을 붙인다", () => {
+  vi.useFakeTimers();
+  const client = createTestQueryClient();
+  client.setQueryData(GLOBAL_INDICES_QUERY_KEY, FULL_GLOBAL);
+  client.setQueryData(US_INDEX_FUTURES_QUERY_KEY, FULL_FUTURES);
+  renderWithProviders(<IndexTicker />, { client });
+
+  const ticker = screen.getByTestId("status-index-ticker");
+  const visibleNotes = () => [...ticker.querySelectorAll(".status-ticker-track:not([aria-hidden]) .status-ticker-note")].map((n) => n.textContent);
+  expect(ticker.dataset.group).toBe("domestic");
+  expect(visibleNotes()).toEqual([]);
+
+  act(() => {
+    vi.advanceTimersByTime(TICKER_ROTATE_MS + TICKER_SLIDE_MS);
+  });
+  expect(ticker.dataset.group).toBe("us");
+  expect(visibleNotes()).toEqual([]);
+
+  act(() => {
+    vi.advanceTimersByTime(TICKER_ROTATE_MS + TICKER_SLIDE_MS);
+  });
+  expect(ticker.dataset.group).toBe("futures");
+  expect(shownIds(ticker)).toEqual(["nasdaq100_futures", "sp500_futures", "dow_futures", "russell2000_futures"]);
+  expect(visibleNotes()).toEqual(["미국 선물", "10분 지연"]);
+  expect(ticker.textContent).toContain("28,122.00");
+
+  act(() => {
+    vi.advanceTimersByTime(TICKER_ROTATE_MS + TICKER_SLIDE_MS);
+  });
+  expect(ticker.dataset.group).toBe("domestic");
+  client.clear();
+});
+
+test("미국 지수가 없고 선물만 있으면 국내와 미국 선물만 번갈아 보인다", () => {
+  vi.useFakeTimers();
+  const client = createTestQueryClient();
+  client.setQueryData(GLOBAL_INDICES_QUERY_KEY, { updatedAt: null, items: [] } satisfies GlobalIndicesSnapshot);
+  client.setQueryData(US_INDEX_FUTURES_QUERY_KEY, FULL_FUTURES);
+  renderWithProviders(<IndexTicker />, { client });
+
+  const ticker = screen.getByTestId("status-index-ticker");
+  expect(ticker.dataset.group).toBe("domestic");
+  act(() => {
+    vi.advanceTimersByTime(TICKER_ROTATE_MS);
+  });
+  expect(ticker.dataset.group).toBe("futures");
+  act(() => {
+    vi.advanceTimersByTime(TICKER_ROTATE_MS);
+  });
+  expect(ticker.dataset.group).toBe("domestic");
   client.clear();
 });

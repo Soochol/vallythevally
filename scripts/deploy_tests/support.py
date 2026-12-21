@@ -13,6 +13,7 @@ AUTO_INSTALL_UNITS = (
     "vally-collector-alert.service",
     "vally-history.service",
     "vally-logo.service",
+    "vally-us-futures.service",
 )
 PREREQ_UNITS = (
     "vally-financials.service",
@@ -25,6 +26,7 @@ ENABLEABLE_AUTO_INSTALL_UNITS = (
     "vally-collector.service",
     "vally-history.service",
     "vally-logo.service",
+    "vally-us-futures.service",
 )
 
 

@@ -335,7 +335,7 @@ test("거래 줄을 누르면 타점과 plot 선이 그려지고 마지막 선�
   await expect(chart.locator("canvas").first()).toBeVisible();
   await expect(chart).not.toHaveAttribute("data-marks", "0");
   await expect(page.getByRole("region", { name: "타점 차트" }).locator(".bt-trace-legend")).toHaveText("60일선");
-  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "차트", exact: true }).click();
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: SK하이닉스/);
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
 });

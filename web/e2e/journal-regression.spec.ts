@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { parseDrawingBody, recordKey } from "../src/chart/drawings/outbox";
 import { parseJournalRecord } from "../src/chart/drawings/journal";
-import { test, expect, cell, chartOf, type Scenario, pollSaved } from "./harness";
+import { expectSaved, test, expect, cell, chartOf, type Scenario, pollSaved } from "./harness";
 import { settledMirror } from "./drawing-probe";
 
 const mirror = (page: Page) => chartOf(cell(page)).locator(".drawing-mirror");
@@ -102,7 +102,7 @@ for (const offset of [0, -60_000]) {
       expect.soft(beforeAck?.want.kind, "the later unsent DELETE must replace the pending PUT journal").toBe("delete");
 
       release();
-      await expect(page.getByText(/^저장됨$/)).toBeVisible();
+      await expectSaved(page);
       const afterAck = await journal(other, created.id);
       expect.soft(afterAck?.want.kind, "the old PUT acknowledgement must preserve the newer DELETE journal").toBe("delete");
       await info.attach("journal-order.json", {

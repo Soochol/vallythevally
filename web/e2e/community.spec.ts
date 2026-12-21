@@ -94,16 +94,23 @@ test("두 층 데스크톱 메뉴와 공용 옆 막대 4묶음, 운영자/비운
     await expect(rail.locator('[data-group="page-panel"]')).toHaveCount(0);
 
     const siteToolbar = page.getByRole("toolbar", { name: "사이트 메뉴" });
-    await expect(siteToolbar.getByRole("link", { name: "tikk", exact: true })).toHaveAttribute("href", "/home");
+    const brandLink = siteToolbar.getByRole("link", { name: "tikk", exact: true });
+    await expect(brandLink).toHaveAttribute("href", "/home");
+    await expect(brandLink).toHaveAttribute("title", "홈으로 이동");
     const siteNav = page.getByRole("navigation", { name: "사이트 메뉴" });
-    for (const label of ["차트", "시장 종합", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
-      await expect(siteNav.getByRole("link", { name: label, exact: true })).toBeVisible();
-    }
-    await expect(siteNav.getByRole("button", { name: "커뮤니티", exact: true })).toHaveAttribute("aria-haspopup", "menu");
 
     if (routePath === "/home") {
+      await expect(siteNav).toBeVisible();
+      for (const label of ["차트", "시장 종합", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
+        await expect(siteNav.getByRole("link", { name: label, exact: true })).toBeVisible();
+      }
+      await expect(siteNav.getByRole("button", { name: "커뮤니티", exact: true })).toHaveAttribute("aria-haspopup", "menu");
       await expect(page.getByTestId("logged-in-home")).toBeVisible();
       await saveEvidence(page, "desktop-page-home.png");
+    } else {
+      await expect(siteNav).toHaveCount(0);
+      await expect(page.locator(".site-nav")).toHaveCount(0);
+      await expect(siteToolbar.locator(".page-topbar-title")).toHaveText(mainName);
     }
     if (routePath === "/board") {
       await expect(page.getByRole("link", { name: "삼성전자 실적과 수급 점검", exact: true })).toBeVisible();
@@ -130,7 +137,7 @@ test("두 층 데스크톱 메뉴와 공용 옆 막대 4묶음, 운영자/비운
     const nonOpPage = await nonOpContext.newPage();
     await nonOpPage.goto("/");
     await expect(nonOpPage.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "운영" })).toHaveCount(0);
-    await nonOpPage.goto("/board");
+    await nonOpPage.goto("/home");
     await expect(nonOpPage.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "운영" })).toHaveCount(0);
   } finally {
     await nonOpContext.close();
@@ -550,9 +557,26 @@ test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 �
   await expect(bannerA).toBeVisible();
   await expect(bannerA).toContainText("긴급 시장 공지");
 
-  const topbarBox = (await page.getByRole("toolbar", { name: "차트 도구 막대" }).boundingBox())!;
-  const bannerBox = (await bannerA.boundingBox())!;
-  expect(bannerBox.y).toBeGreaterThanOrEqual(topbarBox.y + topbarBox.height);
+  const railA = page.getByRole("navigation", { name: "옆 막대" });
+  const chartTopbarBox = (await page.getByRole("toolbar", { name: "차트 도구 막대" }).boundingBox())!;
+  const chartRailBox = (await railA.boundingBox())!;
+  const chartBannerBox = (await bannerA.boundingBox())!;
+  expect(chartBannerBox.y).toBeGreaterThanOrEqual(chartTopbarBox.y + chartTopbarBox.height);
+  expect(chartBannerBox.x + chartBannerBox.width).toBeLessThanOrEqual(chartRailBox.x);
+  expect(Math.abs(chartBannerBox.y - chartRailBox.y)).toBeLessThanOrEqual(1);
+
+  await railA.getByRole("link", { name: "시장 종합", exact: true }).click();
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await expect(bannerA).toBeVisible();
+  const marketTopbarBox = (await page.getByRole("toolbar", { name: "사이트 메뉴" }).boundingBox())!;
+  const marketRailBox = (await railA.boundingBox())!;
+  const marketBannerBox = (await bannerA.boundingBox())!;
+  expect(marketBannerBox.y).toBeGreaterThanOrEqual(marketTopbarBox.y + marketTopbarBox.height);
+  expect(marketBannerBox.x + marketBannerBox.width).toBeLessThanOrEqual(marketRailBox.x);
+  expect(Math.abs(marketBannerBox.y - marketRailBox.y)).toBeLessThanOrEqual(1);
+
+  await railA.getByRole("link", { name: "차트", exact: true }).click();
+  await expect(page.getByRole("main", { name: "작업 영역", exact: true })).toBeVisible();
 
   await bannerA.getByRole("button", { name: "중요 공지 닫기", exact: true }).click();
   await expect(bannerA).toHaveCount(0);

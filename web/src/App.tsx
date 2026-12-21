@@ -189,32 +189,36 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   return (
     <>
       <WorkspaceSeatKeeper />
-      {onWorkspace ? <Topbar /> : <PageTopbar page={page} />}
-      {importantBanner !== null && (
-        <div className="mx-[var(--island-gap)] mt-[var(--island-gap)] flex-none phone:hidden">
-          <Suspense fallback={null}>
-            <LazyImportantNoticeBanner />
-          </Suspense>
-        </div>
-      )}
-      <div ref={shellBodyRef} className="comm-shell-body relative flex min-h-0 min-w-0 flex-1">
-        <div className="relative flex min-h-0 min-w-0 flex-1">
-          <div inert={!onWorkspace} className={"absolute inset-0 flex" + (onWorkspace ? "" : " invisible")}>
-            <WindowVisibleProvider value={onWorkspace}>
-              <DrawingToolbar />
-              <Workspace />
-            </WindowVisibleProvider>
+      {page === "workspace" ? <Topbar /> : <PageTopbar page={page} />}
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {importantBanner !== null && (
+            <div className="mx-[var(--island-gap)] mt-[var(--island-gap)] flex-none phone:hidden">
+              <Suspense fallback={null}>
+                <LazyImportantNoticeBanner />
+              </Suspense>
+            </div>
+          )}
+          <div ref={shellBodyRef} className="comm-shell-body relative flex min-h-0 min-w-0 flex-1">
+            <div className="relative flex min-h-0 min-w-0 flex-1">
+              <div inert={!onWorkspace} className={"absolute inset-0 flex" + (onWorkspace ? "" : " invisible")}>
+                <WindowVisibleProvider value={onWorkspace}>
+                  <DrawingToolbar />
+                  <Workspace />
+                </WindowVisibleProvider>
+              </div>
+              {shownPage && <PageStage page={shownPage} />}
+            </div>
+            {commPanelVisible && (
+              <Suspense fallback={null}>
+                <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} containerRef={shellBodyRef} />
+              </Suspense>
+            )}
           </div>
-          {shownPage && <PageStage page={shownPage} />}
         </div>
-        {commPanelVisible && (
-          <Suspense fallback={null}>
-            <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} containerRef={shellBodyRef} />
-          </Suspense>
-        )}
         <PageRail page={page} />
       </div>
-      <StatusBar />
+      <StatusBar rail={onWorkspace} />
     </>
   );
 }

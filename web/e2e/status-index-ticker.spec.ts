@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { GlobalIndicesSnapshot } from "../src/api/generated/GlobalIndicesSnapshot";
 import type { Quote } from "../src/api/generated/Quote";
+import type { UsIndexFuturesSnapshot } from "../src/api/generated/UsIndexFuturesSnapshot";
 import { cell, expect, test, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
@@ -26,6 +27,23 @@ const GLOBAL_SNAPSHOT: GlobalIndicesSnapshot = {
   ],
 };
 
+const FUTURES_SNAPSHOT: UsIndexFuturesSnapshot = {
+  updatedAt: AS_OF - 600,
+  items: [
+    { id: "nasdaq100", price: 28122, change: 3.75, changeRate: 0.0133, asOf: AS_OF - 600 },
+    { id: "sp500", price: 7370.25, change: -1.75, changeRate: -0.0237, asOf: AS_OF - 600 },
+    { id: "dow", price: 49972, change: -31, changeRate: -0.062, asOf: AS_OF - 600 },
+    { id: "russell2000", price: 2705.2, change: -2.2, changeRate: -0.0813, asOf: AS_OF - 600 },
+  ],
+};
+
+const FUTURES_PRIORITY_SETS: readonly (readonly string[])[] = [
+  ["nasdaq100_futures", "sp500_futures", "dow_futures", "russell2000_futures"],
+  ["nasdaq100_futures", "sp500_futures", "dow_futures"],
+  ["nasdaq100_futures", "sp500_futures"],
+  ["nasdaq100_futures"],
+];
+
 const DOMESTIC_PRIORITY_SETS: readonly (readonly string[])[] = [
   ["kospi", "kosdaq", "kospi200", "usd_krw"],
   ["kospi", "kosdaq", "kospi200"],
@@ -43,6 +61,7 @@ const US_PRIORITY_SETS: readonly (readonly string[])[] = [
 
 function seedTickerData(scenario: Scenario) {
   scenario.reply("/api/market-overview/global-indices", { body: GLOBAL_SNAPSHOT });
+  scenario.reply("/api/market-overview/us-index-futures", { body: FUTURES_SNAPSHOT });
   scenario.on(
     (url) => url.pathname === "/api/quotes",
     (request) => {
@@ -75,7 +94,7 @@ async function assertSingleLineStatusBar(page: Page) {
   expect(metrics.pageOverflowX).toBeLessThanOrEqual(0);
 }
 
-test("하단 지수 티커는 국내·미국을 8초마다 번갈아 보이고 호버 시 멈추며 1440 캡처를 남긴다", async ({ page, scenario }) => {
+test("하단 지수 티커는 국내·미국·미국 선물을 8초마다 돌려 보이고 호버 시 멈추며 1440 캡처를 남긴다", async ({ page, scenario }) => {
   seedTickerData(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.clock.install({ time: scenario.now });
@@ -103,6 +122,16 @@ test("하단 지수 티커는 국내·미국을 8초마다 번갈아 보이고 �
   await expect(ticker).toHaveAttribute("data-group", "us");
 
   await page.mouse.move(0, 0);
+  await page.clock.fastForward(8000);
+  await expect(ticker).toHaveAttribute("data-group", "futures");
+  await expect(ticker.locator(".status-ticker-exit")).toHaveCount(0);
+  await expect(ticker).toContainText("미국 선물");
+  await expect(ticker).toContainText("나스닥100");
+  await expect(ticker).toContainText("28,122.00");
+  await expect(ticker).toContainText("10분 지연");
+  await assertSingleLineStatusBar(page);
+  await statusBarOf(page).screenshot({ path: "../target/ux-screens/status-ticker-futures-1440.png" });
+
   await page.clock.fastForward(8000);
   await expect(ticker).toHaveAttribute("data-group", "domestic");
   await expect(ticker.locator(".status-ticker-exit")).toHaveCount(0);
@@ -151,5 +180,35 @@ for (const width of [1440, 1280, 1024]) {
     expect(US_PRIORITY_SETS).toContainEqual(usIds);
     expect(usIds).toContain("nasdaq");
     await statusBarOf(page).screenshot({ path: `../target/ux-screens/status-ticker-${width}.png` });
+
+    await page.clock.fastForward(8000);
+    await expect(ticker).toHaveAttribute("data-group", "futures");
+    await expect(ticker.locator(".status-ticker-exit")).toHaveCount(0);
+    await assertSingleLineStatusBar(page);
+    await expect(ticker).toContainText("10분 지연");
+    const futuresIds = await visibleItemIds(page);
+    expect(FUTURES_PRIORITY_SETS).toContainEqual(futuresIds);
+    await statusBarOf(page).screenshot({ path: `../target/ux-screens/status-ticker-futures-${width}.png` });
   });
 }
+
+test("지수 티커는 옆 막대와 열린 소통 판 아래로 들어가지 않고 그 왼쪽에서 끝난다", async ({ page, scenario }) => {
+  seedTickerData(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install({ time: scenario.now });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(tickerOf(page)).toContainText("2,650.12");
+
+  const rightOf = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.x + (await locator.boundingBox())!.width;
+  const leftOf = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.x;
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  expect(await rightOf(tickerOf(page))).toBeLessThanOrEqual(await leftOf(rail));
+
+  await rail.getByRole("button", { name: "채팅" }).click();
+  const panel = page.getByRole("complementary", { name: "소통 판" });
+  await expect(panel).toBeVisible();
+  await expect.poll(async () => (await rightOf(tickerOf(page))) - (await leftOf(panel))).toBeLessThanOrEqual(0);
+  await assertSingleLineStatusBar(page);
+  await statusBarOf(page).screenshot({ path: "../target/ux-screens/status-ticker-comm-open-1440.png" });
+});

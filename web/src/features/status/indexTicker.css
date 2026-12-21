@@ -100,6 +100,28 @@
   color: var(--text-2);
 }
 
+.status-ticker-measure-notes {
+  display: inline-flex;
+  flex: none;
+}
+
+.status-ticker-note {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.status-ticker-note-lead {
+  padding-inline-end: var(--s2);
+}
+
+.status-ticker-note-trail {
+  padding-inline-start: var(--s2);
+}
+
 .status-ticker-sep {
   display: inline-flex;
   flex: none;

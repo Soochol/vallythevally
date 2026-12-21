@@ -56,6 +56,10 @@ export function pageOfPath(pathname: string): PageId | null {
 
 export const pathOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.id === id)!.path;
 
+export const labelOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.id === id)!.label;
+
+export type NonWorkspacePageId = Exclude<PageId, "workspace">;
+
 export type ContentPageId = "market" | "heatmap" | "etf" | "board" | "journal" | "backtest" | "ops";
 
 export const isContentPage = (id: PageId): id is ContentPageId =>

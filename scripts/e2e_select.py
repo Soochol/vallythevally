@@ -43,7 +43,7 @@ FEATURE_SPEC_PREFIXES = {
     "grid": ("win-canvas", "chart-", "compare", "day-separators", "before-connect", "workspace-tick-replay", "candles-"),
     "heatmap-page": ("heatmap-", "quote-heatmap"),
     "history-edge": ("win-bar-jump", "ten-minute"),
-    "home": ("community", "landing", "page-rail"),
+    "home": ("home", "community", "landing", "page-rail"),
     "hotkey-sheet": ("hotkey-bindings",),
     "index-intraday": ("index-intraday",),
     "indicator-command": ("indicator-add", "indicators"),

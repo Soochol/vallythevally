@@ -1,82 +1,87 @@
-import type { ReactNode } from "react";
-import { Link } from "react-router";
-import { useIsOperator } from "../../session/session";
-import {
-  BacktestIcon,
-  DocumentIcon,
-  EtfIcon,
-  HeatmapIcon,
-  JournalIcon,
-  MarketIcon,
-  SlidersIcon,
-  WorkspaceIcon,
-} from "../../ui/icons";
-import { PopularCommunityCard } from "../community/PopularCommunityCard";
+import { useMemo, useState } from "react";
+import { useMarketFlow, useMarketIndex } from "../../session/marketOverview";
+import { useFeedLink } from "../../stores/kiwoomLink";
+import { useRealtimeStore } from "../../stores/realtime";
+import { useIntradaySeries } from "../index-intraday/intradayData";
 import { PageFrame } from "../pages/PageFrame";
+import { useOverviewOn } from "../status/marketFeed";
+import { useServerTime } from "../status/useServerTime";
+import { Badge, type BadgeTone } from "../ui/Badge";
+import { HomeCommunityCard } from "./HomeCommunityCard";
+import { HomeMarketSummary } from "./HomeMarketSummary";
+import { HomeRankingCard } from "./HomeRankingCard";
+import { HomeSectorMapCard } from "./HomeSectorMapCard";
+import { HOME_INDEX_SERIES, type HomeMarketTab, resolveHomeMarketMeta } from "./homeModel";
 import "./homePage.css";
 
-interface HomeShortcut {
-  readonly path: string;
-  readonly label: string;
-  readonly description: string;
-  readonly icon: ReactNode;
+const EMPTY_SERIES: readonly [] = Object.freeze([]);
+
+function badgeToneFor(kind: "live" | "delayed" | "offline"): BadgeTone {
+  if (kind === "live") return "success";
+  if (kind === "offline") return "warning";
+  return "neutral";
 }
 
-const HOME_SHORTCUTS: readonly HomeShortcut[] = [
-  { path: "/market", label: "시장 종합", description: "지수·수급·등락 폭 한눈에 보기", icon: <MarketIcon size={18} /> },
-  { path: "/heatmap", label: "히트맵", description: "업종별 시가총액·등락 지도", icon: <HeatmapIcon size={18} /> },
-  { path: "/etf", label: "ETF", description: "국내 ETF 자금 흐름과 구성", icon: <EtfIcon size={18} /> },
-  { path: "/board", label: "게시판", description: "종목 분석 글과 운영 추천", icon: <DocumentIcon size={18} /> },
-  { path: "/journal", label: "매매 복기", description: "체결 내역과 매매 일지 정리", icon: <JournalIcon size={18} /> },
-  { path: "/backtest", label: "백테스트", description: "조건 전략 과거 구간 검증", icon: <BacktestIcon size={18} /> },
-];
-
 export function HomePage() {
-  const isOp = useIsOperator();
+  const [selectedMarket, setSelectedMarket] = useState<HomeMarketTab>("kospi");
+  const connection = useRealtimeStore((state) => state.connection);
+  const link = useFeedLink();
+  const connected = link === null || link.state === "connected";
+  const indexOn = useOverviewOn("index");
+  const flowOn = useOverviewOn("flow");
+  const nowSeconds = useServerTime("minute");
+
+  const kospiQuery = useMarketIndex("kospi", { enabled: connected && indexOn });
+  const kosdaqQuery = useMarketIndex("kosdaq", { enabled: connected && indexOn });
+  const flowQuery = useMarketFlow(selectedMarket, "5", { enabled: connected && flowOn });
+  const intraday = useIntradaySeries(connected && indexOn ? HOME_INDEX_SERIES : EMPTY_SERIES);
+
+  const meta = useMemo(
+    () =>
+      resolveHomeMarketMeta({
+        nowMs: nowSeconds * 1000,
+        selectedCard: selectedMarket === "kospi" ? kospiQuery.data : kosdaqQuery.data,
+        fallbackCard: kospiQuery.data,
+        connection,
+        link,
+      }),
+    [nowSeconds, selectedMarket, kospiQuery.data, kosdaqQuery.data, connection, link],
+  );
 
   return (
     <PageFrame title="홈">
       <div className="home-page" data-testid="logged-in-home">
-        <section className="home-launch-card" aria-label="차트 작업 영역">
-          <div className="home-launch-text">
-            <h2 className="home-launch-title">차트 작업 영역</h2>
-            <p className="home-launch-desc">
-              멀티 차트, 호가창, 실시간 체결, 관심종목과 소통 판을 한 화면에서 바로 엽니다.
-            </p>
+        <div className="home-brief-bar">
+          <div className="home-brief-title-wrap">
+            <span className="home-brief-date">{meta.dateLabel}</span>
+            <span className="home-brief-sub">오늘 시장 요약</span>
           </div>
-          <Link to="/" className="btn-primary btn-lg home-launch-btn">
-            <WorkspaceIcon size={18} />
-            <span>작업 영역 열기</span>
-          </Link>
-        </section>
-
-        <section className="home-shortcuts-section" aria-label="페이지 바로가기">
-          <h2 className="home-section-title">바로가기</h2>
-          <div className="home-shortcuts-grid">
-            {HOME_SHORTCUTS.map((item) => (
-              <Link key={item.path} to={item.path} className="home-shortcut-card">
-                <span className="home-shortcut-icon">{item.icon}</span>
-                <div className="home-shortcut-text">
-                  <strong className="home-shortcut-label">{item.label}</strong>
-                  <span className="home-shortcut-desc">{item.description}</span>
-                </div>
-              </Link>
-            ))}
-            {isOp && (
-              <Link to="/ops" className="home-shortcut-card">
-                <span className="home-shortcut-icon">
-                  <SlidersIcon size={18} />
-                </span>
-                <div className="home-shortcut-text">
-                  <strong className="home-shortcut-label">운영</strong>
-                  <span className="home-shortcut-desc">서비스 상태, 공지 발송, 신고 검토</span>
-                </div>
-              </Link>
-            )}
+          <div className="home-brief-status">
+            <Badge tone={badgeToneFor(meta.sessionBadge.kind)} dot>
+              {meta.sessionBadge.label}
+            </Badge>
           </div>
-        </section>
+        </div>
 
-        <PopularCommunityCard />
+        <HomeMarketSummary
+          selectedMarket={selectedMarket}
+          onSelectMarket={setSelectedMarket}
+          kospiQuery={kospiQuery}
+          kosdaqQuery={kosdaqQuery}
+          flowQuery={flowQuery}
+          intraday={intraday}
+          connected={connected}
+          indexOn={indexOn}
+          flowOn={flowOn}
+          receivedAt={meta.receivedAt}
+        />
+
+        <div className="home-mid-grid">
+          <HomeRankingCard />
+          <HomeSectorMapCard />
+        </div>
+
+        <HomeCommunityCard />
       </div>
     </PageFrame>
   );

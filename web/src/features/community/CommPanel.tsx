@@ -108,10 +108,11 @@ function usePanelEscape(open: boolean, layer: "workspace" | "page", close: () =>
 }
 
 function useAvailableSheetWidth(containerRef?: RefObject<HTMLElement | null>): number {
-  const [containerWidth, setContainerWidth] = useState<number>(() => {
+  const [availableWidth, setAvailableWidth] = useState<number>(() => {
     const measured = containerRef?.current?.clientWidth;
-    if (measured && measured > 0) return measured;
-    return typeof window === "undefined" ? 1440 : window.innerWidth;
+    if (measured && measured > 0) return measured - 8;
+    const viewport = typeof window === "undefined" ? 1440 : window.innerWidth;
+    return viewport - RAIL_RESERVE_PX;
   });
 
   useEffect(() => {
@@ -119,7 +120,7 @@ function useAvailableSheetWidth(containerRef?: RefObject<HTMLElement | null>): n
     if (target !== null) {
       const update = () => {
         const w = target.clientWidth;
-        if (w > 0) setContainerWidth(w);
+        if (w > 0) setAvailableWidth(w - 8);
       };
       update();
       if (typeof ResizeObserver !== "undefined") {
@@ -128,12 +129,12 @@ function useAvailableSheetWidth(containerRef?: RefObject<HTMLElement | null>): n
         return () => observer.disconnect();
       }
     }
-    const onResize = () => setContainerWidth(window.innerWidth);
+    const onResize = () => setAvailableWidth(window.innerWidth - RAIL_RESERVE_PX);
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [containerRef]);
 
-  return Math.max(320, containerWidth - RAIL_RESERVE_PX);
+  return Math.max(320, availableWidth);
 }
 
 function ChatPanel({ close }: { readonly close: () => void }) {

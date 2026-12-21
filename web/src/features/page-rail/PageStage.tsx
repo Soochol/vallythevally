@@ -2,7 +2,7 @@ import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
-import { ALL_PAGES, isPageShown, type ContentPageId } from "./pages";
+import { isPageShown, labelOfPage, type ContentPageId } from "./pages";
 import "./pageRail.css";
 
 function lazyPage<K extends string>(load: () => Promise<Record<K, ComponentType>>, key: K): ComponentType {
@@ -28,7 +28,7 @@ export function PageStage({ page, fallback = null }: { page: StagePageId; fallba
   if (!isPageShown(page, publicMode, { operator })) return <Navigate to="/" replace />;
   const Body = BODIES[page];
   return (
-    <main aria-label={ALL_PAGES.find((entry) => entry.id === page)!.label} className="page-stage">
+    <main aria-label={labelOfPage(page)} className="page-stage">
       <Suspense fallback={fallback}>
         <Body />
       </Suspense>

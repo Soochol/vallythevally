@@ -27,6 +27,7 @@ pub mod shared;
 pub mod supervise;
 pub mod turnover;
 pub mod universe;
+pub mod us_futures;
 mod upstream;
 pub mod verify;
 pub mod warm;

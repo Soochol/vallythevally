@@ -1,0 +1,22 @@
+[Unit]
+Description=Vally 미국 지수선물 10분 지연 시세 수집 (collector us-futures run)
+PartOf=vally-collector.service
+After=vally-collector.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+
+[Service]
+Type=simple
+Environment=RUST_LOG=info
+CPUWeight=20
+IOWeight=20
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/collector us-futures run --data %h/vally-data/hoga
+Restart=on-failure
+RestartSec=30
+RestartPreventExitStatus=2
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

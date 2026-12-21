@@ -4,7 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Drawing } from "../src/api/generated/Drawing";
 import type { DrawingInput } from "../src/api/generated/DrawingInput";
-import { cell, chartOf, expect, openChart, pollSaved, reloadChart, test, type Scenario } from "./harness";
+import { expectSaved, cell, chartOf, expect, openChart, pollSaved, reloadChart, test, type Scenario } from "./harness";
 import { selectOption } from "./select-option";
 import { expandDock, mirror, settledMirror } from "./drawing-probe";
 
@@ -76,7 +76,7 @@ test("드로잉 그룹의 별표 고정은 새로고침 뒤 도구와 메뉴에 
   await page.keyboard.press("Escape");
   await expandDock(page);
   await expect(page.getByRole("button", { name: "수직선 고정 도구", exact: true })).toBeVisible();
-  await expect(page.getByRole("contentinfo")).toContainText("저장됨");
+  await expectSaved(page);
   await pollSaved(async () => scenario.documents.uiPrefs().drawing.pinnedTools).toContain("vline");
   await reloadChart(page);
   await expandDock(page);

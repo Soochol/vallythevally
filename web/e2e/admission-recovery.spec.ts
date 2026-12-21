@@ -2,7 +2,7 @@ import { selectOption } from "./select-option";
 import type { Page } from "@playwright/test";
 import { parseJournalRecord, STAGING_PREFIX } from "../src/chart/drawings/journal";
 import { parseDrawingBody } from "../src/chart/drawings/outbox";
-import { test, expect, cell, chartOf, type Scenario, pollSaved, openChart, reloadChart } from "./harness";
+import { expectSaved, test, expect, cell, chartOf, type Scenario, pollSaved, openChart, reloadChart } from "./harness";
 import { settledMirror } from "./drawing-probe";
 
 const mirror = (page: Page) => chartOf(cell(page)).locator(".drawing-mirror");
@@ -67,7 +67,7 @@ for (const edits of ["put", "delete", "put-put", "put-delete"] as const) {
     await pollSaved(async () => (await drawings(scenario)).length).toBe(1);
     const [original] = await drawings(scenario);
     if (original === undefined) throw new Error("Expected the seeded drawing");
-    await expect(page.getByText(/^저장됨$/)).toBeVisible();
+    await expectSaved(page);
 
     const editing = await context.newPage();
     await open(editing);
