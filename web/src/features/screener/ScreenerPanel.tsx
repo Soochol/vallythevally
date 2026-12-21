@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
@@ -54,6 +54,9 @@ import {
 } from "./pastEligibility";
 import { PastPeriodBar } from "./PastPeriodBar";
 import { type PastKeyboardFocusRequest, PastResults } from "./PastResultTable";
+const LazyPhoneScreenerView = lazy(() =>
+  import("./PhoneScreenerView").then((module) => ({ default: module.PhoneScreenerView })),
+);
 import { dropPendingOpen, type MinuteOpenSync, openResult, pendingResultCode } from "./resultActions";
 import { type ResultTableDiff, useResultDiff } from "./resultDiff";
 import { nextResult, resultKeyAction } from "./results";
@@ -384,7 +387,7 @@ export function ScreenerPanel({
           <ScreenerColumnPicker conditions={screen.conditions} hidden={columns.hidden} minute={minuteResult} pairRows={pairRows} />
         </>
       );
-  const draftOpen = editing || dialogOpen;
+  const draftOpen = editing || dialogOpen || surface !== undefined;
   const autoRunKey = !isPast && chosen && chosen.runnable.ok && !chosen.saving && !runBlocked && !(draftOpen && isDirty) ? screenKey(chosen.screen) : null;
   const autoRun = useRef(startLive);
   autoRun.current = startLive;
@@ -453,6 +456,48 @@ export function ScreenerPanel({
       onSearch={runPast}
     />
   ) : null;
+  if (surface !== undefined) {
+    return (
+      <Suspense fallback={null}>
+        <LazyPhoneScreenerView
+        panelRef={panel}
+        screenEditing={screenEditing}
+        screens={screens}
+        entries={view.entries}
+        chosen={chosen}
+        screen={screen}
+        run={run}
+        result={result}
+        searching={searching}
+        livePhase={live.phase}
+        rows={rows}
+        filteredRows={filteredRows}
+        diff={tableDiff}
+        onPurgeExited={resultDiff.purgeExited}
+        onlyBothBuy={onlyBothBuy}
+        bothBuyKnown={bothBuyKnown}
+        onToggleBothBuy={toggleBothBuy}
+        status={status}
+        statusError={statusQuery.isError ? statusQuery.error.message : null}
+        onRetryStatus={() => void statusQuery.refetch()}
+        showUpdateBand={band}
+        offline={offline}
+        block={block}
+        runBlocked={runBlocked}
+        draftMinuteMode={draftMinuteMode}
+        onMinuteModeChange={toggleMinuteMode}
+        onRun={runNow}
+        selected={active}
+        onSelect={select}
+        renderTable={surface.renderTable}
+        fittedExtra={columns.shown}
+        allExtraColumns={[...columns.shown, ...columns.hidden]}
+        onPointerDownCapture={() => { lastTouchedWindow = id; }}
+        onFocusCapture={() => { lastTouchedWindow = id; if (id !== null) touchWindow(id); }}
+      />
+      </Suspense>
+    );
+  }
   return (
     <aside ref={panel} aria-label="스크리너" data-chart-control data-mode={effectiveMode} className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; if (id !== null) touchWindow(id); }}>
       {id !== null && surface === undefined && (
@@ -512,7 +557,6 @@ export function ScreenerPanel({
               <Results
                 windowId={id}
                 fittedExtra={columns.shown}
-                renderTable={surface?.renderTable}
                 screen={screen}
                 draftMinuteMode={draftMinuteMode}
                 onMinuteModeChange={toggleMinuteMode}

@@ -94,14 +94,13 @@ test("열 설정은 순위 조건이 있을 때만 그 순위 열을 조건 열�
   expect(within(plain).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["거래대금", "프로그램", "고래", "VI", "매칭일"]);
 });
 
-test("휴대폰 결과 표도 순위 열을 '2위' 꼴로 보이고 머리를 눌러 순위 오름차순으로 정렬을 요청한다", () => {
-  const onSort = vi.fn();
-  renderWithProviders(<PhoneResultTable screen={SCREEN} asOf="2026-11-12" rows={ROWS} selected={null} sort={nextSort(DEFAULT_SORT, "rankTradedValue")} onSort={onSort} onSelect={vi.fn()} />);
-  const first = document.querySelector('tr[data-row="005930"]')!;
+test("휴대폰 결과 목록도 PhoneStockRow 부제에 순위를 '2위' 꼴로 보이고 누르면 종목을 선택한다", () => {
+  const onSelect = vi.fn();
+  renderWithProviders(<PhoneResultTable screen={SCREEN} asOf="2026-11-12" rows={ROWS} selected={null} sort={nextSort(DEFAULT_SORT, "rankTradedValue")} onSort={vi.fn()} onSelect={onSelect} />);
+  const first = document.querySelector<HTMLButtonElement>('button[data-row="005930"]')!;
+  expect(first.classList.contains("phone-stock-row")).toBe(true);
   expect(first.textContent).toContain("2위");
   expect(first.textContent).toContain("8위");
-  fireEvent.click(screen.getByRole("button", { name: /거래대금 순위/ }));
-  expect(onSort).toHaveBeenCalledWith({ key: "rankTradedValue", descending: true });
-  fireEvent.click(screen.getByRole("button", { name: /상승률 순위/ }));
-  expect(onSort).toHaveBeenLastCalledWith({ key: "rankGain", descending: false });
+  fireEvent.click(first);
+  expect(onSelect).toHaveBeenCalledWith("005930");
 });

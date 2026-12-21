@@ -1,0 +1,443 @@
+.phone-scr-root {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+.phone-scr-main {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.phone-scr-scroll {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 var(--s3) var(--s4);
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+}
+
+.phone-scr-cond-bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--s0);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: var(--s1) var(--s3) var(--s2);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+}
+
+.phone-scr-cond-bar:active {
+  background: var(--raised);
+}
+
+.phone-scr-cond-line {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--fs-b);
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.phone-scr-cond-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  line-height: 1.25;
+}
+
+.phone-scr-cond-count {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.phone-scr-cond-diff {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-weight: 500;
+}
+
+.phone-scr-diff-in {
+  color: var(--text);
+}
+
+.phone-scr-diff-out {
+  color: var(--text-3);
+}
+
+.phone-scr-cond-time {
+  color: var(--text-3);
+}
+
+.phone-scr-block-note {
+  flex: none;
+  margin: 0;
+  padding: 0 var(--s3) var(--s2);
+  color: var(--warning);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+}
+
+.phone-scr-offline {
+  flex: none;
+  margin: 0;
+  padding: var(--s1) var(--s3);
+  border-bottom: 1px solid var(--line-subtle);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+
+.phone-scr-result-wrap {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.phone-scr-result-wrap[data-density="compact"] {
+  --phone-row-h: var(--phone-row-compact);
+}
+
+.phone-scr-result-wrap[data-density="normal"] {
+  --phone-row-h: var(--phone-row-normal);
+}
+
+.phone-scr-result-wrap[data-density="spacious"] {
+  --phone-row-h: var(--phone-row-spacious);
+}
+
+.phone-scr-vlist {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0 var(--s3);
+}
+
+.phone-scr-row[data-active="true"] {
+  background: var(--accent-soft);
+}
+
+.phone-scr-group-label {
+  margin: var(--s4) 0 var(--s1);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.phone-scr-group-label:first-child {
+  margin-top: var(--s2);
+}
+
+.phone-scr-li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--s2) 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-m);
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+
+.phone-scr-li:active {
+  background: var(--raised);
+}
+
+.phone-scr-li:disabled {
+  color: var(--text-off);
+  cursor: default;
+}
+
+.phone-scr-li-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-scr-li[data-invalid="true"] .phone-scr-li-label {
+  color: var(--danger);
+}
+
+.phone-scr-li-add {
+  justify-content: flex-start;
+  color: var(--text-2);
+}
+
+.phone-scr-li-val {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s1);
+  max-width: 60%;
+  color: var(--text-2);
+  font-size: var(--fs-b);
+  text-align: right;
+}
+
+.phone-scr-li-val-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-scr-li-val-strong {
+  color: var(--text);
+}
+
+.phone-scr-saved-item {
+  min-height: 52px;
+  padding: var(--s2);
+}
+
+.phone-scr-saved-item[data-selected="true"] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.phone-scr-minute-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  min-height: 48px;
+  padding: var(--s1) 0;
+}
+
+.phone-scr-minute-row .ui-seg button {
+  min-height: var(--touch-min);
+}
+
+.phone-scr-cta {
+  width: 100%;
+  min-height: var(--touch-min);
+  margin-top: var(--s4);
+  font-size: var(--fs-m);
+  font-weight: 600;
+}
+
+.phone-scr-alerts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin-top: var(--s2);
+  color: var(--danger);
+  font-size: var(--fs-xs);
+}
+
+.phone-scr-sheet-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.phone-scr-cond-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) 0;
+  color: var(--text);
+  font-size: var(--fs-m);
+  line-height: 1.5;
+}
+
+.phone-scr-cond-editor .sentence-token,
+.phone-scr-cond-editor [role="combobox"],
+.phone-scr-cond-editor .ui-field {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  max-width: 100%;
+}
+
+.phone-scr-cond-editor .sentence-word {
+  max-width: 100%;
+  gap: var(--s1);
+}
+
+.phone-scr-sheet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+
+.phone-scr-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--r-m);
+  background: var(--hover);
+  color: var(--text-2);
+  font-size: var(--fs-b);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.phone-scr-chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.phone-scr-sheet-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+
+.phone-scr-sheet-btn {
+  min-height: var(--touch-min);
+  padding: 0 var(--s3);
+}
+
+.phone-scr-sheet-cta {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.phone-scr-search-input {
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 0 var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-m);
+}
+
+.phone-scr-kind-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--s0);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--s2);
+  border: 0;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.phone-scr-kind-btn:active {
+  background: var(--raised);
+}
+
+.phone-scr-kind-title {
+  font-size: var(--fs-m);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.phone-scr-kind-hint {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+}
+
+.phone-scr-option-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: var(--s1) var(--s2);
+  border: 0;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-m);
+  font-weight: 400;
+  text-align: left;
+  cursor: pointer;
+}
+
+.phone-scr-option-row[aria-checked="true"] {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.phone-scr-option-hint {
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  font-weight: 400;
+}
+
+.phone-scr-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  min-height: var(--touch-min);
+  padding: var(--s1) var(--s2);
+  color: var(--text);
+  font-size: var(--fs-m);
+  cursor: pointer;
+}
+
+.phone-scr-helper {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+}
+
+.phone-scr-meta-actions {
+  display: flex;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+
+.phone-scr-meta-actions > button {
+  flex: 1 1 0;
+  min-height: var(--touch-min);
+}
