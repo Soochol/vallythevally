@@ -1,0 +1,231 @@
+import { useMemo } from "react";
+import type { ChatAuthorSanctionItem, ChatMessageItem } from "../../api/community";
+import { formatPercent } from "../../lib/format";
+import { MoreIcon, ReplyIcon, ThumbsUpIcon } from "../../ui/icons";
+import { useSendSymbol } from "../pages/sendSymbol";
+import { ChatAvatar } from "./ChatAvatar";
+import {
+  type ChatGroupItem,
+  formatChatClockKst,
+  sanctionDurationLabel,
+} from "./chatModel";
+import { parseSymbolMentions, stripDollarPrefix } from "./SymbolChip";
+import { chatMentionKey, type ResolvedChatSymbol } from "./useChatSymbolQuotes";
+
+const CHAT_DELETE_WINDOW_MS = 120_000;
+
+function ChatRichText({
+  text,
+  symbolQuotes,
+}: {
+  readonly text: string;
+  readonly symbolQuotes: ReadonlyMap<string, ResolvedChatSymbol>;
+}) {
+  const sendSymbol = useSendSymbol();
+  const segments = useMemo(() => parseSymbolMentions(text), [text]);
+
+  return (
+    <>
+      {segments.map((segment, index) => {
+        if (segment.kind === "text") return <span key={index}>{segment.text}</span>;
+        const resolved = symbolQuotes.get(chatMentionKey(segment));
+        if (!resolved) {
+          return <span key={index}>{segment.raw}</span>;
+        }
+        return (
+          <button
+            key={index}
+            type="button"
+            className="ch-sym"
+            data-symbol={resolved.info.code}
+            onClick={(event) => {
+              event.stopPropagation();
+              sendSymbol(resolved.info);
+            }}
+          >
+            <span>{resolved.info.name}</span>
+            {resolved.changeRate !== null && (
+              <span className="ch-sym-rate num" data-tone={resolved.tone}>
+                {formatPercent(resolved.changeRate)}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+export interface ChatMessageGroupProps {
+  readonly group: ChatGroupItem;
+  readonly signedIn: boolean;
+  readonly isOperator: boolean;
+  readonly nowMs: number;
+  readonly activeToolsMsgId: number | null;
+  readonly overlayMsgId: number | null;
+  readonly symbolQuotes: ReadonlyMap<string, ResolvedChatSymbol>;
+  readonly onToggleTools: (msgId: number) => void;
+  readonly onVote: (msg: ChatMessageItem, isOwn: boolean) => void;
+  readonly onReply: (msg: ChatMessageItem) => void;
+  readonly onOpenMenu: (params: {
+    readonly message: ChatMessageItem;
+    readonly isOwn: boolean;
+    readonly canSelfDelete: boolean;
+    readonly activeSanction: ChatAuthorSanctionItem | null;
+    readonly anchor: HTMLElement;
+    readonly bubbleAnchor: HTMLElement;
+  }) => void;
+}
+
+export function ChatMessageGroup({
+  group,
+  signedIn,
+  isOperator,
+  nowMs,
+  activeToolsMsgId,
+  overlayMsgId,
+  symbolQuotes,
+  onToggleTools,
+  onVote,
+  onReply,
+  onOpenMenu,
+}: ChatMessageGroupProps) {
+  const lastIndex = group.messages.length - 1;
+  const bubbles = group.messages.map((msg, idx) => {
+    const isOwn = group.isMine;
+    const isLast = idx === lastIndex;
+    const canSelfDelete = isOwn && nowMs - msg.createdAtMs <= CHAT_DELETE_WINDOW_MS;
+    const showMore = signedIn && (isOwn ? canSelfDelete || isOperator : !msg.authorIsOperator);
+    const isLiked = msg.voteCount > 0;
+    const toolsOn = activeToolsMsgId === msg.id || overlayMsgId === msg.id;
+
+    return (
+      <div
+        key={msg.id}
+        className="ch-m"
+        data-message-id={msg.id}
+        data-mine={isOwn ? "true" : undefined}
+        data-liked={isLiked ? "true" : undefined}
+        data-on={toolsOn ? "true" : undefined}
+      >
+        <div
+          className="ch-b"
+          onClick={(event) => {
+            event.stopPropagation();
+            onToggleTools(msg.id);
+          }}
+        >
+          {msg.replyTo !== null && (
+            <span className="ch-q" data-reply-status={msg.replyTo.status}>
+              {msg.replyTo.status === "available" ? (
+                <>
+                  <strong className="ch-q-author">{msg.replyTo.authorName}</strong>
+                  <span className="ch-q-text">{stripDollarPrefix(msg.replyTo.excerpt)}</span>
+                </>
+              ) : (
+                <span className="ch-q-text">볼 수 없는 메시지입니다</span>
+              )}
+            </span>
+          )}
+          <span className="ch-b-text">
+            <ChatRichText text={msg.body} symbolQuotes={symbolQuotes} />
+          </span>
+          {isLiked && (
+            <button
+              type="button"
+              className="ch-like num"
+              aria-label={`추천 ${msg.voteCount}`}
+              aria-pressed={msg.voted}
+              disabled={isOwn || !signedIn}
+              onClick={(event) => {
+                event.stopPropagation();
+                onVote(msg, isOwn);
+              }}
+            >
+              <ThumbsUpIcon size={12} />
+              <span>{msg.voteCount}</span>
+            </button>
+          )}
+        </div>
+
+        {isLast && <span className="ch-t num">{formatChatClockKst(msg.createdAtMs)}</span>}
+
+        {signedIn && (
+          <div className="ch-tools" onClick={(event) => event.stopPropagation()}>
+            {!isOwn && (
+              <button
+                type="button"
+                className="ch-tool-btn"
+                aria-label="추천"
+                title="추천"
+                aria-pressed={msg.voted}
+                onClick={() => onVote(msg, isOwn)}
+              >
+                <ThumbsUpIcon size={15} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="ch-tool-btn"
+              aria-label="답장"
+              title="답장"
+              onClick={() => onReply(msg)}
+            >
+              <ReplyIcon size={15} />
+            </button>
+            {showMore && (
+              <button
+                type="button"
+                className="ch-tool-btn"
+                aria-label="더 보기"
+                title="더 보기"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  const anchor = event.currentTarget;
+                  const bubbleAnchor =
+                    anchor.closest(".ch-m")?.querySelector<HTMLElement>(".ch-b") ?? anchor;
+                  onOpenMenu({
+                    message: msg,
+                    isOwn,
+                    canSelfDelete,
+                    activeSanction: group.activeSanction,
+                    anchor,
+                    bubbleAnchor,
+                  });
+                }}
+              >
+                <MoreIcon size={15} />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  });
+
+  if (group.isMine) {
+    return (
+      <div className="ch-me" data-group-mine="true">
+        {bubbles}
+      </div>
+    );
+  }
+
+  return (
+    <div className="ch-grp" data-group-author={group.accountId ?? "withdrawn"}>
+      <ChatAvatar accountId={group.accountId} isOperator={group.authorIsOperator} />
+      <div className="ch-col">
+        <div className="ch-top">
+          <span className="ch-name">{group.authorName}</span>
+          {isOperator && group.activeSanction !== null && (
+            <span className="ch-lim">
+              제한 {sanctionDurationLabel(group.activeSanction.duration)}
+            </span>
+          )}
+          {group.authorIsOperator && <span className="comm-op-badge">운영</span>}
+        </div>
+        {bubbles}
+      </div>
+    </div>
+  );
+}

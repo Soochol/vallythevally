@@ -3,14 +3,17 @@ import type { Role } from "../../src/api/generated/contract/Role";
 import {
   COMMUNITY_DISCLAIMER,
   type BroadcastItem,
+  type ChatAuthorSanctionItem,
   type ChatListResponse,
   type ChatMessageItem,
+  type ChatReplyItem,
   type CommentItem,
   type CreateOpsBroadcastInput,
   type CreatePostInput,
   type CreatePostResponse,
   type InboxNotificationItem,
   type InboxResponse,
+  type MutedAccountItem,
   type OpsBroadcastItem,
   type OpsReportItem,
   type PostDetailResponse,
@@ -24,6 +27,13 @@ import {
 import type { PublicSession } from "./public-mode-data";
 import type { FixtureReply, Scenario } from "./scenario";
 
+export type ChatMessageSeed = Omit<ChatMessageItem, "voteCount" | "voted" | "replyTo"> & {
+  readonly voteCount?: number;
+  readonly voted?: boolean;
+  readonly replyTo?: ChatReplyItem | null;
+  readonly replyToId?: number | null;
+};
+
 export interface CommunityFixtureOptions {
   readonly session?: PublicSession | null;
   readonly accountId?: string;
@@ -31,7 +41,8 @@ export interface CommunityFixtureOptions {
   readonly roles?: readonly Role[];
   readonly posts?: readonly PostItem[];
   readonly comments?: Readonly<Record<string, readonly CommentItem[]>>;
-  readonly chatMessages?: readonly ChatMessageItem[];
+  readonly chatMessages?: readonly ChatMessageSeed[];
+  readonly mutes?: readonly MutedAccountItem[];
   readonly broadcasts?: readonly OpsBroadcastItem[];
   readonly notifications?: readonly InboxNotificationItem[];
   readonly reports?: readonly OpsReportItem[];
@@ -81,7 +92,9 @@ export class CommunityFixture {
   readonly readBroadcastIds = new Set<string>();
   readonly readNotificationIds = new Set<string>();
   readonly votedPostIds = new Set<string>();
-  readonly mutedAccounts = new Set<string>();
+  readonly votedChatIds = new Set<number>();
+  readonly chatReplyTargetIds = new Map<number, number>();
+  readonly mutedAccounts = new Map<string, MutedAccountItem>();
   readonly focusHistory: Array<{ connectionId: string; symbol: string | null }> = [];
   readonly postRequests: Array<{
     kind: string | null;
@@ -116,7 +129,31 @@ export class CommunityFixture {
     for (const [postId, list] of Object.entries(options.comments ?? {})) {
       this.comments.set(postId, list.map((c) => ({ ...c })));
     }
-    this.chatMessages = (options.chatMessages ?? []).map((m) => ({ ...m }));
+    this.chatMessages = (options.chatMessages ?? []).map((m) => {
+      if (m.replyToId != null) {
+        this.chatReplyTargetIds.set(m.id, m.replyToId);
+      } else if (m.replyTo?.status === "available") {
+        this.chatReplyTargetIds.set(m.id, m.replyTo.id);
+      }
+      if (m.voted) this.votedChatIds.add(m.id);
+      return {
+        id: m.id,
+        accountId: m.accountId,
+        authorName: m.authorName,
+        authorIsOperator: m.authorIsOperator,
+        isMine: m.isMine,
+        body: m.body,
+        hidden: m.hidden,
+        createdAtMs: m.createdAtMs,
+        voteCount: m.voteCount ?? 0,
+        voted: m.voted ?? false,
+        replyTo: m.replyTo ?? null,
+        ...(m.authorSanction !== undefined ? { authorSanction: m.authorSanction } : {}),
+      };
+    });
+    for (const mute of options.mutes ?? []) {
+      this.mutedAccounts.set(mute.accountId, { ...mute });
+    }
     this.broadcasts = (options.broadcasts ?? []).map((b) => ({ ...b }));
     this.notifications = (options.notifications ?? []).map((n) => ({ ...n }));
     this.reports = (options.reports ?? []).map((r) => ({ ...r }));
@@ -156,15 +193,35 @@ export class CommunityFixture {
     return this.pushLiveEvent("broadcast", { broadcast });
   }
 
-  pushChatMessage(message: Omit<ChatMessageItem, "id">): ChatMessageItem {
-    const item: ChatMessageItem = { ...message, id: this.nextChatId++ };
+  pushChatMessage(message: Omit<ChatMessageSeed, "id">): ChatMessageItem {
+    const id = this.nextChatId++;
+    if (message.replyToId != null) {
+      this.chatReplyTargetIds.set(id, message.replyToId);
+    } else if (message.replyTo?.status === "available") {
+      this.chatReplyTargetIds.set(id, message.replyTo.id);
+    }
+    const item: ChatMessageItem = {
+      id,
+      accountId: message.accountId,
+      authorName: message.authorName,
+      authorIsOperator: message.authorIsOperator,
+      isMine: message.isMine,
+      body: message.body,
+      hidden: message.hidden,
+      createdAtMs: message.createdAtMs,
+      voteCount: message.voteCount ?? 0,
+      voted: message.voted ?? false,
+      replyTo: message.replyTo ?? null,
+      ...(message.authorSanction !== undefined ? { authorSanction: message.authorSanction } : {}),
+    };
     this.chatMessages.push(item);
+    const decorated = this.decorateChatMessage(item, false);
     const eventId = this.pushLiveEvent("chat", {
-      message: { ...item, isMine: false },
+      message: decorated,
       eventId: this.nextEventId,
     });
     void eventId;
-    return item;
+    return decorated;
   }
 
   resetChatCooldown(): void {
@@ -264,6 +321,10 @@ export class CommunityFixture {
     );
     this.scenario.on("/v1/community/chat", (request) => this.requireSession(() => this.handleChatCollection(request)));
     this.scenario.on(
+      (url) => /^\/v1\/community\/chat\/\d+\/vote$/.test(url.pathname),
+      (request) => this.requireSession(() => this.handleChatVote(request)),
+    );
+    this.scenario.on(
       (url) => /^\/v1\/community\/chat\/\d+$/.test(url.pathname),
       (request) => this.requireSession(() => this.handleDeleteChat(request)),
     );
@@ -306,13 +367,13 @@ export class CommunityFixture {
       const connectionId = `conn-${this.nextConnId++}`;
       const cursor = this.liveEvents.at(-1)?.id ?? 0;
       this.pageLiveCursor.set(page, cursor);
-      const text = `retry: 50\nid: ${cursor}\nevent: ready\ndata: ${JSON.stringify({ connectionId })}\n\n`;
+      const text = `retry: 50\nid: ${cursor}\nevent: ready\ndata: ${JSON.stringify({ connectionId, onlineCount: this.onlineCount })}\n\n`;
       return { text };
     }
     const baselineId = this.pageLiveCursor.get(page) ?? 0;
-    const immediate = this.liveEvents.filter((e) => e.id > baselineId);
+    const immediate = this.filterLiveEventsForViewer(this.liveEvents.filter((e) => e.id > baselineId));
     if (immediate.length > 0) {
-      this.pageLiveCursor.set(page, immediate.at(-1)!.id);
+      this.pageLiveCursor.set(page, this.liveEvents.at(-1)!.id);
       return { text: formatSseEvents(immediate) };
     }
     return new Promise<FixtureReply>((resolve) => {
@@ -327,13 +388,16 @@ export class CommunityFixture {
           resolve({ status: 204 });
           return;
         }
-        const pending = this.liveEvents.filter((e) => e.id > baselineId);
-        if (pending.length > 0) {
-          this.pageLiveCursor.set(page, pending.at(-1)!.id);
-          resolve({ text: formatSseEvents(pending) });
-        } else {
-          resolve({ text: "retry: 50\n: keepalive\n\n" });
+        const rawPending = this.liveEvents.filter((e) => e.id > baselineId);
+        if (rawPending.length > 0) {
+          this.pageLiveCursor.set(page, rawPending.at(-1)!.id);
+          const pending = this.filterLiveEventsForViewer(rawPending);
+          if (pending.length > 0) {
+            resolve({ text: formatSseEvents(pending) });
+            return;
+          }
         }
+        resolve({ text: "retry: 50\n: keepalive\n\n" });
       };
       page.once("close", onPageClose);
       this.liveWaiters.add(wake);
@@ -357,7 +421,11 @@ export class CommunityFixture {
       }
 
       const signedIn = this.scenario.publicMode.session !== null;
-      const visible = this.posts.filter((p) => !p.hidden || (signedIn && this.isOperator));
+      const visible = this.posts.filter(
+        (p) =>
+          (!p.hidden || (signedIn && this.isOperator)) &&
+          !(signedIn && !this.isOperator && p.authorAccount !== null && this.mutedAccounts.has(p.authorAccount)),
+      );
       const notices = visible
         .filter((p) => p.kind === "notice" && p.pinnedNotice)
         .sort((a, b) => b.createdAtMs - a.createdAtMs)
@@ -440,11 +508,17 @@ export class CommunityFixture {
     const idx = this.posts.findIndex((p) => p.id === id);
     if (idx < 0) return failure(404, "not_found", "글을 찾을 수 없습니다");
     if (request.method() === "GET") {
-      const post = this.decoratePost(this.posts[idx]!);
-      const comments = (this.comments.get(id) ?? []).map((c) => ({
-        ...c,
-        isMine: c.authorAccount === this.accountId,
-      }));
+      const rawPost = this.posts[idx]!;
+      if (!this.isOperator && rawPost.authorAccount !== null && this.mutedAccounts.has(rawPost.authorAccount)) {
+        return failure(404, "not_found", "글을 찾을 수 없습니다");
+      }
+      const post = this.decoratePost(rawPost);
+      const comments = (this.comments.get(id) ?? [])
+        .filter((c) => this.isOperator || c.authorAccount === null || !this.mutedAccounts.has(c.authorAccount))
+        .map((c) => ({
+          ...c,
+          isMine: c.authorAccount === this.accountId,
+        }));
       const body: PostDetailResponse = { post, comments, disclaimer: COMMUNITY_DISCLAIMER };
       return { body };
     }
@@ -554,10 +628,35 @@ export class CommunityFixture {
     return { status: 201, body: { id, reportCount, folded } };
   }
 
+  private resolveAccountDisplayName(accountId: string): string {
+    const chatMatch = [...this.chatMessages].reverse().find((m) => m.accountId === accountId);
+    if (chatMatch) return chatMatch.authorName;
+    const postMatch = this.posts.find((p) => p.authorAccount === accountId);
+    if (postMatch) return postMatch.authorName;
+    for (const list of this.comments.values()) {
+      const commentMatch = list.find((c) => c.authorAccount === accountId);
+      if (commentMatch) return commentMatch.authorName;
+    }
+    return accountId;
+  }
+
   private handleMute(request: Request): FixtureReply {
+    if (request.method() === "GET") {
+      const mutes = [...this.mutedAccounts.values()].sort((a, b) => b.createdAtMs - a.createdAtMs);
+      return { body: { mutes } };
+    }
     if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const payload = request.postDataJSON() as { accountId?: string };
-    if (payload.accountId) this.mutedAccounts.add(payload.accountId);
+    if (payload.accountId) {
+      const existing = this.mutedAccounts.get(payload.accountId);
+      if (!existing) {
+        this.mutedAccounts.set(payload.accountId, {
+          accountId: payload.accountId,
+          displayName: this.resolveAccountDisplayName(payload.accountId),
+          createdAtMs: this.nowFn(),
+        });
+      }
+    }
     return { status: 204 };
   }
 
@@ -568,6 +667,76 @@ export class CommunityFixture {
     return { status: 204 };
   }
 
+  private activeSanctionFor(accountId: string | null): ChatAuthorSanctionItem | null {
+    if (accountId === null) return null;
+    const now = this.nowFn();
+    const found = this.sanctions.find(
+      (s) => s.accountId === accountId && s.active && (s.expiresAtMs === null || s.expiresAtMs > now),
+    );
+    if (!found) return null;
+    return { id: found.id, duration: found.duration, expiresAtMs: found.expiresAtMs };
+  }
+
+  private resolveReplyTo(msg: ChatMessageItem): ChatReplyItem | null {
+    const targetId = this.chatReplyTargetIds.get(msg.id);
+    if (targetId === undefined) {
+      return msg.replyTo;
+    }
+    const target = this.chatMessages.find((item) => item.id === targetId);
+    if (
+      !target ||
+      target.hidden ||
+      (!this.isOperator && target.accountId !== null && this.mutedAccounts.has(target.accountId))
+    ) {
+      return { status: "unavailable", id: null };
+    }
+    return {
+      status: "available",
+      id: target.id,
+      authorName: target.authorName,
+      excerpt: target.body.slice(0, 80),
+    };
+  }
+
+  private decorateChatMessage(msg: ChatMessageItem, isMineOverride?: boolean): ChatMessageItem {
+    const isMine = isMineOverride !== undefined ? isMineOverride : msg.accountId === this.accountId;
+    const base: ChatMessageItem = {
+      ...msg,
+      isMine,
+      voted: this.votedChatIds.has(msg.id),
+      replyTo: this.resolveReplyTo(msg),
+    };
+    if (this.isOperator) {
+      return { ...base, authorSanction: this.activeSanctionFor(msg.accountId) };
+    }
+    const { authorSanction: _omitted, ...withoutSanction } = base;
+    void _omitted;
+    return withoutSanction;
+  }
+
+  private filterLiveEventsForViewer(events: readonly LiveEventRecord[]): LiveEventRecord[] {
+    const out: LiveEventRecord[] = [];
+    for (const item of events) {
+      if (item.event === "chat" && typeof item.data === "object" && item.data !== null) {
+        const record = item.data as { readonly message?: ChatMessageItem; readonly eventId?: number };
+        const msg = record.message;
+        if (msg) {
+          if (!this.isOperator && msg.accountId !== null && this.mutedAccounts.has(msg.accountId)) {
+            continue;
+          }
+          const stored = this.chatMessages.find((candidate) => candidate.id === msg.id) ?? msg;
+          out.push({
+            ...item,
+            data: { ...record, message: this.decorateChatMessage(stored, false) },
+          });
+          continue;
+        }
+      }
+      out.push(item);
+    }
+    return out;
+  }
+
   private handleChatCollection(request: Request): FixtureReply {
     if (request.method() === "GET") {
       const url = new URL(request.url());
@@ -575,9 +744,14 @@ export class CommunityFixture {
       const beforeParam = url.searchParams.get("before");
       const before = beforeParam ? Number(beforeParam) : null;
       const visible = this.chatMessages
-        .filter((m) => !m.hidden && (before === null || m.id < before))
+        .filter(
+          (m) =>
+            !m.hidden &&
+            (before === null || m.id < before) &&
+            (this.isOperator || m.accountId === null || !this.mutedAccounts.has(m.accountId)),
+        )
         .slice(-limit)
-        .map((m) => ({ ...m, isMine: m.accountId === this.accountId }));
+        .map((m) => this.decorateChatMessage(m));
       const body: ChatListResponse = { messages: visible, onlineCount: this.onlineCount };
       return { body };
     }
@@ -586,7 +760,16 @@ export class CommunityFixture {
       if (this.scenario.publicMode.session === null) {
         return failure(401, "unauthorized", "로그인이 필요합니다");
       }
-      const payload = request.postDataJSON() as { body?: string };
+      const activeSanction = this.sanctions.find(
+        (s) =>
+          s.accountId === this.accountId &&
+          s.active &&
+          (s.expiresAtMs === null || s.expiresAtMs > this.nowFn()),
+      );
+      if (activeSanction) {
+        return failure(403, "sanctioned", `활동이 제한되었습니다: ${activeSanction.reason}`);
+      }
+      const payload = request.postDataJSON() as { body?: string; replyToId?: number | null };
       const trimmed = (payload.body ?? "").trim();
       if (!trimmed) return failure(400, "bad_request", "메시지를 입력하세요");
       if ([...trimmed].length > CHAT_MAX_CHARS) {
@@ -598,8 +781,12 @@ export class CommunityFixture {
         return failure(429, "rate_limited", "채팅은 3초 간격으로 보낼 수 있습니다");
       }
       this.lastChatSentAt.set(this.accountId, now);
+      const id = this.nextChatId++;
+      if (typeof payload.replyToId === "number") {
+        this.chatReplyTargetIds.set(id, payload.replyToId);
+      }
       const message: ChatMessageItem = {
-        id: this.nextChatId++,
+        id,
         accountId: this.accountId,
         authorName: this.nickname ?? "익명",
         authorIsOperator: this.isOperator,
@@ -607,16 +794,41 @@ export class CommunityFixture {
         body: trimmed,
         hidden: false,
         createdAtMs: now,
+        voteCount: 0,
+        voted: false,
+        replyTo: null,
       };
       this.chatMessages.push(message);
+      const decoratedSelf = this.decorateChatMessage(message, true);
+      const decoratedBroadcast = this.decorateChatMessage(message, false);
       const eventId = this.pushLiveEvent("chat", {
-        message: { ...message, isMine: false },
+        message: decoratedBroadcast,
         eventId: this.nextEventId,
       });
-      return { status: 201, body: { message, eventId } };
+      return { status: 201, body: { message: decoratedSelf, eventId } };
     }
 
     return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
+  }
+
+  private handleChatVote(request: Request): FixtureReply {
+    if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
+    const id = Number(new URL(request.url()).pathname.split("/")[4] ?? "0");
+    const idx = this.chatMessages.findIndex((m) => m.id === id);
+    if (idx < 0 || this.chatMessages[idx]!.hidden) {
+      return failure(404, "not_found", "메시지를 찾을 수 없습니다");
+    }
+    const target = this.chatMessages[idx]!;
+    if (target.accountId === this.accountId) {
+      return failure(403, "forbidden", "본인 메시지는 추천할 수 없습니다");
+    }
+    const alreadyVoted = this.votedChatIds.has(id);
+    const nextCount = alreadyVoted ? Math.max(0, target.voteCount - 1) : target.voteCount + 1;
+    if (alreadyVoted) this.votedChatIds.delete(id);
+    else this.votedChatIds.add(id);
+    this.chatMessages[idx] = { ...target, voteCount: nextCount, voted: !alreadyVoted };
+    this.pushLiveEvent("chat_voted", { id, voteCount: nextCount });
+    return { body: { voted: !alreadyVoted, voteCount: nextCount } };
   }
 
   private handleDeleteChat(request: Request): FixtureReply {
@@ -721,14 +933,14 @@ export class CommunityFixture {
   }
 
   private handleOpsReports(request: Request): FixtureReply {
-    if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+    if (!this.isOperator) return failure(403, "forbidden", "운영 권한이 필요합니다");
     if (request.method() !== "GET") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const symbolSpikes: SymbolSpikeItem[] = [];
     return { body: { reports: this.reports, symbolSpikes } };
   }
 
   private handleOpsPick(request: Request): FixtureReply {
-    if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+    if (!this.isOperator) return failure(403, "forbidden", "운영 권한이 필요합니다");
     if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const id = decodeURIComponent(new URL(request.url()).pathname.split("/")[5] ?? "");
     const payload = request.postDataJSON() as { pick?: boolean };
@@ -746,7 +958,7 @@ export class CommunityFixture {
   }
 
   private handleOpsHide(request: Request): FixtureReply {
-    if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+    if (!this.isOperator) return failure(403, "forbidden", "운영 권한이 필요합니다");
     if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const id = decodeURIComponent(new URL(request.url()).pathname.split("/")[5] ?? "");
     const payload = request.postDataJSON() as { hidden?: boolean; reason?: string };
@@ -759,7 +971,7 @@ export class CommunityFixture {
   }
 
   private handleOpsResolveReports(request: Request): FixtureReply {
-    if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+    if (!this.isOperator) return failure(403, "forbidden", "운영 권한이 필요합니다");
     if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const id = decodeURIComponent(new URL(request.url()).pathname.split("/")[5] ?? "");
     const idx = this.posts.findIndex((p) => p.id === id);
@@ -768,7 +980,7 @@ export class CommunityFixture {
   }
 
   private handleOpsSanctions(request: Request): FixtureReply {
-    if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+    if (!this.isOperator) return failure(403, "forbidden", "운영 권한이 필요합니다");
     if (request.method() === "GET") return { body: { sanctions: this.sanctions } };
     if (request.method() === "POST") {
       if (this.scenario.publicMode.session === null) {
@@ -795,7 +1007,7 @@ export class CommunityFixture {
   }
 
   private handleOpsDeleteSanction(request: Request): FixtureReply {
-    if (!this.isOperator) return failure(404, "not_found", "없는 경로입니다");
+    if (!this.isOperator) return failure(403, "forbidden", "운영 권한이 필요합니다");
     if (request.method() !== "DELETE") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
     const id = decodeURIComponent(new URL(request.url()).pathname.split("/")[5] ?? "");
     const idx = this.sanctions.findIndex((s) => s.id === id);

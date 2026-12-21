@@ -21,6 +21,7 @@ export type PhoneMenuTileId =
   | "etf"
   | "screener"
   | "community"
+  | "chat"
   | "backtest"
   | "me"
   | "ops";
@@ -61,6 +62,7 @@ const SCREEN_LABELS = {
   etf: "ETF",
   screener: "스크리너",
   community: "커뮤니티",
+  chat: "채팅",
   backtest: "백테스트",
   me: "계정 · 설정",
   ops: "운영",
@@ -84,6 +86,7 @@ export function buildPhoneMenuGroups(
 ): readonly PhoneMenuGroup[] {
   const otherItems: PhoneMenuItem[] = [
     { id: "community", label: SCREEN_LABELS.community, target: pageTarget("board") },
+    { id: "chat", label: SCREEN_LABELS.chat, target: { kind: "screen", screen: "chat" } },
     { id: "backtest", label: SCREEN_LABELS.backtest, target: pageTarget("backtest") },
     { id: "me", label: SCREEN_LABELS.me, target: { kind: "screen", screen: "me" } },
   ];
@@ -208,6 +211,8 @@ export function resolvePhoneHeaderTitle({
           return { kind: "title", title: SCREEN_LABELS.rank };
         case "me":
           return { kind: "title", title: SCREEN_LABELS.me };
+        case "chat":
+          return { kind: "title", title: SCREEN_LABELS.chat };
       }
   }
 }

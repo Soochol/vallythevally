@@ -927,12 +927,12 @@ test("떠 있는 채팅 창: 토글, 헤더 드래그 이동, 모서리 크기 �
   const dragStartY = headBox.y + headBox.height / 2;
   await page.mouse.move(dragStartX, dragStartY);
   await page.mouse.down();
-  await page.mouse.move(dragStartX - 240, dragStartY + 90, { steps: 6 });
+  await page.mouse.move(dragStartX - 240, dragStartY + 50, { steps: 6 });
   await page.mouse.up();
 
   const movedBox = (await chatWindow.boundingBox())!;
   expect(Math.round(movedBox.x - initialBox.x)).toBe(-240);
-  expect(Math.round(movedBox.y - initialBox.y)).toBe(90);
+  expect(Math.round(movedBox.y - initialBox.y)).toBe(50);
   expect(Math.round(movedBox.width)).toBe(Math.round(initialBox.width));
   expect(Math.round(movedBox.height)).toBe(Math.round(initialBox.height));
 

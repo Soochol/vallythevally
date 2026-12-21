@@ -1,48 +1,136 @@
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type HTMLAttributes,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  type ChatListResponse,
   type ChatMessageItem,
+  createOpsSanction,
   deleteChatMessage,
+  deleteOpsSanction,
   fetchChatMessages,
-  formatCommunityTime,
+  fetchMutedAccounts,
   muteAccount,
   reportContent,
-  sendChatMessage,
+  type SanctionDuration,
+  toggleChatVote,
+  unmuteAccount,
 } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
+import { useMarketSessionSeconds } from "../../api/serverClock";
+import { useServerCalendarStore, useServerModeStore } from "../../api/serverMode";
+import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { useCommPanelStore } from "../../stores/commPanel";
-import { useSelectionStore } from "../../stores/selection";
+import {
+  BanIcon,
+  BellIcon,
+  BellOffIcon,
+  ChevronLeftIcon,
+  CloseIcon,
+  MenuIcon,
+} from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { ChatBlockList } from "./ChatBlockList";
+import {
+  patchChatAuthorSanction,
+  patchChatVote,
+  removeChatMessage,
+  removeMutedAuthorFromChat,
+  upsertChatMessage,
+} from "./chatCache";
+import { ChatComposer } from "./ChatComposer";
+import { ChatMessageGroup } from "./ChatMessageGroup";
+import { buildChatTimeline, sanctionDurationLabel } from "./chatModel";
+import { ChatOverlays, type ChatOverlayState } from "./ChatOverlays";
 import { liveClient } from "./liveClient";
-import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
-import { RichSymbolText } from "./SymbolChip";
+import { useChatSymbolQuotes } from "./useChatSymbolQuotes";
+import "./chat.css";
+import "./community.css";
 
-const CHAT_MAX_LENGTH = 300;
-const CHAT_COOLDOWN_MS = 3000;
-const CHAT_DELETE_WINDOW_MS = 120_000;
+const TOAST_DURATION_MS = 5000;
 
-export function ChatTab() {
+interface ChatToastState {
+  readonly id: number;
+  readonly text: string;
+  readonly actionLabel?: string;
+  readonly onAction?: () => void;
+}
+
+export interface ChatTabProps {
+  readonly surface?: "desktop" | "phone";
+  readonly onClose?: () => void;
+  readonly onOpenMenu?: () => void;
+  readonly menuButtonRef?: RefObject<HTMLButtonElement | null>;
+  readonly menuOpen?: boolean;
+  readonly headerDragProps?: HTMLAttributes<HTMLElement>;
+}
+
+export function ChatTab({
+  surface = "desktop",
+  onClose,
+  onOpenMenu,
+  menuButtonRef,
+  menuOpen = false,
+  headerDragProps,
+}: ChatTabProps) {
   const queryClient = useQueryClient();
   const account = useAccountStore((s) => s.status);
   const signedIn = account?.state === "signed_in";
   const currentAccountId = account?.state === "signed_in" ? account.accountId : null;
-  const nickname = useResolvedNickname();
-  const showToast = useSelectionStore((s) => s.showToast);
+  const isOperator = useIsOperator();
+
   const clearUnreadChat = useCommPanelStore((s) => s.clearUnreadChat);
   const chatBadgeMuted = useCommPanelStore((s) => s.chatBadgeMuted);
   const setChatBadgeMuted = useCommPanelStore((s) => s.setChatBadgeMuted);
+  const mutedAccountIds = useCommPanelStore((s) => s.mutedAccountIds);
+  const setMutedAccountIds = useCommPanelStore((s) => s.setMutedAccountIds);
+  const addMutedAccount = useCommPanelStore((s) => s.addMutedAccount);
+  const removeMutedAccount = useCommPanelStore((s) => s.removeMutedAccount);
+  const liveOnlineCount = useCommPanelStore((s) => s.onlineCount);
 
-  const [liveMessages, setLiveMessages] = useState<readonly ChatMessageItem[]>([]);
-  const [deletedIds, setDeletedIds] = useState<ReadonlySet<number>>(() => new Set());
-  const [mutedAccounts, setMutedAccounts] = useState<ReadonlySet<string>>(() => new Set());
-  const [body, setBody] = useState("");
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [lastSentAt, setLastSentAt] = useState(0);
-  const [nickDialogOpen, setNickDialogOpen] = useState(false);
-  const pendingSend = useRef(false);
+  const closedDays = useServerCalendarStore((s) => s.closedDays);
+  const openOverrides = useServerCalendarStore((s) => s.openOverrides);
+  const tradingHours = useServerCalendarStore((s) => s.tradingHours);
+  const marketClosedToday = useServerModeStore((s) => s.marketClosedToday);
+  const nowSec = useMarketSessionSeconds(true, false);
+
+  const [panel, setPanel] = useState<"list" | "blocks">("list");
+  const [replyTarget, setReplyTarget] = useState<ChatMessageItem | null>(null);
+  const [activeToolsMsgId, setActiveToolsMsgId] = useState<number | null>(null);
+  const [overlay, setOverlay] = useState<ChatOverlayState>({ kind: "none" });
+  const [toast, setToast] = useState<ChatToastState | null>(null);
+
+  const toastSeq = useRef(0);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const stickToBottomRef = useRef(true);
+
+  const showChatToast = useCallback(
+    (text: string, actionLabel?: string, onAction?: () => void) => {
+      if (toastTimer.current !== null) clearTimeout(toastTimer.current);
+      toastSeq.current += 1;
+      const nextId = toastSeq.current;
+      setToast({ id: nextId, text, actionLabel, onAction });
+      toastTimer.current = setTimeout(() => {
+        setToast((current) => (current?.id === nextId ? null : current));
+      }, TOAST_DURATION_MS);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (toastTimer.current !== null) clearTimeout(toastTimer.current);
+    };
+  }, []);
 
   useEffect(() => {
     clearUnreadChat();
@@ -54,242 +142,441 @@ export function ChatTab() {
     staleTime: 10_000,
   });
 
+  const mutesQuery = useQuery({
+    queryKey: ["community", "mutes"],
+    queryFn: ({ signal }) => fetchMutedAccounts(signal),
+    enabled: signedIn && !isOperator,
+    staleTime: 30_000,
+  });
+
+  useEffect(() => {
+    if (!mutesQuery.data) return;
+    setMutedAccountIds(mutesQuery.data.mutes.map((item) => item.accountId));
+  }, [mutesQuery.data, setMutedAccountIds]);
+
   useEffect(() => {
     return liveClient.subscribe((event) => {
       if (event.type === "chat") {
-        setLiveMessages((prev) => (prev.some((m) => m.id === event.message.id) ? prev : [...prev, event.message]));
+        clearUnreadChat();
       } else if (event.type === "chat_deleted") {
-        setDeletedIds((prev) => {
-          const next = new Set(prev);
-          next.add(event.id);
-          return next;
-        });
+        setReplyTarget((current) => (current?.id === event.id ? null : current));
       }
     });
-  }, []);
+  }, [clearUnreadChat]);
 
   const messages = useMemo(() => {
-    const map = new Map<number, ChatMessageItem>();
-    for (const msg of chatQuery.data?.messages ?? []) {
-      map.set(msg.id, msg);
-    }
-    for (const msg of liveMessages) {
-      map.set(msg.id, msg);
-    }
-    return Array.from(map.values())
-      .filter((msg) => !msg.hidden && !deletedIds.has(msg.id) && (msg.accountId === null || !mutedAccounts.has(msg.accountId)))
-      .sort((a, b) => a.createdAtMs - b.createdAtMs);
-  }, [chatQuery.data?.messages, deletedIds, liveMessages, mutedAccounts]);
+    const rawList = chatQuery.data?.messages ?? [];
+    const visible = rawList.filter(
+      (msg) =>
+        !msg.hidden &&
+        (msg.accountId === null || !mutedAccountIds.has(msg.accountId)),
+    );
+    return [...visible].sort((a, b) => a.createdAtMs - b.createdAtMs || a.id - b.id);
+  }, [chatQuery.data?.messages, mutedAccountIds]);
+
+  const calendar = useMemo(
+    () => ({
+      closedDays,
+      openOverrides,
+      marketClosedToday,
+      tradingHours,
+    }),
+    [closedDays, marketClosedToday, openOverrides, tradingHours],
+  );
+
+  const timeline = useMemo(
+    () => buildChatTimeline(messages, calendar, nowSec, currentAccountId),
+    [calendar, currentAccountId, messages, nowSec],
+  );
+
+  const symbolQuotes = useChatSymbolQuotes(messages);
+
+  const handleListScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    stickToBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+  };
 
   useEffect(() => {
+    if (panel !== "list") return;
     const el = listRef.current;
-    if (el) {
+    if (el && stickToBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [messages.length]);
+  }, [messages.length, panel, symbolQuotes.size]);
 
-  const performSend = async () => {
-    const trimmed = body.trim();
-    if (!trimmed || sending) return;
-    if ([...trimmed].length > CHAT_MAX_LENGTH) {
-      setError(`채팅은 ${CHAT_MAX_LENGTH}자 이내로 입력해 주세요`);
-      return;
-    }
-    const now = Date.now();
-    const waitMs = CHAT_COOLDOWN_MS - (now - lastSentAt);
-    if (waitMs > 0) {
-      const waitSec = Math.ceil(waitMs / 1000);
-      setError(`채팅은 3초 간격으로 보낼 수 있습니다 (${waitSec}초 후 다시 시도)`);
-      return;
-    }
-    setSending(true);
-    setError(null);
+  const handleSent = (message: ChatMessageItem) => {
+    setReplyTarget(null);
+    stickToBottomRef.current = true;
+    queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
+      upsertChatMessage(prev, message),
+    );
+  };
+
+  const handleVote = async (msg: ChatMessageItem, isOwn: boolean) => {
+    if (!signedIn || isOwn) return;
+    setActiveToolsMsgId(null);
     try {
-      const res = await sendChatMessage(trimmed);
-      setLastSentAt(Date.now());
-      setBody("");
-      setLiveMessages((prev) => (prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]));
+      const res = await toggleChatVote(msg.id);
+      queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
+        patchChatVote(prev, msg.id, res.voteCount, res.voted),
+      );
     } catch (err) {
-      if (err instanceof ApiRequestError && (err.code === "rate_limited" || err.reason === "rate_limited")) {
-        setError("채팅은 3초 간격으로 보낼 수 있습니다");
-      } else {
-        setError(err instanceof ApiRequestError ? err.message : "메시지를 보내지 못했습니다");
+      showChatToast(err instanceof ApiRequestError ? err.message : "추천을 처리하지 못했습니다");
+    }
+  };
+
+  const handleDeleteMessage = async (msg: ChatMessageItem) => {
+    try {
+      await deleteChatMessage(msg.id);
+      setOverlay({ kind: "none" });
+      setActiveToolsMsgId(null);
+      setReplyTarget((current) => (current?.id === msg.id ? null : current));
+      queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
+        removeChatMessage(prev, msg.id),
+      );
+      showChatToast("메시지를 삭제했습니다");
+    } catch (err) {
+      showChatToast(err instanceof ApiRequestError ? err.message : "메시지를 삭제하지 못했습니다");
+    }
+  };
+
+  const handleUnblock = async (accountId: string, authorName: string, quiet = false) => {
+    try {
+      await unmuteAccount(accountId);
+      removeMutedAccount(accountId);
+      void queryClient.invalidateQueries({ queryKey: ["community"] });
+      if (!quiet) {
+        showChatToast(`${authorName} 님의 차단을 풀었습니다`);
       }
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!signedIn) {
-      setError("로그인이 필요합니다");
-      return;
-    }
-    if (!body.trim()) return;
-    if (nickname === null) {
-      pendingSend.current = true;
-      setNickDialogOpen(true);
-      return;
-    }
-    void performSend();
-  };
-
-  const handleDelete = async (id: number) => {
-    try {
-      await deleteChatMessage(id);
-      setDeletedIds((prev) => {
-        const next = new Set(prev);
-        next.add(id);
-        return next;
-      });
-      void queryClient.invalidateQueries({ queryKey: ["community", "chat"] });
     } catch (err) {
-      showToast(err instanceof ApiRequestError ? err.message : "메시지를 삭제하지 못했습니다", { tone: "error" });
+      showChatToast(err instanceof ApiRequestError ? err.message : "차단 해제에 실패했습니다");
     }
   };
 
-  const handleMute = async (accountId: string, authorName: string) => {
+  const handleBlock = async (accountId: string, authorName: string) => {
     try {
       await muteAccount(accountId);
-      setMutedAccounts((prev) => {
-        const next = new Set(prev);
-        next.add(accountId);
-        return next;
+      setOverlay({ kind: "none" });
+      setActiveToolsMsgId(null);
+      addMutedAccount(accountId);
+      setReplyTarget((current) => (current?.accountId === accountId ? null : current));
+      queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
+        removeMutedAuthorFromChat(prev, accountId),
+      );
+      void queryClient.invalidateQueries({ queryKey: ["community"] });
+      showChatToast(`${authorName} 님을 차단했습니다`, "되돌리기", () => {
+        void handleUnblock(accountId, authorName, true);
       });
-      showToast(`${authorName} 님의 메시지를 숨겼습니다`, { tone: "info" });
     } catch (err) {
-      showToast(err instanceof ApiRequestError ? err.message : "숨기기에 실패했습니다", { tone: "error" });
+      showChatToast(err instanceof ApiRequestError ? err.message : "차단에 실패했습니다");
     }
   };
 
-  const handleReport = async (id: number) => {
+  const handleReport = async (msg: ChatMessageItem) => {
     try {
-      await reportContent({ targetKind: "chat", targetId: String(id), reason: "부적절한 채팅" });
-      showToast("신고가 접수되었습니다", { tone: "info" });
+      await reportContent({
+        targetKind: "chat",
+        targetId: String(msg.id),
+        reason: "부적절한 채팅",
+      });
+      setOverlay({ kind: "none" });
+      setActiveToolsMsgId(null);
+      showChatToast("신고를 접수했습니다");
     } catch (err) {
-      showToast(err instanceof ApiRequestError ? err.message : "신고를 접수하지 못했습니다", { tone: "error" });
+      showChatToast(err instanceof ApiRequestError ? err.message : "신고를 접수하지 못했습니다");
     }
   };
 
-  const nowMs = Date.now();
+  const handleLiftSanction = async (
+    sanctionId: string,
+    accountId: string,
+    authorName: string,
+  ) => {
+    try {
+      await deleteOpsSanction(sanctionId);
+      setOverlay({ kind: "none" });
+      setActiveToolsMsgId(null);
+      queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
+        patchChatAuthorSanction(prev, accountId, null),
+      );
+      showChatToast(`${authorName} 님의 활동 제한을 풀었습니다`);
+    } catch (err) {
+      showChatToast(err instanceof ApiRequestError ? err.message : "활동 제한 해제에 실패했습니다");
+    }
+  };
+
+  const handleSanction = async (params: {
+    readonly message: ChatMessageItem;
+    readonly accountId: string;
+    readonly authorName: string;
+    readonly duration: SanctionDuration;
+    readonly reason: string;
+    readonly deleteMessage: boolean;
+  }) => {
+    let sanctionRes;
+    try {
+      sanctionRes = await createOpsSanction({
+        accountId: params.accountId,
+        duration: params.duration,
+        reason: params.reason,
+      });
+    } catch (err) {
+      showChatToast(err instanceof ApiRequestError ? err.message : "활동 제한에 실패했습니다");
+      return;
+    }
+
+    setOverlay({ kind: "none" });
+    setActiveToolsMsgId(null);
+    queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
+      patchChatAuthorSanction(prev, params.accountId, {
+        id: sanctionRes.sanction.id,
+        duration: sanctionRes.sanction.duration,
+        expiresAtMs: sanctionRes.sanction.expiresAtMs,
+      }),
+    );
+
+    let deleteFailed = false;
+    if (params.deleteMessage) {
+      try {
+        await deleteChatMessage(params.message.id);
+        setReplyTarget((current) => (current?.id === params.message.id ? null : current));
+        queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
+          removeChatMessage(prev, params.message.id),
+        );
+      } catch (err) {
+        if (err instanceof ApiRequestError && err.code === "not_found") {
+          setReplyTarget((current) => (current?.id === params.message.id ? null : current));
+          queryClient.setQueryData<ChatListResponse>(["community", "chat"], (prev) =>
+            removeChatMessage(prev, params.message.id),
+          );
+        } else {
+          deleteFailed = true;
+        }
+      }
+    }
+
+    const durationText =
+      params.duration === "permanent"
+        ? "영구히"
+        : `${sanctionDurationLabel(params.duration)} 동안`;
+    const toastMessage = deleteFailed
+      ? `${params.authorName} 님의 활동을 제한했으나 메시지는 삭제하지 못했습니다`
+      : `${params.authorName} 님의 활동을 ${durationText} 제한했습니다`;
+    showChatToast(toastMessage, "제한 풀기", () => {
+      void handleLiftSanction(sanctionRes.sanction.id, params.accountId, params.authorName);
+    });
+  };
+
+  const startReply = (msg: ChatMessageItem) => {
+    setReplyTarget(msg);
+    setActiveToolsMsgId(null);
+    inputRef.current?.focus();
+  };
+
+  const nowMs = nowSec * 1000;
+  const onlineCount = liveOnlineCount ?? chatQuery.data?.onlineCount ?? 0;
+  const inBlocks = panel === "blocks";
+  const headerIconSize = surface === "phone" ? 20 : 16;
+  const overlayMsgId = overlay.kind !== "none" ? overlay.message.id : null;
 
   return (
-    <div className="comm-tab-body">
-      <div className="comm-chat-subbar">
-        <span className="comm-chat-online num">
-          전체 방 · 접속 {chatQuery.data?.onlineCount ?? 0}명
-        </span>
-        <button
-          type="button"
-          className="btn-ghost btn-sm"
-          aria-pressed={chatBadgeMuted}
-          onClick={() => setChatBadgeMuted(!chatBadgeMuted)}
-        >
-          {chatBadgeMuted ? "배지 꺼짐" : "배지 켜짐"}
-        </button>
-      </div>
-
-      <div ref={listRef} className="comm-chat-list">
-        {chatQuery.isPending ? (
-          <Skeleton label="채팅을 불러오는 중" shape="row" rows={5} />
-        ) : chatQuery.isError ? (
-          <ErrorState message="채팅을 불러오지 못했습니다" retry={() => void chatQuery.refetch()} />
-        ) : messages.length === 0 ? (
-          <EmptyState title="아직 대화가 없습니다">
-            $005930 또는 $삼성전자처럼 종목을 언급할 수 있습니다.
-          </EmptyState>
+    <div className="ch-root">
+      <header
+        className="ch-header"
+        data-testid={surface === "desktop" ? "chat-window-head" : "phone-chat-head"}
+        {...(surface === "desktop" ? headerDragProps : undefined)}
+      >
+        {surface === "phone" ? (
+          inBlocks ? (
+            <button
+              type="button"
+              className="ch-ico"
+              aria-label="채팅으로"
+              onClick={() => setPanel("list")}
+            >
+              <ChevronLeftIcon size={headerIconSize} />
+            </button>
+          ) : (
+            <button
+              ref={menuButtonRef}
+              type="button"
+              className="ch-ico"
+              aria-label="메뉴"
+              aria-haspopup="dialog"
+              aria-expanded={menuOpen}
+              data-testid="phone-menu-button"
+              onClick={onOpenMenu}
+            >
+              <MenuIcon size={20} />
+            </button>
+          )
         ) : (
-          messages.map((msg) => {
-            const isOwn = msg.isMine || (currentAccountId !== null && msg.accountId === currentAccountId);
-            const canDelete = isOwn && nowMs - msg.createdAtMs <= CHAT_DELETE_WINDOW_MS;
-            return (
-              <div key={msg.id} className="comm-chat-msg">
-                <div className="comm-item-meta">
-                  <span className="comm-author">{msg.authorName}</span>
-                  {msg.authorIsOperator && <span className="comm-op-badge">운영</span>}
-                  <span className="comm-time num">{formatCommunityTime(msg.createdAtMs, nowMs)}</span>
-                  <div className="comm-meta-spacer" />
-                  <div className="comm-chat-hover-actions">
-                    {canDelete && (
-                      <button
-                        type="button"
-                        className="comm-inline-action"
-                        onClick={() => void handleDelete(msg.id)}
-                      >
-                        삭제
-                      </button>
-                    )}
-                    {!isOwn && signedIn && (
-                      <>
-                        <button
-                          type="button"
-                          className="comm-inline-action"
-                          onClick={() => void handleReport(msg.id)}
-                        >
-                          신고
-                        </button>
-                        {msg.accountId !== null && (
-                          <button
-                            type="button"
-                            className="comm-inline-action"
-                            onClick={() => void handleMute(msg.accountId!, msg.authorName)}
-                          >
-                            차단
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                </div>
-                <p className="comm-chat-text">
-                  <RichSymbolText text={msg.body} />
-                </p>
-              </div>
-            );
-          })
+          inBlocks && (
+            <button
+              type="button"
+              className="ch-ico"
+              aria-label="채팅으로"
+              onClick={() => setPanel("list")}
+            >
+              <ChevronLeftIcon size={headerIconSize} />
+            </button>
+          )
+        )}
+
+        <h3 className="ch-header-title">{inBlocks ? "차단 목록" : "채팅"}</h3>
+        <span className="ch-on num" data-hidden={inBlocks ? "true" : undefined}>
+          {onlineCount}명
+        </span>
+
+        {!inBlocks && (
+          <>
+            {!isOperator && signedIn && (
+              <button
+                type="button"
+                className="ch-ico"
+                aria-label="차단 목록"
+                title="차단 목록"
+                onClick={() => {
+                  setOverlay({ kind: "none" });
+                  setActiveToolsMsgId(null);
+                  setPanel("blocks");
+                }}
+              >
+                <BanIcon size={headerIconSize} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="ch-ico"
+              aria-label={chatBadgeMuted ? "새 채팅 표시 켜기" : "새 채팅 표시 끄기"}
+              title={chatBadgeMuted ? "새 채팅 표시 켜기" : "새 채팅 표시 끄기"}
+              aria-pressed={chatBadgeMuted}
+              onClick={() => setChatBadgeMuted(!chatBadgeMuted)}
+            >
+              {chatBadgeMuted ? (
+                <BellOffIcon size={headerIconSize} />
+              ) : (
+                <BellIcon size={headerIconSize} />
+              )}
+            </button>
+          </>
+        )}
+
+        {surface === "desktop" && onClose && (
+          <button
+            type="button"
+            className="ch-ico"
+            aria-label="채팅 창 닫기"
+            title="닫기 (Esc)"
+            onClick={onClose}
+          >
+            <CloseIcon size={14} />
+          </button>
+        )}
+      </header>
+
+      <div className="ch-body">
+        {inBlocks ? (
+          <ChatBlockList
+            isPending={mutesQuery.isPending}
+            isError={mutesQuery.isError}
+            mutes={mutesQuery.data?.mutes ?? []}
+            onRetry={() => void mutesQuery.refetch()}
+            onUnblock={(accountId, displayName) => void handleUnblock(accountId, displayName)}
+          />
+        ) : (
+          <>
+            <div
+              ref={listRef}
+              className="ch-list"
+              role="log"
+              aria-label="채팅 대화"
+              onScroll={handleListScroll}
+              onClick={() => {
+                if (activeToolsMsgId !== null) setActiveToolsMsgId(null);
+              }}
+            >
+              {chatQuery.isPending ? (
+                <Skeleton label="채팅을 불러오는 중" shape="row" rows={5} />
+              ) : chatQuery.isError ? (
+                <ErrorState
+                  message="채팅을 불러오지 못했습니다"
+                  retry={() => void chatQuery.refetch()}
+                />
+              ) : timeline.length === 0 ? (
+                <EmptyState title="아직 대화가 없습니다">
+                  $005930 또는 $삼성전자처럼 종목을 언급할 수 있습니다.
+                </EmptyState>
+              ) : (
+                timeline.map((entry) =>
+                  entry.kind === "divider" ? (
+                    <div key={entry.id} className="ch-day num" data-divider-kind={entry.variant}>
+                      {entry.label}
+                    </div>
+                  ) : (
+                    <ChatMessageGroup
+                      key={entry.id}
+                      group={entry}
+                      signedIn={signedIn}
+                      isOperator={isOperator}
+                      nowMs={nowMs}
+                      activeToolsMsgId={activeToolsMsgId}
+                      overlayMsgId={overlayMsgId}
+                      symbolQuotes={symbolQuotes}
+                      onToggleTools={(msgId) =>
+                        setActiveToolsMsgId((prev) => (prev === msgId ? null : msgId))
+                      }
+                      onVote={(msg, isOwn) => void handleVote(msg, isOwn)}
+                      onReply={startReply}
+                      onOpenMenu={(menuState) => setOverlay({ kind: "menu", ...menuState })}
+                    />
+                  ),
+                )
+              )}
+            </div>
+
+            <ChatComposer
+              signedIn={signedIn}
+              replyTarget={replyTarget}
+              inputRef={inputRef}
+              onCancelReply={() => setReplyTarget(null)}
+              onSent={handleSent}
+            />
+          </>
+        )}
+
+        {toast !== null && (
+          <div className="ch-toast" role="status" data-testid="chat-toast">
+            <span className="ch-toast-text">{toast.text}</span>
+            {toast.actionLabel && toast.onAction && (
+              <button
+                type="button"
+                className="ch-toast-action"
+                onClick={() => {
+                  const fn = toast.onAction;
+                  setToast(null);
+                  fn?.();
+                }}
+              >
+                {toast.actionLabel}
+              </button>
+            )}
+          </div>
         )}
       </div>
 
-      <form className="comm-chat-composer" onSubmit={handleSubmit}>
-        <div className="comm-chat-input-row">
-          <input
-            type="text"
-            className="ui-field comm-chat-input"
-            value={body}
-            disabled={!signedIn}
-            aria-label="채팅 메시지"
-            placeholder={signedIn ? "메시지 입력 ($종목명 / $005930)" : "로그인 후 채팅할 수 있습니다"}
-            onChange={(event) => {
-              setBody(event.target.value);
-              if (error !== null) setError(null);
-            }}
-          />
-          <button type="submit" className="btn-primary btn-sm" disabled={!signedIn || sending || body.trim() === ""}>
-            전송
-          </button>
-        </div>
-        <div className="comm-chat-foot">
-          <span className="comm-char-count num">
-            {[...body].length}/{CHAT_MAX_LENGTH}
-          </span>
-          {error !== null && <span role="alert" className="comm-field-error">{error}</span>}
-        </div>
-      </form>
-
-      <NicknameDialog
-        open={nickDialogOpen}
-        onClose={() => {
-          pendingSend.current = false;
-          setNickDialogOpen(false);
-        }}
-        onSaved={() => {
-          setNickDialogOpen(false);
-          if (pendingSend.current) {
-            pendingSend.current = false;
-            void performSend();
-          }
-        }}
+      <ChatOverlays
+        surface={surface}
+        overlay={overlay}
+        isOperator={isOperator}
+        onChangeOverlay={setOverlay}
+        onDeleteOwn={handleDeleteMessage}
+        onConfirmDelete={handleDeleteMessage}
+        onReport={handleReport}
+        onBlock={handleBlock}
+        onSanction={handleSanction}
+        onLiftSanction={handleLiftSanction}
       />
     </div>
   );

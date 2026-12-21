@@ -101,6 +101,7 @@ export function PhoneShell({
     watch: createRef<HTMLDivElement | null>(),
     rank: createRef<HTMLDivElement | null>(),
     me: createRef<HTMLDivElement | null>(),
+    chat: createRef<HTMLDivElement | null>(),
   });
   const stockScrollRef = useRef<HTMLDivElement | null>(null);
   const flowScrollRef = useRef<HTMLDivElement | null>(null);
@@ -321,10 +322,11 @@ export function PhoneShell({
   const shownPage = isContentPage(page) ? page : null;
   const pageOwnsPhoneChrome = shownPage !== null && PHONE_SELF_CHROME_PAGES.has(shownPage);
   const stockActive = stockRoute !== null;
+  const chatActive = onWorkspace && route.kind === "screen" && route.screen === "chat";
   const isStockLandscape = stockActive && isLandscapeViewport && !forcePortrait;
   const showSiteHeader =
     page !== "home" &&
-    (screenerOpen || (!stockActive && !isStockLandscape && !pageOwnsPhoneChrome));
+    (screenerOpen || (!stockActive && !chatActive && !isStockLandscape && !pageOwnsPhoneChrome));
   const chromeValue = useMemo<PhoneShellChromeValue>(
     () => ({
       menuOpen,

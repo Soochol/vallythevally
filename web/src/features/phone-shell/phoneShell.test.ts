@@ -148,7 +148,7 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
     expect(groups.map((group) => ({ id: group.id, label: group.label, ids: group.items.map((item) => item.id) }))).toEqual([
       { id: "mine", label: "내 화면", ids: ["home", "watch", "journal"] },
       { id: "market", label: "시장", ids: ["market", "heatmap", "rank", "flow", "etf", "screener"] },
-      { id: "other", label: "그 밖", ids: ["community", "backtest", "me"] },
+      { id: "other", label: "그 밖", ids: ["community", "chat", "backtest", "me"] },
     ]);
 
     const baseOrder = [
@@ -162,6 +162,7 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
       "etf",
       "screener",
       "community",
+      "chat",
       "backtest",
       "me",
     ];
@@ -199,6 +200,13 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
         screenerOpen: false,
       }),
     ).toBe("me");
+    expect(
+      activePhoneMenuId({
+        page: "workspace",
+        route: { kind: "screen", screen: "chat", section: null },
+        screenerOpen: false,
+      }),
+    ).toBe("chat");
     expect(
       activePhoneMenuId({
         page: "workspace",
@@ -254,6 +262,14 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
     expect(
       resolvePhoneHeaderTitle({
         page: "workspace",
+        route: { kind: "screen", screen: "chat", section: null },
+        pathname: "/",
+        screenerOpen: false,
+      }),
+    ).toEqual({ kind: "title", title: "채팅" });
+    expect(
+      resolvePhoneHeaderTitle({
+        page: "workspace",
         route: { kind: "flow", section: null },
         pathname: "/",
         screenerOpen: false,
@@ -300,8 +316,8 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
 });
 
 describe("화면 찾기 규약", () => {
-  it("허용된 6개 화면 경로만 등록하고 알 수 없는 폴더는 무시한다", () => {
-    expect(PHONE_SCREEN_NAMES).toEqual(["home", "watch", "rank", "me", "stock", "flow"]);
+  it("허용된 7개 화면 경로만 등록하고 알 수 없는 폴더는 무시한다", () => {
+    expect(PHONE_SCREEN_NAMES).toEqual(["home", "watch", "rank", "me", "chat", "stock", "flow"]);
     expect(screenNameFromGlobPath("../phone-home/screen.tsx")).toBe("home");
     expect(screenNameFromGlobPath("../phone-stock/screen.tsx")).toBe("stock");
     expect(screenNameFromGlobPath("../phone-unknown/screen.tsx")).toBeNull();

@@ -17,6 +17,7 @@ import {
   BacktestIcon,
   ChartIcon,
   ChatIcon,
+  DocumentIcon,
   EtfIcon,
   FunnelIcon,
   HeatmapIcon,
@@ -67,6 +68,8 @@ function menuTileIcon(id: PhoneMenuTileId): ReactNode {
     case "screener":
       return <FunnelIcon size={18} />;
     case "community":
+      return <DocumentIcon size={18} />;
+    case "chat":
       return <ChatIcon size={18} />;
     case "backtest":
       return <BacktestIcon size={18} />;
