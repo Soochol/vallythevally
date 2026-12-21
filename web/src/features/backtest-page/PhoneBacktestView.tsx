@@ -2,19 +2,24 @@ import { useMemo, useState } from "react";
 import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { ChartIcon, ChevronIcon, ListIcon, MoreIcon, SlidersIcon } from "../../ui/icons";
+import type { ScriptAnalysis } from "../../wasm/script/script";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import {
   formatNumber,
+  locate,
   setParamValue,
+  setPeriod,
+  setStart,
   type Located,
   type LocatedParam,
   type PeriodCode,
 } from "./codeText";
 import { direction, formatPercent, formatPoints, formatRatio } from "./compare";
 import type { Curves, Focus } from "./curves";
+import { findTradeIndex } from "./diagnostics";
 import { EquityChart } from "./EquityChart";
 import {
   PhoneBacktestMetricsSheet,
@@ -69,14 +74,87 @@ export interface PhoneBacktestViewProps {
   readonly onFocus: (focus: Focus) => void;
   readonly onPickSource: (source: string) => void;
   readonly onUndo: () => void;
-  readonly onSetPeriod: (code: PeriodCode) => void;
-  readonly onSetStart: (start: string | null) => void;
+  readonly onApplyEdit: (located: Located) => void;
   readonly onApplyParamsAndRun: (located: Located) => void;
   readonly onRerun: () => void;
   readonly onRecordRun: () => void;
   readonly onOpenRun: (run: ExperimentRun) => void;
   readonly onLoadCandidates: () => void;
   readonly onCloseCandidates: () => void;
+}
+
+export interface PhoneBacktestScreenProps {
+  readonly activeName: string;
+  readonly source: string;
+  readonly analysis: ScriptAnalysis | null;
+  readonly run: {
+    readonly phase: RunPhase;
+    readonly resultSource: string | null;
+    readonly located: Located | null;
+    readonly failure: string | null;
+  };
+  readonly serverPending: boolean;
+  readonly result: BacktestResult | null;
+  readonly stale: boolean;
+  readonly diagnostics: ReadonlyArray<Pick<BacktestDiagnostic, "line" | "col" | "category" | "message">>;
+  readonly verdictReport: VerdictReport | null;
+  readonly curves: Curves | null;
+  readonly focus: Focus;
+  readonly windows: readonly WindowReturn[];
+  readonly runs: readonly ExperimentRun[];
+  readonly minute: boolean;
+  readonly pinnable: boolean;
+  readonly canUndo: boolean;
+  readonly candidatesState: CandidatesState;
+  readonly onFocus: (focus: Focus) => void;
+  readonly onPickSource: (source: string) => void;
+  readonly onUndo: () => void;
+  readonly onEdit: (located: Located) => void;
+  readonly onTune: (located: Located) => void;
+  readonly onRunNow: () => void;
+  readonly onLoadMinute: () => void;
+  readonly onRecordRun: () => void;
+  readonly onOpenRun: (run: ExperimentRun) => void;
+  readonly onLoadCandidates: () => void;
+  readonly onCloseCandidates: () => void;
+}
+
+export function PhoneBacktestScreen({
+  analysis,
+  run,
+  serverPending,
+  minute,
+  source,
+  onEdit,
+  onTune,
+  onRunNow,
+  onLoadMinute,
+  ...rest
+}: PhoneBacktestScreenProps) {
+  const phoneLocated = run.located ?? (analysis?.ok ? locate(source, analysis.source) : null);
+  const phoneCurrent = phoneLocated !== null && phoneLocated.source === source;
+  const triggerRun = () => {
+    if (!minute) onRunNow();
+    else onLoadMinute();
+  };
+  return (
+    <PhoneBacktestView
+      {...rest}
+      source={source}
+      phase={run.phase}
+      resultSource={run.resultSource}
+      located={phoneLocated}
+      current={phoneCurrent}
+      failure={minute || !serverPending ? run.failure : null}
+      minute={minute}
+      onApplyEdit={onEdit}
+      onApplyParamsAndRun={(nextLocated) => {
+        onTune(nextLocated);
+        triggerRun();
+      }}
+      onRerun={triggerRun}
+    />
+  );
 }
 
 function paramStep(param: LocatedParam): number {
@@ -110,8 +188,7 @@ export function PhoneBacktestView({
   onFocus,
   onPickSource,
   onUndo,
-  onSetPeriod,
-  onSetStart,
+  onApplyEdit,
   onApplyParamsAndRun,
   onRerun,
   onRecordRun,
@@ -149,6 +226,28 @@ export function PhoneBacktestView({
     if (activeLocated === null) return;
     const next = setParamValue(activeLocated, paramId, value);
     setDraft({ baseSource: source, located: next });
+  };
+
+  const handleSetPeriod = (code: PeriodCode) => {
+    if (activeLocated === null) return;
+    const next = setPeriod(activeLocated, code);
+    setDraft(null);
+    onApplyEdit(next);
+  };
+
+  const handleSetStart = (start: string | null) => {
+    if (activeLocated === null) return;
+    const next = setStart(activeLocated, start);
+    setDraft(null);
+    onApplyEdit(next);
+  };
+
+  const handleSelectDiagnosticTrade = (colIndex: number) => {
+    if (result === null) return;
+    const matched = findTradeIndex(result, colIndex);
+    if (matched >= 0) {
+      setSheet({ kind: "trade", index: matched });
+    }
   };
 
   const handleRerun = () => {
@@ -458,7 +557,7 @@ export function PhoneBacktestView({
 
       <PhoneBacktestMoreSheet
         open={sheet?.kind === "more"}
-        source={source}
+        source={previewSource}
         located={activeLocated}
         current={current}
         result={result}
@@ -466,8 +565,8 @@ export function PhoneBacktestView({
         pinnable={pinnable}
         canUndo={canUndo}
         onClose={() => setSheet(null)}
-        onSetPeriod={onSetPeriod}
-        onSetStart={onSetStart}
+        onSetPeriod={handleSetPeriod}
+        onSetStart={handleSetStart}
         onPickSource={onPickSource}
         onUndo={onUndo}
         onRecordRun={onRecordRun}
@@ -488,6 +587,7 @@ export function PhoneBacktestView({
         result={result}
         source={resultSource}
         minute={minute}
+        onSelectTrade={handleSelectDiagnosticTrade}
         onClose={() => setSheet(null)}
       />
 

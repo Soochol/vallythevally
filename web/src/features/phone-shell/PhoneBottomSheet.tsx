@@ -1,5 +1,7 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { trapTab } from "../../ui/DialogParts";
 import { CloseIcon } from "../../ui/icons";
+import { mountLayer } from "../../ui/topLayer";
 
 export interface PhoneBottomSheetProps {
   readonly open: boolean;
@@ -19,36 +21,34 @@ function PhoneBottomSheetDialog({
   onClose,
   children,
 }: Omit<PhoneBottomSheetProps, "open">) {
+  const backdropRef = useRef<HTMLDivElement | null>(null);
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    const backdrop = backdropRef.current;
+    if (!backdrop) return;
     const active = document.activeElement;
     const previous = active instanceof HTMLElement && active !== document.body ? active : null;
+    const unmount = mountLayer(backdrop, {
+      backdrop: true,
+      focus: false,
+      focusTarget: previous,
+      onClose: () => onCloseRef.current(),
+    });
     sheetRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
-      onCloseRef.current();
-    };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      if (previous?.isConnected) {
-        previous.focus();
-      }
-    };
+    return unmount;
   }, []);
 
   return (
-    <>
-      <div
-        className="phone-menu-scrim"
-        aria-hidden="true"
-        onClick={onClose}
-      />
+    <div
+      ref={backdropRef}
+      className="phone-menu-scrim"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
       <div
         ref={sheetRef}
         role="dialog"
@@ -57,6 +57,7 @@ function PhoneBottomSheetDialog({
         data-testid={testId}
         tabIndex={-1}
         className={className ? `phone-menu-sheet ${className}` : "phone-menu-sheet"}
+        onKeyDown={trapTab}
       >
         <button
           type="button"
@@ -83,7 +84,7 @@ function PhoneBottomSheetDialog({
 
         <div className="phone-menu-body">{children}</div>
       </div>
-    </>
+    </div>
   );
 }
 

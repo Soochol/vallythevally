@@ -189,6 +189,10 @@ export function PhoneBacktestMoreSheet({
   const activePeriod = periodIn(located);
   const activeStart = startIn(located);
 
+  useEffect(() => {
+    setSaveMessage(null);
+  }, [open, source]);
+
   const handleSave = async () => {
     if (saving) return;
     setSaving(true);
@@ -386,6 +390,7 @@ export interface PhoneBacktestTradeSheetProps {
   readonly result: BacktestResult | null;
   readonly source: string | null;
   readonly minute: boolean;
+  readonly onSelectTrade: (index: number) => void;
   readonly onClose: () => void;
 }
 
@@ -394,6 +399,7 @@ export function PhoneBacktestTradeSheet({
   result,
   source,
   minute,
+  onSelectTrade,
   onClose,
 }: PhoneBacktestTradeSheetProps) {
   return (
@@ -443,7 +449,7 @@ export function PhoneBacktestTradeSheet({
           )}
 
           <div className="phone-bt-embedded">
-            <TradeDiagnostics columns={result.columns} onPick={() => {}} />
+            <TradeDiagnostics columns={result.columns} onPick={(index) => onSelectTrade(index)} />
           </div>
         </div>
       )}

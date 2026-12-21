@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
 import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
@@ -328,6 +328,17 @@ export function PhoneJournalTradeSheet({
 }: PhoneJournalTradeSheetProps) {
   const [highlightFill, setHighlightFill] = useState<JournalFill | null>(null);
 
+  useEffect(() => {
+    setHighlightFill(null);
+  }, [trade?.id]);
+
+  const chartTrades = useMemo(() => (trade ? [trade] : []), [trade]);
+
+  const handleClose = () => {
+    onFlushMemo?.();
+    onClose();
+  };
+
   const fills = useMemo(() => {
     if (trade === null) return [];
     const out: { readonly fill: JournalFill; readonly seq: number; readonly multi: boolean }[] = [];
@@ -362,7 +373,7 @@ export function PhoneJournalTradeSheet({
       ariaLabel={trade !== null ? `${trade.name} 거래 상세` : "거래 상세"}
       title={trade?.name}
       testId="phone-journal-trade-sheet"
-      onClose={onClose}
+      onClose={handleClose}
     >
       {trade !== null && (
         <div className="phone-jrn-trade-sheet-body">
@@ -396,7 +407,7 @@ export function PhoneJournalTradeSheet({
 
           <div className="phone-jrn-chart-box">
             <JournalCandleChart
-              trades={[trade]}
+              trades={chartTrades}
               tf={activeTf}
               today={today}
               afterCost={afterCost}
@@ -451,7 +462,15 @@ export function PhoneJournalTradeSheet({
                   {fills.map(({ fill, seq, multi }) => (
                     <tr
                       key={`${fill.side}-${fill.orderNo}-${seq}`}
+                      tabIndex={0}
+                      aria-selected={highlightFill === fill}
                       onClick={() => setHighlightFill((prev) => (prev === fill ? null : fill))}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setHighlightFill((prev) => (prev === fill ? null : fill));
+                        }
+                      }}
                     >
                       <td>
                         <span className={fill.side === "sell" ? "phone-jrn-tone-dn" : "phone-jrn-tone-up"}>

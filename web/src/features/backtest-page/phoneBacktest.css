@@ -621,4 +621,12 @@
     max-width: 100%;
     overflow-x: hidden;
   }
+
+  .bt-example {
+    min-height: var(--touch-min);
+  }
+
+  .bt-speech-input {
+    font-size: var(--fs-l);
+  }
 }

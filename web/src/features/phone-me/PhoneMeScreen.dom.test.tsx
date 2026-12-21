@@ -103,11 +103,10 @@ test("계정·설정 화면은 탭과 하단 바 없이 평면 목록, 인라인
   expect(profile.textContent).toContain("홍길동");
   expect(profile.textContent).toContain("Google");
 
-  fireEvent.click(screen.getByTestId("phone-me-quote-row"));
-  expect(useSelectionStore.getState().dialog).toEqual({
-    kind: "system-settings",
-    place: { at: "menu", menu: "kiwoom" },
-  });
+  const quoteRow = screen.getByTestId("phone-me-quote-row");
+  expect(quoteRow.tagName).toBe("DIV");
+  fireEvent.click(quoteRow);
+  expect(useSelectionStore.getState().dialog).toBeNull();
 
   const colorGroup = screen.getByRole("group", { name: "색상" });
   fireEvent.click(within(colorGroup).getByRole("button", { name: "화이트" }));
@@ -200,6 +199,14 @@ test("증권사 계좌 행을 누르면 보유 종목과 미체결 하위 보기
   renderPhoneMe();
 
   expect(screen.queryByTestId("phone-me-logout-row")).toBeNull();
+  const quoteRow = screen.getByTestId("phone-me-quote-row");
+  expect(quoteRow.tagName).toBe("BUTTON");
+  fireEvent.click(quoteRow);
+  expect(useSelectionStore.getState().dialog).toEqual({
+    kind: "system-settings",
+    place: { at: "menu", menu: "kiwoom" },
+  });
+
   fireEvent.click(screen.getByTestId("phone-me-account-settings-row"));
   expect(useSelectionStore.getState().dialog).toEqual({
     kind: "system-settings",
@@ -208,6 +215,7 @@ test("증권사 계좌 행을 누르면 보유 종목과 미체결 하위 보기
 
   fireEvent.click(screen.getByTestId("phone-me-broker-row"));
   expect(screen.getByTestId("phone-me-screen").getAttribute("data-me-view")).toBe("broker");
+  expect(screen.getByRole("button", { name: "연결 설정" })).toBeTruthy();
 
   await waitFor(() => {
     expect(screen.getByTestId("phone-me-holdings").textContent).toContain("삼성전자");
@@ -216,4 +224,25 @@ test("증권사 계좌 행을 누르면 보유 종목과 미체결 하위 보기
 
   fireEvent.click(screen.getByTestId("phone-me-broker-back"));
   expect(screen.getByTestId("phone-me-screen").getAttribute("data-me-view")).toBe("list");
+});
+
+test("공개 모드에서 금고가 없으면 연결 설정을 숨기고 시세 행은 정적 표시하며 로그아웃 상태에서도 계정 설정을 연다", () => {
+  useServerModeStore.setState({ kind: "public" });
+  useAccountStore.setState({ status: { state: "signed_out" } });
+
+  renderPhoneMe();
+
+  const quoteRow = screen.getByTestId("phone-me-quote-row");
+  expect(quoteRow.tagName).toBe("DIV");
+  expect(quoteRow.querySelector("svg")).toBeNull();
+
+  fireEvent.click(screen.getByTestId("phone-me-account-settings-row"));
+  expect(useSelectionStore.getState().dialog).toEqual({
+    kind: "system-settings",
+    place: { at: "menu", menu: "account" },
+  });
+
+  fireEvent.click(screen.getByTestId("phone-me-broker-row"));
+  expect(screen.getByTestId("phone-me-screen").getAttribute("data-me-view")).toBe("broker");
+  expect(screen.queryByRole("button", { name: "연결 설정" })).toBeNull();
 });

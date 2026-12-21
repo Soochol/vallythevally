@@ -2,10 +2,10 @@ import { useRef, useState } from "react";
 import { usePublicMode } from "../../api/serverMode";
 import { chooseThemeMode, THEME_MODE_OPTIONS } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
-import { useAccountStore } from "../../stores/account";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
+import { brokerMenuAvailable } from "../../vault-client/config";
 import { AccountAvatar } from "../account-menu/AccountAvatar";
 import { LogoutConfirm } from "../account-menu/LogoutConfirm";
 import { usePublicQuoteLink } from "../account-menu/publicQuoteLink";
@@ -46,7 +46,7 @@ export default function PhoneMeScreen({
 
   const accountMenuView = useAccountMenuView();
   const publicMode = usePublicMode();
-  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
+  const canOpenBrokerSettings = !publicMode || brokerMenuAvailable();
   const connection = useRealtimeStore((s) => s.connection);
   const link = useKiwoomLinkStore((s) => s.status);
   const publicLink = usePublicQuoteLink();
@@ -77,13 +77,17 @@ export default function PhoneMeScreen({
             <span>계정 · 설정</span>
           </button>
           <h2 className="phone-me-subhead-title">증권사 계좌</h2>
-          <button
-            type="button"
-            className="phone-me-subhead-action"
-            onClick={() => openSystemSettings("kiwoom")}
-          >
-            연결 설정
-          </button>
+          {canOpenBrokerSettings ? (
+            <button
+              type="button"
+              className="phone-me-subhead-action"
+              onClick={() => openSystemSettings("kiwoom")}
+            >
+              연결 설정
+            </button>
+          ) : (
+            <span className="phone-me-subhead-spacer" aria-hidden="true" />
+          )}
         </div>
         <div ref={scrollRef} className="phone-shell-scroll">
           <MeAccountSection
@@ -114,19 +118,29 @@ export default function PhoneMeScreen({
 
           <section aria-label="연결" className="phone-me-group">
             <h2 className="phone-me-group-label">연결</h2>
-            <button
-              type="button"
-              className="phone-me-row"
-              data-testid="phone-me-quote-row"
-              onClick={() => openSystemSettings("kiwoom")}
-            >
-              <span className="phone-me-row-label">시세</span>
-              <span className="phone-me-row-end">
-                <span className="phone-me-status-dot" data-tone={quoteStatus.tone} aria-hidden="true" />
-                <span>{quoteStatus.text}</span>
-                <ChevronRightIcon size={16} />
-              </span>
-            </button>
+            {canOpenBrokerSettings ? (
+              <button
+                type="button"
+                className="phone-me-row"
+                data-testid="phone-me-quote-row"
+                onClick={() => openSystemSettings("kiwoom")}
+              >
+                <span className="phone-me-row-label">시세</span>
+                <span className="phone-me-row-end">
+                  <span className="phone-me-status-dot" data-tone={quoteStatus.tone} aria-hidden="true" />
+                  <span>{quoteStatus.text}</span>
+                  <ChevronRightIcon size={16} />
+                </span>
+              </button>
+            ) : (
+              <div className="phone-me-row phone-me-row-inline" data-testid="phone-me-quote-row">
+                <span className="phone-me-row-label">시세</span>
+                <span className="phone-me-row-end">
+                  <span className="phone-me-status-dot" data-tone={quoteStatus.tone} aria-hidden="true" />
+                  <span>{quoteStatus.text}</span>
+                </span>
+              </div>
+            )}
             <button
               type="button"
               className="phone-me-row"
@@ -194,7 +208,7 @@ export default function PhoneMeScreen({
               type="button"
               className="phone-me-row"
               data-testid="phone-me-account-settings-row"
-              onClick={() => openSystemSettings(publicMode && signedIn ? "account" : "general")}
+              onClick={() => openSystemSettings(publicMode ? "account" : "general")}
             >
               <span className="phone-me-row-label">계정 설정</span>
               <span className="phone-me-row-end">

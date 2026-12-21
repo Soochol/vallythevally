@@ -18,6 +18,7 @@ const fetchBacktestVerdictMock = vi.fn();
 const fetchBacktestTraceMock = vi.fn();
 const fetchBacktestCandidatesMock = vi.fn();
 const fetchStrategiesMock = vi.fn();
+const saveStrategyMock = vi.fn();
 
 vi.mock("lightweight-charts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("lightweight-charts")>();
@@ -60,7 +61,7 @@ vi.mock("../../api/backtest", () => ({
 vi.mock("../../api/strategies", () => ({
   fetchStrategies: (...args: unknown[]) => fetchStrategiesMock(...args),
   fetchStrategy: vi.fn(),
-  saveStrategy: vi.fn(),
+  saveStrategy: (...args: unknown[]) => saveStrategyMock(...args),
   deleteStrategy: vi.fn(),
 }));
 
@@ -73,13 +74,18 @@ sell(when=close < sma(close, n))
 `;
 
 function sourceMetaFor(src: string): BacktestSource {
+  const lines = src.split("\n");
+  const line1 = lines[0] ?? "";
+  const line2 = lines[1] ?? "";
+  const periodMatch = /period=("[^"]*")/.exec(line1);
+  const periodLiteral = periodMatch?.[1] ?? '"1D"';
+  const periodCol = line1.indexOf(periodLiteral) + 1;
   const match = /param\((\d+),/.exec(src);
   const valStr = match?.[1] ?? "20";
-  const line2 = src.split("\n")[1] ?? "";
   const col = line2.indexOf(valStr) + 1;
   return {
-    strategy: { line: 1, col: 1, endLine: 1, endCol: 35 },
-    period: { line: 1, col: 28, endLine: 1, endCol: 34 },
+    strategy: { line: 1, col: 1, endLine: 1, endCol: line1.length + 1 },
+    period: periodCol > 0 ? { line: 1, col: periodCol, endLine: 1, endCol: periodCol + periodLiteral.length } : null,
     params: [
       {
         id: 0,
@@ -246,11 +252,16 @@ beforeEach(() => {
   fetchBacktestTraceMock.mockReset();
   fetchBacktestCandidatesMock.mockReset();
   fetchStrategiesMock.mockReset();
+  saveStrategyMock.mockReset();
   writeDraft(SAMPLE_SOURCE);
   writeAutoRun(true);
 
   const sampleMetrics = makeResult(0.32).metrics;
   fetchStrategiesMock.mockResolvedValue([]);
+  saveStrategyMock.mockImplementation(async (payload: { id: string; name: string; source: string; revision: number }) => ({
+    ...payload,
+    updatedAt: 1_710_000_000,
+  }));
   fetchBacktestVerdictMock.mockResolvedValue({
     splitDay: "2024-07-01",
     inSample: sampleMetrics,
@@ -382,5 +393,41 @@ test("자동 실행이 켜진 상태에서도 조건 탭 파라미터 변경 후
   await waitFor(() => {
     expect(screen.getByTestId("phone-bt-kpis").querySelector('[data-kpi="total"]')?.textContent).toContain("52.0%");
   });
+  view.client.clear();
+});
+
+test("조건 탭에서 파라미터 슬라이더를 바꾼 뒤 더 보기 시트에서 봉 주기를 바꾸거나 저장해도 슬라이더 편집이 유지된다", async () => {
+  writeAutoRun(false);
+  const view = renderPhone(<BacktestPage />);
+
+  const bottomBar = screen.getByTestId("phone-bottom-bar");
+  fireEvent.click(within(bottomBar).getByRole("tab", { name: "조건" }));
+  fireEvent.click(screen.getByTestId("phone-bt-rerun"));
+  await waitFor(() => expect(screen.getByTestId("phone-bt-kpis").textContent).toContain("32.0%"));
+
+  fireEvent.click(within(bottomBar).getByRole("tab", { name: "조건" }));
+  const slider = within(screen.getByTestId("phone-bt-params")).getByRole("slider", { name: "돌파 기간" });
+  fireEvent.change(slider, { target: { value: "45" } });
+  expect(screen.getByTestId("phone-bt-readonly-code").textContent).toContain("param(45, 10, 60");
+
+  fireEvent.click(screen.getByTestId("phone-bt-more-trigger"));
+  const moreSheet = screen.getByTestId("phone-bt-more-sheet");
+  fireEvent.click(within(moreSheet).getByRole("button", { name: "전략 저장" }));
+  await waitFor(() => {
+    expect(saveStrategyMock).toHaveBeenCalled();
+    expect(moreSheet.textContent).toContain("저장했습니다");
+  });
+  expect((saveStrategyMock.mock.calls[0]?.[0] as { source: string }).source).toContain("param(45, 10, 60");
+
+  fireEvent.click(within(moreSheet).getByRole("button", { name: "주" }));
+  await waitFor(() => {
+    expect(moreSheet.textContent).not.toContain("저장했습니다");
+  });
+  fireEvent.click(within(moreSheet).getByRole("button", { name: "닫기" }));
+
+  const updatedCode = screen.getByTestId("phone-bt-readonly-code").textContent ?? "";
+  expect(updatedCode).toContain('period="1W"');
+  expect(updatedCode).toContain("param(45, 10, 60");
+  expect((within(screen.getByTestId("phone-bt-params")).getByRole("slider", { name: "돌파 기간" }) as HTMLInputElement).value).toBe("45");
   view.client.clear();
 });

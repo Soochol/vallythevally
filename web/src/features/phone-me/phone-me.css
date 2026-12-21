@@ -210,6 +210,11 @@
   color: var(--text);
 }
 
+.phone-me-subhead-spacer {
+  flex: none;
+  min-width: var(--touch-min);
+}
+
 .phone-me-subhead-title {
   margin: 0;
   min-width: 0;

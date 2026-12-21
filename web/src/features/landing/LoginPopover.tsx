@@ -51,46 +51,15 @@ export function LoginPopover({ anchor, failure, leaving, error, desktopApp = isD
       ? `기본 브라우저에서 ${PROVIDER_NAME[leaving]} 로그인을 진행합니다`
       : `${PROVIDER_NAME[leaving]} 로그인 화면으로 이동합니다`;
 
-  if (!desktop) {
-    return (
-      <PhoneBottomSheet open title="로그인" ariaLabel="로그인" testId="phone-login-sheet" onClose={onClose}>
-        <div className="landing-login-sheet-body">
-          {failure && <p role="status" className="text-m text-text-2">{failure}</p>}
-          {error && <p role="alert" className="text-m text-danger">{error}</p>}
-          <div className="flex flex-col gap-2">
-            {PROVIDERS.map((provider) => {
-              const { label, phoneClassName, icon } = PROVIDER_BUTTONS[provider];
-              return (
-                <button key={provider} type="button" className={phoneClassName} disabled={leaving !== null} onClick={() => onLogin(provider)}>
-                  {icon}
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-          {leavingText && <p role="status" className="text-m text-text">{leavingText}</p>}
-          <p className="text-s text-text-2">로그인하면 이용약관과 개인정보처리방침에 동의합니다.</p>
-          <p className="text-s text-text-3">Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.</p>
-          <p className="text-s text-text-3">Google과 네이버는 서로 다른 계정입니다. 같은 사람이어도 셋업이 따로 저장됩니다.</p>
-          <div className="landing-sheet-legal">
-            <a href={LEGAL_PATHS.terms} target="_blank" rel="noopener noreferrer" className="landing-sheet-legal-link">이용약관</a>
-            <a href={LEGAL_PATHS.privacy} target="_blank" rel="noopener noreferrer" className="landing-sheet-legal-link">개인정보처리방침</a>
-          </div>
-        </div>
-      </PhoneBottomSheet>
-    );
-  }
-
-  return (
-    <Popover role="dialog" aria-label="로그인" anchor={anchor} placement="bottom" onClose={onClose} className="flex w-[300px] flex-col gap-3 p-4">
-      <h2 className="text-l font-semibold">로그인</h2>
+  const content = (
+    <>
       {failure && <p role="status" className="text-m text-text-2">{failure}</p>}
       {error && <p role="alert" className="text-m text-danger">{error}</p>}
       <div className="flex flex-col gap-2">
         {PROVIDERS.map((provider) => {
-          const { label, className, icon } = PROVIDER_BUTTONS[provider];
+          const { label, className, phoneClassName, icon } = PROVIDER_BUTTONS[provider];
           return (
-            <button key={provider} type="button" className={className} disabled={leaving !== null} onClick={() => onLogin(provider)}>
+            <button key={provider} type="button" className={desktop ? className : phoneClassName} disabled={leaving !== null} onClick={() => onLogin(provider)}>
               {icon}
               {label}
             </button>
@@ -98,15 +67,40 @@ export function LoginPopover({ anchor, failure, leaving, error, desktopApp = isD
         })}
       </div>
       {leavingText && <p role="status" className="text-m text-text">{leavingText}</p>}
-      <p className="text-s text-text-2">
-        로그인하면{" "}
-        <a href={LEGAL_PATHS.terms} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-text">이용약관</a>
-        과{" "}
-        <a href={LEGAL_PATHS.privacy} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-text">개인정보처리방침</a>
-        에 동의합니다.
-      </p>
+      {desktop ? (
+        <p className="text-s text-text-2">
+          로그인하면{" "}
+          <a href={LEGAL_PATHS.terms} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-text">이용약관</a>
+          과{" "}
+          <a href={LEGAL_PATHS.privacy} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-text">개인정보처리방침</a>
+          에 동의합니다.
+        </p>
+      ) : (
+        <p className="text-s text-text-2">로그인하면 이용약관과 개인정보처리방침에 동의합니다.</p>
+      )}
       <p className="text-s text-text-3">Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.</p>
       <p className="text-s text-text-3">Google과 네이버는 서로 다른 계정입니다. 같은 사람이어도 셋업이 따로 저장됩니다.</p>
+      {!desktop && (
+        <div className="landing-sheet-legal">
+          <a href={LEGAL_PATHS.terms} target="_blank" rel="noopener noreferrer" className="landing-sheet-legal-link">이용약관</a>
+          <a href={LEGAL_PATHS.privacy} target="_blank" rel="noopener noreferrer" className="landing-sheet-legal-link">개인정보처리방침</a>
+        </div>
+      )}
+    </>
+  );
+
+  if (!desktop) {
+    return (
+      <PhoneBottomSheet open title="로그인" ariaLabel="로그인" testId="phone-login-sheet" onClose={onClose}>
+        <div className="landing-login-sheet-body">{content}</div>
+      </PhoneBottomSheet>
+    );
+  }
+
+  return (
+    <Popover role="dialog" aria-label="로그인" anchor={anchor} placement="bottom" onClose={onClose} className="flex w-[300px] flex-col gap-3 p-4">
+      <h2 className="text-l font-semibold">로그인</h2>
+      {content}
     </Popover>
   );
 }

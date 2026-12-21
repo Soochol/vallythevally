@@ -10,6 +10,7 @@ import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { mountLayer } from "../../ui/topLayer";
 import {
   createScreenRegistry,
   PhoneBottomSheet,
@@ -177,6 +178,71 @@ describe("PhoneBottomSheet", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByTestId("filter-sheet")).toBeNull();
+  });
+
+  it("Tab과 Shift+Tab 초점을 시트 안에 가두고 중첩 레이어와 LIFO 순서로 Escape를 처리한다", () => {
+    function NestedHarness() {
+      const [open, setOpen] = useState(true);
+      return (
+        <div>
+          <button type="button" data-testid="outside-btn">
+            바깥 버튼
+          </button>
+          <PhoneBottomSheet
+            open={open}
+            ariaLabel="필터 설정"
+            title="필터"
+            testId="filter-sheet"
+            onClose={() => setOpen(false)}
+          >
+            <button type="button" data-testid="inner-first">
+              첫 번째
+            </button>
+            <button type="button" data-testid="inner-last">
+              마지막
+            </button>
+          </PhoneBottomSheet>
+        </div>
+      );
+    }
+
+    render(<NestedHarness />);
+    const dialog = screen.getByTestId("filter-sheet");
+    const handleBtn = screen.getByRole("button", { name: "필터 설정 닫기" });
+    const innerLast = screen.getByTestId("inner-last");
+
+    expect(document.activeElement).toBe(dialog);
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(innerLast);
+
+    fireEvent.keyDown(dialog, { key: "Tab" });
+    expect(document.activeElement).toBe(handleBtn);
+
+    fireEvent.keyDown(dialog, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(innerLast);
+
+    const nestedPanel = document.createElement("div");
+    document.body.append(nestedPanel);
+    let nestedClosed = false;
+    const unmountNested = mountLayer(nestedPanel, {
+      focus: false,
+      restoreFocus: false,
+      onClose: () => {
+        nestedClosed = true;
+        unmountNested();
+      },
+    });
+
+    try {
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(nestedClosed).toBe(true);
+      expect(screen.getByTestId("filter-sheet")).toBeTruthy();
+
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByTestId("filter-sheet")).toBeNull();
+    } finally {
+      nestedPanel.remove();
+    }
   });
 });
 

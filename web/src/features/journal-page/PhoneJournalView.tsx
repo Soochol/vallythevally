@@ -179,6 +179,7 @@ export function PhoneJournalView({
   const toggleFilter = useJournalStore((s) => s.toggleFilter);
   const clearFilter = useJournalStore((s) => s.clearFilter);
   const setSort = useJournalStore((s) => s.setSort);
+  const resetSort = useJournalStore((s) => s.resetSort);
   const setQuick = useJournalStore((s) => s.setQuick);
   const selectTrade = useJournalStore((s) => s.selectTrade);
   const setTf = useJournalStore((s) => s.setTf);
@@ -365,8 +366,7 @@ export function PhoneJournalView({
   const handleResetFilters = () => {
     clearFilter("*");
     setSelectedDay(null);
-    if (sort !== "time") setSort("time");
-    else if (sortDir !== -1) setSort("time");
+    resetSort();
   };
 
   const handleJumpToPeriod = (nextPeriod: JournalPeriod) => {
