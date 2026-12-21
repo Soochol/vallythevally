@@ -102,7 +102,7 @@ test("한 번도 앞에 나오지 않은 창의 종목도 작업 영역에 있�
   expect(hubStreams(hub)).not.toContain(BOOK_KEY);
 });
 
-test("KRX·NXT 호가도 통합 등록 하나로 직결에서 받고, 잔량이 없는 거래소의 마지막 호가는 지워지지 않는다", async ({ page, context, scenario, kiwoom, hub }) => {
+test("KRX·NXT 10호가창은 거래소별 0D를 추가 등록하고, 도착 전 추출 호가와 빈 거래소 유지도 동작한다", async ({ page, context, scenario, kiwoom, hub }) => {
   await showDirectMeta(context);
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [CODE] }] });
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
@@ -113,8 +113,11 @@ test("KRX·NXT 호가도 통합 등록 하나로 직결에서 받고, 잔량이 
   const ask = book.getByTestId("book-total-ask");
   const bid = book.getByTestId("book-total-bid");
   const send = (krx: { ask: number; bid: number }, nxt: { ask: number; bid: number }) => sendTo(kiwoom, KEY_ONE.appKey, exchangeBookFrame(CODE, 70_000, krx, nxt));
+  const registeredBooks = () =>
+    new Set(kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket)).filter((entry) => entry.startsWith("0D:") && entry.includes(CODE)));
 
   await pickDesktopVenue(page, "KRX");
+  await expect.poll(registeredBooks).toEqual(new Set([`0D:${CODE}_AL`, `0D:${CODE}`]));
   await expect.poll(() => hubStreams(hub).some((stream) => stream.startsWith("book|"))).toBe(false);
   send({ ask: 21, bid: 22 }, { ask: 31, bid: 32 });
   await expect(ask).toHaveText("210");
@@ -126,6 +129,7 @@ test("KRX·NXT 호가도 통합 등록 하나로 직결에서 받고, 잔량이 
   await expect(bid).toHaveText("220");
 
   await pickDesktopVenue(page, "NXT");
+  await expect.poll(registeredBooks).toEqual(new Set([`0D:${CODE}_AL`, `0D:${CODE}`, `0D:${CODE}_NX`]));
   send({ ask: 41, bid: 42 }, { ask: 51, bid: 52 });
   await expect(ask).toHaveText("510");
   await expect(bid).toHaveText("520");
@@ -137,8 +141,6 @@ test("KRX·NXT 호가도 통합 등록 하나로 직결에서 받고, 잔량이 
   await expect(ask).toHaveText("0");
   await expect(book.getByTestId("feed-rejected")).toHaveCount(0);
 
-  const registered = kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket)).filter((entry) => entry.startsWith("0D:") && entry.includes(CODE));
-  expect(registered).toEqual([`0D:${CODE}_AL`]);
   expect(hubStreams(hub).filter((stream) => stream.startsWith("book|"))).toEqual([]);
 });
 

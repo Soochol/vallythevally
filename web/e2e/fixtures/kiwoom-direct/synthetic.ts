@@ -307,6 +307,113 @@ export interface ExchangeQuantity {
   readonly bid: number;
 }
 
+export interface BookDepthLevel {
+  readonly price: number;
+  readonly quantity: number;
+}
+
+export interface DirectVenueBookOptions {
+  readonly item: string;
+  readonly asks: readonly BookDepthLevel[];
+  readonly bids: readonly BookDepthLevel[];
+  readonly totalAsk: number;
+  readonly totalBid: number;
+  readonly hhmmss?: string;
+}
+
+export function directVenueBookFrame({ item, asks, bids, totalAsk, totalBid, hhmmss = "100005" }: DirectVenueBookOptions): string {
+  const values: Record<string, string> = {
+    "21": hhmmss,
+    "23": "0",
+    "24": "0",
+    "121": String(totalAsk),
+    "125": String(totalBid),
+  };
+  asks.slice(0, 10).forEach((level, index) => {
+    const depth = index + 1;
+    values[String(40 + depth)] = String(level.price);
+    values[String(60 + depth)] = String(level.quantity);
+  });
+  bids.slice(0, 10).forEach((level, index) => {
+    const depth = index + 1;
+    values[String(50 + depth)] = String(level.price);
+    values[String(70 + depth)] = String(level.quantity);
+  });
+  return JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item, values }] });
+}
+
+export interface SplitExchangeLevel {
+  readonly price: number;
+  readonly krx: number;
+  readonly nxt: number;
+}
+
+export interface SplitExchangeBookOptions {
+  readonly code: string;
+  readonly asks: readonly SplitExchangeLevel[];
+  readonly bids: readonly SplitExchangeLevel[];
+  readonly totalKrxAsk?: number;
+  readonly totalKrxBid?: number;
+  readonly totalNxtAsk?: number;
+  readonly totalNxtBid?: number;
+  readonly hhmmss?: string;
+}
+
+export function splitExchangeBookFrame({
+  code,
+  asks,
+  bids,
+  totalKrxAsk,
+  totalKrxBid,
+  totalNxtAsk,
+  totalNxtBid,
+  hhmmss = "100005",
+}: SplitExchangeBookOptions): string {
+  const values: Record<string, string> = { "21": hhmmss, "23": "0", "24": "0" };
+  const sides = [
+    {
+      levels: asks.slice(0, 10),
+      price: 40,
+      combined: 60,
+      krx: 6043,
+      nxt: 6065,
+      totals: ["121", "6064", "6086"] as const,
+      explicitKrxTotal: totalKrxAsk,
+      explicitNxtTotal: totalNxtAsk,
+    },
+    {
+      levels: bids.slice(0, 10),
+      price: 50,
+      combined: 70,
+      krx: 6053,
+      nxt: 6075,
+      totals: ["125", "6065", "6087"] as const,
+      explicitKrxTotal: totalKrxBid,
+      explicitNxtTotal: totalNxtBid,
+    },
+  ];
+  for (const side of sides) {
+    let krxSum = 0;
+    let nxtSum = 0;
+    side.levels.forEach((level, index) => {
+      const depth = index + 1;
+      values[String(side.price + depth)] = String(level.price);
+      values[String(side.combined + depth)] = String(level.krx + level.nxt);
+      values[String(side.krx + depth)] = String(level.krx);
+      values[String(side.nxt + depth)] = String(level.nxt);
+      krxSum += level.krx;
+      nxtSum += level.nxt;
+    });
+    const krxTotal = side.explicitKrxTotal ?? krxSum;
+    const nxtTotal = side.explicitNxtTotal ?? nxtSum;
+    const [combinedTotalFid, krxTotalFid, nxtTotalFid] = side.totals;
+    values[combinedTotalFid] = String(krxTotal + nxtTotal);
+    values[krxTotalFid] = String(krxTotal);
+    values[nxtTotalFid] = String(nxtTotal);
+  }
+  return JSON.stringify({ trnm: "REAL", data: [{ type: "0D", item: `${code}_AL`, values }] });
+}
+
 export function exchangeBookFrame(code: string, midPrice: number, krx: ExchangeQuantity, nxt: ExchangeQuantity): string {
   const values: Record<string, string> = { "21": "100005", "23": "0", "24": "0" };
   const sides = [
