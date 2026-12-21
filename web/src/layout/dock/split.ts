@@ -1,9 +1,11 @@
 import type { WindowId } from "../kinds";
 import type { DockNode, DockPlacement, Rect } from "../placement";
-import { dockMinSize, drawDock, heldMinSize, layoutDock, ratioForLead, tabsMinSize, wholePixels, type DockSpace, type Edge } from "./geometry";
+import { dockMinSize, drawDock, heldMinSize, layoutDock, ratioForLead, tabsMinSize, wholePixels, type DockSpace, type Edge, type Size } from "./geometry";
 import { newGroupId, nodeAt, pathOfGroup, putTab, replaceAt, singleGroup, withoutWindow, type SplitNode, type SplitPath } from "./tree";
 
-export type SplitResult = { ok: true; dock: DockPlacement } | { ok: false; reason: "too-small" };
+export type SplitResult =
+  | { ok: true; dock: DockPlacement }
+  | { ok: false; reason: "too-small"; shortage: Size };
 
 export const SPLIT_SHARE = 0.5;
 
@@ -42,7 +44,9 @@ export function splitAtPath(rest: DockPlacement, path: SplitPath, rect: Rect, wi
   if (split) return { ok: true, dock: { ...rest, root: replaceAt(rest.root, path, split) } };
   const candidate = replaceAt(rest.root, path, wrapSplit(target, singleGroup(id, window), edge, SPLIT_SHARE));
   const min = dockMinSize(candidate, px);
-  if (min.w > px.area.w || min.h > px.area.h) return { ok: false, reason: "too-small" };
+  if (min.w > px.area.w || min.h > px.area.h) {
+    return { ok: false, reason: "too-small", shortage: { w: Math.max(0, min.w - px.area.w), h: Math.max(0, min.h - px.area.h) } };
+  }
   return { ok: true, dock: drawDock({ ...rest, root: candidate }, px).dock };
 }
 
