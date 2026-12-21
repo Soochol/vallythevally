@@ -44,13 +44,6 @@ export function formatMonthDay(day: number): string {
   return new Date(day * DAY_SECONDS * 1000).toISOString().slice(5, 10);
 }
 
-export function formatMinuteClock(minute: number): string {
-  const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(minute)));
-  const hh = String(Math.floor(clamped / 60)).padStart(2, "0");
-  const mm = String(clamped % 60).padStart(2, "0");
-  return `${hh}:${mm}`;
-}
-
 export function pickBaseClose(
   dailyBars: readonly Bar[],
   day: number,

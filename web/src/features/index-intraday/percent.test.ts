@@ -3,7 +3,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { BarsPage } from "../../api/generated/BarsPage";
 import type { Quote } from "../../api/generated/Quote";
 import { kstDay } from "../../lib/kst";
-import { accumulateLiveQuote, buildIntradaySeries, formatMinuteClock, formatSignedPct, kstMinuteOfDay, observationDay, pickBaseClose, pointAtOrBefore } from "./percent";
+import { accumulateLiveQuote, buildIntradaySeries, formatSignedPct, kstMinuteOfDay, observationDay, pickBaseClose, pointAtOrBefore } from "./percent";
 
 const kstSec = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
 
@@ -111,8 +111,6 @@ test("관측일 경계는 한국 시각 07:45를 기준으로 날이 바뀐다",
 
 test("시각·부호 서식과 최근 점 조회가 정확하다", () => {
   expect(kstMinuteOfDay(kstSec("2026-12-04T08:45:00"))).toBe(525);
-  expect(formatMinuteClock(540)).toBe("09:00");
-  expect(formatMinuteClock(945)).toBe("15:45");
   expect(formatSignedPct(0.421)).toBe("+0.42%");
   expect(formatSignedPct(-1.2)).toBe("-1.20%");
   expect(formatSignedPct(-0.0001)).toBe("0.00%");
