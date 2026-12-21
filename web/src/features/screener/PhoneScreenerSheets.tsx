@@ -512,6 +512,11 @@ export function PhoneScreenerSheets({
                 {chosen.nameError}
               </p>
             )}
+            {chosen.alerts.map((message) => (
+              <p key={message} role="alert" className="text-xs text-danger">
+                {message}
+              </p>
+            ))}
             <div className="phone-scr-meta-actions">
               <button
                 type="button"

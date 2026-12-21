@@ -39,6 +39,7 @@
 }
 
 .phone-etf-pane {
+  container: etf-main / inline-size;
   display: flex;
   flex-direction: column;
   gap: var(--s3);
@@ -71,6 +72,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: var(--touch-min);
   min-height: var(--touch-min);
   padding: 0 var(--s2);
   border: 0;
@@ -789,8 +791,15 @@
 .phone-etf-root .etf-search,
 .phone-etf-root .etf-inline-search,
 .phone-etf-root .etf-matrix-cell,
+.phone-etf-root .etf-row-name,
 .phone-etf-root .etf-stock-results li {
   min-height: var(--touch-min);
+}
+
+.phone-etf-root .etf-row-name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .phone-etf-root .etf-table-tools .ui-chip,

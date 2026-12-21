@@ -9,6 +9,7 @@ import { useMarketSource } from "../../stores/kiwoomLink";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
+import { ErrorState } from "../overlay/State";
 import { EmptyNote, FeedUnavailable, Loaded } from "./CardPart";
 import { creditChart } from "./cumulativeLines";
 import { MARKET_LABEL } from "./derivedFormat";
@@ -209,6 +210,16 @@ export function PhoneTurnoverCreditBlock({
         </div>
         {!turnoverOn ? (
           <FeedUnavailable />
+        ) : kospiTurnover.isError && kosdaqTurnover.isError ? (
+          <div className="phone-mk-turnover-list">
+            <ErrorState
+              message="거래대금을 불러오지 못했습니다"
+              retry={() => {
+                void kospiTurnover.refetch();
+                void kosdaqTurnover.refetch();
+              }}
+            />
+          </div>
         ) : (
           <div className="phone-mk-turnover-list">
             {turnoverRows.map((row) => {
