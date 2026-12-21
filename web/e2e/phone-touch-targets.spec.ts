@@ -19,7 +19,7 @@ type ScreenId = PhoneTouchTargetScreenId;
 const SLICE_SIZE = 4;
 
 const SLICES: readonly { readonly name: string; readonly screens: readonly ScreenId[] }[] = [
-  { name: "종목·전체차트·홈·탐색", screens: ["stock", "full-chart", "home", "explore"] },
+  { name: "종목차트·종목호가·홈·탐색", screens: ["stock", "stock-book", "home", "explore"] },
   { name: "수급·내것·메뉴", screens: ["flow", "me", "menu"] },
   { name: "지표·관심종목·관심편집", screens: ["indicator-add", "watchlist", "watchlist-edit"] },
   { name: "스크리너·검색·설정", screens: ["screener", "search", "system-settings"] },
@@ -31,6 +31,9 @@ async function seedWatchlist(scenario: Scenario) {
     revision: current.revision + 1,
     lists: current.lists.map((list, index) => (index === 0 ? { ...list, symbols: ["005930", "000660", "035420"] } : list)),
   });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
+    body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 },
+  });
 }
 
 async function openScreen(page: Page, screen: ScreenId) {
@@ -39,10 +42,9 @@ async function openScreen(page: Page, screen: ScreenId) {
       await page.goto("/?screen=stock");
       await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
       return;
-    case "full-chart":
-      await page.goto("/?screen=chart");
-      await expect(page.getByTestId("phone-full-chart-head")).toBeVisible();
-      await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+    case "stock-book":
+      await page.goto("/?screen=stock&section=book");
+      await expect(page.getByTestId("phone-book-body")).toBeVisible();
       return;
     case "home":
       await page.goto("/?screen=home");

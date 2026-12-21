@@ -1,72 +1,123 @@
-import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { type PointerEvent, type RefObject, useEffect, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfo } from "../../api/queries";
-import type { CellStatus } from "../../chart/ChartController";
+import { usePublicMode } from "../../api/serverMode";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatChange, formatPercent, formatPrice } from "../../lib/format";
 import { isIndexCode, MARKET_LABEL, symbolSub } from "../../lib/symbol";
-import { shownVenue } from "../../lib/venue";
-import { usePublicMode } from "../../api/serverMode";
+import { shownVenue, venueLabel } from "../../lib/venue";
+import { defaultPutGroup } from "../../lib/watchlist";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
 import { useVenue } from "../../stores/ui";
+import { resolveList, useWatchlists } from "../../stores/watchlist";
+import { ChevronIcon, IndicatorIcon, StarIcon, TargetIcon } from "../../ui/icons";
 import { PhoneReplayBar, PhoneTickReplayScrubber } from "../book-replay/PhoneReplayBar";
 import { type ReplayBarState, type ReplayToolbarMode, usePhoneReplayToolbarMode } from "../book-replay/replayControls";
-import { closeReplay } from "../book-replay/useWindowReplayActions";
 import { useTickReplayScrubber } from "../book-replay/useTickReplayScrubber";
-import { CameraIcon, MoreIcon, SearchIcon } from "../../ui/icons";
-import { Menu } from "../menu/Menu";
-import { ConsensusDots, type ConsensusAxisPoint } from "../phone-ui";
-import { saveSnapshot } from "../snapshot/saveSnapshot";
+import { closeReplay } from "../book-replay/useWindowReplayActions";
+import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
 import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
-import { VenueFallbackBadge, VenuePicker } from "../venue/VenuePicker";
+import { VenueFallbackBadge } from "../venue/VenuePicker";
+import { putWatchSymbol, removeSymbolFromWatchlist } from "../watch/watchlistEdits";
 import { ChartJumpChip } from "../workspace/ChartJumpChip";
+import type { StockSectionId } from "./store";
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
 const DIR_GLYPH = { up: "▲", down: "▼", flat: "" } as const;
+const SWIPE_THRESHOLD_PX = 48;
 
-const NEUTRAL_CONSENSUS: readonly ConsensusAxisPoint[] = [
-  { key: "whale", label: "고래", direction: "flat", strength: 0 },
-  { key: "program", label: "프로그램", direction: "flat", strength: 0 },
-  { key: "broker", label: "외국계 창구", direction: "flat", strength: 0 },
-  { key: "etf", label: "ETF", direction: "flat", strength: 0 },
-  { key: "pressure", label: "체결 압력", direction: "flat", strength: 0 },
-];
+export interface DayRange {
+  readonly open: number;
+  readonly high: number;
+  readonly low: number;
+  readonly price: number;
+  readonly prevClose: number | null;
+}
 
 export interface StockHeaderProps {
   readonly cellId: WindowId;
   readonly symbol: SymbolCode;
   readonly info: SymbolInfo | undefined;
-  readonly status: CellStatus;
+  readonly activeSection: StockSectionId;
+  readonly currentPrice: number | null;
+  readonly liveChange: number | null;
+  readonly liveRate: number | null;
+  readonly dayRange: DayRange | null;
   readonly previewName?: string;
-  readonly previewPrice?: number;
-  readonly previewChangeRate?: number;
-  readonly consensusAxes?: readonly ConsensusAxisPoint[];
+  readonly menuOpen: boolean;
+  readonly menuButtonRef?: RefObject<HTMLButtonElement | null>;
+  readonly alertLineCount: number;
+  readonly indicatorCount: number;
   readonly swipeEnabled?: boolean;
   readonly listPositionLabel?: string | null;
   readonly onSwipeStep?: (delta: -1 | 1) => void;
+  readonly onOpenMenu: () => void;
   readonly onOpenSearch: () => void;
+  readonly onOpenSymbolSwitch: () => void;
+  readonly onOpenPriceAlert: () => void;
+  readonly onOpenIndicators: () => void;
 }
 
-const SWIPE_THRESHOLD_PX = 48;
+function IntradayRangeBar({ range, isIndex }: { readonly range: DayRange; readonly isIndex: boolean }) {
+  const minVal = Math.min(range.low, range.open, range.price, range.prevClose ?? range.low);
+  const maxVal = Math.max(range.high, range.open, range.price, range.prevClose ?? range.high);
+  const span = maxVal - minVal;
+  const xOf = (value: number): number => {
+    if (span <= 0) return 48;
+    return 4 + ((value - minVal) / span) * 88;
+  };
+  const lowX = xOf(range.low);
+  const highX = xOf(range.high);
+  const openX = xOf(range.open);
+  const closeX = xOf(range.price);
+  const bodyLeft = Math.min(openX, closeX);
+  const bodyWidth = Math.max(2, Math.abs(closeX - openX));
+  const bodyColor = range.price > range.open ? "var(--up)" : range.price < range.open ? "var(--down)" : "var(--text-2)";
+  const prevX = range.prevClose !== null ? xOf(range.prevClose) : null;
+
+  return (
+    <div className="phone-stock-day-range num" data-testid="phone-stock-day-range">
+      <svg width="96" height="16" viewBox="0 0 96 16" aria-hidden="true" className="phone-stock-day-range-svg">
+        <line x1={lowX} y1="8" x2={highX} y2="8" stroke="var(--text-3)" strokeWidth="1.5" strokeLinecap="round" />
+        <rect x={bodyLeft} y="4" width={bodyWidth} height="8" rx="1" fill={bodyColor} />
+        {prevX !== null && (
+          <line x1={prevX} y1="2" x2={prevX} y2="14" stroke="var(--line-strong)" strokeWidth="1" />
+        )}
+      </svg>
+      <div className="phone-stock-day-range-labels">
+        <span>{formatPrice(range.low, isIndex)}</span>
+        <span>{formatPrice(range.high, isIndex)}</span>
+      </div>
+    </div>
+  );
+}
 
 export function StockHeader({
   cellId,
   symbol,
   info,
-  status,
+  activeSection,
+  currentPrice,
+  liveChange,
+  liveRate,
+  dayRange,
   previewName,
-  previewPrice,
-  previewChangeRate,
-  consensusAxes = NEUTRAL_CONSENSUS,
+  menuOpen,
+  menuButtonRef,
+  alertLineCount,
+  indicatorCount,
   swipeEnabled = false,
   listPositionLabel = null,
   onSwipeStep,
+  onOpenMenu,
   onOpenSearch,
+  onOpenSymbolSwitch,
+  onOpenPriceAlert,
+  onOpenIndicators,
 }: StockHeaderProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const moreRef = useRef<HTMLButtonElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<{
     readonly id: number;
@@ -82,6 +133,28 @@ export function StockHeader({
   const effectiveVenue = shownVenue(symbol, appVenue, info);
   const connection = useConnectionView();
   const publicMode = usePublicMode();
+
+  const lists = useWatchlists();
+  const watchListId = usePhoneShellStore((s) => s.watchListId);
+  const activeList = resolveList(lists, watchListId);
+  const inWatchlist = activeList.symbols.includes(symbol);
+
+  const toggleWatchlist = () => {
+    if (inWatchlist) {
+      removeSymbolFromWatchlist(activeList.id, { code: symbol, name: info?.name ?? symbol });
+      return;
+    }
+    const targetInfo: SymbolInfo = info ?? {
+      code: symbol,
+      name: symbol,
+      market: "kospi",
+      kind: isIndex ? "index" : "common",
+      nxtEnabled: false,
+    };
+    const groupId = defaultPutGroup(activeList, null) ?? activeList.groups[0]?.id;
+    if (!groupId) return;
+    putWatchSymbol(activeList, targetInfo, groupId);
+  };
 
   const replayMode = usePhoneReplayToolbarMode();
   const activeTick = useReplayStore((s) => {
@@ -117,19 +190,16 @@ export function StockHeader({
     }
   }, [phoneReplayMode]);
 
-  const ready = status.kind === "ready" ? status : null;
   const displayName = info?.name ?? previewName ?? symbol;
-  const marketText = info && !isIndex ? `${symbolSub(symbol, info)} · ${MARKET_LABEL[info.market]}` : symbolSub(symbol, info);
+  const subParts = isIndex
+    ? [symbolSub(symbol, info)]
+    : [symbolSub(symbol, info), info ? MARKET_LABEL[info.market] : null, venueLabel(symbol, effectiveVenue)];
+  const subText = subParts.filter((part): part is string => Boolean(part)).join(" · ");
 
-  const livePrice = ready ? ready.latest.c : (previewPrice ?? null);
-  const liveChange = ready?.prev ? ready.latest.c - ready.prev.c : null;
-  const liveRate =
-    ready?.prev && ready.prev.c > 0
-      ? ((ready.latest.c - ready.prev.c) / ready.prev.c) * 100
-      : (previewChangeRate ?? null);
   const priceDir = liveChange !== null ? direction(liveChange) : liveRate !== null ? direction(liveRate) : "flat";
   const dirClass = DIR_CLASS[priceDir];
   const glyph = DIR_GLYPH[priceDir];
+  const showConnectionRow = !publicMode && (connection.tone !== "mint" || connection.action !== null);
 
   useEffect(() => {
     const clearPendingSwipe = () => {
@@ -215,72 +285,53 @@ export function StockHeader({
         swipedRef.current = false;
       }}
     >
-      <div className="phone-stock-head-row">
-        <button
-          type="button"
-          className="phone-stock-title-btn"
-          aria-haspopup="dialog"
-          onClick={() => {
-            if (swipedRef.current) {
-              swipedRef.current = false;
-              return;
-            }
-            onOpenSearch();
-          }}
-        >
-          <span className="phone-stock-title-line">
-            <b data-testid="phone-stock-name" className="phone-stock-name">{displayName}</b>
-            {listPositionLabel && (
-              <span className="num phone-stock-list-pos">{listPositionLabel}</span>
-            )}
-          </span>
-          <small className="num phone-stock-sub">{marketText}</small>
-        </button>
-
-        <div className="phone-stock-head-actions">
-          {!isIndex && effectiveVenue !== null && effectiveVenue !== appVenue && <VenueFallbackBadge />}
-          <VenuePicker variant="phone" />
+      <PhoneShellHeader
+        menuOpen={menuOpen}
+        menuButtonRef={menuButtonRef}
+        onOpenMenu={onOpenMenu}
+        onOpenSearch={onOpenSearch}
+        titleSlot={
           <button
-            ref={moreRef}
             type="button"
-            className="phone-stock-icon-btn"
-            aria-label="종목 더 보기"
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((prev) => !prev)}
+            className="phone-stock-title-btn"
+            data-testid="phone-stock-picker"
+            aria-haspopup="dialog"
+            onClick={() => {
+              if (swipedRef.current) {
+                swipedRef.current = false;
+                return;
+              }
+              onOpenSymbolSwitch();
+            }}
           >
-            <MoreIcon size={20} />
+            <span className="phone-stock-title-line">
+              <b data-testid="phone-stock-name" className="phone-stock-name">{displayName}</b>
+              <ChevronIcon size={16} />
+              {listPositionLabel && (
+                <span className="num phone-stock-list-pos">{listPositionLabel}</span>
+              )}
+            </span>
+            <span className="phone-stock-sub-line">
+              <small className="num phone-stock-sub">{subText}</small>
+              {!isIndex && effectiveVenue !== null && effectiveVenue !== appVenue && (
+                <VenueFallbackBadge />
+              )}
+            </span>
           </button>
-          {menuOpen && (
-            <Menu
-              root={moreRef}
-              placement="bottom"
-              label="종목 더 보기"
-              onClose={() => setMenuOpen(false)}
-              items={[
-                {
-                  kind: "action",
-                  label: "종목 검색",
-                  icon: <SearchIcon size={16} />,
-                  onSelect: () => {
-                    setMenuOpen(false);
-                    onOpenSearch();
-                  },
-                },
-                {
-                  kind: "action",
-                  label: "차트 이미지 내려받기",
-                  icon: <CameraIcon size={16} />,
-                  onSelect: () => {
-                    setMenuOpen(false);
-                    void saveSnapshot(cellId, "download");
-                  },
-                },
-              ]}
-            />
-          )}
-        </div>
-      </div>
+        }
+        actions={
+          <button
+            type="button"
+            className="phone-shell-icon-btn phone-stock-star-btn"
+            data-testid="phone-stock-star"
+            aria-pressed={inWatchlist}
+            aria-label={inWatchlist ? "관심종목에서 빼기" : "관심종목에 넣기"}
+            onClick={toggleWatchlist}
+          >
+            <StarIcon size={20} />
+          </button>
+        }
+      />
 
       <div
         className="phone-replay-row phone-stock-price-row"
@@ -288,19 +339,23 @@ export function StockHeader({
       >
         <div className="phone-replay-price" aria-hidden={replayActive || undefined}>
           <div className="phone-stock-price-group">
-            {livePrice !== null ? (
+            {currentPrice !== null ? (
               <>
                 <strong
                   data-testid="phone-stock-price"
                   className="num phone-stock-price-value text-text"
                 >
-                  {formatPrice(livePrice, isIndex)}
+                  {formatPrice(currentPrice, isIndex)}
                 </strong>
                 {(liveChange !== null || liveRate !== null) && (
                   <span data-testid="phone-stock-change" className={`num phone-stock-change ${dirClass}`}>
-                    {glyph && <span aria-hidden="true">{glyph} </span>}
-                    {liveChange !== null && <span>{formatChange(liveChange, isIndex)} </span>}
-                    {liveRate !== null && <span>{formatPercent(liveRate)}</span>}
+                    {liveRate !== null && (
+                      <span>
+                        {glyph ? `${glyph} ` : ""}
+                        {formatPercent(liveRate)}
+                      </span>
+                    )}
+                    {liveChange !== null && <span>{formatChange(liveChange, isIndex)}</span>}
                   </span>
                 )}
               </>
@@ -311,10 +366,37 @@ export function StockHeader({
             )}
           </div>
 
-          {!isIndex && <ConsensusDots axes={consensusAxes} />}
-          {!publicMode && (
-            <ConnectionIndicator view={connection} short className="phone-stock-conn" />
-          )}
+          <div className="phone-stock-price-tools">
+            {activeSection === "chart" ? (
+              <>
+                <button
+                  type="button"
+                  className="phone-stock-icon-btn phone-stock-tool-btn"
+                  data-testid="phone-stock-alert-btn"
+                  aria-label={alertLineCount > 0 ? `가격 알림선 (${alertLineCount})` : "가격 알림선"}
+                  aria-pressed={alertLineCount > 0}
+                  onClick={onOpenPriceAlert}
+                >
+                  <TargetIcon size={18} />
+                </button>
+                <button
+                  type="button"
+                  className="phone-stock-icon-btn phone-stock-tool-btn"
+                  data-testid="phone-stock-indicator-btn"
+                  aria-label="지표"
+                  aria-haspopup="dialog"
+                  onClick={onOpenIndicators}
+                >
+                  <IndicatorIcon size={18} />
+                  {indicatorCount > 0 && (
+                    <span className="num phone-stock-ind-badge">{indicatorCount}</span>
+                  )}
+                </button>
+              </>
+            ) : (
+              dayRange !== null && <IntradayRangeBar range={dayRange} isIndex={isIndex} />
+            )}
+          </div>
         </div>
 
         {phoneBarState !== null && (
@@ -347,6 +429,12 @@ export function StockHeader({
           )}
         </div>
       </div>
+
+      {showConnectionRow && (
+        <div className="phone-stock-conn-row">
+          <ConnectionIndicator view={connection} short className="phone-stock-conn-bar" />
+        </div>
+      )}
 
       <div className="empty:hidden">
         <ChartJumpChip cellId={cellId} variant="phone" />

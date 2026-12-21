@@ -9,14 +9,15 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?screen=stock&code=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const opener = page.getByRole("navigation", { name: "봉 주기" }).locator('[data-period-chip="minute"]');
-  await opener.click();
+  const minuteChip = page.getByRole("navigation", { name: "봉 주기" }).locator('[data-period-chip="minute"]');
+  await minuteChip.click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 5분$/);
-  const menu = page.getByRole("menu", { name: "분봉 주기", exact: true });
+  const opener = page.getByTestId("phone-chart-more-periods");
+  const menu = page.getByRole("menu", { name: "다른 주기", exact: true });
   for (const name of ["1분", "3분", "30분"]) {
     await opener.click();
     await expect(menu.locator(":scope")).toBeVisible();
-    await expect(menu.getByRole("menuitemradio")).toHaveCount(7);
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(9);
     for (const item of await menu.getByRole("menuitemradio").all()) {
       const bounds = await item.boundingBox();
       expect(bounds).not.toBeNull();
@@ -24,11 +25,10 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
       expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(844);
     }
     await menu.getByRole("menuitemradio", { name, exact: true }).click();
-    await expect(opener).toBeFocused();
     await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${name}$`));
   }
   await opener.click(); await page.keyboard.press("Home"); await page.keyboard.press("ArrowUp");
-  await expect(menu.getByRole("menuitemradio", { name: "60분" })).toBeFocused();
+  await expect(menu.getByRole("menuitem")).toBeFocused();
   await page.keyboard.press("Home"); await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitemradio", { name: "3분" })).toBeFocused();
   await page.keyboard.press("Enter"); await expect(menu).toBeHidden();

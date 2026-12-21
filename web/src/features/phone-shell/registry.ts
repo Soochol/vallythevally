@@ -15,15 +15,15 @@ export interface PhoneScreenProps {
   readonly symbol: string;
   readonly section: string | null;
   readonly stockContext: PhoneStockContext | null;
-  readonly mode?: "page" | "chart";
+  readonly menuOpen?: boolean;
+  readonly menuButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly forcePortrait?: boolean;
   readonly onSetForcePortrait?: (value: boolean) => void;
   readonly onOpenStock: (
     symbol: string,
     options?: { readonly section?: string; readonly context?: PhoneStockContext },
   ) => void;
-  readonly onOpenChart: (symbol: string) => void;
-  readonly onCloseChart: () => void;
+  readonly onSelectStockSymbol?: (symbol: string) => void;
   readonly onOpenScreen: (screen: PhonePrimaryScreen) => void;
   readonly onOpenFlow: (section?: string) => void;
   readonly onOpenMenu: () => void;

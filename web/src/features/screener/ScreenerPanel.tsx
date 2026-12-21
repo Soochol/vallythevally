@@ -468,7 +468,7 @@ export function ScreenerPanel({
           ) : desktop && id !== null ? (
             <h2 className="sr-only">스크리너</h2>
           ) : (
-            <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 bg-[var(--strip-bg,var(--surface))] pl-3 pr-2 phone:h-[52px]">
+            <header className="flex h-[var(--win-head-h)] flex-none items-center gap-1 bg-[var(--strip-bg,var(--surface))] pl-3 pr-2 phone:hidden">
               <h2 className="text-b font-[500]">스크리너</h2>
             </header>
           )}

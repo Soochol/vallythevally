@@ -917,8 +917,8 @@ test.describe("휴대폰 커뮤니티", () => {
     await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
 
     await page.goto("/?screen=stock&code=005930");
-    const tabs = page.getByRole("tablist", { name: "종목 구획" });
-    const communityTab = tabs.getByRole("tab", { name: "커뮤니티", exact: true });
+    const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
+    const communityTab = tabs.getByRole("tab", { name: "의견", exact: true });
     await expect(communityTab).toBeVisible();
     await communityTab.click();
     await expect(communityTab).toHaveAttribute("aria-selected", "true");

@@ -11,16 +11,33 @@ export const PHONE_SCREEN_NAMES = ["home", "watch", "explore", "me", "stock", "f
 
 export type PhoneScreenName = (typeof PHONE_SCREEN_NAMES)[number];
 
+export const PHONE_STOCK_SECTIONS = ["chart", "book", "flow", "info", "talk"] as const;
+
+export type PhoneStockSectionId = (typeof PHONE_STOCK_SECTIONS)[number];
+
+export const DEFAULT_STOCK_SECTION: PhoneStockSectionId = "chart";
+
+export function isPhoneStockSectionId(
+  value: string | null | undefined,
+): value is PhoneStockSectionId {
+  return (
+    value !== null &&
+    value !== undefined &&
+    (PHONE_STOCK_SECTIONS as readonly string[]).includes(value)
+  );
+}
+
+export function normalizeStockSection(value: string | null | undefined): PhoneStockSectionId {
+  if (isPhoneStockSectionId(value)) return value;
+  if (value === "community") return "talk";
+  if (value === "trades") return "book";
+  return DEFAULT_STOCK_SECTION;
+}
+
 export type PhoneRoute =
   | { readonly kind: "screen"; readonly screen: PhonePrimaryScreen; readonly section: string | null }
   | {
       readonly kind: "stock";
-      readonly symbol: string | null;
-      readonly section: string | null;
-      readonly list?: string | null;
-    }
-  | {
-      readonly kind: "chart";
       readonly symbol: string | null;
       readonly section: string | null;
       readonly list?: string | null;
@@ -50,7 +67,9 @@ export function parsePhoneRoute(
   }
   if (screen === "chart") {
     const symbol = params.get("code") || null;
-    return list ? { kind: "chart", symbol, section, list } : { kind: "chart", symbol, section };
+    return list
+      ? { kind: "stock", symbol, section: "chart", list }
+      : { kind: "stock", symbol, section: "chart" };
   }
   if (screen === "flow") {
     return { kind: "flow", section };
@@ -85,12 +104,6 @@ export function buildPhoneUrl(route: PhoneRoute): string {
       return `/?${params.toString()}`;
     case "stock":
       params.set("screen", "stock");
-      if (route.symbol) params.set("code", route.symbol);
-      if (route.section) params.set("section", route.section);
-      if (route.list) params.set("list", route.list);
-      return `/?${params.toString()}`;
-    case "chart":
-      params.set("screen", "chart");
       if (route.symbol) params.set("code", route.symbol);
       if (route.section) params.set("section", route.section);
       if (route.list) params.set("list", route.list);

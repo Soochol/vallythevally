@@ -120,7 +120,7 @@ test("관심종목 편집 모드는 끌기 손잡이 하나로 순서를 바꾸�
   await expectNoHorizontalScroll(page);
 });
 
-test("휴대폰 차트 지표 범례 줄은 높이 44px 한 덩어리 단추로 동작한다", async ({ page }) => {
+test("휴대폰 차트 보조 지표 줄은 높이 44px 한 덩어리 단추로 동작하고 MA는 상단 범례 띠에 보인다", async ({ page }) => {
   await page.goto("/?screen=stock");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
@@ -131,26 +131,18 @@ test("휴대폰 차트 지표 범례 줄은 높이 44px 한 덩어리 단추로 
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
-  await page.getByRole("button", { name: "지표", exact: true }).click();
+  await page.getByTestId("phone-stock-indicator-btn").click();
   const addDialog = page.getByRole("dialog", { name: "지표 더하기" });
   await expect(addDialog).toBeVisible();
   await addDialog.getByRole("button", { name: "MA 10", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(addDialog).toHaveCount(0);
 
-  const foldBtn = cell(page).locator("[data-indicator-fold]:visible");
-  if (await foldBtn.count()) {
-    expect((await foldBtn.first().boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
-    await foldBtn.first().click();
-  }
-  const maRow = cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 10" });
-  await expect(maRow).toBeVisible();
-  const maBox = (await maRow.boundingBox())!;
-  expect(maBox.height).toBeGreaterThanOrEqual(43.5);
+  await expect(page.getByTestId("phone-chart-legend-bar")).toContainText("10");
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
-  await maRow.click({ position: { x: Math.max(4, maBox.width - 6), y: maBox.height / 2 } });
+  await volumeRow.click({ position: { x: Math.max(4, volumeBox.width - 6), y: volumeBox.height / 2 } });
   await expect(page.getByRole("dialog", { name: "지표 더하기" })).toBeVisible();
 });
 
@@ -162,6 +154,9 @@ test("다크·화이트 두 테마에서 새 휴대폰 요소의 대비가 기�
     body: { symbol: "005930", upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
   });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { body: sampleBook("005930", 70_000) });
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
+    body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 },
+  });
   await page.goto("/?screen=watch");
   const watchSection = page.locator("section[aria-label='관심종목']");
   await expect(watchSection).toContainText("삼성전자");
@@ -193,7 +188,9 @@ test("다크·화이트 두 테마에서 새 휴대폰 요소의 대비가 기�
 
     await firstRow.locator("[data-main]").click();
     await expect(page).toHaveURL(/screen=stock/);
-    const priceCell = page.locator('[data-book-row="ask"] strong').first();
+    const bottomTabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
+    await bottomTabs.getByRole("tab", { name: "호가", exact: true }).click();
+    const priceCell = page.locator("button.phone-stock-book-price-btn strong").first();
     await expect(priceCell).toBeVisible();
     const bookColors = await priceCell.evaluate((el) => {
       const panel = el.closest("[data-phone-pane='stock']") ?? document.body;
@@ -206,7 +203,8 @@ test("다크·화이트 두 테마에서 새 휴대폰 요소의 대비가 기�
     const stockSurface = over(surfaceRgba!, baseRgba!);
     expect(contrastRatio(over(priceRgba!, stockSurface), stockSurface), `${theme} book price`).toBeGreaterThanOrEqual(theme === "light" ? 3 : 4.5);
 
-    await page.getByRole("button", { name: "지표", exact: true }).click();
+    await bottomTabs.getByRole("tab", { name: "차트", exact: true }).click();
+    await page.getByTestId("phone-stock-indicator-btn").click();
     const indicatorDialog = page.getByRole("dialog", { name: "지표 더하기" });
     await expect(indicatorDialog).toBeVisible();
     const handleColors = await indicatorDialog.evaluate((dialog) => {

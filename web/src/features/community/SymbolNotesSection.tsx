@@ -460,6 +460,7 @@ export interface SymbolNotesSectionProps {
   readonly onSelectPost?: (post: PostItem) => void;
   readonly inlineReplies?: boolean;
   readonly onPostsLoaded?: (posts: readonly PostItem[]) => void;
+  readonly compactComposer?: boolean;
 }
 
 export function SymbolNotesSection({
@@ -470,6 +471,7 @@ export function SymbolNotesSection({
   onSelectPost,
   inlineReplies = true,
   onPostsLoaded,
+  compactComposer = false,
 }: SymbolNotesSectionProps) {
   const queryClient = useQueryClient();
   const account = useAccountStore((s) => s.status);
@@ -478,6 +480,7 @@ export function SymbolNotesSection({
   const nickname = useResolvedNickname();
 
   const [sort, setSort] = useState<NoteSort>("latest");
+  const [composerOpen, setComposerOpen] = useState(!compactComposer);
   const [body, setBody] = useState("");
   const [image, setImage] = useState<ImageItem | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -554,6 +557,7 @@ export function SymbolNotesSection({
       });
       setBody("");
       setImage(null);
+      if (compactComposer) setComposerOpen(false);
       void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes", symbol] });
       onSelectPost?.(created.post);
     } catch (err) {
@@ -575,78 +579,118 @@ export function SymbolNotesSection({
     void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes", symbol] });
   };
 
-  return (
-    <div className={className ? `comm-notes-section ${className}` : "comm-notes-section"}>
-      {showSort && (
-        <div className="comm-notes-toolbar">
-          <Segmented
-            label="종목 글 정렬"
-            variant="plain"
-            size="xs"
-            options={SORT_OPTIONS}
-            value={sort}
-            onChange={(next) => setSort(next)}
-          />
-          <Link to={`/board?symbol=${encodeURIComponent(symbol)}`} className="comm-board-link">
-            이 종목 분석 글 보기
-          </Link>
+  const rootClassName = [
+    "comm-notes-section",
+    compactComposer ? "comm-notes-compact" : "",
+    className,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const composerEl = compactComposer && !composerOpen ? (
+    <button
+      type="button"
+      className="comm-compact-trigger"
+      data-testid="phone-opinion-compose-trigger"
+      onClick={() => setComposerOpen(true)}
+    >
+      이 종목 의견 남기기
+    </button>
+  ) : (
+    <form className="comm-composer" onSubmit={handleSubmit}>
+      <textarea
+        className="ui-field comm-composer-input"
+        rows={3}
+        maxLength={NOTE_MAX_LENGTH}
+        value={body}
+        placeholder={signedIn ? "이 종목에 대한 의견을 남겨 보세요 (최대 500자)" : "로그인 후 종목 글을 쓸 수 있습니다"}
+        aria-label="종목 글 내용"
+        disabled={!signedIn}
+        onChange={(event) => {
+          setBody(event.target.value);
+          if (error !== null) setError(null);
+        }}
+      />
+      {image !== null && (
+        <div className="comm-upload-preview">
+          <img src={image.url} alt="업로드 미리보기" className="comm-upload-thumb" />
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="이미지 제거"
+            onClick={() => setImage(null)}
+          >
+            <CloseIcon size={12} />
+          </button>
         </div>
       )}
-
-      <form className="comm-composer" onSubmit={handleSubmit}>
-        <textarea
-          className="ui-field comm-composer-input"
-          rows={3}
-          maxLength={NOTE_MAX_LENGTH}
-          value={body}
-          placeholder={signedIn ? "이 종목에 대한 의견을 남겨 보세요 (최대 500자)" : "로그인 후 종목 글을 쓸 수 있습니다"}
-          aria-label="종목 글 내용"
-          disabled={!signedIn}
-          onChange={(event) => {
-            setBody(event.target.value);
-            if (error !== null) setError(null);
-          }}
+      <div className="comm-composer-bar">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          className="sr-only"
+          onChange={(event) => void handleImagePick(event)}
         />
-        {image !== null && (
-          <div className="comm-upload-preview">
-            <img src={image.url} alt="업로드 미리보기" className="comm-upload-thumb" />
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="이미지 제거"
-              onClick={() => setImage(null)}
-            >
-              <CloseIcon size={12} />
-            </button>
-          </div>
-        )}
-        <div className="comm-composer-bar">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            className="sr-only"
-            onChange={(event) => void handleImagePick(event)}
-          />
+        <button
+          type="button"
+          className="btn-ghost btn-sm"
+          disabled={!signedIn || uploading || image !== null}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <CameraIcon size={14} />
+          <span>{uploading ? "올리는 중" : "사진"}</span>
+        </button>
+        <span className="comm-char-count num">
+          {body.length}/{NOTE_MAX_LENGTH}
+        </span>
+        <div className="comm-meta-spacer" />
+        {compactComposer && (
           <button
             type="button"
             className="btn-ghost btn-sm"
-            disabled={!signedIn || uploading || image !== null}
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => setComposerOpen(false)}
           >
-            <CameraIcon size={14} />
-            <span>{uploading ? "올리는 중" : "사진"}</span>
+            닫기
           </button>
-          <span className="comm-char-count num">
-            {body.length}/{NOTE_MAX_LENGTH}
-          </span>
-          <div className="comm-meta-spacer" />
-          <button type="submit" className="btn-primary btn-sm" disabled={!signedIn || submitting || body.trim() === ""}>
-            등록
-          </button>
-        </div>
-        {error !== null && <p role="alert" className="comm-field-error">{error}</p>}
-      </form>
+        )}
+        <button type="submit" className="btn-primary btn-sm" disabled={!signedIn || submitting || body.trim() === ""}>
+          등록
+        </button>
+      </div>
+      {error !== null && <p role="alert" className="comm-field-error">{error}</p>}
+    </form>
+  );
+
+  const toolbarEl = showSort ? (
+    <div className="comm-notes-toolbar">
+      <Segmented
+        label="종목 글 정렬"
+        variant="plain"
+        size="xs"
+        options={SORT_OPTIONS}
+        value={sort}
+        onChange={(next) => setSort(next)}
+      />
+      <Link to={`/board?symbol=${encodeURIComponent(symbol)}`} className="comm-board-link">
+        {compactComposer ? "이 종목 분석 글" : "이 종목 분석 글 보기"}
+      </Link>
+    </div>
+  ) : null;
+
+  return (
+    <div className={rootClassName}>
+      {compactComposer ? (
+        <>
+          {composerEl}
+          {toolbarEl}
+        </>
+      ) : (
+        <>
+          {toolbarEl}
+          {composerEl}
+        </>
+      )}
 
       <div className="comm-notes-list">
         {notesQuery.isPending ? (

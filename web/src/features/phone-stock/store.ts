@@ -10,22 +10,21 @@ import {
   readPhoneStateRecord,
   usePhoneShellStore,
 } from "../phone-shell/phoneState";
+import {
+  isPhoneStockSectionId,
+  normalizeStockSection,
+  PHONE_STOCK_SECTIONS,
+  type PhoneStockSectionId,
+} from "../phone-shell/routes";
+
+export type StockSectionId = PhoneStockSectionId;
+export const STOCK_SECTIONS = PHONE_STOCK_SECTIONS;
+export const isStockSectionId = isPhoneStockSectionId;
+export { normalizeStockSection };
 
 const DEFAULT_SYMBOL: SymbolCode = "005930";
 const DEFAULT_PERIOD: Period = "D";
 const DEFAULT_LAST_MINUTE: MinutePeriod = "5m";
-
-export type ChartHeightTier = "collapsed" | "default" | "expanded";
-
-export const CHART_HEIGHT_TIERS: readonly ChartHeightTier[] = ["collapsed", "default", "expanded"];
-
-export type StockSectionId = "book" | "trades" | "flow" | "info" | "community";
-
-export const STOCK_SECTIONS: readonly StockSectionId[] = ["book", "trades", "flow", "info", "community"];
-
-export function isStockSectionId(value: string | null | undefined): value is StockSectionId {
-  return value === "book" || value === "trades" || value === "flow" || value === "info" || value === "community";
-}
 
 export interface PhonePriceAlert {
   readonly id: string;
@@ -88,29 +87,7 @@ export function readPersistedPhoneStockState(): PersistedPhoneStockState {
   return { symbol, period, lastMinute, chartSettings, priceAlerts };
 }
 
-export function nextChartHeightTier(current: ChartHeightTier, direction: "up" | "down"): ChartHeightTier {
-  const index = CHART_HEIGHT_TIERS.indexOf(current);
-  const delta = direction === "up" ? -1 : 1;
-  const clamped = Math.max(0, Math.min(CHART_HEIGHT_TIERS.length - 1, index + delta));
-  return CHART_HEIGHT_TIERS[clamped]!;
-}
-
-export function cycleChartHeightTier(current: ChartHeightTier): ChartHeightTier {
-  switch (current) {
-    case "default":
-      return "collapsed";
-    case "collapsed":
-      return "expanded";
-    case "expanded":
-      return "default";
-  }
-}
-
 export interface PhoneStockStore extends PersistedStockSettings {
-  readonly chartHeight: ChartHeightTier;
-  setChartHeight(tier: ChartHeightTier): void;
-  stepChartHeight(direction: "up" | "down"): void;
-  cycleChartHeight(): void;
   setScale(scale: PriceScale): void;
   setStyle(style: ChartStyle): void;
   toggleMaPeriod(period: number): void;
@@ -138,13 +115,6 @@ const initial = readPersistedPhoneStockState();
 export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
   chartSettings: initial.chartSettings,
   priceAlerts: initial.priceAlerts,
-  chartHeight: "default",
-
-  setChartHeight: (chartHeight) => set({ chartHeight }),
-
-  stepChartHeight: (direction) => set((state) => ({ chartHeight: nextChartHeightTier(state.chartHeight, direction) })),
-
-  cycleChartHeight: () => set((state) => ({ chartHeight: cycleChartHeightTier(state.chartHeight) })),
 
   setScale: (scale) => {
     set((state) => ({ chartSettings: { ...state.chartSettings, scale } }));

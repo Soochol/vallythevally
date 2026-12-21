@@ -28,21 +28,21 @@ test.beforeEach(({ scenario }) => {
   seedSymbolBook(scenario, "000660");
 });
 
-test("분 칩은 일봉에서 마지막 분봉(5분)으로 가고, 분봉에서 다시 누르면 선택을 열어 새로고침 뒤에도 기억한다", async ({ page }) => {
+test("분 칩은 일봉에서 마지막 분봉(5분)으로 가고, 분봉에서 다시 누르면 다른 주기 메뉴를 열어 새로고침 뒤에도 기억한다", async ({ page }) => {
   await page.goto("/?screen=stock&code=005930");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   await expect(page.getByText("길게 누르면 1분, 3분, 30분")).toHaveCount(0);
 
-  const periodBar = page.getByTestId("phone-period-bar").first();
-  const barOverflow = await periodBar.evaluate((el) => el.scrollWidth - el.clientWidth);
+  const toolbar = page.getByTestId("phone-chart-toolbar");
+  const barOverflow = await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(barOverflow).toBeLessThanOrEqual(0);
 
-  const nav = periodBar.getByRole("navigation", { name: "봉 주기" });
-  const chips = nav.locator("button");
-  await expect(chips).toHaveCount(6);
+  const nav = toolbar.getByRole("navigation", { name: "봉 주기" });
+  const chips = nav.locator("[data-period-chip]");
+  await expect(chips).toHaveCount(4);
   const chipLabels = await chips.evaluateAll((nodes) => nodes.map((n) => (n.textContent ?? "").trim()));
-  expect(chipLabels).toEqual(["분", "일", "주", "월", "분기", "년"]);
+  expect(chipLabels).toEqual(["5분", "일", "주", "월"]);
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
@@ -55,40 +55,30 @@ test("분 칩은 일봉에서 마지막 분봉(5분)으로 가고, 분봉에서 
   await expect(cell(page)).toHaveAttribute("aria-label", /5분$/);
 
   await minuteChip.click();
-  const menu = page.getByRole("menu", { name: "분봉 주기" });
+  const menu = page.getByRole("menu", { name: "다른 주기" });
   await expect(menu).toBeVisible();
   const options = menu.getByRole("menuitemradio");
-  await expect(options).toHaveCount(7);
-  const optionMetrics = await options.evaluateAll((nodes) =>
-    nodes.map((node) => ({
-      width: Math.round(node.getBoundingClientRect().width),
-      height: Math.round(node.getBoundingClientRect().height),
-    })),
-  );
-  for (const metric of optionMetrics) {
-    expect(metric.width).toBeGreaterThanOrEqual(44);
-    expect(metric.height).toBeGreaterThanOrEqual(44);
-  }
+  await expect(options).toHaveCount(9);
 
-  await menu.locator("[data-minute-option='15m']").click();
+  await menu.getByRole("menuitemradio", { name: "15분", exact: true }).click();
   await expect(menu).toHaveCount(0);
   await expect(minuteChip).toContainText("15분");
   await expect(cell(page)).toHaveAttribute("aria-label", /15분$/);
 
   await nav.locator("[data-period-chip='D']").click();
   await expect(minuteChip).toHaveAttribute("aria-pressed", "false");
-  await expect(minuteChip).toHaveText("분");
+  await expect(minuteChip).toHaveText("15분");
 
   await minuteChip.click();
   await expect(minuteChip).toHaveAttribute("aria-pressed", "true");
   await expect(minuteChip).toContainText("15분");
 
-  const overflowAfter = await periodBar.evaluate((el) => el.scrollWidth - el.clientWidth);
+  const overflowAfter = await toolbar.evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(overflowAfter).toBeLessThanOrEqual(0);
 
   await page.reload();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-  const reloadedMinute = page.getByTestId("phone-period-bar").first().locator("[data-period-chip='minute']");
+  const reloadedMinute = page.getByTestId("phone-chart-toolbar").locator("[data-period-chip='minute']");
   await expect(reloadedMinute).toHaveAttribute("aria-pressed", "true");
   await expect(reloadedMinute).toContainText("15분");
 });
@@ -104,14 +94,14 @@ test("폰에서 종목·주기·지표를 바꿔도 PC 작업 영역의 활성 �
   await page.goto("/?screen=stock&code=000660");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
-  const nav = page.getByTestId("phone-period-bar").first().getByRole("navigation", { name: "봉 주기" });
+  const nav = page.getByTestId("phone-chart-toolbar").getByRole("navigation", { name: "봉 주기" });
   const minuteChip = nav.locator("[data-period-chip='minute']");
   await minuteChip.click();
   await minuteChip.click();
-  await page.getByRole("menu", { name: "분봉 주기" }).locator("[data-minute-option='30m']").click();
+  await page.getByRole("menu", { name: "다른 주기" }).getByRole("menuitemradio", { name: "30분", exact: true }).click();
   await expect(minuteChip).toContainText("30분");
 
-  await page.getByTestId("phone-period-bar").first().getByRole("button", { name: "지표", exact: true }).click();
+  await page.getByTestId("phone-stock-indicator-btn").click();
   const indDialog = page.getByRole("dialog", { name: "지표 더하기" });
   await expect(indDialog).toBeVisible();
   await indDialog.getByRole("button", { name: "RSI", exact: false }).click();

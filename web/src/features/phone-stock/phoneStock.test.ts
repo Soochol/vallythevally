@@ -8,9 +8,8 @@ import {
   stepStockListSymbol,
 } from "./listNavigation";
 import {
-  cycleChartHeightTier,
   isStockSectionId,
-  nextChartHeightTier,
+  normalizeStockSection,
   readPersistedPhoneStockState,
   usePhoneStockStore,
 } from "./store";
@@ -44,7 +43,6 @@ beforeEach(() => {
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   useUiStore.getState().setLastMinute("1m");
   usePhoneStockStore.getState().hydrateFromStorage();
-  usePhoneStockStore.getState().setChartHeight("default");
 });
 
 afterEach(() => {
@@ -88,25 +86,19 @@ describe("phone-stock store isolation and persistence", () => {
     expect(readPersistedPhoneStockState().lastMinute).toBe("30m");
   });
 
-  test("chart height tiers step and cycle across collapsed, default, expanded", () => {
-    expect(nextChartHeightTier("default", "up")).toBe("collapsed");
-    expect(nextChartHeightTier("collapsed", "up")).toBe("collapsed");
-    expect(nextChartHeightTier("default", "down")).toBe("expanded");
-    expect(nextChartHeightTier("expanded", "down")).toBe("expanded");
-
-    expect(cycleChartHeightTier("default")).toBe("collapsed");
-    expect(cycleChartHeightTier("collapsed")).toBe("expanded");
-    expect(cycleChartHeightTier("expanded")).toBe("default");
-  });
-
-  test("section id guard accepts the five hub sections", () => {
+  test("section id guard accepts the five stock bottom bar sections and normalizes legacy ids", () => {
+    expect(isStockSectionId("chart")).toBe(true);
     expect(isStockSectionId("book")).toBe(true);
-    expect(isStockSectionId("trades")).toBe(true);
     expect(isStockSectionId("flow")).toBe(true);
     expect(isStockSectionId("info")).toBe(true);
-    expect(isStockSectionId("community")).toBe(true);
+    expect(isStockSectionId("talk")).toBe(true);
+    expect(isStockSectionId("trades")).toBe(false);
+    expect(isStockSectionId("community")).toBe(false);
     expect(isStockSectionId("orders")).toBe(false);
     expect(isStockSectionId(null)).toBe(false);
+    expect(normalizeStockSection("trades")).toBe("book");
+    expect(normalizeStockSection("community")).toBe("talk");
+    expect(normalizeStockSection(null)).toBe("chart");
   });
 
   test("price alert lines preserve decimals, deduplicate, reject non-positive, and remove cleanly", () => {

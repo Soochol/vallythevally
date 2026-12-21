@@ -150,17 +150,20 @@ test.describe("휴대폰 390px", () => {
     await page.goto("/?symbol=005930");
     const chips = page.getByRole("navigation", { name: "봉 주기" });
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
-    await expect(chips.getByRole("button")).toHaveText(["분", "일", "주", "월", "분기", "년"]);
+    await expect(chips.locator("[data-period-chip]")).toHaveText(["5분", "일", "주", "월"]);
 
     const minuteChip = chips.locator('[data-period-chip="minute"]');
     await minuteChip.click();
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 5분");
     await minuteChip.click();
-    const minuteMenu = page.getByRole("menu", { name: "분봉 주기", exact: true });
-    await expect(minuteMenu.getByRole("menuitemradio")).toHaveText(["1분", "3분", "5분", "10분", "15분", "30분", "60분"]);
+    const minuteMenu = page.getByRole("menu", { name: "다른 주기", exact: true });
+    await expect(minuteMenu.getByRole("menuitemradio")).toHaveText(["1분", "3분", "5분", "10분", "15분", "30분", "60분", "분기", "년"]);
     await minuteMenu.getByRole("menuitemradio", { name: "10분", exact: true }).click();
     await expectTenMinuteBars(page, requested, "삼성전자 통합 10분", { symbol: "005930", venue: "combined", period: "10m" });
-    await pickDesktopVenue(page, "KRX");
+    await page.getByTestId("phone-stock-picker").click();
+    const sheet = page.getByTestId("phone-symbol-switch-sheet");
+    await sheet.getByRole("button", { name: "KRX", exact: true }).click();
+    await sheet.getByRole("button", { name: "닫기", exact: true }).click();
     await expectTenMinuteBars(page, requested, "삼성전자 KRX 10분", { symbol: "005930", venue: "krx", period: "10m" });
     await expect.poll(() =>
       page.evaluate(() => {

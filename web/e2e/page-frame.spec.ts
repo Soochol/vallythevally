@@ -323,7 +323,7 @@ test.describe("390×844", () => {
   test("하단 탐색 탭으로 시장 종합에서 히트맵으로 바로 간다", async ({ page }) => {
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-    await expect(page.locator(".page-frame-bar h1")).toHaveText("시장 종합");
+    await expect(page.getByTestId("phone-header-title")).toHaveText("시장 종합");
     await openPhoneMoreItem(page, "히트맵");
     await expect(page).toHaveURL(/\/heatmap$/);
     await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();

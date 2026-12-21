@@ -1,17 +1,21 @@
-import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
+import { fetchNewsArticle, fetchNewsList } from "../../api/directNews";
 import type { Fundamentals } from "../../api/generated/Fundamentals";
-import type { InvestorDay } from "../../api/generated/InvestorDay";
+import type { NewsItem } from "../../api/generated/NewsItem";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useFundamentals } from "../../api/queries";
-import { direction, formatPercent, formatPrice } from "../../lib/format";
+import { serverNow, useServerClock } from "../../api/serverClock";
+import { kstDateOf } from "../../chart/barJump";
+import { formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
-import { useInvestorDays } from "../investors/useInvestorDays";
-import { EmptyState, PhoneTable, type PhoneTableColumn, Skeleton } from "../phone-ui";
+import { DialogFrame } from "../../ui/DialogParts";
+import { CloseIcon } from "../../ui/icons";
+import { formatNewsTime } from "../news/newsModel";
+import { type SafeNewsNode, sanitizeNewsHtml } from "../news/sanitizeNewsHtml";
+import { EmptyState, ErrorState, Skeleton } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectCard } from "../status/BeforeConnectCard";
-
-const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
-const DIR_GLYPH = { up: "▲", down: "▼", flat: "" } as const;
 
 function formatCapWon(won: number | null): string {
   if (won === null || !Number.isFinite(won)) return "—";
@@ -26,37 +30,83 @@ function formatRatio(value: number | null, suffix = ""): string {
   return `${value.toFixed(2)}${suffix}`;
 }
 
+function compute52wPercent(
+  high52w: number | null,
+  low52w: number | null,
+  currentPrice: number | null,
+): number | null {
+  if (
+    high52w === null ||
+    low52w === null ||
+    currentPrice === null ||
+    !Number.isFinite(currentPrice) ||
+    high52w <= low52w
+  ) {
+    return null;
+  }
+  return Math.max(0, Math.min(100, Math.round(((currentPrice - low52w) / (high52w - low52w)) * 100)));
+}
+
 function formatRange52w(
   high52w: number | null,
   low52w: number | null,
   currentPrice: number | null,
 ): string {
   if (high52w === null || low52w === null || high52w <= low52w) return "—";
-  if (currentPrice === null || !Number.isFinite(currentPrice)) {
+  const pct = compute52wPercent(high52w, low52w, currentPrice);
+  if (pct === null) {
     return `${formatPrice(low52w, false)} ~ ${formatPrice(high52w, false)}`;
   }
-  const pct = Math.max(0, Math.min(100, Math.round(((currentPrice - low52w) / (high52w - low52w)) * 100)));
   return `하단 ${pct}%`;
 }
 
-function formatInvestorFlow(value: number, unit: "eok" | "shares"): string {
-  if (!Number.isFinite(value)) return "—";
-  if (unit === "eok") {
-    const eok = value / 100;
-    const sign = eok > 0 ? "+" : eok < 0 ? "-" : "";
-    const abs = Math.abs(eok);
-    const digits = abs >= 100 ? 0 : 1;
-    return `${sign}${abs.toFixed(digits)}`;
+function renderSafeNode(node: SafeNewsNode, key: number): ReactNode {
+  switch (node.kind) {
+    case "text":
+      return <Fragment key={key}>{node.text}</Fragment>;
+    case "br":
+      return <br key={key} />;
+    case "hr":
+      return <hr key={key} />;
+    case "p":
+      return <p key={key}>{node.children.map(renderSafeNode)}</p>;
+    case "strong":
+      return <strong key={key}>{node.children.map(renderSafeNode)}</strong>;
+    case "em":
+      return <em key={key}>{node.children.map(renderSafeNode)}</em>;
+    case "ul":
+      return <ul key={key}>{node.children.map(renderSafeNode)}</ul>;
+    case "ol":
+      return <ol key={key}>{node.children.map(renderSafeNode)}</ol>;
+    case "li":
+      return <li key={key}>{node.children.map(renderSafeNode)}</li>;
+    case "table":
+      return (
+        <div key={key} className="phone-stock-news-table-wrap">
+          <table>{node.children.map(renderSafeNode)}</table>
+        </div>
+      );
+    case "thead":
+      return <thead key={key}>{node.children.map(renderSafeNode)}</thead>;
+    case "tbody":
+      return <tbody key={key}>{node.children.map(renderSafeNode)}</tbody>;
+    case "tfoot":
+      return <tfoot key={key}>{node.children.map(renderSafeNode)}</tfoot>;
+    case "tr":
+      return <tr key={key}>{node.children.map(renderSafeNode)}</tr>;
+    case "th":
+      return (
+        <th key={key} className="ui-colhead" colSpan={node.colSpan} rowSpan={node.rowSpan}>
+          {node.children.map(renderSafeNode)}
+        </th>
+      );
+    case "td":
+      return (
+        <td key={key} colSpan={node.colSpan} rowSpan={node.rowSpan}>
+          {node.children.map(renderSafeNode)}
+        </td>
+      );
   }
-  const rounded = Math.round(value);
-  const sign = rounded > 0 ? "+" : rounded < 0 ? "-" : "";
-  return `${sign}${Math.abs(rounded).toLocaleString("ko-KR")}`;
-}
-
-function formatShortDay(day: string): string {
-  const parts = day.split("-");
-  if (parts.length === 3) return `${parts[1]}/${parts[2]}`;
-  return day;
 }
 
 export interface StockInfoSectionProps {
@@ -76,7 +126,7 @@ export function StockInfoSection({
   if (isIndex) {
     return (
       <div className="phone-stock-section-empty">
-        <EmptyState kind="none" title="지수는 재무와 일별 투자자 정보를 제공하지 않습니다" />
+        <EmptyState kind="none" title="지수는 재무와 뉴스 정보를 제공하지 않습니다" />
       </div>
     );
   }
@@ -104,124 +154,158 @@ function StockInfoContent({
   currentPrice,
 }: StockInfoSectionProps) {
   const fundamentals = useFundamentals(code);
-  const investors = useInvestorDays(code, "eok", true, liveActive);
-  const unit: "eok" | "shares" = investors.effectiveViewUnit === "shares" ? "shares" : "eok";
-
-  const columns = useMemo<readonly [PhoneTableColumn<InvestorDay>, ...PhoneTableColumn<InvestorDay>[]]>(
-    () => [
-      {
-        key: "day",
-        label: "일자",
-        align: "left",
-        render: (row) => (
-          <span className="num phone-stock-info-day">
-            <span>{formatShortDay(row.day)}</span>
-            {investors.estimatedDays.has(row.day) && (
-              <span className="phone-stock-est-badge">추정</span>
-            )}
-          </span>
-        ),
-      },
-      {
-        key: "close",
-        label: "종가",
-        numeric: true,
-        render: (row) => <span>{formatPrice(row.closeWon, false)}</span>,
-      },
-      {
-        key: "change",
-        label: "등락률",
-        numeric: true,
-        render: (row) => {
-          const pct = row.changeRateBp / 100;
-          const dir = direction(pct);
-          return (
-            <span className={DIR_CLASS[dir]}>
-              {DIR_GLYPH[dir] && <span aria-hidden="true">{DIR_GLYPH[dir]} </span>}
-              {formatPercent(pct)}
-            </span>
-          );
-        },
-      },
-      {
-        key: "foreign",
-        label: "외국인",
-        numeric: true,
-        render: (row) => <SignedInvestorCell value={row.foreign} unit={unit} />,
-      },
-      {
-        key: "institution",
-        label: "기관",
-        numeric: true,
-        render: (row) => <SignedInvestorCell value={row.institution} unit={unit} />,
-      },
-      {
-        key: "individual",
-        label: "개인",
-        numeric: true,
-        render: (row) => <SignedInvestorCell value={row.individual} unit={unit} />,
-      },
-      {
-        key: "pension",
-        label: "연기금",
-        numeric: true,
-        render: (row) => <SignedInvestorCell value={row.pensionFund} unit={unit} />,
-      },
-      {
-        key: "finInv",
-        label: "금융투자",
-        numeric: true,
-        render: (row) => <SignedInvestorCell value={row.financialInvestment} unit={unit} />,
-      },
-    ],
-    [investors.estimatedDays, unit],
+  const serverTimeOrigin = useServerClock((state) => state.serverTimeOrigin);
+  const today = useMemo(
+    () => kstDateOf(Math.floor(serverNow(serverTimeOrigin) / 1000)),
+    [serverTimeOrigin],
   );
+  const [selectedNews, setSelectedNews] = useState<NewsItem | null>(null);
+
+  const newsQuery = useQuery({
+    queryKey: ["phone-stock", "news", code, today],
+    queryFn: ({ signal }) => fetchNewsList({ date: today, symbol: code, cursor: null }, signal),
+    enabled: liveActive,
+    staleTime: 60_000,
+  });
+
+  const newsItems = newsQuery.data?.ok ? newsQuery.data.data.items : [];
+  const newsFailed = newsQuery.isError || (newsQuery.data !== undefined && !newsQuery.data.ok && !newsQuery.data.cancelled);
+
+  const high52w = fundamentals.data?.high52w ?? null;
+  const low52w = fundamentals.data?.low52w ?? null;
+  const rangePct = compute52wPercent(high52w, low52w, currentPrice);
 
   return (
     <div className="phone-stock-info-scroll" data-testid="phone-stock-info">
       <section className="phone-stock-info-block" aria-label="핵심 재무">
-        <div className="phone-stock-info-head">
-          <h3 className="text-s font-[600]">핵심 재무</h3>
-        </div>
         {fundamentals.isPending && !fundamentals.data ? (
-          <Skeleton label="핵심 재무 불러오는 중" shape="row" rows={3} />
+          <Skeleton label="핵심 재무 불러오는 중" shape="row" rows={4} />
         ) : (
-          <FundamentalsGrid data={fundamentals.data} currentPrice={currentPrice} />
+          <>
+            <div className="phone-stock-52w" data-testid="phone-stock-52w-bar">
+              <div className="phone-stock-52w-labels num">
+                <span>{low52w !== null ? `52주 최저 ${formatPrice(low52w, false)}` : "52주 최저 —"}</span>
+                <span>{high52w !== null ? `최고 ${formatPrice(high52w, false)}` : "최고 —"}</span>
+              </div>
+              <div className="phone-stock-52w-track" aria-hidden="true">
+                <span className="phone-stock-52w-line" />
+                {rangePct !== null && (
+                  <span
+                    className="phone-stock-52w-marker"
+                    style={{ left: `${rangePct}%` }}
+                  />
+                )}
+              </div>
+            </div>
+            <FundamentalsGrid data={fundamentals.data} currentPrice={currentPrice} />
+          </>
         )}
       </section>
 
-      <section className="phone-stock-info-block" aria-label="일별 투자자">
-        <div className="phone-stock-info-head">
-          <h3 className="text-s font-[600]">일별 투자자</h3>
-          <span className="text-xs text-text-3">{unit === "eok" ? "억 원" : "주"}</span>
+      <section
+        className="phone-stock-info-block"
+        data-testid="phone-stock-news"
+        aria-label="뉴스"
+      >
+        <div className="phone-stock-subhead">
+          <h3 className="text-m font-[600]">뉴스</h3>
         </div>
-        <div className="phone-stock-investor-legend" aria-hidden="true">
-          <span className="phone-stock-legend-item">
-            <span className="phone-stock-axis-dot" style={{ background: "var(--series-1)" }} />
-            외국인
-          </span>
-          <span className="phone-stock-legend-item">
-            <span className="phone-stock-axis-dot" style={{ background: "var(--series-2)" }} />
-            기관
-          </span>
-          <span className="phone-stock-legend-item">
-            <span className="phone-stock-axis-dot" style={{ background: "var(--series-3)" }} />
-            개인
-          </span>
-        </div>
-        <PhoneTable
-          columns={columns}
-          rows={investors.rows.slice(0, 30)}
-          getRowKey={(row) => row.day}
-          density="compact"
-          loading={investors.isPending}
-          error={investors.isError ? "일별 투자자 자료를 받지 못했습니다" : null}
-          onRetry={investors.refetch}
-          emptyTitle="일별 투자자 자료가 없습니다"
-          ariaLabel="일별 투자자"
-        />
+
+        {newsQuery.isPending ? (
+          <Skeleton label="뉴스 불러오는 중" shape="row" rows={3} />
+        ) : newsFailed ? (
+          <ErrorState message="뉴스를 불러오지 못했습니다" retry={() => void newsQuery.refetch()} />
+        ) : newsItems.length === 0 ? (
+          <EmptyState kind="none" title="오늘 등록된 뉴스가 없습니다" />
+        ) : (
+          <div className="phone-stock-news-list">
+            {newsItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="phone-stock-news-row"
+                onClick={() => setSelectedNews(item)}
+              >
+                <b className="phone-stock-news-title">{item.title}</b>
+                <small className="num phone-stock-news-meta">
+                  {`${item.pressName} ${formatNewsTime(item.time)}`}
+                </small>
+              </button>
+            ))}
+          </div>
+        )}
       </section>
+
+      {selectedNews !== null && (
+        <NewsArticleDialog item={selectedNews} onClose={() => setSelectedNews(null)} />
+      )}
     </div>
+  );
+}
+
+function NewsArticleDialog({
+  item,
+  onClose,
+}: {
+  readonly item: NewsItem;
+  readonly onClose: () => void;
+}) {
+  const titleId = useId();
+  const articleQuery = useQuery({
+    queryKey: ["phone-stock", "news-article", item.date, item.seq, item.pressCode, item.categoryCode],
+    queryFn: ({ signal }) =>
+      fetchNewsArticle(
+        {
+          date: item.date,
+          seq: item.seq,
+          pressCode: item.pressCode,
+          categoryCode: item.categoryCode,
+        },
+        signal,
+      ),
+    staleTime: 5 * 60_000,
+  });
+
+  const nodes = useMemo(
+    () => (articleQuery.data?.ok ? sanitizeNewsHtml(articleQuery.data.data.bodyHtml) : []),
+    [articleQuery.data],
+  );
+  const failed =
+    articleQuery.isError ||
+    (articleQuery.data !== undefined && !articleQuery.data.ok && !articleQuery.data.cancelled);
+
+  return (
+    <DialogFrame
+      solid
+      size="compact"
+      labelledBy={titleId}
+      width="w-[min(420px,calc(100vw-24px))]"
+      onClose={onClose}
+    >
+      <div className="ui-dialog-head">
+        <h2 id={titleId} className="min-w-0 flex-1 text-m font-[600]">
+          {item.title}
+        </h2>
+        <button
+          type="button"
+          className="phone-stock-icon-btn"
+          aria-label="닫기"
+          onClick={onClose}
+        >
+          <CloseIcon size={16} />
+        </button>
+      </div>
+      <div className="phone-stock-sheet-body">
+        <p className="num text-xs text-text-3">{`${item.pressName} · ${item.date} ${formatNewsTime(item.time)}`}</p>
+        {articleQuery.isPending ? (
+          <Skeleton label="기사를 불러오는 중" shape="line" rows={4} />
+        ) : failed ? (
+          <ErrorState message="기사를 불러오지 못했습니다" retry={() => void articleQuery.refetch()} />
+        ) : (
+          <div className="phone-stock-news-article">{nodes.map(renderSafeNode)}</div>
+        )}
+      </div>
+    </DialogFrame>
   );
 }
 
@@ -246,27 +330,11 @@ function FundamentalsGrid({
   return (
     <dl className="phone-stock-funda-grid" data-testid="phone-stock-fundamentals">
       {items.map((item) => (
-        <div key={item.label} className="phone-stock-funda-cell">
-          <dt className="text-xs text-text-3">{item.label}</dt>
-          <dd className="num text-m font-[600] text-text">{item.value}</dd>
+        <div key={item.label} className="phone-stock-funda-row">
+          <dt className="text-text-3">{item.label}</dt>
+          <dd className="num font-[600] text-text">{item.value}</dd>
         </div>
       ))}
     </dl>
-  );
-}
-
-function SignedInvestorCell({
-  value,
-  unit,
-}: {
-  readonly value: number;
-  readonly unit: "eok" | "shares";
-}) {
-  const dir = direction(value);
-  return (
-    <span className={DIR_CLASS[dir]}>
-      {DIR_GLYPH[dir] && <span aria-hidden="true">{DIR_GLYPH[dir]} </span>}
-      {formatInvestorFlow(value, unit)}
-    </span>
   );
 }

@@ -71,7 +71,12 @@ for (const phone of [false, true]) {
         const group = phone ? page.getByRole("navigation", { name: "봉 주기" }) : chartPeriods(page);
         for (const { period, label } of PERIODS) {
           const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/bars" && new URL(r.url()).searchParams.get("period") === period && r.ok());
-          await choose(group, label);
+          if (phone) {
+            await page.getByTestId("phone-chart-more-periods").click();
+            await page.getByRole("menu", { name: "다른 주기" }).getByRole("menuitemradio", { name: label, exact: true }).click();
+          } else {
+            await choose(group, label);
+          }
           const data: BarsPage = await (await loaded).json();
           expect(data.symbol).toBe(symbol);
           expect(data.venue).toBe(index ? null : "combined");
@@ -109,8 +114,14 @@ for (const phone of [false, true]) {
         }
         await page.reload();
         await ready(page, `${name} 년`);
-        await expect(group.getByRole("button", { name: "년", exact: true })).toHaveAttribute("aria-pressed", "true");
-        await expect(group.getByRole("button", { name: "년", exact: true })).toBeInViewport();
+        if (phone) {
+          await page.getByTestId("phone-chart-more-periods").click();
+          await expect(page.getByRole("menu", { name: "다른 주기" }).getByRole("menuitemradio", { name: "년", exact: true })).toHaveAttribute("aria-checked", "true");
+          await page.keyboard.press("Escape");
+        } else {
+          await expect(group.getByRole("button", { name: "년", exact: true })).toHaveAttribute("aria-pressed", "true");
+          await expect(group.getByRole("button", { name: "년", exact: true })).toBeInViewport();
+        }
       });
     }
   });

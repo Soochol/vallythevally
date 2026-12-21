@@ -3,8 +3,7 @@ import type { Download, Locator, Page } from "@playwright/test";
 import { type Scenario, cell, chartOf, expect, test } from "./harness";
 
 async function downloadFromPhoneMenu(page: Page) {
-  await page.getByRole("button", { name: "종목 더 보기", exact: true }).click();
-  await page.getByRole("menu", { name: "종목 더 보기", exact: true }).getByRole("menuitem", { name: "차트 이미지 내려받기", exact: true }).click();
+  await page.getByRole("button", { name: "차트 이미지 내려받기", exact: true }).click();
 }
 
 const HEAD_LINE = 22;
@@ -214,7 +213,7 @@ test.describe("데스크톱", () => {
 test.describe("휴대폰 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("종목 더 보기 메뉴의 버튼으로 내려받기만 한다", async ({ scenario, page }, testInfo) => {
+  test("차트 툴바의 버튼으로 내려받기만 한다", async ({ scenario, page }, testInfo) => {
     const chart = await openSamsung(page, scenario);
     await expect(page.getByRole("button", { name: "차트 이미지 복사" })).toBeHidden();
     const [d] = await Promise.all([page.waitForEvent("download"), downloadFromPhoneMenu(page)]);

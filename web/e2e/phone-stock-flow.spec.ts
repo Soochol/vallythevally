@@ -5,7 +5,7 @@ import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
 import type { TapeVelocityPage } from "../src/api/generated/TapeVelocityPage";
 import type { TickCvdPage } from "../src/api/generated/TickCvdPage";
-import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
+import { expect, pollSaved, type Scenario, test } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 const CODE = "005930";
@@ -170,6 +170,23 @@ function sampleInvestors(): InvestorDayHistory {
 
 function seedCommon(scenario: Scenario) {
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: sampleBook() });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, {
+    body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/investor-days`, {
+    body: {
+      symbol: CODE,
+      from: "2026-08-11",
+      to: "2026-11-09",
+      unit: "amount",
+      coverage: { kind: "whole_range" },
+      source: "kiwoom",
+      skippedDays: [],
+      undatedRows: [],
+      estimatedDays: [],
+      days: [],
+    },
+  });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, {
     body: {
       symbol: CODE,
@@ -192,7 +209,7 @@ function seedCommon(scenario: Scenario) {
 
 test.use({ ...PHONE, clockStart: "20261109103000" });
 
-test("수급 구획은 5주체 방향·속이기 비용·30분 띠를 그리고 누락 축을 빗금으로 접어 남은 주체 수를 보인다", async ({ page, scenario }) => {
+test("수급 구획은 5주체 방향·30분 띠·일별 투자자를 그리고 누락 축을 빗금으로 접어 남은 주체 수를 보인다", async ({ page, scenario }) => {
   seedCommon(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/tick-cvd`, { body: sampleTickCvd() });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-series`, { body: sampleProgram() });
@@ -203,9 +220,9 @@ test("수급 구획은 5주체 방향·속이기 비용·30분 띠를 그리고 
     body: { code: CODE, name: "삼성전자", ma: { ma20: "above", ma60: "above", ma120: "above" }, maAsOf: null, holders: [] },
   });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/tape-velocity`, { body: sampleVelocity() });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/investor-days`, { body: sampleInvestors() });
 
   await page.goto(`/?screen=stock&code=${CODE}&section=flow`);
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   const flow = page.getByTestId("phone-stock-flow");
   await expect(flow).toBeVisible();
@@ -213,23 +230,19 @@ test("수급 구획은 5주체 방향·속이기 비용·30분 띠를 그리고 
   await expect(flow.getByTestId("phone-stock-flow-summary")).toContainText("매수 2 · 매도 1");
 
   await expect(flow.locator("[data-flow-axis='whale']")).toHaveAttribute("data-axis-state", "available");
-  await expect(flow.locator("[data-flow-axis='whale']")).toContainText("속이기 비용 높음");
   await expect(flow.locator("[data-flow-axis='program']")).toHaveAttribute("data-axis-state", "available");
   await expect(flow.locator("[data-flow-axis='broker']")).toHaveAttribute("data-axis-state", "missing");
   await expect(flow.locator("[data-flow-axis='etf']")).toHaveAttribute("data-axis-state", "missing");
   await expect(flow.locator("[data-flow-axis='pressure']")).toHaveAttribute("data-axis-state", "available");
-  await expect(flow.locator("[data-flow-axis='pressure']")).toContainText("속이기 비용 낮음");
 
   const strip = flow.getByTestId("phone-stock-flow-strip");
   await expect(strip).toBeVisible();
   await expect(strip).toHaveAttribute("data-available-axes", "3");
 
-  const headerDots = page.getByTestId("phone-stock-header").locator(".phone-consensus-dot");
-  await expect(headerDots).toHaveCount(5);
-  await expect(headerDots.nth(0)).toHaveAttribute("data-direction", "up");
-  await expect(headerDots.nth(1)).toHaveAttribute("data-direction", "up");
-  await expect(headerDots.nth(2)).toHaveAttribute("data-direction", "flat");
-  await expect(headerDots.nth(4)).toHaveAttribute("data-direction", "down");
+  const investorsTable = flow.getByTestId("phone-stock-flow-investors").getByRole("table", { name: "일별 투자자" });
+  await expect(investorsTable).toBeVisible();
+  await expect(investorsTable).toContainText("11/09");
+  await expect(investorsTable).toContainText("추정");
 
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
@@ -250,12 +263,12 @@ test("수급 구획이 보이지 않으면 수급 API를 요청하지 않고, �
   scenario.on((url) => url.pathname === `/api/symbols/${CODE}/tape-velocity`, () => ({ body: sampleVelocity() }));
 
   await page.goto(`/?screen=stock&code=${CODE}&section=book`);
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  await expect(page.getByTestId("phone-book-ladder")).toBeVisible();
   expect(flowRequestCount).toBe(0);
 
-  const tabs = page.getByRole("tablist", { name: "종목 구획" });
+  const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
   await tabs.getByRole("tab", { name: "수급", exact: true }).click();
-  await expect(page.getByTestId("phone-stock-flow-summary")).toContainText("주체 5 중 5 확보");
+  await expect(page.getByTestId("phone-stock-flow-summary")).toContainText("5축 가운데 4축이 매수");
   await pollSaved(() => flowRequestCount).toBeGreaterThanOrEqual(1);
 
   await tabs.getByRole("tab", { name: "호가", exact: true }).click();
@@ -266,15 +279,15 @@ test("수급 구획이 보이지 않으면 수급 API를 요청하지 않고, �
   expect(flowRequestCount).toBe(countAfterLeave);
 });
 
-test("정보 구획은 핵심 재무 두 열 표와 첫 열 고정 가로 스크롤 일별 투자자 표를 그린다", async ({ page, scenario }) => {
+test("정보 구획은 52주 범위 막대·핵심 재무 두 열 표·뉴스 구획을 그린다", async ({ page, scenario }) => {
   seedCommon(scenario);
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/investor-days`, { body: sampleInvestors() });
 
   await page.goto(`/?screen=stock&code=${CODE}&section=info`);
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   const info = page.getByTestId("phone-stock-info");
   await expect(info).toBeVisible();
+  await expect(info.getByTestId("phone-stock-52w-bar")).toContainText("56,000");
+  await expect(info.getByTestId("phone-stock-52w-bar")).toContainText("88,000");
 
   const funda = info.getByTestId("phone-stock-fundamentals");
   await expect(funda).toContainText("426.0조");
@@ -282,29 +295,7 @@ test("정보 구획은 핵심 재무 두 열 표와 첫 열 고정 가로 스크
   await expect(funda).toContainText("1.32배");
   await expect(funda).toContainText("53.40%");
 
-  const table = info.getByRole("table", { name: "일별 투자자" });
-  await expect(table).toBeVisible();
-  await expect(table).toContainText("11/09");
-  await expect(table).toContainText("추정");
-  await expect(table).toContainText("71,400");
-
-  const scrollMetrics = await info.locator(".phone-table-wrap").evaluate((wrap) => {
-    const firstCell = wrap.querySelector("tbody th:first-child")!;
-    const beforeLeft = firstCell.getBoundingClientRect().left;
-    wrap.scrollLeft = 160;
-    const afterLeft = firstCell.getBoundingClientRect().left;
-    return {
-      scrollable: wrap.scrollWidth > wrap.clientWidth,
-      stickyDelta: Math.abs(afterLeft - beforeLeft),
-      stickyWidth: Math.round(firstCell.getBoundingClientRect().width),
-      rowHeight: Math.round(firstCell.getBoundingClientRect().height),
-    };
-  });
-
-  expect(scrollMetrics.scrollable).toBe(true);
-  expect(scrollMetrics.stickyDelta).toBeLessThanOrEqual(1);
-  expect(scrollMetrics.stickyWidth).toBeLessThanOrEqual(150);
-  expect(scrollMetrics.rowHeight).toBeGreaterThanOrEqual(44);
+  await expect(info.getByTestId("phone-stock-news")).toBeVisible();
 
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);

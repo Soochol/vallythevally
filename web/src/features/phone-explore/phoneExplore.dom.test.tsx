@@ -59,8 +59,6 @@ function renderExplore(overrides: Partial<PhoneScreenProps> = {}, live = true) {
     section: null,
     stockContext: null,
     onOpenStock: vi.fn(),
-    onOpenChart: vi.fn(),
-    onCloseChart: vi.fn(),
     onOpenScreen: vi.fn(),
     onOpenFlow: vi.fn(),
     onOpenMenu: vi.fn(),

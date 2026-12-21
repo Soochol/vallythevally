@@ -480,7 +480,6 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "ph-card-head",
   "phone-explore-card-head",
   "phone-flow-stream-head",
-  "phone-stock-axis-head",
   "phone-stock-landscape-head",
   "phone-watch-head",
   "sys-head",

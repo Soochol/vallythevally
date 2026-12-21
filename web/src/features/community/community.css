@@ -559,6 +559,56 @@
   color: var(--text-3);
 }
 
+.comm-notes-compact {
+  padding: var(--s2) var(--s3);
+}
+
+.comm-compact-trigger {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 0 var(--s3);
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--bg);
+  box-shadow: var(--ring-line);
+  color: var(--text-3);
+  font-size: var(--fs-m);
+  text-align: left;
+  cursor: pointer;
+}
+
+.comm-compact-trigger:active {
+  background: var(--hover);
+}
+
+.comm-notes-compact .comm-composer-input {
+  font-size: var(--fs-l);
+}
+
+.comm-notes-compact .comm-composer-bar button,
+.comm-notes-compact .comm-notes-toolbar button,
+.comm-notes-compact .comm-board-link,
+.comm-notes-compact .comm-action-btn,
+.comm-notes-compact .comm-inline-action,
+.comm-notes-compact .comm-reply-form button {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+}
+
+.comm-notes-compact .comm-notes-toolbar button {
+  min-width: var(--touch-min);
+  padding: 0 var(--s3);
+}
+
+.comm-notes-compact .comm-board-link {
+  padding: 0 var(--s1);
+  font-size: var(--fs-s);
+}
+
 .comm-chat-subbar {
   display: flex;
   flex: none;

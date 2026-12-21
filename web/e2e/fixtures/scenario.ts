@@ -426,6 +426,7 @@ export class Scenario {
       return { body: { symbol, date: null, price: null } satisfies SymbolKrxClose };
     }
     if (path === "/api/symbol-logos" && method === "GET") return { body: [] };
+    if (path === "/api/news" && method === "GET") return { body: { items: [], nextCursor: null } };
     const indexBars = indexMinuteBarsBaseline(url, method, this.now);
     if (indexBars) return indexBars;
     if (path === "/api/bars" && method === "GET") {

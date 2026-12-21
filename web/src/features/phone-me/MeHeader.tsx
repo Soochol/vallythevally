@@ -24,7 +24,6 @@ export function MeHeader() {
     <div className="phone-me-header">
       <AccountAvatar mark={mark} size={32} />
       <div className="phone-me-header-meta">
-        <h1 className="phone-me-header-title">내 것</h1>
         <span className="phone-me-status" data-testid="phone-me-status">
           <span className="phone-me-status-dot" data-tone={status.tone} aria-hidden="true" />
           <span>{status.text}</span>

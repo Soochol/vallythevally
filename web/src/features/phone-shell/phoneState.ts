@@ -3,7 +3,12 @@ import type { Period } from "../../api/generated/Period";
 import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
 import type { PhoneDensity } from "../phone-ui/types";
 import type { PhoneStockContext } from "./registry";
-import type { PhonePrimaryScreen } from "./routes";
+import {
+  DEFAULT_STOCK_SECTION,
+  normalizeStockSection,
+  type PhonePrimaryScreen,
+  type PhoneStockSectionId,
+} from "./routes";
 
 export const PHONE_STATE_STORAGE_KEY = "vally.phone.state";
 const LEGACY_PHONE_STOCK_STORAGE_KEY = "vally.phone.stock";
@@ -11,12 +16,20 @@ const DEFAULT_SYMBOL = "005930";
 const DEFAULT_PERIOD: Period = "D";
 const DEFAULT_LAST_MINUTE: MinutePeriod = "5m";
 
+export interface PhoneLastStockQuote {
+  readonly symbol: string;
+  readonly name?: string;
+  readonly price: number;
+  readonly changeRate: number | null;
+}
+
 interface PersistedPhoneState {
   readonly symbol: string;
   readonly period: Period;
   readonly lastMinute: MinutePeriod;
   readonly density: PhoneDensity;
   readonly watchListId: string | null;
+  readonly stockSection: PhoneStockSectionId;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -72,11 +85,16 @@ function readPersistedState(): PersistedPhoneState {
       : DEFAULT_LAST_MINUTE;
   const density = isPhoneDensity(record.density) ? record.density : "normal";
   const watchListId = typeof record.watchListId === "string" && record.watchListId.trim() !== "" ? record.watchListId : null;
-  return { symbol, period, lastMinute, density, watchListId };
+  const stockSection =
+    typeof record.stockSection === "string"
+      ? normalizeStockSection(record.stockSection)
+      : DEFAULT_STOCK_SECTION;
+  return { symbol, period, lastMinute, density, watchListId, stockSection };
 }
 
 export interface PhoneShellState extends PersistedPhoneState {
   readonly stockContext: PhoneStockContext | null;
+  readonly lastStockQuote: PhoneLastStockQuote | null;
   readonly lastScreen: PhonePrimaryScreen;
   readonly screenerOpen: boolean;
   setSymbol(symbol: string): void;
@@ -84,7 +102,9 @@ export interface PhoneShellState extends PersistedPhoneState {
   setLastMinute(period: MinutePeriod): void;
   setDensity(density: PhoneDensity): void;
   setWatchListId(id: string | null): void;
+  setStockSection(section: PhoneStockSectionId): void;
   setStockContext(context: PhoneStockContext | null): void;
+  setLastStockQuote(quote: PhoneLastStockQuote | null): void;
   setLastScreen(screen: PhonePrimaryScreen): void;
   setScreenerOpen(open: boolean): void;
   hydrateFromStorage(): void;
@@ -95,6 +115,7 @@ const initial = readPersistedState();
 export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
   ...initial,
   stockContext: null,
+  lastStockQuote: null,
   lastScreen: "home",
   screenerOpen: false,
   setSymbol: (symbol) => {
@@ -126,7 +147,14 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
     set({ watchListId });
     patchPhoneStateRecord({ watchListId });
   },
+  setStockSection: (section) => {
+    const normalized = normalizeStockSection(section);
+    if (get().stockSection === normalized) return;
+    set({ stockSection: normalized });
+    patchPhoneStateRecord({ stockSection: normalized });
+  },
   setStockContext: (stockContext) => set({ stockContext }),
+  setLastStockQuote: (lastStockQuote) => set({ lastStockQuote }),
   setLastScreen: (lastScreen) => set({ lastScreen }),
   setScreenerOpen: (screenerOpen) => set({ screenerOpen }),
   hydrateFromStorage: () => {

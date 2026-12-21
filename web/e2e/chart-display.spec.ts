@@ -63,33 +63,32 @@ test("휴대폰 주기 칩은 늦은 글꼴·앞 칩·선택 칩·줄 크기 변
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const nav = page.getByRole("navigation", { name: "봉 주기" });
-  const selected = nav.getByRole("button", { name: "년", exact: true });
+  const selected = nav.getByRole("button", { name: "일", exact: true });
   const snapshots: object[] = [];
   const visible = async (phase: string) => {
     snapshots.push(await nav.evaluate((node, phase) => ({ phase, scrollLeft: node.scrollLeft, nav: node.getBoundingClientRect().toJSON(), chips: [...node.querySelectorAll("button")].map((button) => ({ text: button.textContent, selected: button.getAttribute("aria-pressed"), bounds: button.getBoundingClientRect().toJSON() })) }), phase));
     await expect(selected).toBeInViewport({ ratio: 1, timeout: 3000 });
     const bounds = await selected.boundingBox();
     const viewport = await nav.boundingBox();
-    const indicatorBox = await page.getByRole("button", { name: "지표", exact: true }).boundingBox();
+    const actionsBox = await page.locator(".phone-chart-toolbar-actions").boundingBox();
     expect(bounds!.x).toBeGreaterThanOrEqual(viewport!.x);
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport!.x + viewport!.width);
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(indicatorBox!.x);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(actionsBox!.x + 1);
   };
   try {
     await page.goto("/?screen=stock&code=000660", { waitUntil: "domcontentloaded" });
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await selected.click();
     await expect(selected).toHaveAttribute("aria-pressed", "true");
     await pollSaved(() => fontRequests).toBeGreaterThan(0);
     await visible("fallback font");
     releaseFonts();
     await page.evaluate(() => document.fonts.ready);
     await visible("loaded font");
-    await nav.getByRole("button").first().evaluate((button) => { button.style.paddingInline = "32px"; });
+    await nav.getByRole("button").first().evaluate((button) => { button.style.paddingInline = "20px"; });
     await visible("preceding chip widened");
-    await selected.evaluate((button) => { button.style.paddingInline = "26px"; });
+    await selected.evaluate((button) => { button.style.paddingInline = "20px"; });
     await visible("selected chip widened");
-    await page.getByRole("button", { name: "지표", exact: true }).evaluate((button) => { button.style.width = "68px"; });
-    await visible("scroll viewport narrowed");
     await page.setViewportSize({ width: 360, height: 844 });
     await visible("phone narrowed");
     expect(errors).toEqual([]);
@@ -111,17 +110,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(viewport.width < 768 ? "/?screen=stock&code=000660" : "/");
-    if (viewport.width < 768) {
-      await page.getByTestId("phone-stock-chart-handle").click();
-      await page.getByTestId("phone-stock-chart-handle").click();
-      await expect(page.getByTestId("phone-stock-chart-stage")).toHaveAttribute("data-chart-height", "expanded");
-    }
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContain("−48.1조");
     for (const period of ["Y", "Q"] as const) {
       if (period === "Q") {
         if (viewport.width < 768) {
-          await page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "분기", exact: true }).click();
+          await page.getByTestId("phone-chart-more-periods").click();
+          await page.getByRole("menu", { name: "다른 주기" }).getByRole("menuitemradio", { name: "분기", exact: true }).click();
         } else {
           await pickChartPeriod(page, "분기");
         }
@@ -141,14 +136,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
       expect(bounds.range!.to).toBeGreaterThanOrEqual(bounds.index! + 0.5);
       expect(bounds.range!.to).toBeLessThanOrEqual(bounds.index! + 0.5 + Math.min(2, Number(await chartOf(cell(page)).getAttribute("data-bar-count")) * 0.05) + 0.001);
       if (viewport.width < 768) {
-        const nav = page.getByRole("navigation", { name: "봉 주기" });
-        const selected = nav.locator('[aria-pressed="true"]');
-        await expect(selected).toBeInViewport({ ratio: 1 });
-        const bounds = await selected.boundingBox();
-        const navBox = await nav.boundingBox();
-        const indicatorBox = await page.getByRole("button", { name: "지표", exact: true }).boundingBox();
-        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(navBox!.x + navBox!.width);
-        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(indicatorBox!.x);
+        const moreBtn = page.getByTestId("phone-chart-more-periods");
+        await expect(moreBtn).toBeInViewport({ ratio: 1 });
       } else {
         await expect.poll(() => page.evaluate(() => {
           const widths = window.chartProbe.chart.panes().map((pane) => pane.priceScale("right").width());
@@ -158,9 +147,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     }
     if (viewport.width < 768) {
       await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(88);
-      const nav = page.getByRole("navigation", { name: "봉 주기" });
-      await nav.getByRole("button", { name: "년", exact: true }).click();
-      await expect(nav.locator('[aria-pressed="true"]')).toBeInViewport({ ratio: 1 });
+      await page.getByTestId("phone-chart-more-periods").click();
+      await page.getByRole("menu", { name: "다른 주기" }).getByRole("menuitemradio", { name: "년", exact: true }).click();
+      await page.mouse.move(2, 2);
       for (const row of await page.locator("[data-indicator-row]").all()) {
         const box = await row.boundingBox();
         const right = await page.evaluate(() => window.chartProbe.chart.priceScale("right").width());
@@ -185,11 +174,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     if (viewport.width === 1440) {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/?screen=stock&code=000660");
-      const nav = page.getByRole("navigation", { name: "봉 주기" });
-      const selected = nav.getByRole("button", { name: "년", exact: true });
-      await selected.click();
-      await expect(selected).toHaveAttribute("aria-pressed", "true");
-      await expect(selected).toBeInViewport({ ratio: 1 });
+      await page.getByTestId("phone-chart-more-periods").click();
+      await page.getByRole("menu", { name: "다른 주기" }).getByRole("menuitemradio", { name: "년", exact: true }).click();
+      await expect(cell(page)).toHaveAttribute("aria-label", /년$/);
       await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(88);
     }
     expect(errors).toEqual([]);

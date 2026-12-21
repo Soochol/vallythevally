@@ -1,14 +1,30 @@
 export {
   activePhoneMenuId,
+  buildPhoneMenuGroups,
   buildPhoneMenuItems,
+  type PhoneHeaderTitle,
+  type PhoneMenuGroup,
+  type PhoneMenuGroupId,
   type PhoneMenuItem,
   type PhoneMenuItemId,
   type PhoneMenuTarget,
+  type PhoneMenuTileId,
+  resolvePhoneHeaderTitle,
 } from "./menuModel";
+export {
+  PhoneBottomBar,
+  type PhoneBottomBarItem,
+  type PhoneBottomBarItems,
+  type PhoneBottomBarProps,
+} from "./PhoneBottomBar";
 export { PhoneMenuSheet, type PhoneMenuSheetProps } from "./PhoneMenuSheet";
 export { PhoneShell, type PhoneShellProps } from "./PhoneShell";
 export { PhoneShellHeader, type PhoneShellHeaderProps } from "./PhoneShellHeader";
-export { type PhoneShellState, usePhoneShellStore } from "./phoneState";
+export {
+  type PhoneLastStockQuote,
+  type PhoneShellState,
+  usePhoneShellStore,
+} from "./phoneState";
 export {
   createScreenRegistry,
   type PhoneScreenLoader,
@@ -21,14 +37,19 @@ export {
 } from "./registry";
 export {
   buildPhoneUrl,
+  DEFAULT_STOCK_SECTION,
   isPhonePrimaryScreen,
   isPhoneScreenName,
+  isPhoneStockSectionId,
+  normalizeStockSection,
   parsePhoneRoute,
   PHONE_PRIMARY_SCREENS,
   PHONE_SCREEN_NAMES,
+  PHONE_STOCK_SECTIONS,
   type PhonePrimaryScreen,
   type PhoneRoute,
   type PhoneScreenName,
+  type PhoneStockSectionId,
 } from "./routes";
 export {
   createVisibilityGate,
