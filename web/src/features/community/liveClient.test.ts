@@ -95,6 +95,9 @@ const SAMPLE_CHAT: ChatMessageItem = {
   body: "$005930 거래량 증가",
   hidden: false,
   createdAtMs: 3000,
+  voteCount: 0,
+  voted: false,
+  replyTo: null,
 };
 
 describe("liveClient", () => {
@@ -249,6 +252,34 @@ describe("liveClient", () => {
     useCommPanelStore.getState().closeChat();
     source.emit("chat", { ...SAMPLE_CHAT, id: 3 });
     expect(useCommPanelStore.getState().unreadChat).toBe(1);
+
+    useCommPanelStore.getState().addMutedAccount("acc-1");
+    source.emit("chat", { ...SAMPLE_CHAT, id: 4 });
+    expect(useCommPanelStore.getState().unreadChat).toBe(1);
+
+    source.emit("chat", { ...SAMPLE_CHAT, id: 5, accountId: "acc-me", isMine: true });
+    expect(useCommPanelStore.getState().unreadChat).toBe(1);
+
+    client.stop();
+  });
+
+  it("handles chat_voted events and ready onlineCount", () => {
+    const source = new FakeEventSource();
+    const events: LiveEvent[] = [];
+    const client = createLiveClient({
+      tabId: "vote-test",
+      createChannel: () => null,
+      createEventSource: () => source,
+      postFocus: async () => {},
+    });
+    client.subscribe((event) => events.push(event));
+
+    client.start();
+    source.emit("ready", { connectionId: "conn-7", onlineCount: 42 });
+    expect(useCommPanelStore.getState().onlineCount).toBe(42);
+
+    source.emit("chat_voted", { id: 10, voteCount: 5 });
+    expect(events).toContainEqual({ type: "chat_voted", id: 10, voteCount: 5 });
 
     client.stop();
   });

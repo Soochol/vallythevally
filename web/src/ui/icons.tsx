@@ -504,3 +504,22 @@ export const ImageIcon = ({ size = 14, label }: P & { label?: string }) => (
     <path d="m4 17 5-4 3.5 2.5L16 12l4.5 4" />
   </Icon>
 );
+export const ThumbsUpIcon = ({ size = 16 }: P) => (
+  <Icon size={size}>
+    <path d="M7.5 10.5v9H4.5v-9zM7.5 10.5l3.6-6.4c1.3 0 2.2 1 2 2.3l-.5 3.1h5a1.8 1.8 0 0 1 1.75 2.2l-1.3 6a2 2 0 0 1-1.95 1.6H7.5" />
+  </Icon>
+);
+export const ReplyIcon = ({ size = 16 }: P) => (
+  <Icon size={size} path="M9.5 6 4.5 11l5 5M5 11h8.5a6 6 0 0 1 6 6v1.5" />
+);
+export const BanIcon = ({ size = 16 }: P) => (
+  <Icon size={size}>
+    <circle cx="12" cy="12" r="7.5" />
+    <path d="m6.8 6.8 10.4 10.4" />
+  </Icon>
+);
+export const BellOffIcon = ({ size = 16 }: P) => (
+  <Icon size={size}>
+    <path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5zM10.5 20.5h3M4.5 4.5l15 15" />
+  </Icon>
+);

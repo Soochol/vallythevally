@@ -34,6 +34,12 @@ export function parseSymbolMentions(text: string): readonly ChatSegment[] {
   return segments;
 }
 
+export function stripDollarPrefix(text: string): string {
+  return parseSymbolMentions(text)
+    .map((segment) => (segment.kind === "text" ? segment.text : segment.token))
+    .join("");
+}
+
 interface SymbolChipProps {
   readonly code?: string;
   readonly query?: string;

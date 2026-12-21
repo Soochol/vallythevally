@@ -17,6 +17,7 @@ pub const SYMBOL_NOTE_MAX_IMAGES: usize = 1;
 pub const COMMENT_BODY_MAX_CHARS: usize = 1_000;
 
 pub const CHAT_BODY_MAX_CHARS: usize = 300;
+pub const CHAT_REPLY_EXCERPT_MAX_CHARS: usize = 80;
 pub const CHAT_COOLDOWN_MS: i64 = 3_000;
 pub const CHAT_RETENTION_MS: i64 = 30 * 86_400_000;
 pub const CHAT_SELF_DELETE_WINDOW_MS: i64 = 120_000;

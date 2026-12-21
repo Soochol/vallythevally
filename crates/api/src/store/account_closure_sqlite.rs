@@ -50,6 +50,10 @@ async fn anonymize_community_in(connection: &mut SqliteConnection, account: Acco
         .bind(&key)
         .execute(&mut *connection)
         .await?;
+    sqlx::query("UPDATE community_chat_messages SET vote_count = MAX(0, vote_count - 1) WHERE id IN (SELECT chat_id FROM community_chat_votes WHERE account_id = $1)")
+        .bind(&key)
+        .execute(&mut *connection)
+        .await?;
     sqlx::query("DELETE FROM community_mutes WHERE account_id = $1 OR muted_account_id = $1")
         .bind(&key)
         .execute(&mut *connection)
@@ -63,6 +67,7 @@ async fn anonymize_community_in(connection: &mut SqliteConnection, account: Acco
         "DELETE FROM community_broadcast_reads WHERE account_id = $1",
         "DELETE FROM community_inbox_items WHERE account_id = $1",
         "DELETE FROM community_votes WHERE account_id = $1",
+        "DELETE FROM community_chat_votes WHERE account_id = $1",
         "DELETE FROM community_sanctions WHERE account_id = $1",
     ] {
         sqlx::query(statement).bind(&key).execute(&mut *connection).await?;

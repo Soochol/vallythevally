@@ -63,6 +63,24 @@ export interface CommentItem {
   readonly createdAtMs: number;
 }
 
+export type ChatReplyItem =
+  | {
+      readonly status: "available";
+      readonly id: number;
+      readonly authorName: string;
+      readonly excerpt: string;
+    }
+  | {
+      readonly status: "unavailable";
+      readonly id: number | null;
+    };
+
+export interface ChatAuthorSanctionItem {
+  readonly id: string;
+  readonly duration: SanctionDuration;
+  readonly expiresAtMs: number | null;
+}
+
 export interface ChatMessageItem {
   readonly id: number;
   readonly accountId: string | null;
@@ -71,6 +89,16 @@ export interface ChatMessageItem {
   readonly isMine: boolean;
   readonly body: string;
   readonly hidden: boolean;
+  readonly createdAtMs: number;
+  readonly voteCount: number;
+  readonly voted: boolean;
+  readonly replyTo: ChatReplyItem | null;
+  readonly authorSanction?: ChatAuthorSanctionItem | null;
+}
+
+export interface MutedAccountItem {
+  readonly accountId: string;
+  readonly displayName: string;
   readonly createdAtMs: number;
 }
 
@@ -311,6 +339,10 @@ export function reportContent(payload: {
   );
 }
 
+export function fetchMutedAccounts(signal?: AbortSignal): Promise<{ mutes: readonly MutedAccountItem[] }> {
+  return getJson<{ mutes: readonly MutedAccountItem[] }>("/v1/community/mutes", signal);
+}
+
 export function muteAccount(accountId: string): Promise<void> {
   return sendNoContent("POST", "/v1/community/mutes", JSON.stringify({ accountId }));
 }
@@ -329,12 +361,19 @@ export function fetchChatMessages(
   return getJson<ChatListResponse>(`/v1/community/chat?${query}`, signal);
 }
 
-export function sendChatMessage(body: string): Promise<{ message: ChatMessageItem; eventId: number }> {
+export function sendChatMessage(
+  body: string,
+  replyToId?: number | null,
+): Promise<{ message: ChatMessageItem; eventId: number }> {
   return sendJson<{ message: ChatMessageItem; eventId: number }>(
     "POST",
     "/v1/community/chat",
-    JSON.stringify({ body }),
+    JSON.stringify(replyToId != null ? { body, replyToId } : { body }),
   );
+}
+
+export function toggleChatVote(id: number): Promise<{ voted: boolean; voteCount: number }> {
+  return sendJson<{ voted: boolean; voteCount: number }>("POST", `/v1/community/chat/${id}/vote`, "{}");
 }
 
 export function deleteChatMessage(id: number): Promise<void> {

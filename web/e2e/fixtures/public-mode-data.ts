@@ -171,6 +171,9 @@ export class PublicMode {
     if (pathname === "/v1/community/chat" && method === "GET") {
       return { body: { messages: [], onlineCount: 0 } };
     }
+    if (pathname === "/v1/community/mutes" && method === "GET") {
+      return { body: { mutes: [] } };
+    }
     if (pathname === "/v1/live" && method === "GET") {
       return { text: 'retry: 60000\nevent: ready\ndata: {"connectionId":"e2e-conn"}\n\n' };
     }

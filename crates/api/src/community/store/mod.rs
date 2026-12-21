@@ -3,11 +3,11 @@ pub(crate) mod inbox;
 pub(crate) mod moderation;
 pub(crate) mod posts;
 
-pub(crate) use chat::{delete_chat, list_chat, send_chat};
+pub(crate) use chat::{delete_chat, get_chat_message_for_viewer, list_chat, send_chat, toggle_chat_vote};
 pub(crate) use inbox::{dismiss_broadcast, get_inbox, live_events_after, mark_inbox_read};
 pub(crate) use moderation::{
-    add_mute, create_broadcast, create_report, create_sanction, hide_post, lift_sanction, list_ops_broadcasts, list_ops_reports, list_sanctions, remove_mute, resolve_post_reports, retract_broadcast,
-    set_editor_pick,
+    add_mute, create_broadcast, create_report, create_sanction, hide_post, lift_sanction, list_mutes, list_ops_broadcasts, list_ops_reports, list_sanctions, remove_mute, resolve_post_reports,
+    retract_broadcast, set_editor_pick,
 };
 pub(crate) use posts::{create_comment, create_post, delete_comment, delete_post, get_post_detail, list_posts, load_image, store_image, toggle_vote};
 
@@ -17,7 +17,7 @@ use super::policy::{CHAT_RETENTION_MS, REPORT_RETENTION_MS};
 use crate::secrets::random_string;
 use crate::store::{Store, Verdict};
 use contract::ticket::AccountId;
-use sqlx::{Row, SqliteConnection};
+use sqlx::{Executor, Row, Sqlite, SqliteConnection};
 use std::collections::HashSet;
 
 pub(super) const POST_SELECT_COLS: &str = "p.id, p.kind, p.category, p.title, p.body, p.author_account, p.author_name_snapshot, p.pinned_notice, p.editor_pick, p.hidden, p.hidden_reason, p.auto_folded, p.vote_count, p.comment_count, p.report_count, p.created_at_ms, p.updated_at_ms";
@@ -56,6 +56,18 @@ pub(super) fn is_operator_key(operators: &HashSet<AccountId>, key: Option<&str>)
 
 pub(super) fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", random_string(18))
+}
+
+pub(super) async fn is_muted<'e, E: Executor<'e, Database = Sqlite>>(
+    executor: E,
+    viewer_key: &str,
+    author_key: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM community_mutes WHERE account_id = $1 AND muted_account_id = $2)")
+        .bind(viewer_key)
+        .bind(author_key)
+        .fetch_one(executor)
+        .await
 }
 
 pub(super) async fn active_sanction_in(connection: &mut SqliteConnection, account_key: &str, now_ms: i64) -> Result<Option<String>, sqlx::Error> {
@@ -103,6 +115,18 @@ pub(crate) async fn max_live_event_id(store: &Store) -> Result<i64, sqlx::Error>
 }
 
 pub(super) async fn purge_expired_chat_in(connection: &mut SqliteConnection, cutoff_ms: i64) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE community_chat_messages SET reply_to_id = NULL WHERE reply_to_id IN (SELECT id FROM community_chat_messages WHERE created_at_ms <= $1)",
+    )
+    .bind(cutoff_ms)
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query(
+        "DELETE FROM community_chat_votes WHERE chat_id IN (SELECT id FROM community_chat_messages WHERE created_at_ms <= $1)",
+    )
+    .bind(cutoff_ms)
+    .execute(&mut *connection)
+    .await?;
     sqlx::query("DELETE FROM community_chat_messages WHERE created_at_ms <= $1")
         .bind(cutoff_ms)
         .execute(&mut *connection)

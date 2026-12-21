@@ -990,3 +990,474 @@ async fn popular_feed_ranks_by_three_day_half_life_and_paginates_stably() {
     let unique: HashSet<&str> = paged_ids.iter().map(String::as_str).collect();
     assert_eq!(unique.len(), 30);
 }
+
+#[tokio::test]
+async fn muted_author_chat_is_filtered_on_live_sse_and_reconnect_replay() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "차단대상앨리스").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.bob, "구독자밥").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.carol, "정상화자캐롤").await.status(), 200);
+
+    let baseline = a.carol.post("/v1/community/chat", &json!({ "body": "기준선 메시지" }).to_string()).await;
+    assert_eq!(baseline.status(), 201);
+    let baseline_json: Value = baseline.json().await.unwrap();
+    let baseline_event_id = baseline_json["eventId"].as_i64().unwrap();
+    a.harness.clock.advance_ms(3_500);
+
+    assert_eq!(
+        a.bob.post("/v1/community/mutes", &json!({ "accountId": a.alice_account.to_base64url() }).to_string()).await.status(),
+        204
+    );
+
+    let mut sse = open_sse(&a.bob, "/v1/live", None).await;
+    let mut buf = String::new();
+    let (_, ready_event, _) = read_sse_frame(&mut sse, &mut buf).await;
+    assert_eq!(ready_event.as_deref(), Some("ready"));
+
+    let muted_msg = a.alice.post("/v1/community/chat", &json!({ "body": "차단된 앨리스의 실시간 메시지" }).to_string()).await;
+    assert_eq!(muted_msg.status(), 201);
+    let visible_msg = a.carol.post("/v1/community/chat", &json!({ "body": "차단 안 된 캐롤의 실시간 메시지" }).to_string()).await;
+    assert_eq!(visible_msg.status(), 201);
+
+    let (_, live_event, live_data) = read_sse_frame(&mut sse, &mut buf).await;
+    assert_eq!(live_event.as_deref(), Some("chat"));
+    let live_payload: Value = serde_json::from_str(&live_data).unwrap();
+    assert_eq!(live_payload["body"], "차단 안 된 캐롤의 실시간 메시지");
+    drop(sse);
+
+    let mut sse_replay = open_sse(&a.bob, "/v1/live", Some(baseline_event_id)).await;
+    let mut replay_buf = String::new();
+    let (_, ready_replay, _) = read_sse_frame(&mut sse_replay, &mut replay_buf).await;
+    assert_eq!(ready_replay.as_deref(), Some("ready"));
+    let (_, replayed_event, replayed_data) = read_sse_frame(&mut sse_replay, &mut replay_buf).await;
+    assert_eq!(replayed_event.as_deref(), Some("chat"));
+    let replayed_payload: Value = serde_json::from_str(&replayed_data).unwrap();
+    assert_eq!(replayed_payload["body"], "차단 안 된 캐롤의 실시간 메시지");
+}
+
+#[tokio::test]
+async fn chat_votes_toggle_reject_self_vote_and_broadcast_live_updates() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "투표원작자").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.bob, "투표자밥").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.carol, "투표자캐롤").await.status(), 200);
+
+    let sent = a.alice.post("/v1/community/chat", &json!({ "body": "추천 테스트 메시지" }).to_string()).await;
+    assert_eq!(sent.status(), 201);
+    let sent_json: Value = sent.json().await.unwrap();
+    let chat_id = sent_json["message"]["id"].as_i64().unwrap();
+    assert_eq!(sent_json["message"]["voteCount"], 0);
+    assert_eq!(sent_json["message"]["voted"], false);
+
+    let self_vote = a.alice.post(&format!("/v1/community/chat/{chat_id}/vote"), "{}").await;
+    assert_eq!(self_vote.status(), 403);
+    let self_vote_err: Value = self_vote.json().await.unwrap();
+    assert_eq!(self_vote_err["code"], "forbidden");
+
+    let mut sse = open_sse(&a.carol, "/v1/live", None).await;
+    let mut buf = String::new();
+    let (_, ready_event, _) = read_sse_frame(&mut sse, &mut buf).await;
+    assert_eq!(ready_event.as_deref(), Some("ready"));
+
+    let bob_vote = a.bob.post(&format!("/v1/community/chat/{chat_id}/vote"), "{}").await;
+    assert_eq!(bob_vote.status(), 200);
+    let bob_vote_json: Value = bob_vote.json().await.unwrap();
+    assert_eq!((bob_vote_json["voted"].as_bool(), bob_vote_json["voteCount"].as_i64()), (Some(true), Some(1)));
+
+    let (_, vote_event_1, vote_data_1) = read_sse_frame(&mut sse, &mut buf).await;
+    assert_eq!(vote_event_1.as_deref(), Some("chat_voted"));
+    assert_eq!(serde_json::from_str::<Value>(&vote_data_1).unwrap(), json!({ "id": chat_id, "voteCount": 1 }));
+
+    let bob_list: Value = a.bob.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    let bob_msg = bob_list["messages"].as_array().unwrap().iter().find(|m| m["id"] == chat_id).unwrap();
+    assert_eq!((bob_msg["voted"].as_bool(), bob_msg["voteCount"].as_i64()), (Some(true), Some(1)));
+
+    let carol_list: Value = a.carol.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    let carol_msg = carol_list["messages"].as_array().unwrap().iter().find(|m| m["id"] == chat_id).unwrap();
+    assert_eq!((carol_msg["voted"].as_bool(), carol_msg["voteCount"].as_i64()), (Some(false), Some(1)));
+
+    let carol_vote = a.carol.post(&format!("/v1/community/chat/{chat_id}/vote"), "{}").await;
+    assert_eq!(carol_vote.status(), 200);
+    let carol_vote_json: Value = carol_vote.json().await.unwrap();
+    assert_eq!((carol_vote_json["voted"].as_bool(), carol_vote_json["voteCount"].as_i64()), (Some(true), Some(2)));
+
+    let (_, vote_event_2, vote_data_2) = read_sse_frame(&mut sse, &mut buf).await;
+    assert_eq!(vote_event_2.as_deref(), Some("chat_voted"));
+    assert_eq!(serde_json::from_str::<Value>(&vote_data_2).unwrap(), json!({ "id": chat_id, "voteCount": 2 }));
+
+    let bob_unvote = a.bob.post(&format!("/v1/community/chat/{chat_id}/vote"), "{}").await;
+    assert_eq!(bob_unvote.status(), 200);
+    let bob_unvote_json: Value = bob_unvote.json().await.unwrap();
+    assert_eq!((bob_unvote_json["voted"].as_bool(), bob_unvote_json["voteCount"].as_i64()), (Some(false), Some(1)));
+
+    let (_, vote_event_3, vote_data_3) = read_sse_frame(&mut sse, &mut buf).await;
+    assert_eq!(vote_event_3.as_deref(), Some("chat_voted"));
+    assert_eq!(serde_json::from_str::<Value>(&vote_data_3).unwrap(), json!({ "id": chat_id, "voteCount": 1 }));
+    drop(sse);
+
+    assert_eq!(a.bob.post("/v1/community/chat/999999/vote", "{}").await.status(), 404);
+    assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/chat/{chat_id}"), "{}").await.status(), 204);
+    assert_eq!(a.bob.post(&format!("/v1/community/chat/{chat_id}/vote"), "{}").await.status(), 404);
+}
+
+#[tokio::test]
+async fn chat_replies_redact_deleted_and_muted_targets_in_rest_and_live() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "원본앨리스").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.bob, "답장밥").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.carol, "차단캐롤").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.dave, "관찰데이브").await.status(), 200);
+
+    let original = a
+        .alice
+        .post("/v1/community/chat", &json!({ "body": "비밀원문토큰   첫줄\n\n둘째줄" }).to_string())
+        .await;
+    assert_eq!(original.status(), 201);
+    let original_json: Value = original.json().await.unwrap();
+    let original_id = original_json["message"]["id"].as_i64().unwrap();
+    let original_event_id = original_json["eventId"].as_i64().unwrap();
+
+    let reply_one = a
+        .bob
+        .post("/v1/community/chat", &json!({ "body": "첫 번째 답장", "replyToId": original_id }).to_string())
+        .await;
+    assert_eq!(reply_one.status(), 201);
+    let reply_one_json: Value = reply_one.json().await.unwrap();
+    let reply_one_id = reply_one_json["message"]["id"].as_i64().unwrap();
+    assert_eq!(
+        reply_one_json["message"]["replyTo"],
+        json!({
+            "status": "available",
+            "id": original_id,
+            "authorName": "원본앨리스",
+            "excerpt": "비밀원문토큰 첫줄 둘째줄"
+        })
+    );
+
+    assert_eq!(
+        a.carol.post("/v1/community/mutes", &json!({ "accountId": a.alice_account.to_base64url() }).to_string()).await.status(),
+        204
+    );
+
+    let mut carol_sse = open_sse(&a.carol, "/v1/live", None).await;
+    let mut carol_buf = String::new();
+    let (_, ready_carol, _) = read_sse_frame(&mut carol_sse, &mut carol_buf).await;
+    assert_eq!(ready_carol.as_deref(), Some("ready"));
+
+    a.harness.clock.advance_ms(3_500);
+    let reply_two = a
+        .bob
+        .post("/v1/community/chat", &json!({ "body": "두 번째 답장", "replyToId": original_id }).to_string())
+        .await;
+    assert_eq!(reply_two.status(), 201);
+    let reply_two_json: Value = reply_two.json().await.unwrap();
+    let reply_two_id = reply_two_json["message"]["id"].as_i64().unwrap();
+
+    let (_, carol_event, carol_live_data) = read_sse_frame(&mut carol_sse, &mut carol_buf).await;
+    assert_eq!(carol_event.as_deref(), Some("chat"));
+    assert!(!carol_live_data.contains("원본앨리스"));
+    assert!(!carol_live_data.contains("비밀원문토큰"));
+    let carol_live_json: Value = serde_json::from_str(&carol_live_data).unwrap();
+    assert_eq!(carol_live_json["id"], reply_two_id);
+    assert_eq!(carol_live_json["replyTo"], json!({ "status": "unavailable", "id": original_id }));
+    assert!(carol_live_json["replyTo"].get("authorName").is_none());
+    assert!(carol_live_json["replyTo"].get("excerpt").is_none());
+    drop(carol_sse);
+
+    let carol_rest_resp = a.carol.get(&format!("{}/v1/community/chat", a.base)).await;
+    let carol_rest_text = carol_rest_resp.text().await.unwrap();
+    assert!(!carol_rest_text.contains("원본앨리스"));
+    assert!(!carol_rest_text.contains("비밀원문토큰"));
+    let carol_rest_json: Value = serde_json::from_str(&carol_rest_text).unwrap();
+    let carol_reply = carol_rest_json["messages"].as_array().unwrap().iter().find(|m| m["id"] == reply_one_id).unwrap();
+    assert_eq!(carol_reply["replyTo"], json!({ "status": "unavailable", "id": original_id }));
+
+    let carol_reply_to_muted = a
+        .carol
+        .post("/v1/community/chat", &json!({ "body": "차단 대상에게 답장 시도", "replyToId": original_id }).to_string())
+        .await;
+    assert_eq!(carol_reply_to_muted.status(), 404);
+
+    assert_eq!(a.alice.send(Method::DELETE, &format!("/v1/community/chat/{original_id}"), "{}").await.status(), 204);
+
+    let dave_rest_text = a.dave.get(&format!("{}/v1/community/chat", a.base)).await.text().await.unwrap();
+    assert!(!dave_rest_text.contains("원본앨리스"));
+    assert!(!dave_rest_text.contains("비밀원문토큰"));
+    let dave_rest_json: Value = serde_json::from_str(&dave_rest_text).unwrap();
+    let dave_reply = dave_rest_json["messages"].as_array().unwrap().iter().find(|m| m["id"] == reply_one_id).unwrap();
+    assert_eq!(dave_reply["replyTo"], json!({ "status": "unavailable", "id": original_id }));
+
+    let mut dave_sse = open_sse(&a.dave, "/v1/live", Some(original_event_id)).await;
+    let mut dave_buf = String::new();
+    let (_, ready_dave, _) = read_sse_frame(&mut dave_sse, &mut dave_buf).await;
+    assert_eq!(ready_dave.as_deref(), Some("ready"));
+    let (_, dave_event, dave_live_data) = read_sse_frame(&mut dave_sse, &mut dave_buf).await;
+    assert_eq!(dave_event.as_deref(), Some("chat"));
+    assert!(!dave_live_data.contains("원본앨리스"));
+    assert!(!dave_live_data.contains("비밀원문토큰"));
+    let dave_live_json: Value = serde_json::from_str(&dave_live_data).unwrap();
+    assert_eq!(dave_live_json["id"], reply_one_id);
+    assert_eq!(dave_live_json["replyTo"], json!({ "status": "unavailable", "id": original_id }));
+    drop(dave_sse);
+
+    let reply_to_deleted = a
+        .dave
+        .post("/v1/community/chat", &json!({ "body": "삭제 대상에게 답장 시도", "replyToId": original_id }).to_string())
+        .await;
+    assert_eq!(reply_to_deleted.status(), 404);
+}
+
+#[tokio::test]
+async fn mute_list_isolation_post_detail_and_operator_mute_rejection() {
+    let mut a = arena().await;
+    let mut anon = a.harness.browser().on(a.base.clone());
+    assert_eq!(anon.get(&format!("{}/v1/community/mutes", a.base)).await.status(), 401);
+
+    assert_eq!(set_nickname(&mut a.alice, "차단목록앨리스").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.bob, "차단목록밥").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.carol, "차단목록캐롤").await.status(), 200);
+
+    let alice_post: Value = a
+        .alice
+        .post("/v1/community/posts", &json!({ "title": "앨리스 분석글", "body": "앨리스 본문" }).to_string())
+        .await
+        .json()
+        .await
+        .unwrap();
+    let alice_post_id = alice_post["post"]["id"].as_str().unwrap().to_owned();
+
+    let carol_post: Value = a
+        .carol
+        .post("/v1/community/posts", &json!({ "title": "캐롤 분석글", "body": "캐롤 본문" }).to_string())
+        .await
+        .json()
+        .await
+        .unwrap();
+    let carol_post_id = carol_post["post"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        a.alice.post(&format!("/v1/community/posts/{carol_post_id}/comments"), &json!({ "body": "앨리스 댓글" }).to_string()).await.status(),
+        201
+    );
+    assert_eq!(a.alice.post("/v1/community/chat", &json!({ "body": "앨리스 채팅" }).to_string()).await.status(), 201);
+
+    assert_eq!(
+        a.bob.post("/v1/community/mutes", &json!({ "accountId": a.operator_account.to_base64url() }).to_string()).await.status(),
+        400
+    );
+    assert_eq!(
+        a.bob.post("/v1/community/mutes", &json!({ "accountId": a.bob_account.to_base64url() }).to_string()).await.status(),
+        400
+    );
+
+    assert_eq!(
+        a.bob.post("/v1/community/mutes", &json!({ "accountId": a.alice_account.to_base64url() }).to_string()).await.status(),
+        204
+    );
+
+    let bob_mutes: Value = a.bob.get(&format!("{}/v1/community/mutes", a.base)).await.json().await.unwrap();
+    let bob_mute_list = bob_mutes["mutes"].as_array().unwrap();
+    assert_eq!(bob_mute_list.len(), 1);
+    assert_eq!(bob_mute_list[0]["accountId"], a.alice_account.to_base64url());
+    assert_eq!(bob_mute_list[0]["displayName"], "차단목록앨리스");
+    assert!(bob_mute_list[0]["createdAtMs"].as_i64().unwrap() > 0);
+
+    let carol_mutes: Value = a.carol.get(&format!("{}/v1/community/mutes", a.base)).await.json().await.unwrap();
+    assert!(carol_mutes["mutes"].as_array().unwrap().is_empty());
+
+    let bob_posts: Value = a.bob.get(&format!("{}/v1/community/posts", a.base)).await.json().await.unwrap();
+    assert!(bob_posts["posts"].as_array().unwrap().iter().all(|p| p["id"] != alice_post_id));
+    assert_eq!(a.bob.get(&format!("{}/v1/community/posts/{alice_post_id}", a.base)).await.status(), 404);
+    let bob_carol_detail: Value = a.bob.get(&format!("{}/v1/community/posts/{carol_post_id}", a.base)).await.json().await.unwrap();
+    assert!(bob_carol_detail["comments"].as_array().unwrap().is_empty());
+    let bob_chat: Value = a.bob.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    assert!(bob_chat["messages"].as_array().unwrap().is_empty());
+
+    assert_eq!(
+        a.bob.send(Method::DELETE, &format!("/v1/community/mutes/{}", a.alice_account.to_base64url()), "{}").await.status(),
+        204
+    );
+    let bob_mutes_after: Value = a.bob.get(&format!("{}/v1/community/mutes", a.base)).await.json().await.unwrap();
+    assert!(bob_mutes_after["mutes"].as_array().unwrap().is_empty());
+
+    let bob_posts_after: Value = a.bob.get(&format!("{}/v1/community/posts", a.base)).await.json().await.unwrap();
+    assert!(bob_posts_after["posts"].as_array().unwrap().iter().any(|p| p["id"] == alice_post_id));
+    assert_eq!(a.bob.get(&format!("{}/v1/community/posts/{alice_post_id}", a.base)).await.status(), 200);
+    let bob_carol_detail_after: Value = a.bob.get(&format!("{}/v1/community/posts/{carol_post_id}", a.base)).await.json().await.unwrap();
+    assert_eq!(bob_carol_detail_after["comments"].as_array().unwrap().len(), 1);
+    let bob_chat_after: Value = a.bob.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    assert_eq!(bob_chat_after["messages"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn operator_only_chat_author_sanction_and_non_operator_sanctions_forbidden() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.operator, "별빛지기").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.alice, "제재대상앨리스").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.bob, "일반시청자밥").await.status(), 200);
+
+    let baseline = a.bob.post("/v1/community/chat", &json!({ "body": "제재 기준선" }).to_string()).await;
+    assert_eq!(baseline.status(), 201);
+    let baseline_event_id = baseline.json::<Value>().await.unwrap()["eventId"].as_i64().unwrap();
+
+    let alice_chat = a.alice.post("/v1/community/chat", &json!({ "body": "제재 전 메시지" }).to_string()).await;
+    assert_eq!(alice_chat.status(), 201);
+    let alice_chat_id = alice_chat.json::<Value>().await.unwrap()["message"]["id"].as_i64().unwrap();
+
+    let created_sanction = a
+        .operator
+        .post(
+            "/v1/ops/community/sanctions",
+            &json!({ "accountId": a.alice_account.to_base64url(), "duration": "7d", "reason": "채팅 제재 시험" }).to_string(),
+        )
+        .await;
+    assert_eq!(created_sanction.status(), 201);
+    let sanction_json: Value = created_sanction.json().await.unwrap();
+    let sanction_id = sanction_json["sanction"]["id"].as_str().unwrap().to_owned();
+    let expected_expires = sanction_json["sanction"]["expiresAtMs"].as_i64().unwrap();
+
+    let op_chat: Value = a.operator.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    let op_alice_msg = op_chat["messages"].as_array().unwrap().iter().find(|m| m["id"] == alice_chat_id).unwrap();
+    assert_eq!(
+        op_alice_msg["authorSanction"],
+        json!({ "id": sanction_id, "duration": "7d", "expiresAtMs": expected_expires })
+    );
+
+    let mut op_sse = open_sse(&a.operator, "/v1/live", Some(baseline_event_id)).await;
+    let mut op_buf = String::new();
+    let (_, ready_op, _) = read_sse_frame(&mut op_sse, &mut op_buf).await;
+    assert_eq!(ready_op.as_deref(), Some("ready"));
+    let (_, op_event, op_live_data) = read_sse_frame(&mut op_sse, &mut op_buf).await;
+    assert_eq!(op_event.as_deref(), Some("chat"));
+    let op_live_json: Value = serde_json::from_str(&op_live_data).unwrap();
+    assert_eq!(op_live_json["id"], alice_chat_id);
+    assert_eq!(
+        op_live_json["authorSanction"],
+        json!({ "id": sanction_id, "duration": "7d", "expiresAtMs": expected_expires })
+    );
+    drop(op_sse);
+
+    let bob_chat_text = a.bob.get(&format!("{}/v1/community/chat", a.base)).await.text().await.unwrap();
+    assert!(!bob_chat_text.contains("authorSanction"));
+    let bob_chat: Value = serde_json::from_str(&bob_chat_text).unwrap();
+    let bob_alice_msg = bob_chat["messages"].as_array().unwrap().iter().find(|m| m["id"] == alice_chat_id).unwrap();
+    assert!(bob_alice_msg.get("authorSanction").is_none());
+
+    let mut bob_sse = open_sse(&a.bob, "/v1/live", Some(baseline_event_id)).await;
+    let mut bob_buf = String::new();
+    let (_, ready_bob, _) = read_sse_frame(&mut bob_sse, &mut bob_buf).await;
+    assert_eq!(ready_bob.as_deref(), Some("ready"));
+    let (_, bob_event, bob_live_data) = read_sse_frame(&mut bob_sse, &mut bob_buf).await;
+    assert_eq!(bob_event.as_deref(), Some("chat"));
+    assert!(!bob_live_data.contains("authorSanction"));
+    drop(bob_sse);
+
+    assert_eq!(a.bob.get(&format!("{}/v1/ops/community/sanctions", a.base)).await.status(), 403);
+    assert_eq!(
+        a.bob
+            .post(
+                "/v1/ops/community/sanctions",
+                &json!({ "accountId": a.alice_account.to_base64url(), "duration": "1d", "reason": "권한 없음" }).to_string(),
+            )
+            .await
+            .status(),
+        403
+    );
+    assert_eq!(
+        a.bob.send(Method::DELETE, &format!("/v1/ops/community/sanctions/{sanction_id}"), "{}").await.status(),
+        403
+    );
+
+    assert_eq!(
+        a.operator.send(Method::DELETE, &format!("/v1/ops/community/sanctions/{sanction_id}"), "{}").await.status(),
+        204
+    );
+
+    let op_chat_after_lift: Value = a.operator.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    let op_alice_after = op_chat_after_lift["messages"].as_array().unwrap().iter().find(|m| m["id"] == alice_chat_id).unwrap();
+    assert!(op_alice_after.get("authorSanction").is_none());
+}
+
+#[tokio::test]
+async fn chat_thirty_day_retention_and_withdrawal_clean_up_votes_and_replies() {
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "보존앨리스").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.bob, "탈퇴투표밥").await.status(), 200);
+    assert_eq!(set_nickname(&mut a.carol, "유지투표캐롤").await.status(), 200);
+
+    let m1: Value = a.alice.post("/v1/community/chat", &json!({ "body": "원본 메시지 M1" }).to_string()).await.json().await.unwrap();
+    let m1_id = m1["message"]["id"].as_i64().unwrap();
+    assert_eq!(a.bob.post("/v1/community/chat", &json!({ "body": "밥의 채팅 M2" }).to_string()).await.status(), 201);
+    assert_eq!(a.bob.post(&format!("/v1/community/chat/{m1_id}/vote"), "{}").await.status(), 200);
+    assert_eq!(a.carol.post(&format!("/v1/community/chat/{m1_id}/vote"), "{}").await.status(), 200);
+
+    assert_eq!(a.bob.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+
+    let after_withdraw: Value = a.alice.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    let m1_after_withdraw = after_withdraw["messages"].as_array().unwrap().iter().find(|m| m["id"] == m1_id).unwrap();
+    assert_eq!(m1_after_withdraw["voteCount"], 1);
+    let m2_after_withdraw = after_withdraw["messages"].as_array().unwrap().iter().find(|m| m["body"] == "밥의 채팅 M2").unwrap();
+    assert_eq!(m2_after_withdraw["authorName"], "탈퇴한 사용자");
+    assert!(m2_after_withdraw["accountId"].is_null());
+
+    let pool = SqlitePool::connect_with(SqliteConnectOptions::new().filename(a.harness.database.sqlite_path().unwrap()).read_only(true))
+        .await
+        .unwrap();
+    let bob_votes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM community_chat_votes WHERE account_id = $1")
+        .bind(a.bob_account.to_base64url())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(bob_votes, 0);
+
+    a.harness.clock.advance_ms(15 * DAY_MS);
+    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
+    assert_eq!(a.carol.get(&format!("{}/v1/session", a.base)).await.status(), 200);
+    a.harness.clock.advance_ms(5 * DAY_MS);
+
+    let m3: Value = a
+        .alice
+        .post("/v1/community/chat", &json!({ "body": "답장 메시지 M3", "replyToId": m1_id }).to_string())
+        .await
+        .json()
+        .await
+        .unwrap();
+    let m3_id = m3["message"]["id"].as_i64().unwrap();
+    assert_eq!(a.carol.post(&format!("/v1/community/chat/{m3_id}/vote"), "{}").await.status(), 200);
+
+    a.harness.clock.advance_ms(11 * DAY_MS);
+    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
+    assert_eq!(a.carol.get(&format!("{}/v1/session", a.base)).await.status(), 200);
+
+    let pre_purge_list: Value = a.alice.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    let m3_pre_purge = pre_purge_list["messages"].as_array().unwrap().iter().find(|m| m["id"] == m3_id).unwrap();
+    assert_eq!(m3_pre_purge["replyTo"]["status"], "unavailable");
+    assert!(m3_pre_purge["replyTo"].get("authorName").is_none());
+    assert!(m3_pre_purge["replyTo"].get("excerpt").is_none());
+
+    let m4 = a.alice.post("/v1/community/chat", &json!({ "body": "정리 트리거 M4" }).to_string()).await;
+    assert_eq!(m4.status(), 201);
+
+    let m1_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM community_chat_messages WHERE id = $1").bind(m1_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(m1_count, 0);
+    let m1_votes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM community_chat_votes WHERE chat_id = $1").bind(m1_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(m1_votes, 0);
+    let m3_reply_to: Option<i64> = sqlx::query_scalar("SELECT reply_to_id FROM community_chat_messages WHERE id = $1").bind(m3_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(m3_reply_to, None);
+    let m3_votes: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM community_chat_votes WHERE chat_id = $1").bind(m3_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(m3_votes, 1);
+
+    let mid_list: Value = a.alice.get(&format!("{}/v1/community/chat", a.base)).await.json().await.unwrap();
+    let m3_view = mid_list["messages"].as_array().unwrap().iter().find(|m| m["id"] == m3_id).unwrap();
+    assert!(m3_view["replyTo"].is_null());
+    assert_eq!(m3_view["voteCount"], 1);
+
+    a.harness.clock.advance_ms(15 * DAY_MS);
+    assert_eq!(a.alice.get(&format!("{}/v1/session", a.base)).await.status(), 200);
+    a.harness.clock.advance_ms(5 * DAY_MS);
+    assert_eq!(a.alice.post("/v1/community/chat", &json!({ "body": "최종 정리 M5" }).to_string()).await.status(), 201);
+
+    let m3_count_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM community_chat_messages WHERE id = $1").bind(m3_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(m3_count_after, 0);
+    let m3_votes_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM community_chat_votes WHERE chat_id = $1").bind(m3_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(m3_votes_after, 0);
+}

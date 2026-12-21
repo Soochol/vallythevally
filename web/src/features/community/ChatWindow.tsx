@@ -12,7 +12,6 @@ import {
   type ChatWindowRect,
   useCommPanelStore,
 } from "../../stores/commPanel";
-import { CloseIcon } from "../../ui/icons";
 import { ChatTab } from "./ChatTab";
 import {
   CHAT_WINDOW_GAP,
@@ -24,6 +23,7 @@ import {
   resizeChatWindowRect,
 } from "./chatWindowGeometry";
 import { shouldHandleCommunityEscape } from "./communityEscape";
+import "./chat.css";
 import "./community.css";
 
 const RESIZE_CORNERS: readonly ChatResizeCorner[] = ["nw", "ne", "sw", "se"];
@@ -238,28 +238,18 @@ export function ChatWindow({ containerRef }: ChatWindowProps) {
       data-testid="chat-window"
       data-dragging={dragging ? "true" : undefined}
     >
-      <header
-        className="comm-chat-window-header"
-        data-testid="chat-window-head"
-        onPointerDown={onHeaderPointerDown}
-        onPointerMove={onInteractionMove}
-        onPointerUp={onInteractionEnd}
-        onPointerCancel={onInteractionEnd}
-        onLostPointerCapture={onInteractionEnd}
-      >
-        <h3 className="comm-chat-window-title">채팅</h3>
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label="채팅 창 닫기"
-          title="닫기 (Esc)"
-          onClick={closeChat}
-        >
-          <CloseIcon size={14} />
-        </button>
-      </header>
       <div className="comm-chat-window-body">
-        <ChatTab />
+        <ChatTab
+          surface="desktop"
+          onClose={closeChat}
+          headerDragProps={{
+            onPointerDown: onHeaderPointerDown,
+            onPointerMove: onInteractionMove,
+            onPointerUp: onInteractionEnd,
+            onPointerCancel: onInteractionEnd,
+            onLostPointerCapture: onInteractionEnd,
+          }}
+        />
       </div>
       {RESIZE_CORNERS.map((corner) => (
         <div

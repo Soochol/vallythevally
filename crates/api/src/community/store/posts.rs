@@ -1,7 +1,7 @@
 use super::super::live::LiveRecord;
 use super::super::model::{CommentView, FeedSort, InboxItemView, PostCategory, PostImageView, PostKind, PostView};
 use super::super::policy::{PINNED_NOTICE_LIMIT, ValidatedPost};
-use super::{CommunityWriteError, POST_SELECT_COLS, PostFilter, active_sanction_in, insert_live_event_in, is_operator_key, new_id};
+use super::{CommunityWriteError, POST_SELECT_COLS, PostFilter, active_sanction_in, insert_live_event_in, is_muted, is_operator_key, new_id};
 use crate::store::{Store, Verdict, encode_error};
 use contract::ticket::AccountId;
 use sqlx::{QueryBuilder, Row, Sqlite};
@@ -545,6 +545,13 @@ pub(crate) async fn get_post_detail(
     let Some(row) = row else { return Ok(None) };
     let post_row = post_row_from_sqlite(&row)?;
     if post_row.hidden && !viewer_is_operator {
+        return Ok(None);
+    }
+    if !viewer_is_operator
+        && post_row.kind != PostKind::Notice
+        && let Some(author_account) = post_row.author_account.as_deref()
+        && is_muted(&store.readers, &viewer_key, author_account).await?
+    {
         return Ok(None);
     }
     let mut posts = hydrate_posts(store, vec![post_row], Some(&viewer_key), viewer_is_operator, operators).await?;
