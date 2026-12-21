@@ -52,7 +52,9 @@ test("메뉴 안에서 테마를 바꾸고 로그아웃 확인에서 취소하�
 
   await menu(page).getByRole("menuitem", { name: "로그아웃" }).click();
   await page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" }).getByRole("button", { name: "로그아웃", exact: true }).click();
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
 });
 
 test("내 정보에서 닉네임을 정하면 아바타가 이니셜로 바뀌고 셋업에 저장된다", async ({ page, scenario }) => {

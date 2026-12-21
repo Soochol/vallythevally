@@ -39,7 +39,9 @@ async function logoutViaMenu(page: Page): Promise<void> {
   const confirm = page.getByRole("alertdialog", { name: "이 기기에서 로그아웃할까요?" });
   await expect(confirm).toBeVisible();
   await confirm.getByRole("button", { name: "로그아웃" }).click();
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
 }
 
 test("계정 A가 저장한 키는 로그아웃 뒤 로그인한 계정 B에서 보이지 않고 요청도 없으며, A로 돌아오면 다시 연결된다", async ({ page, context, scenario, kiwoom, owners, audits }, testInfo) => {

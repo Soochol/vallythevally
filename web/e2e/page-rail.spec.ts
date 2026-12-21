@@ -412,15 +412,18 @@ test("페이지의 로고도 로그인 홈으로 가고, 업종 지도 더 보�
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 });
 
-test("로그아웃 상태에서는 어느 주소로 와도 랜딩이 먼저 보이고 주소는 그대로다", async ({ page, scenario }) => {
+test("로그아웃 상태의 데스크톱은 어느 주소로 와도 /home으로 보내고 옆 막대와 랜딩 없이 로그인 단추를 보인다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
   await page.goto("/etf");
-  await expect(landing(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(loggedInHome(page)).toBeVisible();
+  await expect(landing(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\/etf$/);
   await expect(rail(page)).toHaveCount(0);
   await page.goto("/home");
-  await expect(landing(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(loggedInHome(page)).toBeVisible();
+  await expect(landing(page)).toHaveCount(0);
   await expect(page.getByRole("region", { name: "페이지 바로가기" })).toHaveCount(0);
 });
 

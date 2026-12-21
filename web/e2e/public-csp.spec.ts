@@ -52,7 +52,7 @@ test("붙인 정책이 실제로 적용돼 끼어든 인라인 스크립트를 �
   await enforcePolicy(page);
   scenario.publicMode.enable(null);
   await page.goto("/");
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await page.evaluate(() => {
     const script = document.createElement("script");
     script.textContent = "window.__injected = true";
@@ -62,11 +62,11 @@ test("붙인 정책이 실제로 적용돼 끼어든 인라인 스크립트를 �
   expect(await page.evaluate(() => "__injected" in window)).toBe(false);
 });
 
-test("로그인 전 랜딩은 정책 위반 없이 열린다", async ({ page, scenario }) => {
+test("로그인 전 데스크톱 홈은 정책 위반 없이 열린다", async ({ page, scenario }) => {
   const csp = await enforcePolicy(page);
   scenario.publicMode.enable(null);
   await page.goto("/");
-  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect(page.getByTestId("logged-in-home")).toBeVisible();
   await page.getByRole("button", { name: "로그인", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "로그인", exact: true })).toBeVisible();
   await csp.expectNoViolations();
