@@ -107,26 +107,14 @@ impl SampleBook {
     }
 
     pub async fn record(&self, now: KstTime, sample: Sample, started: GenerationTicket) {
-        self.roll_over(now).await;
-        let (dir, day) = {
-            let mut today = self.today.lock().expect("표본 잠금");
-            if !self.generation.is_current(started) {
-                tracing::info!(market = ?sample.market, "받는 증권사가 바뀌기 전에 시작한 장중 표본이라 쌓지 않습니다");
-                return;
-            }
-            if today.samples.iter().any(|s| s.at == sample.at && s.market == sample.market && same_kind(&s.value, &sample.value)) {
-                return;
-            }
-            today.samples.push(sample.clone());
-            (today.dir.clone(), today.day)
-        };
-        let (Some(dir), Some(day)) = (dir, day) else { return };
-        if let Err(e) = append(&dir, day, &sample).await {
-            tracing::error!(path = %dir.display(), error = %e, "시장 표본을 파일에 쓰지 못했습니다. 메모리에는 남아 있습니다");
-        }
+        self.write_sample(now, sample, started, false).await;
     }
 
     pub async fn upsert(&self, now: KstTime, sample: Sample, started: GenerationTicket) {
+        self.write_sample(now, sample, started, true).await;
+    }
+
+    async fn write_sample(&self, now: KstTime, sample: Sample, started: GenerationTicket, overwrite: bool) {
         self.roll_over(now).await;
         let (dir, day) = {
             let mut today = self.today.lock().expect("표본 잠금");
@@ -134,15 +122,13 @@ impl SampleBook {
                 tracing::info!(market = ?sample.market, "받는 증권사가 바뀌기 전에 시작한 장중 표본이라 쌓지 않습니다");
                 return;
             }
-            if let Some(existing) = today
-                .samples
-                .iter_mut()
-                .find(|s| s.at == sample.at && s.market == sample.market && same_kind(&s.value, &sample.value))
-            {
-                *existing = sample.clone();
-            } else {
-                today.samples.push(sample.clone());
+            let matches = |s: &Sample| s.at == sample.at && s.market == sample.market && same_kind(&s.value, &sample.value);
+            if overwrite {
+                today.samples.retain(|s| !matches(s));
+            } else if today.samples.iter().any(matches) {
+                return;
             }
+            today.samples.push(sample.clone());
             (today.dir.clone(), today.day)
         };
         let (Some(dir), Some(day)) = (dir, day) else { return };

@@ -1,7 +1,7 @@
 import type { Market } from "../../api/generated/Market";
 import { useMarketFlow, useMarketIndex } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
-import { FuturesStatusTag, useFuturesIntraday } from "./FuturesStatusTag";
+import { FuturesStatusTag, useViewedFuturesSession } from "./FuturesStatusTag";
 import { breadthShares, formatOptionalCount } from "./breadth";
 import type { FlowFigures } from "./flowFigures";
 import {
@@ -11,7 +11,7 @@ import {
   sumFuturesPeriodFlow,
 } from "./futuresModel";
 import { formatCount, formatEok, signedEok, signedPoints, toneOf } from "./marketFormat";
-import { effectiveFuturesSession, type TopSelection } from "./topSelection";
+import type { TopSelection } from "./topSelection";
 
 const MISSING = "—";
 
@@ -87,9 +87,8 @@ function FuturesStatus({ selection, enabled }: { selection: TopSelection; enable
   const period = selection.futuresPeriod;
   const isToday = period === "today";
   const flowOn = useOverviewOn("flow");
-  const { intraday, dayStatus, nightStatus, autoSession } = useFuturesIntraday(enabled, enabled && isToday);
-  const viewedSession = effectiveFuturesSession(selection.futuresSessionOverride, autoSession);
-  const isNightToday = isToday && viewedSession === "night";
+  const { intraday, dayStatus, nightStatus, isNightView } = useViewedFuturesSession(selection, enabled, enabled && isToday);
+  const isNightToday = isToday && isNightView;
   const periodFlowData = useMarketFlow("kospi", isToday ? "20" : period, { enabled: enabled && flowOn && !isToday }).data;
   const periodFlow = !isToday && periodFlowData?.period === period ? periodFlowData : undefined;
   const quote = isNightToday ? (intraday?.futuresNight?.quote ?? null) : (intraday?.futuresQuote ?? null);

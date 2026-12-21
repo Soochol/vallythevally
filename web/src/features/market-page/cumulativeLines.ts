@@ -21,7 +21,7 @@ import {
   REGULAR_START,
   type NumericRange,
 } from "../../lib/intradayTimeAxis";
-import { kstIsoDate } from "../../lib/kst";
+import { kstDayStartOfIsoDate, kstIsoDate } from "../../lib/kst";
 import { formatKstClock } from "../../lib/time";
 import { crossesYear, isLastOfUnit, type FlowUnit } from "./flowPeriod";
 import { FUTURES_NIGHT_MAX_GAP_SEC } from "./futuresModel";
@@ -190,7 +190,7 @@ export function intradayChart(day: KstDate, points: readonly MarketOverviewIntra
   const lastStop = plottedPoints.at(-1);
   if (lastStop === undefined) return null;
   const series = byLine((key) => segmentsOf(ordered.map((point) => ({ at: point.at, value: intradayValue(point, key) }))));
-  const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
+  const dayStart = kstDayStartOfIsoDate(day);
   const [from, to] = [dayStart + SESSION_OPEN_SECONDS, dayStart + SESSION_CLOSE_SECONDS];
   const levels = minuteBars.filter((bar) => bar.t >= from && bar.t <= to).map((bar) => ({ at: bar.t, value: bar.c }));
   const lastStopAt = lastStop.at;
@@ -268,7 +268,7 @@ interface ClampedFuturesSample {
 
 export function futuresIntradayChart(day: KstDate, points: readonly MarketOverviewIntradayPoint[]): FlowChart | null {
   const ordered = points.toSorted((a, b) => a.at - b.at);
-  const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
+  const dayStart = kstDayStartOfIsoDate(day);
   const from = dayStart + FUTURES_DAY_START * 60;
   const to = dayStart + FUTURES_DAY_END * 60;
   const tallyEnd = dayStart + FUTURES_TALLY_END_SEC;
@@ -368,7 +368,7 @@ function splitByGap(points: readonly PlotPoint[], maxGapSec: number): PlotPoint[
 }
 
 export function futuresNightChart(night: MarketOverviewFuturesNight): FlowChart | null {
-  const dayStart = Date.parse(`${night.sessionDay}T00:00:00+09:00`) / 1000;
+  const dayStart = kstDayStartOfIsoDate(night.sessionDay);
   const from = dayStart + FUTURES_NIGHT_START * 60;
   const to = dayStart + FUTURES_NIGHT_END * 60;
   const levels = night.points

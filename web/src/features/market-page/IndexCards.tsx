@@ -89,14 +89,6 @@ function FuturesCard({
         ? futuresPriceSpark(intraday.day, intraday.points, quote.basePrice, SPARK_WIDTH, SPARK_HEIGHT)
         : null;
   const daySubText = foreignEok === null ? `외국인 ${MISSING}` : `외국인 ${signedEok(Math.round(foreignEok))}`;
-  const subText =
-    night !== null
-      ? nightStatus === "night"
-        ? "야간 · 수급 없음"
-        : "주간 08:45 개장"
-      : waitingForNight
-        ? `${daySubText} · 야간 대기`
-        : daySubText;
 
   return (
     <button type="button" className="mk-icard" data-card-target="futures" aria-pressed={selected} onClick={onSelect}>
@@ -114,11 +106,17 @@ function FuturesCard({
           </span>
           <span
             className="mk-icard-sub mk-num"
-            data-tone={subTone}
             data-night-waiting={night === null && waitingForNight ? "true" : undefined}
             data-testid="futures-foreign"
           >
-            {subText}
+            {night !== null ? (
+              nightStatus === "night" ? "야간 · 수급 없음" : "주간 08:45 개장"
+            ) : (
+              <>
+                <span data-tone={subTone}>{daySubText}</span>
+                {waitingForNight && " · 야간 대기"}
+              </>
+            )}
           </span>
         </span>
         {spark !== null && (

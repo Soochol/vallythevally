@@ -14,7 +14,7 @@ import {
   FUTURES_TALLY_START_SEC,
   OBSERVATION_ROLLOVER_SEC,
 } from "../../lib/intradayTimeAxis";
-import { addKstDays, DAY_SECONDS, KST_OFFSET_SECONDS, kstIsoDate } from "../../lib/kst";
+import { addKstDays, DAY_SECONDS, KST_OFFSET_SECONDS, kstDayStartOfIsoDate, kstIsoDate } from "../../lib/kst";
 import { isFuturesNightOpenForStartDate, secondOfKstDay, type NightCalendar } from "../../lib/marketSession";
 import { PERIOD_DAYS, PERIOD_LABEL } from "./flowPeriod";
 import { seriesSparkOf, type Spark } from "./indexSpark";
@@ -69,7 +69,7 @@ export function resolveActiveFuturesSession(intraday: MarketOverviewIntradayFlow
 }
 
 export function futuresNightStatusAt(nowSec: number, night: MarketOverviewFuturesNight): "night" | "nightClosed" {
-  const nightEndSec = Date.parse(`${night.sessionDay}T00:00:00+09:00`) / 1000 + FUTURES_NIGHT_END * 60;
+  const nightEndSec = kstDayStartOfIsoDate(night.sessionDay) + FUTURES_NIGHT_END * 60;
   return nowSec < nightEndSec ? "night" : "nightClosed";
 }
 
@@ -129,7 +129,7 @@ export function futuresPriceSpark(
   width: number,
   height: number,
 ): Spark | null {
-  const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
+  const dayStart = kstDayStartOfIsoDate(day);
   const priced = points.flatMap((point) => (point.futuresPrice === undefined ? [] : [{ at: point.at, value: point.futuresPrice }]));
   return seriesSparkOf(priced, dayStart + FUTURES_DAY_START_SEC, dayStart + FUTURES_TALLY_START_SEC, basePrice, width, height);
 }
@@ -139,7 +139,7 @@ export function futuresNightSpark(
   width: number,
   height: number,
 ): Spark | null {
-  const dayStart = Date.parse(`${night.sessionDay}T00:00:00+09:00`) / 1000;
+  const dayStart = kstDayStartOfIsoDate(night.sessionDay);
   const priced = night.points.map((point) => ({ at: point.at, value: point.price }));
   return seriesSparkOf(
     priced,

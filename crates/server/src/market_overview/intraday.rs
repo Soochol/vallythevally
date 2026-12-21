@@ -101,7 +101,12 @@ fn update_latest_field<T: Copy>(slot: &mut Option<((i64, i64), T)>, order: (i64,
     }
 }
 
-fn build_futures_quote(samples: &[Sample]) -> Option<MarketOverviewFuturesQuote> {
+fn build_futures_quote_in(
+    samples: &[Sample],
+    in_session: impl Fn(KstTime) -> bool,
+    include_basis: bool,
+    mut on_point: impl FnMut(i64, i64, f64),
+) -> Option<MarketOverviewFuturesQuote> {
     let mut latest: Option<LatestFuturesPrice<'_>> = None;
     let mut best_basis: Option<((i64, i64), f64)> = None;
     let mut best_open_interest: Option<((i64, i64), i64)> = None;
@@ -111,11 +116,12 @@ fn build_futures_quote(samples: &[Sample]) -> Option<MarketOverviewFuturesQuote>
         let SampleValue::FuturesPrice { index, contract_code, contract_month, price, base_price, basis, open_interest, volume } = &sample.value else {
             continue;
         };
-        if *index != IndexFutures::Kospi200 || !(FUTURES_OPENS..=FUTURES_TRADING_ENDS).contains(&KstTime::from_unix(sample.at).kst_time_of_day()) {
+        if *index != IndexFutures::Kospi200 || !in_session(KstTime::from_unix(sample.at)) {
             continue;
         }
+        on_point(sample.at, sample.received_at, *price);
         let order = (sample.at, sample.received_at);
-        if latest.as_ref().is_none_or(|current| order > current.order) {
+        if latest.as_ref().is_none_or(|current| order >= current.order) {
             latest = Some(LatestFuturesPrice {
                 order,
                 contract_code: contract_code.as_str(),
@@ -124,7 +130,9 @@ fn build_futures_quote(samples: &[Sample]) -> Option<MarketOverviewFuturesQuote>
                 base_price: *base_price,
             });
         }
-        update_latest_field(&mut best_basis, order, *basis);
+        if include_basis {
+            update_latest_field(&mut best_basis, order, *basis);
+        }
         update_latest_field(&mut best_open_interest, order, *open_interest);
         update_latest_field(&mut best_volume, order, *volume);
     }
@@ -145,50 +153,17 @@ fn build_futures_quote(samples: &[Sample]) -> Option<MarketOverviewFuturesQuote>
     })
 }
 
+fn build_futures_quote(samples: &[Sample]) -> Option<MarketOverviewFuturesQuote> {
+    build_futures_quote_in(samples, |at| (FUTURES_OPENS..=FUTURES_TRADING_ENDS).contains(&at.kst_time_of_day()), true, |_, _, _| {})
+}
+
 fn build_futures_night(samples: &[Sample], session_day: KstDate) -> Option<MarketOverviewFuturesNight> {
     let mut points_by_at: BTreeMap<i64, (i64, f64)> = BTreeMap::new();
-    let mut latest: Option<LatestFuturesPrice<'_>> = None;
-    let mut best_open_interest: Option<((i64, i64), i64)> = None;
-    let mut best_volume: Option<((i64, i64), i64)> = None;
-
-    for sample in samples {
-        let SampleValue::FuturesPrice { index, contract_code, contract_month, price, base_price, open_interest, volume, .. } = &sample.value else {
-            continue;
-        };
-        if *index != IndexFutures::Kospi200 || !is_futures_night_minute(KstTime::from_unix(sample.at)) {
-            continue;
+    let quote = build_futures_quote_in(samples, is_futures_night_minute, false, |at, received_at, price| {
+        if points_by_at.get(&at).is_none_or(|(prev_received, _)| received_at >= *prev_received) {
+            points_by_at.insert(at, (received_at, price));
         }
-        if points_by_at.get(&sample.at).is_none_or(|(prev_received, _)| sample.received_at >= *prev_received) {
-            points_by_at.insert(sample.at, (sample.received_at, *price));
-        }
-        let order = (sample.at, sample.received_at);
-        if latest.as_ref().is_none_or(|current| order >= current.order) {
-            latest = Some(LatestFuturesPrice {
-                order,
-                contract_code: contract_code.as_str(),
-                contract_month: contract_month.as_str(),
-                price: *price,
-                base_price: *base_price,
-            });
-        }
-        update_latest_field(&mut best_open_interest, order, *open_interest);
-        update_latest_field(&mut best_volume, order, *volume);
-    }
-
-    let latest = latest?;
-    let change = latest.price - latest.base_price;
-    let change_rate = if latest.base_price > 0.0 { change / latest.base_price * 100.0 } else { 0.0 };
-    let quote = MarketOverviewFuturesQuote {
-        contract_code: latest.contract_code.to_owned(),
-        contract_month: latest.contract_month.to_owned(),
-        price: latest.price,
-        base_price: latest.base_price,
-        change,
-        change_rate,
-        basis: None,
-        open_interest: best_open_interest.map(|(_, value)| value),
-        volume: best_volume.map(|(_, value)| value),
-    };
+    })?;
     let points = points_by_at
         .into_iter()
         .map(|(at, (_, price))| MarketOverviewFuturesNightPoint { at: api::UnixSeconds(at), price })
@@ -248,6 +223,13 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
     let (samples, source) = shared::samples_with_broker(host, now, params.market);
     let points = build_intraday_points(&samples);
     let today_night = (params.market == Market::Kospi).then(|| build_futures_night(&samples, today)).flatten();
+    let resolve_night = |previous_samples: Option<&(KstDate, Vec<Sample>, Broker)>| {
+        today_night.clone().or_else(|| {
+            (params.market == Market::Kospi)
+                .then(|| previous_samples.and_then(|(day, prev_samples, _)| build_futures_night(prev_samples, *day)))
+                .flatten()
+        })
+    };
     let scope_key = SnapshotScope::from_market(params.market);
     if !points.is_empty() {
         persist_snapshot(
@@ -257,19 +239,16 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
             &points,
         )
         .await;
-        let futures_night = today_night.or_else(|| {
-            (params.market == Market::Kospi)
-                .then(|| shared::previous_samples_with_broker(host, now, Market::Kospi))
-                .flatten()
-                .and_then(|(prev_day, prev_samples, _)| build_futures_night(&prev_samples, prev_day))
-        });
+        let previous_for_night = (params.market == Market::Kospi && today_night.is_none())
+            .then(|| shared::previous_samples_with_broker(host, now, Market::Kospi))
+            .flatten();
         return Ok(Json(MarketOverviewIntradayFlow {
             context: context(latest_received_at(&samples), source),
             day: api::KstDate(today),
             points,
             snapshot_day: None,
             futures_quote: build_futures_quote(&samples),
-            futures_night,
+            futures_night: resolve_night(previous_for_night.as_ref()),
         }));
     }
     let stored = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(host.overview_snapshots(), SnapshotMetric::IntradayFlow, scope_key)
@@ -283,11 +262,7 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
             futures_quote: None,
         });
     let previous_raw = shared::previous_samples_with_broker(host, now, params.market);
-    let futures_night = today_night.or_else(|| {
-        (params.market == Market::Kospi)
-            .then(|| previous_raw.as_ref().and_then(|(day, prev_samples, _)| build_futures_night(prev_samples, *day)))
-            .flatten()
-    });
+    let futures_night = resolve_night(previous_raw.as_ref());
     let previous = previous_raw.and_then(|(day, prev_samples, prev_source)| {
         let prev_points = build_intraday_points(&prev_samples);
         (!prev_points.is_empty()).then(|| IntradayFallback {

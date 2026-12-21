@@ -113,41 +113,42 @@ fn stop_runtime(runtime: tokio::runtime::Runtime, limit: std::time::Duration) {
     runtime.shutdown_timeout(limit);
 }
 
-fn loopback_http_url(variables: &Variables, variable: &str, default: &str) -> Result<String, String> {
+fn loopback_url(variables: &Variables, variable: &str, default: &str, scheme: &str) -> Result<String, String> {
     let Some(url) = variables.get(variable).filter(|url| !url.is_empty()) else {
         return Ok(default.to_owned());
     };
     let normalized = url.strip_suffix('/').unwrap_or(url);
+    let prefix = format!("{scheme}://");
     let valid = normalized
-        .strip_prefix("http://")
+        .strip_prefix(&prefix)
         .is_some_and(|rest| !rest.contains(['/', '?', '#']) && is_loopback_ws(&format!("ws://{rest}")));
     if valid {
         Ok(normalized.to_owned())
     } else {
-        Err(format!("{variable}는 http://127.0.0.1, http://localhost, http://[::1] 주소만 받습니다. 앱키를 밖으로 보내지 않기 위해서입니다"))
+        Err(format!("{variable}는 {scheme}://127.0.0.1, {scheme}://localhost, {scheme}://[::1] 주소만 받습니다. 앱키를 밖으로 보내지 않기 위해서입니다"))
     }
 }
 
 pub fn rest_base_url(variables: &Variables) -> Result<String, String> {
-    loopback_http_url(variables, REST_URL_VARIABLE, KIWOOM_BASE_URL)
+    loopback_url(variables, REST_URL_VARIABLE, KIWOOM_BASE_URL, "http")
 }
 
 pub fn kis_base_url(variables: &Variables) -> Result<String, String> {
-    loopback_http_url(variables, KIS_URL_VARIABLE, server::config::KIS_BASE_URL)
+    loopback_url(variables, KIS_URL_VARIABLE, server::config::KIS_BASE_URL, "http")
 }
 
 pub fn kis_ws_url(variables: &Variables) -> Result<String, String> {
-    let Some(url) = variables.get(KIS_WS_URL_VARIABLE).filter(|url| !url.is_empty()) else {
-        return Ok(server::config::KIS_WS_URL.to_owned());
-    };
-    let normalized = url.strip_suffix('/').unwrap_or(url);
-    let valid = normalized
-        .strip_prefix("ws://")
-        .is_some_and(|rest| !rest.contains(['/', '?', '#']) && is_loopback_ws(normalized));
-    if valid {
-        Ok(normalized.to_owned())
-    } else {
-        Err(format!("{KIS_WS_URL_VARIABLE}는 ws://127.0.0.1, ws://localhost, ws://[::1] 주소만 받습니다. 앱키를 밖으로 보내지 않기 위해서입니다"))
+    loopback_url(variables, KIS_WS_URL_VARIABLE, server::config::KIS_WS_URL, "ws")
+}
+
+pub fn resolve_kis_ws_url(variables: &Variables) -> Result<Option<String>, String> {
+    let rest_overridden = variables.get(KIS_URL_VARIABLE).is_some_and(|url| !url.is_empty());
+    let ws_overridden = variables.get(KIS_WS_URL_VARIABLE).is_some_and(|url| !url.is_empty());
+    match (rest_overridden, ws_overridden) {
+        (false, false) => Ok(Some(server::config::KIS_WS_URL.to_owned())),
+        (true, false) => Ok(None),
+        (false, true) => Err(format!("{KIS_WS_URL_VARIABLE}는 루프백 {KIS_URL_VARIABLE}와 함께 적어야 합니다")),
+        (true, true) => kis_ws_url(variables).map(Some),
     }
 }
 
@@ -329,12 +330,12 @@ fn run_daemon(arguments: &Arguments, keys_path: &std::path::Path) -> ExitCode {
             Ok(url) => url,
             Err(message) => return usage_error(message),
         };
-        let ws_url = match kis_ws_url(&process) {
+        let ws_url = match resolve_kis_ws_url(&process) {
             Ok(url) => url,
             Err(message) => return usage_error(message),
         };
         match broker_io::kis::transport::ReqwestTransport::new(kis_url) {
-            Ok(transport) => (Some(Arc::new(transport)), Some(ws_url)),
+            Ok(transport) => (Some(Arc::new(transport)), ws_url),
             Err(error) => return usage_error(format_args!("한투 HTTP 클라이언트를 만들지 못했습니다: {error}")),
         }
     } else {
@@ -564,6 +565,21 @@ mod tests {
         ] {
             assert!(kis_ws_url(&Variables::from([(KIS_WS_URL_VARIABLE.to_owned(), bad.to_owned())])).is_err(), "{bad}");
         }
+
+        assert_eq!(resolve_kis_ws_url(&Variables::new()).unwrap(), Some(server::config::KIS_WS_URL.to_owned()));
+        assert_eq!(
+            resolve_kis_ws_url(&Variables::from([(KIS_URL_VARIABLE.to_owned(), "http://127.0.0.1:18080".to_owned())])).unwrap(),
+            None
+        );
+        assert!(resolve_kis_ws_url(&Variables::from([(KIS_WS_URL_VARIABLE.to_owned(), "ws://127.0.0.1:21000".to_owned())])).is_err());
+        assert_eq!(
+            resolve_kis_ws_url(&Variables::from([
+                (KIS_URL_VARIABLE.to_owned(), "http://127.0.0.1:18080".to_owned()),
+                (KIS_WS_URL_VARIABLE.to_owned(), "ws://127.0.0.1:21000/".to_owned()),
+            ]))
+            .unwrap(),
+            Some("ws://127.0.0.1:21000".to_owned())
+        );
     }
 
     #[test]

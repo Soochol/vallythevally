@@ -35,6 +35,7 @@ const NIGHT_END_FLUSH: TimeOfDay = match TimeOfDay::hms(6, 1, 0) {
 const FLUSH_INTERVAL: Duration = Duration::from_secs(1);
 const IDLE_CHECK_SECS: i64 = 60;
 const RETRY_WAIT_SECS: i64 = 60;
+const MAX_FUTURE_TICK_SKEW_SECS: i64 = 60;
 
 #[derive(Debug, Clone, PartialEq)]
 struct MinuteSnapshot {
@@ -51,14 +52,10 @@ struct PendingMinute {
     contract_month: String,
     snapshot: MinuteSnapshot,
     received_at: KstTime,
-    last_written: Option<MinuteSnapshot>,
+    dirty: bool,
 }
 
 impl PendingMinute {
-    fn changed_since_last_write(&self) -> bool {
-        self.last_written.as_ref() != Some(&self.snapshot)
-    }
-
     fn to_sample(&self) -> Sample {
         Sample {
             at: self.minute.unix(),
@@ -90,21 +87,24 @@ impl NightMinuteAggregator {
         Self::default()
     }
 
-    pub fn on_tick(&mut self, tick: &NightFuturesTick, contract: &FuturesContract, session_start_day: KstDate, received_at: KstTime) -> Vec<Sample> {
+    pub fn on_tick(&mut self, tick: &NightFuturesTick, contract: &FuturesContract, session_start_day: KstDate, received_at: KstTime) -> Option<Sample> {
         if tick.contract_code != contract.code {
-            return Vec::new();
+            return None;
         }
         let tick_date = if tick.trade_time >= NIGHT_OPENS {
             session_start_day
         } else if tick.trade_time <= NIGHT_CLOSES {
             session_start_day.add_days(1)
         } else {
-            return Vec::new();
+            return None;
         };
         let tick_time = KstTime::from_kst_civil(tick_date, tick.trade_time);
+        if tick_time.unix() > received_at.unix() + MAX_FUTURE_TICK_SKEW_SECS {
+            return None;
+        }
         let minute = minute_floor(tick_time);
         if self.last_minute.is_some_and(|last| minute < last) {
-            return Vec::new();
+            return None;
         }
         let snapshot = MinuteSnapshot {
             price: tick.price,
@@ -112,46 +112,35 @@ impl NightMinuteAggregator {
             open_interest: tick.open_interest,
             volume: tick.volume,
         };
-        let mut emitted = Vec::new();
-        match self.active.as_mut() {
-            Some(active) if minute < active.minute => return Vec::new(),
-            Some(active) if minute == active.minute => {
-                active.snapshot = snapshot;
+        if let Some(active) = self.active.as_mut() {
+            if minute < active.minute {
+                return None;
+            }
+            if minute == active.minute {
+                if active.snapshot != snapshot {
+                    active.snapshot = snapshot;
+                    active.dirty = true;
+                }
                 active.received_at = received_at;
-                return Vec::new();
-            }
-            Some(active) => {
-                if active.changed_since_last_write() {
-                    emitted.push(active.to_sample());
-                }
-                self.active = Some(PendingMinute {
-                    minute,
-                    contract_code: contract.code.clone(),
-                    contract_month: contract.month_yyyymm(),
-                    snapshot,
-                    received_at,
-                    last_written: None,
-                });
-                self.last_minute = Some(minute);
-            }
-            None => {
-                let mut bucket = PendingMinute {
-                    minute,
-                    contract_code: contract.code.clone(),
-                    contract_month: contract.month_yyyymm(),
-                    snapshot,
-                    received_at,
-                    last_written: None,
-                };
-                if !self.emitted_any {
-                    emitted.push(bucket.to_sample());
-                    bucket.last_written = Some(bucket.snapshot.clone());
-                    self.emitted_any = true;
-                }
-                self.active = Some(bucket);
-                self.last_minute = Some(minute);
+                return None;
             }
         }
+        let mut emitted = self.flush_all();
+        let mut bucket = PendingMinute {
+            minute,
+            contract_code: contract.code.clone(),
+            contract_month: contract.month_yyyymm(),
+            snapshot,
+            received_at,
+            dirty: true,
+        };
+        if !self.emitted_any {
+            emitted = Some(bucket.to_sample());
+            bucket.dirty = false;
+            self.emitted_any = true;
+        }
+        self.active = Some(bucket);
+        self.last_minute = Some(minute);
         emitted
     }
 
@@ -165,7 +154,7 @@ impl NightMinuteAggregator {
 
     pub fn flush_all(&mut self) -> Option<Sample> {
         let bucket = self.active.take()?;
-        bucket.changed_since_last_write().then(|| bucket.to_sample())
+        bucket.dirty.then(|| bucket.to_sample())
     }
 }
 
@@ -231,7 +220,7 @@ async fn run_night_session_inner(
                 Some(StreamEvent::Frame(frame)) => {
                     let received_at = clock.now();
                     for tick in parse_night_futures_ticks(&frame) {
-                        for sample in aggregator.on_tick(&tick, &contract, start_day, received_at) {
+                        if let Some(sample) = aggregator.on_tick(&tick, &contract, start_day, received_at) {
                             samples.upsert(session_day_now, sample, ticket).await;
                         }
                     }
@@ -490,25 +479,20 @@ mod tests {
         let active_contract = contract("A01612", 2026, 12, day(2026, 12, 10));
         let mut agg = NightMinuteAggregator::new();
 
-        let first = agg.on_tick(&tick("A01612", (18, 0, 5), 563.4, 562.8, Some(310_000), Some(1_000)), &active_contract, start_day, time(start_day, 18, 0, 5));
-        assert_eq!(first.len(), 1);
-        assert_eq!(first[0].at, time(start_day, 18, 0, 0).unix());
-        assert_eq!(first[0].received_at, time(start_day, 18, 0, 5).unix());
+        let first = agg.on_tick(&tick("A01612", (18, 0, 5), 563.4, 562.8, Some(310_000), Some(1_000)), &active_contract, start_day, time(start_day, 18, 0, 5)).expect("first tick emits immediately");
+        assert_eq!(first.at, time(start_day, 18, 0, 0).unix());
+        assert_eq!(first.received_at, time(start_day, 18, 0, 5).unix());
 
         assert!(agg.flush_due(time(start_day, 18, 0, 59)).is_none());
         assert!(agg.flush_due(time(start_day, 18, 1, 0)).is_none());
 
-        let second_min = agg.on_tick(&tick("A01612", (18, 1, 10), 563.6, 562.8, Some(310_100), Some(1_200)), &active_contract, start_day, time(start_day, 18, 1, 10));
-        assert!(second_min.is_empty());
+        assert!(agg.on_tick(&tick("A01612", (18, 1, 10), 563.6, 562.8, Some(310_100), Some(1_200)), &active_contract, start_day, time(start_day, 18, 1, 10)).is_none());
+        assert!(agg.on_tick(&tick("A01612", (18, 1, 45), 564.1, 562.8, Some(310_200), Some(1_500)), &active_contract, start_day, time(start_day, 18, 1, 45)).is_none());
 
-        let same_min = agg.on_tick(&tick("A01612", (18, 1, 45), 564.1, 562.8, Some(310_200), Some(1_500)), &active_contract, start_day, time(start_day, 18, 1, 45));
-        assert!(same_min.is_empty());
-
-        let rolled = agg.on_tick(&tick("A01612", (18, 2, 1), 564.3, 562.8, Some(310_300), Some(1_700)), &active_contract, start_day, time(start_day, 18, 2, 1));
-        assert_eq!(rolled.len(), 1);
-        assert_eq!(rolled[0].at, time(start_day, 18, 1, 0).unix());
-        assert_eq!(rolled[0].received_at, time(start_day, 18, 1, 45).unix());
-        match &rolled[0].value {
+        let rolled = agg.on_tick(&tick("A01612", (18, 2, 1), 564.3, 562.8, Some(310_300), Some(1_700)), &active_contract, start_day, time(start_day, 18, 2, 1)).expect("18:01 rolls out at 18:02");
+        assert_eq!(rolled.at, time(start_day, 18, 1, 0).unix());
+        assert_eq!(rolled.received_at, time(start_day, 18, 1, 45).unix());
+        match &rolled.value {
             SampleValue::FuturesPrice { price, base_price, basis, open_interest, volume, .. } => {
                 assert_eq!(*price, 564.1);
                 assert_eq!(*base_price, 562.8);
@@ -526,29 +510,27 @@ mod tests {
     }
 
     #[test]
-    fn aggregator_rejects_wrong_contract_daytime_and_out_of_order_ticks_and_crosses_midnight() {
+    fn aggregator_rejects_wrong_contract_daytime_stale_future_and_out_of_order_ticks_and_crosses_midnight() {
         let start_day = day(2026, 12, 9);
         let next_day = day(2026, 12, 10);
         let active_contract = contract("A01612", 2026, 12, next_day);
         let mut agg = NightMinuteAggregator::new();
 
-        assert!(agg.on_tick(&tick("A01703", (18, 0, 5), 563.4, 562.8, None, None), &active_contract, start_day, time(start_day, 18, 0, 5)).is_empty());
-        assert!(agg.on_tick(&tick("A01612", (17, 59, 59), 563.4, 562.8, None, None), &active_contract, start_day, time(start_day, 17, 59, 59)).is_empty());
-        assert!(agg.on_tick(&tick("A01612", (6, 0, 1), 563.4, 562.8, None, None), &active_contract, start_day, time(next_day, 6, 0, 1)).is_empty());
+        assert!(agg.on_tick(&tick("A01703", (18, 0, 5), 563.4, 562.8, None, None), &active_contract, start_day, time(start_day, 18, 0, 5)).is_none());
+        assert!(agg.on_tick(&tick("A01612", (17, 59, 59), 563.4, 562.8, None, None), &active_contract, start_day, time(start_day, 17, 59, 59)).is_none());
+        assert!(agg.on_tick(&tick("A01612", (6, 0, 1), 563.4, 562.8, None, None), &active_contract, start_day, time(next_day, 6, 0, 1)).is_none());
+        assert!(agg.on_tick(&tick("A01612", (5, 59, 59), 560.0, 562.8, None, None), &active_contract, start_day, time(start_day, 18, 0, 5)).is_none());
 
-        let first = agg.on_tick(&tick("A01612", (23, 59, 50), 563.4, 562.8, None, None), &active_contract, start_day, time(start_day, 23, 59, 50));
-        assert_eq!(first.len(), 1);
-        assert_eq!(first[0].at, time(start_day, 23, 59, 0).unix());
+        let first = agg.on_tick(&tick("A01612", (23, 59, 50), 563.4, 562.8, None, None), &active_contract, start_day, time(start_day, 23, 59, 50)).expect("23:59 emits after stale 05:59 was rejected");
+        assert_eq!(first.at, time(start_day, 23, 59, 0).unix());
 
-        assert!(agg.on_tick(&tick("A01612", (23, 58, 59), 560.0, 562.8, None, None), &active_contract, start_day, time(start_day, 23, 59, 55)).is_empty());
+        assert!(agg.on_tick(&tick("A01612", (23, 58, 59), 560.0, 562.8, None, None), &active_contract, start_day, time(start_day, 23, 59, 55)).is_none());
 
-        let after_midnight = agg.on_tick(&tick("A01612", (0, 5, 12), 564.0, 562.8, None, None), &active_contract, start_day, time(next_day, 0, 5, 12));
-        assert!(after_midnight.is_empty());
-        assert!(agg.on_tick(&tick("A01612", (23, 59, 59), 560.0, 562.8, None, None), &active_contract, start_day, time(next_day, 0, 5, 15)).is_empty());
+        assert!(agg.on_tick(&tick("A01612", (0, 5, 12), 564.0, 562.8, None, None), &active_contract, start_day, time(next_day, 0, 5, 12)).is_none());
+        assert!(agg.on_tick(&tick("A01612", (23, 59, 59), 560.0, 562.8, None, None), &active_contract, start_day, time(next_day, 0, 5, 15)).is_none());
 
-        let closing = agg.on_tick(&tick("A01612", (6, 0, 0), 565.0, 562.8, None, None), &active_contract, start_day, time(next_day, 6, 0, 0));
-        assert_eq!(closing.len(), 1);
-        assert_eq!(closing[0].at, time(next_day, 0, 5, 0).unix());
+        let closing = agg.on_tick(&tick("A01612", (6, 0, 0), 565.0, 562.8, None, None), &active_contract, start_day, time(next_day, 6, 0, 0)).expect("00:05 rolls out at 06:00");
+        assert_eq!(closing.at, time(next_day, 0, 5, 0).unix());
 
         let final_sample = agg.flush_due(night_session_end_at(start_day)).expect("06:00 flushes at 06:01");
         assert_eq!(final_sample.at, time(next_day, 6, 0, 0).unix());

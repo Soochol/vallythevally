@@ -10,7 +10,7 @@ import { useOverviewOn } from "../status/marketFeed";
 import { Segmented } from "../ui/Segmented";
 import { EmptyNote, FeedMark, FeedUnavailable, Loaded, PartView, SnapshotBadge } from "./CardPart";
 import { FlowPlot, type FlowHover, type LevelBase } from "./FlowPlot";
-import { FuturesStatusTag, useFuturesIntraday } from "./FuturesStatusTag";
+import { FuturesStatusTag, useViewedFuturesSession } from "./FuturesStatusTag";
 import {
   BASE_LINES,
   futuresIntradayChart,
@@ -33,7 +33,7 @@ import {
 import { barsOf } from "./indexBars";
 import { canUseUnit, FLOW_PERIODS, FLOW_UNIT_LABEL, FLOW_UNITS, indexDaysOf, PERIOD_LABEL, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import { formatLevel, pointChangeOf, toneOf } from "./marketFormat";
-import { effectiveFuturesSession, shownToggleLines, type TopSelection, type TopSelectionControls } from "./topSelection";
+import { shownToggleLines, type TopSelection, type TopSelectionControls } from "./topSelection";
 
 const FLOW_SKELETON = { shape: "chart", minHeight: "var(--mk-flow-total)" } as const;
 const PERIOD_OPTIONS = FLOW_PERIODS.map((period) => ({ value: period, label: PERIOD_LABEL[period] }));
@@ -208,7 +208,7 @@ function FuturesNightFlow({ enabled, hover, onHover }: { enabled: boolean } & Ho
             levelLabel="야간 선물 가격"
             levelDecimals={2}
             levelBase={{ close: night.quote.basePrice, tone: toneOf(night.quote.change) }}
-            flowEmptyMessage="야간 수급 없음"
+            emptyFlow={<div className="mk-lines-empty-flow" data-testid="futures-night-no-flow">야간 수급 없음</div>}
             hover={hover}
             onHover={onHover}
           />
@@ -379,12 +379,12 @@ function FuturesFlowChartPanel({
 }) {
   const period = selection.futuresPeriod;
   const periodOn = useOverviewOn("flow");
-  const { intraday, intradayOn, dayStatus, nightStatus, autoSession, snapshotDay } = useFuturesIntraday(enabled && period === "today");
-  const viewedSession = effectiveFuturesSession(selection.futuresSessionOverride, autoSession);
+  const { intraday, intradayOn, dayStatus, nightStatus, autoSession, viewedSession, isNightView, snapshotDay } =
+    useViewedFuturesSession(selection, enabled && period === "today");
   const on = period === "today" ? intradayOn : periodOn;
   const periodFlowData = useMarketFlow("kospi", period === "today" ? "20" : period, { enabled: enabled && on && period !== "today" }).data;
   const periodCard = period !== "today" && periodFlowData?.period === period ? periodFlowData : undefined;
-  const activeQuote = viewedSession === "night" ? intraday?.futuresNight?.quote : intraday?.futuresQuote;
+  const activeQuote = isNightView ? intraday?.futuresNight?.quote : intraday?.futuresQuote;
   const contractLabel = activeQuote === undefined ? "" : formatContractMonthLabel(activeQuote.contractMonth);
   const coverageText =
     period !== "today" && periodCard?.futures?.status === "ok"
@@ -399,8 +399,8 @@ function FuturesFlowChartPanel({
         period === "today" ? (
           <>
             {contractLabel !== "" && <span className="mk-futures-tag">{contractLabel}</span>}
-            <FuturesStatusTag status={viewedSession === "night" ? nightStatus : dayStatus} />
-            {viewedSession === "day" && <SnapshotBadge day={snapshotDay} />}
+            <FuturesStatusTag status={isNightView ? nightStatus : dayStatus} />
+            {!isNightView && <SnapshotBadge day={snapshotDay} />}
           </>
         ) : coverageText !== null ? (
           <span className="mk-futures-tag mk-num" data-testid="futures-coverage">원장 {coverageText}</span>
@@ -435,7 +435,7 @@ function FuturesFlowChartPanel({
     >
       {(hovering) =>
         period === "today" ? (
-          viewedSession === "night" ? (
+          isNightView ? (
             <FuturesNightFlow enabled={enabled} {...hovering} />
           ) : (
             <FuturesTodayFlow enabled={enabled} {...hovering} />

@@ -1,4 +1,4 @@
-import { memo, type PointerEvent, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type PointerEvent, type ReactNode, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatSignedContracts } from "./futuresModel";
 import { formatLevel, signedEok, toneOf } from "./marketFormat";
 import {
@@ -274,7 +274,7 @@ export function FlowPlot({
   levelDecimals = 0,
   lineLabels,
   levelBase,
-  flowEmptyMessage,
+  emptyFlow,
   size = "flow",
   hover,
   onHover,
@@ -287,7 +287,7 @@ export function FlowPlot({
   levelDecimals?: number;
   lineLabels?: Partial<Record<LineKey, string>>;
   levelBase?: LevelBase;
-  flowEmptyMessage?: string;
+  emptyFlow?: ReactNode;
   size?: PlotSize;
   hover: FlowHover | null;
   onHover: (next: FlowHover | null) => void;
@@ -296,12 +296,13 @@ export function FlowPlot({
   const levelRef = useRef<HTMLDivElement>(null);
   const isIntraday = chart.xAxis.kind === "intraday";
   const hasLevels = chart.levels.length > 0;
-  const flowSize = useMeasuredSize(flowRef, FLOW_FALLBACK, isIntraday);
+  const measureFlow = isIntraday && (emptyFlow === undefined || !hasLevels);
+  const flowSize = useMeasuredSize(flowRef, FLOW_FALLBACK, measureFlow);
   const levelSize = useMeasuredSize(levelRef, LEVEL_FALLBACK, isIntraday && hasLevels);
 
   const range = useMemo(() => linesRange(chart, shown), [chart, shown]);
   const levels = useMemo(() => levelsRange(chart, range, levelBase === undefined ? [] : [levelBase.close]), [chart, range, levelBase]);
-  const plotWidth = isIntraday ? flowSize.width : FRAME.width;
+  const plotWidth = isIntraday ? (measureFlow ? flowSize.width : levelSize.width) : FRAME.width;
   const projection = useMemo(
     () => buildPlotXProjection(chart, { from: range.from, to: range.to }, plotWidth),
     [chart, range.from, range.to, plotWidth],
@@ -342,15 +343,11 @@ export function FlowPlot({
         </div>
       )}
       <div className="mk-lines-main">
-        {size === "flow" && flowEmptyMessage === undefined && (
+        {size === "flow" && emptyFlow === undefined && (
           <LinesLegend chart={chart} shown={shown} hover={hover} lineLabels={lineLabels} />
         )}
         <div ref={flowRef} className="mk-lines-flow">
-          {flowEmptyMessage !== undefined ? (
-            <div className="mk-lines-empty-flow" data-testid="futures-night-no-flow">
-              {flowEmptyMessage}
-            </div>
-          ) : (
+          {emptyFlow ?? (
             <>
               <AxisLabels ticks={flowTicks(range)} range={range} />
               <Plot
