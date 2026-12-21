@@ -130,6 +130,8 @@ button.mk-icard:focus-visible { outline: 2px solid var(--accent); outline-offset
 .mk-lines-plot { position: absolute; inset: 0; overflow: visible; width: 100%; height: 100%; border-radius: var(--r-m); background: var(--mk-well); }
 .mk-lines-pointer { position: absolute; inset: 0; }
 .mk-lines-xaxis { display: flex; flex: none; justify-content: space-between; margin: 0 0 0 var(--mk-axis-w); padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.mk-lines-xaxis[data-mode="intraday"] { position: relative; display: block; height: var(--s4); }
+.mk-lines-xaxis[data-mode="intraday"] li { position: absolute; top: 0; line-height: var(--s4); white-space: nowrap; transform: translateX(-50%); }
 .mk-legend { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--s0) var(--s4); min-height: var(--ctl-s); margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-s); }
 .mk-legend li { display: inline-flex; align-items: center; gap: var(--s1); }
 .mk-legend b { color: var(--text); font-weight: 500; }
@@ -258,13 +260,18 @@ button.mk-icard:focus-visible { outline: 2px solid var(--accent); outline-offset
 .mk-credit-latest b { font-weight: 500; color: var(--text); }
 .mk-market { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .mk-flow-empty { display: grid; flex: 1; place-items: center; }
+.mk-lines-fold-band { fill: color-mix(in srgb, var(--surface) 55%, transparent); pointer-events: none; }
 .mk-lines-zero { stroke: var(--line-strong); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .mk-lines-base { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.mk-lines-fold-rule { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 1 5; vector-effect: non-scaling-stroke; }
 .mk-line { fill: none; stroke: var(--mk-line-color, var(--text-2)); stroke-width: 2; stroke-linejoin: round; }
 .mk-line-dots { fill: none; stroke: var(--mk-line-color, var(--text-2)); stroke-width: 6; stroke-linecap: round; }
+.mk-line-end { fill: var(--mk-line-color, var(--text-2)); stroke: var(--mk-well); stroke-width: 1.5; pointer-events: none; }
 .mk-line[data-line="level"] { stroke-width: 1.5; }
 .mk-line[data-line="level"][data-tone="up"], .mk-line-dots[data-line="level"][data-tone="up"] { stroke: var(--up); }
 .mk-line[data-line="level"][data-tone="down"], .mk-line-dots[data-line="level"][data-tone="down"] { stroke: var(--down); }
+.mk-line-end[data-line="level"][data-tone="up"] { fill: var(--up); }
+.mk-line-end[data-line="level"][data-tone="down"] { fill: var(--down); }
 .mk-lines-cursor { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--crosshair); pointer-events: none; }
 .mk-map { position: relative; flex: 1 1 auto; width: 100%; min-height: var(--mk-skeleton-map); border-radius: var(--r-m); overflow: hidden; background: var(--mk-well); }
 .mk-tile { position: absolute; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--s0); padding: var(--s1); overflow: hidden; box-shadow: inset 0 0 0 1px var(--bg); color: var(--text); font-size: var(--fs-xs); text-align: center; transition: box-shadow var(--dur-fast) var(--ease); }

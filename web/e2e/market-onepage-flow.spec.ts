@@ -14,6 +14,79 @@ test("scope=kosdaq로 열면 코스닥 카드가 골라져 그래프 제목과 �
   await expect(page.getByTestId("market-status").locator('[data-stat="rising"] b')).toHaveText("800");
 });
 
+test.describe("장 초반 09:36", () => {
+  test.use({ clockStart: "20261109093600", viewport: { width: 1440, height: 900 } });
+
+  test("오늘 누적 순매수 그래프는 남은 정규장 시간을 오른쪽 띠로 접고 끝점과 겹치지 않는 시각 축을 그린다", async ({ page, scenario }) => {
+    const openAt = Date.parse("2026-11-09T09:00:00+09:00") / 1000;
+    const points = Array.from({ length: 37 }, (_, minute) => ({
+      at: openAt + minute * 60,
+      individualEok: Math.round(minute * 14 + Math.sin(minute / 4) * 35),
+      foreignEok: Math.round(-minute * 10 - Math.cos(minute / 5) * 25),
+      institutionEok: Math.round(-minute * 4 + Math.sin(minute / 3) * 20),
+      programEok: Math.round(minute * 3),
+    }));
+    scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", {
+      body: {
+        context: { market: "kospi", phase: "regular", receivedAt: openAt + 36 * 60, source: "kiwoom" },
+        day: "2026-11-09",
+        points,
+      },
+    });
+
+    await page.goto("/market");
+    const flow = card(page, "누적 순매수");
+    await expect(flow.locator('.mk-lines-level [data-end-dot="level"]')).toBeVisible();
+    await expect(flow.locator('.mk-lines-flow [data-end-dot="foreign"]')).toBeVisible();
+
+    await expect(flow.locator(".mk-lines-level [data-time-fold-band]")).toHaveCount(1);
+    await expect(flow.locator(".mk-lines-flow [data-time-fold-band]")).toHaveCount(1);
+    await expect(flow.locator(".mk-lines-level [data-time-fold-rule]")).toHaveCount(1);
+    await expect(flow.locator(".mk-lines-flow [data-time-fold-rule]")).toHaveCount(1);
+
+    const xAxis = flow.locator('.mk-lines-xaxis[data-mode="intraday"]');
+    const ticks = await xAxis.locator("[data-time-tick]").allTextContents();
+    expect(ticks[0]).toBe("09:00");
+    expect(ticks.at(-1)).toBe("15:30");
+    await expect(xAxis.locator("[data-time-fold]")).toHaveText("⋯");
+
+    const labelBoxes = await xAxis
+      .locator("li")
+      .evaluateAll((nodes) =>
+        nodes
+          .map((node) => node.getBoundingClientRect())
+          .map((box) => ({ left: box.left, right: box.right }))
+          .sort((a, b) => a.left - b.left),
+      );
+    for (let i = 1; i < labelBoxes.length; i++) {
+      expect(labelBoxes[i - 1]!.right).toBeLessThanOrEqual(labelBoxes[i]!.left);
+    }
+
+    for (const key of ["level", "foreign", "institution", "individual"] as const) {
+      await expect(flow.locator(`circle[data-end-dot="${key}"]`)).toHaveCount(1);
+    }
+    const levelCx = Number(await flow.locator('circle[data-end-dot="level"]').getAttribute("cx"));
+    const foreignCx = Number(await flow.locator('circle[data-end-dot="foreign"]').getAttribute("cx"));
+    expect(Math.abs(levelCx - foreignCx)).toBeLessThanOrEqual(0.5);
+
+    await section(page, "top").screenshot({ path: test.info().outputPath("flow-today-folded.png") });
+
+    const pointer = flow.getByTestId("flow-pointer");
+    const pointerBox = (await pointer.boundingBox())!;
+    await expect(flow.getByTestId("legend-time")).toHaveText("09:36");
+
+    await page.mouse.move(pointerBox.x + pointerBox.width * 0.25, pointerBox.y + pointerBox.height / 2);
+    await expect(flow.locator(".mk-lines-flow .mk-lines-cursor")).toBeVisible();
+    await expect(flow.getByTestId("legend-time")).not.toHaveText("09:36");
+    const earlierTime = await flow.getByTestId("legend-time").innerText();
+    expect(earlierTime).toMatch(/^09:[0-2]\d$/);
+
+    await page.mouse.move(pointerBox.x + pointerBox.width - 10, pointerBox.y + pointerBox.height / 2);
+    await expect(flow.locator(".mk-lines-cursor")).toHaveCount(0);
+    await expect(flow.getByTestId("legend-time")).toHaveText("09:36");
+  });
+});
+
 test.describe("장 마감 15:30", () => {
   test.use({ clockStart: "20261109153000", viewport: { width: 1440, height: 900 } });
 

@@ -39,9 +39,9 @@ const COMPARE_LINES = ["--cmp-1", "--cmp-2", "--cmp-3"] as const;
 const LINK_COLORS = [..."abcdefghij"].map((letter) => `--link-${letter}`);
 const INVESTOR_LINES = ["--inv-foreign", "--inv-institution", "--inv-individual", "--inv-program"] as const;
 const INVESTOR_HUES = [
-  ["--inv-foreign", 290],
+  ["--inv-foreign", 22],
   ["--inv-institution", 141],
-  ["--inv-individual", 45],
+  ["--inv-individual", 258],
 ] as const;
 const SERIES_NEIGHBOURS = ["--up", "--down", "--accent"] as const;
 
@@ -169,10 +169,13 @@ for (const theme of THEME_KEYS) {
       }
     });
 
-    it("외국인(보라)·기관(초록)·개인(살구)이 16색 색상표와 목표 색조(±1°) 안에 있다", () => {
-      const palette = new Set(BASE_INDICATORS.map((name) => token(name).toLowerCase()));
+    it("외국인은 상승색 --up과, 개인은 하락색 --down과 ΔE00 14 이상 떨어진다", () => {
+      expect(deltaE2000(color("--inv-foreign"), color("--up")), `${theme} --inv-foreign × --up`).toBeGreaterThanOrEqual(MIN_SEPARATION_DISTANCE);
+      expect(deltaE2000(color("--inv-individual"), color("--down")), `${theme} --inv-individual × --down`).toBeGreaterThanOrEqual(MIN_SEPARATION_DISTANCE);
+    });
+
+    it("외국인(빨강)·기관(초록)·개인(파랑)이 목표 색조(±1°) 안에 있다", () => {
       for (const [name, targetHue] of INVESTOR_HUES) {
-        expect(palette.has(token(name).toLowerCase()), `${theme} ${name}`).toBe(true);
         expect(hueDistance(toOklch(color(name)).h, targetHue), `${theme} ${name}`).toBeLessThanOrEqual(1);
       }
     });

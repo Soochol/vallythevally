@@ -2,7 +2,24 @@ import { describe, expect, it } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
-import { creditChart, dotsPath, intradayChart, lastValue, levelAt, levelsRange, linePath, linesRange, nearestStop, periodChart, presentKeys, valueAt, yFraction } from "./cumulativeLines";
+import {
+  buildPlotXProjection,
+  creditChart,
+  intradayChart,
+  lastValue,
+  levelAt,
+  levelsRange,
+  linesRange,
+  nearestStop,
+  periodChart,
+  presentKeys,
+  projectedDotsPath,
+  projectedLinePath,
+  valueAt,
+  xFraction,
+  yFraction,
+} from "./cumulativeLines";
+import { FOLD_WIDTH, overlapsFoldMark, timeLabelsOverlap } from "../../lib/intradayTimeAxis";
 
 const DAY = "2026-11-09";
 const at = (clock: string, day = DAY) => Date.parse(`${day}T${clock}:00+09:00`) / 1000;
@@ -140,11 +157,12 @@ describe("그리기", () => {
   const chart = intradayChart(DAY, POINTS, [])!;
   const range = { from: at("09:00"), to: at("09:03"), min: -200, max: 300 };
   const frame = { width: 180, height: 100 };
+  const xOf = (timestamp: number) => xFraction(range, timestamp) * frame.width;
 
   it("경로는 틀 안에서 위쪽이 큰 값이고 점 하나짜리 구간도 그린다", () => {
-    expect(linePath(chart.series.individual, range, frame)).toBe("M0.0 60.0 L60.0 52.0 L120.0 40.0 L180.0 0.0");
-    expect(linePath([[{ at: at("09:00"), value: 300 }]], range, frame)).toBe("M0.0 0.0 L0.0 0.0");
-    expect(dotsPath([[{ at: at("09:03"), value: -200 }]], range, frame)).toBe("M180.0 100.0h0");
+    expect(projectedLinePath(chart.series.individual, range, frame.height, xOf)).toBe("M0.0 60.0 L60.0 52.0 L120.0 40.0 L180.0 0.0");
+    expect(projectedLinePath([[{ at: at("09:00"), value: 300 }]], range, frame.height, xOf)).toBe("M0.0 0.0 L0.0 0.0");
+    expect(projectedDotsPath([[{ at: at("09:03"), value: -200 }]], range, frame.height, xOf)).toBe("M180.0 100.0h0");
   });
 
   it("값이 모두 같으면 가운데에 둔다", () => {
@@ -156,5 +174,105 @@ describe("그리기", () => {
     expect(stop.label).toBe("09:02");
     expect(valueAt(chart, "foreign", stop.at)).toBe(-50);
     expect(valueAt(chart, "institution", stop.at)).toBeNull();
+  });
+});
+
+describe("buildPlotXProjection", () => {
+  const intradayAt = (clocks: readonly string[]) =>
+    intradayChart(
+      DAY,
+      clocks.map((clock, index) => point(clock, index * 10, -index * 5, index * 3, null)),
+      [],
+    )!;
+
+  it("09:03 장중 차트는 09:15까지 접어 펼치고 마지막 표본 뒤와 접힌 띠에서 null을 돌려준다", () => {
+    const chart = intradayAt(["09:00", "09:01", "09:02", "09:03"]);
+    const range = linesRange(chart, ["foreign", "institution", "individual"]);
+    const projection = buildPlotXProjection(chart, range, 640);
+
+    expect(projection.kind).toBe("intraday");
+    if (projection.kind !== "intraday") throw new Error("expected intraday projection");
+    expect(projection.fold).not.toBeNull();
+    expect(projection.fold!.width).toBe(FOLD_WIDTH);
+    expect(projection.shownRight).toBe(640 - FOLD_WIDTH);
+    expect(projection.xOf(at("09:00"))).toBe(0);
+    expect(projection.xOf(at("09:03"))).toBeCloseTo((640 - FOLD_WIDTH) * (3 / 15));
+    expect(projection.atOf(projection.xOf(at("09:02")))).toBeCloseTo(at("09:02"));
+    expect(projection.atOf(projection.xOf(at("09:03")) + 60)).toBeNull();
+    expect(projection.atOf(projection.fold!.x + 10)).toBeNull();
+    expect(projection.ticks[0]!.label).toBe("09:00");
+    expect(projection.ticks.at(-1)!.label).toBe("15:30");
+  });
+
+  it("09:36 장중 차트는 마지막 표본이 접힘 경계에 맞고 눈금이 서로·접힘 표시와 겹치지 않는다", () => {
+    const clocks = Array.from({ length: 37 }, (_, minute) => `09:${String(minute).padStart(2, "0")}`);
+    const chart = intradayAt(clocks);
+    const range = linesRange(chart, ["foreign", "institution", "individual"]);
+    const projection = buildPlotXProjection(chart, range, 640);
+
+    if (projection.kind !== "intraday") throw new Error("expected intraday projection");
+    expect(projection.fold).not.toBeNull();
+    expect(projection.xOf(at("09:36"))).toBeCloseTo(projection.fold!.x);
+    expect(projection.atOf(projection.fold!.x)).toBeCloseTo(at("09:36"));
+    expect(projection.atOf(projection.fold!.x + 1)).toBeNull();
+    expect(projection.ticks[0]!.label).toBe("09:00");
+    expect(projection.ticks.at(-1)!.label).toBe("15:30");
+    for (let i = 1; i < projection.ticks.length; i++) {
+      expect(timeLabelsOverlap(projection.ticks[i - 1]!.x, projection.ticks[i]!.x)).toBe(false);
+    }
+    for (const tick of projection.ticks) {
+      expect(overlapsFoldMark(tick.x, projection.fold!.markX)).toBe(false);
+    }
+  });
+
+  it("15:10은 640px에서 접힘을 풀고 1200px에서는 접으며, 15:30은 항상 펼친다", () => {
+    const lateChart = intradayAt(["09:00", "12:00", "15:10"]);
+    const lateRange = linesRange(lateChart, ["foreign"]);
+    expect(buildPlotXProjection(lateChart, lateRange, 640).fold).toBeNull();
+    const wideLate = buildPlotXProjection(lateChart, lateRange, 1200);
+    expect(wideLate.fold).not.toBeNull();
+    expect(wideLate.xOf(at("15:10"))).toBeCloseTo(wideLate.fold!.x);
+
+    const closeChart = intradayAt(["09:00", "12:00", "15:30"]);
+    const closeRange = linesRange(closeChart, ["foreign"]);
+    expect(buildPlotXProjection(closeChart, closeRange, 640).fold).toBeNull();
+    expect(buildPlotXProjection(closeChart, closeRange, 1200).fold).toBeNull();
+  });
+
+  it("장 마감 뒤 선물만 든 표본(15:31~16:10)은 시간축과 범례 시각을 15:30 밖으로 늘리지 않는다", () => {
+    const chart = intradayChart(
+      DAY,
+      [
+        point("09:00", 0, 0, 0, 0),
+        point("15:30", 200, -150, -50, 0),
+        point("15:35", null, null, null, null, { futuresForeignEok: -300, futuresInstitutionEok: 200 }),
+        point("16:10", null, null, null, null, { futuresForeignEok: -350, futuresInstitutionEok: 250 }),
+      ],
+      [bar(at("09:00"), 2_600), bar(at("15:30"), 2_650)],
+    )!;
+    const range = linesRange(chart, ["foreign", "institution", "individual"]);
+    const projection = buildPlotXProjection(chart, range, 640);
+
+    expect(chart.stops.at(-1)?.label).toBe("15:30");
+    expect(projection.fold).toBeNull();
+    if (projection.kind !== "intraday") throw new Error("expected intraday projection");
+    expect(projection.ticks.at(-1)?.label).toBe("15:30");
+    expect(projection.xOf(at("15:30"))).toBeCloseTo(640);
+  });
+
+  it("기간 차트는 선형 축을 유지하며 접히지 않고 눈금 3개를 만든다", () => {
+    const days = ["2026-11-05", "2026-11-06", "2026-11-09", "2026-11-10"];
+    const chart = periodChart(days.map((date) => investor(date, 50)), [], "day")!;
+    const range = linesRange(chart, ["foreign"]);
+    const projection = buildPlotXProjection(chart, range, 640);
+
+    expect(projection.kind).toBe("linear");
+    if (projection.kind !== "linear") throw new Error("expected linear projection");
+    expect(projection.fold).toBeNull();
+    expect(projection.shownRight).toBe(640);
+    expect(projection.labels).toHaveLength(3);
+    expect(projection.xOf(range.from)).toBe(0);
+    expect(projection.xOf(range.to)).toBe(640);
+    expect(projection.atOf(320)).toBeCloseTo(2);
   });
 });

@@ -10,15 +10,13 @@ import {
   computeTimeDomain,
   computeTimeScale,
   computeTimeTicks,
-  computeYDomain,
-  computeYTicks,
-  decimatePoints,
-  formatYTicks,
+  formatMinuteClock,
   overlapsFoldMark,
   TIME_LABEL_WIDTH,
   timeLabelsOverlap,
-} from "./axis";
-import { formatIndexPrice, formatMinuteClock, formatSignedPct, pointAtOrBefore, type SeriesIntradayData } from "./percent";
+} from "../../lib/intradayTimeAxis";
+import { computeYDomain, computeYTicks, decimatePoints, formatYTicks } from "./axis";
+import { formatIndexPrice, formatSignedPct, pointAtOrBefore, type SeriesIntradayData } from "./percent";
 import { INDEX_SERIES_META, type IndexLineWidth, type IndexSeriesColor } from "../../layout/windows/indexSeries";
 
 export interface PlotSeriesEntry {
