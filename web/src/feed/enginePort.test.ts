@@ -199,6 +199,44 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     expect(rig.workerPort.posted.at(-1)).toEqual({ type: "command", id: 4, command: { type: "want_symbols", symbols: ["005930", "000660"], held: ["035420"], windows: 1 } });
   });
 
+  test("setWants와 want_symbols 명령은 venueBooks를 비교·전달하고 비면 생략한다", () => {
+    const rig = new Rig();
+    rig.port.start();
+    rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
+    rig.handOff();
+    rig.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
+
+    rig.port.setWants(["005930"], [], 1, ["005930"], [{ symbol: "005930", venue: "krx" }]);
+    rig.port.setWants(["005930"], [], 1, ["005930"], [{ symbol: "005930", venue: "krx" }]);
+    expect(rig.workerPort.posted).toEqual([
+      {
+        type: "command",
+        id: 2,
+        command: { type: "want_symbols", symbols: ["005930"], bookSymbols: ["005930"], venueBooks: [{ symbol: "005930", venue: "krx" }], windows: 1 },
+      },
+    ]);
+
+    rig.port.command({
+      type: "want_symbols",
+      symbols: ["005930"],
+      windows: 1,
+      bookSymbols: ["005930"],
+      venueBooks: [{ symbol: "005930", venue: "nxt" }],
+    });
+    expect(rig.workerPort.posted.at(-1)).toEqual({
+      type: "command",
+      id: 3,
+      command: { type: "want_symbols", symbols: ["005930"], bookSymbols: ["005930"], venueBooks: [{ symbol: "005930", venue: "nxt" }], windows: 1 },
+    });
+
+    rig.port.setWants(["005930"], [], 1, ["005930"], []);
+    expect(rig.workerPort.posted.at(-1)).toEqual({
+      type: "command",
+      id: 4,
+      command: { type: "want_symbols", symbols: ["005930"], bookSymbols: ["005930"], windows: 1 },
+    });
+  });
+
   test("키 목록·사건·시세를 워커 포트에서 직접 받고, 측정 표시가 있을 때만 t4·t5를 기록한다", () => {
     const plain = new Rig();
     const got: unknown[] = [];

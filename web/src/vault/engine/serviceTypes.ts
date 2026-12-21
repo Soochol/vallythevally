@@ -1,6 +1,6 @@
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { VaultAccountId } from "../config";
-import type { VaultFailure } from "../protocol";
+import type { VaultFailure, VenueBookWant } from "../protocol";
 import type { BatcherDeps, BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
 import type { EngineDisabledKeyStore, EngineKeySource, VaultBroadcastMessage } from "./keys";
@@ -68,6 +68,7 @@ export interface AppPortState {
   wants: readonly string[];
   held: readonly string[];
   bookSymbols: readonly string[];
+  venueBooks: readonly VenueBookWant[];
   wantSet: ReadonlySet<string>;
   tabLock: string | null;
   measure: boolean;

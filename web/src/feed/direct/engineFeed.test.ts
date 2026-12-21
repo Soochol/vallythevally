@@ -78,6 +78,50 @@ describe("엔진 피드", () => {
     ]);
   });
 
+  test("직결 호가의 extractedRange는 EngineFeed와 hubFeedRoute를 거쳐 그대로 전달된다", async () => {
+    const { feed } = rig();
+    const events: FeedEvent[] = [];
+    hubFeedRoute(feed).subscribe({ symbol: "005930", kind: "book", venue: "krx" }, "b1", (event) => events.push(event));
+    feed.setSeats(new Set(["005930"]), true);
+    feed.receiveMarket([
+      {
+        type: "book",
+        symbol: "005930",
+        venue: "krx",
+        state: { ...book(1_000), extractedRange: { maxAsk: 71_000, minBid: 69_000 } },
+      },
+    ]);
+    expect(events).toContainEqual({
+      type: "feed_book",
+      sub: "b1",
+      book: {
+        t: 1,
+        asks: [{ price: 70_100, qty: 5 }],
+        bids: [{ price: 70_000, qty: 4 }],
+        totalAskQty: 5,
+        totalBidQty: 4,
+        expected: null,
+        extractedRange: { maxAsk: 71_000, minBid: 69_000 },
+      },
+    });
+    const late: FeedEvent[] = [];
+    hubFeedRoute(feed).subscribe({ symbol: "005930", kind: "book", venue: "krx" }, "b2", (event) => late.push(event));
+    await flush();
+    expect(late).toContainEqual({
+      type: "feed_book",
+      sub: "b2",
+      book: {
+        t: 1,
+        asks: [{ price: 70_100, qty: 5 }],
+        bids: [{ price: 70_000, qty: 4 }],
+        totalAskQty: 5,
+        totalBidQty: 4,
+        expected: null,
+        extractedRange: { maxAsk: 71_000, minBid: 69_000 },
+      },
+    });
+  });
+
   test("quote 채널은 처음 상태를 snapshot, 이후를 delta로 내고 두 번째 구독자에게 최신 캐시를 보낸다", async () => {
     const { feed } = rig();
     const ref: StreamRef = { channel: "quote", venue: "combined", symbol: "005930" };

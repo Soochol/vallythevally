@@ -2,6 +2,8 @@ import { describe, expect, test } from "vitest";
 import type { FeedFrame } from "../api/generated/contract/FeedFrame";
 import fixture from "./frames.fixture.json";
 import {
+  BOOK_RANGE_FRAME_VERSION,
+  FEED_FRAME_VERSION,
   FEED_HEADER_BYTES,
   FrameDecodeError,
   FrameEncodeError,
@@ -259,5 +261,50 @@ describe("허브 이진 프레임", () => {
     const [row] = body.data.summaries;
     const tiers = Array.from({ length: MAX_WHALE_TIERS + 1 }, () => row!.tiers[0]!);
     expect(() => encodeFeedFrame({ ...c.frame, body: { channel: "whales", data: { ...body.data, summaries: [{ ...row!, tiers }] } } })).toThrow(FrameEncodeError);
+  });
+
+  test("v5 호가 프레임은 extractedRange(양쪽·상한·하한)를 왕복하고 모든 절단·잘못된 플래그·타 채널 사용을 거절한다", () => {
+    const base = byName("book-snapshot-combined").frame;
+    if (base.body.channel !== "book") throw new Error("호가 프레임이 아니다");
+
+    const plainBytes = encodeFeedFrame(base);
+    expect(plainBytes[0]).toBe(FEED_FRAME_VERSION);
+    expect(encodeFeedFrame({ ...base, body: { channel: "book", data: { ...base.body.data, extractedRange: {} } } })).toEqual(plainBytes);
+
+    for (const extractedRange of [{ maxAsk: 72_000, minBid: 70_100 }, { maxAsk: 72_000 }, { minBid: 70_100 }] as const) {
+      const frame: FeedFrame = {
+        ...base,
+        venue: "krx",
+        body: { channel: "book", data: { ...base.body.data, extractedRange } },
+      };
+      const bytes = encodeFeedFrame(frame);
+      expect(bytes[0]).toBe(BOOK_RANGE_FRAME_VERSION);
+      expect(decodeFeedFrame(bytes)).toEqual(frame);
+      for (let cut = 0; cut < bytes.length; cut++) {
+        expect(() => decodeFeedFrame(bytes.subarray(0, cut))).toThrow(FrameDecodeError);
+      }
+      expect(() => decodeFeedFrame(Uint8Array.from([...bytes, 0]))).toThrow(FrameDecodeError);
+    }
+
+    const bothBytes = encodeFeedFrame({
+      ...base,
+      body: { channel: "book", data: { ...base.body.data, extractedRange: { maxAsk: 72_000, minBid: 70_100 } } },
+    });
+    const flagsOffset = bothBytes.length - 9;
+    for (const badFlags of [0x04, 0x08, 0xff]) {
+      const bad = Uint8Array.from(bothBytes);
+      bad[flagsOffset] = badFlags;
+      expect(() => decodeFeedFrame(bad)).toThrow(FrameDecodeError);
+    }
+
+    const zeroFlags = Uint8Array.from([...plainBytes, 0]);
+    zeroFlags[0] = BOOK_RANGE_FRAME_VERSION;
+    expect(decodeFeedFrame(zeroFlags)).toEqual(base);
+
+    for (const name of ["trades-delta-combined", "whales-delta-combined", "quote-snapshot-combined"] as const) {
+      const other = unhex(byName(name).hex);
+      other[0] = BOOK_RANGE_FRAME_VERSION;
+      expect(() => decodeFeedFrame(other)).toThrow(FrameDecodeError);
+    }
   });
 });

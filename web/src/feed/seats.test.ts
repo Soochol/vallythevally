@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import type { VenueBookWant } from "../vault/protocol";
 import { SEATS_PER_KEY } from "../vault-client/directFeedCopy";
 import { MAX_WANTED_SYMBOLS, SeatWants, WANT_DEBOUNCE_MS, WANT_PRIORITY } from "./seats";
 
@@ -7,13 +8,15 @@ function rig() {
   const held: (readonly string[])[] = [];
   const windows: number[] = [];
   const books: (readonly string[])[] = [];
+  const venueBooks: (readonly VenueBookWant[])[] = [];
   const timers: { at: number; run: () => void; live: boolean }[] = [];
   let now = 0;
-  const wants = new SeatWants((symbols, heldSymbols, windowCount, bookSymbols) => {
+  const wants = new SeatWants((symbols, heldSymbols, windowCount, bookSymbols, venueBookWants) => {
     sent.push(symbols);
     held.push(heldSymbols);
     windows.push(windowCount);
     books.push(bookSymbols);
+    venueBooks.push(venueBookWants);
   }, {
     setTimer: (run, ms) => {
       const timer = { at: now + ms, run, live: true };
@@ -29,7 +32,7 @@ function rig() {
       timer.run();
     }
   };
-  return { wants, sent, held, windows, books, advance };
+  return { wants, sent, held, windows, books, venueBooks, advance };
 }
 
 describe("원하는 종목 목록", () => {
@@ -212,5 +215,48 @@ describe("원하는 종목 목록", () => {
     r.advance(WANT_DEBOUNCE_MS);
     expect(r.sent.at(-1)).toEqual(["005930", "000660"]);
     expect(r.books.at(-1)).toEqual([]);
+  });
+
+  test("같은 호가 종목의 거래소를 KRX→NXT→통합으로 바꾸면 symbols가 같아도 venueBooks 변경으로 다시 전송한다", () => {
+    const r = rig();
+    const stopKrx = r.wants.add("005930", WANT_PRIORITY.book, "krx");
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.sent).toEqual([["005930"]]);
+    expect(r.venueBooks).toEqual([[{ symbol: "005930", venue: "krx" }]]);
+
+    stopKrx();
+    const stopNxt = r.wants.add("005930", WANT_PRIORITY.book, "nxt");
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.sent).toHaveLength(2);
+    expect(r.venueBooks.at(-1)).toEqual([{ symbol: "005930", venue: "nxt" }]);
+
+    stopNxt();
+    r.wants.add("005930", WANT_PRIORITY.book);
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.sent).toHaveLength(3);
+    expect(r.venueBooks.at(-1)).toEqual([]);
+  });
+
+  test("같은 종목에 KRX와 NXT 호가를 동시에 열면 둘 다 전달하고 중복은 제거한다", () => {
+    const r = rig();
+    r.wants.add("005930", WANT_PRIORITY.book, "krx");
+    r.wants.add("005930", WANT_PRIORITY.book, "nxt");
+    r.wants.add("005930", WANT_PRIORITY.book, "krx");
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.venueBooks.at(-1)).toEqual([
+      { symbol: "005930", venue: "krx" },
+      { symbol: "005930", venue: "nxt" },
+    ]);
+  });
+
+  test("호가가 아닌 우선순위와 6자리 종목이 아닌 지수는 venueBooks에 넣지 않는다", () => {
+    const r = rig();
+    r.wants.add("005930", WANT_PRIORITY.trades, "krx");
+    r.wants.add("000660", WANT_PRIORITY.bars, "nxt");
+    r.wants.add("035420", WANT_PRIORITY.other, "krx");
+    r.wants.add("051910", WANT_PRIORITY.watch, "nxt");
+    r.wants.add("IDX:001", WANT_PRIORITY.book, "krx");
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.venueBooks.at(-1)).toEqual([]);
   });
 });

@@ -49,6 +49,7 @@ export interface FeedRequest {
   symbol: SymbolCode;
   kind: FeedKind;
   venue?: Venue;
+  readonly nxtEnabled?: boolean;
 }
 
 

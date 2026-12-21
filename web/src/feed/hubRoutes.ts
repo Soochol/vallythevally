@@ -53,7 +53,15 @@ export function legacyTrade(print: TradePrint, venue: StreamRef["venue"]): FeedT
 const levels = (side: BookState["asks"]) => side.map((level) => ({ price: level.price, qty: level.quantity }));
 
 export function legacyBook(book: BookState): FeedBook {
-  return { t: seconds(book.atMs), asks: levels(book.asks), bids: levels(book.bids), totalAskQty: book.totalAskQuantity, totalBidQty: book.totalBidQuantity, expected: book.expected ? { price: book.expected.price, qty: book.expected.quantity } : null };
+  return {
+    t: seconds(book.atMs),
+    asks: levels(book.asks),
+    bids: levels(book.bids),
+    totalAskQty: book.totalAskQuantity,
+    totalBidQty: book.totalBidQuantity,
+    expected: book.expected ? { price: book.expected.price, qty: book.expected.quantity } : null,
+    ...(book.extractedRange !== undefined ? { extractedRange: book.extractedRange } : {}),
+  };
 }
 
 export function legacyProgramRow(row: ProgramRow): FeedProgramRow {

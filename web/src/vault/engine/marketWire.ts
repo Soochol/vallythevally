@@ -1,4 +1,5 @@
 import type { BookLevel } from "../../api/generated/contract/BookLevel";
+import type { BookRange } from "../../api/generated/contract/BookRange";
 import type { BrokerRow } from "../../api/generated/contract/BrokerRow";
 import type { FeedVenue } from "../../api/generated/contract/FeedVenue";
 import type { PrintVenue } from "../../api/generated/contract/PrintVenue";
@@ -7,8 +8,13 @@ import type { TradePrint } from "../../api/generated/contract/TradePrint";
 import type { TradeSide } from "../../api/generated/contract/TradeSide";
 import type { EngineMarketData } from "./types";
 
-export const MARKET_WIRE_VERSION = 2;
-const LEGACY_MARKET_WIRE_VERSION = 1;
+export const MARKET_WIRE_VERSION = 3;
+const LEGACY_V2_MARKET_WIRE_VERSION = 2;
+const LEGACY_V1_MARKET_WIRE_VERSION = 1;
+
+function isSupportedMarketWireVersion(version: number): boolean {
+  return version === MARKET_WIRE_VERSION || version === LEGACY_V2_MARKET_WIRE_VERSION || version === LEGACY_V1_MARKET_WIRE_VERSION;
+}
 
 const TAG_TRADES = 0;
 const TAG_BOOK = 1;
@@ -30,6 +36,10 @@ const TRADE_FLAG_STRENGTH = 1 << 0;
 const TRADE_FLAG_SAME_TIME_RATIO = 1 << 1;
 const TRADE_FLAGS_MASK = 0x03;
 const BOOK_LEVEL_BYTES = 12;
+const BOOK_FLAG_EXPECTED = 1 << 0;
+const BOOK_FLAG_MAX_ASK = 1 << 1;
+const BOOK_FLAG_MIN_BID = 1 << 2;
+const BOOK_FLAGS_MASK = 0x07;
 const PROGRAM_ROW_BYTES = 77;
 const QUOTE_STATE_BYTES = 45;
 const INDEX_STATE_BYTES = 25;
@@ -135,8 +145,8 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
   const r = new WireReader(batch);
   if (!r.has(3)) return null;
   const version = r.u8();
-  if (version !== MARKET_WIRE_VERSION && version !== LEGACY_MARKET_WIRE_VERSION) return null;
-  const printBytes = version === LEGACY_MARKET_WIRE_VERSION ? LEGACY_TRADE_PRINT_BYTES : TRADE_PRINT_BYTES;
+  if (!isSupportedMarketWireVersion(version)) return null;
+  const printBytes = version === LEGACY_V1_MARKET_WIRE_VERSION ? LEGACY_TRADE_PRINT_BYTES : TRADE_PRINT_BYTES;
   const count = r.u16();
   const items: MarketItemRef[] = new Array<MarketItemRef>(count);
   for (let i = 0; i < count; i += 1) {
@@ -162,9 +172,12 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
         r.at += 24;
         const askCount = r.u8();
         const bidCount = r.u8();
-        const hasExpected = r.u8();
-        if (hasExpected > 1) return null;
-        const need = (askCount + bidCount + hasExpected) * BOOK_LEVEL_BYTES;
+        const flags = r.u8();
+        const hasRangeSupport = version >= MARKET_WIRE_VERSION;
+        if (hasRangeSupport ? (flags & ~BOOK_FLAGS_MASK) !== 0 : flags > 1) return null;
+        const hasExpected = (flags & BOOK_FLAG_EXPECTED) !== 0 ? 1 : 0;
+        const rangeBytes = hasRangeSupport ? ((flags & BOOK_FLAG_MAX_ASK) !== 0 ? 4 : 0) + ((flags & BOOK_FLAG_MIN_BID) !== 0 ? 4 : 0) : 0;
+        const need = (askCount + bidCount + hasExpected) * BOOK_LEVEL_BYTES + rangeBytes;
         if (!r.has(need)) return null;
         r.at += need;
         coalesceKey = `book|${symbol}|${venue}`;
@@ -269,8 +282,8 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
   const r = new WireReader(new Uint8Array(buffer));
   if (!r.has(3)) return null;
   const version = r.u8();
-  if (version !== MARKET_WIRE_VERSION && version !== LEGACY_MARKET_WIRE_VERSION) return null;
-  const printBytes = version === LEGACY_MARKET_WIRE_VERSION ? LEGACY_TRADE_PRINT_BYTES : TRADE_PRINT_BYTES;
+  if (!isSupportedMarketWireVersion(version)) return null;
+  const printBytes = version === LEGACY_V1_MARKET_WIRE_VERSION ? LEGACY_TRADE_PRINT_BYTES : TRADE_PRINT_BYTES;
   const count = r.u16();
   const out: EngineMarketData[] = new Array<EngineMarketData>(count);
   for (let i = 0; i < count; i += 1) {
@@ -292,7 +305,7 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
           const side = SIDES[r.u8()];
           const printVenue = PRINT_VENUES[r.u8()];
           if (side === undefined || printVenue === undefined) return null;
-          if (version === LEGACY_MARKET_WIRE_VERSION) {
+          if (version === LEGACY_V1_MARKET_WIRE_VERSION) {
             prints[p] = { atMs, price, quantity, side, venue: printVenue };
             continue;
           }
@@ -322,17 +335,45 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
         const totalBidQuantity = r.f64();
         const askCount = r.u8();
         const bidCount = r.u8();
-        const hasExpected = r.u8();
-        if (hasExpected > 1) return null;
+        const flags = r.u8();
+        const hasRangeSupport = version >= MARKET_WIRE_VERSION;
+        if (hasRangeSupport ? (flags & ~BOOK_FLAGS_MASK) !== 0 : flags > 1) return null;
+        const hasExpected = (flags & BOOK_FLAG_EXPECTED) !== 0;
+        const hasMaxAsk = hasRangeSupport && (flags & BOOK_FLAG_MAX_ASK) !== 0;
+        const hasMinBid = hasRangeSupport && (flags & BOOK_FLAG_MIN_BID) !== 0;
         const asks = readLevels(r, askCount);
         const bids = readLevels(r, bidCount);
         if (asks === null || bids === null) return null;
         let expected: { price: number; quantity: number } | null = null;
-        if (hasExpected === 1) {
+        if (hasExpected) {
           if (!r.has(BOOK_LEVEL_BYTES)) return null;
           expected = { price: r.u32(), quantity: r.f64() };
         }
-        out[i] = { type: "book", symbol, venue, state: { atMs, asks, bids, totalAskQuantity, totalBidQuantity, expected } };
+        let extractedRange: BookRange | undefined;
+        if (hasMaxAsk || hasMinBid) {
+          const rangeBytes = (hasMaxAsk ? 4 : 0) + (hasMinBid ? 4 : 0);
+          if (!r.has(rangeBytes)) return null;
+          const maxAsk = hasMaxAsk ? r.u32() : undefined;
+          const minBid = hasMinBid ? r.u32() : undefined;
+          extractedRange = {
+            ...(maxAsk !== undefined ? { maxAsk } : {}),
+            ...(minBid !== undefined ? { minBid } : {}),
+          };
+        }
+        out[i] = {
+          type: "book",
+          symbol,
+          venue,
+          state: {
+            atMs,
+            asks,
+            bids,
+            totalAskQuantity,
+            totalBidQuantity,
+            expected,
+            ...(extractedRange !== undefined ? { extractedRange } : {}),
+          },
+        };
         break;
       }
       case TAG_PROGRAM: {

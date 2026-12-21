@@ -333,7 +333,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.sendApp(b, { type: "command", command: { type: "want_symbols", symbols: ["000660"] } });
     r.commands.length = 0;
     r.releaseTab("tikk-engine-tab:a");
-    expect(r.commands).toEqual([{ type: "want_symbols", symbols: ["000660"] }]);
+    expect(r.commands).toEqual([{ type: "want_symbols", symbols: ["000660"], windows: 0 }]);
   });
 
   test("보는 종목을 모든 탭에서 먼저 모으고, 놓은 종목과 가린 탭의 종목은 뒷순위로 붙잡아 시세도 계속 보낸다", async () => {
@@ -345,7 +345,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.sendApp(hidden, { type: "command", command: { type: "want_symbols", symbols: ["005930", "000660"], hidden: true } });
     r.commands.length = 0;
     await r.sendApp(shown, { type: "command", command: { type: "want_symbols", symbols: ["000660"], held: ["035420"] } });
-    expect(r.commands).toEqual([{ type: "want_symbols", symbols: ["000660"], held: ["005930", "035420"] }]);
+    expect(r.commands).toEqual([{ type: "want_symbols", symbols: ["000660"], held: ["005930", "035420"], windows: 0 }]);
     r.clock.advance(10);
     r.emitMarket([{ type: "program", symbol: "005930", rows: [] }]);
     expect(hidden.got.filter((message) => message.type === "market_bin")).toHaveLength(1);
@@ -361,7 +361,85 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.sendApp(hidden, { type: "command", command: { type: "want_symbols", symbols: ["000001", "000002"], windows: 1, hidden: true } });
     r.commands.length = 0;
     await r.sendApp(shown, { type: "command", command: { type: "want_symbols", symbols: ["000003", "000004"], windows: 1 } });
-    expect(r.commands).toEqual([{ type: "want_symbols", symbols: ["000003", "000001", "000004"], held: ["000002"] }]);
+    expect(r.commands).toEqual([{ type: "want_symbols", symbols: ["000003", "000001", "000004"], held: ["000002"], windows: 2 }]);
+  });
+
+  test("멀티탭 windows 경계와 venueBooks를 보이는 탭 우선으로 합치고 창 밖 종목은 제외한다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const hidden = new FakeAppPort();
+    const shown = new FakeAppPort();
+    await r.start(hidden);
+    await r.attach(new FakeControl(), shown);
+    await r.sendApp(hidden, {
+      type: "command",
+      command: {
+        type: "want_symbols",
+        symbols: ["000001", "000002"],
+        windows: 1,
+        hidden: true,
+        venueBooks: [
+          { symbol: "000001", venue: "nxt" },
+          { symbol: "000002", venue: "krx" },
+        ],
+      },
+    });
+    r.commands.length = 0;
+    await r.sendApp(shown, {
+      type: "command",
+      command: {
+        type: "want_symbols",
+        symbols: ["000003", "000001", "000004"],
+        windows: 2,
+        venueBooks: [
+          { symbol: "000003", venue: "krx" },
+          { symbol: "000001", venue: "nxt" },
+          { symbol: "000001", venue: "krx" },
+          { symbol: "000004", venue: "nxt" },
+        ],
+      },
+    });
+    expect(r.commands).toEqual([
+      {
+        type: "want_symbols",
+        symbols: ["000003", "000001", "000004"],
+        held: ["000002"],
+        windows: 2,
+        venueBooks: [
+          { symbol: "000003", venue: "krx" },
+          { symbol: "000001", venue: "nxt" },
+          { symbol: "000001", venue: "krx" },
+        ],
+      },
+    ]);
+
+    r.commands.length = 0;
+    await r.sendApp(shown, {
+      type: "command",
+      command: {
+        type: "want_symbols",
+        symbols: ["000003", "000001", "000004"],
+        windows: 3,
+        venueBooks: [
+          { symbol: "000003", venue: "krx" },
+          { symbol: "000001", venue: "nxt" },
+          { symbol: "000001", venue: "krx" },
+          { symbol: "000004", venue: "nxt" },
+        ],
+      },
+    });
+    expect(r.commands).toEqual([
+      {
+        type: "want_symbols",
+        symbols: ["000003", "000001", "000004"],
+        held: ["000002"],
+        venueBooks: [
+          { symbol: "000003", venue: "krx" },
+          { symbol: "000001", venue: "nxt" },
+          { symbol: "000001", venue: "krx" },
+          { symbol: "000004", venue: "nxt" },
+        ],
+      },
+    ]);
   });
 
   test("저장소 키 바뀜 신호가 오면 다시 읽어 모든 포트에 방송하고, 잠금 신호도 반영한다", async () => {

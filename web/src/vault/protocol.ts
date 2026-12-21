@@ -44,13 +44,28 @@ export type DirectVaultCommand =
 
 export type VaultCommand = DirectVaultCommand;
 
-export const ENGINE_VERSION = 5;
+export const ENGINE_VERSION = 6;
 export const ENGINE_MAX_SYMBOLS = 1000;
 const ENGINE_SYMBOL = /^[A-Z0-9:]{1,12}$/;
 export const ENGINE_KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 
+export type BookVenue = "krx" | "nxt";
+
+export interface VenueBookWant {
+  readonly symbol: string;
+  readonly venue: BookVenue;
+}
+
 export type EngineAppCommand =
-  | { readonly type: "want_symbols"; readonly symbols: readonly string[]; readonly held?: readonly string[]; readonly bookSymbols?: readonly string[]; readonly windows?: number; readonly hidden?: boolean }
+  | {
+      readonly type: "want_symbols";
+      readonly symbols: readonly string[];
+      readonly held?: readonly string[];
+      readonly bookSymbols?: readonly string[];
+      readonly windows?: number;
+      readonly hidden?: boolean;
+      readonly venueBooks?: readonly VenueBookWant[];
+    }
   | { readonly type: "set_key_disabled"; readonly id: string; readonly disabled: boolean }
   | { readonly type: "key_in_use_elsewhere"; readonly id: string }
   | { readonly type: "key_owner"; readonly id: string; readonly owned: boolean }
@@ -243,13 +258,39 @@ export function parseSignedResolution(value: unknown): SignedOrderResolution | n
 const isSymbolList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.length <= ENGINE_MAX_SYMBOLS && value.every((symbol) => typeof symbol === "string" && ENGINE_SYMBOL.test(symbol));
 
+function parseVenueBooks(value: unknown): VenueBookWant[] | null {
+  if (!Array.isArray(value) || value.length > ENGINE_MAX_SYMBOLS) return null;
+  const out: VenueBookWant[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) return null;
+    const { symbol, venue } = item;
+    if (typeof symbol !== "string" || !ORDER_SYMBOL.test(symbol)) return null;
+    if (venue !== "krx" && venue !== "nxt") return null;
+    out.push({ symbol, venue });
+  }
+  return out;
+}
+
 export function parseEngineCommand(value: unknown): EngineAppCommand | null {
   if (typeof value !== "object" || value === null) return null;
-  const { type, symbols, held, bookSymbols, windows, hidden, id, disabled, owned } = value as { type?: unknown; symbols?: unknown; held?: unknown; bookSymbols?: unknown; windows?: unknown; hidden?: unknown; id?: unknown; disabled?: unknown; owned?: unknown };
+  const { type, symbols, held, bookSymbols, windows, hidden, venueBooks, id, disabled, owned } = value as {
+    type?: unknown;
+    symbols?: unknown;
+    held?: unknown;
+    bookSymbols?: unknown;
+    windows?: unknown;
+    hidden?: unknown;
+    venueBooks?: unknown;
+    id?: unknown;
+    disabled?: unknown;
+    owned?: unknown;
+  };
   if (type === "reconnect") return { type };
   if (type === "want_symbols") {
     if (!isSymbolList(symbols) || (held !== undefined && !isSymbolList(held)) || (bookSymbols !== undefined && !isSymbolList(bookSymbols)) || (hidden !== undefined && typeof hidden !== "boolean")) return null;
     if (windows !== undefined && !(Number.isInteger(windows) && (windows as number) >= 0 && (windows as number) <= symbols.length)) return null;
+    const parsedVenueBooks = venueBooks === undefined ? undefined : parseVenueBooks(venueBooks);
+    if (parsedVenueBooks === null) return null;
     return {
       type,
       symbols,
@@ -257,6 +298,7 @@ export function parseEngineCommand(value: unknown): EngineAppCommand | null {
       ...(bookSymbols === undefined ? {} : { bookSymbols }),
       ...(windows === undefined ? {} : { windows: windows as number }),
       ...(hidden === undefined ? {} : { hidden }),
+      ...(parsedVenueBooks === undefined ? {} : { venueBooks: parsedVenueBooks }),
     };
   }
   if (typeof id !== "string" || !ENGINE_KEY_ID.test(id)) return null;

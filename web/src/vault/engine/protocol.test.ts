@@ -20,8 +20,37 @@ describe("금고 인사 명령과 워커 입구 검증", () => {
 
   test("워커 앱 포트 입구는 허용된 엔진 명령만 통과시킨다", () => {
     expect(parseAppPortMessage({ type: "command", id: 2, command: { type: "want_symbols", symbols: ["005930"] } })).toEqual({ type: "command", id: 2, command: { type: "want_symbols", symbols: ["005930"] } });
-    const held = { type: "want_symbols", symbols: ["005930"], held: ["000660"], windows: 1, hidden: true };
-    expect(parseAppPortMessage({ type: "command", id: 2, command: held })).toEqual({ type: "command", id: 2, command: held });
+    const held = {
+      type: "want_symbols",
+      symbols: ["005930"],
+      held: ["000660"],
+      windows: 1,
+      hidden: true,
+      venueBooks: [
+        { symbol: "005930", venue: "krx", extra: "drop" },
+        { symbol: "005930", venue: "nxt" },
+      ],
+    };
+    expect(parseAppPortMessage({ type: "command", id: 2, command: held })).toEqual({
+      type: "command",
+      id: 2,
+      command: {
+        type: "want_symbols",
+        symbols: ["005930"],
+        held: ["000660"],
+        windows: 1,
+        hidden: true,
+        venueBooks: [
+          { symbol: "005930", venue: "krx" },
+          { symbol: "005930", venue: "nxt" },
+        ],
+      },
+    });
+    expect(parseAppPortMessage({ type: "command", id: 2, command: { type: "want_symbols", symbols: [], venueBooks: [] } })).toEqual({
+      type: "command",
+      id: 2,
+      command: { type: "want_symbols", symbols: [], venueBooks: [] },
+    });
     expect(parseAppPortMessage({ type: "command", id: 3, command: { type: "set_key_disabled", id: ID, disabled: true } })).toEqual({ type: "command", id: 3, command: { type: "set_key_disabled", id: ID, disabled: true } });
     expect(parseAppPortMessage({ type: "command", id: 4, command: { type: "key_in_use_elsewhere", id: ID } })?.type).toBe("command");
     expect(parseAppPortMessage({ type: "command", id: 5, command: { type: "retry_key", id: ID } })?.type).toBe("command");
@@ -46,6 +75,17 @@ describe("금고 인사 명령과 워커 입구 검증", () => {
       { type: "want_symbols", symbols: [], hidden: "yes" },
       { type: "want_symbols", symbols: ["005930"], windows: 2 },
       { type: "want_symbols", symbols: ["005930"], windows: 0.5 },
+      { type: "want_symbols", symbols: ["005930"], venueBooks: "krx" },
+      { type: "want_symbols", symbols: ["005930"], venueBooks: [null] },
+      { type: "want_symbols", symbols: ["005930"], venueBooks: [["005930", "krx"]] },
+      { type: "want_symbols", symbols: ["005930"], venueBooks: [{ symbol: "005930", venue: "combined" }] },
+      { type: "want_symbols", symbols: ["005930"], venueBooks: [{ symbol: "IDX:001", venue: "krx" }] },
+      { type: "want_symbols", symbols: ["005930"], venueBooks: [{ symbol: "abcdef", venue: "nxt" }] },
+      {
+        type: "want_symbols",
+        symbols: ["005930"],
+        venueBooks: Array.from({ length: ENGINE_MAX_SYMBOLS + 1 }, () => ({ symbol: "005930", venue: "krx" })),
+      },
       { type: "want_symbols", symbols: Array.from({ length: ENGINE_MAX_SYMBOLS + 1 }, () => "005930") },
       null,
       "text",

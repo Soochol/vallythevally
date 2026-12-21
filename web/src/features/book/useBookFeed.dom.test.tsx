@@ -7,7 +7,7 @@ import type { FeedBook } from "../../api/generated/FeedBook";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
-import type { FeedEvent } from "../../feed/marketSocket";
+import type { FeedEvent, FeedRequest } from "../../feed/marketSocket";
 import { marketSocket } from "../../stores/realtime";
 import { createTestQueryClient, errorResponse, installMockWebSocket, jsonResponse, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -590,4 +590,56 @@ test("고가를 넘는 체결이 오면 하루 요약을 다시 받기 전에도
   rerender(<Probe trade={{ price: 70_500, t: dayAt + 3 }} />);
   expect(latest.dayPrices).toEqual({ open: 69_900, high: 70_500, low: 69_400 });
   unmount();
+});
+
+test("useBookFeed는 NXT 가능 종목이면 subscribeFeed 요청에 nxtEnabled: true를 싣고 비NXT 종목이면 생략하며 로컬 WS에는 싣지 않는다", async () => {
+  const seenRequests: FeedRequest[] = [];
+  marketSocket.routeFeeds({
+    handles: (request) => request.kind === "book",
+    subscribe: (request) => {
+      seenRequests.push(request);
+      return () => {};
+    },
+  });
+  marketSocket.serveWithoutSocket(1);
+
+  let nxtEnabled = true;
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}`) {
+      return jsonResponse({ code: CODE, name: "삼성전자", kind: "stock", market: "kospi", nxtEnabled });
+    }
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) return jsonResponse(makeSnapshot(70_000, 0, 0, true));
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: 1 });
+    return undefined;
+  });
+
+  function Probe({ code, venue, optionNxt }: { code: SymbolCode; venue: Venue; optionNxt?: boolean }) {
+    useBookFeed(code, venue, null, true, optionNxt === undefined ? { summary: false } : { summary: false, nxtEnabled: optionNxt });
+    return null;
+  }
+
+  const first = mountWithQuery(<Probe code={CODE} venue="nxt" />);
+  await waitFor(() => expect(seenRequests.at(-1)).toEqual({ symbol: CODE, kind: "book", venue: "nxt", nxtEnabled: true }));
+  first.unmount();
+  first.client.clear();
+
+  seenRequests.length = 0;
+  nxtEnabled = false;
+  const second = mountWithQuery(<Probe code={CODE} venue="krx" />);
+  await waitFor(() => expect(seenRequests).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(seenRequests).toEqual([{ symbol: CODE, kind: "book", venue: "krx" }]);
+  expect("nxtEnabled" in seenRequests[0]!).toBe(false);
+  second.unmount();
+  second.client.clear();
+
+  marketSocket.routeFeeds(null);
+  const socket = installMockWebSocket(marketSocket);
+  const third = mountWithQuery(<Probe code={CODE} venue="nxt" optionNxt />);
+  await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+  const subMsg = socket.sent.find((message) => message.type === "subscribe_feed" && message.kind === "book");
+  expect(subMsg).toEqual({ type: "subscribe_feed", sub: expect.any(String), symbol: CODE, kind: "book", venue: "nxt" });
+  expect(Object.prototype.hasOwnProperty.call(subMsg, "nxtEnabled")).toBe(false);
+  third.unmount();
+  third.client.clear();
 });

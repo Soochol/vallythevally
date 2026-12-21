@@ -79,7 +79,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   const onVisible = () => {
     if (document.visibilityState === "visible") void ledger?.refresh();
   };
-  const wants = new SeatWants((symbols, held, windows, books) => port.setWants(symbols, held, windows, books), browserSeatWantsDeps);
+  const wants = new SeatWants((symbols, held, windows, books, venueBooks) => port.setWants(symbols, held, windows, books, venueBooks), browserSeatWantsDeps);
   const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger?.versionHeard(version), () => void ledger?.refresh());
   const controls = createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
   let marketClient: DirectMarketClient | null = null;

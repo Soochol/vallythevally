@@ -19,6 +19,9 @@ const TRADE_PRINT_BYTES = 27;
 const TRADE_FLAG_STRENGTH = 1 << 0;
 const TRADE_FLAG_SAME_TIME_RATIO = 1 << 1;
 const BOOK_LEVEL_BYTES = 12;
+const BOOK_FLAG_EXPECTED = 1 << 0;
+const BOOK_FLAG_MAX_ASK = 1 << 1;
+const BOOK_FLAG_MIN_BID = 1 << 2;
 const PROGRAM_ROW_BYTES = 77;
 const QUOTE_STATE_BYTES = 45;
 const INDEX_STATE_BYTES = 25;
@@ -92,7 +95,12 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
       case "book":
         assertRange(item.state.asks.length, MAX_U8, "매도호가");
         assertRange(item.state.bids.length, MAX_U8, "매수호가");
-        size += 28 + (item.state.asks.length + item.state.bids.length) * BOOK_LEVEL_BYTES + (item.state.expected ? BOOK_LEVEL_BYTES : 0);
+        size +=
+          28 +
+          (item.state.asks.length + item.state.bids.length) * BOOK_LEVEL_BYTES +
+          (item.state.expected ? BOOK_LEVEL_BYTES : 0) +
+          (item.state.extractedRange?.maxAsk !== undefined ? 4 : 0) +
+          (item.state.extractedRange?.minBid !== undefined ? 4 : 0);
         break;
       case "quote":
         size += QUOTE_STATE_BYTES;
@@ -155,6 +163,12 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
       }
       case "book": {
         const book = item.state;
+        const maxAsk = book.extractedRange?.maxAsk;
+        const minBid = book.extractedRange?.minBid;
+        const flags =
+          (book.expected ? BOOK_FLAG_EXPECTED : 0) |
+          (maxAsk !== undefined ? BOOK_FLAG_MAX_ASK : 0) |
+          (minBid !== undefined ? BOOK_FLAG_MIN_BID : 0);
         view.setUint8(at, TAG_BOOK);
         at = writeString(out, at + 1, item.symbol, utf8Cache);
         view.setUint8(at, venueCode(item.venue));
@@ -163,7 +177,7 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
         view.setFloat64(at + 17, book.totalBidQuantity, true);
         view.setUint8(at + 25, book.asks.length);
         view.setUint8(at + 26, book.bids.length);
-        view.setUint8(at + 27, book.expected ? 1 : 0);
+        view.setUint8(at + 27, flags);
         at += 28;
         for (let l = 0; l < book.asks.length; l += 1) {
           const level = book.asks[l]!;
@@ -181,6 +195,14 @@ export function encodeMarketBatch(data: readonly EngineMarketData[]): ArrayBuffe
           view.setUint32(at, book.expected.price, true);
           view.setFloat64(at + 4, book.expected.quantity, true);
           at += BOOK_LEVEL_BYTES;
+        }
+        if (maxAsk !== undefined) {
+          view.setUint32(at, maxAsk, true);
+          at += 4;
+        }
+        if (minBid !== undefined) {
+          view.setUint32(at, minBid, true);
+          at += 4;
         }
         break;
       }

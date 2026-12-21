@@ -62,22 +62,27 @@ describe("실제 WASM 교차·SeatWants 정합 (3-W4b)", () => {
     for (const handle of handles.splice(0)) handle.free();
   });
 
-  test("저장된 v2 골든 파일(JSON·BIN)이 decodeMarketBatch와 encodeMarketBatch에 맞고 v1 구형도 읽는다", () => {
-    const v2Json = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v2.json", import.meta.url);
-    const v2Bin = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v2.bin", import.meta.url);
-    const items = JSON.parse(readFileSync(v2Json, "utf8")) as EngineMarketData[];
-    const expected = new Uint8Array(readFileSync(v2Bin));
+  test("저장된 v3 골든 파일(JSON·BIN)이 decodeMarketBatch와 encodeMarketBatch에 맞고 v1·v2 구형도 읽는다", () => {
+    const v3Json = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v3.json", import.meta.url);
+    const v3Bin = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v3.bin", import.meta.url);
+    const items = JSON.parse(readFileSync(v3Json, "utf8")) as EngineMarketData[];
+    const expected = new Uint8Array(readFileSync(v3Bin));
     expect(decodeMarketBatch(expected.buffer.slice(expected.byteOffset, expected.byteOffset + expected.byteLength))).toEqual(items);
     expect(new Uint8Array(encodeMarketBatch(items))).toEqual(expected);
+    const v3Refs = skimMarketBatch(expected);
+    expect(v3Refs).not.toBeNull();
+    expect(decodeMarketBatch(joinMarketItems(v3Refs!))).toEqual(items);
 
-    const v1Json = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v1.json", import.meta.url);
-    const v1Bin = new URL("../../../../crates/engine-wasm/tests/fixtures/market_wire_v1.bin", import.meta.url);
-    const v1Items = JSON.parse(readFileSync(v1Json, "utf8")) as EngineMarketData[];
-    const v1Bytes = new Uint8Array(readFileSync(v1Bin));
-    expect(decodeMarketBatch(v1Bytes.buffer.slice(v1Bytes.byteOffset, v1Bytes.byteOffset + v1Bytes.byteLength))).toEqual(v1Items);
-    const v1Refs = skimMarketBatch(v1Bytes);
-    expect(v1Refs).not.toBeNull();
-    expect(decodeMarketBatch(joinMarketItems(v1Refs!))).toEqual(v1Items);
+    for (const ver of ["v2", "v1"] as const) {
+      const legacyJson = new URL(`../../../../crates/engine-wasm/tests/fixtures/market_wire_${ver}.json`, import.meta.url);
+      const legacyBin = new URL(`../../../../crates/engine-wasm/tests/fixtures/market_wire_${ver}.bin`, import.meta.url);
+      const legacyItems = JSON.parse(readFileSync(legacyJson, "utf8")) as EngineMarketData[];
+      const legacyBytes = new Uint8Array(readFileSync(legacyBin));
+      expect(decodeMarketBatch(legacyBytes.buffer.slice(legacyBytes.byteOffset, legacyBytes.byteOffset + legacyBytes.byteLength))).toEqual(legacyItems);
+      const legacyRefs = skimMarketBatch(legacyBytes);
+      expect(legacyRefs).not.toBeNull();
+      expect(decodeMarketBatch(joinMarketItems(legacyRefs!))).toEqual(legacyItems);
+    }
   });
 
   test("EngineHost+EngineHandle에 키움 체결·호가·프로그램·거래원 프레임을 넣으면 step JSON 경로와 같은 MarketData가 디코드된다", async () => {

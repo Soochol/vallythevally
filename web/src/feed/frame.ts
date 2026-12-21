@@ -1,4 +1,6 @@
 import type { BookLevel } from "../api/generated/contract/BookLevel";
+import type { BookRange } from "../api/generated/contract/BookRange";
+import type { BookState } from "../api/generated/contract/BookState";
 import type { BrokerRow } from "../api/generated/contract/BrokerRow";
 import type { FeedBody } from "../api/generated/contract/FeedBody";
 import type { FeedChannel } from "../api/generated/contract/FeedChannel";
@@ -20,6 +22,7 @@ import type { WhaleTierRow } from "../api/generated/contract/WhaleTierRow";
 export const FEED_FRAME_VERSION = 3;
 const LEGACY_FEED_FRAME_VERSION = 2;
 export const WHALE_FRAME_VERSION = 4;
+export const BOOK_RANGE_FRAME_VERSION = 5;
 export const FEED_HEADER_BYTES = 16;
 export const MAX_BOOK_LEVELS = 10;
 export const MAX_TRADES_PER_FRAME = 4096;
@@ -62,6 +65,16 @@ const VI_FLAG_BASE = 1 << 1;
 const VI_FLAG_TRIGGERED_AT_MS = 1 << 2;
 const VI_FLAG_RELEASED_AT_MS = 1 << 3;
 const VI_FLAGS_MASK = 0x0f;
+
+const BOOK_RANGE_FLAG_MAX_ASK = 1 << 0;
+const BOOK_RANGE_FLAG_MIN_BID = 1 << 1;
+const BOOK_RANGE_FLAGS_MASK = 0x03;
+
+function bookRangeFlags(book: BookState): number {
+  const range = book.extractedRange;
+  if (range === undefined) return 0;
+  return (range.maxAsk !== undefined ? BOOK_RANGE_FLAG_MAX_ASK : 0) | (range.minBid !== undefined ? BOOK_RANGE_FLAG_MIN_BID : 0);
+}
 
 const KINDS: readonly FrameKind[] = ["snapshot", "delta"];
 const CHANNELS: readonly FeedChannel[] = ["trades", "book", "quote", "bars", "index", "program", "brokers", "after_hours", "vi", "whales"];
@@ -243,7 +256,31 @@ function readBody(r: Reader, channel: FeedChannel, version: number): FeedBody {
       const bids = readLevels(r, bidCount);
       const hasExpected = r.bool("expected");
       const expected = { price: r.u32(), quantity: r.u64() };
-      return { channel, data: { atMs, asks, bids, totalAskQuantity, totalBidQuantity, expected: hasExpected ? expected : null } };
+      let extractedRange: BookRange | undefined;
+      if (version === BOOK_RANGE_FRAME_VERSION) {
+        const flags = r.u8();
+        if ((flags & ~BOOK_RANGE_FLAGS_MASK) !== 0) throw new FrameDecodeError(`bookRangeFlags 값 ${flags}을 모른다`);
+        const maxAsk = (flags & BOOK_RANGE_FLAG_MAX_ASK) !== 0 ? r.u32() : undefined;
+        const minBid = (flags & BOOK_RANGE_FLAG_MIN_BID) !== 0 ? r.u32() : undefined;
+        if (flags !== 0) {
+          extractedRange = {
+            ...(maxAsk !== undefined ? { maxAsk } : {}),
+            ...(minBid !== undefined ? { minBid } : {}),
+          };
+        }
+      }
+      return {
+        channel,
+        data: {
+          atMs,
+          asks,
+          bids,
+          totalAskQuantity,
+          totalBidQuantity,
+          expected: hasExpected ? expected : null,
+          ...(extractedRange !== undefined ? { extractedRange } : {}),
+        },
+      };
     }
     case "bars": {
       const coveredFromMs = r.i64();
@@ -390,10 +427,11 @@ export function decodeFeedFrame(bytes: ArrayBuffer | ArrayBufferView): FeedFrame
   const view = bytes instanceof ArrayBuffer ? new DataView(bytes) : new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const r = new Reader(view);
   const version = r.u8();
-  if (version !== FEED_FRAME_VERSION && version !== LEGACY_FEED_FRAME_VERSION && version !== WHALE_FRAME_VERSION) throw new FrameDecodeError(`프레임 형식 ${version}을 모른다`);
+  if (version !== FEED_FRAME_VERSION && version !== LEGACY_FEED_FRAME_VERSION && version !== WHALE_FRAME_VERSION && version !== BOOK_RANGE_FRAME_VERSION) throw new FrameDecodeError(`프레임 형식 ${version}을 모른다`);
   const kind = tag(KINDS, r.u8(), 1, "kind");
   const channel = tag(CHANNELS, r.u8(), 1, "channel");
   if (version === WHALE_FRAME_VERSION && channel !== "whales") throw new FrameDecodeError(`${channel} 채널은 프레임 형식 ${version}을 쓰지 않는다`);
+  if (version === BOOK_RANGE_FRAME_VERSION && channel !== "book") throw new FrameDecodeError(`${channel} 채널은 프레임 형식 ${version}을 쓰지 않는다`);
   const venue = tag(VENUES, r.u8(), 0, "venue");
   const symbol = r.u32();
   const sequence = r.u64();
@@ -532,8 +570,13 @@ function prepareBody(body: FeedBody): { readonly size: number; readonly write: (
     case "book": {
       const book = body.data;
       if (book.asks.length > MAX_BOOK_LEVELS || book.bids.length > MAX_BOOK_LEVELS) throw new FrameEncodeError(`호가 단 수가 상한 ${MAX_BOOK_LEVELS}개를 넘는다`);
+      const rangeFlags = bookRangeFlags(book);
+      const rangeBytes =
+        rangeFlags === 0
+          ? 0
+          : 1 + ((rangeFlags & BOOK_RANGE_FLAG_MAX_ASK) !== 0 ? 4 : 0) + ((rangeFlags & BOOK_RANGE_FLAG_MIN_BID) !== 0 ? 4 : 0);
       return {
-        size: 26 + (book.asks.length + book.bids.length) * BOOK_LEVEL_BYTES + EXPECTED_FILL_BYTES,
+        size: 26 + (book.asks.length + book.bids.length) * BOOK_LEVEL_BYTES + EXPECTED_FILL_BYTES + rangeBytes,
         write: (w) => {
           w.i64(book.atMs);
           w.u64(book.totalAskQuantity);
@@ -547,6 +590,12 @@ function prepareBody(body: FeedBody): { readonly size: number; readonly write: (
           w.u8(book.expected ? 1 : 0);
           w.u32(book.expected?.price ?? 0);
           w.u64(book.expected?.quantity ?? 0);
+          const range = book.extractedRange;
+          if (rangeFlags !== 0 && range !== undefined) {
+            w.u8(rangeFlags);
+            if (range.maxAsk !== undefined) w.u32(range.maxAsk);
+            if (range.minBid !== undefined) w.u32(range.minBid);
+          }
         },
       };
     }
@@ -739,7 +788,13 @@ export function encodeFeedFrame(frame: FeedFrame): Uint8Array {
   const prepared = prepareBody(frame.body);
   const out = new Uint8Array(FEED_HEADER_BYTES + prepared.size);
   const w = new Writer(out);
-  w.u8(frame.body.channel === "whales" ? WHALE_FRAME_VERSION : FEED_FRAME_VERSION);
+  const version =
+    frame.body.channel === "whales"
+      ? WHALE_FRAME_VERSION
+      : frame.body.channel === "book" && bookRangeFlags(frame.body.data) !== 0
+        ? BOOK_RANGE_FRAME_VERSION
+        : FEED_FRAME_VERSION;
+  w.u8(version);
   w.u8(tagIndex(KINDS, frame.kind, 1, "kind"));
   w.u8(tagIndex(CHANNELS, frame.body.channel, 1, "channel"));
   w.u8(tagIndex(VENUES, frame.venue, 0, "venue"));
