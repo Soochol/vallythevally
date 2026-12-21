@@ -1,21 +1,31 @@
 import { create } from "zustand";
 import type { BroadcastItem } from "../api/community";
-import {
-  DEFAULT_SHEET_WIDTHS,
-  isSheetWidthPreset,
-  type SheetWidthPreset,
-  type SideSheetTab,
-} from "../features/community/sheetLayout";
 
 export const COMM_PANEL_STORAGE_KEY = "vally.commPanel";
 export const COMM_PANEL_MIN_WIDTH = 280;
 export const COMM_PANEL_MAX_WIDTH = 480;
 export const COMM_PANEL_DEFAULT_WIDTH = 320;
 
+export type SideSheetTab = "symbol" | "news" | "board";
+export type SheetWidthPreset = "narrow" | "half" | "wide";
 export type CommPanelTab = SideSheetTab | "chat";
 
 export type SheetWidthsMap = Readonly<Record<SideSheetTab, SheetWidthPreset>>;
 export type UnreadByTabMap = Readonly<Record<CommPanelTab, number>>;
+
+export const DEFAULT_SHEET_WIDTHS: SheetWidthsMap = {
+  symbol: "half",
+  news: "narrow",
+  board: "half",
+};
+
+export function isSideSheetTab(value: unknown): value is SideSheetTab {
+  return value === "symbol" || value === "news" || value === "board";
+}
+
+export function isSheetWidthPreset(value: unknown): value is SheetWidthPreset {
+  return value === "narrow" || value === "half" || value === "wide";
+}
 
 interface PersistedCommPanel {
   readonly open: boolean;

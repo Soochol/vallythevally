@@ -10,6 +10,7 @@ import {
   fetchPostDetail,
   fetchPosts,
   formatCommunityTime,
+  formatFullDateTime,
   type ImageItem,
   type PostItem,
   reportContent,
@@ -173,9 +174,20 @@ interface NoteCardProps {
   readonly currentAccountId: string | null;
   readonly onRequireNickname: (action: () => void) => void;
   readonly onRefresh: () => void;
+  readonly selected?: boolean;
+  readonly onSelect?: (post: PostItem) => void;
+  readonly inlineReplies?: boolean;
 }
 
-function NoteCard({ post, currentAccountId, onRequireNickname, onRefresh }: NoteCardProps) {
+function NoteCard({
+  post,
+  currentAccountId,
+  onRequireNickname,
+  onRefresh,
+  selected = false,
+  onSelect,
+  inlineReplies = true,
+}: NoteCardProps) {
   const showToast = useSelectionStore((s) => s.showToast);
   const [repliesOpen, setRepliesOpen] = useState(false);
   const [voted, setVoted] = useState(post.voted);
@@ -225,7 +237,19 @@ function NoteCard({ post, currentAccountId, onRequireNickname, onRefresh }: Note
   };
 
   return (
-    <article className="comm-note-card">
+    <article
+      className={onSelect ? "comm-note-card comm-note-card-selectable" : "comm-note-card"}
+      data-post-id={post.id}
+      data-selected={selected ? "true" : undefined}
+      onClick={
+        onSelect
+          ? (event) => {
+              if (event.target instanceof Element && event.target.closest("button, a, input, textarea")) return;
+              onSelect(post);
+            }
+          : undefined
+      }
+    >
       <div className="comm-item-meta">
         <span className="comm-author">{post.authorName}</span>
         {post.authorIsOperator && <span className="comm-op-badge">운영</span>}
@@ -266,8 +290,15 @@ function NoteCard({ post, currentAccountId, onRequireNickname, onRefresh }: Note
         <button
           type="button"
           className="comm-action-btn"
-          aria-expanded={repliesOpen}
-          onClick={() => setRepliesOpen((prev) => !prev)}
+          aria-expanded={inlineReplies ? repliesOpen : undefined}
+          aria-pressed={!inlineReplies ? selected : undefined}
+          onClick={() => {
+            if (inlineReplies) {
+              setRepliesOpen((prev) => !prev);
+            } else {
+              onSelect?.(post);
+            }
+          }}
         >
           답글 <span className="num">{post.commentCount}</span>
         </button>
@@ -288,7 +319,7 @@ function NoteCard({ post, currentAccountId, onRequireNickname, onRefresh }: Note
           </button>
         )}
       </div>
-      {repliesOpen && (
+      {inlineReplies && repliesOpen && (
         <NoteReplies
           postId={post.id}
           currentAccountId={currentAccountId}
@@ -300,13 +331,186 @@ function NoteCard({ post, currentAccountId, onRequireNickname, onRefresh }: Note
   );
 }
 
+export interface SymbolNoteDetailPaneProps {
+  readonly post: PostItem | null;
+  readonly symbol: string;
+  readonly onDeleted?: () => void;
+}
+
+export function SymbolNoteDetailPane({ post, symbol, onDeleted }: SymbolNoteDetailPaneProps) {
+  const queryClient = useQueryClient();
+  const account = useAccountStore((s) => s.status);
+  const signedIn = account?.state === "signed_in";
+  const currentAccountId = account?.state === "signed_in" ? account.accountId : null;
+  const nickname = useResolvedNickname();
+  const showToast = useSelectionStore((s) => s.showToast);
+
+  const [voted, setVoted] = useState(post?.voted ?? false);
+  const [voteCount, setVoteCount] = useState(post?.voteCount ?? 0);
+  const [voting, setVoting] = useState(false);
+  const [nickDialogOpen, setNickDialogOpen] = useState(false);
+  const pendingAction = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    setVoted(post?.voted ?? false);
+    setVoteCount(post?.voteCount ?? 0);
+  }, [post?.id, post?.voted, post?.voteCount]);
+
+  if (post === null) {
+    return <EmptyState title="종목 글을 선택하면 본문과 답글이 표시됩니다" />;
+  }
+
+  const isOwn = post.isMine || (currentAccountId !== null && post.authorAccount === currentAccountId);
+
+  const refreshNotes = () => {
+    void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes", symbol] });
+  };
+
+  const requireNickname = (action: () => void) => {
+    if (!signedIn) {
+      showToast("로그인이 필요합니다", { tone: "error" });
+      return;
+    }
+    if (nickname === null) {
+      pendingAction.current = action;
+      setNickDialogOpen(true);
+      return;
+    }
+    action();
+  };
+
+  const handleVote = async () => {
+    if (voting) return;
+    setVoting(true);
+    try {
+      const res = await togglePostVote(post.id);
+      setVoted(res.voted);
+      setVoteCount(res.voteCount);
+      refreshNotes();
+    } catch (err) {
+      showToast(err instanceof ApiRequestError ? err.message : "추천을 처리하지 못했습니다", { tone: "error" });
+    } finally {
+      setVoting(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    try {
+      await deletePost(post.id);
+      showToast("글을 삭제했습니다", { tone: "info" });
+      refreshNotes();
+      onDeleted?.();
+    } catch (err) {
+      showToast(err instanceof ApiRequestError ? err.message : "글을 삭제하지 못했습니다", { tone: "error" });
+    }
+  };
+
+  const handleReport = async () => {
+    try {
+      const res = await reportContent({ targetKind: "post", targetId: post.id, reason: "부적절한 내용" });
+      showToast(res.folded ? "신고가 접수되어 글이 임시 접혔습니다" : "신고가 접수되었습니다", { tone: "info" });
+      refreshNotes();
+    } catch (err) {
+      showToast(err instanceof ApiRequestError ? err.message : "신고를 접수하지 못했습니다", { tone: "error" });
+    }
+  };
+
+  return (
+    <div className="comm-note-detail" data-note-detail-id={post.id}>
+      <article className="comm-note-detail-card">
+        <div className="comm-item-meta">
+          <span className="comm-author">{post.authorName}</span>
+          {post.authorIsOperator && <span className="comm-op-badge">운영</span>}
+          <time className="comm-time num">{formatFullDateTime(post.createdAtMs)}</time>
+        </div>
+        {post.folded ? (
+          <p className="comm-folded-notice">신고 접수로 임시 접힌 글입니다</p>
+        ) : (
+          <>
+            <p className="comm-note-body">
+              <RichSymbolText text={post.body} />
+            </p>
+            {post.images.length > 0 && (
+              <div className="comm-note-images">
+                {post.images.map((img) => (
+                  <img key={img.id} src={img.url} alt="첨부 이미지" className="comm-note-image" />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        <div className="comm-note-actions">
+          <button
+            type="button"
+            className="comm-action-btn"
+            aria-pressed={voted}
+            disabled={voting}
+            onClick={() => void handleVote()}
+          >
+            추천 <span className="num">{voteCount}</span>
+          </button>
+          <div className="comm-meta-spacer" />
+          {isOwn ? (
+            <button
+              type="button"
+              className="comm-inline-action"
+              aria-label="글 삭제"
+              onClick={() => void handleDelete()}
+            >
+              <TrashIcon size={12} />
+              <span>삭제</span>
+            </button>
+          ) : (
+            <button type="button" className="comm-inline-action" onClick={() => void handleReport()}>
+              신고
+            </button>
+          )}
+        </div>
+        <NoteReplies
+          key={post.id}
+          postId={post.id}
+          currentAccountId={currentAccountId}
+          onRequireNickname={requireNickname}
+          onCommentCreated={refreshNotes}
+        />
+      </article>
+
+      <NicknameDialog
+        open={nickDialogOpen}
+        onClose={() => {
+          pendingAction.current = null;
+          setNickDialogOpen(false);
+        }}
+        onSaved={() => {
+          setNickDialogOpen(false);
+          const next = pendingAction.current;
+          pendingAction.current = null;
+          next?.();
+        }}
+      />
+    </div>
+  );
+}
+
 export interface SymbolNotesSectionProps {
   readonly symbol: string;
   readonly showSort?: boolean;
   readonly className?: string;
+  readonly selectedPostId?: string | null;
+  readonly onSelectPost?: (post: PostItem) => void;
+  readonly inlineReplies?: boolean;
+  readonly onPostsLoaded?: (posts: readonly PostItem[]) => void;
 }
 
-export function SymbolNotesSection({ symbol, showSort = true, className = "" }: SymbolNotesSectionProps) {
+export function SymbolNotesSection({
+  symbol,
+  showSort = true,
+  className = "",
+  selectedPostId = null,
+  onSelectPost,
+  inlineReplies = true,
+  onPostsLoaded,
+}: SymbolNotesSectionProps) {
   const queryClient = useQueryClient();
   const account = useAccountStore((s) => s.status);
   const signedIn = account?.state === "signed_in";
@@ -340,6 +544,12 @@ export function SymbolNotesSection({ symbol, showSort = true, className = "" }: 
     enabled: symbol !== "",
     staleTime: SYMBOL_NOTES_STALE_MS,
   });
+
+  useEffect(() => {
+    if (notesQuery.data) {
+      onPostsLoaded?.(notesQuery.data.posts);
+    }
+  }, [notesQuery.data, onPostsLoaded]);
 
   const requireNickname = (action: () => void) => {
     if (!signedIn) {
@@ -376,7 +586,7 @@ export function SymbolNotesSection({ symbol, showSort = true, className = "" }: 
     setSubmitting(true);
     setError(null);
     try {
-      await createPost({
+      const created = await createPost({
         kind: "symbol_note",
         body: trimmed,
         symbols: [symbol],
@@ -385,6 +595,7 @@ export function SymbolNotesSection({ symbol, showSort = true, className = "" }: 
       setBody("");
       setImage(null);
       void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes", symbol] });
+      onSelectPost?.(created.post);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "종목 글을 등록하지 못했습니다");
     } finally {
@@ -492,6 +703,9 @@ export function SymbolNotesSection({ symbol, showSort = true, className = "" }: 
               currentAccountId={currentAccountId}
               onRequireNickname={requireNickname}
               onRefresh={refreshNotes}
+              selected={selectedPostId === post.id}
+              onSelect={onSelectPost}
+              inlineReplies={inlineReplies}
             />
           ))
         )}

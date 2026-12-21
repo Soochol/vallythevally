@@ -17,7 +17,7 @@ import {
 } from "../../ui/icons";
 import { VenuePicker } from "../venue/VenuePicker";
 import { formatBadgeCount } from "../community/badgeCount";
-import { pathOfPage, type PageId } from "./pages";
+import { type PageId } from "./pages";
 import {
   railNavPagesFor,
   railPagePanelsFor,
@@ -46,13 +46,13 @@ export function PageRail({ page }: { page: PageId }) {
   const pagePanels = railPagePanelsFor(page);
   const commOpen = useCommPanelStore((s) => s.open);
   const commTab = useCommPanelStore((s) => s.tab);
-  const unreadChat = useCommPanelStore((s) => s.unreadChat);
-  const unreadNews = useCommPanelStore((s) => s.unreadNews);
+  const unreadByTab = useCommPanelStore((s) => s.unreadByTab);
   const chatBadgeMuted = useCommPanelStore((s) => s.chatBadgeMuted);
   const toggleTab = useCommPanelStore((s) => s.toggleTab);
 
-  const showChatBadge = !chatBadgeMuted && unreadChat > 0;
-  const showNewsBadge = unreadNews > 0;
+  const showChatBadge = !chatBadgeMuted && unreadByTab.chat > 0;
+  const showNewsBadge = unreadByTab.news > 0;
+  const showBoardBadge = unreadByTab.board > 0;
 
   return (
     <nav aria-label="옆 막대" className="page-rail ui-island phone:hidden">
@@ -74,6 +74,7 @@ export function PageRail({ page }: { page: PageId }) {
           <div className="page-rail-group" data-group="page-panel">
             {pagePanels.map((item) => {
               const Glyph = PANEL_ICONS[item.id];
+              const count = unreadByTab[item.commTab];
               return (
                 <button
                   key={item.id}
@@ -84,6 +85,7 @@ export function PageRail({ page }: { page: PageId }) {
                 >
                   <Glyph size={19} />
                   <span>{item.label}</span>
+                  {count > 0 && <span className="page-rail-badge num">{formatBadgeCount(count)}</span>}
                 </button>
               );
             })}
@@ -100,7 +102,7 @@ export function PageRail({ page }: { page: PageId }) {
         >
           <ChatIcon size={19} />
           <span>채팅</span>
-          {showChatBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadChat)}</span>}
+          {showChatBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadByTab.chat)}</span>}
         </button>
         <button
           type="button"
@@ -110,12 +112,18 @@ export function PageRail({ page }: { page: PageId }) {
         >
           <BellIcon size={19} />
           <span>소식</span>
-          {showNewsBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadNews)}</span>}
+          {showNewsBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadByTab.news)}</span>}
         </button>
-        <Link to={pathOfPage("board")} className="page-rail-item" aria-current={page === "board" ? "page" : undefined}>
+        <button
+          type="button"
+          className="page-rail-item"
+          aria-pressed={commOpen && commTab === "board"}
+          onClick={() => toggleTab("board")}
+        >
           <DocumentIcon size={19} />
           <span>게시판</span>
-        </Link>
+          {showBoardBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadByTab.board)}</span>}
+        </button>
       </div>
 
       <div className="page-rail-sep" role="separator" />

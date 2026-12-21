@@ -1,144 +1,475 @@
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { useNavigate } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
+import { markInboxRead } from "../../api/community";
+import { useSymbolInfo } from "../../api/queries";
+import { useMediaQuery } from "../../lib/media";
+import { useAccountStore } from "../../stores/account";
 import {
   COMM_PANEL_MAX_WIDTH,
   COMM_PANEL_MIN_WIDTH,
-  type CommPanelTab,
   useCommPanelStore,
 } from "../../stores/commPanel";
-import { CloseIcon } from "../../ui/icons";
-import { formatBadgeCount } from "./badgeCount";
+import { useCell } from "../../stores/layout";
+import { useSelectionStore } from "../../stores/selection";
+import { CloseIcon, ExternalLinkIcon, PenIcon, PinIcon } from "../../ui/icons";
+import { ownsChartKeyboard } from "../../ui/topLayer";
+import { BoardSheetTab } from "../board/BoardSheetTab";
+import { Segmented } from "../ui/Segmented";
 import { ChatTab } from "./ChatTab";
 import { NewsTab } from "./NewsTab";
+import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
+import {
+  clampSheetDragWidth,
+  isSideSheetTab,
+  nearestSheetPreset,
+  RAIL_RESERVE_PX,
+  resolveSheetWidthPx,
+  SHEET_MIN_DRAG_WIDTH,
+  SHEET_PUSH_QUERY,
+  type SheetDisplayMode,
+  sheetPaneLayoutFor,
+  type SheetWidthPreset,
+  type SideSheetTab,
+  stepSheetPreset,
+} from "./sheetLayout";
 import { SymbolNotesTab } from "./SymbolNotesTab";
 import "./community.css";
 
+const SHEET_TITLES: Readonly<Record<SideSheetTab, string>> = {
+  symbol: "이 종목",
+  news: "소식",
+  board: "게시판",
+};
+
+const WIDTH_PRESET_OPTIONS = [
+  { value: "narrow", label: "좁게" },
+  { value: "half", label: "절반" },
+  { value: "wide", label: "넓게" },
+] as const satisfies readonly { readonly value: SheetWidthPreset; readonly label: string }[];
+
 export interface CommPanelProps {
   readonly layer: "workspace" | "page";
+  readonly containerRef?: RefObject<HTMLElement | null>;
 }
 
-export function CommPanel({ layer }: CommPanelProps) {
+function useAvailableSheetWidth(containerRef?: RefObject<HTMLElement | null>): number {
+  const [containerWidth, setContainerWidth] = useState<number>(() => {
+    const measured = containerRef?.current?.clientWidth;
+    if (measured && measured > 0) return measured;
+    return typeof window === "undefined" ? 1440 : window.innerWidth;
+  });
+
+  useEffect(() => {
+    const target = containerRef?.current ?? null;
+    if (target !== null) {
+      const update = () => {
+        const w = target.clientWidth;
+        if (w > 0) setContainerWidth(w);
+      };
+      update();
+      if (typeof ResizeObserver !== "undefined") {
+        const observer = new ResizeObserver(update);
+        observer.observe(target);
+        return () => observer.disconnect();
+      }
+    }
+    const onResize = () => setContainerWidth(window.innerWidth);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [containerRef]);
+
+  return Math.max(320, containerWidth - RAIL_RESERVE_PX);
+}
+
+export function CommPanel({ layer, containerRef }: CommPanelProps) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
+  const nickname = useResolvedNickname();
+
   const open = useCommPanelStore((s) => s.open);
   const tab = useCommPanelStore((s) => s.tab);
   const width = useCommPanelStore((s) => s.width);
-  const unreadChat = useCommPanelStore((s) => s.unreadChat);
-  const unreadNews = useCommPanelStore((s) => s.unreadNews);
-  const chatBadgeMuted = useCommPanelStore((s) => s.chatBadgeMuted);
+  const sheetWidths = useCommPanelStore((s) => s.sheetWidths);
+  const selectedNewsId = useCommPanelStore((s) => s.selectedNewsId);
+  const selectedBoardPostId = useCommPanelStore((s) => s.selectedBoardPostId);
+  const pinnedSymbol = useCommPanelStore((s) => s.pinnedSymbol);
   const openTab = useCommPanelStore((s) => s.openTab);
   const close = useCommPanelStore((s) => s.close);
   const setWidth = useCommPanelStore((s) => s.setWidth);
+  const setSheetWidth = useCommPanelStore((s) => s.setSheetWidth);
+  const setSelectedNewsId = useCommPanelStore((s) => s.setSelectedNewsId);
+  const setSelectedBoardPostId = useCommPanelStore((s) => s.setSelectedBoardPostId);
+  const setPinnedSymbol = useCommPanelStore((s) => s.setPinnedSymbol);
+  const setUnreadNews = useCommPanelStore((s) => s.setUnreadNews);
 
-  const dragging = useRef<{ startX: number; startWidth: number } | null>(null);
+  const activeCell = useSelectionStore((s) => s.activeCell);
+  const activeSymbol = useCell(activeCell)?.symbol ?? null;
+  const effectiveSymbol = pinnedSymbol ?? activeSymbol;
+  const symbolInfo = useSymbolInfo(tab === "symbol" ? effectiveSymbol : null).data;
+
+  const isPush = useMediaQuery(SHEET_PUSH_QUERY);
+  const availableWidth = useAvailableSheetWidth(containerRef);
+
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const [newsHasUnread, setNewsHasUnread] = useState(false);
+  const [markingAllRead, setMarkingAllRead] = useState(false);
+  const [boardEditorOpen, setBoardEditorOpen] = useState(false);
+  const [nickDialogOpen, setNickDialogOpen] = useState(false);
+
+  const chatDragging = useRef<{ startX: number; startWidth: number } | null>(null);
+  const sheetDragging = useRef<{ startX: number; startWidth: number } | null>(null);
+  const dragWidthRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (open && layer === "page" && tab === "symbol") {
-      openTab("chat");
-    }
-  }, [layer, open, openTab, tab]);
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (ownsChartKeyboard(event)) return;
+      if (useSelectionStore.getState().dialog !== null) return;
+      if (event.target instanceof Element && event.target.closest("[role='dialog'], [role='alertdialog'], [popover]") !== null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [close, open]);
+
+  useEffect(() => {
+    setDragWidth(null);
+    dragWidthRef.current = null;
+    sheetDragging.current = null;
+  }, [tab, open]);
 
   if (!open) return null;
+  if (layer === "page" && tab === "symbol") return null;
 
-  const activeTab: CommPanelTab = layer === "page" && tab === "symbol" ? "chat" : tab;
+  if (!isSideSheetTab(tab)) {
+    const onChatResizeDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      chatDragging.current = { startX: event.clientX, startWidth: width };
+    };
 
-  const tabs: readonly { readonly id: CommPanelTab; readonly label: string; readonly count?: number }[] =
-    layer === "workspace"
-      ? [
-          { id: "symbol", label: "이 종목" },
-          { id: "chat", label: "채팅", count: !chatBadgeMuted && unreadChat > 0 ? unreadChat : undefined },
-          { id: "news", label: "소식", count: unreadNews > 0 ? unreadNews : undefined },
-        ]
-      : [
-          { id: "chat", label: "채팅", count: !chatBadgeMuted && unreadChat > 0 ? unreadChat : undefined },
-          { id: "news", label: "소식", count: unreadNews > 0 ? unreadNews : undefined },
-        ];
+    const onChatResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (chatDragging.current === null) return;
+      const delta = chatDragging.current.startX - event.clientX;
+      setWidth(chatDragging.current.startWidth + delta);
+    };
 
-  const onResizePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    const onChatResizeUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (chatDragging.current === null) return;
+      chatDragging.current = null;
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+        event.currentTarget.releasePointerCapture(event.pointerId);
+      }
+    };
+
+    const onChatResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        setWidth(width + 20);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        setWidth(width - 20);
+      }
+    };
+
+    return (
+      <aside
+        className="comm-panel phone:hidden"
+        style={{ width }}
+        aria-label="채팅 판"
+        data-testid="comm-panel"
+        data-panel-kind="chat"
+      >
+        <div
+          className="comm-panel-resize"
+          data-testid="comm-panel-resize"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="채팅 판 폭 조절"
+          aria-valuenow={width}
+          aria-valuemin={COMM_PANEL_MIN_WIDTH}
+          aria-valuemax={COMM_PANEL_MAX_WIDTH}
+          tabIndex={0}
+          onPointerDown={onChatResizeDown}
+          onPointerMove={onChatResizeMove}
+          onPointerUp={onChatResizeUp}
+          onPointerCancel={onChatResizeUp}
+          onKeyDown={onChatResizeKeyDown}
+        />
+        <div className="comm-panel-inner">
+          <header className="comm-sheet-header">
+            <div className="comm-sheet-title-group">
+              <h3 className="comm-sheet-title">채팅</h3>
+            </div>
+            <div className="comm-sheet-actions">
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="판 닫기"
+                title="닫기 (Esc)"
+                onClick={close}
+              >
+                <CloseIcon size={14} />
+              </button>
+            </div>
+          </header>
+          <div className="comm-panel-content">
+            <ChatTab />
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  const preset = sheetWidths[tab];
+  const resolvedWidth = resolveSheetWidthPx(preset, availableWidth);
+  const displayedWidth = dragWidth ?? resolvedWidth;
+  const layout = sheetPaneLayoutFor(preset);
+  const mode: SheetDisplayMode = isPush ? "push" : "overlay";
+  const maxWidth = resolveSheetWidthPx("wide", availableWidth);
+
+  const onSheetResizeDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    dragging.current = { startX: event.clientX, startWidth: width };
+    sheetDragging.current = { startX: event.clientX, startWidth: resolvedWidth };
+    dragWidthRef.current = resolvedWidth;
+    setDragWidth(resolvedWidth);
   };
 
-  const onResizePointerMove = (event: PointerEvent<HTMLDivElement>) => {
-    if (dragging.current === null) return;
-    const delta = dragging.current.startX - event.clientX;
-    setWidth(dragging.current.startWidth + delta);
+  const onSheetResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (sheetDragging.current === null) return;
+    const delta = sheetDragging.current.startX - event.clientX;
+    const next = clampSheetDragWidth(sheetDragging.current.startWidth + delta, availableWidth);
+    dragWidthRef.current = next;
+    setDragWidth(next);
   };
 
-  const onResizePointerUp = (event: PointerEvent<HTMLDivElement>) => {
-    if (dragging.current === null) return;
-    dragging.current = null;
+  const onSheetResizeUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (sheetDragging.current === null) return;
+    const finalWidth = dragWidthRef.current ?? resolvedWidth;
+    sheetDragging.current = null;
+    dragWidthRef.current = null;
+    setDragWidth(null);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
+    const snapped = nearestSheetPreset(finalWidth, availableWidth);
+    setSheetWidth(tab, snapped);
   };
 
-  const onResizeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const onSheetResizeDoubleClick = () => {
+    setSheetWidth(tab, preset === "narrow" ? "half" : "narrow");
+  };
+
+  const onSheetResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key === "ArrowLeft") {
       event.preventDefault();
-      setWidth(width + 20);
+      setSheetWidth(tab, stepSheetPreset(preset, "wider"));
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
-      setWidth(width - 20);
+      setSheetWidth(tab, stepSheetPreset(preset, "narrower"));
     }
   };
 
+  const handleMarkAllNewsRead = async () => {
+    if (!signedIn || !newsHasUnread || markingAllRead) return;
+    setMarkingAllRead(true);
+    try {
+      await markInboxRead({ all: true });
+      setUnreadNews(0);
+      setNewsHasUnread(false);
+      void queryClient.invalidateQueries({ queryKey: ["community", "inbox"] });
+    } catch {
+      return;
+    } finally {
+      setMarkingAllRead(false);
+    }
+  };
+
+  const handleOpenBoardEditor = () => {
+    if (!signedIn) return;
+    if (nickname === null) {
+      setNickDialogOpen(true);
+      return;
+    }
+    setBoardEditorOpen(true);
+  };
+
+  const isPinned = pinnedSymbol !== null;
+
   return (
     <aside
-      className="comm-panel"
-      style={{ width }}
-      aria-label="소통 판"
+      className="comm-sheet phone:hidden"
+      style={{ width: displayedWidth }}
+      aria-label={`${SHEET_TITLES[tab]} 판`}
       data-testid="comm-panel"
+      data-panel-kind={tab}
+      data-sheet-preset={preset}
+      data-sheet-layout={layout}
+      data-sheet-mode={mode}
     >
       <div
         className="comm-panel-resize"
         data-testid="comm-panel-resize"
         role="separator"
         aria-orientation="vertical"
-        aria-label="소통 판 폭 조절"
-        aria-valuenow={width}
-        aria-valuemin={COMM_PANEL_MIN_WIDTH}
-        aria-valuemax={COMM_PANEL_MAX_WIDTH}
+        aria-label="판 폭 조절"
+        aria-valuenow={displayedWidth}
+        aria-valuemin={SHEET_MIN_DRAG_WIDTH}
+        aria-valuemax={maxWidth}
         tabIndex={0}
-        onPointerDown={onResizePointerDown}
-        onPointerMove={onResizePointerMove}
-        onPointerUp={onResizePointerUp}
-        onPointerCancel={onResizePointerUp}
-        onKeyDown={onResizeKeyDown}
+        onPointerDown={onSheetResizeDown}
+        onPointerMove={onSheetResizeMove}
+        onPointerUp={onSheetResizeUp}
+        onPointerCancel={onSheetResizeUp}
+        onDoubleClick={onSheetResizeDoubleClick}
+        onKeyDown={onSheetResizeKeyDown}
       />
+
       <div className="comm-panel-inner">
-        <header className="comm-panel-bar">
-          <div className="comm-panel-tabs" role="tablist" aria-label="소통 판 탭">
-            {tabs.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === item.id}
-                className="comm-panel-tab"
-                onClick={() => openTab(item.id)}
-              >
-                <span>{item.label}</span>
-                {item.count !== undefined && (
-                  <span className="comm-panel-badge num">{formatBadgeCount(item.count)}</span>
-                )}
-              </button>
-            ))}
+        <header className="comm-sheet-header">
+          <div className="comm-sheet-title-group">
+            <h3 className="comm-sheet-title">{SHEET_TITLES[tab]}</h3>
+            {tab === "symbol" && effectiveSymbol && (
+              <div className="comm-symbol-identity">
+                <strong className="comm-symbol-name">{symbolInfo?.name ?? effectiveSymbol}</strong>
+                <span className="comm-symbol-code num">{effectiveSymbol}</span>
+              </div>
+            )}
           </div>
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="소통 판 닫기"
-            onClick={close}
-          >
-            <CloseIcon size={14} />
-          </button>
+
+          <div className="comm-sheet-actions">
+            {tab === "symbol" && effectiveSymbol && (
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                aria-pressed={isPinned}
+                onClick={() => setPinnedSymbol(isPinned ? null : effectiveSymbol)}
+              >
+                <PinIcon size={13} filled={isPinned} />
+                <span>{isPinned ? "고정 해제" : "종목 고정"}</span>
+              </button>
+            )}
+
+            {tab === "news" && (
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                disabled={!signedIn || !newsHasUnread || markingAllRead}
+                onClick={() => void handleMarkAllNewsRead()}
+              >
+                모두 읽음
+              </button>
+            )}
+
+            {tab === "board" && (
+              <>
+                <button
+                  type="button"
+                  className="btn-primary btn-sm"
+                  disabled={!signedIn}
+                  onClick={handleOpenBoardEditor}
+                >
+                  <PenIcon size={13} />
+                  <span>글쓰기</span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label="게시판 페이지로"
+                  title="게시판 페이지로"
+                  onClick={() => {
+                    close();
+                    navigate("/board");
+                  }}
+                >
+                  <ExternalLinkIcon size={14} />
+                </button>
+              </>
+            )}
+
+            <Segmented
+              label="판 폭"
+              variant="plain"
+              size="xs"
+              options={WIDTH_PRESET_OPTIONS}
+              value={preset}
+              onChange={(next) => setSheetWidth(tab, next)}
+            />
+
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="판 닫기"
+              title="닫기 (Esc)"
+              onClick={close}
+            >
+              <CloseIcon size={14} />
+            </button>
+          </div>
         </header>
 
-        <div className="comm-panel-content" role="tabpanel">
-          {activeTab === "symbol" && <SymbolNotesTab />}
-          {activeTab === "chat" && <ChatTab />}
-          {activeTab === "news" && <NewsTab />}
+        <div className="comm-sheet-body">
+          {tab === "symbol" && <SymbolNotesTab layout={layout} hideHeader />}
+          {tab === "news" && (
+            <NewsTab
+              layout={layout}
+              selectedId={selectedNewsId}
+              onSelectId={(id) => setSelectedNewsId(id)}
+              onExpandToSplit={() => {
+                if (sheetWidths.news === "narrow") {
+                  setSheetWidth("news", "half");
+                }
+              }}
+              onOpenBoardPost={(postId) => {
+                setSelectedBoardPostId(postId);
+                openTab("board");
+                if (useCommPanelStore.getState().sheetWidths.board === "narrow") {
+                  setSheetWidth("board", "half");
+                }
+              }}
+              onUnreadChange={setNewsHasUnread}
+              hideSubbar
+            />
+          )}
+          {tab === "board" && (
+            <BoardSheetTab
+              layout={layout}
+              selectedPostId={selectedBoardPostId}
+              onSelectPost={(postId) => {
+                setSelectedBoardPostId(postId);
+                if (postId !== null && sheetWidths.board === "narrow") {
+                  setSheetWidth("board", "half");
+                }
+              }}
+              editorOpen={boardEditorOpen}
+              onCloseEditor={() => setBoardEditorOpen(false)}
+              onOpenEditor={handleOpenBoardEditor}
+            />
+          )}
         </div>
       </div>
+
+      <NicknameDialog
+        open={nickDialogOpen}
+        onClose={() => setNickDialogOpen(false)}
+        onSaved={() => {
+          setNickDialogOpen(false);
+          setBoardEditorOpen(true);
+        }}
+      />
     </aside>
   );
 }

@@ -12,7 +12,7 @@ export function ImportantNoticeBanner() {
   const publicMode = usePublicMode();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const banner = useCommPanelStore((s) => s.importantBanner);
-  const openTab = useCommPanelStore((s) => s.openTab);
+  const openNewsItem = useCommPanelStore((s) => s.openNewsItem);
   const setImportantBanner = useCommPanelStore((s) => s.setImportantBanner);
   const setUnreadNews = useCommPanelStore((s) => s.setUnreadNews);
   const queryClient = useQueryClient();
@@ -28,7 +28,10 @@ export function ImportantNoticeBanner() {
   useEffect(() => {
     const data = inboxQuery.data;
     if (!data) return;
-    setUnreadNews(data.unreadCount);
+    const store = useCommPanelStore.getState();
+    if (!(store.open && store.tab === "news")) {
+      setUnreadNews(data.unreadCount);
+    }
     setImportantBanner(
       data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
     );
@@ -58,7 +61,7 @@ export function ImportantNoticeBanner() {
         {banner.body && <span className="comm-notice-banner-body">{banner.body}</span>}
       </div>
       <div className="comm-notice-banner-actions">
-        <button type="button" className="btn-ghost btn-sm" onClick={() => openTab("news")}>
+        <button type="button" className="btn-ghost btn-sm" onClick={() => openNewsItem(banner.id)}>
           소식에서 보기
         </button>
         <button
