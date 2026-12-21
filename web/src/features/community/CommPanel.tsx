@@ -18,7 +18,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { CloseIcon, ExternalLinkIcon, PenIcon, PinIcon } from "../../ui/icons";
 import { BoardSheetTab } from "../board/BoardSheetTab";
 import { Segmented } from "../ui/Segmented";
-import { shouldHandleCommunityEscape } from "./communityEscape";
+import { shouldHandleCommunityEscape, usePageLayerEscape } from "./communityEscape";
 import { NewsTab } from "./NewsTab";
 import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
 import {
@@ -56,40 +56,18 @@ export interface CommPanelProps {
 
 function usePanelEscape(open: boolean, layer: "workspace" | "page", close: () => void): void {
   useEffect(() => {
-    if (!open) return;
-    if (layer === "workspace") {
-      const onKeyDown = (event: KeyboardEvent) => {
-        if (!shouldHandleCommunityEscape(event)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-      };
-      window.addEventListener("keydown", onKeyDown);
-      return () => window.removeEventListener("keydown", onKeyDown);
-    }
-
-    const root = document.getElementById("root");
-    const shell = document.querySelector<HTMLElement>(".app-shell");
-    const onInsideShell = (event: KeyboardEvent) => {
+    if (!open || layer !== "workspace") return;
+    const onKeyDown = (event: KeyboardEvent) => {
       if (!shouldHandleCommunityEscape(event)) return;
       event.preventDefault();
       event.stopPropagation();
       close();
     };
-    const onOutsideRoot = (event: KeyboardEvent) => {
-      if (root !== null && event.target instanceof Node && root.contains(event.target)) return;
-      if (!shouldHandleCommunityEscape(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      close();
-    };
-    shell?.addEventListener("keydown", onInsideShell);
-    window.addEventListener("keydown", onOutsideRoot, true);
-    return () => {
-      shell?.removeEventListener("keydown", onInsideShell);
-      window.removeEventListener("keydown", onOutsideRoot, true);
-    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [close, layer, open]);
+
+  usePageLayerEscape(open && layer === "page", close);
 }
 
 interface RailSideSheetProps {

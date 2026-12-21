@@ -109,7 +109,7 @@ test("데스크톱 공통 옆 막대 4묶음·페이지 위 막대, 운영자/�
       await saveEvidence(page, "desktop-page-home.png");
     }
     if (routePath === "/board") {
-      await expect(page.getByRole("link", { name: "삼성전자 실적과 수급 점검", exact: true })).toBeVisible();
+      await expect(page.locator('.bl-row[data-post-id="p-1"]')).toContainText("삼성전자 실적과 수급 점검");
       await saveEvidence(page, "desktop-page-board.png");
     }
   }
@@ -141,8 +141,15 @@ test("데스크톱 공통 옆 막대 4묶음·페이지 위 막대, 운영자/�
   }
 });
 
-test("/board 피드·분류·종목 필터 URL 반영, 고정 공지 최대 3건, 글 상세 면책 문구", async ({ page, scenario }) => {
+test("/board 한 줄 목록 요소·고정 공지 최대 3건·구 URL 폴백·공지/종목/검색 필터", async ({ page, scenario }) => {
   const base = Date.parse("2026-11-09T09:00:00+09:00");
+  const sampleImage = {
+    id: "img-1",
+    mime: "image/png",
+    width: 800,
+    height: 600,
+    url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8b0AAAAASUVORK5CYII=",
+  };
   new CommunityFixture(scenario, {
     posts: [
       makeSamplePost({ id: "n-1", kind: "notice", category: "notice", pinnedNotice: true, title: "고정 공지 1", createdAtMs: base + 40_000 }),
@@ -152,19 +159,25 @@ test("/board 피드·분류·종목 필터 URL 반영, 고정 공지 최대 3건
       makeSamplePost({
         id: "post-popular",
         title: "인기 분석 글 삼성전자",
+        body: "첫째 줄 수급 정리\n둘째 줄 거래대금 변화",
         category: "analysis",
-        symbols: ["005930"],
+        symbols: ["005930", "000660"],
+        images: [sampleImage],
+        authorName: "차트보는곰",
         voteCount: 40,
-        editorPick: false,
+        commentCount: 6,
+        editorPick: true,
         createdAtMs: base + 1000,
       }),
       makeSamplePost({
-        id: "post-pick",
-        title: "운영 추천 전략 글",
+        id: "post-strategy",
+        title: "전략 글 세 종목 비교",
         category: "strategy",
-        symbols: ["005930"],
+        symbols: ["005930", "000660", "035420"],
+        authorName: "별빛트레이더",
         voteCount: 12,
-        editorPick: true,
+        commentCount: 3,
+        editorPick: false,
         createdAtMs: base + 2000,
       }),
       makeSamplePost({
@@ -172,7 +185,9 @@ test("/board 피드·분류·종목 필터 URL 반영, 고정 공지 최대 3건
         title: "최신 질문 글 하이닉스",
         category: "question",
         symbols: ["000660"],
+        authorName: "수급연구소",
         voteCount: 1,
+        commentCount: 2,
         editorPick: false,
         createdAtMs: base + 5000,
       }),
@@ -180,36 +195,268 @@ test("/board 피드·분류·종목 필터 URL 반영, 고정 공지 최대 3건
   });
 
   await page.goto("/board");
-  const pinnedSection = page.getByTestId("board-pinned-notices");
-  await expect(pinnedSection).toBeVisible();
-  await expect(pinnedSection.locator(".board-notice-row")).toHaveCount(3);
-  await expect(pinnedSection).toContainText("고정 공지 1");
-  await expect(pinnedSection).not.toContainText("고정 공지 4");
+  const list = page.getByTestId("board-list");
+  await expect(list).toBeVisible();
+  await expect(page.getByRole("group", { name: "분류 필터" })).toHaveCount(0);
 
   const feedGroup = page.getByRole("radiogroup", { name: "게시판 정렬" });
-  await feedGroup.getByRole("radio", { name: "운영 추천", exact: true }).click();
-  await expect(page).toHaveURL(/\/board\?feed=picks$/);
-  await expect(page.getByRole("link", { name: "운영 추천 전략 글", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "최신 질문 글 하이닉스", exact: true })).toHaveCount(0);
+  await expect(feedGroup.getByRole("radio")).toHaveText(["인기", "최신"]);
+
+  const noticeRows = list.locator('.bl-row[data-notice="true"]');
+  await expect(noticeRows).toHaveCount(3);
+  await expect(noticeRows.nth(0)).toContainText("고정 공지 1");
+  await expect(list).not.toContainText("고정 공지 4");
+
+  const popularRow = list.locator('.bl-row[data-post-id="post-popular"]');
+  await expect(popularRow).toContainText("분석");
+  await expect(popularRow).toContainText("인기 분석 글 삼성전자");
+  await expect(popularRow).toContainText("운영 추천");
+  await expect(popularRow.getByRole("img", { name: "그림 있음" })).toBeVisible();
+  await expect(popularRow).toContainText("첫째 줄 수급 정리 둘째 줄 거래대금 변화");
+  await expect(popularRow.locator(".bl-symbols")).toHaveText("삼성전자, SK하이닉스");
+  await expect(popularRow.locator(".bl-author")).toHaveText("차트보는곰");
+  await expect(popularRow.locator(".bl-stats")).toContainText("추천 40");
+  await expect(popularRow.locator(".bl-stats")).toContainText("댓글 6");
+
+  const strategyRow = list.locator('.bl-row[data-post-id="post-strategy"]');
+  await expect(strategyRow.locator(".bl-symbols")).toHaveText("삼성전자, SK하이닉스 외 1");
 
   await feedGroup.getByRole("radio", { name: "최신", exact: true }).click();
   await expect(page).toHaveURL(/\/board\?feed=latest$/);
-  await expect(page.getByRole("link", { name: "최신 질문 글 하이닉스", exact: true })).toBeVisible();
+  await expect(list.locator('.bl-row:not([data-notice="true"])').first()).toHaveAttribute("data-post-id", "post-latest");
 
-  const categoryGroup = page.getByRole("group", { name: "분류 필터" });
-  await categoryGroup.getByRole("button", { name: "전략", exact: true }).click();
-  await expect(page).toHaveURL(/\/board\?feed=latest&cat=strategy$/);
-  await expect(page.getByRole("link", { name: "운영 추천 전략 글", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "인기 분석 글 삼성전자", exact: true })).toHaveCount(0);
+  for (const legacyUrl of ["/board?feed=picks", "/board?cat=analysis", "/board?cat=strategy", "/board?cat=question", "/board?cat=free"]) {
+    await page.goto(legacyUrl);
+    await expect(feedGroup.getByRole("radio", { name: "인기", exact: true })).toHaveAttribute("aria-checked", "true");
+    await expect(list.locator('.bl-row:not([data-notice="true"])')).toHaveCount(3);
+  }
 
-  await page.goto("/board?feed=latest&cat=strategy&symbol=005930");
-  await expect(page).toHaveURL(/\/board\?feed=latest&cat=strategy&symbol=005930$/);
+  await page.goto("/board?cat=notice");
+  await expect(page.getByRole("button", { name: "공지 필터 해제", exact: true })).toBeVisible();
+  await expect(list.locator('.bl-row[data-notice="true"]')).toHaveCount(4);
+  await page.getByRole("button", { name: "공지 필터 해제", exact: true }).click();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(list.locator('.bl-row:not([data-notice="true"])')).toHaveCount(3);
+
+  await page.goto("/board?symbol=005930");
   await expect(page.getByText("종목 005930")).toBeVisible();
-  await expect(page.getByRole("link", { name: "운영 추천 전략 글", exact: true })).toBeVisible();
+  await expect(list.locator('.bl-row[data-post-id="post-popular"]')).toBeVisible();
+  await expect(list.locator('.bl-row[data-post-id="post-latest"]')).toHaveCount(0);
 
-  await page.getByRole("link", { name: "운영 추천 전략 글", exact: true }).click();
-  await expect(page).toHaveURL(/\/board\/post-pick/);
-  await expect(page.getByTestId("post-disclaimer")).toHaveText(COMMUNITY_DISCLAIMER);
+  await page.getByRole("button", { name: "종목 필터 해제", exact: true }).click();
+  await page.getByRole("textbox", { name: "게시판 검색" }).fill("하이닉스");
+  await page.getByRole("textbox", { name: "게시판 검색" }).press("Enter");
+  await expect(page).toHaveURL(/q=%ED%95%98%EC%9D%B4%EB%8B%89%EC%8A%A4/);
+  await expect(page.getByText("검색: 하이닉스")).toBeVisible();
+  await expect(list.locator('.bl-row[data-post-id="post-latest"]')).toBeVisible();
+  await expect(list.locator('.bl-row[data-post-id="post-popular"]')).toHaveCount(0);
+});
+
+test("AC1: 1440x900 /board에서 고정 공지 2건과 글 20건 중 첫 화면에 글 15건 이상이 완전히 보인다", async ({ page, scenario }) => {
+  const base = Date.parse("2026-11-09T09:00:00+09:00");
+  const sampleImage = {
+    id: "img-ac1",
+    mime: "image/png",
+    width: 800,
+    height: 600,
+    url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a8b0AAAAASUVORK5CYII=",
+  };
+  const categories = ["analysis", "strategy", "question", "free"] as const;
+  const notices = [
+    makeSamplePost({ id: "ac1-n1", kind: "notice", category: "notice", pinnedNotice: true, title: "게시판 이용 안내", createdAtMs: base + 200_000 }),
+    makeSamplePost({ id: "ac1-n2", kind: "notice", category: "notice", pinnedNotice: true, title: "11월 정기 점검 안내", createdAtMs: base + 190_000 }),
+  ];
+  const posts = Array.from({ length: 20 }, (_, i) =>
+    makeSamplePost({
+      id: `ac1-p${i + 1}`,
+      category: categories[i % categories.length]!,
+      title: `장중 수급과 거래대금 관찰 기록 ${i + 1}`,
+      body: `첫 번째 문단에서 거래대금과 업종 흐름을 정리했습니다.\n\n두 번째 문단에서 다음 날 확인할 기준을 적었습니다.`,
+      symbols: i % 3 === 0 ? ["005930", "000660"] : i % 3 === 1 ? ["005930"] : [],
+      images: i % 4 === 0 ? [sampleImage] : [],
+      editorPick: i < 2,
+      voteCount: 40 - i,
+      commentCount: (i % 7) + 1,
+      createdAtMs: base + (20 - i) * 60_000,
+    }),
+  );
+  new CommunityFixture(scenario, { posts: [...notices, ...posts] });
+
+  await page.goto("/board");
+  const list = page.getByTestId("board-list");
+  await expect(list.locator(".bl-row")).toHaveCount(22);
+
+  const measure = await page.evaluate(() => {
+    const stage = document.querySelector(".page-stage")!;
+    const stageRect = stage.getBoundingClientRect();
+    const listEl = document.querySelector('[data-testid="board-list"]')!;
+    const listRect = listEl.getBoundingClientRect();
+    const rows = Array.from(listEl.querySelectorAll<HTMLElement>(".bl-row"));
+    let fullyVisibleNotices = 0;
+    let fullyVisiblePosts = 0;
+    for (const row of rows) {
+      const rect = row.getBoundingClientRect();
+      const visible = rect.top >= stageRect.top - 0.5 && rect.bottom <= stageRect.bottom + 0.5;
+      if (!visible) continue;
+      if (row.dataset.notice === "true") fullyVisibleNotices += 1;
+      else fullyVisiblePosts += 1;
+    }
+    return {
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+      stageHeight: Math.round(stageRect.height),
+      listTop: Math.round(listRect.top),
+      rowHeight: Math.round(rows[0]?.getBoundingClientRect().height ?? 0),
+      fullyVisibleNotices,
+      fullyVisiblePosts,
+    };
+  });
+
+  console.log(`AFTER_MEASURE=${JSON.stringify(measure)}`);
+  expect(measure.fullyVisibleNotices).toBe(2);
+  expect(measure.fullyVisiblePosts).toBeGreaterThanOrEqual(15);
+});
+
+test("AC3: /board 글 클릭 분할 보기·다른 글 전환·Esc 및 닫기 스크롤 복원·직접 /board/:id 진입", async ({ page, scenario }) => {
+  const base = Date.parse("2026-11-09T09:00:00+09:00");
+  const posts = [
+    makeSamplePost({ id: "sp-n1", kind: "notice", category: "notice", pinnedNotice: true, title: "분할 보기 공지", createdAtMs: base + 100_000 }),
+    ...Array.from({ length: 24 }, (_, i) =>
+      makeSamplePost({
+        id: `sp-${i + 1}`,
+        category: "analysis",
+        title: `분할 보기 테스트 글 ${i + 1}`,
+        body: `분할 보기 테스트 글 ${i + 1}의 상세 본문 내용입니다.`,
+        voteCount: 30 - i,
+        createdAtMs: base + (24 - i) * 60_000,
+      }),
+    ),
+  ];
+  new CommunityFixture(scenario, { posts });
+
+  await page.goto("/board");
+  const list = page.getByTestId("board-list");
+  await expect(list.locator(".bl-row")).toHaveCount(25);
+
+  const savedScrollTop = await page.evaluate(() => {
+    const stage = document.querySelector(".page-stage")!;
+    stage.scrollTop = 260;
+    return stage.scrollTop;
+  });
+  expect(savedScrollTop).toBeGreaterThan(100);
+
+  await list.locator('.bl-row[data-post-id="sp-12"]').click();
+  await expect(page).toHaveURL(/\/board\/sp-12$/);
+
+  const split = page.getByTestId("board-split");
+  const splitList = page.getByTestId("board-list");
+  const readPane = page.getByTestId("board-read-pane");
+  await expect(split).toBeVisible();
+  await expect(splitList.locator(".bl-mini")).toHaveCount(25);
+  await expect(splitList.locator(".bl-row")).toHaveCount(0);
+  await expect(splitList.locator('.bl-mini[data-post-id="sp-12"]')).toHaveAttribute("data-selected", "true");
+  await expect(splitList.locator('.bl-mini[data-post-id="sp-12"]')).toHaveAttribute("aria-current", "true");
+  await expect(readPane).toContainText("분할 보기 테스트 글 12의 상세 본문 내용입니다.");
+  await expect(readPane.getByTestId("post-disclaimer")).toHaveText(COMMUNITY_DISCLAIMER);
+
+  const splitListBox = (await splitList.boundingBox())!;
+  expect(Math.abs(splitListBox.width - 420)).toBeLessThanOrEqual(2);
+
+  await splitList.locator('.bl-mini[data-post-id="sp-15"]').click();
+  await expect(page).toHaveURL(/\/board\/sp-15$/);
+  await expect(splitList.locator('.bl-mini[data-post-id="sp-15"]')).toHaveAttribute("data-selected", "true");
+  await expect(readPane).toContainText("분할 보기 테스트 글 15의 상세 본문 내용입니다.");
+
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(page.getByTestId("board-split")).toHaveCount(0);
+  await expect(page.getByTestId("board-list").locator(".bl-row")).toHaveCount(25);
+  const restoredAfterEsc = await page.evaluate(() => document.querySelector(".page-stage")!.scrollTop);
+  expect(Math.abs(restoredAfterEsc - savedScrollTop)).toBeLessThanOrEqual(2);
+
+  await page.getByTestId("board-list").locator('.bl-row[data-post-id="sp-12"]').click();
+  await expect(page).toHaveURL(/\/board\/sp-12$/);
+  await page.getByRole("button", { name: "본문 닫기", exact: true }).click();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(page.getByTestId("board-split")).toHaveCount(0);
+  await expect(page.getByTestId("board-list").locator(".bl-row")).toHaveCount(25);
+  const restoredAfterClose = await page.evaluate(() => document.querySelector(".page-stage")!.scrollTop);
+  expect(Math.abs(restoredAfterClose - savedScrollTop)).toBeLessThanOrEqual(2);
+
+  await page.goto("/board/sp-15");
+  await expect(page.getByTestId("board-split")).toBeVisible();
+  await expect(page.getByTestId("board-list").locator('.bl-mini[data-post-id="sp-15"]')).toHaveAttribute("data-selected", "true");
+  await expect(page.getByTestId("board-read-pane")).toContainText("분할 보기 테스트 글 15의 상세 본문 내용입니다.");
+});
+
+test("AC4·AC8·AC9: 사이드 시트 두 줄 목록·분류 필터 없음, 글쓰기 분류 라디오 강조, 운영 추천 토글", async ({ page, scenario }) => {
+  new CommunityFixture(scenario, {
+    roles: ["operator"],
+    posts: [
+      makeSamplePost({
+        id: "op-post-1",
+        title: "운영 추천 대상 글",
+        body: "운영자가 추천 배지를 붙이고 뗄 수 있는지 확인합니다.",
+        category: "analysis",
+        editorPick: false,
+        voteCount: 25,
+      }),
+      makeSamplePost({
+        id: "op-post-2",
+        title: "두 번째 시트 글",
+        body: "사이드 시트 두 줄 목록 확인용 본문입니다.",
+        category: "strategy",
+        editorPick: false,
+        voteCount: 10,
+      }),
+    ],
+  });
+
+  await page.goto("/market");
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^게시판/ }).click();
+  const panel = page.getByTestId("comm-panel");
+  await expect(panel).toBeVisible();
+
+  const widthGroup = panel.getByRole("radiogroup", { name: "판 폭", exact: true });
+  for (const presetLabel of ["좁게", "절반", "넓게"] as const) {
+    await widthGroup.getByRole("radio", { name: presetLabel, exact: true }).click();
+    await expect(panel.getByRole("group", { name: "분류 필터" })).toHaveCount(0);
+    await expect(panel.getByRole("radiogroup", { name: "게시판 정렬" }).getByRole("radio")).toHaveText(["인기", "최신"]);
+    await expect(panel.locator(".board-sheet-list .bl-mini")).toHaveCount(2);
+    await expect(panel.locator(".board-card")).toHaveCount(0);
+  }
+
+  await panel.getByRole("button", { name: "게시판 페이지로", exact: true }).click();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(panel).toHaveCount(0);
+  await page.getByRole("button", { name: "글쓰기", exact: true }).click();
+  const catGroup = page.getByRole("radiogroup", { name: "글 분류" });
+  const analysisRadio = catGroup.getByRole("radio", { name: "분석", exact: true });
+  const strategyRadio = catGroup.getByRole("radio", { name: "전략", exact: true });
+  await expect(analysisRadio).toHaveAttribute("aria-checked", "true");
+  await expect(strategyRadio).toHaveAttribute("aria-checked", "false");
+
+  const selectedBgBefore = await analysisRadio.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const unselectedBgBefore = await strategyRadio.evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(selectedBgBefore).not.toBe(unselectedBgBefore);
+
+  await strategyRadio.click();
+  await expect(strategyRadio).toHaveAttribute("aria-checked", "true");
+  await expect(analysisRadio).toHaveAttribute("aria-checked", "false");
+  await expect(strategyRadio).toHaveCSS("background-color", selectedBgBefore);
+  await expect(analysisRadio).toHaveCSS("background-color", unselectedBgBefore);
+
+  await page.getByRole("button", { name: "닫기", exact: true }).click();
+
+  await page.getByTestId("board-list").locator('.bl-row[data-post-id="op-post-1"]').click();
+  const readPane = page.getByTestId("board-read-pane");
+  const opBar = readPane.locator(".board-op-bar");
+  await expect(opBar).toBeVisible();
+  await opBar.getByRole("button", { name: "운영 추천", exact: true }).click();
+  await expect(opBar.getByRole("button", { name: "운영 추천 해제", exact: true })).toBeVisible();
+  await expect(readPane.locator(".board-detail-tags")).toContainText("운영 추천");
+  await expect(page.getByTestId("board-list").locator('.bl-mini[data-post-id="op-post-1"]')).toContainText("운영 추천");
 });
 
 test("이 종목 사이드 시트 기본 half·드래그 스냅·작업 영역 축소·레이아웃 미저장·활성 칸 종목 재조회", async ({ page, scenario }) => {

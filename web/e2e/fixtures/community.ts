@@ -352,6 +352,10 @@ export class CommunityFixture {
       const offset = Number(url.searchParams.get("offset") ?? "0");
       this.postRequests.push({ kind, feed, cat, symbol, q });
 
+      if (feed === "picks" || feed === "picked") {
+        return failure(400, "invalid_request", "알 수 없는 정렬 기준입니다");
+      }
+
       const signedIn = this.scenario.publicMode.session !== null;
       const visible = this.posts.filter((p) => !p.hidden || (signedIn && this.isOperator));
       const notices = visible
@@ -364,13 +368,16 @@ export class CommunityFixture {
         if (cat && cat !== "notice" && p.category !== cat) return false;
         if (symbol && !p.symbols.includes(symbol)) return false;
         if (q && !`${p.title} ${p.body}`.toLowerCase().includes(q)) return false;
-        if (feed === "picks" && !p.editorPick) return false;
         return true;
       });
 
+      const nowMs = this.nowFn();
+      const halfLifeMs = 3 * 86_400_000;
+      const popularityScore = (p: PostItem) => p.voteCount * 0.5 ** ((nowMs - p.createdAtMs) / halfLifeMs);
+
       filtered = filtered.sort((a, b) => {
         if (feed === "popular") {
-          return b.voteCount - a.voteCount || b.commentCount - a.commentCount || b.createdAtMs - a.createdAtMs;
+          return popularityScore(b) - popularityScore(a) || b.createdAtMs - a.createdAtMs;
         }
         return b.createdAtMs - a.createdAtMs;
       });

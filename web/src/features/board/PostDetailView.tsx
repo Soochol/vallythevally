@@ -20,7 +20,7 @@ import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
-import { ArrowLeftIcon, TrashIcon } from "../../ui/icons";
+import { ArrowLeftIcon, CloseIcon, TrashIcon } from "../../ui/icons";
 import { NicknameDialog, useResolvedNickname } from "../community/NicknameDialog";
 import { RichSymbolText, SymbolChip } from "../community/SymbolChip";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -30,9 +30,10 @@ interface PostDetailViewProps {
   readonly postId: string;
   readonly onBack: () => void;
   readonly showBack?: boolean;
+  readonly onClose?: () => void;
 }
 
-export function PostDetailView({ postId, onBack, showBack = true }: PostDetailViewProps) {
+export function PostDetailView({ postId, onBack, showBack = true, onClose }: PostDetailViewProps) {
   const queryClient = useQueryClient();
   const isOp = useIsOperator();
   const account = useAccountStore((s) => s.status);
@@ -187,12 +188,34 @@ export function PostDetailView({ postId, onBack, showBack = true }: PostDetailVi
     }
   };
 
+  const closeButton = onClose ? (
+    <button
+      type="button"
+      className="icon-btn bl-close"
+      aria-label="본문 닫기"
+      title="본문 닫기 (Esc)"
+      onClick={onClose}
+    >
+      <CloseIcon size={14} />
+    </button>
+  ) : null;
+
   if (detailQuery.isPending) {
     return <Skeleton label="글을 불러오는 중" shape="card" rows={3} />;
   }
 
   if (detailQuery.isError || !detailQuery.data) {
-    return <ErrorState message="글을 불러오지 못했습니다" retry={() => void detailQuery.refetch()} />;
+    if (!closeButton) {
+      return <ErrorState message="글을 불러오지 못했습니다" retry={() => void detailQuery.refetch()} />;
+    }
+    return (
+      <div className="board-detail">
+        <article className="board-detail-card">
+          <div className="board-detail-tags">{closeButton}</div>
+          <ErrorState message="글을 불러오지 못했습니다" retry={() => void detailQuery.refetch()} />
+        </article>
+      </div>
+    );
   }
 
   const { post, comments, disclaimer } = detailQuery.data;
@@ -211,11 +234,15 @@ export function PostDetailView({ postId, onBack, showBack = true }: PostDetailVi
 
       <article className="board-detail-card">
         <div className="board-detail-tags">
-          {post.kind === "notice" && <Badge tone="warning">공지</Badge>}
-          {post.category && <Badge tone="neutral">{categoryLabelOf(post.category)}</Badge>}
+          {post.kind === "notice" ? (
+            <Badge tone="warning">공지</Badge>
+          ) : (
+            post.category && <Badge tone="neutral">{categoryLabelOf(post.category)}</Badge>
+          )}
           {post.editorPick && <Badge tone="accent">운영 추천</Badge>}
           {post.hidden && <Badge tone="danger">숨김</Badge>}
           {post.folded && <Badge tone="warning">신고 접힘</Badge>}
+          {closeButton}
         </div>
 
         <h2 className="board-detail-title">{post.title || "제목 없음"}</h2>

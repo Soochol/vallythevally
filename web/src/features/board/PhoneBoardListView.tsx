@@ -24,7 +24,7 @@ import type { BoardFilterState } from "./BoardPage";
 import { quoteRateTone, useBoardSymbolQuotes } from "./useBoardSymbolQuotes";
 import "./phoneBoard.css";
 
-export type PhoneBoardFeed = Exclude<BoardFeed, "picks">;
+export type PhoneBoardFeed = BoardFeed;
 
 export const PHONE_BOARD_BOTTOM_ITEMS: PhoneBottomBarItems<PhoneBoardFeed> = [
   { id: "popular", label: "인기", icon: <RankingIcon size={18} /> },

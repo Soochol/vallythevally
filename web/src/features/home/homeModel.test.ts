@@ -98,7 +98,6 @@ describe("homeModel", () => {
     expect(HOME_RANKING_TABS.map((tab) => tab.label)).toEqual(["거래대금", "상승", "하락", "고래"]);
     expect(HOME_COMMUNITY_TABS.map((tab) => [tab.label, tab.boardPath])).toEqual([
       ["인기", "/board"],
-      ["운영 추천", "/board?feed=picks"],
       ["공지", "/board?cat=notice"],
     ]);
   });
