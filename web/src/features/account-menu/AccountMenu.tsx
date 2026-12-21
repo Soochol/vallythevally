@@ -2,7 +2,6 @@ import { type KeyboardEvent, type RefObject, useEffect, useRef, useState } from 
 import { chooseThemeMode, type ThemeMode } from "../../persist/theme";
 import { useThemeMode } from "../../persist/useThemeMode";
 import { useReplayCoachTour } from "../coach/useReplayCoachTour";
-import { useIpRegistrationNeeded } from "../direct-feed/DirectIpCard";
 import { ExternalLinkIcon, GearIcon, InfoIcon, KeyboardIcon, MoonIcon, SunIcon, UserIcon, WalletIcon } from "../../ui/icons";
 import { useWizardStore } from "../../stores/setupWizardOpen";
 import { openSystemSettings } from "../system-settings/open";
@@ -55,7 +54,6 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   const logoutItem = useRef<HTMLButtonElement>(null);
   const focusBack = useRef(false);
   const replayCoachTour = useReplayCoachTour();
-  const ipNeeded = useIpRegistrationNeeded();
   const { head, key, items } = view;
   const variant = VARIANTS[sheet ? "sheet" : "menu"];
   const itemRole = variant.itemRole;
@@ -76,9 +74,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
 
   const startKeyAction = () => {
     if (key.action === "start_wizard") run(() => useWizardStore.getState().show());
-    else run(() => {
-      openSystemSettings(ipNeeded ? { kind: "ip" } : "kiwoom");
-    });
+    else run(() => openSystemSettings("kiwoom"));
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {

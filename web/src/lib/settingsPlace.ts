@@ -4,7 +4,6 @@ export type SettingsDetail =
   | { readonly kind: "account-add" }
   | { readonly kind: "account"; readonly keyId: string }
   | { readonly kind: "vault-sync" }
-  | { readonly kind: "ip" }
   | { readonly kind: "bundle-import"; readonly file: File };
 
 export type SettingsPlace =
@@ -26,7 +25,6 @@ export const menuOfDetail: Readonly<Record<SettingsDetail["kind"], SystemMenuId>
   "account-add": "kiwoom",
   account: "kiwoom",
   "vault-sync": "kiwoom",
-  ip: "kiwoom",
   "bundle-import": "data",
 };
 

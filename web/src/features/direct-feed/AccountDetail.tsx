@@ -51,7 +51,7 @@ export function AccountDetail({ vault, keyId }: { vault: VaultLocation; keyId: s
           )}
         </div>
         <ul className="bk-lane-list">
-          <AccountLane row={row} solo />
+          <AccountLane row={row} />
         </ul>
       </div>
       <section aria-labelledby="bk-keys-title" className="bk-keys">

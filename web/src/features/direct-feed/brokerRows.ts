@@ -1,16 +1,35 @@
 import { useMemo } from "react";
 import type { Broker } from "../../api/generated/contract/Broker";
-import { BROKERS } from "../../lib/brokers";
-import { countsAsSeatKey, kiwoomSeatReadyCount, type PresenceKey, tossSeatReadyCount, usableDirectKeyCount, useKeyPresenceStore } from "../../stores/keyPresence";
+import { brokerOrder, BROKERS } from "../../lib/brokers";
+import { countsAsSeatKey, kiwoomSeatReadyCount, type PresenceKey, useKeyPresenceStore } from "../../stores/keyPresence";
 import type { AppOnlyAccountListing } from "../../vault/engine/keys";
 import type { EnginePoolView } from "../../vault/engine/types";
 import { webOrderLocked } from "../order/orderAccount";
-import { laneLimitText, laneSeatsText, ROW_PROBLEM_TEXT, SEATS_PER_KEY, seatTotal, TOSS_AUTH_REVOKED_TEXT, TOSS_SEAT_LIMIT } from "../../vault-client/directFeedCopy";
+import {
+  APP_ORDER_TEXT,
+  laneLimitText,
+  laneSeatsText,
+  REALTIME_STOPPED_TEXT,
+  ROW_APP_CONNECTED_TEXT,
+  ROW_CONNECTED_TEXT,
+  ROW_PROBLEM_TEXT,
+  SEATS_PER_KEY,
+  seatTotal,
+  TOSS_AUTH_REVOKED_TEXT,
+} from "../../vault-client/directFeedCopy";
 import { conditionOfKey, type DirectKeyState, stateOfKey } from "../../vault-client/keyStates";
 
 export type RowFix = "resume" | "ip" | "takeover" | "key" | "retry";
 
 export type RowLink = "direct" | "relay" | "app_only";
+
+export type RowStatusTone = "ok" | "bad" | "muted";
+
+export interface RowStatus {
+  readonly tone: RowStatusTone;
+  readonly text: string;
+  readonly fix: RowFix | null;
+}
 
 export interface RowProblem {
   readonly text: string;
@@ -31,6 +50,22 @@ export interface BrokerRow {
   readonly appOrderOnly: boolean;
 }
 
+export interface BrokerGroupModel {
+  readonly broker: Broker;
+  readonly subtitle: string | null;
+  readonly subtitleOff: boolean;
+  readonly ipRefused: boolean;
+  readonly rows: readonly BrokerRow[];
+}
+
+const PROBLEM_TONE: Readonly<Record<RowFix, RowStatusTone>> = {
+  resume: "muted",
+  takeover: "muted",
+  ip: "bad",
+  key: "bad",
+  retry: "bad",
+};
+
 export function problemOfKey(key: PresenceKey, pool: EnginePoolView | null): RowProblem | null {
   const condition = conditionOfKey(key);
   if (condition === "off") return { text: ROW_PROBLEM_TEXT.off, fix: "resume" };
@@ -41,6 +76,16 @@ export function problemOfKey(key: PresenceKey, pool: EnginePoolView | null): Row
     return { text: key.broker === "toss" ? TOSS_AUTH_REVOKED_TEXT : ROW_PROBLEM_TEXT.reconnect, fix: "retry" };
   }
   return condition === "active" ? null : { text: ROW_PROBLEM_TEXT.connecting, fix: null };
+}
+
+export function rowStatusOf(row: BrokerRow): RowStatus {
+  if (row.link === "app_only") return { tone: "muted", text: ROW_APP_CONNECTED_TEXT, fix: null };
+  if (row.problem === null) return { tone: "ok", text: ROW_CONNECTED_TEXT, fix: null };
+  return {
+    tone: row.problem.fix === null ? "muted" : PROBLEM_TONE[row.problem.fix],
+    text: row.problem.text,
+    fix: row.problem.fix,
+  };
 }
 
 function directNoteOf(key: PresenceKey): string | null {
@@ -87,11 +132,37 @@ export function brokerRows(
   return [...direct, ...stored];
 }
 
-export const usableSeatTotal = (state: Parameters<typeof usableDirectKeyCount>[0]): number => {
-  const kiwoom = kiwoomSeatReadyCount(state);
-  if (kiwoom > 0) return seatTotal(kiwoom);
-  return tossSeatReadyCount(state) > 0 ? TOSS_SEAT_LIMIT : 0;
-};
+export function brokerGroups(
+  rows: readonly BrokerRow[],
+  pool: EnginePoolView | null,
+  kiwoomSeats: number,
+): readonly BrokerGroupModel[] {
+  const groups: BrokerGroupModel[] = [];
+  for (const broker of brokerOrder()) {
+    const groupRows = rows.filter((row) => row.broker === broker);
+    if (groupRows.length === 0) continue;
+    const ipRefused = broker === "kiwoom" && pool?.type === "ip_registration_needed";
+    const limit = BROKERS[broker].realtimeLimit;
+    const subtitle =
+      broker === "kiwoom"
+        ? ipRefused
+          ? REALTIME_STOPPED_TEXT
+          : laneSeatsText(kiwoomSeats)
+        : groupRows.some((row) => row.appOrderOnly)
+          ? APP_ORDER_TEXT
+          : limit !== null
+            ? laneLimitText(limit)
+            : null;
+    groups.push({
+      broker,
+      subtitle,
+      subtitleOff: broker === "kiwoom" && (ipRefused || kiwoomSeats === 0),
+      ipRefused,
+      rows: groupRows,
+    });
+  }
+  return groups;
+}
 
 export function useBrokerRows(): readonly BrokerRow[] {
   const keys = useKeyPresenceStore((state) => state.keys);
@@ -101,4 +172,9 @@ export function useBrokerRows(): readonly BrokerRow[] {
   return useMemo(() => brokerRows(keys, appOnly, accounts, pool), [keys, appOnly, accounts, pool]);
 }
 
-export const useSeatTotal = (): number => useKeyPresenceStore(usableSeatTotal);
+export function useBrokerGroups(): readonly BrokerGroupModel[] {
+  const rows = useBrokerRows();
+  const pool = useKeyPresenceStore((state) => state.pool);
+  const kiwoomSeats = useKeyPresenceStore((state) => seatTotal(kiwoomSeatReadyCount(state)));
+  return useMemo(() => brokerGroups(rows, pool, kiwoomSeats), [rows, pool, kiwoomSeats]);
+}

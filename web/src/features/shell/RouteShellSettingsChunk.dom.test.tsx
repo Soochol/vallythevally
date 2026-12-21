@@ -54,12 +54,12 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("설정 청크를 받지 못하면 IP 상세도 기다리지 않고 셸 오류 화면에서 다시 불러오게 한다", async () => {
+test("설정 청크를 받지 못하면 상세도 기다리지 않고 셸 오류 화면에서 다시 불러오게 한다", async () => {
   const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
     const shell = await renderShell();
     await act(async () => {
-      shell.useSelectionStore.getState().openSystemSettings({ at: "detail", detail: { kind: "ip" } });
+      shell.useSelectionStore.getState().openSystemSettings({ at: "detail", detail: { kind: "vault-sync" } });
     });
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain(shell.SHELL_ERROR_TITLE));
     expect(screen.getByRole("button", { name: "다시 불러오기" })).toBeTruthy();

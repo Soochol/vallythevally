@@ -329,7 +329,7 @@ test("키 사용자의 관심종목 한도는 150×쓸 수 있는 키 수이며 
   await useSwitch.click();
   await expect(useSwitch).toHaveAttribute("aria-checked", "false");
   await expect(page.getByTestId("direct-key-state").filter({ hasText: "쓰지 않음" })).toBeVisible();
-  await expect(page.getByTestId("direct-seat-total")).toHaveText("198종목");
+  await expect(page.getByTestId("direct-seat-total")).toHaveText("실시간 198종목");
   const settings = page.getByRole("dialog", { name: "시스템 설정" });
   await settings.getByRole("button", { name: "닫기" }).click();
   await expect(settings).toHaveCount(0);

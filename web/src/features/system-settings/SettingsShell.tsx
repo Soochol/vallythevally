@@ -21,6 +21,7 @@ interface SettingsShellProps {
   readonly firstMenu: SystemMenuId;
   readonly menus: readonly ShellMenu[];
   readonly menuMark?: (id: SystemMenuId) => ReactNode;
+  readonly menuHeadActions?: (id: SystemMenuId) => ReactNode;
   readonly headExtra?: ReactNode;
   readonly renderMenu: (id: SystemMenuId) => ReactNode;
   readonly renderDetail: (detail: SettingsDetail) => ReactNode;
@@ -43,7 +44,7 @@ const placeKeyOf = (place: SettingsPlace): string => {
   return `detail:${place.detail.kind}:${place.detail.kind === "account" ? place.detail.keyId : ""}`;
 };
 
-export function SettingsShell({ place, firstMenu, menus, menuMark, headExtra, renderMenu, renderDetail }: SettingsShellProps) {
+export function SettingsShell({ place, firstMenu, menus, menuMark, menuHeadActions, headExtra, renderMenu, renderDetail }: SettingsShellProps) {
   const close = useSelectionStore((s) => s.closeDialog);
   const open = useSelectionStore((s) => s.openSystemSettings);
   const desktop = useMediaQuery(DESKTOP_QUERY);
@@ -109,6 +110,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, headExtra, re
 
   const backLabel = detail !== null ? `${current.label}로 돌아가기` : PHONE_LIST_BACK;
   const showBack = above !== null && (detail !== null || !desktop);
+  const headActions = detail === null ? menuHeadActions?.(current.id) : null;
 
   return (
     <DialogFrame solid panelClassName="sys-window" labelledBy={`${ids}-title`} width="phone:h-[85dvh]" onClose={onClose}>
@@ -167,6 +169,7 @@ export function SettingsShell({ place, firstMenu, menus, menuMark, headExtra, re
               <h2 id={`${ids}-head`} ref={title} tabIndex={-1} className="sys-title">{detail !== null ? detailTitle : current.label}</h2>
               {headExtra}
               <span className="flex-1 phone:hidden" />
+              {headActions !== null && headActions !== undefined && <div className="sys-head-actions">{headActions}</div>}
               <button type="button" className="icon-btn flex-none phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </header>
             <div className="sys-body min-h-0 flex-1 overflow-y-auto">{detail !== null ? renderDetail(detail) : renderMenu(current.id)}</div>

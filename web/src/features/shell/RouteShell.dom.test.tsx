@@ -79,7 +79,7 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("시스템 설정 청크가 늦게 와도 IP 상세는 설정 창 하나 안에 열리고 초점은 제목에 둔다", async () => {
+test("시스템 설정 청크가 늦게 와도 상세는 설정 창 하나 안에 열리고 초점은 제목에 둔다", async () => {
   stubWizardEndpoints();
   let releaseSettings!: () => void;
   settingsGate.wait = new Promise<void>((resolve) => {
@@ -99,7 +99,7 @@ test("시스템 설정 청크가 늦게 와도 IP 상세는 설정 창 하나 �
     );
 
     await act(async () => {
-      useSelectionStore.getState().openSystemSettings({ at: "detail", detail: { kind: "ip" } });
+      useSelectionStore.getState().openSystemSettings({ at: "detail", detail: { kind: "vault-sync" } });
     });
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -109,7 +109,7 @@ test("시스템 설정 청크가 늦게 와도 IP 상세는 설정 창 하나 �
     });
 
     const settingsDialog = await screen.findByRole("dialog", { name: "시스템 설정" });
-    const title = await within(settingsDialog).findByRole("heading", { name: "이 PC의 IP" });
+    const title = await within(settingsDialog).findByRole("heading", { name: "다른 기기에서도 쓰기" });
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(settingsDialog.parentElement!.hasAttribute("data-nested")).toBe(false);
     expect(document.activeElement).toBe(title);
@@ -306,7 +306,7 @@ test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마�
   queryClient.clear();
 });
 
-test("IP 상세를 닫으면 다시 저절로 뜨지 않는다", async () => {
+test("상세를 닫으면 다시 저절로 뜨지 않는다", async () => {
   stubWizardEndpoints();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
@@ -320,13 +320,13 @@ test("IP 상세를 닫으면 다시 저절로 뜨지 않는다", async () => {
     </QueryClientProvider>,
   );
 
-  act(() => useSelectionStore.getState().openSystemSettings({ at: "detail", detail: { kind: "ip" } }));
+  act(() => useSelectionStore.getState().openSystemSettings({ at: "detail", detail: { kind: "vault-sync" } }));
   const settingsDialog = await screen.findByRole("dialog", { name: "시스템 설정" });
-  expect(within(settingsDialog).getByRole("heading", { name: "이 PC의 IP" })).toBeTruthy();
+  expect(within(settingsDialog).getByRole("heading", { name: "다른 기기에서도 쓰기" })).toBeTruthy();
   fireEvent.click(within(settingsDialog).getAllByRole("button", { name: "닫기" }).at(-1)!);
   expect(screen.queryByRole("dialog")).toBeNull();
   act(() => useSelectionStore.getState().openSystemSettings({ at: "menu", menu: "kiwoom" }));
   const reopened = await screen.findByRole("dialog", { name: "시스템 설정" });
-  expect(within(reopened).queryByRole("heading", { name: "이 PC의 IP" })).toBeNull();
+  expect(within(reopened).queryByRole("heading", { name: "다른 기기에서도 쓰기" })).toBeNull();
   queryClient.clear();
 });

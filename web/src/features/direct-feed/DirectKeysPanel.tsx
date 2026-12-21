@@ -1,34 +1,31 @@
+import { useRef, useState } from "react";
+import type { Broker } from "../../api/generated/contract/Broker";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { detailOpenerKey } from "../../lib/settingsPlace";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
-import { ChevronIcon, PlusIcon } from "../../ui/icons";
-import { Notice } from "../ui/Notice";
-import { Switch } from "../ui/Switch";
 import { openKeyWizard } from "../../stores/setupWizardOpen";
+import { ChevronIcon, PlusIcon } from "../../ui/icons";
 import { openSystemSettings } from "../system-settings/open";
+import { Notice } from "../ui/Notice";
 import "../../vault-client/broker-figures.css";
-import { AccountLane, openIpDetail } from "./AccountLane";
-import { isRevealed, useAccountReveal } from "./accountReveal";
-import { type BrokerRow, useBrokerRows, useSeatTotal } from "./brokerRows";
-import { useCheckedIp } from "./checkedIp";
-import { useSyncSavedVersion } from "./useSyncSaved";
 import {
+  ACCOUNT_HIDE_ACTION,
   ACCOUNT_SHOW_ACTION,
   CONNECT_ACCOUNT_ACTION,
   ENGINE_UNAVAILABLE_TEXT,
-  IP_DETAIL_TITLE,
-  IP_LINK_HINT,
-  IP_UNCHECKED_TEXT,
   KEYS_TITLE,
   LOADING_TEXT,
+  NO_ACCOUNT_DESC,
   NO_ACCOUNT_TITLE,
-  SEATS_FIGURE_HINT,
-  SEATS_FIGURE_TITLE,
   SYNC_ACTION,
   SYNC_LINK_HINT,
   SYNC_SAVED_TEXT,
 } from "../../vault-client/directFeedCopy";
+import { isRevealed, useAccountReveal } from "./accountReveal";
+import { BrokerGroup } from "./BrokerGroup";
+import { useBrokerGroups, useBrokerRows } from "./brokerRows";
+import { useSyncSavedVersion } from "./useSyncSaved";
 
 function LinkRow({ opener, title, hint, value, onOpen }: { opener: string; title: string; hint: string; value: string | null; onOpen(): void }) {
   return (
@@ -47,79 +44,98 @@ function LinkRow({ opener, title, hint, value, onOpen }: { opener: string; title
   );
 }
 
-function BrokerLinks({ rows }: { rows: readonly BrokerRow[] }) {
-  const reveal = useAccountReveal();
-  const ip = useCheckedIp((state) => state.ip);
+function BrokerLinks() {
   const savedVersion = useSyncSavedVersion();
-  const allShown = rows.every((row) => isRevealed(reveal, row.rowId));
   return (
     <div className="bk-rows" data-testid="direct-broker-links">
-      <LinkRow opener="ip" title={IP_DETAIL_TITLE} hint={IP_LINK_HINT} value={ip ?? IP_UNCHECKED_TEXT} onOpen={openIpDetail} />
-      <LinkRow opener="vault-sync" title={SYNC_ACTION} hint={SYNC_LINK_HINT} value={savedVersion === null ? null : SYNC_SAVED_TEXT} onOpen={() => openSystemSettings({ kind: "vault-sync" })} />
-      <Switch className="bk-row" label={ACCOUNT_SHOW_ACTION} checked={allShown} onChange={reveal.setAll} />
+      <LinkRow
+        opener="vault-sync"
+        title={SYNC_ACTION}
+        hint={SYNC_LINK_HINT}
+        value={savedVersion === null ? null : SYNC_SAVED_TEXT}
+        onOpen={() => openSystemSettings({ kind: "vault-sync" })}
+      />
     </div>
   );
 }
 
-function SeatsHead({ total, action }: { total: number; action: { label: string; onClick(): void; opener?: string } | null }) {
+export function DirectKeysHeadActions() {
+  const enabled = readDirectEnabled();
+  const rows = useBrokerRows();
+  const reveal = useAccountReveal();
+  if (!enabled || rows.length === 0) return null;
+  const allShown = rows.every((row) => isRevealed(reveal, row.rowId));
   return (
-    <div className="bk-lanes-top">
-      <span className="bk-num" data-off={total === 0 ? "" : undefined} data-testid="direct-seat-total">
-        {total}종목
-      </span>
-      <span className="bk-lanes-title">
-        <b>{SEATS_FIGURE_TITLE}</b>
-        <small>{SEATS_FIGURE_HINT}</small>
-      </span>
-      {action !== null && (
-        <button type="button" className="btn-primary bk-lanes-add" data-opens={action.opener} onClick={action.onClick}>
-          <PlusIcon />
-          {action.label}
-        </button>
-      )}
-    </div>
+    <>
+      <button type="button" className="btn-ghost" aria-pressed={allShown} onClick={() => reveal.setAll(!allShown)}>
+        {allShown ? ACCOUNT_HIDE_ACTION : ACCOUNT_SHOW_ACTION}
+      </button>
+      <button
+        type="button"
+        className="btn-primary bk-head-add"
+        data-opens={detailOpenerKey({ kind: "account-add" })}
+        onClick={() => openSystemSettings({ kind: "account-add" })}
+      >
+        <PlusIcon />
+        {CONNECT_ACCOUNT_ACTION}
+      </button>
+    </>
   );
 }
 
 export function DirectKeysPanel() {
   const enabled = readDirectEnabled();
-  const rows = useBrokerRows();
-  const total = useSeatTotal();
+  const groups = useBrokerGroups();
   const engine = useKeyPresenceStore((state) => state.engine);
   const closeDialog = useSelectionStore((state) => state.closeDialog);
+  const panelRef = useRef<HTMLElement>(null);
+  const [expandedBroker, setExpandedBroker] = useState<Broker | null>(null);
+
   if (!enabled) return null;
 
   const launchWizard = () => {
     closeDialog();
     openKeyWizard();
   };
-  const connect = { label: CONNECT_ACCOUNT_ACTION, onClick: () => openSystemSettings({ kind: "account-add" }), opener: detailOpenerKey({ kind: "account-add" }) };
+
+  const openIp = (broker: Broker) => {
+    if (groups.some((group) => group.broker === broker && group.ipRefused)) {
+      panelRef.current?.querySelector<HTMLElement>(`[data-testid="broker-ip-panel-${broker}"] button`)?.focus();
+      return;
+    }
+    setExpandedBroker(broker);
+  };
 
   return (
-    <section aria-label={KEYS_TITLE} className="bk-stack" data-testid="direct-keys">
+    <section ref={panelRef} aria-label={KEYS_TITLE} className="bk-stack" data-testid="direct-keys">
       {engine === "unavailable" && <Notice tone="danger">{ENGINE_UNAVAILABLE_TEXT}</Notice>}
-      {rows.length > 0 ? (
+      {groups.length > 0 ? (
         <>
-          <div className="bk-fig bk-lanes">
-            <SeatsHead total={total} action={connect} />
-            <ul className="bk-lane-list">
-              {rows.map((row) => (
-                <AccountLane key={row.rowId} row={row} />
-              ))}
-            </ul>
-          </div>
-          <BrokerLinks rows={rows} />
+          {groups.map((group) => (
+            <BrokerGroup
+              key={group.broker}
+              group={group}
+              ipOpen={group.ipRefused || expandedBroker === group.broker}
+              onToggleIp={() => setExpandedBroker((current) => (current === group.broker ? null : group.broker))}
+              onOpenIp={openIp}
+            />
+          ))}
+          <BrokerLinks />
         </>
       ) : engine === "starting" ? (
-        <div className="bk-fig bk-lanes">
-          <p role="status" className="bk-lanes-top text-m text-text-3">
+        <div className="bk-grp bk-empty">
+          <p role="status" className="text-m text-text-3">
             {LOADING_TEXT}
           </p>
         </div>
       ) : (
-        <div className="bk-fig bk-lanes">
-          <SeatsHead total={0} action={{ label: CONNECT_ACCOUNT_ACTION, onClick: launchWizard }} />
-          <p className="bk-lanes-empty text-m text-text-2">{NO_ACCOUNT_TITLE}</p>
+        <div className="bk-grp bk-empty">
+          <b>{NO_ACCOUNT_TITLE}</b>
+          <p>{NO_ACCOUNT_DESC}</p>
+          <button type="button" className="btn-primary bk-head-add" onClick={launchWizard}>
+            <PlusIcon />
+            {CONNECT_ACCOUNT_ACTION}
+          </button>
         </div>
       )}
     </section>
