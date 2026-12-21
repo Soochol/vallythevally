@@ -164,4 +164,7 @@ export function setupPublicOpsSession(
   scenario.reply("/v1/ops/broadcasts", isOperator ? { body: { broadcasts: [] } } : deniedReply);
   scenario.reply("/v1/ops/community/reports", isOperator ? { body: { reports: [], symbolSpikes: [] } } : deniedReply);
   scenario.reply("/v1/ops/community/sanctions", isOperator ? { body: { sanctions: [] } } : deniedReply);
+  scenario.reply("/v1/ops/requests/summary", isOperator ? { body: { waitingCount: 0 } } : deniedReply);
+  scenario.reply("/v1/ops/requests", isOperator ? { body: { items: [], waitingCount: 0, totalCount: 0 } } : deniedReply);
+  scenario.reply("/v1/requests", { body: { items: [], unreadCount: 0 } });
 }
