@@ -17,6 +17,8 @@ const REGULAR_OPENS: TimeOfDay = at(9, 0);
 const REGULAR_CLOSES: TimeOfDay = at(15, 30);
 pub(super) const FUTURES_TRADING_ENDS: TimeOfDay = at(15, 45);
 pub(super) const FUTURES_TALLY_CLOSES: TimeOfDay = at(16, 10);
+pub(super) const FUTURES_NIGHT_OPENS: TimeOfDay = at(18, 0);
+pub(super) const FUTURES_NIGHT_CLOSES: TimeOfDay = at(6, 0);
 const TRADING_ENDS: TimeOfDay = at(20, 0);
 
 pub const SAMPLE_INTERVAL_SECS: i64 = 60;
@@ -51,6 +53,26 @@ pub fn is_futures_sampling_minute(mark: KstTime) -> bool {
 pub fn is_futures_price_sampling_minute(mark: KstTime) -> bool {
     let time = mark.kst_time_of_day();
     !matches!(mark.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && (FUTURES_OPENS..=FUTURES_TRADING_ENDS).contains(&time)
+}
+
+pub fn is_futures_night_minute(mark: KstTime) -> bool {
+    let time = mark.kst_time_of_day();
+    time >= FUTURES_NIGHT_OPENS || time <= FUTURES_NIGHT_CLOSES
+}
+
+pub fn futures_night_start_day(at: KstTime) -> Option<KstDate> {
+    let time = at.kst_time_of_day();
+    if time >= FUTURES_NIGHT_OPENS {
+        Some(at.kst_date())
+    } else if time <= FUTURES_NIGHT_CLOSES {
+        Some(at.kst_date().add_days(-1))
+    } else {
+        None
+    }
+}
+
+pub fn is_futures_night_open_for_start_day(start_day: KstDate, is_trading_day: impl Fn(KstDate) -> bool) -> bool {
+    is_trading_day(start_day) && is_trading_day(start_day.add_days(1))
 }
 
 pub fn futures_price_open_at(day: KstDate) -> KstTime {
@@ -167,5 +189,47 @@ mod tests {
         assert_eq!(observation_day(at_time(9, 7, 44, 59)), day(8));
         assert_eq!(observation_day(at_time(9, 7, 45, 0)), day(9));
         assert_eq!(observation_day(at_time(9, 23, 59, 0)), day(9));
+    }
+
+    #[test]
+    fn futures_night_minute_and_start_day_follow_1800_to_0600_boundaries() {
+        let day = |d| KstDate::new(2026, 11, d).unwrap();
+        assert!(!is_futures_night_minute(at_time(9, 17, 59, 0)));
+        assert_eq!(futures_night_start_day(at_time(9, 17, 59, 0)), None);
+
+        assert!(is_futures_night_minute(at_time(9, 18, 0, 0)));
+        assert_eq!(futures_night_start_day(at_time(9, 18, 0, 0)), Some(day(9)));
+
+        assert!(is_futures_night_minute(at_time(9, 23, 59, 0)));
+        assert_eq!(futures_night_start_day(at_time(9, 23, 59, 0)), Some(day(9)));
+
+        assert!(is_futures_night_minute(at_time(10, 0, 0, 0)));
+        assert_eq!(futures_night_start_day(at_time(10, 0, 0, 0)), Some(day(9)));
+
+        assert!(is_futures_night_minute(at_time(10, 6, 0, 0)));
+        assert_eq!(futures_night_start_day(at_time(10, 6, 0, 0)), Some(day(9)));
+
+        assert!(!is_futures_night_minute(at_time(10, 6, 1, 0)));
+        assert_eq!(futures_night_start_day(at_time(10, 6, 1, 0)), None);
+    }
+
+    #[test]
+    fn futures_night_open_requires_both_start_day_and_next_day_to_be_trading_days() {
+        let day = |d| KstDate::new(2026, 11, d).unwrap();
+        let weekday_calendar = |date: KstDate| !matches!(date.weekday(), Weekday::Sat | Weekday::Sun);
+
+        for d in [9, 10, 11, 12] {
+            assert!(is_futures_night_open_for_start_day(day(d), weekday_calendar), "day {d}");
+        }
+        assert!(!is_futures_night_open_for_start_day(day(13), weekday_calendar));
+        assert!(!is_futures_night_open_for_start_day(day(14), weekday_calendar));
+        assert!(!is_futures_night_open_for_start_day(day(15), weekday_calendar));
+
+        let wednesday_holiday = day(11);
+        let with_holiday = |date: KstDate| weekday_calendar(date) && date != wednesday_holiday;
+        assert!(is_futures_night_open_for_start_day(day(9), with_holiday));
+        assert!(!is_futures_night_open_for_start_day(day(10), with_holiday));
+        assert!(!is_futures_night_open_for_start_day(day(11), with_holiday));
+        assert!(is_futures_night_open_for_start_day(day(12), with_holiday));
     }
 }

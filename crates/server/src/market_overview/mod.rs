@@ -64,8 +64,8 @@ pub use sampler::{futures as futures_sample, investors as investor_sample, next_
 pub use samples::{Sample, SampleBook, SampleValue};
 pub use sector_taxonomy::filter_sectors_card;
 pub use session::{
-    SAMPLE_INTERVAL_SECS, futures_price_open_at, is_futures_close_confirm_window, is_futures_price_sampling_minute, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day,
-    phase, phase_at,
+    SAMPLE_INTERVAL_SECS, futures_night_start_day, futures_price_open_at, is_futures_close_confirm_window, is_futures_night_minute, is_futures_night_open_for_start_day,
+    is_futures_price_sampling_minute, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day, phase, phase_at,
 };
 
 const INDEX_QUOTE_TTL_SECS: i64 = 60;
