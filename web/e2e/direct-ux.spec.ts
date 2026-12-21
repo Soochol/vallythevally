@@ -281,6 +281,37 @@ test("이 PC의 IP 줄은 확인 전을 보이고, 상세에서 확인하면 그
   await expect(brokerLink(page, /^이 PC의 IP/)).toBeFocused();
 });
 
+test("웹에서 키움·한국투자·토스 계좌가 있으면 이 PC의 IP에 증권사별 포털 열기와 등록 위치를 보인다", async ({ page, context, scenario }) => {
+  await showDirectMeta(context);
+  await context.route("https://api.ipify.org/**", (route) => route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "203.0.113.7\n" }));
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await seedVaultKeys(page, [
+    KEY_ONE,
+    KEY_TWO,
+    { broker: "kis", label: "한투 1", appKey: "SYNTH-KIS-APPKEY", appSecret: "SYNTH-KIS-SECRET", accountNo: "50000001-01" },
+    { broker: "toss", label: "토스 1", appKey: "SYNTH-TOSS-APPKEY", appSecret: "SYNTH-TOSS-SECRET" },
+  ]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("alertdialog", { name: "주문은 데스크톱 앱에서" }).getByRole("button", { name: "확인" }).click();
+  await openKeySettings(page);
+  await brokerLink(page, /^이 PC의 IP/).click();
+  const dialog = settingsDialog(page);
+  await expect(dialog.getByRole("heading", { name: "이 PC의 IP", level: 2 })).toBeVisible();
+  await dialog.getByRole("button", { name: "IP 확인" }).click();
+  await expect(dialog.getByTestId("ip-value")).toHaveText("203.0.113.7");
+
+  await expect(dialog.getByRole("link", { name: "키움 포털 열기" })).toHaveAttribute("href", "https://openapi.kiwoom.com/mgmt/VOpenApiRegView");
+  await expect(dialog.getByRole("link", { name: "한국투자 포털 열기" })).toHaveAttribute("href", "https://apiportal.koreainvestment.com");
+  await expect(dialog.getByRole("link", { name: "토스 포털 열기" })).toHaveAttribute("href", "https://tossinvest.com");
+  await expect(dialog).toContainText("계좌 App Key 관리 탭 > IP 등록현황");
+  await expect(dialog).toContainText("앱키 발급 화면 > 허용 IP");
+  await expect(dialog).toContainText("IP 등록이 꼭 필요한지는 확인되지 않았습니다");
+  await expect(dialog).toContainText("설정 > Open API > 허용 IP 관리");
+  await dialog.screenshot({ path: "../target/ux-screens/ip-detail-brokers.png" });
+});
+
 const keyCard = (page: Page) => page.getByRole("menu", { name: "계정 메뉴" }).getByRole("region", { name: "시세 연결" });
 
 test("계정 메뉴의 키 카드는 키가 없으면 등록을 안내하고 저장한 키가 토큰을 받으면 연결됨이다", async ({ page, context, scenario, kiwoom }) => {

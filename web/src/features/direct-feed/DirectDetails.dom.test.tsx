@@ -2,6 +2,7 @@
 import { act, fireEvent, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { installDirectControls, type DirectControls } from "../../feed/direct/controls";
+import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { renderWithProviders } from "../../test/domHarness";
@@ -86,7 +87,7 @@ test("계좌 연결은 세 단계 그림과 금고 칸 하나를 보이고 금�
     expect(within(kiwoom).getByRole("link", { name: /포털 열기/ }).getAttribute("href")).toBe("https://openapi.kiwoom.com/mgmt/VOpenApiRegView");
     expect(within(kiwoom).getByRole("heading", { level: 4 }).textContent).toBe("로그인");
     const kis = within(detail.container).getByRole("group", { name: "한국투자" });
-    expect(within(kis).getByRole("link", { name: "포털 열기" }).getAttribute("href")).toBe("https://apiportal.koreainvestment.com");
+    expect(within(kis).getByRole("link", { name: "한국투자 포털 열기" }).getAttribute("href")).toBe("https://apiportal.koreainvestment.com");
     expect(detail.container.querySelectorAll("iframe")).toHaveLength(1);
     expect(within(detail.container).getByTitle("증권사 키 금고").getAttribute("src")).toBe(VAULT.url);
     act(() => {
@@ -198,13 +199,62 @@ test("IP 상세는 확인 전을 크게 보이고 외부 확인 안내를 누르
   expect(view.getByTestId("ip-value").textContent).toBe("확인 전");
   expect(view.getByText(/외부 확인 서비스를 부릅니다/)).toBeTruthy();
   expect(calls).toEqual([]);
-  expect(view.getByRole("link", { name: "포털 열기" }).getAttribute("target")).toBe("_blank");
+  expect(view.getByRole("link", { name: "키움 포털 열기" }).getAttribute("target")).toBe("_blank");
   expect(view.queryByRole("button", { name: "다시 연결" })).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "IP 확인" }));
   await waitFor(() => expect(view.getByTestId("ip-value").textContent).toBe("203.0.113.7"));
   expect(calls).toEqual(["checkIp"]);
   expect(useCheckedIp.getState().ip).toBe("203.0.113.7");
   expect(view.getByRole("button", { name: "복사" })).toBeTruthy();
+});
+
+test("IP 상세는 앱 전용 계좌까지 포함한 모든 보유 증권사의 포털 단추와 IP 등록 위치, 한국투자 안내를 보인다", () => {
+  const C = "C".repeat(43);
+  const D = "D".repeat(43);
+  act(() =>
+    state().receiveKeys(
+      [{ id: A, broker: "kiwoom", alias: "주계좌" }],
+      [
+        { id: C, broker: "kis", brokerAccount: "50000001-01", alias: "한투 1" },
+        { id: D, broker: "toss", brokerAccount: null, alias: "토스 1" },
+      ],
+    ),
+  );
+  const detail = renderWithProviders(<IpDetail />);
+  const view = within(detail.container);
+
+  const links = view.getAllByRole("link");
+  expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+    ["키움 포털 열기", BROKER_GUIDE.kiwoom.portalUrl],
+    ["한국투자 포털 열기", BROKER_GUIDE.kis.portalUrl],
+    ["토스 포털 열기", BROKER_GUIDE.toss.portalUrl],
+  ]);
+
+  const kiwoomRow = view.getByRole("link", { name: "키움 포털 열기" }).closest(".bk-row");
+  const kisRow = view.getByRole("link", { name: "한국투자 포털 열기" }).closest(".bk-row");
+  const tossRow = view.getByRole("link", { name: "토스 포털 열기" }).closest(".bk-row");
+
+  expect(kiwoomRow?.textContent).toContain("계좌 App Key 관리 탭 > IP 등록현황");
+  expect(kisRow?.textContent).toContain("앱키 발급 화면 > 허용 IP");
+  expect(kisRow?.textContent).toContain("IP 등록이 꼭 필요한지는 확인되지 않았습니다");
+  expect(tossRow?.textContent).toContain("설정 > Open API > 허용 IP 관리");
+});
+
+test("IP 상세는 보유 증권사가 하나뿐이어도 단추에 증권사 이름을 붙인다", () => {
+  act(() => state().receiveKeys([{ id: A, broker: "kiwoom", alias: "주계좌" }], []));
+  const kiwoomOnly = renderWithProviders(<IpDetail />);
+  expect(within(kiwoomOnly.container).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+    ["키움 포털 열기", BROKER_GUIDE.kiwoom.portalUrl],
+  ]);
+  kiwoomOnly.unmount();
+
+  const D = "D".repeat(43);
+  act(() => state().receiveKeys([], [{ id: D, broker: "toss", brokerAccount: null, alias: "토스 1" }]));
+  const tossOnly = renderWithProviders(<IpDetail />);
+  expect(within(tossOnly.container).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+    ["토스 포털 열기", BROKER_GUIDE.toss.portalUrl],
+  ]);
+  expect(tossOnly.container.textContent).toContain("설정 > Open API > 허용 IP 관리");
 });
 
 test("IP를 확인하지 못하면 중립 문구를 보인다", async () => {
