@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import { screensQuery } from "../../api/screener";
 import { windowId } from "../../layout/kinds";
 import { resetActiveWindow, touchWindow } from "../../stores/activeWindow";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
@@ -10,14 +13,37 @@ import { chartWindow, DEFAULT_LAYOUT, isWindowLocked, useLayoutStore } from "../
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { renderWithProviders, stubFetch } from "../../test/domHarness";
-import { resetDomAfterEach } from "../../test/domSetup";
+import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { registerPhoneSurface } from "../surface/surfacePort";
 import { SearchDialog } from "./SearchDialog";
 
 const SAMSUNG: SymbolInfo = { code: "005930", name: "삼성전자", market: "kospi", kind: "common", nxtEnabled: true };
 const HYNIX: SymbolInfo = { code: "000660", name: "SK하이닉스", market: "kospi", kind: "common", nxtEnabled: true };
 const NAVER: SymbolInfo = { code: "035420", name: "NAVER", market: "kospi", kind: "common", nxtEnabled: false };
 const CATALOG: readonly SymbolInfo[] = [SAMSUNG, HYNIX, NAVER];
+
+function renderSearchOnPhone(client = createTestQueryClient()) {
+  installDomShims();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }));
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <SearchDialog />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { ...view, client };
+}
 
 function stubSearchFetch() {
   stubFetch(({ pathname, url }) => {
@@ -29,7 +55,13 @@ function stubSearchFetch() {
         ),
       };
     }
+    if (pathname.startsWith("/api/symbols/")) {
+      const code = pathname.slice("/api/symbols/".length);
+      const found = CATALOG.find((info) => info.code === code);
+      return found ? { body: found } : { status: 404, body: { error: "not found" } };
+    }
     if (pathname === "/api/quotes") return { body: [] };
+    if (pathname === "/api/screens") return { body: { screens: [], revision: 1 } };
     return { body: [] };
   });
 }
@@ -385,6 +417,147 @@ describe("SearchDialog", () => {
     });
     fireEvent.click(screen.getByRole("option", { name: /000660/ }));
     expect(useWatchlistStore.getState().lists[0]!.groups[0]!.symbols).toEqual(["000660", "005930"]);
+    client.clear();
+  });
+
+  it("폰 빈 입력에서는 시장 거르기·자주 쓰는 명령·단축키 판을 숨기고 최근 본 종목과 바로 가기를 먼저 보인다", async () => {
+    useWatchlistStore.getState().load(
+      [{ id: "l1", name: "기본", symbols: ["035420"], groups: [{ id: "g1", name: "", symbols: ["035420"] }] }],
+      1,
+    );
+    useUiStore.setState((s) => ({ prefs: { ...s.prefs, recentSymbols: ["005930"] } }));
+    useSelectionStore.getState().openSearch("open");
+
+    const openScreener = vi.fn();
+    const unregister = registerPhoneSurface({ openStock: vi.fn(), openScreener });
+    try {
+      const client = createTestQueryClient();
+      client.setQueryData(["symbol", "005930"], SAMSUNG);
+      client.setQueryData(["symbol", "035420"], NAVER);
+      client.setQueryData(screensQuery.queryKey, {
+        revision: 1,
+        screens: [{ id: "scr-1", name: "외국인 순매수", markets: [], conditions: [], exclude: [] }],
+      });
+      renderSearchOnPhone(client);
+
+      expect(screen.queryByRole("group", { name: "시장 필터" })).toBeNull();
+      expect(screen.queryByText("자주 쓰는 명령")).toBeNull();
+      expect(screen.queryByText(/단축키 판/)).toBeNull();
+
+      const listbox = screen.getByRole("listbox");
+      const options = within(listbox).getAllByRole("option");
+      expect(options[0]?.textContent).toContain("삼성전자");
+      expect(options[1]?.textContent).toContain("NAVER");
+      const listText = listbox.textContent ?? "";
+      expect(listText.indexOf("최근 본 종목")).toBeLessThan(listText.indexOf("바로 가기"));
+      expect(listText.indexOf("바로 가기")).toBeLessThan(listText.indexOf("관심종목"));
+
+      const shortcuts = screen.getByRole("group", { name: "바로 가기" });
+      for (const label of ["시장 종합", "히트맵", "매매 복기", "외국인 순매수"]) {
+        const button = within(shortcuts).getByRole("button", { name: label });
+        expect(button.className).toContain("min-h-[var(--touch-min)]");
+      }
+
+      const closeButton = screen.getByRole("button", { name: "닫기" });
+      expect(closeButton.className).toContain("min-h-[var(--touch-min)]");
+      fireEvent.click(within(shortcuts).getByRole("button", { name: "외국인 순매수" }));
+      expect(openScreener).toHaveBeenCalledTimes(1);
+      expect(useSelectionStore.getState().dialog).toBeNull();
+      client.clear();
+    } finally {
+      unregister();
+    }
+  });
+
+  it("폰 입력 중에는 시장 거르기와 지우기 버튼이 보이고 별 버튼이 줄 오른쪽 끝에 놓인다", async () => {
+    useWatchlistStore.getState().load(
+      [{ id: "l1", name: "기본", symbols: [], groups: [{ id: "g1", name: "", symbols: [] }] }],
+      1,
+    );
+    useUiStore.setState((s) => ({ prefs: { ...s.prefs, recentSymbols: [] } }));
+    useSelectionStore.getState().openSearch("open");
+
+    const { client } = renderSearchOnPhone();
+
+    const input = screen.getByRole("combobox", { name: "종목 검색" });
+    expect(input.className).toContain("min-h-[var(--touch-min)]");
+    expect(input.className).toContain("text-l");
+
+    fireEvent.change(input, { target: { value: "000660" } });
+
+    const marketGroup = screen.getByRole("group", { name: "시장 필터" });
+    for (const label of ["전체", "코스피", "코스닥", "ETF"]) {
+      const btn = within(marketGroup).getByRole("button", { name: label });
+      expect(btn.className).toContain("min-h-[var(--touch-min)]");
+    }
+
+    await waitFor(() => {
+      const option = screen.getByRole("option", { name: /000660/ });
+      expect(option.getAttribute("aria-disabled")).toBe("false");
+    });
+
+    const option = screen.getByRole("option", { name: /000660/ });
+    expect(option.className).toContain("min-h-12");
+    const starButton = within(option).getByRole("button", { name: "SK하이닉스 관심종목에 넣기" });
+    expect(option.lastElementChild).toBe(starButton);
+    expect(starButton.className).toContain("opacity-100");
+    expect(starButton.className).toContain("min-h-[var(--touch-min)]");
+
+    fireEvent.click(starButton);
+    expect(useWatchlistStore.getState().lists[0]!.symbols).toContain("000660");
+    expect(useSelectionStore.getState().dialog?.kind).toBe("search");
+
+    const clearButton = screen.getByRole("button", { name: "지우기" });
+    fireEvent.click(clearButton);
+    expect((input as HTMLInputElement).value).toBe("");
+    expect(screen.queryByRole("group", { name: "시장 필터" })).toBeNull();
+    expect(useSelectionStore.getState().dialog?.kind).toBe("search");
+
+    fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+    expect(useSelectionStore.getState().dialog).toBeNull();
+    client.clear();
+  });
+
+  it("폰 명령 모드(>)에서도 단축키 판과 PC 전용 명령이 나타나지 않는다", () => {
+    useSelectionStore.getState().openSearch("open");
+    const { client } = renderSearchOnPhone();
+
+    const input = screen.getByRole("combobox", { name: "종목 검색" });
+    fireEvent.change(input, { target: { value: ">" } });
+
+    expect(screen.queryByText(/단축키 판/)).toBeNull();
+    expect(screen.queryByText(/차트 이미지/)).toBeNull();
+    expect(screen.queryByText(/로그 축/)).toBeNull();
+    expect(screen.queryByText(/스크리너 실행/)).toBeNull();
+    expect(screen.getByRole("option", { name: /시장 종합 열기/ })).toBeTruthy();
+    client.clear();
+  });
+
+  it("데스크톱에서는 빈 입력에도 시장 거르기와 자주 쓰는 명령이 보이고 관심종목이 최근 본 종목보다 앞선다", () => {
+    useWatchlistStore.getState().load(
+      [{ id: "l1", name: "기본", symbols: ["035420"], groups: [{ id: "g1", name: "", symbols: ["035420"] }] }],
+      1,
+    );
+    useUiStore.setState((s) => ({ prefs: { ...s.prefs, recentSymbols: ["005930"] } }));
+    useSelectionStore.getState().openSearch("open");
+
+    const client = createTestQueryClient();
+    client.setQueryData(["symbol", "005930"], SAMSUNG);
+    client.setQueryData(["symbol", "035420"], NAVER);
+    renderWithProviders(<SearchDialog />, { client });
+
+    expect(screen.getByRole("group", { name: "시장 필터" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "검색 닫기" })).toBeTruthy();
+    expect(screen.getByText("자주 쓰는 명령")).toBeTruthy();
+    expect(screen.getByText("단축키 판 열기")).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "바로 가기" })).toBeNull();
+
+    const listbox = screen.getByRole("listbox");
+    const options = within(listbox).getAllByRole("option");
+    expect(options[0]?.textContent).toContain("NAVER");
+    expect(options[1]?.textContent).toContain("삼성전자");
+    expect(options[0]?.firstElementChild?.className).toContain("sr-only");
+    expect(options[0]?.querySelector('[title*="관심종목"]')).toBeTruthy();
     client.clear();
   });
 });

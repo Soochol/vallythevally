@@ -98,34 +98,48 @@ const hotkeySheetCommand: SearchCommand = {
   run: () => useSelectionStore.getState().openHotkeySheet(),
 };
 
-export const defaultSearchCommands = (keys: ActionKeys): readonly SearchCommand[] => {
+export interface DefaultSearchCommandsOptions {
+  readonly desktop?: boolean;
+}
+
+const isPhoneCommandSurface = (desktopOverride?: boolean): boolean => {
+  if (!getWorkspaceSurface().supportsWindowLayout) return true;
+  if (desktopOverride !== undefined) return !desktopOverride;
+  return typeof matchMedia === "function" && !matchMedia(DESKTOP_QUERY).matches;
+};
+
+export const defaultSearchCommands = (
+  keys: ActionKeys,
+  options: DefaultSearchCommandsOptions = {},
+): readonly SearchCommand[] => {
   const surface = getWorkspaceSurface();
+  const phone = isPhoneCommandSurface(options.desktop);
   const docked = useUiStore.getState().prefs.placementMode === "dock";
   return [
     ...HOTKEY_ACTIONS.flatMap(({ id: actionId, name: label, effect: action }): SearchCommand[] => {
-      const shortcut = shortcutOf(keys, actionId);
+      const shortcut = phone ? undefined : shortcutOf(keys, actionId);
       switch (action.kind) {
         case "indicators": return [{ id: "indicators", label, shortcut, group: "chart", icon: IndicatorIcon, run: ({ cellId }) => {
           getWorkspaceSurface().activeChart(cellId)?.openIndicators();
         } }];
-        case "toggleLog": return [{ id: "log", label, shortcut, group: "chart", icon: LogScaleIcon, run: ({ cellId }) => {
+        case "toggleLog": return phone ? [] : [{ id: "log", label, shortcut, group: "chart", icon: LogScaleIcon, run: ({ cellId }) => {
           getWorkspaceSurface().activeChart(cellId)?.toggleLog();
         } }];
-        case "showWatchlist": return surface.supportsWatchlistWindow ? [{ id: "watch-panel", label, shortcut, group: "window", icon: ListIcon, run: () => {
+        case "showWatchlist": return !phone && surface.supportsWatchlistWindow ? [{ id: "watch-panel", label, shortcut, group: "window", icon: ListIcon, run: () => {
           const active = getWorkspaceSurface();
           if (active.supportsWatchlistWindow) active.showWatchlist();
         } }] : [];
         case "systemSettings": return [{ id: "system-settings", label, keywords: "설정 키움 연결 키 system", shortcut, group: "system", icon: GearIcon, run: () => openSystemSettings() }];
-        case "snapshot": return [{ id: `snapshot-${action.mode}`, label, shortcut, group: "chart", icon: action.mode === "copy" ? CopyIcon : CameraIcon, run: ({ cellId }) => {
+        case "snapshot": return phone ? [] : [{ id: `snapshot-${action.mode}`, label, shortcut, group: "chart", icon: action.mode === "copy" ? CopyIcon : CameraIcon, run: ({ cellId }) => {
           const chart = getWorkspaceSurface().activeChart(cellId);
           if (chart) return saveSnapshot(chart.cellId, action.mode);
         } }];
         default: return [];
       }
     }),
-    screenerRunCommand((client) => screenEditingFor(client, onDesktop() ? firstScreenerWindow() : null)),
-    ...(surface.supportsWindowLayout ? [...addWindowCommands(), tidyLayoutCommand(docked), placementModeCommand(docked), undoLayoutCommand, redoLayoutCommand] : []),
+    ...(phone ? [] : [screenerRunCommand((client) => screenEditingFor(client, onDesktop() ? firstScreenerWindow() : null))]),
+    ...(!phone && surface.supportsWindowLayout ? [...addWindowCommands(), tidyLayoutCommand(docked), placementModeCommand(docked), undoLayoutCommand, redoLayoutCommand] : []),
     ...pageCommands(),
-    hotkeySheetCommand,
+    ...(phone ? [] : [hotkeySheetCommand]),
   ];
 };

@@ -15,6 +15,10 @@ export interface SearchList {
   empty: boolean;
 }
 
+export interface SearchListOptions {
+  readonly recentFirst?: boolean;
+}
+
 export const GROUP_LABEL: Record<SearchGroup, string> = { watch: "관심종목", recent: "최근 본 종목", result: "검색 결과" };
 
 export function searchList(
@@ -22,8 +26,17 @@ export function searchList(
   empty: { watch: SymbolInfo[]; recent: SymbolInfo[] },
   result: SearchResult | undefined,
   filters: SymbolSearchFilters = {},
+  options: SearchListOptions = {},
 ): SearchList {
   if (query === "") {
+    if (options.recentFirst) {
+      const seenRecent = new Set(empty.recent.map((info) => info.code));
+      const rows = [
+        ...empty.recent.map((info): SearchRow => ({ info, group: "recent" })),
+        ...empty.watch.filter((info) => !seenRecent.has(info.code)).map((info): SearchRow => ({ info, group: "watch" })),
+      ];
+      return { rows, selectable: true, empty: true };
+    }
     const watched = new Set(empty.watch.map((info) => info.code));
     const rows = [
       ...empty.watch.map((info): SearchRow => ({ info, group: "watch" })),
