@@ -2,11 +2,14 @@ import {
   type BroadcastItem,
   type BroadcastKind,
   type BroadcastSeverity,
+  type ChatAuthorSanctionItem,
   type ChatMessageItem,
+  type ChatReplyItem,
   type ImageItem,
   type InboxNotificationItem,
   type PostItem,
   type PostKind,
+  type SanctionDuration,
   sendLiveFocus,
 } from "../../api/community";
 import { useCommPanelStore } from "../../stores/commPanel";
@@ -19,9 +22,10 @@ const HEARTBEAT_INTERVAL_MS = 2000;
 const LEADER_TIMEOUT_MS = 5500;
 
 export type LiveEvent =
-  | { readonly type: "ready"; readonly connectionId: string }
+  | { readonly type: "ready"; readonly connectionId: string; readonly onlineCount?: number }
   | { readonly type: "chat"; readonly message: ChatMessageItem; readonly eventId?: number }
   | { readonly type: "chat_deleted"; readonly id: number }
+  | { readonly type: "chat_voted"; readonly id: number; readonly voteCount: number }
   | { readonly type: "symbol_note"; readonly post: PostItem }
   | { readonly type: "broadcast"; readonly broadcast: BroadcastItem }
   | { readonly type: "broadcast_retracted"; readonly id: string }
@@ -121,6 +125,52 @@ function isBroadcastSeverity(value: unknown): value is BroadcastSeverity {
   return value === "normal" || value === "important";
 }
 
+function isSanctionDuration(value: unknown): value is SanctionDuration {
+  return value === "1d" || value === "7d" || value === "permanent";
+}
+
+function parseChatReplyItem(raw: unknown): ChatReplyItem | null | undefined {
+  if (raw === undefined) return null;
+  if (raw === null) return null;
+  if (!isRecord(raw)) return undefined;
+  if (raw.status === "available") {
+    if (
+      typeof raw.id !== "number" ||
+      typeof raw.authorName !== "string" ||
+      typeof raw.excerpt !== "string"
+    ) {
+      return undefined;
+    }
+    return {
+      status: "available",
+      id: raw.id,
+      authorName: raw.authorName,
+      excerpt: raw.excerpt,
+    };
+  }
+  if (raw.status === "unavailable") {
+    const id = raw.id === null || raw.id === undefined ? null : typeof raw.id === "number" ? raw.id : undefined;
+    if (id === undefined) return undefined;
+    return { status: "unavailable", id };
+  }
+  return undefined;
+}
+
+function parseChatAuthorSanctionItem(raw: unknown): ChatAuthorSanctionItem | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (!isRecord(raw)) return undefined;
+  if (typeof raw.id !== "string" || !isSanctionDuration(raw.duration)) return undefined;
+  if (raw.expiresAtMs !== null && raw.expiresAtMs !== undefined && typeof raw.expiresAtMs !== "number") {
+    return undefined;
+  }
+  return {
+    id: raw.id,
+    duration: raw.duration,
+    expiresAtMs: typeof raw.expiresAtMs === "number" ? raw.expiresAtMs : null,
+  };
+}
+
 function parseEventId(raw: unknown): number | null {
   if (typeof raw === "number" && Number.isInteger(raw) && raw > 0) return raw;
   if (typeof raw === "string") {
@@ -161,6 +211,11 @@ function parseChatMessageItem(raw: unknown): ChatMessageItem | null {
   ) {
     return null;
   }
+  const voteCount = raw.voteCount === undefined ? 0 : typeof raw.voteCount === "number" ? raw.voteCount : null;
+  const voted = raw.voted === undefined ? false : typeof raw.voted === "boolean" ? raw.voted : null;
+  const replyTo = parseChatReplyItem(raw.replyTo);
+  if (voteCount === null || voted === null || replyTo === undefined) return null;
+  const authorSanction = parseChatAuthorSanctionItem(raw.authorSanction);
   return {
     id: raw.id,
     accountId: raw.accountId,
@@ -170,6 +225,10 @@ function parseChatMessageItem(raw: unknown): ChatMessageItem | null {
     body: raw.body,
     hidden: raw.hidden,
     createdAtMs: raw.createdAtMs,
+    voteCount,
+    voted,
+    replyTo,
+    ...(authorSanction !== undefined ? { authorSanction } : {}),
   };
 }
 
@@ -289,7 +348,10 @@ function parseLiveEventRecord(type: string, parsed: Record<string, unknown>): Li
   switch (type) {
     case "ready": {
       if (typeof parsed.connectionId !== "string") return null;
-      return { type: "ready", connectionId: parsed.connectionId };
+      const onlineCount = typeof parsed.onlineCount === "number" ? parsed.onlineCount : undefined;
+      return onlineCount !== undefined
+        ? { type: "ready", connectionId: parsed.connectionId, onlineCount }
+        : { type: "ready", connectionId: parsed.connectionId };
     }
     case "chat": {
       const candidate = isRecord(parsed.message) ? parsed.message : parsed;
@@ -301,6 +363,10 @@ function parseLiveEventRecord(type: string, parsed: Record<string, unknown>): Li
     case "chat_deleted": {
       if (typeof parsed.id !== "number") return null;
       return { type: "chat_deleted", id: parsed.id };
+    }
+    case "chat_voted": {
+      if (typeof parsed.id !== "number" || typeof parsed.voteCount !== "number") return null;
+      return { type: "chat_voted", id: parsed.id, voteCount: parsed.voteCount };
     }
     case "symbol_note": {
       const candidate = isRecord(parsed.post) ? parsed.post : parsed;
@@ -365,8 +431,15 @@ export function applyLiveEventToCommPanel(event: LiveEvent): void {
       }
       return;
     }
+    case "ready": {
+      if (event.onlineCount !== undefined) {
+        store.setOnlineCount(event.onlineCount);
+      }
+      return;
+    }
     case "chat": {
-      if (!store.chatOpen) {
+      const muted = event.message.accountId !== null && store.mutedAccountIds.has(event.message.accountId);
+      if (!store.chatOpen && !event.message.isMine && !muted) {
         store.incrementUnreadChat();
       }
       return;
@@ -386,6 +459,7 @@ const NAMED_SSE_EVENTS = [
   "ready",
   "chat",
   "chat_deleted",
+  "chat_voted",
   "symbol_note",
   "broadcast",
   "broadcast_retracted",

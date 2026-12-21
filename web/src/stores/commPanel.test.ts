@@ -330,4 +330,23 @@ describe("commPanel store", () => {
     syncInboxToCommPanel({ unreadCount: 3, importantBanner: null });
     expect(useCommPanelStore.getState().unreadNews).toBe(0);
   });
+
+  it("tracks mutedAccountIds and onlineCount in runtime state without persisting them", () => {
+    const store = useCommPanelStore.getState();
+    store.setMutedAccountIds(["acct-1", "acct-2"]);
+    store.addMutedAccount("acct-3");
+    store.removeMutedAccount("acct-1");
+    store.setOnlineCount(27);
+
+    const state = useCommPanelStore.getState();
+    expect([...state.mutedAccountIds].sort()).toEqual(["acct-2", "acct-3"]);
+    expect(state.onlineCount).toBe(27);
+
+    store.openChat();
+    const raw = localStorage.getItem(COMM_PANEL_STORAGE_KEY);
+    expect(raw).not.toBeNull();
+    const persisted = JSON.parse(raw!) as Record<string, unknown>;
+    expect(persisted).not.toHaveProperty("mutedAccountIds");
+    expect(persisted).not.toHaveProperty("onlineCount");
+  });
 });

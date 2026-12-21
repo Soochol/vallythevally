@@ -5,8 +5,8 @@ export const COMM_PANEL_STORAGE_KEY = "vally.commPanel";
 
 export const CHAT_WINDOW_MIN_WIDTH = 280;
 export const CHAT_WINDOW_MIN_HEIGHT = 320;
-export const CHAT_WINDOW_DEFAULT_WIDTH = 320;
-export const CHAT_WINDOW_DEFAULT_HEIGHT = 440;
+export const CHAT_WINDOW_DEFAULT_WIDTH = 380;
+export const CHAT_WINDOW_DEFAULT_HEIGHT = 660;
 
 export interface ChatWindowRect {
   readonly x: number;
@@ -55,6 +55,8 @@ export interface CommPanelState extends PersistedCommPanel {
   readonly selectedNewsId: string | null;
   readonly selectedBoardPostId: string | null;
   readonly importantBanner: BroadcastItem | null;
+  readonly mutedAccountIds: ReadonlySet<string>;
+  readonly onlineCount: number | null;
   toggleTab(tab: CommPanelTab): void;
   openTab(tab: CommPanelTab): void;
   toggleChat(): void;
@@ -77,6 +79,10 @@ export interface CommPanelState extends PersistedCommPanel {
   incrementUnreadChat(): void;
   clearUnreadChat(): void;
   setChatBadgeMuted(muted: boolean): void;
+  setMutedAccountIds(ids: Iterable<string>): void;
+  addMutedAccount(accountId: string): void;
+  removeMutedAccount(accountId: string): void;
+  setOnlineCount(count: number | null): void;
 }
 
 function sanitizeSheetDragWidth(width: number | null): number | null {
@@ -220,6 +226,8 @@ function createRuntimeDefaults(): Pick<
   | "selectedNewsId"
   | "selectedBoardPostId"
   | "importantBanner"
+  | "mutedAccountIds"
+  | "onlineCount"
 > {
   return {
     sheetDragWidth: null,
@@ -230,6 +238,8 @@ function createRuntimeDefaults(): Pick<
     selectedNewsId: null,
     selectedBoardPostId: null,
     importantBanner: null,
+    mutedAccountIds: new Set<string>(),
+    onlineCount: null,
   };
 }
 
@@ -322,6 +332,22 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
     clearUnreadChat: () =>
       set((prev) => (prev.unreadByTab.chat === 0 ? prev : withTabUnread(prev, "chat", 0))),
     setChatBadgeMuted: (chatBadgeMuted) => updatePersisted(() => ({ chatBadgeMuted })),
+    setMutedAccountIds: (ids) => set({ mutedAccountIds: new Set(ids) }),
+    addMutedAccount: (accountId) =>
+      set((prev) => {
+        if (prev.mutedAccountIds.has(accountId)) return prev;
+        const next = new Set(prev.mutedAccountIds);
+        next.add(accountId);
+        return { mutedAccountIds: next };
+      }),
+    removeMutedAccount: (accountId) =>
+      set((prev) => {
+        if (!prev.mutedAccountIds.has(accountId)) return prev;
+        const next = new Set(prev.mutedAccountIds);
+        next.delete(accountId);
+        return { mutedAccountIds: next };
+      }),
+    setOnlineCount: (onlineCount) => set({ onlineCount }),
   };
 });
 
