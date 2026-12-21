@@ -1,14 +1,12 @@
 import type { Market } from "../../api/generated/Market";
-import { useFuturesBoundarySeconds } from "../../api/serverClock";
-import { useMarketFlow, useMarketIndex, useMarketIntraday } from "../../session/marketOverview";
+import { useMarketFlow, useMarketIndex } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
+import { FuturesStatusTag, useFuturesIntraday } from "./FuturesStatusTag";
 import { breadthShares, formatOptionalCount } from "./breadth";
 import type { FlowFigures } from "./flowFigures";
 import {
   formatLedgerCoverage,
   formatSignedContracts,
-  FUTURES_FLOW_STATUS_LABEL,
-  futuresFlowStatusAt,
   latestFuturesFlow,
   sumFuturesPeriodFlow,
   type FuturesFlowPeriod,
@@ -88,14 +86,11 @@ function SpotStatus({ market, figures, enabled }: { market: Market; figures: Flo
 
 function FuturesStatus({ period, enabled }: { period: FuturesFlowPeriod; enabled: boolean }) {
   const isToday = period === "today";
-  const intradayOn = useOverviewOn("intradayFlow");
   const flowOn = useOverviewOn("flow");
-  const intraday = useMarketIntraday("kospi", { enabled: enabled && intradayOn }).data;
-  const periodFlow = useMarketFlow("kospi", isToday ? "20" : period, { enabled: enabled && flowOn && !isToday }).data;
+  const { intraday, status } = useFuturesIntraday(enabled, enabled && isToday);
+  const periodFlowData = useMarketFlow("kospi", isToday ? "20" : period, { enabled: enabled && flowOn && !isToday }).data;
+  const periodFlow = !isToday && periodFlowData?.period === period ? periodFlowData : undefined;
   const quote = intraday?.futuresQuote ?? null;
-  const snapshotDay = intraday?.snapshotDay;
-  const nowSec = useFuturesBoundarySeconds(enabled && isToday && snapshotDay === undefined);
-  const status = futuresFlowStatusAt(nowSec, snapshotDay);
   const futuresPart = periodFlow?.futures;
   const snapshot = isToday
     ? latestFuturesFlow(intraday?.points ?? [])
@@ -110,7 +105,7 @@ function FuturesStatus({ period, enabled }: { period: FuturesFlowPeriod; enabled
       <div className="mk-status-head">
         <h3>선물 현황</h3>
         {isToday ? (
-          <span className="mk-futures-tag" data-futures-status={status}>{FUTURES_FLOW_STATUS_LABEL[status]}</span>
+          <FuturesStatusTag status={status} />
         ) : (
           coverageText !== null && (
             <span className="mk-futures-tag mk-num" data-testid="futures-status-coverage">{coverageText}</span>

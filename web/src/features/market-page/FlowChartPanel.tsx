@@ -1,14 +1,16 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
+import type { Broker } from "../../api/generated/Broker";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewIndex } from "../../api/generated/MarketOverviewIndex";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
-import { useFuturesBoundarySeconds } from "../../api/serverClock";
 import { INDEX_BAR_LIMIT, useMarketFlow, useMarketIndex, useMarketIndexBars, useMarketIntraday } from "../../session/marketOverview";
+import { Skeleton } from "../overlay/State";
 import { useOverviewOn } from "../status/marketFeed";
 import { Segmented } from "../ui/Segmented";
 import { EmptyNote, FeedMark, FeedUnavailable, Loaded, PartView, SnapshotBadge } from "./CardPart";
 import { FlowPlot, type FlowHover, type LevelBase } from "./FlowPlot";
+import { FuturesStatusTag, useFuturesIntraday } from "./FuturesStatusTag";
 import {
   BASE_LINES,
   futuresIntradayChart,
@@ -23,9 +25,7 @@ import { formatSnapshotDayLabel, MARKET_LABEL } from "./derivedFormat";
 import {
   formatContractMonthLabel,
   formatLedgerCoverage,
-  FUTURES_FLOW_STATUS_LABEL,
   FUTURES_PERIOD_OPTIONS,
-  futuresFlowStatusAt,
   type FuturesFlowPeriod,
 } from "./futuresModel";
 import { barsOf } from "./indexBars";
@@ -201,6 +201,9 @@ function FuturesPeriodFlow({
   return (
     <Loaded query={query} label="선물 기간 누적선" skeleton={FLOW_SKELETON}>
       {(card) => {
+        if (card.period !== period) {
+          return <Skeleton label="선물 기간 누적선을 받는 중" shape={FLOW_SKELETON.shape} minHeight={FLOW_SKELETON.minHeight} />;
+        }
         if (card.futures === undefined) {
           return <div className="mk-flow-empty"><EmptyNote>선물 기간 수급 자료가 없습니다</EmptyNote></div>;
         }
@@ -236,6 +239,43 @@ function hoverText(hover: FlowHover | null, levelPrefix: string): string {
   return hover.level === null ? hover.label : `${hover.label} · ${levelPrefix} ${formatLevel(hover.level)}`;
 }
 
+function FlowPanelShell({
+  title,
+  source,
+  badges,
+  controls,
+  scopeKey,
+  hoverPrefix,
+  on,
+  children,
+}: {
+  title: string;
+  source: Broker | undefined;
+  badges?: ReactNode;
+  controls: ReactNode;
+  scopeKey: string;
+  hoverPrefix: string;
+  on: boolean;
+  children: (hovering: Hovering) => ReactNode;
+}) {
+  const [hovered, setHovered] = useState<{ key: string; hover: FlowHover } | null>(null);
+  const hover = hovered !== null && hovered.key === scopeKey ? hovered.hover : null;
+  const onHover = (next: FlowHover | null) => setHovered(next === null ? null : { key: scopeKey, hover: next });
+
+  return (
+    <section className="mk-flow-panel" aria-label="누적 순매수" data-card="flow">
+      <header className="mk-flow-bar">
+        <h3>{title}</h3>
+        <FeedMark received={source} />
+        {badges}
+        <span className="mk-hover-text mk-num" data-testid="flow-hover">{hoverText(hover, hoverPrefix)}</span>
+        <span className="mk-card-controls">{controls}</span>
+      </header>
+      {!on ? <FeedUnavailable /> : children({ hover, onHover })}
+    </section>
+  );
+}
+
 function SpotFlowChartPanel({
   selection,
   period,
@@ -253,23 +293,22 @@ function SpotFlowChartPanel({
   const periodOn = useOverviewOn("flow");
   const intradayOn = useOverviewOn("intradayFlow");
   const on = period === "today" ? intradayOn : periodOn;
-  const scopeKey = `${market}|${period}|${unit}`;
-  const [hovered, setHovered] = useState<{ key: string; hover: FlowHover } | null>(null);
-  const hover = hovered !== null && hovered.key === scopeKey ? hovered.hover : null;
-  const onHover = (next: FlowHover | null) => setHovered(next === null ? null : { key: scopeKey, hover: next });
   const intraday = useMarketIntraday(market, { enabled: enabled && on && period === "today" }).data;
   const snapshotDay = intraday?.snapshotDay;
   const intradaySource = intraday?.context.source;
-  const periodSource = useMarketFlow(market, period === "today" ? "20" : period, { enabled: enabled && on && period !== "today" }).data?.context.source;
+  const periodFlowData = useMarketFlow(market, period === "today" ? "20" : period, { enabled: enabled && on && period !== "today" }).data;
+  const periodSource = period !== "today" && periodFlowData?.period === period ? periodFlowData.context.source : undefined;
 
   return (
-    <section className="mk-flow-panel" aria-label="누적 순매수" data-card="flow">
-      <header className="mk-flow-bar">
-        <h3>{MARKET_LABEL[market]} 누적 순매수</h3>
-        <FeedMark received={period === "today" ? intradaySource : periodSource} />
-        {period === "today" && <SnapshotBadge day={snapshotDay} />}
-        <span className="mk-hover-text mk-num" data-testid="flow-hover">{hoverText(hover, "지수")}</span>
-        <span className="mk-card-controls">
+    <FlowPanelShell
+      title={`${MARKET_LABEL[market]} 누적 순매수`}
+      source={period === "today" ? intradaySource : periodSource}
+      badges={period === "today" ? <SnapshotBadge day={snapshotDay} /> : undefined}
+      scopeKey={`${market}|${period}|${unit}`}
+      hoverPrefix="지수"
+      on={on}
+      controls={
+        <>
           <Segmented
             label="단위"
             mode="pressed"
@@ -287,16 +326,17 @@ function SpotFlowChartPanel({
             options={PERIOD_OPTIONS}
             onChange={picker.onPeriodChange}
           />
-        </span>
-      </header>
-      {!on ? (
-        <FeedUnavailable />
-      ) : period === "today" ? (
-        <TodayFlow market={market} enabled={enabled} selection={selection} hover={hover} onHover={onHover} />
-      ) : (
-        <PeriodFlow market={market} period={period} unit={unit} enabled={enabled} selection={selection} hover={hover} onHover={onHover} />
-      )}
-    </section>
+        </>
+      }
+    >
+      {(hovering) =>
+        period === "today" ? (
+          <TodayFlow market={market} enabled={enabled} selection={selection} {...hovering} />
+        ) : (
+          <PeriodFlow market={market} period={period} unit={unit} enabled={enabled} selection={selection} {...hovering} />
+        )
+      }
+    </FlowPanelShell>
   );
 }
 
@@ -309,17 +349,10 @@ function FuturesFlowChartPanel({
 }) {
   const period = selection.futuresPeriod;
   const periodOn = useOverviewOn("flow");
-  const intradayOn = useOverviewOn("intradayFlow");
+  const { intraday, intradayOn, status, snapshotDay } = useFuturesIntraday(enabled && period === "today");
   const on = period === "today" ? intradayOn : periodOn;
-  const scopeKey = `futures|${period}`;
-  const [hovered, setHovered] = useState<{ key: string; hover: FlowHover } | null>(null);
-  const hover = hovered !== null && hovered.key === scopeKey ? hovered.hover : null;
-  const onHover = (next: FlowHover | null) => setHovered(next === null ? null : { key: scopeKey, hover: next });
-  const intraday = useMarketIntraday("kospi", { enabled: enabled && on && period === "today" }).data;
-  const periodCard = useMarketFlow("kospi", period === "today" ? "20" : period, { enabled: enabled && on && period !== "today" }).data;
-  const snapshotDay = intraday?.snapshotDay;
-  const nowSec = useFuturesBoundarySeconds(enabled && period === "today" && snapshotDay === undefined);
-  const status = futuresFlowStatusAt(nowSec, snapshotDay);
+  const periodFlowData = useMarketFlow("kospi", period === "today" ? "20" : period, { enabled: enabled && on && period !== "today" }).data;
+  const periodCard = period !== "today" && periodFlowData?.period === period ? periodFlowData : undefined;
   const contractLabel = intraday?.futuresQuote === undefined ? "" : formatContractMonthLabel(intraday.futuresQuote.contractMonth);
   const coverageText =
     period !== "today" && periodCard?.futures?.status === "ok"
@@ -327,41 +360,43 @@ function FuturesFlowChartPanel({
       : null;
 
   return (
-    <section className="mk-flow-panel" aria-label="누적 순매수" data-card="flow">
-      <header className="mk-flow-bar">
-        <h3>코스피200 선물 누적 순매수</h3>
-        <FeedMark received={period === "today" ? intraday?.context.source : periodCard?.context.source} />
-        {period === "today" && (
+    <FlowPanelShell
+      title="코스피200 선물 누적 순매수"
+      source={period === "today" ? intraday?.context.source : periodCard?.context.source}
+      badges={
+        period === "today" ? (
           <>
             {contractLabel !== "" && <span className="mk-futures-tag">{contractLabel}</span>}
-            <span className="mk-futures-tag" data-futures-status={status}>{FUTURES_FLOW_STATUS_LABEL[status]}</span>
+            <FuturesStatusTag status={status} />
             <SnapshotBadge day={snapshotDay} />
           </>
-        )}
-        {coverageText !== null && (
+        ) : coverageText !== null ? (
           <span className="mk-futures-tag mk-num" data-testid="futures-coverage">원장 {coverageText}</span>
-        )}
-        <span className="mk-hover-text mk-num" data-testid="flow-hover">{hoverText(hover, "선물")}</span>
-        <span className="mk-card-controls">
-          <Segmented
-            label="기간"
-            mode="pressed"
-            size="sm"
-            className="mk-flow-period"
-            value={period}
-            options={FUTURES_PERIOD_OPTIONS}
-            onChange={selection.selectFuturesPeriod}
-          />
-        </span>
-      </header>
-      {!on ? (
-        <FeedUnavailable />
-      ) : period === "today" ? (
-        <FuturesTodayFlow enabled={enabled} hover={hover} onHover={onHover} />
-      ) : (
-        <FuturesPeriodFlow period={period} enabled={enabled} hover={hover} onHover={onHover} />
-      )}
-    </section>
+        ) : undefined
+      }
+      scopeKey={`futures|${period}`}
+      hoverPrefix="선물"
+      on={on}
+      controls={
+        <Segmented
+          label="기간"
+          mode="pressed"
+          size="sm"
+          className="mk-flow-period"
+          value={period}
+          options={FUTURES_PERIOD_OPTIONS}
+          onChange={selection.selectFuturesPeriod}
+        />
+      }
+    >
+      {(hovering) =>
+        period === "today" ? (
+          <FuturesTodayFlow enabled={enabled} {...hovering} />
+        ) : (
+          <FuturesPeriodFlow period={period} enabled={enabled} {...hovering} />
+        )
+      }
+    </FlowPanelShell>
   );
 }
 

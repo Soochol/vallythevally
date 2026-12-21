@@ -10,18 +10,35 @@ export interface Spark {
   baseY: number;
 }
 
+export function seriesSparkOf(
+  points: readonly { at: number; value: number }[],
+  open: number,
+  close: number,
+  baseValue: number,
+  width: number,
+  height: number,
+): Spark | null {
+  const session = points.filter((point) => point.at >= open && point.at <= close).toSorted((a, b) => a.at - b.at);
+  if (session.length === 0) return null;
+  const values = [baseValue, ...session.map((point) => point.value)];
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const yOf = (value: number) => (high === low ? height / 2 : height - ((value - low) / (high - low)) * height);
+  const xOf = (at: number) => ((at - open) / (close - open)) * width;
+  const path = session.map((point, index) => `${index === 0 ? "M" : "L"}${xOf(point.at).toFixed(1)} ${yOf(point.value).toFixed(1)}`).join(" ");
+  return { path, baseY: yOf(baseValue) };
+}
+
 export function sparkOf(bars: readonly Bar[], day: KstDate | undefined, baseClose: number, width: number, height: number): Spark | null {
   const latest = bars.at(-1);
   if (latest === undefined) return null;
   const sessionDay = day ?? kstIsoDate(latest.t);
   const dayStart = Date.parse(`${sessionDay}T00:00:00+09:00`) / 1000;
-  const [open, close] = [dayStart + SESSION_OPEN_SECONDS, dayStart + SESSION_CLOSE_SECONDS];
-  const session = bars.filter((bar) => bar.t >= open && bar.t <= close).toSorted((a, b) => a.t - b.t);
-  if (session.length === 0) return null;
-  const values = [baseClose, ...session.map((bar) => bar.c)];
-  const [low, high] = [Math.min(...values), Math.max(...values)];
-  const yOf = (value: number) => (high === low ? height / 2 : height - ((value - low) / (high - low)) * height);
-  const xOf = (at: number) => ((at - open) / (close - open)) * width;
-  const path = session.map((bar, index) => `${index === 0 ? "M" : "L"}${xOf(bar.t).toFixed(1)} ${yOf(bar.c).toFixed(1)}`).join(" ");
-  return { path, baseY: yOf(baseClose) };
+  return seriesSparkOf(
+    bars.map((bar) => ({ at: bar.t, value: bar.c })),
+    dayStart + SESSION_OPEN_SECONDS,
+    dayStart + SESSION_CLOSE_SECONDS,
+    baseClose,
+    width,
+    height,
+  );
 }

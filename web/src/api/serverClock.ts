@@ -2,6 +2,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import { useServerCalendarStore } from "./serverMode";
+import { FUTURES_STATUS_BOUNDARIES_KST } from "../lib/intradayTimeAxis";
 import {
   afterHoursWindows,
   DEFAULT_TRADING_HOURS,
@@ -225,13 +226,7 @@ const marketBoundaryStore = createServerClockStore(
     }),
 );
 
-const FUTURES_BOUNDARIES_KST: readonly number[] = Object.freeze([
-  kstSec(7, 45),
-  kstSec(8, 45),
-  kstSec(15, 45),
-  kstSec(16, 10),
-]);
-const futuresBoundaryStore = createServerClockStore((nowMs) => nextBoundaryDelayMs(nowMs, FUTURES_BOUNDARIES_KST));
+const futuresBoundaryStore = createServerClockStore((nowMs) => nextBoundaryDelayMs(nowMs, FUTURES_STATUS_BOUNDARIES_KST));
 
 function useClockStore(store: ReturnType<typeof createServerClockStore>, enabled: boolean): UnixSeconds {
   const origin = useServerClock((s) => s.serverTimeOrigin);

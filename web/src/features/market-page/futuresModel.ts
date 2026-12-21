@@ -2,10 +2,15 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewFuturesDay } from "../../api/generated/MarketOverviewFuturesDay";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import { MINUS } from "../../lib/format";
-import { FUTURES_DAY_END, FUTURES_DAY_START } from "../../lib/intradayTimeAxis";
+import {
+  FUTURES_DAY_START_SEC,
+  FUTURES_TALLY_END_SEC,
+  FUTURES_TALLY_START_SEC,
+  OBSERVATION_ROLLOVER_SEC,
+} from "../../lib/intradayTimeAxis";
 import { DAY_SECONDS, KST_OFFSET_SECONDS } from "../../lib/kst";
 import { PERIOD_DAYS, PERIOD_LABEL } from "./flowPeriod";
-import type { Spark } from "./indexSpark";
+import { seriesSparkOf, type Spark } from "./indexSpark";
 import { formatCount } from "./marketFormat";
 
 export type FuturesFlowStatus = "provisional" | "tallying" | "confirmed";
@@ -16,16 +21,12 @@ export const FUTURES_FLOW_STATUS_LABEL: Record<FuturesFlowStatus, string> = {
   confirmed: "확정",
 };
 
-const OBSERVATION_DAY_ROLLOVER_SEC = 7 * 3_600 + 45 * 60;
-const FUTURES_CLOSE_SEC = FUTURES_DAY_END * 60;
-const FUTURES_TALLY_CONFIRM_SEC = 16 * 3_600 + 10 * 60;
-
 export function futuresFlowStatusAt(nowSec: number, snapshotDay: KstDate | undefined): FuturesFlowStatus {
   if (snapshotDay !== undefined) return "confirmed";
   const tod = (((Math.floor(nowSec) + KST_OFFSET_SECONDS) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
-  if (tod < OBSERVATION_DAY_ROLLOVER_SEC) return "confirmed";
-  if (tod < FUTURES_CLOSE_SEC) return "provisional";
-  if (tod < FUTURES_TALLY_CONFIRM_SEC) return "tallying";
+  if (tod < OBSERVATION_ROLLOVER_SEC) return "confirmed";
+  if (tod < FUTURES_TALLY_START_SEC) return "provisional";
+  if (tod < FUTURES_TALLY_END_SEC) return "tallying";
   return "confirmed";
 }
 
@@ -57,22 +58,8 @@ export function futuresPriceSpark(
   height: number,
 ): Spark | null {
   const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
-  const open = dayStart + FUTURES_DAY_START * 60;
-  const close = dayStart + FUTURES_DAY_END * 60;
-  const session = points
-    .filter((point): point is MarketOverviewIntradayPoint & { futuresPrice: number } =>
-      point.futuresPrice !== undefined && point.at >= open && point.at <= close,
-    )
-    .toSorted((a, b) => a.at - b.at);
-  if (session.length === 0) return null;
-  const values = [basePrice, ...session.map((point) => point.futuresPrice)];
-  const [low, high] = [Math.min(...values), Math.max(...values)];
-  const yOf = (value: number) => (high === low ? height / 2 : height - ((value - low) / (high - low)) * height);
-  const xOf = (at: number) => ((at - open) / (close - open)) * width;
-  const path = session
-    .map((point, index) => `${index === 0 ? "M" : "L"}${xOf(point.at).toFixed(1)} ${yOf(point.futuresPrice).toFixed(1)}`)
-    .join(" ");
-  return { path, baseY: yOf(basePrice) };
+  const priced = points.flatMap((point) => (point.futuresPrice === undefined ? [] : [{ at: point.at, value: point.futuresPrice }]));
+  return seriesSparkOf(priced, dayStart + FUTURES_DAY_START_SEC, dayStart + FUTURES_TALLY_START_SEC, basePrice, width, height);
 }
 
 export interface FuturesFlowSnapshot {

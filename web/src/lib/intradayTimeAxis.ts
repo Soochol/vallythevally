@@ -2,6 +2,16 @@ export const REGULAR_START = 9 * 60;
 export const REGULAR_END = 15 * 60 + 30;
 export const FUTURES_DAY_START = 8 * 60 + 45;
 export const FUTURES_DAY_END = 15 * 60 + 45;
+export const OBSERVATION_ROLLOVER_SEC = 7 * 3_600 + 45 * 60;
+export const FUTURES_DAY_START_SEC = FUTURES_DAY_START * 60;
+export const FUTURES_TALLY_START_SEC = FUTURES_DAY_END * 60;
+export const FUTURES_TALLY_END_SEC = 16 * 3_600 + 10 * 60;
+export const FUTURES_STATUS_BOUNDARIES_KST: readonly number[] = Object.freeze([
+  OBSERVATION_ROLLOVER_SEC,
+  FUTURES_DAY_START_SEC,
+  FUTURES_TALLY_START_SEC,
+  FUTURES_TALLY_END_SEC,
+]);
 
 export interface NumericRange {
   readonly min: number;

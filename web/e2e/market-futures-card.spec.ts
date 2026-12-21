@@ -206,6 +206,51 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     ).toBe(true);
   });
 
+  test("선물 기간 전환(5일→20일) 응답 대기 중에 이전 기간 커버리지나 합계가 잘못 표시되지 않는다", async ({ page, scenario }) => {
+    const base20 = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=20"), "GET")!.body as Record<string, unknown>;
+    const twelveDays = Array.from({ length: 12 }, (_, idx) => ({
+      date: `2026-10-${String(12 + idx).padStart(2, "0")}`,
+      foreignEok: 100,
+      institutionEok: -60,
+      individualEok: -40,
+      foreignContracts: 150,
+      institutionContracts: -90,
+      individualContracts: -60,
+    }));
+    const held20 = scenario.hold(
+      (url) => url.pathname === "/api/market-overview/flow" && url.searchParams.get("market") === "kospi" && url.searchParams.get("period") === "20",
+    );
+
+    await page.goto("/market");
+    await futuresCard(page).click();
+
+    const flow = card(page, "누적 순매수");
+    const periodGroup = flow.getByRole("group", { name: "기간" });
+    const status = page.getByTestId("market-status");
+
+    await periodGroup.getByRole("button", { name: "5일", exact: true }).click();
+    await expect(flow.getByTestId("futures-coverage")).toContainText("3/5일");
+    await expect(status.getByTestId("futures-status-coverage")).toHaveText("3/5일");
+
+    await periodGroup.getByRole("button", { name: "20일", exact: true }).click();
+    await held20.received;
+
+    await expect(flow.getByTestId("futures-coverage")).toHaveCount(0);
+    await expect(status.getByTestId("futures-status-coverage")).toHaveCount(0);
+    await expect(status.locator('[data-stat="futuresForeign"] b')).toHaveText("—");
+
+    held20.reply({
+      body: {
+        ...base20,
+        futures: { status: "ok", value: { index: "kospi200", coverageDays: 12, days: twelveDays } },
+      },
+    });
+
+    await expect(flow.getByTestId("futures-coverage")).toContainText("12/20일");
+    await expect(status.getByTestId("futures-status-coverage")).toHaveText("12/20일");
+    await expect(status.locator('[data-stat="futuresForeign"] b')).toHaveText("+1,200억");
+  });
+
   test("AC8: 선물 시세가 빠져도 카드·현물 카드·3개 수급 누적선이 오류 배너 없이 유지된다", async ({ page, scenario }) => {
     const base = marketOverviewBaseline(new URL("http://host/api/market-overview/flow/intraday?market=kospi"), "GET")!.body as {
       context: Record<string, unknown>;

@@ -12,8 +12,10 @@ import {
   formatMinuteClock,
   FUTURES_DAY_END,
   FUTURES_DAY_START,
+  FUTURES_TALLY_END_SEC,
   REGULAR_END,
   REGULAR_START,
+  type NumericRange,
 } from "../../lib/intradayTimeAxis";
 import { kstIsoDate } from "../../lib/kst";
 import { formatKstClock } from "../../lib/time";
@@ -69,8 +71,7 @@ export type FlowXAxis =
       readonly dayStart: number;
       readonly latestAt: number;
       readonly lastStopAt: number;
-      readonly sessionStartMinute?: number;
-      readonly sessionEndMinute?: number;
+      readonly sessionWindow: NumericRange;
     }
   | { readonly kind: "linear" };
 
@@ -189,7 +190,13 @@ export function intradayChart(day: KstDate, points: readonly MarketOverviewIntra
   return {
     from,
     to,
-    xAxis: { kind: "intraday", dayStart, latestAt, lastStopAt },
+    xAxis: {
+      kind: "intraday",
+      dayStart,
+      latestAt,
+      lastStopAt,
+      sessionWindow: { min: REGULAR_START, max: REGULAR_END },
+    },
     stops: plottedPoints.map(({ at }) => ({ at, label: formatKstClock(at) })),
     series,
     levels,
@@ -241,8 +248,6 @@ export function periodChart(investors: readonly MarketOverviewInvestorDay[], day
   };
 }
 
-const FUTURES_TALLY_END_SECONDS = 16 * 3_600 + 10 * 60;
-
 interface ClampedFuturesSample {
   readonly at: number;
   foreign: number | null;
@@ -258,7 +263,7 @@ export function futuresIntradayChart(day: KstDate, points: readonly MarketOvervi
   const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
   const from = dayStart + FUTURES_DAY_START * 60;
   const to = dayStart + FUTURES_DAY_END * 60;
-  const tallyEnd = dayStart + FUTURES_TALLY_END_SECONDS;
+  const tallyEnd = dayStart + FUTURES_TALLY_END_SEC;
 
   const levels: PlotPoint[] = [];
   const flowByAt = new Map<number, ClampedFuturesSample>();
@@ -319,8 +324,7 @@ export function futuresIntradayChart(day: KstDate, points: readonly MarketOvervi
       dayStart,
       latestAt: lastStopAt,
       lastStopAt,
-      sessionStartMinute: FUTURES_DAY_START,
-      sessionEndMinute: FUTURES_DAY_END,
+      sessionWindow: { min: FUTURES_DAY_START, max: FUTURES_DAY_END },
     },
     stops: stopTimes.map((at) => ({ at, label: formatKstClock(at) })),
     series: {
@@ -346,15 +350,13 @@ export function futuresPeriodChart(days: readonly MarketOverviewFuturesDay[]): F
   const lineOf = (netOf: (day: MarketOverviewFuturesDay) => number) =>
     segmentsOf(runningTotals(dates, new Map(ordered.map((day) => [day.date, netOf(day)]))));
   const cumulativeContracts = (read: (day: MarketOverviewFuturesDay) => number | undefined): Map<number, number> => {
-    const map = new Map<number, number>();
-    if (!ordered.every((day) => read(day) !== undefined)) return map;
-    let total = 0;
-    map.set(0, 0);
-    for (let index = 0; index < ordered.length; index += 1) {
-      total += read(ordered[index]!)!;
-      map.set(index + 1, total);
+    const netByDate = new Map<string, number>();
+    for (const day of ordered) {
+      const value = read(day);
+      if (value === undefined) return new Map();
+      netByDate.set(day.date, value);
     }
-    return map;
+    return new Map(runningTotals(dates, netByDate).flatMap(({ at, value }) => (value === null ? [] : [[at, value] as const])));
   };
   const labelAt = (at: number): string => (at === 0 ? dates[0]! : dates[at - 1]!);
   const sliceStart = crossesYear(dates[0]!, dates.at(-1)!) ? 2 : 5;
@@ -433,13 +435,7 @@ export function buildPlotXProjection(chart: FlowChart, xRange: PlotXRange, width
   const plotWidth = Math.max(1, width);
   switch (chart.xAxis.kind) {
     case "intraday": {
-      const {
-        dayStart,
-        latestAt,
-        lastStopAt,
-        sessionStartMinute = REGULAR_START,
-        sessionEndMinute = REGULAR_END,
-      } = chart.xAxis;
+      const { dayStart, latestAt, lastStopAt, sessionWindow } = chart.xAxis;
       const latestMinute = (latestAt - dayStart) / 60;
       const lastStopMinute = (lastStopAt - dayStart) / 60;
       const domain = computeTimeDomain(
@@ -448,7 +444,7 @@ export function buildPlotXProjection(chart: FlowChart, xRange: PlotXRange, width
           Math.ceil((xRange.to - dayStart) / 60),
           latestMinute,
         ],
-        { min: sessionStartMinute, max: sessionEndMinute },
+        sessionWindow,
       );
       const scale = computeTimeScale(domain, latestMinute, 0, plotWidth, plotWidth);
       const fold: PlotFoldBand | null =

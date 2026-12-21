@@ -1,13 +1,11 @@
 import type { Market } from "../../api/generated/Market";
-import { useFuturesBoundarySeconds } from "../../api/serverClock";
 import { useMarketIndex, useMarketIndexBars, useMarketIntraday } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
 import { SnapshotBadge } from "./CardPart";
+import { FuturesStatusTag, useFuturesIntraday } from "./FuturesStatusTag";
 import { MARKET_LABEL } from "./derivedFormat";
 import {
   formatContractMonthLabel,
-  FUTURES_FLOW_STATUS_LABEL,
-  futuresFlowStatusAt,
   futuresPriceSpark,
   latestFuturesFlow,
 } from "./futuresModel";
@@ -74,12 +72,8 @@ function FuturesCard({
   onSelect: () => void;
   enabled: boolean;
 }) {
-  const flowOn = useOverviewOn("intradayFlow");
-  const intraday = useMarketIntraday("kospi", { enabled: enabled && flowOn }).data;
+  const { intraday, status, snapshotDay } = useFuturesIntraday(enabled);
   const quote = intraday?.futuresQuote ?? null;
-  const snapshotDay = intraday?.snapshotDay;
-  const nowSec = useFuturesBoundarySeconds(enabled && snapshotDay === undefined);
-  const status = futuresFlowStatusAt(nowSec, snapshotDay);
   const contractLabel = quote === null ? "" : formatContractMonthLabel(quote.contractMonth);
   const latestFlow = latestFuturesFlow(intraday?.points ?? []);
   const foreignEok = latestFlow.foreignEok;
@@ -95,7 +89,7 @@ function FuturesCard({
       <span className="mk-icard-name">
         코스피200 선물
         {contractLabel !== "" && <span className="mk-futures-tag" data-testid="futures-contract">{contractLabel}</span>}
-        <span className="mk-futures-tag" data-futures-status={status}>{FUTURES_FLOW_STATUS_LABEL[status]}</span>
+        <FuturesStatusTag status={status} />
         <SnapshotBadge day={snapshotDay} />
       </span>
       <span className="mk-icard-body">
