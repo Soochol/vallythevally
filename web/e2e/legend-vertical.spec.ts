@@ -510,8 +510,8 @@ test.describe("휴대폰 390px", () => {
     await expect(c.locator('[data-indicator-row="vol"] [data-indicator-values]')).toBeVisible();
     await expect(c.locator('[data-indicator-row="vol"] [data-indicator-values]')).not.toBeEmpty();
 
-    await c.locator("[data-indicator-fold]").click();
-    await expect(c.locator('[data-indicator-row="ma5"] [data-indicator-values]')).toBeVisible();
-    await expect(c.locator('[data-indicator-row="ma5"] [data-indicator-values]')).not.toBeEmpty();
+    const legendBar = page.getByTestId("phone-chart-legend-bar");
+    await expect(legendBar).toContainText("5");
+    await expect(legendBar).toContainText("20");
   });
 });

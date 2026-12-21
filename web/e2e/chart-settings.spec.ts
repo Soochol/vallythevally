@@ -673,7 +673,7 @@ test("가격 패널에 겹친 거래량의 범례 줄도 범례를 끄면 숨는
   await expect(ohlc(page)).toBeVisible();
 });
 
-test("390x844에서 범례를 끄면 봉 값 줄만 남고 휴대폰 머리의 거래소는 그대로다", async ({ page }) => {
+test("390x844에서 상단 범례 띠에 봉 값 줄이 보이고 차트 안 범례는 숨겨지며 종목 바꾸기 시트에서 거래소를 바꿀 수 있다", async ({ page }) => {
   await page.addInitScript(
     (settings) => {
       localStorage.setItem(
@@ -697,10 +697,13 @@ test("390x844에서 범례를 끄면 봉 값 줄만 남고 휴대폰 머리의 �
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?screen=stock&code=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(ohlc(page)).toBeVisible();
+  await expect(page.getByTestId("phone-chart-legend-bar")).toBeVisible();
+  await expect(page.getByTestId("phone-chart-legend-bar")).toContainText("시");
   await expect(legendRows(page).maRow).toBeHidden();
   await expect(legendRows(page).compareRow).toBeHidden();
-  await expect(page.getByRole("combobox", { name: "거래소", exact: true })).toBeVisible();
+  await page.getByTestId("phone-stock-picker").click();
+  const sheet = page.getByTestId("phone-symbol-switch-sheet");
+  await expect(sheet.getByRole("button", { name: "통합", exact: true })).toBeVisible();
 });
 
 test("봉 값 등락률 스위치는 시·고·저·종 옆에 직전 봉 종가 대비 %를 붙이고, 십자선이 가리키는 봉을 따른다", async ({ page, scenario }) => {

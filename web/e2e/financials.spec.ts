@@ -30,9 +30,14 @@ async function seed(scenario: Scenario, period: "Q" | "Y" = "Y", alsoPeriods: re
 
 async function choosePeriod(page: Page, phone: boolean, label: string) {
   if (phone) {
-    const button = page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: label, exact: true });
-    await button.scrollIntoViewIfNeeded();
-    await button.click();
+    if (label === "분기" || label === "년") {
+      await page.getByTestId("phone-chart-more-periods").click();
+      await page.getByRole("menu", { name: "다른 주기" }).getByRole("menuitemradio", { name: label, exact: true }).click();
+    } else {
+      const button = page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: label, exact: true });
+      await button.scrollIntoViewIfNeeded();
+      await button.click();
+    }
   } else {
     await pickChartPeriod(page, label);
   }
@@ -125,9 +130,6 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     }
     const revenue = page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ });
     if (phone) {
-      await page.getByTestId("phone-stock-chart-handle").click();
-      await page.getByTestId("phone-stock-chart-handle").click();
-      await expect(page.getByTestId("phone-stock-chart-stage")).toHaveAttribute("data-chart-height", "expanded");
       await revenue.locator("[data-indicator-edit]").click();
       const sheet = page.getByRole("dialog", { name: "지표 더하기", exact: true });
       await expect(sheet).toBeVisible();
@@ -213,17 +215,15 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     await refresh(page);
     await expect(row(page, "revenue")).toContainText("갱신 실패");
     await choosePeriod(page, phone, "일");
-    if (phone) await cell(page).locator("[data-indicator-fold]:visible").click();
-    await expect(row(page, "ma")).toBeVisible();
+    if (phone) {
+      await expect(page.getByTestId("phone-chart-legend-bar")).toContainText("5");
+    } else {
+      await expect(row(page, "ma")).toBeVisible();
+    }
     await choosePeriod(page, phone, "년");
     financial.show();
     await refresh(page);
     await expect(row(page, "revenue")).toContainText("확인 완료");
-    if (phone) {
-      await page.getByTestId("phone-stock-chart-handle").click();
-      await page.getByTestId("phone-stock-chart-handle").click();
-      await expect(page.getByTestId("phone-stock-chart-stage")).toHaveAttribute("data-chart-height", "expanded");
-    }
     await row(page, "revenue").locator("summary").click();
     await expect(row(page, "revenue").locator("details")).toContainText("마지막 확인");
     await selectOption(row(page, "revenue").getByRole("combobox"), { index: 1 });

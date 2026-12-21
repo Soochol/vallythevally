@@ -11,9 +11,8 @@ test("폰 머리에서 사유 없는 연결 실패 문구가 줄어 지수 가�
   const status = page.locator("header").getByRole("status").filter({ hasText: "시세에 연결하지 못했습니다" }).first();
   await expect(status).toBeVisible();
   await expect(status).toHaveText("시세에 연결하지 못했습니다");
-  const sizes = await status.evaluate((element) => {
-    const row = element.parentElement!;
-    const price = row.firstElementChild!;
+  const sizes = await page.evaluate(() => {
+    const price = document.querySelector("[data-testid='phone-stock-price']")!;
     return { price: price.getBoundingClientRect().width, scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth };
   });
   expect(sizes.price).toBeGreaterThan(80);

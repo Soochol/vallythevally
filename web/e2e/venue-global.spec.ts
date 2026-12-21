@@ -214,12 +214,15 @@ test.describe("데스크톱", () => {
 test.describe("휴대폰 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("머리의 거래소 단추가 같은 앱 전체 설정을 바꾼다", async ({ page, scenario }) => {
+  test("종목 바꾸기 시트의 거래소 단추가 같은 앱 전체 설정을 바꾼다", async ({ page, scenario }) => {
     const seen = recordBars(page);
     await page.goto("/?symbol=005930");
     await drawn(cell(page), /^칸 1: 삼성전자 통합 일$/);
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeHidden();
-    await pickDesktopVenue(page, "KRX");
+    await page.getByTestId("phone-stock-picker").click();
+    const sheet = page.getByTestId("phone-symbol-switch-sheet");
+    await sheet.getByRole("button", { name: "KRX", exact: true }).click();
+    await sheet.getByRole("button", { name: "닫기", exact: true }).click();
     await drawn(cell(page), /^칸 1: 삼성전자 KRX 일$/);
     expect(lastRequest(seen, "005930")?.venue).toBe("krx");
     await pollSaved(() => savedVenue(scenario)).toBe("krx");

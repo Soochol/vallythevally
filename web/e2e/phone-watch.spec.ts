@@ -235,7 +235,7 @@ test("200종목 목록에서 DOM 행 30 이하와 보이는 줄 시세 구독 24
     }),
   });
 
-  await page.getByTestId("phone-brand-home").click();
+  await openPhoneMenuItem(page, "홈");
   await pollSaved(() => latestWatch()).toEqual([]);
 
   await openPhoneMenuItem(page, "관심종목");

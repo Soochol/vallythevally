@@ -86,9 +86,14 @@ test.describe("휴대폰 390px", () => {
     await expectCellShows("삼성전자 통합 5분", "combined", "5m");
     await choose(chips, "월");
     await expectCellShows("삼성전자 통합 월", "combined", "M");
-    await pickDesktopVenue(page, "KRX");
+    await page.getByTestId("phone-stock-picker").click();
+    const sheet = page.getByTestId("phone-symbol-switch-sheet");
+    await sheet.getByRole("button", { name: "KRX", exact: true }).click();
+    await sheet.getByRole("button", { name: "닫기", exact: true }).click();
     await expectCellShows("삼성전자 KRX 월", "krx", "M");
-    await pickDesktopVenue(page, "NXT");
+    await page.getByTestId("phone-stock-picker").click();
+    await sheet.getByRole("button", { name: "NXT", exact: true }).click();
+    await sheet.getByRole("button", { name: "닫기", exact: true }).click();
     await expectCellShows("삼성전자 NXT 월", "nxt", "M");
   });
 });

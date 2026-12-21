@@ -1178,7 +1178,7 @@ test("휴대폰 세로 화면의 과거 보기 필은 종목명을 가리지 않
   await page.setViewportSize(PHONE.viewport);
   await page.goto(`/?screen=stock&code=${SYMBOL}`);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "분", exact: true }).click();
+  await page.getByRole("navigation", { name: "봉 주기" }).locator('[data-period-chip="minute"]').click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
 
@@ -1259,7 +1259,7 @@ test("휴대폰 세로 화면에서 과거 보기 필로 달력을 열어도 모
   await page.setViewportSize(PHONE.viewport);
   await page.goto(`/?screen=stock&code=${SYMBOL}`);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "분", exact: true }).click();
+  await page.getByRole("navigation", { name: "봉 주기" }).locator('[data-period-chip="minute"]').click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
 
@@ -1434,21 +1434,22 @@ test("일봉 차트 창 머리에도 달력 트리거가 보이고 날짜를 고
   await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe("2026-11-04");
 });
 
-test("휴대폰 봉 주기 줄 끝의 달력 버튼으로 분봉과 일봉에서 과거 날짜를 열고 44px 터치 영역을 지킨다", async ({ page, scenario }) => {
+test("휴대폰 다른 주기 메뉴의 과거 날짜 선택으로 분봉과 일봉에서 과거 날짜를 열고 44px 터치 영역을 지킨다", async ({ page, scenario }) => {
   seed(scenario, [MINUTE]);
   await page.setViewportSize(PHONE.viewport);
   await page.goto(`/?screen=stock&code=${SYMBOL}`);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "분", exact: true }).click();
+  await page.getByRole("navigation", { name: "봉 주기" }).locator('[data-period-chip="minute"]').click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
 
-  const phoneCalBtn = page.locator("[data-jump-cal-trigger]");
-  await expect(phoneCalBtn).toBeVisible();
+  const moreBtn = page.getByTestId("phone-chart-more-periods");
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
-  await phoneCalBtn.click();
+  await moreBtn.click();
+  const periodMenu = page.getByRole("menu", { name: "다른 주기", exact: true });
+  await periodMenu.getByRole("menuitem", { name: "과거 날짜 선택", exact: true }).click();
   const cal = jumpCalendar(page);
   await expect(cal).toBeVisible();
   await cal.locator('[data-date="2026-11-05"]').click();
@@ -1458,22 +1459,27 @@ test("휴대폰 봉 주기 줄 끝의 달력 버튼으로 분봉과 일봉에서
   await expect(phonePill).toBeVisible();
   await expect(phonePill).toContainText("2026-11-05");
   await expect(phonePill).toContainText("목");
-  await expect(phoneCalBtn).toHaveCount(0);
+  await moreBtn.click();
+  await expect(periodMenu.getByRole("menuitem", { name: "과거 날짜 선택", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
   await phonePill.locator("[data-jump-live]").click();
   await expect(phonePill).toBeHidden();
-  await expect(phoneCalBtn).toBeVisible();
 
   await page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /일$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await expect(phoneCalBtn).toBeVisible();
+  await moreBtn.click();
+  await expect(periodMenu.getByRole("menuitem", { name: "과거 날짜 선택", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expectTouchTargets(page);
 
   await page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "주", exact: true }).click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /주$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await expect(phoneCalBtn).toHaveCount(0);
+  await moreBtn.click();
+  await expect(periodMenu.getByRole("menuitem", { name: "과거 날짜 선택", exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
 });

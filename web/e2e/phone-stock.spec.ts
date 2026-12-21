@@ -64,7 +64,7 @@ test.beforeEach(({ scenario }) => {
   });
 });
 
-test("종목 페이지는 사이트 머리·차트·구획·행동 막대를 그리고 하단 탭 줄과 주문 단추가 없다", async ({ page }) => {
+test("종목 페이지는 한 줄 머리·하단 5탭·차트 툴바를 그리고 옛 행동 막대와 주문 단추가 없다", async ({ page }) => {
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
@@ -72,20 +72,20 @@ test("종목 페이지는 사이트 머리·차트·구획·행동 막대를 그
   await expect(page.getByTestId("phone-site-header")).toBeVisible();
   await expect(page.getByTestId("phone-stock-header")).toBeVisible();
   await expect(page.getByTestId("phone-stock-name")).toHaveText("삼성전자");
-  await expect(page.getByTestId("phone-open-full-chart")).toBeVisible();
+  await expect(page.getByTestId("phone-stock-action-bar")).toHaveCount(0);
   await shot(page, "2309-stock.png");
 
-  const tabs = page.getByRole("tablist", { name: "종목 구획" });
+  const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
   await expect(tabs.getByRole("tab")).toHaveCount(5);
-  for (const label of ["호가", "체결", "수급", "정보", "커뮤니티"]) {
-    await expect(tabs.getByRole("tab", { name: label, exact: true })).toBeVisible();
-  }
+  const labels = await tabs.getByRole("tab").evaluateAll((nodes) =>
+    nodes.map((node) => (node.textContent ?? "").trim()),
+  );
+  expect(labels).toEqual(["차트", "호가", "수급", "정보", "의견"]);
 
-  const actionBar = page.getByTestId("phone-stock-action-bar");
-  await expect(actionBar).toBeVisible();
-  for (const label of ["관심", "복기", "가격 알림선"]) {
-    await expect(actionBar.getByRole("button", { name: label, exact: true })).toBeVisible();
-  }
+  await expect(page.getByTestId("phone-stock-star")).toBeVisible();
+  await expect(page.getByTestId("phone-stock-alert-btn")).toBeVisible();
+  await expect(page.getByTestId("phone-stock-indicator-btn")).toBeVisible();
+  await expect(page.getByTestId("phone-replay-toggle")).toBeVisible();
 
   const orderButtons = await page.getByRole("button").evaluateAll((nodes) =>
     nodes
@@ -101,33 +101,29 @@ test("종목 페이지는 사이트 머리·차트·구획·행동 막대를 그
   await expectNoHorizontalScroll(page);
 });
 
-test("손잡이로 차트 높이를 접힘·기본·크게 3단으로 바꾸고 접힘에서 10단 호가가 보인다", async ({ page }) => {
+test("차트 탭은 600px 이상 차트를 그리고 호가 탭은 7단 기본과 10단 확장을 전환한다", async ({ page }) => {
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
-  const stage = page.getByTestId("phone-stock-chart-stage");
-  const handle = page.getByTestId("phone-stock-chart-handle");
+  const stageBox = (await page.getByTestId("phone-stock-chart-stage").boundingBox())!;
+  expect(stageBox.height).toBeGreaterThanOrEqual(600);
 
-  await expect(stage).toHaveAttribute("data-chart-height", "default");
-  await expect(page.locator("[data-book-row]")).toHaveCount(10);
+  const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
+  await tabs.getByRole("tab", { name: "호가", exact: true }).click();
+  await expect(page.locator("[data-book-row]")).toHaveCount(14);
 
-  await handle.click();
-  await expect(stage).toHaveAttribute("data-chart-height", "collapsed");
+  const depthToggle = page.getByTestId("phone-book-depth-toggle");
+  await depthToggle.click();
   await expect(page.locator("[data-book-row]")).toHaveCount(20);
 
-  await handle.click();
-  await expect(stage).toHaveAttribute("data-chart-height", "expanded");
-  await expect(page.locator("[data-book-row]")).toHaveCount(10);
-
-  await handle.click();
-  await expect(stage).toHaveAttribute("data-chart-height", "default");
+  await depthToggle.click();
+  await expect(page.locator("[data-book-row]")).toHaveCount(14);
 });
 
-test("구획 전환과 가로 밀기에서 보이는 구획만 실시간 구독하고 차트 위 밀기는 구획을 바꾸지 않는다", async ({ page, scenario }) => {
-  await page.goto(`/?screen=stock&code=${CODE}&section=book`);
+test("하단 탭 전환에서 보이는 탭만 실시간 구독하고 차트 위 밀기는 탭을 바꾸지 않는다", async ({ page, scenario }) => {
+  await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-
-  await pollSaved(() => activeFeedCount(scenario, "book")).toBe(1);
+  expect(activeFeedCount(scenario, "book")).toBe(0);
   expect(activeFeedCount(scenario, "trades")).toBe(0);
 
   const chartBox = (await page.getByTestId("phone-stock-chart-stage").boundingBox())!;
@@ -135,30 +131,29 @@ test("구획 전환과 가로 밀기에서 보이는 구획만 실시간 구독�
   await page.mouse.down();
   await page.mouse.move(chartBox.x + chartBox.width * 0.2, chartBox.y + chartBox.height * 0.5, { steps: 6 });
   await page.mouse.up();
-  await expect(page.getByRole("tablist", { name: "종목 구획" }).getByRole("tab", { name: "호가", exact: true })).toHaveAttribute("aria-selected", "true");
 
-  const panel = page.getByRole("tabpanel");
-  const panelBox = (await panel.boundingBox())!;
-  await page.mouse.move(panelBox.x + panelBox.width * 0.8, panelBox.y + panelBox.height * 0.5);
-  await page.mouse.down();
-  await page.mouse.move(panelBox.x + panelBox.width * 0.15, panelBox.y + panelBox.height * 0.5, { steps: 6 });
-  await page.mouse.up();
+  const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
+  await expect(tabs.getByRole("tab", { name: "차트", exact: true })).toHaveAttribute("aria-selected", "true");
 
-  await expect(page.getByRole("tablist", { name: "종목 구획" }).getByRole("tab", { name: "체결", exact: true })).toHaveAttribute("aria-selected", "true");
+  await tabs.getByRole("tab", { name: "호가", exact: true }).click();
+  await pollSaved(() => activeFeedCount(scenario, "book")).toBe(1);
+  await pollSaved(() => activeFeedCount(scenario, "trades")).toBe(1);
+
+  await page.getByTestId("phone-book-all-trades").click();
   await pollSaved(() => activeFeedCount(scenario, "book")).toBe(0);
   await pollSaved(() => activeFeedCount(scenario, "trades")).toBe(1);
 
-  await page.getByRole("tablist", { name: "종목 구획" }).getByRole("tab", { name: "수급", exact: true }).click();
+  await tabs.getByRole("tab", { name: "수급", exact: true }).click();
   await pollSaved(() => activeFeedCount(scenario, "trades")).toBe(0);
   expect(activeFeedCount(scenario, "book")).toBe(0);
 });
 
-test("행동 막대의 관심·가격 알림선 시트가 동작하고 입력칸이 16px 이상이다", async ({ page }) => {
+test("가격 알림선 시트가 동작하고 입력칸이 16px 이상이며 새로고침 뒤에도 유지된다", async ({ page }) => {
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
-  const actionBar = page.getByTestId("phone-stock-action-bar");
-  await actionBar.getByRole("button", { name: "가격 알림선", exact: true }).click();
+  const alertBtn = page.getByTestId("phone-stock-alert-btn");
+  await alertBtn.click();
   const dialog = page.getByRole("dialog", { name: "가격 알림선" });
   await expect(dialog).toBeVisible();
 
@@ -169,20 +164,20 @@ test("행동 막대의 관심·가격 알림선 시트가 동작하고 입력칸
   await input.fill("75000");
   await dialog.getByRole("button", { name: "추가", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(actionBar.getByRole("button", { name: "알림선 1", exact: true })).toBeVisible();
+  await expect(alertBtn).toHaveAttribute("aria-label", "가격 알림선 (1)");
   await expect(chartOf(cell(page))).toHaveAttribute("data-price-alert-count", "1");
 
-  await actionBar.getByRole("button", { name: "알림선 1", exact: true }).click();
+  await alertBtn.click();
   await expect(dialog).toBeVisible();
   await dialog.getByRole("textbox").fill("0.4");
   await dialog.getByRole("button", { name: "추가", exact: true }).click();
-  await expect(actionBar.getByRole("button", { name: "알림선 2", exact: true })).toBeVisible();
+  await expect(alertBtn).toHaveAttribute("aria-label", "가격 알림선 (2)");
   await expect(chartOf(cell(page))).toHaveAttribute("data-price-alert-count", "2");
 
   await page.reload();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   await expect(chartOf(cell(page))).toHaveAttribute("data-price-alert-count", "2");
-  await actionBar.getByRole("button", { name: "알림선 2", exact: true }).click();
+  await alertBtn.click();
   await expect(dialog.getByRole("list", { name: "저장된 가격 알림선" })).toContainText("0.4");
   await expect(dialog.getByRole("list", { name: "저장된 가격 알림선" })).toContainText("75,000");
 });
@@ -208,7 +203,7 @@ test("전역 검색은 PC 레이아웃을 변조하지 않고 홈·종목 허브
   await expect(page.getByTestId("phone-stock-name")).toHaveText("SK하이닉스");
   expect(scenario.documents.layout().windows).toEqual(lockedLayout.windows);
 
-  await page.getByTestId("phone-stock-header").getByRole("button", { name: /SK하이닉스/ }).click();
+  await page.getByTestId("phone-site-header").getByRole("button", { name: "종목 검색", exact: true }).click();
   await expect(searchDialog).toBeVisible();
   await searchDialog.getByRole("combobox").fill("005930");
   await searchDialog.getByRole("option").filter({ hasText: "005930" }).first().click();
@@ -240,12 +235,11 @@ test("폰 단축키(KeyI·KeyL·주기)와 정규 딥링크 venue가 폰 고유 
   expect(scenario.documents.layout().windows).toEqual(pcBefore.windows);
 });
 
-test("화면이 숨겨진 뒤 5초가 지나면 호가 구독은 0이 되고 차트 구독은 이어지며 복귀하면 호가를 다시 잇는다", async ({ page, scenario }) => {
+test("화면이 숨겨진 뒤 5초가 지나면 호가 구독은 0이 되고 복귀하면 호가를 다시 잇는다", async ({ page, scenario }) => {
   await page.clock.install({ time: Date.parse("2026-11-09T10:30:00+09:00") });
   await page.goto(`/?screen=stock&code=${CODE}&section=book`);
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  await expect(page.getByTestId("phone-book-ladder")).toBeVisible();
   await pollSaved(() => activeFeedCount(scenario, "book")).toBe(1);
-  await pollSaved(() => scenario.live.subscriptions().length).toBeGreaterThan(0);
 
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
@@ -254,65 +248,37 @@ test("화면이 숨겨진 뒤 5초가 지나면 호가 구독은 0이 되고 차
   await page.clock.fastForward(5_100);
 
   await pollSaved(() => activeFeedCount(scenario, "book")).toBe(0);
-  expect(scenario.live.subscriptions().length).toBeGreaterThan(0);
 
   await page.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await pollSaved(() => activeFeedCount(scenario, "book")).toBe(1);
-  await pollSaved(() => scenario.live.subscriptions().length).toBeGreaterThan(0);
 });
 
-test("전체 차트 진입 시 사이트 머리가 숨겨지고 툴바가 열리며 차트 유지·호가 구독 해제·닫기와 뒤로 가기 복귀가 동작한다", async ({ page, scenario }) => {
-  await page.goto(`/?screen=stock&code=${CODE}&section=book`);
+test("screen=chart 호환 경로는 종목 차트 탭을 열고 탭 전환 뒤 돌아와도 차트 인스턴스를 유지한다", async ({ page, scenario }) => {
+  await page.goto(`/?screen=chart&code=${CODE}`);
   const chart = chartOf(cell(page));
   await expect(chart).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-  await pollSaved(() => activeFeedCount(scenario, "book")).toBe(1);
+  const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
+  await expect(tabs.getByRole("tab", { name: "차트", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("phone-stock-header")).toBeVisible();
+  await expect(page.getByTestId("phone-stock-action-bar")).toHaveCount(0);
+  await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
 
   await page.evaluate(() => {
     const target = document.querySelector("[data-bar-count]") as HTMLElement;
-    target.dataset.fullChartKeep = "1";
+    target.dataset.chartKeep = "1";
   });
 
-  await page.getByTestId("phone-open-full-chart").click();
-  await expect(page).toHaveURL(new RegExp(`screen=chart&code=${CODE}`));
-  await expect(page.getByTestId("phone-site-header")).toHaveCount(0);
-  await expect(page.getByTestId("phone-stock-header")).toHaveCount(0);
-  await expect(page.getByTestId("phone-stock-action-bar")).toHaveCount(0);
-
-  const fullHead = page.getByTestId("phone-full-chart-head");
-  await expect(fullHead).toBeVisible();
-  await expect(fullHead.getByTestId("phone-menu-button")).toBeVisible();
-  await expect(fullHead.getByTestId("phone-full-chart-symbol")).toContainText("삼성전자");
-  await expect(fullHead.getByTestId("phone-full-chart-period")).toBeVisible();
-  await expect(fullHead.getByRole("button", { name: "지표", exact: true })).toBeVisible();
-  await expect(fullHead.getByRole("button", { name: "그리기", exact: true })).toBeVisible();
-  await expect(fullHead.getByRole("button", { name: "전체 차트 닫기", exact: true })).toBeVisible();
-
-  await pollSaved(() => activeFeedCount(scenario, "book")).toBe(0);
-  const keptInFull = await page.evaluate(() => (document.querySelector("[data-bar-count]") as HTMLElement | null)?.dataset.fullChartKeep ?? null);
-  expect(keptInFull).toBe("1");
-  await expectTouchTargets(page);
-  await expectNoHorizontalScroll(page);
-  await shot(page, "2309-full-chart.png");
-
-  await fullHead.getByRole("button", { name: "전체 차트 닫기", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`screen=stock&code=${CODE}`));
-  await expect(page.getByTestId("phone-site-header")).toBeVisible();
-  await expect(page.getByTestId("phone-stock-header")).toBeVisible();
+  await tabs.getByRole("tab", { name: "호가", exact: true }).click();
+  await expect(page.getByTestId("phone-book-ladder")).toBeVisible();
   await pollSaved(() => activeFeedCount(scenario, "book")).toBe(1);
-  const keptAfterClose = await page.evaluate(() => (document.querySelector("[data-bar-count]") as HTMLElement | null)?.dataset.fullChartKeep ?? null);
-  expect(keptAfterClose).toBe("1");
 
-  await page.getByTestId("phone-open-full-chart").click();
-  await expect(page).toHaveURL(new RegExp(`screen=chart&code=${CODE}`));
-  await expect(page.getByTestId("phone-full-chart-head")).toBeVisible();
-
-  await page.goBack();
-  await expect(page).toHaveURL(new RegExp(`screen=stock&code=${CODE}`));
-  await expect(page.getByTestId("phone-site-header")).toBeVisible();
-  await expect(page.getByTestId("phone-stock-header")).toBeVisible();
-  const keptAfterBack = await page.evaluate(() => (document.querySelector("[data-bar-count]") as HTMLElement | null)?.dataset.fullChartKeep ?? null);
-  expect(keptAfterBack).toBe("1");
+  await tabs.getByRole("tab", { name: "차트", exact: true }).click();
+  await expect(chart).toBeVisible();
+  await pollSaved(() => activeFeedCount(scenario, "book")).toBe(0);
+  const kept = await page.evaluate(() => (document.querySelector("[data-bar-count]") as HTMLElement | null)?.dataset.chartKeep ?? null);
+  expect(kept).toBe("1");
 });

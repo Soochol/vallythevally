@@ -198,22 +198,23 @@ async function openPhone(page: Page, scenario: Scenario) {
   });
   await page.goto("/?screen=stock&code=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(row(page, "ma")).toContainText("이동평균");
+  await expect(page.getByTestId("phone-chart-legend-bar")).toContainText("5");
   await expect.poll(() => maLine(page).then((line) => line?.data.length ?? 0)).toBeGreaterThan(0);
 }
 
 for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }]) {
   test(`범례 설정 화면 ${size.width}×${size.height}`, async ({ page, scenario }) => {
     await page.setViewportSize(size);
-    if (size.width < 768) await openPhone(page, scenario);
-    else await open(page, scenario);
-    const fold = cell(page).locator('[data-indicator-fold][aria-expanded="false"]:visible');
-    if (await fold.count()) await fold.first().click();
-    await row(page, "ma").hover();
-    await row(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
     if (size.width < 768) {
+      await openPhone(page, scenario);
+      await page.getByTestId("phone-stock-indicator-btn").click();
       await expect(page.getByRole("dialog", { name: "지표 더하기", exact: true })).toBeVisible();
     } else {
+      await open(page, scenario);
+      const fold = cell(page).locator('[data-indicator-fold][aria-expanded="false"]:visible');
+      if (await fold.count()) await fold.first().click();
+      await row(page, "ma").hover();
+      await row(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
       await expect(detailRegion(page, "이동평균 설정")).toBeVisible();
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);

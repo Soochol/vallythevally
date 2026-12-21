@@ -101,20 +101,20 @@ test("390×844 모바일에서는 복기 권한 없음·지수 종목에서 복�
 
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(page.getByRole("tab", { name: "호가", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "차트", exact: true })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("phone-replay-toggle")).toBeDisabled();
 
   scenario.reply("/api/book-replay/access", { body: { available: true } });
   await page.goto("/?screen=stock&code=IDX:001");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.getByTestId("phone-replay-toggle")).toBeDisabled();
-  await expect(page.getByRole("tab", { name: "정보", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "차트", exact: true })).toHaveAttribute("aria-selected", "true");
 
   scenario.publicMode.enable({ provider: "google", createdAt: Math.floor(scenario.now / 1000) });
   await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(page.getByTestId("phone-stock-name")).toHaveText("삼성전자");
   await expect(page.getByTestId("phone-replay-toggle")).toBeEnabled();
-  await expect(page.getByRole("tab", { name: "호가", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "차트", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
 test.describe("844×390 휴대폰 가로 호가 복기 버튼 숨김", () => {

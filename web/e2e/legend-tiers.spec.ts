@@ -433,9 +433,10 @@ test("390px 휴대폰에서 지표 넷을 띄워도 봉이 보이는 가격 패�
   await ready(page);
   const measured = await stable(page);
   expect(measured.tier).toBe("minimal");
+  const legendBarBox = (await page.getByTestId("phone-chart-legend-bar").boundingBox())!;
   const visible = measured.paneHeight * (1 - measured.topMargin - measured.bottomMargin);
-  expect(visible).toBeGreaterThanOrEqual(measured.legend.height * 2);
-  await expect(cell(page).getByRole("button", { name: /^지표 4/ })).toBeVisible();
+  expect(visible).toBeGreaterThanOrEqual(legendBarBox.height * 2);
+  await expect(page.getByTestId("phone-stock-indicator-btn")).toContainText("4");
 });
 
 test("일봉과 분봉 차트 범례가 동일한 1줄 헤더로 통일되고 시고저종이 항상 보이며 량은 표시되지 않는다", async ({ page, scenario }) => {

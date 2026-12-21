@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Page } from "@playwright/test";
 import { cell, expect, test } from "./harness";
 import { openPhoneMoreItem } from "./phone";
-import { DEFAULT_SYSTEM_SETTINGS } from "./fixtures/scenario";
+import { CONNECTED_KIWOOM, DEFAULT_SYSTEM_SETTINGS } from "./fixtures/scenario";
 import { readyStatus } from "./fixtures/screener";
 import { EMPTY_REFETCH_STATUS } from "../src/lib/screener";
 import type { ScreenerStatus } from "../src/api/generated/ScreenerStatus";
@@ -200,12 +200,14 @@ test.describe("360px 폭", () => {
     await noHorizontalScroll(page);
   });
 
-  test("상태 줄로 열면 목록을 건너뛰고 키움 연결 내용이 바로 보인다", async ({ page }) => {
+  test("상태 줄로 열면 목록을 건너뛰고 키움 연결 내용이 바로 보인다", async ({ page, scenario }) => {
+    scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, state: "disconnected", message: "연결 안 됨" };
+    scenario.live.status({ realtime: "notConnected", since: Math.floor(scenario.now / 1000), backfilling: false });
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toBeVisible();
-    await page.getByRole("status").filter({ hasText: connectionSentence }).getByRole("button").click();
-    await expect(dialog(page).getByRole("tabpanel")).toContainText("키움에 연결되어 있습니다");
+    await page.locator(".phone-stock-conn-row").getByRole("status").getByRole("button").first().click();
     await expect(dialog(page).getByRole("heading", { name: "증권사 · 계좌" })).toBeFocused();
+    await expect(dialog(page).getByRole("tabpanel")).toBeVisible();
     await noHorizontalScroll(page);
   });
 });

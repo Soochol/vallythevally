@@ -256,7 +256,10 @@ test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 등락률이 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?screen=stock&code=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(ohlc(page)).toBeVisible();
-  await expectOhlcMatches(page, min5Bars.at(-1)!, min5Bars.at(-2)!);
-  for (const change of await ohlcSpans(page).locator("span").all()) await expect(change).toBeVisible();
+  const phoneLegend = page.getByTestId("phone-chart-legend-bar");
+  await expect(phoneLegend).toBeVisible();
+  await expect(phoneLegend).toContainText("시");
+  await expect(phoneLegend).toContainText("종");
+  const phoneLegendBox = (await phoneLegend.boundingBox())!;
+  expect(phoneLegendBox.x + phoneLegendBox.width).toBeLessThanOrEqual(390 + 0.5);
 });

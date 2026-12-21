@@ -20,7 +20,7 @@ test("사이트 머리와 ☰ 메뉴로 홈·관심·탐색·수급·내 것·�
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog", { name: "종목 검색" })).toHaveCount(0);
 
-  await header.getByTestId("phone-header-avatar").click();
+  await openPhoneMenuItem(page, "계정 · 설정");
   await expect(page).toHaveURL(/screen=me/);
   await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
 
@@ -41,7 +41,7 @@ test("사이트 머리와 ☰ 메뉴로 홈·관심·탐색·수급·내 것·�
 
   await header.getByTestId("phone-menu-button").click();
   await expect(menuSheet.locator("[data-phone-menu-item='watch']")).toHaveAttribute("aria-current", "page");
-  await menuSheet.getByRole("button", { name: "수급", exact: true }).click();
+  await menuSheet.getByRole("button", { name: "시장 수급", exact: true }).click();
   await expect(page).toHaveURL(/screen=flow/);
   await expect(page.locator("[data-phone-pane='flow']")).toBeVisible();
 
@@ -69,7 +69,7 @@ test("사이트 머리와 ☰ 메뉴로 홈·관심·탐색·수급·내 것·�
   await expect(page).toHaveURL(/\/backtest$/);
   await expect(page.getByRole("main", { name: "백테스트", exact: true })).toBeVisible();
 
-  await header.getByTestId("phone-brand-home").click();
+  await openPhoneMenuItem(page, "홈");
   await expect(page).toHaveURL(/screen=home/);
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
@@ -85,7 +85,7 @@ test("관심종목·스크리너가 열린 채 다른 화면으로 가면 숨겨
   await openPhoneMenuItem(page, "관심종목");
   await expect(page.locator("section[aria-label='관심종목']")).toBeVisible();
 
-  await page.getByTestId("phone-brand-home").click();
+  await openPhoneMenuItem(page, "홈");
   await expect(page.locator("section[aria-label='관심종목']")).toBeHidden();
 
   await openPhoneMoreItem(page, "스크리너");
@@ -123,8 +123,7 @@ test("공개 모드에서도 계정 · 설정에 계정 카드와 설정이 있�
   await expect(mePane.getByRole("button", { name: "화면 설정", exact: true })).toBeVisible();
 
   await page.goto("/?screen=stock");
-  await page.getByRole("button", { name: "종목 더 보기", exact: true }).click();
-  await expect(page.getByRole("menu", { name: "종목 더 보기", exact: true }).getByRole("menuitem", { name: "차트 이미지 내려받기", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "차트 이미지 내려받기", exact: true })).toBeVisible();
 });
 
 test("페이지 자료가 늦게 도착해도 사이트 머리 위치가 밀리지 않는다", async ({ page, scenario }) => {

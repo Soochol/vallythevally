@@ -10,6 +10,7 @@ import {
   expectSafeAreaRespected,
   expectTextSizes,
   expectTouchTargets,
+  openPhoneMenuItem,
   openPhoneSearch,
   PHONE,
   PHONE_LANDSCAPE,
@@ -267,7 +268,7 @@ test("순위 미리보기 시세 구독 수가 보이는 줄 수를 넘지 않�
     return watchFrames[watchFrames.length - 1]?.symbols.length ?? 0;
   }).toBe(6);
 
-  await page.getByTestId("phone-brand-home").click();
+  await openPhoneMenuItem(page, "홈");
   await expect(page).toHaveURL(/screen=home/);
 
   await expect.poll(() => {

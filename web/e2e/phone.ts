@@ -6,7 +6,7 @@ export const SAFE_AREA = { top: 47, right: 0, bottom: 34, left: 0 } as const;
 
 export const PHONE_TOUCH_TARGET_SCREENS = [
   "stock",
-  "full-chart",
+  "stock-book",
   "home",
   "explore",
   "flow",
@@ -48,14 +48,15 @@ const INTERACTIVE_SELECTOR = [
 const TOLERANCE = 0.5;
 
 const MENU_ITEMS = new Set([
-  "차트",
+  "홈",
+  "종목",
   "관심종목",
   "시장 종합",
   "히트맵",
   "ETF",
   "커뮤니티",
   "스크리너",
-  "수급",
+  "시장 수급",
   "매매 복기",
   "백테스트",
   "운영",
@@ -72,18 +73,21 @@ export async function openPhoneMenuItem(page: Page, name: string): Promise<void>
   await menuButton.click();
   const sheet = page.getByTestId("phone-menu-sheet");
   await expect(sheet).toBeVisible();
+  if (name === "종목") {
+    await sheet.getByTestId("phone-menu-last-stock").click();
+    return;
+  }
   await sheet.getByRole("button", { name, exact: true }).click();
 }
 
 export async function openPhoneMoreItem(page: Page, name: string): Promise<void> {
   if (name === "차트 이미지 내려받기") {
-    const moreBtn = page.getByRole("button", { name: "종목 더 보기", exact: true });
-    if ((await moreBtn.count()) === 0 || !(await moreBtn.isVisible())) {
-      await page.goto("/?screen=stock");
-      await expect(moreBtn).toBeVisible();
+    const downloadBtn = page.getByRole("button", { name: "차트 이미지 내려받기", exact: true });
+    if ((await downloadBtn.count()) === 0 || !(await downloadBtn.isVisible())) {
+      await page.goto("/?screen=stock&section=chart");
+      await expect(downloadBtn).toBeVisible();
     }
-    await moreBtn.click();
-    await page.getByRole("menu", { name: "종목 더 보기", exact: true }).getByRole("menuitem", { name, exact: true }).click();
+    await downloadBtn.click();
     return;
   }
   if (MENU_ITEMS.has(name)) {
@@ -106,8 +110,6 @@ export async function openPhoneSearch(page: Page): Promise<void> {
   const trigger = page
     .getByTestId("phone-site-header")
     .getByRole("button", { name: "종목 검색", exact: true })
-    .or(page.getByTestId("phone-full-chart-symbol"))
-    .or(page.getByTestId("phone-stock-header").locator(".phone-stock-title-btn"))
     .first();
   await expect(trigger).toBeVisible();
   await trigger.click();

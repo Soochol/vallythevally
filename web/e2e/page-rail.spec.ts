@@ -480,8 +480,7 @@ test.describe("390×844", () => {
     await header.getByTestId("phone-menu-button").click();
     const menuSheet = page.getByTestId("phone-menu-sheet");
     await expect(menuSheet.locator("[data-phone-menu-item='market']")).toHaveAttribute("aria-current", "page");
-    await menuSheet.getByRole("button", { name: "메뉴 닫기", exact: true }).click();
-    await header.getByTestId("phone-brand-home").click();
+    await menuSheet.getByRole("button", { name: "홈", exact: true }).click();
     await expect(page).toHaveURL(/\/\?screen=home$/);
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   });

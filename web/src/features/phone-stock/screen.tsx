@@ -73,6 +73,7 @@ export default function PhoneStockScreen({
 }: PhoneScreenProps) {
   const period = usePhoneShellStore((s) => s.period);
   const lastMinute = usePhoneShellStore((s) => s.lastMinute);
+  const savedStockSection = usePhoneShellStore((s) => s.stockSection);
   const setSymbol = usePhoneShellStore((s) => s.setSymbol);
   const setPeriod = usePhoneShellStore((s) => s.setPeriod);
   const chartSettings = usePhoneStockStore((s) => s.chartSettings);
@@ -99,7 +100,8 @@ export default function PhoneStockScreen({
   const forcePortrait = forcePortraitProp ?? localForcePortrait;
   const setForcePortrait = onSetForcePortrait ?? setLocalForcePortrait;
   const isLandscape = isLandscapeViewport && !forcePortrait;
-  const activeSection: StockSectionId = normalizeStockSection(section);
+  const activeSection: StockSectionId =
+    section !== null ? normalizeStockSection(section) : savedStockSection;
   const initialShowAllTrades = section === "trades";
   const showChartPane = isLandscape || activeSection === "chart";
   const [chartMounted, setChartMounted] = useState(showChartPane);
@@ -386,11 +388,13 @@ export default function PhoneStockScreen({
           inert={!showChartPane}
           data-testid="phone-stock-chart-pane"
         >
-          <PhoneChartLegendBar
-            chartSettings={chartSettings}
-            latestBar={ready?.latest ?? null}
-            isIndex={isIndex}
-          />
+          {!isLandscape && (
+            <PhoneChartLegendBar
+              chartSettings={chartSettings}
+              latestBar={ready?.latest ?? null}
+              isIndex={isIndex}
+            />
+          )}
           <main
             aria-label="칸"
             data-testid="phone-stock-chart-stage"

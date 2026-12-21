@@ -185,8 +185,7 @@ test.describe("390×844 폰 셸", () => {
     await openPhoneWithNano(page, "/?screen=stock&code=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-    await cell(page).getByRole("button", { name: /^지표 / }).click();
-    await cell(page).getByRole("button", { name: "이동평균 5 설정 열기", exact: true }).click();
+    await page.getByTestId("phone-stock-indicator-btn").click();
     const indDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
     await expect(indDialog).toBeVisible();
     await expectTouchTargets(page);
