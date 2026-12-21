@@ -22,15 +22,17 @@ const row = (page: Page, code: string) => main(page).locator(`.hm-list-row[data-
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
 const watched = (scenario: Scenario, code: string) => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes(code));
 
-test("보기 탭은 리스트·히트맵 순서이고 리스트가 기본이며 흐름 비교와 테마 편집 버튼은 없다", async ({ page, scenario }) => {
+test("보기 탭은 리스트·히트맵 순서이고 히트맵이 기본이며 흐름 비교와 테마 편집 버튼은 없다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap?source=kiwoom");
   const tabs = main(page).getByRole("tablist", { name: "보기" }).getByRole("tab");
   await expect(tabs).toHaveText(["리스트", "히트맵"]);
-  await expect(main(page).getByRole("tab", { name: "리스트" })).toHaveAttribute("aria-selected", "true");
+  await expect(main(page).getByRole("tab", { name: "히트맵" })).toHaveAttribute("aria-selected", "true");
   await expect(main(page).getByRole("tab", { name: "흐름 비교" })).toHaveCount(0);
   await expect(main(page).getByRole("button", { name: "테마 편집" })).toHaveCount(0);
   await expect(main(page).getByRole("tablist", { name: "테마 출처" })).toHaveCount(0);
+  await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
+  await main(page).getByRole("tab", { name: "리스트" }).click();
   await expect(listGroup(page, "반도체")).toBeVisible();
 });
 
@@ -42,7 +44,7 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
     "086520": { rate: -0.2, traded: 80 },
   };
   seedHeatmapThemes(scenario, rows);
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list");
   await expect(listGroup(page, "반도체").locator(".hm-list-row")).toHaveCount(2);
   await expect(listGroup(page, "지주").locator(".hm-list-row")).toHaveCount(2);
   await expect(row(page, "005930")).toContainText("삼성전자");
@@ -99,7 +101,7 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
   expect(barRequests).toHaveLength(0);
 
   await main(page).getByRole("tab", { name: "히트맵" }).click();
-  await expect(page).toHaveURL(/[?&]view=board(&|$)/);
+  await expect(page).not.toHaveURL(/[?&]view=/);
   await expect(main(page).getByRole("region", { name: "통합 지도" })).toBeVisible();
   const atlasHead = main(page).locator(".hm-atlas-head").first();
   await expect(atlasHead).toBeVisible();
@@ -113,7 +115,7 @@ test("리스트 뷰에서 검색·정렬·접기 펼치기와 실시간 시세 �
   const rows = table();
   rows["000660"] = { rate: -1, traded: 500_000 };
   seedHeatmapThemes(scenario, rows);
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list");
   await expect(row(page, "005930")).toBeVisible();
   await pollSaved(() => watched(scenario, "000660")).toBe(true);
 
@@ -130,7 +132,7 @@ test("리스트 뷰에서 검색·정렬·접기 펼치기와 실시간 시세 �
 
   await (await valueGroup(page, "종목 정렬")).getByRole("button", { name: "내 순서" }).click();
   await page.keyboard.press("Escape");
-  await expect(page).toHaveURL(/[?&]sort=custom(&|$)/);
+  await expect(page).not.toHaveURL(/[?&]sort=/);
   await expect.poll(orderOf).toEqual(["005930", "000660"]);
 
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [{ ...heatmapQuote("000660", { rate: 6.5, traded: 500_000 }, "realtime"), price: 215_000 }] });
@@ -176,7 +178,7 @@ test("리스트 탭을 아래로 스크롤해도 상단 요약·테마 칩·보�
     })),
   };
   seedHeatmapThemes(scenario, rows, themes);
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list");
   await expect(main(page).locator(".hm-list-row")).toHaveCount(64);
 
   const overview = main(page).getByRole("region", { name: "히트맵 요약" });
@@ -237,7 +239,7 @@ test("리스트 탭을 아래로 스크롤해도 상단 요약·테마 칩·보�
 test("현재가 요청이 끝나기 전에도 행은 보드의 현재가를 보이고 실시간 시세가 오면 그 값으로 바뀐다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   const quotes = scenario.hold("/api/quotes");
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list");
   await quotes.received;
   const boardPrices = { "005930": "102,000", "000660": "99,000", "028260": "105,000", "086520": "96,000" };
   for (const [code, price] of Object.entries(boardPrices)) await expect(row(page, code).locator(".hm-list-price")).toHaveText(price);
@@ -264,7 +266,7 @@ test("200종목을 넘는 현재가는 먼저 온 청크부터 보이고 실패�
     if (symbols.length < 200 && shortPages === 1) return secondChunk;
     return { body: symbols.map((symbol) => ({ ...heatmapQuote(symbol, rows[symbol]!), price: 101_007 })) };
   });
-  await page.goto("/heatmap?sort=custom");
+  await page.goto("/heatmap?view=list");
   await expect.poll(() => asked.length).toBe(2);
   const first = asked.find((page) => page.length === 200)!;
   const second = asked.find((page) => page.length === 20)!;
@@ -285,7 +287,7 @@ test("리스트 행을 누르면 마지막 선택 연동 색 차트에 종목이
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
   await page.goto("/");
   await cell(page, 2).click();
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list");
   await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
   await row(page, "028260").click();
   await expect(page).toHaveURL(/\/$/);
@@ -300,7 +302,7 @@ test("색 범위를 ±15로 바꾸면 리스트 테마 머리의 등락 강도 �
     "086520": { rate: -2.0, traded: 150_000 },
   };
   seedHeatmapThemes(scenario, rows);
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list");
   const chipsHead = listGroup(page, "반도체").locator(".hm-list-head");
   await expect(chipsHead).toHaveAttribute("data-side", "up");
   await expect(chipsHead).toHaveAttribute("data-level", "2");
@@ -317,7 +319,7 @@ test("색 범위를 ±15로 바꾸면 리스트 테마 머리의 등락 강도 �
 
 test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 높이와 글자 크기가 바로 따라간다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list");
   const target = row(page, "005930");
   await expect(target).toBeVisible();
 
@@ -348,7 +350,7 @@ test("리스트는 CSS 다단 없이 폭에 맞춘 열에 그룹을 순서대로
   const rows: HeatmapTable = Object.fromEntries(codes.map((code, i) => [code, { rate: i - 3, traded: (i + 1) * 10_000 }]));
   const themes = { revision: 100, themes: codes.map((_, i) => ({ id: `t${i}`, name: `테마${i}`, symbols: codes.slice(0, i + 1) })) };
   seedHeatmapThemes(scenario, rows, themes);
-  await page.goto("/heatmap?order=custom");
+  await page.goto("/heatmap?view=list");
   const groups = main(page).locator(".hm-list-groups");
   await expect(groups).toHaveAttribute("data-layout", "chip");
   const shape = () => groups.evaluate((el) => ({
@@ -386,7 +388,7 @@ test("다른 테마를 접거나 종목 추가가 열린 동안 종목을 넣거
     { id: "t3", name: "테마3", symbols: ["086520", "010140", "009540"] },
   ] };
   seedHeatmapThemes(scenario, { ...table(), "010140": { rate: 1, traded: 1_000 }, "009540": { rate: 2, traded: 2_000 }, "042660": { rate: 3, traded: 3_000 } }, themes);
-  await page.goto("/heatmap?order=custom");
+  await page.goto("/heatmap?view=list");
   const columnsOf = () => main(page).locator(".hm-list-groups").evaluate((el) => [...el.querySelectorAll(":scope > .hm-list-col")].map((col) => [...col.querySelectorAll(":scope > .hm-list-group")].map((group) => group.getAttribute("data-group"))));
   await expect.poll(columnsOf).toEqual([["t0", "t1"], ["t2", "t3"]]);
 
@@ -434,7 +436,7 @@ test("등락률 순서에서 종목을 넣어 테마 순서가 바뀌어도 종�
     "086520": { rate: 1, traded: 10_000 },
     "000810": { rate: 20, traded: 900_000 },
   }, themes);
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list&order=rate");
   const columnsOf = () => main(page).locator(".hm-list-groups").evaluate((el) => [...el.querySelectorAll(":scope > .hm-list-col")].map((col) => [...col.querySelectorAll(":scope > .hm-list-group")].map((group) => group.getAttribute("data-group"))));
   await expect.poll(columnsOf).toEqual([["t0", "t1"], ["t2", "t3"]]);
 
@@ -458,7 +460,7 @@ test.describe("휴대폰 리스트 보기", () => {
 
   test("390×844에서 리스트 줄 48px·터치 대상 44px·그룹/줄 메뉴·보기 설정 시트와 넘침 없음을 지킨다", async ({ page, scenario }) => {
     seedHeatmapThemes(scenario, table());
-    await page.goto("/heatmap");
+    await page.goto("/heatmap?view=list");
 
     const freshness = page.locator(".page-frame-freshness");
     await expect(freshness).toBeVisible();

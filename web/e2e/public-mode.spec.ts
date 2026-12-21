@@ -49,7 +49,7 @@ test("로그인 뒤 차트·순위 창·히트맵이 금지 경로 호출 없이
   await expect(page.getByTestId("key-gate")).toHaveCount(0);
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
-  await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-list-row[data-code="005930"]')).toContainText("+2.00%");
+  await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-tile[data-code="005930"]')).toHaveAccessibleName("삼성전자 +2.00%");
   listenerOnlyForbidden(scenario);
 });
 
@@ -74,7 +74,7 @@ test("관심종목 저장은 /v1/documents로 가고 새로고침 뒤에도 남�
 test("히트맵 테마는 revision이 든 HeatmapThemes 본문 그대로 heatmap_themes 문서에 저장된다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), { revision: 100, themes: [{ id: "chips", name: "반도체", symbols: ["005930", "000660", "028260"] }] });
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list&sort=rate");
   const list = page.getByRole("main", { name: "히트맵", exact: true }).getByRole("region", { name: "반도체 목록" });
   const rowOf = (code: string) => list.locator(`.hm-list-row[data-code="${code}"]`);
   await rowOf("000660").dragTo(rowOf("028260"), { targetPosition: { x: 40, y: 2 } });
@@ -165,7 +165,7 @@ test("공개 모드에서 관심종목과 히트맵은 60초가 지나도 초기
 
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
-  await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-list-row[data-code="005930"]')).toContainText("+2.00%");
+  await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-tile[data-code="005930"]')).toHaveAccessibleName("삼성전자 +2.00%");
   expect(scenario.requests.map(pathOf).filter((p) => p === "/api/heatmap/board")).toHaveLength(1);
   expect(stockQuoteCalls()).toHaveLength(2);
 

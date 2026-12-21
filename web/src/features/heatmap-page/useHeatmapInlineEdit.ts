@@ -30,15 +30,21 @@ import {
 import { isTypingTarget } from "../../lib/typingTarget";
 import { quoteBook } from "../../stores/realtime";
 import { runLatestToastUndo, type ToastUndo, useSelectionStore } from "../../stores/selection";
-import type { HeatmapSettings } from "./settings";
+import type { HeatmapSettings, HeatmapView, ViewSortPrefs } from "./settings";
 import { createSerialQueue, projectBoardThemes, snapshotVisualThemes, themesFromBoard, type LiveMemberQuote } from "./themeInlineEdit";
 
 export type SaveIndicatorState = "idle" | "saving" | "saved" | "error";
 
+interface ViewSortChange {
+  view: HeatmapView;
+  next: Partial<ViewSortPrefs>;
+  prev: Partial<ViewSortPrefs>;
+}
+
 interface UndoEntry {
   id: number;
   prevThemes: HeatmapTheme[];
-  prevSettings: HeatmapSettings;
+  restoreSort?: { view: HeatmapView; prev: Partial<ViewSortPrefs> };
   undoTransform: (themes: HeatmapTheme[]) => HeatmapTheme[];
   used: boolean;
 }
@@ -79,7 +85,7 @@ function makeToastUndo(entry: UndoEntry, runUndo: (entry: UndoEntry) => void): T
 export function useHeatmapInlineEdit(
   boardData: HeatmapBoard | undefined,
   settings: HeatmapSettings,
-  onChangeSettings: (next: HeatmapSettings) => void,
+  onChangeViewSort: (view: HeatmapView, patch: Partial<ViewSortPrefs>) => void,
   names: ReadonlyMap<SymbolCode, string>,
 ) {
   const client = useQueryClient();
@@ -158,9 +164,11 @@ export function useHeatmapInlineEdit(
     undoStackRef.current = undoStackRef.current.filter((item) => item.id !== entry.id);
     optimisticRef.current = entry.prevThemes;
     setOptimisticThemes(entry.prevThemes);
-    setRequestedOrder(entry.prevSettings.order);
-    if (entry.prevSettings.order !== settings.order || entry.prevSettings.sort !== settings.sort) {
-      onChangeSettings(entry.prevSettings);
+    if (entry.restoreSort) {
+      if (entry.restoreSort.view === settings.view && entry.restoreSort.prev.order !== undefined) {
+        setRequestedOrder(entry.restoreSort.prev.order);
+      }
+      onChangeViewSort(entry.restoreSort.view, entry.restoreSort.prev);
     }
     pendingRef.current += 1;
     setSaveState("saving");
@@ -174,7 +182,12 @@ export function useHeatmapInlineEdit(
         toast(failureText(error), undefined, "error");
       }
     });
-  }, [client, finishJob, onChangeSettings, settings.order, settings.sort]);
+  }, [client, finishJob, onChangeViewSort, settings.view]);
+
+  const runUndoRef = useRef(runUndoEntry);
+  useEffect(() => {
+    runUndoRef.current = runUndoEntry;
+  }, [runUndoEntry]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -199,29 +212,28 @@ export function useHeatmapInlineEdit(
     transform: (latest: HeatmapTheme[]) => HeatmapTheme[];
     undoTransform: (latest: HeatmapTheme[]) => HeatmapTheme[];
     message?: string;
-    nextSettings?: HeatmapSettings;
+    sortChange?: ViewSortChange;
   }) => {
     const prevThemes = currentThemes();
-    const prevSettings = settings;
     const entry: UndoEntry = {
       id: ++undoSeqRef.current,
       prevThemes,
-      prevSettings,
+      restoreSort: spec.sortChange ? { view: spec.sortChange.view, prev: spec.sortChange.prev } : undefined,
       undoTransform: spec.undoTransform,
       used: false,
     };
     undoStackRef.current = [...undoStackRef.current.slice(-(MAX_UNDO_HISTORY - 1)), entry];
     optimisticRef.current = spec.nextThemes;
     setOptimisticThemes(spec.nextThemes);
-    setRequestedOrder(spec.nextSettings?.order ?? settings.order);
-    if (spec.nextSettings) onChangeSettings(spec.nextSettings);
+    setRequestedOrder(spec.sortChange?.next.order ?? settings.order);
+    if (spec.sortChange) onChangeViewSort(spec.sortChange.view, spec.sortChange.next);
     if (savedTimerRef.current !== null) {
       window.clearTimeout(savedTimerRef.current);
       savedTimerRef.current = null;
     }
     pendingRef.current += 1;
     setSaveState("saving");
-    const undo = makeToastUndo(entry, runUndoEntry);
+    const undo = makeToastUndo(entry, (item) => runUndoRef.current(item));
     if (spec.message) toast(spec.message, undo);
 
     void enqueueRef.current!(async () => {
@@ -231,12 +243,12 @@ export function useHeatmapInlineEdit(
       } catch (error) {
         entry.used = true;
         undoStackRef.current = undoStackRef.current.filter((item) => item.id !== entry.id);
-        if (spec.nextSettings) onChangeSettings(prevSettings);
+        if (spec.sortChange) onChangeViewSort(spec.sortChange.view, spec.sortChange.prev);
         finishJob(true);
         toast(failureText(error), undefined, "error");
       }
     });
-  }, [client, currentThemes, finishJob, onChangeSettings, runUndoEntry, settings]);
+  }, [client, currentThemes, finishJob, onChangeViewSort, settings.order]);
 
   const create = useCallback((rawName: string): { ok: true; id: string } | { ok: false; problem: string } => {
     const name = rawName.trim();
@@ -336,10 +348,10 @@ export function useHeatmapInlineEdit(
         return [...head, ...byId.values()];
       },
       undoTransform: () => base,
-      nextSettings: switchingOrder ? { ...settings, order: "custom" } : undefined,
+      sortChange: switchingOrder ? { view: settings.view, next: { order: "custom" }, prev: { order: settings.order } } : undefined,
       message: switchingOrder ? "테마 순서를 '내 순서'로 전환하고 위치를 옮겼습니다" : "테마 위치를 옮겼습니다",
     });
-  }, [commit, currentThemes, displayBoard, settings]);
+  }, [commit, currentThemes, displayBoard, settings.order, settings.view]);
 
   const reorderSymbol = useCallback((themeId: string, code: SymbolCode, targetCode: SymbolCode, after: boolean) => {
     if (code === targetCode) return;
@@ -379,10 +391,10 @@ export function useHeatmapInlineEdit(
         });
       },
       undoTransform: () => base,
-      nextSettings: switchingSort ? { ...settings, sort: "custom" } : undefined,
+      sortChange: switchingSort ? { view: settings.view, next: { sort: "custom" }, prev: { sort: settings.sort } } : undefined,
       message: switchingSort ? "종목 정렬을 '내 순서'로 전환하고 순서를 바꿨습니다" : `${stockName} 순서를 바꿨습니다`,
     });
-  }, [commit, currentThemes, displayBoard, extraNames, names, settings]);
+  }, [commit, currentThemes, displayBoard, extraNames, names, settings.sort, settings.view]);
 
   const transferStock = useCallback((
     fromId: string,
