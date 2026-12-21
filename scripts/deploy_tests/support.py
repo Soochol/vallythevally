@@ -20,6 +20,8 @@ PREREQ_UNITS = (
     "vally-screener.service",
     "vally-etf.service",
     "vally-collector-alert-watch.service",
+    "vally-recommended-themes.service",
+    "vally-recommended-themes.timer",
 )
 COLLECTOR_UNITS = AUTO_INSTALL_UNITS + PREREQ_UNITS
 ENABLEABLE_AUTO_INSTALL_UNITS = (

@@ -1,0 +1,10 @@
+[Unit]
+Description=Vally 추천 테마 카탈로그 5분마다 동기화
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=15s
+Persistent=false
+
+[Install]
+WantedBy=timers.target

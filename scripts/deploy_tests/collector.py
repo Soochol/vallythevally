@@ -645,6 +645,28 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertEqual((self.units / "vally-etf.service").read_text(), (DEPLOY / "systemd/vally-etf.service").read_text())
         self.assertEqual(self.names_with_next(), [])
 
+    def test_stages_and_promotes_installed_recommended_themes_units_without_auto_installing_them(self):
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.deploy("before-recommended-themes")
+        units = ("vally-recommended-themes.service", "vally-recommended-themes.timer")
+        for name in units:
+            self.assertFalse((self.units / name).exists(), name)
+            self.assertFalse((self.units / f"{name}.next").exists(), name)
+
+        for name in units:
+            (self.units / name).write_text("[Unit]\nDescription=old\n")
+        env = self.deploy("with-recommended-themes")
+        for name in units:
+            self.assertEqual((self.units / name).read_text(), "[Unit]\nDescription=old\n", name)
+            self.assertEqual((self.units / f"{name}.next").read_text(), (DEPLOY / "systemd" / name).read_text(), name)
+
+        scheduled_env = {key: env[key] for key in ["VALLY_COLLECTOR_BIN", "VALLY_SYSTEMD_USER_DIR", "VALLY_COLLECTOR_STABLE_SECONDS"]}
+        promoted = self.run_script("collector-restart", "--scheduled", **scheduled_env)
+        self.assertEqual(promoted.returncode, 0, promoted.stderr)
+        for name in units:
+            self.assertEqual((self.units / name).read_text(), (DEPLOY / "systemd" / name).read_text(), name)
+        self.assertEqual(self.names_with_next(), [])
+
     def test_stages_and_promotes_installed_alert_watch_unit(self):
         self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
         (self.units / "vally-collector-alert-watch.service").write_text("[Service]\nExecStart=/old\n")
