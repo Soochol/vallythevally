@@ -492,3 +492,15 @@ export const SymbolNoteIcon = ({ size = 16 }: P) => (
     <path d="M8 9h8M8 13h8M8 17h5" />
   </Icon>
 );
+export const ImageIcon = ({ size = 14, label }: P & { label?: string }) => (
+  <Icon
+    size={size}
+    role={label ? "img" : undefined}
+    aria-label={label}
+    aria-hidden={label ? undefined : true}
+  >
+    <rect x="3.5" y="5" width="17" height="14" rx="2" />
+    <circle cx="9" cy="10" r="1.5" />
+    <path d="m4 17 5-4 3.5 2.5L16 12l4.5 4" />
+  </Icon>
+);

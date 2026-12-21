@@ -18,12 +18,9 @@ import {
 const COMMUNITY_TAB_ITEMS = HOME_COMMUNITY_TABS.map((item) => ({ id: item.id, label: item.label }));
 
 const isCommunityTab = (id: string): id is HomeCommunityTab =>
-  id === "popular" || id === "picks" || id === "notice";
+  id === "popular" || id === "notice";
 
 function queryParamsFor(tab: HomeCommunityTab) {
-  if (tab === "picks") {
-    return { kind: "analysis" as const, feed: "picks" as const, limit: HOME_COMMUNITY_LIMIT };
-  }
   if (tab === "notice") {
     return { kind: "notice" as const, cat: "notice", limit: HOME_COMMUNITY_LIMIT };
   }

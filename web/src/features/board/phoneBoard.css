@@ -108,6 +108,16 @@
   background: var(--raised);
 }
 
+.board-notice-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-b);
+  font-weight: 500;
+}
+
 .phone-board-list {
   display: flex;
   flex-direction: column;

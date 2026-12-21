@@ -103,13 +103,14 @@ test("데스크톱 /home은 오늘 시장 4개 섹션·지수 차트·투자자 
   await expect(sectors.locator("[data-sector-code='013']")).toBeVisible();
   await expect(sectors.locator("[data-sector-code='021']")).toBeVisible();
 
+  await expect(communitySection.getByRole("tab")).toHaveText(["인기", "공지"]);
+  await expect(communitySection.locator("a.home-more-link")).toHaveAttribute("href", "/board");
   await expect(communitySection.getByRole("link", { name: "코스피 반도체 업황과 외국인 수급 정리" })).toBeVisible();
-  await communitySection.getByRole("tab", { name: "운영 추천", exact: true }).click();
-  await expect(communitySection.locator("a.home-more-link")).toHaveAttribute("href", "/board?feed=picks");
   await communitySection.getByRole("tab", { name: "공지", exact: true }).click();
   await expect(communitySection.locator("a.home-more-link")).toHaveAttribute("href", "/board?cat=notice");
   await expect(communitySection.getByRole("link", { name: "장중 시세 연결 점검 안내" })).toBeVisible();
   await communitySection.getByRole("tab", { name: "인기", exact: true }).click();
+  await expect(communitySection.locator("a.home-more-link")).toHaveAttribute("href", "/board");
 
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(scrollWidth).toBeLessThanOrEqual(1440);
@@ -166,7 +167,6 @@ test("각 섹션의 더 보기 링크는 대상 페이지로 이동하고, 순�
   const communitySection = page.locator("[data-home-section='community']");
   for (const [tabLabel, expectedUrl] of [
     ["인기", /\/board$/],
-    ["운영 추천", /\/board\?feed=picks$/],
     ["공지", /\/board\?cat=notice$/],
   ] as const) {
     await communitySection.getByRole("tab", { name: tabLabel, exact: true }).click();

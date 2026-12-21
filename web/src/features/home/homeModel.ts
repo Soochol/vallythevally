@@ -43,7 +43,7 @@ export const HOME_RANKING_TABS: readonly HomeRankingTabSpec[] = Object.freeze([
   { id: "whale", label: "고래" },
 ]);
 
-export type HomeCommunityTab = "popular" | "picks" | "notice";
+export type HomeCommunityTab = "popular" | "notice";
 
 export interface HomeCommunityTabSpec {
   readonly id: HomeCommunityTab;
@@ -54,7 +54,6 @@ export interface HomeCommunityTabSpec {
 
 export const HOME_COMMUNITY_TABS: readonly HomeCommunityTabSpec[] = Object.freeze([
   { id: "popular", label: "인기", boardPath: "/board", emptyTitle: "아직 올라온 분석 글이 없습니다" },
-  { id: "picks", label: "운영 추천", boardPath: "/board?feed=picks", emptyTitle: "운영 추천 글이 없습니다" },
   { id: "notice", label: "공지", boardPath: "/board?cat=notice", emptyTitle: "등록된 공지가 없습니다" },
 ]);
 

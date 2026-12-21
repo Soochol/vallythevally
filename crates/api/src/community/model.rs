@@ -75,7 +75,6 @@ pub enum FeedSort {
     #[default]
     Latest,
     Popular,
-    Picked,
 }
 
 impl FeedSort {
@@ -83,7 +82,6 @@ impl FeedSort {
         match text {
             "latest" => Some(FeedSort::Latest),
             "popular" => Some(FeedSort::Popular),
-            "picked" | "picks" => Some(FeedSort::Picked),
             _ => None,
         }
     }

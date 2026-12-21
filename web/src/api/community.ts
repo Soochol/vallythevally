@@ -11,7 +11,7 @@ export const BOARD_CATEGORIES = [
 
 export type BoardCategoryId = (typeof BOARD_CATEGORIES)[number]["id"];
 export type PostKind = "analysis" | "symbol_note" | "notice";
-export type BoardFeed = "popular" | "picks" | "latest";
+export type BoardFeed = "popular" | "latest";
 export type ReportTargetKind = "post" | "comment" | "chat";
 export type BroadcastKind = "broadcast" | "notice" | "both";
 export type BroadcastSeverity = "normal" | "important";
