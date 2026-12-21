@@ -7,6 +7,7 @@ import { readDirectEnabled } from "../feed/direct/config";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import { type EngineState, VAULT_UNKNOWN, type VaultReport } from "../feed/enginePort";
 import { TOSS_WATCH_SYMBOLS_LIMIT, WATCH_SYMBOLS_PER_KEY } from "../vault-client/directFeedCopy";
+import { conditionOfKey } from "../vault-client/keyStates";
 import { takesKeyField } from "../vault/brokerKeys";
 import type { AppOnlyAccountListing } from "../vault/engine/keys";
 import type { EngineAppEvent, EngineKeyView, EnginePoolView } from "../vault/engine/types";
@@ -277,7 +278,18 @@ export function presenceAccountsSettling(state: Pick<KeyPresenceState, "vault" |
 
 export const presenceHasAccount = (state: Pick<KeyPresenceState, "keys" | "appOnlyAccounts">, accountRef: string): boolean => presenceAccountRefs(state).includes(accountRef);
 
+export const isKeyIpBlocked = (key: PresenceKey): boolean => conditionOfKey(key) === "ip_blocked";
+
+export const ipRegistrationNeeded = (state: Pick<KeyPresenceState, "pool" | "keys">): boolean =>
+  state.pool?.type === "ip_registration_needed" || state.keys.some(isKeyIpBlocked);
+
+export const directFeedIpBlocked = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
+  state.pool?.type === "ip_registration_needed" || (!directUsable(state) && state.keys.some(isKeyIpBlocked));
+
 export const useDirectUsable = (): boolean => useKeyPresenceStore(directUsable);
 
 export const useIpRegistrationNeeded = (): boolean =>
-  useKeyPresenceStore((state) => state.pool?.type === "ip_registration_needed") && readDirectEnabled();
+  useKeyPresenceStore(ipRegistrationNeeded) && readDirectEnabled();
+
+export const useDirectFeedIpBlocked = (): boolean =>
+  useKeyPresenceStore(directFeedIpBlocked) && readDirectEnabled();

@@ -56,6 +56,17 @@ export function directConnectSummary(
     };
   }
   const firstIn = (condition: KeyCondition) => relevant.find((key) => conditionOfKey(key) === condition);
+  const ipBlocked = firstIn("ip_blocked");
+  if (ipBlocked) {
+    return {
+      state: "failed",
+      stage: 1,
+      refusal: "ip_not_registered",
+      detail: "증권사가 이 PC의 IP를 거절했습니다.",
+      retryKind: "retry",
+      targetKeyId: ipBlocked.id,
+    };
+  }
   const elsewhere = firstIn("elsewhere");
   if (elsewhere) {
     return {

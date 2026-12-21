@@ -1,7 +1,6 @@
 import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import type { Broker } from "../../api/generated/contract/Broker";
 import type { EgressRule } from "../../api/generated/contract/profile/EgressRule";
-import { installedDirectControls } from "../../feed/direct/controls";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import {
   IP_CHECK_ACTION,
@@ -17,6 +16,7 @@ import {
   ipRefusedText,
 } from "../../vault-client/directFeedCopy";
 import { useClipboardCopy } from "../ui/IpCopyChip";
+import { reconnectIpRefused } from "./brokerRows";
 import { PortalLink } from "./PortalLinks";
 import { useIpCheck } from "./useIpCheck";
 
@@ -70,7 +70,7 @@ export function BrokerIpPanel({ broker, refused }: { broker: Broker; refused: bo
         <div className="bk-ip-acts">
           <PortalLink broker={broker} className="btn" />
           {refused && (
-            <button type="button" className="btn-primary" onClick={() => installedDirectControls()?.reconnect()}>
+            <button type="button" className="btn-primary" onClick={() => reconnectIpRefused(broker)}>
               {IP_RECONNECT_ACTION}
             </button>
           )}

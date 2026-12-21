@@ -30,7 +30,7 @@ export type EngineMarketData =
 
 export type EngineKeyView =
   | { readonly type: "issuing" | "ready" | "disabled" | "waiting" | "unsupported" }
-  | { readonly type: "blocked"; readonly reason: "token_rejected" | "token_lost" | "in_use_elsewhere"; readonly sinceMs: number };
+  | { readonly type: "blocked"; readonly reason: "token_rejected" | "token_lost" | "in_use_elsewhere" | "ip_blocked"; readonly sinceMs: number };
 
 export type EnginePoolView = { readonly type: "running" } | { readonly type: "ip_registration_needed"; readonly sinceMs: number };
 

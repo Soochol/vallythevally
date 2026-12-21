@@ -115,4 +115,38 @@ describe("brokerRows", () => {
       ["toss", "주문은 앱에서", false, false, 1],
     ]);
   });
+
+  test("토스 키가 ip_blocked면 토스 계좌와 토스 묶음만 IP 등록 필요와 거절 상태가 되고 키움은 유지된다", () => {
+    const rows = brokerRows(
+      [
+        key("k1", "kiwoom"),
+        key("t-ip", "toss", { view: { type: "blocked", reason: "ip_blocked", sinceMs: 3 } }),
+        key("t-off", "toss", { disabled: true, view: { type: "blocked", reason: "ip_blocked", sinceMs: 3 } }),
+      ],
+      [],
+      {},
+      { type: "running" },
+    );
+    const byId = Object.fromEntries(rows.map((row) => [row.rowId, row]));
+    expect(byId["k1"]?.problem).toBeNull();
+    expect(byId["k1"]?.link).toBe("direct");
+    expect(byId["t-ip"]?.problem).toEqual({ text: "IP 등록 필요", fix: "ip" });
+    expect(rowStatusOf(byId["t-ip"]!)).toEqual({ tone: "bad", text: "IP 등록 필요", fix: "ip" });
+    expect(byId["t-off"]?.problem).toEqual({ text: "쓰지 않음", fix: "resume" });
+
+    const groups = brokerGroups(rows, { type: "running" }, 198);
+    expect(groups.map((g) => [g.broker, g.subtitle, g.subtitleOff, g.ipRefused])).toEqual([
+      ["kiwoom", "실시간 198종목", false, false],
+      ["toss", "실시간 99건까지", false, true],
+    ]);
+
+    const rejectedRows = brokerRows(
+      [key("t-bad", "toss", { view: { type: "blocked", reason: "token_rejected", sinceMs: 4 } })],
+      [],
+      {},
+      { type: "running" },
+    );
+    expect(rejectedRows[0]?.problem).toEqual({ text: "키 확인 필요", fix: "key" });
+    expect(brokerGroups(rejectedRows, { type: "running" }, 0)[0]?.ipRefused).toBe(false);
+  });
 });

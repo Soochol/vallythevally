@@ -94,13 +94,15 @@ export const ordersAlert = (stopped: readonly SymbolCode[]): ShellAlert => ({
   action: null,
 });
 
-export const ipAlert = (stopped: readonly SymbolCode[]): ShellAlert => ({
+export const ipAlert = (stopped: readonly SymbolCode[], realtimeRunning = false): ShellAlert => ({
   ...QUIET,
   id: "ip",
   tone: "danger",
   label: IP_NEEDED_LABEL,
   title: "이 PC의 IP가 등록되지 않았습니다",
-  text: "실시간 시세가 멈췄고 주문도 할 수 없습니다.",
+  text: realtimeRunning
+    ? "허용 IP가 등록되지 않은 증권사 계좌는 연결할 수 없습니다."
+    : "실시간 시세가 멈췄고 주문도 할 수 없습니다.",
   symbols: stoppedSymbols(stopped),
 });
 
@@ -161,17 +163,19 @@ function useFeedAlert(connectionAlerted: boolean): ShellAlert | null {
   const blockedBooks = useRealtimeStopsStore((s) => s.blockedBooks);
   const publicMode = usePublicMode();
   const keyUser = useKeyPresenceStore(expectsDirectFeed);
+  const directUsable = useDirectUsable();
   const ipNeeded = useIpRegistrationNeeded();
   const rejectedKeyIds = useRejectedKeyIds();
   const browserOffline = useBrowserOffline();
   return useMemo(() => {
     const stopped = [...new Set([...blockedBooks.values(), ...stops.symbols])].sort();
-    if (ipNeeded) return ipAlert(stopped);
-    if (rejectedKeyIds.length > 0) return keyAlert(rejectedKeyIds, stopped);
+    if (ipNeeded && !directUsable) return ipAlert(stopped);
     if (blockedBooks.size > 0) return ordersAlert(stopped);
+    if (ipNeeded) return ipAlert(stopped, true);
+    if (rejectedKeyIds.length > 0) return keyAlert(rejectedKeyIds, stopped);
     if (!hasStops(stops) || connectionAlerted) return null;
     return realtimeAlert(stops, { browserOffline, canOrder: !publicMode || keyUser });
-  }, [stops, blockedBooks, ipNeeded, rejectedKeyIds, connectionAlerted, browserOffline, publicMode, keyUser]);
+  }, [stops, blockedBooks, ipNeeded, directUsable, rejectedKeyIds, connectionAlerted, browserOffline, publicMode, keyUser]);
 }
 
 function useConnectionAlert(): ShellAlert | null {

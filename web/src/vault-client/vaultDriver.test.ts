@@ -114,3 +114,29 @@ test("활성 대상에 키움 키가 있으면 풀 IP 등록 대기 시 ip_not_r
     targetKeyId: null,
   });
 });
+
+test("토스 키가 ip_blocked면 retry 대상 키와 함께 ip_not_registered를 반환하고 키움 요약은 가리지 않는다", () => {
+  withDesktopWindow(() => {
+    const kiwoomReady = key("kiwoom-1", { view: { type: "ready" } });
+    const tossIpBlocked = key("toss-1", { broker: "toss", view: { type: "blocked", reason: "ip_blocked", sinceMs: 1 } });
+    expect(summaryOf([tossIpBlocked], "toss")).toMatchObject({
+      state: "failed",
+      stage: 1,
+      refusal: "ip_not_registered",
+      detail: "증권사가 이 PC의 IP를 거절했습니다.",
+      retryKind: "retry",
+      targetKeyId: "toss-1",
+    });
+    expect(summaryOf([kiwoomReady, tossIpBlocked], undefined)).toMatchObject({
+      state: "failed",
+      stage: 1,
+      refusal: "ip_not_registered",
+      retryKind: "retry",
+      targetKeyId: "toss-1",
+    });
+    expect(summaryOf([kiwoomReady, tossIpBlocked], "kiwoom")).toMatchObject({
+      state: "connected",
+      targetKeyId: "kiwoom-1",
+    });
+  });
+});
