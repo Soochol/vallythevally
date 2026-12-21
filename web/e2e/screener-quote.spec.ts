@@ -2,6 +2,7 @@ import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
 import { parseChartSettings } from "../src/chart/settings";
 import { readyStatus, resultRows } from "./fixtures/screener";
+import { saveLayout } from "./harness";
 import { cell, expect, test } from "./screener-harness";
 import { editor, openScreener, panel, results, rows, savedTo, rerun } from "./screener-page";
 import { addCondition, fillNumber, renameScreen, savedEditor } from "./sentence-editor";
@@ -129,6 +130,7 @@ test("호가 총잔량 조건 결과를 클릭하면 KRX 거래소와 총잔량(
   await expect(cell(page)).toHaveAttribute("aria-label", /가상분할 KRX 5분/);
   await quoteTotalsReq;
 
+  await saveLayout(page);
   await expect.poll(() => {
     const chart = scenario.documents.layout().windows.find((w) => w.kind === "chart");
     const totalsInd = chart ? parseChartSettings(chart.chartSettings).indicators.find((ind) => ind.spec.kind === "quoteTotals") : undefined;

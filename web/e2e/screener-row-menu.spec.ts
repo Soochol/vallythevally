@@ -5,7 +5,7 @@ import type { Page } from "@playwright/test";
 import { allResult } from "./fixtures/screener";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./screener-harness";
 import { openScreener, panel, rowOf, rows, updateBand, waitForUpdateToFinish, rerun, sortResults } from "./screener-page";
-import { firstChart } from "./harness";
+import { firstChart, saveLayout } from "./harness";
 
 const result = allResult();
 const [first, second] = result.rows;
@@ -90,6 +90,7 @@ test("Shift+↵는 활성 칸에 비교 종목을 넣고 알리며 이미 있으
   const button = rowOf(page, second!.symbol).getByRole("button");
   await button.press("Shift+Enter");
   await expect(toast(page)).toContainText(`비교에 추가했습니다: ${second!.name}`);
+  await saveLayout(page);
   await pollSaved(() => compareOf(scenario)).toEqual([second!.symbol]);
   await button.press("Shift+Enter");
   await expect(toast(page)).toContainText("이미 비교에 있습니다");

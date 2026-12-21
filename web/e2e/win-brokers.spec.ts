@@ -4,7 +4,7 @@ import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, windowHeader, pollSaved } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, windowHeader, pollSaved, saveLayout } from "./harness";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TODAY = "20261109";
@@ -148,6 +148,7 @@ test("카드 모양 단추로 막대와 숫자를 바꾸고 창을 다시 열어
   await shape.getByRole("button", { name: "숫자", exact: true }).click();
   await expect(window_(page).getByTestId("broker-bars")).toHaveCount(0);
   await expect(window_(page).getByTestId("broker-numbers")).toHaveCount(4);
+  await saveLayout(page);
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", cards: "numbers" });
   await page.reload();
   await page.getByRole("button", { name: "거래원 입체분석 크게 보기", exact: true }).click();
@@ -179,6 +180,7 @@ test("거래원 보기는 순매수 순 궤적과 외국계 합계를 보이고 
   send(scenario, FOREIGN);
   await expect(window_(page).getByTestId("broker-foreign-sum")).toHaveText("+250");
   await expect(window_(page).getByTestId("broker-card")).toHaveCount(0);
+  await saveLayout(page);
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", view: "list" });
 });
 
@@ -203,6 +205,7 @@ test("기본 보기는 매도·매수 상위 5개 표와 외국계 순매수를 
   await expect(window_(page).getByTestId("brokers-time")).toContainText("09:33");
   await expect(window_(page).getByTestId("broker-table-stamp")).toHaveCount(0);
 
+  await saveLayout(page);
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", view: "table" });
   await page.reload();
   await expect(window_(page).getByRole("group", { name: "보기" }).getByRole("button", { name: "기본", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -283,6 +286,7 @@ test("이동 보기는 추정 물량 이동과 이벤트를 보이고 새로고�
   await firstPin.click();
   await expect(rangeTag).not.toHaveText(fullRangeText);
 
+  await saveLayout(page);
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", view: "transfer" });
   await page.reload();
   await expect(win.getByRole("group", { name: "보기" }).getByRole("button", { name: "이동", exact: true })).toHaveAttribute("aria-pressed", "true");

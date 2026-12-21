@@ -7,8 +7,8 @@ import type { Scenario } from "./fixtures/scenario";
 import { DEFAULT_DAY_LEVELS } from "../src/chart/dayLevels";
 import { CODE_DEFAULT_PERIOD_SETTINGS, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved } from "./harness";
-import { openAdd } from "./indicator-ui";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
+import { closeAdd, openAdd } from "./indicator-ui";
 
 const METRICS = ["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"] as const;
 const LABELS = ["매출액", "영업이익", "지배주주 ROE", "투자활동 현금흐름", "DPS", "부채비율"];
@@ -115,6 +115,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       await page.mouse.down();
       await page.mouse.move(box.x + box.width * 0.6, box.y + box.height / 2 - 15, { steps: 5 });
       await page.mouse.up();
+      await saveLayout(page);
       await pollSaved(async () => {
         const saved: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
         return parseChartSettings(firstChart(saved).chartSettings).panels.some((p) => p.stretch !== 0.25);
@@ -154,6 +155,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       await place.getByRole("button", { name: "아래로", exact: true }).click();
       await page.keyboard.press("Escape");
       await revenue.getByRole("button", { name: /숨기기/ }).click({ force: true });
+      await saveLayout(page);
       await pollSaved(async () => {
         const saved: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
         const settings = parseChartSettings(firstChart(saved).chartSettings);
@@ -351,10 +353,15 @@ test("재무지표를 켜면 재무 수집 상태가 보이고 끄면 함께 사
   await revenue.click();
   await expect(revenueRow).toHaveCount(1);
   await expect(status).toBeVisible();
+  await closeAdd(page);
+  await saveLayout(page);
   await pollSaved(kinds).toContain("revenue");
-  await revenue.click();
+  const reopened = await openAdd(page);
+  await reopened.getByRole("option", { name: "매출액", exact: true }).click();
   await expect(revenueRow).toHaveCount(0);
   await expect(status).toHaveCount(0);
+  await expect(reopened).toBeVisible();
+  await closeAdd(page);
+  await saveLayout(page);
   await pollSaved(kinds).not.toContain("revenue");
-  await expect(dialog).toBeVisible();
 });

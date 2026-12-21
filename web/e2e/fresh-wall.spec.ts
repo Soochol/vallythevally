@@ -1,6 +1,6 @@
 import type { FreshWallsPage } from "../src/api/generated/FreshWallsPage";
 import { parseChartSettings } from "../src/chart/settings";
-import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pickDesktopVenue, pollSaved, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pickDesktopVenue, pollSaved, test, type Scenario, saveLayout } from "./harness";
 import { openAdd } from "./indicator-ui";
 
 const savedFreshWall = (scenario: Scenario) =>
@@ -101,6 +101,7 @@ test("새 호가 벽 표시 방식은 숫자만이 기본이고 라인만·둘�
 
   const wallRow = page.locator("[data-indicator-row]").filter({ hasText: "새 호가 벽" });
   await expect(wallRow).toHaveCount(1);
+  await saveLayout(page);
   await pollSaved(() => savedFreshWall(scenario)?.spec).toMatchObject({ kind: "freshWall", display: "number" });
 
   await wallRow.getByRole("button", { name: /^새 호가 벽.* 설정 열기$/ }).click();
@@ -110,10 +111,12 @@ test("새 호가 벽 표시 방식은 숫자만이 기본이고 라인만·둘�
 
   await displayGroup.getByRole("button", { name: "라인만", exact: true }).click();
   await expect(displayGroup.getByRole("button", { name: "라인만", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await saveLayout(page);
   await pollSaved(() => savedFreshWall(scenario)?.spec).toMatchObject({ kind: "freshWall", display: "line" });
 
   await displayGroup.getByRole("button", { name: "둘다", exact: true }).click();
   await expect(displayGroup.getByRole("button", { name: "둘다", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await saveLayout(page);
   await pollSaved(() => savedFreshWall(scenario)?.spec).toMatchObject({ kind: "freshWall", display: "both" });
 });
 

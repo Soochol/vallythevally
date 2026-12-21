@@ -3,7 +3,7 @@ import { type ChartSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } f
 import type { Bar } from "../src/api/generated/Bar";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
 import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 
 const RIGHT_OFFSET = 6;
@@ -21,15 +21,6 @@ const barsGroup = (page: Page) => popover(page).getByRole("group", { name: "í™”ë
 const openSettings = openChartSettings;
 const closeSettings = closeChartSettings;
 
-async function saveLayout(page: Page) {
-  await page.evaluate(() => {
-    const active = document.activeElement;
-    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement) {
-      active.blur();
-    }
-  });
-  await page.keyboard.press("Control+s");
-}
 
 async function choosePeriod(page: Page, label: string) {
   await closeSettings(page);

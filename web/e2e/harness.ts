@@ -223,6 +223,16 @@ export { expect };
 
 export const pollSaved = <T>(generator: () => T | Promise<T>, options: { message?: string; timeout?: number } = {}) => expect.poll(generator, { ...options, intervals: [50] });
 
+export async function saveLayout(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const active = document.activeElement;
+    if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement) {
+      active.blur();
+    }
+  });
+  await page.keyboard.press("Control+s");
+}
+
 export const SEARCH_BUTTON_TITLE = "종목 검색 (/)";
 
 export const cell = (page: Page, n = 1): Locator => page.getByRole("region", { name: new RegExp(`^칸 ${n}: `) });

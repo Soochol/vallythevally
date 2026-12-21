@@ -5,7 +5,7 @@ import { type ChartSettings, type IndicatorConfig, parseChartSettings, SAVED_CHA
 import type { IndicatorColor } from "../src/chart/indicators/kinds";
 import { normalizeHex } from "../src/lib/colors";
 import { installChartProbe } from "./chart-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, type Scenario, test } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, type Scenario, test, saveLayout } from "./harness";
 import { PHONE } from "./phone";
 
 test.use({ clockStart: "20261109100000" });
@@ -258,12 +258,14 @@ test("가격 패널 지표 드래그 순서 변경·삽입선·Esc/영역 밖 �
   await page.mouse.up();
 
   await expect.poll(() => priceRowIds(page)).toEqual(["ma20", "bb", "ma5"]);
+  await saveLayout(page);
   await pollSaved(() => savedIndicators(scenario).map((i) => i.id)).toEqual(["ma20", "bb", "ma5"]);
   await expect.poll(() => priceSeriesColorsInOrder(page).then((colors) => [colors[0], colors.at(-1)])).toEqual(["#22CC22", "#FF1111"]);
 
   await c.focus();
   await page.keyboard.press("Control+z");
   await expect.poll(() => priceRowIds(page)).toEqual(["ma5", "ma20", "bb"]);
+  await saveLayout(page);
   await pollSaved(() => savedIndicators(scenario).map((i) => i.id)).toEqual(["ma5", "ma20", "bb"]);
   await expect.poll(() => priceSeriesColorsInOrder(page).then((colors) => [colors[0], colors[1]])).toEqual(["#FF1111", "#22CC22"]);
 
@@ -274,6 +276,7 @@ test("가격 패널 지표 드래그 순서 변경·삽입선·Esc/영역 밖 �
   await page.mouse.down();
   await page.mouse.move(bbBox2.x + 40, bbBox2.y + bbBox2.height - 2, { steps: 8 });
   await page.mouse.up();
+  await saveLayout(page);
   await pollSaved(() => savedIndicators(scenario).map((i) => i.id)).toEqual(["ma20", "bb", "ma5"]);
 
   await page.reload();
@@ -309,6 +312,7 @@ test("가격 패널 지표 이름 버튼에서 Alt+ArrowDown·Alt+ArrowUp으로 
   await page.keyboard.press("Alt+ArrowUp");
   await expect.poll(() => priceRowIds(page)).toEqual(["ma20", "ma5", "bb"]);
   await expect(ma5Edit).toBeFocused();
+  await saveLayout(page);
   await pollSaved(() => savedIndicators(scenario).map((i) => i.id)).toEqual(["ma20", "ma5", "bb"]);
 });
 
@@ -361,6 +365,7 @@ test("가격 패널에 겹친 거래량은 목록 안에서 순서를 바꾸고 
   await page.mouse.up();
 
   await expect.poll(paneCount).toBe(2);
+  await saveLayout(page);
   await pollSaved(() => savedIndicators(scenario).find((i) => i.id === "vol")?.panel).not.toBe("price");
 });
 

@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader, windowHeaderById } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader, windowHeaderById, saveLayout } from "./harness";
 import { drawingDock, expandDock } from "./drawing-probe";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -61,6 +61,7 @@ for (const { kind, name } of KINDS) {
     if (kind === "brokers") await expect(body(page, kind).getByTestId("market-symbol-name")).toHaveCount(0);
     await expect(body(page, kind)).toHaveAttribute("data-symbol", "005930");
     await expect(dotOf(page, kind)).toHaveAccessibleName("연동 색: A");
+    await saveLayout(page);
     await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === kind)).toEqual([{ id: kind, link: "a", kind }]);
 
     await dotOf(page, kind).click();
@@ -68,6 +69,7 @@ for (const { kind, name } of KINDS) {
     await expect(dotOf(page, kind)).toHaveAccessibleName("연동 색: B");
     if (kind === "brokers") await expect(body(page, kind).getByTestId("market-symbol-name")).toHaveCount(0);
     await expect(body(page, kind)).toHaveAttribute("data-symbol", "000660");
+    await saveLayout(page);
     await pollSaved(() => savedWindows(scenario).find((w) => w.kind === kind)?.link).toBe("b");
 
     await addButton(page).click();
@@ -76,6 +78,7 @@ for (const { kind, name } of KINDS) {
     await expect(windowHeader(page, `${name} 2`)).toHaveCount(1);
     await expect(page.locator("[data-window-header] .window-title").filter({ hasText: new RegExp(`^${name}( \\d)?$`) })).toHaveCount(2);
     await expect(dotOf(page, `${kind}-2`)).toHaveAccessibleName("연동 색: B");
+    await saveLayout(page);
     await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === kind).map((w) => [w.id, w.link])).toEqual([[kind, "b"], [`${kind}-2`, "b"]]);
   });
 }
@@ -92,11 +95,13 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 �
   await expect(page.getByTestId("ranking-window")).toBeVisible();
   await expect(page.getByTestId("ranking-window")).toContainText("거래대금");
   await expect(dotOf(page, "ranking")).toHaveAccessibleName("연동 색: A");
+  await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === "ranking")).toEqual([{ id: "ranking", link: "a", kind: "ranking", ranking: defaultRanking }]);
 
   await dotOf(page, "ranking").click();
   await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: /^B/ }).click();
   await expect(dotOf(page, "ranking")).toHaveAccessibleName("연동 색: B");
+  await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).find((w) => w.kind === "ranking")?.link).toBe("b");
 
   await addButton(page).click();
@@ -104,6 +109,7 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 �
   await expect(windowHeader(page, "순위 1")).toHaveCount(1);
   await expect(windowHeader(page, "순위 2")).toHaveCount(1);
   await expect(dotOf(page, "ranking-2")).toHaveAccessibleName("연동 색: B");
+  await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === "ranking").map((w) => [w.id, w.link, "ranking" in w ? w.ranking : null])).toEqual([["ranking", "b", defaultRanking], ["ranking-2", "b", defaultRanking]]);
 
   await page.reload();
@@ -148,6 +154,7 @@ test("새 종류 넷을 레이아웃에 저장하면 다시 열어도 그대로 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   for (const { name } of KINDS) await addWindow(page, name);
+  await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).map((w) => w.kind).sort()).toEqual(["brokers", "book", "chart", "chart", "program", "screener", "trades", "watchlist"].sort());
   await page.reload();
   for (const { kind } of KINDS) await expect(headOf(page, kind)).toHaveCount(1);
