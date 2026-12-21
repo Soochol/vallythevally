@@ -39,6 +39,7 @@ mod investors;
 mod jump_bars;
 mod kis_client;
 mod kis_futures_flow;
+mod kis_futures_price;
 mod kis_keys;
 mod kis_market_rest;
 mod kis_market_stream;

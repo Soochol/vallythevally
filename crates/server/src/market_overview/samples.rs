@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use domain::{KstDate, KstTime};
 use tokio::io::AsyncWriteExt;
 
-use super::session::observation_day;
+use super::session::{SAMPLE_INTERVAL_SECS, observation_day};
 use crate::api::Market;
 use crate::market_source::{GenerationTicket, IndexFutures, SourceGeneration};
 use crate::shared_data::{DaySamples, filter_market_samples, sample_day_of_file};
@@ -13,7 +14,8 @@ pub use crate::shared_data::{Sample, SampleValue};
 
 fn same_kind(a: &SampleValue, b: &SampleValue) -> bool {
     match (a, b) {
-        (SampleValue::Futures { index: left, .. }, SampleValue::Futures { index: right, .. }) => left == right,
+        (SampleValue::Futures { index: left, .. }, SampleValue::Futures { index: right, .. })
+        | (SampleValue::FuturesPrice { index: left, .. }, SampleValue::FuturesPrice { index: right, .. }) => left == right,
         _ => std::mem::discriminant(a) == std::mem::discriminant(b),
     }
 }
@@ -159,6 +161,60 @@ impl SampleBook {
             .filter(|s| matches!(s.value, SampleValue::Futures { index: found, .. } if found == index))
             .max_by_key(|s| s.at)
             .cloned()
+    }
+
+    pub fn has_futures_price_at(&self, now: KstTime, index: IndexFutures, mark: KstTime) -> bool {
+        let today = self.today.lock().expect("표본 잠금");
+        today.day == Some(observation_day(now))
+            && today.samples.iter().any(|s| {
+                s.at == mark.unix()
+                    && matches!(s.value, SampleValue::FuturesPrice { index: found, .. } if found == index)
+            })
+    }
+
+    pub fn missing_futures_price_minutes(&self, now: KstTime, index: IndexFutures, from: KstTime, up_to: KstTime) -> Vec<KstTime> {
+        if from > up_to {
+            return Vec::new();
+        }
+        let recorded: HashSet<i64> = {
+            let today = self.today.lock().expect("표본 잠금");
+            if today.day == Some(observation_day(now)) {
+                today
+                    .samples
+                    .iter()
+                    .filter(|s| matches!(s.value, SampleValue::FuturesPrice { index: found, .. } if found == index))
+                    .map(|s| s.at)
+                    .collect()
+            } else {
+                HashSet::new()
+            }
+        };
+        let mut missing = Vec::new();
+        let mut at = from.unix();
+        let end = up_to.unix();
+        while at <= end {
+            if !recorded.contains(&at) {
+                missing.push(KstTime::from_unix(at));
+            }
+            at += SAMPLE_INTERVAL_SECS;
+        }
+        missing
+    }
+
+    pub fn latest_futures_price_base(&self, now: KstTime, index: IndexFutures) -> Option<f64> {
+        let today = self.today.lock().expect("표본 잠금");
+        if today.day != Some(observation_day(now)) {
+            return None;
+        }
+        today
+            .samples
+            .iter()
+            .filter_map(|s| match s.value {
+                SampleValue::FuturesPrice { index: found, base_price, .. } if found == index => Some((s.at, base_price)),
+                _ => None,
+            })
+            .max_by_key(|(at, _)| *at)
+            .map(|(_, base_price)| base_price)
     }
 
     pub fn futures_day_confirmed(&self, day: KstDate, index: IndexFutures) -> bool {
@@ -438,5 +494,141 @@ mod tests {
         assert!(dir.path().join("20261109.jsonl").exists());
         assert!(!dir.path().join("20261106.jsonl").exists());
         assert!(dir.path().join("memo.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn futures_price_line_roundtrips_and_deduplicates_per_index_without_colliding_with_futures_flow() {
+        let with_optional = Sample {
+            at: 120,
+            received_at: 121,
+            market: Market::Kospi,
+            value: SampleValue::FuturesPrice {
+                index: IndexFutures::Kospi200,
+                contract_code: "101V6000".into(),
+                contract_month: "202606".into(),
+                price: 365.45,
+                base_price: 362.10,
+                basis: Some(0.42),
+                open_interest: Some(312_450),
+                volume: Some(128_900),
+            },
+        };
+        let encoded = serde_json::to_string(&with_optional).unwrap();
+        let decoded: Sample = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, with_optional);
+        assert_eq!(serde_json::to_value(&with_optional).unwrap()["value"]["kind"], json!("futuresPrice"));
+
+        let without_optional = Sample {
+            at: 180,
+            received_at: 181,
+            market: Market::Kospi,
+            value: SampleValue::FuturesPrice {
+                index: IndexFutures::Kospi200,
+                contract_code: "101V6000".into(),
+                contract_month: "202606".into(),
+                price: 366.0,
+                base_price: 362.10,
+                basis: None,
+                open_interest: None,
+                volume: None,
+            },
+        };
+        let minimal_value = serde_json::to_value(&without_optional).unwrap();
+        assert!(minimal_value["value"].get("basis").is_none());
+        assert!(minimal_value["value"].get("open_interest").is_none());
+        assert!(minimal_value["value"].get("volume").is_none());
+        assert_eq!(serde_json::from_value::<Sample>(minimal_value).unwrap(), without_optional);
+
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let now = KstTime::from_kst_civil(day, domain::TimeOfDay::hms(10, 0, 0).unwrap());
+        let at = now.unix();
+        let book = SampleBook::default();
+        let ticket = book.ticket();
+
+        let price_sample = |index, price| Sample {
+            at,
+            received_at: at,
+            market: Market::Kospi,
+            value: SampleValue::FuturesPrice {
+                index,
+                contract_code: "101V6000".into(),
+                contract_month: "202606".into(),
+                price,
+                base_price: 362.10,
+                basis: None,
+                open_interest: None,
+                volume: None,
+            },
+        };
+        let flow_sample = Sample {
+            at,
+            received_at: at,
+            market: Market::Kospi,
+            value: SampleValue::Futures {
+                index: IndexFutures::Kospi200,
+                individual_million_won: -1,
+                foreign_million_won: 2,
+                institution_million_won: -1,
+                individual_contracts: None,
+                foreign_contracts: None,
+                institution_contracts: None,
+            },
+        };
+
+        book.record(now, price_sample(IndexFutures::Kospi200, 365.45), ticket).await;
+        book.record(now, price_sample(IndexFutures::Kospi200, 399.99), ticket).await;
+        book.record(now, price_sample(IndexFutures::Kosdaq150, 1210.5), ticket).await;
+        book.record(now, flow_sample.clone(), ticket).await;
+
+        let saved = book.samples(now, Market::Kospi);
+        assert_eq!(saved.len(), 3);
+        assert_eq!(saved[0], price_sample(IndexFutures::Kospi200, 365.45));
+        assert!(saved.contains(&price_sample(IndexFutures::Kosdaq150, 1210.5)));
+        assert!(saved.contains(&flow_sample));
+    }
+
+    #[tokio::test]
+    async fn missing_futures_price_minutes_and_latest_base_track_recorded_minutes_per_index() {
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let mark = |m| KstTime::from_kst_civil(day, domain::TimeOfDay::hms(8, m, 0).unwrap());
+        let now = mark(49);
+        let book = SampleBook::default();
+        let ticket = book.ticket();
+
+        assert!(!book.has_futures_price_at(now, IndexFutures::Kospi200, mark(45)));
+        assert_eq!(book.latest_futures_price_base(now, IndexFutures::Kospi200), None);
+        assert_eq!(
+            book.missing_futures_price_minutes(now, IndexFutures::Kospi200, mark(45), mark(49)),
+            vec![mark(45), mark(46), mark(47), mark(48), mark(49)]
+        );
+
+        let record = |m, index, base_price| Sample {
+            at: mark(m).unix(),
+            received_at: mark(m).unix(),
+            market: Market::Kospi,
+            value: SampleValue::FuturesPrice {
+                index,
+                contract_code: "A01612".into(),
+                contract_month: "202612".into(),
+                price: base_price + 1.0,
+                base_price,
+                basis: None,
+                open_interest: None,
+                volume: None,
+            },
+        };
+        book.record(now, record(45, IndexFutures::Kospi200, 360.0), ticket).await;
+        book.record(now, record(47, IndexFutures::Kospi200, 361.5), ticket).await;
+        book.record(now, record(46, IndexFutures::Kosdaq150, 1200.0), ticket).await;
+
+        assert!(book.has_futures_price_at(now, IndexFutures::Kospi200, mark(45)));
+        assert!(!book.has_futures_price_at(now, IndexFutures::Kospi200, mark(46)));
+        assert!(book.has_futures_price_at(now, IndexFutures::Kosdaq150, mark(46)));
+        assert_eq!(
+            book.missing_futures_price_minutes(now, IndexFutures::Kospi200, mark(45), mark(49)),
+            vec![mark(46), mark(48), mark(49)]
+        );
+        assert_eq!(book.latest_futures_price_base(now, IndexFutures::Kospi200), Some(361.5));
+        assert_eq!(book.latest_futures_price_base(now, IndexFutures::Kosdaq150), Some(1200.0));
     }
 }

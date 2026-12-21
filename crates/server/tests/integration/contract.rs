@@ -471,6 +471,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<MarketOverviewFlowLeader>(),
         generated::<MarketOverviewFuturesDay>(),
         generated::<MarketOverviewFuturesFlow>(),
+        generated::<MarketOverviewFuturesQuote>(),
         generated::<MarketOverviewHistogramBucket>(),
         generated::<MarketOverviewIndex>(),
         generated::<MarketOverviewIndexCard>(),

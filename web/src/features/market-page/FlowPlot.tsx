@@ -1,7 +1,9 @@
 import { memo, type PointerEvent, type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { signedEok, toneOf } from "./marketFormat";
+import { formatSignedContracts } from "./futuresModel";
+import { formatLevel, signedEok, toneOf } from "./marketFormat";
 import {
   buildPlotXProjection,
+  contractsAt,
   lastValue,
   levelAt,
   levelsRange,
@@ -193,10 +195,11 @@ const flowTicks = (range: PlotRange) =>
     .filter((value, index) => index === 1 || Math.abs(yFraction(range, value) - yFraction(range, 0)) >= MIN_TICK_GAP)
     .map((value) => ({ value, label: value === 0 ? "0" : signedEok(Math.round(value)) }));
 
-function levelTicks(range: PlotRange, base: number | undefined) {
+function levelTicks(range: PlotRange, base: number | undefined, decimals: number) {
+  const format = decimals === 2 ? formatLevel : (value: number) => wholeLevel.format(value);
   const ends = [...new Set([range.max, range.min])];
   const baseShown = base !== undefined && ends.every((value) => Math.abs(yFraction(range, value) - yFraction(range, base)) >= LEVEL_TICK_GAP);
-  return [...ends, ...(baseShown ? [base] : [])].map((value) => ({ value, label: wholeLevel.format(value) }));
+  return [...ends, ...(baseShown ? [base] : [])].map((value) => ({ value, label: format(value) }));
 }
 
 function PlotPointer({
@@ -231,18 +234,30 @@ function PlotPointer({
   );
 }
 
-function LinesLegend({ chart, shown, hover }: { chart: FlowChart; shown: readonly LineKey[]; hover: FlowHover | null }) {
+function LinesLegend({
+  chart,
+  shown,
+  hover,
+  lineLabels,
+}: {
+  chart: FlowChart;
+  shown: readonly LineKey[];
+  hover: FlowHover | null;
+  lineLabels?: Partial<Record<LineKey, string>>;
+}) {
   const timeLabel = hover?.label ?? chart.stops.at(-1)?.label ?? "";
   return (
     <ul className="mk-legend" aria-label="누적선 범례">
       <li className="mk-legend-time mk-num" data-testid="legend-time">{timeLabel}</li>
       {shown.map((key) => {
         const value = hover === null ? lastValue(chart, key) : valueAt(chart, key, hover.at);
+        const contracts = hover === null ? null : contractsAt(chart, key, hover.at);
         return (
           <li key={key} data-line={key}>
             <LineSwatch line={key} />
-            <span>{LINE_LABEL[key]}</span>
+            <span>{lineLabels?.[key] ?? LINE_LABEL[key]}</span>
             <b className="mk-num">{value === null ? "—" : signedEok(Math.round(value))}</b>
+            {contracts !== null && <span className="mk-legend-contracts mk-num">({formatSignedContracts(contracts)})</span>}
           </li>
         );
       })}
@@ -255,6 +270,9 @@ export function FlowPlot({
   shown,
   label,
   seriesLabel = "누적 순매수",
+  levelLabel = "지수",
+  levelDecimals = 0,
+  lineLabels,
   levelBase,
   size = "flow",
   hover,
@@ -264,6 +282,9 @@ export function FlowPlot({
   shown: readonly LineKey[];
   label: string;
   seriesLabel?: string;
+  levelLabel?: string;
+  levelDecimals?: number;
+  lineLabels?: Partial<Record<LineKey, string>>;
   levelBase?: LevelBase;
   size?: PlotSize;
   hover: FlowHover | null;
@@ -305,9 +326,9 @@ export function FlowPlot({
     <div className="mk-lines" data-size={size}>
       {hasLevels && (
         <div ref={levelRef} className="mk-lines-level">
-          <AxisLabels ticks={levelTicks(levels, levelBase?.close)} range={levels} />
+          <AxisLabels ticks={levelTicks(levels, levelBase?.close, levelDecimals)} range={levels} />
           <Plot
-            label={`${label} 지수`}
+            label={`${label} ${levelLabel}`}
             lines={levelLines}
             range={levels}
             dotted={dotted}
@@ -319,7 +340,7 @@ export function FlowPlot({
         </div>
       )}
       <div className="mk-lines-main">
-        {size === "flow" && <LinesLegend chart={chart} shown={shown} hover={hover} />}
+        {size === "flow" && <LinesLegend chart={chart} shown={shown} hover={hover} lineLabels={lineLabels} />}
         <div ref={flowRef} className="mk-lines-flow">
           <AxisLabels ticks={flowTicks(range)} range={range} />
           <Plot

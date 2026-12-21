@@ -15,6 +15,7 @@ mod finalize_quotes;
 mod finalize_quotes_fill;
 mod financials_process;
 mod fixtures;
+mod futures_price_samples;
 mod history;
 mod hub_tap;
 mod log_interest;

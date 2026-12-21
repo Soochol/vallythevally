@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
@@ -9,12 +9,10 @@ use domain::{KstDate, KstTime, StockCode, Symbol, SymbolKind};
 use super::dto::*;
 use super::futures_days::FuturesDayRecord;
 use crate::shared_data::flow_days::FlowDayRecord;
-use super::samples::{Sample, SampleValue};
 use super::sector_taxonomy::filter_sectors_card;
-use super::session::{FUTURES_OPENS, FUTURES_TALLY_CLOSES, observation_day, phase_at};
+use super::session::{observation_day, phase_at};
 use super::shared;
-use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
-use super::{IndexInvestorEntry, IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, host_is_trading_day, overview_source};
+use super::{IndexInvestorEntry, IndexQuoteSnapshot, MarketOverview, futures_flow_source, host_is_trading_day, overview_source};
 use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, Broker, LinkClosure, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
@@ -572,148 +570,7 @@ async fn program_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
     Ok(rows.split_off(keep).into_iter().map(|r| MarketOverviewProgramDay { date: api::KstDate(r.date), arbitrage_eok: r.arbitrage_eok, non_arbitrage_eok: r.non_arbitrage_eok, total_eok: r.total_eok }).collect())
 }
 
-fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint> {
-    let mut points: BTreeMap<i64, MarketOverviewIntradayPoint> = BTreeMap::new();
-    for sample in samples {
-        if let SampleValue::Futures { index, .. } = &sample.value {
-            let time = KstTime::from_unix(sample.at).kst_time_of_day();
-            if *index != IndexFutures::Kospi200 || !(FUTURES_OPENS..=FUTURES_TALLY_CLOSES).contains(&time) {
-                continue;
-            }
-        }
-        let point = points.entry(sample.at).or_insert(MarketOverviewIntradayPoint {
-            at: api::UnixSeconds(sample.at),
-            individual_eok: None,
-            foreign_eok: None,
-            institution_eok: None,
-            program_eok: None,
-            futures_individual_eok: None,
-            futures_foreign_eok: None,
-            futures_institution_eok: None,
-            futures_individual_contracts: None,
-            futures_foreign_contracts: None,
-            futures_institution_contracts: None,
-            institution_detail_eok: None,
-            program_arbitrage_eok: None,
-            program_non_arbitrage_eok: None,
-        });
-        match &sample.value {
-            SampleValue::Investors { individual_eok, foreign_eok, institution_eok, institution_detail } => {
-                (point.individual_eok, point.foreign_eok, point.institution_eok) = (Some(*individual_eok), Some(*foreign_eok), Some(*institution_eok));
-                point.institution_detail_eok = *institution_detail;
-            }
-            SampleValue::Program { total_million_won, arbitrage_million_won, non_arbitrage_million_won } => {
-                point.program_eok = Some(*total_million_won as f64 / MILLION_WON_PER_EOK);
-                point.program_arbitrage_eok = arbitrage_million_won.map(|won| won as f64 / MILLION_WON_PER_EOK);
-                point.program_non_arbitrage_eok = non_arbitrage_million_won.map(|won| won as f64 / MILLION_WON_PER_EOK);
-            }
-            SampleValue::Futures {
-                individual_million_won,
-                foreign_million_won,
-                institution_million_won,
-                individual_contracts,
-                foreign_contracts,
-                institution_contracts,
-                ..
-            } => {
-                point.futures_individual_eok = Some(*individual_million_won as f64 / MILLION_WON_PER_EOK);
-                point.futures_foreign_eok = Some(*foreign_million_won as f64 / MILLION_WON_PER_EOK);
-                point.futures_institution_eok = Some(*institution_million_won as f64 / MILLION_WON_PER_EOK);
-                point.futures_individual_contracts = *individual_contracts;
-                point.futures_foreign_contracts = *foreign_contracts;
-                point.futures_institution_contracts = *institution_contracts;
-            }
-        }
-    }
-    points.into_values().collect()
-}
-
-pub(crate) async fn capture_intraday_flow_snapshots(st: &AppState, now: KstTime, force: bool) {
-    let today = observation_day(now);
-    let market_phase = phase_at(now, host_is_trading_day(st, now.kst_date()).await);
-    for market in [Market::Kospi, Market::Kosdaq] {
-        let (samples, _) = shared::samples_with_broker(st, now, market);
-        if samples.is_empty() {
-            continue;
-        }
-        let points = build_intraday_points(&samples);
-        if !points.is_empty() {
-            persist_snapshot(
-                &st.db,
-                &st.market_overview.snapshot_throttle,
-                PersistParams { metric: SnapshotMetric::IntradayFlow, scope: SnapshotScope::from_market(market), trading_day: today, now, phase: market_phase, force },
-                &points,
-            )
-            .await;
-        }
-    }
-}
-
-pub async fn intraday_flow<H: OverviewHost>(State(host): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
-    intraday_flow_card(host.as_ref(), &query).await
-}
-
-struct IntradayFallback {
-    day: KstDate,
-    points: Vec<MarketOverviewIntradayPoint>,
-    latest: Option<KstTime>,
-    source: Broker,
-}
-
-fn latest_received_at(samples: &[Sample]) -> Option<KstTime> {
-    samples.iter().map(|s| s.received_at).max().map(KstTime::from_unix)
-}
-
-pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &HashMap<String, String>) -> Result<Json<MarketOverviewIntradayFlow>, ApiFailure> {
-    let params = Params::parse(query)?;
-    let clock = host.overview_clock();
-    let now = clock.now();
-    let today = observation_day(now);
-    let market_phase = phase_at(now, host_is_trading_day(host, now.kst_date()).await);
-    let context = |latest: Option<KstTime>, source: Broker| MarketOverviewContext {
-        market: params.market,
-        phase: market_phase,
-        received_at: latest.map(|t| api::UnixSeconds(t.unix())),
-        source,
-    };
-    let (samples, source) = shared::samples_with_broker(host, now, params.market);
-    let points = build_intraday_points(&samples);
-    let scope_key = SnapshotScope::from_market(params.market);
-    if !points.is_empty() {
-        persist_snapshot(
-            host.overview_snapshots(),
-            &host.overview_book().snapshot_throttle,
-            PersistParams { metric: SnapshotMetric::IntradayFlow, scope: scope_key, trading_day: today, now, phase: market_phase, force: false },
-            &points,
-        )
-        .await;
-        return Ok(Json(MarketOverviewIntradayFlow { context: context(latest_received_at(&samples), source), day: api::KstDate(today), points, snapshot_day: None }));
-    }
-    let stored = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(host.overview_snapshots(), SnapshotMetric::IntradayFlow, scope_key)
-        .await
-        .filter(|saved| !saved.value.is_empty())
-        .map(|saved| IntradayFallback {
-            day: saved.trading_day,
-            points: saved.value,
-            latest: Some(KstTime::from_unix(saved.saved_at)),
-            source,
-        });
-    let previous = shared::previous_samples_with_broker(host, now, params.market).and_then(|(day, prev_samples, prev_source)| {
-        let prev_points = build_intraday_points(&prev_samples);
-        (!prev_points.is_empty()).then(|| IntradayFallback { day, points: prev_points, latest: latest_received_at(&prev_samples), source: prev_source })
-    });
-    if let Some(chosen) = [stored, previous].into_iter().flatten().max_by_key(|candidate| (candidate.day, candidate.points.len())) {
-        return Ok(Json(MarketOverviewIntradayFlow {
-            context: context(chosen.latest, chosen.source),
-            day: api::KstDate(chosen.day),
-            points: chosen.points,
-            snapshot_day: Some(api::KstDate(chosen.day)),
-        }));
-    }
-    Ok(Json(MarketOverviewIntradayFlow { context: context(None, source), day: api::KstDate(today), points, snapshot_day: None }))
-}
-
-const MILLION_WON_PER_EOK: f64 = 100.0;
+pub(super) const MILLION_WON_PER_EOK: f64 = 100.0;
 
 pub async fn streaks(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewStreaksCard>, ApiFailure> {
     let params = Params::parse(&query)?;

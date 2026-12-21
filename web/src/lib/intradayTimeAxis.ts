@@ -1,12 +1,23 @@
 export const REGULAR_START = 9 * 60;
 export const REGULAR_END = 15 * 60 + 30;
+export const FUTURES_DAY_START = 8 * 60 + 45;
+export const FUTURES_DAY_END = 15 * 60 + 45;
+export const OBSERVATION_ROLLOVER_SEC = 7 * 3_600 + 45 * 60;
+export const FUTURES_DAY_START_SEC = FUTURES_DAY_START * 60;
+export const FUTURES_TALLY_START_SEC = FUTURES_DAY_END * 60;
+export const FUTURES_TALLY_END_SEC = 16 * 3_600 + 10 * 60;
+export const FUTURES_STATUS_BOUNDARIES_KST: readonly number[] = Object.freeze([
+  OBSERVATION_ROLLOVER_SEC,
+  FUTURES_DAY_START_SEC,
+  FUTURES_TALLY_START_SEC,
+  FUTURES_TALLY_END_SEC,
+]);
 
 export interface NumericRange {
   readonly min: number;
   readonly max: number;
 }
 
-const ANCHOR_MINUTES = [REGULAR_START, 12 * 60, REGULAR_END] as const;
 export const TIME_LABEL_WIDTH = 34;
 const TIME_LABEL_GAP = 8;
 
@@ -16,9 +27,12 @@ const FOLD_MARK_HALF = 5;
 const FOLD_MARK_GAP = 4;
 const FOLDED_TICK_STEPS = [5, 10, 15, 30, 60, 120] as const;
 
-export function computeTimeDomain(dataMinutes: readonly number[]): NumericRange {
-  let min = REGULAR_START;
-  let max = REGULAR_END;
+export function computeTimeDomain(
+  dataMinutes: readonly number[],
+  sessionWindow: NumericRange = { min: REGULAR_START, max: REGULAR_END },
+): NumericRange {
+  let min = sessionWindow.min;
+  let max = sessionWindow.max;
   for (const minute of dataMinutes) {
     if (minute < min) min = minute;
     if (minute > max) max = minute;
@@ -100,6 +114,7 @@ export function computeTimeTicks(
   plotLeft: number,
   plotWidth: number,
   rightEdge: number,
+  anchors: readonly number[] = [domain.min, 12 * 60, domain.max],
 ): TimeTick[] {
   const span = Math.max(1, domain.max - domain.min);
   const toTick = (minute: number): TimeTick => {
@@ -116,7 +131,7 @@ export function computeTimeTicks(
     accepted.push(tick);
   };
 
-  for (const anchor of ANCHOR_MINUTES) accept(anchor, true);
+  for (const anchor of anchors) accept(anchor, true);
   accept(domain.min, false);
   accept(domain.max, false);
   for (const gridStep of [60, 30]) {

@@ -15,7 +15,7 @@ const TRADING_STARTS: TimeOfDay = at(8, 0);
 pub(super) const FUTURES_OPENS: TimeOfDay = at(8, 45);
 const REGULAR_OPENS: TimeOfDay = at(9, 0);
 const REGULAR_CLOSES: TimeOfDay = at(15, 30);
-const FUTURES_TRADING_ENDS: TimeOfDay = at(15, 45);
+pub(super) const FUTURES_TRADING_ENDS: TimeOfDay = at(15, 45);
 pub(super) const FUTURES_TALLY_CLOSES: TimeOfDay = at(16, 10);
 const TRADING_ENDS: TimeOfDay = at(20, 0);
 
@@ -46,6 +46,15 @@ pub fn is_sampling_minute(mark: KstTime) -> bool {
 pub fn is_futures_sampling_minute(mark: KstTime) -> bool {
     let time = mark.kst_time_of_day();
     !matches!(mark.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && (FUTURES_OPENS..=FUTURES_TALLY_CLOSES).contains(&time)
+}
+
+pub fn is_futures_price_sampling_minute(mark: KstTime) -> bool {
+    let time = mark.kst_time_of_day();
+    !matches!(mark.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && (FUTURES_OPENS..=FUTURES_TRADING_ENDS).contains(&time)
+}
+
+pub fn futures_price_open_at(day: KstDate) -> KstTime {
+    KstTime::from_kst_civil(day, FUTURES_OPENS)
 }
 
 pub fn is_futures_close_confirm_window(mark: KstTime) -> bool {
@@ -139,6 +148,17 @@ mod tests {
         assert!(!is_futures_close_confirm_window(at_time(14, 16, 10, 0)));
         assert!(!is_futures_close_confirm_window(at_time(15, 16, 10, 0)));
         assert!(!is_futures_close_confirm_window(at_time(16, 7, 44, 0)));
+    }
+
+    #[test]
+    fn futures_price_sampling_covers_0845_to_1545_on_weekdays_only() {
+        assert!(!is_futures_price_sampling_minute(at_time(9, 8, 44, 0)));
+        assert!(is_futures_price_sampling_minute(at_time(9, 8, 45, 0)));
+        assert!(is_futures_price_sampling_minute(at_time(9, 15, 45, 0)));
+        assert!(!is_futures_price_sampling_minute(at_time(9, 15, 46, 0)));
+        assert!(!is_futures_price_sampling_minute(at_time(14, 10, 0, 0)));
+        assert!(!is_futures_price_sampling_minute(at_time(15, 10, 0, 0)));
+        assert_eq!(futures_price_open_at(KstDate::new(2026, 11, 9).unwrap()), at_time(9, 8, 45, 0));
     }
 
     #[test]

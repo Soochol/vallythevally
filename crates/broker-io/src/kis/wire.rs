@@ -46,13 +46,22 @@ pub fn signed_whole(text: &str) -> Option<i64> {
     let text = text.trim();
     match text.strip_prefix('-') {
         Some(rest) => whole(rest).and_then(|n| i64::try_from(n).ok()).map(|n| -n),
-        None => whole(text).and_then(|n| i64::try_from(n).ok()),
+        None => whole(text.strip_prefix('+').unwrap_or(text)).and_then(|n| i64::try_from(n).ok()),
     }
 }
 
 pub fn float(text: &str) -> Option<f64> {
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.parse::<f64>().ok()).flatten().filter(|v| v.is_finite())
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = if trimmed.contains(',') {
+        let cleaned: String = trimmed.chars().filter(|c| *c != ',').collect();
+        cleaned.parse::<f64>().ok()
+    } else {
+        trimmed.parse::<f64>().ok()
+    };
+    parsed.filter(|v| v.is_finite())
 }
 
 pub fn one_or_many<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
@@ -128,7 +137,10 @@ mod tests {
         assert_eq!(centi("abc"), None);
         assert_eq!(whole("5421.00"), Some(5_421));
         assert_eq!(signed_whole("-1103.4"), Some(-1_103));
+        assert_eq!(signed_whole("+1,200"), Some(1_200));
+        assert_eq!(signed_whole("+"), None);
         assert_eq!(float("12.50"), Some(12.5));
+        assert_eq!(float("1,234.50"), Some(1_234.5));
         assert_eq!(float(""), None);
     }
 

@@ -1,9 +1,18 @@
 import type { Market } from "../../api/generated/Market";
-import { useMarketIndex } from "../../session/marketOverview";
+import { useMarketFlow, useMarketIndex } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
+import { FuturesStatusTag, useFuturesIntraday } from "./FuturesStatusTag";
 import { breadthShares, formatOptionalCount } from "./breadth";
 import type { FlowFigures } from "./flowFigures";
-import { formatEok, signedEok, toneOf } from "./marketFormat";
+import {
+  formatLedgerCoverage,
+  formatSignedContracts,
+  latestFuturesFlow,
+  sumFuturesPeriodFlow,
+  type FuturesFlowPeriod,
+} from "./futuresModel";
+import { formatCount, formatEok, signedEok, signedPoints, toneOf } from "./marketFormat";
+import type { TopSelection } from "./topSelection";
 
 const MISSING = "—";
 
@@ -20,7 +29,19 @@ function FlowStat({ id, label, value }: { id: string; label: string; value: numb
   return value === null ? <Stat id={id} label={label} value={MISSING} /> : <Stat id={id} label={label} value={signedEok(Math.round(value))} tone={toneOf(value)} />;
 }
 
-export function MarketStatus({ market, figures, enabled }: { market: Market; figures: FlowFigures | null; enabled: boolean }) {
+function FuturesFlowStat({ id, label, eok, contracts }: { id: string; label: string; eok: number | null; contracts: number | null }) {
+  return (
+    <div data-stat={id}>
+      <small>{label}</small>
+      <b className="mk-num" data-tone={eok === null ? undefined : toneOf(eok)}>
+        {eok === null ? MISSING : signedEok(Math.round(eok))}
+      </b>
+      {contracts !== null && <span className="mk-stat-sub mk-num">{formatSignedContracts(contracts)}</span>}
+    </div>
+  );
+}
+
+function SpotStatus({ market, figures, enabled }: { market: Market; figures: FlowFigures | null; enabled: boolean }) {
   const indexOn = useOverviewOn("index");
   const part = useMarketIndex(market, { enabled: enabled && indexOn }).data?.index;
   const index = part?.status === "ok" ? part.value : null;
@@ -61,4 +82,66 @@ export function MarketStatus({ market, figures, enabled }: { market: Market; fig
       </div>
     </aside>
   );
+}
+
+function FuturesStatus({ period, enabled }: { period: FuturesFlowPeriod; enabled: boolean }) {
+  const isToday = period === "today";
+  const flowOn = useOverviewOn("flow");
+  const { intraday, status } = useFuturesIntraday(enabled, enabled && isToday);
+  const periodFlowData = useMarketFlow("kospi", isToday ? "20" : period, { enabled: enabled && flowOn && !isToday }).data;
+  const periodFlow = !isToday && periodFlowData?.period === period ? periodFlowData : undefined;
+  const quote = intraday?.futuresQuote ?? null;
+  const futuresPart = periodFlow?.futures;
+  const snapshot = isToday
+    ? latestFuturesFlow(intraday?.points ?? [])
+    : futuresPart?.status === "ok"
+      ? sumFuturesPeriodFlow(futuresPart.value.days)
+      : latestFuturesFlow([]);
+  const coverageText =
+    !isToday && futuresPart?.status === "ok" ? formatLedgerCoverage(futuresPart.value.coverageDays, period) : null;
+
+  return (
+    <aside className="mk-status" aria-label="선물 현황" data-testid="market-status">
+      <div className="mk-status-head">
+        <h3>선물 현황</h3>
+        {isToday ? (
+          <FuturesStatusTag status={status} />
+        ) : (
+          coverageText !== null && (
+            <span className="mk-futures-tag mk-num" data-testid="futures-status-coverage">{coverageText}</span>
+          )
+        )}
+      </div>
+      <div className="mk-st3">
+        <FuturesFlowStat id="futuresForeign" label="외국인" eok={snapshot.foreignEok} contracts={snapshot.foreignContracts} />
+        <FuturesFlowStat id="futuresInstitution" label="기관" eok={snapshot.institutionEok} contracts={snapshot.institutionContracts} />
+        <FuturesFlowStat id="futuresIndividual" label="개인" eok={snapshot.individualEok} contracts={snapshot.individualContracts} />
+      </div>
+      <div className="mk-st3">
+        <Stat
+          id="basis"
+          label="베이시스"
+          value={quote?.basis === undefined ? MISSING : signedPoints(quote.basis)}
+          tone={quote?.basis === undefined ? undefined : toneOf(quote.basis)}
+        />
+        <Stat
+          id="openInterest"
+          label="미결제약정"
+          value={quote?.openInterest === undefined ? MISSING : formatCount(quote.openInterest)}
+        />
+        <Stat
+          id="volume"
+          label="거래량"
+          value={quote?.volume === undefined ? MISSING : formatCount(quote.volume)}
+        />
+      </div>
+    </aside>
+  );
+}
+
+export function MarketStatus({ selection, figures, enabled }: { selection: TopSelection; figures: FlowFigures | null; enabled: boolean }) {
+  if (selection.target === "futures") {
+    return <FuturesStatus period={selection.futuresPeriod} enabled={enabled} />;
+  }
+  return <SpotStatus market={selection.market} figures={figures} enabled={enabled} />;
 }

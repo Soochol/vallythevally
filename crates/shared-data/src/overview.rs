@@ -47,6 +47,19 @@ pub enum SampleValue {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         institution_contracts: Option<i64>,
     },
+    FuturesPrice {
+        index: IndexFutures,
+        contract_code: String,
+        contract_month: String,
+        price: f64,
+        base_price: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        basis: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        open_interest: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        volume: Option<i64>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

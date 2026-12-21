@@ -1,14 +1,23 @@
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
-use domain::{KstTime, TimeOfDay};
-use serde_json::Value;
-use browser_contract::Market as ApiMarket;
 use broker_io::kis::futures_flow::KisFuturesFlow;
-use server::market_overview::{
-    MarketOverview, Sample, SampleValue, confirm_futures_day, futures_sample, investor_sample, is_futures_sampling_minute, is_sampling_minute, minute_floor, program_sample,
+use broker_io::kis::futures_master::{
+    FuturesContract, FuturesMasterDownload, FuturesMasterError, HttpFuturesMasterDownload, load_kospi200_futures_master, select_near_month,
 };
-use broker_io::market_source::{FuturesFlowSource, IndexFutures, OverviewFeature, OverviewSource};
-use shared_data::Broker;
+use broker_io::kis::futures_price::KisFuturesPrice;
+use broker_io::kis::rest::KisRest;
+use broker_io::market_source::{FuturesFlowSource, FuturesPriceSource, IndexFutures, OverviewFeature, OverviewSource, Priority};
+use browser_contract::Market as ApiMarket;
+use domain::{KstDate, KstTime, TimeOfDay};
+use futures::future::BoxFuture;
+use serde_json::Value;
+use server::market_overview::{
+    MarketOverview, SAMPLE_INTERVAL_SECS, Sample, SampleValue, confirm_futures_day, futures_price_open_at, futures_sample, investor_sample, is_futures_price_sampling_minute,
+    is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day, program_sample,
+};
+use shared_data::{Broker, CollectorPaths};
 use tokio::sync::OnceCell;
 
 use super::{owns, source_of};
@@ -57,10 +66,163 @@ impl FuturesOwner {
     }
 }
 
-#[derive(Default)]
+struct UnavailableFuturesMaster(String);
+
+impl FuturesMasterDownload for UnavailableFuturesMaster {
+    fn download_index_futures_master(&self) -> BoxFuture<'static, Result<Vec<u8>, FuturesMasterError>> {
+        let message = self.0.clone();
+        Box::pin(async move { Err(FuturesMasterError::Download(message)) })
+    }
+}
+
 pub struct IntradaySamplesJob {
     book: MarketOverview,
     opened: OnceCell<()>,
+    master: Arc<dyn FuturesMasterDownload>,
+    cached_contract: tokio::sync::Mutex<Option<(KstDate, FuturesContract)>>,
+    backfilled_day: Mutex<Option<KstDate>>,
+}
+
+impl Default for IntradaySamplesJob {
+    fn default() -> Self {
+        let base_url = server::config::kis_master_base_url_from_env();
+        let master: Arc<dyn FuturesMasterDownload> = match HttpFuturesMasterDownload::new(base_url) {
+            Ok(download) => Arc::new(download),
+            Err(error) => {
+                tracing::warn!(%error, "한투 지수선물 마스터 HTTP 클라이언트를 만들지 못했습니다");
+                Arc::new(UnavailableFuturesMaster(error.to_string()))
+            }
+        };
+        Self::with_master(master)
+    }
+}
+
+impl IntradaySamplesJob {
+    pub fn with_master(master: Arc<dyn FuturesMasterDownload>) -> Self {
+        IntradaySamplesJob {
+            book: MarketOverview::default(),
+            opened: OnceCell::new(),
+            master,
+            cached_contract: tokio::sync::Mutex::new(None),
+            backfilled_day: Mutex::new(None),
+        }
+    }
+
+    async fn resolve_contract(&self, obs_day: KstDate) -> Option<FuturesContract> {
+        let mut cache = self.cached_contract.lock().await;
+        if let Some((day, contract)) = cache.as_ref()
+            && *day == obs_day
+        {
+            return Some(contract.clone());
+        }
+        match load_kospi200_futures_master(self.master.as_ref()).await {
+            Ok(contracts) => match select_near_month(&contracts, obs_day).cloned() {
+                Some(contract) => {
+                    *cache = Some((obs_day, contract.clone()));
+                    Some(contract)
+                }
+                None => {
+                    tracing::warn!(day = %obs_day, "한투 지수선물 마스터에서 근월물을 찾지 못했습니다");
+                    None
+                }
+            },
+            Err(error) => {
+                tracing::warn!(day = %obs_day, %error, "한투 지수선물 마스터를 받지 못해 선물 가격 표본을 건너뜁니다");
+                None
+            }
+        }
+    }
+
+    async fn collect_futures_price(&self, rest: &KisRest, call: &JobCall<'_>, now: KstTime, mark: KstTime) {
+        let price_source = KisFuturesPrice::new(rest.clone());
+        if !price_source.is_open() {
+            return;
+        }
+        let obs_day = observation_day(now);
+        if !server::calendar::is_trading_day_async(CollectorPaths::shared_only(call.shared_dir.to_path_buf()), obs_day).await {
+            return;
+        }
+        let Some(contract) = self.resolve_contract(obs_day).await else {
+            return;
+        };
+        let samples = &self.book.samples;
+        let started = samples.ticket();
+        let mut live_base_price = None;
+
+        if !samples.has_futures_price_at(now, IndexFutures::Kospi200, mark) {
+            match price_source.current_price(&contract, Priority::Background).await {
+                Ok(quote) => {
+                    live_base_price = Some(quote.base_price);
+                    let sample = Sample {
+                        at: mark.unix(),
+                        received_at: call.clock.now().unix(),
+                        market: ApiMarket::Kospi,
+                        value: SampleValue::FuturesPrice {
+                            index: IndexFutures::Kospi200,
+                            contract_code: quote.contract_code,
+                            contract_month: quote.contract_month,
+                            price: quote.price,
+                            base_price: quote.base_price,
+                            basis: quote.basis,
+                            open_interest: quote.open_interest,
+                            volume: quote.volume,
+                        },
+                    };
+                    samples.record(now, sample, started).await;
+                }
+                Err(error) => {
+                    tracing::warn!(code = %contract.code, %error, "한투 지수선물 현재가를 받지 못해 이 분의 선물 가격 표본을 건너뜁니다");
+                }
+            }
+        }
+
+        let open = futures_price_open_at(obs_day);
+        if mark <= open {
+            return;
+        }
+        let up_to = KstTime::from_unix(mark.unix() - SAMPLE_INTERVAL_SECS);
+        let missing_past = samples.missing_futures_price_minutes(now, IndexFutures::Kospi200, open, up_to);
+        let already_backfilled = *self.backfilled_day.lock().unwrap_or_else(|e| e.into_inner()) == Some(obs_day);
+        if missing_past.is_empty() || already_backfilled {
+            return;
+        }
+
+        match price_source.minute_bars(&contract, obs_day, up_to.kst_time_of_day(), Priority::Background).await {
+            Ok(backfill) => {
+                let Some(base_price) = live_base_price.or_else(|| samples.latest_futures_price_base(now, IndexFutures::Kospi200)).or(backfill.base_price) else {
+                    tracing::warn!(code = %contract.code, "한투 지수선물 기준가가 없어 분봉 보충을 미룹니다");
+                    return;
+                };
+                let missing_set: HashSet<i64> = missing_past.into_iter().map(KstTime::unix).collect();
+                let contract_month = contract.month_yyyymm();
+                for bar in backfill.bars {
+                    if !missing_set.contains(&bar.at.unix()) {
+                        continue;
+                    }
+                    let sample = Sample {
+                        at: bar.at.unix(),
+                        received_at: call.clock.now().unix(),
+                        market: ApiMarket::Kospi,
+                        value: SampleValue::FuturesPrice {
+                            index: IndexFutures::Kospi200,
+                            contract_code: contract.code.clone(),
+                            contract_month: contract_month.clone(),
+                            price: bar.price,
+                            base_price,
+                            basis: None,
+                            open_interest: None,
+                            volume: bar.volume,
+                        },
+                    };
+                    samples.record(now, sample, started).await;
+                }
+                *self.backfilled_day.lock().unwrap_or_else(|e| e.into_inner()) = Some(obs_day);
+            }
+            Err(error) => {
+                tracing::warn!(code = %contract.code, %error, "한투 지수선물 분봉 보충을 받지 못해 다음 틱에서 다시 시도합니다");
+            }
+        }
+    }
 }
 
 async fn value_of(source: &dyn OverviewSource, futures_source: Option<&KisFuturesFlow>, market: ApiMarket, kind: Kind, now: KstTime) -> Option<SampleValue> {
@@ -98,10 +260,11 @@ impl SharedJob for IntradaySamplesJob {
             self.opened.get_or_init(|| samples.open(Path::new(call.shared_dir).join(SAMPLES_FOLDER), now)).await;
             samples.roll_over(now).await;
             let mark = minute_floor(now);
-            let futures_source = match &call.market {
-                Market::Kis(Some(rest)) => Some(KisFuturesFlow::new((*rest).clone())),
+            let kis_rest = match &call.market {
+                Market::Kis(Some(rest)) => Some((*rest).clone()),
                 _ => None,
             };
+            let futures_source = kis_rest.as_ref().map(|rest| KisFuturesFlow::new(rest.clone()));
             let spot_open = is_sampling_minute(mark) && source.is_open();
             let futures_open = is_futures_sampling_minute(mark) && futures_source.as_ref().is_some_and(FuturesFlowSource::is_open);
             let owns_futures = FuturesOwner::owns(call.slice, call.peers, broker, FUTURES_UNIT_INDEX);
@@ -114,7 +277,10 @@ impl SharedJob for IntradaySamplesJob {
                 })
                 .map(|(_, pair)| *pair)
                 .collect();
-            if !mine.is_empty() {
+            let run_spot_and_flow = async {
+                if mine.is_empty() {
+                    return;
+                }
                 let started = samples.ticket();
                 let source_ref = source.as_ref();
                 let futures_ref = futures_source.as_ref();
@@ -124,7 +290,16 @@ impl SharedJob for IntradaySamplesJob {
                         samples.record(now, Sample { at: mark.unix(), received_at: call.clock.now().unix(), market, value }, started).await;
                     }
                 }
-            }
+            };
+            let run_futures_price = async {
+                if owns_futures
+                    && is_futures_price_sampling_minute(mark)
+                    && let Some(rest) = kis_rest.as_ref()
+                {
+                    self.collect_futures_price(rest, &call, now, mark).await;
+                }
+            };
+            tokio::join!(run_spot_and_flow, run_futures_price);
             if owns_futures {
                 confirm_futures_day(samples, call.shared_dir, mark, now);
             }

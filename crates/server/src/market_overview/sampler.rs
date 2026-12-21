@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use domain::{KstTime, TimeOfDay};
 
-use super::cards::capture_intraday_flow_snapshots;
+use super::intraday::capture_intraday_flow_snapshots;
 use super::derived::capture_derived_snapshots;
 use super::futures_days::confirm_futures_day;
 use super::pro::capture_pro_snapshots;

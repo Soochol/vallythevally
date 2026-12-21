@@ -146,7 +146,11 @@ fn the_kis_master_source_defaults_to_the_public_download_host_and_accepts_only_l
         let mut process = vars(&REAL);
         process.insert("VALLY_KIS_MASTER_BASE_URL".into(), endpoint.into());
         assert!(Config::from_vars(file.clone(), process, lock, token, key).is_err(), "{endpoint}");
+        assert_eq!(resolve_kis_master_base_url(Some(endpoint.into())), KIS_MASTER_BASE_URL);
     }
+    assert_eq!(resolve_kis_master_base_url(None), KIS_MASTER_BASE_URL);
+    assert_eq!(resolve_kis_master_base_url(Some(String::new())), KIS_MASTER_BASE_URL);
+    assert_eq!(resolve_kis_master_base_url(Some("http://127.0.0.1:23/".into())), "http://127.0.0.1:23");
 }
 
 #[test]

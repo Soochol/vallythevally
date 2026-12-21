@@ -271,6 +271,9 @@ pub struct MarketOverviewIntradayPoint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub program_non_arbitrage_eok: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub futures_price: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -300,6 +303,27 @@ pub struct MarketInstitutionDetailEok {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct MarketOverviewFuturesQuote {
+    pub contract_code: String,
+    pub contract_month: String,
+    pub price: f64,
+    pub base_price: f64,
+    pub change: f64,
+    pub change_rate: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub basis: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub open_interest: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub volume: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct MarketOverviewIntradayFlow {
     pub context: MarketOverviewContext,
     pub day: KstDate,
@@ -307,6 +331,9 @@ pub struct MarketOverviewIntradayFlow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub snapshot_day: Option<KstDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub futures_quote: Option<MarketOverviewFuturesQuote>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -731,4 +758,96 @@ pub struct UsIndexFuturesQuote {
 pub struct UsIndexFuturesSnapshot {
     pub updated_at: Option<UnixSeconds>,
     pub items: Vec<UsIndexFuturesQuote>,
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn intraday_flow_and_futures_quote_json_shape() {
+        let quote = MarketOverviewFuturesQuote {
+            contract_code: "101V6000".into(),
+            contract_month: "202606".into(),
+            price: 365.45,
+            base_price: 362.10,
+            change: 3.35,
+            change_rate: 0.93,
+            basis: Some(0.42),
+            open_interest: Some(312_450),
+            volume: Some(128_900),
+        };
+        let quote_json = json!({
+            "contractCode": "101V6000",
+            "contractMonth": "202606",
+            "price": 365.45,
+            "basePrice": 362.10,
+            "change": 3.35,
+            "changeRate": 0.93,
+            "basis": 0.42,
+            "openInterest": 312_450,
+            "volume": 128_900
+        });
+        assert_eq!(serde_json::to_value(&quote).unwrap(), quote_json);
+        assert_eq!(serde_json::from_value::<MarketOverviewFuturesQuote>(quote_json).unwrap(), quote);
+
+        let minimal_quote = MarketOverviewFuturesQuote {
+            basis: None,
+            open_interest: None,
+            volume: None,
+            ..quote.clone()
+        };
+        let minimal_json = serde_json::to_value(&minimal_quote).unwrap();
+        assert!(minimal_json.get("basis").is_none());
+        assert!(minimal_json.get("openInterest").is_none());
+        assert!(minimal_json.get("volume").is_none());
+        assert_eq!(serde_json::from_value::<MarketOverviewFuturesQuote>(minimal_json).unwrap(), minimal_quote);
+
+        let flow = MarketOverviewIntradayFlow {
+            context: MarketOverviewContext {
+                market: Market::Kospi,
+                phase: MarketOverviewPhase::Regular,
+                received_at: Some(UnixSeconds(1_794_182_400)),
+                source: Broker::Kiwoom,
+            },
+            day: KstDate(domain::KstDate::new(2026, 11, 9).unwrap()),
+            points: vec![MarketOverviewIntradayPoint {
+                at: UnixSeconds(1_794_182_400),
+                individual_eok: Some(-10),
+                foreign_eok: Some(20),
+                institution_eok: Some(-10),
+                program_eok: Some(5.5),
+                futures_individual_eok: None,
+                futures_foreign_eok: None,
+                futures_institution_eok: None,
+                futures_individual_contracts: None,
+                futures_foreign_contracts: None,
+                futures_institution_contracts: None,
+                institution_detail_eok: None,
+                program_arbitrage_eok: None,
+                program_non_arbitrage_eok: None,
+                futures_price: Some(365.45),
+            }],
+            snapshot_day: None,
+            futures_quote: Some(quote),
+        };
+        let encoded = serde_json::to_value(&flow).unwrap();
+        assert_eq!(encoded["points"][0]["futuresPrice"], json!(365.45));
+        assert_eq!(encoded["futuresQuote"]["contractCode"], json!("101V6000"));
+        assert_eq!(serde_json::from_value::<MarketOverviewIntradayFlow>(encoded).unwrap(), flow);
+
+        let legacy_flow: MarketOverviewIntradayFlow = serde_json::from_value(json!({
+            "context": {"market": "kospi", "phase": "regular", "receivedAt": 1_794_182_400, "source": "kiwoom"},
+            "day": "2026-11-09",
+            "points": [{"at": 1_794_182_400, "individualEok": -10, "foreignEok": 20, "institutionEok": -10, "programEok": 5.5}]
+        }))
+        .unwrap();
+        assert!(legacy_flow.futures_quote.is_none());
+        assert!(legacy_flow.points[0].futures_price.is_none());
+        let legacy_encoded = serde_json::to_value(&legacy_flow).unwrap();
+        assert!(legacy_encoded.get("futuresQuote").is_none());
+        assert!(legacy_encoded["points"][0].get("futuresPrice").is_none());
+    }
 }
