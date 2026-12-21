@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Watchlist } from "../api/generated/Watchlist";
 import { migrateWatchlistToCellLists, migrateWindowGrid } from "../persist/watchMigration";
+import { addWatchPackResult, THEME_WATCH_PACKS } from "./watchPacks";
 import {
   addSymbol,
   addSymbols,
@@ -191,10 +192,10 @@ test("메모의 글자와 아이콘·배경색·농도·효과·아이콘 색은
   expect(sameWatchlist(edited, editMemo(edited, "A", { name: "관찰", icon: "star", color: "#6D4EBF", opacity: 50, effect: "line", iconTint: true }))).toBe(false);
   expect(sameWatchlist(edited, editMemo(edited, "A", { name: "관찰", icon: "star", color: "#6D4EBF", opacity: 50, effect: "edge", iconTint: false }))).toBe(false);
   const textChanged = editMemo(edited, "A", { name: "반도체", icon: "cpu", color: edited.groups[0]!.color });
-  expect(textChanged.groups[0]).toEqual({ id: "A", name: "반도체", icon: "cpu", color: "#6D4EBF", symbols: ["4", "2"] });
+  expect(textChanged.groups[0]).toEqual({ id: "A", name: "반도체", icon: "cpu", color: "#6D4EBF", opacity: 50, effect: "edge", iconTint: true, symbols: ["4", "2"] });
   expect([...editMemo(l, "A", { name: "가".repeat(50), icon: undefined, color: undefined }).groups[0]!.name]).toHaveLength(MAX_WATCH_MEMO);
   const colorOnly = editMemo(edited, "A", { name: " ", icon: undefined, color: "#007061" });
-  expect(colorOnly.groups[0]).toEqual({ id: "A", name: "", color: "#007061", symbols: ["4", "2"] });
+  expect(colorOnly.groups[0]).toEqual({ id: "A", name: "", color: "#007061", opacity: 50, effect: "edge", iconTint: true, symbols: ["4", "2"] });
   expect(isBlankMemo(colorOnly.groups[0]!)).toBe(true);
   expect(isPlainBlankMemo(colorOnly.groups[0]!)).toBe(false);
   const blank = editMemo(colorOnly, "A", { name: " ", icon: undefined, color: undefined });
@@ -204,6 +205,35 @@ test("메모의 글자와 아이콘·배경색·농도·효과·아이콘 색은
   expect(isBlankMemo(editMemo(blank, "A", { name: "", icon: "star", color: undefined }).groups[0]!)).toBe(false);
   expect(editMemo(l, "A", { name: "반도체", icon: undefined, color: undefined })).toBe(l);
   expect(editMemo(l, "Z", { name: "칩", icon: undefined, color: undefined })).toBe(l);
+});
+
+test("editMemo는 생략된 스타일 필드를 유지하고 color가 undefined면 스타일을 지우며 addWatchPackResult도 스타일을 보존한다", () => {
+  const styled: Watchlist = {
+    id: "L",
+    name: "기본",
+    symbols: [],
+    groups: [{ id: "G0", name: "", icon: "cpu", color: "#215FC4", opacity: 60, effect: "edge", iconTint: true, symbols: [] }],
+  };
+
+  const kept = editMemo(styled, "G0", { name: "반도체", icon: "cpu", color: "#215FC4" });
+  expect(kept.groups[0]).toEqual({ id: "G0", name: "반도체", icon: "cpu", color: "#215FC4", opacity: 60, effect: "edge", iconTint: true, symbols: [] });
+
+  const cleared = editMemo(kept, "G0", { name: "반도체", icon: "cpu", color: undefined, opacity: 60, effect: "edge", iconTint: true });
+  expect(cleared.groups[0]).toEqual({ id: "G0", name: "반도체", icon: "cpu", symbols: [] });
+
+  const addedWithoutColor = addMemo(styled, "G1", null, [], { opacity: 60, effect: "edge" });
+  expect(addedWithoutColor.groups[1]).toEqual({ id: "G1", name: "", symbols: [] });
+
+  const packed = addWatchPackResult(styled, THEME_WATCH_PACKS[0]!, "unused");
+  expect(packed.list.groups[0]).toMatchObject({
+    id: "G0",
+    name: THEME_WATCH_PACKS[0]!.name,
+    icon: "cpu",
+    color: "#215FC4",
+    opacity: 60,
+    effect: "edge",
+    iconTint: true,
+  });
 });
 
 test("메모를 지우면 아래 종목은 위 묶음에 붙고, 맨 위 메모는 글자·아이콘·배경색·농도·효과·아이콘 색이 지워진다", () => {

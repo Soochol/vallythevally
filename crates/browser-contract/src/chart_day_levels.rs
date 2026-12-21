@@ -1,13 +1,10 @@
 use serde::Deserialize;
 
 use crate::documents::is_valid_palette_color;
+use crate::memo::is_valid_hex_color;
 
 pub fn is_valid_day_level_color(color: &str) -> bool {
-    if is_valid_palette_color(color) {
-        return true;
-    }
-    let bytes = color.as_bytes();
-    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit)
+    is_valid_palette_color(color) || is_valid_hex_color(color)
 }
 
 #[allow(dead_code)]

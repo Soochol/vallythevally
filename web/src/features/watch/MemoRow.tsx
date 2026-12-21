@@ -3,7 +3,7 @@ import type { WatchGroup } from "../../api/generated/WatchGroup";
 import { ariaShortcutsOf, matchWatchRowHotkey } from "../../lib/hotkeys";
 import { useThemeMode } from "../../persist/useThemeMode";
 import { currentActionKeys, useActionKeys } from "../../stores/ui";
-import { computeMemoRowPaint, memoColorLabel } from "./memoColors";
+import { computeMemoRowPaint, memoColorLabel } from "../../lib/memoStyle";
 import { MemoIcon, memoIconLabel, useMemoIconCatalog } from "./memoIcons";
 import type { HeadDrop } from "./useWatchDrag";
 import type { MemoHead } from "./watchVirtual";
@@ -113,7 +113,7 @@ export function MemoRow({ group, head, editing, drop, dragProps, trailing, editO
         }}
       >
         {paint.chipStyle !== undefined ? (
-          <span className="watch-memo-chip" style={paint.chipStyle}>{content}</span>
+          <span className={hasContent ? "watch-memo-chip" : "watch-memo-chip watch-memo-chip-blank"} style={paint.chipStyle}>{content}</span>
         ) : (
           content
         )}

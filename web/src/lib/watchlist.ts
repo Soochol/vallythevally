@@ -375,12 +375,13 @@ export interface MemoInitialStyle {
 }
 
 function buildMemoGroup(id: string, symbols: SymbolCode[], initial?: MemoInitialStyle): WatchGroup {
+  if (initial?.color === undefined) return { id, name: "", symbols };
   return {
     id,
     name: "",
-    ...(initial?.color === undefined ? {} : { color: initial.color }),
-    ...(initial?.opacity === undefined ? {} : { opacity: clampMemoOpacity(initial.opacity) }),
-    ...(initial?.effect !== undefined && isMemoEffect(initial.effect) ? { effect: initial.effect } : {}),
+    color: initial.color,
+    ...(initial.opacity === undefined ? {} : { opacity: clampMemoOpacity(initial.opacity) }),
+    ...(initial.effect !== undefined && isMemoEffect(initial.effect) ? { effect: initial.effect } : {}),
     symbols,
   };
 }
@@ -412,17 +413,31 @@ export interface MemoContent {
 
 const memoText = (typed: string): string => [...typed.trim()].slice(0, MAX_WATCH_MEMO).join("").trim();
 
-export function editMemo(list: Watchlist, id: string, { name, icon, color, opacity, effect, iconTint }: MemoContent): Watchlist {
-  const text = memoText(name);
-  const nextOpacity = opacity === undefined ? undefined : clampMemoOpacity(opacity);
-  const nextEffect = effect !== undefined && isMemoEffect(effect) ? effect : undefined;
-  const nextIconTint = iconTint === true ? true : undefined;
-  if (!list.groups.some((g) => g.id === id && (g.name !== text || g.icon !== icon || g.color !== color || g.opacity !== nextOpacity || g.effect !== nextEffect || (g.iconTint === true) !== (nextIconTint === true)))) return list;
+export function editMemo(list: Watchlist, id: string, patch: MemoContent): Watchlist {
+  const current = list.groups.find((g) => g.id === id);
+  if (current === undefined) return list;
+  const text = memoText(patch.name);
+  const nextIcon = patch.icon;
+  const nextColor = patch.color;
+  const rawOpacity = "opacity" in patch ? patch.opacity : current.opacity;
+  const rawEffect = "effect" in patch ? patch.effect : current.effect;
+  const rawIconTint = "iconTint" in patch ? patch.iconTint : current.iconTint;
+  const nextOpacity = nextColor === undefined || rawOpacity === undefined ? undefined : clampMemoOpacity(rawOpacity);
+  const nextEffect = nextColor === undefined || rawEffect === undefined || !isMemoEffect(rawEffect) ? undefined : rawEffect;
+  const nextIconTint = nextColor !== undefined && rawIconTint === true ? true : undefined;
+  if (
+    current.name === text &&
+    current.icon === nextIcon &&
+    current.color === nextColor &&
+    current.opacity === nextOpacity &&
+    current.effect === nextEffect &&
+    (current.iconTint === true) === (nextIconTint === true)
+  ) return list;
   return withGroups(list, (gs) => gs.map((g) => (g.id === id ? {
     id,
     name: text,
-    ...(icon === undefined ? {} : { icon }),
-    ...(color === undefined ? {} : { color }),
+    ...(nextIcon === undefined ? {} : { icon: nextIcon }),
+    ...(nextColor === undefined ? {} : { color: nextColor }),
     ...(nextOpacity === undefined ? {} : { opacity: nextOpacity }),
     ...(nextEffect === undefined ? {} : { effect: nextEffect }),
     ...(nextIconTint === true ? { iconTint: true } : {}),

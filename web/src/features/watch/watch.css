@@ -113,6 +113,9 @@
   padding: 0 var(--s2);
   border-radius: var(--r-round);
 }
+.watch-memo-chip-blank {
+  width: var(--s6);
+}
 .watch-memo-text {
   min-width: 0;
   overflow: hidden;
@@ -304,8 +307,16 @@
   white-space: nowrap;
   cursor: pointer;
 }
+.watch-memo-tint[data-disabled] {
+  color: var(--text-off);
+  cursor: default;
+}
 .watch-memo-tint input {
   accent-color: var(--text);
+}
+.watch-memo-tint input:disabled {
+  accent-color: var(--text-off);
+  cursor: default;
 }
 .watch-memo-tabs {
   display: flex;

@@ -1,9 +1,10 @@
+import type { CSSProperties } from "react";
 import type { MemoEffect } from "../api/generated/MemoEffect";
 import type { WatchGroup } from "../api/generated/WatchGroup";
-import { type HexColor, isHexColor } from "./colors";
+import { adaptHexForBackground, contrastRatioHex } from "./colorContrast";
+import { type HexColor, isHexColor, PALETTE_HEX, PALETTE_TABLE, type ThemeMode } from "./colors";
 
 export type Rgb = readonly [r: number, g: number, b: number];
-export type MemoThemeMode = "dark" | "light";
 
 export interface MemoColorSwatch {
   readonly hex: HexColor;
@@ -21,12 +22,6 @@ export interface MemoEffectSpec {
   readonly description: string;
 }
 
-export interface MemoPaintStyle {
-  readonly background?: string;
-  readonly boxShadow?: string;
-  readonly color?: string;
-}
-
 export interface MemoPaintResult {
   readonly bg: string;
   readonly bgRgb: Rgb;
@@ -38,7 +33,7 @@ export interface MemoRowPaintInput {
   readonly opacity?: number | undefined;
   readonly effect?: MemoEffect | undefined;
   readonly iconTint?: boolean | undefined;
-  readonly mode: MemoThemeMode;
+  readonly mode: ThemeMode;
   readonly hasContent: boolean;
 }
 
@@ -46,8 +41,8 @@ export interface MemoRowPaint {
   readonly color: HexColor | undefined;
   readonly opacity: number;
   readonly effect: MemoEffect;
-  readonly rowStyle: MemoPaintStyle | undefined;
-  readonly chipStyle: MemoPaintStyle | undefined;
+  readonly rowStyle: CSSProperties | undefined;
+  readonly chipStyle: CSSProperties | undefined;
   readonly iconColor: HexColor | undefined;
   readonly iconBgRgb: Rgb;
 }
@@ -58,29 +53,15 @@ export interface LastMemoStyle {
   readonly effect: MemoEffect;
 }
 
-const HUE_NAMES = ["빨강", "주황", "노랑", "라임", "초록", "청록", "하늘", "파랑", "보라", "분홍"] as const;
-
 const asHex = (value: string): HexColor => value.toUpperCase() as HexColor;
 
-const buildRow = (label: string, prefix: string, hexes: readonly string[]): MemoColorRow => ({
-  label,
-  swatches: hexes.map((hex, index) => ({
-    hex: asHex(hex),
-    name: `${prefix}${HUE_NAMES[index]!}`,
+export const MEMO_PALETTE: readonly MemoColorRow[] = PALETTE_TABLE.map((row) => ({
+  label: row.label,
+  swatches: row.swatches.map((swatch) => ({
+    hex: PALETTE_HEX.light[swatch.token],
+    name: row.label === "기본" ? `기본 ${swatch.name}` : swatch.name,
   })),
-});
-
-export const MEMO_PALETTE: readonly MemoColorRow[] = [
-  buildRow("강하게", "강한 ", ["#82212F", "#763100", "#544400", "#394C00", "#005128", "#004F44", "#004D59", "#16438B", "#4C3788", "#76265E"]),
-  buildRow("기본", "기본 ", ["#B63043", "#A44700", "#776100", "#516C00", "#00723A", "#007061", "#006D7D", "#215FC4", "#6D4EBF", "#A63685"]),
-  buildRow("약하게", "약한 ", ["#DF5F6A", "#D96923", "#A38600", "#719400", "#009D53", "#009A86", "#0096AB", "#4C87E9", "#9177E5", "#CE63AB"]),
-  {
-    label: "무채색",
-    swatches: ["#24272A", "#34373B", "#43464A", "#515458", "#606368", "#6F7378", "#808388", "#91959A", "#A4A8AD", "#B8BCC1"].map(
-      (hex, index) => ({ hex: asHex(hex), name: `무채색 ${index + 1}` }),
-    ),
-  },
-];
+}));
 
 export const MEMO_PALETTE_HEXES: readonly HexColor[] = MEMO_PALETTE.flatMap((row) => row.swatches.map((swatch) => swatch.hex));
 
@@ -92,7 +73,7 @@ export const DEFAULT_MEMO_OPACITY = 35;
 export const MIN_MEMO_OPACITY = 10;
 export const MAX_MEMO_OPACITY = 100;
 export const DEFAULT_MEMO_EFFECT: MemoEffect = "fade";
-export const PREVIEW_FALLBACK_HEX: HexColor = asHex("#6F7378");
+export const PREVIEW_FALLBACK_HEX: HexColor = PALETTE_HEX.light["pal-gray-6"];
 
 export const MEMO_EFFECTS: readonly MemoEffectSpec[] = [
   { id: "flat", label: "평면", description: "고른 농도로 줄 전체를 고르게 칠함" },
@@ -109,16 +90,18 @@ const MEMO_EFFECT_SET: ReadonlySet<string> = new Set(MEMO_EFFECTS.map((effect) =
 export const isMemoEffect = (value: unknown): value is MemoEffect => typeof value === "string" && MEMO_EFFECT_SET.has(value);
 
 export const clampMemoOpacity = (value: number): number =>
-  Math.max(MIN_MEMO_OPACITY, Math.min(MAX_MEMO_OPACITY, Math.round(value)));
+  Number.isFinite(value)
+    ? Math.max(MIN_MEMO_OPACITY, Math.min(MAX_MEMO_OPACITY, Math.round(value)))
+    : DEFAULT_MEMO_OPACITY;
 
 export const LEGACY_MEMO_COLORS: Readonly<Record<string, HexColor>> = {
-  gray: asHex("#6F7378"),
-  yellow: asHex("#776100"),
-  orange: asHex("#A44700"),
-  green: asHex("#00723A"),
-  teal: asHex("#007061"),
-  purple: asHex("#6D4EBF"),
-  pink: asHex("#A63685"),
+  gray: PALETTE_HEX.light["pal-gray-6"],
+  yellow: PALETTE_HEX.light["pal-yellow-base"],
+  orange: PALETTE_HEX.light["pal-orange-base"],
+  green: PALETTE_HEX.light["pal-green-base"],
+  teal: PALETTE_HEX.light["pal-teal-base"],
+  purple: PALETTE_HEX.light["pal-purple-base"],
+  pink: PALETTE_HEX.light["pal-pink-base"],
 };
 
 export const LEGACY_MEMO_ICONS: Readonly<Record<string, string>> = {
@@ -145,7 +128,7 @@ export function migrateWatchGroup(group: WatchGroup): WatchGroup {
   const nextColor = migrateMemoColor(group.color);
   const nextIcon = migrateMemoIcon(group.icon);
   if (nextColor === group.color && nextIcon === group.icon) return group;
-  const next: WatchGroup = {
+  return {
     id: group.id,
     name: group.name,
     ...(nextIcon === undefined ? {} : { icon: nextIcon }),
@@ -155,7 +138,6 @@ export function migrateWatchGroup(group: WatchGroup): WatchGroup {
     ...(group.iconTint ? { iconTint: true } : {}),
     symbols: group.symbols,
   };
-  return next;
 }
 
 export function memoColorLabel(color: string): string | null {
@@ -166,18 +148,17 @@ export function memoColorLabel(color: string): string | null {
 
 const DARK_SURFACE: Rgb = [21, 24, 28];
 const LIGHT_SURFACE: Rgb = [255, 255, 255];
+const SURFACE_HEX: Readonly<Record<ThemeMode, HexColor>> = {
+  dark: asHex("#15181C"),
+  light: asHex("#FFFFFF"),
+};
 const LIGHT_TEXT_HEX: HexColor = asHex("#ECEEF1");
 const DARK_TEXT_HEX: HexColor = asHex("#16181C");
 const PURE_WHITE_HEX: HexColor = asHex("#FFFFFF");
 const PURE_BLACK_HEX: HexColor = asHex("#000000");
-const LIGHT_TEXT_RGB: Rgb = [236, 238, 241];
-const DARK_TEXT_RGB: Rgb = [22, 24, 28];
-const PURE_WHITE_RGB: Rgb = [255, 255, 255];
-const PURE_BLACK_RGB: Rgb = [0, 0, 0];
 const MIN_CONTRAST_RATIO = 4.5;
-const LUMINANCE_MIDPOINT = 0.1791287847;
 
-export const surfaceRgb = (mode: MemoThemeMode): Rgb => (mode === "dark" ? DARK_SURFACE : LIGHT_SURFACE);
+export const surfaceRgb = (mode: ThemeMode): Rgb => (mode === "dark" ? DARK_SURFACE : LIGHT_SURFACE);
 
 export function hexToRgb(hex: HexColor): Rgb {
   return [
@@ -190,23 +171,6 @@ export function hexToRgb(hex: HexColor): Rgb {
 export function rgbToHex([r, g, b]: Rgb): HexColor {
   const channel = (value: number) => Math.max(0, Math.min(255, Math.round(value))).toString(16).padStart(2, "0");
   return asHex(`#${channel(r)}${channel(g)}${channel(b)}`);
-}
-
-const linearizeChannel = (channel: number): number => {
-  const s = channel / 255;
-  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-};
-
-export function relativeLuminance([r, g, b]: Rgb): number {
-  return 0.2126 * linearizeChannel(r) + 0.7152 * linearizeChannel(g) + 0.0722 * linearizeChannel(b);
-}
-
-export function contrastRatioRgb(a: Rgb, b: Rgb): number {
-  const la = relativeLuminance(a);
-  const lb = relativeLuminance(b);
-  const lighter = Math.max(la, lb);
-  const darker = Math.min(la, lb);
-  return (lighter + 0.05) / (darker + 0.05);
 }
 
 export function mixRgb(fg: Rgb, bg: Rgb, ratio: number): Rgb {
@@ -222,17 +186,18 @@ const formatRgb = ([r, g, b]: Rgb): string => `rgb(${r}, ${g}, ${b})`;
 const formatRgba = ([r, g, b]: Rgb, alphaPct: number): string => `rgba(${r}, ${g}, ${b}, ${(alphaPct / 100).toFixed(3)})`;
 
 export function pickContrastText(bg: Rgb): HexColor {
-  const lightRatio = contrastRatioRgb(LIGHT_TEXT_RGB, bg);
-  const darkRatio = contrastRatioRgb(DARK_TEXT_RGB, bg);
+  const bgHex = rgbToHex(bg);
+  const lightRatio = contrastRatioHex(LIGHT_TEXT_HEX, bgHex);
+  const darkRatio = contrastRatioHex(DARK_TEXT_HEX, bgHex);
   if (Math.max(lightRatio, darkRatio) >= MIN_CONTRAST_RATIO) {
     return lightRatio >= darkRatio ? LIGHT_TEXT_HEX : DARK_TEXT_HEX;
   }
-  const whiteRatio = contrastRatioRgb(PURE_WHITE_RGB, bg);
-  const blackRatio = contrastRatioRgb(PURE_BLACK_RGB, bg);
+  const whiteRatio = contrastRatioHex(PURE_WHITE_HEX, bgHex);
+  const blackRatio = contrastRatioHex(PURE_BLACK_HEX, bgHex);
   return whiteRatio >= blackRatio ? PURE_WHITE_HEX : PURE_BLACK_HEX;
 }
 
-export function paintMemo(hex: HexColor, opacityPct: number, mode: MemoThemeMode): MemoPaintResult {
+export function paintMemo(hex: HexColor, opacityPct: number, mode: ThemeMode): MemoPaintResult {
   const bgRgb = mixRgb(hexToRgb(hex), surfaceRgb(mode), opacityPct / 100);
   return {
     bg: formatRgb(bgRgb),
@@ -242,18 +207,18 @@ export function paintMemo(hex: HexColor, opacityPct: number, mode: MemoThemeMode
 }
 
 export function readableIconColor(hex: HexColor, bgRgb: Rgb): HexColor {
-  const base = hexToRgb(hex);
-  if (contrastRatioRgb(base, bgRgb) >= MIN_CONTRAST_RATIO) return hex;
-  const target: Rgb = relativeLuminance(bgRgb) < LUMINANCE_MIDPOINT ? PURE_WHITE_RGB : PURE_BLACK_RGB;
+  return adaptHexForBackground(hex, rgbToHex(bgRgb), MIN_CONTRAST_RATIO);
+}
+
+function findFadeTailPct(fg: HexColor, color: Rgb, surf: Rgb, maxPct: number): number {
   let lo = 0;
-  let hi = 1;
-  for (let i = 0; i < 20; i++) {
-    const mid = (lo + hi) / 2;
-    const candidate = mixRgb(target, base, mid);
-    if (contrastRatioRgb(candidate, bgRgb) >= MIN_CONTRAST_RATIO) hi = mid;
-    else lo = mid;
+  let hi = maxPct;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (contrastRatioHex(fg, rgbToHex(mixRgb(color, surf, mid / 100))) >= MIN_CONTRAST_RATIO) hi = mid;
+    else lo = mid + 1;
   }
-  return rgbToHex(mixRgb(target, base, hi));
+  return hi;
 }
 
 export function computeMemoRowPaint(input: MemoRowPaintInput): MemoRowPaint {
@@ -279,17 +244,26 @@ export function computeMemoRowPaint(input: MemoRowPaintInput): MemoRowPaint {
   const tint = (pct: number) => formatRgb(mixRgb(c, surf, pct / 100));
   const flat = paintMemo(color, opacity, input.mode);
 
-  let rowStyle: MemoPaintStyle | undefined;
-  let chipStyle: MemoPaintStyle | undefined;
+  let rowStyle: CSSProperties | undefined;
+  let chipStyle: CSSProperties | undefined;
   let iconBgRgb: Rgb = flat.bgRgb;
 
   switch (effect) {
     case "fade": {
-      const fadeText = paintMemo(color, opacity * 0.8, input.mode);
-      rowStyle = {
-        background: `linear-gradient(90deg, ${formatRgba(c, opacity)} 0%, ${formatRgba(c, opacity * 0.55)} 45%, ${formatRgba(c, 0)} 92%)`,
-        color: fadeText.fg,
-      };
+      const fadeFg = flat.fg;
+      const surfaceHex = SURFACE_HEX[input.mode];
+      if (contrastRatioHex(fadeFg, surfaceHex) >= MIN_CONTRAST_RATIO) {
+        rowStyle = {
+          background: `linear-gradient(90deg, ${formatRgba(c, opacity)} 0%, ${formatRgba(c, opacity * 0.55)} 45%, ${formatRgba(c, 0)} 92%)`,
+          color: fadeFg,
+        };
+      } else {
+        const tailPct = findFadeTailPct(fadeFg, c, surf, opacity);
+        rowStyle = {
+          background: `linear-gradient(90deg, ${formatRgba(c, opacity)} 0%, ${formatRgba(c, (opacity + tailPct) / 2)} 45%, ${formatRgba(c, tailPct)} 92%)`,
+          color: fadeFg,
+        };
+      }
       iconBgRgb = flat.bgRgb;
       break;
     }
@@ -305,7 +279,7 @@ export function computeMemoRowPaint(input: MemoRowPaintInput): MemoRowPaint {
     }
     case "line": {
       const linePaint = paintMemo(color, opacity * 0.35, input.mode);
-      const borderColor = dark && relativeLuminance(c) < 0.05 ? tint(70) : color;
+      const borderColor = dark && contrastRatioHex(color, PURE_BLACK_HEX) < 2 ? tint(70) : color;
       rowStyle = {
         background: `linear-gradient(0deg, ${formatRgba(c, opacity * 0.7)}, ${formatRgba(c, 0)})`,
         boxShadow: `inset 0 -2px 0 ${borderColor}`,
@@ -315,16 +289,12 @@ export function computeMemoRowPaint(input: MemoRowPaintInput): MemoRowPaint {
       break;
     }
     case "chip": {
-      if (input.hasContent) {
-        const chipPaint = paintMemo(color, Math.max(opacity, 30), input.mode);
-        chipStyle = {
-          background: chipPaint.bg,
-          color: chipPaint.fg,
-        };
-        iconBgRgb = chipPaint.bgRgb;
-      } else {
-        iconBgRgb = surf;
-      }
+      const chipPaint = paintMemo(color, Math.max(opacity, 30), input.mode);
+      chipStyle = {
+        background: chipPaint.bg,
+        color: chipPaint.fg,
+      };
+      iconBgRgb = chipPaint.bgRgb;
       break;
     }
     case "sheen": {
@@ -372,8 +342,8 @@ export function computeEffectPreviewPaint(
   hex: HexColor | undefined,
   opacityPct: number,
   effect: MemoEffect,
-  mode: MemoThemeMode,
-): { readonly barStyle: MemoPaintStyle | undefined; readonly chipDotStyle: MemoPaintStyle | undefined } {
+  mode: ThemeMode,
+): { readonly barStyle: CSSProperties | undefined; readonly chipDotStyle: CSSProperties | undefined } {
   const previewHex = hex ?? PREVIEW_FALLBACK_HEX;
   const previewOpacity = Math.max(opacityPct, DEFAULT_MEMO_OPACITY);
   const painted = computeMemoRowPaint({

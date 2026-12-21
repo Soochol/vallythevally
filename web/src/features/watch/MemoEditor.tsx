@@ -1,30 +1,25 @@
-import { type CSSProperties, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import type { MemoEffect } from "../../api/generated/MemoEffect";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { HexColor } from "../../lib/colors";
-import { MAX_WATCH_MEMO } from "../../lib/watchlist";
-import { useThemeMode } from "../../persist/useThemeMode";
-import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from "../../ui/icons";
-import { Popover } from "../../ui/Popover";
-import { rememberColor, useRecentColors } from "../color/ColorPicker";
-import { PopGroup, PopoverFrame } from "../overlay/PopoverFrame";
 import {
   clampMemoOpacity,
-  computeEffectPreviewPaint,
   DEFAULT_MEMO_EFFECT,
   DEFAULT_MEMO_OPACITY,
   isMemoEffect,
-  MAX_MEMO_OPACITY,
-  MEMO_EFFECTS,
-  MEMO_PALETTE,
-  memoColorLabel,
   migrateMemoColor,
   migrateMemoIcon,
-  MIN_MEMO_OPACITY,
+  readLastMemoStyle,
   writeLastMemoStyle,
-} from "./memoColors";
-import type { MemoIconEntry } from "./memoIconCatalog";
-import { MemoIconSvg, rememberMemoIcon, useMemoIconCatalog, useRecentMemoIcons } from "./memoIcons";
+} from "../../lib/memoStyle";
+import { MAX_WATCH_MEMO } from "../../lib/watchlist";
+import { rememberColor } from "../../persist/recentColors";
+import { useThemeMode } from "../../persist/useThemeMode";
+import { Popover } from "../../ui/Popover";
+import { PopoverFrame } from "../overlay/PopoverFrame";
+import { MemoColorControls } from "./MemoColorControls";
+import { MemoIconPicker, useMemoIconPickerState } from "./MemoIconPicker";
+import { rememberMemoIcon } from "./memoIcons";
 import { editMemo } from "./watchlistEdits";
 
 interface MemoEditorProps {
@@ -35,16 +30,16 @@ interface MemoEditorProps {
   readonly onClose: () => void;
 }
 
-const ICONS_PER_PAGE = 32;
-const STATIC_ICON_TABS = ["최근", "표시", "시장·돈", "업종", "자연·지역", "모양"] as const;
+const isArrowPagingIgnored = (target: EventTarget | null): boolean =>
+  target instanceof HTMLInputElement ||
+  target instanceof HTMLTextAreaElement ||
+  (target instanceof Element && target.closest('[role="tab"]') !== null);
 
 export function MemoEditor({ listId, group, root, onRemove, onClose }: MemoEditorProps) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
   const [typed, setTyped] = useState(group.name);
-  const [iconQuery, setIconQuery] = useState("");
-  const [iconTab, setIconTab] = useState<string>("표시");
-  const [iconPage, setIconPage] = useState(0);
+  const [fallbackStyle, setFallbackStyle] = useState(() => readLastMemoStyle());
   const [row] = useState<RefObject<HTMLElement | null>>(() => ({
     get current() {
       return root.current?.querySelector<HTMLElement>(`[data-watch-group="${CSS.escape(group.id)}"] [data-memo]`) ?? null;
@@ -52,15 +47,21 @@ export function MemoEditor({ listId, group, root, onRemove, onClose }: MemoEdito
   }));
 
   const mode = useThemeMode();
-  const recentColors = useRecentColors();
-  const recentIcons = useRecentMemoIcons();
-  const catalog = useMemoIconCatalog(true);
+  const iconPicker = useMemoIconPickerState();
 
   const currentColor = migrateMemoColor(group.color);
   const currentIcon = migrateMemoIcon(group.icon);
-  const currentOpacity = group.opacity === undefined ? DEFAULT_MEMO_OPACITY : clampMemoOpacity(group.opacity);
-  const currentEffect: MemoEffect = group.effect !== undefined && isMemoEffect(group.effect) ? group.effect : DEFAULT_MEMO_EFFECT;
-  const currentIconTint = group.iconTint === true;
+  const currentOpacity = currentColor === undefined
+    ? fallbackStyle.opacity
+    : group.opacity === undefined
+      ? DEFAULT_MEMO_OPACITY
+      : clampMemoOpacity(group.opacity);
+  const currentEffect: MemoEffect = currentColor === undefined
+    ? fallbackStyle.effect
+    : group.effect !== undefined && isMemoEffect(group.effect)
+      ? group.effect
+      : DEFAULT_MEMO_EFFECT;
+  const currentIconTint = currentColor !== undefined && group.iconTint === true;
 
   const commit = (patch: {
     readonly name?: string;
@@ -70,67 +71,43 @@ export function MemoEditor({ listId, group, root, onRemove, onClose }: MemoEdito
     readonly effect?: MemoEffect | undefined;
     readonly iconTint?: boolean | undefined;
   }) => {
-    const nextName = "name" in patch ? patch.name! : typed;
-    const nextIcon = "icon" in patch ? patch.icon : currentIcon;
-    const nextColor = "color" in patch ? patch.color : currentColor;
-    const nextOpacity = "opacity" in patch ? patch.opacity : group.opacity;
-    const nextEffect = "effect" in patch ? patch.effect : group.effect;
-    const nextIconTint = "iconTint" in patch ? patch.iconTint : group.iconTint;
     editMemo(listId, group.id, {
-      name: nextName,
-      icon: nextIcon,
-      color: nextColor,
-      opacity: nextOpacity,
-      effect: nextEffect,
-      iconTint: nextIconTint,
+      name: "name" in patch ? patch.name! : typed,
+      icon: "icon" in patch ? patch.icon : currentIcon,
+      color: "color" in patch ? patch.color : currentColor,
+      ...("opacity" in patch ? { opacity: patch.opacity } : {}),
+      ...("effect" in patch ? { effect: patch.effect } : {}),
+      ...("iconTint" in patch ? { iconTint: patch.iconTint } : {}),
     });
+  };
+
+  const rememberStyle = (color: HexColor | null, opacity: number, effect: MemoEffect) => {
+    const next = { color, opacity, effect };
+    setFallbackStyle(next);
+    writeLastMemoStyle(next);
   };
 
   const pickColor = (hex: HexColor | undefined) => {
     if (hex !== undefined) rememberColor(hex);
     commit({ color: hex, opacity: currentOpacity, effect: currentEffect });
-    writeLastMemoStyle({ color: hex ?? null, opacity: currentOpacity, effect: currentEffect });
+    rememberStyle(hex ?? null, currentOpacity, currentEffect);
   };
 
   const changeOpacity = (nextOpacity: number) => {
     const clamped = clampMemoOpacity(nextOpacity);
     commit({ opacity: clamped, effect: currentEffect });
-    writeLastMemoStyle({ color: currentColor ?? null, opacity: clamped, effect: currentEffect });
+    rememberStyle(currentColor ?? null, clamped, currentEffect);
   };
 
   const pickEffect = (nextEffect: MemoEffect) => {
     commit({ opacity: currentOpacity, effect: nextEffect });
-    writeLastMemoStyle({ color: currentColor ?? null, opacity: currentOpacity, effect: nextEffect });
+    rememberStyle(currentColor ?? null, currentOpacity, nextEffect);
   };
 
   const pickIcon = (name: string | undefined) => {
     if (name !== undefined) rememberMemoIcon(name);
     commit({ icon: name });
   };
-
-  const trimmedQuery = iconQuery.trim();
-
-  const iconEntries = useMemo<readonly MemoIconEntry[]>(() => {
-    if (catalog === null) return [];
-    if (trimmedQuery !== "") return catalog.searchMemoIcons(trimmedQuery);
-    if (iconTab === "최근") {
-      return recentIcons
-        .map((name) => catalog.MEMO_ICON_BY_NAME.get(name))
-        .filter((entry): entry is MemoIconEntry => entry !== undefined);
-    }
-    return catalog.MEMO_ICON_CATEGORIES.find((category) => category.name === iconTab)?.icons ?? [];
-  }, [catalog, trimmedQuery, iconTab, recentIcons]);
-
-  const displayItems = useMemo<readonly (MemoIconEntry | null)[]>(
-    () => (trimmedQuery !== "" ? iconEntries : [null, ...iconEntries]),
-    [trimmedQuery, iconEntries],
-  );
-
-  const pageCount = Math.max(1, Math.ceil(displayItems.length / ICONS_PER_PAGE));
-  const safePage = Math.min(iconPage, pageCount - 1);
-  const pageItems = displayItems.slice(safePage * ICONS_PER_PAGE, (safePage + 1) * ICONS_PER_PAGE);
-
-  const tabs = catalog === null ? STATIC_ICON_TABS : ["최근", ...catalog.MEMO_ICON_CATEGORIES.map((category) => category.name)];
 
   return (
     <Popover
@@ -142,13 +119,11 @@ export function MemoEditor({ listId, group, root, onRemove, onClose }: MemoEdito
       onClose={onClose}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.target instanceof HTMLInputElement && e.target.type !== "checkbox") return;
-        if (e.key === "ArrowRight" && safePage < pageCount - 1) {
+        if (isArrowPagingIgnored(e.target)) return;
+        if (e.key === "ArrowRight" && iconPicker.stepPage(1)) {
           e.preventDefault();
-          setIconPage(safePage + 1);
-        } else if (e.key === "ArrowLeft" && safePage > 0) {
+        } else if (e.key === "ArrowLeft" && iconPicker.stepPage(-1)) {
           e.preventDefault();
-          setIconPage(safePage - 1);
         }
       }}
     >
@@ -180,202 +155,23 @@ export function MemoEditor({ listId, group, root, onRemove, onClose }: MemoEdito
             onClose();
           }}
         />
-        <PopGroup label="배경색" className="watch-memo-group">
-          <div className="watch-memo-palette">
-            {MEMO_PALETTE.map((paletteRow) => (
-              <div key={paletteRow.label} className="watch-memo-pal-row">
-                <span className="watch-memo-pal-label">{paletteRow.label}</span>
-                {paletteRow.swatches.map((swatch) => (
-                  <button
-                    key={swatch.hex}
-                    type="button"
-                    className="watch-memo-sw"
-                    data-memo-swatch={swatch.hex}
-                    aria-label={swatch.name}
-                    title={`${swatch.name} (${swatch.hex})`}
-                    aria-pressed={currentColor === swatch.hex}
-                    style={{ "--watch-memo-swatch": swatch.hex } as CSSProperties}
-                    onClick={() => pickColor(swatch.hex)}
-                  />
-                ))}
-              </div>
-            ))}
-          </div>
-          <div className="watch-memo-sublabel">없음 · 최근</div>
-          <div className="watch-memo-recent">
-            <button
-              type="button"
-              className="watch-memo-sw watch-memo-sw-none"
-              aria-label="없음"
-              title="없음"
-              aria-pressed={currentColor === undefined}
-              onClick={() => pickColor(undefined)}
-            />
-            {recentColors.map((hex) => (
-              <button
-                key={hex}
-                type="button"
-                className="watch-memo-sw"
-                data-memo-recent={hex}
-                aria-label={`최근 ${memoColorLabel(hex) ?? hex}`}
-                title={`최근 ${hex}`}
-                aria-pressed={currentColor === hex}
-                style={{ "--watch-memo-swatch": hex } as CSSProperties}
-                onClick={() => pickColor(hex)}
-              />
-            ))}
-          </div>
-          <div className="watch-memo-slider">
-            <span>농도</span>
-            <input
-              type="range"
-              min={MIN_MEMO_OPACITY}
-              max={MAX_MEMO_OPACITY}
-              step={1}
-              value={currentOpacity}
-              disabled={currentColor === undefined}
-              aria-label="농도"
-              onChange={(e) => changeOpacity(Number(e.target.value))}
-            />
-            <output>{currentOpacity}%</output>
-          </div>
-        </PopGroup>
-        <PopGroup label="효과" className="watch-memo-group">
-          <div className="watch-memo-effects">
-            {MEMO_EFFECTS.map((spec) => {
-              const preview = computeEffectPreviewPaint(currentColor, currentOpacity, spec.id, mode);
-              return (
-                <button
-                  key={spec.id}
-                  type="button"
-                  className="watch-memo-fx-btn"
-                  data-memo-fx-opt={spec.id}
-                  title={spec.description}
-                  aria-pressed={currentEffect === spec.id}
-                  disabled={currentColor === undefined}
-                  onClick={() => pickEffect(spec.id)}
-                >
-                  <span className="watch-memo-fx-pv" style={preview.barStyle} aria-hidden="true">
-                    {preview.chipDotStyle !== undefined && <span className="watch-memo-fx-pv-chip" style={preview.chipDotStyle} />}
-                  </span>
-                  <span>{spec.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </PopGroup>
-        <PopGroup label="아이콘" className="watch-memo-group">
-          <div className="watch-memo-icon-bar">
-            <label className="watch-memo-search">
-              <SearchIcon size={13} />
-              <input
-                type="text"
-                aria-label="아이콘 검색"
-                placeholder="검색 (반도체, 배당, chip…)"
-                autoComplete="off"
-                value={iconQuery}
-                onChange={(e) => {
-                  setIconQuery(e.target.value);
-                  setIconPage(0);
-                }}
-              />
-            </label>
-            <label className="watch-memo-tint">
-              <input
-                type="checkbox"
-                checked={currentIconTint}
-                onChange={(e) => commit({ iconTint: e.target.checked })}
-              />
-              <span>아이콘에 색</span>
-            </label>
-          </div>
-          {trimmedQuery === "" && (
-            <div className="watch-memo-tabs" role="tablist" aria-label="아이콘 묶음">
-              {tabs.map((tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  role="tab"
-                  aria-selected={iconTab === tab}
-                  onClick={() => {
-                    setIconTab(tab);
-                    setIconPage(0);
-                  }}
-                >
-                  {tab}
-                </button>
-              ))}
-            </div>
-          )}
-          <div className="watch-memo-icons" data-memo-icon-grid="">
-            {catalog === null ? (
-              <span className="watch-memo-icons-empty">아이콘 불러오는 중…</span>
-            ) : pageItems.length === 0 ? (
-              <span className="watch-memo-icons-empty">맞는 아이콘이 없습니다</span>
-            ) : (
-              pageItems.map((entry) =>
-                entry === null ? (
-                  <button
-                    key="__none__"
-                    type="button"
-                    className="watch-memo-icon-btn watch-memo-icon-none"
-                    aria-pressed={currentIcon === undefined}
-                    title="없음"
-                    onClick={() => pickIcon(undefined)}
-                  >
-                    없음
-                  </button>
-                ) : (
-                  <button
-                    key={entry.name}
-                    type="button"
-                    className="watch-memo-icon-btn"
-                    data-memo-icon={entry.name}
-                    aria-label={entry.label}
-                    title={`${entry.label} · ${entry.name}`}
-                    aria-pressed={currentIcon === entry.name}
-                    onClick={() => pickIcon(entry.name)}
-                  >
-                    <MemoIconSvg shapes={entry.shapes} size={16} />
-                  </button>
-                ),
-              )
-            )}
-          </div>
-          <div className="watch-memo-pager">
-            <button
-              type="button"
-              className="watch-memo-pager-btn"
-              aria-label="이전 쪽"
-              disabled={safePage === 0}
-              onClick={() => setIconPage(Math.max(0, safePage - 1))}
-            >
-              <ChevronLeftIcon size={12} />
-            </button>
-            <div className="watch-memo-pager-dots">
-              {Array.from({ length: pageCount }, (_, index) => (
-                <button
-                  key={index}
-                  type="button"
-                  className="watch-memo-pager-dot"
-                  aria-label={`${index + 1}쪽`}
-                  aria-current={index === safePage ? "page" : undefined}
-                  onClick={() => setIconPage(index)}
-                />
-              ))}
-            </div>
-            <span className="watch-memo-pager-info">{`${safePage + 1} / ${pageCount} · ${iconEntries.length}개`}</span>
-            <button
-              type="button"
-              className="watch-memo-pager-btn"
-              aria-label="다음 쪽"
-              disabled={safePage >= pageCount - 1}
-              onClick={() => setIconPage(Math.min(pageCount - 1, safePage + 1))}
-            >
-              <ChevronRightIcon size={12} />
-            </button>
-          </div>
-        </PopGroup>
+        <MemoColorControls
+          color={currentColor}
+          opacity={currentOpacity}
+          effect={currentEffect}
+          mode={mode}
+          onPickColor={pickColor}
+          onChangeOpacity={changeOpacity}
+          onPickEffect={pickEffect}
+        />
+        <MemoIconPicker
+          state={iconPicker}
+          icon={currentIcon}
+          iconTint={currentIconTint}
+          hasColor={currentColor !== undefined}
+          onPickIcon={pickIcon}
+          onToggleIconTint={(checked) => commit({ iconTint: checked })}
+        />
       </PopoverFrame>
     </Popover>
   );

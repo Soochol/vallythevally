@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { WatchGroup } from "../api/generated/WatchGroup";
+import { MEMO_ICON_CATEGORIES } from "../features/watch/memoIconCatalog";
+import { MEMO_ICON_CATEGORY_NAMES } from "../features/watch/memoIcons";
+import type { ThemeMode } from "../persist/theme";
+import { contrastRatioHex } from "./colorContrast";
 import {
   clampMemoOpacity,
   computeMemoRowPaint,
-  contrastRatioRgb,
   DEFAULT_LAST_MEMO_STYLE,
   DEFAULT_MEMO_EFFECT,
   DEFAULT_MEMO_OPACITY,
@@ -19,39 +22,49 @@ import {
   migrateMemoColor,
   migrateMemoIcon,
   migrateWatchGroup,
+  mixRgb,
   paintMemo,
   readableIconColor,
   readLastMemoStyle,
+  rgbToHex,
+  surfaceRgb,
   writeLastMemoStyle,
-  type MemoThemeMode,
 } from "./memoStyle";
 
+const EXPECTED_40_HEXES = [
+  "#82212F", "#763100", "#544400", "#394C00", "#005128", "#004F44", "#004D59", "#16438B", "#4C3788", "#76265E",
+  "#B63043", "#A44700", "#776100", "#516C00", "#00723A", "#007061", "#006D7D", "#215FC4", "#6D4EBF", "#A63685",
+  "#DF5F6A", "#D96923", "#A38600", "#719400", "#009D53", "#009A86", "#0096AB", "#4C87E9", "#9177E5", "#CE63AB",
+  "#24272A", "#34373B", "#43464A", "#515458", "#606368", "#6F7378", "#808388", "#91959A", "#A4A8AD", "#B8BCC1",
+] as const;
+
 describe("MEMO_PALETTE와 WCAG 대비", () => {
-  test("4행 × 10색 = 40색이고 중복이 없다", () => {
+  test("4행 × 10색 = 40색이고 이슈 #2408의 정확한 40개 hex와 일치하며 중복이 없다", () => {
     expect(MEMO_PALETTE.map((row) => [row.label, row.swatches.length])).toEqual([
       ["강하게", 10],
       ["기본", 10],
       ["약하게", 10],
       ["무채색", 10],
     ]);
-    expect(MEMO_PALETTE_HEXES).toHaveLength(40);
+    expect(MEMO_PALETTE_HEXES).toEqual(EXPECTED_40_HEXES);
     expect(new Set(MEMO_PALETTE_HEXES).size).toBe(40);
   });
 
   test("40색 × 농도 10·35·100% × 다크·화이트(240조합)에서 글자와 아이콘 대비가 모두 4.5:1 이상이다", () => {
     const opacities = [10, 35, 100] as const;
-    const modes: readonly MemoThemeMode[] = ["dark", "light"];
+    const modes: readonly ThemeMode[] = ["dark", "light"];
     let checked = 0;
 
     for (const hex of MEMO_PALETTE_HEXES) {
       for (const opacity of opacities) {
         for (const mode of modes) {
           const painted = paintMemo(hex, opacity, mode);
-          const textRatio = contrastRatioRgb(hexToRgb(painted.fg), painted.bgRgb);
+          const bgHex = rgbToHex(painted.bgRgb);
+          const textRatio = contrastRatioHex(painted.fg, bgHex);
           expect(textRatio, `${mode} ${hex} @${opacity}% text ${painted.fg}`).toBeGreaterThanOrEqual(4.5);
 
           const iconHex = readableIconColor(hex, painted.bgRgb);
-          const iconRatio = contrastRatioRgb(hexToRgb(iconHex), painted.bgRgb);
+          const iconRatio = contrastRatioHex(iconHex, bgHex);
           expect(iconRatio, `${mode} ${hex} @${opacity}% icon ${iconHex}`).toBeGreaterThanOrEqual(4.5);
 
           checked += 1;
@@ -60,6 +73,64 @@ describe("MEMO_PALETTE와 WCAG 대비", () => {
     }
 
     expect(checked).toBe(240);
+  });
+
+  test("fade 효과는 40색 × 농도 10·35·100% × 다크·화이트(240조합)에서 시작(0%)과 끝(92%) 양쪽 대비가 모두 4.5:1 이상이다", () => {
+    const opacities = [10, 35, 100] as const;
+    const modes: readonly ThemeMode[] = ["dark", "light"];
+    let checked = 0;
+
+    for (const hex of MEMO_PALETTE_HEXES) {
+      for (const opacity of opacities) {
+        for (const mode of modes) {
+          const paint = computeMemoRowPaint({
+            color: hex,
+            opacity,
+            effect: "fade",
+            iconTint: false,
+            mode,
+            hasContent: true,
+          });
+          const fg = String(paint.rowStyle?.color);
+          const bg = String(paint.rowStyle?.background);
+          const stops = [...bg.matchAll(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([0-9.]+)\)/g)].map((m) => ({
+            rgb: [Number(m[1]), Number(m[2]), Number(m[3])] as const,
+            alpha: Number(m[4]),
+          }));
+          expect(stops).toHaveLength(3);
+
+          const surf = surfaceRgb(mode);
+          const startBg = rgbToHex(mixRgb(stops[0]!.rgb, surf, stops[0]!.alpha));
+          const endBg = rgbToHex(mixRgb(stops[2]!.rgb, surf, stops[2]!.alpha));
+
+          expect(contrastRatioHex(fg, startBg), `${mode} ${hex} @${opacity}% fade start`).toBeGreaterThanOrEqual(4.5);
+          expect(contrastRatioHex(fg, endBg), `${mode} ${hex} @${opacity}% fade end`).toBeGreaterThanOrEqual(4.5);
+          expect(stops[0]!.alpha, `${mode} ${hex} @${opacity}% fades left-to-right`).toBeGreaterThanOrEqual(stops[2]!.alpha);
+
+          checked += 1;
+        }
+      }
+    }
+
+    expect(checked).toBe(240);
+  });
+
+  test("chip 효과는 글자·아이콘이 없는 색 빈칸에서도 보이는 꼬리표 스타일을 만든다", () => {
+    const sampleHex = MEMO_PALETTE[1]!.swatches[7]!.hex;
+    for (const mode of ["dark", "light"] as const) {
+      const paint = computeMemoRowPaint({
+        color: sampleHex,
+        opacity: 35,
+        effect: "chip",
+        iconTint: false,
+        mode,
+        hasContent: false,
+      });
+      expect(paint.rowStyle).toBeUndefined();
+      expect(paint.chipStyle).toBeDefined();
+      expect(paint.chipStyle?.background).toBeTruthy();
+      expect(paint.chipStyle?.color).toBeTruthy();
+    }
   });
 
   test("7종 효과 모두 애니메이션·blur·번지는 그림자 없이 유효한 스타일을 만들고 아이콘 색 대비가 4.5:1 이상이다", () => {
@@ -81,20 +152,27 @@ describe("MEMO_PALETTE와 WCAG 대비", () => {
         expect(paint.color).toBe(sampleHex);
         expect(paint.effect).toBe(spec.id);
         expect(paint.iconColor).toBeDefined();
-        expect(contrastRatioRgb(hexToRgb(paint.iconColor!), paint.iconBgRgb), `${mode} ${spec.id}`).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatioHex(paint.iconColor!, rgbToHex(paint.iconBgRgb)), `${mode} ${spec.id}`).toBeGreaterThanOrEqual(4.5);
 
         const serialized = JSON.stringify({ rowStyle: paint.rowStyle, chipStyle: paint.chipStyle });
         expect(serialized).not.toMatch(/animation/i);
         expect(serialized).not.toMatch(/blur\(/i);
 
-        if (paint.rowStyle?.boxShadow !== undefined) {
-          for (const layer of paint.rowStyle.boxShadow.split(/,(?![^(]*\))/)) {
+        const boxShadow = paint.rowStyle?.boxShadow;
+        if (typeof boxShadow === "string") {
+          for (const layer of boxShadow.split(/,(?![^(]*\))/)) {
             const lengths = [...layer.trim().matchAll(/-?\d+(?:\.\d+)?px|(?<!\S)0(?!\S)/g)].map((m) => m[0]);
             expect(lengths[2], `${mode} ${spec.id} blur radius`).toBe("0");
           }
         }
       }
     }
+  });
+});
+
+describe("아이콘 묶음 탭 일치", () => {
+  test("MEMO_ICON_CATEGORY_NAMES가 카탈로그 묶음 목록과 같다", () => {
+    expect(MEMO_ICON_CATEGORIES.map((category) => category.name)).toEqual([...MEMO_ICON_CATEGORY_NAMES]);
   });
 });
 
@@ -116,6 +194,7 @@ describe("구형 7색·13아이콘 마이그레이션", () => {
     expect(migrateMemoColor("#215fc4")).toBe("#215FC4");
     expect(migrateMemoColor("not-a-color")).toBeUndefined();
     expect(migrateMemoColor(undefined)).toBeUndefined();
+    expect(hexToRgb("#215FC4" as never)).toEqual([33, 95, 196]);
   });
 
   test("구형 13아이콘 중 이름 바뀐 5개가 Lucide 이름으로 옮겨지고 나머지 8개는 유지된다", () => {
@@ -148,11 +227,14 @@ describe("구형 7색·13아이콘 마이그레이션", () => {
     });
   });
 
-  test("농도는 10~100 범위 정수로 자른다", () => {
+  test("농도는 10~100 범위 정수로 자르고 비유한 값은 기본값 35를 돌려준다", () => {
     expect(clampMemoOpacity(0)).toBe(10);
     expect(clampMemoOpacity(10)).toBe(10);
     expect(clampMemoOpacity(35.4)).toBe(35);
     expect(clampMemoOpacity(150)).toBe(100);
+    expect(clampMemoOpacity(Number.NaN)).toBe(DEFAULT_MEMO_OPACITY);
+    expect(clampMemoOpacity(Number.POSITIVE_INFINITY)).toBe(DEFAULT_MEMO_OPACITY);
+    expect(clampMemoOpacity(Number.NEGATIVE_INFINITY)).toBe(DEFAULT_MEMO_OPACITY);
   });
 });
 

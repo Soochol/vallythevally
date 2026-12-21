@@ -1,4 +1,6 @@
-export type ThemeMode = "dark" | "light";
+import type { ThemeMode } from "../lib/colors";
+
+export type { ThemeMode };
 export type ThemeKey = `editorial-${ThemeMode}`;
 
 export interface Theme {

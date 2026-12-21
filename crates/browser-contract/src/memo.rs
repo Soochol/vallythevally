@@ -67,9 +67,13 @@ pub fn is_valid_memo_icon(icon: &str) -> bool {
     MEMO_ICON_NAMES.binary_search(&icon).is_ok()
 }
 
-pub fn is_valid_memo_color(color: &str) -> bool {
+pub fn is_valid_hex_color(color: &str) -> bool {
     let bytes = color.as_bytes();
     bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(u8::is_ascii_hexdigit)
+}
+
+pub fn is_valid_memo_color(color: &str) -> bool {
+    is_valid_hex_color(color)
 }
 
 pub fn is_valid_memo_opacity(opacity: u8) -> bool {

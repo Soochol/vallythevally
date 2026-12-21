@@ -11,7 +11,7 @@ import {
   type WatchGrid,
 } from "../../layout/windows/watchGrid";
 import { toward } from "../../lib/josa";
-import { DEFAULT_MEMO_EFFECT, DEFAULT_MEMO_OPACITY, readLastMemoStyle } from "../../lib/memoStyle";
+import { readLastMemoStyle } from "../../lib/memoStyle";
 import {
   addMemo,
   addMemoAboveRow,
@@ -321,8 +321,9 @@ function insertMemo(list: Watchlist, transform: (list: Watchlist, id: string) =>
 
 const initialMemoStyleFromLast = (): MemoInitialStyle => {
   const last = readLastMemoStyle();
+  if (last.color === null) return {};
   return {
-    ...(last.color === null ? {} : { color: last.color }),
+    color: last.color,
     opacity: last.opacity,
     effect: last.effect,
   };
@@ -335,11 +336,7 @@ export function insertMemoAboveRow(list: Watchlist, row: WatchRowRef): string | 
   const initial = initialMemoStyleFromLast();
   const group = list.groups.find((g) => g.id === row.groupId);
   if (group !== undefined && list.groups[0]?.id === group.id && isPlainBlankMemo(group) && group.symbols[0] === row.code) {
-    if (
-      initial.color !== undefined ||
-      (initial.opacity !== undefined && initial.opacity !== DEFAULT_MEMO_OPACITY) ||
-      (initial.effect !== undefined && initial.effect !== DEFAULT_MEMO_EFFECT)
-    ) {
+    if (initial.color !== undefined) {
       watchlists().editWithUndo(list.id, (l) =>
         editWatchMemo(l, group.id, {
           name: group.name,

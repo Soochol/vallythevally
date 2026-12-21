@@ -4,15 +4,15 @@ import { createRef } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import type { Watchlist } from "../../api/generated/Watchlist";
+import { contrastRatioHex } from "../../lib/colorContrast";
 import {
   computeMemoRowPaint,
-  contrastRatioRgb,
   DEFAULT_MEMO_EFFECT,
   DEFAULT_MEMO_OPACITY,
-  hexToRgb,
   MEMO_LAST_STORAGE_KEY,
   MEMO_PALETTE,
   readLastMemoStyle,
+  rgbToHex,
 } from "../../lib/memoStyle";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -73,6 +73,7 @@ afterEach(() => {
 resetDomAfterEach();
 
 test("배경색 4행×10색·없음·최근이 보이고 색을 고르면 hex 저장과 vv.recent-colors.v1 갱신이 함께 일어난다", () => {
+  localStorage.setItem("vv.recent-colors.v1", JSON.stringify(["#215fc4"]));
   seedList([{ id: "g1", name: "반도체", symbols: ["005930"] }]);
   renderMemoHarness("g1");
 
@@ -92,7 +93,9 @@ test("배경색 4행×10색·없음·최근이 보이고 색을 고르면 hex �
 
   const recentStored = JSON.parse(localStorage.getItem("vv.recent-colors.v1") ?? "[]") as string[];
   expect(recentStored[0]).toBe("#215FC4");
-  expect(colorGroup.querySelector('[data-memo-recent="#215FC4"]')).not.toBeNull();
+  const recentBtn = colorGroup.querySelector<HTMLButtonElement>('[data-memo-recent="#215FC4"]');
+  expect(recentBtn).not.toBeNull();
+  expect(recentBtn!.getAttribute("aria-pressed")).toBe("true");
 });
 
 test("아이콘 피커는 묶음 탭, 32개 쪽 넘김(버튼·화살표 키), 한국어·영어 검색을 지원한다", async () => {
@@ -106,8 +109,12 @@ test("아이콘 피커는 묶음 탭, 32개 쪽 넘김(버튼·화살표 키), �
   const tabs = within(iconGroup).getAllByRole("tab").map((tab) => tab.textContent);
   expect(tabs).toEqual(["최근", "표시", "시장·돈", "업종", "자연·지역", "모양"]);
 
-  fireEvent.click(within(iconGroup).getByRole("tab", { name: "업종" }));
+  const sectorTab = within(iconGroup).getByRole("tab", { name: "업종" });
+  fireEvent.click(sectorTab);
   expect(iconGroup.querySelectorAll(".watch-memo-icon-btn")).toHaveLength(32);
+  expect(iconGroup.textContent).toContain("1 / 3 · 75개");
+
+  fireEvent.keyDown(sectorTab, { key: "ArrowRight" });
   expect(iconGroup.textContent).toContain("1 / 3 · 75개");
 
   const page1First = iconGroup.querySelector("[data-memo-icon]")!.getAttribute("data-memo-icon");
@@ -138,15 +145,19 @@ test("아이콘 피커는 묶음 탭, 32개 쪽 넘김(버튼·화살표 키), �
   expect(useWatchlistStore.getState().lists[0]!.groups[0]!.icon).toBe("microchip");
 });
 
-test("아이콘에 색을 켜면 아이콘만 4.5:1 이상 대비를 지키는 색으로 칠해진다", async () => {
-  seedList([{ id: "g1", name: "반도체", icon: "cpu", color: "#215FC4", opacity: 40, effect: "flat", symbols: ["005930"] }]);
+test("아이콘에 색은 배경색이 없으면 비활성이고 배경색이 있으면 4.5:1 이상 대비로 아이콘만 칠한다", async () => {
+  seedList([{ id: "g1", name: "반도체", icon: "cpu", symbols: ["005930"] }]);
   renderMemoHarness("g1");
 
   const rowEl = document.querySelector<HTMLElement>("[data-memo-row]")!;
   await waitFor(() => expect(rowEl.querySelector("svg")).not.toBeNull());
+  const checkbox = screen.getByRole("checkbox", { name: "아이콘에 색" }) as HTMLInputElement;
+  expect(checkbox.disabled).toBe(true);
+
+  fireEvent.click(screen.getByRole("button", { name: "기본 파랑" }));
+  expect(checkbox.disabled).toBe(false);
   expect(rowEl.querySelector("svg")!.style.color).toBe("");
 
-  const checkbox = screen.getByRole("checkbox", { name: "아이콘에 색" });
   fireEvent.click(checkbox);
 
   const saved = useWatchlistStore.getState().lists[0]!.groups[0]!;
@@ -160,7 +171,7 @@ test("아이콘에 색을 켜면 아이콘만 4.5:1 이상 대비를 지키는 �
     hasContent: true,
   });
   expect(paint.iconColor).toBeDefined();
-  expect(contrastRatioRgb(hexToRgb(paint.iconColor!), paint.iconBgRgb)).toBeGreaterThanOrEqual(4.5);
+  expect(contrastRatioHex(paint.iconColor!, rgbToHex(paint.iconBgRgb))).toBeGreaterThanOrEqual(4.5);
   expect(rowEl.hasAttribute("data-memo-icon-tint")).toBe(true);
   expect(rowEl.querySelector("svg")!.style.color).not.toBe("");
 });
@@ -213,14 +224,22 @@ test("vv.memo-last.v1은 배경색·농도·효과 세 가지만 기억하고 �
   expect(existing).toEqual({ id: "existing", name: "기존 메모", icon: "star", color: "#00723A", opacity: 25, effect: "flat", symbols: ["005930"] });
 
   localStorage.removeItem(MEMO_LAST_STORAGE_KEY);
+  let freshId = "";
   act(() => {
     const current = useWatchlistStore.getState().lists[0]!;
-    insertMemoAtEnd(current);
+    freshId = insertMemoAtEnd(current)!;
   });
-  const freshDefault = useWatchlistStore.getState().lists[0]!.groups.at(-1)!;
+  const freshDefault = useWatchlistStore.getState().lists[0]!.groups.find((g) => g.id === freshId)!;
   expect(freshDefault.color).toBeUndefined();
-  expect(freshDefault.opacity).toBe(35);
-  expect(freshDefault.effect).toBe("fade");
+  expect(freshDefault.opacity).toBeUndefined();
+  expect(freshDefault.effect).toBeUndefined();
+
+  renderMemoHarness(freshId);
+  const freshDialog = screen.getByRole("dialog", { name: "빈칸/메모 고치기" });
+  const freshColorGroup = within(freshDialog).getByRole("group", { name: "배경색" });
+  expect(within(freshColorGroup).getByRole("button", { name: "없음" }).getAttribute("aria-pressed")).toBe("true");
+  expect((within(freshDialog).getByRole("slider", { name: "농도" }) as HTMLInputElement).value).toBe("35");
+  expect(within(freshDialog).getByRole("button", { name: "흐려짐" }).getAttribute("aria-pressed")).toBe("true");
 });
 
 test("휴대폰 PhoneWatchMemoRow도 색·농도·효과·아이콘 색·Lucide 아이콘을 똑같이 그린다", async () => {
