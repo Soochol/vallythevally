@@ -174,3 +174,31 @@ test("계좌 단추는 호버하면 배경이 바뀌고 열리면 옅은 강조 
   await expect.poll(() => holdings.evaluate((element) => getComputedStyle(element).backgroundColor)).not.toBe(hovered);
   await expect(holdings).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
+
+for (const { width, funding } of [{ width: 480, funding: "보임" }, { width: 400, funding: "숨김" }, { width: 280, funding: "숨김" }]) {
+  test(`${width}px 창에서 현금·현금+미수·신용을 바꿔 매수 가능 단추 폭이 달라져도 계좌번호는 제자리다(구분 이름 ${funding})`, async ({ page, scenario }) => {
+    await openBand(page, scenario, { rateOff: true });
+    const api = tradingApi(scenario);
+    api.orderable = { cashAmount: 596_000, cashQuantity: 8, marginAmount: 21_495_000, marginQuantity: 298, deposit: 12_340_000, unpaid: 0, stockRate: 40, accountRate: 40, appliedRate: 40 };
+    api.creditOrderable = { depositRate: 45, amount: 142_500_000, quantity: 1_979 };
+    await page.reload();
+    await expect(win(page)).toBeVisible();
+    await sizeWindow(page, width);
+    const buyable = page.getByTestId("summary-buyable");
+    await expect(buyable).toContainText("596,000원");
+    await buyable.click();
+    const panel = page.getByTestId("funds-panel");
+    const accounts: Box[] = [];
+    const buyableWidths: number[] = [];
+    for (const { key, amount } of [{ key: "cash", amount: "596,000원" }, { key: "cash_margin", amount: "21,495,000원" }, { key: "credit", amount: "142,500,000원" }]) {
+      await panel.getByTestId(`funds-${key}`).click();
+      await expect(buyable).toHaveAttribute("data-funding", key);
+      await expect(buyable).toContainText(amount);
+      accounts.push(await boxOf(label(page)));
+      buyableWidths.push((await boxOf(buyable)).width);
+    }
+    expect(buyableWidths[1]).toBeGreaterThan(buyableWidths[0]! + 5);
+    expect(accounts[1]).toEqual(accounts[0]);
+    expect(accounts[2]).toEqual(accounts[0]);
+  });
+}
