@@ -5,7 +5,37 @@ use super::{CommunityWriteError, POST_SELECT_COLS, PostFilter, active_sanction_i
 use crate::store::{Store, Verdict, encode_error};
 use contract::ticket::AccountId;
 use sqlx::{QueryBuilder, Row, Sqlite};
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
+
+const POPULAR_HALF_LIFE_MS: i64 = 3 * 86_400_000;
+const POPULAR_EPOCH_REF_MS: i64 = 1_700_000_000_000;
+
+#[derive(Debug, Clone, Copy)]
+struct HotRank {
+    has_votes: bool,
+    score: f64,
+    created_at_ms: i64,
+}
+
+fn hot_rank_key(vote_count: i64, created_at_ms: i64) -> HotRank {
+    if vote_count <= 0 {
+        return HotRank { has_votes: false, score: 0.0, created_at_ms };
+    }
+    let pow2 = i64::from(vote_count.trailing_zeros());
+    let odd = vote_count >> pow2;
+    let shifted_ms = created_at_ms.saturating_sub(POPULAR_EPOCH_REF_MS).saturating_add(pow2.saturating_mul(POPULAR_HALF_LIFE_MS));
+    let score = (odd as f64).log2() + (shifted_ms as f64) / (POPULAR_HALF_LIFE_MS as f64);
+    HotRank { has_votes: true, score, created_at_ms }
+}
+
+fn compare_hot_rank_desc(a: HotRank, a_rowid: i64, b: HotRank, b_rowid: i64) -> Ordering {
+    b.has_votes
+        .cmp(&a.has_votes)
+        .then_with(|| b.score.total_cmp(&a.score))
+        .then_with(|| b.created_at_ms.cmp(&a.created_at_ms))
+        .then_with(|| b_rowid.cmp(&a_rowid))
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct StoredImage {
@@ -200,9 +230,6 @@ fn push_post_filters(qb: &mut QueryBuilder<Sqlite>, filter: &PostFilter, viewer_
         qb.push(" AND p.category = ");
         qb.push_bind(category.as_str());
     }
-    if filter.feed == FeedSort::Picked {
-        qb.push(" AND p.editor_pick = 1");
-    }
     if let Some(symbol) = filter.symbol.as_deref() {
         qb.push(" AND EXISTS (SELECT 1 FROM community_post_symbols ps WHERE ps.post_id = p.id AND ps.symbol = ");
         qb.push_bind(symbol.to_owned());
@@ -311,35 +338,89 @@ pub(crate) async fn list_posts(
         .map(post_row_from_sqlite)
         .collect::<Result<Vec<_>, _>>()?;
 
-    let mut count_qb = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM community_posts p");
-    push_post_filters(&mut count_qb, filter, viewer_key.as_deref(), viewer_is_operator);
-    let total: i64 = count_qb.build_query_scalar().fetch_one(&store.readers).await?;
+    let (total, post_rows) = match filter.feed {
+        FeedSort::Latest => {
+            let mut count_qb = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM community_posts p");
+            push_post_filters(&mut count_qb, filter, viewer_key.as_deref(), viewer_is_operator);
+            let total: i64 = count_qb.build_query_scalar().fetch_one(&store.readers).await?;
 
-    let mut select_qb = QueryBuilder::<Sqlite>::new("SELECT ");
-    select_qb.push(POST_SELECT_COLS);
-    select_qb.push(" FROM community_posts p");
-    push_post_filters(&mut select_qb, filter, viewer_key.as_deref(), viewer_is_operator);
-    match filter.feed {
-        FeedSort::Latest | FeedSort::Picked => select_qb.push(" ORDER BY p.created_at_ms DESC, p.rowid DESC"),
-        FeedSort::Popular => select_qb.push(" ORDER BY p.vote_count DESC, p.comment_count DESC, p.created_at_ms DESC"),
+            let mut select_qb = QueryBuilder::<Sqlite>::new("SELECT ");
+            select_qb.push(POST_SELECT_COLS);
+            select_qb.push(" FROM community_posts p");
+            push_post_filters(&mut select_qb, filter, viewer_key.as_deref(), viewer_is_operator);
+            select_qb.push(" ORDER BY p.created_at_ms DESC, p.rowid DESC LIMIT ");
+            select_qb.push_bind(i64::try_from(filter.limit).unwrap_or(20));
+            select_qb.push(" OFFSET ");
+            select_qb.push_bind(i64::try_from(filter.offset).unwrap_or(0));
+
+            let post_rows = select_qb
+                .build()
+                .fetch_all(&store.readers)
+                .await?
+                .iter()
+                .map(post_row_from_sqlite)
+                .collect::<Result<Vec<_>, _>>()?;
+            (total, post_rows)
+        }
+        FeedSort::Popular => list_popular_post_rows(store, filter, viewer_key.as_deref(), viewer_is_operator).await?,
     };
-    select_qb.push(" LIMIT ");
-    select_qb.push_bind(i64::try_from(filter.limit).unwrap_or(20));
-    select_qb.push(" OFFSET ");
-    select_qb.push_bind(i64::try_from(filter.offset).unwrap_or(0));
-
-    let post_rows = select_qb
-        .build()
-        .fetch_all(&store.readers)
-        .await?
-        .iter()
-        .map(post_row_from_sqlite)
-        .collect::<Result<Vec<_>, _>>()?;
 
     let notices = hydrate_posts(store, notice_rows, viewer_key.as_deref(), viewer_is_operator, operators).await?;
     let posts = hydrate_posts(store, post_rows, viewer_key.as_deref(), viewer_is_operator, operators).await?;
-    let has_more = (filter.offset as i64) + (posts.len() as i64) < total;
+    let has_more = (filter.offset as i64).saturating_add(posts.len() as i64) < total;
     Ok(PostListPage { notices, posts, total, has_more })
+}
+
+async fn list_popular_post_rows(
+    store: &Store,
+    filter: &PostFilter,
+    viewer_key: Option<&str>,
+    viewer_is_operator: bool,
+) -> Result<(i64, Vec<PostRow>), sqlx::Error> {
+    let mut candidate_qb = QueryBuilder::<Sqlite>::new("SELECT p.rowid AS row_id, p.vote_count, p.created_at_ms FROM community_posts p");
+    push_post_filters(&mut candidate_qb, filter, viewer_key, viewer_is_operator);
+    let mut candidates: Vec<(i64, HotRank)> = candidate_qb
+        .build()
+        .fetch_all(&store.readers)
+        .await?
+        .into_iter()
+        .map(|row| {
+            let rowid: i64 = row.try_get("row_id")?;
+            let vote_count: i64 = row.try_get("vote_count")?;
+            let created_at_ms: i64 = row.try_get("created_at_ms")?;
+            Ok((rowid, hot_rank_key(vote_count, created_at_ms)))
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()?;
+
+    let total = candidates.len() as i64;
+    candidates.sort_by(|&(a_rowid, a_rank), &(b_rowid, b_rank)| compare_hot_rank_desc(a_rank, a_rowid, b_rank, b_rowid));
+
+    let start = filter.offset.min(candidates.len());
+    let end = start.saturating_add(filter.limit).min(candidates.len());
+    let page_rowids: Vec<i64> = candidates[start..end].iter().map(|&(rowid, _)| rowid).collect();
+    if page_rowids.is_empty() {
+        return Ok((total, Vec::new()));
+    }
+
+    let mut page_qb = QueryBuilder::<Sqlite>::new("SELECT p.rowid AS row_id, ");
+    page_qb.push(POST_SELECT_COLS);
+    page_qb.push(" FROM community_posts p WHERE p.rowid IN (");
+    let mut sep = page_qb.separated(", ");
+    for rowid in &page_rowids {
+        sep.push_bind(*rowid);
+    }
+    page_qb.push(")");
+
+    let mut rows_by_rowid: HashMap<i64, PostRow> = page_qb
+        .build()
+        .fetch_all(&store.readers)
+        .await?
+        .into_iter()
+        .map(|row| Ok((row.try_get::<i64, _>("row_id")?, post_row_from_sqlite(&row)?)))
+        .collect::<Result<HashMap<_, _>, sqlx::Error>>()?;
+
+    let post_rows = page_rowids.into_iter().filter_map(|rowid| rows_by_rowid.remove(&rowid)).collect();
+    Ok((total, post_rows))
 }
 
 pub(crate) async fn create_post(
@@ -717,4 +798,57 @@ pub(crate) async fn toggle_vote(store: &Store, account: AccountId, post_id: Stri
             })
         })
         .await?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{POPULAR_EPOCH_REF_MS, compare_hot_rank_desc, hot_rank_key};
+    use std::cmp::Ordering;
+
+    const DAY_MS: i64 = 86_400_000;
+
+    #[test]
+    fn nineteen_day_old_48_votes_ranks_below_one_day_old_18_votes() {
+        let now_ms = POPULAR_EPOCH_REF_MS + 100 * DAY_MS;
+        let old_48 = hot_rank_key(48, now_ms - 19 * DAY_MS);
+        let fresh_18 = hot_rank_key(18, now_ms - DAY_MS);
+
+        assert!(fresh_18.score > old_48.score);
+        assert_eq!(compare_hot_rank_desc(fresh_18, 1, old_48, 2), Ordering::Less);
+        assert_eq!(compare_hot_rank_desc(old_48, 2, fresh_18, 1), Ordering::Greater);
+    }
+
+    #[test]
+    fn exact_half_life_ties_share_score_and_prefer_newer_posts() {
+        let t0 = POPULAR_EPOCH_REF_MS + 30 * DAY_MS;
+        let ten_at_t0 = hot_rank_key(10, t0);
+        let five_at_t0_plus_3d = hot_rank_key(5, t0 + 3 * DAY_MS);
+        assert_eq!(ten_at_t0.score.to_bits(), five_at_t0_plus_3d.score.to_bits());
+        assert_eq!(compare_hot_rank_desc(five_at_t0_plus_3d, 1, ten_at_t0, 2), Ordering::Less);
+
+        let mut group = [
+            ("40@0d", 4i64, hot_rank_key(40, t0)),
+            ("20@3d", 3i64, hot_rank_key(20, t0 + 3 * DAY_MS)),
+            ("10@6d", 2i64, hot_rank_key(10, t0 + 6 * DAY_MS)),
+            ("5@9d", 1i64, hot_rank_key(5, t0 + 9 * DAY_MS)),
+        ];
+        for (_, _, rank) in &group {
+            assert_eq!(rank.score.to_bits(), group[0].2.score.to_bits());
+        }
+        group.sort_by(|a, b| compare_hot_rank_desc(a.2, a.1, b.2, b.1));
+        let ordered: Vec<&str> = group.into_iter().map(|(label, _, _)| label).collect();
+        assert_eq!(ordered, vec!["5@9d", "10@6d", "20@3d", "40@0d"]);
+    }
+
+    #[test]
+    fn positive_votes_always_beat_zero_votes_and_zero_votes_order_newest_first() {
+        let now_ms = POPULAR_EPOCH_REF_MS + 500 * DAY_MS;
+        let ancient_voted = hot_rank_key(1, now_ms - 365 * 50 * DAY_MS);
+        let brand_new_unvoted = hot_rank_key(0, now_ms);
+        let older_unvoted = hot_rank_key(0, now_ms - DAY_MS);
+
+        assert_eq!(compare_hot_rank_desc(ancient_voted, 1, brand_new_unvoted, 10), Ordering::Less);
+        assert_eq!(compare_hot_rank_desc(brand_new_unvoted, 1, older_unvoted, 10), Ordering::Less);
+        assert_eq!(compare_hot_rank_desc(brand_new_unvoted, 20, brand_new_unvoted, 10), Ordering::Less);
+    }
 }

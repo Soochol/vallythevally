@@ -415,8 +415,11 @@ async fn comments_votes_reports_auto_fold_at_three_and_operator_resolution() {
     let reports_after_pick: Value = a.operator.get(&format!("{}/v1/ops/community/reports", a.base)).await.json().await.unwrap();
     let picked_report = reports_after_pick["reports"].as_array().unwrap().iter().find(|r| r["targetId"] == post_id).unwrap();
     assert_eq!(picked_report["targetEditorPick"], true);
-    let picked_list: Value = a.bob.get(&format!("{}/v1/community/posts?feed=picked", a.base)).await.json().await.unwrap();
-    assert_eq!(picked_list["posts"].as_array().unwrap().len(), 1);
+    assert_eq!(a.bob.get(&format!("{}/v1/community/posts?feed=picked", a.base)).await.status(), 400);
+    assert_eq!(a.bob.get(&format!("{}/v1/community/posts?feed=picks", a.base)).await.status(), 400);
+    let board_after_pick: Value = a.bob.get(&format!("{}/v1/community/posts", a.base)).await.json().await.unwrap();
+    let picked_post = board_after_pick["posts"].as_array().unwrap().iter().find(|item| item["id"] == post_id).unwrap();
+    assert_eq!(picked_post["editorPick"], true);
     let alice_pick_inbox: Value = a.alice.get(&format!("{}/v1/community/inbox", a.base)).await.json().await.unwrap();
     assert!(alice_pick_inbox["notifications"].as_array().unwrap().iter().any(|item| item["kind"] == "editor_pick"));
 
@@ -871,4 +874,119 @@ async fn unauthenticated_visitors_can_read_community_post_list_only_with_redacti
     let limited_body: Value = limited.json().await.unwrap();
     assert_eq!(limited_body["code"], "rate_limited", "{limited_body}");
     assert_eq!(visitor.get_signed("/v1/community/posts", &[("cf-connecting-ip", "203.0.113.21".to_owned())]).await.status(), 200);
+}
+
+async fn create_post_with_votes(browser: &mut Browser, pool: &SqlitePool, title: &str, votes: i64) -> String {
+    let resp = browser
+        .post("/v1/community/posts", &json!({ "title": title, "body": "인기 정렬 검증 본문입니다" }).to_string())
+        .await;
+    assert_eq!(resp.status(), 201);
+    let payload: Value = resp.json().await.unwrap();
+    let id = payload["post"]["id"].as_str().unwrap().to_owned();
+    sqlx::query("UPDATE community_posts SET vote_count = $1 WHERE id = $2")
+        .bind(votes)
+        .bind(&id)
+        .execute(pool)
+        .await
+        .unwrap();
+    id
+}
+
+#[tokio::test]
+async fn popular_feed_ranks_by_three_day_half_life_and_paginates_stably() {
+    use std::collections::HashSet;
+
+    let mut a = arena().await;
+    assert_eq!(set_nickname(&mut a.alice, "인기글작성자").await.status(), 200);
+
+    let pool = SqlitePool::connect_with(
+        SqliteConnectOptions::new()
+            .filename(a.harness.database.sqlite_path().unwrap())
+            .busy_timeout(Duration::from_secs(5)),
+    )
+    .await
+    .unwrap();
+
+    let old_48 = create_post_with_votes(&mut a.alice, &pool, "19일전-48표", 48).await;
+
+    a.harness.clock.advance_ms(13 * DAY_MS);
+    let tie_6d_8 = create_post_with_votes(&mut a.alice, &pool, "6일전-8표", 8).await;
+
+    a.harness.clock.advance_ms(3 * DAY_MS);
+    let tie_3d_16 = create_post_with_votes(&mut a.alice, &pool, "3일전-16표", 16).await;
+    let tie_3d_4 = create_post_with_votes(&mut a.alice, &pool, "3일전-4표", 4).await;
+
+    a.harness.clock.advance_ms(2 * DAY_MS);
+    let fresh_18 = create_post_with_votes(&mut a.alice, &pool, "1일전-18표", 18).await;
+
+    a.harness.clock.advance_ms(DAY_MS);
+    let tie_0d_8 = create_post_with_votes(&mut a.alice, &pool, "오늘-8표", 8).await;
+    let tie_0d_2 = create_post_with_votes(&mut a.alice, &pool, "오늘-2표", 2).await;
+
+    let ranked_resp = a.bob.get(&format!("{}/v1/community/posts?feed=popular&limit=20&offset=0", a.base)).await;
+    assert_eq!(ranked_resp.status(), 200);
+    let ranked: Value = ranked_resp.json().await.unwrap();
+    let ranked_ids: Vec<String> = ranked["posts"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(ranked_ids, vec![fresh_18, tie_0d_8, tie_3d_16, tie_0d_2, tie_3d_4, tie_6d_8, old_48]);
+
+    let extra_specs: [(i64, i64); 23] = [
+        (0, 0),
+        (0, 0),
+        (1, 0),
+        (1, 1),
+        (2, 1),
+        (2, 2),
+        (3, 3),
+        (3, 4),
+        (4, 5),
+        (4, 6),
+        (5, 7),
+        (5, 8),
+        (6, 9),
+        (6, 10),
+        (7, 12),
+        (7, 15),
+        (8, 20),
+        (8, 25),
+        (9, 0),
+        (9, 3),
+        (10, 11),
+        (10, 14),
+        (11, 30),
+    ];
+    let mut prev_step = 0i64;
+    for (idx, (step, votes)) in extra_specs.into_iter().enumerate() {
+        if step > prev_step {
+            a.harness.clock.advance_ms((step - prev_step) * 3_600_000 * 4);
+            prev_step = step;
+        }
+        create_post_with_votes(&mut a.alice, &pool, &format!("추가글-{idx}"), votes).await;
+    }
+
+    let full_resp = a.bob.get(&format!("{}/v1/community/posts?feed=popular&limit=50&offset=0", a.base)).await;
+    assert_eq!(full_resp.status(), 200);
+    let full: Value = full_resp.json().await.unwrap();
+    assert_eq!(full["total"], 30);
+    assert_eq!(full["hasMore"], false);
+    let expected_ids: Vec<String> = full["posts"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(expected_ids.len(), 30);
+
+    let mut paged_ids = Vec::new();
+    for (page_idx, offset) in [0usize, 10, 20].into_iter().enumerate() {
+        if page_idx > 0 {
+            a.harness.clock.advance_ms(2 * DAY_MS);
+        }
+        let resp = a.bob.get(&format!("{}/v1/community/posts?feed=popular&limit=10&offset={offset}", a.base)).await;
+        assert_eq!(resp.status(), 200);
+        let page: Value = resp.json().await.unwrap();
+        assert_eq!(page["total"], 30);
+        assert_eq!(page["hasMore"], offset + 10 < 30);
+        let ids: Vec<String> = page["posts"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(ids.len(), 10);
+        paged_ids.extend(ids);
+    }
+
+    assert_eq!(paged_ids, expected_ids);
+    let unique: HashSet<&str> = paged_ids.iter().map(String::as_str).collect();
+    assert_eq!(unique.len(), 30);
 }
