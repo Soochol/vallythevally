@@ -278,10 +278,10 @@ async fn prune_days_before(dir: &Path, day: KstDate) -> PruneOutcome {
                 }
             }
         }
-        if let Err(e) = tokio::fs::remove_file(&path).await {
-            tracing::error!(path = %path.display(), error = %e, "지난날 시장 표본을 지우지 못했습니다");
-        } else {
-            tracing::info!(day = %old, "지난날 시장 표본을 지웠습니다");
+        match tokio::fs::remove_file(&path).await {
+            Ok(()) => tracing::info!(day = %old, "지난날 시장 표본을 지웠습니다"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => tracing::error!(path = %path.display(), error = %e, "지난날 시장 표본을 지우지 못했습니다"),
         }
     }
     match kept {

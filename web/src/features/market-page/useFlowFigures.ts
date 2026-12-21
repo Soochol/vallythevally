@@ -16,8 +16,8 @@ export function useFlowFigures(market: Market, period: FlowPeriod, enabled: bool
   const flowOn = useOverviewOn("flow");
   const intraday = useMarketIntraday(market, { enabled: enabled && intradayOn && today });
   const flow = useMarketFlow(market, today ? "20" : period, { enabled: enabled && flowOn && !today });
-  const points = intraday.data?.points;
-  const periodCard = !today && flow.data?.period === period ? flow.data : undefined;
+  const points = intraday.data?.context.market === market ? intraday.data.points : undefined;
+  const periodCard = !today && flow.data?.period === period && flow.data.context.market === market ? flow.data : undefined;
   const investors = periodCard?.investors;
   const program = periodCard?.program;
   return useMemo(() => {

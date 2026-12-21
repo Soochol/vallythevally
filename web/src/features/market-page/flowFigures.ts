@@ -4,7 +4,7 @@ import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOver
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
-import { BASE_LINES, INSTITUTION_DETAIL_LINES, intradayValue, TOGGLE_LINES, type ToggleLine } from "./cumulativeLines";
+import { BASE_LINES, intradayValue, TOGGLE_LINES, type ToggleLine } from "./cumulativeLines";
 import { PERIOD_DAYS, type FlowPeriod } from "./flowPeriod";
 
 export type FigureKey = (typeof BASE_LINES)[number] | ToggleLine | "program" | "futuresForeign" | "futuresInstitution";
@@ -16,7 +16,6 @@ export interface DetailCoverage {
 }
 
 const FIGURE_KEYS: readonly FigureKey[] = [...BASE_LINES, ...TOGGLE_LINES, "program", "futuresForeign", "futuresInstitution"];
-const DETAIL_KEYS: readonly (keyof MarketInstitutionDetailEok)[] = [...INSTITUTION_DETAIL_LINES, "otherCorporation"];
 
 export const NO_FIGURES = Object.fromEntries(FIGURE_KEYS.map((key) => [key, null])) as FlowFigures;
 
@@ -40,23 +39,66 @@ export function intradayFigures(points: readonly MarketOverviewIntradayPoint[], 
   };
 }
 
+function sumInstitutionDetail(investors: readonly MarketOverviewInvestorDay[]): MarketInstitutionDetailEok | null {
+  let financialInvestment = 0;
+  let investmentTrust = 0;
+  let pensionFund = 0;
+  let privateFund = 0;
+  let insurance = 0;
+  let bank = 0;
+  let otherFinancial = 0;
+  let state = 0;
+  let otherCorporation = 0;
+  let count = 0;
+  for (const day of investors) {
+    const detail = day.institutionDetailEok;
+    if (detail === undefined) continue;
+    financialInvestment += detail.financialInvestment;
+    investmentTrust += detail.investmentTrust;
+    pensionFund += detail.pensionFund;
+    privateFund += detail.privateFund;
+    insurance += detail.insurance;
+    bank += detail.bank;
+    otherFinancial += detail.otherFinancial;
+    state += detail.state;
+    otherCorporation += detail.otherCorporation;
+    count += 1;
+  }
+  return count === 0
+    ? null
+    : { financialInvestment, investmentTrust, pensionFund, privateFund, insurance, bank, otherFinancial, state, otherCorporation };
+}
+
 export function periodFigures(investors: readonly MarketOverviewInvestorDay[], program: readonly MarketOverviewProgramDay[] | null): FlowFigures {
-  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
-  const detailDays = investors.flatMap((day) => (day.institutionDetailEok === undefined ? [] : [day.institutionDetailEok]));
-  const detailTotals =
-    detailDays.length === 0
-      ? {}
-      : Object.fromEntries(DETAIL_KEYS.map((key) => [key, sum(detailDays.map((detail) => detail[key]))]));
+  let foreign = 0;
+  let institution = 0;
+  let individual = 0;
+  for (const day of investors) {
+    foreign += Number(day.foreignEok);
+    institution += Number(day.institutionEok);
+    individual += Number(day.individualEok);
+  }
+  const detail = sumInstitutionDetail(investors);
+  let programTotal = 0;
+  let arbitrage = 0;
+  let nonArbitrage = 0;
   const hasProgram = program !== null && program.length > 0;
+  if (hasProgram) {
+    for (const day of program) {
+      programTotal += day.totalEok;
+      arbitrage += day.arbitrageEok;
+      nonArbitrage += day.nonArbitrageEok;
+    }
+  }
   return {
     ...NO_FIGURES,
-    ...detailTotals,
-    foreign: sum(investors.map((day) => Number(day.foreignEok))),
-    institution: sum(investors.map((day) => Number(day.institutionEok))),
-    individual: sum(investors.map((day) => Number(day.individualEok))),
-    program: program === null ? null : sum(program.map((day) => day.totalEok)),
-    arbitrage: hasProgram ? sum(program.map((day) => day.arbitrageEok)) : null,
-    nonArbitrage: hasProgram ? sum(program.map((day) => day.nonArbitrageEok)) : null,
+    ...(detail ?? {}),
+    foreign,
+    institution,
+    individual,
+    program: hasProgram ? programTotal : null,
+    arbitrage: hasProgram ? arbitrage : null,
+    nonArbitrage: hasProgram ? nonArbitrage : null,
   };
 }
 

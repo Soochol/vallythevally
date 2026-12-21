@@ -20,7 +20,7 @@ use server::market_overview::{
 use shared_data::{Broker, CollectorPaths};
 use tokio::sync::OnceCell;
 
-use super::{owns, source_of};
+use super::{owns, pick_owner, source_of};
 use crate::shared::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob, Slice};
 
 pub(super) const SAMPLES_FOLDER: &str = "market-samples";
@@ -47,20 +47,14 @@ const SPOT_UNITS: [(ApiMarket, SpotKind); 4] = [
 ];
 const FUTURES_UNIT_INDEX: u32 = 4;
 
-struct FuturesOwner;
+fn owns_futures_unit(slice: Slice, peers: &[Broker], broker: Broker, unit: u32) -> bool {
+    broker == Broker::Kis && pick_owner(slice, peers, unit, |peer| peer == Broker::Kis) == Some(slice.index)
+}
 
-impl FuturesOwner {
-    fn owns(slice: Slice, peers: &[Broker], broker: Broker, unit: u32) -> bool {
-        if broker != Broker::Kis {
-            return false;
-        }
-        let count = slice.count.max(1);
-        if peers.len() != count as usize {
-            return slice.owns(unit);
-        }
-        let preferred = unit % count;
-        let owner = (0..count).map(|step| (preferred + step) % count).find(|candidate| peers[*candidate as usize] == Broker::Kis);
-        owner == Some(slice.index)
+fn reject_options(job_name: &str, options: &Value) -> Result<(), String> {
+    match options.is_null() {
+        true => Ok(()),
+        false => Err(format!("{job_name}는 선택값을 받지 않습니다")),
     }
 }
 
@@ -226,17 +220,32 @@ impl FuturesSampler {
     }
 }
 
-pub struct IntradaySamplesJob {
+struct SamplesCore {
     book: MarketOverview,
     opened: OnceCell<()>,
     futures: FuturesSampler,
 }
 
-pub struct FuturesSamplesJob {
-    book: MarketOverview,
-    opened: OnceCell<()>,
-    futures: FuturesSampler,
+impl SamplesCore {
+    fn with_master(master: Arc<dyn FuturesMasterDownload>) -> Self {
+        SamplesCore {
+            book: MarketOverview::default(),
+            opened: OnceCell::new(),
+            futures: FuturesSampler::with_master(master),
+        }
+    }
+
+    async fn prepare(&self, shared_dir: &Path, now: KstTime) -> (&server::market_overview::SampleBook, KstTime) {
+        let samples = &self.book.samples;
+        self.opened.get_or_init(|| samples.open(shared_dir.join(SAMPLES_FOLDER), now)).await;
+        samples.roll_over(now).await;
+        (samples, minute_floor(now))
+    }
 }
+
+pub struct IntradaySamplesJob(SamplesCore);
+
+pub struct FuturesSamplesJob(SamplesCore);
 
 pub(super) fn default_futures_master() -> Arc<dyn FuturesMasterDownload> {
     let base_url = server::config::kis_master_base_url_from_env();
@@ -257,11 +266,7 @@ impl Default for IntradaySamplesJob {
 
 impl IntradaySamplesJob {
     pub fn with_master(master: Arc<dyn FuturesMasterDownload>) -> Self {
-        IntradaySamplesJob {
-            book: MarketOverview::default(),
-            opened: OnceCell::new(),
-            futures: FuturesSampler::with_master(master),
-        }
+        IntradaySamplesJob(SamplesCore::with_master(master))
     }
 }
 
@@ -273,11 +278,7 @@ impl Default for FuturesSamplesJob {
 
 impl FuturesSamplesJob {
     pub fn with_master(master: Arc<dyn FuturesMasterDownload>) -> Self {
-        FuturesSamplesJob {
-            book: MarketOverview::default(),
-            opened: OnceCell::new(),
-            futures: FuturesSampler::with_master(master),
-        }
+        FuturesSamplesJob(SamplesCore::with_master(master))
     }
 }
 
@@ -298,26 +299,20 @@ impl SharedJob for IntradaySamplesJob {
     }
 
     fn check_options(&self, options: &Value) -> Result<(), String> {
-        match options.is_null() {
-            true => Ok(()),
-            false => Err("intraday_samples는 선택값을 받지 않습니다".to_owned()),
-        }
+        reject_options("intraday_samples", options)
     }
 
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
         Box::pin(async move {
             let (source, broker) = source_of(&call.market)?;
             let now = call.clock.now();
-            let samples = &self.book.samples;
-            self.opened.get_or_init(|| samples.open(Path::new(call.shared_dir).join(SAMPLES_FOLDER), now)).await;
-            samples.roll_over(now).await;
-            let mark = minute_floor(now);
+            let (samples, mark) = self.0.prepare(call.shared_dir, now).await;
             let kis_rest = match &call.market {
                 Market::Kis(Some(rest)) => Some((*rest).clone()),
                 _ => None,
             };
             let spot_open = is_sampling_minute(mark) && source.is_open();
-            let owns_futures = FuturesOwner::owns(call.slice, call.peers, broker, FUTURES_UNIT_INDEX);
+            let owns_futures = owns_futures_unit(call.slice, call.peers, broker, FUTURES_UNIT_INDEX);
             let mine: Vec<(ApiMarket, SpotKind)> = SPOT_UNITS
                 .iter()
                 .enumerate()
@@ -341,7 +336,7 @@ impl SharedJob for IntradaySamplesJob {
                 if owns_futures
                     && let Some(rest) = kis_rest.as_ref()
                 {
-                    self.futures.collect(samples, rest, &call, now, mark).await;
+                    self.0.futures.collect(samples, rest, &call, now, mark).await;
                 }
             };
             tokio::join!(run_spot, run_futures);
@@ -360,10 +355,7 @@ impl SharedJob for FuturesSamplesJob {
     }
 
     fn check_options(&self, options: &Value) -> Result<(), String> {
-        match options.is_null() {
-            true => Ok(()),
-            false => Err("futures_samples는 선택값을 받지 않습니다".to_owned()),
-        }
+        reject_options("futures_samples", options)
     }
 
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
@@ -377,11 +369,8 @@ impl SharedJob for FuturesSamplesJob {
                 return Ok(());
             }
             let now = call.clock.now();
-            let samples = &self.book.samples;
-            self.opened.get_or_init(|| samples.open(Path::new(call.shared_dir).join(SAMPLES_FOLDER), now)).await;
-            samples.roll_over(now).await;
-            let mark = minute_floor(now);
-            self.futures.collect(samples, &rest, &call, now, mark).await;
+            let (samples, mark) = self.0.prepare(call.shared_dir, now).await;
+            self.0.futures.collect(samples, &rest, &call, now, mark).await;
             Ok(())
         })
     }

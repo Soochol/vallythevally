@@ -60,8 +60,14 @@ describe("periodFigures", () => {
     const figures = periodFigures([investorDay("2026-11-06", 10, -20, 10)], null);
     expect(figures.financialInvestment).toBeNull();
     expect(figures.otherCorporation).toBeNull();
+    expect(figures.program).toBeNull();
     expect(figures.arbitrage).toBeNull();
     expect(figures.nonArbitrage).toBeNull();
+
+    const emptyProgram = periodFigures([investorDay("2026-11-06", 10, -20, 10)], []);
+    expect(emptyProgram.program).toBeNull();
+    expect(emptyProgram.arbitrage).toBeNull();
+    expect(emptyProgram.nonArbitrage).toBeNull();
   });
 });
 
