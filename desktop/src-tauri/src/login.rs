@@ -116,6 +116,10 @@ pub fn finish_post_script(code: &str, verifier: &str) -> Result<String, String> 
     let encoded_verifier = serde_json::to_string(verifier).map_err(|error| error.to_string())?;
     Ok(format!(
         "(() => {{\
+            const policy = document.createElement('meta');\
+            policy.name = 'referrer';\
+            policy.content = 'same-origin';\
+            (document.head ?? document.documentElement).appendChild(policy);\
             const form = document.createElement('form');\
             form.method = 'POST';\
             form.action = {encoded_path};\
@@ -569,6 +573,8 @@ mod tests {
         let script = finish_post_script("code'\"\\n", "verifier-abc").unwrap();
         assert!(script.contains(FINISH_PATH));
         assert!(script.contains("form.method = 'POST'"));
+        assert!(script.contains("policy.content = 'same-origin'"));
+        assert!(script.find("policy.content").unwrap() < script.find("form.submit()").unwrap());
         assert!(script.contains("\"code'\\\"\\\\n\""));
         assert!(script.contains("\"verifier-abc\""));
     }
