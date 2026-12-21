@@ -85,6 +85,7 @@ export class Vault {
   private refreshQueue: Promise<void> = Promise.resolve();
   private keysBroker: VaultBroker = BROKERS_IN_ORDER[0]!;
   private syncBrokerFields: () => void = () => undefined;
+  private clearFormHints: () => void = () => undefined;
   private readonly heading = element("h1", {}, "증권사 키 금고");
   private readonly lead = element("p", { className: "vault-lead" }, "키는 이 금고에만 저장됩니다. 앱 화면은 키를 읽을 수 없습니다.");
   private readonly list = element("ul", { className: "vault-keys" });
@@ -189,6 +190,11 @@ export class Vault {
     this.keyId = keyId;
     if (broker) this.keysBroker = broker;
     this.formIntent = null;
+    if (view === "add") {
+      this.form?.reset();
+      this.note.textContent = "";
+      this.clearFormHints();
+    }
     this.syncBrokerFields();
     this.root.dataset.view = view;
     const isList = view === "list";
@@ -724,6 +730,15 @@ export class Vault {
       });
     };
 
+    const clearHints = () => {
+      appSecret.type = "password";
+      peekSecret.textContent = "보기";
+      appKeyTrimmed = false;
+      appSecretTrimmed = false;
+      blockedPaste = null;
+      updateHints();
+    };
+    this.clearFormHints = clearHints;
     const pasteInto = (input: HTMLInputElement, setTrimmed: (flag: boolean) => void) => {
       const reading = navigator.clipboard?.readText() ?? Promise.reject(new Error("clipboard unavailable"));
       void reading.then(
@@ -784,14 +799,17 @@ export class Vault {
     const appSecretField = element("div", { className: "vault-field" }, element("label", {}, "시크릿", element("div", { className: "vault-input-row" }, appSecret, peekSecret, pasteSecret)), appSecretHint);
     const htsField = element("label", { className: "vault-field" }, "HTS ID(체결통보용, 선택)", htsId);
     const accountField = element("label", { className: "vault-field" }, "계좌번호(8-2자리)", accountNo);
-    const activeBroker = (): VaultBroker => (this.viewMode === "keys" || this.viewMode === "key" ? this.keysBroker : isBroker(broker.value) ? broker.value : this.keysBroker);
+    const submitButton = element("button", { type: "submit", className: "vault-btn-primary" }, "키 저장");
+    const activeBroker = (): VaultBroker => (this.viewMode === "list" ? (isBroker(broker.value) ? broker.value : this.keysBroker) : this.keysBroker);
     this.syncBrokerFields = () => {
       const active = activeBroker();
+      brokerField.hidden = this.viewMode !== "list";
       htsField.hidden = !takesKeyField(active, "hts_id");
       accountField.hidden = !takesKeyField(active, "account_no");
       const keptLabel = this.viewMode === "key" ? this.keyRow()?.label : undefined;
       label.placeholder = keptLabel === undefined ? `${BROKER_NAMES[active].keyLabelPrefix} 1 (비우면 자동 지정)` : `비우면 지금 이름(${keptLabel}) 유지`;
       brokerNote.textContent = `${BROKER_NAMES[active].name} 키를 ${this.formIntent === "replace" ? "새 값으로 바꿉니다" : "넣습니다"}.`;
+      submitButton.textContent = this.viewMode === "add" ? `${BROKER_NAMES[active].shortName} 키 저장` : "키 저장";
     };
     broker.addEventListener("change", () => this.syncBrokerFields());
 
@@ -800,12 +818,12 @@ export class Vault {
       { className: "vault-form" },
       brokerField,
       brokerNote,
-      labelField,
       appKeyField,
       appSecretField,
-      htsField,
       accountField,
-      element("div", { className: "vault-form-actions" }, this.cancelReplace, element("button", { type: "submit", className: "vault-btn-primary" }, "키 저장")),
+      htsField,
+      labelField,
+      element("div", { className: "vault-form-actions" }, this.cancelReplace, submitButton),
     );
     form.addEventListener("submit", (event) => {
       event.preventDefault();

@@ -7,6 +7,25 @@ import { parseAppPortMessage, type AppToWorker, type ControlToWorker, type Worke
 const ID = "A".repeat(43);
 
 describe("금고 인사 명령과 워커 입구 검증", () => {
+  test("금고 add 화면 명령은 알려진 증권사만 받고 없거나 알 수 없는 증권사와 여분 key는 거절한다", () => {
+    for (const broker of ["kiwoom", "kis", "toss"] as const) {
+      expect(parseCommand({ type: "view", id: 1, view: "add", broker })).toEqual({ type: "view", id: 1, view: "add", broker });
+      expect(parseCommand({ type: "view", id: 2, view: "add", broker, theme: "dark" })).toEqual({ type: "view", id: 2, view: "add", broker, theme: "dark" });
+      expect(parseCommand({ type: "view", id: 3, view: "add", broker, theme: "light" })).toEqual({ type: "view", id: 3, view: "add", broker, theme: "light" });
+    }
+    for (const bad of [
+      { type: "view", id: 4, view: "add" },
+      { type: "view", id: 4, view: "add", broker: "other" },
+      { type: "view", id: 4, view: "add", broker: "__proto__" },
+      { type: "view", id: 4, view: "add", broker: "" },
+      { type: "view", id: 4, view: "add", broker: 123 },
+      { type: "view", id: 4, view: "add", broker: "kiwoom", key: ID },
+      { type: "view", id: 4, view: "add", broker: "kiwoom", theme: "sepia" },
+    ]) {
+      expect(parseCommand(bad), JSON.stringify(bad)).toEqual({ type: "unknown", id: 4 });
+    }
+  });
+
   test("금고 인사는 버전·claimFirst·measure만 받고, 엔진 명령은 금고 창 명령이 아니다", () => {
     expect(parseCommand({ type: "engine_hello", id: 1, version: ENGINE_VERSION })).toEqual({ type: "engine_hello", id: 1, version: ENGINE_VERSION });
     expect(parseCommand({ type: "engine_hello", id: 1, version: ENGINE_VERSION, claimFirst: true, measure: true })).toEqual({ type: "engine_hello", id: 1, version: ENGINE_VERSION, claimFirst: true, measure: true });

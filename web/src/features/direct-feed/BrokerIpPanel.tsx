@@ -1,16 +1,15 @@
 import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import type { Broker } from "../../api/generated/contract/Broker";
-import type { EgressRule } from "../../api/generated/contract/profile/EgressRule";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import {
   IP_CHECK_ACTION,
   IP_COPIED_TEXT,
   IP_COPY_ACTION,
+  IP_EGRESS_NOTE,
   IP_PC_LABEL,
   IP_RECHECK_ACTION,
   IP_RECONNECT_ACTION,
   IP_UNCHECKED_TEXT,
-  IP_UNCONFIRMED_NOTE,
   ipNoticeText,
   ipPortalPathLabel,
   ipRefusedText,
@@ -19,12 +18,6 @@ import { useClipboardCopy } from "../ui/IpCopyChip";
 import { reconnectIpRefused } from "./brokerRows";
 import { PortalLink } from "./PortalLinks";
 import { useIpCheck } from "./useIpCheck";
-
-const IP_EGRESS_NOTE: Readonly<Record<EgressRule, string | null>> = {
-  must_register: null,
-  unconfirmed: IP_UNCONFIRMED_NOTE,
-  not_required: null,
-};
 
 export function BrokerIpPanel({ broker, refused }: { broker: Broker; refused: boolean }) {
   const directIp = useIpCheck();

@@ -240,19 +240,13 @@ export class EnginePort {
   }
 
   request(message: Record<string, unknown>): number | null {
-    if (message.type === "clear_keys") {
+    if (message.type === "clear_keys" || message.type === "public_ip") {
       if (this.frame === null || this.frame.contentWindow === null || this.vaultReport.type !== "keys") return null;
       const id = this.nextId++;
       this.frame.contentWindow.postMessage({ ...message, id }, this.deps.vault.origin);
       return id;
     }
     if (this.current !== "ready") return null;
-    if (message.type === "public_ip") {
-      if (this.frame === null) return null;
-      const id = this.nextId++;
-      this.frame.contentWindow?.postMessage({ ...message, id }, this.deps.vault.origin);
-      return id;
-    }
     if (this.workerPort === null) return null;
     const id = this.nextId++;
     this.workerPort.postMessage({ ...message, id });

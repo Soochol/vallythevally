@@ -304,6 +304,29 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     expect(rig.port.state).toBe("off");
   });
 
+  test("저장된 키가 0개여서 엔진이 off여도 금고가 준비되면 public_ip를 묻고 답을 받는다", () => {
+    const rig = new Rig();
+    const replies: unknown[] = [];
+    rig.port.subscribe({ reply: (reply) => replies.push(reply) });
+    expect(rig.port.request({ type: "public_ip" })).toBeNull();
+
+    rig.port.start();
+    expect(rig.port.request({ type: "public_ip" })).toBeNull();
+
+    rig.fromVault({ type: "ready", status: status([]) });
+    expect(rig.port.state).toBe("off");
+    const ipId = rig.port.request({ type: "public_ip" });
+    expect(ipId).not.toBeNull();
+    expect(rig.framePosted.at(-1)).toEqual({ message: { type: "public_ip", id: ipId }, origin: ORIGIN });
+    rig.fromVault({ type: "public_ip", id: ipId, ip: "203.0.113.7" });
+    expect(replies).toEqual([{ type: "public_ip", id: ipId, ip: "203.0.113.7" }]);
+
+    const silent = new Rig();
+    silent.port.start();
+    silent.fromVault({ type: "unavailable" });
+    expect(silent.port.request({ type: "public_ip" })).toBeNull();
+  });
+
   test("clear_keys는 금고 상태가 keys일 때만 전달되고, locked 수신 시 off로 돌아가 재등록 때 다시 연결된다", () => {
     const rig = new Rig();
     const reports: unknown[] = [];

@@ -4,7 +4,7 @@ import { sealKeys } from "../src/vault/sync";
 import { showDirectMeta, test } from "./fixtures/direct-app";
 import { clickVaultButton, type SyntheticGateway, waitVaultFrame } from "./fixtures/vault";
 import { cell, expect } from "./harness";
-import { openSystemSettings } from "./system-menu";
+import { openKeyWizardFromMenu } from "./system-menu";
 
 const PASSWORD = "합성-동기화-비밀번호-구름";
 const ACCOUNT = toBase64url(new Uint8Array(16).fill(1));
@@ -15,12 +15,7 @@ async function chooseKiwoomThenRestoreKisVault(page: Page, gateway: SyntheticGat
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await openSystemSettings(page);
-  const tab = page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("tab", { name: /^증권사 · 계좌/ });
-  const open = page.getByRole("button", { name: /^(키 등록 마법사 열기|계좌 연결)$/ });
-  await expect(tab.or(open).first()).toBeVisible();
-  if ((await open.count()) === 0) await tab.click();
-  await open.click();
+  await openKeyWizardFromMenu(page);
   const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   await wizard.getByRole("button", { name: /^키움증권/ }).click();
   await wizard.getByRole("button", { name: "다음" }).click();

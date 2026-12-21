@@ -30,22 +30,67 @@ const FIRST = keyOf("AAAA-first-1111", "첫째", { accountNo: "12345678-01" });
 const SECOND = keyOf("BBBB-second-2222", "둘째");
 
 describe("금고 화면 add", () => {
-  it("새 키 폼만 보이고 기존 키 목록과 삭제 버튼은 없다", async () => {
+  it("새 키 폼만 보이고 기존 키 목록·삭제·증권사 선택은 없으며 증권사별 칸과 저장 이름을 맞춘다", async () => {
     const { root, replies } = await openVault(recordsOf([FIRST]));
-    await view(replies, { view: "add" });
+    for (const [broker, shortName, hasExtra] of [
+      ["kiwoom", "키움", false],
+      ["kis", "한국투자", true],
+      ["toss", "토스", false],
+    ] as const) {
+      await view(replies, { view: "add", broker });
+      expect(root.dataset.view).toBe("add");
+      expect((root.querySelector("ul.vault-keys") as HTMLElement).hidden).toBe(true);
+      expect((root.querySelector("form.vault-form") as HTMLElement).hidden).toBe(false);
+      expect(buttonNamed(root, "삭제")).toBeUndefined();
+      expect(buttonNamed(root, "키 하나 더 추가")).toBeUndefined();
+      const brokerField = root.querySelector('select[name="broker"]')?.closest("label") as HTMLElement;
+      expect(brokerField.hidden).toBe(true);
+      expect(buttonNamed(root, `${shortName} 키 저장`)).toBeDefined();
+      const accountField = root.querySelector('input[name="accountNo"]')?.closest("label") as HTMLElement;
+      const htsField = root.querySelector('input[name="htsId"]')?.closest("label") as HTMLElement;
+      expect(accountField.hidden).toBe(!hasExtra);
+      expect(htsField.hidden).toBe(!hasExtra);
+    }
+  });
 
-    expect(root.dataset.view).toBe("add");
-    expect((root.querySelector("ul.vault-keys") as HTMLElement).hidden).toBe(true);
-    expect((root.querySelector("form.vault-form") as HTMLElement).hidden).toBe(false);
-    expect(buttonNamed(root, "삭제")).toBeUndefined();
-    expect(buttonNamed(root, "키 하나 더 추가")).toBeUndefined();
-    expect(root.querySelector('select[name="broker"]')).not.toBeNull();
+  it("증권사를 바꾸면 이전 입력값과 안내 문구가 남지 않고 고른 증권사로 저장한다", async () => {
+    const records = recordsOf([FIRST]);
+    const { root, replies } = await openVault(records);
+    await view(replies, { view: "add", broker: "kiwoom" });
+    (root.querySelector('input[name="label"]') as HTMLInputElement).value = "남으면 안 됨";
+    (root.querySelector('input[name="appKey"]') as HTMLInputElement).value = "   stale   ";
+    root.querySelector('input[name="appKey"]')!.dispatchEvent(new Event("blur"));
+    buttonNamed(root, "보기")!.click();
+    expect((root.querySelector('input[name="appSecret"]') as HTMLInputElement).type).toBe("text");
+    expect(root.querySelector(".vault-hint-row")?.textContent).not.toBe("");
+
+    await view(replies, { view: "add", broker: "toss" });
+    expect((root.querySelector('input[name="label"]') as HTMLInputElement).value).toBe("");
+    expect((root.querySelector('input[name="appKey"]') as HTMLInputElement).value).toBe("");
+    expect((root.querySelector('input[name="appSecret"]') as HTMLInputElement).type).toBe("password");
+    expect(buttonNamed(root, "보기")).toBeDefined();
+    expect(root.querySelector(".vault-hint-row")?.textContent).toBe("");
+    replies.clear();
+
+    submitForm(root, { label: "토스주", appKey: "TOSS-key-1111", appSecret: "secret-toss" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    await view(replies, { view: "add", broker: "kis" });
+    replies.clear();
+    submitForm(root, { label: "한투주", appKey: "KISS-key-2222", appSecret: "secret-kis", accountNo: "12345678-01", htsId: "hts01" });
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)!.keys.map((key) => [key.broker, key.appKey])).toEqual([
+      ["kiwoom", FIRST.appKey],
+      ["toss", "TOSS-key-1111"],
+      ["kis", "KISS-key-2222"],
+    ]);
   });
 
   it("저장하면 키를 더하고 key_saved로 알린다", async () => {
     const records = recordsOf([FIRST]);
     const { root, replies } = await openVault(records);
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     replies.clear();
 
     submitForm(root, { label: "", appKey: "CCCC-third-3333", appSecret: "secret-3" });
@@ -59,7 +104,7 @@ describe("금고 화면 add", () => {
     const firstId = await idOf(FIRST);
     const records = recordsOf([FIRST], [firstId]);
     const { root, replies } = await openVault(records, () => ACCOUNT_A, failingSaveStore(records));
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     replies.clear();
 
     const unhandled = await captureUnhandledRejections(async () => {
@@ -81,7 +126,7 @@ describe("금고 화면 add", () => {
     const records = recordsOf([FIRST], [firstId]);
     const store = fakeVaultStore(records);
     const { root, replies } = await openVault(records, () => ACCOUNT_A, store);
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     replies.clear();
     vi.spyOn(store, "forAccount").mockRejectedValue(new DOMException("storage blocked", "SecurityError"));
 
@@ -104,7 +149,7 @@ describe("금고 화면 add", () => {
       [ACCOUNT_A, { keys: [FIRST], disabled: [] }],
       [ACCOUNT_B, { keys: [SECOND], disabled: [] }],
     ]);
-    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "add" });
+    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "add", broker: "kiwoom" });
 
     const accountGate = arm();
     submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
@@ -123,7 +168,7 @@ describe("금고 화면 add", () => {
       [ACCOUNT_B, { keys: [SECOND], disabled: [] }],
     ]);
     const keysStore = gatedKeysStore(records);
-    const { root, replies, arm } = await openGatedVault(records, keysStore.store, { view: "add" });
+    const { root, replies, arm } = await openGatedVault(records, keysStore.store, { view: "add", broker: "kiwoom" });
 
     const accountGate = arm();
     const refreshGate = keysStore.arm(ACCOUNT_B);
@@ -146,7 +191,7 @@ describe("금고 화면 add", () => {
 
   it("제출 후 계정 조회 대기 중 화면이 바뀐 뒤 로그아웃이 확인되면 새 화면의 안내를 덮지 않는다", async () => {
     const records = recordsOf([FIRST]);
-    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "add" });
+    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "add", broker: "kiwoom" });
 
     const accountGate = arm();
     submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
@@ -165,7 +210,7 @@ describe("금고 화면 add", () => {
 
   it("제출 후 계정 조회 대기 중 동시 로그아웃으로 세대가 바뀐 뒤 null이 돌아오면 안내를 덮지 않는다", async () => {
     const records = recordsOf([FIRST]);
-    const { root, replies, arm, setAccount } = await openGatedVault(records, fakeVaultStore(records), { view: "add" });
+    const { root, replies, arm, setAccount } = await openGatedVault(records, fakeVaultStore(records), { view: "add", broker: "kiwoom" });
 
     const accountGate = arm();
     submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
@@ -186,7 +231,7 @@ describe("금고 화면 add", () => {
 
   it("제출 후 화면이나 세대 변경 없이 로그아웃이 확인되면 저장 거부 안내를 보인다", async () => {
     const records = recordsOf([FIRST]);
-    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "add" });
+    const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "add", broker: "kiwoom" });
 
     const accountGate = arm();
     submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
@@ -203,7 +248,7 @@ describe("금고 화면 add", () => {
     const records = new Map<string, FakeAccountRecords>();
     let current: VaultAccountId | null = null;
     const { root, replies } = await openVault(records, () => current);
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     replies.clear();
 
     current = ACCOUNT_A;
@@ -223,7 +268,7 @@ describe("금고 화면 add", () => {
     const { store, entered, release } = gatedFailingSaveStore(records);
     let current: VaultAccountId | null = initial;
     const { root, replies } = await openVault(records, () => current, store);
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     replies.clear();
 
     const unhandled = await captureUnhandledRejections(async () => {
@@ -253,7 +298,7 @@ describe("금고 화면 add", () => {
     let current: VaultAccountId | null = initial;
     const store = afterSaveStore(records, () => { current = null; });
     const { root, replies } = await openVault(records, () => current, store);
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     replies.clear();
 
     current = ACCOUNT_A;
@@ -313,7 +358,7 @@ describe("금고 화면 add", () => {
         channel.deliver({ type: "account", account: ACCOUNT_A });
       });
       const { root, replies } = await openVault(records, () => current, store);
-      await view(replies, { view: "add" });
+      await view(replies, { view: "add", broker: "kiwoom" });
       replies.clear();
 
       current = ACCOUNT_A;
@@ -420,7 +465,7 @@ describe("금고 화면 keys", () => {
     const accountGate = arm();
     submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
     await accountGate.entered;
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     const labelInput = root.querySelector<HTMLInputElement>('input[name="label"]');
     expect(labelInput).not.toBeNull();
     labelInput!.value = "새 입력";
@@ -479,7 +524,7 @@ describe("금고 화면 keys", () => {
     submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
     await accountGate.entered;
 
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     await view(replies, { view: "keys", broker: "kiwoom" });
     buttonNamed(root, "키 교체")?.click();
 
@@ -504,7 +549,7 @@ describe("금고 화면 keys", () => {
     const unhandled = await captureUnhandledRejections(async () => {
       submitForm(root, { appKey: "EEEE-new-5555", appSecret: "secret-new" });
       await accountGate.entered;
-      await view(replies, { view: "add" });
+      await view(replies, { view: "add", broker: "kiwoom" });
       accountGate.release();
       await saveRejected;
     });
@@ -769,7 +814,7 @@ describe("금고 화면 key", () => {
       const removed = order("key_removed");
       expect(removed.reply).toBeLessThan(removed.broadcast);
 
-      await view(replies, { view: "add" });
+      await view(replies, { view: "add", broker: "kiwoom" });
       replies.clear();
       submitForm(root, { label: "셋째", appKey: "CCCC-third-3333", appSecret: "secret-3" });
       await vi.waitFor(() => expect(channel.sent).toHaveBeenCalledWith(expect.objectContaining({ type: "changed", reason: "key_saved" })));
@@ -847,7 +892,7 @@ describe("금고 화면 key", () => {
     submitForm(root, { appKey: FIRST.appKey, appSecret: "secret-rotated" });
     await accountGate.entered;
 
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     await view(replies, { view: "key", key: firstId });
     buttonNamed(root, "새 키로 바꾸기")?.click();
     const labelInput = root.querySelector<HTMLInputElement>('input[name="label"]');
@@ -880,7 +925,7 @@ describe("금고 화면 key", () => {
     submitForm(root, badInput);
     await accountGate.entered;
 
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     let digestTail = Promise.resolve();
     const digest = crypto.subtle.digest.bind(crypto.subtle);
     vi.spyOn(crypto.subtle, "digest").mockImplementation((algorithm, data) => {
@@ -929,7 +974,7 @@ describe("금고 화면 key", () => {
     await vi.waitFor(() => expect(refreshGate).not.toBeNull());
     await refreshGate!.entered;
 
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     refreshGate!.release();
     await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -1167,7 +1212,7 @@ describe("금고 화면 key", () => {
     const unhandled = await captureUnhandledRejections(async () => {
       buttonNamed(root, "키 삭제")?.click();
       await entered;
-      await view(replies, { view: "add" });
+      await view(replies, { view: "add", broker: "kiwoom" });
       release();
     });
 
@@ -1229,7 +1274,7 @@ describe("금고 화면 key", () => {
     await vi.waitFor(() => expect(refreshGate).not.toBeNull());
     await refreshGate!.entered;
 
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     refreshGate!.release();
     await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
 
@@ -1369,7 +1414,7 @@ describe("금고 문서 색상과 높이", () => {
 
   it("저장을 알리기 전에 저장한 뒤의 높이를 먼저 알린다", async () => {
     const { root, replies } = await openVault(recordsOf([]));
-    await view(replies, { view: "add" });
+    await view(replies, { view: "add", broker: "kiwoom" });
     vi.spyOn(root, "getBoundingClientRect").mockImplementation(() => ({ height: root.textContent!.includes("저장했습니다") ? 124 : 300 }) as DOMRect);
     replies.clear();
     submitForm(root, { appKey: "AAAA-first-1111", appSecret: "secret-one" });

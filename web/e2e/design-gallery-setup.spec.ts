@@ -5,7 +5,7 @@ import type { PublicSession } from "./fixtures/public-mode-data";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { clickVaultButton, SyntheticGateway, waitVaultFrame } from "./fixtures/vault";
 import { cell, expect, test, type Scenario } from "./harness";
-import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { accountMenuButton, openKeyWizardFromMenu, openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: "20261109100000" });
 
@@ -85,7 +85,8 @@ for (const broker of [{ id: "kiwoom", button: /^키움증권/ }, { id: "kis", bu
     await settingsDialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
     await expect(settingsDialog(page).getByRole("button", { name: "계좌 연결" })).toBeVisible();
     await shot(page, `s04-${broker.id}-0-settings`);
-    await settingsDialog(page).getByRole("button", { name: "계좌 연결" }).click();
+    await settingsDialog(page).getByRole("button", { name: "닫기" }).first().click();
+    await openKeyWizardFromMenu(page);
     const wizard = keyWizard(page);
     await wizard.getByRole("button", { name: broker.button }).click();
     await shot(page, `s04-${broker.id}-1-broker`);
@@ -114,9 +115,7 @@ test("s05 휴대폰 폭 마법사 @measure", async ({ page, context, scenario })
   await installVault(context, scenario);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await openSystemSettings(page);
-  await settingsDialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
-  await settingsDialog(page).getByRole("button", { name: "계좌 연결" }).click();
+  await openKeyWizardFromMenu(page);
   const wizard = keyWizard(page);
   await wizard.getByRole("button", { name: /^키움증권/ }).click();
   await wizard.getByRole("button", { name: "다음" }).click();
@@ -150,7 +149,8 @@ test.describe("데스크톱 앱", () => {
     await openSystemSettings(page);
     await settingsDialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
     await shot(page, "s07-desktop-settings");
-    await settingsDialog(page).getByRole("button", { name: "계좌 연결" }).click();
+    await settingsDialog(page).getByRole("button", { name: "닫기" }).first().click();
+    await openKeyWizardFromMenu(page);
     await expect(keyWizard(page)).toBeVisible();
     await shot(page, "s07-desktop-wizard");
   });
