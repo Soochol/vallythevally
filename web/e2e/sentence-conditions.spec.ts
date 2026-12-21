@@ -58,6 +58,8 @@ test("모든 조건 종류의 문장 숫자 편집을 저장하고 마지막 줄
     ["신고가", "신고가 기간", "3", { kind: "new_high", field: "high", n: 3 }],
     ["신저가", "신저가 기간", "3", { kind: "new_low", n: 3 }],
     ["값 범위", "최소", "100", { kind: "value_range", field: "close", min: 100 }],
+    ["기간 내 거래량", "최소", "500,000", { kind: "value_range", period: "D", recentBars: 5, field: "volume", min: 500000, max: null }],
+    ["기간 내 거래대금", "최소", "300", { kind: "value_range", period: "D", recentBars: 5, field: "traded_value", min: 30000000000, max: null }],
     ["등락률", "비교 봉 수", "2", { kind: "change", back: 2 }],
     ["고점·저점 거리", "기간", "53", { kind: "near_extreme", n: 53 }],
     ["신고거래량", "신고거래량 기간", "3", { kind: "new_high", field: "volume", n: 3 }],
@@ -78,7 +80,12 @@ test("모든 조건 종류의 문장 숫자 편집을 저장하고 마지막 줄
   for (const [index, [label, field, value, expected]] of variants.entries()) {
     await test.step(label, async () => {
       await addCondition(editor, label);
-      if (expected.kind === "value_range") await selectOption(editor.getByRole("combobox", { name: "조건 1 값", exact: true }), "close");
+      if (label === "값 범위") {
+        await expectSentence(editor, 1, "값 범위 일봉 최근 1봉 이내에 종가가 1,000원 이상인 봉이 있다");
+        await selectOption(editor.getByRole("combobox", { name: "조건 1 값", exact: true }), "close");
+      }
+      if (label === "기간 내 거래량") await expectSentence(editor, 1, "기간 내 거래량 일봉 최근 5봉 이내에 거래량이 200,000주 이상인 봉이 있다");
+      if (label === "기간 내 거래대금") await expectSentence(editor, 1, "기간 내 거래대금 일봉 최근 5봉 이내에 거래대금이 1,000억 원 이상인 봉이 있다");
       if (expected.kind === "volume_percent") await expectSentence(editor, 1, "거래량 % 일봉 최근 1봉 이내에 전일대비 거래량 200% 이상인 봉이 있다");
       if (expected.kind === "volume_pivot_breakout") await expectSentence(editor, 1, "거래량 기준봉 고가 돌파 일봉 최근 1봉 이내에 고가가 4일 신고거래량 봉 중 가장 최근 봉의 고가를 돌파한 봉이 있다");
       await setNumber(editor, `조건 1 ${field}`, value);
