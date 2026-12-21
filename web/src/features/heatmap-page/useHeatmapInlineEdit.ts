@@ -49,6 +49,10 @@ interface UndoEntry {
   used: boolean;
 }
 
+export type RunThemeChange = <R>(
+  transform: (latest: HeatmapTheme[]) => { themes: HeatmapTheme[]; result: R },
+) => Promise<{ ok: true; saved: boolean; result: R } | { ok: false; error: unknown }>;
+
 export interface InlineEditActions {
   saveState: SaveIndicatorState;
   justCreatedId: string | null;
@@ -103,6 +107,11 @@ export function useHeatmapInlineEdit(
   const undoStackRef = useRef<UndoEntry[]>([]);
   const undoSeqRef = useRef(0);
   const savedTimerRef = useRef<number | null>(null);
+  const orderRef = useRef(settings.order);
+
+  useEffect(() => {
+    orderRef.current = settings.order;
+  }, [settings.order]);
 
   useEffect(() => () => {
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
@@ -587,6 +596,39 @@ export function useHeatmapInlineEdit(
 
   const clearJustCreated = useCallback(() => setJustCreatedId(null), []);
 
+  const runThemeChange: RunThemeChange = useCallback(<R,>(
+    transform: (latest: HeatmapTheme[]) => { themes: HeatmapTheme[]; result: R },
+  ): Promise<{ ok: true; saved: boolean; result: R } | { ok: false; error: unknown }> => {
+    return enqueueRef.current!(async () => {
+      pendingRef.current += 1;
+      setSaveState("saving");
+      let nextThemes: HeatmapTheme[] | null = null;
+      try {
+        const outcome = await changeThemesNow(client, (latest) => {
+          const applied = transform(latest);
+          nextThemes = applied.themes;
+          return applied;
+        });
+        if (outcome.saved && nextThemes !== null) {
+          if (pendingRef.current === 1) {
+            optimisticRef.current = nextThemes;
+            setRequestedOrder(orderRef.current);
+          }
+          finishJob(false);
+        } else {
+          pendingRef.current = Math.max(0, pendingRef.current - 1);
+          if (pendingRef.current === 0) setSaveState("idle");
+        }
+        return { ok: true as const, saved: outcome.saved, result: outcome.result };
+      } catch (error) {
+        finishJob(true);
+        return { ok: false as const, error };
+      }
+    });
+  }, [client, finishJob]);
+
+  const isSaving = saveState === "saving";
+
   const actions: InlineEditActions = useMemo(() => ({
     saveState,
     justCreatedId,
@@ -617,5 +659,5 @@ export function useHeatmapInlineEdit(
     importFromCatalog,
   ]);
 
-  return { displayBoard, extraNames, actions };
+  return { displayBoard, extraNames, actions, isSaving, runThemeChange };
 }

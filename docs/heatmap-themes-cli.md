@@ -63,18 +63,34 @@ python3 scripts/themes.py add "AI 반도체" 삼성전자 --dry-run
 ```sh
 TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog show
 TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog diff
-TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog publish --note "12월 정리" --dry-run
-TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog publish --note "12월 정리"
+TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog publish --note "12월 정리" --reasons reasons.json --dry-run
+TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog publish --note "12월 정리" --reasons reasons.json
 ```
 
 | 명령 | 하는 일 |
 |---|---|
 | `catalog show [--to <대상>]` | 게시된 카탈로그 버전과 테마 목록을 보인다. 원본 테마는 읽지 않는다 |
 | `catalog diff [--to <대상>]` | 원본(작업 공간)과 카탈로그의 차이를 테마 이름 기준으로 보인다 |
-| `catalog publish [--to <대상>] [--note <메모>] [--dry-run]` | 원본 테마를 카탈로그에 게시한다. `--note`는 최대 40자다. `--dry-run`은 차이만 보이고 PUT하지 않는다. 작업 공간에 문서가 아직 없으면 게시하지 않는다 |
+| `catalog publish [--to <대상>] [--note <메모>] [--reasons <JSON 파일>] [--dry-run]` | 원본 테마를 카탈로그에 게시한다. `--note`는 최대 40자다. `--reasons`는 종목별 사유 JSON 배열 파일을 함께 보낸다. `--dry-run`은 사유 파일을 검증하고 차이와 사유 건수만 보인 뒤 PUT하지 않는다. 작업 공간에 문서가 아직 없으면 게시하지 않는다 |
 
 - **인증 토큰은 환경 변수 `TIKK_API_CATALOG_TOKEN`으로만 넘긴다.** 셸 명령 인자로는 받지 않는다. 값이 비어 있거나 공백뿐이면 요청을 보내지 않고 종료 코드 1로 끝낸다.
 - **차이는 테마 이름으로 비교한다.** 추가(`+`), 삭제(`-`), 종목 추가·삭제·순서 변경(`~`), 테마 순서 변경을 요약한다. 바뀐 것이 없으면 `publish`는 PUT하지 않고 끝낸다.
+- **사유 파일(`--reasons`)은 UTF-8 JSON 배열이다.** 각 항목은 필수 문자열 `theme`, `symbol`, `reason`과 선택 객체 `source`(`name`, `url`)를 갖는다. 알 수 없는 필드가 있거나 필수 값이 비어 있으면 HTTP 요청을 보내기 전에 종료 코드 1로 거절한다. `--dry-run`에서도 파일을 먼저 검증하고 사유 건수(`사유 N건 포함`, `--json`에서는 `"reasons": N`)를 함께 보인다. 글자 수 상한과 `https://` 주소 형식은 서버가 검사한다(`crates/contract/src/heatmap_catalog.rs`).
+
+```json
+[
+	{
+		"theme": "AI 반도체",
+		"symbol": "042700",
+		"reason": "HBM 본더 수주 확대",
+		"source": {
+			"name": "한국경제",
+			"url": "https://www.hankyung.com/article/example"
+		}
+	}
+]
+```
+
 - **버전 충돌(409)이 나면 자동으로 다시 시도하지 않는다.** `publish`는 최신 카탈로그를 다시 읽어 새 차이를 출력한 뒤 종료 코드 1로 끝낸다. 내용을 확인하고 명령을 다시 실행한다.
 - **`--json`은 한 줄 JSON을 출력한다.** `catalog publish`의 `result`는 `published`, `unchanged`, `dry_run`, `conflict` 중 하나다.
 - **종료 코드는 기존 명령과 같다.** 0은 성공, 바뀐 것 없음, `--dry-run`이다. 1은 토큰 비어 있음, 인증 실패(401), 경로 꺼짐(404), 요청 거절(400), 버전 충돌(409)이다. 2는 서버에 닿지 못함이다.

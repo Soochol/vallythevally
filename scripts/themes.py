@@ -22,6 +22,8 @@ MAX_ATTEMPTS = 3
 STOCK_CODE = re.compile(r"^[0-9A-Z]{6}$")
 INDEX_PREFIX = "IDX:"
 CANDIDATES_SHOWN = 8
+REASON_KEYS = frozenset(("theme", "symbol", "reason", "source"))
+REASON_SOURCE_KEYS = frozenset(("name", "url"))
 
 
 class Refused(Exception):
@@ -446,8 +448,54 @@ def diff_catalog(current_themes, source_themes):
     )
 
 
-def catalog_payload(base_version, source_themes, note):
-    return {
+def non_empty_text(mapping, key, label):
+    value = mapping.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise Refused(f"{label}의 '{key}'는 비어 있지 않은 문자열이어야 합니다")
+    return value.strip()
+
+
+def load_reasons(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            raw = json.load(handle)
+    except OSError as failure:
+        raise Refused(f"사유 파일을 읽지 못했습니다: {path} ({failure})") from failure
+    except ValueError as failure:
+        raise Refused(f"사유 파일의 JSON 형식이 맞지 않습니다: {path} ({failure})") from failure
+    if not isinstance(raw, list):
+        raise Refused("사유 파일은 JSON 배열이어야 합니다")
+    reasons = []
+    for index, item in enumerate(raw, 1):
+        label = f"사유 {index}번 항목"
+        if not isinstance(item, dict):
+            raise Refused(f"{label}은 JSON 객체여야 합니다")
+        extra = sorted(set(item) - REASON_KEYS)
+        if extra:
+            raise Refused(f"{label}에 알 수 없는 필드가 있습니다: {', '.join(extra)}")
+        entry = {
+            "theme": non_empty_text(item, "theme", label),
+            "symbol": non_empty_text(item, "symbol", label),
+            "reason": non_empty_text(item, "reason", label),
+        }
+        source = item.get("source")
+        if source is not None:
+            source_label = f"{label}의 source"
+            if not isinstance(source, dict):
+                raise Refused(f"{source_label}는 JSON 객체여야 합니다")
+            extra_source = sorted(set(source) - REASON_SOURCE_KEYS)
+            if extra_source:
+                raise Refused(f"{source_label}에 알 수 없는 필드가 있습니다: {', '.join(extra_source)}")
+            entry["source"] = {
+                "name": non_empty_text(source, "name", source_label),
+                "url": non_empty_text(source, "url", source_label),
+            }
+        reasons.append(entry)
+    return reasons
+
+
+def catalog_payload(base_version, source_themes, note, reasons=None):
+    payload = {
         "baseVersion": base_version,
         "themes": [
             {"id": theme["id"], "name": theme["name"], "symbols": list(theme["symbols"])}
@@ -455,6 +503,9 @@ def catalog_payload(base_version, source_themes, note):
         ],
         "note": note,
     }
+    if reasons:
+        payload["reasons"] = reasons
+    return payload
 
 
 def summary(document):
@@ -554,6 +605,7 @@ def run_catalog_diff(source, target, args, out):
 
 
 def run_catalog_publish(source, target, args, out):
+    reasons = load_reasons(args.reasons) if args.reasons is not None else None
     source_themes = source.themes()["themes"]
     if source.missing:
         raise Refused("작업 공간에 테마 문서가 아직 없어 게시하지 않습니다")
@@ -563,10 +615,12 @@ def run_catalog_publish(source, target, args, out):
     if not diff.has_changes:
         report(out, args, catalog_report(current["version"], diff, [], result="unchanged"), [f"바뀐 것이 없어 게시하지 않았습니다 (v{current['version']})"])
         return 0
+    reason_lines = [f"사유 {len(reasons)}건 포함"] if reasons else []
+    reason_extra = {"reasons": len(reasons)} if reasons is not None else {}
     if args.dry_run:
-        report(out, args, catalog_report(current["version"], diff, lines, result="dry_run"), lines + ["--dry-run이라 게시하지 않았습니다"])
+        report(out, args, catalog_report(current["version"], diff, lines, result="dry_run", **reason_extra), lines + reason_lines + ["--dry-run이라 게시하지 않았습니다"])
         return 0
-    payload = catalog_payload(current["version"], source_themes, args.note)
+    payload = catalog_payload(current["version"], source_themes, args.note, reasons)
     try:
         saved = target.publish_catalog(payload)
     except Stale as stale:
@@ -577,7 +631,7 @@ def run_catalog_publish(source, target, args, out):
         conflict_body = latest_lines if latest_diff.has_changes else [f"바뀐 것이 없습니다 (v{latest['version']}, {latest_diff.total_themes}테마, 종목 {latest_diff.total_symbols}개)"]
         report(out, args, catalog_report(latest["version"], latest_diff, latest_lines, result="conflict", baseVersion=current["version"]), [conflict_notice] + conflict_body)
         raise Refused(f"{conflict_notice}: {stale}")
-    report(out, args, catalog_report(saved["version"], diff, lines, result="published"), lines + [f"게시했습니다(v{saved['version']})"])
+    report(out, args, catalog_report(saved["version"], diff, lines, result="published", **reason_extra), lines + reason_lines + [f"게시했습니다(v{saved['version']})"])
     return 0
 
 
@@ -627,6 +681,7 @@ def parser():
     catalog_diff = catalog_commands.add_parser("diff", help="작업 공간 테마와 카탈로그 비교")
     catalog_publish = catalog_commands.add_parser("publish", help="작업 공간 테마를 카탈로그로 게시")
     catalog_publish.add_argument("--note", help="게시 메모(최대 40자)")
+    catalog_publish.add_argument("--reasons", metavar="FILE", help="종목별 사유 JSON 파일")
     catalog_publish.add_argument("--dry-run", action="store_true", help="바뀔 내용만 보이고 게시하지 않는다")
     for sub in (catalog_show, catalog_diff, catalog_publish):
         sub.add_argument("--to", metavar="URL", help="대상 카탈로그 서버 주소(기본 --url)")

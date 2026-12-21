@@ -104,7 +104,7 @@ async fn an_operator_can_publish_the_catalog_while_an_editor_cannot_open_ops() {
     let device = Device::new();
     assert_eq!(staff.operator.post("/v1/device-key", &device.binding(staff.harness.now_ms())).await.status(), 200);
     let theme = CatalogTheme { id: "t-1".to_owned(), name: "반도체".to_owned(), symbols: vec![SymbolCode::parse("005930").unwrap()] };
-    let body = serde_json::to_string(&HeatmapCatalogPublish { base_version: 0, themes: vec![theme], note: None }).unwrap();
+    let body = serde_json::to_string(&HeatmapCatalogPublish { base_version: 0, themes: vec![theme], note: None, reasons: Vec::new() }).unwrap();
     assert_eq!(staff.operator.send(Method::PUT, "/v1/heatmap/catalog", &body).await.status(), 200);
     assert_eq!(staff.plain.send(Method::PUT, "/v1/heatmap/catalog", &body).await.status(), 403);
     assert_eq!(answer(&mut staff.editor, Method::GET, WHOAMI).await.0, 404);

@@ -10,6 +10,7 @@ import { ApiRequestError } from "../../api/http";
 import { useSymbolInfos } from "../../api/queries";
 import { formatKstClockSeconds } from "../../lib/time";
 import { isCatalogAvailable, parseCatalogSeenVersion } from "../../lib/heatmapCatalog";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { usePublicMode } from "../../api/serverMode";
 import { useCatalogEditor } from "../../session/session";
@@ -48,6 +49,7 @@ import {
 } from "./settings";
 import { themesFromBoard } from "./themeInlineEdit";
 import { type ThemeChoice } from "./themeQuickEdit";
+import { useHeatmapAutoUpdate } from "./useHeatmapAutoUpdate";
 import { type SaveIndicatorState, useHeatmapInlineEdit } from "./useHeatmapInlineEdit";
 import "./heatmapPage.css";
 
@@ -159,11 +161,13 @@ export function HeatmapPage() {
   }, [commitPrefs]);
   const venue = useVenue();
   const publicMode = usePublicMode();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const catalogEditor = useCatalogEditor();
   const catalogSeen = useUiStore((state) => parseCatalogSeenVersion(state.extra.heatmapCatalogSeen));
   const [query, setQuery] = useState("");
   const [catalogImportOpen, setCatalogImportOpen] = useState(false);
   const [catalogPublishOpen, setCatalogPublishOpen] = useState(false);
+  const scopeRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const board = useQuery(heatmapBoardQuery(venue, settings.order, publicMode));
@@ -181,11 +185,21 @@ export function HeatmapPage() {
     return names;
   }, [rawBoard]);
 
-  const { displayBoard, extraNames, actions } = useHeatmapInlineEdit(rawBoard, settings, changeViewSort, baseNames);
+  const { displayBoard, extraNames, actions, isSaving, runThemeChange } = useHeatmapInlineEdit(rawBoard, settings, changeViewSort, baseNames);
   const mineThemes = useMemo(() => (displayBoard ? themesFromBoard(displayBoard) : []), [displayBoard]);
   const sections = useMemo(() => heatmapSections(displayBoard?.themes ?? []), [displayBoard]);
   const choices = useMemo((): ThemeChoice[] => sections.map((section) => ({ id: section.key, name: section.title, symbols: section.symbols })), [sections]);
   const settled = displayBoard !== undefined;
+  const autoUpdate = useHeatmapAutoUpdate({
+    publicMode,
+    desktop,
+    settled,
+    mineThemes,
+    catalog,
+    isSaving,
+    runThemeChange,
+    scopeRef,
+  });
   const zoomedSection = settings.zoom === null ? null : sections.find((section) => section.key === settings.zoom) ?? null;
   const codes = useMemo(() => [...new Set(sections.flatMap((section) => section.symbols))], [sections]);
   const leasedCodes = useMemo(
@@ -199,8 +213,11 @@ export function HeatmapPage() {
     for (const section of sections) {
       for (const code of section.theme.missing) if (!known.has(code)) unresolved.add(code);
     }
+    for (const code of autoUpdate.unresolvedCodes) {
+      if (!known.has(code)) unresolved.add(code);
+    }
     return [...unresolved];
-  }, [sections, extraNames]);
+  }, [sections, extraNames, autoUpdate.unresolvedCodes]);
   useEffect(() => (leasedCodes.length > 0 ? quoteBook.lease(leasedCodes, { tier: "heatmap" }) : undefined), [leasedCodes]);
   const infos = useSymbolInfos(missingCodes);
   const nameOf = useMemo(() => {
@@ -383,7 +400,7 @@ export function HeatmapPage() {
         ),
       }}
     >
-      <div className="hm-pinned-scope" data-zoomed={zoomedSection !== null ? "" : undefined}>
+      <div ref={scopeRef} className="hm-pinned-scope" data-zoomed={zoomedSection !== null ? "" : undefined}>
         {!noThemes && (
           <div className="hm-sticky-head">
             {settled && (
@@ -413,6 +430,8 @@ export function HeatmapPage() {
               catalogEditor={catalogEditor}
               publishCatalogVersion={catalogEditor && rawCatalog ? rawCatalog.version : undefined}
               onOpenCatalogPublish={catalogEditor && rawCatalog ? () => setCatalogPublishOpen(true) : undefined}
+              autoUpdate={autoUpdate}
+              names={nameOf}
             />
           </div>
         )}
