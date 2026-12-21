@@ -5,6 +5,7 @@ import { KIWOOM_PORTAL_STEPS, KIWOOM_PORTAL_URL } from "./kiwoomPortal";
 export interface BrokerGuide extends BrokerName {
   readonly portalUrl: string;
   readonly keyIssue: string;
+  readonly keyIssueShort: string;
   readonly ipRegistrationPath: string;
   readonly ipSteps: readonly string[];
   readonly accountNote: string;
@@ -16,6 +17,7 @@ export const BROKER_GUIDE: Record<Broker, BrokerGuide> = {
     ...BROKER_NAMES.kiwoom,
     portalUrl: KIWOOM_PORTAL_URL,
     keyIssue: "앱키와 시크릿은 키움 REST API 포털의 계좌 App Key 관리에서 계좌를 등록한 뒤 받습니다.",
+    keyIssueShort: "계좌 App Key 관리 탭에서 계좌를 등록하고 키를 받습니다",
     ipRegistrationPath: "계좌 App Key 관리 탭 > IP 등록현황",
     ipSteps: KIWOOM_PORTAL_STEPS,
     accountNote: "키움은 계좌 하나에 앱키 하나입니다. 실시간 종목 자리는 계좌마다 198개이고, 자리를 늘리려면 키움 계좌를 더 만들고 그 계좌의 키를 등록하세요.",
@@ -25,6 +27,7 @@ export const BROKER_GUIDE: Record<Broker, BrokerGuide> = {
     ...BROKER_NAMES.kis,
     portalUrl: "https://apiportal.koreainvestment.com",
     keyIssue: "앱키와 시크릿은 KIS Developers 포털의 서비스 신청에서 받습니다. 계좌번호(8-2자리)와 HTS ID도 함께 확인해 두세요.",
+    keyIssueShort: "서비스 신청에서 키를 받습니다. 계좌번호와 HTS ID도 확인합니다",
     ipRegistrationPath: "앱키 발급 화면 > 허용 IP",
     ipSteps: [
       "KIS Developers 포털에 로그인합니다.",
@@ -39,6 +42,7 @@ export const BROKER_GUIDE: Record<Broker, BrokerGuide> = {
     ...BROKER_NAMES.toss,
     portalUrl: "https://tossinvest.com",
     keyIssue: "Client ID(앱키)와 Client Secret(시크릿)은 토스증권 Open API 포털에서 받습니다. 계좌는 연결 뒤 자동으로 불러옵니다.",
+    keyIssueShort: "토스증권 Open API에서 앱키와 시크릿을 받습니다",
     ipRegistrationPath: "설정 > Open API > 허용 IP 관리",
     ipSteps: [
       "토스증권 Open API 포털에 로그인합니다.",

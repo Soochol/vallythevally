@@ -423,7 +423,7 @@ test("앱 전용 줄은 묶음 제목 옆에 주문은 앱에서를, 줄에는 �
   expect(place()).toEqual(detailPlace({ kind: "account", keyId: A }));
 });
 
-test("계좌가 없으면 빈 안내 한 장이고 아래 줄과 머리 동작이 없으며 계좌 연결은 마법사를 연다", () => {
+test("계좌가 없으면 빈 안내 한 장이고 아래 줄과 머리 동작이 없으며 계좌 연결은 계좌 연결 상세를 연다", () => {
   act(() => state().receiveKeys([]));
   renderTab();
   expect(screen.queryByTestId("direct-seat-total")).toBeNull();
@@ -432,8 +432,8 @@ test("계좌가 없으면 빈 안내 한 장이고 아래 줄과 머리 동작�
   expect(screen.queryByTestId("direct-broker-links")).toBeNull();
   expect(screen.queryByRole("button", { name: "계좌번호 보이기" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "계좌 연결" }));
-  expect(useWizardStore.getState().open).toBe(true);
-  expect(place()).toBeNull();
+  expect(useWizardStore.getState().open).toBe(false);
+  expect(place()).toEqual(detailPlace({ kind: "account-add" }));
 });
 
 test("계좌가 있을 때의 계좌 연결은 계좌 연결 상세를 연다", () => {

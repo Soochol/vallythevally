@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Icon } from "../../ui/icons";
 
-export function SecureKeyFrame({ origin, place, visible, below, children }: { origin: string; place: string; visible: boolean; below: boolean; children: ReactNode }) {
+export function SecureKeyFrame({ origin, place, visible, below, title = "키 전용 보안 칸", children }: { origin: string; place: string; visible: boolean; below: boolean; title?: string; children: ReactNode }) {
   return (
     <div className={visible ? `flex flex-col gap-2 rounded-m border border-dashed border-warning bg-bg p-3 ${below ? "order-last" : ""}` : "hidden"}>
       <div className="flex flex-wrap items-start gap-x-3">
@@ -10,7 +10,7 @@ export function SecureKeyFrame({ origin, place, visible, below, children }: { or
             <rect x="5" y="11" width="14" height="9" rx="1" />
             <path d="M8 11V8a4 4 0 0 1 8 0v3" />
           </Icon>
-          키 전용 보안 칸
+          {title}
         </strong>
         <details className="text-xs text-text-3 open:basis-full">
           <summary className="flex cursor-pointer list-none items-center justify-end hover:text-text phone:min-h-11 phone:min-w-11">자세히</summary>

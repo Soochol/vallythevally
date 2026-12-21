@@ -75,44 +75,92 @@ function attachFakeVault(container: HTMLElement) {
 
 const STATUS = { keys: 1, brokers: ["kiwoom" as const], connected: true };
 
-test("계좌 연결은 세 단계 그림과 금고 칸 하나를 보이고 금고가 답하지 않으면 알린다", () => {
+test("계좌 연결은 처음에 증권사 고르기만 보이고 안내와 금고 칸을 띄우지 않는다", () => {
+  const detail = renderWithProviders(<AccountAddDetail vault={VAULT} />);
+  const view = within(detail.container);
+  const group = view.getByRole("radiogroup", { name: "증권사" });
+  const radios = within(group).getAllByRole("radio");
+  expect(radios.map((radio) => radio.getAttribute("aria-checked"))).toEqual(["false", "false", "false"]);
+  expect(radios[0]!.textContent).toContain("키움증권");
+  expect(radios[0]!.textContent).toContain("웹에서 주문 가능");
+  expect(radios[1]!.textContent).toContain("한국투자증권");
+  expect(radios[1]!.textContent).toContain("주문은 앱에서");
+  expect(radios[2]!.textContent).toContain("토스증권");
+  expect(radios[2]!.textContent).toContain("주문은 앱에서");
+  expect(view.getByText("연결할 증권사를 고르세요")).toBeTruthy();
+  expect(detail.container.querySelectorAll("iframe")).toHaveLength(0);
+  expect(view.queryByRole("link")).toBeNull();
+});
+
+test("계좌 연결은 증권사를 고르면 그 증권사의 안내·포털·금고 칸만 보이고 금고가 답하지 않으면 알린다", () => {
   vi.useFakeTimers();
   try {
     const detail = renderWithProviders(<AccountAddDetail vault={VAULT} />);
-    const steps = within(within(detail.container).getByRole("list", { name: "연결 순서" })).getAllByRole("listitem").filter((item) => item.parentElement?.getAttribute("aria-label") === "연결 순서");
-    expect(steps.map((step) => step.querySelector("b")?.textContent)).toEqual(["이 PC의 IP 확인", "포털에서 따라 하기", "아래에 붙여넣기"]);
-    const kiwoom = within(detail.container).getByRole("group", { name: "키움" });
-    expect(within(kiwoom).getByRole("link", { name: /포털 열기/ }).getAttribute("href")).toBe("https://openapi.kiwoom.com/mgmt/VOpenApiRegView");
-    expect(within(kiwoom).getByRole("heading", { level: 4 }).textContent).toBe("로그인");
-    const kis = within(detail.container).getByRole("group", { name: "한국투자" });
-    expect(within(kis).getByRole("link", { name: "한국투자 포털 열기" }).getAttribute("href")).toBe("https://apiportal.koreainvestment.com");
+    const view = within(detail.container);
+    fireEvent.click(view.getByRole("radio", { name: /^키움증권/ }));
+    const kiwoom = view.getByRole("group", { name: "키움" });
+    expect(within(kiwoom).getByRole("heading", { level: 3 }).textContent).toBe("1. 키움 포털에서 IP를 등록하고 키를 받습니다");
+    expect(within(kiwoom).getByRole("link", { name: "키움 포털 열기" }).getAttribute("href")).toBe(BROKER_GUIDE.kiwoom.portalUrl);
+    expect(view.queryByRole("group", { name: "한국투자" })).toBeNull();
+    expect(view.queryByRole("group", { name: "토스" })).toBeNull();
+    expect(view.getByText("2. 키움 키를 붙여넣습니다")).toBeTruthy();
     expect(detail.container.querySelectorAll("iframe")).toHaveLength(1);
-    expect(within(detail.container).getByTitle("증권사 키 금고").getAttribute("src")).toBe(VAULT.url);
+    expect(view.getByTitle("증권사 키 금고").getAttribute("src")).toBe(VAULT.url);
+
+    fireEvent.click(view.getByRole("radio", { name: /^토스증권/ }));
+    const toss = view.getByRole("group", { name: "토스" });
+    expect(within(toss).getByRole("heading", { level: 3 }).textContent).toBe("1. 토스 포털에서 IP를 등록하고 키를 받습니다");
+    expect(within(toss).getByRole("link", { name: "토스 포털 열기" }).getAttribute("href")).toBe(BROKER_GUIDE.toss.portalUrl);
+    expect(toss.textContent).toContain(BROKER_GUIDE.toss.ipRegistrationPath);
+    expect(toss.textContent).toContain(BROKER_GUIDE.toss.keyIssueShort);
+    expect(view.queryByRole("link", { name: /키움|한국투자/ })).toBeNull();
+    expect(view.getByText("2. 토스 키를 붙여넣습니다")).toBeTruthy();
+
+    fireEvent.click(view.getByRole("radio", { name: /^한국투자증권/ }));
+    const kis = view.getByRole("group", { name: "한국투자" });
+    expect(within(kis).getByRole("heading", { level: 3 }).textContent).toBe("1. 한국투자 포털에서 키를 받습니다");
+    expect(within(kis).getByRole("link", { name: "한국투자 포털 열기" }).getAttribute("href")).toBe(BROKER_GUIDE.kis.portalUrl);
+    expect(kis.textContent).toContain("IP 등록이 꼭 필요한지는 확인되지 않았습니다");
+    expect(view.getByText("2. 한국투자 키를 붙여넣습니다")).toBeTruthy();
+
     act(() => {
       vi.advanceTimersByTime(VAULT_READY_TIMEOUT_MS + 1);
     });
-    expect(within(detail.container).getByRole("alert").textContent).toContain("금고를 열지 못했습니다");
+    expect(view.getByRole("alert").textContent).toContain("금고를 열지 못했습니다");
   } finally {
     vi.useRealTimers();
   }
 });
 
-test("계좌 연결의 IP 단계는 누르기 전에 외부 확인 안내를 보이고, 확인하면 값과 복사로 바뀐다", async () => {
+test("계좌 연결의 IP 단계는 누르기 전에 외부 확인 안내를 보이고, 확인하면 값과 복사·다시 확인으로 바뀐다", async () => {
   const detail = renderWithProviders(<AccountAddDetail vault={VAULT} />);
-  expect(within(detail.container).getByText("외부 확인 서비스를 부릅니다")).toBeTruthy();
+  const view = within(detail.container);
+  fireEvent.click(view.getByRole("radio", { name: /^키움증권/ }));
+  expect(view.getByTestId("add-ip-value").textContent).toBe("확인 전");
+  expect(view.getByText("외부 확인 서비스를 부릅니다")).toBeTruthy();
   expect(calls).toEqual([]);
-  fireEvent.click(within(detail.container).getByRole("button", { name: "IP 확인" }));
-  await waitFor(() => expect(within(detail.container).getByTestId("add-ip-value").textContent).toBe("203.0.113.7"));
+  fireEvent.click(view.getByRole("button", { name: "IP 확인" }));
+  await waitFor(() => expect(view.getByTestId("add-ip-value").textContent).toBe("203.0.113.7"));
   expect(calls).toEqual(["checkIp"]);
-  expect(within(detail.container).queryByRole("button", { name: "IP 확인" })).toBeNull();
-  expect(within(detail.container).getByRole("button", { name: "복사" })).toBeTruthy();
+  expect(view.queryByRole("button", { name: "IP 확인" })).toBeNull();
+  expect(view.getByRole("button", { name: "복사" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "다시 확인" })).toBeTruthy();
 });
 
-test("계좌 연결은 금고에 새 키 폼만 부탁하고, 저장되면 증권사 · 계좌로 돌아가 토스트로 알린다", () => {
+test("계좌 연결은 고른 증권사로 금고에 새 키 폼을 부탁하고, 증권사를 바꾸면 같은 금고 칸에 새 증권사를 보내며 저장되면 토스트로 알린다", () => {
   const detail = renderWithProviders(<AccountAddDetail vault={VAULT} />);
+  const view = within(detail.container);
+  fireEvent.click(view.getByRole("radio", { name: /^토스증권/ }));
   const vault = attachFakeVault(detail.container);
   vault.deliver({ type: "ready", status: STATUS });
-  expect(vault.sent.map(({ id: _id, ...command }) => command)).toEqual([{ type: "view", view: "add", theme: "dark" }]);
+  expect(vault.sent.map(({ id: _id, ...command }) => command)).toEqual([{ type: "view", view: "add", broker: "toss", theme: "dark" }]);
+
+  fireEvent.click(view.getByRole("radio", { name: /^한국투자증권/ }));
+  expect(vault.sent.map(({ id: _id, ...command }) => command)).toEqual([
+    { type: "view", view: "add", broker: "toss", theme: "dark" },
+    { type: "view", view: "add", broker: "kis", theme: "dark" },
+  ]);
+
   vault.deliver({ type: "changed", reason: "key_saved", status: STATUS });
   expect(place()).toEqual({ at: "menu", menu: "kiwoom" });
   expect(useSelectionStore.getState().toasts.map((toast) => toast.text)).toEqual(["계좌를 연결했습니다"]);
@@ -164,6 +212,7 @@ test("상세를 보는 동안 다른 탭이 키를 바꾸거나 지워도 화면
     const opened = { at: "detail", detail } as const;
     useSelectionStore.setState({ dialog: { kind: "system-settings", place: opened }, toasts: [], toast: null });
     const view = renderWithProviders(detail.kind === "account" ? <AccountDetail vault={VAULT} keyId={A} /> : <AccountAddDetail vault={VAULT} />);
+    if (detail.kind === "account-add") fireEvent.click(within(view.container).getByRole("radio", { name: /^키움증권/ }));
     const vault = attachFakeVault(view.container);
     vault.deliver({ type: "ready", status: STATUS });
     for (const reason of ["key_saved", "key_removed"] as const) vault.deliver({ type: "changed", reason, status: STATUS, elsewhere: true });

@@ -33,7 +33,7 @@ export type DirectVaultCommand =
   | { readonly type: "lock"; readonly id: number }
   | { readonly type: "status"; readonly id: number }
   | (VaultViewFields & { readonly view: VaultViewMode; readonly broker?: VaultBroker })
-  | (VaultViewFields & { readonly view: "add" })
+  | (VaultViewFields & { readonly view: "add"; readonly broker: VaultBroker })
   | (VaultViewFields & { readonly view: "key"; readonly key: string })
   | { readonly type: "sync_seal"; readonly id: number; readonly version: number }
   | { readonly type: "sync_open"; readonly id: number; readonly blob: VaultBlob }
@@ -331,7 +331,7 @@ export function parseCommand(data: unknown): DirectVaultCommand | { readonly typ
   if (type === "view") {
     if (theme !== undefined && !isVaultTheme(theme)) return { type: "unknown", id };
     const themed = theme === undefined ? {} : { theme };
-    if (view === "add") return broker === undefined && key === undefined ? { type, id, view, ...themed } : { type: "unknown", id };
+    if (view === "add") return isBroker(broker) && key === undefined ? { type, id, view, broker, ...themed } : { type: "unknown", id };
     if (view === "key") return typeof key === "string" && ENGINE_KEY_ID.test(key) && broker === undefined ? { type, id, view, key, ...themed } : { type: "unknown", id };
     if (!isViewMode(view) || key !== undefined || (broker !== undefined && !isBroker(broker))) return { type: "unknown", id };
     return broker === undefined ? { type, id, view, ...themed } : { type, id, view, broker: broker as VaultBroker, ...themed };

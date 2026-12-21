@@ -35,10 +35,12 @@ describe("프로필이 정하는 금고 입력 칸", () => {
     expect(parseCommand({ type: "view", id: 3, view: "bogus", broker: "kis" })).toEqual({ type: "unknown", id: 3 });
   });
 
-  test("add와 key 화면은 새 키 폼과 지문 하나만 싣고 다른 모양은 모르는 명령이다", () => {
+  test("add와 key 화면은 증권사와 지문 하나만 싣고 다른 모양은 모르는 명령이다", () => {
     const fingerprint = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ";
-    expect(parseCommand({ type: "view", id: 4, view: "add" })).toEqual({ type: "view", id: 4, view: "add" });
-    expect(parseCommand({ type: "view", id: 4, view: "add", broker: "kis" })).toEqual({ type: "unknown", id: 4 });
+    expect(parseCommand({ type: "view", id: 4, view: "add", broker: "kis" })).toEqual({ type: "view", id: 4, view: "add", broker: "kis" });
+    expect(parseCommand({ type: "view", id: 4, view: "add" })).toEqual({ type: "unknown", id: 4 });
+    expect(parseCommand({ type: "view", id: 4, view: "add", broker: "other" })).toEqual({ type: "unknown", id: 4 });
+    expect(parseCommand({ type: "view", id: 4, view: "add", broker: "kis", key: fingerprint })).toEqual({ type: "unknown", id: 4 });
     expect(parseCommand({ type: "view", id: 5, view: "key", key: fingerprint })).toEqual({ type: "view", id: 5, view: "key", key: fingerprint });
     expect(parseCommand({ type: "view", id: 5, view: "key" })).toEqual({ type: "unknown", id: 5 });
     expect(parseCommand({ type: "view", id: 5, view: "key", key: fingerprint.slice(1) })).toEqual({ type: "unknown", id: 5 });
@@ -49,7 +51,7 @@ describe("프로필이 정하는 금고 입력 칸", () => {
   test("view 명령은 dark와 light 색만 싣고 다른 값은 모르는 명령이다", () => {
     expect(parseCommand({ type: "view", id: 6, view: "list", theme: "light" })).toEqual({ type: "view", id: 6, view: "list", theme: "light" });
     expect(parseCommand({ type: "view", id: 6, view: "keys", broker: "kis", theme: "dark" })).toEqual({ type: "view", id: 6, view: "keys", broker: "kis", theme: "dark" });
-    expect(parseCommand({ type: "view", id: 6, view: "add", theme: "dark" })).toEqual({ type: "view", id: 6, view: "add", theme: "dark" });
+    expect(parseCommand({ type: "view", id: 6, view: "add", broker: "kiwoom", theme: "dark" })).toEqual({ type: "view", id: 6, view: "add", broker: "kiwoom", theme: "dark" });
     expect(parseCommand({ type: "view", id: 6, view: "list", theme: "#fff" })).toEqual({ type: "unknown", id: 6 });
     expect(parseCommand({ type: "view", id: 6, view: "list", theme: 1 })).toEqual({ type: "unknown", id: 6 });
   });

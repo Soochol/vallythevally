@@ -3,8 +3,6 @@ import type { Broker } from "../../api/generated/contract/Broker";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { detailOpenerKey } from "../../lib/settingsPlace";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
-import { useSelectionStore } from "../../stores/selection";
-import { openKeyWizard } from "../../stores/setupWizardOpen";
 import { ChevronIcon, PlusIcon } from "../../ui/icons";
 import { openSystemSettings } from "../system-settings/open";
 import { Notice } from "../ui/Notice";
@@ -59,6 +57,20 @@ function BrokerLinks() {
   );
 }
 
+function ConnectAccountButton() {
+  return (
+    <button
+      type="button"
+      className="btn-primary bk-head-add"
+      data-opens={detailOpenerKey({ kind: "account-add" })}
+      onClick={() => openSystemSettings({ kind: "account-add" })}
+    >
+      <PlusIcon />
+      {CONNECT_ACCOUNT_ACTION}
+    </button>
+  );
+}
+
 export function DirectKeysHeadActions() {
   const enabled = readDirectEnabled();
   const rows = useBrokerRows();
@@ -70,15 +82,7 @@ export function DirectKeysHeadActions() {
       <button type="button" className="btn-ghost" aria-pressed={allShown} onClick={() => reveal.setAll(!allShown)}>
         {allShown ? ACCOUNT_HIDE_ACTION : ACCOUNT_SHOW_ACTION}
       </button>
-      <button
-        type="button"
-        className="btn-primary bk-head-add"
-        data-opens={detailOpenerKey({ kind: "account-add" })}
-        onClick={() => openSystemSettings({ kind: "account-add" })}
-      >
-        <PlusIcon />
-        {CONNECT_ACCOUNT_ACTION}
-      </button>
+      <ConnectAccountButton />
     </>
   );
 }
@@ -87,16 +91,10 @@ export function DirectKeysPanel() {
   const enabled = readDirectEnabled();
   const groups = useBrokerGroups();
   const engine = useKeyPresenceStore((state) => state.engine);
-  const closeDialog = useSelectionStore((state) => state.closeDialog);
   const panelRef = useRef<HTMLElement>(null);
   const [expandedBroker, setExpandedBroker] = useState<Broker | null>(null);
 
   if (!enabled) return null;
-
-  const launchWizard = () => {
-    closeDialog();
-    openKeyWizard();
-  };
 
   const openIp = (broker: Broker) => {
     if (groups.some((group) => group.broker === broker && group.ipRefused)) {
@@ -132,10 +130,7 @@ export function DirectKeysPanel() {
         <div className="bk-grp bk-empty">
           <b>{NO_ACCOUNT_TITLE}</b>
           <p>{NO_ACCOUNT_DESC}</p>
-          <button type="button" className="btn-primary bk-head-add" onClick={launchWizard}>
-            <PlusIcon />
-            {CONNECT_ACCOUNT_ACTION}
-          </button>
+          <ConnectAccountButton />
         </div>
       )}
     </section>

@@ -59,7 +59,7 @@ describe("금고가 앱으로 보내는 메시지에는 키 값이 없다", () =
     const seededId = await idOf(SEEDED);
     let id = 1;
 
-    for (const command of [{ type: "view", view: "list" }, { type: "view", view: "keys", broker: "kiwoom" }, { type: "view", view: "add" }, { type: "view", view: "key", key: seededId, theme: "light" }, { type: "status" }, { type: "disconnect" }, { type: "lock" }, { type: "export" }]) {
+    for (const command of [{ type: "view", view: "list" }, { type: "view", view: "keys", broker: "kiwoom" }, { type: "view", view: "add", broker: "kiwoom" }, { type: "view", view: "key", key: seededId, theme: "light" }, { type: "status" }, { type: "disconnect" }, { type: "lock" }, { type: "export" }]) {
       sendToVault({ ...command, id: id++ });
     }
     await settle();
@@ -74,7 +74,7 @@ describe("금고가 앱으로 보내는 메시지에는 키 값이 없다", () =
     buttonNamed(root, "새 키로 바꾸기")!.click();
     submitForm(root, { appKey: "AK$$-replacement-key-0002", appSecret: "SK$$-replacement-secret-0002" });
     await settle();
-    sendToVault({ type: "view", view: "add", id: id++ });
+    sendToVault({ type: "view", view: "add", broker: "kiwoom", id: id++ });
     submitForm(root, { appKey: "AK$$-added-key-0003", appSecret: "SK$$-added-secret-0003" });
     await settle();
     sendToVault({ type: "view", view: "keys", broker: "kiwoom", id: id++ });
@@ -108,7 +108,7 @@ describe("금고가 앱으로 보내는 메시지에는 키 값이 없다", () =
       { type: "view", view: "list" },
       { type: "view", view: "keys", broker: "kiwoom" },
       { type: "view", view: "sync" },
-      { type: "view", view: "add" },
+      { type: "view", view: "add", broker: "kiwoom" },
       { type: "view", view: "key", key: seededId },
       { type: "sync_seal", version: 1 },
       { type: "sync_open", blob: { format: 1, version: 1, kdf: { kind: "pbkdf2_sha256", iterations: 600000 }, salt: "AAAA", iv: "AAAA", ciphertext: "AAAA" } },
@@ -120,6 +120,8 @@ describe("금고가 앱으로 보내는 메시지에는 키 값이 없다", () =
       { type: "view", view: "key" },
       { type: "view", view: "key", key: "short" },
       { type: "view", view: "key", key: seededId, broker: "kiwoom" },
+      { type: "view", view: "add" },
+      { type: "view", view: "add", broker: "other" },
       { type: "view", view: "add", key: seededId },
       { type: "view", view: "add", reveal: true },
       { type: "view", view: "keys", broker: "__proto__" },

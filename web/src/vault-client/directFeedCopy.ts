@@ -1,4 +1,5 @@
 import type { KeyOwnerPlace } from "../api/generated/contract/KeyOwnerPlace";
+import type { EgressRule } from "../api/generated/contract/profile/EgressRule";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import { endsWithFinalConsonant } from "../lib/josa";
 import { FORBIDDEN_PUBLIC_COPY } from "../lib/publicCopy";
@@ -37,6 +38,7 @@ export const NO_ACCOUNT_DESC = "계좌를 연결하면 실시간 시세를 받�
 export const CONNECT_ACCOUNT_ACTION = "계좌 연결";
 export const LOADING_TEXT = "불러오는 중";
 export const ENGINE_UNAVAILABLE_TEXT = "이 브라우저에서 직접 연결을 시작하지 못했습니다.";
+export const WEB_ORDER_TEXT = "웹에서 주문 가능";
 export const APP_ORDER_TEXT = "주문은 앱에서";
 export const ROW_CONNECTED_TEXT = "연결됨";
 export const ROW_APP_CONNECTED_TEXT = "앱에서 연결";
@@ -71,15 +73,22 @@ export const IP_COPIED_TEXT = "복사됨";
 export const IP_RECHECK_ACTION = "다시 확인";
 export const IP_PORTAL_TITLE = "증권사 포털에 등록";
 export const IP_UNCONFIRMED_NOTE = "IP 등록이 꼭 필요한지는 확인되지 않았습니다. 연결이 거절되면 등록하세요";
+export const IP_EGRESS_NOTE: Readonly<Record<EgressRule, string | null>> = {
+  must_register: null,
+  unconfirmed: IP_UNCONFIRMED_NOTE,
+  not_required: null,
+};
 export const IP_RECONNECT_TITLE = "다시 연결";
 export const IP_PASTE_HINT = "허용 IP 목록에 붙여넣습니다";
 export const IP_RECONNECT_AFTER_HINT = "등록한 뒤 누릅니다";
 const IP_REGISTER_ACTION = "등록하러 가기 ↗";
 export const ipRegisterLabel = (brokerName: string): string => `${brokerName} ${IP_REGISTER_ACTION}`;
 const PORTAL_OPEN_ACTION = "포털 열기";
-export const ADD_STEP_ISSUE = "포털에서 따라 하기";
-export const ADD_STEP_IP = "이 PC의 IP 확인";
-export const ADD_STEP_PASTE = "아래에 붙여넣기";
+export const ADD_PICK_BROKER_HINT = "연결할 증권사를 고르세요";
+export const ADD_IP_PATH_LABEL = "IP 등록할 곳";
+export const addPortalStepHeading = (shortName: string, mustRegisterIp: boolean): string =>
+  mustRegisterIp ? `1. ${shortName} 포털에서 IP를 등록하고 키를 받습니다` : `1. ${shortName} 포털에서 키를 받습니다`;
+export const addPasteStepHeading = (shortName: string): string => `2. ${shortName} 키를 붙여넣습니다`;
 export const KEY_REPLACED_TOAST = "키를 바꿨습니다";
 export const KEY_REMOVED_TOAST = "키를 삭제했습니다";
 export const ACCOUNT_CONNECTED_TOAST = "계좌를 연결했습니다";
@@ -137,11 +146,11 @@ export const KIWOOM_SEAT_TEXTS: readonly string[] = [
 export const DIRECT_TEXTS: readonly string[] = [
   OWNER_TITLE, OWNER_GENERIC_TEXT, OWNER_TAKEN_OVER_TEXT, OWNER_TAKEOVER_ACTION, IP_GUIDE_TEXT, IP_CHECK_NOTICE, IP_CHECK_ACTION, IP_CHECK_FAILED_TEXT, IP_RECONNECT_ACTION,
   KEYS_TITLE, ...Object.values(KEY_STATE_TEXT), KEY_USE_SWITCH_LABEL,
-  NO_ACCOUNT_TITLE, NO_ACCOUNT_DESC, CONNECT_ACCOUNT_ACTION, LOADING_TEXT, ENGINE_UNAVAILABLE_TEXT, APP_ORDER_TEXT, ROW_CONNECTED_TEXT, ROW_APP_CONNECTED_TEXT, REALTIME_STOPPED_TEXT, TOSS_AUTH_REVOKED_TEXT, ...Object.values(ROW_PROBLEM_TEXT),
+  NO_ACCOUNT_TITLE, NO_ACCOUNT_DESC, CONNECT_ACCOUNT_ACTION, LOADING_TEXT, ENGINE_UNAVAILABLE_TEXT, WEB_ORDER_TEXT, APP_ORDER_TEXT, ROW_CONNECTED_TEXT, ROW_APP_CONNECTED_TEXT, REALTIME_STOPPED_TEXT, TOSS_AUTH_REVOKED_TEXT, ...Object.values(ROW_PROBLEM_TEXT),
   KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, SYNC_ACTION, IP_REGISTER_TOGGLE_ACTION, IP_PC_LABEL,
   LANE_RELAY_LABEL, LANE_BROWSER_LABEL, LANE_APP_LABEL, KEYS_SECTION_TITLE, REVEAL_SHOW_ACTION, REVEAL_HIDE_ACTION, ACCOUNT_UNKNOWN_TEXT,
   IP_UNCHECKED_TEXT, SYNC_LINK_HINT, SYNC_SAVED_TEXT, IP_FIGURE_LABEL, IP_COPY_ACTION, IP_COPIED_TEXT, IP_RECHECK_ACTION, IP_PORTAL_TITLE, IP_UNCONFIRMED_NOTE, IP_RECONNECT_TITLE, IP_PASTE_HINT, IP_RECONNECT_AFTER_HINT, ipRegisterLabel("예시"), portalLabel("예시"), ipRefusedText("예시"), ipPortalPathLabel("예시"),
-  ADD_STEP_ISSUE, ADD_STEP_IP, ADD_STEP_PASTE, KEY_REPLACED_TOAST, KEY_REMOVED_TOAST, ACCOUNT_CONNECTED_TOAST, ipNoticeText, laneSeatsText(SEATS_PER_KEY), laneLimitText(40),
+  ADD_PICK_BROKER_HINT, ADD_IP_PATH_LABEL, addPortalStepHeading("예시", true), addPortalStepHeading("예시", false), addPasteStepHeading("예시"), KEY_REPLACED_TOAST, KEY_REMOVED_TOAST, ACCOUNT_CONNECTED_TOAST, ipNoticeText, laneSeatsText(SEATS_PER_KEY), laneLimitText(40),
   seatUsageText(3, 2),
   watchlistOverCapNotice(WATCH_SYMBOLS_PER_KEY),
   watchlistPartialAddToast("기본", 2, 3, WATCH_SYMBOLS_PER_KEY),

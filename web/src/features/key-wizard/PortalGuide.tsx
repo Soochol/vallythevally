@@ -27,19 +27,86 @@ interface PortalGuideProps {
   onFinished(): void;
 }
 
-export function PortalGuide({ walk, portalUrl, ip, onFinished }: PortalGuideProps) {
+interface FloatingPortalLinkProps extends PortalGuideProps {
+  fallbackLabel: string;
+}
+
+function usePortalGuideSteps(walk: readonly PortalAction[], onFinished: () => void) {
   const [position, setPosition] = useState(0);
   const floating = useFloatingWindow(GUIDE_TITLE, GUIDE_SIZE);
   const isLast = position === walk.length - 1;
-  const step = <PortalStep action={walk[position]!} position={position} total={walk.length} ip={ip} />;
   const back = () => setPosition(position - 1);
   const forward = () => setPosition(position + 1);
-
   const finish = () => {
     floating.returnToOpener();
     setPosition(0);
     onFinished();
   };
+  return { position, floating, isLast, back, forward, finish };
+}
+
+function FloatingGuidePortal({
+  body,
+  action,
+  position,
+  total,
+  ip,
+  isLast,
+  onBack,
+  onNext,
+}: {
+  body: HTMLElement | null;
+  action: PortalAction;
+  position: number;
+  total: number;
+  ip: string | null;
+  isLast: boolean;
+  onBack(): void;
+  onNext(): void;
+}) {
+  if (body === null) return null;
+  return createPortal(
+    <section aria-label={GUIDE_TITLE} className="flex h-full flex-col gap-3 overflow-y-auto bg-overlay p-3 break-keep text-text">
+      <PortalStep action={action} position={position} total={total} ip={ip} />
+      <div className="mt-auto flex justify-between gap-2">
+        <button type="button" className="btn" disabled={position === 0} onClick={onBack}>이전</button>
+        <button type="button" className="btn-primary" onClick={onNext}>{isLast ? "키 입력하러 가기" : "다음"}</button>
+      </div>
+    </section>,
+    body,
+  );
+}
+
+export function FloatingPortalLink({ walk, portalUrl, ip, fallbackLabel, onFinished }: FloatingPortalLinkProps) {
+  const { position, floating, isLast, back, forward, finish } = usePortalGuideSteps(walk, onFinished);
+  if (!floating.available) {
+    return (
+      <a className="btn" href={portalUrl} target="_blank" rel="noopener noreferrer">
+        {fallbackLabel} <ExternalLinkIcon size={14} />
+      </a>
+    );
+  }
+  return (
+    <>
+      <a className="btn" href={portalUrl} target="_blank" rel="noopener noreferrer" onClick={floating.open}>
+        {floating.body === null ? "포털 열고 안내 띄우기" : "포털 다시 열기"} <ExternalLinkIcon size={14} />
+      </a>
+      <FloatingGuidePortal
+        body={floating.body}
+        action={walk[position]!}
+        position={position}
+        total={walk.length}
+        ip={ip}
+        isLast={isLast}
+        onBack={back}
+        onNext={isLast ? finish : forward}
+      />
+    </>
+  );
+}
+
+export function PortalGuide({ walk, portalUrl, ip, onFinished }: PortalGuideProps) {
+  const { position, floating, isLast, back, forward, finish } = usePortalGuideSteps(walk, onFinished);
 
   if (!floating.available) {
     return (
@@ -47,7 +114,7 @@ export function PortalGuide({ walk, portalUrl, ip, onFinished }: PortalGuideProp
         <a className="btn self-start" href={portalUrl} target="_blank" rel="noopener noreferrer">
           포털 열기 <ExternalLinkIcon size={14} />
         </a>
-        {step}
+        <PortalStep action={walk[position]!} position={position} total={walk.length} ip={ip} />
         <div className="flex justify-between gap-2">
           <button type="button" className="btn" disabled={position === 0} onClick={back}>안내 되돌리기</button>
           <button type="button" className="btn" disabled={isLast} onClick={forward}>안내 넘기기</button>
@@ -67,16 +134,16 @@ export function PortalGuide({ walk, portalUrl, ip, onFinished }: PortalGuideProp
       <p className="text-s text-text-2">
         {floating.body === null ? "포털 위에 작은 안내 창이 함께 뜹니다. 안내 창에는 키를 넣지 않습니다." : "안내 창이 떠 있습니다. 포털을 보면서 따라 하세요."}
       </p>
-      {floating.body !== null && createPortal(
-        <section aria-label={GUIDE_TITLE} className="flex h-full flex-col gap-3 overflow-y-auto bg-overlay p-3 break-keep text-text">
-          {step}
-          <div className="mt-auto flex justify-between gap-2">
-            <button type="button" className="btn" disabled={position === 0} onClick={back}>이전</button>
-            <button type="button" className="btn-primary" onClick={isLast ? finish : forward}>{isLast ? "키 입력하러 가기" : "다음"}</button>
-          </div>
-        </section>,
-        floating.body,
-      )}
+      <FloatingGuidePortal
+        body={floating.body}
+        action={walk[position]!}
+        position={position}
+        total={walk.length}
+        ip={ip}
+        isLast={isLast}
+        onBack={back}
+        onNext={isLast ? finish : forward}
+      />
     </div>
   );
 }
