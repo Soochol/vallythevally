@@ -195,14 +195,17 @@ test.describe("1440×900 한 장 구성", () => {
     await expect.poll(() => legend.innerText()).toBe(before);
   });
 
-  test("기간 화면에서는 세부 값이 —이고 줄을 못 누른다. 기간·단위는 누적·거래대금·신용융자 세 카드에 함께 적용된다", async ({ page, scenario }) => {
+  test("기간 화면에서는 기관 세부와 차익·비차익 합계를 보이고 줄은 못 누른다. 기간·단위는 누적·거래대금·신용융자 세 카드에 함께 적용된다", async ({ page, scenario }) => {
     await loaded(page);
     const rail = page.getByTestId("institution-rail");
     const flow = card(page, "누적 순매수");
     await flow.getByRole("button", { name: "60일", exact: true }).click();
     await expect(flow.getByRole("button", { name: "60일", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(rail.locator('button[data-line="bank"]')).toBeDisabled();
-    expect(await rail.locator("button.mk-rail-row b").allTextContents()).toEqual(Array(11).fill("—"));
+    await expect(rail.locator('button[data-line="financialInvestment"] b')).toHaveText("−240억");
+    await expect(rail.locator('button[data-line="arbitrage"] b')).toHaveText("−10억");
+    await expect(rail.locator('button[data-line="nonArbitrage"] b')).toHaveText("+140억");
+    await expect(rail.getByTestId("institution-detail-coverage")).toHaveText("3/60일");
     await flow.getByRole("button", { name: "주", exact: true }).click();
     await expect(card(page, "거래대금 추이").getByRole("list", { name: /주/ }).first()).toBeVisible();
     const calls = scenario.requests.map((request) => new URL(request.url())).filter((url) => /\/api\/market-overview\/(flow|turnover|credit)$/.test(url.pathname));

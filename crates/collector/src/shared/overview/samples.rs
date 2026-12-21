@@ -20,8 +20,8 @@ use server::market_overview::{
 use shared_data::{Broker, CollectorPaths};
 use tokio::sync::OnceCell;
 
-use super::{owns, source_of};
-use crate::shared::job::{JobCall, JobFuture, JobWindow, Market, SharedJob, Slice};
+use super::{owns, pick_owner, source_of};
+use crate::shared::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob, Slice};
 
 pub(super) const SAMPLES_FOLDER: &str = "market-samples";
 const OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 45, 0) {
@@ -34,35 +34,27 @@ const CLOSES_AFTER: TimeOfDay = match TimeOfDay::hms(16, 11, 0) {
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
+enum SpotKind {
     Investors,
     Program,
-    Futures,
 }
 
-const UNITS: [(ApiMarket, Kind); 5] = [
-    (ApiMarket::Kospi, Kind::Investors),
-    (ApiMarket::Kospi, Kind::Program),
-    (ApiMarket::Kosdaq, Kind::Investors),
-    (ApiMarket::Kosdaq, Kind::Program),
-    (ApiMarket::Kospi, Kind::Futures),
+const SPOT_UNITS: [(ApiMarket, SpotKind); 4] = [
+    (ApiMarket::Kospi, SpotKind::Investors),
+    (ApiMarket::Kospi, SpotKind::Program),
+    (ApiMarket::Kosdaq, SpotKind::Investors),
+    (ApiMarket::Kosdaq, SpotKind::Program),
 ];
 const FUTURES_UNIT_INDEX: u32 = 4;
 
-struct FuturesOwner;
+fn owns_futures_unit(slice: Slice, peers: &[Broker], broker: Broker, unit: u32) -> bool {
+    broker == Broker::Kis && pick_owner(slice, peers, unit, |peer| peer == Broker::Kis) == Some(slice.index)
+}
 
-impl FuturesOwner {
-    fn owns(slice: Slice, peers: &[Broker], broker: Broker, unit: u32) -> bool {
-        if broker != Broker::Kis {
-            return false;
-        }
-        let count = slice.count.max(1);
-        if peers.len() != count as usize {
-            return slice.owns(unit);
-        }
-        let preferred = unit % count;
-        let owner = (0..count).map(|step| (preferred + step) % count).find(|candidate| peers[*candidate as usize] == Broker::Kis);
-        owner == Some(slice.index)
+fn reject_options(job_name: &str, options: &Value) -> Result<(), String> {
+    match options.is_null() {
+        true => Ok(()),
+        false => Err(format!("{job_name}는 선택값을 받지 않습니다")),
     }
 }
 
@@ -75,36 +67,15 @@ impl FuturesMasterDownload for UnavailableFuturesMaster {
     }
 }
 
-pub struct IntradaySamplesJob {
-    book: MarketOverview,
-    opened: OnceCell<()>,
+struct FuturesSampler {
     master: Arc<dyn FuturesMasterDownload>,
     cached_contract: tokio::sync::Mutex<Option<(KstDate, FuturesContract)>>,
     backfilled_day: Mutex<Option<KstDate>>,
 }
 
-pub(super) fn default_futures_master() -> Arc<dyn FuturesMasterDownload> {
-    let base_url = server::config::kis_master_base_url_from_env();
-    match HttpFuturesMasterDownload::new(base_url) {
-        Ok(download) => Arc::new(download),
-        Err(error) => {
-            tracing::warn!(%error, "한투 지수선물 마스터 HTTP 클라이언트를 만들지 못했습니다");
-            Arc::new(UnavailableFuturesMaster(error.to_string()))
-        }
-    }
-}
-
-impl Default for IntradaySamplesJob {
-    fn default() -> Self {
-        Self::with_master(default_futures_master())
-    }
-}
-
-impl IntradaySamplesJob {
-    pub fn with_master(master: Arc<dyn FuturesMasterDownload>) -> Self {
-        IntradaySamplesJob {
-            book: MarketOverview::default(),
-            opened: OnceCell::new(),
+impl FuturesSampler {
+    fn with_master(master: Arc<dyn FuturesMasterDownload>) -> Self {
+        FuturesSampler {
             master,
             cached_contract: tokio::sync::Mutex::new(None),
             backfilled_day: Mutex::new(None),
@@ -136,7 +107,21 @@ impl IntradaySamplesJob {
         }
     }
 
-    async fn collect_futures_price(&self, rest: &KisRest, call: &JobCall<'_>, now: KstTime, mark: KstTime) {
+    async fn collect_futures_flow(&self, samples: &server::market_overview::SampleBook, rest: &KisRest, call: &JobCall<'_>, now: KstTime, mark: KstTime) {
+        let futures_source = KisFuturesFlow::new(rest.clone());
+        if !is_futures_sampling_minute(mark) || !futures_source.is_open() {
+            return;
+        }
+        let started = samples.ticket();
+        if let Some(value) = futures_sample(&futures_source, IndexFutures::Kospi200).await {
+            samples.record(now, Sample { at: mark.unix(), received_at: call.clock.now().unix(), market: ApiMarket::Kospi, value }, started).await;
+        }
+    }
+
+    async fn collect_futures_price(&self, samples: &server::market_overview::SampleBook, rest: &KisRest, call: &JobCall<'_>, now: KstTime, mark: KstTime) {
+        if !is_futures_price_sampling_minute(mark) {
+            return;
+        }
         let price_source = KisFuturesPrice::new(rest.clone());
         if !price_source.is_open() {
             return;
@@ -148,7 +133,6 @@ impl IntradaySamplesJob {
         let Some(contract) = self.resolve_contract(obs_day).await else {
             return;
         };
-        let samples = &self.book.samples;
         let started = samples.ticket();
         let mut live_base_price = None;
 
@@ -226,16 +210,82 @@ impl IntradaySamplesJob {
             }
         }
     }
+
+    async fn collect(&self, samples: &server::market_overview::SampleBook, rest: &KisRest, call: &JobCall<'_>, now: KstTime, mark: KstTime) {
+        tokio::join!(
+            self.collect_futures_flow(samples, rest, call, now, mark),
+            self.collect_futures_price(samples, rest, call, now, mark),
+        );
+        confirm_futures_day(samples, call.shared_dir, mark, now);
+    }
 }
 
-async fn value_of(source: &dyn OverviewSource, futures_source: Option<&KisFuturesFlow>, market: ApiMarket, kind: Kind, now: KstTime) -> Option<SampleValue> {
+struct SamplesCore {
+    book: MarketOverview,
+    opened: OnceCell<()>,
+    futures: FuturesSampler,
+}
+
+impl SamplesCore {
+    fn with_master(master: Arc<dyn FuturesMasterDownload>) -> Self {
+        SamplesCore {
+            book: MarketOverview::default(),
+            opened: OnceCell::new(),
+            futures: FuturesSampler::with_master(master),
+        }
+    }
+
+    async fn prepare(&self, shared_dir: &Path, now: KstTime) -> (&server::market_overview::SampleBook, KstTime) {
+        let samples = &self.book.samples;
+        self.opened.get_or_init(|| samples.open(shared_dir.join(SAMPLES_FOLDER), now)).await;
+        samples.roll_over(now).await;
+        (samples, minute_floor(now))
+    }
+}
+
+pub struct IntradaySamplesJob(SamplesCore);
+
+pub struct FuturesSamplesJob(SamplesCore);
+
+pub(super) fn default_futures_master() -> Arc<dyn FuturesMasterDownload> {
+    let base_url = server::config::kis_master_base_url_from_env();
+    match HttpFuturesMasterDownload::new(base_url) {
+        Ok(download) => Arc::new(download),
+        Err(error) => {
+            tracing::warn!(%error, "한투 지수선물 마스터 HTTP 클라이언트를 만들지 못했습니다");
+            Arc::new(UnavailableFuturesMaster(error.to_string()))
+        }
+    }
+}
+
+impl Default for IntradaySamplesJob {
+    fn default() -> Self {
+        Self::with_master(default_futures_master())
+    }
+}
+
+impl IntradaySamplesJob {
+    pub fn with_master(master: Arc<dyn FuturesMasterDownload>) -> Self {
+        IntradaySamplesJob(SamplesCore::with_master(master))
+    }
+}
+
+impl Default for FuturesSamplesJob {
+    fn default() -> Self {
+        Self::with_master(default_futures_master())
+    }
+}
+
+impl FuturesSamplesJob {
+    pub fn with_master(master: Arc<dyn FuturesMasterDownload>) -> Self {
+        FuturesSamplesJob(SamplesCore::with_master(master))
+    }
+}
+
+async fn spot_value_of(source: &dyn OverviewSource, market: ApiMarket, kind: SpotKind, now: KstTime) -> Option<SampleValue> {
     match kind {
-        Kind::Investors => investor_sample(source, market, now).await,
-        Kind::Program => program_sample(source, market, now).await,
-        Kind::Futures => match futures_source {
-            Some(futures) => futures_sample(futures, IndexFutures::Kospi200).await,
-            None => None,
-        },
+        SpotKind::Investors => investor_sample(source, market, now).await,
+        SpotKind::Program => program_sample(source, market, now).await,
     }
 }
 
@@ -249,63 +299,78 @@ impl SharedJob for IntradaySamplesJob {
     }
 
     fn check_options(&self, options: &Value) -> Result<(), String> {
-        match options.is_null() {
-            true => Ok(()),
-            false => Err("intraday_samples는 선택값을 받지 않습니다".to_owned()),
-        }
+        reject_options("intraday_samples", options)
     }
 
     fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
         Box::pin(async move {
             let (source, broker) = source_of(&call.market)?;
             let now = call.clock.now();
-            let samples = &self.book.samples;
-            self.opened.get_or_init(|| samples.open(Path::new(call.shared_dir).join(SAMPLES_FOLDER), now)).await;
-            samples.roll_over(now).await;
-            let mark = minute_floor(now);
+            let (samples, mark) = self.0.prepare(call.shared_dir, now).await;
             let kis_rest = match &call.market {
                 Market::Kis(Some(rest)) => Some((*rest).clone()),
                 _ => None,
             };
-            let futures_source = kis_rest.as_ref().map(|rest| KisFuturesFlow::new(rest.clone()));
             let spot_open = is_sampling_minute(mark) && source.is_open();
-            let futures_open = is_futures_sampling_minute(mark) && futures_source.as_ref().is_some_and(FuturesFlowSource::is_open);
-            let owns_futures = FuturesOwner::owns(call.slice, call.peers, broker, FUTURES_UNIT_INDEX);
-            let mine: Vec<(ApiMarket, Kind)> = UNITS
+            let owns_futures = owns_futures_unit(call.slice, call.peers, broker, FUTURES_UNIT_INDEX);
+            let mine: Vec<(ApiMarket, SpotKind)> = SPOT_UNITS
                 .iter()
                 .enumerate()
-                .filter(|(unit, (_, kind))| match kind {
-                    Kind::Investors | Kind::Program => spot_open && owns(call.slice, call.peers, *unit as u32, OverviewFeature::IntradayFlow),
-                    Kind::Futures => futures_open && owns_futures,
-                })
+                .filter(|(unit, _)| spot_open && owns(call.slice, call.peers, *unit as u32, OverviewFeature::IntradayFlow))
                 .map(|(_, pair)| *pair)
                 .collect();
-            let run_spot_and_flow = async {
+            let run_spot = async {
                 if mine.is_empty() {
                     return;
                 }
                 let started = samples.ticket();
                 let source_ref = source.as_ref();
-                let futures_ref = futures_source.as_ref();
-                let taken = futures::future::join_all(mine.into_iter().map(|(market, kind)| async move { (market, value_of(source_ref, futures_ref, market, kind, now).await) })).await;
+                let taken = futures::future::join_all(mine.into_iter().map(|(market, kind)| async move { (market, spot_value_of(source_ref, market, kind, now).await) })).await;
                 for (market, value) in taken {
                     if let Some(value) = value {
                         samples.record(now, Sample { at: mark.unix(), received_at: call.clock.now().unix(), market, value }, started).await;
                     }
                 }
             };
-            let run_futures_price = async {
+            let run_futures = async {
                 if owns_futures
-                    && is_futures_price_sampling_minute(mark)
                     && let Some(rest) = kis_rest.as_ref()
                 {
-                    self.collect_futures_price(rest, &call, now, mark).await;
+                    self.0.futures.collect(samples, rest, &call, now, mark).await;
                 }
             };
-            tokio::join!(run_spot_and_flow, run_futures_price);
-            if owns_futures {
-                confirm_futures_day(samples, call.shared_dir, mark, now);
+            tokio::join!(run_spot, run_futures);
+            Ok(())
+        })
+    }
+}
+
+impl SharedJob for FuturesSamplesJob {
+    fn window(&self) -> JobWindow {
+        JobWindow { start: OPENS_AT, end: CLOSES_AFTER }
+    }
+
+    fn brokers(&self) -> &'static [Broker] {
+        &[Broker::Kis]
+    }
+
+    fn check_options(&self, options: &Value) -> Result<(), String> {
+        reject_options("futures_samples", options)
+    }
+
+    fn run<'a>(&'a self, call: JobCall<'a>) -> JobFuture<'a> {
+        Box::pin(async move {
+            let rest = match &call.market {
+                Market::Kis(Some(rest)) => (*rest).clone(),
+                Market::Kis(None) => return Err(JobError("이 한투 키의 공용 자료 자식에는 한투 세션이 없습니다".to_owned())),
+                Market::Kiwoom(_) | Market::Pool(_) => return Err(JobError("futures_samples는 한투 키만 받습니다".to_owned())),
+            };
+            if call.slice.index != 0 {
+                return Ok(());
             }
+            let now = call.clock.now();
+            let (samples, mark) = self.0.prepare(call.shared_dir, now).await;
+            self.0.futures.collect(samples, &rest, &call, now, mark).await;
             Ok(())
         })
     }

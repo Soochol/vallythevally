@@ -33,12 +33,16 @@
 
 - 일마다 `keys`(순서가 우선순위), `period_secs`(1 이상, 없으면 일의 기본값. `rankings`는 10), `options`(일이 정하는 선택값, 없으면 일의 기본값)를 둔다. `keys`의 키는 모두 활성 `rest` 키여야 하고 그 일이 받는 증권사여야 한다. 같은 키를 두 번 적을 수 없다.
 - `keys.<이름>.total_per_second`(선택)를 적으면 그 키의 `KiwoomRest` 합계 창을 그 값으로 켜서 모든 TR의 1초 전송 합계가 그 값을 넘지 않게 한다. 적지 않으면 TR별 창(5)만 지킨다.
-- 모르는 칸, 모르는 일 이름, `rest`가 아닌 키, 키 목록에 없는 키, 0인 주기·한도, 일이 받지 않는 선택값은 읽기 오류다.
+- 모르는 칸, 모르는 일 이름, `rest`가 아닌 키, 키 목록에 없는 키, 0인 주기·한도, 일이 받지 않는 선택값, `futures_samples`와 `intraday_samples`에 한투 키를 함께 적은 중복 배정은 읽기 오류다.
+- 장중 시장 표본은 현물(`intraday_samples`)과 코스피200 선물(`futures_samples`)을 따로 배정할 수 있다([ADR 0034](adr/0034-intraday-market-samples-are-stored-for-the-day.md)). `intraday_samples`를 키움 키나 `"pool"`에, `futures_samples`를 한투 `rest` 키에 두면 현물 투자자 표본에 기관 세부 9칸과 프로그램 차익·비차익이 들어가고, 선물 수급·주간 가격·일별 원장과 야간 선물 자격은 한투 키가 맡는다. `futures_samples` 없이 `intraday_samples`에 한투 키를 두는 기존 배정도 그대로 동작한다. 5년 일별 수급 원장(`market_flow_days`)은 키움 키나 `"pool"`에 둔다([ADR 0104](adr/0104-market-flow-days-are-kept-five-years-by-the-collector.md)).
 - `keys`에 `"pool"`만 적으면 그 일은 조회 풀(`collector supervise --query-pool`이 띄운 `collector query --child`)에서 키움 수집 키의 차선들로 돈다([ADR 0043](adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md)). 조각은 하나이고 `rest` 키와 섞어 적을 수 없다. 키움을 받는 일은 모두 받는다(키움을 받지 않는 일에 적으면 읽기 오류다). 순위의 연속조회는 다음 키를 준 차선에서만 잇는다. 데몬은 07:55에 그날 일을 조회 풀에 넘긴다. 그날 배정에 `"pool"` 일이 없으면 빈 배정을 넘겨 전날 일을 멈춘다. `--query-pool`이 꺼져 있으면 그 일은 돌지 않고 `stage_failed` 경보가 난다. 자료 머리말의 키 이름은 `query-pool`이다. 조회 풀이 받는 원천의 상태는 `query.sock` 응답 머리말 `x-tikk-source-health: kiwoom=<up|suspect|outage|probing|recovering>`로 알린다. 상태를 모르는 동안은 머리말이 없고, 읽는 쪽은 없음을 모름으로 본다.
 
 ```json
 {"version": 1,
  "jobs": {"snapshot": {"keys": ["pool"]},
+          "intraday_samples": {"keys": ["pool"]},
+          "futures_samples": {"keys": ["rest-kis"]},
+          "market_flow_days": {"keys": ["pool"]},
           "rankings": {"keys": ["rest-01"]}}}
 ```
 

@@ -1,12 +1,19 @@
 import type { Market } from "../../api/generated/Market";
+import type { MarketInstitutionDetailEok } from "../../api/generated/MarketInstitutionDetailEok";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
+import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
 import { BASE_LINES, intradayValue, TOGGLE_LINES, type ToggleLine } from "./cumulativeLines";
-import type { FlowPeriod } from "./flowPeriod";
+import { PERIOD_DAYS, type FlowPeriod } from "./flowPeriod";
 
 export type FigureKey = (typeof BASE_LINES)[number] | ToggleLine | "program" | "futuresForeign" | "futuresInstitution";
 export type FlowFigures = Record<FigureKey, number | null>;
+
+export interface DetailCoverage {
+  readonly days: number;
+  readonly total: number;
+}
 
 const FIGURE_KEYS: readonly FigureKey[] = [...BASE_LINES, ...TOGGLE_LINES, "program", "futuresForeign", "futuresInstitution"];
 
@@ -32,15 +39,73 @@ export function intradayFigures(points: readonly MarketOverviewIntradayPoint[], 
   };
 }
 
+function sumInstitutionDetail(investors: readonly MarketOverviewInvestorDay[]): MarketInstitutionDetailEok | null {
+  let financialInvestment = 0;
+  let investmentTrust = 0;
+  let pensionFund = 0;
+  let privateFund = 0;
+  let insurance = 0;
+  let bank = 0;
+  let otherFinancial = 0;
+  let state = 0;
+  let otherCorporation = 0;
+  let count = 0;
+  for (const day of investors) {
+    const detail = day.institutionDetailEok;
+    if (detail === undefined) continue;
+    financialInvestment += detail.financialInvestment;
+    investmentTrust += detail.investmentTrust;
+    pensionFund += detail.pensionFund;
+    privateFund += detail.privateFund;
+    insurance += detail.insurance;
+    bank += detail.bank;
+    otherFinancial += detail.otherFinancial;
+    state += detail.state;
+    otherCorporation += detail.otherCorporation;
+    count += 1;
+  }
+  return count === 0
+    ? null
+    : { financialInvestment, investmentTrust, pensionFund, privateFund, insurance, bank, otherFinancial, state, otherCorporation };
+}
+
 export function periodFigures(investors: readonly MarketOverviewInvestorDay[], program: readonly MarketOverviewProgramDay[] | null): FlowFigures {
-  const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+  let foreign = 0;
+  let institution = 0;
+  let individual = 0;
+  for (const day of investors) {
+    foreign += Number(day.foreignEok);
+    institution += Number(day.institutionEok);
+    individual += Number(day.individualEok);
+  }
+  const detail = sumInstitutionDetail(investors);
+  let programTotal = 0;
+  let arbitrage = 0;
+  let nonArbitrage = 0;
+  const hasProgram = program !== null && program.length > 0;
+  if (hasProgram) {
+    for (const day of program) {
+      programTotal += day.totalEok;
+      arbitrage += day.arbitrageEok;
+      nonArbitrage += day.nonArbitrageEok;
+    }
+  }
   return {
     ...NO_FIGURES,
-    foreign: sum(investors.map((day) => Number(day.foreignEok))),
-    institution: sum(investors.map((day) => Number(day.institutionEok))),
-    individual: sum(investors.map((day) => Number(day.individualEok))),
-    program: program === null ? null : sum(program.map((day) => day.totalEok)),
+    ...(detail ?? {}),
+    foreign,
+    institution,
+    individual,
+    program: hasProgram ? programTotal : null,
+    arbitrage: hasProgram ? arbitrage : null,
+    nonArbitrage: hasProgram ? nonArbitrage : null,
   };
+}
+
+export function periodDetailCoverage(investors: readonly MarketOverviewInvestorDay[], period: MarketOverviewPeriod): DetailCoverage | null {
+  const days = investors.filter((day) => day.institutionDetailEok !== undefined).length;
+  const total = PERIOD_DAYS[period];
+  return days > 0 && days < total ? { days, total } : null;
 }
 
 export const isToday = (period: FlowPeriod): period is "today" => period === "today";

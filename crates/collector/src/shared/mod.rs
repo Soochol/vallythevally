@@ -33,7 +33,7 @@ pub use job::{JobCall, JobError, JobFuture, JobWindow, KiwoomLink, Market, Share
 pub use hub::HubTapSetting;
 pub use live_tap::{LiveTapConfig, LiveTapFeed, LiveTapWorker, TapParseStats, spawn_live_tap};
 pub use overview::{
-    ConnectorFactory, IntradaySamplesJob, NightFuturesCollector, NightMinuteAggregator, active_night_session_start_day, night_session_end_at, run_night_session,
+    ConnectorFactory, FuturesSamplesJob, IntradaySamplesJob, NightFuturesCollector, NightMinuteAggregator, active_night_session_start_day, night_session_end_at, run_night_session,
 };
 pub use runner::{JobLoop, LoopStats};
 pub use usage::{LimitEvidence, UsageLog, UsageMinute, UsagePoller, judge_limit, usage_path};
@@ -48,6 +48,7 @@ pub enum JobName {
     ViEvents,
     Overview,
     IntradaySamples,
+    FuturesSamples,
     MarketFlowDays,
     NetLeaders,
     Featured,
@@ -66,6 +67,7 @@ impl JobName {
             JobName::ViEvents => Arc::new(vi::ViEventsJob),
             JobName::Overview => Arc::new(overview::OverviewJob::default()),
             JobName::IntradaySamples => Arc::new(overview::IntradaySamplesJob::default()),
+            JobName::FuturesSamples => Arc::new(overview::FuturesSamplesJob::default()),
             JobName::MarketFlowDays => Arc::new(overview::FlowDaysJob::default()),
             JobName::NetLeaders => Arc::new(overview::NetLeadersJob::default()),
             JobName::Featured => Arc::new(overview::FeaturedJob),

@@ -88,6 +88,7 @@ pub enum AssignmentError {
     BadTotalPerSecond(KeyName),
     PoolMixed(JobName),
     NotForPool(JobName),
+    DuplicateFuturesOwner,
 }
 
 impl std::fmt::Display for AssignmentError {
@@ -106,6 +107,7 @@ impl std::fmt::Display for AssignmentError {
             AssignmentError::BadTotalPerSecond(key) => write!(formatter, "키 {key}의 total_per_second는 1 이상이어야 합니다"),
             AssignmentError::PoolMixed(job) => write!(formatter, "일 {job:?}의 keys에 \"{POOL_TARGET}\"와 rest 키를 함께 적을 수 없습니다"),
             AssignmentError::NotForPool(job) => write!(formatter, "일 {job:?}은 키움을 받지 않아 조회 풀에서 돌 수 없습니다. rest 키를 적으세요"),
+            AssignmentError::DuplicateFuturesOwner => write!(formatter, "futures_samples와 intraday_samples에 한투 키를 함께 적을 수 없습니다"),
         }
     }
 }
@@ -170,6 +172,11 @@ impl Assignment {
             }
             jobs.insert(job, JobPlan { keys: names, brokers, period: Duration::from_secs(period_secs), options: entry.options });
         }
+        if jobs.contains_key(&JobName::FuturesSamples)
+            && jobs.get(&JobName::IntradaySamples).is_some_and(|plan| plan.brokers.contains(&Broker::Kis))
+        {
+            return Err(AssignmentError::DuplicateFuturesOwner);
+        }
         Ok(Assignment { jobs, pool_jobs, key_options })
     }
 
@@ -190,6 +197,14 @@ impl Assignment {
 
     pub fn keys_in_use(&self) -> BTreeSet<KeyName> {
         self.jobs.values().flat_map(|plan| plan.keys.iter().cloned()).collect()
+    }
+
+    pub fn night_futures_key(&self) -> Option<&KeyName> {
+        let kis_key_of = |job: JobName| {
+            let plan = self.jobs.get(&job)?;
+            plan.keys.iter().zip(&plan.brokers).find_map(|(key, broker)| (*broker == Broker::Kis).then_some(key))
+        };
+        kis_key_of(JobName::FuturesSamples).or_else(|| kis_key_of(JobName::IntradaySamples))
     }
 
     pub fn jobs_of(&self, down: &BTreeSet<KeyName>) -> BTreeMap<KeyName, Vec<AssignedJob>> {

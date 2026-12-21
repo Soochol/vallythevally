@@ -25,7 +25,7 @@ pub(super) use flow_days::FlowDaysJob;
 pub use night_futures::{
     ConnectorFactory, NightFuturesCollector, NightMinuteAggregator, active_night_session_start_day, night_session_end_at, run_night_session,
 };
-pub use samples::IntradaySamplesJob;
+pub use samples::{FuturesSamplesJob, IntradaySamplesJob};
 pub(super) use stock_lists::{FeaturedJob, NetLeadersJob};
 
 const OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 0, 0) {
@@ -79,13 +79,18 @@ pub(super) fn features_of(broker: Broker) -> OverviewFeatures {
     }
 }
 
-pub(super) fn owns(slice: Slice, peers: &[Broker], unit: u32, feature: OverviewFeature) -> bool {
+pub(super) fn pick_owner(slice: Slice, peers: &[Broker], unit: u32, eligible: impl Fn(Broker) -> bool) -> Option<u32> {
     let count = slice.count.max(1);
     if peers.len() != count as usize {
-        return slice.owns(unit);
+        return Some(unit % count);
     }
     let preferred = unit % count;
-    let owner = (0..count).map(|step| (preferred + step) % count).find(|candidate| features_of(peers[*candidate as usize]).contains(feature)).unwrap_or(preferred);
+    (0..count).map(|step| (preferred + step) % count).find(|candidate| eligible(peers[*candidate as usize]))
+}
+
+pub(super) fn owns(slice: Slice, peers: &[Broker], unit: u32, feature: OverviewFeature) -> bool {
+    let count = slice.count.max(1);
+    let owner = pick_owner(slice, peers, unit, |broker| features_of(broker).contains(feature)).unwrap_or(unit % count);
     owner == slice.index
 }
 

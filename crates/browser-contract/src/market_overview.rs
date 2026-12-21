@@ -182,6 +182,9 @@ pub struct MarketOverviewInvestorDay {
     pub individual_eok: i64,
     pub foreign_eok: i64,
     pub institution_eok: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub institution_detail_eok: Option<MarketInstitutionDetailEok>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

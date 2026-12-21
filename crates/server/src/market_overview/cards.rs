@@ -419,7 +419,13 @@ pub(crate) fn lengthen_flow(card: &mut MarketOverviewFlowCard, ledger: &[FlowDay
     if let MarketOverviewPart::Ok { value: rows } = &mut card.investors {
         let first = rows.first().map(|row| row.date.0);
         let older = ledger_before(ledger, market, first).filter_map(|record| {
-            record.investors.map(|net| MarketOverviewInvestorDay { date: record.day, individual_eok: net.individual_eok, foreign_eok: net.foreign_eok, institution_eok: net.institution_eok })
+            record.investors.map(|net| MarketOverviewInvestorDay {
+                date: record.day,
+                individual_eok: net.individual_eok,
+                foreign_eok: net.foreign_eok,
+                institution_eok: net.institution_eok,
+                institution_detail_eok: net.detail(),
+            })
         });
         prepend_older(rows, older, period);
     }
@@ -555,7 +561,13 @@ async fn investor_days(env: &CardEnv<'_>, market: Market, period: MarketOverview
             }
             return Err(failed(env.clock, protocol(format!("투자자 순매수 응답에 {day} 종합 행이 없습니다"))));
         };
-        let row = MarketOverviewInvestorDay { date: api::KstDate(day), individual_eok: net.individual, foreign_eok: net.foreign, institution_eok: net.institution };
+        let row = MarketOverviewInvestorDay {
+            date: api::KstDate(day),
+            individual_eok: net.individual,
+            foreign_eok: net.foreign,
+            institution_eok: net.institution,
+            institution_detail_eok: net.institution_detail,
+        };
         if day < observation_day(now) {
             env.book.cache_investor_day(now, env.broker, market, row.clone(), started);
         }
@@ -612,7 +624,7 @@ fn streak_board(rows: &[StreakRow], direction: i64, shown: &(dyn Fn(&StreakRow) 
 #[cfg(test)]
 mod ledger_tests {
     use super::*;
-    use crate::shared_data::flow_days::{FlowInvestors, FlowProgram};
+    use crate::shared_data::flow_days::{FlowDetail, FlowInvestors, FlowProgram};
 
     fn day(offset: i64) -> KstDate {
         KstDate::new(2026, 1, 1).unwrap().add_days(offset)
@@ -622,13 +634,27 @@ mod ledger_tests {
         MarketOverviewContext { market: Market::Kospi, phase: MarketOverviewPhase::Closed, received_at: None, source: Broker::Kiwoom }
     }
 
+    fn detail(base: i64) -> MarketInstitutionDetailEok {
+        MarketInstitutionDetailEok {
+            financial_investment: base,
+            investment_trust: 0,
+            pension_fund: 0,
+            private_fund: 0,
+            insurance: 0,
+            bank: 0,
+            other_financial: 0,
+            state: 0,
+            other_corporation: 0,
+        }
+    }
+
     fn investor_day(offset: i64, foreign_eok: i64) -> MarketOverviewInvestorDay {
-        MarketOverviewInvestorDay { date: api::KstDate(day(offset)), individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 }
+        MarketOverviewInvestorDay { date: api::KstDate(day(offset)), individual_eok: -foreign_eok, foreign_eok, institution_eok: 0, institution_detail_eok: Some(detail(offset)) }
     }
 
     fn ledger_day(market: Market, offset: i64, foreign_eok: i64) -> FlowDayRecord {
         FlowDayRecord {
-            investors: Some(FlowInvestors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0 }),
+            investors: Some(FlowInvestors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0, institution_detail: FlowDetail::Available(detail(offset)) }),
             program: Some(FlowProgram { arbitrage_eok: 0.0, non_arbitrage_eok: 1.0, total_eok: 1.0 }),
             trade_value_eok: Some(100.0 + offset as f64),
             ..FlowDayRecord::blank(market, day(offset))
@@ -653,6 +679,8 @@ mod ledger_tests {
         let MarketOverviewPart::Ok { value: rows } = &card.investors else { panic!("투자자 칸이 있어야 한다") };
         assert_eq!(rows.len(), 11);
         assert_eq!(rows.first().unwrap().date.0, day(0));
+        assert_eq!(rows.first().unwrap().institution_detail_eok, Some(detail(0)));
+        assert_eq!(rows.last().unwrap().institution_detail_eok, Some(detail(11)));
         assert_eq!(rows.iter().rev().take(2).map(|row| row.foreign_eok).collect::<Vec<_>>(), vec![8, 7]);
         assert!(rows.iter().all(|row| row.foreign_eok != 99));
         assert!(matches!(card.program, MarketOverviewPart::Failed { .. }));

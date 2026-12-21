@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use broker_io::kis::auth::KisCredentials;
 use domain::{IndexCode, KstTime, TimeOfDay};
@@ -17,7 +17,8 @@ use crate::calendar::{
     CachedHolidaysOnly, Calendar, CrossCheck, DEFAULT_OPEN_MINUTE, Day, Judgment, Mismatch, Verdict, cross_check, read_service_key,
 };
 use crate::finalize::{COMPLETE_FILE_NAME, IndexCheckResult, JudgedVerdict, TreatedAs, missing_closed_quote_days, raw_days_without_complete, store_dir};
-use crate::shared::{JobName, Reload};
+use crate::keys::ActiveKey;
+use crate::shared::{Assignment, Reload};
 use crate::plan::{PlanFile, PlanInput, build_plan, plan_path, write_plan};
 use crate::raw_write::raw_day_dir;
 use crate::sectors::{MorningSectors, carry_previous_sectors, collect_morning_sectors, read_sectors_if_present};
@@ -83,6 +84,12 @@ fn same_kis_credentials(left: &Option<KisCredentials>, right: &Option<KisCredent
         (None, None) => true,
         _ => false,
     }
+}
+
+fn pick_night_futures_credentials(assignment: &Assignment, rest_keys: &[ActiveKey]) -> Option<KisCredentials> {
+    let key_name = assignment.night_futures_key()?;
+    let active = rest_keys.iter().find(|key| &key.identity.name == key_name && key.broker == Broker::Kis)?;
+    Some(KisCredentials { app_key: active.app_key.clone(), app_secret: active.app_secret.clone() })
 }
 
 impl Daemon {
@@ -234,13 +241,7 @@ impl Daemon {
 
     pub(super) fn night_futures_credentials(&self) -> Option<KisCredentials> {
         let assignment = self.shared.as_ref()?.store.current()?;
-        assignment.jobs_of(&BTreeSet::new()).into_iter().find_map(|(key_name, jobs)| {
-            if !jobs.iter().any(|assigned| assigned.job == JobName::IntradaySamples) {
-                return None;
-            }
-            let active = self.rest_keys.iter().find(|key| key.identity.name == key_name && key.broker == Broker::Kis)?;
-            Some(KisCredentials { app_key: active.app_key.clone(), app_secret: active.app_secret.clone() })
-        })
+        pick_night_futures_credentials(assignment, &self.rest_keys)
     }
 
     pub(super) fn reload_shared_assignment(&mut self, notice: SharedJobsNotice) {
@@ -625,5 +626,71 @@ impl Daemon {
         }
         self.reporter.phase(previous_phase);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod night_futures_credential_tests {
+    use std::path::Path;
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::keys::{KeyIdentity, KeyRole};
+    use crate::protocol::KeyName;
+
+    fn rest_key(name: &str, broker: Broker, app_key: &str) -> ActiveKey {
+        ActiveKey {
+            broker,
+            identity: KeyIdentity { name: KeyName::parse(name).unwrap(), role: KeyRole::Rest, app_key_hash: format!("hash-{name}") },
+            app_key: Secret::new(app_key.to_owned()),
+            app_secret: Secret::new(format!("secret-{name}")),
+            token_path: Path::new("/tmp/token.json").to_owned(),
+            lock_path: Path::new("/tmp/collector.lock").to_owned(),
+        }
+    }
+
+    #[test]
+    fn selects_kis_credentials_from_futures_samples_and_falls_back_to_legacy_intraday_samples() {
+        let keys = vec![
+            rest_key("rest-01", Broker::Kiwoom, "KIWOOM-KEY"),
+            rest_key("rest-kis", Broker::Kis, "KIS-KEY-1"),
+        ];
+        let path = Path::new("/etc/collector-shared.json");
+
+        let pool_split = Assignment::parse(
+            &json!({"version": 1, "jobs": {"intraday_samples": {"keys": ["pool"]}, "futures_samples": {"keys": ["rest-kis"]}}}).to_string(),
+            path,
+            &keys,
+        )
+        .unwrap();
+        let creds = pick_night_futures_credentials(&pool_split, &keys).expect("pool + futures_samples");
+        assert_eq!((creds.app_key.expose().as_str(), creds.app_secret.expose().as_str()), ("KIS-KEY-1", "secret-rest-kis"));
+
+        let rest_split = Assignment::parse(
+            &json!({"version": 1, "jobs": {"intraday_samples": {"keys": ["rest-01"]}, "futures_samples": {"keys": ["rest-kis"]}}}).to_string(),
+            path,
+            &keys,
+        )
+        .unwrap();
+        let creds = pick_night_futures_credentials(&rest_split, &keys).expect("rest-01 + futures_samples");
+        assert_eq!(creds.app_key.expose().as_str(), "KIS-KEY-1");
+
+        let legacy = Assignment::parse(
+            &json!({"version": 1, "jobs": {"intraday_samples": {"keys": ["rest-kis"]}}}).to_string(),
+            path,
+            &keys,
+        )
+        .unwrap();
+        let creds = pick_night_futures_credentials(&legacy, &keys).expect("legacy intraday_samples");
+        assert_eq!(creds.app_key.expose().as_str(), "KIS-KEY-1");
+
+        let spot_only = Assignment::parse(
+            &json!({"version": 1, "jobs": {"intraday_samples": {"keys": ["pool"]}}}).to_string(),
+            path,
+            &keys,
+        )
+        .unwrap();
+        assert!(pick_night_futures_credentials(&spot_only, &keys).is_none());
     }
 }

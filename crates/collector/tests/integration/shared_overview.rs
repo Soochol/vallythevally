@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::{Router, body::Body, http::Request};
 use collector::protocol::KeyName;
-use collector::shared::{IntradaySamplesJob, JobCall, JobName, Market, SharedJob, Slice};
+use collector::shared::{FuturesSamplesJob, IntradaySamplesJob, JobCall, JobName, Market, SharedJob, Slice};
 use collector::universe::{ListedStock, ListingFile, write_listing};
 use domain::{KstDate, KstTime, Symbol, SymbolInfo, SymbolKind, TimeOfDay};
 use futures::future::BoxFuture;
@@ -52,7 +52,12 @@ fn all_indices(whole: (&str, &str)) -> Value {
 
 fn sector_flows(base_day: &str, whole_code: &str) -> Value {
     let number = base_day.parse::<i64>().unwrap() % 1000;
-    let row = |code: &str, name: &str, individual: i64| json!({"inds_cd": code, "inds_nm": name, "cur_prc": "+658091", "flu_rt": "349", "ind_netprps": individual.to_string(), "frgnr_netprps": "+6473", "orgn_netprps": "+1893"});
+    let row = |code: &str, name: &str, individual: i64| json!({
+        "inds_cd": code, "inds_nm": name, "cur_prc": "+658091", "flu_rt": "349",
+        "ind_netprps": individual.to_string(), "frgnr_netprps": "+6473", "orgn_netprps": "+1893",
+        "sc_netprps": "11", "invtrt_netprps": "-12", "endw_netprps": "13", "samo_fund_netprps": "-14",
+        "insrnc_netprps": "15", "bank_netprps": "-16", "jnsinkm_netprps": "17", "natn_netprps": "-18", "etc_corp_netprps": "19"
+    });
     json!({"inds_netprps": [row(&format!("{whole_code}_AL"), "종합", number), row("013_AL", "전기전자", -number)], "return_code": 0, "return_msg": "정상적으로 처리되었습니다"})
 }
 
@@ -511,6 +516,19 @@ impl KisTransport for FuturesFakeKis {
                 "output": [{"bsop_hour": "100000", "whol_smtn_ntby_tr_pbmn": "345603"}]
             })
             .to_string()
+        } else if request.path == broker_io::kis::api::KisApiId::FuturesPrice.path() {
+            json!({
+                "rt_cd": "0",
+                "msg_cd": "MCA00000",
+                "output1": {
+                    "futs_prpr": "365.50",
+                    "futs_sdpr": "362.00",
+                    "mrkt_basis": "0.42",
+                    "hts_otst_stpl_qty": "312450",
+                    "acml_vol": "128900"
+                }
+            })
+            .to_string()
         } else {
             json!({"rt_cd": "1", "msg_cd": "EGW00000", "msg1": "시험용 거절"}).to_string()
         };
@@ -681,4 +699,123 @@ async fn missing_1610_tick_after_restart_still_seals_futures_ledger_at_1611_from
     .unwrap();
     let (rows_after, _) = server::market_overview::read_records(&ledger).unwrap().unwrap();
     assert_eq!(rows_after.len(), 1);
+}
+
+struct SyntheticFuturesMaster;
+
+impl broker_io::kis::futures_master::FuturesMasterDownload for SyntheticFuturesMaster {
+    fn download_index_futures_master(&self) -> BoxFuture<'static, Result<Vec<u8>, broker_io::kis::futures_master::FuturesMasterError>> {
+        use std::io::Write;
+        let text = "1|A01612|KR4A01612000|KOSPI200 F 202612|0|0.00|1|2001|KOSPI200\r\n";
+        let mut cursor = std::io::Cursor::new(Vec::new());
+        {
+            let mut writer = zip::ZipWriter::new(&mut cursor);
+            writer.start_file("fo_idx_code_mts.mst", zip::write::SimpleFileOptions::default()).unwrap();
+            writer.write_all(text.as_bytes()).unwrap();
+            writer.finish().unwrap();
+        }
+        let bytes = cursor.into_inner();
+        Box::pin(async move { Ok(bytes) })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn split_spot_and_futures_samples_collect_full_day_with_institution_detail_program_split_and_single_futures_ledger() {
+    let folders = Folders::new();
+    let shared = folders.shared();
+    let clock = Clock::fake(at(monday(), 8, 40, 0));
+    let kiwoom = FakeKiwoom::default();
+    let kiwoom_rest = kiwoom.rest(&clock);
+    let kis = FuturesFakeKis::default();
+    let kis_rest = futures_kis_rest(&kis, &clock, folders.data.path());
+    let spot_job = JobName::IntradaySamples.job();
+    let futures_job = FuturesSamplesJob::with_master(Arc::new(SyntheticFuturesMaster));
+    let kiwoom_key = key("rest-01");
+    let kis_key = key("rest-kis");
+
+    let start = at(monday(), 8, 40, 0).unix();
+    let end = at(monday(), 16, 15, 0).unix();
+    for minute in (start..=end).step_by(60) {
+        let delta = minute - clock.now().unix();
+        if delta > 0 {
+            clock.jump(delta);
+        }
+        run_once(spot_job.as_ref(), Market::Kiwoom(&kiwoom_rest), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kiwoom], key: &kiwoom_key })
+            .await
+            .unwrap();
+        run_once(&futures_job, Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kis], key: &kis_key })
+            .await
+            .unwrap();
+    }
+
+    let lines = samples_file(&shared, "20261109");
+    let investors: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "investors").collect();
+    let programs: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "program").collect();
+    let futures_flow: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "futures").collect();
+    let futures_price: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "futuresPrice").collect();
+
+    assert_eq!(investors.len(), 391 * 2, "09:00~15:30 코스피·코스닥 투자자 표본");
+    for row in &investors {
+        assert_eq!(
+            row["value"]["institution_detail"],
+            json!({
+                "financialInvestment": 11, "investmentTrust": -12, "pensionFund": 13, "privateFund": -14,
+                "insurance": 15, "bank": -16, "otherFinancial": 17, "state": -18, "otherCorporation": 19
+            }),
+            "현물 투자자 표본에 기관 세부 9칸이 모두 들어 있어야 한다"
+        );
+    }
+    assert_eq!(programs.len(), 391 * 2, "09:00~15:30 코스피·코스닥 프로그램 표본");
+    for row in &programs {
+        assert_eq!(row["value"]["arbitrage_million_won"], json!(20_885));
+        assert_eq!(row["value"]["non_arbitrage_million_won"], json!(324_718));
+    }
+    assert_eq!(futures_flow.len(), 446, "08:45~16:10 선물 수급 분마다 1건");
+    assert_eq!(futures_price.len(), 421, "08:45~15:45 선물 가격 분마다 1건");
+
+    let ledger = server::market_overview::ledger_path(&shared);
+    let (rows, errors) = server::market_overview::read_records(&ledger).unwrap().unwrap();
+    assert_eq!((rows.len(), errors), (1, 0), "선물 원장은 하루 1줄");
+    assert_eq!(rows[0].day.0, monday());
+    assert_eq!(rows[0].closed_at, at(monday(), 16, 10, 0).unix());
+}
+
+#[tokio::test(start_paused = true)]
+async fn legacy_kis_only_intraday_samples_keeps_spot_totals_futures_and_ledger() {
+    let folders = Folders::new();
+    let shared = folders.shared();
+    let clock = Clock::fake(at(monday(), 8, 40, 0));
+    let kis = FuturesFakeKis::default();
+    let kis_rest = futures_kis_rest(&kis, &clock, folders.data.path());
+    let job = IntradaySamplesJob::with_master(Arc::new(SyntheticFuturesMaster));
+    let kis_key = key("rest-kis");
+
+    let start = at(monday(), 8, 40, 0).unix();
+    let end = at(monday(), 16, 15, 0).unix();
+    for minute in (start..=end).step_by(60) {
+        let delta = minute - clock.now().unix();
+        if delta > 0 {
+            clock.jump(delta);
+        }
+        run_once(&job, Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kis], key: &kis_key })
+            .await
+            .unwrap();
+    }
+
+    let lines = samples_file(&shared, "20261109");
+    let investors: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "investors").collect();
+    let programs: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "program").collect();
+    let futures_flow: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "futures").collect();
+    let futures_price: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "futuresPrice").collect();
+
+    assert_eq!(investors.len(), 391 * 2);
+    assert!(investors.iter().all(|row| row["value"]["foreign_eok"] == json!(200)));
+    assert_eq!(programs.len(), 391 * 2);
+    assert!(programs.iter().all(|row| row["value"]["total_million_won"] == json!(345_603)));
+    assert_eq!(futures_flow.len(), 446);
+    assert_eq!(futures_price.len(), 421);
+
+    let ledger = server::market_overview::ledger_path(&shared);
+    let (rows, errors) = server::market_overview::read_records(&ledger).unwrap().unwrap();
+    assert_eq!((rows.len(), errors), (1, 0));
 }

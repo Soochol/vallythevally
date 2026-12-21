@@ -111,3 +111,104 @@ test("신용융자 잔고는 시장마다 증감 선을 그리고 마지막 잔�
   }
   await expect(section(page, "turnoverCredit")).toBeVisible();
 });
+
+test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 기관 세부 9칸과 차익·비차익 합계가 나오고, 세부가 일부 날만 있으면 있는 날만 더하고 날 수를 함께 보인다", async ({ page, scenario }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  const isoDay = (index: number) => new Date(Date.UTC(2021, 0, 1 + index)).toISOString().slice(0, 10);
+
+  const makeDays = (total: number, withDetail: number) =>
+    Array.from({ length: total }, (_, index) => ({
+      date: isoDay(index),
+      individualEok: -10,
+      foreignEok: 20,
+      institutionEok: -10,
+      ...(index < withDetail
+        ? {
+            institutionDetailEok: {
+              financialInvestment: 10,
+              investmentTrust: -5,
+              pensionFund: 8,
+              privateFund: -3,
+              insurance: 4,
+              bank: -2,
+              otherFinancial: 6,
+              state: -1,
+              otherCorporation: 7,
+            },
+          }
+        : {}),
+    }));
+
+  const makeProgram = (total: number) =>
+    Array.from({ length: total }, (_, index) => ({
+      date: isoDay(index),
+      arbitrageEok: 3,
+      nonArbitrageEok: -5,
+      totalEok: -2,
+    }));
+
+  scenario.on(
+    (url) => url.pathname === "/api/market-overview/flow" && url.searchParams.get("market") === "kospi",
+    (request) => {
+      const period = new URL(request.url()).searchParams.get("period") ?? "20";
+      const counts: Record<string, [number, number]> = {
+        "20": [20, 20],
+        "60": [60, 38],
+        "120": [120, 120],
+        "1y": [250, 250],
+        "3y": [750, 750],
+        "5y": [1250, 900],
+      };
+      const [total, detailDays] = counts[period] ?? [20, 20];
+      return {
+        body: {
+          context: { market: "kospi", phase: "regular", receivedAt: 1_794_186_000, source: "kiwoom" },
+          period,
+          investors: { status: "ok", value: makeDays(total, detailDays) },
+          program: { status: "ok", value: makeProgram(total) },
+        },
+      };
+    },
+  );
+
+  await page.goto("/market");
+  const rail = page.getByTestId("institution-rail");
+
+  await periodOf(page).getByRole("button", { name: "20일", exact: true }).click();
+  await expect(rail.locator('button[data-line="financialInvestment"] b')).toHaveText("+200억");
+  await expect(rail.locator('button[data-line="investmentTrust"] b')).toHaveText("−100억");
+  await expect(rail.locator('button[data-line="pensionFund"] b')).toHaveText("+160억");
+  await expect(rail.locator('button[data-line="privateFund"] b')).toHaveText("−60억");
+  await expect(rail.locator('button[data-line="insurance"] b')).toHaveText("+80억");
+  await expect(rail.locator('button[data-line="bank"] b')).toHaveText("−40억");
+  await expect(rail.locator('button[data-line="otherFinancial"] b')).toHaveText("+120억");
+  await expect(rail.locator('button[data-line="state"] b')).toHaveText("−20억");
+  await expect(rail.locator('button[data-line="otherCorporation"] b')).toHaveText("+140억");
+  await expect(rail.locator('button[data-line="arbitrage"] b')).toHaveText("+60억");
+  await expect(rail.locator('button[data-line="nonArbitrage"] b')).toHaveText("−100억");
+  await expect(rail.getByTestId("institution-detail-coverage")).toHaveCount(0);
+
+  await periodOf(page).getByRole("button", { name: "60일", exact: true }).click();
+  await expect(rail.locator('button[data-line="financialInvestment"] b')).toHaveText("+380억");
+  await expect(rail.locator('button[data-line="otherCorporation"] b')).toHaveText("+266억");
+  await expect(rail.locator('button[data-line="arbitrage"] b')).toHaveText("+180억");
+  await expect(rail.locator('button[data-line="nonArbitrage"] b')).toHaveText("−300억");
+  await expect(rail.getByTestId("institution-detail-coverage")).toHaveText("38/60일");
+  await section(page, "top").screenshot({ path: testInfo.outputPath("period-60d-partial-detail.png") });
+
+  for (const [label, expectedFin, expectedCoverage] of [
+    ["120일", "+1,200억", null],
+    ["1년", "+2,500억", null],
+    ["3년", "+7,500억", null],
+    ["5년", "+9,000억", "900/1250일"],
+  ] as const) {
+    await periodOf(page).getByRole("button", { name: label, exact: true }).click();
+    await expect(rail.locator('button[data-line="financialInvestment"] b')).toHaveText(expectedFin);
+    if (expectedCoverage === null) {
+      await expect(rail.getByTestId("institution-detail-coverage")).toHaveCount(0);
+    } else {
+      await expect(rail.getByTestId("institution-detail-coverage")).toHaveText(expectedCoverage);
+    }
+  }
+});
