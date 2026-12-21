@@ -177,6 +177,50 @@ async fn keeps_day_that_failed_verification() {
     assert_eq!(log_for(data.path(), NOV_3)["action"], json!("kept"));
 }
 
+fn write_day_with_double_signs_and_system_frames(data: &Path, date: u32) {
+    let expected_quote = |quantity: &str| json!({"trnm": "REAL", "data": [{"type": "0H", "item": "005930_AL", "values": {"10": "+237500", "15": quantity}}]});
+    let lines = [
+        good_frame(date, 0),
+        frame_line(date, 100, &expected_quote("--2")),
+        frame_line(date, 200, &expected_quote("+-4")),
+        frame_line(date, 300, &json!({"trnm": "SYSTEM", "code": "R00000", "message": "[장중 거래정지 지정/제개]"})),
+    ];
+    write_raw_lines(data, date, &lines);
+}
+
+#[tokio::test]
+async fn deletes_a_day_whose_raw_has_double_signs_and_system_frames() {
+    let data = data_with_first_day();
+    write_day_with_double_signs_and_system_frames(data.path(), NOV_3);
+    finalize(data.path(), NOV_3);
+    let calendar = calendar(data.path(), Vec::new()).await;
+
+    prune_raw(data.path(), NOV_20, &calendar, &settings()).unwrap();
+
+    assert_eq!(log_for(data.path(), NOV_3)["action"], json!("deleted"), "{}", log_for(data.path(), NOV_3));
+    assert!(!raw_exists(data.path(), NOV_3));
+}
+
+#[tokio::test]
+async fn finalizing_again_frees_a_day_kept_by_an_older_verify_file() {
+    let data = data_with_first_day();
+    write_day_with_double_signs_and_system_frames(data.path(), NOV_3);
+    finalize(data.path(), NOV_3);
+    let older = json!({"passed": true, "lines": {"unfinalized": {"total": 3, "kinds": {"unparsable_value": 2, "other_frame": 1}}}});
+    fs::write(data.path().join("store").join(NOV_3.to_string()).join("verify.json"), older.to_string()).unwrap();
+    let calendar = calendar(data.path(), Vec::new()).await;
+
+    prune_raw(data.path(), NOV_20, &calendar, &settings()).unwrap();
+    let kept = log_for(data.path(), NOV_3);
+    assert_eq!((&kept["action"], &kept["reason"], &kept["total"]), (&json!("kept"), &json!("unfinalized"), &json!(3)));
+    assert!(raw_exists(data.path(), NOV_3));
+
+    finalize(data.path(), NOV_3);
+    prune_raw(data.path(), NOV_20, &calendar, &settings()).unwrap();
+    assert_eq!(log_for(data.path(), NOV_3)["action"], json!("deleted"), "{}", log_for(data.path(), NOV_3));
+    assert!(!raw_exists(data.path(), NOV_3));
+}
+
 #[tokio::test]
 async fn keeps_day_with_unfinalized_kinds() {
     let data = data_with_first_day();

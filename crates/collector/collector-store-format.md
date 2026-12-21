@@ -47,6 +47,7 @@ store/placement/.lock        옮기기와 올리기가 같은 날을 동시에 �
 - 형은 정수(`BIGINT`), 실수(`DOUBLE`), 문자(`VARCHAR`)다. 키움 명세는 모든 값을 문자열이라 적는다. 형은 열 표 아래 "형을 정한 방법"을 따른다.
 - 원문 값이 JSON 숫자이면 적힌 글자 그대로를 값으로 본다(`1.50`은 글자 열에서 `1.50`이다). 숫자 열은 앞뒤 공백을 뗀 글자를 읽는다. 빈 글자는 `NULL`이다. 정수 열에서 `-0`은 `0`이다. 문자 열은 원문 글자 그대로이고(공백 한 칸도 그대로) 빈 글자는 빈 문자열이다.
 - 부호 처리는 다음과 같다. 키움은 숫자에 `+`나 `-`를 붙인다. `-`는 수의 일부로 저장한다. 값이 가격인 FID에서 부호는 등락 방향이므로(`현재가 -20800`은 20,800원이고 전일 종가보다 낮다) 가격으로 쓰려면 절댓값을 취한다. 거래량 `15`에서 `+`는 매수 체결, `-`는 매도 체결이다. `+`는 정수·실수 값으로 남지 않는다(`+82`와 `82`가 같다). 그래서 정수·실수 열마다 `f<FID>_plus`(`BOOLEAN`, 빈 값 없음)가 있다. 원문 글자(공백을 떼기 전)가 `+`로 시작하면 `true`이고, 부호가 없거나 앞이 공백이거나 값이 없으면 `false`다. 문자 열에는 `_plus`가 없다.
+- 예상체결(`0H`) 수량 `15`는 `--2`, `+-4`처럼 부호가 두 개인 값으로도 온다. 정수·실수 열은 이 두 모양을 마지막 부호로 읽어 `-2`, `-4`로 저장하고, `_plus`는 위 규칙대로 첫 글자로 정한다(`--2`는 `false`, `+-4`는 `true`). 그래서 `--2`와 `-2`는 행에서 구분되지 않고, 두 부호 값의 수만 `verify.json`의 `double_signed_values`에 남는다. 첫 부호의 뜻은 확인되지 않았다. `-+3`이나 `---2` 같은 다른 모양은 읽지 않고 `unparsable_value`로 센다.
 - FID 키는 앞자리 0과 부호가 없는 십진수 글자여야 한다. `+10`이나 `010`은 명세 밖 FID다. 한 항목에 같은 FID가 두 번 나오면 뒤의 값을 저장하고 `unparsable_value`로 센다. 명세에 없는 FID는 열이 없다. 명세 밖 FID가 든 프레임은 정리 못 한 줄로 세고(`verify.json`) 원문에만 남는다. 그 항목의 나머지 FID는 행으로 저장된다.
 
 ### 시각의 기준
@@ -67,11 +68,13 @@ store/placement/.lock        옮기기와 올리기가 같은 날을 동시에 �
 |---|---|
 | `format_version`, `date`, `buckets` | 형식 버전, 날짜(`YYYYMMDD` 수), 버킷 수 |
 | `passed` | Parquet을 다시 읽은 종목·타입별 행 수와 첫·끝 `recv_ms`가 원문에서 센 값과 모두 같으면 `true`. 파일이 종목·시각 순이 아니거나 종목이 자기 버킷 파일에 있지 않거나 파일을 읽을 수 없어도 `false`다. |
-| `lines` | 원문 줄을 셋으로 나눈 개수. `finalized`(정리됨: 줄의 모든 내용이 Parquet에 든 실시간 프레임), `control`(제어: LOGIN·REG 응답, `live`·`down` 사건), `unfinalized`(정리 못 함). `total`은 셋의 합이다. |
+| `lines` | 원문 줄을 셋으로 나눈 개수. `finalized`(정리됨: 줄의 모든 내용이 Parquet에 든 실시간 프레임), `control`(제어: LOGIN·REG 응답, SYSTEM 알림, `live`·`down` 사건), `unfinalized`(정리 못 함). `total`은 셋의 합이다. |
 | `lines.unfinalized` | `total`과 종류별 `kinds`. 줄 하나는 한 종류로만 센다. 아홉 종류가 늘 있다(0이어도 적는다). |
 | `unknown_realtime_types` | 모르는 실시간 타입 코드 → 항목 수 |
 | `unknown_fids` | 타입 → 명세에 없는 FID(글자) → 나온 횟수 |
 | `unparsable_values` | 타입 → FID → 형대로 읽을 수 없어 `NULL`로 저장한 값의 횟수 |
+| `double_signed_values` | 타입 → FID → 부호 모양(`--`, `+-`) → 마지막 부호로 읽어 저장한 값의 횟수 |
+| `system_frames` | `trnm`이 `SYSTEM`인 프레임을 원문 순서로 적은 목록. `recv_ms`, `code`, `message`(원문 값 그대로, 없으면 `null`). 거래정지 지정·재개와 토큰 만료 알림이 여기 든다 |
 | `rows` | 타입 → 종목 → `rows`·`first_recv_ms`·`last_recv_ms`. Parquet을 다시 읽어 센 값이다. `passed`이면 원문 값과 같다. |
 | `symbol_messages` | `item`별 `REAL` 항목 수(타입을 가리지 않고 모르는 타입도 센다). 다음 날 수집 계획이 부하로 쓴다. |
 | `mismatch_count`, `mismatches` | 다른 곳의 수와 처음 100개. `kind`는 `rows`(행 수나 `recv_ms`가 다름), `order`, `bucket`, `schema`, `unreadable_file`이다. |
@@ -85,7 +88,7 @@ store/placement/.lock        옮기기와 올리기가 같은 날을 동시에 �
 | `unknown_realtime_type` | 받는 열한 타입이 아닌 항목이 든 프레임 |
 | `unknown_fid` | 명세에 없는 FID가 든 프레임 |
 | `unparsable_value` | 값을 열의 형으로 읽을 수 없는 프레임 |
-| `other_frame` | `trnm`이 `REAL`·`LOGIN`·`REG`가 아니거나 `trnm`이 없는 JSON. REST 원문이 여기 든다 |
+| `other_frame` | `trnm`이 `REAL`·`LOGIN`·`REG`·`SYSTEM`이 아니거나 `trnm`이 없는 JSON. REST 원문이 여기 든다 |
 | `non_json_text` | JSON이 아닌 글자 줄 |
 | `broken_line` | 줄 모양이 깨진 줄 |
 | `truncated_file`, `unreadable_file` | 줄이 아니라 읽지 못한 파일 하나를 센다 |

@@ -12,7 +12,7 @@ use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use serde::Serialize;
 
 use super::merge::{METADATA_BUCKETS, into_io};
-use super::scan::{RowStat, Tally, Unfinalized};
+use super::scan::{RowStat, SystemFrame, Tally, Unfinalized};
 use super::schema::{self, FORMAT_VERSION, RECV_MS_COLUMN, SYMBOL_COLUMN, bucket_of};
 
 pub const VERIFY_FILE_NAME: &str = "verify.json";
@@ -86,6 +86,8 @@ pub struct VerifyReport {
     pub unknown_realtime_types: BTreeMap<String, u64>,
     pub unknown_fids: BTreeMap<String, BTreeMap<String, u64>>,
     pub unparsable_values: BTreeMap<String, BTreeMap<String, u64>>,
+    pub double_signed_values: BTreeMap<String, BTreeMap<String, BTreeMap<&'static str, u64>>>,
+    pub system_frames: Vec<SystemFrame>,
     pub rows: BTreeMap<String, BTreeMap<String, StatJson>>,
     pub symbol_messages: BTreeMap<String, u64>,
     pub mismatch_count: u64,
@@ -173,6 +175,8 @@ pub fn verify_store(store_dir: &Path, date: u32, buckets: usize, threads: usize,
         unparsable_values: nested_counts(
             tally.unparsable_values.iter().map(|((type_index, fid), count)| (*type_index, fid.to_string(), *count)),
         ),
+        double_signed_values: double_signed_counts(tally),
+        system_frames: tally.system_frames.clone(),
         rows: schema::types()
             .iter()
             .zip(&parquet_rows)
@@ -207,6 +211,15 @@ fn nested_counts(entries: impl Iterator<Item = (usize, String, u64)>) -> BTreeMa
         nested.entry(schema::types()[type_index].code.clone()).or_default().insert(fid, count);
     }
     nested
+}
+
+fn double_signed_counts(tally: &Tally) -> BTreeMap<String, BTreeMap<String, BTreeMap<&'static str, u64>>> {
+    let mut counts: BTreeMap<String, BTreeMap<String, BTreeMap<&'static str, u64>>> = BTreeMap::new();
+    for ((type_index, fid, double_sign), count) in &tally.double_signed_values {
+        let code = schema::types()[*type_index].code.clone();
+        counts.entry(code).or_default().entry(fid.to_string()).or_default().insert(double_sign.key(), *count);
+    }
+    counts
 }
 
 fn relative(store_dir: &Path, path: &Path) -> String {
