@@ -54,7 +54,7 @@ pub(super) fn is_operator_key(operators: &HashSet<AccountId>, key: Option<&str>)
     key.and_then(|raw| AccountId::from_base64url(raw).ok()).is_some_and(|account| operators.contains(&account))
 }
 
-pub(super) fn new_id(prefix: &str) -> String {
+pub(crate) fn new_id(prefix: &str) -> String {
     format!("{prefix}_{}", random_string(18))
 }
 
@@ -81,7 +81,7 @@ pub(super) async fn active_sanction_in(connection: &mut SqliteConnection, accoun
     Ok(row.map(|(reason, _)| reason))
 }
 
-pub(super) async fn insert_live_event_in(
+pub(crate) async fn insert_live_event_in(
     connection: &mut SqliteConnection,
     kind: &str,
     target_account: Option<&str>,
