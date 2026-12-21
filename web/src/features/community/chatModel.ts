@@ -30,6 +30,8 @@ export interface ChatGroupItem {
   readonly accountId: string | null;
   readonly authorName: string;
   readonly authorIsOperator: boolean;
+  readonly authorLevel: number | null;
+  readonly authorAttendanceDays: number | null;
   readonly activeSanction: ChatAuthorSanctionItem | null;
   readonly messages: readonly [ChatMessageItem, ...ChatMessageItem[]];
 }
@@ -88,6 +90,12 @@ export function sanctionDurationLabel(duration: SanctionDuration): string {
   }
 }
 
+export function sanctionAppliedMessage(authorName: string, duration: SanctionDuration): string {
+  const durationText =
+    duration === "permanent" ? "영구히" : `${sanctionDurationLabel(duration)} 동안`;
+  return `${authorName} 님의 활동을 ${durationText} 제한했습니다`;
+}
+
 export function buildChatTimeline(
   messages: readonly ChatMessageItem[],
   calendar: ChatTimelineCalendar,
@@ -107,6 +115,8 @@ export function buildChatTimeline(
     readonly accountId: string | null;
     readonly authorName: string;
     readonly authorIsOperator: boolean;
+    authorLevel: number | null;
+    authorAttendanceDays: number | null;
     activeSanction: ChatAuthorSanctionItem | null;
     readonly messages: [ChatMessageItem, ...ChatMessageItem[]];
   } | null = null;
@@ -156,10 +166,20 @@ export function buildChatTimeline(
       prevMsg.accountId === msg.accountId &&
       msg.createdAtMs - prevMsg.createdAtMs <= CHAT_GROUP_WINDOW_MS;
 
+    const hideLevel = msg.authorIsOperator || msg.accountId === null;
+    const msgLevel = hideLevel ? null : (msg.authorLevel ?? null);
+    const msgAttendanceDays = hideLevel ? null : (msg.authorAttendanceDays ?? null);
+
     if (canJoin && activeGroup !== null) {
       activeGroup.messages.push(msg);
       if (msg.authorSanction !== undefined) {
         activeGroup.activeSanction = msg.authorSanction;
+      }
+      if (msgLevel !== null) {
+        activeGroup.authorLevel = msgLevel;
+      }
+      if (msgAttendanceDays !== null) {
+        activeGroup.authorAttendanceDays = msgAttendanceDays;
       }
     } else {
       activeGroup = {
@@ -169,6 +189,8 @@ export function buildChatTimeline(
         accountId: msg.accountId,
         authorName: msg.authorName,
         authorIsOperator: msg.authorIsOperator,
+        authorLevel: msgLevel,
+        authorAttendanceDays: msgAttendanceDays,
         activeSanction: msg.authorSanction ?? null,
         messages: [msg],
       };

@@ -36,6 +36,7 @@ export interface PostItem {
   readonly authorAccount: string | null;
   readonly authorName: string;
   readonly authorIsOperator: boolean;
+  readonly authorLevel?: number | null;
   readonly isMine: boolean;
   readonly pinnedNotice: boolean;
   readonly editorPick: boolean;
@@ -57,6 +58,7 @@ export interface CommentItem {
   readonly authorAccount: string | null;
   readonly authorName: string;
   readonly authorIsOperator: boolean;
+  readonly authorLevel?: number | null;
   readonly isMine: boolean;
   readonly hidden: boolean;
   readonly hiddenReason: string | null;
@@ -86,6 +88,8 @@ export interface ChatMessageItem {
   readonly accountId: string | null;
   readonly authorName: string;
   readonly authorIsOperator: boolean;
+  readonly authorLevel?: number | null;
+  readonly authorAttendanceDays?: number | null;
   readonly isMine: boolean;
   readonly body: string;
   readonly hidden: boolean;
@@ -99,7 +103,37 @@ export interface ChatMessageItem {
 export interface MutedAccountItem {
   readonly accountId: string;
   readonly displayName: string;
+  readonly level?: number | null;
   readonly createdAtMs: number;
+}
+
+export interface CommunityProfile {
+  readonly accountId: string;
+  readonly displayName: string;
+  readonly isOperator: boolean;
+  readonly level: number | null;
+  readonly attendanceDays: number | null;
+  readonly postCount: number | null;
+  readonly commentCount: number | null;
+  readonly editorPickCount: number | null;
+  readonly activeSanction?: ChatAuthorSanctionItem | null;
+}
+
+export interface MyLevelSummary {
+  readonly isOperator: boolean;
+  readonly level: number | null;
+  readonly score: number;
+  readonly currentLevelScore: number;
+  readonly nextLevelScore: number | null;
+  readonly pointsToNextLevel: number | null;
+  readonly todayAttendancePoints: number;
+  readonly todayAttendanceMax: number;
+  readonly todayWritingPoints: number;
+  readonly todayWritingMax: number;
+  readonly attendanceDays: number;
+  readonly postCount: number;
+  readonly commentCount: number;
+  readonly editorPickCount: number;
 }
 
 export interface BroadcastItem {
@@ -341,6 +375,14 @@ export function reportContent(payload: {
 
 export function fetchMutedAccounts(signal?: AbortSignal): Promise<{ mutes: readonly MutedAccountItem[] }> {
   return getJson<{ mutes: readonly MutedAccountItem[] }>("/v1/community/mutes", signal);
+}
+
+export function fetchCommunityProfile(accountId: string, signal?: AbortSignal): Promise<CommunityProfile> {
+  return getJson<CommunityProfile>(`/v1/community/profiles/${encodeURIComponent(accountId)}`, signal);
+}
+
+export function fetchMyLevel(signal?: AbortSignal): Promise<MyLevelSummary> {
+  return getJson<MyLevelSummary>("/v1/community/me/level", signal);
 }
 
 export function muteAccount(accountId: string): Promise<void> {

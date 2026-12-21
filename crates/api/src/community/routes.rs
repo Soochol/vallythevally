@@ -1,10 +1,10 @@
 use super::image::{ImageError, ImageFormat, sanitize_image};
 use super::live::{ConnectionGuard, LiveRecord};
 use super::model::{
-    BroadcastListResponse, BroadcastResponse, ChatListResponse, CreateBroadcastRequest, CreateCommentRequest, CreateCommentResponse, CreateMuteRequest, CreatePostRequest, CreatePostResponse,
-    CreateReportRequest, CreateReportResponse, CreateSanctionRequest, FeedSort, HidePostRequest, HidePostResponse, ImageUploadResponse, InboxResponse, LiveFocusRequest, MarkInboxReadRequest,
-    MuteListResponse, OpsReportsResponse, PickPostRequest, PickPostResponse, PostCategory, PostDetailResponse, PostKind, PostListResponse, ResolveReportsRequest, ResolveReportsResponse,
-    SanctionListResponse, SanctionResponse, SendChatRequest, SendChatResponse, UpdateNicknameRequest, UpdateNicknameResponse, VoteResponse,
+    BroadcastListResponse, BroadcastResponse, ChatListResponse, CommunityProfileResponse, CreateBroadcastRequest, CreateCommentRequest, CreateCommentResponse, CreateMuteRequest, CreatePostRequest,
+    CreatePostResponse, CreateReportRequest, CreateReportResponse, CreateSanctionRequest, FeedSort, HidePostRequest, HidePostResponse, ImageUploadResponse, InboxResponse, LiveFocusRequest,
+    MarkInboxReadRequest, MuteListResponse, MyLevelResponse, OpsReportsResponse, PickPostRequest, PickPostResponse, PostCategory, PostDetailResponse, PostKind, PostListResponse,
+    ResolveReportsRequest, ResolveReportsResponse, SanctionListResponse, SanctionResponse, SendChatRequest, SendChatResponse, UpdateNicknameRequest, UpdateNicknameResponse, VoteResponse,
 };
 use super::policy::{
     DEFAULT_BROADCAST_HOURS, DISCLAIMER, MAX_BROADCAST_HOURS, validate_broadcast_content, validate_chat_body, validate_comment_body, validate_nickname, validate_report_reason,
@@ -54,6 +54,8 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/community/reports", post(create_report))
         .route("/v1/community/mutes", get(list_mutes).post(add_mute))
         .route("/v1/community/mutes/{account_id}", delete(remove_mute))
+        .route("/v1/community/profiles/{account_id}", get(get_profile))
+        .route("/v1/community/me/level", get(get_my_level))
         .route("/v1/community/chat", get(list_chat).post(send_chat))
         .route("/v1/community/chat/{id}", delete(delete_chat))
         .route("/v1/community/chat/{id}/vote", post(toggle_chat_vote))
@@ -67,6 +69,7 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/ops/community/reports", get(ops_list_reports))
         .route("/v1/ops/community/posts/{id}/pick", post(ops_pick_post))
         .route("/v1/ops/community/posts/{id}/hide", post(ops_hide_post))
+        .route("/v1/ops/community/comments/{id}/hide", post(ops_hide_comment))
         .route("/v1/ops/community/posts/{id}/resolve-reports", post(ops_resolve_reports))
         .route("/v1/ops/community/sanctions", get(ops_list_sanctions).post(ops_create_sanction))
         .route("/v1/ops/community/sanctions/{id}", delete(ops_lift_sanction))
@@ -281,8 +284,23 @@ async fn create_report(State(state): Shared, headers: HeaderMap, body: Bytes) ->
 
 async fn list_mutes(State(state): Shared, headers: HeaderMap) -> Result<Json<MuteListResponse>, ApiError> {
     let (_, session) = state.session(&headers).await?;
-    let mutes = store::list_mutes(&state.store, session.account).await?;
+    let mutes = store::list_mutes(&state.store, session.account, &state.config.operator.accounts).await?;
     Ok(Json(MuteListResponse { mutes }))
+}
+
+async fn get_profile(State(state): Shared, Path(account_id): Path<String>, headers: HeaderMap) -> Result<Json<CommunityProfileResponse>, ApiError> {
+    let (_, session) = state.session(&headers).await?;
+    let target = AccountId::from_base64url(account_id.trim()).map_err(|_| ApiError::not_found())?;
+    let profile = store::load_community_profile(&state.store, session.account, target, state.clock.now_ms(), &state.config.operator.accounts)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    Ok(Json(profile))
+}
+
+async fn get_my_level(State(state): Shared, headers: HeaderMap) -> Result<Json<MyLevelResponse>, ApiError> {
+    let (_, session) = state.session(&headers).await?;
+    let level = store::load_my_level(&state.store, session.account, state.clock.now_ms(), &state.config.operator.accounts).await?;
+    Ok(Json(level))
 }
 
 async fn add_mute(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
@@ -696,6 +714,17 @@ async fn ops_hide_post(State(state): Shared, Path(id): Path<String>, headers: He
     let request: HidePostRequest = parse_optional_body(&body)?;
     let hidden = request.hidden.unwrap_or(true);
     let outcome = store::hide_post(&state.store, id, hidden, request.reason, state.clock.now_ms())
+        .await
+        .map_err(map_write_error)?;
+    Ok(Json(HidePostResponse { hidden: outcome.hidden, hidden_reason: outcome.hidden_reason }))
+}
+
+async fn ops_hide_comment(State(state): Shared, Path(id): Path<String>, headers: HeaderMap, body: Bytes) -> Result<Json<HidePostResponse>, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let _ = require_operator(&state, &headers).await?;
+    let request: HidePostRequest = parse_optional_body(&body)?;
+    let hidden = request.hidden.unwrap_or(true);
+    let outcome = store::hide_comment(&state.store, id, hidden, request.reason)
         .await
         .map_err(map_write_error)?;
     Ok(Json(HidePostResponse { hidden: outcome.hidden, hidden_reason: outcome.hidden_reason }))

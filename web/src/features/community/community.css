@@ -285,6 +285,49 @@
   color: var(--text);
 }
 
+.comm-author-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.comm-author-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comm-author-btn:hover .comm-author-text {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.comm-author-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
+}
+
+.phone-board-detail-meta .comm-author-btn::after,
+.phone-board-comment-item .comm-author-btn::after,
+.comm-notes-compact .comm-author-btn::after {
+  content: "";
+  position: absolute;
+  inset: -13px 0;
+}
+
 .comm-op-badge {
   display: inline-flex;
   flex: none;

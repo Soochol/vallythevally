@@ -67,6 +67,10 @@ export interface ChatMessageGroupProps {
   readonly onToggleTools: (msgId: number) => void;
   readonly onVote: (msg: ChatMessageItem, isOwn: boolean) => void;
   readonly onReply: (msg: ChatMessageItem) => void;
+  readonly onOpenProfile: (params: {
+    readonly group: ChatGroupItem;
+    readonly anchor: HTMLElement;
+  }) => void;
   readonly onOpenMenu: (params: {
     readonly message: ChatMessageItem;
     readonly isOwn: boolean;
@@ -88,6 +92,7 @@ export function ChatMessageGroup({
   onToggleTools,
   onVote,
   onReply,
+  onOpenProfile,
   onOpenMenu,
 }: ChatMessageGroupProps) {
   const lastIndex = group.messages.length - 1;
@@ -211,18 +216,60 @@ export function ChatMessageGroup({
     );
   }
 
+  const avatar = (
+    <ChatAvatar
+      accountId={group.accountId}
+      isOperator={group.authorIsOperator}
+      level={group.authorLevel}
+      showLevelPill
+      size="md"
+      edge="overlay"
+    />
+  );
+
   return (
     <div className="ch-grp" data-group-author={group.accountId ?? "withdrawn"}>
-      <ChatAvatar accountId={group.accountId} isOperator={group.authorIsOperator} />
+      {group.accountId !== null ? (
+        <button
+          type="button"
+          className="ch-av-btn"
+          aria-label={`${group.authorName} 활동 기록 보기`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpenProfile({ group, anchor: event.currentTarget });
+          }}
+        >
+          {avatar}
+        </button>
+      ) : (
+        avatar
+      )}
       <div className="ch-col">
         <div className="ch-top">
-          <span className="ch-name">{group.authorName}</span>
+          {group.accountId !== null ? (
+            <button
+              type="button"
+              className="ch-name ch-name-btn"
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenProfile({ group, anchor: event.currentTarget });
+              }}
+            >
+              <span className="ch-name-text">{group.authorName}</span>
+            </button>
+          ) : (
+            <span className="ch-name">{group.authorName}</span>
+          )}
           {isOperator && group.activeSanction !== null && (
             <span className="ch-lim">
               제한 {sanctionDurationLabel(group.activeSanction.duration)}
             </span>
           )}
-          {group.authorIsOperator && <span className="comm-op-badge">운영</span>}
+          {group.authorIsOperator ? (
+            <span className="comm-op-badge">운영</span>
+          ) : group.authorAttendanceDays !== null ? (
+            <span className="ch-days num">출석 {group.authorAttendanceDays}일</span>
+          ) : null}
         </div>
         {bubbles}
       </div>

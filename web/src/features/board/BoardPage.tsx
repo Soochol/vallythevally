@@ -466,6 +466,8 @@ export function BoardPage() {
         onCreated={(post) => {
           setEditorOpen(false);
           void queryClient.invalidateQueries({ queryKey: ["community", "board"] });
+          void queryClient.invalidateQueries({ queryKey: ["community", "my-level"] });
+          void queryClient.invalidateQueries({ queryKey: ["community", "profile"] });
           navigate(`/board/${encodeURIComponent(post.id)}`);
         }}
       />

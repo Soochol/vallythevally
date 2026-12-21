@@ -37,6 +37,7 @@ import type { UiState } from "../../src/api/generated/UiState";
 import type { Venue } from "../../src/api/generated/Venue";
 import type { Watchlist } from "../../src/api/generated/Watchlist";
 import type { Watchlists } from "../../src/api/generated/Watchlists";
+import { defaultCommunityBaselineReply } from "./communityLevel";
 import { etfBaseline } from "./etf-data";
 import { KIWOOM_MARKET_SOURCE } from "./market-source";
 import { boardOf, EMPTY_KIWOOM_CATALOG, kiwoomBoardOf, parseOrder, parseSource, type KiwoomCatalog } from "../../dev/fakeHeatmapBoard";
@@ -467,21 +468,8 @@ export class Scenario {
       if (venue !== "combined" && venue !== "krx" && venue !== "nxt") return error(400, "bad_request", "Invalid venue");
       return { body: { available: true, venue, source: "priceMax", days: [], points: [] } satisfies QuoteDepthPage };
     }
-    if (path === "/v1/community/inbox" && method === "GET") {
-      return { body: { broadcasts: [], importantBanner: null, notifications: [], unreadCount: 0 } };
-    }
-    if (path === "/v1/community/posts" && method === "GET") {
-      return { body: { notices: [], posts: [], total: 0, hasMore: false } };
-    }
-    if (path === "/v1/community/chat" && method === "GET") {
-      return { body: { messages: [], onlineCount: 0 } };
-    }
-    if (path === "/v1/live" && method === "GET") {
-      return { text: 'retry: 60000\nevent: ready\ndata: {"connectionId":"e2e-conn"}\n\n' };
-    }
-    if (path === "/v1/live/focus" && method === "POST") {
-      return { status: 204 };
-    }
+    const communityReply = defaultCommunityBaselineReply(path, method);
+    if (communityReply) return communityReply;
     const description = `Unconfigured API fixture: ${method} ${url.pathname}${url.search}`;
     this.failures.push(description);
     return error(599, "internal", description);

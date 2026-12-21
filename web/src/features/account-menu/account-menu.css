@@ -24,6 +24,20 @@
 .acct-head-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: var(--fs-b); font-weight: 500; }
 .acct-head-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: var(--ctrl-fs-s); }
 
+.acct-me-level { display: flex; flex-direction: column; gap: var(--s1); }
+.acct-me-lv { --lv-tone: var(--lv-1); display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; gap: var(--s3); padding: var(--s1) 0 var(--s2); }
+.acct-me-lv-text { min-width: 0; }
+.acct-me-lv-text b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: var(--fs-b); font-weight: 600; }
+.acct-me-lv-text p { margin: var(--s0) 0 var(--s2); color: var(--text-2); font-size: var(--fs-s); }
+.acct-me-bar { height: 6px; border-radius: var(--r-round); background: color-mix(in srgb, var(--lv-tone) 22%, transparent); overflow: hidden; }
+.acct-me-bar-fill { display: block; height: 100%; border-radius: var(--r-round); background: var(--lv-tone); }
+.acct-me-today { display: flex; justify-content: space-between; gap: var(--s2); margin: 0; padding: var(--s1) 0; color: var(--text-2); font-size: var(--fs-s); }
+.acct-me-today b { color: var(--text); font-weight: 600; }
+.acct-me-rule { margin: 0; }
+.acct-me-rule summary { padding: var(--s1) 0; color: var(--text-2); font-size: var(--fs-s); cursor: pointer; }
+.acct-me-rule summary:focus-visible { outline: none; box-shadow: var(--ring-focus); border-radius: var(--r-s); }
+.acct-me-rule ul { margin: var(--s1) 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-s); line-height: 1.7; }
+
 .acct-key { display: flex; flex-direction: column; gap: var(--ctrl-gap-s); padding: 0 var(--ctrl-pad-x); font-size: var(--fs-s); color: var(--text-2); }
 .acct-key-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
 .acct-key p { margin: 0; color: var(--text-3); }

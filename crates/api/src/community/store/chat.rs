@@ -1,7 +1,10 @@
 use super::super::live::LiveRecord;
-use super::super::model::{ChatAuthorSanctionView, ChatMessageView, ChatReplyView, SanctionDuration};
+use super::super::model::{ChatAuthorSanctionView, ChatMessageView, ChatReplyView};
 use super::super::policy::{CHAT_COOLDOWN_MS, CHAT_REPLY_EXCERPT_MAX_CHARS, CHAT_RETENTION_MS, CHAT_SELF_DELETE_WINDOW_MS};
-use super::{CommunityWriteError, active_sanction_in, insert_live_event_in, is_muted, is_operator_key, purge_expired_chat_in};
+use super::level::{author_summary_of, load_author_level_summary_in, load_author_levels_batch};
+use super::{
+    CommunityWriteError, active_sanction_in, insert_live_event_in, is_muted, is_operator_key, parse_sanction_view_row, purge_expired_chat_in,
+};
 use crate::store::{Store, Verdict};
 use contract::ticket::AccountId;
 use sqlx::{QueryBuilder, Row, Sqlite};
@@ -174,25 +177,19 @@ async fn project_chat_messages(
                 if active_sanctions.contains_key(&account_id) {
                     continue;
                 }
-                let duration_text: String = row.try_get("duration")?;
-                let duration = SanctionDuration::parse(&duration_text)
-                    .ok_or_else(|| sqlx::Error::Decode(format!("unknown duration {duration_text}").into()))?;
-                active_sanctions.insert(
-                    account_id,
-                    ChatAuthorSanctionView {
-                        id: row.try_get("id")?,
-                        duration,
-                        expires_at_ms: row.try_get("expires_at_ms")?,
-                    },
-                );
+                active_sanctions.insert(account_id, parse_sanction_view_row(&row)?);
             }
         }
     }
+
+    let author_keys: Vec<String> = rows.iter().filter_map(|row| row.account_id.clone()).collect();
+    let author_levels = load_author_levels_batch(store, &author_keys, operators).await?;
 
     Ok(rows
         .into_iter()
         .map(|row| {
             let author_is_operator = is_operator_key(operators, row.account_id.as_deref());
+            let summary = author_summary_of(&author_levels, row.account_id.as_deref());
             let is_mine = row.account_id.as_deref() == Some(viewer_key.as_str());
             let voted = voted_ids.contains(&row.id);
             let reply_to = row.reply_to_id.map(|rid| match reply_targets.get(&rid) {
@@ -221,6 +218,8 @@ async fn project_chat_messages(
                 account_id: row.account_id,
                 author_name: row.author_name_snapshot,
                 author_is_operator,
+                author_level: summary.map(|item| item.level),
+                author_attendance_days: summary.map(|item| item.attendance_days),
                 is_mine,
                 body: row.body,
                 hidden: row.hidden,
@@ -369,11 +368,18 @@ pub(crate) async fn send_chat(
                 .await?;
                 let payload = serde_json::json!({ "id": id }).to_string();
                 let live_event = insert_live_event_in(connection, "chat", None, None, &payload, now_ms).await?;
+                let summary = if author_is_operator {
+                    None
+                } else {
+                    Some(load_author_level_summary_in(connection, author).await?)
+                };
                 let message = ChatMessageView {
                     id,
                     account_id: Some(author_key),
                     author_name,
                     author_is_operator,
+                    author_level: summary.map(|item| item.level),
+                    author_attendance_days: summary.map(|item| item.attendance_days),
                     is_mine: true,
                     body,
                     hidden: false,

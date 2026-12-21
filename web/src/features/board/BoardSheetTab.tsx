@@ -126,6 +126,8 @@ export function BoardSheetTab({
         onCreated={(post) => {
           onCloseEditor();
           void queryClient.invalidateQueries({ queryKey: ["community", "board"] });
+          void queryClient.invalidateQueries({ queryKey: ["community", "my-level"] });
+          void queryClient.invalidateQueries({ queryKey: ["community", "profile"] });
           onSelectPost(post.id);
         }}
       />

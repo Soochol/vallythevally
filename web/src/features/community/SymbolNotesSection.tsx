@@ -18,11 +18,19 @@ import {
   uploadCommunityImage,
 } from "../../api/community";
 import { ApiRequestError } from "../../api/http";
+import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { CameraIcon, CloseIcon, TrashIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { Segmented } from "../ui/Segmented";
+import {
+  AuthorProfilePopover,
+  type AuthorProfileReportTarget,
+  type AuthorProfileTarget,
+  useAuthorProfilePopover,
+} from "./AuthorProfilePopover";
+import { CommunityAuthorMeta } from "./CommunityAuthorMeta";
 import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
 import { RichSymbolText } from "./SymbolChip";
 import "./community.css";
@@ -42,9 +50,19 @@ interface NoteRepliesProps {
   readonly currentAccountId: string | null;
   readonly onRequireNickname: (action: () => void) => void;
   readonly onCommentCreated: () => void;
+  readonly onOpenProfile: (
+    target: AuthorProfileTarget,
+    reportTarget: AuthorProfileReportTarget,
+  ) => void;
 }
 
-function NoteReplies({ postId, currentAccountId, onRequireNickname, onCommentCreated }: NoteRepliesProps) {
+function NoteReplies({
+  postId,
+  currentAccountId,
+  onRequireNickname,
+  onCommentCreated,
+  onOpenProfile,
+}: NoteRepliesProps) {
   const queryClient = useQueryClient();
   const showToast = useSelectionStore((s) => s.showToast);
   const [replyBody, setReplyBody] = useState("");
@@ -66,6 +84,8 @@ function NoteReplies({ postId, currentAccountId, onRequireNickname, onCommentCre
       await createComment(postId, trimmed);
       setReplyBody("");
       void queryClient.invalidateQueries({ queryKey: ["community", "post-detail", postId] });
+      void queryClient.invalidateQueries({ queryKey: ["community", "my-level"] });
+      void queryClient.invalidateQueries({ queryKey: ["community", "profile"] });
       onCommentCreated();
     } catch (err) {
       setReplyError(err instanceof ApiRequestError ? err.message : "답글을 등록하지 못했습니다");
@@ -86,6 +106,8 @@ function NoteReplies({ postId, currentAccountId, onRequireNickname, onCommentCre
     try {
       await deleteComment(commentId);
       void queryClient.invalidateQueries({ queryKey: ["community", "post-detail", postId] });
+      void queryClient.invalidateQueries({ queryKey: ["community", "my-level"] });
+      void queryClient.invalidateQueries({ queryKey: ["community", "profile"] });
       onCommentCreated();
     } catch (err) {
       showToast(err instanceof ApiRequestError ? err.message : "답글을 삭제하지 못했습니다", { tone: "error" });
@@ -118,8 +140,20 @@ function NoteReplies({ postId, currentAccountId, onRequireNickname, onCommentCre
                 return (
                   <li key={comment.id} className="comm-reply-item">
                     <div className="comm-item-meta">
-                      <span className="comm-author">{comment.authorName}</span>
-                      {comment.authorIsOperator && <span className="comm-op-badge">운영</span>}
+                      <CommunityAuthorMeta
+                        accountId={comment.authorAccount}
+                        authorName={comment.authorName}
+                        authorIsOperator={comment.authorIsOperator}
+                        authorLevel={comment.authorLevel}
+                        onOpenProfile={(target) =>
+                          onOpenProfile(target, {
+                            kind: "comment",
+                            id: comment.id,
+                            reason: "부적절한 내용",
+                            onReported: onCommentCreated,
+                          })
+                        }
+                      />
                       <span className="comm-time num">{formatCommunityTime(comment.createdAtMs)}</span>
                       <div className="comm-meta-spacer" />
                       {isOwn ? (
@@ -170,6 +204,7 @@ function NoteReplies({ postId, currentAccountId, onRequireNickname, onCommentCre
 }
 
 function useNotePostActions(post: PostItem | null, onRefresh: () => void, onDeleted?: () => void) {
+  const queryClient = useQueryClient();
   const showToast = useSelectionStore((s) => s.showToast);
   const [voted, setVoted] = useState(post?.voted ?? false);
   const [voteCount, setVoteCount] = useState(post?.voteCount ?? 0);
@@ -211,6 +246,8 @@ function useNotePostActions(post: PostItem | null, onRefresh: () => void, onDele
     try {
       await deletePost(post.id);
       showToast("글을 삭제했습니다", { tone: "info" });
+      void queryClient.invalidateQueries({ queryKey: ["community", "my-level"] });
+      void queryClient.invalidateQueries({ queryKey: ["community", "profile"] });
       onRefresh();
       onDeleted?.();
     } catch (err) {
@@ -252,6 +289,10 @@ interface NoteCardProps {
   readonly currentAccountId: string | null;
   readonly onRequireNickname: (action: () => void) => void;
   readonly onRefresh: () => void;
+  readonly onOpenProfile: (
+    target: AuthorProfileTarget,
+    reportTarget: AuthorProfileReportTarget,
+  ) => void;
   readonly selected?: boolean;
   readonly onSelect?: (post: PostItem) => void;
   readonly inlineReplies?: boolean;
@@ -262,6 +303,7 @@ function NoteCard({
   currentAccountId,
   onRequireNickname,
   onRefresh,
+  onOpenProfile,
   selected = false,
   onSelect,
   inlineReplies = true,
@@ -285,8 +327,20 @@ function NoteCard({
       }
     >
       <div className="comm-item-meta">
-        <span className="comm-author">{post.authorName}</span>
-        {post.authorIsOperator && <span className="comm-op-badge">운영</span>}
+        <CommunityAuthorMeta
+          accountId={post.authorAccount}
+          authorName={post.authorName}
+          authorIsOperator={post.authorIsOperator}
+          authorLevel={post.authorLevel}
+          onOpenProfile={(target) =>
+            onOpenProfile(target, {
+              kind: "post",
+              id: post.id,
+              reason: "부적절한 내용",
+              onReported: onRefresh,
+            })
+          }
+        />
         <span className="comm-time num">{formatCommunityTime(post.createdAtMs)}</span>
       </div>
       <NotePostContent post={post} lazyImages />
@@ -338,6 +392,7 @@ function NoteCard({
           currentAccountId={currentAccountId}
           onRequireNickname={onRequireNickname}
           onCommentCreated={onRefresh}
+          onOpenProfile={onOpenProfile}
         />
       )}
     </article>
@@ -352,6 +407,7 @@ export interface SymbolNoteDetailPaneProps {
 
 export function SymbolNoteDetailPane({ post, symbol, onDeleted }: SymbolNoteDetailPaneProps) {
   const queryClient = useQueryClient();
+  const isOp = useIsOperator();
   const account = useAccountStore((s) => s.status);
   const signedIn = account?.state === "signed_in";
   const currentAccountId = account?.state === "signed_in" ? account.accountId : null;
@@ -360,6 +416,7 @@ export function SymbolNoteDetailPane({ post, symbol, onDeleted }: SymbolNoteDeta
 
   const [nickDialogOpen, setNickDialogOpen] = useState(false);
   const pendingAction = useRef<(() => void) | null>(null);
+  const profilePopover = useAuthorProfilePopover();
 
   const refreshNotes = () => {
     void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes", symbol] });
@@ -394,8 +451,23 @@ export function SymbolNoteDetailPane({ post, symbol, onDeleted }: SymbolNoteDeta
     <div className="comm-note-detail" data-note-detail-id={post.id}>
       <article className="comm-note-detail-card">
         <div className="comm-item-meta">
-          <span className="comm-author">{post.authorName}</span>
-          {post.authorIsOperator && <span className="comm-op-badge">운영</span>}
+          <CommunityAuthorMeta
+            accountId={post.authorAccount}
+            authorName={post.authorName}
+            authorIsOperator={post.authorIsOperator}
+            authorLevel={post.authorLevel}
+            onOpenProfile={(target) =>
+              profilePopover.openProfile(target, {
+                reportTarget: {
+                  kind: "post",
+                  id: post.id,
+                  reason: "부적절한 내용",
+                  onReported: refreshNotes,
+                },
+                onBlocked: onDeleted,
+              })
+            }
+          />
           <time className="comm-time num">{formatFullDateTime(post.createdAtMs)}</time>
         </div>
         <NotePostContent post={post} />
@@ -432,8 +504,27 @@ export function SymbolNoteDetailPane({ post, symbol, onDeleted }: SymbolNoteDeta
           currentAccountId={currentAccountId}
           onRequireNickname={requireNickname}
           onCommentCreated={refreshNotes}
+          onOpenProfile={(target, reportTarget) =>
+            profilePopover.openProfile(target, {
+              reportTarget,
+              onBlocked: post.authorAccount === target.accountId ? onDeleted : undefined,
+            })
+          }
         />
       </article>
+
+      <AuthorProfilePopover
+        target={profilePopover.target}
+        surface="desktop"
+        signedIn={signedIn}
+        isOperator={isOp}
+        currentAccountId={currentAccountId}
+        onClose={profilePopover.closeProfile}
+        onReport={profilePopover.handleReport}
+        onBlock={profilePopover.handleBlock}
+        onSanction={profilePopover.handleSanction}
+        onLiftSanction={profilePopover.handleLiftSanction}
+      />
 
       <NicknameDialog
         open={nickDialogOpen}
@@ -474,6 +565,7 @@ export function SymbolNotesSection({
   compactComposer = false,
 }: SymbolNotesSectionProps) {
   const queryClient = useQueryClient();
+  const isOp = useIsOperator();
   const account = useAccountStore((s) => s.status);
   const signedIn = account?.state === "signed_in";
   const currentAccountId = account?.state === "signed_in" ? account.accountId : null;
@@ -489,6 +581,7 @@ export function SymbolNotesSection({
   const [nickDialogOpen, setNickDialogOpen] = useState(false);
   const pendingAction = useRef<(() => void) | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const profilePopover = useAuthorProfilePopover();
 
   const queryKey = ["community", "symbol-notes", symbol, sort] as const;
 
@@ -559,6 +652,8 @@ export function SymbolNotesSection({
       setImage(null);
       if (compactComposer) setComposerOpen(false);
       void queryClient.invalidateQueries({ queryKey: ["community", "symbol-notes", symbol] });
+      void queryClient.invalidateQueries({ queryKey: ["community", "my-level"] });
+      void queryClient.invalidateQueries({ queryKey: ["community", "profile"] });
       onSelectPost?.(created.post);
     } catch (err) {
       setError(err instanceof ApiRequestError ? err.message : "종목 글을 등록하지 못했습니다");
@@ -707,6 +802,9 @@ export function SymbolNotesSection({
               currentAccountId={currentAccountId}
               onRequireNickname={requireNickname}
               onRefresh={refreshNotes}
+              onOpenProfile={(target, reportTarget) =>
+                profilePopover.openProfile(target, { reportTarget })
+              }
               selected={selectedPostId === post.id}
               onSelect={onSelectPost}
               inlineReplies={inlineReplies}
@@ -723,6 +821,19 @@ export function SymbolNotesSection({
           </Link>
         )}
       </div>
+
+      <AuthorProfilePopover
+        target={profilePopover.target}
+        surface={compactComposer ? "phone" : "desktop"}
+        signedIn={signedIn}
+        isOperator={isOp}
+        currentAccountId={currentAccountId}
+        onClose={profilePopover.closeProfile}
+        onReport={profilePopover.handleReport}
+        onBlock={profilePopover.handleBlock}
+        onSanction={profilePopover.handleSanction}
+        onLiftSanction={profilePopover.handleLiftSanction}
+      />
 
       <NicknameDialog
         open={nickDialogOpen}

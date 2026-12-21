@@ -435,6 +435,30 @@ for (const theme of THEME_KEYS) {
       }
     });
   });
+
+  describe(`[${theme}] 레벨 구간색 --lv-1~5`, () => {
+    const levelTokens = ["--lv-1", "--lv-2", "--lv-3", "--lv-4", "--lv-5"] as const;
+
+    it("5개 구간색과 배지 글자색이 모두 정의돼 있고 등락색(--up·--down)과 다르다", () => {
+      const up = token("--up").toLowerCase();
+      const down = token("--down").toLowerCase();
+      expect(tokens.has("--lv-ink"), `${theme} --lv-ink`).toBe(true);
+      expect(tokens.has("--lv-5-ink"), `${theme} --lv-5-ink`).toBe(true);
+      for (const name of levelTokens) {
+        expect(tokens.has(name), `${theme} ${name}`).toBe(true);
+        const value = token(name).toLowerCase();
+        expect(value, `${theme} ${name} !== --up`).not.toBe(up);
+        expect(value, `${theme} ${name} !== --down`).not.toBe(down);
+      }
+    });
+
+    it("배지 글자색(--lv-ink, 5구간은 --lv-5-ink)과 구간색 대비가 4.5:1 이상이다", () => {
+      for (const name of levelTokens) {
+        const ink = name === "--lv-5" ? "--lv-5-ink" : "--lv-ink";
+        expect(contrastRatio(color(ink), color(name)), `${theme} ${ink} × ${name}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+    });
+  });
 }
 
 describe("공통 치수 토큰", () => {

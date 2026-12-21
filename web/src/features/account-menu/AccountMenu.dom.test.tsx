@@ -1,14 +1,18 @@
 // @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render as renderElement, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { MemoryRouter, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../../api/accountTypes";
+import type { MyLevelSummary } from "../../api/community";
 import { useServerModeStore } from "../../api/serverMode";
+import { useSessionCapabilitiesStore, useSessionProfileStore } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useUiStore } from "../../stores/ui";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
+import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { useCoachStore } from "../coach/coachStore";
 import { AccountMenuBody } from "./AccountMenu";
@@ -25,12 +29,26 @@ const SIGNED_IN: AccountStatus = {
 };
 
 const Where = () => <output data-testid="where">{useLocation().pathname}</output>;
-const render = (ui: ReactElement, path = "/") => renderElement(<MemoryRouter initialEntries={[path]}>{ui}<Where /></MemoryRouter>);
+const render = (ui: ReactElement, path = "/") => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderElement(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[path]}>
+          {children}
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>
+    ),
+  });
+};
 
 beforeEach(() => {
   installDomShims();
   useCoachStore.getState().reset();
   useServerModeStore.setState({ kind: "public" });
+  useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
+  useSessionProfileStore.setState({ nickname: null, email: null });
   useAccountStore.setState({ status: SIGNED_IN });
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
   useKeyPresenceStore.getState().setVault({ type: "keys", count: 0 });
@@ -160,20 +178,10 @@ test("F21: 메뉴가 열린 상태에서 disabled가 true였다가 다시 false�
   fireEvent.click(screen.getByTestId("account-menu-button"));
   expect(screen.getByRole("menu", { name: "계정 메뉴" })).toBeTruthy();
 
-  view.rerender(
-    <MemoryRouter initialEntries={["/"]}>
-      <AccountMenuButton disabled={true} />
-      <Where />
-    </MemoryRouter>,
-  );
+  view.rerender(<AccountMenuButton disabled={true} />);
   expect(screen.queryByRole("menu")).toBeNull();
 
-  view.rerender(
-    <MemoryRouter initialEntries={["/"]}>
-      <AccountMenuButton disabled={false} />
-      <Where />
-    </MemoryRouter>,
-  );
+  view.rerender(<AccountMenuButton disabled={false} />);
   expect(screen.queryByRole("menu")).toBeNull();
   expect(screen.getByTestId("account-menu-button").getAttribute("aria-expanded")).toBe("false");
 });
@@ -380,4 +388,90 @@ test("LogoutConfirm: 계좌 키가 발급 중일 때는 확인 중 상태를 유
     expect(screen.getByRole("alertdialog").textContent).toContain("미체결 주문 1건이 있습니다. 로그아웃해도 주문은 취소되지 않습니다.");
   });
   expect(openOrders).toHaveBeenCalledWith("kis:50112233-01");
+});
+
+const SAMPLE_MY_LEVEL: MyLevelSummary = {
+  isOperator: false,
+  level: 16,
+  score: 68,
+  currentLevelScore: 68,
+  nextLevelScore: 76,
+  pointsToNextLevel: 8,
+  todayAttendancePoints: 1,
+  todayAttendanceMax: 1,
+  todayWritingPoints: 2,
+  todayWritingMax: 3,
+  attendanceDays: 42,
+  postCount: 6,
+  commentCount: 14,
+  editorPickCount: 1,
+};
+
+test("PC 계정 메뉴는 공개 로그인 일반 사용자에게 레벨 카드·오늘 점수·점수 기준을 보이고 트리거 아바타는 유지한다", async () => {
+  stubFetch(({ pathname }) => {
+    if (pathname === "/v1/community/me/level") return { body: SAMPLE_MY_LEVEL };
+    return { body: {} };
+  });
+
+  render(<AccountMenuButton />);
+  const trigger = screen.getByTestId("account-menu-button");
+  expect(trigger.querySelector(".ch-av")).toBeNull();
+  expect(trigger.querySelector(".acct-avatar")).toBeTruthy();
+
+  fireEvent.click(trigger);
+  const levelCard = await screen.findByTestId("account-menu-level");
+  expect(levelCard.textContent).toContain("16");
+  expect(levelCard.textContent).toContain("다음 레벨까지 8점");
+  expect(levelCard.textContent).toContain("오늘 받은 점수");
+  expect(levelCard.textContent).toContain("출석 1/1 · 글과 댓글 2/3");
+  expect(levelCard.textContent).toContain("점수 기준");
+  expect(levelCard.textContent).toContain("하루 한 번 접속 1점");
+  expect(levelCard.textContent).toContain("글 2점, 댓글·종목 의견 1점 (하루 3점까지)");
+  expect(levelCard.textContent).toContain("채팅은 점수가 없습니다");
+  expect(levelCard.textContent).toContain("지운 글과 가려진 글의 점수는 뺍니다");
+  expect(levelCard.querySelectorAll(".ch-av-bar")).toHaveLength(40);
+
+  const summary = levelCard.querySelector("summary")!;
+  const items = screen.getAllByRole("menuitem");
+  items[0]!.focus();
+  fireEvent.keyDown(items[0]!, { key: "ArrowUp" });
+  expect(document.activeElement).toBe(summary);
+  fireEvent.keyDown(summary, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(items[0]);
+});
+
+test("Lv.50 계정은 남은 점수 대신 최고 레벨입니다를 보이고 운영자와 시트 메뉴는 레벨 카드를 숨긴다", async () => {
+  stubFetch(({ pathname }) => {
+    if (pathname === "/v1/community/me/level") {
+      return {
+        body: {
+          ...SAMPLE_MY_LEVEL,
+          level: 50,
+          score: 700,
+          currentLevelScore: 637,
+          nextLevelScore: null,
+          pointsToNextLevel: null,
+        } satisfies MyLevelSummary,
+      };
+    }
+    return { body: {} };
+  });
+
+  const maxView = render(<AccountMenuButton />);
+  fireEvent.click(screen.getByTestId("account-menu-button"));
+  const levelCard = await screen.findByTestId("account-menu-level");
+  expect(levelCard.textContent).toContain("최고 레벨입니다");
+  expect(levelCard.textContent).not.toContain("다음 레벨까지");
+  maxView.unmount();
+
+  useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator"], accountId: SIGNED_IN.accountId });
+  const opView = render(<AccountMenuButton />);
+  fireEvent.click(screen.getByTestId("account-menu-button"));
+  expect(screen.queryByTestId("account-menu-level")).toBeNull();
+  opView.unmount();
+
+  useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: SIGNED_IN.accountId });
+  const view = accountMenuView({ status: SIGNED_IN, link: null, publicMode: true, displayName: null })!;
+  render(<AccountMenuBody view={view} onDone={() => {}} sheet showReplay={false} />);
+  expect(screen.queryByTestId("account-menu-level")).toBeNull();
 });

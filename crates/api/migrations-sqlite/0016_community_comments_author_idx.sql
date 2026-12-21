@@ -1,0 +1,1 @@
+CREATE INDEX idx_community_comments_author ON community_comments(author_account);

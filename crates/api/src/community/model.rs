@@ -252,6 +252,7 @@ pub struct PostView {
     pub author_account: Option<String>,
     pub author_name: String,
     pub author_is_operator: bool,
+    pub author_level: Option<u8>,
     pub is_mine: bool,
     pub pinned_notice: bool,
     pub editor_pick: bool,
@@ -306,6 +307,7 @@ pub struct CommentView {
     pub author_account: Option<String>,
     pub author_name: String,
     pub author_is_operator: bool,
+    pub author_level: Option<u8>,
     pub is_mine: bool,
     pub hidden: bool,
     pub hidden_reason: Option<String>,
@@ -366,6 +368,7 @@ pub struct CreateMuteRequest {
 pub struct MutedAccountView {
     pub account_id: String,
     pub display_name: String,
+    pub level: Option<u8>,
     pub created_at_ms: i64,
 }
 
@@ -404,6 +407,8 @@ pub struct ChatMessageView {
     pub account_id: Option<String>,
     pub author_name: String,
     pub author_is_operator: bool,
+    pub author_level: Option<u8>,
+    pub author_attendance_days: Option<u64>,
     pub is_mine: bool,
     pub body: String,
     pub hidden: bool,
@@ -625,4 +630,38 @@ pub struct SanctionResponse {
 #[serde(rename_all = "camelCase")]
 pub struct SanctionListResponse {
     pub sanctions: Vec<SanctionView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommunityProfileResponse {
+    pub account_id: String,
+    pub display_name: String,
+    pub is_operator: bool,
+    pub level: Option<u8>,
+    pub attendance_days: Option<u64>,
+    pub post_count: Option<u64>,
+    pub comment_count: Option<u64>,
+    pub editor_pick_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_sanction: Option<ChatAuthorSanctionView>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MyLevelResponse {
+    pub is_operator: bool,
+    pub level: Option<u8>,
+    pub score: u64,
+    pub current_level_score: u64,
+    pub next_level_score: Option<u64>,
+    pub points_to_next_level: Option<u64>,
+    pub today_attendance_points: u8,
+    pub today_attendance_max: u8,
+    pub today_writing_points: u8,
+    pub today_writing_max: u8,
+    pub attendance_days: u64,
+    pub post_count: u64,
+    pub comment_count: u64,
+    pub editor_pick_count: u64,
 }
