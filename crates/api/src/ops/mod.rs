@@ -19,7 +19,7 @@ use tokio::sync::Semaphore;
 use crate::app::{AppState, Shared};
 use crate::clock::Clock;
 use crate::error::ApiError;
-use crate::read_limit::{ReadClass, ReadLimits};
+use crate::read_limit::{ReadClass, ReadLimits, ReadSubject};
 use crate::roles::RequireRole;
 
 pub use collector::{OPS_COLLECTOR_FILES_CACHE_MS, OPS_COLLECTOR_STATUS_CACHE_MS};
@@ -81,7 +81,7 @@ async fn operators_only(viewer: RequireRole, mut request: Request, next: Next) -
 
 async fn metered(State((meter, surface)): State<(Arc<Meter>, OpsSurface)>, Extension(viewer): Extension<RequireRole>, request: Request, next: Next) -> Response {
     let now_ms = meter.app.clock.now_ms();
-    if let Err(retry_at_ms) = meter.reads.admit(viewer.account, ReadClass::Ops, now_ms) {
+    if let Err(retry_at_ms) = meter.reads.admit(ReadSubject::Account(viewer.account), ReadClass::Ops, now_ms) {
         return ApiError::retry_later(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "운영 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다", now_ms, retry_at_ms).into_response();
     }
     let response = next.run(request).await;

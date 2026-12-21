@@ -82,7 +82,7 @@ fn post_row_from_sqlite(row: &sqlx::sqlite::SqliteRow) -> Result<PostRow, sqlx::
 async fn hydrate_posts(
     store: &Store,
     rows: Vec<PostRow>,
-    viewer_key: &str,
+    viewer_key: Option<&str>,
     viewer_is_operator: bool,
     operators: &HashSet<AccountId>,
 ) -> Result<Vec<PostView>, sqlx::Error> {
@@ -126,16 +126,18 @@ async fn hydrate_posts(
     }
 
     let mut voted_posts: HashSet<String> = HashSet::new();
-    let mut vote_qb = QueryBuilder::<Sqlite>::new("SELECT post_id FROM community_votes WHERE account_id = ");
-    vote_qb.push_bind(viewer_key);
-    vote_qb.push(" AND post_id IN (");
-    let mut sep = vote_qb.separated(", ");
-    for id in &ids {
-        sep.push_bind(id);
-    }
-    vote_qb.push(")");
-    for row in vote_qb.build().fetch_all(&store.readers).await? {
-        voted_posts.insert(row.try_get("post_id")?);
+    if let Some(viewer_key) = viewer_key {
+        let mut vote_qb = QueryBuilder::<Sqlite>::new("SELECT post_id FROM community_votes WHERE account_id = ");
+        vote_qb.push_bind(viewer_key);
+        vote_qb.push(" AND post_id IN (");
+        let mut sep = vote_qb.separated(", ");
+        for id in &ids {
+            sep.push_bind(id);
+        }
+        vote_qb.push(")");
+        for row in vote_qb.build().fetch_all(&store.readers).await? {
+            voted_posts.insert(row.try_get("post_id")?);
+        }
     }
 
     Ok(rows
@@ -143,7 +145,8 @@ async fn hydrate_posts(
         .map(|row| {
             let redact = row.auto_folded && !viewer_is_operator;
             let author_is_operator = is_operator_key(operators, row.author_account.as_deref());
-            let is_mine = row.author_account.as_deref() == Some(viewer_key);
+            let is_mine = viewer_key.is_some_and(|key| row.author_account.as_deref() == Some(key));
+            let author_account = if viewer_key.is_some() { row.author_account } else { None };
             let symbols = symbols_by_post.remove(&row.id).unwrap_or_default();
             let images = if redact { Vec::new() } else { images_by_post.remove(&row.id).unwrap_or_default() };
             let voted = voted_posts.contains(&row.id);
@@ -155,7 +158,7 @@ async fn hydrate_posts(
                 body: if redact { String::new() } else { row.body },
                 symbols,
                 images,
-                author_account: row.author_account,
+                author_account,
                 author_name: row.author_name_snapshot,
                 author_is_operator,
                 is_mine,
@@ -175,13 +178,15 @@ async fn hydrate_posts(
         .collect())
 }
 
-fn push_post_filters(qb: &mut QueryBuilder<Sqlite>, filter: &PostFilter, viewer_key: &str, viewer_is_operator: bool) {
+fn push_post_filters(qb: &mut QueryBuilder<Sqlite>, filter: &PostFilter, viewer_key: Option<&str>, viewer_is_operator: bool) {
     qb.push(" WHERE 1 = 1");
     if !viewer_is_operator {
         qb.push(" AND p.hidden = 0");
-        qb.push(" AND (p.author_account IS NULL OR p.kind = 'notice' OR NOT EXISTS (SELECT 1 FROM community_mutes m WHERE m.account_id = ");
-        qb.push_bind(viewer_key.to_owned());
-        qb.push(" AND m.muted_account_id = p.author_account))");
+        if let Some(viewer_key) = viewer_key {
+            qb.push(" AND (p.author_account IS NULL OR p.kind = 'notice' OR NOT EXISTS (SELECT 1 FROM community_mutes m WHERE m.account_id = ");
+            qb.push_bind(viewer_key.to_owned());
+            qb.push(" AND m.muted_account_id = p.author_account))");
+        }
     }
     if let Some(kind) = filter.kind {
         qb.push(" AND p.kind = ");
@@ -287,12 +292,12 @@ pub(crate) async fn load_image(store: &Store, id: &str, viewer_is_operator: bool
 
 pub(crate) async fn list_posts(
     store: &Store,
-    viewer: AccountId,
+    viewer: Option<AccountId>,
     filter: &PostFilter,
     operators: &HashSet<AccountId>,
 ) -> Result<PostListPage, sqlx::Error> {
-    let viewer_key = viewer.to_base64url();
-    let viewer_is_operator = operators.contains(&viewer);
+    let viewer_key = viewer.map(|account| account.to_base64url());
+    let viewer_is_operator = viewer.is_some_and(|account| operators.contains(&account));
 
     let mut notice_qb = QueryBuilder::<Sqlite>::new("SELECT ");
     notice_qb.push(POST_SELECT_COLS);
@@ -307,13 +312,13 @@ pub(crate) async fn list_posts(
         .collect::<Result<Vec<_>, _>>()?;
 
     let mut count_qb = QueryBuilder::<Sqlite>::new("SELECT COUNT(*) FROM community_posts p");
-    push_post_filters(&mut count_qb, filter, &viewer_key, viewer_is_operator);
+    push_post_filters(&mut count_qb, filter, viewer_key.as_deref(), viewer_is_operator);
     let total: i64 = count_qb.build_query_scalar().fetch_one(&store.readers).await?;
 
     let mut select_qb = QueryBuilder::<Sqlite>::new("SELECT ");
     select_qb.push(POST_SELECT_COLS);
     select_qb.push(" FROM community_posts p");
-    push_post_filters(&mut select_qb, filter, &viewer_key, viewer_is_operator);
+    push_post_filters(&mut select_qb, filter, viewer_key.as_deref(), viewer_is_operator);
     match filter.feed {
         FeedSort::Latest | FeedSort::Picked => select_qb.push(" ORDER BY p.created_at_ms DESC, p.rowid DESC"),
         FeedSort::Popular => select_qb.push(" ORDER BY p.vote_count DESC, p.comment_count DESC, p.created_at_ms DESC"),
@@ -331,8 +336,8 @@ pub(crate) async fn list_posts(
         .map(post_row_from_sqlite)
         .collect::<Result<Vec<_>, _>>()?;
 
-    let notices = hydrate_posts(store, notice_rows, &viewer_key, viewer_is_operator, operators).await?;
-    let posts = hydrate_posts(store, post_rows, &viewer_key, viewer_is_operator, operators).await?;
+    let notices = hydrate_posts(store, notice_rows, viewer_key.as_deref(), viewer_is_operator, operators).await?;
+    let posts = hydrate_posts(store, post_rows, viewer_key.as_deref(), viewer_is_operator, operators).await?;
     let has_more = (filter.offset as i64) + (posts.len() as i64) < total;
     Ok(PostListPage { notices, posts, total, has_more })
 }
@@ -461,7 +466,7 @@ pub(crate) async fn get_post_detail(
     if post_row.hidden && !viewer_is_operator {
         return Ok(None);
     }
-    let mut posts = hydrate_posts(store, vec![post_row], &viewer_key, viewer_is_operator, operators).await?;
+    let mut posts = hydrate_posts(store, vec![post_row], Some(&viewer_key), viewer_is_operator, operators).await?;
     let Some(post) = posts.pop() else { return Ok(None) };
 
     let comment_rows = if viewer_is_operator {

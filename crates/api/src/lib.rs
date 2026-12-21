@@ -14,6 +14,7 @@ mod internal_orders;
 mod key_owner;
 pub mod ops;
 mod orders_user;
+mod public_home_reads;
 mod roles;
 pub mod script_assist;
 mod secrets;

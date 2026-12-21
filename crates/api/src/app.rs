@@ -20,6 +20,7 @@ use contract::session::{LoginProvider, SessionView};
 use contract::ticket::{Audience, TicketClaims, TicketGrant, TicketId, TicketPublicKey, TicketRequest, TicketSigner};
 use serde::Serialize;
 use std::collections::HashMap;
+use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -71,6 +72,34 @@ impl AppState {
 
     pub(crate) fn rejected_reads(&self, class: crate::read_limit::ReadClass) -> u64 {
         self.read_limits.rejected(class)
+    }
+
+    pub(crate) fn anonymous_subject(&self, headers: &HeaderMap) -> crate::read_limit::ReadSubject {
+        crate::read_limit::ReadSubject::Anonymous(self.admission.client_ip(headers).unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)))
+    }
+
+    pub(crate) fn admit_read_limit(&self, subject: crate::read_limit::ReadSubject, class: crate::read_limit::ReadClass) -> Result<(), (i64, i64)> {
+        let now_ms = self.clock.now_ms();
+        let Err(retry_at_ms) = self.read_limits.admit(subject, class, now_ms) else {
+            return Ok(());
+        };
+        if self.read_limits.claim_rejection_warning(subject, class, now_ms) {
+            match subject {
+                crate::read_limit::ReadSubject::Account(account) => {
+                    tracing::warn!(account = %account_fingerprint(account), class = class.label(), "계정 읽기 한도로 거절했습니다");
+                }
+                crate::read_limit::ReadSubject::Anonymous(ip) => {
+                    tracing::warn!(client = %crate::admission::client_fingerprint(ip), class = class.label(), "익명 읽기 한도로 거절했습니다");
+                }
+            }
+        }
+        let spread_ms = if class.is_fetched_by_open_windows() { self.read_limits.next_retry_spread_ms() } else { 0 };
+        Err((now_ms, retry_at_ms + spread_ms))
+    }
+
+    pub(crate) fn check_read_limit(&self, subject: crate::read_limit::ReadSubject, class: crate::read_limit::ReadClass) -> Option<Response> {
+        let (now_ms, retry_at_ms) = self.admit_read_limit(subject, class).err()?;
+        Some(read_limited(class, now_ms, retry_at_ms))
     }
 
     pub(crate) fn is_catalog_editor(&self, account: contract::ticket::AccountId) -> bool {
@@ -147,7 +176,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
     });
     crate::script_assist::spawn_sweeper(&state);
     spawn_purger(&state);
-    let signed_in_reads = reads_router.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
+    let authorized_reads = reads_router.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), authorize_reads)));
     let app = Router::new()
         .route("/api/server-mode", get(server_mode))
         .route("/v1/auth/{provider}/start", get(start_login))
@@ -177,7 +206,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .with_state(state.clone());
-    let routes = match signed_in_reads {
+    let routes = match authorized_reads {
         Some(reads) => reads.method_not_allowed_fallback(|| async { server::shared_reads::method_not_allowed() }).merge(app),
         None => app,
     };
@@ -186,28 +215,30 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .layer(axum::middleware::map_response(no_store))
 }
 
-async fn signed_in(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+async fn authorize_reads(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
     let mut request = request;
-    match state.session(request.headers()).await {
-        Ok((_, record)) => {
-            let class = crate::read_limit::ReadClass::of(request.uri().path());
-            let now_ms = state.clock.now_ms();
-            if let Err(retry_at_ms) = state.read_limits.admit(record.account, class, now_ms) {
-                if state.read_limits.claim_rejection_warning(record.account, class, now_ms) {
-                    tracing::warn!(account = %account_fingerprint(record.account), class = class.label(), "계정 읽기 한도로 거절했습니다");
-                }
-                let spread_ms = if class.is_fetched_by_open_windows() { state.read_limits.next_retry_spread_ms() } else { 0 };
-                return read_limited(class, now_ms, retry_at_ms + spread_ms);
-            }
+    let subject = match state.optional_session(request.headers()).await {
+        Ok(Some((_, record))) => {
             request.extensions_mut().insert(shared_reads::ReadAccount(record.account));
-            let response = next.run(request).await;
-            if response.status().is_success() && response.extensions().get::<shared_reads::AnsweredWithoutSource>().is_some() {
-                state.read_limits.refund(record.account, class);
-            }
-            response
+            crate::read_limit::ReadSubject::Account(record.account)
         }
-        Err(error) => error.into_response(),
+        Ok(None) => {
+            if !crate::public_home_reads::is_public_home_read(request.method(), request.uri().path(), request.uri().query()) {
+                return ApiError::unauthorized().into_response();
+            }
+            state.anonymous_subject(request.headers())
+        }
+        Err(error) => return error.into_response(),
+    };
+    let class = crate::read_limit::ReadClass::of(request.uri().path());
+    if let Some(response) = state.check_read_limit(subject, class) {
+        return response;
     }
+    let response = next.run(request).await;
+    if response.status().is_success() && response.extensions().get::<shared_reads::AnsweredWithoutSource>().is_some() {
+        state.read_limits.refund(subject, class);
+    }
+    response
 }
 
 fn account_fingerprint(account: contract::ticket::AccountId) -> String {
@@ -314,10 +345,14 @@ impl AppState {
         cookie_value(headers, self.session_cookie_name).filter(|token| token.len() == SESSION_TOKEN_LENGTH)
     }
 
+    pub(crate) async fn optional_session(&self, headers: &HeaderMap) -> Result<Option<(String, SessionRecord)>, ApiError> {
+        let Some(token) = self.session_token(headers) else { return Ok(None) };
+        let Some(record) = self.store.touch_session(&token, self.clock.now_secs()).await? else { return Ok(None) };
+        Ok(Some((token, record)))
+    }
+
     pub(crate) async fn session(&self, headers: &HeaderMap) -> Result<(String, SessionRecord), ApiError> {
-        let token = self.session_token(headers).ok_or_else(ApiError::unauthorized)?;
-        let record = self.store.touch_session(&token, self.clock.now_secs()).await?.ok_or_else(ApiError::unauthorized)?;
-        Ok((token, record))
+        self.optional_session(headers).await?.ok_or_else(ApiError::unauthorized)
     }
 
     pub(crate) fn enabled_provider(&self, raw: &str) -> Result<LoginProvider, ApiError> {
