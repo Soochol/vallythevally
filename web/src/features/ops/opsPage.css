@@ -30,6 +30,8 @@
 
 .ops-tabs {
   padding-inline: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .ops-panel {

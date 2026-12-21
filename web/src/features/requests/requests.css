@@ -9,6 +9,7 @@
 
 .ops-rq-split {
   grid-template-columns: 360px minmax(0, 1fr);
+  height: calc(100dvh - 13rem);
   min-height: 520px;
   padding-bottom: 0;
 }
@@ -470,6 +471,7 @@
 @media (width < 60rem) {
   .ops-rq-split {
     grid-template-columns: minmax(0, 1fr);
+    height: auto;
     min-height: 0;
   }
 }
