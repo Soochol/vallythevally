@@ -4,7 +4,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { MarketSocketLike } from "../../feed/marketSocket";
 import { keptWhileHidden } from "../../feed/protocol";
-import { type CellStatus, ChartController } from "../../chart/ChartController";
+import { type CellStatus, type CellView, ChartController } from "../../chart/ChartController";
 import { useDrawingSurface } from "../../chart/drawings/useDrawingSurface";
 import type { ChartSettings } from "../../chart/settings";
 import { readThemeTokens } from "../../chart/theme";
@@ -149,6 +149,7 @@ export function PhoneStockChart({
   const chartEl = useRef<HTMLDivElement>(null);
   const ctl = useRef<ChartController | null>(null);
   const gatedSocketRef = useRef<GatedChartSocket | null>(null);
+  const lastAppliedRef = useRef<CellView | null>(null);
   const gateRef = useRef<ChartGateState>({ active, live: liveActive });
   gateRef.current = { active, live: liveActive };
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
@@ -190,30 +191,82 @@ export function PhoneStockChart({
       controller.dispose();
       ctl.current = null;
       gatedSocketRef.current = null;
+      lastAppliedRef.current = null;
     };
   }, []);
 
   useDrawingSurface(ctl, PHONE_STOCK_CELL_ID, { symbol, period, editable: drawingEditable });
 
   useEffect(() => {
-    const resume = gatedSocketRef.current?.setGate({ active, live: liveActive }) ?? "none";
-    ctl.current?.setActive(liveActive, active);
-    if (resume !== "none" && !ctl.current?.isTickReplayActive()) {
-      ctl.current?.reload(resume === "live" ? { preserveMicro: true } : undefined);
-    }
-  }, [active, liveActive]);
+    const controller = ctl.current;
+    const gated = gatedSocketRef.current;
+    if (!controller || !gated) return;
 
-  useEffect(() => {
-    ctl.current?.apply({
-      symbol,
-      venue,
-      period,
-      settings: chartSettings,
-      info,
-      keepDateOnPeriodChange,
-      regularCalendarSupported,
-    });
-  }, [symbol, venue, period, chartSettings, info, keepDateOnPeriodChange, regularCalendarSupported]);
+    if (!active) {
+      gated.setGate({ active, live: liveActive });
+      controller.setActive(liveActive, active);
+      return;
+    }
+
+    const prev = lastAppliedRef.current;
+    const targetChanged =
+      prev === null ||
+      prev.symbol !== symbol ||
+      prev.venue !== venue ||
+      prev.period !== period;
+    const needsApply =
+      targetChanged ||
+      prev.settings !== chartSettings ||
+      prev.info !== info ||
+      prev.keepDateOnPeriodChange !== keepDateOnPeriodChange ||
+      prev.regularCalendarSupported !== regularCalendarSupported;
+
+    controller.setActive(liveActive, active);
+
+    if (targetChanged) {
+      const nextView: CellView = {
+        symbol,
+        venue,
+        period,
+        settings: chartSettings,
+        info,
+        keepDateOnPeriodChange,
+        regularCalendarSupported,
+      };
+      controller.apply(nextView);
+      lastAppliedRef.current = nextView;
+      gated.setGate({ active, live: liveActive });
+      return;
+    }
+
+    const resume = gated.setGate({ active, live: liveActive });
+    if (needsApply) {
+      const nextView: CellView = {
+        symbol,
+        venue,
+        period,
+        settings: chartSettings,
+        info,
+        keepDateOnPeriodChange,
+        regularCalendarSupported,
+      };
+      controller.apply(nextView);
+      lastAppliedRef.current = nextView;
+    }
+    if (resume !== "none" && !controller.isTickReplayActive()) {
+      controller.reload(resume === "live" ? { preserveMicro: true } : undefined);
+    }
+  }, [
+    active,
+    liveActive,
+    symbol,
+    venue,
+    period,
+    chartSettings,
+    info,
+    keepDateOnPeriodChange,
+    regularCalendarSupported,
+  ]);
 
   useEffect(() => {
     ctl.current?.setPriceAlerts(priceAlerts);

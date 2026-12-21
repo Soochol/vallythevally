@@ -913,4 +913,85 @@ describe("휴대폰 종목 차트 가린 탭 구독 정책", () => {
     expect(fetches.bars).toBeGreaterThan(barsBeforeHide);
     expect(fetches.programSeries).toBe(2);
   });
+
+  test("active가 false인 상태에서 symbol이 바뀌어도 /bars와 지표 REST 조회를 보내지 않고 다시 active가 되면 새 종목을 한 번 조회한다", async () => {
+    const fetches = stubChartFetches("1m");
+    const harness = setupChartHub();
+
+    function HiddenSymbolSwitchHarness() {
+      const [active, setActive] = useState(true);
+      const [symbol, setSymbol] = useState<SymbolCode>(SYMBOL);
+      const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
+      return (
+        <>
+          <button type="button" onClick={() => setActive((prev) => !prev)}>
+            활성 전환
+          </button>
+          <button type="button" onClick={() => setSymbol("000660" as SymbolCode)}>
+            종목 전환
+          </button>
+          <PhoneStockChart
+            symbol={symbol}
+            period="1m"
+            chartSettings={MICRO_SETTINGS}
+            priceAlerts={[]}
+            info={undefined}
+            active={active}
+            liveActive={active}
+            drawingEditable={false}
+            status={status}
+            onStatus={setStatus}
+            onOpenSearch={() => {}}
+            onOpenIndicators={() => {}}
+            onSwitchToDaily={() => {}}
+          />
+        </>
+      );
+    }
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <HiddenSymbolSwitchHarness />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(fetches.bars).toBe(1);
+    expect(fetches.tickCvd).toBe(1);
+    expect(fetches.programSeries).toBe(1);
+    expect(fetches.foreignBrokerSeries).toBe(1);
+    expect(fetches.tapeVelocity).toBe(1);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "활성 전환" }));
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    expect(harness.hub.upstreamCount()).toBe(0);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "종목 전환" }));
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(fetches.bars).toBe(1);
+    expect(fetches.tickCvd).toBe(1);
+    expect(fetches.programSeries).toBe(1);
+    expect(fetches.foreignBrokerSeries).toBe(1);
+    expect(fetches.tapeVelocity).toBe(1);
+    expect(harness.hub.upstreamCount()).toBe(0);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "활성 전환" }));
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(fetches.bars).toBe(2);
+    expect(fetches.tickCvd).toBe(2);
+    expect(fetches.programSeries).toBe(2);
+    expect(fetches.foreignBrokerSeries).toBe(2);
+    expect(fetches.tapeVelocity).toBe(2);
+  });
 });

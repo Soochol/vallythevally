@@ -7,6 +7,7 @@ import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persis
 import { isForeignBroker } from "../brokers/board";
 import { kstDateOf } from "../brokers/history";
 import { useBrokerDay } from "../brokers/useBrokerDay";
+import { formatDayShort } from "../investors/columns";
 import { useInvestorDays } from "../investors/useInvestorDays";
 import { formatQuantity } from "../market-window/format";
 import { buildBrokerMirrorRows } from "../phone-flow/investorBrokerModel";
@@ -32,12 +33,6 @@ function formatInvestorFlow(value: number, unit: "eok" | "shares"): string {
   const rounded = Math.round(value);
   const sign = rounded > 0 ? "+" : rounded < 0 ? "-" : "";
   return `${sign}${Math.abs(rounded).toLocaleString("ko-KR")}`;
-}
-
-function formatShortDay(day: string): string {
-  const parts = day.split("-");
-  if (parts.length === 3) return `${parts[1]}/${parts[2]}`;
-  return day;
 }
 
 export interface StockFlowSectionProps {
@@ -201,7 +196,7 @@ function StockFlowContent({ code, liveActive }: StockFlowSectionProps) {
                 <tr key={row.day}>
                   <td className="text-left text-text-2">
                     <span className="phone-stock-info-day">
-                      <span>{formatShortDay(row.day)}</span>
+                      <span>{formatDayShort(row.day)}</span>
                       {investors.estimatedDays.has(row.day) && (
                         <span className="phone-stock-est-badge">추정</span>
                       )}

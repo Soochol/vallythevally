@@ -34,6 +34,7 @@ export function PhoneSymbolSwitchSheet({
   onClose,
 }: PhoneSymbolSwitchSheetProps) {
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const skipRestoreFocusRef = useRef(false);
   const recentSymbols = useUiStore((s) => s.prefs.recentSymbols);
   const venue = useVenue();
 
@@ -69,15 +70,23 @@ export function PhoneSymbolSwitchSheet({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
+      event.stopPropagation();
       onClose();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [open, onClose]);
 
   useEffect(() => {
     if (!open) return;
+    skipRestoreFocusRef.current = false;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     sheetRef.current?.focus();
+    return () => {
+      if (!skipRestoreFocusRef.current && previousFocus?.isConnected) {
+        previousFocus.focus();
+      }
+    };
   }, [open]);
 
   if (!open) return null;
@@ -167,6 +176,7 @@ export function PhoneSymbolSwitchSheet({
               type="button"
               className="phone-stock-switch-search-btn"
               onClick={() => {
+                skipRestoreFocusRef.current = true;
                 onClose();
                 onOpenSearch();
               }}

@@ -504,3 +504,53 @@ test("StockBookSection: NXT 지원 통합 호가는 NXT 체결은 무시하고 K
   await emitTrade(env, "15:30:10", "krx");
   await waitFor(() => expect(expectedHeadLabel()).toMatch(/애프터 동시호가/));
 });
+
+test("StockBookSection: 매도 호가가 비어도 시가·고가·저가 정보 패널을 유지하고 매수 호가가 비어도 체결 모두 단추를 유지한다", async () => {
+  const env = setupPhoneBookEnv("10:00:00");
+  mountView(
+    <StockBookSection
+      cellId={CELL}
+      code={CODE}
+      info={symbolInfoOf(false)}
+      liveActive
+      daySummary={{
+        symbol: CODE,
+        venue: "combined",
+        price: BASE,
+        previousClose: BASE - 500,
+        open: BASE - 100,
+        high: BASE + 300,
+        low: BASE - 200,
+        volume: 100_000,
+        tradeValueWon: 7_000_000_000,
+        t: kst("10:00:00"),
+      }}
+    />,
+  );
+  await screen.findByTestId("phone-book-ladder");
+
+  await emitBook(env, {
+    t: kst("10:00:01"),
+    asks: [],
+    bids: [{ price: BASE, qty: 500 }],
+    totalAskQty: 0,
+    totalBidQty: 500,
+    expected: null,
+  });
+  await waitFor(() => expect(screen.getByTestId("phone-book-total-ask").textContent).toContain("0"));
+  expect(screen.getByTestId("phone-book-side-info").textContent).toContain("시가");
+  expect(screen.getByTestId("phone-book-all-trades")).toBeTruthy();
+
+  await emitBook(env, {
+    t: kst("10:00:02"),
+    asks: [{ price: BASE + 100, qty: 400 }],
+    bids: [],
+    totalAskQty: 400,
+    totalBidQty: 0,
+    expected: null,
+  });
+  await waitFor(() => expect(screen.getByTestId("phone-book-total-bid").textContent).toContain("0"));
+  expect(screen.getByTestId("phone-book-side-info").textContent).toContain("시가");
+  expect(screen.getByTestId("phone-book-all-trades")).toBeTruthy();
+  expect(screen.getByTestId("phone-book-mini-trades")).toBeTruthy();
+});

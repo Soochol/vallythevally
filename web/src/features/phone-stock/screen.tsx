@@ -25,6 +25,7 @@ import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBo
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { registerPhoneChart } from "../surface/surfacePort";
+import { panelDomId, tabDomId } from "../ui/Tabs";
 import { LandscapeBookStrip } from "./LandscapeBookStrip";
 import { resolveStockListContext, stepStockListSymbol } from "./listNavigation";
 import { PhoneChartLegendBar } from "./PhoneChartLegendBar";
@@ -46,6 +47,7 @@ const LazySymbolNotesSection = lazy(() =>
 );
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
+const STOCK_TAB_ID_PREFIX = "phone-stock-tab";
 
 const STOCK_BOTTOM_ITEMS: PhoneBottomBarItems<StockSectionId> = [
   { id: "chart", label: "차트", icon: <ChartIcon size={18} /> },
@@ -92,6 +94,11 @@ export default function PhoneStockScreen({
   const [localForcePortrait, setLocalForcePortrait] = useState(false);
   const [landscapeBookOpen, setLandscapeBookOpen] = useState(false);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
+  const [liveBookQuote, setLiveBookQuote] = useState<{
+    readonly symbol: string;
+    readonly price: number;
+    readonly previousClose: number | null;
+  } | null>(null);
   const [indicatorOpen, setIndicatorOpen] = useState(false);
   const [priceAlertOpen, setPriceAlertOpen] = useState(false);
   const [priceAlertSeed, setPriceAlertSeed] = useState<number | null>(null);
@@ -151,6 +158,7 @@ export default function PhoneStockScreen({
   useEffect(() => {
     setSymbol(symbol);
     setStatus({ kind: "loading" });
+    setLiveBookQuote(null);
     useUiStore.getState().pushRecent(symbol);
   }, [symbol, setSymbol]);
 
@@ -200,21 +208,35 @@ export default function PhoneStockScreen({
   });
   const daySummary = daySummaryQuery.data;
 
+  const handleLiveBookPrice = useCallback(
+    (price: number, prevClose: number | null) => {
+      setLiveBookQuote((prev) =>
+        prev !== null && prev.symbol === symbol && prev.price === price && prev.previousClose === prevClose
+          ? prev
+          : { symbol, price, previousClose: prevClose },
+      );
+    },
+    [symbol],
+  );
+
   const ready = status.kind === "ready" ? status : null;
-  const currentPrice = ready ? ready.latest.c : (daySummary?.price ?? stockContext?.previewPrice ?? null);
-  const previousClose = ready?.prev ? ready.prev.c : (daySummary?.previousClose ?? null);
+  const activeBookQuote =
+    activeSection === "book" && liveBookQuote?.symbol === symbol ? liveBookQuote : null;
+  const currentPrice = showChartPane
+    ? (ready ? ready.latest.c : (daySummary?.price ?? stockContext?.previewPrice ?? null))
+    : (activeBookQuote?.price ?? daySummary?.price ?? ready?.latest.c ?? stockContext?.previewPrice ?? null);
+  const dailyPreviousClose =
+    period === "D"
+      ? (ready?.prev?.c ?? daySummary?.previousClose ?? activeBookQuote?.previousClose ?? null)
+      : (daySummary?.previousClose ?? activeBookQuote?.previousClose ?? ready?.prev?.c ?? null);
   const liveChange =
-    ready?.prev
-      ? ready.latest.c - ready.prev.c
-      : currentPrice !== null && previousClose !== null
-        ? currentPrice - previousClose
-        : null;
+    currentPrice !== null && dailyPreviousClose !== null
+      ? currentPrice - dailyPreviousClose
+      : null;
   const liveRate =
-    ready?.prev && ready.prev.c > 0
-      ? ((ready.latest.c - ready.prev.c) / ready.prev.c) * 100
-      : liveChange !== null && previousClose !== null && previousClose > 0
-        ? (liveChange / previousClose) * 100
-        : (stockContext?.previewChangeRate ?? null);
+    liveChange !== null && dailyPreviousClose !== null && dailyPreviousClose > 0
+      ? (liveChange / dailyPreviousClose) * 100
+      : (stockContext?.previewChangeRate ?? null);
   const priceDir = liveChange !== null ? direction(liveChange) : liveRate !== null ? direction(liveRate) : "flat";
 
   const dayRange = useMemo<DayRange | null>(() => {
@@ -230,7 +252,7 @@ export default function PhoneStockScreen({
         high: daySummary.high,
         low: daySummary.low,
         price: (currentPrice ?? daySummary.price)!,
-        prevClose: previousClose,
+        prevClose: dailyPreviousClose,
       };
     }
     if (ready && period === "D") {
@@ -239,11 +261,11 @@ export default function PhoneStockScreen({
         high: ready.latest.h,
         low: ready.latest.l,
         price: ready.latest.c,
-        prevClose: previousClose,
+        prevClose: dailyPreviousClose,
       };
     }
     return null;
-  }, [daySummary, currentPrice, previousClose, ready, period]);
+  }, [daySummary, currentPrice, dailyPreviousClose, ready, period]);
 
   const displayName = info?.name ?? stockContext?.previewName ?? symbol;
 
@@ -384,6 +406,9 @@ export default function PhoneStockScreen({
       {chartMounted && (
         <div
           className="phone-stock-chart-pane"
+          role={!isLandscape ? "tabpanel" : undefined}
+          id={!isLandscape ? panelDomId(STOCK_TAB_ID_PREFIX, "chart") : undefined}
+          aria-labelledby={!isLandscape ? tabDomId(STOCK_TAB_ID_PREFIX, "chart") : undefined}
           hidden={!showChartPane}
           inert={!showChartPane}
           data-testid="phone-stock-chart-pane"
@@ -440,7 +465,12 @@ export default function PhoneStockScreen({
       )}
 
       {!isLandscape && activeSection !== "chart" && (
-        <div className="phone-stock-tab-body" role="tabpanel">
+        <div
+          className="phone-stock-tab-body"
+          role="tabpanel"
+          id={panelDomId(STOCK_TAB_ID_PREFIX, activeSection)}
+          aria-labelledby={tabDomId(STOCK_TAB_ID_PREFIX, activeSection)}
+        >
           {activeSection === "book" && (
             <StockBookSection
               key={`book-${symbol}`}
@@ -450,7 +480,10 @@ export default function PhoneStockScreen({
               active={active}
               liveActive={liveActive}
               initialShowAllTrades={initialShowAllTrades}
-              previousClose={previousClose}
+              previousClose={dailyPreviousClose}
+              daySummary={daySummary}
+              onBackFromTrades={initialShowAllTrades ? () => onSetSection("book") : undefined}
+              onLivePrice={handleLiveBookPrice}
               onSelectAlertPrice={(price) => openPriceAlertWith(price)}
             />
           )}
@@ -484,6 +517,7 @@ export default function PhoneStockScreen({
       {!isLandscape && (
         <PhoneBottomBar
           label="종목 하단 메뉴"
+          idPrefix={STOCK_TAB_ID_PREFIX}
           items={STOCK_BOTTOM_ITEMS}
           activeId={activeSection}
           onSelect={onSetSection}

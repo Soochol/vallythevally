@@ -38,12 +38,33 @@ vi.mock("./PhoneStockChart", () => ({
 }));
 
 vi.mock("./StockBookSection", () => ({
-  StockBookSection: ({ initialShowAllTrades }: { initialShowAllTrades?: boolean }) => (
+  StockBookSection: ({
+    initialShowAllTrades,
+    previousClose,
+    onBackFromTrades,
+    onLivePrice,
+  }: {
+    initialShowAllTrades?: boolean;
+    previousClose?: number | null;
+    onBackFromTrades?: () => void;
+    onLivePrice?: (price: number, previousClose: number | null) => void;
+  }) => (
     <div
       data-testid="mock-book-section"
       data-show-all-trades={initialShowAllTrades ? "true" : "false"}
+      data-previous-close={previousClose === null || previousClose === undefined ? "" : String(previousClose)}
     >
       호가 구획
+      {onBackFromTrades && (
+        <button type="button" data-testid="mock-back-from-trades" onClick={onBackFromTrades}>
+          호가로
+        </button>
+      )}
+      {onLivePrice && (
+        <button type="button" data-testid="mock-emit-live-price" onClick={() => onLivePrice(73_500, 70_000)}>
+          실시간가
+        </button>
+      )}
     </div>
   ),
 }));
@@ -177,14 +198,67 @@ describe("PhoneStockScreen 5탭 하단 바와 단일 행 종목 헤더", () => {
     expect(screen.queryByTestId("phone-symbol-switch-sheet")).toBeNull();
   });
 
-  it("레거시 section=trades는 호가 탭을 활성화하고 체결 전체 보기를 초기 상태로 연다", () => {
+  it("레거시 section=trades는 호가 탭을 활성화하고 체결 전체 보기를 초기 상태로 열며 호가로 복귀 시 section=book으로 정규화한다", () => {
     const props = makeProps({ section: "trades" });
     renderStock(props);
 
     const bookTab = within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "호가" });
     expect(bookTab.getAttribute("aria-selected")).toBe("true");
+    expect(bookTab.getAttribute("id")).toBe("phone-stock-tab-tab-book");
+    expect(bookTab.getAttribute("aria-controls")).toBe("phone-stock-tab-panel-book");
+
+    const panel = screen.getByRole("tabpanel");
+    expect(panel.getAttribute("id")).toBe("phone-stock-tab-panel-book");
+    expect(panel.getAttribute("aria-labelledby")).toBe("phone-stock-tab-tab-book");
+
     expect(screen.getByTestId("mock-book-section").getAttribute("data-show-all-trades")).toBe("true");
     expect(screen.queryByTestId("mock-stock-chart")).toBeNull();
     expect(screen.queryByTestId("phone-stock-alert-btn")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("mock-back-from-trades"));
+    expect(props.onSetSection).toHaveBeenCalledWith("book");
+  });
+
+  it("차트 탭의 하단 바 탭과 차트 패널이 idPrefix 기반 ARIA 계약으로 연결된다", () => {
+    const props = makeProps({ section: "chart" });
+    renderStock(props);
+
+    const chartTab = within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "차트" });
+    expect(chartTab.getAttribute("id")).toBe("phone-stock-tab-tab-chart");
+    expect(chartTab.getAttribute("aria-controls")).toBe("phone-stock-tab-panel-chart");
+
+    const chartPane = screen.getByTestId("phone-stock-chart-pane");
+    expect(chartPane.getAttribute("role")).toBe("tabpanel");
+    expect(chartPane.getAttribute("id")).toBe("phone-stock-tab-panel-chart");
+    expect(chartPane.getAttribute("aria-labelledby")).toBe("phone-stock-tab-tab-chart");
+  });
+
+  it("호가 탭의 실시간 호가 가격이 종목 헤더 가격을 갱신한다", () => {
+    const props = makeProps({ section: "book" });
+    renderStock(props);
+
+    expect(screen.getByTestId("phone-stock-price").textContent).toBe("72,000");
+    fireEvent.click(screen.getByTestId("mock-emit-live-price"));
+    expect(screen.getByTestId("phone-stock-price").textContent).toBe("73,500");
+    expect(screen.getByTestId("phone-stock-change").textContent).toContain("+5.00%");
+  });
+
+  it("종목 바꾸기 시트는 캡처 단계 Escape로 닫히고 이전 포커스를 복원한다", () => {
+    const props = makeProps({ section: "chart" });
+    renderStock(props);
+
+    const picker = screen.getByTestId("phone-stock-picker");
+    picker.focus();
+    fireEvent.click(picker);
+    expect(screen.getByTestId("phone-symbol-switch-sheet")).toBeTruthy();
+
+    const bubbleSpy = vi.fn();
+    window.addEventListener("keydown", bubbleSpy);
+    fireEvent.keyDown(window, { key: "Escape" });
+    window.removeEventListener("keydown", bubbleSpy);
+
+    expect(screen.queryByTestId("phone-symbol-switch-sheet")).toBeNull();
+    expect(bubbleSpy).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(picker);
   });
 });
