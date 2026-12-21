@@ -339,6 +339,80 @@ async fn long_periods_start_from_the_live_sixty_days_and_name_the_asked_period()
 }
 
 #[tokio::test]
+async fn flow_periods_20d_to_5y_carry_daily_institution_detail_from_live_and_ledger() {
+    use server::api::market_overview::MarketInstitutionDetailEok;
+    use server::shared_data::flow_days::{FlowDayRecord, FlowDetail, FlowInvestors, FlowProgram, ledger_path, merge_days};
+
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    let shared_dir = tempfile::tempdir().unwrap();
+    let ledger_detail = MarketInstitutionDetailEok {
+        financial_investment: 51,
+        investment_trust: 52,
+        pension_fund: 53,
+        private_fund: 54,
+        insurance: 55,
+        bank: 56,
+        other_financial: 57,
+        state: 58,
+        other_corporation: 59,
+    };
+    let older_with_detail = FlowDayRecord {
+        investors: Some(FlowInvestors { individual_eok: -10, foreign_eok: 20, institution_eok: -10, institution_detail: FlowDetail::Available(ledger_detail) }),
+        program: Some(FlowProgram { arbitrage_eok: 3.0, non_arbitrage_eok: -1.0, total_eok: 2.0 }),
+        trade_value_eok: Some(80_000.0),
+        ..FlowDayRecord::blank(server::api::Market::Kospi, KstDate::new(2026, 11, 5).unwrap())
+    };
+    let older_without_detail = FlowDayRecord {
+        investors: Some(FlowInvestors { individual_eok: 5, foreign_eok: -5, institution_eok: 0, institution_detail: FlowDetail::Unavailable }),
+        program: Some(FlowProgram { arbitrage_eok: 1.0, non_arbitrage_eok: 2.0, total_eok: 3.0 }),
+        trade_value_eok: Some(70_000.0),
+        ..FlowDayRecord::blank(server::api::Market::Kospi, KstDate::new(2026, 11, 4).unwrap())
+    };
+    merge_days(&ledger_path(shared_dir.path()), [older_without_detail, older_with_detail]).unwrap();
+    h.state.shared_data.enable(shared_dir.path().to_path_buf());
+    h.state.shared_data.poll_once(shared_dir.path()).await;
+
+    h.fake.respond_with("ka20006", 200, index_days(&[("20261109", "30000000"), ("20261106", "20000000")]));
+    let live_flows = with_institution_detail(sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893")]), "001_AL", 100);
+    h.fake.respond_with("ka10051", 200, live_flows);
+    h.fake.respond_with("ka90010", 200, program_days(&[("20261109", "900"), ("20261106", "800")]));
+
+    let expected_live_detail = json!({
+        "financialInvestment": 101, "investmentTrust": 102, "pensionFund": 103, "privateFund": 104,
+        "insurance": 105, "bank": 106, "otherFinancial": 107, "state": 108, "otherCorporation": 109
+    });
+    let expected_ledger_detail = json!({
+        "financialInvestment": 51, "investmentTrust": 52, "pensionFund": 53, "privateFund": 54,
+        "insurance": 55, "bank": 56, "otherFinancial": 57, "state": 58, "otherCorporation": 59
+    });
+
+    for period in ["20", "60"] {
+        let body = h.ok(&format!("/api/market-overview/flow?market=kospi&period={period}")).await;
+        assert_eq!(body["period"], period);
+        let rows = body["investors"]["value"].as_array().unwrap();
+        assert_eq!(rows.len(), 2, "{period}");
+        for row in rows {
+            assert_eq!(row["institutionDetailEok"], expected_live_detail, "{period} live row");
+        }
+    }
+
+    for period in ["120", "1y", "3y", "5y"] {
+        let body = h.ok(&format!("/api/market-overview/flow?market=kospi&period={period}")).await;
+        assert_eq!(body["period"], period);
+        let rows = body["investors"]["value"].as_array().unwrap();
+        assert_eq!(rows.len(), 4, "{period}");
+        assert_eq!(rows[0]["date"], "2026-11-04");
+        assert!(rows[0].get("institutionDetailEok").is_none(), "{period} unavailable ledger row omits detail");
+        assert_eq!(rows[1]["date"], "2026-11-05");
+        assert_eq!(rows[1]["institutionDetailEok"], expected_ledger_detail, "{period} ledger row carries detail");
+        assert_eq!(rows[2]["date"], "2026-11-06");
+        assert_eq!(rows[2]["institutionDetailEok"], expected_live_detail, "{period} live row carries detail");
+        assert_eq!(rows[3]["date"], "2026-11-09");
+        assert_eq!(rows[3]["institutionDetailEok"], expected_live_detail, "{period} today live row carries detail");
+    }
+}
+
+#[tokio::test]
 async fn the_streaks_card_splits_by_direction_actor_and_hides_etfs() {
     let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
     h.fake.respond_with("ka10131", 200, streaks());

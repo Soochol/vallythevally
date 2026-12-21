@@ -256,7 +256,7 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
     fn investor_day(&self, market: Market, day: KstDate, priority: Priority) -> BoxFuture<'_, Result<Option<InvestorNetEok>, SourceError>> {
         Box::pin(async move {
             let whole = self.whole_market_flow(market, day, priority).await?;
-            Ok(whole.map(|row| InvestorNetEok { individual: row.individual_eok, foreign: row.foreign_eok, institution: row.institution_eok, institution_detail: None }))
+            Ok(whole.map(|row| InvestorNetEok { individual: row.individual_eok, foreign: row.foreign_eok, institution: row.institution_eok, institution_detail: row.institution_detail }))
         })
     }
 

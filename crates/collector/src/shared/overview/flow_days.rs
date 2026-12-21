@@ -8,7 +8,7 @@ use broker_io::market_source::{OverviewSource, Priority, ProgramDay, SourceError
 use domain::{KstDate, TimeOfDay};
 use serde_json::Value;
 use shared_data::Broker;
-use shared_data::flow_days::{FlowDayRecord, FlowInvestors, FlowProgram, MAX_RETAINED_DAYS, ledger_path, merge_days, read_records};
+use shared_data::flow_days::{FlowDayRecord, FlowDetail, FlowInvestors, FlowProgram, MAX_RETAINED_DAYS, ledger_path, merge_days, read_records};
 
 use super::source_of;
 use crate::shared::job::{JobCall, JobError, JobFuture, JobWindow, SharedJob};
@@ -85,7 +85,7 @@ fn read_ledger(path: &Path) -> Result<Vec<FlowDayRecord>, JobError> {
 pub(crate) fn missing_investor_days(ledger: &[FlowDayRecord]) -> Vec<(ApiMarket, KstDate)> {
     let mut missing: Vec<(ApiMarket, KstDate)> = ledger
         .iter()
-        .filter(|record| record.investors.is_none() && record.day.0 >= earliest_investor_day(record.market))
+        .filter(|record| record.investors.is_none_or(FlowInvestors::needs_detail) && record.day.0 >= earliest_investor_day(record.market))
         .map(|record| (record.market, record.day.0))
         .collect();
     missing.sort_by_key(|(market, day)| (std::cmp::Reverse(*day), *market == ApiMarket::Kosdaq));
@@ -170,7 +170,12 @@ impl SharedJob for FlowDaysJob {
             for (at, (market, day)) in batch.iter().enumerate() {
                 match source.investor_day(*market, *day, Priority::Background).await {
                     Ok(Some(net)) => found.push(FlowDayRecord {
-                        investors: Some(FlowInvestors { individual_eok: net.individual, foreign_eok: net.foreign, institution_eok: net.institution }),
+                        investors: Some(FlowInvestors {
+                            individual_eok: net.individual,
+                            foreign_eok: net.foreign,
+                            institution_eok: net.institution,
+                            institution_detail: FlowDetail::from_source(net.institution_detail),
+                        }),
                         ..FlowDayRecord::blank(*market, *day)
                     }),
                     Ok(None) => tracing::info!(?market, %day, "키움이 그날 종합 행을 주지 않아 투자자 순매수를 건너뜁니다"),
@@ -201,16 +206,21 @@ mod tests {
 
     #[test]
     fn missing_days_run_newest_first_and_skip_days_before_the_source_begins() {
-        let with_investors = FlowDayRecord {
-            investors: Some(FlowInvestors { individual_eok: 1, foreign_eok: 2, institution_eok: 3 }),
+        let complete = FlowDayRecord {
+            investors: Some(FlowInvestors { individual_eok: 1, foreign_eok: 2, institution_eok: 3, institution_detail: FlowDetail::Unavailable }),
             ..FlowDayRecord::blank(ApiMarket::Kospi, day(2026, 12, 16))
+        };
+        let legacy_without_detail = FlowDayRecord {
+            investors: Some(FlowInvestors { individual_eok: 4, foreign_eok: 5, institution_eok: 6, institution_detail: FlowDetail::Unchecked }),
+            ..FlowDayRecord::blank(ApiMarket::Kospi, day(2026, 12, 14))
         };
         let ledger = [
             FlowDayRecord::blank(ApiMarket::Kosdaq, day(2021, 12, 16)),
             FlowDayRecord::blank(ApiMarket::Kospi, day(2021, 12, 16)),
+            legacy_without_detail,
             FlowDayRecord::blank(ApiMarket::Kosdaq, day(2026, 12, 15)),
             FlowDayRecord::blank(ApiMarket::Kospi, day(2026, 12, 15)),
-            with_investors,
+            complete,
             FlowDayRecord::blank(ApiMarket::Kosdaq, day(2026, 12, 16)),
         ];
         assert_eq!(
@@ -219,6 +229,7 @@ mod tests {
                 (ApiMarket::Kosdaq, day(2026, 12, 16)),
                 (ApiMarket::Kospi, day(2026, 12, 15)),
                 (ApiMarket::Kosdaq, day(2026, 12, 15)),
+                (ApiMarket::Kospi, day(2026, 12, 14)),
                 (ApiMarket::Kospi, day(2021, 12, 16)),
             ]
         );
@@ -284,5 +295,138 @@ mod tests {
         assert_eq!(batch, days);
         job.give_back(&batch[2..], &batch[1..=1]);
         assert_eq!(job.take_batch(), vec![days[2], days[3], days[1]]);
+    }
+
+    #[tokio::test]
+    async fn flow_days_job_records_detail_backfills_legacy_rows_and_never_refetches_unavailable_days() {
+        use std::collections::HashMap;
+        use std::sync::Arc;
+
+        use broker_io::kiwoom::auth::KiwoomAuth;
+        use broker_io::kiwoom::rest::{Access, KiwoomRest};
+        use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+        use futures::future::BoxFuture;
+        use market_time::{Clock, kst};
+        use serde_json::json;
+        use server::config::Secret;
+
+        use crate::protocol::KeyName;
+        use crate::shared::job::{Market, Slice};
+
+        #[derive(Clone, Default)]
+        struct ScriptedKiwoom {
+            ka10051_calls: Arc<Mutex<Vec<(String, String)>>>,
+        }
+
+        impl Transport for ScriptedKiwoom {
+            fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+                let body: Value = serde_json::from_str(request.body.expose()).unwrap_or(Value::Null);
+                let api_id = request.api_id.as_str().to_owned();
+                let reply = match api_id.as_str() {
+                    "au10001" => json!({"return_code": 0, "token": "t", "expires_dt": "20991231000000"}),
+                    "ka20006" => {
+                        let base = body["base_dt"].as_str().unwrap();
+                        let rows = if base >= "20261215" {
+                            vec![
+                                json!({"dt": "20261217", "cur_prc": "1", "open_pric": "1", "high_pric": "1", "low_pric": "1", "trde_qty": "1", "trde_prica": "1000"}),
+                                json!({"dt": "20261216", "cur_prc": "1", "open_pric": "1", "high_pric": "1", "low_pric": "1", "trde_qty": "1", "trde_prica": "1000"}),
+                                json!({"dt": "20261215", "cur_prc": "1", "open_pric": "1", "high_pric": "1", "low_pric": "1", "trde_qty": "1", "trde_prica": "1000"}),
+                            ]
+                        } else {
+                            Vec::new()
+                        };
+                        json!({"inds_dt_pole_qry": rows, "return_code": 0, "return_msg": "ok"})
+                    }
+                    "ka90010" => {
+                        let date = body["date"].as_str().unwrap();
+                        let rows = if date >= "20261215" {
+                            vec![
+                                json!({"cntr_tm": "20261217000000", "dfrt_trde_netprps": "100", "ndiffpro_trde_netprps": "200", "all_netprps": "300"}),
+                                json!({"cntr_tm": "20261216000000", "dfrt_trde_netprps": "100", "ndiffpro_trde_netprps": "200", "all_netprps": "300"}),
+                                json!({"cntr_tm": "20261215000000", "dfrt_trde_netprps": "100", "ndiffpro_trde_netprps": "200", "all_netprps": "300"}),
+                            ]
+                        } else {
+                            Vec::new()
+                        };
+                        json!({"prm_trde_trnsn": rows, "return_code": 0, "return_msg": "ok"})
+                    }
+                    "ka10051" => {
+                        let mrkt = body["mrkt_tp"].as_str().unwrap().to_owned();
+                        let base_dt = body["base_dt"].as_str().unwrap().to_owned();
+                        self.ka10051_calls.lock().unwrap().push((mrkt.clone(), base_dt.clone()));
+                        let code = if mrkt == "1" { "101_AL" } else { "001_AL" };
+                        let mut row = json!({
+                            "inds_cd": code, "inds_nm": "종합", "cur_prc": "1", "flu_rt": "0",
+                            "ind_netprps": "-10", "frgnr_netprps": "20", "orgn_netprps": "-10"
+                        });
+                        if base_dt != "20261215" {
+                            let detail = json!({
+                                "sc_netprps": "1", "invtrt_netprps": "2", "endw_netprps": "3", "samo_fund_netprps": "4",
+                                "insrnc_netprps": "5", "bank_netprps": "6", "jnsinkm_netprps": "7", "natn_netprps": "8", "etc_corp_netprps": "9"
+                            });
+                            row.as_object_mut().unwrap().extend(detail.as_object().unwrap().clone());
+                        }
+                        json!({"inds_netprps": [row], "return_code": 0, "return_msg": "ok"})
+                    }
+                    other => panic!("unexpected api_id: {other}"),
+                };
+                Box::pin(async move { Ok(HttpResponse { status: 200, next_key: None, body: reply.to_string() }) })
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = ledger_path(dir.path());
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let legacy_row = r#"{"day":"2026-12-16","market":"kospi","investors":{"individual_eok":-10,"foreign_eok":20,"institution_eok":-10},"trade_value_eok":10.0}"#;
+        std::fs::write(&path, format!("{legacy_row}\n")).unwrap();
+
+        let fake = ScriptedKiwoom::default();
+        let today = day(2026, 12, 18);
+        let clock = Clock::fake(kst(today, 16, 25, 0));
+        let rest = KiwoomRest::new(Arc::new(fake.clone()), KiwoomAuth::new(Secret::new("K".into()), Secret::new("S".into()), None), clock.clone());
+        rest.set_access(Access::Open);
+        let key = KeyName::parse("rest-01").unwrap();
+
+        let job = FlowDaysJob::default();
+        job.run(JobCall {
+            observation_date: today,
+            slice: Slice::WHOLE,
+            peers: &[Broker::Kiwoom],
+            period: std::time::Duration::from_secs(30),
+            market: Market::Kiwoom(&rest),
+            shared_dir: dir.path(),
+            key: &key,
+            clock: &clock,
+            options: &Value::Null,
+        })
+        .await
+        .unwrap();
+
+        let (rows, errors) = read_records(&path).unwrap().unwrap();
+        assert_eq!(errors, 0);
+        let by_key: HashMap<(ApiMarket, KstDate), FlowInvestors> = rows.iter().filter_map(|r| r.investors.map(|inv| ((r.market, r.day.0), inv))).collect();
+        assert_eq!(by_key.len(), 6);
+        assert!(by_key[&(ApiMarket::Kospi, day(2026, 12, 17))].detail().is_some(), "새 날에 세부가 쌓인다");
+        assert!(by_key[&(ApiMarket::Kospi, day(2026, 12, 16))].detail().is_some(), "세부 없이 이미 쌓인 줄이 다시 채워진다");
+        assert_eq!(by_key[&(ApiMarket::Kospi, day(2026, 12, 15))].institution_detail, FlowDetail::Unavailable, "세부를 주지 않은 날은 Unavailable로 남는다");
+        assert_eq!(by_key[&(ApiMarket::Kosdaq, day(2026, 12, 15))].institution_detail, FlowDetail::Unavailable);
+
+        fake.ka10051_calls.lock().unwrap().clear();
+        let restarted = FlowDaysJob::default();
+        restarted
+            .run(JobCall {
+                observation_date: today,
+                slice: Slice::WHOLE,
+                peers: &[Broker::Kiwoom],
+                period: std::time::Duration::from_secs(30),
+                market: Market::Kiwoom(&rest),
+                shared_dir: dir.path(),
+                key: &key,
+                clock: &clock,
+                options: &Value::Null,
+            })
+            .await
+            .unwrap();
+        assert!(fake.ka10051_calls.lock().unwrap().is_empty(), "세부를 주지 않은 날과 채운 날을 다시 부르지 않는다");
     }
 }
