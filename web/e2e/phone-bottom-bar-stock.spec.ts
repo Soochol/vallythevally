@@ -410,7 +410,7 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
   },
   {
     id: "journal",
-    expectedTitle: "매매 복기",
+    expectedTitle: null,
     open: async (page) => {
       await page.goto("/journal");
       await expect(page.getByRole("main", { name: "매매 복기", exact: true })).toBeVisible();
@@ -418,7 +418,7 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
   },
   {
     id: "backtest",
-    expectedTitle: "백테스트",
+    expectedTitle: null,
     open: async (page, scenario) => {
       scenario.reply("/api/backtest/run", { body: { kind: "invalid", diagnostics: [] } });
       await page.goto("/backtest");

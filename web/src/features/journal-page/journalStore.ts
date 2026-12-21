@@ -86,6 +86,7 @@ interface JournalStoreState {
   togglePeriodCollapsed: () => void;
   setDistMode: (distMode: JournalDistMode) => void;
   setSort: (sort: JournalSort) => void;
+  resetSort: () => void;
   setQuick: (quick: JournalQuickFilter) => void;
   selectTrade: (id: string | null) => void;
   selectGroup: (key: string) => void;
@@ -238,6 +239,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   setDistMode: (distMode) => set({ distMode }),
   setSort: (sort) =>
     set((s) => (s.sort === sort ? { sortDir: s.sortDir === -1 ? 1 : -1 } : { sort, sortDir: -1 })),
+  resetSort: () => set({ sort: "time", sortDir: -1 }),
   setQuick: (quick) => set({ quick }),
   selectTrade: (id) => set({ selection: id === null ? null : { kind: "trade", id } }),
   selectGroup: (key) => set({ selection: { kind: "group", key } }),

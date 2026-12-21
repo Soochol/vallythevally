@@ -4,6 +4,7 @@ import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic"
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { PageFrame } from "../pages/PageFrame";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import type { ScriptAnalysis } from "../../wasm/script/script";
 import { formatNumber, locate, periodIn, setParamValue, setPeriod, setStart, SPANS, startFor, startIn, TOOLBAR_PERIODS, type Located, type PeriodCode } from "./codeText";
 import { CodeEditor } from "./CodeEditor";
@@ -14,7 +15,7 @@ import { DEFAULT_VIEW, reasonCounts, tradeKey, viewTrades, type TradeView } from
 import { EquityChart } from "./EquityChart";
 import { MonthlyHeatmap } from "./MonthlyHeatmap";
 import { TradeDiagnostics } from "./TradeDiagnostics";
-import { tradeAt } from "./diagnostics";
+import { findTradeIndex, tradeAt } from "./diagnostics";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel } from "./SpeechPanel";
 import { StrategyDrawer } from "./StrategyDrawer";
@@ -31,7 +32,7 @@ import { NextStepsPanel, VerdictQuadrantMap, VerdictSignalsPanel, VerdictStrip, 
 import { judgeVerdict, type ServerVerdictState, type TerrainSummary } from "./verdict";
 import { useBacktestRun, type RunPhase } from "./useBacktestRun";
 import { MinutePanel } from "./minute/MinutePanel";
-import { kstToday, parseCodes, planMinute } from "./minute/limits";
+import { kstToday, parseCodes, planMinute, readMinuteCodes, writeMinuteCodes } from "./minute/limits";
 import { useMinuteRun } from "./minute/useMinuteRun";
 import { CheckList, LayoutSwitch, MetricsDrawer, Splitter, TabBar, TabPanel, ViewSwitch, WindowReturns } from "./Workbench";
 import { BADGE_LABEL, readAutoRun, readLayout, RESULT_TABS, RUN_LIMIT_MS, WIDE_MIN, windowReturns, writeAutoRun, writeLayout, type Layout, type NarrowView, type ResultTab } from "./workbench";
@@ -40,6 +41,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { KeySheet, TemplateGallery } from "./Guides";
 import { keyAction, keysBlocked } from "./keys";
 import { GROUP_LABEL, TEMPLATES } from "./templates";
+import { PhoneBacktestScreen } from "./PhoneBacktestView";
 import "./backtestPage.css";
 
 const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
@@ -398,25 +400,8 @@ function RailLibrary({ activeName, onPick, onOpenGallery }: { activeName: string
 
 const HISTORY = 30;
 
-const MINUTE_CODES_KEY = "vally.backtest.minuteCodes";
-
-function readMinuteCodes(): string {
-  try {
-    return window.localStorage.getItem(MINUTE_CODES_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-function writeMinuteCodes(text: string) {
-  try {
-    window.localStorage.setItem(MINUTE_CODES_KEY, text);
-  } catch {
-    return;
-  }
-}
-
 export function BacktestPage() {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const [source, setSource] = useState(readDraft);
   const [history, setHistory] = useState<string[]>([]);
   const replace = (next: string) => {
@@ -456,13 +441,13 @@ export function BacktestPage() {
   const forgetTuning = () => setTunedFrom(null);
   const [pickNote, setPickNote] = useState<{ result: BacktestResult; text: string } | null>(null);
   const pickFromChart = (shown: BacktestResult, index: number) => {
-    const { code, entryDate } = tradeAt(shown.columns, index);
-    const reason = shown.columns.reasons[shown.columns.reason[index]!];
-    const trade = shown.trades.find((t) => t.code === code && t.entryDate === entryDate && t.reason === reason && t.barsHeld === shown.columns.barsHeld[index] && t.returnPct !== null && Math.abs(t.returnPct - shown.columns.returnPct[index]!) <= 0.006);
-    if (!trade) {
+    const matched = findTradeIndex(shown, index);
+    if (matched < 0) {
+      const { code, entryDate } = tradeAt(shown.columns, index);
       setPickNote({ result: shown, text: `${code} ${entryDate} 거래는 거래 표에 실은 최근 ${shown.trades.length.toLocaleString("ko-KR")}건 밖이라 타점을 열 수 없습니다.` });
       return;
     }
+    const trade = shown.trades[matched]!;
     setPickNote(null);
     if (!inMonth(trade, monthOf(focus))) setFocus(ALL);
     setTradeView((view) => (view.reason === null ? view : { ...view, reason: null }));
@@ -728,6 +713,40 @@ export function BacktestPage() {
   if (fittedFor.result !== result || fittedFor.compareTarget !== compareTarget) {
     setFittedFor({ result, compareTarget });
     if (result && curves && !focusFits(focus, curves.dates, result.monthly)) setFocus(ALL);
+  }
+  if (!desktop) {
+    return (
+      <PhoneBacktestScreen
+        activeName={activeName}
+        source={source}
+        analysis={analysis}
+        run={run}
+        serverPending={server.pending}
+        result={result}
+        stale={stale}
+        diagnostics={diagnostics}
+        verdictReport={verdictReport}
+        curves={curves}
+        focus={focus}
+        windows={windows}
+        runs={runs}
+        minute={minute}
+        pinnable={pinnable}
+        canUndo={history.length > 0}
+        candidatesState={candidatesState}
+        onFocus={setFocus}
+        onPickSource={replace}
+        onUndo={undo}
+        onEdit={edit}
+        onTune={tune}
+        onRunNow={server.runNow}
+        onLoadMinute={minuteRun.load}
+        onRecordRun={recordCurrent}
+        onOpenRun={openRun}
+        onLoadCandidates={loadCandidates}
+        onCloseCandidates={closeCandidates}
+      />
+    );
   }
   return (
     <PageFrame title="백테스트" fullWidth>

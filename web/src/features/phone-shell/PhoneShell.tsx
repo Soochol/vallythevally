@@ -4,12 +4,13 @@ import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { EmptyState, Skeleton } from "../overlay/State";
-import { isContentPage, type PageId } from "../page-rail/pages";
+import { type ContentPageId, isContentPage, type PageId } from "../page-rail/pages";
 import { PageStage } from "../page-rail/PageStage";
 import { PhoneSaveBand } from "../status/SaveStatus";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
 import { activePhoneMenuId, type PhoneMenuTarget, resolvePhoneHeaderTitle } from "./menuModel";
+import { PhoneShellChromeProvider, type PhoneShellChromeValue } from "./phoneChromeContext";
 import { PhoneMenuSheet } from "./PhoneMenuSheet";
 import { PhoneShellHeader } from "./PhoneShellHeader";
 import { usePhoneShellStore } from "./phoneState";
@@ -28,6 +29,12 @@ import {
   type PhoneScreenName,
 } from "./routes";
 import { PhoneLiveProvider, usePhoneVisibility } from "./usePhoneVisibility";
+
+const PHONE_SELF_CHROME_PAGES: ReadonlySet<ContentPageId> = new Set([
+  "journal",
+  "backtest",
+  "board",
+]);
 
 const LazyPhoneScreener = lazy(() =>
   import("../screener/PhoneScreener").then((module) => ({ default: module.PhoneScreener })),
@@ -303,10 +310,22 @@ export function PhoneShell({
     [openStock, openScreener],
   );
 
+  const shownPage = isContentPage(page) ? page : null;
+  const pageOwnsPhoneChrome = shownPage !== null && PHONE_SELF_CHROME_PAGES.has(shownPage);
   const stockActive = stockRoute !== null;
   const isStockLandscape = stockActive && isLandscapeViewport && !forcePortrait;
-  const showSiteHeader = page !== "home" && !stockActive && !isStockLandscape;
-  const shownPage = isContentPage(page) ? page : null;
+  const showSiteHeader =
+    page !== "home" && !stockActive && !isStockLandscape && !pageOwnsPhoneChrome;
+  const chromeValue = useMemo<PhoneShellChromeValue>(
+    () => ({
+      menuOpen,
+      menuButtonRef,
+      onOpenMenu: openMenu,
+      onOpenSearch: openSearch,
+      onOpenHome: () => openScreen("home"),
+    }),
+    [menuOpen, openMenu, openSearch, openScreen],
+  );
   const activeMenuId = useMemo(
     () => activePhoneMenuId({ page, route, screenerOpen }),
     [page, route, screenerOpen],
@@ -438,8 +457,14 @@ export function PhoneShell({
         )}
 
         {shownPage && (
-          <div data-phone-pane={`page-${shownPage}`} className="phone-shell-pane">
-            <PageStage page={shownPage} fallback={<Skeleton shape="card" rows={4} />} />
+          <div
+            data-phone-pane={`page-${shownPage}`}
+            data-phone-chrome={pageOwnsPhoneChrome ? "self" : undefined}
+            className="phone-shell-pane"
+          >
+            <PhoneShellChromeProvider value={chromeValue}>
+              <PageStage page={shownPage} fallback={<Skeleton shape="card" rows={4} />} />
+            </PhoneShellChromeProvider>
           </div>
         )}
       </div>

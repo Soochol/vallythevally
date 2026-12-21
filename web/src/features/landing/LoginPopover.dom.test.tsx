@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { useRef } from "react";
 import { describe, expect, test, vi } from "vitest";
 import type { AccountProvider } from "../../api/accountTypes";
 import { findForbiddenPublicCopy } from "../../lib/publicCopy";
 import { THEME_KEYS } from "../../persist/theme";
 import { parseThemeProperties } from "../../styles/colorMath";
+import landingCss from "../../styles/landing.css?raw";
 import tokensCss from "../../styles/tokens.css?raw";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { LoginPopover } from "./LoginPopover";
@@ -14,10 +15,16 @@ resetDomAfterEach();
 
 function Harness({
   onLogin,
+  onClose = () => {},
+  failure = null,
+  error = null,
   leaving = null,
   desktopApp = false,
 }: {
   onLogin(provider: AccountProvider): void;
+  onClose?: () => void;
+  failure?: string | null;
+  error?: string | null;
   leaving?: AccountProvider | null;
   desktopApp?: boolean;
 }) {
@@ -25,9 +32,23 @@ function Harness({
   return (
     <>
       <button ref={anchor} type="button">열기</button>
-      <LoginPopover anchor={anchor} failure={null} leaving={leaving} error={null} desktopApp={desktopApp} onLogin={onLogin} onClose={() => {}} />
+      <LoginPopover anchor={anchor} failure={failure} leaving={leaving} error={error} desktopApp={desktopApp} onLogin={onLogin} onClose={onClose} />
     </>
   );
+}
+
+function stubPhoneMatchMedia() {
+  installDomShims();
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }));
 }
 
 describe("LoginPopover", () => {
@@ -40,6 +61,8 @@ describe("LoginPopover", () => {
     const naverButton = screen.getByRole("button", { name: "네이버 로그인" });
     const symbol = naverButton.querySelector('svg[aria-hidden="true"]');
 
+    expect(screen.queryByTestId("phone-login-sheet")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "로그인" }).className).toContain("ui-popover");
     expect(googleButton).toBeTruthy();
     expect(googleButton.querySelector("svg")).toBeNull();
     expect(naverButton).toBeTruthy();
@@ -85,5 +108,57 @@ describe("LoginPopover", () => {
       expect(tokens.get("--naver-active"), theme).toBe("#029E48");
       expect(tokens.get("--naver-ink"), theme).toBe("#FFFFFF");
     }
+  });
+
+  test("폰에서는 바텀 시트로 열리고 48px 로그인 버튼, 동의·수집 안내, 44px 약관 링크를 렌더링한다", () => {
+    stubPhoneMatchMedia();
+    const onLogin = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <Harness
+        onLogin={onLogin}
+        onClose={onClose}
+        failure="로그인이 취소되었습니다"
+        error="잠시 뒤 다시 시도해 주세요"
+      />,
+    );
+
+    const sheet = screen.getByTestId("phone-login-sheet");
+    expect(sheet.getAttribute("role")).toBe("dialog");
+    expect(sheet.getAttribute("aria-label")).toBe("로그인");
+    expect(within(sheet).getByRole("heading", { name: "로그인" })).toBeTruthy();
+    expect(within(sheet).getByRole("status").textContent).toBe("로그인이 취소되었습니다");
+    expect(within(sheet).getByRole("alert").textContent).toBe("잠시 뒤 다시 시도해 주세요");
+
+    const googleButton = within(sheet).getByRole("button", { name: "Google로 로그인" });
+    const naverButton = within(sheet).getByRole("button", { name: "네이버 로그인" });
+    expect(googleButton.className).toContain("landing-sheet-google");
+    expect(naverButton.className).toContain("landing-naver-login");
+    expect(naverButton.className).toContain("landing-sheet-naver");
+    expect(naverButton.querySelector('svg[aria-hidden="true"] path')).not.toBeNull();
+
+    fireEvent.click(googleButton);
+    fireEvent.click(naverButton);
+    expect(onLogin.mock.calls).toEqual([["google"], ["naver"]]);
+
+    expect(within(sheet).getByText("로그인하면 이용약관과 개인정보처리방침에 동의합니다.")).toBeTruthy();
+    expect(within(sheet).getByText("Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.")).toBeTruthy();
+    expect(within(sheet).getByText("Google과 네이버는 서로 다른 계정입니다. 같은 사람이어도 셋업이 따로 저장됩니다.")).toBeTruthy();
+
+    const termsLink = within(sheet).getByRole("link", { name: "이용약관" });
+    const privacyLink = within(sheet).getByRole("link", { name: "개인정보처리방침" });
+    expect(termsLink.getAttribute("href")).toBe("/terms.html");
+    expect(termsLink.getAttribute("target")).toBe("_blank");
+    expect(termsLink.className).toContain("landing-sheet-legal-link");
+    expect(privacyLink.getAttribute("href")).toBe("/privacy.html");
+    expect(privacyLink.getAttribute("target")).toBe("_blank");
+    expect(privacyLink.className).toContain("landing-sheet-legal-link");
+
+    expect(landingCss).toMatch(/\.landing-sheet-google\s*\{[^}]*min-height:\s*48px[^}]*box-shadow:\s*var\(--ring-strong\)/);
+    expect(landingCss).toMatch(/\.landing-sheet-naver\s*\{[^}]*min-height:\s*48px/);
+    expect(landingCss).toMatch(/\.landing-sheet-legal-link\s*\{[^}]*display:\s*inline-flex[^}]*min-height:\s*var\(--touch-min\)/);
+
+    fireEvent.click(within(sheet).getByRole("button", { name: "닫기" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

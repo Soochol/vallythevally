@@ -2,7 +2,7 @@ import { Popover } from "./Popover";
 import { type CSSProperties, type ReactNode, type Ref, useCallback, useRef, useState } from "react";
 import { useSheetDrag } from "./useSheetDrag";
 
-const FOCUSABLE = "button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea, [tabindex='0']";
+const FOCUSABLE = "a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex='0']";
 
 function onDialogKeyDown(e: React.KeyboardEvent<HTMLElement>, close: (reason?: "escape" | "outside") => void) {
   if (e.nativeEvent.isComposing || e.keyCode === 229) {
@@ -20,15 +20,28 @@ function onDialogKeyDown(e: React.KeyboardEvent<HTMLElement>, close: (reason?: "
 
 export function trapTab(e: React.KeyboardEvent<HTMLElement>) {
   if (e.key !== "Tab") return;
-  const nodes = [...e.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => n.tabIndex >= 0 && n.getClientRects().length > 0);
-  const first = nodes[0];
-  const last = nodes.at(-1);
-  if (e.shiftKey && document.activeElement === first) {
+  const root = e.currentTarget;
+  const nodes = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((n) => {
+    if (n.tabIndex < 0 || n.closest("[hidden], [inert]") !== null) return false;
+    const style = getComputedStyle(n);
+    return style.display !== "none" && style.visibility !== "hidden";
+  });
+  if (nodes.length === 0) {
     e.preventDefault();
-    last?.focus();
-  } else if (!e.shiftKey && document.activeElement === last) {
+    root.focus();
+    return;
+  }
+  const first = nodes[0]!;
+  const last = nodes.at(-1)!;
+  const active = document.activeElement;
+  if (e.shiftKey) {
+    if (active === first || active === root || !root.contains(active)) {
+      e.preventDefault();
+      last.focus();
+    }
+  } else if (active === last || !root.contains(active)) {
     e.preventDefault();
-    first?.focus();
+    first.focus();
   }
 }
 

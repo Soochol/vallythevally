@@ -170,7 +170,7 @@ test("편집기 상태 줄은 오류를 바로 알리고 읽은 대로 펼치기
 
 test("좁은 화면에서는 KPI 띠를 둔 채 코드와 결과를 전환한다", async ({ page, scenario }) => {
   serveBacktest(scenario);
-  await page.setViewportSize({ width: 390, height: 900 });
+  await page.setViewportSize({ width: 820, height: 900 });
   await page.goto("/backtest");
   await expect(kpi(page, "total")).not.toHaveAttribute("data-value", "");
   const views = page.getByRole("group", { name: "코드와 결과 전환" });
@@ -1171,7 +1171,7 @@ test("J로 화면 아래 거래까지 내려가면 고른 줄이 보이게 스�
 test("좁은 화면에서 코드를 보는 동안에는 J/K가 숨은 거래 선택을 바꾸지 않는다", async ({ page, scenario }) => {
   const traced: string[] = [];
   serveBacktest(scenario, traced);
-  await page.setViewportSize({ width: 390, height: 800 });
+  await page.setViewportSize({ width: 820, height: 800 });
   await page.goto("/backtest");
   await resultTab(page, "거래").click();
   const rows = page.getByRole("region", { name: "거래 내역" }).locator("tbody tr");

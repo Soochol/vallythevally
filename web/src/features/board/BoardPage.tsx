@@ -12,7 +12,6 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
 import { CloseIcon, PenIcon, SearchIcon } from "../../ui/icons";
-import { ImportantNoticeBanner } from "../community/ImportantNoticeBanner";
 import { NicknameDialog, useResolvedNickname } from "../community/NicknameDialog";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
@@ -20,6 +19,8 @@ import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented } from "../ui/Segmented";
 import { BOARD_FEED_OPTIONS, BoardPostCard } from "./BoardPostCard";
+import { PhoneBoardListView, type PhoneBoardFeed } from "./PhoneBoardListView";
+import { PhonePostDetailView } from "./PhonePostDetailView";
 import { PostDetailView } from "./PostDetailView";
 import { PostEditorDialog } from "./PostEditorDialog";
 import "./board.css";
@@ -83,29 +84,35 @@ export function BoardPage() {
   const [editorOpen, setEditorOpen] = useState(false);
   const [nickDialogOpen, setNickDialogOpen] = useState(false);
 
+  const effectiveFeed: BoardFeed = !desktop && filter.feed === "picks" ? "popular" : filter.feed;
+  const phoneFeed: PhoneBoardFeed = effectiveFeed === "latest" ? "latest" : "popular";
+  const effectiveCat = desktop ? filter.cat : filter.cat === "notice" ? "notice" : null;
+
   useEffect(() => {
     setSearchDraft(filter.q ?? "");
     setExtraOffset(0);
     setLoadedMore([]);
-  }, [filter.feed, filter.cat, filter.symbol, filter.q]);
+  }, [effectiveFeed, effectiveCat, filter.symbol, filter.q]);
 
   const updateFilter = (patch: Partial<BoardFilterState>) => {
-    const next: BoardFilterState = { ...filter, ...patch };
+    const next: BoardFilterState = desktop
+      ? { ...filter, ...patch }
+      : { ...filter, feed: phoneFeed, cat: effectiveCat, ...patch };
     setExtraOffset(0);
     setLoadedMore([]);
     setSearchParams(buildBoardSearchParams(next));
   };
 
-  const postKind = filter.cat === "notice" ? "notice" : "analysis";
+  const postKind = effectiveCat === "notice" ? "notice" : "analysis";
 
   const postsQuery = useQuery({
-    queryKey: ["community", "board", postKind, filter.feed, filter.cat, filter.symbol, filter.q],
+    queryKey: ["community", "board", postKind, effectiveFeed, effectiveCat, filter.symbol, filter.q],
     queryFn: ({ signal }) =>
       fetchPosts(
         {
           kind: postKind,
-          feed: filter.feed,
-          cat: filter.cat ?? undefined,
+          feed: effectiveFeed,
+          cat: effectiveCat ?? undefined,
           symbol: filter.symbol ?? undefined,
           q: filter.q ?? undefined,
           limit: PAGE_LIMIT,
@@ -121,8 +128,8 @@ export function BoardPage() {
     const nextOffset = extraOffset + PAGE_LIMIT;
     const more = await fetchPosts({
       kind: postKind,
-      feed: filter.feed,
-      cat: filter.cat ?? undefined,
+      feed: effectiveFeed,
+      cat: effectiveCat ?? undefined,
       symbol: filter.symbol ?? undefined,
       q: filter.q ?? undefined,
       limit: PAGE_LIMIT,
@@ -160,10 +167,18 @@ export function BoardPage() {
   ) : undefined;
 
   if (postId !== null) {
+    if (!desktop) {
+      return (
+        <PhonePostDetailView
+          key={postId}
+          postId={postId}
+          onBack={() => navigate({ pathname: "/board", search: location.search })}
+        />
+      );
+    }
     return (
       <PageFrame title="게시판">
         <div className="board-page">
-          {!desktop && <ImportantNoticeBanner />}
           <PostDetailView
             postId={postId}
             onBack={() => navigate({ pathname: "/board", search: location.search })}
@@ -179,11 +194,61 @@ export function BoardPage() {
   const posts = [...basePosts, ...loadedMore.filter((p) => !seenIds.has(p.id))];
   const hasMore = (postsQuery.data?.hasMore ?? false) && posts.length < (postsQuery.data?.total ?? 0);
 
+  const dialogs = (
+    <>
+      <PostEditorDialog
+        open={editorOpen}
+        initialSymbol={filter.symbol ?? undefined}
+        onClose={() => setEditorOpen(false)}
+        onCreated={(post) => {
+          setEditorOpen(false);
+          void queryClient.invalidateQueries({ queryKey: ["community", "board"] });
+          navigate(`/board/${encodeURIComponent(post.id)}`);
+        }}
+      />
+
+      <NicknameDialog
+        open={nickDialogOpen}
+        onClose={() => setNickDialogOpen(false)}
+        onSaved={() => {
+          setNickDialogOpen(false);
+          setEditorOpen(true);
+        }}
+      />
+    </>
+  );
+
+  if (!desktop) {
+    return (
+      <>
+        <PhoneBoardListView
+          activeFeed={phoneFeed}
+          noticeOnly={effectiveCat === "notice"}
+          filter={filter}
+          search={location.search}
+          searchDraft={searchDraft}
+          notices={notices}
+          posts={posts}
+          isPending={postsQuery.isPending}
+          isError={postsQuery.isError}
+          hasMore={hasMore}
+          isOperator={isOp}
+          signedIn={signedIn}
+          onSearchDraftChange={setSearchDraft}
+          onSearchSubmit={handleSearchSubmit}
+          onUpdateFilter={updateFilter}
+          onRetry={() => void postsQuery.refetch()}
+          onLoadMore={() => void handleLoadMore()}
+          onOpenComposer={handleOpenComposer}
+        />
+        {dialogs}
+      </>
+    );
+  }
+
   return (
     <PageFrame title="게시판" actions={headerActions}>
       <div className="board-page">
-        {!desktop && <ImportantNoticeBanner />}
-
         <div className="board-controls">
           <Segmented
             label="게시판 정렬"
@@ -329,25 +394,7 @@ export function BoardPage() {
         )}
       </div>
 
-      <PostEditorDialog
-        open={editorOpen}
-        initialSymbol={filter.symbol ?? undefined}
-        onClose={() => setEditorOpen(false)}
-        onCreated={(post) => {
-          setEditorOpen(false);
-          void queryClient.invalidateQueries({ queryKey: ["community", "board"] });
-          navigate(`/board/${encodeURIComponent(post.id)}`);
-        }}
-      />
-
-      <NicknameDialog
-        open={nickDialogOpen}
-        onClose={() => setNickDialogOpen(false)}
-        onSaved={() => {
-          setNickDialogOpen(false);
-          setEditorOpen(true);
-        }}
-      />
+      {dialogs}
     </PageFrame>
   );
 }

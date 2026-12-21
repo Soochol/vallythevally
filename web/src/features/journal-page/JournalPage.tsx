@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useOrdersStatus } from "../../session/system";
 import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../journal/tradingApi";
 import { useHasOrderableAccount } from "../../public-mode/KeyGate";
@@ -11,6 +12,8 @@ import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
+import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
+import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import { JournalAnalyticsView } from "./JournalAnalyticsView";
 import {
   aggregateSummary,
@@ -27,6 +30,7 @@ import { combineDayExecutionsWithForensics, normalizeDayString } from "./journal
 import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
 import { JournalStudioView } from "./JournalStudioView";
+import { PhoneJournalView } from "./PhoneJournalView";
 import {
   isTodayOnlyError,
   PUBLIC_HISTORY_ERROR_TEXT,
@@ -47,10 +51,32 @@ interface ContentProps {
   readonly isAnalytics: boolean;
   readonly pageTitle: string;
   readonly publicMode: boolean;
+  readonly desktop: boolean;
+}
+
+function PhoneJournalNoKey({ pageTitle }: { readonly pageTitle: string }) {
+  const chrome = usePhoneShellChrome();
+  const noop = () => {};
+  return (
+    <div className="phone-shell-screen phone-jrn-root" data-testid="journal-page">
+      <PhoneShellHeader
+        menuOpen={chrome?.menuOpen ?? false}
+        menuButtonRef={chrome?.menuButtonRef}
+        title={pageTitle}
+        onOpenMenu={chrome?.onOpenMenu ?? noop}
+        onOpenHome={chrome?.onOpenHome ?? noop}
+        onOpenSearch={chrome?.onOpenSearch ?? noop}
+      />
+      <div className="phone-shell-scroll">
+        <PublicNoKeyNotice />
+      </div>
+    </div>
+  );
 }
 
 export function JournalPage() {
   const { pathname } = useLocation();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const isAnalytics = pathname.replace(/\/+$/, "") === JOURNAL_ANALYTICS_PATH;
   const pageTitle = isAnalytics ? "수익 분석" : "매매 복기";
   const publicMode = usePublicMode();
@@ -58,6 +84,9 @@ export function JournalPage() {
   const keyConnected = useHasOrderableAccount();
 
   if (publicMode && !keyConnected && !demoMode) {
+    if (!desktop) {
+      return <PhoneJournalNoKey pageTitle={pageTitle} />;
+    }
     return (
       <PageFrame title={pageTitle} fullWidth>
         <div className="jrn-root" data-testid="journal-page">
@@ -67,10 +96,17 @@ export function JournalPage() {
     );
   }
 
-  return <JournalContent isAnalytics={isAnalytics} pageTitle={pageTitle} publicMode={publicMode} />;
+  return (
+    <JournalContent
+      isAnalytics={isAnalytics}
+      pageTitle={pageTitle}
+      publicMode={publicMode}
+      desktop={desktop}
+    />
+  );
 }
 
-function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
+function JournalContent({ isAnalytics, pageTitle, publicMode, desktop }: ContentProps) {
   const ordersStatus = useOrdersStatus();
   const orderAccount = useOrderAccount();
   const accountStatus = useAccountStore((s) => s.status);
@@ -308,6 +344,44 @@ function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
     void refetchHistory();
     void forensicsQuery.refetch();
   };
+
+  if (!desktop) {
+    return (
+      <PhoneJournalView
+        initialTab={isAnalytics ? "analytics" : "trades"}
+        allTrades={allTrades}
+        periodTrades={periodTrades}
+        filteredTrades={filteredTrades}
+        visibleList={visibleList}
+        summary={summary}
+        range={range}
+        today={today}
+        hasRealTrades={realTrades.length > 0}
+        isSyncingHistory={isSyncingHistory}
+        pendingDays={pendingDays}
+        historyError={historyError}
+        initialErrorText={initialErrorText}
+        todayOnly={todayOnly}
+        pastCutBefore={pastCut?.before ?? null}
+        isInitialLoading={isInitialLoading}
+        isInitialError={isInitialError}
+        onRetryHistory={retryHistory}
+        pattern={{
+          readings: patternReadings,
+          index: patternIndex,
+          status: patternStatus,
+          retry: () => void contextsQuery.refetch(),
+        }}
+        notesOverride={publicMode && !demoMode ? publicNotes.notes : undefined}
+        noteSaveState={publicMode && !demoMode ? publicNotes.saveState : undefined}
+        onSaveMemo={publicMode && !demoMode ? publicNotes.saveMemo : undefined}
+        onToggleTradeTag={publicMode && !demoMode ? publicNotes.toggleTradeTag : undefined}
+        onFlushMemo={publicMode && !demoMode ? publicNotes.flushPending : undefined}
+        forensicsItems={demoMode ? [] : (forensicsQuery.data?.items ?? [])}
+        forensicsLoading={!demoMode && forensicsEnabled && forensicsQuery.isPending}
+      />
+    );
+  }
 
   return (
     <PageFrame title={pageTitle} fullWidth>

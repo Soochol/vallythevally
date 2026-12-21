@@ -17,6 +17,15 @@ export {
   type PhoneBottomBarItems,
   type PhoneBottomBarProps,
 } from "./PhoneBottomBar";
+export {
+  PhoneBottomSheet,
+  type PhoneBottomSheetProps,
+} from "./PhoneBottomSheet";
+export {
+  PhoneShellChromeProvider,
+  type PhoneShellChromeValue,
+  usePhoneShellChrome,
+} from "./phoneChromeContext";
 export { PhoneMenuSheet, type PhoneMenuSheetProps } from "./PhoneMenuSheet";
 export { PhoneShell, type PhoneShellProps } from "./PhoneShell";
 export { PhoneShellHeader, type PhoneShellHeaderProps } from "./PhoneShellHeader";

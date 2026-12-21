@@ -1,0 +1,775 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
+import { ChevronIcon, FunnelIcon, ListIcon, RankingIcon } from "../../ui/icons";
+import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
+import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
+import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import {
+  aggregateSummary,
+  dayShortLabel,
+  formatCompactWon,
+  formatMinutes,
+  formatPct,
+  formatPeriodLabel,
+  formatWon,
+  isPeriodAtToday,
+  resolveNote,
+  toneClass,
+  tradePnl,
+  tradeRetPct,
+} from "./journalEngine";
+import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
+import { useJournalStore } from "./journalStore";
+import {
+  DEFAULT_TAGS,
+  STYLE_SHORT,
+  type JournalNote,
+  type JournalPeriod,
+  type JournalSummary,
+  type JournalTrade,
+} from "./journalTypes";
+import {
+  formatHoldMinutes,
+  formatWhereWon,
+  formatWinRate,
+  WHERE_SESSIONS,
+  WHERE_STYLES,
+} from "./journalWhereModel";
+import { PeriodPnlSection } from "./PeriodPnlSection";
+import {
+  PhoneJournalFilterSheet,
+  PhoneJournalPeriodSheet,
+  PhoneJournalTradeSheet,
+} from "./PhoneJournalSheets";
+import { PastUnavailableNotice, TodayOnlyNotice } from "./TodayOnlyNotice";
+import type { NoteSaveState } from "./usePublicJournalNotes";
+
+export type PhoneJournalTab = "trades" | "analytics";
+
+export const PHONE_JOURNAL_BOTTOM_ITEMS: PhoneBottomBarItems<PhoneJournalTab> = [
+  { id: "trades", label: "거래", icon: <ListIcon size={18} /> },
+  { id: "analytics", label: "분석", icon: <RankingIcon size={18} /> },
+];
+
+export type PhoneJournalSheet =
+  | { readonly kind: "period" }
+  | { readonly kind: "filter" }
+  | { readonly kind: "trade"; readonly tradeId: string }
+  | null;
+
+interface DayBarEntry {
+  readonly day: string;
+  readonly pnl: number;
+  readonly count: number;
+}
+
+interface HorizontalBarRow {
+  readonly id: number;
+  readonly label: string;
+  readonly sub: string;
+  readonly pnl: number;
+  readonly count: number;
+}
+
+export interface PhoneJournalViewProps {
+  readonly initialTab: PhoneJournalTab;
+  readonly allTrades: readonly JournalTrade[];
+  readonly periodTrades: readonly JournalTrade[];
+  readonly filteredTrades: readonly JournalTrade[];
+  readonly visibleList: readonly JournalTrade[];
+  readonly summary: JournalSummary;
+  readonly range: readonly [string, string];
+  readonly today: string;
+  readonly hasRealTrades: boolean;
+  readonly isSyncingHistory: boolean;
+  readonly pendingDays: number;
+  readonly historyError: string | null;
+  readonly initialErrorText: string;
+  readonly todayOnly: boolean;
+  readonly pastCutBefore: string | null;
+  readonly isInitialLoading: boolean;
+  readonly isInitialError: boolean;
+  readonly onRetryHistory: () => void;
+  readonly pattern: JournalPatternData;
+  readonly notesOverride?: Record<string, JournalNote>;
+  readonly noteSaveState?: NoteSaveState;
+  readonly onSaveMemo?: (trade: JournalTrade, memo: string, fallbackTags: readonly string[]) => void;
+  readonly onToggleTradeTag?: (
+    trade: JournalTrade,
+    tag: string,
+    fallbackMemo: string,
+    fallbackTags: readonly string[],
+  ) => void;
+  readonly onFlushMemo?: () => void;
+  readonly forensicsItems?: readonly ExecutionForensic[];
+  readonly forensicsLoading?: boolean;
+}
+
+function toneCssClass(value: number): string {
+  const tone = toneClass(value);
+  if (tone === "up") return "phone-jrn-tone-up";
+  if (tone === "dn") return "phone-jrn-tone-dn";
+  return "phone-jrn-tone-flat";
+}
+
+function formatDayHeading(dayIso: string): string {
+  const month = Number(dayIso.slice(5, 7));
+  const day = Number(dayIso.slice(8, 10));
+  return `${month}월 ${day}일`;
+}
+
+export function PhoneJournalView({
+  initialTab,
+  allTrades,
+  periodTrades,
+  filteredTrades,
+  visibleList,
+  summary,
+  range,
+  today,
+  hasRealTrades,
+  historyError,
+  initialErrorText,
+  todayOnly,
+  pastCutBefore,
+  isInitialLoading,
+  isInitialError,
+  onRetryHistory,
+  pattern,
+  notesOverride,
+  noteSaveState,
+  onSaveMemo,
+  onToggleTradeTag,
+  onFlushMemo,
+  forensicsItems = [],
+  forensicsLoading = false,
+}: PhoneJournalViewProps) {
+  const chrome = usePhoneShellChrome();
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const [activeTab, setActiveTab] = useState<PhoneJournalTab>(initialTab);
+  const [sheet, setSheet] = useState<PhoneJournalSheet>(null);
+  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveTab(initialTab);
+  }, [initialTab]);
+
+  useEffect(() => {
+    setSelectedDay(null);
+  }, [range[0], range[1]]);
+
+  const period = useJournalStore((s) => s.period);
+  const afterCost = useJournalStore((s) => s.afterCost);
+  const filters = useJournalStore((s) => s.filters);
+  const sort = useJournalStore((s) => s.sort);
+  const sortDir = useJournalStore((s) => s.sortDir);
+  const quick = useJournalStore((s) => s.quick);
+  const tfOverride = useJournalStore((s) => s.tf);
+  const demoMode = useJournalStore((s) => s.demoMode);
+  const storeNotes = useJournalStore((s) => s.notes);
+  const notes = notesOverride ?? storeNotes;
+
+  const setPeriodType = useJournalStore((s) => s.setPeriodType);
+  const setPeriod = useJournalStore((s) => s.setPeriod);
+  const stepPeriod = useJournalStore((s) => s.stepPeriod);
+  const jumpToday = useJournalStore((s) => s.jumpToday);
+  const toggleAfterCost = useJournalStore((s) => s.toggleAfterCost);
+  const setFilter = useJournalStore((s) => s.setFilter);
+  const toggleFilter = useJournalStore((s) => s.toggleFilter);
+  const clearFilter = useJournalStore((s) => s.clearFilter);
+  const setSort = useJournalStore((s) => s.setSort);
+  const resetSort = useJournalStore((s) => s.resetSort);
+  const setQuick = useJournalStore((s) => s.setQuick);
+  const selectTrade = useJournalStore((s) => s.selectTrade);
+  const setTf = useJournalStore((s) => s.setTf);
+  const setDemoMode = useJournalStore((s) => s.setDemoMode);
+  const saveMemoStore = useJournalStore((s) => s.saveMemo);
+  const toggleTradeTagStore = useJournalStore((s) => s.toggleTradeTag);
+
+  const periodLabel = useMemo(() => formatPeriodLabel(period, range), [period, range]);
+  const isAtToday = isPeriodAtToday(period, range, today);
+
+  const heroSummary = useMemo(
+    () => (quick === "all" ? summary : aggregateSummary(visibleList, afterCost)),
+    [quick, summary, visibleList, afterCost],
+  );
+
+  const hasActiveFilter = useMemo(
+    () =>
+      Object.values(filters).some((value) => value !== null) ||
+      quick !== "all" ||
+      sort !== "time" ||
+      sortDir !== -1,
+    [filters, quick, sort, sortDir],
+  );
+
+  const symbolNames = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const trade of allTrades) map.set(trade.code, trade.name);
+    return map;
+  }, [allTrades]);
+
+  const periodSymbols = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const trade of periodTrades) map.set(trade.code, trade.name);
+    if (filters.sym !== null && !map.has(filters.sym)) {
+      map.set(filters.sym, symbolNames.get(filters.sym) ?? filters.sym);
+    }
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "ko"));
+  }, [periodTrades, filters.sym, symbolNames]);
+
+  const availableTags = useMemo(() => {
+    const set = new Set<string>(DEFAULT_TAGS);
+    for (const trade of periodTrades) {
+      for (const tg of resolveNote(trade, notes).tags) set.add(tg);
+    }
+    if (filters.tag !== null) set.add(filters.tag);
+    return [...set];
+  }, [periodTrades, notes, filters.tag]);
+
+  const dayBars = useMemo<readonly DayBarEntry[]>(() => {
+    const byDay = new Map<string, { pnl: number; count: number }>();
+    for (const trade of visibleList) {
+      const prev = byDay.get(trade.exitDay) ?? { pnl: 0, count: 0 };
+      prev.pnl += tradePnl(trade, afterCost);
+      prev.count += 1;
+      byDay.set(trade.exitDay, prev);
+    }
+    return [...byDay.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([day, entry]) => ({ day, pnl: entry.pnl, count: entry.count }));
+  }, [visibleList, afterCost]);
+
+  const maxDayAbs = useMemo(
+    () => Math.max(1, ...dayBars.map((entry) => Math.abs(entry.pnl))),
+    [dayBars],
+  );
+
+  const spansMultiMonth = useMemo(() => {
+    if (dayBars.length < 2) return false;
+    return dayBars[0]!.day.slice(0, 7) !== dayBars[dayBars.length - 1]!.day.slice(0, 7);
+  }, [dayBars]);
+
+  const sortedTrades = useMemo(() => {
+    const copy = visibleList.slice();
+    copy.sort((a, b) => {
+      if (sort === "pnl") {
+        const diff = (tradePnl(a, afterCost) - tradePnl(b, afterCost)) * sortDir;
+        if (diff !== 0) return diff;
+      } else if (sort === "ret") {
+        const diff = (tradeRetPct(a, afterCost) - tradeRetPct(b, afterCost)) * sortDir;
+        if (diff !== 0) return diff;
+      }
+      const timeDiff = (a.exitOrd - b.exitOrd) * sortDir;
+      return timeDiff !== 0 ? timeDiff : a.id.localeCompare(b.id);
+    });
+    return copy;
+  }, [visibleList, sort, sortDir, afterCost]);
+
+  const effectiveSelectedDay = useMemo(
+    () => (selectedDay !== null && dayBars.some((entry) => entry.day === selectedDay) ? selectedDay : null),
+    [selectedDay, dayBars],
+  );
+
+  const displayedTrades = useMemo(
+    () =>
+      effectiveSelectedDay === null
+        ? sortedTrades
+        : sortedTrades.filter((trade) => trade.exitDay === effectiveSelectedDay),
+    [sortedTrades, effectiveSelectedDay],
+  );
+
+  const activeSheetTrade = useMemo(() => {
+    if (sheet?.kind !== "trade") return null;
+    return allTrades.find((trade) => trade.id === sheet.tradeId) ?? null;
+  }, [sheet, allTrades]);
+
+  const avgHoldMin = useMemo(() => {
+    if (filteredTrades.length === 0) return null;
+    const total = filteredTrades.reduce((acc, trade) => acc + trade.holdMin, 0);
+    return total / filteredTrades.length;
+  }, [filteredTrades]);
+
+  const whenRows = useMemo<readonly HorizontalBarRow[]>(() => {
+    const rows: HorizontalBarRow[] = [];
+    for (const session of WHERE_SESSIONS) {
+      const list = filteredTrades.filter((trade) => trade.entrySlot === session.idx);
+      if (list.length === 0) continue;
+      let pnl = 0;
+      let wins = 0;
+      for (const trade of list) {
+        const p = tradePnl(trade, afterCost);
+        pnl += p;
+        if (p > 0) wins += 1;
+      }
+      rows.push({
+        id: session.idx,
+        label: session.short,
+        sub: `${list.length}건 · ${formatWinRate((wins / list.length) * 100)}`,
+        pnl,
+        count: list.length,
+      });
+    }
+    return rows;
+  }, [filteredTrades, afterCost]);
+
+  const styleRows = useMemo<readonly HorizontalBarRow[]>(() => {
+    return WHERE_STYLES.map((style) => {
+      const list = filteredTrades.filter((trade) => trade.styleIdx === style.idx);
+      let pnl = 0;
+      let wins = 0;
+      for (const trade of list) {
+        const p = tradePnl(trade, afterCost);
+        pnl += p;
+        if (p > 0) wins += 1;
+      }
+      return {
+        id: style.idx,
+        label: style.name,
+        sub: list.length > 0 ? `${list.length}건 · ${formatWinRate((wins / list.length) * 100)}` : "0건",
+        pnl,
+        count: list.length,
+      };
+    }).filter((row) => row.count > 0);
+  }, [filteredTrades, afterCost]);
+
+  const maxWhenAbs = useMemo(() => Math.max(1, ...whenRows.map((row) => Math.abs(row.pnl))), [whenRows]);
+  const maxStyleAbs = useMemo(() => Math.max(1, ...styleRows.map((row) => Math.abs(row.pnl))), [styleRows]);
+
+  const noop = () => {};
+  const scrollTop = () => {
+    scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleOpenTrade = (tradeId: string) => {
+    selectTrade(tradeId);
+    setSheet({ kind: "trade", tradeId });
+  };
+
+  const handleSaveMemo = (trade: JournalTrade, memo: string) => {
+    if (onSaveMemo !== undefined) {
+      onSaveMemo(trade, memo, trade.defaultTags);
+    } else {
+      saveMemoStore(trade.id, memo, trade.defaultTags);
+    }
+  };
+
+  const handleToggleTag = (trade: JournalTrade, tag: string) => {
+    if (onToggleTradeTag !== undefined) {
+      onToggleTradeTag(trade, tag, trade.defaultMemo, trade.defaultTags);
+    } else {
+      toggleTradeTagStore(trade.id, tag, trade.defaultMemo, trade.defaultTags);
+    }
+  };
+
+  const handleResetFilters = () => {
+    clearFilter("*");
+    setSelectedDay(null);
+    resetSort();
+  };
+
+  const handleJumpToPeriod = (nextPeriod: JournalPeriod) => {
+    setPeriod(nextPeriod);
+    setActiveTab("trades");
+  };
+
+  const heroTone = toneCssClass(heroSummary.net);
+
+  return (
+    <div className="phone-shell-screen phone-jrn-root" data-testid="journal-page">
+      <PhoneShellHeader
+        menuOpen={chrome?.menuOpen ?? false}
+        menuButtonRef={chrome?.menuButtonRef}
+        titleSlot={
+          <button
+            type="button"
+            className="phone-jrn-period-btn"
+            aria-haspopup="dialog"
+            data-testid="phone-journal-period-trigger"
+            onClick={() => setSheet({ kind: "period" })}
+          >
+            <span className="phone-jrn-period-text">{periodLabel}</span>
+            <ChevronIcon size={16} />
+          </button>
+        }
+        actions={
+          <button
+            type="button"
+            className="phone-shell-icon-btn phone-jrn-filter-btn"
+            aria-label="종목과 태그로 거르기"
+            aria-haspopup="dialog"
+            aria-pressed={hasActiveFilter}
+            data-active={hasActiveFilter ? "true" : undefined}
+            data-testid="phone-journal-filter-trigger"
+            onClick={() => setSheet({ kind: "filter" })}
+          >
+            <FunnelIcon size={18} />
+          </button>
+        }
+        onOpenMenu={chrome?.onOpenMenu ?? noop}
+        onOpenHome={chrome?.onOpenHome ?? noop}
+        onOpenSearch={chrome?.onOpenSearch ?? noop}
+      />
+
+      <div ref={scrollRef} className="phone-shell-scroll">
+        {pastCutBefore !== null && <PastUnavailableNotice before={pastCutBefore} />}
+        {historyError !== null && !isInitialError && (
+          <div className="phone-jrn-banner" role="alert">
+            <span>{historyError}</span>
+            <button type="button" className="phone-jrn-clear-btn" onClick={onRetryHistory}>
+              다시 시도
+            </button>
+          </div>
+        )}
+
+        {todayOnly ? (
+          <TodayOnlyNotice onToday={() => setPeriod({ type: "day", anchor: today })} />
+        ) : isInitialLoading ? (
+          <div className="phone-jrn-empty">
+            <Skeleton label="매매 복기 데이터를 불러오는 중" rows={6} />
+          </div>
+        ) : isInitialError ? (
+          <div className="phone-jrn-empty">
+            <ErrorState message={initialErrorText} retry={onRetryHistory} />
+          </div>
+        ) : (
+          <>
+            <section className="phone-jrn-hero" data-testid="phone-journal-hero">
+              <div className="phone-jrn-hero-top">
+                <span className={`phone-jrn-hero-pnl ${heroTone}`}>
+                  {`${formatWon(heroSummary.net)}원`}
+                </span>
+                <span className={`phone-jrn-hero-ret ${heroTone}`}>
+                  {formatPct(heroSummary.retPct)}
+                </span>
+              </div>
+              <p className="phone-jrn-hero-sub">
+                {`${afterCost ? "세후" : "세전"} 실현 · ${heroSummary.count}건 · ${heroSummary.wins}승 ${heroSummary.losses}패`}
+              </p>
+            </section>
+
+            {activeTab === "trades" ? (
+              <>
+                {dayBars.length > 0 && (
+                  <div
+                    className="phone-jrn-day-bars"
+                    role="group"
+                    aria-label="일별 손익 막대"
+                    data-testid="phone-journal-day-bars"
+                  >
+                    {dayBars.map((entry) => {
+                      const ratio = Math.max(0.12, Math.abs(entry.pnl) / maxDayAbs);
+                      const barHeightPct = Math.round(ratio * 100);
+                      const tone = toneClass(entry.pnl);
+                      const dayNum = spansMultiMonth
+                        ? `${Number(entry.day.slice(5, 7))}/${Number(entry.day.slice(8, 10))}`
+                        : String(Number(entry.day.slice(8, 10)));
+                      const selected = effectiveSelectedDay === entry.day;
+                      return (
+                        <button
+                          key={entry.day}
+                          type="button"
+                          className="phone-jrn-day-btn"
+                          data-journal-day={entry.day}
+                          aria-pressed={selected}
+                          aria-label={`${formatDayHeading(entry.day)} ${formatWon(entry.pnl)}원`}
+                          onClick={() =>
+                            setSelectedDay((prev) => (prev === entry.day ? null : entry.day))
+                          }
+                        >
+                          <span className="phone-jrn-day-track" aria-hidden="true">
+                            <span
+                              className="phone-jrn-day-bar"
+                              data-tone={tone || "flat"}
+                              style={{ height: `${barHeightPct}%` }}
+                            />
+                          </span>
+                          <span className="phone-jrn-day-num">{dayNum}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                <div className="phone-jrn-sec-top">
+                  <p className="phone-jrn-sec-title" data-testid="phone-journal-list-heading">
+                    {effectiveSelectedDay !== null
+                      ? `${formatDayHeading(effectiveSelectedDay)} · ${displayedTrades.length}건`
+                      : `거래 ${displayedTrades.length}건`}
+                  </p>
+                  {effectiveSelectedDay !== null && (
+                    <button
+                      type="button"
+                      className="phone-jrn-clear-btn"
+                      onClick={() => setSelectedDay(null)}
+                    >
+                      전체 보기
+                    </button>
+                  )}
+                </div>
+
+                {displayedTrades.length === 0 ? (
+                  <div className="phone-jrn-empty">
+                    <EmptyState
+                      kind="none"
+                      title={
+                        hasActiveFilter || effectiveSelectedDay !== null
+                          ? "조건에 맞는 거래가 없습니다"
+                          : "이 기간에 완료된 거래가 없습니다"
+                      }
+                    />
+                    <div className="phone-jrn-empty-actions">
+                      {(hasActiveFilter || effectiveSelectedDay !== null) && (
+                        <button
+                          type="button"
+                          className="phone-jrn-action-btn"
+                          onClick={handleResetFilters}
+                        >
+                          필터 초기화
+                        </button>
+                      )}
+                      {!hasRealTrades && !demoMode && (
+                        <button
+                          type="button"
+                          className="phone-jrn-action-btn"
+                          onClick={() => setDemoMode(true)}
+                        >
+                          예시 데이터 보기
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="phone-jrn-trade-list" data-testid="phone-journal-trade-list">
+                    {displayedTrades.map((trade) => {
+                      const pnl = tradePnl(trade, afterCost);
+                      const ret = tradeRetPct(trade, afterCost);
+                      const toneCls = toneCssClass(pnl);
+                      const timeText = trade.swing
+                        ? `${dayShortLabel(trade.entryDay)}–${dayShortLabel(trade.exitDay)}`
+                        : effectiveSelectedDay === null && range[0] !== range[1]
+                          ? `${dayShortLabel(trade.exitDay)} ${formatMinutes(trade.entryMin)}–${formatMinutes(trade.exitMin)}`
+                          : `${formatMinutes(trade.entryMin)}–${formatMinutes(trade.exitMin)}`;
+                      const note = resolveNote(trade, notes);
+                      const firstTag = note.tags[0];
+                      const subParts = [timeText, STYLE_SHORT[trade.styleIdx]];
+                      if (firstTag !== undefined) subParts.push(`#${firstTag}`);
+                      return (
+                        <button
+                          key={trade.id}
+                          type="button"
+                          className="phone-jrn-trade-row"
+                          data-testid="phone-journal-trade-row"
+                          data-trade-id={trade.id}
+                          onClick={() => handleOpenTrade(trade.id)}
+                        >
+                          <span className="phone-jrn-trade-left">
+                            <span className="phone-jrn-trade-name">{trade.name}</span>
+                            <span className="phone-jrn-trade-sub">{subParts.join(" · ")}</span>
+                          </span>
+                          <span className={`phone-jrn-trade-right ${toneCls}`}>
+                            <span className="phone-jrn-trade-pnl">{`${formatWon(pnl)}원`}</span>
+                            <span className="phone-jrn-trade-ret">{formatPct(ret)}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="phone-jrn-analytics" data-testid="phone-journal-analytics">
+                <section className="phone-jrn-kpi-grid" data-testid="phone-journal-kpis">
+                  <div className="phone-jrn-kpi-card">
+                    <span className="phone-jrn-kpi-label">승률</span>
+                    <span className="phone-jrn-kpi-val">
+                      {summary.count > 0 ? `${summary.winRate.toFixed(1)}%` : "—"}
+                    </span>
+                  </div>
+                  <div className="phone-jrn-kpi-card">
+                    <span className="phone-jrn-kpi-label">손익비</span>
+                    <span className="phone-jrn-kpi-val">
+                      {summary.rr > 0
+                        ? Number.isFinite(summary.rr)
+                          ? summary.rr.toFixed(2)
+                          : "∞"
+                        : "—"}
+                    </span>
+                  </div>
+                  <div className="phone-jrn-kpi-card">
+                    <span className="phone-jrn-kpi-label">평균 수익</span>
+                    <span className="phone-jrn-kpi-val phone-jrn-tone-up">
+                      {summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}
+                    </span>
+                  </div>
+                  <div className="phone-jrn-kpi-card">
+                    <span className="phone-jrn-kpi-label">평균 손실</span>
+                    <span className="phone-jrn-kpi-val phone-jrn-tone-dn">
+                      {summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}
+                    </span>
+                  </div>
+                  <div className="phone-jrn-kpi-card">
+                    <span className="phone-jrn-kpi-label">평균 보유</span>
+                    <span className="phone-jrn-kpi-val">{formatHoldMinutes(avgHoldMin)}</span>
+                  </div>
+                  <div className="phone-jrn-kpi-card">
+                    <span className="phone-jrn-kpi-label">비용</span>
+                    <span className="phone-jrn-kpi-val">
+                      {formatCompactWon(summary.cost, false)}
+                    </span>
+                  </div>
+                </section>
+
+                <section className="phone-jrn-bar-card" data-testid="phone-journal-when-bars">
+                  <h2 className="phone-jrn-card-title">언제 벌었나</h2>
+                  {whenRows.length === 0 ? (
+                    <p className="phone-jrn-hero-sub">거래가 없습니다</p>
+                  ) : (
+                    <div className="phone-jrn-hbar-list">
+                      {whenRows.map((row) => {
+                        const pct = Math.max(6, Math.round((Math.abs(row.pnl) / maxWhenAbs) * 100));
+                        const tone = toneClass(row.pnl);
+                        return (
+                          <button
+                            key={row.id}
+                            type="button"
+                            className="phone-jrn-hbar-row"
+                            aria-pressed={filters.slot === row.id}
+                            onClick={() => toggleFilter("slot", row.id)}
+                          >
+                            <span className="phone-jrn-hbar-name">
+                              <span>{row.label}</span>
+                              <span className="phone-jrn-hbar-sub">{row.sub}</span>
+                            </span>
+                            <span className="phone-jrn-hbar-track" aria-hidden="true">
+                              <span
+                                className="phone-jrn-hbar-fill"
+                                data-tone={tone || "flat"}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </span>
+                            <span className={`phone-jrn-hbar-val ${toneCssClass(row.pnl)}`}>
+                              {formatWhereWon(row.pnl)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                <section className="phone-jrn-bar-card" data-testid="phone-journal-style-bars">
+                  <h2 className="phone-jrn-card-title">어떻게 들어갔나</h2>
+                  {styleRows.length === 0 ? (
+                    <p className="phone-jrn-hero-sub">거래가 없습니다</p>
+                  ) : (
+                    <div className="phone-jrn-hbar-list">
+                      {styleRows.map((row) => {
+                        const pct = Math.max(6, Math.round((Math.abs(row.pnl) / maxStyleAbs) * 100));
+                        const tone = toneClass(row.pnl);
+                        return (
+                          <button
+                            key={row.id}
+                            type="button"
+                            className="phone-jrn-hbar-row"
+                            aria-pressed={filters.style === row.id}
+                            onClick={() => toggleFilter("style", row.id)}
+                          >
+                            <span className="phone-jrn-hbar-name">
+                              <span>{row.label}</span>
+                              <span className="phone-jrn-hbar-sub">{row.sub}</span>
+                            </span>
+                            <span className="phone-jrn-hbar-track" aria-hidden="true">
+                              <span
+                                className="phone-jrn-hbar-fill"
+                                data-tone={tone || "flat"}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </span>
+                            <span className={`phone-jrn-hbar-val ${toneCssClass(row.pnl)}`}>
+                              {formatWhereWon(row.pnl)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+
+                <div className="phone-jrn-embedded">
+                  <PeriodPnlSection
+                    allTrades={allTrades}
+                    filteredTrades={filteredTrades}
+                    summary={summary}
+                    range={range}
+                    today={today}
+                    onJumpToPeriod={handleJumpToPeriod}
+                  />
+                  <JournalPatternSection
+                    periodTrades={periodTrades}
+                    pattern={pattern}
+                    filteredListCount={visibleList.length}
+                    onScrollTop={scrollTop}
+                  />
+                </div>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+
+      <PhoneBottomBar
+        label="매매 복기 보기"
+        items={PHONE_JOURNAL_BOTTOM_ITEMS}
+        activeId={activeTab}
+        onSelect={setActiveTab}
+      />
+
+      <PhoneJournalPeriodSheet
+        open={sheet?.kind === "period"}
+        period={period}
+        periodLabel={periodLabel}
+        isAtToday={isAtToday}
+        afterCost={afterCost}
+        onClose={() => setSheet(null)}
+        onSetPeriodType={(type) => setPeriodType(type)}
+        onStepPeriod={(dir) => stepPeriod(dir, today)}
+        onJumpToday={() => jumpToday(today)}
+        onToggleAfterCost={toggleAfterCost}
+      />
+
+      <PhoneJournalFilterSheet
+        open={sheet?.kind === "filter"}
+        filters={filters}
+        quick={quick}
+        sort={sort}
+        sortDir={sortDir}
+        symbols={periodSymbols}
+        tags={availableTags}
+        onClose={() => setSheet(null)}
+        onSetSymbol={(code) => setFilter("sym", code)}
+        onSetTag={(tag) => setFilter("tag", tag)}
+        onSetQuick={setQuick}
+        onSetSort={setSort}
+        onResetAll={handleResetFilters}
+      />
+
+      <PhoneJournalTradeSheet
+        trade={activeSheetTrade}
+        today={today}
+        afterCost={afterCost}
+        tfOverride={tfOverride}
+        notes={notes}
+        noteSaveState={noteSaveState}
+        forensicsItems={forensicsItems}
+        forensicsLoading={forensicsLoading}
+        onClose={() => setSheet(null)}
+        onSetTf={setTf}
+        onSaveMemo={handleSaveMemo}
+        onToggleTag={handleToggleTag}
+        onFlushMemo={onFlushMemo}
+      />
+    </div>
+  );
+}

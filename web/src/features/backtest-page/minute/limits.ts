@@ -65,3 +65,21 @@ export function planMinute(period: string, codes: readonly string[], start: stri
   const pagesPerStock = Math.max(1, Math.ceil(bars / PAGE_BARS));
   return { period, codes, range: { from, to }, problems, pagesPerStock, pages: pagesPerStock * codes.length };
 }
+
+const MINUTE_CODES_KEY = "vally.backtest.minuteCodes";
+
+export function readMinuteCodes(): string {
+  try {
+    return window.localStorage.getItem(MINUTE_CODES_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function writeMinuteCodes(text: string): void {
+  try {
+    window.localStorage.setItem(MINUTE_CODES_KEY, text);
+  } catch {
+    return;
+  }
+}

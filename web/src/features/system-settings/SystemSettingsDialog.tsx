@@ -11,6 +11,7 @@ import { GeneralMenuContent } from "./GeneralMenuContent";
 import { HotkeysMenuContent } from "./HotkeysMenuContent";
 import { KiwoomMenuContent } from "./KiwoomMenuContent";
 import { KEY_LIST_REFRESH_MS, menuDotTone } from "./kiwoomKeys";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { FIRST_MENU, type SystemMenuId, visibleMenus } from "../../lib/settingsMenus";
 import type { SettingsPlace } from "../../lib/settingsPlace";
 import { ReadOnlyMenuContent } from "./ReadOnlyMenuContent";
@@ -36,34 +37,41 @@ export function SystemSettingsDialog() {
   return publicMode ? <PublicSystemSettings place={dialog.place} /> : <SystemSettingsBody place={dialog.place} />;
 }
 
-function renderMenu(id: SystemMenuId): ReactNode {
+function renderMenu(id: SystemMenuId, desktop: boolean): ReactNode {
   switch (id) {
     case "kiwoom":
       return <KiwoomMenuContent />;
     case "collector":
       return <CollectorBoard />;
     case "hotkeys":
-      return <HotkeysMenuContent />;
+      return desktop ? <HotkeysMenuContent /> : null;
     case "general":
       return <GeneralMenuContent />;
     case "data":
-      return (
+      return desktop ? (
         <div className="sys-stack">
           <ScreenerStorageSection />
           <ReadOnlyMenuContent menu="data" />
         </div>
-      );
+      ) : null;
     case "about":
-      return <ReadOnlyMenuContent menu="about" />;
+      return desktop ? <ReadOnlyMenuContent menu="about" /> : null;
     default:
       return null;
   }
 }
 
 function SystemSettingsBody({ place }: { place: SettingsPlace }) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const tone = menuDotTone(useKiwoomLinkStore((s) => s.status), useKiwoomKeys(KEY_LIST_REFRESH_MS).data?.keys);
   const mock = useMockEnvironment();
-  const menus = visibleMenus(collectorAllowed(useCollectorAccess())).map((m) => ({ id: m.id, label: m.label, ready: m.ready, group: m.group, icon: MENU_ICON[m.id] }));
+  const menus = visibleMenus(collectorAllowed(useCollectorAccess()), { phone: !desktop }).map((m) => ({
+    id: m.id,
+    label: m.label,
+    ready: m.ready,
+    group: m.group,
+    icon: MENU_ICON[m.id],
+  }));
   return (
     <SettingsShell
       place={place}
@@ -71,7 +79,7 @@ function SystemSettingsBody({ place }: { place: SettingsPlace }) {
       menus={menus}
       menuMark={(id) => (id === "kiwoom" ? <span aria-hidden="true" className="conn-dot" data-tone={tone} /> : null)}
       headExtra={mock ? <span className="ui-badge flex-none font-medium" data-tone="warning">모의투자</span> : null}
-      renderMenu={renderMenu}
+      renderMenu={(id) => renderMenu(id, desktop)}
       renderDetail={(detail) => <SettingsDetailBody detail={detail} vault={null} />}
     />
   );

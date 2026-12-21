@@ -298,7 +298,7 @@ test.describe("휴대폰", () => {
     const details = [
       { title: "다른 기기에서도 쓰기", opener: brokerLink(page, /^다른 기기에서도 쓰기/), vaultView: null },
       { title: KEY_ONE.label, opener: page.getByRole("button", { name: `${KEY_ONE.label} 키 교체 · 삭제` }), vaultView: "key" },
-      { title: "계좌 연결", opener: page.getByRole("button", { name: "계좌 연결" }), vaultView: "add" },
+      { title: "계좌 연결", opener: dialog(page).getByRole("button", { name: "계좌 연결", exact: true }), vaultView: "add" },
     ] as const;
     for (const { title, opener, vaultView } of details) {
       await opener.click();

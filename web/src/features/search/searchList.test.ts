@@ -19,6 +19,19 @@ test("빈 입력이면 관심종목 다음에 관심종목이 아닌 최근 본 
   });
 });
 
+test("recentFirst 옵션이면 최근 본 종목을 관심종목보다 먼저 놓고 중복은 최근 본 종목에 남긴다", () => {
+  const hynix = info("000660", "SK하이닉스");
+  expect(searchList("", { watch: [naver, hynix], recent: [samsung, naver] }, undefined, {}, { recentFirst: true })).toEqual({
+    rows: [
+      { info: samsung, group: "recent" },
+      { info: naver, group: "recent" },
+      { info: hynix, group: "watch" },
+    ],
+    selectable: true,
+    empty: true,
+  });
+});
+
 test("결과의 검색어가 지금 입력과 같으면 고를 수 있다", () => {
   expect(searchList("NAVER", none, { q: "NAVER", filters: {}, rows: [naver] })).toEqual({
     rows: [{ info: naver, group: "result" }],

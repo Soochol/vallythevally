@@ -7,7 +7,8 @@ const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.pars
 
 test.use(PHONE);
 
-test("사이트 머리와 ☰ 메뉴로 홈·관심·탐색·수급·내 것·콘텐츠 페이지를 오가고 현재 항목과 다크 테마가 반영된다", async ({ page }) => {
+test("사이트 머리와 ☰ 메뉴로 홈·관심·탐색·수급·내 것·콘텐츠 페이지를 오가고 현재 항목과 다크 테마가 반영된다", async ({ page, scenario }) => {
+  scenario.reply("/api/backtest/run", { body: { kind: "invalid", diagnostics: [] } });
   await page.goto("/");
   await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
   const header = page.getByTestId("phone-site-header");
@@ -119,8 +120,10 @@ test("공개 모드에서도 계정 · 설정에 계정 카드와 설정이 있�
   const mePane = page.locator("[data-phone-pane='me']");
   await expect(mePane).toBeVisible();
   await expect(mePane.getByRole("region", { name: "계정" })).toBeVisible();
-  await expect(mePane.getByRole("button", { name: "계정 설정", exact: true })).toBeVisible();
-  await expect(mePane.getByRole("button", { name: "화면 설정", exact: true })).toBeVisible();
+  await expect(mePane.getByTestId("phone-me-account-settings-row")).toBeVisible();
+  await expect(mePane.getByRole("group", { name: "색상" })).toBeVisible();
+  await expect(mePane.getByRole("group", { name: "목록 줄 높이" })).toBeVisible();
+  await expect(mePane.getByRole("button", { name: "화면 설정", exact: true })).toHaveCount(0);
 
   await page.goto("/?screen=stock");
   await expect(page.getByRole("button", { name: "차트 이미지 내려받기", exact: true })).toBeVisible();

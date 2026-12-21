@@ -16,7 +16,21 @@ export type SystemMenuId = (typeof SYSTEM_MENUS)[number]["id"] | "account";
 
 export type SystemMenu = (typeof SYSTEM_MENUS)[number];
 
-export const visibleMenus = (collectorAllowed: boolean): readonly SystemMenu[] => SYSTEM_MENUS.filter((m) => m.id !== "collector" || collectorAllowed);
+export const PHONE_HIDDEN_LOCAL_MENUS: ReadonlySet<SystemMenuId> = new Set([
+  "hotkeys",
+  "data",
+  "about",
+]);
+
+export const visibleMenus = (
+  collectorAllowed: boolean,
+  options?: { readonly phone?: boolean },
+): readonly SystemMenu[] =>
+  SYSTEM_MENUS.filter(
+    (m) =>
+      (m.id !== "collector" || collectorAllowed) &&
+      (!options?.phone || !PHONE_HIDDEN_LOCAL_MENUS.has(m.id)),
+  );
 
 export const FIRST_MENU: SystemMenuId = "kiwoom";
 

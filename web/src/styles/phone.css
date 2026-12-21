@@ -454,6 +454,16 @@ button.phone-matrix-cell {
   display: none;
 }
 
+.phone-shell-pane[data-phone-chrome="self"] > .page-stage {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
 .phone-shell-screen {
   display: flex;
   flex: 1 1 0;
@@ -605,6 +615,17 @@ button.phone-matrix-cell {
   background: var(--scrim);
 }
 
+.phone-menu-scrim[popover] {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: visible;
+}
+
 .phone-menu-sheet {
   position: fixed;
   left: 0;
@@ -643,6 +664,22 @@ button.phone-matrix-cell {
   height: 4px;
   border-radius: var(--r-s);
   background: var(--line-strong);
+}
+
+.phone-sheet-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--touch-min);
+  padding: 0 var(--s1) var(--s1) var(--s3);
+}
+
+.phone-sheet-title {
+  margin: 0;
+  font-size: var(--fs-l);
+  font-weight: 600;
+  color: var(--text);
 }
 
 .phone-menu-body {
@@ -813,7 +850,6 @@ button.phone-matrix-cell {
   .phone-flow-card,
   .ph-idx-card,
   .ph-card,
-  .phone-me-kpi,
   .phone-me-bal-card,
   .phone-stock-chart-alert,
   .phone-stock-axis-row,
@@ -830,11 +866,7 @@ button.phone-matrix-cell {
   .phone-flow-kv-val,
   .phone-flow-bar-val,
   .phone-flow-cell-val,
-  .phone-me-kpi-value,
   .phone-me-row-val,
-  .phone-me-row-rate,
-  .phone-me-chart-pnl,
-  .phone-me-chart-ret,
   .phone-me-bal-profit,
   .phone-me-cell-tone
 ):is([data-tone="up"], [data-direction="up"]) {
@@ -847,11 +879,7 @@ button.phone-matrix-cell {
   .phone-flow-kv-val,
   .phone-flow-bar-val,
   .phone-flow-cell-val,
-  .phone-me-kpi-value,
   .phone-me-row-val,
-  .phone-me-row-rate,
-  .phone-me-chart-pnl,
-  .phone-me-chart-ret,
   .phone-me-bal-profit,
   .phone-me-cell-tone
 ):is([data-tone="down"], [data-direction="down"]) {
@@ -862,10 +890,7 @@ button.phone-matrix-cell {
   .phone-flow-kv-val,
   .phone-flow-bar-val,
   .phone-flow-cell-val,
-  .phone-me-kpi-value,
-  .phone-me-row-val,
-  .phone-me-chart-pnl,
-  .phone-me-chart-ret
+  .phone-me-row-val
 ):is([data-tone="flat"], [data-direction="flat"]) {
   color: var(--text-2);
 }

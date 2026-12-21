@@ -167,15 +167,14 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("nano 밀도가 저장되어 있어도 폰 시스템 설정 단축키 탭 입력과 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 시스템 설정에서 단축키 탭은 숨겨지고 화면 탭 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     await openAccountSettings(page);
 
     await settingsDialog(page).getByRole("button", { name: "시스템 설정 목록으로", exact: true }).click();
-    await settingsDialog(page).getByRole("tab", { name: /^단축키/ }).click();
-    const shortcutInput = settingsDialog(page).locator(".ui-field").first();
-    await expect(shortcutInput).toBeVisible();
-    expect(Math.round((await shortcutInput.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
+    await expect(settingsDialog(page).getByRole("tab", { name: /^단축키/ })).toHaveCount(0);
+    await settingsDialog(page).getByRole("tab", { name: /^화면/ }).click();
+    await expect(settingsDialog(page).getByRole("radiogroup", { name: "색상 모드" })).toBeVisible();
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
   });
@@ -268,12 +267,12 @@ test.describe("390×844 폰 셸", () => {
 test.describe("844×390 가로 폰 셸", () => {
   test.use(PHONE_LANDSCAPE);
 
-  test("가로 폰 단축키 탭에서 찾기 줄이 가로로 넘치지 않는다", async ({ scenario, page }) => {
+  test("가로 폰 시스템 설정에서 단축키 탭이 숨겨지고 화면 탭이 가로로 넘치지 않는다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     await openAccountSettings(page);
     await settingsDialog(page).getByRole("button", { name: "시스템 설정 목록으로", exact: true }).click();
-    await settingsDialog(page).getByRole("tab", { name: /^단축키/ }).click();
-    await expect(settingsDialog(page).getByRole("searchbox", { name: "단축키 찾기" })).toBeVisible();
+    await expect(settingsDialog(page).getByRole("tab", { name: /^단축키/ })).toHaveCount(0);
+    await settingsDialog(page).getByRole("tab", { name: /^화면/ }).click();
 
     const scrollCheck = await settingsDialog(page).locator(".sys-body").evaluate((el) => ({
       scrollWidth: el.scrollWidth,

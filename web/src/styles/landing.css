@@ -45,6 +45,66 @@
 .landing-naver-login:hover:not(:disabled) { background: var(--naver-hover); }
 .landing-naver-login:active:not(:disabled) { background: var(--naver-active); }
 
+.landing-login-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+.landing-sheet-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  width: 100%;
+  padding: 0 var(--s4);
+  border-radius: var(--r-m);
+  background: var(--raised);
+  box-shadow: var(--ring-strong);
+  color: var(--text);
+  font-size: var(--fs-m);
+  font-weight: 600;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+.landing-sheet-google:hover:not(:disabled) { background: var(--hover); }
+.landing-sheet-google:disabled { color: var(--text-off); }
+.landing-sheet-naver {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  min-height: 48px;
+  width: 100%;
+  padding: 0 var(--s4);
+  border-radius: var(--r-m);
+  font-size: var(--fs-m);
+  font-weight: 600;
+}
+.landing-sheet-naver:disabled {
+  background: var(--raised);
+  color: var(--text-off);
+}
+.landing-sheet-legal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+.landing-sheet-legal-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch-min);
+  padding: 0 var(--s3);
+  border-radius: var(--r-s);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.landing-sheet-legal-link:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
 .landing-pin { height: 1020dvh; }
 .landing-story { position: sticky; top: 0; height: 100dvh; overflow: hidden; }
 .landing-field { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

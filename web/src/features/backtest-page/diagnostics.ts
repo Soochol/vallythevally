@@ -1,4 +1,5 @@
 import type { BacktestExitReason } from "../../api/generated/BacktestExitReason";
+import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTradeColumns } from "../../api/generated/BacktestTradeColumns";
 import { REASON_LABEL } from "./trades";
 
@@ -143,6 +144,20 @@ export function tradeAt(columns: BacktestTradeColumns, index: number): { code: s
   const day = `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}`;
   const time = minute > 0 ? ` ${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}` : "";
   return { code: columns.codes[columns.code[index]!]!, entryDate: `${day}${time}` };
+}
+
+export function findTradeIndex(shown: BacktestResult, index: number): number {
+  const { code, entryDate } = tradeAt(shown.columns, index);
+  const reason = shown.columns.reasons[shown.columns.reason[index]!];
+  return shown.trades.findIndex(
+    (t) =>
+      t.code === code &&
+      t.entryDate === entryDate &&
+      t.reason === reason &&
+      t.barsHeld === shown.columns.barsHeld[index] &&
+      t.returnPct !== null &&
+      Math.abs(t.returnPct - shown.columns.returnPct[index]!) <= 0.006,
+  );
 }
 
 export const wholePercent = (v: number) => `${Math.round(v) || 0}%`;

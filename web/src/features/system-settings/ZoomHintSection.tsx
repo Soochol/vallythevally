@@ -1,4 +1,5 @@
 import { Fragment } from "react";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { Kbd } from "../ui/Kbd";
 import "./screen-tab.css";
 
@@ -7,6 +8,8 @@ const ZOOM_KEYS = ["+", "−", "0"] as const;
 const isApplePlatform = (): boolean => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
 export function ZoomHintSection() {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  if (!desktop) return null;
   const modifier = isApplePlatform() ? "⌘" : "Ctrl";
   return (
     <section aria-label="화면 배율" className="sys-screen-row">

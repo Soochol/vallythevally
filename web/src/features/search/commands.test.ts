@@ -41,7 +41,7 @@ test("스크리너 실행 명령은 폰 표면에서 PC 레이아웃을 바꾸�
     await toastAfter({ kind: "ran" });
     expect(openScreener).toHaveBeenCalledTimes(1);
     expect(useLayoutStore.getState().layout.windows).toEqual(beforeWindows);
-    expect(defaultSearchCommands(DEFAULT_KEYS).some((command) => command.id === "screener-run")).toBe(true);
+    expect(defaultSearchCommands(DEFAULT_KEYS).some((command) => command.id === "screener-run")).toBe(false);
   } finally {
     unregister();
   }
@@ -121,18 +121,40 @@ test("창 배치 방식 명령은 지금 방식이 아닌 쪽 이름으로 오�
   vi.unstubAllGlobals();
 });
 
-test("F24: 폰 surface 활성 중에는 데스크톱 전용 창 추가·배치 되돌리기 명령이 노출되지 않는다", () => {
+test("F24: 폰 surface 활성 중에는 데스크톱 전용 명령과 단축키 판이 노출되지 않는다", () => {
   const unregister = registerPhoneSurface({ openStock: vi.fn(), openScreener: vi.fn() });
   try {
-    const ids = defaultSearchCommands(DEFAULT_KEYS).map((command) => command.id);
+    const commands = defaultSearchCommands(DEFAULT_KEYS);
+    const ids = commands.map((command) => command.id);
     expect(ids.some((id) => id.startsWith("add-window-"))).toBe(false);
     expect(ids).not.toContain("layout-tidy");
     expect(ids).not.toContain("layout-placement-mode");
     expect(ids).not.toContain("layout-undo");
     expect(ids).not.toContain("layout-redo");
     expect(ids).not.toContain("watch-panel");
-    expect(ids).toContain("screener-run");
+    expect(ids).not.toContain("hotkey-sheet");
+    expect(ids).not.toContain("snapshot-copy");
+    expect(ids).not.toContain("snapshot-download");
+    expect(ids).not.toContain("log");
+    expect(ids).not.toContain("screener-run");
+    expect(commands.every((command) => command.shortcut === undefined)).toBe(true);
+    expect(ids).toContain("page-market");
   } finally {
     unregister();
   }
+});
+
+test("desktop이 거짓이면 폰 surface 등록 전에도 PC 전용 명령과 단축키 판을 뺀다", () => {
+  const phoneCommands = defaultSearchCommands(DEFAULT_KEYS, { desktop: false });
+  const phoneIds = phoneCommands.map((command) => command.id);
+  expect(phoneIds).not.toContain("hotkey-sheet");
+  expect(phoneIds).not.toContain("snapshot-copy");
+  expect(phoneIds).not.toContain("snapshot-download");
+  expect(phoneIds).not.toContain("log");
+  expect(phoneIds).not.toContain("screener-run");
+  expect(phoneIds.some((id) => id.startsWith("add-window-"))).toBe(false);
+  expect(phoneCommands.every((command) => command.shortcut === undefined)).toBe(true);
+
+  const desktopIds = defaultSearchCommands(DEFAULT_KEYS, { desktop: true }).map((command) => command.id);
+  expect(desktopIds).toEqual(expect.arrayContaining(["hotkey-sheet", "snapshot-copy", "snapshot-download", "log", "screener-run", "add-window-chart"]));
 });

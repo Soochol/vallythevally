@@ -1,16 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
 import { usePersistStore } from "../../stores/persist";
 import { LEGAL_PATHS } from "../account/LegalLinksSection";
 import { BrandWordmark } from "../brand";
 import { LandingBar } from "./LandingBar";
-import { LoginPopover } from "./LoginPopover";
 import { PageShortcuts } from "./PageShortcuts";
 import { ScrollStory } from "./ScrollStory";
 import { chapterScrollTop } from "./scrollProgress";
 import { useLoginStart } from "./useLoginStart";
 import { useScrollStory } from "./useScrollStory";
+
+const LoginPopover = lazy(() => import("./LoginPopover").then((m) => ({ default: m.LoginPopover })));
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
@@ -83,15 +84,17 @@ export function Landing() {
         <span>증권사 키와 주문은 사용자 PC에서 증권사로 바로 갑니다.</span>
       </footer>
       {signedOut && loginSource !== null && (
-        <LoginPopover
-          key={loginSource}
-          anchor={loginSource === "cta" ? ctaLogin : barLogin}
-          failure={failure}
-          leaving={leaving}
-          error={error}
-          onLogin={(provider) => void login(provider)}
-          onClose={() => setLoginSource(null)}
-        />
+        <Suspense fallback={null}>
+          <LoginPopover
+            key={loginSource}
+            anchor={loginSource === "cta" ? ctaLogin : barLogin}
+            failure={failure}
+            leaving={leaving}
+            error={error}
+            onLogin={(provider) => void login(provider)}
+            onClose={() => setLoginSource(null)}
+          />
+        </Suspense>
       )}
     </div>
   );
