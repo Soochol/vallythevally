@@ -163,10 +163,19 @@ test("각 섹션의 더 보기 링크는 대상 페이지로 이동하고, 순�
   await expect(page).toHaveURL(/\/heatmap$/);
 
   await page.goto("/home");
-  await page.locator("[data-home-section='community'] a.home-more-link").click();
-  await expect(page).toHaveURL(/\/board$/);
+  const communitySection = page.locator("[data-home-section='community']");
+  for (const [tabLabel, expectedUrl] of [
+    ["인기", /\/board$/],
+    ["운영 추천", /\/board\?feed=picks$/],
+    ["공지", /\/board\?cat=notice$/],
+  ] as const) {
+    await communitySection.getByRole("tab", { name: tabLabel, exact: true }).click();
+    await communitySection.locator("a.home-more-link").click();
+    await expect(page).toHaveURL(expectedUrl);
+    await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "홈", exact: true }).click();
+    await expect(page).toHaveURL(/\/home$/);
+  }
 
-  await page.goto("/home");
   const ranking = page.locator("[data-home-section='ranking']");
   await ranking.getByRole("tab", { name: "상승", exact: true }).click();
   const hynixRow = ranking.locator("[data-home-symbol='000660']");
