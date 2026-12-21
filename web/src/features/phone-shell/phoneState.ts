@@ -4,15 +4,33 @@ import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
 import type { PhoneDensity } from "../phone-ui/types";
 import type { PhoneStockContext } from "./registry";
 import {
+  DEFAULT_ETF_FUND_TAB,
+  DEFAULT_ETF_TAB,
+  DEFAULT_FLOW_TAB,
+  DEFAULT_HEATMAP_TAB,
+  DEFAULT_MARKET_TAB,
   DEFAULT_RANK_TAB,
+  DEFAULT_SCREENER_TAB,
   DEFAULT_STOCK_SECTION,
   DEFAULT_WATCH_TAB,
+  normalizeEtfFundTab,
+  normalizeEtfTab,
+  normalizeFlowTab,
+  normalizeHeatmapTab,
+  normalizeMarketTab,
   normalizePersistedWatchTab,
   normalizeRankTab,
+  normalizeScreenerTab,
   normalizeStockSection,
   normalizeWatchTab,
+  type PhoneEtfFundTabId,
+  type PhoneEtfTabId,
+  type PhoneFlowTabId,
+  type PhoneHeatmapTabId,
+  type PhoneMarketTabId,
   type PhonePrimaryScreen,
   type PhoneRankTabId,
+  type PhoneScreenerTabId,
   type PhoneStockSectionId,
   type PhoneWatchTabId,
 } from "./routes";
@@ -38,6 +56,12 @@ interface PersistedPhoneState {
   readonly watchListId: string | null;
   readonly watchTab: PhoneWatchTabId;
   readonly rankTab: PhoneRankTabId;
+  readonly marketTab: PhoneMarketTabId;
+  readonly heatmapTab: PhoneHeatmapTabId;
+  readonly flowTab: PhoneFlowTabId;
+  readonly etfTab: PhoneEtfTabId;
+  readonly etfFundTab: PhoneEtfFundTabId;
+  readonly screenerTab: PhoneScreenerTabId;
   readonly stockSection: PhoneStockSectionId;
 }
 
@@ -100,11 +124,38 @@ function readPersistedState(): PersistedPhoneState {
       : DEFAULT_WATCH_TAB;
   const rankTab =
     typeof record.rankTab === "string" ? normalizeRankTab(record.rankTab) : DEFAULT_RANK_TAB;
+  const marketTab =
+    typeof record.marketTab === "string" ? normalizeMarketTab(record.marketTab) : DEFAULT_MARKET_TAB;
+  const heatmapTab =
+    typeof record.heatmapTab === "string" ? normalizeHeatmapTab(record.heatmapTab) : DEFAULT_HEATMAP_TAB;
+  const flowTab =
+    typeof record.flowTab === "string" ? normalizeFlowTab(record.flowTab) : DEFAULT_FLOW_TAB;
+  const etfTab =
+    typeof record.etfTab === "string" ? normalizeEtfTab(record.etfTab) : DEFAULT_ETF_TAB;
+  const etfFundTab =
+    typeof record.etfFundTab === "string" ? normalizeEtfFundTab(record.etfFundTab) : DEFAULT_ETF_FUND_TAB;
+  const screenerTab =
+    typeof record.screenerTab === "string" ? normalizeScreenerTab(record.screenerTab) : DEFAULT_SCREENER_TAB;
   const stockSection =
     typeof record.stockSection === "string"
       ? normalizeStockSection(record.stockSection)
       : DEFAULT_STOCK_SECTION;
-  return { symbol, period, lastMinute, density, watchListId, watchTab, rankTab, stockSection };
+  return {
+    symbol,
+    period,
+    lastMinute,
+    density,
+    watchListId,
+    watchTab,
+    rankTab,
+    marketTab,
+    heatmapTab,
+    flowTab,
+    etfTab,
+    etfFundTab,
+    screenerTab,
+    stockSection,
+  };
 }
 
 export interface PhoneShellState extends PersistedPhoneState {
@@ -119,6 +170,12 @@ export interface PhoneShellState extends PersistedPhoneState {
   setWatchListId(id: string | null): void;
   setWatchTab(tab: PhoneWatchTabId): void;
   setRankTab(tab: PhoneRankTabId): void;
+  setMarketTab(tab: PhoneMarketTabId): void;
+  setHeatmapTab(tab: PhoneHeatmapTabId): void;
+  setFlowTab(tab: PhoneFlowTabId): void;
+  setEtfTab(tab: PhoneEtfTabId): void;
+  setEtfFundTab(tab: PhoneEtfFundTabId): void;
+  setScreenerTab(tab: PhoneScreenerTabId): void;
   setStockSection(section: PhoneStockSectionId): void;
   setStockContext(context: PhoneStockContext | null): void;
   setLastStockQuote(quote: PhoneLastStockQuote | null): void;
@@ -176,6 +233,42 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
     if (get().rankTab === normalized) return;
     set({ rankTab: normalized });
     patchPhoneStateRecord({ rankTab: normalized });
+  },
+  setMarketTab: (tab) => {
+    const normalized = normalizeMarketTab(tab);
+    if (get().marketTab === normalized) return;
+    set({ marketTab: normalized });
+    patchPhoneStateRecord({ marketTab: normalized });
+  },
+  setHeatmapTab: (tab) => {
+    const normalized = normalizeHeatmapTab(tab);
+    if (get().heatmapTab === normalized) return;
+    set({ heatmapTab: normalized });
+    patchPhoneStateRecord({ heatmapTab: normalized });
+  },
+  setFlowTab: (tab) => {
+    const normalized = normalizeFlowTab(tab);
+    if (get().flowTab === normalized) return;
+    set({ flowTab: normalized });
+    patchPhoneStateRecord({ flowTab: normalized });
+  },
+  setEtfTab: (tab) => {
+    const normalized = normalizeEtfTab(tab);
+    if (get().etfTab === normalized) return;
+    set({ etfTab: normalized });
+    patchPhoneStateRecord({ etfTab: normalized });
+  },
+  setEtfFundTab: (tab) => {
+    const normalized = normalizeEtfFundTab(tab);
+    if (get().etfFundTab === normalized) return;
+    set({ etfFundTab: normalized });
+    patchPhoneStateRecord({ etfFundTab: normalized });
+  },
+  setScreenerTab: (tab) => {
+    const normalized = normalizeScreenerTab(tab);
+    if (get().screenerTab === normalized) return;
+    set({ screenerTab: normalized });
+    patchPhoneStateRecord({ screenerTab: normalized });
   },
   setStockSection: (section) => {
     const normalized = normalizeStockSection(section);

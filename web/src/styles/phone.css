@@ -548,6 +548,32 @@ button.phone-matrix-cell {
   display: none;
 }
 
+.phone-header-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+  font-size: var(--fs-s);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.phone-header-status-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-round);
+  background: var(--success);
+}
+
+.phone-header-status-dot[data-tone="warn"] {
+  background: var(--warning);
+}
+
+.phone-header-status-dot[data-tone="closed"] {
+  display: none;
+}
+
 .phone-shell-icon-btn {
   display: inline-flex;
   flex: none;

@@ -35,6 +35,9 @@ const PHONE_SELF_CHROME_PAGES: ReadonlySet<ContentPageId> = new Set([
   "journal",
   "backtest",
   "board",
+  "market",
+  "heatmap",
+  "etf",
 ]);
 
 const LazyPhoneScreener = lazy(() =>
