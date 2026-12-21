@@ -15,6 +15,7 @@ pub use kiwoom_core::market::bars::{
 use kiwoom_core::market::bars::{parse_chart_observing, parse_chart_row, spanning};
 pub use kiwoom_core::market::intraday::{ProgramTradeRow, StockOrderBookResponse, StockProgramTradesResponse, StockTradesResponse, TradeRow};
 pub use kiwoom_core::market::investors::{ForeignHoldingRow, InvestorDayRow, StockForeignHoldingsResponse, StockInvestorDaysResponse};
+pub use kiwoom_core::market::news::{NewsArticleResponse, NewsListResponse, NewsListRow, news_article_from_response, news_items_from_response};
 pub use kiwoom_core::market::quotes::{BasicInfoRow, DaySummaryRow, QuoteRow, StockBasicInfoResponse, StockFundamentals, StockQuote, StockQuotesResponse, parse_day_summary};
 use kiwoom_core::market::quotes::parse_quotes_observing;
 pub use kiwoom_core::market::themes::{LimitMove, ThemeGroupRow, ThemeGroupsResponse, ThemeMemberRow, ThemeMembersResponse};
