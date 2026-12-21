@@ -274,6 +274,55 @@ test("토스 키가 token_lost로 막히면 다른 곳에서 토스에 연결함
   expect(calls).toEqual([`retry:${TOSS_ID}`]);
 });
 
+test("토스가 IP를 거절하면 토스 묶음만 펼쳐지고 다시 연결은 토스 키만 재시도하며 회복되면 접힌다", () => {
+  const TOSS_ID = "T".repeat(43);
+  act(() => {
+    state().receiveKeys([
+      { id: A, broker: "kiwoom", alias: "주계좌" },
+      { id: TOSS_ID, broker: "toss", alias: "토스 계좌" },
+    ]);
+    state().setOwner(A, "owned");
+    state().setOwner(TOSS_ID, "owned");
+    state().receiveEvent({ type: "key", key: A, view: { type: "ready" } });
+    state().receiveEvent({ type: "key", key: TOSS_ID, view: { type: "blocked", reason: "ip_blocked", sinceMs: 11 } });
+  });
+  renderTab();
+
+  expect(stateOf("주계좌").textContent).toBe("연결됨");
+  expect(screen.queryByTestId("broker-ip-panel-kiwoom")).toBeNull();
+  expect(stateOf("토스 계좌").textContent).toBe("IP 등록 필요");
+  expect(stateOf("토스 계좌").dataset.tone).toBe("bad");
+
+  const tossGroup = screen.getByTestId("broker-group-toss");
+  expect(within(tossGroup).queryByRole("button", { name: "IP 등록" })).toBeNull();
+  const tossIp = within(tossGroup).getByTestId("broker-ip-panel-toss");
+  expect(within(tossIp).getByTestId("direct-ip-card").textContent).toBe("토스가 이 PC의 IP를 거절했습니다. 등록한 뒤 다시 연결하세요");
+  expect(within(tossIp).getByText(BROKER_GUIDE.toss.ipRegistrationPath)).toBeTruthy();
+  expect(within(tossIp).getByRole("link", { name: "토스 포털 열기" }).getAttribute("href")).toBe(BROKER_GUIDE.toss.portalUrl);
+
+  fireEvent.click(within(tossIp).getByRole("button", { name: "다시 연결" }));
+  expect(calls).toEqual([`retry:${TOSS_ID}`]);
+
+  act(() => state().receiveEvent({ type: "key", key: TOSS_ID, view: { type: "ready" } }));
+  expect(stateOf("토스 계좌").textContent).toBe("연결됨");
+  expect(screen.queryByTestId("broker-ip-panel-toss")).toBeNull();
+  expect(within(tossGroup).getByRole("button", { name: "IP 등록" })).toBeTruthy();
+});
+
+test("토스 키가 token_rejected로 막히면 키 확인 필요를 보이고 IP 패널을 펼치지 않는다", () => {
+  const TOSS_ID = "T".repeat(43);
+  act(() => {
+    state().receiveKeys([{ id: TOSS_ID, broker: "toss", alias: "토스 계좌" }]);
+    state().setOwner(TOSS_ID, "owned");
+    state().receiveEvent({ type: "key", key: TOSS_ID, view: { type: "blocked", reason: "token_rejected", sinceMs: 12 } });
+  });
+  renderTab();
+
+  expect(stateOf("토스 계좌").textContent).toBe("키 확인 필요");
+  expect(stateOf("토스 계좌").dataset.tone).toBe("bad");
+  expect(screen.queryByTestId("broker-ip-panel-toss")).toBeNull();
+});
+
 test("키 스위치는 보이는 이름표와 함께 켜고 끄기 명령을 부른다", () => {
   renderTab();
   const activeSwitch = screen.getByRole("switch", { name: "주계좌 이 기기에서 쓰기" });

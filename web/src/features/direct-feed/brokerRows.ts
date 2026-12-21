@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import type { Broker } from "../../api/generated/contract/Broker";
 import { brokerOrder, BROKERS } from "../../lib/brokers";
-import { countsAsSeatKey, kiwoomSeatReadyCount, type PresenceKey, useKeyPresenceStore } from "../../stores/keyPresence";
+import { installedDirectControls } from "../../feed/direct/controls";
+import { countsAsSeatKey, isKeyIpBlocked, kiwoomSeatReadyCount, type PresenceKey, useKeyPresenceStore } from "../../stores/keyPresence";
 import type { AppOnlyAccountListing } from "../../vault/engine/keys";
 import type { EnginePoolView } from "../../vault/engine/types";
 import { webOrderLocked } from "../order/orderAccount";
@@ -69,6 +70,7 @@ const PROBLEM_TONE: Readonly<Record<RowFix, RowStatusTone>> = {
 export function problemOfKey(key: PresenceKey, pool: EnginePoolView | null): RowProblem | null {
   const condition = conditionOfKey(key);
   if (condition === "off") return { text: ROW_PROBLEM_TEXT.off, fix: "resume" };
+  if (condition === "ip_blocked") return { text: ROW_PROBLEM_TEXT.ip, fix: "ip" };
   if (key.broker === "kiwoom" && pool?.type === "ip_registration_needed") return { text: ROW_PROBLEM_TEXT.ip, fix: "ip" };
   if (condition === "elsewhere") return { text: ROW_PROBLEM_TEXT.elsewhere, fix: "takeover" };
   if (condition === "rejected") return { text: ROW_PROBLEM_TEXT.key, fix: "key" };
@@ -141,7 +143,9 @@ export function brokerGroups(
   for (const broker of brokerOrder()) {
     const groupRows = rows.filter((row) => row.broker === broker);
     if (groupRows.length === 0) continue;
-    const ipRefused = broker === "kiwoom" && pool?.type === "ip_registration_needed";
+    const ipRefused =
+      (broker === "kiwoom" && pool?.type === "ip_registration_needed") ||
+      groupRows.some((row) => row.problem?.fix === "ip");
     const limit = BROKERS[broker].realtimeLimit;
     const subtitle =
       broker === "kiwoom"
@@ -162,6 +166,24 @@ export function brokerGroups(
     });
   }
   return groups;
+}
+
+export function ipRefusedBrokers(pool: EnginePoolView | null, keys: readonly PresenceKey[]): readonly Broker[] {
+  const refused = new Set<Broker>(keys.filter(isKeyIpBlocked).map((key) => key.broker));
+  if (pool?.type === "ip_registration_needed") refused.add("kiwoom");
+  return brokerOrder().filter((broker) => refused.has(broker));
+}
+
+export function reconnectIpRefused(broker?: Broker): void {
+  const controls = installedDirectControls();
+  if (!controls) return;
+  const { pool, keys } = useKeyPresenceStore.getState();
+  const ipBlockedKeys = keys.filter((key) => isKeyIpBlocked(key) && (broker === undefined || key.broker === broker));
+  const reconnectKiwoom =
+    broker === "kiwoom" ||
+    (broker === undefined && (pool?.type === "ip_registration_needed" || ipBlockedKeys.length === 0));
+  if (reconnectKiwoom) controls.reconnect();
+  for (const key of ipBlockedKeys) controls.retry(key.id);
 }
 
 export function useBrokerRows(): readonly BrokerRow[] {

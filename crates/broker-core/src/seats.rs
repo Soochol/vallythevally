@@ -48,6 +48,7 @@ pub enum BlockReason {
     TokenRejected,
     TokenLost,
     InUseElsewhere,
+    IpBlocked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

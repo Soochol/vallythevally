@@ -16,12 +16,14 @@ const key = (overrides: Partial<PresenceKey>): PresenceKey => ({
   ...overrides,
 });
 
-const blocked = (reason: "token_rejected" | "token_lost" | "in_use_elsewhere") => ({ type: "blocked" as const, reason, sinceMs: 1 });
+const blocked = (reason: "token_rejected" | "token_lost" | "in_use_elsewhere" | "ip_blocked") => ({ type: "blocked" as const, reason, sinceMs: 1 });
 
 const CASES: readonly (readonly [Partial<PresenceKey>, KeyCondition, string | null, string])[] = [
   [{ disabled: true, owner: "elsewhere", view: blocked("token_rejected") }, "off", "쓰지 않음", "idle"],
+  [{ disabled: true, view: blocked("ip_blocked") }, "off", "쓰지 않음", "idle"],
   [{ owner: "taken_over", view: blocked("token_rejected") }, "elsewhere", "다른 곳에서 쓰는 중", "key_in_use"],
   [{ view: blocked("in_use_elsewhere") }, "elsewhere", "다른 곳에서 쓰는 중", "key_in_use"],
+  [{ view: blocked("ip_blocked") }, "ip_blocked", "IP 등록 필요", "ip_not_registered"],
   [{ view: blocked("token_rejected") }, "rejected", "키 확인 필요", "key_rejected"],
   [{ view: blocked("token_lost") }, "lost", "다시 연결 필요", "broker_unavailable"],
   [{ view: { type: "ready" } }, "active", null, "connected"],

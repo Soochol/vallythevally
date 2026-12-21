@@ -24,7 +24,7 @@ import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { SyntheticTossBridge, TOSS_ACCOUNT_NO, TOSS_ACCOUNT_SEQ } from "./fixtures/toss-bridge";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { KEY_ONE, userTail } from "./fixtures/vault-engine";
-import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, test as base, type Scenario } from "./harness";
+import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, shellAlert, test as base, type Scenario } from "./harness";
 import { BASE, cellAt, openOrderWindow, pinQuote, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 
@@ -579,4 +579,103 @@ test("키움과 토스를 함께 등록하면 종목 실시간은 키움이 맡�
   await cellAt(page, "buy", BASE).dblclick();
   await expect.poll(() => kiwoom.apiRequests.filter((req) => req.path === "/api/dostk/ordr").length).toBe(1);
   expect(tossBridge.restRequests.filter((req) => req.method === "POST" && req.path === "/api/v1/orders")).toHaveLength(1);
+});
+
+test("토스가 IP를 거절하면 키움 실시간과 주문은 유지되고 토스 묶음만 펼쳐져 다시 연결 한 번으로 복구된다", async ({
+  page,
+  context,
+  scenario,
+  tossBridge,
+  kiwoom,
+  vaultGateway,
+}) => {
+  scenario.publicMode.enable(PUBLIC_SESSION);
+  kiwoom.accounts[KEY_ONE.appKey] = KIWOOM_ACCOUNT;
+  let blockTossIp = true;
+  tossBridge.restAnswer = (record) =>
+    blockTossIp && record.path === "/oauth2/token"
+      ? { status: 403, body: JSON.stringify({ error: "access_denied", error_description: "IP address not allowed" }) }
+      : undefined;
+
+  await installDesktopShell(context, tossBridge);
+  await showDirectMeta(context, vaultGateway);
+  await seedVaultKeys(page, [
+    { broker: "kiwoom", ...KEY_ONE },
+    { broker: "toss", ...TOSS_KEY },
+  ]);
+
+  await openOrderWindow(page, scenario, false, "combined", undefined, false, undefined, undefined, false);
+
+  await expect.poll(() => tossBridge.restRequests.filter((req) => req.path === "/oauth2/token").length).toBe(1);
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  await expect(shellAlert(page)).toHaveText("IP 등록 필요");
+
+  await activateWindow(page, "호가주문");
+  await expect(win(page)).toBeVisible();
+  await expect(win(page)).toContainText(`****-**${userTail(KIWOOM_ACCOUNT)}`);
+  await expect(win(page)).toHaveAttribute("data-writable", "");
+  await win(page).getByRole("textbox", { name: "수량" }).fill("2");
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect.poll(() => kiwoom.apiRequests.filter((req) => req.path === "/api/dostk/ordr").length).toBe(1);
+
+  await openSystemSettings(page);
+  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  const kiwoomGroup = dialog.getByTestId("broker-group-kiwoom");
+  const tossGroup = dialog.getByTestId("broker-group-toss");
+
+  await expect(kiwoomGroup.getByTestId("direct-key-row").filter({ hasText: KEY_ONE.label })).toContainText("연결됨");
+  await expect(dialog.getByTestId("broker-ip-panel-kiwoom")).toHaveCount(0);
+
+  const tossRow = tossGroup.getByTestId("direct-key-row").filter({ hasText: TOSS_KEY.label });
+  await expect(tossRow).toContainText("IP 등록 필요");
+  const tossIpPanel = dialog.getByTestId("broker-ip-panel-toss");
+  await expect(tossIpPanel).toBeVisible();
+  await expect(tossIpPanel.getByTestId("direct-ip-card")).toHaveText("토스가 이 PC의 IP를 거절했습니다. 등록한 뒤 다시 연결하세요");
+  await expect(tossIpPanel).toContainText("설정 > Open API > 허용 IP 관리");
+  await expect(tossIpPanel.getByRole("link", { name: "토스 포털 열기" })).toHaveAttribute("href", "https://tossinvest.com");
+  const reconnectButton = tossIpPanel.getByRole("button", { name: "다시 연결" });
+  await expect(reconnectButton).toBeVisible();
+
+  await dialog.screenshot({ path: "../target/ux-screens/toss-ip-refused.png" });
+
+  await fixedWait(page, 600, "토스 IP 거절 이후 다시 연결을 누르기 전 자동 토큰 재시도가 일어나지 않음을 확인");
+  expect(tossBridge.restRequests.filter((req) => req.path === "/oauth2/token")).toHaveLength(1);
+
+  blockTossIp = false;
+  await reconnectButton.click();
+  await expect.poll(() => tossBridge.restRequests.filter((req) => req.path === "/oauth2/token").length).toBe(2);
+  await expect(tossRow).toContainText("연결됨");
+  await expect(dialog.getByTestId("broker-ip-panel-toss")).toHaveCount(0);
+  await expect(shellAlert(page)).toHaveCount(0);
+});
+
+test("토스 키가 401 invalid_client로 거절되면 키 확인 필요를 보이고 IP 패널을 펼치지 않는다", async ({
+  page,
+  context,
+  scenario,
+  tossBridge,
+  vaultGateway,
+}) => {
+  scenario.publicMode.enable(PUBLIC_SESSION);
+  tossBridge.restAnswer = (record) =>
+    record.path === "/oauth2/token"
+      ? { status: 401, body: JSON.stringify({ error: "invalid_client", error_description: "Client authentication failed." }) }
+      : undefined;
+
+  await installDesktopShell(context, tossBridge);
+  await showDirectMeta(context, vaultGateway);
+  await seedVaultKeys(page, [{ broker: "toss", ...TOSS_KEY }]);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => tossBridge.restRequests.filter((req) => req.path === "/oauth2/token").length).toBe(1);
+
+  await expect(shellAlert(page)).toHaveText("키 확인 필요");
+
+  await openSystemSettings(page);
+  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  const tossGroup = dialog.getByTestId("broker-group-toss");
+  await expect(tossGroup.getByTestId("direct-key-row").filter({ hasText: TOSS_KEY.label })).toContainText("키 확인 필요");
+  await expect(dialog.getByTestId("broker-ip-panel-toss")).toHaveCount(0);
 });

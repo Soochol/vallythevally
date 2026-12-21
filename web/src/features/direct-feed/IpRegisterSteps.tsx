@@ -1,5 +1,6 @@
-import { installedDirectControls } from "../../feed/direct/controls";
+import type { Broker } from "../../api/generated/contract/Broker";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
 import {
   IP_CHECK_ACTION,
   IP_COPIED_TEXT,
@@ -15,13 +16,16 @@ import {
 } from "../../vault-client/directFeedCopy";
 import { PopRow } from "../overlay/PopoverFrame";
 import { useClipboardCopy } from "../ui/IpCopyChip";
+import { ipRefusedBrokers, reconnectIpRefused } from "./brokerRows";
 import { useIpCheck } from "./useIpCheck";
 
 export function IpRegisterSteps() {
   const { ip, error, checking, onCheck } = useIpCheck();
   const { copiedText, copy } = useClipboardCopy();
-  const guide = BROKER_GUIDE.kiwoom;
-  const label = ipRegisterLabel(guide.shortName);
+  const pool = useKeyPresenceStore((state) => state.pool);
+  const keys = useKeyPresenceStore((state) => state.keys);
+  const refused = ipRefusedBrokers(pool, keys);
+  const brokers: readonly Broker[] = refused.length > 0 ? refused : ["kiwoom"];
   return (
     <div data-testid="ip-register-steps">
       <PopRow label={`1. ${IP_FIGURE_LABEL}`} description={ip ?? error ?? ipNoticeText}>
@@ -36,18 +40,22 @@ export function IpRegisterSteps() {
         )}
       </PopRow>
       <PopRow label={`2. ${IP_PORTAL_TITLE}`} description={IP_PASTE_HINT}>
-        {ip === null ? (
-          <button type="button" className="btn btn-sm" disabled>
-            {label}
-          </button>
-        ) : (
-          <a className="btn btn-sm" href={guide.portalUrl} target="_blank" rel="noopener noreferrer" onClick={() => void copy(ip)}>
-            {label}
-          </a>
-        )}
+        {brokers.map((broker) => {
+          const guide = BROKER_GUIDE[broker];
+          const label = ipRegisterLabel(guide.shortName);
+          return ip === null ? (
+            <button key={broker} type="button" className="btn btn-sm" disabled>
+              {label}
+            </button>
+          ) : (
+            <a key={broker} className="btn btn-sm" href={guide.portalUrl} target="_blank" rel="noopener noreferrer" onClick={() => void copy(ip)}>
+              {label}
+            </a>
+          );
+        })}
       </PopRow>
       <PopRow label={`3. ${IP_RECONNECT_TITLE}`} description={IP_RECONNECT_AFTER_HINT}>
-        <button type="button" className="btn btn-sm" onClick={() => installedDirectControls()?.reconnect()}>
+        <button type="button" className="btn btn-sm" onClick={() => reconnectIpRefused()}>
           {IP_RECONNECT_ACTION}
         </button>
       </PopRow>

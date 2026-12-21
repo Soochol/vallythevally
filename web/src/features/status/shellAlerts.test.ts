@@ -37,6 +37,11 @@ test("slowAlert는 시세 응답 지연 경고 문구와 제목을 만든다", (
   });
 });
 
+test("ipAlert는 실시간이 살아 있는지에 따라 전체 중단 문구와 부분 계좌 문구를 나눈다", () => {
+  expect(ipAlert([]).text).toBe("실시간 시세가 멈췄고 주문도 할 수 없습니다.");
+  expect(ipAlert([], true).text).toBe("허용 IP가 등록되지 않은 증권사 계좌는 연결할 수 없습니다.");
+});
+
 test("overflowAlert는 못 보는 종목 수·사용 중 요약·종목 목록과 계좌 연결 동작을 담는다", () => {
   const alert = overflowAlert({ used: 12, keyCount: 1, overflowCodes: ["005930", "000660"] });
   expect(alert.id).toBe("overflow");

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
-import { accountSignatureOf, countsAsSeatKey, directFeedLive, directKiwoomUsable, directUsable, hasDirectAccount, kiwoomSeatReadyCount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, tossDirectOnly, tossSeatReadyCount, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
+import { accountSignatureOf, countsAsSeatKey, directFeedIpBlocked, directFeedLive, directKiwoomUsable, directUsable, hasDirectAccount, ipRegistrationNeeded, isKeyIpBlocked, kiwoomSeatReadyCount, liveDirectSeats, presenceAccountsSettling, presenceHasAccount, seatDirectLive, tossDirectOnly, tossSeatReadyCount, usableDirectKeyCount, useKeyPresenceStore, watchlistSymbolCap } from "./keyPresence";
 
 const A = "A".repeat(43);
 const B = "B".repeat(43);
@@ -482,5 +482,34 @@ describe("키 보유 스토어", () => {
     expect(seatDirectLive(state(), "005930")).toBe(true);
     expect(seatDirectLive(state(), "000660")).toBe(false);
     expect([...liveDirectSeats(state())]).toEqual(["005930"]);
+  });
+
+  test("토스 키가 ip_blocked면 ipRegistrationNeeded는 참이고 키움이 살아 있으면 directFeedIpBlocked는 거짓이다", () => {
+    state().setEngine("ready");
+    state().receiveKeys([{ id: B, broker: "toss", alias: "토스" }]);
+    state().setOwner(B, "owned");
+    state().receiveEvent({ type: "key", key: B, view: { type: "blocked", reason: "ip_blocked", sinceMs: 1 } });
+
+    expect(isKeyIpBlocked(state().keys[0]!)).toBe(true);
+    expect(ipRegistrationNeeded(state())).toBe(true);
+    expect(directFeedIpBlocked(state())).toBe(true);
+
+    state().receiveKeys([
+      { id: A, broker: "kiwoom", alias: "키움" },
+      { id: B, broker: "toss", alias: "토스" },
+    ]);
+    state().setOwner(A, "owned");
+    state().receiveEvent(view(A, "ready"));
+
+    expect(directUsable(state())).toBe(true);
+    expect(ipRegistrationNeeded(state())).toBe(true);
+    expect(directFeedIpBlocked(state())).toBe(false);
+
+    state().receiveKeys([
+      { id: A, broker: "kiwoom", alias: "키움" },
+      { id: B, broker: "toss", alias: "토스", disabled: true },
+    ]);
+    expect(isKeyIpBlocked(state().keys[1]!)).toBe(false);
+    expect(ipRegistrationNeeded(state())).toBe(false);
   });
 });

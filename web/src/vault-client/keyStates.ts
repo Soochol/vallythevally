@@ -3,7 +3,7 @@ import { KEY_STATE_TEXT } from "./directFeedCopy";
 
 export type DirectKeyState = keyof typeof KEY_STATE_TEXT;
 
-export type KeyCondition = "off" | "elsewhere" | "rejected" | "lost" | "active" | "issuing";
+export type KeyCondition = "off" | "elsewhere" | "ip_blocked" | "rejected" | "lost" | "active" | "issuing";
 
 export function conditionOfKey(key: PresenceKey): KeyCondition {
   if (key.disabled) return "off";
@@ -12,6 +12,8 @@ export function conditionOfKey(key: PresenceKey): KeyCondition {
     switch (key.view.reason) {
       case "in_use_elsewhere":
         return "elsewhere";
+      case "ip_blocked":
+        return "ip_blocked";
       case "token_rejected":
         return "rejected";
       case "token_lost":
@@ -24,6 +26,7 @@ export function conditionOfKey(key: PresenceKey): KeyCondition {
 const STATE_OF_CONDITION: Readonly<Record<KeyCondition, DirectKeyState>> = {
   off: "off",
   elsewhere: "elsewhere",
+  ip_blocked: "reconnect",
   rejected: "reconnect",
   lost: "reconnect",
   active: "active",

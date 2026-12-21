@@ -29,12 +29,14 @@ vi.mock("../relay-limits/useKeylessRelay", () => ({ useKeylessRelay: () => keyle
 resetDomAfterEach();
 
 const KEY_A = "A".repeat(43);
+const KEY_T = "T".repeat(43);
 
 function StatusBarWithAlerts() {
   const alerts = useShellAlerts();
   return (
     <>
       <output data-testid="active-alert-ids">{alerts.map((alert) => alert.id).join(",")}</output>
+      <output data-testid="active-alert-texts">{alerts.map((alert) => `${alert.id}:${alert.label}:${alert.text}`).join("|")}</output>
       <StatusBar />
     </>
   );
@@ -131,6 +133,49 @@ test("모든 문제 상태는 위 경고로 가고 아래 상태 줄에는 표�
   expect(alertIds()).toContain("ip");
   expect(within(footer()).queryByTestId("direct-ip-chip")).toBeNull();
   expect(within(footer()).queryByTestId("direct-seat-chip")).toBeNull();
+});
+
+test("토스 ip_blocked는 key가 아닌 ip 경고를 내고 키움이 살아 있으면 부분 문구를 쓰며 token_rejected는 key 경고를 낸다", () => {
+  renderWithProviders(<StatusBarWithAlerts />);
+  const alertIds = () => screen.getByTestId("active-alert-ids").textContent;
+  const alertTexts = () => screen.getByTestId("active-alert-texts").textContent;
+
+  act(() => {
+    directEnabled.value = true;
+    const presence = useKeyPresenceStore.getState();
+    presence.setEngine("ready");
+    presence.receiveKeys([{ id: KEY_T, broker: "toss", alias: "토스 계좌" }]);
+    presence.setOwner(KEY_T, "owned");
+    presence.receiveEvent({ type: "key", key: KEY_T, view: { type: "blocked", reason: "ip_blocked", sinceMs: 1 } });
+  });
+  expect(alertIds()).toBe("ip");
+  expect(alertTexts()).toContain("ip:IP 등록 필요:실시간 시세가 멈췄고 주문도 할 수 없습니다.");
+
+  act(() => {
+    const presence = useKeyPresenceStore.getState();
+    presence.receiveKeys([
+      { id: KEY_A, broker: "kiwoom", alias: "주계좌" },
+      { id: KEY_T, broker: "toss", alias: "토스 계좌" },
+    ]);
+    presence.setOwner(KEY_A, "owned");
+    presence.receiveEvent({ type: "key", key: KEY_A, view: { type: "ready" } });
+    presence.receiveEvent({ type: "seats", subscribe: [], release: [], overflow: [], pool: { type: "running" } });
+  });
+  expect(alertIds()).toBe("ip");
+  expect(alertTexts()).toContain("ip:IP 등록 필요:허용 IP가 등록되지 않은 증권사 계좌는 연결할 수 없습니다.");
+
+  act(() => {
+    useRealtimeStopsStore.setState({ blockedBooks: new Map([[windowId("cell-0"), "005930"]]) });
+  });
+  expect(alertIds()).toBe("orders");
+
+  act(() => {
+    useRealtimeStopsStore.setState({ blockedBooks: new Map() });
+    const presence = useKeyPresenceStore.getState();
+    presence.receiveEvent({ type: "key", key: KEY_T, view: { type: "blocked", reason: "token_rejected", sinceMs: 2 } });
+  });
+  expect(alertIds()).toBe("key");
+  expect(alertTexts()).toContain("key:키 확인 필요:");
 });
 
 test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고 저장 진행·완료 글자와 직결 자리 칩은 없다", () => {

@@ -38,6 +38,7 @@ pub(super) fn block_view(reason: BlockReason) -> BlockView {
         BlockReason::TokenRejected => BlockView::TokenRejected,
         BlockReason::TokenLost => BlockView::TokenLost,
         BlockReason::InUseElsewhere => BlockView::InUseElsewhere,
+        BlockReason::IpBlocked => BlockView::IpBlocked,
     }
 }
 
@@ -49,7 +50,7 @@ impl Engine {
                 KeyPhase::Issuing { .. } | KeyPhase::Backoff { .. } => KeyView::Issuing,
                 KeyPhase::Parked(ParkReason::Unsupported) => KeyView::Unsupported,
                 KeyPhase::Parked(ParkReason::Disabled) => KeyView::Disabled,
-                KeyPhase::Parked(ParkReason::TokenRejected | ParkReason::TokenLost | ParkReason::InUseElsewhere | ParkReason::IpRegistrationNeeded | ParkReason::Idle) => match self.states.state(id) {
+                KeyPhase::Parked(ParkReason::Blocked(_) | ParkReason::IpRegistrationNeeded | ParkReason::Idle) => match self.states.state(id) {
                     Some(KeyState::Disabled) => KeyView::Disabled,
                     Some(KeyState::Blocked { reason, since_ms }) => KeyView::Blocked { reason: block_view(reason), since_ms },
                     Some(KeyState::Active) | None => KeyView::Waiting,

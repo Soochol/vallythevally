@@ -89,12 +89,20 @@ pub(super) fn token_call(call_id: u64, key: &BrokerKey) -> HttpCall {
     HttpCall::toss_post(call_id, TOSS_TOKEN_PATH.to_owned(), TOSS_TOKEN_API_ID.to_owned(), None, headers, SecretText::new(body), None)
 }
 
-fn token_error_outcome(err: TossError, retry_ms: i64) -> TokenOutcome {
-    match err.category {
-        TossErrorCategory::AuthRevoked => TokenOutcome::Block(BlockReason::TokenLost),
-        TossErrorCategory::AuthRejected | TossErrorCategory::IpBlocked => TokenOutcome::Block(BlockReason::TokenRejected),
-        _ => TokenOutcome::Retry { delay_ms: err.retry_after_ms.filter(|&ms| ms > 0).unwrap_or(retry_ms) },
+fn block_reason(category: TossErrorCategory) -> Option<BlockReason> {
+    match category {
+        TossErrorCategory::AuthRevoked => Some(BlockReason::TokenLost),
+        TossErrorCategory::AuthRejected => Some(BlockReason::TokenRejected),
+        TossErrorCategory::IpBlocked => Some(BlockReason::IpBlocked),
+        _ => None,
     }
+}
+
+fn token_error_outcome(err: TossError, retry_ms: i64) -> TokenOutcome {
+    if let Some(reason) = block_reason(err.category) {
+        return TokenOutcome::Block(reason);
+    }
+    TokenOutcome::Retry { delay_ms: err.retry_after_ms.filter(|&ms| ms > 0).unwrap_or(retry_ms) }
 }
 
 pub(super) fn token_outcome(now_ms: i64, retry_ms: i64, result: HttpResult) -> TokenOutcome {
@@ -201,9 +209,9 @@ impl Engine {
         let err = classify_http_error(status, body);
         let text = err.refusal_text().map(str::to_owned);
         match err.category {
-            TossErrorCategory::AuthRevoked => {
-                if !revoked {
-                    self.block(now_ms, key, BlockReason::TokenLost, out);
+            TossErrorCategory::AuthRevoked | TossErrorCategory::AuthRejected | TossErrorCategory::IpBlocked => {
+                if !revoked && let Some(reason) = block_reason(err.category) {
+                    self.block(now_ms, key, reason, out);
                 }
                 TossHttpOutcome::AuthHandled(GatewayErrorCode::AuthBlocked)
             }
@@ -212,12 +220,6 @@ impl Engine {
                     self.reissue_expired_token(now_ms, key, out);
                 }
                 TossHttpOutcome::AuthHandled(GatewayErrorCode::TokenInvalid)
-            }
-            TossErrorCategory::AuthRejected | TossErrorCategory::IpBlocked => {
-                if !revoked {
-                    self.block(now_ms, key, BlockReason::TokenRejected, out);
-                }
-                TossHttpOutcome::AuthHandled(GatewayErrorCode::AuthBlocked)
             }
             TossErrorCategory::RateLimited => {
                 if !revoked
