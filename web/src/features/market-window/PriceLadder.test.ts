@@ -154,3 +154,39 @@ test("종가가 주어지면 해당 가격 행에 종 뱃지가 붙고 시·고�
   const solo = render({ dayPrices: { open: null, high: null, low: null, close: 71_600 } });
   expect(solo).toContain('data-testid="ladder-day-tags" title="종가"><i class="mw-px-tag" data-kind="close" data-testid="ladder-day-tag-close">종</i></span><span class="mw-px-num">71,600</span>');
 });
+
+test("extractedRange 밖의 미수신 매도·매수 행만 - 와 data-unreceived를 그리고 범위 안 빈 행과 일반 호가는 비워 둔다", () => {
+  const extractedRows = buildDefaultLadder({
+    asks: [181_500, 181_600, 181_700, 181_900, 182_000, 182_100, 182_200, 182_300].map((price, i) => ({ price, quantity: 10 + i, change: 0 })),
+    bids: [181_400, 181_300, 181_200, 181_000, 180_900, 180_800, 180_700, 180_600].map((price, i) => ({ price, quantity: 20 + i, change: 0 })),
+    lastPrice: 181_400,
+    previousClose: 181_000,
+    bounds: { lower: null, upper: null },
+    tickRule: "stock",
+    extractedRange: { maxAsk: 182_300, minBid: 180_600 },
+  });
+  const html = renderToStaticMarkup(createElement(PriceLadder, { rows: extractedRows, previousClose: 181_000 }));
+  const lines = html.split('<div class="mw-lr"').slice(1);
+  expect(lines).toHaveLength(20);
+
+  expect(lines[0]).toContain('data-price="182400"');
+  expect(lines[0]).toContain('<div class="mw-qty" data-side="ask" data-unreceived=""><span class="mw-qty-unreceived" aria-label="미수신">-</span></div>');
+  expect(lines[0]).not.toContain('data-side="bid" data-unreceived=""');
+
+  expect(lines[6]).toContain('data-price="181800"');
+  expect(lines[6]).toContain('<div class="mw-qty" data-side="ask"></div>');
+  expect(lines[6]).not.toContain("data-unreceived");
+  expect(lines[6]).not.toContain("mw-qty-unreceived");
+
+  expect(lines[13]).toContain('data-price="181100"');
+  expect(lines[13]).toContain('<div class="mw-qty" data-side="bid"></div>');
+  expect(lines[13]).not.toContain("data-unreceived");
+
+  expect(lines[19]).toContain('data-price="180500"');
+  expect(lines[19]).toContain('<div class="mw-qty" data-side="bid" data-unreceived=""><span class="mw-qty-unreceived" aria-label="미수신">-</span></div>');
+  expect(lines[19]).not.toContain('data-side="ask" data-unreceived=""');
+
+  const plainHtml = render();
+  expect(plainHtml).not.toContain("data-unreceived");
+  expect(plainHtml).not.toContain("mw-qty-unreceived");
+});

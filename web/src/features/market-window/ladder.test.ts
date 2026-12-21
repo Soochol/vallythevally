@@ -362,3 +362,57 @@ test("단일가 호가 절삭은 매도 최우선 3단과 매수 최우선 3단�
   expect(trimSinglePriceLevels(asks, "ask").map((l) => l.price)).toEqual([70_100, 70_200, 70_300]);
   expect(trimSinglePriceLevels(bids, "bid").map((l) => l.price)).toEqual([70_000, 69_900, 69_800]);
 });
+
+test("extractedRange 밖의 빈 매도·매수 행만 미수신으로 표시하고 범위 안의 잔량 0 빈 행은 미수신이 아니다", () => {
+  const asks = [181_500, 181_600, 181_700, 181_900, 182_000, 182_100, 182_200, 182_300].map((price, i) => level(price, 10 + i));
+  const bids = [181_400, 181_300, 181_200, 181_000, 180_900, 180_800, 180_700, 180_600].map((price, i) => level(price, 20 + i));
+  const extractedRange = { maxAsk: 182_300, minBid: 180_600 };
+  const rows = buildDefaultLadder({
+    asks,
+    bids,
+    lastPrice: 181_400,
+    previousClose: 181_000,
+    bounds: NO_BOUNDS,
+    tickRule: "stock",
+    extractedRange,
+  });
+
+  expect(rowAt(rows, 182_400).ask).toBeNull();
+  expect(rowAt(rows, 182_400).askUnreceived).toBe(true);
+  expect(rowAt(rows, 182_400).bidUnreceived).toBe(false);
+
+  expect(rowAt(rows, 181_800).ask).toBeNull();
+  expect(rowAt(rows, 181_800).askUnreceived).toBe(false);
+
+  expect(rowAt(rows, 180_500).bid).toBeNull();
+  expect(rowAt(rows, 180_500).bidUnreceived).toBe(true);
+  expect(rowAt(rows, 180_500).askUnreceived).toBe(false);
+
+  expect(rowAt(rows, 181_100).bid).toBeNull();
+  expect(rowAt(rows, 181_100).bidUnreceived).toBe(false);
+
+  const compact = buildDefaultLadder({
+    asks,
+    bids,
+    lastPrice: 181_400,
+    previousClose: 181_000,
+    bounds: NO_BOUNDS,
+    tickRule: "stock",
+    skipSpreadGap: true,
+    extractedRange,
+  });
+  expect(compact.slice(0, 2).map((row) => [row.price, row.askUnreceived])).toEqual([[182_500, true], [182_400, true]]);
+  expect(compact.slice(2, 10).every((row) => !row.askUnreceived && !row.bidUnreceived)).toBe(true);
+  expect(compact.slice(18, 20).map((row) => [row.price, row.bidUnreceived])).toEqual([[180_500, true], [180_400, true]]);
+  expect(compact.slice(10, 18).every((row) => !row.askUnreceived && !row.bidUnreceived)).toBe(true);
+
+  const full = buildDefaultLadder({
+    asks,
+    bids,
+    lastPrice: 181_400,
+    previousClose: 181_000,
+    bounds: NO_BOUNDS,
+    tickRule: "stock",
+  });
+  expect(full.every((row) => !row.askUnreceived && !row.bidUnreceived)).toBe(true);
+});

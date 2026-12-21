@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import type { LadderRow } from "./ladder";
 import { limitSideOf, PriceLadder } from "./PriceLadder";
 
-const row = (price: number | null, current = false): LadderRow => ({ key: `${price}${current}`, price, ask: null, bid: null, askRatio: 0, bidRatio: 0, current, repeat: false, rate: null });
+const row = (price: number | null, current = false): LadderRow => ({ key: `${price}${current}`, price, ask: null, bid: null, askRatio: 0, bidRatio: 0, askUnreceived: false, bidUnreceived: false, current, repeat: false, rate: null });
 
 const ladder = (prices: (number | null)[], currentIndex: number): LadderRow[] => prices.map((price, index) => row(price, index === currentIndex));
 

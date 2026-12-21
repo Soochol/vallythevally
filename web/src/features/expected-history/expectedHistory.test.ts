@@ -20,6 +20,8 @@ function makeRow(index: number, price: number | null): LadderRow {
     bid: null,
     askRatio: 0,
     bidRatio: 0,
+    askUnreceived: false,
+    bidUnreceived: false,
     current: false,
     repeat: false,
     rate: null,

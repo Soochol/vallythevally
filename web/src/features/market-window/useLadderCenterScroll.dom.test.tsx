@@ -19,6 +19,8 @@ function makeRows(currentIndex: number | null): LadderRow[] {
     bid: index >= 10 ? { price: 71_000 - index * 100, quantity: 20, change: 0 } : null,
     askRatio: index < 10 ? 0.5 : 0,
     bidRatio: index >= 10 ? 0.5 : 0,
+    askUnreceived: false,
+    bidUnreceived: false,
     current: index === currentIndex,
     repeat: false,
     rate: 0,

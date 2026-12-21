@@ -155,7 +155,7 @@ export function tradeBoxStart(rows: readonly LadderRow[], firstBidIndex = ROWS_A
 const sameLevel = (a: BookLevel | null, b: BookLevel | null): boolean => a === b || (a !== null && b !== null && a.quantity === b.quantity && a.change === b.change);
 
 const sameRow = (a: LadderRow, b: LadderRow): boolean =>
-  a === b || (a.key === b.key && a.price === b.price && a.rate === b.rate && a.current === b.current && a.repeat === b.repeat && a.askRatio === b.askRatio && a.bidRatio === b.bidRatio && sameLevel(a.ask, b.ask) && sameLevel(a.bid, b.bid));
+  a === b || (a.key === b.key && a.price === b.price && a.rate === b.rate && a.current === b.current && a.repeat === b.repeat && a.askRatio === b.askRatio && a.bidRatio === b.bidRatio && a.askUnreceived === b.askUnreceived && a.bidUnreceived === b.bidUnreceived && sameLevel(a.ask, b.ask) && sameLevel(a.bid, b.bid));
 
 const sameProps = (a: object, b: object): boolean => {
   const keys = Object.keys(a);
@@ -238,9 +238,23 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
       onPointerLeave={price !== null && onRowPointerLeave ? () => onRowPointerLeave(price) : undefined}
     >
       {left}
-      {row.ask ? <Quantity side="ask" quantity={row.ask.quantity} change={row.ask.change} ratio={row.askRatio} mark={markOf("sell", fillSell)} /> : <div className="mw-qty" data-side="ask">{markOf("sell", fillSell)}</div>}
+      {row.ask
+        ? <Quantity side="ask" quantity={row.ask.quantity} change={row.ask.change} ratio={row.askRatio} mark={markOf("sell", fillSell)} />
+        : (
+          <div className="mw-qty" data-side="ask" data-unreceived={row.askUnreceived ? "" : undefined}>
+            {markOf("sell", fillSell)}
+            {row.askUnreceived && <span className="mw-qty-unreceived" aria-label="미수신">-</span>}
+          </div>
+        )}
       <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} dayTags={dayTags} limit={limit} onPriceClick={onPriceClick} />
-      {row.bid ? <Quantity side="bid" quantity={row.bid.quantity} change={row.bid.change} ratio={row.bidRatio} mark={markOf("buy", fillBuy)} /> : <div className="mw-qty" data-side="bid">{markOf("buy", fillBuy)}</div>}
+      {row.bid
+        ? <Quantity side="bid" quantity={row.bid.quantity} change={row.bid.change} ratio={row.bidRatio} mark={markOf("buy", fillBuy)} />
+        : (
+          <div className="mw-qty" data-side="bid" data-unreceived={row.bidUnreceived ? "" : undefined}>
+            {row.bidUnreceived && <span className="mw-qty-unreceived" aria-label="미수신">-</span>}
+            {markOf("buy", fillBuy)}
+          </div>
+        )}
       {right}
     </div>
   );

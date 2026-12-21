@@ -1,4 +1,5 @@
 import type { FeedBook } from "../../api/generated/FeedBook";
+import type { FeedBookRange } from "../../api/generated/FeedBookRange";
 import type { FeedAfterHoursTotals } from "../../api/generated/FeedAfterHoursTotals";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
@@ -19,6 +20,7 @@ export interface BookView {
   readonly expected: { readonly price: number; readonly qty: number } | null;
   readonly depthAt?: UnixSeconds;
   readonly pastDepth?: boolean;
+  readonly extractedRange?: FeedBookRange;
 }
 
 export type BookState =
@@ -87,6 +89,12 @@ function sameExpected(a: BookView["expected"], b: BookView["expected"]): boolean
   return a.price === b.price && a.qty === b.qty;
 }
 
+function sameExtractedRange(a: FeedBookRange | undefined, b: FeedBookRange | undefined): boolean {
+  if (a === b) return true;
+  if (a === undefined || b === undefined) return false;
+  return a.maxAsk === b.maxAsk && a.minBid === b.minBid;
+}
+
 const levelsTime = (view: BookView): UnixSeconds | null => view.depthAt ?? view.t;
 
 function isBeforeOpening(view: BookView, now: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): boolean {
@@ -107,6 +115,7 @@ function retainPreviousLevels(previous: BookView, next: BookView, nextAt: UnixSe
       && previous.totalBid === next.totalBid
       && previous.pastDepth === next.pastDepth
       && sameExpected(previous.expected, next.expected)
+      && sameExtractedRange(previous.extractedRange, next.extractedRange)
       ? previous
       : next;
   }
@@ -124,6 +133,7 @@ function retainPreviousLevels(previous: BookView, next: BookView, nextAt: UnixSe
     expected: next.expected,
     depthAt: previous.depthAt,
     pastDepth: previous.pastDepth,
+    ...(previous.extractedRange !== undefined ? { extractedRange: previous.extractedRange } : {}),
   };
 }
 
@@ -200,6 +210,7 @@ export function acceptLive(state: BookState, book: FeedBook): BookState {
     totalBid: book.totalBidQty,
     expected: book.expected,
     depthAt: depthStamp({ asks, bids }, book.t),
+    ...(book.extractedRange !== undefined ? { extractedRange: book.extractedRange } : {}),
   };
   if (!hasLevels(next)) {
     if (state.phase === "empty") return { phase: "snapshot", view: next, liveBaseline: false };
@@ -279,7 +290,8 @@ function withoutPastDepth(
     isDifferentKstDay(book.view.depthAt ?? null, now) ||
     (isTradingSession(now, closedToday, hours) && isBeforeOpening(book.view, now, hours));
   if (!past) return book;
-  return { ...book, view: { ...book.view, asks: [], bids: [], totalAsk: 0, totalBid: 0, depthAt: undefined } };
+  const { extractedRange: _dropped, ...rest } = book.view;
+  return { ...book, view: { ...rest, asks: [], bids: [], totalAsk: 0, totalBid: 0, depthAt: undefined } };
 }
 
 function servedDepth(point: QuoteDepthPoint): BookView {

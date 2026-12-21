@@ -10,6 +10,11 @@ export interface BookLevel {
   readonly change: number;
 }
 
+export interface BookCoverageRange {
+  readonly maxAsk?: number;
+  readonly minBid?: number;
+}
+
 export interface LadderRow {
   readonly key: string;
   readonly price: number | null;
@@ -17,6 +22,8 @@ export interface LadderRow {
   readonly bid: BookLevel | null;
   readonly askRatio: number;
   readonly bidRatio: number;
+  readonly askUnreceived: boolean;
+  readonly bidUnreceived: boolean;
   readonly current: boolean;
   readonly repeat: boolean;
   readonly rate: number | null;
@@ -27,6 +34,7 @@ export interface LadderQuotes {
   readonly bids: readonly BookLevel[];
   readonly lastPrice: number | null;
   readonly previousClose: number | null;
+  readonly extractedRange?: BookCoverageRange;
 }
 
 export interface LadderInput extends LadderQuotes {
@@ -215,7 +223,7 @@ export function maxBookQuantity({ asks, bids }: Pick<LadderQuotes, "asks" | "bid
 
 export function buildLadderRows(
   prices: readonly (number | null)[],
-  { asks, bids, lastPrice, previousClose }: LadderQuotes,
+  { asks, bids, lastPrice, previousClose, extractedRange }: LadderQuotes,
   sidesSplit = false,
   largestQuantity?: number,
 ): LadderRow[] {
@@ -240,6 +248,10 @@ export function buildLadderRows(
   return priced.map(({ price, ask, bid }, index) => {
     const repeat = price !== null && shown.has(price);
     if (price !== null) shown.add(price);
+    const isAskRow = index < ROWS_ABOVE_BASE;
+    const isBidRow = index >= ROWS_ABOVE_BASE;
+    const askUnreceived = isAskRow && price !== null && ask === null && extractedRange?.maxAsk !== undefined && price > extractedRange.maxAsk;
+    const bidUnreceived = isBidRow && price !== null && bid === null && extractedRange?.minBid !== undefined && price < extractedRange.minBid;
     return {
       key: price === null ? `blank-${index}` : sidesSplit ? `${index < ROWS_ABOVE_BASE ? "ask" : "bid"}-${price}` : `p-${price}`,
       price,
@@ -247,6 +259,8 @@ export function buildLadderRows(
       bid,
       askRatio: ratio(ask),
       bidRatio: ratio(bid),
+      askUnreceived,
+      bidUnreceived,
       current: price !== null && price === lastPrice && !repeat,
       repeat,
       rate: rateOf(price, previousClose),
