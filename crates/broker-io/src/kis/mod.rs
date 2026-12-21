@@ -3,6 +3,7 @@ pub mod auth;
 pub mod error;
 pub mod futures_flow;
 pub mod futures_master;
+pub mod futures_night;
 pub mod futures_price;
 pub mod master;
 pub mod minute_bars;

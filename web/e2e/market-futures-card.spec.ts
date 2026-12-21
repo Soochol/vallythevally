@@ -316,3 +316,428 @@ for (const [clockStart, statusCode, label] of [
     });
   });
 }
+
+const kstSec = (iso: string): number => Date.parse(`${iso}+09:00`) / 1000;
+
+function buildFuturesDayPayload(
+  day: string,
+  options: {
+    price: number;
+    basePrice: number;
+    foreignEok: number;
+    openOnly?: boolean;
+    withConfirmed1610?: boolean;
+  },
+) {
+  const openAt = kstSec(`${day}T08:45:00`);
+  const change = Number((options.price - options.basePrice).toFixed(2));
+  const changeRate = Number(((change / options.basePrice) * 100).toFixed(4));
+  const points = options.openOnly
+    ? [
+        {
+          at: openAt,
+          individualEok: null,
+          foreignEok: null,
+          institutionEok: null,
+          programEok: null,
+          futuresPrice: options.price,
+          futuresForeignEok: options.foreignEok,
+          futuresInstitutionEok: Math.round(-options.foreignEok * 0.6),
+          futuresIndividualEok: Math.round(-options.foreignEok * 0.4),
+          futuresForeignContracts: Math.round(options.foreignEok * 0.9),
+          futuresInstitutionContracts: Math.round(-options.foreignEok * 0.55),
+          futuresIndividualContracts: Math.round(-options.foreignEok * 0.35),
+        },
+      ]
+    : [
+        ...Array.from({ length: 85 }, (_, idx) => {
+          const minute = idx * 5;
+          const progress = idx / 84;
+          const futuresPrice = Number((options.basePrice + progress * change).toFixed(2));
+          const futuresForeignEok = Math.round(progress * (options.foreignEok - 120));
+          const futuresInstitutionEok = Math.round(-futuresForeignEok * 0.6);
+          const futuresIndividualEok = -futuresForeignEok - futuresInstitutionEok;
+          return {
+            at: openAt + minute * 60,
+            individualEok: null,
+            foreignEok: null,
+            institutionEok: null,
+            programEok: null,
+            futuresPrice,
+            futuresForeignEok,
+            futuresInstitutionEok,
+            futuresIndividualEok,
+            futuresForeignContracts: Math.round(futuresForeignEok * 0.9),
+            futuresInstitutionContracts: Math.round(futuresInstitutionEok * 0.9),
+            futuresIndividualContracts: Math.round(futuresIndividualEok * 0.9),
+          };
+        }),
+        ...(options.withConfirmed1610
+          ? [
+              {
+                at: kstSec(`${day}T16:10:00`),
+                individualEok: null,
+                foreignEok: null,
+                institutionEok: null,
+                programEok: null,
+                futuresForeignEok: options.foreignEok,
+                futuresInstitutionEok: Math.round(-options.foreignEok * 0.6),
+                futuresIndividualEok: Math.round(-options.foreignEok * 0.4),
+                futuresForeignContracts: Math.round(options.foreignEok * 0.9),
+                futuresInstitutionContracts: Math.round(-options.foreignEok * 0.55),
+                futuresIndividualContracts: Math.round(-options.foreignEok * 0.35),
+              },
+            ]
+          : []),
+      ];
+  return {
+    context: { market: "kospi", phase: "regular", receivedAt: points.at(-1)!.at, source: "kiwoom" },
+    day,
+    futuresQuote: {
+      contractCode: "A01612",
+      contractMonth: "202612",
+      price: options.price,
+      basePrice: options.basePrice,
+      change,
+      changeRate,
+      basis: 1.15,
+      openInterest: 312_480,
+      volume: 214_906,
+    },
+    points,
+  };
+}
+
+function buildFuturesNightPayload(
+  sessionDay: string,
+  points: readonly { at: number; price: number }[],
+  options: { basePrice: number; openInterest?: number; volume?: number },
+) {
+  const price = points.at(-1)!.price;
+  const change = Number((price - options.basePrice).toFixed(2));
+  const changeRate = Number(((change / options.basePrice) * 100).toFixed(4));
+  return {
+    sessionDay,
+    quote: {
+      contractCode: "A01612",
+      contractMonth: "202612",
+      price,
+      basePrice: options.basePrice,
+      change,
+      changeRate,
+      openInterest: options.openInterest ?? 310_200,
+      volume: options.volume ?? 1_240,
+    },
+    points: [...points],
+  };
+}
+
+test.describe("2413 AC2: 18:00 야간 대기에서 첫 체결 자동 전환", () => {
+  test.use({ clockStart: "20261109180000", viewport: { width: 1440, height: 900 } });
+
+  test("18:00 야간 첫 체결 전에는 주간과 야간 대기를 보이고 첫 체결이 오면 야간으로 자동 전환한다", async ({ page, scenario }, testInfo) => {
+    await page.clock.install({ time: scenario.now });
+    const dayPayload = buildFuturesDayPayload("2026-11-09", {
+      price: 563.1,
+      basePrice: 560.0,
+      foreignEok: 3920,
+      withConfirmed1610: true,
+    });
+    const nightPayload = buildFuturesNightPayload(
+      "2026-11-09",
+      [{ at: kstSec("2026-11-09T18:00:00"), price: 564.0 }],
+      { basePrice: 562.8, openInterest: 312_480, volume: 1_240 },
+    );
+    let nightArrived = false;
+    scenario.on(
+      (url) => url.pathname === "/api/market-overview/flow/intraday" && url.searchParams.get("market") === "kospi",
+      () => ({ body: nightArrived ? { ...dayPayload, futuresNight: nightPayload } : dayPayload }),
+    );
+
+    await page.goto("/market");
+    const cardEl = futuresCard(page);
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("563.10");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "confirmed");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveText("확정");
+    await expect(cardEl.getByTestId("futures-foreign")).toHaveAttribute("data-night-waiting", "true");
+    await expect(cardEl.getByTestId("futures-foreign")).toContainText("야간 대기");
+
+    await cardEl.click();
+    const flow = card(page, "누적 순매수");
+    const sessionGroup = flow.getByRole("group", { name: "세션" });
+    await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "false");
+
+    await section(page, "top").screenshot({ path: testInfo.outputPath("night-waiting-before.png") });
+
+    nightArrived = true;
+    await page.clock.fastForward(60_000);
+
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "night");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveText("야간");
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("564.00");
+    await expect(cardEl.getByTestId("futures-change")).toHaveText("+1.20 (+0.21%)");
+    await expect(cardEl.getByTestId("futures-foreign")).toHaveText("야간 · 수급 없음");
+    await expect(cardEl.getByTestId("futures-foreign")).not.toHaveAttribute("data-night-waiting", "true");
+
+    await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(flow.getByTestId("futures-night-no-flow")).toHaveText("야간 수급 없음");
+    const xTicks = await flow.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
+    expect(xTicks[0]).toBe("18:00");
+    expect(xTicks.at(-1)).toBe("06:00");
+
+    const status = page.getByTestId("market-status");
+    await expect(status.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "night");
+    await expect(status.getByTestId("futures-status-no-flow")).toHaveText("야간 수급 없음");
+    await expect(status.locator('[data-stat="basis"] b')).toHaveText("—");
+
+    await section(page, "top").screenshot({ path: testInfo.outputPath("night-active-after.png") });
+  });
+});
+
+test.describe("2413 AC3: 아침 야간 마감에서 주간 첫 체결 자동 전환", () => {
+  test.use({ clockStart: "20261110084000", viewport: { width: 1440, height: 900 } });
+
+  test("08:40에는 야간 마감을 보이고 08:45 주간 첫 체결이 오면 주간 잠정으로 자동 전환한다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    const prevDay = buildFuturesDayPayload("2026-11-09", {
+      price: 563.1,
+      basePrice: 560.0,
+      foreignEok: 3920,
+      withConfirmed1610: true,
+    });
+    const lastNight = buildFuturesNightPayload(
+      "2026-11-09",
+      [
+        { at: kstSec("2026-11-09T18:00:00"), price: 564.0 },
+        { at: kstSec("2026-11-10T06:00:00"), price: 565.2 },
+      ],
+      { basePrice: 562.8, openInterest: 311_000, volume: 38_420 },
+    );
+    const nextDayOpen = buildFuturesDayPayload("2026-11-10", {
+      price: 566.0,
+      basePrice: 562.8,
+      foreignEok: 420,
+      openOnly: true,
+    });
+    let dayOpened = false;
+    scenario.on(
+      (url) => url.pathname === "/api/market-overview/flow/intraday" && url.searchParams.get("market") === "kospi",
+      () => ({
+        body: dayOpened
+          ? { ...nextDayOpen, futuresNight: lastNight }
+          : { ...prevDay, futuresNight: lastNight },
+      }),
+    );
+
+    await page.goto("/market");
+    const cardEl = futuresCard(page);
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "nightClosed");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveText("야간 마감");
+    await expect(cardEl.getByTestId("futures-foreign")).toHaveText("주간 08:45 개장");
+
+    await cardEl.click();
+    const sessionGroup = card(page, "누적 순매수").getByRole("group", { name: "세션" });
+    await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    dayOpened = true;
+    await page.clock.fastForward(6 * 60_000);
+
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "provisional");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveText("잠정");
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("566.00");
+    await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+test.describe("2413 AC4·AC5·AC7: 야간 중 주간 토글과 자동 전환 복귀", () => {
+  test.use({ clockStart: "20261109210000", viewport: { width: 1440, height: 900 } });
+
+  test("야간에 주간을 고르면 카드는 야간을 유지하고 다음 자동 전환 전까지 수동 선택이 유지된다", async ({ page, scenario }, testInfo) => {
+    await page.clock.install({ time: scenario.now });
+    const day1 = buildFuturesDayPayload("2026-11-09", {
+      price: 563.1,
+      basePrice: 560.0,
+      foreignEok: 3920,
+      withConfirmed1610: true,
+    });
+    const night1Initial = buildFuturesNightPayload(
+      "2026-11-09",
+      [
+        { at: kstSec("2026-11-09T18:00:00"), price: 564.0 },
+        { at: kstSec("2026-11-09T21:00:00"), price: 564.4 },
+      ],
+      { basePrice: 562.8, openInterest: 312_000, volume: 18_500 },
+    );
+    const night1Updated = buildFuturesNightPayload(
+      "2026-11-09",
+      [
+        { at: kstSec("2026-11-09T18:00:00"), price: 564.0 },
+        { at: kstSec("2026-11-09T21:00:00"), price: 564.4 },
+        { at: kstSec("2026-11-09T21:01:00"), price: 564.9 },
+      ],
+      { basePrice: 562.8, openInterest: 312_100, volume: 19_200 },
+    );
+    const day2 = buildFuturesDayPayload("2026-11-10", {
+      price: 565.5,
+      basePrice: 562.8,
+      foreignEok: 800,
+      openOnly: true,
+    });
+    const night2 = buildFuturesNightPayload(
+      "2026-11-10",
+      [{ at: kstSec("2026-11-10T18:00:00"), price: 567.1 }],
+      { basePrice: 565.5, openInterest: 314_000, volume: 900 },
+    );
+    let stage: "night1" | "night1Tick2" | "day2" | "night2" = "night1";
+    scenario.on(
+      (url) => url.pathname === "/api/market-overview/flow/intraday" && url.searchParams.get("market") === "kospi",
+      () => {
+        if (stage === "night1") return { body: { ...day1, futuresNight: night1Initial } };
+        if (stage === "night1Tick2") return { body: { ...day1, futuresNight: night1Updated } };
+        if (stage === "day2") return { body: { ...day2, futuresNight: night1Updated } };
+        return { body: { ...day2, futuresNight: night2 } };
+      },
+    );
+
+    await page.goto("/market");
+    const cardEl = futuresCard(page);
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("564.40");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "night");
+
+    await cardEl.click();
+    const flow = card(page, "누적 순매수");
+    const sessionGroup = flow.getByRole("group", { name: "세션" });
+    await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    await sessionGroup.getByRole("button", { name: "주간", exact: true }).click();
+    await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(flow.locator('.mk-lines-flow .mk-line:not([data-line="level"])')).toHaveCount(3);
+    const dayTicks = await flow.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
+    expect(dayTicks[0]).toBe("08:45");
+    expect(dayTicks.at(-1)).toBe("15:45");
+
+    const status = page.getByTestId("market-status");
+    await expect(status.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "confirmed");
+    await expect(status.locator('[data-stat="futuresForeign"] b')).toHaveText("+3,920억");
+
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("564.40");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "night");
+
+    await section(page, "top").screenshot({ path: testInfo.outputPath("night-toggle-day.png") });
+
+    stage = "night1Tick2";
+    await page.clock.fastForward(60_000);
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("564.90");
+    await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    stage = "day2";
+    await page.clock.fastForward(60_000);
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("565.50");
+    await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    stage = "night2";
+    await page.clock.fastForward(60_000);
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("567.10");
+    await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(flow.getByTestId("futures-night-no-flow")).toHaveText("야간 수급 없음");
+  });
+});
+
+test.describe("2413 AC4·AC5·AC7: 주간 중 야간 토글", () => {
+  test.use({ clockStart: "20261110103000", viewport: { width: 1440, height: 900 } });
+
+  test("주간에 야간을 고르면 패널과 현황은 어젯밤 야간 마감과 수급 없음을 보이고 카드는 주간을 유지한다", async ({ page, scenario }, testInfo) => {
+    await page.clock.install({ time: scenario.now });
+    const today = buildFuturesDayPayload("2026-11-10", {
+      price: 566.8,
+      basePrice: 562.8,
+      foreignEok: 1450,
+      openOnly: true,
+    });
+    const lastNight = buildFuturesNightPayload(
+      "2026-11-09",
+      [
+        { at: kstSec("2026-11-09T18:00:00"), price: 564.0 },
+        { at: kstSec("2026-11-10T00:00:00"), price: 564.8 },
+        { at: kstSec("2026-11-10T06:00:00"), price: 565.2 },
+      ],
+      { basePrice: 562.8, openInterest: 310_200, volume: 42_150 },
+    );
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/flow/intraday" && url.searchParams.get("market") === "kospi",
+      { body: { ...today, futuresNight: lastNight } },
+    );
+
+    await page.goto("/market");
+    const cardEl = futuresCard(page);
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("566.80");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "provisional");
+
+    await cardEl.click();
+    const flow = card(page, "누적 순매수");
+    const sessionGroup = flow.getByRole("group", { name: "세션" });
+    await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    await sessionGroup.getByRole("button", { name: "야간", exact: true }).click();
+    await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(flow.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "nightClosed");
+    await expect(flow.getByTestId("futures-night-no-flow")).toHaveText("야간 수급 없음");
+    const nightTicks = await flow.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
+    expect(nightTicks[0]).toBe("18:00");
+    expect(nightTicks).toContain("00:00");
+    expect(nightTicks.at(-1)).toBe("06:00");
+
+    const status = page.getByTestId("market-status");
+    await expect(status.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "nightClosed");
+    await expect(status.getByTestId("futures-status-no-flow")).toHaveText("야간 수급 없음");
+    await expect(status).not.toContainText("0억");
+    await expect(status).not.toContainText("0계약");
+    await expect(status.locator('[data-stat="basis"] b')).toHaveText("—");
+    await expect(status.locator('[data-stat="openInterest"] b')).toHaveText("310,200");
+    await expect(status.locator('[data-stat="volume"] b')).toHaveText("42,150");
+
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("566.80");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "provisional");
+
+    await section(page, "top").screenshot({ path: testInfo.outputPath("day-toggle-night.png") });
+  });
+});
+
+for (const [label, clockStart, serverMode] of [
+  ["금요일 야간", "20261113183000", null],
+  ["토요일 야간", "20261114183000", null],
+  ["일요일 야간", "20261115183000", null],
+  ["평일 휴장일 야간", "20261109183000", { mode: "local", marketClosedToday: true, closedDays: ["20261109"] }],
+] as const) {
+  test.describe(`2413 AC9: ${label} 휴장`, () => {
+    test.use({ clockStart, viewport: { width: 1440, height: 900 } });
+
+    test(`${label}에는 주간에 머물고 야간 대기를 붙이지 않는다`, async ({ page, scenario }) => {
+      await page.clock.install({ time: scenario.now });
+      if (serverMode !== null) {
+        scenario.reply("/api/server-mode", { body: serverMode });
+      }
+      const dayPayload = buildFuturesDayPayload("2026-11-09", {
+        price: 563.1,
+        basePrice: 560.0,
+        foreignEok: 3920,
+        withConfirmed1610: true,
+      });
+      scenario.reply(
+        (url) => url.pathname === "/api/market-overview/flow/intraday" && url.searchParams.get("market") === "kospi",
+        { body: dayPayload },
+      );
+
+      await page.goto("/market");
+      const cardEl = futuresCard(page);
+      await expect(cardEl.getByTestId("futures-price")).toHaveText("563.10");
+      await expect(cardEl.getByTestId("futures-foreign")).not.toHaveAttribute("data-night-waiting", "true");
+      await expect(cardEl.getByTestId("futures-foreign")).not.toContainText("야간 대기");
+
+      await cardEl.click();
+      const sessionGroup = card(page, "누적 순매수").getByRole("group", { name: "세션" });
+      await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
+    });
+  });
+}

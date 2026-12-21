@@ -7,8 +7,12 @@ import {
   computeTimeTicks,
   FOLD_WIDTH,
   formatMinuteClock,
+  formatWrappedMinuteClock,
   FUTURES_DAY_END,
   FUTURES_DAY_START,
+  FUTURES_NIGHT_END,
+  FUTURES_NIGHT_START,
+  FUTURES_STATUS_BOUNDARIES_KST,
   overlapsFoldMark,
   REGULAR_END,
   REGULAR_START,
@@ -231,5 +235,24 @@ describe("computeFoldedTimeTicks", () => {
     expect(formatMinuteClock(REGULAR_END)).toBe("15:30");
     expect(formatMinuteClock(-10)).toBe("00:00");
     expect(formatMinuteClock(24 * 60 + 5)).toBe("23:59");
+  });
+
+  it("야간 선물 시간축은 24시간을 감싸 18:00·00:00·06:00 눈금을 만들고 상태 경계는 오름차순이다", () => {
+    expect(formatWrappedMinuteClock(FUTURES_NIGHT_START)).toBe("18:00");
+    expect(formatWrappedMinuteClock(24 * 60)).toBe("00:00");
+    expect(formatWrappedMinuteClock(FUTURES_NIGHT_END)).toBe("06:00");
+    expect(formatWrappedMinuteClock(24 * 60 + 15)).toBe("00:15");
+    expect(formatWrappedMinuteClock(-60)).toBe("23:00");
+
+    const domain = { min: FUTURES_NIGHT_START, max: FUTURES_NIGHT_END };
+    const ticks = computeTimeTicks(domain, 0, 640, 640, [FUTURES_NIGHT_START, 24 * 60, FUTURES_NIGHT_END]);
+    const labels = ticks.map((tick) => formatWrappedMinuteClock(tick.minute));
+    expect(labels[0]).toBe("18:00");
+    expect(labels).toContain("00:00");
+    expect(labels.at(-1)).toBe("06:00");
+
+    for (let i = 1; i < FUTURES_STATUS_BOUNDARIES_KST.length; i++) {
+      expect(FUTURES_STATUS_BOUNDARIES_KST[i]!).toBeGreaterThan(FUTURES_STATUS_BOUNDARIES_KST[i - 1]!);
+    }
   });
 });

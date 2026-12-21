@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  effectiveFuturesSession,
   initialTopSelection,
   shownToggleLines,
   withFuturesPeriod,
+  withFuturesSession,
   withLineToggled,
   withMarket,
   withTarget,
@@ -40,5 +42,19 @@ describe("topSelection", () => {
     expect(backToKospi.market).toBe("kospi");
     expect(backToKospi.futuresPeriod).toBe("20");
     expect(shownToggleLines(backToKospi)).toEqual(["bank"]);
+  });
+
+  it("직접 고른 주간·야간 세션은 같은 자동 앵커 동안 유지되고 다음 자동 전환에서 풀린다", () => {
+    const nightDay1 = { kind: "night", anchor: "night:2026-11-09" } as const;
+    const dayDay2 = { kind: "day", anchor: "day:2026-11-10" } as const;
+    const nightDay2 = { kind: "night", anchor: "night:2026-11-10" } as const;
+
+    const initial = initialTopSelection("kospi");
+    expect(effectiveFuturesSession(initial.futuresSessionOverride, nightDay1)).toBe("night");
+
+    const pickedDay = withFuturesSession(initial, "day", nightDay1.anchor);
+    expect(effectiveFuturesSession(pickedDay.futuresSessionOverride, nightDay1)).toBe("day");
+    expect(effectiveFuturesSession(pickedDay.futuresSessionOverride, dayDay2)).toBe("day");
+    expect(effectiveFuturesSession(pickedDay.futuresSessionOverride, nightDay2)).toBe("night");
   });
 });

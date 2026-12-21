@@ -324,6 +324,23 @@ pub struct MarketOverviewFuturesQuote {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct MarketOverviewFuturesNightPoint {
+    pub at: UnixSeconds,
+    pub price: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MarketOverviewFuturesNight {
+    pub session_day: KstDate,
+    pub quote: MarketOverviewFuturesQuote,
+    pub points: Vec<MarketOverviewFuturesNightPoint>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct MarketOverviewIntradayFlow {
     pub context: MarketOverviewContext,
     pub day: KstDate,
@@ -334,6 +351,9 @@ pub struct MarketOverviewIntradayFlow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub futures_quote: Option<MarketOverviewFuturesQuote>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub futures_night: Option<MarketOverviewFuturesNight>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -805,6 +825,21 @@ mod tests {
         assert!(minimal_json.get("volume").is_none());
         assert_eq!(serde_json::from_value::<MarketOverviewFuturesQuote>(minimal_json).unwrap(), minimal_quote);
 
+        let night = MarketOverviewFuturesNight {
+            session_day: KstDate(domain::KstDate::new(2026, 11, 9).unwrap()),
+            quote: MarketOverviewFuturesQuote {
+                contract_code: "101V6000".into(),
+                contract_month: "202606".into(),
+                price: 366.20,
+                base_price: 365.00,
+                change: 1.20,
+                change_rate: 0.33,
+                basis: None,
+                open_interest: Some(313_000),
+                volume: Some(12_500),
+            },
+            points: vec![MarketOverviewFuturesNightPoint { at: UnixSeconds(1_794_214_800), price: 366.20 }],
+        };
         let flow = MarketOverviewIntradayFlow {
             context: MarketOverviewContext {
                 market: Market::Kospi,
@@ -832,10 +867,14 @@ mod tests {
             }],
             snapshot_day: None,
             futures_quote: Some(quote),
+            futures_night: Some(night),
         };
         let encoded = serde_json::to_value(&flow).unwrap();
         assert_eq!(encoded["points"][0]["futuresPrice"], json!(365.45));
         assert_eq!(encoded["futuresQuote"]["contractCode"], json!("101V6000"));
+        assert_eq!(encoded["futuresNight"]["sessionDay"], json!("2026-11-09"));
+        assert_eq!(encoded["futuresNight"]["quote"]["price"], json!(366.20));
+        assert_eq!(encoded["futuresNight"]["points"][0], json!({"at": 1_794_214_800, "price": 366.20}));
         assert_eq!(serde_json::from_value::<MarketOverviewIntradayFlow>(encoded).unwrap(), flow);
 
         let legacy_flow: MarketOverviewIntradayFlow = serde_json::from_value(json!({
@@ -845,9 +884,11 @@ mod tests {
         }))
         .unwrap();
         assert!(legacy_flow.futures_quote.is_none());
+        assert!(legacy_flow.futures_night.is_none());
         assert!(legacy_flow.points[0].futures_price.is_none());
         let legacy_encoded = serde_json::to_value(&legacy_flow).unwrap();
         assert!(legacy_encoded.get("futuresQuote").is_none());
+        assert!(legacy_encoded.get("futuresNight").is_none());
         assert!(legacy_encoded["points"][0].get("futuresPrice").is_none());
     }
 }

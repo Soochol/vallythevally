@@ -1,7 +1,7 @@
 import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { isEtfOrEtn } from "./symbol";
-import { DAY_SECONDS, KST_OFFSET_SECONDS, kstDay } from "./kst";
+import { addKstDays, DAY_SECONDS, KST_OFFSET_SECONDS, kstDay, kstIsoDate } from "./kst";
 
 export type MarketSession = "closed" | "preMarket" | "openingAuction" | "regular" | "closingAuction" | "nxtAfter";
 
@@ -210,6 +210,45 @@ export function isPollWindowKst(unixSeconds: UnixSeconds, closedToday?: boolean)
   if (closedToday === true) return false;
   const second = secondOfKstDay(unixSeconds);
   return second >= FIRST_SESSION_SECOND && second < POLL_END_SECOND;
+}
+
+export interface NightCalendar {
+  readonly closedDays: readonly string[];
+  readonly openOverrides: readonly string[];
+  readonly marketClosedToday: boolean | null;
+}
+
+const FUTURES_NIGHT_POLL_START_SEC = clockSec(18, 0);
+const FUTURES_NIGHT_POLL_END_SEC = clockSec(6, 5);
+
+export function isKstIsoDateTradingDay(isoDate: string, nowSec: UnixSeconds, calendar: NightCalendar): boolean {
+  const compact = isoDate.replaceAll("-", "");
+  if (calendar.openOverrides.includes(compact)) return true;
+  if (calendar.closedDays.includes(compact)) return false;
+  if (isoDate === kstIsoDate(nowSec) && calendar.marketClosedToday !== null) {
+    return !calendar.marketClosedToday;
+  }
+  const dayOfWeek = new Date(`${isoDate}T00:00:00Z`).getUTCDay();
+  return dayOfWeek !== 0 && dayOfWeek !== 6;
+}
+
+export function isFuturesNightOpenForStartDate(startIsoDate: string, nowSec: UnixSeconds, calendar: NightCalendar): boolean {
+  return (
+    isKstIsoDateTradingDay(startIsoDate, nowSec, calendar) &&
+    isKstIsoDateTradingDay(addKstDays(startIsoDate, 1), nowSec, calendar)
+  );
+}
+
+export function isFuturesNightPollWindowKst(unixSeconds: UnixSeconds, calendar: NightCalendar): boolean {
+  const second = secondOfKstDay(unixSeconds);
+  const todayIso = kstIsoDate(unixSeconds);
+  if (second >= FUTURES_NIGHT_POLL_START_SEC) {
+    return isFuturesNightOpenForStartDate(todayIso, unixSeconds, calendar);
+  }
+  if (second <= FUTURES_NIGHT_POLL_END_SEC) {
+    return isFuturesNightOpenForStartDate(addKstDays(todayIso, -1), unixSeconds, calendar);
+  }
+  return false;
 }
 
 export function pollIntervalMs(refreshMs: number, unixSeconds: UnixSeconds, closedToday?: boolean): number {

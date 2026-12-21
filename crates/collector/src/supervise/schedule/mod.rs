@@ -8,7 +8,8 @@ use domain::{KstDate, KstTime, TimeOfDay};
 use market_time::Clock;
 use broker_io::kiwoom::token_file::credential_id;
 use broker_io::kiwoom::transport::Transport;
-use shared_data::Broker;
+use shared_data::{Broker, CollectorPaths};
+use broker_io::kis::auth::KisCredentials;
 use broker_io::kis::transport::Transport as KisTransport;
 use tokio::sync::{mpsc, watch};
 
@@ -25,7 +26,7 @@ use crate::credit::CreditTransport;
 use crate::finalize::{COMPLETE_FILE_NAME, recover_all_interrupted_quote_swaps, recover_all_interrupted_swaps, store_dir};
 use crate::keys::{ActiveKey, KeyRole};
 use crate::protocol::QueryLane;
-use crate::shared::{AssignmentPath, AssignmentStore};
+use crate::shared::{AssignmentPath, AssignmentStore, NightFuturesCollector};
 use report::{Reporter, SharedJobsNotice};
 
 mod finalizer;
@@ -102,6 +103,8 @@ pub struct Daemon {
     socket: Option<StatusSocket>,
     query_pool: bool,
     query_jobs: Option<mpsc::UnboundedSender<PoolAssignment>>,
+    night_futures_key: Option<watch::Sender<Option<KisCredentials>>>,
+    kis_ws_url: Option<String>,
 }
 
 enum Halt {
@@ -181,6 +184,8 @@ impl Daemon {
             socket,
             query_pool: false,
             query_jobs: None,
+            night_futures_key: None,
+            kis_ws_url: None,
         })
     }
 
@@ -199,6 +204,11 @@ impl Daemon {
 
     pub fn with_shared_jobs(mut self, jobs: SharedJobs) -> Daemon {
         self.shared = Some(SharedSetup { store: AssignmentStore::new(jobs.assignment_path, &self.data_dir), kis_transport: jobs.kis_transport });
+        self
+    }
+
+    pub fn with_night_futures_ws_url(mut self, ws_url: String) -> Daemon {
+        self.kis_ws_url = Some(ws_url);
         self
     }
 
@@ -238,6 +248,17 @@ impl Daemon {
         let query_status = query.as_ref().map(|query| self.reporter.follow_query_pool(query.report()));
         self.query_jobs = query.as_ref().map(QuerySlot::assigner);
         let query_task = query.map(|query| tokio::spawn(query.run(query_shutdown)));
+        let (night_stop, night_shutdown) = watch::channel(false);
+        let night_task = match (self.shared.as_ref().and_then(|shared| shared.kis_transport.clone()), self.kis_ws_url.clone()) {
+            (Some(kis_transport), Some(ws_url)) => {
+                let (key_tx, key_rx) = watch::channel(self.night_futures_credentials());
+                self.night_futures_key = Some(key_tx);
+                let calendar_paths = CollectorPaths::new(Some(self.data_dir.clone()), Some(self.shared_dir.clone()));
+                let collector = NightFuturesCollector::for_ws_url(self.shared_dir.clone(), calendar_paths, kis_transport, ws_url, self.clock.clone());
+                Some(tokio::spawn(collector.run(key_rx, night_shutdown)))
+            }
+            _ => None,
+        };
         let (api_stop, api_shutdown) = watch::channel(false);
         let api = self.socket.take().map(|socket| {
             let api = StatusApi { status: self.reporter.subscribe(), data_dir: self.data_dir.clone(), clock: self.clock.clone(), watch_every: self.supervisor.watch_every };
@@ -254,11 +275,15 @@ impl Daemon {
             }
         }
         let _ = query_stop.send(true);
+        let _ = night_stop.send(true);
         if let Some(query) = query_task {
             let _ = query.await;
         }
         if let Some(query_status) = query_status {
             let _ = query_status.await;
+        }
+        if let Some(night) = night_task {
+            let _ = night.await;
         }
         let _ = api_stop.send(true);
         if let Some(api) = api {

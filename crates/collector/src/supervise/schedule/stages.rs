@@ -1,11 +1,13 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use broker_io::kis::auth::KisCredentials;
 use domain::{IndexCode, KstTime, TimeOfDay};
 use serde::Deserialize;
 use server::config::Secret;
 use broker_io::kiwoom::api::IndexDailyChart;
 use broker_io::kiwoom::rest::{MergeScope, Priority};
 use broker_io::kiwoom::wire::index_days;
+use shared_data::Broker;
 use tokio::sync::watch;
 
 use super::rest::{Attempt, RestSession};
@@ -15,7 +17,7 @@ use crate::calendar::{
     CachedHolidaysOnly, Calendar, CrossCheck, DEFAULT_OPEN_MINUTE, Day, Judgment, Mismatch, Verdict, cross_check, read_service_key,
 };
 use crate::finalize::{COMPLETE_FILE_NAME, IndexCheckResult, JudgedVerdict, TreatedAs, missing_closed_quote_days, raw_days_without_complete, store_dir};
-use crate::shared::Reload;
+use crate::shared::{JobName, Reload};
 use crate::plan::{PlanFile, PlanInput, build_plan, plan_path, write_plan};
 use crate::raw_write::raw_day_dir;
 use crate::sectors::{MorningSectors, carry_previous_sectors, collect_morning_sectors, read_sectors_if_present};
@@ -73,6 +75,14 @@ fn kst_of(time: KstTime) -> crate::kst::KstTime {
 
 fn minute_time(day: domain::KstDate, minute: u16) -> KstTime {
     KstTime::from_kst_civil(day, TimeOfDay::hms(u32::from(minute) / 60, u32::from(minute) % 60, 0).expect("분은 하루 안이다"))
+}
+
+fn same_kis_credentials(left: &Option<KisCredentials>, right: &Option<KisCredentials>) -> bool {
+    match (left, right) {
+        (Some(a), Some(b)) => a.app_key.expose() == b.app_key.expose() && a.app_secret.expose() == b.app_secret.expose(),
+        (None, None) => true,
+        _ => false,
+    }
 }
 
 impl Daemon {
@@ -222,6 +232,17 @@ impl Daemon {
         }
     }
 
+    pub(super) fn night_futures_credentials(&self) -> Option<KisCredentials> {
+        let assignment = self.shared.as_ref()?.store.current()?;
+        assignment.jobs_of(&BTreeSet::new()).into_iter().find_map(|(key_name, jobs)| {
+            if !jobs.iter().any(|assigned| assigned.job == JobName::IntradaySamples) {
+                return None;
+            }
+            let active = self.rest_keys.iter().find(|key| key.identity.name == key_name && key.broker == Broker::Kis)?;
+            Some(KisCredentials { app_key: active.app_key.clone(), app_secret: active.app_secret.clone() })
+        })
+    }
+
     pub(super) fn reload_shared_assignment(&mut self, notice: SharedJobsNotice) {
         let Some(shared) = &mut self.shared else { return };
         let outcome = shared.store.reload(&self.rest_keys);
@@ -230,6 +251,17 @@ impl Daemon {
             self.reporter.alert(AlertKind::StageFailed, format!("키 배정표를 읽지 못해 전날 배정을 씁니다: {error}"));
         }
         self.reporter.shared_jobs(check, notice);
+        let next_credentials = self.night_futures_credentials();
+        if let Some(sender) = &self.night_futures_key {
+            sender.send_if_modified(|current| {
+                if same_kis_credentials(current, &next_credentials) {
+                    false
+                } else {
+                    *current = next_credentials;
+                    true
+                }
+            });
+        }
     }
 
     fn start_shared(&mut self, day: &DayRun, settings: &Settings) -> Option<SharedSupervisor> {

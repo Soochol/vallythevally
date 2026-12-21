@@ -16,11 +16,15 @@ use super::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob, Sli
 use crate::universe::read_listing_upto;
 
 mod flow_days;
+mod night_futures;
 mod parts;
 mod samples;
 mod stock_lists;
 
 pub(super) use flow_days::FlowDaysJob;
+pub use night_futures::{
+    ConnectorFactory, NightFuturesCollector, NightMinuteAggregator, active_night_session_start_day, night_session_end_at, run_night_session,
+};
 pub use samples::IntradaySamplesJob;
 pub(super) use stock_lists::{FeaturedJob, NetLeadersJob};
 

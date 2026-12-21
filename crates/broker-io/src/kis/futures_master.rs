@@ -1,12 +1,16 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use domain::{KstDate, Weekday};
+use domain::{KstDate, KstTime, TimeOfDay, Weekday};
 use futures::future::BoxFuture;
 
 use super::master::{UnpackError, build_master_http_client, fetch_master_archive, unpack_mst_archive};
 
 pub const INDEX_FUTURES_MASTER_ARCHIVE_PATH: &str = "/common/master/fo_idx_code_mts.mst.zip";
+pub const NIGHT_ROLLOVER_TIME: TimeOfDay = match TimeOfDay::hms(18, 0, 0) {
+    Some(time) => time,
+    None => unreachable!(),
+};
 
 const REQUIRED_COLUMNS: usize = 9;
 const PRODUCT_KIND_INDEX_FUTURES: &str = "1";
@@ -177,6 +181,18 @@ pub fn select_near_month(contracts: &[FuturesContract], day: KstDate) -> Option<
     contracts.iter().filter(|contract| contract.expiry >= day).min_by_key(|contract| (contract.year, contract.month))
 }
 
+pub fn futures_contract_day(at: KstTime) -> KstDate {
+    if at.kst_time_of_day() >= NIGHT_ROLLOVER_TIME {
+        at.kst_date().add_days(1)
+    } else {
+        at.kst_date()
+    }
+}
+
+pub fn select_contract_at(contracts: &[FuturesContract], at: KstTime) -> Option<&FuturesContract> {
+    select_near_month(contracts, futures_contract_day(at))
+}
+
 #[cfg(test)]
 mod tests {
     use std::io::{Cursor, Write};
@@ -272,6 +288,22 @@ mod tests {
         assert_eq!(select_near_month(&contracts, expiry_day).map(|c| c.code.as_str()), Some("A01612"));
         assert_eq!(select_near_month(&contracts, next_day).map(|c| c.code.as_str()), Some("A01703"));
         assert_eq!(select_near_month(&contracts, after_all), None);
+    }
+
+    #[test]
+    fn select_contract_at_rolls_over_at_1800_on_expiry_day_and_keeps_active_contract_otherwise() {
+        let text = [
+            row("1", "A01612", "F 202612", "2001", "코스피200"),
+            row("1", "A01703", "F 202703", "2001", "코스피200"),
+        ]
+        .join("\n");
+        let contracts = parse_kospi200_futures_master(&text).unwrap();
+        let at = |y, m, d, h, min| KstTime::from_kst_civil(KstDate::new(y, m, d).unwrap(), TimeOfDay::hms(h, min, 0).unwrap());
+
+        assert_eq!(select_contract_at(&contracts, at(2026, 12, 10, 17, 59)).map(|c| (c.code.as_str(), c.month_yyyymm())), Some(("A01612", "202612".into())));
+        assert_eq!(select_contract_at(&contracts, at(2026, 12, 10, 18, 0)).map(|c| (c.code.as_str(), c.month_yyyymm())), Some(("A01703", "202703".into())));
+        assert_eq!(select_contract_at(&contracts, at(2026, 12, 11, 5, 59)).map(|c| (c.code.as_str(), c.month_yyyymm())), Some(("A01703", "202703".into())));
+        assert_eq!(select_contract_at(&contracts, at(2026, 12, 9, 18, 0)).map(|c| (c.code.as_str(), c.month_yyyymm())), Some(("A01612", "202612".into())));
     }
 
     #[tokio::test]

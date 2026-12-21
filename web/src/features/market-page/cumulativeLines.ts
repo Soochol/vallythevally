@@ -2,6 +2,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewCreditDay } from "../../api/generated/MarketOverviewCreditDay";
 import type { MarketOverviewFuturesDay } from "../../api/generated/MarketOverviewFuturesDay";
+import type { MarketOverviewFuturesNight } from "../../api/generated/MarketOverviewFuturesNight";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
 import {
@@ -10,16 +11,20 @@ import {
   computeTimeScale,
   computeTimeTicks,
   formatMinuteClock,
+  formatWrappedMinuteClock,
   FUTURES_DAY_END,
   FUTURES_DAY_START,
+  FUTURES_NIGHT_END,
+  FUTURES_NIGHT_START,
   FUTURES_TALLY_END_SEC,
   REGULAR_END,
   REGULAR_START,
   type NumericRange,
 } from "../../lib/intradayTimeAxis";
-import { kstIsoDate } from "../../lib/kst";
+import { kstDayStartOfIsoDate, kstIsoDate } from "../../lib/kst";
 import { formatKstClock } from "../../lib/time";
 import { crossesYear, isLastOfUnit, type FlowUnit } from "./flowPeriod";
+import { FUTURES_NIGHT_MAX_GAP_SEC } from "./futuresModel";
 
 export const SUBJECTS = ["individual", "foreign", "institution", "program"] as const;
 export type Subject = (typeof SUBJECTS)[number];
@@ -72,6 +77,8 @@ export type FlowXAxis =
       readonly latestAt: number;
       readonly lastStopAt: number;
       readonly sessionWindow: NumericRange;
+      readonly anchors?: readonly number[];
+      readonly wrapClock?: boolean;
     }
   | { readonly kind: "linear" };
 
@@ -119,6 +126,7 @@ export interface FlowChart {
   stops: readonly AxisMark[];
   series: Record<LineKey, readonly (readonly PlotPoint[])[]>;
   levels: readonly PlotPoint[];
+  levelSegments?: readonly (readonly PlotPoint[])[];
   contracts?: Readonly<Partial<Record<LineKey, ReadonlyMap<number, number>>>>;
   markLabel: (at: number) => string;
 }
@@ -182,7 +190,7 @@ export function intradayChart(day: KstDate, points: readonly MarketOverviewIntra
   const lastStop = plottedPoints.at(-1);
   if (lastStop === undefined) return null;
   const series = byLine((key) => segmentsOf(ordered.map((point) => ({ at: point.at, value: intradayValue(point, key) }))));
-  const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
+  const dayStart = kstDayStartOfIsoDate(day);
   const [from, to] = [dayStart + SESSION_OPEN_SECONDS, dayStart + SESSION_CLOSE_SECONDS];
   const levels = minuteBars.filter((bar) => bar.t >= from && bar.t <= to).map((bar) => ({ at: bar.t, value: bar.c }));
   const lastStopAt = lastStop.at;
@@ -260,7 +268,7 @@ interface ClampedFuturesSample {
 
 export function futuresIntradayChart(day: KstDate, points: readonly MarketOverviewIntradayPoint[]): FlowChart | null {
   const ordered = points.toSorted((a, b) => a.at - b.at);
-  const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
+  const dayStart = kstDayStartOfIsoDate(day);
   const from = dayStart + FUTURES_DAY_START * 60;
   const to = dayStart + FUTURES_DAY_END * 60;
   const tallyEnd = dayStart + FUTURES_TALLY_END_SEC;
@@ -339,6 +347,53 @@ export function futuresIntradayChart(day: KstDate, points: readonly MarketOvervi
       institution: institutionContracts,
       individual: individualContracts,
     },
+    markLabel: formatKstClock,
+  };
+}
+
+function splitByGap(points: readonly PlotPoint[], maxGapSec: number): PlotPoint[][] {
+  const segments: PlotPoint[][] = [];
+  let current: PlotPoint[] = [];
+  for (const point of points) {
+    const prev = current.at(-1);
+    if (prev !== undefined && point.at - prev.at > maxGapSec) {
+      segments.push(current);
+      current = [point];
+    } else {
+      current.push(point);
+    }
+  }
+  if (current.length > 0) segments.push(current);
+  return segments;
+}
+
+export function futuresNightChart(night: MarketOverviewFuturesNight): FlowChart | null {
+  const dayStart = kstDayStartOfIsoDate(night.sessionDay);
+  const from = dayStart + FUTURES_NIGHT_START * 60;
+  const to = dayStart + FUTURES_NIGHT_END * 60;
+  const levels = night.points
+    .filter((point) => point.at >= from && point.at <= to)
+    .toSorted((a, b) => a.at - b.at)
+    .map((point) => ({ at: point.at, value: point.price }));
+  const lastLevel = levels.at(-1);
+  if (lastLevel === undefined) return null;
+  const levelSegments = splitByGap(levels, FUTURES_NIGHT_MAX_GAP_SEC);
+  return {
+    from,
+    to,
+    xAxis: {
+      kind: "intraday",
+      dayStart,
+      latestAt: lastLevel.at,
+      lastStopAt: lastLevel.at,
+      sessionWindow: { min: FUTURES_NIGHT_START, max: FUTURES_NIGHT_END },
+      anchors: [FUTURES_NIGHT_START, 24 * 60, FUTURES_NIGHT_END],
+      wrapClock: true,
+    },
+    stops: levels.map(({ at }) => ({ at, label: formatKstClock(at) })),
+    series: byLine((): PlotPoint[][] => []),
+    levels,
+    levelSegments,
     markLabel: formatKstClock,
   };
 }
@@ -435,7 +490,7 @@ export function buildPlotXProjection(chart: FlowChart, xRange: PlotXRange, width
   const plotWidth = Math.max(1, width);
   switch (chart.xAxis.kind) {
     case "intraday": {
-      const { dayStart, latestAt, lastStopAt, sessionWindow } = chart.xAxis;
+      const { dayStart, latestAt, lastStopAt, sessionWindow, anchors, wrapClock } = chart.xAxis;
       const latestMinute = (latestAt - dayStart) / 60;
       const lastStopMinute = (lastStopAt - dayStart) / 60;
       const domain = computeTimeDomain(
@@ -452,14 +507,15 @@ export function buildPlotXProjection(chart: FlowChart, xRange: PlotXRange, width
       const shownRight = scale.fold === null ? plotWidth : scale.fold.x;
       const rawTicks =
         scale.fold === null
-          ? computeTimeTicks(domain, 0, plotWidth, plotWidth, [domain.min, 12 * 60, domain.max])
+          ? computeTimeTicks(domain, 0, plotWidth, plotWidth, anchors ?? [domain.min, 12 * 60, domain.max])
           : computeFoldedTimeTicks(scale, scale.fold, plotWidth, plotWidth);
+      const formatTick = wrapClock ? formatWrappedMinuteClock : formatMinuteClock;
       return {
         kind: "intraday",
         width: plotWidth,
         fold,
         shownRight,
-        ticks: rawTicks.map((tick) => ({ key: tick.minute, label: formatMinuteClock(tick.minute), x: tick.labelX })),
+        ticks: rawTicks.map((tick) => ({ key: tick.minute, label: formatTick(tick.minute), x: tick.labelX })),
         xOf: (at) => scale.xOf((at - dayStart) / 60),
         atOf: (x) => {
           if (x < 0 || x > shownRight) return null;

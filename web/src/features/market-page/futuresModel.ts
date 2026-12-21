@@ -1,25 +1,97 @@
 import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewFuturesDay } from "../../api/generated/MarketOverviewFuturesDay";
+import type { MarketOverviewFuturesNight } from "../../api/generated/MarketOverviewFuturesNight";
+import type { MarketOverviewIntradayFlow } from "../../api/generated/MarketOverviewIntradayFlow";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import { MINUS } from "../../lib/format";
 import {
   FUTURES_DAY_START_SEC,
+  FUTURES_NIGHT_END,
+  FUTURES_NIGHT_END_SEC,
+  FUTURES_NIGHT_START,
+  FUTURES_NIGHT_START_SEC,
   FUTURES_TALLY_END_SEC,
   FUTURES_TALLY_START_SEC,
   OBSERVATION_ROLLOVER_SEC,
 } from "../../lib/intradayTimeAxis";
-import { DAY_SECONDS, KST_OFFSET_SECONDS } from "../../lib/kst";
+import { addKstDays, DAY_SECONDS, KST_OFFSET_SECONDS, kstDayStartOfIsoDate, kstIsoDate } from "../../lib/kst";
+import { isFuturesNightOpenForStartDate, secondOfKstDay, type NightCalendar } from "../../lib/marketSession";
 import { PERIOD_DAYS, PERIOD_LABEL } from "./flowPeriod";
 import { seriesSparkOf, type Spark } from "./indexSpark";
 import { formatCount } from "./marketFormat";
 
 export type FuturesFlowStatus = "provisional" | "tallying" | "confirmed";
+export type FuturesSessionKind = "day" | "night";
+export type FuturesDisplayStatus = FuturesFlowStatus | "night" | "nightClosed";
 
 export const FUTURES_FLOW_STATUS_LABEL: Record<FuturesFlowStatus, string> = {
   provisional: "잠정",
   tallying: "집계 중",
   confirmed: "확정",
 };
+
+export const FUTURES_DISPLAY_STATUS_LABEL: Record<FuturesDisplayStatus, string> = {
+  ...FUTURES_FLOW_STATUS_LABEL,
+  night: "야간",
+  nightClosed: "야간 마감",
+};
+
+export const FUTURES_SESSION_OPTIONS = [
+  { value: "day", label: "주간" },
+  { value: "night", label: "야간" },
+] as const;
+
+export const FUTURES_NIGHT_MAX_GAP_SEC = 60;
+
+export interface FuturesAutoSession {
+  readonly kind: FuturesSessionKind;
+  readonly anchor: string;
+}
+
+export function resolveActiveFuturesSession(intraday: MarketOverviewIntradayFlow | undefined): FuturesAutoSession {
+  let latestDayPriceAt: number | null = null;
+  for (const point of intraday?.points ?? []) {
+    if (point.futuresPrice !== undefined && (latestDayPriceAt === null || point.at > latestDayPriceAt)) {
+      latestDayPriceAt = point.at;
+    }
+  }
+  const night = intraday?.futuresNight;
+  let latestNightPriceAt: number | null = null;
+  for (const point of night?.points ?? []) {
+    if (latestNightPriceAt === null || point.at > latestNightPriceAt) {
+      latestNightPriceAt = point.at;
+    }
+  }
+  if (night !== undefined && latestNightPriceAt !== null && (latestDayPriceAt === null || latestNightPriceAt > latestDayPriceAt)) {
+    return { kind: "night", anchor: `night:${night.sessionDay}` };
+  }
+  return { kind: "day", anchor: `day:${intraday?.day ?? ""}` };
+}
+
+export function futuresNightStatusAt(nowSec: number, night: MarketOverviewFuturesNight): "night" | "nightClosed" {
+  const nightEndSec = kstDayStartOfIsoDate(night.sessionDay) + FUTURES_NIGHT_END * 60;
+  return nowSec < nightEndSec ? "night" : "nightClosed";
+}
+
+export function isWaitingForNightAt(
+  nowSec: number,
+  intraday: MarketOverviewIntradayFlow | undefined,
+  auto: FuturesAutoSession,
+  calendar: NightCalendar,
+): boolean {
+  if (auto.kind !== "day") return false;
+  const tod = secondOfKstDay(nowSec);
+  const todayIso = kstIsoDate(nowSec);
+  let startIso: string;
+  if (tod >= FUTURES_NIGHT_START_SEC) {
+    startIso = todayIso;
+  } else if (tod < FUTURES_NIGHT_END_SEC) {
+    startIso = addKstDays(todayIso, -1);
+  } else {
+    return false;
+  }
+  return isFuturesNightOpenForStartDate(startIso, nowSec, calendar) && intraday?.futuresNight?.sessionDay !== startIso;
+}
 
 export function futuresFlowStatusAt(nowSec: number, snapshotDay: KstDate | undefined): FuturesFlowStatus {
   if (snapshotDay !== undefined) return "confirmed";
@@ -57,9 +129,27 @@ export function futuresPriceSpark(
   width: number,
   height: number,
 ): Spark | null {
-  const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
+  const dayStart = kstDayStartOfIsoDate(day);
   const priced = points.flatMap((point) => (point.futuresPrice === undefined ? [] : [{ at: point.at, value: point.futuresPrice }]));
   return seriesSparkOf(priced, dayStart + FUTURES_DAY_START_SEC, dayStart + FUTURES_TALLY_START_SEC, basePrice, width, height);
+}
+
+export function futuresNightSpark(
+  night: MarketOverviewFuturesNight,
+  width: number,
+  height: number,
+): Spark | null {
+  const dayStart = kstDayStartOfIsoDate(night.sessionDay);
+  const priced = night.points.map((point) => ({ at: point.at, value: point.price }));
+  return seriesSparkOf(
+    priced,
+    dayStart + FUTURES_NIGHT_START * 60,
+    dayStart + FUTURES_NIGHT_END * 60,
+    night.quote.basePrice,
+    width,
+    height,
+    FUTURES_NIGHT_MAX_GAP_SEC,
+  );
 }
 
 export interface FuturesFlowSnapshot {

@@ -14,5 +14,10 @@ export const kstIsoDateOf = (day: number): string => new Date(day * DAY_SECONDS 
 
 export const kstIsoDate = (t: UnixSeconds): string => kstIsoDateOf(kstDay(t));
 
+export function addKstDays(isoDate: string, deltaDays: number): string {
+  const utcDay = Math.floor(Date.parse(`${isoDate}T00:00:00Z`) / (DAY_SECONDS * 1000));
+  return kstIsoDateOf(utcDay + deltaDays);
+}
+
 export const kstDayStartOfIsoDate = (date: KstDate): UnixSeconds =>
   Math.floor(Date.parse(`${date}T00:00:00Z`) / 1000) - KST_OFFSET_SECONDS;

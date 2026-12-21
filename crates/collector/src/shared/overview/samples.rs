@@ -23,7 +23,7 @@ use tokio::sync::OnceCell;
 use super::{owns, source_of};
 use crate::shared::job::{JobCall, JobFuture, JobWindow, Market, SharedJob, Slice};
 
-const SAMPLES_FOLDER: &str = "market-samples";
+pub(super) const SAMPLES_FOLDER: &str = "market-samples";
 const OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 45, 0) {
     Some(time) => time,
     None => unreachable!(),
@@ -83,17 +83,20 @@ pub struct IntradaySamplesJob {
     backfilled_day: Mutex<Option<KstDate>>,
 }
 
+pub(super) fn default_futures_master() -> Arc<dyn FuturesMasterDownload> {
+    let base_url = server::config::kis_master_base_url_from_env();
+    match HttpFuturesMasterDownload::new(base_url) {
+        Ok(download) => Arc::new(download),
+        Err(error) => {
+            tracing::warn!(%error, "한투 지수선물 마스터 HTTP 클라이언트를 만들지 못했습니다");
+            Arc::new(UnavailableFuturesMaster(error.to_string()))
+        }
+    }
+}
+
 impl Default for IntradaySamplesJob {
     fn default() -> Self {
-        let base_url = server::config::kis_master_base_url_from_env();
-        let master: Arc<dyn FuturesMasterDownload> = match HttpFuturesMasterDownload::new(base_url) {
-            Ok(download) => Arc::new(download),
-            Err(error) => {
-                tracing::warn!(%error, "한투 지수선물 마스터 HTTP 클라이언트를 만들지 못했습니다");
-                Arc::new(UnavailableFuturesMaster(error.to_string()))
-            }
-        };
-        Self::with_master(master)
+        Self::with_master(default_futures_master())
     }
 }
 

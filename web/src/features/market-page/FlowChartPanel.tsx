@@ -10,10 +10,11 @@ import { useOverviewOn } from "../status/marketFeed";
 import { Segmented } from "../ui/Segmented";
 import { EmptyNote, FeedMark, FeedUnavailable, Loaded, PartView, SnapshotBadge } from "./CardPart";
 import { FlowPlot, type FlowHover, type LevelBase } from "./FlowPlot";
-import { FuturesStatusTag, useFuturesIntraday } from "./FuturesStatusTag";
+import { FuturesStatusTag, useViewedFuturesSession } from "./FuturesStatusTag";
 import {
   BASE_LINES,
   futuresIntradayChart,
+  futuresNightChart,
   futuresPeriodChart,
   intradayChart,
   periodChart,
@@ -26,6 +27,7 @@ import {
   formatContractMonthLabel,
   formatLedgerCoverage,
   FUTURES_PERIOD_OPTIONS,
+  FUTURES_SESSION_OPTIONS,
   type FuturesFlowPeriod,
 } from "./futuresModel";
 import { barsOf } from "./indexBars";
@@ -179,6 +181,34 @@ function FuturesTodayFlow({ enabled, hover, onHover }: { enabled: boolean } & Ho
             levelDecimals={2}
             lineLabels={FUTURES_LINE_LABELS}
             levelBase={levelBase}
+            hover={hover}
+            onHover={onHover}
+          />
+        );
+      }}
+    </Loaded>
+  );
+}
+
+function FuturesNightFlow({ enabled, hover, onHover }: { enabled: boolean } & Hovering) {
+  const query = useMarketIntraday("kospi", { enabled });
+  return (
+    <Loaded query={query} label="선물 야간 시세" skeleton={FLOW_SKELETON}>
+      {(flow) => {
+        const night = flow.futuresNight;
+        const chart = night === undefined ? null : futuresNightChart(night);
+        if (night === undefined || chart === null) {
+          return <div className="mk-flow-empty"><EmptyNote>쌓인 야간 선물 시세가 없습니다</EmptyNote></div>;
+        }
+        return (
+          <FlowPlot
+            chart={chart}
+            shown={[]}
+            label="코스피200 선물 야간"
+            levelLabel="야간 선물 가격"
+            levelDecimals={2}
+            levelBase={{ close: night.quote.basePrice, tone: toneOf(night.quote.change) }}
+            emptyFlow={<div className="mk-lines-empty-flow" data-testid="futures-night-no-flow">야간 수급 없음</div>}
             hover={hover}
             onHover={onHover}
           />
@@ -349,11 +379,13 @@ function FuturesFlowChartPanel({
 }) {
   const period = selection.futuresPeriod;
   const periodOn = useOverviewOn("flow");
-  const { intraday, intradayOn, status, snapshotDay } = useFuturesIntraday(enabled && period === "today");
+  const { intraday, intradayOn, dayStatus, nightStatus, autoSession, viewedSession, isNightView, snapshotDay } =
+    useViewedFuturesSession(selection, enabled && period === "today");
   const on = period === "today" ? intradayOn : periodOn;
   const periodFlowData = useMarketFlow("kospi", period === "today" ? "20" : period, { enabled: enabled && on && period !== "today" }).data;
   const periodCard = period !== "today" && periodFlowData?.period === period ? periodFlowData : undefined;
-  const contractLabel = intraday?.futuresQuote === undefined ? "" : formatContractMonthLabel(intraday.futuresQuote.contractMonth);
+  const activeQuote = isNightView ? intraday?.futuresNight?.quote : intraday?.futuresQuote;
+  const contractLabel = activeQuote === undefined ? "" : formatContractMonthLabel(activeQuote.contractMonth);
   const coverageText =
     period !== "today" && periodCard?.futures?.status === "ok"
       ? formatLedgerCoverage(periodCard.futures.value.coverageDays, period)
@@ -367,31 +399,47 @@ function FuturesFlowChartPanel({
         period === "today" ? (
           <>
             {contractLabel !== "" && <span className="mk-futures-tag">{contractLabel}</span>}
-            <FuturesStatusTag status={status} />
-            <SnapshotBadge day={snapshotDay} />
+            <FuturesStatusTag status={isNightView ? nightStatus : dayStatus} />
+            {!isNightView && <SnapshotBadge day={snapshotDay} />}
           </>
         ) : coverageText !== null ? (
           <span className="mk-futures-tag mk-num" data-testid="futures-coverage">원장 {coverageText}</span>
         ) : undefined
       }
-      scopeKey={`futures|${period}`}
+      scopeKey={`futures|${period}|${viewedSession}`}
       hoverPrefix="선물"
       on={on}
       controls={
-        <Segmented
-          label="기간"
-          mode="pressed"
-          size="sm"
-          className="mk-flow-period"
-          value={period}
-          options={FUTURES_PERIOD_OPTIONS}
-          onChange={selection.selectFuturesPeriod}
-        />
+        <>
+          {period === "today" && (
+            <Segmented
+              label="세션"
+              mode="pressed"
+              size="sm"
+              value={viewedSession}
+              options={FUTURES_SESSION_OPTIONS}
+              onChange={(next) => selection.selectFuturesSession(next, autoSession.anchor)}
+            />
+          )}
+          <Segmented
+            label="기간"
+            mode="pressed"
+            size="sm"
+            className="mk-flow-period"
+            value={period}
+            options={FUTURES_PERIOD_OPTIONS}
+            onChange={selection.selectFuturesPeriod}
+          />
+        </>
       }
     >
       {(hovering) =>
         period === "today" ? (
-          <FuturesTodayFlow enabled={enabled} {...hovering} />
+          isNightView ? (
+            <FuturesNightFlow enabled={enabled} {...hovering} />
+          ) : (
+            <FuturesTodayFlow enabled={enabled} {...hovering} />
+          )
         ) : (
           <FuturesPeriodFlow period={period} enabled={enabled} {...hovering} />
         )

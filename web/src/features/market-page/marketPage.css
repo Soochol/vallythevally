@@ -62,12 +62,13 @@ button.mk-icard:focus-visible { outline: 2px solid var(--accent); outline-offset
 .mk-icard-body { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--s2); min-width: 0; }
 .mk-icard-value { display: flex; flex-direction: column; gap: var(--s0); min-width: 0; }
 .mk-icard-value b { font-size: var(--fs-l); font-weight: 600; line-height: 1.2; }
-.mk-icard-value span { font-size: var(--fs-s); white-space: nowrap; }
+.mk-icard-value > span { font-size: var(--fs-s); white-space: nowrap; }
 .mk-icard-value .mk-icard-sub { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mk-icard-spark { flex: 0 1 64px; max-width: 64px; min-width: 36px; height: auto; }
 .mk-futures-tag { padding: 0 var(--s1); border-radius: var(--r-s); background: var(--raised); color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; line-height: 1.5; white-space: nowrap; }
 .mk-futures-tag[data-futures-status="provisional"], .mk-futures-tag[data-futures-status="tallying"] { color: var(--warning); }
 .mk-futures-tag[data-futures-status="confirmed"] { color: var(--success); }
+.mk-futures-tag[data-futures-status="night"], .mk-futures-tag[data-futures-status="nightClosed"] { color: var(--down); }
 .mk-flow-panel { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
 .mk-flow-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); min-height: var(--ctl-m); }
 .mk-flow-bar h3 { margin: 0; color: var(--text); font-size: var(--fs-m); font-weight: 500; }
@@ -85,6 +86,7 @@ button.mk-icard:focus-visible { outline: 2px solid var(--accent); outline-offset
 .mk-st3 small { color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
 .mk-st3 b { font-size: var(--fs-m); font-weight: 600; white-space: nowrap; }
 .mk-stat-sub { color: var(--text-3); font-size: var(--fs-xs); font-weight: 400; white-space: nowrap; }
+.mk-status-no-flow { display: flex; align-items: center; justify-content: center; padding: var(--s3) var(--s2); color: var(--text-3); font-size: var(--fs-xs); }
 .mk-breadth-ratio { display: flex; height: var(--s1); overflow: hidden; border-radius: var(--r-s); background: var(--line); }
 .mk-breadth-ratio i[data-side="up"] { background: var(--up); }
 .mk-breadth-ratio i[data-side="flat"] { background: var(--text-3); }
@@ -131,6 +133,7 @@ button.mk-icard:focus-visible { outline: 2px solid var(--accent); outline-offset
 .mk-lines-main { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .mk-lines[data-size="flow"] .mk-lines-main { height: var(--mk-flow-main); }
 .mk-lines-flow { flex: 1 1 0; min-height: 0; }
+.mk-lines-empty-flow { display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--r-m); background: var(--mk-well); color: var(--text-3); font-size: var(--fs-s); }
 .mk-lines[data-size="compact"] .mk-lines-flow { flex: none; height: var(--mk-plot); }
 .mk-lines-yaxis { position: absolute; top: 0; right: 100%; bottom: 0; width: var(--mk-axis-w); margin: 0; padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-xs); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .mk-lines-yaxis li { position: absolute; right: var(--s2); transform: translateY(-50%); }

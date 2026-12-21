@@ -15,7 +15,8 @@ import type { MarketOverviewStreaksCard } from "../api/generated/MarketOverviewS
 import type { MarketOverviewTurnoverCard } from "../api/generated/MarketOverviewTurnoverCard";
 import type { RankingInvestor } from "../api/generated/RankingInvestor";
 import { serverMarketClosedNow } from "../stores/marketClosed";
-import { pollIntervalMs } from "../lib/marketSession";
+import { useServerCalendarStore } from "../api/serverMode";
+import { isFuturesNightPollWindowKst, isPollWindowKst, pollIntervalMs } from "../lib/marketSession";
 import { serverNow, useServerClock } from "../api/serverClock";
 import { fetchBarsPage } from "../api/bars";
 import type { BarsPage } from "../api/generated/BarsPage";
@@ -26,6 +27,17 @@ export const MARKET_REFRESH_MS = 60_000;
 
 export const refetchWhileMarketOpen = (refreshMs: number) => (): number =>
   pollIntervalMs(refreshMs, Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000), serverMarketClosedNow());
+
+const refetchFuturesIntraday = (refreshMs: number) => (): number => {
+  const nowSec = Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
+  const closedToday = serverMarketClosedNow();
+  if (isPollWindowKst(nowSec, closedToday)) return refreshMs;
+  const { closedDays, openOverrides } = useServerCalendarStore.getState();
+  if (isFuturesNightPollWindowKst(nowSec, { closedDays, openOverrides, marketClosedToday: closedToday ?? null })) {
+    return refreshMs;
+  }
+  return pollIntervalMs(refreshMs, nowSec, closedToday);
+};
 
 const refreshingBase = { staleTime: MARKET_REFRESH_MS, refetchInterval: refetchWhileMarketOpen(MARKET_REFRESH_MS) } as const;
 const refreshing = { ...refreshingBase, placeholderData: keepPreviousData } as const;
@@ -76,7 +88,12 @@ export const marketFlowQuery = (market: Market, period: MarketOverviewPeriod) =>
   queryOptions({ queryKey: ["market-overview", "flow", market, period], queryFn: ({ signal }) => getCard<MarketOverviewFlowCard>(path("flow", market, period), signal), ...refreshing });
 
 export const marketIntradayQuery = (market: Market) =>
-  queryOptions({ queryKey: ["market-overview", "flow-intraday", market], queryFn: ({ signal }) => getCard<MarketOverviewIntradayFlow>(path("flow/intraday", market), signal), ...refreshing });
+  queryOptions({
+    queryKey: ["market-overview", "flow-intraday", market],
+    queryFn: ({ signal }) => getCard<MarketOverviewIntradayFlow>(path("flow/intraday", market), signal),
+    ...refreshing,
+    refetchInterval: market === "kospi" ? refetchFuturesIntraday(MARKET_REFRESH_MS) : refreshing.refetchInterval,
+  });
 
 export const marketTurnoverQuery = (market: Market, period: MarketOverviewPeriod) =>
   queryOptions({ queryKey: ["market-overview", "turnover", market, period], queryFn: ({ signal }) => getCard<MarketOverviewTurnoverCard>(path("turnover", market, period), signal), ...refreshing });

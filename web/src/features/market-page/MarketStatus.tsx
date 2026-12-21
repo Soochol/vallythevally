@@ -1,7 +1,7 @@
 import type { Market } from "../../api/generated/Market";
 import { useMarketFlow, useMarketIndex } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
-import { FuturesStatusTag, useFuturesIntraday } from "./FuturesStatusTag";
+import { FuturesStatusTag, useViewedFuturesSession } from "./FuturesStatusTag";
 import { breadthShares, formatOptionalCount } from "./breadth";
 import type { FlowFigures } from "./flowFigures";
 import {
@@ -9,7 +9,6 @@ import {
   formatSignedContracts,
   latestFuturesFlow,
   sumFuturesPeriodFlow,
-  type FuturesFlowPeriod,
 } from "./futuresModel";
 import { formatCount, formatEok, signedEok, signedPoints, toneOf } from "./marketFormat";
 import type { TopSelection } from "./topSelection";
@@ -84,13 +83,15 @@ function SpotStatus({ market, figures, enabled }: { market: Market; figures: Flo
   );
 }
 
-function FuturesStatus({ period, enabled }: { period: FuturesFlowPeriod; enabled: boolean }) {
+function FuturesStatus({ selection, enabled }: { selection: TopSelection; enabled: boolean }) {
+  const period = selection.futuresPeriod;
   const isToday = period === "today";
   const flowOn = useOverviewOn("flow");
-  const { intraday, status } = useFuturesIntraday(enabled, enabled && isToday);
+  const { intraday, dayStatus, nightStatus, isNightView } = useViewedFuturesSession(selection, enabled, enabled && isToday);
+  const isNightToday = isToday && isNightView;
   const periodFlowData = useMarketFlow("kospi", isToday ? "20" : period, { enabled: enabled && flowOn && !isToday }).data;
   const periodFlow = !isToday && periodFlowData?.period === period ? periodFlowData : undefined;
-  const quote = intraday?.futuresQuote ?? null;
+  const quote = isNightToday ? (intraday?.futuresNight?.quote ?? null) : (intraday?.futuresQuote ?? null);
   const futuresPart = periodFlow?.futures;
   const snapshot = isToday
     ? latestFuturesFlow(intraday?.points ?? [])
@@ -105,24 +106,28 @@ function FuturesStatus({ period, enabled }: { period: FuturesFlowPeriod; enabled
       <div className="mk-status-head">
         <h3>선물 현황</h3>
         {isToday ? (
-          <FuturesStatusTag status={status} />
+          <FuturesStatusTag status={isNightToday ? nightStatus : dayStatus} />
         ) : (
           coverageText !== null && (
             <span className="mk-futures-tag mk-num" data-testid="futures-status-coverage">{coverageText}</span>
           )
         )}
       </div>
-      <div className="mk-st3">
-        <FuturesFlowStat id="futuresForeign" label="외국인" eok={snapshot.foreignEok} contracts={snapshot.foreignContracts} />
-        <FuturesFlowStat id="futuresInstitution" label="기관" eok={snapshot.institutionEok} contracts={snapshot.institutionContracts} />
-        <FuturesFlowStat id="futuresIndividual" label="개인" eok={snapshot.individualEok} contracts={snapshot.individualContracts} />
-      </div>
+      {isNightToday ? (
+        <div className="mk-status-no-flow" data-testid="futures-status-no-flow">야간 수급 없음</div>
+      ) : (
+        <div className="mk-st3">
+          <FuturesFlowStat id="futuresForeign" label="외국인" eok={snapshot.foreignEok} contracts={snapshot.foreignContracts} />
+          <FuturesFlowStat id="futuresInstitution" label="기관" eok={snapshot.institutionEok} contracts={snapshot.institutionContracts} />
+          <FuturesFlowStat id="futuresIndividual" label="개인" eok={snapshot.individualEok} contracts={snapshot.individualContracts} />
+        </div>
+      )}
       <div className="mk-st3">
         <Stat
           id="basis"
           label="베이시스"
-          value={quote?.basis === undefined ? MISSING : signedPoints(quote.basis)}
-          tone={quote?.basis === undefined ? undefined : toneOf(quote.basis)}
+          value={isNightToday || quote?.basis === undefined ? MISSING : signedPoints(quote.basis)}
+          tone={isNightToday || quote?.basis === undefined ? undefined : toneOf(quote.basis)}
         />
         <Stat
           id="openInterest"
@@ -141,7 +146,7 @@ function FuturesStatus({ period, enabled }: { period: FuturesFlowPeriod; enabled
 
 export function MarketStatus({ selection, figures, enabled }: { selection: TopSelection; figures: FlowFigures | null; enabled: boolean }) {
   if (selection.target === "futures") {
-    return <FuturesStatus period={selection.futuresPeriod} enabled={enabled} />;
+    return <FuturesStatus selection={selection} enabled={enabled} />;
   }
   return <SpotStatus market={selection.market} figures={figures} enabled={enabled} />;
 }

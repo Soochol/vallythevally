@@ -1,15 +1,21 @@
 import { useCallback, useState } from "react";
 import type { Market } from "../../api/generated/Market";
 import { TOGGLE_LINES, type ToggleLine } from "./cumulativeLines";
-import type { FuturesFlowPeriod } from "./futuresModel";
+import type { FuturesAutoSession, FuturesFlowPeriod, FuturesSessionKind } from "./futuresModel";
 
 export type TopTarget = Market | "futures";
+
+export interface FuturesSessionOverride {
+  readonly picked: FuturesSessionKind;
+  readonly autoAnchor: string;
+}
 
 export interface TopSelection {
   readonly target: TopTarget;
   readonly market: Market;
   readonly lines: ReadonlySet<ToggleLine>;
   readonly futuresPeriod: FuturesFlowPeriod;
+  readonly futuresSessionOverride: FuturesSessionOverride | null;
 }
 
 export const initialTopSelection = (market: Market): TopSelection => ({
@@ -17,6 +23,7 @@ export const initialTopSelection = (market: Market): TopSelection => ({
   market,
   lines: new Set(),
   futuresPeriod: "today",
+  futuresSessionOverride: null,
 });
 
 export function withTarget(state: TopSelection, target: TopTarget): TopSelection {
@@ -37,6 +44,23 @@ export function withLineToggled(state: TopSelection, line: ToggleLine): TopSelec
 export const withFuturesPeriod = (state: TopSelection, futuresPeriod: FuturesFlowPeriod): TopSelection =>
   state.futuresPeriod === futuresPeriod ? state : { ...state, futuresPeriod };
 
+export function withFuturesSession(
+  state: TopSelection,
+  picked: FuturesSessionKind,
+  autoAnchor: string,
+): TopSelection {
+  const current = state.futuresSessionOverride;
+  if (current !== null && current.picked === picked && current.autoAnchor === autoAnchor) return state;
+  return { ...state, futuresSessionOverride: { picked, autoAnchor } };
+}
+
+export function effectiveFuturesSession(
+  override: FuturesSessionOverride | null,
+  auto: FuturesAutoSession,
+): FuturesSessionKind {
+  return override !== null && override.autoAnchor === auto.anchor ? override.picked : auto.kind;
+}
+
 export const shownToggleLines = (state: TopSelection): readonly ToggleLine[] => TOGGLE_LINES.filter((line) => state.lines.has(line));
 
 export interface TopSelectionControls extends TopSelection {
@@ -44,6 +68,7 @@ export interface TopSelectionControls extends TopSelection {
   selectMarket: (market: Market) => void;
   toggleLine: (line: ToggleLine) => void;
   selectFuturesPeriod: (period: FuturesFlowPeriod) => void;
+  selectFuturesSession: (picked: FuturesSessionKind, autoAnchor: string) => void;
 }
 
 export function useTopSelection(initialMarket: Market): TopSelectionControls {
@@ -55,5 +80,10 @@ export function useTopSelection(initialMarket: Market): TopSelectionControls {
     (period: FuturesFlowPeriod) => setState((current) => withFuturesPeriod(current, period)),
     [],
   );
-  return { ...state, selectTarget, selectMarket, toggleLine, selectFuturesPeriod };
+  const selectFuturesSession = useCallback(
+    (picked: FuturesSessionKind, autoAnchor: string) =>
+      setState((current) => withFuturesSession(current, picked, autoAnchor)),
+    [],
+  );
+  return { ...state, selectTarget, selectMarket, toggleLine, selectFuturesPeriod, selectFuturesSession };
 }
