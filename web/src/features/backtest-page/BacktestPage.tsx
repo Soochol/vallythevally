@@ -4,6 +4,7 @@ import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic"
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { PageFrame } from "../pages/PageFrame";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import type { ScriptAnalysis } from "../../wasm/script/script";
 import { formatNumber, locate, periodIn, setParamValue, setPeriod, setStart, SPANS, startFor, startIn, TOOLBAR_PERIODS, type Located, type PeriodCode } from "./codeText";
 import { CodeEditor } from "./CodeEditor";
@@ -40,6 +41,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { KeySheet, TemplateGallery } from "./Guides";
 import { keyAction, keysBlocked } from "./keys";
 import { GROUP_LABEL, TEMPLATES } from "./templates";
+import { PhoneBacktestView } from "./PhoneBacktestView";
 import "./backtestPage.css";
 
 const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
@@ -417,6 +419,7 @@ function writeMinuteCodes(text: string) {
 }
 
 export function BacktestPage() {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const [source, setSource] = useState(readDraft);
   const [history, setHistory] = useState<string[]>([]);
   const replace = (next: string) => {
@@ -728,6 +731,51 @@ export function BacktestPage() {
   if (fittedFor.result !== result || fittedFor.compareTarget !== compareTarget) {
     setFittedFor({ result, compareTarget });
     if (result && curves && !focusFits(focus, curves.dates, result.monthly)) setFocus(ALL);
+  }
+  if (!desktop) {
+    const phoneLocated = run.located ?? (analysis?.ok ? locate(source, analysis.source) : null);
+    const phoneCurrent = phoneLocated !== null && phoneLocated.source === source;
+    return (
+      <PhoneBacktestView
+        activeName={activeName}
+        source={source}
+        phase={run.phase}
+        result={result}
+        resultSource={run.resultSource}
+        located={phoneLocated}
+        current={phoneCurrent}
+        stale={stale}
+        failure={minute || !server.pending ? run.failure : null}
+        diagnostics={diagnostics}
+        verdictReport={verdictReport}
+        curves={curves}
+        focus={focus}
+        windows={windows}
+        runs={runs}
+        minute={minute}
+        pinnable={pinnable}
+        canUndo={history.length > 0}
+        candidatesState={candidatesState}
+        onFocus={setFocus}
+        onPickSource={replace}
+        onUndo={undo}
+        onSetPeriod={(code) => phoneLocated && edit(setPeriod(phoneLocated, code))}
+        onSetStart={(start) => phoneLocated && edit(setStart(phoneLocated, start))}
+        onApplyParamsAndRun={(nextLocated) => {
+          tune(nextLocated);
+          if (!minute) server.runNow();
+          else minuteRun.load();
+        }}
+        onRerun={() => {
+          if (!minute) server.runNow();
+          else minuteRun.load();
+        }}
+        onRecordRun={recordCurrent}
+        onOpenRun={openRun}
+        onLoadCandidates={loadCandidates}
+        onCloseCandidates={closeCandidates}
+      />
+    );
   }
   return (
     <PageFrame title="백테스트" fullWidth>

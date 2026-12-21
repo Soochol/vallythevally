@@ -13,7 +13,7 @@ function neighborText(value: number | null): string {
   return `${(value * 100).toFixed(1)}%`;
 }
 
-function NeighborGrid({ cells }: { cells: ReadonlyArray<NeighborCell> }) {
+export function NeighborGrid({ cells }: { cells: ReadonlyArray<NeighborCell> }) {
   return (
     <div className="bt-neighbor-grid" role="group" aria-label="둘레 검증 구간" data-rows={cells.length > 3 ? "3" : "1"}>
       {cells.map((cell) => (
