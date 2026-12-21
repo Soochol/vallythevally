@@ -164,7 +164,7 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_uninstalled_history_unit_is_first_installed_and_enabled_once(self):
         self.install_collector()
-        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service", "vally-logo.service", "vally-financials.service", "vally-screener.service")
+        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service", "vally-logo.service", "vally-us-futures.service", "vally-financials.service", "vally-screener.service")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         installed = self.units / "vally-history.service"
@@ -195,7 +195,7 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_masked_unit_is_skipped_without_failing_or_enabling(self):
         self.install_collector()
-        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service", "vally-logo.service")
+        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service", "vally-logo.service", "vally-us-futures.service")
         masked = self.units / "vally-history.service"
         masked.symlink_to("/dev/null")
         result = self.install()
@@ -221,7 +221,7 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_enable_failure_rolls_back_and_reloads_systemd_and_retries_cleanly(self):
         self.install_collector()
-        self.install_units_like_repo("vally-collector-alert.service", "vally-logo.service")
+        self.install_units_like_repo("vally-collector-alert.service", "vally-logo.service", "vally-us-futures.service")
         (self.state / "enable-fails-vally-history.service").write_text("")
         failed = self.install()
         self.assertNotEqual(failed.returncode, 0)

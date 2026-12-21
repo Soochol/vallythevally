@@ -56,6 +56,7 @@ function resetStores() {
 beforeEach(() => {
   stubFetch(({ pathname }) => {
     if (pathname === "/api/market-overview/global-indices") return { body: { updatedAt: null, items: [] } };
+    if (pathname === "/api/market-overview/us-index-futures") return { body: { updatedAt: null, items: [] } };
     if (pathname === "/api/quotes") return { body: [] };
     return { body: {} };
   });

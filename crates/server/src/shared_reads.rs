@@ -89,6 +89,10 @@ pub fn overview_global_indices(shared: &SharedData) -> Json<crate::market_overvi
     crate::market_overview::shared_global_indices(shared)
 }
 
+pub fn overview_us_index_futures(shared: &SharedData) -> Json<crate::market_overview::UsIndexFuturesSnapshot> {
+    crate::market_overview::shared_us_index_futures(shared)
+}
+
 pub fn not_prepared(message: impl Into<String>) -> ApiFailure {
     ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, message)
 }
