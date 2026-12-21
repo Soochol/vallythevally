@@ -910,7 +910,7 @@ fn strategies_are_documents_keyed_by_a_short_id_with_a_count_cap() {
 #[test]
 fn heatmap_catalog_types_round_trip_and_reject_unknown_fields() {
     use contract::audit::AuditEvent;
-    use contract::heatmap_catalog::{CatalogConflict, CatalogTheme, HeatmapCatalog, HeatmapCatalogPublish};
+    use contract::heatmap_catalog::{CatalogConflict, CatalogReasonSource, CatalogSymbolReason, CatalogTheme, CatalogThemeChange, HeatmapCatalog, HeatmapCatalogChanges, HeatmapCatalogPublish};
     use contract::session::{LoginProvider, SessionView};
 
     let catalog = HeatmapCatalog {
@@ -922,13 +922,53 @@ fn heatmap_catalog_types_round_trip_and_reject_unknown_fields() {
     assert_eq!(serde_json::from_str::<HeatmapCatalog>(&catalog_json).unwrap(), catalog);
     assert_eq!(HeatmapCatalog::empty(), HeatmapCatalog { version: 0, updated_at_ms: 0, themes: Vec::new() });
 
-    let publish = HeatmapCatalogPublish { base_version: 3, themes: catalog.themes.clone(), note: Some("12월 정리".into()) };
+    let publish = HeatmapCatalogPublish { base_version: 3, themes: catalog.themes.clone(), note: Some("12월 정리".into()), reasons: Vec::new() };
     let publish_json = serde_json::to_string(&publish).unwrap();
+    assert!(!publish_json.contains("reasons"));
     assert_eq!(serde_json::from_str::<HeatmapCatalogPublish>(&publish_json).unwrap(), publish);
     let without_note = r#"{"baseVersion":0,"themes":[]}"#;
-    assert_eq!(serde_json::from_str::<HeatmapCatalogPublish>(without_note).unwrap(), HeatmapCatalogPublish { base_version: 0, themes: Vec::new(), note: None });
+    assert_eq!(serde_json::from_str::<HeatmapCatalogPublish>(without_note).unwrap(), HeatmapCatalogPublish { base_version: 0, themes: Vec::new(), note: None, reasons: Vec::new() });
     assert!(serde_json::from_str::<HeatmapCatalogPublish>(r#"{"baseVersion":0,"themes":[],"extra":true}"#).is_err());
     assert!(serde_json::from_str::<HeatmapCatalogPublish>(r#"{"baseVersion":0,"themes":[{"id":"t-1","name":"반도체","symbols":["005930"],"extra":1}]}"#).is_err());
+
+    let reason_with_source = CatalogSymbolReason {
+        theme: "반도체".into(),
+        symbol: symbol("005930"),
+        reason: "HBM4 수주 확대".into(),
+        source: Some(CatalogReasonSource { name: "전자공시".into(), url: "https://dart.fss.or.kr/example".into() }),
+    };
+    let reason_without_source = CatalogSymbolReason {
+        theme: "반도체".into(),
+        symbol: symbol("000660"),
+        reason: "메모리 업황 개선".into(),
+        source: None,
+    };
+    let publish_with_reasons = HeatmapCatalogPublish {
+        base_version: 3,
+        themes: catalog.themes.clone(),
+        note: Some("자동 반영".into()),
+        reasons: vec![reason_with_source.clone(), reason_without_source.clone()],
+    };
+    let publish_with_reasons_json = serde_json::to_string(&publish_with_reasons).unwrap();
+    assert!(publish_with_reasons_json.contains(r#""reasons":"#));
+    assert!(!serde_json::to_string(&reason_without_source).unwrap().contains("source"));
+    assert_eq!(serde_json::from_str::<HeatmapCatalogPublish>(&publish_with_reasons_json).unwrap(), publish_with_reasons);
+    assert!(serde_json::from_str::<CatalogSymbolReason>(r#"{"theme":"반도체","symbol":"005930","reason":"이유","extra":1}"#).is_err());
+    assert!(serde_json::from_str::<CatalogReasonSource>(r#"{"name":"뉴스","url":"https://example.test","extra":1}"#).is_err());
+
+    let changes = HeatmapCatalogChanges {
+        since: 2,
+        version: 4,
+        updated_at_ms: 1_764_460_900_000,
+        added_themes: vec![CatalogTheme { id: "t-002".into(), name: "원전".into(), symbols: vec![symbol("034020")] }],
+        removed_themes: vec![CatalogTheme { id: "t-009".into(), name: "구테마".into(), symbols: vec![symbol("000020")] }],
+        changed_themes: vec![CatalogThemeChange { name: "반도체".into(), added: vec![symbol("042700")], removed: vec![symbol("000660")] }],
+        reasons: vec![reason_with_source, reason_without_source],
+    };
+    let changes_json = serde_json::to_string(&changes).unwrap();
+    assert_eq!(serde_json::from_str::<HeatmapCatalogChanges>(&changes_json).unwrap(), changes);
+    assert!(serde_json::from_str::<HeatmapCatalogChanges>(r#"{"since":1,"version":2,"updatedAtMs":3,"addedThemes":[],"removedThemes":[],"changedThemes":[],"reasons":[],"extra":1}"#).is_err());
+    assert!(serde_json::from_str::<CatalogThemeChange>(r#"{"name":"반도체","added":[],"removed":[],"extra":1}"#).is_err());
 
     let conflict = CatalogConflict { code: "version_conflict".into(), latest: catalog };
     assert_eq!(serde_json::from_str::<CatalogConflict>(&serde_json::to_string(&conflict).unwrap()).unwrap(), conflict);
