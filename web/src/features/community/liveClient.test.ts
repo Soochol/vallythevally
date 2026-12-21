@@ -248,6 +248,41 @@ describe("liveClient", () => {
     client.stop();
   });
 
+  it("increments unreadNews only when news tab is not open", () => {
+    const source = new FakeEventSource();
+    const client = createLiveClient({
+      tabId: "news-test",
+      createChannel: () => null,
+      createEventSource: () => source,
+      postFocus: async () => {},
+    });
+
+    client.start();
+    source.emit("broadcast", { broadcast: SAMPLE_NORMAL_BROADCAST });
+    expect(useCommPanelStore.getState().unreadNews).toBe(1);
+
+    useCommPanelStore.getState().openTab("news");
+    expect(useCommPanelStore.getState().unreadNews).toBe(0);
+
+    source.emit("broadcast", { broadcast: SAMPLE_NORMAL_BROADCAST });
+    expect(useCommPanelStore.getState().unreadNews).toBe(0);
+
+    source.emit("inbox", {
+      notification: {
+        id: "notif-1",
+        kind: "reply",
+        title: "새 댓글",
+        body: "내 글에 댓글이 달렸습니다",
+        refId: "post-1",
+        readAtMs: null,
+        createdAtMs: 4000,
+      },
+    });
+    expect(useCommPanelStore.getState().unreadNews).toBe(0);
+
+    client.stop();
+  });
+
   it("clears connectionId on stop()", () => {
     const source = new FakeEventSource();
     const client = createLiveClient({

@@ -1,31 +1,49 @@
 import { create } from "zustand";
 import type { BroadcastItem } from "../api/community";
+import {
+  DEFAULT_SHEET_WIDTHS,
+  isSheetWidthPreset,
+  type SheetWidthPreset,
+  type SideSheetTab,
+} from "../features/community/sheetLayout";
 
 export const COMM_PANEL_STORAGE_KEY = "vally.commPanel";
 export const COMM_PANEL_MIN_WIDTH = 280;
 export const COMM_PANEL_MAX_WIDTH = 480;
 export const COMM_PANEL_DEFAULT_WIDTH = 320;
 
-export type CommPanelTab = "symbol" | "chat" | "news";
+export type CommPanelTab = SideSheetTab | "chat";
+
+export type SheetWidthsMap = Readonly<Record<SideSheetTab, SheetWidthPreset>>;
+export type UnreadByTabMap = Readonly<Record<CommPanelTab, number>>;
 
 interface PersistedCommPanel {
   readonly open: boolean;
   readonly tab: CommPanelTab;
   readonly width: number;
+  readonly sheetWidths: SheetWidthsMap;
   readonly chatBadgeMuted: boolean;
 }
 
 export interface CommPanelState extends PersistedCommPanel {
   readonly pinnedSymbol: string | null;
+  readonly unreadByTab: UnreadByTabMap;
   readonly unreadChat: number;
   readonly unreadNews: number;
+  readonly selectedNewsId: string | null;
+  readonly selectedBoardPostId: string | null;
   readonly importantBanner: BroadcastItem | null;
   toggleTab(tab: CommPanelTab): void;
   openTab(tab: CommPanelTab): void;
+  openNewsItem(broadcastId: string): void;
   close(): void;
   setWidth(width: number): void;
+  setSheetWidth(tab: SideSheetTab, preset: SheetWidthPreset): void;
+  setSelectedNewsId(id: string | null): void;
+  setSelectedBoardPostId(id: string | null): void;
   setPinnedSymbol(symbol: string | null): void;
   setImportantBanner(banner: BroadcastItem | null): void;
+  setUnread(tab: CommPanelTab, count: number): void;
   setUnreadNews(count: number): void;
   incrementUnreadChat(): void;
   clearUnreadChat(): void;
@@ -38,7 +56,28 @@ export function clampCommPanelWidth(width: number): number {
 }
 
 function isCommPanelTab(value: unknown): value is CommPanelTab {
-  return value === "symbol" || value === "chat" || value === "news";
+  return value === "symbol" || value === "chat" || value === "news" || value === "board";
+}
+
+function emptyUnreadByTab(): UnreadByTabMap {
+  return {
+    symbol: 0,
+    news: 0,
+    board: 0,
+    chat: 0,
+  };
+}
+
+function parseSheetWidths(raw: unknown): SheetWidthsMap {
+  if (typeof raw !== "object" || raw === null) {
+    return { ...DEFAULT_SHEET_WIDTHS };
+  }
+  const record = raw as Record<string, unknown>;
+  return {
+    symbol: isSheetWidthPreset(record.symbol) ? record.symbol : DEFAULT_SHEET_WIDTHS.symbol,
+    news: isSheetWidthPreset(record.news) ? record.news : DEFAULT_SHEET_WIDTHS.news,
+    board: isSheetWidthPreset(record.board) ? record.board : DEFAULT_SHEET_WIDTHS.board,
+  };
 }
 
 function defaultPersisted(): PersistedCommPanel {
@@ -46,6 +85,7 @@ function defaultPersisted(): PersistedCommPanel {
     open: false,
     tab: "symbol",
     width: COMM_PANEL_DEFAULT_WIDTH,
+    sheetWidths: { ...DEFAULT_SHEET_WIDTHS },
     chatBadgeMuted: false,
   };
 }
@@ -63,6 +103,7 @@ export function loadPersistedCommPanel(storage: Pick<Storage, "getItem"> | null 
       open: record.open === true,
       tab: isCommPanelTab(record.tab) ? record.tab : fallback.tab,
       width: typeof record.width === "number" ? clampCommPanelWidth(record.width) : fallback.width,
+      sheetWidths: parseSheetWidths(record.sheetWidths),
       chatBadgeMuted: record.chatBadgeMuted === true,
     };
   } catch {
@@ -86,6 +127,7 @@ function savePersistedCommPanel(state: PersistedCommPanel): void {
       open: state.open,
       tab: state.tab,
       width: state.width,
+      sheetWidths: { ...state.sheetWidths },
       chatBadgeMuted: state.chatBadgeMuted,
     };
     storage.setItem(COMM_PANEL_STORAGE_KEY, JSON.stringify(payload));
@@ -94,24 +136,38 @@ function savePersistedCommPanel(state: PersistedCommPanel): void {
   }
 }
 
-function createInitialState(): Omit<
+function withTabUnread(
+  prev: CommPanelState,
+  tab: CommPanelTab,
+  count: number,
+): Pick<CommPanelState, "unreadByTab" | "unreadChat" | "unreadNews"> {
+  const safeCount = Math.max(0, Math.floor(count));
+  const unreadByTab: UnreadByTabMap =
+    prev.unreadByTab[tab] === safeCount ? prev.unreadByTab : { ...prev.unreadByTab, [tab]: safeCount };
+  return {
+    unreadByTab,
+    unreadChat: unreadByTab.chat,
+    unreadNews: unreadByTab.news,
+  };
+}
+
+function createRuntimeDefaults(): Pick<
   CommPanelState,
-  | "toggleTab"
-  | "openTab"
-  | "close"
-  | "setWidth"
-  | "setPinnedSymbol"
-  | "setImportantBanner"
-  | "setUnreadNews"
-  | "incrementUnreadChat"
-  | "clearUnreadChat"
-  | "setChatBadgeMuted"
+  | "pinnedSymbol"
+  | "unreadByTab"
+  | "unreadChat"
+  | "unreadNews"
+  | "selectedNewsId"
+  | "selectedBoardPostId"
+  | "importantBanner"
 > {
   return {
-    ...loadPersistedCommPanel(),
     pinnedSymbol: null,
+    unreadByTab: emptyUnreadByTab(),
     unreadChat: 0,
     unreadNews: 0,
+    selectedNewsId: null,
+    selectedBoardPostId: null,
     importantBanner: null,
   };
 }
@@ -126,37 +182,53 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
     });
 
   return {
-    ...createInitialState(),
+    ...loadPersistedCommPanel(),
+    ...createRuntimeDefaults(),
     toggleTab: (tab) =>
       updatePersisted((prev) => {
         if (prev.open && prev.tab === tab) return { open: false };
-        return { open: true, tab, unreadChat: tab === "chat" ? 0 : prev.unreadChat };
+        return { open: true, tab, ...withTabUnread(prev, tab, 0) };
       }),
     openTab: (tab) =>
       updatePersisted((prev) => ({
         open: true,
         tab,
-        unreadChat: tab === "chat" ? 0 : prev.unreadChat,
+        ...withTabUnread(prev, tab, 0),
+      })),
+    openNewsItem: (broadcastId) =>
+      updatePersisted((prev) => ({
+        open: true,
+        tab: "news",
+        selectedNewsId: `b:${broadcastId}`,
+        sheetWidths:
+          prev.sheetWidths.news === "narrow"
+            ? { ...prev.sheetWidths, news: "half" }
+            : prev.sheetWidths,
+        ...withTabUnread(prev, "news", 0),
       })),
     close: () => updatePersisted(() => ({ open: false })),
     setWidth: (width) => updatePersisted(() => ({ width: clampCommPanelWidth(width) })),
+    setSheetWidth: (tab, preset) =>
+      updatePersisted((prev) => ({
+        sheetWidths: prev.sheetWidths[tab] === preset ? prev.sheetWidths : { ...prev.sheetWidths, [tab]: preset },
+      })),
+    setSelectedNewsId: (selectedNewsId) => set({ selectedNewsId }),
+    setSelectedBoardPostId: (selectedBoardPostId) => set({ selectedBoardPostId }),
     setPinnedSymbol: (pinnedSymbol) => set({ pinnedSymbol }),
     setImportantBanner: (importantBanner) => set({ importantBanner }),
-    setUnreadNews: (count) => set({ unreadNews: Math.max(0, Math.floor(count)) }),
+    setUnread: (tab, count) => set((prev) => withTabUnread(prev, tab, count)),
+    setUnreadNews: (count) => set((prev) => withTabUnread(prev, "news", count)),
     incrementUnreadChat: () =>
-      set((prev) => (prev.open && prev.tab === "chat" ? prev : { unreadChat: prev.unreadChat + 1 })),
-    clearUnreadChat: () => set((prev) => (prev.unreadChat === 0 ? prev : { unreadChat: 0 })),
+      set((prev) => (prev.open && prev.tab === "chat" ? prev : withTabUnread(prev, "chat", prev.unreadByTab.chat + 1))),
+    clearUnreadChat: () =>
+      set((prev) => (prev.unreadByTab.chat === 0 ? prev : withTabUnread(prev, "chat", 0))),
     setChatBadgeMuted: (chatBadgeMuted) => updatePersisted(() => ({ chatBadgeMuted })),
   };
 });
 
 export function hydrateCommPanelFromStorage(): void {
-  const persisted = loadPersistedCommPanel();
   useCommPanelStore.setState({
-    ...persisted,
-    pinnedSymbol: null,
-    unreadChat: 0,
-    unreadNews: 0,
-    importantBanner: null,
+    ...loadPersistedCommPanel(),
+    ...createRuntimeDefaults(),
   });
 }
