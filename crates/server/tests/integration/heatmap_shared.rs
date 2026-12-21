@@ -429,7 +429,7 @@ async fn quotes_on_a_fresh_board_come_from_the_shared_snapshot_without_calling_k
     let quotes = h.ok("/api/quotes?symbols=005930,000660&venue=krx").await;
     assert_eq!(
         quotes[0],
-        json!({"symbol": "005930", "price": 51_000.0, "change": 1_000.0, "changeRate": 2.0, "volume": 100, "t": unix(9, 59, 0), "source": "polled", "venue": "krx", "tradedMillionWon": 5_000})
+        json!({"symbol": "005930", "price": 51_000.0, "change": 1_000.0, "changeRate": 2.0, "volume": 100, "t": unix(9, 59, 0), "source": "polled", "venue": "krx", "tradedMillionWon": 5_000, "open": 50_000.0, "high": 51_000.0, "low": 50_000.0})
     );
     assert_eq!(prices(&quotes), priced(&[("005930", 51_000.0, "krx"), ("000660", 109_000.0, "krx")]));
     assert_eq!(h.kiwoom.total(), 0);
