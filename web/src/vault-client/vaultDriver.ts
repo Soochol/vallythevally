@@ -45,7 +45,7 @@ export function directConnectSummary(
   const appOnlyStored = (presence.appOnly ?? []).some((item) => broker === undefined || broker === null || item.broker === broker);
   if (relevant.length === 0 && appOnlyStored) return APP_ONLY_STORED_SUMMARY;
   if (relevant.length === 0 && matching.length > 0) return IDLE_SUMMARY;
-  if (presence.pool?.type === "ip_registration_needed") {
+  if (presence.pool?.type === "ip_registration_needed" && relevant.some((key) => key.broker === "kiwoom")) {
     return {
       state: "failed",
       stage: 1,

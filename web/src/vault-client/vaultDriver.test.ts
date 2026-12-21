@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
+import type { Broker } from "../api/generated/contract/Broker";
 import type { PresenceKey } from "../stores/keyPresence";
+import type { EnginePoolView } from "../vault/engine/types";
 import { directConnectSummary } from "./vaultDriver";
 
 const key = (id: string, overrides: Partial<PresenceKey> = {}): PresenceKey => ({
@@ -15,9 +17,26 @@ const key = (id: string, overrides: Partial<PresenceKey> = {}): PresenceKey => (
 });
 
 const KIS_STORED = [{ broker: "kis" as const, brokerAccount: null, alias: "한투" }];
+const IP_NEEDED_POOL: EnginePoolView = { type: "ip_registration_needed", sinceMs: 1 };
 
-const summaryOf = (keys: readonly PresenceKey[], broker?: "kiwoom" | "kis", appOnly: readonly { readonly broker: "kiwoom" | "kis" }[] = []) =>
-  directConnectSummary({ engine: "ready", pool: { type: "running" }, keys, appOnly }, true, broker);
+const summaryOf = (
+  keys: readonly PresenceKey[],
+  broker?: Broker,
+  appOnly: readonly { readonly broker: Broker }[] = [],
+  pool: EnginePoolView = { type: "running" },
+) => directConnectSummary({ engine: "ready", pool, keys, appOnly }, true, broker);
+
+function withDesktopWindow(run: () => void): void {
+  const hadWindow = "window" in globalThis;
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  Object.defineProperty(globalThis, "window", { value: { __TAURI_INTERNALS__: {} }, configurable: true, writable: true });
+  try {
+    run();
+  } finally {
+    if (hadWindow) Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true, writable: true });
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+}
 
 test("한투 키만 있으면 브로커를 넘기지 않아도 저장됨으로 끝난다", () => {
   const summary = summaryOf([], undefined, KIS_STORED);
@@ -54,15 +73,44 @@ test("한투 키가 있어도 정해진 증권사가 키움이면 한투 키는 
 });
 
 test("데스크톱 앱 안에서는 한투 키의 실제 연결 상태를 추적한다", () => {
-  const hadWindow = "window" in globalThis;
-  const prevWindow = (globalThis as { window?: unknown }).window;
-  Object.defineProperty(globalThis, "window", { value: { __TAURI_INTERNALS__: {} }, configurable: true, writable: true });
-  try {
+  withDesktopWindow(() => {
     expect(summaryOf([key("kis-1", { broker: "kis", view: null })], "kis")).toMatchObject({ state: "running" });
     expect(summaryOf([key("kis-1", { broker: "kis", view: { type: "ready" } })], "kis")).toMatchObject({ state: "connected", targetKeyId: "kis-1" });
     expect(summaryOf([key("kis-1", { broker: "kis", view: { type: "blocked", reason: "token_rejected", sinceMs: 1 } })], "kis")).toMatchObject({ state: "failed", refusal: "key_rejected" });
-  } finally {
-    if (hadWindow) Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true, writable: true });
-    else Reflect.deleteProperty(globalThis, "window");
-  }
+  });
+});
+
+test("키움 풀이 IP 등록 대기여도 데스크톱 앱의 한투·토스 키 요약은 실제 상태를 반환한다", () => {
+  withDesktopWindow(() => {
+    const kiwoomActive = key("kiwoom-1", { view: { type: "ready" } });
+    const kiwoomDisabled = key("kiwoom-off", { disabled: true, view: { type: "disabled" } });
+
+    for (const broker of ["kis", "toss"] as const) {
+      const ready = key(`${broker}-ready`, { broker, view: { type: "ready" } });
+      const rejected = key(`${broker}-rejected`, { broker, view: { type: "blocked", reason: "token_rejected", sinceMs: 1 } });
+      const pending = key(`${broker}-pending`, { broker, view: null });
+
+      expect(summaryOf([ready], broker, [], IP_NEEDED_POOL)).toMatchObject({ state: "connected", targetKeyId: ready.id });
+      expect(summaryOf([kiwoomActive, ready], broker, [], IP_NEEDED_POOL)).toMatchObject({ state: "connected", targetKeyId: ready.id });
+      expect(summaryOf([rejected], broker, [], IP_NEEDED_POOL)).toMatchObject({ state: "failed", refusal: "key_rejected", targetKeyId: rejected.id });
+      expect(summaryOf([pending], broker, [], IP_NEEDED_POOL)).toMatchObject({ state: "running" });
+      expect(summaryOf([kiwoomDisabled, ready], undefined, [], IP_NEEDED_POOL)).toMatchObject({ state: "connected", targetKeyId: ready.id });
+    }
+  });
+});
+
+test("활성 대상에 키움 키가 있으면 풀 IP 등록 대기 시 ip_not_registered를 반환한다", () => {
+  const kiwoomReady = key("kiwoom-1", { view: { type: "ready" } });
+  expect(summaryOf([kiwoomReady], "kiwoom", [], IP_NEEDED_POOL)).toMatchObject({
+    state: "failed",
+    refusal: "ip_not_registered",
+    retryKind: "reconnect",
+    targetKeyId: null,
+  });
+  expect(summaryOf([kiwoomReady], undefined, [], IP_NEEDED_POOL)).toMatchObject({
+    state: "failed",
+    refusal: "ip_not_registered",
+    retryKind: "reconnect",
+    targetKeyId: null,
+  });
 });
