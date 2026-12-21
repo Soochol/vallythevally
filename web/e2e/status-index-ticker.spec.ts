@@ -192,6 +192,12 @@ for (const width of [1440, 1280, 1024]) {
   });
 }
 
+const rightOf = async (locator: ReturnType<Page["locator"]>) => {
+  const box = (await locator.boundingBox())!;
+  return box.x + box.width;
+};
+const leftOf = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.x;
+
 test("지수 티커는 옆 막대와 열린 사이드 시트 아래로 들어가지 않고 overlay에서는 0px로 돌아온다", async ({ page, scenario }) => {
   seedTickerData(scenario);
   scenario.reply("/v1/community/posts", { body: { notices: [], posts: [], total: 0, hasMore: false } });
@@ -201,11 +207,6 @@ test("지수 티커는 옆 막대와 열린 사이드 시트 아래로 들어가
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(tickerOf(page)).toContainText("2,650.12");
 
-  const rightOf = async (locator: ReturnType<Page["locator"]>) => {
-    const box = (await locator.boundingBox())!;
-    return box.x + box.width;
-  };
-  const leftOf = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.x;
   const railPaddingRight = await statusBarOf(page).evaluate((node) => parseFloat(getComputedStyle(node).paddingRight));
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   expect(await rightOf(tickerOf(page))).toBeLessThanOrEqual(await leftOf(rail));
@@ -232,4 +233,22 @@ test("지수 티커는 옆 막대와 열린 사이드 시트 아래로 들어가
   await expect.poll(() => statusBarOf(page).evaluate((node) => parseFloat(getComputedStyle(node).paddingRight))).toBe(railPaddingRight);
   await expect.poll(async () => (await rightOf(tickerOf(page))) - (await leftOf(rail))).toBeLessThanOrEqual(0);
   await assertSingleLineStatusBar(page);
+});
+
+test("비작업 페이지에서도 상태 줄에 data-rail이 설정되고 지수 티커가 옆 막대 왼쪽에서 끝난다", async ({ page, scenario }) => {
+  seedTickerData(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install({ time: scenario.now });
+
+  for (const [path, mainName] of [["/market", "시장 종합"], ["/board", "게시판"]] as const) {
+    await page.goto(path);
+    await expect(page.getByRole("main", { name: mainName, exact: true })).toBeVisible();
+    await expect(tickerOf(page)).toContainText("2,650.12");
+
+    const rail = page.getByRole("navigation", { name: "옆 막대" });
+    await expect(rail).toBeVisible();
+    await expect(statusBarOf(page)).toHaveAttribute("data-rail", "");
+    expect(await rightOf(tickerOf(page))).toBeLessThanOrEqual(await leftOf(rail));
+    await assertSingleLineStatusBar(page);
+  }
 });
