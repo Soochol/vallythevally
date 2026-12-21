@@ -70,7 +70,7 @@ const HISTORY_RESULT: ScreenerHistoryResult = {
     { symbol: "005930", name: "삼성전자", day: "2026-11-18", close: 71000, changeRate: 3.5, tradedMillionWon: 85000 },
     { symbol: "000660", name: "SK하이닉스", day: "2026-11-18", close: 205000, changeRate: 5.2, tradedMillionWon: 120000 },
     { symbol: "035420", name: "NAVER", day: "2026-11-18", close: 192000, changeRate: -1.1, tradedMillionWon: 32000 },
-    { symbol: "035720", name: "카카오", day: "2026-11-18", close: 45000, changeRate: 0.5, tradedMillionWon: 21000 },
+    { symbol: "035720", name: "카카오", day: "2025-12-22", close: 45000, changeRate: 0.5, tradedMillionWon: 21000 },
     { symbol: "005930", name: "삼성전자", day: "2026-10-02", close: 64000, changeRate: 4.1, tradedMillionWon: 74000 },
   ],
   truncated: false,
@@ -162,65 +162,130 @@ function renderWindowedPanel() {
   );
 }
 
-test("AC #6 & #7: 헤더 오늘|과거 토글, 기간 줄, 수동 검색(자동 재실행 없음), 날짜 묶음 및 정렬", async () => {
+test("과거 탭 라벨 정리: 기간 줄·직접 고르기·수동 검색·매칭일 열과 숨긴 열 머리를 확인한다", async () => {
   const env = setupServer([DAILY_SCREEN, BLOCKED_SCREEN]);
   renderWindowedPanel();
 
   await screen.findByText("일봉 돌파");
   const modeGroup = screen.getByRole("radiogroup", { name: "스크리너 기준" });
   expect(within(modeGroup).getByRole("radio", { name: "오늘" }).getAttribute("aria-checked")).toBe("true");
-  expect(screen.queryByRole("button", { name: "시작일" })).toBeNull();
+  expect(document.querySelector('[data-slot="period"]')).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "조건식 고르기" }));
+  const todayMenu = await screen.findByRole("menu", { name: "조건식 고르기" });
+  expect(within(todayMenu).queryByRole("menuitem", { name: "기간 직접 고르기…" })).toBeNull();
+  fireEvent.keyDown(todayMenu, { key: "Escape" });
 
   const liveBefore = env.getLiveCalls();
   fireEvent.click(within(modeGroup).getByRole("radio", { name: "과거" }));
 
-  expect(screen.getByRole("button", { name: "시작일" }).textContent).toContain("2025-12-19");
-  expect(screen.getByRole("button", { name: "끝일" }).textContent).toContain("2026-12-18");
-  const quickGroup = screen.getByRole("radiogroup", { name: "기간 빠르게 고르기" });
-  expect(within(quickGroup).getByRole("radio", { name: "1년" }).getAttribute("aria-checked")).toBe("true");
-  expect(screen.getByText("같은 종목은 처음 든 날만")).toBeTruthy();
+  const periodBar = document.querySelector<HTMLElement>('[data-slot="period"]')!;
+  expect(periodBar).toBeTruthy();
+  expect(periodBar.textContent).not.toContain("기간");
+  expect(periodBar.textContent).not.toContain("~");
+  expect(periodBar.textContent).not.toContain("2025-12-19");
+  expect(periodBar.textContent).not.toContain("2026-12-18");
+  expect(periodBar.textContent).not.toContain("같은 종목은 처음 든 날만");
+  expect(screen.getByText(/같은 종목은 처음 든 날만 나옵니다\./)).toBeTruthy();
 
-  fireEvent.click(within(quickGroup).getByRole("radio", { name: "6개월" }));
-  expect(screen.getByRole("button", { name: "시작일" }).textContent).toContain("2026-06-19");
-  fireEvent.click(screen.getByRole("button", { name: "시작일" }));
-  const startCal = await screen.findByRole("dialog", { name: "시작일 선택" });
-  fireEvent.click(within(startCal).getByRole("button", { name: "10" }));
-  expect(screen.getByRole("button", { name: "시작일" }).textContent).toContain("2026-06-10");
+  const quickGroup = within(periodBar).getByRole("radiogroup", { name: "기간 빠르게 고르기" });
+  expect(within(quickGroup).getByRole("radio", { name: "6개월" }).getAttribute("aria-checked")).toBe("false");
+  expect(within(quickGroup).getByRole("radio", { name: "1년" }).getAttribute("aria-checked")).toBe("true");
+  expect(within(quickGroup).getByRole("radio", { name: "2년" }).getAttribute("aria-checked")).toBe("false");
+
+  fireEvent.click(screen.getByRole("button", { name: "조건식 고르기" }));
+  const pastMenu = await screen.findByRole("menu", { name: "조건식 고르기" });
+  fireEvent.click(within(pastMenu).getByRole("menuitem", { name: "기간 직접 고르기…" }));
+
+  const dialog = await screen.findByRole("dialog", { name: "기간" });
+  expect(within(dialog).queryByText("같은 종목은 처음 든 날만 나옵니다.")).toBeNull();
+  fireEvent.change(within(dialog).getByLabelText("끝일"), { target: { value: "2026-06-18" } });
+  fireEvent.change(within(dialog).getByLabelText("시작일"), { target: { value: "2025-06-19" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "적용" }));
+  expect(screen.queryByRole("dialog", { name: "기간" })).toBeNull();
+
+  expect(within(quickGroup).getByRole("radio", { name: "6개월" }).getAttribute("aria-checked")).toBe("false");
+  expect(within(quickGroup).getByRole("radio", { name: "1년" }).getAttribute("aria-checked")).toBe("false");
+  expect(within(quickGroup).getByRole("radio", { name: "2년" }).getAttribute("aria-checked")).toBe("false");
   expect(env.historyReqs).toHaveLength(0);
   expect(env.getLiveCalls()).toBe(liveBefore);
 
-  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+  fireEvent.click(within(periodBar).getByRole("button", { name: "검색" }));
   await waitFor(() => expect(env.historyReqs).toHaveLength(1));
   expect(env.historyReqs[0]).toMatchObject({
-    from: "2026-06-10",
-    to: "2026-12-18",
+    from: "2025-06-19",
+    to: "2026-06-18",
     sort: "day_desc",
   });
 
-  const summary = await screen.findByText(/13,560건/);
-  expect(summary.textContent).toContain("2,066종목");
-  expect(summary.getAttribute("title")).toBe("2025-12-19 ~ 2026-12-18 · 같은 종목은 처음 든 날만");
+  await waitFor(() => expect(document.querySelector('tr[data-row-key="005930@2026-11-18"]')).toBeTruthy());
+  expect(document.querySelector("[data-result-summary]")).toBeNull();
+  expect(document.body.textContent).not.toContain("13,560건");
+  expect(document.body.textContent).not.toContain("2,066종목");
+  expect(document.querySelector("tr.scr-day")).toBeNull();
+  expect(document.querySelector("[data-past-truncated]")).toBeNull();
 
-  const dayGroup = document.querySelector('tr.scr-day[data-day-group="2026-11-18"]');
-  expect(dayGroup?.textContent).toContain("11월 18일 (수)");
-  expect(dayGroup?.querySelector(".scr-day-n")?.textContent).toBe("4");
+  const headRow = document.querySelector("thead tr");
+  expect(headRow?.classList.contains("sr-only")).toBe(true);
+  expect(headRow?.textContent).toContain("종목");
+  expect(headRow?.textContent).toContain("매칭일");
+  expect(headRow?.textContent).toContain("종가");
+
+  const sameYearRow = document.querySelector('tr[data-row-key="005930@2026-11-18"]')!;
+  const otherYearRow = document.querySelector('tr[data-row-key="035720@2025-12-22"]')!;
+  expect(sameYearRow.querySelector('[data-cell="day"]')?.textContent).toBe("11-18");
+  expect(otherYearRow.querySelector('[data-cell="day"]')?.textContent).toBe("2025-12-22");
+  const cells = [...sameYearRow.querySelectorAll("td")];
+  expect(cells[2]?.getAttribute("data-cell")).toBe("day");
+  expect(cells[3]?.querySelector('[data-cell="close"]')).toBeTruthy();
 
   const sortBtn = screen.getByRole("button", { name: "정렬: 매칭일 내림차순" });
   fireEvent.click(sortBtn);
   const sortMenu = await screen.findByRole("menu", { name: "과거 결과 정렬" });
   fireEvent.click(within(sortMenu).getByRole("menuitemradio", { name: "등락률" }));
 
-  expect(document.querySelector("tr.scr-day")).toBeNull();
+  expect(document.querySelector("thead tr")?.classList.contains("sr-only")).toBe(true);
   const rows = [...document.querySelectorAll("tbody tr[data-row-key]")];
   expect(rows[0]?.getAttribute("data-code")).toBe("000660");
+  expect(rows[0]?.querySelector('[data-cell="day"]')?.textContent).toBe("11-18");
+  expect(env.historyReqs).toHaveLength(1);
+
+  fireEvent.click(within(quickGroup).getByRole("radio", { name: "6개월" }));
+  expect(within(quickGroup).getByRole("radio", { name: "6개월" }).getAttribute("aria-checked")).toBe("true");
   expect(env.historyReqs).toHaveLength(1);
 
   fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
   await waitFor(() => expect(env.historyReqs).toHaveLength(2));
-  expect(env.historyReqs[1]?.sort).toBe("change_rate_desc");
+  expect(env.historyReqs[1]).toMatchObject({
+    from: "2026-06-19",
+    to: "2026-12-18",
+    sort: "change_rate_desc",
+  });
 });
 
-test("AC #8: 좁은 창(360px)에서 기간 줄이 한 칸으로 접히고 팝오버 대화상자에서 기간을 적용한다", async () => {
+test("잘린 결과는 목록 맨 끝에만 건수 안내를 보이고, 잘리지 않으면 보이지 않는다", async () => {
+  const truncatedResult: ScreenerHistoryResult = {
+    ...HISTORY_RESULT,
+    total: 7485,
+    truncated: true,
+  };
+  const env = setupServer([DAILY_SCREEN], truncatedResult);
+  renderWindowedPanel();
+
+  await screen.findByText("일봉 돌파");
+  fireEvent.click(screen.getByRole("radio", { name: "과거" }));
+  fireEvent.click(screen.getByRole("button", { name: "검색" }));
+  await waitFor(() => expect(env.historyReqs).toHaveLength(1));
+
+  expect(screen.queryByText(/전체 .*건 가운데 .*건을 보입니다\./)).toBeNull();
+  const scroller = document.querySelector("[data-screener-scroll]")!;
+  const footer = scroller.querySelector("[data-past-truncated]")!;
+  expect(footer).toBeTruthy();
+  expect(footer.textContent).toBe("7,485건 가운데 5건까지 표시");
+  expect(scroller.lastElementChild).toBe(footer);
+});
+
+test("좁은 창(360px)에서도 기간 줄에 6개월·1년·2년과 검색이 바로 보이고 라벨이 없다", async () => {
   setupServer([DAILY_SCREEN]);
   const origRect = Element.prototype.getBoundingClientRect;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
@@ -234,18 +299,15 @@ test("AC #8: 좁은 창(360px)에서 기간 줄이 한 칸으로 접히고 팝�
   await screen.findByText("일봉 돌파");
   fireEvent.click(screen.getByRole("radio", { name: "과거" }));
 
-  const trigger = await screen.findByRole("button", { name: "기간" });
-  expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
-  expect(trigger.textContent).toContain("2025-12-19 ~ 2026-12-18");
-
-  fireEvent.click(trigger);
-  const dialog = await screen.findByRole("dialog", { name: "기간" });
-  expect(within(dialog).getByText("같은 종목은 처음 든 날만 나옵니다.")).toBeTruthy();
-  fireEvent.click(within(dialog).getByRole("radio", { name: "2년" }));
-  fireEvent.click(within(dialog).getByRole("button", { name: "적용" }));
-
-  expect(screen.queryByRole("dialog", { name: "기간" })).toBeNull();
-  expect(screen.getByRole("button", { name: "기간" }).textContent).toContain("2024-12-19 ~ 2026-12-18");
+  const periodBar = document.querySelector<HTMLElement>('[data-slot="period"]')!;
+  expect(within(periodBar).queryByRole("button", { name: "기간" })).toBeNull();
+  expect(periodBar.textContent).not.toContain("기간");
+  expect(periodBar.textContent).not.toContain("~");
+  const quickGroup = within(periodBar).getByRole("radiogroup", { name: "기간 빠르게 고르기" });
+  expect(within(quickGroup).getByRole("radio", { name: "6개월" })).toBeTruthy();
+  expect(within(quickGroup).getByRole("radio", { name: "1년" }).getAttribute("aria-checked")).toBe("true");
+  expect(within(quickGroup).getByRole("radio", { name: "2년" })).toBeTruthy();
+  expect(within(periodBar).getByRole("button", { name: "검색" })).toBeTruthy();
 });
 
 test("AC #9: 과거 실행 불가 조건은 편집기와 결과 띠에 이유를 보이고, 상태 제외·시가총액은 안내를 적는다", async () => {
@@ -326,7 +388,7 @@ test("skippedExcludes가 비어 있으면 과거 결과 위에 미적용 안내�
   await screen.findByText("일봉 돌파");
   fireEvent.click(screen.getByRole("radio", { name: "과거" }));
   fireEvent.click(screen.getByRole("button", { name: "검색" }));
-  await screen.findByText(/13,560건/);
+  await waitFor(() => expect(document.querySelector('tr[data-row-key="005930@2026-11-18"]')).toBeTruthy());
 
   const pastResults = screen.getByRole("region", { name: "과거 결과" });
   expect(pastResults.querySelector("[data-past-skipped-note]")).toBeNull();
@@ -368,7 +430,7 @@ test("AC #10 & #14: 누르면 매칭일로 이동 토글은 과거 모드에서�
 
   fireEvent.click(screen.getByRole("radio", { name: "과거" }));
   fireEvent.click(screen.getByRole("button", { name: "검색" }));
-  await screen.findByText(/13,560건/);
+  await waitFor(() => expect(document.querySelector('tr[data-row-key="005930@2026-11-18"]')).toBeTruthy());
 
   const novRow = document.querySelector<HTMLTableRowElement>('tr[data-row-key="005930@2026-11-18"]')!;
   const octRow = document.querySelector<HTMLTableRowElement>('tr[data-row-key="005930@2026-10-02"]')!;
@@ -511,7 +573,7 @@ test("서버 422 거부 뒤 조건을 고치면 거부 띠가 바로 사라지�
   expect((screen.getByRole("button", { name: "검색" }) as HTMLButtonElement).disabled).toBe(false);
 });
 
-test("과거 결과 표는 많은 행이 들어와도 뷰포트 근처 행과 날짜 머리글만 가상화해서 그린다", async () => {
+test("과거 결과 표는 많은 행이 들어와도 뷰포트 근처 행만 가상화해서 그린다", async () => {
   const manyRows = Array.from({ length: 200 }, (_, i) => ({
     symbol: String(100000 + i),
     name: `종목${i}`,
@@ -533,9 +595,8 @@ test("과거 결과 표는 많은 행이 들어와도 뷰포트 근처 행과 �
   fireEvent.click(screen.getByRole("radio", { name: "과거" }));
   fireEvent.click(screen.getByRole("button", { name: "검색" }));
 
-  await screen.findByText(/200건/);
+  await waitFor(() => expect(document.querySelectorAll("tbody tr[data-row-key]").length).toBeGreaterThan(0));
   const renderedRows = document.querySelectorAll("tbody tr[data-row-key]");
-  expect(renderedRows.length).toBeGreaterThan(0);
   expect(renderedRows.length).toBeLessThan(80);
-  expect(document.querySelector('tbody tr.scr-day[data-day-group="2026-10-31"]')).toBeTruthy();
+  expect(document.querySelector("tr.scr-day")).toBeNull();
 });

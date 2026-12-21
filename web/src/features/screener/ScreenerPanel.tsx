@@ -60,7 +60,7 @@ import { nextResult, resultKeyAction } from "./results";
 import type { KeyboardFocusRequest } from "./ResultTable";
 import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } from "./screenEditing";
 import { PastResultSortMenu, ResultSortMenu } from "./ResultSortMenu";
-import { PastResultSummary, ResultSummary } from "./ResultSummary";
+import { ResultSummary } from "./ResultSummary";
 import { ScreenerColumnPicker } from "./ScreenerColumnPicker";
 import { useResultColumns } from "./useResultColumns";
 import { Results, type ScreenerTableSlotProps } from "./ScreenerResults";
@@ -336,20 +336,32 @@ export function ScreenerPanel({
   const minute = screen !== null && hasMinuteConditions(screen);
   const bothBuyKnown = rows.some((row) => row.programNetMillionWon !== undefined) && rows.some((row) => row.whaleNetMillionWon !== undefined);
   const toggleBothBuy = () => setOnlyBothBuy((on) => !on);
+  const [customPeriodOpen, setCustomPeriodOpen] = useState(false);
+  const customPeriodFocus = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!isPast) setCustomPeriodOpen(false);
+  }, [isPast]);
+  const panel = useRef<HTMLElement>(null);
+  const openCustomPeriod = useCallback(() => {
+    customPeriodFocus.current = panel.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null;
+    setCustomPeriodOpen(true);
+  }, []);
   const viewItems: MenuItem[] = isPast
-    ? [{ kind: "check", label: "누르면 매칭일로 이동", checked: followPastDay, onSelect: () => setFollowPastDay(!followPastDay) }]
+    ? [
+        { kind: "action", label: "기간 직접 고르기…", onSelect: openCustomPeriod },
+        { kind: "check", label: "누르면 매칭일로 이동", checked: followPastDay, onSelect: () => setFollowPastDay(!followPastDay) },
+      ]
     : [
         ...(minute ? [{ kind: "check", label: "주기 따라가기", checked: followMinutePeriod, onSelect: () => setFollowMinutePeriod(!followMinutePeriod) } satisfies MenuItem] : []),
         ...(bothBuyKnown || onlyBothBuy ? [{ kind: "check", label: "양매수만 보기", checked: onlyBothBuy, onSelect: toggleBothBuy } satisfies MenuItem] : []),
       ];
   const panelItems: MenuItem[] = viewItems.length > 0 ? [{ kind: "separator" }, ...viewItems] : [];
-  const panel = useRef<HTMLElement>(null);
   const pairRows = surface?.renderTable === undefined;
   const columns = useResultColumns(panel, screen?.conditions ?? NO_CONDITIONS, { fitToWidth: surface ? surface.fitColumns : true, pairRows });
   const setSort = useScreenerStore((s) => s.setSort);
   const minuteResult = result?.minuteBasis !== undefined || minute;
   const summary = isPast
-    ? <PastResultSummary result={pastResult} />
+    ? <span className="min-w-1 flex-1" />
     : <ResultSummary result={result} status={status} diff={tableDiff} filtered={onlyBothBuy ? { shown: filteredRows.length, total: rows.length } : null} />;
   const handlePastSort = useCallback((next: ScreenerHistorySort) => {
     setPastSort(windowKey, next);
@@ -434,6 +446,9 @@ export function ScreenerPanel({
       maxDay={maxPastDay}
       searching={pastRunForScreen.kind === "running"}
       disabled={pastSearchDisabled}
+      customOpen={customPeriodOpen}
+      customFocusTarget={customPeriodFocus}
+      onCloseCustom={() => setCustomPeriodOpen(false)}
       onChange={(next) => setPastRange(windowKey, next)}
       onSearch={runPast}
     />
@@ -486,7 +501,6 @@ export function ScreenerPanel({
                 screen={screen}
                 run={pastRunForScreen}
                 rows={pastRows}
-                sort={pastWindow.sort}
                 blocks={activePastBlocks}
                 selectedKey={pastSelectedKey}
                 keyboardFocus={pastKeyboardFocus}
