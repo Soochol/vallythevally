@@ -2,6 +2,7 @@ import argparse
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+import ipaddress
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 from urllib import error, parse, request
 from xml.etree import ElementTree
 
@@ -37,6 +39,8 @@ TITLE_KEY_CHARS = 16
 REASON_CHARS = 200
 SOURCE_NAME_CHARS = 40
 SOURCE_URL_CHARS = 512
+FORBIDDEN_HOST_CHARS = set("%#/:<>?@[\\]^|")
+ASCII_HOST = re.compile(r"^[a-zA-Z0-9.-]+$")
 LISTED_THEME = "신규상장"
 THEME_WORDS = Path(__file__).resolve().parents[1] / "theme-words.json"
 NOISE = re.compile(r"시황|풍향계|상승주|급등락주|공모주|고래사냥|수급포착|마감분석|공시|개장|\[표\]|증시 오늘|뚜렷한 공시 없이|장중 [0-9]+%대 (?:상승|하락|강세|약세|급등)세?(?: 기록|$)")
@@ -375,10 +379,83 @@ def proposal_item(stock, action, theme, articles, about=()):
     return {"code": stock["code"], "name": stock["name"], "action": action, "theme": theme, "after": None, "reason": "", "source": link_source(about), "articles": shown, "approved": False}
 
 
+def clean_text(value):
+    if not isinstance(value, str):
+        return ""
+    return " ".join("".join(" " if unicodedata.category(ch) == "Cc" else ch for ch in value).split())
+
+
+def clean_reason(value):
+    text = clean_text(value)
+    if len(text) > REASON_CHARS:
+        return text[:REASON_CHARS - 1].rstrip() + "…"
+    return text
+
+
+def valid_https_host(netloc, host):
+    if not host or "\\" in netloc or "@" in netloc:
+        return False
+    if netloc.startswith("["):
+        if "%" in host:
+            return False
+        try:
+            ipaddress.IPv6Address(host)
+            return True
+        except ValueError:
+            return False
+    if any(ch in FORBIDDEN_HOST_CHARS or unicodedata.category(ch) == "Cc" or ch.isspace() for ch in host):
+        return False
+    trimmed = host[:-1] if host.endswith(".") else host
+    labels = trimmed.split(".")
+    if not trimmed or any(not label for label in labels):
+        return False
+    last = labels[-1]
+    if last.isdigit() or last.lower().startswith("0x"):
+        try:
+            ipaddress.IPv4Address(host)
+            return True
+        except ValueError:
+            return False
+    try:
+        encoded = host.encode("idna")
+        encoded.decode("idna")
+        ascii_host = encoded.decode("ascii")
+    except UnicodeError:
+        return False
+    return bool(ascii_host and ASCII_HOST.fullmatch(ascii_host))
+
+
+def safe_https_url(value):
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if not raw or len(raw) > SOURCE_URL_CHARS or not raw.startswith("https://"):
+        return None
+    if any(unicodedata.category(ch) == "Cc" or ch.isspace() for ch in raw):
+        return None
+    try:
+        parsed = parse.urlsplit(raw)
+        _ = parsed.port
+    except ValueError:
+        return None
+    return raw if valid_https_host(parsed.netloc, parsed.hostname) else None
+
+
+def clean_source(name, url):
+    cleaned_name = clean_text(name)
+    cleaned_url = safe_https_url(url)
+    if not cleaned_name or len(cleaned_name) > SOURCE_NAME_CHARS or not cleaned_url:
+        return None
+    return {"name": cleaned_name, "url": cleaned_url}
+
+
 def link_source(articles):
     for article in articles:
-        if article["press"] and len(article["press"]) <= SOURCE_NAME_CHARS and article["link"].startswith("https://") and len(article["link"]) <= SOURCE_URL_CHARS:
-            return {"name": article["press"], "url": article["link"]}
+        if not isinstance(article, dict):
+            continue
+        source = clean_source(article.get("press"), article.get("link"))
+        if source is not None:
+            return source
     return None
 
 
@@ -391,7 +468,7 @@ def articles_about(name, labels, articles, market, theme_words):
 def reasons_by_name(texts):
     found = {}
     for name, text in map(split_pair, texts):
-        reason = " ".join(text.split())
+        reason = clean_text(text)
         if not reason or len(reason) > REASON_CHARS:
             raise Refused(f"사유는 1~{REASON_CHARS}자입니다: {name}")
         found[name] = reason
@@ -733,9 +810,17 @@ def publish_refusal(workspace, catalog, changes):
 def catalog_reasons(changes):
     found = {}
     for item in changes:
-        if item["action"] in ("add", "new") and item.get("reason"):
-            entry = {"theme": item["theme"], "symbol": item["code"], "reason": item["reason"]}
-            found[(item["theme"], item["code"])] = entry | ({"source": item["source"]} if item.get("source") else {})
+        if item["action"] not in ("add", "new"):
+            continue
+        reason = clean_reason(item.get("reason"))
+        if not reason:
+            continue
+        raw_source = item.get("source")
+        source = clean_source(raw_source.get("name"), raw_source.get("url")) if isinstance(raw_source, dict) else None
+        entry = {"theme": item["theme"], "symbol": item["code"], "reason": reason}
+        if source is not None:
+            entry["source"] = source
+        found[(item["theme"], item["code"])] = entry
     return list(found.values())
 
 
@@ -753,10 +838,12 @@ def publish_catalog(env, note, reasons, preview):
     if reasons and not server_takes_reasons():
         print("서버가 아직 사유를 받지 않아 사유 없이 공개합니다")
         reasons = []
+    if not reasons:
+        return themes_json(env, "catalog", "publish", "--note", note, *preview)
     with tempfile.TemporaryDirectory() as folder:
         path = Path(folder) / "reasons.json"
-        write_json(path, reasons)
-        return themes_json(env, "catalog", "publish", "--note", note, *(["--reasons", str(path)] if reasons else []), *preview)
+        path.write_text(json.dumps(reasons, ensure_ascii=False) + "\n", encoding="utf-8")
+        return themes_json(env, "catalog", "publish", "--note", note, "--reasons", str(path), *preview)
 
 
 def run_publish(args):

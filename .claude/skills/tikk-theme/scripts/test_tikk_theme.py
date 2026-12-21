@@ -1,5 +1,8 @@
+import argparse
+from contextlib import contextmanager
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -150,6 +153,230 @@ class ReasonTest(unittest.TestCase):
             with mock.patch.object(review, "server_takes_reasons", return_value=takes), mock.patch.object(review, "themes_json") as cli, mock.patch("builtins.print"):
                 review.publish_catalog({}, "메모", [{"theme": "원전"}], [])
             self.assertEqual("--reasons" in cli.call_args.args, sent)
+
+    def test_link_source_filters_dirty_urls_and_cleans_valid_sources(self):
+        invalid = [
+            "not-a-dict",
+            article("가", None),
+            article("가", "https://news.example/1 2"),
+            article("가", "https://news.example/1\x00"),
+            article("가", "https://user@host/1"),
+            article("가", "https://"),
+            article("가", "https://exa<mple.com/1"),
+            article("가", "https://exa%20mple.com/1"),
+            article("가", "https://999.999.999.999/1"),
+            article("가", "https://example.123/1"),
+            article("가", "https://1.2.3.4.5/1"),
+            article("가", "https://[::1%25eth0]/1"),
+            article("가", "https://xn--invalid--/1"),
+            article("가", "https://\u200b.com/1"),
+            article("가", "https://\u00ad/1"),
+            article("가", "HTTPS://news.example/1"),
+            article("가", "https://news.example/1", press="언" * 41),
+        ]
+        self.assertIsNone(review.link_source(invalid))
+        self.assertEqual(
+            review.link_source([*invalid, article("가", "https://127.0.0.1/1", press="가나\x00일보\t")]),
+            {"name": "가나 일보", "url": "https://127.0.0.1/1"},
+        )
+        self.assertEqual(
+            review.link_source([article("가", "https://[::1]/1", press="다라\n뉴스")]),
+            {"name": "다라 뉴스", "url": "https://[::1]/1"},
+        )
+
+    def test_catalog_reasons_sanitizes_text_caps_length_and_drops_bad_sources(self):
+        long_reason = "가" * 205
+        changes = [
+            change("add", "원전", "000010") | {"reason": "   "},
+            change("add", "원전", "000020") | {"reason": "\x00\t\n"},
+            change("add", "원전", "000030") | {"reason": "원전\x00 수주\t확대", "source": {"name": "매체", "url": "http://news.example/1"}},
+            change("new", "새것", "000040") | {"reason": long_reason, "source": {"name": "가나\x00일보", "url": "https://news.example/4"}},
+            change("add", "로봇", "000050") | {"reason": "로봇 수주", "source": "bad-source"},
+        ]
+        reasons = review.catalog_reasons(changes)
+        self.assertEqual([entry["symbol"] for entry in reasons], ["000030", "000040", "000050"])
+        self.assertEqual(reasons[0], {"theme": "원전", "symbol": "000030", "reason": "원전 수주 확대"})
+        self.assertEqual(len(reasons[1]["reason"]), review.REASON_CHARS)
+        self.assertTrue(reasons[1]["reason"].endswith("…"))
+        self.assertEqual(reasons[1]["source"], {"name": "가나 일보", "url": "https://news.example/4"})
+        self.assertEqual(reasons[2], {"theme": "로봇", "symbol": "000050", "reason": "로봇 수주"})
+
+    def test_reasons_by_name_strips_control_chars_and_refuses_control_only_input(self):
+        self.assertEqual(review.reasons_by_name(["가=원전\x00기자재\t\n수주"]), {"가": "원전 기자재 수주"})
+        with self.assertRaisesRegex(review.Refused, "200"):
+            review.reasons_by_name(["가=\x00\t\n"])
+
+
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class PublishFlowTest(unittest.TestCase):
+    TOKEN = "test-catalog-token-0123456789abcdef"
+
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.root = Path(self.folder.name)
+        self.reviews = self.root / "reviews"
+        self.theme_words = self.root / "theme-words.json"
+        self.theme_words.write_text(json.dumps({"themes": {"AI 반도체": ["AI반도체"]}, "watch": {}}, ensure_ascii=False), encoding="utf-8")
+        day = self.reviews / "2026-12-21-tikk-theme"
+        day.mkdir(parents=True)
+        (day / "candidates.json").write_text(
+            json.dumps(
+                {
+                    "date": "20261221",
+                    "candidates": [stock("042700", "한미반도체")],
+                    "themes": ["AI 반도체"],
+                    "market": {"한미반도체": {"code": "042700", "amountRank": 1, "gainRank": 1}},
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        (day / "news.json").write_text(
+            json.dumps(
+                {
+                    "freshFrom": "2026-11-23",
+                    "articles": {
+                        "한미반도체": [
+                            article("한미반도체 AI반도체 수주", "https://news.example/1", "가나일보"),
+                            article("AI반도체 강세 한미반도체", "https://news.example/2", "가나일보"),
+                        ]
+                    },
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        self.test_themes = load_module("themes_test_fixture", review.REPO / "scripts" / "test-themes.py")
+
+    @contextmanager
+    def env_context(self):
+        yield {**os.environ, "TIKK_API_CATALOG_TOKEN": self.TOKEN}
+
+    def start_server(self):
+        server = self.test_themes.FakeServer(catalog_token=self.TOKEN)
+        self.addCleanup(server.stop)
+        return server
+
+    def test_propose_writes_reasons_without_opening_server_or_cli(self):
+        with (
+            mock.patch.object(review, "REVIEWS", self.reviews),
+            mock.patch.object(review, "THEME_WORDS", self.theme_words),
+            mock.patch.object(review, "forwarded_env", side_effect=AssertionError("server opened")) as forwarded,
+            mock.patch.object(review, "themes_json", side_effect=AssertionError("cli called")) as cli,
+            mock.patch("builtins.print"),
+        ):
+            review.run_propose(argparse.Namespace(date="20261221", take="1", add=[], new=[], why=["한미반도체=HBM 본더 수주"]))
+        forwarded.assert_not_called()
+        cli.assert_not_called()
+        proposals = list((self.reviews / "2026-12-21-tikk-theme").glob("proposal-*.json"))
+        self.assertEqual(len(proposals), 1)
+        saved = json.loads(proposals[0].read_text(encoding="utf-8"))
+        self.assertEqual(len(saved["items"]), 1)
+        item = saved["items"][0]
+        self.assertEqual((item["code"], item["theme"], item["reason"], item["approved"]), ("042700", "AI 반도체", "HBM 본더 수주", False))
+        self.assertEqual(item["source"], {"name": "가나일보", "url": "https://news.example/1"})
+
+    def test_register_dry_run_skips_writes_and_live_publishes_loadable_reasons(self):
+        server = self.start_server()
+        server.seed(("AI 반도체", ["005930"]))
+        server.seed_catalog(1, ("AI 반도체", ["005930"]))
+        real_themes_json = review.themes_json
+        calls = []
+        loaded_reasons = []
+        reason_paths = []
+
+        def run_real_cli(env, *args):
+            calls.append(args)
+            if "--reasons" in args:
+                path = Path(args[args.index("--reasons") + 1])
+                reason_paths.append(path)
+                loaded_reasons.append(self.test_themes.themes.load_reasons(path))
+            return real_themes_json(env, "--url", server.url, *args)
+
+        with (
+            mock.patch.object(review, "REVIEWS", self.reviews),
+            mock.patch.object(review, "THEME_WORDS", self.theme_words),
+            mock.patch.object(review, "forwarded_env", self.env_context),
+            mock.patch.object(review, "themes_json", side_effect=run_real_cli),
+            mock.patch.object(review, "server_takes_reasons", return_value=True),
+            mock.patch("builtins.print"),
+        ):
+            review.run_register(argparse.Namespace(date="20261221", take="1", add=[], new=[], why=["한미반도체=HBM 본더 수주"], dry_run=True))
+            self.assertEqual(server.puts, [])
+            self.assertEqual(server.catalog_puts, [])
+            self.assertFalse(any(args[:2] == ("catalog", "publish") for args in calls))
+
+            review.run_register(argparse.Namespace(date="20261221", take="1", add=[], new=[], why=["한미반도체=HBM 본더 수주"], dry_run=False))
+
+        expected = [{"theme": "AI 반도체", "symbol": "042700", "reason": "HBM 본더 수주", "source": {"name": "가나일보", "url": "https://news.example/1"}}]
+        self.assertEqual(len(server.puts), 1)
+        self.assertEqual(server.document["themes"][0]["symbols"], ["005930", "042700"])
+        self.assertEqual(len(server.catalog_puts), 1)
+        self.assertEqual(server.catalog_puts[0]["reasons"], expected)
+        self.assertEqual(loaded_reasons, [expected])
+        self.assertEqual(len(reason_paths), 1)
+        self.assertFalse(reason_paths[0].exists())
+
+    def test_publish_dry_run_sends_no_put_and_live_sends_reasons_and_cleans_temp_file(self):
+        server = self.start_server()
+        server.seed(("AI 반도체", ["005930", "042700"]))
+        server.seed_catalog(1, ("AI 반도체", ["005930"]))
+        proposal_path = self.root / "approved.json"
+        proposal_path.write_text(
+            json.dumps(
+                {
+                    "date": "20261221",
+                    "items": [
+                        {
+                            "code": "042700",
+                            "name": "한미반도체",
+                            "action": "add",
+                            "theme": "AI 반도체",
+                            "reason": "HBM\x00 본더 수주",
+                            "source": {"name": "가나\t일보", "url": "https://news.example/1"},
+                            "approved": True,
+                        }
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+        real_themes_json = review.themes_json
+        reason_paths = []
+
+        def run_real_cli(env, *args):
+            if "--reasons" in args:
+                reason_paths.append(Path(args[args.index("--reasons") + 1]))
+            return real_themes_json(env, "--url", server.url, *args)
+
+        with (
+            mock.patch.object(review, "forwarded_env", self.env_context),
+            mock.patch.object(review, "themes_json", side_effect=run_real_cli),
+            mock.patch.object(review, "server_takes_reasons", return_value=True),
+            mock.patch("builtins.print"),
+        ):
+            review.run_publish(argparse.Namespace(proposal=[str(proposal_path)], note="12월 21일 테마", dry_run=True))
+            self.assertEqual(server.catalog_puts, [])
+            self.assertEqual(server.catalog["version"], 1)
+            self.assertEqual(len(reason_paths), 1)
+            self.assertFalse(reason_paths[0].exists())
+
+            review.run_publish(argparse.Namespace(proposal=[str(proposal_path)], note="12월 21일 테마", dry_run=False))
+
+        expected = [{"theme": "AI 반도체", "symbol": "042700", "reason": "HBM 본더 수주", "source": {"name": "가나 일보", "url": "https://news.example/1"}}]
+        self.assertEqual(len(server.catalog_puts), 1)
+        self.assertEqual(server.catalog_puts[0]["reasons"], expected)
+        self.assertEqual(server.catalog["version"], 2)
+        self.assertEqual(len(reason_paths), 2)
+        self.assertFalse(reason_paths[1].exists())
 
 
 class StaleTest(unittest.TestCase):
