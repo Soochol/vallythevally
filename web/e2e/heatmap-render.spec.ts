@@ -230,9 +230,9 @@ test("등락률순 배치에서 가로세로 비 4:1을 넘는 타일은 72개 �
   expect(stretched).toBeLessThanOrEqual(4);
 });
 
-test("기본 리스트 탭은 여덟 테마를 24px 초밀집 행과 등락 강도 헤더로 렌더링하고 첫 줄이 y=195 이하에 놓인다", async ({ page, scenario }) => {
+test("리스트 탭은 여덟 테마를 24px 초밀집 행과 등락 강도 헤더로 렌더링하고 첫 줄이 y=195 이하에 놓인다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list");
   await expect(main(page).locator(".hm-list-group")).toHaveCount(8);
   await expect(main(page).locator(".hm-list-row")).toHaveCount(72);
   const rowBox = (await main(page).locator(".hm-list-row").first().boundingBox())!;
@@ -284,7 +284,7 @@ test("2560×1440에서 본문이 스테이지 폭을 채우고 통합 지도와 
 test("리스트가 화면보다 길면 스테이지가 세로로 스크롤돼 마지막 종목까지 보인다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1024, height: 600 });
   seedWideBoard(scenario, wideTable());
-  await page.goto("/heatmap");
+  await page.goto("/heatmap?view=list");
   await expect(main(page).locator(".hm-list-row")).toHaveCount(72);
 
   const stage = main(page);
@@ -360,7 +360,7 @@ async function expectToolbarPinned(page: Page) {
 }
 
 const PINNED_VIEWS = [
-  { name: "리스트", path: "/heatmap", ready: ".hm-list-row", phone: { width: 390, height: 844 } },
+  { name: "리스트", path: "/heatmap?view=list", ready: ".hm-list-row", phone: { width: 390, height: 844 } },
   { name: "통합 지도", path: "/heatmap?view=board", ready: ".hm-atlas", phone: { width: 844, height: 390 } },
   { name: "테마별 지도", path: "/heatmap?view=board&map=themes", ready: ".hm-map", phone: { width: 390, height: 844 } },
   { name: "테마 확대", path: "/heatmap?view=board&zoom=theme-0", ready: ".hm-zoom", phone: { width: 390, height: 844 } },

@@ -193,7 +193,7 @@ test("키 없는 사용자는 허브 200종목 몫 안에서 창·관심종목�
   const heatmapTab = await context.newPage();
   await heatmapTab.setViewportSize({ width: 1440, height: 900 });
   await heatmapTab.goto("/heatmap");
-  await expect(heatmapTab.getByRole("heading", { name: "할당 테마" })).toBeVisible();
+  await expect(heatmapTab.getByRole("button", { name: "할당 테마 확대" })).toBeVisible();
 
   await expect.poll(() => activeHubStockSymbols(hub).size).toBe(200);
   const active = activeHubStockSymbols(hub);
