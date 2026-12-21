@@ -217,7 +217,7 @@ impl MarketFeature {
             domain::Period::Week => MarketFeature::WeekBars,
             domain::Period::Month | domain::Period::Quarter => MarketFeature::MonthBars,
             domain::Period::Year => MarketFeature::YearBars,
-            domain::Period::M1 | domain::Period::M3 | domain::Period::M5 | domain::Period::M10 | domain::Period::M15 | domain::Period::M30 | domain::Period::M60 => MarketFeature::MinuteBars,
+            domain::Period::M1 | domain::Period::M3 | domain::Period::M5 | domain::Period::M10 | domain::Period::M15 | domain::Period::M30 | domain::Period::M60 | domain::Period::M120 | domain::Period::M240 => MarketFeature::MinuteBars,
         };
         matches!(key.feed, domain::Feed::Index(_)).then_some(MarketFeature::IndexBars).into_iter().chain([period])
     }
