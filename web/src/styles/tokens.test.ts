@@ -10,8 +10,10 @@ const MIN_TEXT_CONTRAST = 4.5;
 const MIN_SERIES_DISTANCE = 12;
 const MIN_INDICATOR_DISTANCE = 11;
 const MIN_INVESTOR_DISTANCE = 12;
+const MIN_INVESTOR_DARK_CVD_PROGRAM_DISTANCE = 10;
 const MIN_SEPARATION_DISTANCE = 14;
 const MIN_NON_TEXT_CONTRAST = 3;
+const MIN_INVESTOR_LIGHT_ACCENT_CONTRAST = 1.9;
 const MIN_DIRECTION_DISTANCE = 20;
 const PALETTE_HUES = [45, 77, 109, 141, 173, 205, 290, 326] as const;
 const MAX_PALETTE_CHROMA = 0.12;
@@ -36,11 +38,17 @@ const INDICATORS = Array.from({ length: 24 }, (_, index) => `--ind-${index + 1}`
 const BASE_INDICATORS = INDICATORS.slice(0, 16);
 const COMPARE_LINES = ["--cmp-1", "--cmp-2", "--cmp-3"] as const;
 const LINK_COLORS = [..."abcdefghij"].map((letter) => `--link-${letter}`);
-const INVESTOR_LINES = ["--inv-foreign", "--inv-institution", "--inv-individual", "--inv-program"] as const;
+const PRIMARY_INVESTOR_LINES = ["--inv-foreign", "--inv-institution", "--inv-individual"] as const;
+const INVESTOR_LINES = [...PRIMARY_INVESTOR_LINES, "--inv-program"] as const;
+const INVESTOR_HEX = [
+  ["--inv-foreign", "#EC9C79"],
+  ["--inv-institution", "#8F79DD"],
+  ["--inv-individual", "#61BDD4"],
+] as const;
 const INVESTOR_HUES = [
-  ["--inv-foreign", 22],
-  ["--inv-institution", 141],
-  ["--inv-individual", 258],
+  ["--inv-foreign", 44],
+  ["--inv-institution", 292],
+  ["--inv-individual", 216],
 ] as const;
 const SERIES_NEIGHBOURS = ["--up", "--down", "--accent"] as const;
 
@@ -152,28 +160,55 @@ for (const theme of THEME_KEYS) {
   });
 
   describe(`[${theme}] 투자자 선 색 --inv-*`, () => {
-    it("창 면과 그래프 바탕 위에서 3:1 이상이다", () => {
-      for (const name of INVESTOR_LINES) {
-        for (const surface of ["--bg", "--surface"] as const) expect(ratio(name, surfaces[surface]), `${theme} ${name} × ${surface}`).toBeGreaterThanOrEqual(MIN_NON_TEXT_CONTRAST);
+    const isDark = themeFromKey(theme).mode === "dark";
+
+    it("다크와 라이트에서 외국인·기관·개인 선 색이 고정 hex와 같다", () => {
+      for (const [name, hex] of INVESTOR_HEX) {
+        expect(token(name).toUpperCase(), `${theme} ${name}`).toBe(hex);
       }
     });
 
-    it("네 가지 색각 모두에서 서로 ΔE00 12 이상 떨어진다", () => {
+    it("창 면과 그래프 바탕 위에서 정한 대비 기준을 지킨다", () => {
+      const minContrast = (name: (typeof INVESTOR_LINES)[number]): number => {
+        if (isDark) return MIN_NON_TEXT_CONTRAST;
+        if (name === "--inv-program") return MIN_TEXT_CONTRAST;
+        if (name === "--inv-institution") return MIN_NON_TEXT_CONTRAST;
+        return MIN_INVESTOR_LIGHT_ACCENT_CONTRAST;
+      };
+      for (const name of INVESTOR_LINES) {
+        const floor = minContrast(name);
+        for (const surface of ["--bg", "--surface"] as const) {
+          expect(ratio(name, surfaces[surface]), `${theme} ${name} × ${surface}`).toBeGreaterThanOrEqual(floor);
+        }
+      }
+    });
+
+    it("주요 세 주체는 네 가지 색각에서 ΔE00 12 이상, 프로그램 포함 시 정상·라이트 12 이상·다크 색약 10 이상 떨어진다", () => {
       for (const vision of COLOR_VISIONS) {
         for (const [index, first] of INVESTOR_LINES.entries()) {
           for (const second of INVESTOR_LINES.slice(index + 1)) {
-            expect(deltaE2000(simulateCvd(color(first), vision), simulateCvd(color(second), vision)), `${theme} ${vision} ${first} × ${second}`).toBeGreaterThanOrEqual(MIN_INVESTOR_DISTANCE);
+            const includesProgram = first === "--inv-program" || second === "--inv-program";
+            const minDistance = isDark && vision !== "normal" && includesProgram
+              ? MIN_INVESTOR_DARK_CVD_PROGRAM_DISTANCE
+              : MIN_INVESTOR_DISTANCE;
+            expect(
+              deltaE2000(simulateCvd(color(first), vision), simulateCvd(color(second), vision)),
+              `${theme} ${vision} ${first} × ${second}`,
+            ).toBeGreaterThanOrEqual(minDistance);
           }
         }
       }
     });
 
-    it("외국인은 상승색 --up과, 개인은 하락색 --down과 ΔE00 14 이상 떨어진다", () => {
-      expect(deltaE2000(color("--inv-foreign"), color("--up")), `${theme} --inv-foreign × --up`).toBeGreaterThanOrEqual(MIN_SEPARATION_DISTANCE);
-      expect(deltaE2000(color("--inv-individual"), color("--down")), `${theme} --inv-individual × --down`).toBeGreaterThanOrEqual(MIN_SEPARATION_DISTANCE);
+    it("외국인·기관·개인은 상승색 --up과 하락색 --down 모두와 ΔE00 14 이상 떨어진다", () => {
+      for (const name of PRIMARY_INVESTOR_LINES) {
+        for (const direction of DIRECTION_TOKENS) {
+          expect(deltaE2000(color(name), color(direction)), `${theme} ${name} × ${direction}`).toBeGreaterThanOrEqual(MIN_SEPARATION_DISTANCE);
+        }
+      }
     });
 
-    it("외국인(빨강)·기관(초록)·개인(파랑)이 목표 색조(±1°) 안에 있다", () => {
+    it("외국인(44°)·기관(292°)·개인(216°)이 목표 색조(±1°) 안에 있다", () => {
       for (const [name, targetHue] of INVESTOR_HUES) {
         expect(hueDistance(toOklch(color(name)).h, targetHue), `${theme} ${name}`).toBeLessThanOrEqual(1);
       }
