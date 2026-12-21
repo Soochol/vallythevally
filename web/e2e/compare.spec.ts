@@ -3,7 +3,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import { installChartProbe } from "./chart-probe";
 import { installFrameProbe } from "./frame-probe";
 import { selectOption } from "./select-option";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved, saveLayout } from "./harness";
 import { openChartSettings } from "./chart-settings-menu";
 import { openCompare } from "./indicator-ui";
 
@@ -78,11 +78,13 @@ test("비교 종목 탭에서 3개까지 넣고 4번째는 막히며, 빼면 그
 
   const subOf = (symbol: string) => sent.find((m) => m.type === "subscribe" && m.symbol === symbol)?.sub;
   await pollSaved(() => ["006400", "000810", "IDX:001"].map((s) => subOf(s) !== undefined)).toEqual([true, true, true]);
-  await pollSaved(async () => (await settingsOf(scenario)).compare).toEqual(["006400", "000810", "IDX:001"]);
 
   await removeCompare(dialog, "삼성화재");
   await expect(rows(page)).toHaveCount(2);
   await pollSaved(() => sent.some((m) => m.type === "unsubscribe" && m.sub === subOf("000810"))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await saveLayout(page);
   await pollSaved(async () => (await settingsOf(scenario)).compare).toEqual(["006400", "IDX:001"]);
 
   await page.reload();
@@ -93,11 +95,11 @@ test("비교 종목 탭에서 3개까지 넣고 4번째는 막히며, 빼면 그
   const reopened = await openCompareTab(page);
   await addCompare(reopened, "삼성화재");
   await expect(rows(page)).toHaveCount(3);
-  await pollSaved(async () => (await settingsOf(scenario)).compare).toEqual(["006400", "IDX:001", "000810"]);
   await page.keyboard.press("Escape");
   await expect(reopened).toBeHidden();
   await expect(rows(page)).toHaveCount(3);
-  expect((await settingsOf(scenario)).compare).toEqual(["006400", "IDX:001", "000810"]);
+  await saveLayout(page);
+  await pollSaved(async () => (await settingsOf(scenario)).compare).toEqual(["006400", "IDX:001", "000810"]);
   expect(errors).toEqual([]);
 });
 
@@ -110,6 +112,7 @@ test("% 축은 비교 종목 없이도 켜고 끄며, 비교 종목이 있는 �
 
   await selectOption(axis, "percent");
   await expect(chart).toHaveAttribute("data-price-scale", "percent");
+  await saveLayout(page);
   await pollSaved(async () => (await settingsOf(scenario)).scale).toBe("percent");
   await selectOption(axis, "normal");
   await expect(chart).toHaveAttribute("data-price-scale", "normal");
@@ -122,14 +125,16 @@ test("% 축은 비교 종목 없이도 켜고 끄며, 비교 종목이 있는 �
   await expect(axis).toBeDisabled();
   await expect(axis).toHaveText("%");
   await expect(axis).toHaveAttribute("title", /./);
-  await pollSaved(async () => (await settingsOf(scenario)).scale).toBe("log");
 
   await removeCompare(dialog, "삼성SDI");
   await expect(chart).toHaveAttribute("data-price-scale", "log");
   await page.keyboard.press("Escape");
   await expect(axis).toBeEnabled();
+  await saveLayout(page);
+  await pollSaved(async () => (await settingsOf(scenario)).scale).toBe("log");
   await selectOption(axis, "percent");
   await expect(chart).toHaveAttribute("data-price-scale", "percent");
+  await saveLayout(page);
   await pollSaved(async () => (await settingsOf(scenario)).scale).toBe("percent");
 });
 

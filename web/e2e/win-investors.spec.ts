@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { InvestorDay } from "../src/api/generated/InvestorDay";
 import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory";
 import type { InvestorUnit } from "../src/api/generated/InvestorUnit";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, SEARCH_BUTTON_TITLE, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, SEARCH_BUTTON_TITLE, test, type Scenario, saveLayout } from "./harness";
 import { ALL_DENSITIES, applyDensity } from "./window-probes";
 
 test.use({ clockStart: "20261109103000" });
@@ -174,6 +174,7 @@ test("보기 설정을 바꾸면 레이아웃에 저장되고 새로고침 뒤�
   await choose(win, "열 구성", "주요");
   await choose(win, "누적 기간", "60일");
 
+  await saveLayout(page);
   await pollSaved(() => {
     const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.kind === "investors");
     return saved?.kind === "investors" ? saved.view : undefined;
@@ -189,6 +190,7 @@ test("보기 설정을 바꾸면 레이아웃에 저장되고 새로고침 뒤�
   await choose(win, "열 구성", "자동");
   await choose(win, "누적 기간", "20일");
 
+  await saveLayout(page);
   await pollSaved(() => {
     const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.kind === "investors");
     return saved?.kind === "investors" ? ("view" in saved ? saved.view : null) : undefined;

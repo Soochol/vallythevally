@@ -3,7 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TapeMatrixGrid } from "../src/api/generated/TapeMatrixGrid";
 import type { DockNode } from "../src/layout/placement";
 import { undoLatestToast } from "./fixtures/toasts";
-import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, firstChart, fixedWait, pollSaved, test, type Scenario } from "./harness";
+import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, firstChart, fixedWait, pollSaved, test, type Scenario, saveLayout } from "./harness";
 import { BASE, pinQuote, snapshot } from "./order-window";
 import { ALL_DENSITIES, applyDensity } from "./window-probes";
 
@@ -106,6 +106,7 @@ test("배열 선택판에서 2×2·3×2·10×5를 고르면 칸 수가 바뀌고
   await pickArray(page, 3, 2);
   await expect(cells(page)).toHaveCount(6);
   await expect(tapeWindow(page).getByTestId("tape-array-btn")).toContainText("3 × 2");
+  await saveLayout(page);
   await expect.poll(async () => (await savedGrid(scenario)())?.cols).toBe(3);
 
   await pickArray(page, 10, 5);
@@ -180,16 +181,20 @@ test("관심종목을 빈 칸과 찬 칸에 끌어 놓으면 그 칸만 바뀌�
   await expect(cellAt(page, 0)).toHaveAttribute("data-code", "005930");
 
   await watchRow(page, "086520").dragTo(cellAt(page, 3));
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, null, null, { symbol: "086520" }]);
   await expect(cellAt(page, 3)).toHaveAttribute("data-state", "filled");
   await expect(cellAt(page, 1)).toHaveAttribute("data-state", "empty");
 
   await watchRow(page, "005935").dragTo(cellAt(page, 0));
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005935" }, null, null, { symbol: "086520" }]);
   await undoLatestToast(page);
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, null, null, { symbol: "086520" }]);
 
   await watchRow(page, "005930").dragTo(cellAt(page, 1));
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "005930" }, null, { symbol: "086520" }]);
   await expect(cellAt(page, 0)).toHaveAttribute("data-code", "005930");
   await expect(cellAt(page, 1)).toHaveAttribute("data-code", "005930");
@@ -203,6 +208,7 @@ test("창의 빈 곳에 놓으면 첫 빈 칸에 들어가고 빈 칸이 없으�
 
   const panel = page.locator(`[data-canvas-window="${TAPE_ID}"] .window-panel`);
   await watchRow(page, "086520").dragTo(panel, { targetPosition: { x: 4, y: 4 } });
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }]);
 
   await watchRow(page, "005935").dragTo(panel, { targetPosition: { x: 4, y: 4 } });
@@ -216,13 +222,16 @@ test("찬 칸을 빈 칸에 끌면 종목과 거래소가 복사되고 원래 �
   await expect(cellAt(page, 0)).toHaveAttribute("data-venue-chosen", "krx");
 
   await cellAt(page, 0).dragTo(cellAt(page, 1));
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "krx" }, { symbol: "000660" }]);
   await expect(cellAt(page, 1)).toHaveAttribute("data-venue-chosen", "krx");
   await expect(cellAt(page, 0)).toHaveAttribute("data-code", "005930");
 
   await cellAt(page, 2).dragTo(cellAt(page, 1));
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "000660" }, { symbol: "000660" }]);
   await undoLatestToast(page);
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "005930", venue: "krx" }, { symbol: "000660" }]);
 });
 
@@ -242,7 +251,6 @@ test("빈 칸을 누르면 종목검색이 열리고 하나 넣을 때마다 다
   const option = dialog.getByRole("option").filter({ hasText: "086520" });
   await expect(option).toHaveAttribute("aria-disabled", "false");
   await option.click();
-  await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }, { symbol: "000660" }]);
   await expect(footer.getByTestId("tape-search-target")).toHaveText("넣을 칸 4번");
   await expect(dialog).toBeVisible();
 
@@ -250,8 +258,9 @@ test("빈 칸을 누르면 종목검색이 열리고 하나 넣을 때마다 다
   const second = dialog.getByRole("option").filter({ hasText: "035420" });
   await expect(second).toHaveAttribute("aria-disabled", "false");
   await second.click();
-  await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }, { symbol: "000660" }, { symbol: "035420" }]);
   await expect(dialog).toHaveCount(0);
+  await saveLayout(page);
+  await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }, { symbol: "000660" }, { symbol: "035420" }]);
 });
 
 test("찬 칸의 바꾸기 단추는 그 칸만 바꾸고 검색을 닫으며 비우기 단추는 되돌리기로 복구된다", async ({ page, scenario }) => {
@@ -266,12 +275,15 @@ test("찬 칸의 바꾸기 단추는 그 칸만 바꾸고 검색을 닫으며 �
   await expect(option).toHaveAttribute("aria-disabled", "false");
   await option.click();
   await expect(dialog).toHaveCount(0);
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "035720", venue: "nxt" }, { symbol: "000660" }]);
 
   await cellAt(page, 1).hover();
   await cellAt(page, 1).getByTestId("tape-clear-1").click();
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "035720", venue: "nxt" }]);
   await undoLatestToast(page);
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "035720", venue: "nxt" }, { symbol: "000660" }]);
 });
 
@@ -288,10 +300,11 @@ test("미니 그리드 창이 활성일 때 / 는 첫 빈 칸을 대상으로 �
   const option = dialog.getByRole("option").filter({ hasText: "035420" });
   await expect(option).toHaveAttribute("aria-disabled", "false");
   await input.press("Enter");
-  await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "000660" }, { symbol: "035420" }]);
   await expect(dialog.getByTestId("tape-search-target")).toHaveText("넣을 칸 4번");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  await saveLayout(page);
+  await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "000660" }, { symbol: "035420" }]);
 
   await activateWindowById(page, "chart-a");
   await page.keyboard.press("/");
@@ -310,6 +323,7 @@ test("칸에 초점을 두고 방향키로 옮기고 Enter로 검색을 열고 D
   await page.keyboard.press("ArrowLeft");
   await expect(cellAt(page, 2)).toBeFocused();
   await page.keyboard.press("Delete");
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }]);
   await expect(cellAt(page, 2)).toBeFocused();
   await page.keyboard.press("Enter");
@@ -347,8 +361,10 @@ test("모두 비우기는 종목만 비우고 배열을 두며 되돌리기로 �
   await page.goto("/");
   await tapeWindow(page).getByTestId("tape-clear-all-btn").click();
   await expect(tapeWindow(page).locator('[data-tape-cell][data-state="empty"]')).toHaveCount(3);
+  await saveLayout(page);
   await expect.poll(() => savedGrid(scenario)()).toEqual({ cols: 3, rows: 1, cells: [] });
   await undoLatestToast(page);
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, null, { symbol: "000660" }]);
 });
 
@@ -362,6 +378,7 @@ test("칸 거래소 메뉴는 앱 전체 따름·통합·KRX·NXT를 보이고 �
   await expect(menu.getByRole("menuitemradio", { name: /앱 전체 따름/ })).toHaveAttribute("aria-checked", "true");
   await menu.getByRole("menuitemradio", { name: /^KRX/ }).click();
   await expect(cellAt(page, 0).getByTestId("tape-venue-0")).toHaveText("KRX");
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930", venue: "krx" }, { symbol: "000660" }]);
   await expect(cellAt(page, 1).getByTestId("tape-venue-1")).toHaveText("통합");
 });
@@ -502,6 +519,7 @@ test("창 탭에 놓으면 첫 빈 칸에 들어가며 그 창이 앞으로 오�
   const tapeTab = page.locator(`#window-tab-${TAPE_ID}`);
 
   await watchRow(page, "086520").dragTo(tapeTab);
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([{ symbol: "005930" }, { symbol: "086520" }]);
   await expect(tapeTab).toHaveAttribute("aria-selected", "true");
   await expect(cellAt(page, 1)).toHaveAttribute("data-code", "086520");
@@ -557,6 +575,7 @@ test("칸 머리의 비우기 단추를 눌러도 초점이 그 칸에 남는다
   await page.goto("/");
   await cellAt(page, 0).hover();
   await cellAt(page, 0).getByTestId("tape-clear-0").click();
+  await saveLayout(page);
   await expect.poll(() => savedCells(scenario)()).toEqual([null, { symbol: "000660" }]);
   await expect(cellAt(page, 0)).toBeFocused();
 });

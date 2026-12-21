@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { parseChartSettings } from "../src/chart/settings";
 import { PALETTE_HEX } from "../src/lib/colors";
 import { installFrameProbe } from "./frame-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart, type Scenario, saveLayout } from "./harness";
 import { chartPoint, drawings, open } from "./drawing-probe";
 import { configButton, detailRegion, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
@@ -155,18 +155,18 @@ test("차트·지표 ColorTable 직접 고르기 팝오버도 즉시 적용되�
   await expect(picker.getByRole("button", { name: "선택", exact: true })).toHaveCount(0);
 
   await picker.getByRole("textbox", { name: "HEX", exact: true }).fill("#224466");
-  await pollSaved(readColors).toEqual(["#224466"]);
 
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
   await expect(detail).toBeVisible();
+  await saveLayout(page);
   await pollSaved(readColors).toEqual(["ind-1"]);
 
   await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
   await picker.getByRole("textbox", { name: "HEX", exact: true }).fill("#336699");
-  await pollSaved(readColors).toEqual(["#336699"]);
   await page.keyboard.press("Enter");
   await expect(picker).toBeHidden();
+  await saveLayout(page);
   await pollSaved(readColors).toEqual(["#336699"]);
 
   await detail.getByRole("button", { name: "직접 고르기", exact: true }).click();
@@ -176,6 +176,7 @@ test("차트·지표 ColorTable 직접 고르기 팝오버도 즉시 적용되�
   await expect(picker).toBeVisible();
   await picker.getByRole("button", { name: "색상 선택 닫기", exact: true }).click();
   await expect(picker).toBeHidden();
+  await saveLayout(page);
   await pollSaved(readColors).toEqual(["pal-teal-base"]);
 });
 
@@ -216,6 +217,7 @@ test("공용 테마 색상표로 저장한 지표와 드로잉은 다크·화이
     const win = scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.find((w) => w.kind === "chart");
     return win?.kind === "chart" ? parseChartSettings(win.chartSettings).indicators[0]?.style.colors : [];
   };
+  await saveLayout(page);
   await pollSaved(readIndicatorColors).toEqual(["pal-red-base"]);
   await rightPanel(page).getByRole("button", { name: "패널 닫기", exact: true }).click();
   await expect(rightPanel(page)).toBeHidden();

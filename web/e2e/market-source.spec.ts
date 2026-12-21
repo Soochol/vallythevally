@@ -6,7 +6,7 @@ import { revealCard } from "./fixtures/market-page";
 import { KIS_MARKET_SOURCE, KIS_SOURCE_KIWOOM_FEED, KIWOOM_MARKET_SOURCE, MARKET_FEATURES } from "./fixtures/market-source";
 import { rankingCalls, serveRankings } from "./fixtures/ranking-data";
 import { readyStatus } from "./fixtures/screener";
-import { chartPeriods, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from "./harness";
+import { chartPeriods, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario, saveLayout } from "./harness";
 import { openDataStorageSettings, openScreener, panel as screenerPanel, results, rows as resultRows, storageSection, rerun } from "./screener-page";
 import { test as screenerTest } from "./screener-harness";
 
@@ -134,6 +134,8 @@ test("이미 고른 값을 한투가 받지 않으면 첫 받는 값으로 바�
   await openConditions(page);
   await expect(field(page, "구간")).toHaveAttribute("data-value", "today");
   await expect(page.getByRole("status").filter({ hasText: "조회 기간을 ‘당일 누적’으로 바꿨습니다" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await saveLayout(page);
   await pollSaved(() => savedRanking(scenario)).toEqual({ ...MOST_VIEWED_MINUTE, span: "today" });
 });
 

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario } from "./harness";
+import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario, saveLayout } from "./harness";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
@@ -85,6 +85,7 @@ test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으
   const search = rightPanel(page).getByRole("combobox", { name: "지표·비교 찾기" });
   await search.fill("이평 60");
   await search.press("Enter");
+  await saveLayout(page);
   await pollSaved(() => settings(scenario).indicators.map((i) => i.spec)).toEqual([
     { kind: "ma", method: "sma", period: 20 },
     { kind: "ma", method: "sma", period: 60 },
@@ -97,11 +98,13 @@ test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으
 
   await rightPanel(page).getByRole("tab", { name: "축 · 눈금", exact: true }).click();
   await rightPanel(page).getByRole("group", { name: "가격 축" }).getByRole("button", { name: "로그", exact: true }).click();
+  await saveLayout(page);
   await pollSaved(() => settings(scenario).scale).toBe("log");
   await expect(gear).toHaveAttribute("data-modified", "true");
 
   await rightPanel(page).getByRole("tab", { name: "시간", exact: true }).click();
   await rightPanel(page).getByRole("group", { name: "화면에 보이는 봉" }).getByRole("button", { name: "120", exact: true }).click();
+  await saveLayout(page);
   await pollSaved(() => settings(scenario).visibleBars).toBe(120);
 });
 
@@ -122,6 +125,7 @@ test("우측 패널이 열려 있을 때 범례 숫자 토큰은 패널 설정 �
   const period = detail.locator('[data-ma-line="m20"] input[data-field="period"]');
   await expect(period).toBeFocused();
   await period.fill("60");
+  await saveLayout(page);
   await pollSaved(() => settings(scenario).indicators[0]?.spec).toEqual({ kind: "ma", method: "sma", period: 60 });
 
   await page.keyboard.press("Escape");

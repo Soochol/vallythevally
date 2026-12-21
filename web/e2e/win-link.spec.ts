@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { Venue } from "../src/api/generated/Venue";
-import { type Scenario, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, expectDesktopVenue, pollSaved, windowHeaderById } from "./harness";
+import { type Scenario, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, expectDesktopVenue, pollSaved, windowHeaderById, saveLayout } from "./harness";
 
 const SCREENS = path.resolve("../target/ux-screens");
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -121,6 +121,7 @@ test("위 막대 검색으로 바꾼 종목은 같은 색의 차트로 퍼지고
   await expect(frameOf(page, "screener")).toHaveAttribute("data-front", "");
   await chooseLink(page, dotOf(page, "screener"), "A");
   await expect(dotOf(page, "screener")).toHaveAccessibleName("연동 색: A");
+  await saveLayout(page);
   await pollSaved(() => [savedWindow(scenario, "cell-2"), savedWindow(scenario, "screener")?.link]).toEqual([
     expect.objectContaining({ link: "a", symbol: "035720", period: "D" }),
     "a",
@@ -359,6 +360,7 @@ test("견본 키보드: 열면 지금 값에 초점, 화살표·Home·End·글�
   await expect(menu).toHaveCount(0);
   await expect(dot).toBeFocused();
   await expect(dot).toHaveAccessibleName("연동 색: D");
+  await saveLayout(page);
   await pollSaved(() => savedWindow(scenario, "cell-0")?.link).toBe("d");
 
   await page.keyboard.press("Enter");
@@ -493,6 +495,7 @@ test("호가주문 창을 빈 색 B로 바꾸면 빈 화면 없이 현재 종목
   await expect(orderDot).toHaveAccessibleName("연동 색: B");
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
   await expect(order).toHaveAttribute("data-symbol", "000660");
+  await saveLayout(page);
   await pollSaved(() => savedWindow(scenario, "order")?.link).toBe("b");
 
   await page.reload();

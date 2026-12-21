@@ -3,7 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { listGroups } from "../src/layout/dock/tree";
 import { parsePlacement, type DockNode, type Rect } from "../src/layout/placement";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario, saveLayout } from "./harness";
 import { expectNothingToUndo } from "./fixtures/layout-commands";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -130,6 +130,7 @@ test.describe("메뉴", () => {
     await open(page);
     await tabButton(page, "cell-1").click({ button: "right" });
     await menu(page).getByRole("menuitem", { name: /^복제/ }).click();
+    await saveLayout(page);
     await pollSaved(() => savedLayout(scenario).windows.length).toBe(6);
     const windows = savedLayout(scenario).windows;
     const source = windows.find((window) => window.id === "cell-1");
@@ -139,6 +140,7 @@ test.describe("메뉴", () => {
     await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-0", "cell-1", copy!.id, "cell-2"]);
     await expect(tabButton(page, copy!.id)).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Control+z");
+    await saveLayout(page);
     await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-0", "cell-1", "cell-2"]);
     await pollSaved(() => savedLayout(scenario).windows.length).toBe(5);
     await expectNothingToUndo(page);
@@ -155,6 +157,7 @@ test.describe("떠 있는 창 머리", () => {
       await expect(preview(page)).toHaveCount(0);
       await expect(ghost(page)).toHaveCount(0);
     });
+    await saveLayout(page);
     await pollSaved(() => savedDock(scenario)!.floats[0]!.rect).not.toEqual(before);
     expect(savedFloats(scenario)).toEqual(["screener"]);
     expect(savedGroups(scenario)).toEqual(GROUPS);
@@ -194,6 +197,7 @@ test.describe("떠 있는 창 머리", () => {
     await expect(preview(page)).toHaveCount(0);
     await page.mouse.up();
     await page.keyboard.up("Shift");
+    await saveLayout(page);
     await pollSaved(() => savedDock(scenario)!.floats[0]!.rect).not.toEqual(before);
     expect(savedFloats(scenario)).toEqual(["screener"]);
     expect(savedGroups(scenario)).toEqual(GROUPS);
@@ -204,8 +208,10 @@ test.describe("떠 있는 창 머리", () => {
     await open(page);
     await tabButton(page, "screener").click({ button: "right" });
     await menu(page).getByRole("menuitem", { name: /^띄우기/ }).click();
+    await saveLayout(page);
     await pollSaved(() => savedFloats(scenario)).toEqual(["screener"]);
     await page.getByRole("button", { name: "스크리너 붙이기" }).click();
+    await saveLayout(page);
     await pollSaved(() => savedFloats(scenario)).toEqual([]);
     expect(savedGroups(scenario)).toEqual({ g1: ["cell-0", "cell-1", "cell-2"], g2: ["watchlist", "screener"] });
   });
@@ -222,6 +228,7 @@ test.describe("떠 있는 창 머리", () => {
     await dragTo(page, { x: from.x + (area.x + 5 - start.x), y: from.y });
     await expect(page.locator('[data-dock-guide="x"]')).toBeVisible();
     await page.mouse.up();
+    await saveLayout(page);
     await pollSaved(() => savedDock(scenario)!.floats[0]!.rect.x).toBe(0);
     expect((await boxOf(frame)).x).toBeCloseTo(area.x, 0);
   });
@@ -244,6 +251,7 @@ test.describe("탭 줄", () => {
     expect((await boxOf(tabSlot(page, "cell-0"))).x).toBeCloseTo(first.x + dx, 0);
     await shot(page, info, "reorder-mid-drag.png");
     await page.mouse.up();
+    await saveLayout(page);
     await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-1", "cell-0", "cell-2"]);
     await page.reload();
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -292,6 +300,7 @@ test.describe("탭 줄", () => {
       await dragTo(page, { x: start.x + second.width / 2 + 20, y: start.y });
       await page.mouse.up();
       await expect(tabButton(page, "cell-0")).toBeFocused();
+      await saveLayout(page);
       await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-1", "cell-0", "cell-2"]);
       expect(await page.evaluate(() => document.documentElement.dataset.glides ?? "")).toBe(durations.join(","));
     });
@@ -312,6 +321,7 @@ test.describe("탭 줄", () => {
     await dragTo(page, { x: start.x + second.width / 2 + 60, y: strip.y + 2 });
     await expect(preview(page)).toHaveCount(0);
     await page.mouse.up();
+    await saveLayout(page);
     await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-1", "cell-0", "cell-2"]);
     expect(Object.keys(savedGroups(scenario)).sort()).toEqual(["g1", "g2"]);
   });
@@ -349,6 +359,7 @@ test.describe("탭 줄", () => {
     await shot(page, info, "cross-strip-mid-drag.png");
     expect(start.x).toBeLessThan(between.x);
     await page.mouse.up();
+    await saveLayout(page);
     await pollSaved(() => savedGroups(scenario)).toEqual({ g1: ["cell-1", "cell-2"], g2: ["watchlist", "cell-0", "screener"] });
   });
 
@@ -371,6 +382,7 @@ test.describe("탭 줄", () => {
     const tabStarts = await scroller.evaluate((element) => Array.from(element.querySelectorAll<HTMLElement>("[data-tab-window]"), (tab) => tab.offsetLeft));
     const left = await scroller.evaluate((element) => element.scrollLeft);
     await page.mouse.up();
+    await saveLayout(page);
     await pollSaved(() => savedGroups(scenario).g1?.length).toBe(9);
     const after = savedGroups(scenario).g1!;
     const index = after.indexOf("watchlist");
@@ -393,12 +405,14 @@ test.describe("탭 줄", () => {
     await dragTo(page, { x: view.x + view.width - 4, y: view.y + view.height / 2 });
     await expect.poll(hiddenAfter).toBeLessThanOrEqual(1);
     await page.mouse.up();
+    await saveLayout(page);
     await pollSaved(() => savedGroups(scenario).g1).toEqual([...ids.slice(1), "cell-0"]);
     await settleScroll(scroller);
     await pickUp(page, "cell-0");
     await dragTo(page, { x: view.x + 4, y: view.y + view.height / 2 });
     await expect.poll(() => scroller.evaluate((element) => element.scrollLeft)).toBeLessThanOrEqual(1);
     await page.mouse.up();
+    await saveLayout(page);
     await pollSaved(() => savedGroups(scenario).g1).toEqual(ids);
   });
 
@@ -437,6 +451,7 @@ test.describe("탭 줄", () => {
     await expect(preview(page).locator("[data-dock-preview-label]")).toHaveText("띄우기");
     await page.mouse.up();
     await page.keyboard.up("Shift");
+    await saveLayout(page);
     await pollSaved(() => savedFloats(scenario)).toEqual(["cell-0"]);
     expect(savedGroups(scenario).g1).toEqual(["cell-1", "cell-2"]);
   });
@@ -449,6 +464,7 @@ test.describe("탭 줄", () => {
     await dragTo(page, { x: box.x + 24, y: box.y + box.height / 2 });
     await expect(preview(page).locator("[data-dock-preview-label]")).toContainText("왼쪽에 나눠 놓기");
     await page.mouse.up();
+    await saveLayout(page);
     await pollSaved(() => Object.keys(savedGroups(scenario)).length).toBe(3);
     expect(Object.values(savedGroups(scenario)).some((tabs) => tabs.length === 1 && tabs[0] === "cell-0")).toBe(true);
     expect(savedGroups(scenario).g2).toEqual(["watchlist", "screener"]);
@@ -461,6 +477,7 @@ test.describe("탭 줄", () => {
     await dragTo(page, centerOf(await boxOf(dockGroup(page, "g2"))));
     await expect(preview(page).locator("[data-dock-preview-label]")).toHaveText("이 묶음에 탭으로 넣기");
     await page.mouse.up();
+    await saveLayout(page);
     await pollSaved(() => savedGroups(scenario)).toEqual({ g1: ["cell-1", "cell-2"], g2: ["watchlist", "screener", "cell-0"] });
   });
 
@@ -474,6 +491,7 @@ test.describe("탭 줄", () => {
     await expect(preview(page).locator("[data-dock-preview-label]")).toHaveText("화면 전체 위에 나눠 놓기");
     await page.mouse.up();
     const rootDirection = () => { const root = savedDock(scenario)?.root; return root?.kind === "split" ? root.dir : null; };
+    await saveLayout(page);
     await pollSaved(rootDirection).toBe("column");
     const root = savedDock(scenario)!.root;
     expect(root.kind === "split" && root.first.kind === "group" ? root.first.tabs : null).toEqual(["cell-0"]);
@@ -498,8 +516,10 @@ test.describe("탭 줄", () => {
     await open(page);
     await tabButton(page, "cell-1").click();
     await page.keyboard.press("Alt+ArrowLeft");
+    await saveLayout(page);
     await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-1", "cell-0", "cell-2"]);
     await page.keyboard.press("Alt+ArrowRight");
+    await saveLayout(page);
     await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-0", "cell-1", "cell-2"]);
   });
 });

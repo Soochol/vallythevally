@@ -4,7 +4,7 @@ import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeader } from "./harness";
+import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, windowHeader, saveLayout } from "./harness";
 import { sizeWindow } from "./window-probes";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -128,6 +128,7 @@ test("12곳 자료에서 상위 10장만 보이고 기타 합계·전체 보기�
   await expect(win.getByTestId("broker-outside-divider")).toHaveCount(0);
   await toggle.click();
   await expect(win.getByTestId("broker-card")).toHaveCount(12);
+  await saveLayout(page);
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", boardScope: "all" });
 
   await page.reload();

@@ -7,7 +7,7 @@ import type { RankingRequest } from "../src/api/generated/RankingRequest";
 import type { RankingRow } from "../src/api/generated/RankingRow";
 import { RANKING_CATEGORIES } from "../src/features/ranking/rankingChoices";
 import { RANKING_NAME } from "../src/layout/windows/rankingKinds";
-import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, test } from "./harness";
+import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, test, saveLayout } from "./harness";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { isRankingRequest, rankingCalls, rankingRows, serveRankings, tradeAmountRow, UNLISTED_CODE } from "./fixtures/ranking-data";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
@@ -127,6 +127,8 @@ test("분류와 순위를 고르면 그 순위의 조건만 보이고 고른 순
   await expect(field(page, "시장")).toHaveCount(0);
   await pickChoice(page, "구간", "hour1");
   const expected: Ranking = { kind: "mostViewed", span: "hour1", excludes: { etfEtn: true, preferred: false } };
+  await closeConditions(page);
+  await saveLayout(page);
   await pollSaved(() => savedRanking(scenario)).toEqual(expected);
 
   await page.reload();
@@ -558,8 +560,10 @@ test("시장을 공용 콤보박스로 바꾸면 저장된 순위 설정이 바�
   await openConditions(page);
   await expect(field(page, "시장")).toHaveAttribute("data-value", "all");
   await pickChoice(page, "시장", "kosdaq");
-  await pollSaved(() => savedRanking(scenario)).toEqual({ ...TRADE_AMOUNT, market: "kosdaq" });
   await expect(field(page, "시장")).toHaveAttribute("data-value", "kosdaq");
+  await closeConditions(page);
+  await saveLayout(page);
+  await pollSaved(() => savedRanking(scenario)).toEqual({ ...TRADE_AMOUNT, market: "kosdaq" });
 });
 
 test("줄을 우클릭하면 넣을 곳 체크리스트에서 목록만 보이고 다른 목록에 더하고 빼며 새 목록을 바로 만들 수 있다", async ({ page, scenario }) => {
