@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
 import type { WatchGroup } from "../../api/generated/WatchGroup";
 import { COLOR_RANGES, legendStops } from "../../lib/heat/colors";
@@ -8,11 +9,14 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { DialogFrame } from "../../ui/DialogParts";
 import { CloseIcon, PlusIcon, SearchIcon, SlidersIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
-import { PopoverFrame } from "../overlay/PopoverFrame";
+import { PopoverFrame, PopSwitchRow } from "../overlay/PopoverFrame";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
+import { Switch } from "../ui/Switch";
 import type { TradedState } from "./arrange";
+import { HeatmapAutoUpdatePopover } from "./HeatmapAutoUpdatePopover";
 import { HEATMAP_VIEWS, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings, type HeatmapSettingsPatch } from "./settings";
+import type { AutoUpdateController } from "./useHeatmapAutoUpdate";
 import { useWatchlistImport } from "./useWatchlistImport";
 
 interface Props {
@@ -33,6 +37,8 @@ interface Props {
   catalogEditor?: boolean;
   publishCatalogVersion?: number;
   onOpenCatalogPublish?(): void;
+  autoUpdate?: AutoUpdateController;
+  names?: ReadonlyMap<SymbolCode, string>;
 }
 
 export function Legend({ range }: { range: HeatmapSettings["range"] }) {
@@ -438,10 +444,12 @@ function ToolbarValueControls(props: ViewControlsProps) {
   );
 }
 
-export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist, catalog, catalogUpdated, onOpenCatalogImport, catalogEditor, publishCatalogVersion, onOpenCatalogPublish }: Props) {
+export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeCount, query, searchMatchCount, searchInputRef, onQueryChange, onCreateTheme, onImportWatchlist, catalog, catalogUpdated, onOpenCatalogImport, catalogEditor, publishCatalogVersion, onOpenCatalogPublish, autoUpdate, names }: Props) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTitleId = useId();
+  const autoCtlRef = useRef<HTMLDivElement>(null);
+  const autoStatusRef = useRef<HTMLButtonElement>(null);
   const set = <K extends keyof HeatmapSettingsPatch>(key: K, value: NonNullable<HeatmapSettingsPatch[K]>) => onChange({ [key]: value });
   const isBoard = settings.view === "board" || zoomed;
   const isAtlas = settings.view === "board" && settings.map === "all" && !zoomed;
@@ -453,6 +461,8 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
       ? "통합 지도는 넓이 순으로 놓입니다"
       : undefined;
   const mapDisabledReason = zoomed ? "확대 화면에서는 배치를 바꿀 수 없습니다" : undefined;
+  const emptyNames = useRef<ReadonlyMap<SymbolCode, string>>(new Map());
+  const resolvedNames = names ?? emptyNames.current;
 
   return (
     <div className="hm-toolbar">
@@ -485,17 +495,44 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
       {searchMatchCount !== null && <span className="hm-search-count" role="status">{searchMatchCount}건</span>}
       <div className="hm-toolbar-end">
         {desktop ? (
-          <ToolbarValueControls
-            settings={settings}
-            size="xs"
-            isBoard={isBoard}
-            zoomed={zoomed}
-            orderDisabled={orderDisabled}
-            orderDisabledReason={orderDisabledReason}
-            mapDisabledReason={mapDisabledReason}
-            noTradedNote={noTradedNote}
-            set={set}
-          />
+          <>
+            <ToolbarValueControls
+              settings={settings}
+              size="xs"
+              isBoard={isBoard}
+              zoomed={zoomed}
+              orderDisabled={orderDisabled}
+              orderDisabledReason={orderDisabledReason}
+              mapDisabledReason={mapDisabledReason}
+              noTradedNote={noTradedNote}
+              set={set}
+            />
+            {autoUpdate?.visible && (
+              <div ref={autoCtlRef} className="hm-auto-ctl">
+                <Switch
+                  size="sm"
+                  checked={autoUpdate.enabled}
+                  disabled={autoUpdate.busy}
+                  onChange={() => autoUpdate.onToggle()}
+                  label="자동 업데이트"
+                  className="hm-auto-sw"
+                />
+                {autoUpdate.enabled && (
+                  <button
+                    ref={autoStatusRef}
+                    type="button"
+                    className="hm-auto-status"
+                    aria-haspopup="dialog"
+                    aria-expanded={autoUpdate.panel.kind !== "closed" && autoUpdate.panel.kind !== "first"}
+                    data-failed={autoUpdate.checkFailed ? "true" : undefined}
+                    onClick={autoUpdate.onOpenStatus}
+                  >
+                    {autoUpdate.statusLabel}
+                  </button>
+                )}
+              </div>
+            )}
+          </>
         ) : (
           <>
             <button
@@ -517,6 +554,33 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
                   </button>
                 </div>
                 <div className="hm-settings-sheet">
+                  {autoUpdate?.visible && (
+                    <>
+                      <PopSwitchRow
+                        label="자동 업데이트"
+                        checked={autoUpdate.enabled}
+                        disabled={autoUpdate.busy}
+                        onChange={() => {
+                          if (!autoUpdate.enabled) setSettingsOpen(false);
+                          autoUpdate.onToggle();
+                        }}
+                      />
+                      {autoUpdate.enabled && (
+                        <button
+                          type="button"
+                          className="hm-auto-sheet-status"
+                          data-failed={autoUpdate.checkFailed ? "true" : undefined}
+                          onClick={() => {
+                            setSettingsOpen(false);
+                            autoUpdate.onOpenStatus();
+                          }}
+                        >
+                          <span>추천 테마 업데이트</span>
+                          <span>{autoUpdate.statusLabel}</span>
+                        </button>
+                      )}
+                    </>
+                  )}
                   <SheetViewControls
                     settings={settings}
                     size="sm"
@@ -546,6 +610,15 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
           onOpenCatalogPublish={onOpenCatalogPublish}
         />
       </div>
+      {autoUpdate?.visible && (
+        <HeatmapAutoUpdatePopover
+          desktop={desktop}
+          controller={autoUpdate}
+          names={resolvedNames}
+          switchAnchor={autoCtlRef}
+          statusAnchor={autoStatusRef}
+        />
+      )}
     </div>
   );
 }

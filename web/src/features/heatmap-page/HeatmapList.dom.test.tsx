@@ -62,6 +62,7 @@ describe("HeatmapList F9 태블릿 터치 메뉴 & F14 스택 순서", () => {
             onZoom={() => {}}
             edit={{
               saveState: "idle",
+              isEditingBusy: false,
               justCreatedId: null,
               clearJustCreated: () => {},
               create: () => ({ ok: true, id: "new" }),
@@ -74,6 +75,8 @@ describe("HeatmapList F9 태블릿 터치 메뉴 & F14 스택 순서", () => {
               transferStock: () => {},
               importFromWatchlist: () => [],
               importFromCatalog: () => ({ mode: "add-new", added: [], updated: [], skipped: [], overThemeLimit: [] }),
+              applyCatalogAutoUpdate: async (transform) => ({ ok: true, saved: false, result: transform([]).result }),
+              revertCatalogAutoUpdate: async () => ({ ok: true, saved: false }),
             }}
           />
         </QueryClientProvider>

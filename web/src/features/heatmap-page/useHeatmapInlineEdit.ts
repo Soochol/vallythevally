@@ -51,6 +51,7 @@ interface UndoEntry {
 
 export interface InlineEditActions {
   saveState: SaveIndicatorState;
+  isEditingBusy: boolean;
   justCreatedId: string | null;
   clearJustCreated(): void;
   create(name: string): { ok: true; id: string } | { ok: false; problem: string };
@@ -63,6 +64,8 @@ export interface InlineEditActions {
   removeSymbol(themeId: string, code: SymbolCode, symbolName: string): void;
   importFromWatchlist(groups: readonly WatchGroup[]): string[];
   importFromCatalog(catalogThemes: readonly CatalogTheme[], pickedIds: ReadonlySet<string>, mode: CatalogImportMode): CatalogImportReport;
+  applyCatalogAutoUpdate<R>(transform: (latest: HeatmapTheme[]) => { themes: HeatmapTheme[]; result: R }): Promise<{ ok: true; saved: boolean; result: R } | { ok: false; error: unknown }>;
+  revertCatalogAutoUpdate(transform: (latest: HeatmapTheme[]) => HeatmapTheme[]): Promise<{ ok: true; saved: boolean } | { ok: false; error: unknown }>;
 }
 
 const MAX_UNDO_HISTORY = 30;
@@ -587,8 +590,50 @@ export function useHeatmapInlineEdit(
 
   const clearJustCreated = useCallback(() => setJustCreatedId(null), []);
 
+  const applyCatalogAutoUpdate = useCallback(<R,>(
+    transform: (latest: HeatmapTheme[]) => { themes: HeatmapTheme[]; result: R },
+  ): Promise<{ ok: true; saved: boolean; result: R } | { ok: false; error: unknown }> => {
+    return enqueueRef.current!(async () => {
+      pendingRef.current += 1;
+      setSaveState("saving");
+      let nextThemes: HeatmapTheme[] | null = null;
+      try {
+        const outcome = await changeThemesNow(client, (latest) => {
+          const applied = transform(latest);
+          nextThemes = applied.themes;
+          return applied;
+        });
+        if (outcome.saved && nextThemes !== null) {
+          optimisticRef.current = nextThemes;
+          setRequestedOrder(settings.order);
+          finishJob(false);
+        } else {
+          pendingRef.current = Math.max(0, pendingRef.current - 1);
+          if (pendingRef.current === 0) setSaveState("idle");
+        }
+        return { ok: true as const, saved: outcome.saved, result: outcome.result };
+      } catch (error) {
+        finishJob(true);
+        return { ok: false as const, error };
+      }
+    });
+  }, [client, finishJob, settings.order]);
+
+  const revertCatalogAutoUpdate = useCallback(async (
+    transform: (latest: HeatmapTheme[]) => HeatmapTheme[],
+  ): Promise<{ ok: true; saved: boolean } | { ok: false; error: unknown }> => {
+    const outcome = await applyCatalogAutoUpdate((latest) => ({
+      themes: transform(latest),
+      result: undefined,
+    }));
+    return outcome.ok ? { ok: true, saved: outcome.saved } : outcome;
+  }, [applyCatalogAutoUpdate]);
+
+  const isEditingBusy = saveState === "saving";
+
   const actions: InlineEditActions = useMemo(() => ({
     saveState,
+    isEditingBusy,
     justCreatedId,
     clearJustCreated,
     create,
@@ -601,8 +646,11 @@ export function useHeatmapInlineEdit(
     removeSymbol,
     importFromWatchlist,
     importFromCatalog,
+    applyCatalogAutoUpdate,
+    revertCatalogAutoUpdate,
   }), [
     saveState,
+    isEditingBusy,
     justCreatedId,
     clearJustCreated,
     create,
@@ -615,6 +663,8 @@ export function useHeatmapInlineEdit(
     removeSymbol,
     importFromWatchlist,
     importFromCatalog,
+    applyCatalogAutoUpdate,
+    revertCatalogAutoUpdate,
   ]);
 
   return { displayBoard, extraNames, actions };
