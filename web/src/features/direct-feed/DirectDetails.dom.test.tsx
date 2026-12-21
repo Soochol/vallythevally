@@ -12,8 +12,8 @@ import type { VaultReply } from "../../vault/protocol";
 import { AccountAddDetail } from "./AccountAddDetail";
 import { AccountDetail } from "./AccountDetail";
 import { useAccountReveal } from "./accountReveal";
+import { BrokerIpPanel } from "./BrokerIpPanel";
 import { useCheckedIp } from "./checkedIp";
-import { IpDetail } from "./IpDetail";
 import { VaultSyncDetail } from "./VaultSyncDetail";
 
 const enabled = vi.hoisted(() => ({ value: true }));
@@ -40,8 +40,6 @@ const controls: DirectControls = {
   },
   clearKeys: async () => undefined,
 };
-
-const seats = (running: boolean) => ({ type: "seats" as const, subscribe: [], release: [], overflow: [], pool: running ? { type: "running" as const } : { type: "ip_registration_needed" as const, sinceMs: 5 } });
 
 beforeEach(() => {
   enabled.value = true;
@@ -193,12 +191,13 @@ test("다른 기기에서도 쓰기 상세는 그림과 저장·불러오기 줄
   expect(sync.container.querySelectorAll("iframe")).toHaveLength(1);
 });
 
-test("IP 상세는 확인 전을 크게 보이고 외부 확인 안내를 누르기 전에 보이며, 확인하면 값과 복사가 된다", async () => {
-  const detail = renderWithProviders(<IpDetail />);
+test("브로커 IP 칸은 확인 전을 보이고 외부 확인 안내를 누르기 전에 보이며, 확인하면 값과 복사·다시 확인이 된다", async () => {
+  const detail = renderWithProviders(<BrokerIpPanel broker="kiwoom" refused={false} />);
   const view = within(detail.container);
   expect(view.getByTestId("ip-value").textContent).toBe("확인 전");
   expect(view.getByText(/외부 확인 서비스를 부릅니다/)).toBeTruthy();
   expect(calls).toEqual([]);
+  expect(view.getByRole("link", { name: "키움 포털 열기" }).getAttribute("href")).toBe(BROKER_GUIDE.kiwoom.portalUrl);
   expect(view.getByRole("link", { name: "키움 포털 열기" }).getAttribute("target")).toBe("_blank");
   expect(view.queryByRole("button", { name: "다시 연결" })).toBeNull();
   fireEvent.click(view.getByRole("button", { name: "IP 확인" }));
@@ -206,81 +205,37 @@ test("IP 상세는 확인 전을 크게 보이고 외부 확인 안내를 누르
   expect(calls).toEqual(["checkIp"]);
   expect(useCheckedIp.getState().ip).toBe("203.0.113.7");
   expect(view.getByRole("button", { name: "복사" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "다시 확인" })).toBeTruthy();
 });
 
-test("IP 상세는 앱 전용 계좌까지 포함한 모든 보유 증권사의 포털 단추와 IP 등록 위치, 한국투자 안내를 보인다", () => {
-  const C = "C".repeat(43);
-  const D = "D".repeat(43);
-  act(() =>
-    state().receiveKeys(
-      [{ id: A, broker: "kiwoom", alias: "주계좌" }],
-      [
-        { id: C, broker: "kis", brokerAccount: "50000001-01", alias: "한투 1" },
-        { id: D, broker: "toss", brokerAccount: null, alias: "토스 1" },
-      ],
-    ),
-  );
-  const detail = renderWithProviders(<IpDetail />);
-  const view = within(detail.container);
-
-  const links = view.getAllByRole("link");
-  expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
-    ["키움 포털 열기", BROKER_GUIDE.kiwoom.portalUrl],
-    ["한국투자 포털 열기", BROKER_GUIDE.kis.portalUrl],
-    ["토스 포털 열기", BROKER_GUIDE.toss.portalUrl],
-  ]);
-
-  const kiwoomRow = view.getByRole("link", { name: "키움 포털 열기" }).closest(".bk-row");
-  const kisRow = view.getByRole("link", { name: "한국투자 포털 열기" }).closest(".bk-row");
-  const tossRow = view.getByRole("link", { name: "토스 포털 열기" }).closest(".bk-row");
-
-  expect(kiwoomRow?.textContent).toContain("계좌 App Key 관리 탭 > IP 등록현황");
-  expect(kisRow?.textContent).toContain("앱키 발급 화면 > 허용 IP");
-  expect(kisRow?.textContent).toContain("IP 등록이 꼭 필요한지는 확인되지 않았습니다");
-  expect(tossRow?.textContent).toContain("설정 > Open API > 허용 IP 관리");
-});
-
-test("IP 상세는 보유 증권사가 하나뿐이어도 단추에 증권사 이름을 붙인다", () => {
-  act(() => state().receiveKeys([{ id: A, broker: "kiwoom", alias: "주계좌" }], []));
-  const kiwoomOnly = renderWithProviders(<IpDetail />);
-  expect(within(kiwoomOnly.container).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
-    ["키움 포털 열기", BROKER_GUIDE.kiwoom.portalUrl],
-  ]);
-  kiwoomOnly.unmount();
-
-  const D = "D".repeat(43);
-  act(() => state().receiveKeys([], [{ id: D, broker: "toss", brokerAccount: null, alias: "토스 1" }]));
-  const tossOnly = renderWithProviders(<IpDetail />);
-  expect(within(tossOnly.container).getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
-    ["토스 포털 열기", BROKER_GUIDE.toss.portalUrl],
-  ]);
-  expect(tossOnly.container.textContent).toContain("설정 > Open API > 허용 IP 관리");
+test("브로커 IP 칸은 증권사별 포털 단추와 등록 위치, 한국투자 안내를 보인다", () => {
+  for (const [broker, label, path, note] of [
+    ["kiwoom", "키움 포털 열기", BROKER_GUIDE.kiwoom.ipRegistrationPath, null],
+    ["kis", "한국투자 포털 열기", BROKER_GUIDE.kis.ipRegistrationPath, "IP 등록이 꼭 필요한지는 확인되지 않았습니다"],
+    ["toss", "토스 포털 열기", BROKER_GUIDE.toss.ipRegistrationPath, null],
+  ] as const) {
+    const panel = renderWithProviders(<BrokerIpPanel broker={broker} refused={false} />);
+    const view = within(panel.container);
+    const link = view.getByRole("link", { name: label });
+    expect(link.getAttribute("href")).toBe(BROKER_GUIDE[broker].portalUrl);
+    expect(panel.container.textContent).toContain(path);
+    if (note !== null) expect(panel.container.textContent).toContain(note);
+    else expect(panel.container.textContent).not.toContain("확인되지 않았습니다");
+    panel.unmount();
+  }
 });
 
 test("IP를 확인하지 못하면 중립 문구를 보인다", async () => {
   ipAnswer = null;
-  const detail = renderWithProviders(<IpDetail />);
+  const detail = renderWithProviders(<BrokerIpPanel broker="kiwoom" refused={false} />);
   fireEvent.click(within(detail.container).getByRole("button", { name: "IP 확인" }));
   await waitFor(() => expect(within(detail.container).getByRole("alert").textContent).toBe("IP를 확인하지 못했습니다"));
 });
 
-test("IP가 막히면 안내와 다시 연결이 나오고, 다시 연결은 엔진에 한 번 보내며 풀리면 증권사 · 계좌로 돌아간다", () => {
-  const detail = renderWithProviders(<IpDetail />);
+test("거절 상태의 브로커 IP 칸은 거절 경고와 다시 연결 단추를 보인다", () => {
+  const detail = renderWithProviders(<BrokerIpPanel broker="kiwoom" refused={true} />);
   const view = within(detail.container);
-  expect(view.queryByTestId("direct-ip-card")).toBeNull();
-  act(() => state().receiveEvent(seats(false)));
-  expect(view.getByTestId("direct-ip-card").textContent).toContain("이 PC의 IP를 등록하면 모든 키에 적용됩니다");
+  expect(view.getByTestId("direct-ip-card").textContent).toBe("키움이 이 PC의 IP를 거절했습니다. 등록한 뒤 다시 연결하세요");
   fireEvent.click(view.getByRole("button", { name: "다시 연결" }));
   expect(calls).toEqual(["reconnect"]);
-  act(() => state().receiveEvent(seats(true)));
-  expect(view.queryByTestId("direct-ip-card")).toBeNull();
-  expect(view.queryByRole("button", { name: "다시 연결" })).toBeNull();
-  expect(place()).toEqual({ at: "menu", menu: "kiwoom" });
-});
-
-test("meta가 꺼져 있으면 IP 안내 카드를 그리지 않는다", () => {
-  enabled.value = false;
-  act(() => state().receiveEvent(seats(false)));
-  const detail = renderWithProviders(<IpDetail />);
-  expect(within(detail.container).queryByTestId("direct-ip-card")).toBeNull();
 });

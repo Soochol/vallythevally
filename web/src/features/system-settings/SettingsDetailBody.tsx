@@ -2,7 +2,6 @@ import type { SettingsDetail } from "../../lib/settingsPlace";
 import type { VaultLocation } from "../../vault-client/config";
 import { AccountAddDetail } from "../direct-feed/AccountAddDetail";
 import { AccountDetail } from "../direct-feed/AccountDetail";
-import { IpDetail } from "../direct-feed/IpDetail";
 import { VaultSyncDetail } from "../direct-feed/VaultSyncDetail";
 import { BundleImportDetail } from "../setup-bundle/BundleImportDetail";
 
@@ -14,8 +13,6 @@ export function SettingsDetailBody({ detail, vault }: { detail: SettingsDetail; 
       return vault === null ? null : <AccountDetail vault={vault} keyId={detail.keyId} />;
     case "vault-sync":
       return vault === null ? null : <VaultSyncDetail vault={vault} />;
-    case "ip":
-      return <IpDetail />;
     case "bundle-import":
       return <BundleImportDetail file={detail.file} />;
   }

@@ -3,6 +3,7 @@ import type { BrokerSessionState } from "../api/generated/contract/BrokerSession
 import { usePublicMode } from "../api/serverMode";
 import { isBrokerDirectHere } from "../shell";
 import { accountRefOf } from "../orders/orders";
+import { readDirectEnabled } from "../feed/direct/config";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import { type EngineState, VAULT_UNKNOWN, type VaultReport } from "../feed/enginePort";
 import { TOSS_WATCH_SYMBOLS_LIMIT, WATCH_SYMBOLS_PER_KEY } from "../vault-client/directFeedCopy";
@@ -277,3 +278,6 @@ export function presenceAccountsSettling(state: Pick<KeyPresenceState, "vault" |
 export const presenceHasAccount = (state: Pick<KeyPresenceState, "keys" | "appOnlyAccounts">, accountRef: string): boolean => presenceAccountRefs(state).includes(accountRef);
 
 export const useDirectUsable = (): boolean => useKeyPresenceStore(directUsable);
+
+export const useIpRegistrationNeeded = (): boolean =>
+  useKeyPresenceStore((state) => state.pool?.type === "ip_registration_needed") && readDirectEnabled();

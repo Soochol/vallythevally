@@ -44,14 +44,13 @@ beforeEach(() => {
   useSelectionStore.setState({ dialog: null, toasts: [], toast: null });
 });
 
-test("다섯 상세를 오가는 동안 대화상자는 하나이고 이름은 그대로이며 제목이 상세에 맞는다", () => {
+test("네 상세를 오가는 동안 대화상자는 하나이고 이름은 그대로이며 제목이 상세에 맞는다", () => {
   open({ at: "menu", menu: "kiwoom" });
   renderWithProviders(<SystemSettingsDialog />);
   const details: readonly [SettingsPlace, string][] = [
     [{ at: "detail", detail: { kind: "account-add" } }, "계좌 연결"],
     [openers.account, "주계좌"],
     [{ at: "detail", detail: { kind: "vault-sync" } }, "다른 기기에서도 쓰기"],
-    [{ at: "detail", detail: { kind: "ip" } }, "이 PC의 IP"],
     [{ at: "detail", detail: { kind: "bundle-import", file: new File(["{}"], "setup.json") } }, "셋업 가져오기"],
   ];
   for (const [place, title] of details) {
@@ -61,6 +60,27 @@ test("다섯 상세를 오가는 동안 대화상자는 하나이고 이름은 �
     expect(within(dialog).getByRole("heading", { name: title, level: 2 })).toBeTruthy();
     expect(screen.queryByRole("alertdialog")).toBeNull();
   }
+});
+
+test("증권사 · 계좌 머리에 계좌번호 보이기와 계좌 연결 단추가 있고 상세나 다른 탭에서는 사라진다", () => {
+  open({ at: "menu", menu: "kiwoom" });
+  renderWithProviders(<SystemSettingsDialog />);
+  const head = screen.getByRole("dialog", { name: "시스템 설정" }).querySelector(".sys-head") as HTMLElement;
+  expect(within(head).getByRole("button", { name: "계좌번호 보이기" })).toBeTruthy();
+  expect(within(head).getByRole("button", { name: "계좌 연결" })).toBeTruthy();
+
+  open({ at: "detail", detail: { kind: "account-add" } });
+  expect(within(head).queryByRole("button", { name: "계좌번호 보이기" })).toBeNull();
+
+  open({ at: "menu", menu: "hotkeys" });
+  expect(within(head).queryByRole("button", { name: "계좌번호 보이기" })).toBeNull();
+});
+
+test("키움 IP가 거절된 상태에서 증권사 · 계좌 탭을 열면 키움 IP 칸이 저절로 펼쳐진다", () => {
+  useKeyPresenceStore.getState().receiveEvent({ type: "seats", subscribe: [], release: [], overflow: [], pool: { type: "ip_registration_needed", sinceMs: 1 } });
+  open({ at: "menu", menu: "kiwoom" });
+  renderWithProviders(<SystemSettingsDialog />);
+  expect(screen.getByTestId("broker-ip-panel-kiwoom")).toBeTruthy();
 });
 
 test("상세에서 뒤로 버튼은 그 메뉴로 돌아가 상세를 연 조작에 초점을 돌려준다", () => {
@@ -79,7 +99,7 @@ test("상세에서 뒤로 버튼은 그 메뉴로 돌아가 상세를 연 조작
 });
 
 test("Esc는 상세에서 그 메뉴로, 메뉴에서 닫기로 한 단계씩 올라간다", () => {
-  open({ at: "detail", detail: { kind: "ip" } });
+  open({ at: "detail", detail: { kind: "vault-sync" } });
   renderWithProviders(<SystemSettingsDialog />);
   const dialog = () => screen.getByRole("dialog", { name: "시스템 설정" });
   fireEvent.keyDown(dialog(), { key: "Escape" });
@@ -100,7 +120,7 @@ test("단축키를 녹화하는 중의 Esc는 녹화만 취소하고 자리를 �
 });
 
 test("닫기 단추는 상세에서도 바로 닫고, 왼쪽 메뉴를 누르면 그 메뉴로 간다", () => {
-  open({ at: "detail", detail: { kind: "ip" } });
+  open({ at: "detail", detail: { kind: "vault-sync" } });
   renderWithProviders(<SystemSettingsDialog />);
   fireEvent.click(screen.getByRole("tab", { name: "단축키" }));
   expect(dialogPlace()).toEqual({ at: "menu", menu: "hotkeys" });
@@ -114,7 +134,7 @@ test("상세 머리에는 이 메뉴 이름이 붙은 뒤로 단추가 있고 �
   open({ at: "menu", menu: "kiwoom" });
   renderWithProviders(<SystemSettingsDialog />);
   expect(screen.queryByRole("button", { name: /돌아가기|목록으로/ })).toBeNull();
-  open({ at: "detail", detail: { kind: "ip" } });
+  open({ at: "detail", detail: { kind: "vault-sync" } });
   expect(screen.getByRole("button", { name: "증권사 · 계좌로 돌아가기" })).toBeTruthy();
 });
 

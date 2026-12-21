@@ -1,40 +1,17 @@
 import { installedDirectControls } from "../../feed/direct/controls";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
-import { detailOpenerKey } from "../../lib/settingsPlace";
 import { isDesktopApp } from "../../shell";
 import {
   APP_ORDER_TEXT,
-  KEY_MANAGE_ACTION,
   KEY_USE_SWITCH_LABEL,
   LANE_APP_LABEL,
   LANE_BROWSER_LABEL,
   LANE_RELAY_LABEL,
   laneDirectLabel,
 } from "../../vault-client/directFeedCopy";
-import { openSystemSettings } from "../system-settings/open";
 import { Switch } from "../ui/Switch";
-import { fullAccount, maskedAccount } from "./accountNumber";
-import { isRevealed, useAccountReveal } from "./accountReveal";
-import type { BrokerRow, RowFix } from "./brokerRows";
-
-const openAccountDetail = (keyId: string) => openSystemSettings({ kind: "account", keyId });
-export const openIpDetail = () => openSystemSettings({ kind: "ip" });
-
-function fixOf(row: BrokerRow, fix: RowFix): () => void {
-  const { keyId } = row;
-  switch (fix) {
-    case "resume":
-      return () => keyId !== null && installedDirectControls()?.resume(keyId);
-    case "takeover":
-      return () => keyId !== null && installedDirectControls()?.takeover(keyId);
-    case "retry":
-      return () => keyId !== null && installedDirectControls()?.retry(keyId);
-    case "ip":
-      return openIpDetail;
-    case "key":
-      return () => openAccountDetail(row.rowId);
-  }
-}
+import type { BrokerRow } from "./brokerRows";
+import { fixOf } from "./rowActions";
 
 function LaneReason({ row }: { row: BrokerRow }) {
   const { problem } = row;
@@ -61,25 +38,13 @@ function LaneTarget({ row }: { row: BrokerRow }) {
   );
 }
 
-export function AccountLane({ row, solo = false }: { row: BrokerRow; solo?: boolean }) {
-  const shown = useAccountReveal((state) => isRevealed(state, row.rowId));
+export function AccountLane({ row }: { row: BrokerRow }) {
   const { keyId } = row;
   return (
     <li className="bk-lane" data-testid="direct-key-row" data-state={row.state} data-link={row.link}>
-      {solo ? (
-        <span className="bk-lane-from">
-          <b>{isDesktopApp() ? LANE_APP_LABEL : LANE_BROWSER_LABEL}</b>
-        </span>
-      ) : (
-        <button type="button" className="bk-lane-from bk-lane-open" aria-label={`${row.alias} ${KEY_MANAGE_ACTION}`} data-opens={detailOpenerKey({ kind: "account", keyId: row.rowId })} onClick={() => openAccountDetail(row.rowId)}>
-          <b>{row.alias}</b>
-          {row.account !== null && (
-            <span className="bk-mono" data-testid="direct-key-account">
-              {shown ? fullAccount(row.broker, row.account) : maskedAccount(row.account)}
-            </span>
-          )}
-        </button>
-      )}
+      <span className="bk-lane-from">
+        <b>{isDesktopApp() ? LANE_APP_LABEL : LANE_BROWSER_LABEL}</b>
+      </span>
       {row.link !== "app_only" && <i aria-hidden="true" className="bk-line" data-linked={row.link === "direct" ? "" : undefined} />}
       <LaneTarget row={row} />
       {keyId !== null && (

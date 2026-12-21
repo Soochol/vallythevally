@@ -14,7 +14,7 @@ import { shortcutMenu, type SystemMenuId } from "../lib/settingsMenus";
 import type { SettingsPlace } from "../lib/settingsPlace";
 import { useAccountStore } from "../stores/account";
 import { useSelectionStore } from "../stores/selection";
-import { DirectKeysPanel } from "../features/direct-feed/DirectKeysPanel";
+import { DirectKeysHeadActions, DirectKeysPanel } from "../features/direct-feed/DirectKeysPanel";
 import { usePublicQuoteLink } from "../features/account-menu/publicQuoteLink";
 import { brokerMenuAvailable, readVaultLocation, type VaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
@@ -64,6 +64,7 @@ export function PublicSystemSettings({ place }: { place: SettingsPlace }) {
       firstMenu={shortcutMenu(true)}
       menus={menus}
       menuMark={(id) => (id === "kiwoom" ? <span aria-hidden="true" className="conn-dot" data-tone={quoteTone} /> : null)}
+      menuHeadActions={(id) => (id === "kiwoom" && vault !== null ? <DirectKeysHeadActions /> : null)}
       renderMenu={(id) =>
         renderMenuContent(id, vault, desktop, () => {
           close();

@@ -7,6 +7,7 @@ import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useServerModeStore } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { type PresenceKey, useKeyPresenceStore } from "../../stores/keyPresence";
+import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { AccountMenuButton } from "./AccountMenuButton";
@@ -78,12 +79,19 @@ test("토큰을 받는 중이면 연결 중이고 단추 이름에도 알린다"
   expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toContain("시세 연결 연결 중");
 });
 
-test("이 PC의 IP가 거절되면 오류와 고치기를 보인다", () => {
+test("이 PC의 IP가 거절되면 오류와 고치기를 보이고 고치기가 증권사 · 계좌 설정 탭을 연다", () => {
+  useSelectionStore.setState({ dialog: null });
   open();
   present({ vault: { type: "keys", count: 1 }, engine: "ready", pool: { type: "ip_registration_needed", sinceMs: 1 }, keys: [KEY] });
   expect(card().getByText("시세 연결 오류")).toBeTruthy();
-  expect(card().getByRole("menuitem", { name: "고치기" })).toBeTruthy();
+  const fixButton = card().getByRole("menuitem", { name: "고치기" });
+  expect(fixButton).toBeTruthy();
   expect(screen.getByRole("region", { name: "시세 연결" }).textContent).not.toMatch(/키움|한투|점검/);
+  fireEvent.click(fixButton);
+  expect(useSelectionStore.getState().dialog).toEqual({
+    kind: "system-settings",
+    place: { at: "menu", menu: "kiwoom" },
+  });
 });
 
 test("엔진을 시작하지 못하면 오류다", () => {
