@@ -226,7 +226,7 @@ describe("liveClient", () => {
     client.stop();
   });
 
-  it("increments unreadChat only when chat tab is not open", () => {
+  it("increments unreadChat only when floating chat window is closed", () => {
     const source = new FakeEventSource();
     const client = createLiveClient({
       tabId: "chat-test",
@@ -236,14 +236,19 @@ describe("liveClient", () => {
     });
 
     client.start();
+    useCommPanelStore.getState().openTab("news");
     source.emit("chat", { message: SAMPLE_CHAT });
     expect(useCommPanelStore.getState().unreadChat).toBe(1);
 
-    useCommPanelStore.getState().openTab("chat");
+    useCommPanelStore.getState().openChat();
     expect(useCommPanelStore.getState().unreadChat).toBe(0);
 
     source.emit("chat", { ...SAMPLE_CHAT, id: 2 });
     expect(useCommPanelStore.getState().unreadChat).toBe(0);
+
+    useCommPanelStore.getState().closeChat();
+    source.emit("chat", { ...SAMPLE_CHAT, id: 3 });
+    expect(useCommPanelStore.getState().unreadChat).toBe(1);
 
     client.stop();
   });

@@ -12,23 +12,17 @@ import { markInboxRead } from "../../api/community";
 import { useSymbolInfo } from "../../api/queries";
 import { useMediaQuery } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
-import {
-  COMM_PANEL_MAX_WIDTH,
-  COMM_PANEL_MIN_WIDTH,
-  useCommPanelStore,
-} from "../../stores/commPanel";
+import { useCommPanelStore } from "../../stores/commPanel";
 import { useCell } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { CloseIcon, ExternalLinkIcon, PenIcon, PinIcon } from "../../ui/icons";
-import { ownsChartKeyboard } from "../../ui/topLayer";
 import { BoardSheetTab } from "../board/BoardSheetTab";
 import { Segmented } from "../ui/Segmented";
-import { ChatTab } from "./ChatTab";
+import { shouldHandleCommunityEscape } from "./communityEscape";
 import { NewsTab } from "./NewsTab";
 import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
 import {
   clampSheetDragWidth,
-  isSideSheetTab,
   nearestSheetPreset,
   RAIL_RESERVE_PX,
   resolveSheetWidthPx,
@@ -60,21 +54,12 @@ export interface CommPanelProps {
   readonly containerRef?: RefObject<HTMLElement | null>;
 }
 
-function shouldHandleSheetEscape(event: KeyboardEvent): boolean {
-  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229) return false;
-  if (ownsChartKeyboard(event)) return false;
-  if (useSelectionStore.getState().dialog !== null) return false;
-  if (document.querySelector("[role='dialog'], [role='alertdialog']") !== null) return false;
-  if (event.target instanceof Element && event.target.closest("[popover]") !== null) return false;
-  return true;
-}
-
 function usePanelEscape(open: boolean, layer: "workspace" | "page", close: () => void): void {
   useEffect(() => {
     if (!open) return;
     if (layer === "workspace") {
       const onKeyDown = (event: KeyboardEvent) => {
-        if (!shouldHandleSheetEscape(event)) return;
+        if (!shouldHandleCommunityEscape(event)) return;
         event.preventDefault();
         event.stopPropagation();
         close();
@@ -86,14 +71,14 @@ function usePanelEscape(open: boolean, layer: "workspace" | "page", close: () =>
     const root = document.getElementById("root");
     const shell = document.querySelector<HTMLElement>(".app-shell");
     const onInsideShell = (event: KeyboardEvent) => {
-      if (!shouldHandleSheetEscape(event)) return;
+      if (!shouldHandleCommunityEscape(event)) return;
       event.preventDefault();
       event.stopPropagation();
       close();
     };
     const onOutsideRoot = (event: KeyboardEvent) => {
       if (root !== null && event.target instanceof Node && root.contains(event.target)) return;
-      if (!shouldHandleSheetEscape(event)) return;
+      if (!shouldHandleCommunityEscape(event)) return;
       event.preventDefault();
       event.stopPropagation();
       close();
@@ -135,90 +120,6 @@ function useAvailableSheetWidth(containerRef?: RefObject<HTMLElement | null>): n
   }, [containerRef]);
 
   return Math.max(320, availableWidth);
-}
-
-function ChatPanel({ close }: { readonly close: () => void }) {
-  const width = useCommPanelStore((s) => s.width);
-  const setWidth = useCommPanelStore((s) => s.setWidth);
-  const dragging = useRef<{ startX: number; startWidth: number } | null>(null);
-
-  const onResizeDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragging.current = { startX: event.clientX, startWidth: width };
-  };
-
-  const onResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (dragging.current === null) return;
-    const delta = dragging.current.startX - event.clientX;
-    setWidth(dragging.current.startWidth + delta);
-  };
-
-  const onResizeUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (dragging.current === null) return;
-    dragging.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
-  };
-
-  const onResizeKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (event.key === "ArrowLeft") {
-      event.preventDefault();
-      setWidth(width + 20);
-    } else if (event.key === "ArrowRight") {
-      event.preventDefault();
-      setWidth(width - 20);
-    }
-  };
-
-  return (
-    <aside
-      className="comm-panel phone:hidden"
-      style={{ width }}
-      aria-label="채팅 판"
-      data-testid="comm-panel"
-      data-panel-kind="chat"
-    >
-      <div
-        className="comm-panel-resize"
-        data-testid="comm-panel-resize"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="채팅 판 폭 조절"
-        aria-valuenow={width}
-        aria-valuemin={COMM_PANEL_MIN_WIDTH}
-        aria-valuemax={COMM_PANEL_MAX_WIDTH}
-        tabIndex={0}
-        onPointerDown={onResizeDown}
-        onPointerMove={onResizeMove}
-        onPointerUp={onResizeUp}
-        onPointerCancel={onResizeUp}
-        onKeyDown={onResizeKeyDown}
-      />
-      <div className="comm-panel-inner">
-        <header className="comm-sheet-header">
-          <div className="comm-sheet-title-group">
-            <h3 className="comm-sheet-title">채팅</h3>
-          </div>
-          <div className="comm-sheet-actions">
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="판 닫기"
-              title="닫기 (Esc)"
-              onClick={close}
-            >
-              <CloseIcon size={14} />
-            </button>
-          </div>
-        </header>
-        <div className="comm-panel-content">
-          <ChatTab />
-        </div>
-      </div>
-    </aside>
-  );
 }
 
 interface RailSideSheetProps {
@@ -494,6 +395,5 @@ export function CommPanel({ layer, containerRef }: CommPanelProps) {
   usePanelEscape(visible, layer, close);
 
   if (!visible) return null;
-  if (!isSideSheetTab(tab)) return <ChatPanel close={close} />;
   return <RailSideSheet tab={tab} containerRef={containerRef} close={close} />;
 }

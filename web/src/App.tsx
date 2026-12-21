@@ -54,6 +54,7 @@ const ScreenDialog = lazyDialog("screen", () => import("./features/screen-dialog
 const SearchDialog = lazyDialog("search", () => import("./features/search/SearchDialog").then((module) => module.SearchDialog));
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
 const LazyCommPanel = lazy(() => import("./features/community/CommPanel").then((module) => ({ default: module.CommPanel })));
+const LazyChatWindow = lazy(() => import("./features/community/ChatWindow").then((module) => ({ default: module.ChatWindow })));
 const LazyImportantNoticeBanner = lazy(() => import("./features/community/ImportantNoticeBanner").then((module) => ({ default: module.ImportantNoticeBanner })));
 
 const isAnySoundEnabled = (): boolean => {
@@ -168,6 +169,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const pushRecent = useUiStore((s) => s.pushRecent);
   const commPanelOpen = useCommPanelStore((s) => s.open);
   const commPanelTab = useCommPanelStore((s) => s.tab);
+  const chatOpen = useCommPanelStore((s) => s.chatOpen);
   const closeCommPanel = useCommPanelStore((s) => s.close);
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
   const shellBodyRef = useRef<HTMLDivElement>(null);
@@ -212,6 +214,11 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
             {commPanelVisible && (
               <Suspense fallback={null}>
                 <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} containerRef={shellBodyRef} />
+              </Suspense>
+            )}
+            {chatOpen && (
+              <Suspense fallback={null}>
+                <LazyChatWindow containerRef={shellBodyRef} />
               </Suspense>
             )}
           </div>

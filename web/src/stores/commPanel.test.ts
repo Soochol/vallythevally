@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  CHAT_WINDOW_MIN_HEIGHT,
+  CHAT_WINDOW_MIN_WIDTH,
   clampCommPanelWidth,
   COMM_PANEL_DEFAULT_WIDTH,
   COMM_PANEL_MAX_WIDTH,
@@ -69,8 +71,8 @@ describe("commPanel store", () => {
     expect(useCommPanelStore.getState().width).toBe(360);
   });
 
-  it("clears only the opened tab unread count without touching other tabs", () => {
-    const tabs: readonly CommPanelTab[] = ["symbol", "news", "board", "chat"];
+  it("clears only the opened side sheet tab unread count without touching other tabs or chat", () => {
+    const tabs: readonly CommPanelTab[] = ["symbol", "news", "board"];
 
     for (const target of tabs) {
       hydrateCommPanelFromStorage();
@@ -84,7 +86,9 @@ describe("commPanel store", () => {
       const state = useCommPanelStore.getState();
       expect(state.open).toBe(true);
       expect(state.tab).toBe(target);
+      expect(state.chatOpen).toBe(false);
       expect(state.unreadByTab[target]).toBe(0);
+      expect(state.unreadByTab.chat).toBe(5);
 
       for (const other of tabs) {
         if (other === target) continue;
@@ -95,29 +99,59 @@ describe("commPanel store", () => {
     }
   });
 
-  it("toggles tabs and keeps chat unread suppressed while chat tab is open", () => {
+  it("toggles floating chat independently of side sheets and suppresses unread while open", () => {
     const store = useCommPanelStore.getState();
+    store.openTab("news");
     store.incrementUnreadChat();
     store.incrementUnreadChat();
     expect(useCommPanelStore.getState().unreadChat).toBe(2);
-
-    store.toggleTab("chat");
     expect(useCommPanelStore.getState().open).toBe(true);
-    expect(useCommPanelStore.getState().tab).toBe("chat");
+    expect(useCommPanelStore.getState().tab).toBe("news");
+
+    store.toggleChat();
+    expect(useCommPanelStore.getState().chatOpen).toBe(true);
     expect(useCommPanelStore.getState().unreadChat).toBe(0);
-
-    store.incrementUnreadChat();
-    expect(useCommPanelStore.getState().unreadChat).toBe(0);
-
-    store.toggleTab("chat");
-    expect(useCommPanelStore.getState().open).toBe(false);
-
-    store.openTab("news");
     expect(useCommPanelStore.getState().open).toBe(true);
     expect(useCommPanelStore.getState().tab).toBe("news");
 
     store.incrementUnreadChat();
+    expect(useCommPanelStore.getState().unreadChat).toBe(0);
+
+    store.close();
+    expect(useCommPanelStore.getState().open).toBe(false);
+    expect(useCommPanelStore.getState().chatOpen).toBe(true);
+
+    store.toggleChat();
+    expect(useCommPanelStore.getState().chatOpen).toBe(false);
+
+    store.incrementUnreadChat();
     expect(useCommPanelStore.getState().unreadChat).toBe(1);
+
+    store.openChat();
+    expect(useCommPanelStore.getState().chatOpen).toBe(true);
+    expect(useCommPanelStore.getState().unreadChat).toBe(0);
+
+    store.closeChat();
+    expect(useCommPanelStore.getState().chatOpen).toBe(false);
+  });
+
+  it("sanitizes and persists chatRect via setChatRect", () => {
+    const store = useCommPanelStore.getState();
+    store.setChatRect({ x: 120.4, y: 45.6, width: 100, height: 150 });
+    expect(useCommPanelStore.getState().chatRect).toEqual({
+      x: 120,
+      y: 46,
+      width: CHAT_WINDOW_MIN_WIDTH,
+      height: CHAT_WINDOW_MIN_HEIGHT,
+    });
+
+    store.setChatRect({ x: Number.NaN, y: 10, width: 320, height: 440 });
+    expect(useCommPanelStore.getState().chatRect).toEqual({
+      x: 120,
+      y: 46,
+      width: CHAT_WINDOW_MIN_WIDTH,
+      height: CHAT_WINDOW_MIN_HEIGHT,
+    });
   });
 
   it("opens news item, clears news unread, selects broadcast, and widens narrow news sheet to half", () => {
@@ -139,12 +173,14 @@ describe("commPanel store", () => {
     expect(useCommPanelStore.getState().selectedNewsId).toBe("b:bc-99");
   });
 
-  it("persists open, tab, width, sheetWidths, and chatBadgeMuted to localStorage", () => {
+  it("persists open, tab, width, sheetWidths, chatOpen, chatRect, and chatBadgeMuted to localStorage", () => {
     const store = useCommPanelStore.getState();
     store.openTab("board");
     store.setWidth(410);
     store.setSheetWidth("board", "wide");
     store.setSheetWidth("symbol", "narrow");
+    store.openChat();
+    store.setChatRect({ x: 320, y: 80, width: 380, height: 500 });
     store.setChatBadgeMuted(true);
     store.setPinnedSymbol("005930");
     store.setUnreadNews(5);
@@ -159,45 +195,85 @@ describe("commPanel store", () => {
       visibleUntilMs: 2000,
     });
 
+    const expected = {
+      open: true,
+      tab: "board",
+      width: 410,
+      sheetWidths: {
+        symbol: "narrow",
+        news: "narrow",
+        board: "wide",
+      },
+      chatOpen: true,
+      chatRect: {
+        x: 320,
+        y: 80,
+        width: 380,
+        height: 500,
+      },
+      chatBadgeMuted: true,
+    };
+
     const raw = localStorage.getItem(COMM_PANEL_STORAGE_KEY);
     expect(raw).not.toBeNull();
-    expect(JSON.parse(raw!)).toEqual({
-      open: true,
-      tab: "board",
-      width: 410,
-      sheetWidths: {
-        symbol: "narrow",
-        news: "narrow",
-        board: "wide",
-      },
-      chatBadgeMuted: true,
-    });
-
-    const restored = loadPersistedCommPanel(localStorage);
-    expect(restored).toEqual({
-      open: true,
-      tab: "board",
-      width: 410,
-      sheetWidths: {
-        symbol: "narrow",
-        news: "narrow",
-        board: "wide",
-      },
-      chatBadgeMuted: true,
-    });
+    expect(JSON.parse(raw!)).toEqual(expected);
+    expect(loadPersistedCommPanel(localStorage)).toEqual(expected);
   });
 
-  it("hydrates legacy JSON payloads missing sheetWidths using defaults", () => {
+  it("hydrates legacy JSON payloads and migrates legacy tab='chat' to floating chatOpen", () => {
     localStorage.setItem(
       COMM_PANEL_STORAGE_KEY,
       JSON.stringify({ open: true, tab: "news", width: 350, chatBadgeMuted: false }),
     );
-    const restored = loadPersistedCommPanel(localStorage);
-    expect(restored).toEqual({
+    expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: true,
       tab: "news",
       width: 350,
       sheetWidths: DEFAULT_SHEET_WIDTHS,
+      chatOpen: false,
+      chatRect: null,
+      chatBadgeMuted: false,
+    });
+
+    localStorage.setItem(
+      COMM_PANEL_STORAGE_KEY,
+      JSON.stringify({ open: true, tab: "chat", width: 360, chatBadgeMuted: true }),
+    );
+    expect(loadPersistedCommPanel(localStorage)).toEqual({
+      open: false,
+      tab: "symbol",
+      width: 360,
+      sheetWidths: DEFAULT_SHEET_WIDTHS,
+      chatOpen: true,
+      chatRect: null,
+      chatBadgeMuted: true,
+    });
+
+    localStorage.setItem(
+      COMM_PANEL_STORAGE_KEY,
+      JSON.stringify({ open: false, tab: "chat", width: 360, chatBadgeMuted: false }),
+    );
+    expect(loadPersistedCommPanel(localStorage)).toEqual({
+      open: false,
+      tab: "symbol",
+      width: 360,
+      sheetWidths: DEFAULT_SHEET_WIDTHS,
+      chatOpen: false,
+      chatRect: null,
+      chatBadgeMuted: false,
+    });
+
+    localStorage.setItem(
+      COMM_PANEL_STORAGE_KEY,
+      JSON.stringify({ open: true, tab: "unknown", chatOpen: false, chatRect: { x: "bad" } }),
+    );
+    expect(loadPersistedCommPanel(localStorage)).toEqual({
+      open: false,
+      tab: "symbol",
+      width: COMM_PANEL_DEFAULT_WIDTH,
+      sheetWidths: DEFAULT_SHEET_WIDTHS,
+      chatOpen: false,
+      chatRect: null,
       chatBadgeMuted: false,
     });
   });
