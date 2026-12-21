@@ -24,7 +24,6 @@ import { NicknameDialog, useResolvedNickname } from "./NicknameDialog";
 import {
   clampSheetDragWidth,
   nearestSheetPreset,
-  RAIL_RESERVE_PX,
   resolveSheetWidthPx,
   SHEET_MIN_DRAG_WIDTH,
   SHEET_PUSH_QUERY,
@@ -35,6 +34,7 @@ import {
   stepSheetPreset,
 } from "./sheetLayout";
 import { SymbolNotesTab } from "./SymbolNotesTab";
+import { useAvailableSheetWidth } from "./useAvailableSheetWidth";
 import "./community.css";
 
 const SHEET_TITLES: Readonly<Record<SideSheetTab, string>> = {
@@ -92,36 +92,6 @@ function usePanelEscape(open: boolean, layer: "workspace" | "page", close: () =>
   }, [close, layer, open]);
 }
 
-function useAvailableSheetWidth(containerRef?: RefObject<HTMLElement | null>): number {
-  const [availableWidth, setAvailableWidth] = useState<number>(() => {
-    const measured = containerRef?.current?.clientWidth;
-    if (measured && measured > 0) return measured - 8;
-    const viewport = typeof window === "undefined" ? 1440 : window.innerWidth;
-    return viewport - RAIL_RESERVE_PX;
-  });
-
-  useEffect(() => {
-    const target = containerRef?.current ?? null;
-    if (target !== null) {
-      const update = () => {
-        const w = target.clientWidth;
-        if (w > 0) setAvailableWidth(w - 8);
-      };
-      update();
-      if (typeof ResizeObserver !== "undefined") {
-        const observer = new ResizeObserver(update);
-        observer.observe(target);
-        return () => observer.disconnect();
-      }
-    }
-    const onResize = () => setAvailableWidth(window.innerWidth - RAIL_RESERVE_PX);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [containerRef]);
-
-  return Math.max(320, availableWidth);
-}
-
 interface RailSideSheetProps {
   readonly tab: SideSheetTab;
   readonly containerRef?: RefObject<HTMLElement | null>;
@@ -135,9 +105,11 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
   const nickname = useResolvedNickname();
 
   const preset = useCommPanelStore((s) => s.sheetWidths[tab]);
+  const sheetDragWidth = useCommPanelStore((s) => s.sheetDragWidth);
   const selectedNewsId = useCommPanelStore((s) => s.selectedNewsId);
   const selectedBoardPostId = useCommPanelStore((s) => s.selectedBoardPostId);
   const pinnedSymbol = useCommPanelStore((s) => s.pinnedSymbol);
+  const setSheetDragWidth = useCommPanelStore((s) => s.setSheetDragWidth);
   const setSheetWidth = useCommPanelStore((s) => s.setSheetWidth);
   const selectNewsItem = useCommPanelStore((s) => s.selectNewsItem);
   const openBoardPost = useCommPanelStore((s) => s.openBoardPost);
@@ -151,9 +123,8 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
   const symbolInfo = useSymbolInfo(tab === "symbol" ? effectiveSymbol : null).data;
 
   const isPush = useMediaQuery(SHEET_PUSH_QUERY);
-  const availableWidth = useAvailableSheetWidth(containerRef);
+  const availableWidth = useAvailableSheetWidth({ containerRef });
 
-  const [dragWidth, setDragWidth] = useState<number | null>(null);
   const [newsHasUnread, setNewsHasUnread] = useState(false);
   const [markingAllRead, setMarkingAllRead] = useState(false);
   const [boardEditorOpen, setBoardEditorOpen] = useState(false);
@@ -162,12 +133,16 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
   const sheetDragging = useRef<{ startX: number; startWidth: number; latestWidth: number } | null>(null);
 
   useEffect(() => {
-    setDragWidth(null);
+    setSheetDragWidth(null);
     sheetDragging.current = null;
-  }, [tab]);
+    return () => {
+      setSheetDragWidth(null);
+      sheetDragging.current = null;
+    };
+  }, [setSheetDragWidth, tab]);
 
   const resolvedWidth = resolveSheetWidthPx(preset, availableWidth);
-  const displayedWidth = dragWidth ?? resolvedWidth;
+  const displayedWidth = sheetDragWidth ?? resolvedWidth;
   const layout = sheetPaneLayoutFor(preset, resolvedWidth);
   const mode: SheetDisplayMode = isPush ? "push" : "overlay";
   const maxWidth = resolveSheetWidthPx("wide", availableWidth);
@@ -176,7 +151,7 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     sheetDragging.current = { startX: event.clientX, startWidth: resolvedWidth, latestWidth: resolvedWidth };
-    setDragWidth(resolvedWidth);
+    setSheetDragWidth(resolvedWidth);
   };
 
   const onSheetResizeMove = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -184,14 +159,14 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
     const delta = sheetDragging.current.startX - event.clientX;
     const next = clampSheetDragWidth(sheetDragging.current.startWidth + delta, availableWidth);
     sheetDragging.current.latestWidth = next;
-    setDragWidth(next);
+    setSheetDragWidth(next);
   };
 
   const onSheetResizeUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (sheetDragging.current === null) return;
     const finalWidth = sheetDragging.current.latestWidth;
     sheetDragging.current = null;
-    setDragWidth(null);
+    setSheetDragWidth(null);
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }

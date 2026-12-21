@@ -2,9 +2,6 @@ import { create } from "zustand";
 import type { BroadcastItem, InboxResponse } from "../api/community";
 
 export const COMM_PANEL_STORAGE_KEY = "vally.commPanel";
-export const COMM_PANEL_MIN_WIDTH = 280;
-export const COMM_PANEL_MAX_WIDTH = 480;
-export const COMM_PANEL_DEFAULT_WIDTH = 320;
 
 export const CHAT_WINDOW_MIN_WIDTH = 280;
 export const CHAT_WINDOW_MIN_HEIGHT = 320;
@@ -43,7 +40,6 @@ export function isSheetWidthPreset(value: unknown): value is SheetWidthPreset {
 interface PersistedCommPanel {
   readonly open: boolean;
   readonly tab: CommPanelTab;
-  readonly width: number;
   readonly sheetWidths: SheetWidthsMap;
   readonly chatOpen: boolean;
   readonly chatRect: ChatWindowRect | null;
@@ -51,6 +47,7 @@ interface PersistedCommPanel {
 }
 
 export interface CommPanelState extends PersistedCommPanel {
+  readonly sheetDragWidth: number | null;
   readonly pinnedSymbol: string | null;
   readonly unreadByTab: UnreadByTabMap;
   readonly unreadChat: number;
@@ -69,7 +66,7 @@ export interface CommPanelState extends PersistedCommPanel {
   selectNewsItem(newsId: string): void;
   selectBoardPost(postId: string | null): void;
   close(): void;
-  setWidth(width: number): void;
+  setSheetDragWidth(width: number | null): void;
   setSheetWidth(tab: SideSheetTab, preset: SheetWidthPreset): void;
   setSelectedNewsId(id: string | null): void;
   setSelectedBoardPostId(id: string | null): void;
@@ -82,9 +79,10 @@ export interface CommPanelState extends PersistedCommPanel {
   setChatBadgeMuted(muted: boolean): void;
 }
 
-export function clampCommPanelWidth(width: number): number {
-  if (!Number.isFinite(width)) return COMM_PANEL_DEFAULT_WIDTH;
-  return Math.min(COMM_PANEL_MAX_WIDTH, Math.max(COMM_PANEL_MIN_WIDTH, Math.round(width)));
+function sanitizeSheetDragWidth(width: number | null): number | null {
+  if (width === null || !Number.isFinite(width)) return null;
+  const rounded = Math.round(width);
+  return rounded > 0 ? rounded : null;
 }
 
 function sanitizeChatWindowRect(raw: unknown): ChatWindowRect | null {
@@ -136,7 +134,6 @@ function defaultPersisted(): PersistedCommPanel {
   return {
     open: false,
     tab: "symbol",
-    width: COMM_PANEL_DEFAULT_WIDTH,
     sheetWidths: { ...DEFAULT_SHEET_WIDTHS },
     chatOpen: false,
     chatRect: null,
@@ -158,7 +155,6 @@ export function loadPersistedCommPanel(storage: Pick<Storage, "getItem"> | null 
     return {
       open: legacyChatTab ? false : parsedTab !== null ? record.open === true : false,
       tab: parsedTab ?? fallback.tab,
-      width: typeof record.width === "number" ? clampCommPanelWidth(record.width) : fallback.width,
       sheetWidths: parseSheetWidths(record.sheetWidths),
       chatOpen: legacyChatTab ? record.open === true : record.chatOpen === true,
       chatRect: sanitizeChatWindowRect(record.chatRect),
@@ -184,7 +180,6 @@ function savePersistedCommPanel(state: PersistedCommPanel): void {
     const payload: PersistedCommPanel = {
       open: state.open,
       tab: state.tab,
-      width: state.width,
       sheetWidths: { ...state.sheetWidths },
       chatOpen: state.chatOpen,
       chatRect: state.chatRect === null ? null : { ...state.chatRect },
@@ -217,6 +212,7 @@ function withTabUnread(
 
 function createRuntimeDefaults(): Pick<
   CommPanelState,
+  | "sheetDragWidth"
   | "pinnedSymbol"
   | "unreadByTab"
   | "unreadChat"
@@ -226,6 +222,7 @@ function createRuntimeDefaults(): Pick<
   | "importantBanner"
 > {
   return {
+    sheetDragWidth: null,
     pinnedSymbol: null,
     unreadByTab: emptyUnreadByTab(),
     unreadChat: 0,
@@ -240,9 +237,12 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
   const updatePersisted = (updater: (state: CommPanelState) => Partial<CommPanelState>) =>
     set((prev) => {
       const patch = updater(prev);
-      const next = { ...prev, ...patch };
+      const sheetChanged = "open" in patch || "tab" in patch || "sheetWidths" in patch;
+      const finalPatch =
+        sheetChanged && prev.sheetDragWidth !== null ? { ...patch, sheetDragWidth: null } : patch;
+      const next = { ...prev, ...finalPatch };
       savePersistedCommPanel(next);
-      return patch;
+      return finalPatch;
     });
 
   return {
@@ -302,7 +302,11 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
         sheetWidths: postId !== null ? widenIfNarrow(prev.sheetWidths, "board") : prev.sheetWidths,
       })),
     close: () => updatePersisted(() => ({ open: false })),
-    setWidth: (width) => updatePersisted(() => ({ width: clampCommPanelWidth(width) })),
+    setSheetDragWidth: (width) =>
+      set((prev) => {
+        const next = sanitizeSheetDragWidth(width);
+        return prev.sheetDragWidth === next ? prev : { sheetDragWidth: next };
+      }),
     setSheetWidth: (tab, preset) =>
       updatePersisted((prev) => ({
         sheetWidths: prev.sheetWidths[tab] === preset ? prev.sheetWidths : { ...prev.sheetWidths, [tab]: preset },
