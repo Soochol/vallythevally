@@ -363,6 +363,42 @@ pub struct CreateMuteRequest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct MutedAccountView {
+    pub account_id: String,
+    pub display_name: String,
+    pub created_at_ms: i64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MuteListResponse {
+    pub mutes: Vec<MutedAccountView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ChatReplyView {
+    Available {
+        id: i64,
+        #[serde(rename = "authorName")]
+        author_name: String,
+        excerpt: String,
+    },
+    Unavailable {
+        id: Option<i64>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatAuthorSanctionView {
+    pub id: String,
+    pub duration: SanctionDuration,
+    pub expires_at_ms: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChatMessageView {
     pub id: i64,
     pub account_id: Option<String>,
@@ -371,6 +407,11 @@ pub struct ChatMessageView {
     pub is_mine: bool,
     pub body: String,
     pub hidden: bool,
+    pub vote_count: i64,
+    pub voted: bool,
+    pub reply_to: Option<ChatReplyView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub author_sanction: Option<ChatAuthorSanctionView>,
     pub created_at_ms: i64,
 }
 
@@ -385,6 +426,8 @@ pub struct ChatListResponse {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SendChatRequest {
     pub body: String,
+    #[serde(default)]
+    pub reply_to_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize)]

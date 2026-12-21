@@ -3,8 +3,8 @@ use super::live::{ConnectionGuard, LiveRecord};
 use super::model::{
     BroadcastListResponse, BroadcastResponse, ChatListResponse, CreateBroadcastRequest, CreateCommentRequest, CreateCommentResponse, CreateMuteRequest, CreatePostRequest, CreatePostResponse,
     CreateReportRequest, CreateReportResponse, CreateSanctionRequest, FeedSort, HidePostRequest, HidePostResponse, ImageUploadResponse, InboxResponse, LiveFocusRequest, MarkInboxReadRequest,
-    OpsReportsResponse, PickPostRequest, PickPostResponse, PostCategory, PostDetailResponse, PostKind, PostListResponse, ResolveReportsRequest, ResolveReportsResponse, SanctionListResponse,
-    SanctionResponse, SendChatRequest, SendChatResponse, UpdateNicknameRequest, UpdateNicknameResponse, VoteResponse,
+    MuteListResponse, OpsReportsResponse, PickPostRequest, PickPostResponse, PostCategory, PostDetailResponse, PostKind, PostListResponse, ResolveReportsRequest, ResolveReportsResponse,
+    SanctionListResponse, SanctionResponse, SendChatRequest, SendChatResponse, UpdateNicknameRequest, UpdateNicknameResponse, VoteResponse,
 };
 use super::policy::{
     DEFAULT_BROADCAST_HOURS, DISCLAIMER, MAX_BROADCAST_HOURS, validate_broadcast_content, validate_chat_body, validate_comment_body, validate_nickname, validate_report_reason,
@@ -52,10 +52,11 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/v1/community/comments/{id}", delete(delete_comment))
         .route("/v1/community/posts/{id}/vote", post(toggle_vote))
         .route("/v1/community/reports", post(create_report))
-        .route("/v1/community/mutes", post(add_mute))
+        .route("/v1/community/mutes", get(list_mutes).post(add_mute))
         .route("/v1/community/mutes/{account_id}", delete(remove_mute))
         .route("/v1/community/chat", get(list_chat).post(send_chat))
         .route("/v1/community/chat/{id}", delete(delete_chat))
+        .route("/v1/community/chat/{id}/vote", post(toggle_chat_vote))
         .route("/v1/community/inbox", get(get_inbox))
         .route("/v1/community/inbox/read", post(mark_inbox_read))
         .route("/v1/community/broadcasts/{id}/dismiss", post(dismiss_broadcast))
@@ -278,6 +279,12 @@ async fn create_report(State(state): Shared, headers: HeaderMap, body: Bytes) ->
     Ok((StatusCode::CREATED, Json(CreateReportResponse { id: created.id, report_count: created.report_count, folded: created.folded })))
 }
 
+async fn list_mutes(State(state): Shared, headers: HeaderMap) -> Result<Json<MuteListResponse>, ApiError> {
+    let (_, session) = state.session(&headers).await?;
+    let mutes = store::list_mutes(&state.store, session.account).await?;
+    Ok(Json(MuteListResponse { mutes }))
+}
+
 async fn add_mute(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, session) = state.session(&headers).await?;
@@ -285,6 +292,9 @@ async fn add_mute(State(state): Shared, headers: HeaderMap, body: Bytes) -> Resu
     let target = AccountId::from_base64url(request.account_id.trim()).map_err(|_| ApiError::invalid_request("계정 식별자가 맞지 않습니다"))?;
     if target == session.account {
         return Err(ApiError::invalid_request("자기 자신은 차단할 수 없습니다"));
+    }
+    if state.roles().is_operator(target) {
+        return Err(ApiError::invalid_request("운영자는 차단할 수 없습니다"));
     }
     store::add_mute(&state.store, session.account, target.to_base64url(), state.clock.now_ms()).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -319,12 +329,22 @@ async fn send_chat(State(state): Shared, headers: HeaderMap, body: Bytes) -> Res
     let request: SendChatRequest = parse_body(&body)?;
     let clean_body = validate_chat_body(&request.body).map_err(ApiError::invalid_request)?;
     let is_operator = state.roles().is_operator(session.account);
-    let created = store::send_chat(&state.store, session.account, nickname, is_operator, clean_body, state.clock.now_ms())
+    let created = store::send_chat(&state.store, session.account, nickname, is_operator, clean_body, request.reply_to_id, state.clock.now_ms())
         .await
         .map_err(map_write_error)?;
     let event_id = created.live_event.id;
     state.live_hub.publish(created.live_event);
     Ok((StatusCode::CREATED, Json(SendChatResponse { message: created.message, event_id })))
+}
+
+async fn toggle_chat_vote(State(state): Shared, Path(id): Path<i64>, headers: HeaderMap) -> Result<Json<VoteResponse>, ApiError> {
+    state.require_same_origin_json(&headers)?;
+    let (_, session) = state.session(&headers).await?;
+    let outcome = store::toggle_chat_vote(&state.store, session.account, id, state.clock.now_ms())
+        .await
+        .map_err(map_write_error)?;
+    state.live_hub.publish(outcome.live_event);
+    Ok(Json(VoteResponse { voted: outcome.voted, vote_count: outcome.vote_count }))
 }
 
 async fn delete_chat(State(state): Shared, Path(id): Path<i64>, headers: HeaderMap) -> Result<StatusCode, ApiError> {
@@ -365,6 +385,15 @@ async fn dismiss_broadcast(State(state): Shared, Path(id): Path<String>, headers
         .map_err(map_write_error)?;
     state.live_hub.publish(live_event);
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct ChatLiveRef {
+    id: i64,
+}
+
+fn parse_chat_event_id(payload: &str) -> Option<i64> {
+    serde_json::from_str::<ChatLiveRef>(payload).ok().map(|item| item.id)
 }
 
 #[derive(Deserialize)]
@@ -465,7 +494,31 @@ impl LiveStreamState {
                 if !self.should_deliver(&record) {
                     continue;
                 }
-                let event = Event::default().id(record.id.to_string()).event(record.kind).data(record.payload);
+                let payload = if record.kind == "chat" {
+                    let Some(chat_id) = parse_chat_event_id(&record.payload) else {
+                        continue;
+                    };
+                    let projected = match store::get_chat_message_for_viewer(
+                        &self.state.store,
+                        chat_id,
+                        self.account,
+                        self.state.clock.now_ms(),
+                        &self.state.config.operator.accounts,
+                    )
+                    .await
+                    {
+                        Ok(Some(view)) => view,
+                        Ok(None) => continue,
+                        Err(_) => return None,
+                    };
+                    let Ok(serialized) = serde_json::to_string(&projected) else {
+                        continue;
+                    };
+                    serialized
+                } else {
+                    record.payload
+                };
+                let event = Event::default().id(record.id.to_string()).event(record.kind).data(payload);
                 return Some((Ok(event), self));
             }
             if self.replay_more {

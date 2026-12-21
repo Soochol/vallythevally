@@ -1,6 +1,6 @@
 use super::super::live::LiveRecord;
 use super::super::model::{
-    BroadcastKind, BroadcastSeverity, BroadcastView, InboxItemView, ReportItemView, ReportTargetKind, SanctionDuration, SanctionView, SymbolSpikeView,
+    BroadcastKind, BroadcastSeverity, BroadcastView, InboxItemView, MutedAccountView, ReportItemView, ReportTargetKind, SanctionDuration, SanctionView, SymbolSpikeView,
 };
 use super::super::policy::{PINNED_NOTICE_LIMIT, REPORT_AUTO_FOLD_THRESHOLD};
 use super::{CommunityWriteError, broadcast_from_row, insert_live_event_in, new_id};
@@ -8,7 +8,10 @@ use crate::store::{Store, Verdict, append_audit_in, encode_error};
 use contract::audit::AuditEvent;
 use contract::device::DeviceKeyFingerprint;
 use contract::ticket::AccountId;
-use sqlx::Row;
+use sqlx::{QueryBuilder, Row, Sqlite};
+use std::collections::HashMap;
+
+const UNKNOWN_MUTED_DISPLAY_NAME: &str = "알 수 없는 사용자";
 
 const REPORT_SPIKE_WINDOW_MS: i64 = 3_600_000;
 const REPORT_SPIKE_MIN_POSTS: i64 = 3;
@@ -130,6 +133,99 @@ pub(crate) async fn create_report(
             })
         })
         .await?
+}
+
+pub(crate) async fn list_mutes(store: &Store, account: AccountId) -> Result<Vec<MutedAccountView>, sqlx::Error> {
+    let account_key = account.to_base64url();
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT muted_account_id, created_at_ms FROM community_mutes WHERE account_id = $1 ORDER BY created_at_ms DESC, rowid DESC",
+    )
+    .bind(&account_key)
+    .fetch_all(&store.readers)
+    .await?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let mut decoded_ids: Vec<(String, [u8; 16])> = Vec::with_capacity(rows.len());
+    for (muted_key, _) in &rows {
+        if let Ok(target) = AccountId::from_base64url(muted_key) {
+            decoded_ids.push((muted_key.clone(), *target.as_bytes()));
+        }
+    }
+
+    let mut nicknames: HashMap<Vec<u8>, String> = HashMap::new();
+    if !decoded_ids.is_empty() {
+        let mut qb = QueryBuilder::<Sqlite>::new("SELECT id, nickname FROM accounts WHERE id IN (");
+        let mut sep = qb.separated(", ");
+        for (_, bytes) in &decoded_ids {
+            sep.push_bind(bytes.as_slice());
+        }
+        qb.push(")");
+        for row in qb.build().fetch_all(&store.readers).await? {
+            let id_bytes: Vec<u8> = row.try_get("id")?;
+            let nickname: Option<String> = row.try_get("nickname")?;
+            if let Some(nick) = nickname.map(|value| value.trim().to_owned()).filter(|value| !value.is_empty()) {
+                nicknames.insert(id_bytes, nick);
+            }
+        }
+    }
+
+    let missing_keys: Vec<String> = rows
+        .iter()
+        .map(|(muted_key, _)| muted_key)
+        .filter(|muted_key| {
+            AccountId::from_base64url(muted_key)
+                .ok()
+                .and_then(|target| nicknames.get(target.as_bytes().as_slice()))
+                .is_none()
+        })
+        .cloned()
+        .collect();
+
+    let mut fallback_names: HashMap<String, String> = HashMap::new();
+    if !missing_keys.is_empty() {
+        let mut snap_qb = QueryBuilder::<Sqlite>::new(
+            "SELECT account_key, author_name_snapshot FROM (SELECT account_id AS account_key, author_name_snapshot, created_at_ms FROM community_chat_messages WHERE account_id IN (",
+        );
+        let mut sep = snap_qb.separated(", ");
+        for key in &missing_keys {
+            sep.push_bind(key);
+        }
+        snap_qb.push(") UNION ALL SELECT author_account AS account_key, author_name_snapshot, created_at_ms FROM community_posts WHERE author_account IN (");
+        let mut sep = snap_qb.separated(", ");
+        for key in &missing_keys {
+            sep.push_bind(key);
+        }
+        snap_qb.push(") UNION ALL SELECT author_account AS account_key, author_name_snapshot, created_at_ms FROM community_comments WHERE author_account IN (");
+        let mut sep = snap_qb.separated(", ");
+        for key in &missing_keys {
+            sep.push_bind(key);
+        }
+        snap_qb.push(")) ORDER BY created_at_ms DESC");
+        for row in snap_qb.build().fetch_all(&store.readers).await? {
+            let key: String = row.try_get("account_key")?;
+            if fallback_names.contains_key(&key) {
+                continue;
+            }
+            let snapshot: String = row.try_get("author_name_snapshot")?;
+            let trimmed = snapshot.trim();
+            if !trimmed.is_empty() {
+                fallback_names.insert(key, trimmed.to_owned());
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(rows.len());
+    for (muted_key, created_at_ms) in rows {
+        let display_name = AccountId::from_base64url(&muted_key)
+            .ok()
+            .and_then(|target| nicknames.get(target.as_bytes().as_slice()).cloned())
+            .or_else(|| fallback_names.get(&muted_key).cloned())
+            .unwrap_or_else(|| UNKNOWN_MUTED_DISPLAY_NAME.to_owned());
+        out.push(MutedAccountView { account_id: muted_key, display_name, created_at_ms });
+    }
+    Ok(out)
 }
 
 pub(crate) async fn add_mute(store: &Store, account: AccountId, muted_account: String, now_ms: i64) -> Result<(), sqlx::Error> {
