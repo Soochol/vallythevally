@@ -3,8 +3,13 @@ import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { PhoneResultTable } from "./PhoneResultTable";
+import { PhoneScreenerView, type PhoneScreenerViewProps } from "./PhoneScreenerView";
 import { ScreenerPanel, type ScreenerSurface } from "./ScreenerPanel";
 import type { ScreenerTableSlotProps } from "./ScreenerResults";
+
+const renderPhoneScreenerView = (props: PhoneScreenerViewProps) => (
+  <PhoneScreenerView {...props} />
+);
 
 const renderPhoneScreenerTable = (props: ScreenerTableSlotProps) => (
   <PhoneResultTable
@@ -38,6 +43,7 @@ export interface PhoneScreenerProps {
 
 export function PhoneScreener({ open, onOpenStock }: PhoneScreenerProps) {
   const phoneSymbol = usePhoneShellStore((s) => s.symbol);
+  const screenerTab = usePhoneShellStore((s) => s.screenerTab);
   const openStock = useCallback(
     (row: ScreenerRow, listSymbols: readonly SymbolCode[]) => {
       onOpenStock(row.symbol, {
@@ -55,10 +61,12 @@ export function PhoneScreener({ open, onOpenStock }: PhoneScreenerProps) {
     () => ({
       selectedSymbol: phoneSymbol,
       fitColumns: false,
+      editingDraft: screenerTab !== "results",
       onOpenStock: openStock,
       renderTable: renderPhoneScreenerTable,
+      renderPhoneView: renderPhoneScreenerView,
     }),
-    [phoneSymbol, openStock],
+    [phoneSymbol, screenerTab, openStock],
   );
   if (!open) return null;
   return (
