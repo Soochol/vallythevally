@@ -5,6 +5,7 @@ import io
 import json
 import os
 from pathlib import Path
+import tempfile
 import threading
 import time
 import unittest
@@ -121,6 +122,30 @@ class FakeServer:
                         note = body.get("note")
                         if note is not None and len(note) > 40:
                             return self.reply(400, {"code": "invalid_request", "message": "메모는 40자 이하여야 합니다"})
+                        extra_fields = set(body) - {"baseVersion", "themes", "note", "reasons"}
+                        if extra_fields:
+                            return self.reply(400, {"code": "invalid_request", "message": "알 수 없는 필드가 있습니다"})
+                        if "reasons" in body:
+                            reasons = body["reasons"]
+                            if not isinstance(reasons, list):
+                                return self.reply(400, {"code": "invalid_request", "message": "reasons는 배열이어야 합니다"})
+                            for entry in reasons:
+                                if not isinstance(entry, dict) or set(entry) - {"theme", "symbol", "reason", "source"}:
+                                    return self.reply(400, {"code": "invalid_request", "message": "사유 형식이 맞지 않습니다"})
+                                if not all(isinstance(entry.get(key), str) and entry[key].strip() for key in ("theme", "symbol", "reason")):
+                                    return self.reply(400, {"code": "invalid_request", "message": "사유 필수 항목이 비어 있습니다"})
+                                if len(entry["reason"]) > 200:
+                                    return self.reply(400, {"code": "invalid_request", "message": "사유는 200자 이하여야 합니다"})
+                                source = entry.get("source")
+                                if source is not None:
+                                    if not isinstance(source, dict) or set(source) - {"name", "url"}:
+                                        return self.reply(400, {"code": "invalid_request", "message": "출처 형식이 맞지 않습니다"})
+                                    name = source.get("name")
+                                    source_url = source.get("url")
+                                    if not isinstance(name, str) or not name.strip() or len(name) > 40:
+                                        return self.reply(400, {"code": "invalid_request", "message": "출처 이름은 1~40자여야 합니다"})
+                                    if not isinstance(source_url, str) or not source_url.startswith("https://") or len(source_url) > 512:
+                                        return self.reply(400, {"code": "invalid_request", "message": "출처 주소는 https://로 시작해야 합니다"})
                         fake.catalog = {
                             "version": fake.catalog["version"] + 1,
                             "updatedAtMs": int(time.time() * 1000),
@@ -701,6 +726,134 @@ class CatalogCliTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertEqual(self.source.version, 4)
         self.assertFalse(self.source.deleted)
+
+    def write_reasons_file(self, content):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = Path(directory.name) / "reasons.json"
+        if isinstance(content, str):
+            path.write_text(content, encoding="utf-8")
+        else:
+            path.write_text(json.dumps(content, ensure_ascii=False), encoding="utf-8")
+        return str(path)
+
+    def test_catalog_publish_with_reasons_sends_normalized_reasons_array(self):
+        self.source.seed(("AI 반도체", ["005930", "042700"]), ("금융", ["009150"]))
+        reasons_path = self.write_reasons_file(
+            [
+                {
+                    "theme": " AI 반도체 ",
+                    "symbol": " 042700 ",
+                    "reason": " HBM 본더 수주 확대 ",
+                    "source": {"name": " 한국경제 ", "url": " https://www.hankyung.com/article/1 "},
+                },
+                {
+                    "theme": "금융",
+                    "symbol": "009150",
+                    "reason": "배당 정책 변경",
+                },
+                {
+                    "theme": "AI 반도체",
+                    "symbol": "005930",
+                    "reason": "대표 종목 유지",
+                    "source": None,
+                },
+            ]
+        )
+        expected_reasons = [
+            {
+                "theme": "AI 반도체",
+                "symbol": "042700",
+                "reason": "HBM 본더 수주 확대",
+                "source": {"name": "한국경제", "url": "https://www.hankyung.com/article/1"},
+            },
+            {
+                "theme": "금융",
+                "symbol": "009150",
+                "reason": "배당 정책 변경",
+            },
+            {
+                "theme": "AI 반도체",
+                "symbol": "005930",
+                "reason": "대표 종목 유지",
+            },
+        ]
+
+        code, out, err = self.run_cli("catalog", "publish", "--to", self.target.url, "--note", "사유 포함", "--reasons", reasons_path)
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("사유 3건 포함", out)
+        self.assertIn("게시했습니다(v1)", out)
+        self.assertEqual(len(self.target.catalog_puts), 1)
+        self.assertEqual(self.target.catalog_puts[0]["reasons"], expected_reasons)
+
+        self.source.seed(("AI 반도체", ["005930", "042700", "403870"]), ("금융", ["009150"]))
+        code, out, err = self.run_cli("--json", "catalog", "publish", "--to", self.target.url, "--reasons", reasons_path)
+        self.assertEqual((code, err), (0, ""))
+        answer = json.loads(out)
+        self.assertEqual((answer["result"], answer["version"], answer["reasons"]), ("published", 2, 3))
+        self.assertEqual(self.target.catalog_puts[-1]["reasons"], expected_reasons)
+
+    def test_catalog_publish_with_reasons_dry_run_validates_and_sends_no_put(self):
+        self.source.seed(("AI 반도체", ["005930", "042700"]))
+        reasons_path = self.write_reasons_file(
+            [
+                {
+                    "theme": "AI 반도체",
+                    "symbol": "042700",
+                    "reason": "신규 편입",
+                    "source": {"name": "매일경제", "url": "https://www.mk.co.kr/news/1"},
+                },
+                {
+                    "theme": "AI 반도체",
+                    "symbol": "005930",
+                    "reason": "핵심 종목",
+                },
+            ]
+        )
+
+        code, out, err = self.run_cli("catalog", "publish", "--to", self.target.url, "--reasons", reasons_path, "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("+ AI 반도체 (종목 2개)", out)
+        self.assertIn("사유 2건 포함", out)
+        self.assertIn("--dry-run이라 게시하지 않았습니다", out)
+        self.assertEqual(self.target.catalog_puts, [])
+
+        code, out, err = self.run_cli("--json", "catalog", "publish", "--to", self.target.url, "--reasons", reasons_path, "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        answer = json.loads(out)
+        self.assertEqual((answer["result"], answer["version"], answer["reasons"]), ("dry_run", 0, 2))
+        self.assertEqual(self.target.catalog_puts, [])
+
+    def test_catalog_publish_with_invalid_reasons_file_refuses_before_any_http_request(self):
+        self.source.seed(("AI 반도체", ["005930"]))
+        missing_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(missing_dir.cleanup)
+        missing_path = str(Path(missing_dir.name) / "missing.json")
+
+        bad_cases = [
+            ("missing_file", missing_path),
+            ("broken_json", self.write_reasons_file("{not json")),
+            ("non_array", self.write_reasons_file({"theme": "AI 반도체"})),
+            ("non_object_entry", self.write_reasons_file(["bad"])),
+            ("unknown_entry_key", self.write_reasons_file([{"theme": "AI 반도체", "symbol": "005930", "reason": "사유", "extra": "x"}])),
+            ("missing_theme", self.write_reasons_file([{"symbol": "005930", "reason": "사유"}])),
+            ("blank_symbol", self.write_reasons_file([{"theme": "AI 반도체", "symbol": "   ", "reason": "사유"}])),
+            ("non_string_reason", self.write_reasons_file([{"theme": "AI 반도체", "symbol": "005930", "reason": 123}])),
+            ("non_object_source", self.write_reasons_file([{"theme": "AI 반도체", "symbol": "005930", "reason": "사유", "source": "https://example.com"}])),
+            ("missing_source_url", self.write_reasons_file([{"theme": "AI 반도체", "symbol": "005930", "reason": "사유", "source": {"name": "매체"}}])),
+            ("blank_source_name", self.write_reasons_file([{"theme": "AI 반도체", "symbol": "005930", "reason": "사유", "source": {"name": " ", "url": "https://example.com"}}])),
+            ("unknown_source_key", self.write_reasons_file([{"theme": "AI 반도체", "symbol": "005930", "reason": "사유", "source": {"name": "매체", "url": "https://example.com", "date": "2026"}}])),
+        ]
+
+        for name, path in bad_cases:
+            for extra_args in ((), ("--dry-run",)):
+                code, out, err = self.run_cli("catalog", "publish", "--to", self.target.url, "--reasons", path, *extra_args)
+                self.assertEqual((code, out), (1, ""), (name, extra_args))
+                self.assertTrue(err.strip(), (name, extra_args))
+
+        self.assertEqual(self.source.theme_gets, 0)
+        self.assertEqual(self.target.catalog_gets, 0)
+        self.assertEqual(self.target.catalog_puts, [])
 
 
 if __name__ == "__main__":
