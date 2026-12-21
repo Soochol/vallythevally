@@ -82,18 +82,7 @@ function SegmentTabs<T extends string>({ label, values, labels, value, size, onS
   );
 }
 
-function AddThemePopover({
-  desktop,
-  themeCount,
-  onCreateTheme,
-  onImportWatchlist,
-  catalog,
-  catalogUpdated = false,
-  onOpenCatalogImport,
-  catalogEditor = false,
-  publishCatalogVersion,
-  onOpenCatalogPublish,
-}: Pick<
+export type AddThemeContentProps = Pick<
   Props,
   | "themeCount"
   | "onCreateTheme"
@@ -104,29 +93,42 @@ function AddThemePopover({
   | "catalogEditor"
   | "publishCatalogVersion"
   | "onOpenCatalogPublish"
-> & { desktop: boolean }) {
-  const [open, setOpen] = useState(false);
+> & {
+  readonly open: boolean;
+  readonly onClose: () => void;
+};
+
+export function AddThemeContent({
+  open,
+  onClose,
+  themeCount,
+  onCreateTheme,
+  onImportWatchlist,
+  catalog,
+  catalogUpdated = false,
+  onOpenCatalogImport,
+  catalogEditor = false,
+  publishCatalogVersion,
+  onOpenCatalogPublish,
+}: AddThemeContentProps) {
   const [name, setName] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [notices, setNotices] = useState<string[]>([]);
-  const titleId = useId();
-  const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const groups = useWatchlistImport();
 
   useEffect(() => {
-    if (open) input.current?.focus();
+    if (open) {
+      setProblem(null);
+      setNotices([]);
+      input.current?.focus();
+    }
   }, [open]);
-
-  const close = () => {
-    setOpen(false);
-    setProblem(null);
-  };
 
   const catalogReady = isCatalogAvailable(catalog);
   const catalogUpdatedDate = catalogReady ? formatCatalogUpdatedDate(catalog.updatedAtMs) : "";
 
-  const content = (
+  return (
     <>
       <div className="hm-add-pop-head">
         <b>새 테마 만들기</b>
@@ -141,7 +143,7 @@ function AddThemePopover({
             setName("");
             setProblem(null);
             setNotices([]);
-            setOpen(false);
+            onClose();
           } else {
             setProblem(result.problem);
           }
@@ -203,7 +205,7 @@ function AddThemePopover({
             type="button"
             className="hm-add-pop-import-btn"
             onClick={() => {
-              close();
+              onClose();
               onOpenCatalogImport();
             }}
           >
@@ -224,7 +226,7 @@ function AddThemePopover({
             type="button"
             className="hm-add-pop-import-btn"
             onClick={() => {
-              close();
+              onClose();
               onOpenCatalogPublish();
             }}
           >
@@ -235,6 +237,51 @@ function AddThemePopover({
         </>
       )}
     </>
+  );
+}
+
+function AddThemePopover({
+  desktop,
+  themeCount,
+  onCreateTheme,
+  onImportWatchlist,
+  catalog,
+  catalogUpdated = false,
+  onOpenCatalogImport,
+  catalogEditor = false,
+  publishCatalogVersion,
+  onOpenCatalogPublish,
+}: Pick<
+  Props,
+  | "themeCount"
+  | "onCreateTheme"
+  | "onImportWatchlist"
+  | "catalog"
+  | "catalogUpdated"
+  | "onOpenCatalogImport"
+  | "catalogEditor"
+  | "publishCatalogVersion"
+  | "onOpenCatalogPublish"
+> & { desktop: boolean }) {
+  const [open, setOpen] = useState(false);
+  const titleId = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const close = () => setOpen(false);
+
+  const content = (
+    <AddThemeContent
+      open={open}
+      onClose={close}
+      themeCount={themeCount}
+      onCreateTheme={onCreateTheme}
+      onImportWatchlist={onImportWatchlist}
+      catalog={catalog}
+      catalogUpdated={catalogUpdated}
+      onOpenCatalogImport={onOpenCatalogImport}
+      catalogEditor={catalogEditor}
+      publishCatalogVersion={publishCatalogVersion}
+      onOpenCatalogPublish={onOpenCatalogPublish}
+    />
   );
 
   return (
@@ -247,11 +294,7 @@ function AddThemePopover({
         aria-expanded={open}
         data-catalog-updated={catalogUpdated ? "true" : undefined}
         title={catalogUpdated ? "테마 추가 · 추천 테마가 갱신되었습니다" : undefined}
-        onClick={() => {
-          setOpen((value) => !value);
-          setProblem(null);
-          setNotices([]);
-        }}
+        onClick={() => setOpen((value) => !value)}
       >
         <PlusIcon size={12} />
         <span>테마 추가</span>

@@ -9,6 +9,7 @@ import { heatmapCatalogQuery } from "../../api/heatmapCatalog";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfos } from "../../api/queries";
 import { formatKstClockSeconds } from "../../lib/time";
+import { describeMarketDay } from "../../lib/marketSession";
 import { isCatalogAvailable, parseCatalogSeenVersion } from "../../lib/heatmapCatalog";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { isTypingTarget } from "../../lib/typingTarget";
@@ -20,7 +21,10 @@ import { useUiStore, useVenue } from "../../stores/ui";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { ErrorState } from "../overlay/State";
 import { ownsChartKeyboard } from "../../ui/topLayer";
+import { STALE_AFTER_SECONDS } from "../pages/Freshness";
 import { PageFrame } from "../pages/PageFrame";
+import { usePhoneShellStore } from "../phone-shell/phoneState";
+import type { PhoneHeatmapTabId } from "../phone-shell/routes";
 import { Notice } from "../ui/Notice";
 import { boardRows, tradedState } from "./arrange";
 import { CatalogImportDialog } from "./CatalogImportDialog";
@@ -32,6 +36,7 @@ import { HeatmapList } from "./HeatmapList";
 import { HeatmapOverview } from "./HeatmapOverview";
 import { HeatmapToolbar } from "./HeatmapToolbar";
 import { HeatmapZoom } from "./HeatmapZoom";
+import { PhoneHeatmapView } from "./PhoneHeatmapView";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
 import {
   applySettingsToPrefs,
@@ -116,9 +121,16 @@ export function HeatmapPage() {
   useEffect(() => {
     setParamsRef.current = setParams;
   }, [setParams]);
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const storedPhoneTab = usePhoneShellStore((state) => state.heatmapTab);
+  const setHeatmapTab = usePhoneShellStore((state) => state.setHeatmapTab);
   const [prefs, setPrefs] = useState<StoredHeatmapPrefs>(() => loadHeatmapPrefs());
   const prefsRef = useRef(prefs);
-  const settings = useMemo(() => parseSettings(params, prefs), [params, prefs]);
+  const effectivePrefs = useMemo<StoredHeatmapPrefs>(
+    () => (desktop ? prefs : { ...prefs, view: storedPhoneTab }),
+    [desktop, prefs, storedPhoneTab],
+  );
+  const settings = useMemo(() => parseSettings(params, effectivePrefs), [params, effectivePrefs]);
 
   const commitPrefs = useCallback((nextPrefs: StoredHeatmapPrefs) => {
     prefsRef.current = nextPrefs;
@@ -148,8 +160,34 @@ export function HeatmapPage() {
     }
     const next = { ...settings, ...patch };
     commitPrefs(applySettingsToPrefs(prefsRef.current, next));
-    setParamsRef.current((current) => withSettings(current, next), { replace: true });
-  }, [settings, commitPrefs, setZoom]);
+    setParamsRef.current((current) => {
+      const hadView = current.has("view");
+      const out = withSettings(current, next);
+      if (!desktop && hadView) out.set("view", next.view);
+      return out;
+    }, { replace: true });
+  }, [settings, commitPrefs, setZoom, desktop]);
+
+  const selectPhoneView = useCallback((nextView: PhoneHeatmapTabId) => {
+    setHeatmapTab(nextView);
+    if (nextView === settings.view) {
+      if (settings.zoom !== null) setZoom(null, false);
+      setParamsRef.current((current) => {
+        if (current.get("view") === nextView) return current;
+        const out = new URLSearchParams(current);
+        out.set("view", nextView);
+        return out;
+      }, { replace: true });
+      return;
+    }
+    const switched = switchViewPrefs(prefsRef.current, settings, nextView);
+    commitPrefs(switched.prefs);
+    setParamsRef.current((current) => {
+      const out = withSettings(current, switched.settings);
+      out.set("view", nextView);
+      return out;
+    }, { replace: true });
+  }, [settings, commitPrefs, setHeatmapTab, setZoom]);
 
   const changeViewSort = useCallback((view: HeatmapView, patch: Partial<ViewSortPrefs>) => {
     const nextPrefs = applyViewSortPatch(prefsRef.current, view, patch);
@@ -161,7 +199,6 @@ export function HeatmapPage() {
   }, [commitPrefs]);
   const venue = useVenue();
   const publicMode = usePublicMode();
-  const desktop = useMediaQuery(DESKTOP_QUERY);
   const catalogEditor = useCatalogEditor();
   const catalogSeen = useUiStore((state) => parseCatalogSeenVersion(state.extra.heatmapCatalogSeen));
   const [query, setQuery] = useState("");
@@ -385,20 +422,94 @@ export function HeatmapPage() {
     </div>
   );
 
-  return (
-    <PageFrame
-      title="히트맵"
-      fullWidth
-      freshness={noThemes ? undefined : {
+  const desktopFreshness = useCallback(
+    (nowSec: number, serverClosed: boolean | undefined) => {
+      const { openNow } = describeMarketDay(nowSec, serverClosed);
+      const stale = openNow && latest !== null && nowSec - latest > STALE_AFTER_SECONDS;
+      return {
         clock: { receivedAt: latest, failed },
         content: (
           <>
-            {freshness}
+            {!stale && <span>{freshness}</span>}
             {displayBoard && <DataAgeNote recordedAt={displayBoard.asOf} cadence="heatmapBoard" />}
             <SaveBadge state={actions.saveState} />
           </>
         ),
-      }}
+      };
+    },
+    [latest, failed, freshness, displayBoard, actions.saveState],
+  );
+
+  const dialogs = (
+    <>
+      {catalogImportOpen && catalog && (
+        <CatalogImportDialog
+          catalog={catalog}
+          mine={mineThemes}
+          names={nameOf}
+          onImport={(pickedIds, mode) => actions.importFromCatalog(catalog.themes, pickedIds, mode)}
+          onClose={() => setCatalogImportOpen(false)}
+        />
+      )}
+      {catalogPublishOpen && catalogEditor && rawCatalog && (
+        <CatalogPublishDialog
+          catalog={rawCatalog}
+          mine={mineThemes}
+          names={nameOf}
+          onPublished={handleCatalogPublished}
+          onClose={() => setCatalogPublishOpen(false)}
+        />
+      )}
+    </>
+  );
+
+  if (!desktop) {
+    return (
+      <>
+        <PhoneHeatmapView
+          scopeRef={scopeRef}
+          activeView={settings.view}
+          onSelectView={selectPhoneView}
+          settings={settings}
+          onChangeSettings={patchSettings}
+          settled={settled}
+          failed={failed}
+          cause={cause}
+          publicMode={publicMode}
+          onRetry={retry}
+          sections={sections}
+          zoomedSection={zoomedSection}
+          choices={choices}
+          names={nameOf}
+          tradedState={settled ? traded : "known"}
+          query={query}
+          searchMatchCount={searchMatchCount}
+          onQueryChange={setQuery}
+          latest={latest}
+          edit={actions}
+          onZoom={openZoom}
+          onExitZoom={exitZoom}
+          onSelectZoomTheme={selectZoomTheme}
+          catalog={catalog}
+          catalogUpdated={catalogUpdated}
+          onImportAllCatalog={catalog ? importAllCatalog : undefined}
+          onOpenCatalogImport={catalog ? openCatalogImport : undefined}
+          catalogEditor={catalogEditor}
+          publishCatalogVersion={catalogEditor && rawCatalog ? rawCatalog.version : undefined}
+          onOpenCatalogPublish={catalogEditor && rawCatalog ? () => setCatalogPublishOpen(true) : undefined}
+          autoUpdate={autoUpdate}
+          onImportWatchlist={actions.importFromWatchlist}
+        />
+        {dialogs}
+      </>
+    );
+  }
+
+  return (
+    <PageFrame
+      title="히트맵"
+      fullWidth
+      freshness={noThemes ? undefined : desktopFreshness}
     >
       <div ref={scopeRef} className="hm-pinned-scope" data-zoomed={zoomedSection !== null ? "" : undefined}>
         {!noThemes && (
@@ -438,24 +549,7 @@ export function HeatmapPage() {
         {settled && failed && <Notice tone="warning" action={{ label: "다시 시도", onClick: retry }}>{cause} · 마지막으로 받은 보드를 흐리게 보이고 있습니다.{publicMode ? "" : " 자동으로 다시 받습니다."}</Notice>}
         <div ref={bodyRef} className="hm-body" data-stale={settled && failed ? "" : undefined}>{body}</div>
       </div>
-      {catalogImportOpen && catalog && (
-        <CatalogImportDialog
-          catalog={catalog}
-          mine={mineThemes}
-          names={nameOf}
-          onImport={(pickedIds, mode) => actions.importFromCatalog(catalog.themes, pickedIds, mode)}
-          onClose={() => setCatalogImportOpen(false)}
-        />
-      )}
-      {catalogPublishOpen && catalogEditor && rawCatalog && (
-        <CatalogPublishDialog
-          catalog={rawCatalog}
-          mine={mineThemes}
-          names={nameOf}
-          onPublished={handleCatalogPublished}
-          onClose={() => setCatalogPublishOpen(false)}
-        />
-      )}
+      {dialogs}
     </PageFrame>
   );
 }

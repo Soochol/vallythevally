@@ -1,4 +1,5 @@
 import { type DragEvent, memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { HeatmapThemeSummary } from "../../api/generated/HeatmapThemeSummary";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolSearch } from "../../api/queries";
@@ -12,6 +13,7 @@ import { ChevronIcon, CloseIcon, ExpandIcon, GripIcon, MoreIcon, PenIcon, PlusIc
 import { Menu, type MenuItem } from "../menu/Menu";
 import { EmptyState } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
+import { PhoneStockRow } from "../phone-ui/PhoneStockRow";
 import { boardRows, sortRows, type SnapshotRow } from "./arrange";
 import { BreadthBar } from "./HeatmapGroup";
 import type { HeatmapSection } from "./HeatmapPage";
@@ -76,8 +78,22 @@ function useLiveRowQuote(row: SnapshotRow) {
   const { code } = row;
   const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(code, listener), [code]);
   const { quote } = useSyncExternalStore(subscribe, () => quoteBook.get(code));
-  if (quote) return { price: quote.price, rate: quote.changeRate, expected: quote.source === "expected" };
-  return { price: row.price, rate: row.changeRate, expected: false };
+  if (quote) return { quote, price: quote.price, rate: quote.changeRate, expected: quote.source === "expected" };
+  return { quote: null, price: row.price, rate: row.changeRate, expected: false };
+}
+
+function formatPhoneGroupSummary(summary: HeatmapThemeSummary | null, rowCount: number): string {
+  if (!summary) return `${rowCount}종목`;
+  const parts: string[] = [];
+  if (summary.tradedMillionWon > 0) {
+    parts.push(formatKrwCompact(summary.tradedMillionWon, "full"));
+  }
+  const breadth: string[] = [];
+  if (summary.rising > 0) breadth.push(`상승 ${summary.rising}`);
+  if (summary.falling > 0) breadth.push(`하락 ${summary.falling}`);
+  if (breadth.length === 0 && summary.flat > 0) breadth.push(`보합 ${summary.flat}`);
+  if (breadth.length > 0) parts.push(breadth.join(" "));
+  return parts.length > 0 ? parts.join(" · ") : `${rowCount}종목`;
 }
 
 export const ListRow = memo(function ListRow({
@@ -101,12 +117,110 @@ export const ListRow = memo(function ListRow({
   onTransferStock,
   onStockDragChange,
 }: RowProps) {
-  const { price, rate, expected } = useLiveRowQuote(row);
+  const { quote: liveQuote, price, rate, expected } = useLiveRowQuote(row);
   const [dragging, setDragging] = useState(false);
+  const usePhoneRow = !desktop || variant === "stacked";
   const rateText = rate === null ? "–" : formatPercent(rate);
   const priceText = price === null ? "–" : formatPrice(price, false);
-  const traded = row.tradedMillionWon === null ? "–" : formatKrwCompact(row.tradedMillionWon, variant === "stacked" ? "full" : "short");
+  const traded = row.tradedMillionWon === null ? "–" : formatKrwCompact(row.tradedMillionWon, "short");
   const side = rate === null ? "none" : rateSide(rate);
+
+  if (usePhoneRow) {
+    return (
+      <li className="hm-list-item" data-drop-row={dropMark}>
+        <div
+          className="hm-list-phone-row"
+          data-code={row.code}
+          data-side={side}
+          data-dragging={dragging ? "" : undefined}
+          draggable={dndEnabled}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            onMenu(row.code, event.clientX, event.clientY);
+          }}
+          onDragStart={(event) => {
+            if (!dndEnabled || (event.target as Element).closest(".hm-list-row-more")) {
+              event.preventDefault();
+              return;
+            }
+            event.stopPropagation();
+            event.dataTransfer.effectAllowed = "all";
+            event.dataTransfer.setData("text/plain", row.code);
+            dragRef.current = { kind: "stock", fromThemeId: themeId, code: row.code };
+            setDragging(true);
+            onStockDragChange?.(true);
+          }}
+          onDragEnd={() => {
+            setDragging(false);
+            onStockDragChange?.(false);
+            onClearMarks();
+            dragRef.current = null;
+          }}
+          onDragOver={(event) => {
+            const drag = dragRef.current;
+            if (!drag || drag.kind !== "stock") return;
+            const sameGroup = drag.fromThemeId === themeId;
+            if (sameGroup && (!dndEnabled || drag.code === row.code)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const copy = !sameGroup && event.shiftKey;
+            if (!sameGroup) onStockGroupDrop?.(copy ? "copy" : "move");
+            if (sameGroup || customSort) {
+              onRowMark(row.code, lowerHalf(event) ? "after" : "before");
+            }
+          }}
+          onDragLeave={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              onRowMark(row.code, null);
+            }
+          }}
+          onDrop={(event) => {
+            const drag = dragRef.current;
+            if (!drag || drag.kind !== "stock") return;
+            event.preventDefault();
+            event.stopPropagation();
+            const after = lowerHalf(event);
+            const copy = event.shiftKey;
+            onClearMarks();
+            onStockDragChange?.(false);
+            dragRef.current = null;
+            if (drag.fromThemeId === themeId) {
+              if (dndEnabled && drag.code !== row.code) onReorderSymbol(drag.code, row.code, after);
+            } else {
+              onTransferStock(drag.fromThemeId, drag.code, copy, row.code, after);
+            }
+          }}
+        >
+          <PhoneStockRow
+            code={row.code}
+            name={row.name}
+            quote={liveQuote}
+            price={liveQuote?.price ?? row.price}
+            changeRate={liveQuote?.changeRate ?? row.changeRate}
+            tradedMillionWon={liveQuote?.tradedMillionWon ?? row.tradedMillionWon}
+            expected={expected}
+            className="hm-list-phone-stock"
+            onClick={() => onSend(row)}
+          />
+          {showMore && (
+            <button
+              type="button"
+              className="hm-list-row-more"
+              aria-label={`${row.name} 메뉴`}
+              aria-haspopup="menu"
+              onClick={(event) => {
+                event.stopPropagation();
+                const box = event.currentTarget.getBoundingClientRect();
+                onMenu(row.code, box.right, box.bottom);
+              }}
+            >
+              <MoreIcon size={16} />
+            </button>
+          )}
+        </div>
+      </li>
+    );
+  }
   const rateMarks = (
     <span className="hm-list-rate" data-side={side} data-level={variant === "chip" ? rateIntensityLevel(rate, range) : undefined}>
       {rateText}
@@ -207,31 +321,16 @@ export const ListRow = memo(function ListRow({
           }
         }}
       >
-        {variant === "stacked" ? (
-          <>
-            <span className="hm-list-name">{row.name}</span>
-            {rateMarks}
-            <span className="hm-list-meta">
-              <span className="hm-list-code">{row.code}</span>
-              {" · "}
-              <span className="hm-list-traded">{traded}</span>
-            </span>
-            {priceMarks}
-          </>
-        ) : (
-          <>
-            <span className="hm-list-row-grip" aria-hidden="true">
-              <GripIcon size={11} />
-            </span>
-            <span className="hm-list-name">{row.name}</span>
-            {priceMarks}
-            {rateMarks}
-            <span className="hm-list-traded">
-              {traded}
-              {sharePercent !== null && <i className="hm-list-share" aria-hidden="true" style={{ width: `${sharePercent}%` }} />}
-            </span>
-          </>
-        )}
+        <span className="hm-list-row-grip" aria-hidden="true">
+          <GripIcon size={11} />
+        </span>
+        <span className="hm-list-name">{row.name}</span>
+        {priceMarks}
+        {rateMarks}
+        <span className="hm-list-traded">
+          {traded}
+          {sharePercent !== null && <i className="hm-list-share" aria-hidden="true" style={{ width: `${sharePercent}%` }} />}
+        </span>
         {showMore && (
           <button
             type="button"
@@ -468,7 +567,10 @@ const ListGroup = memo(function ListGroup({
   }, []);
 
   const openMenu = useCallback((code: SymbolCode, x: number, y: number) => {
-    root.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`)?.focus();
+    const target =
+      root.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`) ??
+      root.current?.querySelector<HTMLElement>(`.hm-list-phone-row[data-code="${code}"] .phone-stock-row`);
+    target?.focus();
     setMenu({ code, kind: "actions", x, y });
   }, []);
 
@@ -546,6 +648,88 @@ const ListGroup = memo(function ListGroup({
         dragRef.current = null;
       }}
     >
+      {!desktop ? (
+        <div
+          className="hm-phone-group-bar"
+          data-side={weightedSide}
+          data-adding={adding ? "" : undefined}
+          data-deleting={deleting ? "" : undefined}
+        >
+          {renaming ? (
+            <RenameField
+              title={section.title}
+              onCommit={(nextName) => onCommitRename(section.key, nextName)}
+              onCancel={onCancelRename}
+            />
+          ) : (
+            <button
+              type="button"
+              className="hm-phone-group-toggle"
+              aria-expanded={!collapsed}
+              onClick={() => onToggle(section.key)}
+            >
+              <h2 className="hm-phone-group-title">{section.title}</h2>
+              <span className="hm-phone-group-summary">
+                {formatPhoneGroupSummary(summary, rows.length)}
+              </span>
+            </button>
+          )}
+
+          {!renaming && (
+            <span className="hm-list-avg" data-side={weightedSide} aria-label={`거래대금 가중 평균 ${weightedText}`}>
+              {weightedText}
+            </span>
+          )}
+
+          {deleting ? (
+            <span className="hm-list-del-confirm">
+              <button
+                type="button"
+                className="hm-list-mini"
+                data-danger=""
+                aria-label={`${section.title} 지우기 확인`}
+                onClick={() => onConfirmDelete(section.key)}
+              >
+                지우기
+              </button>
+              <button
+                type="button"
+                className="hm-list-mini"
+                aria-label={`${section.title} 지우기 취소`}
+                onClick={onCancelDelete}
+              >
+                취소
+              </button>
+            </span>
+          ) : (
+            <>
+              <button
+                ref={groupMenuBtn}
+                type="button"
+                className="hm-list-head-more"
+                data-zoom-trigger={section.key}
+                aria-label={`${section.title} 메뉴`}
+                aria-haspopup="menu"
+                aria-expanded={groupMenuOpen}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setGroupMenuOpen((open) => !open);
+                }}
+              >
+                <MoreIcon size={16} />
+              </button>
+              {groupMenuOpen && (
+                <Menu
+                  label={`${section.title} 메뉴`}
+                  root={groupMenuBtn}
+                  items={groupMenuItems}
+                  onClose={() => setGroupMenuOpen(false)}
+                />
+              )}
+            </>
+          )}
+        </div>
+      ) : (
       <div
         className="hm-list-head"
         data-side={weightedSide}
@@ -724,6 +908,7 @@ const ListGroup = memo(function ListGroup({
           </span>
         )}
       </div>
+      )}
 
       {!collapsed && (
         <>

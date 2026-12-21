@@ -3,6 +3,8 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent } from "../../lib/format";
 import { rateSide } from "../../lib/heat/colors";
 import { DESKTOP_QUERY, TOUCH_QUERY, useMediaQuery } from "../../lib/media";
+import { MoreIcon } from "../../ui/icons";
+import { Menu, type MenuItem } from "../menu/Menu";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { arrange, boardRows, sortRows, type SnapshotRow } from "./arrange";
 import { SummaryLine } from "./HeatmapGroup";
@@ -48,11 +50,13 @@ export function HeatmapZoom({
   const send = useSendSymbol();
   const mapWrapRef = useRef<HTMLDivElement>(null);
   const listRootRef = useRef<HTMLUListElement>(null);
+  const zoomMenuBtn = useRef<HTMLButtonElement>(null);
   const dragRef = useRef<ListDrag | null>(null);
 
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [zoomMenuOpen, setZoomMenuOpen] = useState(false);
   const [menu, setMenu] = useState<TileMenuState | null>(null);
   const [rowMark, setRowMark] = useState<{ code: SymbolCode; mark: "before" | "after" } | null>(null);
 
@@ -60,6 +64,7 @@ export function HeatmapZoom({
     setAdding(false);
     setRenaming(false);
     setDeleting(false);
+    setZoomMenuOpen(false);
     setMenu(null);
     setRowMark(null);
   }, [section.key]);
@@ -105,7 +110,10 @@ export function HeatmapZoom({
   }, []);
   const sendRow = useCallback((row: SnapshotRow) => send({ code: row.code, name: row.name }), [send]);
   const openListMenu = useCallback((code: SymbolCode, x: number, y: number) => {
-    listRootRef.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`)?.focus();
+    const target =
+      listRootRef.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`) ??
+      listRootRef.current?.querySelector<HTMLElement>(`.hm-list-phone-row[data-code="${code}"] .phone-stock-row`);
+    target?.focus();
     setMenu({ code, kind: "actions", x, y });
   }, []);
   const reorderRow = useCallback((code: SymbolCode, targetCode: SymbolCode, after: boolean) => edit.reorderSymbol(section.key, code, targetCode, after), [edit, section.key]);
@@ -113,8 +121,81 @@ export function HeatmapZoom({
     edit.transferStock(fromId, section.key, code, { copy, targetCode, after });
   }, [edit, section.key]);
 
+  const phoneZoomMenuItems: MenuItem[] = [
+    { kind: "action", label: "종목 추가", onSelect: () => setAdding((open) => !open) },
+    { kind: "action", label: "이름 바꾸기", onSelect: () => setRenaming(true) },
+    ...(prevTheme ? [{ kind: "action" as const, label: `이전 테마 · ${prevTheme.title}`, onSelect: () => onSelectTheme(prevTheme.key) }] : []),
+    ...(nextTheme ? [{ kind: "action" as const, label: `다음 테마 · ${nextTheme.title}`, onSelect: () => onSelectTheme(nextTheme.key) }] : []),
+    { kind: "separator" },
+    {
+      kind: "action",
+      label: "지우기",
+      danger: true,
+      onSelect: () => {
+        if (section.symbols.length === 0) edit.removeTheme(section.key);
+        else setDeleting(true);
+      },
+    },
+  ];
+
   return (
     <section className="hm-zoom" aria-label={`${section.title} 확대`}>
+      {!desktop ? (
+        <header className="phone-hm-zoom-bar">
+          <button type="button" className="phone-hm-zoom-back" onClick={onExit}>
+            ← 전체 지도
+          </button>
+          {renaming ? (
+            <RenameField
+              title={section.title}
+              onCommit={(nextName) => {
+                setRenaming(false);
+                edit.rename(section.key, nextName);
+              }}
+              onCancel={() => setRenaming(false)}
+            />
+          ) : (
+            <h2 className="phone-hm-zoom-title">{section.title}</h2>
+          )}
+          {!renaming && (
+            <span className="phone-hm-zoom-rate" data-side={weightedSide} aria-label={`거래대금 가중 평균 ${weightedText}`}>
+              {weightedText}
+            </span>
+          )}
+          {deleting ? (
+            <span className="hm-list-del-confirm">
+              <button type="button" className="hm-list-mini" data-danger="" aria-label={`${section.title} 지우기 확인`} onClick={() => { setDeleting(false); edit.removeTheme(section.key); }}>
+                지우기
+              </button>
+              <button type="button" className="hm-list-mini" aria-label={`${section.title} 지우기 취소`} onClick={() => setDeleting(false)}>
+                취소
+              </button>
+            </span>
+          ) : (
+            <>
+              <button
+                ref={zoomMenuBtn}
+                type="button"
+                className="phone-shell-icon-btn"
+                aria-label={`${section.title} 메뉴`}
+                aria-haspopup="menu"
+                aria-expanded={zoomMenuOpen}
+                onClick={() => setZoomMenuOpen((open) => !open)}
+              >
+                <MoreIcon size={18} />
+              </button>
+              {zoomMenuOpen && (
+                <Menu
+                  label={`${section.title} 메뉴`}
+                  root={zoomMenuBtn}
+                  items={phoneZoomMenuItems}
+                  onClose={() => setZoomMenuOpen(false)}
+                />
+              )}
+            </>
+          )}
+        </header>
+      ) : (
       <header className="hm-zoom-crumb">
         <button type="button" className="hm-zoom-back" onClick={onExit}>
           ‹ 전체 테마
@@ -156,6 +237,7 @@ export function HeatmapZoom({
           다음 ›
         </button>
       </header>
+      )}
 
       <div className="hm-zoom-layout">
         <div className="hm-zoom-map-col">
@@ -185,6 +267,7 @@ export function HeatmapZoom({
 
         <aside className="hm-zoom-side" aria-label={`${section.title} 종목 목록`}>
           {section.theme.summary && <SummaryLine summary={section.theme.summary} names={names} />}
+          {desktop && (
           <div className="hm-zoom-actions">
             {deleting ? (
               <span className="hm-list-del-confirm">
@@ -228,6 +311,7 @@ export function HeatmapZoom({
               </>
             )}
           </div>
+          )}
 
           {adding && (
             <InlineSymbolAdd
@@ -238,12 +322,14 @@ export function HeatmapZoom({
             />
           )}
 
+          {desktop && (
           <div className="hm-zoom-cols" aria-hidden="true">
             <span>종목 {visibleRows.length}</span>
             <span>현재가</span>
             <span>등락률</span>
             <span>거래대금</span>
           </div>
+          )}
 
           {visibleRows.length === 0 ? (
             <div className="hm-list-empty">

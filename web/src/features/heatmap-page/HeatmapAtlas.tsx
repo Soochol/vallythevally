@@ -2,6 +2,7 @@ import { memo, useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent } from "../../lib/format";
 import { needsStrongInk, rateFill, rateSide } from "../../lib/heat/colors";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { ExpandIcon } from "../../ui/icons";
 import { boardRows, type SnapshotRow } from "./arrange";
 import { arrangeAtlas, ATLAS_TILE_CAP, type CollapsedAtlasCell, type ExpandedAtlasCell } from "./atlas";
@@ -35,6 +36,7 @@ interface ExpandedCellProps {
   themes: readonly ThemeChoice[];
   names: ReadonlyMap<SymbolCode, string>;
   query: string;
+  desktop: boolean;
   edit: InlineEditActions;
   onZoom(themeId: string): void;
 }
@@ -49,6 +51,7 @@ const AtlasExpandedCell = memo(function AtlasExpandedCell({
   themes,
   names,
   query,
+  desktop,
   edit,
   onZoom,
 }: ExpandedCellProps) {
@@ -81,7 +84,7 @@ const AtlasExpandedCell = memo(function AtlasExpandedCell({
         height: `${(cell.rect.h / layoutH) * 100}%`,
       }}
     >
-      {cell.hasHead && (
+      {cell.hasHead && (desktop ? (
         <button
           type="button"
           className="hm-atlas-head"
@@ -94,7 +97,12 @@ const AtlasExpandedCell = memo(function AtlasExpandedCell({
           <span className="hm-atlas-head-rate" data-side={weightedSide}>{weightedText}</span>
           <ExpandIcon size={10} />
         </button>
-      )}
+      ) : (
+        <div className="hm-atlas-head" data-zoom-trigger={section.key}>
+          <span className="hm-atlas-head-name">{section.title}</span>
+          <span className="hm-atlas-head-rate" data-side={weightedSide}>{weightedText}</span>
+        </div>
+      ))}
       <div className="hm-atlas-body">
         <ThemeMap
           theme={current}
@@ -190,6 +198,7 @@ export const HeatmapAtlas = memo(function HeatmapAtlas({
   edit,
   onZoom,
 }: HeatmapAtlasProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const canvasRef = useRef<HTMLDivElement>(null);
   const measured = useElementSize(canvasRef);
   const snappedW = Math.floor(measured.w / SNAP_PX) * SNAP_PX;
@@ -252,6 +261,7 @@ export const HeatmapAtlas = memo(function HeatmapAtlas({
                 themes={themes}
                 names={names}
                 query={query}
+                desktop={desktop}
                 edit={edit}
                 onZoom={onZoom}
               />
