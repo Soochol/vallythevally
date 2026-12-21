@@ -371,3 +371,74 @@ async fn futures_price_failure_does_not_fail_job_and_preserves_futures_flow_samp
         assert_eq!(samples.iter().filter(|s| matches!(s.value, SampleValue::FuturesPrice { .. })).count(), 0, "{mode}");
     }
 }
+
+#[tokio::test]
+async fn transient_current_price_failure_does_not_latch_backfill_and_recovers_on_next_minute() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    let clock = Clock::fake(at(8, 45));
+    let kis = FakeKis::default();
+    let rest = build_kis_rest(&kis, &clock, dir.path());
+    let job = IntradaySamplesJob::with_master(Arc::new(FakeMaster { archive: synthetic_master_zip() }));
+
+    tick(&job, &rest, &shared, &clock).await;
+    assert_eq!(kis.count_tr("FHMIF10000000"), 1);
+    assert_eq!(kis.count_tr("FHKIF03020200"), 0);
+
+    clock.jump(60);
+    kis.empty_price_output.store(true, Ordering::SeqCst);
+    tick(&job, &rest, &shared, &clock).await;
+    assert_eq!(kis.count_tr("FHMIF10000000"), 2);
+    assert_eq!(kis.count_tr("FHKIF03020200"), 0, "현재 분 일시 실패는 분봉 보충을 앞당겨 잠그지 않아야 한다");
+
+    clock.jump(60);
+    kis.empty_price_output.store(false, Ordering::SeqCst);
+    tick(&job, &rest, &shared, &clock).await;
+    assert_eq!(kis.count_tr("FHMIF10000000"), 3);
+    assert_eq!(kis.count_tr("FHKIF03020200"), 1, "다음 분 틱에서 직전 누락 분을 분봉으로 보충해야 한다");
+
+    let price_samples: Vec<Sample> = read_samples(&shared)
+        .into_iter()
+        .filter(|s| matches!(s.value, SampleValue::FuturesPrice { index: IndexFutures::Kospi200, .. }))
+        .collect();
+    assert_eq!(price_samples.len(), 3);
+    for m in [45, 46, 47] {
+        assert_eq!(
+            price_samples.iter().filter(|s| s.at == at(8, m).unix()).count(),
+            1,
+            "08:{m:02} 선물 가격 표본이 채워져야 한다"
+        );
+    }
+    let backfilled_46 = price_samples.iter().find(|s| s.at == at(8, 46).unix()).unwrap();
+    match &backfilled_46.value {
+        SampleValue::FuturesPrice { price, base_price, basis, open_interest, volume, .. } => {
+            assert_eq!(*price, 364.00);
+            assert_eq!(*base_price, 362.00);
+            assert_eq!(*basis, None);
+            assert_eq!(*open_interest, None);
+            assert_eq!(*volume, Some(460));
+        }
+        other => panic!("예상치 못한 표본: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn weekday_holiday_skips_futures_price_polling_and_does_not_write_price_samples() {
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    let cal_dir = shared.join("calendar");
+    std::fs::create_dir_all(&cal_dir).unwrap();
+    std::fs::write(cal_dir.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261209}]}"#).unwrap();
+
+    let clock = Clock::fake(at(9, 0));
+    let kis = FakeKis::default();
+    let rest = build_kis_rest(&kis, &clock, dir.path());
+    let job = IntradaySamplesJob::with_master(Arc::new(FakeMaster { archive: synthetic_master_zip() }));
+
+    tick(&job, &rest, &shared, &clock).await;
+    assert_eq!(kis.count_tr("FHMIF10000000"), 0);
+    assert_eq!(kis.count_tr("FHKIF03020200"), 0);
+    let samples = read_samples(&shared);
+    assert_eq!(samples.iter().filter(|s| matches!(s.value, SampleValue::FuturesPrice { .. })).count(), 0);
+}

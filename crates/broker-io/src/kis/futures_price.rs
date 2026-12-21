@@ -45,9 +45,9 @@ impl FuturesPriceSource for KisFuturesPrice {
             let row = body.output1.first().ok_or_else(empty_price_error)?;
             let price = positive_float(&row.futs_prpr).ok_or_else(empty_price_error)?;
             let base_price = positive_float(&row.futs_sdpr).ok_or_else(empty_price_error)?;
-            let basis = parse_float(&row.mrkt_basis).or_else(|| parse_float(&row.basis));
-            let open_interest = parse_signed_i64(&row.hts_otst_stpl_qty);
-            let volume = parse_signed_i64(&row.acml_vol);
+            let basis = float(&row.mrkt_basis).or_else(|| float(&row.basis));
+            let open_interest = signed_whole(&row.hts_otst_stpl_qty);
+            let volume = signed_whole(&row.acml_vol);
             Ok(FuturesPriceQuote { contract_code: code, contract_month: month, price, base_price, basis, open_interest, volume })
         })
     }
@@ -94,7 +94,7 @@ impl FuturesPriceSource for KisFuturesPrice {
                     earliest_on_page = Some(earliest_on_page.map_or(floored_time, |prev| prev.min(floored_time)));
                     if (SESSION_OPEN..=SESSION_CLOSE).contains(&floored_time) {
                         let at = KstTime::from_kst_civil(date, floored_time);
-                        bars_by_at.entry(at).or_insert(FuturesMinuteBar { at, price, volume: parse_signed_i64(&row.cntg_vol) });
+                        bars_by_at.entry(at).or_insert(FuturesMinuteBar { at, price, volume: signed_whole(&row.cntg_vol) });
                     }
                 }
                 let Some(earliest) = earliest_on_page else {
@@ -128,23 +128,8 @@ fn empty_minute_error() -> SourceError {
     SourceError::Malformed("한투 지수선물 분봉 응답이 비어 있습니다".to_owned())
 }
 
-fn parse_float(text: &str) -> Option<f64> {
-    let trimmed = text.trim();
-    if trimmed.contains(',') {
-        let cleaned: String = trimmed.chars().filter(|c| *c != ',').collect();
-        float(&cleaned)
-    } else {
-        float(trimmed)
-    }
-}
-
 fn positive_float(text: &str) -> Option<f64> {
-    parse_float(text).filter(|&v| v > 0.0)
-}
-
-fn parse_signed_i64(text: &str) -> Option<i64> {
-    let trimmed = text.trim();
-    signed_whole(trimmed.strip_prefix('+').unwrap_or(trimmed))
+    float(text).filter(|&v| v > 0.0)
 }
 
 fn hhmmss(time: TimeOfDay) -> String {

@@ -125,28 +125,63 @@ pub struct HttpMasterDownload {
     base_url: String,
 }
 
+pub(crate) enum UnpackError {
+    Archive,
+    Encoding,
+}
+
+pub(crate) fn build_master_http_client() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder().tls_backend_rustls().timeout(DOWNLOAD_TIMEOUT).build().map_err(reqwest::Error::without_url)
+}
+
+pub(crate) async fn fetch_master_archive(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, String> {
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|e| if e.is_timeout() { "시간 초과".to_owned() } else { "연결 실패".to_owned() })?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {}", status.as_u16()));
+    }
+    let body = response.bytes().await.map_err(|_| "본문 읽기 실패".to_owned())?;
+    if body.len() > MAX_ARCHIVE_BYTES {
+        return Err("압축 파일이 너무 큽니다".to_owned());
+    }
+    Ok(body.to_vec())
+}
+
+pub(crate) fn unpack_mst_archive(archive: &[u8]) -> Result<String, UnpackError> {
+    let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(|_| UnpackError::Archive)?;
+    for index in 0..zip.len() {
+        let file = zip.by_index(index).map_err(|_| UnpackError::Archive)?;
+        if !file.name().ends_with(".mst") {
+            continue;
+        }
+        let mut raw = Vec::new();
+        file.take(MAX_FILE_BYTES).read_to_end(&mut raw).map_err(|_| UnpackError::Archive)?;
+        let (text, _, had_errors) = encoding_rs::EUC_KR.decode(&raw);
+        if had_errors {
+            return Err(UnpackError::Encoding);
+        }
+        return Ok(text.into_owned());
+    }
+    Err(UnpackError::Archive)
+}
+
 impl HttpMasterDownload {
     pub fn new(base_url: String) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder().tls_backend_rustls().timeout(DOWNLOAD_TIMEOUT).build().map_err(reqwest::Error::without_url)?;
+        let client = build_master_http_client()?;
         Ok(HttpMasterDownload { client, base_url })
     }
 }
 
 impl MasterDownload for HttpMasterDownload {
     fn download(&self, market: MasterMarket) -> BoxFuture<'static, Result<Vec<u8>, MasterError>> {
-        let request = self.client.get(format!("{}{}", self.base_url, market.archive_path()));
+        let client = self.client.clone();
+        let url = format!("{}{}", self.base_url.trim_end_matches('/'), market.archive_path());
         Box::pin(async move {
-            let failed = |why: String| MasterError::Download(market, why);
-            let response = request.send().await.map_err(|e| failed(if e.is_timeout() { "시간 초과".into() } else { "연결 실패".into() }))?;
-            let status = response.status();
-            if !status.is_success() {
-                return Err(failed(format!("HTTP {}", status.as_u16())));
-            }
-            let body = response.bytes().await.map_err(|_| failed("본문 읽기 실패".into()))?;
-            if body.len() > MAX_ARCHIVE_BYTES {
-                return Err(failed("압축 파일이 너무 큽니다".into()));
-            }
-            Ok(body.to_vec())
+            fetch_master_archive(&client, &url).await.map_err(|why| MasterError::Download(market, why))
         })
     }
 }
@@ -184,7 +219,10 @@ pub async fn load_master(download: &dyn MasterDownload, previous: Option<MasterC
     let (kospi, kosdaq) = futures::future::join(download.download(MasterMarket::Kospi), download.download(MasterMarket::Kosdaq)).await;
     let mut listing = MasterListing { stocks: Vec::new(), counts: MasterCounts::default(), unrecognized: Vec::new() };
     for (market, archive) in [(MasterMarket::Kospi, kospi?), (MasterMarket::Kosdaq, kosdaq?)] {
-        let text = unpack(market, &archive)?;
+        let text = unpack_mst_archive(&archive).map_err(|err| match err {
+            UnpackError::Archive => MasterError::Archive(market),
+            UnpackError::Encoding => MasterError::Encoding(market),
+        })?;
         let rows = parse_master(market, &text)?;
         for row in rows {
             match classify(&row) {
@@ -200,24 +238,6 @@ pub async fn load_master(download: &dyn MasterDownload, previous: Option<MasterC
         }
     }
     Ok(listing)
-}
-
-fn unpack(market: MasterMarket, archive: &[u8]) -> Result<String, MasterError> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(|_| MasterError::Archive(market))?;
-    for index in 0..zip.len() {
-        let file = zip.by_index(index).map_err(|_| MasterError::Archive(market))?;
-        if !file.name().ends_with(".mst") {
-            continue;
-        }
-        let mut raw = Vec::new();
-        file.take(MAX_FILE_BYTES).read_to_end(&mut raw).map_err(|_| MasterError::Archive(market))?;
-        let (text, _, had_errors) = encoding_rs::EUC_KR.decode(&raw);
-        if had_errors {
-            return Err(MasterError::Encoding(market));
-        }
-        return Ok(text.into_owned());
-    }
-    Err(MasterError::Archive(market))
 }
 
 pub fn parse_master(market: MasterMarket, text: &str) -> Result<Vec<ListingRow>, MasterError> {

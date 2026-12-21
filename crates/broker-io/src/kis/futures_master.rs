@@ -1,17 +1,13 @@
 use std::collections::BTreeMap;
 use std::fmt;
-use std::io::{Cursor, Read};
-use std::time::Duration;
 
 use domain::{KstDate, Weekday};
 use futures::future::BoxFuture;
 
-pub const DEFAULT_MASTER_BASE_URL: &str = "https://new.real.download.dws.co.kr";
+use super::master::{UnpackError, build_master_http_client, fetch_master_archive, unpack_mst_archive};
+
 pub const INDEX_FUTURES_MASTER_ARCHIVE_PATH: &str = "/common/master/fo_idx_code_mts.mst.zip";
 
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(60);
-const MAX_ARCHIVE_BYTES: usize = 32 * 1024 * 1024;
-const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const REQUIRED_COLUMNS: usize = 9;
 const PRODUCT_KIND_INDEX_FUTURES: &str = "1";
 const KOSPI200_UNDERLYING_CODE: &str = "2001";
@@ -70,55 +66,28 @@ pub struct HttpFuturesMasterDownload {
 
 impl HttpFuturesMasterDownload {
     pub fn new(base_url: String) -> Result<Self, reqwest::Error> {
-        let client = reqwest::Client::builder().tls_backend_rustls().timeout(DOWNLOAD_TIMEOUT).build().map_err(reqwest::Error::without_url)?;
+        let client = build_master_http_client()?;
         Ok(HttpFuturesMasterDownload { client, base_url })
     }
 }
 
 impl FuturesMasterDownload for HttpFuturesMasterDownload {
     fn download_index_futures_master(&self) -> BoxFuture<'static, Result<Vec<u8>, FuturesMasterError>> {
+        let client = self.client.clone();
         let url = format!("{}{INDEX_FUTURES_MASTER_ARCHIVE_PATH}", self.base_url.trim_end_matches('/'));
-        let request = self.client.get(url);
         Box::pin(async move {
-            let response = request
-                .send()
-                .await
-                .map_err(|e| FuturesMasterError::Download(if e.is_timeout() { "시간 초과".into() } else { "연결 실패".into() }))?;
-            let status = response.status();
-            if !status.is_success() {
-                return Err(FuturesMasterError::Download(format!("HTTP {}", status.as_u16())));
-            }
-            let body = response.bytes().await.map_err(|_| FuturesMasterError::Download("본문 읽기 실패".into()))?;
-            if body.len() > MAX_ARCHIVE_BYTES {
-                return Err(FuturesMasterError::Download("압축 파일이 너무 큽니다".into()));
-            }
-            Ok(body.to_vec())
+            fetch_master_archive(&client, &url).await.map_err(FuturesMasterError::Download)
         })
     }
 }
 
 pub async fn load_kospi200_futures_master(download: &dyn FuturesMasterDownload) -> Result<Vec<FuturesContract>, FuturesMasterError> {
     let archive = download.download_index_futures_master().await?;
-    let text = unpack(&archive)?;
+    let text = unpack_mst_archive(&archive).map_err(|err| match err {
+        UnpackError::Archive => FuturesMasterError::Archive,
+        UnpackError::Encoding => FuturesMasterError::Encoding,
+    })?;
     parse_kospi200_futures_master(&text)
-}
-
-fn unpack(archive: &[u8]) -> Result<String, FuturesMasterError> {
-    let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(|_| FuturesMasterError::Archive)?;
-    for index in 0..zip.len() {
-        let file = zip.by_index(index).map_err(|_| FuturesMasterError::Archive)?;
-        if !file.name().ends_with(".mst") {
-            continue;
-        }
-        let mut raw = Vec::new();
-        file.take(MAX_FILE_BYTES).read_to_end(&mut raw).map_err(|_| FuturesMasterError::Archive)?;
-        let (text, _, had_errors) = encoding_rs::EUC_KR.decode(&raw);
-        if had_errors {
-            return Err(FuturesMasterError::Encoding);
-        }
-        return Ok(text.into_owned());
-    }
-    Err(FuturesMasterError::Archive)
 }
 
 fn contains_mini(text: &str) -> bool {
@@ -210,7 +179,7 @@ pub fn select_near_month(contracts: &[FuturesContract], day: KstDate) -> Option<
 
 #[cfg(test)]
 mod tests {
-    use std::io::Write;
+    use std::io::{Cursor, Write};
 
     use super::*;
 

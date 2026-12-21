@@ -163,6 +163,15 @@ impl SampleBook {
             .cloned()
     }
 
+    pub fn has_futures_price_at(&self, now: KstTime, index: IndexFutures, mark: KstTime) -> bool {
+        let today = self.today.lock().expect("표본 잠금");
+        today.day == Some(observation_day(now))
+            && today.samples.iter().any(|s| {
+                s.at == mark.unix()
+                    && matches!(s.value, SampleValue::FuturesPrice { index: found, .. } if found == index)
+            })
+    }
+
     pub fn missing_futures_price_minutes(&self, now: KstTime, index: IndexFutures, from: KstTime, up_to: KstTime) -> Vec<KstTime> {
         if from > up_to {
             return Vec::new();
@@ -586,6 +595,7 @@ mod tests {
         let book = SampleBook::default();
         let ticket = book.ticket();
 
+        assert!(!book.has_futures_price_at(now, IndexFutures::Kospi200, mark(45)));
         assert_eq!(book.latest_futures_price_base(now, IndexFutures::Kospi200), None);
         assert_eq!(
             book.missing_futures_price_minutes(now, IndexFutures::Kospi200, mark(45), mark(49)),
@@ -611,6 +621,9 @@ mod tests {
         book.record(now, record(47, IndexFutures::Kospi200, 361.5), ticket).await;
         book.record(now, record(46, IndexFutures::Kosdaq150, 1200.0), ticket).await;
 
+        assert!(book.has_futures_price_at(now, IndexFutures::Kospi200, mark(45)));
+        assert!(!book.has_futures_price_at(now, IndexFutures::Kospi200, mark(46)));
+        assert!(book.has_futures_price_at(now, IndexFutures::Kosdaq150, mark(46)));
         assert_eq!(
             book.missing_futures_price_minutes(now, IndexFutures::Kospi200, mark(45), mark(49)),
             vec![mark(46), mark(48), mark(49)]

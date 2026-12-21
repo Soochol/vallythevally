@@ -767,6 +767,21 @@ fn assist_settings(vars: &BTreeMap<String, String>, fake_clock: bool) -> Result<
     Ok(settings)
 }
 
+pub fn kis_master_base_url_from_env() -> String {
+    resolve_kis_master_base_url(std::env::var("VALLY_KIS_MASTER_BASE_URL").ok())
+}
+
+fn resolve_kis_master_base_url(raw: Option<String>) -> String {
+    let trimmed = raw.filter(|v| !v.is_empty()).map(|s| s.trim_end_matches('/').to_owned());
+    match public_or_loopback("VALLY_KIS_MASTER_BASE_URL", trimmed, KIS_MASTER_BASE_URL) {
+        Ok(url) => url,
+        Err(error) => {
+            tracing::warn!(%error, "VALLY_KIS_MASTER_BASE_URL이 올바르지 않아 기본 주소를 씁니다");
+            KIS_MASTER_BASE_URL.to_owned()
+        }
+    }
+}
+
 fn public_or_loopback(key: &str, value: Option<String>, official: &str) -> Result<String, ConfigError> {
     let value = value.unwrap_or_else(|| official.into());
     if value == official { return Ok(value); }
