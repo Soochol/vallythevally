@@ -35,7 +35,7 @@ function renderMenuContent(id: SystemMenuId, vault: VaultLocation | null, deskto
     case "general":
       return <ScreenTab rowsAfter={desktop && <CoachReplaySection onReplay={onReplayCoach} />} />;
     case "hotkeys":
-      return <HotkeysMenuContent />;
+      return desktop ? <HotkeysMenuContent /> : null;
     case "data":
       return <SetupBundleSection />;
     case "collector":
@@ -57,7 +57,13 @@ export function PublicSystemSettings({ place }: { place: SettingsPlace }) {
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const collector = collectorAllowed(useCollectorAccess());
   const quoteTone = usePublicQuoteLink()?.tone ?? "gray";
-  const menus = MENUS.filter((m) => (m.id !== "data" || signedIn) && (m.id !== "collector" || collector) && (m.id !== "kiwoom" || brokerMenuAvailable()));
+  const menus = MENUS.filter(
+    (m) =>
+      (desktop || m.id !== "hotkeys") &&
+      (m.id !== "data" || signedIn) &&
+      (m.id !== "collector" || collector) &&
+      (m.id !== "kiwoom" || brokerMenuAvailable()),
+  );
   return (
     <SettingsShell
       place={place}

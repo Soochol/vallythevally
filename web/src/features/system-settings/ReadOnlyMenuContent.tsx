@@ -1,4 +1,5 @@
 import type { SystemSettings } from "../../api/generated/SystemSettings";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useSystemSettings } from "../../session/system";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
@@ -34,7 +35,9 @@ const ENTRIES: Record<"general" | "data" | "about", (s: SystemSettings) => reado
 };
 
 export function ReadOnlyMenuContent({ menu }: { menu: Extract<SystemMenuId, "general" | "data" | "about"> }) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const settings = useSystemSettings();
+  if (!desktop) return null;
   if (settings.isPending) return <Skeleton label="설정을 불러오는 중입니다" />;
   if (settings.isError) return <ErrorState message="설정을 불러오지 못했습니다" retry={() => void settings.refetch()} />;
   return (

@@ -1,126 +1,272 @@
-import { useCallback, useState } from "react";
-import { useNavigate } from "react-router";
-import { useSelectionStore } from "../../stores/selection";
-import { AccountMenuSheetPart } from "../account-menu/AccountMenuSheetPart";
-import { BacktestIcon, JournalIcon } from "../../ui/icons";
-import type { JournalTrade } from "../journal-page/journalTypes";
-import { type PageId, pathOfPage } from "../page-rail/pages";
+import { useRef, useState } from "react";
+import { usePublicMode } from "../../api/serverMode";
+import { chooseThemeMode, THEME_MODE_OPTIONS } from "../../persist/theme";
+import { useThemeMode } from "../../persist/useThemeMode";
+import { useAccountStore } from "../../stores/account";
+import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { useRealtimeStore } from "../../stores/realtime";
+import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
+import { AccountAvatar } from "../account-menu/AccountAvatar";
+import { LogoutConfirm } from "../account-menu/LogoutConfirm";
+import { usePublicQuoteLink } from "../account-menu/publicQuoteLink";
+import { useAccountMenuView } from "../account-menu/useAccountMenuView";
+import { useOrderAccount } from "../order/useOrderAccount";
+import { PhoneBottomSheet, usePhoneShellStore } from "../phone-shell";
 import type { PhoneScreenProps } from "../phone-shell/registry";
-import { SectionTabs } from "../phone-ui";
+import type { PhoneDensity } from "../phone-ui/types";
 import { Attribution } from "../status/attribution";
+import { openSystemSettings } from "../system-settings/open";
 import { MeAccountSection } from "./MeAccountSection";
-import { MeBacktestSection } from "./MeBacktestSection";
-import { MeHeader } from "./MeHeader";
-import { MeJournalChartView } from "./MeJournalChartView";
+import { isPersonalEngineReachable } from "./meAccountModel";
 import {
-  createInitialJournalViewState,
-  MeJournalSection,
-  type MeJournalViewState,
-} from "./MeJournalSection";
-import { ME_SECTIONS, type MeSectionId, parseMeSection } from "./meModel";
+  formatPhoneBrokerStatus,
+  formatPhoneQuoteStatus,
+  type PhoneMeSheet,
+  type PhoneMeView,
+} from "./meModel";
 import "./phone-me.css";
 
-interface SelectedJournalTrade {
-  readonly trade: JournalTrade;
-  readonly today: string;
-  readonly afterCost: boolean;
-}
+const PHONE_DENSITY_OPTIONS = [
+  { value: "compact", label: "촘촘" },
+  { value: "normal", label: "보통" },
+  { value: "spacious", label: "여유" },
+] as const satisfies readonly { readonly value: PhoneDensity; readonly label: string }[];
 
 export default function PhoneMeScreen({
   active,
   liveActive,
   scrollRef,
-  section,
   onOpenStock,
-  onSetSection,
 }: PhoneScreenProps) {
-  const navigate = useNavigate();
-  const activeSection = parseMeSection(section);
-  const [selectedTrade, setSelectedTrade] = useState<SelectedJournalTrade | null>(null);
-  const [journalViewState, setJournalViewState] = useState<MeJournalViewState>(createInitialJournalViewState);
+  const [view, setView] = useState<PhoneMeView>("list");
+  const [sheet, setSheet] = useState<PhoneMeSheet>(null);
+  const [confirmingLogout, setConfirmingLogout] = useState(false);
+  const logoutBusy = useRef(false);
 
-  const openPage = useCallback(
-    (target: Exclude<PageId, "home" | "workspace">) => {
-      useSelectionStore.getState().closeDialog();
-      navigate(pathOfPage(target));
-    },
-    [navigate],
-  );
+  const accountMenuView = useAccountMenuView();
+  const publicMode = usePublicMode();
+  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
+  const connection = useRealtimeStore((s) => s.connection);
+  const link = useKiwoomLinkStore((s) => s.status);
+  const publicLink = usePublicQuoteLink();
+  const orderAccount = useOrderAccount();
+  const themeMode = useThemeMode();
+  const density = usePhoneShellStore((s) => s.density);
+  const setDensity = usePhoneShellStore((s) => s.setDensity);
 
-  const handleSelectTrade = useCallback((trade: JournalTrade, today: string, afterCost: boolean) => {
-    setSelectedTrade({ trade, today, afterCost });
-  }, []);
+  const quoteStatus = formatPhoneQuoteStatus({ connection, link, publicLink, publicMode });
+  const brokerReachable = isPersonalEngineReachable({ publicMode, connection });
+  const brokerStatusText = formatPhoneBrokerStatus({
+    reachable: brokerReachable,
+    accountState: orderAccount.current?.state ?? null,
+    tail: orderAccount.current?.tail ?? null,
+  });
 
-  if (selectedTrade !== null) {
+  if (view === "broker") {
     return (
-      <MeJournalChartView
-        trade={selectedTrade.trade}
-        today={selectedTrade.today}
-        initialAfterCost={selectedTrade.afterCost}
-        onBack={() => setSelectedTrade(null)}
-        onOpenStock={(symbol) => onOpenStock(symbol)}
-      />
-    );
-  }
-
-  return (
-    <div className="phone-shell-screen" data-testid="phone-me-screen">
-      <MeHeader />
-      <div ref={scrollRef} className="phone-shell-scroll">
-        <SectionTabs<MeSectionId>
-          label="내 것 구획"
-          idPrefix="phone-me"
-          items={ME_SECTIONS}
-          value={activeSection}
-          onChange={onSetSection}
-          className="phone-me-section-tabs"
-        >
-          {activeSection === "account" && (
-            <MeAccountSection
-              active={active}
-              liveActive={liveActive}
-              onOpenStock={(symbol) => onOpenStock(symbol)}
-            />
-          )}
-          {activeSection === "journal" && (
-            <MeJournalSection
-              active={active}
-              onOpenJournalPage={() => openPage("journal")}
-              onSelectTrade={handleSelectTrade}
-              viewState={journalViewState}
-              onViewStateChange={setJournalViewState}
-            />
-          )}
-          {activeSection === "backtest" && (
-            <MeBacktestSection
-              active={active}
-              onOpenBacktestPage={() => openPage("backtest")}
-            />
-          )}
-        </SectionTabs>
-
-        <div className="phone-me-divider">
-          <AccountMenuSheetPart onDone={() => {}} />
-        </div>
-
-        <div className="phone-me-pages" role="group" aria-label="내 것 전체 화면">
-          <button type="button" className="phone-me-page-btn" onClick={() => openPage("journal")}>
-            <JournalIcon size={16} />
-            <span>매매 복기</span>
+      <div className="phone-shell-screen" data-testid="phone-me-screen" data-me-view="broker">
+        <div className="phone-me-subhead">
+          <button
+            type="button"
+            className="phone-me-subhead-back"
+            data-testid="phone-me-broker-back"
+            onClick={() => setView("list")}
+          >
+            <ChevronLeftIcon size={16} />
+            <span>계정 · 설정</span>
           </button>
-          <button type="button" className="phone-me-page-btn" onClick={() => openPage("backtest")}>
-            <BacktestIcon size={16} />
-            <span>백테스트</span>
+          <h2 className="phone-me-subhead-title">증권사 계좌</h2>
+          <button
+            type="button"
+            className="phone-me-subhead-action"
+            onClick={() => openSystemSettings("kiwoom")}
+          >
+            연결 설정
           </button>
         </div>
-
-        <div className="phone-me-foot">
-          <Attribution
-            text="Lightweight Charts™"
-            className="inline-flex min-h-11 items-center text-xs text-text-3 underline underline-offset-2"
+        <div ref={scrollRef} className="phone-shell-scroll">
+          <MeAccountSection
+            active={active}
+            liveActive={liveActive}
+            onOpenStock={(symbol) => onOpenStock(symbol)}
           />
         </div>
       </div>
+    );
+  }
+
+  const mark = accountMenuView?.trigger.mark ?? { kind: "local" as const };
+  const profileTitle = accountMenuView?.head.title ?? "계정";
+  const profileSub = accountMenuView?.head.sub ?? "계정 상태를 확인하지 못했습니다";
+
+  return (
+    <div className="phone-shell-screen" data-testid="phone-me-screen" data-me-view="list">
+      <div ref={scrollRef} className="phone-shell-scroll">
+        <div className="phone-me-flat">
+          <section aria-label="계정" className="phone-me-profile" data-testid="phone-me-profile">
+            <AccountAvatar mark={mark} size={40} />
+            <div className="phone-me-profile-meta">
+              <strong className="phone-me-profile-title">{profileTitle}</strong>
+              <span className="phone-me-profile-sub">{profileSub}</span>
+            </div>
+          </section>
+
+          <section aria-label="연결" className="phone-me-group">
+            <h2 className="phone-me-group-label">연결</h2>
+            <button
+              type="button"
+              className="phone-me-row"
+              data-testid="phone-me-quote-row"
+              onClick={() => openSystemSettings("kiwoom")}
+            >
+              <span className="phone-me-row-label">시세</span>
+              <span className="phone-me-row-end">
+                <span className="phone-me-status-dot" data-tone={quoteStatus.tone} aria-hidden="true" />
+                <span>{quoteStatus.text}</span>
+                <ChevronRightIcon size={16} />
+              </span>
+            </button>
+            <button
+              type="button"
+              className="phone-me-row"
+              data-testid="phone-me-broker-row"
+              onClick={() => setView("broker")}
+            >
+              <span className="phone-me-row-label">증권사 계좌</span>
+              <span className="phone-me-row-end">
+                <span>{brokerStatusText}</span>
+                <ChevronRightIcon size={16} />
+              </span>
+            </button>
+            <p className="phone-me-group-note">
+              개인 엔진에 연결한 기기에서 보유 종목과 미체결을 볼 수 있습니다.
+            </p>
+          </section>
+
+          <section aria-label="화면" className="phone-me-group">
+            <h2 className="phone-me-group-label">화면</h2>
+            <div className="phone-me-row phone-me-row-inline">
+              <span className="phone-me-row-label">색상</span>
+              <div role="group" aria-label="색상" className="phone-me-seg">
+                {THEME_MODE_OPTIONS.map((opt) => {
+                  const selected = themeMode === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className="phone-me-seg-btn"
+                      aria-pressed={selected}
+                      data-selected={selected ? "true" : undefined}
+                      onClick={() => chooseThemeMode(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+            <div className="phone-me-row phone-me-row-inline">
+              <span className="phone-me-row-label">목록 줄 높이</span>
+              <div role="group" aria-label="목록 줄 높이" className="phone-me-seg">
+                {PHONE_DENSITY_OPTIONS.map((opt) => {
+                  const selected = density === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className="phone-me-seg-btn"
+                      aria-pressed={selected}
+                      data-selected={selected ? "true" : undefined}
+                      onClick={() => setDensity(opt.value)}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+
+          <section aria-label="계정 관리" className="phone-me-group">
+            <h2 className="phone-me-group-label">계정</h2>
+            <button
+              type="button"
+              className="phone-me-row"
+              data-testid="phone-me-account-settings-row"
+              onClick={() => openSystemSettings(publicMode && signedIn ? "account" : "general")}
+            >
+              <span className="phone-me-row-label">계정 설정</span>
+              <span className="phone-me-row-end">
+                <ChevronRightIcon size={16} />
+              </span>
+            </button>
+            {accountMenuView?.canLogout && (
+              <button
+                type="button"
+                className="phone-me-row phone-me-row-logout"
+                data-testid="phone-me-logout-row"
+                onClick={() => setConfirmingLogout(true)}
+              >
+                <span className="phone-me-row-label">로그아웃</span>
+              </button>
+            )}
+          </section>
+
+          <section aria-label="정보" className="phone-me-group">
+            <h2 className="phone-me-group-label">정보</h2>
+            <button
+              type="button"
+              className="phone-me-row"
+              data-testid="phone-me-legal-row"
+              onClick={() => setSheet("legal")}
+            >
+              <span className="phone-me-row-label">이용약관 · 개인정보처리방침</span>
+              <span className="phone-me-row-end">
+                <ChevronRightIcon size={16} />
+              </span>
+            </button>
+            <div className="phone-me-row phone-me-row-inline" data-testid="phone-me-opensource-row">
+              <span className="phone-me-row-label">오픈소스</span>
+              <span className="phone-me-row-end">
+                <Attribution text="Lightweight Charts" className="phone-me-attr-link" />
+                <ChevronRightIcon size={16} />
+              </span>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <PhoneBottomSheet
+        open={sheet === "legal"}
+        ariaLabel="이용약관 · 개인정보처리방침"
+        title="이용약관 · 개인정보처리방침"
+        testId="phone-me-legal-sheet"
+        onClose={() => setSheet(null)}
+      >
+        <div className="phone-me-legal-list">
+          <a href="/terms.html" target="_blank" rel="noopener" className="phone-me-sheet-link">
+            <span>이용약관</span>
+            <ChevronRightIcon size={16} />
+          </a>
+          <a href="/privacy.html" target="_blank" rel="noopener" className="phone-me-sheet-link">
+            <span>개인정보처리방침</span>
+            <ChevronRightIcon size={16} />
+          </a>
+        </div>
+      </PhoneBottomSheet>
+
+      {confirmingLogout && accountMenuView && (
+        <LogoutConfirm
+          storage={accountMenuView.key.storage}
+          onCancel={() => {
+            if (!logoutBusy.current) setConfirmingLogout(false);
+          }}
+          onDone={() => setConfirmingLogout(false)}
+          onBusyChange={(busy) => {
+            logoutBusy.current = busy;
+          }}
+        />
+      )}
     </div>
   );
 }

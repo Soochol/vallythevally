@@ -172,3 +172,41 @@ test("키가 모두 없어지면 열려 있던 키 상세는 증권사 메뉴로
   expect(dialogPlace()).toEqual({ at: "menu", menu: "kiwoom" });
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
 });
+
+test("휴대폰 공용 설정에서는 단축키 메뉴와 화면 배율 안내를 숨긴다", () => {
+  layout.phone = true;
+  open({ at: "home" });
+  renderWithProviders(<SystemSettingsDialog />);
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    "증권사 · 계좌",
+    "화면",
+    "계정",
+    "데이터",
+  ]);
+  expect(screen.queryByRole("tab", { name: "단축키" })).toBeNull();
+
+  open({ at: "menu", menu: "general" });
+  expect(screen.queryByRole("region", { name: "화면 배율" })).toBeNull();
+
+  open({ at: "menu", menu: "hotkeys" });
+  expect(screen.queryByRole("heading", { name: "단축키", level: 2 })).toBeNull();
+});
+
+test("휴대폰 로컬 설정에서는 단축키, 서버 데이터·정보 메뉴, 화면 배율, 서버 읽기 전용 설정을 숨긴다", () => {
+  layout.phone = true;
+  useServerModeStore.setState({ kind: "local" });
+  useAccountStore.setState({ status: { state: "local_only" } });
+  open({ at: "home" });
+  renderWithProviders(<SystemSettingsDialog />);
+
+  const tabLabels = screen.getAllByRole("tab").map((tab) => tab.textContent);
+  expect(tabLabels).not.toContain("단축키");
+  expect(tabLabels).not.toContain("데이터 · 저장소");
+  expect(tabLabels).not.toContain("정보");
+  expect(tabLabels).toContain("증권사 · 계좌");
+  expect(tabLabels).toContain("화면");
+
+  open({ at: "menu", menu: "general" });
+  expect(screen.queryByRole("region", { name: "화면 배율" })).toBeNull();
+  expect(screen.queryByText(/서버 설정 · 읽기 전용/)).toBeNull();
+});

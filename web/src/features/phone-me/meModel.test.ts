@@ -1,125 +1,62 @@
-import { describe, expect, it } from "vitest";
-import type { AccountStatus } from "../../api/accountTypes";
-import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
+import { describe, expect, test } from "vitest";
 import type { Connection } from "../../api/connection";
-import { DEFAULT_ME_SECTION, formatMeHeaderStatus, parseMeSection } from "./meModel";
+import type { QuoteLink } from "../account-menu/accountMenuView";
+import { formatPhoneBrokerStatus, formatPhoneQuoteStatus } from "./meModel";
 
-describe("공개 모드 헤더", () => {
-  it.each([
-    ["connected", "mint", "연결됨"],
-    ["connecting", "amber", "연결 중"],
-    ["failed", "red", "연결 안 됨"],
-    ["noKey", "gray", "실시간 아님"],
-  ] as const)("직결 상태 %s를 헤더에 보인다", (state, tone, text) => {
-    const publicLink = { state, tone, detail: "" };
-    expect(formatMeHeaderStatus({ connection: { socket: "connecting" }, link: null, publicLink, account: null, publicMode: true })).toEqual({ tone, text });
-  });
-});
-
-const FORBIDDEN_WORDS = ["키움", "한투", "한국투자", "점검", "장애", "kiwoom", "kis"];
-
-function makeLink(state: KiwoomLinkStatus["state"]): KiwoomLinkStatus {
-  return {
-    environment: "real",
-    keySource: state === "noKey" ? "none" : "file",
-    appKeyTail: null,
-    credentialId: null,
-    state,
-    problem: state === "failed" ? "upstreamNotAnswering" : null,
-    message: "키움 서버 점검 중 장애",
-    retryAt: null,
-    needsAcknowledgement: false,
-    step: null,
-    tokenExpiresAt: null,
-    realtimeRegistered: null,
-    symbolCount: null,
-    registeredIp: null,
-    atStart: null,
-  };
-}
-
-const SIGNED_IN_SYNCED: AccountStatus = {
-  state: "signed_in",
-  provider: "google",
-  accountId: "abc1234567",
-  signedInAt: 1_700_000_000,
-  sync: { state: "running", lastSuccessAt: 1_700_000_100, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
-};
-
-const SIGNED_IN_PENDING: AccountStatus = {
-  ...SIGNED_IN_SYNCED,
-  sync: { state: "running", lastSuccessAt: null, pendingDocuments: 2, refusedDocuments: 0, lastError: null },
-};
-
-const SIGNED_IN_ERROR: AccountStatus = {
-  ...SIGNED_IN_SYNCED,
-  sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: "unreachable" },
+const OPEN_LIVE: Connection = {
+  socket: "open",
+  status: { realtime: "live", since: 1_794_186_000, backfilling: false },
 };
 
 describe("meModel", () => {
-  it("구획 이름을 안전하게 해석하고 알 수 없는 값은 기본 구획으로 돌린다", () => {
-    expect(parseMeSection("account")).toBe("account");
-    expect(parseMeSection("journal")).toBe("journal");
-    expect(parseMeSection("accumulate")).toBe("account");
-    expect(parseMeSection("backtest")).toBe("backtest");
-    expect(parseMeSection("unknown")).toBe(DEFAULT_ME_SECTION);
-    expect(parseMeSection(null)).toBe(DEFAULT_ME_SECTION);
+  test.each([
+    ["connected", "mint", "연결됨"],
+    ["connecting", "amber", "연결 중"],
+    ["failed", "red", "연결 안 됨"],
+    ["noKey", "gray", "연결 안 됨"],
+    ["disconnected", "gray", "연결 안 됨"],
+  ] as const)("public mode %s maps to neutral status %s", (state, tone, text) => {
+    const publicLink: QuoteLink = { state, tone, detail: "ignored" };
+    expect(
+      formatPhoneQuoteStatus({
+        connection: { socket: "connecting" },
+        link: null,
+        publicLink,
+        publicMode: true,
+      }),
+    ).toEqual({ tone, text });
   });
 
-  it("연결됨과 동기화됨을 중립 문구로 합쳐 보인다", () => {
-    const conn: Connection = {
-      socket: "open",
-      status: { realtime: "live", since: 0, backfilling: false },
-    };
+  test("local mode maps connection and link states without broker names", () => {
     expect(
-      formatMeHeaderStatus({
-        connection: conn,
-        link: makeLink("connected"),
-        account: SIGNED_IN_SYNCED,
+      formatPhoneQuoteStatus({
+        connection: { socket: "closed" },
+        link: null,
         publicMode: false,
       }),
-    ).toEqual({ tone: "mint", text: "연결됨 · 동기화됨" });
+    ).toEqual({ tone: "red", text: "연결 안 됨" });
+
+    expect(
+      formatPhoneQuoteStatus({
+        connection: { socket: "connecting" },
+        link: null,
+        publicMode: false,
+      }),
+    ).toEqual({ tone: "amber", text: "연결 중" });
+
+    expect(
+      formatPhoneQuoteStatus({
+        connection: OPEN_LIVE,
+        link: { state: "connected" },
+        publicMode: false,
+      }),
+    ).toEqual({ tone: "mint", text: "연결됨" });
   });
 
-  it("모든 연결·링크·계정·공개 모드 조합에서 증권사 이름과 점검·장애 표현을 쓰지 않는다", () => {
-    const connections: readonly Connection[] = [
-      { socket: "connecting" },
-      { socket: "closed" },
-      { socket: "open", status: { realtime: "live", since: 0, backfilling: false } },
-      { socket: "open", status: { realtime: "reconnecting", since: 0, backfilling: false } },
-      { socket: "open", status: { realtime: "notConnected", since: 0, backfilling: false } },
-      { socket: "open", status: { realtime: "halted", since: 0, backfilling: false } },
-    ];
-    const links: readonly (KiwoomLinkStatus | null)[] = [
-      null,
-      makeLink("noKey"),
-      makeLink("disconnected"),
-      makeLink("connecting"),
-      makeLink("connected"),
-      makeLink("failed"),
-    ];
-    const accounts: readonly (AccountStatus | null)[] = [
-      null,
-      { state: "local_only" },
-      { state: "signed_out" },
-      SIGNED_IN_SYNCED,
-      SIGNED_IN_PENDING,
-      SIGNED_IN_ERROR,
-    ];
-
-    for (const publicMode of [false, true]) {
-      for (const connection of connections) {
-        for (const link of links) {
-          for (const account of accounts) {
-            const result = formatMeHeaderStatus({ connection, link, account, publicMode });
-            expect(result.text.length).toBeGreaterThan(0);
-            const lower = result.text.toLowerCase();
-            for (const forbidden of FORBIDDEN_WORDS) {
-              expect(lower).not.toContain(forbidden);
-            }
-          }
-        }
-      }
-    }
+  test("broker status shows tail when connected and 연결 안 됨 otherwise", () => {
+    expect(formatPhoneBrokerStatus({ reachable: false, accountState: "on", tail: "42" })).toBe("연결 안 됨");
+    expect(formatPhoneBrokerStatus({ reachable: true, accountState: "off", tail: "42" })).toBe("연결 안 됨");
+    expect(formatPhoneBrokerStatus({ reachable: true, accountState: "on", tail: null })).toBe("연결됨");
+    expect(formatPhoneBrokerStatus({ reachable: true, accountState: "on", tail: "42" })).toBe("끝 42");
   });
 });

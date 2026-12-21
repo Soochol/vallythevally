@@ -41,7 +41,7 @@
   .sys-stack > .sys-flat + .sys-flat { margin-top: calc(-1 * var(--sys-stack-gap, var(--s4))); }
   .sys-dialog .ui-badge { height: calc(var(--ctrl-fs-sub) + var(--s2)); }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
-    .sys-dialog { --sys-body-px: var(--s4); }
+    .sys-dialog { --sys-body-px: var(--s4); overflow-x: hidden; }
     .sys-nav { width: auto; padding: 0; }
     .sys-nav-title { height: 48px; padding: 0 var(--s4); }
     .sys-nav-group + .sys-nav-group { margin-top: 0; }
@@ -51,9 +51,8 @@
     .sys-head { height: auto; min-height: 48px; flex-wrap: wrap; padding: var(--s0) var(--s2); }
     .sys-head-actions { order: 2; flex-basis: 100%; flex-wrap: wrap; justify-content: flex-end; padding: var(--s1) var(--s2) var(--s2); }
     .sys-title { flex: 1; text-align: center; font-size: var(--fs-l); }
-    .sys-body { padding: var(--s4) var(--sys-body-px) var(--s5); }
+    .sys-body { padding: var(--s4) var(--sys-body-px) var(--s5); overflow-x: hidden; }
     .sys-dialog :is(.btn, .btn-ghost, .btn-primary, .btn-danger) { min-height: var(--touch-min); min-width: var(--touch-min); }
-    .sys-dialog .icon-btn,
-    .sys-dialog .ui-chip { min-height: var(--touch-min); min-width: var(--touch-min); }
+    .sys-dialog :is(.icon-btn, .ui-chip, .ui-seg-item, .ui-switch) { min-height: var(--touch-min); min-width: var(--touch-min); }
   }
 }
