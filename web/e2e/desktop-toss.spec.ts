@@ -350,10 +350,12 @@ test("웹의 토스 단독 사용자는 앱 전용 잠금 계좌로 보이고 �
   await sunset.getByRole("button", { name: "확인" }).click();
 
   await openSystemSettings(page);
-  const row = page.getByTestId("direct-key-row").filter({ hasText: TOSS_KEY.label });
+  const tossGroup = page.getByTestId("broker-group-toss");
+  await expect(tossGroup).toContainText("주문은 앱에서");
+  const row = tossGroup.getByTestId("direct-key-row").filter({ hasText: TOSS_KEY.label });
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute("data-link", "app_only");
-  await expect(row).toContainText("주문은 앱에서");
+  await expect(row).toContainText("앱에서 연결");
   await page.keyboard.press("Escape");
 
   expect(tossBridge.restRequests).toEqual([]);
@@ -508,8 +510,10 @@ test("토스 WebSocket이 auth-revoked를 보내면 자동 재발급 없이 안�
   await expect.poll(() => tossBridge.liveSocket() !== undefined).toBe(true);
 
   await openSystemSettings(page);
-  const row = page.getByTestId("direct-key-row").filter({ hasText: TOSS_KEY.label });
-  await expect(row).toContainText("실시간 99건까지");
+  const tossGroup = page.getByTestId("broker-group-toss");
+  await expect(tossGroup).toContainText("실시간 99건까지");
+  const row = tossGroup.getByTestId("direct-key-row").filter({ hasText: TOSS_KEY.label });
+  await expect(row).toContainText("연결됨");
 
   tossBridge.liveSocket()!.sendAuthRevoked();
   const retryButton = row.getByRole("button", { name: new RegExp(TOSS_AUTH_REVOKED_TEXT) });
@@ -522,7 +526,7 @@ test("토스 WebSocket이 auth-revoked를 보내면 자동 재발급 없이 안�
   await retryButton.click();
   await expect.poll(() => tossBridge.restRequests.filter((req) => req.path === "/oauth2/token").length).toBe(2);
   await expect.poll(() => tossBridge.liveSocket()?.bearerToken).toBe("SYNTH-TOSS-TOKEN-2");
-  await expect(row).toContainText("실시간 99건까지");
+  await expect(row).toContainText("연결됨");
 });
 
 test("키움과 토스를 함께 등록하면 종목 실시간은 키움이 맡고 토스는 personal:order만 구독하며 주문은 고른 증권사로 나간다", async ({

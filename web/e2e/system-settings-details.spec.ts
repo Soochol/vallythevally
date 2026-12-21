@@ -22,7 +22,7 @@ async function expectBrokerMenu(page: Page) {
   await expect(page.getByTestId("direct-keys")).toBeVisible();
 }
 
-test("증권사 · 계좌의 상세 넷은 한 창 안에서 열리고 닫히며 대화상자는 늘 하나다", async ({ page, context, gateway, scenario }) => {
+test("증권사 · 계좌의 상세 셋은 한 창 안에서 열리고 닫히며 대화상자는 늘 하나다", async ({ page, context, gateway, scenario }) => {
   await showDirectMeta(context, gateway);
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   await seedVaultKeys(page, [KEY_ONE]);
@@ -34,17 +34,10 @@ test("증권사 · 계좌의 상세 넷은 한 창 안에서 열리고 닫히며
   const box = (await dialog(page).boundingBox())!;
   expect([Math.round(box.width), Math.round(box.height)]).toEqual([940, 584]);
 
-  await brokerLink(page, /^이 PC의 IP/).click();
-  await expectDetail(page, "이 PC의 IP");
-  await expect(dialog(page).getByRole("button", { name: "IP 확인", exact: true })).toBeVisible();
-  await backButton(page, "증권사 · 계좌").click();
-  await expectBrokerMenu(page);
-  await expect(brokerLink(page, /^이 PC의 IP/)).toBeFocused();
-
   await brokerLink(page, /^다른 기기에서도 쓰기/).click();
   await expectDetail(page, "다른 기기에서도 쓰기");
   await expect(dialog(page).getByTestId("vault-sync")).toBeVisible();
-  await page.keyboard.press("Escape");
+  await backButton(page, "증권사 · 계좌").click();
   await expectBrokerMenu(page);
   await expect(brokerLink(page, /^다른 기기에서도 쓰기/)).toBeFocused();
 
@@ -65,8 +58,8 @@ test("증권사 · 계좌의 상세 넷은 한 창 안에서 열리고 닫히며
   await expect(dialog(page).getByRole("heading", { name: "계좌 연결" })).toHaveCount(0);
 
   await dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
-  await brokerLink(page, /^이 PC의 IP/).click();
-  await expectDetail(page, "이 PC의 IP");
+  await brokerLink(page, /^다른 기기에서도 쓰기/).click();
+  await expectDetail(page, "다른 기기에서도 쓰기");
   await dialog(page).getByRole("button", { name: "닫기" }).first().click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
@@ -147,7 +140,7 @@ test("셋업 가져오기 상세는 파일을 고르면 열리고 데이터 메�
 test.describe("휴대폰", () => {
   test.use(PHONE);
 
-  test("증권사 · 계좌의 상세 넷은 390px에서 가로로 넘치지 않고 뒤로 단추를 포함해 누르는 곳이 44px 이상이다", async ({ page, context, gateway, scenario }) => {
+  test("증권사 · 계좌의 상세 셋은 390px에서 가로로 넘치지 않고 뒤로 단추를 포함해 누르는 곳이 44px 이상이다", async ({ page, context, gateway, scenario }) => {
     await showDirectMeta(context, gateway);
     marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
     await seedVaultKeys(page, [KEY_ONE]);
@@ -157,8 +150,8 @@ test.describe("휴대폰", () => {
     const keySwitch = (await page.getByRole("switch", { name: `${KEY_ONE.label} 이 기기에서 쓰기` }).boundingBox())!;
     expect(Math.min(keySwitch.width, keySwitch.height)).toBeGreaterThanOrEqual(44);
     await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
     const details = [
-      { title: "이 PC의 IP", opener: brokerLink(page, /^이 PC의 IP/), vaultView: null },
       { title: "다른 기기에서도 쓰기", opener: brokerLink(page, /^다른 기기에서도 쓰기/), vaultView: null },
       { title: KEY_ONE.label, opener: page.getByRole("button", { name: `${KEY_ONE.label} 키 교체 · 삭제` }), vaultView: "key" },
       { title: "계좌 연결", opener: page.getByRole("button", { name: "계좌 연결" }), vaultView: "add" },
