@@ -11,6 +11,7 @@ import {
   type WatchGrid,
 } from "../../layout/windows/watchGrid";
 import { toward } from "../../lib/josa";
+import { DEFAULT_MEMO_EFFECT, DEFAULT_MEMO_OPACITY, readLastMemoStyle } from "../../lib/memoStyle";
 import {
   addMemo,
   addMemoAboveRow,
@@ -21,10 +22,12 @@ import {
   dropRow,
   dropRowAcrossLists,
   type DropTarget,
+  editMemo as editWatchMemo,
   isPlainBlankMemo,
   MAX_WATCH_GROUPS,
   MAX_WATCHLISTS,
   type MemoContent,
+  type MemoInitialStyle,
   type MemoPlace,
   type MemoSpot,
   memoSpotBy,
@@ -316,26 +319,55 @@ function insertMemo(list: Watchlist, transform: (list: Watchlist, id: string) =>
   return null;
 }
 
-const insertEmptyMemo = (list: Watchlist, place: MemoPlace) => insertMemo(list, (l, id) => addMemo(l, id, place));
+const initialMemoStyleFromLast = (): MemoInitialStyle => {
+  const last = readLastMemoStyle();
+  return {
+    ...(last.color === null ? {} : { color: last.color }),
+    opacity: last.opacity,
+    effect: last.effect,
+  };
+};
+
+const insertEmptyMemo = (list: Watchlist, place: MemoPlace, initial?: MemoInitialStyle) =>
+  insertMemo(list, (l, id) => addMemo(l, id, place, [], initial));
 
 export function insertMemoAboveRow(list: Watchlist, row: WatchRowRef): string | null {
+  const initial = initialMemoStyleFromLast();
   const group = list.groups.find((g) => g.id === row.groupId);
-  if (group !== undefined && list.groups[0]?.id === group.id && isPlainBlankMemo(group) && group.symbols[0] === row.code) return group.id;
-  const added = insertMemo(list, (l, id) => addMemoAboveRow(l, row, id));
+  if (group !== undefined && list.groups[0]?.id === group.id && isPlainBlankMemo(group) && group.symbols[0] === row.code) {
+    if (
+      initial.color !== undefined ||
+      (initial.opacity !== undefined && initial.opacity !== DEFAULT_MEMO_OPACITY) ||
+      (initial.effect !== undefined && initial.effect !== DEFAULT_MEMO_EFFECT)
+    ) {
+      watchlists().editWithUndo(list.id, (l) =>
+        editWatchMemo(l, group.id, {
+          name: group.name,
+          icon: group.icon,
+          color: initial.color,
+          opacity: initial.opacity,
+          effect: initial.effect,
+          iconTint: group.iconTint,
+        }),
+      );
+    }
+    return group.id;
+  }
+  const added = insertMemo(list, (l, id) => addMemoAboveRow(l, row, id, initial));
   if (added === null) return null;
   toast("빈칸을 넣었습니다", added.undo);
   return added.id;
 }
 
 export function insertMemoAboveMemo(list: Watchlist, memoId: string): string | null {
-  const added = insertEmptyMemo(list, { before: memoId });
+  const added = insertEmptyMemo(list, { before: memoId }, initialMemoStyleFromLast());
   if (added !== null) toast("빈칸을 넣었습니다", added.undo);
   return added?.id ?? null;
 }
 
 export function insertMemoAtEnd(list: Watchlist): string | null {
   const last = list.groups.at(-1)?.id;
-  const added = insertEmptyMemo(list, last === undefined ? null : { after: last });
+  const added = insertEmptyMemo(list, last === undefined ? null : { after: last }, initialMemoStyleFromLast());
   if (added !== null) toast("빈칸을 넣었습니다", added.undo);
   return added?.id ?? null;
 }

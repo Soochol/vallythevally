@@ -1,29 +1,146 @@
-import { Icon } from "../../ui/icons";
+import { createElement, useEffect, useSyncExternalStore } from "react";
+import { migrateMemoIcon } from "../../lib/memoStyle";
+import type { MemoSvgShape } from "./memoIconCatalog";
 
-export const MEMO_ICONS = {
-  star: { label: "별", path: "M12 4l2.4 5 5.6.8-4 3.9.9 5.5-4.9-2.6-4.9 2.6.9-5.5-4-3.9 5.6-.8z" },
-  flag: { label: "깃발", path: "M6 21V4h11l-2.5 4L17 12H6" },
-  bolt: { label: "번개", path: "M13 3L5 14h6l-1 7 8-11h-6z" },
-  eye: { label: "눈", path: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6" },
-  clock: { label: "시계", path: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 2" },
-  pin: { label: "핀", path: "M9 4h6l-1 6 3 3H7l3-3zM12 13v7" },
-  chip: { label: "반도체", path: "M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4" },
-  battery: { label: "배터리", path: "M3 8h15v8H3zM21 11v2M7 11v2M11 11v2" },
-  flask: { label: "플라스크", path: "M9 3h6M10 3v6l-5 10h14L14 9V3" },
-  ship: { label: "배", path: "M3 14h18l-3 6H6zM7 14V8h10v6M12 8V4" },
-  coin: { label: "돈", path: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16M9 9l1.5 6L12 10l1.5 5L15 9" },
-  heart: { label: "하트", path: "M12 20S4 15 4 9a4 4 0 0 1 8-1 4 4 0 0 1 8 1c0 6-8 11-8 11z" },
-  check: { label: "체크", path: "M5 12l5 5 9-10" },
-} as const;
+type MemoIconCatalogModule = typeof import("./memoIconCatalog");
 
-export type MemoIconName = keyof typeof MEMO_ICONS;
+const RECENT_ICONS_KEY = "vv.recent-memo-icons.v1";
+const MAX_RECENT_ICONS = 32;
+const EMPTY_RECENT_ICONS: readonly string[] = [];
 
-export const MEMO_ICON_NAMES = Object.keys(MEMO_ICONS) as readonly MemoIconName[];
+let loadedCatalog: MemoIconCatalogModule | null = null;
+let catalogPromise: Promise<MemoIconCatalogModule> | null = null;
+const catalogListeners = new Set<() => void>();
 
-const isMemoIcon = (icon: string): icon is MemoIconName => Object.hasOwn(MEMO_ICONS, icon);
+const recentIconListeners = new Set<() => void>();
+let cachedRecentIconsRaw: string | null | undefined;
+let cachedRecentIcons: readonly string[] = EMPTY_RECENT_ICONS;
 
-export const memoIconLabel = (icon: string): string | null => (isMemoIcon(icon) ? MEMO_ICONS[icon].label : null);
+export function getLoadedMemoIconCatalog(): MemoIconCatalogModule | null {
+  return loadedCatalog;
+}
 
-export function MemoIcon({ icon, size = 14 }: { icon: string | undefined; size?: number }) {
-  return icon !== undefined && isMemoIcon(icon) ? <Icon size={size} path={MEMO_ICONS[icon].path} /> : null;
+export function loadMemoIconCatalog(): Promise<MemoIconCatalogModule> {
+  if (loadedCatalog !== null) return Promise.resolve(loadedCatalog);
+  if (catalogPromise === null) {
+    catalogPromise = import("./memoIconCatalog").then(
+      (mod) => {
+        loadedCatalog = mod;
+        for (const listener of catalogListeners) listener();
+        return mod;
+      },
+      (err) => {
+        catalogPromise = null;
+        throw err;
+      },
+    );
+  }
+  return catalogPromise;
+}
+
+function subscribeCatalog(listener: () => void): () => void {
+  catalogListeners.add(listener);
+  return () => {
+    catalogListeners.delete(listener);
+  };
+}
+
+export function useMemoIconCatalog(enabled = true): MemoIconCatalogModule | null {
+  const catalog = useSyncExternalStore(subscribeCatalog, getLoadedMemoIconCatalog, () => null);
+  useEffect(() => {
+    if (enabled && loadedCatalog === null) void loadMemoIconCatalog();
+  }, [enabled]);
+  return catalog;
+}
+
+export function memoIconLabel(icon: string): string | null {
+  const normalized = migrateMemoIcon(icon);
+  if (normalized === undefined) return null;
+  return loadedCatalog?.MEMO_ICON_BY_NAME.get(normalized)?.label ?? null;
+}
+
+export function readRecentMemoIcons(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_ICONS_KEY);
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const item of parsed) {
+      if (typeof item !== "string") continue;
+      const normalized = migrateMemoIcon(item);
+      if (normalized === undefined || seen.has(normalized)) continue;
+      seen.add(normalized);
+      out.push(normalized);
+      if (out.length >= MAX_RECENT_ICONS) break;
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function rememberMemoIcon(name: string): void {
+  const normalized = migrateMemoIcon(name);
+  if (normalized === undefined) return;
+  try {
+    const next = [normalized, ...readRecentMemoIcons().filter((item) => item !== normalized)].slice(0, MAX_RECENT_ICONS);
+    localStorage.setItem(RECENT_ICONS_KEY, JSON.stringify(next));
+  } catch {}
+  cachedRecentIconsRaw = undefined;
+  for (const listener of recentIconListeners) listener();
+}
+
+function recentIconsSnapshot(): readonly string[] {
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(RECENT_ICONS_KEY);
+  } catch {
+    raw = null;
+  }
+  if (raw === cachedRecentIconsRaw) return cachedRecentIcons;
+  cachedRecentIconsRaw = raw;
+  cachedRecentIcons = readRecentMemoIcons();
+  return cachedRecentIcons;
+}
+
+function subscribeRecentIcons(listener: () => void): () => void {
+  recentIconListeners.add(listener);
+  return () => {
+    recentIconListeners.delete(listener);
+  };
+}
+
+export function useRecentMemoIcons(): readonly string[] {
+  return useSyncExternalStore(subscribeRecentIcons, recentIconsSnapshot, () => EMPTY_RECENT_ICONS);
+}
+
+export function MemoIconSvg({ shapes, size = 14, color }: { readonly shapes: readonly MemoSvgShape[]; readonly size?: number; readonly color?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className="flex-none"
+      style={color === undefined ? undefined : { color }}
+    >
+      {shapes.map(([tag, attrs], index) => createElement(tag, { key: index, ...attrs }))}
+    </svg>
+  );
+}
+
+export function MemoIcon({ icon, size = 14, color }: { readonly icon: string | undefined; readonly size?: number; readonly color?: string }) {
+  const normalized = migrateMemoIcon(icon);
+  const catalog = useMemoIconCatalog(normalized !== undefined);
+  if (normalized === undefined || catalog === null) return null;
+  const entry = catalog.MEMO_ICON_BY_NAME.get(normalized);
+  if (entry === undefined) return null;
+  return <MemoIconSvg shapes={entry.shapes} size={size} color={color} />;
 }

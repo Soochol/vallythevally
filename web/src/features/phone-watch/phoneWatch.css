@@ -179,13 +179,17 @@
   --watch-memo-h: var(--s5);
 }
 
-.phone-shell .watch-memo-colors {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+.phone-shell .watch-memo-pop {
+  max-height: calc(100vh - var(--s6) * 2);
+  overflow-y: auto;
 }
 
-.phone-shell .watch-memo-colors button,
-.phone-shell .watch-memo-icons button {
-  height: var(--touch-min);
+.phone-shell .watch-memo-sw {
+  height: var(--ctl-s);
+}
+
+.phone-shell .watch-memo-icon-btn {
+  height: var(--ctl-l);
 }
 
 .phone-watch-memo-rate {
