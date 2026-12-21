@@ -5,6 +5,7 @@ pub mod report;
 pub mod rules;
 pub mod state;
 pub mod store;
+pub mod sync;
 mod text;
 pub mod theme_eval;
 
@@ -34,6 +35,10 @@ pub use state::{ActiveSpan, MoveReasonTracker};
 pub use store::{
     MOVE_REASONS_FOLDER, RECOMMENDED_THEMES_FILE, SharedInputs, append_events, events_path,
     load_common_stocks, load_kiwoom_themes, load_quotes_for_day, load_recommended_themes, read_events,
+};
+pub use sync::{
+    CATALOG_PATH, CATALOG_TOKEN_ENV, CatalogSyncer, DEFAULT_API_URL, RECOMMENDED_THEMES_ETAG_FILE,
+    SyncError, SyncOutcome, run_sync_cli,
 };
 pub use theme_eval::evaluate_themes;
 
