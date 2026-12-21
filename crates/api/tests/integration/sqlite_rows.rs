@@ -55,10 +55,11 @@ async fn deleting_an_account_cascades_through_the_append_only_triggers() {
     store.mutate_document(account, DocumentKind::Layouts, "main", Mutation::Put { read_version: 0, body: serde_json::json!({}) }, 1).await.unwrap();
     store.append_audit(account, 2, None, AuditEvent::Login { provider: LoginProvider::Google }).await.unwrap();
     store.record_order_intent(account, None, NewOrderIntent { key: IdempotencyKey::parse("leaving-order-00000001").unwrap(), command: place_order(), origin: OrderAuditOrigin::Web, confirm_high_value: false }, 3).await.unwrap();
+    store.record_attendance(account, domain::KstDate::new(2026, 12, 28).unwrap()).await.unwrap();
     store.publish_heatmap_catalog(0, themes("t-1"), None, Vec::new(), CatalogPublisher::Session { account, device_key: None }, 4).await.unwrap();
 
     let before = rows_of(&pool, account).await;
-    for table in ["identities", "sessions", "account_cells", "documents", "audit_log", "order_intents"] {
+    for table in ["identities", "sessions", "account_cells", "documents", "audit_log", "order_intents", "account_attendance_days"] {
         assert!(before.iter().any(|(name, count)| name == table && *count > 0), "{table}: {before:?}");
     }
 
@@ -269,10 +270,20 @@ async fn writes_for_an_account_mid_closure_are_refused_and_leave_no_rows() {
     assert_eq!(store.delete_vault_blob(leaving, 1).await.unwrap(), api::store::VaultBlobWrite::AccountNotFound);
     assert!(store.update_profile(leaving, api::store::ProfileUpdate { nickname: api::store::FieldUpdate::Set("nope".to_owned()), email: api::store::FieldUpdate::Keep }).await.is_err());
     assert!(store.append_audit(leaving, 104, None, AuditEvent::Login { provider: LoginProvider::Google }).await.is_err());
+    store.record_attendance(leaving, domain::KstDate::new(2026, 12, 28).unwrap()).await.unwrap();
+    let direct_attendance = sqlx::query("INSERT INTO account_attendance_days (account_id, day) VALUES ($1, $2)")
+        .bind(leaving.as_bytes().as_slice())
+        .bind(domain::KstDate::new(2026, 12, 28).unwrap().days_since_epoch())
+        .execute(&pool)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(direct_attendance.contains("account_closing"), "{direct_attendance}");
 
     assert_eq!(count(&pool, "key_owners", leaving).await, 0);
     assert_eq!(count(&pool, "order_intents", leaving).await, 0);
     assert_eq!(count(&pool, "vault_blobs", leaving).await, 0);
+    assert_eq!(count(&pool, "account_attendance_days", leaving).await, 0);
     assert_eq!(count(&pool, "documents", leaving).await, 1);
     assert_eq!(count(&pool, "audit_log", leaving).await, 500);
 
