@@ -168,7 +168,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
     await expectInputsReadable(page);
     await page.keyboard.press("Escape");
 
-    await page.goto("/?tab=explore");
+    await page.goto("/?screen=rank");
     await openPhoneMoreItem(page, "스크리너");
     await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
     const screenDialog = page.getByRole("dialog", { name: "조건식 편집" });

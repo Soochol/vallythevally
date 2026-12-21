@@ -15,6 +15,7 @@ import { getPhoneSurface } from "../surface/surfacePort";
 import {
   createScreenRegistry,
   PHONE_VISIBILITY_GRACE_MS,
+  PhoneHeaderPortal,
   type PhoneScreenProps,
   PhoneShell,
   usePhoneLive,
@@ -79,6 +80,8 @@ beforeEach(() => {
   usePhoneShellStore.setState({
     symbol: "005930",
     stockSection: "chart",
+    watchTab: "list",
+    rankTab: "tradeAmount",
     lastStockQuote: null,
     lastScreen: "home",
     screenerOpen: false,
@@ -162,6 +165,7 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     expect(within(sheet).getByRole("button", { name: "매매 복기" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "시장 종합" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "히트맵" })).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "순위" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "시장 수급" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "ETF" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "스크리너" })).toBeTruthy();
@@ -531,5 +535,104 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
     fireEvent.click(scrim);
     expect(screen.queryByTestId("phone-menu-sheet")).toBeNull();
     await waitFor(() => expect(document.activeElement).toBe(headerMenuBtn));
+  });
+
+  it("PhoneHeaderPortal이 활성 화면의 제목·상태·동작을 단일 헤더에 포털하고 비활성 시 기본 제목으로 복원한다", async () => {
+    const WatchScreen = ({ active }: PhoneScreenProps) => (
+      <div>
+        <PhoneHeaderPortal
+          owner="watch"
+          active={active}
+          titleSlot={<button type="button" data-testid="watch-list-picker">내 관심 목록 ▾</button>}
+          statusSlot={<span data-testid="watch-status-dot">연결됨</span>}
+          actions={<button type="button" data-testid="watch-add-btn">종목 추가</button>}
+        />
+        <div>관심 화면</div>
+      </div>
+    );
+    const RankScreen = ({ active }: PhoneScreenProps) => (
+      <div>
+        <PhoneHeaderPortal
+          owner="rank"
+          active={active}
+          titleSlot={<button type="button" data-testid="rank-tab-picker">거래대금 ▾</button>}
+        />
+        <div>순위 화면</div>
+      </div>
+    );
+    const MeScreen = () => <div>계정 화면</div>;
+
+    const registry = createScreenRegistry({
+      "../phone-watch/screen.tsx": async () => ({ default: WatchScreen }),
+      "../phone-rank/screen.tsx": async () => ({ default: RankScreen }),
+      "../phone-me/screen.tsx": async () => ({ default: MeScreen }),
+    });
+
+    renderWithQuery(["/?screen=watch"], <PhoneShell page="workspace" registry={registry} />);
+
+    await waitFor(() => expect(screen.getByText("관심 화면")).toBeTruthy());
+    const header = screen.getByTestId("phone-site-header");
+    expect(within(header).getByTestId("watch-list-picker")).toBeTruthy();
+    expect(within(header).getByTestId("watch-status-dot")).toBeTruthy();
+    expect(within(header).getByTestId("watch-add-btn")).toBeTruthy();
+    expect(within(header).queryByTestId("phone-header-title")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("phone-menu-button"));
+    fireEvent.click(within(screen.getByTestId("phone-menu-sheet")).getByRole("button", { name: "순위" }));
+    await waitFor(() => expect(screen.getByText("순위 화면")).toBeTruthy());
+    expect(within(header).queryByTestId("watch-list-picker")).toBeNull();
+    expect(within(header).queryByTestId("watch-add-btn")).toBeNull();
+    expect(within(header).getByTestId("rank-tab-picker")).toBeTruthy();
+    expect(within(header).queryByTestId("phone-header-title")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("phone-menu-button"));
+    fireEvent.click(within(screen.getByTestId("phone-menu-sheet")).getByRole("button", { name: "계정 · 설정" }));
+    await waitFor(() => expect(screen.getByText("계정 화면")).toBeTruthy());
+    expect(within(header).queryByTestId("rank-tab-picker")).toBeNull();
+    expect(within(header).getByTestId("phone-header-title").textContent).toBe("계정 · 설정");
+  });
+
+  it("관심종목 편집 탭은 다른 화면으로 떠나거나 스크리너를 열면 목록 탭으로 돌아간다", async () => {
+    const WatchScreen = () => <div>관심 본문</div>;
+    const RankScreen = () => <div>순위 본문</div>;
+
+    const registry = createScreenRegistry({
+      "../phone-watch/screen.tsx": async () => ({ default: WatchScreen }),
+      "../phone-rank/screen.tsx": async () => ({ default: RankScreen }),
+    });
+
+    const LocationProbe = () => {
+      const loc = useLocation();
+      return <span data-testid="probe-url">{`${loc.pathname}${loc.search}`}</span>;
+    };
+
+    renderWithQuery(
+      ["/?screen=watch"],
+      <>
+        <PhoneShell page="workspace" registry={registry} />
+        <LocationProbe />
+      </>,
+    );
+
+    await waitFor(() => expect(screen.getByText("관심 본문")).toBeTruthy());
+    act(() => {
+      usePhoneShellStore.getState().setWatchTab("edit");
+    });
+    expect(usePhoneShellStore.getState().watchTab).toBe("edit");
+
+    fireEvent.click(screen.getByTestId("phone-menu-button"));
+    fireEvent.click(within(screen.getByTestId("phone-menu-sheet")).getByRole("button", { name: "스크리너" }));
+    await waitFor(() => {
+      expect(usePhoneShellStore.getState().screenerOpen).toBe(true);
+      expect(usePhoneShellStore.getState().watchTab).toBe("list");
+    });
+    expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=watch");
+    expect(screen.getByTestId("phone-header-title").textContent).toBe("스크리너");
+
+    fireEvent.click(screen.getByTestId("phone-menu-button"));
+    fireEvent.click(within(screen.getByTestId("phone-menu-sheet")).getByRole("button", { name: "순위" }));
+    await waitFor(() => expect(screen.getByText("순위 본문")).toBeTruthy());
+    expect(usePhoneShellStore.getState().screenerOpen).toBe(false);
+    expect(screen.getByTestId("probe-url").textContent).toBe("/?screen=rank");
   });
 });

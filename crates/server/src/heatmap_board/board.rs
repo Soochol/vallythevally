@@ -127,7 +127,7 @@ mod tests {
     }
 
     fn quote(c: &str, rate: f64, traded: Option<u64>) -> (SymbolCode, Quote) {
-        (code(c), Quote { symbol: code(c), price: 1_000.0 + rate, change: 0.0, change_rate: rate, volume: 1, t: UnixSeconds(1), source: QuoteSource::Polled, venue: None, traded_million_won: traded })
+        (code(c), Quote { symbol: code(c), price: 1_000.0 + rate, change: 0.0, change_rate: rate, volume: 1, t: UnixSeconds(1), source: QuoteSource::Polled, venue: None, traded_million_won: traded, open: None, high: None, low: None })
     }
 
     fn theme(id: &str, symbols: &[&str]) -> HeatmapTheme {

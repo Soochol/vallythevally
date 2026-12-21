@@ -9,6 +9,7 @@ import { PageStage } from "../page-rail/PageStage";
 import { PhoneSaveBand } from "../status/SaveStatus";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
+import { PhoneHeaderSlotsProvider } from "./headerPortal";
 import { activePhoneMenuId, type PhoneMenuTarget, resolvePhoneHeaderTitle } from "./menuModel";
 import { PhoneShellChromeProvider, type PhoneShellChromeValue } from "./phoneChromeContext";
 import { PhoneMenuSheet } from "./PhoneMenuSheet";
@@ -98,7 +99,7 @@ export function PhoneShell({
   const screenScrollRefs = useRef<Record<PhonePrimaryScreen, RefObject<HTMLDivElement | null>>>({
     home: createRef<HTMLDivElement | null>(),
     watch: createRef<HTMLDivElement | null>(),
-    explore: createRef<HTMLDivElement | null>(),
+    rank: createRef<HTMLDivElement | null>(),
     me: createRef<HTMLDivElement | null>(),
   });
   const stockScrollRef = useRef<HTMLDivElement | null>(null);
@@ -114,9 +115,25 @@ export function PhoneShell({
     setVisitedScreens((prev) => (prev.includes(route.screen) ? prev : [...prev, route.screen]));
   }, [onWorkspace, route]);
 
+  const locationKey = `${location.pathname}${location.search}`;
+  const prevLocationKeyRef = useRef(locationKey);
+
   useEffect(() => {
     setMenuOpen(false);
-  }, [location.pathname, location.search]);
+    if (prevLocationKeyRef.current !== locationKey) {
+      prevLocationKeyRef.current = locationKey;
+      setScreenerOpen(false);
+    }
+  }, [locationKey, setScreenerOpen]);
+
+  const onWatch =
+    onWorkspace && route.kind === "screen" && route.screen === "watch" && !screenerOpen;
+
+  useEffect(() => {
+    if (!onWatch && usePhoneShellStore.getState().watchTab === "edit") {
+      usePhoneShellStore.getState().setWatchTab("list");
+    }
+  }, [onWatch]);
 
   const stockRoute = onWorkspace && route.kind === "stock" ? route : null;
   const routeStockContext = stockRoute !== null ? readHistoryStockContext(location.state) : null;
@@ -137,12 +154,6 @@ export function PhoneShell({
       usePhoneShellStore.getState().setStockSection(normalizeStockSection(stockRoute.section));
     }
   }, [stockRoute]);
-
-  useEffect(() => {
-    if (!onWorkspace || route.kind !== "screen" || route.screen !== "explore") {
-      setScreenerOpen(false);
-    }
-  }, [onWorkspace, route, setScreenerOpen]);
 
   const openSearch = useCallback(() => {
     useSelectionStore.getState().openSearch(onWorkspace ? "open" : "page");
@@ -248,10 +259,7 @@ export function PhoneShell({
     useSelectionStore.getState().closeDialog();
     setMenuOpen(false);
     setScreenerOpen(true);
-    if (!onWorkspace || route.kind !== "screen" || route.screen !== "explore") {
-      navigate(buildPhoneUrl({ kind: "screen", screen: "explore", section: null }));
-    }
-  }, [onWorkspace, route, navigate, setScreenerOpen]);
+  }, [setScreenerOpen]);
 
   const openMenu = useCallback(() => {
     const active = document.activeElement;
@@ -315,7 +323,8 @@ export function PhoneShell({
   const stockActive = stockRoute !== null;
   const isStockLandscape = stockActive && isLandscapeViewport && !forcePortrait;
   const showSiteHeader =
-    page !== "home" && !stockActive && !isStockLandscape && !pageOwnsPhoneChrome;
+    page !== "home" &&
+    (screenerOpen || (!stockActive && !isStockLandscape && !pageOwnsPhoneChrome));
   const chromeValue = useMemo<PhoneShellChromeValue>(
     () => ({
       menuOpen,
@@ -396,92 +405,102 @@ export function PhoneShell({
   const DiscoveredFlow = registry.get("flow");
 
   return (
-    <div className="phone-shell" data-phone-visible={visible ? "true" : "false"}>
-      {showSiteHeader && (
-        <PhoneShellHeader
-          menuOpen={menuOpen}
-          menuButtonRef={menuButtonRef}
-          showBrand={headerTitle.kind === "brand"}
-          title={headerTitle.kind === "title" ? headerTitle.title : undefined}
-          onOpenMenu={openMenu}
-          onOpenHome={() => openScreen("home")}
-          onOpenSearch={openSearch}
+    <PhoneHeaderSlotsProvider>
+      <div className="phone-shell" data-phone-visible={visible ? "true" : "false"}>
+        {showSiteHeader && (
+          <PhoneShellHeader
+            menuOpen={menuOpen}
+            menuButtonRef={menuButtonRef}
+            showBrand={headerTitle.kind === "brand"}
+            title={headerTitle.kind === "title" ? headerTitle.title : undefined}
+            onOpenMenu={openMenu}
+            onOpenHome={() => openScreen("home")}
+            onOpenSearch={openSearch}
+          />
+        )}
+
+        <div className="phone-shell-body" inert={menuOpen}>
+          {PHONE_PRIMARY_SCREENS.filter((screen) => visitedScreens.includes(screen)).map((screen) =>
+            renderPrimaryScreen(
+              screen,
+              onWorkspace && route.kind === "screen" && route.screen === screen && !screenerOpen,
+            ),
+          )}
+
+          {stockActive && (
+            <div
+              key="stock"
+              data-phone-pane="stock"
+              data-phone-live={!screenerOpen && visible ? "true" : "false"}
+              hidden={screenerOpen}
+              inert={screenerOpen}
+              className="phone-shell-pane"
+            >
+              <PhoneLiveProvider active={!screenerOpen} visible={visible} resumeCount={resumeCount}>
+                <Suspense fallback={<Skeleton shape="chart" rows={1} />}>
+                  {DiscoveredStock ? (
+                    <DiscoveredStock
+                      {...makeScreenProps("stock", !screenerOpen, stockScrollRef, stockRoute.section)}
+                    />
+                  ) : (
+                    <MissingScreenFallback scrollRef={stockScrollRef} />
+                  )}
+                </Suspense>
+              </PhoneLiveProvider>
+            </div>
+          )}
+
+          {flowActive && (
+            <div
+              data-phone-pane="flow"
+              data-phone-live={!screenerOpen && visible ? "true" : "false"}
+              hidden={screenerOpen}
+              inert={screenerOpen}
+              className="phone-shell-pane"
+            >
+              <PhoneLiveProvider active={!screenerOpen} visible={visible} resumeCount={resumeCount}>
+                <Suspense fallback={<Skeleton shape="card" rows={4} />}>
+                  {DiscoveredFlow ? (
+                    <DiscoveredFlow
+                      {...makeScreenProps("flow", !screenerOpen, flowScrollRef, route.section)}
+                    />
+                  ) : (
+                    <MissingScreenFallback scrollRef={flowScrollRef} />
+                  )}
+                </Suspense>
+              </PhoneLiveProvider>
+            </div>
+          )}
+
+          {shownPage && (
+            <div
+              data-phone-pane={`page-${shownPage}`}
+              data-phone-chrome={pageOwnsPhoneChrome ? "self" : undefined}
+              hidden={screenerOpen}
+              inert={screenerOpen}
+              className="phone-shell-pane"
+            >
+              <PhoneShellChromeProvider value={chromeValue}>
+                <PageStage page={shownPage} fallback={<Skeleton shape="card" rows={4} />} />
+              </PhoneShellChromeProvider>
+            </div>
+          )}
+        </div>
+
+        <PhoneMenuSheet
+          open={menuOpen}
+          activeId={activeMenuId}
+          onSelect={handleSelectMenuTarget}
+          onClose={closeMenu}
         />
-      )}
 
-      <div className="phone-shell-body" inert={menuOpen}>
-        {PHONE_PRIMARY_SCREENS.filter((screen) => visitedScreens.includes(screen)).map((screen) =>
-          renderPrimaryScreen(
-            screen,
-            onWorkspace && route.kind === "screen" && route.screen === screen && !screenerOpen,
-          ),
+        {screenerOpen && (
+          <Suspense fallback={null}>
+            <LazyPhoneScreener open={screenerOpen} onOpenStock={openStock} />
+          </Suspense>
         )}
-
-        {stockActive && (
-          <div
-            key="stock"
-            data-phone-pane="stock"
-            data-phone-live={visible ? "true" : "false"}
-            className="phone-shell-pane"
-          >
-            <PhoneLiveProvider active visible={visible} resumeCount={resumeCount}>
-              <Suspense fallback={<Skeleton shape="chart" rows={1} />}>
-                {DiscoveredStock ? (
-                  <DiscoveredStock
-                    {...makeScreenProps("stock", true, stockScrollRef, stockRoute.section)}
-                  />
-                ) : (
-                  <MissingScreenFallback scrollRef={stockScrollRef} />
-                )}
-              </Suspense>
-            </PhoneLiveProvider>
-          </div>
-        )}
-
-        {flowActive && (
-          <div
-            data-phone-pane="flow"
-            data-phone-live={visible ? "true" : "false"}
-            className="phone-shell-pane"
-          >
-            <PhoneLiveProvider active visible={visible} resumeCount={resumeCount}>
-              <Suspense fallback={<Skeleton shape="card" rows={4} />}>
-                {DiscoveredFlow ? (
-                  <DiscoveredFlow {...makeScreenProps("flow", true, flowScrollRef, route.section)} />
-                ) : (
-                  <MissingScreenFallback scrollRef={flowScrollRef} />
-                )}
-              </Suspense>
-            </PhoneLiveProvider>
-          </div>
-        )}
-
-        {shownPage && (
-          <div
-            data-phone-pane={`page-${shownPage}`}
-            data-phone-chrome={pageOwnsPhoneChrome ? "self" : undefined}
-            className="phone-shell-pane"
-          >
-            <PhoneShellChromeProvider value={chromeValue}>
-              <PageStage page={shownPage} fallback={<Skeleton shape="card" rows={4} />} />
-            </PhoneShellChromeProvider>
-          </div>
-        )}
+        <PhoneSaveBand />
       </div>
-
-      <PhoneMenuSheet
-        open={menuOpen}
-        activeId={activeMenuId}
-        onSelect={handleSelectMenuTarget}
-        onClose={closeMenu}
-      />
-
-      {screenerOpen && (
-        <Suspense fallback={null}>
-          <LazyPhoneScreener open={screenerOpen} onOpenStock={openStock} />
-        </Suspense>
-      )}
-      <PhoneSaveBand />
-    </div>
+    </PhoneHeaderSlotsProvider>
   );
 }

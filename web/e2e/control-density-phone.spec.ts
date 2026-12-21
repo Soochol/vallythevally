@@ -200,17 +200,25 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("폰 관심종목의 보기 방식 선택은 boxed Segmented로 조각 반경이 4px이다", async ({ scenario, page }) => {
+  test("nano 밀도가 저장되어 있어도 폰 관심종목 하단 메뉴와 보기 설정 시트 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     await openPhoneWithNano(page, "/?tab=watch");
 
-    const boxedSeg = page.locator('.ui-seg[data-variant="boxed"]').first();
-    await expect(boxedSeg).toBeVisible();
-    const itemRadius = await boxedSeg.evaluate((seg) => {
+    const bottomBar = page.getByTestId("phone-bottom-bar");
+    await expect(bottomBar).toBeVisible();
+    await expect(bottomBar.getByRole("tab")).toHaveCount(4);
+    await expectTouchTargets(page);
+
+    await page.getByRole("button", { name: "보기 설정", exact: true }).click();
+    const sheet = page.getByTestId("phone-watch-settings-sheet");
+    await expect(sheet).toBeVisible();
+    const segRadius = await sheet.locator(".phone-watch-sheet-seg").evaluate((seg) => {
       const selected = seg.querySelector<HTMLElement>('.ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
       return getComputedStyle(selected).borderTopLeftRadius;
     });
-    expect(itemRadius).toBe("4px");
+    expect(segRadius).toBe("4px");
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
   });
 
   test("nano 밀도가 저장되어 있어도 폰 스크리너 열 설정 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {

@@ -23,6 +23,14 @@ export {
   type DirectionBarSpan,
 } from "./DirectionBar";
 export {
+  computeHorizontalCandleGeometry,
+  extractHorizontalCandle,
+  HorizontalCandle,
+  type HorizontalCandleData,
+  type HorizontalCandleGeometry,
+  type HorizontalCandleProps,
+} from "./HorizontalCandle";
+export {
   MatrixCell,
   type MatrixCellProps,
   MatrixGrid,
@@ -39,6 +47,11 @@ export {
   tileDirection,
   tileIntensity,
 } from "./MiniHeatmap";
+export {
+  formatStockRowTradeAmount,
+  PhoneStockRow,
+  type PhoneStockRowProps,
+} from "./PhoneStockRow";
 export {
   nextTableSort,
   PhoneTable,

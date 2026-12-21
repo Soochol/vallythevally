@@ -13,12 +13,12 @@ import { DataAgeNote } from "../data-age/DataAgeNote";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
 import {
-  buildExploreRanking,
+  buildRankQuery,
   buildWhaleRankingRows,
-  EXPLORE_NOT_PREPARED_TEXT,
-  EXPLORE_UNLISTED_TEXT,
-  type ExploreWhaleRow,
-} from "../phone-explore/exploreModel";
+  RANK_NOT_PREPARED_TEXT,
+  RANK_UNLISTED_TEXT,
+  type RankWhaleRow,
+} from "../phone-rank/rankModel";
 import { signedEok } from "../ranking/rankingFormat";
 import { useRankingFeed } from "../ranking/useRankingFeed";
 import { rankingKindOn } from "../status/marketFeed";
@@ -51,7 +51,7 @@ export function HomeRankingCard() {
 
   const isWhale = tab === "whale";
   const ranking = useMemo<Ranking>(
-    () => buildExploreRanking(isWhale ? "tradeAmount" : tab, venue, "all"),
+    () => buildRankQuery(isWhale ? "tradeAmount" : tab, venue, "all"),
     [isWhale, tab, venue],
   );
   const kindOn = isWhale ? true : rankingKindOn(source, ranking.kind);
@@ -80,7 +80,7 @@ export function HomeRankingCard() {
   );
 
   const whaleInfos = useSymbolInfos(topWhaleCodes);
-  const whaleRows = useMemo<readonly ExploreWhaleRow[]>(() => {
+  const whaleRows = useMemo<readonly RankWhaleRow[]>(() => {
     if (topWhaleBase.length === 0) return [];
     const nameMap = new Map<SymbolCode, string>();
     for (const info of whaleInfos) nameMap.set(info.code, info.name);
@@ -100,7 +100,7 @@ export function HomeRankingCard() {
   const onRankingRowClick = useCallback(
     (row: RankingRow) => {
       if (!row.listed) {
-        useSelectionStore.getState().showToast(EXPLORE_UNLISTED_TEXT);
+        useSelectionStore.getState().showToast(RANK_UNLISTED_TEXT);
         return;
       }
       sendSymbol({ code: row.code, name: row.name });
@@ -109,7 +109,7 @@ export function HomeRankingCard() {
   );
 
   const onWhaleRowClick = useCallback(
-    (row: ExploreWhaleRow) => {
+    (row: RankWhaleRow) => {
       sendSymbol({ code: row.code, name: row.name });
     },
     [sendSymbol],
@@ -171,7 +171,7 @@ export function HomeRankingCard() {
     }
 
     if (feed.page === null && feed.notPrepared) {
-      return <EmptyState kind="none" title={EXPLORE_NOT_PREPARED_TEXT} />;
+      return <EmptyState kind="none" title={RANK_NOT_PREPARED_TEXT} />;
     }
 
     if (feed.page === null && feed.error !== null) {

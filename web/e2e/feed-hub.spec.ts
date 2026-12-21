@@ -587,7 +587,7 @@ test.describe("공개 모드 전역 실시간 상태", () => {
 
   test("허브가 끊기면 휴대폰 홈 화면에 실시간 아님이 보이고 다시 이어지면 사라진다", async ({ page, context, scenario, hub }) => {
     scenario.publicMode.enable(PUBLIC_SESSION);
-    const notice = page.locator("[data-phone-pane='home']").getByTestId("home-connection-badge");
+    const notice = page.getByTestId("phone-site-header").getByTestId("home-connection-badge");
     await page.goto("/?tab=home");
     await expect(notice).toBeVisible();
     await expect.poll(() => hub.open().length).toBe(1);

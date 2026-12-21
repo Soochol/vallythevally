@@ -1,13 +1,13 @@
-export type PhonePrimaryScreen = "home" | "watch" | "explore" | "me";
+export type PhonePrimaryScreen = "home" | "watch" | "rank" | "me";
 
 export const PHONE_PRIMARY_SCREENS = [
   "home",
   "watch",
-  "explore",
+  "rank",
   "me",
 ] as const satisfies readonly PhonePrimaryScreen[];
 
-export const PHONE_SCREEN_NAMES = ["home", "watch", "explore", "me", "stock", "flow"] as const;
+export const PHONE_SCREEN_NAMES = ["home", "watch", "rank", "me", "stock", "flow"] as const;
 
 export type PhoneScreenName = (typeof PHONE_SCREEN_NAMES)[number];
 
@@ -32,6 +32,55 @@ export function normalizeStockSection(value: string | null | undefined): PhoneSt
   if (value === "community") return "talk";
   if (value === "trades") return "book";
   return DEFAULT_STOCK_SECTION;
+}
+
+export const PHONE_WATCH_TABS = ["list", "table", "map", "edit"] as const;
+
+export type PhoneWatchTabId = (typeof PHONE_WATCH_TABS)[number];
+
+export type PhonePersistedWatchTabId = Exclude<PhoneWatchTabId, "edit">;
+
+export const DEFAULT_WATCH_TAB: PhonePersistedWatchTabId = "list";
+
+export function isPhoneWatchTabId(
+  value: string | null | undefined,
+): value is PhoneWatchTabId {
+  return (
+    value !== null &&
+    value !== undefined &&
+    (PHONE_WATCH_TABS as readonly string[]).includes(value)
+  );
+}
+
+export function normalizeWatchTab(value: string | null | undefined): PhoneWatchTabId {
+  return isPhoneWatchTabId(value) ? value : DEFAULT_WATCH_TAB;
+}
+
+export function normalizePersistedWatchTab(
+  value: string | null | undefined,
+): PhonePersistedWatchTabId {
+  const normalized = normalizeWatchTab(value);
+  return normalized === "edit" ? DEFAULT_WATCH_TAB : normalized;
+}
+
+export const PHONE_RANK_TABS = ["tradeAmount", "gainers", "losers", "whale", "program"] as const;
+
+export type PhoneRankTabId = (typeof PHONE_RANK_TABS)[number];
+
+export const DEFAULT_RANK_TAB: PhoneRankTabId = "tradeAmount";
+
+export function isPhoneRankTabId(
+  value: string | null | undefined,
+): value is PhoneRankTabId {
+  return (
+    value !== null &&
+    value !== undefined &&
+    (PHONE_RANK_TABS as readonly string[]).includes(value)
+  );
+}
+
+export function normalizeRankTab(value: string | null | undefined): PhoneRankTabId {
+  return isPhoneRankTabId(value) ? value : DEFAULT_RANK_TAB;
 }
 
 export type PhoneRoute =
@@ -74,11 +123,17 @@ export function parsePhoneRoute(
   if (screen === "flow") {
     return { kind: "flow", section };
   }
+  if (screen === "explore") {
+    return { kind: "screen", screen: "rank", section };
+  }
   if (isPhonePrimaryScreen(screen)) {
     return { kind: "screen", screen, section };
   }
 
   const legacyTab = params.get("tab");
+  if (legacyTab === "explore") {
+    return { kind: "screen", screen: "rank", section };
+  }
   if (isPhonePrimaryScreen(legacyTab)) {
     return { kind: "screen", screen: legacyTab, section };
   }

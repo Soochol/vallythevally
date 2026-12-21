@@ -91,7 +91,7 @@ test("관심종목 편집 모드는 끌기 손잡이 하나로 순서를 바꾸�
   seedWatchlist(scenario);
   await page.goto("/");
   const watch = await openWatchlist(page);
-  await watch.getByRole("button", { name: "편집", exact: true }).click();
+  await watch.getByRole("tab", { name: "편집", exact: true }).click();
 
   await expect(watch.getByRole("button", { name: "삼성전자 위로" })).toHaveCount(0);
   await expect(watch.getByRole("button", { name: "삼성전자 아래로" })).toHaveCount(0);

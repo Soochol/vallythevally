@@ -1,32 +1,28 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { ApiRequestError } from "../../api/http";
 import { useSymbolInfo } from "../../api/queries";
-import { direction, formatPercent, formatPrice } from "../../lib/format";
-import { isIndexCode, KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
+import { direction } from "../../lib/format";
 import { ariaShortcutsOf, matchWatchRowHotkey } from "../../lib/hotkeys";
 import { rowKey, type RowStep, type WatchRowRef } from "../../lib/watchlist";
 import { currentActionKeys, useActionKeys } from "../../stores/ui";
 import { useWatchMicro } from "../../stores/watchMicro";
-import { GripIcon, MoreIcon } from "../../ui/icons";
-import { DIRECTION_TEXT, listRowFill, PriceText, RateBadge, SymbolName } from "../list/listRow";
-import type { PhoneStockContext } from "../phone-shell";
-import { ConsensusDots, type PhoneDensity, Sparkline } from "../phone-ui";
 import { useWatchQuote } from "../../stores/watchQuote";
+import { GripIcon, MoreIcon } from "../../ui/icons";
+import { listRowFill } from "../list/listRow";
+import type { PhoneStockContext } from "../phone-shell";
+import { PhoneStockRow } from "../phone-ui";
 import { ViOnsetMark } from "../ui/ViOnsetMark";
-import { WatchViBadge } from "../watch/WatchViBadge";
-import { deriveWatchConsensus } from "./model";
 import { removeWatchRow } from "../watch/watchlistEdits";
-import { usePhoneSparkline } from "./sparklineBook";
+import { WatchViBadge } from "../watch/WatchViBadge";
+import { deriveWatchConsensus, formatWatchConsensusSignal } from "./model";
 import { LONG_PRESS_MOVE_PX, LONG_PRESS_MS } from "./useLongPress";
 
 const SWIPE_REVEAL_WIDTH = 68;
 const SWIPE_START_PX = 8;
 const SWIPE_OPEN_SNAP_PX = 40;
 const SWIPE_CLOSE_SNAP_PX = SWIPE_REVEAL_WIDTH - SWIPE_OPEN_SNAP_PX;
-const EMPTY_SPARK: readonly number[] = [];
 
 interface SwipeGesture {
   id: number;
@@ -52,7 +48,6 @@ export interface PhoneWatchRowProps {
   readonly groupId: string;
   readonly index: number;
   readonly rowHeight: number;
-  readonly density: PhoneDensity;
   readonly activeSymbol: string;
   readonly editing: boolean;
   readonly canReorder: boolean;
@@ -70,15 +65,16 @@ export interface PhoneWatchRowProps {
   readonly onPointerDragStart: (pointerId: number, clientY: number, row: WatchRowRef, name: string, onHoldRelease?: () => void) => void;
 }
 
-function symbolSublabel(info: SymbolInfo | undefined): string | null {
-  if (!info) return null;
-  if (info.kind === "index") return KIND_LABEL.index;
-  if (info.kind === "etf" || info.kind === "etn") return KIND_LABEL[info.kind];
-  if (info.market) return MARKET_LABEL[info.market];
-  return null;
-}
-
 const PHONE_ROW_ACTION_IDS = ["watchMoveUp", "watchMoveDown", "watchRemove"] as const;
+
+function CircleMinusIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width={20} height={20} aria-hidden="true" className="flex-none">
+      <circle cx="10" cy="10" r="8" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M6.5 10h7" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
 
 function PhoneWatchRowFrame({
   list,
@@ -87,7 +83,6 @@ function PhoneWatchRowFrame({
   groupId,
   index,
   rowHeight,
-  density,
   activeSymbol,
   editing,
   canReorder,
@@ -115,16 +110,14 @@ function PhoneWatchRowFrame({
   const info = infoQuery.data;
   const unknown = infoQuery.error instanceof ApiRequestError && infoQuery.error.code === "unknown_symbol";
   const name = info?.name ?? code;
-  const sublabel = density !== "compact" && !unknown ? symbolSublabel(info) : null;
 
   const { quote } = useWatchQuote(code);
   const micro = useWatchMicro(code, !editing && !unknown);
-  const spark = usePhoneSparkline(code, quote);
-  const consensus = useMemo(() => deriveWatchConsensus(quote, micro), [quote, micro]);
+  const consensusSignal = useMemo(
+    () => formatWatchConsensusSignal(deriveWatchConsensus(quote, micro)),
+    [quote, micro],
+  );
 
-  const isIndex = isIndexCode(code);
-  const priceText = quote && Number.isFinite(quote.price) ? formatPrice(quote.price, isIndex) : null;
-  const rateText = quote && Number.isFinite(quote.changeRate) ? formatPercent(quote.changeRate) : null;
   const rowDirection = quote && Number.isFinite(quote.change) ? direction(quote.change) : "flat";
   const isExpected = quote?.source === "expected";
 
@@ -321,11 +314,40 @@ function PhoneWatchRowFrame({
         onPointerCancel={(event) => finishSwipe(event, true)}
         style={swipeOffset > 0 ? { transform: `translateX(${-swipeOffset}px)` } : undefined}
         data-animated={dragOffset === null ? "true" : "false"}
-        className={`phone-watch-surface ${listRowFill(active)} ${editing ? "" : "touch-pan-y"}`}
+        className={`phone-watch-surface ${listRowFill(active)} ${editing ? "phone-watch-surface-editing" : "touch-pan-y"}`}
       >
-        <button
-          ref={buttonRef}
-          type="button"
+        {editing && (
+          <button
+            type="button"
+            data-watch-edit-remove=""
+            className="phone-watch-edit-remove"
+            aria-label={`${name} 빼기`}
+            onClick={remove}
+          >
+            <CircleMinusIcon />
+          </button>
+        )}
+        <PhoneStockRow
+          code={code}
+          name={name}
+          kind={info?.kind}
+          signalText={consensusSignal}
+          quote={quote}
+          direction={rowDirection}
+          expected={isExpected}
+          badges={
+            <>
+              <WatchViBadge id={kviId} code={code} market="krx" />
+              <WatchViBadge id={nviId} code={code} market="nxt" />
+            </>
+          }
+          unknown={unknown}
+          hideMetrics={editing}
+          rowRef={buttonRef}
+          nameId={nameId}
+          priceId={priceId}
+          rateId={rateId}
+          unknownId={unknownId}
           data-main=""
           data-editing={editing ? "true" : "false"}
           aria-current={active || undefined}
@@ -375,88 +397,44 @@ function PhoneWatchRowFrame({
             event.preventDefault();
             focusNeighbor(event.currentTarget, event.key === "ArrowUp" ? -1 : 1);
           }}
-        >
-          <span className={`phone-watch-identity ${unknown ? "opacity-50" : ""}`}>
-            <span className="phone-watch-title-line">
-              <SymbolName id={nameId} name={name} />
-              <WatchViBadge id={kviId} code={code} market="krx" />
-              <WatchViBadge id={nviId} code={code} market="nxt" />
-            </span>
-            {sublabel !== null && <span className="phone-watch-sublabel">{sublabel}</span>}
-          </span>
-          {!editing && (
-            unknown ? (
-              <span id={unknownId} className="text-row-sub text-text-3">
-                찾을 수 없음
-              </span>
-            ) : (
-              <span className="phone-watch-metrics">
-                <Sparkline
-                  values={spark?.values ?? EMPTY_SPARK}
-                  prevClose={spark?.prevClose}
-                  direction={rowDirection}
-                  width={44}
-                  height={20}
-                />
-                <span className="phone-watch-price-col num">
-                  <PriceText id={priceId}>
-                    <span className="text-text">
-                      {priceText ?? <span aria-hidden="true">—</span>}
-                      {isExpected && <span aria-hidden="true" title="예상체결가">*</span>}
-                    </span>
-                  </PriceText>
-                  {rateText !== null ? (
-                    <RateBadge id={rateId} cell="changeRate" direction={rowDirection}>
-                      {rateText}
-                    </RateBadge>
-                  ) : (
-                    <span id={rateId} className={`phone-watch-rate ${DIRECTION_TEXT.flat}`}>
-                      <span aria-hidden="true">—</span>
-                    </span>
-                  )}
-                </span>
-                <ConsensusDots axes={consensus} />
-              </span>
-            )
-          )}
-        </button>
+        />
+        {editing && (
+          <div className="phone-watch-edit-actions">
+            <button
+              type="button"
+              className="phone-watch-edit-btn"
+              aria-label={`${name} 행 동작`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={(event) => {
+                const box = event.currentTarget.getBoundingClientRect();
+                onOpenMenu(row, name, box.right, box.bottom, event.currentTarget);
+              }}
+            >
+              <MoreIcon />
+            </button>
+            <button
+              type="button"
+              data-watch-drag-handle=""
+              className="phone-watch-drag-handle"
+              aria-label={`${name} 순서 끌기`}
+              aria-keyshortcuts="ArrowUp ArrowDown"
+              onPointerDown={(event) => {
+                if (event.button > 0) return;
+                event.preventDefault();
+                onPointerDragStart(event.pointerId, event.clientY, row, name);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+                event.preventDefault();
+                onMoveRow(row, event.key === "ArrowUp" ? -1 : 1);
+              }}
+            >
+              <GripIcon size={18} />
+            </button>
+          </div>
+        )}
       </div>
-      {editing && (
-        <div className="phone-watch-edit-actions">
-          <button
-            type="button"
-            className="icon-btn h-11 w-11"
-            aria-label={`${name} 행 동작`}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={(event) => {
-              const box = event.currentTarget.getBoundingClientRect();
-              onOpenMenu(row, name, box.right, box.bottom, event.currentTarget);
-            }}
-          >
-            <MoreIcon />
-          </button>
-          <button
-            type="button"
-            data-watch-drag-handle=""
-            className="icon-btn h-11 w-11 cursor-grab touch-none active:cursor-grabbing"
-            aria-label={`${name} 순서 끌기`}
-            aria-keyshortcuts="ArrowUp ArrowDown"
-            onPointerDown={(event) => {
-              if (event.button > 0) return;
-              event.preventDefault();
-              onPointerDragStart(event.pointerId, event.clientY, row, name);
-            }}
-            onKeyDown={(event) => {
-              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
-              event.preventDefault();
-              onMoveRow(row, event.key === "ArrowUp" ? -1 : 1);
-            }}
-          >
-            <GripIcon size={18} />
-          </button>
-        </div>
-      )}
     </li>
   );
 }

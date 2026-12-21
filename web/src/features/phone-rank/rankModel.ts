@@ -1,0 +1,178 @@
+import type { Market } from "../../api/generated/Market";
+import type { NetDirection } from "../../api/generated/NetDirection";
+import type { Quote } from "../../api/generated/Quote";
+import type { Ranking } from "../../api/generated/Ranking";
+import type { RankingMarket } from "../../api/generated/RankingMarket";
+import type { RankingRow } from "../../api/generated/RankingRow";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { Venue } from "../../api/generated/Venue";
+import type { WhaleEvent } from "../../api/generated/WhaleEvent";
+import type { WhaleStockSummary } from "../../api/generated/WhaleStockSummary";
+import type { RankingKind } from "../../layout/windows/rankingKinds";
+import { ageLabel } from "../../lib/dataAge";
+import { formatChange, formatEokAmount, formatShares } from "../../lib/format";
+import { isPhoneRankTabId, type PhoneRankTabId } from "../phone-shell/routes";
+import { formatStockRowTradeAmount } from "../phone-ui/PhoneStockRow";
+import { PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui/types";
+import { startRanking } from "../ranking/rankingChoices";
+import { signedEok } from "../ranking/rankingFormat";
+import {
+  buildWhaleDaySummaries,
+  type WhaleDaySummary,
+} from "../whale/whaleModel";
+
+export type RankSliceId = PhoneRankTabId;
+
+export type RankSliceSpec =
+  | {
+      readonly id: Exclude<RankSliceId, "whale">;
+      readonly label: string;
+      readonly source: "ranking";
+      readonly kind: RankingKind;
+    }
+  | { readonly id: "whale"; readonly label: string; readonly source: "whale" };
+
+export const RANK_SLICES: readonly RankSliceSpec[] = Object.freeze([
+  { id: "tradeAmount", label: "거래대금", source: "ranking", kind: "tradeAmount" },
+  { id: "gainers", label: "상승", source: "ranking", kind: "gainers" },
+  { id: "losers", label: "하락", source: "ranking", kind: "losers" },
+  { id: "whale", label: "고래", source: "whale" },
+  { id: "program", label: "프로그램", source: "ranking", kind: "program" },
+]);
+
+export const RANK_LIST_LIMIT = PHONE_MAX_QUOTE_SUBSCRIPTIONS;
+export const RANK_NOT_PREPARED_TEXT = "미리 만든 조건만 볼 수 있습니다";
+export const RANK_UNLISTED_TEXT = "차트로 열 수 없는 종목입니다";
+
+export function isRankSlice(value: string | null | undefined): value is RankSliceId {
+  return isPhoneRankTabId(value);
+}
+
+export function rankSliceLabelOf(slice: RankSliceId): string {
+  return RANK_SLICES.find((entry) => entry.id === slice)?.label ?? "거래대금";
+}
+
+export function buildRankQuery(
+  slice: Exclude<RankSliceId, "whale">,
+  venue: Venue,
+  market: RankingMarket = "all",
+  programDirection: NetDirection = "netBuy",
+): Ranking {
+  const spec = RANK_SLICES.find((entry) => entry.id === slice);
+  const kind: RankingKind = spec && spec.source === "ranking" ? spec.kind : "tradeAmount";
+  const base = startRanking(kind, {
+    market,
+    venue,
+    excludes: { etfEtn: true, preferred: false },
+    excludeManaged: false,
+  });
+  if (base.kind === "program") {
+    return { ...base, direction: programDirection };
+  }
+  return base;
+}
+
+export function marketForRankSlice(
+  slice: RankSliceId,
+  current: RankingMarket,
+): Market | RankingMarket {
+  return slice === "program" && current === "all" ? "kospi" : current;
+}
+
+export interface RankWhaleRow {
+  readonly rank: number;
+  readonly code: SymbolCode;
+  readonly name: string;
+  readonly price: number | null;
+  readonly netWon: number;
+  readonly totalWon: number;
+  readonly buyPct: number;
+  readonly totalCount: number;
+  readonly lastAt: number;
+  readonly summary: WhaleDaySummary;
+}
+
+export function buildWhaleRankingRows(
+  events: readonly WhaleEvent[],
+  summaries: ReadonlyMap<SymbolCode, WhaleStockSummary>,
+  nameOf: (code: SymbolCode) => string,
+): readonly RankWhaleRow[] {
+  const daySummaries = buildWhaleDaySummaries(summaries, events);
+  const ordered = [...daySummaries]
+    .filter(([, summary]) => summary.totalCount > 0)
+    .sort(([, a], [, b]) => b.netWon - a.netWon || b.totalWon - a.totalWon || b.lastAt - a.lastAt);
+  return ordered.map(([code, summary], index) => ({
+    rank: index + 1,
+    code,
+    name: nameOf(code),
+    price: summary.lastPrice > 0 ? summary.lastPrice : null,
+    netWon: summary.netWon,
+    totalWon: summary.totalWon,
+    buyPct: summary.buyPct,
+    totalCount: summary.totalCount,
+    lastAt: summary.lastAt,
+    summary,
+  }));
+}
+
+export function selectRankQuoteCodes(
+  rows: readonly { readonly code: SymbolCode; readonly listed?: boolean }[],
+  limit: number = RANK_LIST_LIMIT,
+  maxCap: number = PHONE_MAX_QUOTE_SUBSCRIPTIONS,
+): readonly SymbolCode[] {
+  const cap = Math.max(0, Math.min(limit, maxCap));
+  if (cap === 0) return [];
+  const seen = new Set<SymbolCode>();
+  const out: SymbolCode[] = [];
+  for (const row of rows) {
+    if (row.listed === false) continue;
+    if (seen.has(row.code)) continue;
+    seen.add(row.code);
+    out.push(row.code);
+    if (out.length >= cap) break;
+  }
+  return out;
+}
+
+export function formatRankingFreshness(
+  fetchedAt: number | null,
+  nowSeconds: number,
+): string | null {
+  if (fetchedAt === null) return null;
+  const age = Math.max(0, Math.floor(nowSeconds - fetchedAt));
+  if (age < 1) return "방금";
+  return ageLabel(age);
+}
+
+export function formatRankRowSubtext(
+  slice: Exclude<RankSliceId, "whale">,
+  row: RankingRow,
+  liveQuote?: Quote | null,
+): string | null {
+  const liveAmount = formatStockRowTradeAmount(liveQuote?.tradedMillionWon);
+  if (slice === "tradeAmount") {
+    if (liveAmount !== null) return liveAmount;
+    if (row.figures.kind === "tradeAmount" && row.figures.tradeAmount > 0) {
+      return formatEokAmount(row.figures.tradeAmount);
+    }
+    return null;
+  }
+  if (slice === "gainers" || slice === "losers") {
+    if (liveAmount !== null) return liveAmount;
+    if (row.figures.kind === "movers") {
+      return `전일대비 ${formatChange(row.figures.priceChange, false)}`;
+    }
+    return null;
+  }
+  if (row.figures.kind === "netAmounts") {
+    return `${row.figures.net < 0 ? "순매도" : "순매수"} ${signedEok(row.figures.net)}`;
+  }
+  if (row.figures.kind === "netQuantities") {
+    return `${row.figures.net < 0 ? "순매도" : "순매수"} ${formatShares(Math.abs(row.figures.net))}`;
+  }
+  return null;
+}
+
+export function formatWhaleRowSubtext(row: RankWhaleRow): string {
+  return `${row.netWon < 0 ? "순매도" : "순매수"} ${signedEok(row.netWon)}`;
+}

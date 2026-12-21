@@ -2,6 +2,7 @@ import type { ReactNode, RefObject } from "react";
 import { MenuIcon, SearchIcon } from "../../ui/icons";
 import { BRAND_WORDMARK, BrandLogo } from "../brand";
 import { ShellAlertButton } from "../status/ShellAlertButton";
+import { usePhoneHeaderSlots } from "./headerPortal";
 
 export interface PhoneShellHeaderProps {
   readonly menuOpen: boolean;
@@ -30,6 +31,9 @@ export function PhoneShellHeader({
   onOpenHome,
   onOpenSearch,
 }: PhoneShellHeaderProps) {
+  const headerSlots = usePhoneHeaderSlots();
+  const hasPortaledTitle = headerSlots?.hasCustomTitle ?? false;
+
   return (
     <header className="phone-shell-header" data-testid="phone-site-header" inert={menuOpen}>
       <button
@@ -46,25 +50,49 @@ export function PhoneShellHeader({
       </button>
       {titleSlot !== undefined && titleSlot !== null ? (
         titleSlot
-      ) : showBrand ? (
-        <button
-          type="button"
-          className="phone-shell-brand-btn"
-          data-testid="phone-brand-home"
-          aria-label={BRAND_WORDMARK}
-          onClick={onOpenHome}
-        >
-          <BrandLogo />
-        </button>
-      ) : title ? (
-        <h1 className="phone-shell-title" data-testid="phone-header-title">
-          {title}
-        </h1>
+      ) : !hasPortaledTitle ? (
+        showBrand ? (
+          <button
+            type="button"
+            className="phone-shell-brand-btn"
+            data-testid="phone-brand-home"
+            aria-label={BRAND_WORDMARK}
+            onClick={onOpenHome}
+          >
+            <BrandLogo />
+          </button>
+        ) : title ? (
+          <h1 className="phone-shell-title" data-testid="phone-header-title">
+            {title}
+          </h1>
+        ) : null
       ) : null}
+      {headerSlots && (
+        <div
+          ref={headerSlots.setTitleEl}
+          className="phone-shell-header-title-slot"
+          data-phone-header-slot="title"
+          hidden={!hasPortaledTitle}
+        />
+      )}
       {statusSlot}
+      {headerSlots && (
+        <div
+          ref={headerSlots.setStatusEl}
+          className="phone-shell-header-status-slot"
+          data-phone-header-slot="status"
+        />
+      )}
       <span className="phone-shell-header-spacer" aria-hidden="true" />
       <div className="phone-shell-header-actions">
         {actions}
+        {headerSlots && (
+          <div
+            ref={headerSlots.setActionsEl}
+            className="phone-shell-header-actions-slot"
+            data-phone-header-slot="actions"
+          />
+        )}
         <ShellAlertButton variant="phone" />
         {!hideSearch && (
           <button

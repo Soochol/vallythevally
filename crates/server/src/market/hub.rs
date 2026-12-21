@@ -994,13 +994,13 @@ impl MarketHub {
                 Venue::Nxt if tick.exchange != Some(Exchange::Nxt) => None,
                 Venue::Nxt => venue_volumes.map(|v| v.nxt),
             };
-            let traded_million_won = match venue {
-                Venue::Combined => day.traded_million_won,
-                Venue::Krx if !nxt_enabled => day.traded_million_won,
-                _ => None,
+            let totals = match venue {
+                Venue::Combined => quotes::DayTotals::from_prices(day.traded_million_won, day.open, day.high, day.low),
+                Venue::Krx if !nxt_enabled => quotes::DayTotals::from_prices(day.traded_million_won, day.open, day.high, day.low),
+                _ => quotes::DayTotals::default(),
             };
             if let Some(volume) = volume {
-                c.outbox.set_quote(quotes::realtime(symbol, venue, tick.price, base_centi, volume, traded_million_won, at));
+                c.outbox.set_quote(quotes::realtime(symbol, venue, tick.price, base_centi, volume, totals, at));
                 sent_volume[venue_slot(venue)] = Some(volume);
             }
         }
@@ -2319,6 +2319,9 @@ mod tests {
                 source: api::QuoteSource::Realtime,
                 venue: Some(api::Venue::Combined),
                 traded_million_won: None,
+                open: None,
+                high: None,
+                low: None,
             }],
         }
     }
@@ -3784,6 +3787,9 @@ mod tests {
             source: api::QuoteSource::Realtime,
             venue: Some(venue),
             traded_million_won: None,
+            open: None,
+            high: None,
+            low: None,
         }
     }
 
@@ -3816,6 +3822,64 @@ mod tests {
             unreachable!()
         };
         assert_eq!(quotes[0].traded_million_won, Some(71));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn realtime_quote_carries_ohlc_for_combined_and_non_nxt_krx_only() {
+        let h = std_harness();
+        let (combined_conn, combined_out) = connect(&h).await;
+        let (krx_conn, krx_out) = connect(&h).await;
+        let (nxt_conn, nxt_out) = connect(&h).await;
+        let (krx_only_conn, krx_only_out) = connect(&h).await;
+        live(&h).await;
+        h.hub.watch(combined_conn, vec![samsung().feed.symbol()], Venue::Combined);
+        h.hub.watch(krx_conn, vec![samsung().feed.symbol()], Venue::Krx);
+        h.hub.watch(nxt_conn, vec![samsung().feed.symbol()], Venue::Nxt);
+        h.hub.watch(krx_only_conn, vec![Symbol::parse(NEXTRADE_EXCLUDED).unwrap()], Venue::Krx);
+        day_volume_asked(&h, 1).await;
+        settle().await;
+        let _ = take(&combined_out).await;
+        let _ = take(&krx_out).await;
+        let _ = take(&nxt_out).await;
+        let _ = take(&krx_only_out).await;
+
+        let make_tick = |code: &str, hhmmss: (u32, u32, u32), exchange: Exchange, cumulative: u64, ohlc: Option<(u64, u64, u64)>| {
+            let StreamEvent::Tick { mut tick, received_at } = trade(&h, hhmmss, 71_000, 10, Some(exchange)) else {
+                unreachable!()
+            };
+            tick.symbol = Symbol::parse(code).unwrap();
+            let (open, high, low) = match ohlc {
+                Some((o, hi, lo)) => (Price::from_centi(o * 100), Price::from_centi(hi * 100), Price::from_centi(lo * 100)),
+                None => (None, None, None),
+            };
+            tick.day = Some(DayTotals { change_centi: 100_000, cumulative: Volume(cumulative), traded_million_won: Some(71), open, high, low });
+            StreamEvent::Tick { tick, received_at }
+        };
+
+        h.events.send(make_tick(SAMSUNG, (9, 0, 51), Exchange::Krx, 1_010, Some((70_500, 71_500, 69_800)))).await.unwrap();
+        let combined_quotes = quote_messages(take(&combined_out).await);
+        let ServerMessage::Quotes { quotes, .. } = &combined_quotes[0] else { unreachable!() };
+        assert_eq!((quotes[0].open, quotes[0].high, quotes[0].low), (Some(70_500.0), Some(71_500.0), Some(69_800.0)));
+
+        let krx_quotes = quote_messages(take(&krx_out).await);
+        let ServerMessage::Quotes { quotes, .. } = &krx_quotes[0] else { unreachable!() };
+        assert_eq!((quotes[0].open, quotes[0].high, quotes[0].low), (None, None, None));
+
+        h.events.send(make_tick(SAMSUNG, (9, 0, 52), Exchange::Nxt, 1_020, Some((70_500, 71_500, 69_800)))).await.unwrap();
+        let _ = take(&combined_out).await;
+        let nxt_quotes = quote_messages(take(&nxt_out).await);
+        let ServerMessage::Quotes { quotes, .. } = &nxt_quotes[0] else { unreachable!() };
+        assert_eq!((quotes[0].open, quotes[0].high, quotes[0].low), (None, None, None));
+
+        h.events.send(make_tick(SAMSUNG, (9, 0, 53), Exchange::Krx, 1_030, None)).await.unwrap();
+        let absent_quotes = quote_messages(take(&combined_out).await);
+        let ServerMessage::Quotes { quotes, .. } = &absent_quotes[0] else { unreachable!() };
+        assert_eq!((quotes[0].open, quotes[0].high, quotes[0].low), (None, None, None));
+
+        h.events.send(make_tick(NEXTRADE_EXCLUDED, (9, 0, 54), Exchange::Krx, 2_010, Some((70_200, 71_300, 69_900)))).await.unwrap();
+        let krx_only_quotes = quote_messages(take(&krx_only_out).await);
+        let ServerMessage::Quotes { quotes, .. } = &krx_only_quotes[0] else { unreachable!() };
+        assert_eq!((quotes[0].open, quotes[0].high, quotes[0].low), (Some(70_200.0), Some(71_300.0), Some(69_900.0)));
     }
 
     fn samsung_code(venue: Venue) -> String {

@@ -70,6 +70,9 @@ pub struct QuoteRow {
     pub venue: Venue,
     pub price_centi: u64,
     pub base_centi: u64,
+    pub open_centi: Option<u64>,
+    pub high_centi: Option<u64>,
+    pub low_centi: Option<u64>,
     pub volume: Volume,
     /// 당일 누적 거래대금, 백만원. 없거나 읽지 못하면 None.
     pub traded_million_won: Option<u64>,

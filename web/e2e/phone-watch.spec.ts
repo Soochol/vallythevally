@@ -8,13 +8,26 @@ import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, openPhon
 
 test.use(PHONE);
 
+const AC10_COMBOS = [
+  { width: 360, theme: "dark" },
+  { width: 360, theme: "light" },
+  { width: 390, theme: "dark" },
+  { width: 390, theme: "light" },
+] as const;
+
 function makeQuote(symbol: string, price: number, changeRate: number, tradedMillionWon = 5_000): Quote {
   const change = Math.round((price * changeRate) / 100);
+  const open = Math.max(100, price - Math.round(change / 2));
+  const high = Math.max(price, open) + Math.max(100, Math.round(price * 0.008));
+  const low = Math.max(100, Math.min(price, open) - Math.max(100, Math.round(price * 0.006)));
   return {
     symbol,
     price,
     change,
     changeRate,
+    open,
+    high,
+    low,
     volume: 120_000,
     tradedMillionWon,
     t: 1_794_186_000,
@@ -72,7 +85,10 @@ async function openWatchTab(page: Page): Promise<Locator> {
   return section;
 }
 
-test("모바일 관심종목은 목록·표·지도 세 보기와 밀도 전환(44·52·60px) 및 터치 대상을 지킨다", async ({ page, scenario }) => {
+test("관심종목 하단 4탭(목록·표·지도·편집), 수평 캔들, 보기 설정(밀도·열)과 첫 줄 y 100px 이하를 지킨다", async ({
+  page,
+  scenario,
+}) => {
   seedWatchlist(scenario, ["005930", "000660", "035420"]);
   scenario.on(
     (url) => url.pathname === "/api/quotes",
@@ -88,22 +104,43 @@ test("모바일 관심종목은 목록·표·지도 세 보기와 밀도 전환(
   const watch = await openWatchTab(page);
   const firstRow = watch.locator('li[data-code="005930"]');
   await expect(firstRow).toContainText("삼성전자");
-  await expect(firstRow.locator("svg.phone-spark")).toHaveCount(1);
-  await expect(firstRow.locator(".phone-consensus-dot")).toHaveCount(5);
+  await expect(watch.locator("svg.phone-spark")).toHaveCount(0);
+  await expect(firstRow.locator("svg.phone-hcandle")).toHaveCount(1);
 
+  const firstRowBox = (await firstRow.locator(".phone-stock-row").boundingBox())!;
+  expect(firstRowBox.y).toBeLessThanOrEqual(100);
   expect(Math.round((await firstRow.boundingBox())!.height)).toBe(52);
+
+  const bottomBar = watch.getByRole("tablist", { name: "관심종목 하단 메뉴" });
+  const tabLabels = await bottomBar.getByRole("tab").evaluateAll((nodes) =>
+    nodes.map((node) => (node.textContent ?? "").trim()),
+  );
+  expect(tabLabels).toEqual(["목록", "표", "지도", "편집"]);
+
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
   await expectTextSizes(page);
 
-  await watch.getByRole("button", { name: /^행 밀도:/ }).click();
+  await page.getByRole("button", { name: "보기 설정", exact: true }).click();
+  const settingsSheet = page.getByTestId("phone-watch-settings-sheet");
+  await expect(settingsSheet).toBeVisible();
+  const densityGroup = settingsSheet.getByRole("radiogroup", { name: "줄 높이" });
+  await densityGroup.getByRole("radio", { name: "여유", exact: true }).click();
   await expect.poll(async () => Math.round((await firstRow.boundingBox())!.height)).toBe(60);
-  await watch.getByRole("button", { name: /^행 밀도:/ }).click();
+  await densityGroup.getByRole("radio", { name: "촘촘", exact: true }).click();
   await expect.poll(async () => Math.round((await firstRow.boundingBox())!.height)).toBe(44);
-  await watch.getByRole("button", { name: /^행 밀도:/ }).click();
+  await densityGroup.getByRole("radio", { name: "보통", exact: true }).click();
   await expect.poll(async () => Math.round((await firstRow.boundingBox())!.height)).toBe(52);
 
-  await watch.getByRole("radio", { name: "표", exact: true }).click();
+  const columnSwitch = settingsSheet.getByRole("switch").first();
+  const beforeChecked = await columnSwitch.getAttribute("aria-checked");
+  await columnSwitch.click();
+  await expect(columnSwitch).toHaveAttribute("aria-checked", beforeChecked === "true" ? "false" : "true");
+  await columnSwitch.click();
+  await settingsSheet.getByRole("button", { name: "보기 설정 닫기", exact: true }).click();
+  await expect(settingsSheet).toHaveCount(0);
+
+  await bottomBar.getByRole("tab", { name: "표", exact: true }).click();
   const table = watch.getByRole("table", { name: "관심종목 시세 표" });
   await expect(table).toBeVisible();
   const stickyPos = await table.locator("thead th").first().evaluate((el) => getComputedStyle(el).position);
@@ -114,7 +151,7 @@ test("모바일 관심종목은 목록·표·지도 세 보기와 밀도 전환(
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
-  await watch.getByRole("radio", { name: "지도", exact: true }).click();
+  await bottomBar.getByRole("tab", { name: "지도", exact: true }).click();
   const mapCanvas = watch.getByRole("img", { name: "관심종목 지도" });
   await expect(mapCanvas).toBeVisible();
   await expect(mapCanvas).toHaveAttribute("data-tile-count", "3");
@@ -123,6 +160,36 @@ test("모바일 관심종목은 목록·표·지도 세 보기와 밀도 전환(
   const mapBox = (await mapCanvas.boundingBox())!;
   await page.mouse.click(mapBox.x + 20, mapBox.y + 20);
   await expect(page).toHaveURL(/screen=stock&code=/);
+});
+
+test("다른 화면에 다녀오면 표·지도 탭을 복원하고 편집 탭은 목록으로 돌아온다", async ({
+  page,
+  scenario,
+}) => {
+  seedWatchlist(scenario, ["005930", "000660", "035420"]);
+  const watch = await openWatchTab(page);
+  const bottomBar = watch.getByRole("tablist", { name: "관심종목 하단 메뉴" });
+
+  await bottomBar.getByRole("tab", { name: "표", exact: true }).click();
+  await expect(bottomBar.getByRole("tab", { name: "표", exact: true })).toHaveAttribute("aria-selected", "true");
+  await openPhoneMenuItem(page, "홈");
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  await openPhoneMenuItem(page, "관심종목");
+  await expect(bottomBar.getByRole("tab", { name: "표", exact: true })).toHaveAttribute("aria-selected", "true");
+
+  await bottomBar.getByRole("tab", { name: "지도", exact: true }).click();
+  await expect(bottomBar.getByRole("tab", { name: "지도", exact: true })).toHaveAttribute("aria-selected", "true");
+  await openPhoneMenuItem(page, "홈");
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  await openPhoneMenuItem(page, "관심종목");
+  await expect(bottomBar.getByRole("tab", { name: "지도", exact: true })).toHaveAttribute("aria-selected", "true");
+
+  await bottomBar.getByRole("tab", { name: "편집", exact: true }).click();
+  await expect(bottomBar.getByRole("tab", { name: "편집", exact: true })).toHaveAttribute("aria-selected", "true");
+  await openPhoneMenuItem(page, "홈");
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  await openPhoneMenuItem(page, "관심종목");
+  await expect(bottomBar.getByRole("tab", { name: "목록", exact: true })).toHaveAttribute("aria-selected", "true");
 });
 
 test("메모 줄 평균 등락률(접기·선 없음), 왼쪽 밀기 빼기, 행 탭 종목 허브 이동이 동작한다", async ({ page, scenario }) => {
@@ -279,7 +346,7 @@ test("휴대폰 관심종목 머리에서 목록을 바꾸면 해당 목록 종�
   });
 
   const watch = await openWatchTab(page);
-  const picker = watch.locator("[data-phone-watch-list-picker]");
+  const picker = page.locator("[data-phone-watch-list-picker]");
   await expect(picker).toContainText("반도체");
   await expect(watch.locator('li[data-code="005930"]')).toBeVisible();
   await expect(watch.locator('li[data-code="000660"]')).toBeVisible();
@@ -307,7 +374,7 @@ test("휴대폰 관심종목 행 메뉴에서 다른 목록으로 옮기기·복
 
   const watch = await openWatchTab(page);
   await expect(watch.locator('li[data-code="005930"]')).toContainText("삼성전자");
-  await watch.getByRole("button", { name: "편집" }).click();
+  await watch.getByRole("tab", { name: "편집", exact: true }).click();
   await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
   const rowMenu = page.getByRole("menu", { name: "삼성전자 행 동작" });
   await expect(rowMenu.getByRole("menuitem", { name: /^다른 목록으로 옮기기/ })).toBeVisible();
@@ -330,4 +397,33 @@ test("휴대폰 관심종목 행 메뉴에서 다른 목록으로 옮기기·복
 
   await moveMenu.getByRole("menuitem", { name: /^2차전지/ }).click();
   await pollSaved(() => scenario.documents.watchlists().lists.map((l) => l.symbols)).toEqual([["000660"], ["086520", "005930"]]);
+});
+
+test("관심종목 화면은 360·390 폭과 다크·화이트 4조합에서 가로 넘침이 없고 터치 대상 44px 이상이다", async ({
+  page,
+  scenario,
+}) => {
+  seedWatchlist(scenario, ["005930", "000660", "035420"]);
+  scenario.on(
+    (url) => url.pathname === "/api/quotes",
+    () => ({
+      body: [
+        makeQuote("005930", 72_000, 1.85, 12_000),
+        makeQuote("000660", 214_500, -1.25, 18_000),
+        makeQuote("035420", 198_000, 0.45, 7_500),
+      ],
+    }),
+  );
+
+  const watch = await openWatchTab(page);
+  await expect(watch.locator('li[data-code="005930"]')).toBeVisible();
+
+  for (const { width, theme } of AC10_COMBOS) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate((nextTheme) => {
+      document.documentElement.dataset.theme = nextTheme;
+    }, theme);
+    await expectNoHorizontalScroll(page);
+    await expectTouchTargets(page);
+  }
 });

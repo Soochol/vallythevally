@@ -1067,6 +1067,138 @@ describe("QuoteBook", () => {
       });
     });
   });
+
+  describe("당일 시고저 병합과 확장", () => {
+    test("OHLC 없는 실시간 체결 틱은 기준 시가를 유지하고 체결가로 고가·저가를 확장한다", async () => {
+      const { book, fetches, realtime } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      fetches[0]!.resolve([
+        {
+          ...quote("005930", 70_500, "polled"),
+          volume: 1_000,
+          tradedMillionWon: 70,
+          open: 70_000,
+          high: 71_000,
+          low: 69_500,
+        },
+      ]);
+      await settle();
+
+      realtime({ ...quote("005930", 72_000, "realtime"), volume: 1_100 });
+      expect(book.get("005930").quote).toMatchObject({
+        price: 72_000,
+        open: 70_000,
+        high: 72_000,
+        low: 69_500,
+      });
+
+      realtime({ ...quote("005930", 69_000, "realtime"), volume: 1_200 });
+      expect(book.get("005930").quote).toMatchObject({
+        price: 69_000,
+        open: 70_000,
+        high: 72_000,
+        low: 69_000,
+      });
+
+      realtime({ ...quote("005930", 71_500, "realtime"), volume: 1_300, open: 70_100, high: 72_500, low: 68_900 });
+      expect(book.get("005930").quote).toMatchObject({
+        price: 71_500,
+        open: 70_100,
+        high: 72_500,
+        low: 68_900,
+      });
+    });
+
+    test("예상 시세나 volume 0 틱은 기존 시고저를 유지하되 고가·저가를 확장하지 않는다", async () => {
+      const { book, fetches, realtime } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      fetches[0]!.resolve([
+        {
+          ...quote("005930", 70_500, "polled"),
+          volume: 1_000,
+          tradedMillionWon: 70,
+          open: 70_000,
+          high: 71_000,
+          low: 69_500,
+        },
+      ]);
+      await settle();
+
+      realtime({ ...quote("005930", 75_000, "expected"), volume: 0 });
+      expect(book.get("005930").quote).toMatchObject({
+        source: "expected",
+        price: 75_000,
+        open: 70_000,
+        high: 71_000,
+        low: 69_500,
+      });
+
+      realtime({ ...quote("005930", 65_000, "realtime"), volume: 0 });
+      expect(book.get("005930").quote).toMatchObject({
+        price: 65_000,
+        open: 70_000,
+        high: 71_000,
+        low: 69_500,
+      });
+    });
+
+    test("OHLC가 없는 실시간 틱이 REST보다 먼저 와도 뒤늦은 REST 시고저를 백필하고 체결가로 확장하며, OHLC 부재만으로 재시도하지 않는다", async () => {
+      const { book, fetches, realtime } = setup();
+      book.lease(["005930", "000660"]);
+      await settle();
+
+      realtime({ ...quote("005930", 72_500, "realtime"), volume: 1_200, tradedMillionWon: 85 });
+      fetches[0]!.resolve([
+        { ...quote("005930", 70_500, "polled"), volume: 1_000, tradedMillionWon: 70, open: 70_000, high: 71_000, low: 69_500 },
+        { ...quote("000660", 180_000, "polled"), volume: 0, tradedMillionWon: 0 },
+      ]);
+      await settle();
+
+      expect(book.get("005930").quote).toMatchObject({
+        price: 72_500,
+        open: 70_000,
+        high: 72_500,
+        low: 69_500,
+      });
+      expect(book.get("000660").quote?.open).toBeUndefined();
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetches).toHaveLength(1);
+    });
+
+    test("KST 날짜가 바뀐 뒤 들어온 시고저 없는 틱은 전날 시고저와 거래대금을 이어받지 않는다", async () => {
+      const { book, fetches, realtime } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      const yesterday = 1_760_000_000;
+      const nextKstDay = yesterday + 86_400;
+      fetches[0]!.resolve([
+        {
+          ...quote("005930", 70_500, "polled"),
+          t: yesterday,
+          volume: 1_000,
+          tradedMillionWon: 70,
+          open: 70_000,
+          high: 71_000,
+          low: 69_500,
+        },
+      ]);
+      await settle();
+
+      realtime({ ...quote("005930", 71_200, "expected"), t: nextKstDay, volume: 0 });
+      const nextDayQuote = book.get("005930").quote;
+      expect(nextDayQuote?.price).toBe(71_200);
+      expect(nextDayQuote?.tradedMillionWon).toBeUndefined();
+      expect(nextDayQuote?.open).toBeUndefined();
+      expect(nextDayQuote?.high).toBeUndefined();
+      expect(nextDayQuote?.low).toBeUndefined();
+    });
+  });
 });
 
 describe("liveQuoteOf", () => {

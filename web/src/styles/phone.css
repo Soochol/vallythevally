@@ -527,6 +527,27 @@ button.phone-matrix-cell {
   gap: var(--s0);
 }
 
+.phone-shell-header-title-slot,
+.phone-shell-header-status-slot,
+.phone-shell-header-actions-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+}
+
+.phone-shell-header-status-slot,
+.phone-shell-header-actions-slot {
+  flex: none;
+}
+
+.phone-shell-header-title-slot[hidden],
+.phone-shell-header-title-slot:empty,
+.phone-shell-header-status-slot:empty,
+.phone-shell-header-actions-slot:empty {
+  display: none;
+}
+
 .phone-shell-icon-btn {
   display: inline-flex;
   flex: none;
@@ -843,13 +864,7 @@ button.phone-matrix-cell {
 }
 
 :is(
-  .phone-explore-search,
-  .phone-explore-tile,
-  .phone-explore-pending-banner,
-  .phone-explore-card,
   .phone-flow-card,
-  .ph-idx-card,
-  .ph-card,
   .phone-me-bal-card,
   .phone-stock-chart-alert,
   .phone-stock-axis-row,
@@ -861,7 +876,6 @@ button.phone-matrix-cell {
 }
 
 :is(
-  .ph-rate-chip,
   .ph-flow-val,
   .phone-flow-kv-val,
   .phone-flow-bar-val,
@@ -874,7 +888,6 @@ button.phone-matrix-cell {
 }
 
 :is(
-  .ph-rate-chip,
   .ph-flow-val,
   .phone-flow-kv-val,
   .phone-flow-bar-val,
@@ -903,4 +916,16 @@ button.phone-matrix-cell {
 .phone-me-rate-pill:is([data-direction="down"], [data-tone="down"]) {
   background: var(--down-soft);
   color: var(--down);
+}
+
+.phone-save-band {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border-top: 1px solid var(--warning);
+  background: color-mix(in srgb, var(--warning) 24%, var(--surface));
+  color: var(--text);
+  font-size: var(--fs-s);
 }

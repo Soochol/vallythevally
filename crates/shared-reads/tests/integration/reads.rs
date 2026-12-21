@@ -444,7 +444,7 @@ impl broker_io::market_source::MarketSource for FakeBroker {
     fn quotes(&self, rows: Vec<(domain::StockCode, domain::Venue)>, _: broker_io::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Vec<broker_io::market_source::QuoteRow>, broker_io::market_source::SourceError>> {
         self.calls.lock().unwrap().push((domain::Period::Day, format!("quotes {}", rows.iter().map(|(code, _)| code.as_str().to_owned()).collect::<Vec<_>>().join(",")), None));
         let at = clock().now();
-        let quotes = rows.into_iter().map(|(code, venue)| broker_io::market_source::QuoteRow { code, venue, price_centi: 9_900_000, base_centi: 10_000_000, volume: domain::Volume(3), traded_million_won: None, at }).collect();
+        let quotes = rows.into_iter().map(|(code, venue)| broker_io::market_source::QuoteRow { code, venue, price_centi: 9_900_000, base_centi: 10_000_000, open_centi: None, high_centi: None, low_centi: None, volume: domain::Volume(3), traded_million_won: None, at }).collect();
         Box::pin(async move { Ok(quotes) })
     }
 

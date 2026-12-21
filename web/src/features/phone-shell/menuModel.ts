@@ -16,6 +16,7 @@ export type PhoneMenuTileId =
   | "journal"
   | "market"
   | "heatmap"
+  | "rank"
   | "flow"
   | "etf"
   | "screener"
@@ -55,6 +56,7 @@ const SCREEN_LABELS = {
   journal: "매매 복기",
   market: "시장 종합",
   heatmap: "히트맵",
+  rank: "순위",
   flow: "시장 수급",
   etf: "ETF",
   screener: "스크리너",
@@ -63,7 +65,6 @@ const SCREEN_LABELS = {
   me: "계정 · 설정",
   ops: "운영",
   stock: "종목",
-  explore: "탐색",
   journalAnalytics: "수익 분석",
 } as const;
 
@@ -106,6 +107,7 @@ export function buildPhoneMenuGroups(
       items: [
         { id: "market", label: SCREEN_LABELS.market, target: pageTarget("market") },
         { id: "heatmap", label: SCREEN_LABELS.heatmap, target: pageTarget("heatmap") },
+        { id: "rank", label: SCREEN_LABELS.rank, target: { kind: "screen", screen: "rank" } },
         { id: "flow", label: SCREEN_LABELS.flow, target: { kind: "flow" } },
         { id: "etf", label: SCREEN_LABELS.etf, target: pageTarget("etf") },
         { id: "screener", label: SCREEN_LABELS.screener, target: { kind: "screener" } },
@@ -147,10 +149,7 @@ export function activePhoneMenuId({
     case "flow":
       return "flow";
     case "screen":
-      if (route.screen === "home" || route.screen === "watch" || route.screen === "me") {
-        return route.screen;
-      }
-      return null;
+      return route.screen;
   }
 }
 
@@ -205,8 +204,8 @@ export function resolvePhoneHeaderTitle({
           return { kind: "brand" };
         case "watch":
           return { kind: "title", title: SCREEN_LABELS.watch };
-        case "explore":
-          return { kind: "title", title: SCREEN_LABELS.explore };
+        case "rank":
+          return { kind: "title", title: SCREEN_LABELS.rank };
         case "me":
           return { kind: "title", title: SCREEN_LABELS.me };
       }

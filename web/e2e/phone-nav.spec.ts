@@ -7,7 +7,7 @@ const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.pars
 
 test.use(PHONE);
 
-test("사이트 머리와 ☰ 메뉴로 홈·관심·탐색·수급·내 것·콘텐츠 페이지를 오가고 현재 항목과 다크 테마가 반영된다", async ({ page, scenario }) => {
+test("사이트 머리와 ☰ 메뉴로 홈·관심·순위·수급·내 것·콘텐츠 페이지를 오가고 현재 항목과 다크 테마가 반영된다", async ({ page, scenario }) => {
   scenario.reply("/api/backtest/run", { body: { kind: "invalid", diagnostics: [] } });
   await page.goto("/");
   await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
@@ -70,13 +70,19 @@ test("사이트 머리와 ☰ 메뉴로 홈·관심·탐색·수급·내 것·�
   await expect(page).toHaveURL(/\/backtest$/);
   await expect(page.getByRole("main", { name: "백테스트", exact: true })).toBeVisible();
 
-  await openPhoneMenuItem(page, "홈");
+  await openPhoneMenuItem(page, "순위");
+  await expect(page).toHaveURL(/screen=rank/);
+  await expect(page.locator("[data-phone-pane='rank']")).toBeVisible();
+
+  await header.getByTestId("phone-menu-button").click();
+  await expect(menuSheet.locator("[data-phone-menu-item='rank']")).toHaveAttribute("aria-current", "page");
+  await menuSheet.getByRole("button", { name: "홈", exact: true }).click();
   await expect(page).toHaveURL(/screen=home/);
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
   await page.locator("[data-home-card='ranking']").getByRole("button", { name: "모두 보기 ›" }).click();
-  await expect(page).toHaveURL(/screen=explore/);
-  await expect(page.locator("[data-phone-pane='explore']")).toBeVisible();
+  await expect(page).toHaveURL(/screen=rank/);
+  await expect(page.locator("[data-phone-pane='rank']")).toBeVisible();
 });
 
 test("관심종목·스크리너가 열린 채 다른 화면으로 가면 숨겨지고 종목 화면으로 돌아오면 차트가 보인다", async ({ page }) => {

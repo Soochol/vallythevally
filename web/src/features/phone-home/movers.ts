@@ -303,6 +303,26 @@ function buildEvidenceText(params: {
   return "수급 자료 대기";
 }
 
+export function formatMoverSignalBadge(
+  axes: readonly ConsensusAxisPoint[],
+  crossConfirmed: boolean,
+): string | null {
+  if (!crossConfirmed) return null;
+  let upCount = 0;
+  let downCount = 0;
+  for (const axis of axes) {
+    if (axis.direction === "up") upCount += 1;
+    else if (axis.direction === "down") downCount += 1;
+  }
+  const alignedCount = Math.max(upCount, downCount);
+  if (alignedCount < 2) return null;
+  const verb = upCount >= downCount ? "매수" : "매도";
+  if (alignedCount >= axes.length && axes.length >= 5) {
+    return `5축 모두 ${verb}`;
+  }
+  return `${alignedCount}축 ${verb}`;
+}
+
 export function rankHomeMovers(input: RankHomeMoversInput): readonly HomeMoverCardModel[] {
   const limit = Math.max(0, input.limit ?? HOME_MOVER_LIMIT);
   if (limit === 0 || input.symbols.length === 0) return [];

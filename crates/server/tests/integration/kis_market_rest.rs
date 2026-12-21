@@ -554,6 +554,7 @@ async fn multi_price_day_rows_carry_open_high_low_and_name_the_field_they_cannot
     );
     let quotes = rig.market.quotes(wanted.to_vec(), Priority::Screen).await.unwrap();
     assert_eq!((quotes[0].price_centi, quotes[0].base_centi, quotes[0].volume.0, quotes[0].traded_million_won), (7_100_000, 7_000_000, 1_234_567, Some(87_654)), "quotes()의 결과는 그대로다");
+    assert_eq!((quotes[0].open_centi, quotes[0].high_centi, quotes[0].low_centi), (Some(7_050_000), Some(7_150_000), Some(6_980_000)));
 
     assert_eq!(server::kis::market_rest::whole("184467440737095516"), None, "u64을 넘기는 값은 읽을 수 없는 값이다");
     let blank_open = r#"{"rt_cd":"0","output":[{"inter_shrn_iscd":"005930","inter2_prpr":"71000","inter2_sdpr":"70000","inter2_oprc":"","inter2_hgpr":"71500","inter2_lwpr":"69800","acml_vol":"1","acml_tr_pbmn":"1"}]}"#;
@@ -561,6 +562,8 @@ async fn multi_price_day_rows_carry_open_high_low_and_name_the_field_they_cannot
     let rows = multi_price_day_rows(&broken.rest, &wanted[..1], Priority::Screen).await.unwrap();
     let values = rows[0].values.as_ref().unwrap();
     assert_eq!((values.price_centi, values.base_centi, values.session), (7_100_000, 7_000_000, Err("inter2_oprc")), "시가를 읽지 못해도 현재가와 기준가는 읽는다");
+    let broken_quotes = broken.market.quotes(wanted[..1].to_vec(), Priority::Screen).await.unwrap();
+    assert_eq!((broken_quotes[0].open_centi, broken_quotes[0].high_centi, broken_quotes[0].low_centi), (None, Some(7_150_000), Some(6_980_000)));
 }
 
 #[tokio::test(start_paused = true)]

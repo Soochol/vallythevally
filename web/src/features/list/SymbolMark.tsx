@@ -14,12 +14,22 @@ export function symbolMarkText(code: SymbolCode, name: string, size: SymbolMarkS
   return [...name.replace(NOT_LETTER, "")].slice(0, MARK_LETTERS[size]).join("").toUpperCase();
 }
 
-export function SymbolMark({ code, name, size = "list" }: { code: SymbolCode; name: string; size?: SymbolMarkSize }) {
-  const logo = useSymbolLogo(code);
+export function SymbolMark({
+  code,
+  name,
+  size = "list",
+  letterOnly = false,
+}: {
+  code: SymbolCode;
+  name: string;
+  size?: SymbolMarkSize;
+  letterOnly?: boolean;
+}) {
+  const logo = useSymbolLogo(letterOnly ? "" : code);
   const [brokenLogo, setBrokenLogo] = useState<string | null>(null);
   return (
     <span aria-hidden="true" data-symbol-mark={code} data-size={size} className="symbol-mark">
-      {logo !== null && logo !== brokenLogo ? <img src={logo} alt="" draggable={false} decoding="async" onError={() => setBrokenLogo(logo)} /> : symbolMarkText(code, name, size)}
+      {!letterOnly && logo !== null && logo !== brokenLogo ? <img src={logo} alt="" draggable={false} decoding="async" onError={() => setBrokenLogo(logo)} /> : symbolMarkText(code, name, size)}
     </span>
   );
 }

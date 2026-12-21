@@ -1,4 +1,11 @@
 export {
+  PhoneHeaderPortal,
+  type PhoneHeaderPortalProps,
+  PhoneHeaderSlotsProvider,
+  type PhoneHeaderSlotsValue,
+  usePhoneHeaderSlots,
+} from "./headerPortal";
+export {
   activePhoneMenuId,
   buildPhoneMenuGroups,
   buildPhoneMenuItems,
@@ -46,19 +53,31 @@ export {
 } from "./registry";
 export {
   buildPhoneUrl,
+  DEFAULT_RANK_TAB,
   DEFAULT_STOCK_SECTION,
+  DEFAULT_WATCH_TAB,
   isPhonePrimaryScreen,
+  isPhoneRankTabId,
   isPhoneScreenName,
   isPhoneStockSectionId,
+  isPhoneWatchTabId,
+  normalizePersistedWatchTab,
+  normalizeRankTab,
   normalizeStockSection,
+  normalizeWatchTab,
   parsePhoneRoute,
   PHONE_PRIMARY_SCREENS,
+  PHONE_RANK_TABS,
   PHONE_SCREEN_NAMES,
   PHONE_STOCK_SECTIONS,
+  PHONE_WATCH_TABS,
+  type PhonePersistedWatchTabId,
   type PhonePrimaryScreen,
+  type PhoneRankTabId,
   type PhoneRoute,
   type PhoneScreenName,
   type PhoneStockSectionId,
+  type PhoneWatchTabId,
 } from "./routes";
 export {
   createVisibilityGate,

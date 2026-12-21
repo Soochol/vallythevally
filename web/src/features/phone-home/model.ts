@@ -11,7 +11,14 @@ import type { SeriesRuntime } from "../index-intraday/intradayData";
 import { INDEX_SERIES_META } from "../../layout/windows/indexSeries";
 import { SUBJECT_LABEL, type Subject } from "../market-page/cumulativeLines";
 import { investorTotals } from "../market-page/investorTotals";
-import { formatLevel, signedEok, signedRate, toneOf } from "../market-page/marketFormat";
+import {
+  formatLevel,
+  pointChangeOf,
+  signedEok,
+  signedPoints,
+  signedRate,
+  toneOf,
+} from "../market-page/marketFormat";
 import { layoutSectorMap, SECTOR_RATE_RANGE } from "../market-page/sectorMap";
 import type { MiniMapTile } from "../phone-ui/types";
 import {
@@ -244,4 +251,10 @@ export function resolveConnectionBadge(input: {
   return { kind: "live", label: "연결됨" };
 }
 
-export { formatLevel, SECTOR_RATE_RANGE, signedEok, signedRate };
+export function formatIndexRate(rate: number): string {
+  const rounded = Math.round(rate * 100) / 100;
+  const arrow = rounded > 0 ? "▲ " : rounded < 0 ? "▼ " : "";
+  return `${arrow}${Math.abs(rounded).toFixed(2)}%`;
+}
+
+export { formatLevel, pointChangeOf, SECTOR_RATE_RANGE, signedEok, signedPoints, signedRate };
