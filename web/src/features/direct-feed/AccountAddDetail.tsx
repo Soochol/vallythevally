@@ -11,7 +11,7 @@ import { useClipboardCopy } from "../ui/IpCopyChip";
 import { openSystemSettings } from "../system-settings/open";
 import "../../vault-client/broker-figures.css";
 import { useCheckedIp } from "./checkedIp";
-import { PortalLinks } from "./PortalLinks";
+import { PortalLink } from "./PortalLinks";
 import { useIpCheck } from "./useIpCheck";
 import { VaultDetailFrame } from "./VaultDetailFrame";
 
@@ -60,7 +60,7 @@ function PortalStep({ onFinished }: { onFinished(): void }) {
         return (
           <div key={broker} role="group" aria-label={guide.shortName} className="flex w-full flex-col gap-2">
             <small className="bk-step-note">{guide.shortName}</small>
-            {walk === null ? <PortalLinks brokers={[broker]} className="btn btn-sm self-start" /> : <PortalGuide walk={walk} portalUrl={guide.portalUrl} ip={ip} onFinished={onFinished} />}
+            {walk === null ? <PortalLink broker={broker} className="btn btn-sm self-start" /> : <PortalGuide walk={walk} portalUrl={guide.portalUrl} ip={ip} onFinished={onFinished} />}
           </div>
         );
       })}

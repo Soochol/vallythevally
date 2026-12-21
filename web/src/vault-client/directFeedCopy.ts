@@ -70,12 +70,13 @@ export const IP_COPIED_TEXT = "복사됨";
 export const IP_RECHECK_ACTION = "다시 확인";
 export const IP_PORTAL_TITLE = "증권사 포털에 등록";
 export const IP_PORTAL_HINT = "허용 IP 목록에 더합니다. 다른 PC에서 쓰려면 그 PC의 IP도 더합니다";
+export const IP_UNCONFIRMED_NOTE = "IP 등록이 꼭 필요한지는 확인되지 않았습니다. 연결이 거절되면 등록하세요";
 export const IP_RECONNECT_TITLE = "다시 연결";
 export const IP_RECONNECT_HINT = "등록한 뒤 누르면 모든 키를 다시 연결합니다";
 export const IP_PASTE_HINT = "허용 IP 목록에 붙여넣습니다";
 export const IP_RECONNECT_AFTER_HINT = "등록한 뒤 누릅니다";
 const IP_REGISTER_ACTION = "등록하러 가기 ↗";
-export const ipRegisterLabel = (brokerName: string, brokerCount: number): string => (brokerCount > 1 ? `${brokerName} ${IP_REGISTER_ACTION}` : IP_REGISTER_ACTION);
+export const ipRegisterLabel = (brokerName: string): string => `${brokerName} ${IP_REGISTER_ACTION}`;
 const PORTAL_OPEN_ACTION = "포털 열기";
 export const ADD_STEP_ISSUE = "포털에서 따라 하기";
 export const ADD_STEP_IP = "이 PC의 IP 확인";
@@ -87,7 +88,7 @@ export const ipNoticeText = `${IP_CHECK_NOTICE}. 키는 보내지 않습니다`;
 export const laneDirectLabel = (brokerName: string): string => `${brokerName} 직접`;
 export const laneSeatsText = (seats: number): string => `실시간 ${seats}종목`;
 export const laneLimitText = (limit: number): string => `실시간 ${limit}건까지`;
-export const portalLabel = (brokerName: string, among: number): string => (among > 1 ? `${brokerName} 포털` : PORTAL_OPEN_ACTION);
+export const portalLabel = (brokerName: string): string => `${brokerName} ${PORTAL_OPEN_ACTION}`;
 
 export const seatTotal = (keys: number): number => SEATS_PER_KEY * keys;
 export const seatOverflowText = (keys: number): string => `실시간은 ${seatTotal(keys)}종목까지입니다. ${SEAT_OVERFLOW_ADVICE}`;
@@ -136,7 +137,7 @@ export const DIRECT_TEXTS: readonly string[] = [
   NO_ACCOUNT_TITLE, CONNECT_ACCOUNT_ACTION, LOADING_TEXT, ENGINE_UNAVAILABLE_TEXT, APP_ORDER_TEXT, TOSS_AUTH_REVOKED_TEXT, ...Object.values(ROW_PROBLEM_TEXT),
   KEY_MANAGE_ACTION, ACCOUNT_SHOW_ACTION, ACCOUNT_HIDE_ACTION, SYNC_ACTION, IP_DETAIL_TITLE,
   SEATS_FIGURE_TITLE, LANE_RELAY_LABEL, LANE_BROWSER_LABEL, LANE_APP_LABEL, KEYS_SECTION_TITLE, REVEAL_SHOW_ACTION, REVEAL_HIDE_ACTION, ACCOUNT_UNKNOWN_TEXT,
-  IP_LINK_HINT, IP_UNCHECKED_TEXT, SYNC_LINK_HINT, SYNC_SAVED_TEXT, IP_FIGURE_LABEL, IP_COPY_ACTION, IP_COPIED_TEXT, IP_RECHECK_ACTION, IP_PORTAL_TITLE, IP_PORTAL_HINT, IP_RECONNECT_TITLE, IP_RECONNECT_HINT, IP_PASTE_HINT, IP_RECONNECT_AFTER_HINT, ipRegisterLabel("예시", 2), PORTAL_OPEN_ACTION,
+  IP_LINK_HINT, IP_UNCHECKED_TEXT, SYNC_LINK_HINT, SYNC_SAVED_TEXT, IP_FIGURE_LABEL, IP_COPY_ACTION, IP_COPIED_TEXT, IP_RECHECK_ACTION, IP_PORTAL_TITLE, IP_PORTAL_HINT, IP_UNCONFIRMED_NOTE, IP_RECONNECT_TITLE, IP_RECONNECT_HINT, IP_PASTE_HINT, IP_RECONNECT_AFTER_HINT, ipRegisterLabel("예시"), portalLabel("예시"),
   ADD_STEP_ISSUE, ADD_STEP_IP, ADD_STEP_PASTE, KEY_REPLACED_TOAST, KEY_REMOVED_TOAST, ACCOUNT_CONNECTED_TOAST, ipNoticeText, laneSeatsText(SEATS_PER_KEY), laneLimitText(40),
   seatUsageText(3, 2),
   watchlistOverCapNotice(WATCH_SYMBOLS_PER_KEY),

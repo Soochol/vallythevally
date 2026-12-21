@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef } from "react";
+import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
+import type { EgressRule } from "../../api/generated/contract/profile/EgressRule";
 import { installedDirectControls } from "../../feed/direct/controls";
+import { BROKER_GUIDE } from "../../lib/brokerGuides";
+import { brokerOrder } from "../../lib/brokers";
 import { menuOfDetail } from "../../lib/settingsPlace";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import {
@@ -14,14 +18,21 @@ import {
   IP_RECONNECT_HINT,
   IP_RECONNECT_TITLE,
   IP_UNCHECKED_TEXT,
+  IP_UNCONFIRMED_NOTE,
   ipNoticeText,
 } from "../../vault-client/directFeedCopy";
 import { useClipboardCopy } from "../ui/IpCopyChip";
 import { openSystemSettings } from "../system-settings/open";
 import "../../vault-client/broker-figures.css";
 import { DirectIpCard, useIpRegistrationNeeded } from "./DirectIpCard";
-import { PortalLinks } from "./PortalLinks";
+import { PortalLink } from "./PortalLinks";
 import { useIpCheck } from "./useIpCheck";
+
+const IP_EGRESS_NOTE: Readonly<Record<EgressRule, string | null>> = {
+  must_register: null,
+  unconfirmed: IP_UNCONFIRMED_NOTE,
+  not_required: null,
+};
 
 export function IpDetail() {
   const needed = useIpRegistrationNeeded();
@@ -29,7 +40,11 @@ export function IpDetail() {
   const directIp = useIpCheck();
   const { copiedText, copy } = useClipboardCopy();
   const keys = useKeyPresenceStore((state) => state.keys);
-  const brokers = useMemo(() => keys.map((key) => key.broker), [keys]);
+  const appOnlyAccounts = useKeyPresenceStore((state) => state.appOnlyAccounts);
+  const brokers = useMemo(() => {
+    const held = new Set([...keys, ...appOnlyAccounts].map((item) => item.broker));
+    return held.size === 0 ? brokerOrder() : brokerOrder().filter((broker) => held.has(broker));
+  }, [keys, appOnlyAccounts]);
   useEffect(() => {
     if (wasNeeded.current && !needed) openSystemSettings(menuOfDetail.ip);
     wasNeeded.current = needed;
@@ -62,17 +77,30 @@ export function IpDetail() {
         </p>
       )}
       <DirectIpCard />
-      <div className="bk-rows">
-        <div className="bk-row">
-          <span className="bk-row-text">
-            <b>{IP_PORTAL_TITLE}</b>
-            <small>{IP_PORTAL_HINT}</small>
-          </span>
-          <span className="bk-row-value">
-            <PortalLinks brokers={brokers} />
-          </span>
+      <section aria-labelledby="bk-ip-portals-title" className="bk-keys">
+        <h3 id="bk-ip-portals-title">{IP_PORTAL_TITLE}</h3>
+        <p className="bk-note">{IP_PORTAL_HINT}</p>
+        <div className="bk-rows">
+          {brokers.map((broker) => {
+            const guide = BROKER_GUIDE[broker];
+            const egressNote = IP_EGRESS_NOTE[BROKER_PROFILE[broker].egress];
+            return (
+              <div key={broker} className="bk-row">
+                <span className="bk-row-text">
+                  <b>{guide.name}</b>
+                  <small>{guide.ipRegistrationPath}</small>
+                  {egressNote !== null && <small>{egressNote}</small>}
+                </span>
+                <span className="bk-row-value">
+                  <PortalLink broker={broker} />
+                </span>
+              </div>
+            );
+          })}
         </div>
-        {needed && (
+      </section>
+      {needed && (
+        <div className="bk-rows">
           <div className="bk-row">
             <span className="bk-row-text">
               <b>{IP_RECONNECT_TITLE}</b>
@@ -84,8 +112,8 @@ export function IpDetail() {
               </button>
             </span>
           </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
