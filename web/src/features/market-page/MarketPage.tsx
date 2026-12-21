@@ -17,6 +17,7 @@ import { openSystemSettings } from "../system-settings/open";
 import { BreadthSection } from "./BreadthSection";
 import { DisclosuresSection } from "./DisclosuresSection";
 import { FeaturedSection } from "./FeaturedSection";
+import { InstitutionDetailSection } from "./InstitutionDetailSection";
 import { LeadersSection } from "./LeadersSection";
 import { MarketBar } from "./MarketBar";
 import { SectorsSection } from "./SectorsSection";
@@ -152,17 +153,16 @@ function buildMarketFreshness(
   };
 }
 
-
 export function MarketPage() {
   const [params, setParams] = useSearchParams();
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const indexOn = useOverviewOn("index");
   const indexEnabled = connected && indexOn;
-  const { view, initialMarket, period, unit, rrg } = parseMarketUrlState(params);
-  const selection = useTopSelection(initialMarket);
+  const { view, period, unit, rrg } = parseMarketUrlState(params);
+  const selection = useTopSelection();
   const barRef = useRef<HTMLDivElement>(null);
-  const cardsRef = useRef<HTMLDivElement>(null);
+  const cardsRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
   const change = useCallback(
@@ -197,14 +197,29 @@ export function MarketPage() {
         </div>
       ) : (
         <div className="mk-page" ref={contentRef}>
-          <MarketBar barRef={barRef} active={spy.active} summaryShown={spy.summaryShown} onSelect={selectView} enabled={connected} />
+          <MarketBar
+            barRef={barRef}
+            active={spy.active}
+            summaryShown={spy.summaryShown}
+            onSelect={selectView}
+            period={period}
+            unit={unit}
+            onPeriodChange={(next) => change({ period: next })}
+            onUnitChange={(next) => change({ unit: next })}
+            enabled={connected}
+          />
           <div className="mk-sections">
             <TopSection
               selection={selection}
               period={period}
               unit={unit}
-              picker={{ onPeriodChange: (next) => change({ period: next }), onUnitChange: (next) => change({ unit: next }) }}
               cardsRef={cardsRef}
+              enabled={connected}
+            />
+            <InstitutionDetailSection
+              period={period}
+              lines={selection.lines}
+              onToggle={selection.toggleLine}
               enabled={connected}
             />
             <LeadersSection enabled={connected} />

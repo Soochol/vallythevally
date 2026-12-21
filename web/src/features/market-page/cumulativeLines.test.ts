@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
+import type { MarketInstitutionDetailEok } from "../../api/generated/MarketInstitutionDetailEok";
 import type { MarketOverviewFuturesDay } from "../../api/generated/MarketOverviewFuturesDay";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
+import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
 import {
   buildPlotXProjection,
   contractsAt,
@@ -16,10 +18,13 @@ import {
   levelsRange,
   linesRange,
   nearestStop,
+  PERIOD_START_DATE,
   periodChart,
   presentKeys,
   projectedDotsPath,
   projectedLinePath,
+  resolveSyncedHover,
+  TOGGLE_LINES,
   valueAt,
   xFraction,
   yFraction,
@@ -42,7 +47,29 @@ const point = (clock: string, individual: number | null, foreign: number | null,
 
 const POINTS = [point("09:02", 100, -50, null, 10), point("09:00", 0, 0, 0, 0), point("09:01", 40, -20, 30, null), point("09:03", 300, -200, 80, 40)];
 
-const investor = (date: string, foreign: number): MarketOverviewInvestorDay => ({ date, foreignEok: BigInt(foreign), institutionEok: BigInt(-foreign), individualEok: 0n });
+const investor = (
+  date: string,
+  foreign: number,
+  institutionDetailEok?: MarketInstitutionDetailEok,
+): MarketOverviewInvestorDay => ({
+  date,
+  foreignEok: BigInt(foreign),
+  institutionEok: BigInt(-foreign),
+  individualEok: 0n,
+  ...(institutionDetailEok === undefined ? {} : { institutionDetailEok }),
+});
+
+const detailOf = (base: number): MarketInstitutionDetailEok => ({
+  financialInvestment: base + 1,
+  investmentTrust: -(base + 2),
+  pensionFund: base + 3,
+  privateFund: -(base + 4),
+  insurance: base + 5,
+  bank: -(base + 6),
+  otherFinancial: base + 7,
+  state: -(base + 8),
+  otherCorporation: base + 9,
+});
 
 describe("intradayChart", () => {
   it("현물이나 선물 값이 하나도 없으면 그래프가 없다", () => {
@@ -129,6 +156,57 @@ describe("periodChart", () => {
 
   it("거래일이 없으면 그래프가 없다", () => {
     expect(periodChart([], BARS, "day")).toBeNull();
+  });
+
+  it("모든 기간 정지점에 시작 기준과 ISO 날짜를 담고 기관 세부 9종과 프로그램 2종 누적선을 만든다", () => {
+    const investors = DAYS.map((date, idx) => investor(date, (idx + 1) * 10, detailOf(idx * 10)));
+    const program: MarketOverviewProgramDay[] = DAYS.map((date, idx) => ({
+      date,
+      arbitrageEok: idx + 1,
+      nonArbitrageEok: -(idx + 2),
+      totalEok: -1,
+    }));
+    const chart = periodChart(investors, BARS, "day", program)!;
+    expect(chart.stops.map((stop) => stop.date)).toEqual([PERIOD_START_DATE, ...DAYS]);
+    expect(periodChart(investors, [], "day")!.stops[0]!.date).toBe(PERIOD_START_DATE);
+    for (const key of TOGGLE_LINES) {
+      expect(presentKeys(chart)).toContain(key);
+    }
+    expect(chart.series.financialInvestment).toEqual([
+      [
+        { at: 0, value: 0 },
+        { at: 1, value: 1 },
+        { at: 2, value: 12 },
+        { at: 3, value: 33 },
+        { at: 4, value: 64 },
+      ],
+    ]);
+    expect(chart.series.otherCorporation.flat().map((p) => p.value)).toEqual([0, 9, 28, 57, 96]);
+    expect(chart.series.arbitrage.flat().map((p) => p.value)).toEqual([0, 1, 3, 6, 10]);
+    expect(chart.series.nonArbitrage.flat().map((p) => p.value)).toEqual([0, -2, -5, -9, -14]);
+  });
+
+  it("기관 세부와 프로그램이 중간 날짜부터 시작하면 at=0에 0 점을 찍지 않고 시작 구간부터 이어 그리며 주 단위 묶음을 합산한다", () => {
+    const partialInvestors = [
+      investor(DAYS[0]!, 10),
+      investor(DAYS[1]!, 20),
+      investor(DAYS[2]!, 30, detailOf(10)),
+      investor(DAYS[3]!, 40, detailOf(20)),
+    ];
+    const partialProgram: MarketOverviewProgramDay[] = [
+      { date: DAYS[1]!, arbitrageEok: 15, nonArbitrageEok: -5, totalEok: 10 },
+      { date: DAYS[2]!, arbitrageEok: 25, nonArbitrageEok: -10, totalEok: 15 },
+    ];
+    const daily = periodChart(partialInvestors, BARS, "day", partialProgram)!;
+    expect(daily.series.financialInvestment).toEqual([[{ at: 3, value: 11 }, { at: 4, value: 32 }]]);
+    expect(valueAt(daily, "financialInvestment", 0)).toBeNull();
+    expect(daily.series.arbitrage).toEqual([[{ at: 2, value: 15 }, { at: 3, value: 40 }]]);
+    expect(valueAt(daily, "arbitrage", 4)).toBeNull();
+
+    const weekly = periodChart(partialInvestors, BARS, "week", partialProgram)!;
+    expect(weekly.stops.map((stop) => stop.date)).toEqual([PERIOD_START_DATE, "2026-11-06", "2026-11-10"]);
+    expect(weekly.series.financialInvestment).toEqual([[{ at: 4, value: 32 }]]);
+    expect(weekly.series.arbitrage).toEqual([[{ at: 2, value: 15 }, { at: 4, value: 40 }]]);
   });
 });
 
@@ -355,11 +433,113 @@ describe("futuresPeriodChart", () => {
     expect(futuresPeriodChart([])).toBeNull();
     const chart = futuresPeriodChart(DAYS)!;
     expect(chart.xAxis.kind).toBe("linear");
+    expect(chart.voidUntilAt).toBeUndefined();
     expect(presentKeys(chart)).toEqual(["foreign", "institution", "individual"]);
     expect(chart.levels).toEqual([]);
+    expect(chart.stops.map((stop) => stop.date)).toEqual([PERIOD_START_DATE, "2026-11-05", "2026-11-06", "2026-11-09"]);
     expect(chart.series.foreign.flat().map((p) => p.value)).toEqual([0, -250, 170, 480]);
+    expect(contractsAt(chart, "foreign", 0)).toBe(0);
     expect(contractsAt(chart, "foreign", 3)).toBe(840);
     expect(contractsAt(chart, "institution", 2)).toBe(-370);
+  });
+
+  it("기준 날짜에 맞추면 수집 전 구간에 voidUntilAt을 두고 주 단위 합산과 계약 수·정지점 날짜를 맞춘다", () => {
+    const reference = ["2026-11-02", "2026-11-03", "2026-11-05", "2026-11-06", "2026-11-09"];
+    const daily = futuresPeriodChart(DAYS, reference, "day")!;
+    expect(daily.from).toBe(0);
+    expect(daily.to).toBe(5);
+    expect(daily.voidUntilAt).toBe(3);
+    expect(daily.stops.map((stop) => stop.date)).toEqual([PERIOD_START_DATE, ...reference]);
+    expect(daily.series.foreign).toEqual([[{ at: 3, value: -250 }, { at: 4, value: 170 }, { at: 5, value: 480 }]]);
+    expect(valueAt(daily, "foreign", 0)).toBeNull();
+    expect(valueAt(daily, "foreign", 2)).toBeNull();
+    expect(contractsAt(daily, "foreign", 2)).toBeNull();
+    expect(contractsAt(daily, "foreign", 3)).toBe(-430);
+    expect(contractsAt(daily, "foreign", 5)).toBe(840);
+
+    const weekly = futuresPeriodChart(DAYS, reference, "week")!;
+    expect(weekly.stops.map((stop) => ({ at: stop.at, date: stop.date }))).toEqual([
+      { at: 0, date: PERIOD_START_DATE },
+      { at: 4, date: "2026-11-06" },
+      { at: 5, date: "2026-11-09" },
+    ]);
+    expect(weekly.voidUntilAt).toBe(4);
+    expect(weekly.series.foreign).toEqual([[{ at: 4, value: 170 }, { at: 5, value: 480 }]]);
+    expect(contractsAt(weekly, "foreign", 4)).toBe(300);
+    expect(contractsAt(weekly, "foreign", 5)).toBe(840);
+  });
+
+  it("기준 날짜 첫날부터 자료가 있으면 voidUntilAt이 없고 기준 날짜 밖의 선물 일자는 무시한다", () => {
+    const withOutside: MarketOverviewFuturesDay[] = [
+      { date: "2026-11-04", foreignEok: 999, institutionEok: -999, individualEok: 0, foreignContracts: 999 },
+      ...DAYS,
+    ];
+    const chart = futuresPeriodChart(withOutside, ["2026-11-05", "2026-11-06", "2026-11-09"], "day")!;
+    expect(chart.voidUntilAt).toBeUndefined();
+    expect(chart.series.foreign.flat().map((p) => p.value)).toEqual([0, -250, 170, 480]);
+    expect(contractsAt(chart, "foreign", 0)).toBe(0);
+    expect(contractsAt(chart, "foreign", 3)).toBe(840);
+    expect(futuresPeriodChart(DAYS, ["2026-10-01", "2026-10-02"], "day")).toBeNull();
+  });
+
+  it("주 단위 단독 호출과 일부 계약 수 누락을 처리한다", () => {
+    const missingInstitutionContracts: MarketOverviewFuturesDay[] = [
+      DAYS[0]!,
+      { ...DAYS[1]!, institutionContracts: undefined },
+      DAYS[2]!,
+    ];
+    const weekly = futuresPeriodChart(missingInstitutionContracts, undefined, "week")!;
+    expect(weekly.stops.map((stop) => stop.date)).toEqual([PERIOD_START_DATE, "2026-11-06", "2026-11-09"]);
+    expect(weekly.series.foreign).toEqual([[{ at: 0, value: 0 }, { at: 2, value: 170 }, { at: 3, value: 480 }]]);
+    expect(contractsAt(weekly, "foreign", 3)).toBe(840);
+    expect(contractsAt(weekly, "institution", 3)).toBeNull();
+  });
+});
+
+describe("resolveSyncedHover", () => {
+  const spotIntraday = intradayChart(DAY, POINTS, [])!;
+  const futuresNight = futuresNightChart({
+    sessionDay: DAY,
+    quote: { contractCode: "A01612", contractMonth: "202612", price: 565.0, basePrice: 562.8, change: 2.2, changeRate: 0.39 },
+    points: [
+      { at: at("18:00", DAY), price: 564.0 },
+      { at: at("18:05", DAY), price: 565.0 },
+    ],
+  })!;
+  const dates = ["2026-11-05", "2026-11-06", "2026-11-09"];
+  const spotPeriod = periodChart(
+    dates.map((date) => investor(date, 10)),
+    [bar(at("00:00", "2026-11-04"), 2_500)],
+    "day",
+  )!;
+  const futuresPeriod = futuresPeriodChart(
+    [
+      { date: "2026-11-06", foreignEok: 100, institutionEok: -50, individualEok: -50 },
+      { date: "2026-11-09", foreignEok: 200, institutionEok: -100, individualEok: -100 },
+    ],
+    dates,
+    "day",
+  )!;
+
+  it("장중 주간 hover는 범위 안의 가장 가까운 시각을 찾고 범위 밖·야간·기간 차트에서는 null이다", () => {
+    expect(resolveSyncedHover(spotIntraday, null)).toBeNull();
+    expect(resolveSyncedHover(spotIntraday, { kind: "time", at: at("09:00"), source: "futures", night: false })?.label).toBe("09:00");
+    expect(resolveSyncedHover(spotIntraday, { kind: "time", at: at("09:02") + 20, source: "futures", night: false })?.label).toBe("09:02");
+    expect(resolveSyncedHover(spotIntraday, { kind: "time", at: at("09:03"), source: "futures", night: false })?.label).toBe("09:03");
+    expect(resolveSyncedHover(spotIntraday, { kind: "time", at: at("08:50"), source: "futures", night: false })).toBeNull();
+    expect(resolveSyncedHover(spotIntraday, { kind: "time", at: at("09:04"), source: "futures", night: false })).toBeNull();
+    expect(resolveSyncedHover(spotIntraday, { kind: "time", at: at("09:01"), source: "futures", night: true })).toBeNull();
+    expect(resolveSyncedHover(futuresNight, { kind: "time", at: at("18:02", DAY), source: "kospi", night: false }, true)).toBeNull();
+    expect(resolveSyncedHover(futuresNight, { kind: "time", at: at("18:04", DAY), source: "futures", night: true }, true)?.label).toBe("18:05");
+    expect(resolveSyncedHover(spotPeriod, { kind: "time", at: at("09:01"), source: "kospi", night: false })).toBeNull();
+  });
+
+  it("기간 date hover는 시작 기준과 ISO 날짜로 현물·선물 카드를 맞추고 없는 날짜나 장중 차트에서는 null이다", () => {
+    expect(resolveSyncedHover(spotPeriod, { kind: "date", date: PERIOD_START_DATE, source: "futures" })?.at).toBe(0);
+    expect(resolveSyncedHover(futuresPeriod, { kind: "date", date: PERIOD_START_DATE, source: "kospi" })?.at).toBe(0);
+    expect(resolveSyncedHover(futuresPeriod, { kind: "date", date: "2026-11-06", source: "kospi" })?.at).toBe(2);
+    expect(resolveSyncedHover(futuresPeriod, { kind: "date", date: "2026-11-10", source: "kospi" })).toBeNull();
+    expect(resolveSyncedHover(spotIntraday, { kind: "date", date: "2026-11-06", source: "kospi" })).toBeNull();
   });
 });
 

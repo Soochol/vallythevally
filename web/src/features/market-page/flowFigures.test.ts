@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { MarketInstitutionDetailEok } from "../../api/generated/MarketInstitutionDetailEok";
+import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
 import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
-import { periodDetailCoverage, periodFigures } from "./flowFigures";
+import { latestIntradayClock, periodDetailCoverage, periodFigures } from "./flowFigures";
 
 const detail = (base: number): MarketInstitutionDetailEok => ({
   financialInvestment: base + 1,
@@ -83,5 +84,29 @@ describe("periodDetailCoverage", () => {
 
     const none60 = Array.from({ length: 60 }, (_, i) => investorDay(`2026-09-${String(i + 1).padStart(2, "0")}`, 0, 0, 0));
     expect(periodDetailCoverage(none60, "60")).toBeNull();
+  });
+});
+
+describe("latestIntradayClock", () => {
+  const at = (clock: string) => Date.parse(`2026-11-09T${clock}:00+09:00`) / 1000;
+  const intradayPoint = (clock: string, extra: Partial<MarketOverviewIntradayPoint> = {}): MarketOverviewIntradayPoint => ({
+    at: at(clock),
+    individualEok: null,
+    foreignEok: null,
+    institutionEok: null,
+    programEok: null,
+    ...extra,
+  });
+
+  it("현물 수급·세부가 있는 마지막 KST 시각을 돌려주고 장 마감 뒤 선물 전용 표본은 무시한다", () => {
+    expect(latestIntradayClock([])).toBeNull();
+    expect(latestIntradayClock([intradayPoint("15:45", { futuresForeignEok: 300 })])).toBeNull();
+    expect(
+      latestIntradayClock([
+        intradayPoint("15:30", { foreignEok: -100n }),
+        intradayPoint("09:15", { foreignEok: 20n }),
+        intradayPoint("16:10", { futuresForeignEok: 500, futuresInstitutionEok: -300 }),
+      ]),
+    ).toBe("15:30");
   });
 });

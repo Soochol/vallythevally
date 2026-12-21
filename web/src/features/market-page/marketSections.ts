@@ -11,6 +11,7 @@ interface SectionDef {
 
 export const MARKET_SECTIONS = [
   { id: "top", title: "지수 · 누적 순매수", group: "flow", entry: "수급", heading: false },
+  { id: "detail", title: "기관 세부 순매수", group: "flow" },
   { id: "leaders", title: "순매수 상위 종목", group: "flow" },
   { id: "turnoverCredit", title: "거래대금 · 신용융자", group: "flow" },
   { id: "sectors", title: "업종 · 테마", group: "rotation", entry: "업종·테마" },

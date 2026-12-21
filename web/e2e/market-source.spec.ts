@@ -64,7 +64,10 @@ test("시세 공급원이 한투이고 시장 개요를 키움에서 받으면 �
   await page.goto("/market");
   const marks = main(page).getByTestId("feed-source-mark");
   await expect(marks.first()).toHaveText("증권사 1");
-  for (const name of ["누적 순매수", "거래대금 추이", "업종 지도"]) {
+  await expect(
+    main(page).locator('article.mk-mcol[data-market-col="kospi"]').getByTestId("feed-source-mark"),
+  ).toHaveText("증권사 1");
+  for (const name of ["거래대금 추이", "업종 지도"]) {
     const region = await revealCard(page, name);
     await expect(region.getByTestId("feed-source-mark")).toHaveText("증권사 1");
   }

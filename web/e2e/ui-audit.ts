@@ -269,6 +269,19 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
         continue;
       }
       if (insideRecordedControl(element) || isHidden(element)) continue;
+      if (element.matches(".mk-swatch")) {
+        const box = element.getBoundingClientRect();
+        if (isInViewport(box) && !isClipped(box, element.parentElement)) {
+          items.push({
+            x: Math.round(box.left),
+            y: Math.round(box.top + box.height / 2),
+            selector: describeElement(element),
+            text: element.getAttribute("data-line") ?? "",
+            kind: "text",
+          });
+        }
+        continue;
+      }
       for (const node of element.childNodes) {
         if (node.nodeType !== Node.TEXT_NODE) continue;
         const text = (node.textContent ?? "").trim().replace(/\s+/g, " ");

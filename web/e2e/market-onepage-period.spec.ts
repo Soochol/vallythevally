@@ -1,14 +1,15 @@
-import { card, revealCard, section } from "./fixtures/market-page";
+import type { Page } from "@playwright/test";
+import { main, marketCol, revealCard, section } from "./fixtures/market-page";
 import { expect, test } from "./harness";
 
-const flowPanel = (page: import("@playwright/test").Page) => card(page, "누적 순매수");
-const periodOf = (page: import("@playwright/test").Page) => flowPanel(page).getByRole("group", { name: "기간" });
-const unitOf = (page: import("@playwright/test").Page) => flowPanel(page).getByRole("group", { name: "단위" });
+const marketBar = (page: Page) => main(page).locator(".mk-bar");
+const periodOf = (page: Page) => marketBar(page).getByRole("group", { name: "기간" });
+const unitOf = (page: Page) => marketBar(page).getByRole("group", { name: "단위" });
 
 test("단위 조각은 기간 조각보다 왼쪽에 고정되고 7개 기간을 차례로 눌러도 기간 조각 첫 버튼의 x 위치가 바뀌지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/market");
-  const controls = flowPanel(page).locator(".mk-card-controls");
+  const controls = marketBar(page).locator(".mk-bar-pick");
   await expect(controls).toBeVisible();
   const groupOrder = await controls.locator('[role="group"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
   expect(groupOrder).toEqual(["단위", "기간"]);
@@ -54,15 +55,15 @@ test("기간을 60일로 바꾸면 두 시장의 누적선·거래대금·신용
 
   await periodOf(page).getByRole("button", { name: "60일", exact: true }).click();
   await expect(page).toHaveURL(/period=60/);
-  await expect(flowPanel(page).getByRole("img", { name: "코스피 최근 60일 누적 순매수" })).toBeVisible();
+  await expect(marketCol(page, "kospi").getByRole("img", { name: "코스피 최근 60일 누적 순매수" })).toBeVisible();
+  await expect(marketCol(page, "kosdaq").getByRole("img", { name: "코스닥 최근 60일 누적 순매수" })).toBeVisible();
   const turnover = await revealCard(page, "거래대금 추이");
   await expect(turnover.getByRole("list", { name: "일별 거래대금" })).toHaveCount(2);
   for (const market of ["kospi", "kosdaq"]) {
-    for (const route of ["turnover", "credit"]) {
+    for (const route of ["flow", "turnover", "credit"]) {
       await expect.poll(() => scenario.requests.some((request) => request.url().includes(`/${route}?market=${market}&period=60`))).toBe(true);
     }
   }
-  await expect.poll(() => scenario.requests.some((request) => request.url().includes("/flow?market=kospi&period=60"))).toBe(true);
 
   await unitOf(page).getByRole("button", { name: "주" }).click();
   await expect(page).toHaveURL(/unit=week/);
@@ -80,7 +81,7 @@ test("5년을 고르면 주 단위로 바뀌고 일 단위는 막히며 월 단�
   await expect(page).not.toHaveURL(/unit=/);
   await expect(unitOf(page).getByRole("button", { name: "주" })).toHaveAttribute("aria-pressed", "true");
   await expect(unitOf(page).getByRole("button", { name: "일" })).toBeDisabled();
-  await expect(flowPanel(page).getByRole("img", { name: "코스피 최근 5년 누적 순매수" })).toBeVisible();
+  await expect(marketCol(page, "kospi").getByRole("img", { name: "코스피 최근 5년 누적 순매수" })).toBeVisible();
   await expect.poll(() => scenario.requests.some((request) => /\/api\/bars\?symbol=IDX%3A001&period=D&limit=1000$/.test(request.url()))).toBe(true);
 
   await unitOf(page).getByRole("button", { name: "월" }).click();
@@ -112,7 +113,7 @@ test("신용융자 잔고는 시장마다 증감 선을 그리고 마지막 잔�
   await expect(section(page, "turnoverCredit")).toBeVisible();
 });
 
-test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 기관 세부 9칸과 차익·비차익 합계가 나오고, 세부가 일부 날만 있으면 있는 날만 더하고 날 수를 함께 보인다", async ({ page, scenario }, testInfo) => {
+test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 기관 세부 9칸과 차익·비차익 합계가 나오고, 일부 날만 있으면 날 수를 보이며, 세부 주체를 켜면 양 시장 기간 그래프에 선과 값이 표시된다", async ({ page, scenario }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 
   const isoDay = (index: number) => new Date(Date.UTC(2021, 0, 1 + index)).toISOString().slice(0, 10);
@@ -149,9 +150,11 @@ test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 기관 �
     }));
 
   scenario.on(
-    (url) => url.pathname === "/api/market-overview/flow" && url.searchParams.get("market") === "kospi",
+    (url) => url.pathname === "/api/market-overview/flow",
     (request) => {
-      const period = new URL(request.url()).searchParams.get("period") ?? "20";
+      const parsed = new URL(request.url());
+      const market = parsed.searchParams.get("market") === "kosdaq" ? "kosdaq" : "kospi";
+      const period = parsed.searchParams.get("period") ?? "20";
       const counts: Record<string, [number, number]> = {
         "20": [20, 20],
         "60": [60, 38],
@@ -163,7 +166,7 @@ test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 기관 �
       const [total, detailDays] = counts[period] ?? [20, 20];
       return {
         body: {
-          context: { market: "kospi", phase: "regular", receivedAt: 1_794_186_000, source: "kiwoom" },
+          context: { market, phase: "regular", receivedAt: 1_794_186_000, source: "kiwoom" },
           period,
           investors: { status: "ok", value: makeDays(total, detailDays) },
           program: { status: "ok", value: makeProgram(total) },
@@ -173,29 +176,42 @@ test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 기관 �
   );
 
   await page.goto("/market");
-  const rail = page.getByTestId("institution-rail");
+  const detailSection = section(page, "detail");
+  const detail = page.getByTestId("institution-detail");
+  const cellOf = (market: "kospi" | "kosdaq", line: string) =>
+    detail.locator(`.mk-dt-cell[data-market="${market}"][data-line="${line}"] b`);
 
   await periodOf(page).getByRole("button", { name: "20일", exact: true }).click();
-  await expect(rail.locator('button[data-line="financialInvestment"] b')).toHaveText("+200억");
-  await expect(rail.locator('button[data-line="investmentTrust"] b')).toHaveText("−100억");
-  await expect(rail.locator('button[data-line="pensionFund"] b')).toHaveText("+160억");
-  await expect(rail.locator('button[data-line="privateFund"] b')).toHaveText("−60억");
-  await expect(rail.locator('button[data-line="insurance"] b')).toHaveText("+80억");
-  await expect(rail.locator('button[data-line="bank"] b')).toHaveText("−40억");
-  await expect(rail.locator('button[data-line="otherFinancial"] b')).toHaveText("+120억");
-  await expect(rail.locator('button[data-line="state"] b')).toHaveText("−20억");
-  await expect(rail.locator('button[data-line="otherCorporation"] b')).toHaveText("+140억");
-  await expect(rail.locator('button[data-line="arbitrage"] b')).toHaveText("+60억");
-  await expect(rail.locator('button[data-line="nonArbitrage"] b')).toHaveText("−100억");
-  await expect(rail.getByTestId("institution-detail-coverage")).toHaveCount(0);
+  await expect(cellOf("kospi", "financialInvestment")).toHaveText("+200억");
+  await expect(cellOf("kospi", "investmentTrust")).toHaveText("−100억");
+  await expect(cellOf("kospi", "pensionFund")).toHaveText("+160억");
+  await expect(cellOf("kospi", "privateFund")).toHaveText("−60억");
+  await expect(cellOf("kospi", "insurance")).toHaveText("+80억");
+  await expect(cellOf("kospi", "bank")).toHaveText("−40억");
+  await expect(cellOf("kospi", "otherFinancial")).toHaveText("+120억");
+  await expect(cellOf("kospi", "state")).toHaveText("−20억");
+  await expect(cellOf("kospi", "otherCorporation")).toHaveText("+140억");
+  await expect(cellOf("kospi", "arbitrage")).toHaveText("+60억");
+  await expect(cellOf("kospi", "nonArbitrage")).toHaveText("−100억");
+  await expect(cellOf("kosdaq", "financialInvestment")).toHaveText("+200억");
+  await expect(detailSection.getByTestId("institution-detail-coverage")).toHaveCount(0);
 
   await periodOf(page).getByRole("button", { name: "60일", exact: true }).click();
-  await expect(rail.locator('button[data-line="financialInvestment"] b')).toHaveText("+380억");
-  await expect(rail.locator('button[data-line="otherCorporation"] b')).toHaveText("+266억");
-  await expect(rail.locator('button[data-line="arbitrage"] b')).toHaveText("+180억");
-  await expect(rail.locator('button[data-line="nonArbitrage"] b')).toHaveText("−300억");
-  await expect(rail.getByTestId("institution-detail-coverage")).toHaveText("38/60일");
-  await section(page, "top").screenshot({ path: testInfo.outputPath("period-60d-partial-detail.png") });
+  await expect(cellOf("kospi", "financialInvestment")).toHaveText("+380억");
+  await expect(cellOf("kospi", "otherCorporation")).toHaveText("+266억");
+  await expect(cellOf("kospi", "arbitrage")).toHaveText("+180억");
+  await expect(cellOf("kospi", "nonArbitrage")).toHaveText("−300억");
+  await expect(detailSection.getByTestId("institution-detail-coverage")).toHaveText("38/60일");
+
+  await detail.locator('button.mk-dt-name[data-line="financialInvestment"]').click();
+  await expect(detail.locator('button.mk-dt-name[data-line="financialInvestment"]')).toHaveAttribute("aria-pressed", "true");
+  for (const market of ["kospi", "kosdaq"] as const) {
+    const col = marketCol(page, market);
+    await expect(col.locator('.mk-mcol-plot[data-kind="flow"] .mk-line[data-line="financialInvestment"]')).toHaveAttribute("d", /^M/);
+    await expect(col.getByTestId("card-extra-lines").locator('span[data-line="financialInvestment"]')).toContainText("+380억");
+  }
+  await detailSection.screenshot({ path: testInfo.outputPath("period-60d-partial-detail.png") });
+  await detail.locator('button.mk-dt-name[data-line="financialInvestment"]').click();
 
   for (const [label, expectedFin, expectedCoverage] of [
     ["120일", "+1,200억", null],
@@ -204,11 +220,11 @@ test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 기관 �
     ["5년", "+9,000억", "900/1250일"],
   ] as const) {
     await periodOf(page).getByRole("button", { name: label, exact: true }).click();
-    await expect(rail.locator('button[data-line="financialInvestment"] b')).toHaveText(expectedFin);
+    await expect(cellOf("kospi", "financialInvestment")).toHaveText(expectedFin);
     if (expectedCoverage === null) {
-      await expect(rail.getByTestId("institution-detail-coverage")).toHaveCount(0);
+      await expect(detailSection.getByTestId("institution-detail-coverage")).toHaveCount(0);
     } else {
-      await expect(rail.getByTestId("institution-detail-coverage")).toHaveText(expectedCoverage);
+      await expect(detailSection.getByTestId("institution-detail-coverage")).toHaveText(expectedCoverage);
     }
   }
 });

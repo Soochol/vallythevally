@@ -7,13 +7,11 @@ import type { NightCalendar } from "../../lib/marketSession";
 import {
   formatContractMonthLabel,
   formatLedgerCoverage,
-  formatSignedContracts,
+  formatSignedContractCount,
   FUTURES_DISPLAY_STATUS_LABEL,
   FUTURES_FLOW_STATUS_LABEL,
   futuresFlowStatusAt,
-  futuresNightSpark,
   futuresNightStatusAt,
-  futuresPriceSpark,
   isWaitingForNightAt,
   latestFuturesFlow,
   resolveActiveFuturesSession,
@@ -66,31 +64,13 @@ describe("formatContractMonthLabel", () => {
   });
 });
 
-describe("formatSignedContracts", () => {
-  it("부호와 천 단위 쉼표를 붙여 계약 수로 적는다", () => {
-    expect(formatSignedContracts(3598)).toBe("+3,598계약");
-    expect(formatSignedContracts(-1327)).toBe("−1,327계약");
-    expect(formatSignedContracts(0)).toBe("0계약");
-  });
-});
-
-describe("futuresPriceSpark", () => {
-  it("08:45~15:45 선물 가격만 스파크라인으로 만들고 가격이 없으면 null이다", () => {
-    expect(futuresPriceSpark(DAY, [point("09:00")], 560, 88, 36)).toBeNull();
-    const spark = futuresPriceSpark(
-      DAY,
-      [
-        point("08:40", { futuresPrice: 550 }),
-        point("15:45", { futuresPrice: 564 }),
-        point("08:45", { futuresPrice: 560 }),
-        point("15:50", { futuresPrice: 570 }),
-      ],
-      562,
-      88,
-      36,
-    )!;
-    expect(spark.path).toBe("M0.0 36.0 L88.0 0.0");
-    expect(spark.baseY).toBeCloseTo(18);
+describe("formatSignedContractCount", () => {
+  it("부호와 천 단위 쉼표를 붙여 계약 단위 없이 정수로 적는다", () => {
+    expect(formatSignedContractCount(3578)).toBe("+3,578");
+    expect(formatSignedContractCount(-2706)).toBe("−2,706");
+    expect(formatSignedContractCount(0)).toBe("0");
+    expect(formatSignedContractCount(-0.2)).toBe("0");
+    expect(formatSignedContractCount(3578.6)).toBe("+3,579");
   });
 });
 
@@ -146,10 +126,14 @@ describe("sumFuturesPeriodFlow", () => {
 });
 
 describe("formatLedgerCoverage", () => {
-  it("원장 커버리지 일수를 N/기간일 형식으로 적는다", () => {
+  it("원장 커버리지 일수를 모든 기간에 대해 N/기간일 형식으로 적는다", () => {
     expect(formatLedgerCoverage(12, "20")).toBe("12/20일");
     expect(formatLedgerCoverage(5, "5")).toBe("5/5일");
     expect(formatLedgerCoverage(0, "60")).toBe("0/60일");
+    expect(formatLedgerCoverage(42, "120")).toBe("42/120일");
+    expect(formatLedgerCoverage(88, "1y")).toBe("88/250일");
+    expect(formatLedgerCoverage(88, "3y")).toBe("88/750일");
+    expect(formatLedgerCoverage(88, "5y")).toBe("88/1250일");
   });
 });
 
@@ -253,25 +237,5 @@ describe("isWaitingForNightAt", () => {
 
     const holidayCalendar: NightCalendar = { closedDays: ["20261109"], openOverrides: [], marketClosedToday: true };
     expect(isWaitingForNightAt(at("18:00", DAY), dayIntraday, dayAuto, holidayCalendar)).toBe(false);
-  });
-});
-
-describe("futuresNightSpark", () => {
-  it("18:00~익일 06:00 가격을 스파크라인으로 만들고 60초를 넘는 공백은 새 M 구간으로 끊는다", () => {
-    const night = makeNight(
-      DAY,
-      [
-        { at: at("18:00", DAY), price: 562.0 },
-        { at: at("18:01", DAY), price: 563.0 },
-        { at: at("00:00", "2026-11-10"), price: 564.0 },
-        { at: at("00:01", "2026-11-10"), price: 566.0 },
-      ],
-      564.0,
-    );
-    const spark = futuresNightSpark(night, 88, 36)!;
-    const moves = spark.path.match(/M/g) ?? [];
-    expect(moves).toHaveLength(2);
-    expect(spark.path).toMatch(/^M0\.0 36\.0 L[0-9.]+ [0-9.]+ M44\.0 18\.0 L[0-9.]+ 0\.0$/);
-    expect(spark.baseY).toBeCloseTo(18);
   });
 });

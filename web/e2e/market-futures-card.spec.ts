@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { marketOverviewBaseline } from "./fixtures/market-data";
-import { card, main, section } from "./fixtures/market-page";
+import { main, marketCol, section } from "./fixtures/market-page";
 import { expect, test } from "./harness";
 
 const DAY = "2026-11-09";
@@ -16,7 +16,12 @@ const DETAIL_KEYS = [
   "otherCorporation",
 ] as const;
 
-const futuresCard = (page: Page) => section(page, "top").locator('button.mk-icard[data-card-target="futures"]');
+const futuresCard = (page: Page) => marketCol(page, "futures");
+const periodOf = (page: Page) => main(page).locator(".mk-bar").getByRole("group", { name: "기간" });
+const isoDayFrom = (baseIso: string, offset: number) => {
+  const base = Date.parse(`${baseIso}T00:00:00Z`);
+  return new Date(base + offset * 86_400_000).toISOString().slice(0, 10);
+};
 
 function buildFullDayFuturesIntraday() {
   const openAt = Date.parse(`${DAY}T08:45:00+09:00`) / 1000;
@@ -68,101 +73,90 @@ function buildFullDayFuturesIntraday() {
   };
 }
 
+function buildPeriodInvestorDays(dates: readonly string[]) {
+  return dates.map((date, idx) => ({
+    date,
+    individualEok: -20 + (idx % 5) * 10,
+    foreignEok: 30 + (idx % 3) * 15,
+    institutionEok: -10 - (idx % 4) * 5,
+  }));
+}
+
 test.describe("코스피200 선물 카드와 주간 패널", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("AC1: 5개 카드가 정해진 순서로 배치되고 코스피200 선물 카드에 월물·가격·등락·스파크라인·외국인 순매수가 보인다", async ({ page }, testInfo) => {
+  test("AC1: 3개 시장 카드가 정해진 순서로 나란히 서고 코스피200 선물 카드에 월물·가격·등락·가격선·수급·현황이 보인다", async ({ page }, testInfo) => {
     await page.goto("/market");
-    const cards = section(page, "top").locator(".mk-icards > .mk-icard");
-    await expect(cards).toHaveCount(5);
-    const names = await cards.locator(".mk-icard-name").allInnerTexts();
-    expect(names.map((text) => text.trim())).toEqual([
-      expect.stringContaining("코스피"),
-      expect.stringContaining("코스닥"),
-      expect.stringContaining("코스피200 선물"),
-      "VKOSPI",
-      "거래대금",
+    const cards = section(page, "top").locator("article.mk-mcol");
+    await expect(cards).toHaveCount(3);
+    expect(await cards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-market-col")))).toEqual([
+      "kospi",
+      "kosdaq",
+      "futures",
     ]);
-    expect(names[0]).not.toContain("선물");
 
     const cardEl = futuresCard(page);
     await expect(cardEl.getByTestId("futures-contract")).toHaveText("12월물");
     await expect(cardEl.getByTestId("futures-price")).toHaveText("562.45");
     await expect(cardEl.getByTestId("futures-change")).toHaveText("+2.45 (+0.44%)");
-    await expect(cardEl.locator('.mk-icard-spark .mk-line[data-line="level"]')).toHaveAttribute("d", /^M/);
-    await expect(cardEl.getByTestId("futures-foreign")).toContainText("억");
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="level"] .mk-line[data-line="level"]')).toHaveAttribute("d", /^M/);
+    await expect(cardEl.locator('.mk-mcol-legend [data-line="foreign"] b')).toContainText("억");
+    await expect(cardEl.getByTestId("card-status").locator('[data-stat="vkospi"] b')).toContainText("18.40");
 
     const overflow = await main(page).evaluate((root) => root.scrollWidth - root.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
 
-    await section(page, "top").locator(".mk-top-cards").screenshot({ path: testInfo.outputPath("futures-card-row.png") });
+    await section(page, "top").getByTestId("market-three-up").screenshot({ path: testInfo.outputPath("futures-card-row.png") });
   });
 
-  test("AC2·AC3: 선물 카드를 누르면 08:45~15:45 가격선과 3개 누적선·선물 현황이 열리고 현물 세부·프로그램 선과 오른쪽 열이 빠지며 현물 복귀도 유지된다", async ({ page, scenario }, testInfo) => {
+  test("AC2·AC3: 선물 카드는 08:45~15:45 가격선과 3개 누적선·선물 현황을 바로 보여주고, 현물 세부 토글은 선물에 섞이지 않는다", async ({ page, scenario }, testInfo) => {
     scenario.reply(
       (url) => url.pathname === "/api/market-overview/flow/intraday" && url.searchParams.get("market") === "kospi",
       { body: buildFullDayFuturesIntraday() },
     );
 
     await page.goto("/market");
-    const rail = page.getByTestId("institution-rail");
-    await rail.locator('button[data-line="bank"]').click();
-    await expect(rail.locator('button[data-line="bank"]')).toHaveAttribute("aria-pressed", "true");
+    const detail = page.getByTestId("institution-detail");
+    await detail.locator('button.mk-dt-name[data-line="bank"]').click();
+    await expect(detail.locator('button.mk-dt-name[data-line="bank"]')).toHaveAttribute("aria-pressed", "true");
 
-    await futuresCard(page).click();
-    await expect(futuresCard(page)).toHaveAttribute("aria-pressed", "true");
-
-    const flow = card(page, "누적 순매수");
-    await expect(flow.getByRole("heading", { name: "코스피200 선물 누적 순매수" })).toBeVisible();
-    await expect(flow.locator('.mk-lines-level .mk-line[data-line="level"]')).toHaveAttribute("d", /^M/);
-    await expect(flow.locator('.mk-lines-flow .mk-line:not([data-line="level"])')).toHaveCount(3);
-    const plottedLines = await flow
-      .locator('.mk-lines-flow .mk-line:not([data-line="level"])')
-      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-line")));
+    const cardEl = futuresCard(page);
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="level"] .mk-line[data-line="level"]')).toHaveAttribute("d", /^M/);
+    const flowLines = cardEl.locator('.mk-mcol-plot[data-kind="flow"] .mk-line:not([data-line="level"])');
+    await expect(flowLines).toHaveCount(3);
+    const plottedLines = await flowLines.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-line")));
     expect(plottedLines).toEqual(["foreign", "institution", "individual"]);
-    await expect(flow.locator('[data-line="bank"], [data-line="arbitrage"], [data-line="nonArbitrage"]')).toHaveCount(0);
-    await expect(page.getByTestId("institution-rail")).toHaveCount(0);
+    await expect(cardEl.locator('[data-line="bank"], [data-line="arbitrage"], [data-line="nonArbitrage"]')).toHaveCount(0);
 
-    const xAxis = flow.locator('.mk-lines-xaxis[data-mode="intraday"]');
+    const xAxis = cardEl.locator('.mk-lines-xaxis[data-mode="intraday"]');
     const ticks = await xAxis.locator("[data-time-tick]").allTextContents();
     expect(ticks[0]).toBe("08:45");
     expect(ticks.at(-1)).toBe("15:45");
 
-    const pointer = flow.getByTestId("flow-pointer");
-    const box = (await pointer.boundingBox())!;
-    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
-    await expect(flow.getByTestId("flow-hover")).toContainText("선물 ");
-    await expect(flow.getByRole("list", { name: "누적선 범례" })).toContainText("계약");
-
-    const status = page.getByTestId("market-status");
-    await expect(status).toHaveAttribute("aria-label", "선물 현황");
-    await expect(status.getByRole("heading", { name: "선물 현황" })).toBeVisible();
-    for (const id of ["futuresForeign", "futuresInstitution", "futuresIndividual"] as const) {
-      await expect(status.locator(`[data-stat="${id}"]`)).toContainText("억");
-      await expect(status.locator(`[data-stat="${id}"]`)).toContainText("계약");
-    }
+    const status = cardEl.getByTestId("card-status");
     await expect(status.locator('[data-stat="basis"] b')).toHaveText("+1.15");
     await expect(status.locator('[data-stat="openInterest"] b')).toHaveText("312,480");
     await expect(status.locator('[data-stat="volume"] b')).toHaveText("214,906");
+    await expect(status.locator('[data-stat="futuresForeignContracts"] b')).toHaveText("+3,598");
+    await expect(status.locator('[data-stat="futuresInstitutionContracts"] b')).toHaveText("−2,050");
+
+    const pointer = cardEl.locator('.mk-mcol-plot[data-kind="flow"]').getByTestId("flow-pointer");
+    const box = (await pointer.boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
+    await expect(cardEl.getByTestId("card-hover-at")).toHaveText(/^\d{2}:\d{2}$/);
+    await expect(status.locator('[data-stat="futuresForeignContracts"] b')).not.toHaveText("+3,598");
 
     await section(page, "top").screenshot({ path: testInfo.outputPath("futures-panel-and-status.png") });
+    await page.mouse.move(0, 0);
 
-    await section(page, "top").locator('button.mk-icard[data-market="kospi"]').click();
-    await expect(page.getByTestId("institution-rail")).toBeVisible();
-    await expect(status).toHaveAttribute("aria-label", "시장 현황");
-    for (const id of ["rising", "flat", "falling", "tradeValue", "upperLimit", "lowerLimit"] as const) {
-      await expect(status.locator(`[data-stat="${id}"]`)).toBeVisible();
-    }
-
-    await section(page, "top").locator('button.mk-icard[data-market="kosdaq"]').click();
-    await expect(flow.getByRole("heading", { name: "코스닥 누적 순매수" })).toBeVisible();
-    await expect(status.locator('[data-stat="rising"] b')).toHaveText("800");
-    await expect(page.getByTestId("institution-rail")).toBeVisible();
+    await expect(marketCol(page, "kospi").getByTestId("card-status").locator('[data-stat="rising"] b')).toHaveText("520");
+    await expect(marketCol(page, "kosdaq").getByTestId("card-status").locator('[data-stat="rising"] b')).toHaveText("800");
   });
 
-  test("AC5: 선물 기간 보기는 오늘·5일·20일·60일만 두고 20일 원장 커버리지(12/20일)와 3개 누적선을 그린다", async ({ page, scenario }) => {
-    const twelveDays = Array.from({ length: 12 }, (_, idx) => ({
-      date: `2026-10-${String(12 + idx).padStart(2, "0")}`,
+  test("AC5: 선물 기간 보기는 상단 막대 기간(오늘~5년, 5일 없음)을 따르고 60일 중 12일만 있으면 수집 전 공백 띠·모으기 전 문구·원장 12/60일과 3개 누적선을 그린다", async ({ page, scenario }) => {
+    const sixtyDates = Array.from({ length: 60 }, (_, idx) => isoDayFrom("2026-08-20", idx));
+    const twelveFuturesDays = sixtyDates.slice(-12).map((date, idx) => ({
+      date,
       foreignEok: (idx % 2 === 0 ? 1 : -1) * (150 + idx * 10),
       institutionEok: (idx % 2 === 0 ? -1 : 1) * (90 + idx * 5),
       individualEok: (idx % 2 === 0 ? -1 : 1) * (60 + idx * 5),
@@ -170,46 +164,42 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
       institutionContracts: (idx % 2 === 0 ? -1 : 1) * (150 + idx * 8),
       individualContracts: (idx % 2 === 0 ? -1 : 1) * (100 + idx * 4),
     }));
-    const base20 = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=20"), "GET")!.body as Record<string, unknown>;
+    const base60 = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=60"), "GET")!.body as Record<string, unknown>;
     scenario.reply(
-      (url) => url.pathname === "/api/market-overview/flow" && url.searchParams.get("market") === "kospi" && url.searchParams.get("period") === "20",
+      (url) => url.pathname === "/api/market-overview/flow" && url.searchParams.get("market") === "kospi" && url.searchParams.get("period") === "60",
       {
         body: {
-          ...base20,
-          futures: { status: "ok", value: { index: "kospi200", coverageDays: 12, days: twelveDays } },
+          ...base60,
+          investors: { status: "ok", value: buildPeriodInvestorDays(sixtyDates) },
+          futures: { status: "ok", value: { index: "kospi200", coverageDays: 12, days: twelveFuturesDays } },
         },
       },
     );
 
     await page.goto("/market");
-    await futuresCard(page).click();
+    const periodGroup = periodOf(page);
+    await expect(periodGroup).toBeVisible();
+    await expect(periodGroup.getByRole("button")).toHaveText(["오늘", "20일", "60일", "120일", "1년", "3년", "5년"]);
+    await expect(periodGroup.getByRole("button", { name: "5일", exact: true })).toHaveCount(0);
 
-    const flow = card(page, "누적 순매수");
-    await expect(flow.getByRole("group", { name: "단위" })).toHaveCount(0);
-    const periodGroup = flow.getByRole("group", { name: "기간" });
-    const periodLabels = await periodGroup.getByRole("button").allTextContents();
-    expect(periodLabels).toEqual(["오늘", "5일", "20일", "60일"]);
+    const cardEl = futuresCard(page);
+    await periodGroup.getByRole("button", { name: "60일", exact: true }).click();
+    await expect(cardEl.getByTestId("futures-coverage")).toHaveText("원장 12/60일");
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="flow"] [data-void-band]')).toHaveCount(1);
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="flow"] .mk-lines-void-text')).toHaveText("모으기 전");
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="flow"] .mk-line:not([data-line="level"])')).toHaveCount(3);
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="level"]')).toContainText("선물 가격 선은 ‘오늘’에만 있습니다");
 
     await periodGroup.getByRole("button", { name: "20일", exact: true }).click();
-    await expect(flow.getByTestId("futures-coverage")).toContainText("12/20일");
-    await expect(page.getByTestId("market-status").getByTestId("futures-status-coverage")).toHaveText("12/20일");
-    await expect(flow.locator('.mk-lines-flow .mk-line:not([data-line="level"])')).toHaveCount(3);
-
-    await periodGroup.getByRole("button", { name: "5일", exact: true }).click();
     await expect.poll(() =>
-      scenario.requests.some((request) => request.url().includes("/api/market-overview/flow?market=kospi&period=5")),
-    ).toBe(true);
-
-    await periodGroup.getByRole("button", { name: "60일", exact: true }).click();
-    await expect.poll(() =>
-      scenario.requests.some((request) => request.url().includes("/api/market-overview/flow?market=kospi&period=60")),
+      scenario.requests.some((request) => request.url().includes("/api/market-overview/flow?market=kospi&period=20")),
     ).toBe(true);
   });
 
-  test("선물 기간 전환(5일→20일) 응답 대기 중에 이전 기간 커버리지나 합계가 잘못 표시되지 않는다", async ({ page, scenario }) => {
-    const base20 = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=20"), "GET")!.body as Record<string, unknown>;
-    const twelveDays = Array.from({ length: 12 }, (_, idx) => ({
-      date: `2026-10-${String(12 + idx).padStart(2, "0")}`,
+  test("선물 기간 전환(20일→60일) 응답 대기 중에 이전 기간 커버리지나 합계가 잘못 표시되지 않는다", async ({ page, scenario }) => {
+    const twentyDates = Array.from({ length: 20 }, (_, idx) => isoDayFrom("2026-10-15", idx));
+    const eightDays = twentyDates.slice(-8).map((date) => ({
+      date,
       foreignEok: 100,
       institutionEok: -60,
       individualEok: -40,
@@ -217,41 +207,65 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
       institutionContracts: -90,
       individualContracts: -60,
     }));
-    const held20 = scenario.hold(
+    const sixtyDates = Array.from({ length: 60 }, (_, idx) => isoDayFrom("2026-08-20", idx));
+    const twelveDays = sixtyDates.slice(-12).map((date) => ({
+      date,
+      foreignEok: 100,
+      institutionEok: -60,
+      individualEok: -40,
+      foreignContracts: 150,
+      institutionContracts: -90,
+      individualContracts: -60,
+    }));
+    const base20 = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=20"), "GET")!.body as Record<string, unknown>;
+    const base60 = marketOverviewBaseline(new URL("http://host/api/market-overview/flow?market=kospi&period=60"), "GET")!.body as Record<string, unknown>;
+    scenario.reply(
       (url) => url.pathname === "/api/market-overview/flow" && url.searchParams.get("market") === "kospi" && url.searchParams.get("period") === "20",
+      {
+        body: {
+          ...base20,
+          investors: { status: "ok", value: buildPeriodInvestorDays(twentyDates) },
+          futures: { status: "ok", value: { index: "kospi200", coverageDays: 8, days: eightDays } },
+        },
+      },
+    );
+    const held60 = scenario.hold(
+      (url) => url.pathname === "/api/market-overview/flow" && url.searchParams.get("market") === "kospi" && url.searchParams.get("period") === "60",
     );
 
     await page.goto("/market");
-    await futuresCard(page).click();
-
-    const flow = card(page, "누적 순매수");
-    const periodGroup = flow.getByRole("group", { name: "기간" });
-    const status = page.getByTestId("market-status");
-
-    await periodGroup.getByRole("button", { name: "5일", exact: true }).click();
-    await expect(flow.getByTestId("futures-coverage")).toContainText("3/5일");
-    await expect(status.getByTestId("futures-status-coverage")).toHaveText("3/5일");
+    const periodGroup = periodOf(page);
+    const cardEl = futuresCard(page);
+    const foreignLegend = cardEl.locator('.mk-mcol-legend [data-line="foreign"] b');
+    const foreignContracts = cardEl.getByTestId("card-status").locator('[data-stat="futuresForeignContracts"] b');
 
     await periodGroup.getByRole("button", { name: "20일", exact: true }).click();
-    await held20.received;
+    await expect(cardEl.getByTestId("futures-coverage")).toHaveText("원장 8/20일");
+    await expect(foreignLegend).toHaveText("+800억");
+    await expect(foreignContracts).toHaveText("+1,200");
 
-    await expect(flow.getByTestId("futures-coverage")).toHaveCount(0);
-    await expect(status.getByTestId("futures-status-coverage")).toHaveCount(0);
-    await expect(status.locator('[data-stat="futuresForeign"] b')).toHaveText("—");
+    await periodGroup.getByRole("button", { name: "60일", exact: true }).click();
+    await held60.received;
 
-    held20.reply({
+    await expect(cardEl.getByTestId("futures-coverage")).toHaveCount(0);
+    await expect(foreignLegend).toHaveText("—");
+    await expect(foreignContracts).toHaveText("—");
+
+    held60.reply({
       body: {
-        ...base20,
+        ...base60,
+        investors: { status: "ok", value: buildPeriodInvestorDays(sixtyDates) },
         futures: { status: "ok", value: { index: "kospi200", coverageDays: 12, days: twelveDays } },
       },
     });
 
-    await expect(flow.getByTestId("futures-coverage")).toContainText("12/20일");
-    await expect(status.getByTestId("futures-status-coverage")).toHaveText("12/20일");
-    await expect(status.locator('[data-stat="futuresForeign"] b')).toHaveText("+1,200억");
+    await expect(cardEl.getByTestId("futures-coverage")).toHaveText("원장 12/60일");
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="flow"] [data-void-band]')).toHaveCount(1);
+    await expect(foreignLegend).toHaveText("+1,200억");
+    await expect(foreignContracts).toHaveText("+1,800");
   });
 
-  test("AC8: 선물 시세가 빠져도 카드·현물 카드·3개 수급 누적선이 오류 배너 없이 유지된다", async ({ page, scenario }) => {
+  test("AC8: 선물 시세가 빠져도 선물 카드·현물 카드·3개 수급 누적선이 오류 배너 없이 유지된다", async ({ page, scenario }) => {
     const base = marketOverviewBaseline(new URL("http://host/api/market-overview/flow/intraday?market=kospi"), "GET")!.body as {
       context: Record<string, unknown>;
       day: string;
@@ -271,26 +285,21 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     const cardEl = futuresCard(page);
     await expect(cardEl.getByTestId("futures-price")).toHaveText("—");
     await expect(cardEl.getByTestId("futures-change")).toHaveText("—");
-    await expect(cardEl.locator(".mk-icard-spark")).toHaveCount(0);
-    await expect(cardEl.getByTestId("futures-foreign")).toContainText("억");
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="level"] .mk-line[data-line="level"]')).toHaveCount(0);
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="flow"] .mk-line:not([data-line="level"])')).toHaveCount(3);
+    await expect(cardEl.locator('.mk-mcol-legend [data-line="foreign"] b')).toContainText("억");
+    await expect(cardEl.getByRole("alert")).toHaveCount(0);
 
-    const topSection = section(page, "top");
-    await expect(topSection.locator('button.mk-icard[data-market="kospi"]').getByTestId("index-level")).toHaveText("2,650.12");
-    await expect(topSection.locator('button.mk-icard[data-market="kosdaq"]').getByTestId("index-level")).toHaveText("850.50");
-    await expect(topSection.locator('[data-cell="vkospi"]')).toContainText("18.40");
-    await expect(topSection.locator('[data-cell="value"]')).toContainText("8.5조");
-
-    await cardEl.click();
-    const flow = card(page, "누적 순매수");
-    await expect(flow.locator(".mk-lines-level")).toHaveCount(0);
-    await expect(flow.locator('.mk-lines-flow .mk-line:not([data-line="level"])')).toHaveCount(3);
-    await expect(flow.getByRole("alert")).toHaveCount(0);
-
-    const status = page.getByTestId("market-status");
-    await expect(status.locator('[data-stat="futuresForeign"]')).toContainText("억");
+    const status = cardEl.getByTestId("card-status");
     await expect(status.locator('[data-stat="basis"] b')).toHaveText("—");
     await expect(status.locator('[data-stat="openInterest"] b')).toHaveText("—");
     await expect(status.locator('[data-stat="volume"] b')).toHaveText("—");
+    await expect(status.locator('[data-stat="vkospi"] b')).toContainText("18.40");
+    await expect(status.locator('[data-stat="futuresForeignContracts"] b')).not.toHaveText("—");
+
+    await expect(marketCol(page, "kospi").getByTestId("index-level")).toHaveText("2,650.12");
+    await expect(marketCol(page, "kospi").getByTestId("card-status").locator('[data-stat="tradeValue"] b')).toHaveText("8.5조");
+    await expect(marketCol(page, "kosdaq").getByTestId("index-level")).toHaveText("850.50");
   });
 });
 
@@ -302,17 +311,12 @@ for (const [clockStart, statusCode, label] of [
   test.describe(`AC4: ${clockStart.slice(8, 10)}:${clockStart.slice(10, 12)} KST 선물 수급 상태`, () => {
     test.use({ clockStart, viewport: { width: 1440, height: 900 } });
 
-    test(`카드와 선물 현황이 ${label} 상태를 보인다`, async ({ page, scenario }) => {
+    test(`선물 카드 머리가 ${label} 상태를 보인다`, async ({ page, scenario }) => {
       await page.clock.install({ time: scenario.now });
       await page.goto("/market");
       const cardTag = futuresCard(page).locator("[data-futures-status]");
       await expect(cardTag).toHaveAttribute("data-futures-status", statusCode);
       await expect(cardTag).toHaveText(label);
-
-      await futuresCard(page).click();
-      const statusTag = page.getByTestId("market-status").locator("[data-futures-status]");
-      await expect(statusTag).toHaveAttribute("data-futures-status", statusCode);
-      await expect(statusTag).toHaveText(label);
     });
   });
 }
@@ -456,15 +460,11 @@ test.describe("2413 AC2: 18:00 야간 대기에서 첫 체결 자동 전환", ()
 
     await page.goto("/market");
     const cardEl = futuresCard(page);
+    const sessionGroup = cardEl.getByRole("group", { name: "세션" });
     await expect(cardEl.getByTestId("futures-price")).toHaveText("563.10");
     await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "confirmed");
     await expect(cardEl.locator("[data-futures-status]")).toHaveText("확정");
-    await expect(cardEl.getByTestId("futures-foreign")).toHaveAttribute("data-night-waiting", "true");
-    await expect(cardEl.getByTestId("futures-foreign")).toContainText("야간 대기");
-
-    await cardEl.click();
-    const flow = card(page, "누적 순매수");
-    const sessionGroup = flow.getByRole("group", { name: "세션" });
+    await expect(cardEl.locator('[data-night-waiting="true"]')).toHaveText("야간 대기");
     await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "false");
 
@@ -477,19 +477,21 @@ test.describe("2413 AC2: 18:00 야간 대기에서 첫 체결 자동 전환", ()
     await expect(cardEl.locator("[data-futures-status]")).toHaveText("야간");
     await expect(cardEl.getByTestId("futures-price")).toHaveText("564.00");
     await expect(cardEl.getByTestId("futures-change")).toHaveText("+1.20 (+0.21%)");
-    await expect(cardEl.getByTestId("futures-foreign")).toHaveText("야간 · 수급 없음");
-    await expect(cardEl.getByTestId("futures-foreign")).not.toHaveAttribute("data-night-waiting", "true");
+    await expect(cardEl.locator('[data-night-waiting="true"]')).toHaveCount(0);
 
     await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(flow.getByTestId("futures-night-no-flow")).toHaveText("야간 수급 없음");
-    const xTicks = await flow.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
+    await expect(cardEl.getByTestId("futures-night-no-flow")).toHaveText("야간에는 투자자별 수급이 없습니다");
+    const xTicks = await cardEl.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
     expect(xTicks[0]).toBe("18:00");
     expect(xTicks.at(-1)).toBe("06:00");
 
-    const status = page.getByTestId("market-status");
-    await expect(status.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "night");
-    await expect(status.getByTestId("futures-status-no-flow")).toHaveText("야간 수급 없음");
+    for (const line of ["foreign", "institution", "individual"] as const) {
+      await expect(cardEl.locator(`.mk-mcol-legend [data-line="${line}"] b`)).toHaveText("—");
+    }
+    const status = cardEl.getByTestId("card-status");
     await expect(status.locator('[data-stat="basis"] b')).toHaveText("—");
+    await expect(status.locator('[data-stat="futuresForeignContracts"] b')).toHaveText("—");
+    await expect(status.locator('[data-stat="futuresInstitutionContracts"] b')).toHaveText("—");
 
     await section(page, "top").screenshot({ path: testInfo.outputPath("night-active-after.png") });
   });
@@ -532,13 +534,11 @@ test.describe("2413 AC3: 아침 야간 마감에서 주간 첫 체결 자동 전
 
     await page.goto("/market");
     const cardEl = futuresCard(page);
+    const sessionGroup = cardEl.getByRole("group", { name: "세션" });
     await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "nightClosed");
     await expect(cardEl.locator("[data-futures-status]")).toHaveText("야간 마감");
-    await expect(cardEl.getByTestId("futures-foreign")).toHaveText("주간 08:45 개장");
-
-    await cardEl.click();
-    const sessionGroup = card(page, "누적 순매수").getByRole("group", { name: "세션" });
     await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(cardEl.getByTestId("futures-night-no-flow")).toHaveText("야간에는 투자자별 수급이 없습니다");
 
     dayOpened = true;
     await page.clock.fastForward(6 * 60_000);
@@ -547,13 +547,15 @@ test.describe("2413 AC3: 아침 야간 마감에서 주간 첫 체결 자동 전
     await expect(cardEl.locator("[data-futures-status]")).toHaveText("잠정");
     await expect(cardEl.getByTestId("futures-price")).toHaveText("566.00");
     await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(cardEl.getByTestId("futures-night-no-flow")).toHaveCount(0);
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="flow"] .mk-line:not([data-line="level"])')).toHaveCount(3);
   });
 });
 
 test.describe("2413 AC4·AC5·AC7: 야간 중 주간 토글과 자동 전환 복귀", () => {
   test.use({ clockStart: "20261109210000", viewport: { width: 1440, height: 900 } });
 
-  test("야간에 주간을 고르면 카드는 야간을 유지하고 다음 자동 전환 전까지 수동 선택이 유지된다", async ({ page, scenario }, testInfo) => {
+  test("야간에 주간을 고르면 다음 자동 전환 전까지 수동 선택이 유지되고 다음 야간 개시에 자동으로 야간으로 복귀한다", async ({ page, scenario }, testInfo) => {
     await page.clock.install({ time: scenario.now });
     const day1 = buildFuturesDayPayload("2026-11-09", {
       price: 563.1,
@@ -590,11 +592,15 @@ test.describe("2413 AC4·AC5·AC7: 야간 중 주간 토글과 자동 전환 복
       { basePrice: 565.5, openInterest: 314_000, volume: 900 },
     );
     let stage: "night1" | "night1Tick2" | "day2" | "night2" = "night1";
+    let tick2Served = false;
     scenario.on(
       (url) => url.pathname === "/api/market-overview/flow/intraday" && url.searchParams.get("market") === "kospi",
       () => {
         if (stage === "night1") return { body: { ...day1, futuresNight: night1Initial } };
-        if (stage === "night1Tick2") return { body: { ...day1, futuresNight: night1Updated } };
+        if (stage === "night1Tick2") {
+          tick2Served = true;
+          return { body: { ...day1, futuresNight: night1Updated } };
+        }
         if (stage === "day2") return { body: { ...day2, futuresNight: night1Updated } };
         return { body: { ...day2, futuresNight: night2 } };
       },
@@ -602,34 +608,28 @@ test.describe("2413 AC4·AC5·AC7: 야간 중 주간 토글과 자동 전환 복
 
     await page.goto("/market");
     const cardEl = futuresCard(page);
+    const sessionGroup = cardEl.getByRole("group", { name: "세션" });
     await expect(cardEl.getByTestId("futures-price")).toHaveText("564.40");
     await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "night");
-
-    await cardEl.click();
-    const flow = card(page, "누적 순매수");
-    const sessionGroup = flow.getByRole("group", { name: "세션" });
     await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     await sessionGroup.getByRole("button", { name: "주간", exact: true }).click();
     await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(flow.locator('.mk-lines-flow .mk-line:not([data-line="level"])')).toHaveCount(3);
-    const dayTicks = await flow.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("563.10");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "confirmed");
+    await expect(cardEl.locator('.mk-mcol-plot[data-kind="flow"] .mk-line:not([data-line="level"])')).toHaveCount(3);
+    const dayTicks = await cardEl.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
     expect(dayTicks[0]).toBe("08:45");
     expect(dayTicks.at(-1)).toBe("15:45");
-
-    const status = page.getByTestId("market-status");
-    await expect(status.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "confirmed");
-    await expect(status.locator('[data-stat="futuresForeign"] b')).toHaveText("+3,920억");
-
-    await expect(cardEl.getByTestId("futures-price")).toHaveText("564.40");
-    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "night");
+    await expect(cardEl.locator('.mk-mcol-legend [data-line="foreign"] b')).toHaveText("+3,920억");
 
     await section(page, "top").screenshot({ path: testInfo.outputPath("night-toggle-day.png") });
 
     stage = "night1Tick2";
     await page.clock.fastForward(60_000);
-    await expect(cardEl.getByTestId("futures-price")).toHaveText("564.90");
+    await expect.poll(() => tick2Served).toBe(true);
     await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("563.10");
 
     stage = "day2";
     await page.clock.fastForward(60_000);
@@ -640,14 +640,14 @@ test.describe("2413 AC4·AC5·AC7: 야간 중 주간 토글과 자동 전환 복
     await page.clock.fastForward(60_000);
     await expect(cardEl.getByTestId("futures-price")).toHaveText("567.10");
     await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(flow.getByTestId("futures-night-no-flow")).toHaveText("야간 수급 없음");
+    await expect(cardEl.getByTestId("futures-night-no-flow")).toHaveText("야간에는 투자자별 수급이 없습니다");
   });
 });
 
 test.describe("2413 AC4·AC5·AC7: 주간 중 야간 토글", () => {
   test.use({ clockStart: "20261110103000", viewport: { width: 1440, height: 900 } });
 
-  test("주간에 야간을 고르면 패널과 현황은 어젯밤 야간 마감과 수급 없음을 보이고 카드는 주간을 유지한다", async ({ page, scenario }, testInfo) => {
+  test("주간에 야간을 고르면 어젯밤 야간 마감 시세와 수급 없음을 보이고 주간으로 돌아오면 주간 시세와 수급을 복원한다", async ({ page, scenario }, testInfo) => {
     await page.clock.install({ time: scenario.now });
     const today = buildFuturesDayPayload("2026-11-10", {
       price: 566.8,
@@ -671,36 +671,35 @@ test.describe("2413 AC4·AC5·AC7: 주간 중 야간 토글", () => {
 
     await page.goto("/market");
     const cardEl = futuresCard(page);
+    const sessionGroup = cardEl.getByRole("group", { name: "세션" });
     await expect(cardEl.getByTestId("futures-price")).toHaveText("566.80");
     await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "provisional");
-
-    await cardEl.click();
-    const flow = card(page, "누적 순매수");
-    const sessionGroup = flow.getByRole("group", { name: "세션" });
     await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
 
     await sessionGroup.getByRole("button", { name: "야간", exact: true }).click();
     await expect(sessionGroup.getByRole("button", { name: "야간", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(flow.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "nightClosed");
-    await expect(flow.getByTestId("futures-night-no-flow")).toHaveText("야간 수급 없음");
-    const nightTicks = await flow.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("565.20");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "nightClosed");
+    await expect(cardEl.getByTestId("futures-night-no-flow")).toHaveText("야간에는 투자자별 수급이 없습니다");
+    const nightTicks = await cardEl.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
     expect(nightTicks[0]).toBe("18:00");
     expect(nightTicks).toContain("00:00");
     expect(nightTicks.at(-1)).toBe("06:00");
 
-    const status = page.getByTestId("market-status");
-    await expect(status.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "nightClosed");
-    await expect(status.getByTestId("futures-status-no-flow")).toHaveText("야간 수급 없음");
-    await expect(status).not.toContainText("0억");
-    await expect(status).not.toContainText("0계약");
+    const status = cardEl.getByTestId("card-status");
+    await expect(cardEl).not.toContainText("0억");
+    await expect(cardEl).not.toContainText("0계약");
     await expect(status.locator('[data-stat="basis"] b')).toHaveText("—");
     await expect(status.locator('[data-stat="openInterest"] b')).toHaveText("310,200");
     await expect(status.locator('[data-stat="volume"] b')).toHaveText("42,150");
-
-    await expect(cardEl.getByTestId("futures-price")).toHaveText("566.80");
-    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "provisional");
+    await expect(status.locator('[data-stat="futuresForeignContracts"] b')).toHaveText("—");
+    await expect(status.locator('[data-stat="futuresInstitutionContracts"] b')).toHaveText("—");
 
     await section(page, "top").screenshot({ path: testInfo.outputPath("day-toggle-night.png") });
+
+    await sessionGroup.getByRole("button", { name: "주간", exact: true }).click();
+    await expect(cardEl.getByTestId("futures-price")).toHaveText("566.80");
+    await expect(cardEl.locator("[data-futures-status]")).toHaveAttribute("data-futures-status", "provisional");
   });
 });
 
@@ -732,11 +731,9 @@ for (const [label, clockStart, serverMode] of [
       await page.goto("/market");
       const cardEl = futuresCard(page);
       await expect(cardEl.getByTestId("futures-price")).toHaveText("563.10");
-      await expect(cardEl.getByTestId("futures-foreign")).not.toHaveAttribute("data-night-waiting", "true");
-      await expect(cardEl.getByTestId("futures-foreign")).not.toContainText("야간 대기");
-
-      await cardEl.click();
-      const sessionGroup = card(page, "누적 순매수").getByRole("group", { name: "세션" });
+      await expect(cardEl.locator('[data-night-waiting="true"]')).toHaveCount(0);
+      await expect(cardEl).not.toContainText("야간 대기");
+      const sessionGroup = cardEl.getByRole("group", { name: "세션" });
       await expect(sessionGroup.getByRole("button", { name: "주간", exact: true })).toHaveAttribute("aria-pressed", "true");
     });
   });

@@ -4,8 +4,9 @@ import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOver
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
+import { formatKstClock } from "../../lib/time";
 import { BASE_LINES, intradayValue, TOGGLE_LINES, type ToggleLine } from "./cumulativeLines";
-import { PERIOD_DAYS, type FlowPeriod } from "./flowPeriod";
+import { PERIOD_DAYS } from "./flowPeriod";
 
 export type FigureKey = (typeof BASE_LINES)[number] | ToggleLine | "program" | "futuresForeign" | "futuresInstitution";
 export type FlowFigures = Record<FigureKey, number | null>;
@@ -108,4 +109,19 @@ export function periodDetailCoverage(investors: readonly MarketOverviewInvestorD
   return days > 0 && days < total ? { days, total } : null;
 }
 
-export const isToday = (period: FlowPeriod): period is "today" => period === "today";
+export function latestIntradayAt(points: readonly MarketOverviewIntradayPoint[]): number | null {
+  let latestAt: number | null = null;
+  for (const point of points) {
+    const hasSpot =
+      BASE_LINES.some((key) => intradayValue(point, key) !== null) ||
+      TOGGLE_LINES.some((key) => intradayValue(point, key) !== null);
+    if (!hasSpot) continue;
+    if (latestAt === null || point.at > latestAt) latestAt = point.at;
+  }
+  return latestAt;
+}
+
+export function latestIntradayClock(points: readonly MarketOverviewIntradayPoint[]): string | null {
+  const latestAt = latestIntradayAt(points);
+  return latestAt === null ? null : formatKstClock(latestAt);
+}

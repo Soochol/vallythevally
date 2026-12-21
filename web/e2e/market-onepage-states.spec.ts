@@ -6,7 +6,7 @@ import { expect, test } from "./harness";
 
 const loadedPage = async (page: import("@playwright/test").Page) => {
   await page.goto("/market");
-  await expect(section(page, "top").locator("button.mk-icard").first()).toBeVisible();
+  await expect(section(page, "top").locator('article.mk-mcol[data-market-col="kospi"]')).toBeVisible();
 };
 
 test("프로 인텔리전스 경로가 503으로 실패해도 나머지 구획은 그대로 보이고 순환 지도와 공시만 안내를 보인다", async ({ page, scenario }) => {
@@ -38,7 +38,9 @@ test("한 경로(거래대금)가 오류로 답하면 그 칸만 오류이고 �
   await expect(card(page, "거래대금 추이")).not.toContainText(/키움|한투|ka\d{5}/);
   await expect(main(page).getByRole("alert")).toHaveCount(2);
   await expect((await revealCard(page, "등락 종목")).locator(".mk-hist-col")).toHaveCount(9);
-  await expect((await revealCard(page, "누적 순매수")).getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
+  await expect(
+    section(page, "top").locator('article.mk-mcol[data-market-col="kospi"]').getByRole("img", { name: "코스피 오늘 누적 순매수" }),
+  ).toBeVisible();
   await expect((await revealCard(page, "업종 지도")).locator(".mk-tile").first()).toBeVisible();
   await expect(main(page).getByRole("alert")).toHaveCount(2);
 });
@@ -49,7 +51,9 @@ test("파생 경로가 503으로 실패해도 등락 종목·이동평균선만 
   await expect((await revealCard(page, "등락 종목")).getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
   await expect(card(page, "이동평균선 위 종목").getByRole("alert")).toContainText("파생 표본이 아직 준비되지 않았습니다");
   await expect((await revealCard(page, "거래대금 추이")).locator(".mk-turnover li").first()).toBeVisible();
-  await expect((await revealCard(page, "누적 순매수")).getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
+  await expect(
+    section(page, "top").locator('article.mk-mcol[data-market-col="kospi"]').getByRole("img", { name: "코스피 오늘 누적 순매수" }),
+  ).toBeVisible();
   await expect((await revealCard(page, "업종 지도")).locator(".mk-tile").first()).toBeVisible();
 });
 
@@ -60,7 +64,7 @@ test("키움 연결 전이면 요청 없이 연결 안내를 보이고 연결되
   await expect(main(page).locator(".mk-section")).toHaveCount(0);
   expect(anyMarketOverviewCall(scenario)).toBe(false);
   scenario.live.link(CONNECTED_KIWOOM);
-  await expect(section(page, "top").locator("button.mk-icard").first()).toBeVisible();
+  await expect(section(page, "top").locator('article.mk-mcol[data-market-col="kospi"]')).toBeVisible();
 });
 
 test("한투 단독 원천에서는 순매수 상위·특징 종목이 요청 없이 미지원 안내를 보이고 실시간 전환 시 즉시 바뀐다", async ({ page, scenario }) => {
@@ -189,12 +193,18 @@ test("특징 종목 목록이 연속 조회 상한으로 잘리면 N+종목으�
 test.describe("390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("가로 넘침이 없고 막대 버튼과 알약의 터치 대상이 44px 이상이다", async ({ page }) => {
+  test("가로 넘침이 없고 3열 카드가 세로로 쌓이며 막대 버튼·알약·기관 세부 버튼의 터치 대상이 44px 이상이다", async ({ page }) => {
     await loadedPage(page);
     const overflow = await main(page).evaluate((root) => root.scrollWidth - root.clientWidth);
     expect(overflow).toBeLessThanOrEqual(0);
+    const cols = ["kospi", "kosdaq", "futures"] as const;
+    const boxes = await Promise.all(
+      cols.map(async (col) => (await section(page, "top").locator(`article.mk-mcol[data-market-col="${col}"]`).boundingBox())!),
+    );
+    expect(boxes[0]!.y + boxes[0]!.height).toBeLessThanOrEqual(boxes[1]!.y + 1);
+    expect(boxes[1]!.y + boxes[1]!.height).toBeLessThanOrEqual(boxes[2]!.y + 1);
     const small = await main(page)
-      .locator(".mk-bar button, .mk-pills button, .mk-rail-row")
+      .locator(".mk-nav-btn, .mk-pills button, .mk-dt-list-btn")
       .evaluateAll((nodes) => nodes.filter((node) => node.getBoundingClientRect().height < 43.5 && node.getBoundingClientRect().height > 0).map((node) => node.className));
     expect(small).toEqual([]);
   });

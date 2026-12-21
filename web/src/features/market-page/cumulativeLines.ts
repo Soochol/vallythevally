@@ -1,10 +1,12 @@
 import type { Bar } from "../../api/generated/Bar";
 import type { KstDate } from "../../api/generated/KstDate";
+import type { MarketInstitutionDetailEok } from "../../api/generated/MarketInstitutionDetailEok";
 import type { MarketOverviewCreditDay } from "../../api/generated/MarketOverviewCreditDay";
 import type { MarketOverviewFuturesDay } from "../../api/generated/MarketOverviewFuturesDay";
 import type { MarketOverviewFuturesNight } from "../../api/generated/MarketOverviewFuturesNight";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
+import type { MarketOverviewProgramDay } from "../../api/generated/MarketOverviewProgramDay";
 import {
   computeFoldedTimeTicks,
   computeTimeDomain,
@@ -60,6 +62,14 @@ export const LINE_LABEL: Record<LineKey, string> = {
 const SESSION_OPEN_SECONDS = 9 * 3_600;
 const SESSION_CLOSE_SECONDS = 15.5 * 3_600;
 
+export type MarketColumnId = "kospi" | "kosdaq" | "futures";
+
+export type MarketHover =
+  | { readonly kind: "time"; readonly at: number; readonly source: MarketColumnId; readonly night: boolean }
+  | { readonly kind: "date"; readonly date: string; readonly source: MarketColumnId };
+
+export const PERIOD_START_DATE = "__start__";
+
 export interface PlotPoint {
   at: number;
   value: number;
@@ -68,6 +78,7 @@ export interface PlotPoint {
 export interface AxisMark {
   at: number;
   label: string;
+  readonly date?: string;
 }
 
 export type FlowXAxis =
@@ -128,6 +139,7 @@ export interface FlowChart {
   levels: readonly PlotPoint[];
   levelSegments?: readonly (readonly PlotPoint[])[];
   contracts?: Readonly<Partial<Record<LineKey, ReadonlyMap<number, number>>>>;
+  readonly voidUntilAt?: number;
   markLabel: (at: number) => string;
 }
 
@@ -214,43 +226,106 @@ export function intradayChart(day: KstDate, points: readonly MarketOverviewIntra
 
 const dotted = (date: string): string => date.replaceAll("-", ".");
 
-function runningTotals(dates: readonly string[], netByDate: ReadonlyMap<string, number>): { at: number; value: number | null }[] {
-  let total = 0;
-  return [
-    { at: 0, value: 0 },
-    ...dates.map((date, index) => {
-      const net = netByDate.get(date);
-      total += net ?? 0;
-      return { at: index + 1, value: net === undefined ? null : total };
-    }),
-  ];
+const DETAIL_LINES = [
+  ...INSTITUTION_DETAIL_LINES,
+  "otherCorporation",
+] as const satisfies readonly (keyof MarketInstitutionDetailEok)[];
+
+function keptStops(dates: readonly string[], unit: FlowUnit): number[] {
+  const stops = [0];
+  for (let index = 0; index < dates.length; index += 1) {
+    if (isLastOfUnit(dates, index, unit)) stops.push(index + 1);
+  }
+  return stops;
 }
 
-export function periodChart(investors: readonly MarketOverviewInvestorDay[], dayBars: readonly Bar[], unit: FlowUnit): FlowChart | null {
+function bucketedRunningTotals(
+  dates: readonly string[],
+  netByDate: ReadonlyMap<string, number>,
+  kept: readonly number[],
+): { at: number; value: number | null }[] {
+  const firstIdx = dates.findIndex((date) => netByDate.has(date));
+  if (firstIdx === -1) return [];
+
+  const points: { at: number; value: number | null }[] = [];
+  let total = 0;
+  let dayIndex = 0;
+
+  for (const at of kept) {
+    if (at === 0) {
+      if (firstIdx === 0) points.push({ at: 0, value: 0 });
+      continue;
+    }
+    let bucketHasData = false;
+    while (dayIndex < at) {
+      const net = netByDate.get(dates[dayIndex]!);
+      if (net !== undefined) {
+        total += net;
+        bucketHasData = true;
+      }
+      dayIndex += 1;
+    }
+    points.push({ at, value: bucketHasData ? total : null });
+  }
+  return points;
+}
+
+export function periodChart(
+  investors: readonly MarketOverviewInvestorDay[],
+  dayBars: readonly Bar[],
+  unit: FlowUnit,
+  program?: readonly MarketOverviewProgramDay[] | null,
+): FlowChart | null {
   if (investors.length === 0) return null;
   const dates = investors.map((day) => day.date);
   const closeByDate = new Map(dayBars.map((bar) => [kstIsoDate(bar.t), bar.c]));
   const dateBefore = [...closeByDate.keys()].filter((date) => date < dates[0]!).toSorted().at(-1);
   const axis = [dateBefore ?? null, ...dates];
-  const kept = new Set(axis.flatMap((_, at) => (at === 0 || isLastOfUnit(dates, at - 1, unit) ? [at] : [])));
-  const lineOf = (netByDate: ReadonlyMap<string, number>) => segmentsOf(runningTotals(dates, netByDate).filter(({ at }) => kept.has(at)));
-  const investorLine = (netOf: (day: MarketOverviewInvestorDay) => bigint) => lineOf(new Map(investors.map((day) => [day.date, Number(netOf(day))])));
+  const kept = keptStops(dates, unit);
+  const lineOf = (netByDate: ReadonlyMap<string, number>) => segmentsOf(bucketedRunningTotals(dates, netByDate, kept));
+  const investorLine = (netOf: (day: MarketOverviewInvestorDay) => bigint) =>
+    lineOf(new Map(investors.map((day) => [day.date, Number(netOf(day))])));
+  const detailLine = (key: (typeof DETAIL_LINES)[number]) => {
+    const netByDate = new Map<string, number>();
+    for (const day of investors) {
+      const value = day.institutionDetailEok?.[key];
+      if (value !== undefined) netByDate.set(day.date, value);
+    }
+    return lineOf(netByDate);
+  };
+  const programLine = (read: (day: MarketOverviewProgramDay) => number) =>
+    program === null || program === undefined || program.length === 0
+      ? []
+      : lineOf(new Map(program.map((day) => [day.date, read(day)])));
+
+  const series: Record<LineKey, readonly (readonly PlotPoint[])[]> = {
+    ...byLine((): PlotPoint[][] => []),
+    foreign: investorLine((day) => day.foreignEok),
+    institution: investorLine((day) => day.institutionEok),
+    individual: investorLine((day) => day.individualEok),
+    arbitrage: programLine((day) => day.arbitrageEok),
+    nonArbitrage: programLine((day) => day.nonArbitrageEok),
+  };
+  for (const key of DETAIL_LINES) {
+    series[key] = detailLine(key);
+  }
+
   const labelAt = (at: number): string => axis[at] ?? dates[0]!;
   const dayStart = crossesYear(labelAt(0), dates.at(-1)!) ? 2 : 5;
   return {
     from: 0,
     to: dates.length,
     xAxis: { kind: "linear" },
-    stops: [...kept].map((at) => ({ at, label: at === 0 && dateBefore === undefined ? "시작" : dotted(labelAt(at)) })),
-    series: {
-      ...byLine((): PlotPoint[][] => []),
-      foreign: investorLine((day) => day.foreignEok),
-      institution: investorLine((day) => day.institutionEok),
-      individual: investorLine((day) => day.individualEok),
-    },
-    levels: axis.flatMap((date, at) => {
-      const close = date === null ? undefined : closeByDate.get(date);
-      return close === undefined || !kept.has(at) ? [] : [{ at, value: close }];
+    stops: kept.map((at) => ({
+      at,
+      label: at === 0 && dateBefore === undefined ? "시작" : dotted(labelAt(at)),
+      date: at === 0 ? PERIOD_START_DATE : dates[at - 1]!,
+    })),
+    series,
+    levels: kept.flatMap((at) => {
+      const date = axis[at];
+      const close = date === null || date === undefined ? undefined : closeByDate.get(date);
+      return close === undefined ? [] : [{ at, value: close }];
     }),
     markLabel: (at) => dotted(labelAt(at).slice(dayStart)),
   };
@@ -398,37 +473,64 @@ export function futuresNightChart(night: MarketOverviewFuturesNight): FlowChart 
   };
 }
 
-export function futuresPeriodChart(days: readonly MarketOverviewFuturesDay[]): FlowChart | null {
+export function futuresPeriodChart(
+  days: readonly MarketOverviewFuturesDay[],
+  referenceDates?: readonly KstDate[],
+  unit: FlowUnit = "day",
+): FlowChart | null {
   if (days.length === 0) return null;
   const ordered = days.toSorted((a, b) => a.date.localeCompare(b.date));
-  const dates = ordered.map((day) => day.date);
-  const lineOf = (netOf: (day: MarketOverviewFuturesDay) => number) =>
-    segmentsOf(runningTotals(dates, new Map(ordered.map((day) => [day.date, netOf(day)]))));
+  const hasReference = referenceDates !== undefined && referenceDates.length > 0;
+  const dates: readonly KstDate[] = hasReference ? referenceDates : ordered.map((day) => day.date);
+  const dayByDate = new Map(ordered.map((day) => [day.date, day]));
+  const firstCoveredIdx = dates.findIndex((date) => dayByDate.has(date));
+  if (firstCoveredIdx === -1) return null;
+
+  const coveredDays = dates.flatMap((date) => {
+    const day = dayByDate.get(date);
+    return day === undefined ? [] : [day];
+  });
+  const kept = keptStops(dates, unit);
+  const totalsOf = (netOf: (day: MarketOverviewFuturesDay) => number) =>
+    bucketedRunningTotals(dates, new Map(coveredDays.map((day) => [day.date, netOf(day)])), kept);
+  const foreignTotals = totalsOf((day) => day.foreignEok);
+  const institutionTotals = totalsOf((day) => day.institutionEok);
+  const individualTotals = totalsOf((day) => day.individualEok);
+
   const cumulativeContracts = (read: (day: MarketOverviewFuturesDay) => number | undefined): Map<number, number> => {
     const netByDate = new Map<string, number>();
-    for (const day of ordered) {
+    for (const day of coveredDays) {
       const value = read(day);
       if (value === undefined) return new Map();
       netByDate.set(day.date, value);
     }
-    return new Map(runningTotals(dates, netByDate).flatMap(({ at, value }) => (value === null ? [] : [[at, value] as const])));
+    return new Map(
+      bucketedRunningTotals(dates, netByDate, kept).flatMap(({ at, value }) =>
+        value === null ? [] : [[at, value] as const],
+      ),
+    );
   };
+
+  const firstNonNullAt = foreignTotals.find((point) => point.value !== null)?.at;
+  const voidUntilAt = firstCoveredIdx > 0 ? firstNonNullAt : undefined;
   const labelAt = (at: number): string => (at === 0 ? dates[0]! : dates[at - 1]!);
   const sliceStart = crossesYear(dates[0]!, dates.at(-1)!) ? 2 : 5;
   const empty = byLine((): PlotPoint[][] => []);
+
   return {
     from: 0,
     to: dates.length,
     xAxis: { kind: "linear" },
-    stops: [
-      { at: 0, label: "시작" },
-      ...dates.map((date, index) => ({ at: index + 1, label: dotted(date) })),
-    ],
+    stops: kept.map((at) => ({
+      at,
+      label: at === 0 ? "시작" : dotted(dates[at - 1]!),
+      date: at === 0 ? PERIOD_START_DATE : dates[at - 1]!,
+    })),
     series: {
       ...empty,
-      foreign: lineOf((day) => day.foreignEok),
-      institution: lineOf((day) => day.institutionEok),
-      individual: lineOf((day) => day.individualEok),
+      foreign: segmentsOf(foreignTotals),
+      institution: segmentsOf(institutionTotals),
+      individual: segmentsOf(individualTotals),
     },
     levels: [],
     contracts: {
@@ -436,6 +538,7 @@ export function futuresPeriodChart(days: readonly MarketOverviewFuturesDay[]): F
       institution: cumulativeContracts((day) => day.institutionContracts),
       individual: cumulativeContracts((day) => day.individualContracts),
     },
+    ...(voidUntilAt === undefined ? {} : { voidUntilAt }),
     markLabel: (at) => dotted(labelAt(at).slice(sliceStart)),
   };
 }
@@ -545,19 +648,28 @@ export function buildPlotXProjection(chart: FlowChart, xRange: PlotXRange, width
   }
 }
 
-const projectedCoordinates = ({ at, value }: PlotPoint, range: PlotRange, height: number, xOf: (at: number) => number): string =>
-  `${xOf(at).toFixed(1)} ${(yFraction(range, value) * height).toFixed(1)}`;
+export const projectedY = (range: PlotRange, value: number, height: number, pad = 0): number =>
+  pad + yFraction(range, value) * Math.max(1, height - pad * 2);
+
+const projectedCoordinates = (
+  { at, value }: PlotPoint,
+  range: PlotRange,
+  height: number,
+  xOf: (at: number) => number,
+  pad = 0,
+): string => `${xOf(at).toFixed(1)} ${projectedY(range, value, height, pad).toFixed(1)}`;
 
 export function projectedLinePath(
   segments: readonly (readonly PlotPoint[])[],
   range: PlotRange,
   height: number,
   xOf: (at: number) => number,
+  pad = 0,
 ): string {
   return segments
     .map((segment) =>
       (segment.length === 1 ? [segment[0]!, segment[0]!] : segment)
-        .map((point, index) => `${index === 0 ? "M" : "L"}${projectedCoordinates(point, range, height, xOf)}`)
+        .map((point, index) => `${index === 0 ? "M" : "L"}${projectedCoordinates(point, range, height, xOf, pad)}`)
         .join(" "),
     )
     .join(" ");
@@ -568,12 +680,34 @@ export function projectedDotsPath(
   range: PlotRange,
   height: number,
   xOf: (at: number) => number,
+  pad = 0,
 ): string {
-  return segments.flat().map((point) => `M${projectedCoordinates(point, range, height, xOf)}h0`).join(" ");
+  return segments.flat().map((point) => `M${projectedCoordinates(point, range, height, xOf, pad)}h0`).join(" ");
 }
 
 export function nearestStop(chart: FlowChart, at: number): AxisMark {
   return chart.stops.reduce((best, stop) => (Math.abs(stop.at - at) < Math.abs(best.at - at) ? stop : best));
+}
+
+export function resolveSyncedHover(chart: FlowChart, hover: MarketHover | null, isNight = false): AxisMark | null {
+  if (hover === null || chart.stops.length === 0) return null;
+  switch (hover.kind) {
+    case "time": {
+      if (chart.xAxis.kind !== "intraday" || isNight !== hover.night) return null;
+      const first = chart.stops[0]!.at;
+      const last = chart.stops.at(-1)!.at;
+      if (hover.at < first || hover.at > last) return null;
+      return nearestStop(chart, hover.at);
+    }
+    case "date": {
+      if (chart.xAxis.kind !== "linear") return null;
+      return chart.stops.find((stop) => stop.date === hover.date) ?? null;
+    }
+    default: {
+      const _exhaustive: never = hover;
+      return _exhaustive;
+    }
+  }
 }
 
 export const valueAt = (chart: FlowChart, key: LineKey, at: number): number | null => chart.series[key].flat().find((point) => point.at === at)?.value ?? null;

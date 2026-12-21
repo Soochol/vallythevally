@@ -40,7 +40,7 @@
   --pal-gray-1: #E8ECF1; --pal-gray-2: #CFD4D8; --pal-gray-3: #B9BEC2; --pal-gray-4: #A5A9AE; --pal-gray-5: #92979B; --pal-gray-6: #818589; --pal-gray-7: #707479; --pal-gray-8: #616569; --pal-gray-9: #525659; --pal-gray-10: #43474B;
   --series-1: var(--ind-1); --series-2: var(--ind-2); --series-3: var(--ind-3); --series-4: var(--ind-4); --series-5: var(--ind-5);
   --series-6: var(--ind-6); --series-7: var(--ind-7); --series-8: var(--ind-8); --series-9: var(--ind-9); --series-10: var(--ind-10);
-  --inv-foreign: #B54245; --inv-institution: var(--ind-4); --inv-individual: #3673CB; --inv-program: var(--text-3);
+  --inv-foreign: #EC9C79; --inv-institution: #8F79DD; --inv-individual: #61BDD4; --inv-program: var(--text-3);
   --crosshair: #7D848E; --series-line: #ECEEF1; --series-fill: rgba(236, 238, 241, 0.08);
   --cmp-1: var(--ind-2); --cmp-2: var(--ind-5); --cmp-3: var(--ind-7);
   --link-a: var(--series-1); --link-b: var(--series-2); --link-c: var(--series-3);
@@ -131,7 +131,7 @@
   --pal-gray-1: #24272A; --pal-gray-2: #34373B; --pal-gray-3: #43464A; --pal-gray-4: #515458; --pal-gray-5: #606368; --pal-gray-6: #6F7378; --pal-gray-7: #808388; --pal-gray-8: #91959A; --pal-gray-9: #A4A8AD; --pal-gray-10: #B8BCC1;
   --series-1: var(--ind-1); --series-2: var(--ind-2); --series-3: var(--ind-3); --series-4: var(--ind-4); --series-5: var(--ind-5);
   --series-6: var(--ind-6); --series-7: var(--ind-7); --series-8: var(--ind-8); --series-9: var(--ind-9); --series-10: var(--ind-10);
-  --inv-foreign: #7C111D; --inv-institution: var(--ind-4); --inv-individual: #1654A9; --inv-program: var(--text-3);
+  --inv-foreign: #EC9C79; --inv-institution: #8F79DD; --inv-individual: #61BDD4; --inv-program: var(--text-3);
   --crosshair: #656C76; --series-line: #16181C; --series-fill: rgba(22, 24, 28, 0.08);
   --cmp-1: var(--ind-2); --cmp-2: var(--ind-5); --cmp-3: var(--ind-7);
   --link-a: var(--series-1); --link-b: var(--series-2); --link-c: var(--series-3);

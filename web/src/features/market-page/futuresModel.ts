@@ -3,12 +3,11 @@ import type { MarketOverviewFuturesDay } from "../../api/generated/MarketOvervie
 import type { MarketOverviewFuturesNight } from "../../api/generated/MarketOverviewFuturesNight";
 import type { MarketOverviewIntradayFlow } from "../../api/generated/MarketOverviewIntradayFlow";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
+import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
 import { MINUS } from "../../lib/format";
 import {
-  FUTURES_DAY_START_SEC,
   FUTURES_NIGHT_END,
   FUTURES_NIGHT_END_SEC,
-  FUTURES_NIGHT_START,
   FUTURES_NIGHT_START_SEC,
   FUTURES_TALLY_END_SEC,
   FUTURES_TALLY_START_SEC,
@@ -16,8 +15,7 @@ import {
 } from "../../lib/intradayTimeAxis";
 import { addKstDays, DAY_SECONDS, KST_OFFSET_SECONDS, kstDayStartOfIsoDate, kstIsoDate } from "../../lib/kst";
 import { isFuturesNightOpenForStartDate, secondOfKstDay, type NightCalendar } from "../../lib/marketSession";
-import { PERIOD_DAYS, PERIOD_LABEL } from "./flowPeriod";
-import { seriesSparkOf, type Spark } from "./indexSpark";
+import { PERIOD_DAYS } from "./flowPeriod";
 import { formatCount } from "./marketFormat";
 
 export type FuturesFlowStatus = "provisional" | "tallying" | "confirmed";
@@ -107,49 +105,11 @@ export function formatContractMonthLabel(contractMonth: string): string {
   return match === null ? "" : `${Number(match[1])}월물`;
 }
 
-export function formatSignedContracts(contracts: number): string {
+export function formatSignedContractCount(contracts: number): string {
   const rounded = Math.round(contracts);
-  if (rounded === 0) return "0계약";
+  if (rounded === 0) return "0";
   const prefix = rounded > 0 ? "+" : MINUS;
-  return `${prefix}${formatCount(Math.abs(rounded))}계약`;
-}
-
-export const FUTURES_FLOW_PERIODS = ["today", "5", "20", "60"] as const;
-export type FuturesFlowPeriod = (typeof FUTURES_FLOW_PERIODS)[number];
-
-export const FUTURES_PERIOD_OPTIONS = FUTURES_FLOW_PERIODS.map((period) => ({
-  value: period,
-  label: PERIOD_LABEL[period],
-}));
-
-export function futuresPriceSpark(
-  day: KstDate,
-  points: readonly MarketOverviewIntradayPoint[],
-  basePrice: number,
-  width: number,
-  height: number,
-): Spark | null {
-  const dayStart = kstDayStartOfIsoDate(day);
-  const priced = points.flatMap((point) => (point.futuresPrice === undefined ? [] : [{ at: point.at, value: point.futuresPrice }]));
-  return seriesSparkOf(priced, dayStart + FUTURES_DAY_START_SEC, dayStart + FUTURES_TALLY_START_SEC, basePrice, width, height);
-}
-
-export function futuresNightSpark(
-  night: MarketOverviewFuturesNight,
-  width: number,
-  height: number,
-): Spark | null {
-  const dayStart = kstDayStartOfIsoDate(night.sessionDay);
-  const priced = night.points.map((point) => ({ at: point.at, value: point.price }));
-  return seriesSparkOf(
-    priced,
-    dayStart + FUTURES_NIGHT_START * 60,
-    dayStart + FUTURES_NIGHT_END * 60,
-    night.quote.basePrice,
-    width,
-    height,
-    FUTURES_NIGHT_MAX_GAP_SEC,
-  );
+  return `${prefix}${formatCount(Math.abs(rounded))}`;
 }
 
 export interface FuturesFlowSnapshot {
@@ -219,6 +179,6 @@ export function sumFuturesPeriodFlow(days: readonly MarketOverviewFuturesDay[]):
   };
 }
 
-export function formatLedgerCoverage(coverageDays: number, period: Exclude<FuturesFlowPeriod, "today">): string {
+export function formatLedgerCoverage(coverageDays: number, period: MarketOverviewPeriod): string {
   return `${coverageDays}/${PERIOD_DAYS[period]}일`;
 }

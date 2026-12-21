@@ -2,12 +2,21 @@ import { useMemo } from "react";
 import type { Market } from "../../api/generated/Market";
 import { useMarketFlow, useMarketIntraday } from "../../session/marketOverview";
 import { useOverviewOn } from "../status/marketFeed";
-import { intradayFigures, NO_FIGURES, periodDetailCoverage, periodFigures, type DetailCoverage, type FlowFigures } from "./flowFigures";
+import {
+  intradayFigures,
+  latestIntradayAt,
+  NO_FIGURES,
+  periodDetailCoverage,
+  periodFigures,
+  type DetailCoverage,
+  type FlowFigures,
+} from "./flowFigures";
 import type { FlowPeriod } from "./flowPeriod";
 
 export interface FlowSummary {
   readonly figures: FlowFigures | null;
   readonly detailCoverage: DetailCoverage | null;
+  readonly latestAt: number | null;
 }
 
 export function useFlowFigures(market: Market, period: FlowPeriod, enabled: boolean): FlowSummary {
@@ -21,12 +30,19 @@ export function useFlowFigures(market: Market, period: FlowPeriod, enabled: bool
   const investors = periodCard?.investors;
   const program = periodCard?.program;
   return useMemo(() => {
-    if (today) return { figures: points === undefined ? null : intradayFigures(points, market), detailCoverage: null };
-    if (investors === undefined) return { figures: null, detailCoverage: null };
-    if (investors.status !== "ok") return { figures: NO_FIGURES, detailCoverage: null };
+    if (today) {
+      return {
+        figures: points === undefined ? null : intradayFigures(points, market),
+        detailCoverage: null,
+        latestAt: points === undefined ? null : latestIntradayAt(points),
+      };
+    }
+    if (investors === undefined) return { figures: null, detailCoverage: null, latestAt: null };
+    if (investors.status !== "ok") return { figures: NO_FIGURES, detailCoverage: null, latestAt: null };
     return {
       figures: periodFigures(investors.value, program?.status === "ok" ? program.value : null),
       detailCoverage: periodDetailCoverage(investors.value, period),
+      latestAt: null,
     };
   }, [today, period, points, investors, program, market]);
 }
