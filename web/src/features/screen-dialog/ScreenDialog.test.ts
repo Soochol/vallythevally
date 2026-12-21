@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "vitest";
 import type { Screen } from "../../api/generated/Screen";
 import { ScreenFields } from "./ScreenDialog";
-import { CHOICE_LABEL } from "./ConditionFields";
+import { CHOICE_HINT, CHOICE_LABEL } from "./ConditionFields";
 import { isBarKind } from "../../lib/screener";
 import { conditionChoices } from "../screener/SentenceFields";
 import { addCondition, changeKind, draftOf, editCondition, removeCondition, KIND_GROUPS, type ScreenDraft } from "./screenForm";
@@ -90,7 +90,7 @@ test("문장의 숫자 토큰은 값과 단위를 붙여 읽히고, 거래대금
   const markup = markupOf(draftOf(screen));
   expect(tokenOf(markup, "조건 1 최소")).toBe("100");
   expect(markup).toMatch(/aria-label="조건 1 최소"[^>]*>100<\/button>억 원<\/span>/);
-  expect(tokenOf(markup, "조건 2 최소")).toBe("3000");
+  expect(tokenOf(markup, "조건 2 최소")).toBe("3,000");
   expect(markup).toMatch(/aria-label="조건 2 종류"[^>]*>시가총액<svg/);
   expect(markup).toMatch(/aria-label="조건 3 짧은 이평"[^>]*>5<\/button>개월선이<\/span>/);
   expect(markup).toMatch(/aria-label="조건 3 긴 이평"[^>]*>20<\/button>개월선을<\/span>/);
@@ -99,7 +99,7 @@ test("문장의 숫자 토큰은 값과 단위를 붙여 읽히고, 거래대금
   expect(markup).toMatch(/<button[^>]*aria-pressed="false"[^>]*>코스닥<\/button>/);
 });
 
-test("거래량 값 범위 줄은 숫자 칸 뒤에 단위 글자도 빈 단위 칸도 그리지 않는다", () => {
+test("거래량·거래대금 값 범위 줄은 기간 내 거래량·기간 내 거래대금으로 열리고 값 선택 없이 쉼표와 단위를 붙인다", () => {
   const screen: Screen = {
     id: "s",
     name: "거래량",
@@ -111,10 +111,16 @@ test("거래량 값 범위 줄은 숫자 칸 뒤에 단위 글자도 빈 단위 
     ],
   };
   const markup = markupOf(draftOf(screen));
-  expect(markup).toMatch(/aria-label="조건 1 최소"[^>]*>100000<\/button><\/span>/);
-  expect(markup).toMatch(/aria-label="조건 1 최대"[^>]*>5000000<\/button><\/span><span>이하인<\/span>/);
-  expect(markup).not.toContain("<span></span>");
-  expect(markup).toContain("억 원");
+  expect(markup).toMatch(/aria-label="조건 1 종류"[^>]*>기간 내 거래량<svg/);
+  expect(markup).toMatch(/aria-label="조건 2 종류"[^>]*>기간 내 거래대금<svg/);
+  expect(labelsIn(markup)).not.toContain("조건 1 값");
+  expect(labelsIn(markup)).not.toContain("조건 2 값");
+  expect(markup).toContain("<span>거래량이</span>");
+  expect(markup).toContain("<span>거래대금이</span>");
+  expect(markup).toMatch(/aria-label="조건 1 최소"[^>]*>100,000<\/button>주<\/span>/);
+  expect(markup).toMatch(/aria-label="조건 1 최대"[^>]*>5,000,000<\/button>주<\/span><span>이하인<\/span>/);
+  expect(markup).toMatch(/aria-label="조건 2 최소"[^>]*>100<\/button>억 원<\/span>/);
+  expect(markup).toMatch(/aria-label="조건 2 최대"[^>]*>200<\/button>억 원<\/span><span>이하인<\/span>/);
 });
 
 test("잘못된 칸은 그 칸에 표시되고 줄 아래에 칸 이름과 이유가 붙는다", () => {
@@ -134,11 +140,11 @@ test("잘못된 칸은 그 칸에 표시되고 줄 아래에 칸 이름과 이�
 test("종류 검색은 묶음별로 모든 조건을 보이고, 문장 맨 앞 종류 낱말이 지금 종류다", () => {
   const markup = markupOf(addCondition(draftOf(null)));
   const groups = KIND_GROUPS.map((group) => [group.label, conditionChoices("").filter((choice) => choice.group === group.label).map((choice) => choice.label)]);
-  expect(conditionChoices("")).toHaveLength(28);
+  expect(conditionChoices("")).toHaveLength(30);
   expect(groups).toEqual([
     ["순위", ["거래대금 순위", "거래량 순위", "상승률 순위", "하락률 순위"]],
     ["가격", ["신고가", "신저가", "값 범위", "등락률", "고점·저점 거리"]],
-    ["거래", ["신고거래량", "거래량 기준봉 고가 돌파", "신고거래대금", "거래 급증", "거래량 %"]],
+    ["거래", ["기간 내 거래량", "기간 내 거래대금", "신고거래량", "거래량 기준봉 고가 돌파", "신고거래대금", "거래 급증", "거래량 %"]],
     ["이동평균", ["이평 위치", "이평 배열", "이평 교차"]],
     ["보조지표", ["RSI", "MACD", "스토캐스틱", "볼린저 밴드", "일목균형표"]],
     ["수급·미시", ["프로그램 순매수", "고래 순매수", "VI 발동 이력"]],
@@ -147,6 +153,15 @@ test("종류 검색은 묶음별로 모든 조건을 보이고, 문장 맨 앞 �
   ]);
   expect(markup).toMatch(new RegExp(`aria-label="조건 1 종류"[^>]*>${CHOICE_LABEL.new_high}<svg`));
   expect(markup).toMatch(/aria-label="조건 1 값"[^>]*data-value="high"/);
+});
+
+test("값 범위는 가격 범위 안내와 종가 1,000원 이상 기본값을 쓰고 기간 내 거래량·거래대금은 기준 초과 안내를 쓴다", () => {
+  expect(CHOICE_HINT.value_range).toBe("가격의 범위");
+  expect(CHOICE_HINT.volume_range).toBe("최근 며칠 안에 기준을 넘긴 적 있음");
+  expect(CHOICE_HINT.traded_value_range).toBe("최근 며칠 안에 기준을 넘긴 적 있음");
+  const markup = markupOf(changeKind(addCondition(draftOf(null)), 0, "value_range"));
+  expect(markup).toMatch(/aria-label="조건 1 값"[^>]*data-value="close"/);
+  expect(markup).toMatch(/aria-label="조건 1 최소"[^>]*>1,000<\/button>원<\/span>/);
 });
 
 test("거래대금 신고가 줄은 종류 낱말이 신고거래대금이고 값 칸 없이 거래대금이 최고인 문장으로 읽힌다", () => {

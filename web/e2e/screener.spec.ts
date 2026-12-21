@@ -232,8 +232,8 @@ test("시가총액 줄이나 줄마다 다른 봉 주기가 든 조건식도 편
     const dialog = await edit(capped.name);
     await expectKind(dialog, 2, "market_cap");
     await expect(dialog.getByRole("combobox", { name: "조건 2 봉 주기" })).toHaveCount(0);
-    await expect(dialog.getByRole("button", { name: "조건 2 최소" })).toHaveText("3000");
-    await expectSentence(dialog, 2, "시가총액 3000억 원 이상이다");
+    await expect(dialog.getByRole("button", { name: "조건 2 최소" })).toHaveText("3,000");
+    await expectSentence(dialog, 2, "시가총액 3,000억 원 이상이다");
     await renameAndSave(dialog, "시가총액 섞임 바꿈");
   });
 
@@ -508,6 +508,8 @@ for (const width of [320, 360]) {
         ["new_high"],
         ["new_low"],
         ["value_range"],
+        ["volume_range"],
+        ["traded_value_range"],
         ["change"],
         ["near_extreme"],
         ["volume_high"],

@@ -163,15 +163,21 @@ export const MARKETS: readonly Market[] = ["kospi", "kosdaq"];
 
 const TRADE_HIGHS = { volume_high: "volume", traded_value_high: "traded_value" } as const satisfies Record<string, BarField>;
 type TradeHigh = keyof typeof TRADE_HIGHS;
+const TRADE_RANGES = {
+  volume_range: { field: "volume", min: "200000" },
+  traded_value_range: { field: "traded_value", min: "1000" },
+} as const satisfies Record<string, { readonly field: BarField; readonly min: string }>;
+type TradeRange = keyof typeof TRADE_RANGES;
 const RANK_CHOICES = { traded_value_rank: "traded_value", volume_rank: "volume", gain_rank: "gain", loss_rank: "loss" } as const satisfies Record<string, ScreenRankBy>;
 type RankChoice = keyof typeof RANK_CHOICES;
-export type KindChoice = ConditionKind | TradeHigh | RankChoice;
+export type KindChoice = ConditionKind | TradeHigh | TradeRange | RankChoice;
 const TRADE_HIGH_START = { period: "D", n: "200" } as const;
+const TRADE_RANGE_START = { period: "D", recentBars: "5" } as const;
 
 export const KIND_GROUPS: readonly { label: string; kinds: readonly KindChoice[] }[] = [
   { label: "순위", kinds: ["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"] },
   { label: "가격", kinds: ["new_high", "new_low", "value_range", "change", "near_extreme"] },
-  { label: "거래", kinds: ["volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"] },
+  { label: "거래", kinds: ["volume_range", "traded_value_range", "volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"] },
   { label: "이동평균", kinds: ["ma_position", "ma_alignment", "ma_cross"] },
   { label: "보조지표", kinds: ["rsi", "macd", "stochastic", "bollinger", "ichimoku"] },
   { label: "수급·미시", kinds: ["program_net_buy", "whale_net_buy", "vi_triggered"] },
@@ -190,7 +196,7 @@ const STOCHASTIC = KINDS.stochSlow.defaults;
 const DEFAULTS: { [K in ConditionKind]: FieldsOf<K> } = {
   new_high: { kind: "new_high", field: "high", n: "200" },
   new_low: { kind: "new_low", field: "low", n: "200" },
-  value_range: { kind: "value_range", field: "traded_value", min: "100", max: "" },
+  value_range: { kind: "value_range", field: "close", min: "1000", max: "" },
   change: { kind: "change", back: "1", minPct: "5", maxPct: "" },
   near_extreme: { kind: "near_extreme", extreme: "high", n: "200", withinPct: "5" },
   surge: { kind: "surge", field: "volume", n: "20", times: "3" },
@@ -402,12 +408,14 @@ export function editNumber(line: ConditionDraft, field: FieldKey, value: string,
 }
 
 const isTradeHigh = (choice: KindChoice): choice is TradeHigh => Object.hasOwn(TRADE_HIGHS, choice);
+const isTradeRange = (choice: KindChoice): choice is TradeRange => Object.hasOwn(TRADE_RANGES, choice);
 const isRankChoice = (choice: KindChoice): choice is RankChoice => Object.hasOwn(RANK_CHOICES, choice);
 
 export function kindChoiceOf(line: KindFields): KindChoice {
   if (line.kind === "rank") return `${line.by}_rank`;
-  if (line.kind !== "new_high") return line.kind;
-  return (Object.keys(TRADE_HIGHS) as TradeHigh[]).find((choice) => TRADE_HIGHS[choice] === line.field) ?? "new_high";
+  if (line.kind === "new_high") return (Object.keys(TRADE_HIGHS) as TradeHigh[]).find((choice) => TRADE_HIGHS[choice] === line.field) ?? "new_high";
+  if (line.kind === "value_range") return (Object.keys(TRADE_RANGES) as TradeRange[]).find((choice) => TRADE_RANGES[choice].field === line.field) ?? "value_range";
+  return line.kind;
 }
 
 function defaultFieldsForPeriod(choice: ConditionKind, period: ScreenPeriod): KindFields {
@@ -423,6 +431,9 @@ function chosenLine(line: ConditionDraft, choice: KindChoice): ConditionDraft {
   if (isRankChoice(choice)) {
     const { within } = line.kind === "rank" ? line : DEFAULTS.rank;
     return { key, period, recentBars, kind: "rank", by: RANK_CHOICES[choice], within };
+  }
+  if (isTradeRange(choice)) {
+    return { key, ...TRADE_RANGE_START, kind: "value_range", field: TRADE_RANGES[choice].field, min: TRADE_RANGES[choice].min, max: "" };
   }
   if (isTradeHigh(choice)) {
     if (isMinutePeriod(period)) return { key, period, recentBars, kind: "new_high", field: TRADE_HIGHS[choice], n: "60" };

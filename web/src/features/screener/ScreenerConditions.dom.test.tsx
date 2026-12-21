@@ -289,3 +289,210 @@ test("장이 닫혀 쉬는 동안 새 자료가 들어오면 저절로 한 번 �
   expect(screen.queryByRole("button", { name: /다시 실행/ })).toBeNull();
   client.clear();
 });
+
+test("일봉·5분봉 줄 아래에 기간 내 거래량을 더하면 일봉·최근 5봉·200,000주 이상으로 시작해 저장한다", async () => {
+  for (const period of ["D", "5m"] as const) {
+    const existing: Screen = {
+      id: `base-${period}`,
+      name: `기준 ${period}`,
+      markets: [],
+      exclude: [],
+      conditions: [{ kind: "new_high", period, recentBars: 1, field: "high", n: 60 }],
+    };
+    const env = setupScreener([existing]);
+    const { client, unmount } = renderWithProviders(<ScreenerPanel id={null} />);
+
+    await screen.findByText(existing.name);
+    fireEvent.click(screen.getByRole("button", { name: /^조건 \d+개 편집$/ }));
+    const editor = await screen.findByRole("region", { name: "조건식 편집" });
+
+    fireEvent.click(within(editor).getByRole("button", { name: /^조건 추가$/ }));
+    const picker = await screen.findByRole("dialog", { name: "조건 추가" });
+    fireEvent.click(within(picker).getByRole("button", { name: "기간 내 거래량" }));
+
+    expect(within(editor).getByRole("combobox", { name: "조건 2 봉 주기" }).getAttribute("data-value")).toBe("D");
+    expect(within(editor).getByRole("button", { name: "조건 2 최근 기간" }).textContent).toBe("5");
+    expect(within(editor).getByRole("button", { name: "조건 2 최소" }).textContent).toBe("200,000");
+    expect(within(editor).getByRole("list", { name: "조건" }).getElementsByTagName("li")[1]?.textContent).toContain("200,000주");
+
+    fireEvent.click(within(editor).getByRole("button", { name: "저장" }));
+    await waitFor(() => expect(env.getDoc().screens[0]!.conditions).toHaveLength(2));
+    expect(JSON.stringify(env.getDoc().screens[0]!.conditions[1])).toBe(
+      '{"kind":"value_range","period":"D","recentBars":5,"field":"volume","min":200000,"max":null}',
+    );
+    unmount();
+    client.clear();
+  }
+});
+
+test("기간 내 거래대금을 더하면 일봉·최근 5봉·1,000억 원 이상으로 시작해 저장한다", async () => {
+  const env = setupScreener([]);
+  const { client } = renderWithProviders(<ScreenerPanel id={null} />);
+
+  await screen.findByText(/조건식/);
+  fireEvent.click(screen.getByRole("button", { name: "새 조건식" }));
+  const editor = await screen.findByRole("region", { name: "조건식 편집" });
+
+  fireEvent.click(within(editor).getByRole("button", { name: /^조건 추가$/ }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "조건 추가" })).getByRole("button", { name: "기간 내 거래대금" }));
+
+  expect(within(editor).getByRole("combobox", { name: "조건 1 봉 주기" }).getAttribute("data-value")).toBe("D");
+  expect(within(editor).getByRole("button", { name: "조건 1 최근 기간" }).textContent).toBe("5");
+  expect(within(editor).getByRole("button", { name: "조건 1 최소" }).textContent).toBe("1,000");
+  expect(within(editor).getByRole("list", { name: "조건" }).textContent).toContain("1,000억 원");
+
+  fireEvent.click(within(editor).getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(env.getDoc().screens).toHaveLength(1));
+  expect(JSON.stringify(env.getDoc().screens[0]!.conditions[0])).toBe(
+    '{"kind":"value_range","period":"D","recentBars":5,"field":"traded_value","min":100000000000,"max":null}',
+  );
+  client.clear();
+});
+
+test("기간 내 거래량·기간 내 거래대금의 숫자 토큰 프리셋과 쉼표 유무 입력을 저장한다", async () => {
+  const env = setupScreener([]);
+  const { client } = renderWithProviders(<ScreenerPanel id={null} />);
+
+  await screen.findByText(/조건식/);
+  fireEvent.click(screen.getByRole("button", { name: "새 조건식" }));
+  const editor = await screen.findByRole("region", { name: "조건식 편집" });
+
+  fireEvent.click(within(editor).getByRole("button", { name: /^조건 추가$/ }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "조건 추가" })).getByRole("button", { name: "기간 내 거래량" }));
+
+  fireEvent.click(within(editor).getByRole("button", { name: "조건 1 최소" }));
+  const volPresets = await screen.findByRole("dialog", { name: "조건 1 최소 자주 쓰는 값" });
+  expect(within(volPresets).getAllByRole("button").map((button) => button.textContent)).toEqual([
+    "100,000주",
+    "200,000주",
+    "500,000주",
+    "1,000,000주",
+    "5,000,000주",
+  ]);
+  fireEvent.click(within(volPresets).getByRole("button", { name: "500,000주" }));
+  expect(within(editor).getByRole("button", { name: "조건 1 최소" }).textContent).toBe("500,000");
+
+  fireEvent.click(within(editor).getByRole("button", { name: "조건 1 최소" }));
+  const volInput1 = within(editor).getByRole("textbox", { name: "조건 1 최소" });
+  fireEvent.change(volInput1, { target: { value: "1,250,000" } });
+  fireEvent.keyDown(volInput1, { key: "Enter" });
+  fireEvent.click(within(editor).getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(env.getDoc().screens[0]?.conditions[0]).toMatchObject({ field: "volume", min: 1_250_000 }));
+  const savedWithComma = JSON.stringify(env.getDoc().screens[0]!.conditions[0]);
+
+  fireEvent.click(within(editor).getByRole("button", { name: "조건 1 최소" }));
+  const volInputReset = within(editor).getByRole("textbox", { name: "조건 1 최소" });
+  fireEvent.change(volInputReset, { target: { value: "300000" } });
+  fireEvent.keyDown(volInputReset, { key: "Enter" });
+  fireEvent.click(within(editor).getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(env.getDoc().screens[0]?.conditions[0]).toMatchObject({ field: "volume", min: 300_000 }));
+
+  fireEvent.click(within(editor).getByRole("button", { name: "조건 1 최소" }));
+  const volInput2 = within(editor).getByRole("textbox", { name: "조건 1 최소" });
+  fireEvent.change(volInput2, { target: { value: "1250000" } });
+  fireEvent.keyDown(volInput2, { key: "Enter" });
+  fireEvent.click(within(editor).getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(env.getDoc().screens[0]?.conditions[0]).toMatchObject({ field: "volume", min: 1_250_000 }));
+  expect(JSON.stringify(env.getDoc().screens[0]!.conditions[0])).toBe(savedWithComma);
+
+  fireEvent.click(within(editor).getByRole("button", { name: /^조건 추가$/ }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "조건 추가" })).getByRole("button", { name: "기간 내 거래대금" }));
+  fireEvent.click(within(editor).getByRole("button", { name: "조건 2 최소" }));
+  const valPresets = await screen.findByRole("dialog", { name: "조건 2 최소 자주 쓰는 값" });
+  expect(within(valPresets).getAllByRole("button").map((button) => button.textContent)).toEqual([
+    "100억 원",
+    "300억 원",
+    "500억 원",
+    "1,000억 원",
+    "3,000억 원",
+  ]);
+  fireEvent.click(within(valPresets).getByRole("button", { name: "300억 원" }));
+  expect(within(editor).getByRole("button", { name: "조건 2 최소" }).textContent).toBe("300");
+
+  fireEvent.click(within(editor).getByRole("button", { name: "조건 2 최소" }));
+  const valInput1 = within(editor).getByRole("textbox", { name: "조건 2 최소" });
+  fireEvent.change(valInput1, { target: { value: "2,500" } });
+  fireEvent.keyDown(valInput1, { key: "Enter" });
+  fireEvent.click(within(editor).getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(env.getDoc().screens[0]?.conditions[1]).toMatchObject({ field: "traded_value", min: 250_000_000_000 }));
+  const savedValWithComma = JSON.stringify(env.getDoc().screens[0]!.conditions[1]);
+
+  fireEvent.click(within(editor).getByRole("button", { name: "조건 2 최소" }));
+  const valInputReset = within(editor).getByRole("textbox", { name: "조건 2 최소" });
+  fireEvent.change(valInputReset, { target: { value: "500" } });
+  fireEvent.keyDown(valInputReset, { key: "Enter" });
+  fireEvent.click(within(editor).getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(env.getDoc().screens[0]?.conditions[1]).toMatchObject({ field: "traded_value", min: 50_000_000_000 }));
+
+  fireEvent.click(within(editor).getByRole("button", { name: "조건 2 최소" }));
+  const valInput2 = within(editor).getByRole("textbox", { name: "조건 2 최소" });
+  fireEvent.change(valInput2, { target: { value: "2500" } });
+  fireEvent.keyDown(valInput2, { key: "Enter" });
+  fireEvent.click(within(editor).getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(env.getDoc().screens[0]?.conditions[1]).toMatchObject({ field: "traded_value", min: 250_000_000_000 }));
+  expect(JSON.stringify(env.getDoc().screens[0]!.conditions[1])).toBe(savedValWithComma);
+  client.clear();
+});
+
+test("저장된 거래량·거래대금 값 범위 조건을 열면 기간 내 거래량·기간 내 거래대금으로 보이고 그대로 유지된다", async () => {
+  const saved: Screen = {
+    id: "saved-trade",
+    name: "저장 거래 범위",
+    markets: [],
+    exclude: [],
+    conditions: [
+      { kind: "value_range", period: "W", recentBars: 3, field: "volume", min: null, max: 500_000 },
+      { kind: "value_range", period: "5m", recentBars: 4, field: "volume", min: 100_000, max: 2_000_000 },
+      { kind: "value_range", period: "D", recentBars: 5, field: "traded_value", min: 100_000_000_000, max: null },
+      { kind: "value_range", period: "W", recentBars: 2, field: "traded_value", min: 50_000_000_000, max: 300_000_000_000 },
+    ],
+  };
+  const env = setupScreener([saved]);
+  const { client } = renderWithProviders(<ScreenerPanel id={null} />);
+
+  await screen.findByText("저장 거래 범위");
+  fireEvent.click(screen.getByRole("button", { name: /^조건 \d+개 편집$/ }));
+  const editor = await screen.findByRole("region", { name: "조건식 편집" });
+
+  expect(within(editor).getByRole("button", { name: "조건 1 종류" }).textContent).toBe("기간 내 거래량");
+  expect(within(editor).getByRole("button", { name: "조건 2 종류" }).textContent).toBe("기간 내 거래량");
+  expect(within(editor).getByRole("button", { name: "조건 3 종류" }).textContent).toBe("기간 내 거래대금");
+  expect(within(editor).getByRole("button", { name: "조건 4 종류" }).textContent).toBe("기간 내 거래대금");
+  expect(within(editor).getByRole("button", { name: "저장" }).hasAttribute("disabled")).toBe(true);
+
+  fireEvent.click(within(editor).getByRole("button", { name: "조건 1 최대" }));
+  fireEvent.blur(within(editor).getByRole("textbox", { name: "조건 1 최대" }));
+  expect(within(editor).getByRole("button", { name: "저장" }).hasAttribute("disabled")).toBe(true);
+
+  fireEvent.click(within(editor).getByRole("button", { name: "코스피" }));
+  fireEvent.click(within(editor).getByRole("button", { name: "코스피" }));
+  expect(within(editor).getByRole("button", { name: "저장" }).hasAttribute("disabled")).toBe(true);
+
+  fireEvent.click(within(editor).getByRole("button", { name: "코스피" }));
+  fireEvent.click(within(editor).getByRole("button", { name: "저장" }));
+  await waitFor(() => expect(env.getDoc().revision).toBe(2));
+  expect(JSON.stringify(env.getDoc().screens[0]!.conditions)).toBe(JSON.stringify(saved.conditions));
+  client.clear();
+});
+
+test("값 범위를 더하면 종가 1,000원 이상으로 시작하고 값 선택에는 시가·고가·저가·종가만 있다", async () => {
+  setupScreener([]);
+  const { client } = renderWithProviders(<ScreenerPanel id={null} />);
+
+  await screen.findByText(/조건식/);
+  fireEvent.click(screen.getByRole("button", { name: "새 조건식" }));
+  const editor = await screen.findByRole("region", { name: "조건식 편집" });
+
+  fireEvent.click(within(editor).getByRole("button", { name: /^조건 추가$/ }));
+  fireEvent.click(within(await screen.findByRole("dialog", { name: "조건 추가" })).getByRole("button", { name: "값 범위" }));
+
+  const fieldCombo = within(editor).getByRole("combobox", { name: "조건 1 값" });
+  expect(fieldCombo.getAttribute("data-value")).toBe("close");
+  expect(within(editor).getByRole("button", { name: "조건 1 최소" }).textContent).toBe("1,000");
+  expect(within(editor).getByRole("list", { name: "조건" }).textContent).toContain("1,000원");
+
+  fireEvent.click(fieldCombo);
+  const menu = await screen.findByRole("menu", { name: "조건 1 값" });
+  expect(within(menu).getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual(["시가", "고가", "저가", "종가"]);
+  client.clear();
+});

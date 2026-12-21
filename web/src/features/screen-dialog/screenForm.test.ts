@@ -107,7 +107,7 @@ test("종류를 바꾸면 봉 주기와 봉 범위는 남고 나머지는 그 �
   const expected: Record<ConditionKind, Condition> = {
     new_high: { kind: "new_high", period: "W", recentBars: 3, field: "high", n: 200 },
     new_low: { kind: "new_low", period: "W", recentBars: 3, field: "low", n: 200 },
-    value_range: { kind: "value_range", period: "W", recentBars: 3, field: "traded_value", min: 10_000_000_000, max: null },
+    value_range: { kind: "value_range", period: "W", recentBars: 3, field: "close", min: 1000, max: null },
     change: { kind: "change", period: "W", recentBars: 3, back: 1, minPct: 5, maxPct: null },
     near_extreme: { kind: "near_extreme", period: "W", recentBars: 3, extreme: "high", n: 200, withinPct: 5 },
     surge: { kind: "surge", period: "W", recentBars: 3, field: "volume", n: 20, times: 3 },
@@ -173,7 +173,7 @@ test("종류 메뉴는 순위, 가격, 거래, 이동평균, 보조지표, 수�
   expect(KIND_GROUPS.map((g) => [g.label, g.kinds])).toEqual([
     ["순위", ["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"]],
     ["가격", ["new_high", "new_low", "value_range", "change", "near_extreme"]],
-    ["거래", ["volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"]],
+    ["거래", ["volume_range", "traded_value_range", "volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"]],
     ["이동평균", ["ma_position", "ma_alignment", "ma_cross"]],
     ["보조지표", ["rsi", "macd", "stochastic", "bollinger", "ichimoku"]],
     ["수급·미시", ["program_net_buy", "whale_net_buy", "vi_triggered"]],
@@ -330,7 +330,7 @@ test("거래대금과 시가총액은 억 원으로 보이고 원으로 보낸�
   const cap = lineOf({ kind: "market_cap", min: 50_000_000, max: 3_000_000_000_000 });
   expect(cap).toMatchObject({ min: "0.5", max: "30000" });
   expect(conditionOf({ ...asKind("market_cap"), min: "0.00000001", max: "3,000" })).toEqual({ kind: "market_cap", min: 1, max: 300_000_000_000 });
-  expect(conditionOf({ ...asKind("value_range"), min: "1.5", max: "" })).toMatchObject({ field: "traded_value", min: 150_000_000, max: null });
+  expect(conditionOf({ ...asKind("value_range"), field: "traded_value", min: "1.5", max: "" })).toMatchObject({ field: "traded_value", min: 150_000_000, max: null });
   expect(conditionOf({ ...asKind("value_range"), field: "close", min: "1.5", max: "" })).toMatchObject({ field: "close", min: 1.5 });
 });
 
@@ -727,4 +727,69 @@ test("거래량 기준봉 고가 돌파의 3개 옵션을 켜고 끄고 검증·
   const plainCheck = checkDraft(draftOf(plain), plain.id, [plain]);
   expect(plainCheck).toEqual({ ok: true, screen: plain });
   expect(plainCheck.ok && Object.keys(plainCheck.screen.conditions[0]!)).toEqual(["kind", "period", "recentBars", "n"]);
+});
+
+test("기간 내 거래량을 고르면 기존 봉 주기·최근 기간과 무관하게 일봉·최근 5봉·200,000으로 시작하고 다시 골라도 고친 값이 남는다", () => {
+  for (const period of ["D", "W", "5m"] as const) {
+    const start = editCondition(oneLine(), { ...firstLine(oneLine()), period, recentBars: "12" });
+    const volume = changeKind(start, 0, "volume_range");
+    const line = firstLine(volume);
+    expect(kindChoiceOf(line)).toBe("volume_range");
+    expect(conditionOf(line)).toEqual({ kind: "value_range", period: "D", recentBars: 5, field: "volume", min: 200_000, max: null });
+    if (line.kind !== "value_range") throw new Error("값 범위 줄이어야 한다");
+    const edited = editCondition(volume, { ...line, period: "W", recentBars: "10", min: "500000" });
+    expect(changeKind(edited, 0, "volume_range")).toEqual(edited);
+  }
+});
+
+test("기간 내 거래대금을 고르면 기존 봉 주기·최근 기간과 무관하게 일봉·최근 5봉·1,000억 원으로 시작한다", () => {
+  for (const period of ["D", "5m"] as const) {
+    const start = editCondition(oneLine(), { ...firstLine(oneLine()), period, recentBars: "3" });
+    const traded = changeKind(start, 0, "traded_value_range");
+    const line = firstLine(traded);
+    expect(kindChoiceOf(line)).toBe("traded_value_range");
+    expect(conditionOf(line)).toEqual({ kind: "value_range", period: "D", recentBars: 5, field: "traded_value", min: 100_000_000_000, max: null });
+  }
+});
+
+test("쉼표가 있든 없든 같은 숫자를 입력하면 동일한 조건 JSON으로 저장된다", () => {
+  const volume = firstLine(changeKind(oneLine(), 0, "volume_range"));
+  const traded = firstLine(changeKind(oneLine(), 0, "traded_value_range"));
+  if (volume.kind !== "value_range" || traded.kind !== "value_range") throw new Error("값 범위 줄이어야 한다");
+  expect(JSON.stringify(conditionOf({ ...volume, min: "200,000", max: "5,000,000" }))).toBe(
+    JSON.stringify(conditionOf({ ...volume, min: "200000", max: "5000000" })),
+  );
+  expect(JSON.stringify(conditionOf({ ...traded, min: "1,000", max: "" }))).toBe(
+    JSON.stringify(conditionOf({ ...traded, min: "1000", max: "" })),
+  );
+});
+
+test("저장된 거래량·거래대금 값 범위 조건은 기간 내 거래량·기간 내 거래대금으로 열리고 그대로 저장된다", () => {
+  const saved: Screen = {
+    id: "trade-ranges",
+    name: "기간 내 거래",
+    markets: [],
+    exclude: [],
+    conditions: [
+      { kind: "value_range", period: "D", recentBars: 5, field: "volume", min: 200_000, max: null },
+      { kind: "value_range", period: "W", recentBars: 4, field: "volume", min: null, max: 1_000_000 },
+      { kind: "value_range", period: "5m", recentBars: 3, field: "volume", min: 100_000, max: 5_000_000 },
+      { kind: "value_range", period: "D", recentBars: 5, field: "traded_value", min: 100_000_000_000, max: null },
+      { kind: "value_range", period: "W", recentBars: 2, field: "traded_value", min: null, max: 50_000_000_000 },
+      { kind: "value_range", period: "5m", recentBars: 6, field: "traded_value", min: 10_000_000_000, max: 300_000_000_000 },
+    ],
+  };
+  const draft = draftOf(saved);
+  expect(draft.conditions.map(kindChoiceOf)).toEqual([
+    "volume_range",
+    "volume_range",
+    "volume_range",
+    "traded_value_range",
+    "traded_value_range",
+    "traded_value_range",
+  ]);
+  expect(draft.conditions.map(conditionOf)).toEqual(saved.conditions);
+  const check = checkDraft(draft, saved.id, [saved]);
+  expect(check).toEqual({ ok: true, screen: saved });
+  expect(check.ok && JSON.stringify(check.screen)).toBe(JSON.stringify(saved));
 });

@@ -37,6 +37,16 @@ export const PERIOD_SELECT_OPTIONS: readonly SelectOption<ScreenPeriod>[] = [
   })),
 ];
 
+const DISPLAY_NUMBER = /^([+\-−]?)(0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.(\d+))?$/;
+
+function formatNumberDisplay(raw: string): string {
+  const match = DISPLAY_NUMBER.exec(raw.trim());
+  if (!match) return raw;
+  const [, sign = "", whole = "", fraction] = match;
+  const grouped = whole.replaceAll(",", "").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${sign}${grouped}${fraction !== undefined ? `.${fraction}` : ""}`;
+}
+
 export function NumberToken({ label, meaning, unit, value, error, describedBy, presets, period, periodOptions = PERIOD_SELECT_OPTIONS, onChange }: Props) {
   const token = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -52,7 +62,7 @@ export function NumberToken({ label, meaning, unit, value, error, describedBy, p
     if (refocus) requestAnimationFrame(() => token.current?.focus());
   };
   if (draft === null) {
-    return <button ref={token} type="button" aria-label={label} title={meaning} aria-invalid={!!error} aria-describedby={describedBy} className="sentence-token" onClick={start}>{value || "값"}</button>;
+    return <button ref={token} type="button" aria-label={label} title={meaning} aria-invalid={!!error} aria-describedby={describedBy} className="sentence-token" onClick={start}>{value ? formatNumberDisplay(value) : "값"}</button>;
   }
   return <>
     <input ref={input} autoFocus aria-label={label} title={meaning} aria-invalid={!!error} aria-describedby={describedBy} inputMode="decimal" autoComplete="off" size={Math.max(2, draft.length + 1)} value={draft}
@@ -68,7 +78,7 @@ export function NumberToken({ label, meaning, unit, value, error, describedBy, p
       <PopoverFrame head={{ title: label }} footer={<p className="text-xs text-text-3">Enter 적용 · Esc 취소</p>}>
         <div ref={pop} className="flex flex-col gap-2">
           {period && <Select label="봉 주기" value={period} options={periodOptions} className="ui-field px-2" onChange={(next) => settle(draft, true, next)} />}
-          {presets.length > 0 && <div className="flex flex-wrap gap-1">{presets.map((preset) => <button key={preset} type="button" className="btn btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => settle(preset, true)}>{preset}{unit}</button>)}</div>}
+          {presets.length > 0 && <div className="flex flex-wrap gap-1">{presets.map((preset) => <button key={preset} type="button" className="btn btn-sm" onMouseDown={(e) => e.preventDefault()} onClick={() => settle(preset, true)}>{formatNumberDisplay(preset)}{unit}</button>)}</div>}
         </div>
       </PopoverFrame>
     </Popover>
