@@ -28,10 +28,12 @@ pub enum KisApiId {
     OvertimeVolume,
     OverseasIndexMinuteChart,
     OverseasIndexDailyChart,
+    FuturesPrice,
+    FuturesMinuteChart,
 }
 
 impl KisApiId {
-    pub const ALL: [KisApiId; 28] = [
+    pub const ALL: [KisApiId; 30] = [
         KisApiId::CurrentPrice,
         KisApiId::MultiPrice,
         KisApiId::DailyChart,
@@ -60,6 +62,8 @@ impl KisApiId {
         KisApiId::OvertimeVolume,
         KisApiId::OverseasIndexMinuteChart,
         KisApiId::OverseasIndexDailyChart,
+        KisApiId::FuturesPrice,
+        KisApiId::FuturesMinuteChart,
     ];
 
     pub fn tr_id(self) -> &'static str {
@@ -92,6 +96,8 @@ impl KisApiId {
             KisApiId::OvertimeVolume => "FHPST02350000",
             KisApiId::OverseasIndexMinuteChart => "FHKST03030200",
             KisApiId::OverseasIndexDailyChart => "FHKST03030100",
+            KisApiId::FuturesPrice => "FHMIF10000000",
+            KisApiId::FuturesMinuteChart => "FHKIF03020200",
         }
     }
 
@@ -125,6 +131,8 @@ impl KisApiId {
             KisApiId::OvertimeVolume => "/uapi/domestic-stock/v1/ranking/overtime-volume",
             KisApiId::OverseasIndexMinuteChart => "/uapi/overseas-price/v1/quotations/inquire-time-indexchartprice",
             KisApiId::OverseasIndexDailyChart => "/uapi/overseas-price/v1/quotations/inquire-daily-chartprice",
+            KisApiId::FuturesPrice => "/uapi/domestic-futureoption/v1/quotations/inquire-price",
+            KisApiId::FuturesMinuteChart => "/uapi/domestic-futureoption/v1/quotations/inquire-time-fuopchartprice",
         }
     }
 }
@@ -168,7 +176,8 @@ mod tests {
             assert!(
                 api.path().starts_with("/uapi/domestic-stock/v1/quotations/")
                     || api.path().starts_with("/uapi/domestic-stock/v1/ranking/")
-                    || api.path().starts_with("/uapi/overseas-price/v1/quotations/"),
+                    || api.path().starts_with("/uapi/overseas-price/v1/quotations/")
+                    || api.path().starts_with("/uapi/domestic-futureoption/v1/quotations/"),
                 "{api:?}"
             );
         }

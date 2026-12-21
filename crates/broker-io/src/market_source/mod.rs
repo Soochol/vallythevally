@@ -18,7 +18,9 @@ use futures::future::BoxFuture;
 pub use directory::{Directory, MAX_LIST_PAGES, SearchFilter, directory_of, normalize};
 pub use error::{SourceError, SourceFailure};
 pub use feature::{MarketFeature, MarketFeatures};
-pub use index_futures::{FuturesFlowSource, FuturesNet, IndexFutures};
+pub use index_futures::{
+    FuturesFlowSource, FuturesMinuteBackfill, FuturesMinuteBar, FuturesNet, FuturesPriceQuote, FuturesPriceSource, IndexFutures,
+};
 pub use generation::{GenerationScoped, GenerationTicket, SourceGeneration};
 pub use overview::*;
 pub use types::{
