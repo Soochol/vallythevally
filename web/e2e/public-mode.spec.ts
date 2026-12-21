@@ -175,7 +175,7 @@ test("공개 모드에서 관심종목과 히트맵은 60초가 지나도 초기
   listenerOnlyForbidden(scenario);
 });
 
-test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고 시스템 설정에서 열면 4단계 직결 연결까지 이어진다", async ({ page, context, scenario }) => {
+test("공개 모드 첫 로그인 뒤 데스크톱은 /home으로 이동하고 마법사는 자동으로 열리지 않으며 시스템 설정에서 열면 4단계 직결 연결까지 이어진다", async ({ page, context, scenario }) => {
   scenario.publicMode.enable(SESSION);
   const kiwoom = await SyntheticKiwoom.start(VAULT_ORIGIN);
   const audits = await OrderAuditDesk.install(context, VAULT_ORIGIN);
@@ -190,7 +190,8 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
     });
 
     await page.goto("/");
-    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(page).toHaveURL(/\/home$/);
+    await expect(page.getByTestId("logged-in-home")).toBeVisible();
     const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
     await expect(dlg).toHaveCount(0);
     expect(await page.evaluate(() => sessionStorage.getItem("vv.login-started"))).toBeNull();
