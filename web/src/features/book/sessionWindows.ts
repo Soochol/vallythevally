@@ -2,11 +2,10 @@ import type { AfterHoursSession } from "../../api/generated/AfterHoursSession";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
-import { kstDay, kstDayStart } from "../../lib/kst";
+import { kstDay } from "../../lib/kst";
 import {
   afterHoursWindows,
   DEFAULT_TRADING_HOURS,
-  formatClockMinute,
   isWeekendKst,
   sessionSchedule,
   type TradingHours,
@@ -56,27 +55,6 @@ export function afterHoursClockSession(time: UnixSeconds, hours: TradingHours = 
 
 export const afterHoursSessionAt = (time: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): AfterHoursSession | null =>
   isWeekendKst(time) ? null : afterHoursClockSession(time, hours);
-
-export const CLOSING_BOOK_NOTE = "15:30 마감 호가";
-
-export const regularCloseOf = (time: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): UnixSeconds =>
-  kstDayStart(time) + sessionSchedule(hours).regularClose;
-
-export const isAfterRegularClose = (now: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): boolean =>
-  secondOfDay(now) >= sessionSchedule(hours).regularClose;
-
-export const isWithinClosingBook = (depthAt: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): boolean =>
-  secondOfDay(depthAt) < sessionSchedule(hours).closeMinuteEnd;
-
-export function closingBookNote(
-  depthAt: UnixSeconds | undefined,
-  now: UnixSeconds,
-  nxtEnabled: boolean,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): string | null {
-  if (depthAt === undefined || nxtEnabled || kstDay(depthAt) !== kstDay(now) || !isAfterRegularClose(now, hours)) return null;
-  return isWithinClosingBook(depthAt, hours) ? `${formatClockMinute(hours.closeMinute)} 마감 호가` : null;
-}
 
 export function isRegularSession(time: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): boolean {
   const schedule = sessionSchedule(hours);

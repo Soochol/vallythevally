@@ -5,6 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { SymbolDaySummary } from "../src/api/generated/SymbolDaySummary";
 import type { TradePrint } from "../src/api/generated/TradePrint";
+import { MORNING } from "./fixtures/book-time";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, pollSaved, windowHeaderById } from "./harness";
 import { ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { daySummaryOf } from "./fixtures/scenario";
@@ -42,7 +43,7 @@ function snapshotOf(base: number): OrderBook {
 }
 
 function liveOf(asks: [number, number][], bids: [number, number][], totals: [number, number]): FeedBook {
-  return { t: 1, asks: asks.map(([price, qty]) => ({ price, qty })), bids: bids.map(([price, qty]) => ({ price, qty })), totalAskQty: totals[0], totalBidQty: totals[1], expected: null };
+  return { t: MORNING + 1, asks: asks.map(([price, qty]) => ({ price, qty })), bids: bids.map(([price, qty]) => ({ price, qty })), totalAskQty: totals[0], totalBidQty: totals[1], expected: null };
 }
 
 async function subOf(scenario: Scenario, kind: FeedKind): Promise<string> {
@@ -391,14 +392,14 @@ test("10호가창의 현재가 칸은 같은 쪽 호가 바탕에 방향색 2px 
   await expectLadderCurrentStyle(page, tokens, { price: 69_900, side: "bid", tone: "down" });
 
   const bookSub = await subOf(scenario, "book");
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf([[91_000, 10]], [[90_900, 20]], [10, 20]), t: 2 } });
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf([[91_000, 10]], [[90_900, 20]], [10, 20]), t: MORNING + 2 } });
   await emitTrade(scenario, 3, 91_000, 1);
   await expect(currentRow).toHaveAttribute("data-price", "91000");
   await expect(page.getByTestId("ladder-limit")).toHaveText("상");
   await expect(current).toHaveCSS("animation-name", "pulse-edge");
   await expect(box).toHaveCSS("box-shadow", `${tokens.up} 0px 0px 0px 2px inset`);
 
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf([[49_100, 10]], [[49_000, 20]], [10, 20]), t: 3 } });
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf([[49_100, 10]], [[49_000, 20]], [10, 20]), t: MORNING + 3 } });
   await emitTrade(scenario, 4, 49_000, 1);
   await expect(currentRow).toHaveAttribute("data-price", "49000");
   await expect(page.getByTestId("ladder-limit")).toHaveText("하");
@@ -432,7 +433,7 @@ test("가격이 빈 단이 낀 0D 프레임이 와도 사다리 잔량 칸이 �
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks, bids, [1_000, 3_000]) });
   await expect(ladderRows(page).locator(".mw-qty-value")).toHaveCount(20);
   const shown = await ladderRows(page).locator(".mw-qty-value").allTextContents();
-  const holed: FeedBook = { ...liveOf(asks, bids, [1_000, 3_000]), t: 2 };
+  const holed: FeedBook = { ...liveOf(asks, bids, [1_000, 3_000]), t: MORNING + 2 };
   holed.asks[3] = null;
   holed.asks[4] = null;
   holed.bids[5] = null;
@@ -448,7 +449,7 @@ test("상한가에 매도 호가가 정말 없으면 매도 쪽이 비고 매수
   const bids = Array.from({ length: 10 }, (_, i): [number, number] => [70_000 - 100 * i, 20 + i]);
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks, bids, [1_000, 3_000]) });
   await expect(ladderRows(page).locator(".mw-qty-value")).toHaveCount(20);
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf([], bids, [0, 3_000]), asks: Array(10).fill(null), t: 2 } });
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf([], bids, [0, 3_000]), asks: Array(10).fill(null), t: MORNING + 2 } });
   await expect(ladderRows(page).locator(".mw-qty[data-side=ask] .mw-qty-value")).toHaveCount(0);
   await expect(ladderRows(page).locator(".mw-qty[data-side=bid] .mw-qty-value")).toHaveCount(10);
 });

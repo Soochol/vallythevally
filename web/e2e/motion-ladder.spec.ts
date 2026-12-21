@@ -3,6 +3,7 @@ import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { FeedKind } from "../src/api/generated/FeedKind";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
+import { MORNING } from "./fixtures/book-time";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
 
@@ -65,8 +66,8 @@ async function emitChange(scenario: Scenario) {
   const bookSub = await subOf(scenario, "book");
   const asks = Array.from({ length: 10 }, (_, i): [number, number] => [BASE + 100 * (i + 1), 10 + i]);
   const bids = Array.from({ length: 10 }, (_, i): [number, number] => [BASE - 100 * i, 20 + i]);
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks, bids, 1) });
-  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks.map(([price, qty], i) => [price, i === 0 ? qty + 20 : qty]), bids, 2) });
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks, bids, MORNING + 1) });
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf(asks.map(([price, qty], i) => [price, i === 0 ? qty + 20 : qty]), bids, MORNING + 2) });
 }
 
 test("기본 폭 320px 창에서도 잔량 증감 숫자가 보인다", async ({ page, scenario }) => {

@@ -83,7 +83,7 @@ const CATALOG = [SAMSUNG, HYNIX, NAVER];
 function idleFeed(overrides: Partial<BookFeed> = {}): BookFeed {
   return {
     book: EMPTY_BOOK,
-    closingDepth: null,
+    closingDepth: { regular: null, nxt: null },
     afterHours: null,
     lastPrice: null,
     lastPriceAt: null,

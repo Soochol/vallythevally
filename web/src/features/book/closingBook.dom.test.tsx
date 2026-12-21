@@ -23,6 +23,7 @@ afterEach(() => {
 resetDomAfterEach();
 
 const CLOSING_NOTE = "15:30 마감 호가";
+const NXT_CLOSING_NOTE = "20:00 마감 호가";
 const kst = (clock: string): number => Math.floor(Date.parse(`2026-11-09T${clock}+09:00`) / 1000);
 
 const WINDOWS: readonly { readonly name: string; readonly element: () => ReactElement }[] = [
@@ -137,7 +138,7 @@ test("15:30 전에 새로 열면 마감 호가를 묻지 않는다", async () =>
   view.unmount();
 });
 
-test("NXT 지원 종목은 15:30 뒤에도 마감 호가를 묻지 않는다", async () => {
+test("NXT 지원 종목은 20:00 전에는 마감 호가를 묻지 않는다", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(Date.parse("2026-11-09T15:40:00+09:00"));
   const env = setupOrderEnv({ nxtEnabled: true });
@@ -273,7 +274,55 @@ async function reopenAt(iso: string, env: OrderTestEnv, show: (visible: boolean)
   });
 }
 
+async function passTo(iso: string) {
+  vi.setSystemTime(Date.parse(iso) - 1_000);
+  act(() => useServerClock.getState().observe(new Date().toUTCString(), performance.now()));
+  await act(async () => {
+    vi.advanceTimersByTime(2_000);
+  });
+}
+
 for (const { name, element } of WINDOWS) {
+  test(`${name}: NXT 지원 종목은 20:00 뒤 잔량이 0인 호가가 와도 마지막 잔량이 다음 거래일 06:00까지 남는다`, async () => {
+    const { env, view } = await openAt("19:59:30", element(), () => {}, true);
+    await emit(env, depthFrame("19:59:40", 1));
+    await waitFor(() => expect(quantities()).toContain("500"));
+    expect(screen.queryByText(NXT_CLOSING_NOTE)).toBeNull();
+
+    await act(async () => {
+      vi.advanceTimersByTime(33_000);
+    });
+    await emit(env, zeroQuantities("20:00:02"));
+    expect(quantities()).toContain("500");
+    await waitFor(() => expect(screen.getByText(NXT_CLOSING_NOTE)).toBeTruthy());
+
+    await passTo("2026-11-10T00:00:00+09:00");
+    expect(quantities()).toContain("500");
+    expect(screen.getByText(`11/09 ${NXT_CLOSING_NOTE}`)).toBeTruthy();
+
+    await passTo("2026-11-10T06:00:00+09:00");
+    expect(quantities()).not.toContain("500");
+    expect(screen.queryByText(`11/09 ${NXT_CLOSING_NOTE}`)).toBeNull();
+    view.client.clear();
+    view.unmount();
+  });
+
+  test(`${name}: NXT 지원 종목을 새벽에 새로 열어도 서버의 전날 20:00 마감 호가를 보인다`, async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(Date.parse("2026-11-10T01:15:35+09:00"));
+    const env = setupOrderEnv({ nxtEnabled: true });
+    env.orderBook = ZERO_SNAPSHOT;
+    env.quoteDepthPoints = [depthPoint("15:30:00", 1), depthPoint("19:59:00", 2)];
+    const view = renderWithProviders(element());
+    await waitFor(() => expect(screen.getByText(`11/09 ${NXT_CLOSING_NOTE}`)).toBeTruthy());
+    expect(quantities()).toContain("1,000");
+    const asked = env.api.calls.find((call) => call.pathname.endsWith("/quote-depth"));
+    expect(asked?.url.search).toContain("from=2026-11-09&to=2026-11-09");
+    expect(env.quoteDepthCalls()).toBe(1);
+    view.client.clear();
+    view.unmount();
+  });
+
   for (const [kind, snapshot] of [["잔량이 0인", ZERO_SNAPSHOT], ["빈", EMPTY_SNAPSHOT]] as const) {
     test(`${name}: 숨긴 창을 다음 날 다시 열어 ${kind} 호가를 받으면 전날 잔량을 보이지 않고 15:30 뒤에는 그날 마감 호가를 묻는다`, async () => {
       const target = hideable(element());
@@ -295,7 +344,7 @@ for (const { name, element } of WINDOWS) {
     });
   }
 
-  test(`${name}: 창을 닫지 않고 자정을 넘기면 전날 마감 호가가 사라진다`, async () => {
+  test(`${name}: 창을 닫지 않고 자정을 넘기면 마감 호가에 날짜가 붙고 다음 거래일 06:00에 사라진다`, async () => {
     const { env, view } = await openAt("15:29:30", element());
     await emit(env, depthFrame("15:29:58", 1));
     await act(async () => {
@@ -308,7 +357,11 @@ for (const { name, element } of WINDOWS) {
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
-    expect(screen.queryByText(CLOSING_NOTE)).toBeNull();
+    expect(screen.getByText(`11/09 ${CLOSING_NOTE}`)).toBeTruthy();
+    expect(quantities()).toContain("500");
+
+    await passTo("2026-11-10T06:00:00+09:00");
+    expect(screen.queryByText(`11/09 ${CLOSING_NOTE}`)).toBeNull();
     expect(quantities()).not.toContain("500");
     view.client.clear();
     view.unmount();

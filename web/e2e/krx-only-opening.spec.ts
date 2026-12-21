@@ -1,5 +1,5 @@
 import { postToEngine, registeredSymbols, test, tradingMs, tradingStamp } from "./fixtures/direct-app";
-import { BALANCE_HOLDING, captureOpening, DAY_MS, type DayPrices, ETF, expectBlankLadders, expectBlankPriceCells, expectDayPrices, expectFilledLadders, expectPriceCells, openOpening, sendBook, sendTrade, YESTERDAY, YESTERDAY_BEFORE_OPEN } from "./fixtures/krx-only-opening";
+import { BALANCE_HOLDING, captureOpening, DAY_MS, type DayPrices, ETF, expectBlankLadders, expectBlankPriceCells, expectDayPrices, expectFilledLadders, expectNoQuantities, expectPriceCells, openOpening, sendBook, sendTrade, YESTERDAY, YESTERDAY_BEFORE_OPEN } from "./fixtures/krx-only-opening";
 import { cell, expect, shellAlert } from "./harness";
 
 const minutes = (count: number): number => count * 60_000;
@@ -149,11 +149,13 @@ test.describe("장전에서 정규장까지", () => {
     await captureOpening(app, "flow-0900");
   });
 
-  test("NXT에서도 거래되는 종목은 08:37에 가격과 호가를 그대로 보인다", async ({ page, scenario, kiwoom, hub }) => {
+  test("NXT에서도 거래되는 종목은 08:37에 현재가는 그대로 두고 전날 호가의 잔량을 비웠다가 당일 호가가 오면 채운다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, { nxtEnabled: true });
     await expectPriceCells(app, { price: "35,400", change: "+400", changeRate: "+1.14%" });
-    await expectFilledLadders(app, 35_405, 35_400);
     await expectDayPrices(app, "35,400", YESTERDAY);
+    await expectNoQuantities(app);
     await captureOpening(app, "nxt-0837");
+    sendBook(app, "08:37:05", 35_400, null);
+    await expectFilledLadders(app, 35_405, 35_400);
   });
 });

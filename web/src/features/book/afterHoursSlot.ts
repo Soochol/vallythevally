@@ -44,7 +44,7 @@ function isWeekendDay(day: number): boolean {
   return weekday === 0 || weekday === 6;
 }
 
-function isTradingDay(day: number, today: number, calendar: TradingCalendar): boolean {
+export function isTradingDay(day: number, today: number, calendar: TradingCalendar): boolean {
   if (day === today && calendar.closedToday !== undefined) return !calendar.closedToday;
   const date = kstIsoDateOf(day).replaceAll("-", "");
   if (calendar.openOverrides.includes(date)) return true;
@@ -52,7 +52,7 @@ function isTradingDay(day: number, today: number, calendar: TradingCalendar): bo
   return !isWeekendDay(day);
 }
 
-function previousTradingDay(today: number, calendar: TradingCalendar): number {
+export function previousTradingDay(today: number, calendar: TradingCalendar): number {
   for (let day = today - 1; day >= today - LOOKBACK_DAYS; day--) {
     if (isTradingDay(day, today, calendar)) return day;
   }

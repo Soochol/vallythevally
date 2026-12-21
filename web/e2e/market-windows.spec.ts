@@ -5,6 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
+import { MORNING } from "./fixtures/book-time";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, test, pollSaved } from "./harness";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
@@ -204,7 +205,7 @@ test("폭 280px 10호가 창에는 잘린 숫자가 없다", async ({ page, scen
   await group.evaluate((el) => { el.style.width = "280px"; });
   await expect.poll(async () => Math.round((await group.boundingBox())!.width)).toBe(280);
   const sub = await subOf(scenario, "book");
-  scenario.live.emit({ type: "feed_book", sub, book: { t: 1, asks: BOOK.asks.map((level) => ({ price: level.price, qty: level.quantity + 11_111 })), bids: BOOK.bids.map((level) => ({ price: level.price, qty: level.quantity - 11_111 })), totalAskQty: 12_345_679, totalBidQty: 23_456_788, expected: null } });
+  scenario.live.emit({ type: "feed_book", sub, book: { t: MORNING + 1, asks: BOOK.asks.map((level) => ({ price: level.price, qty: level.quantity + 11_111 })), bids: BOOK.bids.map((level) => ({ price: level.price, qty: level.quantity - 11_111 })), totalAskQty: 12_345_679, totalBidQty: 23_456_788, expected: null } });
   await expect(page.locator(".mw-qty-value").first()).toHaveText("1,245,687");
   const clipped = await page.getByTestId("book-window").evaluate((root) => {
     const found: string[] = [];

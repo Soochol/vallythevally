@@ -4,12 +4,14 @@ import type { FeedAfterHoursTotals } from "../../api/generated/FeedAfterHoursTot
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { kstDay } from "../../lib/kst";
+import { kstDay, kstDayStart, kstDayStartOf } from "../../lib/kst";
 import { isTradingSession, openingAuctionAt, regularOpenAt } from "../../lib/krxOpening";
-import { DEFAULT_TRADING_HOURS, type TradingHours } from "../../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, secondOfKstDay, sessionSchedule, type TradingHours, tradingHoursForDay } from "../../lib/marketSession";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
-import { type AfterHoursTotals, isAfterRegularClose, isWithinClosingBook, regularCloseOf } from "./sessionWindows";
+import { previousTradingDay, type TradingCalendar } from "./afterHoursSlot";
+import { type ClosingCut, closingDayOf, type ClosingSession, isWithinClosingBook, WEEKDAY_CALENDAR } from "./closingSession";
+import type { AfterHoursTotals } from "./sessionWindows";
 
 export interface BookView {
   readonly t: number | null;
@@ -40,9 +42,6 @@ function withChange(previous: readonly BookLevel[] | null, raw: readonly RawLeve
   return raw.map(({ price, quantity }) => ({ price, quantity, change: previous === null ? 0 : (before.has(price) ? quantity - before.get(price)! : 0) }));
 }
 
-const KST_OFFSET_SECONDS = 9 * 3600;
-const DAY_SECONDS = 86_400;
-
 function snapshotTime(bookTime: string | null, fetchedAt: UnixSeconds | null): UnixSeconds | null {
   if (fetchedAt === null) return null;
   if (bookTime === null) return fetchedAt;
@@ -52,21 +51,29 @@ function snapshotTime(bookTime: string | null, fetchedAt: UnixSeconds | null): U
   const minutes = Number(match[2]);
   const seconds = Number(match[3]);
   if (hours > 23 || minutes > 59 || seconds > 59) return fetchedAt;
-  const kstSeconds = fetchedAt + KST_OFFSET_SECONDS;
-  const kstMidnight = kstSeconds - (((kstSeconds % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS);
-  return kstMidnight + hours * 3600 + minutes * 60 + seconds - KST_OFFSET_SECONDS;
+  return kstDayStart(fetchedAt) + hours * 3600 + minutes * 60 + seconds;
 }
 
 const BOOK_CLOCK_SKEW_SECONDS = 60;
 
-function isPastSnapshot(
-  bookTime: string | null,
-  receivedAt: UnixSeconds | null,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): boolean {
-  if (receivedAt === null || receivedAt >= regularOpenAt(receivedAt, hours)) return false;
+interface SnapshotDepthTime {
+  readonly at: UnixSeconds | null;
+  readonly past: boolean;
+}
+
+function snapshotDepthTime(bookTime: string | null, receivedAt: UnixSeconds | null, calendar: TradingCalendar): SnapshotDepthTime {
   const bookAt = snapshotTime(bookTime, receivedAt);
-  return bookTime === null || bookAt === null || bookAt > receivedAt + BOOK_CLOCK_SKEW_SECONDS || bookAt < openingAuctionAt(receivedAt, hours);
+  if (receivedAt === null || bookAt === null) return { at: bookAt, past: false };
+  const today = kstDay(receivedAt);
+  const closingDay = closingDayOf(receivedAt, calendar);
+  const hours = tradingHoursForDay(closingDay, calendar.tradingHours);
+  const beforeOpen = closingDay === today && receivedAt < regularOpenAt(receivedAt, hours);
+  const carriedOver = beforeOpen && bookAt > receivedAt + BOOK_CLOCK_SKEW_SECONDS;
+  const day = carriedOver ? previousTradingDay(today, calendar) : closingDay;
+  return {
+    at: kstDayStartOf(day) + (bookTime === null && day < today ? sessionSchedule(hours).regularClose : secondOfKstDay(bookAt)),
+    past: beforeOpen && (carriedOver || bookTime === null || bookAt < openingAuctionAt(receivedAt, hours)),
+  };
 }
 
 function hasLevels(view: BookView): boolean {
@@ -158,13 +165,13 @@ export function acceptSnapshot(
   book: OrderBook,
   fetchedAt: UnixSeconds | null = null,
   serverReceivedAt: UnixSeconds | null = fetchedAt,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
+  calendar: TradingCalendar = WEEKDAY_CALENDAR,
 ): BookState {
   if (state.phase === "live") return state;
   const expected = book.expected && book.expected.price > 0 ? { price: book.expected.price, qty: book.expected.qty } : null;
   const asks = withChange(null, book.asks);
   const bids = withChange(null, book.bids);
-  const snapshotAt = snapshotTime(book.bookTime, serverReceivedAt);
+  const { at: snapshotAt, past: pastDepth } = snapshotDepthTime(book.bookTime, serverReceivedAt, calendar);
   const next: BookView = {
     asks,
     bids,
@@ -173,7 +180,7 @@ export function acceptSnapshot(
     expected,
     t: expected !== null ? snapshotTime(book.bookTime, fetchedAt) : null,
     depthAt: depthStamp({ asks, bids }, snapshotAt),
-    ...(isPastSnapshot(book.bookTime, serverReceivedAt, hours) ? { pastDepth: true } : {}),
+    ...(pastDepth ? { pastDepth: true } : {}),
   };
   if (state.phase === "snapshot") {
     const view = retainPreviousLevels(state.view, next, snapshotAt);
@@ -246,50 +253,46 @@ export function lastDepthUntil(points: readonly QuoteDepthPoint[], until: UnixSe
 
 const viewOf = (book: BookState): BookView | null => (book.phase === "empty" ? null : book.view);
 
+export type KeptDepths = Readonly<Record<ClosingCut, BookView | null>>;
+
 export function keepClosingDepth(
   kept: BookView | null,
   book: BookState,
+  cut: ClosingCut,
   hours: TradingHours = DEFAULT_TRADING_HOURS,
 ): BookView | null {
   const view = viewOf(book);
-  if (view?.depthAt === undefined || !isWithinClosingBook(view.depthAt, hours) || view.pastDepth === true) return kept;
-  if (kept?.depthAt !== undefined && kstDay(kept.depthAt) === kstDay(view.depthAt) && kept.depthAt > view.depthAt) {
-    return kept;
+  if (view?.depthAt === undefined || !isWithinClosingBook(view.depthAt, cut, hours) || (cut === "regular" && view.pastDepth === true)) return kept;
+  return kept?.depthAt !== undefined && kept.depthAt > view.depthAt ? kept : view;
+}
+
+export function keepClosingDepths(kept: KeptDepths, book: BookState, hours: TradingHours = DEFAULT_TRADING_HOURS): KeptDepths {
+  const regular = keepClosingDepth(kept.regular, book, "regular", hours);
+  const nxt = keepClosingDepth(kept.nxt, book, "nxt", hours);
+  return regular === kept.regular && nxt === kept.nxt ? kept : { regular, nxt };
+}
+
+const isPastDepth = (view: BookView, session: ClosingSession): boolean => {
+  if (!session.ongoing) return view.depthAt !== undefined && kstDay(view.depthAt) < session.day;
+  const time = levelsTime(view);
+  return (session.waitsForAuction && view.pastDepth === true) || (time !== null && time < session.openingAt);
+};
+
+function latestDepthOf(session: ClosingSession, book: BookState, kept: BookView | null): BookView | null {
+  let latest: BookView | null = null;
+  for (const view of [viewOf(book), kept]) {
+    if (view?.depthAt === undefined || isPastDepth(view, session)) continue;
+    if (latest?.depthAt === undefined || view.depthAt > latest.depthAt) latest = view;
   }
-  return view;
+  return latest;
 }
 
-const isFromToday = (view: BookView | null, now: UnixSeconds): boolean => view?.depthAt !== undefined && view.pastDepth !== true && kstDay(view.depthAt) === kstDay(now);
-
-function latestDepthToday(book: BookState, kept: BookView | null, now: UnixSeconds): BookView | null {
-  const current = viewOf(book);
-  const currentToday = isFromToday(current, now) ? current : null;
-  const keptToday = isFromToday(kept, now) ? kept : null;
-  if (currentToday === null) return keptToday;
-  if (keptToday === null) return currentToday;
-  return (keptToday.depthAt ?? 0) > (currentToday.depthAt ?? 0) ? keptToday : currentToday;
+export function needsClosingDepth(book: BookState, kept: BookView | null, now: UnixSeconds, session: ClosingSession): boolean {
+  return now >= session.closeAt && (latestDepthOf(session, book, kept)?.depthAt ?? 0) < session.completeFrom;
 }
 
-export function needsClosingDepth(
-  book: BookState,
-  kept: BookView | null,
-  now: UnixSeconds,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): boolean {
-  return isAfterRegularClose(now, hours) && (latestDepthToday(book, kept, now)?.depthAt ?? 0) < regularCloseOf(now, hours);
-}
-
-function withoutPastDepth(
-  book: BookState,
-  now: UnixSeconds,
-  closedToday: boolean | undefined,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): BookState {
-  if (book.phase === "empty") return book;
-  const past =
-    isDifferentKstDay(book.view.depthAt ?? null, now) ||
-    (isTradingSession(now, closedToday, hours) && isBeforeOpening(book.view, now, hours));
-  if (!past) return book;
+function withoutPastDepth(book: BookState, session: ClosingSession): BookState {
+  if (book.phase === "empty" || !isPastDepth(book.view, session)) return book;
   const { extractedRange: _dropped, ...rest } = book.view;
   return { ...book, view: { ...rest, asks: [], bids: [], totalAsk: 0, totalBid: 0, depthAt: undefined } };
 }
@@ -310,17 +313,16 @@ function servedDepth(point: QuoteDepthPoint): BookView {
 
 const minuteOf = (time: UnixSeconds): number => Math.floor(time / 60);
 
-export function krxOnlyBook(
+export function closingBook(
   book: BookState,
   kept: BookView | null,
   served: QuoteDepthPoint | null,
   now: UnixSeconds,
-  closedToday?: boolean,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
+  session: ClosingSession,
 ): BookState {
-  const current = withoutPastDepth(book, now, closedToday, hours);
-  if (!isAfterRegularClose(now, hours)) return current;
-  const held = latestDepthToday(current, kept, now);
+  const current = withoutPastDepth(book, session);
+  if (now < session.closeAt) return current;
+  const held = latestDepthOf(session, current, kept);
   const depth = served !== null && minuteOf(served.t) > minuteOf(held?.depthAt ?? 0) ? servedDepth(served) : held;
   const view = viewOf(current);
   if (depth === null || depth === view) return current;

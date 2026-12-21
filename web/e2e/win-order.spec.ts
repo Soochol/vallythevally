@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
+import { MORNING } from "./fixtures/book-time";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, windowHeader } from "./harness";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { BASE, CODE, DIRECT_ACCOUNT_REF, HELD, cellAt, center, chipAt, commandOf, confirmOrdersOn, dragChip, emitAccountUpdate, feedSubscriptions, holdOrderIntent, holdOrderWrite, intentIds, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, accountData, snapshot, status, test, tradingApi, venueScene, win, writesTo } from "./order-window";
@@ -16,7 +17,7 @@ test("더블클릭이 그 가격에 지정가 신규를 내고 실시간 호가�
     sub = message?.type === "subscribe_feed" ? message.sub : "";
     return sub;
   }).not.toBe("");
-  const book: FeedBook = { t: 1, asks: [{ price: 70_100, qty: 50 }, { price: 70_200, qty: 40 }], bids: [{ price: 70_000, qty: 80 }, { price: 69_900, qty: 60 }], totalAskQty: 90, totalBidQty: 140, expected: null };
+  const book: FeedBook = { t: MORNING + 1, asks: [{ price: 70_100, qty: 50 }, { price: 70_200, qty: 40 }], bids: [{ price: 70_000, qty: 80 }, { price: 69_900, qty: 60 }], totalAskQty: 90, totalBidQty: 140, expected: null };
   scenario.live.emit({ type: "feed_book", sub, book });
   await expect(page.getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
   await expect(cellAt(page, "buy", 70_000)).toBeVisible();
@@ -45,10 +46,10 @@ test("잔량이 바뀌면 증감 글자가 잔량 칸 바깥 끝에 서고 주�
     sub = message?.type === "subscribe_feed" ? message.sub : "";
     return sub;
   }).not.toBe("");
-  const first: FeedBook = { t: 1, asks: [{ price: 70_100, qty: 50 }], bids: [{ price: 70_000, qty: 80 }], totalAskQty: 50, totalBidQty: 80, expected: null };
+  const first: FeedBook = { t: MORNING + 1, asks: [{ price: 70_100, qty: 50 }], bids: [{ price: 70_000, qty: 80 }], totalAskQty: 50, totalBidQty: 80, expected: null };
   scenario.live.emit({ type: "feed_book", sub, book: first });
   await expect(page.getByTestId("price-ladder").locator(".mw-qty-value")).toHaveCount(2);
-  scenario.live.emit({ type: "feed_book", sub, book: { ...first, t: 2, asks: [{ price: 70_100, qty: 70 }], bids: [{ price: 70_000, qty: 30 }] } });
+  scenario.live.emit({ type: "feed_book", sub, book: { ...first, t: MORNING + 2, asks: [{ price: 70_100, qty: 70 }], bids: [{ price: 70_000, qty: 30 }] } });
   const ladder = page.getByTestId("price-ladder");
   const ask = ladder.locator(".mw-qty[data-side=ask]").filter({ has: page.locator(".mw-qty-change") });
   const bid = ladder.locator(".mw-qty[data-side=bid]").filter({ has: page.locator(".mw-qty-change") });
@@ -1105,7 +1106,7 @@ test("가격이 빈 단이 낀 0D 프레임이 와도 호가주문 사다리의 
     return sub;
   }).not.toBe("");
   const full: FeedBook = {
-    t: 1,
+    t: MORNING + 1,
     asks: Array.from({ length: 10 }, (_, i) => ({ price: 70_100 + 100 * i, qty: 10 + i })),
     bids: Array.from({ length: 10 }, (_, i) => ({ price: 70_000 - 100 * i, qty: 20 + i })),
     totalAskQty: 1_000,
@@ -1116,7 +1117,7 @@ test("가격이 빈 단이 낀 0D 프레임이 와도 호가주문 사다리의 
   scenario.live.emit({ type: "feed_book", sub, book: full });
   await expect(quantities).toHaveCount(20);
   const shown = await quantities.allTextContents();
-  scenario.live.emit({ type: "feed_book", sub, book: { ...full, t: 2, asks: full.asks.map((level, i) => (i === 2 ? null : level)), bids: full.bids.map((level, i) => (i === 4 || i === 5 ? null : level)) } });
+  scenario.live.emit({ type: "feed_book", sub, book: { ...full, t: MORNING + 2, asks: full.asks.map((level, i) => (i === 2 ? null : level)), bids: full.bids.map((level, i) => (i === 4 || i === 5 ? null : level)) } });
   await expect(page.getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
   const blanked = ["12", "24", "25"];
   await expect(quantities).toHaveText(shown.filter((text) => !blanked.includes(text)));

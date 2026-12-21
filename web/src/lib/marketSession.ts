@@ -16,7 +16,9 @@ export const SESSION_LABEL: Readonly<Record<MarketSession, string>> = {
 
 const clockSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;
 
+export const CLOSING_BOOK_CLEAR_SECOND = clockSec(6, 0);
 export const FIRST_SESSION_SECOND = clockSec(8, 0);
+export const LAST_SESSION_SECOND = clockSec(20, 0);
 export const OPENING_AUCTION_READY_SECOND = clockSec(8, 49);
 export const REGULAR_OPEN_SECOND = clockSec(9, 0);
 export const REGULAR_CLOSE_SECOND = clockSec(15, 30);
@@ -173,7 +175,7 @@ export function secondOfKstDay(unixSeconds: UnixSeconds): number {
 
 export function isTradingHoursKst(unixSeconds: UnixSeconds): boolean {
   const second = secondOfKstDay(unixSeconds);
-  return second >= FIRST_SESSION_SECOND && second < clockSec(20, 0);
+  return second >= FIRST_SESSION_SECOND && second < LAST_SESSION_SECOND;
 }
 
 function isMarketOpenForDay(unixSeconds: UnixSeconds, closedToday?: boolean): boolean {
@@ -204,7 +206,7 @@ export function sessionLabelOf(session: MarketSession, closedToday: boolean): st
 
 export const POLL_GRACE_SECONDS = 3600;
 
-const POLL_END_SECOND = clockSec(20, 0) + POLL_GRACE_SECONDS;
+const POLL_END_SECOND = LAST_SESSION_SECOND + POLL_GRACE_SECONDS;
 
 export function isPollWindowKst(unixSeconds: UnixSeconds, closedToday?: boolean): boolean {
   if (closedToday === true) return false;

@@ -2,7 +2,10 @@ import { expect, test } from "vitest";
 import type { FeedBook } from "../../api/generated/FeedBook";
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
-import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, awaitsOpeningDepth, type BookState, EMPTY_BOOK, keepClosingDepth, krxOnlyBook, lastDepthUntil, needsClosingDepth, resumeAfterHours, resumeBook, stripTotals } from "./bookModel";
+import type { TradingHours } from "../../lib/marketSession";
+import type { TradingCalendar } from "./afterHoursSlot";
+import { acceptAfterHoursLive, acceptAfterHoursSnapshot, acceptLive, acceptSnapshot, awaitsOpeningDepth, type BookState, type BookView, closingBook, EMPTY_BOOK, keepClosingDepth, lastDepthUntil, needsClosingDepth, resumeAfterHours, resumeBook, stripTotals } from "./bookModel";
+import { type ClosingCut, closingSessionOf, WEEKDAY_CALENDAR } from "./closingSession";
 
 const snapshot: OrderBook = { symbol: "005930", asks: [{ price: 101, quantity: 10 }], bids: [{ price: 100, quantity: 20 }], totalAskQuantity: 10, totalBidQuantity: 20, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null };
 const live = (asks: [number, number][], bids: [number, number][]): FeedBook => ({
@@ -390,6 +393,14 @@ test("마감 호가 점은 기준 시각 이하에서 잔량이 있는 마지막
 });
 
 const at = (clock: string, date = "2026-11-09"): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
+const calendarOf = (closedToday?: boolean, hours?: TradingHours): TradingCalendar => ({ ...WEEKDAY_CALENDAR, closedToday, ...(hours === undefined ? {} : { tradingHours: { "20261109": hours } }) });
+const sessionAt = (now: number, cut: ClosingCut = "regular", closedToday?: boolean, hours?: TradingHours) => closingSessionOf(now, calendarOf(closedToday, hours), "combined", cut === "nxt");
+const krxOnlyBook = (book: BookState, kept: BookView | null, served: QuoteDepthPoint | null, now: number, closedToday?: boolean, hours?: TradingHours): BookState =>
+  closingBook(book, kept, served, now, sessionAt(now, "regular", closedToday, hours));
+const nxtBook = (book: BookState, kept: BookView | null, served: QuoteDepthPoint | null, now: number, closedToday?: boolean): BookState =>
+  closingBook(book, kept, served, now, sessionAt(now, "nxt", closedToday));
+const keepRegular = (kept: BookView | null, book: BookState, hours?: TradingHours) => keepClosingDepth(kept, book, "regular", hours);
+const needsRegular = (book: BookState, kept: BookView | null, now: number, hours?: TradingHours) => needsClosingDepth(book, kept, now, sessionAt(now, "regular", undefined, hours));
 const depthAt = (t: number): BookState => acceptLive(EMPTY_BOOK, { ...fullFrame(), t });
 const zeroAt = (state: BookState, t: number): BookState => acceptLive(state, { ...zeroQuantity(fullFrame()), t });
 const shownOf = (state: BookState) => {
@@ -399,27 +410,27 @@ const shownOf = (state: BookState) => {
 
 test("15:30 뒤 잔량이 0인 호가에는 남겨 둔 마감 호가를 채우고 15:30 전에는 받은 그대로 둔다", () => {
   const open = depthAt(at("15:29:58"));
-  const kept = keepClosingDepth(null, open);
+  const kept = keepRegular(null, open);
   const zeroed = zeroAt(open, at("15:29:59"));
-  expect(keepClosingDepth(kept, zeroed)).toBe(kept);
+  expect(keepRegular(kept, zeroed)).toBe(kept);
   expect(krxOnlyBook(zeroed, kept, null, at("15:29:59"))).toBe(zeroed);
   const held = shownOf(krxOnlyBook(zeroed, kept, null, at("15:30:00")));
   expect([held.totalAsk, held.totalBid, held.depthAt]).toEqual([5_500, 550, at("15:29:58")]);
 });
 
 test("15:31 뒤에 받은 잔량은 마감 호가로 남기지 않는다", () => {
-  const kept = keepClosingDepth(null, depthAt(at("15:30:40")));
-  expect(keepClosingDepth(kept, depthAt(at("16:20:00")))).toBe(kept);
+  const kept = keepRegular(null, depthAt(at("15:30:40")));
+  expect(keepRegular(kept, depthAt(at("16:20:00")))).toBe(kept);
 });
 
-test("전날 잔량은 날짜가 바뀌면 호가에서도 남겨 둔 마감 호가에서도 쓰지 않는다", () => {
+test("전날 잔량은 다음 거래일 06:00부터 호가에서도 남겨 둔 마감 호가에서도 쓰지 않는다", () => {
   const open = depthAt(at("15:29:58"));
-  const kept = keepClosingDepth(null, open);
-  for (const now of [at("00:00:00", "2026-11-10"), at("15:40:00", "2026-11-10")]) {
+  const kept = keepRegular(null, open);
+  for (const now of [at("06:00:00", "2026-11-10"), at("15:40:00", "2026-11-10")]) {
     const shown = shownOf(krxOnlyBook(open, kept, null, now));
     expect([shown.asks, shown.bids, shown.totalAsk, shown.totalBid]).toEqual([[], [], 0, 0]);
   }
-  expect(needsClosingDepth(open, kept, at("15:40:00", "2026-11-10"))).toBe(true);
+  expect(needsRegular(open, kept, at("15:40:00", "2026-11-10"))).toBe(true);
 });
 
 test("서버의 마감 호가 점은 빈 상태나 잔량 없는 호가를 채우고 총잔량은 단의 합이다", () => {
@@ -438,9 +449,9 @@ test("서버의 마감 호가 점은 받아 둔 잔량보다 뒤 분일 때만 �
   const served = point(at("15:30:00"), [[101, 5]], [[100, 6]]);
   const closing = depthAt(at("15:30:40"));
   expect(krxOnlyBook(closing, null, served, now)).toBe(closing);
-  expect(needsClosingDepth(closing, null, now)).toBe(false);
+  expect(needsRegular(closing, null, now)).toBe(false);
   const morning = depthAt(at("10:00:00"));
-  expect(needsClosingDepth(morning, null, now)).toBe(true);
+  expect(needsRegular(morning, null, now)).toBe(true);
   expect(shownOf(krxOnlyBook(morning, null, served, now)).depthAt).toBe(at("15:30:00"));
 });
 
@@ -488,9 +499,9 @@ test("같은 날 숨겼다가 복귀한 뒤 빈 단이 낀 프레임은 앞 실�
 });
 
 test("같은 날 더 이른 스냅샷이 와도 더 최신 마감 호가 캐시를 덮어쓰지 않는다", () => {
-  const newer = keepClosingDepth(null, depthAt(at("15:29:58")));
+  const newer = keepRegular(null, depthAt(at("15:29:58")));
   const older = depthAt(at("15:29:45"));
-  expect(keepClosingDepth(newer, older)).toBe(newer);
+  expect(keepRegular(newer, older)).toBe(newer);
   expect(shownOf(krxOnlyBook(older, newer, null, at("16:30:00"))).depthAt).toBe(at("15:29:58"));
 });
 
@@ -502,14 +513,14 @@ const isBlank = (state: BookState): boolean => {
 
 test.each(["15:30:00", "08:30:00", null])("08:37에 받은 호가 시각 %s 호가는 마감 호가로 남기지 않고 KRX 전용 종목에서 비운다", (bookTime) => {
   const yesterday = receivedAt("08:37:00", bookTime);
-  expect(keepClosingDepth(null, yesterday)).toBeNull();
+  expect(keepRegular(null, yesterday)).toBeNull();
   for (const now of [at("08:37:00"), at("08:50:00"), at("09:00:00"), at("15:40:00")]) expect(isBlank(krxOnlyBook(yesterday, null, null, now))).toBe(true);
-  expect(needsClosingDepth(yesterday, null, at("15:40:00"))).toBe(true);
+  expect(needsRegular(yesterday, null, at("15:40:00"))).toBe(true);
 });
 
 test("전날 호가를 받은 뒤 빈 실시간 호가가 와도 전날 호가를 되살리거나 다음 호가의 빈 단을 채우는 데 쓰지 않는다", () => {
   const yesterday = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: fullFrame().asks.flatMap((level) => (level ? [{ price: level.price, quantity: level.qty }] : [])), bookTime: "15:30:00" }, at("08:37:00"));
-  const emptied = acceptLive(yesterday, { ...fullFrame(), asks: [], bids: [], t: at("08:50:01") });
+  const emptied = acceptLive(yesterday, { ...fullFrame(), asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, t: at("08:50:01") });
   expect(isBlank(krxOnlyBook(emptied, null, null, at("08:50:01")))).toBe(true);
   expect(shownOf(acceptLive(emptied, { ...withHole(fullFrame(), "asks", 3), t: at("08:50:02") })).asks).toHaveLength(9);
 });
@@ -526,10 +537,13 @@ test.each([["08:49:31", "08:49:30"], ["09:00:05", "15:30:00"]])("%s에 받은 �
   expect(krxOnlyBook(received, null, null, at(clock))).toBe(received);
 });
 
-test("휴장일과 08:00 전에는 08:37에 받은 마지막 호가를 그대로 둔다", () => {
+test("휴장일과 06:00 전에는 받은 마지막 호가를 그대로 둔다", () => {
   const last = receivedAt("08:37:00", "15:30:00");
   expect(krxOnlyBook(last, null, null, at("08:37:00"), true)).toBe(last);
-  expect(krxOnlyBook(last, null, null, at("07:59:59"), false)).toBe(last);
+  const nightly = receivedAt("01:00:00", "15:30:00");
+  expect(shownOf(nightly).depthAt).toBe(at("15:30:00", "2026-11-06"));
+  expect(krxOnlyBook(nightly, null, null, at("05:59:59"))).toBe(nightly);
+  expect(isBlank(krxOnlyBook(nightly, null, null, at("06:00:00")))).toBe(true);
 });
 
 test("비운 호가창은 09:00 전이거나 전날 호가를 들고 있으면 당일 호가를 기다리고, 당일 호가가 오면 기다리지 않는다", () => {
@@ -548,29 +562,29 @@ test("개장 지연일(수능 10:00~16:30)은 KRX 전용 호가의 개장 대기
   expect(isBlank(krxOnlyBook(early, null, null, at("09:49:30"), false, csat))).toBe(true);
   expect(krxOnlyBook(opening, null, null, at("09:49:30"), false, csat)).toBe(opening);
 
-  const emptyAt0955 = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 }, at("09:55:00"), at("09:55:00"), csat);
+  const emptyAt0955 = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 }, at("09:55:00"), at("09:55:00"), calendarOf(undefined, csat));
   expect(awaitsOpeningDepth(emptyAt0955, krxOnlyBook(emptyAt0955, null, null, at("09:55:00"), false, csat), at("09:55:00"), false, csat)).toBe(true);
-  const emptyAt1001 = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 }, at("10:01:00"), at("10:01:00"), csat);
+  const emptyAt1001 = acceptSnapshot(EMPTY_BOOK, { ...snapshot, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0 }, at("10:01:00"), at("10:01:00"), calendarOf(undefined, csat));
   expect(awaitsOpeningDepth(emptyAt1001, krxOnlyBook(emptyAt1001, null, null, at("10:01:00"), false, csat), at("10:01:00"), false, csat)).toBe(false);
 
   const at1535 = depthAt(at("15:35:00"));
   const at1629 = depthAt(at("16:29:58"));
   const at1631 = depthAt(at("16:31:00"));
-  const kept1 = keepClosingDepth(null, at1535, csat);
+  const kept1 = keepRegular(null, at1535, csat);
   expect(kept1?.depthAt).toBe(at("15:35:00"));
-  const kept2 = keepClosingDepth(kept1, at1629, csat);
+  const kept2 = keepRegular(kept1, at1629, csat);
   expect(kept2?.depthAt).toBe(at("16:29:58"));
-  expect(keepClosingDepth(kept2, at1631, csat)).toBe(kept2);
+  expect(keepRegular(kept2, at1631, csat)).toBe(kept2);
 
   const zeroedAt1540 = zeroAt(at1535, at("15:40:00"));
-  expect(needsClosingDepth(zeroedAt1540, kept1, at("15:40:00"), csat)).toBe(false);
+  expect(needsRegular(zeroedAt1540, kept1, at("15:40:00"), csat)).toBe(false);
   expect(krxOnlyBook(zeroedAt1540, kept1, null, at("15:40:00"), false, csat)).toBe(zeroedAt1540);
 
   const zeroedAt1630 = zeroAt(at1629, at("16:30:05"));
-  expect(needsClosingDepth(zeroedAt1630, kept2, at("16:30:05"), csat)).toBe(true);
+  expect(needsRegular(zeroedAt1630, kept2, at("16:30:05"), csat)).toBe(true);
   expect(shownOf(krxOnlyBook(zeroedAt1630, kept2, null, at("16:30:05"), false, csat)).depthAt).toBe(at("16:29:58"));
   const at1630 = depthAt(at("16:30:20"));
-  expect(needsClosingDepth(at1630, null, at("16:40:00"), csat)).toBe(false);
+  expect(needsRegular(at1630, null, at("16:40:00"), csat)).toBe(false);
 });
 
 test("extractedRange는 acceptLive에서 저장되고 빈 프레임 유지 시 보존되며 일반 0D 프레임이 오면 지워진다", () => {
@@ -590,4 +604,58 @@ test("extractedRange는 acceptLive에서 저장되고 빈 프레임 유지 시 �
   const fromSnapshot = acceptSnapshot(EMPTY_BOOK, snapshot);
   if (fromSnapshot.phase !== "snapshot") throw new Error("snapshot");
   expect(fromSnapshot.view.extractedRange).toBeUndefined();
+});
+
+test("마감 잔량은 자정·주말·휴장일을 넘겨 남고 다음 거래일 06:00에 비운다", () => {
+  const friday = depthAt(at("15:29:58", "2026-11-13"));
+  const kept = keepRegular(null, friday);
+  const zeroed = zeroAt(friday, at("18:00:00", "2026-11-13"));
+  const held = [at("00:00:00", "2026-11-14"), at("12:00:00", "2026-11-15"), at("05:59:59", "2026-11-16")];
+  for (const now of held) expect(shownOf(krxOnlyBook(zeroed, kept, null, now)).depthAt).toBe(at("15:29:58", "2026-11-13"));
+  expect(shownOf(krxOnlyBook(zeroed, kept, null, at("10:00:00", "2026-11-16"), true)).depthAt).toBe(at("15:29:58", "2026-11-13"));
+  expect(shownOf(krxOnlyBook(zeroed, kept, null, at("06:00:00", "2026-11-16"))).asks).toEqual([]);
+});
+
+test("NXT 거래 종목은 20:00까지 받은 호가를 그대로 보이고 그 뒤에 잔량이 0이면 마지막 잔량을 채운다", () => {
+  const evening = depthAt(at("19:59:58"));
+  const kept = keepClosingDepth(null, evening, "nxt");
+  expect(keepRegular(null, evening)).toBeNull();
+  const zeroed = zeroAt(evening, at("19:59:59"));
+  expect(nxtBook(zeroed, kept, null, at("19:59:59"))).toBe(zeroed);
+  const lateZero = zeroAt(evening, at("20:00:05"));
+  for (const now of [at("20:00:05"), at("01:15:35", "2026-11-10"), at("05:59:59", "2026-11-10")]) {
+    expect(shownOf(nxtBook(lateZero, kept, null, now)).depthAt).toBe(at("19:59:58"));
+  }
+  for (const now of [at("06:00:00", "2026-11-10"), at("08:00:05", "2026-11-10")]) {
+    expect(isBlank(nxtBook(evening, kept, null, now))).toBe(true);
+  }
+  const morning = depthAt(at("08:00:03", "2026-11-10"));
+  expect(nxtBook(morning, kept, null, at("08:00:05", "2026-11-10"))).toBe(morning);
+});
+
+test("NXT 거래 종목은 장전에 받은 당일 호가를 보이고 전날 시각의 호가는 비운다", () => {
+  const shown = (clock: string, bookTime: string) => nxtBook(receivedAt(clock, bookTime), null, null, at(clock));
+  expect(isBlank(shown("07:00:00", "20:00:00"))).toBe(true);
+  expect(isBlank(shown("08:30:00", "20:00:00"))).toBe(true);
+  expect(isBlank(shown("08:30:00", "08:29:58"))).toBe(false);
+});
+
+test("20:00 분의 잔량을 받지 못한 NXT 거래 종목만 마감 호가를 묻는다", () => {
+  const night = at("01:00:00", "2026-11-10");
+  const session = sessionAt(night, "nxt");
+  expect(needsClosingDepth(EMPTY_BOOK, null, night, session)).toBe(true);
+  expect(needsClosingDepth(depthAt(at("15:30:00")), null, night, session)).toBe(true);
+  expect(needsClosingDepth(depthAt(at("19:59:10")), null, night, session)).toBe(false);
+  expect(needsClosingDepth(EMPTY_BOOK, null, at("07:00:00", "2026-11-10"), sessionAt(at("07:00:00", "2026-11-10"), "nxt"))).toBe(false);
+  const served = point(at("19:59:00"), [[101, 5]], [[100, 6]]);
+  expect(shownOf(nxtBook(depthAt(at("15:30:00")), null, served, night)).depthAt).toBe(at("19:59:00"));
+});
+
+test("NXT 거래 종목의 KRX 호가는 08:49 전에도 당일 호가를 보이고 15:30 마감 잔량을 남긴다", () => {
+  const krxVenue = (now: number) => closingSessionOf(now, WEEKDAY_CALENDAR, "krx", true);
+  const preopen = depthAt(at("08:35:00"));
+  expect(closingBook(preopen, null, null, at("08:35:00"), krxVenue(at("08:35:00")))).toBe(preopen);
+  const regular = depthAt(at("15:29:58"));
+  const now = at("20:30:00");
+  expect(shownOf(closingBook(zeroAt(regular, at("18:00:05")), keepRegular(null, regular), null, now, krxVenue(now))).depthAt).toBe(at("15:29:58"));
 });

@@ -6,6 +6,7 @@ import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../src/api/generated/TradingOpenOrder";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import type { Density } from "../src/persist/density";
+import { MORNING } from "./fixtures/book-time";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
 import { type Api, accountData, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoRowTops, infoTab, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
@@ -1198,7 +1199,7 @@ async function emitSingleBook(scenario: Scenario, asks: typeof SINGLE_PRICE_ASKS
     sub = message?.type === "subscribe_feed" ? message.sub : "";
     return sub;
   }).not.toBe("");
-  scenario.live.emit({ type: "feed_book", sub, book: { t: 1, asks, bids, totalAskQty: 0, totalBidQty: 0, expected: null } });
+  scenario.live.emit({ type: "feed_book", sub, book: { t: MORNING + 1, asks, bids, totalAskQty: 0, totalBidQty: 0, expected: null } });
 }
 
 test("단일가 호가에서 호가주문창은 6호가만 가운데 선 위·아래에 그리고 가격 있는 행의 주문 칸만 더블클릭 주문이 나간다", async ({ page, scenario }) => {
@@ -1263,7 +1264,7 @@ test("교차 호가에서도 매수 잔량은 아래 열 줄에 놓여 정보란
     sub = message?.type === "subscribe_feed" ? message.sub : "";
     return sub;
   }).not.toBe("");
-  scenario.live.emit({ type: "feed_book", sub, book: { t: 1, asks: [{ price: 70_100, qty: 50 }, { price: 70_200, qty: 40 }, { price: 70_300, qty: 30 }, { price: 70_400, qty: 20 }], bids: [{ price: 70_700, qty: 33 }, { price: 70_000, qty: 80 }], totalAskQty: 140, totalBidQty: 113, expected: null } });
+  scenario.live.emit({ type: "feed_book", sub, book: { t: MORNING + 1, asks: [{ price: 70_100, qty: 50 }, { price: 70_200, qty: 40 }, { price: 70_300, qty: 30 }, { price: 70_400, qty: 20 }], bids: [{ price: 70_700, qty: 33 }, { price: 70_000, qty: 80 }], totalAskQty: 140, totalBidQty: 113, expected: null } });
   const bestBidRow = ladderRows(page).nth(10);
   await expect(bestBidRow.locator(".mw-px-num")).toHaveText("70,700");
   await expect(bestBidRow.locator(".mw-qty[data-side=bid] .mw-qty-value")).toHaveText("33");

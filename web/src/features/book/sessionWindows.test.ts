@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { afterHoursSessionAt, CLOSING_BOOK_NOTE, closingBookNote, isNxtAfterAuction, isRegularSession, tradesAlongsideNxt, visibleAfterHours, visibleExpected } from "./sessionWindows";
+import { afterHoursSessionAt, isNxtAfterAuction, isRegularSession, tradesAlongsideNxt, visibleAfterHours, visibleExpected } from "./sessionWindows";
 
 const at = (date: string, clock: string): number => Date.parse(`${date}T${clock}+09:00`) / 1000;
 const WEDNESDAY = "2026-11-18";
@@ -149,17 +149,6 @@ test("NXT와 같이 거래되는 보기는 NXT 거래소와, NXT 가능 종목�
   expect(tradesAlongsideNxt("krx", true)).toBe(false);
 });
 
-test("마감 호가 표시는 NXT 미지원 종목에서 같은 날 15:30 뒤에 15:30 분의 호가일 때만 나온다", () => {
-  const regular = at(WEDNESDAY, "15:29:58");
-  expect(closingBookNote(regular, at(WEDNESDAY, "15:29:59"), false)).toBeNull();
-  expect(closingBookNote(regular, at(WEDNESDAY, "15:30:00"), false)).toBe(CLOSING_BOOK_NOTE);
-  expect(closingBookNote(at(WEDNESDAY, "15:30:00"), at(WEDNESDAY, "18:00:00"), false)).toBe(CLOSING_BOOK_NOTE);
-  expect(closingBookNote(regular, at(WEDNESDAY, "15:30:00"), true)).toBeNull();
-  expect(closingBookNote(undefined, at(WEDNESDAY, "15:30:00"), false)).toBeNull();
-  expect(closingBookNote(regular, at("2026-11-19", "09:00:00"), false)).toBeNull();
-  expect(closingBookNote(at(WEDNESDAY, "16:00:01"), at(WEDNESDAY, "16:00:02"), false)).toBeNull();
-});
-
 test.each([
   ["08:55:00", null],
   ["15:25:00", null],
@@ -233,14 +222,8 @@ test("08:00~20:00 밖의 사용자 지정 거래시간에서도 평일 시간외
   expect(visibleAfterHours(totalsAt(SATURDAY, "07:35:00"), at(SATURDAY, "07:35:00"), "combined", false, extended)).toBeNull();
 });
 
-test("개장 지연일(수능 10:00~16:30)은 마감 호가 안내·정규장·예상체결·NXT 애프터 동시호가가 10:00~16:30으로 이동한다", () => {
+test("개장 지연일(수능 10:00~16:30)은 정규장·예상체결·NXT 애프터 동시호가가 10:00~16:30으로 이동한다", () => {
   const csat = { openMinute: 600, closeMinute: 990 };
-
-  expect(closingBookNote(at(WEDNESDAY, "15:29:58"), at(WEDNESDAY, "15:30:00"), false, csat)).toBeNull();
-  expect(closingBookNote(at(WEDNESDAY, "16:29:58"), at(WEDNESDAY, "16:29:59"), false, csat)).toBeNull();
-  expect(closingBookNote(at(WEDNESDAY, "16:29:58"), at(WEDNESDAY, "16:30:00"), false, csat)).toBe("16:30 마감 호가");
-  expect(closingBookNote(at(WEDNESDAY, "16:30:00"), at(WEDNESDAY, "18:00:00"), false, csat)).toBe("16:30 마감 호가");
-  expect(closingBookNote(at(WEDNESDAY, "16:31:00"), at(WEDNESDAY, "18:00:00"), false, csat)).toBeNull();
 
   expect(isRegularSession(at(WEDNESDAY, "09:59:59"), csat)).toBe(false);
   expect(isRegularSession(at(WEDNESDAY, "10:00:00"), csat)).toBe(true);
