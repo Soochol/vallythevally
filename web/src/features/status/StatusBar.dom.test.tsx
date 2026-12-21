@@ -209,6 +209,11 @@ test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고
   client.clear();
 });
 
+test("상태 줄은 데스크톱 레일 여백을 위해 항상 data-rail 속성을 설정한다", () => {
+  renderWithProviders(<StatusBar />);
+  expect(screen.getByRole("contentinfo").getAttribute("data-rail")).toBe("");
+});
+
 test("push 모드 사이드 시트 실제 폭을 --status-comm에 반영하고 overlay 모드에서는 0px로 둔다", () => {
   const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
   let pushMatches = true;
