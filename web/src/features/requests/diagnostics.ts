@@ -18,6 +18,7 @@ const PHONE_SCREEN_LABELS: Readonly<Record<string, string>> = {
   flow: "수급",
   me: "내 정보",
   stock: "종목",
+  chat: "채팅",
   chart: "차트",
 };
 
