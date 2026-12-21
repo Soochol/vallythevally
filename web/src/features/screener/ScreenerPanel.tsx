@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerHistoryRow } from "../../api/generated/ScreenerHistoryRow";
@@ -53,8 +53,7 @@ import {
   todayKstDate,
 } from "./pastEligibility";
 import { PastPeriodBar } from "./PastPeriodBar";
-import type { PastKeyboardFocusRequest } from "./PastResultTable";
-const LazyPastResults = lazy(() => import("./PastResultTable").then((module) => ({ default: module.PastResults })));
+import { type PastKeyboardFocusRequest, PastResults } from "./PastResultTable";
 import type { PhoneScreenerViewProps } from "./PhoneScreenerView";
 import { dropPendingOpen, type MinuteOpenSync, openResult, pendingResultCode } from "./resultActions";
 import { type ResultTableDiff, useResultDiff } from "./resultDiff";
@@ -541,20 +540,18 @@ export function ScreenerPanel({
           )}
           {screen ? (
             isPast ? (
-              <Suspense fallback={null}>
-                <LazyPastResults
-                  windowId={id}
-                  screen={screen}
-                  run={pastRunForScreen}
-                  rows={pastRows}
-                  blocks={activePastBlocks}
-                  selectedKey={pastSelectedKey}
-                  keyboardFocus={pastKeyboardFocus}
-                  onSearch={runPast}
-                  onEdit={desktop ? () => setEditing(true) : () => openDialog(id)}
-                  onSelect={selectPastRow}
-                />
-              </Suspense>
+              <PastResults
+                windowId={id}
+                screen={screen}
+                run={pastRunForScreen}
+                rows={pastRows}
+                blocks={activePastBlocks}
+                selectedKey={pastSelectedKey}
+                keyboardFocus={pastKeyboardFocus}
+                onSearch={runPast}
+                onEdit={desktop ? () => setEditing(true) : () => openDialog(id)}
+                onSelect={selectPastRow}
+              />
             ) : (
               <Results
                 windowId={id}
