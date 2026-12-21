@@ -17,7 +17,7 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   for (const name of ["1분", "3분", "30분"]) {
     await opener.click();
     await expect(menu.locator(":scope")).toBeVisible();
-    await expect(menu.getByRole("menuitemradio")).toHaveCount(9);
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(11);
     for (const item of await menu.getByRole("menuitemradio").all()) {
       const bounds = await item.boundingBox();
       expect(bounds).not.toBeNull();

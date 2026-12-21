@@ -3,6 +3,7 @@ import type { Period } from "../../api/generated/Period";
 import type { QuoteTotalPoint } from "../../api/generated/QuoteTotalPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatEokAmount, formatVolume } from "../../lib/format";
+import { minutePeriodMinutes } from "../../lib/symbol";
 import type { QuoteTotalsUnit } from "./kinds";
 
 export const QUOTE_TURNOVER_WINDOW_MINUTES = 20;
@@ -15,16 +16,7 @@ const oneDecimal = new Intl.NumberFormat("ko-KR", {
 });
 
 export function periodMinutes(period: Period): number {
-  switch (period) {
-    case "1m": return 1;
-    case "3m": return 3;
-    case "5m": return 5;
-    case "10m": return 10;
-    case "15m": return 15;
-    case "30m": return 30;
-    case "60m": return 60;
-    default: return 1;
-  }
+  return minutePeriodMinutes(period) ?? 1;
 }
 
 export function turnoverWindowBars(period: Period): number {

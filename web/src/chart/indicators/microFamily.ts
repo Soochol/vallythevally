@@ -24,7 +24,8 @@ import {
 import { withReadRetry } from "../../api/retry";
 import { useServerCalendarStore } from "../../api/serverMode";
 import { type TradingHoursByDate, tradingHoursForTime } from "../../lib/marketSession";
-import { isIndexCode } from "../../lib/symbol";
+import { DAY_SECONDS, KST_OFFSET_SECONDS, kstBucketStartSec, kstDay } from "../../lib/kst";
+import { isIndexCode, minutePeriodMinutes } from "../../lib/symbol";
 import { HISTORY_EDGE_TITLE } from "../../lib/historyEdge";
 import { kstDateOf } from "../barJump";
 import { microRangeDays } from "../../session/sharedLimits";
@@ -81,18 +82,6 @@ export function classifyTickTier(valueWon: number): TickTier {
   return "retail";
 }
 
-const INTRADAY_MINUTES: Readonly<Partial<Record<Period, number>>> = {
-  "1m": 1,
-  "3m": 3,
-  "5m": 5,
-  "10m": 10,
-  "15m": 15,
-  "30m": 30,
-  "60m": 60,
-};
-
-const KST_OFFSET_SEC = 9 * 3600;
-const DAY_SEC = 86_400;
 const SESSION_CLOSE_SEC = 20 * 3600;
 const CLOSE_GRACE_SEC = 10;
 
@@ -101,7 +90,7 @@ function kstDayStartSec(date: string): UnixSeconds {
 }
 
 function kstDayEndSec(date: string): UnixSeconds {
-  return kstDayStartSec(date) + DAY_SEC - 1;
+  return kstDayStartSec(date) + DAY_SECONDS - 1;
 }
 
 function dateInRange(day: string, range: DateRange): boolean {
@@ -128,14 +117,13 @@ function tradedWonOfPoint(pt: ProgramSeriesPoint): number | null {
 }
 
 export function bucketStartSec(unixSec: UnixSeconds, period: Period): UnixSeconds | null {
-  const minutes = INTRADAY_MINUTES[period];
-  if (minutes === undefined) return null;
-  const kstTod = (((unixSec + KST_OFFSET_SEC) % DAY_SEC) + DAY_SEC) % DAY_SEC;
+  const minutes = minutePeriodMinutes(period);
+  if (minutes === null) return null;
+  const kstTod = (((unixSec + KST_OFFSET_SECONDS) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
   const effectiveSec = kstTod >= SESSION_CLOSE_SEC && kstTod < SESSION_CLOSE_SEC + CLOSE_GRACE_SEC
     ? unixSec - (kstTod - SESSION_CLOSE_SEC) - 1
     : unixSec;
-  const periodSec = minutes * 60;
-  return Math.floor(effectiveSec / periodSec) * periodSec;
+  return kstBucketStartSec(effectiveSec, minutes);
 }
 
 function addTierDelta(point: TickCvdPoint, tier: TickTier, deltaMillionWon: number): TickCvdPoint {
@@ -153,10 +141,6 @@ function addTierDelta(point: TickCvdPoint, tier: TickTier, deltaMillionWon: numb
 
 const MAX_PENDING_LIVE = 4_000;
 
-function kstDayIndex(unixSec: UnixSeconds): number {
-  return Math.floor((unixSec + KST_OFFSET_SEC) / DAY_SEC);
-}
-
 export function applyLiveTradeToPoints(
   points: Map<UnixSeconds, TickCvdPoint>,
   tick: FeedTrade,
@@ -168,9 +152,9 @@ export function applyLiveTradeToPoints(
   const valueWon = Math.abs(tick.price * tick.qty);
   const deltaMillionWon = (tick.price * tick.qty) / 1_000_000;
   const tier = classifyTickTier(valueWon);
-  const dayIdx = kstDayIndex(bucketT);
-  const dayStart = dayIdx * DAY_SEC - KST_OFFSET_SEC;
-  const dayEnd = dayStart + DAY_SEC;
+  const dayIdx = kstDay(bucketT);
+  const dayStart = dayIdx * DAY_SECONDS - KST_OFFSET_SECONDS;
+  const dayEnd = dayStart + DAY_SECONDS;
   const maxT = maxTByDay?.get(dayIdx);
   const existing = points.get(bucketT);
   if (existing !== undefined) {
@@ -408,7 +392,7 @@ function recordLiveLatest<P extends { t: UnixSeconds }, L>(
 function rebuildMaxTByDay<P extends { t: UnixSeconds }, L>(store: SeriesStore<P, L>): void {
   store.maxTByDay.clear();
   for (const t of store.points.keys()) {
-    const dayIdx = kstDayIndex(t);
+    const dayIdx = kstDay(t);
     const prev = store.maxTByDay.get(dayIdx);
     if (prev === undefined || t > prev) store.maxTByDay.set(dayIdx, t);
   }
@@ -1092,7 +1076,7 @@ export class MicroIndicatorController {
     httpByDay: ReadonlyMap<string, { t: UnixSeconds; won: number }>,
   ): void {
     this.programFetchChunk = null;
-    const periodSec = (INTRADAY_MINUTES[period] ?? 0) * 60;
+    const periodSec = (minutePeriodMinutes(period) ?? 0) * 60;
     for (const [day, http] of httpByDay) {
       let liveAfterHttpWon = 0;
       const existing = this.dayTraded.get(day);

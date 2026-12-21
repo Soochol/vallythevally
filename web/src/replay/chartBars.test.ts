@@ -4,7 +4,7 @@ import { displayBars, type History } from "../chart/barFeed";
 import { syncOp } from "../chart/indicators/sync";
 import type { ReplayEngineFrame } from "./replayEngine";
 import { kstMidnightUnix, type ReplayFrame, type ReplayMinutePoint, type ReplaySession } from "./replayModel";
-import { evaluateArchiveBasis, planTickReplayTransition, projectTickReplayBars } from "./chartBars";
+import { evaluateArchiveBasis, isCompatiblePeriod, planTickReplayTransition, projectTickReplayBars } from "./chartBars";
 
 const DATE = "20261125";
 const DAY_START = kstMidnightUnix(DATE);
@@ -638,5 +638,121 @@ describe("planTickReplayTransition", () => {
     ]);
 
     expect(apply([{ ...prior1 }, { ...prior2 }], barAt(540, 71_000, 100)).kind).toBe("reset");
+  });
+
+  test("120분·240분 호환성과 KST 자정 기준 봉 집계를 계산한다", () => {
+    expect(isCompatiblePeriod("60m", "120m")).toBe(true);
+    expect(isCompatiblePeriod("60m", "240m")).toBe(true);
+    expect(isCompatiblePeriod("120m", "240m")).toBe(true);
+    expect(isCompatiblePeriod("240m", "120m")).toBe(false);
+
+    const session = makeSession([
+      makeMinute(540, 70_000, 71_000, 69_500, 70_500, 100),
+      makeMinute(600, 70_500, 72_000, 70_000, 71_500, 200),
+      makeMinute(720, 71_500, 73_000, 71_000, 72_500, 300),
+    ]);
+    const proj120 = projectTickReplayBars({
+      session,
+      frame: makeFrame({ cursorMs: 721 * 60_000 }),
+      period: "120m",
+      priorBars: [],
+      regularHoursOnly: false,
+      isArchive: true,
+    });
+    expect(proj120.bars.map((b) => b.t)).toEqual([DAY_START + 480 * 60, DAY_START + 600 * 60]);
+    expect(proj120.current?.t).toBe(DAY_START + 720 * 60);
+
+    const proj240 = projectTickReplayBars({
+      session,
+      frame: makeFrame({ cursorMs: 721 * 60_000 }),
+      period: "240m",
+      priorBars: [],
+      regularHoursOnly: false,
+      isArchive: true,
+    });
+    expect(proj240.bars).toEqual([
+      { t: DAY_START + 480 * 60, o: 70_000, h: 72_000, l: 69_500, c: 71_500, v: 300 },
+    ]);
+    expect(proj240.current?.t).toBe(DAY_START + 720 * 60);
+  });
+
+  test("120분·240분 정규장 전용 재생은 전일 08:00 봉과 장중 09:00~11:59 분을 유지하고 15:31~15:59 분을 제외한다", () => {
+    const prior120: Bar[] = [
+      { t: PREV_DAY_START + 480 * 60, o: 68_000, h: 68_500, l: 67_900, c: 68_400, v: 120 },
+      { t: PREV_DAY_START + 840 * 60, o: 69_500, h: 70_100, l: 69_400, c: 70_000, v: 200 },
+      { t: PREV_DAY_START + 960 * 60, o: 70_200, h: 70_400, l: 70_100, c: 70_300, v: 50 },
+    ];
+    const prior240: Bar[] = [
+      { t: PREV_DAY_START + 480 * 60, o: 68_000, h: 69_000, l: 67_900, c: 68_800, v: 300 },
+      { t: PREV_DAY_START + 720 * 60, o: 68_800, h: 70_100, l: 68_700, c: 70_000, v: 400 },
+      { t: PREV_DAY_START + 960 * 60, o: 70_200, h: 70_400, l: 70_100, c: 70_300, v: 50 },
+    ];
+    const prior60: Bar[] = [
+      { t: PREV_DAY_START + 480 * 60, o: 67_000, h: 67_500, l: 66_900, c: 67_400, v: 40 },
+      { t: PREV_DAY_START + 540 * 60, o: 68_000, h: 68_500, l: 67_900, c: 68_400, v: 120 },
+      { t: PREV_DAY_START + 900 * 60, o: 69_500, h: 70_100, l: 69_400, c: 70_000, v: 200 },
+      { t: PREV_DAY_START + 960 * 60, o: 70_200, h: 70_400, l: 70_100, c: 70_300, v: 50 },
+    ];
+    const replaySession = makeSession([
+      makeMinute(510, 69_000, 69_200, 68_800, 69_100, 80),
+      makeMinute(540, 70_000, 71_000, 69_500, 70_500, 100),
+      makeMinute(719, 70_500, 72_000, 70_000, 71_500, 200),
+      makeMinute(720, 71_500, 73_000, 71_000, 72_500, 300),
+      makeMinute(930, 72_500, 73_200, 72_400, 73_000, 400),
+      makeMinute(935, 80_000, 81_000, 79_000, 80_500, 999),
+    ]);
+    const endFrame = makeFrame({ cursorMs: 960 * 60_000 });
+
+    const proj120 = projectTickReplayBars({
+      session: replaySession,
+      frame: endFrame,
+      period: "120m",
+      priorBars: prior120,
+      priorPeriod: "120m",
+      regularHoursOnly: true,
+      isArchive: false,
+    });
+    expect(proj120.bars.map((b) => b.t)).toEqual([
+      PREV_DAY_START + 480 * 60,
+      PREV_DAY_START + 840 * 60,
+      DAY_START + 480 * 60,
+      DAY_START + 600 * 60,
+      DAY_START + 720 * 60,
+      DAY_START + 840 * 60,
+    ]);
+    expect(proj120.bars[2]).toEqual({ t: DAY_START + 480 * 60, o: 70_000, h: 71_000, l: 69_500, c: 70_500, v: 100 });
+    expect(proj120.bars[5]).toEqual({ t: DAY_START + 840 * 60, o: 72_500, h: 73_200, l: 72_400, c: 73_000, v: 400 });
+
+    const proj240 = projectTickReplayBars({
+      session: replaySession,
+      frame: endFrame,
+      period: "240m",
+      priorBars: prior240,
+      priorPeriod: "240m",
+      regularHoursOnly: true,
+      isArchive: false,
+    });
+    expect(proj240.bars.map((b) => b.t)).toEqual([
+      PREV_DAY_START + 480 * 60,
+      PREV_DAY_START + 720 * 60,
+      DAY_START + 480 * 60,
+      DAY_START + 720 * 60,
+    ]);
+    expect(proj240.bars[2]).toEqual({ t: DAY_START + 480 * 60, o: 70_000, h: 72_000, l: 69_500, c: 71_500, v: 300 });
+    expect(proj240.bars[3]).toEqual({ t: DAY_START + 720 * 60, o: 71_500, h: 73_200, l: 71_000, c: 73_000, v: 700 });
+
+    const rolled240 = projectTickReplayBars({
+      session: replaySession,
+      frame: endFrame,
+      period: "240m",
+      priorBars: prior60,
+      priorPeriod: "60m",
+      regularHoursOnly: true,
+      isArchive: false,
+    });
+    expect(rolled240.bars.slice(0, 2)).toEqual([
+      { t: PREV_DAY_START + 480 * 60, o: 68_000, h: 68_500, l: 67_900, c: 68_400, v: 120 },
+      { t: PREV_DAY_START + 720 * 60, o: 69_500, h: 70_100, l: 69_400, c: 70_000, v: 200 },
+    ]);
   });
 });

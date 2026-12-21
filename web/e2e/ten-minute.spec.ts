@@ -157,7 +157,7 @@ test.describe("휴대폰 390px", () => {
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 5분");
     await minuteChip.click();
     const minuteMenu = page.getByRole("menu", { name: "다른 주기", exact: true });
-    await expect(minuteMenu.getByRole("menuitemradio")).toHaveText(["1분", "3분", "5분", "10분", "15분", "30분", "60분", "분기", "년"]);
+    await expect(minuteMenu.getByRole("menuitemradio")).toHaveText(["1분", "3분", "5분", "10분", "15분", "30분", "60분", "120분", "240분", "분기", "년"]);
     await minuteMenu.getByRole("menuitemradio", { name: "10분", exact: true }).click();
     await expectTenMinuteBars(page, requested, "삼성전자 통합 10분", { symbol: "005930", venue: "combined", period: "10m" });
     await page.getByTestId("phone-stock-picker").click();
@@ -262,7 +262,7 @@ test.describe("분석 도구", () => {
     };
 
     await pick("분봉만");
-    await pollSaved(savedPeriods).toEqual(["1m", "3m", "5m", "10m", "15m", "30m", "60m"]);
+    await pollSaved(savedPeriods).toEqual(["1m", "3m", "5m", "10m", "15m", "30m", "60m", "120m", "240m"]);
     await choose(periods, "일");
     await expect.poll(shown).toBe(0);
     await choose(periods, "10분");

@@ -117,7 +117,7 @@ test("분봉 버튼은 마지막 분봉으로 바로 바꾸고, 분봉일 때 �
   await minutes.click();
   await expect(menu).toBeVisible();
   const items = menu.getByRole("menuitemradio");
-  await expect(items).toHaveText(["1분1", "3분2", "5분3", "10분4", "15분5", "30분6", "60분7"]);
+  await expect(items).toHaveText(["1분1", "3분2", "5분3", "10분4", "15분5", "30분6", "60분7", "120분8", "240분9"]);
   await expect(menu.getByRole("menuitemradio", { name: "3분", exact: true })).toHaveAttribute("aria-checked", "true");
   await expect(menu.getByRole("menuitemradio", { name: "30분", exact: true })).toHaveAttribute("aria-keyshortcuts", "6");
   await expect(menu.getByRole("menuitemcheckbox")).toHaveCount(0);

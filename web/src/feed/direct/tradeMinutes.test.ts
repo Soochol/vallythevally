@@ -54,4 +54,21 @@ describe("체결로 만드는 진행 중 1분봉", () => {
     r.minutes.push([print(MIN + 1_000, 100)]);
     expect(r.frames).toEqual([]);
   });
+
+  test("240분 봉 전체(KST 08:00~11:59) 240개 1분 체결을 누적해도 초반 시가·고가·저가·거래량을 유실하지 않는다", () => {
+    const r = rig();
+    const startMs = Date.parse("2026-12-01T08:00:00+09:00");
+    const prints: TradePrint[] = [];
+    for (let i = 0; i < 240; i++) {
+      const price = i === 0 ? 70_000 : i === 5 ? 79_500 : i === 10 ? 61_200 : i === 239 ? 72_300 : 71_000;
+      prints.push(print(startMs + i * MINUTE_MS + 1_000, price, 10));
+    }
+    r.minutes.push(prints);
+    const bars = r.frames[0]!.data.bars;
+    expect(bars).toHaveLength(240);
+    expect(bars[0]).toEqual({ startMs, open: 70_000, high: 70_000, low: 70_000, close: 70_000, volume: 10 });
+    expect(Math.max(...bars.map((b) => b.high))).toBe(79_500);
+    expect(Math.min(...bars.map((b) => b.low))).toBe(61_200);
+    expect(bars.reduce((sum, b) => sum + b.volume, 0)).toBe(2_400);
+  });
 });

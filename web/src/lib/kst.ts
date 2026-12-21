@@ -3,8 +3,20 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 
 export const KST_OFFSET_SECONDS = 9 * 3_600;
 export const DAY_SECONDS = 86_400;
+const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
+const DAY_MS = DAY_SECONDS * 1000;
 
 export const kstDay = (t: UnixSeconds): number => Math.floor((t + KST_OFFSET_SECONDS) / DAY_SECONDS);
+
+export function kstBucketStartSec(t: UnixSeconds, periodMinutes: number): UnixSeconds {
+  const tod = (((t + KST_OFFSET_SECONDS) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
+  return t - (tod % (periodMinutes * 60));
+}
+
+export function kstBucketStartMs(atMs: number, periodMinutes: number): number {
+  const todMs = (((atMs + KST_OFFSET_MS) % DAY_MS) + DAY_MS) % DAY_MS;
+  return atMs - (todMs % (periodMinutes * 60_000));
+}
 
 export const kstDayStartOf = (day: number): UnixSeconds => day * DAY_SECONDS - KST_OFFSET_SECONDS;
 

@@ -1,6 +1,7 @@
 import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { minutePeriodMinutes } from "../../lib/symbol";
 
 export type FinePeriod = "1m" | "3m" | "5m" | "10m" | "15m" | "30m" | "60m";
 
@@ -33,8 +34,6 @@ const MAX_FINE_AGE = 365 * DAY;
 const FINE_MINUTES: Record<FinePeriod, number> = { "1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "30m": 30, "60m": 60 };
 const SHORTEST_FIRST: readonly FinePeriod[] = ["1m", "3m", "5m", "10m", "15m", "30m", "60m"];
 
-const isFinePeriod = (p: Period): p is FinePeriod => p in FINE_MINUTES;
-
 const kstDay = (t: UnixSeconds) => Math.floor((t + KST_OFFSET) / DAY);
 
 const isWeekday = (day: number) => {
@@ -52,8 +51,10 @@ export function weekdaysBetween(from: UnixSeconds, to: UnixSeconds): number {
   return count;
 }
 
-const fitsChart = (fine: FinePeriod, chart: Period) =>
-  !isFinePeriod(chart) || (FINE_MINUTES[fine] < FINE_MINUTES[chart] && FINE_MINUTES[chart] % FINE_MINUTES[fine] === 0);
+const fitsChart = (fine: FinePeriod, chart: Period) => {
+  const chartMinutes = minutePeriodMinutes(chart);
+  return chartMinutes === null || (FINE_MINUTES[fine] < chartMinutes && chartMinutes % FINE_MINUTES[fine] === 0);
+};
 
 export function chooseFinePeriod(chart: Period, start: UnixSeconds, now: UnixSeconds): FineChoice {
   if (chart === "1m") return { kind: "none", reason: "oneMinuteChart" };

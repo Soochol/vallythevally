@@ -157,6 +157,37 @@ describe("지수 실시간 봉", () => {
     ]);
   });
 
+  test.each([
+    ["120m", "10:00:00", "12:00:00"],
+    ["240m", "08:00:00", "12:00:00"],
+  ] as const)("%s: KST 자정 기준 경계를 넘으면 앞 봉을 확정하고 새 봉을 연다", async (period, startClock, nextClock) => {
+    const t = sec(startClock);
+    const end = sec(nextClock);
+    const h = harness(period, end * 1000 - 2_000, () => page([], bar(t, [2_500, 2_501, 2_499, 2_500], 70)));
+    await settle();
+    await h.advanceTo(end * 1000 - 1_000);
+    h.push(2_502);
+    const before = h.events.length;
+    await h.advanceTo(end * 1000);
+    h.push(2_505);
+    expect(h.events.slice(before)).toEqual([
+      { type: "confirmed", sub: "c1", seq: expect.any(Number), bar: bar(t, [2_500, 2_502, 2_499, 2_502], 70) },
+      { type: "bar", sub: "c1", seq: expect.any(Number), bar: bar(end, [2_505, 2_505, 2_505, 2_505], 1) },
+    ]);
+  });
+
+  test.each(["120m", "240m"] as const)("%s: 09:00 이전에 current가 null로 열려도 09:05 실시간 값으로 08:00 봉을 열고 갱신한다", async (period) => {
+    const h = harness(period, kst("08:55:00"), () => page([], null));
+    await settle();
+    expect(h.events).toEqual([{ type: "subscribed", sub: "c1", seq: expect.any(Number), current: null }]);
+    h.push(2_500, kst("08:59:50"));
+    expect(h.events).toHaveLength(1);
+    h.push(2_510, kst("09:05:00"));
+    expect(h.last()).toMatchObject({ type: "bar", bar: bar(sec("08:00:00"), [2_510, 2_510, 2_510, 2_510], 0) });
+    h.push(2_515, kst("09:05:10"));
+    expect(h.last()).toMatchObject({ type: "bar", bar: bar(sec("08:00:00"), [2_510, 2_515, 2_510, 2_515], 1) });
+  });
+
   test.each([["D", "2026-11-09"], ["W", "2026-11-09"], ["M", "2026-11-01"], ["Q", "2026-10-01"], ["Y", "2026-01-01"]] as const)("%s: 현재 봉의 종가·고가·저가가 실시간 값으로 바뀐다", async (period, day) => {
     const t = sec("00:00:00", day);
     const h = harness(period, kst("10:00:00"), () => page([], bar(t, [2_500, 2_510, 2_490, 2_500], 9_000)));

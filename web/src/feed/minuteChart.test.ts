@@ -7,7 +7,8 @@ import { BarFeed, displayBars, type History } from "../chart/barFeed";
 import { EngineFeed } from "./direct/engineFeed";
 import { pastSeed, type PastBars, sharingSeeds } from "./direct/pastBars";
 import { TradeMinutes } from "./direct/tradeMinutes";
-import { hubBarRoute, periodMinutes, periodStartMs } from "./hubRoutes";
+import { minutePeriodMinutes } from "../lib/symbol";
+import { hubBarRoute, periodStartMs } from "./hubRoutes";
 import type { HubEvent, StreamRef } from "./protocol";
 
 const HOUR = 1_700_002_800;
@@ -23,7 +24,7 @@ const flush = async () => {
 const flat = (t: number, price: number, v = 10): Bar => ({ t, o: price, h: price, l: price, c: price, v });
 const closedMinutes = Array.from({ length: 500 }, (_, i) => flat(MINUTE - (500 - i) * 60, 100));
 const startOf = (period: Period, t: number): number => {
-  const minutes = periodMinutes(period);
+  const minutes = minutePeriodMinutes(period);
   return minutes === null ? periodStartMs("D", t * 1000) / 1000 : t - (t % (minutes * 60));
 };
 

@@ -3,15 +3,15 @@ import type { BarsPage } from "../api/generated/BarsPage";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { SeriesKey } from "../api/bars";
 import { useServerCalendarStore } from "../api/serverMode";
-import { type BarRoute, bucketOf, isDayPeriod, periodMinutes, periodStartMs, UNSEQUENCED_HUB_BAR } from "../feed/hubRoutes";
+import { type BarRoute, bucketOf, isDayPeriod, periodStartMs, UNSEQUENCED_HUB_BAR } from "../feed/hubRoutes";
 import type { SubEvent } from "../feed/marketSocket";
 import type { HubEvent, StreamRef } from "../feed/protocol";
 import type { DirectQuoteSubscribeOptions } from "../feed/router";
 import { WANT_PRIORITY } from "../feed/seats";
 import { kstDay } from "../lib/kst";
 import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
-import { isIndexCode } from "../lib/symbol";
-import { isRegularHours } from "../lib/time";
+import { isIndexCode, minutePeriodMinutes } from "../lib/symbol";
+import { isRegularTradeTime } from "../lib/time";
 import { barPollMs, browserPollDeps, latestBarsPath, type PollDeps, PUBLIC_MINUTE_BAR_POLL_MS, type RestPoll, sameBar, startRestPoll } from "./restFeeds";
 
 export const INDEX_LIVE_QUIET_MS = 25_000;
@@ -132,15 +132,15 @@ export class IndexBarEvents {
     const held = this.current;
     if (held !== null && start < held.t) return;
     if (held !== null && start === held.t) return this.show(withTick(held, tick));
-    const checkT = isDayPeriod(this.key.period) ? Math.floor(tick.atMs / 1000) : start;
-    if (tick.idle || !isRegularHours(checkT, tradingHoursForTime(checkT, this.getTradingHours()))) return;
+    const checkT = Math.floor(tick.atMs / 1000);
+    if (tick.idle || !isRegularTradeTime(checkT, tradingHoursForTime(checkT, this.getTradingHours()))) return;
     if (held !== null) this.close(held, start, tick.atMs);
     const { level } = tick;
     this.show({ t: start, o: level, h: level, l: level, c: level, v: tick.continuous ? tick.traded : 0 });
   }
 
   private close(held: Bar, nextStart: UnixSeconds, atMs: number): void {
-    const minutes = periodMinutes(this.key.period);
+    const minutes = minutePeriodMinutes(this.key.period);
     const checkAtMs = nextStart * 1000 + REST_BAR_LAG_MS + REST_BAR_CLOSE_MS;
     if (minutes !== null && nextStart - held.t > minutes * 60) {
       this.closedT = nextStart - minutes * 60;
@@ -175,7 +175,7 @@ export class IndexBarEvents {
   }
 
   private confirmOfficial(bar: Bar, askedAtMs: number): void {
-    const minutes = periodMinutes(this.key.period);
+    const minutes = minutePeriodMinutes(this.key.period);
     const checkAtMs = (bar.t + (minutes ?? 0) * 60) * 1000 + REST_BAR_LAG_MS + REST_BAR_CLOSE_MS;
     if (minutes !== null && askedAtMs < checkAtMs) this.unverified.set(bar.t, { shown: bar, checkAtMs });
     this.confirm(bar);
@@ -196,7 +196,7 @@ export class IndexBarEvents {
 
   private startOf(tick: { readonly atMs: number }): UnixSeconds {
     const { period } = this.key;
-    return (isDayPeriod(period) ? periodStartMs(period, tick.atMs) : bucketOf(tick.atMs, periodMinutes(period) ?? 1)) / 1000;
+    return (isDayPeriod(period) ? periodStartMs(period, tick.atMs) : bucketOf(tick.atMs, minutePeriodMinutes(period) ?? 1)) / 1000;
   }
 }
 

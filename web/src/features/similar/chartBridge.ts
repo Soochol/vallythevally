@@ -14,6 +14,8 @@ const BARS_PER_TRADING_DAY: Readonly<Record<Period, number>> = {
   "15m": 26,
   "30m": 13,
   "60m": 7,
+  "120m": 4,
+  "240m": 2,
   D: 1,
   W: 1 / 5,
   M: 1 / 21,

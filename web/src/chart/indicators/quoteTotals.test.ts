@@ -44,6 +44,8 @@ test("주기별 봉 분 수와 20분 이동평균 창 크기를 계산한다", (
   expect(periodMinutes("5m")).toBe(5);
   expect(periodMinutes("30m")).toBe(30);
   expect(periodMinutes("60m")).toBe(60);
+  expect(periodMinutes("120m")).toBe(120);
+  expect(periodMinutes("240m")).toBe(240);
 
   expect(turnoverWindowBars("1m")).toBe(20);
   expect(turnoverWindowBars("3m")).toBe(7);
@@ -52,6 +54,12 @@ test("주기별 봉 분 수와 20분 이동평균 창 크기를 계산한다", (
   expect(turnoverWindowBars("15m")).toBe(2);
   expect(turnoverWindowBars("30m")).toBe(1);
   expect(turnoverWindowBars("60m")).toBe(1);
+  expect(turnoverWindowBars("120m")).toBe(1);
+  expect(turnoverWindowBars("240m")).toBe(1);
+
+  const sampleBars = [bar(T0, 100_000, 12_000)];
+  expect(avgTurnoverPerMinAt(sampleBars, 0, "120m")).toBeCloseTo(10_000_000, 3);
+  expect(avgTurnoverPerMinAt(sampleBars, 0, "240m")).toBeCloseTo(5_000_000, 3);
 });
 
 test("단위별 총잔량 값과 밀도·소화 시간을 계산하고 분모가 0이면 null을 돌려준다", () => {

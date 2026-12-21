@@ -115,7 +115,7 @@ test("둘째 차트 위에 포인터를 올리면 봉 주기 단축키가 둘째
   await expect(cell(page, 2)).toHaveAttribute("aria-label", / 5분$/);
 });
 
-test("숫자 1~7은 분봉 주기를 순서대로 바꾸고 옛 Shift+숫자와 입력 칸 초점에서는 바뀌지 않는다", async ({ page, scenario }) => {
+test("숫자 1~9는 분봉 주기를 순서대로 바꾸고 옛 Shift+숫자와 입력 칸 초점에서는 바뀌지 않는다", async ({ page, scenario }) => {
   seed(scenario, {});
   await open(page);
   const minutes = periodButton(page, "분봉");
@@ -127,6 +127,8 @@ test("숫자 1~7은 분봉 주기를 순서대로 바꾸고 옛 Shift+숫자와 
     ["Digit5", "15분"],
     ["Digit6", "30분"],
     ["Digit7", "60분"],
+    ["Digit8", "120분"],
+    ["Digit9", "240분"],
   ];
   for (const [code, label] of expected) {
     await page.keyboard.press(code);
@@ -137,7 +139,7 @@ test("숫자 1~7은 분봉 주기를 순서대로 바꾸고 옛 Shift+숫자와 
 
   await page.keyboard.press("KeyD");
   await expect(periodButton(page, "일")).toHaveAttribute("aria-pressed", "true");
-  for (const code of ["Shift+Digit1", "Shift+Digit3", "Shift+Digit6"]) {
+  for (const code of ["Shift+Digit1", "Shift+Digit3", "Shift+Digit6", "Shift+Digit8", "Shift+Digit9"]) {
     await page.keyboard.press(code);
   }
   await expect(periodButton(page, "일")).toHaveAttribute("aria-pressed", "true");
@@ -146,10 +148,10 @@ test("숫자 1~7은 분봉 주기를 순서대로 바꾸고 옛 Shift+숫자와 
   await cell(page).locator("[data-inline-symbol-trigger]").click();
   const input = page.getByTestId("inline-symbol-input");
   await expect(input).toBeFocused();
-  for (const code of ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7"]) {
+  for (const code of ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"]) {
     await page.keyboard.press(code);
   }
-  await expect(input).toHaveValue("1234567");
+  await expect(input).toHaveValue("123456789");
   await expect(periodButton(page, "일")).toHaveAttribute("aria-pressed", "true");
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
 });

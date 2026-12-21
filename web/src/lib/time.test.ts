@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { TickMarkType } from "lightweight-charts";
-import { formatBarTime, formatKstClock, formatTickMark, fromChartTime, isRegularHours, isRegularTradeTime, kstDateChanges, toChartTime } from "./time";
+import { formatBarTime, formatKstClock, formatTickMark, fromChartTime, isRegularHours, isRegularHoursBar, isRegularTradeTime, kstDateChanges, toChartTime } from "./time";
 
 // 2026-11-06 00:00 KST = 2026-11-05 15:00 UTC
 const nov6Kst = Date.UTC(2026, 10, 6) / 1000 - 32400;
@@ -127,4 +127,33 @@ test("개장 지연일(수능 10:00~16:30, 연초 10:00~15:30)은 넘긴 거래�
   expect(isRegularTradeTime(kst(10, 0, 0), newYearHours)).toBe(true);
   expect(isRegularTradeTime(kst(15, 30, 59), newYearHours)).toBe(true);
   expect(isRegularTradeTime(kst(15, 31, 0), newYearHours)).toBe(false);
+});
+
+test("장기 분봉 정규장 판정은 정규장과 겹치는 08시 봉을 포함하고 장 마감 이후 봉을 제외한다", () => {
+  const kst = (h: number, m: number) => nov6Kst + h * 3600 + m * 60;
+  const csatHours = { openMinute: 600, closeMinute: 990 };
+
+  expect(isRegularHoursBar(kst(8, 0), 60)).toBe(false);
+  expect(isRegularHoursBar(kst(9, 0), 60)).toBe(true);
+  expect(isRegularHoursBar(kst(15, 0), 60)).toBe(true);
+  expect(isRegularHoursBar(kst(16, 0), 60)).toBe(false);
+
+  expect(isRegularHoursBar(kst(8, 0), 120)).toBe(true);
+  expect(isRegularHoursBar(kst(10, 0), 120)).toBe(true);
+  expect(isRegularHoursBar(kst(12, 0), 120)).toBe(true);
+  expect(isRegularHoursBar(kst(14, 0), 120)).toBe(true);
+  expect(isRegularHoursBar(kst(16, 0), 120)).toBe(false);
+
+  expect(isRegularHoursBar(kst(8, 0), 240)).toBe(true);
+  expect(isRegularHoursBar(kst(12, 0), 240)).toBe(true);
+  expect(isRegularHoursBar(kst(16, 0), 240)).toBe(false);
+
+  expect(isRegularHoursBar(kst(8, 0), 120, csatHours)).toBe(false);
+  expect(isRegularHoursBar(kst(10, 0), 120, csatHours)).toBe(true);
+  expect(isRegularHoursBar(kst(16, 0), 120, csatHours)).toBe(true);
+  expect(isRegularHoursBar(kst(18, 0), 120, csatHours)).toBe(false);
+
+  expect(isRegularHoursBar(kst(8, 0), 240, csatHours)).toBe(true);
+  expect(isRegularHoursBar(kst(12, 0), 240, csatHours)).toBe(true);
+  expect(isRegularHoursBar(kst(16, 0), 240, csatHours)).toBe(true);
 });

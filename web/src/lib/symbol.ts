@@ -27,7 +27,7 @@ export function symbolSub(code: SymbolCode, info: SymbolInfo | undefined): strin
   return info?.kind === "index" || isIndexCode(code) ? KIND_LABEL.index : code;
 }
 
-export const PERIODS = ["1m", "3m", "5m", "10m", "15m", "30m", "60m", "D", "W", "M", "Q", "Y"] as const satisfies readonly Period[];
+export const PERIODS = ["1m", "3m", "5m", "10m", "15m", "30m", "60m", "120m", "240m", "D", "W", "M", "Q", "Y"] as const satisfies readonly Period[];
 // 계약에 봉 주기가 늘면 여기서 타입 오류가 난다.
 const _allPeriodsListed: Exclude<Period, (typeof PERIODS)[number]> extends never ? true : never = true;
 void _allPeriodsListed;
@@ -39,6 +39,21 @@ export const isMinutePeriod = (p: string): p is MinutePeriod => isPeriod(p) && p
 export const MINUTE_PERIODS: readonly MinutePeriod[] = PERIODS.filter(isMinutePeriod);
 export const CALENDAR_PERIODS: readonly CalendarPeriod[] = PERIODS.filter((p): p is CalendarPeriod => !isMinutePeriod(p));
 
+export const MINUTE_PERIOD_MINUTES: Readonly<Record<MinutePeriod, number>> = {
+  "1m": 1,
+  "3m": 3,
+  "5m": 5,
+  "10m": 10,
+  "15m": 15,
+  "30m": 30,
+  "60m": 60,
+  "120m": 120,
+  "240m": 240,
+};
+
+export const minutePeriodMinutes = (period: Period): number | null =>
+  isMinutePeriod(period) ? MINUTE_PERIOD_MINUTES[period] : null;
+
 export const PERIOD_LABEL: Record<Period, string> = {
   "1m": "1분",
   "3m": "3분",
@@ -47,6 +62,8 @@ export const PERIOD_LABEL: Record<Period, string> = {
   "15m": "15분",
   "30m": "30분",
   "60m": "60분",
+  "120m": "120분",
+  "240m": "240분",
   D: "일",
   W: "주",
   M: "월",

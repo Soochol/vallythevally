@@ -7,7 +7,7 @@ import { ApiRequestError } from "../api/http";
 import type { MarketSocketLike, SubEvent } from "../feed/marketSocket";
 import { FILL_PARTIAL_MS, MAX_FILL_PAGES, OLDER_PAGE_MAX, olderPageLimit } from "./olderCover";
 import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
-import { isRegularHours } from "../lib/time";
+import { isRegularHoursBar } from "../lib/time";
 
 /** 칸 하나가 지금 가진 봉. bars는 확정 봉(t 오름차순), current는 진행 중 구간의 봉. */
 export interface History {
@@ -18,21 +18,24 @@ export interface History {
 
 const regularBarsCache = new WeakMap<
   readonly Bar[],
-  { readonly tradingHours: TradingHoursByDate | undefined; readonly bars: Bar[] }
+  { readonly tradingHours: TradingHoursByDate | undefined; readonly periodMinutes: number; readonly bars: Bar[] }
 >();
 
-function regularBarsOf(bars: Bar[], tradingHours?: TradingHoursByDate): Bar[] {
+function regularBarsOf(bars: Bar[], tradingHours: TradingHoursByDate | undefined, periodMinutes: number): Bar[] {
   const cached = regularBarsCache.get(bars);
-  if (cached && cached.tradingHours === tradingHours) return cached.bars;
-  const filtered = bars.filter((b) => isRegularHours(b.t, tradingHoursForTime(b.t, tradingHours)));
+  if (cached && cached.tradingHours === tradingHours && cached.periodMinutes === periodMinutes) return cached.bars;
+  const filtered = bars.filter((b) => isRegularHoursBar(b.t, periodMinutes, tradingHoursForTime(b.t, tradingHours)));
   const next = filtered.length === bars.length ? bars : filtered;
-  regularBarsCache.set(bars, { tradingHours, bars: next });
+  regularBarsCache.set(bars, { tradingHours, periodMinutes, bars: next });
   return next;
 }
 
-export function filterRegularHistory(h: History, tradingHours?: TradingHoursByDate): History {
-  const bars = regularBarsOf(h.bars, tradingHours);
-  const current = h.current && isRegularHours(h.current.t, tradingHoursForTime(h.current.t, tradingHours)) ? h.current : null;
+export function filterRegularHistory(h: History, tradingHours?: TradingHoursByDate, periodMinutes = 1): History {
+  const bars = regularBarsOf(h.bars, tradingHours, periodMinutes);
+  const current =
+    h.current && isRegularHoursBar(h.current.t, periodMinutes, tradingHoursForTime(h.current.t, tradingHours))
+      ? h.current
+      : null;
   if (bars === h.bars && current === h.current) return h;
   return {
     bars,

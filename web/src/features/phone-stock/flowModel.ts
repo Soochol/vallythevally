@@ -7,6 +7,7 @@ import type { TickCvdPage } from "../../api/generated/TickCvdPage";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDateOf } from "../../chart/barJump";
 import { diffForeignBrokerPoints } from "../../chart/indicators/foreignBrokerFlow";
+import { minutePeriodMinutes } from "../../lib/symbol";
 import { isIntraday } from "../../lib/time";
 import {
   CONSENSUS_AXIS_META,
@@ -98,24 +99,7 @@ function formatSignedEokFromMillion(millionWon: number): string {
 }
 
 function periodStepSeconds(period: Period): number {
-  switch (period) {
-    case "1m":
-      return 60;
-    case "3m":
-      return 180;
-    case "5m":
-      return 300;
-    case "10m":
-      return 600;
-    case "15m":
-      return 900;
-    case "30m":
-      return 1_800;
-    case "60m":
-      return 3_600;
-    default:
-      return 60;
-  }
+  return (minutePeriodMinutes(period) ?? 1) * 60;
 }
 
 interface TimedValue {

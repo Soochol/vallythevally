@@ -371,6 +371,8 @@ test("최근 기간 문장은 마지막 봉을 포함하고 D/W/M 단위를 사�
 
 test("분봉 주기와 조건 문장·필요 봉 수·미수집 집계를 계산한다", () => {
   expect(MINUTE_PERIODS).toEqual(["1m", "3m", "5m", "10m", "15m", "30m", "60m"]);
+  expect(MINUTE_PERIODS).not.toContain("120m");
+  expect(MINUTE_PERIODS).not.toContain("240m");
   expect(isMinutePeriod("5m")).toBe(true);
   expect(isMinutePeriod("D")).toBe(false);
   expect(MINUTE_RETENTION["5m"]).toEqual({ bars: 770, days: 10 });

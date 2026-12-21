@@ -238,7 +238,7 @@ test("월·분기·년 주기를 앞뒤로 이동하고 연봉에서 다음 이�
     await page.keyboard.press("]");
     await ready(page, `삼성전자 통합 ${label}`);
   }
-  for (const label of ["분기", "월", "주", "일", "60분"]) {
+  for (const label of ["분기", "월", "주", "일", "240분"]) {
     await page.keyboard.press("[");
     await ready(page, `삼성전자 통합 ${label}`);
   }

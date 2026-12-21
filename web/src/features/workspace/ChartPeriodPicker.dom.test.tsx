@@ -70,7 +70,7 @@ describe("ChartPeriodPicker", () => {
     expect(screen.queryByRole("menu", { name: "분봉" })).toBeNull();
   });
 
-  test("분봉 차트에서는 현재 분봉 값과 펼침 화살표를 표시하고 누르면 7개 분봉 메뉴를 연다", () => {
+  test("분봉 차트에서는 현재 분봉 값과 펼침 화살표를 표시하고 누르면 9개 분봉 메뉴를 연다", () => {
     seedTwoCharts("3m", "D");
     render(<ChartPeriodPicker cellId={CELL_1} display="expanded" />);
     const minuteBtn = screen.getByRole("button", { name: "분봉" });
@@ -82,9 +82,9 @@ describe("ChartPeriodPicker", () => {
     fireEvent.click(minuteBtn);
     const menu = screen.getByRole("menu", { name: "분봉" });
     const items = within(menu).getAllByRole("menuitemradio");
-    expect(items).toHaveLength(7);
+    expect(items).toHaveLength(9);
     expect(items.map((item) => item.getAttribute("data-option-value"))).toEqual([
-      "1m", "3m", "5m", "10m", "15m", "30m", "60m",
+      "1m", "3m", "5m", "10m", "15m", "30m", "60m", "120m", "240m",
     ]);
 
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: /15분/ }));
@@ -92,7 +92,7 @@ describe("ChartPeriodPicker", () => {
     expect(screen.queryByRole("menu", { name: "분봉" })).toBeNull();
   });
 
-  test("compact 모드에서는 버튼 하나를 표시하고 누르면 분·일~년 12개 메뉴를 연다", () => {
+  test("compact 모드에서는 버튼 하나를 표시하고 누르면 분·일~년 14개 메뉴를 연다", () => {
     seedTwoCharts("3m", "D");
     render(<ChartPeriodPicker cellId={CELL_1} display="compact" />);
     const group = screen.getByRole("group", { name: "봉 주기" });
@@ -107,7 +107,7 @@ describe("ChartPeriodPicker", () => {
     fireEvent.click(trigger);
     const menu = screen.getByRole("menu", { name: "봉 주기" });
     const items = within(menu).getAllByRole("menuitemradio");
-    expect(items).toHaveLength(12);
+    expect(items).toHaveLength(14);
     expect(items.find((item) => item.getAttribute("data-option-value") === "3m")?.getAttribute("aria-checked")).toBe("true");
     expect(within(menu).getByRole("group", { name: "일~년" })).toBeTruthy();
     expect(within(menu).getByRole("menuitemradio", { name: "년" }).getAttribute("data-option-value")).toBe("Y");
@@ -141,7 +141,7 @@ describe("ChartPeriodPicker", () => {
     const allMenu = screen.getByRole("menu", { name: "봉 주기" });
     expect(within(allMenu).getByRole("note").textContent).toBe(NO_MINUTE_BARS_NOTE);
     const allItems = within(allMenu).getAllByRole("menuitemradio");
-    const disabledMinutes = allItems.slice(0, 7);
+    const disabledMinutes = allItems.slice(0, 9);
     expect(disabledMinutes.every((item) => item.getAttribute("aria-disabled") === "true")).toBe(true);
     fireEvent.click(disabledMinutes[1]!);
     expect(periodOf(CELL_1)).toBe("D");

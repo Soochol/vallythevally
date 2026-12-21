@@ -50,6 +50,12 @@ describe("세부 봉 주기", () => {
     expect(chooseFinePeriod("10m", twoHundredDays, now)).toEqual(none("overLimit"));
     expect(chooseFinePeriod("15m", fourteenDays, now)).toEqual(period("3m"));
     expect(chooseFinePeriod("60m", elevenMonths, now)).toEqual(period("30m"));
+    expect(chooseFinePeriod("120m", fiveDays, now)).toEqual(period("1m"));
+    expect(chooseFinePeriod("120m", fourteenDays, now)).toEqual(period("3m"));
+    expect(chooseFinePeriod("120m", elevenMonths, now)).toEqual(period("30m"));
+    expect(chooseFinePeriod("240m", fiveDays, now)).toEqual(period("1m"));
+    expect(chooseFinePeriod("240m", fourteenDays, now)).toEqual(period("3m"));
+    expect(chooseFinePeriod("240m", elevenMonths, now)).toEqual(period("30m"));
   });
 
   test("3분봉 차트는 1분봉이 아니면 한도 안에 드는 주기가 없다", () => {
