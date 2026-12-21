@@ -1,0 +1,87 @@
+.phone-rank {
+  background: var(--bg);
+}
+
+.phone-rank-scroll {
+  overflow-x: hidden;
+  padding: 0 var(--s3) var(--s3);
+}
+
+.phone-rank-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.phone-rank-list .ui-state {
+  padding: var(--s5) var(--s3);
+}
+
+.phone-rank-list .ui-state .btn {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--s3);
+}
+
+.phone-rank-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.phone-rank-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-round);
+  background: var(--success);
+}
+
+.phone-rank-filter-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.phone-rank-filter-trigger {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--s2);
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 400;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.phone-rank-filter-trigger:active {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.phone-rank-notice {
+  margin-bottom: var(--s1);
+  padding: var(--s1) var(--s3);
+  border-radius: var(--r-s);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--fs-s);
+}

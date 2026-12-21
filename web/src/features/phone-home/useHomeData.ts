@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { WatchMicroRow } from "../../api/generated/WatchMicroRow";
 import { fetchWatchMicro } from "../../api/microSeries";
 import { useSymbolInfosQuery } from "../../api/queries";
@@ -36,7 +37,7 @@ import {
   resolveConnectionBadge,
   resolveMarketContext,
 } from "./model";
-import { rankHomeMovers } from "./movers";
+import { formatMoverSignalBadge, rankHomeMovers } from "./movers";
 import {
   HOME_CANDIDATE_LIMIT,
   HOME_INDEX_SERIES,
@@ -47,6 +48,7 @@ import {
   type HomeConnectionBadge,
   type HomeIndexCardModel,
   type HomeMoverCardModel,
+  type HomePrimaryIndexId,
   type HomeSnapshot,
   type HomeSubjectFlowRow,
   type HomeWatchPreviewRow,
@@ -60,6 +62,7 @@ export interface HomeDataResult {
   readonly connectionBadge: HomeConnectionBadge;
   readonly showWatchCard: boolean;
   readonly watchListName: string;
+  readonly watchListCount: number;
   readonly watchPreview: readonly HomeWatchPreviewRow[];
   readonly indices: readonly HomeIndexCardModel[];
   readonly receivedAt: number | null;
@@ -78,9 +81,11 @@ export interface HomeDataResult {
 export function useHomeData({
   active,
   liveActive,
+  selectedIndex = "kospi",
 }: {
   readonly active: boolean;
   readonly liveActive: boolean;
+  readonly selectedIndex?: HomePrimaryIndexId;
 }): HomeDataResult {
   const [cachedSnapshot] = useState<HomeSnapshot | null>(() => readHomeSnapshot());
   const { resumeCount } = usePhoneLive();
@@ -95,9 +100,11 @@ export function useHomeData({
 
   const showWatchCard = accountStatus?.state !== "signed_out";
   const activeList = useMemo(() => resolveList(lists, watchListId), [lists, watchListId]);
+  const activeListSymbols = useMemo(() => displayOrder(activeList), [activeList]);
+  const watchListCount = showWatchCard ? activeListSymbols.length : 0;
   const watchPreviewSymbols = useMemo(
-    () => (showWatchCard ? displayOrder(activeList).slice(0, HOME_WATCH_PREVIEW_LIMIT) : []),
-    [showWatchCard, activeList],
+    () => (showWatchCard ? activeListSymbols.slice(0, HOME_WATCH_PREVIEW_LIMIT) : []),
+    [showWatchCard, activeListSymbols],
   );
 
   const connected = link === null || link.state === "connected";
@@ -110,7 +117,7 @@ export function useHomeData({
   const overviewGate = liveGate && connected;
   const kospiIndexQuery = useMarketIndex("kospi", { enabled: overviewGate && indexOn });
   const kosdaqIndexQuery = useMarketIndex("kosdaq", { enabled: overviewGate && indexOn });
-  const flowQuery = useMarketFlow("kospi", "5", { enabled: overviewGate && flowOn });
+  const flowQuery = useMarketFlow(selectedIndex, "5", { enabled: overviewGate && flowOn });
   const sectorsQuery = useMarketSectors("kospi", { enabled: overviewGate && sectorsOn });
   const proQuery = useMarketPro("all", { enabled: overviewGate && indexOn });
   const kospiStreaksQuery = useMarketStreaks("kospi", { enabled: overviewGate && streaksOn });
@@ -172,13 +179,17 @@ export function useHomeData({
 
   const quotesSettled = quotesQuery.data !== undefined && !quotesQuery.isPlaceholderData;
 
-  const symbolNames = useMemo(() => {
+  const { symbolNames, symbolKinds } = useMemo(() => {
     const names = new Map<SymbolCode, string>();
+    const kinds = new Map<SymbolCode, SymbolKind>();
     for (const item of cachedSnapshot?.movers ?? EMPTY_MOVERS) {
       if (item.name && item.name !== item.symbol) names.set(item.symbol, item.name);
     }
-    for (const info of symbolInfos) names.set(info.code, info.name);
-    return names;
+    for (const info of symbolInfos) {
+      names.set(info.code, info.name);
+      kinds.set(info.code, info.kind);
+    }
+    return { symbolNames: names, symbolKinds: kinds };
   }, [cachedSnapshot, symbolInfos]);
 
   const quoteMap = useMemo(() => {
@@ -187,7 +198,7 @@ export function useHomeData({
     return map;
   }, [quotesQuery.data]);
 
-  const rankedMovers = useMemo(() => {
+  const allRankedMovers = useMemo(() => {
     if (candidates.length === 0) {
       if (!watchlistLoaded && cachedSnapshot && cachedSnapshot.movers.length > 0) {
         return cachedSnapshot.movers;
@@ -239,7 +250,7 @@ export function useHomeData({
       whaleSummaries: whaleBook.getSnapshot().summaries,
       brokerBook,
       streakBoards,
-      limit: HOME_MOVER_LIMIT,
+      limit: Math.max(HOME_MOVER_LIMIT, candidates.length),
     });
   }, [
     candidates,
@@ -254,6 +265,11 @@ export function useHomeData({
     kospiStreaksQuery.data,
     kosdaqStreaksQuery.data,
   ]);
+
+  const rankedMovers = useMemo(
+    () => allRankedMovers.slice(0, HOME_MOVER_LIMIT),
+    [allRankedMovers],
+  );
 
   const topMoverSymbols = useMemo(
     () => rankedMovers.map((item) => item.symbol).slice(0, HOME_MOVER_LIMIT),
@@ -344,31 +360,41 @@ export function useHomeData({
     };
   }, [liveActive, liveQuoteKey]);
 
-  const cachedMoverBySymbol = useMemo(() => {
+  const moverBySymbol = useMemo(() => {
     const map = new Map<SymbolCode, HomeMoverCardModel>();
     for (const item of cachedSnapshot?.movers ?? EMPTY_MOVERS) {
       map.set(item.symbol, item);
     }
+    for (const item of allRankedMovers) {
+      map.set(item.symbol, item);
+    }
     return map;
-  }, [cachedSnapshot]);
+  }, [cachedSnapshot, allRankedMovers]);
 
   const watchPreview = useMemo<readonly HomeWatchPreviewRow[]>(() => {
     if (!showWatchCard) return [];
     return watchPreviewSymbols.map((code) => {
       const liveQuote = liveQuotes.get(code);
       const fetchedQuote = quoteMap.get(code);
-      const cachedMover = cachedMoverBySymbol.get(code);
-      const price = liveQuote?.price ?? fetchedQuote?.price ?? cachedMover?.price ?? null;
-      const changeRate = liveQuote?.changeRate ?? fetchedQuote?.changeRate ?? cachedMover?.changeRate ?? null;
+      const quote = liveQuote ?? fetchedQuote ?? null;
+      const mover = moverBySymbol.get(code);
+      const price = quote?.price ?? mover?.price ?? null;
+      const changeRate = quote?.changeRate ?? mover?.changeRate ?? null;
+      const signalText = mover ? formatMoverSignalBadge(mover.axes, mover.crossConfirmed) : null;
       return {
         symbol: code,
         name: symbolNames.get(code) ?? code,
+        kind: symbolKinds.get(code),
+        quote,
+        tradedMillionWon: quote?.tradedMillionWon ?? null,
+        signalText,
         price,
         changeRate,
         direction: changeRate !== null ? toneOf(changeRate) : "flat",
+        crossConfirmed: mover?.crossConfirmed ?? false,
       };
     });
-  }, [showWatchCard, watchPreviewSymbols, liveQuotes, quoteMap, cachedMoverBySymbol, symbolNames]);
+  }, [showWatchCard, watchPreviewSymbols, liveQuotes, quoteMap, moverBySymbol, symbolNames, symbolKinds]);
 
   const movers = useMemo(
     () =>
@@ -396,21 +422,29 @@ export function useHomeData({
     [kospiIndexQuery.data, kosdaqIndexQuery.data, intraday.series, cachedSnapshot],
   );
 
+  const activeIndexCard =
+    selectedIndex === "kospi" ? kospiIndexQuery.data : kosdaqIndexQuery.data;
+
   const marketContext = useMemo(
     () =>
       resolveMarketContext(
-        kospiIndexQuery.data,
+        activeIndexCard ?? kospiIndexQuery.data,
         flowQuery.data,
         cachedSnapshot !== null
           ? { receivedAt: cachedSnapshot.receivedAt, phase: cachedSnapshot.phase }
           : undefined,
       ),
-    [kospiIndexQuery.data, flowQuery.data, cachedSnapshot],
+    [activeIndexCard, kospiIndexQuery.data, flowQuery.data, cachedSnapshot],
   );
 
   const subjects = useMemo(
-    () => buildSubjectFlowRows(kospiIndexQuery.data, flowQuery.data, cachedSnapshot?.subjects),
-    [kospiIndexQuery.data, flowQuery.data, cachedSnapshot],
+    () =>
+      buildSubjectFlowRows(
+        activeIndexCard,
+        flowQuery.data,
+        selectedIndex === "kospi" ? cachedSnapshot?.subjects : undefined,
+      ),
+    [activeIndexCard, flowQuery.data, selectedIndex, cachedSnapshot],
   );
 
   const sectorTiles = useMemo(
@@ -447,20 +481,37 @@ export function useHomeData({
 
   useEffect(() => {
     if (!liveGate || !hasLiveData) return;
+    const existing = readHomeSnapshot();
     const persistedMovers = moversReadyForSnapshot
       ? movers
-      : (readHomeSnapshot()?.movers ?? cachedMovers);
+      : (existing?.movers ?? cachedMovers);
+    const persistedSubjects =
+      selectedIndex === "kospi"
+        ? subjects
+        : (existing?.subjects ?? cachedSnapshot?.subjects ?? subjects);
     writeHomeSnapshot({
       version: 1,
       savedAt: Date.now(),
       indices,
       receivedAt: marketContext.receivedAt,
       phase: marketContext.phase,
-      subjects,
+      subjects: persistedSubjects,
       movers: persistedMovers,
       sectorTiles,
     });
-  }, [liveGate, hasLiveData, indices, marketContext, subjects, movers, moversReadyForSnapshot, cachedMovers, sectorTiles]);
+  }, [
+    liveGate,
+    hasLiveData,
+    selectedIndex,
+    indices,
+    marketContext,
+    subjects,
+    movers,
+    moversReadyForSnapshot,
+    cachedMovers,
+    cachedSnapshot,
+    sectorTiles,
+  ]);
 
   const lastResumeRef = useRef(resumeCount);
   const refetchAll = () => {
@@ -496,7 +547,7 @@ export function useHomeData({
     : 0;
 
   const renderedRowCount =
-    watchPreview.length + indices.length + subjects.length + movers.length + sectorTiles.length;
+    watchPreview.length + indices.length + subjects.length + sectorTiles.length;
   const hasWatchlistSymbols = candidates.length > 0;
   const watchlistLoading = !watchlistLoaded && cachedSnapshot === null;
   const sectorsLoading = sectorsQuery.isPending && sectorTiles.length === 0;
@@ -505,6 +556,7 @@ export function useHomeData({
     connectionBadge,
     showWatchCard,
     watchListName: activeList.name,
+    watchListCount,
     watchPreview,
     indices,
     receivedAt: marketContext.receivedAt,

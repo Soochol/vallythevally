@@ -864,13 +864,7 @@ button.phone-matrix-cell {
 }
 
 :is(
-  .phone-explore-search,
-  .phone-explore-tile,
-  .phone-explore-pending-banner,
-  .phone-explore-card,
   .phone-flow-card,
-  .ph-idx-card,
-  .ph-card,
   .phone-me-bal-card,
   .phone-stock-chart-alert,
   .phone-stock-axis-row,
@@ -882,7 +876,6 @@ button.phone-matrix-cell {
 }
 
 :is(
-  .ph-rate-chip,
   .ph-flow-val,
   .phone-flow-kv-val,
   .phone-flow-bar-val,
@@ -895,7 +888,6 @@ button.phone-matrix-cell {
 }
 
 :is(
-  .ph-rate-chip,
   .ph-flow-val,
   .phone-flow-kv-val,
   .phone-flow-bar-val,

@@ -477,8 +477,6 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "jrn-tl-head",
   "mk-card-head",
   "mk-ma-spark-head",
-  "ph-card-head",
-  "phone-explore-card-head",
   "phone-flow-stream-head",
   "phone-stock-landscape-head",
   "sys-head",

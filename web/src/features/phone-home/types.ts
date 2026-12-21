@@ -1,6 +1,8 @@
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
+import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { SymbolKind } from "../../api/generated/SymbolKind";
 import type { Subject } from "../market-page/cumulativeLines";
 import type { ConsensusAxisPoint, MiniMapTile, PhoneDirection, SpoofingCostTier } from "../phone-ui";
 export type { SpoofingCostTier };
@@ -14,6 +16,9 @@ export const HOME_SECTOR_TILE_LIMIT = 12;
 export const HOME_INDEX_SERIES = ["kospi", "kosdaq", "kospi200"] as const satisfies readonly IndexSeries[];
 export const HOME_INDEX_SYMBOLS = ["IDX:001", "IDX:101", "IDX:201"] as const satisfies readonly SymbolCode[];
 export const HOME_SUBJECT_ORDER = ["foreign", "institution", "individual", "program"] as const satisfies readonly Subject[];
+
+export type HomePrimaryIndexId = "kospi" | "kosdaq";
+export type HomeRankingSliceId = "tradeAmount" | "gainers" | "losers";
 
 export type HomeConnectionBadge =
   | { readonly kind: "live"; readonly label: string }
@@ -48,9 +53,14 @@ export interface HomeSubjectFlowRow {
 export interface HomeWatchPreviewRow {
   readonly symbol: SymbolCode;
   readonly name: string;
+  readonly kind?: SymbolKind;
+  readonly quote: Quote | null;
+  readonly tradedMillionWon: number | null;
+  readonly signalText: string | null;
   readonly price: number | null;
   readonly changeRate: number | null;
   readonly direction: PhoneDirection;
+  readonly crossConfirmed: boolean;
 }
 
 export interface HomeMoverCardModel {

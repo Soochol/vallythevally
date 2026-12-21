@@ -11,11 +11,12 @@ import {
   buildIndexCards,
   buildSectorTiles,
   buildSubjectFlowRows,
+  formatIndexRate,
   resolveConnectionBadge,
   resolveMarketContext,
   sampleSparkline,
 } from "./model";
-import { rankHomeMovers } from "./movers";
+import { formatMoverSignalBadge, rankHomeMovers } from "./movers";
 import type { HomeSnapshot } from "./types";
 
 const BASE_CONTEXT = {
@@ -250,6 +251,12 @@ describe("phone-home movers multi-axis ranking", () => {
     expect(movers[0]!.axes).toHaveLength(5);
     expect(movers[0]!.consensusSummary).toContain("5축 중 5 매수");
     expect(movers[0]!.consensusSummary).toContain("비용 높음");
+    expect(formatMoverSignalBadge(movers[0]!.axes, movers[0]!.crossConfirmed)).toBe("5축 모두 매수");
+    expect(formatMoverSignalBadge(movers[1]!.axes, movers[1]!.crossConfirmed)).toBe("4축 매도");
+    expect(formatMoverSignalBadge(movers[0]!.axes, false)).toBeNull();
+    expect(formatIndexRate(0.85)).toBe("▲ 0.85%");
+    expect(formatIndexRate(-0.3)).toBe("▼ 0.30%");
+    expect(formatIndexRate(0)).toBe("0.00%");
     expect(movers[0]!.evidenceText).toContain("고래");
     expect(movers[0]!.evidenceText).toContain("프로그램");
     expect(movers[0]!.evidenceText).toContain("창구");
