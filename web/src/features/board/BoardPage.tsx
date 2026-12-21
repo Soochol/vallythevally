@@ -4,7 +4,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   BOARD_CATEGORIES,
   type BoardFeed,
-  categoryLabelOf,
   fetchPosts,
   formatCommunityTime,
   type PostItem,
@@ -15,12 +14,12 @@ import { useAccountStore } from "../../stores/account";
 import { CloseIcon, PenIcon, SearchIcon } from "../../ui/icons";
 import { ImportantNoticeBanner } from "../community/ImportantNoticeBanner";
 import { NicknameDialog, useResolvedNickname } from "../community/NicknameDialog";
-import { SymbolChip } from "../community/SymbolChip";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented } from "../ui/Segmented";
+import { BOARD_FEED_OPTIONS, BoardPostCard } from "./BoardPostCard";
 import { PostDetailView } from "./PostDetailView";
 import { PostEditorDialog } from "./PostEditorDialog";
 import "./board.css";
@@ -33,12 +32,6 @@ export interface BoardFilterState {
   readonly symbol: string | null;
   readonly q: string | null;
 }
-
-const FEED_OPTIONS = [
-  { value: "popular", label: "인기" },
-  { value: "picks", label: "운영 추천" },
-  { value: "latest", label: "최신" },
-] as const;
 
 export function parseBoardQuery(params: URLSearchParams): BoardFilterState {
   const rawFeed = params.get("feed");
@@ -67,74 +60,6 @@ export function extractBoardPostId(pathname: string, paramId?: string): string |
   if (paramId && paramId.trim() !== "") return paramId;
   const match = /^\/board\/([^/]+)\/?$/.exec(pathname);
   return match ? decodeURIComponent(match[1]!) : null;
-}
-
-interface BoardCardProps {
-  readonly post: PostItem;
-  readonly isOperator: boolean;
-  readonly search: string;
-}
-
-function BoardCard({ post, isOperator, search }: BoardCardProps) {
-  const [expandedFolded, setExpandedFolded] = useState(false);
-  const showFoldedPlaceholder = post.folded && !(isOperator && expandedFolded);
-  const detailPath = `/board/${encodeURIComponent(post.id)}${search}`;
-  const thumb = post.images[0] ?? null;
-
-  return (
-    <article className="board-card">
-      <div className="board-card-top">
-        {post.category && <Badge tone="neutral">{categoryLabelOf(post.category)}</Badge>}
-        {post.editorPick && <Badge tone="accent">운영 추천</Badge>}
-        {post.folded && <Badge tone="warning">신고 접힘</Badge>}
-      </div>
-
-      {showFoldedPlaceholder ? (
-        <div className="board-card-folded">
-          <p className="comm-folded-notice">신고 접수로 임시 접힌 글입니다</p>
-          {isOperator && (
-            <button
-              type="button"
-              className="btn-ghost btn-sm"
-              onClick={() => setExpandedFolded(true)}
-            >
-              내용 펼치기
-            </button>
-          )}
-        </div>
-      ) : (
-        <>
-          <Link to={detailPath} className="board-card-title-link">
-            <h3 className="board-card-title">{post.title || post.body.slice(0, 50)}</h3>
-          </Link>
-          {thumb !== null ? (
-            <Link to={detailPath} className="board-card-thumb-link">
-              <img src={thumb.url} alt="" className="board-card-thumb" loading="lazy" />
-            </Link>
-          ) : (
-            <p className="board-card-excerpt">{post.body}</p>
-          )}
-        </>
-      )}
-
-      {post.symbols.length > 0 && (
-        <div className="board-card-symbols">
-          {post.symbols.slice(0, 3).map((code) => (
-            <SymbolChip key={code} code={code} />
-          ))}
-        </div>
-      )}
-
-      <div className="board-card-meta">
-        <span className="comm-author">{post.authorName}</span>
-        {post.authorIsOperator && <span className="comm-op-badge">운영</span>}
-        <span className="comm-time num">{formatCommunityTime(post.createdAtMs)}</span>
-        <span className="board-card-stats num">
-          추천 {post.voteCount} · 댓글 {post.commentCount}
-        </span>
-      </div>
-    </article>
-  );
 }
 
 export function BoardPage() {
@@ -264,7 +189,7 @@ export function BoardPage() {
             label="게시판 정렬"
             variant="plain"
             size="sm"
-            options={FEED_OPTIONS}
+            options={BOARD_FEED_OPTIONS}
             value={filter.feed}
             onChange={(next) => updateFilter({ feed: next })}
           />
@@ -385,7 +310,7 @@ export function BoardPage() {
           <>
             <div className="board-grid">
               {posts.map((post) => (
-                <BoardCard
+                <BoardPostCard
                   key={post.id}
                   post={post}
                   isOperator={isOp}

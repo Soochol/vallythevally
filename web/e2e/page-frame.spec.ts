@@ -182,7 +182,6 @@ test("상단 site-nav는 /home에만 있고 비홈 페이지 위 막대는 로�
     ["ETF", "/etf", "ETF"],
     ["매매 복기", "/journal", "매매 복기"],
     ["백테스트", "/backtest", "백테스트"],
-    ["게시판", "/board", "게시판"],
   ] as const;
 
   for (const [railLabel, routePath, mainName] of nonHomeRoutes) {
@@ -192,6 +191,13 @@ test("상단 site-nav는 /home에만 있고 비홈 페이지 위 막대는 로�
     await expect(siteNav(page)).toHaveCount(0);
     await expect(page.locator(".site-nav")).toHaveCount(0);
   }
+
+  await rail(page).getByRole("button", { name: /^게시판/ }).click();
+  await page.getByTestId("comm-panel").getByRole("button", { name: "게시판 페이지로", exact: true }).click();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
+  await expect(siteNav(page)).toHaveCount(0);
+  await expect(page.locator(".site-nav")).toHaveCount(0);
 
   await rail(page).getByRole("link", { name: "시장 종합", exact: true }).click();
   const marketMain = page.getByRole("main", { name: "시장 종합", exact: true });

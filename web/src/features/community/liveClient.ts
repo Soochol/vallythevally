@@ -350,7 +350,9 @@ export function applyLiveEventToCommPanel(event: LiveEvent): void {
   const store = useCommPanelStore.getState();
   switch (event.type) {
     case "broadcast": {
-      store.setUnreadNews(store.unreadNews + 1);
+      if (!(store.open && store.tab === "news")) {
+        store.setUnreadNews(store.unreadNews + 1);
+      }
       if (event.broadcast.severity === "important") {
         store.setImportantBanner(event.broadcast);
       }
@@ -370,7 +372,9 @@ export function applyLiveEventToCommPanel(event: LiveEvent): void {
       return;
     }
     case "inbox": {
-      store.setUnreadNews(store.unreadNews + 1);
+      if (!(store.open && store.tab === "news")) {
+        store.setUnreadNews(store.unreadNews + 1);
+      }
       return;
     }
     default:

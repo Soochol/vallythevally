@@ -1,6 +1,6 @@
 import { useRefetchNamesOnConnect } from "./session/refetchNamesOnConnect";
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { usePublicMode } from "./api/serverMode";
 import { PageRail } from "./features/page-rail/PageRail";
@@ -17,7 +17,7 @@ import { ChartPopHost, preloadChartPops } from "./features/indicator-command/Cha
 import { watchChartSettings } from "./chart/settingsHistory";
 import { Landing } from "./features/landing/Landing";
 import { useAccountStore } from "./stores/account";
-import { useCommPanelStore } from "./stores/commPanel";
+import { syncInboxToCommPanel, useCommPanelStore } from "./stores/commPanel";
 import { lazyDialog } from "./features/shell/lazyDialog";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
 import { RealtimeStopHost } from "./features/status/RealtimeStopHost";
@@ -94,11 +94,7 @@ function useCommunityLiveSync(): void {
             })
             .then((data) => {
               if (cancelled) return;
-              const store = useCommPanelStore.getState();
-              store.setUnreadNews(data.unreadCount);
-              store.setImportantBanner(
-                data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
-              );
+              syncInboxToCommPanel(data);
             })
             .catch(() => {});
 
@@ -131,11 +127,7 @@ function useCommunityLiveSync(): void {
           .then((data) => {
             if (cancelled) return;
             queryClient.setQueryData(["community", "inbox"], data);
-            const store = useCommPanelStore.getState();
-            store.setUnreadNews(data.unreadCount);
-            store.setImportantBanner(
-              data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
-            );
+            syncInboxToCommPanel(data);
           })
           .catch(() => {});
       })
@@ -175,15 +167,24 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const info = useSymbolInfo(cell.symbol).data;
   const pushRecent = useUiStore((s) => s.pushRecent);
   const commPanelOpen = useCommPanelStore((s) => s.open);
+  const commPanelTab = useCommPanelStore((s) => s.tab);
+  const closeCommPanel = useCommPanelStore((s) => s.close);
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
+  const shellBodyRef = useRef<HTMLDivElement>(null);
 
   useWorkspaceTabGuard(onWorkspace);
   useOpenFromAddress(onWorkspace);
   useEffect(() => {
     if (info) pushRecent(info.code);
   }, [info, pushRecent]);
+  useEffect(() => {
+    if (!onWorkspace && commPanelOpen && commPanelTab === "symbol") {
+      closeCommPanel();
+    }
+  }, [closeCommPanel, commPanelOpen, commPanelTab, onWorkspace]);
 
   const shownPage: StagePageId | null = page === "home" ? "home" : isContentPage(page) ? page : null;
+  const commPanelVisible = commPanelOpen && !(commPanelTab === "symbol" && !onWorkspace);
 
   return (
     <>
@@ -198,7 +199,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               </Suspense>
             </div>
           )}
-          <div className="flex min-h-0 min-w-0 flex-1">
+          <div ref={shellBodyRef} className="comm-shell-body relative flex min-h-0 min-w-0 flex-1">
             <div className="relative flex min-h-0 min-w-0 flex-1">
               <div inert={!onWorkspace} className={"absolute inset-0 flex" + (onWorkspace ? "" : " invisible")}>
                 <WindowVisibleProvider value={onWorkspace}>
@@ -208,12 +209,10 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               </div>
               {shownPage && <PageStage page={shownPage} />}
             </div>
-            {commPanelOpen && (
-              <div className="my-[var(--island-gap)] mr-[var(--island-gap)] flex min-h-0 flex-none phone:hidden">
-                <Suspense fallback={null}>
-                  <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} />
-                </Suspense>
-              </div>
+            {commPanelVisible && (
+              <Suspense fallback={null}>
+                <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} containerRef={shellBodyRef} />
+              </Suspense>
             )}
           </div>
         </div>

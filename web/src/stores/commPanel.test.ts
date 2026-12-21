@@ -5,8 +5,11 @@ import {
   COMM_PANEL_MAX_WIDTH,
   COMM_PANEL_MIN_WIDTH,
   COMM_PANEL_STORAGE_KEY,
+  type CommPanelTab,
+  DEFAULT_SHEET_WIDTHS,
   hydrateCommPanelFromStorage,
   loadPersistedCommPanel,
+  syncInboxToCommPanel,
   useCommPanelStore,
 } from "./commPanel";
 
@@ -66,7 +69,33 @@ describe("commPanel store", () => {
     expect(useCommPanelStore.getState().width).toBe(360);
   });
 
-  it("toggles tabs and clears chat unread when chat tab opens", () => {
+  it("clears only the opened tab unread count without touching other tabs", () => {
+    const tabs: readonly CommPanelTab[] = ["symbol", "news", "board", "chat"];
+
+    for (const target of tabs) {
+      hydrateCommPanelFromStorage();
+      const store = useCommPanelStore.getState();
+      store.setUnread("symbol", 2);
+      store.setUnread("news", 3);
+      store.setUnread("board", 4);
+      store.setUnread("chat", 5);
+
+      store.toggleTab(target);
+      const state = useCommPanelStore.getState();
+      expect(state.open).toBe(true);
+      expect(state.tab).toBe(target);
+      expect(state.unreadByTab[target]).toBe(0);
+
+      for (const other of tabs) {
+        if (other === target) continue;
+        expect(state.unreadByTab[other]).toBeGreaterThan(0);
+      }
+      expect(state.unreadChat).toBe(state.unreadByTab.chat);
+      expect(state.unreadNews).toBe(state.unreadByTab.news);
+    }
+  });
+
+  it("toggles tabs and keeps chat unread suppressed while chat tab is open", () => {
     const store = useCommPanelStore.getState();
     store.incrementUnreadChat();
     store.incrementUnreadChat();
@@ -91,13 +120,35 @@ describe("commPanel store", () => {
     expect(useCommPanelStore.getState().unreadChat).toBe(1);
   });
 
-  it("persists only open, tab, width, and chatBadgeMuted to localStorage", () => {
+  it("opens news item, clears news unread, selects broadcast, and widens narrow news sheet to half", () => {
     const store = useCommPanelStore.getState();
-    store.openTab("news");
+    store.setUnreadNews(4);
+    expect(useCommPanelStore.getState().sheetWidths.news).toBe("narrow");
+
+    store.openNewsItem("bc-42");
+    const afterNarrow = useCommPanelStore.getState();
+    expect(afterNarrow.open).toBe(true);
+    expect(afterNarrow.tab).toBe("news");
+    expect(afterNarrow.selectedNewsId).toBe("b:bc-42");
+    expect(afterNarrow.unreadNews).toBe(0);
+    expect(afterNarrow.sheetWidths.news).toBe("half");
+
+    store.setSheetWidth("news", "wide");
+    store.openNewsItem("bc-99");
+    expect(useCommPanelStore.getState().sheetWidths.news).toBe("wide");
+    expect(useCommPanelStore.getState().selectedNewsId).toBe("b:bc-99");
+  });
+
+  it("persists open, tab, width, sheetWidths, and chatBadgeMuted to localStorage", () => {
+    const store = useCommPanelStore.getState();
+    store.openTab("board");
     store.setWidth(410);
+    store.setSheetWidth("board", "wide");
+    store.setSheetWidth("symbol", "narrow");
     store.setChatBadgeMuted(true);
     store.setPinnedSymbol("005930");
     store.setUnreadNews(5);
+    store.setSelectedBoardPostId("post-1");
     store.setImportantBanner({
       id: "b1",
       kind: "broadcast",
@@ -112,17 +163,73 @@ describe("commPanel store", () => {
     expect(raw).not.toBeNull();
     expect(JSON.parse(raw!)).toEqual({
       open: true,
-      tab: "news",
+      tab: "board",
       width: 410,
+      sheetWidths: {
+        symbol: "narrow",
+        news: "narrow",
+        board: "wide",
+      },
       chatBadgeMuted: true,
     });
 
     const restored = loadPersistedCommPanel(localStorage);
     expect(restored).toEqual({
       open: true,
-      tab: "news",
+      tab: "board",
       width: 410,
+      sheetWidths: {
+        symbol: "narrow",
+        news: "narrow",
+        board: "wide",
+      },
       chatBadgeMuted: true,
     });
+  });
+
+  it("hydrates legacy JSON payloads missing sheetWidths using defaults", () => {
+    localStorage.setItem(
+      COMM_PANEL_STORAGE_KEY,
+      JSON.stringify({ open: true, tab: "news", width: 350, chatBadgeMuted: false }),
+    );
+    const restored = loadPersistedCommPanel(localStorage);
+    expect(restored).toEqual({
+      open: true,
+      tab: "news",
+      width: 350,
+      sheetWidths: DEFAULT_SHEET_WIDTHS,
+      chatBadgeMuted: false,
+    });
+  });
+
+  it("widens narrow sheet on selectNewsItem/selectBoardPost/openBoardPost and syncs inbox without overwriting open news badge", () => {
+    const store = useCommPanelStore.getState();
+    store.setSheetWidth("board", "narrow");
+    store.setUnread("board", 2);
+    store.openBoardPost("post-77");
+    expect(useCommPanelStore.getState().open).toBe(true);
+    expect(useCommPanelStore.getState().tab).toBe("board");
+    expect(useCommPanelStore.getState().selectedBoardPostId).toBe("post-77");
+    expect(useCommPanelStore.getState().sheetWidths.board).toBe("half");
+    expect(useCommPanelStore.getState().unreadByTab.board).toBe(0);
+
+    store.setSheetWidth("board", "narrow");
+    store.selectBoardPost("post-88");
+    expect(useCommPanelStore.getState().selectedBoardPostId).toBe("post-88");
+    expect(useCommPanelStore.getState().sheetWidths.board).toBe("half");
+
+    store.setSheetWidth("news", "narrow");
+    store.selectNewsItem("b:bc-1");
+    expect(useCommPanelStore.getState().selectedNewsId).toBe("b:bc-1");
+    expect(useCommPanelStore.getState().sheetWidths.news).toBe("half");
+
+    store.close();
+    syncInboxToCommPanel({ unreadCount: 3, importantBanner: null });
+    expect(useCommPanelStore.getState().unreadNews).toBe(3);
+
+    store.openTab("news");
+    expect(useCommPanelStore.getState().unreadNews).toBe(0);
+    syncInboxToCommPanel({ unreadCount: 3, importantBanner: null });
+    expect(useCommPanelStore.getState().unreadNews).toBe(0);
   });
 });

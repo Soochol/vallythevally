@@ -29,9 +29,10 @@ import { Badge } from "../ui/Badge";
 interface PostDetailViewProps {
   readonly postId: string;
   readonly onBack: () => void;
+  readonly showBack?: boolean;
 }
 
-export function PostDetailView({ postId, onBack }: PostDetailViewProps) {
+export function PostDetailView({ postId, onBack, showBack = true }: PostDetailViewProps) {
   const queryClient = useQueryClient();
   const isOp = useIsOperator();
   const account = useAccountStore((s) => s.status);
@@ -199,12 +200,14 @@ export function PostDetailView({ postId, onBack }: PostDetailViewProps) {
 
   return (
     <div className="board-detail">
-      <div className="board-detail-nav">
-        <button type="button" className="btn-ghost btn-sm" onClick={onBack}>
-          <ArrowLeftIcon size={14} />
-          <span>목록으로</span>
-        </button>
-      </div>
+      {showBack && (
+        <div className="board-detail-nav">
+          <button type="button" className="btn-ghost btn-sm" onClick={onBack}>
+            <ArrowLeftIcon size={14} />
+            <span>목록으로</span>
+          </button>
+        </div>
+      )}
 
       <article className="board-detail-card">
         <div className="board-detail-tags">

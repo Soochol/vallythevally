@@ -95,7 +95,6 @@ test("1440×900에서 모든 데스크톱 페이지에 옆 막대가 보인다",
     ["ETF", "/etf", "ETF"],
     ["매매 복기", "/journal", "매매 복기"],
     ["백테스트", "/backtest", "백테스트"],
-    ["게시판", "/board", "게시판"],
   ] as const;
 
   for (const [label, path, mainName] of targets) {
@@ -104,6 +103,10 @@ test("1440×900에서 모든 데스크톱 페이지에 옆 막대가 보인다",
     await expect(page.getByRole("main", { name: mainName, exact: true })).toBeVisible();
     await expect(rail(page)).toBeVisible();
   }
+
+  await page.goto("/board");
+  await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
+  await expect(rail(page)).toBeVisible();
 });
 
 test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래로 놓인다", async ({ page }) => {
@@ -176,28 +179,36 @@ test("작업 영역과 시장 종합에서 페이지별 패널·구분선만 달
   expect(marketVenueBox.y).toBe(workspaceVenueBox.y);
 });
 
-test("시장 종합 옆 막대에서 채팅·소식은 소통 판 해당 탭을 열고 게시판은 /board로 이동한다", async ({ page }) => {
+test("시장 종합 옆 막대에서 채팅·소식·게시판은 해당 판을 열고 ↗로 /board로 이동한다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/market");
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
 
   const chatButton = rail(page).getByRole("button", { name: /^채팅/ });
   const newsButton = rail(page).getByRole("button", { name: /^소식/ });
+  const boardButton = rail(page).getByRole("button", { name: /^게시판/ });
   const panel = page.getByTestId("comm-panel");
 
   await chatButton.click();
   await expect(panel).toBeVisible();
   await expect(chatButton).toHaveAttribute("aria-pressed", "true");
-  await expect(panel.getByRole("tab", { name: "채팅", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(panel).toHaveAttribute("data-panel-kind", "chat");
 
   await newsButton.click();
   await expect(newsButton).toHaveAttribute("aria-pressed", "true");
-  await expect(panel.getByRole("tab", { name: "소식", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(chatButton).toHaveAttribute("aria-pressed", "false");
+  await expect(panel).toHaveAttribute("data-panel-kind", "news");
 
-  await railLink(page, "게시판").click();
+  await boardButton.click();
+  await expect(boardButton).toHaveAttribute("aria-pressed", "true");
+  await expect(newsButton).toHaveAttribute("aria-pressed", "false");
+  await expect(panel).toHaveAttribute("data-panel-kind", "board");
+  await expect(page).toHaveURL(/\/market$/);
+
+  await panel.getByRole("button", { name: "게시판 페이지로", exact: true }).click();
   await expect(page).toHaveURL(/\/board$/);
   await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
-  await expect(railLink(page, "게시판")).toHaveAttribute("aria-current", "page");
+  await expect(panel).toHaveCount(0);
 });
 
 test("아바타 메뉴의 단축키 항목은 시스템 설정의 단축키를 연다", async ({ page }) => {

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { dismissBroadcast, fetchInbox } from "../../api/community";
 import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
-import { useCommPanelStore } from "../../stores/commPanel";
+import { syncInboxToCommPanel, useCommPanelStore } from "../../stores/commPanel";
 import { CloseIcon } from "../../ui/icons";
 import { Badge } from "../ui/Badge";
 import "./community.css";
@@ -12,9 +12,8 @@ export function ImportantNoticeBanner() {
   const publicMode = usePublicMode();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const banner = useCommPanelStore((s) => s.importantBanner);
-  const openTab = useCommPanelStore((s) => s.openTab);
+  const openNewsItem = useCommPanelStore((s) => s.openNewsItem);
   const setImportantBanner = useCommPanelStore((s) => s.setImportantBanner);
-  const setUnreadNews = useCommPanelStore((s) => s.setUnreadNews);
   const queryClient = useQueryClient();
   const [dismissing, setDismissing] = useState(false);
 
@@ -26,13 +25,8 @@ export function ImportantNoticeBanner() {
   });
 
   useEffect(() => {
-    const data = inboxQuery.data;
-    if (!data) return;
-    setUnreadNews(data.unreadCount);
-    setImportantBanner(
-      data.importantBanner && data.importantBanner.retractedAtMs == null ? data.importantBanner : null,
-    );
-  }, [inboxQuery.data, setImportantBanner, setUnreadNews]);
+    if (inboxQuery.data) syncInboxToCommPanel(inboxQuery.data);
+  }, [inboxQuery.data]);
 
   if (banner === null) return null;
 
@@ -58,7 +52,7 @@ export function ImportantNoticeBanner() {
         {banner.body && <span className="comm-notice-banner-body">{banner.body}</span>}
       </div>
       <div className="comm-notice-banner-actions">
-        <button type="button" className="btn-ghost btn-sm" onClick={() => openTab("news")}>
+        <button type="button" className="btn-ghost btn-sm" onClick={() => openNewsItem(banner.id)}>
           소식에서 보기
         </button>
         <button
