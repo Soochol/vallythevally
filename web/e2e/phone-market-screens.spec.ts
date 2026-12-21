@@ -196,9 +196,12 @@ async function openMatrixScreen(page: Page, scenario: Scenario, screen: MatrixSc
       return;
     case "flow":
       seedFlowData(scenario);
+      const beforeWhales = scenario.live.messages.filter((m) => m.type === "subscribe_whales").length;
       await page.goto("/?screen=flow");
       await expect(page.getByTestId("phone-flow-screen")).toBeVisible();
-      await pollSaved(() => scenario.live.messages.some((m) => m.type === "subscribe_whales")).toBe(true);
+      await pollSaved(
+        () => scenario.live.messages.filter((m) => m.type === "subscribe_whales").length > beforeWhales,
+      ).toBe(true);
       emitFlowWhales(scenario);
       await expect(page.getByTestId("flow-whale-groups")).toBeVisible();
       return;
@@ -487,9 +490,10 @@ test("AC10: 6개 화면 × 4개 조합 매트릭스가 빠짐없이 구성되고
 
 for (const slice of MATRIX_SLICES) {
   test(`AC10: ${slice.screen} 화면이 360·390 × 다크·라이트 4조합에서 가로 넘침 없이 44px 터치 높이를 지킨다`, async ({ page, scenario }) => {
+    await page.goto("/");
     for (const combo of slice.combos) {
       await page.setViewportSize({ width: combo.width, height: combo.height });
-      await page.addInitScript((theme) => {
+      await page.evaluate((theme) => {
         localStorage.setItem("vally.theme", theme === "dark" ? "editorial-dark" : "editorial-light");
       }, combo.theme);
       await openMatrixScreen(page, scenario, slice.screen);

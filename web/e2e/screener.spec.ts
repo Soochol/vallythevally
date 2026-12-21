@@ -2,7 +2,7 @@ import type { Condition } from "../src/api/generated/Condition";
 import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerStatus } from "../src/api/generated/ScreenerStatus";
 import { emptyStatus, highResult, readyStatus, resultRows, runError, symbolInfo } from "./fixtures/screener";
-import { chooseKind, expectKind, expectSentence, expectSentences, fillNumber, renameScreen, expandEditor, savedEditor, addCondition, toggleExclude, screenAction } from "./sentence-editor";
+import { expectKind, expectSentence, expectSentences, fillNumber, renameScreen, expandEditor, savedEditor, addCondition, toggleExclude, screenAction } from "./sentence-editor";
 import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import { openPhoneMenuItem, openPhoneMoreItem } from "./phone";
@@ -473,9 +473,23 @@ test.describe("휴대폰 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
   test("행을 누른 뒤 종목 정보를 기다리는 사이 다른 탭으로 가면 늦게 온 정보는 차트 탭으로 끌고 가지 않고 칸도 바꾸지 않으며, 다시 찾아 누른 행은 차트 탭으로 가서 칸의 종목만 바꾼다", async ({ scenario, page }) => {
-    await runSeededScreen(scenario, page, openPhoneScreener);
+    const layout = scenario.documents.layout();
+    scenario.documents.saveLayout({
+      ...layout,
+      revision: layout.revision + 1,
+      windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "screener" ? { ...w, link: "a" } : w)),
+    });
+    scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
+    await page.goto("/");
+    await openPhoneScreener(page);
+    await expect(page.getByTestId("phone-header-title")).toHaveText(SCREEN_NAME);
+    await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
+    await waitForUpdateToFinish(page);
+    const phoneRows = page.locator("button.phone-stock-row[data-row]");
+    await expect(phoneRows).toHaveCount(4);
+
     const held = await holdSymbolInfo(scenario, page, "110030");
-    await rows(page).nth(0).getByRole("button").click();
+    await phoneRows.nth(0).click();
     await held.requested;
     await openPhoneMenuItem(page, "관심종목");
     await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
@@ -485,7 +499,7 @@ test.describe("휴대폰 390px", () => {
     await expect(page.locator('[data-phone-screen="stock"]')).toHaveCount(0);
 
     await openPhoneScreener(page);
-    await rows(page).nth(1).getByRole("button").click();
+    await phoneRows.nth(1).click();
     await expect(page.locator('[data-phone-screen="stock"]')).toBeVisible();
     await expect(panel(page)).toBeHidden();
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 가상전자우 통합 일");
@@ -500,10 +514,8 @@ for (const width of [320, 360]) {
     test("편집 대화상자는 모든 종류와 판정에서 모든 칸이 가로 스크롤 없이 화면 안에 보인다", async ({ page }) => {
       await page.goto("/");
       await openPhoneScreener(page);
-      await panel(page).getByRole("button", { name: "새 조건식" }).first().click();
-      const dialog = editor(page, "새 조건식");
-      const pick = (name: string, value: string) => selectOption(dialog.getByRole("combobox", { name: `조건 1 ${name}` }), value);
-      await addCondition(dialog);
+      await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "내 조건식", exact: true }).click();
+      await page.getByRole("button", { name: "새 조건식", exact: true }).click();
       const variants: readonly (readonly [kind: string, choices?: readonly (readonly [name: string, value: string])[], more?: number])[] = [
         ["new_high"],
         ["new_low"],
@@ -534,23 +546,36 @@ for (const width of [320, 360]) {
         ["ichimoku", [["판정", "cross"]]],
         ["market_cap"],
       ];
-      await pick("봉 주기", "M");
       for (const [kind, choices = [], more = 0] of variants) {
-        await chooseKind(dialog, 1, kind);
-        for (const [name, value] of choices) await pick(name, value);
-        for (let i = 0; i < more; i++) await dialog.getByRole("button", { name: "조건 1 이평 더하기" }).click();
-        const layout = await dialog.evaluate((d) => ({
+        await page.getByRole("button", { name: "조건 더하기" }).click();
+        const addSheet = page.getByTestId("phone-screener-add-sheet");
+        await expect(addSheet).toBeVisible();
+        await addSheet.locator(`button[data-kind="${kind}"]`).click();
+        const sheet = page.getByTestId("phone-screener-cond-sheet");
+        await expect(sheet).toBeVisible();
+        const periodSelect = sheet.getByRole("combobox", { name: "조건 1 봉 주기" });
+        if (await periodSelect.count()) {
+          await selectOption(periodSelect, "M");
+        }
+        for (const [name, value] of choices) {
+          await selectOption(sheet.getByRole("combobox", { name: `조건 1 ${name}` }), value);
+        }
+        for (let i = 0; i < more; i++) {
+          await sheet.getByRole("button", { name: "조건 1 이평 더하기" }).click();
+        }
+        const layout = await sheet.evaluate((d) => ({
           cut: [...d.querySelectorAll("input, select, button")]
             .filter((c) => {
               const box = c.getBoundingClientRect();
-              return box.left < 0 || box.right > window.innerWidth;
+              return box.width > 0 && (box.left < 0 || box.right > window.innerWidth);
             })
             .map((c) => c.getAttribute("aria-label") ?? c.textContent),
           scrolling: [d, ...d.querySelectorAll("*")].filter((e) => e.scrollWidth > e.clientWidth && ["auto", "scroll"].includes(getComputedStyle(e).overflowX)).length,
         }));
         expect({ kind, choices, ...layout }).toEqual({ kind, choices, cut: [], scrolling: 0 });
+        await sheet.getByTestId("phone-screener-remove-cond").click();
+        await expect(sheet).toBeHidden();
       }
-      await expect(dialog.getByRole("button", { name: "조건 1 최소", exact: true })).toBeVisible();
     });
   });
 }

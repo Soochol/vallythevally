@@ -224,15 +224,14 @@ test.describe("390×844 폰 셸", () => {
   test("nano 밀도가 저장되어 있어도 폰 스크리너 열 설정 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedScreener(scenario);
-    const screener = await openPhoneScreener(page);
+    await openPhoneScreener(page);
 
-    const screenerColBtn = screener.getByRole("button", { name: "스크리너 열 설정", exact: true });
+    const screenerColBtn = page.getByTestId("phone-screener-options-btn");
     await expect(screenerColBtn).toBeVisible();
     await screenerColBtn.click();
-    const screenerPop = page.getByRole("dialog", { name: "스크리너 열 설정", exact: true });
-    await expect(screenerPop).toBeVisible();
-    await screenerPop.getByRole("switch").first().click();
-    await expect(screenerPop.getByRole("button", { name: "기본으로", exact: true })).toBeVisible();
+    const screenerSheet = page.getByTestId("phone-screener-options-sheet");
+    await expect(screenerSheet).toBeVisible();
+    await screenerSheet.getByRole("switch").first().click();
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
   });
@@ -240,11 +239,12 @@ test.describe("390×844 폰 셸", () => {
   test("nano 밀도가 저장되어 있어도 폰 스크리너 조건식 편집 다이얼로그 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedScreener(scenario);
-    const screener = await openPhoneScreener(page);
+    await openPhoneScreener(page);
 
-    await screener.getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
-    const screenDialog = page.getByRole("dialog", { name: "조건식 편집", exact: true });
-    await expect(screenDialog).toBeVisible();
+    await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "조건", exact: true }).click();
+    await page.getByTestId("phone-screener-cond-item").first().click();
+    const condSheet = page.getByTestId("phone-screener-cond-sheet");
+    await expect(condSheet).toBeVisible();
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
   });
@@ -252,12 +252,13 @@ test.describe("390×844 폰 셸", () => {
   test("nano 밀도가 저장되어 있어도 폰 조건식 삭제 확인 다이얼로그 버튼이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     seedScreener(scenario);
-    const screener = await openPhoneScreener(page);
+    await openPhoneScreener(page);
 
-    await screener.getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
-    const screenDialog = page.getByRole("dialog", { name: "조건식 편집", exact: true });
-    await expect(screenDialog).toBeVisible();
-    await screenDialog.getByRole("button", { name: "삭제", exact: true }).click();
+    await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "조건", exact: true }).click();
+    await page.getByTestId("phone-screener-name-btn").click();
+    const metaSheet = page.getByTestId("phone-screener-meta-sheet");
+    await expect(metaSheet).toBeVisible();
+    await metaSheet.getByRole("button", { name: "조건식 삭제", exact: true }).click();
 
     const confirmDialog = page.getByRole("alertdialog");
     await expect(confirmDialog).toBeVisible();

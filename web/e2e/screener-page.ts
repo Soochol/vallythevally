@@ -7,8 +7,8 @@ export const updateBand = (page: Page) => panel(page).getByLabel("업데이트",
 export const systemSettingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 export const storageSection = (page: Page) => systemSettingsDialog(page).getByRole("region", { name: "KRX 일봉 저장소", exact: true });
 export const results = (page: Page) => panel(page).getByRole("region", { name: "결과" });
-export const rows = (page: Page) => results(page).locator("tr[data-code], tr[data-row]");
-export const rowOf = (page: Page, code: string) => results(page).locator(`tr[data-code="${code}"], tr[data-row="${code}"]`);
+export const rows = (page: Page) => results(page).locator("tr[data-code], tr[data-row], button.phone-stock-row[data-row]");
+export const rowOf = (page: Page, code: string) => results(page).locator(`tr[data-code="${code}"], tr[data-row="${code}"], button.phone-stock-row[data-row="${code}"]`);
 export const editor = (page: Page, title: string) => page.getByRole("region", { name: "조건식 편집", exact: true }).or(page.getByRole("dialog", { name: title }));
 export const pickVenue = (page: Page, venue: VenueName) => pickDesktopVenue(page, venue);
 export const pickPeriod = (page: Page, period: string) => pickChartPeriod(page, period);
