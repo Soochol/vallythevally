@@ -174,8 +174,8 @@ test("막힌 자리에 놓으면 배치가 바뀌지 않고 들어가는 자리�
   const bookTab = await boxOf(page.locator("#window-tab-book"));
   await page.mouse.move(bookTab.x + bookTab.width / 2, bookTab.y + bookTab.height / 2);
   await page.mouse.down();
-  await page.mouse.move(orderBox.x + orderBox.width / 2, orderBox.y + orderBox.height - 40, { steps: 12 });
-  await expect(page.locator('[data-dock-preview="blocked"]')).toBeVisible();
+  await page.mouse.move(orderBox.x + orderBox.width / 2, orderBox.y + orderBox.height - 80, { steps: 12 });
+  await expect(page.locator('[data-dock-preview="blocked"]')).toHaveAttribute("data-dock-preview-scope", "group");
   await page.mouse.up();
 
   await expect(page.locator("[data-dock-group]")).toHaveCount(3);
