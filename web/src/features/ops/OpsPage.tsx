@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useId, useState } from "react";
 import { Navigate } from "react-router";
 import { useOpsStatus } from "../../api/ops";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { CollectorBoard } from "../collector-board/CollectorBoard";
 import { receivedAtIso, receivedAtText } from "../collector-board/labels";
 import { ErrorState, Skeleton } from "../overlay/State";
@@ -26,6 +27,7 @@ function isOpsTabId(id: string): id is OpsTabId {
 
 export function OpsPage() {
   const idPrefix = useId();
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const [tab, setTab] = useState<OpsTabId>("status");
   const [collectorDenied, setCollectorDenied] = useState(false);
   const handleCollectorDenied = useCallback(() => setCollectorDenied(true), []);
@@ -41,19 +43,21 @@ export function OpsPage() {
 
   return (
     <div className="ops-page">
-      <header className="ops-head">
-        <h1 className="ops-title">운영</h1>
-        {generatedAt !== null && (
-          <span className="ops-updated">
-            마지막 갱신{" "}
-            {updatedIso === null ? (
-              <span className="num">{receivedAtText(generatedAt)}</span>
-            ) : (
-              <time className="num" dateTime={updatedIso}>{receivedAtText(generatedAt)}</time>
-            )}
-          </span>
-        )}
-      </header>
+      {(desktop || generatedAt !== null) && (
+        <header className="ops-head">
+          {desktop && <h1 className="ops-title">운영</h1>}
+          {generatedAt !== null && (
+            <span className="ops-updated">
+              마지막 갱신{" "}
+              {updatedIso === null ? (
+                <span className="num">{receivedAtText(generatedAt)}</span>
+              ) : (
+                <time className="num" dateTime={updatedIso}>{receivedAtText(generatedAt)}</time>
+              )}
+            </span>
+          )}
+        </header>
+      )}
 
       <Tabs
         label="운영 탭"

@@ -35,10 +35,6 @@ export function PageFrame({ title, freshness, actions, fullWidth = false, childr
         </>
       ) : (
         <>
-          <header className="page-frame-bar">
-            <h1 className="page-frame-title">{title}</h1>
-            <div className="page-frame-spacer" />
-          </header>
           {actions && <div className="page-frame-actions">{actions}</div>}
           {status}
         </>

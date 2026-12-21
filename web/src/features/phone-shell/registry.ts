@@ -15,6 +15,8 @@ export interface PhoneScreenProps {
   readonly symbol: string;
   readonly section: string | null;
   readonly stockContext: PhoneStockContext | null;
+  readonly menuOpen?: boolean;
+  readonly menuButtonRef?: RefObject<HTMLButtonElement | null>;
   readonly mode?: "page" | "chart";
   readonly forcePortrait?: boolean;
   readonly onSetForcePortrait?: (value: boolean) => void;
@@ -22,6 +24,7 @@ export interface PhoneScreenProps {
     symbol: string,
     options?: { readonly section?: string; readonly context?: PhoneStockContext },
   ) => void;
+  readonly onSelectStockSymbol?: (symbol: string) => void;
   readonly onOpenChart: (symbol: string) => void;
   readonly onCloseChart: () => void;
   readonly onOpenScreen: (screen: PhonePrimaryScreen) => void;

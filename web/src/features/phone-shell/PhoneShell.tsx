@@ -9,7 +9,7 @@ import { PageStage } from "../page-rail/PageStage";
 import { PhoneSaveBand } from "../status/SaveStatus";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
-import { activePhoneMenuId, type PhoneMenuTarget } from "./menuModel";
+import { activePhoneMenuId, type PhoneMenuTarget, resolvePhoneHeaderTitle } from "./menuModel";
 import { PhoneMenuSheet } from "./PhoneMenuSheet";
 import { PhoneShellHeader } from "./PhoneShellHeader";
 import { usePhoneShellStore } from "./phoneState";
@@ -21,6 +21,7 @@ import {
 } from "./registry";
 import {
   buildPhoneUrl,
+  normalizeStockSection,
   parsePhoneRoute,
   PHONE_PRIMARY_SCREENS,
   type PhonePrimaryScreen,
@@ -51,11 +52,6 @@ function readHistoryStockContext(state: unknown): PhoneStockContext | null {
   const candidate = (state as { readonly phoneStockContext?: unknown }).phoneStockContext;
   if (typeof candidate !== "object" || candidate === null) return null;
   return candidate as PhoneStockContext;
-}
-
-function readHistoryChartFromStock(state: unknown): boolean {
-  if (typeof state !== "object" || state === null || !("phoneChartFromStock" in state)) return false;
-  return (state as { readonly phoneChartFromStock?: unknown }).phoneChartFromStock === true;
 }
 
 export interface PhoneShellProps {
@@ -115,20 +111,25 @@ export function PhoneShell({
     setMenuOpen(false);
   }, [location.pathname, location.search]);
 
-  const stockOrChartRoute =
-    onWorkspace && (route.kind === "stock" || route.kind === "chart") ? route : null;
-  const routeStockContext = stockOrChartRoute !== null ? readHistoryStockContext(location.state) : null;
+  const stockRoute = onWorkspace && route.kind === "stock" ? route : null;
+  const routeStockContext = stockRoute !== null ? readHistoryStockContext(location.state) : null;
 
   useEffect(() => {
     usePhoneShellStore.getState().setStockContext(routeStockContext);
   }, [routeStockContext]);
 
   useEffect(() => {
-    if (stockOrChartRoute !== null && stockOrChartRoute.symbol) {
-      usePhoneShellStore.getState().setSymbol(stockOrChartRoute.symbol);
-      useUiStore.getState().pushRecent(stockOrChartRoute.symbol);
+    if (stockRoute !== null && stockRoute.symbol) {
+      usePhoneShellStore.getState().setSymbol(stockRoute.symbol);
+      useUiStore.getState().pushRecent(stockRoute.symbol);
     }
-  }, [stockOrChartRoute]);
+  }, [stockRoute]);
+
+  useEffect(() => {
+    if (stockRoute !== null && stockRoute.section) {
+      usePhoneShellStore.getState().setStockSection(normalizeStockSection(stockRoute.section));
+    }
+  }, [stockRoute]);
 
   useEffect(() => {
     if (!onWorkspace || route.kind !== "screen" || route.screen !== "explore") {
@@ -157,48 +158,51 @@ export function PhoneShell({
   const openStock = useCallback(
     (symbol: string, options?: { readonly section?: string; readonly context?: PhoneStockContext }) => {
       const nextContext = options?.context ?? null;
+      const nextSection = options?.section ?? usePhoneShellStore.getState().stockSection;
       clearOverlays();
       usePhoneShellStore.getState().setSymbol(symbol);
       usePhoneShellStore.getState().setStockContext(nextContext);
+      if (options?.section !== undefined) {
+        usePhoneShellStore.getState().setStockSection(normalizeStockSection(options.section));
+      }
       useUiStore.getState().pushRecent(symbol);
-      navigate(buildPhoneUrl({ kind: "stock", symbol, section: options?.section ?? null }), {
+      navigate(buildPhoneUrl({ kind: "stock", symbol, section: nextSection }), {
         state: { phoneStockContext: nextContext },
       });
     },
     [clearOverlays, navigate],
   );
 
-  const openChart = useCallback(
+  const selectStockSymbol = useCallback(
     (symbol: string) => {
       clearOverlays();
+      const currentSection =
+        onWorkspace && route.kind === "stock"
+          ? (route.section ?? usePhoneShellStore.getState().stockSection)
+          : usePhoneShellStore.getState().stockSection;
+      const currentList = onWorkspace && route.kind === "stock" ? (route.list ?? null) : null;
       usePhoneShellStore.getState().setSymbol(symbol);
+      usePhoneShellStore.getState().setStockContext(null);
       useUiStore.getState().pushRecent(symbol);
-      const fromStock = onWorkspace && route.kind === "stock";
-      const section = fromStock ? route.section : null;
-      const list = fromStock ? (route.list ?? null) : null;
-      const prevState =
-        typeof location.state === "object" && location.state !== null
-          ? (location.state as Record<string, unknown>)
-          : {};
-      navigate(buildPhoneUrl({ kind: "chart", symbol, section, list }), {
-        state: { ...prevState, phoneChartFromStock: fromStock },
-      });
+      navigate(
+        buildPhoneUrl({
+          kind: "stock",
+          symbol,
+          section: currentSection,
+          list: currentList,
+        }),
+        { replace: true, state: { phoneStockContext: null } },
+      );
     },
-    [clearOverlays, navigate, onWorkspace, route, location.state],
+    [clearOverlays, onWorkspace, route, navigate],
   );
 
-  const closeChart = useCallback(() => {
-    const sym = (stockOrChartRoute !== null && stockOrChartRoute.symbol) || phoneSymbol;
-    if (readHistoryChartFromStock(location.state)) {
-      navigate(-1);
-      return;
-    }
-    const section = onWorkspace && route.kind === "chart" ? route.section : null;
-    const list = onWorkspace && route.kind === "chart" ? (route.list ?? null) : null;
-    navigate(buildPhoneUrl({ kind: "stock", symbol: sym, section, list }), {
-      state: location.state,
-    });
-  }, [navigate, stockOrChartRoute, phoneSymbol, location.state, onWorkspace, route]);
+  const openChart = useCallback(
+    (symbol: string) => {
+      openStock(symbol, { section: "chart" });
+    },
+    [openStock],
+  );
 
   const openFlow = useCallback(
     (section?: string) => {
@@ -211,10 +215,11 @@ export function PhoneShell({
   const setSection = useCallback(
     (section: string) => {
       if (!onWorkspace) return;
-      if (route.kind === "stock" || route.kind === "chart") {
+      if (route.kind === "stock") {
+        usePhoneShellStore.getState().setStockSection(normalizeStockSection(section));
         navigate(
           buildPhoneUrl({
-            kind: route.kind,
+            kind: "stock",
             symbol: route.symbol ?? phoneSymbol,
             section,
             list: route.list ?? null,
@@ -271,8 +276,8 @@ export function PhoneShell({
   const handleSelectMenuTarget = useCallback(
     (target: PhoneMenuTarget) => {
       switch (target.kind) {
-        case "chart":
-          openChart(phoneSymbol);
+        case "stock":
+          openStock(phoneSymbol);
           return;
         case "screen":
           openScreen(target.screen);
@@ -289,52 +294,33 @@ export function PhoneShell({
           return;
       }
     },
-    [openChart, phoneSymbol, openScreen, clearOverlays, navigate, openScreener, openFlow],
+    [openStock, phoneSymbol, openScreen, clearOverlays, navigate, openScreener, openFlow],
   );
 
   useEffect(
     () =>
       registerPhoneSurface({
         openStock: (target) => {
-          if (onWorkspace && route.kind === "chart") {
-            const nextContext = target.name ? { previewName: target.name } : null;
-            clearOverlays();
-            usePhoneShellStore.getState().setSymbol(target.code);
-            usePhoneShellStore.getState().setStockContext(nextContext);
-            useUiStore.getState().pushRecent(target.code);
-            navigate(
-              buildPhoneUrl({
-                kind: "chart",
-                symbol: target.code,
-                section: route.section,
-                list: null,
-              }),
-              {
-                state: {
-                  phoneStockContext: nextContext,
-                  phoneChartFromStock: false,
-                },
-              },
-            );
-            return;
-          }
           openStock(target.code, {
             context: target.name ? { previewName: target.name } : undefined,
           });
         },
         openScreener,
       }),
-    [openStock, openScreener, onWorkspace, route, navigate, clearOverlays],
+    [openStock, openScreener],
   );
 
-  const stockOrChartActive = stockOrChartRoute !== null;
-  const isFullChart = onWorkspace && route.kind === "chart";
-  const isStockLandscape = stockOrChartActive && isLandscapeViewport && !forcePortrait;
-  const showSiteHeader = page !== "home" && !isFullChart && !isStockLandscape;
+  const stockActive = stockRoute !== null;
+  const isStockLandscape = stockActive && isLandscapeViewport && !forcePortrait;
+  const showSiteHeader = page !== "home" && !isStockLandscape;
   const shownPage = isContentPage(page) ? page : null;
   const activeMenuId = useMemo(
     () => activePhoneMenuId({ page, route, screenerOpen }),
     [page, route, screenerOpen],
+  );
+  const headerTitle = useMemo(
+    () => resolvePhoneHeaderTitle({ page, route, pathname: location.pathname, screenerOpen }),
+    [page, route, location.pathname, screenerOpen],
   );
 
   const makeScreenProps = (
@@ -346,15 +332,18 @@ export function PhoneShell({
     active,
     liveActive: active && visible,
     scrollRef,
-    symbol: name === "stock" && stockOrChartRoute?.symbol ? stockOrChartRoute.symbol : phoneSymbol,
+    symbol: name === "stock" && stockRoute?.symbol ? stockRoute.symbol : phoneSymbol,
     section,
     stockContext: name === "stock" ? routeStockContext : null,
-    mode: name === "stock" ? (isFullChart ? "chart" : "page") : undefined,
+    menuOpen,
+    menuButtonRef,
+    mode: name === "stock" ? "page" : undefined,
     forcePortrait: name === "stock" ? forcePortrait : undefined,
     onSetForcePortrait: name === "stock" ? setForcePortrait : undefined,
     onOpenStock: openStock,
+    onSelectStockSymbol: selectStockSymbol,
     onOpenChart: openChart,
-    onCloseChart: closeChart,
+    onCloseChart: goBack,
     onOpenScreen: openScreen,
     onOpenFlow: openFlow,
     onOpenMenu: openMenu,
@@ -403,10 +392,11 @@ export function PhoneShell({
         <PhoneShellHeader
           menuOpen={menuOpen}
           menuButtonRef={menuButtonRef}
+          showBrand={headerTitle.kind === "brand"}
+          title={headerTitle.kind === "title" ? headerTitle.title : undefined}
           onOpenMenu={openMenu}
           onOpenHome={() => openScreen("home")}
           onOpenSearch={openSearch}
-          onOpenMe={() => openScreen("me")}
         />
       )}
 
@@ -418,10 +408,10 @@ export function PhoneShell({
           ),
         )}
 
-        {stockOrChartActive && (
+        {stockActive && (
           <div
             key="stock"
-            data-phone-pane={isFullChart ? "chart" : "stock"}
+            data-phone-pane="stock"
             data-phone-live={visible ? "true" : "false"}
             className="phone-shell-pane"
           >
@@ -429,7 +419,7 @@ export function PhoneShell({
               <Suspense fallback={<Skeleton shape="chart" rows={1} />}>
                 {DiscoveredStock ? (
                   <DiscoveredStock
-                    {...makeScreenProps("stock", true, stockScrollRef, stockOrChartRoute.section)}
+                    {...makeScreenProps("stock", true, stockScrollRef, stockRoute.section)}
                   />
                 ) : (
                   <MissingScreenFallback scrollRef={stockScrollRef} />
@@ -468,8 +458,6 @@ export function PhoneShell({
         open={menuOpen}
         activeId={activeMenuId}
         onSelect={handleSelectMenuTarget}
-        onOpenHome={() => openScreen("home")}
-        onOpenMe={() => openScreen("me")}
         onClose={closeMenu}
       />
 

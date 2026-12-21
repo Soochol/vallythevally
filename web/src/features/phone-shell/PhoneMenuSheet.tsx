@@ -1,5 +1,10 @@
+import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useSymbolInfo } from "../../api/queries";
 import { usePublicMode } from "../../api/serverMode";
+import { fetchQuotes } from "../../api/userData";
+import { direction, formatPrice, formatUnsignedPercent } from "../../lib/format";
+import { isIndexCode } from "../../lib/symbol";
 import {
   appliedThemeMode,
   chooseThemeMode,
@@ -7,14 +12,15 @@ import {
   subscribeTheme,
 } from "../../persist/theme";
 import { useIsOperator } from "../../session/session";
+import { useVenue } from "../../stores/ui";
 import {
   BacktestIcon,
   ChartIcon,
-  CloseIcon,
-  DocumentIcon,
+  ChatIcon,
   EtfIcon,
   FunnelIcon,
   HeatmapIcon,
+  HomeIcon,
   JournalIcon,
   ListIcon,
   MarketIcon,
@@ -22,61 +28,88 @@ import {
   SlidersIcon,
   UserIcon,
 } from "../../ui/icons";
-import { BRAND_WORDMARK, BrandLogo } from "../brand";
 import { Switch } from "../ui/Switch";
 import {
-  buildPhoneMenuItems,
-  type PhoneMenuItem,
+  buildPhoneMenuGroups,
   type PhoneMenuItemId,
   type PhoneMenuTarget,
+  type PhoneMenuTileId,
 } from "./menuModel";
+import { usePhoneShellStore } from "./phoneState";
 
-function menuItemIcon(id: PhoneMenuItem["id"]): ReactNode {
+const QUOTE_STALE_MS = 15_000;
+
+const TONE_CLASS = {
+  up: "text-up",
+  down: "text-down",
+  flat: "text-text-2",
+} as const;
+
+function menuTileIcon(id: PhoneMenuTileId): ReactNode {
   switch (id) {
-    case "chart":
-      return <ChartIcon size={18} />;
+    case "home":
+      return <HomeIcon size={18} />;
     case "watch":
       return <ListIcon size={18} />;
+    case "journal":
+      return <JournalIcon size={18} />;
     case "market":
       return <MarketIcon size={18} />;
     case "heatmap":
       return <HeatmapIcon size={18} />;
-    case "etf":
-      return <EtfIcon size={18} />;
-    case "community":
-      return <DocumentIcon size={18} />;
-    case "screener":
-      return <FunnelIcon size={18} />;
     case "flow":
       return <ProgramIcon size={18} />;
-    case "journal":
-      return <JournalIcon size={18} />;
+    case "etf":
+      return <EtfIcon size={18} />;
+    case "screener":
+      return <FunnelIcon size={18} />;
+    case "community":
+      return <ChatIcon size={18} />;
     case "backtest":
       return <BacktestIcon size={18} />;
+    case "me":
+      return <UserIcon size={18} />;
     case "ops":
       return <SlidersIcon size={18} />;
   }
+}
+
+function formatLastStockQuote(
+  symbol: string,
+  price: number | null,
+  changeRate: number | null,
+): { readonly text: string; readonly toneClass: string } | null {
+  if (price === null) return null;
+  const priceText = formatPrice(price, isIndexCode(symbol));
+  if (changeRate === null) {
+    return { text: priceText, toneClass: TONE_CLASS.flat };
+  }
+  const rounded = Math.round(changeRate * 100) / 100;
+  const dir = direction(rounded);
+  const arrow = dir === "up" ? "▲ " : dir === "down" ? "▼ " : "";
+  return {
+    text: `${priceText} ${arrow}${formatUnsignedPercent(rounded)}`,
+    toneClass: TONE_CLASS[dir],
+  };
 }
 
 export interface PhoneMenuSheetProps {
   readonly open: boolean;
   readonly activeId: PhoneMenuItemId | null;
   readonly onSelect: (target: PhoneMenuTarget) => void;
-  readonly onOpenHome: () => void;
-  readonly onOpenMe: () => void;
   readonly onClose: (restoreFocus: boolean) => void;
 }
 
-export function PhoneMenuSheet({
-  open,
+function PhoneMenuSheetDialog({
   activeId,
   onSelect,
-  onOpenHome,
-  onOpenMe,
   onClose,
-}: PhoneMenuSheetProps) {
+}: Omit<PhoneMenuSheetProps, "open">) {
   const publicMode = usePublicMode();
   const operator = useIsOperator();
+  const venue = useVenue();
+  const lastSymbol = usePhoneShellStore((state) => state.symbol);
+  const lastStockQuote = usePhoneShellStore((state) => state.lastStockQuote);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const themeMode = useSyncExternalStore(
     subscribeTheme,
@@ -84,13 +117,29 @@ export function PhoneMenuSheet({
     () => DEFAULT_THEME_MODE,
   );
 
-  const items = useMemo(
-    () => buildPhoneMenuItems(publicMode, { operator }),
+  const symbolInfo = useSymbolInfo(lastSymbol || null).data;
+  const quoteQuery = useQuery({
+    queryKey: ["phone-menu", "last-stock", lastSymbol, venue] as const,
+    queryFn: ({ signal }) => fetchQuotes([lastSymbol], venue, signal),
+    enabled: lastSymbol !== "",
+    staleTime: QUOTE_STALE_MS,
+  });
+
+  const fetchedQuote = quoteQuery.data?.find((item) => item.symbol === lastSymbol) ?? null;
+  const cachedQuote = lastStockQuote?.symbol === lastSymbol ? lastStockQuote : null;
+  const stockName = symbolInfo?.name ?? cachedQuote?.name ?? lastSymbol;
+  const quoteDisplay = formatLastStockQuote(
+    lastSymbol,
+    fetchedQuote?.price ?? cachedQuote?.price ?? null,
+    fetchedQuote?.changeRate ?? cachedQuote?.changeRate ?? null,
+  );
+
+  const groups = useMemo(
+    () => buildPhoneMenuGroups(publicMode, { operator }),
     [publicMode, operator],
   );
 
   useEffect(() => {
-    if (!open) return;
     closeBtnRef.current?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
@@ -100,95 +149,113 @@ export function PhoneMenuSheet({
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [open, onClose]);
+  }, [onClose]);
 
-  if (!open) return null;
+  const stockCurrent = activeId === "stock";
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="사이트 메뉴"
-      data-testid="phone-menu-sheet"
-      className="phone-menu-sheet"
-    >
-      <div className="phone-menu-head">
-        <button
-          type="button"
-          className="phone-shell-brand-btn"
-          aria-label={BRAND_WORDMARK}
-          onClick={() => {
-            onClose(false);
-            onOpenHome();
-          }}
-        >
-          <BrandLogo />
-        </button>
-        <span className="phone-shell-header-spacer" aria-hidden="true" />
+    <>
+      <div
+        className="phone-menu-scrim"
+        aria-hidden="true"
+        onClick={() => onClose(true)}
+      />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="사이트 메뉴"
+        data-testid="phone-menu-sheet"
+        className="phone-menu-sheet"
+      >
         <button
           ref={closeBtnRef}
           type="button"
-          className="phone-shell-icon-btn"
+          className="phone-menu-handle-btn"
           aria-label="메뉴 닫기"
           onClick={() => onClose(true)}
         >
-          <CloseIcon size={20} />
+          <span className="phone-menu-handle-pill" aria-hidden="true" />
         </button>
-      </div>
 
-      <div className="phone-menu-body">
-        <nav aria-label="주요 화면" className="phone-menu-list">
-          {items.map((item) => {
-            const current = activeId === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="phone-menu-row"
-                data-phone-menu-item={item.id}
-                data-current={current ? "true" : undefined}
-                aria-current={current ? "page" : undefined}
-                onClick={() => {
-                  onClose(false);
-                  onSelect(item.target);
-                }}
+        <div className="phone-menu-body">
+          <nav aria-label="주요 화면" className="phone-menu-nav">
+            {groups.map((group) => (
+              <section
+                key={group.id}
+                className="phone-menu-group"
+                aria-labelledby={`phone-menu-group-${group.id}`}
               >
-                <span className="phone-menu-row-icon" aria-hidden="true">
-                  {menuItemIcon(item.id)}
-                </span>
-                <span className="phone-menu-row-label">{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+                <div id={`phone-menu-group-${group.id}`} className="phone-menu-group-label">
+                  {group.label}
+                </div>
+                {group.id === "mine" && (
+                  <button
+                    type="button"
+                    className="phone-menu-last num"
+                    data-phone-menu-item="stock"
+                    data-testid="phone-menu-last-stock"
+                    data-current={stockCurrent ? "true" : undefined}
+                    aria-current={stockCurrent ? "page" : undefined}
+                    onClick={() => {
+                      onClose(false);
+                      onSelect({ kind: "stock" });
+                    }}
+                  >
+                    <span className="phone-menu-last-icon" aria-hidden="true">
+                      <ChartIcon size={18} />
+                    </span>
+                    <span className="phone-menu-last-tag">종목</span>
+                    <b className="phone-menu-last-name">{stockName}</b>
+                    {quoteDisplay && (
+                      <span className={`phone-menu-last-quote ${quoteDisplay.toneClass}`}>
+                        {quoteDisplay.text}
+                      </span>
+                    )}
+                  </button>
+                )}
+                <div className="phone-menu-grid">
+                  {group.items.map((item) => {
+                    const current = activeId === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="phone-menu-tile"
+                        data-phone-menu-item={item.id}
+                        data-current={current ? "true" : undefined}
+                        aria-current={current ? "page" : undefined}
+                        onClick={() => {
+                          onClose(false);
+                          onSelect(item.target);
+                        }}
+                      >
+                        <span className="phone-menu-tile-icon" aria-hidden="true">
+                          {menuTileIcon(item.id)}
+                        </span>
+                        <span className="phone-menu-tile-label">{item.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+          </nav>
 
-        <div className="phone-menu-sep" role="separator" />
-
-        <div className="phone-menu-utils">
-          <Switch
-            checked={themeMode === "dark"}
-            onChange={(checked) => chooseThemeMode(checked ? "dark" : "light")}
-            label="다크 테마"
-            className="phone-menu-switch-row"
-          />
-          <button
-            type="button"
-            className="phone-menu-row"
-            data-phone-menu-item="me"
-            data-current={activeId === "me" ? "true" : undefined}
-            aria-current={activeId === "me" ? "page" : undefined}
-            onClick={() => {
-              onClose(false);
-              onOpenMe();
-            }}
-          >
-            <span className="phone-menu-row-icon" aria-hidden="true">
-              <UserIcon size={18} />
-            </span>
-            <span className="phone-menu-row-label">계정 · 설정</span>
-          </button>
+          <div className="phone-menu-footer">
+            <Switch
+              checked={themeMode === "dark"}
+              onChange={(checked) => chooseThemeMode(checked ? "dark" : "light")}
+              label="다크 테마"
+              className="phone-menu-switch-row"
+            />
+          </div>
         </div>
       </div>
-    </div>
+    </>
   );
+}
+
+export function PhoneMenuSheet({ open, ...rest }: PhoneMenuSheetProps) {
+  if (!open) return null;
+  return <PhoneMenuSheetDialog {...rest} />;
 }
