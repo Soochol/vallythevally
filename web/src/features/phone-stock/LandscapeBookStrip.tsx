@@ -31,8 +31,8 @@ export function LandscapeBookStrip({
   const isIndex = isIndexCode(code);
   const venue = useShownVenue(code);
   const enabled = !isIndex && liveActive && beforeConnect === null;
-  const feed = useBookFeed(code, venue, null, enabled);
   const info = useSymbolInfo(code).data;
+  const feed = useBookFeed(code, venue, null, enabled, { nxtEnabled: info?.nxtEnabled });
   const { book, closingNote } = useClosingBook({
     code,
     venue,

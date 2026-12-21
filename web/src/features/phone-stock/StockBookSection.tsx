@@ -110,7 +110,7 @@ function StockBookContent({
   const replayEnabled = useBookReplayEnabled(code, cellId);
   const liveBookEnabled = liveActive && replay.kind === "live";
 
-  const feed = useBookFeed(code, venue, null, liveBookEnabled);
+  const feed = useBookFeed(code, venue, null, liveBookEnabled, { nxtEnabled: info?.nxtEnabled });
 
   const krxVi = useSymbolVi(code, "krx");
   const nxtVi = useSymbolVi(code, "nxt");

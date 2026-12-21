@@ -14,13 +14,13 @@ mod view;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use broker_core::ledger::OrderBook;
-use broker_core::seats::{BlockReason, BookVenue, KeyId, SeatPlan, SeatPool, TossSeatPool, VenueBook};
+use broker_core::seats::{BlockReason, KeyId, SeatPlan, SeatPool, TossSeatPool, VenueBook};
 use contract::Broker;
 use contract::SymbolCode;
 use contract::envelope::BrokerKeyFingerprint;
 use contract::gateway::{BrokerAccountRef, IdempotencyKey, same_account_digits};
 use contract::secret::SecretText;
-use domain::{Symbol, Venue};
+use domain::Symbol;
 use kiwoom_core::api_id::ApiId;
 use kiwoom_core::error::judge;
 use serde::{Deserialize, Serialize};
@@ -98,7 +98,6 @@ pub struct Engine {
     last_want_symbols: Vec<SymbolCode>,
     last_want_held: Vec<SymbolCode>,
     last_want_books: HashSet<SymbolCode>,
-    direct_venue_books: HashMap<(Symbol, Venue), KeyId>,
     vi_wanted: bool,
     keys: BTreeMap<KeyId, Entry>,
     book: OrderBook<(), ()>,
@@ -132,7 +131,6 @@ impl Engine {
             last_want_symbols: Vec::new(),
             last_want_held: Vec::new(),
             last_want_books: HashSet::new(),
-            direct_venue_books: HashMap::new(),
             vi_wanted: false,
             keys: BTreeMap::new(),
             book: OrderBook::new(now_ms),
@@ -320,15 +318,6 @@ impl Engine {
                     if let Some(entry) = self.keys.get_mut(id) {
                         entry.market.unwant_venue_book(&book.symbol, book.venue);
                     }
-                    if let Some(symbol) = Market::parse_symbol(&book.symbol) {
-                        let venue = match book.venue {
-                            BookVenue::Krx => Venue::Krx,
-                            BookVenue::Nxt => Venue::Nxt,
-                        };
-                        if self.direct_venue_books.get(&(symbol, venue)) == Some(id) {
-                            self.direct_venue_books.remove(&(symbol, venue));
-                        }
-                    }
                     kiwoom_touched.insert(*id);
                 }
                 for (symbol, id) in &plan.subscribe {
@@ -471,11 +460,8 @@ impl Engine {
         for id in ids {
             self.tick_key(now_ms, id, out);
         }
-        if let Some(readmitted) = self.states.readmit(now_ms) {
-            self.reconcile_seats(now_ms, Some(readmitted), out);
-        }
-        if let Some(expired) = self.states.expire_venue_grace(now_ms) {
-            self.reconcile_seats(now_ms, Some(expired), out);
+        if let Some(plan) = self.states.advance_timers(now_ms) {
+            self.reconcile_seats(now_ms, Some(plan), out);
         }
         for entry in self.book.due(now_ms) {
             self.start_probe(now_ms, entry, out);

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use contract::SymbolCode;
 use contract::envelope::BrokerKeyFingerprint;
+use domain::Venue;
 use serde::{Deserialize, Serialize};
 
 pub use crate::toss_seats::{
@@ -18,6 +19,15 @@ pub type KeyId = BrokerKeyFingerprint;
 pub enum BookVenue {
     Krx,
     Nxt,
+}
+
+impl From<BookVenue> for Venue {
+    fn from(venue: BookVenue) -> Venue {
+        match venue {
+            BookVenue::Krx => Venue::Krx,
+            BookVenue::Nxt => Venue::Nxt,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -217,6 +227,14 @@ impl SeatPool {
         let before = self.venue_grace.len();
         self.venue_grace.retain(|_, released_at| released_at.saturating_add(VENUE_BOOK_GRACE_MS) > now_ms);
         (self.venue_grace.len() != before).then(|| self.settle())
+    }
+
+    pub fn advance_timers(&mut self, now_ms: i64) -> Option<SeatPlan> {
+        let grace_before = self.venue_grace.len();
+        self.venue_grace.retain(|_, released_at| released_at.saturating_add(VENUE_BOOK_GRACE_MS) > now_ms);
+        let refused_before = self.refused.len();
+        self.refused.retain(|_, until| *until > now_ms);
+        (self.venue_grace.len() != grace_before || self.refused.len() != refused_before).then(|| self.settle())
     }
 
     pub fn next_venue_grace_ms(&self) -> Option<i64> {

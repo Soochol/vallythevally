@@ -171,8 +171,7 @@ test("NXT 미거래 종목은 KRX 10호가창에서도 통합 0D만 등록하고
   await expect(book.getByTestId("book-total-ask")).toHaveText("210");
   await expect(book.getByTestId("book-total-bid")).toHaveText("220");
 
-  const registeredBooks = kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket)).filter((entry) => entry.startsWith("0D:") && entry.includes(CODE));
-  expect(new Set(registeredBooks)).toEqual(new Set([`0D:${CODE}_AL`]));
+  expect(liveBookRegistrations(kiwoom, CODE)).toEqual(new Set([`0D:${CODE}_AL`]));
 });
 
 test("10호가창 없이 차트만 연 NXT 종목은 KRX·NXT로 바꿔도 거래소별 0D를 추가 등록하지 않는다", async ({ page, context, scenario, kiwoom }) => {
@@ -195,8 +194,7 @@ test("10호가창 없이 차트만 연 NXT 종목은 KRX·NXT로 바꿔도 거�
   await pickDesktopVenue(page, "NXT");
   await fixedWait(page, 200, "SeatWants 50ms 묶음 뒤에도 차트만 열린 상태에서 NXT 0D가 등록되지 않는지 확인한다");
 
-  const registeredBooks = kiwoom.liveSockets().flatMap((socket) => kiwoom.registered(socket)).filter((entry) => entry.startsWith("0D:") && entry.includes(CODE));
-  expect(new Set(registeredBooks)).toEqual(new Set([`0D:${CODE}_AL`]));
+  expect(liveBookRegistrations(kiwoom, CODE)).toEqual(new Set([`0D:${CODE}_AL`]));
 });
 
 test("호가 미니 그리드의 KRX·NXT 고정 칸은 각 거래소 직접 0D를 섞지 않고 통합 0D에 덮이지 않는다", async ({ page, context, scenario, kiwoom }) => {

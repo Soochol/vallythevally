@@ -436,7 +436,6 @@ impl Engine {
 
     fn leave_phase(&mut self, id: KeyId, out: &mut Vec<Output>) {
         self.revoke_pending(id);
-        self.direct_venue_books.retain(|_, owner| *owner != id);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         match &entry.phase {
             KeyPhase::Parked(_) | KeyPhase::Backoff { .. } => {}
@@ -631,7 +630,6 @@ impl Engine {
 
     pub(super) fn close_authed_socket(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         self.spoil_open_listings(id, None);
-        self.direct_venue_books.retain(|_, owner| *owner != id);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
@@ -684,7 +682,6 @@ impl Engine {
 
     pub(super) fn ws_closed(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         self.spoil_open_listings(id, None);
-        self.direct_venue_books.retain(|_, owner| *owner != id);
         let usable = self.usable(id);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         if let KeyPhase::Authed { socket, .. } = &mut entry.phase
@@ -817,12 +814,15 @@ impl Engine {
             match item {
                 RealItem::Book(frame) => {
                     if frame.registered.venue != Venue::Combined {
-                        self.direct_venue_books.insert((frame.registered.symbol, frame.registered.venue), id);
+                        if let Some(entry) = self.keys.get_mut(&id) {
+                            entry.market.mark_direct_venue_book(frame.registered.symbol, frame.registered.venue);
+                        }
                         data.extend(book_data(&frame.registered, received_at));
                     } else {
                         data.extend(book_data(&frame.registered, received_at));
                         for ex in frame.exchanges.iter().flatten() {
-                            if !self.direct_venue_books.contains_key(&(ex.symbol, ex.venue)) {
+                            let direct_active = self.keys.values().any(|entry| entry.socket_is_live() && entry.market.has_direct_venue_book(ex.symbol, ex.venue));
+                            if !direct_active {
                                 data.extend(book_data(ex, received_at));
                             }
                         }

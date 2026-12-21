@@ -141,6 +141,22 @@ class WireReader {
   }
 }
 
+interface BookFlags {
+  readonly hasExpected: boolean;
+  readonly hasMaxAsk: boolean;
+  readonly hasMinBid: boolean;
+  readonly rangeBytes: number;
+}
+
+function parseBookFlags(version: number, flags: number): BookFlags | null {
+  const hasRangeSupport = version >= MARKET_WIRE_VERSION;
+  if (hasRangeSupport ? (flags & ~BOOK_FLAGS_MASK) !== 0 : flags > 1) return null;
+  const hasExpected = (flags & BOOK_FLAG_EXPECTED) !== 0;
+  const hasMaxAsk = hasRangeSupport && (flags & BOOK_FLAG_MAX_ASK) !== 0;
+  const hasMinBid = hasRangeSupport && (flags & BOOK_FLAG_MIN_BID) !== 0;
+  return { hasExpected, hasMaxAsk, hasMinBid, rangeBytes: (hasMaxAsk ? 4 : 0) + (hasMinBid ? 4 : 0) };
+}
+
 export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
   const r = new WireReader(batch);
   if (!r.has(3)) return null;
@@ -172,12 +188,9 @@ export function skimMarketBatch(batch: Uint8Array): MarketItemRef[] | null {
         r.at += 24;
         const askCount = r.u8();
         const bidCount = r.u8();
-        const flags = r.u8();
-        const hasRangeSupport = version >= MARKET_WIRE_VERSION;
-        if (hasRangeSupport ? (flags & ~BOOK_FLAGS_MASK) !== 0 : flags > 1) return null;
-        const hasExpected = (flags & BOOK_FLAG_EXPECTED) !== 0 ? 1 : 0;
-        const rangeBytes = hasRangeSupport ? ((flags & BOOK_FLAG_MAX_ASK) !== 0 ? 4 : 0) + ((flags & BOOK_FLAG_MIN_BID) !== 0 ? 4 : 0) : 0;
-        const need = (askCount + bidCount + hasExpected) * BOOK_LEVEL_BYTES + rangeBytes;
+        const flags = parseBookFlags(version, r.u8());
+        if (flags === null) return null;
+        const need = (askCount + bidCount + (flags.hasExpected ? 1 : 0)) * BOOK_LEVEL_BYTES + flags.rangeBytes;
         if (!r.has(need)) return null;
         r.at += need;
         coalesceKey = `book|${symbol}|${venue}`;
@@ -335,26 +348,21 @@ export function decodeMarketBatch(buffer: ArrayBuffer): EngineMarketData[] | nul
         const totalBidQuantity = r.f64();
         const askCount = r.u8();
         const bidCount = r.u8();
-        const flags = r.u8();
-        const hasRangeSupport = version >= MARKET_WIRE_VERSION;
-        if (hasRangeSupport ? (flags & ~BOOK_FLAGS_MASK) !== 0 : flags > 1) return null;
-        const hasExpected = (flags & BOOK_FLAG_EXPECTED) !== 0;
-        const hasMaxAsk = hasRangeSupport && (flags & BOOK_FLAG_MAX_ASK) !== 0;
-        const hasMinBid = hasRangeSupport && (flags & BOOK_FLAG_MIN_BID) !== 0;
+        const flags = parseBookFlags(version, r.u8());
+        if (flags === null) return null;
         const asks = readLevels(r, askCount);
         const bids = readLevels(r, bidCount);
         if (asks === null || bids === null) return null;
         let expected: { price: number; quantity: number } | null = null;
-        if (hasExpected) {
+        if (flags.hasExpected) {
           if (!r.has(BOOK_LEVEL_BYTES)) return null;
           expected = { price: r.u32(), quantity: r.f64() };
         }
         let extractedRange: BookRange | undefined;
-        if (hasMaxAsk || hasMinBid) {
-          const rangeBytes = (hasMaxAsk ? 4 : 0) + (hasMinBid ? 4 : 0);
-          if (!r.has(rangeBytes)) return null;
-          const maxAsk = hasMaxAsk ? r.u32() : undefined;
-          const minBid = hasMinBid ? r.u32() : undefined;
+        if (flags.rangeBytes > 0) {
+          if (!r.has(flags.rangeBytes)) return null;
+          const maxAsk = flags.hasMaxAsk ? r.u32() : undefined;
+          const minBid = flags.hasMinBid ? r.u32() : undefined;
           extractedRange = {
             ...(maxAsk !== undefined ? { maxAsk } : {}),
             ...(minBid !== undefined ? { minBid } : {}),

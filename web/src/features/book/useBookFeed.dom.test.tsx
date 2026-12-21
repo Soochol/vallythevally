@@ -624,6 +624,15 @@ test("useBookFeed는 NXT 가능 종목이면 subscribeFeed 요청에 nxtEnabled:
   first.client.clear();
 
   seenRequests.length = 0;
+  const combined = mountWithQuery(<Probe code={CODE} venue="combined" />);
+  await waitFor(() => expect(seenRequests).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(seenRequests).toEqual([{ symbol: CODE, kind: "book", venue: "combined" }]);
+  expect("nxtEnabled" in seenRequests[0]!).toBe(false);
+  combined.unmount();
+  combined.client.clear();
+
+  seenRequests.length = 0;
   nxtEnabled = false;
   const second = mountWithQuery(<Probe code={CODE} venue="krx" />);
   await waitFor(() => expect(seenRequests).toHaveLength(1));

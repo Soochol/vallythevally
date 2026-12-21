@@ -123,12 +123,8 @@ impl KeyStates {
         self.pool.refuse_venue_books(books, until_ms)
     }
 
-    pub(super) fn readmit(&mut self, now_ms: i64) -> Option<SeatPlan> {
-        self.pool.readmit(now_ms)
-    }
-
-    pub(super) fn expire_venue_grace(&mut self, now_ms: i64) -> Option<SeatPlan> {
-        self.pool.expire_venue_grace(now_ms)
+    pub(super) fn advance_timers(&mut self, now_ms: i64) -> Option<SeatPlan> {
+        self.pool.advance_timers(now_ms)
     }
 
     pub(super) fn state(&self, id: KeyId) -> Option<KeyState> {

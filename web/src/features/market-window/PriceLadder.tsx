@@ -219,6 +219,25 @@ interface LineProps {
 const sameLine = (a: LineProps, b: LineProps): boolean =>
   sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTags === b.dayTags && a.limit === b.limit && a.expected === b.expected && sameFillCell(a.fillBuy, b.fillBuy) && sameFillCell(a.fillSell, b.fillSell) && a.fillNote === b.fillNote && a.fillZone === b.fillZone && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && a.onPriceClick === b.onPriceClick && sameNode(a.left, b.left) && sameNode(a.right, b.right);
 
+function EmptyQuantity({ side, unreceived, mark }: { side: "ask" | "bid"; unreceived: boolean; mark: ReactNode }) {
+  const dash = unreceived ? <span className="mw-qty-unreceived" aria-label="미수신">-</span> : null;
+  return (
+    <div className="mw-qty" data-side={side} data-unreceived={unreceived ? "" : undefined}>
+      {side === "ask" ? (
+        <>
+          {mark}
+          {dash}
+        </>
+      ) : (
+        <>
+          {dash}
+          {mark}
+        </>
+      )}
+    </div>
+  );
+}
+
 const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTags, limit, expected, left, right, fillBuy, fillSell, fillNote, fillZone, onRowPointerEnter, onRowPointerLeave, onPriceClick }: LineProps) {
   const price = row.price;
   const markOf = (side: "buy" | "sell", cell: FillCell | null) => (price !== null && cell !== null ? <FillMark key="fill" side={side} price={price} quantity={cell.quantity} opacity={cell.opacity} note={fillNote} /> : null);
@@ -240,21 +259,11 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
       {left}
       {row.ask
         ? <Quantity side="ask" quantity={row.ask.quantity} change={row.ask.change} ratio={row.askRatio} mark={markOf("sell", fillSell)} />
-        : (
-          <div className="mw-qty" data-side="ask" data-unreceived={row.askUnreceived ? "" : undefined}>
-            {markOf("sell", fillSell)}
-            {row.askUnreceived && <span className="mw-qty-unreceived" aria-label="미수신">-</span>}
-          </div>
-        )}
+        : <EmptyQuantity side="ask" unreceived={row.askUnreceived} mark={markOf("sell", fillSell)} />}
       <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} dayTags={dayTags} limit={limit} onPriceClick={onPriceClick} />
       {row.bid
         ? <Quantity side="bid" quantity={row.bid.quantity} change={row.bid.change} ratio={row.bidRatio} mark={markOf("buy", fillBuy)} />
-        : (
-          <div className="mw-qty" data-side="bid" data-unreceived={row.bidUnreceived ? "" : undefined}>
-            {row.bidUnreceived && <span className="mw-qty-unreceived" aria-label="미수신">-</span>}
-            {markOf("buy", fillBuy)}
-          </div>
-        )}
+        : <EmptyQuantity side="bid" unreceived={row.bidUnreceived} mark={markOf("buy", fillBuy)} />}
       {right}
     </div>
   );

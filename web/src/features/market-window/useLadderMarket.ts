@@ -115,7 +115,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const hours = tradingHoursForTime(nowSeconds, calendar.tradingHours);
   const feedClosed = isSymbolRegularClosed(symbolInfo, nowSeconds, closedToday, hours);
   const tradingNow = describeMarketDay(nowSeconds, closedToday, hours).openNow && !feedClosed;
-  const feed = useBookFeed(code, venue, trades.lastTrade, liveEnabled, { pollWhileCut: options?.pollWhileCut === true && liveClock && tradingNow });
+  const feed = useBookFeed(code, venue, trades.lastTrade, liveEnabled, { pollWhileCut: options?.pollWhileCut === true && liveClock && tradingNow, nxtEnabled: symbolInfo?.nxtEnabled });
   const fundamentals = useFundamentals(code).data;
   const summary = useDaySummary(code, venue, windowVisible) ?? null;
 
