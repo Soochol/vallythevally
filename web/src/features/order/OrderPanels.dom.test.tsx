@@ -463,8 +463,9 @@ test("호가주문 머리는 두 줄이고 설정 단추는 제목줄 tools 슬�
   expect(settingsBtn.hasAttribute("data-warn")).toBe(false);
 
   const accountBar = container.querySelector<HTMLElement>(".od-account-bar")!;
-  const barButtons = [...accountBar.querySelectorAll("button")];
-  expect(barButtons.at(-1)).toBe(screen.getByTestId("summary-buyable"));
+  const trailing = accountBar.querySelector<HTMLElement>(".win-toolbar-trailing")!;
+  expect(trailing.firstElementChild).toBe(screen.getByTestId("summary-buyable"));
+  expect(trailing.lastElementChild).toBe(screen.getByTestId("account-label"));
 
   const summary = screen.getByTestId("order-summary");
   expect(container.querySelector(".od-tabs-row")).toBeNull();

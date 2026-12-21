@@ -237,8 +237,8 @@ export const AccountBand = memo(function AccountBand({
         className="od-account-bar"
         trailing={(
           <>
-            <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />
             {funds}
+            <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />
           </>
         )}
       >
