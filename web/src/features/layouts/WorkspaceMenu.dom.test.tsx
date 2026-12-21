@@ -186,7 +186,7 @@ test("미리보기 네모는 캔버스·도킹 묶음(+N)·떠 있는 창의 이
           first: { kind: "group", id: "g1", tabs: [windowId("cell-0")], active: windowId("cell-0") },
           second: { kind: "group", id: "g2", tabs: [windowId("watchlist"), windowId("screener")], active: windowId("screener") },
         },
-        floats: [{ window: windowId("trades"), rect: { x: 0.2, y: 0.2, w: 0.3, h: 0.3 } }],
+        floats: [{ id: "f1", tabs: [windowId("trades")], active: windowId("trades"), rect: { x: 0.2, y: 0.2, w: 0.3, h: 0.3 } }],
       },
       canvas: null,
     },

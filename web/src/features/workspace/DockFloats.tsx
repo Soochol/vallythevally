@@ -17,8 +17,10 @@ export function DockFloats({ dock, windows, area, interaction }: { dock: DockPla
   if (!room) return null;
   const boxes = floatRects(dock, windowRefs(windows, density), room);
   return <div className="dock-floats">
-    {windows.filter((window) => dock.floats.some((float) => float.window === window.id)).map((window) => {
-      return <WindowFrame key={window.id} surface="dock-float" id={window.id} name={windowName(windows, window)} rect={boxes[window.id]!} layer={dock.floats.findIndex((float) => float.window === window.id) + 1} panelId={floatPanelId(window.id)} overflow={WINDOW_KIND_VIEWS[window.kind].content.overflow} bindings={interaction.floatBindings(window)} maximized={false} active={window.kind === "chart" && active === window.id} activeResizeHandle={interaction.activeResize?.window === window.id ? interaction.activeResize.handle : null} header={<WindowHeader window={window} action={{ kind: "attach", run: () => { useLayoutStore.getState().attachFloat(window.id); } }} />} />;
+    {dock.floats.map((float, index) => {
+      const window = windows.find((candidate) => candidate.id === float.active);
+      if (!window) return null;
+      return <WindowFrame key={float.id} surface="dock-float" id={window.id} name={windowName(windows, window)} rect={boxes[float.id]!} layer={index + 1} panelId={floatPanelId(float.id)} overflow={WINDOW_KIND_VIEWS[window.kind].content.overflow} bindings={interaction.floatBindings(float, window)} maximized={false} active={window.kind === "chart" && active === window.id} activeResizeHandle={interaction.activeResize?.floatId === float.id ? interaction.activeResize.handle : null} header={<WindowHeader window={window} action={{ kind: "attach", run: () => { useLayoutStore.getState().attachFloat(float.id); } }} />} />;
     })}
     {interaction.guides.x !== null && <div data-dock-guide="x" className="canvas-guide canvas-guide-x" style={{ left: interaction.guides.x }} />}
     {interaction.guides.y !== null && <div data-dock-guide="y" className="canvas-guide canvas-guide-y" style={{ top: interaction.guides.y }} />}

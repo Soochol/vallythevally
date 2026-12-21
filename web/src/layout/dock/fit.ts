@@ -1,6 +1,6 @@
 import { comfortableDockMinHeight, WINDOW_KINDS, type HomeSpot, type WindowId, type WindowRef } from "../kinds";
-import type { DockNode, DockPlacement } from "../placement";
-import { listGroups, newGroupId, pruneGroups, rewriteGroups, singleGroup, type GroupNode } from "./tree";
+import type { DockFloat, DockNode, DockPlacement } from "../placement";
+import { listGroups, newGroupId, pruneGroups, rewriteGroups, singleGroup, withoutTabFrom, type GroupNode } from "./tree";
 
 export type WindowList = readonly [WindowRef, ...WindowRef[]];
 
@@ -70,15 +70,33 @@ export function fitDock(dock: DockPlacement | null, windows: WindowList): DockPl
     const active = tabs.includes(group.active) ? group.active : firstTab;
     return tabs.length === group.tabs.length && active === group.active ? group : { ...group, tabs, active };
   });
-  const floats = dock.floats.filter((float) => claim(float.window));
+  let floatsChanged = false;
+  const floats: DockFloat[] = [];
+  for (const float of dock.floats) {
+    const tabs = float.tabs.filter(claim);
+    const [firstTab] = tabs;
+    if (!firstTab) {
+      floatsChanged = true;
+      continue;
+    }
+    const active = tabs.includes(float.active) ? float.active : firstTab;
+    if (tabs.length === float.tabs.length && active === float.active) {
+      floats.push(float);
+    } else {
+      floatsChanged = true;
+      floats.push({ ...float, tabs, active });
+    }
+  }
   const missing = windows.filter((window) => !placed.has(window.id));
   if (!kept) {
     const [first, ...more] = missing;
     if (first) return { root: defaultDock([first, ...more]).root, floats };
     const [docked, ...stillFloating] = floats;
-    const dockedRef = docked && windows.find((window) => window.id === docked.window);
-    return dockedRef ? { root: defaultDock([dockedRef]).root, floats: stillFloating } : defaultDock(windows);
+    const dockedRef = docked && windows.find((window) => window.id === docked.active);
+    if (!docked || !dockedRef) return defaultDock(windows);
+    const leftover = withoutTabFrom(docked, docked.active);
+    return { root: defaultDock([dockedRef]).root, floats: leftover ? [leftover, ...stillFloating] : stillFloating };
   }
   const root = missing.reduce((node, window) => insertMissing(node, window, windows), kept);
-  return root === dock.root && floats.length === dock.floats.length ? dock : { root, floats };
+  return root === dock.root && !floatsChanged ? dock : { root, floats: floatsChanged ? floats : dock.floats };
 }

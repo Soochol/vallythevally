@@ -1,5 +1,5 @@
 import type { WindowId } from "../kinds";
-import type { DockNode, DockPlacement } from "../placement";
+import type { DockFloat, DockNode, DockPlacement } from "../placement";
 
 export type GroupNode = Extract<DockNode, { kind: "group" }>;
 export type SplitNode = Extract<DockNode, { kind: "split" }>;
@@ -74,20 +74,26 @@ export function newGroupId(root: DockNode): string {
 
 export const singleGroup = (id: string, window: WindowId): GroupNode => ({ kind: "group", id, tabs: [window], active: window });
 
-function withoutTab(group: GroupNode, window: WindowId): GroupNode | null {
-  const index = group.tabs.indexOf(window);
-  if (index < 0) return group;
-  const tabs = group.tabs.filter((tab) => tab !== window);
+export function withoutTabFrom<T extends { tabs: WindowId[]; active: WindowId }>(holder: T, window: WindowId): T | null {
+  const index = holder.tabs.indexOf(window);
+  if (index < 0) return holder;
+  const tabs = holder.tabs.filter((tab) => tab !== window);
   const neighbour = tabs[index] ?? tabs[index - 1];
   if (!neighbour) return null;
-  return { ...group, tabs, active: group.active === window ? neighbour : group.active };
+  return { ...holder, tabs, active: holder.active === window ? neighbour : holder.active };
 }
 
 export function withoutWindow(dock: DockPlacement, window: WindowId): DockPlacement | null {
-  const root = pruneGroups(dock.root, (group) => withoutTab(group, window));
+  const root = pruneGroups(dock.root, (group) => withoutTabFrom(group, window));
   if (!root) return null;
-  const floats = dock.floats.filter((float) => float.window !== window);
-  return root === dock.root && floats.length === dock.floats.length ? dock : { root, floats };
+  let floatsChanged = false;
+  const floats: DockFloat[] = [];
+  for (const float of dock.floats) {
+    const next = withoutTabFrom(float, window);
+    if (next !== float) floatsChanged = true;
+    if (next) floats.push(next);
+  }
+  return root === dock.root && !floatsChanged ? dock : { root, floats: floatsChanged ? floats : dock.floats };
 }
 
 export type RemoveResult = { ok: true; dock: DockPlacement } | { ok: false; reason: "last-tab" };
@@ -99,16 +105,22 @@ export function removeWindow(dock: DockPlacement, window: WindowId): RemoveResul
 
 export function selectTab(dock: DockPlacement, window: WindowId): DockPlacement {
   const root = rewriteGroups(dock.root, (group) => (group.tabs.includes(window) && group.active !== window ? { ...group, active: window } : group));
-  return root === dock.root ? dock : { ...dock, root };
+  let floatsChanged = false;
+  const floats = dock.floats.map((float) => {
+    if (!float.tabs.includes(window) || float.active === window) return float;
+    floatsChanged = true;
+    return { ...float, active: window };
+  });
+  return root === dock.root && !floatsChanged ? dock : { root, floats: floatsChanged ? floats : dock.floats };
 }
 
-function withTab(group: GroupNode, window: WindowId, at: number | undefined): GroupNode {
-  const index = Math.max(0, Math.min(at ?? group.tabs.length, group.tabs.length));
-  return { ...group, tabs: [...group.tabs.slice(0, index), window, ...group.tabs.slice(index)], active: window };
+export function withTabIn<T extends { tabs: WindowId[]; active: WindowId }>(holder: T, window: WindowId, at: number | undefined): T {
+  const index = Math.max(0, Math.min(at ?? holder.tabs.length, holder.tabs.length));
+  return { ...holder, tabs: [...holder.tabs.slice(0, index), window, ...holder.tabs.slice(index)], active: window };
 }
 
 export function putTab(dock: DockPlacement, window: WindowId, groupId: string, at?: number): DockPlacement {
   const rest = withoutWindow(dock, window);
   if (!rest || !findGroup(rest.root, groupId)) return dock;
-  return { ...rest, root: rewriteGroups(rest.root, (group) => (group.id === groupId ? withTab(group, window, at) : group)) };
+  return { ...rest, root: rewriteGroups(rest.root, (group) => (group.id === groupId ? withTabIn(group, window, at) : group)) };
 }

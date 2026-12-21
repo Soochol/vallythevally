@@ -381,10 +381,10 @@ test("도킹 떠 있는 창의 한 동작을 한 단계로 기록하고 되돌�
   expect(state().commitDock({ session: state().session, expected: dock, next: floated })).toBe(true);
   expect(state().steps).toHaveLength(1);
   expect(state().dockOrigins.get(id)).toBe(origin);
-  const moved = moveFloat(floated, id, { x: .3, y: .2, w: .3, h: .4 });
+  const moved = moveFloat(floated, "f1", { x: .3, y: .2, w: .3, h: .4 });
   state().commitDock({ session: state().session, expected: floated, next: moved });
   expect(state().steps).toHaveLength(2);
-  state().attachFloat(id);
+  state().attachFloat("f1");
   expect(state().steps).toHaveLength(3);
   expect(groupOfWindow(state().layout.placement.dock!.root, id)?.id).toBe(origin);
   expect(state().dockOrigins.has(id)).toBe(false);
@@ -395,6 +395,34 @@ test("도킹 떠 있는 창의 한 동작을 한 단계로 기록하고 되돌�
   expect(state().layout.placement.dock).toBe(floated);
   state().undoArrangement();
   expect(state().layout.placement.dock).toBe(dock);
+});
+
+test("다중 탭 떠 있는 창에서 비활성 탭을 고르면 활성 탭을 바꾸고 앞으로 가져온다", () => {
+  useUiStore.setState((s) => ({ prefs: { ...s.prefs, placementMode: "dock" } }));
+  state().load(structuredClone(DEFAULT_LAYOUT));
+  state().openWindow("trades");
+  const base = fittedDock(state().layout);
+  const f1 = detachWindow(base, windowId("screener"), { x: .1, y: .1, w: .3, h: .4 });
+  const f2 = detachWindow(f1, windowId("trades"), { x: .5, y: .1, w: .3, h: .4 });
+  const multi = {
+    ...f2,
+    floats: [
+      { ...f2.floats[0]!, tabs: [windowId("screener"), windowId("watchlist")], active: windowId("screener") },
+      f2.floats[1]!,
+    ],
+  };
+  const pruned = {
+    ...multi,
+    root: { kind: "group" as const, id: "g1", tabs: [windowId("cell-0")], active: windowId("cell-0") },
+  };
+  state().setDock(pruned);
+  state().markSaved();
+  state().selectTab(windowId("watchlist"));
+  expect(state().dirty).toBe(false);
+  expect(state().layout.placement.dock?.floats.at(-1)).toMatchObject({
+    id: "f1",
+    active: windowId("watchlist"),
+  });
 });
 
 test("오래된 도킹 세션·배치·방식의 커밋을 거절하고 같은 배치는 기록하지 않는다", () => {
@@ -415,7 +443,7 @@ test("오래된 도킹 세션·배치·방식의 커밋을 거절하고 같은 �
   state().load(state().layout);
   expect(state().dockOrigins.size).toBe(0);
   expect(state().commitDock({ session, expected: next, next: dock })).toBe(false);
-  state().attachFloat(windowId("screener"));
+  state().attachFloat("f1");
   expect(state().layout.placement.dock!.floats).toHaveLength(0);
 });
 
@@ -637,7 +665,7 @@ test("창 50개를 모두 따로 묶은 도킹 배치, 일부를 띄운 도킹 �
       : { kind: "split", dir: from % 2 === 0 ? "row" : "column", ratio: 0.5123456789012345, first: tree(docked, from, middle), second: tree(docked, middle, to) };
   };
   const separate: DockPlacement = { root: tree(ids, 0, ids.length), floats: [] };
-  const mixed: DockPlacement = { root: tree(ids.slice(0, 26), 0, 26), floats: ids.slice(26).map((window, n) => ({ window, rect: rect(n) })) };
+  const mixed: DockPlacement = { root: tree(ids.slice(0, 26), 0, 26), floats: ids.slice(26).map((window, n) => ({ id: `f${n + 1}`, tabs: [window], active: window, rect: rect(n) })) };
   const canvas: CanvasPlacement = { rects: Object.fromEntries(ids.map((id, n) => [id, rect(n)])), order: ids };
   for (const dock of [separate, mixed]) {
     const placement: Placement = { v: 1, dock, canvas };

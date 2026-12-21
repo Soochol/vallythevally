@@ -78,12 +78,12 @@ test("작업 영역의 가장자리에 놓으면 트리 전체 옆에 새 묶음
 });
 
 test("떠 있는 창을 가장자리에 놓으면 떠 있는 항목이 사라진다", () => {
-  const floating: DockPlacement = { root: group("g1", ["c1"]), floats: [{ window: windowId("w"), rect: { x: 0.6, y: 0.1, w: 0.3, h: 0.4 } }] };
+  const floating: DockPlacement = { root: group("g1", ["c1"]), floats: [{ id: "f1", tabs: [windowId("w")], active: windowId("w"), rect: { x: 0.6, y: 0.1, w: 0.3, h: 0.4 } }] };
   expect(splitGroup(floating, windowId("w"), "g1", "right", space)).toEqual({ ok: true, dock: { root: split("row", 0.5, group("g1", ["c1"]), group("g2", ["w"])), floats: [] } });
 });
 
 test("화면 가장자리에 놓을 때 전체 최소 크기가 영역에 맞으면 안쪽 묶음을 줄여 나누고, 넘치면 거절한다", () => {
-  const floating: DockPlacement = { root: split("row", 0.72, group("g1", ["c1"]), group("g2", ["w", "s", "o"])), floats: [{ window: windowId("c2"), rect: { x: 0.1, y: 0.1, w: 0.3, h: 0.3 } }] };
+  const floating: DockPlacement = { root: split("row", 0.72, group("g1", ["c1"]), group("g2", ["w", "s", "o"])), floats: [{ id: "f1", tabs: [windowId("c2")], active: windowId("c2"), rect: { x: 0.1, y: 0.1, w: 0.3, h: 0.3 } }] };
   const fitted = splitArea(floating, windowId("c2"), "left", space);
   expect(fitted.ok).toBe(true);
   if (fitted.ok) expect(undersized(fitted.dock.root, space)).toEqual([]);

@@ -4,6 +4,7 @@ import { workArea } from "../../layout/canvas/geometry";
 import { placementForMode } from "../../layout/modes";
 import { carryRatios } from "../../layout/dock/carry";
 import { fitDock } from "../../layout/dock/fit";
+import { floatOfWindow } from "../../layout/dock/floats";
 import { drawDock, layoutDock, type DockSpace } from "../../layout/dock/geometry";
 import { findJunctions } from "../../layout/dock/junction";
 import type { DockPlacement } from "../../layout/placement";
@@ -61,7 +62,7 @@ export function Workspace() {
   const shown = useMemo(() => (space && pending !== drawn.dock ? drawDock(pending, space, pick).dock : pending), [pending, drawn.dock, space, pick]);
   const maximize = useDockMaximize({ dock: drawn.dock, enabled: mode === "dock", dragging: interaction.dragging });
   const activeCell = useSelectionStore((s) => s.activeCell);
-  const shownCharts = useMemo(() => [...listGroups(drawn.dock.root).filter((group) => maximize.maximized === null || group.id === maximize.maximized).map((group) => group.active), ...drawn.dock.floats.map((float) => float.window)].filter((id) => windows.some((w) => w.id === id && w.kind === "chart")), [drawn.dock, windows, maximize.maximized]);
+  const shownCharts = useMemo(() => [...listGroups(drawn.dock.root).filter((group) => maximize.maximized === null || group.id === maximize.maximized).map((group) => group.active), ...drawn.dock.floats.map((float) => float.active)].filter((id) => windows.some((w) => w.id === id && w.kind === "chart")), [drawn.dock, windows, maximize.maximized]);
   const folded = drawn.folds > 0;
   const commitRatios = (next: DockPlacement, from: DockPlacement) => useLayoutStore.getState().setDock(carryRatios(dock, from, next));
 
@@ -126,11 +127,12 @@ export function Workspace() {
       <div ref={parking} hidden inert />
       {windows.map((window) => {
         const group = groupOfWindow(shown.root, window.id);
+        const float = group ? null : floatOfWindow(shown, window.id);
         const panel = mode === "canvas"
           ? (canvas && canvasArea ? canvasPanelId(window.id) : null)
           : boxes
-            ? (shown.floats.some((float) => float.window === window.id)
-                ? floatPanelId(window.id)
+            ? (float
+                ? (float.active === window.id ? floatPanelId(float.id) : null)
                 : group?.active === window.id && (!maximizedGroup || group.id === maximizedGroup.group.id)
                   ? `window-panel-${group.id}`
                   : null)

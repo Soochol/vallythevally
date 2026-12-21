@@ -55,7 +55,7 @@ const tabOrder = (page: Page, id: string) => dockGroup(page, id).locator("[role=
 const savedLayout = (scenario: Scenario) => scenario.documents.layout(DEFAULT_LAYOUT_ID);
 const savedDock = (scenario: Scenario) => parsePlacement(savedLayout(scenario).placement).dock;
 const savedGroups = (scenario: Scenario) => Object.fromEntries(listGroups(savedDock(scenario)?.root ?? group("none", [])).map((node) => [node.id, node.tabs.map(String)]));
-const savedFloats = (scenario: Scenario) => savedDock(scenario)?.floats.map((float) => float.window) ?? [];
+const savedFloats = (scenario: Scenario) => savedDock(scenario)?.floats.map((float) => float.active) ?? [];
 
 async function shot(page: Page, info: TestInfo, name: string) {
   if (CAPTURE_SHOTS) await page.screenshot({ path: info.outputPath(name) });

@@ -6,7 +6,8 @@ export type DockNode =
   | { kind: "split"; dir: "row" | "column"; ratio: number; first: DockNode; second: DockNode }
   | { kind: "group"; id: string; tabs: WindowId[]; active: WindowId };
 
-export type DockPlacement = { root: DockNode; floats: { window: WindowId; rect: Rect }[] };
+export type DockFloat = { id: string; tabs: WindowId[]; active: WindowId; rect: Rect };
+export type DockPlacement = { root: DockNode; floats: DockFloat[] };
 export type CanvasPlacement = { rects: Record<WindowId, Rect>; order: WindowId[]; alwaysOnTop?: WindowId[] };
 export type Placement = { v: 1; dock: DockPlacement | null; canvas: CanvasPlacement | null };
 
@@ -45,16 +46,36 @@ function readDockNode(raw: unknown, depth: number, groupIds: Set<string>): DockN
   return first && second ? { kind: "split", dir, ratio, first, second } : null;
 }
 
+function nextFloatId(used: ReadonlySet<string>): string {
+  let n = 1;
+  while (used.has(`f${n}`)) n += 1;
+  return `f${n}`;
+}
+
 function readDock(raw: unknown): DockPlacement | null {
   if (!isFields(raw) || !Array.isArray(raw.floats)) return null;
   const root = readDockNode(raw.root, 0, new Set());
   if (!root) return null;
-  const floats: DockPlacement["floats"] = [];
+  const floatIds = new Set<string>();
+  const floats: DockFloat[] = [];
   for (const float of raw.floats) {
-    if (!isFields(float) || !isString(float.window)) return null;
+    if (!isFields(float)) return null;
     const rect = readRect(float.rect);
     if (!rect) return null;
-    floats.push({ window: windowId(float.window), rect });
+    if ("tabs" in float) {
+      if ("window" in float) return null;
+      const { id, active } = float;
+      const tabs = readWindowIds(float.tabs);
+      if (!isString(id) || id.length === 0 || floatIds.has(id) || !tabs || tabs.length === 0 || !isString(active) || !tabs.includes(windowId(active))) return null;
+      floatIds.add(id);
+      floats.push({ id, tabs, active: windowId(active), rect });
+    } else {
+      if (!isString(float.window)) return null;
+      const id = nextFloatId(floatIds);
+      floatIds.add(id);
+      const wid = windowId(float.window);
+      floats.push({ id, tabs: [wid], active: wid, rect });
+    }
   }
   return { root, floats };
 }

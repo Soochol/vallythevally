@@ -15,7 +15,7 @@ const dock = {
     first: group("main", ["c1", "c2"], "c2"),
     second: { kind: "split", dir: "column", ratio: 0.5, first: group("side", ["w", "s"]), second: group("tools", ["o"]) },
   },
-  floats: [{ window: "i", rect: { x: 0.6, y: 0.1, w: 0.3, h: 0.4 } }],
+  floats: [{ id: "f1", tabs: ["i"], active: "i", rect: { x: 0.6, y: 0.1, w: 0.3, h: 0.4 } }],
 };
 
 const canvas = {
@@ -57,8 +57,14 @@ const badDocks: [string, unknown][] = [
   ["모르는 kind", { ...dock, root: { ...group("main", ["c1"]), kind: "stack" } }],
   ["모르는 dir", { ...dock, root: { ...dock.root, dir: "diagonal" } }],
   ["문자열이 아닌 탭", { ...dock, root: group("main", [1 as unknown as string], "1") }],
-  ["떠 있는 창의 무한한 좌표", { ...dock, floats: [{ window: "i", rect: { x: Infinity, y: 0, w: 0.3, h: 0.3 } }] }],
+  ["떠 있는 창의 무한한 좌표", { ...dock, floats: [{ id: "f1", tabs: ["i"], active: "i", rect: { x: Infinity, y: 0, w: 0.3, h: 0.3 } }] }],
   ["떠 있는 창 id 없음", { ...dock, floats: [{ rect: { x: 0, y: 0, w: 0.3, h: 0.3 } }] }],
+  ["다중 탭 떠 있는 창 id 없음", { ...dock, floats: [{ tabs: ["i"], active: "i", rect: { x: 0, y: 0, w: 0.3, h: 0.3 } }] }],
+  ["다중 탭 떠 있는 창 빈 id", { ...dock, floats: [{ id: "", tabs: ["i"], active: "i", rect: { x: 0, y: 0, w: 0.3, h: 0.3 } }] }],
+  ["다중 탭 떠 있는 창 빈 tabs", { ...dock, floats: [{ id: "f1", tabs: [], active: "i", rect: { x: 0, y: 0, w: 0.3, h: 0.3 } }] }],
+  ["다중 탭 떠 있는 창 tabs 밖의 active", { ...dock, floats: [{ id: "f1", tabs: ["i"], active: "j", rect: { x: 0, y: 0, w: 0.3, h: 0.3 } }] }],
+  ["겹치는 떠 있는 창 id", { ...dock, floats: [{ id: "f1", tabs: ["i"], active: "i", rect: { x: 0, y: 0, w: 0.3, h: 0.3 } }, { id: "f1", tabs: ["j"], active: "j", rect: { x: 0.2, y: 0.2, w: 0.3, h: 0.3 } }] }],
+  ["window와 tabs가 섞인 떠 있는 창", { ...dock, floats: [{ id: "f1", window: "i", tabs: ["i"], active: "i", rect: { x: 0, y: 0, w: 0.3, h: 0.3 } }] }],
   ["floats 없음", { root: dock.root }],
   ["root 없음", { floats: [] }],
   ["깊이 33", { root: nested(MAX_DOCK_DEPTH + 1), floats: [] }],
@@ -118,4 +124,34 @@ test("JSON의 __proto__ 키도 창 자리 하나로 읽는다", () => {
   const parsed = parsePlacement(raw);
   expect(Object.getPrototypeOf(parsed.canvas?.rects)).toBe(Object.prototype);
   expect(JSON.parse(JSON.stringify(parsed))).toEqual(raw);
+});
+
+test("다중 탭 떠 있는 창은 그대로 왕복하고 예전 단일 창 형식도 좌표와 함께 새 형식으로 읽는다", () => {
+  const warn = silence();
+  const multi = {
+    v: 1,
+    dock: {
+      ...dock,
+      floats: [{ id: "f1", tabs: ["i", "j"], active: "j", rect: { x: 0.5, y: 0.2, w: 0.3, h: 0.4 } }],
+    },
+    canvas: null,
+  };
+  expect(JSON.parse(JSON.stringify(parsePlacement(multi)))).toEqual(multi);
+
+  const legacy = {
+    v: 1,
+    dock: {
+      root: dock.root,
+      floats: [
+        { window: "i", rect: { x: 0.6, y: 0.1, w: 0.3, h: 0.4 } },
+        { window: "j", rect: { x: 0.1, y: 0.2, w: 0.25, h: 0.35 } },
+      ],
+    },
+    canvas: null,
+  };
+  expect(parsePlacement(legacy).dock?.floats).toEqual([
+    { id: "f1", tabs: ["i"], active: "i", rect: { x: 0.6, y: 0.1, w: 0.3, h: 0.4 } },
+    { id: "f2", tabs: ["j"], active: "j", rect: { x: 0.1, y: 0.2, w: 0.25, h: 0.35 } },
+  ]);
+  expect(warn).not.toHaveBeenCalled();
 });

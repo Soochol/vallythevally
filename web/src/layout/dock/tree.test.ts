@@ -41,7 +41,7 @@ test("마지막 탭을 빼면 묶음이 사라지고 이웃이 자리를 채운�
 });
 
 test("뿌리 묶음의 마지막 탭은 빼지 않는다", () => {
-  const dock: DockPlacement = { root: group("g1", ["c1"]), floats: [{ window: id("c2"), rect: { x: 0, y: 0, w: 0.5, h: 0.5 } }] };
+  const dock: DockPlacement = { root: group("g1", ["c1"]), floats: [{ id: "f1", tabs: [id("c2")], active: id("c2"), rect: { x: 0, y: 0, w: 0.5, h: 0.5 } }] };
   expect(removeWindow(dock, id("c1"))).toEqual({ ok: false, reason: "last-tab" });
   expect(removed(dock, "c2")).toEqual({ root: group("g1", ["c1"]), floats: [] });
 });
@@ -72,7 +72,7 @@ test("탭을 더하고, 순서를 바꾸고, 다른 묶음으로 옮긴다", () 
 });
 
 test("떠 있는 창을 묶음에 탭으로 넣으면 떠 있는 항목이 사라진다", () => {
-  const dock: DockPlacement = { root: group("g1", ["c1"]), floats: [{ window: id("w"), rect: { x: 0.6, y: 0.1, w: 0.3, h: 0.4 } }] };
+  const dock: DockPlacement = { root: group("g1", ["c1"]), floats: [{ id: "f1", tabs: [id("w")], active: id("w"), rect: { x: 0.6, y: 0.1, w: 0.3, h: 0.4 } }] };
   expect(putTab(dock, id("w"), "g1")).toEqual({ root: group("g1", ["c1", "w"], "w"), floats: [] });
 });
 
@@ -95,7 +95,14 @@ function problems(dock: DockPlacement, windows: readonly WindowRef[]): string[] 
     node.tabs.forEach(count);
   };
   visit(dock.root);
-  dock.floats.forEach((float) => count(float.window));
+  const floatIds = new Set<string>();
+  for (const float of dock.floats) {
+    if (floatIds.has(float.id)) found.push(`같은 떠 있는 창 id ${float.id}`);
+    floatIds.add(float.id);
+    if (float.tabs.length === 0) found.push(`빈 떠 있는 창 ${float.id}`);
+    if (!float.tabs.includes(float.active)) found.push(`${float.id}의 고른 탭 ${float.active}`);
+    float.tabs.forEach(count);
+  }
   for (const window of windows) if (seen.get(window.id) !== 1) found.push(`${window.id}가 ${seen.get(window.id) ?? 0}번 나온다`);
   for (const window of seen.keys()) if (!windows.some((candidate) => candidate.id === window)) found.push(`목록에 없는 ${window}`);
   return found;
@@ -128,7 +135,7 @@ test("연산을 이어 적용해도 창은 한 번씩, 빈 묶음 없음, 비율
     ["뿌리 경계를 끝까지", all, (dock) => moveDivider(dock, [], 0.99, space).dock],
     ["작은 자리에 나누기 거절", all, (dock) => refused(splitGroup(dock, id("o"), holding(dock, "c2"), "top", { ...space, area: { w: 700, h: 400 } }), dock)],
     ["둘째 차트 빼기", [c1, w, s, o, i], (dock) => applied(removeWindow(dock, id("c2")))],
-    ["개체 목록 띄우기", [c1, w, s, o, i], (dock) => ({ ...applied(removeWindow(dock, id("o"))), floats: [{ window: id("o"), rect: { x: 0.5, y: 0.5, w: 0.3, h: 0.3 } }] })],
+    ["개체 목록 띄우기", [c1, w, s, o, i], (dock) => ({ ...applied(removeWindow(dock, id("o"))), floats: [{ id: "f1", tabs: [id("o")], active: id("o"), rect: { x: 0.5, y: 0.5, w: 0.3, h: 0.3 } }] })],
     ["차트 되살리기와 지표 닫기", [c1, c2, w, s, o], (dock) => fitDock(dock, [c1, c2, w, s, o])],
     ["떠 있던 창을 묶음 아래에", [c1, c2, w, s, o], (dock) => applied(splitGroup(dock, id("o"), holding(dock, "c1"), "bottom", space))],
     ["차트 하나 더", [c1, c2, c3, w, s, o], (dock) => fitDock(dock, [c1, c2, c3, w, s, o])],

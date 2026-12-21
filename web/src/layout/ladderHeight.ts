@@ -1,5 +1,6 @@
 import { clamp, effectiveMinWindowSize, keepHeadInArea, toPx, toRatio, workArea, type Area } from "./canvas/geometry";
 import { fitDock, type WindowList } from "./dock/fit";
+import { floatMinSize } from "./dock/floats";
 import { dockMinSize, leadLength, ratioForLead, wholePixels, type DockSpace } from "./dock/geometry";
 import { isLadderKind, type WindowId, type WindowRef } from "./kinds";
 import type { LayoutMode, PlacementRoom } from "./modes";
@@ -9,15 +10,18 @@ export type LadderHeightChange = { windows: WindowList; mode: LayoutMode; room: 
 
 const ladderWindows = (windows: readonly WindowRef[]): readonly WindowRef[] => windows.filter(({ kind }) => isLadderKind(kind));
 
-function grownRect(stored: Rect, window: WindowRef, area: Area): Rect {
+function grownRectForHeight(stored: Rect, needH: number, area: Area): Rect {
   const px = toPx(stored, area);
-  const needH = effectiveMinWindowSize(window.kind, area, window.ladderDensity).h;
   if (px.h >= needH) return stored;
   const h = needH;
   const y = clamp(px.y, Math.min(px.y, 0), Math.max(0, area.h - h));
   const kept = keepHeadInArea({ ...px, y, h }, area);
   const ratio = toRatio(kept, area);
   return kept.x === px.x ? { ...stored, y: ratio.y, h: ratio.h } : ratio;
+}
+
+function grownRect(stored: Rect, window: WindowRef, area: Area): Rect {
+  return grownRectForHeight(stored, effectiveMinWindowSize(window.kind, area, window.ladderDensity).h, area);
 }
 
 function growCanvas(canvas: CanvasPlacement, { windows, room }: LadderHeightChange): CanvasPlacement {
@@ -32,13 +36,12 @@ function growCanvas(canvas: CanvasPlacement, { windows, room }: LadderHeightChan
 
 function growFloats(dock: DockPlacement, { windows, room }: LadderHeightChange): DockPlacement["floats"] {
   const area = workArea(room.dock.area.w, room.dock.area.h);
-  const ladders = new Map(ladderWindows(windows).map((window) => [window.id, window]));
-  if (!area || !dock.floats.some(({ window }) => ladders.has(window))) return dock.floats;
+  const ladders = new Set(ladderWindows(windows).map((window) => window.id));
+  if (!area || !dock.floats.some((float) => float.tabs.some((tab) => ladders.has(tab)))) return dock.floats;
   let changed = false;
   const floats = dock.floats.map((float) => {
-    const window = ladders.get(float.window);
-    if (!window) return float;
-    const next = grownRect(float.rect, window, area);
+    if (!float.tabs.some((tab) => ladders.has(tab))) return float;
+    const next = grownRectForHeight(float.rect, floatMinSize(float, windows, area).h, area);
     if (next === float.rect) return float;
     changed = true;
     return { ...float, rect: next };

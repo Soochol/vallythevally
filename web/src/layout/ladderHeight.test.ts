@@ -73,7 +73,7 @@ test("도킹의 떠 있는 호가창도 높이를 키우고 아래 자리가 모
   const windows: [WindowRef, ...WindowRef[]] = [ref("chart", "chart"), ref("book", "book", "spacious")];
   const dock: DockPlacement = {
     root: group("g1", ["chart"]),
-    floats: [{ window: windowId("book"), rect: { x: 0.4, y: 350 / 900, w: 0.25, h: 536 / 900 } }],
+    floats: [{ id: "f1", tabs: [windowId("book")], active: windowId("book"), rect: { x: 0.4, y: 350 / 900, w: 0.25, h: 536 / 900 } }],
   };
   const next = growForLadderDensity(placementOf(dock, null), changeFor(windows, "dock")).dock!;
   const px = toPx(next.floats[0]!.rect, dockArea);

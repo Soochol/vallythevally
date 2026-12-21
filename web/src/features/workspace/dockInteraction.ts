@@ -2,11 +2,11 @@ import { type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject,
 import { effectiveMinWindowSize, toPx, toRatio, workArea, type Area } from "../../layout/canvas/geometry";
 import { moveRect, resizeRect, type Guides, type ResizeHandle } from "../../layout/canvas/snap";
 import { carryMove } from "../../layout/dock/carry";
-import { canDetach, detachedRect, detachWindow, floatRects, frontFloat, LAST_DOCKED_NOTICE, moveFloat } from "../../layout/dock/floats";
+import { canDetach, detachedRect, detachWindow, findFloat, floatMinSize, floatRects, frontFloat, LAST_DOCKED_NOTICE, moveFloat } from "../../layout/dock/floats";
 import type { DockSpace } from "../../layout/dock/geometry";
 import { findGroup, groupOfWindow } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
-import type { DockPlacement, Rect } from "../../layout/placement";
+import type { DockFloat, DockPlacement, Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { touchWindow } from "../../stores/activeWindow";
 import { useSelectionStore } from "../../stores/selection";
@@ -32,7 +32,7 @@ import {
 } from "./windowGesture";
 
 export type TabMenu = { window: WindowId; x: number; y: number };
-type Operation = { kind: "tab" } | { kind: "float-move"; rect: Rect } | { kind: "float-resize"; rect: Rect; handle: ResizeHandle };
+type Operation = { kind: "tab" } | { kind: "float-move"; floatId: string; rect: Rect } | { kind: "float-resize"; floatId: string; rect: Rect; handle: ResizeHandle };
 type ActiveDrag = { window: WindowId; operation: Operation };
 type Start = { pointer: number; window: WindowState; operation: Operation; point: Point; area: Area; dock: DockPlacement; saved: DockPlacement; expected: DockPlacement | null; session: number; topology: string; capture: HTMLElement; grip: number; tabWidth: number };
 export type TabGrab = { window: WindowId; point: Point; detachHint: boolean };
@@ -43,7 +43,7 @@ const NO_LANDING: Landing = { kind: "none" };
 const STRIP_SCROLL_SPEED = 600;
 const TAB_GLIDE_MS = 120;
 const FOLDED_ORDER_REASON = "자리가 좁아 접혀 들어온 탭과는 순서를 바꿀 수 없습니다";
-export const floatPanelId = (id: WindowId) => `float-panel-${id}`;
+export const floatPanelId = (id: string) => `float-panel-${id}`;
 export const focusTab = (id: WindowId) => requestAnimationFrame(() => focusWithoutActivation(document.getElementById(`window-tab-${id}`) ?? document.querySelector<HTMLElement>(`[data-window-header="${id}"]`)));
 
 function glideToPlace(window: WindowId, from: number) {
@@ -80,7 +80,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       ? RESIZE_CURSOR[activeDrag.operation.handle]
       : "grabbing"
     : null;
-  const activeResize = activeDrag?.operation.kind === "float-resize" ? { window: activeDrag.window, handle: activeDrag.operation.handle } : null;
+  const activeResize = activeDrag?.operation.kind === "float-resize" ? { floatId: activeDrag.operation.floatId, handle: activeDrag.operation.handle } : null;
   const session = useLayoutStore((s) => s.session);
   const windows = useLayoutStore((s) => s.layout.windows);
   const topology = topologyOf(windows);
@@ -106,11 +106,14 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     const currentRoom = start.operation.kind === "tab" ? { ...room, area } : room;
     const idle: Outcome = { draft: start.dock, next: start.saved, landing: NO_LANDING, guides: NO_GUIDES, atMinimum: false, grab: start.operation.kind === "tab" ? { window: start.window.id, point, detachHint: false } : null };
     if (start.operation.kind !== "tab") {
+      const { floatId } = start.operation;
+      const float = findFloat(start.dock, floatId);
       const boxes = floatRects(start.dock, room.windows, start.area);
-      const others = start.dock.floats.filter((float) => float.window !== start.window.id).map((float) => boxes[float.window]!);
+      const others = start.dock.floats.filter((item) => item.id !== floatId).map((item) => boxes[item.id]!);
       const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
-      const result = start.operation.kind === "float-move" ? { ...moveRect(start.operation.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.operation.rect, start.operation.handle, offset, effectiveMinWindowSize(start.window.kind, start.area, ladderDensity()), others, start.area);
-      const next = moveFloat(frontFloat(start.dock, start.window.id), start.window.id, toRatio(result.rect, start.area));
+      const minSize = float ? floatMinSize(float, room.windows, start.area) : effectiveMinWindowSize(start.window.kind, start.area, ladderDensity());
+      const result = start.operation.kind === "float-move" ? { ...moveRect(start.operation.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.operation.rect, start.operation.handle, offset, minSize, others, start.area);
+      const next = moveFloat(frontFloat(start.dock, floatId), floatId, toRatio(result.rect, start.area));
       return { ...idle, draft: next, next: carryMove(start.saved, start.dock, next, start.window.id), guides: result.guides, atMinimum: result.atMinimum };
     }
     if (shift) {
@@ -168,13 +171,17 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
         if (result.landing.kind === "area" && result.landing.plan.kind === "blocked") useSelectionStore.getState().showToast(blockedMessage(result.landing.plan), { tone: "warning" });
         if (result.landing.kind === "strip" && result.landing.refusal) useSelectionStore.getState().showToast(result.landing.refusal, { tone: "warning" });
         if (result.next !== start.saved) useLayoutStore.getState().commitDock({ session: start.session, expected: start.expected, next: result.next });
-        if (result.atMinimum) minimumWindowNotice(start.window, start.area);
+        if (result.atMinimum) {
+          const float = start.operation.kind !== "tab" ? findFloat(start.dock, start.operation.floatId) : null;
+          const minSize = float && current.current.space ? floatMinSize(float, current.current.space.windows, start.area) : undefined;
+          minimumWindowNotice(start.window, start.area, minSize);
+        }
         if (start.operation.kind !== "tab" || result.next !== start.saved) choose(start.window.id);
         focusTab(start.window.id);
       } else if (start.operation.kind === "tab") {
         selectTab(start.window.id);
       } else {
-        useLayoutStore.getState().commitDock({ session: start.session, expected: start.expected, next: frontFloat(start.saved, start.window.id) });
+        useLayoutStore.getState().commitDock({ session: start.session, expected: start.expected, next: frontFloat(start.saved, start.operation.floatId) });
       }
     },
   });
@@ -226,7 +233,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     const start: Start = { pointer: event.pointerId, window, operation, point: { x: event.clientX, y: event.clientY }, dock, saved, expected: state.layout.placement.dock, area, session: state.session, topology: topologyOf(state.layout.windows), capture, grip: tab ? event.clientX - tab.getBoundingClientRect().left : 0, tabWidth: tab?.offsetWidth ?? 0 };
     focusWithoutActivation(event.currentTarget);
     gesture.begin(start);
-    if (operation.kind !== "tab") { choose(window.id); setOutcome({ draft: frontFloat(dock, window.id), next: saved, landing: NO_LANDING, guides: NO_GUIDES, atMinimum: false, grab: null }); }
+    if (operation.kind !== "tab") { choose(window.id); setOutcome({ draft: frontFloat(dock, operation.floatId), next: saved, landing: NO_LANDING, guides: NO_GUIDES, atMinimum: false, grab: null }); }
   };
   const openMenu = (window: WindowId, x: number, y: number) => {
     focusWithoutActivation(document.getElementById(`window-tab-${window}`));
@@ -256,9 +263,9 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     if (copy) { choose(copy); focusTab(copy); }
   };
   const lostCapture = (event: PointerEvent<HTMLElement>) => gesture.lostCapture(event.pointerId);
-  const floatBindings = (window: WindowState): FrameBindings => {
+  const floatBindings = (float: DockFloat, window: WindowState): FrameBindings => {
     const area = space && workArea(space.area.w, space.area.h);
-    const rect = area && floatRects(saved, space!.windows, area)[window.id];
+    const rect = area && floatRects(saved, space!.windows, area)[float.id];
     return {
       activate: (event) => {
         if (!enabled || gesture.current().kind !== "idle") return;
@@ -266,7 +273,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
         if (target instanceof Element && (target.closest("[data-resize-handle]") || (target.closest("[data-window-header]") && !target.closest("button")))) return;
         choose(window.id);
         if (target instanceof Element && target.closest(".window-action")) return;
-        useLayoutStore.getState().commitDock({ session, expected: saved, next: frontFloat(saved, window.id) });
+        useLayoutStore.getState().commitDock({ session, expected: saved, next: frontFloat(saved, float.id) });
       },
       header: {
         onFocus: (event) => {
@@ -275,9 +282,9 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
           const expected = state.layout.placement.dock;
           if (!expected) return;
           choose(window.id);
-          state.commitDock({ session: state.session, expected, next: frontFloat(expected, window.id) });
+          state.commitDock({ session: state.session, expected, next: frontFloat(expected, float.id) });
         },
-        onPointerDown: (event) => { if (rect) press(event, window, { kind: "float-move", rect }); },
+        onPointerDown: (event) => { if (rect) press(event, window, { kind: "float-move", floatId: float.id, rect }); },
         onLostPointerCapture: lostCapture,
         onKeyDown: (event) => {
           if (!enabled || event.target !== event.currentTarget || !area || !rect) return;
@@ -286,14 +293,15 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
           if (!offset || event.altKey || event.ctrlKey || event.metaKey) return;
           event.preventDefault();
           const boxes = floatRects(saved, space!.windows, area);
-          const others = saved.floats.filter((float) => float.window !== window.id).map((float) => boxes[float.window]!);
-          const result = applyArrowGeometry(rect, window, others, area, offset, event.shiftKey);
-          useLayoutStore.getState().commitDock({ session, expected: saved, next: moveFloat(frontFloat(saved, window.id), window.id, toRatio(result.rect, area)) });
+          const others = saved.floats.filter((item) => item.id !== float.id).map((item) => boxes[item.id]!);
+          const minSize = floatMinSize(float, space!.windows, area);
+          const result = applyArrowGeometry(rect, window, others, area, offset, event.shiftKey, minSize);
+          useLayoutStore.getState().commitDock({ session, expected: saved, next: moveFloat(frontFloat(saved, float.id), float.id, toRatio(result.rect, area)) });
           choose(window.id);
-          if (result.atMinimum) minimumWindowNotice(window, area);
+          if (result.atMinimum) minimumWindowNotice(window, area, minSize);
         },
       },
-      resize: (handle) => (event) => { if (rect) press(event, window, { kind: "float-resize", rect, handle }); },
+      resize: (handle) => (event) => { if (rect) press(event, window, { kind: "float-resize", floatId: float.id, rect, handle }); },
     };
   };
   return { grab: outcome?.grab ?? null, grabbed: outcome?.grab?.window ?? null, shown: outcome?.draft ?? dock, guides: outcome?.guides ?? NO_GUIDES, dragging, dragCursor, activeResize, preview: outcome?.landing.kind === "area" ? outcome.landing.plan : null, sorting: outcome?.landing.kind === "strip" ? outcome.landing : null, landingLabel: outcome?.landing.kind === "area" ? (outcome.landing.plan.kind === "blocked" ? blockedMessage(outcome.landing.plan) : outcome.landing.plan.label) : outcome?.landing.kind === "strip" ? outcome.landing.label : "", menu, setMenu, detach, duplicate, canDetach: (window: WindowId) => canDetach(dock, window), floatBindings, pressTab: (event: PointerEvent<HTMLButtonElement>, id: WindowId) => { const window = windows.find((window) => window.id === id); if (window) press(event, window, { kind: "tab" }); }, contextTab, keyTab, selectTab, lostCapture };

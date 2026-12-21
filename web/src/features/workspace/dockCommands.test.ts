@@ -1,6 +1,8 @@
 import { expect, test } from "vitest";
 import { defaultDock } from "../../layout/dock/fit";
+import { detachWindow, LAST_DOCKED_NOTICE, putTabInFloat } from "../../layout/dock/floats";
 import { drawDock, layoutDock, type DockSpace, type Edge } from "../../layout/dock/geometry";
+import { listGroups } from "../../layout/dock/tree";
 import { windowId, type WindowKind, type WindowRef } from "../../layout/kinds";
 import type { DockNode, DockPlacement } from "../../layout/placement";
 import { blockedMessage, evaluateDock, type DockCommand } from "./dockCommands";
@@ -284,4 +286,39 @@ test("여러 묶음 split 단계가 막히면 같은 단계로 놓을 수 없는
     scope: "split",
   });
   expect(evaluateDock(splitDock, { kind: "group-edge", window: screener, group: "gA", edge: "top", level: 1 }, splitSpace).kind).toBe("blocked");
+});
+
+test("떠 있는 창은 도킹 묶음 탭과 다른 떠 있는 창 탭으로 옮길 수 있고 가장자리 나누기는 하지 않는다", () => {
+  const rect1 = { x: 0.1, y: 0.1, w: 0.3, h: 0.4 };
+  const rect2 = { x: 0.5, y: 0.1, w: 0.3, h: 0.4 };
+  const oneFloat = detachWindow(dock, screener, rect1);
+
+  const toDocked = evaluateDock(oneFloat, { kind: "tab", window: screener, group: "g1", at: 0 }, space);
+  if (toDocked.kind !== "change") throw new Error("떠 있는 창을 도킹 묶음 탭으로 넣지 못했습니다");
+  expect(toDocked.label).toBe("이 묶음에 탭으로 넣기");
+  expect(toDocked.dock.floats).toEqual([]);
+  expect(listGroups(toDocked.dock.root).find((group) => group.id === "g1")).toMatchObject({ tabs: [screener, chart], active: screener });
+
+  expect(evaluateDock(oneFloat, { kind: "group-edge", window: screener, group: "g1", edge: "right" }, space)).toEqual({ kind: "unchanged" });
+  expect(evaluateDock(oneFloat, { kind: "area-edge", window: screener, edge: "bottom" }, space)).toEqual({ kind: "unchanged" });
+
+  const twoFloats = detachWindow(oneFloat, watchlist, rect2);
+  const floatToFloat = evaluateDock(twoFloats, { kind: "float-tab", window: watchlist, floatId: "f1", at: 0 }, space);
+  if (floatToFloat.kind !== "change") throw new Error("떠 있는 창을 다른 떠 있는 창 탭으로 넣지 못했습니다");
+  expect(floatToFloat.label).toBe("이 창에 탭으로 넣기");
+  expect(floatToFloat.dock.floats).toEqual([{ id: "f1", tabs: [watchlist, screener], active: watchlist, rect: rect1 }]);
+
+  const blockedLast = evaluateDock(twoFloats, { kind: "float-tab", window: chart, floatId: "f1" }, space);
+  expect(blockedLast).toMatchObject({ kind: "blocked", label: LAST_DOCKED_NOTICE });
+
+  const dockedToFloat = evaluateDock(oneFloat, { kind: "float-tab", window: watchlist, floatId: "f1" }, space);
+  if (dockedToFloat.kind !== "change") throw new Error("도킹 창을 떠 있는 창 탭으로 넣지 못했습니다");
+  expect(dockedToFloat.dock.floats[0]?.tabs).toEqual([screener, watchlist]);
+
+  const multi = putTabInFloat(oneFloat, watchlist, "f1");
+  expect(evaluateDock(multi, { kind: "float-tab", window: watchlist, floatId: "f1", at: 1 }, space)).toEqual({ kind: "unchanged" });
+  const reordered = evaluateDock(multi, { kind: "float-tab", window: watchlist, floatId: "f1", at: 0 }, space);
+  if (reordered.kind !== "change") throw new Error("떠 있는 창 탭 순서를 바꾸지 못했습니다");
+  expect(reordered.label).toBe("탭 순서 바꾸기");
+  expect(reordered.dock.floats[0]?.tabs).toEqual([watchlist, screener]);
 });

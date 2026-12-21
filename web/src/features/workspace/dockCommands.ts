@@ -1,6 +1,8 @@
-import { dockLevels, groupBounds, levelAtDistance, type DockLevel, type DockLevelKind } from "../../layout/dock/levels";
-import { dropTarget, EDGE_ZONE_SHARE, layoutDock, wholePixels, type DockSpace, type Edge, type GroupBox, type Size } from "../../layout/dock/geometry";
+import { workArea } from "../../layout/canvas/geometry";
 import { carryMove } from "../../layout/dock/carry";
+import { canDetach, findFloat, floatRects, isFloating, LAST_DOCKED_NOTICE, putTabInFloat } from "../../layout/dock/floats";
+import { dropTarget, EDGE_ZONE_SHARE, layoutDock, wholePixels, type DockSpace, type Edge, type GroupBox, type Size } from "../../layout/dock/geometry";
+import { dockLevels, groupBounds, levelAtDistance, type DockLevel, type DockLevelKind } from "../../layout/dock/levels";
 import { splitAtPath } from "../../layout/dock/split";
 import { groupOfWindow, nodeAt, putTab, withoutWindow, type SplitPath } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
@@ -8,6 +10,7 @@ import type { DockPlacement, Rect } from "../../layout/placement";
 
 export type DockCommand =
   | { kind: "tab"; window: WindowId; group: string; at?: number }
+  | { kind: "float-tab"; window: WindowId; floatId: string; at?: number }
   | { kind: "group-edge"; window: WindowId; group: string; edge: Edge; level?: number }
   | { kind: "area-edge"; window: WindowId; edge: Edge; group?: string };
 
@@ -51,7 +54,7 @@ export function blockedMessage(plan: Extract<DockPlan, { kind: "blocked" }>): st
 function blockedRect(
   dock: DockPlacement,
   withoutSource: DockPlacement,
-  command: Exclude<DockCommand, { kind: "tab" }>,
+  command: Exclude<DockCommand, { kind: "tab" | "float-tab" }>,
   chosen: DockLevel | undefined,
   scope: DockLevelKind,
   space: DockSpace,
@@ -72,7 +75,7 @@ function blockedPlan(
   dock: DockPlacement,
   withoutSource: DockPlacement,
   sourceGroupId: string,
-  command: Exclude<DockCommand, { kind: "tab" }>,
+  command: Exclude<DockCommand, { kind: "tab" | "float-tab" }>,
   chosen: DockLevel | undefined,
   levels: DockLevelView | undefined,
   targetPath: SplitPath,
@@ -110,9 +113,31 @@ function edgeLabel(edge: Edge, step: DockLevelStep | undefined): string {
 
 export function evaluateDock(dock: DockPlacement, command: DockCommand, space: DockSpace): DockPlan {
   const source = groupOfWindow(dock.root, command.window);
-  if (!source) return { kind: "unchanged" };
+  const floating = isFloating(dock, command.window);
+  if (command.kind === "float-tab") {
+    if (!source && !floating) return { kind: "unchanged" };
+    const target = findFloat(dock, command.floatId);
+    if (!target) return { kind: "unchanged" };
+    const area = workArea(space.area.w, space.area.h);
+    const targetRect = area ? floatRects(dock, space.windows, area)[target.id] : undefined;
+    if (!targetRect) return { kind: "unchanged" };
+    if (source && !canDetach(dock, command.window)) {
+      return { kind: "blocked", rect: targetRect, label: LAST_DOCKED_NOTICE };
+    }
+    const own = target.tabs.includes(command.window);
+    if (own) {
+      const rest = target.tabs.filter((id) => id !== command.window);
+      const at = Math.max(0, Math.min(command.at ?? rest.length, rest.length));
+      const tabs = [...rest.slice(0, at), command.window, ...rest.slice(at)];
+      if (tabs.every((id, index) => id === target.tabs[index])) return { kind: "unchanged" };
+    }
+    const next = putTabInFloat(dock, command.window, command.floatId, command.at);
+    if (isUnchangedDock(dock, next)) return { kind: "unchanged" };
+    return { kind: "change", dock: next, rect: targetRect, label: own ? "탭 순서 바꾸기" : "이 창에 탭으로 넣기" };
+  }
   if (command.kind === "tab") {
-    if (source.id === command.group) {
+    if (!source && !floating) return { kind: "unchanged" };
+    if (source && source.id === command.group) {
       const rest = source.tabs.filter((id) => id !== command.window);
       const at = Math.max(0, Math.min(command.at ?? rest.length, rest.length));
       const tabs = [...rest.slice(0, at), command.window, ...rest.slice(at)];
@@ -123,6 +148,7 @@ export function evaluateDock(dock: DockPlacement, command: DockCommand, space: D
     const box = layoutDock(next.root, space.area, space.gap).groups.find(({ group }) => group.tabs.includes(command.window));
     return box ? { kind: "change", dock: next, rect: box.rect, label: "이 묶음에 탭으로 넣기" } : { kind: "unchanged" };
   }
+  if (!source) return { kind: "unchanged" };
   const px = wholePixels(space);
   const withoutSource = withoutWindow(dock, command.window);
   if (!withoutSource) return { kind: "unchanged" };

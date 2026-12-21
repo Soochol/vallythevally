@@ -83,13 +83,13 @@ test("호가주문은 등락률 칸이 보이는 본문 360px(창 테두리 포�
 });
 
 test("떠 있는 호가주문 창도 280px 최소 폭에서 등락률을 끄고 켜도 넓어지지 않는다", () => {
-  const floating: DockPlacement = { root: { kind: "group", id: "g1", tabs: [windowId("chart"), windowId("book")], active: windowId("chart") }, floats: [{ window: windowId("order"), rect: rect(0.1, 280 / 1440) }] };
+  const floating: DockPlacement = { root: { kind: "group", id: "g1", tabs: [windowId("chart"), windowId("book")], active: windowId("chart") }, floats: [{ id: "f1", tabs: [windowId("order")], active: windowId("order"), rect: rect(0.1, 280 / 1440) }] };
   const off = run(placementOf(floating, null), false, "dock").placement.dock!;
   const on = run(placementOf(off, null), true, "dock").placement.dock!;
-  expect(floatRects(on, windows, dockArea)[windowId("order")]!.w).toBeCloseTo(floatRects(floating, windows, dockArea)[windowId("order")]!.w, 6);
+  expect(floatRects(on, windows, dockArea)["f1"]!.w).toBeCloseTo(floatRects(floating, windows, dockArea)["f1"]!.w, 6);
 });
 
-const split = (ratio: number): DockPlacement => ({ root: { kind: "split", dir: "row", ratio, first: { kind: "group", id: "g1", tabs: [windowId("chart")], active: windowId("chart") }, second: { kind: "group", id: "g2", tabs: [windowId("order")], active: windowId("order") } }, floats: [{ window: windowId("book"), rect: rect(0.1, 0.3) }] });
+const split = (ratio: number): DockPlacement => ({ root: { kind: "split", dir: "row", ratio, first: { kind: "group", id: "g1", tabs: [windowId("chart")], active: windowId("chart") }, second: { kind: "group", id: "g2", tabs: [windowId("order")], active: windowId("order") } }, floats: [{ id: "f1", tabs: [windowId("book")], active: windowId("book"), rect: rect(0.1, 0.3) }] });
 
 test("도킹에서 등락률 칸이 안 보이는 300px 남짓 호가주문 묶음은 등락률을 끄고 켜도 나눔 비율이 그대로다", () => {
   const narrowOrder = split(0.79);
@@ -102,7 +102,7 @@ test("도킹에서 등락률 칸이 안 보이는 300px 남짓 호가주문 묶�
 test("도킹 나눔·떠 있는 창·자유 배치 저장값을 함께 고친다", () => {
   const canvas = canvasOf({ chart: rect(0, 0.2), order: rect(0.5, 0.35), book: rect(0.22, 0.25) });
   const { placement } = run(placementOf(split(0.6), canvas), false);
-  const floated = floatRects(placement.dock!, windows, dockArea)[windowId("book")]!;
+  const floated = floatRects(placement.dock!, windows, dockArea)["f1"]!;
   expect(floated.w).toBeCloseTo(0.3 * 1440 - 48, 6);
   expect(floated.x).toBeCloseTo(0.1 * 1440, 6);
   expect(placement.dock!.root).not.toBe(split(0.6).root);

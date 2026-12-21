@@ -8,7 +8,7 @@ import { listGroups, selectTab } from "./tree";
 const ref = (id: string, kind: WindowKind): WindowRef => ({ id: windowId(id), kind });
 const group = (id: string, tabs: string[], active = tabs[0] ?? ""): DockNode => ({ kind: "group", id, tabs: tabs.map(windowId), active: windowId(active) });
 const row = (ratio: number, first: DockNode, second: DockNode): DockNode => ({ kind: "split", dir: "row", ratio, first, second });
-const float = (window: string) => ({ window: windowId(window), rect: { x: 0.5, y: 0.1, w: 0.3, h: 0.4 } });
+const float = (window: string, id = `f-${window}`) => ({ id, tabs: [windowId(window)], active: windowId(window), rect: { x: 0.5, y: 0.1, w: 0.3, h: 0.4 } });
 
 const c1 = ref("c1", "chart");
 const c2 = ref("c2", "chart");
@@ -138,4 +138,24 @@ test("호가주문은 세로 자리의 탭으로 들어가 높이를 가득 받�
   expect(dock.root).toEqual(row(0.72, group("g1", ["c1"]), group("g2", ["w", "s", "o"], "o")));
   const boxes = layoutDock(dock.root, { w: 1392, h: 790 }, 6).groups;
   expect(boxes.find((box) => box.group.active === order.id)?.rect.h).toBe(790);
+});
+
+test("다중 탭 떠 있는 창은 없는 탭과 중복 탭을 정리하고 모든 묶음이 비면 고른 탭 하나만 승격한다", () => {
+  const multi: DockPlacement = {
+    root: group("g1", ["c1"]),
+    floats: [{ id: "f1", tabs: [windowId("gone"), windowId("w"), windowId("c1"), windowId("s")], active: windowId("gone"), rect: { x: 0.2, y: 0.2, w: 0.3, h: 0.4 } }],
+  };
+  expect(fitDock(multi, [c1, w, s])).toEqual({
+    root: group("g1", ["c1"]),
+    floats: [{ id: "f1", tabs: [windowId("w"), windowId("s")], active: windowId("w"), rect: { x: 0.2, y: 0.2, w: 0.3, h: 0.4 } }],
+  });
+
+  const allFloating: DockPlacement = {
+    root: group("g9", ["gone"]),
+    floats: [{ id: "f1", tabs: [windowId("w"), windowId("s")], active: windowId("s"), rect: { x: 0.2, y: 0.2, w: 0.3, h: 0.4 } }],
+  };
+  expect(fitDock(allFloating, [w, s])).toEqual({
+    root: group("g1", ["s"]),
+    floats: [{ id: "f1", tabs: [windowId("w")], active: windowId("w"), rect: { x: 0.2, y: 0.2, w: 0.3, h: 0.4 } }],
+  });
 });
