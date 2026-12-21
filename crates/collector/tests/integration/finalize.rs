@@ -503,6 +503,88 @@ fn odd_raw_shapes_are_stored_exactly_or_counted_as_unfinalized() {
     assert_eq!(by_symbol["P_AL"]["f14"], Cellular::Int(0));
 }
 
+fn finalize_frames(frames: &[String], extra: &[&str]) -> TempDir {
+    let data = tempdir().unwrap();
+    let mut writer = RawWriter::new(data.path());
+    for (index, text) in frames.iter().enumerate() {
+        writer.write(&RawLine::Frame { recv_ms: NINE_AM_KST_MS + index as i64, text }).unwrap();
+    }
+    writer.close().unwrap();
+    let (code, stderr) = finalize(data.path(), extra);
+    assert_eq!(code, Some(0), "{stderr}");
+    data
+}
+
+fn one_value_frame(type_code: &str, fid: &str, value: &str) -> String {
+    json!({"trnm": "REAL", "data": [{"type": type_code, "item": "005930_AL", "values": {fid: value}}]}).to_string()
+}
+
+#[test]
+fn double_signed_numbers_follow_the_last_sign_and_are_counted_by_shape() {
+    let frames = [
+        one_value_frame("0H", "15", "--2"),
+        one_value_frame("0H", "15", "+-4"),
+        one_value_frame("0H", "15", "--2104"),
+        one_value_frame("0H", "15", "-7"),
+        one_value_frame("0B", "12", "--0.62"),
+    ];
+    let data = finalize_frames(&frames, &[]);
+
+    let store = store_dir(data.path(), DATE);
+    let expected_quantities: Vec<(Cellular, Cellular)> =
+        read_type(&store, "0H").into_iter().map(|row| (row["f15"].clone(), row["f15_plus"].clone())).collect();
+    assert_eq!(
+        expected_quantities,
+        [
+            (Cellular::Int(-2), Cellular::Flag(false)),
+            (Cellular::Int(-4), Cellular::Flag(true)),
+            (Cellular::Int(-2104), Cellular::Flag(false)),
+            (Cellular::Int(-7), Cellular::Flag(false)),
+        ]
+    );
+    let trades = read_type(&store, "0B");
+    assert_eq!((&trades[0]["f12"], &trades[0]["f12_plus"]), (&Cellular::Float(-0.62), &Cellular::Flag(false)));
+
+    let verify = verify_json(data.path());
+    assert_eq!(verify["lines"]["finalized"], json!(5));
+    assert_eq!(verify["lines"]["unfinalized"]["total"], json!(0));
+    assert_eq!(verify["unparsable_values"], json!({}));
+    assert_eq!(verify["double_signed_values"], json!({"0B": {"12": {"--": 1}}, "0H": {"15": {"+-": 1, "--": 2}}}));
+}
+
+#[test]
+fn other_sign_shapes_stay_unparsable() {
+    let shapes = ["---2", "+-", "--", "1-2", "abc", "-+3", "++3", "- 2"];
+    let frames = shapes.map(|shape| one_value_frame("0H", "15", shape));
+    let data = finalize_frames(&frames, &[]);
+
+    let verify = verify_json(data.path());
+    assert_eq!(verify["lines"]["unfinalized"]["kinds"]["unparsable_value"], json!(shapes.len()));
+    assert_eq!(verify["unparsable_values"], json!({"0H": {"15": shapes.len()}}));
+    assert_eq!(verify["double_signed_values"], json!({}));
+    assert!(read_type(&store_dir(data.path(), DATE), "0H").iter().all(|row| row["f15"] == Cellular::Null));
+}
+
+#[test]
+fn system_frames_are_control_lines_listed_in_raw_order() {
+    let count = 3_000;
+    let mut frames: Vec<String> =
+        (0..count).map(|index| json!({"trnm": "SYSTEM", "code": "R00000", "message": format!("알림 {index}")}).to_string()).collect();
+    frames.push(json!({"trnm": "SYSTEM", "code": -106}).to_string());
+    frames.push(json!({"trnm": "NOTICE", "code": "R00000"}).to_string());
+    let data = finalize_frames(&frames, &["--threads", "4"]);
+
+    let verify = verify_json(data.path());
+    assert_eq!(verify["lines"]["control"], json!(count + 1));
+    assert_eq!(verify["lines"]["unfinalized"]["total"], json!(1));
+    assert_eq!(verify["lines"]["unfinalized"]["kinds"]["other_frame"], json!(1));
+    let mut expected: Vec<Json> = (0..count)
+        .map(|index| json!({"recv_ms": NINE_AM_KST_MS + index, "code": "R00000", "message": format!("알림 {index}")}))
+        .collect();
+    expected.push(json!({"recv_ms": NINE_AM_KST_MS + count, "code": -106, "message": null}));
+    assert_eq!(verify["system_frames"], json!(expected));
+}
+
 #[test]
 fn merge_thread_count_does_not_change_the_result() {
     let (quad, _) = shared_finalized_day();

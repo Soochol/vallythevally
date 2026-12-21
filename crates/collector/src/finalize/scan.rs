@@ -9,7 +9,7 @@ use std::sync::Mutex;
 use std::thread;
 
 use serde::de::{self, Deserializer, MapAccess, Visitor};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 
 use super::chunk::{Cell, Chunk};
@@ -21,6 +21,7 @@ const SPILL_ZSTD_LEVEL: i32 = 1;
 const LOGIN_FRAME: &str = "LOGIN";
 const REG_FRAME: &str = "REG";
 const REAL_FRAME: &str = "REAL";
+const SYSTEM_FRAME: &str = "SYSTEM";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Unfinalized {
@@ -72,6 +73,46 @@ impl RowStat {
 
 pub type RowStats = Vec<BTreeMap<String, RowStat>>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DoubleSign {
+    PlusMinus,
+    MinusMinus,
+}
+
+impl DoubleSign {
+    fn of(number: &str) -> Option<DoubleSign> {
+        match number.as_bytes() {
+            [b'+', b'-', ..] => Some(DoubleSign::PlusMinus),
+            [b'-', b'-', ..] => Some(DoubleSign::MinusMinus),
+            _ => None,
+        }
+    }
+
+    pub fn key(self) -> &'static str {
+        match self {
+            DoubleSign::PlusMinus => "+-",
+            DoubleSign::MinusMinus => "--",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SystemFrame {
+    #[serde(skip)]
+    line: u64,
+    pub recv_ms: i64,
+    pub code: serde_json::Value,
+    pub message: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct SystemWire {
+    #[serde(default)]
+    code: serde_json::Value,
+    #[serde(default)]
+    message: serde_json::Value,
+}
+
 #[derive(Debug, Clone)]
 pub struct Tally {
     pub finalized: u64,
@@ -82,6 +123,8 @@ pub struct Tally {
     pub unknown_types: BTreeMap<String, u64>,
     pub unknown_fids: BTreeMap<(usize, String), u64>,
     pub unparsable_values: BTreeMap<(usize, u32), u64>,
+    pub double_signed_values: BTreeMap<(usize, u32, DoubleSign), u64>,
+    pub system_frames: Vec<SystemFrame>,
 }
 
 impl Default for Tally {
@@ -95,6 +138,8 @@ impl Default for Tally {
             unknown_types: BTreeMap::new(),
             unknown_fids: BTreeMap::new(),
             unparsable_values: BTreeMap::new(),
+            double_signed_values: BTreeMap::new(),
+            system_frames: Vec::new(),
         }
     }
 }
@@ -121,6 +166,9 @@ impl Tally {
         add_counts(&mut self.unknown_types, other.unknown_types);
         add_counts(&mut self.unknown_fids, other.unknown_fids);
         add_counts(&mut self.unparsable_values, other.unparsable_values);
+        add_counts(&mut self.double_signed_values, other.double_signed_values);
+        self.system_frames.extend(other.system_frames);
+        self.system_frames.sort_by_key(|frame| frame.line);
     }
 
     fn count_row(&mut self, type_index: usize, symbol: &str, recv_ms: i64) {
@@ -276,6 +324,13 @@ impl<'a> Worker<'a> {
         };
         match head.trnm.as_ref().map(|name| name.0.as_ref()) {
             Some(LOGIN_FRAME | REG_FRAME) => self.mark(None),
+            Some(SYSTEM_FRAME) => {
+                let Ok(SystemWire { code, message }) = serde_json::from_str(text) else {
+                    return self.mark(Some(Unfinalized::OtherFrame));
+                };
+                self.tally.system_frames.push(SystemFrame { line, recv_ms, code, message });
+                self.mark(None)
+            }
             Some(REAL_FRAME) => {
                 let worst = self.process_real(line, recv_ms, head.data);
                 match worst {
@@ -336,7 +391,12 @@ impl<'a> Worker<'a> {
                 position => scalar_of(values.0[position as usize].1),
             };
             let cell = match cell_of(column.kind, &scalar) {
-                Some(cell) => cell,
+                Some((cell, double_sign)) => {
+                    if let Some(double_sign) = double_sign {
+                        *self.tally.double_signed_values.entry((type_index, column.fid, double_sign)).or_insert(0) += 1;
+                    }
+                    cell
+                }
                 None => {
                     *self.tally.unparsable_values.entry((type_index, column.fid)).or_insert(0) += 1;
                     worst = worse(worst, Some(Unfinalized::UnparsableValue));
@@ -439,34 +499,24 @@ pub fn read_blobs(path: &Path) -> io::Result<Vec<Vec<u8>>> {
     Ok(blobs)
 }
 
-fn cell_of<'v>(kind: ColumnKind, scalar: &'v Scalar<'_>) -> Option<Cell<'v>> {
+fn cell_of<'v>(kind: ColumnKind, scalar: &'v Scalar<'_>) -> Option<(Cell<'v>, Option<DoubleSign>)> {
     let text: &str = match scalar {
-        Scalar::Null => return Some(Cell::Null),
+        Scalar::Null => return Some((Cell::Null, None)),
         Scalar::Other => return None,
         Scalar::Text(text) => text,
         Scalar::Number(text) => text,
     };
-    match kind {
-        ColumnKind::Text => Some(Cell::Text(text)),
-        ColumnKind::Int => {
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
-                return Some(Cell::Null);
-            }
-            trimmed.parse::<i64>().ok().map(|value| Cell::Int { value, plus: text.starts_with('+') })
-        }
-        ColumnKind::Float => {
-            let trimmed = text.trim();
-            if trimmed.is_empty() {
-                return Some(Cell::Null);
-            }
-            trimmed
-                .parse::<f64>()
-                .ok()
-                .filter(|value| value.is_finite())
-                .map(|value| Cell::Float { value, plus: text.starts_with('+') })
-        }
-    }
+    let trimmed = text.trim();
+    let double_sign = DoubleSign::of(trimmed);
+    let number = if double_sign.is_some() { &trimmed[1..] } else { trimmed };
+    let plus = text.starts_with('+');
+    let cell = match kind {
+        ColumnKind::Text => return Some((Cell::Text(text), None)),
+        ColumnKind::Int | ColumnKind::Float if trimmed.is_empty() => Cell::Null,
+        ColumnKind::Int => Cell::Int { value: number.parse().ok()?, plus },
+        ColumnKind::Float => Cell::Float { value: number.parse().ok().filter(|value: &f64| value.is_finite())?, plus },
+    };
+    Some((cell, double_sign))
 }
 
 struct Text<'a>(Cow<'a, str>);
