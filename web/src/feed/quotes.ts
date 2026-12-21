@@ -53,6 +53,9 @@ export function stockQuote(
     venue,
   };
   if (state.tradedWon > 0) quote.tradedMillionWon = Math.round(state.tradedWon / 1_000_000);
+  if (state.open > 0) quote.open = state.open;
+  if (state.high > 0) quote.high = state.high;
+  if (state.low > 0) quote.low = state.low;
   return quote;
 }
 

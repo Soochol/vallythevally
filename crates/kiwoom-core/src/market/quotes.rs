@@ -71,6 +71,9 @@ pub struct StockQuote {
     pub venue: Venue,
     pub price_centi: u64,
     pub base_centi: u64,
+    pub open_centi: Option<u64>,
+    pub high_centi: Option<u64>,
+    pub low_centi: Option<u64>,
     pub volume: Volume,
     pub traded: Option<MillionWon>,
     pub at: KstTime,
@@ -153,7 +156,19 @@ fn parse_quote_row(r: &QuoteRow, on_sign_mismatch: &mut impl FnMut(&QuoteRow)) -
     if signalled != Some(computed) {
         on_sign_mismatch(r);
     }
-    Ok(StockQuote { code, venue, price_centi, base_centi, volume: Volume(unsigned(&r.trde_qty)?), traded: unsigned(&r.trde_prica).ok().map(MillionWon), at })
+    let opt_won = |s: &str| unsigned(s).ok().filter(|n| *n > 0).and_then(|n| n.checked_mul(100));
+    Ok(StockQuote {
+        code,
+        venue,
+        price_centi,
+        base_centi,
+        open_centi: opt_won(&r.open_pric),
+        high_centi: opt_won(&r.high_pric),
+        low_centi: opt_won(&r.low_pric),
+        volume: Volume(unsigned(&r.trde_qty)?),
+        traded: unsigned(&r.trde_prica).ok().map(MillionWon),
+        at,
+    })
 }
 
 pub fn parse_day_summary(body: &StockQuotesResponse, code: StockCode, venue: Venue) -> DaySummaryRow {

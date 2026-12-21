@@ -17,6 +17,33 @@ pub use broker_io::market::quote_venue::{OpenExchanges, call_auction_window, exc
 
 const INDEX_BARS: usize = 2;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DayOhlc {
+    pub open_centi: Option<u64>,
+    pub high_centi: Option<u64>,
+    pub low_centi: Option<u64>,
+}
+
+impl DayOhlc {
+    pub fn from_prices(open: Option<Price>, high: Option<Price>, low: Option<Price>) -> Self {
+        DayOhlc {
+            open_centi: open.map(Price::centi),
+            high_centi: high.map(Price::centi),
+            low_centi: low.map(Price::centi),
+        }
+    }
+
+    fn apply(self, quote: api::Quote) -> api::Quote {
+        let centi = |value: Option<u64>| value.map(|c| c as f64 / 100.0);
+        api::Quote {
+            open: centi(self.open_centi),
+            high: centi(self.high_centi),
+            low: centi(self.low_centi),
+            ..quote
+        }
+    }
+}
+
 pub fn effective_venue(requested: Venue, nxt_enabled: bool) -> Venue {
     match requested {
         Venue::Nxt if !nxt_enabled => Venue::Combined,
@@ -54,7 +81,9 @@ pub async fn quotes(source: &dyn MarketSource, bars: &BarService, directory: Opt
                 .filter(|q| asked.get(&q.code) == Some(&q.venue))
                 .map(|q| {
                     let symbol = Symbol::Stock(q.code);
-                    (symbol, api::Quote { traded_million_won: q.traded_million_won, ..quote(symbol, Some(q.venue), q.price_centi, q.base_centi, q.volume.0, q.at.unix(), api::QuoteSource::Polled) })
+                    let ohlc = DayOhlc { open_centi: q.open_centi, high_centi: q.high_centi, low_centi: q.low_centi };
+                    let built = ohlc.apply(quote(symbol, Some(q.venue), q.price_centi, q.base_centi, q.volume.0, q.at.unix(), api::QuoteSource::Polled));
+                    (symbol, api::Quote { traded_million_won: q.traded_million_won, ..built })
                 })
                 .collect::<Vec<_>>(),
         )
@@ -126,7 +155,8 @@ async fn index_quote(bars: &BarService, code: IndexCode) -> Result<Option<(Symbo
         return Ok(None);
     };
     let symbol = Symbol::Index(code);
-    Ok(Some((symbol, quote(symbol, None, last.close().centi(), prev.close().centi(), last.volume().0, bucket.start().unix(), api::QuoteSource::Polled))))
+    let ohlc = DayOhlc { open_centi: Some(last.open().centi()), high_centi: Some(last.high().centi()), low_centi: Some(last.low().centi()) };
+    Ok(Some((symbol, ohlc.apply(quote(symbol, None, last.close().centi(), prev.close().centi(), last.volume().0, bucket.start().unix(), api::QuoteSource::Polled)))))
 }
 
 pub async fn day_summary(source: &dyn MarketSource, code: StockCode, requested: Venue, nxt_enabled: bool) -> Result<api::SymbolDaySummary, BarError> {
@@ -160,9 +190,11 @@ pub fn base_centi(price: Price, change_centi: i64) -> Option<u64> {
     u64::try_from(price.centi() as i64 - change_centi).ok().filter(|b| *b > 0)
 }
 
-pub fn realtime(symbol: Symbol, venue: Venue, price: Price, base_centi: u64, volume: u64, traded_million_won: Option<u64>, at: KstTime) -> api::Quote {
+#[allow(clippy::too_many_arguments)]
+pub fn realtime(symbol: Symbol, venue: Venue, price: Price, base_centi: u64, volume: u64, traded_million_won: Option<u64>, ohlc: DayOhlc, at: KstTime) -> api::Quote {
     let venue = matches!(symbol, Symbol::Stock(_)).then_some(venue);
-    api::Quote { traded_million_won, ..quote(symbol, venue, price.centi(), base_centi, volume, at.unix(), api::QuoteSource::Realtime) }
+    let built = ohlc.apply(quote(symbol, venue, price.centi(), base_centi, volume, at.unix(), api::QuoteSource::Realtime));
+    api::Quote { traded_million_won, ..built }
 }
 
 pub fn expected(symbol: Symbol, venue: Venue, price: Price, base_centi: u64, volume: u64, at: KstTime) -> api::Quote {
@@ -210,15 +242,28 @@ fn quote(symbol: Symbol, venue: Option<Venue>, price_centi: u64, base_centi: u64
         source,
         venue: venue.map(Into::into),
         traded_million_won: None,
+        open: None,
+        high: None,
+        low: None,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
     use domain::KstDate;
+    use serde_json::json;
 
     use super::*;
-    use crate::clock::kst;
+    use crate::clock::{Clock, kst};
+    use crate::config::Secret;
+    use crate::kiwoom::api::ApiId;
+    use crate::kiwoom::auth::KiwoomAuth;
+    use crate::kiwoom::rest::KiwoomRest;
+    use crate::kiwoom::rest::testing::{FakeTransport, ok, token};
+    use crate::symbols::SymbolDirectory;
 
     #[test]
     fn a_realtime_quote_uses_the_same_change_rule_as_rest() {
@@ -226,11 +271,75 @@ mod tests {
         let at = kst(KstDate::new(2026, 11, 9).unwrap(), 10, 0, 1);
         let price = Price::from_centi(19_340_000).unwrap();
         let base = base_centi(price, -810_000).unwrap();
-        let q = realtime(symbol, Venue::Combined, price, base, 56_147_847, None, at);
+        let q = realtime(symbol, Venue::Combined, price, base, 56_147_847, None, DayOhlc::default(), at);
         assert_eq!(q, quote(symbol, Some(Venue::Combined), 19_340_000, 20_150_000, 56_147_847, at.unix(), api::QuoteSource::Realtime));
         assert_eq!((q.price, q.change, q.volume, q.source, q.venue), (193_400.0, -8_100.0, 56_147_847, api::QuoteSource::Realtime, Some(api::Venue::Combined)));
+        assert_eq!((q.open, q.high, q.low), (None, None, None));
         assert!((q.change_rate - -4.0198).abs() < 1e-3, "{}", q.change_rate);
         assert_eq!(base_centi(price, 19_340_000), None, "기준가 0");
+
+        let ohlc = DayOhlc::from_prices(
+            Price::from_centi(19_500_000),
+            Price::from_centi(19_650_000),
+            Price::from_centi(19_280_000),
+        );
+        let with_ohlc = realtime(symbol, Venue::Combined, price, base, 56_147_847, Some(10_800), ohlc, at);
+        assert_eq!((with_ohlc.open, with_ohlc.high, with_ohlc.low), (Some(195_000.0), Some(196_500.0), Some(192_800.0)));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rest_ka10095_quotes_carry_open_high_low_and_omit_missing_or_zero() {
+        let now = kst(KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0);
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |req| {
+            if req.api_id == ApiId::Au10001 {
+                return token(1);
+            }
+            assert_eq!(req.api_id, ApiId::Ka10095);
+            ok(
+                json!({
+                    "atn_stk_infr": [
+                        {
+                            "stk_cd": "005930_AL",
+                            "cur_prc": "+71000",
+                            "base_pric": "70000",
+                            "pred_pre_sig": "2",
+                            "trde_qty": "12345",
+                            "trde_prica": "876",
+                            "dt": "20261109",
+                            "cntr_tm": "100000",
+                            "open_pric": "+70500",
+                            "high_pric": "+71500",
+                            "low_pric": "-69800"
+                        },
+                        {
+                            "stk_cd": "000660_AL",
+                            "cur_prc": "180000",
+                            "base_pric": "180000",
+                            "pred_pre_sig": "3",
+                            "trde_qty": "0",
+                            "trde_prica": "0",
+                            "dt": "20261109",
+                            "cntr_tm": "083000",
+                            "open_pric": "",
+                            "high_pric": "0",
+                            "low_pric": "0"
+                        }
+                    ],
+                    "return_code": 0
+                }),
+                None,
+            )
+        }));
+        let clock = Clock::fake(now);
+        let rest = KiwoomRest::new(Arc::new(fake), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone());
+        let symbols = Arc::new(SymbolDirectory::default());
+        let bars = BarService::new(rest.clone(), symbols, clock);
+        let wanted = [Symbol::parse("005930").unwrap(), Symbol::parse("000660").unwrap()];
+
+        let got = quotes(&rest, &bars, None, &wanted, Venue::Combined).await.unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!((got[0].open, got[0].high, got[0].low), (Some(70_500.0), Some(71_500.0), Some(69_800.0)));
+        assert_eq!((got[1].open, got[1].high, got[1].low), (None, None, None));
     }
 
     #[test]

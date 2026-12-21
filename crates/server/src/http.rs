@@ -1167,10 +1167,10 @@ mod tests {
         assert_eq!(
             v,
             json!([
-                {"symbol": "IDX:001", "price": 2500.5, "change": 0.5, "volume": 4321, "t": 1_793_890_800, "source": "polled", "venue": null},
-                {"symbol": "000660", "price": 120_500.0, "change": 500.0, "volume": 765_432, "t": 1_793_890_800 + 15 * 3600 + 30 * 60, "source": "polled", "venue": "combined", "tradedMillionWon": 92_234},
-                {"symbol": "005930", "price": 50_000.0, "change": -1_000.0, "volume": 1_234_567, "t": 1_793_890_800 + 71_999, "source": "polled", "venue": "combined", "tradedMillionWon": 61_728},
-                {"symbol": "IDX:101", "price": 899.0, "change": -1.0, "volume": 77, "t": 1_794_150_000, "source": "polled", "venue": null},
+                {"symbol": "IDX:001", "price": 2500.5, "change": 0.5, "volume": 4321, "t": 1_793_890_800, "source": "polled", "venue": null, "open": 2501.0, "high": 2510.0, "low": 2490.0},
+                {"symbol": "000660", "price": 120_500.0, "change": 500.0, "volume": 765_432, "t": 1_793_890_800 + 15 * 3600 + 30 * 60, "source": "polled", "venue": "combined", "tradedMillionWon": 92_234, "open": 119_000.0, "high": 121_000.0, "low": 118_500.0},
+                {"symbol": "005930", "price": 50_000.0, "change": -1_000.0, "volume": 1_234_567, "t": 1_793_890_800 + 71_999, "source": "polled", "venue": "combined", "tradedMillionWon": 61_728, "open": 51_200.0, "high": 51_500.0, "low": 49_800.0},
+                {"symbol": "IDX:101", "price": 899.0, "change": -1.0, "volume": 77, "t": 1_794_150_000, "source": "polled", "venue": null, "open": 900.0, "high": 905.0, "low": 890.0},
             ]),
             "요청 순서. 없는 지수, 빈 행, 중복은 빠진다. IDX:101은 진행 중인 오늘 봉과 그 앞 확정 봉"
         );
@@ -1276,7 +1276,7 @@ mod tests {
         assert_eq!(asked(&f), r#"{"stk_cd":"005930_AL"}"#);
         assert_eq!(v[0]["venue"], "combined");
         let (s, v) = json(&f.app, "/api/quotes?symbols=IDX:001&venue=nxt").await;
-        assert_eq!((s, v), (StatusCode::OK, json!([{"symbol": "IDX:001", "price": 2500.5, "change": 0.5, "changeRate": 0.5 / 2500.0 * 100.0, "volume": 4321, "t": 1_793_890_800, "source": "polled", "venue": null}])), "지수에는 거래소가 없다");
+        assert_eq!((s, v), (StatusCode::OK, json!([{"symbol": "IDX:001", "price": 2500.5, "change": 0.5, "changeRate": 0.5 / 2500.0 * 100.0, "volume": 4321, "t": 1_793_890_800, "source": "polled", "venue": null, "open": 2501.0, "high": 2510.0, "low": 2490.0}])), "지수에는 거래소가 없다");
         for uri in ["/api/quotes?symbols=005930&venue=tokyo", "/api/quotes?symbols=&venue=tokyo", "/api/quotes?symbols=005930&venue=KRX"] {
             let (s, v) = json(&f.app, uri).await;
             assert_eq!((s, code(&v)), (StatusCode::BAD_REQUEST, "bad_request"), "{uri}: {v}");

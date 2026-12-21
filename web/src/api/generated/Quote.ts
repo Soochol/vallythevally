@@ -29,4 +29,4 @@ venue: Venue | null,
 /**
  * 당일 누적 거래대금, 백만원(ka10095 `trde_prica`). REST 주식 시세에만 있고 지수와 실시간 프레임에는 없다.
  */
-tradedMillionWon?: number, };
+tradedMillionWon?: number, open?: number, high?: number, low?: number, };

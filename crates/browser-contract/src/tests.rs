@@ -138,12 +138,21 @@ fn user_data_json_shape() {
         source: QuoteSource::Polled,
         venue: Some(Venue::Krx),
         traded_million_won: None,
+        open: None,
+        high: None,
+        low: None,
     };
-    assert_eq!(
-        serde_json::to_value(&q).unwrap(),
-        json!({"symbol": "005930", "price": 193_400.0, "change": -8_100.0, "changeRate": -4.02,
-               "volume": 56_147_847, "t": 1_794_131_999, "source": "polled", "venue": "krx"})
-    );
+    let q_json = json!({"symbol": "005930", "price": 193_400.0, "change": -8_100.0, "changeRate": -4.02,
+               "volume": 56_147_847, "t": 1_794_131_999, "source": "polled", "venue": "krx"});
+    assert_eq!(serde_json::to_value(&q).unwrap(), q_json);
+    assert_eq!(serde_json::from_value::<Quote>(q_json).unwrap(), q);
+
+    let q_ohlc = Quote { open: Some(195_000.0), high: Some(196_500.0), low: Some(192_800.0), ..q };
+    let q_ohlc_json = json!({"symbol": "005930", "price": 193_400.0, "change": -8_100.0, "changeRate": -4.02,
+               "volume": 56_147_847, "t": 1_794_131_999, "source": "polled", "venue": "krx",
+               "open": 195_000.0, "high": 196_500.0, "low": 192_800.0});
+    assert_eq!(serde_json::to_value(&q_ohlc).unwrap(), q_ohlc_json);
+    assert_eq!(serde_json::from_value::<Quote>(q_ohlc_json).unwrap(), q_ohlc);
 }
 
 #[test]
@@ -205,6 +214,9 @@ fn websocket_message_json_shape() {
                     source: QuoteSource::Realtime,
                     venue: Some(Venue::Combined),
                     traded_million_won: None,
+                    open: None,
+                    high: None,
+                    low: None,
                 }],
             },
             json!({"type": "quotes", "venue": "nxt", "quotes": [{"symbol": "005930", "price": 71_200.0, "change": 200.0, "changeRate": 0.5, "volume": 9, "t": 4, "source": "realtime", "venue": "combined"}]}),

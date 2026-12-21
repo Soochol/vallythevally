@@ -73,8 +73,25 @@ function fillMissingDayTotals(target: Quote, baseline: Quote, onlyWhenZero: bool
     const deltaVolume = preserveVolume ? 0 : Math.max(0, target.volume - baseline.volume);
     tradedMillionWon = Math.round(baseline.tradedMillionWon + (deltaVolume * target.price) / 1_000_000);
   }
-  if (volume === target.volume && tradedMillionWon === target.tradedMillionWon) return target;
-  return tradedMillionWon === undefined ? { ...target, volume } : { ...target, volume, tradedMillionWon };
+  const expandRange = !preserveVolume && target.price > 0;
+  const open = target.open ?? baseline.open;
+  const high = target.high ?? (baseline.high === undefined ? undefined : expandRange ? Math.max(baseline.high, target.price) : baseline.high);
+  const low = target.low ?? (baseline.low === undefined ? undefined : expandRange ? Math.min(baseline.low, target.price) : baseline.low);
+  if (
+    volume === target.volume &&
+    tradedMillionWon === target.tradedMillionWon &&
+    open === target.open &&
+    high === target.high &&
+    low === target.low
+  ) {
+    return target;
+  }
+  const merged: Quote = { ...target, volume };
+  if (tradedMillionWon !== undefined) merged.tradedMillionWon = tradedMillionWon;
+  if (open !== undefined) merged.open = open;
+  if (high !== undefined) merged.high = high;
+  if (low !== undefined) merged.low = low;
+  return merged;
 }
 
 function mergeRealtimeQuote(

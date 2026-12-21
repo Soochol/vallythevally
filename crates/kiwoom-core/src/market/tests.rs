@@ -98,6 +98,16 @@ fn quotes_day_summary_and_fundamentals_parse_into_browser_contract_types() {
     let quotes = parse_quotes(response);
     assert_eq!(quotes.len(), 1);
     assert_eq!((quotes[0].code, quotes[0].venue, quotes[0].price_centi, quotes[0].base_centi), (code, Venue::Combined, 5_000_000, 5_100_000));
+    assert_eq!((quotes[0].open_centi, quotes[0].high_centi, quotes[0].low_centi), (Some(5_120_000), Some(5_150_000), Some(4_980_000)));
+
+    let signed_and_absent: StockQuotesResponse = serde_json::from_value(json!({"atn_stk_infr": [
+        {"stk_cd": "005930_AL", "cur_prc": "+71000", "base_pric": "70000", "pred_pre_sig": "2", "trde_qty": "100", "dt": "20261106", "cntr_tm": "100000", "open_pric": "+70500", "high_pric": "+71500", "low_pric": "-69800", "trde_prica": "7"},
+        {"stk_cd": "000660_AL", "cur_prc": "180000", "base_pric": "180000", "pred_pre_sig": "3", "trde_qty": "0", "dt": "20261106", "cntr_tm": "083000", "open_pric": "", "high_pric": "0", "low_pric": "-0", "trde_prica": "0"}
+    ]})).unwrap();
+    let parsed_rows = parse_quotes(signed_and_absent);
+    assert_eq!(parsed_rows.len(), 2);
+    assert_eq!((parsed_rows[0].open_centi, parsed_rows[0].high_centi, parsed_rows[0].low_centi), (Some(7_050_000), Some(7_150_000), Some(6_980_000)));
+    assert_eq!((parsed_rows[1].open_centi, parsed_rows[1].high_centi, parsed_rows[1].low_centi), (None, None, None));
 
     let req = StockBasicInfo::new(code);
     let found: StockBasicInfoResponse = serde_json::from_value(json!({

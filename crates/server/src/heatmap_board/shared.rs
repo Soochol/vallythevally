@@ -25,6 +25,7 @@ impl Boards {
 
 fn stock_quote(symbol: Symbol, venue: Venue, row: &SnapshotRow, as_of: i64) -> Quote {
     let change = row.current_won as f64 - row.base_won as f64;
+    let present = |won: u64| (won > 0).then_some(won as f64);
     Quote {
         symbol: SymbolCode(symbol.as_wire()),
         price: row.current_won as f64,
@@ -35,6 +36,9 @@ fn stock_quote(symbol: Symbol, venue: Venue, row: &SnapshotRow, as_of: i64) -> Q
         source: QuoteSource::Polled,
         venue: Some(venue.into()),
         traded_million_won: Some(row.traded_million_won),
+        open: present(row.open_won),
+        high: present(row.high_won),
+        low: present(row.low_won),
     }
 }
 
@@ -101,7 +105,7 @@ pub(super) fn quotes(data: &SharedData, wanted: &[Symbol], requested: Venue, dir
                 let change = if row.change_rate > -100.0 { row.level - row.level / (1.0 + row.change_rate / 100.0) } else { 0.0 };
                 found.insert(
                     *symbol,
-                    Quote { symbol: SymbolCode(symbol.as_wire()), price: row.level, change, change_rate: row.change_rate, volume: 0, t: UnixSeconds(loaded.header.as_of), source: QuoteSource::Polled, venue: None, traded_million_won: None },
+                    Quote { symbol: SymbolCode(symbol.as_wire()), price: row.level, change, change_rate: row.change_rate, volume: 0, t: UnixSeconds(loaded.header.as_of), source: QuoteSource::Polled, venue: None, traded_million_won: None, open: None, high: None, low: None },
                 );
             }
         }

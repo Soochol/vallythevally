@@ -152,7 +152,23 @@ describe("주식 현재가 변환", () => {
       source: "realtime",
       venue: "combined",
       tradedMillionWon: 88_272,
+      open: 70_200,
+      high: 71_800,
+      low: 70_100,
     });
+  });
+
+  test("시가·고가·저가가 0 이하이면 Quote에서 생략하고 양수인 값만 옮긴다", () => {
+    const omitted = stockQuote("005930", sampleQuoteState({ open: 0, high: 0, low: 0, tradedWon: 0 }));
+    expect(omitted).not.toBeNull();
+    expect("open" in omitted!).toBe(false);
+    expect("high" in omitted!).toBe(false);
+    expect("low" in omitted!).toBe(false);
+
+    const partial = stockQuote("005930", sampleQuoteState({ open: 70_200, high: 0, low: -1, tradedWon: 0 }));
+    expect(partial?.open).toBe(70_200);
+    expect("high" in partial!).toBe(false);
+    expect("low" in partial!).toBe(false);
   });
 
   test("현재가가 0 이하이면 무시하고 기준가가 0 이하인 체결가는 기준가 없이 실시간 Quote로 만든다", () => {
@@ -167,6 +183,9 @@ describe("주식 현재가 변환", () => {
       t: 1_795_000_005,
       source: "realtime",
       venue: "combined",
+      open: 70_200,
+      high: 71_800,
+      low: 70_100,
     });
     expect(stockQuote("005930", sampleQuoteState({ price: 72_500, previousClose: 0, volume: 0, tradedWon: 0 }), "combined", 70_000)).toEqual({
       symbol: "005930",
@@ -177,6 +196,9 @@ describe("주식 현재가 변환", () => {
       t: 1_795_000_005,
       source: "realtime",
       venue: "combined",
+      open: 70_200,
+      high: 71_800,
+      low: 70_100,
     });
     const quote = stockQuote("005930", sampleQuoteState({ tradedWon: 0 }));
     expect(quote).not.toBeNull();
@@ -235,7 +257,7 @@ describe("주식 현재가 변환", () => {
     expect(emitted.at(-1)).toEqual({
       type: "quotes",
       venue: "combined",
-      quotes: [{ symbol: "005930", price: 73_500, change: 3_500, changeRate: (3_500 / 70_000) * 100, volume: 0, t: 1_795_000_003, source: "realtime", venue: "combined" }],
+      quotes: [{ symbol: "005930", price: 73_500, change: 3_500, changeRate: (3_500 / 70_000) * 100, volume: 0, t: 1_795_000_003, source: "realtime", venue: "combined", open: 70_200, high: 71_800, low: 70_100 }],
     });
   });
 });
@@ -300,12 +322,12 @@ describe("허브 관심종목 경로", () => {
       {
         type: "quotes",
         venue: "combined",
-        quotes: [{ symbol: "005930", price: 71_500, change: 1_500, changeRate: (1_500 / 70_000) * 100, volume: 1_234_567, t: 1_795_000_002, source: "realtime", venue: "combined" }],
+        quotes: [{ symbol: "005930", price: 71_500, change: 1_500, changeRate: (1_500 / 70_000) * 100, volume: 1_234_567, t: 1_795_000_002, source: "realtime", venue: "combined", open: 70_200, high: 71_800, low: 70_100 }],
       },
       {
         type: "quotes",
         venue: "krx",
-        quotes: [{ symbol: "005930", price: 71_300, change: 1_300, changeRate: (1_300 / 70_000) * 100, volume: 0, t: 1_795_000_002, source: "realtime", venue: "krx" }],
+        quotes: [{ symbol: "005930", price: 71_300, change: 1_300, changeRate: (1_300 / 70_000) * 100, volume: 0, t: 1_795_000_002, source: "realtime", venue: "krx", open: 70_200, high: 71_800, low: 70_100 }],
       },
       {
         type: "quotes",
@@ -725,7 +747,7 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(emitted.at(-1)).toEqual({
       type: "quotes",
       venue: "krx",
-      quotes: [{ symbol: "005930", price: 71_400, change: 1_400, changeRate: (1_400 / 70_000) * 100, volume: 0, t: 1_795_000_001, source: "realtime", venue: "krx" }],
+      quotes: [{ symbol: "005930", price: 71_400, change: 1_400, changeRate: (1_400 / 70_000) * 100, volume: 0, t: 1_795_000_001, source: "realtime", venue: "krx", open: 70_200, high: 71_800, low: 70_100 }],
     });
 
     route.watch(["005930"], "nxt", (event) => emitted.push(event));
