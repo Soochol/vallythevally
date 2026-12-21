@@ -107,9 +107,9 @@ export function formatAutoUpdateDateTime(updatedAtMs: number): string {
   return `${kst.getUTCMonth() + 1}월 ${kst.getUTCDate()}일 ${pad2(kst.getUTCHours())}:${pad2(kst.getUTCMinutes())}`;
 }
 
-function isSafeHttpUrl(url: string): boolean {
+function isSafeHttpsUrl(url: string): boolean {
   const trimmed = url.trim();
-  return /^https?:\/\//i.test(trimmed);
+  return /^https:\/\//i.test(trimmed);
 }
 
 function cleanStockSymbols(symbols: readonly SymbolCode[]): SymbolCode[] {
@@ -145,7 +145,7 @@ function groupAddedSymbols(
     const entry = reasonIndex.get(`${themeName}\0${code}`);
     const reasonText = entry?.reason.trim() || undefined;
     const rawSource = entry?.source;
-    const source = rawSource && rawSource.name.trim() && isSafeHttpUrl(rawSource.url)
+    const source = rawSource && rawSource.name.trim() && isSafeHttpsUrl(rawSource.url)
       ? { name: rawSource.name.trim(), url: rawSource.url.trim() }
       : undefined;
     const key = `${reasonText ?? ""}\0${source?.name ?? ""}\0${source?.url ?? ""}`;

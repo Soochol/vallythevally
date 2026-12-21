@@ -306,7 +306,7 @@ describe("applyCatalogChanges", () => {
     ]);
   });
 
-  test("안전하지 않은 URL 출처는 무시하고 종목과 사유만 유지한다", () => {
+  test("https가 아닌 URL 출처는 무시하고 종목과 사유만 유지한다", () => {
     const mine: HeatmapTheme[] = [{ id: "m-1", name: "반도체", symbols: ["005930"] }];
     const changes: HeatmapCatalogChanges = {
       since: 1,
@@ -314,13 +314,19 @@ describe("applyCatalogChanges", () => {
       updatedAtMs: UPDATED_AT,
       addedThemes: [],
       removedThemes: [],
-      changedThemes: [{ name: "반도체", added: ["000660", "042700"], removed: [] }],
+      changedThemes: [{ name: "반도체", added: ["000660", "042700", "403870"], removed: [] }],
       reasons: [
         {
           theme: "반도체",
           symbol: "000660",
           reason: "보도됨",
           source: { name: "위험", url: "javascript:alert(1)" },
+        },
+        {
+          theme: "반도체",
+          symbol: "403870",
+          reason: "비암호화 링크",
+          source: { name: "일반HTTP", url: "http://example.com/news" },
         },
       ],
     };
@@ -329,6 +335,7 @@ describe("applyCatalogChanges", () => {
     expect(result.summary.entries[0]!.added).toEqual([
       { symbols: ["000660"], reason: "보도됨" },
       { symbols: ["042700"] },
+      { symbols: ["403870"], reason: "비암호화 링크" },
     ]);
   });
 });
