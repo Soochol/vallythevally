@@ -426,14 +426,14 @@ test("과거일과 마지막 거래일 다음날 전환에서도 수집 기준�
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("120,000");
   await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveAttribute("data-tone", "up");
   await expect(bookWindow(page).locator(".mw-head-rate")).toHaveText("+0.08%");
-  await expect(bookWindow(page).locator(".mw-px.mw-up", { hasText: "120,000" })).toContainText("+0.08%");
-  await expect(bookWindow(page).locator(".mw-px.mw-down", { hasText: "119,800" })).toContainText("−0.08%");
+  await expect(bookWindow(page).locator(".mw-px.mw-up", { hasText: "120,000" }).locator("small")).toHaveText("0.08%");
+  await expect(bookWindow(page).locator(".mw-px.mw-down", { hasText: "119,800" }).locator("small")).toHaveText("0.08%");
   await expect(bookWindow(page).getByTestId("ladder-trade").first().locator(".mw-trade-price")).toHaveAttribute("data-tone", "up");
 
   await page.clock.fastForward(12 * 3600 * 1000);
   await frames(page);
-  await expect(bookWindow(page).locator(".mw-px.mw-up", { hasText: "120,000" })).toContainText("+0.08%");
-  await expect(bookWindow(page).locator(".mw-px.mw-down", { hasText: "119,800" })).toContainText("−0.08%");
+  await expect(bookWindow(page).locator(".mw-px.mw-up", { hasText: "120,000" }).locator("small")).toHaveText("0.08%");
+  await expect(bookWindow(page).locator(".mw-px.mw-down", { hasText: "119,800" }).locator("small")).toHaveText("0.08%");
 });
 
 test("오늘 마감 봉이 미수집이고 응답이 20초 넘었으면 곧바로 다시 받고 다른 봉을 스쳐도 20초 주기가 밀리지 않는다", async ({ page, scenario }) => {

@@ -419,8 +419,8 @@ test.describe("호가 복기 주문 추가", () => {
 
     await pointAt(page, prevAt(9, 0));
     await expect(win(page)).toHaveAttribute("data-replay", "past");
-    await expect(win(page).locator(".mw-px.mw-up", { hasText: "120,200" })).toContainText("+0.17%");
-    await expect(win(page).locator(".mw-px.mw-down", { hasText: "119,900" })).toContainText("−0.08%");
+    await expect(win(page).locator(".mw-px.mw-up", { hasText: "120,200" }).locator("small")).toHaveText("0.17%");
+    await expect(win(page).locator(".mw-px.mw-down", { hasText: "119,900" }).locator("small")).toHaveText("0.08%");
   });
 });
 

@@ -1,5 +1,5 @@
 import { type CSSProperties, isValidElement, memo, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { direction, type Direction, formatPercent, formatPrice } from "../../lib/format";
+import { direction, type Direction, formatPrice, formatUnsignedPercent } from "../../lib/format";
 import { PULSE_MS } from "../../lib/motion";
 import { formatQuantity, withSign } from "./format";
 import type { LadderBounds } from "./ladderMarket";
@@ -190,7 +190,7 @@ function Price({ row, previousClose, rateShown, markTitle, dayTags, limit, onPri
         {markTitle !== null && <i className="mw-px-mark" data-testid="ladder-mark" title={markTitle} />}
         {formatPrice(row.price, false)}
       </span>
-      {rateShown && row.rate !== null && <small>{formatPercent(row.rate)}</small>}
+      {rateShown && row.rate !== null && <small>{formatUnsignedPercent(row.rate)}</small>}
     </div>
   );
 }
