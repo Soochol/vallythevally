@@ -703,3 +703,32 @@ pub struct GlobalIndicesSnapshot {
     pub updated_at: Option<UnixSeconds>,
     pub items: Vec<GlobalIndexQuote>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum UsIndexFuturesId {
+    Nasdaq100,
+    Sp500,
+    Dow,
+    Russell2000,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UsIndexFuturesQuote {
+    pub id: UsIndexFuturesId,
+    pub price: f64,
+    pub change: f64,
+    pub change_rate: f64,
+    pub as_of: UnixSeconds,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UsIndexFuturesSnapshot {
+    pub updated_at: Option<UnixSeconds>,
+    pub items: Vec<UsIndexFuturesQuote>,
+}

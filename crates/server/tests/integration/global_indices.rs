@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::{Router, body::Body, http::Request};
 use browser_contract::UnixSeconds;
-use browser_contract::market_overview::{GlobalIndexId, GlobalIndexQuote};
+use browser_contract::market_overview::{GlobalIndexId, GlobalIndexQuote, UsIndexFuturesId, UsIndexFuturesQuote};
 use domain::{KstDate, KstTime, TimeOfDay};
 use http_body_util::BodyExt;
 use market_time::Clock;
@@ -16,7 +16,7 @@ use server::http::{AppState, router};
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
-use server::shared_data::{Broker, DataKind, GlobalIndicesBody, Header, SourceKey, data_path, write_snapshot_at};
+use server::shared_data::{Broker, DataKind, GlobalIndicesBody, Header, SourceKey, UsIndexFuturesBody, data_path, write_snapshot_at};
 use server::symbols::{Directory, SymbolDirectory};
 use support::ScriptedTransport;
 use tower::ServiceExt;
@@ -121,6 +121,43 @@ async fn global_indices_returns_empty_before_snapshot_and_serves_populated_items
 
     for app in [&h.operator, &h.public] {
         let (status, body) = h.get(app, "/api/market-overview/global-indices").await;
+        assert_eq!(status, 200);
+        assert_eq!(body, expected);
+    }
+}
+
+#[tokio::test]
+async fn us_index_futures_returns_empty_before_snapshot_and_serves_items_on_both_listeners() {
+    let h = Harness::start().await;
+    h.poll().await;
+
+    for app in [&h.operator, &h.public] {
+        let (status, body) = h.get(app, "/api/market-overview/us-index-futures").await;
+        assert_eq!(status, 200);
+        assert_eq!(body, json!({"updatedAt": null, "items": []}));
+    }
+
+    let as_of = friday(9, 50).unix();
+    let header = Header::new(DataKind::UsIndexFutures, KstDate::parse_yyyymmdd(DAY).unwrap(), as_of, as_of, Vec::new());
+    write_snapshot_at(data_path(&h.shared, DataKind::UsIndexFutures, DAY, "json"), header, UsIndexFuturesBody { items: vec![
+        UsIndexFuturesQuote { id: UsIndexFuturesId::Nasdaq100, price: 28122.0, change: 3.75, change_rate: 0.01, as_of: UnixSeconds(as_of) },
+        UsIndexFuturesQuote { id: UsIndexFuturesId::Sp500, price: 7370.25, change: -1.75, change_rate: -0.02, as_of: UnixSeconds(as_of) },
+        UsIndexFuturesQuote { id: UsIndexFuturesId::Dow, price: 49972.0, change: -31.0, change_rate: -0.06, as_of: UnixSeconds(as_of) },
+        UsIndexFuturesQuote { id: UsIndexFuturesId::Russell2000, price: 2705.2, change: -2.2, change_rate: -0.08, as_of: UnixSeconds(as_of) },
+    ] }).unwrap();
+    h.poll().await;
+
+    let expected = json!({
+        "updatedAt": as_of,
+        "items": [
+            {"id": "nasdaq100", "price": 28122.0, "change": 3.75, "changeRate": 0.01, "asOf": as_of},
+            {"id": "sp500", "price": 7370.25, "change": -1.75, "changeRate": -0.02, "asOf": as_of},
+            {"id": "dow", "price": 49972.0, "change": -31.0, "changeRate": -0.06, "asOf": as_of},
+            {"id": "russell2000", "price": 2705.2, "change": -2.2, "changeRate": -0.08, "asOf": as_of}
+        ]
+    });
+    for app in [&h.operator, &h.public] {
+        let (status, body) = h.get(app, "/api/market-overview/us-index-futures").await;
         assert_eq!(status, 200);
         assert_eq!(body, expected);
     }

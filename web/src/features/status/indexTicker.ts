@@ -1,15 +1,27 @@
 import type { GlobalIndexId } from "../../api/generated/GlobalIndexId";
 import type { GlobalIndexQuote } from "../../api/generated/GlobalIndexQuote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { UsIndexFuturesId } from "../../api/generated/UsIndexFuturesId";
+import type { UsIndexFuturesQuote } from "../../api/generated/UsIndexFuturesQuote";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import type { WatchQuote } from "../../stores/quoteBook";
 
 export const TICKER_ROTATE_MS = 8_000;
 export const TICKER_SLIDE_MS = 240;
 
-export type TickerGroup = "domestic" | "us";
+export type TickerGroup = "domestic" | "us" | "futures";
 export type TickerTone = "up" | "down" | "flat";
-export type TickerItemId = "kospi" | "kosdaq" | "kospi200" | GlobalIndexId;
+export type FuturesTickerId = `${UsIndexFuturesId}_futures`;
+export type TickerItemId = "kospi" | "kosdaq" | "kospi200" | GlobalIndexId | FuturesTickerId;
+
+export interface TickerGroupNote {
+  readonly lead: string;
+  readonly trail: string;
+}
+
+export const FUTURES_GROUP_NOTE: TickerGroupNote = { lead: "미국 선물", trail: "10분 지연" };
+
+export const tickerGroupNote = (group: TickerGroup): TickerGroupNote | null => (group === "futures" ? FUTURES_GROUP_NOTE : null);
 
 export interface TickerItem {
   readonly id: TickerItemId;
@@ -50,6 +62,19 @@ const US_INDEX_SPECS: readonly GlobalTickerSpec[] = [
   { id: "sox", label: "필라델피아 반도체", hideRank: 4 },
   { id: "russell2000", label: "러셀2000", hideRank: 2 },
   { id: "vix", label: "VIX", hideRank: 1 },
+];
+
+interface FuturesTickerSpec {
+  readonly id: UsIndexFuturesId;
+  readonly label: string;
+  readonly hideRank: number | null;
+}
+
+const US_FUTURES_SPECS: readonly FuturesTickerSpec[] = [
+  { id: "nasdaq100", label: "나스닥100", hideRank: null },
+  { id: "sp500", label: "S&P500", hideRank: 3 },
+  { id: "dow", label: "다우", hideRank: 2 },
+  { id: "russell2000", label: "러셀2000", hideRank: 1 },
 ];
 
 export function formatTickerPrice(price: number): string {
@@ -115,7 +140,39 @@ export function buildUsTickerItems(globalItems: readonly GlobalIndexQuote[]): re
   return items;
 }
 
-export const canRotateTicker = (usItems: readonly TickerItem[]): boolean => usItems.length > 0;
+export function buildFuturesTickerItems(futures: readonly UsIndexFuturesQuote[]): readonly TickerItem[] {
+  const byId = new Map<UsIndexFuturesId, UsIndexFuturesQuote>();
+  for (const item of futures) byId.set(item.id, item);
+  const items: TickerItem[] = [];
+  for (const spec of US_FUTURES_SPECS) {
+    const quote = byId.get(spec.id);
+    if (quote === undefined) continue;
+    const rate = formatTickerRate(quote.changeRate);
+    items.push({
+      id: `${spec.id}_futures`,
+      label: spec.label,
+      priceText: formatTickerPrice(quote.price),
+      rateText: rate.text,
+      tone: rate.tone,
+      hideRank: spec.hideRank,
+    });
+  }
+  return items;
+}
+
+export function tickerGroupsInOrder(usItems: readonly TickerItem[], futuresItems: readonly TickerItem[]): readonly TickerGroup[] {
+  const groups: TickerGroup[] = ["domestic"];
+  if (usItems.length > 0) groups.push("us");
+  if (futuresItems.length > 0) groups.push("futures");
+  return groups;
+}
+
+export const canRotateTicker = (groups: readonly TickerGroup[]): boolean => groups.length > 1;
+
+export function nextTickerGroup(current: TickerGroup, groups: readonly TickerGroup[]): TickerGroup {
+  const index = groups.indexOf(current);
+  return groups[(index + 1) % groups.length] ?? "domestic";
+}
 
 export function fitTickerItems(
   items: readonly TickerItem[],
