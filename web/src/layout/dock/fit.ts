@@ -1,6 +1,5 @@
-import { WINDOW_KINDS, type HomeSpot, type WindowId, type WindowRef } from "../kinds";
+import { comfortableDockMinHeight, WINDOW_KINDS, type HomeSpot, type WindowId, type WindowRef } from "../kinds";
 import type { DockNode, DockPlacement } from "../placement";
-import { tabsMinSize } from "./geometry";
 import { listGroups, newGroupId, pruneGroups, rewriteGroups, singleGroup, type GroupNode } from "./tree";
 
 export type WindowList = readonly [WindowRef, ...WindowRef[]];
@@ -18,10 +17,10 @@ function stack(groups: readonly [GroupNode, ...GroupNode[]]): DockNode {
 
 export type StackRoom = { h: number; gap: number };
 
-function wideColumn(wide: readonly WindowRef[], windows: readonly WindowRef[], room: StackRoom | undefined): WindowId[][] {
+function wideColumn(wide: readonly WindowRef[], room: StackRoom | undefined): WindowId[][] {
   const each = wide.map((window) => [window.id]);
   if (!room || wide.length < 2) return each;
-  const stacked = each.reduce((total, tabs) => total + tabsMinSize(windows, tabs).h, 0) + (each.length - 1) * room.gap;
+  const stacked = wide.reduce((total, window) => total + comfortableDockMinHeight(window.kind, window.ladderDensity), 0) + (wide.length - 1) * room.gap;
   if (stacked <= room.h) return each;
   const [head, ...rest] = wide.map((window) => window.id);
   return head ? [[head], rest] : [];
@@ -30,7 +29,7 @@ function wideColumn(wide: readonly WindowRef[], windows: readonly WindowRef[], r
 export function defaultDock(windows: WindowList, room?: StackRoom): DockPlacement {
   const wide = windowsAt(windows, "wide");
   const side = windowsAt(windows, "side").map((window) => window.id);
-  const wideGroups = wideColumn(wide, windows, room).map((tabs, index): GroupNode => ({ kind: "group", id: `g${index + 1}`, tabs, active: tabs[0]! }));
+  const wideGroups = wideColumn(wide, room).map((tabs, index): GroupNode => ({ kind: "group", id: `g${index + 1}`, tabs, active: tabs[0]! }));
   const [firstSide] = side;
   const sideGroup: GroupNode | null = firstSide ? { kind: "group", id: `g${wideGroups.length + 1}`, tabs: side, active: firstSide } : null;
   const [firstWide, ...moreWide] = wideGroups;

@@ -1,7 +1,7 @@
 import type { DockNode, DockPlacement } from "../placement";
-import { alongOf, gutterAt, nodeAt, type SplitDir } from "./axis";
+import { alongOf, gutterAt, type SplitDir } from "./axis";
 import { dockMinSize, heldMinSize, layoutDock, ratioForLead, wholePixels, type DockSpace } from "./geometry";
-import { updateSplit, type SplitNode, type SplitPath } from "./tree";
+import { nodeAt, updateSplit, type SplitNode, type SplitPath } from "./tree";
 
 const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
 

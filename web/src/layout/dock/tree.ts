@@ -40,6 +40,31 @@ export function updateSplit(node: DockNode, path: SplitPath, change: (split: Spl
   return branch === "first" ? { ...node, first: child } : { ...node, second: child };
 }
 
+export function nodeAt(root: DockNode, path: SplitPath): DockNode | null {
+  let node: DockNode = root;
+  for (const branch of path) {
+    if (node.kind !== "split") return null;
+    node = node[branch];
+  }
+  return node;
+}
+
+export function replaceAt(node: DockNode, path: SplitPath, replacement: DockNode): DockNode {
+  const [branch, ...rest] = path;
+  if (!branch || node.kind !== "split") return replacement;
+  const child = replaceAt(node[branch], rest, replacement);
+  return branch === "first" ? { ...node, first: child } : { ...node, second: child };
+}
+
+export function pathOfGroup(node: DockNode, groupId: string): SplitPath | null {
+  if (node.kind === "group") return node.id === groupId ? [] : null;
+  for (const branch of ["first", "second"] as const) {
+    const found = pathOfGroup(node[branch], groupId);
+    if (found) return [branch, ...found];
+  }
+  return null;
+}
+
 export function newGroupId(root: DockNode): string {
   const used = new Set(listGroups(root).map((group) => group.id));
   let n = 1;

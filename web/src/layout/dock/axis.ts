@@ -1,6 +1,5 @@
 import type { DockLayout, GutterBox, Size } from "./geometry";
 import { dockMinSize, type DockSpace } from "./geometry";
-import type { DockNode } from "../placement";
 import type { SplitNode, SplitPath } from "./tree";
 
 export type SplitDir = SplitNode["dir"];
@@ -9,15 +8,6 @@ export const alongOf = (dir: SplitDir, size: Size): number => (dir === "row" ? s
 
 export const gutterAt = (layout: DockLayout, path: SplitPath): GutterBox | undefined =>
   layout.gutters.find((gutter) => gutter.path.join() === path.join());
-
-export function nodeAt(root: DockNode, path: SplitPath): DockNode | null {
-  let node: DockNode = root;
-  for (const branch of path) {
-    if (node.kind !== "split") return null;
-    node = node[branch];
-  }
-  return node;
-}
 
 export type LeadRange = { min: number; max: number };
 

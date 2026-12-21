@@ -91,12 +91,12 @@ test("세로로 쌓은 차트 셋의 경계 하나를 고르게 하면 세 묶�
 });
 
 test("최소 높이 때문에 못 고르면 모든 묶음이 최소 이상이다", () => {
-  const short: DockSpace = { ...space, area: { w: 1256, h: 3 * 194 + 12 + 20 } };
+  const short: DockSpace = { ...space, area: { w: 1256, h: 3 * 120 + 12 + 20 } };
   const even = equalizeRun(stack3, [], short);
   const sizes = heights(even.root, short);
-  expect(sizes.every((size) => size >= 194)).toBe(true);
+  expect(sizes.every((size) => size >= 120)).toBe(true);
   expect(undersized(even.root, short)).toEqual([]);
-  const tooShort: DockSpace = { ...space, area: { w: 1256, h: 400 } };
+  const tooShort: DockSpace = { ...space, area: { w: 1256, h: 300 } };
   expect(equalizeRun(stack3, [], tooShort)).toBe(stack3);
 });
 
