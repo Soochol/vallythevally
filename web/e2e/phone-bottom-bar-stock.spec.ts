@@ -327,18 +327,19 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
   },
   {
     id: "watch",
-    expectedTitle: "관심종목",
+    expectedTitle: null,
     open: async (page) => {
       await page.goto("/?screen=watch");
       await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
+      await expect(page.locator("[data-phone-watch-list-picker]")).toBeVisible();
     },
   },
   {
-    id: "explore",
-    expectedTitle: "탐색",
+    id: "rank",
+    expectedTitle: "순위",
     open: async (page) => {
-      await page.goto("/?screen=explore");
-      await expect(page.locator("[data-phone-pane='explore']")).toBeVisible();
+      await page.goto("/?screen=rank");
+      await expect(page.locator("[data-phone-pane='rank']")).toBeVisible();
     },
   },
   {
@@ -437,7 +438,7 @@ const AC1_SCREENS: readonly Ac1Screen[] = [
 ];
 
 const AC1_GROUPS: readonly { readonly name: string; readonly ids: readonly string[] }[] = [
-  { name: "home·watch·explore·flow", ids: ["home", "watch", "explore", "flow"] },
+  { name: "home·watch·rank·flow", ids: ["home", "watch", "rank", "flow"] },
   { name: "me·stock·screener·market", ids: ["me", "stock", "screener", "market"] },
   { name: "heatmap·etf·board·journal", ids: ["heatmap", "etf", "board", "journal"] },
   { name: "backtest·ops", ids: ["backtest", "ops"] },

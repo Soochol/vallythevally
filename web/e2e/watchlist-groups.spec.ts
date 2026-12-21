@@ -295,7 +295,7 @@ test("휴대폰 관심종목도 메모를 보이고 편집에서 종목을 메�
   await expect(sheet.getByRole("button", { name: "메모 반도체", exact: true })).toBeVisible();
   await expect(sheet.getByRole("button", { name: "메모 기타", exact: true })).toBeVisible();
   for (const code of ["005935", "000660"]) await expect(sheet.locator(`li[data-code="${code}"]`).getByText(code)).toHaveCount(0);
-  await sheet.getByRole("button", { name: "편집", exact: true }).click();
+  await sheet.getByRole("tab", { name: "편집", exact: true }).click();
   await sheet.locator('li[data-code="005930"]').getByRole("button", { name: /행 동작$/ }).click();
   await page.getByRole("menu", { name: /행 동작$/ }).getByRole("menuitem", { name: "위로 옮기기", exact: true }).click();
   await pollSaved(() => servedGroups(scenario)).toEqual([["반도체", ["005935", "005930"]], ["기타", ["086520", "000660"]]]);
@@ -358,7 +358,7 @@ test("휴대폰에서 두 자리에 있는 종목은 고른 자리에서만 빼�
   await page.goto("/");
   await openPhoneMenuItem(page, "관심종목");
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
-  await sheet.getByRole("button", { name: "편집", exact: true }).click();
+  await sheet.getByRole("tab", { name: "편집", exact: true }).click();
   await sheet.getByRole("list", { name: "둘째", exact: true }).getByRole("button", { name: "에코프로 행 동작", exact: true }).click();
   await page.getByRole("menu", { name: "에코프로 행 동작", exact: true }).getByRole("menuitem", { name: /^여기서만 빼기/ }).click();
   await pollSaved(() => servedGroups(scenario)).toEqual([["첫째", ["086520", "005935"]], ["둘째", []]]);
@@ -483,9 +483,9 @@ test("관심종목 머리는 데스크톱과 휴대폰 폭에서 넘치지 않�
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await openPhoneMenuItem(page, "관심종목");
-  const sheet = page.getByRole("region", { name: "관심종목", exact: true });
-  await expect(sheet.getByRole("button", { name: "관심종목에 넣기" })).toBeVisible();
-  expect(await sheet.locator(".phone-watch-head").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const header = page.getByTestId("phone-site-header");
+  await expect(header.getByRole("button", { name: "관심종목에 넣기" })).toBeVisible();
+  expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test("메모 글자는 --text-2로 보이고 종목 이름과 현재가는 본문색(--text) 하나다", async ({ scenario, page }) => {

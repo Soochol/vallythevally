@@ -344,7 +344,7 @@ test.describe("휴대폰", () => {
   const TABS: readonly (readonly [string, string])[] = [
     ["home", "/?tab=home"],
     ["watch", "/?tab=watch"],
-    ["explore", "/?tab=explore"],
+    ["rank", "/?screen=rank"],
     ["me", "/?tab=me"],
     ["stock", "/?screen=stock&code=005930"],
     ["flow", "/?screen=flow"],
@@ -367,7 +367,7 @@ test.describe("휴대폰", () => {
     await useLook(page);
     seedWatchlist(scenario);
     await page.goto("/?tab=home");
-    await page.locator("[data-phone-pane='home']").getByRole("button", { name: "종목 검색", exact: true }).click();
+    await page.getByTestId("phone-site-header").getByRole("button", { name: "종목 검색", exact: true }).click();
     await capturePopup(page, "e07-phone-search", page.getByRole("dialog", { name: "종목 검색" }));
   });
 

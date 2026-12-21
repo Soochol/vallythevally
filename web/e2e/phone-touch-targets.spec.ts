@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
+import { serveRankings } from "./fixtures/ranking-data";
 import { readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
 import {
@@ -19,7 +20,7 @@ type ScreenId = PhoneTouchTargetScreenId;
 const SLICE_SIZE = 4;
 
 const SLICES: readonly { readonly name: string; readonly screens: readonly ScreenId[] }[] = [
-  { name: "종목차트·종목호가·홈·탐색", screens: ["stock", "stock-book", "home", "explore"] },
+  { name: "종목차트·종목호가·홈·순위", screens: ["stock", "stock-book", "home", "rank"] },
   { name: "수급·내것·메뉴", screens: ["flow", "me", "menu"] },
   { name: "지표·관심종목·관심편집", screens: ["indicator-add", "watchlist", "watchlist-edit"] },
   { name: "스크리너·검색·설정", screens: ["screener", "search", "system-settings"] },
@@ -50,9 +51,9 @@ async function openScreen(page: Page, screen: ScreenId) {
       await page.goto("/?screen=home");
       await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
       return;
-    case "explore":
-      await page.goto("/?screen=explore");
-      await expect(page.locator("[data-phone-pane='explore']")).toBeVisible();
+    case "rank":
+      await page.goto("/?screen=rank");
+      await expect(page.locator("[data-phone-pane='rank'] .phone-stock-row").first()).toBeVisible();
       return;
     case "flow":
       await page.goto("/?screen=flow");
@@ -81,13 +82,13 @@ async function openScreen(page: Page, screen: ScreenId) {
     case "watchlist-edit":
       await page.goto("/?screen=watch");
       await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
-      await page.locator("section[aria-label='관심종목']").getByRole("button", { name: "편집" }).click();
+      await page.locator("section[aria-label='관심종목']").getByRole("tab", { name: "편집", exact: true }).click();
       await expect(page.getByRole("button", { name: "삼성전자 순서 끌기" })).toBeVisible();
       return;
     case "screener":
-      await page.goto("/?screen=explore");
-      await expect(page.locator("[data-phone-pane='explore']")).toBeVisible();
-      await page.locator("[data-phone-pane='explore']").getByRole("button", { name: "스크리너", exact: true }).click();
+      await page.goto("/?screen=home");
+      await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+      await openPhoneMoreItem(page, "스크리너");
       await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
       return;
     case "search":
@@ -119,6 +120,7 @@ test("터치 대상 그룹 목록이 13개 화면을 빠짐없이 담고 그룹 
 for (const slice of SLICES) {
   test(`휴대폰 터치 대상 44px 이상 (${slice.name})`, async ({ page, scenario }) => {
     await seedWatchlist(scenario);
+    serveRankings(scenario);
     for (const screen of slice.screens) {
       await openScreen(page, screen);
       await expectTouchTargets(page);

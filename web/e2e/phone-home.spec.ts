@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import { marketOverviewCalls } from "./fixtures/market-data";
 import { serveRankings } from "./fixtures/ranking-data";
 import { expect, type Scenario, test } from "./harness";
@@ -12,6 +11,13 @@ import {
 
 const HOME_SNAPSHOT_KEY = "vally.phone.home.snapshot.v1";
 
+const AC10_COMBOS = [
+  { width: 360, theme: "dark" },
+  { width: 360, theme: "light" },
+  { width: 390, theme: "dark" },
+  { width: 390, theme: "light" },
+] as const;
+
 function seedWatchlist(scenario: Scenario, symbols: readonly string[]): void {
   const current = scenario.documents.watchlists();
   scenario.documents.saveWatchlists({
@@ -20,20 +26,9 @@ function seedWatchlist(scenario: Scenario, symbols: readonly string[]): void {
   });
 }
 
-async function readCardBoxes(page: Page) {
-  return page.evaluate(() => {
-    const ids = ["watch", "indices", "flow", "sectors", "movers"] as const;
-    return ids.map((id) => {
-      const el = document.querySelector(`[data-home-card='${id}']`)!;
-      const rect = el.getBoundingClientRect();
-      return { id, y: Math.round(rect.y), height: Math.round(rect.height) };
-    });
-  });
-}
-
 test.use(PHONE);
 
-test("늦게 오는 자료에도 카드 높이와 y 위치가 밀리지 않고 6개 섹션 순서·자료 나이·터치 대상·글자 크기를 지킨다", async ({
+test("홈은 하단 메뉴 없이 5개 섹션 순서·나란한 코스피/코스닥 카드·자료 나이·터치 대상·글자 크기를 지킨다", async ({
   page,
   scenario,
 }) => {
@@ -52,15 +47,23 @@ test("늦게 오는 자료에도 카드 높이와 y 위치가 밀리지 않고 6
   await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
   await expect(home).toBeVisible();
+  await expect(home.locator(".phone-bottom-bar")).toHaveCount(0);
+  await expect(page.getByTestId("phone-bottom-bar")).toHaveCount(0);
   await expect(home.locator("[data-watch-symbol]")).toHaveCount(3);
   await Promise.all([heldIndex.received, heldFlow.received, heldSectors.received]);
 
   const cardOrder = await home.locator("[data-home-card]").evaluateAll((nodes) =>
     nodes.map((node) => node.getAttribute("data-home-card")),
   );
-  expect(cardOrder).toEqual(["watch", "indices", "flow", "sectors", "movers", "ranking"]);
+  expect(cardOrder).toEqual(["indices", "watch", "flow", "sectors", "ranking"]);
+  await expect(home.locator("[data-home-card='movers']")).toHaveCount(0);
 
-  const beforeBoxes = await readCardBoxes(page);
+  const beforeIndicesWatch = await page.evaluate(() =>
+    (["indices", "watch"] as const).map((id) => {
+      const rect = document.querySelector(`[data-home-card='${id}']`)!.getBoundingClientRect();
+      return { id, y: Math.round(rect.y), height: Math.round(rect.height) };
+    }),
+  );
 
   heldIndex.reply({
     body: {
@@ -114,6 +117,7 @@ test("늦게 오는 자료에도 카드 높이와 y 위치가 밀리지 않고 6
   });
 
   await expect(home.locator("[data-index-id='kospi']")).toContainText("2,650.12");
+  await expect(home.locator("[data-index-id='kosdaq']")).toContainText("850.50");
   await expect(home.locator("[data-home-card='flow']")).toBeVisible();
   await expect(home.locator("[data-home-card='breadth']")).toHaveCount(0);
   await expect(home.locator(".ph-breadth-bar")).toHaveCount(0);
@@ -123,31 +127,54 @@ test("늦게 오는 자료에도 카드 높이와 y 위치가 밀리지 않고 6
   await expect(home.getByTestId("data-age")).toBeVisible();
   await expect(home.locator("canvas.phone-minimap-canvas")).toHaveAttribute("data-tile-count", "3");
 
-  const afterBoxes = await readCardBoxes(page);
-  expect(afterBoxes).toEqual(beforeBoxes);
+  const sideBySide = await page.evaluate(() => {
+    const kospi = document.querySelector("[data-index-id='kospi']")!.getBoundingClientRect();
+    const kosdaq = document.querySelector("[data-index-id='kosdaq']")!.getBoundingClientRect();
+    return {
+      sameRow: Math.abs(kospi.top - kosdaq.top) <= 2,
+      orderedLeftToRight: kospi.right <= kosdaq.left + 2,
+      bothInsideViewport: kospi.left >= 0 && kosdaq.right <= window.innerWidth + 1,
+    };
+  });
+  expect(sideBySide).toEqual({ sameRow: true, orderedLeftToRight: true, bothInsideViewport: true });
+
+  const afterIndicesWatch = await page.evaluate(() =>
+    (["indices", "watch"] as const).map((id) => {
+      const rect = document.querySelector(`[data-home-card='${id}']`)!.getBoundingClientRect();
+      return { id, y: Math.round(rect.y), height: Math.round(rect.height) };
+    }),
+  );
+  expect(afterIndicesWatch).toEqual(beforeIndicesWatch);
 
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
   await expectTextSizes(page);
 });
 
-test("코스피와 코스닥 지수 카드를 누르면 해당 지수의 종목 허브로 열린다", async ({ page }) => {
+test("코스피와 코스닥 카드를 전환하고 지수 차트를 누르면 해당 지수 종목 화면으로 열린다", async ({ page }) => {
   await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
-  await expect(home.locator("[data-index-id='kospi']")).toContainText("2,650.12");
+  const kospiBtn = home.locator("[data-index-id='kospi']");
+  const kosdaqBtn = home.locator("[data-index-id='kosdaq']");
+  await expect(kospiBtn).toContainText("2,650.12");
+  await expect(kospiBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(kosdaqBtn).toHaveAttribute("aria-pressed", "false");
 
-  await home.locator("[data-index-id='kospi']").click();
+  await home.getByTestId("home-index-chart").click();
   await expect(page).toHaveURL(/screen=stock/);
   await expect(page).toHaveURL(/code=IDX%3A001|code=IDX:001/);
 
   await page.goBack();
-  await expect(home.locator("[data-index-id='kosdaq']")).toContainText("850.50");
-  await home.locator("[data-index-id='kosdaq']").click();
+  await expect(kosdaqBtn).toContainText("850.50");
+  await kosdaqBtn.click();
+  await expect(kosdaqBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(home.locator(".ph-home")).toHaveAttribute("data-home-selected-index", "kosdaq");
+  await home.getByTestId("home-index-chart").click();
   await expect(page).toHaveURL(/screen=stock/);
   await expect(page).toHaveURL(/code=IDX%3A101|code=IDX:101/);
 });
 
-test("관심종목 미리보기 5줄 상한·상위 3종목 교차 신호·각 섹션 모두 보기 이동·구독과 DOM 예산을 지킨다", async ({
+test("내 관심과 달라진 것 신호가 한 섹션에 합쳐지고 5줄 상한·섹션 이동·구독과 DOM 예산을 지킨다", async ({
   page,
   scenario,
 }) => {
@@ -166,13 +193,13 @@ test("관심종목 미리보기 5줄 상한·상위 3종목 교차 신호·각 �
 
   await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
-  await expect(home.locator("[data-watch-symbol]")).toHaveCount(5);
+  await expect(home.locator("[data-home-card='movers']")).toHaveCount(0);
+  const watchRows = home.locator("[data-watch-symbol]");
+  await expect(watchRows).toHaveCount(5);
 
-  const moverRows = home.locator("[data-mover-symbol]");
-  await expect(moverRows).toHaveCount(3);
-  await expect(moverRows.first()).toHaveAttribute("data-mover-symbol", "000660");
-  await expect(moverRows.first()).toHaveAttribute("data-cross-confirmed", "true");
-  await expect(moverRows.first()).toContainText("비용 높음");
+  const hynixRow = home.locator("[data-watch-symbol='000660']");
+  await expect(hynixRow).toHaveAttribute("data-cross-confirmed", "true");
+  await expect(hynixRow.locator(".phone-stock-row-signal")).toContainText("매수");
 
   const metrics = await page.evaluate(() => {
     const root = document.querySelector(".ph-home")!;
@@ -198,26 +225,34 @@ test("관심종목 미리보기 5줄 상한·상위 3종목 교차 신호·각 �
   );
   expect(maxWireSubs).toBeLessThanOrEqual(12);
 
-  await moverRows.first().click();
+  await hynixRow.click();
   await expect(page).toHaveURL(/screen=stock/);
   await expect(page).toHaveURL(/code=000660/);
   await page.goBack();
   await expect(home).toBeVisible();
 
-  const targets: readonly (readonly [string, RegExp])[] = [
-    ["watch", /screen=watch/],
-    ["indices", /\/market$/],
-    ["flow", /screen=flow/],
-    ["sectors", /\/heatmap$/],
-    ["movers", /screen=watch/],
-    ["ranking", /screen=explore/],
-  ];
-  for (const [card, urlPattern] of targets) {
-    await home.locator(`[data-home-card='${card}']`).getByRole("button", { name: "모두 보기 ›", exact: true }).click();
-    await expect(page).toHaveURL(urlPattern);
-    await page.goBack();
-    await expect(home).toBeVisible();
-  }
+  await home.getByRole("button", { name: "내 관심 모두 보기", exact: true }).click();
+  await expect(page).toHaveURL(/screen=watch/);
+  await page.goBack();
+  await expect(home).toBeVisible();
+
+  await home.locator("[data-home-card='flow']").getByRole("button", { name: "시장 종합 ›", exact: true }).click();
+  await expect(page).toHaveURL(/\/market$/);
+  await page.goBack();
+  await expect(home).toBeVisible();
+
+  await home.getByRole("button", { name: "시장 수급 보기", exact: true }).click();
+  await expect(page).toHaveURL(/screen=flow/);
+  await page.goBack();
+  await expect(home).toBeVisible();
+
+  await home.locator("[data-home-card='sectors']").getByRole("button", { name: "모두 보기 ›", exact: true }).click();
+  await expect(page).toHaveURL(/\/heatmap$/);
+  await page.goBack();
+  await expect(home).toBeVisible();
+
+  await home.locator("[data-home-card='ranking']").getByRole("button", { name: "모두 보기 ›", exact: true }).click();
+  await expect(page).toHaveURL(/screen=rank/);
 });
 
 test("저장된 직전 스냅샷이 있으면 늦은 응답 전에도 첫 화면을 바로 그린다", async ({ page, scenario }) => {
@@ -343,7 +378,12 @@ test("화면이 숨겨진 뒤 5초가 지나면 실시간 구독이 0이 되고 
   await expect.poll(() => marketOverviewCalls(scenario, "index", "kospi")).toBeGreaterThan(callsBeforeHide);
 });
 
-test("중립 문구와 주체 범주색을 지키고 가로 화면 844x390에서도 가로 스크롤이 없다", async ({ page }) => {
+test("중립 문구를 지키고 360·390 폭 다크·화이트 4조합과 가로 844x390에서 가로 스크롤이 없다", async ({
+  page,
+  scenario,
+}) => {
+  serveRankings(scenario);
+  seedWatchlist(scenario, ["005930", "000660", "035420"]);
   await page.goto("/?screen=home");
   const home = page.locator("[data-phone-pane='home']");
   await expect(home.locator("[data-index-id='kospi']")).toContainText("2,650.12");
@@ -351,30 +391,18 @@ test("중립 문구와 주체 범주색을 지키고 가로 화면 844x390에서
   const homeText = await home.innerText();
   expect(homeText).not.toMatch(/키움|한투|점검|장애/);
 
-  const colors = await page.evaluate(() => {
-    const rootStyle = getComputedStyle(document.documentElement);
-    const probe = (expr: string) => {
-      const node = document.createElement("span");
-      node.style.color = expr;
-      document.body.appendChild(node);
-      const resolved = getComputedStyle(node).color;
-      node.remove();
-      return resolved;
-    };
-    const up = probe(rootStyle.getPropertyValue("--up"));
-    const down = probe(rootStyle.getPropertyValue("--down"));
-    const swatches = ["foreign", "institution", "individual", "program"].map((subject) => {
-      const el = document.querySelector(`.ph-swatch[data-subject='${subject}']`)!;
-      return { subject, bg: getComputedStyle(el).backgroundColor };
-    });
-    return { up, down, swatches };
-  });
+  await expect(home.locator("[data-subject-row='foreign']")).toBeVisible();
+  await expect(home.locator("[data-subject-row='institution']")).toBeVisible();
+  await expect(home.locator("[data-subject-row='individual']")).toBeVisible();
+  await expect(home.locator("[data-subject-row='program']")).toBeVisible();
 
-  const uniqueSwatches = new Set(colors.swatches.map((item) => item.bg));
-  expect(uniqueSwatches.size).toBe(4);
-  for (const item of colors.swatches) {
-    expect(item.bg).not.toBe(colors.up);
-    expect(item.bg).not.toBe(colors.down);
+  for (const { width, theme } of AC10_COMBOS) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.evaluate((nextTheme) => {
+      document.documentElement.dataset.theme = nextTheme;
+    }, theme);
+    await expectNoHorizontalScroll(page);
+    await expectTouchTargets(page);
   }
 
   await page.setViewportSize(PHONE_LANDSCAPE.viewport);

@@ -58,7 +58,10 @@ test("사이트 머리와 메뉴 시트·종목 머리가 safe-area 안에 놓�
 
   await openPhoneMenuItem(page, "관심종목");
   await expect(page.locator("[data-phone-pane='watch']")).toBeVisible();
-  await expect(siteHeader.getByTestId("phone-header-title")).toHaveText("관심종목");
+  await expect(siteHeader.locator("[data-phone-watch-list-picker]")).toBeVisible();
+  await openPhoneMenuItem(page, "순위");
+  await expect(page.locator("[data-phone-pane='rank']")).toBeVisible();
+  await expect(siteHeader.getByTestId("phone-header-title")).toHaveText("순위");
   await openPhoneMenuItem(page, "홈");
   await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
@@ -146,7 +149,7 @@ test("경고 버튼과 저장 실패 띠가 safe-area 안에 놓인다", async (
   });
   await openPhoneMenuItem(page, "관심종목");
   const watch = page.locator("section[aria-label='관심종목']");
-  await watch.getByRole("button", { name: "편집" }).click();
+  await watch.getByRole("tab", { name: "편집", exact: true }).click();
   await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
   await page.getByRole("menu", { name: "삼성전자 행 동작" }).getByRole("menuitem", { name: "관심종목에서 빼기" }).click();
   const alert = page.getByTestId("phone-site-header").getByTestId("shell-alert");
@@ -207,7 +210,7 @@ test("env가 0일 때 사이트 머리 치수가 유지되고 굵은 포인터 �
   await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
   await shot(page, "2309-watch.png");
 
-  await page.goto("/?screen=explore");
-  await expect(page.locator("#phone-explore-ranking tbody tr")).toHaveCount(6);
-  await shot(page, "2309-explore.png");
+  await page.goto("/?screen=rank");
+  await expect(page.locator("[data-phone-pane='rank'] .phone-stock-row").first()).toBeVisible();
+  await shot(page, "2309-rank.png");
 });
