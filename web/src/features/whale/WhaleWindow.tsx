@@ -1,24 +1,26 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { WhaleSide } from "../../api/generated/WhaleSide";
-import { useSymbolInfos } from "../../api/queries";
+import { symbolInfoQuery, useSymbolInfos } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { WHALE_THRESHOLDS, isWhaleMinWon, type WhaleMinWon, whaleThresholdLabel } from "../../layout/windows/whaleThreshold";
 import { WINDOW_WIDTH_STEPS } from "../../layout/windowSteps";
 import { formatWonShort } from "../../lib/won";
 import { listRowHeightPx } from "../../persist/density";
+import { touchWindow } from "../../stores/activeWindow";
 import { useFeedLink } from "../../stores/kiwoomLink";
-import { useLayoutStore, watchedSymbol } from "../../stores/layout";
+import { isFollowsWindow, useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { whaleBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { useUiStore, useWhaleMinWon } from "../../stores/ui";
 import type { WhaleBookSnapshot } from "../../stores/whaleBook";
+import { type ListRowAction, listRowAction, useListKeyNav } from "../list/listKeys";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState, Skeleton } from "../overlay/State";
-import { dropPendingOpen, openResult } from "../screener/resultActions";
 import { linkUserText } from "../status/linkText";
 import { Badge } from "../ui/Badge";
 import { SortHead, TableHead } from "../ui/ColHead";
@@ -26,7 +28,8 @@ import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { RadioMenu } from "../menu/RadioMenu";
 import { ChevronIcon } from "../../ui/icons";
-import { useLiveGate } from "../workspace/windowVisibility";
+import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
+import { nextWhaleRow, useOrderHold, type WhaleRowRef, whaleRowIndex } from "./whaleKeys";
 import { formatWhaleTime, rankWhales, type WhaleRankRow, whaleRankRow, whaleRowsInOrder, type WhaleRankSort } from "./whaleModel";
 import "./whale.css";
 
@@ -34,6 +37,7 @@ const NOOP_SUBSCRIBE = () => () => {};
 const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
 const RANK_BAR_MIN_WIDTH_PX = 440;
 const NO_RANKS: readonly WhaleRankRow[] = [];
+const KEY_SHORTCUTS = "ArrowUp ArrowDown Home End";
 
 const THRESHOLD_OPTIONS = WHALE_THRESHOLDS.map((threshold) => ({ value: String(threshold.minWon), label: `${threshold.label} 이상` }));
 
@@ -45,16 +49,15 @@ const TAB_OPTIONS: readonly SegmentedOption<WhaleTab>[] = [
   { value: "trades", label: "체결" },
 ];
 
-interface HeldOrder {
-  readonly view: string;
-  readonly symbols: readonly SymbolCode[];
-}
-
 const signTone = (won: number): string => (won > 0 ? "wh-up" : won < 0 ? "wh-down" : "");
 
-function useWatched(id: WindowId): SymbolCode | null {
+function useSelectedSymbol(id: WindowId, picked: WhaleRowRef | null): SymbolCode | null {
   const activeCell = useSelectionStore((s) => s.activeCell);
-  return useLayoutStore((s) => watchedSymbol(s.layout, id, activeCell, s.groupSymbols));
+  return useLayoutStore((s) => {
+    const link = s.layout.windows.find((w) => w.id === id)?.link ?? null;
+    const hasFollower = link !== null && s.layout.windows.some((w) => w.link === link && isFollowsWindow(w));
+    return hasFollower ? watchedSymbol(s.layout, id, activeCell, s.groupSymbols) : (picked?.symbol ?? null);
+  });
 }
 
 function useWhaleSnapshot(): WhaleBookSnapshot {
@@ -67,27 +70,30 @@ function useWhaleSnapshot(): WhaleBookSnapshot {
   });
 }
 
-interface RowProps {
-  readonly symbol: SymbolCode;
+type RowMark = "selected" | "related" | null;
+
+interface RowProps extends WhaleRowRef {
   readonly name: string | undefined;
-  readonly selected: boolean;
+  readonly mark: RowMark;
   readonly windowId: WindowId;
-  readonly onSelect: (code: SymbolCode) => void;
+  readonly onSelect: (row: WhaleRowRef) => void;
 }
 
-function SymbolRow({ symbol, name, selected, windowId, onSelect, children }: RowProps & { children: ReactNode }) {
+function SymbolRow({ symbol, eventId, name, mark, windowId, onSelect, children }: RowProps & { children: ReactNode }) {
   const onKeyDown = (event: KeyboardEvent<HTMLTableRowElement>) => {
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
-    onSelect(symbol);
+    onSelect({ symbol, eventId });
   };
   return (
     <tr
-      tabIndex={0}
+      tabIndex={-1}
       data-symbol={symbol}
-      data-selected={selected ? "" : undefined}
+      data-selected={mark === "selected" ? "" : undefined}
+      data-related={mark === "related" ? "" : undefined}
+      aria-current={mark === "selected" ? "true" : undefined}
       {...symbolDragProps({ code: symbol, name: name ?? symbol, sourceWindow: windowId })}
-      onClick={() => onSelect(symbol)}
+      onClick={() => onSelect({ symbol, eventId })}
       onKeyDown={onKeyDown}
     >
       {children}
@@ -187,22 +193,22 @@ function WhaleEmptyState({ snapshot, rowsTitle }: { snapshot: WhaleBookSnapshot;
 
 export function WhaleWindow({ id }: { id: WindowId }) {
   const queryClient = useQueryClient();
-  const watched = useWatched(id);
+  const windowVisible = useWindowVisible();
   const snapshot = useWhaleSnapshot();
   const minWon = useWhaleMinWon();
   const setWhaleMinWon = useUiStore((s) => s.setWhaleMinWon);
   const [tab, setTab] = useState<WhaleTab>("buy");
   const [sort, setSort] = useState<WhaleRankSort>("net");
-  const [held, setHeld] = useState<HeldOrder | null>(null);
+  const [picked, setPicked] = useState<WhaleRowRef | null>(null);
+  const [preview, setPreview] = useState<WhaleRowRef | null>(null);
+  const awaitingRowFocus = useRef(false);
   const [thresholdOpen, setThresholdOpen] = useState(false);
   const thresholdRoot = useRef<HTMLSpanElement>(null);
   const loadedNames = useRef<Map<SymbolCode, string>>(new Map());
 
-  useEffect(() => dropPendingOpen, []);
-
   const { events, summaries, epoch, availability } = snapshot;
   const view = `${tab}:${sort}:${minWon}:${epoch}`;
-  const heldSymbols = held?.view === view ? held.symbols : null;
+  const { symbols: heldSymbols, holdForPointer, releasePointer, holdForKeys } = useOrderHold(view);
   const ranks = useMemo(() => {
     if (tab === "trades") return NO_RANKS;
     return heldSymbols === null ? rankWhales(summaries, minWon, tab, sort) : whaleRowsInOrder(summaries, minWon, heldSymbols);
@@ -210,7 +216,17 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const trades = useMemo(() => (tab === "trades" ? events.filter((ev) => ev.amountWon >= minWon) : []), [events, minWon, tab]);
   const maxNetWon = useMemo(() => ranks.reduce((max, row) => Math.max(max, Math.abs(row.netWon)), 1), [ranks]);
 
-  const rowCount = tab === "trades" ? trades.length : ranks.length;
+  const rows = useMemo<readonly WhaleRowRef[]>(
+    () => (tab === "trades"
+      ? trades.map((ev) => ({ symbol: ev.symbol, eventId: ev.id }))
+      : ranks.map((row) => ({ symbol: row.symbol, eventId: null }))),
+    [tab, trades, ranks],
+  );
+  const linkedSymbol = useSelectedSymbol(id, picked);
+  const selectedSymbol = preview?.symbol ?? linkedSymbol;
+  const selectedIndex = whaleRowIndex(rows, preview ?? picked, selectedSymbol);
+
+  const rowCount = rows.length;
   const windowed = useWindowedRows(rowCount, listRowHeightPx);
   const { start, end } = windowed.range;
   const visibleRanks = ranks.slice(start, end);
@@ -218,7 +234,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const showBar = windowed.width >= RANK_BAR_MIN_WIDTH_PX;
   const compactTime = windowed.width < WINDOW_WIDTH_STEPS.W2;
 
-  const { scroller, onScroll } = windowed;
+  const { scroller, onScroll, rowHeight } = windowed;
   const empty = rowCount === 0;
   useLayoutEffect(() => {
     if (scroller.current) scroller.current.scrollTop = 0;
@@ -235,17 +251,71 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     loadedNames.current = nameByCode;
   }, [nameByCode]);
 
-  const selectSymbol = useCallback((code: SymbolCode) => {
-    void openResult(queryClient, code, id);
+  const selectRow = useCallback((row: WhaleRowRef) => {
+    setPicked(row);
+    const info = queryClient.getQueryData<SymbolInfo>(symbolInfoQuery(row.symbol).queryKey);
+    const { activeCell, showToast } = useSelectionStore.getState();
+    const { notice } = useLayoutStore.getState().sendSymbol(id, activeCell, info ?? { code: row.symbol });
+    if (notice) showToast(notice);
   }, [queryClient, id]);
 
-  const rowProps = (symbol: SymbolCode): RowProps => ({
-    symbol,
-    name: nameByCode.get(symbol),
-    selected: watched === symbol,
-    windowId: id,
-    onSelect: selectSymbol,
+  const holdCurrentOrder = () => {
+    if (tab !== "trades") holdForKeys(ranks.map((row) => row.symbol));
+  };
+
+  const revealAndFocus = (row: WhaleRowRef) => {
+    const box = scroller.current;
+    if (!box) return;
+    const top = rows.indexOf(row) * rowHeight;
+    const room = box.clientHeight - (box.querySelector("thead")?.offsetHeight ?? 0);
+    if (top < box.scrollTop) box.scrollTop = top;
+    else if (top + rowHeight > box.scrollTop + room) box.scrollTop = top + rowHeight - room;
+    onScroll();
+    awaitingRowFocus.current = true;
+  };
+
+  useLayoutEffect(() => {
+    if (!awaitingRowFocus.current) return;
+    awaitingRowFocus.current = false;
+    scroller.current?.querySelector<HTMLElement>("tbody tr[data-selected]")?.focus({ preventScroll: true });
   });
+
+  useListKeyNav<WhaleRowRef, ListRowAction>({
+    enabled: windowVisible,
+    sender: id,
+    scroller,
+    resetKey: view,
+    parseEvent: listRowAction,
+    resolve: (action) => ({
+      hasRows: rowCount > 0,
+      next: nextWhaleRow(rows, action, selectedIndex),
+      repeatable: action === "up" || action === "down",
+    }),
+    onPreview: (row) => {
+      holdCurrentOrder();
+      setPreview(row);
+      revealAndFocus(row);
+    },
+    onCommit: (row, fromRepeat) => {
+      holdCurrentOrder();
+      setPreview(null);
+      selectRow(row);
+      if (!fromRepeat) revealAndFocus(row);
+    },
+    onCancelPreview: () => setPreview(null),
+  });
+
+  const rowProps = (index: number): RowProps => {
+    const { symbol, eventId } = rows[index]!;
+    return {
+      symbol,
+      eventId,
+      name: nameByCode.get(symbol),
+      mark: index === selectedIndex ? "selected" : symbol === selectedSymbol ? "related" : null,
+      windowId: id,
+      onSelect: selectRow,
+    };
+  };
 
   const netWonOf = (symbol: SymbolCode): number | null => {
     const summary = summaries.get(symbol);
@@ -260,7 +330,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   );
 
   return (
-    <div className="wh-window" data-testid="whale-window">
+    <div className="wh-window" data-testid="whale-window" onFocusCapture={() => touchWindow(id)}>
       <WindowToolbar
         className="wh-toolbar"
         trailing={
@@ -299,6 +369,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
           label="보기"
           variant="plain"
           size="xs"
+          arrowKeys="horizontal"
           options={TAB_OPTIONS}
           value={tab}
           onChange={(next) => {
@@ -313,7 +384,12 @@ export function WhaleWindow({ id }: { id: WindowId }) {
         )}
       </WindowToolbar>
 
-      <div ref={windowed.scroller} className="wh-body" onScroll={windowed.onScroll}>
+      <div
+        ref={windowed.scroller}
+        className="wh-body"
+        onScroll={windowed.onScroll}
+        {...(empty ? {} : { tabIndex: 0, role: "region", "aria-label": "고래 체결 목록", "aria-keyshortcuts": KEY_SHORTCUTS, "data-chart-control": "" })}
+      >
         {empty ? <WhaleEmptyState snapshot={snapshot} rowsTitle={emptyRowsTitle(tab, minWon)} /> : (
           <div ref={windowed.list}>
             <table className="wh-table" data-testid="whale-table" data-view={tab === "trades" ? "trades" : "rank"}>
@@ -335,10 +411,10 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                   </TableHead>
                   <tbody>
                     {spacer(windowed.spacing.paddingTop)}
-                    {visibleTrades.map((ev) => (
+                    {visibleTrades.map((ev, index) => (
                       <TradeRow
                         key={ev.id}
-                        {...rowProps(ev.symbol)}
+                        {...rowProps(start + index)}
                         at={ev.at}
                         side={ev.side}
                         amountWon={ev.amountWon}
@@ -374,15 +450,15 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                   </TableHead>
                   <tbody
                     onPointerEnter={(event) => {
-                      if (event.pointerType === "mouse") setHeld({ view, symbols: ranks.map((row) => row.symbol) });
+                      if (event.pointerType === "mouse") holdForPointer(ranks.map((row) => row.symbol));
                     }}
-                    onPointerLeave={() => setHeld(null)}
+                    onPointerLeave={releasePointer}
                   >
                     {spacer(windowed.spacing.paddingTop)}
                     {visibleRanks.map((row, index) => (
                       <RankRow
                         key={row.symbol}
-                        {...rowProps(row.symbol)}
+                        {...rowProps(start + index)}
                         rank={start + index + 1}
                         netWon={row.netWon}
                         buyCount={row.buyCount}

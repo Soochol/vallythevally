@@ -15,6 +15,15 @@ export type ListKeyEvent = Pick<
   "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "isComposing" | "defaultPrevented" | "repeat" | "target" | "preventDefault"
 >;
 
+export type ListRowAction = "up" | "down" | "home" | "end";
+
+const LIST_ROW_ACTIONS: Readonly<Record<string, ListRowAction>> = {
+  ArrowUp: "up",
+  ArrowDown: "down",
+  Home: "home",
+  End: "end",
+};
+
 export interface ListKeyNavResolution<T> {
   readonly hasRows: boolean;
   readonly next: T | null;
@@ -42,6 +51,12 @@ export function isListKeyBlocked(event: ListKeyEvent): boolean {
   if (wizardVisible(useAccountStore.getState().status, useWizardStore.getState().open)) return true;
   if (useSelectionStore.getState().dialog !== null || ownsChartKeyboard(event) || isTypingTarget(event.target)) return true;
   return event.target instanceof Element && event.target.closest("[role=dialog], [role=alertdialog], [role=menu]") !== null;
+}
+
+export function listRowAction(event: ListKeyEvent): ListRowAction | null {
+  const action = LIST_ROW_ACTIONS[event.key];
+  if (action === undefined || isListKeyBlocked(event)) return null;
+  return action;
 }
 
 const MODAL_OR_MENU_SELECTOR = '[role="menu"], [role="alertdialog"], [role="dialog"][aria-modal="true"]';

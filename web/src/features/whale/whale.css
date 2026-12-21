@@ -28,6 +28,7 @@
   overflow-y: auto;
   overflow-x: hidden;
   scroll-padding-top: var(--win-colhead-h);
+  outline: none;
 }
 
 .wh-table {
@@ -84,7 +85,8 @@
 }
 
 .wh-table tbody tr:hover > td,
-.wh-table tbody tr:focus-visible > td {
+.wh-table tbody tr:focus-visible > td,
+.wh-table tbody tr[data-related] > td {
   background: var(--hover);
 }
 

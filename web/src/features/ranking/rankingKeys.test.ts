@@ -7,9 +7,9 @@ import { windowId } from "../../layout/kinds";
 import { useAccountStore } from "../../stores/account";
 import { DEFAULT_LAYOUT, chartWindow, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import type { ListKeyEvent } from "../list/listKeys";
 import { useWizardStore } from "../../stores/setupWizardOpen";
-import { createRankingActiveRowStore, nextRankingRow, rankingKeyAction } from "./rankingKeys";
+import { type ListKeyEvent, listRowAction } from "../list/listKeys";
+import { createRankingActiveRowStore, nextRankingRow } from "./rankingKeys";
 
 const UNLISTED_NOTICE = "차트로 열 수 없는 종목입니다";
 
@@ -104,13 +104,13 @@ test("nextRankingRow는 위아래·Home·End 이동과 빈 목록·양 끝 멈�
   expect(nextRankingRow(SAMPLE_ROWS, "end", "051910")).toBeNull();
 });
 
-test("rankingKeyAction은 방향키·Home·End만 받고 보조키·입력칸·열린 메뉴·대화상자·마법사를 막는다", () => {
-  expect(rankingKeyAction(key({ key: "ArrowDown" }))).toBe("down");
-  expect(rankingKeyAction(key({ key: "ArrowUp" }))).toBe("up");
-  expect(rankingKeyAction(key({ key: "Home" }))).toBe("home");
-  expect(rankingKeyAction(key({ key: "End" }))).toBe("end");
-  expect(rankingKeyAction(key({ key: "ArrowLeft" }))).toBeNull();
-  expect(rankingKeyAction(key({ key: "Enter" }))).toBeNull();
+test("listRowAction은 방향키·Home·End만 받고 보조키·입력칸·열린 메뉴·대화상자·마법사를 막는다", () => {
+  expect(listRowAction(key({ key: "ArrowDown" }))).toBe("down");
+  expect(listRowAction(key({ key: "ArrowUp" }))).toBe("up");
+  expect(listRowAction(key({ key: "Home" }))).toBe("home");
+  expect(listRowAction(key({ key: "End" }))).toBe("end");
+  expect(listRowAction(key({ key: "ArrowLeft" }))).toBeNull();
+  expect(listRowAction(key({ key: "Enter" }))).toBeNull();
 
   for (const patch of [
     { altKey: true },
@@ -128,11 +128,11 @@ test("rankingKeyAction은 방향키·Home·End만 받고 보조키·입력칸·�
     { target: new KeyTarget("BUTTON", ["[role=dialog]"]) },
     { target: new KeyTarget("BUTTON", ["[role=alertdialog]"]) },
   ]) {
-    expect(rankingKeyAction(key(patch))).toBeNull();
+    expect(listRowAction(key(patch))).toBeNull();
   }
 
   useSelectionStore.getState().openSearch();
-  expect(rankingKeyAction(key())).toBeNull();
+  expect(listRowAction(key())).toBeNull();
   useSelectionStore.setState({ dialog: null });
 
   const signedIn: AccountStatus = {
@@ -144,9 +144,9 @@ test("rankingKeyAction은 방향키·Home·End만 받고 보조키·입력칸·�
   };
   useAccountStore.setState({ status: signedIn });
   useWizardStore.getState().show();
-  expect(rankingKeyAction(key({ key: "ArrowDown" }))).toBeNull();
+  expect(listRowAction(key({ key: "ArrowDown" }))).toBeNull();
   useWizardStore.getState().hide();
-  expect(rankingKeyAction(key({ key: "ArrowDown" }))).toBe("down");
+  expect(listRowAction(key({ key: "ArrowDown" }))).toBe("down");
 });
 
 test("RankingActiveRowStore는 무관한 showToast에서 0회 알리고 종목 전환 때 바뀐 두 줄만 깨운다", () => {

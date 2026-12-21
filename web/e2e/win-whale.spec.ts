@@ -27,11 +27,11 @@ const rows = (win: Locator) => win.locator("tbody tr[data-symbol]");
 const symbols = (win: Locator) => rows(win).evaluateAll((list) => list.map((row) => row.getAttribute("data-symbol")));
 const texts = (win: Locator) => rows(win).evaluateAll((list) => list.map((row) => [...row.querySelectorAll("td:not([aria-hidden])")].map((td) => td.textContent)));
 
-async function openWhales(page: Page, scenario: Scenario, whaleIds: readonly string[] = ["whale"]) {
+async function openWhales(page: Page, scenario: Scenario, whaleIds: readonly string[] = ["whale"], link: "a" | null = "a") {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
-    ...whaleIds.map((id) => ({ id, link: "a", kind: "whale" }) as const),
+    ...whaleIds.map((id) => ({ id, link, kind: "whale" }) as const),
   ];
   const group = (id: string) => ({ kind: "group" as const, id: `group-${id}`, tabs: [id], active: id });
   const root = whaleIds.reduce<object>((first, id) => ({ kind: "split", dir: "row", ratio: 0.5, first, second: group(id) }), group("cell-0"));
@@ -261,4 +261,119 @@ test("스크롤한 뒤 탭이나 기준 금액을 바꾸면 맨 위부터 보인
   await scrollDown();
   await chooseThreshold(page, win, "1억 이상");
   await expectTop();
+});
+
+const KEY_DAY: Readonly<Record<string, readonly SampleWhaleTrade[]>> = {
+  "000660": [at(10, 400_000_000)],
+  "005930": [at(20, 300_000_000), at(21, 50_000_000)],
+  "035420": [at(30, 200_000_000)],
+  "005380": [at(40, 100_000_000)],
+};
+const selected = (win: Locator) => win.locator("tbody tr[data-selected]");
+
+test("방향키는 목록을 스크롤하지 않고 종목을 옮겨 같은 연동 색의 차트에 열고 탭을 누른 뒤에도 목록이 받는다", async ({ page, scenario }) => {
+  await openWhales(page, scenario);
+  emitDay(scenario, KEY_DAY);
+  const win = whaleWindows(page);
+  await rows(win).first().click();
+  await expect(cell(page)).toHaveAccessibleName(/SK하이닉스/);
+
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page)).toHaveAccessibleName(/삼성전자/);
+  await expect(selected(win)).toHaveAttribute("data-symbol", "005930");
+  await expect(selected(win)).toBeFocused();
+  await page.keyboard.press("End");
+  await expect(cell(page)).toHaveAccessibleName(/현대차/);
+  await page.keyboard.press("ArrowUp");
+  await expect(cell(page)).toHaveAccessibleName(/NAVER/);
+  await page.keyboard.press("Home");
+  await expect(cell(page)).toHaveAccessibleName(/SK하이닉스/);
+
+  await tab(win, "순매수").click();
+  await page.keyboard.press("ArrowDown");
+  await expect(tab(win, "순매수")).toBeChecked();
+  await expect(cell(page)).toHaveAccessibleName(/삼성전자/);
+});
+
+test("방향키를 누르고 있는 동안 선택 줄만 움직이고 떼면 그 종목을 연다", async ({ page, scenario }) => {
+  await page.clock.install();
+  await openWhales(page, scenario);
+  emitDay(scenario, KEY_DAY);
+  const win = whaleWindows(page);
+  await rows(win).first().click();
+  await expect(cell(page)).toHaveAccessibleName(/SK하이닉스/);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1000));
+
+  await page.keyboard.down("ArrowDown");
+  await expect(cell(page)).toHaveAccessibleName(/삼성전자/);
+  await page.keyboard.down("ArrowDown");
+  await page.keyboard.down("ArrowDown");
+  await expect(selected(win)).toHaveAttribute("data-symbol", "005380");
+  await expect(cell(page)).toHaveAccessibleName(/삼성전자/);
+  await page.keyboard.up("ArrowDown");
+  await expect(cell(page)).toHaveAccessibleName(/현대차/);
+});
+
+test("선택 줄이 보이는 동안 목록은 그대로이고 화면 밖으로 나가면 그 줄이 보일 만큼만 움직인다", async ({ page, scenario }) => {
+  await openWhales(page, scenario);
+  emitDay(scenario, Object.fromEntries(Array.from({ length: 200 }, (_, index) => [String(100_000 + index), [at(index % 50, 500_000_000 - index * 1_000_000)]])));
+  const win = whaleWindows(page);
+  const place = () => win.locator(".wh-body").evaluate((body) => {
+    const room = body.getBoundingClientRect();
+    const head = body.querySelector("thead")!.getBoundingClientRect();
+    const row = body.querySelector("tbody tr[data-selected]")!.getBoundingClientRect();
+    return { scrollTop: body.scrollTop, aboveHead: head.bottom - row.top, belowRoom: row.bottom - room.bottom };
+  });
+  const expectShown = async () => {
+    const { aboveHead, belowRoom } = await place();
+    expect(aboveHead).toBeLessThanOrEqual(0.5);
+    expect(belowRoom).toBeLessThanOrEqual(0.5);
+  };
+  await rows(win).first().click();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("ArrowDown");
+  await expect(selected(win)).toHaveAttribute("data-symbol", "100005");
+  expect((await place()).scrollTop).toBe(0);
+
+  await page.keyboard.press("End");
+  await expect(selected(win)).toHaveAttribute("data-symbol", "100199");
+  await expect(selected(win)).toBeFocused();
+  await expectShown();
+  const bottom = (await place()).scrollTop;
+  await page.keyboard.press("ArrowUp");
+  await expect(selected(win)).toHaveAttribute("data-symbol", "100198");
+  expect((await place()).scrollTop).toBe(bottom);
+  for (let i = 0; i < 60; i++) await page.keyboard.press("ArrowUp");
+  await expect(selected(win)).toHaveAttribute("data-symbol", "100138");
+  await expectShown();
+  expect((await place()).scrollTop).toBeLessThan(bottom);
+});
+
+test("체결 탭에서 방향키는 이어진 같은 종목을 건너뛰고 짚은 체결만 진하게 칠한다", async ({ page, scenario }) => {
+  await openWhales(page, scenario);
+  emitDay(scenario, KEY_DAY);
+  const win = whaleWindows(page);
+  await tab(win, "체결").click();
+  await expect.poll(() => symbols(win)).toEqual(["005380", "035420", "005930", "005930", "000660"]);
+  await rows(win).nth(1).click();
+  await expect(cell(page)).toHaveAccessibleName(/NAVER/);
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page)).toHaveAccessibleName(/삼성전자/);
+  await expect(rows(win).nth(2)).toHaveAttribute("data-selected", "");
+  await expect(rows(win).nth(3)).toHaveAttribute("data-related", "");
+  await expect(selected(win)).toHaveCount(1);
+  await page.keyboard.press("ArrowDown");
+  await expect(cell(page)).toHaveAccessibleName(/SK하이닉스/);
+});
+
+test("연동 색이 끔이면 방향키는 선택 줄만 옮기고 차트는 그대로 둔다", async ({ page, scenario }) => {
+  await openWhales(page, scenario, ["whale"], null);
+  emitDay(scenario, KEY_DAY);
+  const win = whaleWindows(page);
+  await expect(selected(win)).toHaveCount(0);
+  await rows(win).first().click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await expect(selected(win)).toHaveAttribute("data-symbol", "035420");
+  await expect(selected(win)).toBeFocused();
+  await expect(cell(page)).toHaveAccessibleName(/삼성전자/);
 });

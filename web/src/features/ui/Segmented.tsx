@@ -26,7 +26,7 @@ interface Props<T extends string> {
   variant?: "default" | "boxed" | "plain";
   layout?: SegmentedLayout;
   disabled?: boolean;
-  arrowKeys?: boolean;
+  arrowKeys?: boolean | "horizontal";
   className?: string;
   describedBy?: string;
 }
@@ -53,6 +53,7 @@ export function Segmented<T extends string>({
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!arrowKeys || event.nativeEvent.isComposing) return;
+    if (arrowKeys === "horizontal" && event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     const current = options.findIndex((_, index) => group.current?.children[index] === document.activeElement);
     const target = rovingTarget(options.map(isDisabled), current, event.key);
     if (target === null) return;

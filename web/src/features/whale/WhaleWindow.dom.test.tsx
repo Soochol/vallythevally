@@ -11,7 +11,6 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
 const hoisted = vi.hoisted(() => ({
   emitWhale: null as ((event: WhaleSocketEvent) => void) | null,
-  openResult: vi.fn(),
   requestedInfoBatches: [] as (readonly string[])[],
   feedLink: null as KiwoomLinkStatus | null,
 }));
@@ -36,12 +35,8 @@ vi.mock("../../stores/kiwoomLink", () => ({
   useFeedLink: () => hoisted.feedLink,
 }));
 
-vi.mock("../screener/resultActions", () => ({
-  dropPendingOpen: () => {},
-  openResult: (...args: unknown[]) => hoisted.openResult(...args),
-}));
-
 vi.mock("../../api/queries", () => ({
+  symbolInfoQuery: (code: string) => ({ queryKey: ["symbol", code] }),
   useSymbolInfos: (codes: readonly string[]) => {
     hoisted.requestedInfoBatches.push(codes);
     const names: Record<string, string> = {
@@ -54,8 +49,10 @@ vi.mock("../../api/queries", () => ({
   },
 }));
 
+import { resetActiveWindow, touchWindow } from "../../stores/activeWindow";
 import { useUiStore } from "../../stores/ui";
 import { whaleBook } from "../../stores/realtime";
+import { KEY_ORDER_HOLD_MS } from "./whaleKeys";
 import { WhaleWindow } from "./WhaleWindow";
 
 afterEach(() => vi.useRealTimers());
@@ -63,7 +60,7 @@ afterEach(() => vi.useRealTimers());
 beforeEach(() => {
   installDomShims();
   whaleBook.clear();
-  hoisted.openResult.mockReset();
+  resetActiveWindow();
   hoisted.requestedInfoBatches = [];
   hoisted.feedLink = null;
   useUiStore.getState().setWhaleMinWon(50_000_000);
@@ -86,6 +83,9 @@ const emit = (event: WhaleSocketEvent) => act(() => hoisted.emitWhale?.(event));
 const rowSymbols = (table = screen.getByTestId("whale-table")) =>
   Array.from(table.querySelectorAll("tbody tr[data-symbol]"), (row) => row.getAttribute("data-symbol"));
 
+const selectedSymbols = () =>
+  Array.from(screen.getByTestId("whale-table").querySelectorAll("tbody tr[data-selected]"), (row) => row.getAttribute("data-symbol"));
+
 test("초기 로딩·감시 종목 없음·조건에 맞는 행 없음을 공용 상태 판으로 구분한다", () => {
   renderWindows("whale-states");
   expect(screen.getByRole("status", { name: "고래 체결을 불러오는 중" })).toBeTruthy();
@@ -107,7 +107,7 @@ test("초기 로딩·감시 종목 없음·조건에 맞는 행 없음을 공용
   expect(screen.getByText("1억 이상 체결이 없습니다")).toBeTruthy();
 });
 
-test("종목명을 모르면 코드 대신 줄표를 보이고 행을 누르면 그 종목을 연다", () => {
+test("종목명을 모르면 코드 대신 줄표를 보이고 행을 누르거나 Enter를 치면 그 종목을 고른다", () => {
   renderWindows("whale-names");
   emit({
     type: "whale_snapshot",
@@ -119,8 +119,38 @@ test("종목명을 모르면 코드 대신 줄표를 보이고 행을 누르면 
   expect(rows[1]!.querySelectorAll("td")[1]!.textContent).toBe("—");
 
   fireEvent.click(rows[0]!);
+  expect(selectedSymbols()).toEqual(["005930"]);
   fireEvent.keyDown(rows[1]!, { key: "Enter" });
-  expect(hoisted.openResult.mock.calls.map((call) => call[1])).toEqual(["005930", "999001"]);
+  expect(selectedSymbols()).toEqual(["999001"]);
+});
+
+test("방향키를 쓰는 동안 순서를 잡아 두고 마지막 키에서 3초가 지나면 다시 세운다", () => {
+  vi.useFakeTimers();
+  renderWindows("whale-key-hold");
+  const samsung = [{ at: AT, signedWon: 60_000_000 }];
+  emit({
+    type: "whale_snapshot",
+    watchedCount: 5,
+    ...whaleSampleOf({ "000660": [{ at: AT, signedWon: 300_000_000 }], "035420": [{ at: AT, signedWon: 100_000_000 }], "005930": samsung }),
+  });
+  act(() => touchWindow("whale-key-hold" as WindowId));
+
+  fireEvent.keyDown(window, { key: "ArrowDown" });
+  expect(selectedSymbols()).toEqual(["000660"]);
+  const trade = { at: AT + 1, signedWon: 900_000_000 };
+  samsung.push(trade);
+  emit({ type: "whale_tick", watchedCount: 5, event: whaleEventOf(10, "005930", trade), summary: whaleSummaryOf("005930", samsung) });
+  act(() => vi.advanceTimersByTime(KEY_ORDER_HOLD_MS - 100));
+  expect(rowSymbols()).toEqual(["000660", "035420", "005930"]);
+
+  fireEvent.keyDown(window, { key: "ArrowDown" });
+  expect(selectedSymbols()).toEqual(["035420"]);
+  expect(document.activeElement?.getAttribute("data-symbol")).toBe("035420");
+  act(() => vi.advanceTimersByTime(KEY_ORDER_HOLD_MS - 100));
+  expect(rowSymbols()).toEqual(["000660", "035420", "005930"]);
+  act(() => vi.advanceTimersByTime(100));
+  expect(rowSymbols()).toEqual(["005930", "000660", "035420"]);
+  expect(selectedSymbols()).toEqual(["035420"]);
 });
 
 test("기준 금액은 열린 모든 고래 창에 함께 적용된다", () => {
