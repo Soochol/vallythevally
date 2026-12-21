@@ -310,6 +310,13 @@ export async function overlayOperatorDirectSession(
       deviceKeyBound = true;
     }
   });
+  await context.route(`${appOrigin}/v1/ops/requests/summary`, (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ waitingCount: 0 }),
+    }),
+  );
   await context.route(`${appOrigin}/v1/session`, (route) => {
     const origin = route.request().headers().origin;
     gateway.sessionOrigins.push(origin);

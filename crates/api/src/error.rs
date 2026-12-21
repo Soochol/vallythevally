@@ -185,6 +185,16 @@ impl ApiError {
         Self { retry_after_secs: Some(((wait_ms + 999) / 1_000).max(1)), ..Self::too_many_requests() }
     }
 
+    pub fn too_many_requests_with_message(wait_ms: i64, message: &'static str) -> Self {
+        Self {
+            status: StatusCode::TOO_MANY_REQUESTS,
+            code: "rate_limited",
+            message: Cow::Borrowed(message),
+            retry_after_secs: Some(((wait_ms + 999) / 1_000).max(1)),
+            retry_at_secs: None,
+        }
+    }
+
     pub fn too_many_requests_until(retry_at_ms: i64) -> Self {
         Self { retry_at_secs: Some((retry_at_ms + 999).div_euclid(1000)), ..Self::too_many_requests() }
     }

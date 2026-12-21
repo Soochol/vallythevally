@@ -1,7 +1,7 @@
 import type { CommPanelTab } from "../../stores/commPanel";
 import { isPageShown, pathOfPage, type PageId, type PageVisibility } from "./pages";
 
-export type RailNavPageId = Exclude<PageId, "board">;
+export type RailNavPageId = Exclude<PageId, "board" | "requests">;
 
 export interface RailNavPage {
   readonly id: RailNavPageId;
@@ -55,6 +55,7 @@ export const PAGE_RAIL_PANELS: Readonly<Record<PageId, readonly RailPagePanelIte
   heatmap: [],
   etf: [],
   board: [],
+  requests: [],
   journal: [],
   backtest: [],
   ops: [],

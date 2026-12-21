@@ -12,6 +12,7 @@ import {
   subscribeTheme,
 } from "../../persist/theme";
 import { useIsOperator } from "../../session/session";
+import { useAccountStore } from "../../stores/account";
 import { useVenue } from "../../stores/ui";
 import {
   BacktestIcon,
@@ -24,6 +25,7 @@ import {
   HomeIcon,
   JournalIcon,
   ListIcon,
+  MailIcon,
   MarketIcon,
   ProgramIcon,
   RankingIcon,
@@ -73,6 +75,8 @@ function menuTileIcon(id: PhoneMenuTileId): ReactNode {
       return <ChatIcon size={18} />;
     case "backtest":
       return <BacktestIcon size={18} />;
+    case "requests":
+      return <MailIcon size={18} />;
     case "me":
       return <UserIcon size={18} />;
     case "ops":
@@ -113,6 +117,7 @@ function PhoneMenuSheetDialog({
 }: Omit<PhoneMenuSheetProps, "open">) {
   const publicMode = usePublicMode();
   const operator = useIsOperator();
+  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const venue = useVenue();
   const lastSymbol = usePhoneShellStore((state) => state.symbol);
   const lastStockQuote = usePhoneShellStore((state) => state.lastStockQuote);
@@ -141,8 +146,8 @@ function PhoneMenuSheetDialog({
   );
 
   const groups = useMemo(
-    () => buildPhoneMenuGroups(publicMode, { operator }),
-    [publicMode, operator],
+    () => buildPhoneMenuGroups(publicMode, { operator, signedIn }),
+    [publicMode, operator, signedIn],
   );
 
   useEffect(() => {

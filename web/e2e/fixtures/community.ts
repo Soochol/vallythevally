@@ -358,6 +358,16 @@ export class CommunityFixture {
       (url) => /^\/v1\/ops\/community\/sanctions\/[^/]+$/.test(url.pathname),
       (request) => this.requireSession(() => this.handleOpsDeleteSanction(request)),
     );
+    this.scenario.on("/v1/ops/requests/summary", () =>
+      this.requireSession(() =>
+        this.isOperator
+          ? { body: { waitingCount: 0 } }
+          : failure(403, "operator_forbidden", "운영자 권한이 필요합니다"),
+      ),
+    );
+    this.scenario.on("/v1/requests", () =>
+      this.requireSession(() => ({ body: { items: [], unreadCount: 0 } })),
+    );
   }
 
   private async handleLiveSse(request: Request): Promise<FixtureReply> {
