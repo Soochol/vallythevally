@@ -67,7 +67,7 @@ test("다른 화면에 가거나 탭을 가렸다 돌아와도 직결 등록과 
   expect(registeredSymbols(kiwoom).has(CODE)).toBe(true);
   sendTo(kiwoom, KEY_ONE.appKey, exchangeBookFrame(CODE, 70_000, { ask: 21, bid: 22 }, { ask: 31, bid: 32 }));
   await setVisible(page, true);
-  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "차트", exact: true }).click();
 
   await expect(page.getByTestId("book-total-ask")).not.toHaveText("5,100");
   expect(hubStreams(hub)).not.toContain(BOOK_KEY);

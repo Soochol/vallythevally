@@ -991,7 +991,7 @@ test("다른 페이지로 이동해 작업 영역이 가려진 동안 순위 창
   await page.clock.runFor(30_000);
   expect(server.calls()).toHaveLength(beforeHide);
 
-  await page.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "차트", exact: true }).click();
+  await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "차트", exact: true }).click();
   await expect(page.getByTestId("ranking-window")).toBeVisible();
   await page.clock.runFor(100);
   await expect.poll(() => server.calls().length).toBe(beforeHide + 1);

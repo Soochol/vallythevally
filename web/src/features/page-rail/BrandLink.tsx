@@ -4,7 +4,7 @@ import { pathOfPage } from "./pages";
 
 export function BrandLink() {
   return (
-    <Link to={pathOfPage("home")} className="app-brand" aria-label={BRAND_WORDMARK} title={`${BRAND_WORDMARK} 랜딩 페이지로 이동`}>
+    <Link to={pathOfPage("home")} className="app-brand" aria-label={BRAND_WORDMARK} title="홈으로 이동">
       <BrandLogo />
     </Link>
   );

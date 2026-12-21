@@ -26,33 +26,33 @@ const clickDisclosureOf = async (page: Page, code: string) => {
 };
 const unsubscribes = (scenario: Scenario) => scenario.live.messages.filter((m) => m.type === "unsubscribe").length;
 
-test("차트 옆 막대와 페이지 사이트 메뉴로 페이지를 오가고 지금 페이지가 표시된다", async ({ page }) => {
-  await page.goto("/");
-  await expect(rail(page)).toBeVisible();
-  await expect(railLink(page, "차트")).toHaveAttribute("aria-current", "page");
-  await expect(rail(page).getByRole("button", { name: "화이트 모드로 바꾸기" })).toBeVisible();
-  await expect(rail(page).getByRole("combobox", { name: "거래소", exact: true })).toBeVisible();
-  await railLink(page, "시장 종합").click();
+test("옆 막대와 홈 사이트 메뉴로 페이지를 오가고 지금 페이지가 옆 막대에 표시된다", async ({ page }) => {
+  await page.goto("/home");
+  await expect(loggedInHome(page)).toBeVisible();
+  await expect(siteNav(page)).toBeVisible();
+  await siteNavLink(page, "시장 종합").click();
   await expect(page).toHaveURL(/\/market$/);
+  await expect(siteNav(page)).toHaveCount(0);
   await expect(rail(page)).toBeVisible();
   await expect(railLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-  await expect(siteNavLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
   await expect(workspace(page)).toBeHidden();
   for (const [label, path] of PAGES.slice(1)) {
-    await siteNavLink(page, label).click();
+    await railLink(page, label).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
-    await expect(siteNavLink(page, label)).toHaveAttribute("aria-current", "page");
-    await expect(siteNav(page).locator("[aria-current=page]")).toHaveCount(1);
+    await expect(siteNav(page)).toHaveCount(0);
     await expect(railLink(page, label)).toHaveAttribute("aria-current", "page");
+    await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
     await expect(workspace(page)).toBeHidden();
   }
-  await siteNavLink(page, "차트").click();
+  await railLink(page, "차트").click();
   await expect(page).toHaveURL(/\/$/);
   await expect(workspace(page)).toBeVisible();
   await expect(rail(page)).toBeVisible();
   await expect(railLink(page, "차트")).toHaveAttribute("aria-current", "page");
+  await expect(rail(page).getByRole("button", { name: "화이트 모드로 바꾸기" })).toBeVisible();
+  await expect(rail(page).getByRole("combobox", { name: "거래소", exact: true })).toBeVisible();
 });
 
 async function railItemLabelsInOrder(page: Page): Promise<string[]> {
@@ -251,7 +251,7 @@ test("시장 종합에서 새로 고침해도 그 주소이고, 뒤로 가기로
   await page.reload();
   await expect(page).toHaveURL(/\/market$/);
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-  await expect(siteNavLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
+  await expect(railLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect(page).toHaveURL(/\/$/);
   await expect(workspace(page)).toBeVisible();
@@ -270,9 +270,9 @@ test("페이지에 갔다 와도 작업 영역 차트는 다시 불러오지 않
 
   await railLink(page, "히트맵").click();
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
-  await siteNavLink(page, "ETF").click();
+  await railLink(page, "ETF").click();
   await expect(page.getByRole("main", { name: "ETF", exact: true })).toBeVisible();
-  await siteNavLink(page, "차트").click();
+  await railLink(page, "차트").click();
   await expect(cell(page)).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -295,7 +295,7 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "종목 찾기" }).focus();
   await page.keyboard.press("Escape");
-  await siteNavLink(page, "차트").click();
+  await railLink(page, "차트").click();
   await expect(workspace(page)).toBeVisible();
   await expect(restoreButton).toHaveAttribute("aria-pressed", "true");
 });

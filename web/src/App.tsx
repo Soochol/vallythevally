@@ -188,31 +188,35 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   return (
     <>
       <WorkspaceSeatKeeper />
-      {onWorkspace ? <Topbar /> : <PageTopbar page={page} />}
-      {importantBanner !== null && (
-        <div className="mx-[var(--island-gap)] mt-[var(--island-gap)] flex-none phone:hidden">
-          <Suspense fallback={null}>
-            <LazyImportantNoticeBanner />
-          </Suspense>
-        </div>
-      )}
+      {page === "workspace" ? <Topbar /> : <PageTopbar page={page} />}
       <div className="flex min-h-0 min-w-0 flex-1">
-        <div className="relative flex min-h-0 min-w-0 flex-1">
-          <div inert={!onWorkspace} className={"absolute inset-0 flex" + (onWorkspace ? "" : " invisible")}>
-            <WindowVisibleProvider value={onWorkspace}>
-              <DrawingToolbar />
-              <Workspace />
-            </WindowVisibleProvider>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {importantBanner !== null && (
+            <div className="mx-[var(--island-gap)] mt-[var(--island-gap)] flex-none phone:hidden">
+              <Suspense fallback={null}>
+                <LazyImportantNoticeBanner />
+              </Suspense>
+            </div>
+          )}
+          <div className="flex min-h-0 min-w-0 flex-1">
+            <div className="relative flex min-h-0 min-w-0 flex-1">
+              <div inert={!onWorkspace} className={"absolute inset-0 flex" + (onWorkspace ? "" : " invisible")}>
+                <WindowVisibleProvider value={onWorkspace}>
+                  <DrawingToolbar />
+                  <Workspace />
+                </WindowVisibleProvider>
+              </div>
+              {shownPage && <PageStage page={shownPage} />}
+            </div>
+            {commPanelOpen && (
+              <div className="my-[var(--island-gap)] mr-[var(--island-gap)] flex min-h-0 flex-none phone:hidden">
+                <Suspense fallback={null}>
+                  <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} />
+                </Suspense>
+              </div>
+            )}
           </div>
-          {shownPage && <PageStage page={shownPage} />}
         </div>
-        {commPanelOpen && (
-          <div className="my-[var(--island-gap)] mr-[var(--island-gap)] flex min-h-0 flex-none phone:hidden">
-            <Suspense fallback={null}>
-              <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} />
-            </Suspense>
-          </div>
-        )}
         <PageRail page={page} />
       </div>
       <StatusBar rail={onWorkspace} />

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ALL_PAGES, isContentPage, isPageShown, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, SHORTCUT_PAGES, shortcutPagesFor } from "./pages";
+import { ALL_PAGES, isContentPage, isPageShown, labelOfPage, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, SHORTCUT_PAGES, shortcutPagesFor } from "./pages";
 
 test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", () => {
   expect(pageOfPath("/")).toBe("workspace");
@@ -26,8 +26,11 @@ test("모르는 주소와 수집기 주소는 페이지가 아니다", () => {
   expect(pageOfPath("/accumulate")).toBeNull();
 });
 
-test("모든 페이지는 자기 주소로 돌아온다", () => {
-  for (const page of ALL_PAGES) expect(pageOfPath(pathOfPage(page.id))).toBe(page.id);
+test("모든 페이지는 자기 주소와 이름을 돌려준다", () => {
+  for (const page of ALL_PAGES) {
+    expect(pageOfPath(pathOfPage(page.id))).toBe(page.id);
+    expect(labelOfPage(page.id)).toBe(page.label);
+  }
 });
 
 test("바로가기 목록은 작업 영역과 운영을 제외한다", () => {
