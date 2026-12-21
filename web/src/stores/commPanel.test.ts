@@ -2,10 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CHAT_WINDOW_MIN_HEIGHT,
   CHAT_WINDOW_MIN_WIDTH,
-  clampCommPanelWidth,
-  COMM_PANEL_DEFAULT_WIDTH,
-  COMM_PANEL_MAX_WIDTH,
-  COMM_PANEL_MIN_WIDTH,
   COMM_PANEL_STORAGE_KEY,
   type CommPanelTab,
   DEFAULT_SHEET_WIDTHS,
@@ -56,19 +52,51 @@ describe("commPanel store", () => {
     }
   });
 
-  it("clamps panel width between 280 and 480", () => {
-    expect(clampCommPanelWidth(100)).toBe(COMM_PANEL_MIN_WIDTH);
-    expect(clampCommPanelWidth(280)).toBe(280);
-    expect(clampCommPanelWidth(355.6)).toBe(356);
-    expect(clampCommPanelWidth(640)).toBe(COMM_PANEL_MAX_WIDTH);
-    expect(clampCommPanelWidth(Number.NaN)).toBe(COMM_PANEL_DEFAULT_WIDTH);
+  it("tracks runtime-only sheetDragWidth without persisting it and resets it on sheet transitions", () => {
+    const store = useCommPanelStore.getState();
+    store.openTab("board");
+    store.setSheetDragWidth(512.6);
+    expect(useCommPanelStore.getState().sheetDragWidth).toBe(513);
 
-    useCommPanelStore.getState().setWidth(120);
-    expect(useCommPanelStore.getState().width).toBe(280);
-    useCommPanelStore.getState().setWidth(900);
-    expect(useCommPanelStore.getState().width).toBe(480);
-    useCommPanelStore.getState().setWidth(360);
-    expect(useCommPanelStore.getState().width).toBe(360);
+    const raw = localStorage.getItem(COMM_PANEL_STORAGE_KEY);
+    expect(raw).not.toBeNull();
+    expect(JSON.parse(raw!)).not.toHaveProperty("sheetDragWidth");
+
+    store.setSheetDragWidth(0);
+    expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
+    store.setSheetDragWidth(-20);
+    expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
+    store.setSheetDragWidth(Number.NaN);
+    expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
+
+    store.setSheetDragWidth(480);
+    store.toggleTab("news");
+    expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
+
+    store.setSheetDragWidth(480);
+    store.openTab("symbol");
+    expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
+
+    store.setSheetDragWidth(480);
+    store.openNewsItem("bc-1");
+    expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
+
+    store.setSheetDragWidth(480);
+    store.openBoardPost("post-1");
+    expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
+
+    store.setSheetDragWidth(480);
+    store.setSheetWidth("board", "wide");
+    expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
+
+    store.setSheetDragWidth(480);
+    store.close();
+    expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
+
+    store.openTab("board");
+    store.setSheetDragWidth(520);
+    hydrateCommPanelFromStorage();
+    expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
   });
 
   it("clears only the opened side sheet tab unread count without touching other tabs or chat", () => {
@@ -173,10 +201,9 @@ describe("commPanel store", () => {
     expect(useCommPanelStore.getState().selectedNewsId).toBe("b:bc-99");
   });
 
-  it("persists open, tab, width, sheetWidths, chatOpen, chatRect, and chatBadgeMuted to localStorage", () => {
+  it("persists open, tab, sheetWidths, chatOpen, chatRect, and chatBadgeMuted to localStorage", () => {
     const store = useCommPanelStore.getState();
     store.openTab("board");
-    store.setWidth(410);
     store.setSheetWidth("board", "wide");
     store.setSheetWidth("symbol", "narrow");
     store.openChat();
@@ -198,7 +225,6 @@ describe("commPanel store", () => {
     const expected = {
       open: true,
       tab: "board",
-      width: 410,
       sheetWidths: {
         symbol: "narrow",
         news: "narrow",
@@ -228,7 +254,6 @@ describe("commPanel store", () => {
     expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: true,
       tab: "news",
-      width: 350,
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatOpen: false,
       chatRect: null,
@@ -242,7 +267,6 @@ describe("commPanel store", () => {
     expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: false,
       tab: "symbol",
-      width: 360,
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatOpen: true,
       chatRect: null,
@@ -256,7 +280,6 @@ describe("commPanel store", () => {
     expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: false,
       tab: "symbol",
-      width: 360,
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatOpen: false,
       chatRect: null,
@@ -270,7 +293,6 @@ describe("commPanel store", () => {
     expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: false,
       tab: "symbol",
-      width: COMM_PANEL_DEFAULT_WIDTH,
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatOpen: false,
       chatRect: null,

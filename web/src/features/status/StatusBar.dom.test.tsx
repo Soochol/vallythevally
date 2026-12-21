@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-import { act, screen, within } from "@testing-library/react";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, expect, test, vi } from "vitest";
 import { financialsQuery } from "../../api/financials";
 import { useServerModeStore } from "../../api/serverMode";
@@ -14,7 +16,7 @@ import { usePersistStore } from "../../stores/persist";
 import { NO_STOPS, useRealtimeStopsStore } from "../../stores/realtimeStops";
 import { useSelectionStore } from "../../stores/selection";
 import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
-import { resetDomAfterEach } from "../../test/domSetup";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { useConnectionViewStore } from "./connectionViewStore";
 import { useShellAlerts } from "./shellAlerts";
 import { StatusBar } from "./StatusBar";
@@ -211,6 +213,7 @@ test("push 모드 사이드 시트 실제 폭을 --status-comm에 반영하고 o
   const originalInnerWidth = Object.getOwnPropertyDescriptor(window, "innerWidth");
   let pushMatches = true;
   const listeners = new Set<() => void>();
+  installDomShims();
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query === "(width >= 1280px)" ? pushMatches : query.includes("min-width") || query.includes("width >="),
     media: query,
@@ -226,9 +229,16 @@ test("push 모드 사이드 시트 실제 폭을 --status-comm에 반영하고 o
     dispatchEvent: () => false,
   }));
 
+  const client = createTestQueryClient();
   try {
     Object.defineProperty(window, "innerWidth", { value: 1440, configurable: true, writable: true });
-    renderWithProviders(<StatusBar rail />);
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <StatusBar rail />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
     const footer = () => screen.getByRole("contentinfo");
     const statusComm = () => footer().style.getPropertyValue("--status-comm");
 
@@ -244,23 +254,93 @@ test("push 모드 사이드 시트 실제 폭을 --status-comm에 반영하고 o
     act(() => useCommPanelStore.getState().setSheetWidth("symbol", "wide"));
     expect(statusComm()).toBe("calc(913px + var(--island-gap))");
 
+    act(() => useCommPanelStore.getState().setSheetDragWidth(520));
+    expect(statusComm()).toBe("calc(520px + var(--island-gap))");
+
     act(() => {
       pushMatches = false;
-      for (const listener of listeners) listener();
+      for (const listener of [...listeners]) listener();
     });
+    expect(statusComm()).toBe("0px");
+
+    act(() => useCommPanelStore.getState().setSheetDragWidth(600));
     expect(statusComm()).toBe("0px");
 
     act(() => {
       pushMatches = true;
-      for (const listener of listeners) listener();
+      for (const listener of [...listeners]) listener();
     });
+    expect(statusComm()).toBe("calc(600px + var(--island-gap))");
+
+    act(() => useCommPanelStore.getState().setSheetDragWidth(null));
     expect(statusComm()).toBe("calc(913px + var(--island-gap))");
 
     act(() => useCommPanelStore.getState().close());
     expect(statusComm()).toBe("0px");
   } finally {
+    client.clear();
     if (originalInnerWidth) {
       Object.defineProperty(window, "innerWidth", originalInnerWidth);
     }
+  }
+});
+
+test("sheetContainerRef 크기 변경과 sheetVisible=false 상태를 --status-comm에 반영한다", () => {
+  let observedCallback: (() => void) | null = null;
+  let containerWidth = 1208;
+  installDomShims();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class ResizeObserver {
+      private readonly cb: () => void;
+      constructor(cb: () => void) {
+        this.cb = cb;
+      }
+      observe() {
+        observedCallback = this.cb;
+      }
+      unobserve() {}
+      disconnect() {
+        if (observedCallback === this.cb) observedCallback = null;
+      }
+    },
+  );
+
+  const container = document.createElement("div");
+  Object.defineProperty(container, "clientWidth", {
+    configurable: true,
+    get: () => containerWidth,
+  });
+  const containerRef = { current: container };
+  const client = createTestQueryClient();
+  try {
+    const view = render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <StatusBar rail sheetVisible sheetContainerRef={containerRef} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const statusComm = () => screen.getByRole("contentinfo").style.getPropertyValue("--status-comm");
+
+    act(() => useCommPanelStore.getState().openTab("board"));
+    expect(statusComm()).toBe("calc(600px + var(--island-gap))");
+
+    act(() => {
+      containerWidth = 1408;
+      observedCallback?.();
+    });
+    expect(statusComm()).toBe("calc(700px + var(--island-gap))");
+
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <StatusBar rail sheetVisible={false} sheetContainerRef={containerRef} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(statusComm()).toBe("0px");
+  } finally {
+    client.clear();
   }
 });

@@ -225,7 +225,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         </div>
         <PageRail page={page} />
       </div>
-      <StatusBar rail={onWorkspace} />
+      <StatusBar rail={onWorkspace} sheetVisible={commPanelVisible} sheetContainerRef={shellBodyRef} />
     </>
   );
 }
