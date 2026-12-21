@@ -230,7 +230,7 @@ pub fn heatmap_source_is_kiwoom(query: &HashMap<String, String>) -> bool {
     query.get("source").map(String::as_str) == Some("kiwoom")
 }
 
-const BEFORE_COLLECTED_DAY: &str = "collected-day-before";
+pub(crate) const BEFORE_COLLECTED_DAY: &str = "collected-day-before";
 const MAX_TODAY_PAGES: usize = 8;
 const KRX_OPEN_MINUTE: u16 = 9 * 60;
 const NXT_OPEN_MINUTE: u16 = 8 * 60;
@@ -898,5 +898,136 @@ mod tests {
 
         let missing_open = SeriesKey::new(Feed::Stock(StockCode::parse("000660").unwrap(), Venue::Combined), Period::M1, BarSession::Regular);
         assert!(collected_minutes(&shared, now, missing_open, day).is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn collected_first_rollup_keeps_today_morning_bar_and_cached_history() {
+        use crate::kiwoom::rest::testing::{ApiId, ok, token};
+        use crate::shared_data::{DataKind, FeedWriter, Header, MinuteBar, MinuteInstrument, MinuteVenue, minute_path};
+        use domain::{BarSession, Market, StockCode, Symbol, SymbolInfo, SymbolKind, Venue};
+
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let prev_day = KstDate::new(2026, 11, 6).unwrap();
+        let now = crate::clock::kst(day, 12, 30, 0);
+        let code = StockCode::parse("005930").unwrap();
+        let make_bar = |venue: MinuteVenue, minute: u16, o: f64, h: f64, l: f64, c: f64, volume: i64| MinuteBar {
+            symbol: "005930".to_owned(),
+            instrument: MinuteInstrument::Stock,
+            venue: Some(venue),
+            minute,
+            open: o,
+            high: h,
+            low: l,
+            close: c,
+            volume,
+            value: (c as i64) * volume,
+            trades: 1,
+            first_sec: u32::from(minute) * 60,
+            last_sec: u32::from(minute) * 60,
+        };
+
+        let dir = tempfile::tempdir().unwrap();
+        let header = Header::new(DataKind::Minute, day, 1, 1, Vec::new());
+        let mut writer = FeedWriter::open_at(&minute_path(dir.path(), &day.yyyymmdd(), "k1"), header).unwrap();
+        for venue in [MinuteVenue::Krx, MinuteVenue::Combined] {
+            for bar in [
+                make_bar(venue, 9 * 60, 340.0, 390.0, 320.0, 370.0, 20),
+                make_bar(venue, 10 * 60, 380.0, 450.0, 360.0, 420.0, 30),
+                make_bar(venue, 11 * 60, 420.0, 480.0, 410.0, 470.0, 40),
+                make_bar(venue, 12 * 60, 500.0, 560.0, 490.0, 540.0, 50),
+            ] {
+                writer.append(&bar).unwrap();
+            }
+        }
+        drop(writer);
+
+        let shared = SharedData::new();
+        shared.enable(dir.path().to_owned());
+        shared.minutes.poll(dir.path());
+
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |s| {
+            if s.api_id == ApiId::Au10001 {
+                return token(1);
+            }
+            let api = s.api_id.market().unwrap();
+            let field = match api {
+                ApiId::Ka10080 => "stk_min_pole_chart_qry",
+                ApiId::Ka11080 => "result_list",
+                other => panic!("unexpected api {other:?}"),
+            };
+            let rows = vec![
+                serde_json::json!({"cntr_tm": "20261109120000", "open_pric": "500", "high_pric": "560", "low_pric": "490", "cur_prc": "540", "trde_qty": "50"}),
+                serde_json::json!({"cntr_tm": "20261109110000", "open_pric": "420", "high_pric": "480", "low_pric": "410", "cur_prc": "470", "trde_qty": "40"}),
+                serde_json::json!({"cntr_tm": "20261109100000", "open_pric": "380", "high_pric": "450", "low_pric": "360", "cur_prc": "420", "trde_qty": "30"}),
+                serde_json::json!({"cntr_tm": "20261109090000", "open_pric": "340", "high_pric": "390", "low_pric": "320", "cur_prc": "370", "trde_qty": "20"}),
+                serde_json::json!({"cntr_tm": "20261106150000", "open_pric": "260", "high_pric": "280", "low_pric": "240", "cur_prc": "270", "trde_qty": "8"}),
+                serde_json::json!({"cntr_tm": "20261106140000", "open_pric": "220", "high_pric": "270", "low_pric": "210", "cur_prc": "250", "trde_qty": "7"}),
+            ];
+            ok(serde_json::json!({field: rows, "return_code": 0}), None)
+        }));
+        let clock = crate::clock::Clock::fake(now);
+        let rest: Arc<dyn MarketSource> = KiwoomRest::new(
+            Arc::new(fake.clone()),
+            crate::kiwoom::auth::KiwoomAuth::new(crate::config::Secret::new("k".into()), crate::config::Secret::new("s".into()), None),
+            clock.clone(),
+        )
+        .into();
+        let collected: Arc<dyn MarketSource> = Arc::new(CollectedFirst::new(rest, shared, clock.clone()));
+        let symbols = Arc::new(SymbolDirectory::default());
+        symbols.replace(Directory::build(vec![SymbolInfo {
+            symbol: Symbol::Stock(code),
+            name: "삼성전자".into(),
+            kind: SymbolKind::Common,
+            market: Market::Kospi,
+            nxt_enabled: true,
+        }]));
+        let bars = BarService::new(collected, symbols, clock);
+
+        for (venue, session) in [(Venue::Krx, BarSession::All), (Venue::Combined, BarSession::Regular)] {
+            for (period, expected_starts, expected_morning) in [
+                (
+                    Period::M120,
+                    vec![
+                        crate::clock::kst(prev_day, 14, 0, 0),
+                        crate::clock::kst(day, 8, 0, 0),
+                        crate::clock::kst(day, 10, 0, 0),
+                    ],
+                    [34_000, 39_000, 32_000, 37_000, 20],
+                ),
+                (
+                    Period::M240,
+                    vec![
+                        crate::clock::kst(prev_day, 12, 0, 0),
+                        crate::clock::kst(day, 8, 0, 0),
+                    ],
+                    [34_000, 48_000, 32_000, 47_000, 90],
+                ),
+            ] {
+                let key = SeriesKey::new(Feed::Stock(code, venue), period, session);
+                let first = bars.page(key, None, 10).await.unwrap();
+                assert_eq!(first.bars.iter().map(|b| b.bucket.start()).collect::<Vec<_>>(), expected_starts);
+                assert_eq!(first.current.unwrap().bucket.start(), crate::clock::kst(day, 12, 0, 0));
+
+                let calls_after_first = fake.market_sent().len();
+                let refreshed = bars.page(key, None, 10).await.unwrap();
+                assert_eq!(refreshed.bars, first.bars);
+                assert_eq!(refreshed.current, first.current);
+                assert_eq!(fake.market_sent().len(), calls_after_first);
+
+                let morning_bucket = period.bucket(crate::clock::kst(day, 8, 0, 0));
+                let verified = bars.verify_confirmed(key, morning_bucket).await.unwrap().expect("today 08:00 bar verified");
+                assert_eq!(
+                    [
+                        verified.ohlcv.open().centi(),
+                        verified.ohlcv.high().centi(),
+                        verified.ohlcv.low().centi(),
+                        verified.ohlcv.close().centi(),
+                        verified.ohlcv.volume().0,
+                    ],
+                    expected_morning,
+                );
+                assert_eq!(fake.market_sent().len(), calls_after_first);
+            }
+        }
     }
 }

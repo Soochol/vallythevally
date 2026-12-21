@@ -576,4 +576,34 @@ describe("buildStockFlowModel", () => {
     expect(model.buyCount).toBe(1);
     expect(model.sellCount).toBe(0);
   });
+
+  test("120분·240분 주기에서도 정확한 봉 간격으로 시간 창과 요약 문구를 계산한다", () => {
+    const kst0800 = Date.parse("2026-11-10T08:00:00+09:00") / 1000;
+    for (const [period, stepSec, expectedSpan] of [
+      ["120m", 7_200, "240분"],
+      ["240m", 14_400, "480분"],
+    ] as const) {
+      const model = buildStockFlowModel({
+        tickCvd: {
+          symbol: "005930",
+          period,
+          state: "ready",
+          points: [
+            { t: kst0800, whaleNetMillionWon: 100, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+            { t: kst0800 + stepSec, whaleNetMillionWon: 250, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+          ],
+        },
+        program: null,
+        foreignBroker: null,
+        etf: null,
+        tapeVelocity: null,
+      });
+      const whale = model.axes[0];
+      expect(whale?.kind).toBe("available");
+      if (whale?.kind === "available") {
+        expect(whale.direction).toBe("up");
+        expect(whale.evidence).toContain(`최근 ${expectedSpan}`);
+      }
+    }
+  });
 });

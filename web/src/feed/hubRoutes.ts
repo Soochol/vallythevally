@@ -24,9 +24,11 @@ import { type PastBars, serverPastBars } from "./direct/pastBars";
 import type { FeedEvent, FeedRequest, SubEvent } from "./marketSocket";
 import type { HubFeed } from "./client";
 import { AppendLog, AppendReader } from "./appendLog";
+import { MAX_MINUTE_BARS } from "./frame";
 import { reportRelayLimits } from "./relayLimitReporting";
-import { KST_OFFSET_SECONDS } from "../lib/kst";
+import { KST_OFFSET_SECONDS, kstBucketStartMs } from "../lib/kst";
 import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
+import { minutePeriodMinutes } from "../lib/symbol";
 import { isRegularHours } from "../lib/time";
 import { RECENT_PRINTS, RECENT_PROGRAM_ROWS, type FeedGapCause, type HubEvent, type HubFrameKind, type StreamRef } from "./protocol";
 
@@ -371,11 +373,10 @@ export interface BarRoute {
 
 export const UNSEQUENCED_HUB_BAR = Number.MAX_SAFE_INTEGER;
 
-const MINUTE_PERIODS: Readonly<Partial<Record<Period, number>>> = { "1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "30m": 30, "60m": 60 };
+const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
+const DAY_MS = 86_400_000;
 
-export const periodMinutes = (period: Period): number | null => MINUTE_PERIODS[period] ?? null;
-
-export const bucketOf = (startMs: number, minutes: number): number => startMs - (startMs % (minutes * 60_000));
+export const bucketOf = kstBucketStartMs;
 
 export interface MinuteApplyResult {
   readonly change: MinuteChange;
@@ -385,6 +386,7 @@ export interface MinuteApplyResult {
 export class MinuteStore {
   readonly minutes = new Map<number, MinuteBar>();
   coveredFromMs: number | null = null;
+  retainedFromMs: number | null = null;
   private latestStartMs: number | null = null;
 
   apply(kind: HubFrameKind, data: MinuteBars): MinuteApplyResult {
@@ -394,11 +396,19 @@ export class MinuteStore {
     if (reset) {
       this.minutes.clear();
       this.latestStartMs = null;
+      this.retainedFromMs = null;
     }
     this.coveredFromMs = data.coveredFromMs;
+    let earliestStartMs: number | null = null;
     for (const bar of data.bars) {
       this.minutes.set(bar.startMs, bar);
       if (this.latestStartMs === null || bar.startMs > this.latestStartMs) this.latestStartMs = bar.startMs;
+      if (earliestStartMs === null || bar.startMs < earliestStartMs) earliestStartMs = bar.startMs;
+    }
+    if (reset) {
+      this.retainedFromMs = data.bars.length >= MAX_MINUTE_BARS && earliestStartMs !== null && earliestStartMs > data.coveredFromMs
+        ? earliestStartMs
+        : data.coveredFromMs;
     }
     const evicted: MinuteBar[] = [];
     if (this.latestStartMs !== null) {
@@ -407,6 +417,8 @@ export class MinuteStore {
         if (start < cutoff) {
           this.minutes.delete(start);
           evicted.push(bar);
+          const nextRetained = bar.startMs + 60_000;
+          this.retainedFromMs = this.retainedFromMs === null ? nextRetained : Math.max(this.retainedFromMs, nextRetained);
         }
       }
     }
@@ -418,7 +430,7 @@ export class MinuteStore {
   }
 
   complete(bucketMs: number): boolean {
-    return this.coveredFromMs !== null && this.coveredFromMs <= bucketMs;
+    return this.retainedFromMs !== null && this.retainedFromMs <= bucketMs;
   }
 
   bar(bucketMs: number, minutes: number): Bar | null {
@@ -443,7 +455,7 @@ export class MinuteStore {
 
 export type MinuteChange = "data" | "restart";
 
-const MINUTES_KEPT = 120;
+const MINUTES_KEPT = 480;
 
 class BarSubDelivery {
   private opened = false;
@@ -615,9 +627,6 @@ export type DayPeriod = "D" | "W" | "M" | "Q" | "Y";
 const DAY_PERIODS: ReadonlySet<Period> = new Set<Period>(["D", "W", "M", "Q", "Y"]);
 
 export const isDayPeriod = (period: Period): period is DayPeriod => DAY_PERIODS.has(period);
-
-const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
-const DAY_MS = 86_400_000;
 
 const kstDayIndex = (atMs: number): number => Math.floor((atMs + KST_OFFSET_MS) / DAY_MS);
 
@@ -983,6 +992,7 @@ function buildRegularStore(fullStore: MinuteStore, tradingHours: TradingHoursByD
         tradingHours,
       ),
     );
+    regularStore.retainedFromMs = fullStore.retainedFromMs;
   }
   return regularStore;
 }
@@ -1006,9 +1016,9 @@ export function hubBarRoute(
   const shared = new Map<string, SharedMinutes>();
   const seeds = sharedSeeds(fetchSeed);
   return {
-    handles: (key) => key.venue !== null && (periodMinutes(key.period) !== null || isDayPeriod(key.period)),
+    handles: (key) => key.venue !== null && (minutePeriodMinutes(key.period) !== null || isDayPeriod(key.period)),
     subscribe: (key, sub, handler) => {
-      const minutes = periodMinutes(key.period);
+      const minutes = minutePeriodMinutes(key.period);
       if ((minutes === null && !isDayPeriod(key.period)) || key.venue === null) throw new Error(`시세 허브는 ${key.venue ?? "지수"} ${key.period} 봉을 싣지 않는다`);
       const ref: StreamRef = { channel: "bars", venue: key.venue, symbol: key.symbol };
       const id = `${ref.venue}|${ref.symbol}`;
@@ -1043,6 +1053,14 @@ export function hubBarRoute(
             const hadCoverage = regularStore.coveredFromMs !== null;
             const filtered = filterRegularMinuteBars(body.data, useServerCalendarStore.getState().tradingHours);
             const regularResult = regularStore.apply(kind, filtered);
+            if (kind === "snapshot" || regularResult.change === "restart") {
+              regularStore.retainedFromMs = fullStore.retainedFromMs;
+            } else if (fullStore.retainedFromMs !== null) {
+              regularStore.retainedFromMs = Math.max(
+                regularStore.retainedFromMs ?? fullStore.retainedFromMs,
+                fullStore.retainedFromMs,
+              );
+            }
             const gainedCoverage = !hadCoverage && regularStore.coveredFromMs !== null;
             if (regularResult.change === "restart" || kind !== "delta" || gainedCoverage || filtered.bars.length > 0 || regularResult.evicted.length > 0) {
               for (const view of [...regularViews]) view.update(regularStore, regularResult.change, filtered.bars, regularResult.evicted);

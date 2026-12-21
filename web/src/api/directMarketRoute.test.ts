@@ -13,6 +13,12 @@ describe("directMarketRoute", () => {
       route: "direct",
       query: { type: "bars", symbol: "005930", venue: "krx", period: "5m", before: NOW_SEC - ONE_YEAR_SECS, limit: 200 },
     });
+    for (const period of ["120m", "240m"] as const) {
+      expect(classifyMarketRequest("GET", `/api/bars?symbol=005930&venue=combined&period=${period}&limit=500`, NOW_SEC)).toEqual({
+        route: "direct",
+        query: { type: "bars", symbol: "005930", venue: "combined", period, before: null, limit: 500 },
+      });
+    }
     expect(classifyMarketRequest("GET", `/api/bars?symbol=IDX:001&period=D&before=${NOW_SEC - ONE_YEAR_SECS * 10}`, NOW_SEC)).toEqual({
       route: "direct",
       query: { type: "bars", symbol: "IDX:001", venue: null, period: "D", before: NOW_SEC - ONE_YEAR_SECS * 10, limit: 500 },
@@ -97,6 +103,8 @@ describe("directMarketRoute", () => {
     const cases: readonly (readonly [string, string, FrontDoorReason])[] = [
       ["GET", `/api/bars?symbol=005930&venue=combined&period=1m&before=${NOW_SEC - ONE_YEAR_SECS - 1}`, "minute_beyond_one_year"],
       ["GET", `/api/bars?symbol=IDX:001&period=60m&before=${NOW_SEC - ONE_YEAR_SECS - 1}`, "minute_beyond_one_year"],
+      ["GET", `/api/bars?symbol=005930&venue=combined&period=120m&before=${NOW_SEC - ONE_YEAR_SECS - 1}`, "minute_beyond_one_year"],
+      ["GET", `/api/bars?symbol=005930&venue=combined&period=240m&before=${NOW_SEC - ONE_YEAR_SECS - 1}`, "minute_beyond_one_year"],
       ["GET", "/api/bars/jump?symbol=005930&venue=combined&period=1m&date=2026-11-01", "jump_bars"],
       ["GET", "/api/symbols/005930/trades/older?venue=combined&until_sec=34200", "older_trades"],
       ["GET", "/api/book-replay/access", "book_replay"],

@@ -34,6 +34,10 @@ pub enum Period {
     M30,
     #[serde(rename = "60m")]
     M60,
+    #[serde(rename = "120m")]
+    M120,
+    #[serde(rename = "240m")]
+    M240,
     #[serde(rename = "D")]
     Day,
     #[serde(rename = "W")]
@@ -56,6 +60,8 @@ impl From<domain::Period> for Period {
             domain::Period::M15 => Period::M15,
             domain::Period::M30 => Period::M30,
             domain::Period::M60 => Period::M60,
+            domain::Period::M120 => Period::M120,
+            domain::Period::M240 => Period::M240,
             domain::Period::Day => Period::Day,
             domain::Period::Week => Period::Week,
             domain::Period::Month => Period::Month,
@@ -75,6 +81,8 @@ impl From<Period> for domain::Period {
             Period::M15 => domain::Period::M15,
             Period::M30 => domain::Period::M30,
             Period::M60 => domain::Period::M60,
+            Period::M120 => domain::Period::M120,
+            Period::M240 => domain::Period::M240,
             Period::Day => domain::Period::Day,
             Period::Week => domain::Period::Week,
             Period::Month => domain::Period::Month,

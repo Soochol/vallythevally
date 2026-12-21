@@ -181,7 +181,7 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .chart-period-seg { --period-active-bg:var(--raised); height:var(--ctl-s); padding:0; gap:var(--s0); overflow:visible; border:0; background:transparent; flex:none; }
 .chart-period-seg .ui-seg-item { width:var(--ctl-s); height:var(--ctl-s); min-width:var(--ctl-s); padding:0 var(--s1); border-block:0; border-radius:var(--r-s); gap:var(--s0); color:var(--text-2); font-size:var(--fs-s); font-weight:500; }
 .chart-period-seg .chart-period-wide { width:36px; }
-.chart-period-seg .chart-period-minute { width:54px; justify-content:space-between; padding:0 var(--s1) 0 var(--s2); font-variant-numeric:tabular-nums; }
+.chart-period-seg .chart-period-minute { width:64px; justify-content:space-between; padding:0 var(--s1) 0 var(--s2); font-variant-numeric:tabular-nums; }
 .chart-period-seg .chart-period-compact { width:auto; min-width:var(--ctl-s); }
 .chart-period-seg .ui-seg-item:not([aria-pressed="true"]):not([aria-disabled="true"]):hover { background-color:var(--hover); color:var(--text); }
 .chart-period-seg .ui-seg-item[aria-pressed="true"] { background-color:var(--period-active-bg); color:var(--text); font-weight:600; box-shadow:none; }
@@ -192,7 +192,7 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .ui-popover.minute-menu { width:180px; }
 .ui-popover.period-all-menu { width:280px; }
 .period-menu-note { margin:0; padding:0 0 var(--s1); color:var(--text-3); font-size:var(--fs-xs); }
-.period-all-row { display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:var(--s0); }
+.period-all-row { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:var(--s0); }
 .period-all-item { width:auto; margin-inline:0; padding:0; justify-content:center; font-variant-numeric:tabular-nums; }
 .ui-popover:is(.minute-menu, .period-all-menu) .pop-item[aria-disabled=true] { color:var(--text-off); cursor:not-allowed; }
 .ui-popover:is(.minute-menu, .period-all-menu) .pop-item[aria-disabled=true]:not([data-selected]):hover { background:transparent; }

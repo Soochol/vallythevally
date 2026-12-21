@@ -2,8 +2,9 @@ import type { Bar } from "../api/generated/Bar";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { History } from "../chart/barFeed";
 import { PERIOD_ORDER } from "../chart/crosshairSync";
+import { DAY_SECONDS, kstBucketStartSec, kstDay } from "../lib/kst";
 import { type TradingHoursByDate, tradingHoursForTime } from "../lib/marketSession";
-import { isRegularHours, kstDay, toChartTime } from "../lib/time";
+import { isRegularHours, isRegularHoursBar } from "../lib/time";
 import type { MinutePeriod } from "../lib/symbol";
 import { DEFAULT_REPLAY_FUTURE_BARS, type ReplayFutureBarsMode } from "../persist/uiState";
 import type { ReplayEngineFrame } from "./replayEngine";
@@ -55,8 +56,6 @@ interface MutableBucket {
   c: number;
   v: number;
 }
-
-const DAY_SECONDS = 86_400;
 
 export function isCompatiblePeriod(
   source: MinutePeriod | null | undefined,
@@ -223,22 +222,18 @@ function aggregateChartBarsRange(
   const sourceMins = priorPeriod !== null && priorPeriod !== undefined ? PERIOD_ORDER[priorPeriod] : PERIOD_ORDER[period];
   const targetMins = PERIOD_ORDER[period];
 
-  const targetSec = targetMins * 60;
   const out: Bar[] = [];
   for (const bar of chartBars) {
     if (minT !== null && bar.t < minT) continue;
     if (maxTExclusive !== null && bar.t >= maxTExclusive) continue;
-    if (regularHoursOnly && !isRegularHours(bar.t, tradingHoursForTime(bar.t, tradingHours))) continue;
+    if (regularHoursOnly && !isRegularHoursBar(bar.t, sourceMins, tradingHoursForTime(bar.t, tradingHours))) continue;
     if (targetMins === sourceMins) {
       const last = out[out.length - 1];
       if (last && last.t >= bar.t) continue;
       out.push(bar);
       continue;
     }
-    const wall = toChartTime(bar.t);
-    const dayOffset = ((wall % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
-    const bucketT = bar.t - dayOffset + Math.floor(dayOffset / targetSec) * targetSec;
-    if (regularHoursOnly && !isRegularHours(bucketT, tradingHoursForTime(bucketT, tradingHours))) continue;
+    const bucketT = kstBucketStartSec(bar.t, targetMins);
     const last = out[out.length - 1];
     if (last && last.t === bucketT) {
       out[out.length - 1] = {
@@ -287,9 +282,9 @@ export function projectTickReplayBars(input: ProjectTickReplayBarsInput): Projec
   const sessionBucketStarts = new Set<number>();
 
   for (const pt of session.minutes) {
+    const minuteT = dayStart + pt.minute * 60;
+    if (regularHoursOnly && !isRegularHours(minuteT, tradingHoursForTime(minuteT, tradingHours))) continue;
     const startMin = Math.floor(pt.minute / periodMins) * periodMins;
-    const bucketT = dayStart + startMin * 60;
-    if (regularHoursOnly && !isRegularHours(bucketT, tradingHoursForTime(bucketT, tradingHours))) continue;
     sessionBucketStarts.add(startMin);
 
     const fullPart = resolveFullMinuteOhlcv(pt);

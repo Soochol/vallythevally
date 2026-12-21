@@ -1,6 +1,7 @@
 import type { InvestorUnit } from "./generated/InvestorUnit";
 import type { Period } from "./generated/Period";
 import type { Venue } from "./generated/Venue";
+import { isMinutePeriod, isPeriod } from "../lib/symbol";
 
 export type EngineMarketQuery =
   | { readonly type: "bars"; readonly symbol: string; readonly venue: Venue | null; readonly period: Period; readonly before: number | null; readonly limit: number; readonly regularHours?: boolean }
@@ -62,8 +63,6 @@ const SIGNED_INT = /^-?\d+$/;
 const UNSIGNED_INT = /^\d+$/;
 const MAX_PROGRAM_CURSOR_LENGTH = 340;
 const VENUES: ReadonlySet<string> = new Set<Venue>(["combined", "krx", "nxt"]);
-const INTRADAY_PERIODS: ReadonlySet<string> = new Set<Period>(["1m", "3m", "5m", "10m", "15m", "30m", "60m"]);
-const PERIODS: ReadonlySet<string> = new Set<Period>(["1m", "3m", "5m", "10m", "15m", "30m", "60m", "D", "W", "M", "Q", "Y"]);
 const INVESTOR_UNITS: ReadonlySet<string> = new Set<InvestorUnit>(["amount", "shares"]);
 const MICRO_SYMBOL_SUBPATHS: ReadonlySet<string> = new Set([
   "tick-cvd",
@@ -81,7 +80,6 @@ const frontDoor = (reason: FrontDoorReason): MarketRouteDecision => ({ route: "f
 const direct = (query: EngineMarketQuery): MarketRouteDecision => ({ route: "direct", query });
 
 const isVenue = (value: string | null): value is Venue => value !== null && VENUES.has(value);
-const isPeriod = (value: string | null): value is Period => value !== null && PERIODS.has(value);
 const isInvestorUnit = (value: string | null): value is InvestorUnit => value !== null && INVESTOR_UNITS.has(value);
 const isStockSymbol = (value: string): boolean => STOCK_SYMBOL.test(value);
 const isIndexSymbol = (value: string): boolean => INDEX_SYMBOL.test(value);
@@ -151,7 +149,7 @@ function parseRegularParam(raw: string | null): boolean | null {
 function classifyBars(params: URLSearchParams, nowSec: number): MarketRouteDecision {
   const symbol = params.get("symbol");
   const period = params.get("period");
-  if (symbol === null || !isPeriod(period)) return frontDoor("other");
+  if (symbol === null || period === null || !isPeriod(period)) return frontDoor("other");
   let venue: Venue | null;
   if (isStockSymbol(symbol)) {
     const rawVenue = params.get("venue");
@@ -166,7 +164,7 @@ function classifyBars(params: URLSearchParams, nowSec: number): MarketRouteDecis
   const rawBefore = params.get("before");
   const before = rawBefore === null ? null : parseSignedInt(rawBefore);
   if (rawBefore !== null && before === null) return frontDoor("other");
-  if (INTRADAY_PERIODS.has(period) && before !== null && nowSec - before > ONE_YEAR_SECS) {
+  if (isMinutePeriod(period) && before !== null && nowSec - before > ONE_YEAR_SECS) {
     return frontDoor("minute_beyond_one_year");
   }
   const rawLimit = params.get("limit");

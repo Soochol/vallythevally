@@ -7,6 +7,7 @@ import type { Period } from "../src/api/generated/Period.ts";
 import type { Quote } from "../src/api/generated/Quote.ts";
 import type { SymbolInfo } from "../src/api/generated/SymbolInfo.ts";
 import type { Venue } from "../src/api/generated/Venue.ts";
+import { MINUTE_PERIOD_MINUTES } from "../src/lib/symbol";
 import fixture from "./fixtures/symbols.json" with { type: "json" };
 
 interface FakeSymbol extends SymbolInfo {
@@ -161,7 +162,6 @@ const INTRADAY_DAYS = 365;
 function session(venue: Venue | null): { open: number; close: number } {
   return venue === "nxt" || venue === "combined" ? { open: 8 * 60, close: 20 * 60 } : { open: 9 * 60, close: 15 * 60 + 30 };
 }
-const PERIOD_MINUTES: Record<Exclude<Period, "D" | "W" | "M" | "Q" | "Y">, number> = { "1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "30m": 30, "60m": 60 };
 
 /** 1분봉: 그날 일봉의 시가에서 종가로 가는 브라운 다리. 오늘은 지금까지만. */
 function minuteBars(daily: Bar[], s: FakeSymbol, venue: Venue | null, nowMs: number): Bar[] {
@@ -252,7 +252,7 @@ export function seriesOf(s: FakeSymbol, venue: Venue | null, period: Period, now
   if (period === "1m") {
     return cached(`${s.code}/${venue}/1m/${minute}`, () => minuteBars(seriesOf(s, venue, "D", nowMs), s, venue, nowMs));
   }
-  return cached(`${s.code}/${venue}/${period}/${minute}`, () => aggregateMinutes(seriesOf(s, venue, "1m", nowMs), PERIOD_MINUTES[period]));
+  return cached(`${s.code}/${venue}/${period}/${minute}`, () => aggregateMinutes(seriesOf(s, venue, "1m", nowMs), MINUTE_PERIOD_MINUTES[period]));
 }
 
 function countBefore(bars: Bar[], before: number): number {

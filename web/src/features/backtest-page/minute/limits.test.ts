@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { kstStartSeconds, kstToday, MAX_STOCKS, parseCodes, planMinute } from "./limits";
+import { BACKTEST_MINUTE_PERIODS, isBacktestMinutePeriod, kstStartSeconds, kstToday, MAX_STOCKS, parseCodes, planMinute } from "./limits";
 
 const TODAY = "2026-12-01";
 const codes = (n: number) => Array.from({ length: n }, (_, i) => String(100_000 + i));
 
 describe("분봉 받기 한도", () => {
-  it("일봉 이상 전략에는 계획이 없다", () => {
+  it("일봉 이상 전략과 120분·240분에는 계획이 없고 기존 7개 분봉만 허용한다", () => {
+    expect(BACKTEST_MINUTE_PERIODS).toEqual(["1m", "3m", "5m", "10m", "15m", "30m", "60m"]);
+    expect(isBacktestMinutePeriod("60m")).toBe(true);
+    expect(isBacktestMinutePeriod("120m")).toBe(false);
+    expect(isBacktestMinutePeriod("240m")).toBe(false);
     expect(planMinute("1D", ["005930"], null, null, TODAY)).toBeNull();
+    expect(planMinute("120m", ["005930"], null, null, TODAY)).toBeNull();
+    expect(planMinute("240m", ["005930"], null, null, TODAY)).toBeNull();
   });
 
   it("기간을 적지 않으면 오늘까지 1년이고 종목당 예상 조회 수를 낸다", () => {

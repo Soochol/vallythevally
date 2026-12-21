@@ -146,6 +146,45 @@ describe("filterRegularHistory", () => {
     });
     expect(filterRegularHistory(h, csatHours).bars).toBe(after.bars);
   });
+
+  test("120분·240분 봉은 정규장과 겹치는 08시 봉을 유지하고 주기 분 수가 바뀌면 캐시를 무효화한다", () => {
+    const kstAt = (date: string, hh: number, mm: number) =>
+      Date.parse(`${date}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+09:00`) / 1000;
+    const b08 = bar(kstAt("2026-11-18", 8, 0), 100);
+    const b10 = bar(kstAt("2026-11-18", 10, 0), 105);
+    const b12 = bar(kstAt("2026-11-18", 12, 0), 110);
+    const b14 = bar(kstAt("2026-11-18", 14, 0), 115);
+    const b16 = bar(kstAt("2026-11-18", 16, 0), 120);
+    const normalBars = [b08, b10, b12, b14, b16];
+
+    const h60 = filterRegularHistory({ bars: normalBars, current: b08, nextBefore: 1 }, undefined, 60);
+    expect(h60).toEqual({ bars: [b10, b12, b14], current: null, nextBefore: 1 });
+
+    const h120 = filterRegularHistory({ bars: normalBars, current: b08, nextBefore: 1 }, undefined, 120);
+    expect(h120).toEqual({ bars: [b08, b10, b12, b14], current: b08, nextBefore: 1 });
+    expect(filterRegularHistory({ bars: normalBars, current: b16, nextBefore: 1 }, undefined, 120).current).toBeNull();
+
+    const bars240 = [b08, b12, b16];
+    const h240 = filterRegularHistory({ bars: bars240, current: b08, nextBefore: 2 }, undefined, 240);
+    expect(h240).toEqual({ bars: [b08, b12], current: b08, nextBefore: 2 });
+    expect(filterRegularHistory({ bars: bars240, current: b16, nextBefore: 2 }, undefined, 240).current).toBeNull();
+
+    const csatHours = { "20261119": { openMinute: 600, closeMinute: 990 } };
+    const c08 = bar(kstAt("2026-11-19", 8, 0), 200);
+    const c12 = bar(kstAt("2026-11-19", 12, 0), 210);
+    const c16 = bar(kstAt("2026-11-19", 16, 0), 220);
+    const csatBars = [c08, c12, c16];
+    expect(filterRegularHistory({ bars: csatBars, current: c08, nextBefore: 3 }, csatHours, 120)).toEqual({
+      bars: [c12, c16],
+      current: null,
+      nextBefore: 3,
+    });
+    expect(filterRegularHistory({ bars: csatBars, current: c08, nextBefore: 3 }, csatHours, 240)).toEqual({
+      bars: [c08, c12, c16],
+      current: c08,
+      nextBefore: 3,
+    });
+  });
 });
 
 function fakeSocket() {

@@ -12,7 +12,7 @@ const drawing = (e: KeyLike) => matchDrawingHotkey(e, DEFAULT_KEYS);
 const keysOf = (o: HotkeyOverrides, id: string) => actualKeys(o)[id];
 
 describe("동작 목록", () => {
-  test("ID는 겹치지 않고 봉 주기 12개와 도구 44개를 모두 담는다", () => {
+  test("ID는 겹치지 않고 봉 주기 14개와 도구 44개를 모두 담는다", () => {
     expect(new Set(HOTKEY_ACTIONS.map((a) => a.id)).size).toBe(HOTKEY_ACTIONS.length);
     expect(PERIODS.every((p) => hotkeyAction(periodActionId(p)))).toBe(true);
     expect(TOOLS).toHaveLength(44);
@@ -88,7 +88,7 @@ describe("기본 키는 지금의 단축키와 같다", () => {
     expect(global(key("BracketLeft"))).toEqual({ kind: "periodStep", step: -1 });
   });
 
-  test("숫자 1~7은 순서대로 분봉이고 8·9와 옛 Shift+숫자는 비어 있다", () => {
+  test("숫자 1~9는 순서대로 분봉이고 옛 Shift+숫자는 비어 있다", () => {
     expect(global(key("Digit1"))).toEqual({ kind: "period", period: "1m" });
     expect(global(key("Digit2"))).toEqual({ kind: "period", period: "3m" });
     expect(global(key("Digit3"))).toEqual({ kind: "period", period: "5m" });
@@ -96,10 +96,10 @@ describe("기본 키는 지금의 단축키와 같다", () => {
     expect(global(key("Digit5"))).toEqual({ kind: "period", period: "15m" });
     expect(global(key("Digit6"))).toEqual({ kind: "period", period: "30m" });
     expect(global(key("Digit7"))).toEqual({ kind: "period", period: "60m" });
-    expect(global(key("Digit8"))).toBeNull();
-    expect(global(key("Digit9"))).toBeNull();
+    expect(global(key("Digit8"))).toEqual({ kind: "period", period: "120m" });
+    expect(global(key("Digit9"))).toEqual({ kind: "period", period: "240m" });
     expect(global(key("Digit1", { ctrlKey: true }))).toBeNull();
-    for (const code of ["Digit1", "Digit3", "Digit6"] as const) {
+    for (const code of ["Digit1", "Digit3", "Digit6", "Digit8", "Digit9"] as const) {
       const shifted = key(code, { shiftKey: true });
       expect(findAction(shifted, DEFAULT_KEYS, "desktop")).toBeNull();
       expect(global(shifted)).toBeNull();
@@ -107,6 +107,17 @@ describe("기본 키는 지금의 단축키와 같다", () => {
       expect(matchWatchRowHotkey(shifted, DEFAULT_KEYS)).toBeNull();
       expect(ownerOf(DEFAULT_KEYS, `Shift+${code}`)).toBeUndefined();
     }
+    const periodRows = HOTKEY_ACTIONS.filter((a) => a.group === "period").map((a) => ({ id: a.id, name: a.name, defaults: a.defaults }));
+    expect(periodRows).toContainEqual({ id: "period:120m", name: "120분", defaults: ["Digit8"] });
+    expect(periodRows).toContainEqual({ id: "period:240m", name: "240분", defaults: ["Digit9"] });
+
+    const step = (current: (typeof PERIODS)[number], dir: -1 | 1) => PERIODS[PERIODS.indexOf(current) + dir];
+    expect(step("60m", 1)).toBe("120m");
+    expect(step("120m", 1)).toBe("240m");
+    expect(step("240m", 1)).toBe("D");
+    expect(step("D", -1)).toBe("240m");
+    expect(step("240m", -1)).toBe("120m");
+    expect(step("120m", -1)).toBe("60m");
   });
 
   test("Alt+W는 데스크톱에서만 관심종목 창 보이기, W만 누르면 주봉", () => {

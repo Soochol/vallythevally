@@ -156,6 +156,30 @@ test("10분봉 개발 차트는 1분봉 열 개의 OHLCV를 보존한다", () =>
   });
 });
 
+test("120분·240분봉 개발 차트는 KST 08/10/12/14/16/18과 08/12/16에 정렬되고 1분봉 OHLCV를 보존한다", () => {
+  const full120 = seriesOf(samsung, "combined", "120m", now);
+  const full240 = seriesOf(samsung, "combined", "240m", now);
+  const clocks120 = new Set(full120.map((b) => kstClock(b.t)));
+  const clocks240 = new Set(full240.map((b) => kstClock(b.t)));
+  expect([...clocks120].sort()).toEqual(["08:00", "10:00", "12:00", "14:00", "16:00", "18:00"]);
+  expect([...clocks240].sort()).toEqual(["08:00", "12:00", "16:00"]);
+
+  const minutes = seriesOf(samsung, "combined", "1m", now);
+  for (const [bars, spanSec] of [[full120, 7200], [full240, 14400]] as const) {
+    const sample = bars[0]!;
+    const slice = minutes.filter((b) => sample.t <= b.t && b.t < sample.t + spanSec);
+    expect(slice.length).toBeGreaterThan(0);
+    expect(sample).toEqual({
+      t: sample.t,
+      o: slice[0]!.o,
+      h: Math.max(...slice.map((b) => b.h)),
+      l: Math.min(...slice.map((b) => b.l)),
+      c: slice.at(-1)!.c,
+      v: slice.reduce((sum, b) => sum + b.v, 0),
+    });
+  }
+});
+
 test("시세를 먼저 조회해도 같은 종목의 과거 봉 개수는 바뀌지 않는다", () => {
   const s = findSymbol("086520")!;
   const history = (at: number) => barsPage(s, "combined", "D", 9_999, null, at).bars.length;

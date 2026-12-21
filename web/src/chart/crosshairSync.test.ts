@@ -26,6 +26,18 @@ test("짧은 봉은 보낸 구간 이전의 겹치는 봉을 고르지 않는다
   expect(matchingBarTime(barInterval(open + 20 * 60, "10m"), follow("15m", [open + 15 * 60, open + 30 * 60]))).toBe(open + 15 * 60);
 });
 
+test("120분·240분 봉 구간과 상위·하위 주기 매칭을 정확히 계산한다", () => {
+  const kst08 = day + 8 * 3600;
+  const kst10 = day + 10 * 3600;
+  const kst12 = day + 12 * 3600;
+  expect(barInterval(kst08, "120m").end).toBe(kst10);
+  expect(barInterval(kst08, "240m").end).toBe(kst12);
+  expect(matchingBarTime(barInterval(kst10, "120m"), follow("240m", [kst08, kst12]))).toBe(kst08);
+  expect(matchingBarTime(barInterval(kst08, "240m"), follow("120m", [kst08, kst10, kst12]))).toBe(kst08);
+  expect(matchingBarTime(barInterval(kst10, "120m"), follow("60m", [kst08, kst08 + 3600, kst10, kst10 + 3600]))).toBe(kst10);
+  expect(matchingBarTime(barInterval(kst12, "240m"), follow("D", [day, day + 86400]))).toBe(day);
+});
+
 test("범위 밖과 빈 봉 열은 고르지 않고 구간 끝은 제외한다", () => {
   const source = barInterval(day, "D");
   expect(matchingBarTime(source, follow("5m", []))).toBeNull();

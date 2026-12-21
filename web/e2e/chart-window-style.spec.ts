@@ -577,7 +577,7 @@ async function expectFrameHead(popover: Locator, title: string) {
 test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따른다", () => {
   test.use({ viewport: { width: 1440, height: 900 }, clockStart: "20261126140000" });
 
-  test("분봉 목록은 '분봉' 머리 아래 28px 줄 일곱 개이고 글자가 제목과 같은 x에서 시작하며 고른 줄만 옅은 강조면과 600 굵기다", async ({ page, scenario }) => {
+  test("분봉 목록은 '분봉' 머리 아래 28px 줄 아홉 개이고 글자가 제목과 같은 x에서 시작하며 고른 줄만 옅은 강조면과 600 굵기다", async ({ page, scenario }) => {
     await openSeededReplayChart(page, scenario, 640);
     await chartPeriods(page).getByRole("button", { name: "분봉", exact: true }).click();
     const menu = page.getByRole("menu", { name: "분봉", exact: true });
@@ -586,7 +586,7 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
     await expect(menu.locator(".minute-menu-extra, .ui-menu-heading, svg")).toHaveCount(0);
 
     const items = menu.getByRole("menuitemradio");
-    await expect(items).toHaveCount(7);
+    await expect(items).toHaveCount(9);
     const boxes = await Promise.all((await items.all()).map(boxOf));
     for (const box of boxes) expect(box.height).toBe(28);
     const titleBox = await boxOf(menu.locator(".pop-frame-title"));
@@ -601,7 +601,7 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
     expect(await styleOf(other)).toMatchObject({ background: "rgba(0, 0, 0, 0)", weight: "400" });
   });
 
-  test("봉 주기 목록은 '봉 주기' 머리 아래 분 묶음과 일~년 묶음이 같은 일곱 칸 격자에 놓이고 고른 칸만 옅은 강조면이다", async ({ page, scenario }) => {
+  test("봉 주기 목록은 '봉 주기' 머리 아래 분 묶음과 일~년 묶음이 같은 다섯 칸 격자에 놓이고 고른 칸만 옅은 강조면이다", async ({ page, scenario }) => {
     await openSeededReplayChart(page, scenario, 400);
     await chartPeriods(page).getByRole("button", { name: /^봉 주기/ }).click();
     const menu = page.getByRole("menu", { name: "봉 주기", exact: true });
@@ -609,7 +609,7 @@ test.describe("차트 창 popover는 공용 틀의 머리와 줄 모양을 따�
     await expectFrameHead(menu, "봉 주기");
     const minutes = menu.getByRole("group", { name: "분", exact: true }).getByRole("menuitemradio");
     const calendar = menu.getByRole("group", { name: "일~년", exact: true }).getByRole("menuitemradio");
-    await expect(minutes).toHaveCount(7);
+    await expect(minutes).toHaveCount(9);
     await expect(calendar).toHaveCount(5);
     const minuteBoxes = await Promise.all((await minutes.all()).map(boxOf));
     const calendarBoxes = await Promise.all((await calendar.all()).map(boxOf));

@@ -24,7 +24,7 @@ import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import { withReadRetry } from "../api/retry";
 import { formatPrice } from "../lib/format";
-import { isIndexCode, PERIOD_LABEL, symbolSub } from "../lib/symbol";
+import { isIndexCode, minutePeriodMinutes, PERIOD_LABEL, symbolSub } from "../lib/symbol";
 import { venueLabel } from "../lib/venue";
 import { type ShownRejection, shownRejection } from "../feed/shownRejection";
 import { preservesTickReplay } from "../features/tick-replay/scope";
@@ -78,7 +78,7 @@ import { type PriceScale, shownScale } from "./settings";
 import { composeSnapshot, snapshotFileName } from "./snapshot";
 import type { ThemeTokens } from "./theme";
 import { tradingHoursForTime } from "../lib/marketSession";
-import { fromChartTime, isIntraday, isRegularHours, toChartTime } from "../lib/time";
+import { fromChartTime, isIntraday, isRegularHoursBar, toChartTime } from "../lib/time";
 import type { ChartExtension, ExtensionFactory } from "./extensions";
 import { ChartViewport } from "./chartViewport";
 import { minuteBarsFitting, RIGHT_OFFSET } from "./initialRange";
@@ -1281,7 +1281,11 @@ export class ChartController {
 
   private deriveHistory(raw: History): History {
     const base = this.regularIntradayFilterActive()
-      ? filterRegularHistory(raw, useServerCalendarStore.getState().tradingHours)
+      ? filterRegularHistory(
+          raw,
+          useServerCalendarStore.getState().tradingHours,
+          minutePeriodMinutes(this.view!.period) ?? 1,
+        )
       : raw;
     return this.view?.period === "D" ? cutHistory(base, this.timeTravel.activeCutoff()) : base;
   }
@@ -1346,7 +1350,11 @@ export class ChartController {
     }
     if (
       this.regularIntradayFilterActive() &&
-      !isRegularHours(bar.t, tradingHoursForTime(bar.t, useServerCalendarStore.getState().tradingHours))
+      !isRegularHoursBar(
+        bar.t,
+        minutePeriodMinutes(this.view!.period) ?? 1,
+        tradingHoursForTime(bar.t, useServerCalendarStore.getState().tradingHours),
+      )
     ) {
       this.realtimeSeen = true;
       return;

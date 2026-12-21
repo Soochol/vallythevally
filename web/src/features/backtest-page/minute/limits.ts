@@ -1,5 +1,8 @@
-import type { MinutePeriod } from "../../../lib/symbol";
-import { isMinutePeriod } from "../../../lib/symbol";
+export const BACKTEST_MINUTE_PERIODS = ["1m", "3m", "5m", "10m", "15m", "30m", "60m"] as const;
+export type BacktestMinutePeriod = (typeof BACKTEST_MINUTE_PERIODS)[number];
+
+export const isBacktestMinutePeriod = (period: string): period is BacktestMinutePeriod =>
+  (BACKTEST_MINUTE_PERIODS as readonly string[]).includes(period);
 
 export const MAX_STOCKS = 20;
 export const MAX_DAYS = 365;
@@ -15,7 +18,7 @@ export interface MinuteRange {
 }
 
 export interface MinutePlan {
-  readonly period: MinutePeriod;
+  readonly period: BacktestMinutePeriod;
   readonly codes: readonly string[];
   readonly range: MinuteRange;
   readonly problems: readonly string[];
@@ -40,12 +43,12 @@ export function parseCodes(text: string): string[] {
   return [...seen];
 }
 
-export function minuteOf(period: MinutePeriod): number {
+export function minuteOf(period: BacktestMinutePeriod): number {
   return Number(period.slice(0, -1));
 }
 
 export function planMinute(period: string, codes: readonly string[], start: string | null, end: string | null, today: string): MinutePlan | null {
-  if (!isMinutePeriod(period)) return null;
+  if (!isBacktestMinutePeriod(period)) return null;
   const oldest = dateOf(dayNumber(today) - MAX_DAYS);
   const to = end !== null && end < today ? end : today;
   const from = start ?? dateOf(dayNumber(to) - MAX_DAYS);

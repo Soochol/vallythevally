@@ -381,6 +381,18 @@ describe("frontend.md §3.5 보이는 모습", () => {
 test("timelineOf는 봉 시작을 그대로 쓴다", () => {
   expect(timelineOf([barAt(5), barAt(10)], "1m")).toEqual({ period: "1m", starts: [5, 10] });
   expect(nextBarStart("60m", kst(2026, 11, 6, 19))).toBe(kst(2026, 11, 6, 19) + HOUR);
+  expect(barLength("120m", kst(2026, 11, 6, 8))).toBe(2 * HOUR);
+  expect(barLength("240m", kst(2026, 11, 6, 8))).toBe(4 * HOUR);
+  expect(nextBarStart("120m", kst(2026, 11, 6, 8))).toBe(kst(2026, 11, 6, 10));
+  expect(nextBarStart("240m", kst(2026, 11, 6, 8))).toBe(kst(2026, 11, 6, 12));
+  const tl120 = tl("120m", [kst(2026, 11, 6, 8), kst(2026, 11, 6, 10)]);
+  const tl240 = tl("240m", [kst(2026, 11, 6, 8), kst(2026, 11, 6, 12)]);
+  expect(tToLogical(tl120, kst(2026, 11, 6, 9))).toBeCloseTo(0.5, 12);
+  expect(logicalToT(tl120, 0.5)).toBe(kst(2026, 11, 6, 9));
+  expect(startAt(tl120, 2)).toBe(kst(2026, 11, 6, 12));
+  expect(tToLogical(tl240, kst(2026, 11, 6, 10))).toBeCloseTo(0.5, 12);
+  expect(logicalToT(tl240, 0.5)).toBe(kst(2026, 11, 6, 10));
+  expect(startAt(tl240, 2)).toBe(kst(2026, 11, 6, 16));
 });
 
 

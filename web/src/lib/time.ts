@@ -46,6 +46,12 @@ export function isRegularHours(t: UnixSeconds, hours: TradingHours = DEFAULT_TRA
   return tod >= schedule.regularOpen && tod <= schedule.regularClose;
 }
 
+export function isRegularHoursBar(t: UnixSeconds, periodMinutes: number, hours: TradingHours = DEFAULT_TRADING_HOURS): boolean {
+  const tod = secondOfKstDay(t);
+  const schedule = sessionSchedule(hours);
+  return tod <= schedule.regularClose && tod + periodMinutes * 60 > schedule.regularOpen;
+}
+
 export function isRegularTradeTime(t: UnixSeconds, hours: TradingHours = DEFAULT_TRADING_HOURS): boolean {
   const tod = secondOfKstDay(t);
   const schedule = sessionSchedule(hours);

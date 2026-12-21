@@ -58,7 +58,7 @@ test("분 칩은 일봉에서 마지막 분봉(5분)으로 가고, 분봉에서 
   const menu = page.getByRole("menu", { name: "다른 주기" });
   await expect(menu).toBeVisible();
   const options = menu.getByRole("menuitemradio");
-  await expect(options).toHaveCount(9);
+  await expect(options).toHaveCount(11);
 
   await menu.getByRole("menuitemradio", { name: "15분", exact: true }).click();
   await expect(menu).toHaveCount(0);

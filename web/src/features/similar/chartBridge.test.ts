@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
-import { findDateIndices } from "./chartBridge";
+import { barsForTradingDays, findDateIndices } from "./chartBridge";
 
 function makeBar(isoDate: string, kstTime = "09:00:00"): Bar {
   const ms = Date.parse(`${isoDate}T${kstTime}+09:00`);
@@ -105,5 +105,12 @@ describe("similar chartBridge findDateIndices", () => {
     const endDate = new Date(origin + 12_004 * dayMs).toISOString().slice(0, 10);
     expect(findDateIndices(counted, startDate as never, endDate as never, true, "D")).toEqual({ startIdx: 12_000, endIdx: 12_004 });
     expect(reads).toBeLessThan(80);
+  });
+
+  it("computes barsForTradingDays for 120m and 240m", () => {
+    expect(barsForTradingDays(1, "120m")).toBe(4);
+    expect(barsForTradingDays(1, "240m")).toBe(2);
+    expect(barsForTradingDays(5, "120m")).toBe(20);
+    expect(barsForTradingDays(5, "240m")).toBe(10);
   });
 });

@@ -23,6 +23,8 @@ pub enum Period {
     M15,
     M30,
     M60,
+    M120,
+    M240,
     Day,
     Week,
     Month,
@@ -31,7 +33,7 @@ pub enum Period {
 }
 
 impl Period {
-    pub const ALL: [Period; 12] = [
+    pub const ALL: [Period; 14] = [
         Period::M1,
         Period::M3,
         Period::M5,
@@ -39,6 +41,8 @@ impl Period {
         Period::M15,
         Period::M30,
         Period::M60,
+        Period::M120,
+        Period::M240,
         Period::Day,
         Period::Week,
         Period::Month,
@@ -55,6 +59,8 @@ impl Period {
             Period::M15 => "15m",
             Period::M30 => "30m",
             Period::M60 => "60m",
+            Period::M120 => "120m",
+            Period::M240 => "240m",
             Period::Day => "D",
             Period::Week => "W",
             Period::Month => "M",
@@ -84,7 +90,17 @@ impl Period {
             Period::M15 => Some(15),
             Period::M30 => Some(30),
             Period::M60 => Some(60),
+            Period::M120 => Some(120),
+            Period::M240 => Some(240),
             Period::Day | Period::Week | Period::Month | Period::Quarter | Period::Year => None,
+        }
+    }
+
+    pub const fn rollup_source(self) -> Option<Period> {
+        match self {
+            Period::M120 | Period::M240 => Some(Period::M60),
+            Period::Quarter => Some(Period::Month),
+            _ => None,
         }
     }
 
@@ -416,5 +432,97 @@ mod tests {
         assert_eq!(last10.confirm_at(), at("20261106", 20, 0, 0).plus_secs(grace));
         let last60 = Period::M60.bucket(at("20261106", 19, 0, 0));
         assert_eq!(last60.confirm_at(), at("20261106", 20, 0, 0).plus_secs(grace));
+    }
+
+    #[test]
+    fn m120_and_m240_metadata_and_rollup_sources() {
+        assert_eq!(Period::M120.as_wire(), "120m");
+        assert_eq!(Period::M240.as_wire(), "240m");
+        assert_eq!(Period::parse("120m"), Ok(Period::M120));
+        assert_eq!(Period::parse("240m"), Ok(Period::M240));
+        assert_eq!(Period::M120.minutes(), Some(120));
+        assert_eq!(Period::M240.minutes(), Some(240));
+        assert!(Period::M120.is_intraday());
+        assert!(Period::M240.is_intraday());
+        assert_eq!(Period::M120.rollup_source(), Some(Period::M60));
+        assert_eq!(Period::M240.rollup_source(), Some(Period::M60));
+        assert_eq!(Period::Quarter.rollup_source(), Some(Period::Month));
+        assert_eq!(Period::M60.rollup_source(), None);
+        assert_eq!(Period::Day.rollup_source(), None);
+    }
+
+    #[test]
+    fn m120_and_m240_buckets_align_across_trading_day() {
+        let cases_120 = [
+            ((8, 0, 0), (8, 0, 0)),
+            ((9, 0, 0), (8, 0, 0)),
+            ((9, 59, 59), (8, 0, 0)),
+            ((10, 0, 0), (10, 0, 0)),
+            ((11, 30, 0), (10, 0, 0)),
+            ((12, 0, 0), (12, 0, 0)),
+            ((13, 0, 0), (12, 0, 0)),
+            ((14, 0, 0), (14, 0, 0)),
+            ((16, 0, 0), (16, 0, 0)),
+            ((18, 0, 0), (18, 0, 0)),
+            ((19, 59, 59), (18, 0, 0)),
+        ];
+        for ((h, m, s), (sh, sm, ss)) in cases_120 {
+            let t = at("20261106", h, m, s);
+            let b = Period::M120.bucket(t);
+            assert_eq!(b.start(), at("20261106", sh, sm, ss), "M120 {h}:{m}:{s}");
+            assert!(b.contains(t));
+        }
+
+        let cases_240 = [
+            ((8, 0, 0), (8, 0, 0)),
+            ((9, 0, 0), (8, 0, 0)),
+            ((11, 30, 0), (8, 0, 0)),
+            ((12, 0, 0), (12, 0, 0)),
+            ((13, 0, 0), (12, 0, 0)),
+            ((15, 59, 59), (12, 0, 0)),
+            ((16, 0, 0), (16, 0, 0)),
+            ((19, 59, 59), (16, 0, 0)),
+        ];
+        for ((h, m, s), (sh, sm, ss)) in cases_240 {
+            let t = at("20261106", h, m, s);
+            let b = Period::M240.bucket(t);
+            assert_eq!(b.start(), at("20261106", sh, sm, ss), "M240 {h}:{m}:{s}");
+            assert!(b.contains(t));
+        }
+    }
+
+    #[test]
+    fn m120_and_m240_end_navigation_and_confirm_at() {
+        let last60 = Period::M60.bucket(at("20261106", 19, 0, 0));
+        let last120 = Period::M120.bucket(at("20261106", 18, 0, 0));
+        let last240 = Period::M240.bucket(at("20261106", 16, 0, 0));
+
+        assert_eq!(last120.end(), at("20261106", 20, 0, 0));
+        assert_eq!(last240.end(), at("20261106", 20, 0, 0));
+        assert_eq!(last120.confirm_at(), last60.confirm_at());
+        assert_eq!(last240.confirm_at(), last60.confirm_at());
+        assert_eq!(last120.confirm_at(), at("20261106", 20, 0, 10));
+        assert_eq!(last240.confirm_at(), at("20261106", 20, 0, 10));
+
+        let mid120 = Period::M120.bucket(at("20261106", 10, 0, 0));
+        assert_eq!(mid120.end(), at("20261106", 12, 0, 0));
+        assert_eq!(mid120.next().start(), at("20261106", 12, 0, 0));
+        assert_eq!(mid120.prev().start(), at("20261106", 8, 0, 0));
+        assert_eq!(mid120.next().prev(), mid120);
+        assert_eq!(mid120.prev().next(), mid120);
+        assert_eq!(mid120.confirm_at(), at("20261106", 12, 0, 2));
+
+        let mid240 = Period::M240.bucket(at("20261106", 12, 0, 0));
+        assert_eq!(mid240.end(), at("20261106", 16, 0, 0));
+        assert_eq!(mid240.next().start(), at("20261106", 16, 0, 0));
+        assert_eq!(mid240.prev().start(), at("20261106", 8, 0, 0));
+        assert_eq!(mid240.next().prev(), mid240);
+        assert_eq!(mid240.prev().next(), mid240);
+        assert_eq!(mid240.confirm_at(), at("20261106", 16, 0, 2));
+
+        assert_eq!(Period::M120.trade_bucket(at("20261106", 20, 0, 3)), last120);
+        assert_eq!(Period::M240.trade_bucket(at("20261106", 20, 0, 3)), last240);
+        assert_eq!(last120.future_starts(2), vec![at("20261109", 8, 0, 0), at("20261109", 10, 0, 0)]);
+        assert_eq!(last240.future_starts(2), vec![at("20261109", 8, 0, 0), at("20261109", 12, 0, 0)]);
     }
 }

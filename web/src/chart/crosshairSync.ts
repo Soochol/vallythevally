@@ -3,13 +3,14 @@ import type { CrosshairScope } from "../api/generated/CrosshairScope";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { Period } from "../api/generated/Period";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
+import { MINUTE_PERIOD_MINUTES } from "../lib/symbol";
 import { toChartTime } from "../lib/time";
 
 export type BarInterval = Readonly<{ start: UnixSeconds; end: UnixSeconds; period: Period }>;
 export type PointedBar = BarInterval | null;
 export type PointedBarListener = (bar: PointedBar, close: number | null, afterLastBar: boolean) => void;
 
-export const PERIOD_ORDER: Record<Period, number> = { "1m": 1, "3m": 3, "5m": 5, "10m": 10, "15m": 15, "30m": 30, "60m": 60, D: 1440, W: 10080, M: 43200, Q: 129600, Y: 525600 };
+export const PERIOD_ORDER: Record<Period, number> = { ...MINUTE_PERIOD_MINUTES, D: 1440, W: 10080, M: 43200, Q: 129600, Y: 525600 };
 
 export function barInterval(start: UnixSeconds, period: Period): BarInterval {
   const date = new Date(toChartTime(start) * 1000);

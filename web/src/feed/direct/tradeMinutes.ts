@@ -4,7 +4,7 @@ import type { MinuteBars } from "../../api/generated/contract/MinuteBars";
 import type { TradePrint } from "../../api/generated/contract/TradePrint";
 
 export const MINUTE_MS = 60_000;
-const MINUTES_KEPT = 120;
+const MINUTES_KEPT = 480;
 
 const minuteStart = (atMs: number): number => atMs - (atMs % MINUTE_MS);
 

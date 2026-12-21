@@ -5,9 +5,9 @@ use domain::{Feed, KstDate, Period, SeriesKey, StockCode, Venue};
 use futures::future::BoxFuture;
 
 use super::api::{
-    DailyChart, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, MarketRequest, MinuteChart, MonthlyChart, RegularDailyChart, RegularMinuteChart,
-    RegularMonthlyChart, RegularWeeklyChart, RegularYearlyChart, StockBasicInfo, StockList, StockOrderBook, StockProgramTrades, StockQuotes, StockTrades, WeeklyChart, YearlyChart,
-    uses_regular_chart_tr,
+    DailyChart, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, KiwoomChartPeriod, MarketRequest, MinuteChart, MonthlyChart, RegularDailyChart,
+    RegularMinuteChart, RegularMonthlyChart, RegularWeeklyChart, RegularYearlyChart, StockBasicInfo, StockList, StockOrderBook, StockProgramTrades, StockQuotes, StockTrades, WeeklyChart, YearlyChart,
+    kiwoom_chart_period, uses_regular_chart_tr,
 };
 use super::rest::{Access, ContKey, KiwoomError, KiwoomRest};
 use super::wire::{ChartBody, ChartRows, StockBasicInfoResponse, StockQuotesResponse, parse_chart, parse_day_summary, parse_quotes, parse_regular_close};
@@ -197,31 +197,46 @@ async fn regular_close<P: KiwoomPages>(pages: &P, code: StockCode, base: KstDate
     Ok(parse_regular_close(&page.body, base))
 }
 
+fn unsupported_direct_period(period: Period) -> SourceError {
+    SourceError::Malformed(format!("키움은 {} 봉을 직접 조회하지 않습니다", period.as_wire()))
+}
+
 async fn chart_page<P: KiwoomPages>(pages: &P, key: SeriesKey, base: KstDate, cursor: Option<Cursor>, priority: Priority, scope: MergeScope) -> Result<ChartPage, SourceError>
 {
-    const MINUTE: &str = "달력 봉이 아니면 분봉이다";
     let p = key.period;
+    let Some(chart_period) = kiwoom_chart_period(p) else {
+        return Err(unsupported_direct_period(p));
+    };
     match key.feed {
-        Feed::Stock(c, v) if uses_regular_chart_tr(key.feed, key.session) => match p {
-            Period::Day => chart(pages, &RegularDailyChart::new(c, v, base), cursor, p, priority, scope).await,
-            Period::Week => chart(pages, &RegularWeeklyChart::new(c, v, base), cursor, p, priority, scope).await,
-            Period::Month => chart(pages, &RegularMonthlyChart::new(c, v, base), cursor, p, priority, scope).await,
-            Period::Year => chart(pages, &RegularYearlyChart::new(c, v, base), cursor, p, priority, scope).await,
-            _ => chart(pages, &RegularMinuteChart::new(c, v, p, base).expect(MINUTE), cursor, p, priority, scope).await,
+        Feed::Stock(c, v) if uses_regular_chart_tr(key.feed, key.session) => match chart_period {
+            KiwoomChartPeriod::Day => chart(pages, &RegularDailyChart::new(c, v, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Week => chart(pages, &RegularWeeklyChart::new(c, v, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Month => chart(pages, &RegularMonthlyChart::new(c, v, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Year => chart(pages, &RegularYearlyChart::new(c, v, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Minute(m) => {
+                let req = RegularMinuteChart::new(c, v, m, base).ok_or_else(|| unsupported_direct_period(m))?;
+                chart(pages, &req, cursor, m, priority, scope).await
+            }
         },
-        Feed::Stock(c, v) => match p {
-            Period::Day => chart(pages, &DailyChart::new(c, v, base), cursor, p, priority, scope).await,
-            Period::Week => chart(pages, &WeeklyChart::new(c, v, base), cursor, p, priority, scope).await,
-            Period::Month => chart(pages, &MonthlyChart::new(c, v, base), cursor, p, priority, scope).await,
-            Period::Year => chart(pages, &YearlyChart::new(c, v, base), cursor, p, priority, scope).await,
-            _ => chart(pages, &MinuteChart::new(c, v, p, base).expect(MINUTE), cursor, p, priority, scope).await,
+        Feed::Stock(c, v) => match chart_period {
+            KiwoomChartPeriod::Day => chart(pages, &DailyChart::new(c, v, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Week => chart(pages, &WeeklyChart::new(c, v, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Month => chart(pages, &MonthlyChart::new(c, v, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Year => chart(pages, &YearlyChart::new(c, v, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Minute(m) => {
+                let req = MinuteChart::new(c, v, m, base).ok_or_else(|| unsupported_direct_period(m))?;
+                chart(pages, &req, cursor, m, priority, scope).await
+            }
         },
-        Feed::Index(c) => match p {
-            Period::Day => chart(pages, &IndexDailyChart::new(c, base), cursor, p, priority, scope).await,
-            Period::Week => chart(pages, &IndexWeeklyChart::new(c, base), cursor, p, priority, scope).await,
-            Period::Month => chart(pages, &IndexMonthlyChart::new(c, base), cursor, p, priority, scope).await,
-            Period::Year => chart(pages, &IndexYearlyChart::new(c, base), cursor, p, priority, scope).await,
-            _ => chart(pages, &IndexMinuteChart::new(c, p, base).expect(MINUTE), cursor, p, priority, scope).await,
+        Feed::Index(c) => match chart_period {
+            KiwoomChartPeriod::Day => chart(pages, &IndexDailyChart::new(c, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Week => chart(pages, &IndexWeeklyChart::new(c, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Month => chart(pages, &IndexMonthlyChart::new(c, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Year => chart(pages, &IndexYearlyChart::new(c, base), cursor, p, priority, scope).await,
+            KiwoomChartPeriod::Minute(m) => {
+                let req = IndexMinuteChart::new(c, m, base).ok_or_else(|| unsupported_direct_period(m))?;
+                chart(pages, &req, cursor, m, priority, scope).await
+            }
         },
     }
 }

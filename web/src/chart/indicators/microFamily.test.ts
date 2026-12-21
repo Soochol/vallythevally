@@ -598,7 +598,19 @@ describe("MicroIndicatorController", () => {
     expect(bucketStartSec(close9, "1m")).toBe(Math.floor(Date.parse("2026-11-24T19:59:00+09:00") / 1000));
     expect(bucketStartSec(close0, "5m")).toBe(Math.floor(Date.parse("2026-11-24T19:55:00+09:00") / 1000));
     expect(bucketStartSec(close9, "60m")).toBe(Math.floor(Date.parse("2026-11-24T19:00:00+09:00") / 1000));
+    expect(bucketStartSec(close9, "120m")).toBe(Math.floor(Date.parse("2026-11-24T18:00:00+09:00") / 1000));
+    expect(bucketStartSec(close9, "240m")).toBe(Math.floor(Date.parse("2026-11-24T16:00:00+09:00") / 1000));
     expect(bucketStartSec(close10, "1m")).toBe(close0);
+
+    const kstSec = (hhmm: string) => Math.floor(Date.parse(`2026-11-24T${hhmm}:00+09:00`) / 1000);
+    expect(bucketStartSec(kstSec("09:00"), "120m")).toBe(kstSec("08:00"));
+    expect(bucketStartSec(kstSec("11:30"), "120m")).toBe(kstSec("10:00"));
+    expect(bucketStartSec(kstSec("13:00"), "120m")).toBe(kstSec("12:00"));
+    expect(bucketStartSec(kstSec("18:30"), "120m")).toBe(kstSec("18:00"));
+    expect(bucketStartSec(kstSec("09:00"), "240m")).toBe(kstSec("08:00"));
+    expect(bucketStartSec(kstSec("11:30"), "240m")).toBe(kstSec("08:00"));
+    expect(bucketStartSec(kstSec("13:00"), "240m")).toBe(kstSec("12:00"));
+    expect(bucketStartSec(kstSec("18:30"), "240m")).toBe(kstSec("16:00"));
 
     expect(
       validateNonTechnicalSpec({ kind: "tickCvd", showWhale: false, showLarge: false, showMid: false, showRetail: false }).ok,

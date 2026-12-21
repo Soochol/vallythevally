@@ -393,7 +393,7 @@ fn tape_velocity_rolls_up_metrics_and_aligns_mid_bucket_from() {
     ];
     let minutes = bucket_ticks_by_minute(day, &ticks);
     let mid_from = KstTime::from_kst_civil(day, TimeOfDay::hms(9, 2, 0).unwrap()).unix();
-    let points = rollup_tape_velocity_day(&minutes, 300, Some(mid_from), None);
+    let points = rollup_tape_velocity_day(&minutes, Period::M5, Some(mid_from), None);
     assert_eq!(points.len(), 2);
     assert_eq!(points[0].t.0, KstTime::from_kst_civil(day, TimeOfDay::hms(9, 0, 0).unwrap()).unix());
     assert!((points[0].tps - (3.0 / 300.0)).abs() < 1e-9);
@@ -955,4 +955,87 @@ async fn read_candidate_files_aborts_per_file_fallback_immediately_past_max_raw_
         (max_raw_days as usize) + 1,
         "per-file fallback must abort as soon as raw_days exceeds max_raw_days instead of scanning all 40 files"
     );
+}
+
+#[test]
+fn m120_and_m240_align_to_kst_midnight_across_all_micro_series_aggregators() {
+    let day = date(23);
+    let kst_unix = |hh: u32, mm: u32| KstTime::from_kst_civil(day, TimeOfDay::hms(hh, mm, 0).unwrap()).unix();
+    let ticks = vec![
+        tick(8, 30, 0, 100_000, 1_000),
+        tick(9, 30, 0, 100_000, 1_000),
+        tick(10, 30, 0, 100_000, 1_000),
+        tick(11, 30, 0, 100_000, 1_000),
+        tick(12, 30, 0, 100_000, 1_000),
+        tick(14, 30, 0, 100_000, 1_000),
+        tick(16, 30, 0, 100_000, 1_000),
+        tick(18, 30, 0, 100_000, 1_000),
+        tick(19, 59, 0, 100_000, 1_000),
+    ];
+    let rows = vec![
+        program(8, 30, 0, 10, 100, 15, 5),
+        program(9, 30, 0, 20, 200, 25, 5),
+        program(10, 30, 0, 30, 300, 35, 5),
+        program(12, 30, 0, 40, 400, 45, 5),
+        program(14, 30, 0, 50, 500, 55, 5),
+        program(16, 30, 0, 60, 600, 65, 5),
+        program(18, 30, 0, 70, 700, 75, 5),
+    ];
+    let snap = |hh: u32, mm: u32, est: i64| api::FeedBrokers {
+        t: UnixSeconds(kst_unix(hh, mm)),
+        buys: vec![api::FeedBroker { code: "044".into(), name: "모간스탠리".into(), qty: est as u64, qty_change: 0 }],
+        sells: Vec::new(),
+        foreign_est_net_qty: Some(est),
+        foreign_est_net_change: None,
+    };
+    let brokers = vec![
+        snap(8, 30, 100),
+        snap(9, 30, 200),
+        snap(10, 30, 300),
+        snap(12, 30, 400),
+        snap(14, 30, 500),
+        snap(16, 30, 600),
+        snap(18, 30, 700),
+    ];
+
+    let expected_120 = vec![
+        kst_unix(8, 0),
+        kst_unix(10, 0),
+        kst_unix(12, 0),
+        kst_unix(14, 0),
+        kst_unix(16, 0),
+        kst_unix(18, 0),
+    ];
+    let expected_240 = vec![kst_unix(8, 0), kst_unix(12, 0), kst_unix(16, 0)];
+
+    let cvd_120 = aggregate_tick_cvd_day(day, &ticks, Period::M120, None, None);
+    assert_eq!(cvd_120.iter().map(|p| p.t.0).collect::<Vec<_>>(), expected_120);
+    assert!((cvd_120[0].whale_net_million_won - 200.0).abs() < 1e-9);
+    assert!((cvd_120[1].whale_net_million_won - 400.0).abs() < 1e-9);
+
+    let cvd_240 = aggregate_tick_cvd_day(day, &ticks, Period::M240, None, None);
+    assert_eq!(cvd_240.iter().map(|p| p.t.0).collect::<Vec<_>>(), expected_240);
+    assert!((cvd_240[0].whale_net_million_won - 400.0).abs() < 1e-9);
+    assert!((cvd_240[1].whale_net_million_won - 600.0).abs() < 1e-9);
+    assert!((cvd_240[2].whale_net_million_won - 900.0).abs() < 1e-9);
+
+    let prog_120 = aggregate_program_day(day, &rows, &ticks, Period::M120, None, None);
+    assert_eq!(prog_120.iter().map(|p| p.t.0).collect::<Vec<_>>(), expected_120);
+    assert!((prog_120[0].net_buy_amount_million_won - 20.0).abs() < 1e-9);
+    let prog_240 = aggregate_program_day(day, &rows, &ticks, Period::M240, None, None);
+    assert_eq!(prog_240.iter().map(|p| p.t.0).collect::<Vec<_>>(), expected_240);
+    assert!((prog_240[0].net_buy_amount_million_won - 30.0).abs() < 1e-9);
+
+    let broker_120 = aggregate_foreign_broker_day(day, &brokers, Period::M120, None, None);
+    assert_eq!(broker_120.iter().map(|p| p.t.0).collect::<Vec<_>>(), expected_120);
+    assert_eq!(broker_120[0].foreign_est_net_qty, Some(200));
+    let broker_240 = aggregate_foreign_broker_day(day, &brokers, Period::M240, None, None);
+    assert_eq!(broker_240.iter().map(|p| p.t.0).collect::<Vec<_>>(), expected_240);
+    assert_eq!(broker_240[0].foreign_est_net_qty, Some(300));
+
+    let tick_minutes = bucket_ticks_by_minute(day, &ticks);
+    let vel_120 = rollup_tape_velocity_day(&tick_minutes, Period::M120, Some(kst_unix(9, 30)), None);
+    assert_eq!(vel_120.iter().map(|p| p.t.0).collect::<Vec<_>>(), expected_120);
+    let vel_240 = rollup_tape_velocity_day(&tick_minutes, Period::M240, Some(kst_unix(11, 30)), None);
+    assert_eq!(vel_240.iter().map(|p| p.t.0).collect::<Vec<_>>(), expected_240);
 }

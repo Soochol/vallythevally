@@ -2,6 +2,7 @@ import type { FlowAggregation, FlowDisplayMode, FlowUnit, FreshWallDisplay, Indi
 import type { Period } from "../api/generated/Period";
 import type { QuoteDepthSource } from "../api/generated/QuoteDepthSource";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import { isMinutePeriod } from "../lib/symbol";
 import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
 import { scaleDomainOf } from "./indicators/scales";
 import { DEFAULT_DAY_LEVELS, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
@@ -21,26 +22,7 @@ export const PERIOD_PROFILE_LABEL: Record<PeriodProfile, string> = {
 export const isPeriodProfile = (value: unknown): value is PeriodProfile => isOneOf(PERIOD_PROFILES, value);
 
 export function periodProfileOf(period: Period): PeriodProfile {
-  switch (period) {
-    case "1m":
-    case "3m":
-    case "5m":
-    case "10m":
-    case "15m":
-    case "30m":
-    case "60m":
-      return "minute";
-    case "D":
-    case "W":
-    case "M":
-    case "Q":
-    case "Y":
-      return period;
-    default: {
-      const _exhaustive: never = period;
-      return _exhaustive;
-    }
-  }
+  return isMinutePeriod(period) ? "minute" : period;
 }
 
 export type ChartStyle = "candle" | "bar" | "line" | "area";

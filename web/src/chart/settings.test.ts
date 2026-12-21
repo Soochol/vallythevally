@@ -790,8 +790,8 @@ test("sameIndicatorStyle은 정규화된 스타일을 구조 비교하고 일목
   expect(recovered.indicators.find((i) => i.id === "ichi-3")!.style.colors).toEqual(["ind-2", "ind-3", "up", "ind-5", "ind-6"]);
 });
 
-test("봉 주기 12종은 6개 주기 프로필로 묶이며 분봉 7종은 모두 minute 프로필이다", () => {
-  for (const minute of ["1m", "3m", "5m", "10m", "15m", "30m", "60m"] as const) {
+test("봉 주기 14종은 6개 주기 프로필로 묶이며 분봉 9종은 모두 minute 프로필이다", () => {
+  for (const minute of ["1m", "3m", "5m", "10m", "15m", "30m", "60m", "120m", "240m"] as const) {
     expect(periodProfileOf(minute)).toBe("minute");
   }
   expect(periodProfileOf("D")).toBe("D");

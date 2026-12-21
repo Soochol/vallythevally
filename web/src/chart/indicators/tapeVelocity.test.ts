@@ -59,4 +59,21 @@ describe("tapeVelocity", () => {
     expect(formatTapeStrength(118.42)).toBe("118.4%");
     expect(formatTapeStrength(undefined)).toBe("—");
   });
+
+  it("accumulates live trades for 120m and 240m using KST buckets and exact period seconds", () => {
+    const tradeT = Math.floor(Date.parse("2026-11-27T09:05:10+09:00") / 1000);
+    const kst0800 = Math.floor(Date.parse("2026-11-27T08:00:00+09:00") / 1000);
+
+    for (const [period, periodSec] of [["120m", 7200], ["240m", 14400]] as const) {
+      const buckets = new Map<number, LiveTapeBucket>();
+      const points = new Map<number, TapeVelocityPoint>();
+      applyLiveTradeToTape(buckets, points, { t: tradeT, price: 10000, qty: 100, venue: null, strength: 110 }, period);
+      const pt = applyLiveTradeToTape(buckets, points, { t: tradeT + 5, price: 10000, qty: -100, venue: null, strength: 105 }, period);
+      expect(pt).not.toBeNull();
+      expect(pt!.t).toBe(kst0800);
+      expect(pt!.tps).toBeCloseTo(2 / periodSec, 8);
+      expect(pt!.turnoverMillionWon).toBeCloseTo(2.0);
+      expect(pt!.buyRatioPct).toBeCloseTo(50);
+    }
+  });
 });

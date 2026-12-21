@@ -201,7 +201,7 @@ impl SavedBars {
 
     async fn minute_page(&self, key: SeriesKey, before: Option<KstTime>, limit: usize) -> Option<SavedPage> {
         let Feed::Stock(code, _) = key.feed else { return None };
-        let closed = ClosedMinutePeriod::from_domain(key.period)?;
+        let closed = ClosedMinutePeriod::from_domain(key.period.rollup_source().unwrap_or(key.period))?;
         let shared_dir: Option<PathBuf> = self.shared.dir().map(ToOwned::to_owned);
         let now = self.clock.now();
         let today = now.kst_date();
@@ -229,12 +229,14 @@ impl SavedBars {
                 if Some(*day) == newest {
                     written_at = Some(file.written_at);
                 }
-                let mut day_rows: Vec<PeriodBar> = file
-                    .stock_bars(&symbol)
-                    .filter(|bar| session.accepts_minute(bar.minute))
-                    .filter_map(|bar| closed_bar(*day, period, bar))
-                    .filter(|row| row.bucket.start() < until)
-                    .collect();
+                let mut day_rows: Vec<PeriodBar> = Vec::new();
+                for bar in file.stock_bars(&symbol).filter(|bar| session.accepts_minute(bar.minute)) {
+                    let Some(row) = closed_bar(*day, period, bar) else { continue };
+                    if row.bucket.start() >= until {
+                        continue;
+                    }
+                    merge_into(&mut day_rows, row);
+                }
                 day_rows.append(&mut older);
                 older = day_rows;
                 if older.len() >= limit {
@@ -442,5 +444,131 @@ mod tests {
         assert!(only.active_at(now.plus_secs(59)) && !only.active_at(now.plus_secs(60)));
         only.set(None);
         assert!(!only.active_at(now));
+    }
+
+    fn write_closed_60m(dir: &std::path::Path, date: KstDate, written_at: i64, rows: &[(u16, u32, u32, u32, u32, u64)]) {
+        let count = rows.len();
+        let file = ClosedDayBars {
+            date,
+            period: ClosedMinutePeriod::M60,
+            written_at,
+            symbols: vec!["005930".to_owned()],
+            offsets: vec![0, count as u32],
+            minutes: rows.iter().map(|r| r.0).collect(),
+            open: rows.iter().map(|r| r.1).collect(),
+            high: rows.iter().map(|r| r.2).collect(),
+            low: rows.iter().map(|r| r.3).collect(),
+            close: rows.iter().map(|r| r.4).collect(),
+            volume: ClosedVolume::Wide(rows.iter().map(|r| r.5).collect()),
+            value: vec![0; count],
+        };
+        let path = crate::shared_data::closed_period_path(dir, &date.yyyymmdd(), ClosedMinutePeriod::M60);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, encode_day(&file)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn saved_120m_and_240m_bars_fold_closed_60m_files_and_todays_collected_minutes() {
+        use crate::shared_data::{DataKind, FeedWriter, Header, MinuteBar, MinuteInstrument, MinuteVenue, minute_path};
+
+        let tmp = tempfile::tempdir().unwrap();
+        write_closed_60m(
+            tmp.path(),
+            day(26),
+            1_800_000_100,
+            &[
+                (9 * 60, 50_000, 51_000, 49_500, 50_500, 100),
+                (10 * 60, 50_500, 52_000, 50_000, 51_500, 200),
+                (11 * 60, 51_500, 53_000, 51_000, 52_000, 300),
+                (12 * 60, 52_000, 54_000, 51_500, 53_000, 400),
+                (13 * 60, 53_000, 53_500, 51_000, 52_500, 500),
+                (14 * 60, 52_500, 55_000, 52_000, 54_500, 600),
+                (15 * 60, 54_500, 56_000, 54_000, 55_000, 700),
+            ],
+        );
+        write_closed_60m(
+            tmp.path(),
+            day(27),
+            1_800_000_200,
+            &[
+                (9 * 60, 55_000, 56_000, 54_500, 55_500, 10),
+                (10 * 60, 55_500, 57_000, 55_000, 56_500, 20),
+                (11 * 60, 56_500, 58_000, 56_000, 57_000, 30),
+            ],
+        );
+
+        let today = day(30);
+        let header = Header::new(DataKind::Minute, today, 1, 1, Vec::new());
+        let mut writer = FeedWriter::open_at(&minute_path(tmp.path(), &today.yyyymmdd(), "k1"), header).unwrap();
+        for (minute, o, h, l, c, v) in [
+            (9 * 60, 60_000.0, 60_500.0, 59_500.0, 60_200.0, 11),
+            (10 * 60, 60_200.0, 61_000.0, 60_000.0, 60_800.0, 22),
+            (11 * 60 + 30, 60_800.0, 61_500.0, 60_400.0, 61_200.0, 33),
+            (12 * 60 + 10, 61_200.0, 62_000.0, 61_000.0, 61_800.0, 44),
+        ] {
+            writer
+                .append(&MinuteBar {
+                    symbol: "005930".to_owned(),
+                    instrument: MinuteInstrument::Stock,
+                    venue: Some(MinuteVenue::Krx),
+                    minute,
+                    open: o,
+                    high: h,
+                    low: l,
+                    close: c,
+                    volume: v,
+                    value: 0,
+                    trades: 1,
+                    first_sec: u32::from(minute) * 60,
+                    last_sec: u32::from(minute) * 60,
+                })
+                .unwrap();
+        }
+        drop(writer);
+
+        let shared = SharedData::new();
+        shared.enable(tmp.path().to_owned());
+        shared.minutes.poll(tmp.path());
+        let bars = SavedBars::new(None, shared, Clock::frozen(kst(today, 12, 30, 0)));
+
+        let page_120 = bars.page(samsung(Venue::Krx, Period::M120), None, 20).await.unwrap();
+        let starts_120: Vec<KstTime> = page_120.bars.iter().map(|b| b.bucket.start()).collect();
+        assert_eq!(
+            starts_120,
+            [
+                kst(day(26), 8, 0, 0),
+                kst(day(26), 10, 0, 0),
+                kst(day(26), 12, 0, 0),
+                kst(day(26), 14, 0, 0),
+                kst(day(27), 8, 0, 0),
+                kst(day(27), 10, 0, 0),
+                kst(today, 8, 0, 0),
+                kst(today, 10, 0, 0),
+            ]
+        );
+        let d26_10 = page_120.bars[1].ohlcv;
+        assert_eq!((d26_10.open().centi(), d26_10.high().centi(), d26_10.low().centi(), d26_10.close().centi(), d26_10.volume().0), (5_050_000, 5_300_000, 5_000_000, 5_200_000, 500));
+        let d26_14 = page_120.bars[3].ohlcv;
+        assert_eq!((d26_14.open().centi(), d26_14.high().centi(), d26_14.low().centi(), d26_14.close().centi(), d26_14.volume().0), (5_250_000, 5_600_000, 5_200_000, 5_500_000, 1300));
+        let today_10 = page_120.bars[7].ohlcv;
+        assert_eq!((today_10.open().centi(), today_10.high().centi(), today_10.low().centi(), today_10.close().centi(), today_10.volume().0), (6_020_000, 6_150_000, 6_000_000, 6_120_000, 55));
+        assert_eq!(page_120.provenance.closed_through, Some(api::KstDate(day(27))));
+        assert_eq!(page_120.provenance.as_of, Some(UnixSeconds(1_800_000_200)));
+
+        let page_240 = bars.page(samsung(Venue::Krx, Period::M240), None, 20).await.unwrap();
+        let starts_240: Vec<KstTime> = page_240.bars.iter().map(|b| b.bucket.start()).collect();
+        assert_eq!(starts_240, [kst(day(26), 8, 0, 0), kst(day(26), 12, 0, 0), kst(day(27), 8, 0, 0), kst(today, 8, 0, 0)]);
+        let d26_08_240 = page_240.bars[0].ohlcv;
+        assert_eq!((d26_08_240.open().centi(), d26_08_240.high().centi(), d26_08_240.low().centi(), d26_08_240.close().centi(), d26_08_240.volume().0), (5_000_000, 5_300_000, 4_950_000, 5_200_000, 600));
+        let d26_12_240 = page_240.bars[1].ohlcv;
+        assert_eq!((d26_12_240.open().centi(), d26_12_240.high().centi(), d26_12_240.low().centi(), d26_12_240.close().centi(), d26_12_240.volume().0), (5_200_000, 5_600_000, 5_100_000, 5_500_000, 2200));
+        let today_08_240 = page_240.bars[3].ohlcv;
+        assert_eq!((today_08_240.open().centi(), today_08_240.high().centi(), today_08_240.low().centi(), today_08_240.close().centi(), today_08_240.volume().0), (6_000_000, 6_150_000, 5_950_000, 6_120_000, 66));
+
+        let latest_240 = bars.page(samsung(Venue::Krx, Period::M240), None, 2).await.unwrap();
+        assert_eq!(latest_240.bars.iter().map(|b| b.bucket.start()).collect::<Vec<_>>(), [kst(day(27), 8, 0, 0), kst(today, 8, 0, 0)]);
+        let older_240 = bars.page(samsung(Venue::Krx, Period::M240), latest_240.next_before, 2).await.unwrap();
+        assert_eq!(older_240.bars.iter().map(|b| b.bucket.start()).collect::<Vec<_>>(), [kst(day(26), 8, 0, 0), kst(day(26), 12, 0, 0)]);
+        assert_eq!(older_240.next_before, None);
     }
 }

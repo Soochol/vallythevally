@@ -199,7 +199,7 @@ impl Jump {
 async fn older_pages(bars: &BarService, key: SeriesKey, base: KstDate, column: &mut Column, prio: Priority) -> Result<Vec<Page>, BarError> {
     let now = bars.now();
     if let Some(c) = column.cont.clone().filter(|c| now.unix() - c.received_at.unix() < CONT_FRESH_SECS)
-        && let Some(fetched) = unless_cursor_lost(key, bars.fetch_direct(key, c.base, Some(&c.key), prio).await)?
+        && let Some(fetched) = unless_cursor_lost(key, bars.fetch(key, c.base, Some(&c), prio).await)?
     {
         let mut page = confirmed_page(fetched);
         if page.rows.is_empty() {
@@ -221,7 +221,7 @@ async fn older_pages(bars: &BarService, key: SeriesKey, base: KstDate, column: &
     let mut cont: Option<Cont> = None;
     let mut progress = PageProgress::new();
     loop {
-        let mut page = confirmed_page(bars.fetch_direct(key, base, cont.as_ref().map(|c| &c.key), prio).await?);
+        let mut page = confirmed_page(bars.fetch(key, base, cont.as_ref(), prio).await?);
         let page_oldest = page.rows.first().map(|b| b.bucket.start());
         let reached = match (page_oldest, target) {
             (Some(oldest_new), Some(t)) => oldest_new < t,

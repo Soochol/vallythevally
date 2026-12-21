@@ -2,6 +2,7 @@ import { effectiveRegularHours } from "../../api/directMarketRoute";
 import type { InvestorUnit } from "../../api/generated/InvestorUnit";
 import type { Period } from "../../api/generated/Period";
 import type { Venue } from "../../api/generated/Venue";
+import { PERIODS } from "../../lib/symbol";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { VaultAccountId } from "../config";
@@ -89,14 +90,14 @@ const INDEX_SYMBOL = /^IDX:[0-9]{3}$/;
 const THEME_CODE = /^[A-Za-z0-9]{1,6}$/;
 const KST_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const VENUES: ReadonlySet<string> = new Set<Venue>(["combined", "krx", "nxt"]);
-const PERIODS: ReadonlySet<string> = new Set<Period>(["1m", "3m", "5m", "10m", "15m", "30m", "60m", "D", "W", "M", "Q", "Y"]);
+const PERIOD_SET: ReadonlySet<string> = new Set<Period>(PERIODS);
 const INVESTOR_UNITS: ReadonlySet<string> = new Set<InvestorUnit>(["amount", "shares"]);
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isStockSymbol = (value: unknown): value is string => typeof value === "string" && STOCK_SYMBOL.test(value);
 const isIndexSymbol = (value: unknown): value is string => typeof value === "string" && INDEX_SYMBOL.test(value);
 const isVenue = (value: unknown): value is Venue => typeof value === "string" && VENUES.has(value);
-const isPeriod = (value: unknown): value is Period => typeof value === "string" && PERIODS.has(value);
+const isPeriod = (value: unknown): value is Period => typeof value === "string" && PERIOD_SET.has(value);
 const isInvestorUnit = (value: unknown): value is InvestorUnit => typeof value === "string" && INVESTOR_UNITS.has(value);
 const isIntIn = (value: unknown, min: number, max: number): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max;

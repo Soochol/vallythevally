@@ -74,6 +74,8 @@ const PERIOD_DEFAULT_KEYS: Partial<Record<Period, readonly KeyString[]>> = {
   "15m": ["Digit5"],
   "30m": ["Digit6"],
   "60m": ["Digit7"],
+  "120m": ["Digit8"],
+  "240m": ["Digit9"],
   D: ["KeyD"],
   W: ["KeyW"],
   M: ["KeyM"],

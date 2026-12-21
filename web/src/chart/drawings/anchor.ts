@@ -2,6 +2,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { Period } from "../../api/generated/Period";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { FineBarsReader, FineSpan } from "./finePeriod";
+import { type CalendarPeriod, isMinutePeriod, MINUTE_PERIOD_MINUTES } from "../../lib/symbol";
 import { toChartTime } from "../../lib/time";
 import type { ToolContext } from "./toolSpec";
 import type { DrawingPoint, ScreenPoint } from "./types";
@@ -36,19 +37,7 @@ export function timelineOf(bars: readonly Bar[], period: Period): Timeline {
 const DAY = 86_400;
 export const MAX_FUTURE_BARS = 5_000;
 
-type CalendarPeriod = "D" | "W" | "M" | "Q" | "Y";
-
-const MINUTES: Record<Exclude<Period, CalendarPeriod>, number> = {
-  "1m": 1,
-  "3m": 3,
-  "5m": 5,
-  "10m": 10,
-  "15m": 15,
-  "30m": 30,
-  "60m": 60,
-};
-
-const isCalendar = (period: Period): period is CalendarPeriod => period === "D" || period === "W" || period === "M" || period === "Q" || period === "Y";
+const MINUTES = MINUTE_PERIOD_MINUTES;
 
 const TYPICAL_LENGTH: Record<CalendarPeriod, number> = { D: (7 / 5) * DAY, W: 7 * DAY, M: 30.44 * DAY, Q: 91.31 * DAY, Y: 365.25 * DAY };
 const MONTHS_PER_BAR = { M: 1, Q: 3, Y: 12 } as const;
@@ -123,7 +112,7 @@ const futureCache = new WeakMap<Timeline, UnixSeconds[]>();
 function futureStart(tl: Timeline, n: number): UnixSeconds | null {
   const last = tl.starts.at(-1);
   if (last === undefined || n > MAX_FUTURE_BARS) return null;
-  if (!isCalendar(tl.period)) return last + n * MINUTES[tl.period] * 60;
+  if (isMinutePeriod(tl.period)) return last + n * MINUTES[tl.period] * 60;
   let future = futureCache.get(tl);
   if (future === undefined) {
     future = [];
@@ -163,7 +152,7 @@ function startBefore(period: Period, first: UnixSeconds, n: number): UnixSeconds
 }
 
 function pastIndex(period: Period, first: UnixSeconds, t: UnixSeconds): number | null {
-  const typical = isCalendar(period) ? TYPICAL_LENGTH[period] : MINUTES[period] * 60;
+  const typical = isMinutePeriod(period) ? MINUTES[period] * 60 : TYPICAL_LENGTH[period];
   let n = Math.max(1, Math.ceil((first - t) / typical));
   if (!Number.isSafeInteger(n) || !Number.isFinite(startBefore(period, first, n))) return null;
   while (startBefore(period, first, n) > t) n++;

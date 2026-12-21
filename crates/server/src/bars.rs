@@ -9,7 +9,8 @@ use std::fmt;
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use domain::{BarSource, Bucket, ConfirmedBar, Feed, KstDate, KstTime, Ohlcv, Period, SeriesKey, Venue, Volume};
+use domain::{BarSource, Bucket, ConfirmedBar, Feed, KstDate, KstTime, SeriesKey, Venue};
+use kiwoom_core::market::bars::{RollupStalled, RollupState, RollupStep};
 
 use crate::clock::Clock;
 use crate::jump_bars::{JumpPage, JumpTable};
@@ -146,12 +147,10 @@ pub(crate) struct Cont {
     /// 이 키를 낸 조회의 `base_dt`. 이어 받을 때도 같은 본문을 보낸다.
     pub(crate) base: KstDate,
     pub(crate) received_at: KstTime,
-    pending_months: Vec<PeriodBar>,
-    months_before: Option<KstTime>,
+    pending_source: Vec<PeriodBar>,
+    source_before: Option<KstTime>,
 }
 
-const MAX_STAGNANT_MONTHLY_PAGES: usize = 8;
-const MAX_REPEATED_MONTHLY_CURSOR: usize = 3;
 pub(crate) const MAX_PAGINATION_PAGES: usize = 512;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -210,41 +209,6 @@ impl ExtendGuard {
         self.steps += 1;
         let advanced = after_len > before_len && after_oldest.is_some_and(|t| before_oldest.is_none_or(|old| t < old));
         !advanced || self.steps >= MAX_PAGINATION_PAGES
-    }
-}
-
-struct MonthlyProgress {
-    oldest: Option<KstTime>,
-    cursor: Option<Cursor>,
-    stagnant: usize,
-    repeated: usize,
-}
-
-impl MonthlyProgress {
-    fn new(cont: Option<&Cont>) -> Self {
-        MonthlyProgress {
-            oldest: cont.and_then(|c| c.pending_months.first().map(|m| m.bucket.start()).or(c.months_before)),
-            cursor: cont.map(|c| c.key.clone()),
-            stagnant: 0,
-            repeated: 0,
-        }
-    }
-
-    fn advance(&mut self, oldest: Option<KstTime>, cursor: &Cursor) -> Result<(), BarError> {
-        if oldest.is_some_and(|t| self.oldest.is_none_or(|old| t < old)) {
-            self.oldest = oldest;
-            self.stagnant = 0;
-            self.repeated = 0;
-        } else {
-            self.stagnant += 1;
-            self.repeated = if self.cursor.as_ref() == Some(cursor) { self.repeated + 1 } else { 0 };
-        }
-        self.cursor = Some(cursor.clone());
-        if self.stagnant >= MAX_STAGNANT_MONTHLY_PAGES || self.repeated >= MAX_REPEATED_MONTHLY_CURSOR {
-            Err(BarError::IncompleteHistory)
-        } else {
-            Ok(())
-        }
     }
 }
 
@@ -611,56 +575,44 @@ impl BarService {
         }
     }
 
-    async fn fetch(&self, key: SeriesKey, base: KstDate, cont: Option<&Cont>, prio: Priority) -> Result<Fetched, BarError> {
-        if key.period != Period::Quarter {
+    pub(crate) async fn fetch(&self, key: SeriesKey, base: KstDate, cont: Option<&Cont>, prio: Priority) -> Result<Fetched, BarError> {
+        let Some(source_period) = key.period.rollup_source() else {
             return self.fetch_direct(key, base, cont.map(|c| &c.key), prio).await;
-        }
-        let monthly = SeriesKey { period: Period::Month, ..key };
-        let before = cont.and_then(|c| c.months_before);
+        };
+        let target = key.period;
+        let source_key = SeriesKey { period: source_period, ..key };
         let mut cursor = cont.cloned();
-        let mut progress = MonthlyProgress::new(cont);
-        let mut months = cursor.as_ref().map(|c| c.pending_months.clone()).unwrap_or_default();
+        let mut rollup = RollupState::new(
+            target,
+            cont.and_then(|c| c.source_before),
+            cont.map(|c| c.pending_source.clone()).unwrap_or_default(),
+            cont.map(|c| c.key.as_str()),
+        );
         loop {
-            let page = self.fetch_direct(monthly, base, cursor.as_ref().map(|c| &c.key), prio).await?;
-            let mut rows: Vec<_> = page.rows.into_iter().filter(|r| before.is_none_or(|t| r.bucket.start() < t)).collect();
-            rows.extend(months);
-            rows.sort_by_key(|r| r.bucket);
-            rows.dedup_by_key(|r| r.bucket);
-            let pending_end = rows.first().filter(|r| page.next.is_some() && r.bucket.start() != Period::Quarter.bucket(r.bucket.start()).start())
-                .map_or(0, |r| rows.partition_point(|m| Period::Quarter.bucket(m.bucket.start()) == Period::Quarter.bucket(r.bucket.start())));
-            months = rows.drain(..pending_end).collect();
-            let quarters = quarterly_rows(&rows);
-            cursor = page.next;
-            if !quarters.is_empty() || cursor.is_none() {
-                if let Some(c) = &mut cursor {
-                    c.pending_months = months;
-                    c.months_before = quarters.first().map(|q| q.bucket.start()).or(before);
+            let page = self.fetch_direct(source_key, base, cursor.as_ref().map(|c| &c.key), prio).await?;
+            let can_split_oldest = page.next.as_ref().is_some_and(|next| !(target.is_intraday() && next.key.as_str() == crate::shared_reads::BEFORE_COLLECTED_DAY));
+            match rollup.push_page(page.rows, page.next.as_ref().map(|c| c.key.as_str()), can_split_oldest) {
+                Ok(RollupStep::Ready { rows, carry, next_before }) => {
+                    let mut next = page.next;
+                    if let Some(c) = &mut next {
+                        c.pending_source = carry;
+                        c.source_before = next_before;
+                    }
+                    return Ok(Fetched { rows, next });
                 }
-                return Ok(Fetched { rows: quarters, next: cursor });
+                Ok(RollupStep::More) => {
+                    cursor = page.next;
+                }
+                Err(RollupStalled) => return Err(BarError::IncompleteHistory),
             }
-            progress.advance(months.first().map(|m| m.bucket.start()), &cursor.as_ref().expect("원점 전의 연속조회").key)?;
         }
     }
 
-    pub(crate) async fn fetch_direct(&self, key: SeriesKey, base: KstDate, cont: Option<&Cursor>, prio: Priority) -> Result<Fetched, BarError> {
+    async fn fetch_direct(&self, key: SeriesKey, base: KstDate, cont: Option<&Cursor>, prio: Priority) -> Result<Fetched, BarError> {
         let scope = MergeScope::Bars(self.resets.load(Ordering::SeqCst));
         let page = self.source.chart_page(key, base, cont.cloned(), prio, scope).await?;
-        Ok(Fetched { rows: page.bars, next: page.next.map(|key| Cont { key, base, received_at: self.clock.now(), pending_months: Vec::new(), months_before: None }) })
+        Ok(Fetched { rows: page.bars, next: page.next.map(|key| Cont { key, base, received_at: self.clock.now(), pending_source: Vec::new(), source_before: None }) })
     }
-}
-
-fn quarterly_rows(months: &[PeriodBar]) -> Vec<PeriodBar> {
-    let mut quarters: Vec<PeriodBar> = Vec::new();
-    for month in months {
-        let bucket = Period::Quarter.bucket(month.bucket.start());
-        if let Some(q) = quarters.last_mut().filter(|q| q.bucket == bucket) {
-            let (a, b) = (q.ohlcv, month.ohlcv);
-            q.ohlcv = Ohlcv::try_new(a.open(), a.high().max(b.high()), a.low().min(b.low()), b.close(), Volume(a.volume().0.saturating_add(b.volume().0))).expect("월봉의 OHLCV 집계");
-        } else {
-            quarters.push(PeriodBar { bucket, ohlcv: month.ohlcv });
-        }
-    }
-    quarters
 }
 
 /// 아직 확정되지 않은 구간(가장 늦은 행)은 현재 봉으로 떼어 낸다. 캐시에는 확정 봉만 들어간다.
@@ -705,7 +657,7 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
     use std::time::Duration;
 
-    use domain::{Market, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Weekday};
+    use domain::{Market, Period, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Weekday};
     use serde_json::json;
 
     use super::*;
@@ -1756,5 +1708,120 @@ mod tests {
             fn program_trades_page(&self, _: domain::StockCode, _: domain::KstDate, _: Option<Cursor>, _: Priority) -> futures::future::BoxFuture<'_, Result<crate::market_source::TapePage<crate::api::ProgramTradePoint>, SourceError>> { unreachable!() }
         }
         assert_eq!(require_feature(&EmptySource, MarketFeature::Quotes), Err(BarError::Unsupported(MarketFeature::Quotes)));
+    }
+
+    fn minute60_harness(now: KstTime, pages: Vec<Vec<(&str, [u64; 5])>>) -> Harness {
+        let pages: Vec<Vec<_>> = pages.into_iter().map(|p| p.into_iter().map(|(tm, values)| (tm.to_owned(), values)).collect()).collect();
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, move |s| {
+            if s.api_id == ApiId::Au10001 {
+                return token(1);
+            }
+            let api = s.api_id.market().unwrap();
+            assert!(matches!(api, ApiId::Ka10080 | ApiId::Ka20005), "{api:?}");
+            let req_body: serde_json::Value = serde_json::from_str(&s.body).unwrap();
+            assert_eq!(req_body["tic_scope"], "60");
+            let offset: usize = s.cont.as_deref().unwrap_or("0").parse().unwrap();
+            let rows: Vec<_> = pages[offset]
+                .iter()
+                .map(|(tm, [o, h, l, c, v])| json!({
+                    "cntr_tm": tm,
+                    "open_pric": o.to_string(),
+                    "high_pric": h.to_string(),
+                    "low_pric": l.to_string(),
+                    "cur_prc": c.to_string(),
+                    "trde_qty": v.to_string(),
+                }))
+                .collect();
+            let next = (offset + 1 < pages.len()).then(|| (offset + 1).to_string());
+            ok(json!({array_of(api): rows, "return_code": 0}), next.as_deref())
+        }));
+        let clock = Clock::fake(now);
+        let rest = KiwoomRest::new(Arc::new(fake.clone()), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone());
+        let symbols = Arc::new(SymbolDirectory::default());
+        symbols.replace(Directory::build(vec![SymbolInfo { symbol: Symbol::parse(SAMSUNG).unwrap(), name: "삼성전자".into(), kind: SymbolKind::Common, market: Market::Kospi, nxt_enabled: true }]));
+        Harness { fake, bars: Arc::new(BarService::new(rest, symbols, clock.clone())), clock }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn m120_and_m240_rollup_from_60m_holds_split_buckets_and_sends_tic_scope_60() {
+        let now = kst(date(2026, 11, 9), 12, 30, 0);
+        let pages = vec![
+            vec![
+                ("20261109120000", [500, 560, 490, 540, 50]),
+                ("20261109110000", [420, 480, 410, 470, 40]),
+            ],
+            vec![
+                ("20261109100000", [380, 450, 360, 420, 30]),
+                ("20261109090000", [340, 390, 320, 370, 20]),
+            ],
+            vec![
+                ("20261109080000", [300, 350, 290, 330, 10]),
+                ("20261106150000", [260, 280, 240, 270, 8]),
+                ("20261106140000", [220, 270, 210, 250, 7]),
+            ],
+        ];
+
+        for symbol in [SAMSUNG, "IDX:001"] {
+            let scale = if symbol == SAMSUNG { 100 } else { 1 };
+
+            let h120 = minute60_harness(now, pages.clone());
+            let k120 = key(symbol, Period::M120);
+            let raw_page1 = h120.bars.fetch(k120, now.kst_date(), None, Priority::Screen).await.unwrap();
+            assert_eq!(raw_page1.rows.iter().map(|r| r.bucket.start()).collect::<Vec<_>>(), [kst(date(2026, 11, 9), 12, 0, 0)]);
+            let raw_page2 = h120.bars.fetch(k120, now.kst_date(), raw_page1.next.as_ref(), Priority::Screen).await.unwrap();
+            assert_eq!(raw_page2.rows.iter().map(|r| r.bucket.start()).collect::<Vec<_>>(), [kst(date(2026, 11, 9), 10, 0, 0)]);
+            assert_eq!(prices(&raw_page2.rows[0]), [380 * scale, 480 * scale, 360 * scale, 470 * scale, 70]);
+
+            let h120_full = minute60_harness(now, pages.clone());
+            let first = h120_full.bars.page(k120, None, 1).await.unwrap();
+            assert_eq!(first.current.unwrap().bucket.start(), kst(date(2026, 11, 9), 12, 0, 0));
+            assert_eq!(first.bars.len(), 1);
+            assert_eq!(first.bars[0].bucket.start(), kst(date(2026, 11, 9), 10, 0, 0));
+            assert_eq!(prices(&PeriodBar { bucket: first.bars[0].bucket, ohlcv: first.bars[0].ohlcv }), [380 * scale, 480 * scale, 360 * scale, 470 * scale, 70]);
+            let older = h120_full.bars.page(k120, first.next_before, 10).await.unwrap();
+            assert_eq!(older.next_before, None);
+            assert_eq!(older.bars.iter().map(|b| b.bucket.start()).collect::<Vec<_>>(), [kst(date(2026, 11, 6), 14, 0, 0), kst(date(2026, 11, 9), 8, 0, 0)]);
+            assert_eq!(prices(&PeriodBar { bucket: older.bars[0].bucket, ohlcv: older.bars[0].ohlcv }), [220 * scale, 280 * scale, 210 * scale, 270 * scale, 15]);
+            assert_eq!(prices(&PeriodBar { bucket: older.bars[1].bucket, ohlcv: older.bars[1].ohlcv }), [300 * scale, 390 * scale, 290 * scale, 370 * scale, 30]);
+            for call in h120_full.chart_calls() {
+                let req = body(&call);
+                assert_eq!(req["tic_scope"], "60");
+                assert_ne!(req["tic_scope"], "120");
+                assert_ne!(req["tic_scope"], "240");
+            }
+
+            let h240 = minute60_harness(now, pages.clone());
+            let k240 = key(symbol, Period::M240);
+            let page240 = h240.bars.page(k240, None, 10).await.unwrap();
+            assert_eq!(page240.current.unwrap().bucket.start(), kst(date(2026, 11, 9), 12, 0, 0));
+            assert_eq!(page240.bars.iter().map(|b| b.bucket.start()).collect::<Vec<_>>(), [kst(date(2026, 11, 6), 12, 0, 0), kst(date(2026, 11, 9), 8, 0, 0)]);
+            assert_eq!(prices(&PeriodBar { bucket: page240.bars[0].bucket, ohlcv: page240.bars[0].ohlcv }), [220 * scale, 280 * scale, 210 * scale, 270 * scale, 15]);
+            assert_eq!(prices(&PeriodBar { bucket: page240.bars[1].bucket, ohlcv: page240.bars[1].ohlcv }), [300 * scale, 480 * scale, 290 * scale, 470 * scale, 100]);
+            assert_eq!(page240.next_before, None);
+            for call in h240.chart_calls() {
+                let req = body(&call);
+                assert_eq!(req["tic_scope"], "60");
+                assert_ne!(req["tic_scope"], "120");
+                assert_ne!(req["tic_scope"], "240");
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn kiwoom_market_source_rejects_direct_rollup_periods_without_sending() {
+        let fake = Arc::new(FakeTransport::new(Duration::ZERO, |_| panic!("unexpected transport call")));
+        let clock = Clock::fake(monday_night());
+        let rest = KiwoomRest::new(Arc::new(fake.clone()), KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock);
+        for period in [Period::M120, Period::M240, Period::Quarter] {
+            for k in [
+                key(SAMSUNG, period),
+                SeriesKey::new(Feed::new(Symbol::parse(SAMSUNG).unwrap(), Some(Venue::Combined)).unwrap(), period, domain::BarSession::Regular),
+                key("IDX:001", period),
+            ] {
+                let err = rest.chart_page(k, date(2026, 11, 9), None, Priority::Screen, MergeScope::Shared).await.unwrap_err();
+                assert!(matches!(err, SourceError::Malformed(_)), "{k:?}: {err:?}");
+            }
+        }
+        assert!(fake.market_sent().is_empty());
     }
 }

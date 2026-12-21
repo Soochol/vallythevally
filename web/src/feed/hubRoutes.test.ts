@@ -8,7 +8,7 @@ import { EMPTY_BROKER_STATE, reduceBrokers, type BrokerState } from "../features
 import type { HubFeed } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
 import { createConnectedFeedHarness } from "./feedTestHarness";
-import { combinedBarsOnly, hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, recoverAppendSnapshot, UNSEQUENCED_HUB_BAR } from "./hubRoutes";
+import { bucketOf, combinedBarsOnly, hubBarRoute, hubFeedRoute, legacyAfterHours, legacyBook, legacyBrokers, legacyProgramRow, legacyTrade, periodStartMs, recoverAppendSnapshot, UNSEQUENCED_HUB_BAR } from "./hubRoutes";
 import { RECONNECT_DELAYS_MS, type HubEvent, type StreamRef } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "krx", symbol: "005930" };
@@ -945,7 +945,7 @@ describe("허브 분봉 증분 접기 성능·정확성", () => {
       push("delta", [trackedMinute(i)]);
     }
     expect(sortSpy).not.toHaveBeenCalled();
-    expect(highReads).toBe(420);
+    expect(highReads).toBe(360);
     sortSpy.mockRestore();
 
     const latest = got.at(-1);
@@ -962,6 +962,19 @@ describe("허브 분봉 증분 접기 성능·정확성", () => {
       sub: "d-inc",
       seq: UNSEQUENCED_HUB_BAR,
       bar: { t: KST_DAY / 1000, o: 69_000, h: 80_000, l: 68_800, c: 70_050 + 239, v: 1_000 + 181 * 10 },
+    });
+
+    const evictSortSpy = vi.spyOn(Array.prototype, "sort");
+    for (let i = 240; i < 560; i++) {
+      push("delta", [trackedMinute(i)]);
+    }
+    expect(evictSortSpy).not.toHaveBeenCalled();
+    evictSortSpy.mockRestore();
+    expect(got.at(-1)).toEqual({
+      type: "bar",
+      sub: "d-inc",
+      seq: UNSEQUENCED_HUB_BAR,
+      bar: { t: KST_DAY / 1000, o: 69_000, h: 80_000, l: 68_800, c: 70_050 + 559, v: 1_000 + 501 * 10 },
     });
     stop();
   });
@@ -1256,5 +1269,212 @@ describe("정규장 허브·직결 실시간 봉 필터링", () => {
       stop();
       useServerCalendarStore.setState({ closedDays: [], openOverrides: [], tradingHours: {} });
     }
+  });
+});
+
+describe("120분·240분 KST 정렬과 장기 버퍼 누적", () => {
+  const kstMs = (hh: number, mm: number) =>
+    Date.parse(`2026-12-01T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+09:00`);
+
+  test("KST 09:00·11:30·13:00·16:00·18:30 체결이 서버와 같은 120분·240분 구간에 들어간다", () => {
+    expect(bucketOf(kstMs(9, 0), 120)).toBe(kstMs(8, 0));
+    expect(bucketOf(kstMs(11, 30), 120)).toBe(kstMs(10, 0));
+    expect(bucketOf(kstMs(13, 0), 120)).toBe(kstMs(12, 0));
+    expect(bucketOf(kstMs(16, 0), 120)).toBe(kstMs(16, 0));
+    expect(bucketOf(kstMs(18, 30), 120)).toBe(kstMs(18, 0));
+
+    expect(bucketOf(kstMs(9, 0), 240)).toBe(kstMs(8, 0));
+    expect(bucketOf(kstMs(11, 30), 240)).toBe(kstMs(8, 0));
+    expect(bucketOf(kstMs(13, 0), 240)).toBe(kstMs(12, 0));
+    expect(bucketOf(kstMs(16, 0), 240)).toBe(kstMs(16, 0));
+    expect(bucketOf(kstMs(18, 30), 240)).toBe(kstMs(16, 0));
+
+    const { feed, subs } = fakeFeed();
+    const got120: SubEvent[] = [];
+    const got240: SubEvent[] = [];
+    const route = hubBarRoute(feed);
+    const stop120 = route.subscribe({ symbol: "005930", venue: "combined", period: "120m" }, "m120", (e) => got120.push(e));
+    const stop240 = route.subscribe({ symbol: "005930", venue: "combined", period: "240m" }, "m240", (e) => got240.push(e));
+    const push = (kind: "snapshot" | "delta", hh: number, mm: number, price: number) =>
+      subs[0]!.handler({
+        type: "frame",
+        stream: subs[0]!.ref,
+        frame: {
+          kind,
+          venue: "combined",
+          symbol: 1,
+          sequence: 1,
+          body: {
+            channel: "bars",
+            data: {
+              coveredFromMs: kstMs(8, 0),
+              bars: [{ startMs: kstMs(hh, mm), open: price, high: price, low: price, close: price, volume: 1 }],
+            },
+          },
+        },
+      });
+    push("snapshot", 9, 0, 70_000);
+    push("delta", 11, 30, 71_000);
+    push("delta", 13, 0, 72_000);
+    push("delta", 16, 0, 73_000);
+    push("delta", 18, 30, 74_000);
+
+    const emittedStarts = (events: readonly SubEvent[]) =>
+      events.flatMap((e) => (e.type === "subscribed" && e.current ? [e.current.t] : e.type === "bar" ? [e.bar.t] : []));
+    expect(emittedStarts(got120)).toEqual([kstMs(8, 0), kstMs(10, 0), kstMs(12, 0), kstMs(16, 0), kstMs(18, 0)].map((ms) => ms / 1000));
+    expect(emittedStarts(got240)).toEqual([kstMs(8, 0), kstMs(8, 0), kstMs(12, 0), kstMs(16, 0), kstMs(16, 0)].map((ms) => ms / 1000));
+    stop120();
+    stop240();
+  });
+
+  test("240분 봉 전체(KST 08:00~11:59) 240개 연속 1분봉 누적 후 12:00에 초반 시가·고가·저가·거래량이 온전한 봉을 확정한다", () => {
+    const { feed, subs } = fakeFeed();
+    const got: SubEvent[] = [];
+    const route = hubBarRoute(feed);
+    const stop = route.subscribe({ symbol: "005930", venue: "combined", period: "240m" }, "m240", (e) => got.push(e));
+    const startMs = kstMs(8, 0);
+    const barAt = (i: number): MinuteBar => {
+      const open = i === 0 ? 70_000 : 71_000;
+      const high = i === 5 ? 79_500 : 71_500;
+      const low = i === 10 ? 61_200 : 70_500;
+      const close = i === 239 ? 72_300 : 71_000;
+      return { startMs: startMs + i * 60_000, open, high: Math.max(open, high, close), low: Math.min(open, low, close), close, volume: 10 };
+    };
+    subs[0]!.handler({
+      type: "frame",
+      stream: subs[0]!.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: startMs, bars: [barAt(0)] } } },
+    });
+    for (let i = 1; i < 240; i++) {
+      subs[0]!.handler({
+        type: "frame",
+        stream: subs[0]!.ref,
+        frame: { kind: "delta", venue: "combined", symbol: 1, sequence: i + 1, body: { channel: "bars", data: { coveredFromMs: startMs, bars: [barAt(i)] } } },
+      });
+    }
+    const beforeClose = got.at(-1);
+    expect(beforeClose).toEqual({
+      type: "bar",
+      sub: "m240",
+      seq: UNSEQUENCED_HUB_BAR,
+      bar: { t: startMs / 1000, o: 70_000, h: 79_500, l: 61_200, c: 72_300, v: 2_400 },
+    });
+
+    subs[0]!.handler({
+      type: "frame",
+      stream: subs[0]!.ref,
+      frame: { kind: "delta", venue: "combined", symbol: 1, sequence: 241, body: { channel: "bars", data: { coveredFromMs: startMs, bars: [{ startMs: kstMs(12, 0), open: 72_400, high: 72_500, low: 72_300, close: 72_450, volume: 5 }] } } },
+    });
+    const confirmed = got.find((e) => e.type === "confirmed");
+    expect(confirmed).toEqual({
+      type: "confirmed",
+      sub: "m240",
+      seq: UNSEQUENCED_HUB_BAR,
+      bar: { t: startMs / 1000, o: 70_000, h: 79_500, l: 61_200, c: 72_300, v: 2_400 },
+    });
+    expect(got.filter((e) => e.type === "resync")).toHaveLength(0);
+    stop();
+  });
+
+  test("늦게 합류한 240분 탭이 60분 상한 허브 스냅샷을 받으면 미완성 봉 대신 REST 시드로 보완한다", async () => {
+    const { feed, subs } = fakeFeed();
+    const got: SubEvent[] = [];
+    const startMs = kstMs(8, 0);
+    let seedRequests = 0;
+    const past = async () => {
+      seedRequests += 1;
+      return {
+        symbol: "005930",
+        venue: "combined" as const,
+        period: "240m" as const,
+        bars: [],
+        current: { t: startMs / 1000, o: 70_000, h: 79_500, l: 61_200, c: 71_000, v: 1_500 },
+        nextBefore: null,
+        seq: null,
+        asOf: kstMs(10, 30) / 1000,
+      };
+    };
+    const route = hubBarRoute(feed, async () => null, () => kstMs(10, 30), past);
+    const stop = route.subscribe({ symbol: "005930", venue: "combined", period: "240m" }, "late240", (e) => got.push(e));
+
+    const cappedBars: MinuteBar[] = Array.from({ length: 60 }, (_, i) => ({
+      startMs: kstMs(9, 30) + i * 60_000,
+      open: 71_000,
+      high: 71_200,
+      low: 70_900,
+      close: 71_100,
+      volume: 10,
+    }));
+    subs[0]!.handler({
+      type: "frame",
+      stream: subs[0]!.ref,
+      frame: { kind: "snapshot", venue: "combined", symbol: 1, sequence: 1, body: { channel: "bars", data: { coveredFromMs: startMs, bars: cappedBars } } },
+    });
+    expect(got).toEqual([{ type: "subscribed", sub: "late240", seq: UNSEQUENCED_HUB_BAR, current: null }]);
+    expect(seedRequests).toBe(1);
+    await flush();
+    expect(got.at(-1)).toEqual({
+      type: "bar",
+      sub: "late240",
+      seq: UNSEQUENCED_HUB_BAR,
+      bar: { t: startMs / 1000, o: 70_000, h: 79_500, l: 61_200, c: 71_100, v: 1_500 },
+    });
+    stop();
+  });
+
+  test("정규장 전용 240분 탭이 15:15~16:14 60분 상한 스냅샷을 받으면 잘린 12:00 봉 대신 REST 시드로 보완한다", async () => {
+    const { feed, subs } = fakeFeed();
+    const got: SubEvent[] = [];
+    const bucket12 = kstMs(12, 0);
+    let seedRequests = 0;
+    const past = async () => {
+      seedRequests += 1;
+      return {
+        symbol: "005930",
+        venue: "combined" as const,
+        period: "240m" as const,
+        bars: [],
+        current: { t: bucket12 / 1000, o: 70_000, h: 74_000, l: 69_500, c: 72_000, v: 2_000 },
+        nextBefore: null,
+        seq: null,
+        asOf: kstMs(16, 15) / 1000,
+      };
+    };
+    const route = hubBarRoute(feed, async () => null, () => kstMs(16, 15), past);
+    const stop = route.subscribe(
+      { symbol: "005930", venue: "combined", period: "240m", regularHours: true },
+      "late240-reg",
+      (e) => got.push(e),
+    );
+
+    const cappedBars: MinuteBar[] = Array.from({ length: 60 }, (_, i) => ({
+      startMs: kstMs(15, 15) + i * 60_000,
+      open: 72_000,
+      high: 72_200,
+      low: 71_900,
+      close: 72_100,
+      volume: 10,
+    }));
+    subs[0]!.handler({
+      type: "frame",
+      stream: subs[0]!.ref,
+      frame: {
+        kind: "snapshot",
+        venue: "combined",
+        symbol: 1,
+        sequence: 1,
+        body: { channel: "bars", data: { coveredFromMs: kstMs(8, 0), bars: cappedBars } },
+      },
+    });
+    expect(got).toEqual([{ type: "subscribed", sub: "late240-reg", seq: UNSEQUENCED_HUB_BAR, current: null }]);
+    expect(seedRequests).toBe(1);
+    await flush();
+    expect(got.at(-1)).toEqual({
+      type: "bar",
+      sub: "late240-reg",
+      seq: UNSEQUENCED_HUB_BAR,
+      bar: { t: bucket12 / 1000, o: 70_000, h: 74_000, l: 69_500, c: 72_100, v: 2_000 },
+    });
+    stop();
   });
 });

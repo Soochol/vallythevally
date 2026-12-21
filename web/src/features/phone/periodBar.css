@@ -47,7 +47,7 @@
 }
 
 .phone-period-chip-minute {
-  flex: 1.15 1 0;
+  flex: 1.15 0 auto;
 }
 
 .phone-period-chip[aria-pressed="true"] {
@@ -96,7 +96,7 @@
 
 .phone-minute-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--s1);
 }
 
