@@ -93,15 +93,18 @@ export function previewBoxes(input: {
     };
   });
   for (const float of dock.floats) {
-    const kind = kindById.get(float.window);
+    const activeKind = kindById.get(float.active) ?? kindById.get(float.tabs[0]!);
+    const baseName = activeKind !== undefined ? WINDOW_KINDS[activeKind].name : "";
+    const extraTabs = float.tabs.length - 1;
+    const label = baseName && extraTabs > 0 ? `${baseName} +${extraTabs}` : baseName;
     boxes.push({
-      id: float.window,
+      id: float.id,
       x: clamp(float.rect.x, 0, 1) * 100,
       y: clamp(float.rect.y, 0, 1) * 100,
       w: clamp(float.rect.w, 0.04, 1) * 100,
       h: clamp(float.rect.h, 0.06, 1) * 100,
-      wide: kind !== undefined && WINDOW_KINDS[kind].home === "wide",
-      label: kind !== undefined ? WINDOW_KINDS[kind].name : "",
+      wide: activeKind !== undefined && WINDOW_KINDS[activeKind].home === "wide",
+      label,
     });
   }
   return boxes;

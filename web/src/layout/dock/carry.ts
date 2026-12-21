@@ -1,5 +1,6 @@
 import type { WindowId } from "../kinds";
 import type { DockNode, DockPlacement } from "../placement";
+import { isFloating } from "./floats";
 import { findGroup, groupOfWindow, listGroups, newGroupId, nodeAt, putTab, replaceAt, updateSplit, withoutWindow, type Branch, type SplitNode, type SplitPath } from "./tree";
 
 const groupIds = (node: DockNode): Set<string> => new Set(listGroups(node).map((group) => group.id));
@@ -72,7 +73,7 @@ export function carryMove(saved: DockPlacement, drawn: DockPlacement, next: Dock
   if (order) return reorderHome(saved, order, window);
   const rest = withoutWindow(saved, window);
   if (!rest) return saved;
-  if (next.floats.some((float) => float.window === window)) return { root: rest.root, floats: next.floats };
+  if (isFloating(next, window)) return { root: rest.root, floats: next.floats };
   const path = pathOfWindow(next.root, window);
   const target = groupOfWindow(next.root, window);
   if (!path || !target) return saved;

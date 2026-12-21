@@ -3,15 +3,39 @@ import type { StripView } from "./tabStrip";
 
 export const TAB_SCROLL_SELECTOR = "[data-tab-scroll]";
 
-export function stripUnder(root: HTMLElement, point: { x: number; y: number }): { group: string; scroller: HTMLElement } | null {
-  for (const strip of root.querySelectorAll<HTMLElement>("[data-dock-group] > .dock-tabs")) {
-    const box = strip.getBoundingClientRect();
-    if (point.x < box.left || point.x >= box.right || point.y < box.top || point.y >= box.bottom) continue;
-    const group = strip.parentElement?.dataset.dockGroup;
-    const scroller = strip.querySelector<HTMLElement>(TAB_SCROLL_SELECTOR);
-    return group && scroller ? { group, scroller } : null;
+export type StripHost = { kind: "group"; id: string } | { kind: "float"; id: string };
+export type DockHit =
+  | { kind: "strip"; host: StripHost; scroller: HTMLElement }
+  | { kind: "float-cover" };
+
+export function dockHitAt(root: HTMLElement, point: { x: number; y: number }, ignoreFloatId?: string | null): DockHit | null {
+  for (const element of document.elementsFromPoint(point.x, point.y)) {
+    if (element.closest(".window-resize")) continue;
+    const frame = element.closest<HTMLElement>("[data-dock-group], [data-dock-float-id]");
+    if (!frame || !root.contains(frame)) continue;
+    if (frame.dataset.dockFloatId !== undefined) {
+      if (ignoreFloatId && frame.dataset.dockFloatId === ignoreFloatId) continue;
+      const strip = element.closest<HTMLElement>(".window-head");
+      const scroller = strip && frame.contains(strip) ? strip.querySelector<HTMLElement>(TAB_SCROLL_SELECTOR) : null;
+      return scroller ? { kind: "strip", host: { kind: "float", id: frame.dataset.dockFloatId }, scroller } : { kind: "float-cover" };
+    }
+    if (frame.dataset.dockGroup !== undefined) {
+      const strip = element.closest<HTMLElement>(".dock-tabs");
+      if (!strip || !frame.contains(strip)) return null;
+      const scroller = strip.querySelector<HTMLElement>(TAB_SCROLL_SELECTOR);
+      return scroller ? { kind: "strip", host: { kind: "group", id: frame.dataset.dockGroup }, scroller } : null;
+    }
   }
   return null;
+}
+
+export function hostSelector(host: StripHost): string {
+  const id = CSS.escape(host.id);
+  return host.kind === "group" ? `[data-dock-group="${id}"]` : `[data-dock-float-id="${id}"]`;
+}
+
+export function scrollerForHost(root: HTMLElement, host: StripHost): HTMLElement | null {
+  return root.querySelector<HTMLElement>(`${hostSelector(host)} ${TAB_SCROLL_SELECTOR}`);
 }
 
 export function readStripView(scroller: HTMLElement): StripView {

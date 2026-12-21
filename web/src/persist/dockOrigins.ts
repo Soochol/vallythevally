@@ -1,5 +1,5 @@
 import { findGroup } from "../layout/dock/tree";
-import type { DockOrigins } from "../layout/dock/floats";
+import { isFloating, type DockOrigins } from "../layout/dock/floats";
 import type { WindowId } from "../layout/kinds";
 import type { EditableLayout } from "../stores/layout";
 
@@ -28,7 +28,7 @@ export function readDockOrigins(layout: EditableLayout): DockOrigins {
     if (!dock) return origins;
     for (const [window, group] of entries) {
       const id = layout.windows.find((candidate) => candidate.id === window)?.id;
-      if (!id || origins.has(id) || !dock.floats.some((float) => float.window === id) || !findGroup(dock.root, group)) return new Map();
+      if (!id || origins.has(id) || !isFloating(dock, id) || !findGroup(dock.root, group)) return new Map();
       origins.set(id, group);
     }
   } catch { return new Map(); }

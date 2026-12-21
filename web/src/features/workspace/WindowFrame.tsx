@@ -15,7 +15,7 @@ export type FrameBindings = {
 
 const HANDLES: readonly ResizeHandle[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
-export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, bindings, maximized, active, front = false, alwaysOnTop = false, edged = false, surface = "canvas", activeResizeHandle = null }: {
+export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, bindings, maximized, active, front = false, alwaysOnTop = false, edged = false, surface = "canvas", activeResizeHandle = null, floatId, leaving = false }: {
   surface?: "canvas" | "dock-float";
   id: WindowId;
   name: string;
@@ -31,6 +31,8 @@ export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, 
   alwaysOnTop?: boolean;
   edged?: boolean;
   activeResizeHandle?: ResizeHandle | null;
+  floatId?: string;
+  leaving?: boolean;
 }) {
   const frame = useRef<HTMLElement>(null);
   const activeWindow = useIsActiveFrame(id);
@@ -76,7 +78,7 @@ export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, 
     };
   }, [id, kind, canDrop]);
   return (
-    <section ref={frame} data-canvas-window={surface === "canvas" ? id : undefined} data-dock-float={surface === "dock-float" ? id : undefined} data-kind={kind ?? undefined} data-active-cell={active ? "" : undefined} data-front={front ? "" : undefined} data-active-window={activeWindow ? "" : undefined} data-edged={edged ? "" : undefined} data-always-on-top={alwaysOnTop ? "" : undefined} data-maximized={maximized ? "" : undefined} data-chart-escape-owner={maximized ? "" : undefined} data-symbol-drop-active={dropActive ? "" : undefined} aria-label={`${name} 창`} className="window-frame" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: layer }}>
+    <section ref={frame} data-canvas-window={surface === "canvas" ? id : undefined} data-dock-float={surface === "dock-float" ? id : undefined} data-dock-float-id={floatId} data-leaving={leaving ? "" : undefined} data-kind={kind ?? undefined} data-active-cell={active ? "" : undefined} data-front={front ? "" : undefined} data-active-window={activeWindow ? "" : undefined} data-edged={edged ? "" : undefined} data-always-on-top={alwaysOnTop ? "" : undefined} data-maximized={maximized ? "" : undefined} data-chart-escape-owner={maximized ? "" : undefined} data-symbol-drop-active={dropActive ? "" : undefined} aria-label={`${name} 창`} className="window-frame" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: layer }}>
       <div className="window-surface">
         <div tabIndex={0} role="group" aria-label={`${name} 창 머리`} data-window-header={id} data-chart-control="" className="window-head" {...bindings.header}>{header}</div>
         <div id={panelId} className={`window-panel overflow-${overflow}`} />

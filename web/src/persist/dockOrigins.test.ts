@@ -67,7 +67,7 @@ test("저장소 읽기·쓰기·접근 실패는 메모리의 원래 묶음과 �
   state().setDock(dock);
   state().commitDock({ session: state().session, expected: dock, next: detachWindow(dock, id, rect) });
   expect(state().dockOrigins.get(id)).toBe("g1");
-  state().attachFloat(id);
+  state().attachFloat("f1");
   expect(groupOfWindow(state().layout.placement.dock!.root, id)?.id).toBe("g1");
   vi.stubGlobal("localStorage", undefined);
   expect(readDockOrigins(layout).size).toBe(0);
@@ -89,7 +89,7 @@ test("설정·종목·연동·이름 변경과 모드 왕복 뒤에도 최신 �
   const snapshot = structuredClone(state().layout);
   state().load(snapshot);
   expect(state().dockOrigins.get(id)).toBe("g1");
-  state().attachFloat(id);
+  state().attachFloat("f1");
   expect(groupOfWindow(state().layout.placement.dock!.root, id)?.id).toBe("g1");
   expect(memory.has(dockOriginsKey(snapshot.id))).toBe(false);
 });
@@ -99,8 +99,8 @@ test("되돌리기·닫기·기본 배치는 저장한 힌트를 같이 바꾸�
   writeDockOrigins(layout, new Map([[id, "g1"]]));
   state().load(layout);
   const dock = state().layout.placement.dock!;
-  state().commitDock({ session: state().session, expected: dock, next: moveFloat(dock, id, { ...rect, x: .4 }) });
-  state().attachFloat(id);
+  state().commitDock({ session: state().session, expected: dock, next: moveFloat(dock, "f1", { ...rect, x: .4 }) });
+  state().attachFloat("f1");
   state().undoArrangement();
   expect(readDockOrigins(state().layout).get(id)).toBe("g1");
   state().closeWindow(id);

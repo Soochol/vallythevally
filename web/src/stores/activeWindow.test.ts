@@ -76,6 +76,20 @@ test("도킹 패널·도킹 탭·캔버스 창·떠 있는 창에서 창 id를 �
   const floatFrame = new FakeElement({ dockFloat: "screener" });
   expect(windowIdFromTarget(new FakeElement({}, floatFrame))).toBe(windowId("screener"));
 
+  const activeFloatTabButton = new FakeElement({ windowId: "screener" }, floatFrame);
+  const activeFloatTabGroup = new FakeElement({ selected: "" }, floatFrame, activeFloatTabButton);
+  const activeFloatLinkDot = new FakeElement({}, activeFloatTabGroup);
+  expect(windowIdFromTarget(activeFloatTabButton)).toBe(windowId("screener"));
+  expect(windowIdFromTarget(activeFloatLinkDot)).toBe(windowId("screener"));
+
+  const inactiveFloatTabButton = new FakeElement({ windowId: "trades" }, floatFrame);
+  const inactiveFloatTabGroup = new FakeElement({}, floatFrame, inactiveFloatTabButton);
+  const inactiveFloatLinkDot = new FakeElement({}, inactiveFloatTabGroup);
+  const inactiveFloatClose = new FakeElement({}, inactiveFloatTabGroup, null, ["dock-tab-close"]);
+  expect(windowIdFromTarget(inactiveFloatTabButton)).toBe(windowId("trades"));
+  expect(windowIdFromTarget(inactiveFloatLinkDot)).toBeNull();
+  expect(windowIdFromTarget(inactiveFloatClose)).toBeNull();
+
   expect(windowIdFromTarget(new FakeElement())).toBeNull();
   expect(windowIdFromTarget(null)).toBeNull();
 });

@@ -1,7 +1,7 @@
 import { DEFAULT_DENSITY, type Density } from "../../persist/density";
 import { kindSpec, type WindowId, type WindowKind, type WindowRef } from "../kinds";
 import type { CanvasPlacement, Rect } from "../placement";
-import { clamp, effectiveMinWindowSize, keepHeadInArea, minWindowSize, toPx, toRatio, WINDOW_GAP, type Area } from "./geometry";
+import { drawRatioRect, effectiveMinWindowSize, keepHeadInArea, minWindowSize, toPx, toRatio, WINDOW_GAP, type Area } from "./geometry";
 
 export const CASCADE_STEP = 24;
 export const SIDE_COLUMN_WIDTH = 300;
@@ -197,12 +197,7 @@ export function rectsForArea(placement: CanvasPlacement, windows: readonly Windo
   for (const { id, kind, ladderDensity } of windows) {
     const stored = storedRect(placement, id);
     if (!stored) continue;
-    const px = toPx(stored, area);
-    const min = effectiveMinWindowSize(kind, area, ladderDensity);
-    const w = Math.max(px.w, min.w);
-    const h = Math.max(px.h, min.h);
-    const grown = w === px.w && h === px.h ? px : { x: clamp(px.x, Math.min(px.x, 0), area.w - w), y: clamp(px.y, Math.min(px.y, 0), area.h - h), w, h };
-    drawn.set(id, keepHeadInArea(grown, area));
+    drawn.set(id, drawRatioRect(stored, effectiveMinWindowSize(kind, area, ladderDensity), area));
   }
   return Object.fromEntries(drawn);
 }

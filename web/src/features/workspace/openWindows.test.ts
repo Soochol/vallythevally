@@ -62,4 +62,12 @@ test("도킹에서는 선택되지 않은 탭을 탭에 숨음으로 표시한�
   expect(statusLabel(rowOf(view, watchlist))).toBe("탭에 숨음");
   expect(statusLabel(rowOf(view, chart))).toBeNull();
   expect(view.warnedCount).toBe(0);
+
+  const floating = {
+    root: { kind: "group" as const, id: "g", tabs: [chart], active: chart },
+    floats: [{ id: "f1", tabs: [watchlist, screener], active: watchlist, rect: { x: 0.2, y: 0.2, w: 0.3, h: 0.4 } }],
+  };
+  const floatView = describeDockWindows(layout, floating);
+  expect(rowOf(floatView, watchlist).status).toBe("tab-shown");
+  expect(rowOf(floatView, screener).status).toBe("tab-hidden");
 });

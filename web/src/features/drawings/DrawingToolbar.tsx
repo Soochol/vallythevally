@@ -101,7 +101,7 @@ function usePinnedRoom(run: React.RefObject<HTMLElement | null>, count: number) 
 function chartShown(layout: EditableLayout, mode: "dock" | "canvas") {
   if (mode === "canvas") return chartWindows(layout).length > 0;
   const dock = fittedDock(layout);
-  const shown = [...listGroups(dock.root).map((group) => group.active), ...dock.floats.map((float) => float.window)];
+  const shown = [...listGroups(dock.root).map((group) => group.active), ...dock.floats.map((float) => float.active)];
   return layout.windows.some((w) => w.kind === "chart" && shown.includes(w.id));
 }
 

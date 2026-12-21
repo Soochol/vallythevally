@@ -20,9 +20,8 @@ const stackRoom = (room: PlacementRoom): StackRoom => {
 export function canvasFromDock(dock: DockPlacement, windows: WindowList, room: PlacementRoom): CanvasPlacement {
   const rects = new Map<WindowId, Rect>();
   const order: WindowId[] = [];
-  const drawn = drawDock(dock, { ...room.dock, windows }).dock;
-  for (const { group, rect } of layoutDock(drawn.root, room.dock.area, room.dock.gap).groups) {
-    const inactive = group.tabs.filter((id) => id !== group.active);
+  const placeTabs = (tabs: readonly WindowId[], active: WindowId, rect: Rect) => {
+    const inactive = tabs.filter((id) => id !== active);
     inactive.forEach((id, index) => {
       const window = windows.find((candidate) => candidate.id === id);
       if (!window) return;
@@ -33,15 +32,17 @@ export function canvasFromDock(dock: DockPlacement, windows: WindowList, room: P
       rects.set(id, keepHeadInArea({ x: rect.x + dx, y: rect.y + dy, w: rect.w - dx, h: rect.h - dy }, room.canvas));
       order.push(id);
     });
-    rects.set(group.active, keepHeadInArea(rect, room.canvas));
-    order.push(group.active);
+    rects.set(active, keepHeadInArea(rect, room.canvas));
+    order.push(active);
+  };
+  const drawn = drawDock(dock, { ...room.dock, windows }).dock;
+  for (const { group, rect } of layoutDock(drawn.root, room.dock.area, room.dock.gap).groups) {
+    placeTabs(group.tabs, group.active, rect);
   }
   const dockArea = workArea(room.dock.area.w, room.dock.area.h)!;
   const drawnFloats = floatRects(dock, windows, dockArea);
   for (const float of dock.floats) {
-    const rect = drawnFloats[float.window]!;
-    rects.set(float.window, keepHeadInArea(rect, room.canvas));
-    order.push(float.window);
+    placeTabs(float.tabs, float.active, drawnFloats[float.id]!);
   }
   if (countOverlaps([...rects.values()]) > TIDY_OVERLAP_LIMIT) return fitCanvas(null, windows, room.canvas);
   return { rects: Object.fromEntries([...rects].map(([id, rect]) => [id, toRatio(rect, room.canvas)])), order };

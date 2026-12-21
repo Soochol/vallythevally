@@ -88,18 +88,26 @@ test("캔버스만 저장된 레이아웃의 첫 도킹은 캔버스 앞 차례�
 
 test("떠 있는 창도 원래 도킹 작업 영역의 픽셀 크기와 자리를 보존한다", () => {
   const dock = defaultDock([windows[0], windows[2]!, windows[3]!]);
-  dock.floats = [{ window: b, rect: { x: .2, y: .15, w: .4, h: .5 } }];
+  dock.floats = [{ id: "f1", tabs: [b], active: b, rect: { x: .2, y: .15, w: .4, h: .5 } }];
   const result = canvasFromDock(dock, windows, room);
   expect(toPx(result.rects[b]!, room.canvas)).toEqual({ x: 280, y: 114, w: 560, h: 380 });
   expect(result.order.at(-1)).toBe(b);
   expect(result.order.slice(0, -1)).toEqual(expect.arrayContaining([a, c, d]));
 });
 
+test("다중 탭 떠 있는 창은 캔버스 변환 시 비활성 탭을 비켜 쌓고 활성 탭을 맨 위에 둔다", () => {
+  const dock = defaultDock([windows[0], windows[3]!]);
+  dock.floats = [{ id: "f1", tabs: [b, c], active: b, rect: { x: .2, y: .15, w: .4, h: .5 } }];
+  const result = canvasFromDock(dock, windows, room);
+  expect(toPx(result.rects[b]!, room.canvas)).toEqual({ x: 280, y: 114, w: 560, h: 380 });
+  expect(toPx(result.rects[c]!, room.canvas)).toEqual({ x: 304, y: 138, w: 536, h: 356 });
+  expect(result.order.slice(-2)).toEqual([c, b]);
+});
 
 test("최소 크기로 커져 보이는 떠 있는 창도 첫 캔버스에서 같은 자리를 지킨다", () => {
   const dock = defaultDock([windows[0], windows[1]!, windows[3]!]);
-  dock.floats = [{ window: c, rect: { x: .8, y: .8, w: .12, h: .12 } }];
-  const shown = floatRects(dock, windows, workArea(room.dock.area.w, room.dock.area.h)!)[c]!;
+  dock.floats = [{ id: "f1", tabs: [c], active: c, rect: { x: .8, y: .8, w: .12, h: .12 } }];
+  const shown = floatRects(dock, windows, workArea(room.dock.area.w, room.dock.area.h)!)["f1"]!;
   const result = canvasFromDock(dock, windows, room);
   expect(rectsForArea(result, windows, room.canvas)[c]).toEqual(shown);
   expect(result.order.at(-1)).toBe(c);

@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useSymbolInfos } from "../../api/queries";
 import { fitCanvas, isAlwaysOnTop, rectsForArea, toggleAlwaysOnTop } from "../../layout/canvas/arrange";
+import { floatOfWindow } from "../../layout/dock/floats";
 import { groupOfWindow } from "../../layout/dock/tree";
 import type { WindowId, WindowKind } from "../../layout/kinds";
 import type { Area } from "../../layout/canvas/geometry";
@@ -108,13 +109,15 @@ export function describeCanvasWindows({ layout, placement, area, density }: Canv
 export function describeDockWindows(layout: EditableLayout, dock: DockPlacement): OpenWindowsView {
   const rows = layout.windows.map((window): OpenWindowRow => {
     const group = groupOfWindow(dock.root, window.id);
+    const float = group ? null : floatOfWindow(dock, window.id);
+    const hidden = (group && group.active !== window.id) || (float && float.active !== window.id);
     return {
       id: window.id,
       kind: window.kind,
       name: windowName(layout.windows, window),
       link: window.link,
       alwaysOnTop: false,
-      status: group && group.active !== window.id ? "tab-hidden" : "tab-shown",
+      status: hidden ? "tab-hidden" : "tab-shown",
       coveredFraction: 0,
     };
   });

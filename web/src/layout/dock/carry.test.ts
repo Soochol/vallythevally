@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { windowId, type WindowKind, type WindowRef } from "../kinds";
 import type { DockNode, DockPlacement } from "../placement";
 import { carryMove, carryRatios } from "./carry";
-import { detachWindow } from "./floats";
+import { detachFloatTab, detachWindow, putTabInFloat } from "./floats";
 import { drawDock, moveDivider, type DockSpace } from "./geometry";
 import { pushDivider } from "./push";
 import { splitGroup } from "./split";
@@ -77,7 +77,7 @@ test("접힌 묶음 옆에 나눠 놓으면 저장 배치에서 그 묶음만 �
 test("접힌 묶음에서 띄운 창은 저장 배치에서만 빠지고 접힌 묶음은 남는다", () => {
   const rect = { x: 0.1, y: 0.1, w: 0.3, h: 0.4 };
   const next = detachWindow(folded, windowId("w"), rect);
-  expect(carryMove(three, folded, next, windowId("w"))).toEqual({ root: row(0.35, group("g1", ["c"]), row(0.45, group("g2", ["b"]), group("g3", ["o"]))), floats: [{ window: "w", rect }] });
+  expect(carryMove(three, folded, next, windowId("w"))).toEqual({ root: row(0.35, group("g1", ["c"]), row(0.45, group("g2", ["b"]), group("g3", ["o"]))), floats: [{ id: "f1", tabs: [windowId("w")], active: windowId("w"), rect }] });
 });
 
 const lone = placed(row(0.35, group("g1", ["c"]), row(0.45, group("g2", ["b"]), group("g3", ["o"]))));
@@ -135,7 +135,7 @@ test("접혀 있던 묶음의 유일한 탭을 좁은 이웃 옆에 나눠 놓�
 });
 
 const EDGES = ["left", "right", "top", "bottom"] as const;
-const everyWindow = (dock: DockPlacement) => [...listGroups(dock.root).flatMap((node) => node.tabs), ...dock.floats.map((float) => float.window)].sort();
+const everyWindow = (dock: DockPlacement) => [...listGroups(dock.root).flatMap((node) => node.tabs), ...dock.floats.flatMap((float) => float.tabs)].sort();
 const partition = (dock: DockPlacement) => listGroups(dock.root).map((node) => [...node.tabs].sort().join(",")).sort();
 
 test("접힌 배치의 어떤 이동도 저장 배치에 빈 묶음을 남기지 않고 창을 잃거나 겹치지 않으며 순서 바꾸기는 저장 묶음 구성을 지킨다", () => {
@@ -174,4 +174,39 @@ test("접힌 배치의 어떤 이동도 저장 배치에 빈 묶음을 남기지
     }
   }
   expect(reorders).toBeGreaterThan(0);
+});
+
+test("떠 있는 창을 접힌 도킹 묶음에 붙이거나 떠 있는 창끼리 합치고 떼어도 저장 배치가 유지된다", () => {
+  const rect1 = { x: 0.1, y: 0.1, w: 0.3, h: 0.4 };
+  const rect2 = { x: 0.5, y: 0.1, w: 0.3, h: 0.4 };
+  const saved: DockPlacement = {
+    root: row(0.35, group("g1", ["c"]), row(0.45, group("g2", ["b"]), group("g3", ["o"]))),
+    floats: [{ id: "f1", tabs: [windowId("w")], active: windowId("w"), rect: rect1 }],
+  };
+  const drawn = drawDock(saved, narrow).dock;
+  expect(tabsOf(drawn)).toEqual([["c"], ["b", "o"]]);
+  const attached = putTab(drawn, windowId("w"), "g2", 2);
+  expect(carryMove(saved, drawn, attached, windowId("w"))).toEqual({
+    root: row(0.35, group("g1", ["c"]), row(0.45, group("g2", ["b"]), group("g3", ["o", "w"], "w"))),
+    floats: [],
+  });
+
+  const twoFloats: DockPlacement = {
+    root: row(0.5, group("g1", ["c"]), group("g2", ["b"])),
+    floats: [
+      { id: "f1", tabs: [windowId("w")], active: windowId("w"), rect: rect1 },
+      { id: "f2", tabs: [windowId("o")], active: windowId("o"), rect: rect2 },
+    ],
+  };
+  const merged = putTabInFloat(twoFloats, windowId("o"), "f1");
+  expect(carryMove(twoFloats, twoFloats, merged, windowId("o"))).toEqual(merged);
+
+  const split = detachFloatTab(merged, windowId("o"), rect2);
+  expect(carryMove(merged, merged, split, windowId("o"))).toEqual(split);
+
+  const attachOne = putTab(merged, windowId("o"), "g2");
+  expect(carryMove(merged, merged, attachOne, windowId("o"))).toEqual({
+    root: row(0.5, group("g1", ["c"]), group("g2", ["b", "o"], "o")),
+    floats: [{ id: "f1", tabs: [windowId("w")], active: windowId("w"), rect: rect1 }],
+  });
 });

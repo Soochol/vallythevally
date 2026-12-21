@@ -3,7 +3,7 @@ import { minWindowSize, workArea, type Area } from "./canvas/geometry";
 import { carryRatios } from "./dock/carry";
 import { shiftColumns, splitShape } from "./dock/columns";
 import { fitDock, type WindowList } from "./dock/fit";
-import { floatRects } from "./dock/floats";
+import { floatMinSize, floatRects } from "./dock/floats";
 import { isLadderKind, type LadderKind, WINDOW_BORDER_X, type WindowId, type WindowKind, type WindowRef } from "./kinds";
 import type { LayoutMode, PlacementRoom } from "./modes";
 import type { CanvasPlacement, DockPlacement, Placement, Rect } from "./placement";
@@ -49,14 +49,21 @@ function shiftCanvas(canvas: CanvasPlacement, { show, windows, room }: LadderRat
 function shiftFloats(dock: DockPlacement, { show, windows, room }: LadderRateChange): DockPlacement["floats"] {
   const area = workArea(room.dock.area.w, room.dock.area.h);
   const ladders = new Map(ladderWindows(windows).map((window) => [window.id, window]));
-  if (!area || !dock.floats.some(({ window }) => ladders.has(window))) return dock.floats;
+  if (!area || !dock.floats.some((float) => float.tabs.some((tab) => ladders.has(tab)))) return dock.floats;
+  const kindOf = new Map(windows.map(({ id, kind }) => [id, kind]));
   const drawn = floatRects(dock, windows, area);
-  return dock.floats.map((float) => {
-    const window = ladders.get(float.window);
-    const box = drawn[float.window];
-    const change = window && box ? rateWidthChange([window.kind], box.w, show) : 0;
-    return window && box && change !== 0 ? { ...float, rect: widened(float.rect, box, window, change, area) } : float;
+  let changed = false;
+  const floats = dock.floats.map((float) => {
+    const box = drawn[float.id];
+    const change = box ? rateWidthChange(float.tabs.flatMap((tab) => kindOf.get(tab) ?? []), box.w, show) : 0;
+    if (!box || change === 0) return float;
+    const w = Math.max(floatMinSize(float, windows, area).w, box.w + change);
+    const rect: Rect = { ...float.rect, x: box.x / area.w, w: w / area.w };
+    if (rect.x === float.rect.x && rect.w === float.rect.w) return float;
+    changed = true;
+    return { ...float, rect };
   });
+  return changed ? floats : dock.floats;
 }
 
 function shiftDock(dock: DockPlacement, change: LadderRateChange, memory: DockMemory): DockPlacement {

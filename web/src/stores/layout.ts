@@ -34,7 +34,7 @@ import {
 } from "../chart/settings";
 import { bringToFront, fitCanvas } from "../layout/canvas/arrange";
 import type { Area } from "../layout/canvas/geometry";
-import { attachFloat, closeDockWindow, frontFloat, reconcileOrigins, type DockOrigins } from "../layout/dock/floats";
+import { attachFloat, closeDockWindow, floatOfWindow, frontFloat, reconcileOrigins, type DockOrigins } from "../layout/dock/floats";
 import { fitDock, type WindowList } from "../layout/dock/fit";
 import type { Size } from "../layout/dock/geometry";
 import { placeBeside } from "../layout/dock/split";
@@ -146,7 +146,7 @@ interface LayoutState {
   groupSymbols: GroupSymbols;
   lockedWindows: readonly WindowId[];
   commitDock(edit: { session: number; expected: DockPlacement | null; next: DockPlacement }): boolean;
-  attachFloat(window: WindowId): void;
+  attachFloat(floatId: string): void;
   workspaceArea: Size | null;
   setWorkspaceArea(area: Size | null): void;
   canvasArea: Area | null;
@@ -322,10 +322,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (next !== expected && JSON.stringify(next) !== JSON.stringify(expected ?? fittedDock(state.layout))) arrangeDock(state.layout.windows, next);
       return true;
     },
-    attachFloat: (window) => {
+    attachFloat: (floatId) => {
       const state = get();
       const dock = state.layout.placement.dock;
-      if (dock && useUiStore.getState().prefs.placementMode === "dock") state.commitDock({ session: state.session, expected: dock, next: attachFloat(dock, window, state.dockOrigins.get(window), windowRefs(state.layout.windows)) });
+      if (dock && useUiStore.getState().prefs.placementMode === "dock") state.commitDock({ session: state.session, expected: dock, next: attachFloat(dock, floatId, state.dockOrigins, windowRefs(state.layout.windows)) });
     },
     workspaceArea: null,
     setWorkspaceArea: (workspaceArea) => set({ workspaceArea }),
@@ -435,8 +435,15 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         return;
       }
       const dock = fittedDock(layout);
-      if (dock.floats.some((float) => float.window === window)) arrangeDock(layout.windows, frontFloat(dock, window), "quiet");
-      else settle(selectTab(dock, window));
+      const float = floatOfWindow(dock, window);
+      if (float) {
+        const selected = selectTab(dock, window);
+        const fronted = frontFloat(selected, float.id);
+        if (fronted !== selected) arrangeDock(layout.windows, fronted, "quiet");
+        else if (selected !== dock) settle(selected);
+      } else {
+        settle(selectTab(dock, window));
+      }
     },
     showWindow: (kind, targetGroup, options) => {
       const { windows, placement } = get().layout;
