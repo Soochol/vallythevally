@@ -28,5 +28,5 @@
 
 - **통합 호가만 받고 창에 "통합" 표시를 붙이는 안**(ADR 0028): 거래소를 바꿔도 사다리가 바뀌지 않아 사용자 기대와 ADR 0020에 어긋난다.
 - **NXT에서 거래되는 종목은 늘 KRX·NXT 두 코드를 받고 통합 호가를 합쳐 만드는 안**: 호가 합산 규칙을 서버가 따로 구현해야 하고 키움 통합 호가와 어긋날 수 있다. 자리도 항상 둘씩 쓴다.
-- **0D의 `item`을 모두 `_AL`로 두고 거래소는 값으로 가르는 안**: 통합 0D에는 KRX 잔량(`6044`~`6065`)과 NXT 잔량(`6066`~`6087`)이 함께 온다. 공개 모드의 직결과 허브는 이 방식으로 나누고([ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)), 거래소 코드로 따로 등록하는 것은 `vally-server`뿐이다.
+- **0D의 `item`을 모두 `_AL`로 두고 거래소는 값으로 가르는 안**: 통합 0D에는 KRX 잔량(`6044`~`6065`)과 NXT 잔량(`6066`~`6087`)이 함께 온다. 허브는 수집기가 받는 `_AL` 0D만 이 방식으로 나눈다([ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)). `vally-server`와 키움 직결(`direct-engine`)은 NXT 가능 종목을 KRX·NXT 호가 창으로 열 때 거래소 코드 0D를 따로 등록하고(키움 직결은 키당 198자리 상한 안), 이 결정의 30초 유예와 퇴출 순서를 따른다.
 - **관심종목 전체의 거래소 호가를 받는 안**: ADR 0028이 정한 대로 메시지가 수십 배가 된다.

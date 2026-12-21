@@ -5,6 +5,7 @@ import type { HubFeed } from "./client";
 import { type BarRoute, FeedContinuity, type FeedRoute, hubBarRoute, hubFeedRoute } from "./hubRoutes";
 import { pastSeed, serverPastBars, shareMainLoadsWithSeeds, type PastBars } from "./direct/pastBars";
 import { type HubEvent, type QuoteTier, type StreamRef, type SubscribeOptions } from "./protocol";
+import type { BookVenue } from "../vault/protocol";
 import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
 
 export const HANDOVER_MAX_MS = 2_000;
@@ -72,13 +73,14 @@ interface Switching<Request, Event> {
   readonly engine: { readonly presence: PresenceView; readonly wants: Pick<SeatWants, "add"> };
   readonly deps: RouterDeps;
   readonly priority: WantPriority;
+  readonly venueBook?: BookVenue;
   readonly handler: (event: Event) => void;
 }
 
 function switching<Request, Event>(o: Switching<Request, Event>): () => void {
   const { kinds, deps } = o;
   const isLost = (event: Event): boolean => kinds.linkDown(event) || kinds.rejected(event);
-  const releaseWant = o.carries ? o.engine.wants.add(o.symbol, o.priority) : () => {};
+  const releaseWant = o.carries ? o.engine.wants.add(o.symbol, o.priority, o.venueBook) : () => {};
   let awaitingDirectDrop = false;
   const markDirectLost = (): void => {
     awaitingDirectDrop = o.engine.presence.direct(o.symbol);
@@ -335,6 +337,11 @@ const feedPriority = (request: FeedRequest): WantPriority => {
   return WANT_PRIORITY.other;
 };
 
+const feedVenueBook = (request: FeedRequest): BookVenue | undefined =>
+  request.kind === "book" && request.nxtEnabled === true && (request.venue === "krx" || request.venue === "nxt")
+    ? request.venue
+    : undefined;
+
 export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps: RouterDeps = browserRouterDeps): FeedRoute {
   const direct = hubFeedRoute(engine.feed);
   return {
@@ -344,6 +351,7 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
       const continued = (route: FeedRoute): Source<FeedRequest, FeedEvent> => ({ subscribe: (wanted, id, receive) => route.subscribe(wanted, id, receive, continuity) });
       const carries = direct.handles(request) && engineCarriesFeed(request);
       const blockFallback = carries || request.kind === "trades";
+      const venueBook = feedVenueBook(request);
       return switching<FeedRequest, FeedEvent>({
         request,
         sub,
@@ -357,6 +365,7 @@ export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps:
         engine,
         deps,
         priority: feedPriority(request),
+        ...(venueBook !== undefined ? { venueBook } : {}),
         handler,
       });
     },

@@ -2,14 +2,46 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use contract::SymbolCode;
 use contract::envelope::BrokerKeyFingerprint;
+use domain::Venue;
+use serde::{Deserialize, Serialize};
 
 pub use crate::toss_seats::{
     TOSS_BOOK_TOPIC_COST, TOSS_PERSONAL_ORDER_TOPICS, TOSS_STOCK_TOPIC_BUDGET, TOSS_TOTAL_TOPICS, TOSS_TRADE_TOPIC_COST, TossSeatAllocation, TossSeatDelta, TossSeatPool, allocate_toss_seats,
 };
 
 pub const SEATS_PER_KEY: usize = 198;
+pub const VENUE_BOOK_GRACE_MS: i64 = 30_000;
 
 pub type KeyId = BrokerKeyFingerprint;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BookVenue {
+    Krx,
+    Nxt,
+}
+
+impl From<BookVenue> for Venue {
+    fn from(venue: BookVenue) -> Venue {
+        match venue {
+            BookVenue::Krx => Venue::Krx,
+            BookVenue::Nxt => Venue::Nxt,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VenueBook {
+    pub symbol: SymbolCode,
+    pub venue: BookVenue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+enum Seat {
+    Combined(SymbolCode),
+    VenueBook(VenueBook),
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlockReason {
@@ -35,13 +67,15 @@ pub enum KeyState {
 pub struct SeatPlan {
     pub subscribe: Vec<(SymbolCode, KeyId)>,
     pub release: Vec<(SymbolCode, KeyId)>,
+    pub subscribe_venue: Vec<(VenueBook, KeyId)>,
+    pub release_venue: Vec<(VenueBook, KeyId)>,
     pub overflow: Vec<SymbolCode>,
     pub status: PoolStatus,
 }
 
 impl SeatPlan {
     pub fn is_quiet(&self) -> bool {
-        self.subscribe.is_empty() && self.release.is_empty()
+        self.subscribe.is_empty() && self.release.is_empty() && self.subscribe_venue.is_empty() && self.release_venue.is_empty()
     }
 }
 
@@ -56,10 +90,13 @@ pub struct SeatPool {
     keys: BTreeMap<KeyId, Option<Blocked>>,
     disabled: BTreeSet<KeyId>,
     wanted: Vec<SymbolCode>,
+    window_count: usize,
     held: Vec<SymbolCode>,
-    refused: BTreeMap<SymbolCode, i64>,
-    memory: BTreeMap<SymbolCode, KeyId>,
-    served: BTreeMap<SymbolCode, KeyId>,
+    venue_wanted: Vec<VenueBook>,
+    venue_grace: BTreeMap<VenueBook, i64>,
+    refused: BTreeMap<Seat, i64>,
+    memory: BTreeMap<Seat, KeyId>,
+    served: BTreeMap<Seat, KeyId>,
     overflow: Vec<SymbolCode>,
     halted_since_ms: Option<i64>,
 }
@@ -116,14 +153,63 @@ impl SeatPool {
     }
 
     pub fn want(&mut self, symbols: impl IntoIterator<Item = SymbolCode>, held: impl IntoIterator<Item = SymbolCode>) -> SeatPlan {
+        self.want_with_venues(symbols, held, None, [], 0)
+    }
+
+    pub fn want_with_venues(
+        &mut self,
+        symbols: impl IntoIterator<Item = SymbolCode>,
+        held: impl IntoIterator<Item = SymbolCode>,
+        windows: Option<usize>,
+        venue_books: impl IntoIterator<Item = VenueBook>,
+        now_ms: i64,
+    ) -> SeatPlan {
         let mut seen = BTreeSet::new();
-        self.wanted = symbols.into_iter().filter(|symbol| seen.insert(symbol.clone())).collect();
+        let mut wanted = Vec::new();
+        let mut window_count = 0usize;
+        let raw_limit = windows.unwrap_or(usize::MAX);
+        for (index, symbol) in symbols.into_iter().enumerate() {
+            if seen.insert(symbol.clone()) {
+                if index < raw_limit {
+                    window_count += 1;
+                }
+                wanted.push(symbol);
+            }
+        }
+        let window_symbols: BTreeSet<&SymbolCode> = wanted[..window_count].iter().collect();
+        let mut seen_venues = BTreeSet::new();
+        let next_venue_wanted: Vec<VenueBook> = venue_books
+            .into_iter()
+            .filter(|book| window_symbols.contains(&book.symbol) && seen_venues.insert(book.clone()))
+            .collect();
+        for seat in self.served.keys() {
+            if let Seat::VenueBook(book) = seat
+                && !seen_venues.contains(book)
+            {
+                self.venue_grace.entry(book.clone()).or_insert(now_ms);
+            }
+        }
+        for book in &next_venue_wanted {
+            self.venue_grace.remove(book);
+        }
+        self.venue_grace.retain(|_, released_at| released_at.saturating_add(VENUE_BOOK_GRACE_MS) > now_ms);
+        self.wanted = wanted;
+        self.window_count = window_count;
         self.held = held.into_iter().filter(|symbol| seen.insert(symbol.clone())).collect();
+        self.venue_wanted = next_venue_wanted;
         self.settle()
     }
 
     pub fn refuse(&mut self, symbols: impl IntoIterator<Item = SymbolCode>, until_ms: i64) -> SeatPlan {
-        self.refused.extend(symbols.into_iter().map(|symbol| (symbol, until_ms)));
+        self.refused.extend(symbols.into_iter().map(|symbol| (Seat::Combined(symbol), until_ms)));
+        self.settle()
+    }
+
+    pub fn refuse_venue_books(&mut self, books: impl IntoIterator<Item = VenueBook>, until_ms: i64) -> SeatPlan {
+        for book in books {
+            self.venue_grace.remove(&book);
+            self.refused.insert(Seat::VenueBook(book), until_ms);
+        }
         self.settle()
     }
 
@@ -137,8 +223,29 @@ impl SeatPool {
         self.refused.values().min().copied()
     }
 
+    pub fn expire_venue_grace(&mut self, now_ms: i64) -> Option<SeatPlan> {
+        let before = self.venue_grace.len();
+        self.venue_grace.retain(|_, released_at| released_at.saturating_add(VENUE_BOOK_GRACE_MS) > now_ms);
+        (self.venue_grace.len() != before).then(|| self.settle())
+    }
+
+    pub fn advance_timers(&mut self, now_ms: i64) -> Option<SeatPlan> {
+        let grace_before = self.venue_grace.len();
+        self.venue_grace.retain(|_, released_at| released_at.saturating_add(VENUE_BOOK_GRACE_MS) > now_ms);
+        let refused_before = self.refused.len();
+        self.refused.retain(|_, until| *until > now_ms);
+        (self.venue_grace.len() != grace_before || self.refused.len() != refused_before).then(|| self.settle())
+    }
+
+    pub fn next_venue_grace_ms(&self) -> Option<i64> {
+        self.venue_grace.values().map(|released_at| released_at.saturating_add(VENUE_BOOK_GRACE_MS)).min()
+    }
+
     pub fn symbols_of(&self, key: &KeyId) -> impl Iterator<Item = &SymbolCode> {
-        self.served.iter().filter(move |(_, owner)| *owner == key).map(|(symbol, _)| symbol)
+        self.served.iter().filter(move |(_, owner)| *owner == key).filter_map(|(seat, _)| match seat {
+            Seat::Combined(symbol) => Some(symbol),
+            Seat::VenueBook(_) => None,
+        })
     }
 
     pub fn status(&self) -> PoolStatus {
@@ -166,7 +273,11 @@ impl SeatPool {
     }
 
     pub fn served_by(&self, symbol: &SymbolCode) -> Option<KeyId> {
-        self.served.get(symbol).copied()
+        self.served.get(&Seat::Combined(symbol.clone())).copied()
+    }
+
+    pub fn served_venue_by(&self, book: &VenueBook) -> Option<KeyId> {
+        self.served.get(&Seat::VenueBook(book.clone())).copied()
     }
 
     pub fn seats_used(&self, key: &KeyId) -> usize {
@@ -181,38 +292,123 @@ impl SeatPool {
         self.keys.iter().filter(|(key, blocked)| blocked.is_none() && !self.disabled.contains(*key)).map(|(key, _)| *key).collect()
     }
 
-    fn target(&self) -> (BTreeMap<SymbolCode, KeyId>, Vec<SymbolCode>) {
+    fn target(&self) -> (BTreeMap<Seat, KeyId>, Vec<SymbolCode>) {
         let usable = self.usable();
         let capacity = usable.len() * SEATS_PER_KEY;
-        let chosen: Vec<&SymbolCode> = self.wanted.iter().chain(&self.held).filter(|symbol| !self.refused.contains_key(*symbol)).take(capacity).collect();
-        let mut load: BTreeMap<KeyId, usize> = usable.iter().map(|key| (*key, 0)).collect();
-        let mut target = BTreeMap::new();
-        for &symbol in &chosen {
-            let Some(key) = self.memory.get(symbol) else { continue };
-            if let Some(used) = load.get_mut(key).filter(|used| **used < SEATS_PER_KEY) {
-                *used += 1;
-                target.insert(symbol.clone(), *key);
+        let mut chosen: Vec<Seat> = Vec::with_capacity(capacity);
+        let mut admitted_windows: BTreeSet<&SymbolCode> = BTreeSet::new();
+        let mut chosen_combined: BTreeSet<&SymbolCode> = BTreeSet::new();
+
+        for symbol in &self.wanted[..self.window_count] {
+            if chosen.len() >= capacity {
+                break;
+            }
+            let seat = Seat::Combined(symbol.clone());
+            if !self.refused.contains_key(&seat) {
+                admitted_windows.insert(symbol);
+                chosen_combined.insert(symbol);
+                chosen.push(seat);
             }
         }
-        let unplaced: Vec<&SymbolCode> = chosen.into_iter().filter(|symbol| !target.contains_key(*symbol)).collect();
-        for symbol in unplaced {
+
+        for book in &self.venue_wanted {
+            if chosen.len() >= capacity {
+                break;
+            }
+            if !admitted_windows.contains(&book.symbol) {
+                continue;
+            }
+            let seat = Seat::VenueBook(book.clone());
+            if !self.refused.contains_key(&seat) {
+                chosen.push(seat);
+            }
+        }
+
+        for symbol in &self.wanted[self.window_count..] {
+            if chosen.len() >= capacity {
+                break;
+            }
+            let seat = Seat::Combined(symbol.clone());
+            if !self.refused.contains_key(&seat) {
+                chosen_combined.insert(symbol);
+                chosen.push(seat);
+            }
+        }
+
+        for symbol in &self.held {
+            if chosen.len() >= capacity {
+                break;
+            }
+            let seat = Seat::Combined(symbol.clone());
+            if !self.refused.contains_key(&seat) {
+                chosen_combined.insert(symbol);
+                chosen.push(seat);
+            }
+        }
+
+        if chosen.len() < capacity && !self.venue_grace.is_empty() {
+            let mut grace: Vec<(&VenueBook, i64)> = self
+                .venue_grace
+                .iter()
+                .filter(|(book, _)| chosen_combined.contains(&book.symbol) && !self.refused.contains_key(&Seat::VenueBook((*book).clone())))
+                .map(|(book, &released_at)| (book, released_at))
+                .collect();
+            grace.sort_by(|(a_book, a_at), (b_book, b_at)| b_at.cmp(a_at).then_with(|| a_book.cmp(b_book)));
+            for (book, _) in grace {
+                if chosen.len() >= capacity {
+                    break;
+                }
+                chosen.push(Seat::VenueBook(book.clone()));
+            }
+        }
+
+        let mut load: BTreeMap<KeyId, usize> = usable.iter().map(|key| (*key, 0)).collect();
+        let mut target = BTreeMap::new();
+        for seat in &chosen {
+            let Some(key) = self.memory.get(seat) else { continue };
+            if let Some(used) = load.get_mut(key).filter(|used| **used < SEATS_PER_KEY) {
+                *used += 1;
+                target.insert(seat.clone(), *key);
+            }
+        }
+        let unplaced: Vec<Seat> = chosen.into_iter().filter(|seat| !target.contains_key(seat)).collect();
+        for seat in unplaced {
             let Some((key, used)) = load.iter_mut().min_by_key(|(key, used)| (**used, **key)) else { break };
             *used += 1;
-            target.insert(symbol.clone(), *key);
+            target.insert(seat, *key);
         }
-        let overflow = self.wanted.iter().filter(|symbol| !target.contains_key(*symbol)).cloned().collect();
+        let overflow = self.wanted.iter().filter(|symbol| !target.contains_key(&Seat::Combined((*symbol).clone()))).cloned().collect();
         (target, overflow)
     }
 
     fn settle(&mut self) -> SeatPlan {
         let (target, overflow) = self.target();
         let effective = if self.halted_since_ms.is_some() { BTreeMap::new() } else { target.clone() };
-        let release = self.served.iter().filter(|(symbol, key)| effective.get(*symbol) != Some(*key)).map(|(symbol, key)| (symbol.clone(), *key)).collect();
-        let subscribe = effective.iter().filter(|(symbol, key)| self.served.get(*symbol) != Some(*key)).map(|(symbol, key)| (symbol.clone(), *key)).collect();
+        let mut release = Vec::new();
+        let mut release_venue = Vec::new();
+        for (seat, key) in &self.served {
+            if effective.get(seat) != Some(key) {
+                match seat {
+                    Seat::Combined(symbol) => release.push((symbol.clone(), *key)),
+                    Seat::VenueBook(book) => release_venue.push((book.clone(), *key)),
+                }
+            }
+        }
+        let mut subscribe = Vec::new();
+        let mut subscribe_venue = Vec::new();
+        for (seat, key) in &effective {
+            if self.served.get(seat) != Some(key) {
+                match seat {
+                    Seat::Combined(symbol) => subscribe.push((symbol.clone(), *key)),
+                    Seat::VenueBook(book) => subscribe_venue.push((book.clone(), *key)),
+                }
+            }
+        }
+        self.venue_grace.retain(|book, _| effective.contains_key(&Seat::VenueBook(book.clone())));
         self.memory = target;
         self.served = effective;
         self.overflow = overflow;
-        SeatPlan { subscribe, release, overflow: self.overflow.clone(), status: self.status() }
+        SeatPlan { subscribe, release, subscribe_venue, release_venue, overflow: self.overflow.clone(), status: self.status() }
     }
 }
 
@@ -466,5 +662,86 @@ mod tests {
         pool.block_key(key(1), BlockReason::TokenLost, 1);
         assert_eq!(pool.capacity(), 0);
         assert_eq!(pool.overflow(), symbols(0..5));
+    }
+
+    fn venue_book(n: usize, venue: BookVenue) -> VenueBook {
+        VenueBook { symbol: symbol(n), venue }
+    }
+
+    #[test]
+    fn venue_books_share_the_198_seat_limit_evict_watchlist_and_never_evict_other_windows() {
+        let mut pool = SeatPool::new();
+        pool.add_key(key(1));
+        let all = symbols(0..198);
+        let plan = pool.want_with_venues(all.clone(), [], Some(2), [venue_book(0, BookVenue::Krx), venue_book(1, BookVenue::Nxt)], 1_000);
+        assert_eq!(pool.seats_used(&key(1)), SEATS_PER_KEY);
+        assert_eq!(plan.subscribe_venue, vec![(venue_book(0, BookVenue::Krx), key(1)), (venue_book(1, BookVenue::Nxt), key(1))]);
+        assert_eq!(plan.overflow, vec![symbol(196), symbol(197)]);
+        assert_eq!(pool.served_by(&symbol(0)), Some(key(1)));
+        assert_eq!(pool.served_by(&symbol(1)), Some(key(1)));
+        assert_eq!(pool.served_venue_by(&venue_book(0, BookVenue::Krx)), Some(key(1)));
+        assert_eq!(pool.served_venue_by(&venue_book(1, BookVenue::Nxt)), Some(key(1)));
+
+        let all_windows = pool.want_with_venues(all, [], Some(198), [venue_book(0, BookVenue::Krx)], 2_000);
+        assert_eq!(pool.seats_used(&key(1)), SEATS_PER_KEY);
+        assert!(all_windows.overflow.is_empty());
+        assert_eq!(pool.served_venue_by(&venue_book(0, BookVenue::Krx)), None);
+        assert_eq!(pool.served_by(&symbol(197)), Some(key(1)));
+    }
+
+    #[test]
+    fn venue_book_grace_holds_for_30s_cancels_on_reopen_and_evicts_oldest_first_under_pressure() {
+        let mut pool = SeatPool::new();
+        pool.add_key(key(1));
+        pool.want_with_venues(symbols(0..196), [], Some(3), [venue_book(0, BookVenue::Krx), venue_book(1, BookVenue::Nxt)], 1_000);
+        assert_eq!(pool.seats_used(&key(1)), 198);
+
+        let to_grace_0 = pool.want_with_venues(symbols(0..196), [], Some(3), [venue_book(1, BookVenue::Nxt)], 2_000);
+        assert!(to_grace_0.is_quiet());
+        assert_eq!(pool.next_venue_grace_ms(), Some(2_000 + VENUE_BOOK_GRACE_MS));
+
+        let to_grace_1 = pool.want_with_venues(symbols(0..196), [], Some(3), [], 5_000);
+        assert!(to_grace_1.is_quiet());
+        assert_eq!(pool.next_venue_grace_ms(), Some(2_000 + VENUE_BOOK_GRACE_MS));
+        assert_eq!(pool.seats_used(&key(1)), 198);
+
+        let pressure = pool.want_with_venues(symbols(0..196), [], Some(3), [venue_book(2, BookVenue::Krx)], 6_000);
+        assert_eq!(pressure.release_venue, vec![(venue_book(0, BookVenue::Krx), key(1))]);
+        assert_eq!(pressure.subscribe_venue, vec![(venue_book(2, BookVenue::Krx), key(1))]);
+        assert!(pressure.release.is_empty());
+        assert_eq!(pool.served_venue_by(&venue_book(0, BookVenue::Krx)), None);
+        assert_eq!(pool.served_venue_by(&venue_book(1, BookVenue::Nxt)), Some(key(1)));
+        assert_eq!(pool.next_venue_grace_ms(), Some(5_000 + VENUE_BOOK_GRACE_MS));
+
+        let reopen = pool.want_with_venues(symbols(0..196), [], Some(3), [venue_book(1, BookVenue::Nxt), venue_book(2, BookVenue::Krx)], 10_000);
+        assert!(reopen.is_quiet());
+        assert_eq!(pool.next_venue_grace_ms(), None);
+
+        let drop_again = pool.want_with_venues(symbols(0..196), [], Some(3), [venue_book(2, BookVenue::Krx)], 12_000);
+        assert!(drop_again.is_quiet());
+        assert!(pool.expire_venue_grace(12_000 + VENUE_BOOK_GRACE_MS - 1).is_none());
+        let expired = pool.expire_venue_grace(12_000 + VENUE_BOOK_GRACE_MS).unwrap();
+        assert_eq!(expired.release_venue, vec![(venue_book(1, BookVenue::Nxt), key(1))]);
+        assert!(expired.release.is_empty());
+        assert_eq!(pool.served_venue_by(&venue_book(1, BookVenue::Nxt)), None);
+        assert_eq!(pool.next_venue_grace_ms(), None);
+    }
+
+    #[test]
+    fn a_refused_venue_book_keeps_its_combined_seat_and_readmits_after_timeout() {
+        let mut pool = SeatPool::new();
+        pool.add_key(key(1));
+        pool.want_with_venues(symbols(0..3), [], Some(1), [venue_book(0, BookVenue::Nxt)], 1_000);
+        let refused = pool.refuse_venue_books([venue_book(0, BookVenue::Nxt)], 61_000);
+        assert_eq!(refused.release_venue, vec![(venue_book(0, BookVenue::Nxt), key(1))]);
+        assert!(refused.release.is_empty());
+        assert!(refused.overflow.is_empty());
+        assert_eq!(pool.served_by(&symbol(0)), Some(key(1)));
+        assert_eq!(pool.served_venue_by(&venue_book(0, BookVenue::Nxt)), None);
+        assert_eq!(pool.next_readmit_ms(), Some(61_000));
+        assert!(pool.readmit(60_999).is_none());
+        let back = pool.readmit(61_000).unwrap();
+        assert_eq!(back.subscribe_venue, vec![(venue_book(0, BookVenue::Nxt), key(1))]);
+        assert!(back.subscribe.is_empty());
     }
 }

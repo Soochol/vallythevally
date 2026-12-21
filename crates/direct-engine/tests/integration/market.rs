@@ -1,11 +1,11 @@
 use contract::Broker;
 use contract::SymbolCode;
-use contract::feed::FeedVenue;
+use contract::feed::{BookRange, FeedVenue};
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
 use contract::gateway::{BrokerAccountNo, BrokerSessionState};
 use contract::ingest::MarketData;
 use contract::secret::SecretText;
-use direct_engine::{Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, PoolView};
+use direct_engine::{BookVenue, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, PoolView, VenueBook};
 use serde_json::Value;
 
 const TOKEN_BODY: &str = r#"{"expires_dt":"20991231235959","token_type":"bearer","token":"FAKE-TOKEN-0000","return_code":0,"return_msg":"정상적으로 처리되었습니다"}"#;
@@ -98,7 +98,7 @@ impl Rig {
     }
 
     fn want(&mut self, symbols: &[usize]) -> Vec<Output> {
-        self.command(Command::WantSymbols { symbols: symbols.iter().map(|n| symbol(*n)).collect(), held: Vec::new(), book_symbols: Vec::new() })
+        self.command(Command::WantSymbols { symbols: symbols.iter().map(|n| symbol(*n)).collect(), held: Vec::new(), book_symbols: Vec::new(), windows: None, venue_books: Vec::new() })
     }
 
     fn frame(&mut self, n: u8, text: &str) -> Vec<Output> {
@@ -412,7 +412,7 @@ fn registered_types(outputs: &[Output], key: u8) -> Vec<(String, String)> {
 fn an_index_is_registered_as_0j_only_and_its_frame_becomes_an_index_event() {
     let mut rig = Rig::new();
     rig.live(1);
-    let wanted = rig.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)], held: Vec::new(), book_symbols: Vec::new() });
+    let wanted = rig.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)], held: Vec::new(), book_symbols: Vec::new(), windows: None, venue_books: Vec::new() });
     let first = registered_types(&wanted, 1);
     assert!(first.contains(&("0J".to_owned(), "001".to_owned())));
     assert!(!first.iter().any(|(kind, item)| item == "001" && kind != "0J"));
@@ -458,7 +458,7 @@ fn step_frame_matches_step_ws_frame_for_every_frame_kind() {
     let mut b = Rig::new();
     for r in [&mut a, &mut b] {
         r.live(1);
-        r.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)], held: Vec::new(), book_symbols: Vec::new() });
+        r.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)], held: Vec::new(), book_symbols: Vec::new(), windows: None, venue_books: Vec::new() });
         r.command(Command::WantVi { wanted: true });
     }
     let frames = [
@@ -475,4 +475,328 @@ fn step_frame_matches_step_ws_frame_for_every_frame_kind() {
         let out_b = b.engine.step_frame(b.now, key_id(1), text);
         assert_eq!(out_a, out_b, "frame mismatch: {text}");
     }
+}
+
+fn ten_level_combined_book_frame(code: &str, ask_base: u32, bid_base: u32) -> String {
+    let mut values = serde_json::json!({"21": "093001", "121": "5500", "125": "5500", "6064": "3000", "6065": "3000", "6086": "2500", "6087": "2500"});
+    for depth in 1..=10u32 {
+        let krx = depth * 100;
+        let nxt = if depth % 2 == 0 { depth * 50 } else { 0 };
+        values[(40 + depth).to_string()] = serde_json::json!(format!("+{}", ask_base + depth * 100));
+        values[(50 + depth).to_string()] = serde_json::json!(format!("-{}", bid_base - (depth - 1) * 100));
+        values[(60 + depth).to_string()] = serde_json::json!((krx + nxt).to_string());
+        values[(70 + depth).to_string()] = serde_json::json!((krx + nxt).to_string());
+        values[(6043 + depth).to_string()] = serde_json::json!(krx.to_string());
+        values[(6053 + depth).to_string()] = serde_json::json!(krx.to_string());
+        values[(6065 + depth).to_string()] = serde_json::json!(nxt.to_string());
+        values[(6075 + depth).to_string()] = serde_json::json!(nxt.to_string());
+    }
+    serde_json::json!({"trnm": "REAL", "data": [{"type": "0D", "item": format!("{code}_AL"), "values": values}]}).to_string()
+}
+
+fn ten_level_venue_book_frame(item: &str, ask_base: u32, bid_base: u32, total: u64) -> String {
+    let mut values = serde_json::json!({"21": "093002", "121": total.to_string(), "125": total.to_string()});
+    for depth in 1..=10u32 {
+        values[(40 + depth).to_string()] = serde_json::json!(format!("+{}", ask_base + depth * 100));
+        values[(50 + depth).to_string()] = serde_json::json!(format!("-{}", bid_base - (depth - 1) * 100));
+        values[(60 + depth).to_string()] = serde_json::json!((depth * 10).to_string());
+        values[(70 + depth).to_string()] = serde_json::json!((depth * 10).to_string());
+    }
+    serde_json::json!({"trnm": "REAL", "data": [{"type": "0D", "item": item, "values": values}]}).to_string()
+}
+
+fn market_books(outputs: &[Output]) -> Vec<(FeedVenue, usize, Option<u32>, Option<BookRange>)> {
+    events(outputs)
+        .into_iter()
+        .filter_map(|event| if let EngineEvent::Market { data, .. } = event { Some(data) } else { None })
+        .flatten()
+        .filter_map(|data| match data {
+            MarketData::Book { venue, state, .. } => Some((*venue, state.asks.len(), state.asks.first().map(|l| l.price), state.extracted_range)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn venue_book(n: usize, venue: BookVenue) -> VenueBook {
+    VenueBook { symbol: symbol(n), venue }
+}
+
+#[test]
+fn venue_book_registers_separately_falls_back_before_first_frame_and_prevents_combined_overwrite() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    let first = rig.command(Command::WantSymbols {
+        symbols: vec![symbol(5930)],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(1),
+        venue_books: vec![venue_book(5930, BookVenue::Nxt)],
+    });
+    assert_eq!(rig.engine.pool().seats_used(&key_id(1)), 2);
+    let first_reg = market_sends(&first, 1);
+    assert_eq!(first_reg.len(), 1);
+    assert!(registered(&first_reg[0]).iter().all(|(_, item)| item == "005930_AL"));
+
+    let after_combined_ack = rig.frame(1, REG_OK);
+    let venue_reg = market_sends(&after_combined_ack, 1);
+    assert_eq!(venue_reg.len(), 1);
+    assert_eq!(registered(&venue_reg[0]), vec![("0D".to_owned(), "005930_NX".to_owned())]);
+    assert!(market_sends(&rig.frame(1, REG_OK), 1).is_empty());
+
+    let before_direct = rig.frame(1, &ten_level_combined_book_frame("005930", 71_000, 71_000));
+    let expected_range = Some(BookRange { max_ask: Some(72_000), min_bid: Some(70_100) });
+    assert_eq!(
+        market_books(&before_direct),
+        vec![
+            (FeedVenue::Combined, 10, Some(71_100), None),
+            (FeedVenue::Krx, 10, Some(71_100), expected_range),
+            (FeedVenue::Nxt, 5, Some(71_200), expected_range),
+        ]
+    );
+
+    let direct_nxt = rig.frame(1, &ten_level_venue_book_frame("005930_NX", 71_050, 70_950, 999));
+    assert_eq!(market_books(&direct_nxt), vec![(FeedVenue::Nxt, 10, Some(71_150), None)]);
+
+    let after_direct = rig.frame(1, &ten_level_combined_book_frame("005930", 71_000, 71_000));
+    assert_eq!(
+        market_books(&after_direct),
+        vec![
+            (FeedVenue::Combined, 10, Some(71_100), None),
+            (FeedVenue::Krx, 10, Some(71_100), expected_range),
+        ]
+    );
+}
+
+#[test]
+fn refused_venue_reg_preserves_combined_stream_and_retries_after_pause() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.command(Command::WantSymbols {
+        symbols: vec![symbol(5930)],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(1),
+        venue_books: vec![venue_book(5930, BookVenue::Nxt)],
+    });
+    let sent_venue = rig.frame(1, REG_OK);
+    assert_eq!(registered(&market_sends(&sent_venue, 1)[0]), vec![("0D".to_owned(), "005930_NX".to_owned())]);
+
+    let refused = rig.frame(1, &refusal("REG", 105115));
+    assert!(closes(&refused).is_empty());
+    assert!(!events(&refused).iter().any(|ev| matches!(ev, EngineEvent::Seats { release, .. } if !release.is_empty())));
+    assert_eq!(rig.engine.pool().served_by(&symbol(5930)), Some(key_id(1)));
+    assert_eq!(rig.engine.pool().served_venue_by(&venue_book(5930, BookVenue::Nxt)), None);
+
+    assert!(events(&rig.frame(1, &trade_frame("005930", 71_200))).iter().any(|ev| matches!(ev, EngineEvent::Market { .. })));
+    let combined = rig.frame(1, &ten_level_combined_book_frame("005930", 71_000, 71_000));
+    assert_eq!(market_books(&combined).len(), 3);
+
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 60_000));
+    rig.now += 60_000;
+    let retried = rig.send(Input::Tick);
+    assert_eq!(registered(&market_sends(&retried, 1)[0]), vec![("0D".to_owned(), "005930_NX".to_owned())]);
+}
+
+#[test]
+fn venue_book_capacity_evicts_grace_then_watchlist_and_never_other_windows() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    let syms: Vec<SymbolCode> = (0..198).map(symbol).collect();
+    let full_windows = rig.command(Command::WantSymbols {
+        symbols: syms.clone(),
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(198),
+        venue_books: vec![venue_book(0, BookVenue::Nxt)],
+    });
+    assert_eq!(rig.engine.pool().seats_used(&key_id(1)), 198);
+    assert_eq!(rig.engine.pool().served_venue_by(&venue_book(0, BookVenue::Nxt)), None);
+    assert!(rig.engine.pool().overflow().is_empty());
+    assert!(events(&full_windows).iter().any(|ev| matches!(ev, EngineEvent::Seats { overflow, .. } if overflow.is_empty())));
+
+    let with_watchlist = rig.command(Command::WantSymbols {
+        symbols: syms.clone(),
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(2),
+        venue_books: vec![venue_book(0, BookVenue::Krx)],
+    });
+    assert_eq!(rig.engine.pool().seats_used(&key_id(1)), 198);
+    assert_eq!(rig.engine.pool().served_venue_by(&venue_book(0, BookVenue::Krx)), Some(key_id(1)));
+    assert_eq!(rig.engine.pool().overflow(), &[symbol(197)]);
+    assert!(events(&with_watchlist).iter().any(|ev| matches!(ev, EngineEvent::Seats { release, overflow, .. } if *release == [(symbol(197), key_id(1))] && *overflow == [symbol(197)])));
+
+    let syms_197: Vec<SymbolCode> = (0..197).map(symbol).collect();
+    rig.now += 1_000;
+    rig.command(Command::WantSymbols {
+        symbols: syms_197.clone(),
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(2),
+        venue_books: vec![venue_book(0, BookVenue::Krx)],
+    });
+    assert_eq!(rig.engine.pool().seats_used(&key_id(1)), 198);
+    assert!(rig.engine.pool().overflow().is_empty());
+
+    rig.now += 1_000;
+    let into_grace = rig.command(Command::WantSymbols {
+        symbols: syms_197.clone(),
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(2),
+        venue_books: Vec::new(),
+    });
+    assert!(events(&into_grace).is_empty());
+    assert_eq!(rig.engine.pool().served_venue_by(&venue_book(0, BookVenue::Krx)), Some(key_id(1)));
+
+    rig.now += 1_000;
+    let evict_grace = rig.command(Command::WantSymbols {
+        symbols: syms_197,
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(2),
+        venue_books: vec![venue_book(1, BookVenue::Nxt)],
+    });
+    assert_eq!(rig.engine.pool().seats_used(&key_id(1)), 198);
+    assert_eq!(rig.engine.pool().served_venue_by(&venue_book(0, BookVenue::Krx)), None);
+    assert_eq!(rig.engine.pool().served_venue_by(&venue_book(1, BookVenue::Nxt)), Some(key_id(1)));
+    assert!(rig.engine.pool().overflow().is_empty());
+    assert!(!events(&evict_grace).iter().any(|ev| matches!(ev, EngineEvent::Seats { .. })));
+}
+
+#[test]
+fn venue_book_grace_cancels_on_reopen_expires_after_thirty_seconds_and_resumes_fallback() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.command(Command::WantSymbols {
+        symbols: vec![symbol(5930)],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(1),
+        venue_books: vec![venue_book(5930, BookVenue::Nxt)],
+    });
+    rig.frame(1, REG_OK);
+    rig.frame(1, REG_OK);
+    rig.frame(1, &ten_level_venue_book_frame("005930_NX", 71_050, 70_950, 999));
+
+    let released = rig.command(Command::WantSymbols {
+        symbols: vec![symbol(5930)],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(1),
+        venue_books: Vec::new(),
+    });
+    assert!(market_sends(&released, 1).is_empty());
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + 30_000));
+
+    rig.now += 29_999;
+    let reopened = rig.command(Command::WantSymbols {
+        symbols: vec![symbol(5930)],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(1),
+        venue_books: vec![venue_book(5930, BookVenue::Nxt)],
+    });
+    assert!(market_sends(&reopened, 1).is_empty());
+    assert_eq!(rig.engine.pool().next_venue_grace_ms(), None);
+
+    rig.command(Command::WantSymbols {
+        symbols: vec![symbol(5930)],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(1),
+        venue_books: Vec::new(),
+    });
+    let grace_deadline = rig.now + 30_000;
+    rig.now = grace_deadline - 1;
+    assert!(market_sends(&rig.send(Input::Tick), 1).is_empty());
+
+    rig.now = grace_deadline;
+    let expired = rig.send(Input::Tick);
+    let removals = market_sends(&expired, 1);
+    assert_eq!(removals.len(), 1);
+    assert_eq!(removals[0]["trnm"], "REMOVE");
+    assert_eq!(registered(&removals[0]), vec![("0D".to_owned(), "005930_NX".to_owned())]);
+    assert_eq!(rig.engine.pool().served_by(&symbol(5930)), Some(key_id(1)));
+    assert_eq!(rig.engine.pool().served_venue_by(&venue_book(5930, BookVenue::Nxt)), None);
+
+    let fallback = rig.frame(1, &ten_level_combined_book_frame("005930", 71_000, 71_000));
+    assert_eq!(market_books(&fallback).len(), 3);
+}
+
+#[test]
+fn both_krx_and_nxt_venue_books_coexist_without_mixing_and_drop_independently() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.command(Command::WantSymbols {
+        symbols: vec![symbol(5930)],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(1),
+        venue_books: vec![venue_book(5930, BookVenue::Krx), venue_book(5930, BookVenue::Nxt)],
+    });
+    assert_eq!(rig.engine.pool().seats_used(&key_id(1)), 3);
+    let reg_krx = rig.frame(1, REG_OK);
+    assert_eq!(registered(&market_sends(&reg_krx, 1)[0]), vec![("0D".to_owned(), "005930".to_owned())]);
+    let reg_nxt = rig.frame(1, REG_OK);
+    assert_eq!(registered(&market_sends(&reg_nxt, 1)[0]), vec![("0D".to_owned(), "005930_NX".to_owned())]);
+    assert!(market_sends(&rig.frame(1, REG_OK), 1).is_empty());
+
+    let krx_out = rig.frame(1, &ten_level_venue_book_frame("005930", 71_000, 71_000, 1_111));
+    assert_eq!(market_books(&krx_out), vec![(FeedVenue::Krx, 10, Some(71_100), None)]);
+    let nxt_out = rig.frame(1, &ten_level_venue_book_frame("005930_NX", 72_000, 72_000, 2_222));
+    assert_eq!(market_books(&nxt_out), vec![(FeedVenue::Nxt, 10, Some(72_100), None)]);
+
+    let combined_only = rig.frame(1, &ten_level_combined_book_frame("005930", 70_000, 70_000));
+    assert_eq!(market_books(&combined_only), vec![(FeedVenue::Combined, 10, Some(70_100), None)]);
+
+    rig.command(Command::WantSymbols {
+        symbols: vec![symbol(5930)],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(1),
+        venue_books: vec![venue_book(5930, BookVenue::Nxt)],
+    });
+    rig.now += 30_000;
+    let expired = rig.send(Input::Tick);
+    let removals = market_sends(&expired, 1);
+    assert_eq!(removals.len(), 1);
+    assert_eq!(registered(&removals[0]), vec![("0D".to_owned(), "005930".to_owned())]);
+
+    let after_krx_drop = rig.frame(1, &ten_level_combined_book_frame("005930", 70_000, 70_000));
+    assert_eq!(
+        market_books(&after_krx_drop),
+        vec![
+            (FeedVenue::Combined, 10, Some(70_100), None),
+            (FeedVenue::Krx, 10, Some(70_100), Some(BookRange { max_ask: Some(71_000), min_bid: Some(69_100) })),
+        ]
+    );
+}
+
+#[test]
+fn socket_close_clears_direct_venue_book_so_combined_falls_back_on_reconnect() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.command(Command::WantSymbols {
+        symbols: vec![symbol(5930)],
+        held: Vec::new(),
+        book_symbols: Vec::new(),
+        windows: Some(1),
+        venue_books: vec![venue_book(5930, BookVenue::Nxt)],
+    });
+    rig.frame(1, REG_OK);
+    rig.frame(1, REG_OK);
+    rig.frame(1, &ten_level_venue_book_frame("005930_NX", 71_050, 70_950, 999));
+
+    rig.send(Input::WsClosed { key: key_id(1) });
+    rig.now += 5_000;
+    rig.send(Input::Tick);
+    rig.send(Input::WsOpened { key: key_id(1) });
+    rig.frame(1, LOGIN_OK);
+    rig.frame(1, REG_OK);
+    rig.frame(1, REG_OK);
+    rig.frame(1, REG_OK);
+
+    let before_direct = rig.frame(1, &ten_level_combined_book_frame("005930", 71_000, 71_000));
+    assert_eq!(market_books(&before_direct).len(), 3);
 }

@@ -61,14 +61,36 @@ describe("기존 창으로 넘기는 모양", () => {
     expect(legacyTrade(print(70_100, "buy", "krx"), "combined")).toMatchObject({ venue: "krx" });
   });
 
-  test("호가는 단 순서를 지키고 잔량 이름을 바꾼다", () => {
-    expect(legacyBook({ atMs: 1_795_000_000_500, asks: [{ price: 2, quantity: 3 }], bids: [{ price: 1, quantity: 5 }], totalAskQuantity: 3, totalBidQuantity: 5, expected: null })).toEqual({
+  test("호가는 단 순서를 지키고 잔량 이름을 바꾸며 extractedRange는 있을 때만 넘긴다", () => {
+    const plain = legacyBook({ atMs: 1_795_000_000_500, asks: [{ price: 2, quantity: 3 }], bids: [{ price: 1, quantity: 5 }], totalAskQuantity: 3, totalBidQuantity: 5, expected: null });
+    expect(plain).toEqual({
       t: 1_795_000_000,
       asks: [{ price: 2, qty: 3 }],
       bids: [{ price: 1, qty: 5 }],
       totalAskQty: 3,
       totalBidQty: 5,
       expected: null,
+    });
+    expect("extractedRange" in plain).toBe(false);
+
+    expect(
+      legacyBook({
+        atMs: 1_795_000_000_500,
+        asks: [{ price: 2, quantity: 3 }],
+        bids: [{ price: 1, quantity: 5 }],
+        totalAskQuantity: 3,
+        totalBidQuantity: 5,
+        expected: null,
+        extractedRange: { maxAsk: 10, minBid: 1 },
+      }),
+    ).toEqual({
+      t: 1_795_000_000,
+      asks: [{ price: 2, qty: 3 }],
+      bids: [{ price: 1, qty: 5 }],
+      totalAskQty: 3,
+      totalBidQty: 5,
+      expected: null,
+      extractedRange: { maxAsk: 10, minBid: 1 },
     });
   });
 

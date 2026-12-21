@@ -146,6 +146,7 @@ impl TossOrderBook {
                 total_ask_quantity,
                 total_bid_quantity,
                 expected: None,
+                extracted_range: None,
             },
         }
     }

@@ -1,3 +1,5 @@
+import type { BookVenue, VenueBookWant } from "../vault/protocol";
+
 export const WANT_DEBOUNCE_MS = 50;
 export const MAX_WANTED_SYMBOLS = 1000;
 
@@ -11,6 +13,7 @@ export const WANT_PRIORITY = {
 export type WantPriority = (typeof WANT_PRIORITY)[keyof typeof WANT_PRIORITY];
 
 const WANT_SYMBOL = /^[A-Z0-9:]{1,12}$/;
+const STOCK_SYMBOL = /^[A-Z0-9]{6}$/;
 
 export interface SeatWantsDeps {
   readonly setTimer: (run: () => void, ms: number) => unknown;
@@ -28,10 +31,15 @@ interface Want {
   readonly symbol: string;
   readonly priority: WantPriority;
   readonly order: number;
+  readonly venueBook?: BookVenue;
 }
 
 export function sameSymbols(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((symbol, index) => symbol === b[index]);
+}
+
+export function sameVenueBooks(a: readonly VenueBookWant[], b: readonly VenueBookWant[]): boolean {
+  return a.length === b.length && a.every((item, index) => item.symbol === b[index]?.symbol && item.venue === b[index]?.venue);
 }
 
 export class SeatWants {
@@ -41,17 +49,18 @@ export class SeatWants {
   private sent: readonly string[] = [];
   private sentWindows = 0;
   private sentBooks: readonly string[] = [];
+  private sentVenueBooks: readonly VenueBookWant[] = [];
   private held: readonly string[] = [];
   private workspace: WorkspaceSeats = NO_WORKSPACE_SEATS;
 
   constructor(
-    private readonly send: (symbols: readonly string[], held: readonly string[], windows: number, books: readonly string[]) => void,
+    private readonly send: (symbols: readonly string[], held: readonly string[], windows: number, books: readonly string[], venueBooks: readonly VenueBookWant[]) => void,
     private readonly deps: SeatWantsDeps,
   ) {}
 
-  add(symbol: string, priority: WantPriority): () => void {
+  add(symbol: string, priority: WantPriority, venueBook?: BookVenue): () => void {
     if (!WANT_SYMBOL.test(symbol)) return () => {};
-    const want: Want = { symbol, priority, order: this.nextOrder++ };
+    const want: Want = venueBook !== undefined ? { symbol, priority, order: this.nextOrder++, venueBook } : { symbol, priority, order: this.nextOrder++ };
     this.wants.add(want);
     this.schedule();
     return () => {
@@ -88,8 +97,18 @@ export class SeatWants {
       const next = ranked.map((want) => want.symbol);
       const windows = ranked.filter((want) => want.priority < WANT_PRIORITY.watch).length;
       const books = ranked.filter((want) => want.priority === WANT_PRIORITY.book).map((want) => want.symbol);
-      if (windows === this.sentWindows && sameSymbols(next, this.sent) && sameSymbols(books, this.sentBooks)) return;
       const wanted = new Set(next);
+      const seenVenueBooks = new Set<string>();
+      const venueBooks: VenueBookWant[] = [];
+      for (const want of [...this.wants].sort((a, b) => a.order - b.order)) {
+        if (want.priority !== WANT_PRIORITY.book || want.venueBook === undefined || !STOCK_SYMBOL.test(want.symbol) || !wanted.has(want.symbol)) continue;
+        const key = `${want.symbol}|${want.venueBook}`;
+        if (seenVenueBooks.has(key)) continue;
+        seenVenueBooks.add(key);
+        venueBooks.push({ symbol: want.symbol, venue: want.venueBook });
+        if (venueBooks.length >= MAX_WANTED_SYMBOLS) break;
+      }
+      if (windows === this.sentWindows && sameSymbols(next, this.sent) && sameSymbols(books, this.sentBooks) && sameVenueBooks(venueBooks, this.sentVenueBooks)) return;
       const justLeft = this.sent.filter((symbol) => !wanted.has(symbol));
       const left = [...justLeft, ...this.held.filter((symbol) => !wanted.has(symbol))];
       const watched = new Set(this.workspace.watched);
@@ -97,7 +116,8 @@ export class SeatWants {
       this.sent = next;
       this.sentWindows = windows;
       this.sentBooks = books;
-      this.send(next, this.held, windows, books);
+      this.sentVenueBooks = venueBooks;
+      this.send(next, this.held, windows, books, venueBooks);
     }, WANT_DEBOUNCE_MS);
   }
 }

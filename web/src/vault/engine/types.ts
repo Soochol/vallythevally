@@ -17,6 +17,7 @@ import type { IndexState } from "../../api/generated/contract/IndexState";
 import type { ProgramRow } from "../../api/generated/contract/ProgramRow";
 import type { QuoteState } from "../../api/generated/contract/QuoteState";
 import type { TradePrint } from "../../api/generated/contract/TradePrint";
+import type { VenueBookWant } from "../protocol";
 
 export type EngineMarketData =
   | { readonly type: "trades"; readonly symbol: string; readonly venue: FeedVenue; readonly prints: readonly TradePrint[] }
@@ -133,7 +134,14 @@ export type EngineCommandWire =
   | { readonly type: "set_key_disabled"; readonly id: string; readonly disabled: boolean }
   | { readonly type: "key_in_use_elsewhere"; readonly id: string }
   | { readonly type: "retry_key"; readonly id: string }
-  | { readonly type: "want_symbols"; readonly symbols: readonly string[]; readonly held?: readonly string[]; readonly bookSymbols?: readonly string[] }
+  | {
+      readonly type: "want_symbols";
+      readonly symbols: readonly string[];
+      readonly held?: readonly string[];
+      readonly bookSymbols?: readonly string[];
+      readonly windows?: number;
+      readonly venueBooks?: readonly VenueBookWant[];
+    }
   | { readonly type: "reconnect" };
 
 export const FRAME_MARKET = 1;

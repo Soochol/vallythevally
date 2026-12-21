@@ -6,6 +6,7 @@ import type { HubFeed } from "./client";
 import { UNSEQUENCED_HUB_BAR, type BarRoute, type FeedRoute } from "./hubRoutes";
 import type { HubEvent, StreamRef, SubscribeOptions } from "./protocol";
 import { directBarRoute, directFeedRoute, directQuoteSource, HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine, type PresenceView } from "./router";
+import type { VenueBookWant } from "../vault/protocol";
 import { SeatWants, WANT_PRIORITY } from "./seats";
 import { EngineFeed } from "./direct/engineFeed";
 
@@ -70,7 +71,11 @@ function rig() {
     },
   };
   const sentWants: (readonly string[])[] = [];
-  const wants = new SeatWants((symbols) => sentWants.push(symbols), clock.deps);
+  const sentVenueBooks: (readonly VenueBookWant[])[] = [];
+  const wants = new SeatWants((symbols, _held, _windows, _books, venueBooks) => {
+    sentWants.push(symbols);
+    sentVenueBooks.push(venueBooks);
+  }, clock.deps);
   const engine: DirectEngine = { feed, presence, wants };
   const fallbackFeeds: (Sub<FeedEvent> & { request: FeedRequest })[] = [];
   const fallbackFeed: FeedRoute = {
@@ -93,7 +98,7 @@ function rig() {
   const delivered: FeedEvent[] = [];
   const route = directFeedRoute(engine, fallbackFeed, clock.deps);
   const open = (request: FeedRequest = { symbol: "005930", kind: "book" }) => route.subscribe(request, "s1", (event) => delivered.push(event));
-  return { clock, presence, engineSubs, fallbackFeeds, fallbackBars, fallbackBar, engine, delivered, route, open, sentWants };
+  return { clock, presence, engineSubs, fallbackFeeds, fallbackBars, fallbackBar, engine, delivered, route, open, sentWants, sentVenueBooks };
 }
 
 const types = (events: FeedEvent[]) => events.map((event) => event.type);
@@ -239,6 +244,25 @@ describe("직결 라우터(시세)", () => {
     r.presence.set(["005930"]);
     expect(r.engineSubs).toHaveLength(2);
     expect(r.presence.listeners.size).toBe(0);
+  });
+
+  test("NXT 가능 종목의 krx·nxt 호가만 venueBook으로 등록하고 통합·비NXT·타 채널은 등록하지 않는다", () => {
+    const r = rig();
+    r.open({ symbol: "005930", kind: "book", venue: "nxt", nxtEnabled: true });
+    r.open({ symbol: "000660", kind: "book", venue: "krx", nxtEnabled: true });
+    r.open({ symbol: "035420", kind: "book", venue: "combined", nxtEnabled: true });
+    r.open({ symbol: "051910", kind: "book", venue: "krx", nxtEnabled: false });
+    r.open({ symbol: "005380", kind: "book", venue: "krx" });
+    r.open({ symbol: "000270", kind: "trades", venue: "combined", nxtEnabled: true });
+    directBarRoute(r.engine, r.fallbackBar, () => Promise.resolve({} as never), r.clock.deps).subscribe({ symbol: "006400", venue: "krx", period: "1m" }, "b1", () => {});
+    directQuoteSource(r.engine, null, r.clock.deps).subscribe({ channel: "quote", venue: "krx", symbol: "035720" }, () => {});
+    r.clock.advance(100);
+    expect(r.sentVenueBooks).toEqual([
+      [
+        { symbol: "005930", venue: "nxt" },
+        { symbol: "000660", venue: "krx" },
+      ],
+    ]);
   });
 });
 

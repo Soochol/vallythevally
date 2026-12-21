@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use broker_core::limit::{KIS_SENDS_PER_WINDOW, RateWindows};
-use broker_core::seats::{BlockReason, KeyId, KeyState, PoolStatus, SeatPlan, SeatPool};
+use broker_core::seats::{BlockReason, BookVenue, KeyId, KeyState, PoolStatus, SeatPlan, SeatPool, VenueBook};
 use contract::Broker;
 use contract::SymbolCode;
 use contract::envelope::BrokerKey;
@@ -106,8 +106,8 @@ impl KeyStates {
         self.external.iter().find(|&(_, &(broker, state))| broker == Broker::Toss && state == KeyState::Active).map(|(&id, _)| id)
     }
 
-    pub(super) fn want(&mut self, symbols: Vec<SymbolCode>, held: Vec<SymbolCode>) -> SeatPlan {
-        self.pool.want(symbols, held)
+    pub(super) fn want(&mut self, symbols: Vec<SymbolCode>, held: Vec<SymbolCode>, windows: Option<usize>, venue_books: Vec<VenueBook>, now_ms: i64) -> SeatPlan {
+        self.pool.want_with_venues(symbols, held, windows, venue_books, now_ms)
     }
 
     pub(super) fn refuse(&mut self, id: KeyId, symbols: &BTreeSet<Symbol>, until_ms: i64) -> SeatPlan {
@@ -115,8 +115,16 @@ impl KeyStates {
         self.pool.refuse(codes, until_ms)
     }
 
-    pub(super) fn readmit(&mut self, now_ms: i64) -> Option<SeatPlan> {
-        self.pool.readmit(now_ms)
+    pub(super) fn refuse_venue_book(&mut self, id: KeyId, symbol: Symbol, venue: BookVenue, until_ms: i64) -> SeatPlan {
+        let books = SymbolCode::parse(&symbol.as_wire())
+            .ok()
+            .map(|code| VenueBook { symbol: code, venue })
+            .filter(|book| self.pool.served_venue_by(book) == Some(id));
+        self.pool.refuse_venue_books(books, until_ms)
+    }
+
+    pub(super) fn advance_timers(&mut self, now_ms: i64) -> Option<SeatPlan> {
+        self.pool.advance_timers(now_ms)
     }
 
     pub(super) fn state(&self, id: KeyId) -> Option<KeyState> {

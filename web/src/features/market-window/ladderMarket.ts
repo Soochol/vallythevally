@@ -78,6 +78,7 @@ export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMar
         bids: nxtAuctionDepth ? trimSinglePriceLevels(liveView.bids, "bid") : liveView.bids,
         lastPrice: input.awaitingOpening ? null : lastPrice,
         previousClose: input.awaitingOpening ? null : previousClose,
+        ...(liveView.extractedRange !== undefined ? { extractedRange: liveView.extractedRange } : {}),
       }
     : null;
   const pastRows: readonly LadderRow[] =

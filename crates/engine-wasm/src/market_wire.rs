@@ -1,6 +1,6 @@
 use contract::ingest::MarketData;
 
-pub const MARKET_WIRE_VERSION: u8 = 2;
+pub const MARKET_WIRE_VERSION: u8 = 3;
 
 const TAG_TRADES: u8 = 0;
 const TAG_BOOK: u8 = 1;
@@ -85,7 +85,12 @@ impl BatchEncoder {
                 self.bytes.extend_from_slice(&(state.total_bid_quantity as f64).to_le_bytes());
                 push_u8(&mut self.bytes, state.asks.len())?;
                 push_u8(&mut self.bytes, state.bids.len())?;
-                self.bytes.push(u8::from(state.expected.is_some()));
+                let max_ask = state.extracted_range.and_then(|range| range.max_ask);
+                let min_bid = state.extracted_range.and_then(|range| range.min_bid);
+                let flags = u8::from(state.expected.is_some())
+                    | (u8::from(max_ask.is_some()) << 1)
+                    | (u8::from(min_bid.is_some()) << 2);
+                self.bytes.push(flags);
                 for level in state.asks.iter().chain(&state.bids) {
                     self.bytes.extend_from_slice(&level.price.to_le_bytes());
                     self.bytes.extend_from_slice(&(level.quantity as f64).to_le_bytes());
@@ -93,6 +98,12 @@ impl BatchEncoder {
                 if let Some(fill) = state.expected {
                     self.bytes.extend_from_slice(&fill.price.to_le_bytes());
                     self.bytes.extend_from_slice(&(fill.quantity as f64).to_le_bytes());
+                }
+                if let Some(price) = max_ask {
+                    self.bytes.extend_from_slice(&price.to_le_bytes());
+                }
+                if let Some(price) = min_bid {
+                    self.bytes.extend_from_slice(&price.to_le_bytes());
                 }
                 Ok(())
             }
@@ -197,7 +208,7 @@ fn push_u8(out: &mut Vec<u8>, value: usize) -> Result<(), ()> {
 #[cfg(test)]
 mod tests {
     use contract::SymbolCode;
-    use contract::feed::{AfterHoursState, BookLevel, BookState, FeedVenue, IndexState, PrintVenue, QuoteState, TradePrint, TradeSide};
+    use contract::feed::{AfterHoursState, BookLevel, BookRange, BookState, ExpectedFill, FeedVenue, IndexState, PrintVenue, QuoteState, TradePrint, TradeSide};
 
     use super::*;
 
@@ -233,13 +244,13 @@ mod tests {
         enc.push(&MarketData::Book {
             symbol: sym.clone(),
             venue: FeedVenue::Combined,
-            state: BookState { at_ms: 1, asks: vec![], bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0, expected: None },
+            state: BookState { at_ms: 1, asks: vec![], bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0, expected: None, extracted_range: None },
         });
         let too_many_asks = (0..256).map(|i| BookLevel { price: 70_000 + i, quantity: 1 }).collect();
         enc.push(&MarketData::Book {
             symbol: sym,
             venue: FeedVenue::Krx,
-            state: BookState { at_ms: 2, asks: too_many_asks, bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0, expected: None },
+            state: BookState { at_ms: 2, asks: too_many_asks, bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0, expected: None, extracted_range: None },
         });
         let batch = enc.finish();
         assert_eq!(batch.skipped, 1);
@@ -329,6 +340,42 @@ mod tests {
             expected.extend_from_slice(&state.change_centi.unwrap_or(0).to_le_bytes());
             expected.extend_from_slice(&(state.cumulative_volume as f64).to_le_bytes());
         }
+        assert_eq!(bytes, expected);
+    }
+
+    #[test]
+    fn book_item_packs_expected_and_extracted_range_flags_and_tail_fields() {
+        let mut enc = BatchEncoder::new();
+        let state = BookState {
+            at_ms: 1_762_650_001_000,
+            asks: vec![BookLevel { price: 71_100, quantity: 50 }],
+            bids: vec![BookLevel { price: 71_000, quantity: 80 }],
+            total_ask_quantity: 50,
+            total_bid_quantity: 80,
+            expected: Some(ExpectedFill { price: 71_050, quantity: 12 }),
+            extracted_range: Some(BookRange { max_ask: Some(72_000), min_bid: Some(70_100) }),
+        };
+        enc.push(&MarketData::Book { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Krx, state: state.clone() });
+        let batch = enc.finish();
+        assert_eq!(batch.skipped, 0);
+        let bytes = batch.bytes.expect("호가 항목은 인코딩된다");
+        let mut expected = vec![MARKET_WIRE_VERSION, 1, 0, TAG_BOOK, 6];
+        expected.extend_from_slice(b"005930");
+        expected.push(FeedVenue::Krx.wire());
+        expected.extend_from_slice(&(state.at_ms as f64).to_le_bytes());
+        expected.extend_from_slice(&(state.total_ask_quantity as f64).to_le_bytes());
+        expected.extend_from_slice(&(state.total_bid_quantity as f64).to_le_bytes());
+        expected.push(1);
+        expected.push(1);
+        expected.push(0b111);
+        expected.extend_from_slice(&71_100u32.to_le_bytes());
+        expected.extend_from_slice(&(50.0f64).to_le_bytes());
+        expected.extend_from_slice(&71_000u32.to_le_bytes());
+        expected.extend_from_slice(&(80.0f64).to_le_bytes());
+        expected.extend_from_slice(&71_050u32.to_le_bytes());
+        expected.extend_from_slice(&(12.0f64).to_le_bytes());
+        expected.extend_from_slice(&72_000u32.to_le_bytes());
+        expected.extend_from_slice(&70_100u32.to_le_bytes());
         assert_eq!(bytes, expected);
     }
 }

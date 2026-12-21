@@ -572,3 +572,22 @@ test("개장 지연일(수능 10:00~16:30)은 KRX 전용 호가의 개장 대기
   const at1630 = depthAt(at("16:30:20"));
   expect(needsClosingDepth(at1630, null, at("16:40:00"), csat)).toBe(false);
 });
+
+test("extractedRange는 acceptLive에서 저장되고 빈 프레임 유지 시 보존되며 일반 0D 프레임이 오면 지워진다", () => {
+  const range = { maxAsk: 71_900, minBid: 70_200 };
+  const extracted = acceptLive(EMPTY_BOOK, { ...fullFrame(), t: 100, extractedRange: range });
+  if (extracted.phase !== "live") throw new Error("live");
+  expect(extracted.view.extractedRange).toEqual(range);
+
+  const keptOnEmpty = acceptLive(extracted, { t: 110, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: null });
+  if (keptOnEmpty.phase !== "live") throw new Error("live");
+  expect(keptOnEmpty.view.extractedRange).toEqual(range);
+
+  const direct = acceptLive(keptOnEmpty, { ...fullFrame(), t: 120 });
+  if (direct.phase !== "live") throw new Error("live");
+  expect(direct.view.extractedRange).toBeUndefined();
+
+  const fromSnapshot = acceptSnapshot(EMPTY_BOOK, snapshot);
+  if (fromSnapshot.phase !== "snapshot") throw new Error("snapshot");
+  expect(fromSnapshot.view.extractedRange).toBeUndefined();
+});

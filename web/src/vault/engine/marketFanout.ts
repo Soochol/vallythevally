@@ -1,10 +1,11 @@
+import type { VenueBookWant } from "../protocol";
 import { MarketBatcher, type BatcherDeps, type BatcherTiming } from "./batcher";
 import { joinMarketItems, skimMarketBatch, type MarketItemRef } from "./marketWire";
 import type { AppPort, AppPortState } from "./serviceTypes";
 import type { EngineCommandWire } from "./types";
 
 export class MarketFanout {
-  private appliedWants = JSON.stringify({ symbols: [], held: [], bookSymbols: [] });
+  private appliedWants = JSON.stringify({ symbols: [], held: [], bookSymbols: [], windows: 0, venueBooks: [] });
   private marketFaults = 0;
   private readonly batcher: MarketBatcher;
 
@@ -36,11 +37,23 @@ export class MarketFanout {
   syncWants(send: (command: EngineCommandWire) => void): void {
     const states = [...this.appPorts.values()];
     const shownFirst = [...states.filter((state) => !state.hidden), ...states.filter((state) => state.hidden)];
-    const wanted = new Set([...shownFirst.flatMap((state) => state.windows), ...states.flatMap((state) => state.wants)]);
+    const windowSymbols = [...new Set(shownFirst.flatMap((state) => state.windows))];
+    const windowSet = new Set(windowSymbols);
+    const wanted = new Set([...windowSymbols, ...states.flatMap((state) => state.wants)]);
     const symbols = [...wanted];
+    const windows = windowSymbols.length;
     const held = [...new Set(states.flatMap((state) => state.held))].filter((symbol) => !wanted.has(symbol));
     const bookSymbols = [...new Set(states.flatMap((state) => state.bookSymbols))].filter((symbol) => wanted.has(symbol));
-    const encoded = JSON.stringify({ symbols, held, bookSymbols });
+    const seenVenueBooks = new Set<string>();
+    const venueBooks: VenueBookWant[] = [];
+    for (const vb of shownFirst.flatMap((state) => state.venueBooks)) {
+      if (!windowSet.has(vb.symbol)) continue;
+      const key = `${vb.symbol}|${vb.venue}`;
+      if (seenVenueBooks.has(key)) continue;
+      seenVenueBooks.add(key);
+      venueBooks.push(vb);
+    }
+    const encoded = JSON.stringify({ symbols, held, bookSymbols, windows, venueBooks });
     if (encoded !== this.appliedWants) {
       this.appliedWants = encoded;
       send({
@@ -48,6 +61,8 @@ export class MarketFanout {
         symbols,
         ...(held.length > 0 ? { held } : {}),
         ...(bookSymbols.length > 0 ? { bookSymbols } : {}),
+        ...(windows < symbols.length ? { windows } : {}),
+        ...(venueBooks.length > 0 ? { venueBooks } : {}),
       });
     }
   }

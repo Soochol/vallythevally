@@ -14,12 +14,13 @@ mod view;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use broker_core::ledger::OrderBook;
-use broker_core::seats::{BlockReason, KeyId, SeatPlan, SeatPool, TossSeatPool};
+use broker_core::seats::{BlockReason, KeyId, SeatPlan, SeatPool, TossSeatPool, VenueBook};
 use contract::Broker;
 use contract::SymbolCode;
 use contract::envelope::BrokerKeyFingerprint;
 use contract::gateway::{BrokerAccountRef, IdempotencyKey, same_account_digits};
 use contract::secret::SecretText;
+use domain::Symbol;
 use kiwoom_core::api_id::ApiId;
 use kiwoom_core::error::judge;
 use serde::{Deserialize, Serialize};
@@ -42,6 +43,14 @@ pub const RETRY_MS: i64 = 5_000;
 pub const REFUSED_SYMBOL_RETRY_MS: i64 = 60_000;
 pub const TOKEN_REFRESH_MARGIN_MS: i64 = 300_000;
 pub const ORDER_RATE_LIMIT_RESENDS: u8 = 2;
+
+struct WantedSymbols {
+    symbols: Vec<SymbolCode>,
+    held: Vec<SymbolCode>,
+    book_symbols: Vec<SymbolCode>,
+    windows: Option<usize>,
+    venue_books: Vec<VenueBook>,
+}
 pub const MAX_READ_PAGES: usize = 20;
 pub const MAX_UNSENT_MEMORY: usize = 1_024;
 pub const ORIGIN_REUSE_MS: i64 = 5_000;
@@ -163,7 +172,13 @@ impl Engine {
         let keys = self.keys.values().filter_map(Entry::next_wake_ms);
         let queued = self.queued.iter().map(|(at_ms, _)| *at_ms);
         let queued_reads = self.queued_reads.iter().map(|(at_ms, _)| *at_ms);
-        keys.chain(queued).chain(queued_reads).chain(self.market_rest.next_wake_ms()).chain(self.book.next_due_ms()).chain(self.states.pool().next_readmit_ms()).min()
+        keys.chain(queued)
+            .chain(queued_reads)
+            .chain(self.market_rest.next_wake_ms())
+            .chain(self.book.next_due_ms())
+            .chain(self.states.pool().next_readmit_ms())
+            .chain(self.states.pool().next_venue_grace_ms())
+            .min()
     }
 
     pub fn step(&mut self, now_ms: i64, input: Input) -> Vec<Output> {
@@ -221,7 +236,9 @@ impl Engine {
             Command::TokenRejected { id } => self.block(now_ms, id, BlockReason::TokenRejected, out),
             Command::IpRejected { id } => self.reject_ip(now_ms, id, out),
             Command::RetryKey { id } => self.retry_key(now_ms, id, out),
-            Command::WantSymbols { symbols, held, book_symbols } => self.want_symbols(now_ms, symbols, held, book_symbols, out),
+            Command::WantSymbols { symbols, held, book_symbols, windows, venue_books } => {
+                self.want_symbols(now_ms, WantedSymbols { symbols, held, book_symbols, windows, venue_books }, out)
+            }
             Command::WantVi { wanted } => self.vi_wanted = wanted,
             Command::CallRest { request, key, api_id, body, continue_key } => self.call_rest(request, key, &api_id, body, continue_key, out),
             Command::Reconnect => self.reconnect(now_ms, out),
@@ -236,15 +253,21 @@ impl Engine {
         }
     }
 
-    fn want_symbols(&mut self, now_ms: i64, symbols: Vec<SymbolCode>, held: Vec<SymbolCode>, book_symbols: Vec<SymbolCode>, out: &mut Vec<Output>) {
+    fn want_symbols(&mut self, now_ms: i64, wanted: WantedSymbols, out: &mut Vec<Output>) {
+        let WantedSymbols { symbols, held, book_symbols, windows, venue_books } = wanted;
         let mut valid = Vec::with_capacity(symbols.len());
         let mut invalid = Vec::new();
         let mut seen_valid = BTreeSet::new();
         let mut seen_invalid = BTreeSet::new();
-        for code in symbols {
+        let mut valid_windows = 0usize;
+        let raw_limit = windows.unwrap_or(usize::MAX);
+        for (index, code) in symbols.into_iter().enumerate() {
             match Market::parse_symbol(&code) {
                 Some(symbol) => {
                     if seen_valid.insert(symbol) {
+                        if index < raw_limit {
+                            valid_windows += 1;
+                        }
                         valid.push(code);
                     }
                 }
@@ -259,10 +282,12 @@ impl Engine {
             out.push(Output::Event(EngineEvent::InvalidSymbols { symbols: invalid }));
         }
         let held: Vec<SymbolCode> = held.into_iter().filter(|code| Market::parse_symbol(code).is_some_and(|symbol| seen_valid.insert(symbol))).collect();
+        let valid_venue_books: Vec<VenueBook> = venue_books.into_iter().filter(|book| matches!(Market::parse_symbol(&book.symbol), Some(Symbol::Stock(_)))).collect();
+        let adjusted_windows = windows.map(|_| valid_windows);
         self.last_want_symbols = valid.clone();
         self.last_want_held = held.clone();
         self.last_want_books = book_symbols.into_iter().collect();
-        let plan = self.states.want(valid, held);
+        let plan = self.states.want(valid, held, adjusted_windows, valid_venue_books, now_ms);
         self.reconcile_seats(now_ms, Some(plan), out);
     }
 
@@ -289,9 +314,21 @@ impl Engine {
                     }
                     kiwoom_touched.insert(*id);
                 }
+                for (book, id) in &plan.release_venue {
+                    if let Some(entry) = self.keys.get_mut(id) {
+                        entry.market.unwant_venue_book(&book.symbol, book.venue);
+                    }
+                    kiwoom_touched.insert(*id);
+                }
                 for (symbol, id) in &plan.subscribe {
                     if let Some(entry) = self.keys.get_mut(id) {
                         entry.market.want(symbol);
+                    }
+                    kiwoom_touched.insert(*id);
+                }
+                for (book, id) in &plan.subscribe_venue {
+                    if let Some(entry) = self.keys.get_mut(id) {
+                        entry.market.want_venue_book(&book.symbol, book.venue);
                     }
                     kiwoom_touched.insert(*id);
                 }
@@ -423,8 +460,8 @@ impl Engine {
         for id in ids {
             self.tick_key(now_ms, id, out);
         }
-        if let Some(readmitted) = self.states.readmit(now_ms) {
-            self.reconcile_seats(now_ms, Some(readmitted), out);
+        if let Some(plan) = self.states.advance_timers(now_ms) {
+            self.reconcile_seats(now_ms, Some(plan), out);
         }
         for entry in self.book.due(now_ms) {
             self.start_probe(now_ms, entry, out);

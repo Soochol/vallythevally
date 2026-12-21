@@ -510,7 +510,7 @@ fn subscription_declarations_respect_five_per_second_limit_and_flush_latest_stat
         rig.now = t0 + (step as i64) * 40;
         let symbols = vec![sym_n(step), sym_n(step + 100)];
         let books = vec![sym_n(step)];
-        let out = rig.command(Command::WantSymbols { symbols, held: Vec::new(), book_symbols: books });
+        let out = rig.command(Command::WantSymbols { symbols, held: Vec::new(), book_symbols: books, windows: None, venue_books: Vec::new() });
         for (_, text) in ws_sends(&out) {
             sent_times.push((rig.now, serde_json::from_str(text).unwrap()));
         }
@@ -567,6 +567,8 @@ fn ws_unresponsive_ping_closes_and_reconnects_after_pong_timeout() {
         symbols: vec![samsung(), sym("000660")],
         held: Vec::new(),
         book_symbols: vec![samsung()],
+        windows: None,
+        venue_books: Vec::new(),
     });
     assert_eq!(ws_sends(&wanted).len(), 1);
 
@@ -626,6 +628,8 @@ fn declare_while_awaiting_pong_keeps_deadline_and_timely_pong_reschedules_ping()
         symbols: vec![samsung()],
         held: Vec::new(),
         book_symbols: Vec::new(),
+        windows: None,
+        venue_books: Vec::new(),
     });
     assert_eq!(ws_sends(&declared).len(), 1);
     assert_eq!(rig.engine.next_wake_ms(), Some(deadline));
@@ -643,6 +647,8 @@ fn declare_while_awaiting_pong_keeps_deadline_and_timely_pong_reschedules_ping()
         symbols: vec![samsung()],
         held: Vec::new(),
         book_symbols: Vec::new(),
+        windows: None,
+        venue_books: Vec::new(),
     });
     assert_eq!(ws_sends(&declared).len(), 1);
     assert_eq!(rig.engine.next_wake_ms(), Some(deadline));
@@ -722,7 +728,7 @@ fn kiwoom_and_toss_coexistence_routes_stock_seats_to_kiwoom_and_hands_over_clean
 
     let wanted_syms: Vec<SymbolCode> = (0..98).map(sym_n).collect();
     let wanted_books = vec![sym_n(0), sym_n(1)];
-    let want_out = rig.command(Command::WantSymbols { symbols: wanted_syms.clone(), held: Vec::new(), book_symbols: wanted_books.clone() });
+    let want_out = rig.command(Command::WantSymbols { symbols: wanted_syms.clone(), held: Vec::new(), book_symbols: wanted_books.clone(), windows: None, venue_books: Vec::new() });
     let seat_ev = events(&want_out).into_iter().find_map(|ev| match ev {
         EngineEvent::Seats { subscribe, release, overflow, pool } => Some((subscribe, release, overflow, *pool)),
         _ => None,
@@ -887,6 +893,8 @@ fn scheduled_toss_token_refresh_closes_old_ws_ignores_stale_revoked_and_reopens_
         symbols: vec![samsung(), sym("000660")],
         held: Vec::new(),
         book_symbols: vec![samsung()],
+        windows: None,
+        venue_books: Vec::new(),
     });
     assert_eq!(ws_sends(&wanted).len(), 1);
 

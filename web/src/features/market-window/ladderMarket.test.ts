@@ -419,4 +419,54 @@ describe("resolveLadderMarket", () => {
     });
     expect(filledFreshFrame.expected).toEqual({ price: 71_500, qty: 120 });
   });
+
+  it("extractedRange가 있는 liveView는 liveQuotes로 전달하고 없거나 과거 복기에서는 붙이지 않는다", () => {
+    const range = { maxAsk: 71_000, minBid: 69_100 };
+    const withRange = resolveLadderMarket({
+      book: { phase: "live", view: { ...LIVE_VIEW, extractedRange: range } },
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
+      symbolKind: "common",
+      replay: { kind: "live" },
+      vi: null,
+      nowSeconds: 1_764_032_400,
+      skipSpreadGap: false,
+    });
+    expect(withRange.liveQuotes?.extractedRange).toEqual(range);
+
+    const withoutRange = resolveLadderMarket({
+      book: LIVE_BOOK,
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
+      symbolKind: "common",
+      replay: { kind: "live" },
+      vi: null,
+      nowSeconds: 1_764_032_400,
+      skipSpreadGap: false,
+    });
+    expect(withoutRange.liveQuotes?.extractedRange).toBeUndefined();
+
+    const pastReplay = resolveLadderMarket({
+      book: { phase: "live", view: { ...LIVE_VIEW, extractedRange: range } },
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
+      symbolKind: "common",
+      replay: {
+        kind: "past",
+        at: 1_763_943_600,
+        book: PAST_VIEW,
+        lastPrice: 69_000,
+        previousClose: 69_000,
+        dayPrices: { open: null, high: null, low: null },
+        trades: [],
+      },
+      vi: null,
+      nowSeconds: 1_764_032_400,
+      skipSpreadGap: false,
+    });
+    expect(pastReplay.pastRows.every((row) => !row.askUnreceived && !row.bidUnreceived)).toBe(true);
+  });
 });

@@ -52,6 +52,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<TradeSide>(),
         generated::<TradePrint>(),
         generated::<BookLevel>(),
+        generated::<BookRange>(),
         generated::<BookState>(),
         generated::<QuoteState>(),
         generated::<PrintVenue>(),

@@ -19,7 +19,7 @@ fn trades(symbol: &str, prints: Vec<TradePrint>) -> IngestEvent {
 }
 
 fn book(symbol: &str, bid: u32) -> IngestEvent {
-    let state = BookState { at_ms: 0, asks: vec![], bids: vec![BookLevel { price: bid, quantity: 1 }], total_ask_quantity: 0, total_bid_quantity: 1, expected: None };
+    let state = BookState { at_ms: 0, asks: vec![], bids: vec![BookLevel { price: bid, quantity: 1 }], total_ask_quantity: 0, total_bid_quantity: 1, expected: None, extracted_range: None };
     IngestEvent::Data { data: MarketData::Book { symbol: code(symbol), venue: FeedVenue::Combined, state } }
 }
 

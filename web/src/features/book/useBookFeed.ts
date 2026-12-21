@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getJson } from "../../api/http";
+import { useSymbolInfo } from "../../api/queries";
 import { serverSecondsNow } from "../../api/outage/upstreamOutage";
 import { useServerCalendarStore } from "../../api/serverMode";
 import type { OrderBook } from "../../api/generated/OrderBook";
@@ -83,6 +84,7 @@ function useBookReceiving(polling: boolean, polledAt: number): boolean {
 export interface BookFeedOptions {
   readonly summary?: boolean;
   readonly pollWhileCut?: boolean;
+  readonly nxtEnabled?: boolean;
 }
 
 export function useBookFeed(
@@ -92,6 +94,8 @@ export function useBookFeed(
   enabled = true,
   options?: BookFeedOptions,
 ): BookFeed {
+  const symbolInfo = useSymbolInfo(enabled && venue !== "combined" && options?.nxtEnabled === undefined ? code : null).data;
+  const venueBookNxt = venue !== "combined" && (options?.nxtEnabled ?? symbolInfo?.nxtEnabled === true);
   const [resumeState, setResumeState] = useState({ enabled, epoch: 0 });
   let resumeEpoch = resumeState.epoch;
   if (resumeState.enabled !== enabled) {
@@ -118,7 +122,7 @@ export function useBookFeed(
     commit((state) => alignSession(state, code, venue, resumeEpoch));
     const update = (change: (state: Live) => Live) => fold((state) => change(alignSession(state, code, venue, resumeEpoch)));
     const stopWatch = marketSocket.watch((connection) => update((state) => (state.socketOpen === (connection.socket === "open") ? state : { ...state, socketOpen: connection.socket === "open" })));
-    const stopBook = marketSocket.subscribeFeed({ symbol: code, kind: "book", venue }, (m) => {
+    const stopBook = marketSocket.subscribeFeed({ symbol: code, kind: "book", venue, ...(venueBookNxt ? { nxtEnabled: true } : {}) }, (m) => {
       if (m.type === "feed_book") update((state) => {
         const linked = heard(state);
         const book = acceptLive(linked.book, m.book);
@@ -138,7 +142,7 @@ export function useBookFeed(
       stopWatch();
       stopBook();
     };
-  }, [code, venue, enabled, resumeEpoch, fold, commit]);
+  }, [code, venue, enabled, venueBookNxt, resumeEpoch, fold, commit]);
 
   const polling = enabled && options?.pollWhileCut === true && sameTarget(live, code, venue) && isCut(live);
   const snapshot = useQuery({

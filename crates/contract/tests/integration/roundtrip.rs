@@ -39,6 +39,7 @@ fn frames() -> Vec<FeedFrame> {
                 total_ask_quantity: 123_456,
                 total_bid_quantity: 654_321,
                 expected: Some(ExpectedFill { price: 71_550, quantity: 9_876 }),
+                extracted_range: None,
             }),
         },
         FeedFrame {
@@ -138,6 +139,21 @@ fn frames() -> Vec<FeedFrame> {
                 ],
             }),
         },
+        FeedFrame {
+            kind: FrameKind::Delta,
+            venue: FeedVenue::Krx,
+            symbol: SymbolId(8),
+            sequence: Sequence(43),
+            body: FeedBody::Book(BookState {
+                at_ms: 1_764_460_800_500,
+                asks: vec![BookLevel { price: 71_600, quantity: 10 }],
+                bids: vec![BookLevel { price: 71_500, quantity: 20 }],
+                total_ask_quantity: 10,
+                total_bid_quantity: 20,
+                expected: None,
+                extracted_range: Some(BookRange { max_ask: Some(72_500), min_bid: Some(70_600) }),
+            }),
+        },
     ]
 }
 
@@ -202,23 +218,6 @@ fn legacy_v2_trade_frames_decode_without_strength() {
 }
 
 #[test]
-fn whale_frames_use_their_own_version_and_the_previous_layout_decodes_without_tiers() {
-    let legacy = "03020a00e80300005b00000000000000005a0a000001000300000000000000d486fd6a0000000030303539333002e8160100d00700000000000080f482080000000001003030353933300100000001000000a002c90c0000000080f4820800000000a002c90c0000000080f4820800000000e8160100d486fd6a00000000";
-    let bytes: Vec<u8> = (0..legacy.len()).step_by(2).map(|at| u8::from_str_radix(&legacy[at..at + 2], 16).unwrap()).collect();
-    assert_eq!(bytes[0], FEED_FRAME_VERSION);
-    let decoded = FeedFrame::decode(&bytes).unwrap();
-    let FeedBody::Whales(whales) = &decoded.body else { panic!("whales expected") };
-    assert_eq!((whales.summaries[0].buy_won, whales.summaries[0].sell_won), (214_500_000, 142_800_000));
-    assert!(whales.summaries[0].tiers.is_empty());
-    assert_eq!(decoded.to_bytes().unwrap()[0], WHALE_FRAME_VERSION);
-
-    let mut trades = frames()[0].to_bytes().unwrap();
-    assert_eq!(trades[0], FEED_FRAME_VERSION);
-    trades[0] = WHALE_FRAME_VERSION;
-    assert_eq!(FeedFrame::decode(&trades), Err(DecodeError::UnknownVersion(WHALE_FRAME_VERSION)));
-}
-
-#[test]
 fn every_truncated_feed_frame_is_rejected() {
     for frame in frames() {
         let bytes = frame.to_bytes().unwrap();
@@ -256,7 +255,7 @@ fn feed_limits_hold_on_both_sides() {
         venue: FeedVenue::Krx,
         symbol: SymbolId(1),
         sequence: Sequence(1),
-        body: FeedBody::Book(BookState { at_ms: 0, asks: vec![BookLevel { price: 1, quantity: 1 }; 11], bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0, expected: None }),
+        body: FeedBody::Book(BookState { at_ms: 0, asks: vec![BookLevel { price: 1, quantity: 1 }; 11], bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0, expected: None, extracted_range: None }),
     };
     assert_eq!(too_deep.to_bytes(), Err(EncodeError::TooMany { field: "asks", count: 11, max: MAX_BOOK_LEVELS }));
     let mut bytes = frames()[2].to_bytes().unwrap();

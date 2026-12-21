@@ -7,14 +7,14 @@ use contract::SymbolCode;
 use contract::envelope::BrokerKey;
 use contract::gateway::{AccountUpdate, BrokerAccountRef, BrokerSessionState, BuyingPower, CreditBuyingPower, GatewayErrorCode, OrderNo};
 use contract::secret::SecretText;
-use domain::KstTime;
+use domain::{KstTime, Venue};
 use kis_core::auth::{MIN_ISSUE_INTERVAL_MS, approval_request_body, parse_approval_response, parse_token_response, token_request_body};
 use kis_core::error::{Category as KisCategory, judge_issue as kis_judge_issue};
 use kis_core::wire::{KIS_APPROVAL_PATH, KIS_FILL_NOTICE_TR, KIS_TOKEN_PATH};
 use kis_core::ws::{KisWsFrame, NoticeCipher, fill_notice_subscribe_message, parse_ws_frame as kis_parse_ws_frame};
 use kiwoom_core::api_id::Endpoint;
 use kiwoom_core::error::{Category, CodeKey, Failure, judge};
-use kiwoom_core::realtime::{RealItem, quote_data, to_market_data};
+use kiwoom_core::realtime::{RealItem, book_data, quote_data, to_market_data};
 use kiwoom_core::wire::{AccountKind, TokenResponse, WsControl, account_reg_message, parse_kst_datetime};
 use kiwoom_core::ws::{AccountFrame, WsFrame, login_message, parse_ws_frame};
 use toss_core::error::{TossErrorCategory, classify_ws_error as toss_classify_ws_error};
@@ -807,13 +807,33 @@ impl Engine {
         }
     }
 
-    fn market_items(&self, now_ms: i64, id: KeyId, items: &[RealItem], out: &mut Vec<Output>) {
+    fn market_items(&mut self, now_ms: i64, id: KeyId, items: &[RealItem], out: &mut Vec<Output>) {
         let received_at = KstTime::from_unix(now_ms.div_euclid(1000));
         let mut data = Vec::with_capacity(items.len());
         for item in items {
-            data.extend(to_market_data(item, received_at));
-            if let RealItem::Trade(tick) = item {
-                data.extend(quote_data(tick, received_at));
+            match item {
+                RealItem::Book(frame) => {
+                    if frame.registered.venue != Venue::Combined {
+                        if let Some(entry) = self.keys.get_mut(&id) {
+                            entry.market.mark_direct_venue_book(frame.registered.symbol, frame.registered.venue);
+                        }
+                        data.extend(book_data(&frame.registered, received_at));
+                    } else {
+                        data.extend(book_data(&frame.registered, received_at));
+                        for ex in frame.exchanges.iter().flatten() {
+                            let direct_active = self.keys.values().any(|entry| entry.socket_is_live() && entry.market.has_direct_venue_book(ex.symbol, ex.venue));
+                            if !direct_active {
+                                data.extend(book_data(ex, received_at));
+                            }
+                        }
+                    }
+                }
+                other => {
+                    data.extend(to_market_data(other, received_at));
+                    if let RealItem::Trade(tick) = other {
+                        data.extend(quote_data(tick, received_at));
+                    }
+                }
             }
         }
         if !data.is_empty() {
@@ -856,6 +876,11 @@ impl Engine {
             Some(Refusal::ResendLater) => {}
             Some(Refusal::GaveUp(symbols)) => {
                 let plan = self.states.refuse(id, &symbols, now_ms + REFUSED_SYMBOL_RETRY_MS);
+                self.apply_plan(now_ms, plan, out);
+                self.pump_market(now_ms, id, out);
+            }
+            Some(Refusal::GaveUpVenue(symbol, venue)) => {
+                let plan = self.states.refuse_venue_book(id, symbol, venue, now_ms + REFUSED_SYMBOL_RETRY_MS);
                 self.apply_plan(now_ms, plan, out);
                 self.pump_market(now_ms, id, out);
             }

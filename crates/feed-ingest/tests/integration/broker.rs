@@ -138,6 +138,7 @@ fn books_keep_their_venue_expected_fill_and_drop_empty_levels() {
         total_ask_qty: Volume(500),
         total_bid_qty: Volume(100),
         expected: Some(ExpectedTrade { price: Price::from_centi(7_155_000).unwrap(), qty: Volume(321) }),
+        extracted_range: None,
     };
     let state = BookState {
         at_ms: at_ms(),
@@ -146,6 +147,7 @@ fn books_keep_their_venue_expected_fill_and_drop_empty_levels() {
         total_ask_quantity: 500,
         total_bid_quantity: 100,
         expected: Some(ExpectedFill { price: 71_550, quantity: 321 }),
+        extracted_range: None,
     };
     assert_eq!(
         Normalizer::default().push(StreamEvent::Book { book: Box::new(book), received_at: received_at() }),

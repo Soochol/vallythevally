@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashSet};
 
+use broker_core::seats::BookVenue;
 use contract::SymbolCode;
 use domain::{IndexCode, Symbol, Venue};
 use kiwoom_core::realtime::{MARKET_TYPES, REG_BATCH, RealType, Registrations, VI_ITEM, kiwoom_stock_code, reg_message, remove_message, vi_reg_message};
@@ -12,6 +13,7 @@ pub const VI_RETRY_MS: i64 = 60_000;
 pub enum Refusal {
     ResendLater,
     GaveUp(BTreeSet<Symbol>),
+    GaveUpVenue(Symbol, BookVenue),
     Unexpected,
 }
 
@@ -36,6 +38,7 @@ impl Inflight {
 
 enum Control {
     Reg(Registrations),
+    RegVenue(BookVenue, Symbol),
     Remove(RealType, BTreeSet<Symbol>),
     Vi,
 }
@@ -43,7 +46,7 @@ enum Control {
 impl Control {
     fn kind(&self) -> WsControl {
         match self {
-            Control::Reg(_) | Control::Vi => WsControl::Reg,
+            Control::Reg(_) | Control::RegVenue(..) | Control::Vi => WsControl::Reg,
             Control::Remove(..) => WsControl::Remove,
         }
     }
@@ -51,6 +54,7 @@ impl Control {
     fn message(&self) -> String {
         match self {
             Control::Reg(registrations) => reg_message(registrations),
+            Control::RegVenue(venue, symbol) => reg_message(&BTreeSet::from([(RealType::book(Venue::from(*venue)), *symbol)])),
             Control::Remove(kind, symbols) => remove_message(*kind, symbols),
             Control::Vi => vi_reg_message(),
         }
@@ -60,6 +64,9 @@ impl Control {
         match self {
             Control::Vi => *vi_accepted = true,
             Control::Reg(registrations) => accepted.extend(registrations),
+            Control::RegVenue(venue, symbol) => {
+                accepted.insert((RealType::book(Venue::from(venue)), symbol));
+            }
             Control::Remove(kind, symbols) => accepted.retain(|(registered, symbol)| !(*registered == kind && symbols.contains(symbol))),
         }
     }
@@ -68,6 +75,8 @@ impl Control {
 #[derive(Default)]
 pub struct Market {
     desired: BTreeSet<Symbol>,
+    venue_books: BTreeSet<(BookVenue, Symbol)>,
+    direct_venue_books: BTreeSet<(Symbol, Venue)>,
     items: HashSet<String>,
     accepted: Registrations,
     vi_wanted: bool,
@@ -102,6 +111,30 @@ impl Market {
         }
     }
 
+    pub fn want_venue_book(&mut self, code: &SymbolCode, venue: BookVenue) {
+        if let Some(Symbol::Stock(stock)) = Market::parse_symbol(code) {
+            self.items.insert(kiwoom_stock_code(stock, Venue::from(venue)));
+            self.venue_books.insert((venue, Symbol::Stock(stock)));
+        }
+    }
+
+    pub fn unwant_venue_book(&mut self, code: &SymbolCode, venue: BookVenue) {
+        if let Some(Symbol::Stock(stock)) = Market::parse_symbol(code) {
+            let domain_venue = Venue::from(venue);
+            self.items.remove(&kiwoom_stock_code(stock, domain_venue));
+            self.venue_books.remove(&(venue, Symbol::Stock(stock)));
+            self.direct_venue_books.remove(&(Symbol::Stock(stock), domain_venue));
+        }
+    }
+
+    pub fn mark_direct_venue_book(&mut self, symbol: Symbol, venue: Venue) {
+        self.direct_venue_books.insert((symbol, venue));
+    }
+
+    pub fn has_direct_venue_book(&self, symbol: Symbol, venue: Venue) -> bool {
+        self.direct_venue_books.contains(&(symbol, venue))
+    }
+
     pub fn set_vi(&mut self, wanted: bool) -> bool {
         if self.vi_wanted == wanted {
             return false;
@@ -121,6 +154,7 @@ impl Market {
 
     pub fn reset(&mut self) {
         self.accepted.clear();
+        self.direct_venue_books.clear();
         self.vi_accepted = false;
         self.vi_retry_ms = None;
         self.inflight = None;
@@ -151,6 +185,7 @@ impl Market {
         }
         match inflight.control {
             Control::Reg(registrations) => Refusal::GaveUp(registrations.into_iter().map(|(_, symbol)| symbol).collect()),
+            Control::RegVenue(venue, symbol) => Refusal::GaveUpVenue(symbol, venue),
             removal @ Control::Remove(..) => {
                 removal.apply(&mut self.accepted, &mut self.vi_accepted);
                 Refusal::GaveUp(BTreeSet::new())
@@ -179,13 +214,28 @@ impl Market {
 
     fn next_control(&self, now_ms: i64) -> Option<Control> {
         let vi_due = self.vi_wanted && !self.vi_accepted && self.vi_retry_ms.is_none_or(|retry_ms| retry_ms <= now_ms);
-        let removal = MARKET_TYPES.into_iter().find_map(|kind| {
+        let combined_removal = MARKET_TYPES.into_iter().find_map(|kind| {
             let gone: BTreeSet<Symbol> = self.accepted.iter().filter(|(registered, symbol)| *registered == kind && !self.desired.contains(symbol)).map(|&(_, symbol)| symbol).collect();
             (!gone.is_empty()).then_some(Control::Remove(kind, gone))
         });
-        removal.or_else(|| {
+        let venue_removal = || {
+            [BookVenue::Krx, BookVenue::Nxt].into_iter().find_map(|venue| {
+                let kind = RealType::book(Venue::from(venue));
+                let gone: BTreeSet<Symbol> = self.accepted.iter().filter(|(registered, symbol)| *registered == kind && !self.venue_books.contains(&(venue, *symbol))).map(|&(_, symbol)| symbol).collect();
+                (!gone.is_empty()).then_some(Control::Remove(kind, gone))
+            })
+        };
+        let combined_reg = || {
             let added: Registrations = self.desired.iter().flat_map(|&symbol| MARKET_TYPES.into_iter().filter(move |kind| kind.serves(symbol)).map(move |kind| (kind, symbol))).filter(|pair| !self.accepted.contains(pair)).take(REG_BATCH).collect();
-            (!added.is_empty()).then_some(Control::Reg(added)).or_else(|| vi_due.then_some(Control::Vi))
-        })
+            (!added.is_empty()).then_some(Control::Reg(added))
+        };
+        let venue_reg = || {
+            self.venue_books
+                .iter()
+                .copied()
+                .find(|&(venue, symbol)| !self.accepted.contains(&(RealType::book(Venue::from(venue)), symbol)))
+                .map(|(venue, symbol)| Control::RegVenue(venue, symbol))
+        };
+        combined_removal.or_else(venue_removal).or_else(combined_reg).or_else(venue_reg).or_else(|| vi_due.then_some(Control::Vi))
     }
 }

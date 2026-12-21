@@ -376,6 +376,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<FreshWallsPage>(),
         generated::<FeedTrade>(),
         generated::<FeedBookLevel>(),
+        generated::<FeedBookRange>(),
         generated::<FeedExpected>(),
         generated::<FeedBook>(),
         generated::<FeedAfterHoursTotals>(),

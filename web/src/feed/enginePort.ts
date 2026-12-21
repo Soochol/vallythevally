@@ -5,9 +5,9 @@ import type { KisBridgeConfig } from "../vault/engine/kisBridge";
 import { decodeMarketBatch } from "../vault/engine/marketWire";
 import type { MarketTiming, OrderTiming } from "../vault/engine/portProtocol";
 import type { EngineAppEvent, EngineMarketData } from "../vault/engine/types";
-import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type EngineUnavailableReason, type VaultStatus } from "../vault/protocol";
+import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type EngineUnavailableReason, type VaultStatus, type VenueBookWant } from "../vault/protocol";
 import type { VaultLocation } from "../vault-client/config";
-import { sameSymbols } from "./seats";
+import { sameSymbols, sameVenueBooks } from "./seats";
 
 export type EngineState = "off" | "starting" | "ready" | "unavailable";
 
@@ -31,11 +31,12 @@ interface SentWants {
   readonly symbols: readonly string[];
   readonly held: readonly string[];
   readonly bookSymbols: readonly string[];
+  readonly venueBooks: readonly VenueBookWant[];
   readonly windows: number;
   readonly hidden: boolean;
 }
 
-const NO_WANTS: SentWants = { symbols: [], held: [], bookSymbols: [], windows: 0, hidden: false };
+const NO_WANTS: SentWants = { symbols: [], held: [], bookSymbols: [], venueBooks: [], windows: 0, hidden: false };
 
 const KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 
@@ -218,14 +219,20 @@ export class EnginePort {
     this.setState("off");
   }
 
-  setWants(symbols: readonly string[], held: readonly string[] = [], windows = 0, bookSymbols: readonly string[] = []): void {
-    this.lastWants = { symbols, held, bookSymbols, windows, hidden: false };
+  setWants(
+    symbols: readonly string[],
+    held: readonly string[] = [],
+    windows = 0,
+    bookSymbols: readonly string[] = [],
+    venueBooks: readonly VenueBookWant[] = [],
+  ): void {
+    this.lastWants = { symbols, held, bookSymbols, venueBooks, windows, hidden: false };
     this.syncWants();
   }
 
   command(command: EngineAppCommand): void {
     if (command.type === "want_symbols") {
-      this.setWants(command.symbols, command.held, command.windows, command.bookSymbols);
+      this.setWants(command.symbols, command.held, command.windows, command.bookSymbols, command.venueBooks);
       return;
     }
     if ((this.current !== "starting" && this.current !== "ready") || this.workerPort === null) return;
@@ -272,6 +279,7 @@ export class EnginePort {
       sameSymbols(next.symbols, sent.symbols) &&
       sameSymbols(next.held, sent.held) &&
       sameSymbols(next.bookSymbols, sent.bookSymbols) &&
+      sameVenueBooks(next.venueBooks, sent.venueBooks) &&
       next.windows === sent.windows &&
       next.hidden === sent.hidden
     ) return;
@@ -281,7 +289,7 @@ export class EnginePort {
   private postWants(wants: SentWants): void {
     if ((this.current !== "starting" && this.current !== "ready") || this.workerPort === null) return;
     this.lastSentWants = wants;
-    const { symbols, held, bookSymbols, windows, hidden } = wants;
+    const { symbols, held, bookSymbols, venueBooks, windows, hidden } = wants;
     this.workerPort.postMessage({
       type: "command",
       id: this.nextId++,
@@ -290,6 +298,7 @@ export class EnginePort {
         symbols,
         ...(held.length > 0 ? { held } : {}),
         ...(bookSymbols.length > 0 ? { bookSymbols } : {}),
+        ...(venueBooks.length > 0 ? { venueBooks } : {}),
         ...(windows > 0 ? { windows } : {}),
         ...(hidden ? { hidden } : {}),
       },

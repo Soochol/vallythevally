@@ -41,6 +41,7 @@ describe("직결 시세 이진 전송 코덱", () => {
           totalAskQuantity: 12_345,
           totalBidQuantity: 67_890,
           expected: { price: 200_800, quantity: 99 },
+          extractedRange: { maxAsk: 205_000, minBid: 196_000 },
         },
       },
       {
@@ -54,6 +55,21 @@ describe("직결 시세 이진 전송 코덱", () => {
           totalAskQuantity: 0,
           totalBidQuantity: 0,
           expected: null,
+          extractedRange: { maxAsk: 72_000 },
+        },
+      },
+      {
+        type: "book",
+        symbol: "035420",
+        venue: "nxt",
+        state: {
+          atMs: 1_762_650_002_500,
+          asks: [],
+          bids: [{ price: 200_000, quantity: 10 }],
+          totalAskQuantity: 0,
+          totalBidQuantity: 10,
+          expected: null,
+          extractedRange: { minBid: 195_000 },
         },
       },
       {
@@ -135,9 +151,16 @@ describe("직결 시세 이진 전송 코덱", () => {
     const badVenue = bookBytes.slice();
     badVenue[11] = 9;
     expect(decodeMarketBatch(badVenue.buffer)).toBeNull();
-    const badExpected = bookBytes.slice();
-    badExpected[38] = 2;
-    expect(decodeMarketBatch(badExpected.buffer)).toBeNull();
+    const badBookFlags = bookBytes.slice();
+    badBookFlags[38] = 0x08;
+    expect(decodeMarketBatch(badBookFlags.buffer)).toBeNull();
+    expect(skimMarketBatch(badBookFlags)).toBeNull();
+
+    const v2BadExpected = bookBytes.slice();
+    v2BadExpected[0] = 2;
+    v2BadExpected[38] = 2;
+    expect(decodeMarketBatch(v2BadExpected.buffer)).toBeNull();
+    expect(skimMarketBatch(v2BadExpected)).toBeNull();
 
     const tradeBytes = new Uint8Array(
       encodeMarketBatch([{ type: "trades", symbol: "005930", venue: "combined", prints: [{ atMs: 1, price: 70_000, quantity: 1, side: "buy", venue: "krx" }] }]),
@@ -236,5 +259,43 @@ describe("직결 시세 이진 전송 코덱", () => {
     v1Bytes[0] = 1;
     const v1Refs = skimMarketBatch(v1Bytes)!;
     expect(() => joinMarketItems([v1Refs[0]!, refs![1]!])).toThrow(RangeError);
+  });
+
+  test("v3 호가 extractedRange 절단과 v2 구형 호가 디코드를 정확히 처리한다", () => {
+    const ranged: EngineMarketData = {
+      type: "book",
+      symbol: "005930",
+      venue: "krx",
+      state: {
+        atMs: 1_762_650_001_000,
+        asks: [{ price: 71_100, quantity: 50 }],
+        bids: [{ price: 71_000, quantity: 80 }],
+        totalAskQuantity: 50,
+        totalBidQuantity: 80,
+        expected: { price: 71_050, quantity: 12 },
+        extractedRange: { maxAsk: 72_000, minBid: 70_100 },
+      },
+    };
+    const raw = new Uint8Array(encodeMarketBatch([ranged]));
+    expect(raw[0]).toBe(3);
+    const refs = skimMarketBatch(raw);
+    expect(refs).not.toBeNull();
+    expect(decodeMarketBatch(joinMarketItems(refs!))).toEqual([ranged]);
+    for (let cut = 0; cut < raw.byteLength; cut += 1) {
+      expect(skimMarketBatch(raw.subarray(0, cut))).toBeNull();
+      expect(decodeMarketBatch(raw.slice(0, cut).buffer)).toBeNull();
+    }
+
+    const legacyBook: EngineMarketData = {
+      type: "book",
+      symbol: "005930",
+      venue: "combined",
+      state: { atMs: 10, asks: [{ price: 70_100, quantity: 5 }], bids: [], totalAskQuantity: 5, totalBidQuantity: 0, expected: null },
+    };
+    const v2Bytes = new Uint8Array(encodeMarketBatch([legacyBook]));
+    v2Bytes[0] = 2;
+    const v2Refs = skimMarketBatch(v2Bytes);
+    expect(v2Refs).not.toBeNull();
+    expect(decodeMarketBatch(joinMarketItems(v2Refs!))).toEqual([legacyBook]);
   });
 });

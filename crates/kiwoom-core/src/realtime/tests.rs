@@ -662,3 +662,42 @@ fn account_event_debug_never_exposes_account_number() {
     assert!(!format!("{event:?}").contains("8123"));
     assert!(!format!("{event:?}").contains("4567"));
 }
+
+#[test]
+fn extracted_books_carry_the_combined_tenth_level_coverage_range() {
+    use contract::feed::BookRange as FeedBookRange;
+
+    let full = venue_books(split_book_values(|depth| depth * 10, |depth| if depth % 2 == 0 { depth } else { 0 }));
+    let [(FeedVenue::Combined, combined), (FeedVenue::Krx, krx), (FeedVenue::Nxt, nxt)] = full.as_slice() else { panic!("{full:?}") };
+    assert_eq!(combined.extracted_range, None);
+    let expected = Some(FeedBookRange { max_ask: Some(72_000), min_bid: Some(70_100) });
+    assert_eq!(krx.extracted_range, expected);
+    assert_eq!(nxt.extracted_range, expected);
+
+    let mut shallow = split_book_values(|depth| if depth <= 8 { depth * 10 } else { 0 }, |depth| if depth <= 5 { depth } else { 0 });
+    shallow["50"] = json!("0");
+    shallow["60"] = json!("0");
+    let shallow_books = venue_books(shallow);
+    assert!(shallow_books.iter().all(|(_, state)| state.extracted_range.is_none()));
+
+    let mut ask_only_ten = split_book_values(|depth| depth * 10, |depth| depth);
+    ask_only_ten["60"] = json!("0");
+    ask_only_ten["80"] = json!("0");
+    ask_only_ten["6063"] = json!("0");
+    ask_only_ten["6085"] = json!("0");
+    let ask_only_books = venue_books(ask_only_ten);
+    let [(FeedVenue::Combined, combined), (FeedVenue::Krx, krx), (FeedVenue::Nxt, nxt)] = ask_only_books.as_slice() else { panic!("{ask_only_books:?}") };
+    assert_eq!(combined.extracted_range, None);
+    assert_eq!(krx.extracted_range, Some(FeedBookRange { max_ask: Some(72_000), min_bid: None }));
+    assert_eq!(nxt.extracted_range, Some(FeedBookRange { max_ask: Some(72_000), min_bid: None }));
+
+    let emptied = venue_books(split_book_values(|_| 0, |_| 0));
+    assert!(emptied.iter().all(|(_, state)| state.extracted_range.is_none()));
+
+    let received = at("20261204", 9, 30, 2);
+    for item in ["005930", "005930_NX"] {
+        let data = to_market_data(&one("0D", item, book_values()).unwrap(), received);
+        let [MarketData::Book { state, .. }] = data.as_slice() else { panic!("{data:?}") };
+        assert_eq!(state.extracted_range, None);
+    }
+}

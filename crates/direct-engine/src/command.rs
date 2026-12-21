@@ -1,3 +1,4 @@
+pub use broker_core::seats::{BookVenue, VenueBook};
 use contract::SymbolCode;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
 use contract::gateway::{BrokerAccountRef, IdempotencyKey, OrderCommand, OrderNo};
@@ -24,6 +25,10 @@ pub enum Command {
         held: Vec<SymbolCode>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         book_symbols: Vec<SymbolCode>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        windows: Option<usize>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        venue_books: Vec<VenueBook>,
     },
     WantVi { wanted: bool },
     CallRest { request: u64, key: BrokerKeyFingerprint, api_id: String, body: String, continue_key: Option<String> },
