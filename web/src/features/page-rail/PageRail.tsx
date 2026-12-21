@@ -46,9 +46,11 @@ export function PageRail({ page }: { page: PageId }) {
   const pagePanels = railPagePanelsFor(page);
   const commOpen = useCommPanelStore((s) => s.open);
   const commTab = useCommPanelStore((s) => s.tab);
+  const chatOpen = useCommPanelStore((s) => s.chatOpen);
   const unreadByTab = useCommPanelStore((s) => s.unreadByTab);
   const chatBadgeMuted = useCommPanelStore((s) => s.chatBadgeMuted);
   const toggleTab = useCommPanelStore((s) => s.toggleTab);
+  const toggleChat = useCommPanelStore((s) => s.toggleChat);
 
   const showChatBadge = !chatBadgeMuted && unreadByTab.chat > 0;
   const showNewsBadge = unreadByTab.news > 0;
@@ -97,8 +99,8 @@ export function PageRail({ page }: { page: PageId }) {
         <button
           type="button"
           className="page-rail-item"
-          aria-pressed={commOpen && commTab === "chat"}
-          onClick={() => toggleTab("chat")}
+          aria-pressed={chatOpen}
+          onClick={toggleChat}
         >
           <ChatIcon size={19} />
           <span>채팅</span>

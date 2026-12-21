@@ -366,7 +366,7 @@ export function applyLiveEventToCommPanel(event: LiveEvent): void {
       return;
     }
     case "chat": {
-      if (!(store.open && store.tab === "chat")) {
+      if (!store.chatOpen) {
         store.incrementUnreadChat();
       }
       return;

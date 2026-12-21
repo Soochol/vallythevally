@@ -179,7 +179,7 @@ test("작업 영역과 시장 종합에서 페이지별 패널·구분선만 달
   expect(marketVenueBox.y).toBe(workspaceVenueBox.y);
 });
 
-test("시장 종합 옆 막대에서 채팅·소식·게시판은 해당 판을 열고 ↗로 /board로 이동한다", async ({ page }) => {
+test("시장 종합 옆 막대에서 채팅은 떠 있는 창을, 소식·게시판은 사이드 시트를 열고 ↗로 /board로 이동한다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/market");
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
@@ -188,20 +188,24 @@ test("시장 종합 옆 막대에서 채팅·소식·게시판은 해당 판을 
   const newsButton = rail(page).getByRole("button", { name: /^소식/ });
   const boardButton = rail(page).getByRole("button", { name: /^게시판/ });
   const panel = page.getByTestId("comm-panel");
+  const chatWindow = page.getByTestId("chat-window");
 
   await chatButton.click();
-  await expect(panel).toBeVisible();
+  await expect(chatWindow).toBeVisible();
   await expect(chatButton).toHaveAttribute("aria-pressed", "true");
-  await expect(panel).toHaveAttribute("data-panel-kind", "chat");
+  await expect(panel).toHaveCount(0);
 
   await newsButton.click();
   await expect(newsButton).toHaveAttribute("aria-pressed", "true");
-  await expect(chatButton).toHaveAttribute("aria-pressed", "false");
+  await expect(chatButton).toHaveAttribute("aria-pressed", "true");
+  await expect(chatWindow).toBeVisible();
   await expect(panel).toHaveAttribute("data-panel-kind", "news");
 
   await boardButton.click();
   await expect(boardButton).toHaveAttribute("aria-pressed", "true");
   await expect(newsButton).toHaveAttribute("aria-pressed", "false");
+  await expect(chatButton).toHaveAttribute("aria-pressed", "true");
+  await expect(chatWindow).toBeVisible();
   await expect(panel).toHaveAttribute("data-panel-kind", "board");
   await expect(page).toHaveURL(/\/market$/);
 
@@ -209,6 +213,11 @@ test("시장 종합 옆 막대에서 채팅·소식·게시판은 해당 판을 
   await expect(page).toHaveURL(/\/board$/);
   await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
   await expect(panel).toHaveCount(0);
+  await expect(chatWindow).toBeVisible();
+
+  await chatButton.click();
+  await expect(chatWindow).toHaveCount(0);
+  await expect(chatButton).toHaveAttribute("aria-pressed", "false");
 });
 
 test("아바타 메뉴의 단축키 항목은 시스템 설정의 단축키를 연다", async ({ page }) => {

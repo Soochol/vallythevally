@@ -6,12 +6,25 @@ export const COMM_PANEL_MIN_WIDTH = 280;
 export const COMM_PANEL_MAX_WIDTH = 480;
 export const COMM_PANEL_DEFAULT_WIDTH = 320;
 
+export const CHAT_WINDOW_MIN_WIDTH = 280;
+export const CHAT_WINDOW_MIN_HEIGHT = 320;
+export const CHAT_WINDOW_DEFAULT_WIDTH = 320;
+export const CHAT_WINDOW_DEFAULT_HEIGHT = 440;
+
+export interface ChatWindowRect {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
 export type SideSheetTab = "symbol" | "news" | "board";
 export type SheetWidthPreset = "narrow" | "half" | "wide";
-export type CommPanelTab = SideSheetTab | "chat";
+export type CommPanelTab = SideSheetTab;
+export type CommunityUnreadKey = SideSheetTab | "chat";
 
 export type SheetWidthsMap = Readonly<Record<SideSheetTab, SheetWidthPreset>>;
-export type UnreadByTabMap = Readonly<Record<CommPanelTab, number>>;
+export type UnreadByTabMap = Readonly<Record<CommunityUnreadKey, number>>;
 
 export const DEFAULT_SHEET_WIDTHS: SheetWidthsMap = {
   symbol: "half",
@@ -32,6 +45,8 @@ interface PersistedCommPanel {
   readonly tab: CommPanelTab;
   readonly width: number;
   readonly sheetWidths: SheetWidthsMap;
+  readonly chatOpen: boolean;
+  readonly chatRect: ChatWindowRect | null;
   readonly chatBadgeMuted: boolean;
 }
 
@@ -45,6 +60,10 @@ export interface CommPanelState extends PersistedCommPanel {
   readonly importantBanner: BroadcastItem | null;
   toggleTab(tab: CommPanelTab): void;
   openTab(tab: CommPanelTab): void;
+  toggleChat(): void;
+  openChat(): void;
+  closeChat(): void;
+  setChatRect(rect: ChatWindowRect): void;
   openNewsItem(broadcastId: string): void;
   openBoardPost(postId: string): void;
   selectNewsItem(newsId: string): void;
@@ -56,7 +75,7 @@ export interface CommPanelState extends PersistedCommPanel {
   setSelectedBoardPostId(id: string | null): void;
   setPinnedSymbol(symbol: string | null): void;
   setImportantBanner(banner: BroadcastItem | null): void;
-  setUnread(tab: CommPanelTab, count: number): void;
+  setUnread(tab: CommunityUnreadKey, count: number): void;
   setUnreadNews(count: number): void;
   incrementUnreadChat(): void;
   clearUnreadChat(): void;
@@ -68,8 +87,28 @@ export function clampCommPanelWidth(width: number): number {
   return Math.min(COMM_PANEL_MAX_WIDTH, Math.max(COMM_PANEL_MIN_WIDTH, Math.round(width)));
 }
 
-function isCommPanelTab(value: unknown): value is CommPanelTab {
-  return value === "symbol" || value === "chat" || value === "news" || value === "board";
+function sanitizeChatWindowRect(raw: unknown): ChatWindowRect | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as Record<string, unknown>;
+  const { x, y, width, height } = record;
+  if (
+    typeof x !== "number" ||
+    typeof y !== "number" ||
+    typeof width !== "number" ||
+    typeof height !== "number" ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height)
+  ) {
+    return null;
+  }
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.max(CHAT_WINDOW_MIN_WIDTH, Math.round(width)),
+    height: Math.max(CHAT_WINDOW_MIN_HEIGHT, Math.round(height)),
+  };
 }
 
 function emptyUnreadByTab(): UnreadByTabMap {
@@ -99,6 +138,8 @@ function defaultPersisted(): PersistedCommPanel {
     tab: "symbol",
     width: COMM_PANEL_DEFAULT_WIDTH,
     sheetWidths: { ...DEFAULT_SHEET_WIDTHS },
+    chatOpen: false,
+    chatRect: null,
     chatBadgeMuted: false,
   };
 }
@@ -112,11 +153,15 @@ export function loadPersistedCommPanel(storage: Pick<Storage, "getItem"> | null 
     const parsed: unknown = JSON.parse(raw);
     if (typeof parsed !== "object" || parsed === null) return fallback;
     const record = parsed as Record<string, unknown>;
+    const legacyChatTab = record.tab === "chat" && typeof record.chatOpen !== "boolean";
+    const parsedTab: SideSheetTab | null = isSideSheetTab(record.tab) ? record.tab : null;
     return {
-      open: record.open === true,
-      tab: isCommPanelTab(record.tab) ? record.tab : fallback.tab,
+      open: legacyChatTab ? false : parsedTab !== null ? record.open === true : false,
+      tab: parsedTab ?? fallback.tab,
       width: typeof record.width === "number" ? clampCommPanelWidth(record.width) : fallback.width,
       sheetWidths: parseSheetWidths(record.sheetWidths),
+      chatOpen: legacyChatTab ? record.open === true : record.chatOpen === true,
+      chatRect: sanitizeChatWindowRect(record.chatRect),
       chatBadgeMuted: record.chatBadgeMuted === true,
     };
   } catch {
@@ -141,6 +186,8 @@ function savePersistedCommPanel(state: PersistedCommPanel): void {
       tab: state.tab,
       width: state.width,
       sheetWidths: { ...state.sheetWidths },
+      chatOpen: state.chatOpen,
+      chatRect: state.chatRect === null ? null : { ...state.chatRect },
       chatBadgeMuted: state.chatBadgeMuted,
     };
     storage.setItem(COMM_PANEL_STORAGE_KEY, JSON.stringify(payload));
@@ -155,7 +202,7 @@ function widenIfNarrow(sheetWidths: SheetWidthsMap, tab: SideSheetTab): SheetWid
 
 function withTabUnread(
   prev: CommPanelState,
-  tab: CommPanelTab,
+  tab: CommunityUnreadKey,
   count: number,
 ): Pick<CommPanelState, "unreadByTab" | "unreadChat" | "unreadNews"> {
   const safeCount = Math.max(0, Math.floor(count));
@@ -212,6 +259,22 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
         tab,
         ...withTabUnread(prev, tab, 0),
       })),
+    toggleChat: () =>
+      updatePersisted((prev) => {
+        if (prev.chatOpen) return { chatOpen: false };
+        return { chatOpen: true, ...withTabUnread(prev, "chat", 0) };
+      }),
+    openChat: () =>
+      updatePersisted((prev) => ({
+        chatOpen: true,
+        ...withTabUnread(prev, "chat", 0),
+      })),
+    closeChat: () => updatePersisted(() => ({ chatOpen: false })),
+    setChatRect: (rect) =>
+      updatePersisted(() => {
+        const sanitized = sanitizeChatWindowRect(rect);
+        return sanitized === null ? {} : { chatRect: sanitized };
+      }),
     openNewsItem: (broadcastId) =>
       updatePersisted((prev) => ({
         open: true,
@@ -251,7 +314,7 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
     setUnread: (tab, count) => set((prev) => withTabUnread(prev, tab, count)),
     setUnreadNews: (count) => set((prev) => withTabUnread(prev, "news", count)),
     incrementUnreadChat: () =>
-      set((prev) => (prev.open && prev.tab === "chat" ? prev : withTabUnread(prev, "chat", prev.unreadByTab.chat + 1))),
+      set((prev) => (prev.chatOpen ? prev : withTabUnread(prev, "chat", prev.unreadByTab.chat + 1))),
     clearUnreadChat: () =>
       set((prev) => (prev.unreadByTab.chat === 0 ? prev : withTabUnread(prev, "chat", 0))),
     setChatBadgeMuted: (chatBadgeMuted) => updatePersisted(() => ({ chatBadgeMuted })),
