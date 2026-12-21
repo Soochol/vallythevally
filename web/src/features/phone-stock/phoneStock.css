@@ -44,7 +44,7 @@
 
 .phone-stock-title-btn {
   display: flex;
-  flex: 1 1 0;
+  flex: 0 1 auto;
   flex-direction: column;
   justify-content: center;
   min-width: 0;
