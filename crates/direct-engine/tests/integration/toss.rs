@@ -1059,3 +1059,91 @@ fn revived_order_struct_honors_confirm_high_value_and_keeps_limit_threshold_fall
     assert_eq!(body_for(&market_high_key)["confirmHighValueOrder"], true);
     assert_eq!(body_for(&limit_fallback_key)["confirmHighValueOrder"], true);
 }
+
+#[test]
+fn ip_blocked_on_token_and_query_is_distinct_from_auth_rejected_and_does_not_auto_retry() {
+    const TOSS_IP_DENIED: &str = r#"{"error":"access_denied","error_description":"IP address not allowed"}"#;
+    const TOSS_AUTH_REJECTED: &str = r#"{"error":"invalid_client","error_description":"Client authentication failed."}"#;
+    let blocked_reason = |outputs: &[Output], id: BrokerKeyFingerprint| -> Option<BlockView> {
+        events(outputs).into_iter().find_map(|ev| match ev {
+            EngineEvent::Key { key, view: KeyView::Blocked { reason, .. } } if *key == id => Some(*reason),
+            _ => None,
+        })
+    };
+
+    let t0 = base_day_ms();
+    let mut auth_rig = Rig::with_caps(false, true, t0);
+    let auth_added = auth_rig.command(Command::AddKey { id: key_id(1), key: toss_key() });
+    let auth_denied = auth_rig.reply(calls(&auth_added)[0].id, answer(401, TOSS_AUTH_REJECTED));
+    let auth_reason = blocked_reason(&auth_denied, key_id(1)).expect("auth rejection must block toss key");
+    assert_eq!(auth_reason, BlockView::TokenRejected);
+
+    let mut ip_rig = Rig::with_caps(false, true, t0);
+    let ip_added = ip_rig.command(Command::AddKey { id: key_id(1), key: toss_key() });
+    let ip_denied = ip_rig.reply(calls(&ip_added)[0].id, answer(403, TOSS_IP_DENIED));
+    let ip_reason = blocked_reason(&ip_denied, key_id(1)).expect("IP denial must block toss key");
+    assert_ne!(ip_reason, auth_reason, "IP block must be distinct from key rejection");
+
+    for minutes in [1, 5, 15, 60] {
+        let ticked = ip_rig.tick_at(t0 + minutes * 60_000);
+        assert!(calls(&ticked).is_empty(), "must not auto-retry after {minutes}m");
+        assert!(!ticked.iter().any(|out| matches!(out, Output::WsOpen { .. })));
+    }
+
+    let retried = ip_rig.command(Command::RetryKey { id: key_id(1) });
+    let retry_calls = calls(&retried);
+    assert_eq!(retry_calls.len(), 1);
+    assert_eq!((retry_calls[0].broker, retry_calls[0].method, retry_calls[0].path.as_str()), (Broker::Toss, HttpMethod::Post, "/oauth2/token"));
+
+    let mut live_rig = Rig::live_at(t0);
+    let asked = live_rig.command(Command::QueryAccount { request: 7, target: toss_target(), query: AccountQuery::Holdings });
+    let query_denied = live_rig.reply(calls(&asked)[0].id, answer(403, TOSS_IP_DENIED));
+    assert_eq!(query_result(&query_denied, 7), vec![refused(GatewayErrorCode::AuthBlocked)]);
+    let query_ip_reason = blocked_reason(&query_denied, key_id(1)).expect("query IP denial must block toss key");
+    assert_eq!(query_ip_reason, ip_reason);
+    assert_ne!(query_ip_reason, BlockView::TokenRejected);
+
+    for minutes in [1, 5, 30] {
+        let ticked = live_rig.tick_at(t0 + minutes * 60_000);
+        assert!(calls(&ticked).is_empty(), "must not auto-retry after query IP denial ({minutes}m)");
+    }
+
+    let retried_after_query = live_rig.command(Command::RetryKey { id: key_id(1) });
+    let query_retry_calls = calls(&retried_after_query);
+    assert_eq!(query_retry_calls.len(), 1);
+    assert_eq!((query_retry_calls[0].broker, query_retry_calls[0].method, query_retry_calls[0].path.as_str()), (Broker::Toss, HttpMethod::Post, "/oauth2/token"));
+}
+
+#[test]
+fn toss_ip_rejection_keeps_kiwoom_realtime_and_orders_running() {
+    const TOSS_IP_DENIED: &str = r#"{"error":"access_denied","error_description":"IP address not allowed"}"#;
+    let t0 = base_day_ms();
+    let mut rig = Rig::live_at(t0);
+    rig.add_live_kiwoom(key_id(2));
+    rig.command(Command::WantSymbols { symbols: vec![samsung()], held: Vec::new(), book_symbols: Vec::new(), windows: None, venue_books: Vec::new() });
+    assert_eq!(rig.engine.pool().served_by(&samsung()), Some(key_id(2)));
+
+    let asked = rig.command(Command::QueryAccount { request: 9, target: toss_target(), query: AccountQuery::Holdings });
+    let denied = rig.reply(calls(&asked)[0].id, answer(403, TOSS_IP_DENIED));
+
+    assert!(!denied.contains(&Output::WsClose { key: key_id(2) }));
+    assert!(!events(&denied).iter().any(|ev| matches!(ev, EngineEvent::Seats { pool: PoolView::IpRegistrationNeeded { .. }, .. })));
+    assert_eq!(rig.engine.pool().served_by(&samsung()), Some(key_id(2)));
+
+    let kw_ord = rig.command(Command::PlaceOrder {
+        key: idem("kw-after-toss-ip"),
+        command: OrderCommand::Place {
+            target: kiwoom_target(),
+            symbol: samsung(),
+            side: OrderSide::Buy,
+            venue: OrderVenue::Krx,
+            price: OrderPrice::Limit { price: 70_000 },
+            quantity: 1,
+            funding: OrderFunding::Cash,
+        },
+        confirm_high_value: false,
+    });
+    let kw_calls = calls(&kw_ord);
+    assert_eq!(kw_calls.len(), 1);
+    assert_eq!(kw_calls[0].broker, Broker::Kiwoom);
+}
