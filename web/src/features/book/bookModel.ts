@@ -4,9 +4,9 @@ import type { FeedAfterHoursTotals } from "../../api/generated/FeedAfterHoursTot
 import type { OrderBook } from "../../api/generated/OrderBook";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { kstDay, kstDayStartOf } from "../../lib/kst";
+import { kstDay, kstDayStart, kstDayStartOf } from "../../lib/kst";
 import { isTradingSession, openingAuctionAt, regularOpenAt } from "../../lib/krxOpening";
-import { DEFAULT_TRADING_HOURS, secondOfKstDay, sessionSchedule, type TradingHours, tradingHoursForDay, tradingHoursForTime } from "../../lib/marketSession";
+import { DEFAULT_TRADING_HOURS, secondOfKstDay, sessionSchedule, type TradingHours, tradingHoursForDay } from "../../lib/marketSession";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { previousTradingDay, type TradingCalendar } from "./afterHoursSlot";
@@ -42,9 +42,6 @@ function withChange(previous: readonly BookLevel[] | null, raw: readonly RawLeve
   return raw.map(({ price, quantity }) => ({ price, quantity, change: previous === null ? 0 : (before.has(price) ? quantity - before.get(price)! : 0) }));
 }
 
-const KST_OFFSET_SECONDS = 9 * 3600;
-const DAY_SECONDS = 86_400;
-
 function snapshotTime(bookTime: string | null, fetchedAt: UnixSeconds | null): UnixSeconds | null {
   if (fetchedAt === null) return null;
   if (bookTime === null) return fetchedAt;
@@ -54,34 +51,29 @@ function snapshotTime(bookTime: string | null, fetchedAt: UnixSeconds | null): U
   const minutes = Number(match[2]);
   const seconds = Number(match[3]);
   if (hours > 23 || minutes > 59 || seconds > 59) return fetchedAt;
-  const kstSeconds = fetchedAt + KST_OFFSET_SECONDS;
-  const kstMidnight = kstSeconds - (((kstSeconds % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS);
-  return kstMidnight + hours * 3600 + minutes * 60 + seconds - KST_OFFSET_SECONDS;
+  return kstDayStart(fetchedAt) + hours * 3600 + minutes * 60 + seconds;
 }
 
 const BOOK_CLOCK_SKEW_SECONDS = 60;
 
-function isPastSnapshot(
-  bookTime: string | null,
-  receivedAt: UnixSeconds | null,
-  hours: TradingHours = DEFAULT_TRADING_HOURS,
-): boolean {
-  if (receivedAt === null || receivedAt >= regularOpenAt(receivedAt, hours)) return false;
-  const bookAt = snapshotTime(bookTime, receivedAt);
-  return bookTime === null || bookAt === null || bookAt > receivedAt + BOOK_CLOCK_SKEW_SECONDS || bookAt < openingAuctionAt(receivedAt, hours);
+interface SnapshotDepthTime {
+  readonly at: UnixSeconds | null;
+  readonly past: boolean;
 }
 
-function snapshotDepthTime(bookTime: string | null, receivedAt: UnixSeconds | null, calendar: TradingCalendar): UnixSeconds | null {
+function snapshotDepthTime(bookTime: string | null, receivedAt: UnixSeconds | null, calendar: TradingCalendar): SnapshotDepthTime {
   const bookAt = snapshotTime(bookTime, receivedAt);
-  if (receivedAt === null || bookAt === null) return bookAt;
+  if (receivedAt === null || bookAt === null) return { at: bookAt, past: false };
   const today = kstDay(receivedAt);
   const closingDay = closingDayOf(receivedAt, calendar);
-  if (closingDay < today) {
-    const closeSecond = sessionSchedule(tradingHoursForDay(closingDay, calendar.tradingHours)).regularClose;
-    return kstDayStartOf(closingDay) + (bookTime === null ? closeSecond : secondOfKstDay(bookAt));
-  }
-  const carriedOver = receivedAt < regularOpenAt(receivedAt, tradingHoursForDay(today, calendar.tradingHours)) && bookAt > receivedAt + BOOK_CLOCK_SKEW_SECONDS;
-  return carriedOver ? kstDayStartOf(previousTradingDay(today, calendar)) + secondOfKstDay(bookAt) : bookAt;
+  const hours = tradingHoursForDay(closingDay, calendar.tradingHours);
+  const beforeOpen = closingDay === today && receivedAt < regularOpenAt(receivedAt, hours);
+  const carriedOver = beforeOpen && bookAt > receivedAt + BOOK_CLOCK_SKEW_SECONDS;
+  const day = carriedOver ? previousTradingDay(today, calendar) : closingDay;
+  return {
+    at: kstDayStartOf(day) + (bookTime === null && day < today ? sessionSchedule(hours).regularClose : secondOfKstDay(bookAt)),
+    past: beforeOpen && (carriedOver || bookTime === null || bookAt < openingAuctionAt(receivedAt, hours)),
+  };
 }
 
 function hasLevels(view: BookView): boolean {
@@ -179,11 +171,7 @@ export function acceptSnapshot(
   const expected = book.expected && book.expected.price > 0 ? { price: book.expected.price, qty: book.expected.qty } : null;
   const asks = withChange(null, book.asks);
   const bids = withChange(null, book.bids);
-  const snapshotAt = snapshotDepthTime(book.bookTime, serverReceivedAt, calendar);
-  const pastDepth =
-    serverReceivedAt !== null &&
-    closingDayOf(serverReceivedAt, calendar) === kstDay(serverReceivedAt) &&
-    isPastSnapshot(book.bookTime, serverReceivedAt, tradingHoursForTime(serverReceivedAt, calendar.tradingHours));
+  const { at: snapshotAt, past: pastDepth } = snapshotDepthTime(book.bookTime, serverReceivedAt, calendar);
   const next: BookView = {
     asks,
     bids,

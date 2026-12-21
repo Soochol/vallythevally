@@ -62,9 +62,9 @@ export const isWithinClosingBook = (depthAt: UnixSeconds, cut: ClosingCut, hours
 export function closingBookNote(depthAt: UnixSeconds | undefined, now: UnixSeconds, session: ClosingSession): string | null {
   if (depthAt === undefined || kstDay(depthAt) !== session.day || now < session.closeAt) return null;
   const closing = depthAt < session.closeAt + MINUTE_SECONDS;
-  if (session.ongoing) return closing ? `${clockOf(session.closeAt)} 마감 호가` : null;
-  const date = kstIsoDateOf(session.day).slice("YYYY-".length).replace("-", "/");
-  return closing ? `${date} ${clockOf(session.closeAt)} 마감 호가` : `${date} ${clockOf(depthAt)} 호가`;
+  if (session.ongoing && !closing) return null;
+  const date = session.ongoing ? "" : `${kstIsoDateOf(session.day).slice("YYYY-".length).replace("-", "/")} `;
+  return date + (closing ? `${clockOf(session.closeAt)} 마감 호가` : `${clockOf(depthAt)} 호가`);
 }
 
 const clockOf = (time: UnixSeconds): string => formatClockMinute(Math.floor(secondOfKstDay(time) / MINUTE_SECONDS));
