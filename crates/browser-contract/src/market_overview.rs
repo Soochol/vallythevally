@@ -271,6 +271,9 @@ pub struct MarketOverviewIntradayPoint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub program_non_arbitrage_eok: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub futures_price: Option<f64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -300,6 +303,27 @@ pub struct MarketInstitutionDetailEok {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
+pub struct MarketOverviewFuturesQuote {
+    pub contract_code: String,
+    pub contract_month: String,
+    pub price: f64,
+    pub base_price: f64,
+    pub change: f64,
+    pub change_rate: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub basis: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub open_interest: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub volume: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub struct MarketOverviewIntradayFlow {
     pub context: MarketOverviewContext,
     pub day: KstDate,
@@ -307,6 +331,9 @@ pub struct MarketOverviewIntradayFlow {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub snapshot_day: Option<KstDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub futures_quote: Option<MarketOverviewFuturesQuote>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

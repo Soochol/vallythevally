@@ -575,11 +575,15 @@ async fn program_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
 fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint> {
     let mut points: BTreeMap<i64, MarketOverviewIntradayPoint> = BTreeMap::new();
     for sample in samples {
-        if let SampleValue::Futures { index, .. } = &sample.value {
-            let time = KstTime::from_unix(sample.at).kst_time_of_day();
-            if *index != IndexFutures::Kospi200 || !(FUTURES_OPENS..=FUTURES_TALLY_CLOSES).contains(&time) {
-                continue;
+        match &sample.value {
+            SampleValue::Futures { index, .. } => {
+                let time = KstTime::from_unix(sample.at).kst_time_of_day();
+                if *index != IndexFutures::Kospi200 || !(FUTURES_OPENS..=FUTURES_TALLY_CLOSES).contains(&time) {
+                    continue;
+                }
             }
+            SampleValue::FuturesPrice { .. } => continue,
+            SampleValue::Investors { .. } | SampleValue::Program { .. } => {}
         }
         let point = points.entry(sample.at).or_insert(MarketOverviewIntradayPoint {
             at: api::UnixSeconds(sample.at),
@@ -596,6 +600,7 @@ fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint>
             institution_detail_eok: None,
             program_arbitrage_eok: None,
             program_non_arbitrage_eok: None,
+            futures_price: None,
         });
         match &sample.value {
             SampleValue::Investors { individual_eok, foreign_eok, institution_eok, institution_detail } => {
@@ -623,6 +628,7 @@ fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint>
                 point.futures_foreign_contracts = *foreign_contracts;
                 point.futures_institution_contracts = *institution_contracts;
             }
+            SampleValue::FuturesPrice { .. } => {}
         }
     }
     points.into_values().collect()
@@ -687,7 +693,7 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
             &points,
         )
         .await;
-        return Ok(Json(MarketOverviewIntradayFlow { context: context(latest_received_at(&samples), source), day: api::KstDate(today), points, snapshot_day: None }));
+        return Ok(Json(MarketOverviewIntradayFlow { context: context(latest_received_at(&samples), source), day: api::KstDate(today), points, snapshot_day: None, futures_quote: None }));
     }
     let stored = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(host.overview_snapshots(), SnapshotMetric::IntradayFlow, scope_key)
         .await
@@ -708,9 +714,10 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
             day: api::KstDate(chosen.day),
             points: chosen.points,
             snapshot_day: Some(api::KstDate(chosen.day)),
+            futures_quote: None,
         }));
     }
-    Ok(Json(MarketOverviewIntradayFlow { context: context(None, source), day: api::KstDate(today), points, snapshot_day: None }))
+    Ok(Json(MarketOverviewIntradayFlow { context: context(None, source), day: api::KstDate(today), points, snapshot_day: None, futures_quote: None }))
 }
 
 const MILLION_WON_PER_EOK: f64 = 100.0;

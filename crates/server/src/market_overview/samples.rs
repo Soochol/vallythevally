@@ -13,7 +13,8 @@ pub use crate::shared_data::{Sample, SampleValue};
 
 fn same_kind(a: &SampleValue, b: &SampleValue) -> bool {
     match (a, b) {
-        (SampleValue::Futures { index: left, .. }, SampleValue::Futures { index: right, .. }) => left == right,
+        (SampleValue::Futures { index: left, .. }, SampleValue::Futures { index: right, .. })
+        | (SampleValue::FuturesPrice { index: left, .. }, SampleValue::FuturesPrice { index: right, .. }) => left == right,
         _ => std::mem::discriminant(a) == std::mem::discriminant(b),
     }
 }
@@ -438,5 +439,96 @@ mod tests {
         assert!(dir.path().join("20261109.jsonl").exists());
         assert!(!dir.path().join("20261106.jsonl").exists());
         assert!(dir.path().join("memo.txt").exists());
+    }
+
+    #[tokio::test]
+    async fn futures_price_line_roundtrips_and_deduplicates_per_index_without_colliding_with_futures_flow() {
+        let with_optional = Sample {
+            at: 120,
+            received_at: 121,
+            market: Market::Kospi,
+            value: SampleValue::FuturesPrice {
+                index: IndexFutures::Kospi200,
+                contract_code: "101V6000".into(),
+                contract_month: "202606".into(),
+                price: 365.45,
+                base_price: 362.10,
+                basis: Some(0.42),
+                open_interest: Some(312_450),
+                volume: Some(128_900),
+            },
+        };
+        let encoded = serde_json::to_string(&with_optional).unwrap();
+        let decoded: Sample = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, with_optional);
+        assert_eq!(serde_json::to_value(&with_optional).unwrap()["value"]["kind"], json!("futuresPrice"));
+
+        let without_optional = Sample {
+            at: 180,
+            received_at: 181,
+            market: Market::Kospi,
+            value: SampleValue::FuturesPrice {
+                index: IndexFutures::Kospi200,
+                contract_code: "101V6000".into(),
+                contract_month: "202606".into(),
+                price: 366.0,
+                base_price: 362.10,
+                basis: None,
+                open_interest: None,
+                volume: None,
+            },
+        };
+        let minimal_value = serde_json::to_value(&without_optional).unwrap();
+        assert!(minimal_value["value"].get("basis").is_none());
+        assert!(minimal_value["value"].get("open_interest").is_none());
+        assert!(minimal_value["value"].get("volume").is_none());
+        assert_eq!(serde_json::from_value::<Sample>(minimal_value).unwrap(), without_optional);
+
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let now = KstTime::from_kst_civil(day, domain::TimeOfDay::hms(10, 0, 0).unwrap());
+        let at = now.unix();
+        let book = SampleBook::default();
+        let ticket = book.ticket();
+
+        let price_sample = |index, price| Sample {
+            at,
+            received_at: at,
+            market: Market::Kospi,
+            value: SampleValue::FuturesPrice {
+                index,
+                contract_code: "101V6000".into(),
+                contract_month: "202606".into(),
+                price,
+                base_price: 362.10,
+                basis: None,
+                open_interest: None,
+                volume: None,
+            },
+        };
+        let flow_sample = Sample {
+            at,
+            received_at: at,
+            market: Market::Kospi,
+            value: SampleValue::Futures {
+                index: IndexFutures::Kospi200,
+                individual_million_won: -1,
+                foreign_million_won: 2,
+                institution_million_won: -1,
+                individual_contracts: None,
+                foreign_contracts: None,
+                institution_contracts: None,
+            },
+        };
+
+        book.record(now, price_sample(IndexFutures::Kospi200, 365.45), ticket).await;
+        book.record(now, price_sample(IndexFutures::Kospi200, 399.99), ticket).await;
+        book.record(now, price_sample(IndexFutures::Kosdaq150, 1210.5), ticket).await;
+        book.record(now, flow_sample.clone(), ticket).await;
+
+        let saved = book.samples(now, Market::Kospi);
+        assert_eq!(saved.len(), 3);
+        assert_eq!(saved[0], price_sample(IndexFutures::Kospi200, 365.45));
+        assert!(saved.contains(&price_sample(IndexFutures::Kosdaq150, 1210.5)));
+        assert!(saved.contains(&flow_sample));
     }
 }

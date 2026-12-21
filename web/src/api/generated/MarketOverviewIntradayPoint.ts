@@ -2,4 +2,4 @@
 import type { MarketInstitutionDetailEok } from "./MarketInstitutionDetailEok";
 import type { UnixSeconds } from "./UnixSeconds";
 
-export type MarketOverviewIntradayPoint = { at: UnixSeconds, individualEok: bigint | null, foreignEok: bigint | null, institutionEok: bigint | null, programEok: number | null, futuresIndividualEok?: number, futuresForeignEok?: number, futuresInstitutionEok?: number, futuresIndividualContracts?: number, futuresForeignContracts?: number, futuresInstitutionContracts?: number, institutionDetailEok?: MarketInstitutionDetailEok, programArbitrageEok?: number, programNonArbitrageEok?: number, };
+export type MarketOverviewIntradayPoint = { at: UnixSeconds, individualEok: bigint | null, foreignEok: bigint | null, institutionEok: bigint | null, programEok: number | null, futuresIndividualEok?: number, futuresForeignEok?: number, futuresInstitutionEok?: number, futuresIndividualContracts?: number, futuresForeignContracts?: number, futuresInstitutionContracts?: number, institutionDetailEok?: MarketInstitutionDetailEok, programArbitrageEok?: number, programNonArbitrageEok?: number, futuresPrice?: number, };
