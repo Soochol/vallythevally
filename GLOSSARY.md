@@ -24,16 +24,20 @@ CME·CBOT에서 거래되는 미국 주가지수 선물의 최근월물. 나스�
 _Avoid_: 나스닥 선물지수, 해외선물
 
 **페이지**:
-작업 영역 밖에 자기 주소를 가진 화면. 홈(`/home`), 시장 종합(`/market`), 히트맵(`/heatmap`), ETF(`/etf`), 게시판(`/board`), 매매 복기(`/journal`), 백테스트(`/backtest`), 운영(`/ops`)이 있다. 레이아웃에 두는 **창**이 아니어서 도킹·캔버스 배치와 저장 대상이 아니다. 작업 영역(`/`)은 페이지에 가 있는 동안에도 숨겨 두기만 한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+작업 영역 밖에 자기 주소를 가진 화면. 홈(`/home`), 시장 종합(`/market`), 히트맵(`/heatmap`), ETF(`/etf`), 게시판(`/board`), 요청사항(`/requests`), 매매 복기(`/journal`), 백테스트(`/backtest`), 운영(`/ops`)이 있다. 레이아웃에 두는 **창**이 아니어서 도킹·캔버스 배치와 저장 대상이 아니다. 작업 영역(`/`)은 페이지에 가 있는 동안에도 숨겨 두기만 한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 창(레이아웃의 창과 헷갈린다), 탭
 
 **사이트 메뉴**:
-데스크톱 페이지 층(`/home`, `/market`, `/heatmap`, `/etf`, `/board`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `tikk` 로고(`/home` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·계정 아바타를 둔다. 가로 페이지 링크와 `커뮤니티 ▾` 메뉴는 두지 않고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+데스크톱 페이지 층(`/home`, `/market`, `/heatmap`, `/etf`, `/board`, `/requests`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `tikk` 로고(`/home` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·계정 아바타를 둔다. 가로 페이지 링크와 `커뮤니티 ▾` 메뉴는 두지 않고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 헤더 네비, 상단 탭
 
 **옆 막대**:
-데스크톱 모든 페이지 오른쪽 가장자리에 두는 세로 막대(`PageRail`). 위에서부터 페이지 이동(홈·차트·시장 종합·히트맵·ETF·매매 복기·백테스트·운영자에게만 운영), 페이지별 판(지금은 차트의 이 종목), 빈 칸, 공통(채팅·소식·게시판), 설정(거래소·라이트·다크) 순서로 놓인다. 항목이 없는 페이지에서는 페이지별 판과 구분선을 그리지 않으며, 공통과 설정의 세로 위치는 페이지를 옮겨도 같다. 작업 영역 왼쪽의 **드로잉 도구 막대**와 다르다.
+데스크톱 모든 페이지 오른쪽 가장자리에 두는 세로 막대(`PageRail`). 위에서부터 페이지 이동(홈·차트·시장 종합·히트맵·ETF·매매 복기·백테스트·운영자에게만 운영), 페이지별 판(지금은 차트의 이 종목), 빈 칸, 공통(채팅·소식·게시판·로그인한 사용자에게만 요청사항), 설정(거래소·라이트·다크) 순서로 놓인다. 항목이 없는 페이지에서는 페이지별 판과 구분선을 그리지 않으며, 공통과 설정의 세로 위치는 페이지를 옮겨도 같다. 작업 영역 왼쪽의 **드로잉 도구 막대**와 다르다.
 _Avoid_: 세로 메뉴(예전 이름), 사이드바, 도킹 막대
+
+**요청사항**:
+로그인한 사용자가 운영자에게 1:1로 기능 요청·오류·기타 문의를 보내고 같은 스레드에서 답변을 주고받는 페이지(`/requests`, 상세 `/requests/:id`). 보낸 내용과 답변은 작성자와 운영자만 보며, 오류 요청은 보던 화면·브라우저·화면 크기·앱 버전을 보내기 전에 보여 주고 끌 수 있다. 운영자는 운영 페이지(`/ops`)의 `요청사항` 탭에서 답할 것(답변 대기)을 오래 기다린 순서로 처리한다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+_Avoid_: 고객센터, 티켓, Q&A
 
 **게시판**:
 사용자들이 **분석 글**과 **공지**를 나누는 커뮤니티 페이지(`/board`, 글 상세 `/board/:id`). 데스크톱 전체 화면은 한 줄 목록으로 고정 공지 최대 3개와 글을 보이고, 글을 열면 왼쪽 두 줄 목록과 오른쪽 본문의 나눈 화면으로 바뀐다. 인기(3일 반감기 감쇠)·최신 두 정렬과 공지·종목·검색 거르기를 주소 query에 두고 분류 필터와 `운영 추천` 피드는 두지 않는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
@@ -56,7 +60,7 @@ _Avoid_: 채팅 창, 우측 사이드바
 _Avoid_: 채팅 판, 우측 채팅 탭
 
 **소식**:
-**소통 판**의 `소식` 탭에 시간순으로 모이는 사용자 수신함. **공지**, **전체 메시지**, 내 글 답글, **운영 추천** 선정을 담는다. 가격 알림선이나 실시간 경고와 섞지 않는다.
+**소통 판**의 `소식` 탭에 시간순으로 모이는 사용자 수신함. **공지**, **전체 메시지**, 내 글 답글, **운영 추천** 선정, **요청사항** 답변을 담는다. 가격 알림선이나 실시간 경고와 섞지 않는다.
 _Avoid_: 알림 센터, 노티
 
 **공지**:
@@ -310,7 +314,7 @@ _Avoid_: 창별 기준점, 브레이크포인트
 열 목록 창(관심종목·순위·스크리너)이 폭이 모자랄 때 우선순위가 낮은 열부터 숨긴 상태와 그 표시 문구. 숨김은 우선순위 앞부분부터 들어가는 만큼만 남기는 한 함수(`fitByPriority`)로 정해 뒤 순위의 좁은 열이 앞 순위 열 자리를 차지하지 않는다. 관심종목·스크리너는 열 설정에, 순위는 열 머리의 "+N"과 행 풍선말에 숨긴 열과 그 값을 보인다.
 
 **☰ 메뉴**:
-휴대폰 사이트 머리 왼쪽의 ☰ 단추가 여는 전체 화면 이동 메뉴. 데스크톱 **옆 막대**가 쓰는 `page-rail/pages.ts` 페이지 목록(홈·차트·시장 종합·히트맵·ETF·커뮤니티·매매 복기·백테스트, 운영자에게는 운영)과 휴대폰 전용 화면(관심종목·스크리너·수급·채팅), 다크 테마 스위치, 계정·설정 항목을 모은다([ADR 0112](docs/adr/0112-phone-uses-site-header-menu-stacked-home-and-separate-full-chart.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+휴대폰 사이트 머리 왼쪽의 ☰ 단추가 여는 전체 화면 이동 메뉴. 데스크톱 **옆 막대**가 쓰는 `page-rail/pages.ts` 페이지 목록(홈·차트·시장 종합·히트맵·ETF·커뮤니티·매매 복기·백테스트, 로그인 사용자에게 요청사항, 운영자에게는 운영)과 휴대폰 전용 화면(관심종목·스크리너·수급·채팅), 다크 테마 스위치, 계정·설정 항목을 모은다([ADR 0112](docs/adr/0112-phone-uses-site-header-menu-stacked-home-and-separate-full-chart.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 햄버거 서랍, 더보기 시트
 
 **종목 페이지**:
