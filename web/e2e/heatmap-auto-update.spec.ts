@@ -604,3 +604,63 @@ test("휴대폰 폭에서는 스위치가 보기 설정 시트 안에 있고 업
   await expect(mobileSwitch).toBeVisible();
   await expect(mobileSwitch).toHaveAttribute("aria-checked", "true");
 });
+
+test("다른 계정의 localStorage v2 기록이 있어도 현재 계정은 v2 자동 업데이트를 건너뛰지 않는다", async ({ page, scenario }) => {
+  const otherAccountRecord = {
+    summary: {
+      version: 2,
+      updatedAtMs: UPDATED_AT,
+      freshThemeCount: 1,
+      addedSymbolCount: 1,
+      removedSymbolCount: 0,
+      removedThemeCount: 0,
+      entries: [{ theme: "다른계정테마", fresh: true, added: [{ symbols: ["005930"] }], removed: [] }],
+      skipped: [],
+      documentChanged: true,
+      alreadyReflected: false,
+    },
+    patch: {
+      addedThemeIds: ["other-1"],
+      addedSymbolsByTheme: [],
+      removedSymbolsByTheme: [],
+      removedThemes: [],
+    },
+    undone: false,
+  };
+  await page.addInitScript((recordJson) => {
+    localStorage.setItem("vally.heatmapAutoUpdateRecord.v1:acct-other", recordJson);
+  }, JSON.stringify(otherAccountRecord));
+
+  const env = setupAutoUpdateEnv(scenario, {
+    initialThemes: {
+      revision: 100,
+      themes: [{ id: "m-semi", name: "반도체", symbols: ["005930"] }],
+    },
+    catalog: CATALOG_V2,
+    changesBySince: { 1: CHANGES_1_TO_2 },
+    autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
+  });
+
+  await page.goto("/heatmap?view=list");
+
+  await pollSaved(() => env.storedThemes().map((t) => [t.name, t.symbols])).toEqual([
+    ["반도체", ["005930", "304100"]],
+    ["유전체", ["195940", "141080"]],
+  ]);
+  await pollSaved(() => env.storedPref()?.appliedVersion).toBe(2);
+  expect(env.state.themePuts).toBeGreaterThanOrEqual(1);
+
+  const dialog = page.getByRole("dialog", { name: "추천 테마 업데이트" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText("새 테마 1개, 종목 3개");
+
+  const storedKeys = await page.evaluate(() => ({
+    other: localStorage.getItem("vally.heatmapAutoUpdateRecord.v1:acct-other"),
+    mine: localStorage.getItem("vally.heatmapAutoUpdateRecord.v1:acct-auto-user"),
+    unscoped: localStorage.getItem("vally.heatmapAutoUpdateRecord.v1"),
+  }));
+  expect(storedKeys.other).toBe(JSON.stringify(otherAccountRecord));
+  expect(storedKeys.mine).not.toBeNull();
+  expect((JSON.parse(storedKeys.mine!) as { summary: { version: number } }).summary.version).toBe(2);
+  expect(storedKeys.unscoped).toBeNull();
+});

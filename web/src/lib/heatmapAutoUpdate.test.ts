@@ -9,9 +9,12 @@ import {
   collectSummarySymbolCodes,
   DEFAULT_HEATMAP_AUTO_UPDATE_PREF,
   formatAutoUpdateDateTime,
+  isSafeHttpsUrl,
   parseHeatmapAutoUpdatePref,
+  parseStoredAutoUpdateRecord,
   previewInitialAutoUpdate,
   revertAutoUpdatePatch,
+  type AutoUpdateRecord,
 } from "./heatmapAutoUpdate";
 import { MAX_THEME_SYMBOLS, MAX_THEMES } from "./heatmapThemes";
 
@@ -405,5 +408,158 @@ describe("revertAutoUpdatePatch", () => {
       { id: "u-new", name: "사용자새테마", symbols: ["888888"] },
     ]);
     expect(collectSummarySymbolCodes(applied.summary)).toEqual(["222222", "000660", "028260", "111111"]);
+  });
+});
+
+function makeValidStoredRecord(): AutoUpdateRecord {
+  const mine: HeatmapTheme[] = [
+    { id: "m-1", name: "반도체", symbols: ["005930", "000660"] },
+    { id: "m-2", name: "사라질테마", symbols: ["028260"] },
+  ];
+  const changes: HeatmapCatalogChanges = {
+    since: 1,
+    version: 2,
+    updatedAtMs: UPDATED_AT,
+    addedThemes: [{ id: "c-bio", name: "유전체", symbols: ["111111"] }],
+    removedThemes: [{ id: "c-del", name: "사라질테마", symbols: ["028260"] }],
+    changedThemes: [
+      { name: "반도체", added: ["222222"], removed: ["000660"] },
+      { name: "없는테마", added: ["333333"], removed: [] },
+    ],
+    reasons: [
+      {
+        theme: "유전체",
+        symbol: "111111",
+        reason: "유전체주로 보도",
+        source: { name: "핀포인트뉴스", url: "https://example.com/news/1" },
+      },
+    ],
+  };
+  const applied = applyCatalogChanges(mine, changes, seqIds());
+  return {
+    summary: applied.summary,
+    patch: applied.patch,
+    undone: false,
+    redoSource: { kind: "changes", changes },
+  };
+}
+
+describe("parseStoredAutoUpdateRecord", () => {
+  test("유효한 레코드는 changes와 initial redoSource 모두 왕복 파싱된다", () => {
+    const changesRecord = makeValidStoredRecord();
+    expect(parseStoredAutoUpdateRecord(JSON.parse(JSON.stringify(changesRecord)))).toEqual(changesRecord);
+
+    const initialRecord: AutoUpdateRecord = {
+      ...changesRecord,
+      redoSource: {
+        kind: "initial",
+        catalog: {
+          version: 2,
+          updatedAtMs: UPDATED_AT,
+          themes: [{ id: "c-bio", name: "유전체", symbols: ["111111"] }],
+        },
+        reasons: [
+          {
+            theme: "유전체",
+            symbol: "111111",
+            reason: "유전체주로 보도",
+            source: { name: "핀포인트뉴스", url: "https://example.com/news/1" },
+          },
+        ],
+      },
+    };
+    expect(parseStoredAutoUpdateRecord(JSON.parse(JSON.stringify(initialRecord)))).toEqual(initialRecord);
+
+    const withoutRedo: AutoUpdateRecord = {
+      summary: changesRecord.summary,
+      patch: changesRecord.patch,
+      undone: true,
+    };
+    expect(parseStoredAutoUpdateRecord(JSON.parse(JSON.stringify(withoutRedo)))).toEqual(withoutRedo);
+  });
+
+  test("중첩된 summary, entries, added, skipped, patch, redoSource 필드가 손상되면 null을 반환한다", () => {
+    const base = makeValidStoredRecord();
+    const clone = (): Record<string, unknown> => JSON.parse(JSON.stringify(base)) as Record<string, unknown>;
+
+    const badSummaryVersion = clone();
+    (badSummaryVersion.summary as Record<string, unknown>).version = 1.5;
+    expect(parseStoredAutoUpdateRecord(badSummaryVersion)).toBeNull();
+
+    const badEntry = clone();
+    (badEntry.summary as { entries: unknown[] }).entries = [{ theme: "유전체", fresh: "yes", added: [], removed: [] }];
+    expect(parseStoredAutoUpdateRecord(badEntry)).toBeNull();
+
+    const badAddedSymbols = clone();
+    (badAddedSymbols.summary as { entries: { added: unknown[] }[] }).entries[0]!.added = [{ symbols: [123] }];
+    expect(parseStoredAutoUpdateRecord(badAddedSymbols)).toBeNull();
+
+    const badSkippedKind = clone();
+    (badSkippedKind.summary as { skipped: unknown[] }).skipped = [{ theme: "없는테마", kind: "unknown_kind" }];
+    expect(parseStoredAutoUpdateRecord(badSkippedKind)).toBeNull();
+
+    const badSkippedSymbols = clone();
+    (badSkippedSymbols.summary as { skipped: unknown[] }).skipped = [{ theme: "반도체", kind: "symbol_limit", symbols: [1] }];
+    expect(parseStoredAutoUpdateRecord(badSkippedSymbols)).toBeNull();
+
+    const badPatchPrevIndex = clone();
+    (badPatchPrevIndex.patch as { removedThemes: { prevIndex: number }[] }).removedThemes[0]!.prevIndex = -1;
+    expect(parseStoredAutoUpdateRecord(badPatchPrevIndex)).toBeNull();
+
+    const badPatchRemovedSymbol = clone();
+    (badPatchRemovedSymbol.patch as { removedSymbolsByTheme: { removed: unknown[] }[] }).removedSymbolsByTheme[0]!.removed = [
+      { code: "000660", prevIndex: 0.5 },
+    ];
+    expect(parseStoredAutoUpdateRecord(badPatchRemovedSymbol)).toBeNull();
+
+    const badPatchAddedThemeId = clone();
+    (badPatchAddedThemeId.patch as { addedThemeIds: unknown[] }).addedThemeIds = [42];
+    expect(parseStoredAutoUpdateRecord(badPatchAddedThemeId)).toBeNull();
+
+    const badRedoChanges = clone();
+    (badRedoChanges.redoSource as { changes: Record<string, unknown> }).changes.since = -2;
+    expect(parseStoredAutoUpdateRecord(badRedoChanges)).toBeNull();
+
+    const badRedoInitial = clone();
+    badRedoInitial.redoSource = {
+      kind: "initial",
+      catalog: { version: 2, updatedAtMs: UPDATED_AT, themes: [{ id: "c-1", name: "반도체", symbols: [999] }] },
+      reasons: [],
+    };
+    expect(parseStoredAutoUpdateRecord(badRedoInitial)).toBeNull();
+  });
+
+  test("summary 또는 redoSource의 출처 URL이 https가 아니면 거부한다", () => {
+    expect(isSafeHttpsUrl("https://example.com/a")).toBe(true);
+    expect(isSafeHttpsUrl("http://example.com/a")).toBe(false);
+    expect(isSafeHttpsUrl("javascript:alert(1)")).toBe(false);
+
+    const base = makeValidStoredRecord();
+    for (const badUrl of ["http://example.com/news/1", "javascript:alert(1)", "data:text/html,hi"]) {
+      const badSummarySource = JSON.parse(JSON.stringify(base)) as {
+        summary: { entries: { added: { source?: { name: string; url: string } }[] }[] };
+      };
+      const entryWithSource = badSummarySource.summary.entries.find((e) => e.added.some((g) => g.source !== undefined))!;
+      entryWithSource.added.find((g) => g.source !== undefined)!.source!.url = badUrl;
+      expect(parseStoredAutoUpdateRecord(badSummarySource)).toBeNull();
+
+      const badRedoChangesSource = JSON.parse(JSON.stringify(base)) as {
+        redoSource: { kind: "changes"; changes: { reasons: { source?: { name: string; url: string } }[] } };
+      };
+      badRedoChangesSource.redoSource.changes.reasons[0]!.source!.url = badUrl;
+      expect(parseStoredAutoUpdateRecord(badRedoChangesSource)).toBeNull();
+
+      const badRedoInitialSource = {
+        summary: base.summary,
+        patch: base.patch,
+        undone: false,
+        redoSource: {
+          kind: "initial",
+          catalog: { version: 2, updatedAtMs: UPDATED_AT, themes: [] },
+          reasons: [{ theme: "유전체", symbol: "111111", reason: "사유", source: { name: "출처", url: badUrl } }],
+        },
+      };
+      expect(parseStoredAutoUpdateRecord(badRedoInitialSource)).toBeNull();
+    }
   });
 });

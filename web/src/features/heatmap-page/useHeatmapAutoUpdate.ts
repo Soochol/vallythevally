@@ -15,30 +15,25 @@ import {
   applyInitialAutoUpdate,
   collectSummarySymbolCodes,
   parseHeatmapAutoUpdatePref,
+  parseStoredAutoUpdateRecord,
   previewInitialAutoUpdate,
   revertAutoUpdatePatch,
+  sanitizeCatalogReasons,
+  type AutoUpdateRecord,
+  type AutoUpdateRedoSource,
   type AutoUpdateSummary,
-  type AutoUpdateUndoPatch,
   type HeatmapAutoUpdatePref,
 } from "../../lib/heatmapAutoUpdate";
 import { formatCatalogUpdatedDate, parseCatalogSeenVersion } from "../../lib/heatmapCatalog";
+import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import type { RunThemeChange } from "./useHeatmapInlineEdit";
 
+export { parseStoredAutoUpdateRecord, type AutoUpdateRecord, type AutoUpdateRedoSource };
+
 const RECORD_STORAGE_KEY = "vally.heatmapAutoUpdateRecord.v1";
 const POLL_INTERVAL_MS = 5 * 60_000;
-
-export type AutoUpdateRedoSource =
-  | { readonly kind: "initial"; readonly catalog: HeatmapCatalog; readonly reasons: readonly CatalogSymbolReason[] }
-  | { readonly kind: "changes"; readonly changes: HeatmapCatalogChanges };
-
-export interface AutoUpdateRecord {
-  readonly summary: AutoUpdateSummary;
-  readonly patch: AutoUpdateUndoPatch;
-  readonly undone: boolean;
-  readonly redoSource?: AutoUpdateRedoSource;
-}
 
 export type AutoUpdatePanel =
   | { readonly kind: "closed" }
@@ -82,61 +77,15 @@ export interface AutoUpdateController {
   onOpenMobileToast(): void;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function storageKeyFor(accountId: string): string | null {
+  return accountId ? `${RECORD_STORAGE_KEY}:${accountId}` : null;
 }
 
-function isFiniteNumber(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value);
-}
-
-function isValidRedoSource(value: unknown): boolean {
-  if (value === undefined) return true;
-  if (!isPlainObject(value)) return false;
-  if (value.kind === "initial") {
-    return isPlainObject(value.catalog) && Array.isArray(value.reasons);
-  }
-  if (value.kind === "changes") {
-    return isPlainObject(value.changes);
-  }
-  return false;
-}
-
-export function parseStoredAutoUpdateRecord(raw: unknown): AutoUpdateRecord | null {
-  if (!isPlainObject(raw)) return null;
-  if (typeof raw.undone !== "boolean") return null;
-  const summary = raw.summary;
-  const patch = raw.patch;
-  if (!isPlainObject(summary) || !isPlainObject(patch)) return null;
-  if (
-    !isFiniteNumber(summary.version)
-    || !isFiniteNumber(summary.updatedAtMs)
-    || !isFiniteNumber(summary.freshThemeCount)
-    || !isFiniteNumber(summary.addedSymbolCount)
-    || !isFiniteNumber(summary.removedSymbolCount)
-    || !isFiniteNumber(summary.removedThemeCount)
-    || !Array.isArray(summary.entries)
-    || !Array.isArray(summary.skipped)
-    || typeof summary.documentChanged !== "boolean"
-    || typeof summary.alreadyReflected !== "boolean"
-  ) {
-    return null;
-  }
-  if (
-    !Array.isArray(patch.addedThemeIds)
-    || !Array.isArray(patch.addedSymbolsByTheme)
-    || !Array.isArray(patch.removedSymbolsByTheme)
-    || !Array.isArray(patch.removedThemes)
-  ) {
-    return null;
-  }
-  if (!isValidRedoSource(raw.redoSource)) return null;
-  return raw as unknown as AutoUpdateRecord;
-}
-
-function loadStoredRecord(): AutoUpdateRecord | null {
+function loadStoredRecord(accountId: string): AutoUpdateRecord | null {
+  const key = storageKeyFor(accountId);
+  if (key === null) return null;
   try {
-    const raw = localStorage.getItem(RECORD_STORAGE_KEY);
+    const raw = localStorage.getItem(key);
     if (!raw) return null;
     return parseStoredAutoUpdateRecord(JSON.parse(raw));
   } catch {
@@ -144,10 +93,12 @@ function loadStoredRecord(): AutoUpdateRecord | null {
   }
 }
 
-function saveStoredRecord(record: AutoUpdateRecord | null): void {
+function saveStoredRecord(accountId: string, record: AutoUpdateRecord | null): void {
+  const key = storageKeyFor(accountId);
+  if (key === null) return;
   try {
-    if (record === null) localStorage.removeItem(RECORD_STORAGE_KEY);
-    else localStorage.setItem(RECORD_STORAGE_KEY, JSON.stringify(record));
+    if (record === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(record));
   } catch {
     return;
   }
@@ -243,9 +194,10 @@ export function useHeatmapAutoUpdate({
   scopeRef,
 }: UseHeatmapAutoUpdateParams): AutoUpdateController {
   const queryClient = useQueryClient();
+  const accountId = useAccountStore((state) => (state.status?.state === "signed_in" ? state.status.accountId : ""));
   const rawPref = useUiStore((state) => state.extra.heatmapCatalogAutoUpdate);
   const pref = useMemo(() => parseHeatmapAutoUpdatePref(rawPref), [rawPref]);
-  const [storedRecord, setStoredRecord] = useState<AutoUpdateRecord | null>(() => loadStoredRecord());
+  const [storedRecord, setStoredRecord] = useState<AutoUpdateRecord | null>(() => loadStoredRecord(accountId));
   const [panelMode, setPanelMode] = useState<PanelMode>({ kind: "closed" });
   const [mobileToastVersion, setMobileToastVersion] = useState<number | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
@@ -253,14 +205,36 @@ export function useHeatmapAutoUpdate({
   const [busy, setBusy] = useState(false);
 
   const checkingRef = useRef(false);
+  const pendingRecheckRef = useRef(false);
   const deferredCheckRef = useRef(false);
   const mountedRef = useRef(true);
+  const accountIdRef = useRef(accountId);
   const desktopRef = useRef(desktop);
   const mineRef = useRef(mineThemes);
   const catalogRef = useRef(catalog);
   const isSavingRef = useRef(isSaving);
   const checkAbortRef = useRef<AbortController | null>(null);
   const toggleEpochRef = useRef(0);
+  const checkForUpdatesRef = useRef<(() => Promise<void>) | null>(null);
+
+  const cancelInFlightCheck = useCallback(() => {
+    toggleEpochRef.current += 1;
+    pendingRecheckRef.current = false;
+    checkAbortRef.current?.abort();
+    checkAbortRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    const prev = accountIdRef.current;
+    accountIdRef.current = accountId;
+    setStoredRecord(loadStoredRecord(accountId));
+    if (prev !== "" && prev !== accountId) {
+      cancelInFlightCheck();
+      setPanelMode({ kind: "closed" });
+      setMobileToastVersion(null);
+      setCheckFailed(false);
+    }
+  }, [accountId, cancelInFlightCheck]);
 
   useEffect(() => {
     desktopRef.current = desktop;
@@ -282,42 +256,48 @@ export function useHeatmapAutoUpdate({
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      pendingRecheckRef.current = false;
       checkAbortRef.current?.abort();
       checkAbortRef.current = null;
     };
   }, []);
 
   useEffect(() => {
+    const storageKey = storageKeyFor(accountId);
+    if (storageKey === null) return;
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== null && event.key !== RECORD_STORAGE_KEY) return;
-      setStoredRecord(loadStoredRecord());
+      if (event.key !== null && event.key !== storageKey) return;
+      setStoredRecord(loadStoredRecord(accountId));
       void queryClient.invalidateQueries({ queryKey: ["heatmap-board"] });
     };
     window.addEventListener("storage", onStorage);
     return () => window.removeEventListener("storage", onStorage);
-  }, [queryClient]);
+  }, [accountId, queryClient]);
 
-  const persistRecord = useCallback((next: AutoUpdateRecord | null) => {
+  const persistRecord = useCallback((next: AutoUpdateRecord | null, targetAccountId = accountIdRef.current) => {
+    if (accountIdRef.current !== targetAccountId) return;
     setStoredRecord(next);
-    saveStoredRecord(next);
-  }, []);
-
-  const cancelInFlightCheck = useCallback(() => {
-    toggleEpochRef.current += 1;
-    checkAbortRef.current?.abort();
-    checkAbortRef.current = null;
+    saveStoredRecord(targetAccountId, next);
   }, []);
 
   const isCheckActive = useCallback(
-    (epoch: number) =>
+    (epoch: number, expectedAccountId: string) =>
       mountedRef.current
       && toggleEpochRef.current === epoch
+      && accountIdRef.current === expectedAccountId
       && parseHeatmapAutoUpdatePref(useUiStore.getState().extra.heatmapCatalogAutoUpdate).enabled,
     [],
   );
 
   const syncAlreadyAppliedRecord = useCallback(
-    (existing: AutoUpdateRecord, version: number, currentPref: HeatmapAutoUpdatePref, fromRetry: boolean) => {
+    (
+      existing: AutoUpdateRecord,
+      version: number,
+      currentPref: HeatmapAutoUpdatePref,
+      fromRetry: boolean,
+      expectedAccountId: string,
+    ) => {
+      if (accountIdRef.current !== expectedAccountId) return;
       setStoredRecord(existing);
       setCheckFailed(false);
       saveAutoUpdatePref(
@@ -356,14 +336,18 @@ export function useHeatmapAutoUpdate({
 
   const checkForUpdates = useCallback(async (options?: { fromRetry?: boolean }) => {
     if (!publicMode || !settled) return;
-    if (checkingRef.current) return;
     const currentPref = parseHeatmapAutoUpdatePref(useUiStore.getState().extra.heatmapCatalogAutoUpdate);
     if (!currentPref.enabled) return;
+    if (checkingRef.current) {
+      pendingRecheckRef.current = true;
+      return;
+    }
     if (isInlineEditActive(scopeRef.current, isSavingRef.current)) {
       deferredCheckRef.current = true;
       return;
     }
 
+    const currentAccountId = accountIdRef.current;
     const epoch = toggleEpochRef.current;
     const controller = new AbortController();
     checkAbortRef.current = controller;
@@ -374,10 +358,10 @@ export function useHeatmapAutoUpdate({
       try {
         latestCatalog = await fetchHeatmapCatalog(controller.signal);
       } catch {
-        if (isCheckActive(epoch) && !controller.signal.aborted) setCheckFailed(true);
+        if (isCheckActive(epoch, currentAccountId) && !controller.signal.aborted) setCheckFailed(true);
         return;
       }
-      if (!isCheckActive(epoch)) return;
+      if (!isCheckActive(epoch, currentAccountId)) return;
       queryClient.setQueryData(HEATMAP_CATALOG_KEY, latestCatalog);
       setLastCheckedAtMs(Date.now());
 
@@ -387,9 +371,15 @@ export function useHeatmapAutoUpdate({
         return;
       }
 
-      const storedBeforeChanges = loadStoredRecord();
+      const storedBeforeChanges = loadStoredRecord(currentAccountId);
       if (storedBeforeChanges !== null && storedBeforeChanges.summary.version >= latestCatalog.version) {
-        syncAlreadyAppliedRecord(storedBeforeChanges, latestCatalog.version, currentPref, Boolean(options?.fromRetry));
+        syncAlreadyAppliedRecord(
+          storedBeforeChanges,
+          latestCatalog.version,
+          currentPref,
+          Boolean(options?.fromRetry),
+          currentAccountId,
+        );
         return;
       }
 
@@ -397,24 +387,30 @@ export function useHeatmapAutoUpdate({
       try {
         changes = await fetchHeatmapCatalogChanges(currentPref.appliedVersion, controller.signal);
       } catch {
-        if (isCheckActive(epoch) && !controller.signal.aborted) setCheckFailed(true);
+        if (isCheckActive(epoch, currentAccountId) && !controller.signal.aborted) setCheckFailed(true);
         return;
       }
-      if (!isCheckActive(epoch)) return;
+      if (!isCheckActive(epoch, currentAccountId)) return;
 
-      const storedBeforeApply = loadStoredRecord();
+      const storedBeforeApply = loadStoredRecord(currentAccountId);
       if (storedBeforeApply !== null && storedBeforeApply.summary.version >= changes.version) {
-        syncAlreadyAppliedRecord(storedBeforeApply, changes.version, currentPref, Boolean(options?.fromRetry));
+        syncAlreadyAppliedRecord(
+          storedBeforeApply,
+          changes.version,
+          currentPref,
+          Boolean(options?.fromRetry),
+          currentAccountId,
+        );
         return;
       }
 
       const idFor = makeStableIdFactory();
       const saveOutcome = await runThemeChange((latest) => {
-        if (!isCheckActive(epoch)) return { themes: latest, result: null };
+        if (!isCheckActive(epoch, currentAccountId)) return { themes: latest, result: null };
         const applied = applyCatalogChanges(latest, changes, idFor);
         return { themes: applied.themes, result: applied };
       });
-      if (!isCheckActive(epoch)) return;
+      if (!isCheckActive(epoch, currentAccountId)) return;
       if (!saveOutcome.ok) {
         setCheckFailed(true);
         return;
@@ -426,18 +422,24 @@ export function useHeatmapAutoUpdate({
         summary: saveOutcome.result.summary,
         patch: saveOutcome.result.patch,
         undone: false,
-        redoSource: { kind: "changes", changes },
+        redoSource: { kind: "changes", changes: { ...changes, reasons: sanitizeCatalogReasons(changes.reasons) } },
       };
 
       if (!saveOutcome.saved) {
-        const existing = loadStoredRecord();
+        const existing = loadStoredRecord(currentAccountId);
         if (existing !== null && existing.summary.version >= changes.version && existing.summary.documentChanged) {
-          syncAlreadyAppliedRecord(existing, changes.version, currentPref, Boolean(options?.fromRetry));
+          syncAlreadyAppliedRecord(
+            existing,
+            changes.version,
+            currentPref,
+            Boolean(options?.fromRetry),
+            currentAccountId,
+          );
           return;
         }
       }
 
-      persistRecord(nextRecord);
+      persistRecord(nextRecord, currentAccountId);
 
       const visibleDelta = hasVisibleDelta(nextRecord.summary);
       const shouldAutoOpen = changes.version > currentPref.lastPoppedVersion && visibleDelta;
@@ -460,8 +462,21 @@ export function useHeatmapAutoUpdate({
       if (checkAbortRef.current === controller) checkAbortRef.current = null;
       checkingRef.current = false;
       if (mountedRef.current && options?.fromRetry) setBusy(false);
+      if (pendingRecheckRef.current) {
+        pendingRecheckRef.current = false;
+        if (
+          mountedRef.current
+          && parseHeatmapAutoUpdatePref(useUiStore.getState().extra.heatmapCatalogAutoUpdate).enabled
+        ) {
+          queueMicrotask(() => void checkForUpdatesRef.current?.());
+        }
+      }
     }
   }, [isCheckActive, persistRecord, publicMode, queryClient, runThemeChange, scopeRef, settled, syncAlreadyAppliedRecord]);
+
+  useEffect(() => {
+    checkForUpdatesRef.current = () => checkForUpdates();
+  }, [checkForUpdates]);
 
   useEffect(() => {
     if (!publicMode || !settled || !pref.enabled) {
@@ -474,7 +489,7 @@ export function useHeatmapAutoUpdate({
       void checkForUpdates();
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [cancelInFlightCheck, checkForUpdates, pref.enabled, publicMode, settled]);
+  }, [accountId, cancelInFlightCheck, checkForUpdates, pref.enabled, publicMode, settled]);
 
   useEffect(() => {
     if (!publicMode || !settled || !pref.enabled) return;
@@ -521,11 +536,12 @@ export function useHeatmapAutoUpdate({
       setPanelMode({ kind: "closed" });
       return;
     }
+    const currentAccountId = accountIdRef.current;
     setBusy(true);
     void (async () => {
       try {
         const latestCatalog = catalogRef.current ?? (await fetchHeatmapCatalog());
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || accountIdRef.current !== currentAccountId) return;
         queryClient.setQueryData(HEATMAP_CATALOG_KEY, latestCatalog);
         let reasons: readonly CatalogSymbolReason[] = [];
         try {
@@ -534,11 +550,11 @@ export function useHeatmapAutoUpdate({
         } catch {
           reasons = [];
         }
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || accountIdRef.current !== currentAccountId) return;
         const preview = previewInitialAutoUpdate(mineRef.current, latestCatalog, reasons);
         setPanelMode({ kind: "first", preview, catalog: latestCatalog, reasons });
       } catch {
-        if (mountedRef.current) {
+        if (mountedRef.current && accountIdRef.current === currentAccountId) {
           useSelectionStore.getState().showToast("추천 테마를 불러오지 못했습니다", { tone: "error" });
         }
       } finally {
@@ -550,26 +566,31 @@ export function useHeatmapAutoUpdate({
   const onTakeAndEnable = useCallback(() => {
     if (panelMode.kind !== "first" || busy) return;
     const { catalog: targetCatalog, reasons } = panelMode;
+    const currentAccountId = accountIdRef.current;
     setBusy(true);
     void (async () => {
       try {
         const idFor = makeStableIdFactory();
         const saveOutcome = await runThemeChange((latest) => {
+          if (!mountedRef.current || accountIdRef.current !== currentAccountId) {
+            return { themes: latest, result: null };
+          }
           const applied = applyInitialAutoUpdate(latest, targetCatalog, reasons, idFor);
           return { themes: applied.themes, result: applied };
         });
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || accountIdRef.current !== currentAccountId) return;
         if (!saveOutcome.ok) {
           useSelectionStore.getState().showToast("테마를 저장하지 못했습니다", { tone: "error" });
           return;
         }
+        if (saveOutcome.result === null) return;
         const nextRecord: AutoUpdateRecord = {
           summary: saveOutcome.result.summary,
           patch: saveOutcome.result.patch,
           undone: false,
-          redoSource: { kind: "initial", catalog: targetCatalog, reasons },
+          redoSource: { kind: "initial", catalog: targetCatalog, reasons: sanitizeCatalogReasons(reasons) },
         };
-        persistRecord(nextRecord);
+        persistRecord(nextRecord, currentAccountId);
         saveAutoUpdatePref(
           {
             enabled: true,
@@ -609,56 +630,85 @@ export function useHeatmapAutoUpdate({
   const onUndo = useCallback(() => {
     if (panel.kind !== "done" || panel.record.undone || busy) return;
     const currentRecord = panel.record;
+    const currentAccountId = accountIdRef.current;
+    cancelInFlightCheck();
     setBusy(true);
     void (async () => {
       try {
-        const outcome = await runThemeChange((latest) => ({
-          themes: revertAutoUpdatePatch(latest, currentRecord.patch),
-          result: undefined,
-        }));
-        if (!mountedRef.current) return;
+        const outcome = await runThemeChange((latest) => {
+          if (!mountedRef.current || accountIdRef.current !== currentAccountId) {
+            return { themes: latest, result: false };
+          }
+          return {
+            themes: revertAutoUpdatePatch(latest, currentRecord.patch),
+            result: true,
+          };
+        });
+        if (!mountedRef.current || accountIdRef.current !== currentAccountId) return;
         if (!outcome.ok) {
           useSelectionStore.getState().showToast("업데이트를 되돌리지 못했습니다", { tone: "error" });
           return;
         }
-        persistRecord({ ...currentRecord, undone: true });
+        if (!outcome.result) return;
+        if (
+          parseHeatmapAutoUpdatePref(useUiStore.getState().extra.heatmapCatalogAutoUpdate).appliedVersion
+          !== currentRecord.summary.version
+        ) {
+          return;
+        }
+        persistRecord({ ...currentRecord, undone: true }, currentAccountId);
       } finally {
         if (mountedRef.current) setBusy(false);
       }
     })();
-  }, [busy, panel, persistRecord, runThemeChange]);
+  }, [busy, cancelInFlightCheck, panel, persistRecord, runThemeChange]);
 
   const onRedo = useCallback(() => {
     if (panel.kind !== "done" || !panel.record.undone || busy) return;
     const currentRecord = panel.record;
     const source = currentRecord.redoSource;
     if (!source) return;
+    const currentAccountId = accountIdRef.current;
+    cancelInFlightCheck();
     setBusy(true);
     void (async () => {
       try {
         const idFor = makeStableIdFactory();
         const saveOutcome = await runThemeChange((latest) => {
+          if (!mountedRef.current || accountIdRef.current !== currentAccountId) {
+            return { themes: latest, result: null };
+          }
           const applied = source.kind === "initial"
             ? applyInitialAutoUpdate(latest, source.catalog, source.reasons, idFor)
             : applyCatalogChanges(latest, source.changes, idFor);
           return { themes: applied.themes, result: applied };
         });
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || accountIdRef.current !== currentAccountId) return;
         if (!saveOutcome.ok) {
           useSelectionStore.getState().showToast("다시 가져오지 못했습니다", { tone: "error" });
           return;
         }
-        persistRecord({
-          summary: saveOutcome.result.summary,
-          patch: saveOutcome.result.patch,
-          undone: false,
-          redoSource: source,
-        });
+        if (saveOutcome.result === null) return;
+        if (
+          parseHeatmapAutoUpdatePref(useUiStore.getState().extra.heatmapCatalogAutoUpdate).appliedVersion
+          !== currentRecord.summary.version
+        ) {
+          return;
+        }
+        persistRecord(
+          {
+            summary: saveOutcome.result.summary,
+            patch: saveOutcome.result.patch,
+            undone: false,
+            redoSource: source,
+          },
+          currentAccountId,
+        );
       } finally {
         if (mountedRef.current) setBusy(false);
       }
     })();
-  }, [busy, panel, persistRecord, runThemeChange]);
+  }, [busy, cancelInFlightCheck, panel, persistRecord, runThemeChange]);
 
   const onRetry = useCallback(() => {
     void checkForUpdates({ fromRetry: true });
