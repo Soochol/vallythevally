@@ -5,6 +5,7 @@ import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { Quote } from "../src/api/generated/Quote";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { CREATABLE_WINDOW_KINDS } from "../src/layout/kinds";
+import { MORNING } from "./fixtures/book-time";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { BASE, CODE, ordersOn, pinQuote, snapshot, test as directTest, tradingApi, win } from "./order-window";
 import { readyStatus, resultRows } from "./fixtures/screener";
@@ -55,7 +56,7 @@ const duplicateIds = (page: Page) => page.evaluate(() => {
 });
 
 function liveBook(price: number, qty: number): FeedBook {
-  return { t: 1, asks: [{ price: price + 100, qty }], bids: [{ price, qty: qty * 2 }], totalAskQty: qty, totalBidQty: qty * 2, expected: null };
+  return { t: MORNING + 1, asks: [{ price: price + 100, qty }], bids: [{ price, qty: qty * 2 }], totalAskQty: qty, totalBidQty: qty * 2, expected: null };
 }
 
 const bookSubs = (scenario: Scenario) => scenario.live.messages.flatMap((m) => (m.type === "subscribe_feed" && m.kind === "book" ? [{ sub: m.sub, symbol: m.symbol }] : []));

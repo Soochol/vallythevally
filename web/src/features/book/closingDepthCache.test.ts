@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BookView } from "./bookModel";
+import { WEEKDAY_CALENDAR } from "./closingSession";
 import { clearClosingDepthCache, flushClosingDepth, readClosingDepth, recordClosingDepth } from "./closingDepthCache";
 
 const kst = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
@@ -49,7 +50,7 @@ describe("closingDepthCache", () => {
     vi.unstubAllGlobals();
   });
 
-  it("같은 KST 영업일에 기록한 마감 호가를 정규화해 돌려주고 다음 날에는 null을 반환한다", () => {
+  it("기록한 마감 호가를 정규화해 다음 거래일 06:00 전까지 돌려준다", () => {
     const recordedAt = kst("2026-11-27T15:29:58");
     recordClosingDepth("069500", "combined", sampleView(recordedAt));
 
@@ -64,7 +65,9 @@ describe("closingDepthCache", () => {
       depthAt: recordedAt,
     });
 
-    expect(readClosingDepth("069500", "combined", kst("2026-11-28T09:00:00"))).toBeNull();
+    expect(readClosingDepth("069500", "combined", kst("2026-11-28T09:00:00"))?.depthAt).toBe(recordedAt);
+    expect(readClosingDepth("069500", "combined", kst("2026-11-30T05:59:59"))?.depthAt).toBe(recordedAt);
+    expect(readClosingDepth("069500", "combined", kst("2026-11-30T06:00:00"))).toBeNull();
   });
 
   it("거래소별로 마감 호가를 구분해 보관한다", () => {
@@ -120,7 +123,7 @@ describe("closingDepthCache", () => {
       expected: null,
       depthAt: recordedAt,
     });
-    expect(reloaded.readClosingDepth("069500", "combined", kst("2026-11-28T10:00:00"))).toBeNull();
+    expect(reloaded.readClosingDepth("069500", "combined", kst("2026-11-30T10:00:00"))).toBeNull();
   });
 
   it("다른 날 기록을 쓰면 이전 날 항목을 저장소에서 비운다", () => {
@@ -160,12 +163,12 @@ describe("closingDepthCache", () => {
     recordClosingDepth("069500", "combined", sampleView(at1630, 750, 850), csatByDate);
     recordClosingDepth("069500", "combined", sampleView(kst("2026-11-19T16:31:00"), 999, 999), csatByDate);
 
-    expect(readClosingDepth("069500", "combined", kst("2026-11-19T17:00:00"), csatByDate)?.depthAt).toBe(at1630);
-    expect(readClosingDepth("069500", "combined", kst("2026-11-19T17:00:00"), {})).toBeNull();
+    expect(readClosingDepth("069500", "combined", kst("2026-11-19T17:00:00"), { ...WEEKDAY_CALENDAR, tradingHours: csatByDate })?.depthAt).toBe(at1630);
+    expect(readClosingDepth("069500", "combined", kst("2026-11-19T17:00:00"), WEEKDAY_CALENDAR)).toBeNull();
 
     vi.resetModules();
     const reloaded = await import("./closingDepthCache");
-    const restored = reloaded.readClosingDepth("069500", "combined", kst("2026-11-19T17:00:00"), csatByDate);
+    const restored = reloaded.readClosingDepth("069500", "combined", kst("2026-11-19T17:00:00"), { ...WEEKDAY_CALENDAR, tradingHours: csatByDate });
     expect(restored?.depthAt).toBe(at1630);
     expect(restored?.totalAsk).toBe(750);
   });

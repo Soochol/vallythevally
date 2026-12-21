@@ -5,8 +5,10 @@ import { useServerCalendarStore } from "./serverMode";
 import { FUTURES_STATUS_BOUNDARIES_KST } from "../lib/intradayTimeAxis";
 import {
   afterHoursWindows,
+  CLOSING_BOOK_CLEAR_SECOND,
   DEFAULT_TRADING_HOURS,
   FIRST_SESSION_SECOND,
+  LAST_SESSION_SECOND,
   sessionSchedule,
   type SessionSchedule,
   type TradingHours,
@@ -96,10 +98,11 @@ function boundariesForHours(hours: TradingHours): readonly number[] {
   return Array.from(
     new Set([
       kstSec(0, 0),
+      CLOSING_BOOK_CLEAR_SECOND,
       FIRST_SESSION_SECOND,
       ...afterHoursBoundariesKst(hours),
       ...sessionScheduleBoundariesKst(hours),
-      kstSec(20, 0),
+      LAST_SESSION_SECOND,
     ]),
   ).sort((a, b) => a - b);
 }

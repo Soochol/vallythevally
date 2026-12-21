@@ -1,7 +1,12 @@
 import { useMemo } from "react";
 import { useServerCalendarStore } from "../../api/serverMode";
-import { useServerMarketClosed } from "../../stores/marketClosed";
+import { serverMarketClosedNow, useServerMarketClosed } from "../../stores/marketClosed";
 import type { TradingCalendar } from "./afterHoursSlot";
+
+export function tradingCalendarNow(): TradingCalendar {
+  const { closedDays, openOverrides, tradingHours } = useServerCalendarStore.getState();
+  return { closedDays, openOverrides, tradingHours, closedToday: serverMarketClosedNow() };
+}
 
 export function useTradingCalendar(): TradingCalendar {
   const closedDays = useServerCalendarStore((state) => state.closedDays);

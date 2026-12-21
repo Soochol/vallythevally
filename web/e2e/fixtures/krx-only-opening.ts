@@ -174,6 +174,10 @@ export async function expectBlankLadders(app: OpeningApp, day: DayPrices = YESTE
   }
 }
 
+export async function expectNoQuantities(app: OpeningApp): Promise<void> {
+  for (const ladder of ladders(app)) await expect(ladder.locator(".mw-lr .mw-qty-value")).toHaveCount(0);
+}
+
 export async function expectFilledLadders(app: OpeningApp, bestAsk: number, bestBid: number): Promise<void> {
   for (const ladder of ladders(app)) {
     await expect(ladder.locator(".mw-lr .mw-qty-value")).toHaveCount(LEVELS * 2);

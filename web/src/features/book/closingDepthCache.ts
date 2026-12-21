@@ -8,7 +8,9 @@ import { kstDay } from "../../lib/kst";
 import { sessionSchedule, type TradingHoursByDate, tradingHoursForTime } from "../../lib/marketSession";
 import type { BookLevel } from "../market-window/ladder";
 import { type BookView, hasDepth, zeroChangeLevels } from "./bookModel";
-import { isWithinClosingBook } from "./sessionWindows";
+import type { TradingCalendar } from "./afterHoursSlot";
+import { closingDayOf, isWithinClosingBook } from "./closingSession";
+import { tradingCalendarNow } from "./useTradingCalendar";
 
 const STORAGE_KEY = "tikk.closingDepth.v1";
 const MAX_ENTRIES = 32;
@@ -33,7 +35,7 @@ const isFiniteNumber = (value: unknown): value is number => typeof value === "nu
 
 function normalizeView(view: BookView, tradingHours: TradingHoursByDate): ClosingBookView | null {
   if (view.depthAt === undefined || !isFiniteNumber(view.depthAt)) return null;
-  if (!isWithinClosingBook(view.depthAt, tradingHoursForTime(view.depthAt, tradingHours))) return null;
+  if (!isWithinClosingBook(view.depthAt, "regular", tradingHoursForTime(view.depthAt, tradingHours))) return null;
   const asks = zeroChangeLevels(view.asks);
   const bids = zeroChangeLevels(view.bids);
   if (!hasDepth({ asks, bids })) return null;
@@ -161,7 +163,7 @@ function isValidForDay(
 ): view is ClosingBookView {
   return view !== undefined
     && kstDay(view.depthAt) === day
-    && isWithinClosingBook(view.depthAt, tradingHoursForTime(view.depthAt, tradingHours))
+    && isWithinClosingBook(view.depthAt, "regular", tradingHoursForTime(view.depthAt, tradingHours))
     && hasDepth(view);
 }
 
@@ -247,10 +249,11 @@ export function readClosingDepth(
   code: SymbolCode,
   venue: Venue,
   now: UnixSeconds,
-  tradingHours: TradingHoursByDate = useServerCalendarStore.getState().tradingHours,
+  calendar: TradingCalendar = tradingCalendarNow(),
 ): BookView | null {
   const key = cacheKey(code, venue);
-  const day = kstDay(now);
+  const day = closingDayOf(now, calendar);
+  const tradingHours = calendar.tradingHours ?? {};
   const mem = memory.get(key);
   if (isValidForDay(mem, day, tradingHours)) return mem;
   const persisted = readStorageMap();

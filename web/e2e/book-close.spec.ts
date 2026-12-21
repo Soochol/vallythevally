@@ -156,6 +156,28 @@ test.describe("정규장 마감 뒤", () => {
   });
 });
 
+test.describe("다음 날 새벽", () => {
+  test.use({ clockStart: "20261110011535" });
+
+  test("NXT 거래 종목은 새벽에 새로 열어도 전날 20:00 마감 호가의 잔량을 보이고 06:00에 비운다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    nxtTraded(scenario, true);
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: emptyBook() });
+    scenario.on(
+      (url) => url.pathname === `/api/symbols/${CODE}/quote-depth` && url.searchParams.get("source") === "close" && url.searchParams.get("from") === "2026-11-09",
+      () => ({ body: { available: true, venue: "combined", source: "close", days: [], points: [depthPoint("15:30:00", 1), depthPoint("19:59:00", 2)] } }),
+    );
+    await openBook(page, scenario);
+    const quantities = page.getByTestId("price-ladder").locator(".mw-qty-value");
+    await expect(page.getByTestId("closing-book")).toHaveText("11/09 20:00 마감 호가");
+    await expect(quantities).toHaveText(["800", "1,000", "1,200", "600"]);
+
+    await page.clock.fastForward(Date.parse("2026-11-10T06:00:01+09:00") - scenario.now);
+    await expect(page.getByTestId("closing-book")).toHaveCount(0);
+    await expect(quantities).toHaveCount(0);
+  });
+});
+
 test("상한가나 하한가 하나만 눌러도 둘 다 상한까지·하한까지로 바뀌고 다시 누르면 둘 다 가격으로 돌아온다", async ({ page, scenario }) => {
   await openBook(page, scenario);
   await infoTab(page, "종목").click();
