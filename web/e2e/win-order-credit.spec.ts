@@ -425,3 +425,30 @@ test("선택한 신용 구분은 종목 전환과 새로고침 뒤에도 유지�
   await expect(accountButton).toHaveText("계좌 A · ****-**01");
   await expect(page.getByTestId("order-funding")).toHaveText("신용");
 });
+
+test("매수 가능 단추의 현금+미수는 신용과 같은 모양의 노란 배경 뱃지이고 현금은 배경이 없다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  api.orderable = MARGIN_ORDERABLE;
+  api.creditOrderable = { depositRate: 45, amount: 42_500_000, quantity: 590 };
+  await openOrderWindow(page, scenario);
+  await win(page).evaluate((order) => { (order as HTMLElement).style.width = "480px"; });
+  const tag = page.getByTestId("order-funding");
+  const panel = await openFunds(page);
+  const badgeOf = async (key: "cash" | "cash_margin" | "credit") => {
+    await panel.getByTestId(`funds-${key}`).click();
+    await expect(tag).toHaveAttribute("data-funding", key);
+    return tag.evaluate((element) => {
+      const { backgroundColor, color, padding, borderRadius, fontSize, fontWeight, lineHeight } = getComputedStyle(element);
+      return { backgroundColor, color, shape: { padding, borderRadius, fontSize, fontWeight, lineHeight } };
+    });
+  };
+  const cash = await badgeOf("cash");
+  const margin = await badgeOf("cash_margin");
+  const credit = await badgeOf("credit");
+  expect(cash.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+  expect(margin.shape).toEqual(credit.shape);
+  expect(margin.backgroundColor).toBe("rgba(235, 196, 112, 0.14)");
+  expect(margin.color).toBe("rgb(235, 196, 112)");
+  expect(credit.backgroundColor).not.toBe(margin.backgroundColor);
+});

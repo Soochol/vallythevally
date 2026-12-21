@@ -289,7 +289,9 @@
 .od-account-bar .od-buyable-chip { flex:0 1 auto; min-width:0; color:var(--text); font-weight:500; font-variant-numeric:tabular-nums; padding-inline:var(--s1); }
 .od-buyable-chip:disabled, .od-buyable-chip:disabled * { color:var(--text-off); cursor:default; }
 .od-funding-tag, .od-kv-label { color:var(--text-3); font-weight:400; }
-.od-funding-tag[data-funding=credit] { padding:0 var(--s1); border-radius:var(--r-s); background:var(--danger-soft); color:var(--danger); font-size:var(--fs-xs); font-weight:500; line-height:var(--win-tag-h); }
+.od-funding-tag:is([data-funding=cash_margin], [data-funding=credit]) { padding:0 var(--s1); border-radius:var(--r-s); font-size:var(--fs-xs); font-weight:500; line-height:var(--win-tag-h); }
+.od-funding-tag[data-funding=cash_margin] { background:var(--warning-soft); color:var(--warning); }
+.od-funding-tag[data-funding=credit] { background:var(--danger-soft); color:var(--danger); }
 .od-buyable-chip b { min-width:0; overflow:hidden; font-weight:500; text-overflow:ellipsis; white-space:nowrap; }
 .od-buyable-chip svg { flex:none; }
 @container od-summary (width < 380px) {
