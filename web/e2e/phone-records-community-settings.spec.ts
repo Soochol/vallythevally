@@ -34,6 +34,16 @@ const BOARD_SAMPLE_POSTS = () => [
     voteCount: 14,
     commentCount: 2,
   }),
+  makeSamplePost({
+    id: "p-notice",
+    kind: "notice",
+    category: "notice",
+    title: "커뮤니티 운영 안내",
+    body: "공지 사항을 확인해 주세요.",
+    symbols: [],
+    voteCount: 5,
+    commentCount: 0,
+  }),
 ];
 
 function seedBoardWithQuotes(scenario: Scenario): void {
@@ -216,9 +226,22 @@ test("AC1: 매매 복기·백테스트·커뮤니티·글 상세·계정 설정�
   seedBoardWithQuotes(scenario);
   await page.goto("/board");
   const boardBar = page.getByTestId("phone-bottom-bar");
-  await expect(boardBar.getByRole("tab")).toHaveText(["인기", "운영 추천", "최신"]);
+  await expect(boardBar.getByRole("tab")).toHaveText(["인기", "최신"]);
   await expect(boardBar.getByRole("tab", { name: "인기", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("phone-board-category-btn")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /모든 글/ })).toHaveCount(0);
 
+  await page.goto("/board?feed=picks&cat=analysis");
+  await expect(boardBar.getByRole("tab")).toHaveText(["인기", "최신"]);
+  await expect(boardBar.getByRole("tab", { name: "인기", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("phone-board-post")).toHaveCount(2);
+
+  await page.goto("/board?cat=notice");
+  await expect(page.getByTestId("phone-board-notice-chip")).toBeVisible();
+  await expect(page.getByTestId("phone-board-post")).toHaveCount(1);
+  await expect(page.getByTestId("phone-board-post").first()).toContainText("커뮤니티 운영 안내");
+
+  await page.goto("/board");
   await page.getByTestId("phone-board-post").first().click();
   await expect(page.getByTestId("phone-board-detail-screen")).toBeVisible();
   await expect(page.getByTestId("phone-bottom-bar")).toHaveCount(0);

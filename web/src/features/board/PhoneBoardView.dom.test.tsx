@@ -113,9 +113,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-test("휴대폰 커뮤니티 목록은 하단 3탭, 종목명+등락률 배지, 글 찾기, 분류 시트를 제공한다", async () => {
+test("휴대폰 커뮤니티 목록은 하단 2탭(인기·최신), 종목명+등락률 배지, 글 찾기를 제공하고 분류 필터는 숨긴다", async () => {
   const seenFeeds: string[] = [];
-  const seenCats: string[] = [];
+  const seenCats: (string | null)[] = [];
 
   stubFetch(({ pathname, url }) => {
     if (pathname === "/v1/community/inbox") {
@@ -123,7 +123,7 @@ test("휴대폰 커뮤니티 목록은 하단 3탭, 종목명+등락률 배지, 
     }
     if (pathname === "/v1/community/posts") {
       seenFeeds.push(url.searchParams.get("feed") ?? "popular");
-      seenCats.push(url.searchParams.get("cat") ?? "");
+      seenCats.push(url.searchParams.get("cat"));
       return {
         body: {
           notices: [],
@@ -175,8 +175,10 @@ test("휴대폰 커뮤니티 목록은 하단 3탭, 종목명+등락률 배지, 
 
   const bottomBar = screen.getByTestId("phone-bottom-bar");
   const tabs = within(bottomBar).getAllByRole("tab");
-  expect(tabs.map((t) => t.textContent)).toEqual(["인기", "운영 추천", "최신"]);
+  expect(tabs.map((t) => t.textContent)).toEqual(["인기", "최신"]);
   expect(tabs[0]?.getAttribute("aria-selected")).toBe("true");
+  expect(screen.queryByTestId("phone-board-category-btn")).toBeNull();
+  expect(screen.queryByRole("button", { name: /모든 글/ })).toBeNull();
 
   const card = await screen.findByTestId("phone-board-post");
   expect(card.textContent).toContain("HBM 수요 분석");
@@ -194,34 +196,92 @@ test("휴대폰 커뮤니티 목록은 하단 3탭, 종목명+등락률 배지, 
   expect(skRate?.getAttribute("data-tone")).toBe("up");
   expect(ssRate?.getAttribute("data-tone")).toBe("down");
 
-  fireEvent.click(within(bottomBar).getByRole("tab", { name: "운영 추천" }));
+  fireEvent.click(within(bottomBar).getByRole("tab", { name: "최신" }));
   await waitFor(() => {
-    expect(within(bottomBar).getByRole("tab", { name: "운영 추천" }).getAttribute("aria-selected")).toBe("true");
-    expect(seenFeeds).toContain("picks");
+    expect(within(bottomBar).getByRole("tab", { name: "최신" }).getAttribute("aria-selected")).toBe("true");
+    expect(seenFeeds).toContain("latest");
   });
+  expect(seenCats.every((c) => c === null)).toBe(true);
 
   const searchToggle = screen.getByTestId("phone-board-search-toggle");
   expect(searchToggle.getAttribute("aria-expanded")).toBe("false");
   fireEvent.click(searchToggle);
   expect(searchToggle.getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByPlaceholderText("제목, 내용 검색")).toBeTruthy();
+});
 
-  const catBtn = screen.getByTestId("phone-board-category-btn");
-  expect(catBtn.textContent).toContain("모든 글");
-  fireEvent.click(catBtn);
-  const sheet = screen.getByTestId("phone-board-category-sheet");
-  expect(within(sheet).getByRole("button", { name: "모든 글" })).toBeTruthy();
-  expect(within(sheet).getByRole("button", { name: "분석" })).toBeTruthy();
-  expect(within(sheet).getByRole("button", { name: "전략" })).toBeTruthy();
-  expect(within(sheet).getByRole("button", { name: "질문" })).toBeTruthy();
-  expect(within(sheet).getByRole("button", { name: "자유" })).toBeTruthy();
+test("휴대폰에서 /board?feed=picks&cat=analysis로 진입하면 인기 탭과 분류 없는 인기 목록을 보여준다", async () => {
+  const requests: { feed: string | null; cat: string | null }[] = [];
 
-  fireEvent.click(within(sheet).getByRole("button", { name: "분석" }));
-  await waitFor(() => {
-    expect(screen.queryByTestId("phone-board-category-sheet")).toBeNull();
-    expect(screen.getByTestId("phone-board-category-btn").textContent).toContain("분석");
-    expect(seenCats).toContain("analysis");
+  stubFetch(({ pathname, url }) => {
+    if (pathname === "/v1/community/inbox") return { body: { broadcasts: [] } };
+    if (pathname === "/v1/community/posts") {
+      requests.push({
+        feed: url.searchParams.get("feed"),
+        cat: url.searchParams.get("cat"),
+      });
+      return {
+        body: {
+          notices: [],
+          posts: [SAMPLE_POST],
+          total: 1,
+          hasMore: false,
+        },
+      };
+    }
+    if (pathname === "/api/quotes") return { body: [] };
+    return { body: {} };
   });
+
+  renderBoard("/board?feed=picks&cat=analysis");
+
+  const bottomBar = screen.getByTestId("phone-bottom-bar");
+  const tabs = within(bottomBar).getAllByRole("tab");
+  expect(tabs.map((t) => t.textContent)).toEqual(["인기", "최신"]);
+  expect(within(bottomBar).getByRole("tab", { name: "인기" }).getAttribute("aria-selected")).toBe("true");
+
+  await screen.findByTestId("phone-board-post");
+  expect(requests).toEqual([{ feed: "popular", cat: null }]);
+});
+
+test("휴대폰에서 /board?cat=notice로 진입하면 공지 목록 쿼리를 유지한다", async () => {
+  const requests: { kind: string | null; feed: string | null; cat: string | null }[] = [];
+  const noticePost: PostItem = {
+    ...SAMPLE_POST,
+    id: "notice-1",
+    kind: "notice",
+    category: "notice",
+    title: "서비스 점검 안내",
+    body: "주말 점검 일정을 안내드립니다.",
+  };
+
+  stubFetch(({ pathname, url }) => {
+    if (pathname === "/v1/community/inbox") return { body: { broadcasts: [] } };
+    if (pathname === "/v1/community/posts") {
+      requests.push({
+        kind: url.searchParams.get("kind"),
+        feed: url.searchParams.get("feed"),
+        cat: url.searchParams.get("cat"),
+      });
+      return {
+        body: {
+          notices: [],
+          posts: [noticePost],
+          total: 1,
+          hasMore: false,
+        },
+      };
+    }
+    if (pathname === "/api/quotes") return { body: [] };
+    return { body: {} };
+  });
+
+  renderBoard("/board?cat=notice");
+
+  const card = await screen.findByTestId("phone-board-post");
+  expect(card.textContent).toContain("서비스 점검 안내");
+  expect(screen.getByTestId("phone-board-notice-chip")).toBeTruthy();
+  expect(requests).toEqual([{ kind: "notice", feed: "popular", cat: "notice" }]);
 });
 
 test("휴대폰 글 목록은 REST 시세가 비어도 quoteBook 폴백으로 등락률을 표시한다", async () => {
