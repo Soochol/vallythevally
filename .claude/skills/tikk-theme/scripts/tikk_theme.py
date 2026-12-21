@@ -34,6 +34,9 @@ WIDE_NEWS_DAYS = 90
 ENOUGH_ARTICLES = 2
 SHOWN_ARTICLES = 4
 TITLE_KEY_CHARS = 16
+REASON_CHARS = 200
+SOURCE_NAME_CHARS = 40
+SOURCE_URL_CHARS = 512
 LISTED_THEME = "신규상장"
 THEME_WORDS = Path(__file__).resolve().parents[1] / "theme-words.json"
 NOISE = re.compile(r"시황|풍향계|상승주|급등락주|공모주|고래사냥|수급포착|마감분석|공시|개장|\[표\]|증시 오늘|뚜렷한 공시 없이|장중 [0-9]+%대 (?:상승|하락|강세|약세|급등)세?(?: 기록|$)")
@@ -367,8 +370,59 @@ def run_prepare(args):
         print("정리 후보를 본 지 4주가 넘었습니다. stale을 실행합니다")
 
 
-def proposal_item(stock, action, theme, reason, articles):
-    return {"code": stock["code"], "name": stock["name"], "action": action, "theme": theme, "after": None, "reason": reason, "articles": articles, "approved": False}
+def proposal_item(stock, action, theme, articles, about=()):
+    shown = [*about, *(article for article in articles if article not in about)][:3]
+    return {"code": stock["code"], "name": stock["name"], "action": action, "theme": theme, "after": None, "reason": "", "source": link_source(about), "articles": shown, "approved": False}
+
+
+def link_source(articles):
+    for article in articles:
+        if article["press"] and len(article["press"]) <= SOURCE_NAME_CHARS and article["link"].startswith("https://") and len(article["link"]) <= SOURCE_URL_CHARS:
+            return {"name": article["press"], "url": article["link"]}
+    return None
+
+
+def articles_about(name, labels, articles, market, theme_words):
+    index = word_index(theme_words)
+    longer = [other for other in market if name in other and other != name]
+    return [article for article in articles if names_stock(article["title"], name, longer) and labels & labels_in(article["title"], name, index).keys()]
+
+
+def reasons_by_name(texts):
+    found = {}
+    for name, text in map(split_pair, texts):
+        reason = " ".join(text.split())
+        if not reason or len(reason) > REASON_CHARS:
+            raise Refused(f"사유는 1~{REASON_CHARS}자입니다: {name}")
+        found[name] = reason
+    return found
+
+
+def shared_source(items):
+    names = {item["name"] for item in items}
+    linked = [article for item in items if item["source"] for article in item["articles"] if article["link"] == item["source"]["url"]]
+    return link_source(sorted(linked, key=lambda article: -sum(name in article["title"] for name in names)))
+
+
+def attach_reasons(items, texts):
+    reasons = reasons_by_name(texts)
+    changes = [item for item in items if item["action"] in CHANGES]
+    unknown = sorted(set(reasons) - {item[key] for item in changes for key in ("code", "name", "theme")})
+    if unknown:
+        raise Refused(f"등록할 종목이나 테마에 없는 이름의 사유입니다: {', '.join(unknown)}")
+    by_theme = {}
+    for item in changes:
+        own = reasons.get(item["code"]) or reasons.get(item["name"])
+        item["reason"] = own or reasons.get(item["theme"], "")
+        if not own:
+            by_theme.setdefault(item["theme"], []).append(item)
+    missing = [item["name"] for item in changes if not item["reason"]]
+    if missing:
+        raise Refused(f"--why로 사유를 적습니다: {', '.join(missing)}")
+    for group in by_theme.values():
+        source = shared_source(group)
+        for item in group:
+            item["source"] = source
 
 
 def split_pair(text):
@@ -381,16 +435,23 @@ def split_pair(text):
 def build_proposal(args):
     folder = review_folder(args.date or datetime.now(KST).strftime("%Y%m%d"))
     review, news = (json.loads((folder / name).read_text()) for name in ("candidates.json", "news.json"))
-    adds, _, unclear, _ = judge(review, news, json.loads(THEME_WORDS.read_text()))
+    theme_words = json.loads(THEME_WORDS.read_text())
+    adds, _, unclear, _ = judge(review, news, theme_words)
     stocks = {held["code"]: {"code": held["code"], "name": name} for name, held in review["market"].items()}
     themes = set(review["themes"])
     taken = picked_numbers(args.take, len(adds))
-    items = [proposal_item(stock, "add", label, "", fresh[:3]) for number, (stock, label, fresh) in enumerate(adds, 1) if number in taken]
+
+    def item_for(code, action, theme, labels):
+        name = stocks[code]["name"]
+        articles = news["articles"].get(name, [])
+        return proposal_item(stocks[code], action, theme, articles, articles_about(name, labels, articles, review["market"], theme_words))
+
+    items = [proposal_item(stock, "add", label, fresh, fresh) for number, (stock, label, fresh) in enumerate(adds, 1) if number in taken]
     for text in args.add:
         code, theme = split_pair(text)
         if code not in stocks or theme not in themes:
             raise Refused(f"모르는 종목이나 테마입니다: {text}")
-        items.append(proposal_item(stocks[code], "add", theme, "", news["articles"].get(stocks[code]["name"], [])[:3]))
+        items.append(item_for(code, "add", theme, {theme}))
     for text in args.new:
         theme, codes = split_pair(text)
         members = codes.split(",")
@@ -400,9 +461,10 @@ def build_proposal(args):
         for code in members:
             if code not in stocks or theme in themes:
                 raise Refused(f"모르는 종목이거나 이미 있는 테마입니다: {theme} {code}")
-            items.append(proposal_item(stocks[code], "new", theme, "", news["articles"].get(stocks[code]["name"], [])[:3]))
+            items.append(item_for(code, "new", theme, set(theme_words["watch"])))
+    attach_reasons(items, args.why)
     changed = {item["code"] for item in items}
-    items += [proposal_item(stock, "hold", None, "", articles[:3]) for stock, articles in unclear if stock["code"] not in changed]
+    items += [proposal_item(stock, "hold", None, articles) for stock, articles in unclear if stock["code"] not in changed]
     path = folder / f"proposal-{datetime.now(KST).strftime('%H%M%S')}.json"
     return path, {"date": review["date"], "items": items}, review
 
@@ -478,12 +540,12 @@ def numbered(proposal):
 
 def table(proposal, review):
     ranks = {held["code"]: held for held in review["market"].values()}
-    lines = ["| # | 종목 (대금/상승 순위) | 테마 | 뉴스 |", "|---|---|---|---|"]
+    lines = ["| # | 종목 (대금/상승 순위) | 테마 | 사유 | 뉴스 |", "|---|---|---|---|---|"]
     for number, group in enumerate(numbered(proposal), 1):
         names = ", ".join(f"{item['name']} ({ranks[item['code']]['amountRank'] or '-'}/{ranks[item['code']]['gainRank'] or '-'})" for item in group)
         articles = [article for item in group for article in item["articles"][:1]][:2]
         news = ", ".join(f"{article['at'][5:]} {article['press']}" for article in articles)
-        lines.append(f"| {number} | {names} | {'새 테마 ' if group[0]['action'] == 'new' else ''}{group[0]['theme']} | {news or '-'} |")
+        lines.append(f"| {number} | {names} | {'새 테마 ' if group[0]['action'] == 'new' else ''}{group[0]['theme']} | {' / '.join(dict.fromkeys(item['reason'] for item in group))} | {news or '-'} |")
     held = [item["name"] for item in proposal["items"] if item["action"] == "hold"]
     lines.append(f"\n보류: {', '.join(held) or '없음'}")
     return "\n".join(lines)
@@ -668,6 +730,35 @@ def publish_refusal(workspace, catalog, changes):
     return None
 
 
+def catalog_reasons(changes):
+    found = {}
+    for item in changes:
+        if item["action"] in ("add", "new") and item.get("reason"):
+            entry = {"theme": item["theme"], "symbol": item["code"], "reason": item["reason"]}
+            found[(item["theme"], item["code"])] = entry | ({"source": item["source"]} if item.get("source") else {})
+    return list(found.values())
+
+
+def server_takes_reasons():
+    try:
+        with request.urlopen(f"http://127.0.0.1:{PORT}/v1/heatmap/catalog/changes?since=0", timeout=10):
+            return True
+    except error.HTTPError as failure:
+        return failure.code != 404
+    except (error.URLError, TimeoutError) as failure:
+        raise Refused(f"서버에 닿지 못했습니다: {failure}") from failure
+
+
+def publish_catalog(env, note, reasons, preview):
+    if reasons and not server_takes_reasons():
+        print("서버가 아직 사유를 받지 않아 사유 없이 공개합니다")
+        reasons = []
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "reasons.json"
+        write_json(path, reasons)
+        return themes_json(env, "catalog", "publish", "--note", note, *(["--reasons", str(path)] if reasons else []), *preview)
+
+
 def run_publish(args):
     changes = [item for path in args.proposal for item in approved_changes(load_proposal(path))]
     if not changes:
@@ -677,8 +768,8 @@ def run_publish(args):
         if refusal:
             raise Refused(refusal)
         preview = ["--dry-run"] if args.dry_run else []
-        saved = themes_json(env, "catalog", "publish", "--note", args.note, *preview)
-        print(f"{saved['result']} v{saved['version']}", *saved["changes"], sep="\n")
+        saved = publish_catalog(env, args.note, catalog_reasons(changes), preview)
+        print(f"{saved['result']} v{saved['version']} 사유 {saved.get('reasons', 0)}건", *saved["changes"], sep="\n")
 
 
 def parser():
@@ -694,6 +785,7 @@ def parser():
         choose.add_argument("--take", default="")
         choose.add_argument("--add", nargs="*", default=[])
         choose.add_argument("--new", nargs="*", default=[])
+        choose.add_argument("--why", nargs="*", default=[])
         choose.set_defaults(run=run)
         if name == "register":
             choose.add_argument("--dry-run", action="store_true")

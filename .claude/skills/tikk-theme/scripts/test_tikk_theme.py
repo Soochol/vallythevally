@@ -1,4 +1,9 @@
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 
 import tikk_theme as review
 
@@ -92,6 +97,59 @@ class RegisterTest(unittest.TestCase):
         changes = [change("add", "원전", "3") | {"name": "가"}, change("new", "새것", "4") | {"name": "나"}, change("new", "새것", "5") | {"name": "다"}]
         found = [(item["action"], item["theme"], item["code"], item.get("stocks")) for item in review.undo_items(changes)]
         self.assertEqual(found, [("delete", "새것", None, ["4", "5"]), ("remove", "원전", "3", None)])
+
+
+def article(title, link="https://news.example/1", press="가나일보"):
+    return {"at": "2026-12-18", "title": title, "press": press, "link": link}
+
+
+def proposed(action, theme, code, name, *about):
+    return review.proposal_item({"code": code, "name": name}, action, theme, list(about), list(about))
+
+
+class ReasonTest(unittest.TestCase):
+    def test_a_stock_reason_wins_over_the_theme_reason(self):
+        items = [proposed("add", "원전", "1", "가"), proposed("add", "원전", "2", "나"), proposed("add", "로봇", "3", "다")]
+        review.attach_reasons(items, ["원전=원전 기자재", "나=원전 정비", "3=로봇 = 감속기"])
+        self.assertEqual([item["reason"] for item in items], ["원전 기자재", "원전 정비", "로봇 = 감속기"])
+
+    def test_missing_unknown_and_long_reasons_are_refused(self):
+        for texts, message in (([], "가"), (["가=사유", "라=사유"], "라"), (["가=" + "글" * 201], "200"), (["가= "], "200")):
+            with self.assertRaisesRegex(review.Refused, message):
+                review.attach_reasons([proposed("add", "원전", "1", "가")], texts)
+
+    def test_stocks_sharing_a_theme_reason_share_the_article_naming_most_of_them(self):
+        items = [proposed("new", "새것", "1", "가나", article("가나 상승")), proposed("new", "새것", "2", "다라", article("가나·다라 상승", "https://news.example/2")), proposed("new", "새것", "3", "마바")]
+        review.attach_reasons(items, ["새것=함께 상승"])
+        self.assertEqual({item["source"]["url"] for item in items}, {"https://news.example/2"})
+
+    def test_only_articles_about_the_theme_become_the_source(self):
+        about = review.articles_about("가나", {"원전"}, [article("가나 신제품"), article("가나 원전주", "https://news.example/2"), article("큰가나 원전주")], ["가나", "큰가나"], WORDS)
+        self.assertEqual([held["link"] for held in about], ["https://news.example/2"])
+
+    def test_links_the_server_refuses_are_skipped(self):
+        refused = [article("가", "http://news.example/1"), article("가", "https://news.example/" + "a" * 512), article("가", press="")]
+        self.assertIsNone(review.link_source(refused))
+        self.assertEqual(review.link_source([*refused, article("가")]), {"name": "가나일보", "url": "https://news.example/1"})
+
+    def test_reasons_are_sent_once_for_added_stocks_in_the_shape_the_cli_reads(self):
+        added = proposed("add", "원전", "000010", "가", article("가 원전주"))
+        review.attach_reasons([added], ["가=원전 기자재"])
+        reasons = review.catalog_reasons([added, added, change("remove", "로봇", "000020"), change("add", "로봇", "000030")])
+        self.assertEqual([(entry["symbol"], entry["reason"]) for entry in reasons], [("000010", "원전 기자재")])
+        spec = importlib.util.spec_from_file_location("themes_cli", review.THEMES_CLI)
+        cli = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cli)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "reasons.json"
+            path.write_text(json.dumps(reasons), encoding="utf-8")
+            self.assertEqual(cli.load_reasons(path), reasons)
+
+    def test_a_server_without_reasons_still_gets_the_themes(self):
+        for takes, sent in ((True, True), (False, False)):
+            with mock.patch.object(review, "server_takes_reasons", return_value=takes), mock.patch.object(review, "themes_json") as cli, mock.patch("builtins.print"):
+                review.publish_catalog({}, "메모", [{"theme": "원전"}], [])
+            self.assertEqual("--reasons" in cli.call_args.args, sent)
 
 
 class StaleTest(unittest.TestCase):
