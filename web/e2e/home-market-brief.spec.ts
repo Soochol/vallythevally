@@ -120,6 +120,29 @@ test("데스크톱 /home은 오늘 시장 4개 섹션·지수 차트·투자자 
   await saveShot(page, "home-market-brief-loaded.png");
 });
 
+test("홈 투자자 수급 점 색상은 다크·라이트 테마 모두 지정 RGB와 일치한다", async ({ page, scenario }) => {
+  serveMarketRankings(scenario);
+  await page.goto("/home");
+  const market = page.getByTestId("logged-in-home").locator("[data-home-section='market']");
+  await expect(market.locator(".home-inv-dot[data-subject='foreign']")).toBeVisible();
+
+  const expectedColors = [
+    ["foreign", "rgb(236, 156, 121)"],
+    ["institution", "rgb(143, 121, 221)"],
+    ["individual", "rgb(97, 189, 212)"],
+  ] as const;
+
+  for (const theme of ["dark", "light"] as const) {
+    await page.evaluate((nextTheme) => {
+      document.documentElement.dataset.theme = nextTheme;
+    }, theme);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    for (const [subject, color] of expectedColors) {
+      await expect(market.locator(`.home-inv-dot[data-subject="${subject}"]`)).toHaveCSS("background-color", color);
+    }
+  }
+});
+
 test("각 섹션의 더 보기 링크는 대상 페이지로 이동하고, 순위 종목을 누르면 작업 영역 연동 차트로 보낸다", async ({
   page,
   scenario,

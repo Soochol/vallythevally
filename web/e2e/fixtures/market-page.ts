@@ -12,6 +12,8 @@ export async function expectFreshnessTone(page: Page, freshness: Locator, tone: 
 export const main = (page: Page) => page.getByRole("main", { name: "시장 종합", exact: true });
 export const card = (page: Page, name: string) => main(page).getByRole("region", { name, exact: true });
 export const section = (page: Page, id: string) => main(page).locator(`[data-section="${id}"]`);
+export const marketCol = (page: Page, col: "kospi" | "kosdaq" | "futures") =>
+  section(page, "top").locator(`article.mk-mcol[data-market-col="${col}"]`);
 
 export const viewButton = (page: Page, view: string) => main(page).getByRole("navigation", { name: "보기" }).getByRole("button", { name: view, exact: true });
 
