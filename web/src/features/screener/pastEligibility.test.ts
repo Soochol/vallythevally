@@ -7,8 +7,7 @@ import {
   checkPastScreen,
   clampPastRange,
   defaultPastRange,
-  formatPastDayHeading,
-  groupPastRowsByDay,
+  detectPastPreset,
   isRangeOverTwoYears,
   minPastStartFor,
   PAST_MINUTE_REASON,
@@ -92,16 +91,23 @@ test("기본 과거 기간은 6개월·1년·2년을 계산하고 2년 초과 �
   expect(clampPastRange("2026-12-20", "2026-12-18")).toEqual({ from: "2026-12-18", to: "2026-12-18" });
 });
 
+test("detectPastPreset은 가장 최근 관측일로 끝나는 6개월·1년·2년일 때만 프리셋을 돌려준다", () => {
+  const maxDay = "2026-12-18";
+  expect(detectPastPreset("2026-06-19", maxDay, maxDay)).toBe("6m");
+  expect(detectPastPreset("2025-12-19", maxDay, maxDay)).toBe("1y");
+  expect(detectPastPreset("2024-12-19", maxDay, maxDay)).toBe("2y");
+  expect(detectPastPreset("2026-06-10", maxDay, maxDay)).toBeNull();
+  expect(detectPastPreset("2025-06-19", "2026-06-18", maxDay)).toBeNull();
+  expect(detectPastPreset("2025-12-19", "2026-12-17", maxDay)).toBeNull();
+});
+
 test("윤일(2024-02-29) 끝일의 최소 시작일은 2022-03-01이고 2022-02-28은 2년 초과로 판정한다", () => {
   expect(minPastStartFor("2024-02-29")).toBe("2022-03-01");
   expect(isRangeOverTwoYears(minPastStartFor("2024-02-29"), "2024-02-29")).toBe(false);
   expect(isRangeOverTwoYears("2022-02-28", "2024-02-29")).toBe(true);
 });
 
-test("날짜 묶음 머리글과 과거 결과 정렬·묶기가 동작한다", () => {
-  expect(formatPastDayHeading("2026-11-18", "2026")).toBe("11월 18일 (수)");
-  expect(formatPastDayHeading("2025-12-19", "2026")).toBe("2025년 12월 19일 (금)");
-
+test("과거 결과 정렬이 동작한다", () => {
   const rows: ScreenerHistoryRow[] = [
     { symbol: "000660", name: "SK하이닉스", day: "2026-11-17", close: 200000, changeRate: 5.0, tradedMillionWon: 80000 },
     { symbol: "005930", name: "삼성전자", day: "2026-11-18", close: 71000, changeRate: 2.0, tradedMillionWon: 90000 },
@@ -109,7 +115,5 @@ test("날짜 묶음 머리글과 과거 결과 정렬·묶기가 동작한다", 
   ];
   const byDay = sortPastRows(rows, "day_desc");
   expect(byDay.map((r) => `${r.symbol}@${r.day}`)).toEqual(["005930@2026-11-18", "035420@2026-11-18", "000660@2026-11-17"]);
-  const groups = groupPastRowsByDay(byDay);
-  expect(groups.map((g) => [g.day, g.rows.length])).toEqual([["2026-11-18", 2], ["2026-11-17", 1]]);
   expect(sortPastRows(rows, "change_rate_desc").map((r) => r.symbol)).toEqual(["000660", "005930", "035420"]);
 });

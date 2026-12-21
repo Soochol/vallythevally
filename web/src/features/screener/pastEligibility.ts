@@ -15,8 +15,6 @@ export const PAST_RANK_REASON = "순위 조건은 지난 날짜에는 실행할 
 export const PAST_QUOTE_REASON = "호가 조건은 지난 날짜에는 실행할 수 없습니다";
 export const PAST_MINUTE_REASON = "분봉 조건은 지난 날짜에는 실행할 수 없습니다";
 export const PAST_MARKET_CAP_NOTE = "그날 종가 × 지금 상장주식수 근사";
-export const PAST_DEDUPE_NOTE = "같은 종목은 처음 든 날만";
-export const PAST_DEDUPE_TOOLTIP = "최근 기간 안에 계속 맞는 동안은 다시 세지 않습니다";
 
 export interface PastBlock {
   readonly target: ScreenerHistoryRefusalTarget;
@@ -189,21 +187,12 @@ export function clampPastRange(from: KstDate, to: KstDate): { readonly from: Kst
   return { from, to };
 }
 
-export function detectPastPreset(from: KstDate, to: KstDate): PastRangePreset | null {
+export function detectPastPreset(from: KstDate, to: KstDate, maxDay: KstDate): PastRangePreset | null {
+  if (to !== maxDay) return null;
   for (const preset of ["6m", "1y", "2y"] as const) {
-    if (defaultPastRange(to, preset).from === from) return preset;
+    if (defaultPastRange(maxDay, preset).from === from) return preset;
   }
   return null;
-}
-
-const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"] as const;
-
-export function formatPastDayHeading(day: KstDate, referenceYear?: string): string {
-  const parts = parseKstDate(day);
-  if (!parts) return day;
-  const dow = WEEKDAY[new Date(Date.UTC(parts.year, parts.month - 1, parts.day)).getUTCDay()]!;
-  const base = `${parts.month}월 ${parts.day}일 (${dow})`;
-  return referenceYear !== undefined && String(parts.year) !== referenceYear ? `${parts.year}년 ${base}` : base;
 }
 
 export const pastRowKey = (row: Pick<ScreenerHistoryRow, "symbol" | "day">): string => `${row.symbol}@${row.day}`;
@@ -247,19 +236,4 @@ export function sortPastRows(rows: readonly ScreenerHistoryRow[], sort: Screener
     }
   });
   return copy;
-}
-
-export interface PastDayGroup {
-  readonly day: KstDate;
-  readonly rows: readonly ScreenerHistoryRow[];
-}
-
-export function groupPastRowsByDay(rows: readonly ScreenerHistoryRow[]): PastDayGroup[] {
-  const groups: { day: KstDate; rows: ScreenerHistoryRow[] }[] = [];
-  for (const row of rows) {
-    const last = groups.at(-1);
-    if (last && last.day === row.day) last.rows.push(row);
-    else groups.push({ day: row.day, rows: [row] });
-  }
-  return groups;
 }
