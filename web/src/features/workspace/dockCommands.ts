@@ -1,8 +1,8 @@
-import { dockLevels, levelAtDistance, splitLevel, type DockLevelKind } from "../../layout/dock/levels";
-import { dropTarget, EDGE_ZONE_SHARE, layoutDock, wholePixels, type DockSpace, type Edge, type GroupBox } from "../../layout/dock/geometry";
+import { dockLevels, groupBounds, levelAtDistance, type DockLevel, type DockLevelKind } from "../../layout/dock/levels";
+import { dropTarget, EDGE_ZONE_SHARE, layoutDock, wholePixels, type DockSpace, type Edge, type GroupBox, type Size } from "../../layout/dock/geometry";
 import { carryMove } from "../../layout/dock/carry";
-import { splitArea } from "../../layout/dock/split";
-import { groupOfWindow, putTab, withoutWindow } from "../../layout/dock/tree";
+import { splitAtPath } from "../../layout/dock/split";
+import { groupOfWindow, nodeAt, putTab, withoutWindow, type SplitPath } from "../../layout/dock/tree";
 import type { WindowId } from "../../layout/kinds";
 import type { DockPlacement, Rect } from "../../layout/placement";
 
@@ -14,13 +14,90 @@ export type DockCommand =
 export type DockLevelStep = { kind: DockLevelKind; groupCount: number };
 export type DockLevelView = { rect: Rect; steps: DockLevelStep[]; current: number };
 
+export type DockBlockedHint = {
+  readonly shortage: Size;
+  readonly openEdges: readonly Edge[];
+  readonly sub: string;
+  readonly scope: DockLevelKind;
+};
+
 export type DockPlan =
   | { kind: "unchanged" }
-  | { kind: "blocked"; rect: Rect; label: string; levels?: DockLevelView }
+  | { kind: "blocked"; rect: Rect; label: string; levels?: DockLevelView; hint?: DockBlockedHint }
   | { kind: "change"; dock: DockPlacement; rect: Rect; label: string; levels?: DockLevelView };
 
-export const SMALL_DOCK_NOTICE = "자리가 작습니다 · 가운데에 놓으면 탭";
+const EDGE_ORDER: readonly Edge[] = ["left", "right", "top", "bottom"];
+const EDGE_NAME: Record<Edge, string> = { left: "왼쪽", right: "오른쪽", top: "위", bottom: "아래" };
 const EDGE_LABEL: Record<Edge, string> = { left: "왼쪽에 나눠 놓기", right: "오른쪽에 나눠 놓기", top: "위에 나눠 놓기", bottom: "아래에 나눠 놓기" };
+
+const isUnchangedDock = (before: DockPlacement, after: DockPlacement): boolean =>
+  after === before || JSON.stringify(after) === JSON.stringify(before);
+
+function shortageLabel(shortage: Size): string {
+  if (shortage.w > 0 && shortage.h > 0) return `폭 ${shortage.w}px·높이 ${shortage.h}px 부족`;
+  if (shortage.w > 0) return `폭 ${shortage.w}px 부족`;
+  return `높이 ${shortage.h}px 부족`;
+}
+
+function blockedSubLabel(openEdges: readonly Edge[], allowCenterTab: boolean): string {
+  const open = openEdges.length > 0 ? `${openEdges.map((edge) => EDGE_NAME[edge]).join("·")} 가능` : "나눌 자리 없음";
+  return allowCenterTab ? `${open} · 가운데는 탭` : open;
+}
+
+export function blockedMessage(plan: Extract<DockPlan, { kind: "blocked" }>): string {
+  return plan.hint?.sub ? `${plan.label} · ${plan.hint.sub}` : plan.label;
+}
+
+function blockedRect(
+  dock: DockPlacement,
+  withoutSource: DockPlacement,
+  command: Exclude<DockCommand, { kind: "tab" }>,
+  chosen: DockLevel | undefined,
+  scope: DockLevelKind,
+  space: DockSpace,
+): Rect {
+  const areaRect: Rect = { x: 0, y: 0, ...space.area };
+  if (scope === "area") return areaRect;
+  const boxes = layoutDock(dock.root, space.area, space.gap).groups;
+  if (scope === "group" && command.kind === "group-edge") {
+    return boxes.find(({ group }) => group.id === command.group)?.rect ?? chosen?.rect ?? areaRect;
+  }
+  if (scope === "split" && chosen) {
+    return groupBounds(boxes, nodeAt(withoutSource.root, chosen.path)) ?? chosen.rect;
+  }
+  return chosen?.rect ?? areaRect;
+}
+
+function blockedPlan(
+  dock: DockPlacement,
+  withoutSource: DockPlacement,
+  sourceGroupId: string,
+  command: Exclude<DockCommand, { kind: "tab" }>,
+  chosen: DockLevel | undefined,
+  levels: DockLevelView | undefined,
+  targetPath: SplitPath,
+  targetRect: Rect,
+  shortage: Size,
+  px: DockSpace,
+): Extract<DockPlan, { kind: "blocked" }> {
+  const scope: DockLevelKind = command.kind === "area-edge" ? "area" : chosen?.kind ?? "group";
+  const openEdges = scope === "split"
+    ? []
+    : EDGE_ORDER.filter((side) => {
+        if (side === command.edge) return false;
+        const trial = splitAtPath(withoutSource, targetPath, targetRect, command.window, side, px);
+        return trial.ok && !isUnchangedDock(dock, trial.dock);
+      });
+  const allowCenterTab = !(command.group === sourceGroupId || (command.kind === "area-edge" && dock.root.kind === "group"));
+  const rect = blockedRect(dock, withoutSource, command, chosen, scope, px);
+  return {
+    kind: "blocked",
+    rect,
+    label: shortageLabel(shortage),
+    levels: levels ? { ...levels, rect } : undefined,
+    hint: { shortage, openEdges, sub: blockedSubLabel(openEdges, allowCenterTab), scope },
+  };
+}
 
 export function levelStepName(step: DockLevelStep): string {
   return step.kind === "group" ? "묶음" : step.kind === "split" ? `묶음 ${step.groupCount}개` : "화면 전체";
@@ -34,33 +111,37 @@ function edgeLabel(edge: Edge, step: DockLevelStep | undefined): string {
 export function evaluateDock(dock: DockPlacement, command: DockCommand, space: DockSpace): DockPlan {
   const source = groupOfWindow(dock.root, command.window);
   if (!source) return { kind: "unchanged" };
-  if (command.kind === "tab" && source.id === command.group) {
-    const rest = source.tabs.filter((id) => id !== command.window);
-    const at = Math.max(0, Math.min(command.at ?? rest.length, rest.length));
-    const tabs = [...rest.slice(0, at), command.window, ...rest.slice(at)];
-    if (tabs.every((id, index) => id === source.tabs[index])) return { kind: "unchanged" };
+  if (command.kind === "tab") {
+    if (source.id === command.group) {
+      const rest = source.tabs.filter((id) => id !== command.window);
+      const at = Math.max(0, Math.min(command.at ?? rest.length, rest.length));
+      const tabs = [...rest.slice(0, at), command.window, ...rest.slice(at)];
+      if (tabs.every((id, index) => id === source.tabs[index])) return { kind: "unchanged" };
+    }
+    const next = putTab(dock, command.window, command.group, command.at);
+    if (isUnchangedDock(dock, next)) return { kind: "unchanged" };
+    const box = layoutDock(next.root, space.area, space.gap).groups.find(({ group }) => group.tabs.includes(command.window));
+    return box ? { kind: "change", dock: next, rect: box.rect, label: "이 묶음에 탭으로 넣기" } : { kind: "unchanged" };
   }
-  const withoutSource = command.kind === "tab" ? null : withoutWindow(dock, command.window);
-  const steps = withoutSource && command.kind !== "tab" && command.group ? dockLevels(withoutSource.root, command.group, command.edge, wholePixels(space)) : [];
+  const px = wholePixels(space);
+  const withoutSource = withoutWindow(dock, command.window);
+  if (!withoutSource) return { kind: "unchanged" };
+  const steps = command.group ? dockLevels(withoutSource.root, command.group, command.edge, px) : [];
   const areaStep = command.kind === "area-edge" && steps[steps.length - 1]?.kind === "area";
   const index = command.kind === "group-edge" ? Math.max(0, Math.min(command.level ?? 0, steps.length - 1)) : steps.length - 1;
   const chosen = command.kind === "group-edge" || areaStep ? steps[index] : undefined;
+  if (command.kind === "group-edge" && !chosen) return { kind: "unchanged" };
   const levels: DockLevelView | undefined = chosen && { rect: chosen.rect, steps: steps.map(({ kind, groupCount }) => ({ kind, groupCount })), current: index };
-  const result = command.kind === "tab"
-    ? { ok: true, dock: putTab(dock, command.window, command.group, command.at) }
-    : command.kind === "group-edge"
-      ? splitLevel(dock, command.window, command.group, command.edge, index, space)
-      : splitArea(dock, command.window, command.edge, space);
+  const targetPath: SplitPath = command.kind === "group-edge" && chosen ? chosen.path : [];
+  const targetRect: Rect = command.kind === "group-edge" && chosen ? chosen.rect : { x: 0, y: 0, ...px.area };
+  const result = splitAtPath(withoutSource, targetPath, targetRect, command.window, command.edge, px);
   if (!result.ok) {
-    const rect = command.kind === "group-edge"
-      ? levels?.rect ?? layoutDock(dock.root, space.area, space.gap).groups.find(({ group }) => group.id === command.group)?.rect
-      : { x: 0, y: 0, ...space.area };
-    return { kind: "blocked", rect: rect ?? { x: 0, y: 0, ...space.area }, label: SMALL_DOCK_NOTICE, levels };
+    return blockedPlan(dock, withoutSource, source.id, command, chosen, levels, targetPath, targetRect, result.shortage, px);
   }
-  if (result.dock === dock || JSON.stringify(result.dock) === JSON.stringify(dock)) return { kind: "unchanged" };
+  if (isUnchangedDock(dock, result.dock)) return { kind: "unchanged" };
   const box = layoutDock(result.dock.root, space.area, space.gap).groups.find(({ group }) => group.tabs.includes(command.window));
   if (!box) return { kind: "unchanged" };
-  const label = command.kind === "tab" ? "이 묶음에 탭으로 넣기" : edgeLabel(command.edge, command.kind === "area-edge" ? { kind: "area", groupCount: 0 } : chosen);
+  const label = edgeLabel(command.edge, command.kind === "area-edge" ? { kind: "area", groupCount: 0 } : chosen);
   return { kind: "change", dock: result.dock, rect: box.rect, label, levels };
 }
 

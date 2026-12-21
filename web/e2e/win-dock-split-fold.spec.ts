@@ -10,7 +10,6 @@ import { expectNothingToUndo } from "./fixtures/layout-commands";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
 
 const FOLD_NOTICE = "자리가 좁아 창 묶음 일부를 탭으로 접었습니다 · 창을 넓히면 돌아옵니다";
-const SMALL_DOCK_NOTICE = "자리가 작습니다 · 가운데에 놓으면 탭";
 const SHOT_DIR = process.env.VALLY_E2E_SHOT_DIR ?? "";
 
 const NON_LADDER_SLICES: readonly { readonly name: string; readonly kinds: readonly WindowKind[] }[] = [
@@ -276,8 +275,11 @@ test("1440×900 한 열에서 10호가 아래에 호가주문을 놓는 것은 �
   const bookBox = await boxOf(page.locator('[data-dock-group="g2"]'));
   await dragTabTo(page, "order", { x: bookBox.x + bookBox.width / 2, y: bookBox.y + bookBox.height - 40 }, async () => {
     await expect(page.locator('[data-dock-preview="blocked"]')).toBeVisible();
+    await expect(page.locator("[data-dock-preview-label]")).toHaveText(/^높이 \d+px 부족$/);
+    await expect(page.locator("[data-dock-preview-sub]")).toHaveText("왼쪽·오른쪽 가능");
+    await expect(page.locator("[data-dock-open-side]")).toHaveCount(2);
   });
-  await expect(page.getByText(SMALL_DOCK_NOTICE).first()).toBeVisible();
+  await expect(page.getByText(/높이 \d+px 부족 · 왼쪽·오른쪽 가능/).first()).toBeVisible();
   await expect(page.locator("[data-dock-group]")).toHaveCount(2);
 });
 

@@ -138,7 +138,7 @@ export function Workspace() {
         return <WindowHost key={window.id} window={window} panel={panel} parking={parking} />;
       })}
       {mode === "dock" && interaction.dragging && <div className="dock-input-shield" data-cursor={interaction.dragCursor ?? undefined} aria-hidden="true" />}
-      {mode === "dock" && preview && <DockDropPreview preview={preview} />}
+      {mode === "dock" && area && preview && <DockDropPreview preview={preview} area={area} />}
       {mode === "dock" && interaction.grab && <DockTabGhost grab={interaction.grab} />}
       <SymbolDragOverlay />
       <div role="status" className="sr-only">{mode === "dock" ? interaction.landingLabel : ""}</div>

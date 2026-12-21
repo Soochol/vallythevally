@@ -88,10 +88,14 @@ test("마지막 탭을 끌면 그 묶음이 빠진 트리에서 단계를 구한
   expect(own.ok && own.dock).toBe(dock);
 });
 
-test("자리가 모자라면 too-small이다", () => {
+test("자리가 모자라면 부족한 크기를 담은 too-small이고 그만큼 늘리면 성공한다", () => {
   const narrow: DockSpace = { ...space, area: { w: 300, h: 748 } };
   const root = split("row", 0.5, split("column", 0.5, group("gA", ["a"]), group("gB", ["b"])), group("gC", ["c", "c2"]));
-  expect(splitLevel(place(root), windowId("c2"), "gA", "right", 1, narrow)).toEqual({ ok: false, reason: "too-small" });
+  const blocked = splitLevel(place(root), windowId("c2"), "gA", "right", 1, narrow);
+  expect(blocked).toEqual({ ok: false, reason: "too-small", shortage: { w: 432, h: 0 } });
+  if (blocked.ok) throw new Error("막혀야 하는 단계가 허용되었습니다");
+  expect(splitLevel(place(root), windowId("c2"), "gA", "right", 1, { ...narrow, area: { w: narrow.area.w + blocked.shortage.w - 1, h: narrow.area.h } })).toEqual({ ok: false, reason: "too-small", shortage: { w: 1, h: 0 } });
+  expect(splitLevel(place(root), windowId("c2"), "gA", "right", 1, { ...narrow, area: { w: narrow.area.w + blocked.shortage.w, h: narrow.area.h } }).ok).toBe(true);
 });
 
 test("띠 판정: 단계가 하나면 언제나 0", () => {

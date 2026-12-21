@@ -11,7 +11,7 @@ import { useLayoutStore, windowName, type WindowState } from "../../stores/layou
 import { touchWindow } from "../../stores/activeWindow";
 import { useSelectionStore } from "../../stores/selection";
 import { ladderDensity, useUiStore } from "../../stores/ui";
-import { commandAt, evaluateView, type DockCommand, type DockPlan } from "./dockCommands";
+import { blockedMessage, commandAt, evaluateView, type DockCommand, type DockPlan } from "./dockCommands";
 import { reducesMotion } from "../../lib/motion";
 import { closeWindow } from "./manage";
 import { focusWithoutActivation, isProgrammaticFocus } from "./focus";
@@ -165,7 +165,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       if (!accepted) return;
       const result = wasDragging ? evaluate(start, point, shift) : null;
       if (result) {
-        if (result.landing.kind === "area" && result.landing.plan.kind === "blocked") useSelectionStore.getState().showToast(result.landing.plan.label, { tone: "warning" });
+        if (result.landing.kind === "area" && result.landing.plan.kind === "blocked") useSelectionStore.getState().showToast(blockedMessage(result.landing.plan), { tone: "warning" });
         if (result.landing.kind === "strip" && result.landing.refusal) useSelectionStore.getState().showToast(result.landing.refusal, { tone: "warning" });
         if (result.next !== start.saved) useLayoutStore.getState().commitDock({ session: start.session, expected: start.expected, next: result.next });
         if (result.atMinimum) minimumWindowNotice(start.window, start.area);
@@ -184,7 +184,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     const state = useLayoutStore.getState();
     if (!latest.enabled || !latest.space || (state.layout.placement.dock !== null && state.layout.placement.dock !== latest.saved)) return;
     const { plan, next } = evaluateView({ saved: latest.saved, drawn: latest.dock }, command, latest.space);
-    if (plan.kind === "blocked") useSelectionStore.getState().showToast(plan.label, { tone: "warning" });
+    if (plan.kind === "blocked") useSelectionStore.getState().showToast(blockedMessage(plan), { tone: "warning" });
     if (plan.kind === "change") { state.commitDock({ session: state.session, expected: state.layout.placement.dock, next }); choose(command.window); }
     else if (plan.kind === "unchanged" && command.kind === "tab") selectTab(command.window);
     focusTab(command.window);
@@ -296,7 +296,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       resize: (handle) => (event) => { if (rect) press(event, window, { kind: "float-resize", rect, handle }); },
     };
   };
-  return { grab: outcome?.grab ?? null, grabbed: outcome?.grab?.window ?? null, shown: outcome?.draft ?? dock, guides: outcome?.guides ?? NO_GUIDES, dragging, dragCursor, activeResize, preview: outcome?.landing.kind === "area" ? outcome.landing.plan : null, sorting: outcome?.landing.kind === "strip" ? outcome.landing : null, landingLabel: outcome?.landing.kind === "area" ? outcome.landing.plan.label : outcome?.landing.kind === "strip" ? outcome.landing.label : "", menu, setMenu, detach, duplicate, canDetach: (window: WindowId) => canDetach(dock, window), floatBindings, pressTab: (event: PointerEvent<HTMLButtonElement>, id: WindowId) => { const window = windows.find((window) => window.id === id); if (window) press(event, window, { kind: "tab" }); }, contextTab, keyTab, selectTab, lostCapture };
+  return { grab: outcome?.grab ?? null, grabbed: outcome?.grab?.window ?? null, shown: outcome?.draft ?? dock, guides: outcome?.guides ?? NO_GUIDES, dragging, dragCursor, activeResize, preview: outcome?.landing.kind === "area" ? outcome.landing.plan : null, sorting: outcome?.landing.kind === "strip" ? outcome.landing : null, landingLabel: outcome?.landing.kind === "area" ? (outcome.landing.plan.kind === "blocked" ? blockedMessage(outcome.landing.plan) : outcome.landing.plan.label) : outcome?.landing.kind === "strip" ? outcome.landing.label : "", menu, setMenu, detach, duplicate, canDetach: (window: WindowId) => canDetach(dock, window), floatBindings, pressTab: (event: PointerEvent<HTMLButtonElement>, id: WindowId) => { const window = windows.find((window) => window.id === id); if (window) press(event, window, { kind: "tab" }); }, contextTab, keyTab, selectTab, lostCapture };
 }
 
 export type DockInteraction = ReturnType<typeof useDockInteraction>;
