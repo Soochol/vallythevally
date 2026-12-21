@@ -32,7 +32,7 @@ describe("단축키 찾기", () => {
   });
 
   test("찾을 때는 키가 없는 동작도 나오고 접는 단추는 없다", () => {
-    expect(names("10분")).toEqual(["10분"]);
+    expect(names("분기")).toEqual(["분기"]);
     expect(groupViews(DEFAULT_KEYS, "분").every((g) => !g.foldable)).toBe(true);
   });
 });
@@ -41,6 +41,7 @@ describe("키가 없는 동작 접기", () => {
   test("처음에는 키가 있는 동작만 보이고 없는 수를 센다", () => {
     const period = groupViews(DEFAULT_KEYS, "").find((g) => g.group === "period")!;
     expect(period.shown.every((a) => (DEFAULT_KEYS[a.id] ?? []).length > 0)).toBe(true);
+    expect(shownIds()).toContain("period:10m");
     expect(period.hiddenKeyless).toBe(keylessCount(DEFAULT_KEYS, "period"));
     expect(period.hiddenKeyless).toBeGreaterThan(0);
     expect(period.foldable).toBe(true);
@@ -51,13 +52,13 @@ describe("키가 없는 동작 접기", () => {
     const period = groupViews(DEFAULT_KEYS, "", opened).find((g) => g.group === "period")!;
     expect(period.hiddenKeyless).toBe(0);
     expect(period.foldable).toBe(true);
-    expect(shownIds(DEFAULT_KEYS, opened)).toContain("period:10m");
+    expect(shownIds(DEFAULT_KEYS, opened)).toContain("period:Q");
   });
 
   test("고정한 줄은 접힌 채로도 키가 없어도 보인다", () => {
-    const pinned = { opened: new Set<never>(), pinned: new Set(["period:10m"]) };
-    expect(shownIds(DEFAULT_KEYS, pinned)).toContain("period:10m");
-    expect(shownIds()).not.toContain("period:10m");
+    const pinned = { opened: new Set<never>(), pinned: new Set(["period:Q"]) };
+    expect(shownIds(DEFAULT_KEYS, pinned)).toContain("period:Q");
+    expect(shownIds()).not.toContain("period:Q");
   });
 
   test("키를 모두 뺀 동작은 고정하지 않으면 접힌다", () => {

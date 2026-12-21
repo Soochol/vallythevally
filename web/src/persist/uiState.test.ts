@@ -204,6 +204,14 @@ test("바꾼 단축키는 그대로 왕복하고 기본값과 같은 동작은 �
   expect(warn).not.toHaveBeenCalled();
 });
 
+test("옛 저장값의 사용자 지정 단축키가 새 기본 키와 겹치면 경고 없이 사용자 지정을 지키고 새 기본 키 쪽을 비운다", () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const { prefs, extra } = parseUiState({ lastLayoutId: null, theme: "dark", hotkeys: { toggleLog: ["Digit4"] } });
+  expect(prefs.hotkeys).toEqual({ "period:10m": [], toggleLog: ["Digit4"] });
+  expect(toUiState(prefs, extra).hotkeys).toEqual({ "period:10m": [], toggleLog: ["Digit4"] });
+  expect(warn).not.toHaveBeenCalled();
+});
+
 test("없어진 pageLink 설정은 값이 틀려도 경고 없이 읽고 버려 다시 저장하지 않는다", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   for (const pageLink of ["a", "d", null, "z", 3]) {

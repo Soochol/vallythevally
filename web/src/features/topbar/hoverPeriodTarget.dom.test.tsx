@@ -79,7 +79,7 @@ test("상단 바에는 봉 주기와 거래소가 없고 단축키는 호버 차
   expect(periodOf(CELL_2)).toBe("15m");
   expect(periodOf(CELL_1)).toBe("D");
 
-  fireEvent.keyDown(window, { key: "5", code: "Digit5" });
+  fireEvent.keyDown(window, { key: "3", code: "Digit3" });
   expect(periodOf(CELL_2)).toBe("5m");
   expect(periodOf(CELL_1)).toBe("D");
 

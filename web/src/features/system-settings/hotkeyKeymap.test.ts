@@ -23,12 +23,14 @@ describe("조합에 걸린 키", () => {
     const view = keymapOf(DEFAULT_KEYS, NO_MODIFIERS);
     const expected = HOTKEY_ACTIONS.flatMap((a) => a.defaults).filter((k) => !/^(Ctrl|Alt|Shift)\+/.test(k)).length;
     expect(view.boundCount).toBe(expected);
+    expect(view.actionByCode.get("Digit4")?.id).toBe("period:10m");
     expect(view.actionByCode.get("KeyD")?.id).toBe("period:D");
     expect(view.actionByCode.has("KeyQ")).toBe(false);
   });
 
   test("Shift나 Alt를 더하면 그 조합에 걸린 키로 바뀐다", () => {
-    expect(keymapOf(DEFAULT_KEYS, shift).actionByCode.get("Digit1")?.id).toBe("period:15m");
+    expect(keymapOf(DEFAULT_KEYS, shift).actionByCode.has("Digit1")).toBe(false);
+    expect(keymapOf(DEFAULT_KEYS, shift).actionByCode.get("KeyG")?.id).toBe("magnetStrength");
     expect(keymapOf(DEFAULT_KEYS, alt).actionByCode.get("KeyW")?.id).toBe("showWatchlist");
     expect(keymapOf(DEFAULT_KEYS, alt).actionByCode.has("KeyD")).toBe(false);
   });
