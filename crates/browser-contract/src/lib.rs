@@ -9,6 +9,7 @@ pub mod error;
 pub mod financials;
 pub mod journal;
 pub mod market_overview;
+pub mod memo;
 pub mod news;
 pub mod orders;
 pub mod quotes;

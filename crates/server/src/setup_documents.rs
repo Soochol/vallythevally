@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use domain::{Feed, Symbol, Venue};
-use setup::{DocumentKind, JSON_LIMIT, MAX_CHART_WINDOWS, MAX_HEATMAP_THEME_ID_BYTES, MAX_HEATMAP_THEME_NAME_CHARS, MAX_HEATMAP_THEME_SYMBOLS, MAX_HEATMAP_THEMES, MAX_WATCHLIST_ID_BYTES, MAX_WATCH_ICON_BYTES, MAX_WATCH_MEMO_CHARS, MAX_WATCHLIST_NAME_CHARS, MAX_WATCHLISTS, MAX_STORED_WATCH_GROUPS};
+use setup::{DocumentKind, JSON_LIMIT, MAX_CHART_WINDOWS, MAX_HEATMAP_THEME_ID_BYTES, MAX_HEATMAP_THEME_NAME_CHARS, MAX_HEATMAP_THEME_SYMBOLS, MAX_HEATMAP_THEMES, MAX_WATCHLIST_ID_BYTES, MAX_WATCH_MEMO_CHARS, MAX_WATCHLIST_NAME_CHARS, MAX_WATCHLISTS, MAX_STORED_WATCH_GROUPS};
 
 use crate::api::{self, ApiErrorCode, HeatmapThemes, LayoutInput, Screen, Screens, Watchlist, Watchlists, WindowContent};
 use crate::drawing_api::{DrawingInput, PANEL_INDICATOR_ID_BYTES};
@@ -90,14 +90,19 @@ fn check_watch_groups<'a>(list: &'a Watchlist, ids: &mut HashSet<&'a str>) -> Re
             return Err(invalid(format!("관심종목 메모는 앞뒤 공백 없이 {MAX_WATCH_MEMO_CHARS}자까지입니다: {:?}", group.name)));
         }
         if let Some(icon) = &group.icon
-            && (icon.is_empty() || icon.len() > MAX_WATCH_ICON_BYTES || !icon.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+            && !api::is_valid_memo_icon(icon)
         {
-            return Err(invalid(format!("관심종목 메모 아이콘은 영어 소문자와 - 1~{MAX_WATCH_ICON_BYTES}자여야 합니다: {icon:?}")));
+            return Err(invalid(format!("관심종목 메모 아이콘은 허용된 아이콘 이름이어야 합니다: {icon:?}")));
         }
         if let Some(color) = &group.color
-            && !matches!(color.as_str(), "gray" | "yellow" | "orange" | "green" | "teal" | "purple" | "pink")
+            && !api::is_valid_memo_color(color)
         {
-            return Err(invalid(format!("관심종목 메모 배경색은 정해진 색 이름이어야 합니다: {color:?}")));
+            return Err(invalid(format!("관심종목 메모 배경색은 #RRGGBB 형식이어야 합니다: {color:?}")));
+        }
+        if let Some(opacity) = group.opacity
+            && !api::is_valid_memo_opacity(opacity)
+        {
+            return Err(invalid(format!("관심종목 메모 농도는 {}~{} 사이여야 합니다: {opacity}", api::MEMO_OPACITY_MIN, api::MEMO_OPACITY_MAX)));
         }
         let mut grouped = HashSet::new();
         for code in &group.symbols {
@@ -970,5 +975,113 @@ mod tests {
             as_http(&check_layout("L1", &make_layout(serde_json::json!({"byPeriod": {"minute": {"dayLevels": bad_width}}}))).unwrap_err()).0,
             StatusCode::BAD_REQUEST
         );
+    }
+
+    fn watchlists_with_group(group: api::WatchGroup) -> Watchlists {
+        Watchlists {
+            lists: vec![Watchlist {
+                id: "W1".into(),
+                name: "기본".into(),
+                symbols: vec![api::SymbolCode("005930".into())],
+                groups: vec![group],
+            }],
+            revision: api::Revision(1),
+            version: Some(api::WATCHLISTS_CELL_LIST_VERSION),
+        }
+    }
+
+    #[test]
+    fn watch_groups_validate_lucide_icons_hex_colors_opacity_and_effects() {
+        for icon in ["star", "building-2", "gamepad-2", "dice-5", "separator-horizontal", "zap"] {
+            let group = api::WatchGroup {
+                id: "G1".into(),
+                name: "메모".into(),
+                icon: Some(icon.into()),
+                color: Some("#215FC4".into()),
+                opacity: Some(35),
+                effect: Some(api::MemoEffect::Flat),
+                icon_tint: Some(true),
+                symbols: vec![api::SymbolCode("005930".into())],
+            };
+            assert!(check_watchlists(&watchlists_with_group(group)).is_ok(), "{icon}");
+        }
+
+        for color in ["#000000", "#ffffff", "#FFFFFF", "#215FC4", "#a63685"] {
+            for opacity in [10u8, 35, 100] {
+                for effect in [
+                    api::MemoEffect::Flat,
+                    api::MemoEffect::Fade,
+                    api::MemoEffect::Edge,
+                    api::MemoEffect::Line,
+                    api::MemoEffect::Chip,
+                    api::MemoEffect::Sheen,
+                    api::MemoEffect::Hatch,
+                ] {
+                    let group = api::WatchGroup {
+                        id: "G1".into(),
+                        name: String::new(),
+                        icon: None,
+                        color: Some(color.into()),
+                        opacity: Some(opacity),
+                        effect: Some(effect),
+                        icon_tint: Some(false),
+                        symbols: vec![],
+                    };
+                    assert!(check_watchlists(&watchlists_with_group(group)).is_ok(), "{color} {opacity} {effect:?}");
+                }
+            }
+        }
+
+        for bad_icon in ["", "chip", "bolt", "battery", "flask", "coin", "unknown-icon", "<svg>", "STAR"] {
+            let group = api::WatchGroup {
+                id: "G1".into(),
+                name: String::new(),
+                icon: Some(bad_icon.into()),
+                color: None,
+                opacity: None,
+                effect: None,
+                icon_tint: None,
+                symbols: vec![],
+            };
+            assert_eq!(as_http(&check_watchlists(&watchlists_with_group(group)).unwrap_err()).0, StatusCode::BAD_REQUEST, "{bad_icon}");
+        }
+
+        for bad_color in ["", "gray", "yellow", "orange", "green", "teal", "purple", "pink", "red", "#fff", "#1234567", "#GGGGGG", "215FC4"] {
+            let group = api::WatchGroup {
+                id: "G1".into(),
+                name: String::new(),
+                icon: None,
+                color: Some(bad_color.into()),
+                opacity: None,
+                effect: None,
+                icon_tint: None,
+                symbols: vec![],
+            };
+            assert_eq!(as_http(&check_watchlists(&watchlists_with_group(group)).unwrap_err()).0, StatusCode::BAD_REQUEST, "{bad_color}");
+        }
+
+        for bad_opacity in [0u8, 1, 9, 101, 255] {
+            let group = api::WatchGroup {
+                id: "G1".into(),
+                name: String::new(),
+                icon: None,
+                color: Some("#215FC4".into()),
+                opacity: Some(bad_opacity),
+                effect: None,
+                icon_tint: None,
+                symbols: vec![],
+            };
+            assert_eq!(as_http(&check_watchlists(&watchlists_with_group(group)).unwrap_err()).0, StatusCode::BAD_REQUEST, "{bad_opacity}");
+        }
+
+        for bad_effect in ["", "glow", "FLAT", "solid"] {
+            let raw = serde_json::json!({
+                "id": "G1",
+                "name": "",
+                "effect": bad_effect,
+                "symbols": []
+            });
+            assert!(serde_json::from_value::<api::WatchGroup>(raw).is_err(), "{bad_effect}");
+        }
     }
 }

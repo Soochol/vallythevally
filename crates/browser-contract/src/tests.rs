@@ -832,3 +832,134 @@ fn validate_chart_day_levels_rejects_malformed_shapes() {
     bad_nested["lines"]["prevClose"] = bad_nested["lines"].as_object_mut().unwrap().remove("prevBase").unwrap();
     assert!(validate_chart_day_levels(&json!({"byPeriod": {"minute": {"dayLevels": bad_nested}}})).is_err());
 }
+
+#[test]
+fn memo_icon_names_are_241_unique_strictly_sorted_and_validated() {
+    assert_eq!(MEMO_ICON_NAMES.len(), 241);
+    assert!(MEMO_ICON_NAMES.windows(2).all(|w| w[0] < w[1]));
+    for name in MEMO_ICON_NAMES {
+        assert!(name.len() <= 20, "{name}");
+        assert!(is_valid_memo_icon(name), "{name}");
+    }
+    for kept in ["star", "flag", "eye", "clock", "pin", "ship", "heart", "check"] {
+        assert!(is_valid_memo_icon(kept), "{kept}");
+    }
+    for invalid in ["", "bolt", "chip", "battery", "flask", "coin", "unknown", "STAR"] {
+        assert!(!is_valid_memo_icon(invalid), "{invalid}");
+    }
+}
+
+#[test]
+fn memo_style_validators_effects_and_legacy_migrations() {
+    for (variant, wire) in [
+        (MemoEffect::Flat, "flat"),
+        (MemoEffect::Fade, "fade"),
+        (MemoEffect::Edge, "edge"),
+        (MemoEffect::Line, "line"),
+        (MemoEffect::Chip, "chip"),
+        (MemoEffect::Sheen, "sheen"),
+        (MemoEffect::Hatch, "hatch"),
+    ] {
+        assert_eq!(serde_json::to_value(variant).unwrap(), json!(wire));
+        assert_eq!(serde_json::from_value::<MemoEffect>(json!(wire)).unwrap(), variant);
+    }
+    assert!(serde_json::from_value::<MemoEffect>(json!("glow")).is_err());
+
+    for valid in ["#000000", "#ffffff", "#ABCDEF", "#215FC4", "#a63685"] {
+        assert!(is_valid_memo_color(valid), "{valid}");
+    }
+    for invalid in ["", "gray", "purple", "#fff", "#1234567", "#GGGGGG", "215FC4"] {
+        assert!(!is_valid_memo_color(invalid), "{invalid}");
+    }
+
+    assert!(!is_valid_memo_opacity(0));
+    assert!(!is_valid_memo_opacity(9));
+    assert!(is_valid_memo_opacity(10));
+    assert!(is_valid_memo_opacity(35));
+    assert!(is_valid_memo_opacity(100));
+    assert!(!is_valid_memo_opacity(101));
+
+    for (legacy, expected) in [
+        ("gray", "#6F7378"),
+        ("yellow", "#776100"),
+        ("orange", "#A44700"),
+        ("green", "#00723A"),
+        ("teal", "#007061"),
+        ("purple", "#6D4EBF"),
+        ("pink", "#A63685"),
+    ] {
+        assert_eq!(migrate_legacy_memo_color(legacy), Some(expected));
+        assert!(is_valid_memo_color(expected));
+    }
+    assert_eq!(migrate_legacy_memo_color("#215FC4"), None);
+
+    for (legacy, expected) in [
+        ("bolt", "zap"),
+        ("chip", "cpu"),
+        ("battery", "battery-full"),
+        ("flask", "flask-conical"),
+        ("coin", "coins"),
+    ] {
+        assert_eq!(migrate_legacy_memo_icon(legacy), Some(expected));
+        assert!(is_valid_memo_icon(expected));
+    }
+    assert_eq!(migrate_legacy_memo_icon("star"), None);
+
+    let full = WatchGroup {
+        id: "G1".into(),
+        name: "반도체".into(),
+        icon: Some("building-2".into()),
+        color: Some("#215FC4".into()),
+        opacity: Some(45),
+        effect: Some(MemoEffect::Fade),
+        icon_tint: Some(true),
+        symbols: vec![SymbolCode("005930".into())],
+    };
+    let wire = json!({
+        "id": "G1",
+        "name": "반도체",
+        "icon": "building-2",
+        "color": "#215FC4",
+        "opacity": 45,
+        "effect": "fade",
+        "iconTint": true,
+        "symbols": ["005930"]
+    });
+    assert_eq!(serde_json::to_value(&full).unwrap(), wire);
+    assert_eq!(serde_json::from_value::<WatchGroup>(wire).unwrap(), full);
+
+    let minimal = WatchGroup {
+        id: "G2".into(),
+        name: String::new(),
+        icon: None,
+        color: None,
+        opacity: None,
+        effect: None,
+        icon_tint: None,
+        symbols: vec![],
+    };
+    assert_eq!(serde_json::to_value(&minimal).unwrap(), json!({"id": "G2", "name": "", "symbols": []}));
+
+    let mut legacy_lists = Watchlists {
+        lists: vec![Watchlist {
+            id: "W1".into(),
+            name: "기본".into(),
+            symbols: vec![],
+            groups: vec![WatchGroup {
+                id: "G1".into(),
+                name: "메모".into(),
+                icon: Some("chip".into()),
+                color: Some("purple".into()),
+                opacity: None,
+                effect: None,
+                icon_tint: None,
+                symbols: vec![],
+            }],
+        }],
+        revision: Revision(1),
+        version: Some(WATCHLISTS_CELL_LIST_VERSION),
+    };
+    migrate_legacy_watchlists(&mut legacy_lists);
+    assert_eq!(legacy_lists.lists[0].groups[0].icon.as_deref(), Some("cpu"));
+    assert_eq!(legacy_lists.lists[0].groups[0].color.as_deref(), Some("#6D4EBF"));
+}

@@ -1411,7 +1411,7 @@ mod tests {
                 group("G2", "관찰", json!(["035420", "005930"])),
                 group("G1", "반도체", json!(["000660", "005930"])),
                 group("G3", "", json!([])),
-                {"id": "G5", "name": "관찰", "icon": "star", "color": "purple", "symbols": ["000660"]},
+                {"id": "G5", "name": "관찰", "icon": "building-2", "color": "#215FC4", "opacity": 45, "effect": "fade", "iconTint": true, "symbols": ["000660"]},
             ]},
             {"id": "B", "name": "둘", "symbols": ["005930"], "groups": [group("G4", "관찰", json!(["005930"]))]},
         ], "revision": 1});
@@ -1431,11 +1431,18 @@ mod tests {
             json!([group("G1", &"가".repeat(41), json!([]))]),
             json!([{"id": "G1", "name": "", "icon": "", "symbols": []}]),
             json!([{"id": "G1", "name": "", "icon": "<svg>", "symbols": []}]),
+            json!([{"id": "G1", "name": "", "icon": "chip", "symbols": []}]),
+            json!([{"id": "G1", "name": "", "icon": "bolt", "symbols": []}]),
             json!([{"id": "G1", "name": "", "icon": "a".repeat(21), "symbols": []}]),
             json!([{"id": "G1", "name": "", "color": "", "symbols": []}]),
+            json!([{"id": "G1", "name": "", "color": "purple", "symbols": []}]),
             json!([{"id": "G1", "name": "", "color": "red", "symbols": []}]),
-            json!([{"id": "G1", "name": "", "color": "blue", "symbols": []}]),
             json!([{"id": "G1", "name": "", "color": "#fff", "symbols": []}]),
+            json!([{"id": "G1", "name": "", "color": "#GGGGGG", "symbols": []}]),
+            json!([{"id": "G1", "name": "", "opacity": 0, "symbols": []}]),
+            json!([{"id": "G1", "name": "", "opacity": 9, "symbols": []}]),
+            json!([{"id": "G1", "name": "", "opacity": 101, "symbols": []}]),
+            json!([{"id": "G1", "name": "", "effect": "glow", "symbols": []}]),
             json!(many),
         ] {
             let (s, v) = send(&f.app, "PUT", "/api/watchlists", body(groups.clone())).await;

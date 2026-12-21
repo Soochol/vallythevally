@@ -2,10 +2,12 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::common::{KstDate, Period, Revision, SymbolCode, UnixSeconds, Venue};
+pub use crate::memo::*;
 use crate::news::NewsScope;
 use crate::rankings::Ranking;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct WatchGroup {
     pub id: String,
@@ -16,6 +18,15 @@ pub struct WatchGroup {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub opacity: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub effect: Option<MemoEffect>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub icon_tint: Option<bool>,
     pub symbols: Vec<SymbolCode>,
 }
 

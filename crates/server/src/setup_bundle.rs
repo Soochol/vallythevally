@@ -12,7 +12,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use setup::{BUNDLE_LIMIT, Bundle, Document, DocumentKind, FORMAT_VERSION, SINGLETON_ID};
 
-use crate::api::{ApiErrorCode, HeatmapThemes, Layout, LayoutInput, Revision, Screens, UiState, Watchlists};
+use crate::api::{ApiErrorCode, HeatmapThemes, Layout, LayoutInput, Revision, Screens, UiState, Watchlists, migrate_legacy_watchlists};
 use crate::db::AppDb;
 use crate::drawing_api::{Drawing, DrawingInput};
 use crate::drawings::{self, DrawingError};
@@ -146,7 +146,8 @@ enum Parsed {
 fn parse_document(document: &Document) -> Result<Parsed, ApiFailure> {
     match document.kind {
         DocumentKind::Watchlists => {
-            let watchlists: Watchlists = typed(document)?;
+            let mut watchlists: Watchlists = typed(document)?;
+            migrate_legacy_watchlists(&mut watchlists);
             check_watchlists(&watchlists).map_err(|e| refused(document, e.reason()))?;
             Ok(Parsed::Watchlists(watchlists))
         }
@@ -325,4 +326,56 @@ async fn import(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<Valu
     replace_all(&st.db, &setup).await?;
     tracing::info!(documents = bundle.documents.len(), "셋업 묶음을 가져왔습니다");
     Ok(Json(json!({ "documents": bundle.documents.len() })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_watchlists_document_migrates_colors_and_icons_on_parse() {
+        let document = Document {
+            kind: DocumentKind::Watchlists,
+            id: SINGLETON_ID.to_owned(),
+            revision: 5,
+            deleted: false,
+            body: Some(json!({
+                "lists": [{
+                    "id": "W1",
+                    "name": "기본",
+                    "symbols": ["005930"],
+                    "groups": [
+                        {"id": "G1", "name": "반도체", "icon": "chip", "color": "purple", "symbols": ["005930"]},
+                        {"id": "G2", "name": "전력", "icon": "bolt", "color": "yellow", "symbols": []},
+                        {"id": "G3", "name": "배터리", "icon": "battery", "color": "orange", "symbols": []},
+                        {"id": "G4", "name": "바이오", "icon": "flask", "color": "green", "symbols": []},
+                        {"id": "G5", "name": "금융", "icon": "coin", "color": "teal", "symbols": []},
+                        {"id": "G6", "name": "관심", "icon": "star", "color": "pink", "symbols": []},
+                        {"id": "G7", "name": "기타", "icon": "flag", "color": "gray", "symbols": []},
+                    ]
+                }],
+                "version": 3
+            })),
+        };
+        let Parsed::Watchlists(parsed) = parse_document(&document).unwrap() else {
+            panic!("watchlists 문서를 기대했습니다");
+        };
+        let got: Vec<_> = parsed.lists[0]
+            .groups
+            .iter()
+            .map(|g| (g.id.as_str(), g.icon.as_deref(), g.color.as_deref()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("G1", Some("cpu"), Some("#6D4EBF")),
+                ("G2", Some("zap"), Some("#776100")),
+                ("G3", Some("battery-full"), Some("#A44700")),
+                ("G4", Some("flask-conical"), Some("#00723A")),
+                ("G5", Some("coins"), Some("#007061")),
+                ("G6", Some("star"), Some("#A63685")),
+                ("G7", Some("flag"), Some("#6F7378")),
+            ]
+        );
+    }
 }
