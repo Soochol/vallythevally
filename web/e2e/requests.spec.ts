@@ -5,7 +5,6 @@ import {
   expectInputsReadable,
   expectNoHorizontalScroll,
   expectTouchTargets,
-  openPhoneMenuItem,
   PHONE,
 } from "./phone";
 
@@ -116,7 +115,12 @@ test.describe("휴대폰 진입", () => {
     new RequestsFixture(scenario);
     await page.goto("/?screen=home");
 
-    await openPhoneMenuItem(page, "요청사항");
+    const menuButton = page.getByTestId("phone-menu-button").first();
+    await expect(menuButton).toBeVisible();
+    await menuButton.click();
+    const sheet = page.getByTestId("phone-menu-sheet");
+    await expect(sheet).toBeVisible();
+    await sheet.getByRole("button", { name: "요청사항", exact: true }).click();
     await expect(page).toHaveURL(/\/requests$/);
     await expect(page.getByTestId("phone-header-title")).toHaveText("요청사항");
     await expect(page.getByRole("heading", { name: "운영자에게 보내기" })).toBeVisible();
