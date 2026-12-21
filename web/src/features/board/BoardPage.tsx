@@ -20,6 +20,7 @@ import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented } from "../ui/Segmented";
 import { BOARD_FEED_OPTIONS, BoardPostCard } from "./BoardPostCard";
+import { PhoneBoardListView, PhonePostDetailView } from "./PhoneBoardView";
 import { PostDetailView } from "./PostDetailView";
 import { PostEditorDialog } from "./PostEditorDialog";
 import "./board.css";
@@ -160,10 +161,17 @@ export function BoardPage() {
   ) : undefined;
 
   if (postId !== null) {
+    if (!desktop) {
+      return (
+        <PhonePostDetailView
+          postId={postId}
+          onBack={() => navigate({ pathname: "/board", search: location.search })}
+        />
+      );
+    }
     return (
       <PageFrame title="게시판">
         <div className="board-page">
-          {!desktop && <ImportantNoticeBanner />}
           <PostDetailView
             postId={postId}
             onBack={() => navigate({ pathname: "/board", search: location.search })}
@@ -178,6 +186,51 @@ export function BoardPage() {
   const seenIds = new Set(basePosts.map((p) => p.id));
   const posts = [...basePosts, ...loadedMore.filter((p) => !seenIds.has(p.id))];
   const hasMore = (postsQuery.data?.hasMore ?? false) && posts.length < (postsQuery.data?.total ?? 0);
+
+  if (!desktop) {
+    return (
+      <>
+        <PhoneBoardListView
+          filter={filter}
+          search={location.search}
+          searchDraft={searchDraft}
+          notices={notices}
+          posts={posts}
+          isPending={postsQuery.isPending}
+          isError={postsQuery.isError}
+          hasMore={hasMore}
+          isOperator={isOp}
+          signedIn={signedIn}
+          onSearchDraftChange={setSearchDraft}
+          onSearchSubmit={handleSearchSubmit}
+          onUpdateFilter={updateFilter}
+          onRetry={() => void postsQuery.refetch()}
+          onLoadMore={() => void handleLoadMore()}
+          onOpenComposer={handleOpenComposer}
+        />
+
+        <PostEditorDialog
+          open={editorOpen}
+          initialSymbol={filter.symbol ?? undefined}
+          onClose={() => setEditorOpen(false)}
+          onCreated={(post) => {
+            setEditorOpen(false);
+            void queryClient.invalidateQueries({ queryKey: ["community", "board"] });
+            navigate(`/board/${encodeURIComponent(post.id)}`);
+          }}
+        />
+
+        <NicknameDialog
+          open={nickDialogOpen}
+          onClose={() => setNickDialogOpen(false)}
+          onSaved={() => {
+            setNickDialogOpen(false);
+            setEditorOpen(true);
+          }}
+        />
+      </>
+    );
+  }
 
   return (
     <PageFrame title="게시판" actions={headerActions}>
