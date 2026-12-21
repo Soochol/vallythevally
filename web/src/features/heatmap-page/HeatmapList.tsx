@@ -12,6 +12,7 @@ import { ChevronIcon, CloseIcon, ExpandIcon, GripIcon, MoreIcon, PenIcon, PlusIc
 import { Menu, type MenuItem } from "../menu/Menu";
 import { EmptyState } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
+import { PhoneHeatmapGroupBar, PhoneHeatmapRow } from "./PhoneHeatmapListParts";
 import { boardRows, sortRows, type SnapshotRow } from "./arrange";
 import { BreadthBar } from "./HeatmapGroup";
 import type { HeatmapSection } from "./HeatmapPage";
@@ -76,8 +77,8 @@ function useLiveRowQuote(row: SnapshotRow) {
   const { code } = row;
   const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(code, listener), [code]);
   const { quote } = useSyncExternalStore(subscribe, () => quoteBook.get(code));
-  if (quote) return { price: quote.price, rate: quote.changeRate, expected: quote.source === "expected" };
-  return { price: row.price, rate: row.changeRate, expected: false };
+  if (quote) return { quote, price: quote.price, rate: quote.changeRate, expected: quote.source === "expected" };
+  return { quote: null, price: row.price, rate: row.changeRate, expected: false };
 }
 
 export const ListRow = memo(function ListRow({
@@ -101,12 +102,92 @@ export const ListRow = memo(function ListRow({
   onTransferStock,
   onStockDragChange,
 }: RowProps) {
-  const { price, rate, expected } = useLiveRowQuote(row);
+  const { quote: liveQuote, price, rate, expected } = useLiveRowQuote(row);
   const [dragging, setDragging] = useState(false);
   const rateText = rate === null ? "–" : formatPercent(rate);
   const priceText = price === null ? "–" : formatPrice(price, false);
   const traded = row.tradedMillionWon === null ? "–" : formatKrwCompact(row.tradedMillionWon, variant === "stacked" ? "full" : "short");
   const side = rate === null ? "none" : rateSide(rate);
+
+  const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    onMenu(row.code, event.clientX, event.clientY);
+  };
+  const handleDragStart = (event: DragEvent<HTMLDivElement>) => {
+    if ((!desktop && !dndEnabled) || (event.target as Element).closest(".hm-list-row-more")) {
+      event.preventDefault();
+      return;
+    }
+    event.stopPropagation();
+    event.dataTransfer.effectAllowed = "all";
+    event.dataTransfer.setData("text/plain", row.code);
+    dragRef.current = { kind: "stock", fromThemeId: themeId, code: row.code };
+    setDragging(true);
+    onStockDragChange?.(true);
+  };
+  const handleDragEnd = () => {
+    setDragging(false);
+    onStockDragChange?.(false);
+    onClearMarks();
+    dragRef.current = null;
+  };
+  const handleDragOver = (event: DragEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.kind !== "stock") return;
+    const sameGroup = drag.fromThemeId === themeId;
+    if (sameGroup && (!dndEnabled || drag.code === row.code)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const copy = !sameGroup && event.shiftKey;
+    if (!sameGroup) onStockGroupDrop?.(copy ? "copy" : "move");
+    if (sameGroup || customSort) {
+      onRowMark(row.code, lowerHalf(event) ? "after" : "before");
+    }
+  };
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      onRowMark(row.code, null);
+    }
+  };
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.kind !== "stock") return;
+    event.preventDefault();
+    event.stopPropagation();
+    const after = lowerHalf(event);
+    const copy = event.shiftKey;
+    onClearMarks();
+    onStockDragChange?.(false);
+    dragRef.current = null;
+    if (drag.fromThemeId === themeId) {
+      if (dndEnabled && drag.code !== row.code) onReorderSymbol(drag.code, row.code, after);
+    } else {
+      onTransferStock(drag.fromThemeId, drag.code, copy, row.code, after);
+    }
+  };
+
+  if (!desktop) {
+    return (
+      <PhoneHeatmapRow
+        row={row}
+        liveQuote={liveQuote}
+        expected={expected}
+        side={side}
+        dragging={dragging}
+        dndEnabled={dndEnabled}
+        showMore={showMore}
+        dropMark={dropMark}
+        onContextMenu={handleContextMenu}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        onSend={onSend}
+        onMenu={onMenu}
+      />
+    );
+  }
   const rateMarks = (
     <span className="hm-list-rate" data-side={side} data-level={variant === "chip" ? rateIntensityLevel(rate, range) : undefined}>
       {rateText}
@@ -138,10 +219,7 @@ export const ListRow = memo(function ListRow({
           if ((event.target as Element).closest(".hm-list-row-more")) return;
           onSend(row);
         }}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          onMenu(row.code, event.clientX, event.clientY);
-        }}
+        onContextMenu={handleContextMenu}
         onKeyDown={(event) => {
           if (event.target !== event.currentTarget) return;
           if (event.key === "Enter" || event.key === " ") {
@@ -154,58 +232,11 @@ export const ListRow = memo(function ListRow({
           const box = event.currentTarget.getBoundingClientRect();
           onMenu(row.code, box.x, box.bottom);
         }}
-        onDragStart={(event) => {
-          if ((event.target as Element).closest(".hm-list-row-more")) {
-            event.preventDefault();
-            return;
-          }
-          event.stopPropagation();
-          event.dataTransfer.effectAllowed = "all";
-          event.dataTransfer.setData("text/plain", row.code);
-          dragRef.current = { kind: "stock", fromThemeId: themeId, code: row.code };
-          setDragging(true);
-          onStockDragChange?.(true);
-        }}
-        onDragEnd={() => {
-          setDragging(false);
-          onStockDragChange?.(false);
-          onClearMarks();
-          dragRef.current = null;
-        }}
-        onDragOver={(event) => {
-          const drag = dragRef.current;
-          if (!drag || drag.kind !== "stock") return;
-          const sameGroup = drag.fromThemeId === themeId;
-          if (sameGroup && (!dndEnabled || drag.code === row.code)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          const copy = !sameGroup && event.shiftKey;
-          if (!sameGroup) onStockGroupDrop?.(copy ? "copy" : "move");
-          if (sameGroup || customSort) {
-            onRowMark(row.code, lowerHalf(event) ? "after" : "before");
-          }
-        }}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-            onRowMark(row.code, null);
-          }
-        }}
-        onDrop={(event) => {
-          const drag = dragRef.current;
-          if (!drag || drag.kind !== "stock") return;
-          event.preventDefault();
-          event.stopPropagation();
-          const after = lowerHalf(event);
-          const copy = event.shiftKey;
-          onClearMarks();
-          onStockDragChange?.(false);
-          dragRef.current = null;
-          if (drag.fromThemeId === themeId) {
-            if (dndEnabled && drag.code !== row.code) onReorderSymbol(drag.code, row.code, after);
-          } else {
-            onTransferStock(drag.fromThemeId, drag.code, copy, row.code, after);
-          }
-        }}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
       >
         {variant === "stacked" ? (
           <>
@@ -468,7 +499,10 @@ const ListGroup = memo(function ListGroup({
   }, []);
 
   const openMenu = useCallback((code: SymbolCode, x: number, y: number) => {
-    root.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`)?.focus();
+    const target =
+      root.current?.querySelector<HTMLElement>(`.hm-list-row[data-code="${code}"]`) ??
+      root.current?.querySelector<HTMLElement>(`.hm-list-phone-row[data-code="${code}"] .phone-stock-row`);
+    target?.focus();
     setMenu({ code, kind: "actions", x, y });
   }, []);
 
@@ -546,6 +580,35 @@ const ListGroup = memo(function ListGroup({
         dragRef.current = null;
       }}
     >
+      {!desktop ? (
+        <PhoneHeatmapGroupBar
+          sectionKey={section.key}
+          title={section.title}
+          summary={summary}
+          rowCount={rows.length}
+          weightedSide={weightedSide}
+          weightedText={weightedText}
+          collapsed={collapsed}
+          adding={adding}
+          deleting={deleting}
+          renaming={renaming}
+          renameSlot={
+            <RenameField
+              title={section.title}
+              onCommit={(nextName) => onCommitRename(section.key, nextName)}
+              onCancel={onCancelRename}
+            />
+          }
+          groupMenuBtn={groupMenuBtn}
+          groupMenuOpen={groupMenuOpen}
+          groupMenuItems={groupMenuItems}
+          onToggle={onToggle}
+          onConfirmDelete={onConfirmDelete}
+          onCancelDelete={onCancelDelete}
+          onToggleGroupMenu={() => setGroupMenuOpen((open) => !open)}
+          onCloseGroupMenu={() => setGroupMenuOpen(false)}
+        />
+      ) : (
       <div
         className="hm-list-head"
         data-side={weightedSide}
@@ -724,6 +787,7 @@ const ListGroup = memo(function ListGroup({
           </span>
         )}
       </div>
+      )}
 
       {!collapsed && (
         <>

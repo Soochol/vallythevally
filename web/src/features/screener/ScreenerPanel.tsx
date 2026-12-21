@@ -54,6 +54,7 @@ import {
 } from "./pastEligibility";
 import { PastPeriodBar } from "./PastPeriodBar";
 import { type PastKeyboardFocusRequest, PastResults } from "./PastResultTable";
+import type { PhoneScreenerViewProps } from "./PhoneScreenerView";
 import { dropPendingOpen, type MinuteOpenSync, openResult, pendingResultCode } from "./resultActions";
 import { type ResultTableDiff, useResultDiff } from "./resultDiff";
 import { nextResult, resultKeyAction } from "./results";
@@ -128,8 +129,10 @@ export function ScreenerUpdatingMark() {
 export interface ScreenerSurface {
   readonly selectedSymbol: SymbolCode | null;
   readonly fitColumns: boolean;
+  readonly editingDraft?: boolean;
   readonly onOpenStock: (row: ScreenerRow, listSymbols: readonly SymbolCode[]) => void;
   readonly renderTable: (props: ScreenerTableSlotProps) => ReactNode;
+  readonly renderPhoneView: (props: PhoneScreenerViewProps) => ReactNode;
 }
 
 export function ScreenerPanel({
@@ -376,15 +379,16 @@ export function ScreenerPanel({
       sort: next,
     });
   }, [setPastSort, windowKey, pastResult, chosen, pastRunForScreen, pastRange.from, pastRange.to, runHistory]);
+  const allExtraColumns = [...columns.shown, ...columns.hidden];
   const tools = isPast
     ? screen && pastRows.length > 0 && <PastResultSortMenu sort={pastWindow.sort} onSort={handlePastSort} />
     : screen && rows.length > 0 && (
         <>
-          {pairRows && <ResultSortMenu sort={sort} extra={[...columns.shown, ...columns.hidden]} minute={minuteResult} onSort={setSort} />}
+          {pairRows && <ResultSortMenu sort={sort} extra={allExtraColumns} minute={minuteResult} onSort={setSort} />}
           <ScreenerColumnPicker conditions={screen.conditions} hidden={columns.hidden} minute={minuteResult} pairRows={pairRows} />
         </>
       );
-  const draftOpen = editing || dialogOpen;
+  const draftOpen = editing || dialogOpen || Boolean(surface?.editingDraft);
   const autoRunKey = !isPast && chosen && chosen.runnable.ok && !chosen.saving && !runBlocked && !(draftOpen && isDirty) ? screenKey(chosen.screen) : null;
   const autoRun = useRef(startLive);
   autoRun.current = startLive;
@@ -453,9 +457,49 @@ export function ScreenerPanel({
       onSearch={runPast}
     />
   ) : null;
+  const onPointerDownCapture = () => { lastTouchedWindow = id; };
+  const onFocusCapture = () => { lastTouchedWindow = id; if (id !== null) touchWindow(id); };
+  if (surface !== undefined) {
+    return surface.renderPhoneView({
+      panelRef: panel,
+      screenEditing,
+      screens,
+      entries: view.entries,
+      chosen,
+      screen,
+      run,
+      result,
+      searching,
+      livePhase: live.phase,
+      rows,
+      filteredRows,
+      diff: tableDiff,
+      onPurgeExited: resultDiff.purgeExited,
+      onlyBothBuy,
+      bothBuyKnown,
+      onToggleBothBuy: toggleBothBuy,
+      status,
+      statusError: statusQuery.isError ? statusQuery.error.message : null,
+      onRetryStatus: () => void statusQuery.refetch(),
+      showUpdateBand: band,
+      offline,
+      block,
+      runBlocked,
+      draftMinuteMode,
+      onMinuteModeChange: toggleMinuteMode,
+      onRun: runNow,
+      selected: active,
+      onSelect: select,
+      renderTable: surface.renderTable,
+      fittedExtra: columns.shown,
+      allExtraColumns,
+      onPointerDownCapture,
+      onFocusCapture,
+    });
+  }
   return (
-    <aside ref={panel} aria-label="스크리너" data-chart-control data-mode={effectiveMode} className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={() => { lastTouchedWindow = id; }} onFocusCapture={() => { lastTouchedWindow = id; if (id !== null) touchWindow(id); }}>
-      {id !== null && surface === undefined && (
+    <aside ref={panel} aria-label="스크리너" data-chart-control data-mode={effectiveMode} className="flex min-h-0 min-w-0 flex-1 flex-col" onPointerDownCapture={onPointerDownCapture} onFocusCapture={onFocusCapture}>
+      {id !== null && (
         <WindowHeadSlot windowId={id} slot="tools">
           <Segmented
             mode="radio"
@@ -512,7 +556,6 @@ export function ScreenerPanel({
               <Results
                 windowId={id}
                 fittedExtra={columns.shown}
-                renderTable={surface?.renderTable}
                 screen={screen}
                 draftMinuteMode={draftMinuteMode}
                 onMinuteModeChange={toggleMinuteMode}

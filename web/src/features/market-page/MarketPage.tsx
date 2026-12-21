@@ -3,9 +3,10 @@ import { useSearchParams } from "react-router";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import { useServerCalendarStore } from "../../api/serverMode";
-import { useMarketIndex } from "../../session/marketOverview";
 import { kstIsoDate } from "../../lib/kst";
 import { DEFAULT_TRADING_HOURS, describeMarketDay, SESSION_LABEL, type MarketSession, type TradingHours, tradingHoursForTime } from "../../lib/marketSession";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { useMarketIndex } from "../../session/marketOverview";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { EmptyState } from "../overlay/State";
@@ -20,6 +21,7 @@ import { FeaturedSection } from "./FeaturedSection";
 import { InstitutionDetailSection } from "./InstitutionDetailSection";
 import { LeadersSection } from "./LeadersSection";
 import { MarketBar } from "./MarketBar";
+import { PhoneMarketView } from "./PhoneMarketView";
 import { SectorsSection } from "./SectorsSection";
 import { TopSection } from "./TopSection";
 import { TurnoverCreditSection } from "./TurnoverCreditSection";
@@ -153,7 +155,7 @@ function buildMarketFreshness(
   };
 }
 
-export function MarketPage() {
+function DesktopMarketPage() {
   const [params, setParams] = useSearchParams();
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
@@ -233,4 +235,12 @@ export function MarketPage() {
       )}
     </PageFrame>
   );
+}
+
+export function MarketPage() {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
+  if (!desktop) {
+    return <PhoneMarketView />;
+  }
+  return <DesktopMarketPage />;
 }

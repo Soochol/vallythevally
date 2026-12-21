@@ -112,14 +112,22 @@ for (const { width, height } of surfaces) {
     const failed = await rowGeometry(first);
     await writeFile(info.outputPath("geometry.json"), JSON.stringify({ width, height, success, running, failed }, null, 2));
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("failed.png"), fullPage: true });
-    await first.getByRole("button").click({ timeout: 2_500 });
+    if (width! < 768) {
+      await first.click({ timeout: 2_500 });
+    } else {
+      await first.getByRole("button").click({ timeout: 2_500 });
+    }
     await expectChart(page, "가상전자");
     if (width! < 768) await openPanel(page, width!);
     expectWholeRow(success);
     expectWholeRow(running);
     expectWholeRow(failed);
     expectWholeRow(await rowGeometry(last));
-    await last.getByRole("button").click();
+    if (width! < 768) {
+      await last.click();
+    } else {
+      await last.getByRole("button").click();
+    }
     await expectChart(page, "가상정지");
     if (width! < 768) await openPanel(page, width!);
     await expect(resultSummary(page)).toHaveText(original!);
@@ -128,7 +136,7 @@ for (const { width, height } of surfaces) {
     await expectChart(page, "가상신규");
     if (width! < 768) await openPanel(page, width!);
     const selected = rowOf(page, "110090");
-    await expect(selected.getByRole("button")).toHaveAttribute("aria-current", "true");
+    await expect(width! < 768 ? selected : selected.getByRole("button")).toHaveAttribute("aria-current", "true");
     const keyboardGeometry = await rowGeometry(selected, false);
     expectWholeRow(keyboardGeometry);
     await writeFile(info.outputPath("keyboard-geometry.json"), JSON.stringify(keyboardGeometry, null, 2));
@@ -144,21 +152,28 @@ for (const { width, height } of surfaces) {
       await panel(page).getByRole("list", { name: "조건", exact: true }).scrollIntoViewIfNeeded();
       await expect(panel(page).getByRole("list", { name: "조건", exact: true }).getByRole("listitem")).toHaveCount(3);
       await closeEditorWindow(page);
+      for (const button of [editButton(page), panel(page).getByRole("button", { name: "스크리너 열 설정", exact: true })]) {
+        await button.scrollIntoViewIfNeeded();
+        await expect(button).toBeInViewport();
+      }
+      await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
+      await sortResults(page, "현재가");
+      await expect(results(page).getByRole("columnheader", { name: "현재가", exact: true })).toHaveAttribute("aria-sort", "descending");
     } else {
-      await panel(page).getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
-      const phoneEditor = page.getByRole("dialog", { name: "조건식 편집", exact: true });
-      await expect(phoneEditor.getByRole("list", { name: "조건", exact: true }).getByRole("listitem")).toHaveCount(3);
-      await phoneEditor.getByRole("button", { name: "닫기", exact: true }).click();
-      await expect(phoneEditor).toBeHidden();
+      const bottomTabs = page.getByRole("tablist", { name: "스크리너 하단 메뉴" });
+      await bottomTabs.getByRole("tab", { name: "조건", exact: true }).click();
+      await expect(page.getByTestId("phone-screener-cond-item")).toHaveCount(3);
+      await bottomTabs.getByRole("tab", { name: "결과", exact: true }).click();
+      await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
+      await page.getByTestId("phone-screener-options-btn").click();
+      const optionsSheet = page.getByTestId("phone-screener-options-sheet");
+      await expect(optionsSheet).toBeVisible();
+      const priceSort = optionsSheet.getByRole("radio", { name: /^현재가/ });
+      await priceSort.click();
+      await expect(priceSort).toHaveAttribute("aria-checked", "true");
+      await optionsSheet.getByRole("button", { name: "닫기", exact: true }).click();
+      await expect(optionsSheet).toBeHidden();
     }
-    for (const button of [editButton(page), panel(page).getByRole("button", { name: "스크리너 열 설정", exact: true })]) {
-      await button.scrollIntoViewIfNeeded();
-      await expect(button).toBeInViewport();
-    }
-    await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
-    if (width < 768) await results(page).getByRole("button", { name: "현재가", exact: true }).click();
-    else await sortResults(page, "현재가");
-    await expect(results(page).getByRole("columnheader", { name: "현재가", exact: true })).toHaveAttribute("aria-sort", "descending");
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
     scenario.reply("/api/screener/live", {
       body: { token: "0000000000000002.0000000000000002", cadence: "closed", nextCheckAt: null, result: currentResult() },
@@ -167,7 +182,11 @@ for (const { width, height } of surfaces) {
     await expect(results(page)).toHaveAttribute("aria-busy", "false");
     await expect(panel(page).getByRole("alert")).toHaveCount(0);
     expectWholeRow(await rowGeometry(first));
-    await first.getByRole("button").click();
+    if (width! < 768) {
+      await first.click();
+    } else {
+      await first.getByRole("button").click();
+    }
     await expectChart(page, "가상전자");
   });
 }
@@ -206,7 +225,11 @@ for (const [width, height] of [[320, 568], [1280, 600]]) {
     expectWholeRow(geometry);
     await writeFile(info.outputPath("long-error-geometry.json"), JSON.stringify(geometry, null, 2));
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("long-error-row.png"), fullPage: true });
-    await first.getByRole("button").click();
+    if (width! < 768) {
+      await first.click();
+    } else {
+      await first.getByRole("button").click();
+    }
     await expectChart(page, "가상전자");
     if (width! < 768) await openPanel(page, width!);
     await expect(resultSummary(page)).toHaveText(original!);

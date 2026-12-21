@@ -3,6 +3,7 @@ import { useEtfAccumulation, useEtfStock } from "../../api/etf";
 import type { EtfStockHolder } from "../../api/generated/EtfStockHolder";
 import { useSymbolSearch } from "../../api/queries";
 import { toward } from "../../lib/josa";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
@@ -64,6 +65,7 @@ function Holders({
   onOpenFund: (code: string) => void;
   onToggleBasket: (code: string) => void;
 }) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const [showAll, setShowAll] = useState(false);
   const holders = useEtfStock(code);
   const send = useSendSymbol();
@@ -87,6 +89,112 @@ function Holders({
   const activeCount = allRows.filter((row) => row.fund.style === "active").length;
   const passiveCount = allRows.length - activeCount;
   const topHolder = allRows[0] ?? null;
+
+  if (!desktop) {
+    return (
+      <>
+        <div className="phone-etf-subview-bar">
+          {drillBack !== null && (
+            <button type="button" className="phone-etf-btn" onClick={drillBack.onBack}>
+              ← {toward(drillBack.label)} 돌아가기
+            </button>
+          )}
+          <button
+            type="button"
+            className="phone-etf-btn"
+            aria-label={`${label} 연동 차트로 보내기`}
+            onClick={() => send({ code: holders.data.code, name: holders.data.name ?? undefined })}
+          >
+            차트로 보내기
+          </button>
+        </div>
+
+        <section className="phone-etf-card" aria-label="종목 요약">
+          <div className="phone-etf-sec-row">
+            <h2 className="phone-etf-sec-title">{label}</h2>
+            <span className="phone-etf-sec-meta">{holders.data.code}</span>
+          </div>
+          <div className="phone-etf-row-sub">
+            <span>담은 ETF {allRows.length}개</span>
+            <span>액티브 {activeCount} · 패시브 {passiveCount}</span>
+            <span className="etf-ma-cell">
+              <MaMarks ma={holders.data.ma} />
+            </span>
+          </div>
+        </section>
+
+        <section className="phone-etf-card" aria-label="담은 ETF">
+          <div className="phone-etf-sec-row">
+            <h3 className="phone-etf-sec-title">
+              {label} 담은 ETF {sortedRows.length}개
+            </h3>
+          </div>
+          {allRows.length > 0 && (
+            <div className="phone-etf-chip-wrap" role="group" aria-label="담은 ETF 유형">
+              {STYLE_CHOICES.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className="phone-etf-chip-btn"
+                  aria-pressed={styleFilter === option.value}
+                  onClick={() => onStyleFilter(option.value)}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {allRows.length === 0 ? (
+            <Notice title="이 종목을 담은 ETF가 없습니다" wide={false} />
+          ) : sortedRows.length === 0 ? (
+            <Notice title="선택한 유형의 ETF가 없습니다" wide={false} />
+          ) : (
+            <>
+              <ul className="phone-etf-list" aria-label="담은 ETF 목록">
+                {shownRows.map((row) => (
+                  <li key={row.fund.code}>
+                    <button
+                      type="button"
+                      className="phone-etf-row-btn"
+                      data-code={row.fund.code}
+                      aria-label={`${row.fund.name} 구성 보기`}
+                      onClick={() => onOpenFund(row.fund.code)}
+                    >
+                      <span className="phone-etf-row-main">
+                        <span className="phone-etf-row-title">{row.fund.name}</span>
+                        <span className="phone-etf-row-sub">
+                          <span>{row.fund.code}</span>
+                          <Badge tone={row.fund.style === "active" ? "accent" : "neutral"}>
+                            {row.fund.style === "active" ? "액티브" : "패시브"}
+                          </Badge>
+                        </span>
+                      </span>
+                      <span className="phone-etf-row-side">
+                        <span className="phone-etf-row-val">{formatPercent(row.weightBps)}</span>
+                        <span className="phone-etf-holder-bar" aria-hidden="true">
+                          <i style={{ width: `${Math.round((row.weightBps / heaviest) * 100)}%` }} />
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {sortedRows.length > VISIBLE_ROWS && (
+                <button
+                  type="button"
+                  className="phone-etf-btn"
+                  aria-expanded={showAll}
+                  onClick={() => setShowAll(!showAll)}
+                >
+                  {showAll ? `상위 ${VISIBLE_ROWS}개만 보기` : `모두 보기 (${sortedRows.length}개)`}
+                </button>
+              )}
+            </>
+          )}
+        </section>
+      </>
+    );
+  }
 
   return (
     <>

@@ -300,7 +300,7 @@ describe("PhoneShell self-chrome 페이지와 PhoneShellChromeContext", () => {
     expect(screen.getByTestId("outside-chrome").textContent).toBe("null");
   });
 
-  it.each(["journal", "backtest", "board"] as const)(
+  it.each(["journal", "backtest", "board", "market", "heatmap", "etf"] as const)(
     "%s 페이지에서는 상단 사이트 헤더를 숨기고 data-phone-chrome=self와 chrome 컨텍스트를 제공한다",
     async (pageId) => {
       const registry = createScreenRegistry({});
@@ -339,15 +339,15 @@ describe("PhoneShell self-chrome 페이지와 PhoneShellChromeContext", () => {
     },
   );
 
-  it("market 페이지에서는 상단 사이트 헤더를 유지하고 data-phone-chrome을 붙이지 않는다", () => {
+  it("ops 페이지에서는 상단 사이트 헤더를 유지하고 data-phone-chrome을 붙이지 않는다", () => {
     const registry = createScreenRegistry({});
     const { container } = renderWithQuery(
-      ["/market"],
-      <PhoneShell page="market" registry={registry} />,
+      ["/ops"],
+      <PhoneShell page="ops" registry={registry} />,
     );
 
     expect(screen.getByTestId("phone-site-header")).toBeTruthy();
-    const pane = container.querySelector<HTMLElement>('[data-phone-pane="page-market"]');
+    const pane = container.querySelector<HTMLElement>('[data-phone-pane="page-ops"]');
     expect(pane?.getAttribute("data-phone-chrome")).toBeNull();
     expect(screen.getByTestId("chrome-present").textContent).toBe("yes");
   });

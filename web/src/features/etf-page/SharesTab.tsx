@@ -2,6 +2,7 @@ import { type KeyboardEvent, type PointerEvent, useMemo, useRef, useState } from
 import { type EtfSharesDays, useEtfShares } from "../../api/etf";
 import type { EtfSharesPoint } from "../../api/generated/EtfSharesPoint";
 import { ApiRequestError } from "../../api/http";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -89,9 +90,11 @@ function makeScale(values: readonly number[], includeZero: boolean): AxisScale {
 function SharesComboChart({
   points,
   overlays,
+  desktop,
 }: {
   points: readonly EtfSharesPoint[];
   overlays: Record<SharesOverlayKey, boolean>;
+  desktop: boolean;
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -204,7 +207,9 @@ function SharesComboChart({
               일별 순유출
             </span>
             <span className="etf-lens-note">
-              구간 누적 {formatFlowWon(latest.cumNetFlowWon, true)} · 포인터나 좌우 화살표로 날짜별 좌수·자금·NAV를 봅니다
+              {desktop
+                ? `구간 누적 ${formatFlowWon(latest.cumNetFlowWon, true)} · 포인터나 좌우 화살표로 날짜별 좌수·자금·NAV를 봅니다`
+                : `구간 누적 ${formatFlowWon(latest.cumNetFlowWon, true)}`}
             </span>
           </>
         )}
@@ -437,6 +442,7 @@ interface SharesTabProps {
 }
 
 export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }: SharesTabProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const { days: daysOption, overlays: activeOverlays, order } = state;
   const [showAllLedger, setShowAllLedger] = useState(false);
   const overlays = useMemo<Record<SharesOverlayKey, boolean>>(
@@ -541,6 +547,144 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
     onChange({ ...state, order: nextSort(effectiveOrder, key) });
   };
 
+  if (!desktop) {
+    return (
+      <>
+        <SharesStatusBanner status={status} />
+
+        <section className="phone-etf-kpi-grid" aria-label="상장좌수 요약">
+          <div className="phone-etf-kpi">
+            <span className="phone-etf-kpi-label">현재 상장좌수</span>
+            <span className="phone-etf-kpi-val">{formatSharesCount(latest.listedShares)}</span>
+            <span className="phone-etf-kpi-sub">
+              전일 대비 {formatSharesCount(lastPoint.shareDelta, true)} ({formatSignedPercent(daySharePct)})
+            </span>
+          </div>
+          <div className="phone-etf-kpi">
+            <span className="phone-etf-kpi-label">순자산총액</span>
+            <span className="phone-etf-kpi-val">{formatAumWon(latest.aumWon)}</span>
+            <span className="phone-etf-kpi-sub">
+              NAV {Math.round(latest.nav).toLocaleString("ko-KR")}원
+            </span>
+          </div>
+          <div className="phone-etf-kpi">
+            <span className="phone-etf-kpi-label">5일 순유입</span>
+            <span
+              className="phone-etf-kpi-val"
+              data-direction={flowDirectionOf(latest.netFlow5dWon)}
+            >
+              {formatFlowWon(latest.netFlow5dWon, true)}
+            </span>
+            <span className="phone-etf-kpi-sub">좌수 {formatSignedPercent(latest.shareChange5dPct)}</span>
+          </div>
+          <div className="phone-etf-kpi">
+            <span className="phone-etf-kpi-label">20일 순유입</span>
+            <span
+              className="phone-etf-kpi-val"
+              data-direction={flowDirectionOf(latest.netFlow20dWon)}
+            >
+              {formatFlowWon(latest.netFlow20dWon, true)}
+            </span>
+            <span className="phone-etf-kpi-sub">좌수 {formatSignedPercent(latest.shareChange20dPct)}</span>
+          </div>
+        </section>
+
+        <section className="phone-etf-card" aria-label="상장좌수·자금 유출입 차트">
+          <div className="phone-etf-sec-row">
+            <h3 className="phone-etf-sec-title">상장좌수 · 추정 순유입</h3>
+            {hasSplit && <Badge tone="warning">분할 보정</Badge>}
+          </div>
+          <div className="phone-etf-chip-scroll" role="group" aria-label="시계열 기간">
+            {DAYS_CHOICES.map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                className="phone-etf-chip-btn"
+                aria-pressed={daysOption === opt.value}
+                onClick={() => onChange({ ...state, days: opt.value })}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="phone-etf-chip-scroll" role="group" aria-label="보조 추이선">
+            {OVERLAY_OPTIONS.map((option) => (
+              <button
+                key={option.key}
+                type="button"
+                className="phone-etf-chip-btn"
+                aria-pressed={overlays[option.key]}
+                onClick={() => toggleOverlay(option.key)}
+              >
+                <span className="etf-overlay-dot" data-tone={option.tone} aria-hidden="true" />
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <SharesComboChart points={points} overlays={overlays} desktop={false} />
+        </section>
+
+        <section className="phone-etf-card" aria-label="일별 상장좌수 원장">
+          <div className="phone-etf-sec-row">
+            <h3 className="phone-etf-sec-title">일별 내역 ({points.length}영업일)</h3>
+          </div>
+          <div className="phone-etf-chip-wrap">
+            <button type="button" className="phone-etf-btn" onClick={onOpenFlows}>
+              전체 자금 흐름
+            </button>
+            {inCatalog && (
+              <button type="button" className="phone-etf-btn" onClick={onOpenHistory}>
+                바뀐 종목 보기
+              </button>
+            )}
+          </div>
+          <div className="phone-etf-ledger-list">
+            {shownLedger.map((point) => (
+              <div key={point.date} className="phone-etf-ledger-row" data-date={point.date}>
+                <span className="phone-etf-row-main">
+                  <span className="phone-etf-row-title">
+                    {point.date} {point.splitAdjusted && <Badge tone="warning">분할보정</Badge>}
+                  </span>
+                  <span className="phone-etf-row-sub">
+                    <span>좌수 {formatSharesCount(point.listedShares)}</span>
+                    <span>
+                      {point.splitAdjusted
+                        ? "분할"
+                        : formatSharesCount(point.shareDelta, true)}
+                    </span>
+                  </span>
+                </span>
+                <span className="phone-etf-row-side">
+                  <span
+                    className="phone-etf-row-val"
+                    data-direction={flowDirectionOf(point.splitAdjusted ? 0 : point.netFlowWon)}
+                  >
+                    {point.splitAdjusted ? "0억" : formatFlowWon(point.netFlowWon, true)}
+                  </span>
+                  <span className="phone-etf-row-note">
+                    AUM {formatAumWon(point.aumWon)}
+                  </span>
+                </span>
+              </div>
+            ))}
+          </div>
+          {sortedLedger.length > LEDGER_VISIBLE_ROWS && (
+            <button
+              type="button"
+              className="phone-etf-btn"
+              aria-expanded={showAllLedger}
+              onClick={() => setShowAllLedger(!showAllLedger)}
+            >
+              {showAllLedger
+                ? `상위 ${LEDGER_VISIBLE_ROWS}개만 보기`
+                : `모두 보기 (${sortedLedger.length}개)`}
+            </button>
+          )}
+        </section>
+      </>
+    );
+  }
+
   return (
     <>
       <SharesStatusBanner status={status} />
@@ -582,7 +726,7 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
             />
           </div>
         </div>
-        <SharesComboChart points={points} overlays={overlays} />
+        <SharesComboChart points={points} overlays={overlays} desktop={true} />
       </section>
 
       <section className="etf-card etf-card-wide" aria-label="일별 상장좌수 원장">

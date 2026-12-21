@@ -127,11 +127,12 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "스크리너");
-    await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
+    await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "조건", exact: true }).click();
+    await page.getByTestId("phone-screener-name-btn").click();
 
-    const screenDialog = page.getByRole("dialog", { name: "조건식 편집" });
-    await expect(screenDialog).toBeVisible();
-    await screenDialog.getByRole("button", { name: "삭제", exact: true }).click();
+    const metaSheet = page.getByTestId("phone-screener-meta-sheet");
+    await expect(metaSheet).toBeVisible();
+    await metaSheet.getByRole("button", { name: "조건식 삭제", exact: true }).click();
 
     const nestedBackdrop = page.locator(".ui-dialog-backdrop[data-nested]");
     await expect(nestedBackdrop).toBeVisible();
@@ -141,7 +142,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
 
     await dragDown(page, innerHandle, 120, 10);
     await expect(nestedBackdrop).toBeHidden();
-    await expect(screenDialog).toBeVisible();
+    await expect(metaSheet).toBeVisible();
   });
 
   test("휴대폰 입력 요소들의 계산된 글자 크기가 16px 이상이다", async ({ page, scenario }) => {
@@ -170,12 +171,13 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
 
     await page.goto("/?screen=rank");
     await openPhoneMoreItem(page, "스크리너");
-    await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: /^조건 \d+개 편집$/ }).click();
-    const screenDialog = page.getByRole("dialog", { name: "조건식 편집" });
-    await expect(screenDialog).toBeVisible();
+    await page.getByRole("tablist", { name: "스크리너 하단 메뉴" }).getByRole("tab", { name: "조건", exact: true }).click();
+    await page.getByTestId("phone-screener-cond-item").first().click();
+    const condSheet = page.getByTestId("phone-screener-cond-sheet");
+    await expect(condSheet).toBeVisible();
     await expectInputsReadable(page);
-    await screenDialog.getByRole("button", { name: "조건 1 신고가 기간", exact: true }).click();
-    await expect(screenDialog.locator(".sentence-token-input")).toBeVisible();
+    await condSheet.getByRole("button", { name: "조건 1 신고가 기간", exact: true }).click();
+    await expect(condSheet.locator(".sentence-token-input")).toBeVisible();
     await expectInputsReadable(page);
 
     await page.goto("/heatmap");

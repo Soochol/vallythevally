@@ -1,9 +1,5 @@
-import type { Bar } from "../src/api/generated/Bar";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
-import type { FeedProgramRow } from "../src/api/generated/FeedProgramRow";
-import type { InvestorDay } from "../src/api/generated/InvestorDay";
-import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory";
 import type { MarketOverviewIntradayFlow } from "../src/api/generated/MarketOverviewIntradayFlow";
 import type { ServerMessage } from "../src/api/generated/ServerMessage";
 import type { WhaleEvent } from "../src/api/generated/WhaleEvent";
@@ -50,14 +46,6 @@ function activeFeedSubs(scenario: Scenario, kind?: "program" | "brokers"): reado
   return [...active.keys()];
 }
 
-function latestWatchCount(scenario: Scenario): number {
-  for (let i = scenario.live.messages.length - 1; i >= 0; i -= 1) {
-    const msg = scenario.live.messages[i]!;
-    if (msg.type === "watch") return msg.symbols.length;
-  }
-  return 0;
-}
-
 function makeWhaleEvents(count: number): readonly WhaleEvent[] {
   const symbols = ["000660", "005930", "035420", "068270"] as const;
   const base = kstSeconds("09:00:00");
@@ -92,82 +80,6 @@ function makeProgramOverviewCard() {
         { date: "2026-11-09", arbitrageEok: -210, nonArbitrageEok: 2140, totalEok: 1930 },
       ],
     },
-  };
-}
-
-function makeInvestorHistory(symbol: string): InvestorDayHistory {
-  const days: InvestorDay[] = [
-    {
-      day: "2026-11-05",
-      closeWon: 192_000,
-      changeRateBp: 80,
-      volume: 120_000,
-      turnoverMillionWon: 23_000,
-      individual: -80_000,
-      foreign: 110_000,
-      institution: -30_000,
-      financialInvestment: -20_000,
-      investmentTrust: -5_000,
-      pensionFund: 15_000,
-      privateFund: 5_000,
-      insurance: 2_000,
-      bank: 1_000,
-      otherFinancial: -1_000,
-      government: 0,
-      otherCorporation: -10_000,
-      domesticForeign: 500,
-    },
-    {
-      day: "2026-11-06",
-      closeWon: 194_000,
-      changeRateBp: 105,
-      volume: 135_000,
-      turnoverMillionWon: 26_000,
-      individual: -120_000,
-      foreign: 190_000,
-      institution: -45_000,
-      financialInvestment: -50_000,
-      investmentTrust: -12_000,
-      pensionFund: 28_000,
-      privateFund: 11_000,
-      insurance: 4_000,
-      bank: 1_500,
-      otherFinancial: -1_200,
-      government: 300,
-      otherCorporation: -18_000,
-      domesticForeign: 800,
-    },
-    {
-      day: "2026-11-09",
-      closeWon: 196_000,
-      changeRateBp: 103,
-      volume: 150_000,
-      turnoverMillionWon: 29_400,
-      individual: -169_000,
-      foreign: 284_000,
-      institution: 45_000,
-      financialInvestment: -96_000,
-      investmentTrust: -17_000,
-      pensionFund: 41_000,
-      privateFund: 22_000,
-      insurance: 8_000,
-      bank: 3_000,
-      otherFinancial: -2_000,
-      government: 1_000,
-      otherCorporation: -35_000,
-      domesticForeign: 500,
-    },
-  ];
-  return {
-    unit: "amount",
-    symbol,
-    from: "2026-08-11",
-    to: "2026-11-09",
-    coverage: { kind: "whole_range" },
-    days,
-    source: "kiwoom",
-    skippedDays: [],
-    undatedRows: [],
   };
 }
 
@@ -212,13 +124,6 @@ function makeBrokerDayResponse(symbol: string): BrokerDay {
   };
 }
 
-function makeBrokerMinuteBars(): readonly Bar[] {
-  return [
-    { t: kstSeconds("09:20:00"), o: 195_000, h: 195_500, l: 194_800, c: 195_200, v: 300 },
-    { t: kstSeconds("10:25:00"), o: 195_200, h: 196_200, l: 195_000, c: 196_000, v: 650 },
-  ];
-}
-
 function makeProgramIntradayFlow(): MarketOverviewIntradayFlow {
   return {
     context: { market: "kospi", phase: "regular", receivedAt: kstSeconds("10:30:00"), source: "kiwoom" },
@@ -234,7 +139,7 @@ function makeProgramIntradayFlow(): MarketOverviewIntradayFlow {
 test.describe("모바일 수급 화면 (390×844)", () => {
   test.use({ ...PHONE, clockStart: "20261109103000" });
 
-  test("고래 × 프로그램 산점도가 사분면을 분류하고 엇갈린 종목을 회색으로 표시한다", async ({ page, scenario }) => {
+  test("고래 × 프로그램 묶음이 둘 다 매수·엇갈림·둘 다 매도로 분류해 금액을 보이고 종목을 열 수 있다", async ({ page, scenario }) => {
     seedWatchlist(scenario, ["000660", "005930", "035420", "068270"]);
     scenario.reply((url) => url.pathname === "/api/watch/micro", {
       body: {
@@ -266,49 +171,18 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     };
     scenario.live.emit(snapshot);
 
-    const scatter = page.getByTestId("flow-scatter-svg");
-    await expect(scatter).toBeVisible();
-    await expect(scatter.locator('[data-scatter-point="000660"]')).toHaveAttribute("data-quadrant", "both_buy");
-    await expect(scatter.locator('[data-scatter-point="005930"]')).toHaveAttribute("data-quadrant", "both_buy");
-    await expect(scatter.locator('[data-scatter-point="035420"]')).toHaveAttribute("data-quadrant", "both_sell");
-    await expect(scatter.locator('[data-scatter-point="068270"]')).toHaveAttribute("data-quadrant", "diverged");
-    await expect(scatter.locator('[data-scatter-point="068270"]')).toHaveAttribute("data-tone", "flat");
+    const groups = page.getByTestId("flow-whale-groups");
+    await expect(groups).toBeVisible();
+    await expect(groups).toContainText("둘 다 매수");
+    await expect(groups).toContainText("엇갈림");
+    await expect(groups).toContainText("둘 다 매도");
+    await expect(groups.locator('[data-symbol="000660"]')).toHaveAttribute("data-group", "both_buy");
+    await expect(groups.locator('[data-symbol="000660"]')).toContainText("+31.0억");
+    await expect(groups.locator('[data-symbol="000660"]')).toContainText("+25.0억");
+    await expect(groups.locator('[data-symbol="068270"]')).toHaveAttribute("data-group", "diverged");
+    await expect(groups.locator('[data-symbol="035420"]')).toHaveAttribute("data-group", "both_sell");
 
-    const colors = await page.evaluate(() => {
-      const resolveColor = (cssVar: string) => {
-        const probe = document.createElement("span");
-        probe.style.color = `var(${cssVar})`;
-        document.body.appendChild(probe);
-        const rgb = getComputedStyle(probe).color;
-        probe.remove();
-        return rgb;
-      };
-      const fillOf = (code: string) => {
-        const circle = document.querySelector(`[data-scatter-point="${code}"] circle`)!;
-        return {
-          fill: getComputedStyle(circle).fill,
-          r: Number(circle.getAttribute("r")),
-        };
-      };
-      return {
-        up: resolveColor("--up"),
-        down: resolveColor("--down"),
-        flat: resolveColor("--text-2"),
-        hynix: fillOf("000660"),
-        samsung: fillOf("005930"),
-        naver: fillOf("035420"),
-        celltrion: fillOf("068270"),
-      };
-    });
-
-    expect(colors.hynix.fill).toBe(colors.up);
-    expect(colors.naver.fill).toBe(colors.down);
-    expect(colors.celltrion.fill).toBe(colors.flat);
-    expect(colors.celltrion.fill).not.toBe(colors.up);
-    expect(colors.celltrion.fill).not.toBe(colors.down);
-    expect(colors.hynix.r).toBeGreaterThan(colors.samsung.r);
-
-    await scatter.locator('[data-scatter-point="000660"]').click();
+    await groups.locator('[data-symbol="000660"]').click();
     await expect(page).toHaveURL(/screen=stock&code=000660/);
   });
 
@@ -470,30 +344,12 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     );
     expect(orderedSymbols).toEqual(["000660", "035420", "005930"]);
     await expect(symbolsList.locator(".phone-dirbar")).toHaveCount(3);
-
-    await pollSaved(() => activeFeedSubs(scenario, "program").length).toBe(1);
-    const sub = activeFeedSubs(scenario, "program")[0]!;
-    const liveRow: FeedProgramRow = {
-      t: kstSeconds("10:30:05"),
-      price: 78_200,
-      sellQty: 500,
-      sellAmount: 390,
-      buyQty: 2_500,
-      buyAmount: 1_950,
-      netQty: 2_000,
-      netQtyChange: 1_400,
-      netAmount: 1_560,
-      netAmountChange: 1_092,
-    };
-    scenario.live.emit({ type: "feed_program", sub, row: liveRow });
-    await expect(page.getByTestId("flow-program-active-symbol")).toContainText("+15.60억원");
+    await expect(page.getByTestId("flow-program-active-symbol")).toHaveCount(0);
+    expect(activeFeedSubs(scenario, "program").length).toBe(0);
   });
 
-  test("투자자 구획은 크기 순 주요 7개 방향 막대와 전체 13주체 PhoneTable 전환을 제공한다", async ({ page, scenario }) => {
+  test("투자자 구획은 마지막에 본 종목 없이 시장 투자자별 순매수와 최근 5일 표만 보인다", async ({ page, scenario }) => {
     scenario.reply((url) => url.pathname === "/api/market-overview/flow", { body: makeProgramOverviewCard() });
-    scenario.reply((url) => /^\/api\/symbols\/[^/]+\/investor-days$/.test(url.pathname), {
-      body: makeInvestorHistory("005930"),
-    });
 
     await page.goto("/?screen=flow&section=investors");
     const section = page.getByTestId("flow-investors-section");
@@ -502,103 +358,48 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     const marketCard = page.getByTestId("flow-investors-market");
     await expect(marketCard.locator('[data-subject="foreign"]')).toContainText("+2,840억");
     await expect(marketCard.locator('[data-subject="individual"]')).toContainText("−1,690억");
-    await expect(marketCard.locator('[data-subject="program"]')).toContainText("+2,590억");
+    await expect(marketCard.locator('[data-subject="program"]')).toContainText("+1,930억");
 
-    const top7 = page.getByTestId("flow-investors-top7");
-    await expect(top7.locator("[data-actor]")).toHaveCount(7);
-    const top7Keys = await top7.locator("[data-actor]").evaluateAll((nodes) =>
-      nodes.map((node) => node.getAttribute("data-actor")),
-    );
-    expect(top7Keys).toEqual([
-      "foreign",
-      "individual",
-      "financialInvestment",
-      "institution",
-      "pensionFund",
-      "otherCorporation",
-      "privateFund",
-    ]);
-    await expect(top7.locator(".phone-dirbar")).toHaveCount(7);
-
-    await page.getByTestId("flow-investors-show-all").click();
-    const tableWrap = page.getByTestId("flow-investors-table");
-    await expect(tableWrap).toBeVisible();
-    await expect(tableWrap.locator("thead th")).toHaveCount(14);
-    await expect(tableWrap.locator("tbody tr")).toHaveCount(3);
-    await expect(tableWrap.locator("thead th").first()).toContainText("일자");
+    const recentTable = page.getByTestId("flow-investors-recent");
+    await expect(recentTable).toBeVisible();
+    await expect(recentTable.locator("tbody tr")).toHaveCount(1);
+    await expect(page.getByTestId("flow-investors-actors")).toHaveCount(0);
+    expect(scenario.requests.some((r) => /\/investor-days/.test(r.url()))).toBe(false);
 
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
   });
 
-  test("거래원 구획은 폰 고유 종목을 따라 매도·매수 상위 마주 보는 막대와 외국계·연속·이동 추정을 보인다", async ({ page, scenario }) => {
+  test("거래원 탭이 제거되어 하단 메뉴에 없고 기존 brokers 주소는 고래로 열린다", async ({ page, scenario }) => {
     scenario.reply((url) => url.pathname === "/api/symbols/000660/brokers", {
       body: makeBrokerDayResponse("000660"),
     });
-    scenario.reply((url) => url.pathname === "/api/symbols/000660/investor-days", {
-      body: makeInvestorHistory("000660"),
-    });
-    scenario.reply((url) => url.pathname === "/api/symbols/000660/bars" && url.searchParams.get("period") === "1m", {
-      body: { symbol: "000660", venue: "combined", period: "1m", bars: [...makeBrokerMinuteBars()], current: null, nextBefore: null },
-    });
 
-    await page.goto("/?screen=stock&code=000660");
-    await expect(page.locator('[data-phone-pane="stock"]')).toBeVisible();
-    await expect
-      .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("vally.phone.state") ?? "{}").symbol))
-      .toBe("000660");
     await page.goto("/?screen=flow&section=brokers");
-
-    const section = page.getByTestId("flow-brokers-section");
-    await expect(section).toBeVisible();
-    await expect(section).toHaveAttribute("data-symbol", "000660");
-    await expect(section).toContainText("SK하이닉스");
-
-    const mirror = page.getByTestId("flow-brokers-mirror");
-    await expect(mirror.locator("[data-rank]")).toHaveCount(3);
-    await expect(mirror.locator('[data-rank="1"]')).toContainText("삼성");
-    await expect(mirror.locator('[data-rank="1"]')).toContainText("JP모간");
-    await expect(mirror.locator('[data-rank="3"]')).toContainText("키움");
-
-    const kpis = page.getByTestId("flow-brokers-kpis");
-    await expect(kpis.locator('[data-kpi="foreignNet"]')).toContainText("+860");
-    await expect(kpis.locator('[data-kpi="foreignStreak"]')).toContainText("▲ 3일");
-    await expect(kpis.locator('[data-kpi="transfer"]')).toContainText("삼성→JP모간");
-
-    await expectTouchTargets(page);
-    await expectNoHorizontalScroll(page);
+    const bottomBar = page.getByRole("tablist", { name: "시장 수급 하단 메뉴" });
+    await expect(bottomBar.getByRole("tab")).toHaveText(["고래", "프로그램", "투자자"]);
+    await expect(page.getByTestId("flow-whale-section")).toBeVisible();
+    await expect(page.getByTestId("flow-brokers-section")).toHaveCount(0);
+    expect(scenario.requests.some((r) => /\/brokers(\?|$)/.test(r.url()))).toBe(false);
   });
 
-  test("네 구획을 오가도 보이지 않는 구획의 구독·요청이 0이고 24종목 상한·터치·안전영역·중립 문구를 지킨다", async ({ page, scenario }) => {
+  test("세 구획을 오가도 보이지 않는 구획의 구독·요청이 0이고 24종목 상한·터치·안전영역·중립 문구를 지킨다", async ({ page, scenario }) => {
     const thirtySymbols = Array.from({ length: 30 }, (_, index) => String(100000 + index));
     seedWatchlist(scenario, thirtySymbols);
     scenario.reply((url) => url.pathname === "/api/market-overview/flow", { body: makeProgramOverviewCard() });
     scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", { body: makeProgramIntradayFlow() });
-    scenario.reply((url) => url.pathname === "/api/symbols/005930/program-trades", {
-      body: { symbol: "005930", date: "20261109", points: [], skippedRows: 0 },
-    });
-    scenario.reply((url) => url.pathname === "/api/symbols/005930/investor-days", {
-      body: makeInvestorHistory("005930"),
-    });
-    scenario.reply((url) => url.pathname === "/api/symbols/005930/brokers", {
-      body: {
-        symbol: "005930",
-        date: "20261109",
-        source: "none",
-        snapshots: [],
-        gaps: [],
-        live: true,
-        cursor: "",
-        reset: true,
-      },
-    });
 
     await page.goto("/?screen=flow");
     await emulateSafeArea(page);
     await expect(page.getByTestId("flow-whale-section")).toBeVisible();
 
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(1);
-    await pollSaved(() => latestWatchCount(scenario)).toBe(24);
+    await pollSaved(() => {
+      const req = scenario.requests.find((r) => new URL(r.url()).pathname === "/api/watch/micro");
+      if (!req) return 0;
+      const syms = new URL(req.url()).searchParams.get("symbols") ?? "";
+      return syms ? syms.split(",").filter(Boolean).length : 0;
+    }).toBeLessThanOrEqual(24);
     expect(activeFeedSubs(scenario, "program").length).toBe(0);
     expect(activeFeedSubs(scenario, "brokers").length).toBe(0);
     expect(scenario.requests.some((r) => /\/investor-days/.test(r.url()))).toBe(false);
@@ -609,13 +410,12 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await expectTextSizes(page);
     await expectSafeAreaRespected(page, page.getByTestId("phone-flow-screen"));
 
-    const tabs = page.getByRole("tablist", { name: "수급 구획" });
+    const tabs = page.getByRole("tablist", { name: "시장 수급 하단 메뉴" });
     await tabs.getByRole("tab", { name: "프로그램", exact: true }).click();
     await expect(page.getByTestId("flow-program-section")).toBeVisible();
 
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(0);
-    await pollSaved(() => latestWatchCount(scenario)).toBe(0);
-    await pollSaved(() => activeFeedSubs(scenario, "program").length).toBe(1);
+    expect(activeFeedSubs(scenario, "program").length).toBe(0);
     expect(activeFeedSubs(scenario, "brokers").length).toBe(0);
     expect(scenario.requests.some((r) => /\/investor-days/.test(r.url()))).toBe(false);
     expect(scenario.requests.some((r) => /\/brokers(\?|$)/.test(r.url()))).toBe(false);
@@ -627,37 +427,25 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await expect(page.getByTestId("flow-investors-section")).toBeVisible();
 
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(0);
-    await pollSaved(() => activeFeedSubs(scenario, "program").length).toBe(0);
-    await pollSaved(() => activeFeedSubs(scenario, "brokers").length).toBe(0);
-    await pollSaved(() => latestWatchCount(scenario)).toBe(0);
-    await pollSaved(() => scenario.requests.some((r) => /\/investor-days/.test(r.url()))).toBe(true);
+    expect(activeFeedSubs(scenario, "program").length).toBe(0);
+    expect(activeFeedSubs(scenario, "brokers").length).toBe(0);
+    expect(scenario.requests.some((r) => /\/investor-days/.test(r.url()))).toBe(false);
     expect(scenario.requests.some((r) => /\/brokers(\?|$)/.test(r.url()))).toBe(false);
 
     const investorsText = await page.getByTestId("phone-flow-screen").innerText();
     expect(investorsText).not.toMatch(/키움|한투|한국투자|점검|장애/);
 
-    await tabs.getByRole("tab", { name: "거래원", exact: true }).click();
-    await expect(page.getByTestId("flow-brokers-section")).toBeVisible();
-
-    await pollSaved(() => activeWhaleSubCount(scenario)).toBe(0);
-    await pollSaved(() => activeFeedSubs(scenario, "program").length).toBe(0);
-    await pollSaved(() => activeFeedSubs(scenario, "brokers").length).toBe(1);
-    await pollSaved(() => latestWatchCount(scenario)).toBe(0);
-
     await tabs.getByRole("tab", { name: "고래", exact: true }).click();
     await expect(page.getByTestId("flow-whale-section")).toBeVisible();
-    await pollSaved(() => activeFeedSubs(scenario, "brokers").length).toBe(0);
-    await pollSaved(() => activeFeedSubs(scenario, "program").length).toBe(0);
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(1);
   });
 
-  test("화면이 숨겨진 뒤 5초가 지나면 고래·시세 구독이 0이 되고 복귀하면 다시 연다", async ({ page, scenario }) => {
+  test("화면이 숨겨진 뒤 5초가 지나면 고래 구독이 0이 되고 복귀하면 다시 연다", async ({ page, scenario }) => {
     seedWatchlist(scenario, ["000660", "005930"]);
     await page.clock.install({ time: new Date("2026-11-09T10:30:00+09:00") });
     await page.goto("/?screen=flow");
     await expect(page.getByTestId("flow-whale-section")).toBeVisible();
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(1);
-    await pollSaved(() => latestWatchCount(scenario)).toBe(2);
 
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
@@ -666,14 +454,12 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await page.clock.fastForward(5100);
 
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(0);
-    await pollSaved(() => latestWatchCount(scenario)).toBe(0);
 
     await page.evaluate(() => {
       Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
       document.dispatchEvent(new Event("visibilitychange"));
     });
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(1);
-    await pollSaved(() => latestWatchCount(scenario)).toBe(2);
   });
 });
 

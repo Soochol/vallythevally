@@ -129,13 +129,15 @@ for (const slice of SLICES) {
   });
 }
 
-test("페이지 머리 아래 빈 띠가 사라지고 신선도 높이가 32px 이하다", async ({ page, scenario }) => {
+test("페이지 머리 아래 빈 띠가 사라지고 상태 표시가 머리글 한 줄(48px) 안에 들어간다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   for (const [label, path] of [["시장 종합", "/market"], ["히트맵", "/heatmap"]] as const) {
     await page.goto(path);
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
-    const freshnessHeight = await page.locator(".page-frame-freshness").evaluate((el) => Math.round(el.getBoundingClientRect().height));
-    expect(freshnessHeight).toBeLessThanOrEqual(32);
+    await expect(page.locator(".page-frame-freshness")).toHaveCount(0);
+    const header = page.getByTestId("phone-site-header");
+    await expect(header).toBeVisible();
+    expect((await header.boundingBox())!.height).toBeLessThanOrEqual(48.5);
   }
 });
 

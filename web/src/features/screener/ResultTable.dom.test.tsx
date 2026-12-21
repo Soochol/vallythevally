@@ -637,45 +637,46 @@ test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 60→2�
 
     renderWithProviders(<PhoneTableHarness />);
 
-    const firstWrap = document.querySelector<HTMLDivElement>(".phone-table-wrap")!;
+    const firstWrap = document.querySelector<HTMLDivElement>(".phone-vlist")!;
     Object.defineProperty(firstWrap, "clientHeight", { configurable: true, value: 400 });
     firstWrap.scrollTop = 2400;
     fireEvent.scroll(firstWrap);
-    expect(document.querySelector('tr[data-row="200055"]')).not.toBeNull();
+    expect(document.querySelector('button[data-row="200055"]')).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "2행으로 축소" }));
-    expect(document.querySelectorAll("tr[data-row]")).toHaveLength(2);
-    expect(document.querySelector('tr[data-row="200000"]')).not.toBeNull();
-    expect(document.querySelector('tr[data-row="200001"]')).not.toBeNull();
-    expect(document.querySelector<HTMLDivElement>(".phone-table-wrap")).toBe(firstWrap);
+    expect(document.querySelectorAll("button[data-row]")).toHaveLength(2);
+    expect(document.querySelector('button[data-row="200000"]')).not.toBeNull();
+    expect(document.querySelector('button[data-row="200001"]')).not.toBeNull();
+    expect(document.querySelector<HTMLDivElement>(".phone-vlist")).toBe(firstWrap);
 
     fireEvent.click(screen.getByRole("button", { name: "60행 복원" }));
-    expect(document.querySelector('tr[data-row="200000"]')).not.toBeNull();
+    expect(document.querySelector('button[data-row="200000"]')).not.toBeNull();
     firstWrap.scrollTop = 2000;
     fireEvent.scroll(firstWrap);
-    expect(document.querySelector('tr[data-row="200045"]')).not.toBeNull();
+    expect(document.querySelector('button[data-row="200045"]')).not.toBeNull();
 
     Object.defineProperty(firstWrap, "clientHeight", { configurable: true, value: 924 });
     firstWrap.scrollTop = 44 * 10;
+    fireEvent.scroll(firstWrap);
     act(() => {
       callbacks.at(-1)?.([], {} as ResizeObserver);
     });
-    expect(document.querySelectorAll("tr[data-row]").length).toBeLessThanOrEqual(PHONE_VIRTUAL_MAX_ROWS);
-    expect(document.querySelector('tr[data-row="200030"]')).not.toBeNull();
+    expect(document.querySelectorAll("button[data-row]").length).toBeLessThanOrEqual(PHONE_VIRTUAL_MAX_ROWS);
+    expect(document.querySelector('button[data-row="200030"]')).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "0행으로 비우기" }));
-    expect(document.querySelector(".phone-table-wrap")).toBeNull();
+    expect(document.querySelector(".phone-vlist")).toBeNull();
     expect(disconnected).toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "60행 복원" }));
-    const remountedWrap = document.querySelector<HTMLDivElement>(".phone-table-wrap")!;
+    const remountedWrap = document.querySelector<HTMLDivElement>(".phone-vlist")!;
     expect(remountedWrap).not.toBe(firstWrap);
     expect(observed.at(-1)).toBe(remountedWrap);
 
     Object.defineProperty(remountedWrap, "clientHeight", { configurable: true, value: 400 });
     remountedWrap.scrollTop = 2000;
     fireEvent.scroll(remountedWrap);
-    expect(document.querySelector('tr[data-row="200045"]')).not.toBeNull();
+    expect(document.querySelector('button[data-row="200045"]')).not.toBeNull();
   } finally {
     usePhoneShellStore.setState({ density: previousDensity });
     globalThis.ResizeObserver = OriginalResizeObserver;
@@ -711,12 +712,12 @@ function renderResultTable(table: TableKind, rows: readonly ScreenerRow[]) {
 }
 
 function rowOf(table: TableKind, code: SymbolCode): HTMLElement {
-  const selector = table === "phone" ? `tr[data-row="${code}"]` : `tr[data-code="${code}"]`;
+  const selector = table === "phone" ? `button[data-row="${code}"]` : `tr[data-code="${code}"]`;
   return document.querySelector<HTMLElement>(selector)!;
 }
 
 function scrollerOf(table: TableKind): HTMLElement {
-  return table === "phone" ? document.querySelector<HTMLElement>(".phone-table-wrap")! : document.querySelector<HTMLElement>("table")!.parentElement!;
+  return table === "phone" ? document.querySelector<HTMLElement>(".phone-vlist")! : document.querySelector<HTMLElement>("table")!.parentElement!;
 }
 
 function captureWatchRoute() {

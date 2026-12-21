@@ -1,6 +1,8 @@
 import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewFlowCard";
 import type { MarketOverviewIntradayFlow } from "../../api/generated/MarketOverviewIntradayFlow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { WhaleEvent } from "../../api/generated/WhaleEvent";
+import { MINUS } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { PHONE_MAX_QUOTE_SUBSCRIPTIONS, type PhoneDirection } from "../phone-ui/types";
 import { eokFromMillionWon } from "../program/program";
@@ -9,7 +11,6 @@ export const FLOW_SECTION_ITEMS = [
   { id: "whale", label: "고래" },
   { id: "program", label: "프로그램" },
   { id: "investors", label: "투자자" },
-  { id: "brokers", label: "거래원" },
 ] as const;
 
 export type FlowSectionId = (typeof FLOW_SECTION_ITEMS)[number]["id"];
@@ -59,129 +60,160 @@ export function classifyScatterQuadrant(
   return { quadrant: "diverged", tone: "flat" };
 }
 
-export interface ScatterPointInput {
+export interface WhaleProgramPairInput {
   readonly symbol: SymbolCode;
   readonly name: string;
   readonly whaleNetMillionWon: number;
   readonly programNetMillionWon: number;
-  readonly turnoverMillionWon: number;
 }
 
-export interface ScatterPoint {
+export interface WhaleProgramPairItem {
   readonly symbol: SymbolCode;
   readonly name: string;
   readonly whaleNetMillionWon: number;
   readonly programNetMillionWon: number;
-  readonly turnoverMillionWon: number;
+  readonly whaleNetEok: number;
+  readonly programNetEok: number;
+  readonly whaleDirection: PhoneDirection;
+  readonly programDirection: PhoneDirection;
   readonly quadrant: ScatterQuadrant;
   readonly tone: PhoneDirection;
-  readonly cx: number;
-  readonly cy: number;
-  readonly radius: number;
-  readonly labelX: number;
-  readonly labelAnchor: "start" | "end";
 }
 
-export interface ScatterPlotCounts {
-  readonly bothBuy: number;
-  readonly bothSell: number;
-  readonly diverged: number;
+export interface WhaleProgramGroup {
+  readonly id: ScatterQuadrant;
+  readonly label: string;
+  readonly tone: PhoneDirection;
+  readonly items: readonly WhaleProgramPairItem[];
 }
 
-export interface ScatterPlotLayout {
-  readonly width: number;
-  readonly height: number;
-  readonly centerX: number;
-  readonly centerY: number;
-  readonly points: readonly ScatterPoint[];
-  readonly counts: ScatterPlotCounts;
+export interface WhaleProgramGroupsModel {
+  readonly groups: readonly WhaleProgramGroup[];
+  readonly maxAbsMillionWon: number;
+  readonly totalCount: number;
 }
 
-const SCATTER_PAD_X = 24;
-const SCATTER_PAD_Y = 22;
-const MIN_DOT_RADIUS = 4.5;
-const MAX_DOT_RADIUS = 12;
+const WHALE_GROUP_ORDER: readonly {
+  readonly id: ScatterQuadrant;
+  readonly label: string;
+  readonly tone: PhoneDirection;
+}[] = [
+  { id: "both_buy", label: "둘 다 매수", tone: "up" },
+  { id: "diverged", label: "엇갈림", tone: "flat" },
+  { id: "both_sell", label: "둘 다 매도", tone: "down" },
+];
 
-export function buildScatterPlot(
-  inputs: readonly ScatterPointInput[],
-  width: number,
-  height: number,
-): ScatterPlotLayout {
-  const centerX = width / 2;
-  const centerY = height / 2;
+function directionOf(value: number): PhoneDirection {
+  return value > 0 ? "up" : value < 0 ? "down" : "flat";
+}
 
+export function buildWhaleProgramGroups(
+  inputs: readonly WhaleProgramPairInput[],
+): WhaleProgramGroupsModel {
   if (inputs.length === 0) {
-    return {
-      width,
-      height,
-      centerX,
-      centerY,
-      points: [],
-      counts: { bothBuy: 0, bothSell: 0, diverged: 0 },
-    };
+    return { groups: [], maxAbsMillionWon: 1, totalCount: 0 };
   }
 
-  let maxAbsWhale = 1;
-  let maxAbsProgram = 1;
-  let maxTurnover = 1;
-  for (const item of inputs) {
-    const absW = Math.abs(item.whaleNetMillionWon);
-    const absP = Math.abs(item.programNetMillionWon);
-    const turn = Math.max(0, item.turnoverMillionWon);
-    if (absW > maxAbsWhale) maxAbsWhale = absW;
-    if (absP > maxAbsProgram) maxAbsProgram = absP;
-    if (turn > maxTurnover) maxTurnover = turn;
-  }
+  let maxAbsMillionWon = 1;
+  const buckets = new Map<ScatterQuadrant, WhaleProgramPairItem[]>([
+    ["both_buy", []],
+    ["diverged", []],
+    ["both_sell", []],
+  ]);
 
-  const usableHalfX = centerX - SCATTER_PAD_X;
-  const usableHalfY = centerY - SCATTER_PAD_Y;
-  let bothBuy = 0;
-  let bothSell = 0;
-  let diverged = 0;
+  for (const input of inputs) {
+    const absWhale = Math.abs(input.whaleNetMillionWon);
+    const absProgram = Math.abs(input.programNetMillionWon);
+    if (absWhale > maxAbsMillionWon) maxAbsMillionWon = absWhale;
+    if (absProgram > maxAbsMillionWon) maxAbsMillionWon = absProgram;
 
-  const points: ScatterPoint[] = inputs.map((item) => {
-    const { quadrant, tone } = classifyScatterQuadrant(item.whaleNetMillionWon, item.programNetMillionWon);
-    if (quadrant === "both_buy") bothBuy += 1;
-    else if (quadrant === "both_sell") bothSell += 1;
-    else diverged += 1;
+    const { quadrant, tone } = classifyScatterQuadrant(
+      input.whaleNetMillionWon,
+      input.programNetMillionWon,
+    );
+    const whaleNetEok = eokFromMillionWon(input.whaleNetMillionWon);
+    const programNetEok = eokFromMillionWon(input.programNetMillionWon);
 
-    const normX = item.whaleNetMillionWon / maxAbsWhale;
-    const normY = item.programNetMillionWon / maxAbsProgram;
-    const cx = Number((centerX + normX * usableHalfX).toFixed(1));
-    const cy = Number((centerY - normY * usableHalfY).toFixed(1));
-
-    const safeTurnover = Math.max(0, item.turnoverMillionWon);
-    const ratio = Math.sqrt(safeTurnover / maxTurnover);
-    const radius = Number((MIN_DOT_RADIUS + ratio * (MAX_DOT_RADIUS - MIN_DOT_RADIUS)).toFixed(1));
-
-    const placeLeft = cx > width * 0.68;
-    const labelAnchor = placeLeft ? "end" : "start";
-    const labelX = Number((placeLeft ? cx - radius - 4 : cx + radius + 4).toFixed(1));
-
-    return {
-      symbol: item.symbol,
-      name: item.name,
-      whaleNetMillionWon: item.whaleNetMillionWon,
-      programNetMillionWon: item.programNetMillionWon,
-      turnoverMillionWon: safeTurnover,
+    buckets.get(quadrant)?.push({
+      symbol: input.symbol,
+      name: input.name,
+      whaleNetMillionWon: input.whaleNetMillionWon,
+      programNetMillionWon: input.programNetMillionWon,
+      whaleNetEok,
+      programNetEok,
+      whaleDirection: directionOf(whaleNetEok),
+      programDirection: directionOf(programNetEok),
       quadrant,
       tone,
-      cx,
-      cy,
-      radius,
-      labelX,
-      labelAnchor,
-    };
-  });
+    });
+  }
+
+  const groups: WhaleProgramGroup[] = [];
+  for (const meta of WHALE_GROUP_ORDER) {
+    const items = buckets.get(meta.id) ?? [];
+    if (items.length === 0) continue;
+    items.sort((a, b) => {
+      const magA = Math.abs(a.whaleNetMillionWon) + Math.abs(a.programNetMillionWon);
+      const magB = Math.abs(b.whaleNetMillionWon) + Math.abs(b.programNetMillionWon);
+      return magB - magA || a.symbol.localeCompare(b.symbol);
+    });
+    groups.push({
+      id: meta.id,
+      label: meta.label,
+      tone: meta.tone,
+      items,
+    });
+  }
 
   return {
-    width,
-    height,
-    centerX,
-    centerY,
-    points,
-    counts: { bothBuy, bothSell, diverged },
+    groups,
+    maxAbsMillionWon,
+    totalCount: inputs.length,
   };
+}
+
+const wholeFormat = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
+const oneDecimalFormat = new Intl.NumberFormat("ko-KR", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
+export function formatSignedPairEok(eok: number): string {
+  if (!Number.isFinite(eok) || eok === 0) return "0.0억";
+  const sign = eok > 0 ? "+" : MINUS;
+  const abs = Math.abs(eok);
+  if (abs >= 10_000) return `${sign}${oneDecimalFormat.format(abs / 10_000)}조`;
+  if (abs >= 1_000) return `${sign}${wholeFormat.format(Math.round(abs))}억`;
+  return `${sign}${oneDecimalFormat.format(abs)}억`;
+}
+
+export type WhaleScope = "mine" | "all";
+
+export type WhaleAmountPreset = 0 | 30_000_000 | 100_000_000 | 300_000_000;
+
+export const WHALE_BIG_TRADE_WON = 300_000_000;
+
+export const WHALE_AMOUNT_OPTIONS: readonly {
+  readonly value: WhaleAmountPreset;
+  readonly label: string;
+}[] = [
+  { value: 0, label: "전체 (1천만+)" },
+  { value: 30_000_000, label: "3천만 이상" },
+  { value: 100_000_000, label: "1억 이상" },
+  { value: 300_000_000, label: "3억 이상" },
+];
+
+export function filterWhaleEvents(
+  events: readonly WhaleEvent[],
+  scope: WhaleScope,
+  watchlistSet: ReadonlySet<SymbolCode>,
+  minAmountWon: number,
+): readonly WhaleEvent[] {
+  return events.filter((ev) => {
+    if (scope === "mine" && !watchlistSet.has(ev.symbol)) return false;
+    if (minAmountWon > 0 && ev.amountWon < minAmountWon) return false;
+    return true;
+  });
 }
 
 export interface ProgramKpiValues {
@@ -228,7 +260,7 @@ export function buildProgramOverview(
   const arbitrageEok = latestDay !== undefined ? latestDay.arbitrageEok : null;
 
   const metricForDirection = totalEok ?? lineValues.at(-1) ?? 0;
-  const direction: PhoneDirection = metricForDirection > 0 ? "up" : metricForDirection < 0 ? "down" : "flat";
+  const direction: PhoneDirection = directionOf(metricForDirection);
 
   return {
     kpis: { totalEok, nonArbitrageEok, arbitrageEok },
@@ -244,39 +276,24 @@ export interface ProgramSymbolBar {
   readonly direction: PhoneDirection;
 }
 
-export interface ActiveSymbolProgramNet {
-  readonly symbol: SymbolCode;
-  readonly netAmountMillionWon: number;
-}
-
 export function buildProgramSymbolBars(
   symbols: readonly SymbolCode[],
   microNetMillionWonBySymbol: ReadonlyMap<SymbolCode, number>,
-  activeSymbolProgram: ActiveSymbolProgramNet | null,
   nameOf: (code: SymbolCode) => string,
 ): readonly ProgramSymbolBar[] {
-  const bySymbol = new Map<SymbolCode, number>();
-  for (const code of symbols) {
-    const val = microNetMillionWonBySymbol.get(code);
-    if (val !== undefined) bySymbol.set(code, val);
-  }
-  if (
-    activeSymbolProgram !== null
-    && !isIndexCode(activeSymbolProgram.symbol)
-    && !bySymbol.has(activeSymbolProgram.symbol)
-  ) {
-    bySymbol.set(activeSymbolProgram.symbol, activeSymbolProgram.netAmountMillionWon);
-  }
-
   const bars: ProgramSymbolBar[] = [];
-  for (const [symbol, netMillionWon] of bySymbol) {
+  const seen = new Set<SymbolCode>();
+  for (const symbol of symbols) {
+    if (seen.has(symbol)) continue;
+    seen.add(symbol);
+    const netMillionWon = microNetMillionWonBySymbol.get(symbol);
+    if (netMillionWon === undefined) continue;
     const netEok = eokFromMillionWon(netMillionWon);
-    const direction: PhoneDirection = netEok > 0 ? "up" : netEok < 0 ? "down" : "flat";
     bars.push({
       symbol,
       name: nameOf(symbol),
       netEok,
-      direction,
+      direction: directionOf(netEok),
     });
   }
 

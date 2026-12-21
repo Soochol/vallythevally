@@ -1,11 +1,9 @@
 import { useMemo, useState } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { useMarketFlow, useMarketIntraday } from "../../session/marketOverview";
 import { useSymbolInfos } from "../../api/queries";
-import { isIndexCode } from "../../lib/symbol";
+import { useMarketFlow, useMarketIntraday } from "../../session/marketOverview";
 import { signedEok, toneOf } from "../market-page/marketFormat";
-import { formatQuantity, withSign } from "../market-window/format";
 import {
   DirectionBar,
   EmptyState,
@@ -15,10 +13,12 @@ import {
   Skeleton,
   Sparkline,
 } from "../phone-ui";
-import { eokFromMillionWon, formatEokAmount } from "../program/program";
-import { useProgramTape } from "../program/useProgramTape";
 import { useOverviewOn } from "../status/marketFeed";
-import { buildProgramOverview, buildProgramSymbolBars } from "./flowModel";
+import {
+  buildProgramOverview,
+  buildProgramSymbolBars,
+  formatSignedPairEok,
+} from "./flowModel";
 import { useWatchlistFlowData } from "./useWatchlistFlowData";
 
 const MARKET_OPTIONS: readonly SegmentedOption<Market>[] = [
@@ -27,29 +27,24 @@ const MARKET_OPTIONS: readonly SegmentedOption<Market>[] = [
 ];
 
 const SPARK_WIDTH = 358;
-const SPARK_HEIGHT = 84;
+const SPARK_HEIGHT = 104;
 
 export interface ProgramSectionProps {
-  readonly active: boolean;
   readonly live: boolean;
-  readonly symbol: SymbolCode;
   readonly onOpenStock: (symbol: SymbolCode) => void;
 }
 
 function formatKpiEok(value: number | null): string {
   if (value === null) return "—";
-  const prefix = value > 0 ? "▲ " : value < 0 ? "▼ " : "";
-  return `${prefix}${signedEok(Math.round(value))}`;
+  return signedEok(Math.round(value));
 }
 
-export function ProgramSection({ active, live, symbol, onOpenStock }: ProgramSectionProps) {
+export function ProgramSection({ live, onOpenStock }: ProgramSectionProps) {
   const [market, setMarket] = useState<Market>("kospi");
   const flowOn = useOverviewOn("flow");
   const intradayOn = useOverviewOn("intradayFlow");
   const marketFlow = useMarketFlow(market, "5", { enabled: live && flowOn });
   const marketIntraday = useMarketIntraday(market, { enabled: live && intradayOn });
-  const validSymbol = !isIndexCode(symbol);
-  const symbolProgram = useProgramTape(symbol, { active: active && validSymbol });
   const watchFlow = useWatchlistFlowData({ live, leaseQuotes: false });
 
   const overview = useMemo(
@@ -57,13 +52,7 @@ export function ProgramSection({ active, live, symbol, onOpenStock }: ProgramSec
     [marketFlow.data, marketIntraday.data],
   );
 
-  const requestedCodes = useMemo(() => {
-    const set = new Set<SymbolCode>(watchFlow.symbols);
-    if (!isIndexCode(symbol)) set.add(symbol);
-    return [...set];
-  }, [watchFlow.symbols, symbol]);
-
-  const symbolInfos = useSymbolInfos(requestedCodes);
+  const symbolInfos = useSymbolInfos(watchFlow.symbols);
   const nameByCode = useMemo(() => {
     const map = new Map<SymbolCode, string>();
     for (const info of symbolInfos) map.set(info.code, info.name);
@@ -83,12 +72,9 @@ export function ProgramSection({ active, live, symbol, onOpenStock }: ProgramSec
       buildProgramSymbolBars(
         watchFlow.symbols,
         microProgramMap,
-        symbolProgram.latest
-          ? { symbol, netAmountMillionWon: symbolProgram.latest.netAmountMillionWon }
-          : null,
         (code) => nameByCode.get(code) ?? code,
       ),
-    [watchFlow.symbols, microProgramMap, symbolProgram.latest, symbol, nameByCode],
+    [watchFlow.symbols, microProgramMap, nameByCode],
   );
 
   const maxAbsBar = useMemo(
@@ -99,25 +85,19 @@ export function ProgramSection({ active, live, symbol, onOpenStock }: ProgramSec
   const overviewPending = flowOn && marketFlow.isPending && overview.kpis.totalEok === null;
   const overviewFailed = flowOn && marketFlow.isError && overview.kpis.totalEok === null;
 
-  const activeLatest = symbolProgram.latest;
-
   return (
     <div className="phone-flow-scroll" data-testid="flow-program-section">
-      <section className="phone-flow-card" aria-label="프로그램 누적">
-        <div className="phone-flow-head">
-          <h2 className="phone-flow-heading">
-            <span>프로그램 누적</span>
-            <span className="phone-flow-sub">억 원</span>
-          </h2>
-          <Segmented<Market>
-            label="시장 선택"
-            size="sm"
-            options={MARKET_OPTIONS}
-            value={market}
-            onChange={setMarket}
-          />
-        </div>
+      <div className="phone-flow-market-switch">
+        <Segmented<Market>
+          label="시장 선택"
+          size="sm"
+          options={MARKET_OPTIONS}
+          value={market}
+          onChange={setMarket}
+        />
+      </div>
 
+      <section className="phone-flow-card" aria-label="프로그램 누적">
         {!flowOn ? (
           <EmptyState kind="none" title="현재 연결에서는 시장 프로그램 집계를 볼 수 없습니다" />
         ) : overviewPending ? (
@@ -131,7 +111,20 @@ export function ProgramSection({ active, live, symbol, onOpenStock }: ProgramSec
             }}
           />
         ) : (
-          <>
+          <div data-testid="flow-program-kpis">
+            <div className="phone-flow-program-top">
+              <span className="phone-flow-program-label">프로그램 누적</span>
+              <span className="phone-flow-program-total-group" data-kpi="total">
+                <span className="phone-flow-sub">전체</span>
+                <strong
+                  className="phone-flow-kv-val phone-flow-program-total num"
+                  data-tone={overview.kpis.totalEok === null ? "flat" : toneOf(overview.kpis.totalEok)}
+                >
+                  {formatKpiEok(overview.kpis.totalEok)}
+                </strong>
+              </span>
+            </div>
+
             <div className="phone-flow-spark-host" data-testid="flow-program-line">
               {overview.lineValues.length >= 2 ? (
                 <Sparkline
@@ -149,68 +142,47 @@ export function ProgramSection({ active, live, symbol, onOpenStock }: ProgramSec
               )}
             </div>
 
-            <div className="phone-flow-kv3" data-testid="flow-program-kpis">
-              <div className="phone-flow-kv" data-kpi="total">
+            <div className="phone-flow-program-summary num">
+              <span className="phone-flow-program-metric" data-kpi="nonArbitrage">
+                <span className="phone-flow-kv-label">비차익</span>
                 <span
-                  className="phone-flow-kv-val num"
-                  data-tone={overview.kpis.totalEok === null ? "flat" : toneOf(overview.kpis.totalEok)}
-                >
-                  {formatKpiEok(overview.kpis.totalEok)}
-                </span>
-                <span className="phone-flow-kv-label">전체</span>
-              </div>
-              <div className="phone-flow-kv" data-kpi="nonArbitrage">
-                <span
-                  className="phone-flow-kv-val num"
-                  data-tone={overview.kpis.nonArbitrageEok === null ? "flat" : toneOf(overview.kpis.nonArbitrageEok)}
+                  className="phone-flow-kv-val"
+                  data-tone={
+                    overview.kpis.nonArbitrageEok === null
+                      ? "flat"
+                      : toneOf(overview.kpis.nonArbitrageEok)
+                  }
                 >
                   {formatKpiEok(overview.kpis.nonArbitrageEok)}
                 </span>
-                <span className="phone-flow-kv-label">비차익</span>
-              </div>
-              <div className="phone-flow-kv" data-kpi="arbitrage">
+              </span>
+              <span className="phone-flow-program-metric" data-kpi="arbitrage">
+                <span className="phone-flow-kv-label">차익</span>
                 <span
-                  className="phone-flow-kv-val num"
-                  data-tone={overview.kpis.arbitrageEok === null ? "flat" : toneOf(overview.kpis.arbitrageEok)}
+                  className="phone-flow-kv-val"
+                  data-tone={
+                    overview.kpis.arbitrageEok === null
+                      ? "flat"
+                      : toneOf(overview.kpis.arbitrageEok)
+                  }
                 >
                   {formatKpiEok(overview.kpis.arbitrageEok)}
                 </span>
-                <span className="phone-flow-kv-label">차익</span>
-              </div>
+              </span>
             </div>
-          </>
+          </div>
         )}
-
-        {validSymbol && activeLatest !== undefined && (() => {
-          const netEok = eokFromMillionWon(activeLatest.netAmountMillionWon);
-          return (
-            <button
-              type="button"
-              className="phone-flow-symbol-banner"
-              data-testid="flow-program-active-symbol"
-              onClick={() => onOpenStock(symbol)}
-            >
-              <span className="phone-flow-symbol-left">
-                <span className="phone-flow-bar-name">{nameByCode.get(symbol) ?? symbol}</span>
-                <span className="phone-flow-sub num">
-                  순매수 {withSign(activeLatest.netQty, formatQuantity(Math.abs(activeLatest.netQty)))}주
-                </span>
-              </span>
-              <span className="phone-flow-symbol-right">
-                <span className="phone-flow-bar-val num" data-tone={toneOf(netEok)}>
-                  {withSign(netEok, formatEokAmount(Math.abs(netEok)))}
-                </span>
-              </span>
-            </button>
-          );
-        })()}
       </section>
 
-      <section className="phone-flow-card" aria-label="종목별 프로그램 순매수" data-testid="flow-program-symbols">
+      <section
+        className="phone-flow-card"
+        aria-label="종목별 프로그램 순매수"
+        data-testid="flow-program-symbols"
+      >
         <div className="phone-flow-head">
           <h2 className="phone-flow-heading">
             <span>종목별 순매수</span>
-            <span className="phone-flow-sub">관심종목 · 억 원</span>
+            <span className="phone-flow-sub">관심종목, 억 원</span>
           </h2>
         </div>
 
@@ -235,12 +207,11 @@ export function ProgramSection({ active, live, symbol, onOpenStock }: ProgramSec
                   <DirectionBar
                     value={bar.netEok}
                     maxAbs={maxAbsBar}
-                    width={96}
-                    label={`${bar.name} 프로그램 순매수 ${signedEok(bar.netEok)}`}
+                    width="100%"
+                    label={`${bar.name} 프로그램 순매수 ${formatSignedPairEok(bar.netEok)}`}
                   />
                   <span className="phone-flow-bar-val num" data-tone={bar.direction}>
-                    {bar.netEok > 0 ? "▲ " : bar.netEok < 0 ? "▼ " : ""}
-                    {signedEok(bar.netEok)}
+                    {formatSignedPairEok(bar.netEok)}
                   </span>
                 </button>
               </li>

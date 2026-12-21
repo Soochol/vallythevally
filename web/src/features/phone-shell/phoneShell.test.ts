@@ -7,20 +7,44 @@ import {
   buildPhoneUrl,
   createScreenRegistry,
   createVisibilityGate,
+  DEFAULT_ETF_FUND_TAB,
+  DEFAULT_ETF_TAB,
+  DEFAULT_FLOW_TAB,
+  DEFAULT_HEATMAP_TAB,
+  DEFAULT_MARKET_TAB,
   DEFAULT_RANK_TAB,
+  DEFAULT_SCREENER_TAB,
   DEFAULT_STOCK_SECTION,
   DEFAULT_WATCH_TAB,
+  isPhoneEtfFundTabId,
+  isPhoneEtfTabId,
+  isPhoneFlowTabId,
+  isPhoneHeatmapTabId,
+  isPhoneMarketTabId,
   isPhoneRankTabId,
+  isPhoneScreenerTabId,
   isPhoneStockSectionId,
   isPhoneWatchTabId,
+  normalizeEtfFundTab,
+  normalizeEtfTab,
+  normalizeFlowTab,
+  normalizeHeatmapTab,
+  normalizeMarketTab,
   normalizePersistedWatchTab,
   normalizeRankTab,
+  normalizeScreenerTab,
   normalizeStockSection,
   normalizeWatchTab,
   parsePhoneRoute,
+  PHONE_ETF_FUND_TABS,
+  PHONE_ETF_TABS,
+  PHONE_FLOW_TABS,
+  PHONE_HEATMAP_TABS,
+  PHONE_MARKET_TABS,
   PHONE_PRIMARY_SCREENS,
   PHONE_RANK_TABS,
   PHONE_SCREEN_NAMES,
+  PHONE_SCREENER_TABS,
   PHONE_VISIBILITY_GRACE_MS,
   PHONE_WATCH_TABS,
   resolvePhoneHeaderTitle,
@@ -139,6 +163,56 @@ describe("폰 주소 파싱과 직렬화", () => {
     expect(isPhoneRankTabId("unknown")).toBe(false);
     expect(normalizeRankTab("program")).toBe("program");
     expect(normalizeRankTab("unknown")).toBe("tradeAmount");
+  });
+
+  it("시장·히트맵·수급·ETF·ETF상세·스크리너 탭 식별자를 검증하고 알 수 없는 값은 기본값으로 정규화한다", () => {
+    expect(PHONE_MARKET_TABS).toEqual(["flow", "rotation", "breadth"]);
+    expect(DEFAULT_MARKET_TAB).toBe("flow");
+    expect(isPhoneMarketTabId("rotation")).toBe(true);
+    expect(isPhoneMarketTabId("unknown")).toBe(false);
+    expect(normalizeMarketTab("breadth")).toBe("breadth");
+    expect(normalizeMarketTab("unknown")).toBe("flow");
+    expect(normalizeMarketTab(null)).toBe("flow");
+
+    expect(PHONE_HEATMAP_TABS).toEqual(["board", "list"]);
+    expect(DEFAULT_HEATMAP_TAB).toBe("board");
+    expect(isPhoneHeatmapTabId("list")).toBe(true);
+    expect(isPhoneHeatmapTabId("grid")).toBe(false);
+    expect(normalizeHeatmapTab("list")).toBe("list");
+    expect(normalizeHeatmapTab("unknown")).toBe("board");
+    expect(normalizeHeatmapTab(undefined)).toBe("board");
+
+    expect(PHONE_FLOW_TABS).toEqual(["whale", "program", "investors"]);
+    expect(DEFAULT_FLOW_TAB).toBe("whale");
+    expect(isPhoneFlowTabId("investors")).toBe(true);
+    expect(isPhoneFlowTabId("unknown")).toBe(false);
+    expect(normalizeFlowTab("program")).toBe("program");
+    expect(normalizeFlowTab("unknown")).toBe("whale");
+    expect(normalizeFlowTab(null)).toBe("whale");
+
+    expect(PHONE_ETF_TABS).toEqual(["list", "flows", "accumulation"]);
+    expect(DEFAULT_ETF_TAB).toBe("list");
+    expect(isPhoneEtfTabId("accumulation")).toBe(true);
+    expect(isPhoneEtfTabId("unknown")).toBe(false);
+    expect(normalizeEtfTab("flows")).toBe("flows");
+    expect(normalizeEtfTab("unknown")).toBe("list");
+    expect(normalizeEtfTab(null)).toBe("list");
+
+    expect(PHONE_ETF_FUND_TABS).toEqual(["holdings", "history", "shares"]);
+    expect(DEFAULT_ETF_FUND_TAB).toBe("holdings");
+    expect(isPhoneEtfFundTabId("shares")).toBe(true);
+    expect(isPhoneEtfFundTabId("unknown")).toBe(false);
+    expect(normalizeEtfFundTab("history")).toBe("history");
+    expect(normalizeEtfFundTab("unknown")).toBe("holdings");
+    expect(normalizeEtfFundTab(null)).toBe("holdings");
+
+    expect(PHONE_SCREENER_TABS).toEqual(["results", "conditions", "saved"]);
+    expect(DEFAULT_SCREENER_TAB).toBe("results");
+    expect(isPhoneScreenerTabId("conditions")).toBe(true);
+    expect(isPhoneScreenerTabId("unknown")).toBe(false);
+    expect(normalizeScreenerTab("saved")).toBe("saved");
+    expect(normalizeScreenerTab("unknown")).toBe("results");
+    expect(normalizeScreenerTab(null)).toBe("results");
   });
 });
 
@@ -503,6 +577,61 @@ describe("폰 고유 상태 분리(Q5)", () => {
       usePhoneShellStore.getState().hydrateFromStorage();
       expect(usePhoneShellStore.getState().watchTab).toBe("list");
       expect(usePhoneShellStore.getState().rankTab).toBe("gainers");
+
+      usePhoneShellStore.getState().setMarketTab("breadth");
+      usePhoneShellStore.getState().setHeatmapTab("list");
+      usePhoneShellStore.getState().setFlowTab("investors");
+      usePhoneShellStore.getState().setEtfTab("accumulation");
+      usePhoneShellStore.getState().setEtfFundTab("shares");
+      usePhoneShellStore.getState().setScreenerTab("conditions");
+
+      expect(usePhoneShellStore.getState()).toMatchObject({
+        marketTab: "breadth",
+        heatmapTab: "list",
+        flowTab: "investors",
+        etfTab: "accumulation",
+        etfFundTab: "shares",
+        screenerTab: "conditions",
+      });
+
+      usePhoneShellStore.setState({
+        marketTab: "flow",
+        heatmapTab: "board",
+        flowTab: "whale",
+        etfTab: "list",
+        etfFundTab: "holdings",
+        screenerTab: "results",
+      });
+      usePhoneShellStore.getState().hydrateFromStorage();
+      expect(usePhoneShellStore.getState()).toMatchObject({
+        marketTab: "breadth",
+        heatmapTab: "list",
+        flowTab: "investors",
+        etfTab: "accumulation",
+        etfFundTab: "shares",
+        screenerTab: "conditions",
+      });
+
+      data.set(
+        "vally.phone.state",
+        JSON.stringify({
+          marketTab: "invalid",
+          heatmapTab: "invalid",
+          flowTab: "invalid",
+          etfTab: "invalid",
+          etfFundTab: "invalid",
+          screenerTab: "invalid",
+        }),
+      );
+      usePhoneShellStore.getState().hydrateFromStorage();
+      expect(usePhoneShellStore.getState()).toMatchObject({
+        marketTab: "flow",
+        heatmapTab: "board",
+        flowTab: "whale",
+        etfTab: "list",
+        etfFundTab: "holdings",
+        screenerTab: "results",
+      });
     } finally {
       vi.unstubAllGlobals();
     }

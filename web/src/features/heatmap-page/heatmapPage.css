@@ -68,7 +68,7 @@
 .hm-auto-sheet-status { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--touch-min); padding: 0 var(--s2); border-radius: var(--r-s); background: var(--hover); color: var(--text-2); font-size: var(--fs-s); text-align: left; }
 .hm-auto-sheet-status:hover { background: var(--raised); color: var(--text); }
 .hm-auto-sheet-status[data-failed="true"] { color: var(--warning); }
-.hm-auto-toast { position: fixed; right: var(--s3); bottom: calc(var(--phone-tabs-h) + var(--safe-bottom) + var(--s3)); left: var(--s3); z-index: var(--z-notice); display: flex; align-items: center; gap: var(--s2); min-height: var(--touch-min); padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--overlay); box-shadow: var(--shadow-s); color: var(--text); font-size: var(--fs-s); }
+.hm-auto-toast { position: fixed; right: var(--s3); bottom: calc(var(--phone-bottom-bar-h) + var(--safe-bottom) + var(--s2)); left: var(--s3); z-index: var(--z-notice); display: flex; align-items: center; gap: var(--s2); min-height: var(--touch-min); padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--overlay); box-shadow: var(--shadow-s); color: var(--text); font-size: var(--fs-s); }
 .hm-auto-toast-text { flex: 1; min-width: 0; }
 .hm-auto-toast-btn { flex: none; }
 

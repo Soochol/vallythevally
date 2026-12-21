@@ -4,6 +4,7 @@ import { etfFundQuery } from "../../api/etf";
 import type { EtfFundDetail } from "../../api/generated/EtfFundDetail";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
 import { toward } from "../../lib/josa";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { Failure, Loading, Notice } from "./EtfStates";
@@ -53,6 +54,7 @@ function UniqueBetColumn({
   onPick: (item: WeightedHolding) => void;
   onOpenReverse: (stockCode: string) => void;
 }) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? items : items.slice(0, UNIQUE_VISIBLE);
   return (
@@ -69,21 +71,23 @@ function UniqueBetColumn({
               <li key={item.code} className="etf-unique-item" data-code={item.code}>
                 <button
                   type="button"
-                  className="etf-unique-pick"
-                  aria-label={`${item.name} 연동 차트로 보내기`}
-                  onClick={() => onPick(item)}
+                  className={desktop ? "etf-unique-pick" : "phone-etf-row-btn"}
+                  aria-label={desktop ? `${item.name} 연동 차트로 보내기` : `${item.name} 담은 ETF 보기`}
+                  onClick={() => (desktop ? onPick(item) : onOpenReverse(item.code))}
                 >
                   <span className="etf-unique-name">{item.name}</span>
                   <span className="etf-num etf-unique-weight">{formatPercent(item.weightBps)}</span>
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  aria-label={`${item.name} 역추적`}
-                  onClick={() => onOpenReverse(item.code)}
-                >
-                  역추적
-                </button>
+                {desktop && (
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    aria-label={`${item.name} 역추적`}
+                    onClick={() => onOpenReverse(item.code)}
+                  >
+                    역추적
+                  </button>
+                )}
               </li>
             ))}
           </ul>
@@ -268,12 +272,15 @@ export function OverlapTab({
   onChange,
   onOpenReverse,
 }: OverlapTabProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const details = useQueries({ queries: basket.map((code) => etfFundQuery(code)) });
 
   if (basket.length < 2) {
     return (
       <Notice title="비교할 ETF를 2개 이상 담으세요">
-        왼쪽 목록의 "비교"로 최대 {BASKET_LIMIT}개까지 담으면 겹침 행렬이 보입니다. 지금 {basket.length}개 담았습니다.
+        {desktop
+          ? `왼쪽 목록의 "비교"로 최대 ${BASKET_LIMIT}개까지 담으면 겹침 행렬이 보입니다. 지금 ${basket.length}개 담았습니다.`
+          : `오른쪽 위 메뉴(⋯)의 "비교에 담기"로 최대 ${BASKET_LIMIT}개까지 담으면 겹침 행렬이 보입니다. 지금 ${basket.length}개 담았습니다.`}
       </Notice>
     );
   }

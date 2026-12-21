@@ -1,34 +1,20 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import {
-  hasMinuteConditions,
-  isRankColumn,
-  type ResultSort,
-  type ResultSortKey,
-  SCREENER_COLUMN_LABEL,
-  type ScreenerExtraColumn,
-} from "../../lib/screener";
-import { WATCH_COLUMN_LABEL } from "../../lib/watchlist";
+import type { ResultSort, ScreenerExtraColumn } from "../../lib/screener";
 import { useScreenerStore } from "../../stores/screener";
+import { ClockIcon } from "../../ui/icons";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
-import { PhoneTable, type PhoneTableColumn } from "../phone-ui/PhoneTable";
-import { PHONE_DENSITY_HEIGHT, PHONE_VIRTUAL_MAX_ROWS, PHONE_VIRTUAL_OVERSCAN } from "../phone-ui/types";
-import { computeVirtualWindow } from "../phone-ui/VirtualList";
-import {
-  computeColumnMaxes,
-  renderExtraContent,
-  renderNameContent,
-  renderPriceContent,
-  renderRateContent,
-} from "./resultCellHelpers";
+import { PhoneStockRow } from "../phone-ui/PhoneStockRow";
+import { PHONE_DENSITY_HEIGHT } from "../phone-ui/types";
+import { VirtualList } from "../phone-ui/VirtualList";
+import { formatScreenerRowSubtext } from "./phoneScreenerModel";
 import type { ResultTableDiff } from "./resultDiff";
 import { activeScreenerColumns } from "./ScreenerColumnPicker";
 import "../../styles/screener-live.css";
-
-const FIRST_PAINT_HEIGHT = 640;
+import "./phoneScreener.css";
 
 export interface PhoneResultTableProps {
   readonly screen: Screen;
@@ -49,159 +35,101 @@ export const PhoneResultTable = memo(function PhoneResultTable({
   rows,
   selected,
   fittedExtra,
-  sort,
   diff = null,
   onPurgeExited,
-  onSort,
   onSelect,
 }: PhoneResultTableProps) {
-  const [tableWrapEl, setTableWrapEl] = useState<HTMLDivElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const phoneDensity = usePhoneShellStore((s) => s.density);
   const phoneRowHeight = PHONE_DENSITY_HEIGHT[phoneDensity];
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
-  const showBars = useScreenerStore((s) => s.showBars);
-  const [viewport, setViewport] = useState(() => ({
-    top: 0,
-    height: FIRST_PAINT_HEIGHT,
-    rowHeight: phoneRowHeight,
-  }));
-
-  const scroller = tableWrapEl;
-
-  const measureViewport = useCallback(() => {
-    if (!scroller) {
-      setViewport((prev) => (prev.rowHeight === phoneRowHeight ? prev : { ...prev, rowHeight: phoneRowHeight }));
-      return;
-    }
-    const top = Math.floor(Math.max(0, scroller.scrollTop) / phoneRowHeight) * phoneRowHeight;
-    const height = scroller.clientHeight > 0 ? scroller.clientHeight : FIRST_PAINT_HEIGHT;
-    setViewport((prev) =>
-      prev.top === top && prev.height === height && prev.rowHeight === phoneRowHeight
-        ? prev
-        : { top, height, rowHeight: phoneRowHeight },
-    );
-  }, [phoneRowHeight, scroller]);
-
-  useLayoutEffect(() => {
-    measureViewport();
-    if (!scroller) return;
-    scroller.addEventListener("scroll", measureViewport, { passive: true });
-    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureViewport) : null;
-    observer?.observe(scroller);
-    return () => {
-      scroller.removeEventListener("scroll", measureViewport);
-      observer?.disconnect();
-    };
-  }, [measureViewport, scroller]);
-
-  const maxTop = Math.max(0, rows.length * phoneRowHeight - viewport.height);
-  const clampedTop = Math.min(viewport.top, maxTop);
-
-  useLayoutEffect(() => {
-    if (scroller && scroller.scrollTop > 0) {
-      const maxDomScroll =
-        scroller.scrollHeight > 0 ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : maxTop;
-      if (scroller.scrollTop > maxDomScroll) {
-        scroller.scrollTop = maxDomScroll;
-      }
-    }
-    setViewport((prev) => {
-      const nextTop = Math.min(prev.top, maxTop);
-      return nextTop === prev.top ? prev : { ...prev, top: nextTop };
-    });
-  }, [maxTop, scroller]);
-
-  useEffect(() => {
-    if (!selected) return;
-    if (!scroller) return;
-    const row = scroller.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(selected)}"]`);
-    if (row) {
-      row.scrollIntoView({ block: "center" });
-      return;
-    }
-    const index = rows.findIndex((candidate) => candidate.symbol === selected);
-    if (index >= 0) {
-      scroller.scrollTop = Math.max(0, index * viewport.rowHeight - Math.floor(scroller.clientHeight / 2));
-      measureViewport();
-    }
-  }, [selected, scroller, rows, viewport.rowHeight, measureViewport]);
 
   const activeExtra = useMemo(
     () => fittedExtra ?? activeScreenerColumns(screen.conditions, extraColumns, hiddenAutoColumns),
     [fittedExtra, screen.conditions, extraColumns, hiddenAutoColumns],
   );
-  const isMinuteResult = useMemo(
-    () => hasMinuteConditions(screen) || rows.some((row) => row.matchedAt !== undefined),
-    [screen, rows],
-  );
-  const maxes = useMemo(() => computeColumnMaxes(rows), [rows]);
 
-  const phoneColumns = useMemo<
-    readonly [PhoneTableColumn<ScreenerRow, ResultSortKey>, ...PhoneTableColumn<ScreenerRow, ResultSortKey>[]]
-  >(() => {
-    const nameCol: PhoneTableColumn<ScreenerRow, ResultSortKey> = {
-      key: "name",
-      label: "종목",
-      align: "left",
-      sortable: true,
-      defaultSort: "asc",
-      render: (row) => {
-        const tracked = diff?.entries.get(row.symbol);
-        const showNewBadge = tracked?.status.kind === "entered";
-        return renderNameContent(row, showNewBadge);
-      },
-    };
-    const priceCol: PhoneTableColumn<ScreenerRow, ResultSortKey> = {
-      key: "close",
-      label: WATCH_COLUMN_LABEL.price,
-      align: "right",
-      numeric: true,
-      sortable: true,
-      render: (row) => renderPriceContent(row, asOf),
-    };
-    const rateCol: PhoneTableColumn<ScreenerRow, ResultSortKey> = {
-      key: "changeRate",
-      label: "등락률",
-      align: "right",
-      numeric: true,
-      sortable: true,
-      render: (row) => renderRateContent(row),
-    };
-    const extraCols: PhoneTableColumn<ScreenerRow, ResultSortKey>[] = activeExtra.map((col) => ({
-      key: col,
-      label: col === "matchedDate" && isMinuteResult ? "기준 봉" : SCREENER_COLUMN_LABEL[col],
-      align: "right",
-      numeric: true,
-      sortable: true,
-      defaultSort: isRankColumn(col) ? "asc" : "desc",
-      render: (row) => renderExtraContent(col, row, screen, asOf, showBars, maxes, true),
-    }));
-    return [nameCol, priceCol, rateCol, ...extraCols];
-  }, [activeExtra, asOf, diff, isMinuteResult, maxes, screen, showBars]);
+  useEffect(() => {
+    if (!selected) return;
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const rowEl = scroller.querySelector<HTMLElement>(`button[data-row="${CSS.escape(selected)}"]`);
+    if (rowEl) {
+      rowEl.scrollIntoView({ block: "center" });
+      return;
+    }
+    const index = rows.findIndex((candidate) => candidate.symbol === selected);
+    if (index >= 0) {
+      scroller.scrollTop = Math.max(0, index * phoneRowHeight - Math.floor(scroller.clientHeight / 2));
+    }
+  }, [selected, rows, phoneRowHeight]);
+
+  const getKey = useCallback((row: ScreenerRow) => row.symbol, []);
+
+  const renderRow = useCallback(
+    (row: ScreenerRow) => {
+      const tracked = diff?.entries.get(row.symbol);
+      const showNewBadge = tracked?.status.kind === "entered";
+      const isStaleBar = row.latestBarDate !== asOf;
+      const badges =
+        showNewBadge || isStaleBar ? (
+          <>
+            {showNewBadge && (
+              <span data-new-badge className="scr-new-badge">
+                신규
+              </span>
+            )}
+            {isStaleBar && (
+              <span
+                role="img"
+                aria-label={`최신 일봉 ${row.latestBarDate.slice(5)}`}
+                title={`최신 일봉 ${row.latestBarDate}`}
+                className="inline-flex text-text-3"
+              >
+                <ClockIcon />
+              </span>
+            )}
+          </>
+        ) : undefined;
+      return (
+        <PhoneStockRow
+          code={row.symbol}
+          name={row.name}
+          price={row.close}
+          changeRate={row.changeRate}
+          candle={null}
+          subText={formatScreenerRowSubtext(row, screen, activeExtra, asOf)}
+          badges={badges}
+          data-row={row.symbol}
+          data-active={selected === row.symbol ? "true" : undefined}
+          aria-current={selected === row.symbol ? "true" : undefined}
+          className="phone-scr-row"
+          onClick={() => onSelect(row.symbol)}
+        />
+      );
+    },
+    [activeExtra, asOf, diff, onSelect, screen, selected],
+  );
 
   const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
-  const windowRange = computeVirtualWindow({
-    totalCount: rows.length,
-    rowHeight: phoneRowHeight,
-    scrollTop: clampedTop,
-    viewportHeight: viewport.height,
-    overscan: PHONE_VIRTUAL_OVERSCAN,
-    maxRows: PHONE_VIRTUAL_MAX_ROWS,
-  });
-  const topSpacer = windowRange.offsetY;
-  const bottomSpacer = Math.max(0, rows.length - windowRange.end) * phoneRowHeight;
-  const visibleRows = rows.slice(windowRange.start, windowRange.end);
 
   return (
-    <div data-phone-screener-table="true" className="flex min-h-0 flex-1 flex-col">
+    <div
+      data-phone-screener-table="true"
+      data-density={phoneDensity}
+      className="phone-scr-result-wrap"
+    >
       {diff?.announcement !== undefined && (
         <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {diff.announcement}
         </span>
       )}
       {showExitedBar && diff && onPurgeExited && (
-        <div data-exited-bar className="scr-diff-bar flex items-center justify-between gap-2 px-3 py-1 text-row-sub text-text-2">
+        <div
+          data-exited-bar
+          className="scr-diff-bar flex items-center justify-between gap-2 px-3 py-1 text-row-sub text-text-2"
+        >
           <span>이탈 {diff.exitedCount.toLocaleString("ko-KR")}종목</span>
           <button
             type="button"
@@ -213,20 +141,15 @@ export const PhoneResultTable = memo(function PhoneResultTable({
           </button>
         </div>
       )}
-      <PhoneTable
-        columns={phoneColumns}
-        rows={visibleRows}
-        getRowKey={(row) => row.symbol}
-        density={phoneDensity}
-        sort={{ key: sort.key, direction: sort.descending ? "desc" : "asc" }}
-        onSortChange={(next) => onSort({ key: next.key, descending: next.direction === "desc" })}
-        onRowClick={(row) => onSelect(row.symbol)}
-        activeRowKey={selected}
+      <VirtualList
+        items={rows}
+        rowHeight={phoneRowHeight}
+        getKey={getKey}
+        renderRow={renderRow}
+        scrollRef={scrollRef}
         ariaLabel={`${screen.name} 결과`}
-        className="phone-table-wrap-fill"
-        scrollRef={setTableWrapEl}
-        topSpacer={topSpacer}
-        bottomSpacer={bottomSpacer}
+        empty={null}
+        className="phone-scr-vlist"
       />
     </div>
   );

@@ -1,167 +1,134 @@
 import { describe, expect, it } from "vitest";
-import type { Bar } from "../../api/generated/Bar";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
-import type { InvestorDay } from "../../api/generated/InvestorDay";
 import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewFlowCard";
-import { appendSnapshots, EMPTY_BROKER_STATE } from "../brokers/model";
 import {
   buildBrokerMirrorRows,
-  buildMarketActorTotals,
-  buildTopInvestorBars,
-  computeBrokerForeignNet,
-  computeForeignConsecutiveDays,
-  INVESTOR_ACTOR_COLUMNS,
-  pickPrimaryTransferEstimate,
-  sortInvestorDays,
+  buildMarketRecentDays,
+  buildMarketTodayActorBars,
+  formatMarketDayShort,
 } from "./investorBrokerModel";
 
-function makeInvestorDay(day: string, patch: Partial<InvestorDay> = {}): InvestorDay {
-  return {
-    day,
-    closeWon: 70_000,
-    changeRateBp: 100,
-    volume: 100_000,
-    turnoverMillionWon: 7_000,
-    individual: -169_000,
-    foreign: 284_000,
-    institution: 45_000,
-    financialInvestment: -96_000,
-    investmentTrust: -17_000,
-    pensionFund: 41_000,
-    privateFund: 22_000,
-    insurance: 8_000,
-    bank: 3_000,
-    otherFinancial: -2_000,
-    government: 1_000,
-    otherCorporation: -35_000,
-    domesticForeign: 500,
-    ...patch,
-  };
-}
-
-describe("phone-flow investors and brokers model", () => {
-  it("derives all 13 investor actors and picks top 7 sorted by absolute value", () => {
-    expect(INVESTOR_ACTOR_COLUMNS).toHaveLength(13);
-    const day = makeInvestorDay("2026-11-09");
-    const top7 = buildTopInvestorBars(day);
-    expect(top7).toHaveLength(7);
-    expect(top7.map((bar) => bar.key)).toEqual([
-      "foreign",
-      "individual",
-      "financialInvestment",
-      "institution",
-      "pensionFund",
-      "otherCorporation",
-      "privateFund",
-    ]);
-    expect(top7[0]?.direction).toBe("up");
-    expect(top7[1]?.direction).toBe("down");
-  });
-
-  it("sorts investor table rows by actor column or date", () => {
-    const rows = [
-      makeInvestorDay("2026-11-09", { foreign: 100 }),
-      makeInvestorDay("2026-11-08", { foreign: 500 }),
-      makeInvestorDay("2026-11-07", { foreign: -200 }),
-    ];
-    expect(sortInvestorDays(rows, { key: "foreign", direction: "desc" }).map((r) => r.day)).toEqual([
-      "2026-11-08",
-      "2026-11-09",
-      "2026-11-07",
-    ]);
-    expect(sortInvestorDays(rows, { key: "day", direction: "asc" }).map((r) => r.day)).toEqual([
-      "2026-11-07",
-      "2026-11-08",
-      "2026-11-09",
-    ]);
-  });
-
-  it("computes market actor totals from investorTotals", () => {
+describe("phone-flow market investors and broker mirror model", () => {
+  it("builds today market actor bars with institution detail subjects ordered like approved layout", () => {
     const flowCard: MarketOverviewFlowCard = {
       context: { market: "kospi", phase: "regular", receivedAt: 1_764_205_200, source: "kiwoom" },
       period: "5",
       investors: {
         status: "ok",
         value: [
-          { date: "2026-11-09", individualEok: BigInt(-1200), foreignEok: BigInt(1800), institutionEok: BigInt(-400) },
+          { date: "2026-11-06", individualEok: BigInt(-1200), foreignEok: BigInt(1900), institutionEok: BigInt(-450) },
+          {
+            date: "2026-11-09",
+            individualEok: BigInt(-1690),
+            foreignEok: BigInt(2840),
+            institutionEok: BigInt(-650),
+            institutionDetailEok: {
+              financialInvestment: -960,
+              investmentTrust: -170,
+              pensionFund: 410,
+              privateFund: 220,
+              insurance: 0,
+              bank: 0,
+              otherFinancial: -50,
+              state: 0,
+              otherCorporation: 0,
+            },
+          },
         ],
       },
       program: {
         status: "ok",
-        value: [{ date: "2026-11-09", arbitrageEok: -100, nonArbitrageEok: 900, totalEok: 800 }],
+        value: [
+          { date: "2026-11-06", arbitrageEok: -50, nonArbitrageEok: 450, totalEok: 400 },
+          { date: "2026-11-09", arbitrageEok: -210, nonArbitrageEok: 2140, totalEok: 1930 },
+        ],
       },
     };
-    const totals = buildMarketActorTotals(flowCard);
-    expect(totals.map((item) => ({ subject: item.subject, eok: item.eok, direction: item.direction }))).toEqual([
-      { subject: "individual", eok: -1200, direction: "down" },
-      { subject: "foreign", eok: 1800, direction: "up" },
-      { subject: "institution", eok: -400, direction: "down" },
-      { subject: "program", eok: 800, direction: "up" },
+
+    const today = buildMarketTodayActorBars(flowCard);
+    expect(today.date).toBe("2026-11-09");
+    expect(today.bars.map((bar) => ({ subject: bar.subject, label: bar.label, eok: bar.eok, direction: bar.direction }))).toEqual([
+      { subject: "foreign", label: "외국인", eok: 2840, direction: "up" },
+      { subject: "program", label: "프로그램", eok: 1930, direction: "up" },
+      { subject: "pensionFund", label: "연기금등", eok: 410, direction: "up" },
+      { subject: "privateFund", label: "사모펀드", eok: 220, direction: "up" },
+      { subject: "investmentTrust", label: "투신", eok: -170, direction: "down" },
+      { subject: "financialInvestment", label: "금융투자", eok: -960, direction: "down" },
+      { subject: "otherFinancial", label: "기타금융", eok: -50, direction: "down" },
+      { subject: "individual", label: "개인", eok: -1690, direction: "down" },
     ]);
   });
 
-  it("builds mirror rows preserving verbatim broker desk names and computes foreign net and transfer estimate", () => {
-    const snapshots: readonly FeedBrokers[] = [
-      {
-        t: 1_764_205_200,
-        sells: [
-          { code: "141", name: "삼성", qty: 100, qtyChange: 0 },
-          { code: "142", name: "미래", qty: 50, qtyChange: 0 },
-        ],
-        buys: [
-          { code: "033", name: "JP모간", qty: 120, qtyChange: 0 },
-          { code: "151", name: "키움", qty: 80, qtyChange: 0 },
+  it("falls back to institution aggregate when institutionDetailEok is absent", () => {
+    const flowCard: MarketOverviewFlowCard = {
+      context: { market: "kosdaq", phase: "regular", receivedAt: 1_764_205_200, source: "kiwoom" },
+      period: "5",
+      investors: {
+        status: "ok",
+        value: [
+          { date: "2026-11-09", individualEok: BigInt(520), foreignEok: BigInt(-310), institutionEok: BigInt(-210) },
         ],
       },
-      {
-        t: 1_764_205_260,
-        sells: [
-          { code: "141", name: "삼성", qty: 600, qtyChange: 500 },
-          { code: "142", name: "미래", qty: 120, qtyChange: 70 },
-        ],
-        buys: [
-          { code: "033", name: "JP모간", qty: 620, qtyChange: 500 },
-          { code: "151", name: "키움", qty: 150, qtyChange: 70 },
-        ],
+      program: {
+        status: "ok",
+        value: [{ date: "2026-11-09", arbitrageEok: 10, nonArbitrageEok: -110, totalEok: -100 }],
       },
-    ];
-    const bars: readonly Bar[] = [
-      { t: 1_764_205_200, o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 600 },
-      { t: 1_764_205_260, o: 70_100, h: 70_300, l: 70_000, c: 70_200, v: 600 },
-    ];
+    };
 
-    const state = appendSnapshots(EMPTY_BROKER_STATE, snapshots, []);
-    const mirror = buildBrokerMirrorRows(state.grid.snapshots.at(-1) ?? null);
+    const today = buildMarketTodayActorBars(flowCard);
+    expect(today.bars.map((bar) => ({ subject: bar.subject, label: bar.label, eok: bar.eok }))).toEqual([
+      { subject: "foreign", label: "외국인", eok: -310 },
+      { subject: "program", label: "프로그램", eok: -100 },
+      { subject: "institution", label: "기관계", eok: -210 },
+      { subject: "individual", label: "개인", eok: 520 },
+    ]);
+  });
+
+  it("builds recent 5 market investor days newest-first with MM/DD labels", () => {
+    const flowCard: MarketOverviewFlowCard = {
+      context: { market: "kospi", phase: "regular", receivedAt: 1_764_205_200, source: "kiwoom" },
+      period: "5",
+      investors: {
+        status: "ok",
+        value: [
+          { date: "2026-11-04", individualEok: BigInt(310), foreignEok: BigInt(-520), institutionEok: BigInt(240) },
+          { date: "2026-11-09", individualEok: BigInt(-1690), foreignEok: BigInt(2840), institutionEok: BigInt(-650) },
+          { date: "2026-11-05", individualEok: BigInt(-800), foreignEok: BigInt(1100), institutionEok: BigInt(-300) },
+          { date: "2026-11-06", individualEok: BigInt(-1200), foreignEok: BigInt(1900), institutionEok: BigInt(-450) },
+        ],
+      },
+      program: { status: "ok", value: [] },
+    };
+
+    expect(formatMarketDayShort("2026-11-09")).toBe("11/09");
+    const rows = buildMarketRecentDays(flowCard, 5);
+    expect(rows.map((row) => ({ dateLabel: row.dateLabel, foreignEok: row.foreignEok, institutionEok: row.institutionEok, individualEok: row.individualEok }))).toEqual([
+      { dateLabel: "11/09", foreignEok: 2840, institutionEok: -650, individualEok: -1690 },
+      { dateLabel: "11/06", foreignEok: 1900, institutionEok: -450, individualEok: -1200 },
+      { dateLabel: "11/05", foreignEok: 1100, institutionEok: -300, individualEok: -800 },
+      { dateLabel: "11/04", foreignEok: -520, institutionEok: 240, individualEok: 310 },
+    ]);
+  });
+
+  it("builds broker mirror rows preserving verbatim broker desk names", () => {
+    const snapshot: FeedBrokers = {
+      t: 1_764_205_260,
+      sells: [
+        { code: "141", name: "삼성", qty: 600, qtyChange: 500 },
+        { code: "142", name: "미래", qty: 120, qtyChange: 70 },
+      ],
+      buys: [
+        { code: "033", name: "JP모간", qty: 620, qtyChange: 500 },
+        { code: "151", name: "키움", qty: 150, qtyChange: 70 },
+      ],
+    };
+
+    const mirror = buildBrokerMirrorRows(snapshot);
     expect(mirror).toHaveLength(2);
     expect(mirror[0]?.sell?.name).toBe("삼성");
     expect(mirror[0]?.buy?.name).toBe("JP모간");
     expect(mirror[0]?.buyPct).toBe(100);
     expect(mirror[0]?.sellPct).toBe(97);
-
-    expect(computeBrokerForeignNet(state.grid)).toBe(620);
-
-    const transfer = pickPrimaryTransferEstimate(state.grid.snapshots, state.grid.gapBefore, bars);
-    expect(transfer).not.toBeNull();
-    expect(transfer?.src).toBe("삼성");
-    expect(transfer?.dst).toBe("JP모간");
-  });
-
-  it("counts leading consecutive foreign net buy or sell days", () => {
-    const buyStreak = computeForeignConsecutiveDays([
-      makeInvestorDay("2026-11-09", { foreign: 300 }),
-      makeInvestorDay("2026-11-06", { foreign: 200 }),
-      makeInvestorDay("2026-11-05", { foreign: 100 }),
-      makeInvestorDay("2026-11-04", { foreign: -50 }),
-    ]);
-    expect(buyStreak).toEqual({ direction: "buy", days: 3 });
-
-    const sellStreak = computeForeignConsecutiveDays([
-      makeInvestorDay("2026-11-09", { foreign: -150 }),
-      makeInvestorDay("2026-11-06", { foreign: -40 }),
-      makeInvestorDay("2026-11-05", { foreign: 80 }),
-    ]);
-    expect(sellStreak).toEqual({ direction: "sell", days: 2 });
-
-    expect(computeForeignConsecutiveDays([])).toBeNull();
+    expect(buildBrokerMirrorRows(null)).toEqual([]);
   });
 });
