@@ -6,6 +6,7 @@ mod app_login;
 mod attendance;
 mod audit;
 mod community;
+mod community_level;
 mod community_retention;
 mod documents;
 mod heatmap_catalog;

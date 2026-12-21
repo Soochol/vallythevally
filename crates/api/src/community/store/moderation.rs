@@ -3,13 +3,14 @@ use super::super::model::{
     BroadcastKind, BroadcastSeverity, BroadcastView, InboxItemView, MutedAccountView, ReportItemView, ReportTargetKind, SanctionDuration, SanctionView, SymbolSpikeView,
 };
 use super::super::policy::{PINNED_NOTICE_LIMIT, REPORT_AUTO_FOLD_THRESHOLD};
-use super::{CommunityWriteError, broadcast_from_row, insert_live_event_in, new_id};
+use super::level::{author_level_of, load_author_levels_batch};
+use super::{CommunityWriteError, broadcast_from_row, insert_live_event_in, new_id, resolve_fallback_display_names};
 use crate::store::{Store, Verdict, append_audit_in, encode_error};
 use contract::audit::AuditEvent;
 use contract::device::DeviceKeyFingerprint;
 use contract::ticket::AccountId;
 use sqlx::{QueryBuilder, Row, Sqlite};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const UNKNOWN_MUTED_DISPLAY_NAME: &str = "알 수 없는 사용자";
 
@@ -135,7 +136,11 @@ pub(crate) async fn create_report(
         .await?
 }
 
-pub(crate) async fn list_mutes(store: &Store, account: AccountId) -> Result<Vec<MutedAccountView>, sqlx::Error> {
+pub(crate) async fn list_mutes(
+    store: &Store,
+    account: AccountId,
+    operators: &HashSet<AccountId>,
+) -> Result<Vec<MutedAccountView>, sqlx::Error> {
     let account_key = account.to_base64url();
     let rows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT muted_account_id, created_at_ms FROM community_mutes WHERE account_id = $1 ORDER BY created_at_ms DESC, rowid DESC",
@@ -183,38 +188,10 @@ pub(crate) async fn list_mutes(store: &Store, account: AccountId) -> Result<Vec<
         .cloned()
         .collect();
 
-    let mut fallback_names: HashMap<String, String> = HashMap::new();
-    if !missing_keys.is_empty() {
-        let mut snap_qb = QueryBuilder::<Sqlite>::new(
-            "SELECT account_key, author_name_snapshot FROM (SELECT account_id AS account_key, author_name_snapshot, created_at_ms FROM community_chat_messages WHERE account_id IN (",
-        );
-        let mut sep = snap_qb.separated(", ");
-        for key in &missing_keys {
-            sep.push_bind(key);
-        }
-        snap_qb.push(") UNION ALL SELECT author_account AS account_key, author_name_snapshot, created_at_ms FROM community_posts WHERE author_account IN (");
-        let mut sep = snap_qb.separated(", ");
-        for key in &missing_keys {
-            sep.push_bind(key);
-        }
-        snap_qb.push(") UNION ALL SELECT author_account AS account_key, author_name_snapshot, created_at_ms FROM community_comments WHERE author_account IN (");
-        let mut sep = snap_qb.separated(", ");
-        for key in &missing_keys {
-            sep.push_bind(key);
-        }
-        snap_qb.push(")) ORDER BY created_at_ms DESC");
-        for row in snap_qb.build().fetch_all(&store.readers).await? {
-            let key: String = row.try_get("account_key")?;
-            if fallback_names.contains_key(&key) {
-                continue;
-            }
-            let snapshot: String = row.try_get("author_name_snapshot")?;
-            let trimmed = snapshot.trim();
-            if !trimmed.is_empty() {
-                fallback_names.insert(key, trimmed.to_owned());
-            }
-        }
-    }
+    let fallback_names = resolve_fallback_display_names(store, &missing_keys).await?;
+
+    let muted_keys: Vec<String> = rows.iter().map(|(key, _)| key.clone()).collect();
+    let levels = load_author_levels_batch(store, &muted_keys, operators).await?;
 
     let mut out = Vec::with_capacity(rows.len());
     for (muted_key, created_at_ms) in rows {
@@ -223,7 +200,8 @@ pub(crate) async fn list_mutes(store: &Store, account: AccountId) -> Result<Vec<
             .and_then(|target| nicknames.get(target.as_bytes().as_slice()).cloned())
             .or_else(|| fallback_names.get(&muted_key).cloned())
             .unwrap_or_else(|| UNKNOWN_MUTED_DISPLAY_NAME.to_owned());
-        out.push(MutedAccountView { account_id: muted_key, display_name, created_at_ms });
+        let level = author_level_of(&levels, Some(muted_key.as_str()));
+        out.push(MutedAccountView { account_id: muted_key, display_name, level, created_at_ms });
     }
     Ok(out)
 }
@@ -598,6 +576,46 @@ pub(crate) async fn hide_post(
                     .rows_affected();
                 if updated == 0 {
                     return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
+                }
+                Ok(Verdict::Commit(Ok(HideOutcome { hidden, hidden_reason: reason_clean })))
+            })
+        })
+        .await?
+}
+
+pub(crate) async fn hide_comment(
+    store: &Store,
+    comment_id: String,
+    hidden: bool,
+    reason: Option<String>,
+) -> Result<HideOutcome, CommunityWriteError> {
+    store
+        .synced(move |connection| {
+            Box::pin(async move {
+                let row: Option<(String, i64)> = sqlx::query_as("SELECT post_id, hidden FROM community_comments WHERE id = $1")
+                    .bind(&comment_id)
+                    .fetch_optional(&mut *connection)
+                    .await?;
+                let Some((post_id, prev_hidden)) = row else {
+                    return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
+                };
+                let reason_clean = if hidden { reason.map(|text| text.trim().to_owned()).filter(|text| !text.is_empty()) } else { None };
+                sqlx::query("UPDATE community_comments SET hidden = $2, hidden_reason = $3 WHERE id = $1")
+                    .bind(&comment_id)
+                    .bind(i64::from(hidden))
+                    .bind(&reason_clean)
+                    .execute(&mut *connection)
+                    .await?;
+                if prev_hidden == 0 && hidden {
+                    sqlx::query("UPDATE community_posts SET comment_count = MAX(0, comment_count - 1) WHERE id = $1")
+                        .bind(&post_id)
+                        .execute(&mut *connection)
+                        .await?;
+                } else if prev_hidden != 0 && !hidden {
+                    sqlx::query("UPDATE community_posts SET comment_count = comment_count + 1 WHERE id = $1")
+                        .bind(&post_id)
+                        .execute(&mut *connection)
+                        .await?;
                 }
                 Ok(Verdict::Commit(Ok(HideOutcome { hidden, hidden_reason: reason_clean })))
             })

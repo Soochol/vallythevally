@@ -1,24 +1,28 @@
 pub(crate) mod chat;
 pub(crate) mod inbox;
+pub(crate) mod level;
 pub(crate) mod moderation;
 pub(crate) mod posts;
 
 pub(crate) use chat::{delete_chat, get_chat_message_for_viewer, list_chat, send_chat, toggle_chat_vote};
 pub(crate) use inbox::{dismiss_broadcast, get_inbox, live_events_after, mark_inbox_read};
+pub(crate) use level::{load_community_profile, load_my_level};
 pub(crate) use moderation::{
-    add_mute, create_broadcast, create_report, create_sanction, hide_post, lift_sanction, list_mutes, list_ops_broadcasts, list_ops_reports, list_sanctions, remove_mute, resolve_post_reports,
-    retract_broadcast, set_editor_pick,
+    add_mute, create_broadcast, create_report, create_sanction, hide_comment, hide_post, lift_sanction, list_mutes, list_ops_broadcasts, list_ops_reports, list_sanctions, remove_mute,
+    resolve_post_reports, retract_broadcast, set_editor_pick,
 };
 pub(crate) use posts::{create_comment, create_post, delete_comment, delete_post, get_post_detail, list_posts, load_image, store_image, toggle_vote};
 
 use super::live::LiveRecord;
-use super::model::{BroadcastKind, BroadcastSeverity, BroadcastView, FeedSort, PostCategory, PostKind};
+use super::model::{BroadcastKind, BroadcastSeverity, BroadcastView, ChatAuthorSanctionView, FeedSort, PostCategory, PostKind, SanctionDuration};
 use super::policy::{CHAT_RETENTION_MS, REPORT_RETENTION_MS};
 use crate::secrets::random_string;
 use crate::store::{Store, Verdict};
 use contract::ticket::AccountId;
-use sqlx::{Executor, Row, Sqlite, SqliteConnection};
-use std::collections::HashSet;
+use sqlx::{Executor, QueryBuilder, Row, Sqlite, SqliteConnection};
+use std::collections::{HashMap, HashSet};
+
+const FALLBACK_NAME_CHUNK_SIZE: usize = 250;
 
 pub(super) const POST_SELECT_COLS: &str = "p.id, p.kind, p.category, p.title, p.body, p.author_account, p.author_name_snapshot, p.pinned_notice, p.editor_pick, p.hidden, p.hidden_reason, p.auto_folded, p.vote_count, p.comment_count, p.report_count, p.created_at_ms, p.updated_at_ms";
 
@@ -201,4 +205,56 @@ pub(super) fn broadcast_from_row(row: &sqlx::sqlite::SqliteRow, dismissed: bool,
         dismissed,
         read,
     })
+}
+
+pub(super) fn parse_sanction_view_row(row: &sqlx::sqlite::SqliteRow) -> Result<ChatAuthorSanctionView, sqlx::Error> {
+    let duration_text: String = row.try_get("duration")?;
+    let duration = SanctionDuration::parse(&duration_text)
+        .ok_or_else(|| sqlx::Error::Decode(format!("unknown duration {duration_text}").into()))?;
+    Ok(ChatAuthorSanctionView {
+        id: row.try_get("id")?,
+        duration,
+        expires_at_ms: row.try_get("expires_at_ms")?,
+    })
+}
+
+pub(super) async fn resolve_fallback_display_names(
+    store: &Store,
+    account_keys: &[String],
+) -> Result<HashMap<String, String>, sqlx::Error> {
+    let mut seen = HashSet::new();
+    let unique_keys: Vec<&String> = account_keys.iter().filter(|key| seen.insert(key.as_str())).collect();
+    let mut fallback_names: HashMap<String, String> = HashMap::new();
+    for chunk in unique_keys.chunks(FALLBACK_NAME_CHUNK_SIZE) {
+        let mut snap_qb = QueryBuilder::<Sqlite>::new(
+            "SELECT account_key, author_name_snapshot FROM (SELECT account_id AS account_key, author_name_snapshot, created_at_ms FROM community_chat_messages WHERE account_id IN (",
+        );
+        let mut sep = snap_qb.separated(", ");
+        for key in chunk {
+            sep.push_bind(*key);
+        }
+        snap_qb.push(") UNION ALL SELECT author_account AS account_key, author_name_snapshot, created_at_ms FROM community_posts WHERE author_account IN (");
+        let mut sep = snap_qb.separated(", ");
+        for key in chunk {
+            sep.push_bind(*key);
+        }
+        snap_qb.push(") UNION ALL SELECT author_account AS account_key, author_name_snapshot, created_at_ms FROM community_comments WHERE author_account IN (");
+        let mut sep = snap_qb.separated(", ");
+        for key in chunk {
+            sep.push_bind(*key);
+        }
+        snap_qb.push(")) WHERE trim(author_name_snapshot) != '' ORDER BY created_at_ms DESC");
+        for row in snap_qb.build().fetch_all(&store.readers).await? {
+            let key: String = row.try_get("account_key")?;
+            if fallback_names.contains_key(&key) {
+                continue;
+            }
+            let snapshot: String = row.try_get("author_name_snapshot")?;
+            let trimmed = snapshot.trim();
+            if !trimmed.is_empty() {
+                fallback_names.insert(key, trimmed.to_owned());
+            }
+        }
+    }
+    Ok(fallback_names)
 }

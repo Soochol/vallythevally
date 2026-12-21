@@ -1,6 +1,7 @@
 use super::super::live::LiveRecord;
 use super::super::model::{CommentView, FeedSort, InboxItemView, PostCategory, PostImageView, PostKind, PostView};
 use super::super::policy::{PINNED_NOTICE_LIMIT, ValidatedPost};
+use super::level::{author_level_of, load_author_level_summary_in, load_author_levels_batch};
 use super::{CommunityWriteError, POST_SELECT_COLS, PostFilter, active_sanction_in, insert_live_event_in, is_muted, is_operator_key, new_id};
 use crate::store::{Store, Verdict, encode_error};
 use contract::ticket::AccountId;
@@ -170,11 +171,15 @@ async fn hydrate_posts(
         }
     }
 
+    let author_keys: Vec<String> = rows.iter().filter_map(|row| row.author_account.clone()).collect();
+    let author_levels = load_author_levels_batch(store, &author_keys, operators).await?;
+
     Ok(rows
         .into_iter()
         .map(|row| {
             let redact = row.auto_folded && !viewer_is_operator;
             let author_is_operator = is_operator_key(operators, row.author_account.as_deref());
+            let author_level = author_level_of(&author_levels, row.author_account.as_deref());
             let is_mine = viewer_key.is_some_and(|key| row.author_account.as_deref() == Some(key));
             let author_account = if viewer_key.is_some() { row.author_account } else { None };
             let symbols = symbols_by_post.remove(&row.id).unwrap_or_default();
@@ -191,6 +196,7 @@ async fn hydrate_posts(
                 author_account,
                 author_name: row.author_name_snapshot,
                 author_is_operator,
+                author_level,
                 is_mine,
                 pinned_notice: row.pinned_notice,
                 editor_pick: row.editor_pick,
@@ -490,6 +496,11 @@ pub(crate) async fn create_post(
                         .execute(&mut *connection)
                         .await?;
                 }
+                let author_level = if author_is_operator {
+                    None
+                } else {
+                    Some(load_author_level_summary_in(connection, author).await?.level)
+                };
                 let post = PostView {
                     id: post_id,
                     kind: validated.kind,
@@ -501,6 +512,7 @@ pub(crate) async fn create_post(
                     author_account: Some(author_key),
                     author_name,
                     author_is_operator,
+                    author_level,
                     is_mine: true,
                     pinned_notice: false,
                     editor_pick: false,
@@ -574,11 +586,20 @@ pub(crate) async fn get_post_detail(
         .await?
     };
 
+    let mut comment_author_keys = Vec::new();
+    for row in &comment_rows {
+        if let Some(author) = row.try_get::<Option<String>, _>("author_account")? {
+            comment_author_keys.push(author);
+        }
+    }
+    let comment_levels = load_author_levels_batch(store, &comment_author_keys, operators).await?;
+
     let comments = comment_rows
         .into_iter()
         .map(|row| {
             let author_account: Option<String> = row.try_get("author_account")?;
             let author_is_operator = is_operator_key(operators, author_account.as_deref());
+            let author_level = author_level_of(&comment_levels, author_account.as_deref());
             let is_mine = author_account.as_deref() == Some(viewer_key.as_str());
             Ok(CommentView {
                 id: row.try_get("id")?,
@@ -587,6 +608,7 @@ pub(crate) async fn get_post_detail(
                 author_account,
                 author_name: row.try_get("author_name_snapshot")?,
                 author_is_operator,
+                author_level,
                 is_mine,
                 hidden: row.try_get::<i64, _>("hidden")? != 0,
                 hidden_reason: row.try_get("hidden_reason")?,
@@ -713,6 +735,11 @@ pub(crate) async fn create_comment(
                     live_event = Some(insert_live_event_in(connection, "inbox", Some(target_account), None, &payload, now_ms).await?);
                 }
 
+                let author_level = if author_is_operator {
+                    None
+                } else {
+                    Some(load_author_level_summary_in(connection, author).await?.level)
+                };
                 let comment = CommentView {
                     id: comment_id,
                     post_id,
@@ -720,6 +747,7 @@ pub(crate) async fn create_comment(
                     author_account: Some(author_key),
                     author_name,
                     author_is_operator,
+                    author_level,
                     is_mine: true,
                     hidden: false,
                     hidden_reason: None,
@@ -736,21 +764,24 @@ pub(crate) async fn delete_comment(store: &Store, actor: AccountId, is_operator:
     store
         .synced(move |connection| {
             Box::pin(async move {
-                let row: Option<(String, Option<String>)> = sqlx::query_as("SELECT post_id, author_account FROM community_comments WHERE id = $1")
-                    .bind(&comment_id)
-                    .fetch_optional(&mut *connection)
-                    .await?;
-                let Some((post_id, author_account)) = row else {
+                let row: Option<(String, Option<String>, i64)> =
+                    sqlx::query_as("SELECT post_id, author_account, hidden FROM community_comments WHERE id = $1")
+                        .bind(&comment_id)
+                        .fetch_optional(&mut *connection)
+                        .await?;
+                let Some((post_id, author_account, hidden)) = row else {
                     return Ok(Verdict::Rollback(Err(CommunityWriteError::NotFound)));
                 };
                 if !is_operator && author_account.as_deref() != Some(actor_key.as_str()) {
                     return Ok(Verdict::Rollback(Err(CommunityWriteError::Forbidden("본인 댓글만 삭제할 수 있습니다"))));
                 }
                 sqlx::query("DELETE FROM community_comments WHERE id = $1").bind(&comment_id).execute(&mut *connection).await?;
-                sqlx::query("UPDATE community_posts SET comment_count = MAX(0, comment_count - 1) WHERE id = $1")
-                    .bind(&post_id)
-                    .execute(&mut *connection)
-                    .await?;
+                if hidden == 0 {
+                    sqlx::query("UPDATE community_posts SET comment_count = MAX(0, comment_count - 1) WHERE id = $1")
+                        .bind(&post_id)
+                        .execute(&mut *connection)
+                        .await?;
+                }
                 Ok(Verdict::Commit(Ok(())))
             })
         })
