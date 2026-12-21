@@ -7,13 +7,22 @@ import {
   buildPhoneUrl,
   createScreenRegistry,
   createVisibilityGate,
+  DEFAULT_RANK_TAB,
   DEFAULT_STOCK_SECTION,
+  DEFAULT_WATCH_TAB,
+  isPhoneRankTabId,
   isPhoneStockSectionId,
+  isPhoneWatchTabId,
+  normalizePersistedWatchTab,
+  normalizeRankTab,
   normalizeStockSection,
+  normalizeWatchTab,
   parsePhoneRoute,
   PHONE_PRIMARY_SCREENS,
+  PHONE_RANK_TABS,
   PHONE_SCREEN_NAMES,
   PHONE_VISIBILITY_GRACE_MS,
+  PHONE_WATCH_TABS,
   resolvePhoneHeaderTitle,
   screenNameFromGlobPath,
   usePhoneShellStore,
@@ -76,6 +85,16 @@ describe("폰 주소 파싱과 직렬화", () => {
       screen: "watch",
       section: "all",
     });
+    expect(parsePhoneRoute("?screen=explore&section=gainers", { hasHomeScreen: true })).toEqual({
+      kind: "screen",
+      screen: "rank",
+      section: "gainers",
+    });
+    expect(parsePhoneRoute("?tab=explore", { hasHomeScreen: true })).toEqual({
+      kind: "screen",
+      screen: "rank",
+      section: null,
+    });
     expect(parsePhoneRoute("?tab=alerts", { hasHomeScreen: true })).toEqual({
       kind: "screen",
       screen: "home",
@@ -99,6 +118,28 @@ describe("폰 주소 파싱과 직렬화", () => {
     expect(normalizeStockSection("unknown")).toBe("chart");
     expect(normalizeStockSection(null)).toBe("chart");
   });
+
+  it("관심종목과 순위 탭 식별자를 검증하고 편집 탭은 영속화 시 목록으로 되돌린다", () => {
+    expect(PHONE_WATCH_TABS).toEqual(["list", "table", "map", "edit"]);
+    expect(DEFAULT_WATCH_TAB).toBe("list");
+    expect(isPhoneWatchTabId("table")).toBe(true);
+    expect(isPhoneWatchTabId("edit")).toBe(true);
+    expect(isPhoneWatchTabId("grid")).toBe(false);
+    expect(normalizeWatchTab("map")).toBe("map");
+    expect(normalizeWatchTab("edit")).toBe("edit");
+    expect(normalizeWatchTab("unknown")).toBe("list");
+    expect(normalizePersistedWatchTab("table")).toBe("table");
+    expect(normalizePersistedWatchTab("map")).toBe("map");
+    expect(normalizePersistedWatchTab("edit")).toBe("list");
+    expect(normalizePersistedWatchTab(null)).toBe("list");
+
+    expect(PHONE_RANK_TABS).toEqual(["tradeAmount", "gainers", "losers", "whale", "program"]);
+    expect(DEFAULT_RANK_TAB).toBe("tradeAmount");
+    expect(isPhoneRankTabId("whale")).toBe(true);
+    expect(isPhoneRankTabId("unknown")).toBe(false);
+    expect(normalizeRankTab("program")).toBe("program");
+    expect(normalizeRankTab("unknown")).toBe("tradeAmount");
+  });
 });
 
 describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
@@ -106,7 +147,7 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
     const groups = buildPhoneMenuGroups(false, { operator: false });
     expect(groups.map((group) => ({ id: group.id, label: group.label, ids: group.items.map((item) => item.id) }))).toEqual([
       { id: "mine", label: "내 화면", ids: ["home", "watch", "journal"] },
-      { id: "market", label: "시장", ids: ["market", "heatmap", "flow", "etf", "screener"] },
+      { id: "market", label: "시장", ids: ["market", "heatmap", "rank", "flow", "etf", "screener"] },
       { id: "other", label: "그 밖", ids: ["community", "backtest", "me"] },
     ]);
 
@@ -116,6 +157,7 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
       "journal",
       "market",
       "heatmap",
+      "rank",
       "flow",
       "etf",
       "screener",
@@ -146,10 +188,10 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
     expect(
       activePhoneMenuId({
         page: "workspace",
-        route: { kind: "screen", screen: "explore", section: null },
+        route: { kind: "screen", screen: "rank", section: null },
         screenerOpen: false,
       }),
-    ).toBeNull();
+    ).toBe("rank");
     expect(
       activePhoneMenuId({
         page: "workspace",
@@ -196,11 +238,11 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
     expect(
       resolvePhoneHeaderTitle({
         page: "workspace",
-        route: { kind: "screen", screen: "explore", section: null },
+        route: { kind: "screen", screen: "rank", section: null },
         pathname: "/",
         screenerOpen: false,
       }),
-    ).toEqual({ kind: "title", title: "탐색" });
+    ).toEqual({ kind: "title", title: "순위" });
     expect(
       resolvePhoneHeaderTitle({
         page: "workspace",
@@ -259,7 +301,7 @@ describe("폰 사이트 메뉴 모델과 머리글 제목", () => {
 
 describe("화면 찾기 규약", () => {
   it("허용된 6개 화면 경로만 등록하고 알 수 없는 폴더는 무시한다", () => {
-    expect(PHONE_SCREEN_NAMES).toEqual(["home", "watch", "explore", "me", "stock", "flow"]);
+    expect(PHONE_SCREEN_NAMES).toEqual(["home", "watch", "rank", "me", "stock", "flow"]);
     expect(screenNameFromGlobPath("../phone-home/screen.tsx")).toBe("home");
     expect(screenNameFromGlobPath("../phone-stock/screen.tsx")).toBe("stock");
     expect(screenNameFromGlobPath("../phone-unknown/screen.tsx")).toBeNull();
@@ -386,6 +428,32 @@ describe("폰 고유 상태 분리(Q5)", () => {
       usePhoneShellStore.setState({ watchListId: "stale" });
       usePhoneShellStore.getState().hydrateFromStorage();
       expect(usePhoneShellStore.getState().watchListId).toBeNull();
+
+      usePhoneShellStore.getState().setWatchTab("table");
+      usePhoneShellStore.getState().setRankTab("whale");
+      expect(usePhoneShellStore.getState().watchTab).toBe("table");
+      expect(usePhoneShellStore.getState().rankTab).toBe("whale");
+
+      usePhoneShellStore.setState({ watchTab: "list", rankTab: "tradeAmount" });
+      usePhoneShellStore.getState().hydrateFromStorage();
+      expect(usePhoneShellStore.getState().watchTab).toBe("table");
+      expect(usePhoneShellStore.getState().rankTab).toBe("whale");
+
+      usePhoneShellStore.getState().setWatchTab("map");
+      usePhoneShellStore.setState({ watchTab: "list" });
+      usePhoneShellStore.getState().hydrateFromStorage();
+      expect(usePhoneShellStore.getState().watchTab).toBe("map");
+
+      usePhoneShellStore.getState().setWatchTab("edit");
+      expect(usePhoneShellStore.getState().watchTab).toBe("edit");
+      expect(JSON.parse(data.get("vally.phone.state")!).watchTab).toBe("list");
+      usePhoneShellStore.getState().hydrateFromStorage();
+      expect(usePhoneShellStore.getState().watchTab).toBe("list");
+
+      data.set("vally.phone.state", JSON.stringify({ watchTab: "edit", rankTab: "gainers" }));
+      usePhoneShellStore.getState().hydrateFromStorage();
+      expect(usePhoneShellStore.getState().watchTab).toBe("list");
+      expect(usePhoneShellStore.getState().rankTab).toBe("gainers");
     } finally {
       vi.unstubAllGlobals();
     }

@@ -93,7 +93,7 @@ export default function PhoneHomeScreen({
   const watchPreviewSymbols = data.watchPreview.map((row) => row.symbol);
   const moverSymbols = data.movers.map((item) => item.symbol);
   const rankingMoreAction = useMemo(
-    () => ({ label: "모두 보기 ›", onClick: () => onOpenScreen("explore") }),
+    () => ({ label: "모두 보기 ›", onClick: () => onOpenScreen("rank") }),
     [onOpenScreen],
   );
 

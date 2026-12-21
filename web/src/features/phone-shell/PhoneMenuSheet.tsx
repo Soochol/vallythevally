@@ -25,6 +25,7 @@ import {
   ListIcon,
   MarketIcon,
   ProgramIcon,
+  RankingIcon,
   SlidersIcon,
   UserIcon,
 } from "../../ui/icons";
@@ -57,6 +58,8 @@ function menuTileIcon(id: PhoneMenuTileId): ReactNode {
       return <MarketIcon size={18} />;
     case "heatmap":
       return <HeatmapIcon size={18} />;
+    case "rank":
+      return <RankingIcon size={18} />;
     case "flow":
       return <ProgramIcon size={18} />;
     case "etf":

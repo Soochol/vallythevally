@@ -4,10 +4,17 @@ import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
 import type { PhoneDensity } from "../phone-ui/types";
 import type { PhoneStockContext } from "./registry";
 import {
+  DEFAULT_RANK_TAB,
   DEFAULT_STOCK_SECTION,
+  DEFAULT_WATCH_TAB,
+  normalizePersistedWatchTab,
+  normalizeRankTab,
   normalizeStockSection,
+  normalizeWatchTab,
   type PhonePrimaryScreen,
+  type PhoneRankTabId,
   type PhoneStockSectionId,
+  type PhoneWatchTabId,
 } from "./routes";
 
 export const PHONE_STATE_STORAGE_KEY = "vally.phone.state";
@@ -29,6 +36,8 @@ interface PersistedPhoneState {
   readonly lastMinute: MinutePeriod;
   readonly density: PhoneDensity;
   readonly watchListId: string | null;
+  readonly watchTab: PhoneWatchTabId;
+  readonly rankTab: PhoneRankTabId;
   readonly stockSection: PhoneStockSectionId;
 }
 
@@ -85,11 +94,17 @@ function readPersistedState(): PersistedPhoneState {
       : DEFAULT_LAST_MINUTE;
   const density = isPhoneDensity(record.density) ? record.density : "normal";
   const watchListId = typeof record.watchListId === "string" && record.watchListId.trim() !== "" ? record.watchListId : null;
+  const watchTab =
+    typeof record.watchTab === "string"
+      ? normalizePersistedWatchTab(record.watchTab)
+      : DEFAULT_WATCH_TAB;
+  const rankTab =
+    typeof record.rankTab === "string" ? normalizeRankTab(record.rankTab) : DEFAULT_RANK_TAB;
   const stockSection =
     typeof record.stockSection === "string"
       ? normalizeStockSection(record.stockSection)
       : DEFAULT_STOCK_SECTION;
-  return { symbol, period, lastMinute, density, watchListId, stockSection };
+  return { symbol, period, lastMinute, density, watchListId, watchTab, rankTab, stockSection };
 }
 
 export interface PhoneShellState extends PersistedPhoneState {
@@ -102,6 +117,8 @@ export interface PhoneShellState extends PersistedPhoneState {
   setLastMinute(period: MinutePeriod): void;
   setDensity(density: PhoneDensity): void;
   setWatchListId(id: string | null): void;
+  setWatchTab(tab: PhoneWatchTabId): void;
+  setRankTab(tab: PhoneRankTabId): void;
   setStockSection(section: PhoneStockSectionId): void;
   setStockContext(context: PhoneStockContext | null): void;
   setLastStockQuote(quote: PhoneLastStockQuote | null): void;
@@ -146,6 +163,19 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
     if (get().watchListId === watchListId) return;
     set({ watchListId });
     patchPhoneStateRecord({ watchListId });
+  },
+  setWatchTab: (tab) => {
+    const normalized = normalizeWatchTab(tab);
+    if (get().watchTab !== normalized) {
+      set({ watchTab: normalized });
+    }
+    patchPhoneStateRecord({ watchTab: normalizePersistedWatchTab(normalized) });
+  },
+  setRankTab: (tab) => {
+    const normalized = normalizeRankTab(tab);
+    if (get().rankTab === normalized) return;
+    set({ rankTab: normalized });
+    patchPhoneStateRecord({ rankTab: normalized });
   },
   setStockSection: (section) => {
     const normalized = normalizeStockSection(section);

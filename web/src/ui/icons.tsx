@@ -118,6 +118,8 @@ export const ProgramIcon = ({ size }: P) => <Icon size={size} path="M5 20v-8M11 
 export const OrderIcon = ({ size }: P) => <Icon size={size} path="M4 6h5v12H4zM15 6h5v12h-5zM9 12h6M12 9v6" />;
 export const NormalOrderIcon = ({ size }: P) => <Icon size={size} path="M6 4h12a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM9 9h6M9 13h6M9 17h4" />;
 export const RankingIcon = ({ size }: P) => <Icon size={size} path="M3 20h18M5 20v-6h4v6M10 20V5h4v15M15 20v-9h4v9" />;
+export const TrendUpIcon = ({ size }: P) => <Icon size={size} path="M4 17l6-6 4 4 6-8M15 7h5v5" />;
+export const TrendDownIcon = ({ size }: P) => <Icon size={size} path="M4 7l6 6 4-4 6 8M15 17h5v-5" />;
 export const BrokersIcon = ({ size }: P) => <Icon size={size} path="M4 20h16M6 20V10l6-5 6 5v10M10 20v-6h4v6" />;
 export const PreMarketIcon = ({ size }: P) => (
   <Icon size={size}>

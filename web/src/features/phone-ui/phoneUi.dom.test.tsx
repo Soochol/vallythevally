@@ -1,15 +1,18 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { symbolLogos } from "../../stores/symbolLogos";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import {
   ConsensusDots,
   DirectionBar,
+  HorizontalCandle,
   MatrixCell,
   MatrixGrid,
   MiniHeatmap,
   PHONE_DENSITY_HEIGHT,
   PHONE_VIRTUAL_MAX_ROWS,
+  PhoneStockRow,
   PhoneTable,
   type PhoneTableColumn,
   type PhoneTableSort,
@@ -47,6 +50,10 @@ beforeEach(() => {
 });
 
 resetDomAfterEach();
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe("PhoneTable", () => {
   it("첫 열 고정 표와 정렬·행 선택·밀도·기존 listRow 부품을 연결한다", () => {
@@ -323,5 +330,113 @@ describe("VirtualList", () => {
 
     expect(container.querySelector("[data-virtual-index='0']")).not.toBeNull();
     expect(list.scrollTop).toBe(0);
+  });
+});
+
+describe("HorizontalCandle과 PhoneStockRow", () => {
+  it("HorizontalCandle은 유효한 데이터에서 심지·몸통·전일 종가 눈금을 그리고 없으면 아무것도 그리지 않는다", () => {
+    const empty = render(<HorizontalCandle data={null} />);
+    expect(empty.container.innerHTML).toBe("");
+    empty.unmount();
+
+    const { container } = render(
+      <HorizontalCandle
+        data={{ open: 71000, high: 73000, low: 70000, price: 72500, prevClose: 70500 }}
+      />,
+    );
+    const svg = container.querySelector("svg[data-horizontal-candle]")!;
+    expect(svg.getAttribute("data-direction")).toBe("up");
+    expect(svg.getAttribute("aria-label")).toBe("오늘 저가 70,000 고가 73,000 시가 71,000");
+    expect(svg.querySelector("line.phone-hcandle-wick")).not.toBeNull();
+    expect(svg.querySelector("rect.phone-hcandle-body")).not.toBeNull();
+    expect(svg.querySelector("line.phone-hcandle-prev")).not.toBeNull();
+
+    const noPrev = render(
+      <HorizontalCandle
+        data={{ open: 72500, high: 73000, low: 70000, price: 71000, prevClose: null }}
+      />,
+    );
+    const svgNoPrev = noPrev.container.querySelector("svg[data-horizontal-candle]")!;
+    expect(svgNoPrev.getAttribute("data-direction")).toBe("down");
+    expect(svgNoPrev.querySelector("line.phone-hcandle-prev")).toBeNull();
+  });
+
+  it("PhoneStockRow는 순위·ETF 글자 원·거래대금·신호·가로 캔들·현재가·등락률과 클릭을 처리한다", () => {
+    const logoUrl = "data:image/svg+xml,%3Csvg%3E%3C/svg%3E";
+    vi.spyOn(symbolLogos, "image").mockImplementation((code) => (code === "069500" ? logoUrl : null));
+    const wantSpy = vi.spyOn(symbolLogos, "want").mockImplementation(() => {});
+    const onClick = vi.fn();
+
+    const { container, rerender } = render(
+      <PhoneStockRow
+        code="069500"
+        name="KODEX 200"
+        kind="etf"
+        rank={1}
+        tradedMillionWon={3150}
+        signalText="외국인 3일"
+        candle={{ open: 34000, high: 35000, low: 33800, price: 34800, prevClose: 34100 }}
+        price={34800}
+        changeRate={2.05}
+        expected
+        onClick={onClick}
+      />,
+    );
+
+    const row = container.querySelector<HTMLButtonElement>("button.phone-stock-row")!;
+    expect(row.querySelector(".phone-stock-row-rank")?.textContent).toBe("1");
+    expect(row.querySelector(".symbol-mark img")).toBeNull();
+    expect(row.querySelector(".symbol-mark")?.textContent).toBe("KO");
+    expect(wantSpy).not.toHaveBeenCalledWith("069500");
+    expect(row.querySelector("[data-symbol-name]")?.textContent).toBe("KODEX 200");
+    expect(row.querySelector(".phone-stock-row-sub")?.textContent).toBe("31.5억 · 외국인 3일");
+    expect(row.querySelector("em.phone-stock-row-signal")?.textContent).toBe("외국인 3일");
+    expect(row.querySelector("svg[data-horizontal-candle]")?.getAttribute("data-direction")).toBe("up");
+    expect(row.querySelector(".phone-stock-row-price")?.textContent).toContain("34,800*");
+    expect(row.querySelector(".phone-stock-row-rate")?.getAttribute("data-direction")).toBe("up");
+
+    fireEvent.click(row);
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <PhoneStockRow
+        code="005930"
+        name="삼성전자"
+        subText="순매수 +31.0억"
+        tradedMillionWon={9999}
+        candle={null}
+        price={72000}
+        changeRate={-1.2}
+      />,
+    );
+    expect(row.querySelector(".phone-stock-row-sub")?.textContent).toBe("순매수 +31.0억");
+    expect(row.querySelector("svg[data-horizontal-candle]")).toBeNull();
+    expect(row.querySelector(".phone-stock-row-rate")?.getAttribute("data-direction")).toBe("down");
+
+    rerender(
+      <PhoneStockRow
+        code="999999"
+        name="999999"
+        price={null}
+        changeRate={null}
+        unknown
+        unknownId="row-unknown"
+      />,
+    );
+    expect(row.querySelector("#row-unknown")?.textContent).toBe("찾을 수 없음");
+    expect(row.querySelector(".phone-stock-row-quote")).toBeNull();
+
+    rerender(
+      <PhoneStockRow
+        code="005930"
+        name="삼성전자"
+        price={72000}
+        changeRate={1.2}
+        candle={{ open: 71000, high: 73000, low: 70000, price: 72000 }}
+        hideMetrics
+      />,
+    );
+    expect(row.querySelector(".phone-stock-row-quote")).toBeNull();
+    expect(row.querySelector("svg[data-horizontal-candle]")).toBeNull();
   });
 });

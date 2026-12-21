@@ -288,7 +288,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
     expect(props.onOpenScreen).toHaveBeenLastCalledWith("watch");
 
     fireEvent.click(within(rankingCard).getByRole("button", { name: "모두 보기 ›" }));
-    expect(props.onOpenScreen).toHaveBeenLastCalledWith("explore");
+    expect(props.onOpenScreen).toHaveBeenLastCalledWith("rank");
 
     fireEvent.click(within(sectorsCard).getByRole("button", { name: "모두 보기 ›" }));
     expect(screen.getByTestId("heatmap-route")).toBeTruthy();
