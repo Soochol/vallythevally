@@ -233,7 +233,7 @@ for (const placement of ["dock", "float", "canvas"] as const) {
     expect((await boxOf(frame)).width).toBeGreaterThanOrEqual(480);
     await expectExpandedSelectedSurface(page);
 
-    const lead = placement === "dock" ? frame.locator(".dock-tab-group").first() : windowHeaderById(page, "cell-0").locator(".window-name");
+    const lead = placement === "canvas" ? windowHeaderById(page, "cell-0").locator(".window-name") : frame.locator(".dock-tab-group").first();
     const periodsBox = await boxOf(chartPeriods(page));
     const leadBox = await boxOf(lead);
     const calendarBox = await boxOf(frame.getByRole("button", { name: "과거 날짜 선택", exact: true }));

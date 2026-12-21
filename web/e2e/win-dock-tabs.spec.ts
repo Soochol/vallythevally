@@ -13,17 +13,19 @@ const LINE_SETTINGS = { ...SETTINGS, style: "line" };
 const CAPTURE_SHOTS = process.env.VALLY_E2E_SCREENSHOTS === "1";
 
 type Point = { x: number; y: number };
+type SeedFloat = { window: string; rect: Rect } | { id: string; tabs: string[]; active: string; rect: Rect };
 
 const chart = (id: string, link: "a" | "b" | null, symbol: string, period: Period = "D", chartSettings = SETTINGS): LayoutWindow => ({ id, link, kind: "chart", symbol, venue: "combined", period, chartSettings });
 const group = (id: string, tabs: string[]): DockNode => ({ kind: "group", id, tabs, active: tabs[0]! } as DockNode);
 const row = (first: DockNode, second: DockNode, ratio = 0.5): DockNode => ({ kind: "split", dir: "row", ratio, first, second });
+const column = (first: DockNode, second: DockNode, ratio = 0.5): DockNode => ({ kind: "split", dir: "column", ratio, first, second });
 
 const CHARTS = [chart("cell-0", "a", "005930"), chart("cell-1", "b", "000660", "W", LINE_SETTINGS), chart("cell-2", null, "035420")];
 const SIDE: LayoutWindow[] = [{ id: "watchlist", link: null, kind: "watchlist" }, { id: "screener", link: null, kind: "screener" }];
 const TWO_GROUPS = row(group("g1", ["cell-0", "cell-1", "cell-2"]), group("g2", ["watchlist", "screener"]));
 const FLOAT_RECT: Rect = { x: 0.45, y: 0.12, w: 0.3, h: 0.42 };
 
-function seed(scenario: Scenario, windows: LayoutWindow[], root: DockNode, floats: { window: string; rect: Rect }[] = []) {
+function seed(scenario: Scenario, windows: LayoutWindow[], root: DockNode, floats: SeedFloat[] = []) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: { root, floats }, canvas: null }, revision: layout.revision + 1 });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), placementMode: "dock" });
@@ -47,15 +49,20 @@ const dockGroup = (page: Page, id: string) => page.locator(`[data-dock-group="${
 const stripOf = (page: Page, id: string) => dockGroup(page, id).locator(".dock-tabs");
 const scrollerOf = (page: Page, id: string) => dockGroup(page, id).locator("[data-tab-scroll]");
 const slotOf = (page: Page, id: string) => dockGroup(page, id).locator("[data-tab-slot]");
+const floatFrame = (page: Page, activeWindowId: string) => page.locator(`[data-dock-float="${activeWindowId}"]`);
+const floatFrameById = (page: Page, floatId: string) => page.locator(`[data-dock-float-id="${floatId}"]`);
+const floatHead = (page: Page, activeWindowId: string) => page.locator(`[data-window-header="${activeWindowId}"]`);
 const preview = (page: Page) => page.locator("[data-dock-preview]");
 const ghost = (page: Page) => page.locator("[data-dock-ghost]");
 const menu = (page: Page) => page.getByRole("menu", { name: "창 배치" });
 const tabOrder = (page: Page, id: string) => dockGroup(page, id).locator("[role=tab]").evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.windowId));
+const floatTabOrder = (frame: Locator) => frame.locator("[role=tab]").evaluateAll((tabs) => tabs.map((tab) => (tab as HTMLElement).dataset.windowId));
 
 const savedLayout = (scenario: Scenario) => scenario.documents.layout(DEFAULT_LAYOUT_ID);
 const savedDock = (scenario: Scenario) => parsePlacement(savedLayout(scenario).placement).dock;
 const savedGroups = (scenario: Scenario) => Object.fromEntries(listGroups(savedDock(scenario)?.root ?? group("none", [])).map((node) => [node.id, node.tabs.map(String)]));
 const savedFloats = (scenario: Scenario) => savedDock(scenario)?.floats.map((float) => float.active) ?? [];
+const savedFloatTabs = (scenario: Scenario) => savedDock(scenario)?.floats.map((float) => float.tabs.map(String)) ?? [];
 
 async function shot(page: Page, info: TestInfo, name: string) {
   if (CAPTURE_SHOTS) await page.screenshot({ path: info.outputPath(name) });
@@ -70,12 +77,32 @@ async function pickUp(page: Page, id: string): Promise<Point> {
 
 const dragTo = (page: Page, point: Point) => page.mouse.move(point.x, point.y, { steps: 12 });
 
-async function floatGrip(page: Page, id: string): Promise<Point> {
-  return centerOf(await boxOf(page.locator(`[data-window-header="${id}"] .window-title`)));
+async function floatTabGrip(page: Page, id: string): Promise<Point> {
+  return centerOf(await boxOf(tabButton(page, id)));
 }
 
-async function dragFloatTo(page: Page, id: string, target: Point, before?: () => Promise<void>) {
-  const from = await floatGrip(page, id);
+async function floatEmptyHeadGrip(page: Page, id: string): Promise<Point> {
+  const head = floatHead(page, id);
+  const headBox = await boxOf(head);
+  const lead = await boxOf(head.locator(".dock-tabs-lead"));
+  const actions = await boxOf(head.locator(".window-actions"));
+  const left = lead.x + lead.width;
+  const right = actions.x;
+  if (right - left < 8) throw new Error(`빈 머리 영역이 좁습니다 (${right - left}px)`);
+  return { x: (left + right) / 2, y: headBox.y + headBox.height / 2 };
+}
+
+async function dragFloatEmptyHeadTo(page: Page, id: string, target: Point, before?: () => Promise<void>) {
+  const from = await floatEmptyHeadGrip(page, id);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await dragTo(page, target);
+  await before?.();
+  await page.mouse.up();
+}
+
+async function dragFloatTabTo(page: Page, id: string, target: Point, before?: () => Promise<void>) {
+  const from = await floatTabGrip(page, id);
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await dragTo(page, target);
@@ -151,9 +178,10 @@ test.describe("떠 있는 창 머리", () => {
   const floating = (scenario: Scenario) => seed(scenario, [...CHARTS, ...SIDE], row(group("g1", ["cell-0", "cell-1", "cell-2"]), group("g2", ["watchlist"])), [{ window: "screener", rect: FLOAT_RECT }]);
   const GROUPS = { g1: ["cell-0", "cell-1", "cell-2"], g2: ["watchlist"] };
 
-  async function expectMovedOnly(page: Page, scenario: Scenario, target: Point) {
+  async function expectMovedOnly(page: Page, scenario: Scenario, target: Point, byTab = false) {
     const before = savedDock(scenario)!.floats[0]!.rect;
-    await dragFloatTo(page, "screener", target, async () => {
+    const drag = byTab ? dragFloatTabTo : dragFloatEmptyHeadTo;
+    await drag(page, "screener", target, async () => {
       await expect(preview(page)).toHaveCount(0);
       await expect(ghost(page)).toHaveCount(0);
     });
@@ -161,7 +189,7 @@ test.describe("떠 있는 창 머리", () => {
     await pollSaved(() => savedDock(scenario)!.floats[0]!.rect).not.toEqual(before);
     expect(savedFloats(scenario)).toEqual(["screener"]);
     expect(savedGroups(scenario)).toEqual(GROUPS);
-    await expect(page.locator('[data-dock-float="screener"]')).toBeVisible();
+    await expect(floatFrame(page, "screener")).toBeVisible();
     await expect(preview(page)).toHaveCount(0);
   }
 
@@ -178,17 +206,46 @@ test.describe("떠 있는 창 머리", () => {
     await expectMovedOnly(page, scenario, { x: box.x + 6, y: box.y + box.height / 2 });
   });
 
-  test("탭 줄에 끌어 놓아도 창은 떠 있고 묶음은 그대로다", async ({ page, scenario }) => {
+  test("머리의 빈 곳을 도킹 탭 줄이나 다른 떠 있는 창 탭 줄에 끌어 놓아도 창은 떠 있고 붙지 않는다", async ({ page, scenario }) => {
+    seed(
+      scenario,
+      [...CHARTS, ...SIDE],
+      row(group("g1", ["cell-0", "cell-1"]), group("g2", ["watchlist"])),
+      [
+        { id: "f1", tabs: ["screener"], active: "screener", rect: { x: 0.45, y: 0.12, w: 0.28, h: 0.38 } },
+        { id: "f2", tabs: ["cell-2"], active: "cell-2", rect: { x: 0.52, y: 0.48, w: 0.3, h: 0.38 } },
+      ],
+    );
+    await open(page);
+    await dragFloatEmptyHeadTo(page, "screener", centerOf(await boxOf(stripOf(page, "g1"))), async () => {
+      await expect(slotOf(page, "g1")).toHaveCount(0);
+      await expect(ghost(page)).toHaveCount(0);
+    });
+    await saveLayout(page);
+    await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-2"], ["screener"]]);
+    expect(savedGroups(scenario)).toEqual({ g1: ["cell-0", "cell-1"], g2: ["watchlist"] });
+
+    await dragFloatEmptyHeadTo(page, "cell-2", centerOf(await boxOf(floatHead(page, "screener"))), async () => {
+      await expect(floatFrame(page, "screener").locator("[data-tab-slot]")).toHaveCount(0);
+      await expect(ghost(page)).toHaveCount(0);
+    });
+    await saveLayout(page);
+    await pollSaved(() => savedFloatTabs(scenario)).toEqual([["screener"], ["cell-2"]]);
+  });
+
+  test("떠 있는 창 탭을 도킹 묶음의 몸통 가운데나 가장자리에 끌어 놓아도 붙거나 나뉘지 않고 이동만 한다", async ({ page, scenario }) => {
     floating(scenario);
     await open(page);
-    await expectMovedOnly(page, scenario, centerOf(await boxOf(stripOf(page, "g1"))));
+    const box = await boxOf(dockGroup(page, "g1"));
+    await expectMovedOnly(page, scenario, centerOf(box), true);
+    await expectMovedOnly(page, scenario, { x: box.x + 6, y: box.y + box.height / 2 }, true);
   });
 
   test("Shift를 누르고 끌어 놓아도 창은 떠 있고 묶음은 그대로다", async ({ page, scenario }) => {
     floating(scenario);
     await open(page);
     const target = centerOf(await boxOf(dockGroup(page, "g1")));
-    const from = await floatGrip(page, "screener");
+    const from = await floatEmptyHeadGrip(page, "screener");
     const before = savedDock(scenario)!.floats[0]!.rect;
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
@@ -220,9 +277,9 @@ test.describe("떠 있는 창 머리", () => {
     floating(scenario);
     await open(page);
     const area = await boxOf(page.getByRole("main", { name: "작업 영역" }));
-    const frame = page.locator('[data-dock-float="screener"]');
+    const frame = floatFrame(page, "screener");
     const start = await boxOf(frame);
-    const from = await floatGrip(page, "screener");
+    const from = await floatEmptyHeadGrip(page, "screener");
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
     await dragTo(page, { x: from.x + (area.x + 5 - start.x), y: from.y });
@@ -231,6 +288,246 @@ test.describe("떠 있는 창 머리", () => {
     await saveLayout(page);
     await pollSaved(() => savedDock(scenario)!.floats[0]!.rect.x).toBe(0);
     expect((await boxOf(frame)).x).toBeCloseTo(area.x, 0);
+  });
+
+  test("떠 있는 창 탭을 도킹 묶음 탭 줄의 두 탭 사이에 끌어 놓으면 그 자리에 들어가 선택된다", async ({ page, scenario }) => {
+    floating(scenario);
+    await open(page);
+    const first = await boxOf(tabSlot(page, "cell-0"));
+    const second = await boxOf(tabSlot(page, "cell-1"));
+    const between = { x: (first.x + first.width + second.x) / 2, y: first.y + first.height / 2 };
+    await dragFloatTabTo(page, "screener", between);
+    await saveLayout(page);
+    await pollSaved(() => savedGroups(scenario).g1).toEqual(["cell-0", "screener", "cell-1", "cell-2"]);
+    expect(savedFloats(scenario)).toEqual([]);
+    await expect(tabButton(page, "screener")).toHaveAttribute("aria-selected", "true");
+    await expect(floatFrame(page, "screener")).toHaveCount(0);
+  });
+
+  test("떠 있는 창 탭을 다른 떠 있는 창 탭 줄에 끌어 놓으면 한 창으로 합쳐지고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
+    seed(
+      scenario,
+      [...CHARTS, ...SIDE],
+      row(group("g1", ["cell-0", "cell-1"]), group("g2", ["watchlist"])),
+      [
+        { id: "f1", tabs: ["screener"], active: "screener", rect: { x: 0.14, y: 0.16, w: 0.34, h: 0.42 } },
+        { id: "f2", tabs: ["cell-2"], active: "cell-2", rect: { x: 0.56, y: 0.24, w: 0.32, h: 0.42 } },
+      ],
+    );
+    await open(page);
+    const targetTab = await boxOf(tabSlot(page, "screener"));
+    await dragFloatTabTo(page, "cell-2", { x: targetTab.x + targetTab.width + 24, y: targetTab.y + targetTab.height / 2 });
+    await saveLayout(page);
+    await pollSaved(() => savedFloatTabs(scenario)).toEqual([["screener", "cell-2"]]);
+    const saved = savedDock(scenario)!.floats[0]!;
+    expect(saved.active).toBe("cell-2");
+    await expect(tabButton(page, "cell-2")).toHaveAttribute("aria-selected", "true");
+    expect(await floatTabOrder(floatFrameById(page, saved.id))).toEqual(["screener", "cell-2"]);
+
+    await page.reload();
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    const reloaded = floatFrameById(page, saved.id);
+    await expect(reloaded).toBeVisible();
+    expect(await floatTabOrder(reloaded)).toEqual(["screener", "cell-2"]);
+    await expect(tabButton(page, "cell-2")).toHaveAttribute("aria-selected", "true");
+    expect(savedDock(scenario)!.floats).toEqual([saved]);
+  });
+
+  test("떠 있는 창 탭을 탭 줄 위로 끌면 점선 빈자리·슬롯·이름표가 보이고 벗어나면 복귀하며 Esc로 취소된다", async ({ page, scenario }, info) => {
+    floating(scenario);
+    await open(page);
+    const beforeRect = savedDock(scenario)!.floats[0]!.rect;
+    const first = await boxOf(tabSlot(page, "cell-0"));
+    const second = await boxOf(tabSlot(page, "cell-1"));
+    const between = { x: (first.x + first.width + second.x) / 2, y: first.y + first.height / 2 };
+    const body = centerOf(await boxOf(dockGroup(page, "g1")));
+
+    const from = await floatTabGrip(page, "screener");
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await dragTo(page, between);
+
+    const dragged = floatFrame(page, "screener");
+    await expect(dragged).toHaveAttribute("data-leaving", "");
+    await expect(slotOf(page, "g1")).toHaveCount(1);
+    await expect(ghost(page)).toBeVisible();
+    await expect.poll(() => translateX(tabSlot(page, "cell-1"))).toBeGreaterThan(0);
+    const leavingStyle = await dragged.evaluate((el) => {
+      const style = getComputedStyle(el);
+      const child = el.firstElementChild ? getComputedStyle(el.firstElementChild) : null;
+      return { outlineStyle: style.outlineStyle, backgroundColor: style.backgroundColor, boxShadow: style.boxShadow, childVisibility: child?.visibility ?? null };
+    });
+    expect(leavingStyle).toEqual({ outlineStyle: "dashed", backgroundColor: "rgba(0, 0, 0, 0)", boxShadow: "none", childVisibility: "hidden" });
+    await shot(page, info, "float-attach-mid-drag.png");
+
+    await dragTo(page, body);
+    await expect(dragged).not.toHaveAttribute("data-leaving", "");
+    await expect(slotOf(page, "g1")).toHaveCount(0);
+    await expect(ghost(page)).toHaveCount(0);
+
+    await dragTo(page, between);
+    await expect(dragged).toHaveAttribute("data-leaving", "");
+    await expect(slotOf(page, "g1")).toHaveCount(1);
+
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect(slotOf(page, "g1")).toHaveCount(0);
+    await expect(dragged).not.toHaveAttribute("data-leaving", "");
+    expect(savedFloats(scenario)).toEqual(["screener"]);
+    expect(savedDock(scenario)!.floats[0]!.rect).toEqual(beforeRect);
+    await expectNothingToUndo(page);
+  });
+
+  test("겹쳐 있는 앞쪽 창이 가린 뒤쪽 탭 줄에는 붙지 않고 맨 앞 창 탭 줄에만 붙는다", async ({ page, scenario }) => {
+    seed(
+      scenario,
+      [...CHARTS, ...SIDE],
+      column(group("g2", ["watchlist"]), group("g1", ["cell-0"]), 0.5),
+      [
+        { id: "f1", tabs: ["cell-2"], active: "cell-2", rect: { x: 0.08, y: 0.34, w: 0.38, h: 0.36 } },
+        { id: "f2", tabs: ["screener"], active: "screener", rect: { x: 0.05, y: 0.16, w: 0.44, h: 0.52 } },
+        { id: "f3", tabs: ["cell-1"], active: "cell-1", rect: { x: 0.58, y: 0.16, w: 0.3, h: 0.38 } },
+      ],
+    );
+    await open(page);
+
+    const f2Box = await boxOf(floatFrameById(page, "f2"));
+    const g1Strip = await boxOf(stripOf(page, "g1"));
+    const occludedG1 = { x: f2Box.x + f2Box.width / 2, y: g1Strip.y + g1Strip.height / 2 };
+    await dragFloatTabTo(page, "cell-1", occludedG1, async () => {
+      await expect(slotOf(page, "g1")).toHaveCount(0);
+    });
+    await saveLayout(page);
+    await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-2"], ["screener"], ["cell-1"]]);
+
+    const f1Head = await boxOf(floatFrameById(page, "f1").locator(".window-head"));
+    const occludedF1 = { x: f2Box.x + f2Box.width / 2, y: f1Head.y + f1Head.height / 2 };
+    await dragFloatTabTo(page, "cell-1", occludedF1, async () => {
+      await expect(floatFrameById(page, "f1").locator("[data-tab-slot]")).toHaveCount(0);
+    });
+    await saveLayout(page);
+    await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-2"], ["screener"], ["cell-1"]]);
+
+    const f2Tab = await boxOf(tabSlot(page, "screener"));
+    await dragFloatTabTo(page, "cell-1", { x: f2Tab.x + f2Tab.width + 20, y: f2Tab.y + f2Tab.height / 2 });
+    await saveLayout(page);
+    await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-2"], ["screener", "cell-1"]]);
+  });
+
+  test("멀티탭 떠 있는 창은 빈 머리 이동·탭 따로 띄우기·탭 개별 닫기·붙이기로 모든 탭을 원래 묶음에 돌려보낸다", async ({ page, scenario }) => {
+    seed(scenario, [...CHARTS, chart("cell-3", null, "005930"), ...SIDE], row(group("g1", ["cell-0", "cell-1", "cell-2", "cell-3"]), group("g2", ["watchlist", "screener"])));
+    await open(page);
+    await tabButton(page, "cell-1").click({ button: "right" });
+    await menu(page).getByRole("menuitem", { name: /^띄우기/ }).click();
+    await saveLayout(page);
+    await pollSaved(() => savedFloats(scenario)).toEqual(["cell-1"]);
+
+    for (const nextId of ["screener", "cell-2", "cell-3"] as const) {
+      const lastId = nextId === "screener" ? "cell-1" : nextId === "cell-2" ? "screener" : "cell-2";
+      const target = await boxOf(tabSlot(page, lastId));
+      await pickUp(page, nextId);
+      await dragTo(page, { x: target.x + target.width + 20, y: target.y + target.height / 2 });
+      await page.mouse.up();
+    }
+    await saveLayout(page);
+    await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-1", "screener", "cell-2", "cell-3"]]);
+
+    const beforeMove = savedDock(scenario)!.floats[0]!.rect;
+    const area = await boxOf(page.getByRole("main", { name: "작업 영역" }));
+    await dragFloatEmptyHeadTo(page, "cell-3", { x: area.x + area.width * 0.68, y: area.y + area.height * 0.28 });
+    await saveLayout(page);
+    await pollSaved(() => savedDock(scenario)!.floats[0]!.rect).not.toEqual(beforeMove);
+    expect(savedFloatTabs(scenario)).toEqual([["cell-1", "screener", "cell-2", "cell-3"]]);
+
+    await dragFloatTabTo(page, "cell-3", { x: area.x + area.width * 0.25, y: area.y + area.height * 0.65 }, async () => {
+      await expect(ghost(page)).toContainText("따로 띄우기");
+    });
+    await saveLayout(page);
+    await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-1", "screener", "cell-2"], ["cell-3"]]);
+
+    await tabSlot(page, "cell-2").hover();
+    await tabSlot(page, "cell-2").locator(".dock-tab-close").click();
+    await saveLayout(page);
+    await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-1", "screener"], ["cell-3"]]);
+
+    await page.getByRole("button", { name: "스크리너 붙이기" }).click();
+    await saveLayout(page);
+    await pollSaved(() => savedFloatTabs(scenario)).toEqual([["cell-3"]]);
+    expect(savedGroups(scenario)).toEqual({ g1: ["cell-0", "cell-1"], g2: ["watchlist", "screener"] });
+  });
+
+  test("멀티탭 떠 있는 창은 탭별 최소 폭·높이 가운데 큰 값 아래로 줄어들지 않는다", async ({ page, scenario }) => {
+    seed(
+      scenario,
+      [chart("cell-0", "a", "005930"), chart("cell-1", null, "000660"), { id: "watchlist", link: null, kind: "watchlist" }],
+      group("g1", ["cell-0"]),
+      [{ id: "f1", tabs: ["cell-1", "watchlist"], active: "cell-1", rect: { x: 0.2, y: 0.15, w: 0.4, h: 0.5 } }],
+    );
+    await open(page);
+    const frame = floatFrameById(page, "f1");
+    const handle = await boxOf(frame.locator('[data-resize-handle="se"]'));
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await dragTo(page, { x: handle.x - 450, y: handle.y - 350 });
+    await page.mouse.up();
+    await expect(page.getByText("280×208보다 작게 줄일 수 없습니다").first()).toBeVisible();
+    const box = await boxOf(frame);
+    expect(Math.round(box.width)).toBe(280);
+    expect(Math.round(box.height)).toBe(208);
+  });
+
+  test("떠 있는 창을 탭 줄에 붙인 뒤 Ctrl+Z 한 번이면 원래 떠 있는 자리와 크기로 돌아간다", async ({ page, scenario }) => {
+    floating(scenario);
+    await open(page);
+    const beforeRect = savedDock(scenario)!.floats[0]!.rect;
+    const first = await boxOf(tabSlot(page, "cell-0"));
+    const second = await boxOf(tabSlot(page, "cell-1"));
+    await dragFloatTabTo(page, "screener", { x: (first.x + first.width + second.x) / 2, y: first.y + first.height / 2 });
+    await saveLayout(page);
+    await pollSaved(() => savedFloats(scenario)).toEqual([]);
+    expect(savedGroups(scenario).g1).toEqual(["cell-0", "screener", "cell-1", "cell-2"]);
+
+    await page.keyboard.press("Control+z");
+    await saveLayout(page);
+    await pollSaved(() => savedFloats(scenario)).toEqual(["screener"]);
+    expect(savedDock(scenario)!.floats[0]!.rect).toEqual(beforeRect);
+    expect(savedGroups(scenario)).toEqual(GROUPS);
+    await expectNothingToUndo(page);
+  });
+
+  test("마지막으로 도킹된 창 탭을 떠 있는 창 탭 줄로 끌면 막히고 경고를 보인다", async ({ page, scenario }) => {
+    seed(
+      scenario,
+      [chart("cell-0", "a", "005930"), { id: "screener", link: null, kind: "screener" }],
+      group("g1", ["cell-0"]),
+      [{ id: "f1", tabs: ["screener"], active: "screener", rect: FLOAT_RECT }],
+    );
+    await open(page);
+    const targetTab = await boxOf(tabSlot(page, "screener"));
+    await pickUp(page, "cell-0");
+    await dragTo(page, { x: targetTab.x + targetTab.width + 20, y: targetTab.y + targetTab.height / 2 });
+    await expect(preview(page)).toHaveAttribute("data-dock-preview", "blocked");
+    await expect(preview(page).locator("[data-dock-preview-label]")).toHaveText("마지막으로 도킹된 창은 띄울 수 없습니다");
+    await expect(floatFrameById(page, "f1").locator("[data-tab-slot]")).toHaveCount(0);
+    await page.mouse.up();
+    await expect(page.getByText("마지막으로 도킹된 창은 띄울 수 없습니다").first()).toBeVisible();
+    expect(savedGroups(scenario)).toEqual({ g1: ["cell-0"] });
+    expect(savedFloatTabs(scenario)).toEqual([["screener"]]);
+  });
+
+  test("옛 floats 형식({ window, rect })이 저장돼 있어도 저장된 자리와 크기로 열린다", async ({ page, scenario }) => {
+    const legacyRect: Rect = { x: 0.42, y: 0.15, w: 0.32, h: 0.44 };
+    seed(scenario, [...CHARTS, ...SIDE], row(group("g1", ["cell-0", "cell-1", "cell-2"]), group("g2", ["watchlist"])), [{ window: "screener", rect: legacyRect }]);
+    await open(page);
+    const area = await boxOf(page.getByRole("main", { name: "작업 영역" }));
+    const frame = floatFrame(page, "screener");
+    await expect(frame).toBeVisible();
+    await expect(tabButton(page, "screener")).toHaveAttribute("aria-selected", "true");
+    const box = await boxOf(frame);
+    expect(box.x - area.x).toBeCloseTo(legacyRect.x * area.width, 0);
+    expect(box.y - area.y).toBeCloseTo(legacyRect.y * area.height, 0);
+    expect(box.width).toBeCloseTo(legacyRect.w * area.width, 0);
+    expect(box.height).toBeCloseTo(legacyRect.h * area.height, 0);
   });
 });
 
