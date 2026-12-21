@@ -12,12 +12,12 @@ import { PopoverFrame } from "../overlay/PopoverFrame";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import type { TradedState } from "./arrange";
-import { HEATMAP_VIEWS, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings } from "./settings";
+import { HEATMAP_VIEWS, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings, type HeatmapSettingsPatch } from "./settings";
 import { useWatchlistImport } from "./useWatchlistImport";
 
 interface Props {
   settings: HeatmapSettings;
-  onChange(next: HeatmapSettings): void;
+  onChange(patch: HeatmapSettingsPatch): void;
   zoomed: boolean;
   tradedState: TradedState;
   themeCount: number;
@@ -279,7 +279,7 @@ interface ViewControlsProps {
   orderDisabledReason: string | undefined;
   mapDisabledReason: string | undefined;
   noTradedNote: string | undefined;
-  set<K extends keyof HeatmapSettings>(key: K, value: HeatmapSettings[K]): void;
+  set<K extends keyof HeatmapSettingsPatch>(key: K, value: NonNullable<HeatmapSettingsPatch[K]>): void;
 }
 
 type ControlProps = Pick<ViewControlsProps, "settings" | "size" | "set">;
@@ -442,7 +442,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsTitleId = useId();
-  const set = <K extends keyof HeatmapSettings>(key: K, value: HeatmapSettings[K]) => onChange({ ...settings, [key]: value });
+  const set = <K extends keyof HeatmapSettingsPatch>(key: K, value: NonNullable<HeatmapSettingsPatch[K]>) => onChange({ [key]: value });
   const isBoard = settings.view === "board" || zoomed;
   const isAtlas = settings.view === "board" && settings.map === "all" && !zoomed;
   const orderDisabled = zoomed || isAtlas;
@@ -456,7 +456,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
 
   return (
     <div className="hm-toolbar">
-      <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} size={desktop ? "xs" : "sm"} onSelect={(view) => onChange({ ...settings, view, zoom: null })} />
+      <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} size={desktop ? "xs" : "sm"} onSelect={(view) => onChange({ view })} />
       <div className="hm-list-search">
         <SearchIcon size={13} />
         <input

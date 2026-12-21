@@ -32,7 +32,20 @@ import { HeatmapOverview } from "./HeatmapOverview";
 import { HeatmapToolbar } from "./HeatmapToolbar";
 import { HeatmapZoom } from "./HeatmapZoom";
 import { filterThemeRows, normalizeSearchQuery } from "./search";
-import { parseSettings, withSettings, type HeatmapSettings } from "./settings";
+import {
+  applySettingsToPrefs,
+  applyViewSortPatch,
+  loadHeatmapPrefs,
+  parseSettings,
+  saveHeatmapPrefs,
+  switchViewPrefs,
+  withSettings,
+  withViewSort,
+  type HeatmapSettingsPatch,
+  type HeatmapView,
+  type StoredHeatmapPrefs,
+  type ViewSortPrefs,
+} from "./settings";
 import { themesFromBoard } from "./themeInlineEdit";
 import { type ThemeChoice } from "./themeQuickEdit";
 import { type SaveIndicatorState, useHeatmapInlineEdit } from "./useHeatmapInlineEdit";
@@ -97,9 +110,53 @@ function SaveBadge({ state }: { state: SaveIndicatorState }) {
 
 export function HeatmapPage() {
   const [params, setParams] = useSearchParams();
-  const settings = useMemo(() => parseSettings(params), [params]);
-  const change = useCallback((next: HeatmapSettings) => setParams((current) => withSettings(current, next), { replace: true }), [setParams]);
-  const pushSettings = useCallback((next: HeatmapSettings) => setParams((current) => withSettings(current, next), { replace: false }), [setParams]);
+  const setParamsRef = useRef(setParams);
+  useEffect(() => {
+    setParamsRef.current = setParams;
+  }, [setParams]);
+  const [prefs, setPrefs] = useState<StoredHeatmapPrefs>(() => loadHeatmapPrefs());
+  const prefsRef = useRef(prefs);
+  const settings = useMemo(() => parseSettings(params, prefs), [params, prefs]);
+
+  const commitPrefs = useCallback((nextPrefs: StoredHeatmapPrefs) => {
+    prefsRef.current = nextPrefs;
+    setPrefs(nextPrefs);
+    saveHeatmapPrefs(nextPrefs);
+  }, []);
+
+  const setZoom = useCallback((zoom: string | null, push: boolean) => {
+    setParamsRef.current((current) => {
+      const out = new URLSearchParams(current);
+      if (zoom === null || zoom.trim() === "") out.delete("zoom");
+      else out.set("zoom", zoom);
+      return out;
+    }, { replace: !push });
+  }, []);
+
+  const patchSettings = useCallback((patch: HeatmapSettingsPatch) => {
+    if (patch.view !== undefined) {
+      if (patch.view === settings.view) {
+        if (settings.zoom !== null) setZoom(null, false);
+        return;
+      }
+      const switched = switchViewPrefs(prefsRef.current, settings, patch.view);
+      commitPrefs(switched.prefs);
+      setParamsRef.current((current) => withSettings(current, switched.settings), { replace: true });
+      return;
+    }
+    const next = { ...settings, ...patch };
+    commitPrefs(applySettingsToPrefs(prefsRef.current, next));
+    setParamsRef.current((current) => withSettings(current, next), { replace: true });
+  }, [settings, commitPrefs, setZoom]);
+
+  const changeViewSort = useCallback((view: HeatmapView, patch: Partial<ViewSortPrefs>) => {
+    const nextPrefs = applyViewSortPatch(prefsRef.current, view, patch);
+    commitPrefs(nextPrefs);
+    setParamsRef.current((current) => {
+      if (parseSettings(current, nextPrefs).view !== view) return current;
+      return withViewSort(current, view, patch);
+    }, { replace: true });
+  }, [commitPrefs]);
   const venue = useVenue();
   const publicMode = usePublicMode();
   const catalogEditor = useCatalogEditor();
@@ -124,7 +181,7 @@ export function HeatmapPage() {
     return names;
   }, [rawBoard]);
 
-  const { displayBoard, extraNames, actions } = useHeatmapInlineEdit(rawBoard, settings, change, baseNames);
+  const { displayBoard, extraNames, actions } = useHeatmapInlineEdit(rawBoard, settings, changeViewSort, baseNames);
   const mineThemes = useMemo(() => (displayBoard ? themesFromBoard(displayBoard) : []), [displayBoard]);
   const sections = useMemo(() => heatmapSections(displayBoard?.themes ?? []), [displayBoard]);
   const choices = useMemo((): ThemeChoice[] => sections.map((section) => ({ id: section.key, name: section.title, symbols: section.symbols })), [sections]);
@@ -155,24 +212,23 @@ export function HeatmapPage() {
 
   useEffect(() => {
     if (!settled || settings.zoom === null || zoomedSection !== null) return;
-    change({ ...settings, zoom: null });
-  }, [settled, settings, zoomedSection, change]);
+    setZoom(null, false);
+  }, [settled, settings.zoom, zoomedSection, setZoom]);
 
   const openZoom = useCallback((themeId: string) => {
     if (settings.zoom === themeId) return;
-    if (settings.zoom === null) pushSettings({ ...settings, zoom: themeId });
-    else change({ ...settings, zoom: themeId });
-  }, [settings, pushSettings, change]);
+    setZoom(themeId, settings.zoom === null);
+  }, [settings.zoom, setZoom]);
 
   const exitZoom = useCallback(() => {
     if (settings.zoom === null) return;
-    pushSettings({ ...settings, zoom: null });
-  }, [settings, pushSettings]);
+    setZoom(null, true);
+  }, [settings.zoom, setZoom]);
 
   const selectZoomTheme = useCallback((themeId: string) => {
     if (settings.zoom === themeId) return;
-    change({ ...settings, zoom: themeId });
-  }, [settings, change]);
+    setZoom(themeId, false);
+  }, [settings.zoom, setZoom]);
 
   useEffect(() => {
     if (zoomedSection === null) return;
@@ -341,7 +397,7 @@ export function HeatmapPage() {
             )}
             <HeatmapToolbar
               settings={settings}
-              onChange={change}
+              onChange={patchSettings}
               zoomed={zoomedSection !== null}
               tradedState={settled ? traded : "known"}
               themeCount={sections.length}

@@ -15,6 +15,7 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { HeatmapPage } from "./HeatmapPage";
+import { HEATMAP_PREFS_STORAGE_KEY } from "./settings";
 
 const NAMES: Record<string, string> = {
   "005930": "삼성전자",
@@ -120,6 +121,7 @@ function setupHeatmap(
 }
 
 beforeEach(() => {
+  localStorage.removeItem(HEATMAP_PREFS_STORAGE_KEY);
   useServerModeStore.setState({ kind: "local" });
   useSessionCapabilitiesStore.setState({ catalogEditor: false, accountId: null });
   useAccountStore.setState({ status: null, pushes: 0, loginFailure: null });
