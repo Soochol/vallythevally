@@ -321,27 +321,42 @@ test("SyncResetDialog에서 Escape를 누르면 부모 PublicSystemSettings가 �
   client.clear();
 });
 
-test("useWizardOpening은 공개 모드에서 로그인 표식을 지우기만 하고 열지 않으며, 로컬 모드에서는 연다", () => {
+test("useWizardOpening은 공개 데스크톱 로그인 복귀에서 홈 콜백을 부르고, 모바일 공개는 아무것도 안 하며, 로컬 모드는 마법사를 연다", () => {
   const signedIn = useAccountStore.getState().status;
-  function Probe() {
-    useWizardOpening(signedIn);
+  const onHome = vi.fn();
+  function Probe({ desktop }: { desktop: boolean }) {
+    useWizardOpening(signedIn, { desktop, onHome });
     return null;
   }
 
   useWizardStore.getState().hide();
   sessionStorage.setItem("vv.login-started", "1");
   useServerModeStore.setState({ kind: "public" });
-  const pub = renderWithProviders(<Probe />);
+  const pubDesktop = renderWithProviders(<Probe desktop={true} />);
   expect(useWizardStore.getState().open).toBe(false);
+  expect(onHome).toHaveBeenCalledTimes(1);
   expect(sessionStorage.getItem("vv.login-started")).toBeNull();
-  pub.unmount();
-  pub.client.clear();
+  pubDesktop.unmount();
+  pubDesktop.client.clear();
 
+  onHome.mockClear();
+  useWizardStore.getState().hide();
+  sessionStorage.setItem("vv.login-started", "1");
+  useServerModeStore.setState({ kind: "public" });
+  const pubMobile = renderWithProviders(<Probe desktop={false} />);
+  expect(useWizardStore.getState().open).toBe(false);
+  expect(onHome).not.toHaveBeenCalled();
+  expect(sessionStorage.getItem("vv.login-started")).toBeNull();
+  pubMobile.unmount();
+  pubMobile.client.clear();
+
+  onHome.mockClear();
   useWizardStore.getState().hide();
   sessionStorage.setItem("vv.login-started", "1");
   useServerModeStore.setState({ kind: "local" });
-  const local = renderWithProviders(<Probe />);
+  const local = renderWithProviders(<Probe desktop={true} />);
   expect(useWizardStore.getState().open).toBe(true);
+  expect(onHome).not.toHaveBeenCalled();
   expect(sessionStorage.getItem("vv.login-started")).toBeNull();
   local.unmount();
   local.client.clear();

@@ -205,17 +205,18 @@ test.describe("1440×900", () => {
     await expect(ctaLoginButton(page)).toBeFocused();
   });
 
-  test("로컬 모드 데스크톱 /home에서는 로그인 홈의 작업 영역 열기·바로가기 6개·커뮤니티 인기 카드가 동작한다", async ({ page }) => {
+  test("로컬 모드 데스크톱 /home에서는 시장 요약·국내 주식 순위·업종 지도·커뮤니티 4개 섹션이 보이고 옛 바로가기는 없다", async ({ page }) => {
     await page.goto("/home");
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
     await expect(landing(page)).toHaveCount(0);
     await expect(loginButton(page)).toHaveCount(0);
-    await expect(pageShortcuts(page).getByRole("link")).toHaveCount(6);
+    await expect(pageShortcuts(page)).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "작업 영역 열기", exact: true })).toHaveCount(0);
+    await expect(page.locator("[data-home-section='market']")).toBeVisible();
+    await expect(page.locator("[data-home-section='ranking']")).toBeVisible();
+    await expect(page.locator("[data-home-section='sectors']")).toBeVisible();
+    await expect(page.locator("[data-home-section='community']")).toBeVisible();
     await expect(page.getByTestId("popular-community-card")).toBeVisible();
-
-    const workspaceLink = page.getByRole("link", { name: "작업 영역 열기", exact: true });
-    await expect(workspaceLink).toBeVisible();
-    await expect(workspaceLink).toHaveAttribute("href", "/");
     await shot(page, "landing-home-desktop.png");
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth);
