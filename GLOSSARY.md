@@ -28,11 +28,11 @@ _Avoid_: 나스닥 선물지수, 해외선물
 _Avoid_: 창(레이아웃의 창과 헷갈린다), 탭
 
 **사이트 메뉴**:
-데스크톱 페이지 층(`/home`, `/market`, `/heatmap`, `/etf`, `/board`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 사이트 이동 막대. `tikk · 차트 · 시장 종합 · 히트맵 · ETF · 커뮤니티 ▾ · 매매 복기 · 백테스트`(운영자에게만 `운영`)와 종목 찾기·소통·경고·계정 아바타를 둔다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+데스크톱 페이지 층(`/home`, `/market`, `/heatmap`, `/etf`, `/board`, `/journal`, `/backtest`, `/ops`) 위쪽에 가로로 놓는 상단 막대(`PageTopbar`). 왼쪽에 `tikk` 로고(`/home` 링크)와 지금 페이지 이름, 오른쪽에 종목 찾기·시계·경고·계정 아바타를 둔다. 가로 페이지 링크와 `커뮤니티 ▾` 메뉴는 두지 않고 페이지 이동은 **옆 막대**가 맡는다([ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 헤더 네비, 상단 탭
 
 **옆 막대**:
-데스크톱 모든 페이지 오른쪽 가장자리에 두는 세로 막대. 위에서부터 페이지 이동(차트·시장 종합·히트맵·ETF·매매 복기·백테스트·운영자에게만 운영), 페이지별 판(지금은 차트의 이 종목), 빈 칸, 공통(채팅·소식·게시판), 설정(거래소·라이트·다크) 순서로 놓인다. 항목이 없는 페이지에서는 페이지별 판과 구분선을 그리지 않으며, 공통과 설정의 세로 위치는 페이지를 옮겨도 같다. 작업 영역 왼쪽의 **드로잉 도구 막대**와 다르다.
+데스크톱 모든 페이지 오른쪽 가장자리에 두는 세로 막대(`PageRail`). 위에서부터 페이지 이동(홈·차트·시장 종합·히트맵·ETF·매매 복기·백테스트·운영자에게만 운영), 페이지별 판(지금은 차트의 이 종목), 빈 칸, 공통(채팅·소식·게시판), 설정(거래소·라이트·다크) 순서로 놓인다. 항목이 없는 페이지에서는 페이지별 판과 구분선을 그리지 않으며, 공통과 설정의 세로 위치는 페이지를 옮겨도 같다. 작업 영역 왼쪽의 **드로잉 도구 막대**와 다르다.
 _Avoid_: 세로 메뉴(예전 이름), 사이드바, 도킹 막대
 
 **게시판**:
@@ -306,7 +306,7 @@ _Avoid_: 창별 기준점, 브레이크포인트
 열 목록 창(관심종목·순위·스크리너)이 폭이 모자랄 때 우선순위가 낮은 열부터 숨긴 상태와 그 표시 문구. 숨김은 우선순위 앞부분부터 들어가는 만큼만 남기는 한 함수(`fitByPriority`)로 정해 뒤 순위의 좁은 열이 앞 순위 열 자리를 차지하지 않는다. 관심종목·스크리너는 열 설정에, 순위는 열 머리의 "+N"과 행 풍선말에 숨긴 열과 그 값을 보인다.
 
 **☰ 메뉴**:
-휴대폰 사이트 머리 왼쪽의 ☰ 단추가 여는 전체 화면 이동 메뉴. 데스크톱 **사이트 메뉴**와 같은 `page-rail/pages.ts` 페이지 목록(차트·시장 종합·히트맵·ETF·커뮤니티·매매 복기·백테스트, 운영자에게는 운영)과 휴대폰 전용 화면(관심종목·스크리너·수급), 다크 테마 스위치, 계정·설정 항목을 모은다([ADR 0112](docs/adr/0112-phone-uses-site-header-menu-stacked-home-and-separate-full-chart.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
+휴대폰 사이트 머리 왼쪽의 ☰ 단추가 여는 전체 화면 이동 메뉴. 데스크톱 **옆 막대**가 쓰는 `page-rail/pages.ts` 페이지 목록(홈·차트·시장 종합·히트맵·ETF·커뮤니티·매매 복기·백테스트, 운영자에게는 운영)과 휴대폰 전용 화면(관심종목·스크리너·수급), 다크 테마 스위치, 계정·설정 항목을 모은다([ADR 0112](docs/adr/0112-phone-uses-site-header-menu-stacked-home-and-separate-full-chart.md), [ADR 0113](docs/adr/0113-two-layer-navigation-communication-panel-and-community-moderation.md)).
 _Avoid_: 햄버거 서랍, 더보기 시트
 
 **종목 페이지**:
