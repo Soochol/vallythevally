@@ -287,10 +287,14 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
     await page.keyboard.press("/");
     await input.fill("ㅅㅅ");
-    await expect(dialog.getByRole("option").filter({ hasText: "005930" }).getByLabel("현재가")).not.toHaveText("—");
+    const samsungOption = dialog.getByRole("option").filter({ hasText: "005930" });
     if (width >= 768) {
-      await dialog.getByRole("option").filter({ hasText: "005930" }).hover();
+      await expect(samsungOption.getByLabel("현재가")).not.toHaveText("—");
+      await samsungOption.hover();
       await expect(dialog.getByRole("img", { name: "삼성전자 60일 추세" })).toBeVisible();
+    } else {
+      await expect(samsungOption.getByLabel("등락률")).not.toHaveText("—");
+      await expect(samsungOption.getByRole("button", { name: /삼성전자 .*빼기/ })).toBeVisible();
     }
     const directory = path.resolve(import.meta.dirname, "../../target/ux-screens");
     await mkdir(directory, { recursive: true });
@@ -298,7 +302,13 @@ for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
       if (state === "empty") {
         await input.fill("");
         await expect(dialog.getByRole("listbox")).toContainText("최근 본 종목");
-        await expect(dialog.getByRole("option").filter({ hasText: "지표 추가" })).toBeVisible();
+        if (width >= 768) {
+          await expect(dialog.getByRole("option").filter({ hasText: "지표 추가" })).toBeVisible();
+        } else {
+          await expect(dialog.getByRole("group", { name: "바로 가기" })).toBeVisible();
+          await expect(dialog.getByRole("option").filter({ hasText: "지표 추가" })).toHaveCount(0);
+          await expect(dialog.getByRole("option").filter({ hasText: "단축키 판" })).toHaveCount(0);
+        }
         await expect(dialog.getByRole("option").filter({ hasText: "005930" }).first().getByLabel("현재가")).not.toHaveText("—");
       }
       const bounds = await dialog.boundingBox();

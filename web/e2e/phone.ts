@@ -62,7 +62,7 @@ const MENU_ITEMS = new Set([
   "운영",
   "계정 · 설정",
 ]);
-const ME_ITEMS = new Set(["증권사 · 계좌", "계정 설정", "화면 설정"]);
+const ME_ITEMS = new Set(["시세", "증권사 계좌", "증권사 · 계좌", "계정 설정", "화면 설정"]);
 
 export async function openPhoneMenuItem(page: Page, name: string): Promise<void> {
   if (!MENU_ITEMS.has(name)) {
@@ -100,8 +100,18 @@ export async function openPhoneMoreItem(page: Page, name: string): Promise<void>
       await openPhoneMenuItem(page, "계정 · 설정");
     }
     await expect(pane).toBeVisible();
-    await pane.getByRole("button", { name, exact: true }).click();
-    return;
+    if (name === "증권사 · 계좌" || name === "시세") {
+      await pane.getByTestId("phone-me-quote-row").click();
+      return;
+    }
+    if (name === "화면 설정" || name === "계정 설정") {
+      await pane.getByTestId("phone-me-account-settings-row").click();
+      return;
+    }
+    if (name === "증권사 계좌") {
+      await pane.getByTestId("phone-me-broker-row").click();
+      return;
+    }
   }
   throw new Error(`알 수 없는 휴대폰 메뉴 항목: ${name}`);
 }

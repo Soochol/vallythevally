@@ -152,9 +152,12 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 
   test(`미리보기를 열어도 ${viewport.width}px 화면에서 가로로 넘치지 않는다`, async ({ page, scenario }) => {
     await page.setViewportSize(viewport);
     serveBacktest(scenario);
-  serveAssist(scenario, () => ({ body: statusOf() }), fixed);
+    serveAssist(scenario, () => ({ body: statusOf() }), fixed);
     await page.goto("/backtest");
-    if (viewport.width < 600) await page.getByRole("group", { name: "코드와 결과 전환" }).getByRole("button", { name: "코드" }).click();
+    if (viewport.width < 600) {
+      await page.getByTestId("phone-bt-more-trigger").click();
+      await expect(page.getByTestId("phone-bt-more-sheet")).toBeVisible();
+    }
     await ask(page);
     await expect(page.getByRole("region", { name: "AI 답 미리보기" })).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

@@ -119,8 +119,10 @@ test("공개 모드에서도 계정 · 설정에 계정 카드와 설정이 있�
   const mePane = page.locator("[data-phone-pane='me']");
   await expect(mePane).toBeVisible();
   await expect(mePane.getByRole("region", { name: "계정" })).toBeVisible();
-  await expect(mePane.getByRole("button", { name: "계정 설정", exact: true })).toBeVisible();
-  await expect(mePane.getByRole("button", { name: "화면 설정", exact: true })).toBeVisible();
+  await expect(mePane.getByTestId("phone-me-account-settings-row")).toBeVisible();
+  await expect(mePane.getByRole("group", { name: "색상" })).toBeVisible();
+  await expect(mePane.getByRole("group", { name: "목록 줄 높이" })).toBeVisible();
+  await expect(mePane.getByRole("button", { name: "화면 설정", exact: true })).toHaveCount(0);
 
   await page.goto("/?screen=stock");
   await expect(page.getByRole("button", { name: "차트 이미지 내려받기", exact: true })).toBeVisible();

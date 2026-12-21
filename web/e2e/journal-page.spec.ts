@@ -165,7 +165,12 @@ async function setupDirectJournal(
   kiwoom.apiAnswer = kt00007Answer(days, oldestCompact);
   await openDirectJournal(page, kiwoom);
   await expect.poll(() => kiwoom.liveSockets().length).toBeGreaterThan(0);
-  await expect(page.getByTestId("journal-list-count").or(page.getByRole("button", { name: "다시 시도" }))).toBeVisible();
+  await expect(
+    page
+      .getByTestId("journal-list-count")
+      .or(page.getByTestId("phone-journal-list-heading"))
+      .or(page.getByRole("button", { name: "다시 시도" })),
+  ).toBeVisible();
   const retry = page.getByRole("button", { name: "다시 시도" });
   if (await retry.isVisible()) await retry.click();
 }
@@ -699,7 +704,12 @@ test("선택한 봉 주기가 다른 거래 선택, 다른 페이지 왕복, 새
 
   requestedBars.length = 0;
   await page.reload();
-  await expect(page.getByTestId("journal-list-count").or(page.getByRole("button", { name: "다시 시도" }))).toBeVisible();
+  await expect(
+    page
+      .getByTestId("journal-list-count")
+      .or(page.getByTestId("phone-journal-list-heading"))
+      .or(page.getByRole("button", { name: "다시 시도" })),
+  ).toBeVisible();
   const reloadRetry = page.getByRole("button", { name: "다시 시도" });
   if (await reloadRetry.isVisible()) await reloadRetry.click();
   await expect(chart).toBeVisible();
@@ -751,7 +761,7 @@ test("저장된 봉 주기 값이 잘못되어도 기본 봉 주기로 안전하
 test.describe("휴대폰 매매 복기", () => {
   test.use(PHONE);
 
-  test("390×844에서 겹친 세로 스크롤 없이 차트 높이가 400px 이하이고 터치 대상과 넘침 기준을 지킨다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  test("390×844에서 휴대폰 매매 복기와 거래 상세 시트 차트 높이가 400px 이하이고 터치 대상과 넘침 기준을 지킨다", async ({ page, context, scenario, kiwoom, gateway }) => {
     await setupDirectJournal(page, context, scenario, kiwoom, gateway, [
       {
         day: "2026-11-02",
@@ -761,17 +771,19 @@ test.describe("휴대폰 매매 복기", () => {
         ],
       },
     ]);
-    await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
-    await expect(page.getByTestId("journal-summary-band")).toBeVisible();
+    await expect(page.getByTestId("phone-journal-list-heading")).toHaveText("거래 1건");
+    await expect(page.getByTestId("phone-journal-hero")).toBeVisible();
+    await expect(page.getByTestId("phone-journal-day-bars")).toBeVisible();
+    await expect(page.getByTestId("phone-bottom-bar").getByRole("tab")).toHaveText(["거래", "분석"]);
 
-    const rowsStyle = await page.locator(".jrn-rows").evaluate((el) => {
-      const s = getComputedStyle(el);
-      return { overflowY: s.overflowY, maxHeight: s.maxHeight };
-    });
-    expect(rowsStyle.overflowY).toBe("visible");
-    expect(rowsStyle.maxHeight).toBe("none");
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
 
-    const chartBox = page.locator(".jrn-chart-box");
+    await page.getByTestId("phone-journal-trade-row").first().click();
+    const sheet = page.getByTestId("phone-journal-trade-sheet");
+    await expect(sheet).toBeVisible();
+
+    const chartBox = sheet.locator(".phone-jrn-chart-box");
     await chartBox.scrollIntoViewIfNeeded();
     const box = (await chartBox.boundingBox())!;
     expect(box.height).toBeLessThanOrEqual(400);
@@ -781,11 +793,18 @@ test.describe("휴대폰 매매 복기", () => {
     await expectInputsReadable(page);
   });
 
-  test("390×844 /journal/analytics 기간별 표는 카드 목록과 고정 합계로 표시되고 탭으로 드릴다운된다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  test("390×844 /journal/analytics 기간별 표는 분석 탭에서 카드 목록과 고정 합계로 표시되고 탭으로 드릴다운된다", async ({ page, context, scenario, kiwoom, gateway }) => {
     await setupDirectJournal(page, context, scenario, kiwoom, gateway, MULTI_PERIOD_DAYS, MULTI_PERIOD_NOW, MULTI_PERIOD_OLDEST);
-    await page.getByTestId("journal-go-analytics").click();
+    await page.goto("/journal/analytics");
+    await expect(page.getByTestId("phone-journal-analytics")).toBeVisible();
 
-    await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "년", exact: true }).click();
+    await page.getByTestId("phone-journal-period-trigger").click();
+    const periodSheet = page.getByTestId("phone-journal-period-sheet");
+    await expect(periodSheet).toBeVisible();
+    await periodSheet.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "년", exact: true }).click();
+    await periodSheet.getByRole("button", { name: "닫기", exact: true }).click();
+    await expect(periodSheet).toHaveCount(0);
+
     await expect(page.locator(".jrn-psec-tbl")).toBeHidden();
     await expect(page.getByTestId("period-pnl-cards")).toBeVisible({ timeout: 30_000 });
 
@@ -905,6 +924,8 @@ for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LAN
 
     test(`${name}에서 축 카드와 겹쳐 보기 선택이 터치 대상·넘침·입력 글자 기준을 지킨다`, async ({ page, context, scenario, kiwoom, gateway }) => {
       await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS);
+      await page.getByTestId("phone-bottom-bar").getByRole("tab", { name: "분석", exact: true }).click();
+      await expect(page.getByTestId("phone-journal-analytics")).toBeVisible();
       const expectPhoneRulesAt = async (target: Locator) => {
         await target.scrollIntoViewIfNeeded();
         await expect(target).toBeInViewport();

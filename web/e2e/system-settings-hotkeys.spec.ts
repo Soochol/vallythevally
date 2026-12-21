@@ -139,27 +139,16 @@ test.describe("1440px 폭", () => {
 test.describe("390px 폭", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
-  test("키보드 그림이 없고 가로 스크롤이 없으며 누르는 곳이 44px 이상이다", async ({ page }) => {
+  test("휴대폰 시스템 설정에는 단축키 메뉴가 없고 가로 스크롤과 터치 대상 기준을 지킨다", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "증권사 · 계좌");
     await dialog(page).getByRole("button", { name: "시스템 설정 목록으로" }).click();
-    await tab(page, "단축키").click();
-    await expect(panel(page).getByRole("searchbox", { name: "단축키 찾기" })).toBeVisible();
+    await expect(tab(page, "증권사 · 계좌")).toBeVisible();
+    await expect(tab(page, "화면")).toBeVisible();
+    await expect(tab(page, "단축키")).toHaveCount(0);
     await expect(keyboard(page)).toHaveCount(0);
-    const keyedRow = panel(page).locator('li[data-action="period:D"]');
-    const removeBtn = keyedRow.locator(".hk-key-remove").first();
-    const addBtn = keyedRow.locator(".hk-key-add");
-    await expect(removeBtn).toHaveCSS("opacity", "1");
-    await expect(addBtn).toHaveCSS("opacity", "1");
-    const removeBox = await removeBtn.boundingBox();
-    const addBox = await addBtn.boundingBox();
-    expect(removeBox?.width).toBeGreaterThanOrEqual(44);
-    expect(removeBox?.height).toBeGreaterThanOrEqual(44);
-    expect(addBox?.width).toBeGreaterThanOrEqual(44);
-    expect(addBox?.height).toBeGreaterThanOrEqual(44);
-    await noHorizontalScroll(page);
-    await expandAllKeyless(page);
+    await expect(panel(page).getByRole("searchbox", { name: "단축키 찾기" })).toHaveCount(0);
     await noHorizontalScroll(page);
     await expectTouchTargets(page);
   });

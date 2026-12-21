@@ -182,13 +182,19 @@ test.describe("360px 폭", () => {
     await dialog(page).getByRole("button", { name: "시스템 설정 목록으로" }).click();
     await expect(dialog(page).getByRole("tabpanel")).toHaveCount(0);
     await expect(menu(page, "화면")).toBeVisible();
+    await expect(menu(page, "단축키")).toHaveCount(0);
+    await expect(menu(page, "데이터 · 저장소")).toHaveCount(0);
+    await expect(menu(page, "정보")).toHaveCount(0);
     expect((await menu(page, "화면").boundingBox())!.height).toBe(48);
     await noHorizontalScroll(page);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") { await mkdir(path.resolve("../target/ux-screens"), { recursive: true }); await page.screenshot({ path: path.resolve("../target/ux-screens/system-settings-360x800-list.png") }); }
 
     await menu(page, "화면").click();
     const panel = dialog(page).getByRole("tabpanel");
-    await expect(panel).toContainText(DEFAULT_SYSTEM_SETTINGS.bind);
+    await expect(panel).toContainText("밀도와 색상 모드는 이 브라우저에, 호가 간격은 계정에 저장합니다");
+    await expect(panel).not.toContainText("화면 배율");
+    await expect(panel).not.toContainText("서버 설정 · 읽기 전용");
+    await expect(panel).not.toContainText(DEFAULT_SYSTEM_SETTINGS.bind);
     await expect(menu(page, "화면")).toHaveCount(0);
     await expect(panel.getByRole("heading", { name: "화면", exact: true })).toBeFocused();
     await noHorizontalScroll(page);

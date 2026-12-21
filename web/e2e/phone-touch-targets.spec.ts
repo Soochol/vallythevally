@@ -99,7 +99,7 @@ async function openScreen(page: Page, screen: ScreenId) {
     case "system-settings":
       await page.goto("/?screen=me");
       await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
-      await page.locator("[data-phone-pane='me']").getByRole("button", { name: "증권사 · 계좌", exact: true }).click();
+      await openPhoneMoreItem(page, "증권사 · 계좌");
       await expect(page.getByRole("dialog", { name: "시스템 설정" })).toBeVisible();
       return;
   }
