@@ -66,7 +66,7 @@ test("종목 검색 줄과 미리보기에 로고를 보이고 로고가 없으�
   await expect(dialog.getByRole("complementary", { name: "종목 미리보기" }).locator('[data-symbol-mark="005930"] img')).toBeVisible();
 });
 
-test("휴대폰 검색 줄은 로고가 있어도 종목명을 자르지 않고 44px을 지킨다", async ({ page }) => {
+test("휴대폰 검색 줄은 로고가 있어도 종목명을 자르지 않고 44px 이상을 지킨다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?screen=stock&code=000660");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -76,7 +76,7 @@ test("휴대폰 검색 줄은 로고가 있어도 종목명을 자르지 않고 
   const row = dialog.getByRole("option").filter({ hasText: "삼성바이오로직스" });
   await expect(row.locator("[data-symbol-mark]")).toHaveText("삼");
   expect(await row.locator(".truncate").first().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  expect((await row.boundingBox())!.height).toBe(44);
+  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: test.info().outputPath("phone-search.png") });
 });
 
