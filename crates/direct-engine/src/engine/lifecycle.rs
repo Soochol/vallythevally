@@ -64,7 +64,7 @@ impl Rejection {
 
     pub(super) fn error_code(self) -> GatewayErrorCode {
         match self {
-            Rejection::Ip | Rejection::Key(BlockReason::TokenRejected | BlockReason::InUseElsewhere) => GatewayErrorCode::AuthBlocked,
+            Rejection::Ip | Rejection::Key(BlockReason::TokenRejected | BlockReason::InUseElsewhere | BlockReason::IpBlocked) => GatewayErrorCode::AuthBlocked,
             Rejection::Key(BlockReason::TokenLost) => GatewayErrorCode::TokenInvalid,
         }
     }
@@ -252,9 +252,7 @@ impl Engine {
         match self.states.standing(id) {
             Some(Standing::Unsupported) => ParkReason::Unsupported,
             Some(Standing::Disabled) => ParkReason::Disabled,
-            Some(Standing::Blocked(BlockReason::InUseElsewhere)) => ParkReason::InUseElsewhere,
-            Some(Standing::Blocked(BlockReason::TokenRejected)) => ParkReason::TokenRejected,
-            Some(Standing::Blocked(BlockReason::TokenLost)) => ParkReason::TokenLost,
+            Some(Standing::Blocked(reason)) => ParkReason::Blocked(reason),
             Some(Standing::IpRegistrationNeeded) => ParkReason::IpRegistrationNeeded,
             Some(Standing::Active) | None => ParkReason::Idle,
         }
@@ -380,11 +378,7 @@ impl Engine {
         if !self.keys.contains_key(&id) {
             return;
         }
-        let park = match reason {
-            BlockReason::InUseElsewhere => ParkReason::InUseElsewhere,
-            BlockReason::TokenRejected => ParkReason::TokenRejected,
-            BlockReason::TokenLost => ParkReason::TokenLost,
-        };
+        let park = ParkReason::Blocked(reason);
         let state = if reason == BlockReason::InUseElsewhere { BrokerSessionState::KeyInUseElsewhere } else { BrokerSessionState::AuthBlocked };
         let plan = self.states.block(id, reason, now_ms);
         self.enter(now_ms, id, PhaseTarget::Parked(park), out);

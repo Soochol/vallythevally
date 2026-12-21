@@ -37,9 +37,7 @@ const KIS_APPROVAL_API_ID: &str = "oauth2_approval";
 pub(super) enum ParkReason {
     Unsupported,
     Disabled,
-    InUseElsewhere,
-    TokenRejected,
-    TokenLost,
+    Blocked(BlockReason),
     IpRegistrationNeeded,
     Idle,
 }
@@ -277,7 +275,7 @@ impl Engine {
                     entry.phase = KeyPhase::Parked(reason);
                 }
                 let fail_code = match reason {
-                    ParkReason::IpRegistrationNeeded => GatewayErrorCode::AuthBlocked,
+                    ParkReason::IpRegistrationNeeded | ParkReason::Blocked(BlockReason::IpBlocked) => GatewayErrorCode::AuthBlocked,
                     _ => GatewayErrorCode::NotConnected,
                 };
                 self.drain_queues(now_ms, Drain::Key(id), fail_code, out);

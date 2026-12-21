@@ -19,6 +19,7 @@ pub enum BlockView {
     TokenRejected,
     TokenLost,
     InUseElsewhere,
+    IpBlocked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

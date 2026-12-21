@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use toss_core::wire::{TOSS_WS_PING_INTERVAL_MS, TOSS_WS_PONG_TIMEOUT_MS};
 
 const TOSS_TOKEN_OK: &str = r#"{"access_token":"TOSS-TOKEN-0001","token_type":"Bearer","expires_in":86400}"#;
+const TOSS_IP_DENIED: &str = r#"{"error":"access_denied","error_description":"IP address not allowed"}"#;
 const TOSS_ACCOUNTS_OK: &str = r#"{"result":[{"accountNo":"99999999999","accountSeq":2,"accountType":"PENSION_SAVINGS"},{"accountNo":"12345678901","accountSeq":3,"accountType":"BROKERAGE"}]}"#;
 const KIWOOM_TOKEN_OK: &str = r#"{"expires_dt":"20991231235959","token_type":"bearer","token":"KW-TOKEN-0001","return_code":0,"return_msg":""}"#;
 const KIWOOM_LOGIN_OK: &str = r#"{"trnm":"LOGIN","return_code":0,"return_msg":""}"#;
@@ -1062,7 +1063,6 @@ fn revived_order_struct_honors_confirm_high_value_and_keeps_limit_threshold_fall
 
 #[test]
 fn ip_blocked_on_token_and_query_is_distinct_from_auth_rejected_and_does_not_auto_retry() {
-    const TOSS_IP_DENIED: &str = r#"{"error":"access_denied","error_description":"IP address not allowed"}"#;
     const TOSS_AUTH_REJECTED: &str = r#"{"error":"invalid_client","error_description":"Client authentication failed."}"#;
     let blocked_reason = |outputs: &[Output], id: BrokerKeyFingerprint| -> Option<BlockView> {
         events(outputs).into_iter().find_map(|ev| match ev {
@@ -1082,6 +1082,8 @@ fn ip_blocked_on_token_and_query_is_distinct_from_auth_rejected_and_does_not_aut
     let ip_added = ip_rig.command(Command::AddKey { id: key_id(1), key: toss_key() });
     let ip_denied = ip_rig.reply(calls(&ip_added)[0].id, answer(403, TOSS_IP_DENIED));
     let ip_reason = blocked_reason(&ip_denied, key_id(1)).expect("IP denial must block toss key");
+    assert_eq!(ip_reason, BlockView::IpBlocked);
+    assert_eq!(serde_json::to_value(ip_reason).unwrap(), json!("ip_blocked"));
     assert_ne!(ip_reason, auth_reason, "IP block must be distinct from key rejection");
 
     for minutes in [1, 5, 15, 60] {
@@ -1100,6 +1102,7 @@ fn ip_blocked_on_token_and_query_is_distinct_from_auth_rejected_and_does_not_aut
     let query_denied = live_rig.reply(calls(&asked)[0].id, answer(403, TOSS_IP_DENIED));
     assert_eq!(query_result(&query_denied, 7), vec![refused(GatewayErrorCode::AuthBlocked)]);
     let query_ip_reason = blocked_reason(&query_denied, key_id(1)).expect("query IP denial must block toss key");
+    assert_eq!(query_ip_reason, BlockView::IpBlocked);
     assert_eq!(query_ip_reason, ip_reason);
     assert_ne!(query_ip_reason, BlockView::TokenRejected);
 
@@ -1116,7 +1119,6 @@ fn ip_blocked_on_token_and_query_is_distinct_from_auth_rejected_and_does_not_aut
 
 #[test]
 fn toss_ip_rejection_keeps_kiwoom_realtime_and_orders_running() {
-    const TOSS_IP_DENIED: &str = r#"{"error":"access_denied","error_description":"IP address not allowed"}"#;
     let t0 = base_day_ms();
     let mut rig = Rig::live_at(t0);
     rig.add_live_kiwoom(key_id(2));
@@ -1126,6 +1128,7 @@ fn toss_ip_rejection_keeps_kiwoom_realtime_and_orders_running() {
     let asked = rig.command(Command::QueryAccount { request: 9, target: toss_target(), query: AccountQuery::Holdings });
     let denied = rig.reply(calls(&asked)[0].id, answer(403, TOSS_IP_DENIED));
 
+    assert!(events(&denied).iter().any(|ev| matches!(ev, EngineEvent::Key { key, view: KeyView::Blocked { reason: BlockView::IpBlocked, .. } } if *key == key_id(1))));
     assert!(!denied.contains(&Output::WsClose { key: key_id(2) }));
     assert!(!events(&denied).iter().any(|ev| matches!(ev, EngineEvent::Seats { pool: PoolView::IpRegistrationNeeded { .. }, .. })));
     assert_eq!(rig.engine.pool().served_by(&samsung()), Some(key_id(2)));
