@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Period } from "../src/api/generated/Period";
-import { CALENDAR_PERIODS, isMinutePeriod, PERIOD_LABEL } from "../src/lib/symbol";
+import { CALENDAR_PERIODS, isMinutePeriod, MINUTE_PERIODS, PERIOD_LABEL } from "../src/lib/symbol";
 import { type Scenario, cell, chartPeriods, expect, pollSaved, test } from "./harness";
 import { chartPoint, drawings, foldedMenuItems, mirror, open, showOnAllPeriods } from "./drawing-probe";
 import { selectMinute } from "./select-option";
@@ -42,14 +42,15 @@ async function selectFirst(page: Page) {
 type SeededDrawing = Parameters<Scenario["documents"]["saveDrawing"]>[0];
 const seeded = (id: string, periods: Period[] | null): SeededDrawing => ({ id, symbol: "IDX:001", tool: "hline", points: [{ t: 1_700_000_000, price: 5_300 }], text: null, style: {}, locked: false, hidden: false, periods, z: 1, group: null, scope: { kind: "symbol" }, revision: 1 });
 
-test("1분봉에서 그린 드로잉은 1분봉에만 보이고 다른 분봉·일봉에는 보이지 않는다", async ({ page, scenario }) => {
+test("1분봉에서 그린 드로잉은 모든 분봉에 보이고 일봉에는 보이지 않는다", async ({ page, scenario }) => {
   await open(page); await goTo(page, "1m");
   const line = await drawHorizontalLine(page, scenario, 1);
-  expect(line.periods).toEqual(["1m"]);
-  for (const other of ["5m", "15m", "60m", "D"] as const) {
+  expect(line.periods).toEqual(MINUTE_PERIODS);
+  for (const other of ["5m", "60m", "240m"] as const) {
     await goTo(page, other);
-    await expect.poll(() => shownIds(page)).toEqual([]);
+    await expect.poll(() => shownIds(page)).toEqual([line.id]);
   }
+  await goTo(page, "D"); await expect.poll(() => shownIds(page)).toEqual([]);
   await goTo(page, "1m"); await expect.poll(() => shownIds(page)).toEqual([line.id]);
 });
 
@@ -64,7 +65,7 @@ test("일봉에서 그린 드로잉은 일봉에만 보이고 주봉·월봉·�
   await goTo(page, "D"); await expect.poll(() => shownIds(page)).toEqual([line.id]);
 });
 
-test("복제와 붙여넣기는 현재 봉 주기 하나만 기본 범위로 저장한다", async ({ page, scenario }) => {
+test("복제와 붙여넣기는 일봉에서 일봉 하나, 분봉에서 모든 분봉을 기본 범위로 저장한다", async ({ page, scenario }) => {
   await open(page);
   const line = await drawHorizontalLine(page, scenario, 1);
   await showOnAllPeriods(page);
@@ -82,9 +83,10 @@ test("복제와 붙여넣기는 현재 봉 주기 하나만 기본 범위로 저
   await cell(page).focus(); await page.keyboard.press("Control+v");
   await pollSaved(async () => (await drawings(scenario)).length).toBe(3);
   const pasted = (await drawings(scenario)).find((d) => d.id !== line.id && d.id !== cloned.id)!;
-  expect(pasted.periods).toEqual(["5m"]);
+  expect(pasted.periods).toEqual(MINUTE_PERIODS);
   await expect.poll(async () => (await shownIds(page)).sort()).toEqual([line.id, pasted.id].sort());
-  await goTo(page, "1m"); await expect.poll(() => shownIds(page)).toEqual([line.id]);
+  await goTo(page, "1m"); await expect.poll(async () => (await shownIds(page)).sort()).toEqual([line.id, pasted.id].sort());
+  await goTo(page, "W"); await expect.poll(() => shownIds(page)).toEqual([line.id]);
 });
 
 test("봉 주기 제한이 없는 옛 드로잉은 모든 봉 주기에 보이고 그대로 저장된다", async ({ page, scenario }) => {
@@ -103,6 +105,17 @@ const weeklyOnly = seeded("01900000-0000-7000-8000-0000000000b2", ["W"]);
 const threeMinOnly = seeded("01900000-0000-7000-8000-0000000000b3", ["3m"]);
 const fiveMinOnly = seeded("01900000-0000-7000-8000-0000000000b4", ["5m"]);
 const everywhere = seeded("01900000-0000-7000-8000-0000000000b5", null);
+
+test("3분봉 하나로 저장된 드로잉은 3분봉에만 보이고 그대로 저장된다", async ({ page, scenario }) => {
+  scenario.documents.saveDrawing(threeMinOnly);
+  await open(page);
+  for (const other of ["1m", "5m", "D"] as const) {
+    await goTo(page, other);
+    await expect.poll(() => shownIds(page)).toEqual([]);
+  }
+  await goTo(page, "3m"); await expect.poll(() => shownIds(page)).toEqual([threeMinOnly.id]);
+  expect((await drawings(scenario)).map((d) => d.periods)).toEqual([["3m"]]);
+});
 
 async function openEmptyMenu(page: Page) {
   const at = await chartPoint(page, 0.2, 0.3);

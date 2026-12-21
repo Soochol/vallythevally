@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { MINUTE_PERIODS } from "../../lib/symbol";
 import { copy, PASTE_SHIFT_BARS, paste, type PasteTarget } from "./clipboard";
 import type { DrawingBody } from "./types";
 
@@ -44,7 +45,7 @@ describe("붙여넣기", () => {
   const clip = copy([body("b", 3), body("a", 1)], "005930");
   if (clip === null) throw new Error("clip");
 
-  test("새 id, 잠금 풂, 그룹 없음, 맨 위 z, 새 드로잉 범위. 스타일·글자는 그대로, 봉 주기는 붙인 칸의 단일 주기", () => {
+  test("새 id, 잠금 풂, 그룹 없음, 맨 위 z, 새 드로잉 범위. 스타일·글자는 그대로, 봉 주기는 붙인 칸의 기본 범위", () => {
     const { bodies } = paste(clip, target("000660"));
     expect(bodies.map((b) => [b.id, b.z, b.locked, b.group, b.symbol])).toEqual([
       ["new-1", 11, false, null, "000660"],
@@ -53,12 +54,13 @@ describe("붙여넣기", () => {
     expect(bodies[0]).toMatchObject({ text: "메모", periods: ["D"], style: body("a", 1).style, scope: { kind: "layout", layoutId: "L1" }, revision: 0 });
   });
 
-  test("다른 주기의 클립을 분봉 칸에 붙이면 그 분봉 단일 주기다", () => {
+  test("원본의 봉 주기와 상관없이 분봉 칸에 붙이면 모든 분봉, 주봉 칸에 붙이면 주봉 하나다", () => {
     const daily = copy([body("a", 1, { periods: ["D", "W", "M", "Q", "Y"] })], "005930")!;
     const { bodies } = paste(daily, { ...target("005930"), period: "5m" });
-    expect(bodies[0]?.periods).toEqual(["5m"]);
+    expect(bodies[0]?.periods).toEqual(MINUTE_PERIODS);
     const fromMinute = copy([body("b", 1, { periods: ["1m"] })], "005930")!;
-    expect(paste(fromMinute, { ...target("005930"), period: "15m" }).bodies[0]?.periods).toEqual(["15m"]);
+    expect(paste(fromMinute, { ...target("005930"), period: "15m" }).bodies[0]?.periods).toEqual(MINUTE_PERIODS);
+    expect(paste(fromMinute, { ...target("005930"), period: "W" }).bodies[0]?.periods).toEqual(["W"]);
   });
 
   test("z 순서를 지킨다", () => {
