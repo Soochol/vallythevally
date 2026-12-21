@@ -136,6 +136,19 @@ const flow = (market: Market, period: MarketOverviewPeriod): Wire<MarketOverview
     { date: "2026-11-06", arbitrageEok: 10, nonArbitrageEok: 90, totalEok: 100 },
     { date: "2026-11-09", arbitrageEok: -20, nonArbitrageEok: 50, totalEok: 30 },
   ]),
+  ...(market === "kospi"
+    ? {
+        futures: part({
+          index: "kospi200" as const,
+          coverageDays: 3,
+          days: [
+            { date: "2026-11-05", individualEok: 120, foreignEok: -250, institutionEok: 130, individualContracts: 210, foreignContracts: -430, institutionContracts: 220 },
+            { date: "2026-11-06", individualEok: -80, foreignEok: 420, institutionEok: -340, individualContracts: -140, foreignContracts: 730, institutionContracts: -590 },
+            { date: "2026-11-09", individualEok: -200, foreignEok: 310, institutionEok: -110, individualContracts: -350, foreignContracts: 540, institutionContracts: -190 },
+          ],
+        }),
+      }
+    : {}),
 });
 
 const DETAIL_KEYS = ["financialInvestment", "investmentTrust", "pensionFund", "privateFund", "insurance", "bank", "otherFinancial", "state", "otherCorporation"] as const;
@@ -143,6 +156,21 @@ const DETAIL_KEYS = ["financialInvestment", "investmentTrust", "pensionFund", "p
 const intraday = (market: Market): Wire<MarketOverviewIntradayFlow> => ({
   context: context(market),
   day: "2026-11-09",
+  ...(market === "kospi"
+    ? {
+        futuresQuote: {
+          contractCode: "A01612",
+          contractMonth: "202612",
+          price: 562.45,
+          basePrice: 560.0,
+          change: 2.45,
+          changeRate: 0.4375,
+          basis: 1.15,
+          openInterest: 312_480,
+          volume: 214_906,
+        },
+      }
+    : {}),
   points: [
     { at: 1_794_182_400, individualEok: 0, foreignEok: 0, institutionEok: 0, programEok: 0 },
     { at: 1_794_182_460, individualEok: 120, foreignEok: -60, institutionEok: -30, programEok: 15 },
@@ -154,7 +182,17 @@ const intraday = (market: Market): Wire<MarketOverviewIntradayFlow> => ({
     institutionDetailEok: Object.fromEntries(DETAIL_KEYS.map((key, at) => [key, (at - 4) * step * 10])) as Wire<MarketOverviewIntradayFlow>["points"][number]["institutionDetailEok"],
     programArbitrageEok: step * 5,
     programNonArbitrageEok: step * 12 - 4,
-    ...(market === "kospi" ? { futuresForeignEok: step * -70, futuresInstitutionEok: step * 45 } : {}),
+    ...(market === "kospi"
+      ? {
+          futuresPrice: Number((560.2 + step * 0.75).toFixed(2)),
+          futuresForeignEok: step * -70,
+          futuresInstitutionEok: step * 45,
+          futuresIndividualEok: step * 25,
+          futuresForeignContracts: step * -120,
+          futuresInstitutionContracts: step * 80,
+          futuresIndividualContracts: step * 40,
+        }
+      : {}),
   })),
 });
 
