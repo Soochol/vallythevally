@@ -256,7 +256,6 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
           className="tr-toolbar"
           trailing={
             <>
-              {strengthTrendSpark}
               {integratedBadge}
               {settingsPopover}
             </>
@@ -275,7 +274,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
             <span data-testid="trade-cumulative">{cumulative === null ? "—" : formatQuantity(cumulative)}</span>주
           </FigureButton>
         )}
-        {collapsed && strengthTrendSpark}
+        {strengthTrendSpark}
       </WindowSummary>
       {replay.kind === "live" && <RelayLimitNotice code={code} />}
       {isLive && history === "failed" && <Notice tone="danger" className="mw-notice" action={{ label: "다시 시도", onClick: retry }}>당일 체결을 불러오지 못했습니다</Notice>}

@@ -429,9 +429,11 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
   const WINDOW_PAD_X = 12;
   const SHORT_WINDOW_HEIGHT = 250;
   const TALL_WINDOW_HEIGHT = 320;
-  const NARROW_STRIP_WIDTHS = [220, 240, 280, 300, 330, 360, 420];
+  const NARROW_STRIP_WIDTHS = [220, 240, 280, 300, 330, 360, 420, 520];
   const LONG_STRENGTH = 123.45;
-  const SPARK_MIN_WIDTH = 240;
+  const SPARK_MIN_WIDTH = 220;
+  const SPARK_MIN_PX = 36;
+  const SPARK_MAX_PX = 160;
   const LONG_QUANTITY = 12_000_000;
   const printOf = (second: number): TradePrint => ({ time: `10:00:${String(second).padStart(2, "0")}`, price: 71_000 + 100 * second, quantity: 10 + second, exchange: "krx" });
 
@@ -485,12 +487,13 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
       const win = window.getBoundingClientRect();
       const box = (selector: string) => window.querySelector<HTMLElement>(selector);
       const rectOf = (element: HTMLElement | null) => (element === null ? null : element.getBoundingClientRect());
-      const toolbar = rectOf(box(".win-toolbar"))!;
+      const toolbar = rectOf(box(".win-toolbar"));
       const summary = rectOf(box(".win-summary"))!;
-      const within = (item: DOMRect | null, row: DOMRect) => item !== null && item.width > 0 && item.left >= row.left - 0.5 && item.right <= row.right + 0.5 && item.left >= win.left - 0.5 && item.right <= win.right + 0.5;
+      const within = (item: DOMRect | null, row: DOMRect | null) =>
+        row !== null && item !== null && item.width > 0 && item.left >= row.left - 0.5 && item.right <= row.right + 0.5 && item.left >= win.left - 0.5 && item.right <= win.right + 0.5;
       const toolbarItems = {
         name: rectOf(box("[data-testid=market-symbol-name]")),
-        spark: rectOf(box("[data-testid=trade-strength-trend]")),
+        spark: rectOf(box(".tr-toolbar [data-testid=trade-strength-trend]")),
         badge: rectOf(box("[data-testid=trade-integrated-only]")),
         chip: rectOf(box("[data-testid=trade-filter-chip]")),
         gear: rectOf(box("[data-testid=trades-settings-button]")),
@@ -515,11 +518,14 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
       const cumulative = box("[data-testid=trade-cumulative]");
       const names = [...window.querySelectorAll<HTMLElement>(".tr-summary .win-figure-label")];
       return {
-        toolbarHeight: toolbar.height,
+        toolbarHeight: toolbar?.height ?? null,
         summaryHeight: summary.height,
         nameInside: within(toolbarItems.name, toolbar),
         badgeInside: toolbarItems.badge === null ? null : within(toolbarItems.badge, toolbar),
-        sparkInside: within(toolbarItems.spark, toolbar),
+        toolbarSparkPresent: toolbarItems.spark !== null,
+        totalSparkCount: window.querySelectorAll("[data-testid=trade-strength-trend]").length,
+        sparkInside: within(summaryItems.spark, summary),
+        sparkWidth: summaryItems.spark === null ? null : Math.round(summaryItems.spark.width * 10) / 10,
         sparkAllowed: window.clientWidth >= sparkMinWidth,
         gearInside: within(toolbarItems.gear, toolbar),
         figureInside: within(summaryItems.figure, summary),
@@ -549,6 +555,17 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     await expect(page.getByTestId("trade-strength")).toHaveText("123.45%");
   }
 
+  function expectSummarySparkFit(fit: Awaited<ReturnType<typeof stripFit>>, note: string) {
+    expect(fit.toolbarSparkPresent, note).toBe(false);
+    expect(fit.totalSparkCount, note).toBe(1);
+    expect(fit.figureInside, note).toBe(true);
+    expect(fit.sparkInside, note).toBe(fit.sparkAllowed);
+    expect(fit.sparkWidth, note).not.toBeNull();
+    expect(fit.sparkWidth!, note).toBeGreaterThanOrEqual(SPARK_MIN_PX);
+    expect(fit.sparkWidth!, note).toBeLessThanOrEqual(SPARK_MAX_PX);
+    expect(fit.summaryOverlaps, note).toEqual([]);
+  }
+
   async function expectNarrowStrip(page: Page, where: string, integrated: boolean) {
     await expect.poll(async () => (await stripFit(page)).toolbarHeight, { message: where }).toBe(TOOLBAR_HEIGHT);
     const settled = async () => { const fit = await stripFit(page); return fit.nameInside && fit.figureInside && fit.gearInside && fit.namesKept && (!integrated || fit.badgeInside === true); };
@@ -556,11 +573,10 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     const fit = await stripFit(page);
     const note = `${where} ${JSON.stringify(fit)}`;
     expect(fit.summaryHeight, note).toBe(SUMMARY_HEIGHT);
-    expect(fit.sparkInside, note).toBe(fit.sparkAllowed);
+    expectSummarySparkFit(fit, note);
     expect(fit.symbolNameText, note).toBe("삼성전자");
     expect(fit.nameLabels, note).toEqual(["체결강도"]);
     expect(fit.toolbarOverlaps, note).toEqual([]);
-    expect(fit.summaryOverlaps, note).toEqual([]);
     expect(fit.strengthText, note).toBe("123.45%");
     expect(fit.strengthWhole, note).toBe(true);
     expect(fit.summaryLeft, note).toBe(WINDOW_PAD_X);
@@ -568,10 +584,9 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     await expect(page.getByTestId("trade-cumulative"), note).toHaveText(/^\d{1,2},\d{3},\d{3}$/);
     const cumulativeFit = await stripFit(page);
     const cumulativeNote = `${where} 누적 ${JSON.stringify(cumulativeFit)}`;
-    expect(cumulativeFit.figureInside, cumulativeNote).toBe(true);
+    expectSummarySparkFit(cumulativeFit, cumulativeNote);
     expect(cumulativeFit.cumulativeEllipsis, cumulativeNote).toBe(true);
     expect(cumulativeFit.nameLabels, cumulativeNote).toEqual(["누적"]);
-    expect(cumulativeFit.summaryOverlaps, cumulativeNote).toEqual([]);
     await page.getByTestId("trade-figure-toggle").click();
     await expect(page.getByTestId("trade-strength"), note).toHaveText("123.45%");
     if (integrated) {
@@ -579,6 +594,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
       expect((await page.getByTestId("trade-integrated-only").boundingBox())!.width, note).toBeGreaterThan(0);
       await expect(page.getByTestId("trade-integrated-only"), note).toHaveText("통합 기준");
     }
+    return { strengthSparkWidth: fit.sparkWidth!, cumulativeSparkWidth: cumulativeFit.sparkWidth! };
   }
 
   test("연동한 체결 창은 가장 좁은 폭에서도 종목 줄을 숨기고 설정 단추를 창 머리에 둔다", async ({ page, scenario }) => {
@@ -593,6 +609,21 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     await expect(page.getByTestId("trades-window").locator(".win-toolbar")).toHaveCount(0);
     await expect(page.getByTestId("trades-window").getByTestId("market-symbol-name")).toHaveCount(0);
     await expect(frame.locator("[data-window-header]").getByTestId("trades-settings-button")).toBeVisible();
+    await expect(frame.locator("[data-window-header] [data-testid=trade-strength-trend]")).toHaveCount(0);
+    const spark = page.getByTestId("trades-window").locator(".tr-summary [data-testid=trade-strength-trend]");
+    await expect(spark).toBeVisible();
+    const strengthFit = await stripFit(page);
+    const strengthNote = `연동 220px 체결강도 ${JSON.stringify(strengthFit)}`;
+    expectSummarySparkFit(strengthFit, strengthNote);
+    expect(strengthFit.sparkWidth!, strengthNote).toBeLessThan(SPARK_MAX_PX);
+
+    await page.getByTestId("trade-figure-toggle").click();
+    await expect(page.getByTestId("trade-cumulative")).toHaveText(/^\d{1,2},\d{3},\d{3}$/);
+    await expect(spark).toBeVisible();
+    const cumulativeFit = await stripFit(page);
+    const cumulativeNote = `연동 220px 누적 ${JSON.stringify(cumulativeFit)}`;
+    expectSummarySparkFit(cumulativeFit, cumulativeNote);
+    expect(cumulativeFit.sparkWidth!, cumulativeNote).toBeLessThan(SPARK_MAX_PX);
   });
 
   test("체결 창 도구 줄과 요약 줄은 좁은 폭에서도 겹치지 않고 값과 통합 기준을 보인다", async ({ page, scenario }) => {
@@ -604,11 +635,31 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     }, { width, height: SHORT_WINDOW_HEIGHT });
 
     await feedLongFigures(page, scenario);
+    const sparkWidths = new Map<number, { strengthSparkWidth: number; cumulativeSparkWidth: number }>();
     for (const width of NARROW_STRIP_WIDTHS) {
       await resize(width);
       await expect.poll(async () => (await page.getByTestId("trades-window").boundingBox())!.width).toBeLessThanOrEqual(width);
-      await expectNarrowStrip(page, `캔버스 ${width}px`, false);
+      sparkWidths.set(width, await expectNarrowStrip(page, `캔버스 ${width}px`, false));
     }
+    const width220 = sparkWidths.get(220)!;
+    const width300 = sparkWidths.get(300)!;
+    const width330 = sparkWidths.get(330)!;
+    const width420 = sparkWidths.get(420)!;
+    const width520 = sparkWidths.get(520)!;
+    const widthNote = JSON.stringify(Object.fromEntries(sparkWidths));
+    expect(width220.strengthSparkWidth, widthNote).toBeGreaterThanOrEqual(SPARK_MIN_PX);
+    expect(width220.strengthSparkWidth, widthNote).toBeLessThan(SPARK_MAX_PX);
+    expect(width220.cumulativeSparkWidth, widthNote).toBeGreaterThanOrEqual(SPARK_MIN_PX);
+    expect(width220.cumulativeSparkWidth, widthNote).toBeLessThan(SPARK_MAX_PX);
+    expect(width300.strengthSparkWidth, widthNote).toBeGreaterThan(width220.strengthSparkWidth);
+    expect(width300.strengthSparkWidth, widthNote).toBeLessThanOrEqual(SPARK_MAX_PX);
+    expect(width300.cumulativeSparkWidth, widthNote).toBeGreaterThan(width220.cumulativeSparkWidth);
+    expect(Math.round(width330.strengthSparkWidth), widthNote).toBe(SPARK_MAX_PX);
+    expect(Math.round(width330.cumulativeSparkWidth), widthNote).toBe(SPARK_MAX_PX);
+    expect(Math.round(width420.strengthSparkWidth), widthNote).toBe(SPARK_MAX_PX);
+    expect(Math.round(width420.cumulativeSparkWidth), widthNote).toBe(SPARK_MAX_PX);
+    expect(Math.round(width520.strengthSparkWidth), widthNote).toBe(SPARK_MAX_PX);
+    expect(Math.round(width520.cumulativeSparkWidth), widthNote).toBe(SPARK_MAX_PX);
 
     await pickDesktopVenue(page, "NXT");
     await expect(page.getByTestId("trade-integrated-only")).toHaveCount(1);

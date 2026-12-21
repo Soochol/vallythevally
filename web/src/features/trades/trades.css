@@ -14,8 +14,9 @@
 .tr-row[data-side=sell] .tr-qty { color:var(--down); }
 .tr-toolbar { overflow:hidden; }
 .tr-settings { position:relative; flex:none; display:inline-flex; align-items:center; gap:var(--s1); }
+.win-summary.tr-summary[data-buttons] { padding-right:var(--win-pad-x); }
 .tr-summary .win-figure[data-figure="strength"] { flex-shrink:0; }
-.tr-summary .mw-spark { margin-left:auto; margin-right:0; }
+.tr-summary .mw-spark { flex:1 1 36px; min-width:36px; max-width:160px; margin-left:var(--s2); margin-right:0; }
 .tr-toolbar .mw-head-name { min-width:var(--s6); }
 .tr-filter-chip { display:inline-flex; flex:none; align-items:center; height:var(--ctl-s); border-radius:var(--r-s); background:var(--accent-soft); color:var(--text); font-size:var(--ctrl-fs-sub); font-weight:500; white-space:nowrap; }
 .tr-filter-chip-btn { height:100%; padding:0 var(--s1); border:0; border-radius:var(--r-s) 0 0 var(--r-s); background:transparent; color:inherit; font:inherit; cursor:pointer; }
@@ -39,7 +40,6 @@
   .window-head-slot .tr-filter-chip:not(:hover):not(:focus-within) .tr-filter-chip-btn { border-radius:var(--r-s); }
 }
 @container tr (width < 240px) {
-  .tr-toolbar .mw-spark, .tr-summary .mw-spark { display:none; }
   .tr-head, .tr-row { grid-template-columns:61px 1fr 1.06fr; }
   .tr-head { padding-inline:var(--s2) calc(var(--s1) + var(--s0)); }
   .tr-row { padding-inline:var(--s1) var(--s0); }
