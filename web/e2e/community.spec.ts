@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import { COMMUNITY_DISCLAIMER } from "../src/api/community";
+import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
 import { SAMPLE_OPS_STATUS } from "./fixtures/operator/opsData";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart } from "./harness";
@@ -18,7 +19,7 @@ async function saveEvidence(page: Page, filename: string): Promise<void> {
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("두 층 데스크톱 메뉴와 차트 옆 막대 3묶음, 운영자/비운영자 표시 및 스크린샷", async ({ page, browser, scenario }) => {
+test("두 층 데스크톱 메뉴와 공용 옆 막대 4묶음, 운영자/비운영자 표시 및 스크린샷", async ({ page, browser, scenario }) => {
   const community = new CommunityFixture(scenario, {
     roles: ["operator"],
     posts: [
@@ -42,6 +43,7 @@ test("두 층 데스크톱 메뉴와 차트 옆 막대 3묶음, 운영자/비운
     ],
   });
   void community;
+  serveBacktest(scenario);
   scenario.reply("/v1/ops/status", { body: SAMPLE_OPS_STATUS });
 
   await page.goto("/?symbol=005930");
@@ -57,15 +59,18 @@ test("두 층 데스크톱 메뉴와 차트 옆 막대 3묶음, 운영자/비운
   await expect(rail).toBeVisible();
 
   const pagesGroup = rail.locator('[data-group="pages"]');
-  const panelGroup = rail.locator('[data-group="panel"]');
+  const pagePanelGroup = rail.locator('[data-group="page-panel"]');
+  const commonGroup = rail.locator('[data-group="common"]');
   const settingsGroup = rail.locator('[data-group="settings"]');
   await expect(pagesGroup.getByRole("link")).toHaveCount(7);
-  for (const label of ["시장 종합", "히트맵", "ETF", "게시판", "매매 복기", "백테스트", "운영"]) {
+  for (const label of ["차트", "시장 종합", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
     await expect(pagesGroup.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
-  for (const label of ["이 종목", "채팅", "소식"]) {
-    await expect(panelGroup.getByRole("button", { name: label, exact: true })).toBeVisible();
+  await expect(pagePanelGroup.getByRole("button", { name: "이 종목", exact: true })).toBeVisible();
+  for (const label of ["채팅", "소식"]) {
+    await expect(commonGroup.getByRole("button", { name: label, exact: true })).toBeVisible();
   }
+  await expect(commonGroup.getByRole("link", { name: "게시판", exact: true })).toBeVisible();
   const venueBox = (await settingsGroup.getByRole("combobox", { name: "거래소", exact: true }).boundingBox())!;
   const themeBox = (await settingsGroup.getByRole("button", { name: /모드로 바꾸기$/ }).boundingBox())!;
   expect(venueBox.y + venueBox.height).toBeLessThanOrEqual(themeBox.y);
@@ -86,7 +91,8 @@ test("두 층 데스크톱 메뉴와 차트 옆 막대 3묶음, 운영자/비운
   for (const [routePath, mainName] of pagePaths) {
     await page.goto(routePath);
     await expect(page.getByRole("main", { name: mainName, exact: true })).toBeVisible();
-    await expect(rail).toHaveCount(0);
+    await expect(rail).toBeVisible();
+    await expect(rail.locator('[data-group="page-panel"]')).toHaveCount(0);
 
     const siteToolbar = page.getByRole("toolbar", { name: "사이트 메뉴" });
     await expect(siteToolbar.getByRole("link", { name: "tikk", exact: true })).toHaveAttribute("href", "/home");

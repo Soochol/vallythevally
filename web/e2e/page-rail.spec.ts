@@ -1,5 +1,7 @@
 import type { Page } from "@playwright/test";
 import { inkAndFill } from "./contrast";
+import { serveBacktest } from "./fixtures/backtest-data";
+import { setupPublicOpsSession } from "./fixtures/operator/opsData";
 import { cell, desktopVenueCombo, expect, test, withFirstChart, type Scenario } from "./harness";
 import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
@@ -27,11 +29,13 @@ const unsubscribes = (scenario: Scenario) => scenario.live.messages.filter((m) =
 test("차트 옆 막대와 페이지 사이트 메뉴로 페이지를 오가고 지금 페이지가 표시된다", async ({ page }) => {
   await page.goto("/");
   await expect(rail(page)).toBeVisible();
+  await expect(railLink(page, "차트")).toHaveAttribute("aria-current", "page");
   await expect(rail(page).getByRole("button", { name: "화이트 모드로 바꾸기" })).toBeVisible();
   await expect(rail(page).getByRole("combobox", { name: "거래소", exact: true })).toBeVisible();
   await railLink(page, "시장 종합").click();
   await expect(page).toHaveURL(/\/market$/);
-  await expect(rail(page)).toHaveCount(0);
+  await expect(rail(page)).toBeVisible();
+  await expect(railLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
   await expect(siteNavLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
   await expect(workspace(page)).toBeHidden();
@@ -41,12 +45,159 @@ test("차트 옆 막대와 페이지 사이트 메뉴로 페이지를 오가고 
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
     await expect(siteNavLink(page, label)).toHaveAttribute("aria-current", "page");
     await expect(siteNav(page).locator("[aria-current=page]")).toHaveCount(1);
+    await expect(railLink(page, label)).toHaveAttribute("aria-current", "page");
     await expect(workspace(page)).toBeHidden();
   }
   await siteNavLink(page, "차트").click();
   await expect(page).toHaveURL(/\/$/);
   await expect(workspace(page)).toBeVisible();
   await expect(rail(page)).toBeVisible();
+  await expect(railLink(page, "차트")).toHaveAttribute("aria-current", "page");
+});
+
+async function railItemLabelsInOrder(page: Page): Promise<string[]> {
+  const items = await rail(page).locator("a, button").evaluateAll((elements) =>
+    elements.map((el) => {
+      const ariaLabel = el.getAttribute("aria-label") ?? "";
+      const role = el.getAttribute("role") ?? "";
+      const text = (el.textContent ?? "").replace(/\s+/g, " ").trim();
+      return {
+        y: el.getBoundingClientRect().y,
+        ariaLabel,
+        role,
+        text,
+      };
+    }),
+  );
+  for (let i = 1; i < items.length; i += 1) {
+    expect(items[i]!.y).toBeGreaterThan(items[i - 1]!.y);
+  }
+  const last = items.at(-1)!;
+  expect(last.ariaLabel).toMatch(/모드로 바꾸기$/);
+  return items.map((item) => {
+    if (/모드로 바꾸기$/.test(item.ariaLabel)) return "색상";
+    if (item.role === "combobox") return item.ariaLabel;
+    return item.text.replace(/\s*\d+\+?$/, "");
+  });
+}
+
+test("1440×900에서 모든 데스크톱 페이지에 옆 막대가 보인다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/home");
+  await expect(loggedInHome(page)).toBeVisible();
+  await expect(rail(page)).toBeVisible();
+
+  const targets = [
+    ["차트", "/", "작업 영역"],
+    ["시장 종합", "/market", "시장 종합"],
+    ["히트맵", "/heatmap", "히트맵"],
+    ["ETF", "/etf", "ETF"],
+    ["매매 복기", "/journal", "매매 복기"],
+    ["백테스트", "/backtest", "백테스트"],
+    ["게시판", "/board", "게시판"],
+  ] as const;
+
+  for (const [label, path, mainName] of targets) {
+    await railLink(page, label).click();
+    await expect(page).toHaveURL(new RegExp(`${path === "/" ? "\\/" : path}$`));
+    await expect(page.getByRole("main", { name: mainName, exact: true })).toBeVisible();
+    await expect(rail(page)).toBeVisible();
+  }
+});
+
+test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래로 놓인다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(rail(page)).toBeVisible();
+  expect(await railItemLabelsInOrder(page)).toEqual([
+    "차트",
+    "시장 종합",
+    "히트맵",
+    "ETF",
+    "매매 복기",
+    "백테스트",
+    "이 종목",
+    "채팅",
+    "소식",
+    "게시판",
+    "거래소",
+    "색상",
+  ]);
+});
+
+test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(rail(page)).toBeVisible();
+  expect(await railItemLabelsInOrder(page)).toEqual([
+    "차트",
+    "시장 종합",
+    "히트맵",
+    "ETF",
+    "매매 복기",
+    "백테스트",
+    "운영",
+    "이 종목",
+    "채팅",
+    "소식",
+    "게시판",
+    "거래소",
+    "색상",
+  ]);
+});
+
+test("작업 영역과 시장 종합에서 페이지별 패널·구분선만 달라지고 하단 채팅·거래소 세로 위치는 같다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(rail(page)).toBeVisible();
+
+  const pagePanel = rail(page).locator('[data-group="page-panel"]');
+  await expect(pagePanel).toHaveCount(1);
+  await expect(pagePanel.getByRole("button", { name: "이 종목", exact: true })).toBeVisible();
+  await expect(rail(page).getByRole("separator")).toHaveCount(2);
+
+  const chatButton = rail(page).getByRole("button", { name: /^채팅/ });
+  const venueCombo = rail(page).getByRole("combobox", { name: "거래소", exact: true });
+  const workspaceChatBox = (await chatButton.boundingBox())!;
+  const workspaceVenueBox = (await venueCombo.boundingBox())!;
+
+  await railLink(page, "시장 종합").click();
+  await expect(page).toHaveURL(/\/market$/);
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+
+  await expect(pagePanel).toHaveCount(0);
+  await expect(rail(page).getByRole("separator")).toHaveCount(1);
+
+  const marketChatBox = (await chatButton.boundingBox())!;
+  const marketVenueBox = (await venueCombo.boundingBox())!;
+  expect(marketChatBox.y).toBe(workspaceChatBox.y);
+  expect(marketVenueBox.y).toBe(workspaceVenueBox.y);
+});
+
+test("시장 종합 옆 막대에서 채팅·소식은 소통 판 해당 탭을 열고 게시판은 /board로 이동한다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/market");
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+
+  const chatButton = rail(page).getByRole("button", { name: /^채팅/ });
+  const newsButton = rail(page).getByRole("button", { name: /^소식/ });
+  const panel = page.getByTestId("comm-panel");
+
+  await chatButton.click();
+  await expect(panel).toBeVisible();
+  await expect(chatButton).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("tab", { name: "채팅", exact: true })).toHaveAttribute("aria-selected", "true");
+
+  await newsButton.click();
+  await expect(newsButton).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("tab", { name: "소식", exact: true })).toHaveAttribute("aria-selected", "true");
+
+  await railLink(page, "게시판").click();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
+  await expect(railLink(page, "게시판")).toHaveAttribute("aria-current", "page");
 });
 
 test("아바타 메뉴의 단축키 항목은 시스템 설정의 단축키를 연다", async ({ page }) => {
