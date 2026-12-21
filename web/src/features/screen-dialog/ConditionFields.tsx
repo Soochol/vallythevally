@@ -17,7 +17,7 @@ import type { QuoteWallTest } from "../../api/generated/QuoteWallTest";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
-import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PREV_BAR_COMPARE, RANK_LABEL, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_UNIT } from "../../lib/screener";
+import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PREV_BAR_COMPARE, RANK_LABEL, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_RANGE_NAME, VALUE_UNIT } from "../../lib/screener";
 import { addMaLine, hasPivotBreakoutOption, removeMaLine, setQuoteTotalsMode, togglePivotBreakoutOption, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
 import "../screener/screenerPast.css";
 
@@ -74,7 +74,7 @@ const QUOTE_WALL_BASES = optionsOf<QuoteWallBasis>(QUOTE_WALL_BASIS_LABEL, ["sam
 const QUOTE_WALL_TESTS = optionsOf<QuoteWallTest>(QUOTE_WALL_TEST_LABEL, ["fresh_reach", "reach", "break"]);
 const QUOTE_TOTALS_MODES = optionsOf<QuoteTotalsMode>(QUOTE_TOTALS_MODE_LABEL, ["buy_dominant", "sell_dominant", "to_buy", "to_sell"]);
 
-export const CHOICE_LABEL: Record<KindChoice, string> = { ...KIND_LABEL, volume_high: NEW_HIGH_NAME.volume, traded_value_high: NEW_HIGH_NAME.traded_value, traded_value_rank: RANK_LABEL.traded_value, volume_rank: RANK_LABEL.volume, gain_rank: RANK_LABEL.gain, loss_rank: RANK_LABEL.loss };
+export const CHOICE_LABEL: Record<KindChoice, string> = { ...KIND_LABEL, volume_high: NEW_HIGH_NAME.volume, traded_value_high: NEW_HIGH_NAME.traded_value, volume_range: VALUE_RANGE_NAME.volume, traded_value_range: VALUE_RANGE_NAME.traded_value, traded_value_rank: RANK_LABEL.traded_value, volume_rank: RANK_LABEL.volume, gain_rank: RANK_LABEL.gain, loss_rank: RANK_LABEL.loss };
 export const CHOICE_HINT: Record<KindChoice, string> = {
   traded_value_rank: "오늘 거래대금 상위",
   volume_rank: "오늘 거래량 상위",
@@ -83,9 +83,11 @@ export const CHOICE_HINT: Record<KindChoice, string> = {
   rank: "오늘 순위",
   new_high: "기간 안에서 가장 높음",
   new_low: "기간 안에서 가장 낮음",
-  value_range: "가격·거래량·거래대금의 범위",
+  value_range: "가격의 범위",
   change: "며칠 전보다 오르내린 폭",
   near_extreme: "최고가·최저가에 가까움",
+  volume_range: "최근 며칠 안에 기준을 넘긴 적 있음",
+  traded_value_range: "최근 며칠 안에 기준을 넘긴 적 있음",
   volume_high: "기간 안에서 가장 많은 거래량",
   volume_pivot_breakout: "거래량 터진 봉의 고가를 넘음",
   traded_value_high: "기간 안에서 가장 큰 거래대금",
@@ -106,7 +108,7 @@ export const CHOICE_HINT: Record<KindChoice, string> = {
   quote_totals: "매수·매도 잔량 가운데 많은 쪽",
   market_cap: "회사 크기",
 };
-const VALUE_FIELDS: Partial<Record<KindChoice, Options<BarField>>> = { new_high: PRICE_FIELDS, new_low: BAR_FIELDS };
+const VALUE_FIELDS: Partial<Record<KindChoice, Options<BarField>>> = { new_high: PRICE_FIELDS, new_low: BAR_FIELDS, value_range: PRICE_FIELDS };
 
 const FIELD_NAME: Record<Exclude<FieldKey, `lengths.${number}`>, string> = {
   recentBars: "최근 기간",
@@ -170,7 +172,11 @@ const MINUTE_RECENT_BARS = ["1", "2", "3", "6", "12"] as const;
 const BAR_COUNTS: Record<ScreenPeriod, readonly string[]> = { "1m": MINUTE_BAR_COUNTS, "3m": MINUTE_BAR_COUNTS, "5m": MINUTE_BAR_COUNTS, "10m": MINUTE_BAR_COUNTS, "15m": MINUTE_BAR_COUNTS, "30m": MINUTE_BAR_COUNTS, "60m": MINUTE_BAR_COUNTS, D: ["5", "20", "60", "120", "250"], W: ["4", "13", "26", "52"], M: ["3", "6", "12", "24"] };
 const RECENT_BARS: Record<ScreenPeriod, readonly string[]> = { "1m": MINUTE_RECENT_BARS, "3m": MINUTE_RECENT_BARS, "5m": MINUTE_RECENT_BARS, "10m": MINUTE_RECENT_BARS, "15m": MINUTE_RECENT_BARS, "30m": MINUTE_RECENT_BARS, "60m": MINUTE_RECENT_BARS, D: ["1", "3", "5", "10", "20"], W: ["1", "2", "4", "8"], M: ["1", "2", "3", "6"] };
 const RANK_PRESETS = { within: ["10", "20", "30", "50", "100", "200"] } as const;
+const VOLUME_RANGE_PRESETS = ["100000", "200000", "500000", "1000000", "5000000"] as const;
+const TRADED_VALUE_RANGE_PRESETS = ["100", "300", "500", "1000", "3000"] as const;
 const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly string[]>> } = {
+  volume_range: { min: VOLUME_RANGE_PRESETS, max: VOLUME_RANGE_PRESETS },
+  traded_value_range: { min: TRADED_VALUE_RANGE_PRESETS, max: TRADED_VALUE_RANGE_PRESETS },
   rsi: { length: ["9", "14", "21"], min: ["20", "30", "50"], max: ["50", "70", "80"], value: ["30", "50", "70"] },
   macd: { fast: ["5", "12"], slow: ["26", "35"], signal: ["5", "9"] },
   stochastic: { k: ["5", "9", "14"], d: ["3", "5"], smooth: ["1", "3"], min: ["20", "50"], max: ["50", "80"] },
@@ -216,10 +222,11 @@ interface NumberProps {
   ui: LineUi;
   field: FieldKey;
   value: string;
+  unit?: string;
   onChange(value: string): void;
 }
 
-export function NumberBox({ ui, field, value, onChange }: NumberProps) {
+export function NumberBox({ ui, field, value, unit: givenUnit, onChange }: NumberProps) {
   const error = ui.errors[field];
   const name = fieldName(ui.kind, field);
   const { values, periodic } = presetsOf(ui.kind, field);
@@ -228,7 +235,7 @@ export function NumberBox({ ui, field, value, onChange }: NumberProps) {
     ? MINUTE_PERIOD_SELECT_OPTIONS
     : PERIOD_SELECT_OPTIONS;
   const recent = field === "recentBars";
-  const unit = recent ? "봉" : periodic ? UNIT[period] : "";
+  const unit = recent ? "봉" : periodic ? UNIT[period] : (givenUnit ?? "");
   return <NumberToken label={`${ui.label} ${name}`} meaning={recent ? "최근 봉 수. 1봉은 최신 봉입니다" : periodic ? `${name} (${unit} 단위 봉 개수)` : name} unit={unit} value={value} error={error} describedBy={error ? `${ui.base}-${field}-error` : undefined} presets={values(period)} period={periodic ? period : undefined} periodOptions={periodOptions}
     onChange={(next, nextPeriod) => { if (periodic && nextPeriod) ui.numberPeriod.apply(field, next, nextPeriod); else onChange(next); }} />;
 }
@@ -260,9 +267,9 @@ function RangeTokens({ ui, keys: [minKey, maxKey], unit, min, max, end, onChange
   const mode = min !== "" && max !== "" ? "range" : max !== "" ? "max" : "min";
   const modeChoice = <Select label={`${ui.label} 비교`} value={mode} options={RANGE_MODES.map(([value, label]) => ({ value, label, hint: value === "range" ? "범위" : undefined }))} onChange={(next) => onChange(next === "max" ? "" : min || max, next === "min" ? "" : max || min)} className="ui-field px-1.5" />;
   return <>
-    {mode !== "max" && <Word><NumberBox ui={ui} field={minKey} value={min} onChange={(v) => onChange(v, max)} />{unit}</Word>}
-    {mode === "max" ? <Word><NumberBox ui={ui} field={maxKey} value={max} onChange={(v) => onChange(min, v)} />{unit}</Word> : <Word>{modeChoice}{mode === "min" && end}</Word>}
-    {mode === "range" && <Word><NumberBox ui={ui} field={maxKey} value={max} onChange={(v) => onChange(min, v)} />{unit}</Word>}
+    {mode !== "max" && <Word><NumberBox ui={ui} field={minKey} value={min} unit={unit} onChange={(v) => onChange(v, max)} />{unit}</Word>}
+    {mode === "max" ? <Word><NumberBox ui={ui} field={maxKey} value={max} unit={unit} onChange={(v) => onChange(min, v)} />{unit}</Word> : <Word>{modeChoice}{mode === "min" && end}</Word>}
+    {mode === "range" && <Word><NumberBox ui={ui} field={maxKey} value={max} unit={unit} onChange={(v) => onChange(min, v)} />{unit}</Word>}
     {mode === "max" ? <Word>{modeChoice}{end}</Word> : mode === "range" && <span>이하{end}</span>}
   </>;
 }
@@ -296,13 +303,17 @@ export function KindFields({ ui, line, onChange }: KindProps) {
         </>
       );
     }
-    case "value_range":
+    case "value_range": {
+      const fields = VALUE_FIELDS[ui.kind];
       return (
         <>
-          <Word><Choice label={choice("값")} value={line.field} options={BAR_FIELDS} onChange={(field) => onChange({ ...line, field })} />{subjectMark(FIELD_LABEL[line.field])}</Word>
+          {fields
+            ? <Word><Choice label={choice("값")} value={line.field} options={fields} onChange={(field) => onChange({ ...line, field })} />{subjectMark(FIELD_LABEL[line.field])}</Word>
+            : <span>{FIELD_LABEL[line.field]}{subjectMark(FIELD_LABEL[line.field])}</span>}
           <RangeTokens ui={ui} keys={BOUNDS} unit={VALUE_UNIT[line.field]} min={line.min} max={line.max} end="인" onChange={(min, max) => onChange({ ...line, min, max })} />
         </>
       );
+    }
     case "change":
       return (
         <>
