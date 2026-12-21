@@ -94,6 +94,10 @@ enum Mode {
         file: TokenFile,
         transport: Arc<dyn Transport>,
     },
+    Stream {
+        credentials: KisCredentials,
+        transport: Arc<dyn Transport>,
+    },
     Supplied,
 }
 
@@ -116,6 +120,9 @@ impl fmt::Debug for KisAuth {
         match &self.0.mode {
             Mode::Managed { credentials, file, .. } => {
                 debug.field("app_key", &credentials.app_key).field("file", &file.path());
+            }
+            Mode::Stream { credentials, .. } => {
+                debug.field("app_key", &credentials.app_key).field("stream", &true);
             }
             Mode::Supplied => {
                 debug.field("app_key", &st.supplied_credentials.as_ref().map(|credentials| &credentials.app_key)).field("supplied", &true);
@@ -159,6 +166,12 @@ impl KisAuth {
         KisAuth(Arc::new(Inner { mode, clock, state: Mutex::new(state), file_lock: Mutex::new(()), halted, issuing: tokio::sync::Mutex::new(()) }))
     }
 
+    pub fn for_stream(credentials: KisCredentials, transport: Arc<dyn Transport>, clock: Clock) -> Self {
+        let halted = watch::channel(None).0;
+        let mode = Mode::Stream { credentials, transport };
+        KisAuth(Arc::new(Inner { mode, clock, state: Mutex::new(State::default()), file_lock: Mutex::new(()), halted, issuing: tokio::sync::Mutex::new(()) }))
+    }
+
     pub fn supplied(clock: Clock) -> Self {
         let halted = watch::channel(None).0;
         KisAuth(Arc::new(Inner { mode: Mode::Supplied, clock, state: Mutex::new(State::default()), file_lock: Mutex::new(()), halted, issuing: tokio::sync::Mutex::new(()) }))
@@ -199,7 +212,7 @@ impl KisAuth {
 
     pub fn app_headers(&self) -> Vec<(&'static str, Secret<String>)> {
         match &self.0.mode {
-            Mode::Managed { credentials, .. } => vec![("appkey", credentials.app_key.clone()), ("appsecret", credentials.app_secret.clone())],
+            Mode::Managed { credentials, .. } | Mode::Stream { credentials, .. } => vec![("appkey", credentials.app_key.clone()), ("appsecret", credentials.app_secret.clone())],
             Mode::Supplied => match &self.lock().supplied_credentials {
                 Some(credentials) => vec![("appkey", credentials.app_key.clone()), ("appsecret", credentials.app_secret.clone())],
                 None => Vec::new(),
@@ -234,7 +247,7 @@ impl KisAuth {
     pub fn app_key_tail(&self) -> Option<String> {
         let tail = |key: &str| (key.chars().count() >= 8).then(|| key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect());
         match &self.0.mode {
-            Mode::Managed { credentials, .. } => tail(credentials.app_key.expose()),
+            Mode::Managed { credentials, .. } | Mode::Stream { credentials, .. } => tail(credentials.app_key.expose()),
             Mode::Supplied => self.lock().supplied_credentials.as_ref().and_then(|credentials| tail(credentials.app_key.expose())),
         }
     }
@@ -243,6 +256,7 @@ impl KisAuth {
         let prefix = |id: &str| id.trim_start_matches("sha256:").chars().take(8).collect();
         match &self.0.mode {
             Mode::Managed { credential_id, .. } => prefix(credential_id),
+            Mode::Stream { credentials, .. } => prefix(&credential_id(credentials.app_key.expose())),
             Mode::Supplied => self.lock().supplied_credentials.as_ref().map(|credentials| prefix(&credential_id(credentials.app_key.expose()))).unwrap_or_default(),
         }
     }
@@ -485,8 +499,9 @@ impl KisAuth {
     }
 
     pub async fn approval_key(&self) -> Result<Secret<String>, AuthError> {
-        let Mode::Managed { credentials, transport, .. } = &self.0.mode else {
-            return Err(AuthError::IssueDisabled);
+        let (credentials, transport) = match &self.0.mode {
+            Mode::Managed { credentials, transport, .. } | Mode::Stream { credentials, transport } => (credentials, transport),
+            Mode::Supplied => return Err(AuthError::IssueDisabled),
         };
         if let Some(halt) = self.halted() {
             return Err(AuthError::Halted(halt));
@@ -739,5 +754,50 @@ mod tests {
 
         let reopened = KisAuth::new(credentials, path, transport, clock);
         assert!(reopened.kept_disconnected());
+    }
+
+    struct ApprovalTransport {
+        seen_paths: Mutex<Vec<&'static str>>,
+        response_body: String,
+    }
+
+    impl Transport for ApprovalTransport {
+        fn send(&self, req: HttpRequest) -> futures::future::BoxFuture<'static, Result<super::super::transport::HttpResponse, TransportError>> {
+            self.seen_paths.lock().unwrap().push(req.path);
+            let body = self.response_body.clone();
+            Box::pin(async move { Ok(super::super::transport::HttpResponse { status: 200, tr_cont: None, body }) })
+        }
+    }
+
+    #[tokio::test]
+    async fn stream_auth_issues_approval_key_without_file_io_and_refuses_tokens() {
+        let start = KstTime::from_kst_civil(KstDate::new(2026, 11, 25).unwrap(), TimeOfDay::hms(18, 0, 0).unwrap());
+        let clock = Clock::fake(start);
+        let transport = Arc::new(ApprovalTransport {
+            seen_paths: Mutex::new(Vec::new()),
+            response_body: r#"{"approval_key":"FAKE-APPROVAL-KEY-7777"}"#.to_owned(),
+        });
+        let credentials = KisCredentials {
+            app_key: Secret::new("FAKE-STREAM-KEY-1234".to_owned()),
+            app_secret: Secret::new("FAKE-STREAM-SECRET-5678".to_owned()),
+        };
+        let auth = KisAuth::for_stream(credentials, transport.clone(), clock);
+
+        assert!(!auth.is_supplied());
+        assert_eq!(auth.app_key_tail().as_deref(), Some("1234"));
+        assert_eq!(auth.credential_prefix().len(), 8);
+        let headers: Vec<(&'static str, String)> = auth.app_headers().into_iter().map(|(name, value)| (name, value.expose().clone())).collect();
+        assert_eq!(headers, vec![("appkey", "FAKE-STREAM-KEY-1234".to_owned()), ("appsecret", "FAKE-STREAM-SECRET-5678".to_owned())]);
+        let debug = format!("{auth:?}");
+        assert!(debug.contains("stream: true"), "{debug}");
+        assert!(!debug.contains("FAKE-STREAM-KEY-1234") && !debug.contains("FAKE-STREAM-SECRET-5678"), "{debug}");
+
+        assert_eq!(auth.token().await.err(), Some(AuthError::IssueDisabled));
+        assert_eq!(auth.reissue().await.err(), Some(AuthError::IssueDisabled));
+        assert!(transport.seen_paths.lock().unwrap().is_empty());
+
+        let key = auth.approval_key().await.unwrap();
+        assert_eq!(key.expose(), "FAKE-APPROVAL-KEY-7777");
+        assert_eq!(*transport.seen_paths.lock().unwrap(), vec![APPROVAL_PATH]);
     }
 }
