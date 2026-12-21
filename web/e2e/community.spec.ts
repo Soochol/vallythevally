@@ -244,6 +244,7 @@ test("/board 한 줄 목록 요소·고정 공지 최대 3건·구 URL 폴백·�
   await expect(list.locator('.bl-row[data-post-id="post-latest"]')).toHaveCount(0);
 
   await page.getByRole("button", { name: "종목 필터 해제", exact: true }).click();
+  await expect(page.getByText("종목 005930")).toHaveCount(0);
   await page.getByRole("textbox", { name: "게시판 검색" }).fill("하이닉스");
   await page.getByRole("textbox", { name: "게시판 검색" }).press("Enter");
   await expect(page).toHaveURL(/q=%ED%95%98%EC%9D%B4%EB%8B%89%EC%8A%A4/);

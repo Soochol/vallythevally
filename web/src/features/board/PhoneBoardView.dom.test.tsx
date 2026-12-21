@@ -244,6 +244,30 @@ test("휴대폰에서 /board?feed=picks&cat=analysis로 진입하면 인기 탭�
   expect(requests).toEqual([{ feed: "popular", cat: null }]);
 });
 
+test("정렬을 바꿔도 아직 보내지 않은 검색어를 지우지 않는다", async () => {
+  stubFetch(({ pathname }) => {
+    if (pathname === "/v1/community/inbox") return { body: { broadcasts: [] } };
+    if (pathname === "/v1/community/posts") {
+      return { body: { notices: [], posts: [SAMPLE_POST], total: 1, hasMore: false } };
+    }
+    if (pathname === "/api/quotes") return { body: [] };
+    return { body: {} };
+  });
+
+  renderBoard("/board");
+  await screen.findByTestId("phone-board-post");
+
+  fireEvent.click(screen.getByTestId("phone-board-search-toggle"));
+  const searchInput = screen.getByRole<HTMLInputElement>("textbox", { name: "게시판 검색" });
+  fireEvent.change(searchInput, { target: { value: "하이닉스" } });
+
+  const latestTab = within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "최신" });
+  fireEvent.click(latestTab);
+  await waitFor(() => expect(latestTab.getAttribute("aria-selected")).toBe("true"));
+
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "게시판 검색" }).value).toBe("하이닉스");
+});
+
 test("휴대폰에서 /board?cat=notice로 진입하면 공지 목록 쿼리를 유지한다", async () => {
   const requests: { kind: string | null; feed: string | null; cat: string | null }[] = [];
   const noticePost: PostItem = {

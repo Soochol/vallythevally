@@ -376,6 +376,9 @@ export function BoardPage() {
 
   useEffect(() => {
     setSearchDraft(filter.q ?? "");
+  }, [filter.q]);
+
+  useEffect(() => {
     setExtraOffset(0);
     setLoadedMore([]);
   }, [filter.feed, filter.cat, filter.symbol, filter.q]);
