@@ -9,6 +9,7 @@ import {
   DocumentIcon,
   EtfIcon,
   HeatmapIcon,
+  HomeIcon,
   JournalIcon,
   MarketIcon,
   SlidersIcon,
@@ -28,6 +29,7 @@ import { ThemeToggle } from "./ThemeToggle";
 import "./pageRail.css";
 
 const NAV_ICONS = {
+  home: HomeIcon,
   workspace: WorkspaceIcon,
   market: MarketIcon,
   heatmap: HeatmapIcon,
