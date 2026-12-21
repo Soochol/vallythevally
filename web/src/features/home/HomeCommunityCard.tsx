@@ -3,6 +3,7 @@ import { Link } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import { categoryLabelOf, fetchPosts, formatCommunityTime } from "../../api/community";
 import { usePublicMode } from "../../api/serverMode";
+import { useAccountStore } from "../../stores/account";
 import { SymbolChip } from "../community/SymbolChip";
 import "../community/community.css";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -33,10 +34,11 @@ export function HomeCommunityCard() {
   const [tab, setTab] = useState<HomeCommunityTab>("popular");
   const tabPrefix = useId();
   const publicMode = usePublicMode();
+  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const activeTab = HOME_COMMUNITY_TABS.find((item) => item.id === tab) ?? HOME_COMMUNITY_TABS[0]!;
 
   const postsQuery = useQuery({
-    queryKey: ["community", "home-brief", tab, HOME_COMMUNITY_LIMIT],
+    queryKey: ["community", "home-brief", signedIn, tab, HOME_COMMUNITY_LIMIT],
     queryFn: ({ signal }) => fetchPosts(queryParamsFor(tab), signal),
     enabled: publicMode,
     staleTime: 30_000,

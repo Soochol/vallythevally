@@ -71,6 +71,17 @@ export interface AccountStatusSource {
   subscribe(listener: (state: { readonly status: AccountStatus | null }) => void): () => void;
 }
 
+function bindSignedInGate(account: AccountStatusSource, onChange: (signedIn: boolean) => void): () => void {
+  let active = account.getState().status?.state === "signed_in";
+  onChange(active);
+  return account.subscribe((state) => {
+    const next = state.status?.state === "signed_in";
+    if (next === active) return;
+    active = next;
+    onChange(active);
+  });
+}
+
 export function bindPublicViRoute(
   socket: Pick<MarketSocket, "routeVi">,
   feed: Pick<HubFeed, "subscribe"> | null,
@@ -80,14 +91,7 @@ export function bindPublicViRoute(
     socket.routeVi(null);
     return () => {};
   }
-  let active = account.getState().status?.state === "signed_in";
-  socket.routeVi(active ? hubViRoute(feed) : null);
-  return account.subscribe((state) => {
-    const next = state.status?.state === "signed_in";
-    if (next === active) return;
-    active = next;
-    socket.routeVi(active ? hubViRoute(feed) : null);
-  });
+  return bindSignedInGate(account, (signedIn) => socket.routeVi(signedIn ? hubViRoute(feed) : null));
 }
 
 export function bindPublicWhaleRoute(
@@ -139,14 +143,22 @@ export function bindPublicRealtime(
   };
 }
 
+export function bindPublicWatchRoute(
+  socket: Pick<MarketSocket, "routeWatch">,
+  hub: SubscribableHub | null,
+  direct: DirectEngine | null,
+  account: AccountStatusSource,
+): () => void {
+  return bindSignedInGate(account, (signedIn) => socket.routeWatch(signedIn ? publicWatchRoute({ hub, direct }) : null));
+}
+
 export function installPublicMarketRoutes(
-  socket: Pick<MarketSocket, "routeFeeds" | "routeBars" | "routeWatch">,
-  fallback: { readonly feeds: FeedRoute; readonly bars: BarRoute; readonly hub: SubscribableHub | null },
+  socket: Pick<MarketSocket, "routeFeeds" | "routeBars">,
+  fallback: { readonly feeds: FeedRoute; readonly bars: BarRoute },
   direct: DirectEngine | null,
 ): void {
   socket.routeBars(direct ? directBarRoute(direct, fallback.bars, serverPastBars) : fallback.bars);
   socket.routeFeeds(direct ? directFeedRoute(direct, fallback.feeds) : fallback.feeds);
-  socket.routeWatch(publicWatchRoute({ hub: fallback.hub, direct }));
 }
 
 export function dayQuoteSource(hub: Pick<HubFeed, "subscribe"> | null, direct: DirectEngine | null): QuoteSource | null {
@@ -164,29 +176,23 @@ export function publicBarFallback(hubRoute: BarRoute | null, hub: Pick<HubFeed, 
 }
 
 export function bindEnginePort(runtime: Pick<DirectRuntime, "start" | "stop">, account: AccountStatusSource): () => void {
-  let on = false;
-  const apply = (status: AccountStatus | null) => {
-    const next = status?.state === "signed_in";
-    if (next === on) return;
-    on = next;
-    if (next) runtime.start();
+  let running = false;
+  const stop = bindSignedInGate(account, (signedIn) => {
+    if (signedIn === running) return;
+    running = signedIn;
+    if (signedIn) runtime.start();
     else runtime.stop();
-  };
-  apply(account.getState().status);
-  const stop = account.subscribe((state) => apply(state.status));
+  });
   return () => {
     stop();
-    if (on) runtime.stop();
-    on = false;
+    if (running) runtime.stop();
+    running = false;
   };
 }
 
 let directRuntime: DirectRuntime | null = null;
 let workspaceSeats: WorkspaceSeats = NO_WORKSPACE_SEATS;
-let stopEnginePortGate: (() => void) | null = null;
-let stopPublicViGate: (() => void) | null = null;
-let stopPublicWhaleGate: (() => void) | null = null;
-let stopPublicRealtimeGate: (() => void) | null = null;
+let stopPublicGates: (() => void)[] = [];
 
 const serverNowSeconds = (): UnixSeconds => Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
 
@@ -196,14 +202,8 @@ export function keepWorkspaceSeats(seats: WorkspaceSeats): void {
 }
 
 export function startRealtime(mode: ServerModeKind): void {
-  stopPublicViGate?.();
-  stopPublicViGate = null;
-  stopPublicWhaleGate?.();
-  stopPublicWhaleGate = null;
-  stopPublicRealtimeGate?.();
-  stopPublicRealtimeGate = null;
-  stopEnginePortGate?.();
-  stopEnginePortGate = null;
+  for (const stop of stopPublicGates) stop();
+  stopPublicGates = [];
   if (mode === "local") {
     marketSocket.routeBars(hubBars);
     marketSocket.routeFeeds(hubFeeds);
@@ -219,15 +219,18 @@ export function startRealtime(mode: ServerModeKind): void {
   direct?.engine.wants.keepWorkspace(workspaceSeats);
   installPublicMarketRoutes(
     marketSocket,
-    { feeds: feedRouteWithFallback(hubFeeds, restFeedRoute()), bars: publicBarFallback(hubVenueBars, hubFeed, direct?.engine ?? null), hub: hubFeed },
+    { feeds: feedRouteWithFallback(hubFeeds, restFeedRoute()), bars: publicBarFallback(hubVenueBars, hubFeed, direct?.engine ?? null) },
     direct?.engine ?? null,
   );
   liveDays.route(dayQuoteSource(hubFeed, direct?.engine ?? null));
-  if (direct) stopEnginePortGate = bindEnginePort(direct, useAccountStore);
+  if (direct) stopPublicGates.push(bindEnginePort(direct, useAccountStore));
   marketSocket.serveWithoutSocket(serverNowSeconds());
-  stopPublicRealtimeGate = bindPublicRealtime(marketSocket, hubFeed, useKeyPresenceStore, serverNowSeconds);
-  stopPublicViGate = bindPublicViRoute(marketSocket, hubFeed, useAccountStore);
-  stopPublicWhaleGate = bindPublicWhaleRoute(marketSocket, hubFeed, useAccountStore);
+  stopPublicGates.push(
+    bindPublicWatchRoute(marketSocket, hubFeed, direct?.engine ?? null, useAccountStore),
+    bindPublicRealtime(marketSocket, hubFeed, useKeyPresenceStore, serverNowSeconds),
+    bindPublicViRoute(marketSocket, hubFeed, useAccountStore),
+    bindPublicWhaleRoute(marketSocket, hubFeed, useAccountStore),
+  );
 }
 
 export const quoteBook = new QuoteBook({ socket: marketSocket, fetchQuotePages, now: () => serverNow(useServerClock.getState().serverTimeOrigin) });

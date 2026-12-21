@@ -9,6 +9,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { useAccountStore } from "../../stores/account";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { quoteBook } from "../../stores/realtime";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { stubFetch } from "../../test/domHarness";
@@ -73,6 +74,7 @@ beforeEach(() => {
   usePersistStore.setState({ phase: { kind: "restoring" } });
   useSelectionStore.setState({ dialog: null, toast: null });
   useWizardStore.setState({ open: false });
+  quoteBook.clear();
 });
 
 resetDomAfterEach();
@@ -146,7 +148,7 @@ test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활
   expect(await screen.findByRole("dialog", { name: "시스템 설정" })).toBeTruthy();
 });
 
-test("signedOutRedirect 경로는 signed_out에서 홈으로 이동하고 처음 설정 마법사를 숨긴다", async () => {
+test("signedOutRedirect 경로는 데스크톱 signed_out에서 /home으로 이동하고 처음 설정 마법사를 숨긴다", async () => {
   stubWizardEndpoints();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   useAccountStore.setState({ status: LOCAL_ONLY, loginFailure: null });
@@ -164,7 +166,8 @@ test("signedOutRedirect 경로는 signed_out에서 홈으로 이동하고 처음
               </RouteShell>
             }
           />
-          <Route path="/" element={<div data-testid="home-route" />} />
+          <Route path="/home" element={<div data-testid="signed-out-home-route" />} />
+          <Route path="/" element={<div data-testid="root-route" />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -175,9 +178,96 @@ test("signedOutRedirect 경로는 signed_out에서 홈으로 이동하고 처음
 
   useAccountStore.setState({ status: { state: "signed_out" }, loginFailure: null });
   rerender(renderCollector());
-  expect(screen.getByTestId("home-route")).toBeTruthy();
+  expect(screen.getByTestId("signed-out-home-route")).toBeTruthy();
   expect(screen.queryByRole("dialog", { name: "처음 설정" })).toBeNull();
   queryClient.clear();
+});
+
+test("모바일 signedOutRedirect 경로는 /로 이동하고 일반 경로는 랜딩을 보여준다", () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  }));
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  useAccountStore.setState({ status: { state: "signed_out" }, loginFailure: null });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/collector"]}>
+        <Routes>
+          <Route
+            path="/collector"
+            element={
+              <RouteShell signedOutRedirect overlaysEnabled={false}>
+                <div>수집 현황판</div>
+              </RouteShell>
+            }
+          />
+          <Route
+            path="/"
+            element={
+              <RouteShell>
+                <div>작업 영역</div>
+              </RouteShell>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByTestId("landing")).toBeTruthy();
+  queryClient.clear();
+});
+
+test("데스크톱 signed_out은 /에서 /home으로 이동해 로그인 단추와 홈 셸을 보여준다", async () => {
+  stubFetch(({ pathname }) => {
+    if (pathname === "/api/quotes") return { status: 200, body: [] };
+    return { status: 404, body: {} };
+  });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  useAccountStore.setState({ status: { state: "signed_out" }, loginFailure: null });
+
+  const { unmount } = render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/"]}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <RouteShell>
+                <div>작업 영역</div>
+              </RouteShell>
+            }
+          />
+          <Route
+            path="/home"
+            element={
+              <RouteShell>
+                <div>로그인 홈</div>
+              </RouteShell>
+            }
+          />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  try {
+    const loginButton = await screen.findByRole("button", { name: "로그인" });
+    expect(loginButton).toBeTruthy();
+    expect(screen.queryByTestId("landing")).toBeNull();
+  } finally {
+    unmount();
+    quoteBook.clear();
+    queryClient.clear();
+  }
 });
 
 test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마법사 위에는 뜨지 않고 작업 화면에서 뜬다", async () => {
