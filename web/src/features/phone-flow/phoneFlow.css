@@ -518,16 +518,6 @@
   font-weight: 500;
 }
 
-.phone-flow-mirror-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--fs-s);
-  font-weight: 600;
-  color: var(--text-3);
-  padding: 0 var(--s0);
-}
-
 @media (orientation: landscape) and (height < 30rem) {
   .phone-flow-whale {
     display: grid;

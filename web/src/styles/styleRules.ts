@@ -482,7 +482,7 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "sys-head",
   "tm-card-head",
 ];
-export const COLUMN_HEAD_EXCEPTION_CLASSES: readonly string[] = ["etf-butterfly-head", "phone-flow-mirror-head"];
+export const COLUMN_HEAD_EXCEPTION_CLASSES: readonly string[] = ["etf-butterfly-head"];
 
 const NOT_COLUMN_HEAD_CLASSES = new Set([...TITLE_HEAD_CLASSES, ...COLUMN_HEAD_EXCEPTION_CLASSES]);
 const HEAD_COMPOUND = /^(?:th|thead)(?![\w-])|\.[\w-]*colhead[\w-]*|\.[\w-]+-(?:th|lhead)(?![\w-])|\[role=["']?columnheader["']?\]/;

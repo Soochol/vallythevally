@@ -3,6 +3,7 @@ import { useEtfChanges, useEtfFund, useEtfHistory, useEtfShares } from "../../ap
 import type { EtfChangeRow } from "../../api/generated/EtfChangeRow";
 import type { EtfFundSummary } from "../../api/generated/EtfFundSummary";
 import { ApiRequestError } from "../../api/http";
+import { toward } from "../../lib/josa";
 import {
   ChartIcon,
   ChevronIcon,
@@ -670,7 +671,7 @@ export function PhoneEtfView({
               {fallbackDrillBack !== null && (
                 <div className="phone-etf-subview-bar">
                   <button type="button" className="phone-etf-btn" onClick={fallbackDrillBack.onBack}>
-                    ← 구성으로 돌아가기
+                    ← {toward(fallbackDrillBack.label)} 돌아가기
                   </button>
                 </div>
               )}

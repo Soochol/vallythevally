@@ -272,12 +272,15 @@ export function OverlapTab({
   onChange,
   onOpenReverse,
 }: OverlapTabProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const details = useQueries({ queries: basket.map((code) => etfFundQuery(code)) });
 
   if (basket.length < 2) {
     return (
       <Notice title="비교할 ETF를 2개 이상 담으세요">
-        왼쪽 목록의 "비교"로 최대 {BASKET_LIMIT}개까지 담으면 겹침 행렬이 보입니다. 지금 {basket.length}개 담았습니다.
+        {desktop
+          ? `왼쪽 목록의 "비교"로 최대 ${BASKET_LIMIT}개까지 담으면 겹침 행렬이 보입니다. 지금 ${basket.length}개 담았습니다.`
+          : `오른쪽 위 메뉴(⋯)의 "비교에 담기"로 최대 ${BASKET_LIMIT}개까지 담으면 겹침 행렬이 보입니다. 지금 ${basket.length}개 담았습니다.`}
       </Notice>
     );
   }

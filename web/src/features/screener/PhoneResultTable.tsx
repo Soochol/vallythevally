@@ -84,6 +84,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
               <span
                 role="img"
                 aria-label={`최신 일봉 ${row.latestBarDate.slice(5)}`}
+                title={`최신 일봉 ${row.latestBarDate}`}
                 className="inline-flex text-text-3"
               >
                 <ClockIcon />
@@ -102,6 +103,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
           badges={badges}
           data-row={row.symbol}
           data-active={selected === row.symbol ? "true" : undefined}
+          aria-current={selected === row.symbol ? "true" : undefined}
           className="phone-scr-row"
           onClick={() => onSelect(row.symbol)}
         />

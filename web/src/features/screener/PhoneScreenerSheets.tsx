@@ -387,6 +387,7 @@ export function PhoneScreenerSheets({
                   key={kind}
                   type="button"
                   className="phone-scr-kind-btn"
+                  data-kind={kind}
                   onClick={() => {
                     setKindQuery("");
                     onAddConditionKind(kind);

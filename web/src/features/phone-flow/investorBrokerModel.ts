@@ -3,35 +3,8 @@ import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketInstitutionDetailEok } from "../../api/generated/MarketInstitutionDetailEok";
 import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewFlowCard";
-import { LINE_LABEL, SUBJECT_LABEL, SUBJECTS, type Subject } from "../market-page/cumulativeLines";
-import { investorTotals } from "../market-page/investorTotals";
+import { LINE_LABEL, SUBJECT_LABEL } from "../market-page/cumulativeLines";
 import type { PhoneDirection } from "../phone-ui/types";
-
-export interface MarketActorTotal {
-  readonly subject: Subject;
-  readonly label: string;
-  readonly eok: number | null;
-  readonly direction: PhoneDirection;
-}
-
-export function buildMarketActorTotals(
-  flowCard: MarketOverviewFlowCard | undefined,
-): readonly MarketActorTotal[] {
-  if (flowCard === undefined) return [];
-  const investors = flowCard.investors.status === "ok" ? flowCard.investors.value : null;
-  const program = flowCard.program.status === "ok" ? flowCard.program.value : null;
-  const totals = investorTotals(investors, program);
-  return SUBJECTS.map((subject) => {
-    const eok = totals[subject];
-    const direction: PhoneDirection = eok === null || eok === 0 ? "flat" : eok > 0 ? "up" : "down";
-    return {
-      subject,
-      label: SUBJECT_LABEL[subject],
-      eok,
-      direction,
-    };
-  });
-}
 
 export type MarketActorSubjectKey =
   | "foreign"

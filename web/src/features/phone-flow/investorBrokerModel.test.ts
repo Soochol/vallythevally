@@ -3,37 +3,12 @@ import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewFlowCard";
 import {
   buildBrokerMirrorRows,
-  buildMarketActorTotals,
   buildMarketRecentDays,
   buildMarketTodayActorBars,
   formatMarketDayShort,
 } from "./investorBrokerModel";
 
 describe("phone-flow market investors and broker mirror model", () => {
-  it("computes market actor totals from investorTotals", () => {
-    const flowCard: MarketOverviewFlowCard = {
-      context: { market: "kospi", phase: "regular", receivedAt: 1_764_205_200, source: "kiwoom" },
-      period: "5",
-      investors: {
-        status: "ok",
-        value: [
-          { date: "2026-11-09", individualEok: BigInt(-1200), foreignEok: BigInt(1800), institutionEok: BigInt(-400) },
-        ],
-      },
-      program: {
-        status: "ok",
-        value: [{ date: "2026-11-09", arbitrageEok: -100, nonArbitrageEok: 900, totalEok: 800 }],
-      },
-    };
-    const totals = buildMarketActorTotals(flowCard);
-    expect(totals.map((item) => ({ subject: item.subject, eok: item.eok, direction: item.direction }))).toEqual([
-      { subject: "individual", eok: -1200, direction: "down" },
-      { subject: "foreign", eok: 1800, direction: "up" },
-      { subject: "institution", eok: -400, direction: "down" },
-      { subject: "program", eok: 800, direction: "up" },
-    ]);
-  });
-
   it("builds today market actor bars with institution detail subjects ordered like approved layout", () => {
     const flowCard: MarketOverviewFlowCard = {
       context: { market: "kospi", phase: "regular", receivedAt: 1_764_205_200, source: "kiwoom" },

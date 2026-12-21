@@ -203,17 +203,28 @@ function PhoneMarketSectorsView({
 }
 
 export interface PhoneMarketRotationTabProps {
+  readonly rrgMode: RrgMode;
   readonly onRrgModeChange: (next: RrgMode) => void;
   readonly enabled: boolean;
 }
 
 export function PhoneMarketRotationTab({
+  rrgMode,
   onRrgModeChange,
   enabled,
 }: PhoneMarketRotationTabProps) {
-  const [target, setTarget] = useState<RotationTarget>("kospi");
+  const [target, setTarget] = useState<RotationTarget>(() => (rrgMode === "themes" ? "themes" : "kospi"));
   const [sectorPin, setSectorPin] = useState<RrgPinRequest | null>(null);
   const rrgRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (rrgMode === "themes") {
+      setTarget("themes");
+      setSectorPin(null);
+    } else {
+      setTarget((current) => (current === "themes" ? "kospi" : current));
+    }
+  }, [rrgMode]);
 
   const pickSector = useCallback(
     (code: string) => {

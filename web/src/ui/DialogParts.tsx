@@ -61,7 +61,7 @@ interface FrameProps {
   children: ReactNode;
 }
 
-const OPEN_FRAME = ".ui-dialog-backdrop:not([data-command-frame])";
+const OPEN_FRAME = ".ui-dialog-backdrop:not([data-command-frame]), .phone-menu-scrim";
 
 export function DialogFrame({ labelledBy, role = "dialog", width, onClose, panelRef, panelStyle, panelClassName, children, variant, size = "default", solid, scrim = true, placement = "center" }: FrameProps) {
   const [nested] = useState(() => typeof document !== "undefined" && document.querySelector(OPEN_FRAME) !== null);

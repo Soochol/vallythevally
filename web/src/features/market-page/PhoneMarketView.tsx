@@ -174,7 +174,7 @@ export function PhoneMarketView() {
   const indexOn = useOverviewOn("index");
   const indexEnabled = connected && indexOn;
 
-  const { view: urlView, period, unit } = parseMarketUrlState(params);
+  const { view: urlView, period, unit, rrg } = parseMarketUrlState(params);
   const activeTab: PhoneMarketTabId = urlView ?? storeTab;
   const selection = useTopSelection();
 
@@ -242,6 +242,7 @@ export function PhoneMarketView() {
             )}
             {activeTab === "rotation" && (
               <PhoneMarketRotationTab
+                rrgMode={rrg}
                 onRrgModeChange={(next) => change({ rrg: next })}
                 enabled={connected}
               />

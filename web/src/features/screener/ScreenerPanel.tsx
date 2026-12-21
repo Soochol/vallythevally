@@ -37,6 +37,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { ChevronIcon, SpinnerIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { ownsChartKeyboard } from "../../ui/topLayer";
+import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { draftMinuteBars, draftOf, setMinuteBars } from "../screen-dialog/screenForm";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { Segmented } from "../ui/Segmented";
@@ -387,7 +388,8 @@ export function ScreenerPanel({
           <ScreenerColumnPicker conditions={screen.conditions} hidden={columns.hidden} minute={minuteResult} pairRows={pairRows} />
         </>
       );
-  const draftOpen = editing || dialogOpen || surface !== undefined;
+  const phoneScreenerTab = usePhoneShellStore((state) => state.screenerTab);
+  const draftOpen = editing || dialogOpen || (surface !== undefined && phoneScreenerTab !== "results");
   const autoRunKey = !isPast && chosen && chosen.runnable.ok && !chosen.saving && !runBlocked && !(draftOpen && isDirty) ? screenKey(chosen.screen) : null;
   const autoRun = useRef(startLive);
   autoRun.current = startLive;
