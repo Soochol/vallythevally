@@ -291,7 +291,6 @@ export function HeatmapAutoUpdatePopover({
       <DialogFrame
         labelledBy={titleId}
         width="w-[420px] max-w-full"
-        panelClassName="hm-auto-sheet"
         onClose={controller.onClosePanel}
       >
         <div className="ui-dialog-head">

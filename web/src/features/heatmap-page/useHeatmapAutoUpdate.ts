@@ -24,7 +24,7 @@ import {
 import { formatCatalogUpdatedDate, parseCatalogSeenVersion } from "../../lib/heatmapCatalog";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
-import type { InlineEditActions } from "./useHeatmapInlineEdit";
+import type { RunThemeChange } from "./useHeatmapInlineEdit";
 
 const RECORD_STORAGE_KEY = "vally.heatmapAutoUpdateRecord.v1";
 const POLL_INTERVAL_MS = 5 * 60_000;
@@ -52,6 +52,16 @@ export type AutoUpdatePanel =
   | { readonly kind: "none"; readonly updatedAtMs: number }
   | { readonly kind: "fail"; readonly lastCheckedAtMs: number | null };
 
+type PanelMode =
+  | { readonly kind: "closed" }
+  | {
+      readonly kind: "first";
+      readonly preview: AutoUpdateSummary;
+      readonly catalog: HeatmapCatalog;
+      readonly reasons: readonly CatalogSymbolReason[];
+    }
+  | { readonly kind: "status" };
+
 export interface AutoUpdateController {
   readonly visible: boolean;
   readonly enabled: boolean;
@@ -72,22 +82,63 @@ export interface AutoUpdateController {
   onOpenMobileToast(): void;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function isValidRedoSource(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isPlainObject(value)) return false;
+  if (value.kind === "initial") {
+    return isPlainObject(value.catalog) && Array.isArray(value.reasons);
+  }
+  if (value.kind === "changes") {
+    return isPlainObject(value.changes);
+  }
+  return false;
+}
+
+export function parseStoredAutoUpdateRecord(raw: unknown): AutoUpdateRecord | null {
+  if (!isPlainObject(raw)) return null;
+  if (typeof raw.undone !== "boolean") return null;
+  const summary = raw.summary;
+  const patch = raw.patch;
+  if (!isPlainObject(summary) || !isPlainObject(patch)) return null;
+  if (
+    !isFiniteNumber(summary.version)
+    || !isFiniteNumber(summary.updatedAtMs)
+    || !isFiniteNumber(summary.freshThemeCount)
+    || !isFiniteNumber(summary.addedSymbolCount)
+    || !isFiniteNumber(summary.removedSymbolCount)
+    || !isFiniteNumber(summary.removedThemeCount)
+    || !Array.isArray(summary.entries)
+    || !Array.isArray(summary.skipped)
+    || typeof summary.documentChanged !== "boolean"
+    || typeof summary.alreadyReflected !== "boolean"
+  ) {
+    return null;
+  }
+  if (
+    !Array.isArray(patch.addedThemeIds)
+    || !Array.isArray(patch.addedSymbolsByTheme)
+    || !Array.isArray(patch.removedSymbolsByTheme)
+    || !Array.isArray(patch.removedThemes)
+  ) {
+    return null;
+  }
+  if (!isValidRedoSource(raw.redoSource)) return null;
+  return raw as unknown as AutoUpdateRecord;
+}
+
 function loadStoredRecord(): AutoUpdateRecord | null {
   try {
     const raw = localStorage.getItem(RECORD_STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<AutoUpdateRecord> | null;
-    if (
-      !parsed
-      || typeof parsed !== "object"
-      || typeof parsed.undone !== "boolean"
-      || !parsed.summary
-      || typeof parsed.summary.version !== "number"
-      || !parsed.patch
-    ) {
-      return null;
-    }
-    return parsed as AutoUpdateRecord;
+    return parseStoredAutoUpdateRecord(JSON.parse(raw));
   } catch {
     return null;
   }
@@ -136,8 +187,8 @@ function hasVisibleDelta(summary: AutoUpdateSummary): boolean {
   );
 }
 
-function isInlineEditActive(scope: HTMLElement | null, isEditingBusy: boolean): boolean {
-  if (isEditingBusy) return true;
+function isInlineEditActive(scope: HTMLElement | null, isSaving: boolean): boolean {
+  if (isSaving) return true;
   if (!scope) return false;
   const active = document.activeElement;
   if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return false;
@@ -176,7 +227,8 @@ interface UseHeatmapAutoUpdateParams {
   readonly settled: boolean;
   readonly mineThemes: readonly HeatmapTheme[];
   readonly catalog: HeatmapCatalog | undefined;
-  readonly actions: InlineEditActions;
+  readonly isSaving: boolean;
+  readonly runThemeChange: RunThemeChange;
   readonly scopeRef: RefObject<HTMLDivElement | null>;
 }
 
@@ -186,15 +238,16 @@ export function useHeatmapAutoUpdate({
   settled,
   mineThemes,
   catalog,
-  actions,
+  isSaving,
+  runThemeChange,
   scopeRef,
 }: UseHeatmapAutoUpdateParams): AutoUpdateController {
   const queryClient = useQueryClient();
   const rawPref = useUiStore((state) => state.extra.heatmapCatalogAutoUpdate);
   const pref = useMemo(() => parseHeatmapAutoUpdatePref(rawPref), [rawPref]);
   const [storedRecord, setStoredRecord] = useState<AutoUpdateRecord | null>(() => loadStoredRecord());
-  const [panel, setPanel] = useState<AutoUpdatePanel>({ kind: "closed" });
-  const [mobileToast, setMobileToast] = useState<AutoUpdateRecord | null>(null);
+  const [panelMode, setPanelMode] = useState<PanelMode>({ kind: "closed" });
+  const [mobileToastVersion, setMobileToastVersion] = useState<number | null>(null);
   const [checkFailed, setCheckFailed] = useState(false);
   const [lastCheckedAtMs, setLastCheckedAtMs] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -205,7 +258,9 @@ export function useHeatmapAutoUpdate({
   const desktopRef = useRef(desktop);
   const mineRef = useRef(mineThemes);
   const catalogRef = useRef(catalog);
-  const actionsRef = useRef(actions);
+  const isSavingRef = useRef(isSaving);
+  const checkAbortRef = useRef<AbortController | null>(null);
+  const toggleEpochRef = useRef(0);
 
   useEffect(() => {
     desktopRef.current = desktop;
@@ -220,24 +275,83 @@ export function useHeatmapAutoUpdate({
   }, [catalog]);
 
   useEffect(() => {
-    actionsRef.current = actions;
-  }, [actions]);
+    isSavingRef.current = isSaving;
+  }, [isSaving]);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      checkAbortRef.current?.abort();
+      checkAbortRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== null && event.key !== RECORD_STORAGE_KEY) return;
+      setStoredRecord(loadStoredRecord());
+      void queryClient.invalidateQueries({ queryKey: ["heatmap-board"] });
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [queryClient]);
 
   const persistRecord = useCallback((next: AutoUpdateRecord | null) => {
     setStoredRecord(next);
     saveStoredRecord(next);
   }, []);
 
+  const cancelInFlightCheck = useCallback(() => {
+    toggleEpochRef.current += 1;
+    checkAbortRef.current?.abort();
+    checkAbortRef.current = null;
+  }, []);
+
+  const isCheckActive = useCallback(
+    (epoch: number) =>
+      mountedRef.current
+      && toggleEpochRef.current === epoch
+      && parseHeatmapAutoUpdatePref(useUiStore.getState().extra.heatmapCatalogAutoUpdate).enabled,
+    [],
+  );
+
+  const syncAlreadyAppliedRecord = useCallback(
+    (existing: AutoUpdateRecord, version: number, currentPref: HeatmapAutoUpdatePref, fromRetry: boolean) => {
+      setStoredRecord(existing);
+      setCheckFailed(false);
+      saveAutoUpdatePref(
+        {
+          enabled: true,
+          appliedVersion: version,
+          lastPoppedVersion: Math.max(currentPref.lastPoppedVersion, version),
+        },
+        version,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["heatmap-board"] });
+      if (fromRetry) setPanelMode({ kind: "status" });
+    },
+    [queryClient],
+  );
+
   const activeRecord = useMemo(
     () => (storedRecord !== null && pref.appliedVersion > 0 && storedRecord.summary.version === pref.appliedVersion ? storedRecord : null),
     [storedRecord, pref.appliedVersion],
+  );
+
+  const panel: AutoUpdatePanel = useMemo(() => {
+    if (panelMode.kind === "closed") return { kind: "closed" };
+    if (panelMode.kind === "first") return panelMode;
+    if (checkFailed) return { kind: "fail", lastCheckedAtMs };
+    if (activeRecord !== null && (activeRecord.undone || hasVisibleDelta(activeRecord.summary))) {
+      return { kind: "done", record: activeRecord };
+    }
+    return { kind: "none", updatedAtMs: activeRecord?.summary.updatedAtMs || catalog?.updatedAtMs || 0 };
+  }, [activeRecord, catalog?.updatedAtMs, checkFailed, lastCheckedAtMs, panelMode]);
+
+  const mobileToast = useMemo(
+    () => (mobileToastVersion !== null && activeRecord !== null && activeRecord.summary.version === mobileToastVersion ? activeRecord : null),
+    [activeRecord, mobileToastVersion],
   );
 
   const checkForUpdates = useCallback(async (options?: { fromRetry?: boolean }) => {
@@ -245,52 +359,67 @@ export function useHeatmapAutoUpdate({
     if (checkingRef.current) return;
     const currentPref = parseHeatmapAutoUpdatePref(useUiStore.getState().extra.heatmapCatalogAutoUpdate);
     if (!currentPref.enabled) return;
-    if (isInlineEditActive(scopeRef.current, actionsRef.current.isEditingBusy)) {
+    if (isInlineEditActive(scopeRef.current, isSavingRef.current)) {
       deferredCheckRef.current = true;
       return;
     }
 
+    const epoch = toggleEpochRef.current;
+    const controller = new AbortController();
+    checkAbortRef.current = controller;
     checkingRef.current = true;
     if (options?.fromRetry) setBusy(true);
     try {
       let latestCatalog: HeatmapCatalog;
       try {
-        latestCatalog = await fetchHeatmapCatalog();
+        latestCatalog = await fetchHeatmapCatalog(controller.signal);
       } catch {
-        if (mountedRef.current) setCheckFailed(true);
+        if (isCheckActive(epoch) && !controller.signal.aborted) setCheckFailed(true);
         return;
       }
-      if (!mountedRef.current) return;
+      if (!isCheckActive(epoch)) return;
       queryClient.setQueryData(HEATMAP_CATALOG_KEY, latestCatalog);
       setLastCheckedAtMs(Date.now());
 
       if (latestCatalog.version <= 0 || latestCatalog.version <= currentPref.appliedVersion) {
         setCheckFailed(false);
-        if (options?.fromRetry) {
-          setPanel({ kind: "none", updatedAtMs: latestCatalog.updatedAtMs });
-        }
+        if (options?.fromRetry) setPanelMode({ kind: "status" });
+        return;
+      }
+
+      const storedBeforeChanges = loadStoredRecord();
+      if (storedBeforeChanges !== null && storedBeforeChanges.summary.version >= latestCatalog.version) {
+        syncAlreadyAppliedRecord(storedBeforeChanges, latestCatalog.version, currentPref, Boolean(options?.fromRetry));
         return;
       }
 
       let changes: HeatmapCatalogChanges;
       try {
-        changes = await fetchHeatmapCatalogChanges(currentPref.appliedVersion);
+        changes = await fetchHeatmapCatalogChanges(currentPref.appliedVersion, controller.signal);
       } catch {
-        if (mountedRef.current) setCheckFailed(true);
+        if (isCheckActive(epoch) && !controller.signal.aborted) setCheckFailed(true);
         return;
       }
-      if (!mountedRef.current) return;
+      if (!isCheckActive(epoch)) return;
+
+      const storedBeforeApply = loadStoredRecord();
+      if (storedBeforeApply !== null && storedBeforeApply.summary.version >= changes.version) {
+        syncAlreadyAppliedRecord(storedBeforeApply, changes.version, currentPref, Boolean(options?.fromRetry));
+        return;
+      }
 
       const idFor = makeStableIdFactory();
-      const saveOutcome = await actionsRef.current.applyCatalogAutoUpdate((latest) => {
+      const saveOutcome = await runThemeChange((latest) => {
+        if (!isCheckActive(epoch)) return { themes: latest, result: null };
         const applied = applyCatalogChanges(latest, changes, idFor);
         return { themes: applied.themes, result: applied };
       });
-      if (!mountedRef.current) return;
+      if (!isCheckActive(epoch)) return;
       if (!saveOutcome.ok) {
         setCheckFailed(true);
         return;
       }
+      if (saveOutcome.result === null) return;
 
       setCheckFailed(false);
       const nextRecord: AutoUpdateRecord = {
@@ -299,6 +428,15 @@ export function useHeatmapAutoUpdate({
         undone: false,
         redoSource: { kind: "changes", changes },
       };
+
+      if (!saveOutcome.saved) {
+        const existing = loadStoredRecord();
+        if (existing !== null && existing.summary.version >= changes.version && existing.summary.documentChanged) {
+          syncAlreadyAppliedRecord(existing, changes.version, currentPref, Boolean(options?.fromRetry));
+          return;
+        }
+      }
+
       persistRecord(nextRecord);
 
       const visibleDelta = hasVisibleDelta(nextRecord.summary);
@@ -313,36 +451,38 @@ export function useHeatmapAutoUpdate({
       );
 
       if (shouldAutoOpen) {
-        if (desktopRef.current) {
-          setPanel({ kind: "done", record: nextRecord });
-        } else {
-          setMobileToast(nextRecord);
-        }
+        if (desktopRef.current) setPanelMode({ kind: "status" });
+        else setMobileToastVersion(nextRecord.summary.version);
       } else if (options?.fromRetry) {
-        setPanel(visibleDelta ? { kind: "done", record: nextRecord } : { kind: "none", updatedAtMs: changes.updatedAtMs });
+        setPanelMode({ kind: "status" });
       }
     } finally {
+      if (checkAbortRef.current === controller) checkAbortRef.current = null;
       checkingRef.current = false;
       if (mountedRef.current && options?.fromRetry) setBusy(false);
     }
-  }, [persistRecord, publicMode, queryClient, scopeRef, settled]);
+  }, [isCheckActive, persistRecord, publicMode, queryClient, runThemeChange, scopeRef, settled, syncAlreadyAppliedRecord]);
 
   useEffect(() => {
-    if (!publicMode || !settled || !pref.enabled) return;
+    if (!publicMode || !settled || !pref.enabled) {
+      cancelInFlightCheck();
+      deferredCheckRef.current = false;
+      return;
+    }
     void checkForUpdates();
     const timer = window.setInterval(() => {
       void checkForUpdates();
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
-  }, [checkForUpdates, pref.enabled, publicMode, settled]);
+  }, [cancelInFlightCheck, checkForUpdates, pref.enabled, publicMode, settled]);
 
   useEffect(() => {
     if (!publicMode || !settled || !pref.enabled) return;
-    if (!actions.isEditingBusy && deferredCheckRef.current && !isInlineEditActive(scopeRef.current, false)) {
+    if (!isSaving && deferredCheckRef.current && !isInlineEditActive(scopeRef.current, false)) {
       deferredCheckRef.current = false;
       void checkForUpdates();
     }
-  }, [actions.isEditingBusy, checkForUpdates, pref.enabled, publicMode, scopeRef, settled]);
+  }, [checkForUpdates, isSaving, pref.enabled, publicMode, scopeRef, settled]);
 
   useEffect(() => {
     if (!publicMode || !settled || !pref.enabled) return;
@@ -352,7 +492,7 @@ export function useHeatmapAutoUpdate({
       if (!deferredCheckRef.current) return;
       queueMicrotask(() => {
         if (!mountedRef.current || !deferredCheckRef.current) return;
-        if (isInlineEditActive(scopeRef.current, actionsRef.current.isEditingBusy)) return;
+        if (isInlineEditActive(scopeRef.current, isSavingRef.current)) return;
         deferredCheckRef.current = false;
         void checkForUpdates();
       });
@@ -365,9 +505,11 @@ export function useHeatmapAutoUpdate({
     if (!publicMode || busy) return;
     const currentPref = parseHeatmapAutoUpdatePref(useUiStore.getState().extra.heatmapCatalogAutoUpdate);
     if (currentPref.enabled) {
+      cancelInFlightCheck();
+      deferredCheckRef.current = false;
       saveAutoUpdatePref({ ...currentPref, enabled: false });
-      setPanel({ kind: "closed" });
-      setMobileToast(null);
+      setPanelMode({ kind: "closed" });
+      setMobileToastVersion(null);
       setCheckFailed(false);
       return;
     }
@@ -375,8 +517,8 @@ export function useHeatmapAutoUpdate({
       saveAutoUpdatePref({ ...currentPref, enabled: true });
       return;
     }
-    if (panel.kind === "first") {
-      setPanel({ kind: "closed" });
+    if (panelMode.kind === "first") {
+      setPanelMode({ kind: "closed" });
       return;
     }
     setBusy(true);
@@ -394,7 +536,7 @@ export function useHeatmapAutoUpdate({
         }
         if (!mountedRef.current) return;
         const preview = previewInitialAutoUpdate(mineRef.current, latestCatalog, reasons);
-        setPanel({ kind: "first", preview, catalog: latestCatalog, reasons });
+        setPanelMode({ kind: "first", preview, catalog: latestCatalog, reasons });
       } catch {
         if (mountedRef.current) {
           useSelectionStore.getState().showToast("추천 테마를 불러오지 못했습니다", { tone: "error" });
@@ -403,16 +545,16 @@ export function useHeatmapAutoUpdate({
         if (mountedRef.current) setBusy(false);
       }
     })();
-  }, [busy, panel.kind, publicMode, queryClient]);
+  }, [busy, cancelInFlightCheck, panelMode.kind, publicMode, queryClient]);
 
   const onTakeAndEnable = useCallback(() => {
-    if (panel.kind !== "first" || busy) return;
-    const { catalog: targetCatalog, reasons } = panel;
+    if (panelMode.kind !== "first" || busy) return;
+    const { catalog: targetCatalog, reasons } = panelMode;
     setBusy(true);
     void (async () => {
       try {
         const idFor = makeStableIdFactory();
-        const saveOutcome = await actionsRef.current.applyCatalogAutoUpdate((latest) => {
+        const saveOutcome = await runThemeChange((latest) => {
           const applied = applyInitialAutoUpdate(latest, targetCatalog, reasons, idFor);
           return { themes: applied.themes, result: applied };
         });
@@ -438,20 +580,20 @@ export function useHeatmapAutoUpdate({
         );
         setCheckFailed(false);
         if (desktopRef.current) {
-          setPanel({ kind: "done", record: nextRecord });
+          setPanelMode({ kind: "status" });
         } else {
-          setPanel({ kind: "closed" });
-          if (hasVisibleDelta(nextRecord.summary)) setMobileToast(nextRecord);
+          setPanelMode({ kind: "closed" });
+          if (hasVisibleDelta(nextRecord.summary)) setMobileToastVersion(nextRecord.summary.version);
         }
       } finally {
         if (mountedRef.current) setBusy(false);
       }
     })();
-  }, [busy, panel, persistRecord]);
+  }, [busy, panelMode, persistRecord, runThemeChange]);
 
   const onEnableLater = useCallback(() => {
-    if (panel.kind !== "first" || busy) return;
-    const targetVersion = panel.catalog.version;
+    if (panelMode.kind !== "first" || busy) return;
+    const targetVersion = panelMode.catalog.version;
     saveAutoUpdatePref(
       {
         enabled: true,
@@ -461,8 +603,8 @@ export function useHeatmapAutoUpdate({
       targetVersion,
     );
     setCheckFailed(false);
-    setPanel({ kind: "closed" });
-  }, [busy, panel]);
+    setPanelMode({ kind: "closed" });
+  }, [busy, panelMode]);
 
   const onUndo = useCallback(() => {
     if (panel.kind !== "done" || panel.record.undone || busy) return;
@@ -470,22 +612,21 @@ export function useHeatmapAutoUpdate({
     setBusy(true);
     void (async () => {
       try {
-        const outcome = await actionsRef.current.revertCatalogAutoUpdate((latest) =>
-          revertAutoUpdatePatch(latest, currentRecord.patch),
-        );
+        const outcome = await runThemeChange((latest) => ({
+          themes: revertAutoUpdatePatch(latest, currentRecord.patch),
+          result: undefined,
+        }));
         if (!mountedRef.current) return;
         if (!outcome.ok) {
           useSelectionStore.getState().showToast("업데이트를 되돌리지 못했습니다", { tone: "error" });
           return;
         }
-        const undoneRecord: AutoUpdateRecord = { ...currentRecord, undone: true };
-        persistRecord(undoneRecord);
-        setPanel({ kind: "done", record: undoneRecord });
+        persistRecord({ ...currentRecord, undone: true });
       } finally {
         if (mountedRef.current) setBusy(false);
       }
     })();
-  }, [busy, panel, persistRecord]);
+  }, [busy, panel, persistRecord, runThemeChange]);
 
   const onRedo = useCallback(() => {
     if (panel.kind !== "done" || !panel.record.undone || busy) return;
@@ -496,7 +637,7 @@ export function useHeatmapAutoUpdate({
     void (async () => {
       try {
         const idFor = makeStableIdFactory();
-        const saveOutcome = await actionsRef.current.applyCatalogAutoUpdate((latest) => {
+        const saveOutcome = await runThemeChange((latest) => {
           const applied = source.kind === "initial"
             ? applyInitialAutoUpdate(latest, source.catalog, source.reasons, idFor)
             : applyCatalogChanges(latest, source.changes, idFor);
@@ -507,50 +648,35 @@ export function useHeatmapAutoUpdate({
           useSelectionStore.getState().showToast("다시 가져오지 못했습니다", { tone: "error" });
           return;
         }
-        const redoneRecord: AutoUpdateRecord = {
+        persistRecord({
           summary: saveOutcome.result.summary,
           patch: saveOutcome.result.patch,
           undone: false,
           redoSource: source,
-        };
-        persistRecord(redoneRecord);
-        setPanel({ kind: "done", record: redoneRecord });
+        });
       } finally {
         if (mountedRef.current) setBusy(false);
       }
     })();
-  }, [busy, panel, persistRecord]);
+  }, [busy, panel, persistRecord, runThemeChange]);
 
   const onRetry = useCallback(() => {
     void checkForUpdates({ fromRetry: true });
   }, [checkForUpdates]);
 
   const onOpenStatus = useCallback(() => {
-    if (panel.kind !== "closed" && panel.kind !== "first") {
-      setPanel({ kind: "closed" });
-      return;
-    }
-    if (checkFailed) {
-      setPanel({ kind: "fail", lastCheckedAtMs });
-      return;
-    }
-    if (activeRecord !== null) {
-      setPanel({ kind: "done", record: activeRecord });
-      return;
-    }
-    setPanel({ kind: "none", updatedAtMs: catalogRef.current?.updatedAtMs ?? 0 });
-  }, [activeRecord, checkFailed, lastCheckedAtMs, panel.kind]);
+    setPanelMode((current) => (current.kind === "status" ? { kind: "closed" } : { kind: "status" }));
+  }, []);
 
   const onClosePanel = useCallback(() => {
-    setPanel({ kind: "closed" });
+    setPanelMode({ kind: "closed" });
   }, []);
 
   const onOpenMobileToast = useCallback(() => {
-    if (!mobileToast) return;
-    const record = mobileToast;
-    setMobileToast(null);
-    setPanel({ kind: "done", record });
-  }, [mobileToast]);
+    if (mobileToastVersion === null) return;
+    setMobileToastVersion(null);
+    setPanelMode({ kind: "status" });
+  }, [mobileToastVersion]);
 
   const unresolvedCodes = useMemo(() => {
     if (panel.kind === "first") return collectSummarySymbolCodes(panel.preview);

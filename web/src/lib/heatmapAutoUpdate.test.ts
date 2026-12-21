@@ -109,6 +109,39 @@ describe("previewInitialAutoUpdate & applyInitialAutoUpdate", () => {
       },
     ]);
   });
+
+  test("카탈로그의 모든 테마와 종목을 이미 갖고 있으면 빈 요약과 alreadyReflected false를 반환한다", () => {
+    const mine: HeatmapTheme[] = [
+      { id: "m-1", name: "반도체", symbols: ["005930", "000660", "999999"] },
+      { id: "m-2", name: "유전체", symbols: ["111111", "222222"] },
+    ];
+    const catalog: HeatmapCatalog = {
+      version: 3,
+      updatedAtMs: UPDATED_AT,
+      themes: [
+        { id: "c-1", name: "반도체", symbols: ["005930", "000660"] },
+        { id: "c-2", name: "유전체", symbols: ["111111", "222222"] },
+      ],
+    };
+
+    const preview = previewInitialAutoUpdate(mine, catalog);
+    const applied = applyInitialAutoUpdate(mine, catalog, [], seqIds());
+
+    expect(preview).toEqual(applied.summary);
+    expect(applied.themes).toEqual(mine);
+    expect(applied.summary).toEqual({
+      version: 3,
+      updatedAtMs: UPDATED_AT,
+      freshThemeCount: 0,
+      addedSymbolCount: 0,
+      removedSymbolCount: 0,
+      removedThemeCount: 0,
+      entries: [],
+      skipped: [],
+      documentChanged: false,
+      alreadyReflected: false,
+    });
+  });
 });
 
 describe("applyCatalogChanges", () => {

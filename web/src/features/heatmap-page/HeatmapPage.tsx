@@ -185,7 +185,7 @@ export function HeatmapPage() {
     return names;
   }, [rawBoard]);
 
-  const { displayBoard, extraNames, actions } = useHeatmapInlineEdit(rawBoard, settings, changeViewSort, baseNames);
+  const { displayBoard, extraNames, actions, isSaving, runThemeChange } = useHeatmapInlineEdit(rawBoard, settings, changeViewSort, baseNames);
   const mineThemes = useMemo(() => (displayBoard ? themesFromBoard(displayBoard) : []), [displayBoard]);
   const sections = useMemo(() => heatmapSections(displayBoard?.themes ?? []), [displayBoard]);
   const choices = useMemo((): ThemeChoice[] => sections.map((section) => ({ id: section.key, name: section.title, symbols: section.symbols })), [sections]);
@@ -196,7 +196,8 @@ export function HeatmapPage() {
     settled,
     mineThemes,
     catalog,
-    actions,
+    isSaving,
+    runThemeChange,
     scopeRef,
   });
   const zoomedSection = settings.zoom === null ? null : sections.find((section) => section.key === settings.zoom) ?? null;

@@ -78,7 +78,6 @@ export interface AutoUpdateApplyResult {
   readonly themes: HeatmapTheme[];
   readonly summary: AutoUpdateSummary;
   readonly patch: AutoUpdateUndoPatch;
-  readonly highlightedSymbols: readonly SymbolCode[];
 }
 
 function nonNegativeInt(value: unknown): number {
@@ -187,93 +186,50 @@ function countSummary(entries: readonly AutoUpdateThemeEntry[]) {
   return { freshThemeCount, addedSymbolCount, removedSymbolCount, removedThemeCount };
 }
 
+function appendSymbolsWithCap(
+  existing: readonly SymbolCode[],
+  incoming: readonly SymbolCode[],
+): { readonly allowed: SymbolCode[]; readonly overflow: SymbolCode[] } {
+  const held = new Set(existing);
+  const missing = incoming.filter((code) => !held.has(code));
+  const room = Math.max(0, MAX_THEME_SYMBOLS - existing.length);
+  return {
+    allowed: missing.slice(0, room),
+    overflow: missing.slice(room),
+  };
+}
+
 export function applyInitialAutoUpdate(
   mine: readonly HeatmapTheme[],
   catalog: HeatmapCatalog,
   reasons: readonly CatalogSymbolReason[],
   newId: (catalogId: string) => string,
 ): AutoUpdateApplyResult {
-  const next = mine.map((theme) => ({ ...theme, symbols: [...theme.symbols] }));
-  const indexByName = new Map(next.map((theme, index) => [theme.name, index] as const));
-  const reasonIndex = buildReasonIndex(reasons);
-  const entries: AutoUpdateThemeEntry[] = [];
-  const skipped: AutoUpdateSkippedEntry[] = [];
-  const addedThemeIds: string[] = [];
-  const addedSymbolsByTheme: { themeId: string; themeName: string; symbols: SymbolCode[] }[] = [];
-  const highlighted: SymbolCode[] = [];
-
-  for (const theme of catalog.themes) {
-    const cleaned = cleanStockSymbols(theme.symbols);
-    const existingIndex = indexByName.get(theme.name);
-    if (existingIndex !== undefined) {
-      const existing = next[existingIndex]!;
-      const held = new Set(existing.symbols);
-      const missing = cleaned.filter((code) => !held.has(code));
-      if (missing.length === 0) continue;
-      const room = Math.max(0, MAX_THEME_SYMBOLS - existing.symbols.length);
-      const allowed = missing.slice(0, room);
-      const overflow = missing.slice(room);
-      if (allowed.length > 0) {
-        next[existingIndex] = { ...existing, symbols: [...existing.symbols, ...allowed] };
-        addedSymbolsByTheme.push({ themeId: existing.id, themeName: existing.name, symbols: allowed });
-        entries.push({
-          theme: existing.name,
-          fresh: false,
-          added: groupAddedSymbols(existing.name, allowed, reasonIndex),
-          removed: [],
-        });
-        highlighted.push(...allowed);
-      }
-      if (overflow.length > 0) {
-        skipped.push({ theme: existing.name, kind: "symbol_limit", symbols: overflow });
-      }
-      continue;
-    }
-
-    if (next.length >= MAX_THEMES) {
-      skipped.push({ theme: theme.name, kind: "theme_limit" });
-      continue;
-    }
-
-    const allowed = cleaned.slice(0, MAX_THEME_SYMBOLS);
-    const overflow = cleaned.slice(MAX_THEME_SYMBOLS);
-    const id = newId(theme.id);
-    indexByName.set(theme.name, next.length);
-    next.push({ id, name: theme.name, symbols: allowed });
-    addedThemeIds.push(id);
-    entries.push({
-      theme: theme.name,
-      fresh: true,
-      added: groupAddedSymbols(theme.name, allowed, reasonIndex),
-      removed: [],
-    });
-    highlighted.push(...allowed);
-    if (overflow.length > 0) {
-      skipped.push({ theme: theme.name, kind: "symbol_limit", symbols: overflow });
-    }
-  }
-
-  const counts = countSummary(entries);
-  const documentChanged = !sameThemes(mine, next);
-
-  return {
-    themes: next,
-    summary: {
+  const result = applyCatalogChanges(
+    mine,
+    {
+      since: 0,
       version: catalog.version,
       updatedAtMs: catalog.updatedAtMs,
-      ...counts,
-      entries,
-      skipped,
-      documentChanged,
+      addedThemes: catalog.themes,
+      removedThemes: [],
+      changedThemes: [],
+      reasons: [...reasons],
+    },
+    newId,
+  );
+  if (!result.summary.alreadyReflected) return result;
+  return {
+    ...result,
+    summary: {
+      ...result.summary,
+      freshThemeCount: 0,
+      addedSymbolCount: 0,
+      removedSymbolCount: 0,
+      removedThemeCount: 0,
+      entries: [],
       alreadyReflected: false,
     },
-    patch: {
-      addedThemeIds,
-      addedSymbolsByTheme,
-      removedSymbolsByTheme: [],
-      removedThemes: [],
-    },
-    highlightedSymbols: [...new Set(highlighted)],
   };
 }
 
@@ -362,7 +318,6 @@ export function applyCatalogChanges(
     removed: { code: SymbolCode; prevIndex: number }[];
   }[] = [];
   const removedThemes: { theme: HeatmapTheme; prevIndex: number }[] = [];
-  const highlighted: SymbolCode[] = [];
 
   for (const change of changes.changedThemes) {
     const idx = next.findIndex((theme) => theme.name === change.name);
@@ -381,11 +336,7 @@ export function applyCatalogChanges(
       if (removeSet.has(code)) removedHere.push({ code, prevIndex: i });
       else keptSymbols.push(code);
     }
-    const held = new Set(keptSymbols);
-    const toAdd = cleanStockSymbols(change.added).filter((code) => !held.has(code));
-    const room = Math.max(0, MAX_THEME_SYMBOLS - keptSymbols.length);
-    const allowed = toAdd.slice(0, room);
-    const overflow = toAdd.slice(room);
+    const { allowed, overflow } = appendSymbolsWithCap(keptSymbols, cleanStockSymbols(change.added));
 
     next[idx] = { ...target, symbols: [...keptSymbols, ...allowed] };
     if (removedHere.length > 0) {
@@ -393,7 +344,6 @@ export function applyCatalogChanges(
     }
     if (allowed.length > 0) {
       addedSymbolsByTheme.push({ themeId: target.id, themeName: target.name, symbols: allowed });
-      highlighted.push(...allowed);
     }
     if (allowed.length > 0 || removedHere.length > 0) {
       entries.push({
@@ -434,11 +384,7 @@ export function applyCatalogChanges(
     const existingIndex = next.findIndex((theme) => theme.name === added.name);
     if (existingIndex >= 0) {
       const existing = next[existingIndex]!;
-      const held = new Set(existing.symbols);
-      const missing = cleaned.filter((code) => !held.has(code));
-      const room = Math.max(0, MAX_THEME_SYMBOLS - existing.symbols.length);
-      const allowed = missing.slice(0, room);
-      const overflow = missing.slice(room);
+      const { allowed, overflow } = appendSymbolsWithCap(existing.symbols, cleaned);
       if (allowed.length > 0) {
         next[existingIndex] = { ...existing, symbols: [...existing.symbols, ...allowed] };
         addedSymbolsByTheme.push({ themeId: existing.id, themeName: existing.name, symbols: allowed });
@@ -448,7 +394,6 @@ export function applyCatalogChanges(
           added: groupAddedSymbols(existing.name, allowed, reasonIndex),
           removed: [],
         });
-        highlighted.push(...allowed);
       }
       if (overflow.length > 0) {
         skipped.push({ theme: existing.name, kind: "symbol_limit", symbols: overflow });
@@ -461,8 +406,7 @@ export function applyCatalogChanges(
       continue;
     }
 
-    const allowed = cleaned.slice(0, MAX_THEME_SYMBOLS);
-    const overflow = cleaned.slice(MAX_THEME_SYMBOLS);
+    const { allowed, overflow } = appendSymbolsWithCap([], cleaned);
     const id = newId(added.id);
     next.push({ id, name: added.name, symbols: allowed });
     addedThemeIds.push(id);
@@ -472,7 +416,6 @@ export function applyCatalogChanges(
       added: groupAddedSymbols(added.name, allowed, reasonIndex),
       removed: [],
     });
-    highlighted.push(...allowed);
     if (overflow.length > 0) {
       skipped.push({ theme: added.name, kind: "symbol_limit", symbols: overflow });
     }
@@ -502,7 +445,6 @@ export function applyCatalogChanges(
       removedSymbolsByTheme,
       removedThemes,
     },
-    highlightedSymbols: [...new Set(highlighted)],
   };
 }
 

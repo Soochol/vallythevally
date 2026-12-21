@@ -49,9 +49,12 @@ interface UndoEntry {
   used: boolean;
 }
 
+export type RunThemeChange = <R>(
+  transform: (latest: HeatmapTheme[]) => { themes: HeatmapTheme[]; result: R },
+) => Promise<{ ok: true; saved: boolean; result: R } | { ok: false; error: unknown }>;
+
 export interface InlineEditActions {
   saveState: SaveIndicatorState;
-  isEditingBusy: boolean;
   justCreatedId: string | null;
   clearJustCreated(): void;
   create(name: string): { ok: true; id: string } | { ok: false; problem: string };
@@ -64,8 +67,6 @@ export interface InlineEditActions {
   removeSymbol(themeId: string, code: SymbolCode, symbolName: string): void;
   importFromWatchlist(groups: readonly WatchGroup[]): string[];
   importFromCatalog(catalogThemes: readonly CatalogTheme[], pickedIds: ReadonlySet<string>, mode: CatalogImportMode): CatalogImportReport;
-  applyCatalogAutoUpdate<R>(transform: (latest: HeatmapTheme[]) => { themes: HeatmapTheme[]; result: R }): Promise<{ ok: true; saved: boolean; result: R } | { ok: false; error: unknown }>;
-  revertCatalogAutoUpdate(transform: (latest: HeatmapTheme[]) => HeatmapTheme[]): Promise<{ ok: true; saved: boolean } | { ok: false; error: unknown }>;
 }
 
 const MAX_UNDO_HISTORY = 30;
@@ -106,6 +107,11 @@ export function useHeatmapInlineEdit(
   const undoStackRef = useRef<UndoEntry[]>([]);
   const undoSeqRef = useRef(0);
   const savedTimerRef = useRef<number | null>(null);
+  const orderRef = useRef(settings.order);
+
+  useEffect(() => {
+    orderRef.current = settings.order;
+  }, [settings.order]);
 
   useEffect(() => () => {
     if (savedTimerRef.current !== null) window.clearTimeout(savedTimerRef.current);
@@ -590,7 +596,7 @@ export function useHeatmapInlineEdit(
 
   const clearJustCreated = useCallback(() => setJustCreatedId(null), []);
 
-  const applyCatalogAutoUpdate = useCallback(<R,>(
+  const runThemeChange: RunThemeChange = useCallback(<R,>(
     transform: (latest: HeatmapTheme[]) => { themes: HeatmapTheme[]; result: R },
   ): Promise<{ ok: true; saved: boolean; result: R } | { ok: false; error: unknown }> => {
     return enqueueRef.current!(async () => {
@@ -604,8 +610,10 @@ export function useHeatmapInlineEdit(
           return applied;
         });
         if (outcome.saved && nextThemes !== null) {
-          optimisticRef.current = nextThemes;
-          setRequestedOrder(settings.order);
+          if (pendingRef.current === 1) {
+            optimisticRef.current = nextThemes;
+            setRequestedOrder(orderRef.current);
+          }
           finishJob(false);
         } else {
           pendingRef.current = Math.max(0, pendingRef.current - 1);
@@ -617,23 +625,12 @@ export function useHeatmapInlineEdit(
         return { ok: false as const, error };
       }
     });
-  }, [client, finishJob, settings.order]);
+  }, [client, finishJob]);
 
-  const revertCatalogAutoUpdate = useCallback(async (
-    transform: (latest: HeatmapTheme[]) => HeatmapTheme[],
-  ): Promise<{ ok: true; saved: boolean } | { ok: false; error: unknown }> => {
-    const outcome = await applyCatalogAutoUpdate((latest) => ({
-      themes: transform(latest),
-      result: undefined,
-    }));
-    return outcome.ok ? { ok: true, saved: outcome.saved } : outcome;
-  }, [applyCatalogAutoUpdate]);
-
-  const isEditingBusy = saveState === "saving";
+  const isSaving = saveState === "saving";
 
   const actions: InlineEditActions = useMemo(() => ({
     saveState,
-    isEditingBusy,
     justCreatedId,
     clearJustCreated,
     create,
@@ -646,11 +643,8 @@ export function useHeatmapInlineEdit(
     removeSymbol,
     importFromWatchlist,
     importFromCatalog,
-    applyCatalogAutoUpdate,
-    revertCatalogAutoUpdate,
   }), [
     saveState,
-    isEditingBusy,
     justCreatedId,
     clearJustCreated,
     create,
@@ -663,9 +657,7 @@ export function useHeatmapInlineEdit(
     removeSymbol,
     importFromWatchlist,
     importFromCatalog,
-    applyCatalogAutoUpdate,
-    revertCatalogAutoUpdate,
   ]);
 
-  return { displayBoard, extraNames, actions };
+  return { displayBoard, extraNames, actions, isSaving, runThemeChange };
 }

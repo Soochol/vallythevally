@@ -47,7 +47,6 @@
 .hm-auto-status:hover, .hm-auto-status[aria-expanded="true"] { background: var(--raised); color: var(--text); }
 .hm-auto-status[data-failed="true"] { color: var(--warning); }
 .hm-auto-pop { width: 348px; max-height: 470px; }
-.hm-auto-sheet { max-height: min(85dvh, 640px); }
 .hm-auto-sheet-title { display: flex; flex: 1; align-items: baseline; gap: var(--s2); min-width: 0; }
 .hm-auto-sheet-title h2 { margin: 0; }
 .hm-auto-sheet-aside { margin-left: auto; color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }

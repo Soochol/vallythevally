@@ -19,6 +19,8 @@ import { HEATMAP_VIEWS, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MO
 import type { AutoUpdateController } from "./useHeatmapAutoUpdate";
 import { useWatchlistImport } from "./useWatchlistImport";
 
+const EMPTY_NAMES: ReadonlyMap<SymbolCode, string> = new Map();
+
 interface Props {
   settings: HeatmapSettings;
   onChange(patch: HeatmapSettingsPatch): void;
@@ -461,8 +463,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
       ? "통합 지도는 넓이 순으로 놓입니다"
       : undefined;
   const mapDisabledReason = zoomed ? "확대 화면에서는 배치를 바꿀 수 없습니다" : undefined;
-  const emptyNames = useRef<ReadonlyMap<SymbolCode, string>>(new Map());
-  const resolvedNames = names ?? emptyNames.current;
+  const resolvedNames = names ?? EMPTY_NAMES;
 
   return (
     <div className="hm-toolbar">

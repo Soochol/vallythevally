@@ -355,11 +355,98 @@ test("두 탭 동시 적용 시 중복이 없고, 저장 실패 시 버전을 �
   await pollSaved(() => env.storedPref()?.appliedVersion).toBe(2);
   await expect(main(page).getByRole("region", { name: "유전체 목록" })).toBeVisible();
   await expect(main(page2).getByRole("region", { name: "유전체 목록" })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: /12월 21일 · 3종목/ })).toBeVisible();
+  await expect(main(page2).getByRole("button", { name: /12월 21일 · 3종목/ })).toBeVisible();
   expect(env.storedThemes().map((t) => [t.name, t.symbols])).toEqual([
     ["반도체", ["005930", "304100"]],
     ["유전체", ["195940", "141080"]],
   ]);
   await page2.close();
+
+  await page.reload();
+  const statusBtn = main(page).getByRole("button", { name: /12월 21일 · 3종목/ });
+  await expect(statusBtn).toBeVisible();
+  await statusBtn.click();
+  await expect(page.getByRole("dialog", { name: "추천 테마 업데이트" }).getByRole("button", { name: "되돌리기" })).toBeVisible();
+});
+
+test("한 탭에서 되돌린 뒤 다른 탭의 다음 5분 확인은 같은 버전을 다시 적용하지 않는다", async ({ page, context, scenario }) => {
+  await page.clock.install({ time: scenario.now });
+  const env = setupAutoUpdateEnv(scenario, {
+    initialThemes: {
+      revision: 100,
+      themes: [{ id: "m-semi", name: "반도체", symbols: ["005930"] }],
+    },
+    catalog: CATALOG_V1,
+    changesBySince: { 1: CHANGES_1_TO_2 },
+    autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
+  });
+
+  const page2 = await context.newPage();
+  await page2.goto("/heatmap?view=list");
+  await expect(main(page2).getByRole("region", { name: "반도체 목록" })).toBeVisible();
+  await pollSaved(() => env.state.catalogGets).toBeGreaterThanOrEqual(2);
+
+  env.state.catalog = structuredClone(CATALOG_V2);
+  await page.goto("/heatmap?view=list");
+
+  const dialog = page.getByRole("dialog", { name: "추천 테마 업데이트" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "되돌리기" }).click();
+  await expect(dialog).toContainText("이번 업데이트를 되돌렸습니다");
+  await pollSaved(() => env.storedThemes().map((t) => [t.name, t.symbols])).toEqual([
+    ["반도체", ["005930"]],
+  ]);
+
+  const putsAfterUndo = env.state.themePuts;
+  const getsAfterUndo = env.state.catalogGets;
+  await page2.clock.fastForward("05:00");
+
+  await pollSaved(() => env.state.catalogGets).toBeGreaterThan(getsAfterUndo);
+  await expect(main(page2).getByRole("button", { name: /되돌림/ })).toBeVisible();
+  expect(env.state.themePuts).toBe(putsAfterUndo);
+  expect(env.storedThemes().map((t) => [t.name, t.symbols])).toEqual([
+    ["반도체", ["005930"]],
+  ]);
+  await expect(page2.getByRole("dialog", { name: "추천 테마 업데이트" })).toHaveCount(0);
+  await page2.close();
+});
+
+test("카탈로그 확인이 진행 중일 때 자동 업데이트를 끄면 응답이 도착해도 꺼짐을 유지하고 테마를 바꾸지 않는다", async ({ page, scenario }) => {
+  await page.clock.install({ time: scenario.now });
+  const env = setupAutoUpdateEnv(scenario, {
+    initialThemes: {
+      revision: 100,
+      themes: [{ id: "m-semi", name: "반도체", symbols: ["005930"] }],
+    },
+    catalog: CATALOG_V1,
+    changesBySince: { 1: CHANGES_1_TO_2 },
+    autoUpdatePref: { enabled: true, appliedVersion: 1, lastPoppedVersion: 1 },
+  });
+
+  await page.goto("/heatmap?view=list");
+  const autoSwitch = main(page).getByRole("switch", { name: "자동 업데이트" });
+  await expect(autoSwitch).toHaveAttribute("aria-checked", "true");
+  await pollSaved(() => env.state.catalogGets).toBeGreaterThanOrEqual(2);
+
+  const heldCatalog = scenario.hold("/v1/heatmap/catalog");
+  await page.clock.fastForward("05:00");
+  await heldCatalog.received;
+
+  await autoSwitch.click();
+  await expect(autoSwitch).toHaveAttribute("aria-checked", "false");
+  await pollSaved(() => env.storedPref()?.enabled).toBe(false);
+
+  heldCatalog.reply({ body: CATALOG_V2 });
+  await page.clock.fastForward("00:01");
+
+  await expect(autoSwitch).toHaveAttribute("aria-checked", "false");
+  expect(env.storedPref()?.enabled).toBe(false);
+  expect(env.storedPref()?.appliedVersion).toBe(1);
+  expect(env.state.changesGets).toBe(0);
+  expect(env.state.themePuts).toBe(0);
+  expect(env.storedThemes()).toEqual([{ id: "m-semi", name: "반도체", symbols: ["005930"] }]);
+  await expect(page.getByRole("dialog", { name: "추천 테마 업데이트" })).toHaveCount(0);
 });
 
 test("요약 팝오버는 버전당 한 번 자동 열리고 사유·기사 링크·건너뜀·사유 없는 항목을 보이며 다크·화이트 테마에서 닫기·재열기가 동작한다", async ({ page, scenario }) => {
