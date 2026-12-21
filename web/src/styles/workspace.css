@@ -101,6 +101,8 @@
 @media (prefers-reduced-motion:no-preference) { .window-frame-ctl > .window-action { transition:opacity var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); } }
 @media (prefers-reduced-motion:no-preference) { .dock-tab-close { transition:opacity var(--dur-fast) var(--ease); } }
 .dock-panel { position:relative; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; }
+.dock-panel[data-scroll-y] { overflow-x:hidden; overflow-y:auto; }
+.dock-panel[data-scroll-y] > .dock-window-host { flex:1 0 auto; min-height:var(--dock-content-min-h, 0px); }
 .dock-divider { position:absolute; z-index:var(--z-dock-divider); touch-action:none; outline:none; }
 .dock-divider[aria-orientation=vertical] { cursor:col-resize; }
 .dock-divider[aria-orientation=horizontal] { cursor:row-resize; }
