@@ -1,0 +1,12 @@
+[Unit]
+Description=Vally 추천 테마 카탈로그 동기화 (collector sync-recommended-themes)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=TIKK_API_URL=http://127.0.0.1:8790
+EnvironmentFile=-%h/.config/vally/recommended-themes.env
+WorkingDirectory=%h
+Nice=10
+ExecStart=%h/.local/bin/collector sync-recommended-themes --data %h/vally-data/hoga --url ${TIKK_API_URL}

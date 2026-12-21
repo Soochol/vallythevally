@@ -177,6 +177,21 @@ systemctl --user is-active vally-etf.service
 - 실시간 수집 유닛(`vally-collector.service`)과 별개 프로세스이며 `CPUWeight=20`, `IOWeight=20`으로 낮게 둔다. `PartOf=vally-collector.service`로 데몬 재시작 시 함께 다시 뜬다.
 - 종료 코드 2(인수 오류, 키 파일 권한·내용 오류)는 다시 띄우지 않는다. `journalctl --user -u vally-etf.service`로 이유를 본다.
 
+### 추천 테마 동기화 유닛 첫 설치
+
+추천 테마 동기화는 `collector sync-recommended-themes`(`crates/collector/src/shared/move_reasons/sync.rs`)가 `tikk-api`의 `/internal/v1/heatmap/catalog`를 읽어 `~/vally-data/hoga/shared/recommended-themes.json`에 쓴다. `collector-install`은 토큰 설정 전제가 필요한 `vally-recommended-themes.service`·`vally-recommended-themes.timer`를 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며, `~/.config/vally/recommended-themes.env`(권한 600)에 `TIKK_API_CATALOG_TOKEN`만 따로 담아 둔다(`tikk-api.env`의 다른 비밀값은 넘기지 않는다).
+
+```sh
+cp ~/apps/vallythevally/deploy/systemd/vally-recommended-themes.service ~/apps/vallythevally/deploy/systemd/vally-recommended-themes.timer ~/.config/systemd/user/
+systemd-analyze --user verify ~/.config/systemd/user/vally-recommended-themes.service ~/.config/systemd/user/vally-recommended-themes.timer
+systemctl --user daemon-reload
+systemctl --user start vally-recommended-themes.service
+systemctl --user enable --now vally-recommended-themes.timer
+```
+
+- 첫 설치 뒤에는 배포(`scripts/deploy.py`)의 `collector-install`이 두 유닛도 저장소 판으로 바꾼다. 수집 시간 안이면 `.next`에 두고 마감 뒤 `collector-restart`가 옮긴다.
+- 주소(`TIKK_API_URL`)나 옵션을 바꿀 때는 유닛 파일이 아니라 `systemctl --user edit vally-recommended-themes.service` 드롭인이나 `~/.config/vally/recommended-themes.env`에 둔다.
+
 ## 자료와 상태 파일
 
 | 경로 | 내용 | 쓰는 쪽 |
@@ -184,13 +199,13 @@ systemctl --user is-active vally-etf.service
 | `~/vally-data/tikk-api/api.db` | 계정·문서·감사·주문 장부([백업과 복구](multiuser-deploy.md#api-db-백업과-복구)) | `tikk-api` |
 | `~/vally-data/tikk-web/` | 공개 웹 파일 | `deploy/multiuser-install` |
 | `~/vally-data/tikk-caddy/` | 입구 인증서와 설정 | Caddy |
-| `~/vally-data/hoga/` | 수집 원본, 공용 자료(`shared/`), 배정(`plan/`) | `vally-collector`, `vally-history`, `vally-logo`(`shared/symbol-logos/`), `vally-us-futures`(`shared/us-index-futures/`) |
+| `~/vally-data/hoga/` | 수집 원본, 공용 자료(`shared/`), 배정(`plan/`) | `vally-collector`, `vally-history`, `vally-logo`(`shared/symbol-logos/`), `vally-us-futures`(`shared/us-index-futures/`), `vally-recommended-themes`(`shared/recommended-themes.json`) |
 | `~/vally-data/server/screener.duckdb`, `screener-copy.duckdb` | 스크리너 저장소와 읽기 전용 사본 | `vally-screener` |
 | `~/vally-data/server/financials.db` | 재무 DB. 수십 GB | `vally-financials` |
 | `~/vally-data/server/etf-pdf/`, `etf-shares/` | ETF 원자료 | `vally-etf` |
 | `~/vally-data/server/vally.db` | 운영에서 내린 `vally-server`의 사용자 DB. 배포의 `backup` 단계가 원본으로 읽으므로 지우면 배포가 멈춘다. 새 서버 PC에는 이 파일이 없어 첫 배포가 `backup` 단계에서 멈춘다 | 없음 |
 | `~/vally-data/backups/` | 백업 | `deploy/backup` |
-| `~/.config/vally/` | 설정과 비밀값(`collector-keys.json`, `collector-shared.json`, `opendart-key`, `krx-api-key`, `holiday-service-key`, `telegram`, `tikk-api.env`, `tikk-entry.env`, `tikk-ops.env`, `tikk-offsite`, `cloudflare-dns.env`, `warm.env`, `warm-r2`, `warm-r2-read`)과 수집 키 파일(`collector-keys.json`의 `secret_file`이 가리키는 `collect-01.env` 등) | 사람 |
+| `~/.config/vally/` | 설정과 비밀값(`collector-keys.json`, `collector-shared.json`, `opendart-key`, `krx-api-key`, `holiday-service-key`, `telegram`, `tikk-api.env`, `tikk-entry.env`, `tikk-ops.env`, `tikk-offsite`, `cloudflare-dns.env`, `warm.env`, `warm-r2`, `warm-r2-read`, `recommended-themes.env`)과 수집 키 파일(`collector-keys.json`의 `secret_file`이 가리키는 `collect-01.env` 등) | 사람 |
 | `~/.local/state/vallythevally/collector/` | 수집기 상태 | `vally-collector` |
 
 비밀값 파일의 규칙:
