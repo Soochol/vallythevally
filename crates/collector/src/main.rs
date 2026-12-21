@@ -5,7 +5,7 @@ use collector::{alert, build, collect, etf, finalize, financials, history, logo,
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let Some((command, rest)) = arguments.split_first() else {
-        eprintln!("사용법: collector <collect|build|verify|serve|finalize|quotes|financials|etf|us-futures|logo|alert|history|screener|supervise|shared|query|status|restart-window|shared-check|probe-tr|warm> [--data <폴더>] ...");
+        eprintln!("사용법: collector <collect|build|verify|serve|finalize|quotes|financials|etf|us-futures|logo|alert|history|screener|supervise|shared|query|status|restart-window|shared-check|probe-tr|warm|move-reasons-report> [--data <폴더>] ...");
         return ExitCode::from(2);
     };
     match command.as_str() {
@@ -30,6 +30,7 @@ fn main() -> ExitCode {
         "restart-window" => supervise::run_restart_window(rest),
         "shared-check" => supervise::run_shared_check(rest),
         "probe-tr" => probe_tr::run(rest),
+        "move-reasons-report" => shared::move_reasons::run_report_cli(rest),
         unknown => {
             eprintln!("알 수 없는 하위 명령입니다: {unknown}");
             ExitCode::from(2)

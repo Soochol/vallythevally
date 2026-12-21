@@ -12,6 +12,7 @@ pub(crate) mod lane;
 pub mod live_tap;
 pub mod micro;
 pub mod minute;
+pub mod move_reasons;
 mod overview;
 mod probe;
 pub mod quotes;
@@ -56,6 +57,7 @@ pub enum JobName {
     Snapshot,
     Rankings,
     Symbols,
+    MoveReasons,
 }
 
 impl JobName {
@@ -75,6 +77,7 @@ impl JobName {
             JobName::Snapshot => Arc::new(snapshot::SnapshotJob::default()),
             JobName::Rankings => Arc::new(rankings::RankingsJob::default()),
             JobName::Symbols => Arc::new(symbols::SymbolsJob::default()),
+            JobName::MoveReasons => Arc::new(move_reasons::MoveReasonsJob::default()),
         }
     }
 }

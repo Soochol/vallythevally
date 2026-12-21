@@ -37,6 +37,7 @@ mod shared_kis;
 mod shared_market_events;
 mod shared_micro;
 mod shared_minute;
+mod shared_move_reasons;
 mod shared_overview;
 mod shared_quote_cells;
 mod shared_quotes;
