@@ -405,7 +405,7 @@ test("F40: StockBookSection과 StockTradesSection이 tick-replay 활성 상태�
 
   renderWithProviders(
     <>
-      <StockBookSection cellId={CELL} code={CODE} info={undefined} liveActive depth={5} onToggleDepth={() => {}} />
+      <StockBookSection cellId={CELL} code={CODE} info={undefined} liveActive />
       <StockTradesSection cellId={CELL} code={CODE} active liveActive previousClose={70_000} />
     </>,
   );

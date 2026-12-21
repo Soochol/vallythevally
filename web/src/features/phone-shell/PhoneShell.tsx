@@ -197,13 +197,6 @@ export function PhoneShell({
     [clearOverlays, onWorkspace, route, navigate],
   );
 
-  const openChart = useCallback(
-    (symbol: string) => {
-      openStock(symbol, { section: "chart" });
-    },
-    [openStock],
-  );
-
   const openFlow = useCallback(
     (section?: string) => {
       clearOverlays();
@@ -312,7 +305,7 @@ export function PhoneShell({
 
   const stockActive = stockRoute !== null;
   const isStockLandscape = stockActive && isLandscapeViewport && !forcePortrait;
-  const showSiteHeader = page !== "home" && !isStockLandscape;
+  const showSiteHeader = page !== "home" && !stockActive && !isStockLandscape;
   const shownPage = isContentPage(page) ? page : null;
   const activeMenuId = useMemo(
     () => activePhoneMenuId({ page, route, screenerOpen }),
@@ -337,13 +330,10 @@ export function PhoneShell({
     stockContext: name === "stock" ? routeStockContext : null,
     menuOpen,
     menuButtonRef,
-    mode: name === "stock" ? "page" : undefined,
     forcePortrait: name === "stock" ? forcePortrait : undefined,
     onSetForcePortrait: name === "stock" ? setForcePortrait : undefined,
     onOpenStock: openStock,
     onSelectStockSymbol: selectStockSymbol,
-    onOpenChart: openChart,
-    onCloseChart: goBack,
     onOpenScreen: openScreen,
     onOpenFlow: openFlow,
     onOpenMenu: openMenu,

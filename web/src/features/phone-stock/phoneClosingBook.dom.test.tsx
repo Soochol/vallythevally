@@ -148,6 +148,9 @@ function setupPhoneBookEnv(clock: string, opts: { readonly nxtEnabled?: boolean;
       return { body: { symbol: CODE, day: "2026-11-09", asOf: kst(clock), sessions: [] } };
     }
     if (pathname === `/api/symbols/${CODE}/order-book`) return { body: state.orderBook };
+    if (pathname === `/api/symbols/${CODE}/trades`) {
+      return { body: { symbol: CODE, venue: url.searchParams.get("venue") ?? "combined", trades: [], skippedRows: 0 } };
+    }
     if (pathname === `/api/symbols/${CODE}/quote-depth`) {
       return {
         body: {
@@ -197,6 +200,19 @@ function setupPhoneBookEnv(clock: string, opts: { readonly nxtEnabled?: boolean;
     if (pathname === "/api/book-replay/access") return { body: { available: true } };
     if (pathname === `/api/symbols/${CODE}/book-replay/days`) return { body: { days: ["20261109"] } };
     if (pathname === `/api/symbols/${CODE}/book-replay`) return { body: REPLAY_DAY };
+    if (pathname === `/api/symbols/${CODE}/book-replay/trades-day`) {
+      return {
+        body: {
+          symbol: CODE,
+          date: "20261109",
+          coverage: "collected",
+          previousClose: BASE,
+          nxtEnabled,
+          gaps: [],
+          trades: [[32_420, BASE + 100, 25, 1, 1]],
+        },
+      };
+    }
     return { body: {} };
   });
   const socket = installMockWebSocket(marketSocket);
@@ -249,7 +265,10 @@ async function emitAfterHoursTotals(env: PhoneBookEnv, clock: string, askQty: nu
   });
 }
 
-const portraitTotal = (label: "매도 총잔량" | "매수 총잔량"): string | null => screen.getByText(label).nextElementSibling?.textContent ?? null;
+const portraitTotal = (side: "매도" | "매수"): string | null =>
+  screen
+    .getByTestId(side === "매도" ? "phone-book-total-ask" : "phone-book-total-bid")
+    .querySelector("strong")?.textContent ?? null;
 
 const portraitQuantities = (): string[] =>
   [...screen.getByTestId("phone-book-ladder").querySelectorAll(".phone-stock-book-qty")].map((el) => el.textContent ?? "");
@@ -272,7 +291,7 @@ const SURFACES: readonly PhoneBookSurface[] = [
   {
     name: "StockBookSection",
     element: (nxtEnabled, liveActive = true) => (
-      <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(nxtEnabled)} liveActive={liveActive} depth={5} onToggleDepth={() => {}} />
+      <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(nxtEnabled)} liveActive={liveActive} />
     ),
     readyTestId: "phone-book-ladder",
     noteTestId: "closing-book",
@@ -321,10 +340,10 @@ test("StockBookSection: 장전 시간외에 받은 값은 정규장 시간에 �
   mountView(SURFACES[0]!.element(false));
   await screen.findByTestId("phone-book-ladder");
   await emitBook(env, depthFrame("10:00:00", 1));
-  await waitFor(() => expect(portraitTotal("매도 총잔량")).toBe("900"));
+  await waitFor(() => expect(portraitTotal("매도")).toBe("900"));
   await emitAfterHoursTotals(env, "08:40:58", 13_770, 0);
-  expect(portraitTotal("매도 총잔량")).toBe("900");
-  expect(portraitTotal("매수 총잔량")).toBe("900");
+  expect(portraitTotal("매도")).toBe("900");
+  expect(portraitTotal("매수")).toBe("900");
 });
 
 test("StockBookSection: 장후 시간외 구간 안에 받은 값은 시간외 잔량으로 보인다", async () => {
@@ -333,8 +352,8 @@ test("StockBookSection: 장후 시간외 구간 안에 받은 값은 시간외 �
   await screen.findByTestId("phone-book-ladder");
   await emitBook(env, depthFrame("15:44:58", 1));
   await emitAfterHoursTotals(env, "15:44:59", 13_770, 0);
-  await waitFor(() => expect(portraitTotal("매도 총잔량")).toBe("13,770"));
-  expect(portraitTotal("매수 총잔량")).toBe("0");
+  await waitFor(() => expect(portraitTotal("매도")).toBe("13,770"));
+  expect(portraitTotal("매수")).toBe("0");
 });
 
 for (const surface of SURFACES) {
@@ -435,7 +454,7 @@ test("StockBookSection: 복기 실시간 모드에서는 복기 줄과 마감 �
   env.quoteDepthPoints = [depthPoint("15:29:00", 2)];
   useReplayStore.getState().open(PHONE_SCOPE_KEY, CELL, CODE);
   mountView(
-    <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(false)} liveActive depth={5} onToggleDepth={() => {}} />,
+    <StockBookSection cellId={CELL} code={CODE} info={symbolInfoOf(false)} liveActive />,
   );
   await screen.findByTestId("phone-book-ladder");
   await waitFor(() => expect(screen.getByTestId("closing-book-note").textContent).toBe(CLOSING_NOTE));
@@ -450,16 +469,16 @@ test("StockBookSection: 복기 실시간 모드에서는 복기 줄과 마감 �
   expect(screen.queryByTestId("closing-book")).toBeNull();
 });
 
-test("StockBookSection: 10:00:00 정규장에서는 체결 피드를 구독하지 않는다", async () => {
+test("StockBookSection: 10:00:00 정규장에서 실시간 미니 체결을 위해 체결 피드를 구독한다", async () => {
   const env = setupPhoneBookEnv("10:00:00");
   mountView(SURFACES[0]!.element(false));
   await screen.findByTestId("phone-book-ladder");
   await emitBook(env, depthFrame("10:00:00", 1));
-  await waitFor(() => expect(portraitTotal("매도 총잔량")).toBe("900"));
-  expect(env.socket.subsOf("trades", CODE)).toEqual([]);
+  await waitFor(() => expect(portraitTotal("매도")).toBe("900"));
+  expect(openTradesSubs(env).length).toBeGreaterThan(0);
 });
 
-test("StockBookSection: NXT 미지원 종목은 15:30 이후 KRX 체결이 오면 15:33 전에 체결 대기를 끝내고 체결 구독을 닫는다", async () => {
+test("StockBookSection: NXT 미지원 종목은 15:30 이후 KRX 체결이 오면 15:33 전에 체결 대기를 끝낸다", async () => {
   const env = setupPhoneBookEnv("15:30:05", { nxtEnabled: false });
   mountView(SURFACES[0]!.element(false, true));
   await screen.findByTestId("phone-book-ladder");
@@ -468,12 +487,10 @@ test("StockBookSection: NXT 미지원 종목은 15:30 이후 KRX 체결이 오�
   await waitFor(() => expect(env.socket.subsOf("trades", CODE).length).toBeGreaterThan(0));
 
   await emitTrade(env, "15:30:10", "krx");
-  await waitFor(() => expect(screen.getByTestId("phone-book-colhead")).toBeTruthy());
-  expect(document.querySelector("button.od-xhead-main")).toBeNull();
-  await waitFor(() => expect(openTradesSubs(env)).toEqual([]));
+  await waitFor(() => expect(document.querySelector("button.od-xhead-main")).toBeNull());
 });
 
-test("StockBookSection: NXT 지원 통합 호가는 NXT 체결은 무시하고 KRX 체결이 오면 애프터 동시호가로 넘어가며 체결 구독을 닫는다", async () => {
+test("StockBookSection: NXT 지원 통합 호가는 NXT 체결은 무시하고 KRX 체결이 오면 애프터 동시호가로 넘어간다", async () => {
   const env = setupPhoneBookEnv("15:30:05", { nxtEnabled: true });
   mountView(SURFACES[0]!.element(true, true));
   await screen.findByTestId("phone-book-ladder");
@@ -486,5 +503,4 @@ test("StockBookSection: NXT 지원 통합 호가는 NXT 체결은 무시하고 K
 
   await emitTrade(env, "15:30:10", "krx");
   await waitFor(() => expect(expectedHeadLabel()).toMatch(/애프터 동시호가/));
-  await waitFor(() => expect(openTradesSubs(env)).toEqual([]));
 });

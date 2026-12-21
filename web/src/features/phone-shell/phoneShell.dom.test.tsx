@@ -263,8 +263,11 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
 
   it("마지막에 보던 종목 탭을 기억하고 메뉴의 종목 띠로 돌아올 때 복원하며 옛 ?screen=chart 주소는 차트 탭을 연다", async () => {
     const HomeScreen = ({ scrollRef }: PhoneScreenProps) => <div ref={scrollRef}>홈 화면</div>;
-    const StockScreen = ({ symbol, section, onSetSection, onSelectStockSymbol }: PhoneScreenProps) => (
+    const StockScreen = ({ symbol, section, onSetSection, onSelectStockSymbol, onOpenMenu }: PhoneScreenProps) => (
       <div>
+        <button type="button" data-testid="phone-menu-button" onClick={onOpenMenu}>
+          메뉴
+        </button>
         <span data-testid="stock-code">{symbol}</span>
         <span data-testid="stock-section">{section ?? "none"}</span>
         <button type="button" onClick={() => onSetSection("flow")}>

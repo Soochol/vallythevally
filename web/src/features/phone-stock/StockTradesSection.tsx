@@ -1,9 +1,12 @@
 import { useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { formatSecond, type TradeRow } from "../../feed/tradeTape";
 import type { WindowId } from "../../layout/kinds";
+import { DEFAULT_TRADE_HIGHLIGHT, isTradeHighlighted } from "../../layout/windows/tradeHighlight";
 import { direction, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { useTradeHighlightThreshold } from "../../stores/ui";
+import { ArrowLeftIcon } from "../../ui/icons";
 import { REPLAY_REASON, resolveReplayPreviousClose } from "../book-replay/replay";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
@@ -14,8 +17,6 @@ import { useShownVenue } from "../market-window/useShownVenue";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectCard } from "../status/BeforeConnectCard";
-import { DEFAULT_TRADE_HIGHLIGHT, isTradeHighlighted } from "../../layout/windows/tradeHighlight";
-import { formatSecond, type TradeRow } from "../../feed/tradeTape";
 import { useTradeTape } from "../trades/useTradeTape";
 import { ColHead } from "../ui/ColHead";
 
@@ -41,6 +42,7 @@ export interface StockTradesSectionProps {
   readonly active: boolean;
   readonly liveActive: boolean;
   readonly previousClose: number | null;
+  readonly onBackToBook?: () => void;
 }
 
 export function StockTradesSection({
@@ -49,6 +51,7 @@ export function StockTradesSection({
   active,
   liveActive,
   previousClose,
+  onBackToBook,
 }: StockTradesSectionProps) {
   const beforeConnect = useBeforeConnect();
   const venue = useShownVenue(code);
@@ -188,6 +191,7 @@ export function StockTradesSection({
           filterThresholdWon={filterThresholdWon}
           highlightOnly={highlightOnly}
           filterDisabled={filterDisabled}
+          onBackToBook={onBackToBook}
           onToggleHighlightOnly={() => setHighlightOnly((prev) => !prev)}
           onRetry={handleRetry}
           olderFailed={liveOlderFailed && shownRows.length > 0}
@@ -213,6 +217,7 @@ interface StockTradesListProps {
   readonly filterThresholdWon: number;
   readonly highlightOnly: boolean;
   readonly filterDisabled: boolean;
+  readonly onBackToBook?: () => void;
   readonly onToggleHighlightOnly: () => void;
   readonly onRetry: () => void;
   readonly olderFailed: boolean;
@@ -262,8 +267,8 @@ function renderTradesBody(props: StockTradesListProps) {
       <ColHead data-surface="phone" className="phone-stock-trades-head">
         <span>시각</span>
         <span className="text-right">체결가</span>
-        <span className="text-right">체결량</span>
-        <span className="text-right">크기</span>
+        <span className="text-right">수량</span>
+        <span className="text-right">금액</span>
       </ColHead>
       <div className="phone-stock-trades-scroll num" data-testid="phone-book-trades">
         {props.rows.slice(0, MAX_VISIBLE_TRADES).map((row) => {
@@ -275,6 +280,7 @@ function renderTradesBody(props: StockTradesListProps) {
                 : row.side === "sell"
                   ? "down"
                   : "flat";
+          const qtyClass = row.side === "buy" ? "text-up" : row.side === "sell" ? "text-down" : "text-text-2";
           const valueWon = row.price * row.quantity;
           const highlighted = isTradeHighlighted(row, props.highlightThreshold);
           return (
@@ -289,12 +295,12 @@ function renderTradesBody(props: StockTradesListProps) {
               <strong className={`text-right text-m font-[600] ${DIR_CLASS[priceDir]}`}>
                 {formatPrice(row.price, false)}
               </strong>
-              <span className="text-right font-[500] text-text-2">{formatQuantity(row.quantity)}</span>
+              <span className={`text-right font-[500] ${qtyClass}`}>{formatQuantity(row.quantity)}</span>
               <span className="text-right">
                 {highlighted ? (
                   <span className="phone-stock-whale-tag">{formatWonCompact(valueWon)}</span>
                 ) : (
-                  <span className="text-xs text-text-3">—</span>
+                  <span className="text-text-2">{formatWonCompact(valueWon)}</span>
                 )}
               </span>
             </div>
@@ -313,8 +319,20 @@ function renderTradesBody(props: StockTradesListProps) {
 function StockTradesList(props: StockTradesListProps) {
   return (
     <>
-      {renderTradesBody(props)}
-      <div className="phone-stock-trades-foot">
+      <div className="phone-stock-trades-toolbar">
+        {props.onBackToBook ? (
+          <button
+            type="button"
+            className="phone-stock-back-book-btn"
+            data-testid="phone-trades-back-book"
+            onClick={props.onBackToBook}
+          >
+            <ArrowLeftIcon size={16} />
+            <span>호가로</span>
+          </button>
+        ) : (
+          <span aria-hidden="true" />
+        )}
         <button
           type="button"
           className="phone-stock-filter-btn"
@@ -325,6 +343,7 @@ function StockTradesList(props: StockTradesListProps) {
           {`${formatWonCompact(props.filterThresholdWon)} 이상만`}
         </button>
       </div>
+      {renderTradesBody(props)}
     </>
   );
 }

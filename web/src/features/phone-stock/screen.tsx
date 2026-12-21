@@ -1,43 +1,43 @@
-import { lazy, type PointerEvent, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useSymbolInfo } from "../../api/queries";
+import { daySummaryQueryKey, fetchDaySummary } from "../../api/userData";
 import type { CellStatus } from "../../chart/ChartController";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isPeriod } from "../../lib/symbol";
-import { isVenue } from "../../lib/venue";
+import { isVenue, shownVenue } from "../../lib/venue";
 import { useDrawingSession } from "../../stores/drawingSession";
-import { useUiStore } from "../../stores/ui";
+import { useUiStore, useVenue } from "../../stores/ui";
 import {
   BookIcon,
+  ChartIcon,
+  ChatIcon,
   CollapseIcon,
-  ExpandIcon,
+  InfoIcon,
   PenIcon,
+  ProgramIcon,
 } from "../../ui/icons";
 import { Skeleton } from "../overlay/State";
 import { PhonePeriodBar } from "../phone/PeriodChips";
+import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
-import { type ConsensusAxisPoint, SectionTabs } from "../phone-ui";
 import { registerPhoneChart } from "../surface/surfacePort";
-import { FullChartBar } from "./FullChartBar";
 import { LandscapeBookStrip } from "./LandscapeBookStrip";
 import { resolveStockListContext, stepStockListSymbol } from "./listNavigation";
+import { PhoneChartLegendBar } from "./PhoneChartLegendBar";
+import { PhoneChartToolbar } from "./PhoneChartToolbar";
 import { PhoneIndicatorSheet } from "./PhoneIndicatorSheet";
 import { PhonePriceAlertSheet } from "./PhonePriceAlertSheet";
 import { PHONE_STOCK_CELL_ID, PhoneStockChart } from "./PhoneStockChart";
-import { StockActionBar } from "./StockActionBar";
+import { PhoneSymbolSwitchSheet } from "./PhoneSymbolSwitchSheet";
 import { StockBookSection } from "./StockBookSection";
 import { StockFlowSection } from "./StockFlowSection";
-import { StockHeader } from "./StockHeader";
+import { type DayRange, StockHeader } from "./StockHeader";
 import { StockInfoSection } from "./StockInfoSection";
-import { StockTradesSection } from "./StockTradesSection";
-import {
-  type ChartHeightTier,
-  isStockSectionId,
-  type StockSectionId,
-  usePhoneStockStore,
-} from "./store";
+import { normalizeStockSection, type StockSectionId, usePhoneStockStore } from "./store";
 import "./phoneStock.css";
 import "./phoneStockSections.css";
 
@@ -45,22 +45,15 @@ const LazySymbolNotesSection = lazy(() =>
   import("../community/SymbolNotesSection").then((module) => ({ default: module.SymbolNotesSection })),
 );
 
-const SECTION_ITEMS = [
-  { id: "book", label: "호가" },
-  { id: "trades", label: "체결" },
-  { id: "flow", label: "수급" },
-  { id: "info", label: "정보" },
-  { id: "community", label: "커뮤니티" },
-] as const satisfies readonly { readonly id: StockSectionId; readonly label: string }[];
-
-const HANDLE_DRAG_THRESHOLD = 36;
-const HEIGHT_LABELS: Readonly<Record<ChartHeightTier, string>> = {
-  collapsed: "차트 접힘 · 10단 호가",
-  default: "차트 기본 · 5단 호가",
-  expanded: "차트 크게",
-};
-
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-text-2" } as const;
+
+const STOCK_BOTTOM_ITEMS: PhoneBottomBarItems<StockSectionId> = [
+  { id: "chart", label: "차트", icon: <ChartIcon size={18} /> },
+  { id: "book", label: "호가", icon: <BookIcon size={18} /> },
+  { id: "flow", label: "수급", icon: <ProgramIcon size={18} /> },
+  { id: "info", label: "정보", icon: <InfoIcon size={18} /> },
+  { id: "talk", label: "의견", icon: <ChatIcon size={18} /> },
+];
 
 export default function PhoneStockScreen({
   active,
@@ -68,12 +61,12 @@ export default function PhoneStockScreen({
   symbol,
   section,
   stockContext,
-  mode = "page",
+  menuOpen = false,
+  menuButtonRef,
   forcePortrait: forcePortraitProp,
   onSetForcePortrait,
   onOpenStock,
-  onOpenChart,
-  onCloseChart,
+  onSelectStockSymbol,
   onOpenMenu,
   onSetSection,
   onOpenSearch,
@@ -83,35 +76,37 @@ export default function PhoneStockScreen({
   const setSymbol = usePhoneShellStore((s) => s.setSymbol);
   const setPeriod = usePhoneShellStore((s) => s.setPeriod);
   const chartSettings = usePhoneStockStore((s) => s.chartSettings);
-  const chartHeight = usePhoneStockStore((s) => s.chartHeight);
   const priceAlerts = usePhoneStockStore((s) => s.priceAlerts);
   const setScale = usePhoneStockStore((s) => s.setScale);
-  const setChartHeight = usePhoneStockStore((s) => s.setChartHeight);
-  const stepChartHeight = usePhoneStockStore((s) => s.stepChartHeight);
-  const cycleChartHeight = usePhoneStockStore((s) => s.cycleChartHeight);
 
   const location = useLocation();
   const navigate = useNavigate();
   const info = useSymbolInfo(symbol).data;
+  const appVenue = useVenue();
   const isIndex = isIndexCode(symbol);
+  const effectiveVenue = shownVenue(symbol, appVenue, info);
   const isLandscapeViewport = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const drawingTool = useDrawingSession((s) => s.tool);
+
   const [localForcePortrait, setLocalForcePortrait] = useState(false);
   const [landscapeBookOpen, setLandscapeBookOpen] = useState(false);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
-  const [consensusAxes, setConsensusAxes] = useState<readonly ConsensusAxisPoint[] | undefined>(undefined);
   const [indicatorOpen, setIndicatorOpen] = useState(false);
   const [priceAlertOpen, setPriceAlertOpen] = useState(false);
   const [priceAlertSeed, setPriceAlertSeed] = useState<number | null>(null);
-  const dragStartY = useRef<number | null>(null);
-  const draggedHandle = useRef(false);
+  const [symbolSwitchOpen, setSymbolSwitchOpen] = useState(false);
 
   const forcePortrait = forcePortraitProp ?? localForcePortrait;
   const setForcePortrait = onSetForcePortrait ?? setLocalForcePortrait;
-  const isFullChart = mode === "chart";
   const isLandscape = isLandscapeViewport && !forcePortrait;
-  const showFullChartChrome = isFullChart && !isLandscape;
-  const showStockPageChrome = !isFullChart && !isLandscape;
+  const activeSection: StockSectionId = normalizeStockSection(section);
+  const initialShowAllTrades = section === "trades";
+  const showChartPane = isLandscape || activeSection === "chart";
+  const [chartMounted, setChartMounted] = useState(showChartPane);
+
+  useEffect(() => {
+    if (showChartPane) setChartMounted(true);
+  }, [showChartPane]);
 
   useEffect(() => {
     if (!isLandscapeViewport) {
@@ -121,10 +116,10 @@ export default function PhoneStockScreen({
   }, [isLandscapeViewport, setForcePortrait]);
 
   useEffect(() => {
-    if (!isLandscape && !isFullChart) {
+    if (!showChartPane) {
       useDrawingSession.getState().setTool(PHONE_STOCK_CELL_ID, null);
     }
-  }, [isLandscape, isFullChart]);
+  }, [showChartPane]);
 
   useEffect(
     () => () => {
@@ -133,7 +128,7 @@ export default function PhoneStockScreen({
     [],
   );
 
-  const drawingEditable = (isLandscape || isFullChart) && drawingTool !== null;
+  const drawingEditable = showChartPane && drawingTool !== null;
 
   useEffect(
     () =>
@@ -151,15 +146,9 @@ export default function PhoneStockScreen({
     [symbol, period, chartSettings.scale, setPeriod, setScale],
   );
 
-  const activeSection: StockSectionId = isStockSectionId(section)
-    ? section
-    : isIndex
-      ? "info"
-      : "book";
-
   useEffect(() => {
     setSymbol(symbol);
-    setConsensusAxes(undefined);
+    setStatus({ kind: "loading" });
     useUiStore.getState().pushRecent(symbol);
   }, [symbol, setSymbol]);
 
@@ -176,13 +165,13 @@ export default function PhoneStockScreen({
       useUiStore.getState().setVenue(queryVenue);
     }
     const next = new URLSearchParams();
-    next.set("screen", isFullChart ? "chart" : "stock");
+    next.set("screen", "stock");
     next.set("code", symbol);
     if (section) next.set("section", section);
     const queryList = params.get("list");
     if (queryList) next.set("list", queryList);
     navigate(`/?${next.toString()}`, { replace: true, state: location.state });
-  }, [location.search, location.state, navigate, section, setPeriod, symbol, isFullChart]);
+  }, [location.search, location.state, navigate, section, setPeriod, symbol]);
 
   const listContext = useMemo(
     () => resolveStockListContext(stockContext?.listSymbols, location.search, symbol),
@@ -201,20 +190,70 @@ export default function PhoneStockScreen({
     [listContext, onOpenStock, activeSection],
   );
 
+  const daySummaryQuery = useQuery({
+    queryKey: daySummaryQueryKey(symbol, effectiveVenue ?? "combined"),
+    queryFn: ({ signal }) => fetchDaySummary(symbol, effectiveVenue ?? "combined", signal),
+    staleTime: 60_000,
+    enabled: active && !isIndex,
+  });
+  const daySummary = daySummaryQuery.data;
+
   const ready = status.kind === "ready" ? status : null;
-  const currentPrice = ready ? ready.latest.c : (stockContext?.previewPrice ?? null);
-  const previousClose = ready?.prev ? ready.prev.c : null;
-  const liveChange = ready?.prev ? ready.latest.c - ready.prev.c : null;
+  const currentPrice = ready ? ready.latest.c : (daySummary?.price ?? stockContext?.previewPrice ?? null);
+  const previousClose = ready?.prev ? ready.prev.c : (daySummary?.previousClose ?? null);
+  const liveChange =
+    ready?.prev
+      ? ready.latest.c - ready.prev.c
+      : currentPrice !== null && previousClose !== null
+        ? currentPrice - previousClose
+        : null;
   const liveRate =
     ready?.prev && ready.prev.c > 0
       ? ((ready.latest.c - ready.prev.c) / ready.prev.c) * 100
-      : (stockContext?.previewChangeRate ?? null);
+      : liveChange !== null && previousClose !== null && previousClose > 0
+        ? (liveChange / previousClose) * 100
+        : (stockContext?.previewChangeRate ?? null);
   const priceDir = liveChange !== null ? direction(liveChange) : liveRate !== null ? direction(liveRate) : "flat";
 
-  const bookDepth: 5 | 10 = chartHeight === "collapsed" ? 10 : 5;
-  const toggleBookDepth = useCallback(() => {
-    setChartHeight(chartHeight === "collapsed" ? "default" : "collapsed");
-  }, [chartHeight, setChartHeight]);
+  const dayRange = useMemo<DayRange | null>(() => {
+    if (
+      daySummary &&
+      daySummary.open !== null &&
+      daySummary.high !== null &&
+      daySummary.low !== null &&
+      (currentPrice ?? daySummary.price) !== null
+    ) {
+      return {
+        open: daySummary.open,
+        high: daySummary.high,
+        low: daySummary.low,
+        price: (currentPrice ?? daySummary.price)!,
+        prevClose: previousClose,
+      };
+    }
+    if (ready && period === "D") {
+      return {
+        open: ready.latest.o,
+        high: ready.latest.h,
+        low: ready.latest.l,
+        price: ready.latest.c,
+        prevClose: previousClose,
+      };
+    }
+    return null;
+  }, [daySummary, currentPrice, previousClose, ready, period]);
+
+  const displayName = info?.name ?? stockContext?.previewName ?? symbol;
+
+  useEffect(() => {
+    if (currentPrice === null) return;
+    usePhoneShellStore.getState().setLastStockQuote({
+      symbol,
+      name: displayName,
+      price: currentPrice,
+      changeRate: liveRate,
+    });
+  }, [symbol, displayName, currentPrice, liveRate]);
 
   const openPriceAlertWith = useCallback((price: number | null) => {
     setPriceAlertSeed(price);
@@ -226,34 +265,18 @@ export default function PhoneStockScreen({
     session.setTool(PHONE_STOCK_CELL_ID, session.tool === null ? "trendline" : null);
   }, []);
 
-  const handleHandlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
-    dragStartY.current = event.clientY;
-    draggedHandle.current = false;
-    event.currentTarget.setPointerCapture(event.pointerId);
-  };
+  const handleSelectSymbolFromSheet = useCallback(
+    (nextCode: string) => {
+      if (nextCode === symbol) return;
+      if (onSelectStockSymbol) {
+        onSelectStockSymbol(nextCode);
+        return;
+      }
+      onOpenStock(nextCode, { section: activeSection });
+    },
+    [symbol, onSelectStockSymbol, onOpenStock, activeSection],
+  );
 
-  const handleHandlePointerMove = (event: PointerEvent<HTMLButtonElement>) => {
-    if (dragStartY.current === null) return;
-    const dy = event.clientY - dragStartY.current;
-    if (Math.abs(dy) < HANDLE_DRAG_THRESHOLD) return;
-    draggedHandle.current = true;
-    dragStartY.current = event.clientY;
-    stepChartHeight(dy < 0 ? "up" : "down");
-  };
-
-  const handleHandlePointerEnd = () => {
-    dragStartY.current = null;
-  };
-
-  const handleHandleClick = () => {
-    if (draggedHandle.current) {
-      draggedHandle.current = false;
-      return;
-    }
-    cycleChartHeight();
-  };
-
-  const displayName = info?.name ?? stockContext?.previewName ?? symbol;
   const symbolPriceAlerts = useMemo(
     () => priceAlerts.filter((item) => item.symbol === symbol).map((item) => item.price),
     [priceAlerts, symbol],
@@ -265,27 +288,36 @@ export default function PhoneStockScreen({
       className="phone-stock"
       data-phone-screen="stock"
       data-symbol={symbol}
+      data-section={activeSection}
       data-landscape={isLandscape ? "true" : "false"}
-      data-full-chart={isFullChart ? "true" : "false"}
     >
-      {showStockPageChrome && (
+      {!isLandscape && (
         <StockHeader
           cellId={PHONE_STOCK_CELL_ID}
           symbol={symbol}
           info={info}
-          status={status}
+          activeSection={activeSection}
+          currentPrice={currentPrice}
+          liveChange={liveChange}
+          liveRate={liveRate}
+          dayRange={dayRange}
           previewName={stockContext?.previewName}
-          previewPrice={stockContext?.previewPrice}
-          previewChangeRate={stockContext?.previewChangeRate}
-          consensusAxes={consensusAxes}
+          menuOpen={menuOpen}
+          menuButtonRef={menuButtonRef}
+          alertLineCount={symbolAlertCount}
+          indicatorCount={chartSettings.indicators.length}
           swipeEnabled={listContext.swipeEnabled}
           listPositionLabel={listContext.positionLabel}
           onSwipeStep={handleSwipeStep}
+          onOpenMenu={onOpenMenu}
           onOpenSearch={onOpenSearch}
+          onOpenSymbolSwitch={() => setSymbolSwitchOpen(true)}
+          onOpenPriceAlert={() => openPriceAlertWith(currentPrice)}
+          onOpenIndicators={() => setIndicatorOpen(true)}
         />
       )}
 
-      {isLandscape ? (
+      {isLandscape && (
         <div className="phone-stock-landscape-head" data-testid="phone-stock-landscape-head">
           <div className="phone-stock-landscape-symbol">
             <b className="truncate text-m font-[600]">{displayName}</b>
@@ -345,156 +377,122 @@ export default function PhoneStockScreen({
             </button>
           </div>
         </div>
-      ) : showFullChartChrome ? (
-        <FullChartBar
-          displayName={displayName}
-          period={period}
-          indicatorCount={chartSettings.indicators.length}
-          drawingActive={drawingTool !== null}
-          onOpenMenu={onOpenMenu}
-          onOpenSearch={onOpenSearch}
-          onSelectPeriod={setPeriod}
-          onOpenIndicators={() => setIndicatorOpen(true)}
-          onToggleDrawing={toggleDrawingTool}
-          onCloseChart={onCloseChart}
-        />
-      ) : (
-        <PhonePeriodBar
-          cellId={PHONE_STOCK_CELL_ID}
-          period={period}
-          lastMinute={lastMinute}
-          onSelectPeriod={setPeriod}
-          onOpenIndicators={() => setIndicatorOpen(true)}
-          indicatorCount={chartSettings.indicators.length}
-          className="phone-stock-portrait-period"
-        />
       )}
 
-      <main
-        aria-label="칸"
-        data-testid="phone-stock-chart-stage"
-        data-chart-height={chartHeight}
-        className="phone-stock-chart-stage"
-      >
-        <PhoneStockChart
-          symbol={symbol}
-          period={period}
-          chartSettings={chartSettings}
-          priceAlerts={symbolPriceAlerts}
-          info={info}
-          previewName={stockContext?.previewName}
-          active={active}
-          liveActive={liveActive}
-          drawingEditable={drawingEditable}
-          status={status}
-          onStatus={setStatus}
-          onOpenSearch={onOpenSearch}
-          onOpenIndicators={() => setIndicatorOpen(true)}
-          onSwitchToDaily={() => setPeriod("D")}
-        />
-        {showStockPageChrome && (
-          <button
-            type="button"
-            className="phone-stock-fullchart-btn"
-            data-testid="phone-open-full-chart"
-            aria-label="전체 차트"
-            onClick={() => onOpenChart(symbol)}
-          >
-            <ExpandIcon size={14} />
-            <span>전체 차트</span>
-          </button>
-        )}
-        {isLandscape && landscapeBookOpen && !isIndex && (
-          <LandscapeBookStrip
-            key={`land-book-${symbol}`}
-            code={symbol}
-            liveActive={liveActive}
-            onPriceLongPress={(price) => openPriceAlertWith(price)}
+      {chartMounted && (
+        <div
+          className="phone-stock-chart-pane"
+          hidden={!showChartPane}
+          inert={!showChartPane}
+          data-testid="phone-stock-chart-pane"
+        >
+          <PhoneChartLegendBar
+            chartSettings={chartSettings}
+            latestBar={ready?.latest ?? null}
+            isIndex={isIndex}
           />
-        )}
-      </main>
-
-      {showStockPageChrome && (
-        <>
-          <div className="phone-stock-handle-row">
-            <button
-              type="button"
-              data-testid="phone-stock-chart-handle"
-              aria-label={`차트 높이 조절 (${HEIGHT_LABELS[chartHeight]})`}
-              className="phone-stock-handle"
-              onPointerDown={handleHandlePointerDown}
-              onPointerMove={handleHandlePointerMove}
-              onPointerUp={handleHandlePointerEnd}
-              onPointerCancel={handleHandlePointerEnd}
-              onClick={handleHandleClick}
-            >
-              <span aria-hidden="true" className="phone-stock-handle-pill" />
-              <span>{HEIGHT_LABELS[chartHeight]}</span>
-            </button>
-          </div>
-
-          <SectionTabs
-            label="종목 구획"
-            idPrefix="phone-stock-sec"
-            items={SECTION_ITEMS}
-            value={activeSection}
-            onChange={onSetSection}
-            className="phone-stock-sections"
-            panelClassName="phone-stock-section-panel"
+          <main
+            aria-label="칸"
+            data-testid="phone-stock-chart-stage"
+            className="phone-stock-chart-stage"
           >
-            {activeSection === "book" && (
-              <StockBookSection
-                key={`book-${symbol}`}
-                cellId={PHONE_STOCK_CELL_ID}
+            <PhoneStockChart
+              symbol={symbol}
+              period={period}
+              chartSettings={chartSettings}
+              priceAlerts={symbolPriceAlerts}
+              info={info}
+              previewName={stockContext?.previewName}
+              active={active && showChartPane}
+              liveActive={liveActive && showChartPane}
+              drawingEditable={drawingEditable}
+              status={status}
+              onStatus={setStatus}
+              onOpenSearch={onOpenSearch}
+              onOpenIndicators={() => setIndicatorOpen(true)}
+              onSwitchToDaily={() => setPeriod("D")}
+            />
+            {isLandscape && landscapeBookOpen && !isIndex && (
+              <LandscapeBookStrip
+                key={`land-book-${symbol}`}
                 code={symbol}
-                info={info}
                 liveActive={liveActive}
-                depth={bookDepth}
-                onToggleDepth={toggleBookDepth}
                 onPriceLongPress={(price) => openPriceAlertWith(price)}
               />
             )}
-            {activeSection === "trades" && (
-              <StockTradesSection
-                key={`trades-${symbol}`}
-                cellId={PHONE_STOCK_CELL_ID}
-                code={symbol}
-                active={active}
-                liveActive={liveActive}
-                previousClose={previousClose}
-              />
-            )}
-            {activeSection === "flow" && (
-              <StockFlowSection
-                key={`flow-${symbol}`}
-                code={symbol}
-                liveActive={liveActive}
-                onConsensusChange={setConsensusAxes}
-              />
-            )}
-            {activeSection === "info" && (
-              <StockInfoSection
-                key={`info-${symbol}`}
-                code={symbol}
-                liveActive={liveActive}
-                currentPrice={currentPrice}
-              />
-            )}
-            {activeSection === "community" && (
-              <Suspense fallback={<Skeleton label="종목 글을 불러오는 중" shape="card" rows={3} />}>
-                <LazySymbolNotesSection key={`community-${symbol}`} symbol={symbol} />
-              </Suspense>
-            )}
-          </SectionTabs>
-
-          <StockActionBar
-            symbol={symbol}
-            info={info}
-            alertLineCount={symbolAlertCount}
-            onOpenPriceAlert={() => openPriceAlertWith(currentPrice)}
-          />
-        </>
+          </main>
+          {!isLandscape && (
+            <PhoneChartToolbar
+              cellId={PHONE_STOCK_CELL_ID}
+              symbol={symbol}
+              period={period}
+              lastMinute={lastMinute}
+              drawingActive={drawingTool !== null}
+              onSelectPeriod={setPeriod}
+              onToggleDrawing={toggleDrawingTool}
+            />
+          )}
+        </div>
       )}
+
+      {!isLandscape && activeSection !== "chart" && (
+        <div className="phone-stock-tab-body" role="tabpanel">
+          {activeSection === "book" && (
+            <StockBookSection
+              key={`book-${symbol}`}
+              cellId={PHONE_STOCK_CELL_ID}
+              code={symbol}
+              info={info}
+              active={active}
+              liveActive={liveActive}
+              initialShowAllTrades={initialShowAllTrades}
+              previousClose={previousClose}
+              onSelectAlertPrice={(price) => openPriceAlertWith(price)}
+            />
+          )}
+          {activeSection === "flow" && (
+            <StockFlowSection
+              key={`flow-${symbol}`}
+              code={symbol}
+              liveActive={liveActive}
+            />
+          )}
+          {activeSection === "info" && (
+            <StockInfoSection
+              key={`info-${symbol}`}
+              code={symbol}
+              liveActive={liveActive}
+              currentPrice={currentPrice}
+            />
+          )}
+          {activeSection === "talk" && (
+            <Suspense fallback={<Skeleton label="종목 글을 불러오는 중" shape="card" rows={3} />}>
+              <LazySymbolNotesSection
+                key={`talk-${symbol}`}
+                symbol={symbol}
+                compactComposer
+              />
+            </Suspense>
+          )}
+        </div>
+      )}
+
+      {!isLandscape && (
+        <PhoneBottomBar
+          label="종목 하단 메뉴"
+          items={STOCK_BOTTOM_ITEMS}
+          activeId={activeSection}
+          onSelect={onSetSection}
+        />
+      )}
+
+      <PhoneSymbolSwitchSheet
+        open={symbolSwitchOpen}
+        currentSymbol={symbol}
+        onSelectSymbol={handleSelectSymbolFromSheet}
+        onOpenSearch={onOpenSearch}
+        onClose={() => setSymbolSwitchOpen(false)}
+      />
 
       <PhoneIndicatorSheet
         open={indicatorOpen}
