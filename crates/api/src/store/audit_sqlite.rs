@@ -1,12 +1,9 @@
-use std::collections::{HashMap, HashSet};
-
 use super::sqlite::{SqliteStore, account_id, corrupt, decode_error, encode_error};
 use super::sqlite_writer::Verdict;
-use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, audit_page_of, catalog_audit_event, catalog_diff_counts};
-use contract::SymbolCode;
+use super::{CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, audit_page_of, catalog_audit_event, catalog_diff_counts, compute_catalog_changes};
 use contract::audit::{AuditEntry, AuditEvent, AuditHash, AuditPage, AuditRecord};
 use contract::device::DeviceKeyFingerprint;
-use contract::heatmap_catalog::{CatalogSymbolReason, CatalogTheme, CatalogThemeChange, HeatmapCatalog, HeatmapCatalogChanges};
+use contract::heatmap_catalog::{CatalogSymbolReason, CatalogTheme, HeatmapCatalog, HeatmapCatalogChanges};
 use contract::ticket::AccountId;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{Row, SqliteConnection};
@@ -87,46 +84,6 @@ async fn publish_in(connection: &mut SqliteConnection, base_version: i64, themes
         append_audit_in(connection, account, at_ms, device_key, catalog_audit_event(next_version, &themes, diff)).await?;
     }
     Ok(Verdict::Commit(CatalogPublishOutcome::Published(HeatmapCatalog { version: next_version, updated_at_ms: at_ms, themes })))
-}
-
-fn compute_catalog_changes(since: i64, current: HeatmapCatalog, base_themes: Vec<CatalogTheme>, version_reasons: Vec<Vec<CatalogSymbolReason>>) -> HeatmapCatalogChanges {
-    let base_by_name: HashMap<&str, &CatalogTheme> = base_themes.iter().map(|theme| (theme.name.as_str(), theme)).collect();
-    let current_names: HashSet<&str> = current.themes.iter().map(|theme| theme.name.as_str()).collect();
-    let added_themes: Vec<CatalogTheme> = current.themes.iter().filter(|theme| !base_by_name.contains_key(theme.name.as_str())).cloned().collect();
-    let removed_themes: Vec<CatalogTheme> = base_themes.iter().filter(|theme| !current_names.contains(theme.name.as_str())).cloned().collect();
-    let mut changed_themes = Vec::new();
-    for theme in &current.themes {
-        let Some(base) = base_by_name.get(theme.name.as_str()) else { continue };
-        let base_symbols: HashSet<&SymbolCode> = base.symbols.iter().collect();
-        let current_symbols: HashSet<&SymbolCode> = theme.symbols.iter().collect();
-        let added: Vec<SymbolCode> = theme.symbols.iter().filter(|symbol| !base_symbols.contains(symbol)).cloned().collect();
-        let removed: Vec<SymbolCode> = base.symbols.iter().filter(|symbol| !current_symbols.contains(symbol)).cloned().collect();
-        if !added.is_empty() || !removed.is_empty() {
-            changed_themes.push(CatalogThemeChange { name: theme.name.clone(), added, removed });
-        }
-    }
-    let mut latest_reasons: HashMap<(String, SymbolCode), CatalogSymbolReason> = HashMap::new();
-    for entries in version_reasons {
-        for entry in entries {
-            latest_reasons.insert((entry.theme.clone(), entry.symbol.clone()), entry);
-        }
-    }
-    let mut reasons = Vec::new();
-    for theme in &added_themes {
-        for symbol in &theme.symbols {
-            if let Some(entry) = latest_reasons.remove(&(theme.name.clone(), symbol.clone())) {
-                reasons.push(entry);
-            }
-        }
-    }
-    for change in &changed_themes {
-        for symbol in &change.added {
-            if let Some(entry) = latest_reasons.remove(&(change.name.clone(), symbol.clone())) {
-                reasons.push(entry);
-            }
-        }
-    }
-    HeatmapCatalogChanges { since, version: current.version, updated_at_ms: current.updated_at_ms, added_themes, removed_themes, changed_themes, reasons }
 }
 
 impl SqliteStore {
@@ -220,10 +177,12 @@ impl SqliteStore {
             });
         }
         let base_themes = if since > 0 {
-            match sqlx::query("SELECT body FROM heatmap_catalog_versions WHERE version = $1").bind(since).fetch_optional(&mut *snapshot).await? {
-                Some(row) => serde_json::from_str::<Vec<CatalogTheme>>(row.get::<&str, _>("body")).map_err(decode_error)?,
-                None => Vec::new(),
-            }
+            let row = sqlx::query("SELECT body FROM heatmap_catalog_versions WHERE version = $1")
+                .bind(since)
+                .fetch_optional(&mut *snapshot)
+                .await?
+                .ok_or_else(|| corrupt("heatmap_catalog_versions.version"))?;
+            serde_json::from_str::<Vec<CatalogTheme>>(row.get::<&str, _>("body")).map_err(decode_error)?
         } else {
             Vec::new()
         };

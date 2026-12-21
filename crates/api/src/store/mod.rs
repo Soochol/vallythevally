@@ -16,12 +16,15 @@ mod sqlite_restore;
 mod sqlite_stats;
 mod sqlite_writer;
 
+use std::collections::{HashMap, HashSet};
+
 use crate::documents::DocumentRow;
 use crate::secrets::Secret;
+use contract::SymbolCode;
 use contract::audit::{AuditEvent, AuditPage};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
-use contract::heatmap_catalog::{CatalogSymbolReason, CatalogTheme, HeatmapCatalog};
+use contract::heatmap_catalog::{CatalogSymbolReason, CatalogTheme, CatalogThemeChange, HeatmapCatalog, HeatmapCatalogChanges};
 use contract::session::LoginProvider;
 use contract::ticket::AccountId;
 use contract::vault_blob::VaultBlobView;
@@ -303,8 +306,8 @@ pub(crate) struct CatalogDiffCounts {
 }
 
 pub(crate) fn catalog_diff_counts(before: &[CatalogTheme], after: &[CatalogTheme]) -> CatalogDiffCounts {
-    let before_map: std::collections::HashMap<&str, &[contract::SymbolCode]> = before.iter().map(|theme| (theme.name.as_str(), theme.symbols.as_slice())).collect();
-    let after_names: std::collections::HashSet<&str> = after.iter().map(|theme| theme.name.as_str()).collect();
+    let before_map: HashMap<&str, &[SymbolCode]> = before.iter().map(|theme| (theme.name.as_str(), theme.symbols.as_slice())).collect();
+    let after_names: HashSet<&str> = after.iter().map(|theme| theme.name.as_str()).collect();
     let mut added: u16 = 0;
     let mut changed: u16 = 0;
     for theme in after {
@@ -316,6 +319,36 @@ pub(crate) fn catalog_diff_counts(before: &[CatalogTheme], after: &[CatalogTheme
     }
     let removed = u16::try_from(before.iter().filter(|theme| !after_names.contains(theme.name.as_str())).count()).unwrap_or(u16::MAX);
     CatalogDiffCounts { added, removed, changed }
+}
+
+pub(crate) fn compute_catalog_changes(since: i64, current: HeatmapCatalog, base_themes: Vec<CatalogTheme>, version_reasons: Vec<Vec<CatalogSymbolReason>>) -> HeatmapCatalogChanges {
+    let base_by_name: HashMap<&str, &CatalogTheme> = base_themes.iter().map(|theme| (theme.name.as_str(), theme)).collect();
+    let current_names: HashSet<&str> = current.themes.iter().map(|theme| theme.name.as_str()).collect();
+    let added_themes: Vec<CatalogTheme> = current.themes.iter().filter(|theme| !base_by_name.contains_key(theme.name.as_str())).cloned().collect();
+    let removed_themes: Vec<CatalogTheme> = base_themes.iter().filter(|theme| !current_names.contains(theme.name.as_str())).cloned().collect();
+    let mut changed_themes = Vec::new();
+    for theme in &current.themes {
+        let Some(base) = base_by_name.get(theme.name.as_str()) else { continue };
+        let base_symbols: HashSet<&SymbolCode> = base.symbols.iter().collect();
+        let current_symbols: HashSet<&SymbolCode> = theme.symbols.iter().collect();
+        let added: Vec<SymbolCode> = theme.symbols.iter().filter(|symbol| !base_symbols.contains(symbol)).cloned().collect();
+        let removed: Vec<SymbolCode> = base.symbols.iter().filter(|symbol| !current_symbols.contains(symbol)).cloned().collect();
+        if !added.is_empty() || !removed.is_empty() {
+            changed_themes.push(CatalogThemeChange { name: theme.name.clone(), added, removed });
+        }
+    }
+    let mut latest_reasons: HashMap<(String, SymbolCode), CatalogSymbolReason> = HashMap::new();
+    for entries in version_reasons {
+        for entry in entries {
+            latest_reasons.insert((entry.theme.clone(), entry.symbol.clone()), entry);
+        }
+    }
+    let added_pairs = added_themes
+        .iter()
+        .flat_map(|theme| theme.symbols.iter().map(move |symbol| (theme.name.as_str(), symbol)))
+        .chain(changed_themes.iter().flat_map(|change| change.added.iter().map(move |symbol| (change.name.as_str(), symbol))));
+    let reasons = added_pairs.filter_map(|(name, symbol)| latest_reasons.remove(&(name.to_owned(), symbol.clone()))).collect();
+    HeatmapCatalogChanges { since, version: current.version, updated_at_ms: current.updated_at_ms, added_themes, removed_themes, changed_themes, reasons }
 }
 
 pub(crate) fn catalog_audit_event(version: i64, themes: &[CatalogTheme], diff: CatalogDiffCounts) -> AuditEvent {

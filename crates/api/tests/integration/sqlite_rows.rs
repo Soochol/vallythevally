@@ -97,6 +97,16 @@ async fn corrupt_sqlite_rows_surface_as_errors_instead_of_disappearing() {
     let id = account.as_bytes().as_slice();
     sqlx::query("INSERT INTO device_keys (account_id, fingerprint, public_key, registered_at_ms) VALUES ($1, $2, $3, 0)").bind(id).bind([9u8; 32].as_slice()).bind([1u8; 3].as_slice()).execute(&pool).await.unwrap();
     assert!(store.device_key(account, DeviceKeyFingerprint::from_bytes([9; 32])).await.is_err());
+
+    let body = serde_json::to_string(&themes("t-2")).unwrap();
+    sqlx::query("INSERT INTO heatmap_catalog (singleton, version, body, size, updated_at_ms) VALUES (1, 2, $1, $2, 100)")
+        .bind(&body)
+        .bind(i64::try_from(body.len()).unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+    let missing = store.heatmap_catalog_changes(1).await.unwrap_err().to_string();
+    assert!(missing.contains("heatmap_catalog_versions.version"), "{missing}");
 }
 
 #[tokio::test]
