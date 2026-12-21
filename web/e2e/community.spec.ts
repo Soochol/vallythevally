@@ -67,10 +67,9 @@ test("두 층 데스크톱 메뉴와 공용 옆 막대 4묶음, 운영자/비운
     await expect(pagesGroup.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   await expect(pagePanelGroup.getByRole("button", { name: "이 종목", exact: true })).toBeVisible();
-  for (const label of ["채팅", "소식"]) {
+  for (const label of ["채팅", "소식", "게시판"]) {
     await expect(commonGroup.getByRole("button", { name: label, exact: true })).toBeVisible();
   }
-  await expect(commonGroup.getByRole("link", { name: "게시판", exact: true })).toBeVisible();
   const venueBox = (await settingsGroup.getByRole("combobox", { name: "거래소", exact: true }).boundingBox())!;
   const themeBox = (await settingsGroup.getByRole("button", { name: /모드로 바꾸기$/ }).boundingBox())!;
   expect(venueBox.y + venueBox.height).toBeLessThanOrEqual(themeBox.y);
@@ -209,7 +208,7 @@ test("/board 피드·분류·종목 필터 URL 반영, 고정 공지 최대 3건
   await expect(page.getByTestId("post-disclaimer")).toHaveText(COMMUNITY_DISCLAIMER);
 });
 
-test("소통 판 기본 320px·폭 280~480px 드래그 조절·작업 영역 축소·레이아웃 미저장·활성 칸 종목 재조회", async ({ page, scenario }) => {
+test("이 종목 사이드 시트 기본 half·드래그 스냅·작업 영역 축소·레이아웃 미저장·활성 칸 종목 재조회", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const second = { id: "cell-1", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
   scenario.documents.saveLayout({
@@ -250,13 +249,17 @@ test("소통 판 기본 320px·폭 280~480px 드래그 조절·작업 영역 축
   await rail.getByRole("button", { name: "이 종목", exact: true }).click();
   const panel = page.getByTestId("comm-panel");
   await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute("data-panel-kind", "symbol");
+  await expect(panel).toHaveAttribute("data-sheet-preset", "half");
+  await expect(panel).toHaveAttribute("data-sheet-layout", "split");
+  await expect(panel).toHaveAttribute("data-sheet-mode", "push");
 
   const panelBox = (await panel.boundingBox())!;
   const railBox = (await rail.boundingBox())!;
   const workspaceAfter = (await workspace.boundingBox())!;
-  expect(Math.round(panelBox.width)).toBe(320);
   expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(railBox.x);
-  expect(workspaceBefore.width - workspaceAfter.width).toBeGreaterThanOrEqual(300);
+  expect(workspaceAfter.x + workspaceAfter.width).toBeLessThanOrEqual(panelBox.x);
+  expect(workspaceBefore.width - workspaceAfter.width).toBeGreaterThanOrEqual(500);
 
   const handle = page.getByTestId("comm-panel-resize");
   const handleBox = (await handle.boundingBox())!;
@@ -267,14 +270,15 @@ test("소통 판 기본 320px·폭 280~480px 드래그 조절·작업 영역 축
   await page.mouse.down();
   await page.mouse.move(startX - 300, startY, { steps: 6 });
   await page.mouse.up();
-  expect(Math.round((await panel.boundingBox())!.width)).toBe(480);
+  await expect(panel).toHaveAttribute("data-sheet-preset", "wide");
 
   const wideHandle = (await handle.boundingBox())!;
   await page.mouse.move(wideHandle.x + wideHandle.width / 2, wideHandle.y + wideHandle.height / 2);
   await page.mouse.down();
-  await page.mouse.move(wideHandle.x + 400, wideHandle.y + wideHandle.height / 2, { steps: 6 });
+  await page.mouse.move(wideHandle.x + 600, wideHandle.y + wideHandle.height / 2, { steps: 6 });
   await page.mouse.up();
-  expect(Math.round((await panel.boundingBox())!.width)).toBe(280);
+  await expect(panel).toHaveAttribute("data-sheet-preset", "narrow");
+  expect(Math.round((await panel.boundingBox())!.width)).toBe(360);
 
   const savedLayoutJson = JSON.stringify(scenario.documents.layout(DEFAULT_LAYOUT_ID));
   expect(savedLayoutJson).not.toContain("commPanel");
@@ -290,6 +294,236 @@ test("소통 판 기본 320px·폭 280~480px 드래그 조절·작업 영역 축
   ).toBe(true);
   await expect(panel).toContainText("SK하이닉스 거래대금 급증 구간입니다");
   await expect(panel).not.toContainText("삼성전자 외국인 매수세가 강합니다");
+});
+
+test("레일 사이드 시트: 한 번에 하나 열림, 3단 폭 프리셋·드래그 스냅·시트별 폭 유지, 1열/2열 전환과 스크린샷", async ({ page, scenario }) => {
+  new CommunityFixture(scenario, {
+    posts: [
+      makeSamplePost({
+        id: "sheet-post-1",
+        title: "반도체 업황 사이클 점검",
+        body: "HBM 수요와 메모리 재고 흐름을 정리한 분석 본문입니다.",
+        category: "analysis",
+        symbols: ["005930"],
+        voteCount: 30,
+      }),
+      makeSamplePost({
+        id: "sheet-post-2",
+        title: "2차전지 수급 변화 메모",
+        body: "외국인 순매수 전환 시점과 거래량 변화 기록입니다.",
+        category: "strategy",
+        symbols: ["000660"],
+        voteCount: 12,
+      }),
+    ],
+    broadcasts: [
+      makeSampleBroadcast({
+        id: "bc-sheet-1",
+        severity: "normal",
+        title: "장 시작 안내",
+        body: "오늘의 주요 일정과 공지 사항입니다.",
+      }),
+    ],
+  });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  const symbolBtn = rail.getByRole("button", { name: "이 종목", exact: true });
+  const newsBtn = rail.getByRole("button", { name: /^소식/ });
+  const boardBtn = rail.getByRole("button", { name: /^게시판/ });
+  const panel = page.getByTestId("comm-panel");
+  const railBox = (await rail.boundingBox())!;
+
+  await symbolBtn.click();
+  await expect(panel).toHaveCount(1);
+  await expect(panel).toHaveAttribute("data-panel-kind", "symbol");
+  const symbolBox = (await panel.boundingBox())!;
+  expect(symbolBox.x + symbolBox.width).toBeLessThanOrEqual(railBox.x);
+
+  await newsBtn.click();
+  await expect(panel).toHaveCount(1);
+  await expect(panel).toHaveAttribute("data-panel-kind", "news");
+  await expect(symbolBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(newsBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(panel).toHaveAttribute("data-sheet-preset", "narrow");
+  await expect(panel).toHaveAttribute("data-sheet-layout", "single");
+  await expect(panel.locator('[data-sheet-pane="list"]')).toHaveCount(1);
+  await expect(panel.locator('[data-sheet-pane="detail"]')).toHaveCount(0);
+  expect(Math.round((await panel.boundingBox())!.width)).toBe(360);
+
+  await boardBtn.click();
+  await expect(panel).toHaveCount(1);
+  await expect(panel).toHaveAttribute("data-panel-kind", "board");
+  await expect(newsBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(boardBtn).toHaveAttribute("aria-pressed", "true");
+  await expect(panel).toHaveAttribute("data-sheet-preset", "half");
+  await expect(panel).toHaveAttribute("data-sheet-layout", "split");
+  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("HBM 수요와 메모리 재고 흐름을 정리한 분석 본문입니다.");
+
+  const listBox = (await panel.locator('[data-sheet-pane="list"]').boundingBox())!;
+  const detailBox = (await panel.locator('[data-sheet-pane="detail"]').boundingBox())!;
+  expect(listBox.x + listBox.width).toBeLessThanOrEqual(detailBox.x + 1);
+  await saveEvidence(page, "rail-side-sheet-half.png");
+
+  const widthGroup = panel.getByRole("radiogroup", { name: "판 폭", exact: true });
+  await widthGroup.getByRole("radio", { name: "좁게", exact: true }).click();
+  await expect(panel).toHaveAttribute("data-sheet-preset", "narrow");
+  await expect(panel).toHaveAttribute("data-sheet-layout", "single");
+  await expect(panel.locator('[data-sheet-pane="list"]')).toHaveCount(1);
+  await expect(panel.locator('[data-sheet-pane="detail"]')).toHaveCount(0);
+  expect(Math.round((await panel.boundingBox())!.width)).toBe(360);
+  await saveEvidence(page, "rail-side-sheet-narrow.png");
+
+  const handleBox = (await page.getByTestId("comm-panel-resize").boundingBox())!;
+  await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(handleBox.x - 560, handleBox.y + handleBox.height / 2, { steps: 6 });
+  await page.mouse.up();
+  await expect(panel).toHaveAttribute("data-sheet-preset", "wide");
+  await expect(panel).toHaveAttribute("data-sheet-layout", "split");
+  const wideWidth = Math.round((await panel.boundingBox())!.width);
+  expect(Math.abs(wideWidth - Math.round((1440 - 70) * 2 / 3))).toBeLessThanOrEqual(4);
+
+  await page.reload();
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute("data-panel-kind", "board");
+  await expect(panel).toHaveAttribute("data-sheet-preset", "wide");
+
+  await newsBtn.click();
+  await expect(panel).toHaveAttribute("data-panel-kind", "news");
+  await expect(panel).toHaveAttribute("data-sheet-preset", "narrow");
+});
+
+test("레일 사이드 시트: 게시판 본문 열람·URL 유지·↗ 페이지 이동 및 같은 버튼·Esc 닫기", async ({ page, scenario }) => {
+  new CommunityFixture(scenario, {
+    posts: [
+      makeSamplePost({
+        id: "inline-post-1",
+        title: "첫 번째 분석 글",
+        body: "첫 번째 분석 글의 상세 내용입니다.",
+        voteCount: 20,
+      }),
+      makeSamplePost({
+        id: "inline-post-2",
+        title: "두 번째 전략 글",
+        body: "두 번째 전략 글의 핵심 요약 본문입니다.",
+        voteCount: 10,
+      }),
+    ],
+  });
+
+  await page.goto("/market");
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  const boardBtn = rail.getByRole("button", { name: /^게시판/ });
+  const panel = page.getByTestId("comm-panel");
+
+  await boardBtn.click();
+  await expect(panel).toBeVisible();
+  await expect(page).toHaveURL(/\/market$/);
+
+  await panel.getByRole("button", { name: /두 번째 전략 글/ }).click();
+  await expect(page).toHaveURL(/\/market$/);
+  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("두 번째 전략 글의 핵심 요약 본문입니다.");
+  await expect(panel.getByTestId("post-disclaimer")).toHaveText(COMMUNITY_DISCLAIMER);
+
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(boardBtn).toHaveAttribute("aria-pressed", "false");
+
+  await boardBtn.click();
+  await expect(panel).toBeVisible();
+  await boardBtn.click();
+  await expect(panel).toHaveCount(0);
+
+  await boardBtn.click();
+  await panel.getByRole("button", { name: "게시판 페이지로", exact: true }).click();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
+  await expect(panel).toHaveCount(0);
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await rail.getByRole("button", { name: "이 종목", exact: true }).click();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+});
+
+test("레일 사이드 시트: 1280px 이상 push 밀어냄과 1280px 미만 overlay 덮음", async ({ page, scenario }) => {
+  new CommunityFixture(scenario, {
+    posts: [
+      makeSamplePost({
+        id: "mode-post-1",
+        title: "push/overlay 모드 점검 글",
+        body: "뷰포트 폭에 따른 밀어냄과 덮음 동작을 확인합니다.",
+      }),
+    ],
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  const workspace = page.getByRole("main", { name: "작업 영역" });
+  const panel = page.getByTestId("comm-panel");
+
+  await rail.getByRole("button", { name: /^게시판/ }).click();
+  await expect(panel).toHaveAttribute("data-sheet-mode", "push");
+  const pushMain = (await workspace.boundingBox())!;
+  const pushPanel = (await panel.boundingBox())!;
+  const pushRail = (await rail.boundingBox())!;
+  expect(pushMain.x + pushMain.width).toBeLessThanOrEqual(pushPanel.x);
+  expect(pushPanel.x + pushPanel.width).toBeLessThanOrEqual(pushRail.x);
+
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await expect(panel).toHaveAttribute("data-sheet-mode", "overlay");
+  const overlayMain = (await workspace.boundingBox())!;
+  const overlayPanel = (await panel.boundingBox())!;
+  const overlayRail = (await rail.boundingBox())!;
+  expect(overlayMain.x + overlayMain.width).toBeGreaterThan(overlayPanel.x);
+  expect(overlayPanel.x + overlayPanel.width).toBeLessThanOrEqual(overlayRail.x);
+});
+
+test("중요 공지 띠 '소식에서 보기' 클릭 시 소식 시트에서 해당 공지가 선택되고 본문이 표시된다", async ({ page, scenario }) => {
+  const base = Date.parse("2026-11-09T09:00:00+09:00");
+  new CommunityFixture(scenario, {
+    broadcasts: [
+      makeSampleBroadcast({
+        id: "bc-newer-normal",
+        severity: "normal",
+        title: "최신 일반 안내",
+        body: "일반 안내 본문입니다.",
+        createdAtMs: base + 60_000,
+      }),
+      makeSampleBroadcast({
+        id: "bc-imp-target",
+        severity: "important",
+        title: "긴급 시스템 점검 공지",
+        body: "오늘 18시부터 30분간 점검이 예정되어 있습니다.",
+        createdAtMs: base + 10_000,
+      }),
+    ],
+  });
+
+  await page.goto("/");
+  const banner = page.getByTestId("important-notice-banner");
+  await expect(banner).toBeVisible();
+  await expect(banner).toContainText("긴급 시스템 점검 공지");
+
+  await banner.getByRole("button", { name: "소식에서 보기", exact: true }).click();
+
+  const panel = page.getByTestId("comm-panel");
+  await expect(panel).toBeVisible();
+  await expect(panel).toHaveAttribute("data-panel-kind", "news");
+  await expect(panel).toHaveAttribute("data-sheet-layout", "split");
+  await expect(panel.locator('[data-news-id="b:bc-imp-target"]')).toHaveAttribute("data-selected", "true");
+  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("긴급 시스템 점검 공지");
+  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("오늘 18시부터 30분간 점검이 예정되어 있습니다.");
 });
 
 test("두 브라우저 컨텍스트 간 중요 공지 띠 닫기 동기화와 일반 방송 배지 증가", async ({ page, browser, scenario }) => {
