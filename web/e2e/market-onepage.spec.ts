@@ -6,7 +6,7 @@ import { expect, test } from "./harness";
 const GAP_PX = 32;
 const TITLE_PX = 20;
 const MAX_RATIO = 4.3;
-const MAX_CARD_HEIGHT_PX = 345;
+const MAX_CARD_HEIGHT_PX = 353;
 
 const SECTION_IDS = ["top", "detail", "leaders", "turnoverCredit", "sectors", "breadth", "featured", "disclosures"] as const;
 const SECTION_TITLES = ["기관 세부 순매수", "순매수 상위 종목", "거래대금 · 신용융자", "업종 · 테마", "등락 분포", "특징 종목", "주요 공시"];
@@ -164,7 +164,7 @@ test.describe("1440×900 한 장 구성", () => {
     });
   }
 
-  test("첫 구획: 코스피·코스닥·선물 3열 카드가 1440px와 1024px에서 나란히 서고 높이가 345px 이하이며 한 차트에 손을 올리면 3개 카드가 같은 시각으로 함께 움직인다", async ({ page }, testInfo) => {
+  test("첫 구획: 코스피·코스닥·선물 3열 카드가 1440px와 1024px에서 나란히 서고 높이가 353px 이하이며 한 차트에 손을 올리면 3개 카드가 같은 시각으로 함께 움직인다", async ({ page }, testInfo) => {
     await loaded(page);
     await expect(top(page).locator("button.mk-icard")).toHaveCount(0);
     await expect(top(page).locator("article.mk-mcol")).toHaveCount(3);

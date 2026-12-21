@@ -169,6 +169,23 @@ describe("homeModel", () => {
     expect(normal.areaPath.endsWith("Z")).toBe(true);
   });
 
+  test("buildIntradayChartGeometry는 더 큰 높이에 맞춰 선·영역·기준선·끝점 Y를 비례 확대한다", () => {
+    const points = [{ close: 2600 }, { close: 2650 }, { close: 2625 }];
+    const baseHeight = buildIntradayChartGeometry(points, 2620, 560, 160);
+    const taller = buildIntradayChartGeometry(points, 2620, 560, 280);
+
+    expect(baseHeight.linePath).toBe("M4.0 150.0 L280.0 10.0 L556.0 80.0");
+    expect(baseHeight.areaPath).toBe("M4.0 150.0 L280.0 10.0 L556.0 80.0 L556.0 150.0 L4.0 150.0 Z");
+    expect(baseHeight.baselineY).toBe(94);
+    expect(baseHeight.endY).toBe(80);
+
+    expect(taller.empty).toBe(false);
+    expect(taller.linePath).toBe("M4.0 270.0 L280.0 10.0 L556.0 140.0");
+    expect(taller.areaPath).toBe("M4.0 270.0 L280.0 10.0 L556.0 140.0 L556.0 270.0 L4.0 270.0 Z");
+    expect(taller.baselineY).toBe(166);
+    expect(taller.endY).toBe(140);
+  });
+
   test("buildHomeInvestorRows는 실시간 순매수와 프로그램 합계를 합쳐 최대 절댓값을 구한다", () => {
     const summary = buildHomeInvestorRows(kospiCard, flowCard);
     expect(summary.rows.map((row) => [row.subject, row.label, row.valueEok, row.direction])).toEqual([

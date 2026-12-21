@@ -4,7 +4,7 @@ import type { Page } from "@playwright/test";
 import { CommunityFixture, makeSamplePost } from "./fixtures/community";
 import { serveMarketRankings } from "./fixtures/market-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
-import { cell, expect, test } from "./harness";
+import { cell, expect, fixedWait, test } from "./harness";
 import { PHONE } from "./phone";
 
 const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
@@ -444,4 +444,226 @@ test("공개 모드 로그인 뒤 데스크톱은 /home으로 이동하고, 이�
   } finally {
     await mobileContext.close();
   }
+});
+
+function seedHomeBrief(scenario: Parameters<typeof serveMarketRankings>[0]): void {
+  const community = new CommunityFixture(scenario, {
+    posts: [
+      makeSamplePost({
+        id: "p-brief-1",
+        title: "코스피 반도체 업황과 외국인 수급 정리",
+        category: "analysis",
+        symbols: ["005930", "000660"],
+        voteCount: 31,
+        commentCount: 9,
+      }),
+      makeSamplePost({
+        id: "p-brief-2",
+        title: "코스닥 바이오 변동성 체크 포인트",
+        category: "strategy",
+        symbols: ["196170"],
+        voteCount: 18,
+        commentCount: 4,
+      }),
+    ],
+  });
+  void community;
+  serveMarketRankings(scenario);
+}
+
+test("홈 카드 안쪽 영역은 다크·라이트 테마에서 회색 상자를 빼고 점 테두리는 카드 면, 지수 줄 호버는 --hover를 쓴다", async ({
+  page,
+  scenario,
+}) => {
+  seedHomeBrief(scenario);
+
+  await page.goto("/home");
+  const home = page.getByTestId("logged-in-home");
+  const market = home.locator("[data-home-section='market']");
+  const communitySection = home.locator("[data-home-section='community']");
+
+  await expect(market.locator("svg.home-intraday-svg .home-intraday-dot")).toBeVisible();
+  await expect(market.locator(".home-index-row")).toHaveCount(4);
+  await expect(market.locator(".home-investor-block")).toBeVisible();
+  await expect(communitySection.locator(".home-community-item")).toHaveCount(2);
+
+  for (const theme of ["dark", "light"] as const) {
+    await page.evaluate((nextTheme) => {
+      document.documentElement.dataset.theme = nextTheme;
+    }, theme);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+
+    const colors = await page.evaluate(() => {
+      const marketCard = document.querySelector("[data-home-section='market']")!;
+      const communityCard = document.querySelector("[data-home-section='community']")!;
+      const probeToken = (token: string): string => {
+        const el = document.createElement("div");
+        el.style.backgroundColor = `var(${token})`;
+        document.body.appendChild(el);
+        const value = getComputedStyle(el).backgroundColor;
+        el.remove();
+        return value;
+      };
+      const chartPanelBg = getComputedStyle(marketCard.querySelector(".home-chart-panel")!).backgroundColor;
+      const indexRowBgs = Array.from(marketCard.querySelectorAll(".home-index-row")).map(
+        (row) => getComputedStyle(row).backgroundColor,
+      );
+      const investorBlockBg = getComputedStyle(marketCard.querySelector(".home-investor-block")!).backgroundColor;
+      const communityItemBgs = Array.from(communityCard.querySelectorAll(".home-community-item")).map(
+        (item) => getComputedStyle(item).backgroundColor,
+      );
+      return {
+        surfaceToken: probeToken("--surface"),
+        bgToken: probeToken("--bg"),
+        hoverBg: probeToken("--hover"),
+        marketSurfaceBg: getComputedStyle(marketCard).backgroundColor,
+        communitySurfaceBg: getComputedStyle(communityCard).backgroundColor,
+        chartPanelBg,
+        indexRowBgs,
+        investorBlockBg,
+        communityItemBgs,
+      };
+    });
+
+    expect(colors.marketSurfaceBg).toBe(colors.surfaceToken);
+    expect(colors.communitySurfaceBg).toBe(colors.surfaceToken);
+    expect(colors.surfaceToken).not.toBe(colors.bgToken);
+
+    const isTransparentOrSurface = (bg: string, surfaceBg: string): boolean =>
+      bg === "rgba(0, 0, 0, 0)" || bg === surfaceBg;
+
+    expect(isTransparentOrSurface(colors.chartPanelBg, colors.marketSurfaceBg)).toBe(true);
+    expect(colors.indexRowBgs).toHaveLength(4);
+    for (const bg of colors.indexRowBgs) {
+      expect(isTransparentOrSurface(bg, colors.marketSurfaceBg)).toBe(true);
+    }
+    expect(isTransparentOrSurface(colors.investorBlockBg, colors.marketSurfaceBg)).toBe(true);
+    expect(colors.communityItemBgs).toHaveLength(2);
+    for (const bg of colors.communityItemBgs) {
+      expect(isTransparentOrSurface(bg, colors.communitySurfaceBg)).toBe(true);
+    }
+
+    await expect(market.locator(".home-intraday-dot")).toHaveCSS("stroke", colors.marketSurfaceBg);
+
+    expect(colors.hoverBg).not.toBe("rgba(0, 0, 0, 0)");
+    expect(colors.hoverBg).not.toBe(colors.marketSurfaceBg);
+
+    const kospiRow = market.locator(".home-index-row-action[data-home-index='kospi']");
+    const kosdaqRow = market.locator(".home-index-row-action[data-home-index='kosdaq']");
+    await kospiRow.hover();
+    await expect(kospiRow).toHaveCSS("background-color", colors.hoverBg);
+    await kosdaqRow.hover();
+    await expect(kosdaqRow).toHaveCSS("background-color", colors.hoverBg);
+    await page.mouse.move(0, 0);
+    await expect(kospiRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(kosdaqRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  }
+});
+
+test("홈 시장 요약은 정렬·동적 그래프 높이·창 크기 전환 뒤 안정성·모바일 가로 넘침 없음을 지킨다", async ({
+  page,
+  scenario,
+}) => {
+  seedHomeBrief(scenario);
+
+  await page.goto("/home");
+  const home = page.getByTestId("logged-in-home");
+  const market = home.locator("[data-home-section='market']");
+  const svg = market.locator("svg.home-intraday-svg");
+
+  await expect(svg).toBeVisible();
+  await expect(market.locator(".home-index-row")).toHaveCount(4);
+  await expect(market.locator(".home-investor-title")).toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const box = await svg.boundingBox();
+      const viewBoxH = Number((await svg.getAttribute("viewBox"))?.split(" ")[3] ?? 0);
+      return (box?.height ?? 0) > 160 && viewBoxH > 160;
+    })
+    .toBe(true);
+
+  const metrics1440 = await page.evaluate(() => {
+    const marketCard = document.querySelector("[data-home-section='market']")!;
+    const titleRect = marketCard.querySelector(".home-card-title")!.getBoundingClientRect();
+    const svgRect = marketCard.querySelector("svg.home-intraday-svg")!.getBoundingClientRect();
+    const chartPanelRect = marketCard.querySelector(".home-chart-panel")!.getBoundingClientRect();
+    const marketSideRect = marketCard.querySelector(".home-market-side")!.getBoundingClientRect();
+    const investorTitleRect = marketCard.querySelector(".home-investor-title")!.getBoundingClientRect();
+    const investorUnitRect = marketCard.querySelector(".home-investor-unit")!.getBoundingClientRect();
+    const indexNameLefts = Array.from(marketCard.querySelectorAll(".home-index-name")).map(
+      (el) => el.getBoundingClientRect().left,
+    );
+    const indexNumsRights = Array.from(marketCard.querySelectorAll(".home-index-nums")).map(
+      (el) => el.getBoundingClientRect().right,
+    );
+    return {
+      titleLeft: titleRect.left,
+      svgLeft: svgRect.left,
+      svgHeight: svgRect.height,
+      columnGap: marketSideRect.left - chartPanelRect.right,
+      investorTitleLeft: investorTitleRect.left,
+      investorUnitRight: investorUnitRect.right,
+      indexNameLefts,
+      indexNumsRights,
+    };
+  });
+
+  expect(Math.abs(metrics1440.svgLeft - metrics1440.titleLeft)).toBeLessThanOrEqual(1);
+  expect(metrics1440.svgHeight).toBeGreaterThan(160);
+  expect(metrics1440.columnGap).toBeGreaterThanOrEqual(31);
+  expect(metrics1440.columnGap).toBeLessThanOrEqual(33);
+  expect(metrics1440.indexNameLefts).toHaveLength(4);
+  expect(metrics1440.indexNumsRights).toHaveLength(4);
+  for (const left of metrics1440.indexNameLefts) {
+    expect(Math.abs(left - metrics1440.investorTitleLeft)).toBeLessThanOrEqual(1);
+  }
+  for (const right of metrics1440.indexNumsRights) {
+    expect(Math.abs(right - metrics1440.investorUnitRight)).toBeLessThanOrEqual(1);
+  }
+
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1200);
+
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1024);
+  await expect(home).toBeVisible();
+  await expect
+    .poll(async () => (await svg.boundingBox())?.height ?? 0)
+    .toBeLessThanOrEqual(161);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const stage = document.querySelector(".page-stage");
+        return {
+          docOk: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+          stageOk: stage ? stage.scrollWidth <= stage.clientWidth : true,
+        };
+      }),
+    )
+    .toEqual({ docOk: true, stageOk: true });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1440);
+  await expect
+    .poll(async () => {
+      const box = await svg.boundingBox();
+      const viewBoxH = Number((await svg.getAttribute("viewBox"))?.split(" ")[3] ?? 0);
+      return (box?.height ?? 0) > 160 && viewBoxH > 160;
+    })
+    .toBe(true);
+
+  const beforeH = (await svg.boundingBox())!.height;
+  await fixedWait(page, 300, "창 크기 변경 뒤 홈 지수 그래프 높이가 스스로 커지지 않는지 확인");
+  const afterH = (await svg.boundingBox())!.height;
+  expect(Math.abs(afterH - beforeH)).toBeLessThanOrEqual(1);
+
+  await page.setViewportSize(PHONE.viewport);
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(PHONE.viewport.width);
+  await expect(page.getByTestId("landing")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+    )
+    .toBe(true);
 });

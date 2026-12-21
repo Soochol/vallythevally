@@ -61,6 +61,7 @@ export function HomeMarketSummary({
   const chartBox = useRef<HTMLDivElement>(null);
   const chartSize = useElementSize(chartBox);
   const chartW = chartSize.w > 0 ? chartSize.w : CHART_WIDTH;
+  const chartH = chartSize.h > 0 ? chartSize.h : CHART_HEIGHT;
   const selectedQuery = selectedMarket === "kospi" ? kospiQuery : kosdaqQuery;
   const selectedCard = selectedQuery.data;
   const selectedIndex = selectedCard?.index.status === "ok" ? selectedCard.index.value : null;
@@ -83,8 +84,8 @@ export function HomeMarketSummary({
   const baseClose = runtime?.data?.base ?? selectedRow.prevClose;
 
   const geometry = useMemo(
-    () => buildIntradayChartGeometry(chartPoints, baseClose, chartW, CHART_HEIGHT),
-    [chartPoints, baseClose, chartW],
+    () => buildIntradayChartGeometry(chartPoints, baseClose, chartW, chartH),
+    [chartPoints, baseClose, chartW, chartH],
   );
 
   const marketFlow = flowQuery.data?.context.market === selectedMarket ? flowQuery.data : undefined;
@@ -172,7 +173,7 @@ export function HomeMarketSummary({
             ) : (
               <svg
                 className="home-intraday-svg"
-                viewBox={`0 0 ${chartW} ${CHART_HEIGHT}`}
+                viewBox={`0 0 ${chartW} ${chartH}`}
                 role="img"
                 aria-label={`${selectedRow.label} 장중 지수 추이`}
                 data-direction={selectedRow.direction}

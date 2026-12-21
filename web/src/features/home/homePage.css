@@ -128,7 +128,7 @@
 .home-market-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
-  gap: var(--s4);
+  gap: var(--s4) var(--s6);
   align-items: stretch;
   min-width: 0;
 }
@@ -138,9 +138,9 @@
   flex-direction: column;
   gap: var(--s2);
   min-width: 0;
-  padding: var(--s3);
+  padding: 0;
   border-radius: var(--r-m);
-  background: var(--bg);
+  background: transparent;
 }
 
 .home-chart-top {
@@ -176,6 +176,7 @@
 }
 
 .home-intraday-box {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   align-items: center;
@@ -185,9 +186,11 @@
 }
 
 .home-intraday-svg {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: 160px;
+  height: 100%;
   overflow: visible;
 }
 
@@ -224,7 +227,7 @@
 
 .home-intraday-dot {
   fill: currentColor;
-  stroke: var(--bg);
+  stroke: var(--surface);
   stroke-width: 1.5;
 }
 
@@ -246,16 +249,18 @@
 }
 
 .home-index-row {
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--s2);
-  width: 100%;
+  width: calc(100% + var(--s4));
   min-height: var(--ctl-l);
-  padding: var(--s1) var(--s3);
+  margin-inline: calc(var(--s2) * -1);
+  padding: var(--s1) var(--s2);
   border: 0;
   border-radius: var(--r-m);
-  background: var(--bg);
+  background: transparent;
   color: var(--text);
   text-align: left;
   transition: background-color var(--dur-fast) var(--ease);
@@ -313,9 +318,9 @@
   display: flex;
   flex-direction: column;
   gap: var(--s2);
-  padding: var(--s3);
+  padding: var(--s2) 0 0;
   border-radius: var(--r-m);
-  background: var(--bg);
+  background: transparent;
 }
 
 .home-investor-top {
@@ -587,7 +592,7 @@
 .home-community-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--s2);
+  gap: var(--s5) var(--s6);
   margin: 0;
   padding: 0;
   list-style: none;
@@ -599,9 +604,9 @@
   justify-content: space-between;
   gap: var(--s2);
   min-width: 0;
-  padding: var(--s3);
+  padding: 0;
   border-radius: var(--r-m);
-  background: var(--bg);
+  background: transparent;
 }
 
 .home-community-main {
