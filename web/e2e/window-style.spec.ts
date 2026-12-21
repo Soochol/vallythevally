@@ -337,12 +337,17 @@ const collisionsOf = (frame: Locator, selectors: Record<RowKind, string>): Promi
           if (item.rect.top < rowRect.top - EPS || item.rect.bottom > rowRect.bottom + EPS) found.push({ kind: "창 밖", row: rowName, detail: `${item.name} 세로 ${item.rect.top.toFixed(1)}~${item.rect.bottom.toFixed(1)} / 줄 ${rowRect.top.toFixed(1)}~${rowRect.bottom.toFixed(1)}` });
         }
         for (const item of items) {
+          let { left, right } = item.rect;
           for (let ancestor: Element | null = item.source; ancestor && row.contains(ancestor) || ancestor === row; ancestor = ancestor?.parentElement ?? null) {
             const style = getComputedStyle(ancestor);
             if (style.overflowX === "visible") { if (ancestor === row) break; continue; }
             const clip = ancestor.getBoundingClientRect();
-            const clipped = item.rect.right > clip.right + EPS || item.rect.left < clip.left - EPS;
-            if (clipped && style.textOverflow !== "ellipsis") found.push({ kind: "잘림", row: rowName, detail: `${item.name} ${item.rect.left.toFixed(1)}~${item.rect.right.toFixed(1)} / ${nameOf(ancestor)} ${clip.left.toFixed(1)}~${clip.right.toFixed(1)}` });
+            const clipped = right > clip.right + EPS || left < clip.left - EPS;
+            if (clipped && style.textOverflow !== "ellipsis") found.push({ kind: "잘림", row: rowName, detail: `${item.name} ${left.toFixed(1)}~${right.toFixed(1)} / ${nameOf(ancestor)} ${clip.left.toFixed(1)}~${clip.right.toFixed(1)}` });
+            if (style.textOverflow === "ellipsis") {
+              left = Math.max(left, clip.left);
+              right = Math.min(right, clip.right);
+            }
             if (ancestor === row) break;
           }
         }
