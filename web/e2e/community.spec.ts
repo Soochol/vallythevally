@@ -627,8 +627,8 @@ test("두 브라우저 컨텍스트 실시간 채팅 SSE 전달과 300자 제한
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     await pageB.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
 
-    const panelA = page.getByTestId("comm-panel");
-    const panelB = pageB.getByTestId("comm-panel");
+    const panelA = page.getByTestId("chat-window");
+    const panelB = pageB.getByTestId("chat-window");
     await expect(panelA.getByLabel("채팅 메시지")).toBeVisible();
     await expect(panelB.getByLabel("채팅 메시지")).toBeVisible();
 
@@ -651,6 +651,208 @@ test("두 브라우저 컨텍스트 실시간 채팅 SSE 전달과 300자 제한
   } finally {
     await contextB.close();
   }
+});
+
+test("떠 있는 채팅 창: 토글, 헤더 드래그 이동, 모서리 크기 조절, 새로고침 유지, 뷰포트 경계 고정", async ({ page, scenario }) => {
+  new CommunityFixture(scenario, { nickname: "테스터" });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  const chatButton = rail.getByRole("button", { name: /^채팅/ });
+  const chatWindow = page.getByTestId("chat-window");
+
+  await chatButton.click();
+  await expect(chatWindow).toBeVisible();
+  await expect(chatButton).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("comm-panel")).toHaveCount(0);
+
+  await chatButton.click();
+  await expect(chatWindow).toHaveCount(0);
+  await expect(chatButton).toHaveAttribute("aria-pressed", "false");
+
+  await chatButton.click();
+  await expect(chatWindow).toBeVisible();
+  const initialBox = (await chatWindow.boundingBox())!;
+
+  const head = page.getByTestId("chat-window-head");
+  const headBox = (await head.boundingBox())!;
+  const dragStartX = headBox.x + 80;
+  const dragStartY = headBox.y + headBox.height / 2;
+  await page.mouse.move(dragStartX, dragStartY);
+  await page.mouse.down();
+  await page.mouse.move(dragStartX - 240, dragStartY + 90, { steps: 6 });
+  await page.mouse.up();
+
+  const movedBox = (await chatWindow.boundingBox())!;
+  expect(Math.round(movedBox.x - initialBox.x)).toBe(-240);
+  expect(Math.round(movedBox.y - initialBox.y)).toBe(90);
+  expect(Math.round(movedBox.width)).toBe(Math.round(initialBox.width));
+  expect(Math.round(movedBox.height)).toBe(Math.round(initialBox.height));
+
+  const seHandle = page.getByTestId("chat-window-resize-se");
+  const seBox = (await seHandle.boundingBox())!;
+  const resizeStartX = seBox.x + seBox.width / 2;
+  const resizeStartY = seBox.y + seBox.height / 2;
+  await page.mouse.move(resizeStartX, resizeStartY);
+  await page.mouse.down();
+  await page.mouse.move(resizeStartX + 80, resizeStartY + 60, { steps: 6 });
+  await page.mouse.up();
+
+  const resizedBox = (await chatWindow.boundingBox())!;
+  expect(Math.round(resizedBox.x)).toBe(Math.round(movedBox.x));
+  expect(Math.round(resizedBox.y)).toBe(Math.round(movedBox.y));
+  expect(Math.round(resizedBox.width - movedBox.width)).toBe(80);
+  expect(Math.round(resizedBox.height - movedBox.height)).toBe(60);
+
+  await page.reload();
+  await expect(chatWindow).toBeVisible();
+  const reloadedBox = (await chatWindow.boundingBox())!;
+  expect(Math.abs(reloadedBox.x - resizedBox.x)).toBeLessThanOrEqual(2);
+  expect(Math.abs(reloadedBox.y - resizedBox.y)).toBeLessThanOrEqual(2);
+  expect(Math.abs(reloadedBox.width - resizedBox.width)).toBeLessThanOrEqual(2);
+  expect(Math.abs(reloadedBox.height - resizedBox.height)).toBeLessThanOrEqual(2);
+
+  const headAfterReload = (await head.boundingBox())!;
+  await page.mouse.move(headAfterReload.x + 80, headAfterReload.y + headAfterReload.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(-500, -500, { steps: 6 });
+  await page.mouse.up();
+
+  const topLeftBox = (await chatWindow.boundingBox())!;
+  expect(topLeftBox.x).toBeGreaterThanOrEqual(0);
+  expect(topLeftBox.y).toBeGreaterThanOrEqual(0);
+
+  const headAtTopLeft = (await head.boundingBox())!;
+  await page.mouse.move(headAtTopLeft.x + 80, headAtTopLeft.y + headAtTopLeft.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(2400, 2000, { steps: 6 });
+  await page.mouse.up();
+
+  const bottomRightBox = (await chatWindow.boundingBox())!;
+  expect(bottomRightBox.x + bottomRightBox.width).toBeLessThanOrEqual(1440);
+  expect(bottomRightBox.y + bottomRightBox.height).toBeLessThanOrEqual(900);
+
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await expect.poll(async () => {
+    const box = await chatWindow.boundingBox();
+    if (!box) return false;
+    return box.x >= 0 && box.y >= 0 && box.x + box.width <= 1024 && box.y + box.height <= 640;
+  }).toBe(true);
+
+  await chatWindow.getByLabel("채팅 메시지").focus();
+  await page.keyboard.press("Escape");
+  await expect(chatWindow).toHaveCount(0);
+  await expect(chatButton).toHaveAttribute("aria-pressed", "false");
+});
+
+test("떠 있는 채팅 창: 페이지 이동 시 열린 상태·대화 유지, 사이드 시트 비겹침, 안 읽은 배지 제어", async ({ page, scenario }) => {
+  const community = new CommunityFixture(scenario, {
+    nickname: "테스터",
+    posts: [
+      makeSamplePost({
+        id: "float-sheet-post",
+        title: "채팅 비겹침 점검 글",
+        body: "사이드 시트와 떠 있는 채팅 창이 겹치지 않아야 합니다.",
+      }),
+    ],
+    broadcasts: [
+      makeSampleBroadcast({
+        id: "float-sheet-news",
+        severity: "normal",
+        title: "소식 시트 안내",
+        body: "소식 시트 본문입니다.",
+      }),
+    ],
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/market");
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  const chatButton = rail.getByRole("button", { name: /^채팅/ });
+  const newsButton = rail.getByRole("button", { name: /^소식/ });
+  const boardButton = rail.getByRole("button", { name: /^게시판/ });
+  const chatWindow = page.getByTestId("chat-window");
+  const sheet = page.getByTestId("comm-panel");
+
+  await pollSaved(() => community.liveWaitingCount).toBeGreaterThanOrEqual(1);
+
+  community.pushChatMessage({
+    accountId: "acct-other",
+    authorName: "상대방",
+    authorIsOperator: false,
+    isMine: false,
+    body: "창 닫힘 중 도착한 첫 메시지",
+    hidden: false,
+    createdAtMs: Date.now(),
+  });
+  await expect(chatButton.locator(".page-rail-badge")).toHaveText("1");
+
+  await chatButton.click();
+  await expect(chatWindow).toBeVisible();
+  await expect(chatButton.locator(".page-rail-badge")).toHaveCount(0);
+  await expect(chatWindow).toContainText("창 닫힘 중 도착한 첫 메시지");
+
+  community.pushChatMessage({
+    accountId: "acct-other",
+    authorName: "상대방",
+    authorIsOperator: false,
+    isMine: false,
+    body: "창 열림 중 도착한 두 번째 메시지",
+    hidden: false,
+    createdAtMs: Date.now() + 1000,
+  });
+  await expect(chatWindow).toContainText("창 열림 중 도착한 두 번째 메시지");
+  await expect(chatButton.locator(".page-rail-badge")).toHaveCount(0);
+
+  const chatInput = chatWindow.getByLabel("채팅 메시지");
+  await chatInput.fill("페이지 이동 후에도 남는 입력");
+
+  await rail.getByRole("link", { name: "차트", exact: true }).click();
+  await expect(page.getByRole("main", { name: "작업 영역", exact: true })).toBeVisible();
+  await expect(chatWindow).toBeVisible();
+  await expect(chatWindow).toContainText("창 열림 중 도착한 두 번째 메시지");
+  await expect(chatInput).toHaveValue("페이지 이동 후에도 남는 입력");
+
+  await rail.getByRole("link", { name: "시장 종합", exact: true }).click();
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await expect(chatWindow).toBeVisible();
+  await expect(chatInput).toHaveValue("페이지 이동 후에도 남는 입력");
+
+  const expectNoOverlap = async () => {
+    await expect.poll(async () => {
+      const chatBox = await chatWindow.boundingBox();
+      const sheetBox = await sheet.boundingBox();
+      if (!chatBox || !sheetBox) return false;
+      return chatBox.x + chatBox.width <= sheetBox.x + 1;
+    }).toBe(true);
+  };
+
+  await newsButton.click();
+  await expect(sheet).toHaveAttribute("data-panel-kind", "news");
+  await expectNoOverlap();
+
+  await boardButton.click();
+  await expect(sheet).toHaveAttribute("data-panel-kind", "board");
+  await expectNoOverlap();
+
+  await sheet.getByRole("radiogroup", { name: "판 폭", exact: true }).getByRole("radio", { name: "넓게", exact: true }).click();
+  await expect(sheet).toHaveAttribute("data-sheet-preset", "wide");
+  await expectNoOverlap();
+
+  await chatButton.click();
+  await expect(chatWindow).toHaveCount(0);
+  await chatButton.click();
+  await expect(chatWindow).toBeVisible();
+  await expectNoOverlap();
+
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await expect(sheet).toHaveAttribute("data-sheet-mode", "overlay");
+  await expectNoOverlap();
 });
 
 test.describe("휴대폰 커뮤니티", () => {
