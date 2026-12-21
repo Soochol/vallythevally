@@ -25,7 +25,7 @@ pub(super) use flow_days::FlowDaysJob;
 pub use night_futures::{
     ConnectorFactory, NightFuturesCollector, NightMinuteAggregator, active_night_session_start_day, night_session_end_at, run_night_session,
 };
-pub use samples::IntradaySamplesJob;
+pub use samples::{FuturesSamplesJob, IntradaySamplesJob};
 pub(super) use stock_lists::{FeaturedJob, NetLeadersJob};
 
 const OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 0, 0) {

@@ -293,6 +293,51 @@ fn global_indices_assignment_accepts_kis_rest_key_and_rejects_kiwoom_pool_option
 }
 
 #[test]
+fn futures_samples_assignment_splits_spot_and_futures_and_rejects_overlap() {
+    let folder = tempfile::tempdir().unwrap();
+    let keys = rest_keys(folder.path());
+
+    let pool_split = parse(
+        &json!({"version": 1, "jobs": {"intraday_samples": {"keys": ["pool"]}, "futures_samples": {"keys": ["rest-kis"]}}}).to_string(),
+        &keys,
+    )
+    .unwrap();
+    assert_eq!(pool_split.pool_jobs().iter().map(|job| job.job).collect::<Vec<_>>(), [JobName::IntradaySamples]);
+    let rest_jobs = pool_split.jobs_of(&BTreeSet::new());
+    assert_eq!(rest_jobs[&name_of("rest-kis")][0].job, JobName::FuturesSamples);
+    assert_eq!(pool_split.night_futures_key(), Some(&name_of("rest-kis")));
+
+    let kiwoom_split = parse(
+        &json!({"version": 1, "jobs": {"intraday_samples": {"keys": ["rest-01"]}, "futures_samples": {"keys": ["rest-kis"]}}}).to_string(),
+        &keys,
+    )
+    .unwrap();
+    assert_eq!(kiwoom_split.night_futures_key(), Some(&name_of("rest-kis")));
+
+    let legacy = parse(&json!({"version": 1, "jobs": {"intraday_samples": {"keys": ["rest-kis"]}}}).to_string(), &keys).unwrap();
+    assert_eq!(legacy.night_futures_key(), Some(&name_of("rest-kis")));
+
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"futures_samples": {"keys": ["rest-01"]}}}).to_string(), &keys), Err(AssignmentError::WrongBroker { job: JobName::FuturesSamples, .. })));
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"futures_samples": {"keys": ["pool"]}}}).to_string(), &keys), Err(AssignmentError::NotForPool(JobName::FuturesSamples))));
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"futures_samples": {"keys": ["rest-kis"], "options": {"extra": 1}}}}).to_string(), &keys), Err(AssignmentError::BadOptions { job: JobName::FuturesSamples, .. })));
+    assert!(matches!(parse(&json!({"version": 1, "jobs": {"futures_samples": {"keys": ["rest-kis"], "period_secs": 0}}}).to_string(), &keys), Err(AssignmentError::BadPeriod(JobName::FuturesSamples))));
+    assert!(matches!(
+        parse(
+            &json!({"version": 1, "jobs": {"intraday_samples": {"keys": ["rest-kis"]}, "futures_samples": {"keys": ["rest-kis"]}}}).to_string(),
+            &keys,
+        ),
+        Err(AssignmentError::DuplicateFuturesOwner)
+    ));
+    assert!(matches!(
+        parse(
+            &json!({"version": 1, "jobs": {"intraday_samples": {"keys": ["rest-01", "rest-kis"]}, "futures_samples": {"keys": ["rest-kis"]}}}).to_string(),
+            &keys,
+        ),
+        Err(AssignmentError::DuplicateFuturesOwner)
+    ));
+}
+
+#[test]
 fn the_order_of_keys_slices_a_job_and_a_stopped_key_hands_its_slice_to_the_rest() {
     let folder = tempfile::tempdir().unwrap();
     let keys = rest_keys(folder.path());
