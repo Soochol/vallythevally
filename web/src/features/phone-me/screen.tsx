@@ -188,7 +188,7 @@ export default function PhoneMeScreen({
             </div>
           </section>
 
-          <section aria-label="계정 관리" className="phone-me-group">
+          <div role="group" aria-label="계정 관리" className="phone-me-group">
             <h2 className="phone-me-group-label">계정</h2>
             <button
               type="button"
@@ -211,7 +211,7 @@ export default function PhoneMeScreen({
                 <span className="phone-me-row-label">로그아웃</span>
               </button>
             )}
-          </section>
+          </div>
 
           <section aria-label="정보" className="phone-me-group">
             <h2 className="phone-me-group-label">정보</h2>

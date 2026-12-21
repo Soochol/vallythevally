@@ -378,7 +378,7 @@ function SearchDialogBody({ variant }: { variant: SearchDialogState }) {
                     {variant.purpose === "watch" && targetList.symbols.includes(row.info.code) && <span className="min-w-0 truncate text-xs text-text-2">✓ {targetList.name}에 있음</span>}
                   </span>
                 </span>
-                <PhoneQuoteCell quote={bySymbol.get(row.info.code)} />
+                <PhoneQuoteCell quote={bySymbol.get(row.info.code)} showPrice={query === ""} />
                 <PhoneWatchStar included={allSymbols.has(row.info.code)} disabled={!selectable} name={row.info.name} addName={lists.length > 1 ? targetList.name : WATCHLIST_TITLE} removeName={WATCHLIST_TITLE} onToggle={() => toggleOrAdd(row.info, true)} />
               </>) : <>
                 <span className="text-text-3">{row.command.icon ? <row.command.icon size={16} /> : <ChevronIcon size={16} />}</span>
@@ -432,10 +432,17 @@ function Marked({ text, query, strong = false }: { text: string; query: string; 
   return segments.map((seg, i) => seg.match ? <mark key={i} className="bg-transparent font-semibold text-text">{seg.text}</mark> : <span key={i} className={rest}>{seg.text}</span>);
 }
 
-function PhoneQuoteCell({ quote }: { quote: Quote | undefined }) {
+function PhoneQuoteCell({ quote, showPrice = false }: { quote: Quote | undefined; showPrice?: boolean }) {
   return (
-    <span aria-label="등락률" className="min-w-0 justify-self-end whitespace-nowrap">
-      {quote ? <RateBadge direction={directionOf(quote.changeRate)}>{formatPercent(quote.changeRate)}</RateBadge> : <span className="block px-1 py-0.5 text-right text-text-3">—</span>}
+    <span className="flex min-w-0 flex-col items-end justify-self-end whitespace-nowrap">
+      {showPrice && (
+        <span aria-label="현재가" className="num text-b font-semibold text-text">
+          {quote ? quote.price.toLocaleString("ko-KR") : "—"}
+        </span>
+      )}
+      <span aria-label="등락률" className="min-w-0">
+        {quote ? <RateBadge direction={directionOf(quote.changeRate)}>{formatPercent(quote.changeRate)}</RateBadge> : <span className="block px-1 py-0.5 text-right text-text-3">—</span>}
+      </span>
     </span>
   );
 }
@@ -451,7 +458,7 @@ function PhoneWatchStar({ included, disabled, name, addName, removeName, onToggl
       onPointerMove={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.preventDefault()}
       onClick={(e) => { e.stopPropagation(); onToggle(); }}
-      className={`flex h-11 w-11 min-h-[var(--touch-min)] min-w-[var(--touch-min)] flex-none items-center justify-center justify-self-end rounded-s opacity-100 disabled:text-[var(--text-off)] ${included ? "text-warning" : "text-text-3"} ${disabled ? "" : "hover:bg-hover hover:text-warning"}`}
+      className={`group/star flex h-11 w-11 min-h-[var(--touch-min)] min-w-[var(--touch-min)] flex-none items-center justify-center justify-self-end rounded-s opacity-100 disabled:text-[var(--text-off)] ${included ? "text-warning" : "text-text-3"} ${disabled ? "" : "hover:bg-hover hover:text-warning"}`}
     >
       <Icon size={16} path={ICON_PATHS.star} fill={included ? "currentColor" : "none"} />
     </button>
