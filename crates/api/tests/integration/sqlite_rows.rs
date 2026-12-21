@@ -7,12 +7,14 @@ use contract::audit::{AuditEvent, AuditHash, OrderAuditOrigin};
 use contract::device::DeviceKeyFingerprint;
 use contract::documents::DocumentKind;
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderPrice, OrderSide, OrderVenue};
-use contract::heatmap_catalog::CatalogTheme;
+use contract::heatmap_catalog::{CatalogTheme, CatalogThemeChange, HeatmapCatalog, HeatmapCatalogChanges};
 use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace};
 use contract::session::LoginProvider;
 use contract::ticket::AccountId;
 use contract::vault_blob::{VaultBlob, VaultKdf};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
+use sqlx::Connection;
+use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection, SqlitePool};
+use std::borrow::Cow;
 use std::time::Duration;
 
 async fn account(store: &Store, subject: &str) -> AccountId {
@@ -53,7 +55,7 @@ async fn deleting_an_account_cascades_through_the_append_only_triggers() {
     store.mutate_document(account, DocumentKind::Layouts, "main", Mutation::Put { read_version: 0, body: serde_json::json!({}) }, 1).await.unwrap();
     store.append_audit(account, 2, None, AuditEvent::Login { provider: LoginProvider::Google }).await.unwrap();
     store.record_order_intent(account, None, NewOrderIntent { key: IdempotencyKey::parse("leaving-order-00000001").unwrap(), command: place_order(), origin: OrderAuditOrigin::Web, confirm_high_value: false }, 3).await.unwrap();
-    store.publish_heatmap_catalog(0, themes("t-1"), None, CatalogPublisher::Session { account, device_key: None }, 4).await.unwrap();
+    store.publish_heatmap_catalog(0, themes("t-1"), None, Vec::new(), CatalogPublisher::Session { account, device_key: None }, 4).await.unwrap();
 
     let before = rows_of(&pool, account).await;
     for table in ["identities", "sessions", "account_cells", "documents", "audit_log", "order_intents"] {
@@ -71,13 +73,14 @@ async fn the_database_file_refuses_to_rewrite_audit_rows_and_catalog_history() {
     let store = common::sqlite_store().await;
     let account = account(&store, "immutable").await;
     store.append_audit(account, 2, None, AuditEvent::Login { provider: LoginProvider::Google }).await.unwrap();
-    store.publish_heatmap_catalog(0, themes("t-1"), Some("n".to_owned()), CatalogPublisher::Session { account, device_key: None }, 4).await.unwrap();
+    store.publish_heatmap_catalog(0, themes("t-1"), Some("n".to_owned()), Vec::new(), CatalogPublisher::Session { account, device_key: None }, 4).await.unwrap();
     let pool = outside(&store.database.sqlite_path().unwrap()).await;
     for statement in [
         "UPDATE audit_log SET entry = '{}'",
         "DELETE FROM audit_log",
         "UPDATE heatmap_catalog_versions SET body = 'x'",
         "UPDATE heatmap_catalog_versions SET note = 'x'",
+        "UPDATE heatmap_catalog_versions SET reasons = 'x'",
         "UPDATE heatmap_catalog_versions SET published_by = NULL",
         "DELETE FROM heatmap_catalog_versions",
     ] {
@@ -119,11 +122,11 @@ async fn a_send_start_mark_waits_for_the_write_lock_and_sees_a_close_made_under_
 #[tokio::test]
 async fn a_failed_history_insert_rolls_back_the_whole_catalog_publish_in_the_file() {
     let store = common::sqlite_store().await;
-    store.publish_heatmap_catalog(0, themes("t-1"), None, CatalogPublisher::Cli, 4).await.unwrap();
+    store.publish_heatmap_catalog(0, themes("t-1"), None, Vec::new(), CatalogPublisher::Cli, 4).await.unwrap();
     let current = store.heatmap_catalog().await.unwrap();
     let pool = outside(&store.database.sqlite_path().unwrap()).await;
     sqlx::query("CREATE TRIGGER fail_catalog_version_insert BEFORE INSERT ON heatmap_catalog_versions BEGIN SELECT RAISE(ABORT, 'forced_version_failure'); END").execute(&pool).await.unwrap();
-    assert!(store.publish_heatmap_catalog(1, themes("t-fail"), None, CatalogPublisher::Cli, 999).await.is_err());
+    assert!(store.publish_heatmap_catalog(1, themes("t-fail"), None, Vec::new(), CatalogPublisher::Cli, 999).await.is_err());
     sqlx::query("DROP TRIGGER fail_catalog_version_insert").execute(&pool).await.unwrap();
     assert_eq!(store.heatmap_catalog().await.unwrap(), current);
     assert_eq!(store.heatmap_catalog_versions().await.unwrap().len(), 1);
@@ -291,4 +294,94 @@ async fn audit_page_and_document_changes_read_consistent_snapshots_under_concurr
         assert_eq!(changes.cursor, changes.head, "찢어진 문서 스냅샷: cursor={} head={}", changes.cursor, changes.head);
     }
     writer.await.unwrap();
+}
+
+#[tokio::test]
+async fn migrating_existing_catalog_history_to_0012_preserves_rows_triggers_and_diff() {
+    let folder = tempfile::Builder::new().prefix("api-migrate-0012-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = folder.path().join("api.db");
+    let mut legacy = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&path).create_if_missing(true).foreign_keys(true)).await.unwrap();
+    let mut pre_0012 = sqlx::migrate!("./migrations-sqlite");
+    pre_0012.migrations = Cow::Owned(pre_0012.migrations.iter().filter(|migration| migration.version <= 11).cloned().collect());
+    pre_0012.run(&mut legacy).await.unwrap();
+
+    let publisher = AccountId::from_bytes([7u8; 16]);
+    sqlx::query("INSERT INTO accounts (id, provider, created_at, ai_quota_key) VALUES ($1, 'google', 1, $2)")
+        .bind(publisher.as_bytes().as_slice())
+        .bind([3u8; 32].as_slice())
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+
+    let v1_themes = vec![
+        CatalogTheme { id: "t-1".to_owned(), name: "반도체".to_owned(), symbols: vec![SymbolCode::parse("005930").unwrap(), SymbolCode::parse("000660").unwrap()] },
+        CatalogTheme { id: "t-2".to_owned(), name: "로봇".to_owned(), symbols: vec![SymbolCode::parse("277810").unwrap()] },
+    ];
+    let v2_themes = vec![
+        CatalogTheme { id: "t-1".to_owned(), name: "반도체".to_owned(), symbols: vec![SymbolCode::parse("005930").unwrap(), SymbolCode::parse("042700").unwrap()] },
+        CatalogTheme { id: "t-3".to_owned(), name: "전력".to_owned(), symbols: vec![SymbolCode::parse("267260").unwrap()] },
+    ];
+    let v1_body = serde_json::to_string(&v1_themes).unwrap();
+    let v2_body = serde_json::to_string(&v2_themes).unwrap();
+    sqlx::query("INSERT INTO heatmap_catalog (singleton, version, body, size, updated_at_ms, updated_by) VALUES (1, 2, $1, $2, 2000, $3)")
+        .bind(&v2_body)
+        .bind(i64::try_from(v2_body.len()).unwrap())
+        .bind(publisher.as_bytes().as_slice())
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO heatmap_catalog_versions (version, body, published_at_ms, published_by, via, note, added, removed, changed) VALUES (1, $1, 1000, $2, 'session', 'v1', 2, 0, 0)")
+        .bind(&v1_body)
+        .bind(publisher.as_bytes().as_slice())
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO heatmap_catalog_versions (version, body, published_at_ms, published_by, via, note, added, removed, changed) VALUES (2, $1, 2000, $2, 'session', 'v2', 1, 1, 1)")
+        .bind(&v2_body)
+        .bind(publisher.as_bytes().as_slice())
+        .execute(&mut legacy)
+        .await
+        .unwrap();
+    legacy.close().await.unwrap();
+
+    let store = Store::sqlite(&path, common::GROUP_COMMIT).await.unwrap();
+    assert_eq!(store.heatmap_catalog().await.unwrap(), HeatmapCatalog { version: 2, updated_at_ms: 2000, themes: v2_themes.clone() });
+
+    let versions = store.heatmap_catalog_versions().await.unwrap();
+    assert_eq!(versions.len(), 2);
+    assert_eq!((versions[0].version, versions[0].published_by, &versions[0].reasons), (1, Some(publisher), &Vec::new()));
+    assert_eq!((versions[1].version, versions[1].published_by, &versions[1].reasons), (2, Some(publisher), &Vec::new()));
+
+    assert_eq!(
+        store.heatmap_catalog_changes(1).await.unwrap(),
+        HeatmapCatalogChanges {
+            since: 1,
+            version: 2,
+            updated_at_ms: 2000,
+            added_themes: vec![v2_themes[1].clone()],
+            removed_themes: vec![v1_themes[1].clone()],
+            changed_themes: vec![CatalogThemeChange {
+                name: "반도체".to_owned(),
+                added: vec![SymbolCode::parse("042700").unwrap()],
+                removed: vec![SymbolCode::parse("000660").unwrap()],
+            }],
+            reasons: Vec::new(),
+        }
+    );
+
+    let pool = outside(&path).await;
+    for statement in [
+        "UPDATE heatmap_catalog_versions SET body = 'x'",
+        "UPDATE heatmap_catalog_versions SET reasons = 'x'",
+        "DELETE FROM heatmap_catalog_versions",
+    ] {
+        let refused = sqlx::query(statement).execute(&pool).await.unwrap_err().to_string();
+        assert!(refused.contains("덧붙이기만"), "{statement}: {refused}");
+    }
+
+    store.delete_account(publisher).await.unwrap();
+    assert_eq!(store.heatmap_catalog().await.unwrap(), HeatmapCatalog { version: 2, updated_at_ms: 2000, themes: v2_themes });
+    let versions_after = store.heatmap_catalog_versions().await.unwrap();
+    assert_eq!(versions_after.len(), 2);
+    assert!(versions_after.iter().all(|row| row.published_by.is_none()));
 }

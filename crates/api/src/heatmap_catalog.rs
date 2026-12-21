@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -8,8 +8,12 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use contract::SymbolCode;
 use contract::documents::{DocumentConflict, DocumentKind, DocumentWrite, SINGLETON_DOCUMENT_ID, StoredDocument};
-use contract::heatmap_catalog::{CatalogConflict, CatalogTheme, HeatmapCatalog, HeatmapCatalogPublish, MAX_CATALOG_BODY_BYTES, MAX_CATALOG_NOTE_CHARS};
+use contract::heatmap_catalog::{
+    CatalogConflict, CatalogReasonSource, CatalogSymbolReason, CatalogTheme, HeatmapCatalog, HeatmapCatalogChanges, HeatmapCatalogPublish, MAX_CATALOG_BODY_BYTES, MAX_CATALOG_NOTE_CHARS,
+    MAX_CATALOG_REASON_CHARS, MAX_CATALOG_SOURCE_NAME_CHARS, MAX_CATALOG_SOURCE_URL_CHARS,
+};
 use contract::ticket::AccountId;
 
 use crate::app::{AppState, Shared, parse_body};
@@ -23,6 +27,7 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .layer(DefaultBodyLimit::max(DOCUMENT_BODY_LIMIT));
     Router::new()
         .route("/v1/heatmap/catalog", get(read_public).put(publish_public))
+        .route("/v1/heatmap/catalog/changes", get(read_changes))
         .route("/internal/v1/heatmap/catalog", get(read_internal).put(publish_internal))
         .layer(DefaultBodyLimit::max(MAX_CATALOG_BODY_BYTES))
         .route("/internal/v1/symbols", get(search_symbols))
@@ -89,6 +94,56 @@ fn require_catalog_token(state: &AppState, headers: &HeaderMap) -> Result<(), Ap
     Ok(())
 }
 
+fn normalize_reason_source(source: CatalogReasonSource) -> Result<CatalogReasonSource, ApiError> {
+    let name = source.name.trim();
+    if name.is_empty() || name.chars().any(char::is_control) || name.chars().count() > MAX_CATALOG_SOURCE_NAME_CHARS {
+        return Err(ApiError::invalid_request("출처 이름은 1~40자여야 합니다"));
+    }
+    let raw_url = source.url.trim();
+    if raw_url.is_empty() || raw_url.chars().any(|ch| ch.is_control() || ch.is_whitespace()) || raw_url.chars().count() > MAX_CATALOG_SOURCE_URL_CHARS {
+        return Err(ApiError::invalid_request("출처 URL 형식이 맞지 않습니다"));
+    }
+    let parsed = url::Url::parse(raw_url).map_err(|_| ApiError::invalid_request("출처 URL 형식이 맞지 않습니다"))?;
+    if parsed.scheme() != "https" || parsed.host_str().is_none_or(str::is_empty) || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err(ApiError::invalid_request("출처 URL은 https 주소여야 합니다"));
+    }
+    Ok(CatalogReasonSource { name: name.to_owned(), url: raw_url.to_owned() })
+}
+
+fn normalize_reasons(themes: &[CatalogTheme], reasons: Vec<CatalogSymbolReason>) -> Result<Vec<CatalogSymbolReason>, ApiError> {
+    let members: HashSet<(&str, &str)> = themes
+        .iter()
+        .flat_map(|theme| theme.symbols.iter().map(move |symbol| (theme.name.as_str(), symbol.as_str())))
+        .collect();
+    let mut seen: HashSet<(String, SymbolCode)> = HashSet::with_capacity(reasons.len());
+    let mut normalized = Vec::with_capacity(reasons.len());
+    for item in reasons {
+        let theme = item.theme.trim();
+        if !members.contains(&(theme, item.symbol.as_str())) {
+            return Err(ApiError::invalid_request("게시할 테마에 없는 종목의 사유입니다"));
+        }
+        if !seen.insert((theme.to_owned(), item.symbol.clone())) {
+            return Err(ApiError::invalid_request("같은 종목의 사유가 중복되었습니다"));
+        }
+        let reason = item.reason.trim();
+        if reason.is_empty() || reason.chars().any(char::is_control) || reason.chars().count() > MAX_CATALOG_REASON_CHARS {
+            return Err(ApiError::invalid_request("편입 사유는 1~200자여야 합니다"));
+        }
+        let source = item.source.map(normalize_reason_source).transpose()?;
+        normalized.push(CatalogSymbolReason { theme: theme.to_owned(), symbol: item.symbol, reason: reason.to_owned(), source });
+    }
+    Ok(normalized)
+}
+
+fn parse_since(query: &HashMap<String, String>) -> Result<i64, ApiError> {
+    let raw = query.get("since").ok_or_else(|| ApiError::invalid_request("since 기준 버전이 필요합니다"))?;
+    let since = raw.parse::<i64>().map_err(|_| ApiError::invalid_request("since는 0 이상의 정수여야 합니다"))?;
+    if since < 0 {
+        return Err(ApiError::invalid_request("since는 0 이상의 정수여야 합니다"));
+    }
+    Ok(since)
+}
+
 async fn publish(state: &AppState, body: &Bytes, publisher: CatalogPublisher) -> Result<Response, ApiError> {
     let request: HeatmapCatalogPublish = parse_body(body)?;
     if request.base_version < 0 {
@@ -96,8 +151,9 @@ async fn publish(state: &AppState, body: &Bytes, publisher: CatalogPublisher) ->
     }
     let note = normalize_note(request.note)?;
     check_catalog_themes(&request.themes)?;
+    let reasons = normalize_reasons(&request.themes, request.reasons)?;
     let now_ms = state.clock.now_ms();
-    match state.store.publish_heatmap_catalog(request.base_version, request.themes, note, publisher, now_ms).await? {
+    match state.store.publish_heatmap_catalog(request.base_version, request.themes, note, reasons, publisher, now_ms).await? {
         CatalogPublishOutcome::Published(catalog) => Ok((StatusCode::OK, [(ETAG, etag_header(catalog.version))], Json(catalog)).into_response()),
         CatalogPublishOutcome::Conflict(latest) => Ok((StatusCode::CONFLICT, Json(CatalogConflict { code: "version_conflict".to_owned(), latest })).into_response()),
     }
@@ -106,6 +162,12 @@ async fn publish(state: &AppState, body: &Bytes, publisher: CatalogPublisher) ->
 async fn read_public(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
     let (_, _) = state.session(&headers).await?;
     Ok(catalog_response(&headers, state.store.heatmap_catalog().await?))
+}
+
+async fn read_changes(State(state): Shared, headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Result<Json<HeatmapCatalogChanges>, ApiError> {
+    let (_, _) = state.session(&headers).await?;
+    let since = parse_since(&query)?;
+    Ok(Json(state.store.heatmap_catalog_changes(since).await?))
 }
 
 async fn publish_public(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {

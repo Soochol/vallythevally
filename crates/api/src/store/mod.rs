@@ -21,7 +21,7 @@ use crate::secrets::Secret;
 use contract::audit::{AuditEvent, AuditPage};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
-use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
+use contract::heatmap_catalog::{CatalogSymbolReason, CatalogTheme, HeatmapCatalog};
 use contract::session::LoginProvider;
 use contract::ticket::AccountId;
 use contract::vault_blob::VaultBlobView;
@@ -286,6 +286,7 @@ pub struct CatalogVersionRecord {
     pub added: i32,
     pub removed: i32,
     pub changed: i32,
+    pub reasons: Vec<CatalogSymbolReason>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
