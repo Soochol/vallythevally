@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { windowId, type WindowKind, type WindowRef } from "../kinds";
 import type { DockNode, DockPlacement, Rect } from "../placement";
+import { leadRange } from "./axis";
 import { dockMinSize, drawDock, dropTarget, heldMinSize, layoutDock, moveDivider, tabsMinSize, type DockSpace } from "./geometry";
 import { listGroups } from "./tree";
 
@@ -183,4 +184,70 @@ test("높이가 모자란 세로 쌓기는 높이를 넘긴 묶음을 접고, �
   const lone: DockPlacement = { root: group("g1", ["o"]), floats: [] };
   expect(drawDock(lone, at(300, 300))).toEqual({ dock: lone, folds: 0 });
   expect(drawDock(stacked, at(0, 0)).dock).toBe(stacked);
+});
+
+const columnOf = (ratio: number, first: DockNode, second: DockNode): DockNode => ({ kind: "split", dir: "column", ratio, first, second });
+
+test("두 열이 똑같은 높이만큼 넘쳐도 넘치지 않을 때까지 묶음을 탭으로 접고 모든 경계의 leadRange가 열린다", () => {
+  const refs = [
+    ref("c1", "chart"),
+    ref("s1", "screener"),
+    ref("t1", "trades"),
+    ref("b1", "book"),
+    ref("s2", "screener"),
+    ref("t2", "trades"),
+    ref("b2", "book"),
+  ];
+  const saved: DockPlacement = {
+    root: rowOf(
+      0.34,
+      group("g1", ["c1"]),
+      rowOf(
+        0.5,
+        columnOf(0.33, group("g2", ["s1"]), columnOf(0.5, group("g3", ["t1"]), group("g4", ["b1"]))),
+        columnOf(0.33, group("g5", ["s2"]), columnOf(0.5, group("g6", ["t2"]), group("g7", ["b2"]))),
+      ),
+    ),
+    floats: [],
+  };
+  const tight: DockSpace = { area: { w: 1310, h: 720 }, gap: 8, windows: refs };
+  const drawn = drawDock(saved, tight);
+  expect(drawn.folds).toBeGreaterThan(0);
+  expect(undersized(drawn.dock.root, tight)).toEqual([]);
+  const layout = layoutDock(drawn.dock.root, tight.area, tight.gap);
+  expect(layout.gutters.every((gutter) => leadRange(gutter, tight) !== null)).toBe(true);
+  const wide: DockSpace = { area: { w: 1900, h: 1200 }, gap: 8, windows: refs };
+  expect(listGroups(drawDock(saved, wide).dock.root)).toHaveLength(7);
+});
+
+test("두 행이 똑같은 폭만큼 넘쳐도 넘치지 않을 때까지 묶음을 탭으로 접고 모든 경계의 leadRange가 열린다", () => {
+  const refs = [
+    ref("c1", "chart"),
+    ref("b1", "brokers"),
+    ref("s1", "screener"),
+    ref("t1", "trades"),
+    ref("b2", "brokers"),
+    ref("s2", "screener"),
+    ref("t2", "trades"),
+  ];
+  const saved: DockPlacement = {
+    root: columnOf(
+      0.34,
+      group("g1", ["c1"]),
+      columnOf(
+        0.5,
+        rowOf(0.5, group("g2", ["b1"]), rowOf(0.5, group("g3", ["s1"]), group("g4", ["t1"]))),
+        rowOf(0.5, group("g5", ["b2"]), rowOf(0.5, group("g6", ["s2"]), group("g7", ["t2"]))),
+      ),
+    ),
+    floats: [],
+  };
+  const narrow: DockSpace = { area: { w: 860, h: 1000 }, gap: 8, windows: refs };
+  const drawn = drawDock(saved, narrow);
+  expect(drawn.folds).toBeGreaterThan(0);
+  expect(undersized(drawn.dock.root, narrow)).toEqual([]);
+  const layout = layoutDock(drawn.dock.root, narrow.area, narrow.gap);
+  expect(layout.gutters.every((gutter) => leadRange(gutter, narrow) !== null)).toBe(true);
+  const wide: DockSpace = { area: { w: 1400, h: 1000 }, gap: 8, windows: refs };
+  expect(listGroups(drawDock(saved, wide).dock.root)).toHaveLength(7);
 });
