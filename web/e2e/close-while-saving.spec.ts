@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { BrowserContext } from "@playwright/test";
 import type { UiState } from "../src/api/generated/UiState";
-import { cell, expect, expectDesktopVenue, pickDesktopVenue, pollSaved, test } from "./harness";
+import { expectSaved, cell, expect, expectDesktopVenue, pickDesktopVenue, pollSaved, test } from "./harness";
 
 async function useUiStateEndpoint(context: BrowserContext, origin: string): Promise<void> {
   await context.addInitScript(origin => {
@@ -45,7 +45,7 @@ test("앞 저장이 끝나기 전에 탭을 닫아도 마지막 편집이 HTTP�
     await useUiStateEndpoint(context, origin);
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
-    await expect(page.getByRole("contentinfo")).toContainText("저장됨");
+    await expectSaved(page);
     await pickDesktopVenue(page, "KRX");
     await firstPut;
     await pickDesktopVenue(page, "NXT");

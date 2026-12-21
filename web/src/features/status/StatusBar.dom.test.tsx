@@ -127,7 +127,7 @@ test("모든 문제 상태는 위 경고로 가고 아래 상태 줄에는 표�
   expect(within(footer()).queryByTestId("direct-seat-chip")).toBeNull();
 });
 
-test("정상 연결·저장 진행·저장 완료·재무 상태·중계 한도 칩은 상태 줄에 보이고 직결 자리 칩은 없다", () => {
+test("정상 연결·재무 상태·중계 한도 칩은 상태 줄에 보이고 저장 진행·완료 글자와 직결 자리 칩은 없다", () => {
   const client = createTestQueryClient();
   client.setQueryData(financialsQuery({ symbol: "005930", period: "Y" }).queryKey, {
     symbol: "005930",
@@ -179,7 +179,8 @@ test("정상 연결·저장 진행·저장 완료·재무 상태·중계 한도 
       saves: { layout: { kind: "saving" }, ui: { kind: "idle" }, watchlist: { kind: "idle" } },
     }),
   );
-  expect(footer().textContent).toContain("저장 중…");
+  expect(footer().textContent).not.toContain("저장 중");
+  expect(footer().dataset.saveState).toBe("busy");
 
   act(() =>
     usePersistStore.setState({
@@ -187,7 +188,8 @@ test("정상 연결·저장 진행·저장 완료·재무 상태·중계 한도 
       saves: { layout: { kind: "saved", at: Date.now() }, ui: { kind: "idle" }, watchlist: { kind: "idle" } },
     }),
   );
-  expect(footer().textContent).toContain("저장됨");
+  expect(footer().textContent).not.toContain("저장됨");
+  expect(footer().dataset.saveState).toBe("saved");
   expect(within(footer()).getByLabelText("재무 수집 상태")).toBeTruthy();
 
   unmount();

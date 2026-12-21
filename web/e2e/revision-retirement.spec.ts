@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { parseDrawingBody, UNSAVED_PREFIX } from "../src/chart/drawings/outbox";
 import { parseJournalRecord, STAGING_PREFIX } from "../src/chart/drawings/journal";
-import { test, expect, cell, chartOf, shellAlert, type Scenario, pollSaved } from "./harness";
+import { expectSaved, test, expect, cell, chartOf, shellAlert, type Scenario, pollSaved } from "./harness";
 import { settledMirror } from "./drawing-probe";
 
 async function selectLine(page: Page) {
@@ -112,7 +112,7 @@ test("startup legacy read failure then late ACK retains revision maximum for bac
     await expect.poll(() => pendingRecords(page)).toEqual([]);
     const afterDelete = await page.evaluate(id => JSON.parse(localStorage.getItem(`vv.drawing.completed.${id}`) ?? "null"), original.id);
     releaseAck();
-    await expect(other.getByText(/^저장됨$/)).toBeVisible();
+    await expectSaved(other);
     const afterAck = await page.evaluate(id => JSON.parse(localStorage.getItem(`vv.drawing.completed.${id}`) ?? "null"), original.id);
     const serverAfterAck = await storedDrawings(scenario);
     expect(serverAfterAck).toEqual([]);
