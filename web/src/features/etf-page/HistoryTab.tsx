@@ -2,6 +2,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react"
 import { useEtfChanges, useEtfHistory } from "../../api/etf";
 import type { EtfChangeKind } from "../../api/generated/EtfChangeKind";
 import type { EtfChangePair } from "../../api/generated/EtfChangePair";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge, type BadgeTone } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
@@ -95,6 +96,7 @@ function Timeline({
   onPair: (after: string) => void;
   onToggleFullRange: (next: boolean) => void;
 }) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const buttonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const selectedIndex = pairs.findIndex((item) => item === selected);
 
@@ -116,6 +118,51 @@ function Timeline({
     onPair(target.after);
     buttonsRef.current.get(target.after)?.focus();
   };
+
+  if (!desktop) {
+    return (
+      <section className="phone-etf-card" aria-label="날짜 쌍 타임라인">
+        <div className="phone-etf-sec-row">
+          <h3 className="phone-etf-sec-title">수집 날짜 · 최근순</h3>
+          {rangePair !== null && (
+            <button
+              type="button"
+              className="phone-etf-chip-btn"
+              aria-pressed={fullRange}
+              onClick={() => onToggleFullRange(!fullRange)}
+            >
+              전체 구간
+            </button>
+          )}
+        </div>
+        <div className="phone-etf-chip-scroll" role="group" aria-label="날짜 선택">
+          {pairs.map((pair) => {
+            const buys = pair.added + pair.increased;
+            const sells = pair.removed + pair.decreased;
+            const isSelected = !fullRange && pair === selected;
+            return (
+              <button
+                key={pair.after}
+                type="button"
+                className="phone-etf-timeline-chip"
+                data-pair={pair.after}
+                aria-pressed={isSelected}
+                aria-label={`${pair.before}부터 ${pair.after}까지`}
+                onClick={() => onPair(pair.after)}
+              >
+                <span>{pair.after.slice(5)}</span>
+                <span className="etf-pair-counts">
+                  {buys > 0 && <span data-kind="increased">▲{buys}</span>}
+                  {sells > 0 && <span data-kind="decreased">▼{sells}</span>}
+                  {buys === 0 && sells === 0 && <span className="etf-muted">-</span>}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section className="etf-card etf-card-wide" aria-label="날짜 쌍 타임라인">
@@ -286,6 +333,7 @@ function Changes({
   onSort: (key: string) => void;
   onOpenReverse: (stockCode: string) => void;
 }) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const [showAll, setShowAll] = useState(false);
   const changes = useEtfChanges(code, pair);
   const send = useSendSymbol();
@@ -309,6 +357,98 @@ function Changes({
   const { commonScale } = changes.data;
   const segmentedKind: SegmentedKind =
     kindFilter === "buy" || kindFilter === "sell" ? "changed" : kindFilter;
+
+  if (!desktop) {
+    return (
+      <>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={xrayOn}
+          className="phone-etf-switch-row"
+          onClick={() => onXray(xrayOn ? "off" : "on")}
+        >
+          <span>CU 배율 보정 ({formatScale(commonScale)})</span>
+          <span className="phone-etf-switch-pill">{xrayOn ? "켜짐" : "꺼짐"}</span>
+        </button>
+
+        {!xrayOn && noiseCount > 0 && (
+          <UiNotice tone="warning">
+            보정 해제 상태입니다. 유지 종목 {noiseCount}건이 CU 배율 차이로 매수·매도처럼 표시됩니다.
+          </UiNotice>
+        )}
+
+        <div className="phone-etf-chip-scroll" role="group" aria-label="증감 구분 필터">
+          {KIND_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className="phone-etf-chip-btn"
+              aria-pressed={segmentedKind === opt.value}
+              onClick={() => onKindFilter(opt.value)}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        <section className="phone-etf-card" aria-label="종목별 증감">
+          <div className="phone-etf-sec-row">
+            <h3 className="phone-etf-sec-title">바뀐 종목 · {sorted.length}종목</h3>
+            <span className="phone-etf-sec-meta">
+              {pair.before.slice(5)} → {pair.after.slice(5)}
+            </span>
+          </div>
+          {shown.length === 0 ? (
+            <Notice title="선택한 구분의 종목이 없습니다" wide={false} />
+          ) : (
+            <ul className="phone-etf-list" aria-label="종목별 증감 목록">
+              {shown.map((item) => {
+                const { row, kind, change, isScaleNoise } = item;
+                const dir = kind === "increased" ? "up" : kind === "decreased" ? "down" : "flat";
+                return (
+                  <li key={row.code}>
+                    <button
+                      type="button"
+                      className="phone-etf-row-btn"
+                      data-code={row.code}
+                      data-kind={kind}
+                      aria-label={`${row.name} 담은 ETF 보기`}
+                      onClick={() => onOpenReverse(row.code)}
+                    >
+                      <span className="phone-etf-row-main">
+                        <span className="phone-etf-row-title">{row.name}</span>
+                        <span className="phone-etf-row-sub">
+                          <span>{row.code}</span>
+                          <Badge tone={KIND_TONE[kind]}>{KIND_LABEL[kind]}</Badge>
+                          {!xrayOn && isScaleNoise && <Badge tone="warning">CU 노이즈</Badge>}
+                        </span>
+                      </span>
+                      <span className="phone-etf-row-side">
+                        <span className="phone-etf-row-val" data-direction={dir}>
+                          {change === null ? KIND_LABEL[kind] : formatRealChange(change)}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {sorted.length > VISIBLE_ROWS && (
+            <button
+              type="button"
+              className="phone-etf-btn"
+              aria-expanded={showAll}
+              onClick={() => setShowAll(!showAll)}
+            >
+              {showAll ? `상위 ${VISIBLE_ROWS}개만 보기` : `모두 보기 (${sorted.length}개)`}
+            </button>
+          )}
+        </section>
+      </>
+    );
+  }
 
   return (
     <>

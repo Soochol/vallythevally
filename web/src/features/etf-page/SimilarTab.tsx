@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { useEtfSimilar } from "../../api/etf";
 import type { EtfSimilarFund } from "../../api/generated/EtfSimilarFund";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { Badge } from "../ui/Badge";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { HelpTip } from "./HelpTip";
@@ -42,6 +43,7 @@ export function SimilarTab({
   onComparePair,
   onToggleBasket,
 }: SimilarTabProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const query = useEtfSimilar(code);
   const baseItems = useMemo(() => (query.data?.items ?? []).slice(0, TOP_SIMILAR_LIMIT), [query.data]);
   const items = useMemo(() => sortRows(baseItems, state.order, SIMILAR_ACCESSORS), [baseItems, state.order]);
@@ -60,6 +62,47 @@ export function SimilarTab({
   const handleSort = (key: string) => {
     onChange({ order: nextSort(state.order, key) });
   };
+
+  if (!desktop) {
+    return (
+      <section className="phone-etf-card" aria-label="유사 ETF 목록">
+        <div className="phone-etf-sec-row">
+          <h3 className="phone-etf-sec-title">
+            {fundName}와 구성이 비슷한 ETF · 상위 {items.length}개
+          </h3>
+        </div>
+        <ul className="phone-etf-list" aria-label="유사 ETF 목록">
+          {items.map((item) => {
+            const activeShareBps = Math.max(0, FULL_BPS - item.overlapBps);
+            return (
+              <li key={item.fund.code}>
+                <button
+                  type="button"
+                  className="phone-etf-row-btn"
+                  data-code={item.fund.code}
+                  aria-label={`${item.fund.name} 구성 보기`}
+                  onClick={() => onOpenFund(item.fund.code)}
+                >
+                  <span className="phone-etf-row-main">
+                    <span className="phone-etf-row-title">{item.fund.name}</span>
+                    <span className="phone-etf-row-sub">
+                      <span>{item.fund.code}</span>
+                      <span>{item.fund.issuer}</span>
+                      <span>공통 {item.commonCount}개</span>
+                    </span>
+                  </span>
+                  <span className="phone-etf-row-side">
+                    <span className="phone-etf-row-val">겹침 {formatPercent(item.overlapBps)}</span>
+                    <span className="phone-etf-row-note">차별화 {formatPercent(activeShareBps)}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+    );
+  }
 
   return (
     <section className="etf-card etf-card-wide" aria-label="유사 ETF 목록">

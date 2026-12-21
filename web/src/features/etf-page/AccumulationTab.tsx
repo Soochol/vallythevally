@@ -4,6 +4,7 @@ import type { EtfAccumulationDirection } from "../../api/generated/EtfAccumulati
 import type { EtfAccumulationRow } from "../../api/generated/EtfAccumulationRow";
 import type { EtfAccumulationStyle } from "../../api/generated/EtfAccumulationStyle";
 import type { EtfChangeKind } from "../../api/generated/EtfChangeKind";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Badge, type BadgeTone } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
@@ -690,6 +691,7 @@ function AccumulationRows({
 }
 
 export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: AccumulationTabProps) {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const { direction, window: windowOption, scope: style, filters, selected: expanded, order, limit, scale, zoom } = state;
   const [brush, setBrush] = useState<RadarBrushDomain | null>(null);
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
@@ -766,6 +768,173 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
     setHoveredCode(null);
     if (zoom !== "all") onChange({ ...state, zoom: "all" });
   };
+
+  if (!desktop) {
+    const phoneHeading = direction === "buy" ? "여러 ETF가 함께 늘린 종목" : "여러 ETF가 함께 줄인 종목";
+    const phoneVerb = direction === "buy" ? "늘림" : "줄임";
+    return (
+      <>
+        <div className="phone-etf-chip-scroll" role="group" aria-label="함께 산 종목 조건">
+          {DIRECTION_CHOICES.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className="phone-etf-chip-btn"
+              aria-pressed={direction === opt.value}
+              onClick={() => {
+                if (opt.value === direction) return;
+                setBrush(null);
+                setHoveredCode(null);
+                onChange({ ...state, direction: opt.value, filters: [], selected: null, zoom: "all" });
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+          {WINDOW_CHOICES.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className="phone-etf-chip-btn"
+              aria-pressed={windowOption === opt.value}
+              onClick={() => {
+                if (opt.value === windowOption) return;
+                setBrush(null);
+                setHoveredCode(null);
+                onChange({ ...state, window: opt.value, selected: null });
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+          {STYLE_CHOICES.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              className="phone-etf-chip-btn"
+              aria-pressed={style === opt.value}
+              onClick={() => {
+                if (opt.value === style) return;
+                setBrush(null);
+                setHoveredCode(null);
+                onChange({ ...state, scope: opt.value, selected: null });
+              }}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {data !== null && data.rows.length > 0 && (
+          <div className="phone-etf-chip-scroll" role="group" aria-label="동시 매집 필터">
+            {copy.chips.map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                className="phone-etf-chip-btn"
+                aria-pressed={conditions.has(option.value)}
+                onClick={() => toggleCondition(option.value, !conditions.has(option.value))}
+              >
+                {option.label}
+              </button>
+            ))}
+            {hasNonDefault && (
+              <button
+                type="button"
+                className="phone-etf-chip-btn"
+                onClick={() => {
+                  setBrush(null);
+                  setHoveredCode(null);
+                  onChange(DEFAULT_ACCUMULATION_STATE);
+                }}
+              >
+                초기화
+              </button>
+            )}
+          </div>
+        )}
+
+        {query.isPending ? (
+          <Loading label={copy.loadingLabel} />
+        ) : query.isError ? (
+          <Failure what={copy.failureWhat} retry={() => void query.refetch()} />
+        ) : query.data.fromDate === null || query.data.toDate === null ? (
+          <Notice title="수집일이 2일 이상 쌓이면 집계됩니다">
+            {query.data.collectedDays === 0 ? "아직 수집한 날짜가 없습니다" : `현재 수집일 ${query.data.collectedDays}일`}
+          </Notice>
+        ) : query.data.rows.length === 0 ? (
+          <Notice title={copy.emptyTitle}>기간이나 대상 ETF 조건을 바꿔 보세요</Notice>
+        ) : (
+          <section className="phone-etf-card" aria-label={phoneHeading}>
+            <div className="phone-etf-sec-row">
+              <h3 className="phone-etf-sec-title">{phoneHeading}</h3>
+              <span className="phone-etf-sec-meta">{windowOption}일</span>
+            </div>
+            <input
+              type="search"
+              className="phone-etf-search-input"
+              aria-label="종목 검색"
+              placeholder="종목명·코드 검색"
+              value={tableQuery}
+              onChange={(event) => setTableQuery(event.target.value)}
+            />
+            {visibleTableRows.length === 0 ? (
+              <Notice title="선택한 조건에 맞는 종목이 없습니다" wide={false} />
+            ) : (
+              <ul className="phone-etf-list" aria-label={phoneHeading}>
+                {visibleTableRows.map((row) => {
+                  const count = rowEtfCount(row, direction);
+                  const edge = rowEdgeCount(row, direction);
+                  const changeDirection =
+                    row.medianRealChange === null
+                      ? "flat"
+                      : row.medianRealChange > 0
+                        ? "up"
+                        : row.medianRealChange < 0
+                          ? "down"
+                          : "flat";
+                  return (
+                    <li key={row.code}>
+                      <button
+                        type="button"
+                        className="phone-etf-row-btn"
+                        data-code={row.code}
+                        aria-label={`${row.name} 담은 ETF 보기`}
+                        onClick={() => onOpenReverse(row.code)}
+                      >
+                        <span className="phone-etf-row-main">
+                          <span className="phone-etf-row-title">{row.name}</span>
+                          <span className="phone-etf-row-sub">
+                            <span>ETF {count}곳이 {phoneVerb}</span>
+                            {edge > 0 && (
+                              <span>
+                                · {copy.edgeLabel} {edge}
+                              </span>
+                            )}
+                            <span className="etf-ma-cell">
+                              <MaMarks ma={row.ma} />
+                            </span>
+                          </span>
+                        </span>
+                        <span className="phone-etf-row-side">
+                          <span className="phone-etf-row-val" data-direction={changeDirection}>
+                            {row.medianRealChange === null
+                              ? copy.radarNullTick
+                              : formatMedianRealChange(row.medianRealChange)}
+                          </span>
+                          <span className="phone-etf-row-note">{row.code}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        )}
+      </>
+    );
+  }
 
   return (
     <>

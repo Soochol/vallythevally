@@ -247,38 +247,30 @@ export function HoldingsTable({
                 className="etf-holding-row"
                 data-code={holding.code}
                 data-highlighted={hoveredCode === holding.code ? "true" : undefined}
-                onClick={() => onPick(holding)}
               >
-                <div className="etf-holding-main">
-                  <div className="etf-holding-line1">
-                    <span className="etf-rank etf-num">{rank}</span>
-                    <button type="button" className="etf-row-name" aria-label={`${holding.name} 연동 차트로 보내기`}>
-                      {holding.name}
-                    </button>
-                    <span className="etf-holding-weight etf-num">{formatPercent(holding.weightBps)}</span>
-                  </div>
-                  <div className="etf-holding-line2">
-                    <span className="etf-row-code">{holding.code}</span>
-                    <span className="etf-cumulative etf-num">누적 {formatPercent(cumulativeBps)}</span>
-                    <span className="etf-ma-cell">
-                      <MaMarks ma={holding.ma} />
+                <button
+                  type="button"
+                  className="phone-etf-holding-btn"
+                  aria-label={onReverseStock ? `${holding.name} 담은 ETF 보기` : `${holding.name} 보기`}
+                  onClick={() => (onReverseStock ? onReverseStock(holding.code) : onPick(holding))}
+                >
+                  <span className="phone-etf-row-main">
+                    <span className="phone-etf-row-title">
+                      <span className="etf-rank etf-num">{rank}</span> {holding.name}
                     </span>
+                    <span className="phone-etf-row-sub">
+                      <span className="etf-row-code">{holding.code}</span>
+                      <span className="etf-cumulative etf-num">누적 {formatPercent(cumulativeBps)}</span>
+                      <span className="etf-ma-cell">
+                        <MaMarks ma={holding.ma} />
+                      </span>
+                    </span>
+                  </span>
+                  <span className="phone-etf-row-side">
+                    <span className="phone-etf-row-val">{formatPercent(holding.weightBps)}</span>
                     {showFlow && <FlowBadge row={changesByCode.get(holding.code)} />}
-                  </div>
-                </div>
-                {onReverseStock && (
-                  <button
-                    type="button"
-                    className="btn btn-sm etf-holding-reverse"
-                    aria-label={`${holding.name} 역추적`}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onReverseStock(holding.code);
-                    }}
-                  >
-                    역추적
-                  </button>
-                )}
+                  </span>
+                </button>
               </li>
             ))
           )}

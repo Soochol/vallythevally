@@ -9,14 +9,16 @@ import type { EtfFundDetail } from "../../api/generated/EtfFundDetail";
 import type { EtfSharesSeries } from "../../api/generated/EtfSharesSeries";
 import type { EtfSharesStatus } from "../../api/generated/EtfSharesStatus";
 import type { EtfStockHolders } from "../../api/generated/EtfStockHolders";
-import { useMediaQuery } from "../../lib/media";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { ErrorState } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
+import type { PhoneEtfFundTabId, PhoneEtfTabId } from "../phone-shell/routes";
 import { BasketDock } from "./BasketDock";
 import { EtfDetail } from "./EtfDetail";
 import { EtfList } from "./EtfList";
 import { Notice } from "./EtfStates";
 import type { DrillBackAction } from "./FundBar";
+import { PhoneEtfView } from "./PhoneEtfView";
 import { TABS, tabOf } from "./ScopeBar";
 import {
   BASKET_LIMIT,
@@ -183,6 +185,7 @@ export function EtfPage() {
   const [params, setParams] = useSearchParams();
   const [basketNotice, setBasketNotice] = useState<string | null>(null);
   const [railPref, setRailPref] = useState<RailPref>(() => readRailPref());
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const narrow = useMediaQuery(NARROW_QUERY);
   const railId = useId();
 
@@ -244,8 +247,9 @@ export function EtfPage() {
   const selected = list?.find((fund) => fund.code === code) ?? null;
 
   const defaultLanding = code === null && rawTab === null;
-  const defaultAcc = useQuery({ ...etfAccumulationQuery(5, "active"), enabled: defaultLanding });
+  const defaultAcc = useQuery({ ...etfAccumulationQuery(5, "active"), enabled: desktop && defaultLanding });
   const fallbackToFirstFund =
+    desktop &&
     defaultLanding &&
     defaultAcc.data !== undefined &&
     defaultAcc.data.collectedDays < 2 &&
@@ -331,19 +335,30 @@ export function EtfPage() {
   };
 
   const drillFrom = readDrilldownFrom(location.state);
+  const phoneTabLabel = (tab: TabId): string => {
+    if (tab === "holdings") return "구성";
+    if (tab === "history") return "바뀐 종목";
+    if (tab === "shares") return "좌수 · 자금";
+    if (tab === "accumulation") return "함께 산 종목";
+    if (tab === "flows") return "자금 흐름";
+    if (tab === "overlap") return "비교";
+    if (tab === "similar") return "유사 ETF";
+    return "목록";
+  };
   const drillBack: DrillBackAction | null = useMemo(() => {
     if (drillFrom === null) return null;
     const sourceTab = TABS.find((item) => item.id === drillFrom.tab);
     if (sourceTab === undefined) return null;
     return {
-      label: sourceTab.label,
+      label: desktop ? sourceTab.label : phoneTabLabel(sourceTab.id),
       onBack: () => {
         setParams(new URLSearchParams(drillFrom.search), { state: null });
       },
     };
-  }, [drillFrom, setParams]);
+  }, [desktop, drillFrom, setParams]);
 
   const currentOrigin = (): DrilldownFrom => ({ tab: effectiveTab, search: location.search });
+  const phoneOrigin = (tab: TabId): DrilldownFrom => ({ tab, search: location.search });
 
   const toggleBasket = (next: string) => {
     if (basket.includes(next)) {
@@ -416,6 +431,75 @@ export function EtfPage() {
 
   const missingCode = code !== null && selected === null && !isGlobalTab(effectiveTab) && effectiveTab !== "shares";
   const freshnessFund = effectiveFund ?? list?.[0] ?? null;
+
+  if (!desktop) {
+    return (
+      <PhoneEtfView
+        funds={list}
+        fundsError={funds.isError}
+        onRetryFunds={() => void funds.refetch()}
+        code={code}
+        rawTab={rawTab}
+        selectedFund={selected}
+        basket={basket}
+        basketNotice={basketNotice}
+        listState={listState}
+        accumulationState={accumulationState}
+        flowState={flowState}
+        holdingsState={holdingsState}
+        historyState={historyState}
+        sharesState={sharesState}
+        overlapState={overlapState}
+        reverseState={reverseState}
+        similarState={similarState}
+        drillBack={drillBack}
+        onListChange={(next) => replaceCondition(buildQuery({ list: next }))}
+        onAccumulationChange={(next) => replaceCondition(buildQuery({ overrides: { accumulation: next } }))}
+        onFlowChange={(next) => replaceCondition(buildQuery({ overrides: { flows: next } }))}
+        onHoldingsChange={(next) => replaceCondition(buildQuery({ overrides: { holdings: next } }))}
+        onHistoryChange={(next) => replaceCondition(buildQuery({ overrides: { history: next } }))}
+        onSharesChange={(next) => replaceCondition(buildQuery({ overrides: { shares: next } }))}
+        onOverlapChange={(next) => replaceCondition(buildQuery({ overrides: { overlap: next } }))}
+        onReverseChange={(next) => replaceCondition(buildQuery({ overrides: { reverse: next } }))}
+        onSimilarChange={(next) => replaceCondition(buildQuery({ overrides: { similar: next } }))}
+        onNavigateMarketTab={(tab: PhoneEtfTabId) =>
+          pushNavigation(buildQuery({ code: null, tab: tab === "list" ? null : tab, keepTabParams: false }))
+        }
+        onNavigateFundTab={(fundCode: string, tab: PhoneEtfFundTabId) =>
+          pushNavigation(buildQuery({ code: fundCode, tab, keepTabParams: false }))
+        }
+        onOpenFund={(fundCode: string, tab: PhoneEtfFundTabId = "holdings") =>
+          pushNavigation(buildQuery({ code: fundCode, tab, keepTabParams: false }), currentOrigin())
+        }
+        onOpenShares={(fundCode: string) =>
+          pushNavigation(buildQuery({ code: fundCode, tab: "shares", keepTabParams: false }), currentOrigin())
+        }
+        onOpenSimilar={(fundCode: string) =>
+          pushNavigation(buildQuery({ code: fundCode, tab: "similar", keepTabParams: false }), currentOrigin())
+        }
+        onOpenOverlap={() =>
+          pushNavigation(buildQuery({ code: null, tab: "overlap", keepTabParams: false }), currentOrigin())
+        }
+        onOpenReverse={(stockCode, fundCode, originTab) =>
+          pushNavigation(
+            buildQuery({
+              code: fundCode,
+              tab: "reverse",
+              keepTabParams: false,
+              overrides: { reverse: { stock: stockCode, hstyle: "all", order: null } },
+            }),
+            originTab !== undefined ? phoneOrigin(originTab) : currentOrigin(),
+          )
+        }
+        onStock={(next) =>
+          pushNavigation(buildQuery({ overrides: { reverse: { ...reverseState, stock: next } } }))
+        }
+        onToggleBasket={toggleBasket}
+        onClearBasket={clearBasket}
+        onComparePair={handleComparePair}
+      />
+    );
+  }
 
   return (
     <PageFrame
