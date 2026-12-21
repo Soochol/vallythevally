@@ -11,6 +11,7 @@ export interface PhoneShellHeaderProps {
   readonly titleSlot?: ReactNode;
   readonly statusSlot?: ReactNode;
   readonly actions?: ReactNode;
+  readonly hideSearch?: boolean;
   readonly onOpenMenu: () => void;
   readonly onOpenHome?: () => void;
   readonly onOpenSearch: () => void;
@@ -24,6 +25,7 @@ export function PhoneShellHeader({
   titleSlot,
   statusSlot,
   actions,
+  hideSearch = false,
   onOpenMenu,
   onOpenHome,
   onOpenSearch,
@@ -64,14 +66,16 @@ export function PhoneShellHeader({
       <div className="phone-shell-header-actions">
         {actions}
         <ShellAlertButton variant="phone" />
-        <button
-          type="button"
-          className="phone-shell-icon-btn"
-          aria-label="종목 검색"
-          onClick={onOpenSearch}
-        >
-          <SearchIcon size={20} />
-        </button>
+        {!hideSearch && (
+          <button
+            type="button"
+            className="phone-shell-icon-btn"
+            aria-label="종목 검색"
+            onClick={onOpenSearch}
+          >
+            <SearchIcon size={20} />
+          </button>
+        )}
       </div>
     </header>
   );

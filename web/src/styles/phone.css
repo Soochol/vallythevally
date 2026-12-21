@@ -454,6 +454,16 @@ button.phone-matrix-cell {
   display: none;
 }
 
+.phone-shell-pane[data-phone-chrome="self"] > .page-stage {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
 .phone-shell-screen {
   display: flex;
   flex: 1 1 0;
@@ -643,6 +653,22 @@ button.phone-matrix-cell {
   height: 4px;
   border-radius: var(--r-s);
   background: var(--line-strong);
+}
+
+.phone-sheet-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--touch-min);
+  padding: 0 var(--s1) var(--s1) var(--s3);
+}
+
+.phone-sheet-title {
+  margin: 0;
+  font-size: var(--fs-l);
+  font-weight: 600;
+  color: var(--text);
 }
 
 .phone-menu-body {
