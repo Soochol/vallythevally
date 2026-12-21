@@ -3,7 +3,7 @@ import { TOOLS } from "../chart/drawings/tools";
 import { PERIODS } from "./symbol";
 import {
   actualKeys, addKey, ariaShortcutsOf, DEFAULT_KEYS, findAction, HOTKEY_ACTIONS, hotkeyAction, keyCapsLabel, keyLabel, keyOf, matchDrawingHotkey, matchHotkey,
-  matchWatchRowHotkey, moveKey, parseHotkeys, parseKey, periodActionId, removeKey, resetAction, resetAllActions, searchTitle, toolActionId, type KeyLike, type HotkeyOverrides,
+  matchWatchRowHotkey, moveKey, ownerOf, parseHotkeys, parseKey, periodActionId, removeKey, resetAction, resetAllActions, searchTitle, toolActionId, type KeyLike, type HotkeyOverrides,
 } from "./hotkeys";
 
 const key = (code: string, mods: Partial<KeyLike> = {}): KeyLike => ({ code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...mods });
@@ -25,8 +25,8 @@ describe("동작 목록", () => {
     expect(all.every((k) => parseKey(k) !== null)).toBe(true);
   });
 
-  test("10분·분기·연은 기본 키가 없다", () => {
-    for (const p of ["10m", "Q", "Y"] as const) expect(DEFAULT_KEYS[periodActionId(p)]).toEqual([]);
+  test("분기·연은 기본 키가 없다", () => {
+    for (const p of ["Q", "Y"] as const) expect(DEFAULT_KEYS[periodActionId(p)]).toEqual([]);
   });
 });
 
@@ -62,7 +62,8 @@ describe("관심종목 줄 키", () => {
     expect(addKey({}, "watchCompare", "ArrowUp").kind).toBe("locked");
     expect(addKey({}, periodActionId("10m"), "Backspace").kind).toBe("locked");
     expect(addKey({}, periodActionId("10m"), "Shift+Enter").kind).toBe("locked");
-    expect(parseHotkeys({ watchRemove: ["Backspace", "Delete"], "period:10m": ["Backspace"] })).toEqual({ hotkeys: { watchRemove: ["Backspace", "Delete"] }, clean: false });
+    expect(parseHotkeys({ watchRemove: ["Backspace", "Delete"], "period:10m": ["Backspace"] })).toEqual({ hotkeys: { "period:10m": [], watchRemove: ["Backspace", "Delete"] }, clean: false });
+    expect(parseHotkeys({ watchRemove: ["Backspace", "Delete"], "period:Q": ["Backspace"] })).toEqual({ hotkeys: { watchRemove: ["Backspace", "Delete"] }, clean: false });
     expect(parseHotkeys({ watchRemove: ["Backspace"] })).toEqual({ hotkeys: { watchRemove: ["Backspace"] }, clean: true });
   });
 });
@@ -87,14 +88,25 @@ describe("기본 키는 지금의 단축키와 같다", () => {
     expect(global(key("BracketLeft"))).toEqual({ kind: "periodStep", step: -1 });
   });
 
-  test("숫자는 분봉이다. Shift를 붙이면 15·30·60분", () => {
+  test("숫자 1~7은 순서대로 분봉이고 8·9와 옛 Shift+숫자는 비어 있다", () => {
     expect(global(key("Digit1"))).toEqual({ kind: "period", period: "1m" });
-    expect(global(key("Digit5"))).toEqual({ kind: "period", period: "5m" });
-    expect(global(key("Digit1", { shiftKey: true }))).toEqual({ kind: "period", period: "15m" });
-    expect(global(key("Digit3", { shiftKey: true }))).toEqual({ kind: "period", period: "30m" });
-    expect(global(key("Digit6", { shiftKey: true }))).toEqual({ kind: "period", period: "60m" });
-    expect(global(key("Digit6"))).toBeNull();
+    expect(global(key("Digit2"))).toEqual({ kind: "period", period: "3m" });
+    expect(global(key("Digit3"))).toEqual({ kind: "period", period: "5m" });
+    expect(global(key("Digit4"))).toEqual({ kind: "period", period: "10m" });
+    expect(global(key("Digit5"))).toEqual({ kind: "period", period: "15m" });
+    expect(global(key("Digit6"))).toEqual({ kind: "period", period: "30m" });
+    expect(global(key("Digit7"))).toEqual({ kind: "period", period: "60m" });
+    expect(global(key("Digit8"))).toBeNull();
+    expect(global(key("Digit9"))).toBeNull();
     expect(global(key("Digit1", { ctrlKey: true }))).toBeNull();
+    for (const code of ["Digit1", "Digit3", "Digit6"] as const) {
+      const shifted = key(code, { shiftKey: true });
+      expect(findAction(shifted, DEFAULT_KEYS, "desktop")).toBeNull();
+      expect(global(shifted)).toBeNull();
+      expect(drawing(shifted)).toBeNull();
+      expect(matchWatchRowHotkey(shifted, DEFAULT_KEYS)).toBeNull();
+      expect(ownerOf(DEFAULT_KEYS, `Shift+${code}`)).toBeUndefined();
+    }
   });
 
   test("Alt+W는 데스크톱에서만 관심종목 창 보이기, W만 누르면 주봉", () => {
@@ -209,9 +221,9 @@ describe("키 글자", () => {
 
 describe("키 더하기", () => {
   test("빈 키에 Q를 더하면 된다", () => {
-    const result = addKey({}, periodActionId("10m"), "KeyQ");
+    const result = addKey({}, periodActionId("Q"), "KeyQ");
     expect(result.kind).toBe("added");
-    if (result.kind === "added") expect(keysOf(result.hotkeys, periodActionId("10m"))).toEqual(["KeyQ"]);
+    if (result.kind === "added") expect(keysOf(result.hotkeys, periodActionId("Q"))).toEqual(["KeyQ"]);
   });
 
   test("일에 W를 더하면 주가 쓴다고 알린다", () => {
@@ -257,9 +269,9 @@ describe("옮기기·빼기·기본값", () => {
   });
 
   test("쓰는 동작이 없으면 옮기기는 더하기와 같고, 바꿀 수 없는 키는 그대로 둔다", () => {
-    expect(keysOf(moveKey({}, periodActionId("10m"), "KeyQ"), periodActionId("10m"))).toEqual(["KeyQ"]);
+    expect(keysOf(moveKey({}, periodActionId("Q"), "KeyQ"), periodActionId("Q"))).toEqual(["KeyQ"]);
     const o = {};
-    expect(moveKey(o, periodActionId("10m"), "Escape")).toBe(o);
+    expect(moveKey(o, periodActionId("Q"), "Escape")).toBe(o);
   });
 
   test("빼면 그 동작은 키가 없다", () => {
@@ -293,5 +305,28 @@ describe("옮기기·빼기·기본값", () => {
     o = resetAction(o, "period:D");
     const all = Object.values(actualKeys(o)).flat();
     expect(new Set(all).size).toBe(all.length);
+  });
+});
+
+describe("저장한 단축키 불러오기", () => {
+  test("사용자가 새 기본 키를 다른 동작에 지정해 두었으면 사용자 지정이 남고 새 기본 키 쪽이 비워진다", () => {
+    const first = parseHotkeys({ toggleLog: ["Digit4"] });
+    expect(first).toEqual({ hotkeys: { "period:10m": [], toggleLog: ["Digit4"] }, clean: true });
+    expect(parseHotkeys(first.hotkeys)).toEqual(first);
+
+    const multi = parseHotkeys({ "tool:text": ["Digit2", "Digit6"] });
+    expect(multi).toEqual({ hotkeys: { "period:3m": [], "period:30m": [], "tool:text": ["Digit2", "Digit6"] }, clean: true });
+    expect(parseHotkeys(multi.hotkeys)).toEqual(multi);
+
+    const customMinutes = parseHotkeys({ "period:10m": ["KeyQ"], "period:3m": ["Alt+Digit3"] });
+    expect(customMinutes).toEqual({ hotkeys: { "period:3m": ["Alt+Digit3"], "period:10m": ["KeyQ"] }, clean: true });
+    expect(parseHotkeys(customMinutes.hotkeys)).toEqual(customMinutes);
+  });
+
+  test("사용자가 지정한 두 동작이 같은 키로 겹치면 앞쪽 동작에 남고 clean은 false다", () => {
+    expect(parseHotkeys({ "period:D": ["KeyQ"], "tool:text": ["KeyQ", "KeyE"] })).toEqual({
+      hotkeys: { "period:D": ["KeyQ"], "tool:text": ["KeyE"] },
+      clean: false,
+    });
   });
 });

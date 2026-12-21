@@ -100,7 +100,7 @@ test("토글 꺼짐이면 과거 일봉에서 5분봉으로 바꿔도 최신 봉
   await scrollTo(page, 1, 10);
 
   await cell(page, 1).focus();
-  await page.keyboard.press("5");
+  await page.keyboard.press("3");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toBeHidden();
@@ -115,7 +115,7 @@ test("토글 켜짐에서 최신 봉을 보고 있으면 주기를 바꿔도 마
   await ready(page);
 
   await cell(page, 1).focus();
-  await page.keyboard.press("5");
+  await page.keyboard.press("3");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toBeHidden();
@@ -160,7 +160,7 @@ test("토글 켜짐에서 과거 일봉을 5분봉으로 바꾸면 일반 5분 �
   await scrollTo(page, 1, 10);
 
   await cell(page, 1).focus();
-  await page.keyboard.press("5");
+  await page.keyboard.press("3");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toContainText(date);
@@ -205,7 +205,7 @@ test("토글 켜짐에서 1년 밖 과거 일봉을 5분봉으로 바꾸면 최�
 
   const held = scenario.hold("/api/bars/jump");
   await cell(page, 1).focus();
-  await page.keyboard.press("5");
+  await page.keyboard.press("3");
   await held.received;
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "true");
@@ -237,7 +237,7 @@ test("토글 켜짐에서 휴장일 분봉 응답이 직전 영업일 봉만 주
 
   await scrollTo(page, 1, 8);
   await cell(page, 1).focus();
-  await page.keyboard.press("5");
+  await page.keyboard.press("3");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toContainText(targetDate);
@@ -374,11 +374,11 @@ test("토글 켜짐에서 5분→15분→30분을 빠르게 연속 전환해도 
 
   const held15m = scenario.hold((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "15m");
   await cell(page, 1).focus();
-  await page.keyboard.press("Shift+Digit1");
+  await page.keyboard.press("5");
   await held15m.received;
   await expect(chartOf(cell(page, 1))).toHaveAttribute("data-bar-count", "0");
 
-  await page.keyboard.press("Shift+Digit3");
+  await page.keyboard.press("6");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /30분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBe(expected30mT);
@@ -386,7 +386,7 @@ test("토글 켜짐에서 5분→15분→30분을 빠르게 연속 전환해도 
 
 for (const { key, period, name } of [
   { key: "1", period: "1m", name: "1분" },
-  { key: "Shift+Digit1", period: "15m", name: "15분" },
+  { key: "5", period: "15m", name: "15분" },
 ] as const) {
   test(`토글 꺼짐이면 과거 날짜로 스크롤한 5분봉을 ${name}으로 바꿔도 바로가기 모드 없이 최신 봉을 보인다`, async ({ page, scenario }) => {
     seed(scenario, [{ id: "cell-0", symbol: SYMBOL, period: "5m" }], false);
@@ -435,7 +435,7 @@ test("토글 켜짐에서 과거 날짜로 스크롤한 5분봉을 1분·15분�
   await expect.poll(async () => (await viewOf(page, 1)).edgeT).toBeLessThan(scrolledInterval.end);
   expect((await viewOf(page, 1)).edgeT!).toBeGreaterThanOrEqual(scrolledInterval.start);
 
-  await page.keyboard.press("Shift+Digit1");
+  await page.keyboard.press("5");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /15분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toBeHidden();
@@ -476,7 +476,7 @@ test("토글 켜짐에서 2거래일 전으로 스크롤한 1분봉을 3분봉�
   await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe(targetDate);
 
   await cell(page, 1).focus();
-  await page.keyboard.press("3");
+  await page.keyboard.press("2");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /3분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toBeHidden();
@@ -530,7 +530,7 @@ test("토글 켜짐에서 실시간 분봉 이어 받기가 한도를 넘으면 
   await expect.poll(async () => formatBarTime((await viewOf(page, 1)).edgeT!, "D")).toBe(targetDate);
 
   await cell(page, 1).focus();
-  await page.keyboard.press("3");
+  await page.keyboard.press("2");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /3분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toBeHidden();

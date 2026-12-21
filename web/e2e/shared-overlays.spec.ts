@@ -44,9 +44,9 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   await minutes.click();
   await page.getByRole("menuitemradio", { name: "10분", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-label", /10분/);
-  await minutes.click(); await page.keyboard.press("Shift+Digit3");
+  await minutes.click(); await page.keyboard.press("Digit6");
   await expect(cell(page)).toHaveAttribute("aria-label", /30분/);
-  await minutes.click(); await page.keyboard.press("Digit5");
+  await minutes.click(); await page.keyboard.press("Digit3");
   await expect(cell(page)).toHaveAttribute("aria-label", /5분/);
   await periods.getByRole("button", { name: "일", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);

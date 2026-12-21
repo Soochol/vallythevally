@@ -786,7 +786,7 @@ test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주�
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
   const clockBeforePeriodSwitch = (await replayToolbar(page).getByTestId("tick-replay-clock").textContent())!;
   await cell(page).click({ position: { x: 40, y: 40 } });
-  await page.keyboard.press("Digit5");
+  await page.keyboard.press("Digit3");
   await expect(cell(page)).toHaveAttribute("aria-label", / 5분$/);
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText(clockBeforePeriodSwitch);
   await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
@@ -794,7 +794,7 @@ test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주�
   await expect(chartHost(page)).toHaveAttribute("data-bar-count", "4");
   await expect(chartHost(page)).toHaveAttribute("data-forming-volume", "1450");
 
-  await page.keyboard.press("Digit3");
+  await page.keyboard.press("Digit2");
   await expect(cell(page)).toHaveAttribute("aria-label", / 3분$/);
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText(clockBeforePeriodSwitch);
   await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
@@ -868,12 +868,12 @@ test("아카이브 날짜에서 틱 복기를 시작하면 전일 종가가 맞�
   await expect(chartHost(page)).toHaveAttribute("data-known-bar-count", "81");
 
   await cell(page).click({ position: { x: 40, y: 40 } });
-  await page.keyboard.press("Digit3");
+  await page.keyboard.press("Digit2");
   await expect(cell(page)).toHaveAttribute("aria-label", / 3분$/);
   await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
   await expect.poll(async () => Number(await chartHost(page).getAttribute("data-known-bar-count"))).toBeGreaterThan(1);
 
-  await page.keyboard.press("Shift+Digit3");
+  await page.keyboard.press("Digit6");
   await expect(cell(page)).toHaveAttribute("aria-label", / 30분$/);
   await expect(chartHost(page)).toHaveAttribute("data-tick-replay", "active");
   await expect.poll(async () => Number(await chartHost(page).getAttribute("data-known-bar-count"))).toBeGreaterThan(1);

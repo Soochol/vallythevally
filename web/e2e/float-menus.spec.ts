@@ -117,9 +117,9 @@ test("분봉 버튼은 마지막 분봉으로 바로 바꾸고, 분봉일 때 �
   await minutes.click();
   await expect(menu).toBeVisible();
   const items = menu.getByRole("menuitemradio");
-  await expect(items).toHaveText(["1분1", "3분3", "5분5", "10분", "15분Shift+1", "30분Shift+3", "60분Shift+6"]);
+  await expect(items).toHaveText(["1분1", "3분2", "5분3", "10분4", "15분5", "30분6", "60분7"]);
   await expect(menu.getByRole("menuitemradio", { name: "3분", exact: true })).toHaveAttribute("aria-checked", "true");
-  await expect(menu.getByRole("menuitemradio", { name: "30분", exact: true })).toHaveAttribute("aria-keyshortcuts", "Shift+3");
+  await expect(menu.getByRole("menuitemradio", { name: "30분", exact: true })).toHaveAttribute("aria-keyshortcuts", "6");
   await expect(menu.getByRole("menuitemcheckbox")).toHaveCount(0);
   const boxes = await Promise.all((await items.all()).map((item) => item.boundingBox()));
   for (const [i, box] of boxes.entries()) {
@@ -141,7 +141,7 @@ test("분봉 버튼은 마지막 분봉으로 바로 바꾸고, 분봉일 때 �
   await expect(minutes).toHaveText("10분");
   await expect(menu).toBeHidden();
 
-  await page.keyboard.press("Shift+Digit6");
+  await page.keyboard.press("Digit7");
   await expect(cell(page)).toHaveAttribute("aria-label", / 60분$/);
   await expect(minutes).toHaveText("60분");
   await page.keyboard.press("KeyD");

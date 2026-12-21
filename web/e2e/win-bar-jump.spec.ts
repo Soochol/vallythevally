@@ -562,8 +562,8 @@ test("과거 보기 중 분봉 주기를 바꿔도 과거 날짜·칩·비교 �
   await cell(page, 2).focus();
   const switches: readonly { key: string; period: Period; label: RegExp }[] = [
     { key: "1", period: "1m", label: /1분$/ },
-    { key: "3", period: "3m", label: /3분$/ },
-    { key: "Shift+Digit1", period: "15m", label: /15분$/ },
+    { key: "2", period: "3m", label: /3분$/ },
+    { key: "5", period: "15m", label: /15분$/ },
   ];
   for (const next of switches) {
     await page.keyboard.press(next.key);
@@ -659,7 +659,7 @@ test("과거 보기 스크롤 전환 뒤 우측 끝으로 돌아와 분봉 주�
   await scrollTo(page, 2, 0);
   await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(end1m);
 
-  await page.keyboard.press("3");
+  await page.keyboard.press("2");
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /3분$/);
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(lastBarOfDate(scenario, date, "3m"));
@@ -702,7 +702,7 @@ test("과거 보기 중 실패한 분봉 전환 뒤 다른 분봉으로 바꾸�
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 2)).toContainText(date);
 
-  await page.keyboard.press("3");
+  await page.keyboard.press("2");
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /3분$/);
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 2)).toContainText(date);
@@ -811,7 +811,7 @@ test("과거 보기 중 다른 날짜 점프가 실패해도 뒤이어 분봉 �
   await expect(badge(page, 2)).toContainText(firstDate);
 
   await cell(page, 2).focus();
-  await page.keyboard.press("Shift+Digit1");
+  await page.keyboard.press("5");
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /15분$/);
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect.poll(async () => (await viewOf(page, 2)).edgeT).toBe(lastBarOfDate(scenario, firstDate, "15m"));
@@ -1038,7 +1038,7 @@ test("과거 보기 중 앞 날짜로 스크롤하면 기준일은 고정되고 
 
   const scrolled1m = (await viewOf(page, 1)).edgeT!;
   const interval1m = barInterval(scrolled1m, "1m");
-  await page.keyboard.press("3");
+  await page.keyboard.press("2");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /3분$/);
   await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
   await expect(badge(page, 1)).toContainText("2026-11-05");

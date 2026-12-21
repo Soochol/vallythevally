@@ -68,11 +68,12 @@ export const toolActionId = (tool: DrawingTool) => `tool:${tool}`;
 
 const PERIOD_DEFAULT_KEYS: Partial<Record<Period, readonly KeyString[]>> = {
   "1m": ["Digit1"],
-  "3m": ["Digit3"],
-  "5m": ["Digit5"],
-  "15m": ["Shift+Digit1"],
-  "30m": ["Shift+Digit3"],
-  "60m": ["Shift+Digit6"],
+  "3m": ["Digit2"],
+  "5m": ["Digit3"],
+  "10m": ["Digit4"],
+  "15m": ["Digit5"],
+  "30m": ["Digit6"],
+  "60m": ["Digit7"],
   D: ["KeyD"],
   W: ["KeyW"],
   M: ["KeyM"],
@@ -311,12 +312,24 @@ export function parseHotkeys(raw: unknown): { hotkeys: HotkeyOverrides; clean: b
     given.set(id, kept);
   }
   const claimed = new Set<KeyString>();
-  const hotkeys: Record<string, readonly KeyString[]> = {};
+  const resolved = new Map<string, readonly KeyString[]>();
   for (const a of HOTKEY_ACTIONS) {
-    const wanted = given.get(a.id) ?? a.defaults;
+    const wanted = given.get(a.id);
+    if (wanted === undefined) continue;
     const kept = wanted.filter((key) => !claimed.has(key));
     if (kept.length !== wanted.length) clean = false;
     kept.forEach((key) => claimed.add(key));
+    resolved.set(a.id, kept);
+  }
+  for (const a of HOTKEY_ACTIONS) {
+    if (resolved.has(a.id)) continue;
+    const kept = a.defaults.filter((key) => !claimed.has(key));
+    kept.forEach((key) => claimed.add(key));
+    resolved.set(a.id, kept);
+  }
+  const hotkeys: Record<string, readonly KeyString[]> = {};
+  for (const a of HOTKEY_ACTIONS) {
+    const kept = resolved.get(a.id) ?? [];
     if (!sameList(kept, a.defaults)) hotkeys[a.id] = kept;
   }
   return { hotkeys, clean };

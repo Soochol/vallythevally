@@ -101,7 +101,7 @@ test("둘째 차트 위에 포인터를 올리면 봉 주기 단축키가 둘째
   await expect(periodButton(page, "일", 1)).toHaveAttribute("aria-pressed", "true");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 일$/);
 
-  await page.keyboard.press("Digit5");
+  await page.keyboard.press("Digit3");
   await expect(periodButton(page, "분봉", 2)).toHaveText("5분");
   await expect(periodButton(page, "분봉", 2)).toHaveAttribute("aria-pressed", "true");
   await expect(cell(page, 2)).toHaveAttribute("aria-label", / 5분$/);
@@ -113,4 +113,43 @@ test("둘째 차트 위에 포인터를 올리면 봉 주기 단축키가 둘째
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 주$/);
   await expect(periodButton(page, "분봉", 2)).toHaveText("5분");
   await expect(cell(page, 2)).toHaveAttribute("aria-label", / 5분$/);
+});
+
+test("숫자 1~7은 분봉 주기를 순서대로 바꾸고 옛 Shift+숫자와 입력 칸 초점에서는 바뀌지 않는다", async ({ page, scenario }) => {
+  seed(scenario, {});
+  await open(page);
+  const minutes = periodButton(page, "분봉");
+  const expected: readonly [string, string][] = [
+    ["Digit1", "1분"],
+    ["Digit2", "3분"],
+    ["Digit3", "5분"],
+    ["Digit4", "10분"],
+    ["Digit5", "15분"],
+    ["Digit6", "30분"],
+    ["Digit7", "60분"],
+  ];
+  for (const [code, label] of expected) {
+    await page.keyboard.press(code);
+    await expect(minutes).toHaveText(label);
+    await expect(minutes).toHaveAttribute("aria-pressed", "true");
+    await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
+  }
+
+  await page.keyboard.press("KeyD");
+  await expect(periodButton(page, "일")).toHaveAttribute("aria-pressed", "true");
+  for (const code of ["Shift+Digit1", "Shift+Digit3", "Shift+Digit6"]) {
+    await page.keyboard.press(code);
+  }
+  await expect(periodButton(page, "일")).toHaveAttribute("aria-pressed", "true");
+  await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
+
+  await cell(page).locator("[data-inline-symbol-trigger]").click();
+  const input = page.getByTestId("inline-symbol-input");
+  await expect(input).toBeFocused();
+  for (const code of ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7"]) {
+    await page.keyboard.press(code);
+  }
+  await expect(input).toHaveValue("1234567");
+  await expect(periodButton(page, "일")).toHaveAttribute("aria-pressed", "true");
+  await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
 });
