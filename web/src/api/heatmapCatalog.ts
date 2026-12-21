@@ -3,17 +3,27 @@ import { isPublicMode } from "./serverMode";
 import type { CatalogConflict } from "./generated/contract/CatalogConflict";
 import type { CatalogTheme } from "./generated/contract/CatalogTheme";
 import type { HeatmapCatalog } from "./generated/contract/HeatmapCatalog";
+import type { HeatmapCatalogChanges } from "./generated/contract/HeatmapCatalogChanges";
 import type { HeatmapCatalogPublish } from "./generated/contract/HeatmapCatalogPublish";
 import { ApiRequestError, getJson, responseError } from "./http";
 
 export const HEATMAP_CATALOG_PATH = "/v1/heatmap/catalog";
+export const HEATMAP_CATALOG_CHANGES_PATH = "/v1/heatmap/catalog/changes";
 export const HEATMAP_CATALOG_KEY = ["heatmap-catalog"] as const;
 export const HEATMAP_CATALOG_STALE_MS = 5 * 60_000;
+
+export function fetchHeatmapCatalog(signal?: AbortSignal): Promise<HeatmapCatalog> {
+  return getJson<HeatmapCatalog>(HEATMAP_CATALOG_PATH, signal);
+}
+
+export function fetchHeatmapCatalogChanges(since: number, signal?: AbortSignal): Promise<HeatmapCatalogChanges> {
+  return getJson<HeatmapCatalogChanges>(`${HEATMAP_CATALOG_CHANGES_PATH}?since=${since}`, signal);
+}
 
 export const heatmapCatalogQuery = (enabled: boolean = isPublicMode()) =>
   queryOptions({
     queryKey: HEATMAP_CATALOG_KEY,
-    queryFn: ({ signal }) => getJson<HeatmapCatalog>(HEATMAP_CATALOG_PATH, signal),
+    queryFn: ({ signal }) => fetchHeatmapCatalog(signal),
     staleTime: HEATMAP_CATALOG_STALE_MS,
     enabled,
   });
