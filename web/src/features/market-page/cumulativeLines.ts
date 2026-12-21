@@ -3,6 +3,13 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { MarketOverviewCreditDay } from "../../api/generated/MarketOverviewCreditDay";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import type { MarketOverviewInvestorDay } from "../../api/generated/MarketOverviewInvestorDay";
+import {
+  computeFoldedTimeTicks,
+  computeTimeDomain,
+  computeTimeScale,
+  computeTimeTicks,
+  formatMinuteClock,
+} from "../../lib/intradayTimeAxis";
 import { kstIsoDate } from "../../lib/kst";
 import { formatKstClock } from "../../lib/time";
 import { crossesYear, isLastOfUnit, type FlowUnit } from "./flowPeriod";
@@ -51,9 +58,51 @@ export interface AxisMark {
   label: string;
 }
 
+export type FlowXAxis =
+  | { readonly kind: "intraday"; readonly dayStart: number; readonly latestAt: number; readonly lastStopAt: number }
+  | { readonly kind: "linear" };
+
+export interface PlotFoldBand {
+  readonly x: number;
+  readonly width: number;
+  readonly markX: number;
+}
+
+export interface PlotXTick {
+  readonly key: number;
+  readonly label: string;
+  readonly x: number;
+}
+
+export interface PlotXRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+export type PlotXProjection =
+  | {
+      readonly kind: "intraday";
+      readonly width: number;
+      readonly fold: PlotFoldBand | null;
+      readonly shownRight: number;
+      readonly ticks: readonly PlotXTick[];
+      xOf(at: number): number;
+      atOf(x: number): number | null;
+    }
+  | {
+      readonly kind: "linear";
+      readonly width: number;
+      readonly fold: null;
+      readonly shownRight: number;
+      readonly labels: readonly string[];
+      xOf(at: number): number;
+      atOf(x: number): number;
+    };
+
 export interface FlowChart {
   from: number;
   to: number;
+  xAxis: FlowXAxis;
   stops: readonly AxisMark[];
   series: Record<LineKey, readonly (readonly PlotPoint[])[]>;
   levels: readonly PlotPoint[];
@@ -115,16 +164,22 @@ export const intradayValue = (point: MarketOverviewIntradayPoint, key: LineKey):
 
 export function intradayChart(day: KstDate, points: readonly MarketOverviewIntradayPoint[], minuteBars: readonly Bar[]): FlowChart | null {
   const ordered = points.toSorted((a, b) => a.at - b.at);
+  const plottedPoints = ordered.filter((point) => LINE_KEYS.some((key) => intradayValue(point, key) !== null));
+  const lastStop = plottedPoints.at(-1);
+  if (lastStop === undefined) return null;
   const series = byLine((key) => segmentsOf(ordered.map((point) => ({ at: point.at, value: intradayValue(point, key) }))));
-  if (LINE_KEYS.every((key) => series[key].length === 0)) return null;
   const dayStart = Date.parse(`${day}T00:00:00+09:00`) / 1000;
   const [from, to] = [dayStart + SESSION_OPEN_SECONDS, dayStart + SESSION_CLOSE_SECONDS];
+  const levels = minuteBars.filter((bar) => bar.t >= from && bar.t <= to).map((bar) => ({ at: bar.t, value: bar.c }));
+  const lastStopAt = lastStop.at;
+  const latestAt = Math.max(lastStopAt, levels.at(-1)?.at ?? lastStopAt);
   return {
     from,
     to,
-    stops: ordered.map(({ at }) => ({ at, label: formatKstClock(at) })),
+    xAxis: { kind: "intraday", dayStart, latestAt, lastStopAt },
+    stops: plottedPoints.map(({ at }) => ({ at, label: formatKstClock(at) })),
     series,
-    levels: minuteBars.filter((bar) => bar.t >= from && bar.t <= to).map((bar) => ({ at: bar.t, value: bar.c })),
+    levels,
     markLabel: formatKstClock,
   };
 }
@@ -157,6 +212,7 @@ export function periodChart(investors: readonly MarketOverviewInvestorDay[], day
   return {
     from: 0,
     to: dates.length,
+    xAxis: { kind: "linear" },
     stops: [...kept].map((at) => ({ at, label: at === 0 && dateBefore === undefined ? "시작" : dotted(labelAt(at)) })),
     series: {
       ...byLine((): PlotPoint[][] => []),
@@ -186,6 +242,7 @@ export function creditChart(days: readonly MarketOverviewCreditDay[], unit: Flow
   return {
     from: 0,
     to: dates.length,
+    xAxis: { kind: "linear" },
     stops: [...kept].map((at) => ({ at, label: dotted(axis[at]!) })),
     series: { ...empty, credit: segmentsOf(changes.filter(({ at }) => kept.has(at))) },
     levels: [],
@@ -213,21 +270,90 @@ export function levelsRange(chart: FlowChart, { from, to }: PlotRange, including
   };
 }
 
-export const xFraction = (range: PlotRange, at: number): number => (at - range.from) / Math.max(range.to - range.from, 1);
+export const xFraction = (range: PlotXRange, at: number): number => (at - range.from) / Math.max(range.to - range.from, 1);
 
 export const yFraction = (range: PlotRange, value: number): number => (range.max === range.min ? 0.5 : 1 - (value - range.min) / (range.max - range.min));
 
-const coordinates = ({ at, value }: PlotPoint, range: PlotRange, frame: Frame): string =>
-  `${(xFraction(range, at) * frame.width).toFixed(1)} ${(yFraction(range, value) * frame.height).toFixed(1)}`;
+export function buildPlotXProjection(chart: FlowChart, xRange: PlotXRange, width: number): PlotXProjection {
+  const plotWidth = Math.max(1, width);
+  switch (chart.xAxis.kind) {
+    case "intraday": {
+      const { dayStart, latestAt, lastStopAt } = chart.xAxis;
+      const latestMinute = (latestAt - dayStart) / 60;
+      const lastStopMinute = (lastStopAt - dayStart) / 60;
+      const domain = computeTimeDomain([
+        Math.floor((xRange.from - dayStart) / 60),
+        Math.ceil((xRange.to - dayStart) / 60),
+        latestMinute,
+      ]);
+      const scale = computeTimeScale(domain, latestMinute, 0, plotWidth, plotWidth);
+      const fold: PlotFoldBand | null =
+        scale.fold === null ? null : { x: scale.fold.x, width: plotWidth - scale.fold.x, markX: scale.fold.markX };
+      const shownRight = scale.fold === null ? plotWidth : scale.fold.x;
+      const rawTicks =
+        scale.fold === null
+          ? computeTimeTicks(domain, 0, plotWidth, plotWidth)
+          : computeFoldedTimeTicks(scale, scale.fold, plotWidth, plotWidth);
+      return {
+        kind: "intraday",
+        width: plotWidth,
+        fold,
+        shownRight,
+        ticks: rawTicks.map((tick) => ({ key: tick.minute, label: formatMinuteClock(tick.minute), x: tick.labelX })),
+        xOf: (at) => scale.xOf((at - dayStart) / 60),
+        atOf: (x) => {
+          if (x < 0 || x > shownRight) return null;
+          const minute = scale.minuteAt(x);
+          if (Math.round(minute) > lastStopMinute) return null;
+          return dayStart + minute * 60;
+        },
+      };
+    }
+    case "linear": {
+      const xOf = (at: number) => xFraction(xRange, at) * plotWidth;
+      const middle = Math.round((xRange.from + xRange.to) / 2);
+      return {
+        kind: "linear",
+        width: plotWidth,
+        fold: null,
+        shownRight: plotWidth,
+        labels: [xRange.from, middle, xRange.to].map((at) => chart.markLabel(at)),
+        xOf,
+        atOf: (x) => xRange.from + Math.min(1, Math.max(0, x / plotWidth)) * (xRange.to - xRange.from),
+      };
+    }
+    default: {
+      const _exhaustive: never = chart.xAxis;
+      return _exhaustive;
+    }
+  }
+}
 
-export function linePath(segments: readonly (readonly PlotPoint[])[], range: PlotRange, frame: Frame): string {
+const projectedCoordinates = ({ at, value }: PlotPoint, range: PlotRange, height: number, xOf: (at: number) => number): string =>
+  `${xOf(at).toFixed(1)} ${(yFraction(range, value) * height).toFixed(1)}`;
+
+export function projectedLinePath(
+  segments: readonly (readonly PlotPoint[])[],
+  range: PlotRange,
+  height: number,
+  xOf: (at: number) => number,
+): string {
   return segments
-    .map((segment) => (segment.length === 1 ? [segment[0]!, segment[0]!] : segment).map((point, index) => `${index === 0 ? "M" : "L"}${coordinates(point, range, frame)}`).join(" "))
+    .map((segment) =>
+      (segment.length === 1 ? [segment[0]!, segment[0]!] : segment)
+        .map((point, index) => `${index === 0 ? "M" : "L"}${projectedCoordinates(point, range, height, xOf)}`)
+        .join(" "),
+    )
     .join(" ");
 }
 
-export function dotsPath(segments: readonly (readonly PlotPoint[])[], range: PlotRange, frame: Frame): string {
-  return segments.flat().map((point) => `M${coordinates(point, range, frame)}h0`).join(" ");
+export function projectedDotsPath(
+  segments: readonly (readonly PlotPoint[])[],
+  range: PlotRange,
+  height: number,
+  xOf: (at: number) => number,
+): string {
+  return segments.flat().map((point) => `M${projectedCoordinates(point, range, height, xOf)}h0`).join(" ");
 }
 
 export function nearestStop(chart: FlowChart, at: number): AxisMark {

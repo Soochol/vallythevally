@@ -177,15 +177,16 @@ test.describe("1440×900 한 장 구성", () => {
     expect(legendBox.y + legendBox.height).toBeLessThanOrEqual(plotBox.y);
     await expect(flow.locator(".mk-lines-flow text, .mk-lines-end-label")).toHaveCount(0);
 
+    await expect(flow.getByTestId("legend-time")).toHaveText("09:03");
     const before = await legend.innerText();
     const pointer = flow.getByTestId("flow-pointer");
     const pointerBox = (await pointer.boundingBox())!;
     await page.mouse.move(pointerBox.x + 1, pointerBox.y + pointerBox.height / 2);
-    await expect(flow.getByTestId("legend-time")).not.toHaveText("");
+    await expect(flow.getByTestId("legend-time")).toHaveText("09:00");
     const hovered = await legend.innerText();
     evidence("범례 값(손 올리기 전/후)", { before, hovered });
     expect(hovered).not.toBe(before);
-    await expect(flow.getByTestId("flow-hover")).toContainText("09:01");
+    await expect(flow.getByTestId("flow-hover")).toContainText("09:00");
     evidence("그래프 머리 줄", await flow.getByTestId("flow-hover").innerText());
     const hoverShot = testInfo.outputPath("flow-hover.png");
     await top(page).screenshot({ path: hoverShot });
