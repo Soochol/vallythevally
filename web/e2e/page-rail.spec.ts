@@ -11,8 +11,6 @@ const PAGES = [["시장 종합", "/market"], ["히트맵", "/heatmap"], ["ETF", 
 
 const rail = (page: Page) => page.getByRole("navigation", { name: "옆 막대" });
 const railLink = (page: Page, name: string) => rail(page).getByRole("link", { name, exact: true });
-const siteNav = (page: Page) => page.getByRole("navigation", { name: "사이트 메뉴" });
-const siteNavLink = (page: Page, name: string) => siteNav(page).getByRole("link", { name, exact: true });
 const workspace = (page: Page) => page.getByRole("main", { name: "작업 영역" });
 const brand = (page: Page) => page.getByRole("link", { name: "tikk", exact: true });
 const landing = (page: Page) => page.getByTestId("landing");
@@ -26,22 +24,25 @@ const clickDisclosureOf = async (page: Page, code: string) => {
 };
 const unsubscribes = (scenario: Scenario) => scenario.live.messages.filter((m) => m.type === "unsubscribe").length;
 
-test("옆 막대와 홈 사이트 메뉴로 페이지를 오가고 지금 페이지가 옆 막대에 표시된다", async ({ page }) => {
+test("옆 막대로 홈을 포함한 페이지를 오가고 지금 페이지가 옆 막대에 표시된다", async ({ page }) => {
   await page.goto("/home");
   await expect(loggedInHome(page)).toBeVisible();
-  await expect(siteNav(page)).toBeVisible();
-  await siteNavLink(page, "시장 종합").click();
+  await expect(page.locator(".site-nav")).toHaveCount(0);
+  await expect(rail(page)).toBeVisible();
+  await expect(railLink(page, "홈")).toHaveAttribute("aria-current", "page");
+  await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
+
+  await railLink(page, "시장 종합").click();
   await expect(page).toHaveURL(/\/market$/);
-  await expect(siteNav(page)).toHaveCount(0);
   await expect(rail(page)).toBeVisible();
   await expect(railLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
+  await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
   await expect(workspace(page)).toBeHidden();
   for (const [label, path] of PAGES.slice(1)) {
     await railLink(page, label).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
-    await expect(siteNav(page)).toHaveCount(0);
     await expect(railLink(page, label)).toHaveAttribute("aria-current", "page");
     await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
     await expect(workspace(page)).toBeHidden();
@@ -51,8 +52,15 @@ test("옆 막대와 홈 사이트 메뉴로 페이지를 오가고 지금 페이
   await expect(workspace(page)).toBeVisible();
   await expect(rail(page)).toBeVisible();
   await expect(railLink(page, "차트")).toHaveAttribute("aria-current", "page");
+  await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
   await expect(rail(page).getByRole("button", { name: "화이트 모드로 바꾸기" })).toBeVisible();
   await expect(rail(page).getByRole("combobox", { name: "거래소", exact: true })).toBeVisible();
+
+  await railLink(page, "홈").click();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(loggedInHome(page)).toBeVisible();
+  await expect(railLink(page, "홈")).toHaveAttribute("aria-current", "page");
+  await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
 });
 
 async function railItemLabelsInOrder(page: Page): Promise<string[]> {
@@ -114,6 +122,7 @@ test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래�
   await page.goto("/");
   await expect(rail(page)).toBeVisible();
   expect(await railItemLabelsInOrder(page)).toEqual([
+    "홈",
     "차트",
     "시장 종합",
     "히트맵",
@@ -135,6 +144,7 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
   await page.goto("/");
   await expect(rail(page)).toBeVisible();
   expect(await railItemLabelsInOrder(page)).toEqual([
+    "홈",
     "차트",
     "시장 종합",
     "히트맵",
@@ -149,6 +159,74 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
     "거래소",
     "색상",
   ]);
+});
+
+test("홈과 시장 종합을 오갈 때 옆 막대 모든 항목의 세로 위치가 0px 차이로 같다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const itemYs = () =>
+    rail(page)
+      .locator("a, button")
+      .evaluateAll((elements) => elements.map((el) => Math.round(el.getBoundingClientRect().y)));
+
+  await page.goto("/home");
+  await expect(loggedInHome(page)).toBeVisible();
+  const homeYs = await itemYs();
+
+  await railLink(page, "시장 종합").click();
+  await expect(page).toHaveURL(/\/market$/);
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  const marketYs = await itemYs();
+
+  expect(marketYs).toEqual(homeYs);
+});
+
+test("1366×768에서 비운영자 옆 막대는 스크롤 없이 모두 들어오고 운영자 옆 막대는 모든 항목에 닿는다", async ({ page, browser, scenario }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  for (const routePath of ["/home", "/"]) {
+    await page.goto(routePath);
+    await expect(rail(page)).toBeVisible();
+    const fit = await rail(page).evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const items = Array.from(el.querySelectorAll("a, button")).map((item) => {
+        const rect = item.getBoundingClientRect();
+        return rect.top >= box.top - 0.5 && rect.bottom <= box.bottom + 0.5;
+      });
+      return {
+        noScroll: el.scrollHeight <= el.clientHeight,
+        allInside: items.every(Boolean),
+        count: items.length,
+      };
+    });
+    expect(fit.noScroll).toBe(true);
+    expect(fit.allInside).toBe(true);
+    expect(fit.count).toBeGreaterThan(0);
+  }
+
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  const opContext = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+  try {
+    await scenario.install(opContext);
+    const opPage = await opContext.newPage();
+    for (const routePath of ["/home", "/"]) {
+      await opPage.goto(routePath);
+      const opRail = rail(opPage);
+      await expect(opRail).toBeVisible();
+      const items = opRail.locator("a, button");
+      const count = await items.count();
+      expect(count).toBeGreaterThan(0);
+      const railBox = (await opRail.boundingBox())!;
+      for (let i = 0; i < count; i += 1) {
+        const item = items.nth(i);
+        await item.scrollIntoViewIfNeeded();
+        await expect(item).toBeVisible();
+        const itemBox = (await item.boundingBox())!;
+        expect(itemBox.y).toBeGreaterThanOrEqual(railBox.y - 1);
+        expect(itemBox.y + itemBox.height).toBeLessThanOrEqual(railBox.y + railBox.height + 1);
+      }
+    }
+  } finally {
+    await opContext.close();
+  }
 });
 
 test("작업 영역과 시장 종합에서 페이지별 패널·구분선만 달라지고 하단 채팅·거래소 세로 위치는 같다", async ({ page }) => {
@@ -333,7 +411,7 @@ test("tikk 로고를 누르면 로그인 홈으로 가고, 오늘 시장 4개 �
     await expect(loggedInHome(page).locator(`[data-home-section='${section}']`)).toBeVisible();
   }
 
-  await siteNavLink(page, "차트").click();
+  await railLink(page, "차트").click();
   await expect(page).toHaveURL(/\/$/);
   await expect(loggedInHome(page)).toHaveCount(0);
   await expect(workspace(page)).toBeVisible();

@@ -19,7 +19,7 @@ async function saveEvidence(page: Page, filename: string): Promise<void> {
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("두 층 데스크톱 메뉴와 공용 옆 막대 4묶음, 운영자/비운영자 표시 및 스크린샷", async ({ page, browser, scenario }) => {
+test("데스크톱 공통 옆 막대 4묶음·페이지 위 막대, 운영자/비운영자 표시 및 스크린샷", async ({ page, browser, scenario }) => {
   const community = new CommunityFixture(scenario, {
     roles: ["operator"],
     posts: [
@@ -62,8 +62,8 @@ test("두 층 데스크톱 메뉴와 공용 옆 막대 4묶음, 운영자/비운
   const pagePanelGroup = rail.locator('[data-group="page-panel"]');
   const commonGroup = rail.locator('[data-group="common"]');
   const settingsGroup = rail.locator('[data-group="settings"]');
-  await expect(pagesGroup.getByRole("link")).toHaveCount(7);
-  for (const label of ["차트", "시장 종합", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
+  await expect(pagesGroup.getByRole("link")).toHaveCount(8);
+  for (const label of ["홈", "차트", "시장 종합", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
     await expect(pagesGroup.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   await expect(pagePanelGroup.getByRole("button", { name: "이 종목", exact: true })).toBeVisible();
@@ -99,18 +99,14 @@ test("두 층 데스크톱 메뉴와 공용 옆 막대 4묶음, 운영자/비운
     await expect(brandLink).toHaveAttribute("title", "홈으로 이동");
     const siteNav = page.getByRole("navigation", { name: "사이트 메뉴" });
 
+    await expect(siteNav).toHaveCount(0);
+    await expect(page.locator(".site-nav")).toHaveCount(0);
+    await expect(siteToolbar.locator(".page-topbar-title")).toHaveText(mainName);
+
     if (routePath === "/home") {
-      await expect(siteNav).toBeVisible();
-      for (const label of ["차트", "시장 종합", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
-        await expect(siteNav.getByRole("link", { name: label, exact: true })).toBeVisible();
-      }
-      await expect(siteNav.getByRole("button", { name: "커뮤니티", exact: true })).toHaveAttribute("aria-haspopup", "menu");
+      await expect(siteToolbar.getByRole("button", { name: "커뮤니티", exact: true })).toHaveCount(0);
       await expect(page.getByTestId("logged-in-home")).toBeVisible();
       await saveEvidence(page, "desktop-page-home.png");
-    } else {
-      await expect(siteNav).toHaveCount(0);
-      await expect(page.locator(".site-nav")).toHaveCount(0);
-      await expect(siteToolbar.locator(".page-topbar-title")).toHaveText(mainName);
     }
     if (routePath === "/board") {
       await expect(page.getByRole("link", { name: "삼성전자 실적과 수급 점검", exact: true })).toBeVisible();
@@ -138,7 +134,8 @@ test("두 층 데스크톱 메뉴와 공용 옆 막대 4묶음, 운영자/비운
     await nonOpPage.goto("/");
     await expect(nonOpPage.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "운영" })).toHaveCount(0);
     await nonOpPage.goto("/home");
-    await expect(nonOpPage.getByRole("navigation", { name: "사이트 메뉴" }).getByRole("link", { name: "운영" })).toHaveCount(0);
+    await expect(nonOpPage.getByRole("navigation", { name: "사이트 메뉴" })).toHaveCount(0);
+    await expect(nonOpPage.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "운영" })).toHaveCount(0);
   } finally {
     await nonOpContext.close();
   }

@@ -157,7 +157,25 @@ test("시장 종합 미연결·히트맵 빈 화면에서도 시계·종목 찾�
   await expectChromeAligned(page);
 });
 
-test("상단 site-nav는 /home에만 있고 비홈 페이지 위 막대는 로고·이름·검색·시계·경고·설정만 둔다", async ({ page, scenario }) => {
+async function expectTopbarButtons(toolbar: ReturnType<typeof bar>, withAlert: boolean): Promise<void> {
+  const buttons = await toolbar.locator("button").evaluateAll((elements) =>
+    elements.map((button) => ({
+      testId: button.getAttribute("data-testid"),
+      ariaLabel: button.getAttribute("aria-label"),
+    })),
+  );
+  expect(buttons).toHaveLength(withAlert ? 3 : 2);
+  expect(buttons[0]).toEqual({ testId: null, ariaLabel: "종목 찾기" });
+  if (withAlert) {
+    expect(buttons[1]?.testId).toBe("shell-alert");
+    expect(buttons[2]?.testId).toBe("account-menu-button");
+  } else {
+    expect(buttons[1]?.testId).toBe("account-menu-button");
+  }
+  expect(buttons.some((b) => (b.ariaLabel ?? "").includes("채팅") || (b.ariaLabel ?? "").includes("소식"))).toBe(false);
+}
+
+test("홈을 포함한 모든 페이지 위 막대는 site-nav 없이 로고·이름·검색·시계·경고·설정만 두고 홈 본문은 시각 제목을 숨긴다", async ({ page, scenario }) => {
   serveMarketRankings(scenario);
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   serveBacktest(scenario);
@@ -165,15 +183,39 @@ test("상단 site-nav는 /home에만 있고 비홈 페이지 위 막대는 로�
 
   await page.goto("/home");
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
+  await expectChromeAligned(page);
   const homeBar = bar(page);
-  await expect(siteNav(page)).toBeVisible();
-  await expect(page.locator(".site-nav")).toHaveCount(1);
+  await expect(homeBar.getByRole("button", { name: /^커뮤니티/ })).toHaveCount(0);
+  const homeLogo = homeBar.getByRole("link", { name: "tikk", exact: true });
+  await expect(homeLogo).toHaveAttribute("href", "/home");
+  await expect(homeLogo).toHaveAttribute("title", "홈으로 이동");
+  await expect(homeBar.getByRole("link")).toHaveCount(1);
+  await expect(homeBar.locator(".page-topbar-title")).toHaveText("홈");
+  await expect(homeBar.getByRole("button", { name: "종목 찾기" })).toBeVisible();
+  await expect(homeBar.getByTestId("topbar-clock")).toBeVisible();
+  await expect(homeBar.locator('[role="status"].shell-alert-slot')).toHaveCount(1);
+  await expect(homeBar.getByTestId("shell-alert")).toHaveCount(0);
+  await expect(homeBar.getByTestId("account-menu-button")).toBeVisible();
   await expect(homeBar.getByRole("button", { name: /^채팅/ })).toHaveCount(0);
   await expect(homeBar.getByRole("button", { name: /^소식/ })).toHaveCount(0);
-  const homeButtonLabels = await homeBar.locator("button").evaluateAll((buttons) =>
-    buttons.map((button) => button.getAttribute("aria-label") ?? (button.textContent ?? "").trim()),
-  );
-  expect(homeButtonLabels.some((label) => label.includes("채팅") || label.includes("소식"))).toBe(false);
+
+  await expectTopbarButtons(homeBar, false);
+
+  const homeMain = page.getByRole("main", { name: "홈", exact: true });
+  await expect(homeMain.locator(".page-frame-bar")).toHaveCount(0);
+  const homeHeadings = homeMain.locator("h1");
+  await expect(homeHeadings).toHaveCount(1);
+  await expect(homeHeadings).toHaveText("홈");
+  await expect(homeHeadings).toHaveClass(/(^|\s)sr-only(\s|$)/);
+  const h1Box = (await homeHeadings.boundingBox())!;
+  expect(h1Box.width).toBeLessThanOrEqual(2);
+  expect(h1Box.height).toBeLessThanOrEqual(2);
+
+  const briefBar = homeMain.locator(".home-brief-bar");
+  await expect(briefBar).toBeVisible();
+  const stageBox = (await homeMain.boundingBox())!;
+  const briefBox = (await briefBar.boundingBox())!;
+  expect(briefBox.y - stageBox.y).toBeLessThanOrEqual(16);
 
   const nonHomeRoutes = [
     ["차트", "/", "작업 영역"],
@@ -216,15 +258,7 @@ test("상단 site-nav는 /home에만 있고 비홈 페이지 위 막대는 로�
   await expect(marketBar.getByRole("button", { name: /^채팅/ })).toHaveCount(0);
   await expect(marketBar.getByRole("button", { name: /^소식/ })).toHaveCount(0);
 
-  const quietButtons = await marketBar.locator("button").evaluateAll((buttons) =>
-    buttons.map((button) => ({
-      testId: button.getAttribute("data-testid"),
-      ariaLabel: button.getAttribute("aria-label"),
-    })),
-  );
-  expect(quietButtons).toHaveLength(2);
-  expect(quietButtons[0]).toEqual({ testId: null, ariaLabel: "종목 찾기" });
-  expect(quietButtons[1]?.testId).toBe("account-menu-button");
+  await expectTopbarButtons(marketBar, false);
 
   const evidenceDir = path.resolve("../target/e2e-evidence");
   await mkdir(evidenceDir, { recursive: true });
@@ -239,17 +273,12 @@ test("상단 site-nav는 /home에만 있고 비홈 페이지 위 막대는 로�
   await expect(marketBar.getByTestId("shell-alert")).toBeVisible();
   await expect(marketBar.getByTestId("shell-alert")).toHaveAttribute("data-alert", "connection");
 
-  const alertButtons = await marketBar.locator("button").evaluateAll((buttons) =>
-    buttons.map((button) => ({
-      testId: button.getAttribute("data-testid"),
-      ariaLabel: button.getAttribute("aria-label"),
-    })),
-  );
-  expect(alertButtons).toHaveLength(3);
-  expect(alertButtons[0]).toEqual({ testId: null, ariaLabel: "종목 찾기" });
-  expect(alertButtons[1]?.testId).toBe("shell-alert");
-  expect(alertButtons[2]?.testId).toBe("account-menu-button");
-  expect(alertButtons.some((b) => (b.ariaLabel ?? "").includes("채팅") || (b.ariaLabel ?? "").includes("소식"))).toBe(false);
+  await expectTopbarButtons(marketBar, true);
+
+  await rail(page).getByRole("link", { name: "홈", exact: true }).click();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(homeBar.getByTestId("shell-alert")).toBeVisible();
+  await expectTopbarButtons(homeBar, true);
 });
 
 test("페이지에는 보낼 연동 색 단추가 없고 종목 찾기로 고르면 마지막 선택 연동 색 차트가 그 종목을 연다", async ({ page, scenario }) => {

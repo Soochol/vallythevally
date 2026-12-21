@@ -8,6 +8,7 @@ import "./pageFrame.css";
 
 interface PageFrameProps {
   title: string;
+  titleDisplay?: "visible" | "sr-only";
   freshness?: FreshnessSource;
   actions?: ReactNode;
   fullWidth?: boolean;
@@ -16,21 +17,25 @@ interface PageFrameProps {
 
 const WIDE_TOPBAR_QUERY = "(width >= 80rem) and (not ((height < 30rem) and (pointer: coarse)))";
 
-export function PageFrame({ title, freshness, actions, fullWidth = false, children }: PageFrameProps) {
+export function PageFrame({ title, titleDisplay = "visible", freshness, actions, fullWidth = false, children }: PageFrameProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const inlineFreshness = useMediaQuery(WIDE_TOPBAR_QUERY);
   const freshnessView = useFreshnessView(freshness);
   const status = freshnessView !== null ? <FreshnessDisplay view={freshnessView} /> : null;
+  const showHeaderBar = titleDisplay === "visible" || Boolean(actions) || (inlineFreshness && status !== null);
   return (
     <div className="page-frame" data-full-width={fullWidth ? "" : undefined}>
       {desktop ? (
         <>
-          <header className="page-frame-bar">
-            <h1 className="page-frame-title">{title}</h1>
-            {inlineFreshness && status}
-            <div className="page-frame-spacer" />
-            {actions}
-          </header>
+          {titleDisplay === "sr-only" && <h1 className="sr-only">{title}</h1>}
+          {showHeaderBar && (
+            <header className="page-frame-bar">
+              {titleDisplay === "visible" && <h1 className="page-frame-title">{title}</h1>}
+              {inlineFreshness && status}
+              <div className="page-frame-spacer" />
+              {actions}
+            </header>
+          )}
           {!inlineFreshness && status && <div className="page-frame-status-strip">{status}</div>}
         </>
       ) : (

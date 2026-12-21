@@ -49,7 +49,7 @@ export function HomePage() {
   );
 
   return (
-    <PageFrame title="홈">
+    <PageFrame title="홈" titleDisplay="sr-only">
       <div className="home-page" data-testid="logged-in-home">
         <div className="home-brief-bar">
           <div className="home-brief-title-wrap">
