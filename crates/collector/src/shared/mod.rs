@@ -32,6 +32,7 @@ pub use assignment::{AssignedJob, Assignment, AssignmentError, AssignmentPath, A
 pub use job::{JobCall, JobError, JobFuture, JobWindow, KiwoomLink, Market, SharedJob, Slice};
 pub use hub::HubTapSetting;
 pub use live_tap::{LiveTapConfig, LiveTapFeed, LiveTapWorker, TapParseStats, spawn_live_tap};
+pub use overview::IntradaySamplesJob;
 pub use runner::{JobLoop, LoopStats};
 pub use usage::{LimitEvidence, UsageLog, UsageMinute, UsagePoller, judge_limit, usage_path};
 pub use wire::{JobStat, TrMinute};

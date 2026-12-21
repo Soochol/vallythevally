@@ -1,10 +1,11 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 use domain::{KstDate, KstTime};
 use tokio::io::AsyncWriteExt;
 
-use super::session::observation_day;
+use super::session::{SAMPLE_INTERVAL_SECS, observation_day};
 use crate::api::Market;
 use crate::market_source::{GenerationTicket, IndexFutures, SourceGeneration};
 use crate::shared_data::{DaySamples, filter_market_samples, sample_day_of_file};
@@ -160,6 +161,51 @@ impl SampleBook {
             .filter(|s| matches!(s.value, SampleValue::Futures { index: found, .. } if found == index))
             .max_by_key(|s| s.at)
             .cloned()
+    }
+
+    pub fn missing_futures_price_minutes(&self, now: KstTime, index: IndexFutures, from: KstTime, up_to: KstTime) -> Vec<KstTime> {
+        if from > up_to {
+            return Vec::new();
+        }
+        let recorded: HashSet<i64> = {
+            let today = self.today.lock().expect("표본 잠금");
+            if today.day == Some(observation_day(now)) {
+                today
+                    .samples
+                    .iter()
+                    .filter(|s| matches!(s.value, SampleValue::FuturesPrice { index: found, .. } if found == index))
+                    .map(|s| s.at)
+                    .collect()
+            } else {
+                HashSet::new()
+            }
+        };
+        let mut missing = Vec::new();
+        let mut at = from.unix();
+        let end = up_to.unix();
+        while at <= end {
+            if !recorded.contains(&at) {
+                missing.push(KstTime::from_unix(at));
+            }
+            at += SAMPLE_INTERVAL_SECS;
+        }
+        missing
+    }
+
+    pub fn latest_futures_price_base(&self, now: KstTime, index: IndexFutures) -> Option<f64> {
+        let today = self.today.lock().expect("표본 잠금");
+        if today.day != Some(observation_day(now)) {
+            return None;
+        }
+        today
+            .samples
+            .iter()
+            .filter_map(|s| match s.value {
+                SampleValue::FuturesPrice { index: found, base_price, .. } if found == index => Some((s.at, base_price)),
+                _ => None,
+            })
+            .max_by_key(|(at, _)| *at)
+            .map(|(_, base_price)| base_price)
     }
 
     pub fn futures_day_confirmed(&self, day: KstDate, index: IndexFutures) -> bool {
@@ -530,5 +576,46 @@ mod tests {
         assert_eq!(saved[0], price_sample(IndexFutures::Kospi200, 365.45));
         assert!(saved.contains(&price_sample(IndexFutures::Kosdaq150, 1210.5)));
         assert!(saved.contains(&flow_sample));
+    }
+
+    #[tokio::test]
+    async fn missing_futures_price_minutes_and_latest_base_track_recorded_minutes_per_index() {
+        let day = KstDate::new(2026, 11, 9).unwrap();
+        let mark = |m| KstTime::from_kst_civil(day, domain::TimeOfDay::hms(8, m, 0).unwrap());
+        let now = mark(49);
+        let book = SampleBook::default();
+        let ticket = book.ticket();
+
+        assert_eq!(book.latest_futures_price_base(now, IndexFutures::Kospi200), None);
+        assert_eq!(
+            book.missing_futures_price_minutes(now, IndexFutures::Kospi200, mark(45), mark(49)),
+            vec![mark(45), mark(46), mark(47), mark(48), mark(49)]
+        );
+
+        let record = |m, index, base_price| Sample {
+            at: mark(m).unix(),
+            received_at: mark(m).unix(),
+            market: Market::Kospi,
+            value: SampleValue::FuturesPrice {
+                index,
+                contract_code: "A01612".into(),
+                contract_month: "202612".into(),
+                price: base_price + 1.0,
+                base_price,
+                basis: None,
+                open_interest: None,
+                volume: None,
+            },
+        };
+        book.record(now, record(45, IndexFutures::Kospi200, 360.0), ticket).await;
+        book.record(now, record(47, IndexFutures::Kospi200, 361.5), ticket).await;
+        book.record(now, record(46, IndexFutures::Kosdaq150, 1200.0), ticket).await;
+
+        assert_eq!(
+            book.missing_futures_price_minutes(now, IndexFutures::Kospi200, mark(45), mark(49)),
+            vec![mark(46), mark(48), mark(49)]
+        );
+        assert_eq!(book.latest_futures_price_base(now, IndexFutures::Kospi200), Some(361.5));
+        assert_eq!(book.latest_futures_price_base(now, IndexFutures::Kosdaq150), Some(1200.0));
     }
 }

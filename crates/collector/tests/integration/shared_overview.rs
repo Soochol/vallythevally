@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::{Router, body::Body, http::Request};
 use collector::protocol::KeyName;
-use collector::shared::{JobCall, JobName, Market, SharedJob, Slice};
+use collector::shared::{IntradaySamplesJob, JobCall, JobName, Market, SharedJob, Slice};
 use collector::universe::{ListedStock, ListingFile, write_listing};
 use domain::{KstDate, KstTime, Symbol, SymbolInfo, SymbolKind, TimeOfDay};
 use futures::future::BoxFuture;
@@ -533,6 +533,18 @@ fn futures_kis_rest(fake: &FuturesFakeKis, clock: &Clock, folder: &Path) -> KisR
     KisRest::new(transport.clone(), KisAuth::new(KisCredentials { app_key: Secret::new(KIS_APP_KEY.into()), app_secret: Secret::new(KIS_APP_SECRET.into()) }, token_path, transport, clock.clone()))
 }
 
+struct AbsentFuturesMaster;
+
+impl broker_io::kis::futures_master::FuturesMasterDownload for AbsentFuturesMaster {
+    fn download_index_futures_master(&self) -> BoxFuture<'static, Result<Vec<u8>, broker_io::kis::futures_master::FuturesMasterError>> {
+        Box::pin(async { Err(broker_io::kis::futures_master::FuturesMasterError::Download("시험용 미제공".into())) })
+    }
+}
+
+fn kis_samples_job() -> IntradaySamplesJob {
+    IntradaySamplesJob::with_master(Arc::new(AbsentFuturesMaster))
+}
+
 #[tokio::test(start_paused = true)]
 async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_ledger_row_and_skips_futures_without_kis() {
     let folders = Folders::new();
@@ -543,7 +555,7 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
     let kis = FuturesFakeKis::default();
     let kis_rest = futures_kis_rest(&kis, &clock, folders.data.path());
     let kiwoom_job = JobName::IntradaySamples.job();
-    let kis_job = JobName::IntradaySamples.job();
+    let kis_job = kis_samples_job();
     let peers = [Broker::Kiwoom, Broker::Kis];
     let kiwoom_key = key("rest-01");
     let kis_key = key("rest-kis");
@@ -558,7 +570,7 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
         run_once(kiwoom_job.as_ref(), Market::Kiwoom(&kiwoom_rest), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice { index: 0, count: 2 }, peers: &peers, key: &kiwoom_key })
             .await
             .unwrap();
-        run_once(kis_job.as_ref(), Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key })
+        run_once(&kis_job, Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key })
             .await
             .unwrap();
     }
@@ -583,8 +595,8 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
 
     let rerun_clock = Clock::fake(at(monday(), 16, 10, 0));
     let rerun_kis_rest = futures_kis_rest(&kis, &rerun_clock, folders.data.path());
-    let rerun_job = JobName::IntradaySamples.job();
-    run_once(rerun_job.as_ref(), Market::Kis(Some(&rerun_kis_rest)), Seat { shared: &shared, day: monday(), clock: &rerun_clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key })
+    let rerun_job = kis_samples_job();
+    run_once(&rerun_job, Market::Kis(Some(&rerun_kis_rest)), Seat { shared: &shared, day: monday(), clock: &rerun_clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key })
         .await
         .unwrap();
     let (rows_after, _) = server::market_overview::read_records(&ledger).unwrap().unwrap();
@@ -626,7 +638,7 @@ async fn missing_1610_tick_after_restart_still_seals_futures_ledger_at_1611_from
     let clock = Clock::fake(at(monday(), 15, 44, 0));
     let kis = FuturesFakeKis::default();
     let kis_rest = futures_kis_rest(&kis, &clock, folders.data.path());
-    let first_job = JobName::IntradaySamples.job();
+    let first_job = kis_samples_job();
     let peers = [Broker::Kiwoom, Broker::Kis];
     let kis_key = key("rest-kis");
 
@@ -635,7 +647,7 @@ async fn missing_1610_tick_after_restart_still_seals_futures_ledger_at_1611_from
         if delta > 0 {
             clock.jump(delta);
         }
-        run_once(first_job.as_ref(), Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key })
+        run_once(&first_job, Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key })
             .await
             .unwrap();
     }
@@ -644,9 +656,9 @@ async fn missing_1610_tick_after_restart_still_seals_futures_ledger_at_1611_from
 
     let restarted_clock = Clock::fake(at(monday(), 16, 11, 0));
     let restarted_kis_rest = futures_kis_rest(&kis, &restarted_clock, folders.data.path());
-    let restarted_job = JobName::IntradaySamples.job();
+    let restarted_job = kis_samples_job();
     run_once(
-        restarted_job.as_ref(),
+        &restarted_job,
         Market::Kis(Some(&restarted_kis_rest)),
         Seat { shared: &shared, day: monday(), clock: &restarted_clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key },
     )
@@ -661,7 +673,7 @@ async fn missing_1610_tick_after_restart_still_seals_futures_ledger_at_1611_from
 
     restarted_clock.jump(60);
     run_once(
-        restarted_job.as_ref(),
+        &restarted_job,
         Market::Kis(Some(&restarted_kis_rest)),
         Seat { shared: &shared, day: monday(), clock: &restarted_clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key },
     )

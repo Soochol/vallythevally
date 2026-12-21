@@ -21,7 +21,7 @@ mod samples;
 mod stock_lists;
 
 pub(super) use flow_days::FlowDaysJob;
-pub(super) use samples::IntradaySamplesJob;
+pub use samples::IntradaySamplesJob;
 pub(super) use stock_lists::{FeaturedJob, NetLeadersJob};
 
 const OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 0, 0) {

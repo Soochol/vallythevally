@@ -61,7 +61,10 @@ pub use net_leaders::fetch_net_leaders;
 pub use sampler::{futures as futures_sample, investors as investor_sample, next_snapshot_save_at, program as program_sample, run_snapshot_saver_step, start};
 pub use samples::{Sample, SampleBook, SampleValue};
 pub use sector_taxonomy::filter_sectors_card;
-pub use session::{SAMPLE_INTERVAL_SECS, is_futures_close_confirm_window, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day, phase, phase_at};
+pub use session::{
+    SAMPLE_INTERVAL_SECS, futures_price_open_at, is_futures_close_confirm_window, is_futures_price_sampling_minute, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day,
+    phase, phase_at,
+};
 
 const INDEX_QUOTE_TTL_SECS: i64 = 60;
 const INDEX_INVESTOR_TTL_SECS: i64 = 60;

@@ -11,7 +11,7 @@ use super::futures_days::FuturesDayRecord;
 use crate::shared_data::flow_days::FlowDayRecord;
 use super::samples::{Sample, SampleValue};
 use super::sector_taxonomy::filter_sectors_card;
-use super::session::{FUTURES_OPENS, FUTURES_TALLY_CLOSES, observation_day, phase_at};
+use super::session::{FUTURES_OPENS, FUTURES_TALLY_CLOSES, FUTURES_TRADING_ENDS, observation_day, phase_at};
 use super::shared;
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use super::{IndexInvestorEntry, IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, host_is_trading_day, overview_source};
@@ -582,7 +582,12 @@ fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint>
                     continue;
                 }
             }
-            SampleValue::FuturesPrice { .. } => continue,
+            SampleValue::FuturesPrice { index, .. } => {
+                let time = KstTime::from_unix(sample.at).kst_time_of_day();
+                if *index != IndexFutures::Kospi200 || !(FUTURES_OPENS..=FUTURES_TRADING_ENDS).contains(&time) {
+                    continue;
+                }
+            }
             SampleValue::Investors { .. } | SampleValue::Program { .. } => {}
         }
         let point = points.entry(sample.at).or_insert(MarketOverviewIntradayPoint {
@@ -628,10 +633,63 @@ fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint>
                 point.futures_foreign_contracts = *foreign_contracts;
                 point.futures_institution_contracts = *institution_contracts;
             }
-            SampleValue::FuturesPrice { .. } => {}
+            SampleValue::FuturesPrice { price, .. } => {
+                point.futures_price = Some(*price);
+            }
         }
     }
     points.into_values().collect()
+}
+
+struct FuturesPriceEntry<'a> {
+    at: i64,
+    received_at: i64,
+    contract_code: &'a str,
+    contract_month: &'a str,
+    price: f64,
+    base_price: f64,
+    basis: Option<f64>,
+    open_interest: Option<i64>,
+    volume: Option<i64>,
+}
+
+fn build_futures_quote(samples: &[Sample]) -> Option<MarketOverviewFuturesQuote> {
+    let mut entries: Vec<FuturesPriceEntry<'_>> = samples
+        .iter()
+        .filter_map(|sample| match &sample.value {
+            SampleValue::FuturesPrice { index, contract_code, contract_month, price, base_price, basis, open_interest, volume }
+                if *index == IndexFutures::Kospi200 && (FUTURES_OPENS..=FUTURES_TRADING_ENDS).contains(&KstTime::from_unix(sample.at).kst_time_of_day()) =>
+            {
+                Some(FuturesPriceEntry {
+                    at: sample.at,
+                    received_at: sample.received_at,
+                    contract_code: contract_code.as_str(),
+                    contract_month: contract_month.as_str(),
+                    price: *price,
+                    base_price: *base_price,
+                    basis: *basis,
+                    open_interest: *open_interest,
+                    volume: *volume,
+                })
+            }
+            _ => None,
+        })
+        .collect();
+    entries.sort_by(|left, right| right.at.cmp(&left.at).then_with(|| right.received_at.cmp(&left.received_at)));
+    let latest = entries.first()?;
+    let change = latest.price - latest.base_price;
+    let change_rate = if latest.base_price > 0.0 { change / latest.base_price * 100.0 } else { 0.0 };
+    Some(MarketOverviewFuturesQuote {
+        contract_code: latest.contract_code.to_owned(),
+        contract_month: latest.contract_month.to_owned(),
+        price: latest.price,
+        base_price: latest.base_price,
+        change,
+        change_rate,
+        basis: entries.iter().find_map(|entry| entry.basis),
+        open_interest: entries.iter().find_map(|entry| entry.open_interest),
+        volume: entries.iter().find_map(|entry| entry.volume),
+    })
 }
 
 pub(crate) async fn capture_intraday_flow_snapshots(st: &AppState, now: KstTime, force: bool) {
@@ -664,6 +722,7 @@ struct IntradayFallback {
     points: Vec<MarketOverviewIntradayPoint>,
     latest: Option<KstTime>,
     source: Broker,
+    futures_quote: Option<MarketOverviewFuturesQuote>,
 }
 
 fn latest_received_at(samples: &[Sample]) -> Option<KstTime> {
@@ -693,7 +752,13 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
             &points,
         )
         .await;
-        return Ok(Json(MarketOverviewIntradayFlow { context: context(latest_received_at(&samples), source), day: api::KstDate(today), points, snapshot_day: None, futures_quote: None }));
+        return Ok(Json(MarketOverviewIntradayFlow {
+            context: context(latest_received_at(&samples), source),
+            day: api::KstDate(today),
+            points,
+            snapshot_day: None,
+            futures_quote: build_futures_quote(&samples),
+        }));
     }
     let stored = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(host.overview_snapshots(), SnapshotMetric::IntradayFlow, scope_key)
         .await
@@ -703,10 +768,17 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
             points: saved.value,
             latest: Some(KstTime::from_unix(saved.saved_at)),
             source,
+            futures_quote: None,
         });
     let previous = shared::previous_samples_with_broker(host, now, params.market).and_then(|(day, prev_samples, prev_source)| {
         let prev_points = build_intraday_points(&prev_samples);
-        (!prev_points.is_empty()).then(|| IntradayFallback { day, points: prev_points, latest: latest_received_at(&prev_samples), source: prev_source })
+        (!prev_points.is_empty()).then(|| IntradayFallback {
+            day,
+            points: prev_points,
+            latest: latest_received_at(&prev_samples),
+            source: prev_source,
+            futures_quote: build_futures_quote(&prev_samples),
+        })
     });
     if let Some(chosen) = [stored, previous].into_iter().flatten().max_by_key(|candidate| (candidate.day, candidate.points.len())) {
         return Ok(Json(MarketOverviewIntradayFlow {
@@ -714,7 +786,7 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, query: &Hash
             day: api::KstDate(chosen.day),
             points: chosen.points,
             snapshot_day: Some(api::KstDate(chosen.day)),
-            futures_quote: None,
+            futures_quote: chosen.futures_quote,
         }));
     }
     Ok(Json(MarketOverviewIntradayFlow { context: context(None, source), day: api::KstDate(today), points, snapshot_day: None, futures_quote: None }))
@@ -824,5 +896,260 @@ mod ledger_tests {
         assert_eq!(days[189].trade_value_eok, 399.0);
         assert_eq!(days[190].trade_value_eok, 1.0);
         assert_eq!(card.period, MarketOverviewPeriod::Year1);
+    }
+}
+
+#[cfg(test)]
+mod futures_price_tests {
+    use futures::future::BoxFuture;
+
+    use super::*;
+    use crate::kiwoom_themes::CatalogStore;
+    use crate::market_overview::snapshot_store::{SnapshotMetric, SnapshotScope, SnapshotStore, StoredSnapshot};
+    use crate::screener::Screener;
+    use crate::shared_data::SAMPLES_FOLDER;
+    use crate::symbols::SymbolDirectory;
+
+    struct EmptySnapshots;
+
+    impl SnapshotStore for EmptySnapshots {
+        fn save(&self, _metric: SnapshotMetric, _scope: SnapshotScope, _trading_day: KstDate, _saved_at: i64, _payload: String) -> BoxFuture<'_, bool> {
+            Box::pin(async { true })
+        }
+
+        fn load(&self, _metric: SnapshotMetric, _scope: SnapshotScope) -> BoxFuture<'_, Option<StoredSnapshot<String>>> {
+            Box::pin(async { None })
+        }
+    }
+
+    struct FakeHost {
+        clock: Clock,
+        shared: Arc<SharedData>,
+        symbols: SymbolDirectory,
+        book: MarketOverview,
+        catalog: CatalogStore,
+        snapshots: EmptySnapshots,
+    }
+
+    impl FakeHost {
+        async fn with_shared_samples(now: KstTime, files: &[(KstDate, Vec<Sample>)]) -> (Self, tempfile::TempDir) {
+            let dir = tempfile::tempdir().unwrap();
+            let samples_dir = dir.path().join(SAMPLES_FOLDER);
+            std::fs::create_dir_all(&samples_dir).unwrap();
+            for (day, samples) in files {
+                let mut text = String::new();
+                for sample in samples {
+                    text.push_str(&serde_json::to_string(sample).unwrap());
+                    text.push('\n');
+                }
+                std::fs::write(samples_dir.join(format!("{}.jsonl", day.yyyymmdd())), text).unwrap();
+            }
+            let shared = SharedData::new();
+            shared.enable(dir.path().to_path_buf());
+            shared.poll_once(dir.path()).await;
+            let host = FakeHost {
+                clock: Clock::fake(now),
+                shared,
+                symbols: SymbolDirectory::default(),
+                book: MarketOverview::default(),
+                catalog: CatalogStore::default(),
+                snapshots: EmptySnapshots,
+            };
+            (host, dir)
+        }
+    }
+
+    impl OverviewHost for FakeHost {
+        fn overview_clock(&self) -> &Clock {
+            &self.clock
+        }
+
+        fn overview_shared(&self) -> &SharedData {
+            &self.shared
+        }
+
+        fn overview_symbols(&self) -> &SymbolDirectory {
+            &self.symbols
+        }
+
+        fn overview_screener(&self) -> Option<&Screener> {
+            None
+        }
+
+        fn overview_book(&self) -> &MarketOverview {
+            &self.book
+        }
+
+        fn overview_catalog(&self) -> &CatalogStore {
+            &self.catalog
+        }
+
+        fn overview_snapshots(&self) -> &dyn SnapshotStore {
+            &self.snapshots
+        }
+
+        fn overview_broker(&self) -> Broker {
+            Broker::Kis
+        }
+    }
+
+    fn time(day: KstDate, h: u32, m: u32) -> KstTime {
+        KstTime::from_kst_civil(day, domain::TimeOfDay::hms(h, m, 0).unwrap())
+    }
+
+    fn kospi_query() -> HashMap<String, String> {
+        HashMap::from([("market".to_owned(), "kospi".to_owned())])
+    }
+
+    #[tokio::test]
+    async fn intraday_flow_card_assembles_futures_quote_and_daytime_prices() {
+        let day = KstDate::new(2026, 12, 9).unwrap();
+        let samples = vec![
+            Sample {
+                at: time(day, 8, 44).unix(),
+                received_at: time(day, 8, 44).unix(),
+                market: Market::Kospi,
+                value: SampleValue::FuturesPrice {
+                    index: IndexFutures::Kospi200,
+                    contract_code: "A01612".into(),
+                    contract_month: "202612".into(),
+                    price: 360.0,
+                    base_price: 362.0,
+                    basis: Some(0.1),
+                    open_interest: Some(100),
+                    volume: Some(10),
+                },
+            },
+            Sample {
+                at: time(day, 8, 45).unix(),
+                received_at: time(day, 8, 45).unix(),
+                market: Market::Kospi,
+                value: SampleValue::FuturesPrice {
+                    index: IndexFutures::Kospi200,
+                    contract_code: "A01612".into(),
+                    contract_month: "202612".into(),
+                    price: 365.0,
+                    base_price: 362.0,
+                    basis: Some(0.45),
+                    open_interest: Some(312_000),
+                    volume: Some(15_000),
+                },
+            },
+            Sample {
+                at: time(day, 15, 45).unix(),
+                received_at: time(day, 15, 45).unix(),
+                market: Market::Kospi,
+                value: SampleValue::FuturesPrice {
+                    index: IndexFutures::Kospi200,
+                    contract_code: "A01612".into(),
+                    contract_month: "202612".into(),
+                    price: 366.5,
+                    base_price: 362.0,
+                    basis: None,
+                    open_interest: None,
+                    volume: Some(128_900),
+                },
+            },
+            Sample {
+                at: time(day, 15, 46).unix(),
+                received_at: time(day, 15, 46).unix(),
+                market: Market::Kospi,
+                value: SampleValue::FuturesPrice {
+                    index: IndexFutures::Kospi200,
+                    contract_code: "A01612".into(),
+                    contract_month: "202612".into(),
+                    price: 999.0,
+                    base_price: 362.0,
+                    basis: Some(9.9),
+                    open_interest: Some(999_999),
+                    volume: Some(999_999),
+                },
+            },
+        ];
+
+        let (host, _dir) = FakeHost::with_shared_samples(time(day, 15, 46), &[(day, samples)]).await;
+        let Json(card) = intraday_flow_card(&host, &kospi_query()).await.unwrap();
+
+        assert_eq!(card.points.len(), 2);
+        assert_eq!(card.points[0].at, api::UnixSeconds(time(day, 8, 45).unix()));
+        assert_eq!(card.points[0].futures_price, Some(365.0));
+        assert_eq!(card.points[1].at, api::UnixSeconds(time(day, 15, 45).unix()));
+        assert_eq!(card.points[1].futures_price, Some(366.5));
+
+        let quote = card.futures_quote.expect("선물 시세 요약이 있어야 한다");
+        assert_eq!(quote.contract_code, "A01612");
+        assert_eq!(quote.contract_month, "202612");
+        assert_eq!(quote.price, 366.5);
+        assert_eq!(quote.base_price, 362.0);
+        assert!((quote.change - 4.5).abs() < 1e-9);
+        assert!((quote.change_rate - (4.5 / 362.0 * 100.0)).abs() < 1e-9);
+        assert_eq!(quote.basis, Some(0.45));
+        assert_eq!(quote.open_interest, Some(312_000));
+        assert_eq!(quote.volume, Some(128_900));
+    }
+
+    #[tokio::test]
+    async fn intraday_flow_card_keeps_futures_flow_when_price_samples_are_absent() {
+        let day = KstDate::new(2026, 12, 9).unwrap();
+        let samples = vec![Sample {
+            at: time(day, 10, 0).unix(),
+            received_at: time(day, 10, 0).unix(),
+            market: Market::Kospi,
+            value: SampleValue::Futures {
+                index: IndexFutures::Kospi200,
+                individual_million_won: -243_000,
+                foreign_million_won: 385_000,
+                institution_million_won: -142_000,
+                individual_contracts: Some(-2271),
+                foreign_contracts: Some(3598),
+                institution_contracts: Some(-1327),
+            },
+        }];
+
+        let (host, _dir) = FakeHost::with_shared_samples(time(day, 10, 0), &[(day, samples)]).await;
+        let Json(card) = intraday_flow_card(&host, &kospi_query()).await.unwrap();
+
+        assert_eq!(card.futures_quote, None);
+        assert_eq!(card.points.len(), 1);
+        assert_eq!(card.points[0].futures_price, None);
+        assert_eq!(card.points[0].futures_foreign_eok, Some(3850.0));
+        assert_eq!(card.points[0].futures_institution_eok, Some(-1420.0));
+        assert_eq!(card.points[0].futures_individual_eok, Some(-2430.0));
+        assert_eq!(card.points[0].futures_foreign_contracts, Some(3598));
+        assert_eq!(card.points[0].futures_institution_contracts, Some(-1327));
+        assert_eq!(card.points[0].futures_individual_contracts, Some(-2271));
+    }
+
+    #[tokio::test]
+    async fn previous_day_fallback_from_sample_board_preserves_futures_quote() {
+        let prev_day = KstDate::new(2026, 12, 9).unwrap();
+        let next_day = KstDate::new(2026, 12, 10).unwrap();
+        let prev_samples = vec![Sample {
+            at: time(prev_day, 15, 45).unix(),
+            received_at: time(prev_day, 15, 45).unix(),
+            market: Market::Kospi,
+            value: SampleValue::FuturesPrice {
+                index: IndexFutures::Kospi200,
+                contract_code: "A01612".into(),
+                contract_month: "202612".into(),
+                price: 368.0,
+                base_price: 364.0,
+                basis: Some(0.30),
+                open_interest: Some(310_000),
+                volume: Some(150_000),
+            },
+        }];
+
+        let (host, _dir) = FakeHost::with_shared_samples(time(next_day, 8, 30), &[(prev_day, prev_samples)]).await;
+        let Json(card) = intraday_flow_card(&host, &kospi_query()).await.unwrap();
+
+        assert_eq!(card.day, api::KstDate(prev_day));
+        assert_eq!(card.snapshot_day, Some(api::KstDate(prev_day)));
+        assert_eq!(card.points.len(), 1);
+        assert_eq!(card.points[0].futures_price, Some(368.0));
+        let quote = card.futures_quote.expect("전일 폴백에서도 선물 시세 요약이 유지되어야 한다");
+        assert_eq!(quote.contract_code, "A01612");
+        assert_eq!(quote.price, 368.0);
+        assert_eq!(quote.basis, Some(0.30));
     }
 }
