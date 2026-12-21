@@ -10,6 +10,7 @@ import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
 import { useHiddenWorkspaceKeys } from "./features/page-rail/useHiddenWorkspaceKeys";
 import { isContentPage, pageOfPath, type PageId } from "./features/page-rail/pages";
+import { recordVisitedScreen } from "./features/requests/screenTracker";
 import { loadKiwoomLink } from "./session/system";
 import { useSymbolInfo } from "./api/queries";
 import { ChartPopHost, preloadChartPops } from "./features/indicator-command/ChartPopHost";
@@ -62,12 +63,16 @@ const isAnySoundEnabled = (): boolean => {
 };
 
 export function ChartRoute() {
-  const rawPage = pageOfPath(useLocation().pathname) ?? "workspace";
+  const { pathname, search } = useLocation();
+  const rawPage = pageOfPath(pathname) ?? "workspace";
   const page: PageId = rawPage;
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const restoring = usePersistStore((s) => s.phase.kind === "restoring");
   const showLandingOverlay = !desktop && page === "home";
   useRefetchNamesOnConnect();
+  useEffect(() => {
+    recordVisitedScreen(pathname, search);
+  }, [pathname, search]);
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
   useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, preloadShellDialogs, preloadChartPops]), []);

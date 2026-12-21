@@ -69,9 +69,16 @@ async fn anonymize_community_in(connection: &mut SqliteConnection, account: Acco
         "DELETE FROM community_votes WHERE account_id = $1",
         "DELETE FROM community_chat_votes WHERE account_id = $1",
         "DELETE FROM community_sanctions WHERE account_id = $1",
+        "DELETE FROM user_requests WHERE author_account = $1",
+        "DELETE FROM user_request_images WHERE owner_account = $1",
+        "DELETE FROM user_request_submissions WHERE account_id = $1",
     ] {
         sqlx::query(statement).bind(&key).execute(&mut *connection).await?;
     }
+    sqlx::query("UPDATE user_request_messages SET author_account = NULL WHERE author_account = $1")
+        .bind(&key)
+        .execute(&mut *connection)
+        .await?;
     Ok(())
 }
 

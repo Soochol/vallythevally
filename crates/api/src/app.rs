@@ -202,6 +202,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .merge(crate::script_assist::routes())
         .merge(crate::ops::routes(state.clone()))
         .merge(crate::community::routes())
+        .merge(crate::requests::routes())
         .merge(crate::admission::signup::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
@@ -502,6 +503,9 @@ pub(crate) async fn purge_once(state: &AppState) {
     }
     if let Err(error) = crate::community::store::purge_expired_reports(&state.store, state.clock.now_ms()).await {
         tracing::warn!(%error, "만료 커뮤니티 신고 기록을 치우지 못했습니다");
+    }
+    if let Err(error) = crate::requests::store::purge_expired_requests(&state.store, state.clock.now_ms()).await {
+        tracing::warn!(%error, "만료 요청사항 기록을 치우지 못했습니다");
     }
 }
 

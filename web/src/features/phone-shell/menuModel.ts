@@ -23,6 +23,7 @@ export type PhoneMenuTileId =
   | "community"
   | "chat"
   | "backtest"
+  | "requests"
   | "me"
   | "ops";
 
@@ -64,6 +65,7 @@ const SCREEN_LABELS = {
   community: "커뮤니티",
   chat: "채팅",
   backtest: "백테스트",
+  requests: "요청사항",
   me: "계정 · 설정",
   ops: "운영",
   stock: "종목",
@@ -88,8 +90,11 @@ export function buildPhoneMenuGroups(
     { id: "community", label: SCREEN_LABELS.community, target: pageTarget("board") },
     { id: "chat", label: SCREEN_LABELS.chat, target: { kind: "screen", screen: "chat" } },
     { id: "backtest", label: SCREEN_LABELS.backtest, target: pageTarget("backtest") },
-    { id: "me", label: SCREEN_LABELS.me, target: { kind: "screen", screen: "me" } },
   ];
+  if (isPageShown("requests", publicMode, visibility)) {
+    otherItems.push({ id: "requests", label: SCREEN_LABELS.requests, target: pageTarget("requests") });
+  }
+  otherItems.push({ id: "me", label: SCREEN_LABELS.me, target: { kind: "screen", screen: "me" } });
   if (isPageShown("ops", publicMode, visibility)) {
     otherItems.push({ id: "ops", label: SCREEN_LABELS.ops, target: pageTarget("ops") });
   }
@@ -180,6 +185,8 @@ export function resolvePhoneHeaderTitle({
         return { kind: "title", title: SCREEN_LABELS.etf };
       case "board":
         return { kind: "title", title: SCREEN_LABELS.community };
+      case "requests":
+        return { kind: "title", title: SCREEN_LABELS.requests };
       case "journal": {
         const normalizedPath = pathname.replace(/\/+$/, "") || "/";
         return {

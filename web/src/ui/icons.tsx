@@ -492,6 +492,12 @@ export const SymbolNoteIcon = ({ size = 16 }: P) => (
     <path d="M8 9h8M8 13h8M8 17h5" />
   </Icon>
 );
+export const MailIcon = ({ size = 18 }: P) => (
+  <Icon size={size}>
+    <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+    <path d="m4.5 7.5 7.5 6 7.5-6" />
+  </Icon>
+);
 export const ImageIcon = ({ size = 14, label }: P & { label?: string }) => (
   <Icon
     size={size}

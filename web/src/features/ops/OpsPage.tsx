@@ -1,28 +1,23 @@
-import { lazy, Suspense, useCallback, useId, useState } from "react";
+import { lazy, Suspense, useCallback, useId, useMemo, useState } from "react";
 import { Navigate } from "react-router";
 import { useOpsStatus } from "../../api/ops";
+import { useOpsPendingRequestsCount } from "../../api/requests";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { CollectorBoard } from "../collector-board/CollectorBoard";
 import { receivedAtIso, receivedAtText } from "../collector-board/labels";
 import { ErrorState, Skeleton } from "../overlay/State";
-import { panelDomId, tabDomId, Tabs } from "../ui/Tabs";
+import { panelDomId, tabDomId, type TabItem, Tabs } from "../ui/Tabs";
 import { ServiceStatus } from "./ServiceStatus";
 import "./opsPage.css";
 
 const LazyBroadcastTab = lazy(() => import("./BroadcastTab").then((module) => ({ default: module.BroadcastTab })));
 const LazyModerationTab = lazy(() => import("./ModerationTab").then((module) => ({ default: module.ModerationTab })));
+const LazyRequestsTab = lazy(() => import("./RequestsTab").then((module) => ({ default: module.RequestsTab })));
 
-type OpsTabId = "status" | "collector" | "broadcast" | "moderation";
-
-const OPS_TABS = [
-  { id: "status", label: "서비스 상태" },
-  { id: "collector", label: "수집 현황판" },
-  { id: "broadcast", label: "공지·메시지" },
-  { id: "moderation", label: "신고·제재" },
-] as const satisfies readonly { readonly id: OpsTabId; readonly label: string }[];
+type OpsTabId = "status" | "collector" | "broadcast" | "moderation" | "requests";
 
 function isOpsTabId(id: string): id is OpsTabId {
-  return id === "status" || id === "collector" || id === "broadcast" || id === "moderation";
+  return id === "status" || id === "collector" || id === "broadcast" || id === "moderation" || id === "requests";
 }
 
 export function OpsPage() {
@@ -33,6 +28,17 @@ export function OpsPage() {
   const handleCollectorDenied = useCallback(() => setCollectorDenied(true), []);
   const statusQuery = useOpsStatus(tab === "status");
   const statusResult = statusQuery.data;
+  const pendingRequestsCount = useOpsPendingRequestsCount(true);
+  const opsTabs = useMemo<readonly TabItem[]>(
+    () => [
+      { id: "status", label: "서비스 상태" },
+      { id: "collector", label: "수집 현황판" },
+      { id: "broadcast", label: "공지·메시지" },
+      { id: "moderation", label: "신고·제재" },
+      { id: "requests", label: "요청사항", count: pendingRequestsCount > 0 ? pendingRequestsCount : undefined },
+    ],
+    [pendingRequestsCount],
+  );
 
   if (collectorDenied || statusResult?.kind === "denied") {
     return <Navigate to="/" replace />;
@@ -62,7 +68,7 @@ export function OpsPage() {
       <Tabs
         label="운영 탭"
         idPrefix={idPrefix}
-        items={OPS_TABS}
+        items={opsTabs}
         value={tab}
         onChange={(next) => {
           if (isOpsTabId(next)) setTab(next);
@@ -90,9 +96,13 @@ export function OpsPage() {
           <Suspense fallback={<Skeleton label="공지·메시지를 불러오는 중" shape="card" rows={3} />}>
             <LazyBroadcastTab />
           </Suspense>
-        ) : (
+        ) : tab === "moderation" ? (
           <Suspense fallback={<Skeleton label="신고·제재를 불러오는 중" shape="card" rows={3} />}>
             <LazyModerationTab />
+          </Suspense>
+        ) : (
+          <Suspense fallback={<Skeleton label="요청사항을 불러오는 중" shape="card" rows={3} />}>
+            <LazyRequestsTab />
           </Suspense>
         )}
       </div>

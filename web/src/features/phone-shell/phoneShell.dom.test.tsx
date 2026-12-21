@@ -230,6 +230,7 @@ describe("PhoneShell 사이트 헤더 · 아래쪽 메뉴 판 · 구독 수 상�
 
     fireEvent.click(screen.getByTestId("phone-menu-button"));
     let sheet = screen.getByTestId("phone-menu-sheet");
+    expect(within(sheet).getByRole("button", { name: "요청사항" })).toBeTruthy();
     expect(within(sheet).queryByRole("button", { name: "운영" })).toBeNull();
 
     const themeSwitch = within(sheet).getByRole("switch", { name: "다크 테마" });
