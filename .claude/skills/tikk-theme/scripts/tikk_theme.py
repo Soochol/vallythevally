@@ -18,7 +18,7 @@ THEMES_CLI = REPO / "scripts" / "themes.py"
 DEPLOY_CONFIG = Path.home() / ".config/vally/deploy.json"
 TOKEN_FILE = Path.home() / ".config/vally/catalog-token"
 REVIEWS = Path.home() / ".local/state/handoffs/vallythevally"
-FOLDER_SUFFIX = "-theme-review"
+FOLDER_SUFFIX = "-tikk-theme"
 KST = timezone(timedelta(hours=9))
 PORT = 8790
 RANK_LIMIT = 200
@@ -727,7 +727,7 @@ def main():
     try:
         args.run(args)
     except Refused as refused:
-        print(f"theme-review: {refused}", file=sys.stderr)
+        print(f"tikk-theme: {refused}", file=sys.stderr)
         return 1
     return 0
 

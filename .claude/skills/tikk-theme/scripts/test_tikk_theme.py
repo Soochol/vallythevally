@@ -1,6 +1,6 @@
 import unittest
 
-import theme_review as review
+import tikk_theme as review
 
 WORDS = {"themes": {"원전": ["원전"], "로봇": ["로봇"], "로봇-대형주": ["로봇"], "유리기판": ["유리기판주"], "기판": ["기판주"]}, "watch": {"초전도체": ["초전도체"]}}
 

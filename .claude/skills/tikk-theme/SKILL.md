@@ -1,9 +1,9 @@
 ---
-name: theme-review
-description: 거래대금·상승률이 둘 다 200위 이내인 주식을 최근 4주 뉴스로 분류해 우리 테마(서버 히트맵 테마)에 바로 저장하고 공개한다. 사용자가 /theme-review를 실행하거나 "테마 등록해", "히트맵 테마 업데이트해"라고 할 때 쓴다. "제안만"이면 서버를 바꾸지 않는다. 테마 되돌리기·없애기·정리 후보에도 쓴다.
+name: tikk-theme
+description: 거래대금·상승률이 둘 다 200위 이내인 주식을 최근 4주 뉴스로 분류해 우리 테마(서버 히트맵 테마)에 바로 저장하고 공개한다. 사용자가 /tikk-theme를 실행하거나 "테마 등록해", "히트맵 테마 업데이트해"라고 할 때 쓴다. "제안만"이면 서버를 바꾸지 않는다. 테마 되돌리기·없애기·정리 후보에도 쓴다.
 ---
 
-# theme-review
+# tikk-theme
 
 우리 테마는 `tikk-api` 작업 공간의 히트맵 테마다. 분류 기준은 이것 하나이고 키움 테마는 쓰지 않는다. 테마를 바꾸는 규칙은 [`docs/heatmap-themes-cli.md`](../../../docs/heatmap-themes-cli.md)를 따른다.
 
@@ -14,7 +14,7 @@ description: 거래대금·상승률이 둘 다 200위 이내인 주식을 최�
 
 수집, 대조, 표, 저장, 공개는 스크립트가 한다. 모델은 요약을 읽고 고르기만 한다. `candidates.json`, `news.json`, `proposal-*.json`을 통째로 읽지 않는다.
 
-아래 `TR`은 저장소 루트에서 `python3 .claude/skills/theme-review/scripts/theme_review.py`다.
+아래 `TR`은 저장소 루트에서 `python3 .claude/skills/tikk-theme/scripts/tikk_theme.py`다.
 
 ## 1. 준비
 
@@ -78,5 +78,5 @@ TR propose-delete "테마 이름" "다른 테마"
 ## 준비와 자료
 
 - 서버 주소는 `~/.config/vally/deploy.json`, 토큰은 `~/.config/vally/catalog-token`(권한 600)에서 스크립트가 읽는다. 토큰을 출력하거나 다른 곳에 적지 않는다. SSH 포워드는 스크립트가 열고 닫는다.
-- 후보와 제안은 `~/.local/state/handoffs/vallythevally/<날짜>-theme-review/`에 남는다. 실제 시세가 들어 있으므로 저장소에 커밋하지 않는다.
-- 시험: `cd .claude/skills/theme-review/scripts && python3 -B -m unittest test_theme_review`
+- 후보와 제안은 `~/.local/state/handoffs/vallythevally/<날짜>-tikk-theme/`에 남는다. 실제 시세가 들어 있으므로 저장소에 커밋하지 않는다.
+- 시험: `cd .claude/skills/tikk-theme/scripts && python3 -B -m unittest test_tikk_theme`
