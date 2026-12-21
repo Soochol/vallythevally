@@ -5,7 +5,7 @@ import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import type { StrategySummary } from "../../api/generated/StrategySummary";
 import { ApiRequestError } from "../../api/http";
 import { fetchStrategies, fetchStrategy, saveStrategy } from "../../api/strategies";
-import { PhoneBottomSheet } from "../phone-shell";
+import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
 import { TracePanel } from "./BacktestDetails";
 import {
   periodIn,

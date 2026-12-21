@@ -12,7 +12,8 @@ import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
-import { PhoneShellHeader, usePhoneShellChrome } from "../phone-shell";
+import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
+import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import { JournalAnalyticsView } from "./JournalAnalyticsView";
 import {
   aggregateSummary,

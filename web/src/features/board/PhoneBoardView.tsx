@@ -40,13 +40,10 @@ import { NicknameDialog, useResolvedNickname } from "../community/NicknameDialog
 import { RichSymbolText } from "../community/SymbolChip";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useSendSymbol } from "../pages/sendSymbol";
-import {
-  PhoneBottomBar,
-  type PhoneBottomBarItems,
-  PhoneBottomSheet,
-  PhoneShellHeader,
-  usePhoneShellChrome,
-} from "../phone-shell";
+import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
+import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
+import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
+import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import { Badge } from "../ui/Badge";
 import type { BoardFilterState } from "./BoardPage";
 import { quoteRateTone, useBoardSymbolQuotes } from "./useBoardSymbolQuotes";

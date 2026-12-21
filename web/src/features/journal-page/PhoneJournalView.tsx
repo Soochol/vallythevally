@@ -2,12 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { ChevronIcon, FunnelIcon, ListIcon, RankingIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
-import {
-  PhoneBottomBar,
-  type PhoneBottomBarItems,
-  PhoneShellHeader,
-  usePhoneShellChrome,
-} from "../phone-shell";
+import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
+import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
+import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import {
   aggregateSummary,
   dayShortLabel,

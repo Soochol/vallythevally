@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../ui/icons";
-import { PhoneBottomSheet } from "../phone-shell";
+import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
 import { TableHead } from "../ui/ColHead";
 import { JournalCandleChart } from "./JournalCandleChart";
 import { JournalForensicsPanel } from "./JournalForensicsPanel";

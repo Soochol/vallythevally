@@ -3,12 +3,9 @@ import type { BacktestDiagnostic } from "../../api/generated/BacktestDiagnostic"
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { ChartIcon, ChevronIcon, ListIcon, MoreIcon, SlidersIcon } from "../../ui/icons";
 import { EmptyState, Skeleton } from "../overlay/State";
-import {
-  PhoneBottomBar,
-  type PhoneBottomBarItems,
-  PhoneShellHeader,
-  usePhoneShellChrome,
-} from "../phone-shell";
+import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
+import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
+import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import {
   formatNumber,
   setParamValue,

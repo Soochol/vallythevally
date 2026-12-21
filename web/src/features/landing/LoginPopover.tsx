@@ -5,7 +5,7 @@ import { isDesktopApp } from "../../shell";
 import { Popover } from "../../ui/Popover";
 import { LEGAL_PATHS } from "../account/LegalLinksSection";
 import { PROVIDER_NAME } from "../account/provider";
-import { PhoneBottomSheet } from "../phone-shell";
+import { PhoneBottomSheet } from "../phone-shell/PhoneBottomSheet";
 
 const GOOGLE_BUTTON = "h-11 w-full rounded-m bg-raised px-4 text-left text-m font-semibold text-text hover:bg-hover disabled:text-[var(--text-off)]";
 const NAVER_BUTTON = "landing-naver-login flex h-11 w-full items-center justify-center gap-2 rounded-m px-4 text-m font-semibold disabled:bg-none disabled:!bg-raised disabled:!text-[var(--text-off)]";
