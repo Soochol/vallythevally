@@ -1,14 +1,38 @@
 import type { ScreenContext } from "../../api/requests";
 import { isDesktopApp, readShellInfo } from "../../shell";
-import { DEFAULT_SCREEN_LABEL } from "./screenTracker";
+import { labelOfPage, pageOfPath } from "../page-rail/pages";
+import { getPreviousScreenLocation } from "./screenTracker";
 export {
-  DEFAULT_SCREEN_LABEL,
-  getPreviousScreenLabel,
   recordVisitedScreen,
   resetVisitedScreen,
 } from "./screenTracker";
 
+export const DEFAULT_SCREEN_LABEL = "차트";
 const FALLBACK_APP_VERSION = "0.1.0";
+
+const PHONE_SCREEN_LABELS: Readonly<Record<string, string>> = {
+  home: "홈",
+  watch: "관심종목",
+  rank: "순위",
+  screener: "스크리너",
+  flow: "수급",
+  me: "내 정보",
+  stock: "종목",
+  chart: "차트",
+};
+
+export function getPreviousScreenLabel(): string {
+  const { pathname, search } = getPreviousScreenLocation();
+  const page = pageOfPath(pathname);
+  if (page === null || page === "requests") return DEFAULT_SCREEN_LABEL;
+  if (page === "workspace" && search !== "") {
+    const screen = new URLSearchParams(search).get("screen");
+    if (screen !== null && screen in PHONE_SCREEN_LABELS) {
+      return PHONE_SCREEN_LABELS[screen]!;
+    }
+  }
+  return page === "workspace" ? DEFAULT_SCREEN_LABEL : labelOfPage(page);
+}
 
 function detectOs(userAgent: string): string {
   if (/iPhone|iPad|iPod/i.test(userAgent)) return "iOS";

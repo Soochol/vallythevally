@@ -1,5 +1,5 @@
+import { lazy, Suspense } from "react";
 import { Link } from "react-router";
-import { useOpsPendingRequestsCount } from "../../api/opsRequestsSummary";
 import { usePublicMode } from "../../api/serverMode";
 import { useIsOperator } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
@@ -46,11 +46,7 @@ const PANEL_ICONS = {
   symbol: SymbolNoteIcon,
 } as const satisfies Record<RailPagePanelId, typeof SymbolNoteIcon>;
 
-function OpsRailBadge() {
-  const count = useOpsPendingRequestsCount(true);
-  if (count <= 0) return null;
-  return <span className="page-rail-badge num">{formatBadgeCount(count)}</span>;
-}
+const LazyOpsRailBadge = lazy(() => import("../ops/OpsRailBadge").then((m) => ({ default: m.OpsRailBadge })));
 
 export function PageRail({ page }: { page: PageId }) {
   const publicMode = usePublicMode();
@@ -80,7 +76,11 @@ export function PageRail({ page }: { page: PageId }) {
             <Link key={id} to={path} className="page-rail-item" aria-current={page === id ? "page" : undefined}>
               <Glyph size={19} />
               <span>{label}</span>
-              {id === "ops" && publicMode && isOperator && <OpsRailBadge />}
+              {id === "ops" && publicMode && isOperator && (
+                <Suspense fallback={null}>
+                  <LazyOpsRailBadge />
+                </Suspense>
+              )}
             </Link>
           );
         })}
