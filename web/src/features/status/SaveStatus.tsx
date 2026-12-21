@@ -1,9 +1,6 @@
-import { formatKstClockSeconds } from "../../lib/time";
 import { retryFailedSaves } from "../../persist/autosave";
 import { type SaveIndicator, saveIndicator } from "../../persist/saveStatus";
-import { serverNow, useServerClock } from "../../api/serverClock";
 import { usePersistStore } from "../../stores/persist";
-import { CheckIcon } from "../../ui/icons";
 import { useDrawingSave } from "../../chart/drawings/sync";
 import { layoutMenu } from "../layouts/presentation";
 import { STATUS_BUTTON } from "./statusButton";
@@ -16,8 +13,6 @@ export const retryAll = () => {
     void layoutMenu.save();
   }
 };
-
-const savedClock = (at: number, origin: number | null): string => formatKstClockSeconds(at / 1000 + (serverNow(origin) - Date.now()) / 1000);
 
 export function useSaveView(): { indicator: SaveIndicator; offline: string | null } {
   const saves = usePersistStore((s) => s.saves);
@@ -34,27 +29,6 @@ export function saveFailureText(indicator: SaveIndicator): string | null {
       return `저장하지 못했습니다: 설정이 64KB를 넘습니다${indicator.hint ? `. ${indicator.hint}` : ""}`;
     default:
       return null;
-  }
-}
-
-export function SaveStatus() {
-  const { indicator, offline } = useSaveView();
-  const origin = useServerClock((s) => s.serverTimeOrigin);
-  if (offline) return null;
-  switch (indicator.kind) {
-    case "hidden":
-    case "failed":
-    case "tooLarge":
-      return null;
-    case "busy":
-      return <span className="text-text-3">저장 중…</span>;
-    case "saved":
-      return (
-        <span className="flex items-center gap-1.5" title={`마지막 저장 ${savedClock(indicator.at, origin)}`}>
-          <CheckIcon size={12} />
-          저장됨
-        </span>
-      );
   }
 }
 

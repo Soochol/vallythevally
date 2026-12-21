@@ -215,7 +215,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         )}
         <PageRail page={page} />
       </div>
-      <StatusBar />
+      <StatusBar rail={onWorkspace} />
     </>
   );
 }

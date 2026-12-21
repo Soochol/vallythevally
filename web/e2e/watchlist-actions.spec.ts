@@ -3,7 +3,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pollSaved, shellAlert } from "./harness";
+import { expectSaved, type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pollSaved, shellAlert } from "./harness";
 import { openPhoneMenuItem } from "./phone";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 
@@ -150,7 +150,7 @@ test("빼기 저장이 처음 실패해도 되돌린 목록을 다시 저장한�
   await expect(shellAlert(page)).toHaveText("저장 실패");
   await undoLatestToast(page);
   await expect(row(page, "086520")).toBeVisible();
-  await expect(page.getByRole("contentinfo")).toContainText("저장됨");
+  await expectSaved(page);
   expect(scenario.documents.watchlists().lists[0]!.symbols).toEqual(["005930", "086520", "005935"]);
 });
 

@@ -7,7 +7,7 @@ import type { Scenario } from "./fixtures/scenario";
 import { DEFAULT_DAY_LEVELS } from "../src/chart/dayLevels";
 import { CODE_DEFAULT_PERIOD_SETTINGS, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
+import { expectSaved, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
 import { closeAdd, openAdd } from "./indicator-ui";
 
 const METRICS = ["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"] as const;
@@ -250,7 +250,7 @@ test.describe("재무지원 경계", () => {
     await pickDesktopVenue(page, "KRX");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(row(page, "revenue")).toContainText("확인 완료");
-    await expect(page.getByRole("contentinfo")).toContainText("저장됨");
+    await expectSaved(page);
     const stored: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
     expect(firstChart(stored).chartSettings).toEqual(settings);
   });

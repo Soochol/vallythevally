@@ -2,7 +2,7 @@ import { selectOption } from "./select-option";
 import type { Page } from "@playwright/test";
 import { parseDrawingBody, UNSAVED_PREFIX } from "../src/chart/drawings/outbox";
 import { parseJournalRecord, COMPLETION_PREFIX, completionKey, STAGING_PREFIX } from "../src/chart/drawings/journal";
-import { test, expect, cell, chartOf, type Scenario, pollSaved } from "./harness";
+import { expectSaved, test, expect, cell, chartOf, type Scenario, pollSaved } from "./harness";
 import { settledMirror } from "./drawing-probe";
 
 const width = (page: Page) => page.getByRole("toolbar", { name: "드로잉 스타일" }).getByLabel("선 굵기");
@@ -54,7 +54,7 @@ async function protocolRecords(page: Page) {
 
 test("frontend journal + saved documents: first publication of an older never-sent PUT cannot revive a completed DELETE", async ({page, context, scenario}, info) => {
   await open(page); await createLine(page);
-  await expect(page.getByText(/^저장됨$/)).toBeVisible();
+  await expectSaved(page);
   const [original] = await storedDrawings(scenario);
   if (!original) throw new Error("Expected seeded line");
   const other = await context.newPage(); await open(other);
@@ -89,7 +89,7 @@ test("frontend journal + saved documents: first publication of an older never-se
     await pollSaved(() => held).toBe(true);
     expect(transport).toEqual([]);
     await other.getByRole("button", {name: "드로잉 지우기", exact: true}).click();
-    await expect(other.getByText(/^저장됨$/)).toBeVisible();
+    await expectSaved(other);
     expect(await storedDrawings(scenario)).toEqual([]);
     expect(await pendingRecords(other)).toEqual([]);
     expect(transport).toEqual([{tab: "newer", method: "DELETE"}]);
@@ -102,7 +102,7 @@ test("frontend journal + saved documents: first publication of an older never-se
     expect(Object.keys(protocolBeforeRelease)).toEqual([completionKey(original.id)]);
     console.log("R1_BEFORE_RELEASE", JSON.stringify({ olderRecord, newerRecord, transport, db: await storedDrawings(scenario), journal: await pendingRecords(other), protocolBeforeRelease }));
     release(); await editing;
-    await expect(page.getByText(/^저장됨$/)).toBeVisible();
+    await expectSaved(page);
     const final = await storedDrawings(scenario);
     console.log("APP_STAGE_CLEANUP_RACE", JSON.stringify({originalRevision: original.revision, olderRecord, newerRecord, transport, final, keys: await pendingRecords(other)}));
     expect(final).toEqual([]);
@@ -118,7 +118,7 @@ test("frontend journal + saved documents: first publication of an older never-se
 test("frontend journal + saved documents: native launch holds the id lock only until fetch starts, not until its ACK", async ({ page, context, scenario }, info) => {
   await open(page);
   await createLine(page);
-  await expect(page.getByText(/^저장됨$/)).toBeVisible();
+  await expectSaved(page);
   const [original] = await storedDrawings(scenario);
   if (!original) throw new Error("Expected the saved line");
   const other = await context.newPage();
@@ -180,10 +180,10 @@ test("frontend journal + saved documents: native launch holds the id lock only u
     expect((await storedDrawings(scenario))[0]?.style).toMatchObject({ line: { width: 4 } });
     releaseDelete();
     await deleting;
-    await expect(other.getByText(/^저장됨$/)).toBeVisible();
+    await expectSaved(other);
     expect(await storedDrawings(scenario)).toEqual([]);
     releaseAck();
-    await expect(page.getByText(/^저장됨$/)).toBeVisible();
+    await expectSaved(page);
     expect(transport).toEqual(["PUT", "DELETE"]);
     expect(await storedDrawings(scenario)).toEqual([]);
     await expect.poll(() => pendingRecords(other)).toEqual([]);
@@ -198,7 +198,7 @@ test("frontend journal + saved documents: native launch holds the id lock only u
 test("frontend journal + saved documents: a warm Storage task paused before diagnostic registration cannot publish below a completed DELETE", async ({ page, context, scenario }) => {
   await open(page);
   await createLine(page);
-  await expect(page.getByText(/^저장됨$/)).toBeVisible();
+  await expectSaved(page);
   const [original] = await storedDrawings(scenario);
   if (!original) throw new Error("Expected the seeded drawing");
   const other = await context.newPage();
@@ -251,14 +251,14 @@ test("frontend journal + saved documents: a warm Storage task paused before diag
     await pollSaved(() => held).toBe(true);
     expect(transport).toEqual([]);
     await other.getByRole("button", { name: "드로잉 지우기", exact: true }).click();
-    await expect(other.getByText(/^저장됨$/)).toBeVisible();
+    await expectSaved(other);
     expect(await storedDrawings(scenario)).toEqual([]);
     expect(await pendingRecords(other)).toEqual([]);
     expect(transport).toEqual([{ tab: "newer", method: "DELETE" }]);
     const terminal = parseJournalRecord(JSON.parse(await other.locator("html").getAttribute("data-terminal-intent") ?? "null"));
     const before = { terminal, transport: [...transport], protocol: await protocolRecords(other) };
     release(); await editing;
-    await expect(page.getByText(/^저장됨$/)).toBeVisible();
+    await expectSaved(page);
     const resumed = parseJournalRecord(JSON.parse(await page.locator("html").getAttribute("data-resumed-intent") ?? "null"));
     const final = await storedDrawings(scenario);
     console.log("WARM_REGISTRATION_APP", JSON.stringify({ before, resumed, transport, final }));

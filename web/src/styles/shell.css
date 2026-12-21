@@ -267,5 +267,6 @@
 .desktop-topbar .ws-add:hover:not(:disabled) { background:var(--overlay); }
 .desktop-topbar .ws-add[aria-expanded=true] { background:var(--accent-soft); }
 .desktop-topbar .ws-pill-name, .desktop-topbar .ow-chip-count { font-weight:500; }
-.status-bar { height:var(--ctl-s); }
+.status-bar { height:var(--ctl-s); padding-right:calc(var(--s3) + var(--status-rail, 0px) + var(--status-comm, 0px)); }
+.status-bar[data-rail] { --status-rail:calc(var(--page-rail-w) + var(--island-gap)); }
 .status-bar .conn-dot[data-tone="mint"]:not([data-pulse-count])::after { content:none; }

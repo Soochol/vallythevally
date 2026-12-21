@@ -191,3 +191,24 @@ for (const width of [1440, 1280, 1024]) {
     await statusBarOf(page).screenshot({ path: `../target/ux-screens/status-ticker-futures-${width}.png` });
   });
 }
+
+test("지수 티커는 옆 막대와 열린 소통 판 아래로 들어가지 않고 그 왼쪽에서 끝난다", async ({ page, scenario }) => {
+  seedTickerData(scenario);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install({ time: scenario.now });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(tickerOf(page)).toContainText("2,650.12");
+
+  const rightOf = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.x + (await locator.boundingBox())!.width;
+  const leftOf = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.x;
+  const rail = page.getByRole("navigation", { name: "옆 막대" });
+  expect(await rightOf(tickerOf(page))).toBeLessThanOrEqual(await leftOf(rail));
+
+  await rail.getByRole("button", { name: "채팅" }).click();
+  const panel = page.getByRole("complementary", { name: "소통 판" });
+  await expect(panel).toBeVisible();
+  await expect.poll(async () => (await rightOf(tickerOf(page))) - (await leftOf(panel))).toBeLessThanOrEqual(0);
+  await assertSingleLineStatusBar(page);
+  await statusBarOf(page).screenshot({ path: "../target/ux-screens/status-ticker-comm-open-1440.png" });
+});

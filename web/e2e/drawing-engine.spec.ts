@@ -1,5 +1,5 @@
 import { selectOption } from "./select-option";
-import { test, expect, cell, chartOf, pickChartPeriod, pollSaved } from "./harness";
+import { expectSaved, test, expect, cell, chartOf, pickChartPeriod, pollSaved } from "./harness";
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { DrawingBody } from "../src/chart/drawings/types";
@@ -259,7 +259,7 @@ test("drawing engine: another tab's edit prevents undoing its content", async ({
 
 test("drawing engine: completed legacy replay is retired locally and the newer server edit wins", async ({ page, scenario }) => {
   await open(page); await draw(page); await pollSaved(async () => (await drawings(scenario)).length).toBe(1);
-  await expect(page.getByText(/^저장됨$/)).toBeVisible();
+  await expectSaved(page);
   const original = (await drawings(scenario))[0]!;
   const changed = { ...original, points: original.points.map((p) => ({ ...p, price: p.price + 100 })), revision: original.revision + 100 };
   scenario.documents.saveDrawing(changed);
@@ -271,7 +271,7 @@ test("drawing engine: completed legacy replay is retired locally and the newer s
   page.on("request", request => { if (request.url().endsWith(`/api/drawings/${original.id}`) && request.method() === "PUT") requests.push(request.method()); });
   await page.reload();
   await expect.poll(() => page.evaluate((id) => localStorage.getItem(`vv.unsaved.drawing.${id}`), original.id)).toBeNull();
-  await expect(page.getByText(/^저장됨$/)).toBeVisible();
+  await expectSaved(page);
   expect(requests).toEqual([]);
   expect(await page.evaluate(key => localStorage.getItem(key), completionKey(original.id))).toBe(completed);
   expect((await drawings(scenario))[0]!.points).toEqual(changed.points);

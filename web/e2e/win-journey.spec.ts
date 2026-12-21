@@ -6,7 +6,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { toChartTime } from "../src/lib/time";
 import { parsePlacement } from "../src/layout/placement";
 import { installChartProbe } from "./chart-probe";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
+import { expectSaved, cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
@@ -254,7 +254,7 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마
   scenario.on((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "PUT", (request) => ({ body: scenario.documents.saveLayout(request.postDataJSON()) }));
   await layoutButton(page).click();
   await layoutMenu(page).getByRole("menuitem", { name: "다시 저장", exact: true }).click();
-  await expect(page.getByRole("contentinfo")).toContainText("저장됨");
+  await expectSaved(page);
   expect(await boxOf(frame(page, "watchlist"))).toEqual(moved);
   expect(windows(scenario).map((window) => window.kind)).toEqual(["chart", "watchlist", "screener"]);
   const saved = placement(scenario);
