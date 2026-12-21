@@ -18,15 +18,22 @@ pub use broker_io::market::quote_venue::{OpenExchanges, call_auction_window, exc
 const INDEX_BARS: usize = 2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct DayOhlc {
+pub struct DayTotals {
+    pub traded_million_won: Option<u64>,
     pub open_centi: Option<u64>,
     pub high_centi: Option<u64>,
     pub low_centi: Option<u64>,
 }
 
-impl DayOhlc {
-    pub fn from_prices(open: Option<Price>, high: Option<Price>, low: Option<Price>) -> Self {
-        DayOhlc {
+impl DayTotals {
+    pub fn from_prices(
+        traded_million_won: Option<u64>,
+        open: Option<Price>,
+        high: Option<Price>,
+        low: Option<Price>,
+    ) -> Self {
+        DayTotals {
+            traded_million_won,
             open_centi: open.map(Price::centi),
             high_centi: high.map(Price::centi),
             low_centi: low.map(Price::centi),
@@ -36,6 +43,7 @@ impl DayOhlc {
     fn apply(self, quote: api::Quote) -> api::Quote {
         let centi = |value: Option<u64>| value.map(|c| c as f64 / 100.0);
         api::Quote {
+            traded_million_won: self.traded_million_won,
             open: centi(self.open_centi),
             high: centi(self.high_centi),
             low: centi(self.low_centi),
@@ -81,9 +89,13 @@ pub async fn quotes(source: &dyn MarketSource, bars: &BarService, directory: Opt
                 .filter(|q| asked.get(&q.code) == Some(&q.venue))
                 .map(|q| {
                     let symbol = Symbol::Stock(q.code);
-                    let ohlc = DayOhlc { open_centi: q.open_centi, high_centi: q.high_centi, low_centi: q.low_centi };
-                    let built = ohlc.apply(quote(symbol, Some(q.venue), q.price_centi, q.base_centi, q.volume.0, q.at.unix(), api::QuoteSource::Polled));
-                    (symbol, api::Quote { traded_million_won: q.traded_million_won, ..built })
+                    let totals = DayTotals {
+                        traded_million_won: q.traded_million_won,
+                        open_centi: q.open_centi,
+                        high_centi: q.high_centi,
+                        low_centi: q.low_centi,
+                    };
+                    (symbol, totals.apply(quote(symbol, Some(q.venue), q.price_centi, q.base_centi, q.volume.0, q.at.unix(), api::QuoteSource::Polled)))
                 })
                 .collect::<Vec<_>>(),
         )
@@ -155,8 +167,13 @@ async fn index_quote(bars: &BarService, code: IndexCode) -> Result<Option<(Symbo
         return Ok(None);
     };
     let symbol = Symbol::Index(code);
-    let ohlc = DayOhlc { open_centi: Some(last.open().centi()), high_centi: Some(last.high().centi()), low_centi: Some(last.low().centi()) };
-    Ok(Some((symbol, ohlc.apply(quote(symbol, None, last.close().centi(), prev.close().centi(), last.volume().0, bucket.start().unix(), api::QuoteSource::Polled)))))
+    let totals = DayTotals {
+        traded_million_won: None,
+        open_centi: Some(last.open().centi()),
+        high_centi: Some(last.high().centi()),
+        low_centi: Some(last.low().centi()),
+    };
+    Ok(Some((symbol, totals.apply(quote(symbol, None, last.close().centi(), prev.close().centi(), last.volume().0, bucket.start().unix(), api::QuoteSource::Polled)))))
 }
 
 pub async fn day_summary(source: &dyn MarketSource, code: StockCode, requested: Venue, nxt_enabled: bool) -> Result<api::SymbolDaySummary, BarError> {
@@ -190,11 +207,9 @@ pub fn base_centi(price: Price, change_centi: i64) -> Option<u64> {
     u64::try_from(price.centi() as i64 - change_centi).ok().filter(|b| *b > 0)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn realtime(symbol: Symbol, venue: Venue, price: Price, base_centi: u64, volume: u64, traded_million_won: Option<u64>, ohlc: DayOhlc, at: KstTime) -> api::Quote {
+pub fn realtime(symbol: Symbol, venue: Venue, price: Price, base_centi: u64, volume: u64, totals: DayTotals, at: KstTime) -> api::Quote {
     let venue = matches!(symbol, Symbol::Stock(_)).then_some(venue);
-    let built = ohlc.apply(quote(symbol, venue, price.centi(), base_centi, volume, at.unix(), api::QuoteSource::Realtime));
-    api::Quote { traded_million_won, ..built }
+    totals.apply(quote(symbol, venue, price.centi(), base_centi, volume, at.unix(), api::QuoteSource::Realtime))
 }
 
 pub fn expected(symbol: Symbol, venue: Venue, price: Price, base_centi: u64, volume: u64, at: KstTime) -> api::Quote {
@@ -271,20 +286,21 @@ mod tests {
         let at = kst(KstDate::new(2026, 11, 9).unwrap(), 10, 0, 1);
         let price = Price::from_centi(19_340_000).unwrap();
         let base = base_centi(price, -810_000).unwrap();
-        let q = realtime(symbol, Venue::Combined, price, base, 56_147_847, None, DayOhlc::default(), at);
+        let q = realtime(symbol, Venue::Combined, price, base, 56_147_847, DayTotals::default(), at);
         assert_eq!(q, quote(symbol, Some(Venue::Combined), 19_340_000, 20_150_000, 56_147_847, at.unix(), api::QuoteSource::Realtime));
         assert_eq!((q.price, q.change, q.volume, q.source, q.venue), (193_400.0, -8_100.0, 56_147_847, api::QuoteSource::Realtime, Some(api::Venue::Combined)));
         assert_eq!((q.open, q.high, q.low), (None, None, None));
         assert!((q.change_rate - -4.0198).abs() < 1e-3, "{}", q.change_rate);
         assert_eq!(base_centi(price, 19_340_000), None, "기준가 0");
 
-        let ohlc = DayOhlc::from_prices(
+        let totals = DayTotals::from_prices(
+            Some(10_800),
             Price::from_centi(19_500_000),
             Price::from_centi(19_650_000),
             Price::from_centi(19_280_000),
         );
-        let with_ohlc = realtime(symbol, Venue::Combined, price, base, 56_147_847, Some(10_800), ohlc, at);
-        assert_eq!((with_ohlc.open, with_ohlc.high, with_ohlc.low), (Some(195_000.0), Some(196_500.0), Some(192_800.0)));
+        let with_ohlc = realtime(symbol, Venue::Combined, price, base, 56_147_847, totals, at);
+        assert_eq!((with_ohlc.traded_million_won, with_ohlc.open, with_ohlc.high, with_ohlc.low), (Some(10_800), Some(195_000.0), Some(196_500.0), Some(192_800.0)));
     }
 
     #[tokio::test(start_paused = true)]

@@ -4,6 +4,14 @@
   background: var(--bg);
 }
 
+.phone-watch-screen[data-density="compact"] {
+  --phone-row-h: var(--touch-min);
+}
+
+.phone-watch-screen[data-density="comfortable"] {
+  --phone-row-h: 60px;
+}
+
 .phone-watch-list-picker {
   position: relative;
   min-width: 0;

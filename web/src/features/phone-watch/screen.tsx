@@ -54,7 +54,7 @@ const WATCH_BOTTOM_TABS = [
 ] as const satisfies PhoneBottomBarItems<PhoneWatchTabId>;
 
 export default function PhoneWatchScreen(props: PhoneScreenProps) {
-  const { active, liveActive, scrollRef, symbol, section, onOpenStock } = props;
+  const { active, liveActive, scrollRef, symbol, section, onOpenStock, onSetSection } = props;
   const lists = useWatchlists();
   const watchListId = usePhoneShellStore((s) => s.watchListId);
   const activeTab = usePhoneShellStore((s) => s.watchTab);
@@ -100,7 +100,12 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
 
   const appliedSectionRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      if (section !== appliedSectionRef.current) {
+        appliedSectionRef.current = section;
+      }
+      return;
+    }
     if (section === appliedSectionRef.current) return;
     appliedSectionRef.current = section;
     if (isPhoneWatchTabId(section)) {
@@ -122,7 +127,6 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       setRowMenu(null);
       setDragged(null);
       setDropBeforeKey(null);
-      appliedSectionRef.current = null;
     }
     wasActiveRef.current = active;
   }, [active]);
@@ -166,8 +170,12 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
         setSwipedRow(null);
       }
       setWatchTab(next);
+      if (next !== "edit") {
+        appliedSectionRef.current = next;
+        onSetSection(next);
+      }
     },
-    [setWatchTab],
+    [setWatchTab, onSetSection],
   );
 
   const closeSettings = useCallback((restoreFocus: boolean) => {

@@ -17,6 +17,7 @@ import {
   type HorizontalCandleData,
 } from "./HorizontalCandle";
 import type { PhoneDirection } from "./types";
+import "./phoneUi.css";
 
 export function formatStockRowTradeAmount(
   tradedMillionWon: number | undefined | null,
@@ -43,8 +44,8 @@ export interface PhoneStockRowProps
   readonly signalText?: string | null;
   readonly candle?: HorizontalCandleData | null;
   readonly quote?: Quote | null;
-  readonly price: number | null;
-  readonly changeRate: number | null;
+  readonly price?: number | null;
+  readonly changeRate?: number | null;
   readonly direction?: PhoneDirection;
   readonly expected?: boolean;
   readonly badges?: ReactNode;
@@ -96,8 +97,10 @@ export function PhoneStockRow({
     signalText !== undefined && signalText !== null && signalText !== "" ? signalText : null;
   const hasSubLine = !unknown && (cleanSub !== null || cleanSignal !== null);
 
-  const validPrice = price !== null && Number.isFinite(price) ? price : null;
-  const validRate = changeRate !== null && Number.isFinite(changeRate) ? changeRate : null;
+  const resolvedPrice = price !== undefined ? price : (quote?.price ?? null);
+  const resolvedRate = changeRate !== undefined ? changeRate : (quote?.changeRate ?? null);
+  const validPrice = resolvedPrice !== null && Number.isFinite(resolvedPrice) ? resolvedPrice : null;
+  const validRate = resolvedRate !== null && Number.isFinite(resolvedRate) ? resolvedRate : null;
   const resolvedDirection: PhoneDirection =
     direction ??
     (validRate !== null ? directionOf(Math.round(validRate * 100) / 100) : "flat");

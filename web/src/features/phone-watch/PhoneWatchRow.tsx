@@ -331,11 +331,8 @@ function PhoneWatchRowFrame({
           code={code}
           name={name}
           kind={info?.kind}
-          tradedMillionWon={quote?.tradedMillionWon}
           signalText={consensusSignal}
           quote={quote}
-          price={quote?.price ?? null}
-          changeRate={quote?.changeRate ?? null}
           direction={rowDirection}
           expected={isExpected}
           badges={

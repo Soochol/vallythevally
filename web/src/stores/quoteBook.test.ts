@@ -1169,6 +1169,35 @@ describe("QuoteBook", () => {
       await vi.advanceTimersByTimeAsync(60_000);
       expect(fetches).toHaveLength(1);
     });
+
+    test("KST 날짜가 바뀐 뒤 들어온 시고저 없는 틱은 전날 시고저와 거래대금을 이어받지 않는다", async () => {
+      const { book, fetches, realtime } = setup();
+      book.lease(["005930"]);
+      await settle();
+
+      const yesterday = 1_760_000_000;
+      const nextKstDay = yesterday + 86_400;
+      fetches[0]!.resolve([
+        {
+          ...quote("005930", 70_500, "polled"),
+          t: yesterday,
+          volume: 1_000,
+          tradedMillionWon: 70,
+          open: 70_000,
+          high: 71_000,
+          low: 69_500,
+        },
+      ]);
+      await settle();
+
+      realtime({ ...quote("005930", 71_200, "expected"), t: nextKstDay, volume: 0 });
+      const nextDayQuote = book.get("005930").quote;
+      expect(nextDayQuote?.price).toBe(71_200);
+      expect(nextDayQuote?.tradedMillionWon).toBeUndefined();
+      expect(nextDayQuote?.open).toBeUndefined();
+      expect(nextDayQuote?.high).toBeUndefined();
+      expect(nextDayQuote?.low).toBeUndefined();
+    });
   });
 });
 

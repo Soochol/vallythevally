@@ -276,6 +276,37 @@ describe("PhoneWatchScreen DOM", () => {
     expect(usePhoneShellStore.getState().watchTab).toBe("table");
   });
 
+  it("section=edit로 진입했다가 비활성 후 돌아와도 편집으로 되돌리지 않고 탭 전환 시 onSetSection을 갱신한다", () => {
+    const onSetSection = vi.fn();
+    const { rerender, props, client } = renderWatch(["005930", "000660"], {
+      section: "edit",
+      onSetSection,
+    });
+    expect(usePhoneShellStore.getState().watchTab).toBe("edit");
+
+    fireEvent.click(within(screen.getByTestId("phone-bottom-bar")).getByRole("tab", { name: "목록" }));
+    expect(onSetSection).toHaveBeenCalledWith("list");
+    expect(usePhoneShellStore.getState().watchTab).toBe("list");
+
+    act(() => {
+      rerender(
+        <WatchHarness
+          client={client}
+          screenProps={{ ...props, section: "edit", active: false, liveActive: false, onSetSection }}
+        />,
+      );
+    });
+    act(() => {
+      rerender(
+        <WatchHarness
+          client={client}
+          screenProps={{ ...props, section: "edit", active: true, liveActive: true, onSetSection }}
+        />,
+      );
+    });
+    expect(usePhoneShellStore.getState().watchTab).toBe("list");
+  });
+
   it("머리글 보기 설정 시트에서 줄 높이와 표 열을 바꾸면 즉시 반영된다", () => {
     const { container } = renderWatch(["005930", "000660"]);
     const header = screen.getByTestId("phone-site-header");

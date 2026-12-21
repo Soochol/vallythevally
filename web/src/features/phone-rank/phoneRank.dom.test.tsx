@@ -394,4 +394,19 @@ describe("PhoneRankScreen", () => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("keeps the newly tapped tab even before the parent URL section prop catches up", async () => {
+    const onSetSection = vi.fn();
+    renderRank({ section: "gainers", onSetSection }, true);
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "상승" }).getAttribute("aria-selected")).toBe("true");
+    });
+
+    fireEvent.click(screen.getByRole("tab", { name: "거래대금" }));
+
+    expect(onSetSection).toHaveBeenCalledWith("tradeAmount");
+    expect(usePhoneShellStore.getState().rankTab).toBe("tradeAmount");
+    expect(screen.getByRole("tab", { name: "거래대금" }).getAttribute("aria-selected")).toBe("true");
+  });
 });

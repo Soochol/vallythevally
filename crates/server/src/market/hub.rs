@@ -994,18 +994,13 @@ impl MarketHub {
                 Venue::Nxt if tick.exchange != Some(Exchange::Nxt) => None,
                 Venue::Nxt => venue_volumes.map(|v| v.nxt),
             };
-            let traded_million_won = match venue {
-                Venue::Combined => day.traded_million_won,
-                Venue::Krx if !nxt_enabled => day.traded_million_won,
-                _ => None,
-            };
-            let ohlc = match venue {
-                Venue::Combined => quotes::DayOhlc::from_prices(day.open, day.high, day.low),
-                Venue::Krx if !nxt_enabled => quotes::DayOhlc::from_prices(day.open, day.high, day.low),
-                _ => quotes::DayOhlc::default(),
+            let totals = match venue {
+                Venue::Combined => quotes::DayTotals::from_prices(day.traded_million_won, day.open, day.high, day.low),
+                Venue::Krx if !nxt_enabled => quotes::DayTotals::from_prices(day.traded_million_won, day.open, day.high, day.low),
+                _ => quotes::DayTotals::default(),
             };
             if let Some(volume) = volume {
-                c.outbox.set_quote(quotes::realtime(symbol, venue, tick.price, base_centi, volume, traded_million_won, ohlc, at));
+                c.outbox.set_quote(quotes::realtime(symbol, venue, tick.price, base_centi, volume, totals, at));
                 sent_volume[venue_slot(venue)] = Some(volume);
             }
         }

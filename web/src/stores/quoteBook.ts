@@ -8,6 +8,7 @@ import type { Connection } from "../api/connection";
 import { QUOTE_TIER_PRIORITY } from "../feed/hub";
 import type { MarketSocketLike, QuoteEvent } from "../feed/marketSocket";
 import type { QuoteTier } from "../feed/protocol";
+import { kstDay } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
 
 export interface WatchQuote {
@@ -68,15 +69,28 @@ function fillMissingDayTotals(target: Quote, baseline: Quote, onlyWhenZero: bool
   const preserveVolume = preservesDayVolume(target);
   const keepBaselineVolume = preserveVolume && baseline.volume > 0 && (!onlyWhenZero || target.volume === 0);
   const volume = keepBaselineVolume ? baseline.volume : target.volume;
+  const sameKstDay = baseline.t <= 0 || target.t <= 0 || kstDay(baseline.t) === kstDay(target.t);
   let tradedMillionWon = target.tradedMillionWon;
-  if (tradedMillionWon === undefined && baseline.tradedMillionWon !== undefined) {
+  if (sameKstDay && tradedMillionWon === undefined && baseline.tradedMillionWon !== undefined) {
     const deltaVolume = preserveVolume ? 0 : Math.max(0, target.volume - baseline.volume);
     tradedMillionWon = Math.round(baseline.tradedMillionWon + (deltaVolume * target.price) / 1_000_000);
   }
   const expandRange = !preserveVolume && target.price > 0;
-  const open = target.open ?? baseline.open;
-  const high = target.high ?? (baseline.high === undefined ? undefined : expandRange ? Math.max(baseline.high, target.price) : baseline.high);
-  const low = target.low ?? (baseline.low === undefined ? undefined : expandRange ? Math.min(baseline.low, target.price) : baseline.low);
+  const open = target.open ?? (sameKstDay ? baseline.open : undefined);
+  const high =
+    target.high ??
+    (!sameKstDay || baseline.high === undefined
+      ? undefined
+      : expandRange
+        ? Math.max(baseline.high, target.price)
+        : baseline.high);
+  const low =
+    target.low ??
+    (!sameKstDay || baseline.low === undefined
+      ? undefined
+      : expandRange
+        ? Math.min(baseline.low, target.price)
+        : baseline.low);
   if (
     volume === target.volume &&
     tradedMillionWon === target.tradedMillionWon &&

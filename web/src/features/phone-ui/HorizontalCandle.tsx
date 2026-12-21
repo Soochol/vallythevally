@@ -1,6 +1,7 @@
 import type { Quote } from "../../api/generated/Quote";
 import { formatPrice } from "../../lib/format";
 import type { PhoneDirection } from "./types";
+import "./phoneUi.css";
 
 export interface HorizontalCandleData {
   readonly open: number;

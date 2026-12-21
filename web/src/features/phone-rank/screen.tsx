@@ -280,14 +280,24 @@ export default function PhoneRankScreen({
   const [programDirection, setProgramDirection] = useState<NetDirection>("netBuy");
   const prevResumeRef = useRef(resumeCount);
 
-  const activeSlice: RankSliceId = isRankSlice(section) ? section : storedRankTab;
+  const appliedSectionRef = useRef<string | null>(null);
+  const activeSlice: RankSliceId =
+    isRankSlice(section) && section !== appliedSectionRef.current ? section : storedRankTab;
   const isWhale = activeSlice === "whale";
 
   useEffect(() => {
-    if (isRankSlice(section) && section !== storedRankTab) {
+    if (!active) {
+      if (section !== appliedSectionRef.current) {
+        appliedSectionRef.current = section;
+      }
+      return;
+    }
+    if (section === appliedSectionRef.current) return;
+    appliedSectionRef.current = section;
+    if (isRankSlice(section)) {
       setRankTab(section);
     }
-  }, [section, storedRankTab, setRankTab]);
+  }, [active, section, setRankTab]);
 
   const handleSliceChange = useCallback(
     (next: RankSliceId) => {
