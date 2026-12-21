@@ -1,0 +1,173 @@
+[
+  {
+    "type": "trades",
+    "symbol": "005930",
+    "venue": "combined",
+    "prints": []
+  },
+  {
+    "type": "trades",
+    "symbol": "005930",
+    "venue": "krx",
+    "prints": [
+      {
+        "atMs": 1762650000123,
+        "price": 70100,
+        "quantity": 15,
+        "side": "buy",
+        "venue": "krx",
+        "strengthCenti": 11234,
+        "sameTimeRatioCenti": 9395
+      },
+      {
+        "atMs": 1762650000456,
+        "price": 70000,
+        "quantity": 4,
+        "side": "sell",
+        "venue": "nxt",
+        "strengthCenti": 9850
+      },
+      {
+        "atMs": 1762650000789,
+        "price": 69900,
+        "quantity": 1,
+        "side": "unknown",
+        "venue": "unknown"
+      }
+    ]
+  },
+  {
+    "type": "book",
+    "symbol": "000660",
+    "venue": "krx",
+    "state": {
+      "atMs": 1762650001000,
+      "asks": [
+        {
+          "price": 201000,
+          "quantity": 5000000123
+        },
+        {
+          "price": 201500,
+          "quantity": 340
+        }
+      ],
+      "bids": [
+        {
+          "price": 200500,
+          "quantity": 500
+        }
+      ],
+      "totalAskQuantity": 5000000463,
+      "totalBidQuantity": 67890,
+      "expected": {
+        "price": 200800,
+        "quantity": 99
+      },
+      "extractedRange": {
+        "maxAsk": 205000,
+        "minBid": 196000
+      }
+    }
+  },
+  {
+    "type": "book",
+    "symbol": "0008R0",
+    "venue": "nxt",
+    "state": {
+      "atMs": 1762650002000,
+      "asks": [],
+      "bids": [],
+      "totalAskQuantity": 0,
+      "totalBidQuantity": 0,
+      "expected": null
+    }
+  },
+  {
+    "type": "book",
+    "symbol": "005930",
+    "venue": "nxt",
+    "state": {
+      "atMs": 1762650002500,
+      "asks": [
+        {
+          "price": 71100,
+          "quantity": 100
+        }
+      ],
+      "bids": [],
+      "totalAskQuantity": 100,
+      "totalBidQuantity": 0,
+      "expected": null,
+      "extractedRange": {
+        "maxAsk": 72000
+      }
+    }
+  },
+  {
+    "type": "program",
+    "symbol": "005930",
+    "rows": [
+      {
+        "atMs": 1762650003000,
+        "price": 70200,
+        "sellQty": 5000000000,
+        "sellAmountMw": 7,
+        "buyQty": 250,
+        "buyAmountMw": 17,
+        "netQty": -4999999750,
+        "netQtyChange": -50,
+        "netAmountMw": -10,
+        "netAmountChangeMw": -3
+      },
+      {
+        "atMs": 1762650004000,
+        "price": null,
+        "sellQty": 0,
+        "sellAmountMw": 0,
+        "buyQty": 0,
+        "buyAmountMw": 0,
+        "netQty": -10,
+        "netQtyChange": -10,
+        "netAmountMw": -1,
+        "netAmountChangeMw": -1
+      }
+    ]
+  },
+  {
+    "type": "brokers",
+    "symbol": "005930",
+    "state": {
+      "atMs": 1762650005000,
+      "sells": [
+        {
+          "code": "001",
+          "name": "한국투자증권",
+          "cumulativeQty": 5000000001,
+          "changeQty": -50
+        }
+      ],
+      "buys": [
+        {
+          "code": "002",
+          "name": "미래에셋",
+          "cumulativeQty": 2000,
+          "changeQty": 120
+        }
+      ],
+      "foreignNet": -5000000400,
+      "foreignChange": null
+    }
+  },
+  {
+    "type": "brokers",
+    "symbol": "000660",
+    "state": {
+      "atMs": 1762650006000,
+      "sells": [],
+      "buys": [],
+      "foreignNet": null,
+      "foreignChange": 12345
+    }
+  }
+]

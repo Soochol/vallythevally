@@ -39,6 +39,7 @@ fn frames() -> Vec<FeedFrame> {
                 total_ask_quantity: 123_456,
                 total_bid_quantity: 654_321,
                 expected: Some(ExpectedFill { price: 71_550, quantity: 9_876 }),
+                extracted_range: None,
             }),
         },
         FeedFrame {
@@ -138,6 +139,21 @@ fn frames() -> Vec<FeedFrame> {
                 ],
             }),
         },
+        FeedFrame {
+            kind: FrameKind::Delta,
+            venue: FeedVenue::Krx,
+            symbol: SymbolId(8),
+            sequence: Sequence(43),
+            body: FeedBody::Book(BookState {
+                at_ms: 1_764_460_800_500,
+                asks: vec![BookLevel { price: 71_600, quantity: 10 }],
+                bids: vec![BookLevel { price: 71_500, quantity: 20 }],
+                total_ask_quantity: 10,
+                total_bid_quantity: 20,
+                expected: None,
+                extracted_range: Some(BookRange { max_ask: Some(72_500), min_bid: Some(70_600) }),
+            }),
+        },
     ]
 }
 
@@ -219,6 +235,62 @@ fn whale_frames_use_their_own_version_and_the_previous_layout_decodes_without_ti
 }
 
 #[test]
+fn book_range_frames_use_version_five_and_validate_flags_and_channel() {
+    let make = |extracted_range| FeedFrame {
+        kind: FrameKind::Delta,
+        venue: FeedVenue::Krx,
+        symbol: SymbolId(9),
+        sequence: Sequence(100),
+        body: FeedBody::Book(BookState {
+            at_ms: 1_764_460_800_000,
+            asks: vec![BookLevel { price: 71_600, quantity: 5 }],
+            bids: vec![BookLevel { price: 71_500, quantity: 7 }],
+            total_ask_quantity: 5,
+            total_bid_quantity: 7,
+            expected: None,
+            extracted_range,
+        }),
+    };
+
+    let plain = make(None);
+    let plain_bytes = plain.to_bytes().unwrap();
+    assert_eq!(plain_bytes[0], FEED_FRAME_VERSION);
+    let empty_range_bytes = make(Some(BookRange { max_ask: None, min_bid: None })).to_bytes().unwrap();
+    assert_eq!(empty_range_bytes, plain_bytes);
+    assert_eq!(FeedFrame::decode(&empty_range_bytes).unwrap(), plain);
+
+    for (range, expected_extra) in [
+        (BookRange { max_ask: Some(72_500), min_bid: None }, 5usize),
+        (BookRange { max_ask: None, min_bid: Some(70_600) }, 5usize),
+        (BookRange { max_ask: Some(72_500), min_bid: Some(70_600) }, 9usize),
+    ] {
+        let frame = make(Some(range));
+        let bytes = frame.to_bytes().unwrap();
+        assert_eq!(bytes[0], BOOK_RANGE_FRAME_VERSION);
+        assert_eq!(bytes.len(), frame.encoded_len());
+        assert_eq!(bytes.len(), plain_bytes.len() + expected_extra);
+        assert_eq!(FeedFrame::decode(&bytes).unwrap(), frame);
+        for cut in 0..bytes.len() {
+            assert_eq!(FeedFrame::decode(&bytes[..cut]), Err(DecodeError::Truncated));
+        }
+    }
+
+    let mut bad_flags = make(Some(BookRange { max_ask: Some(72_500), min_bid: Some(70_600) })).to_bytes().unwrap();
+    let flag_offset = plain_bytes.len();
+    bad_flags[flag_offset] = 0x04;
+    assert_eq!(FeedFrame::decode(&bad_flags), Err(DecodeError::UnknownTag { field: "bookRangeFlags", value: 0x04 }));
+
+    let mut zero_flags = plain_bytes.clone();
+    zero_flags[0] = BOOK_RANGE_FRAME_VERSION;
+    zero_flags.push(0);
+    assert_eq!(FeedFrame::decode(&zero_flags).unwrap(), plain);
+
+    let mut trades = frames()[0].to_bytes().unwrap();
+    trades[0] = BOOK_RANGE_FRAME_VERSION;
+    assert_eq!(FeedFrame::decode(&trades), Err(DecodeError::UnknownVersion(BOOK_RANGE_FRAME_VERSION)));
+}
+
+#[test]
 fn every_truncated_feed_frame_is_rejected() {
     for frame in frames() {
         let bytes = frame.to_bytes().unwrap();
@@ -256,7 +328,7 @@ fn feed_limits_hold_on_both_sides() {
         venue: FeedVenue::Krx,
         symbol: SymbolId(1),
         sequence: Sequence(1),
-        body: FeedBody::Book(BookState { at_ms: 0, asks: vec![BookLevel { price: 1, quantity: 1 }; 11], bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0, expected: None }),
+        body: FeedBody::Book(BookState { at_ms: 0, asks: vec![BookLevel { price: 1, quantity: 1 }; 11], bids: vec![], total_ask_quantity: 0, total_bid_quantity: 0, expected: None, extracted_range: None }),
     };
     assert_eq!(too_deep.to_bytes(), Err(EncodeError::TooMany { field: "asks", count: 11, max: MAX_BOOK_LEVELS }));
     let mut bytes = frames()[2].to_bytes().unwrap();

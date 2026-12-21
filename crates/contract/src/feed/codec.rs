@@ -1,8 +1,8 @@
 use crate::wire::{DecodeError, EncodeError, Reader, Writer};
 
 use super::{
-    AFTER_HOURS_BODY_BYTES, AfterHoursState, BOOK_LEVEL_BYTES, BROKER_TRAILER_BYTES, BookLevel, BookState, BrokerRow, BrokersState, EXPECTED_FILL_BYTES, ExpectedFill, FEED_FRAME_VERSION,
-    FEED_HEADER_BYTES, FeedBody, FeedChannel, FeedFrame, FeedHeader, FeedVenue, FrameKind, INDEX_BODY_BYTES, IndexState, MAX_BOOK_LEVELS, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES,
+    AFTER_HOURS_BODY_BYTES, AfterHoursState, BOOK_LEVEL_BYTES, BOOK_RANGE_FRAME_VERSION, BROKER_TRAILER_BYTES, BookLevel, BookRange, BookState, BrokerRow, BrokersState, EXPECTED_FILL_BYTES, ExpectedFill,
+    FEED_FRAME_VERSION, FEED_HEADER_BYTES, FeedBody, FeedChannel, FeedFrame, FeedHeader, FeedVenue, FrameKind, INDEX_BODY_BYTES, IndexState, MAX_BOOK_LEVELS, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES,
     MAX_BROKER_ROWS, MAX_MINUTE_BARS, MAX_PROGRAM_ROWS_PER_FRAME, MAX_TRADES_PER_FRAME, MAX_VI_ROWS_PER_FRAME, MAX_WHALE_EVENTS_PER_FRAME, MAX_WHALE_SUMMARIES_PER_FRAME, MAX_WHALE_TIERS, MINUTE_BAR_BYTES,
     MinuteBar, MinuteBars, PROGRAM_ROW_BYTES, PrintVenue, ProgramRow, QUOTE_BODY_BYTES, QuoteState, Sequence, StreamKey, SymbolId, TRADE_PRINT_BYTES, TradePrint, TradeSide, VI_CODE_BYTES,
     VI_ROW_BYTES, ViDirection, ViFrame, ViMarket, ViRow, WHALE_CODE_BYTES, WHALE_FRAME_VERSION, WHALE_ROW_BYTES, WHALE_SUMMARY_ROW_BYTES, WHALE_TIER_BYTES, WhaleFrame, WhaleRow, WhaleSide, WhaleSummaryRow, WhaleTierRow,
@@ -21,6 +21,17 @@ const VI_FLAG_TRIGGERED_AT_MS: u8 = 1 << 2;
 const VI_FLAG_RELEASED_AT_MS: u8 = 1 << 3;
 const VI_FLAGS_MASK: u8 = 0x0f;
 
+const BOOK_RANGE_FLAG_MAX_ASK: u8 = 1 << 0;
+const BOOK_RANGE_FLAG_MIN_BID: u8 = 1 << 1;
+const BOOK_RANGE_FLAGS_MASK: u8 = 0x03;
+
+fn book_range_flags(book: &BookState) -> u8 {
+    match book.extracted_range {
+        Some(range) => (u8::from(range.max_ask.is_some()) * BOOK_RANGE_FLAG_MAX_ASK) | (u8::from(range.min_bid.is_some()) * BOOK_RANGE_FLAG_MIN_BID),
+        None => 0,
+    }
+}
+
 fn read_bool(reader: &mut Reader<'_>, field: &'static str) -> Result<bool, DecodeError> {
     match reader.u8()? {
         0 => Ok(false),
@@ -38,12 +49,15 @@ impl FeedHeader {
 
     fn read(reader: &mut Reader<'_>) -> Result<(FeedHeader, u8), DecodeError> {
         let version = reader.u8()?;
-        if version != FEED_FRAME_VERSION && version != LEGACY_FEED_FRAME_VERSION && version != WHALE_FRAME_VERSION {
+        if version != FEED_FRAME_VERSION && version != LEGACY_FEED_FRAME_VERSION && version != WHALE_FRAME_VERSION && version != BOOK_RANGE_FRAME_VERSION {
             return Err(DecodeError::UnknownVersion(version));
         }
         let kind = FrameKind::from_wire(reader.u8()?)?;
         let channel = FeedChannel::from_wire(reader.u8()?)?;
         if version == WHALE_FRAME_VERSION && channel != FeedChannel::Whales {
+            return Err(DecodeError::UnknownVersion(version));
+        }
+        if version == BOOK_RANGE_FRAME_VERSION && channel != FeedChannel::Book {
             return Err(DecodeError::UnknownVersion(version));
         }
         let venue = FeedVenue::from_wire(reader.u8()?)?;
@@ -58,7 +72,15 @@ impl FeedFrame {
         FEED_HEADER_BYTES
             + match &self.body {
                 FeedBody::Trades(prints) => 2 + prints.len() * TRADE_PRINT_BYTES,
-                FeedBody::Book(book) => 8 + 8 + 8 + 2 + (book.asks.len() + book.bids.len()) * BOOK_LEVEL_BYTES + EXPECTED_FILL_BYTES,
+                FeedBody::Book(book) => {
+                    let flags = book_range_flags(book);
+                    let range_bytes = if flags == 0 {
+                        0
+                    } else {
+                        1 + usize::from(flags & BOOK_RANGE_FLAG_MAX_ASK != 0) * 4 + usize::from(flags & BOOK_RANGE_FLAG_MIN_BID != 0) * 4
+                    };
+                    8 + 8 + 8 + 2 + (book.asks.len() + book.bids.len()) * BOOK_LEVEL_BYTES + EXPECTED_FILL_BYTES + range_bytes
+                }
                 FeedBody::Quote(_) => QUOTE_BODY_BYTES,
                 FeedBody::Bars(bars) => 8 + 1 + bars.bars.len() * MINUTE_BAR_BYTES,
                 FeedBody::Index(_) => INDEX_BODY_BYTES,
@@ -78,7 +100,12 @@ impl FeedFrame {
         self.check_limits()?;
         out.reserve(self.encoded_len());
         let mut w = Writer(out);
-        w.u8(if matches!(self.body, FeedBody::Whales(_)) { WHALE_FRAME_VERSION } else { FEED_FRAME_VERSION });
+        let version = match &self.body {
+            FeedBody::Whales(_) => WHALE_FRAME_VERSION,
+            FeedBody::Book(book) if book_range_flags(book) != 0 => BOOK_RANGE_FRAME_VERSION,
+            _ => FEED_FRAME_VERSION,
+        };
+        w.u8(version);
         w.u8(self.kind.wire());
         w.u8(self.body.channel().wire());
         w.u8(self.venue.wire());
@@ -113,6 +140,17 @@ impl FeedFrame {
                 w.u8(u8::from(book.expected.is_some()));
                 w.u32(expected.price);
                 w.u64(expected.quantity);
+                let range_flags = book_range_flags(book);
+                if range_flags != 0 {
+                    let range = book.extracted_range.expect("book range flags set");
+                    w.u8(range_flags);
+                    if let Some(max_ask) = range.max_ask {
+                        w.u32(max_ask);
+                    }
+                    if let Some(min_bid) = range.min_bid {
+                        w.u32(min_bid);
+                    }
+                }
             }
             FeedBody::Bars(bars) => {
                 w.i64(bars.covered_from_ms);
@@ -298,7 +336,18 @@ impl FeedFrame {
                 let bids = read_levels(bid_count)?;
                 let has_expected = read_bool(&mut r, "expected")?;
                 let expected = ExpectedFill { price: r.u32()?, quantity: r.u64()? };
-                FeedBody::Book(BookState { at_ms, asks, bids, total_ask_quantity, total_bid_quantity, expected: has_expected.then_some(expected) })
+                let extracted_range = if version == BOOK_RANGE_FRAME_VERSION {
+                    let flags = r.u8()?;
+                    if flags & !BOOK_RANGE_FLAGS_MASK != 0 {
+                        return Err(DecodeError::UnknownTag { field: "bookRangeFlags", value: flags });
+                    }
+                    let max_ask = if flags & BOOK_RANGE_FLAG_MAX_ASK != 0 { Some(r.u32()?) } else { None };
+                    let min_bid = if flags & BOOK_RANGE_FLAG_MIN_BID != 0 { Some(r.u32()?) } else { None };
+                    (flags != 0).then_some(BookRange { max_ask, min_bid })
+                } else {
+                    None
+                };
+                FeedBody::Book(BookState { at_ms, asks, bids, total_ask_quantity, total_bid_quantity, expected: has_expected.then_some(expected), extracted_range })
             }
             FeedChannel::Bars => {
                 let covered_from_ms = r.i64()?;

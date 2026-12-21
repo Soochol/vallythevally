@@ -8,6 +8,7 @@ use crate::wire::DecodeError;
 
 pub const FEED_FRAME_VERSION: u8 = 3;
 pub const WHALE_FRAME_VERSION: u8 = 4;
+pub const BOOK_RANGE_FRAME_VERSION: u8 = 5;
 pub const FEED_HEADER_BYTES: usize = 16;
 pub const MAX_BOOK_LEVELS: usize = 10;
 pub const MAX_TRADES_PER_FRAME: usize = 4096;
@@ -312,6 +313,18 @@ pub struct BookLevel {
     pub quantity: u64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct BookRange {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub max_ask: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub min_bid: Option<u32>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]
@@ -325,6 +338,9 @@ pub struct BookState {
     #[ts(type = "number")]
     pub total_bid_quantity: u64,
     pub expected: Option<ExpectedFill>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub extracted_range: Option<BookRange>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

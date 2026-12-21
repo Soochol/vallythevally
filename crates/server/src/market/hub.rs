@@ -2030,6 +2030,7 @@ fn venue_takes(requested: Venue, exchange: Option<Exchange>) -> bool {
 
 fn feed_book(book: &BookSnapshot, received_at: KstTime) -> api::FeedBook {
     let side = |levels: &[Option<BookLevel>]| levels.iter().map(|l| l.map(|l| api::FeedBookLevel { price: won(l.price), qty: l.qty.0 })).collect();
+    let won_u32 = |price: Price| u32::try_from(price.centi() / 100).unwrap_or(u32::MAX);
     api::FeedBook {
         t: feed_time(received_at, book.hhmmss),
         asks: side(&book.asks),
@@ -2037,6 +2038,10 @@ fn feed_book(book: &BookSnapshot, received_at: KstTime) -> api::FeedBook {
         total_ask_qty: book.total_ask_qty.0,
         total_bid_qty: book.total_bid_qty.0,
         expected: book.expected.map(|e| api::FeedExpected { price: won(e.price), qty: e.qty.0 }),
+        extracted_range: book.extracted_range.map(|range| api::FeedBookRange {
+            max_ask: range.max_ask.map(won_u32),
+            min_bid: range.min_bid.map(won_u32),
+        }),
     }
 }
 
@@ -4104,6 +4109,7 @@ mod tests {
             total_ask_qty: Volume(qty),
             total_bid_qty: Volume(0),
             expected: None,
+            extracted_range: None,
         };
         StreamEvent::Book { book: Box::new(book), received_at: h.clock.now() }
     }
@@ -4906,6 +4912,7 @@ mod tests {
                     total_ask_qty: Volume(ask0 + 4_000),
                     total_bid_qty: Volume(bid0 + 4_000),
                     expected: None,
+                    extracted_range: None,
                 }),
                 received_at: h.clock.now(),
             }
@@ -4955,6 +4962,7 @@ mod tests {
                     total_ask_qty: Volume(ask2 + 4_000),
                     total_bid_qty: Volume(5_000),
                     expected: None,
+                    extracted_range: None,
                 }),
                 received_at: h.clock.now(),
             }

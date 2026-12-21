@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashSet};
 
+use broker_core::seats::BookVenue;
 use contract::SymbolCode;
 use domain::{IndexCode, Symbol, Venue};
 use kiwoom_core::realtime::{MARKET_TYPES, REG_BATCH, RealType, Registrations, VI_ITEM, kiwoom_stock_code, reg_message, remove_message, vi_reg_message};
@@ -9,9 +10,34 @@ pub const CONTROL_TIMEOUT_MS: i64 = 10_000;
 pub const RATE_LIMIT_PAUSE_MS: i64 = 1_000;
 pub const VI_RETRY_MS: i64 = 60_000;
 
+const VENUE_BOOK_TYPES: [RealType; 2] = [RealType::BookKrx, RealType::BookNxt];
+
+fn book_venue_real_type(venue: BookVenue) -> RealType {
+    match venue {
+        BookVenue::Krx => RealType::BookKrx,
+        BookVenue::Nxt => RealType::BookNxt,
+    }
+}
+
+fn real_type_book_venue(kind: RealType) -> Option<BookVenue> {
+    match kind {
+        RealType::BookKrx => Some(BookVenue::Krx),
+        RealType::BookNxt => Some(BookVenue::Nxt),
+        _ => None,
+    }
+}
+
+fn book_venue_domain(venue: BookVenue) -> Venue {
+    match venue {
+        BookVenue::Krx => Venue::Krx,
+        BookVenue::Nxt => Venue::Nxt,
+    }
+}
+
 pub enum Refusal {
     ResendLater,
     GaveUp(BTreeSet<Symbol>),
+    GaveUpVenue(Symbol, BookVenue),
     Unexpected,
 }
 
@@ -36,6 +62,7 @@ impl Inflight {
 
 enum Control {
     Reg(Registrations),
+    RegVenue(RealType, Symbol),
     Remove(RealType, BTreeSet<Symbol>),
     Vi,
 }
@@ -43,7 +70,7 @@ enum Control {
 impl Control {
     fn kind(&self) -> WsControl {
         match self {
-            Control::Reg(_) | Control::Vi => WsControl::Reg,
+            Control::Reg(_) | Control::RegVenue(..) | Control::Vi => WsControl::Reg,
             Control::Remove(..) => WsControl::Remove,
         }
     }
@@ -51,6 +78,7 @@ impl Control {
     fn message(&self) -> String {
         match self {
             Control::Reg(registrations) => reg_message(registrations),
+            Control::RegVenue(kind, symbol) => reg_message(&BTreeSet::from([(*kind, *symbol)])),
             Control::Remove(kind, symbols) => remove_message(*kind, symbols),
             Control::Vi => vi_reg_message(),
         }
@@ -60,6 +88,9 @@ impl Control {
         match self {
             Control::Vi => *vi_accepted = true,
             Control::Reg(registrations) => accepted.extend(registrations),
+            Control::RegVenue(kind, symbol) => {
+                accepted.insert((kind, symbol));
+            }
             Control::Remove(kind, symbols) => accepted.retain(|(registered, symbol)| !(*registered == kind && symbols.contains(symbol))),
         }
     }
@@ -68,6 +99,7 @@ impl Control {
 #[derive(Default)]
 pub struct Market {
     desired: BTreeSet<Symbol>,
+    venue_books: BTreeSet<(RealType, Symbol)>,
     items: HashSet<String>,
     accepted: Registrations,
     vi_wanted: bool,
@@ -99,6 +131,30 @@ impl Market {
         if let Some((symbol, item)) = Market::target(code) {
             self.items.remove(&item);
             self.desired.remove(&symbol);
+        }
+    }
+
+    pub fn want_venue_book(&mut self, code: &SymbolCode, venue: BookVenue) {
+        if let Some(Symbol::Stock(stock)) = Market::parse_symbol(code) {
+            let kind = book_venue_real_type(venue);
+            self.items.insert(kiwoom_stock_code(stock, book_venue_domain(venue)));
+            self.venue_books.insert((kind, Symbol::Stock(stock)));
+        }
+    }
+
+    pub fn unwant_venue_book(&mut self, code: &SymbolCode, venue: BookVenue) {
+        if let Some(Symbol::Stock(stock)) = Market::parse_symbol(code) {
+            let kind = book_venue_real_type(venue);
+            self.items.remove(&kiwoom_stock_code(stock, book_venue_domain(venue)));
+            self.venue_books.remove(&(kind, Symbol::Stock(stock)));
+        }
+    }
+
+    pub fn serves_venue_book(&self, symbol: Symbol, venue: Venue) -> bool {
+        match venue {
+            Venue::Krx => self.venue_books.contains(&(RealType::BookKrx, symbol)),
+            Venue::Nxt => self.venue_books.contains(&(RealType::BookNxt, symbol)),
+            Venue::Combined => false,
         }
     }
 
@@ -151,6 +207,10 @@ impl Market {
         }
         match inflight.control {
             Control::Reg(registrations) => Refusal::GaveUp(registrations.into_iter().map(|(_, symbol)| symbol).collect()),
+            Control::RegVenue(kind, symbol) => match real_type_book_venue(kind) {
+                Some(venue) => Refusal::GaveUpVenue(symbol, venue),
+                None => Refusal::GaveUp(BTreeSet::new()),
+            },
             removal @ Control::Remove(..) => {
                 removal.apply(&mut self.accepted, &mut self.vi_accepted);
                 Refusal::GaveUp(BTreeSet::new())
@@ -179,13 +239,21 @@ impl Market {
 
     fn next_control(&self, now_ms: i64) -> Option<Control> {
         let vi_due = self.vi_wanted && !self.vi_accepted && self.vi_retry_ms.is_none_or(|retry_ms| retry_ms <= now_ms);
-        let removal = MARKET_TYPES.into_iter().find_map(|kind| {
+        let combined_removal = MARKET_TYPES.into_iter().find_map(|kind| {
             let gone: BTreeSet<Symbol> = self.accepted.iter().filter(|(registered, symbol)| *registered == kind && !self.desired.contains(symbol)).map(|&(_, symbol)| symbol).collect();
             (!gone.is_empty()).then_some(Control::Remove(kind, gone))
         });
-        removal.or_else(|| {
+        let venue_removal = || {
+            VENUE_BOOK_TYPES.into_iter().find_map(|kind| {
+                let gone: BTreeSet<Symbol> = self.accepted.iter().filter(|(registered, symbol)| *registered == kind && !self.venue_books.contains(&(kind, *symbol))).map(|&(_, symbol)| symbol).collect();
+                (!gone.is_empty()).then_some(Control::Remove(kind, gone))
+            })
+        };
+        let combined_reg = || {
             let added: Registrations = self.desired.iter().flat_map(|&symbol| MARKET_TYPES.into_iter().filter(move |kind| kind.serves(symbol)).map(move |kind| (kind, symbol))).filter(|pair| !self.accepted.contains(pair)).take(REG_BATCH).collect();
-            (!added.is_empty()).then_some(Control::Reg(added)).or_else(|| vi_due.then_some(Control::Vi))
-        })
+            (!added.is_empty()).then_some(Control::Reg(added))
+        };
+        let venue_reg = || self.venue_books.iter().copied().find(|pair| !self.accepted.contains(pair)).map(|(kind, symbol)| Control::RegVenue(kind, symbol));
+        combined_removal.or_else(venue_removal).or_else(combined_reg).or_else(venue_reg).or_else(|| vi_due.then_some(Control::Vi))
     }
 }

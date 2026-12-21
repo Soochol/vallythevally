@@ -10,7 +10,7 @@ use crate::secret::Secret;
 use crate::wire::{AccountFill, AccountKind, WireError, WsControl, signed, stock_price, unsigned};
 
 use super::{
-    AccountEvent, AfterHoursTotals, BOOK_DEPTH, BookFrame, BookLevel, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, Exchange, ExpectedQuote, ExpectedTrade, RealItem, RealProgramTrade, RealTick, RealType,
+    AccountEvent, AfterHoursTotals, BOOK_DEPTH, BookFrame, BookLevel, BookRange, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, Exchange, ExpectedQuote, ExpectedTrade, RealItem, RealProgramTrade, RealTick, RealType,
     Registrations, TradeSide, VI_REAL_TYPE, ViAlert, ViDirection, ViMarket, WsFrame, kiwoom_stock_code,
 };
 
@@ -274,6 +274,9 @@ fn exchange_side(values: &dyn FidText, combined: &[Option<BookLevel>; BOOK_DEPTH
 
 fn exchange_book(values: &dyn FidText, combined: &BookSnapshot, fids: &ExchangeFids) -> Option<BookSnapshot> {
     values.fid_text(&(fids.ask_qty_base + 1).to_string())?;
+    let max_ask = combined.asks[BOOK_DEPTH - 1].filter(|level| level.qty.0 > 0).map(|level| level.price);
+    let min_bid = combined.bids[BOOK_DEPTH - 1].filter(|level| level.qty.0 > 0).map(|level| level.price);
+    let extracted_range = (max_ask.is_some() || min_bid.is_some()).then_some(BookRange { max_ask, min_bid });
     Some(BookSnapshot {
         venue: fids.venue,
         asks: exchange_side(values, &combined.asks, fids.ask_qty_base).ok()?,
@@ -281,6 +284,7 @@ fn exchange_book(values: &dyn FidText, combined: &BookSnapshot, fids: &ExchangeF
         total_ask_qty: Volume(fid_or(values, fids.total_ask_qty, unsigned).ok()?),
         total_bid_qty: Volume(fid_or(values, fids.total_bid_qty, unsigned).ok()?),
         expected: None,
+        extracted_range,
         ..*combined
     })
 }
@@ -288,7 +292,7 @@ fn exchange_book(values: &dyn FidText, combined: &BookSnapshot, fids: &ExchangeF
 fn exchange_books(values: &dyn FidText, combined: &BookSnapshot) -> [Option<BookSnapshot>; 2] {
     let mut books = EXCHANGE_FIDS.each_ref().map(|fids| exchange_book(values, combined, fids));
     if !combined.has_quantity() {
-        return books.map(|book| book.map(|book| BookSnapshot { asks: combined.asks, bids: combined.bids, ..book }));
+        return books.map(|book| book.map(|book| BookSnapshot { asks: combined.asks, bids: combined.bids, extracted_range: None, ..book }));
     }
     match books.each_ref().map(|book| book.as_ref().map(BookSnapshot::has_quantity)) {
         [Some(true), Some(false)] => books[0] = books[0].map(|book| BookSnapshot { expected: combined.expected, ..book }),
@@ -316,6 +320,7 @@ fn parse_registered_book(item: &str, values: &dyn FidText) -> Result<BookSnapsho
         total_ask_qty: Volume(fid_or(values, 121, unsigned)?),
         total_bid_qty: Volume(fid_or(values, 125, unsigned)?),
         expected,
+        extracted_range: None,
     })
 }
 

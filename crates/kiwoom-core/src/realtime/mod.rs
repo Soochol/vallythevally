@@ -77,6 +77,12 @@ pub struct ExpectedQuote {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookRange {
+    pub max_ask: Option<Price>,
+    pub min_bid: Option<Price>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BookSnapshot {
     pub symbol: Symbol,
     pub venue: Venue,
@@ -86,6 +92,7 @@ pub struct BookSnapshot {
     pub total_ask_qty: Volume,
     pub total_bid_qty: Volume,
     pub expected: Option<ExpectedTrade>,
+    pub extracted_range: Option<BookRange>,
 }
 
 impl BookSnapshot {

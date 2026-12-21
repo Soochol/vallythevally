@@ -1,6 +1,6 @@
 use contract::SymbolCode;
 use contract::feed::{
-    AfterHoursState, BookLevel as FeedBookLevel, BookState, BrokerRow, BrokersState, ExpectedFill, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, QuoteState, TradePrint,
+    AfterHoursState, BookLevel as FeedBookLevel, BookRange as FeedBookRange, BookState, BrokerRow, BrokersState, ExpectedFill, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, QuoteState, TradePrint,
     TradeSide as FeedTradeSide, ViDirection as FeedViDirection, ViMarket as FeedViMarket, ViRow,
 };
 use contract::ingest::MarketData;
@@ -132,6 +132,10 @@ pub fn book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData
         total_ask_quantity: book.total_ask_qty.0,
         total_bid_quantity: book.total_bid_qty.0,
         expected: book.expected.map(|expected| ExpectedFill { price: won(expected.price), quantity: expected.qty.0 }),
+        extracted_range: book.extracted_range.map(|range| FeedBookRange {
+            max_ask: range.max_ask.map(won),
+            min_bid: range.min_bid.map(won),
+        }),
     };
     Some(MarketData::Book { symbol: symbol_code(book.symbol)?, venue: feed_venue(book.venue), state })
 }

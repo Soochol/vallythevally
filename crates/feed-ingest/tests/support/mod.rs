@@ -31,6 +31,7 @@ pub fn plain_book(venue: Venue, (h, m, sec): (u32, u32, u32), expected: Option<(
             total_ask_qty: Volume(10),
             total_bid_qty: Volume(0),
             expected: expected.map(|(won, qty)| ExpectedTrade { price: won_price(won), qty: Volume(qty) }),
+            extracted_range: None,
         }),
         received_at: kst(h, m, sec),
     }

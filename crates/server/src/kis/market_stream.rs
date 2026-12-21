@@ -621,6 +621,7 @@ fn book(record: &Record, venue: Venue, received_at: KstTime) -> Option<StreamEve
         total_ask_qty: Volume(record.quantity(43).unwrap_or(0)),
         total_bid_qty: Volume(record.quantity(44).unwrap_or(0)),
         expected,
+        extracted_range: None,
     };
     Some(StreamEvent::Book { book: Box::new(book), received_at })
 }
