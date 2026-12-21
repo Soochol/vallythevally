@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { windowId } from "../../layout/kinds";
+import { MINUTE_PERIODS } from "../../lib/symbol";
 import * as clipboard from "./clipboard";
 import { DrawingEdits, REMOVED, type DrawingStore, type EditTarget } from "./edits";
 import { toolOf } from "./tools";
@@ -34,26 +35,28 @@ describe("new drawings take the top z and the target scope", () => {
     expect(commits).toEqual([{ ops: [{ kind: "create", after: placed }] }]);
   });
 
-  test("placing stores only the target period", () => {
+  test("placing on a minute chart stores every minute period, on a calendar chart only its own", () => {
     const oneMinute = setup([], { symbol: "005930", scope: SCOPE, period: "1m" }).edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {});
     const threeMinutes = setup([], { symbol: "005930", scope: SCOPE, period: "3m" }).edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {});
     const daily = setup([], { symbol: "005930", scope: SCOPE, period: "D" }).edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {});
     const weekly = setup([], { symbol: "005930", scope: SCOPE, period: "W" }).edits.place(toolOf("hline")!, [{ t: 60, price: 50 }], {});
-    expect(oneMinute?.periods).toEqual(["1m"]);
-    expect(threeMinutes?.periods).toEqual(["3m"]);
+    expect(oneMinute?.periods).toEqual(MINUTE_PERIODS);
+    expect(threeMinutes?.periods).toEqual(MINUTE_PERIODS);
     expect(daily?.periods).toEqual(["D"]);
     expect(weekly?.periods).toEqual(["W"]);
   });
 
-  test("clones default to only the target period regardless of original periods", () => {
-    const { edits } = setup([], { symbol: "005930", scope: SCOPE, period: "15m" });
-    expect(edits.clone([body("a", 1, { periods: null }), body("b", 2, { periods: ["D", "W"] }), body("c", 3, { periods: ["1m", "15m"] })]).map((d) => d.periods)).toEqual([["15m"], ["15m"], ["15m"]]);
+  test("clones take the target chart's default periods regardless of original periods", () => {
+    const originals = [body("a", 1, { periods: null }), body("b", 2, { periods: ["D", "W"] }), body("c", 3, { periods: ["1m", "15m"] })];
+    const clonedOn = (period: EditTarget["period"]) => setup([], { symbol: "005930", scope: SCOPE, period }).edits.clone(originals).map((d) => d.periods);
+    expect(clonedOn("15m")).toEqual([MINUTE_PERIODS, MINUTE_PERIODS, MINUTE_PERIODS]);
+    expect(clonedOn("W")).toEqual([["W"], ["W"], ["W"]]);
   });
 
-  test("paste stores only the target period", () => {
+  test("paste on a minute chart stores every minute period", () => {
     const { edits } = setup([], { symbol: "005930", scope: SCOPE, period: "5m" });
     const result = edits.paste(clipboard.copy([body("a", 1, { periods: ["D", "W", "M", "Q", "Y"] })], "005930")!, shiftBars)!;
-    expect(result.bodies[0]?.periods).toEqual(["5m"]);
+    expect(result.bodies[0]?.periods).toEqual(MINUTE_PERIODS);
   });
 
   test("clones keep their order above the top, unlocked and ungrouped", () => {
