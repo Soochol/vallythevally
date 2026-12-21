@@ -213,7 +213,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
             </Suspense>
           </div>
         )}
-        {onWorkspace && <PageRail page={page} />}
+        <PageRail page={page} />
       </div>
       <StatusBar />
     </>

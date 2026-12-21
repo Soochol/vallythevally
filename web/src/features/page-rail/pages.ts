@@ -22,10 +22,8 @@ export const HOME_PAGE = { id: "home", path: "/home", label: "홈" } as const sa
 export const ALL_PAGES: readonly PageEntry[] = [...RAIL_PAGES, HOME_PAGE];
 
 type RailPage = (typeof RAIL_PAGES)[number];
-type ChartRailPage = Exclude<RailPage, { id: "workspace" }>;
 type ShortcutPage = Exclude<RailPage, { id: "workspace" | "ops" }>;
 
-const isChartRailPage = (page: RailPage): page is ChartRailPage => page.id !== "workspace";
 const isShortcutPage = (page: RailPage): page is ShortcutPage => page.id !== "workspace" && page.id !== "ops";
 
 export interface PageVisibility {
@@ -42,9 +40,6 @@ export const isPageShown = (id: PageId, publicMode: boolean, visibility: PageVis
 
 export const railPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly RailPage[] =>
   RAIL_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
-
-export const chartRailPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly ChartRailPage[] =>
-  RAIL_PAGES.filter(isChartRailPage).filter((page) => isPageShown(page.id, publicMode, visibility));
 
 export const shortcutPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly ShortcutPage[] =>
   SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));

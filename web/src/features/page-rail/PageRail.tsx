@@ -13,25 +13,37 @@ import {
   MarketIcon,
   SlidersIcon,
   SymbolNoteIcon,
+  WorkspaceIcon,
 } from "../../ui/icons";
 import { VenuePicker } from "../venue/VenuePicker";
 import { formatBadgeCount } from "../community/badgeCount";
-import { chartRailPagesFor, type PageId } from "./pages";
+import { pathOfPage, type PageId } from "./pages";
+import {
+  railNavPagesFor,
+  railPagePanelsFor,
+  type RailNavPageId,
+  type RailPagePanelId,
+} from "./railModel";
 import { ThemeToggle } from "./ThemeToggle";
 import "./pageRail.css";
 
-const ICONS = {
+const NAV_ICONS = {
+  workspace: WorkspaceIcon,
   market: MarketIcon,
   heatmap: HeatmapIcon,
   etf: EtfIcon,
-  board: DocumentIcon,
   journal: JournalIcon,
   backtest: BacktestIcon,
   ops: SlidersIcon,
-} as const;
+} as const satisfies Record<RailNavPageId, typeof WorkspaceIcon>;
+
+const PANEL_ICONS = {
+  symbol: SymbolNoteIcon,
+} as const satisfies Record<RailPagePanelId, typeof SymbolNoteIcon>;
 
 export function PageRail({ page }: { page: PageId }) {
-  const railPages = chartRailPagesFor(usePublicMode(), { operator: useIsOperator() });
+  const railNavPages = railNavPagesFor(usePublicMode(), { operator: useIsOperator() });
+  const pagePanels = railPagePanelsFor(page);
   const commOpen = useCommPanelStore((s) => s.open);
   const commTab = useCommPanelStore((s) => s.tab);
   const unreadChat = useCommPanelStore((s) => s.unreadChat);
@@ -45,8 +57,8 @@ export function PageRail({ page }: { page: PageId }) {
   return (
     <nav aria-label="옆 막대" className="page-rail ui-island phone:hidden">
       <div className="page-rail-group" data-group="pages">
-        {railPages.map(({ id, path, label }) => {
-          const Glyph = ICONS[id];
+        {railNavPages.map(({ id, path, label }) => {
+          const Glyph = NAV_ICONS[id];
           return (
             <Link key={id} to={path} className="page-rail-item" aria-current={page === id ? "page" : undefined}>
               <Glyph size={19} />
@@ -56,18 +68,30 @@ export function PageRail({ page }: { page: PageId }) {
         })}
       </div>
 
-      <div className="page-rail-sep" role="separator" />
+      {pagePanels.length > 0 && (
+        <>
+          <div className="page-rail-sep" role="separator" />
+          <div className="page-rail-group" data-group="page-panel">
+            {pagePanels.map((item) => {
+              const Glyph = PANEL_ICONS[item.id];
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="page-rail-item"
+                  aria-pressed={commOpen && commTab === item.commTab}
+                  onClick={() => toggleTab(item.commTab)}
+                >
+                  <Glyph size={19} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
 
-      <div className="page-rail-group" data-group="panel">
-        <button
-          type="button"
-          className="page-rail-item"
-          aria-pressed={commOpen && commTab === "symbol"}
-          onClick={() => toggleTab("symbol")}
-        >
-          <SymbolNoteIcon size={19} />
-          <span>이 종목</span>
-        </button>
+      <div className="page-rail-group page-rail-common" data-group="common">
         <button
           type="button"
           className="page-rail-item"
@@ -88,10 +112,15 @@ export function PageRail({ page }: { page: PageId }) {
           <span>소식</span>
           {showNewsBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadNews)}</span>}
         </button>
+        <Link to={pathOfPage("board")} className="page-rail-item" aria-current={page === "board" ? "page" : undefined}>
+          <DocumentIcon size={19} />
+          <span>게시판</span>
+        </Link>
       </div>
 
+      <div className="page-rail-sep" role="separator" />
+
       <div className="page-rail-group page-rail-settings" data-group="settings">
-        <div className="page-rail-sep" role="separator" />
         <VenuePicker variant="rail" />
         <ThemeToggle />
       </div>
