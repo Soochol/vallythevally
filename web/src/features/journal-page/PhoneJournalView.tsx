@@ -606,7 +606,7 @@ export function PhoneJournalView({
                   <div className="phone-jrn-kpi-card">
                     <span className="phone-jrn-kpi-label">평균 손실</span>
                     <span className="phone-jrn-kpi-val phone-jrn-tone-dn">
-                      {summary.losses > 0 ? formatCompactWon(-summary.avgLoss) : "—"}
+                      {summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}
                     </span>
                   </div>
                   <div className="phone-jrn-kpi-card">

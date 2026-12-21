@@ -308,6 +308,11 @@ test("/journal/analytics 경로로 열면 폰 하단 바의 분석 탭이 기본
     const bottomBar = await screen.findByTestId("phone-bottom-bar");
     expect(within(bottomBar).getByRole("tab", { name: "분석" }).getAttribute("aria-selected")).toBe("true");
     expect(screen.getByTestId("phone-journal-analytics")).toBeTruthy();
+    await waitFor(() => {
+      const kpisText = screen.getByTestId("phone-journal-kpis").textContent ?? "";
+      expect(kpisText).toMatch(/평균 수익\+/);
+      expect(kpisText).toMatch(/평균 손실−/);
+    });
     view.client.clear();
   } finally {
     cleanup();

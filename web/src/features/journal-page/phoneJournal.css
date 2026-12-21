@@ -74,18 +74,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.phone-jrn-tone-up {
-  color: var(--up);
-}
-
-.phone-jrn-tone-dn {
-  color: var(--down);
-}
-
-.phone-jrn-tone-flat {
-  color: var(--text-2);
-}
-
 .phone-jrn-day-bars {
   display: flex;
   align-items: stretch;
@@ -713,4 +701,16 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s2);
+}
+
+.phone-jrn-tone-up {
+  color: var(--up);
+}
+
+.phone-jrn-tone-dn {
+  color: var(--down);
+}
+
+.phone-jrn-tone-flat {
+  color: var(--text-2);
 }
