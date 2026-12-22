@@ -1,7 +1,13 @@
 import { describe, expect, test } from "vitest";
 import type { MoveReasonItem } from "../../api/generated/MoveReasonItem";
 import type { MoveReasons } from "../../api/generated/MoveReasons";
-import { moveReasonCard } from "./moveReasonModel";
+import {
+  formatMoveReasonPrimary,
+  formatMoveReasonSince,
+  formatThemeMoveLabel,
+  MOVE_REASON_WHY,
+  moveReasonCard,
+} from "./moveReasonModel";
 
 const NINE_41_KST = Date.UTC(2026, 11, 22, 0, 41) / 1000;
 const NINE_45_KST = Date.UTC(2026, 11, 22, 0, 45) / 1000;
@@ -35,5 +41,36 @@ describe("moveReasonCard", () => {
 
   test("no open reason hides the badge", () => {
     expect(moveReasonCard({ symbol: "005930", direction: null, items: [] })).toBeNull();
+  });
+});
+
+describe("moveReasonModel shared formatters", () => {
+  test("MOVE_REASON_WHY matches direction phrases", () => {
+    expect(MOVE_REASON_WHY).toEqual({ up: "왜 올랐지?", down: "왜 내렸지?" });
+  });
+
+  test("formatMoveReasonSince renders KST HH:MM부터", () => {
+    expect(formatMoveReasonSince(NINE_41_KST)).toBe("09:41부터");
+    expect(formatMoveReasonSince(Date.UTC(2026, 11, 22, 6, 5) / 1000)).toBe("15:05부터");
+  });
+
+  test("formatThemeMoveLabel joins theme name and direction", () => {
+    expect(formatThemeMoveLabel("로봇", "up")).toBe("로봇 동반 상승");
+    expect(formatThemeMoveLabel("로봇", "down")).toBe("로봇 동반 하락");
+  });
+
+  test("formatMoveReasonPrimary formats news press trimming and theme labels", () => {
+    expect(
+      formatMoveReasonPrimary({ kind: "news", reason: "HBM 공급 계약", press: " 이데일리 ", articleTime: "09:40:00" }, "up"),
+    ).toEqual({ kind: "news", text: "HBM 공급 계약", press: "이데일리" });
+    expect(
+      formatMoveReasonPrimary({ kind: "news", reason: "실적 가이던스 하향", press: "   ", articleTime: "09:42:00" }, "down"),
+    ).toEqual({ kind: "news", text: "실적 가이던스 하향", press: null });
+    expect(
+      formatMoveReasonPrimary({ kind: "theme", source: "kiwoom", themeName: "로봇", sameDirectionCount: 8 }, "up"),
+    ).toEqual({ kind: "theme", text: "로봇 동반 상승" });
+    expect(
+      formatMoveReasonPrimary({ kind: "theme", source: "recommended", themeName: "로봇", sameDirectionCount: 7 }, "down"),
+    ).toEqual({ kind: "theme", text: "로봇 동반 하락" });
   });
 });

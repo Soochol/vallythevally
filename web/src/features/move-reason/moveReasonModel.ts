@@ -1,5 +1,6 @@
 import type { MoveReasonDetail } from "../../api/generated/MoveReasonDetail";
 import type { MoveReasonDirection } from "../../api/generated/MoveReasonDirection";
+import type { MoveReasonPrimary } from "../../api/generated/MoveReasonPrimary";
 import type { MoveReasons } from "../../api/generated/MoveReasons";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPercent } from "../../lib/format";
@@ -22,8 +23,12 @@ export interface MoveReasonCard {
   readonly rows: readonly MoveReasonRow[];
 }
 
+export type MoveReasonPrimaryLine =
+  | { readonly kind: "news"; readonly text: string; readonly press: string | null }
+  | { readonly kind: "theme"; readonly text: string };
+
 const MOVED: Record<MoveReasonDirection, string> = { up: "상승", down: "하락" };
-const WHY: Record<MoveReasonDirection, string> = { up: "왜 올랐지?", down: "왜 내렸지?" };
+export const MOVE_REASON_WHY: Readonly<Record<MoveReasonDirection, string>> = { up: "왜 올랐지?", down: "왜 내렸지?" };
 const TITLE: Record<MoveReasonDirection, string> = { up: "오른 이유", down: "내린 이유" };
 const THEME_LABEL: Record<ThemeDetail["source"], string> = { recommended: "추천 테마", kiwoom: "테마" };
 
@@ -36,8 +41,23 @@ function kstClock(at: UnixSeconds): string {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
+export function formatMoveReasonSince(since: UnixSeconds): string {
+  return `${kstClock(since)}부터`;
+}
+
+export function formatThemeMoveLabel(themeName: string, direction: MoveReasonDirection): string {
+  return `${themeName} 동반 ${MOVED[direction]}`;
+}
+
+export function formatMoveReasonPrimary(primary: MoveReasonPrimary, direction: MoveReasonDirection): MoveReasonPrimaryLine {
+  if (primary.kind === "news") {
+    return { kind: "news", text: primary.reason, press: primary.press.trim() || null };
+  }
+  return { kind: "theme", text: formatThemeMoveLabel(primary.themeName, direction) };
+}
+
 function row(detail: MoveReasonDetail, direction: MoveReasonDirection, since: UnixSeconds, index: number): MoveReasonRow {
-  const sinceText = `${kstClock(since)}부터`;
+  const sinceText = formatMoveReasonSince(since);
   if (detail.kind === "news") {
     return {
       key: `news-${index}`,
@@ -63,7 +83,7 @@ export function moveReasonCard(reasons: MoveReasons): MoveReasonCard | null {
   if (direction === null || reasons.items.length === 0) return null;
   const news = reasons.items.find((item) => item.detail.kind === "news");
   const theme = reasons.items.find((item): item is typeof item & { detail: ThemeDetail } => item.detail.kind === "theme");
-  const badge = news ? WHY[direction] : theme ? `${theme.detail.themeName} 동반 ${MOVED[direction]}` : null;
+  const badge = news ? MOVE_REASON_WHY[direction] : theme ? formatThemeMoveLabel(theme.detail.themeName, direction) : null;
   if (badge === null) return null;
   return {
     badge,
