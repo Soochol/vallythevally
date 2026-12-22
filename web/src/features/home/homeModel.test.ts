@@ -6,8 +6,10 @@ import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SeriesRuntime } from "../index-intraday/intradayData";
 import {
   buildHeroParticles,
+  buildHomeEtfRows,
   buildHomeFlowSentence,
   buildHomeInvestorRows,
+  buildHomeThemeCards,
   buildIndexSummaryRows,
   buildIntradayChartGeometry,
   countUpValue,
@@ -334,5 +336,82 @@ describe("홈 히어로 모델", () => {
       expect(particle.delay).toBeLessThan(0.35);
     }
     expect(buildHeroParticles([], 50, 300, 200, 7)).toEqual([]);
+  });
+});
+
+describe("홈 2차 구획 모델", () => {
+  const theme = (id: string, weightedRate: number | null, leader = "005930") => ({
+    id,
+    name: id,
+    summary: weightedRate === undefined ? null : { weightedRate, tradedMillionWon: 1, rising: 3, flat: 1, falling: 2, leader },
+    members: [{ symbol: "005930", name: "삼성전자", price: 1, changeRate: 1 }],
+    missing: [],
+  });
+
+  test("테마 카드는 가중 등락률 내림차순 상위 6개이고 등락률이 없는 테마를 뺀다", () => {
+    const themes = [theme("a", 1), theme("b", 3.5), theme("c", null), theme("d", -2), theme("e", 0.5), theme("f", 2), theme("g", 4), theme("h", -0.1)];
+    const cards = buildHomeThemeCards(themes);
+    expect(cards.map((card) => card.id)).toEqual(["g", "b", "f", "a", "e", "h"]);
+    expect(cards[0]).toMatchObject({ direction: "up", rising: 3, falling: 2, leaderName: "삼성전자" });
+    expect(cards[5]!.direction).toBe("down");
+    expect(buildHomeThemeCards([{ ...theme("x", 1), summary: null }])).toEqual([]);
+    expect(buildHomeThemeCards([theme("y", 1, "999999")])[0]!.leaderName).toBeNull();
+  });
+
+  test("ETF 줄은 5일 순유입이 양수인 것만 많은 순으로 5개 고른다", () => {
+    const row = (code: string, netFlowWon: number, netFlow5dWon: number | null) => ({
+      code,
+      name: code,
+      issuer: null,
+      inCatalog: true,
+      style: null,
+      listedShares: 0,
+      shareChange: 0,
+      shareChangePct: null,
+      netFlowWon,
+      netFlow1dWon: null,
+      netFlow5dWon,
+      netFlow20dWon: null,
+      flowToAumPct: null,
+      aumWon: 0,
+      marketCapWon: 0,
+      nav: 0,
+      closePrice: 0,
+      premiumBps: null,
+      streakDays: 2,
+      sparklineFlow: [],
+    });
+    const rows = buildHomeEtfRows([
+      row("a", 1, 10),
+      row("b", 50, null),
+      row("c", 5, -3),
+      row("d", 9, 40),
+      row("e", 1, 30),
+      row("f", 1, 20),
+      row("g", 1, 5),
+    ]);
+    expect(rows.map((entry) => [entry.code, entry.flowWon])).toEqual([
+      ["b", 50],
+      ["d", 40],
+      ["e", 30],
+      ["f", 20],
+      ["a", 10],
+    ]);
+  });
+
+  test("순매수 순위 지표는 순매수 금액을 억 단위 부호와 함께 보인다", () => {
+    const row: RankingRow = {
+      rank: 1,
+      code: "005930",
+      name: "삼성전자",
+      listed: true,
+      price: 70_000,
+      changeRate: 1.5,
+      figures: { kind: "netAmounts", net: 120_000_000_000, buy: 300_000_000_000, sell: 180_000_000_000 },
+    };
+    const metric = formatHomeRankingMetric("foreignNetBuy", row);
+    expect(metric.primary).toBe("+1,200억");
+    expect(metric.secondary).toBe("70,000");
+    expect(metric.rate.tone).toBe("up");
   });
 });

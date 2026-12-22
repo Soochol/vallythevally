@@ -1,4 +1,6 @@
 import type { Connection } from "../../api/connection";
+import type { EtfFlowRankRow } from "../../api/generated/EtfFlowRankRow";
+import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewFlowCard";
@@ -14,7 +16,7 @@ import { investorTotals } from "../market-page/investorTotals";
 import { formatEok as formatMarketEok, formatLevel, pointChangeOf, signedRate, toneOf } from "../market-page/marketFormat";
 import { resolveConnectionBadge, sampleSparkline } from "../phone-home/model";
 import type { HomeConnectionBadge } from "../phone-home/types";
-import { type Cell, formatEok as formatWonEok, priceCell, rateCell, signedWonCell } from "../ranking/rankingFormat";
+import { type Cell, formatEok as formatWonEok, priceCell, rateCell, signedEok as signedWonEok, signedWonCell } from "../ranking/rankingFormat";
 
 export type HomeMarketTab = "kospi" | "kosdaq";
 
@@ -308,11 +310,20 @@ export interface HomeRankingMetric {
   readonly rate: Cell;
 }
 
+export type HomeRankingListKind = Exclude<HomeRankingTab, "whale"> | "foreignNetBuy" | "institutionNetBuy";
+
 export function formatHomeRankingMetric(
-  tab: Exclude<HomeRankingTab, "whale">,
+  tab: HomeRankingListKind,
   row: RankingRow,
 ): HomeRankingMetric {
   const rate = rateCell(row.changeRate);
+  if (tab === "foreignNetBuy" || tab === "institutionNetBuy") {
+    return {
+      primary: row.figures.kind === "netAmounts" ? signedWonEok(row.figures.net) : "—",
+      secondary: row.price === null ? null : priceCell(row.price).text,
+      rate,
+    };
+  }
   if (tab === "tradeAmount") {
     const tradeAmountText =
       row.figures.kind === "tradeAmount" ? formatWonEok(row.figures.tradeAmount) : priceCell(row.price).text;
@@ -476,4 +487,62 @@ export function buildHeroParticles(
       accent: random() < HERO_ACCENT_SHARE,
     };
   });
+}
+
+export const HOME_THEME_LIMIT = 6;
+export const HOME_NET_BUY_LIMIT = 5;
+export const HOME_ETF_LIMIT = 5;
+
+export interface HomeThemeCard {
+  readonly id: string;
+  readonly name: string;
+  readonly rate: number;
+  readonly direction: Direction;
+  readonly rising: number;
+  readonly falling: number;
+  readonly leaderName: string | null;
+}
+
+export function buildHomeThemeCards(themes: readonly HeatmapBoardTheme[], limit = HOME_THEME_LIMIT): readonly HomeThemeCard[] {
+  return themes
+    .flatMap((theme) => {
+      const summary = theme.summary;
+      if (summary === null || summary.weightedRate === null || !Number.isFinite(summary.weightedRate)) return [];
+      const leader = theme.members.find((member) => member.symbol === summary.leader);
+      return [
+        {
+          id: theme.id,
+          name: theme.name,
+          rate: summary.weightedRate,
+          direction: toneOf(summary.weightedRate),
+          rising: summary.rising,
+          falling: summary.falling,
+          leaderName: leader?.name ?? null,
+        },
+      ];
+    })
+    .toSorted((a, b) => b.rate - a.rate)
+    .slice(0, limit);
+}
+
+export interface HomeEtfRow {
+  readonly code: string;
+  readonly name: string;
+  readonly issuer: string | null;
+  readonly flowWon: number;
+  readonly streakDays: number;
+}
+
+export function buildHomeEtfRows(rows: readonly EtfFlowRankRow[], limit = HOME_ETF_LIMIT): readonly HomeEtfRow[] {
+  return rows
+    .map((row) => ({
+      code: row.code,
+      name: row.name,
+      issuer: row.issuer,
+      flowWon: row.netFlow5dWon ?? row.netFlowWon,
+      streakDays: row.streakDays,
+    }))
+    .filter((row) => Number.isFinite(row.flowWon) && row.flowWon > 0)
+    .toSorted((a, b) => b.flowWon - a.flowWon)
+    .slice(0, limit);
 }

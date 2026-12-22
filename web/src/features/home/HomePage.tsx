@@ -13,11 +13,14 @@ import { RANK_UNLISTED_TEXT, type RankWhaleRow } from "../phone-rank/rankModel";
 import { useOverviewOn } from "../status/marketFeed";
 import { useServerTime } from "../status/useServerTime";
 import { HomeCommunityCard } from "./HomeCommunityCard";
+import { HomeEtfFlows } from "./HomeEtfFlows";
 import { HomeHero, type HomeHeroChartState } from "./HomeHero";
 import { HomeIndexCards } from "./HomeIndexCards";
 import { HomeMoneyFlow } from "./HomeMoneyFlow";
+import { HomeNetBuyLeaders } from "./HomeNetBuyLeaders";
 import { HomeRankingBoard } from "./HomeRankingBoard";
 import { HomeReveal } from "./HomeReveal";
+import { HomeThemes } from "./HomeThemes";
 import {
   buildHomeFlowSentence,
   buildHomeInvestorRows,
@@ -144,6 +147,15 @@ export function HomePage() {
         </HomeReveal>
         <HomeReveal animate={animate}>
           <HomeRankingBoard tradeAmount={tradeAmount} onPickRow={onPickRow} onPickWhale={onPickWhale} />
+        </HomeReveal>
+        <HomeReveal animate={animate}>
+          <HomeThemes />
+        </HomeReveal>
+        <HomeReveal animate={animate}>
+          <HomeNetBuyLeaders onPickRow={onPickRow} />
+        </HomeReveal>
+        <HomeReveal animate={animate}>
+          <HomeEtfFlows />
         </HomeReveal>
         <HomeReveal animate={animate}>
           <HomeCommunityCard />
