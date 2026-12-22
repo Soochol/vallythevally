@@ -12,6 +12,7 @@ use crate::market_source::OverviewSource;
 use crate::market_source::route::Picked;
 use crate::micro_events::MicroEventService;
 use crate::micro_series::DailyProgramCache;
+use crate::move_reasons::MoveReasonCache;
 use crate::premarket::PreMarketService;
 use crate::screener::Screener;
 use crate::shared_data::{CollectorPaths, SharedData};
@@ -86,6 +87,7 @@ pub struct CollectedServices<'a> {
     pub shared_data: &'a Arc<SharedData>,
     pub fresh_walls: &'a Arc<FreshWallService>,
     pub micro_events: &'a Arc<MicroEventService>,
+    pub move_reasons: &'a Arc<MoveReasonCache>,
     pub premarket: &'a Arc<PreMarketService>,
     pub program_trades: &'a ProgramTradeCache,
     pub daily_program: &'a DailyProgramCache,
@@ -135,6 +137,7 @@ impl CollectedHost for AppState {
             shared_data: &self.shared_data,
             fresh_walls: &self.fresh_walls,
             micro_events: &self.micro_events,
+            move_reasons: &self.move_reasons,
             premarket: &self.premarket,
             program_trades: &self.program_trades,
             daily_program: &self.daily_program,

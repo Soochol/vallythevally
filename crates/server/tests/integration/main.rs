@@ -65,6 +65,7 @@ mod market_overview_snapshots;
 mod market_source_stream;
 mod micro_events;
 mod micro_series;
+mod move_reasons;
 mod premarket;
 mod quote_minutes;
 mod quote_minutes_live;

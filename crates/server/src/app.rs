@@ -223,6 +223,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
         quote_minutes: Arc::new(crate::quote_minutes::QuoteCache::with_store(collected_store.clone())),
         fresh_walls: crate::fresh_walls::FreshWallService::new(collected_store.clone()),
         micro_events: crate::micro_events::MicroEventService::new(collected_store),
+        move_reasons: Arc::new(crate::move_reasons::MoveReasonCache::default()),
         premarket,
         heatmap_quotes: Arc::new(crate::heatmap_board::QuoteCache::with_generation(generation.clone())),
         heatmap_flow: Arc::new(crate::heatmap_flow::FlowCache::with_generation(generation.clone())),

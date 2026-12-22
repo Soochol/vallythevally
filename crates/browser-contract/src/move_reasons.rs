@@ -64,3 +64,40 @@ pub struct MoveReasons {
     pub direction: Option<MoveReasonDirection>,
     pub items: Vec<MoveReasonItem>,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
+pub enum MoveReasonPrimary {
+    News {
+        reason: String,
+        press: String,
+        article_time: String,
+    },
+    Theme {
+        source: MoveReasonThemeSource,
+        theme_name: String,
+        same_direction_count: u32,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveReasonListEntry {
+    pub symbol: SymbolCode,
+    pub name: String,
+    pub direction: MoveReasonDirection,
+    pub change_pct: f64,
+    pub change_pct_at: UnixSeconds,
+    pub since: UnixSeconds,
+    pub primary: MoveReasonPrimary,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveReasonList {
+    pub direction: MoveReasonDirection,
+    pub items: Vec<MoveReasonListEntry>,
+}

@@ -57,6 +57,7 @@ pub struct AppState {
     pub book_replay: Arc<crate::book_replay::BookReplay>,
     pub collected: Arc<crate::collected::Collected>,
     pub micro_events: Arc<crate::micro_events::MicroEventService>,
+    pub move_reasons: Arc<crate::move_reasons::MoveReasonCache>,
     pub fresh_walls: Arc<crate::fresh_walls::FreshWallService>,
     pub premarket: Arc<crate::premarket::PreMarketService>,
     pub heatmap_quotes: Arc<crate::heatmap_board::QuoteCache>,
