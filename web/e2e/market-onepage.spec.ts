@@ -159,6 +159,15 @@ test.describe("1440×900 한 장 구성", () => {
     });
   }
 
+  test("페이지를 열자마자 멀리 있는 보기를 눌러도 그 단추가 바로 켜지고 구획이 다 채워진 뒤에도 켜져 있다", async ({ page }) => {
+    await page.goto("/market");
+    await viewButton(page, "공시").click();
+    await expect(viewButton(page, "공시")).toHaveAttribute("aria-current", "true");
+    await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeInViewport();
+    await expect(featuredRows(page).first()).toBeVisible();
+    await expect(viewButton(page, "공시")).toHaveAttribute("aria-current", "true");
+  });
+
   test("화면 끝에 있어 위로 끝까지 올라오지 않는 구획도 고른 보기가 켜져 있고, 직접 스크롤하면 맨 아래 구획이 켜진다", async ({ page }) => {
     await page.goto("/market?view=money");
     await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeVisible();
@@ -169,9 +178,10 @@ test.describe("1440×900 한 장 구성", () => {
     await openView(page, "거래대금과 신용");
     await expect(viewButton(page, "거래대금과 신용")).toHaveAttribute("aria-current", "true");
 
-    await scroller(page).evaluate((element) => element.scrollTo({ top: 0 }));
+    await page.keyboard.press("Home");
     await expect(viewButton(page, "돈의 흐름")).toHaveAttribute("aria-current", "true");
-    await scroller(page).evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+    await expect.poll(() => scroller(page).evaluate((element) => element.scrollTop)).toBe(0);
+    await page.keyboard.press("End");
     await expect(viewButton(page, "공시")).toHaveAttribute("aria-current", "true");
     await openView(page, "거래대금과 신용");
     await expect(viewButton(page, "거래대금과 신용")).toHaveAttribute("aria-current", "true");

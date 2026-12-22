@@ -180,13 +180,14 @@ function DesktopMarketPage() {
     onPeriodChange: (next: typeof period) => change({ period: next }),
     onUnitChange: (next: typeof unit) => change({ unit: next }),
   };
+  const [chosenView, setChosenView] = useState<MarketView | null>(view);
   const pickSector = (code: string) => {
     setRotationPin(code);
     change({ rrg: "sectors" });
+    setChosenView("rotation");
     scrollToView("rotation", scrollBehavior());
   };
 
-  const [chosenView, setChosenView] = useState<MarketView | null>(view);
   const forgetChosenView = useCallback(() => setChosenView(null), []);
   const spy = useScrollSpy(barRef, cardsRef, chosenView, forgetChosenView, connected);
   useInitialScroll(view, connected, contentRef);
