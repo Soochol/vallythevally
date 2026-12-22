@@ -374,3 +374,214 @@ test("unmounting hovered inner titled child then moving pointer onto titled ance
   expect(outer.getAttribute("title")).toBe("바깥 설명");
   expect(outer.hasAttribute("aria-description")).toBe(false);
 });
+
+test("data-hover-tooltip reveals tooltip after 400ms, ignores child transitions, and hides on leave", () => {
+  render(
+    <>
+      <TooltipHost />
+      <button type="button" data-hover-tooltip="" title="8,404,800원">
+        <span data-testid="label">수량</span>
+        <b data-testid="value">120주</b>
+      </button>
+    </>,
+  );
+
+  const btn = screen.getByRole("button");
+  const label = screen.getByTestId("label");
+  const value = screen.getByTestId("value");
+
+  fireEvent.pointerOver(label);
+  expect(btn.hasAttribute("title")).toBe(false);
+  act(() => {
+    vi.advanceTimersByTime(SHOW_DELAY_MS - 1);
+  });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  act(() => {
+    btn.dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: value }));
+    value.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+  });
+  act(() => {
+    vi.advanceTimersByTime(1);
+  });
+  expect(screen.getByRole("tooltip").textContent).toBe("8,404,800원");
+
+  fireEvent.pointerOut(btn, { relatedTarget: document.body });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(btn.getAttribute("title")).toBe("8,404,800원");
+});
+
+test("data-hover-tooltip hides on pointerdown and cancels pending timer", () => {
+  render(
+    <>
+      <TooltipHost />
+      <button type="button" data-hover-tooltip="" title="8,404,800원">120주</button>
+    </>,
+  );
+
+  const btn = screen.getByRole("button");
+
+  fireEvent.pointerOver(btn);
+  fireEvent.pointerDown(btn);
+  advanceTooltipDelay();
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  fireEvent.pointerOut(btn, { relatedTarget: document.body });
+  fireEvent.pointerOver(btn);
+  advanceTooltipDelay();
+  expect(screen.getByRole("tooltip").textContent).toBe("8,404,800원");
+
+  fireEvent.pointerDown(btn);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("data-hover-tooltip updates and clears live when title changes while hovered", async () => {
+  render(
+    <>
+      <TooltipHost />
+      <button type="button" data-hover-tooltip="" title="8,404,800원">120주</button>
+    </>,
+  );
+
+  const btn = screen.getByRole("button");
+
+  fireEvent.pointerOver(btn);
+  advanceTooltipDelay();
+  expect(screen.getByRole("tooltip").textContent).toBe("8,404,800원");
+
+  act(() => {
+    btn.setAttribute("title", "9,100,000원");
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.getByRole("tooltip").textContent).toBe("9,100,000원");
+
+  act(() => {
+    btn.removeAttribute("title");
+  });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("data-hover-tooltip works on disabled button and ignores touch pointerover", () => {
+  render(
+    <>
+      <TooltipHost />
+      <button type="button" disabled data-hover-tooltip="" title="8,404,800원">
+        <b data-testid="disabled-value">120주</b>
+      </button>
+    </>,
+  );
+
+  const btn = screen.getByRole("button");
+  const value = screen.getByTestId("disabled-value");
+
+  act(() => {
+    value.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "touch" }));
+  });
+  advanceTooltipDelay();
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  fireEvent.pointerOut(btn, { relatedTarget: document.body });
+  act(() => {
+    value.dispatchEvent(new PointerEvent("pointerover", { bubbles: true, pointerType: "mouse" }));
+  });
+  advanceTooltipDelay();
+  expect(screen.getByRole("tooltip").textContent).toBe("8,404,800원");
+
+  fireEvent.pointerOut(btn, { relatedTarget: document.body });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(btn.getAttribute("title")).toBe("8,404,800원");
+});
+
+test("normal titled element never opens hover tooltip and moving from hover-tooltip to normal element hides it", () => {
+  render(
+    <>
+      <TooltipHost />
+      <button type="button" data-hover-tooltip="" title="8,404,800원">수량</button>
+      <button type="button" title="설정">설정</button>
+    </>,
+  );
+
+  const qty = screen.getByRole("button", { name: "수량" });
+  const settings = screen.getByRole("button", { name: "설정" });
+
+  fireEvent.pointerOver(settings);
+  advanceTooltipDelay();
+  expect(settings.hasAttribute("title")).toBe(false);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  fireEvent.pointerOver(qty);
+  expect(settings.getAttribute("title")).toBe("설정");
+  advanceTooltipDelay();
+  expect(screen.getByRole("tooltip").textContent).toBe("8,404,800원");
+
+  fireEvent.pointerOver(settings);
+  expect(screen.queryByRole("tooltip")).toBeNull();
+  expect(qty.getAttribute("title")).toBe("8,404,800원");
+  expect(settings.hasAttribute("title")).toBe(false);
+});
+
+test("removing data-hover-tooltip while updating title hides open tooltip and cancels pending hover reveal", async () => {
+  render(
+    <>
+      <TooltipHost />
+      <button type="button" data-hover-tooltip="" title="950,000원">5주</button>
+    </>,
+  );
+
+  const btn = screen.getByRole("button");
+  fireEvent.pointerOver(btn);
+  advanceTooltipDelay();
+  expect(screen.getByRole("tooltip").textContent).toBe("950,000원");
+
+  act(() => {
+    btn.removeAttribute("data-hover-tooltip");
+    btn.setAttribute("title", "체결 이력을 받는 중");
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  fireEvent.pointerOut(btn, { relatedTarget: document.body });
+  act(() => {
+    btn.setAttribute("data-hover-tooltip", "");
+    btn.setAttribute("title", "950,000원");
+  });
+  fireEvent.pointerOver(btn);
+  act(() => {
+    btn.removeAttribute("data-hover-tooltip");
+  });
+  advanceTooltipDelay();
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("unmounting an active hover-tooltip target or its ancestor closes the open tooltip immediately", async () => {
+  const { rerender } = render(
+    <>
+      <TooltipHost />
+      <section>
+        <div>
+          <button type="button" data-hover-tooltip="" title="950,000원">5주</button>
+        </div>
+      </section>
+    </>,
+  );
+
+  const btn = screen.getByRole("button");
+  fireEvent.pointerOver(btn);
+  advanceTooltipDelay();
+  expect(screen.getByRole("tooltip").textContent).toBe("950,000원");
+
+  rerender(
+    <>
+      <TooltipHost />
+      <section />
+    </>,
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});

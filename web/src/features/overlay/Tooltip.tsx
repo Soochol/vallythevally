@@ -14,6 +14,13 @@ interface SuppressedChain {
   restore: () => void;
 }
 
+type ActiveTip =
+  | { readonly kind: "focus"; readonly target: HTMLElement }
+  | { readonly kind: "hover"; readonly target: HTMLElement };
+
+const isHoverTooltipTarget = (el: HTMLElement): boolean =>
+  el.hasAttribute("data-hover-tooltip") && !el.hasAttribute("data-own-tooltip");
+
 const withoutSpaces = (text: string) => text.replace(/\s+/g, "");
 const clips = (overflow: string) => overflow === "hidden" || overflow === "clip";
 
@@ -77,7 +84,7 @@ export function TooltipHost() {
     const suppressedTitles = new Map<HTMLElement, () => string | null>();
 
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let focused: HTMLElement | null = null;
+    let active: ActiveTip | null = null;
     let focusFromPointer = false;
 
     const titleOf = (el: HTMLElement): string | null => suppressedTitles.get(el)?.() ?? el.getAttribute("title");
@@ -93,22 +100,46 @@ export function TooltipHost() {
 
     const hide = () => {
       clearTimeout(timer);
+      timer = undefined;
+      active = null;
       setTip(null);
     };
 
-    const showAfter = (target: HTMLElement, delay: number) => {
+    const hideHover = () => {
+      if (active?.kind === "hover") hide();
+    };
+
+    const showAfter = (next: ActiveTip, delay: number) => {
       hide();
+      active = next;
       const reveal = () => {
-        const text = titleOf(target);
-        if (!text || showsWholeText(target, text)) return;
-        setTip({ target, text });
+        timer = undefined;
+        if (active !== next) return;
+        if (!next.target.isConnected || (next.kind === "hover" && !isHoverTooltipTarget(next.target))) {
+          active = null;
+          return;
+        }
+        const text = titleOf(next.target);
+        if (!text || showsWholeText(next.target, text)) {
+          active = null;
+          return;
+        }
+        setTip({ target: next.target, text });
       };
       if (delay === 0) reveal(); else timer = setTimeout(reveal, delay);
     };
 
     const onTitleChange = (el: HTMLElement, nextText: string | null) => {
-      if (el !== focused) return;
-      setTip((shown) => shown && (nextText && !showsWholeText(el, nextText) ? { target: el, text: nextText } : null));
+      if (active?.target !== el) return;
+      if (active.kind === "hover" && !isHoverTooltipTarget(el)) {
+        hide();
+        return;
+      }
+      if (!nextText || showsWholeText(el, nextText)) {
+        hide();
+        return;
+      }
+      setTip((shown) => (shown ? { target: el, text: nextText } : null));
     };
 
     const releaseSuppressed = () => {
@@ -142,16 +173,19 @@ export function TooltipHost() {
       if (!(e.target instanceof Element)) return;
       const next = findTitledAncestor(e.target);
       const nextTitle = next ? titleOf(next) : null;
-      if (suppressed) {
-        if (next === suppressed.target || (next && suppressed.target.contains(next) && !nextTitle)) return;
-        releaseSuppressed();
-      }
+      if (suppressed && (next === suppressed.target || (next && suppressed.target.contains(next) && !nextTitle))) return;
+      hideHover();
+      releaseSuppressed();
       if (!next || !nextTitle) return;
       suppressed = suppressNativeTip(next);
+      if (!(e instanceof PointerEvent && e.pointerType === "touch") && isHoverTooltipTarget(next) && active?.target !== next) {
+        showAfter({ kind: "hover", target: next }, SHOW_DELAY_MS);
+      }
     };
 
     const onPointerOut = (e: Event) => {
       if (e instanceof PointerEvent && e.relatedTarget instanceof Node && suppressed?.target.contains(e.relatedTarget)) return;
+      hideHover();
       releaseSuppressed();
     };
 
@@ -172,20 +206,17 @@ export function TooltipHost() {
     const onFocusIn = (e: Event) => {
       const fromPointer = focusFromPointer;
       focusFromPointer = false;
-      focused = null;
       hide();
       if (fromPointer || !(e.target instanceof Element)) return;
       const next = findTitledAncestor(e.target);
       if (!next || next.hasAttribute("data-own-tooltip")) return;
       const text = titleOf(next);
       if (!text) return;
-      focused = next;
-      showAfter(next, next.matches(":focus-visible") ? 0 : SHOW_DELAY_MS);
+      showAfter({ kind: "focus", target: next }, next.matches(":focus-visible") ? 0 : SHOW_DELAY_MS);
     };
 
     const onFocusOut = () => {
-      focused = null;
-      hide();
+      if (active?.kind === "focus") hide();
     };
 
     document.addEventListener("pointerover", onPointerOver, true);
@@ -215,9 +246,22 @@ export function TooltipHost() {
   }, []);
   useEffect(() => {
     if (!tip) return;
+    if (!tip.target.isConnected) {
+      setTip(null);
+      return;
+    }
     const previous = tip.target.getAttribute("aria-describedby");
     tip.target.setAttribute("aria-describedby", [previous, id].filter(Boolean).join(" "));
-    return () => { if (previous) tip.target.setAttribute("aria-describedby", previous); else tip.target.removeAttribute("aria-describedby"); };
+    const observer = new MutationObserver(() => {
+      if (!tip.target.isConnected) setTip(null);
+    });
+    for (let node: Node | null = tip.target.parentNode; node; node = node.parentNode) {
+      observer.observe(node, { childList: true });
+    }
+    return () => {
+      observer.disconnect();
+      if (previous) tip.target.setAttribute("aria-describedby", previous); else tip.target.removeAttribute("aria-describedby");
+    };
   }, [id, tip]);
   return tip && <Popover key={tip.text} anchorRect={() => tip.target.getBoundingClientRect()} role="tooltip" id={id} focus={false} dismiss={false} restoreFocus={false} onClose={() => setTip(null)} className="ui-tooltip"><TipText text={tip.text} /></Popover>;
 }
