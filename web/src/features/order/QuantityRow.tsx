@@ -192,7 +192,6 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
     setPickedSell(null);
     onInput(String(Math.max(0, (Number(display.text) || 0) + step)));
   };
-  const closeMode = closeBasis !== null;
   const changeMode = (next: PresetMode) => {
     setPickedSell(null);
     onMode(next);
@@ -283,7 +282,6 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
               type="button"
               className="od-preset"
               data-side-tone={mode === "amount" ? undefined : mode}
-              data-ref-close={closeMode && mode !== "sell" ? "" : undefined}
               aria-pressed={isBuyRatio ? active : undefined}
               data-picked={active ? "" : undefined}
               disabled={button.disabled}
