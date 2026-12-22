@@ -58,7 +58,7 @@ function MoveReasonChip({ card }: { readonly card: MoveReasonCard }) {
           role="dialog"
           aria-label={card.title}
           data-testid="move-reason-card"
-          className="z-40 w-80"
+          className="w-80"
           onPointerEnter={enter}
           onPointerLeave={leave}
           onClose={() => {

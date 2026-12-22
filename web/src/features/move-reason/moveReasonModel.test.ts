@@ -30,7 +30,7 @@ describe("moveReasonCard", () => {
     const card = moveReasonCard(down);
     expect(card?.badge).toBe("로봇 동반 하락");
     expect(card?.title).toBe("내린 이유");
-    expect(card?.rows[0]?.label).toBe("키움 테마");
+    expect(card?.rows[0]?.label).toBe("테마");
   });
 
   test("no open reason hides the badge", () => {

@@ -25,7 +25,7 @@ export interface MoveReasonCard {
 const MOVED: Record<MoveReasonDirection, string> = { up: "상승", down: "하락" };
 const WHY: Record<MoveReasonDirection, string> = { up: "왜 올랐지?", down: "왜 내렸지?" };
 const TITLE: Record<MoveReasonDirection, string> = { up: "오른 이유", down: "내린 이유" };
-const THEME_LABEL: Record<ThemeDetail["source"], string> = { recommended: "추천 테마", kiwoom: "키움 테마" };
+const THEME_LABEL: Record<ThemeDetail["source"], string> = { recommended: "추천 테마", kiwoom: "테마" };
 
 const KST_OFFSET_SECS = 9 * 3600;
 
