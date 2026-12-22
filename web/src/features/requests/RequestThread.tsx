@@ -60,7 +60,7 @@ export function RequestThread({
     <div className="rq-thread" data-request-detail={detail.id}>
       <div className="rq-head">
         <div>
-          <h2 className="rq-title">{requestKindLabel(detail.kind)}</h2>
+          <h2 className="rq-title page-part-title">{requestKindLabel(detail.kind)}</h2>
           <div className="rq-head-meta num">
             <Badge tone={badge.tone}>{badge.label}</Badge>
             <span>{sentTime}</span>

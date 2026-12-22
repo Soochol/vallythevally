@@ -519,7 +519,7 @@ export function EtfPage() {
         <ErrorState message="ETF 목록을 불러오지 못했습니다" retry={() => void funds.refetch()} />
       ) : (
         <div
-          className="etf-layout"
+          className="etf-layout page-split"
           data-view={detailOpen ? "detail" : "list"}
           data-rail={desktopRailOpen ? "open" : "closed"}
         >

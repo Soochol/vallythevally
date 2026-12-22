@@ -1,14 +1,13 @@
 .rq-split {
-  display: grid;
-  grid-template-columns: 420px minmax(0, 1fr);
-  gap: var(--s3);
   flex: 1;
   min-height: 0;
   padding-bottom: var(--s3);
 }
 
 .ops-rq-split {
+  display: grid;
   grid-template-columns: 360px minmax(0, 1fr);
+  gap: var(--s3);
   height: calc(100dvh - 13rem);
   min-height: 520px;
   padding-bottom: 0;
@@ -18,10 +17,26 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: var(--s1) 0;
+  overflow-y: auto;
+}
+
+.page-split > .rq-list {
+  margin-inline: calc(var(--s2) * -1);
+  padding-inline: var(--s2);
+}
+
+.ops-rq-split > .rq-list,
+.ops-rq-split > .rq-pane {
   border-radius: var(--r-l);
   background: var(--surface);
-  overflow-y: auto;
+}
+
+.ops-rq-split > .rq-list {
+  padding: var(--s1) 0;
+}
+
+.ops-rq-split > .rq-pane {
+  padding: var(--s4);
 }
 
 .rq-list-top {
@@ -29,6 +44,13 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
+}
+
+.page-split > .rq-list > .rq-list-top {
+  margin-bottom: var(--s2);
+}
+
+.ops-rq-split .rq-list-top {
   min-height: var(--ctl-l);
   padding: var(--s1) var(--s3);
   color: var(--text);
@@ -49,6 +71,13 @@
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.page-split .rq-row {
+  width: calc(100% + var(--s2) * 2);
+  margin-inline: calc(var(--s2) * -1);
+  padding-inline: var(--s2);
+  border-radius: var(--r-m);
 }
 
 .rq-row:hover {
@@ -96,9 +125,6 @@
 .rq-pane {
   min-height: 0;
   overflow-y: auto;
-  padding: var(--s4);
-  border-radius: var(--r-l);
-  background: var(--surface);
 }
 
 .rq-form,

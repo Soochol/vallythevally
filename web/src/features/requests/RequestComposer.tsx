@@ -107,7 +107,7 @@ export function RequestComposer({ onCreated, textareaRef }: RequestComposerProps
   return (
     <form className="rq-form" onSubmit={(event) => void handleSubmit(event)}>
       <div>
-        <h2 className="rq-title">운영자에게 보내기</h2>
+        <h2 className="rq-title page-part-title">운영자에게 보내기</h2>
         <p className="rq-lead">보낸 내용은 운영자만 봅니다. 답변이 오면 소식으로 알려 드립니다.</p>
       </div>
 

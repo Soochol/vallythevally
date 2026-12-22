@@ -693,7 +693,7 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
 
       <section className="etf-card etf-card-wide" aria-label="상장좌수·자금 유출입 차트">
         <div className="etf-card-head">
-          <h3>
+          <h3 className="page-section-title">
             일자별 상장좌수 · 추정 순자금 유출입
             {hasSplit && <Badge tone="warning">분할 보정 포함</Badge>}
             <HelpTip
@@ -731,7 +731,7 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
 
       <section className="etf-card etf-card-wide" aria-label="일별 상장좌수 원장">
         <div className="etf-card-head">
-          <h3>일별 상장좌수 · 자금 유출입 원장 ({points.length}영업일)</h3>
+          <h3 className="page-section-title">일별 상장좌수 · 자금 유출입 원장 ({points.length}영업일)</h3>
           <div className="etf-entity-actions">
             <button type="button" className="btn btn-sm" onClick={onOpenFlows}>
               전체 자금 흐름

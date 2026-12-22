@@ -358,7 +358,7 @@ test.describe("1440×900", () => {
     const subs = picked.locator(".etf-fund-code, .etf-fund-meta, .etf-fund-issuer, .etf-conc-value");
     const inks = await subs.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color));
     const fill = await picked.evaluate((node) => getComputedStyle(node).backgroundColor);
-    const surface = await page.locator(".etf-rail").evaluate((node) => getComputedStyle(node).backgroundColor);
+    const surface = await page.locator(".page-stage").evaluate((node) => getComputedStyle(node).backgroundColor);
     const ratios = await contrastOf(page, inks.map((ink) => ({ ink, fill, opacity: "1" })), surface);
     expect(ratios.length).toBeGreaterThan(0);
     for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(4.5);
@@ -454,7 +454,7 @@ test.describe("1440×900", () => {
     await expect(activity).toContainText("▲2");
     await expect(activity).toContainText("▼2");
 
-    const surface = await page.locator(".etf-rail").evaluate((node) => getComputedStyle(node).backgroundColor);
+    const surface = await page.locator(".page-stage").evaluate((node) => getComputedStyle(node).backgroundColor);
     const defaultInks = await activity.locator("span").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color));
     const defaultFill = await megaRow.evaluate((node) => getComputedStyle(node).backgroundColor);
     for (const ratio of await contrastOf(page, defaultInks.map((ink) => ({ ink, fill: defaultFill, opacity: "1" })), surface)) {
@@ -498,11 +498,11 @@ test.describe("1440×900", () => {
     for (const ratio of await contrastOf(page, pairs)) expect(ratio).toBeGreaterThanOrEqual(4.5);
   });
 
-  test("렌즈 줄·TOP 상자·고유 베팅 줄의 바탕이 카드 바탕과 다르다", async ({ page }) => {
+  test("렌즈 줄·고유 베팅 줄의 바탕은 페이지 바탕과 다르고 TOP 상자에는 면이 없다", async ({ page }) => {
     const bgPair = async (selector: string) =>
       page.locator(selector).first().evaluate((node) => ({
         inset: getComputedStyle(node).backgroundColor,
-        card: getComputedStyle(node.closest(".etf-card")!).backgroundColor,
+        page: getComputedStyle(node.closest(".page-stage")!).backgroundColor,
       }));
 
     await page.goto("/etf?code=444200&tab=holdings");
@@ -515,12 +515,12 @@ test.describe("1440×900", () => {
       await expect(page.locator("html")).toHaveAttribute("data-theme", expectedMode);
       await expect(page.locator(".etf-lens-bar")).toBeVisible();
       const lens = await bgPair(".etf-lens-bar");
-      expect(lens.inset, `${theme} 렌즈 줄`).not.toBe(lens.card);
+      expect(lens.inset, `${theme} 렌즈 줄`).not.toBe(lens.page);
 
       await page.goto("/etf?tab=flows");
       await expect(page.locator(".etf-flow-rank-box").first()).toBeVisible();
       const rankBox = await bgPair(".etf-flow-rank-box");
-      expect(rankBox.inset, `${theme} TOP 상자`).not.toBe(rankBox.card);
+      expect(rankBox.inset, `${theme} TOP 상자`).toBe("rgba(0, 0, 0, 0)");
       const tableHead = await bgPair(".etf-table th");
       expect(tableHead.inset, `${theme} 표 머리`).toBe("rgba(0, 0, 0, 0)");
 
@@ -528,7 +528,7 @@ test.describe("1440×900", () => {
       await page.getByRole("table", { name: "겹침 행렬" }).locator('[data-row="444200"][data-column="091160"]').click();
       await expect(page.locator(".etf-unique-item").first()).toBeVisible();
       const uniqueItem = await bgPair(".etf-unique-item");
-      expect(uniqueItem.inset, `${theme} 고유 베팅 줄`).not.toBe(uniqueItem.card);
+      expect(uniqueItem.inset, `${theme} 고유 베팅 줄`).not.toBe(uniqueItem.page);
     }
   });
 

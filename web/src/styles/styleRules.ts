@@ -684,8 +684,8 @@ const PAGE_TITLE_WEIGHT = "700";
 const PAGE_TITLE_WEIGHT_DECLARATION = "font-weight: 700";
 export const PAGE_TITLE_SIZES: Readonly<Record<string, string>> = {
   "[data-cardless] .page-frame-title": "--fs-xl",
-  "[data-cardless] .page-section-title": "--fs-section",
-  "[data-cardless] .page-part-title": "--fs-part",
+  "[data-cardless] .page-stage .page-section-title": "--fs-section",
+  "[data-cardless] .page-stage .page-part-title": "--fs-part",
 };
 const PAGE_TITLE_ONLY_SIZE = /--fs-(?:section|part)(?![\w-])/g;
 

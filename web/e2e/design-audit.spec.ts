@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type Scenario } from "./harness";
 import { serveBacktest } from "./fixtures/backtest-data";
+import { serveBoard, serveRequests } from "./fixtures/cardless-samples";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { serveMarketRankings } from "./fixtures/market-data";
 import {
@@ -86,7 +87,7 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "ETF 시장",
-    starts: CARD_PAGE_STARTS,
+    starts: CARDLESS_PAGE_STARTS,
     prepare: prepareBase,
     views: [
       { name: "etf-accumulation", open: openUrl("/etf?tab=accumulation") },
@@ -96,7 +97,7 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "ETF 개별",
-    starts: CARD_PAGE_STARTS,
+    starts: CARDLESS_PAGE_STARTS,
     prepare: prepareBase,
     views: [
       { name: "etf-holdings", open: openUrl("/etf?code=444200&tab=holdings") },
@@ -107,10 +108,34 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "ETF 비교",
-    starts: CARD_PAGE_STARTS,
+    starts: CARDLESS_PAGE_STARTS,
     prepare: prepareBase,
     views: [
       { name: "etf-overlap", open: openUrl("/etf?tab=overlap&basket=444200,091160") },
+    ],
+  },
+  {
+    group: "게시판",
+    starts: CARDLESS_PAGE_STARTS,
+    prepare: async (page, scenario) => {
+      await prepareBase(page, scenario);
+      serveBoard(scenario);
+    },
+    views: [
+      { name: "board-list", open: openUrl("/board") },
+      { name: "board-post", open: openUrl("/board/post-1") },
+    ],
+  },
+  {
+    group: "요청사항",
+    starts: CARDLESS_PAGE_STARTS,
+    prepare: async (page, scenario) => {
+      await prepareBase(page, scenario);
+      serveRequests(scenario);
+    },
+    views: [
+      { name: "requests-new", open: openUrl("/requests") },
+      { name: "requests-answer", open: openUrl("/requests/request-1") },
     ],
   },
   {

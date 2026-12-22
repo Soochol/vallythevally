@@ -359,8 +359,11 @@ test("AC3: /board 글 클릭 분할 보기·다른 글 전환·Esc 및 닫기 �
   await expect(readPane).toContainText("분할 보기 테스트 글 12의 상세 본문 내용입니다.");
   await expect(readPane.getByTestId("post-disclaimer")).toHaveText(COMMUNITY_DISCLAIMER);
 
-  const splitListBox = (await splitList.boundingBox())!;
-  expect(Math.abs(splitListBox.width - 420)).toBeLessThanOrEqual(2);
+  const splitListTextWidth = await splitList.evaluate((node) => {
+    const style = getComputedStyle(node);
+    return node.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  });
+  expect(Math.abs(splitListTextWidth - 420)).toBeLessThanOrEqual(2);
 
   await splitList.locator('.bl-mini[data-post-id="sp-15"]').click();
   await expect(page).toHaveURL(/\/board\/sp-15$/);

@@ -107,7 +107,7 @@ export function SimilarTab({
   return (
     <section className="etf-card etf-card-wide" aria-label="유사 ETF 목록">
       <div className="etf-card-head">
-        <h3>
+        <h3 className="page-section-title">
           {fundName}와 구성이 비슷한 ETF · 상위 {items.length}개
           <HelpTip
             label="유사 ETF 설명"

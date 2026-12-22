@@ -200,7 +200,7 @@ function Holders({
     <>
       <header className="etf-card etf-card-wide etf-entity-bar" data-kind="bar" aria-label="종목 요약">
         <div className="etf-entity-id">
-          <h2>{label}</h2>
+          <h2 className="page-section-title">{label}</h2>
           <div className="etf-entity-sub">
             <span className="etf-entity-code">{holders.data.code}</span>
             <span>이평선 20·60·120</span>
@@ -243,7 +243,7 @@ function Holders({
       </header>
       <section className="etf-card etf-card-wide" aria-label="담은 ETF">
         <div className="etf-card-head">
-          <h3>
+          <h3 className="page-section-title">
             {label}을 담은 ETF {sortedRows.length}개
           </h3>
           <div className="etf-entity-actions">
