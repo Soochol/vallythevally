@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSymbolInfo, useSymbolInfos } from "../../api/queries";
 import { barTargetDate, kstDateOf } from "../../chart/barJump";
 import { type CellStatus, ChartController } from "../../chart/ChartController";
@@ -32,7 +32,6 @@ import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
 import { SimilarNavBar } from "../similar/SimilarNavBar";
 import { marketFeatureOn } from "../status/marketFeed";
-import { MoveReasonBadge } from "../move-reason/MoveReasonBadge";
 import { ChartReplayFills } from "../tick-replay/ChartReplayFills";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AxisMode } from "./AxisMode";
@@ -40,6 +39,8 @@ import { ChartCellOverlays } from "./ChartCellOverlays";
 import { attachController } from "./controllers";
 import type { ChartSource } from "../../api/savedSource";
 import { useChartCellRuntime } from "./useChartCellRuntime";
+
+const MoveReasonBadge = lazy(() => import("../move-reason/MoveReasonBadge").then((module) => ({ default: module.MoveReasonBadge })));
 
 function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<IndicatorCommand, "edit">): void {
   const store = useLayoutStore.getState();
@@ -265,7 +266,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       <DrawingOverlay cellId={cellId} />
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />
-      {reasonAnchor && !pastView && !isIndexCode(cell.symbol) && createPortal(<MoveReasonBadge symbol={cell.symbol} />, reasonAnchor)}
+      {reasonAnchor && !pastView && !isIndexCode(cell.symbol) && createPortal(<Suspense fallback={null}><MoveReasonBadge symbol={cell.symbol} /></Suspense>, reasonAnchor)}
       {symbolAnchor && <ChartReplayFills ctl={ctl} cellId={cellId} symbol={cell.symbol} period={cell.period} />}
       <ChartCellOverlays
         venueAnchor={venueAnchor}
