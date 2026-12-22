@@ -22,6 +22,13 @@ const restoreFocus = (target: HTMLElement | null) => {
   if (target?.isConnected) target.focus({ preventScroll: true });
 };
 
+function focusChartPanelOpener(cellId: WindowId) {
+  const id = CSS.escape(cellId);
+  const opener = document.querySelector<HTMLElement>(`[data-chart-panel-toggle="${id}"]`)
+    ?? document.querySelector<HTMLElement>(`[data-chart-panel-more="${id}"]`);
+  opener?.focus();
+}
+
 function shouldKeepChartRightPanelOpen(cellId: WindowId, target: Node): boolean {
   const element = target instanceof Element ? target : target.parentElement;
   if (element === null) return false;
@@ -64,7 +71,7 @@ export function ChartRightPanel({ cellId, overlay }: { cellId: WindowId; overlay
       event.preventDefault();
       sel.closeChartRightPanel(cellId);
       if (inside) {
-        document.querySelector<HTMLElement>(`[data-chart-panel-toggle="${CSS.escape(cellId)}"]`)?.focus();
+        focusChartPanelOpener(cellId);
       }
     };
     const onPointerDown = (event: globalThis.PointerEvent) => {

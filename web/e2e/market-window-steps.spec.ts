@@ -326,7 +326,7 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   await expect(program.getByTestId("program-net-qty")).toBeVisible();
 });
 
-test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 ⋯ 하나로 접고 펼친 판이 설정 패널 위에 떠 그대로 동작하며 바깥 누름·Esc로 닫힌다", async ({ page, scenario }, info) => {
+test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 ⋯ 하나로 접고 펼친 판은 설정을 누르면 패널을 열며 닫히고 바깥 누름·Esc로도 닫힌다", async ({ page, scenario }, info) => {
   seed(scenario, SPREAD, "normal", "5m");
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -368,21 +368,25 @@ test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 
   const background = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).backgroundColor);
   expect(await background(more)).not.toBe(await background(head.getByRole("button", { name: /닫기$/ })));
 
-  await settings.click();
-  await expect(settings).toHaveAttribute("aria-pressed", "true");
-  await expect(rightPanel).toBeVisible();
-  await expect(tools).toBeVisible();
-  const settingsBox = (await settings.boundingBox())!;
-  expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest("[data-testid=chart-head-tools]") !== null, { x: settingsBox.x + settingsBox.width / 2, y: settingsBox.y + settingsBox.height / 2 })).toBe(true);
-  await info.attach("chart-head-open", { body: await page.screenshot(), contentType: "image/png" });
-
   await tools.getByRole("button", { name: "과거 날짜 선택" }).focus();
   await page.keyboard.press("Tab");
   await expect(settings).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(tools).toHaveCount(0);
   await expect(more).toBeFocused();
+
+  await more.click();
+  await settings.click();
   await expect(rightPanel).toBeVisible();
+  await expect(tools).toHaveCount(0);
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await info.attach("chart-head-settings", { body: await page.screenshot(), contentType: "image/png" });
+  const settingsTab = rightPanel.getByRole("tab", { name: "차트 설정", exact: true });
+  await settingsTab.click();
+  await expect(settingsTab).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await expect(rightPanel).toHaveCount(0);
+  await expect(more).toBeFocused();
 
   await more.click();
   await expect(tools).toBeVisible();

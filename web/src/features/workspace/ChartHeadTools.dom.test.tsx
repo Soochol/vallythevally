@@ -120,6 +120,25 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     expect(surface.querySelector('.head-lead-tools [data-testid="chart-similar-select-toggle"]')).not.toBeNull();
   });
 
+  test("접힌 도구에서 설정을 누르면 설정 패널이 열리고 도구 팝오버만 닫히며 호가 복기는 팝오버를 남긴다", async () => {
+    useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
+    useSelectionStore.setState({ chartRightPanels: {} });
+    const surface = document.createElement("div");
+    surface.className = "window-surface";
+    Object.defineProperty(surface, "clientWidth", { value: 280, configurable: true });
+    document.body.append(surface);
+    renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
+
+    fireEvent.click(screen.getByTestId("chart-head-more"));
+    fireEvent.click(await within(screen.getByTestId("chart-head-tools")).findByTestId("chart-replay-toggle"));
+    expect(screen.getByTestId("chart-head-tools")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "차트 설정 패널" }));
+    expect(useSelectionStore.getState().chartRightPanels[CELL]).toBeDefined();
+    expect(screen.queryByTestId("chart-head-tools")).toBeNull();
+    expect(screen.getByTestId("chart-head-more").getAttribute("aria-expanded")).toBe("false");
+  });
+
   test("480px에서는 봉 주기 6버튼을 펼치고 479px와 300px에서는 하나로 접되 더 보기 팝오버 안으로는 넣지 않는다", () => {
     useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
     const surface = document.createElement("div");
