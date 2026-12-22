@@ -5,7 +5,7 @@ import { readyStatus, resultRows } from "./fixtures/screener";
 import { saveLayout } from "./harness";
 import { cell, expect, test } from "./screener-harness";
 import { editor, openScreener, panel, results, rows, savedTo, rerun } from "./screener-page";
-import { addCondition, expandEditor, fillNumber, renameScreen, savedEditor } from "./sentence-editor";
+import { addCondition, expandEditor, expectSentence, fillNumber, renameScreen, savedEditor } from "./sentence-editor";
 import { selectOption } from "./select-option";
 
 const MINUTE_AT_0950 = Date.parse("2026-11-09T09:50:00+09:00") / 1000;
@@ -164,7 +164,7 @@ test("호가비 조건을 분봉 전용·검증·범위·돌파·최소 총잔�
   expect(periodValues).toEqual(["1m", "3m", "5m", "10m", "15m", "30m", "60m"]);
   await page.keyboard.press("Escape");
 
-  await expect(dialog.getByText("KRX 호가 총잔량(주식 수) 기준 · 돌파는 당일 안에서만 판정 · 15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다")).toBeVisible();
+  await expect(dialog.getByText("KRX 호가 총잔량(주식 수) 기준 · 돌파·연속 유지는 당일 안에서만 판정 · 15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다")).toBeVisible();
 
   const minTotalToggle1 = dialog.getByRole("button", { name: "조건 1 최소 총잔량 사용" });
   await expect(minTotalToggle1).toHaveAttribute("aria-pressed", "false");
@@ -228,6 +228,88 @@ test("호가비 조건을 분봉 전용·검증·범위·돌파·최소 총잔�
   await expect(reloaded.getByRole("button", { name: "조건 2 돌파 값", exact: true })).toHaveText("1");
   await expect(reloaded.getByRole("combobox", { name: "조건 2 방향" })).toHaveAttribute("data-value", "down");
   await expect(reloaded.getByRole("button", { name: "조건 2 최소 총잔량 사용" })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("호가비 연속 유지 옵션을 범위·돌파에서 검증·저장하고 새로고침 뒤 복원한다", async ({ scenario, screener, page }) => {
+  screener.showStatus(readyStatus());
+  await page.goto("/");
+  await openScreener(page);
+
+  await panel(page).getByRole("button", { name: "새 조건식" }).click();
+  const dialog = editor(page, "새 조건식");
+  await renameScreen(dialog, "호가비 연속 유지");
+
+  await addCondition(dialog, "호가비");
+  const streakToggle1 = dialog.getByRole("button", { name: "조건 1 연속 유지 사용" });
+  await expect(streakToggle1).toHaveAttribute("aria-pressed", "false");
+  await streakToggle1.click();
+  await expect(streakToggle1).toHaveAttribute("aria-pressed", "true");
+  const streakBtn1 = dialog.getByRole("button", { name: "조건 1 연속 유지", exact: true });
+  await expect(streakBtn1).toHaveText("3");
+
+  await fillNumber(streakBtn1, "0");
+  await expect(dialog.getByRole("alert")).toContainText("1 이상의 정수를 넣으세요");
+  await fillNumber(streakBtn1, "78");
+  await expect(dialog.getByRole("alert")).toContainText("77 이하로 넣으세요");
+  await fillNumber(streakBtn1, "4");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+
+  await addCondition(dialog, "호가비");
+  await selectOption(dialog.getByRole("combobox", { name: "조건 2 판정" }), "breakout");
+  const streakToggle2 = dialog.getByRole("button", { name: "조건 2 연속 유지 사용" });
+  await expect(streakToggle2).toHaveAttribute("aria-pressed", "false");
+  await streakToggle2.click();
+  await expect(streakToggle2).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByRole("button", { name: "조건 2 연속 유지", exact: true })).toHaveText("3");
+
+  await addCondition(dialog, "호가비");
+  const streakToggle3 = dialog.getByRole("button", { name: "조건 3 연속 유지 사용" });
+  await expect(streakToggle3).toHaveAttribute("aria-pressed", "false");
+
+  const saved = savedTo(page, "/api/screens");
+  await dialog.getByRole("button", { name: "저장", exact: true }).click();
+  await saved;
+  await savedEditor(dialog);
+
+  const stored = scenario.documents.screens().screens[0]!;
+  expect(stored.conditions).toEqual([
+    {
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "range", min: 1.5, max: null },
+      minTotalWon: null,
+      streak: 4,
+    },
+    {
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "breakout", value: 1, direction: "down" },
+      minTotalWon: null,
+      streak: 3,
+    },
+    {
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "range", min: 1.5, max: null },
+      minTotalWon: null,
+    },
+  ]);
+  expect(Object.hasOwn(stored.conditions[2]!, "streak")).toBe(false);
+
+  await page.reload();
+  await openScreener(page);
+  await expandEditor(page);
+  const reloaded = editor(page, "호가비 연속 유지");
+  await expect(reloaded.getByRole("button", { name: "조건 1 연속 유지 사용" })).toHaveAttribute("aria-pressed", "true");
+  await expect(reloaded.getByRole("button", { name: "조건 1 연속 유지", exact: true })).toHaveText("4");
+  await expect(reloaded.getByRole("button", { name: "조건 2 연속 유지 사용" })).toHaveAttribute("aria-pressed", "true");
+  await expect(reloaded.getByRole("button", { name: "조건 2 연속 유지", exact: true })).toHaveText("3");
+  await expect(reloaded.getByRole("button", { name: "조건 3 연속 유지 사용" })).toHaveAttribute("aria-pressed", "false");
+  await expectSentence(reloaded, 1, "호가비 5분봉 최근 1봉 이내에 호가비가 범위 1.5배 이상인 연속 유지 4봉 이상 최소 총잔량 봉이 있다");
+  await expectSentence(reloaded, 2, "호가비 5분봉 최근 1봉 이내에 호가비가 기준값 1배를 아래로 돌파한 연속 유지 3봉 이상 최소 총잔량 봉이 있다");
 });
 
 test("호가비 조건 결과를 클릭하면 KRX와 호가비 지표로 차트를 열고 숨긴 뒤 다시 클릭해도 중복 없이 복원한다", async ({ scenario, screener, page }) => {

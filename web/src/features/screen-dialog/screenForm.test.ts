@@ -625,6 +625,94 @@ test("호가벽 도달과 호가 총잔량 우위는 분봉으로 자동 전환�
   expect(draftOf(saved).conditions.map(conditionOf)).toEqual(saved.conditions);
 });
 
+test("호가비 연속 유지 옵션은 기본 꺼짐·주기별 당일 상한·비활성 무시·보관 봉 수·왕복 저장을 검증한다", () => {
+  const ratioLine = firstLine(changeKind(oneLine(), 0, "quote_ratio"));
+  if (ratioLine.kind !== "quote_ratio") throw new Error("quote_ratio여야 한다");
+  expect(ratioLine.streakEnabled).toBe(false);
+  expect(ratioLine.streak).toBe("3");
+
+  const defaultCond = conditionOf(ratioLine);
+  expect(defaultCond).toEqual({
+    kind: "quote_ratio",
+    period: "5m",
+    recentBars: 1,
+    test: { kind: "range", min: 1.5, max: null },
+    minTotalWon: null,
+  });
+  expect(Object.hasOwn(defaultCond, "streak")).toBe(false);
+
+  expect(conditionOf({ ...ratioLine, streakEnabled: true })).toEqual({
+    kind: "quote_ratio",
+    period: "5m",
+    recentBars: 1,
+    test: { kind: "range", min: 1.5, max: null },
+    minTotalWon: null,
+    streak: 3,
+  });
+  expect(conditionOf({ ...ratioLine, test: "breakout", streakEnabled: true })).toEqual({
+    kind: "quote_ratio",
+    period: "5m",
+    recentBars: 1,
+    test: { kind: "breakout", value: 1, direction: "down" },
+    minTotalWon: null,
+    streak: 3,
+  });
+
+  for (const bad of ["0", "-1", "", "1.5"]) {
+    expect(errorsIn({ ...ratioLine, streakEnabled: true, streak: bad }), bad).toEqual({
+      streak: "1 이상의 정수를 넣으세요",
+    });
+  }
+
+  const periodMaxes = [
+    ["1m", 381],
+    ["3m", 128],
+    ["5m", 77],
+    ["10m", 39],
+    ["15m", 27],
+    ["30m", 14],
+    ["60m", 7],
+  ] as const;
+  for (const [period, max] of periodMaxes) {
+    expect(conditionOf({ ...ratioLine, period, streakEnabled: true, streak: "1" })).toMatchObject({ period, streak: 1 });
+    expect(conditionOf({ ...ratioLine, period, streakEnabled: true, streak: String(max) })).toMatchObject({ period, streak: max });
+    expect(errorsIn({ ...ratioLine, period, streakEnabled: true, streak: String(max + 1) }), period).toEqual({
+      streak: `${max.toLocaleString("ko-KR")} 이하로 넣으세요`,
+    });
+  }
+
+  const disabledWithBad = conditionOf({ ...ratioLine, streakEnabled: false, streak: "0" });
+  expect(Object.hasOwn(disabledWithBad, "streak")).toBe(false);
+
+  const saved: Screen = {
+    id: "qr-streak",
+    name: "호가비 연속",
+    markets: [],
+    exclude: [],
+    conditions: [
+      { kind: "quote_ratio", period: "5m", recentBars: 2, test: { kind: "range", min: 1.5, max: null }, minTotalWon: null, streak: 3 },
+      { kind: "quote_ratio", period: "3m", recentBars: 1, test: { kind: "breakout", value: 1, direction: "up" }, minTotalWon: 500_000_000, streak: 5 },
+      { kind: "quote_ratio", period: "5m", recentBars: 1, test: { kind: "range", min: 1.2, max: 3 }, minTotalWon: null },
+    ],
+  };
+  const roundTrip = checkDraft(draftOf(saved), saved.id, [saved]);
+  expect(roundTrip).toEqual({ ok: true, screen: saved });
+  expect(roundTrip.ok && JSON.stringify(roundTrip.screen)).toBe(JSON.stringify(saved));
+  if (roundTrip.ok) {
+    expect(Object.hasOwn(roundTrip.screen.conditions[2]!, "streak")).toBe(false);
+  }
+
+  const maxRetentionOk = { ...ratioLine, period: "1m" as const, test: "breakout" as const, streakEnabled: true, streak: "381", recentBars: "381" };
+  expect(draftNeededBars(maxRetentionOk)).toBe(762);
+  expect(checkCondition(maxRetentionOk).ok).toBe(true);
+
+  const overRetention = { ...maxRetentionOk, recentBars: "382" };
+  expect(draftNeededBars(overRetention)).toBe(763);
+  expect(errorsIn(overRetention)).toEqual({
+    recentBars: "1분봉 조건은 필요 봉 수(763봉)가 보관한 1분봉(약 762봉, 2거래일)보다 깁니다",
+  });
+});
+
 const RANK_BYS = [
   ["traded_value_rank", "traded_value"],
   ["volume_rank", "volume"],

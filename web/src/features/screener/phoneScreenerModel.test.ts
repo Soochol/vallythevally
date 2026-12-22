@@ -56,6 +56,8 @@ describe("phoneScreenerModel", () => {
         { kind: "rsi", period: "D", recentBars: 1, length: 14, test: { kind: "range", min: null, max: 30 } },
         { kind: "quote_ratio", period: "5m", recentBars: 1, test: { kind: "range", min: 1.5, max: 3 }, minTotalWon: null },
         { kind: "quote_ratio", period: "3m", recentBars: 1, test: { kind: "breakout", value: 1, direction: "down" }, minTotalWon: null },
+        { kind: "quote_ratio", period: "5m", recentBars: 1, test: { kind: "range", min: 1.5, max: null }, minTotalWon: null, streak: 3 },
+        { kind: "quote_ratio", period: "3m", recentBars: 1, test: { kind: "breakout", value: 1, direction: "up" }, minTotalWon: null, streak: 4 },
       ],
     };
     const draft = draftOf(screen);
@@ -68,6 +70,11 @@ describe("phoneScreenerModel", () => {
     expect(formatConditionValue(draft.conditions[3]!)).toBe("1.5~3배");
     expect(formatConditionLabel(draft.conditions[4]!)).toBe("3분봉 호가비");
     expect(formatConditionValue(draft.conditions[4]!)).toBe("1배 아래로");
+    expect(formatConditionValue(draft.conditions[5]!)).toBe("1.5배 이상 · 3봉 연속");
+    expect(formatConditionValue(draft.conditions[6]!)).toBe("1배 위로 · 4봉 연속");
+    const emptyStreakLine = draft.conditions[5]!;
+    if (emptyStreakLine.kind !== "quote_ratio") throw new Error("quote_ratio여야 한다");
+    expect(formatConditionValue({ ...emptyStreakLine, streak: "" })).toBe("1.5배 이상");
     expect(formatMarketsSummary(draft.markets)).toBe("코스피");
     expect(formatMarketsSummary([])).toBe("코스피, 코스닥");
     expect(formatExcludeSummary([])).toBe("없음");

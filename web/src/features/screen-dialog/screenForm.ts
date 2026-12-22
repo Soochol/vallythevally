@@ -22,7 +22,7 @@ import type { ScreenRankBy } from "../../api/generated/ScreenRankBy";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
 import { KINDS } from "../../chart/indicators/kinds";
-import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, hasMinuteConditions, isBarCondition, isBarKind, isMinuteOnlyKind, isMinutePeriod, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
+import { type BarCondition, type ConditionKind, conditionNeededBars, excludedInOrder, hasMinuteConditions, isBarCondition, isBarKind, isMinuteOnlyKind, isMinutePeriod, MINUTE_REGULAR_BARS_PER_DAY, MINUTE_RETENTION, PERIOD_NAME, UNIT } from "../../lib/screener";
 
 const MAX_SCREENS = 50;
 const MAX_SCREEN_NAME = 40;
@@ -60,7 +60,7 @@ export type KindFields =
   | { kind: "rank"; by: ScreenRankBy; within: string }
   | { kind: "quote_wall"; side: QuoteWallSide; basis: QuoteWallBasis; test: QuoteWallTest; minWallEnabled: boolean; minWallEok: string }
   | { kind: "quote_totals"; mode: QuoteTotalsMode; minRatioEnabled: boolean; minRatio: string; minTotalEnabled: boolean; minTotalEok: string }
-  | { kind: "quote_ratio"; test: "range" | "breakout"; min: string; max: string; value: string; direction: Direction; minTotalEnabled: boolean; minTotalEok: string };
+  | { kind: "quote_ratio"; test: "range" | "breakout"; min: string; max: string; value: string; direction: Direction; streakEnabled: boolean; streak: string; minTotalEnabled: boolean; minTotalEok: string };
 
 type FieldsOf<K extends ConditionKind> = Extract<KindFields, { kind: K }>;
 
@@ -228,7 +228,7 @@ const DEFAULTS: { [K in ConditionKind]: FieldsOf<K> } = {
   rank: { kind: "rank", by: "traded_value", within: "50" },
   quote_wall: { kind: "quote_wall", side: "ask", basis: "same", test: "fresh_reach", minWallEnabled: true, minWallEok: "1" },
   quote_totals: { kind: "quote_totals", mode: "buy_dominant", minRatioEnabled: false, minRatio: "1.5", minTotalEnabled: false, minTotalEok: "10" },
-  quote_ratio: { kind: "quote_ratio", test: "range", min: "1.5", max: "", value: "1", direction: "down", minTotalEnabled: false, minTotalEok: "10" },
+  quote_ratio: { kind: "quote_ratio", test: "range", min: "1.5", max: "", value: "1", direction: "down", streakEnabled: false, streak: "3", minTotalEnabled: false, minTotalEok: "10" },
 };
 
 type Decimal = { sign: string; digits: string; point: number };
@@ -370,6 +370,8 @@ function fieldsOf(condition: Condition): KindFields {
         ...DEFAULTS.quote_ratio,
         test: test.kind,
         ...read,
+        streakEnabled: condition.streak !== undefined,
+        streak: condition.streak !== undefined ? text(condition.streak) : DEFAULTS.quote_ratio.streak,
         minTotalEnabled: condition.minTotalWon !== null,
         minTotalEok: condition.minTotalWon !== null ? numberText(condition.minTotalWon, EOK_PLACES) : DEFAULTS.quote_ratio.minTotalEok,
       };
@@ -825,10 +827,23 @@ function parseCondition(line: ConditionDraft): { reader: LineReader; condition: 
       } else {
         test = { kind: "breakout", value: r.number("value", line.value, "positive"), direction: line.direction };
       }
+      let streak: number | undefined;
+      if (line.streakEnabled) {
+        streak = isMinutePeriod(period)
+          ? r.count("streak", line.streak, MINUTE_REGULAR_BARS_PER_DAY[period])
+          : r.count("streak", line.streak);
+      }
       const minTotalWon = parseOptionalEokWon(r, line.minTotalEnabled, "minTotalEok", line.minTotalEok);
       return {
         reader: r,
-        condition: { kind: "quote_ratio", period, recentBars: recentBars(), test, minTotalWon },
+        condition: {
+          kind: "quote_ratio",
+          period,
+          recentBars: recentBars(),
+          test,
+          minTotalWon,
+          ...(streak !== undefined ? { streak } : {}),
+        },
       };
     }
   }
