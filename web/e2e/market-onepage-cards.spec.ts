@@ -178,7 +178,7 @@ test("주요 공시는 공시 원문 새 탭 링크를 두고 유형을 거른 �
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 알테오젠/);
 });
 
-test("다크와 라이트에서 카드 안 회색 상자를 빼고 카드 바탕색과 같은 면·점 테두리를 쓰며 예외 조작부와 상태를 유지한다", async ({ page, scenario }) => {
+test("다크와 라이트에서 카드 면이 없고 안쪽 면·점 테두리가 페이지 바탕색과 같으며 예외 조작부와 상태를 유지한다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === "/api/market-overview/pro", { body: proWithSinglePointTheme() });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/market");
@@ -190,29 +190,29 @@ test("다크와 라이트에서 카드 안 회색 상자를 빼고 카드 바탕
     await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
     const tokens = await resolveTokens(page);
     expect(tokens.bg, `${theme} bg differs from surface`).not.toBe(tokens.surface);
+    const pageSurface = await main(page).evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(pageSurface, `${theme} page`).toBe(mode === "dark" ? tokens.bg : "rgb(255, 255, 255)");
 
     for (const col of MARKET_COLS) {
       const colCard = marketCol(page, col);
       await expect(colCard.locator('.mk-mcol-plot[data-kind="level"] .mk-lines-plot')).toBeVisible();
       await expect(colCard.locator('.mk-mcol-plot[data-kind="flow"] .mk-lines-plot')).toBeVisible();
-      const cardSurface = await colCard.evaluate((node) => getComputedStyle(node).backgroundColor);
-      expect(cardSurface, `${theme} ${col} card`).toBe(tokens.surface);
-      await expectSurfaceOrTransparent(colCard.locator('.mk-mcol-plot[data-kind="level"]'), cardSurface, `${theme} ${col} level`);
-      await expectSurfaceOrTransparent(colCard.locator('.mk-mcol-plot[data-kind="flow"]'), cardSurface, `${theme} ${col} flow`);
-      await expectSurfaceOrTransparent(colCard.locator(".mk-lines-plot"), cardSurface, `${theme} ${col} lines-plot`);
-      await expectSurfaceOrTransparent(colCard.locator(".mk-mcol-box"), cardSurface, `${theme} ${col} box`);
-      await expectStrokeEquals(colCard.locator(".mk-line-end"), cardSurface, `${theme} ${col} line-end`);
+      await expect(colCard, `${theme} ${col} card`).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expectSurfaceOrTransparent(colCard.locator('.mk-mcol-plot[data-kind="level"]'), pageSurface, `${theme} ${col} level`);
+      await expectSurfaceOrTransparent(colCard.locator('.mk-mcol-plot[data-kind="flow"]'), pageSurface, `${theme} ${col} flow`);
+      await expectSurfaceOrTransparent(colCard.locator(".mk-lines-plot"), pageSurface, `${theme} ${col} lines-plot`);
+      await expectSurfaceOrTransparent(colCard.locator(".mk-mcol-box"), pageSurface, `${theme} ${col} box`);
+      await expectStrokeEquals(colCard.locator(".mk-line-end"), pageSurface, `${theme} ${col} line-end`);
     }
 
     const futuresSession = marketCol(page, "futures").locator(".mk-futures-session");
     await expect(futuresSession).toBeVisible();
-    await expect(futuresSession).toHaveCSS("background-color", tokens.bg);
+    await expect(futuresSession).toHaveCSS("background-color", pageSurface);
 
     const credit = await revealCard(page, "신용융자 잔고");
     await expect(credit.locator(".mk-lines-plot").first()).toBeVisible();
-    const creditSurface = await credit.evaluate((node) => getComputedStyle(node).backgroundColor);
-    expect(creditSurface, `${theme} credit card`).toBe(tokens.surface);
-    await expectSurfaceOrTransparent(credit.locator(".mk-lines-plot"), creditSurface, `${theme} credit plot`);
+    await expect(credit, `${theme} credit card`).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expectSurfaceOrTransparent(credit.locator(".mk-lines-plot"), pageSurface, `${theme} credit plot`);
 
     const rrg = await revealCard(page, "순환 지도");
     await expect(rrg.locator(".mk-rrg-plot-wrap")).toBeVisible();
@@ -220,23 +220,21 @@ test("다크와 라이트에서 카드 안 회색 상자를 빼고 카드 바탕
     await expect(rrg.locator(".mk-rrg-head")).toHaveCount(1);
     await expect(rrg.locator(".mk-rrg-arrow")).toHaveCount(2);
     await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(1);
-    const rrgSurface = await rrg.evaluate((node) => getComputedStyle(node).backgroundColor);
-    expect(rrgSurface, `${theme} rrg card`).toBe(tokens.surface);
-    await expectSurfaceOrTransparent(rrg.locator(".mk-rrg-plot-wrap"), rrgSurface, `${theme} rrg plot`);
-    await expectSurfaceOrTransparent(rrg.locator(".mk-rrg-list"), rrgSurface, `${theme} rrg list`);
-    await expectStrokeEquals(rrg.locator('.mk-rrg-dot:not([data-start="true"])'), rrgSurface, `${theme} rrg dot`);
-    await expectStrokeEquals(rrg.locator(".mk-rrg-head"), rrgSurface, `${theme} rrg head`);
-    await expectStrokeEquals(rrg.locator(".mk-rrg-arrow"), rrgSurface, `${theme} rrg arrow`);
-    await expectStrokeEquals(rrg.locator(".mk-rrg-node-label"), rrgSurface, `${theme} rrg label`);
-    await expectStrokeEquals(rrg.locator(".mk-rrg-rest"), rrgSurface, `${theme} rrg rest`);
+    await expect(rrg, `${theme} rrg card`).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expectSurfaceOrTransparent(rrg.locator(".mk-rrg-plot-wrap"), pageSurface, `${theme} rrg plot`);
+    await expectSurfaceOrTransparent(rrg.locator(".mk-rrg-list"), pageSurface, `${theme} rrg list`);
+    await expectStrokeEquals(rrg.locator('.mk-rrg-dot:not([data-start="true"])'), pageSurface, `${theme} rrg dot`);
+    await expectStrokeEquals(rrg.locator(".mk-rrg-head"), pageSurface, `${theme} rrg head`);
+    await expectStrokeEquals(rrg.locator(".mk-rrg-arrow"), pageSurface, `${theme} rrg arrow`);
+    await expectStrokeEquals(rrg.locator(".mk-rrg-node-label"), pageSurface, `${theme} rrg label`);
+    await expectStrokeEquals(rrg.locator(".mk-rrg-rest"), pageSurface, `${theme} rrg rest`);
 
     const xray = await revealCard(page, "등락 종목");
     const histBtn = xray.locator(".mk-hist-btn").first();
     await expect(histBtn).toBeVisible();
     await page.mouse.move(0, 0);
-    const xraySurface = await xray.evaluate((node) => getComputedStyle(node).backgroundColor);
-    expect(xraySurface, `${theme} xray card`).toBe(tokens.surface);
-    await expectSurfaceOrTransparent(xray.locator(".mk-hist-btn"), xraySurface, `${theme} hist rest`);
+    await expect(xray, `${theme} xray card`).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expectSurfaceOrTransparent(xray.locator(".mk-hist-btn"), pageSurface, `${theme} hist rest`);
     await histBtn.hover();
     await expect(histBtn).toHaveCSS("background-color", tokens.hover);
     await histBtn.click();
@@ -249,10 +247,9 @@ test("다크와 라이트에서 카드 안 회색 상자를 빼고 카드 바탕
     const ma = await revealCard(page, "이동평균선 위 종목");
     await expect(ma.locator(".mk-ma-gauge").first()).toBeVisible();
     await expect(ma.locator(".mk-ma-spark")).toBeVisible();
-    const maSurface = await ma.evaluate((node) => getComputedStyle(node).backgroundColor);
-    expect(maSurface, `${theme} ma card`).toBe(tokens.surface);
-    await expectSurfaceOrTransparent(ma.locator(".mk-ma-gauge"), maSurface, `${theme} ma gauge`);
-    await expectSurfaceOrTransparent(ma.locator(".mk-ma-spark"), maSurface, `${theme} ma spark`);
+    await expect(ma, `${theme} ma card`).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expectSurfaceOrTransparent(ma.locator(".mk-ma-gauge"), pageSurface, `${theme} ma gauge`);
+    await expectSurfaceOrTransparent(ma.locator(".mk-ma-spark"), pageSurface, `${theme} ma spark`);
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `${theme} overflow`).toBeLessThanOrEqual(0);

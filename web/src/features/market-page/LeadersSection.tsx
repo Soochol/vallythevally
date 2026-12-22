@@ -62,7 +62,7 @@ export function LeadersSection({ enabled }: { enabled: boolean }) {
                     const rows = card[market][side];
                     return (
                       <section key={`${market}-${side}`} className="mk-quad-col" data-market={market} data-side={side} aria-label={`${MARKET_LABEL[market]} ${label}`}>
-                        <h3>{MARKET_LABEL[market]} {label}</h3>
+                        <h3 className="page-part-title">{MARKET_LABEL[market]} {label}</h3>
                         {rows.length === 0 ? <EmptyNote>종목이 없습니다</EmptyNote> : <ol className="mk-rank-list">{rows.slice(0, 5).map((row, index) => <LeaderRow key={row.code} rank={index + 1} row={row} />)}</ol>}
                       </section>
                     );

@@ -210,7 +210,7 @@ function DesktopMarketPage() {
             onUnitChange={(next) => change({ unit: next })}
             enabled={connected}
           />
-          <div className="mk-sections">
+          <div className="page-sections">
             <TopSection
               selection={selection}
               period={period}

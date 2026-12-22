@@ -53,7 +53,7 @@ export interface BaselineSample {
 export interface PageBaseline {
   readonly frameInnerLeft: number;
   readonly winPadX: number;
-  readonly expectedStarts: readonly [number, number];
+  readonly expectedStarts: readonly number[];
   readonly actualStarts: readonly number[];
   readonly unexpected: readonly BaselineSample[];
 }
@@ -196,7 +196,8 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
     const parsedPad = parseFloat(getComputedStyle(probe).paddingLeft);
     probe.remove();
     const winPadX = Number.isNaN(parsedPad) ? 12 : Math.round(parsedPad);
-    const expectedStarts: [number, number] = [frameInnerLeft, frameInnerLeft + winPadX];
+    const cardless = frame.closest("[data-cardless]") !== null;
+    const expectedStarts = cardless ? [frameInnerLeft] : [frameInnerLeft, frameInnerLeft + winPadX];
 
     const describeElement = (element: Element): string => {
       const tag = element.tagName.toLowerCase();
@@ -244,8 +245,9 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
       const box = target.getBoundingClientRect();
       if (isInViewport(box) && !isHidden(target) && !isClipped(box, target.parentElement)) {
         recordedControls.add(target);
+        const bleed = Math.min(0, parseFloat(getComputedStyle(target).marginLeft) || 0);
         items.push({
-          x: Math.round(box.left),
+          x: Math.round(box.left - bleed),
           y: Math.round(box.top + box.height / 2),
           selector: describeElement(target),
           text: (target.textContent ?? "").trim().replace(/\s+/g, " ").slice(0, 40),
@@ -315,7 +317,7 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
     const actualStarts = Array.from(new Set(leftRows.map((row) => row.x))).sort((a, b) => a - b);
     const byX = new Map<number, (typeof items)[number][]>();
     for (const row of leftRows) {
-      if (Math.min(Math.abs(row.x - expectedStarts[0]), Math.abs(row.x - expectedStarts[1])) <= 1) continue;
+      if (expectedStarts.some((start) => Math.abs(row.x - start) <= 1)) continue;
       const bucket = byX.get(row.x) ?? [];
       if (bucket.length < 3) {
         bucket.push(row);

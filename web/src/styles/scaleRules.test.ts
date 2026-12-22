@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SCALE_BASELINE, SCALE_BASELINE_FILES } from "./scaleBaseline";
 import { countScaleViolations, findScaleRegressions, formatScaleBaseline, isScaledSource, measureScaleBaseline, REGENERATE_SCALE_BASELINE, scaleBaselineFileOf, splitScaleBaseline } from "./scaleRules";
+import { PAGE_TITLE_SHEET, PAGE_TITLE_SIZES } from "./styleRules";
 
 const rawSources = import.meta.glob<string>("/src/**/*.{css,ts,tsx}", { query: "?raw", import: "default", eager: true });
 const baselineTexts = import.meta.glob<string>(["/src/**/scale-baseline.json", "/src/styles/scale-baseline/*.json"], { query: "?raw", import: "default", eager: true });
@@ -62,6 +63,15 @@ describe("척도 밖 값 규칙", () => {
     expect(css(".a { font-weight: 750; } .b { font-weight: 1000; }")).toEqual({ "bold-weight": 2 });
     expect(tsx('const a = <b className="font-[750]" style={{ fontWeight: 750 }} />;')).toEqual({ "bold-weight": 2 });
     expect(tsx('const a = <b className="font-bold" style={{ fontWeight: 700 }} />;')).toEqual({ "bold-weight": 2 });
+  });
+
+  it("700은 공통 시트의 페이지 제목 세 규칙에서만 통과한다", () => {
+    const sheet = (text: string, path = PAGE_TITLE_SHEET) => countScaleViolations({ path, text });
+    const titles = Object.keys(PAGE_TITLE_SIZES).map((selector) => `${selector} { font-weight: 700; }`).join(" ");
+    expect(sheet(titles)).toEqual({});
+    expect(sheet(titles, "/src/features/x/x.css")).toEqual({ "bold-weight": 3 });
+    expect(sheet(`${titles} .page-section-title { font-weight: 700; } .other { font-weight: 700; }`)).toEqual({ "bold-weight": 2 });
+    expect(sheet("[data-cardless] .page-part-title { font-weight: 800; padding: 3px; }")).toEqual({ "bold-weight": 1, "raw-spacing": 1 });
   });
 
   it("이름 없는 겹침 순서를 센다", () => {

@@ -227,7 +227,7 @@ function MarketCardFrame({
   return (
     <article className="mk-mcol" data-market-col={col} aria-label={ariaLabel}>
       <header className="mk-mcol-head" ref={headRef}>
-        <div className="mk-mcol-name">{title}</div>
+        <div className="mk-mcol-name page-part-title">{title}</div>
         <div className="mk-mcol-right">{headRight}</div>
         <div className="mk-mcol-price mk-num">
           <b data-tone={priceView.tone} data-testid={priceTestId}>{priceView.priceText}</b>
