@@ -50,7 +50,7 @@ export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, 
   useEffect(() => {
     const el = frame.current;
     if (!el || !canDrop || !kind) return;
-    const onDragOver = (event: DragEvent) => {
+    const acceptDrag = (event: DragEvent) => {
       if (!canDropDraggedSymbol(event.dataTransfer, id)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
@@ -68,11 +68,13 @@ export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, 
       event.preventDefault();
       applySymbolDrop(id, kind, payload, "panel");
     };
-    el.addEventListener("dragover", onDragOver);
+    el.addEventListener("dragenter", acceptDrag);
+    el.addEventListener("dragover", acceptDrag);
     el.addEventListener("dragleave", onDragLeave);
     el.addEventListener("drop", onDrop);
     return () => {
-      el.removeEventListener("dragover", onDragOver);
+      el.removeEventListener("dragenter", acceptDrag);
+      el.removeEventListener("dragover", acceptDrag);
       el.removeEventListener("dragleave", onDragLeave);
       el.removeEventListener("drop", onDrop);
     };

@@ -209,3 +209,51 @@ test("F17: WindowFrame과 DockGroup은 sourceWindow === id인 셀프 드래그�
   expect(tabGroup.hasAttribute("data-symbol-drop-target")).toBe(false);
   dockView.unmount();
 });
+
+const enterWith = (element: Element, payload: SymbolDragPayload): Event => {
+  act(() => useSymbolDragStore.getState().start(payload));
+  const event = new Event("dragenter", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "dataTransfer", { value: { types: [SYMBOL_DRAG_MIME], dropEffect: "none" } });
+  act(() => { element.dispatchEvent(event); });
+  return event;
+};
+
+test("창 틀·도크 패널·도크 탭은 dragover를 기다리지 않고 dragenter에서 바로 드롭을 받는다", () => {
+  const cell0 = windowId("cell-0");
+  useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT), lockedWindows: [] });
+  const fromWatchlist: SymbolDragPayload = { code: "000660", name: "SK하이닉스", sourceWindow: windowId("watchlist") };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <WindowFrame
+        id={cell0}
+        name="차트 1"
+        rect={{ x: 0, y: 0, w: 400, h: 300 }}
+        layer={1}
+        panelId="panel-0"
+        overflow="hidden"
+        header={<span>차트 1</span>}
+        bindings={{ activate: () => {}, header: {}, resize: () => () => {} }}
+        maximized={false}
+        active
+      />
+      <DockGroup
+        group={{ kind: "group", id: "g1", tabs: [cell0], active: cell0 }}
+        rect={{ x: 0, y: 0, w: 400, h: 300 }}
+        number={1}
+        interaction={{ selectTab: () => {}, keyTab: () => false, pressTab: () => {}, contextTab: () => {}, grabbed: null, sorting: null }}
+        maximized={false}
+        onToggleMaximize={() => {}}
+      />
+    </QueryClientProvider>,
+  );
+
+  for (const [selector, surface] of [["section[data-canvas-window]", "panel"], [".dock-panel", "panel"], [".dock-tab-group", "tab"]] as const) {
+    const element = view.container.querySelector(selector)!;
+    const entered = enterWith(element, fromWatchlist);
+    expect(entered.defaultPrevented, selector).toBe(true);
+    expect((entered as DragEvent).dataTransfer?.dropEffect).toBe("copy");
+    expect(useSymbolDragStore.getState().target).toMatchObject({ windowId: cell0, surface });
+    expect(enterWith(element, { ...fromWatchlist, sourceWindow: cell0 }).defaultPrevented, selector).toBe(false);
+  }
+});

@@ -16,7 +16,7 @@ export function useTapeCellDrop(ref: RefObject<HTMLElement | null>, windowId: Wi
       if (active !== null) return !(active.sourceWindow === windowId && active.cell?.index === index);
       return hasDraggedSymbol(transfer);
     };
-    const onDragOver = (event: DragEvent) => {
+    const acceptDrag = (event: DragEvent) => {
       if (!accepts(event.dataTransfer)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -38,11 +38,13 @@ export function useTapeCellDrop(ref: RefObject<HTMLElement | null>, windowId: Wi
       dropOnTapeCell(queryClient, windowId, index, payload);
       useSymbolDragStore.getState().end();
     };
-    element.addEventListener("dragover", onDragOver);
+    element.addEventListener("dragenter", acceptDrag);
+    element.addEventListener("dragover", acceptDrag);
     element.addEventListener("dragleave", onDragLeave);
     element.addEventListener("drop", onDropEvent);
     return () => {
-      element.removeEventListener("dragover", onDragOver);
+      element.removeEventListener("dragenter", acceptDrag);
+      element.removeEventListener("dragover", acceptDrag);
       element.removeEventListener("dragleave", onDragLeave);
       element.removeEventListener("drop", onDropEvent);
     };
