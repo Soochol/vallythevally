@@ -356,7 +356,7 @@ export function PeriodPnlSection({
     <section className="jrn-psec" aria-label="기간별 손익" data-testid="period-pnl-section">
       <div className="jrn-psec-head">
         <div className="jrn-psec-title-wrap">
-          <h4>기간별 손익</h4>
+          <h4 className="page-section-title">기간별 손익</h4>
           {period.type === "all" && (
             <Badge tone="neutral" size="xs" className="jrn-all-note-badge">
               최근 365일 + 저장분

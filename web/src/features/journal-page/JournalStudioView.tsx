@@ -497,10 +497,10 @@ export function JournalStudioView({
           </div>
         </section>
 
-        <section className="jrn-studio" aria-label="타점 복기 스튜디오">
+        <section className="jrn-studio page-split" aria-label="타점 복기 스튜디오">
           <aside className="jrn-list-col">
             <div className="jrn-list-top">
-              <span className="jrn-list-count" data-testid="journal-list-count">{`거래 ${visibleList.length}건`}</span>
+              <span className="jrn-list-count page-section-title" data-testid="journal-list-count">{`거래 ${visibleList.length}건`}</span>
               <Segmented
                 label="정렬"
                 mode="pressed"
@@ -655,7 +655,7 @@ export function JournalStudioView({
               <>
                 <div className="jrn-d-head">
                   <div className="jrn-d-title">
-                    <b data-testid="journal-detail-name">{activeGroup.name}</b>
+                    <b className="page-section-title" data-testid="journal-detail-name">{activeGroup.name}</b>
                     <span className="jrn-code jrn-mono">{detailMeta}</span>
                   </div>
                   <div className="jrn-d-head-right">
@@ -768,7 +768,7 @@ export function JournalStudioView({
                 <div className="jrn-d-foot">
                   <div>
                     <h3>
-                      <span>체결 내역</span>
+                      <span className="page-part-title">체결 내역</span>
                       <span className="jrn-mute">
                         {`매수 ${activeTotals.buyCount} · 매도 ${activeTotals.sellCount}${
                           afterCost ? ` · 비용 ${formatWon(activeTotals.cost, false)}원` : ""
@@ -815,7 +815,7 @@ export function JournalStudioView({
                     {selectedTrade !== null ? (
                       <>
                         <h3>
-                          <label htmlFor="journal-memo-input">복기 메모 · 태그</label>
+                          <label className="page-part-title" htmlFor="journal-memo-input">복기 메모 · 태그</label>
                           {noteSaveState !== undefined ? (
                             noteSaveState.tradeId === selectedTrade.id && noteSaveState.status === "saving" ? (
                               <span className="jrn-save-ind on">저장 중</span>
@@ -879,7 +879,7 @@ export function JournalStudioView({
                     ) : (
                       <>
                         <h3>
-                          <span>회차별 메모</span>
+                          <span className="page-part-title">회차별 메모</span>
                           <span className="jrn-mute">{`${activeGroup.trades.length}건`}</span>
                         </h3>
                         <div className="jrn-group-memos" data-testid="journal-group-memos">

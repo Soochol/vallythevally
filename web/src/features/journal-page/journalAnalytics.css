@@ -11,6 +11,11 @@
   overflow: hidden;
 }
 
+.jrn-root .jrn-v2-stack { gap: var(--s5); }
+.jrn-root .jrn-v2-card { padding: var(--s5) 0 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; overflow: visible; }
+.jrn-root .jrn-v2-card-hd { padding: 0 0 var(--s4); }
+.jrn-root .jrn-v2-card-body { padding-inline: 0; }
+
 .jrn-v2-card-hd {
   padding: var(--s4) var(--win-pad-x);
   display: flex;
@@ -318,10 +323,6 @@
   margin-top: var(--s4);
 }
 
-.jrn-v2-tail-card {
-  padding: var(--s4) var(--win-pad-x);
-}
-
 .jrn-v2-tip {
   position: fixed;
   z-index: var(--z-notice);
@@ -392,20 +393,15 @@
 .jrn-an-page {
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
-  max-width: 1600px;
+  --bg: var(--page-well);
+  gap: var(--s5);
   width: 100%;
-  margin: 0 auto;
   padding: var(--s2) 0 calc(var(--s6) * 2);
 }
 .jrn-an-hero {
   display: grid;
   grid-template-columns: 376px minmax(0, 1fr);
   gap: var(--s6);
-  padding: var(--s4) var(--win-pad-x);
-  border: 0;
-  border-radius: var(--r-l);
-  background: var(--surface);
 }
 
 .jrn-h-kicker { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-s); color: var(--text-2); }

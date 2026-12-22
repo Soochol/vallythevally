@@ -445,7 +445,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
-    const tokens = readThemeTokens();
+    const tokens = readThemeTokens(host);
     tokensRef.current = tokens;
     const initialPeriod = TF_TO_PERIOD[propsRef.current.tf];
     const chart = createChart(host, { ...chartOptionsOf(tokens, initialPeriod), autoSize: true });
@@ -538,7 +538,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     chart.subscribeCrosshairMove(onCrosshair);
 
     const unsubTheme = subscribeTheme(() => {
-      const nextTokens = readThemeTokens();
+      const nextTokens = readThemeTokens(host);
       tokensRef.current = nextTokens;
       chart.applyOptions(chartOptionsOf(nextTokens, TF_TO_PERIOD[propsRef.current.tf]));
       candle.applyOptions({

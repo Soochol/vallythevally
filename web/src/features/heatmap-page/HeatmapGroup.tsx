@@ -67,7 +67,7 @@ export const HeatmapGroup = memo(function HeatmapGroup({ section, settings, name
   return (
     <section className="hm-group" aria-label={`${section.title} 지도`} data-group={section.key}>
       <header className="hm-group-head">
-        <h2>{section.title}</h2>
+        <h2 className="page-part-title">{section.title}</h2>
         <span className="hm-group-count" aria-label={`종목 ${rows.length}`}>{rows.length}</span>
         {theme.summary && <SummaryLine summary={theme.summary} names={names} />}
         <div className="hm-group-rate" data-side={weighted === null ? "none" : rateSide(weighted)} aria-label={`거래대금 가중 평균 ${weighted === null ? "–" : formatPercent(weighted)}`}>

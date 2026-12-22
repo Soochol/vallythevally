@@ -246,7 +246,7 @@ export function JournalEntryCard({ trade, reading, status, requested, afterCost,
   const pnl = tradePnl(trade, afterCost);
   const head = (
     <div className="jrn-ec-hd">
-      <h3>{`진입 자리 · ${trade.name}`}</h3>
+      <h3 className="page-section-title">{`진입 자리 · ${trade.name}`}</h3>
       <span className="jrn-mute">
         {`${trade.entryDay} · 첫 매수 ${formatWon(trade.buys[0]?.price ?? 0, false)}원 · 결과 `}
         <b className={toneClass(pnl) ? `jrn-${toneClass(pnl)}` : ""}>{`${formatPct(tradeRetPct(trade, afterCost))} · ${formatWon(pnl)}원`}</b>

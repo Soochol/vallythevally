@@ -24,8 +24,7 @@ const LABELS: Record<keyof UiMetrics, string> = {
   semiboldTextPercent: "600 이상 굵기 글자 비율(%)",
 };
 
-const CARD_PAGE_STARTS: readonly number[] = [20, 32];
-const CARDLESS_PAGE_STARTS: readonly number[] = [20];
+const PAGE_STARTS: readonly number[] = [20];
 const PAGE_METRIC_KEYS: readonly (keyof PageUiMetrics)[] = ["borderSides", "controlHeights", "semiboldTextPercent"];
 
 interface PageAuditView {
@@ -35,7 +34,6 @@ interface PageAuditView {
 
 interface PageAuditGroup {
   readonly group: string;
-  readonly starts: readonly number[];
   readonly prepare: (page: Page, scenario: Scenario) => Promise<void>;
   readonly views: readonly PageAuditView[];
 }
@@ -59,7 +57,6 @@ async function prepareBase(page: Page, scenario: Scenario): Promise<void> {
 const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   {
     group: "시장 종합",
-    starts: CARDLESS_PAGE_STARTS,
     prepare: async (page, scenario) => {
       await prepareBase(page, scenario);
       serveMarketData(scenario);
@@ -73,7 +70,6 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "히트맵",
-    starts: CARD_PAGE_STARTS,
     prepare: async (page, scenario) => {
       await prepareBase(page, scenario);
       seedHeatmapThemes(scenario, HEATMAP_TABLE);
@@ -87,7 +83,6 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "ETF 시장",
-    starts: CARDLESS_PAGE_STARTS,
     prepare: prepareBase,
     views: [
       { name: "etf-accumulation", open: openUrl("/etf?tab=accumulation") },
@@ -97,7 +92,6 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "ETF 개별",
-    starts: CARDLESS_PAGE_STARTS,
     prepare: prepareBase,
     views: [
       { name: "etf-holdings", open: openUrl("/etf?code=444200&tab=holdings") },
@@ -108,7 +102,6 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "ETF 비교",
-    starts: CARDLESS_PAGE_STARTS,
     prepare: prepareBase,
     views: [
       { name: "etf-overlap", open: openUrl("/etf?tab=overlap&basket=444200,091160") },
@@ -116,7 +109,6 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "게시판",
-    starts: CARDLESS_PAGE_STARTS,
     prepare: async (page, scenario) => {
       await prepareBase(page, scenario);
       serveBoard(scenario);
@@ -128,7 +120,6 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "요청사항",
-    starts: CARDLESS_PAGE_STARTS,
     prepare: async (page, scenario) => {
       await prepareBase(page, scenario);
       serveRequests(scenario);
@@ -140,7 +131,6 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "매매 복기",
-    starts: CARD_PAGE_STARTS,
     prepare: prepareBase,
     views: [
       {
@@ -184,7 +174,6 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
   },
   {
     group: "백테스트",
-    starts: CARD_PAGE_STARTS,
     prepare: async (page, scenario) => {
       await prepareBase(page, scenario);
       serveBacktest(scenario);
@@ -262,7 +251,7 @@ for (const group of PAGE_AUDIT_GROUPS) {
       for (const key of PAGE_METRIC_KEYS) {
         expect.soft(details.metrics[key], `${view.name} ${LABELS[key]}`).toBeLessThanOrEqual(PAGE_UI_CEILINGS[key]);
       }
-      expect.soft(baseline.expectedStarts, `${view.name} 기대 시작선`).toEqual(group.starts);
+      expect.soft(baseline.expectedStarts, `${view.name} 기대 시작선`).toEqual(PAGE_STARTS);
       expect.soft(baseline.unexpected, `${view.name} 기대 밖 시작선`).toEqual([]);
     }
   });

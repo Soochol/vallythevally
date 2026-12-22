@@ -177,7 +177,7 @@ const TONE_LABEL: Record<Check["tone"], string> = { ok: "좋음", caution: "주�
 export function CheckList({ checks }: { checks: Check[] }) {
   return (
     <section className="bt-section" aria-label="신뢰도 점검">
-      <h2 className="bt-section-title">자료 한계 · 신뢰도 점검</h2>
+      <h2 className="bt-section-title page-section-title">자료 한계 · 신뢰도 점검</h2>
       <ul className="bt-checks">
         {checks.map((check) => (
           <li key={check.key} data-check={check.key} data-tone={check.tone}>
@@ -206,7 +206,7 @@ export function WindowReturns({ windows, benchName }: { windows: WindowReturn[];
   return (
     <section className="bt-section bt-windows" aria-label="구간별 수익률">
       <div className="bt-windows-head">
-        <h2 className="bt-section-title">구간별 수익률</h2>
+        <h2 className="bt-section-title page-section-title">구간별 수익률</h2>
         <span className="bt-muted">전체 기간을 {windows.length}구간으로 나눈 수익률{benchName ? ` · ${benchName} 함께 표시` : ""}</span>
       </div>
       <ol className="bt-windows-grid">

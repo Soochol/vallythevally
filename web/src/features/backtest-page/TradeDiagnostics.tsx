@@ -237,7 +237,7 @@ export function TradeDiagnostics({ columns, onPick }: { columns: BacktestTradeCo
   return (
     <section className="bt-section bt-diag" aria-label="거래 진단">
       <h2 className="bt-section-title">
-        거래 진단 <span className="bt-muted bt-num">{columns.closed > columns.returnPct.length ? `닫힌 거래 최근 ${columns.returnPct.length.toLocaleString("ko-KR")}건 / 전체 ${columns.closed.toLocaleString("ko-KR")}건` : `닫힌 거래 ${columns.closed.toLocaleString("ko-KR")}건`}</span>
+        <span className="page-section-title">거래 진단</span> <span className="bt-muted bt-num">{columns.closed > columns.returnPct.length ? `닫힌 거래 최근 ${columns.returnPct.length.toLocaleString("ko-KR")}건 / 전체 ${columns.closed.toLocaleString("ko-KR")}건` : `닫힌 거래 ${columns.closed.toLocaleString("ko-KR")}건`}</span>
       </h2>
       <Scatter columns={columns} onPick={onPick} />
       <ul className="bt-diag-findings">

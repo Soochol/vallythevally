@@ -1,4 +1,6 @@
 .bt-shell {
+  --surface: var(--page-bg);
+  --chart-bg: var(--page-bg);
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -24,6 +26,7 @@
 }
 
 .bt-command {
+  --surface: var(--page-well);
   position: relative;
   z-index: var(--z-sticky);
   display: flex;
@@ -67,10 +70,14 @@
   font-weight: 600;
 }
 
+.bt-command .bt-segment button[aria-pressed="true"] {
+  background: var(--raised);
+}
+
 .bt-studio {
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
+  gap: var(--s5);
   width: 100%;
   min-width: 0;
 }
@@ -81,10 +88,6 @@
   flex-direction: column;
   gap: var(--s2);
   min-width: 0;
-  padding: var(--s2) var(--win-pad-x);
-  border: 0;
-  border-radius: var(--r-l);
-  background: var(--surface);
 }
 
 .bt-rail-section {
@@ -93,7 +96,6 @@
   gap: var(--s1);
   min-width: 0;
   padding-top: var(--s2);
-  border-top: 0;
 }
 
 .bt-rail-head {
@@ -103,19 +105,12 @@
   gap: var(--s1);
 }
 
-.bt-rail-head h2 {
-  margin: 0;
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-}
-
 .bt-rail-mini {
   height: var(--ctl-s);
   padding: 0 var(--s1);
   border: 0;
   border-radius: var(--r-s);
-  background: var(--raised);
+  background: var(--page-well);
   color: var(--text-2);
   font-size: var(--fs-xs);
 }
@@ -138,9 +133,10 @@
   display: flex;
   align-items: center;
   gap: var(--s1);
-  width: 100%;
+  width: calc(100% + var(--s2) * 2);
   min-height: var(--ctl-m);
-  padding: 0 var(--s1);
+  margin-inline: calc(var(--s2) * -1);
+  padding: 0 var(--s2);
   border: 0;
   border-radius: var(--r-s);
   background: transparent;
@@ -193,9 +189,6 @@
 
 .bt-result-pane {
   order: -1;
-  padding: 0 var(--win-pad-x) var(--s2);
-  border-radius: var(--r-l);
-  background: var(--surface);
 }
 
 .bt-result-head {
@@ -208,9 +201,8 @@
   overflow-y: auto;
   flex-direction: column;
   gap: var(--s2);
-  padding: var(--s2) 0;
-  border-bottom: 0;
-  background: var(--strip-cover);
+  padding-bottom: var(--s2);
+  background: var(--page-bg);
 }
 
 .bt-result-body {
@@ -244,7 +236,7 @@
     display: grid;
     flex: 1 1 0;
     grid-template-columns: 236px minmax(0, 1fr);
-    gap: var(--s2);
+    gap: var(--s5);
     min-height: 0;
     padding-bottom: var(--s2);
   }
@@ -253,12 +245,16 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .bt-bench[data-layout="focus"] .bt-code-pane {
+    margin-left: calc(var(--s2) * -1);
+  }
+
   .bt-rail {
     order: 0;
     min-height: 0;
     overflow-y: auto;
-    border-top: 0;
-    border-right: 0;
+    margin-inline: calc(var(--s2) * -1);
+    padding-inline: var(--s2);
   }
 
   .bt-bench[data-view] .bt-rail {
@@ -272,7 +268,7 @@
   .bt-page {
     display: grid;
     flex: 1 1 0;
-    grid-template-columns: minmax(0, var(--bt-code-share, 44%)) 8px minmax(0, 1fr);
+    grid-template-columns: minmax(0, var(--bt-code-share, 44%)) var(--s5) minmax(0, 1fr);
     gap: 0;
     min-height: 0;
     padding: 0;
@@ -306,6 +302,7 @@
   .bt-splitter {
     display: block;
     align-self: stretch;
+    margin-inline: var(--s2);
     border-radius: var(--r-pill);
     cursor: col-resize;
     touch-action: none;
@@ -348,9 +345,9 @@
 }
 
 .bt-code-pane {
-  padding: var(--s2) var(--win-pad-x);
+  padding: var(--s2);
   border-radius: var(--r-l);
-  background: var(--surface);
+  background: var(--page-well);
 }
 
 .bt-tabs {
@@ -384,7 +381,7 @@
 .bt-tabpanel {
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
+  gap: var(--s5);
   min-width: 0;
   padding-top: var(--s1);
 }
@@ -409,13 +406,6 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s1);
-}
-
-.bt-dock-head h2 {
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--fs-xs);
-  font-weight: 500;
 }
 
 .bt-dock-tag {
@@ -566,11 +556,15 @@
   outline: none;
 }
 
-.bt-command .bt-tool {
-  background: var(--surface);
+.bt-shell .bt-tool {
+  background: var(--page-well);
 }
 
-.bt-command .bt-tool:hover:not(:disabled) {
+.bt-shell :is(.bt-code-pane, .bt-verdict) .bt-tool {
+  background: var(--page-bg);
+}
+
+.bt-shell .bt-tool:hover:not(:disabled) {
   background: var(--raised);
   color: var(--text);
 }
@@ -591,6 +585,15 @@
   flex-direction: column;
   gap: var(--s1);
   min-width: 0;
+}
+
+.bt-shell .bt-section {
+  gap: var(--s3);
+}
+
+.bt-shell :is(.bt-section, .bt-sweep) + :is(.bt-section, .bt-sweep) {
+  padding-top: var(--s4);
+  border-top: 1px solid var(--line);
 }
 
 .bt-scroll {

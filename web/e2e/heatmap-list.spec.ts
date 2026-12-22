@@ -89,8 +89,8 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
   });
   expect(headStyle.borderTopWidth).toBe("0px");
   expect(headStyle.boxShadow).toBe("none");
-  expect(headStyle.titleFontSize).toBe("13px");
-  expect(headStyle.titleFontWeight).toBe("500");
+  expect(headStyle.titleFontSize).toBe("14px");
+  expect(headStyle.titleFontWeight).toBe("600");
 
   const groupPaddingTop = await listGroup(page, "반도체").evaluate((el) => getComputedStyle(el).paddingTop);
   expect(groupPaddingTop).toBe("0px");
@@ -190,6 +190,8 @@ test("리스트 탭을 아래로 스크롤해도 상단 요약·테마 칩·보�
 
   const stageTop = await main(page).evaluate((stage) => stage.getBoundingClientRect().top + stage.clientTop);
   const frameBarHeight = await main(page).locator(".page-frame-bar").evaluate((el) => el.getBoundingClientRect().height);
+  const titleGap = await main(page).locator(".page-frame").evaluate((el) => Number.parseFloat(getComputedStyle(el).rowGap));
+  expect(titleGap).toBe(16);
 
   const measureHeader = async () => ({
     overviewTop: await overview.evaluate((el) => el.getBoundingClientRect().top),
@@ -215,7 +217,7 @@ test("리스트 탭을 아래로 스크롤해도 상단 요약·테마 칩·보�
 
   const after = await measureHeader();
   expect(Math.abs(after.overviewTop - stageTop)).toBeLessThanOrEqual(1);
-  expect(Math.abs((before.overviewTop - after.overviewTop) - frameBarHeight)).toBeLessThanOrEqual(1);
+  expect(Math.abs((before.overviewTop - after.overviewTop) - frameBarHeight - titleGap)).toBeLessThanOrEqual(1);
   expect(Math.abs(after.overviewTop - mid.overviewTop)).toBeLessThanOrEqual(1);
   expect(Math.abs(after.chipsTop - mid.chipsTop)).toBeLessThanOrEqual(1);
   expect(Math.abs(after.toolbarTop - mid.toolbarTop)).toBeLessThanOrEqual(1);

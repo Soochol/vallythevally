@@ -63,7 +63,7 @@ export const pathOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.
 
 export const labelOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.id === id)!.label;
 
-const CARDLESS_PAGES: ReadonlySet<PageId> = new Set<PageId>(["market", "etf", "board", "requests", "ops"]);
+const CARDLESS_PAGES: ReadonlySet<PageId> = new Set<PageId>(["market", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops"]);
 
 export const isCardlessPage = (id: PageId): boolean => CARDLESS_PAGES.has(id);
 
