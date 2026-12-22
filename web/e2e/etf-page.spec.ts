@@ -4,6 +4,7 @@ import { ACCUMULATION_5_ACTIVE, ACCUMULATION_5_ACTIVE_SELL, ETF_FUNDS, etfDetail
 import { contrastOf, inkAndFill } from "./contrast";
 import { cell, expect, test } from "./harness";
 import { emulateSafeArea, expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets } from "./phone";
+import { tokenColor } from "./window-probes";
 
 const MEGA = etfDetailOf("444200");
 
@@ -392,6 +393,7 @@ test.describe("1440×900", () => {
     await expect(freshness).toHaveText("구성 10월 30일 · 자금 11월 20일");
     await page.goto("/etf?code=426030");
     await expect(freshness).toHaveText("갱신 실패 · 마지막 구성 11월 17일 · 자금 11월 20일");
+    await expect(freshness.getByText("갱신 실패")).toHaveCSS("color", await tokenColor(page, "--warning"));
   });
 });
 
