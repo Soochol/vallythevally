@@ -9,7 +9,7 @@ use crate::screener::exact::{Decimal, Exact};
 use crate::screener::indicator::Indicator;
 use crate::screener::line::{Cell, Kind, Line, PivotBreakoutOptions, PivotBreakoutState, extreme_field, near, stored_exponent, within};
 use crate::screener::quote::{
-    QuoteRatioRule, QuoteRatioState, QuoteTotalsState, QuoteWallBar, QuoteWallPeak, kst_day_index, quote_ratio_bar, quote_wall_matches,
+    QuoteRatioSpec, QuoteRatioState, QuoteTotalsState, QuoteWallBar, QuoteWallPeak, kst_day_index, quote_ratio_bar, quote_wall_matches,
     totals_state,
 };
 use crate::screener::memory::fold::{KindKey, PreviewBuf, build_bar_input, max_positive_shift};
@@ -272,7 +272,7 @@ impl MinuteFoldKey {
             _ => Some(u64::from(line.recent_bars)),
         };
         let effective_quote_hash = match &line.kind {
-            Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio { .. } => quote_version_hash,
+            Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio(_) => quote_version_hash,
             _ => 0,
         };
         MinuteFoldKey {
@@ -319,7 +319,7 @@ struct StockMinuteFold {
 }
 
 fn is_quote_line(line: &Line) -> bool {
-    matches!(line.kind, Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio { .. })
+    matches!(line.kind, Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio(_))
 }
 
 fn last_confirmed_quote(line: &Line, slices: &StockMinuteSlices<'_>) -> QuoteCell {
@@ -415,8 +415,8 @@ impl StockMinuteFold {
             Kind::QuoteTotals { mode, min_ratio, min_total_won } => {
                 build_quote_totals(&view, len, mode, min_ratio, min_total_won, recent_bars)
             }
-            Kind::QuoteRatio { test, min_total_won } => {
-                build_quote_ratio(&view, len, test, min_total_won, recent_bars)
+            Kind::QuoteRatio(spec) => {
+                build_quote_ratio(&view, len, spec, recent_bars)
             }
         };
         StockMinuteFold {
@@ -551,11 +551,11 @@ impl StockMinuteFold {
                     }
                 }
             }
-            (Kind::QuoteRatio { test, min_total_won }, StockKindState::QuoteRatio(state)) => {
+            (Kind::QuoteRatio(spec), StockKindState::QuoteRatio(state)) => {
                 for i in old_len..new_len {
                     let (tot_ask, tot_bid) = view.totals_at(i);
-                    let bar = quote_ratio_bar(tot_ask, tot_bid, view.close_won_at(i), *min_total_won);
-                    if state.step(kst_day_index(view.cell_at(i)), bar, *test) {
+                    let bar = quote_ratio_bar(tot_ask, tot_bid, view.close_won_at(i), spec.min_total_won);
+                    if state.step(kst_day_index(view.cell_at(i)), bar, *spec) {
                         self.last_hit = Some((i as u32, view.cell_at(i)));
                     }
                 }
@@ -798,13 +798,13 @@ impl StockMinuteFold {
                 }
                 hit
             }
-            (Kind::QuoteRatio { test, min_total_won }, StockKindState::QuoteRatio(state)) => {
+            (Kind::QuoteRatio(spec), StockKindState::QuoteRatio(state)) => {
                 let mut tmp = *state;
                 let mut hit = None;
                 for i in confirmed_len..confirmed_len + unconfirmed_len {
                     let (tot_ask, tot_bid) = full.totals_at(i);
-                    let bar = quote_ratio_bar(tot_ask, tot_bid, full.close_won_at(i), *min_total_won);
-                    if tmp.step(kst_day_index(full.cell_at(i)), bar, *test) && i >= recent {
+                    let bar = quote_ratio_bar(tot_ask, tot_bid, full.close_won_at(i), spec.min_total_won);
+                    if tmp.step(kst_day_index(full.cell_at(i)), bar, *spec) && i >= recent {
                         hit = Some(full.cell_at(i));
                     }
                 }
@@ -899,15 +899,14 @@ fn build_quote_totals(
 fn build_quote_ratio(
     view: &MinuteBarsView<'_>,
     len: usize,
-    test: QuoteRatioRule,
-    min_total_won: Option<u64>,
+    spec: QuoteRatioSpec,
     recent_bars: usize,
 ) -> (Option<(u32, Cell)>, StockKindState) {
     let mut state = QuoteRatioState::default();
-    let needs_day_prefix = matches!(test, QuoteRatioRule::Breakout { .. });
+    let needs_day_prefix = spec.needs_day_prefix();
     let last = build_day_quote_fold(view, len, recent_bars, needs_day_prefix, |day, tot_ask, tot_bid, close_won| {
-        let bar = quote_ratio_bar(tot_ask, tot_bid, close_won, min_total_won);
-        state.step(day, bar, test)
+        let bar = quote_ratio_bar(tot_ask, tot_bid, close_won, spec.min_total_won);
+        state.step(day, bar, spec)
     });
     (last, StockKindState::QuoteRatio(state))
 }
@@ -1627,18 +1626,20 @@ mod tests {
         let up_line = Line {
             period: ScreenPeriod::M5,
             recent_bars: RecentBars::try_from(1).unwrap(),
-            kind: Kind::QuoteRatio {
-                test: QuoteRatioRule::Breakout { value: Decimal::of(2.0).unwrap(), direction: Direction::Up },
+            kind: Kind::QuoteRatio(QuoteRatioSpec {
+                rule: crate::screener::quote::QuoteRatioRule::Breakout { value: Decimal::of(2.0).unwrap(), direction: Direction::Up },
                 min_total_won: Some(2_000_000),
-            },
+                streak: None,
+            }),
         };
         let range_line = Line {
             period: ScreenPeriod::M5,
             recent_bars: RecentBars::try_from(1).unwrap(),
-            kind: Kind::QuoteRatio {
-                test: QuoteRatioRule::Range { min: Decimal::of(2.0), max: None },
+            kind: Kind::QuoteRatio(QuoteRatioSpec {
+                rule: crate::screener::quote::QuoteRatioRule::Range { min: Decimal::of(2.0), max: None },
                 min_total_won: Some(2_000_000),
-            },
+                streak: None,
+            }),
         };
 
         let mut buf = PreviewBuf::default();
@@ -1704,5 +1705,189 @@ mod tests {
         let key_a = MinuteFoldKey::of(1, today, 11, &up_line);
         let key_b = MinuteFoldKey::of(1, today, 22, &up_line);
         assert_ne!(key_a, key_b);
+    }
+
+    #[test]
+    fn quote_ratio_streak_incremental_fold_matches_uncached_across_build_advance_preview_and_keys() {
+        use std::num::NonZeroU32;
+        use crate::api::Direction;
+        use crate::screener::minute::{ClosedEditionVersion, ClosedQuoteBundle};
+        use crate::screener::quote::QuoteRatioRule;
+        use crate::shared_data::{CurrentQuoteCellEntry, QuoteCellBook};
+
+        let prev = day(2026, 12, 2);
+        let today = day(2026, 12, 3);
+        let code = StockCode::parse("005930").unwrap();
+        let closed = Arc::new(closed_edition(code, prev, &[10_000, 10_000, 10_000]));
+
+        let closed_bundle = ClosedQuoteBundle {
+            version: ClosedEditionVersion::default(),
+            peaks: None,
+            totals: Some(Arc::new(ClosedTotalColumns {
+                tot_ask: vec![100, 300, 300].into_boxed_slice(),
+                tot_bid: vec![100, 100, 100].into_boxed_slice(),
+            })),
+        };
+
+        let make_quote_ctx = |now: KstTime, mode: MinuteBarMode, bars: &[(u16, f64, i64)], cells: &[(u16, u32, u32)], current: Option<(u16, u32, u32)>| {
+            let live = live_snapshot(today, code, bars);
+            let qbook = QuoteCellBook::new();
+            let qmap: BTreeMap<u16, QuoteCell> = cells
+                .iter()
+                .map(|&(m, ask, bid)| (m, QuoteCell { tot_ask: ask, tot_bid: bid, ..QuoteCell::EMPTY }))
+                .collect();
+            let watermark = cells.iter().map(|&(m, _, _)| m + 1).max();
+            let overrides: Vec<_> = current
+                .into_iter()
+                .map(|(m, ask, bid)| {
+                    (
+                        code,
+                        CurrentQuoteCellEntry::new(
+                            m,
+                            u32::from(m) * 60 + 30,
+                            QuoteCell { tot_ask: ask, tot_bid: bid, ..QuoteCell::EMPTY },
+                        ),
+                    )
+                })
+                .collect();
+            qbook.publish_cells_with_current(today, watermark, [(code, qmap)], overrides);
+            MinuteContext {
+                session: MinuteSession::Open,
+                mode,
+                now,
+                today,
+                live,
+                closed: vec![(MinutePeriod::M5, closed.clone())],
+                requires_quotes: true,
+                quote_live: Some(qbook.snapshot()),
+                closed_quotes: vec![(MinutePeriod::M5, closed_bundle.clone())],
+                basis: ScreenerMinuteBasis { session: MinuteSession::Open, periods: vec![], quote_watermark: None },
+            }
+        };
+
+        let breakout_line = Line {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            kind: Kind::QuoteRatio(QuoteRatioSpec {
+                rule: QuoteRatioRule::Breakout { value: Decimal::of(2.0).unwrap(), direction: Direction::Up },
+                min_total_won: Some(2_000_000),
+                streak: NonZeroU32::new(3),
+            }),
+        };
+        let range_line = Line {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            kind: Kind::QuoteRatio(QuoteRatioSpec {
+                rule: QuoteRatioRule::Range { min: Decimal::of(2.0), max: None },
+                min_total_won: Some(2_000_000),
+                streak: NonZeroU32::new(3),
+            }),
+        };
+
+        let mut buf = PreviewBuf::default();
+        let (_, breakout_fold) = closed.fold_cache().get_or_create(20, today, 1, &breakout_line, 1);
+        let (_, range_fold) = closed.fold_cache().get_or_create(20, today, 1, &range_line, 1);
+
+        let step1_ctx = make_quote_ctx(
+            time(today, 9, 5, 15),
+            MinuteBarMode::Confirmed,
+            &[(540, 10_000.0, 100)],
+            &[(544, 300, 100)],
+            None,
+        );
+        let s1 = StockMinuteSlices::of(Some(&closed), &step1_ctx, MinutePeriod::M5, &code, None);
+        assert_eq!(breakout_fold.evaluate_batch(&breakout_line, &[(0, s1)], &mut buf), vec![None]);
+        assert_eq!(evaluate_uncached(&breakout_line, &s1, &mut buf), None);
+        assert_eq!(range_fold.evaluate_batch(&range_line, &[(0, s1)], &mut buf), vec![None]);
+        assert_eq!(evaluate_uncached(&range_line, &s1, &mut buf), None);
+
+        let (_, breakout_seq) = closed.fold_cache().get_or_create(21, today, 1, &breakout_line, 1);
+        let (_, range_seq) = closed.fold_cache().get_or_create(21, today, 1, &range_line, 1);
+
+        let bars_build = [(540, 10_000.0, 100), (545, 10_000.0, 100), (550, 10_000.0, 100)];
+        let cells_build = [(544, 100, 100), (549, 300, 100), (554, 0, 0)];
+        let ctx_build = make_quote_ctx(time(today, 9, 15, 15), MinuteBarMode::Confirmed, &bars_build, &cells_build, None);
+        let sb = StockMinuteSlices::of(Some(&closed), &ctx_build, MinutePeriod::M5, &code, None);
+        assert_eq!(sb.today_confirmed.len(), 3);
+        assert_eq!(breakout_seq.evaluate_batch(&breakout_line, &[(0, sb)], &mut buf), vec![None]);
+        assert_eq!(evaluate_uncached(&breakout_line, &sb, &mut buf), None);
+        assert_eq!(range_seq.evaluate_batch(&range_line, &[(0, sb)], &mut buf), vec![None]);
+        assert_eq!(evaluate_uncached(&range_line, &sb, &mut buf), None);
+
+        let bars_adv = [(540, 10_000.0, 100), (545, 10_000.0, 100), (550, 10_000.0, 100), (555, 10_000.0, 100), (560, 10_000.0, 100)];
+        let cells_adv = [(544, 100, 100), (549, 300, 100), (554, 0, 0), (559, 300, 100)];
+
+        let ctx_conf_in_progress = make_quote_ctx(
+            time(today, 9, 20, 15),
+            MinuteBarMode::Confirmed,
+            &bars_adv,
+            &cells_adv,
+            Some((560, 300, 100)),
+        );
+        let sc = StockMinuteSlices::of(Some(&closed), &ctx_conf_in_progress, MinutePeriod::M5, &code, None);
+        assert_eq!((sc.today_confirmed.len(), sc.today_unconfirmed.len()), (4, 0));
+        assert_eq!(breakout_seq.evaluate_batch(&breakout_line, &[(0, sc)], &mut buf), vec![None]);
+        assert_eq!(evaluate_uncached(&breakout_line, &sc, &mut buf), None);
+        assert_eq!(range_seq.evaluate_batch(&range_line, &[(0, sc)], &mut buf), vec![None]);
+        assert_eq!(evaluate_uncached(&range_line, &sc, &mut buf), None);
+
+        let ctx_curr_hit = make_quote_ctx(
+            time(today, 9, 20, 15),
+            MinuteBarMode::Current,
+            &bars_adv,
+            &cells_adv,
+            Some((560, 300, 100)),
+        );
+        let sp = StockMinuteSlices::of(Some(&closed), &ctx_curr_hit, MinutePeriod::M5, &code, None);
+        assert_eq!((sp.today_confirmed.len(), sp.today_unconfirmed.len()), (4, 1));
+        let expected_560 = Some(today_midnight_unix(today) + 560 * 60);
+        assert_eq!(breakout_seq.evaluate_batch(&breakout_line, &[(0, sp)], &mut buf), vec![expected_560]);
+        assert_eq!(evaluate_uncached(&breakout_line, &sp, &mut buf), expected_560);
+        assert_eq!(range_seq.evaluate_batch(&range_line, &[(0, sp)], &mut buf), vec![expected_560]);
+        assert_eq!(evaluate_uncached(&range_line, &sp, &mut buf), expected_560);
+
+        let ctx_curr_reverted = make_quote_ctx(
+            time(today, 9, 20, 30),
+            MinuteBarMode::Current,
+            &bars_adv,
+            &cells_adv,
+            Some((560, 150, 100)),
+        );
+        let sp_rev = StockMinuteSlices::of(Some(&closed), &ctx_curr_reverted, MinutePeriod::M5, &code, None);
+        assert_eq!(breakout_seq.evaluate_batch(&breakout_line, &[(0, sp_rev)], &mut buf), vec![None]);
+        assert_eq!(evaluate_uncached(&breakout_line, &sp_rev, &mut buf), None);
+        assert_eq!(range_seq.evaluate_batch(&range_line, &[(0, sp_rev)], &mut buf), vec![None]);
+        assert_eq!(evaluate_uncached(&range_line, &sp_rev, &mut buf), None);
+
+        let cells_confirmed_hit = [(544, 100, 100), (549, 300, 100), (554, 0, 0), (559, 300, 100), (564, 300, 100)];
+        let ctx_final = make_quote_ctx(
+            time(today, 9, 25, 15),
+            MinuteBarMode::Confirmed,
+            &bars_adv,
+            &cells_confirmed_hit,
+            None,
+        );
+        let sf = StockMinuteSlices::of(Some(&closed), &ctx_final, MinutePeriod::M5, &code, None);
+        assert_eq!(sf.today_confirmed.len(), 5);
+        assert_eq!(breakout_seq.evaluate_batch(&breakout_line, &[(0, sf)], &mut buf), vec![expected_560]);
+        assert_eq!(evaluate_uncached(&breakout_line, &sf, &mut buf), expected_560);
+        assert_eq!(range_seq.evaluate_batch(&range_line, &[(0, sf)], &mut buf), vec![expected_560]);
+        assert_eq!(evaluate_uncached(&range_line, &sf, &mut buf), expected_560);
+
+        let line_streak = |streak: Option<u32>| Line {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            kind: Kind::QuoteRatio(QuoteRatioSpec {
+                rule: QuoteRatioRule::Breakout { value: Decimal::of(2.0).unwrap(), direction: Direction::Up },
+                min_total_won: None,
+                streak: streak.and_then(NonZeroU32::new),
+            }),
+        };
+        let key_none = MinuteFoldKey::of(1, today, 11, &line_streak(None));
+        let key_two = MinuteFoldKey::of(1, today, 11, &line_streak(Some(2)));
+        let key_three = MinuteFoldKey::of(1, today, 11, &line_streak(Some(3)));
+        assert_ne!(key_none, key_two);
+        assert_ne!(key_two, key_three);
+        assert_ne!(key_none, key_three);
     }
 }

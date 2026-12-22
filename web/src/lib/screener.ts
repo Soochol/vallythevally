@@ -59,14 +59,29 @@ export const MINUTE_STEP: Record<MinuteScreenPeriod, number> = {
   "60m": 60,
 };
 
+export const MINUTE_REGULAR_BARS_PER_DAY: Record<MinuteScreenPeriod, number> = {
+  "1m": 381,
+  "3m": 128,
+  "5m": 77,
+  "10m": 39,
+  "15m": 27,
+  "30m": 14,
+  "60m": 7,
+};
+
+const minuteRetentionOf = (period: MinuteScreenPeriod, days: number) => ({
+  bars: days * MINUTE_REGULAR_BARS_PER_DAY[period],
+  days,
+});
+
 export const MINUTE_RETENTION: Record<MinuteScreenPeriod, { readonly bars: number; readonly days: number }> = {
-  "1m": { bars: 762, days: 2 },
-  "3m": { bars: 768, days: 6 },
-  "5m": { bars: 770, days: 10 },
-  "10m": { bars: 780, days: 20 },
-  "15m": { bars: 783, days: 29 },
-  "30m": { bars: 784, days: 56 },
-  "60m": { bars: 777, days: 111 },
+  "1m": minuteRetentionOf("1m", 2),
+  "3m": minuteRetentionOf("3m", 6),
+  "5m": minuteRetentionOf("5m", 10),
+  "10m": minuteRetentionOf("10m", 20),
+  "15m": minuteRetentionOf("15m", 29),
+  "30m": minuteRetentionOf("30m", 56),
+  "60m": minuteRetentionOf("60m", 111),
 };
 
 export const isMinutePeriod = (period: ScreenPeriod): period is MinuteScreenPeriod =>
@@ -219,7 +234,7 @@ export function conditionNeededBars(condition: BarCondition): number {
       case "quote_totals":
         return condition.mode === "to_buy" || condition.mode === "to_sell" ? 2 : 1;
       case "quote_ratio":
-        return condition.test.kind === "breakout" ? 2 : 1;
+        return condition.test.kind === "breakout" ? (condition.streak ?? 1) + 1 : (condition.streak ?? 1);
     }
   })();
   return Math.max(1, base) + Math.max(0, condition.recentBars - 1);
@@ -427,11 +442,19 @@ function claimOf(condition: BarCondition): Claim {
     }
     case "quote_ratio": {
       const total = condition.minTotalWon !== null ? `(총잔량 ${eokWon(condition.minTotalWon)} 이상)` : "";
-      const { test } = condition;
+      const { test, streak } = condition;
       if (test.kind === "range") {
-        return { state: `호가비가 ${range(test.min, test.max, (n) => `${decimal(n)}배`)}${total}` };
+        const base = `호가비가 ${range(test.min, test.max, (n) => `${decimal(n)}배`)}`;
+        if (streak !== undefined) {
+          return { event: `${base}인 상태를 ${count(streak)}봉 이상 연속 유지${total}` };
+        }
+        return { state: `${base}${total}` };
       }
-      return { event: `호가비가 ${decimal(test.value)}배를 ${DIRECTION_LABEL[test.direction]} 돌파${total}` };
+      const base = `호가비가 ${decimal(test.value)}배를 ${DIRECTION_LABEL[test.direction]} 돌파`;
+      if (streak !== undefined) {
+        return { event: `${base}한 뒤 ${count(streak)}봉 이상 연속 유지${total}` };
+      }
+      return { event: `${base}${total}` };
     }
   }
 }

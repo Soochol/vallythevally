@@ -217,7 +217,7 @@ fn line_cost(line: &Line) -> u8 {
         Kind::VolumePivotBreakout(_) => 6,
         Kind::Indicator(ind) if ind.all_bounded_memory() => 7,
         Kind::Indicator(_) => 8,
-        Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio { .. } => 9,
+        Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio(_) => 9,
     }
 }
 

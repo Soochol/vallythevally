@@ -152,22 +152,60 @@ test("순위 줄의 잘못된 숫자는 순위 이름을 붙인 오류를 줄 �
   expect(markup).toContain("순위: 1 이상의 정수를 넣으세요");
 });
 
-test("호가비 줄은 범위·기준값 판정, 최소 총잔량 토글과 KRX·당일 돌파·15:30 안내를 보인다", () => {
+test("호가비 줄은 범위·기준값 판정, 연속 유지·최소 총잔량 토글과 KRX·당일 돌파·연속 유지·15:30 안내를 보인다", () => {
   const base = changeKind(addCondition(draftOf(null)), 0, "quote_ratio");
   const rangeMarkup = markupOf(base);
   expect(rangeMarkup).toContain("<span>호가비가</span>");
   expect(rangeMarkup).toContain('aria-label="조건 1 판정"');
+  expect(rangeMarkup).toContain('aria-label="조건 1 연속 유지 사용" aria-pressed="false"');
   expect(rangeMarkup).toContain('aria-label="조건 1 최소 총잔량 사용" aria-pressed="false"');
-  expect(rangeMarkup).toContain("KRX 호가 총잔량(주식 수) 기준 · 돌파는 당일 안에서만 판정 · 15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다");
+  expect(rangeMarkup).toContain("KRX 호가 총잔량(주식 수) 기준 · 돌파·연속 유지는 당일 안에서만 판정 · 15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다");
+
+  const totalsMarkup = markupOf(changeKind(addCondition(draftOf(null)), 0, "quote_totals"));
+  expect(totalsMarkup).toContain("KRX 호가 총잔량(주식 수) 기준 · 전환은 당일 안에서만 판정 · 15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다");
 
   const line = base.conditions[0]!;
   if (line.kind !== "quote_ratio") throw new Error("quote_ratio여야 한다");
-  const breakoutMarkup = markupOf(editCondition(base, { ...line, test: "breakout", minTotalEnabled: true }));
+
+  const breakoutOffMarkup = markupOf(editCondition(base, { ...line, test: "breakout" }));
+  expect(breakoutOffMarkup).toContain('aria-label="조건 1 연속 유지 사용" aria-pressed="false"');
+
+  const rangeStreakMarkup = markupOf(editCondition(base, { ...line, streakEnabled: true }));
+  expect(rangeStreakMarkup).toContain('aria-label="조건 1 연속 유지 사용" aria-pressed="true"');
+  expect(rangeStreakMarkup).toMatch(/aria-label="조건 1 연속 유지"[^>]*>3<\/button>봉 이상/);
+
+  const breakoutMarkup = markupOf(editCondition(base, { ...line, test: "breakout", streakEnabled: true, minTotalEnabled: true }));
   expect(breakoutMarkup).toContain('aria-label="조건 1 돌파 값"');
   expect(breakoutMarkup).toContain('aria-label="조건 1 방향"');
   expect(breakoutMarkup).toContain("<span>돌파한</span>");
+  expect(breakoutMarkup).toContain('aria-label="조건 1 연속 유지 사용" aria-pressed="true"');
+  expect(breakoutMarkup).toMatch(/aria-label="조건 1 연속 유지"[^>]*>3<\/button>봉 이상/);
   expect(breakoutMarkup).toContain('aria-label="조건 1 최소 총잔량 사용" aria-pressed="true"');
   expect(breakoutMarkup).toContain('aria-label="조건 1 최소 총잔량"');
+
+  const overMaxMarkup = renderToStaticMarkup(
+    createElement(SentenceCondition, {
+      ids: "t",
+      line: { ...line, period: "5m", streakEnabled: true, streak: "78" },
+      index: 0,
+      onChange: () => {},
+      onKind: () => {},
+    }),
+  );
+  expect(overMaxMarkup).toContain('role="alert"');
+  expect(overMaxMarkup).toContain("연속 유지: 77 이하로 넣으세요");
+
+  const zeroMarkup = renderToStaticMarkup(
+    createElement(SentenceCondition, {
+      ids: "t",
+      line: { ...line, period: "5m", streakEnabled: true, streak: "0" },
+      index: 0,
+      onChange: () => {},
+      onKind: () => {},
+    }),
+  );
+  expect(zeroMarkup).toContain('role="alert"');
+  expect(zeroMarkup).toContain("연속 유지: 1 이상의 정수를 넣으세요");
 });
 
 test("숫자 토큰은 유효한 십진수에 천 단위 쉼표를 넣고 부호·소수와 잘못된 문자열은 보존한다", () => {

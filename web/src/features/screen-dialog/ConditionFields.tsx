@@ -17,7 +17,7 @@ import type { QuoteWallTest } from "../../api/generated/QuoteWallTest";
 import type { ScreenPeriod } from "../../api/generated/ScreenPeriod";
 import type { Side } from "../../api/generated/Side";
 import type { SurgeField } from "../../api/generated/SurgeField";
-import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, NEW_HIGH_NAME, PREV_BAR_COMPARE, RANK_LABEL, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_RANGE_NAME, VALUE_UNIT } from "../../lib/screener";
+import { BAND_LABEL, DIRECTION_LABEL, EXTREME_LABEL, FIELD_LABEL, isMinuteOnlyKind, isMinutePeriod, KIND_LABEL, MA_METHOD_LABEL, MA_ORDER_LABEL, MINUTE_REGULAR_BARS_PER_DAY, NEW_HIGH_NAME, PREV_BAR_COMPARE, RANK_LABEL, QUOTE_TOTALS_MODE_LABEL, QUOTE_WALL_BASIS_LABEL, QUOTE_WALL_SIDE_LABEL, QUOTE_WALL_TEST_LABEL, SIDE_LABEL, UNIT, VALUE_RANGE_NAME, VALUE_UNIT } from "../../lib/screener";
 import { addMaLine, hasPivotBreakoutOption, removeMaLine, setQuoteTotalsMode, togglePivotBreakoutOption, MAX_MA_LINES, MIN_MA_LINES, type CloseOrMa, type ConditionDraft, type ConditionErrors, type FieldKey, type KindChoice } from "./screenForm";
 import "../screener/screenerPast.css";
 
@@ -158,6 +158,7 @@ const KIND_FIELD_NAME: { [K in KindChoice]?: Partial<Record<FieldKey, string>> }
   ma_cross: { fast: "짧은 이평", slow: "긴 이평" },
   rsi: { length: "RSI 기간" },
   bollinger: { k: "표준편차 배수" },
+  quote_ratio: { streak: "연속 유지" },
 };
 
 const LENGTHS = "lengths.";
@@ -196,7 +197,7 @@ const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly
   loss_rank: RANK_PRESETS,
   quote_wall: { minWallEok: ["0.5", "1", "3", "5", "10"] },
   quote_totals: { minRatio: ["1.2", "1.5", "2", "3"], minTotalEok: ["5", "10", "30", "50", "100"] },
-  quote_ratio: { min: ["0.5", "1", "1.5", "2", "3"], max: ["0.3", "0.5", "0.8", "1", "2"], value: ["0.5", "1", "1.5", "2"], minTotalEok: ["5", "10", "30", "50", "100"] },
+  quote_ratio: { min: ["0.5", "1", "1.5", "2", "3"], max: ["0.3", "0.5", "0.8", "1", "2"], value: ["0.5", "1", "1.5", "2"], streak: ["2", "3", "5", "10"], minTotalEok: ["5", "10", "30", "50", "100"] },
   volume_pivot_breakout: { streak: ["2", "3", "5"], within: ["3", "5", "10", "20"], closeMinPct: ["-2", "0", "2", "5"], closeMaxPct: ["5", "8", "10", "15"] },
 };
 const BAR_COUNT_FIELDS: ReadonlySet<FieldKey> = new Set(["n", "back"]);
@@ -206,6 +207,9 @@ function presetsOf(kind: KindChoice, field: FieldKey): { values: (period: Screen
   if (field === "recentBars") return { values: (period) => RECENT_BARS[period], periodic: true };
   if (BAR_COUNT_FIELDS.has(field) || (MA_FIELDS.has(kind) && (isLengthKey(field) || field === "length" || field === "fast" || field === "slow"))) return { values: (period) => BAR_COUNTS[period], periodic: true };
   const values = INDICATOR_PRESETS[kind]?.[field] ?? [];
+  if (kind === "quote_ratio" && field === "streak") {
+    return { values: (period) => (isMinutePeriod(period) ? values.filter((v) => Number(v) <= MINUTE_REGULAR_BARS_PER_DAY[period]) : values), periodic: false };
+  }
   return { values: () => values, periodic: false };
 }
 
@@ -663,6 +667,12 @@ export function KindFields({ ui, line, onChange }: KindProps) {
             {direction(line)}
             <span>돌파한</span>
           </>
+        )}
+        <button type="button" aria-label={choice("연속 유지 사용")} aria-pressed={line.streakEnabled} className="ui-chip" onClick={() => onChange({ ...line, streakEnabled: !line.streakEnabled })}>
+          연속 유지
+        </button>
+        {line.streakEnabled && (
+          <Word>{number("streak", line.streak, (streak) => onChange({ ...line, streak }))}봉 이상</Word>
         )}
         <MinTotalToggle ui={ui} enabled={line.minTotalEnabled} value={line.minTotalEok} onToggle={() => onChange({ ...line, minTotalEnabled: !line.minTotalEnabled })} onValue={(minTotalEok) => onChange({ ...line, minTotalEok })} />
       </>;

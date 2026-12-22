@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::num::NonZeroU32;
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
 
@@ -182,7 +183,7 @@ pub(crate) enum KindKey {
     Indicator(IndicatorKey),
     QuoteWall(u8, u8, u8, Option<u64>),
     QuoteTotals(u8, Option<String>, Option<u64>),
-    QuoteRatio(QuoteRatioRuleKey, Option<u64>),
+    QuoteRatio(QuoteRatioRuleKey, Option<u64>, Option<u32>),
 }
 
 impl KindKey {
@@ -208,12 +209,12 @@ impl KindKey {
             Kind::QuoteTotals { mode, min_ratio, min_total_won } => {
                 KindKey::QuoteTotals(quote_totals_mode_key(mode), min_ratio.map(decimal_key), min_total_won)
             }
-            Kind::QuoteRatio { test, min_total_won } => {
-                let rule_key = match test {
+            Kind::QuoteRatio(spec) => {
+                let rule_key = match spec.rule {
                     QuoteRatioRule::Range { min, max } => QuoteRatioRuleKey::Range(min.map(decimal_key), max.map(decimal_key)),
                     QuoteRatioRule::Breakout { value, direction } => QuoteRatioRuleKey::Breakout(decimal_key(value), direction_key(direction)),
                 };
-                KindKey::QuoteRatio(rule_key, min_total_won)
+                KindKey::QuoteRatio(rule_key, spec.min_total_won, spec.streak.map(NonZeroU32::get))
             }
         }
     }
@@ -666,7 +667,7 @@ impl LineFold {
                 LineFold::Plain { last_hits }
             }
             Kind::Indicator(ref indicator) => build_indicator(edition, period, split_open_bucket, indicator, recent_bars),
-            Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio { .. } => unreachable!("호가 조건은 분봉 주기에서만 실행한다"),
+            Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio(_) => unreachable!("호가 조건은 분봉 주기에서만 실행한다"),
         }
     }
 

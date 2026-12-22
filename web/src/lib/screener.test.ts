@@ -19,6 +19,7 @@ import {
   marketsInOrder,
   matchedDateText,
   MINUTE_PERIODS,
+  MINUTE_REGULAR_BARS_PER_DAY,
   MINUTE_RETENTION,
   minutePeriodBadge,
   msUntilStatusTurns,
@@ -630,6 +631,110 @@ test("호가벽 도달과 호가 총잔량 우위 문장과 필요 봉 수를 �
   expect(
     conditionNeededBars({ kind: "quote_ratio", period: "5m", recentBars: 2, test: { kind: "breakout", value: 1, direction: "down" }, minTotalWon: null }),
   ).toBe(3);
+});
+
+test("호가비 연속 유지 문장·필요 봉 수·당일 정규 봉 수 상한을 계산한다", () => {
+  expect(MINUTE_REGULAR_BARS_PER_DAY).toEqual({
+    "1m": 381,
+    "3m": 128,
+    "5m": 77,
+    "10m": 39,
+    "15m": 27,
+    "30m": 14,
+    "60m": 7,
+  });
+
+  expect(
+    conditionSentence({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "breakout", value: 1, direction: "up" },
+      minTotalWon: null,
+      streak: 3,
+    }),
+  ).toBe("5분봉 최근 1봉 이내 호가비가 1배를 위로 돌파한 뒤 3봉 이상 연속 유지한 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "range", min: 1.5, max: null },
+      minTotalWon: null,
+      streak: 3,
+    }),
+  ).toBe("5분봉 최근 1봉 이내 호가비가 1.5배 이상인 상태를 3봉 이상 연속 유지한 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 2,
+      test: { kind: "range", min: 1.2, max: 3 },
+      minTotalWon: 1_000_000_000,
+      streak: 5,
+    }),
+  ).toBe("5분봉 최근 2봉 이내 호가비가 1.2배 이상 3배 이하인 상태를 5봉 이상 연속 유지(총잔량 10억 원 이상)한 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_ratio",
+      period: "3m",
+      recentBars: 2,
+      test: { kind: "breakout", value: 0.8, direction: "down" },
+      minTotalWon: 500_000_000,
+      streak: 4,
+    }),
+  ).toBe("3분봉 최근 2봉 이내 호가비가 0.8배를 아래로 돌파한 뒤 4봉 이상 연속 유지(총잔량 5억 원 이상)한 봉이 있다");
+
+  expect(
+    conditionNeededBars({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "range", min: 1.5, max: null },
+      minTotalWon: null,
+      streak: 3,
+    }),
+  ).toBe(3);
+  expect(
+    conditionNeededBars({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 2,
+      test: { kind: "range", min: 1.5, max: null },
+      minTotalWon: null,
+      streak: 3,
+    }),
+  ).toBe(4);
+  expect(
+    conditionNeededBars({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "breakout", value: 1, direction: "up" },
+      minTotalWon: null,
+      streak: 3,
+    }),
+  ).toBe(4);
+  expect(
+    conditionNeededBars({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 2,
+      test: { kind: "breakout", value: 1, direction: "up" },
+      minTotalWon: null,
+      streak: 3,
+    }),
+  ).toBe(5);
+  expect(
+    conditionNeededBars({
+      kind: "quote_ratio",
+      period: "1m",
+      recentBars: 381,
+      test: { kind: "breakout", value: 1, direction: "up" },
+      minTotalWon: null,
+      streak: 381,
+    }),
+  ).toBe(762);
 });
 
 test("순위 조건 문장은 종류와 순위로 읽고 봉 조건이 아니다", () => {
