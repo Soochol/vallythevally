@@ -1,4 +1,6 @@
 import type { Page } from "@playwright/test";
+import type { MarketOverviewSectorsCard } from "../src/api/generated/MarketOverviewSectorsCard";
+import { marketOverviewBaseline } from "./fixtures/market-data";
 import { section } from "./fixtures/market-page";
 import { expect, test } from "./harness";
 
@@ -19,7 +21,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test("첫 구획은 누가 팔고 누가 받았는지 한 문장으로 말하고 양쪽 투자자와 가운데 업종을 함께 보인다", async ({ page }) => {
   await page.goto("/market");
   await expect(river(page).getByTestId("river-headline")).toContainText("개인이 판 1.6조 원어치를");
-  await expect(river(page).getByTestId("river-headline")).toContainText("외국인이 받았습니다");
+  await expect(river(page).getByTestId("river-headline")).toContainText("외국인과 기관이 받았습니다");
   await expect(bank(page, "institution", "sell")).toContainText("1,015억");
   await expect(bank(page, "foreign", "buy")).toContainText("1,751억");
   await expect(block(page, /^전기전자/)).toContainText("+2.10%");
@@ -96,6 +98,16 @@ test("업종별 수급을 받지 못하면 강 자리에만 오류와 다시 시
   failing = false;
   await river(page).getByRole("button", { name: "다시 시도" }).click();
   await expect(block(page, /^전기전자/)).toBeVisible();
+});
+
+test("업종별 수급이 모두 0이면 빈 그림 대신 아직 집계가 없다고 알린다", async ({ page, scenario }) => {
+  const card = marketOverviewBaseline(new URL("http://host/api/market-overview/sectors?market=kospi"), "GET")!.body as MarketOverviewSectorsCard;
+  if (card.flows.status !== "ok") throw new Error("expected ok flows fixture");
+  const flows = card.flows.value.map((flow) => ({ ...flow, foreignEok: 0, institutionEok: 0, individualEok: 0 }));
+  scenario.reply((url) => url.pathname === "/api/market-overview/sectors", { body: { ...card, flows: { status: "ok", value: flows } } });
+  await page.goto("/market");
+  await expect(river(page)).toContainText("아직 집계된 업종별 수급이 없습니다");
+  await expect(plot(page)).toHaveCount(0);
 });
 
 test("강의 점은 평소에 흐르고 동작 줄이기를 켠 기기에서는 멈춰 있다", async ({ page }) => {

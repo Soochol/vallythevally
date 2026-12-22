@@ -192,7 +192,6 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
           </div>
         </div>
         <div className="iv-leaders" data-testid="net-leaders">
-          <p className="iv-leaders-who" aria-live="polite">오늘 <b>{topic(investorLabel)}</b> 이 종목을 사고팔았습니다</p>
           {!supported ? (
             <FeedUnavailable />
           ) : (
@@ -201,7 +200,12 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
                 isNetLeadersWaiting(card, session) ? (
                   <EmptyState kind="waiting" title={NET_LEADERS_WAITING_TITLE} />
                 ) : (
-                  <div className="iv-markets">{MARKETS.map((market) => <MarketLeaders key={market} market={market} card={card} />)}</div>
+                  <>
+                    {MARKETS.some((market) => card[market].netBuy.length + card[market].netSell.length > 0) && (
+                      <p className="iv-leaders-who" aria-live="polite">오늘 <b>{topic(investorLabel)}</b> 이 종목을 사고팔았습니다</p>
+                    )}
+                    <div className="iv-markets">{MARKETS.map((market) => <MarketLeaders key={market} market={market} card={card} />)}</div>
+                  </>
                 )
               }
             </Loaded>

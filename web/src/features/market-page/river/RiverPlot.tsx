@@ -7,6 +7,7 @@ import { SECTOR_RATE_RANGE } from "../sectorMap";
 import { useInView } from "../useInView";
 import { advanceDrops, drawDrops, drawStreams, prepareCanvas, readRiverInks } from "./riverCanvas";
 import {
+  focusInLayout,
   layoutRiver,
   RIVER_INVESTOR_LABEL,
   sameFocus,
@@ -89,12 +90,14 @@ export function RiverPlot({ label, sectors, total }: { label: string; sectors: r
   const theme = useThemeName();
   const [hovered, setHovered] = useState<RiverFocus | null>(null);
   const [pinned, setPinned] = useState<RiverFocus | null>(null);
-  const focus = hovered ?? pinned;
   const still = reducesMotion();
-  const latestFocus = useRef(focus);
-  latestFocus.current = focus;
 
   const layout = useMemo(() => layoutRiver(sectors, w, h), [sectors, w, h]);
+  const isShown = (candidate: RiverFocus | null) => candidate !== null && layout !== null && focusInLayout(layout, candidate);
+  if (pinned !== null && layout !== null && !isShown(pinned)) setPinned(null);
+  const focus = isShown(hovered) ? hovered : isShown(pinned) ? pinned : null;
+  const latestFocus = useRef(focus);
+  latestFocus.current = focus;
   const drops = useMemo(() => (layout === null ? [] : seedDrops(layout, Math.random)), [layout]);
 
   useLayoutEffect(() => {

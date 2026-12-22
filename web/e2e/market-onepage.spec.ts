@@ -10,7 +10,7 @@ const MAX_CARD_HEIGHT_PX = 540;
 
 const SECTION_IDS = ["river", "top", "leaders", "sectors", "breadth", "turnoverCredit", "disclosures"] as const;
 const SECTION_TITLES = [
-  "외국인이 코스피에서 파는 금액을 계속 늘리고 있습니다",
+  "외국인이 코스피에서 210억 원어치를 팔았습니다",
   "코스피 기관 안에서는 국가와 기타금융이 사고 금융투자와 투신이 팔았습니다",
   "HBM·AI반도체가 테마를 이끌고 있습니다",
   "오른 종목이 내린 종목보다 110개 많습니다",
@@ -165,6 +165,13 @@ test.describe("1440×900 한 장 구성", () => {
     await expect(section(page, "turnoverCredit")).toBeInViewport();
     await expect(viewButton(page, "거래대금과 신용")).toHaveAttribute("aria-current", "true");
     await openView(page, "공시");
+    await expect(viewButton(page, "공시")).toHaveAttribute("aria-current", "true");
+    await openView(page, "거래대금과 신용");
+    await expect(viewButton(page, "거래대금과 신용")).toHaveAttribute("aria-current", "true");
+
+    await scroller(page).evaluate((element) => element.scrollTo({ top: 0 }));
+    await expect(viewButton(page, "돈의 흐름")).toHaveAttribute("aria-current", "true");
+    await scroller(page).evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
     await expect(viewButton(page, "공시")).toHaveAttribute("aria-current", "true");
     await openView(page, "거래대금과 신용");
     await expect(viewButton(page, "거래대금과 신용")).toHaveAttribute("aria-current", "true");

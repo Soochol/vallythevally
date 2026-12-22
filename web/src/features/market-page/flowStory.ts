@@ -2,20 +2,24 @@ import { formatEok } from "./marketFormat";
 import { PERIOD_LABEL, type FlowPeriod } from "./flowPeriod";
 import type { FlowFigures } from "./flowFigures";
 import type { FlowChart } from "./cumulativeLines";
-import { lastValue } from "./cumulativeLines";
 import { joined, subject } from "./river/riverStory";
 
 const NEAR_PEAK = 0.97;
+const RECENT_SECONDS = 30 * 60;
+const RECENT_GROWTH = 0.03;
 
-export function intradayHeadline(chart: FlowChart, open: boolean): string | null {
-  const last = lastValue(chart, "foreign");
-  if (last === null || Math.round(last) === 0) return null;
-  const values = chart.series.foreign.flat().map((point) => point.value);
-  const peak = last < 0 ? Math.min(...values) : Math.max(...values);
-  const selling = last < 0;
-  if (Math.abs(last) < Math.abs(peak) * NEAR_PEAK) return `외국인 ${selling ? "순매도" : "순매수"}가 장중에 가장 컸던 값에서 줄었습니다`;
-  if (open) return `외국인이 코스피에서 ${selling ? "파는" : "사는"} 금액을 계속 늘리고 있습니다`;
-  return `외국인은 코스피에서 장이 끝날 때까지 ${selling ? "팔았습니다" : "샀습니다"}`;
+export function intradayHeadline(chart: FlowChart, trading: boolean): string | null {
+  const points = chart.series.foreign.flat();
+  const last = points.at(-1);
+  if (last === undefined || Math.round(last.value) === 0) return null;
+  const direction = Math.sign(last.value);
+  const amount = Math.abs(last.value);
+  const peak = Math.max(...points.map((point) => point.value * direction));
+  if (amount < peak * NEAR_PEAK) return `외국인 ${direction < 0 ? "순매도" : "순매수"}가 장중에 가장 컸던 값에서 줄었습니다`;
+  const before = points.findLast((point) => point.at <= last.at - RECENT_SECONDS);
+  const growing = trading && before !== undefined && amount - before.value * direction >= amount * RECENT_GROWTH;
+  if (growing) return `외국인이 코스피에서 ${direction < 0 ? "파는" : "사는"} 금액을 늘리고 있습니다`;
+  return `외국인이 코스피에서 ${formatEok(Math.round(amount))} 원어치를 ${direction < 0 ? "팔았습니다" : "샀습니다"}`;
 }
 
 const PERIOD_WHO = [

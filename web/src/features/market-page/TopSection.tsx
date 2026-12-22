@@ -31,7 +31,7 @@ function useTopHeadline(period: FlowPeriod, enabled: boolean): string | null {
   return useMemo(() => {
     if (!today) return periodHeadline(figures, period);
     const chart = intraday === undefined ? null : intradayChart(intraday.day, intraday.points, []);
-    return chart === null ? null : intradayHeadline(chart, session !== "closed" && intraday?.snapshotDay === undefined);
+    return chart === null ? null : intradayHeadline(chart, session === "regular" && intraday?.snapshotDay === undefined);
   }, [today, figures, period, intraday, session]);
 }
 

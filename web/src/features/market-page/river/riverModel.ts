@@ -66,11 +66,14 @@ function sumNet(sectors: readonly RiverSector[]): InvestorAmounts {
   return { foreign: sum("foreign"), institution: sum("institution"), individual: sum("individual"), other: sum("other") };
 }
 
-export function foldSmallSectors(sectors: readonly RiverSector[]): RiverSector[] {
+export function foldSmallSectors(sectors: readonly RiverSector[], maxBlocks = Number.POSITIVE_INFINITY): RiverSector[] {
   const flowing = sectors.filter((sector) => turnoverOf(sector.net) > 0);
   const threshold = flowing.reduce((sum, sector) => sum + turnoverOf(sector.net), 0) * SMALL_SECTOR_SHARE;
-  const large = flowing.filter((sector) => turnoverOf(sector.net) >= threshold);
-  const small = flowing.filter((sector) => turnoverOf(sector.net) < threshold);
+  const ranked = flowing.toSorted((a, b) => turnoverOf(b.net) - turnoverOf(a.net));
+  const largeCount = ranked.filter((sector) => turnoverOf(sector.net) >= threshold).length;
+  const shownCount = largeCount + Math.min(1, ranked.length - largeCount) > maxBlocks ? maxBlocks - 1 : largeCount;
+  const large = ranked.slice(0, shownCount);
+  const small = ranked.slice(shownCount);
   if (small.length > 1) {
     const tradeValueEok = small.reduce((sum, sector) => sum + sector.tradeValueEok, 0);
     const weighted = small.reduce((sum, sector) => sum + sector.changeRate * sector.tradeValueEok, 0);
@@ -138,6 +141,10 @@ const BLOCK_INSET = 8;
 const BANK_MIN_SLOT = 54;
 const BANK_PAD = 16;
 const SOLVER_STEPS = 50;
+const MAX_SLOT_SHARE = 0.75;
+const MIN_BLOCKS = 2;
+
+const maxBlocksIn = (height: number): number => Math.max(MIN_BLOCKS, Math.floor(((height - BLOCK_INSET * 2) * MAX_SLOT_SHARE) / (BLOCK_MIN_SLOT + BLOCK_GAP)));
 
 const clamp = (min: number, value: number, max: number): number => Math.max(min, Math.min(max, value));
 
@@ -233,7 +240,7 @@ function placeStreams(blocks: readonly RiverBlock[], banks: readonly RiverBank[]
 }
 
 export function layoutRiver(sectors: readonly RiverSector[], width: number, height: number): RiverLayout | null {
-  const folded = foldSmallSectors(sectors);
+  const folded = foldSmallSectors(sectors, maxBlocksIn(height));
   if (folded.length === 0 || width <= 0 || height <= 0) return null;
   const pxPerEok = solveScale(folded, height);
   const blocks = placeBlocks(folded, pxPerEok);
@@ -311,6 +318,8 @@ export const streamInFocus = (stream: RiverStream, focus: RiverFocus | null): bo
   focus === null ||
   ((focus.code === undefined || stream.block.sector.code === focus.code) &&
     (focus.investor === undefined || (stream.investor === focus.investor && stream.side === focus.side)));
+
+export const focusInLayout = (layout: RiverLayout, focus: RiverFocus): boolean => layout.streams.some((stream) => streamInFocus(stream, focus));
 
 export function dropInFocus(drop: RiverDrop, focus: RiverFocus | null): boolean {
   if (focus === null) return true;

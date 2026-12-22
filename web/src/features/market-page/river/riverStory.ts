@@ -1,6 +1,6 @@
 import { endsWithFinalConsonant } from "../../../lib/josa";
 import { formatEok, signedEok, signedRate } from "../marketFormat";
-import { eokPerDropOf, RIVER_INVESTOR_LABEL, type InvestorAmounts, type RiverFocus, type RiverInvestor, type RiverLayout, type RiverSector } from "./riverModel";
+import { eokPerDropOf, RIVER_INVESTOR_LABEL, RIVER_INVESTORS, type InvestorAmounts, type RiverFocus, type RiverInvestor, type RiverLayout, type RiverSector } from "./riverModel";
 
 type NamedInvestor = Exclude<RiverInvestor, "other">;
 const NAMED: readonly NamedInvestor[] = ["foreign", "institution", "individual"];
@@ -12,21 +12,33 @@ export const joined = (word: string): string => `${word}${endsWithFinalConsonant
 
 const worth = (eok: number): string => `${formatEok(Math.abs(Math.round(eok)))} 원어치`;
 
+const NEARLY_ALL = 0.9;
+const MAX_NAMED_BUYERS = 2;
+
 export interface RiverHeadline {
   readonly seller: NamedInvestor;
-  readonly buyer: NamedInvestor;
+  readonly buyers: readonly [RiverInvestor, ...RiverInvestor[]];
+  readonly boughtNearlyAll: boolean;
   readonly soldText: string;
 }
 
 export function headlineOf(total: InvestorAmounts): RiverHeadline | null {
-  const ranked = NAMED.toSorted((a, b) => total[a] - total[b]);
-  const seller = ranked[0]!;
-  const buyer = ranked.at(-1)!;
-  if (total[seller] >= 0 || total[buyer] <= 0) return null;
-  return { seller, buyer, soldText: worth(total[seller]) };
+  const seller = NAMED.toSorted((a, b) => total[a] - total[b])[0]!;
+  const [largest, ...others] = RIVER_INVESTORS.filter((investor) => Math.round(total[investor]) > 0).toSorted((a, b) => total[b] - total[a]);
+  if (Math.round(total[seller]) >= 0 || largest === undefined) return null;
+  const soldText = worth(total[seller]);
+  const enough = -total[seller] * NEARLY_ALL;
+  let bought = total[largest];
+  const buyers: [RiverInvestor, ...RiverInvestor[]] = [largest];
+  for (const investor of others) {
+    if (bought >= enough || buyers.length === MAX_NAMED_BUYERS) break;
+    buyers.push(investor);
+    bought += total[investor];
+  }
+  return bought >= enough ? { seller, buyers, boughtNearlyAll: true, soldText } : { seller, buyers: [largest], boughtNearlyAll: false, soldText };
 }
 
-export function leadOf(marketLabel: string, buyer: RiverInvestor, sectors: readonly RiverSector[]): string {
+export function leadOf(marketLabel: string, buyer: RiverInvestor, sectors: readonly RiverSector[]): string | null {
   let rising = 0;
   let falling = 0;
   for (const sector of sectors) {
@@ -35,6 +47,10 @@ export function leadOf(marketLabel: string, buyer: RiverInvestor, sectors: reado
   }
   const who = `${marketLabel}에서 ${topic(RIVER_INVESTOR_LABEL[buyer])}`;
   const ended = (eok: number) => (eok >= 0 ? "샀습니다" : "팔았습니다");
+  const [fell, rose] = [Math.round(falling) !== 0, Math.round(rising) !== 0];
+  if (!fell && !rose) return null;
+  if (!fell) return `${who} 오른 업종을 ${worth(rising)} ${ended(rising)}.`;
+  if (!rose) return `${who} 내린 업종을 ${worth(falling)} ${ended(falling)}.`;
   if (falling >= 0 === rising >= 0) return `${who} 내린 업종을 ${worth(falling)}, 오른 업종도 ${worth(rising)} ${ended(rising)}.`;
   return `${who} 내린 업종을 ${worth(falling)} ${falling >= 0 ? "사고" : "팔고"}, 오른 업종을 ${worth(rising)} ${ended(rising)}.`;
 }

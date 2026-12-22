@@ -1,10 +1,22 @@
 import { formatCount } from "./marketFormat";
 
-const BUCKET_EDGES = [-10, -5, -2, -0.5, 0.5, 2, 5, 10] as const;
+const BUCKET_LIMITS: readonly ((changeRate: number) => boolean)[] = [
+  (rate) => rate <= -10,
+  (rate) => rate <= -5,
+  (rate) => rate <= -2,
+  (rate) => rate < -0.5,
+  (rate) => rate <= 0.5,
+  (rate) => rate < 2,
+  (rate) => rate < 5,
+  (rate) => rate < 10,
+];
 const DOT_ROOM = 26;
 const MIN_COLUMNS = 3;
 
-export const bucketIndexOf = (changeRate: number): number => BUCKET_EDGES.filter((edge) => changeRate >= edge).length;
+export function bucketIndexOf(changeRate: number): number {
+  const index = BUCKET_LIMITS.findIndex((holds) => holds(changeRate));
+  return index === -1 ? BUCKET_LIMITS.length : index;
+}
 
 export interface WallLayout {
   readonly pitch: number;

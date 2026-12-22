@@ -3,6 +3,7 @@ import { entryOfView, MARKET_SECTIONS, MARKET_VIEWS, sectionDomId, type MarketVi
 import { findScrollRoot } from "./useInView";
 
 const ACTIVE_SLACK_PX = 16;
+const END_SLACK_PX = 2;
 const SETTLE_MS = 3_000;
 const USER_INPUT_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
 const MANUAL_SCROLL_EVENTS = ["wheel", "touchmove"] as const;
@@ -37,6 +38,7 @@ export function useScrollSpy(barRef: RefObject<HTMLElement | null>, anchorRef: R
     const bar = barRef.current;
     if (!active || bar === null) return;
     const root = findScrollRoot(bar) ?? document.scrollingElement ?? document.documentElement;
+    let endTop: number | null = null;
     const update = () => {
       const barBottom = bar.getBoundingClientRect().bottom;
       const anchor = anchorRef.current;
@@ -46,7 +48,13 @@ export function useScrollSpy(barRef: RefObject<HTMLElement | null>, anchorRef: R
         const element = document.getElementById(sectionDomId(section.id));
         if (element !== null && element.getBoundingClientRect().top - barBottom <= ACTIVE_SLACK_PX) current = section.group;
       }
-      if (root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 2) {
+      const atEnd = root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - END_SLACK_PX;
+      if (atEnd) endTop = root.scrollTop;
+      else if (endTop !== null && root.scrollTop < endTop - END_SLACK_PX) {
+        endTop = null;
+        onManualScroll();
+      }
+      if (atEnd) {
         current = chosen !== null && MARKET_VIEWS.indexOf(chosen) > MARKET_VIEWS.indexOf(current) ? chosen : LAST_VIEW;
       }
       setSpy((previous) => (previous.summaryShown === summaryShown && previous.active === current ? previous : { summaryShown, active: current }));

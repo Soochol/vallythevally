@@ -133,6 +133,7 @@ describe("InvestorsSection", () => {
       expect(state?.textContent).toContain("대기 중");
       expect(state?.querySelector(".ui-state-icon")).toBeNull();
       expect(container.querySelectorAll("section.iv-market")).toHaveLength(0);
+      expect(container.textContent).not.toContain("사고팔았습니다");
     } finally {
       client.clear();
       unmount();

@@ -48,6 +48,16 @@ describe("수급 강 배치", () => {
     expect(streamAt(layout, 5, 100)).toBeNull();
   });
 
+  it("낮은 화면에 고르게 퍼진 업종이 많아도 모두 그림 안에 들고 두께가 남는다", () => {
+    const even = Array.from({ length: 21 }, (_, index) => sector(String(index), 1 - index * 0.1, 300, -100, -200));
+    const low = layoutRiver(even, 1_200, 480)!;
+    expect(low.pxPerEok).toBeGreaterThan(0);
+    const last = low.blocks.at(-1)!;
+    expect(last.top + last.height).toBeLessThanOrEqual(480);
+    expect(last.center + 11).toBeLessThanOrEqual(480);
+    expect(low.blocks.reduce((sum, block) => sum + turnoverOf(block.sector.net), 0)).toBeCloseTo(21 * 300);
+  });
+
   it("흐름이 없으면 그리지 않는다", () => {
     expect(layoutRiver([sector("z", 1, 0, 0, 0)], 1_600, 560)).toBeNull();
   });
@@ -55,8 +65,21 @@ describe("수급 강 배치", () => {
 
 describe("수급 강 문장", () => {
   it("가장 많이 판 쪽과 산 쪽을 제목으로 쓴다", () => {
-    expect(headlineOf(withOther(-26_000, -1_400, 27_000))).toEqual({ seller: "foreign", buyer: "individual", soldText: "2.6조 원어치" });
+    expect(headlineOf(withOther(-26_000, -1_400, 27_000))).toEqual({ seller: "foreign", buyers: ["individual"], boughtNearlyAll: true, soldText: "2.6조 원어치" });
     expect(headlineOf(withOther(0, 0, 0))).toBeNull();
+  });
+
+  it("둘이 나눠 샀으면 둘 다 적고, 둘로도 모자라면 가장 많이 산 쪽만 적는다", () => {
+    expect(headlineOf(withOther(-10_000, 4_900, 5_100))).toMatchObject({ seller: "foreign", buyers: ["individual", "institution"], boughtNearlyAll: true });
+    expect(headlineOf(withOther(-10_000, 3_200, 4_000))).toMatchObject({ buyers: ["individual"], boughtNearlyAll: false });
+    expect(headlineOf(withOther(-10_000, 0, 3_000))).toMatchObject({ buyers: ["other", "individual"], boughtNearlyAll: true });
+  });
+
+  it("오른 업종이나 내린 업종이 없으면 그쪽은 말하지 않는다", () => {
+    const rose = [sector("a", 1, 900, -400, -500), sector("b", 2, 585, -285, -300)];
+    expect(leadOf("코스피", "foreign", rose)).toBe("코스피에서 외국인은 오른 업종을 1,485억 원어치 샀습니다.");
+    expect(leadOf("코스피", "foreign", rose.map((entry) => ({ ...entry, changeRate: -1 })))).toBe("코스피에서 외국인은 내린 업종을 1,485억 원어치 샀습니다.");
+    expect(leadOf("코스피", "foreign", [])).toBeNull();
   });
 
   it("산 쪽이 오른 업종과 내린 업종에서 한 일을 적는다", () => {
