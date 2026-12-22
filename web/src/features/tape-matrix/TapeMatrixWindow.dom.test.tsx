@@ -518,6 +518,15 @@ describe("끌어 놓기", () => {
     expect(over.defaultPrevented).toBe(false);
   });
 
+  it("칸은 dragover를 기다리지 않고 dragenter에서 바로 드롭을 받는다", () => {
+    seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930" }, null] });
+    renderWindow();
+    startDrag({ code: "000660", name: "SK하이닉스" });
+    const entered = new Event("dragenter", { bubbles: true, cancelable: true });
+    act(() => { cellEl(1).dispatchEvent(entered); });
+    expect(entered.defaultPrevented).toBe(true);
+  });
+
   it("끌고 지나가는 칸에는 바꿀지 넣을지를 알리는 문구가 뜬다", () => {
     seedWindow({ cols: 2, rows: 1, cells: [{ symbol: "005930" }, null] });
     renderWindow();

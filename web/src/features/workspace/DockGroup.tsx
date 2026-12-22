@@ -36,7 +36,7 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   useEffect(() => {
     const el = panelRef.current;
     if (!el || shownId === null || shownKind === null || !isSymbolDropKind(shownKind)) return;
-    const onDragOver = (event: DragEvent) => {
+    const acceptDrag = (event: DragEvent) => {
       if (!canDropDraggedSymbol(event.dataTransfer, shownId)) return;
       event.preventDefault();
       if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
@@ -54,11 +54,13 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
       event.preventDefault();
       applySymbolDrop(shownId, shownKind, payload, "panel");
     };
-    el.addEventListener("dragover", onDragOver);
+    el.addEventListener("dragenter", acceptDrag);
+    el.addEventListener("dragover", acceptDrag);
     el.addEventListener("dragleave", onDragLeave);
     el.addEventListener("drop", onDrop);
     return () => {
-      el.removeEventListener("dragover", onDragOver);
+      el.removeEventListener("dragenter", acceptDrag);
+      el.removeEventListener("dragover", acceptDrag);
       el.removeEventListener("dragleave", onDragLeave);
       el.removeEventListener("drop", onDrop);
     };

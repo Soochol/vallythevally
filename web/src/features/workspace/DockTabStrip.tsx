@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type DragEvent as ReactDragEvent, type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
@@ -170,16 +170,18 @@ export function DockTabStrip({ host, tabs, active, windows, panelId, stripLabel,
           const lifted = sorting !== null && sorting.own && sorting.window === tab;
           const offset = sorting && (lifted ? sorting.drop.lift : sorting.drop.shifts.get(tab));
           const tabDropActive = dragPayload !== null && dragPayload.sourceWindow !== tab && dragTarget?.surface === "tab" && dragTarget.windowId === tab;
+          const acceptDrag = canDropTab ? (event: ReactDragEvent) => {
+            if (!canDropDraggedSymbol(event.dataTransfer, tab)) return;
+            event.preventDefault();
+            event.stopPropagation();
+            event.dataTransfer.dropEffect = "copy";
+            useSymbolDragStore.getState().setTarget({ windowId: tab, kind: window.kind, surface: "tab" });
+          } : undefined;
           return (
             <span key={tab} className="dock-tab-group" data-tab-window={tab} data-lifted={lifted ? "" : undefined} style={offset === null || offset === undefined ? undefined : { transform: `translateX(${offset}px)` }} data-selected={selected ? "" : undefined} data-active-cell={tab === activeCell ? "" : undefined} data-grabbed={tab === interaction.grabbed ? "" : undefined}
               data-symbol-drop-target={tabDropActive ? "" : undefined}
-              onDragOver={canDropTab ? (event) => {
-                if (!canDropDraggedSymbol(event.dataTransfer, tab)) return;
-                event.preventDefault();
-                event.stopPropagation();
-                event.dataTransfer.dropEffect = "copy";
-                useSymbolDragStore.getState().setTarget({ windowId: tab, kind: window.kind, surface: "tab" });
-              } : undefined}
+              onDragEnter={acceptDrag}
+              onDragOver={acceptDrag}
               onDragLeave={canDropTab ? (event) => {
                 if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
                   const current = useSymbolDragStore.getState().target;
