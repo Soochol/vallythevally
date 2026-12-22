@@ -77,6 +77,17 @@ export function useMemoDrag({ cellLists, edge }: UseMemoDragOptions) {
     return { kind: "section", cell, listId: toList.id, before: sectionBefore(e, toList) };
   };
 
+  const acceptDrag = (e: React.DragEvent, cell: number) => {
+    if (draggedRef.current === null) return;
+    e.stopPropagation();
+    const next = targetOf(e, cell);
+    if (next !== null) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+    }
+    setHover((now) => (sameHover(now, next) ? now : next));
+  };
+
   return {
     dragged,
     isActive: () => draggedRef.current !== null,
@@ -93,16 +104,8 @@ export function useMemoDrag({ cellLists, edge }: UseMemoDragOptions) {
       onDragEnd: end,
     }),
     cellProps: (cell: number) => ({
-      onDragOverCapture: (e: React.DragEvent) => {
-        if (draggedRef.current === null) return;
-        e.stopPropagation();
-        const next = targetOf(e, cell);
-        if (next !== null) {
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
-        }
-        setHover((now) => (sameHover(now, next) ? now : next));
-      },
+      onDragEnterCapture: (e: React.DragEvent) => acceptDrag(e, cell),
+      onDragOverCapture: (e: React.DragEvent) => acceptDrag(e, cell),
       onDropCapture: (e: React.DragEvent) => {
         const from = draggedRef.current;
         if (from === null) return;

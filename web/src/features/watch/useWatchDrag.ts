@@ -332,19 +332,23 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
     return internalJoins || externalJoins;
   };
 
-  const sectionDropProps = (cell: number, list: Watchlist, groupId: string) => ({
-    onDragOver: (e: React.DragEvent) => {
+  const sectionDropProps = (cell: number, list: Watchlist, groupId: string) => {
+    const acceptDrag = (e: React.DragEvent) => {
       if (isExternalSymbolDrag(e)) {
         hoverExternal(e, { mode: "external", listId: list.id, cell, target: { groupId, before: null }, fromStore: externalFromStore() });
       }
-    },
-    onDrop: (e: React.DragEvent) => {
-      if (isExternalSymbolDrag(e)) dropExternalSection(e, list, groupId, null);
-    },
-  });
+    };
+    return {
+      onDragEnter: acceptDrag,
+      onDragOver: acceptDrag,
+      onDrop: (e: React.DragEvent) => {
+        if (isExternalSymbolDrag(e)) dropExternalSection(e, list, groupId, null);
+      },
+    };
+  };
 
-  const tailDropProps = (tailCell: number, list: Watchlist, groupId: string) => ({
-    onDragOver: (e: React.DragEvent) => {
+  const tailDropProps = (tailCell: number, list: Watchlist, groupId: string) => {
+    const acceptDrag = (e: React.DragEvent) => {
       if (isExternalSymbolDrag(e)) {
         hoverExternal(e, { mode: "external", listId: list.id, cell: tailCell, target: { groupId, before: null }, fromStore: externalFromStore(), tailCell });
         return;
@@ -366,22 +370,26 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
         e.dataTransfer.dropEffect = how;
       }
       setNextHover({ mode: "internal", listId: list.id, cell: tailCell, target, how, tailCell });
-    },
-    onDragLeave: (e: React.DragEvent) => {
-      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-        setHover((now) => (now !== null && now.tailCell === tailCell ? null : now));
-      }
-    },
-    onDrop: (e: React.DragEvent) => {
-      edge.stop();
-      if (isExternalSymbolDrag(e)) {
-        dropExternalSection(e, list, groupId, null);
-        return;
-      }
-      if (dragged === null) return;
-      dropOn(e, list.id, { groupId, before: null });
-    },
-  });
+    };
+    return {
+      onDragEnter: acceptDrag,
+      onDragOver: acceptDrag,
+      onDragLeave: (e: React.DragEvent) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setHover((now) => (now !== null && now.tailCell === tailCell ? null : now));
+        }
+      },
+      onDrop: (e: React.DragEvent) => {
+        edge.stop();
+        if (isExternalSymbolDrag(e)) {
+          dropExternalSection(e, list, groupId, null);
+          return;
+        }
+        if (dragged === null) return;
+        dropOn(e, list.id, { groupId, before: null });
+      },
+    };
+  };
 
   const isTailDropActive = (tailCell: number): boolean => {
     if (externalHover !== null && externalHover.tailCell === tailCell) return true;
@@ -394,12 +402,14 @@ export function useWatchDrag({ cellLists, sender, edge, onFocusRow }: UseWatchDr
 
   const areaDropProps = (fallbackList: Watchlist | null) => {
     const fallbackGroupId = fallbackList?.groups.at(-1)?.id ?? null;
+    const acceptDrag = (e: React.DragEvent) => {
+      if (fallbackList !== null && fallbackGroupId !== null && isExternalSymbolDrag(e)) {
+        hoverExternal(e, { mode: "external", listId: fallbackList.id, cell: 0, target: { groupId: fallbackGroupId, before: null }, fromStore: externalFromStore(), fromArea: true });
+      }
+    };
     return {
-      onDragOver: (e: React.DragEvent) => {
-        if (fallbackList !== null && fallbackGroupId !== null && isExternalSymbolDrag(e)) {
-          hoverExternal(e, { mode: "external", listId: fallbackList.id, cell: 0, target: { groupId: fallbackGroupId, before: null }, fromStore: externalFromStore(), fromArea: true });
-        }
-      },
+      onDragEnter: acceptDrag,
+      onDragOver: acceptDrag,
       onDrop: (e: React.DragEvent) => {
         if (fallbackList !== null && fallbackGroupId !== null && isExternalSymbolDrag(e)) {
           dropExternalSection(e, fallbackList, fallbackGroupId, null);

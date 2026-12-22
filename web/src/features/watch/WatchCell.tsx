@@ -28,7 +28,7 @@ interface WatchCellProps {
   readonly body?: ReactNode;
   readonly register: (index: number, handle: WatchCellHandle | null) => void;
   readonly renderSection: (section: WatchSection, slice: WatchSectionSlice, head: MemoHead) => ReactNode;
-  readonly cellProps: Pick<React.HTMLAttributes<HTMLElement>, "onDragOverCapture" | "onDropCapture" | "onDragLeave">;
+  readonly cellProps: Pick<React.HTMLAttributes<HTMLElement>, "onDragEnterCapture" | "onDragOverCapture" | "onDropCapture" | "onDragLeave">;
   readonly onScrollerDragLeave: (e: React.DragEvent<HTMLElement>) => void;
   readonly dropOver: boolean;
 }
