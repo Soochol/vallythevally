@@ -24,11 +24,11 @@ const last = history.at(-1)!;
 const panelStyle = { colors: ["ind-1", "ind-2", "ind-3"], width: 1 };
 const TECHNICALS = [
   { id: "bollinger", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style: panelStyle },
+  { id: "ichimoku", spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, panel: "price", visible: true, style: panelStyle },
   { id: "macd", spec: { kind: "macd", fast: 12, slow: 26, signal: 9 }, panel: "p-macd", visible: true, style: panelStyle },
 ];
-const ICHIMOKU = { id: "ichimoku", spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, panel: "price", visible: true, style: panelStyle };
 
-function serve(scenario: Scenario, style: string, firstPage: () => number, technicals: readonly { id: string; spec: object; panel: string; visible: boolean; style: typeof panelStyle }[] = []) {
+function serve(scenario: Scenario, style: string, firstPage: () => number, technicals: typeof TECHNICALS = []) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const minute = structuredClone(CODE_DEFAULT_PERIOD_SETTINGS.minute);
   const chartSettings = { ...SAVED_CHART_BASE_SETTINGS, ...minute, style, regularHoursOnly: false, indicators: [...minute.indicators, VWAP, ...technicals], panels: [...minute.panels, ...technicals.filter(({ panel }) => panel !== "price").map(({ panel }) => ({ id: panel, stretch: 0.2 }))] };
@@ -168,7 +168,7 @@ for (const style of ["candle", "line"]) {
 }
 
 test("여러 시리즈를 묶어 넣은 차트는 하나씩 넣은 차트와 같고 십자선은 한 번만 알린다", async ({ page, scenario }) => {
-  serve(scenario, "candle", () => TOTAL, [...TECHNICALS, ICHIMOKU]);
+  serve(scenario, "candle", () => TOTAL, TECHNICALS);
   await page.addInitScript(installChartProbe);
   await openChart(page);
   await showAll(page);

@@ -202,3 +202,32 @@ describe("ichimokuLineWidth", () => {
     }
   });
 });
+
+describe("IchimokuCloudView", () => {
+  it("보이는 범위 밖에 남은 예전 좌표를 읽지 않고 보이는 구간만 칠한다", () => {
+    const view = new IchimokuCloudView();
+    const xs: number[] = [];
+    let fills = 0;
+    const context = {
+      globalAlpha: 1,
+      fillStyle: "",
+      save() {},
+      restore() {},
+      beginPath() {},
+      closePath() {},
+      moveTo(x: number) { xs.push(x); },
+      lineTo(x: number) { xs.push(x); },
+      fill() { fills += 1; },
+    };
+    const bars = [-999, 10, 30, 50, 999].map((x, i) => ({ x, time: i, originalData: { time: i, spanA: 120, spanB: 100, base: 110 }, barColor: "" }));
+    view.update({ bars, barSpacing: 20, visibleRange: { from: 1, to: 4 } } as never, view.defaultOptions());
+    view.renderer().draw(
+      { useMediaCoordinateSpace: (run: (scope: { context: typeof context }) => void) => run({ context }) } as never,
+      ((price: number) => price) as never,
+      false,
+      undefined,
+    );
+    expect(fills).toBe(2);
+    expect([...new Set(xs)]).toEqual([10, 30, 50]);
+  });
+});

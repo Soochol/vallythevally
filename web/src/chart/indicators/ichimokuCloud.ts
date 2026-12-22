@@ -153,11 +153,10 @@ export class IchimokuCloudView implements ICustomSeriesPaneView<Time, IchimokuCl
         target.useMediaCoordinateSpace(({ context: ctx }) => {
           const { data, options } = this;
           if (!data?.visibleRange || !options || options.opacity <= 0) return;
-          const from = Math.max(0, data.visibleRange.from - 1);
-          const to = Math.min(data.bars.length - 1, data.visibleRange.to);
+          const { from, to } = data.visibleRange;
           ctx.save();
           ctx.globalAlpha = options.opacity;
-          for (let i = from; i < to; i++) {
+          for (let i = from; i < to - 1; i++) {
             const p0 = data.bars[i];
             const p1 = data.bars[i + 1];
             const a0 = p0?.originalData.spanA;
