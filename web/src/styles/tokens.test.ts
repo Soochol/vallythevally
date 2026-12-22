@@ -540,6 +540,17 @@ describe("공통 치수 토큰", () => {
     }
   });
 
+  it("카드 없는 페이지 바탕 --page-bg는 다크에서 --bg, 화이트에서 흰색이고 종목 찾기 칸은 그 바탕과 다른 면이다", () => {
+    const pageTokens = (theme: (typeof THEME_KEYS)[number]) => ["--page-bg", "--page-find-bg"].map((name) => parseThemeProperties(tokensCss, theme).get(name));
+    expect(pageTokens("editorial-dark")).toEqual(["var(--bg)", "var(--surface)"]);
+    expect(pageTokens("editorial-light")).toEqual(["#FFFFFF", "var(--raised)"]);
+  });
+
+  it("글자 크기 단은 정한 값이다", () => {
+    const names = ["--fs-xs", "--fs-s", "--fs-b", "--fs-m", "--fs-l", "--fs-part", "--fs-h", "--fs-section", "--fs-xl"];
+    expect(names.map(token)).toEqual(["11px", "12px", "13px", "14px", "17px", "18px", "20px", "24px", "28px"]);
+  });
+
   it("남기는 구분선 --line-subtle은 가로 격자 --grid-h 농도다", () => {
     for (const theme of THEME_KEYS) {
       const properties = parseThemeProperties(tokensCss, theme);

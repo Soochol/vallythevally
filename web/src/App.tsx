@@ -9,7 +9,7 @@ import { preloadWhenIdle } from "./features/shell/idlePreload";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
 import { useHiddenWorkspaceKeys } from "./features/page-rail/useHiddenWorkspaceKeys";
-import { isContentPage, pageOfPath, type PageId } from "./features/page-rail/pages";
+import { isCardlessPage, isContentPage, pageOfPath, type PageId } from "./features/page-rail/pages";
 import { recordVisitedScreen } from "./features/requests/screenTracker";
 import { loadKiwoomLink } from "./session/system";
 import { useSymbolInfo } from "./api/queries";
@@ -179,6 +179,7 @@ function ChartScreen({ page }: { page: PageId }) {
   return (
     <div
       inert={hideShellForLanding}
+      data-cardless={desktop && isCardlessPage(page) ? "" : undefined}
       className={
         "app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg" +
         (hideShellForLanding ? " invisible" : "")

@@ -9,14 +9,16 @@
 | 면 3단 | `--surface` `--raised` `--overlay` | 창 · 올린 면(버튼·고른 조각) · 뜨는 면. 차트 바탕 `--chart-bg`는 창 면과 같은 값이고, 창 면은 바탕 `--bg`보다 1.10~1.13:1만큼 밝다. 창은 테두리 없이 면 대비와 8px 간격(`--island-gap: var(--s2)`, `DOCK_GAP = 8`)으로 나눈다([ADR 0089](../adr/0089-windows-share-one-surface-slightly-lighter-than-the-workspace.md)). |
 | 선 3단 | `--line-subtle` `--line` `--line-strong` | 열 머리 밑줄·표 묶음 경계(가로 격자 `--grid-h` 농도) · 입력과 뜨는 면 가장자리, 관심종목 칸 사이 · 고른 고리. 간격이나 면 대비로 나뉘는 곳에는 선을 두지 않는다. |
 | 글자색 3단 | `--text` `--text-2` `--text-3` | `--text`(제목·값·본문 강조) · `--text-2`(본문·보조 값·축 눈금·범례·보합 값) · `--text-3`(이름표·단위·설명·열 머리). `--accent`는 면·선·초점 고리용 잉크이며 글자색으로 쓰지 않는다. |
+| 카드 없는 페이지 바탕 | `--page-bg` `--page-find-bg` | 페이지와 둘레(상단 막대·옆 막대·상태 줄)의 바탕(다크는 `--bg`, 화이트는 `#FFFFFF`) · 그 위 종목 찾기 칸(다크 `--surface`, 화이트 `--raised`) |
 | 비활성 글자색 | `--text-off` | 누를 수 없는 조작부. 투명도로 흐리지 않는다. 읽어야 하는 잠긴 입력 묶음은 `--text-3`. |
 | 뜻 색 | `--up` `--down` `--success` `--warning` `--danger` | 등락 방향과 상태에만. |
 | 캔들 색 | `--candle-up` `--candle-down` `--candle-up-dim` `--candle-down-dim` `--candle-up-vol-dim` `--candle-down-vol-dim` | 캔들과 거래량 막대. 두 테마 모두 `--candle-up`·`--candle-down`은 `--up`·`--down`의 별칭이다. 라이트 등락색은 글자 대비 4.5:1 대신 3:1을 지킨다([ADR 0106](../adr/0106-direction-colors-are-the-candle-colors-in-both-themes.md)). 복기 재생 시각 뒤 봉에 쓰는 `*-dim` 4개는 캔들 색을 차트 바탕 `--chart-bg`와 sRGB 비율(캔들 30%, 거래량 14%)로 섞은 불투명 단색이다. |
 | 그래프 색상표 | `--ind-1`~`--ind-24` `--series-1`~`--series-10` `--cmp-1`~`--cmp-3` `--link-a`~`--link-j` `--inv-*` | `--ind-1`~`--ind-16`, `--series-1`~`--series-10`, `--cmp-1`~`--cmp-3`, `--link-a`~`--link-j`는 OKLCH 8개 색조 × 2단(채도 0.12 이하)의 기본 16색에서 나온다. `--ind-17`~`--ind-24`는 상위 8색(`--ind-1`~`--ind-8`)을 점선으로 되풀이한다. 상태색(`--success`·`--warning`·`--danger`)은 글자와 아이콘에만 쓰므로 그래프 색상표와 ΔE00 거리를 띄우지 않는다. 투자자 선(`--inv-*`)은 기본 16색 밖의 고정 3색을 다크·라이트에 공통으로 써 외국인 살구(`#EC9C79`, 44°), 기관 보라(`#8F79DD`, 292°), 개인 하늘(`#61BDD4`, 216°), 프로그램 `--text-3`을 쓴다([ADR 0120](../adr/0120-investor-line-colors-use-red-and-blue-outside-the-indicator-palette.md)). 주요 세 선은 네 가지 색각에서 서로 ΔE00 12 이상, `--up`·`--down` 모두와 ΔE00 14 이상 떨어지고(프로그램 포함 시 정상·라이트 ΔE00 12 이상, 다크 색약 ΔE00 10 이상), `--bg`·`--surface` 위 대비는 다크 3:1 이상·라이트 기관 3:1·프로그램 4.5:1·외국인/개인 1.9:1 이상을 지킨다. 타일 색(`--tile-up`·`--tile-down`)은 캔들 색조의 ±2° 안에 두고, 십자선(`--crosshair`)·데이터 위 글자(`--on-data`)·격자(`--grid`·`--grid-h`)·날짜 구분선(`--day-sep`)은 차가운 회색(OKLCH 257° ± 5°)으로 맞춘다. |
 | 간격 | `--s0`~`--s6` | 2 · 4 · 8 · 12 · 16 · 24 · 32px |
 | 조작부 높이 | `--ctl-s` `--ctl-m` `--ctl-l` | 24 · 28 · 36px, 터치 `--touch-min` 44px. 밀도는 목록 줄 높이를 바꾸고 조작부 높이는 바꾸지 않는다. 메뉴 줄 `--menu-row`는 조작 밀도를 따르며 처음 값(촘촘)에서 28px다. |
-| 글자 크기 7단 | `--fs-xs` `s` `b` `m` `l` `h` `xl` | 11 이름표 · 12 보조 · 13 본문 · 14 강조 값 · 17 제목 · 20 큰 값 · 28 쪽 대표 값. 목록 줄은 `--fs-row` 계열. |
-| 굵기 | 400 · 500 · 600 | 본문·이름표·열 머리·체결 시각 · 창 제목·값 · 현재가·고른 것·큰 체결량 |
+| 글자 크기 7단 | `--fs-xs` `s` `b` `m` `l` `h` `xl` | 11 이름표 · 12 보조 · 13 본문 · 14 강조 값 · 17 제목 · 20 큰 값 · 28 쪽 대표 값과 카드 없는 페이지의 제목. 목록 줄은 `--fs-row` 계열. |
+| 카드 없는 페이지 제목 | `--fs-section` `--fs-part` | 24 구획 제목 · 18 구획 안 작은 제목. [카드 없는 페이지](#카드-없는-페이지)의 제목 클래스에서만 쓴다. |
+| 굵기 | 400 · 500 · 600 | 본문·이름표·열 머리·체결 시각 · 창 제목·값 · 현재가·고른 것·큰 체결량. 700은 카드 없는 페이지의 세 제목에만 쓴다. |
 | 반경 | `--r-s` `--r-m` `--r-l` | 4 조작부 · 6 뜨는 면 · 8 창. 알약(`--r-round`)은 칩·스위치와 종목 글자 원(`.symbol-mark`)만. |
 | 그림자·고리 | `--shadow-s` `--shadow` `--ring-line` `--ring-strong` `--ring-focus` | 메뉴·풍선 · 대화상자 · 안쪽 선 |
 | 스크롤바 | `--scrollbar-w` `--scrollbar-thumb` | 폭 4px · 막대 색. 모양은 `index.css`의 공통 규칙 하나가 모든 스크롤 영역에 준다. 터치 기기는 브라우저가 내용 위에 띄우는 막대를 그대로 쓰므로 폭이 0이다. |
@@ -29,7 +31,7 @@
 - 비활성을 `opacity`로 나타내지 않는다.
 - 숫자라는 이유로 색을 칠하지 않는다. 등락 방향이 없는 값은 글자색 3단이다.
 - 배경 흐림(`backdrop-filter`)을 쓰지 않는다. 뜨는 면은 불투명하다.
-- `--size-*`, 원시 px 간격, 700 이상 굵기, 숫자로 적은 `z-index`를 새로 쓰지 않는다. 간격 척도 밖의 Tailwind 숫자 단계(`gap-1.5`, `p-px`)와 간격에 쓰는 사용자 속성에 담은 px도 원시 px 간격이다.
+- `--size-*`, 원시 px 간격, 700 이상 굵기(카드 없는 페이지의 세 제목은 700), 숫자로 적은 `z-index`를 새로 쓰지 않는다. 간격 척도 밖의 Tailwind 숫자 단계(`gap-1.5`, `p-px`)와 간격에 쓰는 사용자 속성에 담은 px도 원시 px 간격이다.
 - 지운 별칭(`--glass*`, `--ctrl-xs`~`--ctrl-l`, `--ctl-xs`, `--text-name`, `--text-price`, `--flat`)을 다시 만들지 않는다. 조작부 높이는 `--ctl-*`, 뜨는 면은 `--overlay`, 보합은 `--text-2`다.
 - 스크롤바 모양을 부품에서 따로 정하지 않는다. `scrollbar-width: none`으로 숨기는 것만 된다. Chrome은 `scrollbar-width`나 `scrollbar-color`가 있으면 공통 규칙(`::-webkit-scrollbar`)을 무시한다.
 - 스타일 갈래(`data-style`)를 만들지 않는다.
@@ -51,12 +53,25 @@
 
 ## 페이지 여백과 구획 면
 
-시장 종합, 히트맵, ETF, 매매 복기, 백테스트 다섯 페이지는 아래 틀과 구획 규칙을 따른다.
+시장 종합, 히트맵, ETF, 매매 복기, 백테스트 다섯 페이지는 아래 틀 규칙을 따른다. 구획 면 규칙은 카드 없는 모양을 켜지 않은 페이지의 것이고, 켠 페이지는 [카드 없는 페이지](#카드-없는-페이지)를 따른다.
 
 - [`pageFrame.css`](../../web/src/features/pages/pageFrame.css)의 `.page-frame`과 `.page-frame[data-full-width]`는 데스크톱에서 모두 가로 안쪽 여백 `--s3`(12px)를 쓴다. `.page-stage`의 바깥 여백 `--island-gap`(8px)과 합쳐 1440×900에서 틀 안쪽 기준선은 20px이며, `.desktop-topbar` 내용 시작선과 같다. `.page-frame-status-strip`에는 아래 구분선을 두지 않는다.
 - 카드·표·도식 묶음 같은 구획은 창(`.window-frame`)과 같이 `background: var(--surface)`, `border: 0`, `border-radius: var(--r-l)`을 쓰고, 구획 사이는 `--bg` 바탕 위 간격으로 나눈다. 구획 테두리와 구획 사이 구분선은 두지 않는다.
 - 구획 안쪽 가로 여백은 `--win-pad-x`(`tokens.css`의 `[data-density]`를 따르며 기본 `compact` 밀도에서 12px)다. 맨 왼쪽 열의 줄 시작 위치는 1440×900 `compact` 밀도에서 틀 안쪽 기준선(20px)과 구획 안쪽 기준선(32px) 두 가지로 맞춘다.
 - 굵기와 글자색 단은 위 표의 규칙을 따른다.
+
+## 카드 없는 페이지
+
+[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 지금은 시장 종합이 켜져 있다. 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
+
+| 항목 | 규칙 |
+| --- | --- |
+| 바탕 | 페이지와 둘레가 모두 `--page-bg`다([`pageRail.css`](../../web/src/features/page-rail/pageRail.css)). 페이지 안의 `--bg`도 이 값이고, 전역 `--bg`·`--surface`·`--chart-bg`는 그대로다. |
+| 폭 | 본문은 1656px까지 넓어지고 가운데에 놓인다. `fullWidth` 페이지도 같다. 페이지 제목 시작선은 본문 왼쪽 선과 같다. |
+| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. |
+| 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. |
+| 상자 | 면, 안쪽 여백, 테두리를 두지 않는다. 구획 안 묶음은 32px 간격으로 나눈다. |
+| 시작선 | 1440×900에서 글자와 조작부의 왼쪽 시작선은 20px 하나다. 누르는 줄은 글자를 이 선에 두고 고른 면과 올린 면만 바깥으로 8px 내민다. |
 
 ## 뜨는 틀과 고르기 단추
 
@@ -97,9 +112,10 @@
 | --- | --- |
 | `src/styles/scaleRules.test.ts` | 척도 밖 값이 영역별 기준 파일과 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다). 기준 파일은 `src/styles/*.css`는 시트마다 `src/styles/scale-baseline/<시트 이름>.json`, `src/features/<기능>/`과 `src`의 다른 폴더는 그 폴더의 `scale-baseline.json`, `src` 바로 아래 파일은 `src/scale-baseline.json`이다. 손으로 고치지 않고 `cd web && WRITE_SCALE_BASELINE=1 pnpm exec vitest run src/styles/scaleBaseline.node.test.ts`로 다시 만든다(위반이 0이 된 영역의 파일은 지워진다) |
 | `src/styles/tokens.test.ts` | 새 값, 대비 4.5:1, 색약 구분 |
-| `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양, 글자 위계(창과 다섯 페이지), 뜨는 화면 `PopoverFrame`·`--overlay`·묶음 이름표 색 |
+| `src/styles/styleRules.test.ts` | 카드 없는 페이지의 세 제목 크기·굵기와 전용 글자 크기의 쓰임, 정의되지 않은 토큰, 밀도 표, 열 머리 모양, 글자 위계(창과 다섯 페이지), 뜨는 화면 `PopoverFrame`·`--overlay`·묶음 이름표 색 |
 | `src/styles/selRing.test.ts` | 고른 표시에 밑줄·왼쪽 띠가 없다 |
 | `src/styles/scrollbar.test.ts` | 스크롤바 모양이 `index.css` 한 곳에만 있다 |
 | `src/styles/disabledStyle.test.ts` | 비활성은 투명도 대신 색 |
-| `e2e/design-audit.spec.ts` | 작업 영역과 다섯 페이지 24개 탭·보기의 테두리 변·조작부 높이 가짓수·600 굵기 상한, 작업 영역 등락색 글자, 페이지 왼쪽 기준선 |
+| `e2e/design-audit.spec.ts` | 작업 영역과 다섯 페이지 24개 탭·보기의 테두리 변·조작부 높이 가짓수·600 굵기 상한, 작업 영역 등락색 글자, 페이지 왼쪽 기준선(카드 없는 페이지는 하나, 나머지는 둘) |
+| `e2e/cardless-page.spec.ts` | 카드 없는 페이지의 바탕과 둘레, 다른 페이지로 갈 때 되돌아오는 바탕, 상자 없음, 제목 크기·굵기, 본문 폭 |
 | `e2e/control-density.spec.ts` | 조작부 높이 고정과 밀도별 줄·여백 |

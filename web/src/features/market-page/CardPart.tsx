@@ -59,7 +59,7 @@ export function CardShell({
   return (
     <section className="mk-card" aria-label={title} data-card={card}>
       <header className="mk-card-head">
-        <h3>{title}</h3>
+        <h3 className="page-part-title">{title}</h3>
         <FeedMark received={source} />
         {basis !== undefined && <span className="mk-card-basis">{basis}</span>}
         {controls !== undefined && <span className="mk-card-controls">{controls}</span>}

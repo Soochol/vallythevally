@@ -15,6 +15,12 @@
 .page-frame-status-strip .page-frame-freshness { flex: 1 1 auto; overflow: visible; }
 .page-frame-status-strip .page-frame-freshness .freshness-text { overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; }
 .page-frame-spacer { flex: 1; }
+[data-cardless] .page-frame[data-full-width] { gap: var(--s4); max-width: 1680px; }
+[data-cardless] .page-frame-title { font-size: var(--fs-xl); font-weight: 700; line-height: 1.25; }
+[data-cardless] .page-section-title { margin: 0; color: var(--text); font-size: var(--fs-section); font-weight: 700; line-height: 1.3; }
+[data-cardless] .page-part-title { margin: 0; color: var(--text); font-size: var(--fs-part); font-weight: 700; line-height: 1.3; }
+.page-sections { display: flex; flex-direction: column; gap: var(--s6); min-width: 0; }
+.page-section + .page-section { padding-top: var(--s5); border-top: 1px solid var(--line); }
 .page-topbar .page-frame-title { flex: 0 0 auto; }
 .page-topbar .page-frame-spacer { flex: 1 0 4px; }
 .page-frame-body { display: flex; flex: 1; flex-direction: column; min-width: 0; }

@@ -1,4 +1,4 @@
-import { declarationsOf, scanScript, type SourceFile } from "./styleRules";
+import { declarationsOf, scanScript, type SourceFile, withoutPageTitleWeight } from "./styleRules";
 
 export const SCALE_RULES = ["size-token", "raw-spacing", "backdrop-filter", "bold-weight", "unnamed-z"] as const;
 export type ScaleRule = (typeof SCALE_RULES)[number];
@@ -89,7 +89,7 @@ const SCRIPT_PATTERNS: readonly (readonly [ScaleRule, RegExp])[] = [
 
 export function countScaleViolations(file: SourceFile, spacingVariables: ReadonlySet<string> = collectSpacingVariables([file])): ScaleCounts {
   const isCss = file.path.endsWith(".css");
-  const code = sourceCode(file);
+  const code = sourceCode(withoutPageTitleWeight(file));
   const counts: ScaleCounts = {};
   const add = (rule: ScaleRule, amount = 1) => {
     if (amount > 0) counts[rule] = (counts[rule] ?? 0) + amount;

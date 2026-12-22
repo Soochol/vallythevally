@@ -48,3 +48,9 @@
 
 .page-stage { position: absolute; inset: 0; z-index: var(--z-sticky); margin: var(--island-gap); overflow-x: hidden; overflow-y: auto; border-radius: var(--r-l); background: var(--bg); }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .page-stage { position: static; grid-area: grid; margin: 0; padding: 0 var(--s2) var(--s2); } }
+
+.app-shell[data-cardless] { background: var(--page-bg); }
+[data-cardless] :is(.ui-island, .page-stage) { --bg: var(--page-bg); }
+[data-cardless] .page-topbar .page-find:not(:hover) { background: var(--page-find-bg); }
+[data-cardless] .page-topbar .page-find:hover { box-shadow: var(--ring-line); }
+[data-cardless] .comm-sheet:not([data-sheet-mode="overlay"]) { box-shadow: var(--ring-line); }

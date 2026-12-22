@@ -679,6 +679,52 @@ export function findTextTierViolations(files: readonly SourceFile[]): RuleViolat
   return violations;
 }
 
+export const PAGE_TITLE_SHEET = "/src/features/pages/pageFrame.css";
+const PAGE_TITLE_WEIGHT = "700";
+const PAGE_TITLE_WEIGHT_DECLARATION = "font-weight: 700";
+export const PAGE_TITLE_SIZES: Readonly<Record<string, string>> = {
+  "[data-cardless] .page-frame-title": "--fs-xl",
+  "[data-cardless] .page-section-title": "--fs-section",
+  "[data-cardless] .page-part-title": "--fs-part",
+};
+const PAGE_TITLE_ONLY_SIZE = /--fs-(?:section|part)(?![\w-])/g;
+
+function splitPageTitleRules(file: SourceFile): { titles: ReadonlyMap<string, string>; rest: string } {
+  const titles = new Map<string, string>();
+  if (file.path !== PAGE_TITLE_SHEET) return { titles, rest: file.text };
+  const rest = file.text.replace(BLOCK_COMMENT, "").replace(CSS_RULE_BLOCK, (block: string, selector: string, body: string) => {
+    const name = selector.trim();
+    if (!Object.hasOwn(PAGE_TITLE_SIZES, name)) return block;
+    titles.set(name, body);
+    return "";
+  });
+  return { titles, rest };
+}
+
+export function withoutPageTitleWeight(file: SourceFile): SourceFile {
+  const { titles, rest } = splitPageTitleRules(file);
+  const kept = [...titles].map(([selector, body]) => `${selector} {${body.split(";").filter((declaration) => declaration.trim() !== PAGE_TITLE_WEIGHT_DECLARATION).join(";")}}`);
+  return titles.size === 0 ? file : { path: file.path, text: [rest, ...kept].join("\n") };
+}
+
+export function findPageTitleViolations(files: readonly SourceFile[], tokensPath: string): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (file.path === tokensPath) continue;
+    const { titles, rest } = splitPageTitleRules(file);
+    const code = isStyleSheet(file.path) ? rest.replace(BLOCK_COMMENT, "") : scanScript(rest).code;
+    for (const [token] of code.matchAll(PAGE_TITLE_ONLY_SIZE)) violations.push({ path: file.path, rule: "페이지 제목 전용 글자 크기", detail: token });
+    if (file.path !== PAGE_TITLE_SHEET) continue;
+    for (const [selector, size] of Object.entries(PAGE_TITLE_SIZES)) {
+      const declared = new Map(declarationsOf(`{${titles.get(selector) ?? ""}}`, true).map(({ property, value }) => [property, value.trim()]));
+      const shown = `${declared.get("font-size") ?? "없음"} ${declared.get("font-weight") ?? "없음"}`;
+      const expected = `var(${size}) ${PAGE_TITLE_WEIGHT}`;
+      if (shown !== expected) violations.push({ path: file.path, rule: "페이지 제목 모양", detail: `${selector}: ${shown} (기대: ${expected})` });
+    }
+  }
+  return violations;
+}
+
 export const POPOVER_FRAME_EXCEPTIONS: Readonly<Record<string, string>> = {
   "/src/features/overlay/Tooltip.tsx": "풍선 도움말",
   "/src/ui/DialogParts.tsx": "대화 상자 바탕",

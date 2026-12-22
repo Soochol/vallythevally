@@ -6,6 +6,7 @@
   --mk-axis-w: calc(var(--s6) + var(--s4)); --mk-flow-level: 40px; --mk-flow-main: 132px;
   --mk-plot: 112px; --mk-skeleton-map: 220px; --mk-skeleton-rrg: 260px;
 }
+.phone-mk-content.mk-page { gap: var(--s3); --mk-gap: var(--s3); --mk-card-bg: var(--surface); --mk-card-pad: var(--s3); --mk-well: var(--surface); }
 .phone-mk-connect-wrap { padding: var(--s5) var(--s3); }
 .phone-mk-index-strip { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; border-radius: var(--r-l); background: var(--surface); overflow: hidden; }
 .phone-mk-index-row { display: grid; grid-template-columns: minmax(0, 1fr) 68px auto 62px; align-items: center; gap: var(--s2); width: 100%; min-height: var(--touch-min); padding: var(--s1) var(--s3); border: 0; background: transparent; color: var(--text); text-align: left; font-variant-numeric: tabular-nums; }
@@ -100,6 +101,8 @@ button.phone-mk-index-row[aria-pressed="true"] .phone-mk-index-name { font-weigh
 .phone-mk-sector-more-btn { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: var(--touch-min); padding: 0 var(--s2); border: 0; border-radius: var(--r-m); background: transparent; color: var(--text-2); font-size: var(--fs-s); font-weight: 500; cursor: pointer; }
 .phone-mk-sector-more-btn:active { background: var(--raised); }
 .phone-mk-rrg-wrap { min-width: 0; }
+.phone-mk-rrg-wrap .mk-card-head { margin-bottom: 0; }
+.phone-mk-rrg-wrap .mk-card-head h3 { margin: 0; color: var(--text); font-size: var(--fs-m); font-weight: 500; }
 .phone-mk-rrg-wrap .mk-rrg-layout { grid-template-columns: minmax(0, 1fr); }
 .phone-mk-rrg-wrap .mk-rrg-svg { height: var(--mk-skeleton-rrg); }
 .phone-mk-rrg-wrap .mk-rrg-filter-btn { height: auto; min-height: var(--touch-min); padding: 0 var(--s3); }

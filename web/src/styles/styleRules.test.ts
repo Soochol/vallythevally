@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { COLUMN_HEAD_EXCEPTION_CLASSES, findAccentTextViolations, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMenuHeadingColorViolations, findMotionLiteralViolations, findOverlaySurfaceViolations, findPopoverFrameViolations, findStickyStripBgViolations, findTextTierViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, POPOVER_FRAME_EXCEPTIONS, TITLE_HEAD_CLASSES, type SourceFile } from "./styleRules";
+import { COLUMN_HEAD_EXCEPTION_CLASSES, findAccentTextViolations, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMenuHeadingColorViolations, findMotionLiteralViolations, findOverlaySurfaceViolations, findPageTitleViolations, findPopoverFrameViolations, findStickyStripBgViolations, findTextTierViolations, findUi2Violations, findUndefinedTokens, findUnhintedTextSizes, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, PAGE_TITLE_SHEET, PAGE_TITLE_SIZES, parseControlDensityTable, POPOVER_FRAME_EXCEPTIONS, TITLE_HEAD_CLASSES, type SourceFile } from "./styleRules";
 
+import { isScaledSource } from "./scaleRules";
 import DESIGN_SYSTEM from "../../design-system.md?raw";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
@@ -691,6 +692,39 @@ describe("강조색 글자 사용 금지 규칙", () => {
 
   it("지금 저장소에서 --accent 글자색 사용이 0건이다", () => {
     expect(findAccentTextViolations(sources)).toEqual([]);
+  });
+});
+
+describe("카드 없는 페이지 제목 규칙", () => {
+  const titleSheet = (override: Readonly<Record<string, string>> = {}): SourceFile => ({
+    path: PAGE_TITLE_SHEET,
+    text: Object.entries(PAGE_TITLE_SIZES).map(([selector, size]) => `${selector} { ${override[selector] ?? `font-size: var(${size}); font-weight: 700;`} }`).join("\n"),
+  });
+
+  it("세 제목의 크기나 굵기가 다르거나 규칙이 없으면 잡는다", () => {
+    expect(findPageTitleViolations([titleSheet()], TOKENS_PATH)).toEqual([]);
+    const changed = titleSheet({ "[data-cardless] .page-section-title": "font-size: var(--fs-h); font-weight: 600;", "[data-cardless] .page-part-title": "" });
+    expect(findPageTitleViolations([changed], TOKENS_PATH).map((violation) => violation.detail)).toEqual([
+      "[data-cardless] .page-section-title: var(--fs-h) 600 (기대: var(--fs-section) 700)",
+      "[data-cardless] .page-part-title: 없음 없음 (기대: var(--fs-part) 700)",
+    ]);
+  });
+
+  it("제목 전용 크기를 다른 규칙이나 화면 코드가 쓰면 잡는다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/features/x/x.css", text: ".x { font-size: var(--fs-section); }" },
+      { path: "/src/features/x/X.tsx", text: 'const x = <b style={{ fontSize: "var(--fs-part)" }} />;' },
+      { ...titleSheet(), text: `${titleSheet().text} .page-note { font-size: var(--fs-part); }` },
+    ];
+    expect(findPageTitleViolations(files, TOKENS_PATH).map((violation) => `${violation.path} ${violation.detail}`)).toEqual([
+      "/src/features/x/x.css --fs-section",
+      "/src/features/x/X.tsx --fs-part",
+      `${PAGE_TITLE_SHEET} --fs-part`,
+    ]);
+  });
+
+  it("지금 저장소의 페이지 제목은 정한 크기와 굵기이고 전용 크기를 다른 곳에서 쓰지 않는다", () => {
+    expect(findPageTitleViolations(sources.filter(({ path }) => isScaledSource(path)), TOKENS_PATH)).toEqual([]);
   });
 });
 

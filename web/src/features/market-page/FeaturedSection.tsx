@@ -73,7 +73,7 @@ function FeaturedCard<T extends string>({
   return (
     <section className="mk-card" aria-label={title} data-card={id}>
       <header className="mk-card-head">
-        <h3>{title}</h3>
+        <h3 className="page-part-title">{title}</h3>
         {list.status === "ok" && (
           <span className="mk-card-meta mk-num" data-testid="featured-total">{formatCount(list.value.total)}{list.value.truncated ? "+" : ""}종목</span>
         )}

@@ -5,10 +5,10 @@ import { sectionDomId, type MarketSectionDef } from "./marketSections";
 export function MarketSection({ section, meta, pills, sectionRef, children }: { section: MarketSectionDef; meta?: ReactNode; pills?: ReactNode; sectionRef?: RefObject<HTMLElement | null>; children: ReactNode }) {
   const titled = !("heading" in section) || section.heading !== false;
   return (
-    <section ref={sectionRef} id={sectionDomId(section.id)} className="mk-section" data-section={section.id} data-group={section.group} aria-label={section.title}>
+    <section ref={sectionRef} id={sectionDomId(section.id)} className="mk-section page-section" data-section={section.id} data-group={section.group} aria-label={section.title}>
       {titled && (
         <header className="mk-section-head">
-          <h2>{section.title}</h2>
+          <h2 className="page-section-title">{section.title}</h2>
           {meta !== undefined && <span className="mk-section-meta">{meta}</span>}
         </header>
       )}

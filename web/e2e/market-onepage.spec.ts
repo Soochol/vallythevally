@@ -4,8 +4,8 @@ import { card, main, marketCol, openView, section, viewButton } from "./fixtures
 import { expect, test } from "./harness";
 
 const GAP_PX = 32;
-const TITLE_PX = 20;
-const MAX_RATIO = 4.3;
+const TITLE_PX = 24;
+const MAX_RATIO = 4.5;
 const MAX_CARD_HEIGHT_PX = 353;
 
 const SECTION_IDS = ["top", "detail", "leaders", "turnoverCredit", "sectors", "breadth", "featured", "disclosures"] as const;
@@ -62,7 +62,7 @@ async function offsetBelowBar(page: Page, target: Locator): Promise<number> {
 test.describe("1440×900 한 장 구성", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("탭 없이 구획이 정해진 차례로 쌓이고, 제목은 20px이며 구획 사이는 32px이다. 카드 안에 스크롤이 없고 길이 비율은 4.3 이하다", async ({ page }, testInfo) => {
+  test("탭 없이 구획이 정해진 차례로 쌓이고, 제목은 24px이며 구획 사이는 32px 여백과 1px 선이다. 카드 안에 스크롤이 없고 길이 비율은 4.5 이하다", async ({ page }, testInfo) => {
     await loaded(page);
     await expect(main(page).getByRole("tab")).toHaveCount(0);
     await expect(main(page).locator(".mk-section").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-section")))).resolves.toEqual([...SECTION_IDS]);
@@ -75,6 +75,8 @@ test.describe("1440×900 한 장 구성", () => {
     const gaps = boxes.slice(1).map((box, index) => Math.round(box.top - boxes[index]!.bottom));
     evidence("구획 사이 간격(px)", gaps);
     expect(new Set(gaps)).toEqual(new Set([GAP_PX]));
+    const lines = await main(page).locator(".mk-section").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).borderTopWidth));
+    expect(lines).toEqual(["0px", ...SECTION_TITLES.map(() => "1px")]);
 
     const scrolling = await main(page).evaluate((root) =>
       [...root.querySelectorAll<HTMLElement>("*")]
