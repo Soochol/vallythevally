@@ -10,6 +10,7 @@
 .eb-more { align-self: flex-start; margin-top: var(--s3); }
 .eb-page [data-tone="up"], .eb-tip [data-tone="up"], .eb-table [data-tone="up"] { color: var(--up); }
 .eb-page [data-tone="down"], .eb-tip [data-tone="down"], .eb-table [data-tone="down"] { color: var(--down); }
+.page-frame-freshness [data-tone="failed"] { color: var(--warning); }
 .eb-page [data-tone="flat"], .eb-tip [data-tone="flat"], .eb-table [data-tone="flat"] { color: var(--text-2); }
 .eb-page b { font-weight: 500; }
 .eb-page .eb-row-value, .eb-page .eb-fund-value, .eb-page .eb-money dd, .eb-page .eb-flow-name span { font-variant-numeric: tabular-nums; }
