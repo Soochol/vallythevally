@@ -98,10 +98,15 @@ test("수급 상위는 외국인·기관 순매수 상위를 탭 없이 나란�
   await expect(institution).toContainText("기관 순매수 상위");
   await expect(foreign.locator("[data-home-symbol='005930']")).toContainText("+1,200억");
   await expect(institution.locator("[data-home-symbol='028260']")).toContainText("삼성물산");
-  const foreignBox = (await foreign.boundingBox())!;
-  const institutionBox = (await institution.boundingBox())!;
-  expect(Math.abs(foreignBox.y - institutionBox.y)).toBeLessThanOrEqual(1);
-  expect(institutionBox.x).toBeGreaterThan(foreignBox.x + foreignBox.width - 1);
+  const boxes = await investors.locator(".home-pair-grid").evaluate((grid) =>
+    [...grid.querySelectorAll("[data-home-ranking-list]")].map((list) => {
+      const rect = list.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, right: rect.right };
+    }),
+  );
+  expect(boxes).toHaveLength(2);
+  expect(Math.abs(boxes[0]!.y - boxes[1]!.y)).toBeLessThanOrEqual(1);
+  expect(boxes[1]!.x).toBeGreaterThan(boxes[0]!.right - 1);
 
   await foreign.locator("[data-home-symbol='000660']").click();
   await expect(page).toHaveURL(/\/$/);

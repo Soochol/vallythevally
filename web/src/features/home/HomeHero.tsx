@@ -1,8 +1,6 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef } from "react";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import { useElementSize } from "../heatmap-page/useElementSize";
-import { LoginPopover } from "../landing/LoginPopover";
-import { useLoginStart } from "../landing/useLoginStart";
 import { formatLevel, signedPoints, signedRate } from "../market-page/marketFormat";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { Badge, type BadgeTone } from "../ui/Badge";
@@ -10,6 +8,7 @@ import { panelDomId, tabDomId, Tabs } from "../ui/Tabs";
 import { useSelectionStore } from "../../stores/selection";
 import { SearchIcon } from "../../ui/icons";
 import { HomeHeroChart } from "./HomeHeroChart";
+import { HomeLoginButton } from "./HomeLoginButton";
 import { HomeTape } from "./HomeTape";
 import {
   buildIntradayChartGeometry,
@@ -54,35 +53,6 @@ export interface HomeHeroProps {
   readonly sentence: readonly HomeFlowClause[];
   readonly tapeRows: readonly RankingRow[];
   readonly onPickRow: (row: RankingRow) => void;
-}
-
-function HeroLogin() {
-  const [open, setOpen] = useState(false);
-  const anchor = useRef<HTMLButtonElement>(null);
-  const { leaving, error, login } = useLoginStart();
-  return (
-    <>
-      <button
-        ref={anchor}
-        type="button"
-        className="btn btn-primary home-hero-login"
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-      >
-        로그인하고 시작하기
-      </button>
-      {open && (
-        <LoginPopover
-          anchor={anchor}
-          failure={null}
-          leaving={leaving}
-          error={error}
-          onLogin={(provider) => void login(provider)}
-          onClose={() => setOpen(false)}
-        />
-      )}
-    </>
-  );
 }
 
 function HeroPlot({ chart, row, animate }: { chart: HomeHeroChartState; row: HomeIndexRow; animate: boolean }) {
@@ -203,7 +173,7 @@ export function HomeHero({
               <SearchIcon size={18} />
               종목 이름이나 코드로 찾기
             </button>
-            {variant === "full" && <HeroLogin />}
+            {variant === "full" && <HomeLoginButton className="home-hero-login" />}
           </div>
         </div>
         <HeroPlot chart={chart} row={selectedRow} animate={animate} />

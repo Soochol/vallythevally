@@ -7,9 +7,10 @@ export const US_INDEX_FUTURES_QUERY_KEY = ["market-overview", "us-index-futures"
 export const fetchUsIndexFutures = (signal?: AbortSignal): Promise<UsIndexFuturesSnapshot> =>
   getJson<UsIndexFuturesSnapshot>("/api/market-overview/us-index-futures", signal);
 
-export function useUsIndexFutures() {
+export function useUsIndexFutures(options: { readonly enabled?: boolean } = {}) {
   return useQuery({
     queryKey: US_INDEX_FUTURES_QUERY_KEY,
+    enabled: options.enabled ?? true,
     queryFn: ({ signal }) => fetchUsIndexFutures(signal),
     refetchInterval: 30_000,
     staleTime: 15_000,

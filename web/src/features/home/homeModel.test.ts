@@ -21,6 +21,8 @@ import {
   type HomeInvestorRow,
   pointOnPolyline,
   resolveHomeMarketMeta,
+  activeHomeSection,
+  homeNavItems,
 } from "./homeModel";
 
 const kospiCard: MarketOverviewIndexCard = {
@@ -413,5 +415,32 @@ describe("홈 2차 구획 모델", () => {
     expect(metric.primary).toBe("+1,200억");
     expect(metric.secondary).toBe("70,000");
     expect(metric.rate.tone).toBe("up");
+  });
+});
+
+describe("홈 구획 바로가기", () => {
+  test("로그아웃이면 작업 영역 바로가기를 끝에 더한다", () => {
+    expect(homeNavItems(false).map((item) => item.id)).toEqual(["indices", "flow", "ranking", "themes", "investors", "etf", "community"]);
+    expect(homeNavItems(true).at(-1)).toEqual({ id: "workspace", label: "작업 영역" });
+  });
+
+  test("기준선 위로 올라간 마지막 구획을 고르고, 아무 구획도 닿지 않으면 고르지 않는다", () => {
+    const tops = [
+      { id: "indices", top: -400 },
+      { id: "flow", top: 40 },
+      { id: "ranking", top: 500 },
+    ] as const;
+    expect(activeHomeSection(tops, 80, false)).toBe("flow");
+    expect(activeHomeSection(tops, 20, false)).toBe("indices");
+    expect(activeHomeSection(tops.map((t) => ({ ...t, top: t.top + 1000 })), 80, false)).toBeNull();
+  });
+
+  test("끝까지 내리면 마지막 구획을 고른다", () => {
+    const tops = [
+      { id: "etf", top: -200 },
+      { id: "community", top: 300 },
+    ] as const;
+    expect(activeHomeSection(tops, 80, true)).toBe("community");
+    expect(activeHomeSection([{ id: "etf", top: 300 }], 80, true)).toBeNull();
   });
 });
