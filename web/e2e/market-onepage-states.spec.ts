@@ -190,6 +190,92 @@ test("특징 종목 목록이 연속 조회 상한으로 잘리면 N+종목으�
   await expect(card(page, "VI 발동").getByTestId("featured-total")).toHaveText("13종목");
 });
 
+const emptyNetLeadersReply = (investor: string, receivedAt: number) => ({
+  investor,
+  receivedAt,
+  source: "kiwoom",
+  kospi: { netBuy: [], netSell: [] },
+  kosdaq: { netBuy: [], netSell: [] },
+});
+
+test.describe("순매수 상위 종목 장중 잠정 집계 대기 안내", () => {
+  test.describe("장 초반 09:07", () => {
+    test.use({ clockStart: "20261222090700" });
+
+    test("정규장 중 네 목록이 모두 비어 있으면 단일 대기 안내를 보이고 4열과 빈 상자 아이콘을 숨긴다", async ({ page, scenario }) => {
+      scenario.on(
+        (url) => url.pathname === "/api/market-overview/net-leaders",
+        (request) => {
+          const investor = new URL(request.url()).searchParams.get("investor") ?? "foreign";
+          return { body: emptyNetLeadersReply(investor, Math.floor(scenario.now / 1000)) };
+        },
+      );
+      await page.clock.install({ time: scenario.now });
+      await loadedPage(page);
+      const leaders = section(page, "leaders");
+      await leaders.scrollIntoViewIfNeeded();
+      const box = leaders.getByTestId("net-leaders");
+      await expect(box).toHaveCount(1);
+      const waiting = box.locator('.ui-state[data-kind="waiting"]');
+      await expect(waiting).toBeVisible();
+      await expect(waiting).toContainText("장중 잠정 집계를 기다리는 중입니다");
+      await expect(waiting).toContainText("대기 중");
+      await expect(waiting.locator(".ui-state-icon")).toHaveCount(0);
+      await expect(box.locator(".mk-quad-col")).toHaveCount(0);
+    });
+  });
+
+  test.describe("장중 09:32 주체별 분기", () => {
+    test.use({ clockStart: "20261222093200" });
+
+    test("외국인 목록은 4열 5종목을 유지하고 비어 있는 기관계로 전환하면 단일 대기 안내를 보인다", async ({ page, scenario }) => {
+      scenario.on(
+        (url) => url.pathname === "/api/market-overview/net-leaders" && url.searchParams.get("investor") === "institution",
+        () => ({ body: emptyNetLeadersReply("institution", Math.floor(scenario.now / 1000)) }),
+      );
+      await page.clock.install({ time: scenario.now });
+      await loadedPage(page);
+      const leaders = section(page, "leaders");
+      await leaders.scrollIntoViewIfNeeded();
+      const box = leaders.getByTestId("net-leaders");
+      await expect(box.locator(".mk-quad-col")).toHaveCount(4);
+      for (let i = 0; i < 4; i++) {
+        await expect(box.locator(".mk-quad-col").nth(i).locator(".mk-rank-row")).toHaveCount(5);
+      }
+      await leaders.getByRole("button", { name: "기관계", exact: true }).click();
+      await expect(box.locator('.ui-state[data-kind="waiting"]')).toBeVisible();
+      await expect(box.locator('.ui-state[data-kind="waiting"]')).toContainText("장중 잠정 집계를 기다리는 중입니다");
+      await expect(box.locator(".mk-quad-col")).toHaveCount(0);
+    });
+  });
+
+  test.describe("장 마감 뒤 16:00", () => {
+    test.use({ clockStart: "20261222160000" });
+
+    test("장 마감 뒤 네 목록이 비어 있으면 4열마다 종목이 없습니다를 보인다", async ({ page, scenario }) => {
+      scenario.on(
+        (url) => url.pathname === "/api/market-overview/net-leaders",
+        (request) => {
+          const investor = new URL(request.url()).searchParams.get("investor") ?? "foreign";
+          return { body: emptyNetLeadersReply(investor, Math.floor(scenario.now / 1000)) };
+        },
+      );
+      await page.clock.install({ time: scenario.now });
+      await loadedPage(page);
+      const leaders = section(page, "leaders");
+      await leaders.scrollIntoViewIfNeeded();
+      const box = leaders.getByTestId("net-leaders");
+      await expect(box.locator(".mk-quad-col")).toHaveCount(4);
+      await expect(box.locator('.ui-state[data-kind="waiting"]')).toHaveCount(0);
+      for (let i = 0; i < 4; i++) {
+        const empty = box.locator(".mk-quad-col").nth(i).locator('.ui-state[data-kind="none"]');
+        await expect(empty).toBeVisible();
+        await expect(empty).toContainText("종목이 없습니다");
+      }
+    });
+  });
+});
+
 test.describe("390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
