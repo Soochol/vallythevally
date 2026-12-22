@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useState } from "react";
 import { useInView } from "../market-page/useInView";
 
-const SEEN_MARGIN = "0px";
+const SEEN_MARGIN = "-44px 0px 0px 0px";
 
 export function useSeen(ref: RefObject<HTMLElement | null>): { readonly inView: boolean; readonly seen: boolean } {
   const inView = useInView(ref, { rootMargin: SEEN_MARGIN });

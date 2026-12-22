@@ -19,6 +19,7 @@ import { HomeEtfFlows } from "./HomeEtfFlows";
 import { HomeHero, type HomeHeroChartState } from "./HomeHero";
 import { HomeIndexCards } from "./HomeIndexCards";
 import { HomeMoneyFlow } from "./HomeMoneyFlow";
+import { HomeMoveReasons } from "./HomeMoveReasons";
 import { HomeNetBuyLeaders } from "./HomeNetBuyLeaders";
 import { HomeRankingBoard } from "./HomeRankingBoard";
 import { HomeReveal } from "./HomeReveal";
@@ -159,6 +160,9 @@ export function HomePage() {
         </HomeReveal>
         <HomeReveal animate={animate}>
           <HomeRankingBoard tradeAmount={tradeAmount} onPickRow={onPickRow} onPickWhale={onPickWhale} />
+        </HomeReveal>
+        <HomeReveal animate={animate}>
+          <HomeMoveReasons onPickSymbol={sendSymbol} />
         </HomeReveal>
         <HomeReveal animate={animate}>
           <HomeThemes />
