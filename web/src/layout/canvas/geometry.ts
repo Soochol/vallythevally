@@ -15,14 +15,17 @@ export const toPx = (rect: Rect, area: Area): Rect => ({ x: rect.x * area.w, y: 
 
 export const toRatio = (rect: Rect, area: Area): Rect => ({ x: rect.x / area.w, y: rect.y / area.h, w: rect.w / area.w, h: rect.h / area.h });
 
-export function minWindowSize(kind: WindowKind, density: Density = DEFAULT_DENSITY): Size {
-  const { w, h } = contentMinSize(kind, density);
+export function minWindowSize(kind: WindowKind, density: Density = DEFAULT_DENSITY, minWidth?: number): Size {
+  const { w, h } = contentMinSize(kind, density, minWidth);
   return { w, h: h + WINDOW_HEAD_HEIGHT };
 }
 
-export function effectiveMinWindowSize(kind: WindowKind, area: Area, density: Density = DEFAULT_DENSITY): Size {
-  const min = minWindowSize(kind, density);
-  return isLadderKind(kind) ? { w: min.w, h: Math.min(min.h, area.h) } : min;
+export function effectiveMinWindowSize(kind: WindowKind, area: Area, density: Density = DEFAULT_DENSITY, minWidth?: number): Size {
+  const base = minWindowSize(kind, density);
+  const min = minWindowSize(kind, density, minWidth);
+  const w = min.w > base.w ? Math.min(min.w, Math.max(base.w, area.w)) : min.w;
+  const h = isLadderKind(kind) ? Math.min(min.h, area.h) : min.h;
+  return w === min.w && h === min.h ? min : { w, h };
 }
 
 export const clamp = (value: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, value));

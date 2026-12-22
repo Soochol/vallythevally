@@ -1,8 +1,9 @@
 import { useEffect, useRef } from "react";
 import { effectiveMinWindowSize, type Area, type Size } from "../../layout/canvas/geometry";
 import { moveRect, resizeRect, type Guides, type ResizeHandle } from "../../layout/canvas/snap";
+import type { WindowRef } from "../../layout/kinds";
 import type { Rect } from "../../layout/placement";
-import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
+import { currentWatchMinWidth, useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { ladderDensity } from "../../stores/ui";
 import { watchPointerCapture } from "./pointerCapture";
@@ -35,8 +36,18 @@ export const topologyOf = (windows: readonly WindowState[]): string => windows.m
 export const isInteractiveTarget = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("button, input, a, select") !== null;
 
+function fallbackMinSize(window: WindowState, area: Area): Size {
+  const minWidth = window.kind === "watchlist" ? currentWatchMinWidth(window.grid) : undefined;
+  return effectiveMinWindowSize(window.kind, area, ladderDensity(), minWidth);
+}
+
+export function minSizeFor(window: WindowState, refs: readonly WindowRef[], area: Area): Size {
+  const ref = refs.find((candidate) => candidate.id === window.id);
+  return effectiveMinWindowSize(window.kind, area, ref?.ladderDensity ?? ladderDensity(), ref?.minWidth);
+}
+
 export function minimumWindowNotice(window: WindowState, area: Area, minSize?: Size): void {
-  const min = minSize ?? effectiveMinWindowSize(window.kind, area, ladderDensity());
+  const min = minSize ?? fallbackMinSize(window, area);
   useSelectionStore
     .getState()
     .showToast(`${windowName(useLayoutStore.getState().layout.windows, window)} 창은 ${Math.round(min.w)}×${Math.round(min.h)}보다 작게 줄일 수 없습니다`);
@@ -53,7 +64,7 @@ export function applyArrowGeometry(
 ): { rect: Rect; guides: Guides; atMinimum: boolean } {
   if (resize) {
     const handle: ResizeHandle = offset.x ? "e" : "s";
-    return resizeRect(rect, handle, offset, minSize ?? effectiveMinWindowSize(window.kind, area, ladderDensity()), others, area);
+    return resizeRect(rect, handle, offset, minSize ?? fallbackMinSize(window, area), others, area);
   }
   return { ...moveRect(rect, offset, others, area), atMinimum: false };
 }

@@ -35,19 +35,18 @@ import {
 import { bringToFront, fitCanvas } from "../layout/canvas/arrange";
 import type { Area } from "../layout/canvas/geometry";
 import { attachFloat, closeDockWindow, floatOfWindow, frontFloat, reconcileOrigins, type DockOrigins } from "../layout/dock/floats";
-import { fitDock, type WindowList } from "../layout/dock/fit";
+import { fitDock } from "../layout/dock/fit";
 import type { Size } from "../layout/dock/geometry";
 import { placeBeside } from "../layout/dock/split";
 import { findGroup, groupOfWindow, putTab, selectTab } from "../layout/dock/tree";
 import { duplicateRefusal } from "../layout/duplicate";
-import { canCreateWindow, isLadderKind, MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowId, type WindowIdentity, type WindowRef } from "../layout/kinds";
+import { canCreateWindow, MAX_WINDOWS, windowId, WINDOW_KINDS, type WindowId, type WindowIdentity } from "../layout/kinds";
 import type { CanvasPlacement, DockPlacement, Placement } from "../layout/placement";
 import { isIndexCode } from "../lib/symbol";
 import type { BrokerBoardScope, BrokerCards, BrokerView } from "../layout/windows/brokerPrefs";
 import type { ProgramNetUnit, TradesFigure } from "../layout/windows/summaryFigures";
 import { addSymbolToTapeMatrixFields, patchTapeMatrixFields, type TapeMatrixAddResult, type TapeMatrixWindowPatch } from "../layout/windows/tapeMatrixConfig";
 import type { WatchGrid } from "../layout/windows/watchGrid";
-import type { Density } from "../persist/density";
 import { hydrateBrokerBoardScopes, writeBrokerBoardScopes } from "../persist/brokerBoardScopes";
 import { readDockOrigins, writeDockOrigins } from "../persist/dockOrigins";
 import { writeGroupSymbols, type GroupSymbols } from "../persist/groupSymbols";
@@ -106,21 +105,17 @@ import {
   returnToArrangementStep,
 } from "./layoutMutations";
 import { usePersistStore } from "./persist";
-import { ladderDensity, useUiStore } from "./ui";
+import { useUiStore } from "./ui";
 import { reclaimWindow, swapReclaimedWindow, type ReclaimedWindow } from "./windowReclaim";
+import { windowRefs } from "./windowRefs";
 
 export * from "./layoutLinks";
 export * from "./layoutModel";
 export type { GroupSymbols } from "../persist/groupSymbols";
 export type { ReclaimedWindow } from "./windowReclaim";
+export { currentWatchMinWidth, windowRefs, type WindowRefOptions } from "./windowRefs";
 
 export const useWindowName = (window: WindowIdentity): string => useLayoutStore((s) => windowName(s.layout.windows, window));
-
-export function windowRefs(windows: readonly WindowState[], density: Density = ladderDensity()): WindowList {
-  const [first, ...rest] = windows.map(({ id, kind }): WindowRef => ({ id, kind, ladderDensity: isLadderKind(kind) ? density : undefined }));
-  if (!first) throw new Error("창이 없는 레이아웃은 배치할 수 없습니다");
-  return [first, ...rest];
-}
 
 export const fittedDock = (layout: EditableLayout): DockPlacement => fitDock(layout.placement.dock, windowRefs(layout.windows));
 

@@ -31,7 +31,7 @@ function rateWidthChange(kinds: readonly WindowKind[], width: number, show: bool
 const ladderWindows = (windows: readonly WindowRef[]): readonly WindowRef[] => windows.filter(({ kind }) => isLadderKind(kind));
 
 function widened(stored: Rect, drawn: Rect, window: WindowRef, change: number, area: Area): Rect {
-  const w = Math.max(minWindowSize(window.kind, window.ladderDensity).w, drawn.w + change);
+  const w = Math.max(minWindowSize(window.kind, window.ladderDensity, window.minWidth).w, drawn.w + change);
   return { ...stored, x: drawn.x / area.w, w: w / area.w };
 }
 

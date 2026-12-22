@@ -1,15 +1,17 @@
 import type { ReactNode } from "react";
 import { MINUS } from "../../lib/format";
 
-export type ChangeDirection = "up" | "down" | "flat";
+export {
+  LIST_COLUMN_GAP,
+  LIST_EDGE,
+  LIST_MARK_WIDTH,
+  LIST_NAME_COMFORT,
+  LIST_NAME_MIN,
+  LIST_PRICE_WIDTH,
+  LIST_QUOTE_WIDTH,
+} from "../../layout/listMetrics";
 
-export const LIST_PRICE_WIDTH = 76;
-export const LIST_QUOTE_WIDTH = 112;
-export const LIST_MARK_WIDTH = 30;
-export const LIST_NAME_MIN = 96;
-export const LIST_NAME_COMFORT = 150;
-export const LIST_COLUMN_GAP = 8;
-export const LIST_EDGE = 12;
+export type ChangeDirection = "up" | "down" | "flat";
 
 export const LIST_PAIR_ROW_HEIGHT = "h-[var(--row-pair-h)]";
 

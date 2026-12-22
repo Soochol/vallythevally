@@ -4,13 +4,17 @@ import { toRatio, workArea } from "../../layout/canvas/geometry";
 import { growForLadderDensity } from "../../layout/ladderHeight";
 import { shiftForLadderRate, type DockMemory } from "../../layout/ladderRate";
 import { placementForMode, type LayoutMode, type PlacementRoom } from "../../layout/modes";
+import type { WindowId } from "../../layout/kinds";
 import type { CanvasPlacement, DockPlacement } from "../../layout/placement";
+import { growForWatchWidth } from "../../layout/watchWidth";
 import { resolveLadderDensity, type LadderSpacing } from "../../layout/windows/orderSettings";
 import { appliedDensity, chooseDensity, densityStep, type Density } from "../../persist/density";
 import { useLayoutStore, windowRefs } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { ladderDensity, useUiStore } from "../../stores/ui";
 import { currentDockGap } from "./size";
+
+export const undersizedWindowNotice = (count: number): string => `자리가 작아 창 ${count}개의 최소 크기를 지킬 수 없습니다`;
 
 export function workspacePlacementRoom(): PlacementRoom | null {
   const area = useLayoutStore.getState().workspaceArea;
@@ -64,9 +68,49 @@ export function setLadderSpacing(spacing: LadderSpacing) {
 }
 
 export function setGlobalDensity(density: Density) {
+  const prevGlobal = appliedDensity();
+  const prevLadder = ladderDensity();
   const { prefs } = useUiStore.getState();
-  growIfWidening(ladderDensity(), resolveLadderDensity(prefs.orderSettings.ladderDensity, density));
+  const nextLadder = resolveLadderDensity(prefs.orderSettings.ladderDensity, density);
+  const growHeight = densityStep(nextLadder) > densityStep(prevLadder);
+  const growWidth = densityStep(density) > densityStep(prevGlobal);
+  const room = growHeight || growWidth ? workspacePlacementRoom() : null;
+  if (room) {
+    const mode = prefs.placementMode;
+    const state = useLayoutStore.getState();
+    const undersized = growWidth
+      ? growForWatchWidth(state.layout.placement, {
+          windows: windowRefs(state.layout.windows, nextLadder, { listDensity: density }),
+          mode,
+          room,
+        }).undersized
+      : 0;
+    state.reshapePlacements(({ windows, placement }) => {
+      const refs = windowRefs(windows, nextLadder, { listDensity: density });
+      const afterHeight = growHeight ? growForLadderDensity(placement, { windows: refs, mode, room }) : placement;
+      return growWidth ? growForWatchWidth(afterHeight, { windows: refs, mode, room }).placement : afterHeight;
+    });
+    if (undersized > 0) useSelectionStore.getState().showToast(undersizedWindowNotice(undersized));
+  }
   chooseDensity(density);
+}
+
+export function widenWatchWindow(id: WindowId) {
+  const room = workspacePlacementRoom();
+  if (!room) return;
+  const mode = useUiStore.getState().prefs.placementMode;
+  const targetIds = new Set<WindowId>([id]);
+  const state = useLayoutStore.getState();
+  const { undersized } = growForWatchWidth(state.layout.placement, {
+    windows: windowRefs(state.layout.windows),
+    targetIds,
+    mode,
+    room,
+  });
+  state.reshapePlacements(({ windows, placement }) =>
+    growForWatchWidth(placement, { windows: windowRefs(windows), targetIds, mode, room }).placement,
+  );
+  if (undersized > 0) useSelectionStore.getState().showToast(undersizedWindowNotice(undersized));
 }
 
 export function tidyCanvas() {
@@ -81,7 +125,7 @@ export function tidyCanvas() {
     ...(current?.alwaysOnTop?.length ? { alwaysOnTop: current.alwaysOnTop } : {}),
   };
   state.arrange({ windows: state.layout.windows, placement: { ...state.layout.placement, canvas } });
-  if (undersized) useSelectionStore.getState().showToast(`자리가 작아 창 ${undersized}개의 최소 크기를 지킬 수 없습니다`);
+  if (undersized) useSelectionStore.getState().showToast(undersizedWindowNotice(undersized));
 }
 
 export function equalizeDockSizes() {

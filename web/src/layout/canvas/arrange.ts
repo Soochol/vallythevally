@@ -8,8 +8,8 @@ export const SIDE_COLUMN_WIDTH = 300;
 
 const sameSpot = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;
 
-export function placeNewWindow(kind: WindowKind, others: readonly Rect[], area: Area, density: Density = DEFAULT_DENSITY): Rect {
-  const min = effectiveMinWindowSize(kind, area, density);
+export function placeNewWindow(kind: WindowKind, others: readonly Rect[], area: Area, density: Density = DEFAULT_DENSITY, minWidth?: number): Rect {
+  const min = effectiveMinWindowSize(kind, area, density, minWidth);
   const wanted = kindSpec(kind).defaultSize;
   const w = Math.max(min.w, Math.min(wanted.w, area.w));
   const h = Math.max(min.h, Math.min(wanted.h, area.h));
@@ -37,14 +37,30 @@ function packColumns(windows: readonly WindowRef[], height: number): Column[] {
   return columns;
 }
 
-function columnWidths(charts: number, sides: number, gap: number, area: Area): { chart: number; side: number } {
-  const available = area.w - Math.max(0, charts + sides - 1) * gap;
-  if (charts === 0) return { chart: 0, side: available / sides };
+function sideColumnWidth(column: Column): number {
+  return Math.max(
+    SIDE_COLUMN_WIDTH,
+    ...column.windows.map((window) => minWindowSize(window.kind, window.ladderDensity, window.minWidth).w),
+  );
+}
+
+function columnWidths(charts: number, sideColumns: readonly Column[], gap: number, area: Area): { chart: number; sides: number[] } {
+  const available = area.w - Math.max(0, charts + sideColumns.length - 1) * gap;
+  const wantedSides = sideColumns.map(sideColumnWidth);
+  const sideTotal = wantedSides.reduce((sum, w) => sum + w, 0);
+  if (charts === 0) {
+    if (sideColumns.length === 0) return { chart: 0, sides: [] };
+    if (sideTotal <= available) {
+      const extra = (available - sideTotal) / sideColumns.length;
+      return { chart: 0, sides: wantedSides.map((w) => w + extra) };
+    }
+    const scale = available / sideTotal;
+    return { chart: 0, sides: wantedSides.map((w) => w * scale) };
+  }
   const chartMin = minWindowSize("chart").w;
-  const sideTotal = sides * SIDE_COLUMN_WIDTH;
-  if (available - sideTotal >= charts * chartMin) return { chart: (available - sideTotal) / charts, side: SIDE_COLUMN_WIDTH };
+  if (available - sideTotal >= charts * chartMin) return { chart: (available - sideTotal) / charts, sides: wantedSides };
   const scale = available / (sideTotal + charts * chartMin);
-  return { chart: chartMin * scale, side: SIDE_COLUMN_WIDTH * scale };
+  return { chart: chartMin * scale, sides: wantedSides.map((w) => w * scale) };
 }
 
 const MIN_SIZE_TOLERANCE = 1e-6;
@@ -54,7 +70,7 @@ export function tidyWindows(windows: readonly WindowRef[], area: Area): { rects:
   const sideColumns = packColumns(windows.filter((window) => window.kind !== "chart"), area.h);
   const columns = chartColumns.length + sideColumns.length;
   const gap = Math.min(WINDOW_GAP, area.w / (2 * columns));
-  const widths = columnWidths(chartColumns.length, sideColumns.length, gap, area);
+  const widths = columnWidths(chartColumns.length, sideColumns, gap, area);
   const rects = new Map<WindowId, Rect>();
   let undersized = 0;
   let x = 0;
@@ -62,7 +78,7 @@ export function tidyWindows(windows: readonly WindowRef[], area: Area): { rects:
     const extra = (area.h - column.minHeight) / column.windows.length;
     let y = 0;
     for (const window of column.windows) {
-      const min = minWindowSize(window.kind, window.ladderDensity);
+      const min = minWindowSize(window.kind, window.ladderDensity, window.minWidth);
       const h = min.h + extra;
       rects.set(window.id, { x, y, w, h });
       if (w < min.w - MIN_SIZE_TOLERANCE || h < min.h - MIN_SIZE_TOLERANCE) undersized++;
@@ -71,7 +87,7 @@ export function tidyWindows(windows: readonly WindowRef[], area: Area): { rects:
     x += w + gap;
   };
   chartColumns.forEach((column) => lay(column, widths.chart));
-  sideColumns.forEach((column) => lay(column, widths.side));
+  sideColumns.forEach((column, index) => lay(column, widths.sides[index]!));
   return { rects: Object.fromEntries(rects), undersized };
 }
 
@@ -124,11 +140,11 @@ export function fitCanvas(placement: CanvasPlacement | null, windows: readonly W
     else changed = true;
   }
   const rawOrder = [...new Set(placement.order)].filter((id) => rects.has(id));
-  for (const { id, kind, ladderDensity } of windows) {
+  for (const { id, kind, ladderDensity, minWidth } of windows) {
     if (rawOrder.includes(id)) continue;
     if (!rects.has(id)) {
       const others = [...rects.values()].map((rect) => toPx(rect, area));
-      rects.set(id, toRatio(placeNewWindow(kind, others, area, ladderDensity), area));
+      rects.set(id, toRatio(placeNewWindow(kind, others, area, ladderDensity, minWidth), area));
       changed = true;
     }
     rawOrder.push(id);
@@ -194,10 +210,10 @@ export function windowLayers(placement: CanvasPlacement, maximized: WindowId | n
 
 export function rectsForArea(placement: CanvasPlacement, windows: readonly WindowRef[], area: Area): Record<WindowId, Rect> {
   const drawn = new Map<WindowId, Rect>();
-  for (const { id, kind, ladderDensity } of windows) {
+  for (const { id, kind, ladderDensity, minWidth } of windows) {
     const stored = storedRect(placement, id);
     if (!stored) continue;
-    drawn.set(id, drawRatioRect(stored, effectiveMinWindowSize(kind, area, ladderDensity), area));
+    drawn.set(id, drawRatioRect(stored, effectiveMinWindowSize(kind, area, ladderDensity, minWidth), area));
   }
   return Object.fromEntries(drawn);
 }

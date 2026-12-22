@@ -2,10 +2,10 @@ import { useRef } from "react";
 import { workArea } from "../../layout/canvas/geometry";
 import { floatRects } from "../../layout/dock/floats";
 import type { Size } from "../../layout/dock/geometry";
+import type { WindowRef } from "../../layout/kinds";
 import type { DockFloat, DockPlacement } from "../../layout/placement";
-import { useLayoutStore, windowName, windowRefs, type WindowState } from "../../stores/layout";
+import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useLadderDensity } from "../../stores/ui";
 import { DockIcon } from "../../ui/icons";
 import { floatPanelId, type DockInteraction } from "./dockInteraction";
 import { DockTabStrip, TabListMenu, useStripOverflow } from "./DockTabStrip";
@@ -59,12 +59,11 @@ function FloatHeader({ float, windows, activeWindow, activeName, interaction }: 
   );
 }
 
-export function DockFloats({ dock, windows, area, interaction }: { dock: DockPlacement; windows: readonly WindowState[]; area: Size; interaction: DockInteraction }) {
+export function DockFloats({ dock, windows, refs, area, interaction }: { dock: DockPlacement; windows: readonly WindowState[]; refs: readonly WindowRef[]; area: Size; interaction: DockInteraction }) {
   const active = useSelectionStore((s) => s.activeCell);
-  const density = useLadderDensity();
   const room = workArea(area.w, area.h);
   if (!room) return null;
-  const boxes = floatRects(dock, windowRefs(windows, density), room);
+  const boxes = floatRects(dock, refs, room);
   const ordered = [...dock.floats].sort((a, b) => a.id.localeCompare(b.id));
   return <div className="dock-floats">
     {ordered.map((float) => {

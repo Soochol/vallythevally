@@ -23,8 +23,11 @@ export function WatchArrayControls({ window, knownIds, grid, metrics, board }: W
   const cellCount = watchCellCount(grid);
   const noteFor = (preview: ArrayShape) => {
     const covered = hiddenSlotCount(grid, preview.cols, preview.rows, knownIds);
-    const body = { width: board.current?.offsetWidth ?? 0, height: board.current?.offsetHeight ?? 0 };
-    return arrayNote(covered > 0 ? `${covered}목록` : null, watchBoardScrollAxes(body, preview, metrics));
+    const body = {
+      width: Math.max(0, (board.current?.offsetWidth ?? 0) - metrics.boardInsetX),
+      height: board.current?.offsetHeight ?? 0,
+    };
+    return arrayNote(covered > 0 ? `${covered}목록` : null, watchBoardScrollAxes(body, preview, metrics), "widen");
   };
   return (
     <>

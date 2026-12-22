@@ -1,5 +1,5 @@
 import { type KeyboardEvent, type MouseEvent, type PointerEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { effectiveMinWindowSize, toPx, toRatio, workArea, type Area } from "../../layout/canvas/geometry";
+import { toPx, toRatio, workArea, type Area } from "../../layout/canvas/geometry";
 import { moveRect, resizeRect, type Guides, type ResizeHandle } from "../../layout/canvas/snap";
 import { carryMove } from "../../layout/dock/carry";
 import { canDetach, detachedRect, detachFloatTab, detachWindow, findFloat, floatMinSize, floatOfWindow, floatRects, frontFloat, LAST_DOCKED_NOTICE, moveFloat } from "../../layout/dock/floats";
@@ -10,7 +10,7 @@ import type { DockFloat, DockPlacement, Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { touchWindow } from "../../stores/activeWindow";
 import { useSelectionStore } from "../../stores/selection";
-import { ladderDensity, useUiStore } from "../../stores/ui";
+import { useUiStore } from "../../stores/ui";
 import { blockedMessage, commandAt, evaluateView, REORDER_TAB_LABEL, type DockCommand, type DockPlan } from "./dockCommands";
 import { reducesMotion } from "../../lib/motion";
 import { closeWindow } from "./manage";
@@ -24,6 +24,7 @@ import {
   type GestureCursor,
   isInteractiveTarget,
   minimumWindowNotice,
+  minSizeFor,
   NO_GUIDES,
   type Point,
   RESIZE_CURSOR,
@@ -192,7 +193,9 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       const boxes = floatRects(start.dock, room.windows, start.area);
       const others = start.dock.floats.filter((item) => item.id !== floatId).map((item) => boxes[item.id]!);
       const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
-      const minSize = float ? floatMinSize(float, room.windows, start.area) : effectiveMinWindowSize(start.window.kind, start.area, ladderDensity());
+      const minSize = float
+        ? floatMinSize(float, room.windows, start.area)
+        : minSizeFor(start.window, room.windows, start.area);
       const result = resizeRect(rect, handle, offset, minSize, others, start.area);
       const next = moveFloat(frontFloat(start.dock, floatId), floatId, toRatio(result.rect, start.area));
       return { ...idle, draft: next, next: carryMove(start.saved, start.dock, next, start.window.id), guides: result.guides, atMinimum: result.atMinimum };

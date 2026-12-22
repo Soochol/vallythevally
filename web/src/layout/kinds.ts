@@ -114,19 +114,21 @@ export interface WindowIdentity {
 
 export interface WindowRef extends WindowIdentity {
   ladderDensity?: Density;
+  minWidth?: number;
 }
 
 export type LadderKind = SpecKinds<"minSizeByDensity">;
 
 export const isLadderKind = (kind: WindowKind): kind is LadderKind => kindSpec(kind).minSizeByDensity !== undefined;
 
-export const contentMinSize = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY): WindowKindSpec["minSize"] => {
+export const contentMinSize = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY, minWidth?: number): WindowKindSpec["minSize"] => {
   const { minSize, minSizeByDensity } = kindSpec(kind);
-  return minSizeByDensity?.[ladderDensity] ?? minSize;
+  const base = minSizeByDensity?.[ladderDensity] ?? minSize;
+  return minWidth !== undefined && minWidth > base.w ? { w: minWidth, h: base.h } : base;
 };
 
-export const dockWindowMinSize = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY): WindowKindSpec["minSize"] => {
-  const content = contentMinSize(kind, ladderDensity);
+export const dockWindowMinSize = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY, minWidth?: number): WindowKindSpec["minSize"] => {
+  const content = contentMinSize(kind, ladderDensity, minWidth);
   return isLadderKind(kind) ? { w: content.w, h: content.h + DOCK_TABS_HEIGHT } : { w: content.w, h: DOCK_MIN_HEIGHT };
 };
 
