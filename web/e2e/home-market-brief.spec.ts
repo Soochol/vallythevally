@@ -551,7 +551,7 @@ test("홈 카드는 다크·라이트 테마에서 --surface 면을 쓰고, 지�
     expect(colors.heroBg).toEqual([colors.surfaceToken]);
     expect(colors.indexCardBgs).toEqual(Array(4).fill(colors.surfaceToken));
     expect(colors.investorBg).toEqual([colors.surfaceToken]);
-    expect(colors.rankCardBgs).toEqual(Array(4).fill(colors.surfaceToken));
+    expect(colors.rankCardBgs).toEqual(Array(6).fill(colors.surfaceToken));
     expect(colors.communityBg).toEqual([colors.surfaceToken]);
     await expect(hero.locator(".home-intraday-dot")).toHaveCSS("stroke", colors.surfaceToken);
 
@@ -658,8 +658,13 @@ for (const viewport of [
       await page.goto("/home");
       const home = page.getByTestId("logged-in-home");
       await expect(home.locator("[data-home-section='hero']").getByTestId("home-index-level")).toHaveText("2,650.12");
-      await home.locator("[data-home-section='community']").scrollIntoViewIfNeeded();
+      await home.locator("[data-home-section='ranking']").scrollIntoViewIfNeeded();
       await expect(home.locator("[data-home-ranking-list='gainers'] [data-home-symbol='000660']")).toBeVisible();
+      for (const section of ["themes", "investors", "etf", "community"]) {
+        await home.locator(`[data-home-section='${section}']`).scrollIntoViewIfNeeded();
+      }
+      if (signedIn) await expect(home.locator("[data-home-etf]").first()).toBeVisible();
+      else await expect(home.locator("[data-home-section='etf']")).toContainText("로그인하면 ETF 자금 흐름을 볼 수 있습니다");
       const overflow = await page.evaluate(() => {
         const stage = document.querySelector(".page-stage");
         const wide = Array.from(document.querySelectorAll("[data-home-section]"))

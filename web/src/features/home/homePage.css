@@ -519,6 +519,117 @@ button.home-index-card:focus-visible {
   color: var(--down);
 }
 
+.home-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-theme-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name rate"
+    "breadth leader";
+  align-items: baseline;
+  gap: var(--s2) var(--s3);
+  width: 100%;
+  height: 100%;
+  padding: var(--s4);
+  border: 0;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow var(--dur-fast) var(--ease);
+}
+
+.home-theme-card:hover {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.home-theme-card:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.home-theme-name {
+  grid-area: name;
+  overflow: hidden;
+  font-size: var(--fs-l);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-theme-rate {
+  grid-area: rate;
+  font-size: var(--fs-xl);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.home-theme-breadth {
+  grid-area: breadth;
+  font-size: var(--fs-s);
+  color: var(--text-3);
+}
+
+.home-theme-leader {
+  grid-area: leader;
+  overflow: hidden;
+  font-size: var(--fs-s);
+  color: var(--text-2);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-pair-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s3);
+}
+
+.home-etf-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-etf-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--s1) var(--s2);
+  border: 0;
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.home-etf-row:hover {
+  background: var(--hover);
+}
+
+.home-etf-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 @media (min-width: 1800px) {
   .home-rank-board {
     grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -526,7 +637,8 @@ button.home-index-card:focus-visible {
 }
 
 @media (max-width: 1200px) {
-  .home-index-cards {
+  .home-index-cards,
+  .home-theme-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -535,6 +647,8 @@ button.home-index-card:focus-visible {
   .home-hero-main,
   .home-flow-grid,
   .home-rank-board,
+  .home-pair-grid,
+  .home-theme-grid,
   .home-community-list {
     grid-template-columns: minmax(0, 1fr);
   }

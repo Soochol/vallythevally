@@ -23,6 +23,8 @@ const LIST_TITLE: Record<HomeRankingKind, string> = {
   tradeAmount: "거래대금 상위",
   gainers: "상승률 상위",
   losers: "하락률 상위",
+  foreignNetBuy: "외국인 순매수 상위",
+  institutionNetBuy: "기관 순매수 상위",
 };
 
 function ListFrame({
@@ -51,16 +53,24 @@ function ListFrame({
   );
 }
 
-function RankingList({ ranking, onPick }: { ranking: HomeRanking; onPick: (row: RankingRow) => void }) {
+export function RankingList({
+  ranking,
+  onPick,
+  limit = HOME_RANKING_LIMIT,
+}: {
+  ranking: HomeRanking;
+  onPick: (row: RankingRow) => void;
+  limit?: number;
+}) {
   const { feed, connected, kindOn, kind } = ranking;
-  const rows = ranking.rows.slice(0, HOME_RANKING_LIMIT);
+  const rows = ranking.rows.slice(0, limit);
 
   const body = (() => {
     if (!connected) return <EmptyState kind="none" title="시세에 연결되지 않았습니다" />;
     if (!kindOn) return <EmptyState kind="none" title="이 순위는 볼 수 없습니다" />;
     if (feed.page === null && feed.notPrepared) return <EmptyState kind="none" title={RANK_NOT_PREPARED_TEXT} />;
     if (feed.page === null && feed.error !== null) return <ErrorState message="순위를 받지 못했습니다" retry={feed.retry} />;
-    if (feed.page === null) return <Skeleton label="순위를 불러오는 중" shape="row" rows={HOME_RANKING_LIMIT} />;
+    if (feed.page === null) return <Skeleton label="순위를 불러오는 중" shape="row" rows={limit} />;
     if (rows.length === 0) return <EmptyState kind="none" title="순위가 비어 있습니다" />;
     return (
       <>
