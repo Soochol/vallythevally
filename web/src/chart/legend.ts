@@ -244,7 +244,7 @@ export class Legend {
   private readonly sub = el("span", "flex-none text-s text-text-3");
   readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
   readonly sourceAnchor = el("span", "pointer-events-auto relative inline-flex flex-none");
-  readonly reasonAnchor = el("span", "pointer-events-auto inline-flex flex-none empty:hidden");
+  readonly reasonAnchor = el("div", "pointer-events-auto inline-flex flex-none empty:hidden");
   private readonly closedTag = el("span", `${NEUTRAL_PILL} flex-none`, "마감");
   private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none phone:hidden`, "정규장");
   private readonly price = priceFields();
@@ -729,7 +729,7 @@ export class Legend {
       element.textContent = alternatives[0] ?? "";
       return { element, alternatives };
     };
-    price.fields.change.after(this.reasonAnchor.cloneNode(true));
+    if (this.reasonAnchor.childElementCount > 0) price.fields.change.after(this.reasonAnchor.cloneNode(true));
     const fields = [field("close"), field("change"), field("time"), field("fetched")];
     if (hasFuture) fields.push(field("future"));
     const classes = ohlcClasses(this.display);
