@@ -255,9 +255,9 @@ test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 
     expect(foot.height, `${density} .br-foot`).toBeGreaterThanOrEqual(scopeBtn.height + 1);
   }
   expect(numRowH).toEqual([14, 14, 15, 16, 18, 20]);
-  expect(rankFs).toEqual([11, 11, 11, 11, 11, 11]);
-  expect(numRowFs).toEqual([11, 11, 11, 11, 11, 12]);
-  expect(cardNameFs).toEqual([11, 11, 11, 12, 13, 13]);
+  expect(rankFs).toEqual([12, 12, 12, 12, 12, 12]);
+  expect(numRowFs).toEqual([11, 11, 12, 12, 12, 13]);
+  expect(cardNameFs).toEqual([12, 12, 12, 13, 14, 14]);
   expect(scopeBtnH).toEqual([24, 24, 24, 24, 24, 24]);
 
   await applyDensity(page, "compact");
@@ -271,7 +271,7 @@ test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 
     tblRowFs.push((await metricsOf(win.locator(".br-tbl-row").first())).fontSize);
   }
   expect(tblHeadH).toEqual([19, 20, 21, 22, 26, 28]);
-  expect(tblRowFs).toEqual([11, 11, 12, 13, 13, 14]);
+  expect(tblRowFs).toEqual([11, 12, 13, 14, 14, 15]);
 
   await applyDensity(page, "nano");
   await win.getByRole("button", { name: "이동", exact: true }).click();
@@ -313,7 +313,7 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
     invSegH.push(seg.height);
   }
   expect(invRowH).toEqual([17, 19, 21, 24, 27, 31]);
-  expect(invRowFs).toEqual([11, 11, 12, 13, 13, 14]);
+  expect(invRowFs).toEqual([11, 12, 13, 14, 14, 15]);
   expect(invHeadH).toEqual([19, 20, 21, 22, 26, 28]);
   expect(invSegH).toEqual([24, 24, 24, 24, 24, 24]);
 
@@ -504,11 +504,11 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
   const keyField = dlg.locator(".ui-field-cell .ui-field").first();
   await expect(keyField).toBeVisible();
   expect((await metricsOf(keyField)).paddingRight).toBe(120);
-  expect((await metricsOf(dlg.getByRole("button", { name: "저장하고 연결" }))).fontSize).toBe(12);
+  expect((await metricsOf(dlg.getByRole("button", { name: "저장하고 연결" }))).fontSize).toBe(13);
   await keyField.fill(" sample-key ");
   await keyField.blur();
   await expect(dlg.locator(".ui-field-help").first()).toBeVisible();
-  expect((await metricsOf(dlg.locator(".ui-field-help").first())).fontSize).toBe(11);
+  expect((await metricsOf(dlg.locator(".ui-field-help").first())).fontSize).toBe(12);
   await page.keyboard.press("Escape");
   await expect(dlg).toHaveCount(0);
 

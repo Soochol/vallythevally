@@ -746,7 +746,8 @@ test("체결 하이라이트는 10호가·체결창에 함께 적용되고 팝�
 
   await page.getByTestId("trades-settings-button").click();
   const pop = page.getByTestId("trades-settings");
-  await expect(pop).toContainText("10호가·호가주문·체결창");
+  await expect(pop).not.toContainText("10호가·호가주문·체결창");
+  await expect(pop.getByRole("group", { name: "강조" })).toBeVisible();
   await expect(pop.getByRole("button", { name: "단계 추가" })).toHaveCount(0);
   await expect(pop.getByRole("button", { name: "단계 줄이기" })).toHaveCount(0);
 

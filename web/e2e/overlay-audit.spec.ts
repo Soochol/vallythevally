@@ -190,7 +190,7 @@ async function measureOverlay(page: Page, target: Locator, name: string, kind: "
     }
   }
   expect.soft(result.has700, `${name} no 700 weight`).toBe(false);
-  expect.soft(result.fontSizes.filter((s) => s === 14 || s === 20), `${name} no 14/20px`).toEqual([]);
+  expect.soft(result.fontSizes.filter((s) => s === 15 || s === 20), `${name} no 15/20px`).toEqual([]);
   expect.soft(result.menuHeadingNonText3, `${name} menu heading --text-3`).toEqual([]);
   expect.soft(result.kbdWithBorder, `${name} borderless Kbd`).toBe(0);
   if (kind === "dialog") {
@@ -259,7 +259,7 @@ test("overlay-measure d06 시스템 설정 @measure", async ({ page, scenario })
     };
   });
   console.log(`overlay-settings-styles: ${JSON.stringify(styles)}`);
-  expect(styles.navTitle).toMatchObject({ fs: "13px", fw: "500", isText2: true });
+  expect(styles.navTitle).toMatchObject({ fs: "14px", fw: "500", isText2: true });
   expect(styles.title).toMatchObject({ fs: "17px", fw: "600" });
   expect(styles.tabHeights.every((h) => h === 32)).toBe(true);
   const tabs = dialog.getByRole("tab", { disabled: false });

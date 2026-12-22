@@ -218,7 +218,7 @@ test("계정 메뉴가 4묶음 조작 밀도·상한 일치·compact 8px 여백 
     byDensity[density] = { height: item.height, fontSize: item.fontSize, pad: pop.paddingTop };
   }
   for (const density of ALL_TIERS) {
-    expect(byDensity[density], density).toEqual({ height: 28, fontSize: 12, pad: 0 });
+    expect(byDensity[density], density).toEqual({ height: 28, fontSize: 13, pad: 0 });
   }
 });
 
@@ -238,7 +238,7 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
     tabByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
   for (const density of ALL_TIERS) {
-    expect(tabByDensity[density], density).toEqual({ height: 32, fontSize: 13 });
+    expect(tabByDensity[density], density).toEqual({ height: 32, fontSize: 14 });
   }
 
   await dialog.getByRole("tab", { name: /^데이터/ }).click();
@@ -260,7 +260,7 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
   }
   await applyDensityAttr(page, "compact");
   const groupH3 = await boxMetrics(dialog.locator("section[aria-label] h3").first());
-  expect(groupH3.fontSize).toBe(12);
+  expect(groupH3.fontSize).toBe(13);
   const removeKey = await boxMetrics(dialog.locator(".hk-key-remove").first());
   expect([removeKey.width, removeKey.height]).toEqual([24, 24]);
 });
@@ -279,7 +279,7 @@ test("우클릭 메뉴가 4묶음 조작 밀도와 상한 일치를 따른다", 
     menuByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
   for (const density of ALL_TIERS) {
-    expect(menuByDensity[density], density).toEqual({ height: 28, fontSize: 12 });
+    expect(menuByDensity[density], density).toEqual({ height: 28, fontSize: 13 });
   }
 });
 
@@ -309,11 +309,11 @@ test("호가 설정 팝오버의 공용 틀 폭과 틀 글자와 조작부 높�
   }
   for (const density of ALL_TIERS) {
     expect(popWidth[density], density).toBe(280);
-    expect(frameFont[density], density).toBe(12);
+    expect(frameFont[density], density).toBe(13);
     expect(segHeight[density], density).toBe(24);
     expect(switchHeight[density], density).toBe(24);
   }
-  expect([segFont.micro, segFont.ultra, segFont.compact, segFont.normal]).toEqual([11, 11, 12, 13]);
+  expect([segFont.micro, segFont.ultra, segFont.compact, segFont.normal]).toEqual([12, 12, 13, 14]);
   expect([segPad.micro, segPad.ultra, segPad.compact, segPad.normal]).toEqual([2, 3, 4, 6]);
   expect(segFont.spacious).toBe(segFont.normal);
   expect(segFont.nano).toBe(segFont.micro);
@@ -746,7 +746,7 @@ test("최대 밀집에서 시스템 설정의 수집 현황판 형제 카드와 
     padTop: parseFloat(getComputedStyle(el).paddingTop),
     headingFs: parseFloat(getComputedStyle(el.querySelector("h3")!).fontSize),
   }));
-  expect(dataCard).toEqual({ padTop: 10, headingFs: 13 });
+  expect(dataCard).toEqual({ padTop: 10, headingFs: 14 });
 
   await settingsDialog(page).getByRole("tab", { name: /^수집 현황판/ }).click();
   const todaySection = settingsDialog(page).locator('section[aria-labelledby="collector-today"]');
@@ -766,6 +766,6 @@ test("최대 밀집에서 시스템 설정의 수집 현황판 형제 카드와 
       coverage: read('section[aria-labelledby="collector-coverage"]'),
     };
   });
-  expect(collectorCards.today).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 12 });
-  expect(collectorCards.coverage).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 12 });
+  expect(collectorCards.today).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 13 });
+  expect(collectorCards.coverage).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 13 });
 });

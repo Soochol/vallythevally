@@ -89,7 +89,7 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
   });
   expect(headStyle.borderTopWidth).toBe("0px");
   expect(headStyle.boxShadow).toBe("none");
-  expect(headStyle.titleFontSize).toBe("14px");
+  expect(headStyle.titleFontSize).toBe("15px");
   expect(headStyle.titleFontWeight).toBe("600");
 
   const groupPaddingTop = await listGroup(page, "반도체").evaluate((el) => getComputedStyle(el).paddingTop);
@@ -333,7 +333,7 @@ test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 
     traded: parseFloat(getComputedStyle(el.querySelector(".hm-list-traded")!).fontSize),
   }));
 
-  await expect.poll(measure).toEqual({ height: 22, name: 13, price: 13, rate: 13, traded: 11 });
+  await expect.poll(measure).toEqual({ height: 22, name: 14, price: 14, rate: 14, traded: 12 });
 
   await openSystemSettings(page);
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -341,10 +341,10 @@ test("시스템 설정에서 목록 밀도를 바꾸면 히트맵 리스트 행 
   const slider = settings.getByRole("slider", { name: "목록 밀도", exact: true });
 
   await slider.fill(String(densityStep("normal")));
-  await expect.poll(measure).toEqual({ height: 24, name: 13, price: 13, rate: 13, traded: 11 });
+  await expect.poll(measure).toEqual({ height: 24, name: 14, price: 14, rate: 14, traded: 12 });
 
   await slider.fill(String(densityStep("spacious")));
-  await expect.poll(measure).toEqual({ height: 28, name: 14, price: 14, rate: 14, traded: 12 });
+  await expect.poll(measure).toEqual({ height: 28, name: 15, price: 15, rate: 15, traded: 13 });
 });
 
 test("리스트는 CSS 다단 없이 폭에 맞춘 열에 그룹을 순서대로 나누고 좁아지면 2줄 압축 한 열이 된다", async ({ page, scenario }) => {
