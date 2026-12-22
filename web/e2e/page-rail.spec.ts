@@ -399,7 +399,7 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await expect(restoreButton).toHaveAttribute("aria-pressed", "true");
 });
 
-test("tikk 로고를 누르면 로그인 홈으로 가고, 오늘 시장 4개 칸이 보인다", async ({ page }) => {
+test("tikk 로고를 누르면 로그인 홈으로 가고, 홈 구역이 모두 보인다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toBeVisible();
   await brand(page).click();
@@ -408,7 +408,7 @@ test("tikk 로고를 누르면 로그인 홈으로 가고, 오늘 시장 4개 �
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "작업 영역 열기", exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "페이지 바로가기" })).toHaveCount(0);
-  for (const section of ["market", "ranking", "sectors", "community"]) {
+  for (const section of ["hero", "indices", "flow", "ranking", "sectors", "community"]) {
     await expect(loggedInHome(page).locator(`[data-home-section='${section}']`)).toBeVisible();
   }
 
