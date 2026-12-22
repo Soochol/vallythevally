@@ -1,3 +1,4 @@
+import { useWindowHeadSlot, WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -213,6 +214,7 @@ function NormalOrderBody({
     [data.afterHoursGroups],
   );
 
+  const titledByHead = useWindowHeadSlot(id, "inline") !== null;
   const sideLabel = orderSideLabel(side, funding === "credit");
   const ctaDisabled = !canOrder || afterHoursShut || check.block !== null;
   const ctaText = submitText({ shutTitle: afterHoursShut ? afterHoursTypeTitle(afterHoursGate) : null, afterHoursOpen, block: check.block, entryType, sideLabel, quantity, estimatedWon });
@@ -226,17 +228,25 @@ function NormalOrderBody({
           <button type="button" className="od-link" onClick={() => openSystemSettings("kiwoom")}>시스템 설정 열기</button>
         </div>
       )}
-      <div className="no-account-bar">
-        <span className="no-head-inline">
-          <InlineSymbolInput windowId={id} code={code} name={symbolInfo?.name ?? null} className="mw-head-name" testId="normal-order-symbol-name" />
-          <SymbolTags marginRate={symbolInfo?.marginRate} nxtTraded={symbolInfo?.nxtEnabled === true} testIdPrefix="normal-order-symbol" />
+      {titledByHead ? (
+        <WindowHeadOr windowId={id} slot="inline">
           {route.mock && <span className="win-tag od-env" data-tone="accent">모의투자</span>}
-        </span>
-        <span className="no-trailing">
           <AccountLabel choice={choice} maskAccount={settings.maskAccount} onPick={session.pickAccount} />
           <OrderSettingsPopover settings={settings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />
-        </span>
-      </div>
+        </WindowHeadOr>
+      ) : (
+        <div className="no-account-bar">
+          <span className="no-head-inline">
+            <InlineSymbolInput windowId={id} code={code} name={symbolInfo?.name ?? null} className="mw-head-name" testId="normal-order-symbol-name" />
+            <SymbolTags marginRate={symbolInfo?.marginRate} nxtTraded={symbolInfo?.nxtEnabled === true} testIdPrefix="normal-order-symbol" />
+            {route.mock && <span className="win-tag od-env" data-tone="accent">모의투자</span>}
+          </span>
+          <span className="no-trailing">
+            <AccountLabel choice={choice} maskAccount={settings.maskAccount} onPick={session.pickAccount} />
+            <OrderSettingsPopover settings={settings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />
+          </span>
+        </div>
+      )}
       <div className="no-summary-row">
         <HoldingSummary holding={holding} sellOrdered={sellOrdered} unit={profitUnit} onUnit={toggleProfitUnit} onFill={fillSellQuantity} />
         <BuyableChip account={accountRef} accountText={accountText} balance={data.balance} orderable={data.orderable} funding={funding} credit={data.credit} buyableProblem={data.buyableProblem} />

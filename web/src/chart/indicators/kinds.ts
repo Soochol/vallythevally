@@ -240,13 +240,9 @@ const FLOW_FIELDS: SpecField[] = [
 ];
 
 export function flowLines(spec: FlowSpec): PlotLineId[] {
-  const base: PlotLineId[] =
-    spec.displayMode === "histogram"
-      ? ["flowBar"]
-      : spec.displayMode === "line"
-        ? ["flowLine"]
-        : ["flowBar", "flowCum"];
-  return isProgramFlow(spec) && spec.showShare ? [...base, "programShare"] : base;
+  if (isProgramFlow(spec)) return spec.showShare ? ["flowCum", "programShare"] : ["flowCum"];
+  if (spec.displayMode === "histogram") return ["flowBar"];
+  return spec.displayMode === "line" ? ["flowLine"] : ["flowBar", "flowCum"];
 }
 
 const int = (key: string, label: string, unit?: string): SpecField => ({ key, label, type: "int", unit });
@@ -350,7 +346,7 @@ export const KINDS: Registry = {
     label: "프로그램 수급",
     place: "panel",
     defaults: { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
-    fields: [...FLOW_FIELDS, { key: "showShare", label: "프로그램 비중(%) 표시", type: "flag" }],
+    fields: [...FLOW_FIELDS.filter((field) => field.key === "unit"), { key: "showShare", label: "프로그램 비중(%) 표시", type: "flag" }],
     name: () => "프로그램 수급",
     lines: flowLines,
   },
@@ -400,7 +396,7 @@ export const KINDS: Registry = {
           : s.unit === "density"
             ? "총잔량 밀도"
             : "총잔량 소화 시간",
-    lines: () => ["quoteAsk", "quoteBid"],
+    lines: () => ["quoteBid"],
   },
   quoteRatio: {
     label: "호가비",
@@ -594,6 +590,7 @@ export const LINE_LABEL: Record<PlotLineId, string> = {
 export function colorLine(spec: IndicatorSpec): number | null {
   if (isQuote(spec)) return null;
   if (isFinancial(spec) && isFinancialBar(spec.kind)) return null;
+  if (isProgramFlow(spec)) return spec.showShare ? 1 : null;
   const i = specLines(spec).findIndex((l) => !isBarLine(l));
   return i < 0 ? null : i;
 }

@@ -101,15 +101,15 @@ test("13종 순위 모두 행에 못 싣는 값은 빠짐없이 나머지로 남
 const ALL_PARTS: readonly RankingPart[] = ["mark", "rank", "quote", "change"];
 
 test("순위 행은 좁아질수록 등락 금액, 글자 원, 순위 번호, 현재가 차례로 빼고 종목명 64px을 지킨다", () => {
-  expect(fitRankingParts(ALL_PARTS, 370)).toEqual(["mark", "rank", "quote", "change"]);
-  expect(fitRankingParts(ALL_PARTS, 369)).toEqual(["mark", "rank", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 248)).toEqual(["mark", "rank", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 247)).toEqual(["rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 362)).toEqual(["mark", "rank", "quote", "change"]);
+  expect(fitRankingParts(ALL_PARTS, 361)).toEqual(["mark", "rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 240)).toEqual(["mark", "rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 239)).toEqual(["rank", "quote"]);
   expect(fitRankingParts(ALL_PARTS, 209)).toEqual(["quote"]);
   expect(fitRankingParts(ALL_PARTS, 171)).toEqual([]);
 });
 
 test("밀도의 좌우 여백이 넓으면 그만큼 일찍 뺀다", () => {
-  expect(fitRankingParts(ALL_PARTS, 381, 18)).toEqual(["mark", "rank", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 382, 18)).toEqual(["mark", "rank", "quote", "change"]);
+  expect(fitRankingParts(ALL_PARTS, 373, 18)).toEqual(["mark", "rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 374, 18)).toEqual(["mark", "rank", "quote", "change"]);
 });

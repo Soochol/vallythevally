@@ -191,6 +191,7 @@ test("다중 탭 떠 있는 창의 최소 크기는 모든 탭 가운데 가장 
   const dock = putTabInFloat(detachWindow(defaultDock(mixed), b, { x: .1, y: .1, w: .15, h: .15 }), c, "f1");
   const float = dock.floats[0]!;
   expect(floatMinSize(float, mixed, area)).toEqual({ w: 280, h: 592 });
+  expect(floatMinSize({ ...float, tabs: [c], active: c }, mixed, area)).toEqual({ w: 280, h: 576 });
   const box = floatRects(dock, mixed, area)[float.id]!;
   expect(box.w).toBe(280);
   expect(box.h).toBe(592);

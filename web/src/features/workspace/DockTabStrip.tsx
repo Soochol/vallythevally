@@ -7,12 +7,10 @@ import { ChevronIcon, CloseIcon } from "../../ui/icons";
 import { Menu, type MenuItem } from "../menu/Menu";
 import type { DockInteraction } from "./dockInteraction";
 import { focusWithoutActivation, revealTab } from "./focus";
-import { LinkDot } from "./LinkDot";
 import { closeWindow } from "./manage";
 import { windowTabLabel } from "./tabLabel";
 import { hostSelector, type StripHost } from "./tabStripDom";
-import { useCloseAvailability, WindowBodyBadges, WindowNameBadges } from "./windowHead";
-import type { WindowHeadHost } from "./windowKindViews";
+import { useCloseAvailability } from "./windowHead";
 
 export const tabId = (window: WindowId) => `window-tab-${window}`;
 
@@ -50,13 +48,12 @@ function ChartTabLabel({ window }: { window: WindowState }) {
   );
 }
 
-function OtherTabLabel({ window, host }: { window: WindowState; host: WindowHeadHost }) {
-  const name = useWindowName(window);
-  return <><span className="dock-tab-name">{name}</span><WindowNameBadges window={window} host={host} /></>;
+function OtherTabLabel({ window }: { window: WindowState }) {
+  return <span className="dock-tab-name">{useWindowName(window)}</span>;
 }
 
-function TabLabel({ window, host }: { window: WindowState; host: WindowHeadHost }) {
-  return window.kind === "chart" ? <ChartTabLabel window={window} /> : <OtherTabLabel window={window} host={host} />;
+function TabLabel({ window }: { window: WindowState }) {
+  return window.kind === "chart" ? <ChartTabLabel window={window} /> : <OtherTabLabel window={window} />;
 }
 
 function CloseTab({ window, selected, onClosed }: { window: WindowState; selected: boolean; onClosed(): void }) {
@@ -137,7 +134,6 @@ export function DockTabStrip({ host, tabs, active, windows, panelId, stripLabel,
   const activeCell = useSelectionStore((s) => s.activeCell);
   const dragPayload = useSymbolDragStore((s) => s.payload);
   const dragTarget = useSymbolDragStore((s) => s.target);
-  const headHost: WindowHeadHost = host.kind === "group" ? "dock" : "window";
   const sorting = interaction.sorting?.host.kind === host.kind && interaction.sorting.host.id === host.id ? interaction.sorting : null;
   const sortingNow = useRef(false);
   sortingNow.current = sorting !== null;
@@ -199,10 +195,8 @@ export function DockTabStrip({ host, tabs, active, windows, panelId, stripLabel,
                 aria-selected={selected} aria-controls={selected ? panelId : undefined} tabIndex={selected ? 0 : -1}
                 className="dock-tab" onClick={() => interaction.selectTab(tab)} onKeyDown={(event) => move(event, tab)}
                 onPointerDown={(event) => interaction.pressTab(event, tab)} onContextMenu={host.kind === "group" ? (event) => interaction.contextTab(event, tab) : undefined} onDragStart={(event) => event.preventDefault()}>
-                <TabLabel window={window} host={headHost} />
+                <TabLabel window={window} />
               </button>
-              <LinkDot window={window} selected={selected} />
-              {selected && <WindowBodyBadges window={window} host={headHost} />}
               <CloseTab window={window} selected={selected} onClosed={() => focusStripTab(host)} />
             </span>
           );

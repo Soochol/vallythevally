@@ -521,9 +521,10 @@ export function ScreenerPanel({
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <div className="max-h-[50%] flex-none overflow-y-auto">
           {statusQuery.isError && <StatusErrorBand message={statusQuery.error.message} onRetry={() => void statusQuery.refetch()} />}
+          {!(chosen && desktop) && id !== null && <WindowHeadSlot windowId={id} slot="title"><span className="window-title">스크리너</span></WindowHeadSlot>}
           {!isPast && band && <UpdateBand status={status} />}
           {chosen && desktop ? (
-            <SentenceEditor screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} blockedHint={notice === null} pastMode={isPast} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} editing={editing} onEditingChange={setEditing} onRun={runNow} />
+            <SentenceEditor windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} blocked={runBlocked} blockedHint={notice === null} pastMode={isPast} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} editing={editing} onEditingChange={setEditing} onRun={runNow} />
           ) : chosen ? (
             <ScreenHeader windowId={id} screenEditing={screenEditing} chosen={chosen} entries={view.entries} block={isPast ? null : block} belowHead={periodBar} panelItems={panelItems} summary={summary} tools={tools} />
           ) : desktop && id !== null ? (

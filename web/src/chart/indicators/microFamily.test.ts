@@ -233,7 +233,7 @@ describe("MicroIndicatorController", () => {
     expect(cvdCalls).toBe(1);
     expect(programCalls).toBe(1);
     expect(ctl.tickCvdRow(CVD_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["초대형 +1.00억", "소형 −10백만"]);
-    expect(ctl.programFlowRow(PROGRAM_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["순매수 +2.00억"]);
+    expect(ctl.programFlowRow(PROGRAM_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["+2.00억"]);
 
     expect(ctl.applyLiveTrade("005930", { t: t0 + 12, price: 100_000, qty: 1_500, venue: "krx", strength: null })).toBe(true);
     expect(ctl.applyLiveProgram("005930", { t: t0 + 15, price: 70_200, sellQty: 100, sellAmount: 100, buyQty: 400, buyAmount: 450, netQty: 3000, netQtyChange: 500, netAmount: 350, netAmountChange: 150 })).toBe(true);
@@ -242,7 +242,7 @@ describe("MicroIndicatorController", () => {
     expect(cvdChanged).toBeGreaterThan(0);
     expect(programChanged).toBeGreaterThan(0);
     expect(ctl.tickCvdRow(CVD_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["초대형 +2.50억", "소형 −10백만"]);
-    expect(ctl.programFlowRow(PROGRAM_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["순매수 +3.50억"]);
+    expect(ctl.programFlowRow(PROGRAM_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["+3.50억"]);
 
     ctl.setTarget({ symbol: "005930", period: "D" });
     await Promise.resolve();
@@ -250,7 +250,7 @@ describe("MicroIndicatorController", () => {
     expect(cvdCalls).toBe(1);
     expect(programCalls).toBe(2);
     expect(ctl.tickCvdRow(CVD_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["주식·ETF 분봉 전용"]);
-    expect(ctl.programFlowRow(PROGRAM_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["순매수 +2.00억"]);
+    expect(ctl.programFlowRow(PROGRAM_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["+2.00억"]);
 
     ctl.setTarget({ symbol: "IDX:001", period: "D" });
     expect(ctl.tickCvdRow(CVD_CONFIG, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["주식·ETF 분봉 전용"]);
@@ -446,7 +446,7 @@ describe("MicroIndicatorController", () => {
     await Promise.resolve();
 
     expect(ctl.programPointAt(t0)?.programSharePct).toBeCloseTo(20, 4);
-    expect(ctl.programFlowRow(shareConfig, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["순매수 +2.00억", "비중 20.0%"]);
+    expect(ctl.programFlowRow(shareConfig, t0, TOKENS, null).values.map((v) => v.text)).toEqual(["+2.00억", "비중 20.0%"]);
 
     ctl.applyLiveTrade("005930", { t: t0 + 70, price: 100_000, qty: 10_000, venue: "krx", strength: null });
     ctl.applyLiveProgram("005930", {
@@ -585,7 +585,7 @@ describe("MicroIndicatorController", () => {
     expect(ctl.cvdLiveLatestT()).toBeNull();
     expect(ctl.programLiveLatestT()).toBeNull();
     expect(ctl.tickCvdRow(CVD_CONFIG, histT, TOKENS, null).values.map((v) => v.text)).toEqual(["초대형 +75백만", "소형 −5백만"]);
-    expect(ctl.programFlowRow(PROGRAM_CONFIG, histT, TOKENS, null).values.map((v) => v.text)).toEqual(["순매수 +40백만"]);
+    expect(ctl.programFlowRow(PROGRAM_CONFIG, histT, TOKENS, null).values.map((v) => v.text)).toEqual(["+40백만"]);
     ctl.dispose();
   });
 
@@ -924,7 +924,7 @@ describe("MicroIndicatorController", () => {
     });
 
     expect(ctl.programPointAt(t1300)?.programSharePct).toBeCloseTo(20, 4);
-    expect(ctl.programFlowRow(shareConfig, t1300, TOKENS, null).values.map((v) => v.text)).toEqual(["순매수 +3.00억", "비중 20.0%"]);
+    expect(ctl.programFlowRow(shareConfig, t1300, TOKENS, null).values.map((v) => v.text)).toEqual(["+3.00억", "비중 20.0%"]);
     ctl.dispose();
   });
 

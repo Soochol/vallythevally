@@ -1,5 +1,5 @@
 import { DEFAULT_DENSITY, type Density } from "../../persist/density";
-import { contentMinSize, isLadderKind, WINDOW_HEAD_HEIGHT, type WindowKind } from "../kinds";
+import { contentMinSize, isLadderKind, mergedHeadSaving, WINDOW_HEAD_HEIGHT, type WindowKind } from "../kinds";
 import type { Rect } from "../placement";
 
 export type Size = { w: number; h: number };
@@ -17,7 +17,7 @@ export const toRatio = (rect: Rect, area: Area): Rect => ({ x: rect.x / area.w, 
 
 export function minWindowSize(kind: WindowKind, density: Density = DEFAULT_DENSITY, minWidth?: number): Size {
   const { w, h } = contentMinSize(kind, density, minWidth);
-  return { w, h: h + WINDOW_HEAD_HEIGHT };
+  return { w, h: h + WINDOW_HEAD_HEIGHT - mergedHeadSaving(kind) };
 }
 
 export function effectiveMinWindowSize(kind: WindowKind, area: Area, density: Density = DEFAULT_DENSITY, minWidth?: number): Size {

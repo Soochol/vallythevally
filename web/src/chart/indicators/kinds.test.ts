@@ -79,7 +79,7 @@ test("총잔량은 호가지표이고 선 둘을 아래 패널에 그린다", ()
   expect(specName({ kind: "quoteTotals", unit: "won" })).toBe("총잔량 금액");
   expect(specName({ kind: "quoteTotals", unit: "density" })).toBe("총잔량 밀도");
   expect(specName({ kind: "quoteTotals", unit: "turnover" })).toBe("총잔량 소화 시간");
-  expect(specLines(spec)).toEqual(["quoteAsk", "quoteBid"]);
+  expect(specLines(spec)).toEqual(["quoteBid"]);
   expect(colorLine(spec)).toBeNull();
   expect(KINDS.quoteTotals.fields).toEqual([
     {
@@ -165,14 +165,11 @@ test("계층별 CVD와 프로그램 수급은 아래 패널의 미세 수급 지
   const prog = KINDS.programFlow.defaults;
   expect(KINDS.programFlow.label).toBe("프로그램 수급");
   expect(specName(prog)).toBe("프로그램 수급");
-  expect(specLines(prog)).toEqual(["flowBar"]);
-  expect(specLines({ ...prog, displayMode: "line" })).toEqual(["flowLine"]);
-  expect(specLines({ ...prog, displayMode: "both" })).toEqual(["flowBar", "flowCum"]);
-  expect(specLines({ ...prog, showShare: true })).toEqual(["flowBar", "programShare"]);
+  for (const displayMode of ["histogram", "line", "both"] as const) expect(specLines({ ...prog, displayMode })).toEqual(["flowCum"]);
+  expect(specLines({ ...prog, showShare: true })).toEqual(["flowCum", "programShare"]);
+  expect(KINDS.programFlow.fields.map((field) => field.key)).toEqual(["unit", "showShare"]);
   expect(colorLine(prog)).toBeNull();
   expect(colorLine({ ...prog, showShare: true })).toBe(1);
-  expect(colorLine({ ...prog, displayMode: "line" })).toBe(0);
-  expect(colorLine({ ...prog, displayMode: "both" })).toBe(1);
   expect(placementsOf("programFlow")).toEqual(["panel"]);
   expect([isMicro(prog), isFlow(prog), isProgramFlow(prog), isInvestorFlow(prog), isTechnical(prog)]).toEqual([true, true, true, false, false]);
 

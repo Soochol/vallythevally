@@ -1,3 +1,4 @@
+import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { type CSSProperties, type KeyboardEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { WindowId } from "../../layout/kinds";
@@ -118,7 +119,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
 
   return (
     <div className="tm-window" data-testid="tape-matrix-window" data-link={windowLink ?? undefined}>
-      <TapeMatrixToolbar
+      <WindowHeadOr windowId={id} slot="inline"><TapeMatrixToolbar
         grid={grid}
         show={show}
         hiddenSymbols={hiddenSymbolCount(grid)}
@@ -129,7 +130,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         onRevealHidden={() => writeTapeGrid(id, revealHidden(readTapeGrid(id)))}
         onToggleShow={(key: keyof TapeMatrixShow, checked) => useLayoutStore.getState().setWindowTapeMatrix(id, { show: { ...show, [key]: checked } })}
         onClearAll={() => clearAllTapeCells(id)}
-      />
+      /></WindowHeadOr>
       <div ref={bodyRef} className="tm-body" data-testid="tape-matrix-body" style={{ "--tm-grid-pad-x": `${metrics.gridPadX}px`, "--tm-grid-pad-y": `${metrics.gridPadY}px`, "--tm-grid-gap": `${metrics.gridGap}px`, "--tm-head-h": `${metrics.cardHeadHeight}px`, "--tm-foot-h": `${metrics.cardFootHeight}px` } as CSSProperties}>
         {!connected ? (
           <FeedConnectGate message={linkUserText(link)} />

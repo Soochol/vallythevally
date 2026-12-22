@@ -33,11 +33,12 @@ export function AccountLabel({ choice, maskAccount, onPick }: Props) {
   if (!canPick(choice.accounts)) return <span className="od-account-label select-text" data-testid="account-label" title={number.failure ?? number.text}>{number.text}</span>;
   const alias = selectedKeyAlias(choice);
   const labelText = alias === null ? number.text : `${alias} · ${number.text}`;
+  const shownText = maskAccount ? (alias ?? number.text) : labelText;
   const window = listWindowOf(opener.current);
   return (
     <>
       <TextButton ref={opener} className="od-account-label od-account-pick" data-testid="account-label" title={number.failure ?? labelText} aria-haspopup="dialog" expanded={open} onClick={() => setOpen((was) => !was)}>
-        <span className="od-account-text">{labelText}</span>
+        <span className="od-account-text">{shownText}</span>
         <ChevronIcon size={12} />
       </TextButton>
       {open && (

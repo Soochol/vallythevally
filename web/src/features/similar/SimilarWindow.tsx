@@ -1,3 +1,4 @@
+import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { WindowId } from "../../layout/kinds";
 import { useLayoutStore } from "../../stores/layout";
@@ -264,6 +265,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
       tabIndex={0}
       onKeyDown={handleKeyDown}
     >
+      <WindowHeadOr windowId={id} slot="inline">
       <WindowToolbar
         className="sim-toolbar"
         buttons
@@ -299,6 +301,7 @@ export function SimilarWindow({ id }: { id: WindowId }) {
         </TextButton>
         {entry.status === "loading" && <span className="sim-toolbar-hint">닮은 구간을 찾는 중...</span>}
       </WindowToolbar>
+      </WindowHeadOr>
 
       {entry.retryAt !== null ? (
         <SimilarRateLimitBar retryAt={entry.retryAt} />

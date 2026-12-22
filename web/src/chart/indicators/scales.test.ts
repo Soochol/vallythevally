@@ -29,7 +29,7 @@ test("지표 종류별 스케일 도메인을 분류한다", () => {
   expect(scaleDomainOf({ kind: "quoteTotals", unit: "turnover" })).toBe("quote_minutes");
   expect(scaleDomainOf({ kind: "quoteRatio" })).toBe("quote_ratio");
   expect(scaleDomainOf({ kind: "macd", fast: 12, slow: 26, signal: 9 })).toBe("oscillator_zero");
-  expect(scaleDomainOf(PROG_BAR)).toBe("flow_won");
+  expect(scaleDomainOf(PROG_BAR)).toBe("flow_won_cum");
   expect(scaleDomainOf(PROG_CUM)).toBe("flow_won_cum");
   expect(scaleDomainOf(FOREIGN_BAR)).toBe("flow_won");
   expect(scaleDomainOf({ ...FOREIGN_BAR, displayMode: "both", aggregation: "cumulative" })).toBe("flow_won");

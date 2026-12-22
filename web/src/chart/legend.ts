@@ -249,7 +249,7 @@ export class Legend {
   private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none phone:hidden`, "정규장");
   private readonly price = priceFields();
   private readonly notice = el("span", `${WARNING_PILL} break-keep phone:hidden`);
-  private readonly head = el("div", "relative z-[var(--z-chart-hud)] flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)] pr-1");
+  readonly head = el("div", "relative z-[var(--z-chart-hud)] flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)] pr-1");
   private readonly ohlcLine = el("div", OHLC_ALONE.line);
   private readonly venueAndOhlc = el("div", OHLC_ALONE.group);
   private readonly ohlc = el("div", OHLC_ALONE.values);

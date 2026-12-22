@@ -10,8 +10,8 @@ import { BASE, CODE, FUNDAMENTAL_FIGURES, nxtTraded, ordersOn, pickLadderSpacing
 type LadderTarget = "book" | "order";
 
 const ISSUE_CANVAS_MIN_HEIGHT: Readonly<Record<LadderTarget, Readonly<Record<Density, number>>>> = {
-  book: { nano: 371, micro: 435, ultra: 475, compact: 535, normal: 595, spacious: 675 },
-  order: { nano: 419, micro: 483, ultra: 523, compact: 591, normal: 651, spacious: 731 },
+  book: { nano: 351, micro: 415, ultra: 455, compact: 515, normal: 575, spacious: 655 },
+  order: { nano: 403, micro: 467, ultra: 507, compact: 575, normal: 635, spacious: 715 },
 };
 
 const DENSITY_SLICES: readonly { readonly name: string; readonly densities: readonly Density[] }[] = [
@@ -265,7 +265,7 @@ test("자유 배치에서 호가 간격을 넓히면 자동 확장되며 아래 
   const frame = canvasFrame(page, "book");
   const stage = page.locator("[data-canvas-stage]");
   await dragBy(page, frame.locator('[data-resize-handle="s"]'), 0, -400);
-  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(536);
+  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(516);
 
   const stageBox = (await stage.boundingBox())!;
   const header = frame.locator('[data-window-header="book"]');
@@ -278,13 +278,13 @@ test("자유 배치에서 호가 간격을 넓히면 자동 확장되며 아래 
   const bottomAnchored = (await frame.boundingBox())!;
 
   await pickDensityInSettings(page, "book", "spacious");
-  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(676);
+  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(656);
   const widened = (await frame.boundingBox())!;
   expect(widened.y).toBeLessThan(bottomAnchored.y - 100);
   expect(widened.y + widened.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 1);
 
   await pickDensityInSettings(page, "book", "compact");
-  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(676);
+  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(656);
 });
 
 test("도킹 세로 분할에서 호가 간격을 넓히면 같은 열 이웃을 줄여 호가창을 키우고 좁히면 높이를 유지한다", async ({ page, scenario }) => {

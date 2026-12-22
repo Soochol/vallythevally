@@ -146,6 +146,7 @@ export class ChartController {
   private hovered = false;
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
   get symbolAnchor(): HTMLElement { return this.legend.symbolAnchor; }
+  get headElement(): HTMLElement { return this.legend.head; }
   get sourceAnchor(): HTMLElement { return this.legend.sourceAnchor; }
   get reasonAnchor(): HTMLElement { return this.legend.reasonAnchor; }
   private readonly feed: JumpableFeed;

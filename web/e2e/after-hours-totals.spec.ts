@@ -447,7 +447,7 @@ for (const target of ["book", "order"] as const) {
       await expect(askOf(page, target)).toHaveText("98,765,432");
       const frame = canvasWindow(page, target);
       const size = (await frame.boundingBox())!;
-      expect({ w: Math.round(size.width), h: Math.round(size.height) }).toEqual(target === "book" ? { w: 200, h: 536 } : { w: 280, h: 592 });
+      expect({ w: Math.round(size.width), h: Math.round(size.height) }).toEqual(target === "book" ? { w: 200, h: 516 } : { w: 280, h: 576 });
 
       const clock = clockOf(page, target);
       await expect(clock).toHaveAttribute("data-view", "clock");

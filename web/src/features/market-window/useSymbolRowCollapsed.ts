@@ -1,3 +1,4 @@
+import { useWindowHeadSlot } from "../workspace/windowHeadSlot";
 import { kindSpec, type WindowId } from "../../layout/kinds";
 import { isWindowLocked, useLayoutStore, type WindowState } from "../../stores/layout";
 
@@ -6,5 +7,7 @@ export function isSymbolRowCollapsed(window: WindowState | undefined, lockedWind
 }
 
 export function useSymbolRowCollapsed(id: WindowId): boolean {
-  return useLayoutStore((s) => isSymbolRowCollapsed(s.layout.windows.find((w) => w.id === id), s.lockedWindows));
+  const titledByHead = useWindowHeadSlot(id, "inline") !== null;
+  const collapsed = useLayoutStore((s) => isSymbolRowCollapsed(s.layout.windows.find((w) => w.id === id), s.lockedWindows));
+  return titledByHead || collapsed;
 }

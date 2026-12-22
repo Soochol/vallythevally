@@ -102,6 +102,17 @@ export function quoteTotalValue(
   }
 }
 
+export function netQuoteTotal(unit: QuoteTotalsUnit, pt: QuoteTotalPoint, avgTurnoverPerMin?: number): number | null {
+  const bid = quoteTotalValue(unit, "bid", pt, avgTurnoverPerMin);
+  const ask = quoteTotalValue(unit, "ask", pt, avgTurnoverPerMin);
+  return bid === null || ask === null ? null : bid - ask;
+}
+
+export function formatNetQuoteTotal(unit: QuoteTotalsUnit, value: number | null): string {
+  if (value === null || value === 0) return formatQuoteTotalValue(unit, value);
+  return `${value > 0 ? "+" : "−"}${formatQuoteTotalValue(unit, Math.abs(value))}`;
+}
+
 export function formatQuoteTotalValue(unit: QuoteTotalsUnit, value: number | null): string {
   if (value === null || !Number.isFinite(value)) return "—";
   switch (unit) {

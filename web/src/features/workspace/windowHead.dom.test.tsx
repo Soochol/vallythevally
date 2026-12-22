@@ -59,9 +59,7 @@ function renderHead(host: Host, id: WindowId, body?: ReactNode) {
   );
   const head = view.container.querySelector<HTMLElement>("[data-head-host]")!;
   const labelOf = (button: HTMLButtonElement) => button.getAttribute("aria-label") ?? button.textContent ?? "";
-  const tools = host === "window"
-    ? [...head.querySelectorAll<HTMLButtonElement>(".window-actions button")].filter((button) => !button.closest(".window-frame-ctl")).map(labelOf)
-    : [...head.querySelectorAll<HTMLButtonElement>(".dock-tab-actions button")].filter((button) => !button.closest(".dock-tab-list, .dock-restore")).map(labelOf);
+  const tools = [...head.querySelectorAll<HTMLButtonElement>(".window-actions button")].filter((button) => !button.closest(".window-frame-ctl, .dock-restore")).map(labelOf);
   const close = head.querySelector<HTMLButtonElement>(host === "window" ? ".window-action[aria-label$=' 닫기']" : ".dock-tab-close")!;
   return { head, tools, close, unmount: view.unmount };
 }
@@ -103,9 +101,8 @@ describe("창 머리 도구", () => {
     for (const host of HOSTS) {
       const { head, unmount } = renderHead(host, CHART);
       await waitFor(() => {
-        const selector = host === "window" ? ".window-actions button" : ".dock-tab-actions button";
-        const labels = [...head.querySelectorAll<HTMLButtonElement>(selector)]
-          .filter((button) => !button.closest(".window-frame-ctl, .dock-tab-list, .dock-restore"))
+        const labels = [...head.querySelectorAll<HTMLButtonElement>(".window-actions button")]
+          .filter((button) => !button.closest(".window-frame-ctl, .dock-restore"))
           .map((button) => button.getAttribute("aria-label") ?? button.textContent ?? "");
         expect(labels).toEqual(["분봉", "일", "주", "월", "분기", "년", "호가 복기", "과거 날짜 선택", "차트 설정 패널"]);
       });
@@ -113,7 +110,7 @@ describe("창 머리 도구", () => {
     }
   });
 
-  test("차트 앞 자리 도구는 창 제목 뒤와 도킹 탭 줄 끝에 놓이고 오른쪽 동작 묶음 밖이다", () => {
+  test("차트 앞 자리 도구는 창 제목 자리와 도킹 탭 뒤에 놓이고 오른쪽 동작 묶음 밖이다", () => {
     useJumpBadgeStore.getState().setJumpBadge(CHART, {
       date: "2026-11-05",
       viewingDate: "2026-11-05",
@@ -125,7 +122,7 @@ describe("창 머리 도구", () => {
 
     const win = renderHead("window", CHART);
     const winLead = win.head.querySelector<HTMLElement>(".head-lead-tools")!;
-    const winTitle = win.head.querySelector<HTMLElement>(".window-name")!;
+    const winTitle = win.head.querySelector<HTMLElement>("[data-head-slot=title]")!;
     const winActions = win.head.querySelector<HTMLElement>(".window-actions")!;
     expect(winLead.querySelector(`[data-jump-chip="${CHART}"]`)).not.toBeNull();
     expect(winLead.closest(".window-actions")).toBeNull();
@@ -135,13 +132,12 @@ describe("창 머리 도구", () => {
 
     const dock = renderHead("dock", CHART);
     const dockLead = dock.head.querySelector<HTMLElement>(".head-lead-tools")!;
-    const dockTabsLead = dock.head.querySelector<HTMLElement>(".dock-tabs-lead")!;
-    const dockActions = dock.head.querySelector<HTMLElement>(".dock-tab-actions")!;
+    const dockTab = dock.head.querySelector<HTMLElement>("[role=tab]")!;
+    const dockActions = dock.head.querySelector<HTMLElement>(".window-actions")!;
     expect(dockLead.querySelector(`[data-jump-chip="${CHART}"]`)).not.toBeNull();
-    expect(dockLead.closest(".dock-tabs-lead")).toBe(dockTabsLead);
-    expect(dockLead.closest(".dock-tab-group")).toBeNull();
+    expect(dockTab.compareDocumentPosition(dockLead) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(dockLead.closest(".dock-tab-scroll")).toBeNull();
-    expect(dockLead.closest(".dock-tab-actions")).toBeNull();
+    expect(dockLead.closest(".window-actions")).toBeNull();
     expect(dockLead.compareDocumentPosition(dockActions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     dock.unmount();
   });

@@ -569,13 +569,13 @@ test("호가주문 창은 호가 간격별 20행 최소 높이와 최소 폭 280
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 280, h: 652 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 636 });
 
   await openSettings(page);
   await pickLadderSpacing(page.getByTestId("order-settings"), "ultra");
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 508 });
 
   const assertCompactLayout = async (label: string) => {
     const ladderBox = (await page.getByTestId("price-ladder").boundingBox())!;
@@ -630,13 +630,13 @@ test("호가주문 창은 호가 간격별 20행 최소 높이와 최소 폭 280
   await openSettings(page);
   await page.getByRole("switch", { name: "등락률 표시" }).uncheck();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 508 });
   await assertCompactLayout("ultra 280px rate off");
 
   await openSettings(page);
   await page.getByRole("switch", { name: "등락률 표시" }).check();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 508 });
   await orderFrame.evaluate((element) => { element.style.width = "420px"; });
   await expect.poll(async () => Math.round((await orderFrame.boundingBox())!.width)).toBe(420);
   await assertCompactLayout("ultra 420px rate on");

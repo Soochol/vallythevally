@@ -176,7 +176,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
         style={template}
         className={`grid gap-x-2 ${LIST_PAIR_ROW_HEIGHT} w-full items-center px-[var(--win-pad-x)] text-left outline-none`}
       >
-        <SymbolMark code={code} name={name} />
+        <SymbolMark code={code} name={name} size="row" />
         <span className={`min-w-0 ${unknown ? "opacity-50" : ""}`}>
           <PairCell
             top={(

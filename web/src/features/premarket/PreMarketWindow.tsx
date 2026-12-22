@@ -1,3 +1,4 @@
+import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { usePreMarketCompare, usePreMarketDays } from "../../api/premarket";
@@ -236,7 +237,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
       data-symbol={stockSymbol ?? ""}
     >
       {showHead && (
-        <WindowToolbar className="pm-head" trailing={headControls}>
+        <WindowToolbar className="pm-head" trailing={<WindowHeadOr windowId={id} slot="inline">{headControls}</WindowHeadOr>}>
           {!collapsed && (
             <InlineSymbolInput
               windowId={id}

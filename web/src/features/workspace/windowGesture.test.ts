@@ -247,7 +247,7 @@ describe("minimumWindowNotice", () => {
     expect(useSelectionStore.getState().toast?.text).toContain("200×420");
 
     minimumWindowNotice(book, workArea(1200, 900)!);
-    expect(useSelectionStore.getState().toast?.text).toContain("200×536");
+    expect(useSelectionStore.getState().toast?.text).toContain("200×516");
 
     const watch2x1: WindowState = {
       id: windowId("watchlist"),

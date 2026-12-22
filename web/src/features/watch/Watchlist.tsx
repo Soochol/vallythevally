@@ -1,3 +1,4 @@
+import { useWindowHeadSlot, WindowHeadOr } from "../workspace/windowHeadSlot";
 import { type ReactNode, useCallback, useMemo, useRef } from "react";
 import type { Watchlist } from "../../api/generated/Watchlist";
 import { allWatchlistSymbols, watchExtraColumns } from "../../lib/watchlist";
@@ -69,6 +70,7 @@ export function WatchPanel({ id }: { id: WindowId }) {
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead
+        windowId={id}
         picker={framed ? null : renderPicker(0, true)}
         shownSymbolCount={shownSymbolCount}
         totalSymbolCount={totalSymbolCount}
@@ -100,6 +102,7 @@ export function WatchPanel({ id }: { id: WindowId }) {
 }
 
 interface WatchHeadProps {
+  readonly windowId: WindowId;
   readonly picker: ReactNode;
   readonly shownSymbolCount: number;
   readonly totalSymbolCount: number;
@@ -107,12 +110,12 @@ interface WatchHeadProps {
   readonly children: ReactNode;
 }
 
-function WatchHead({ picker, shownSymbolCount, totalSymbolCount, onAdd, children }: WatchHeadProps) {
+function WatchHead({ windowId, picker, shownSymbolCount, totalSymbolCount, onAdd, children }: WatchHeadProps) {
+  const titledByHead = useWindowHeadSlot(windowId, "inline") !== null;
   const offline = useBeforeConnect() !== null;
   const cap = useWatchlistSymbolCap();
-  return (
-    <div className="flex h-[var(--win-head-h)] flex-none items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-x)] pr-[var(--win-gap)] phone:h-[52px]">
-      <h2 className="sr-only">관심종목</h2>
+  const lead = (
+    <>
       {picker}
       {cap === null ? (
         <span className="flex-none text-[length:var(--ctrl-fs-s)] text-text-3">{shownSymbolCount}종목</span>
@@ -122,12 +125,32 @@ function WatchHead({ picker, shownSymbolCount, totalSymbolCount, onAdd, children
         </span>
       )}
       {offline && <span className="min-w-0 shrink-[8] truncate pl-2 text-[length:var(--ctrl-fs-sub)] text-text-3">저장된 목록 · 시세 없음</span>}
-      <span className="flex-1" />
+    </>
+  );
+  const controls = (
+    <>
       {children}
       <button type="button" className={ADD_BUTTON} title="관심종목에 넣기 (종목 검색)" aria-label="관심종목에 넣기" aria-haspopup="dialog" onClick={onAdd}>
         <span className="text-text"><PlusIcon size={14} /></span>
         종목
       </button>
+    </>
+  );
+  if (titledByHead) {
+    return (
+      <>
+        <h2 className="sr-only">관심종목</h2>
+        <WindowHeadOr windowId={windowId} slot="title">{lead}</WindowHeadOr>
+        <WindowHeadOr windowId={windowId} slot="inline">{controls}</WindowHeadOr>
+      </>
+    );
+  }
+  return (
+    <div className="flex h-[var(--win-head-h)] flex-none items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-x)] pr-[var(--win-gap)] phone:h-[52px]">
+      <h2 className="sr-only">관심종목</h2>
+      {lead}
+      <span className="flex-1" />
+      {controls}
     </div>
   );
 }

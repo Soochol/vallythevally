@@ -35,7 +35,7 @@ test("자유 배치에서 호가 간격이 넓어지면 부족한 호가창만 �
   ];
   const canvas = canvasOf({
     chart: { x: 0.01, y: 0.05, w: 0.3, h: 0.4 },
-    book: { x: 0.35, y: 0.05, w: 0.25, h: 536 / 850 },
+    book: { x: 0.35, y: 0.05, w: 0.25, h: 516 / 850 },
     order: { x: 0.65, y: 0.02, w: 0.3, h: 780 / 850 },
   });
   const next = growForLadderDensity(placementOf(null, canvas), changeFor(windows)).canvas!;
@@ -45,16 +45,16 @@ test("자유 배치에서 호가 간격이 넓어지면 부족한 호가창만 �
   expect(next.rects[windowId("book")]!.x).toBe(canvas.rects[windowId("book")]!.x);
   expect(next.rects[windowId("book")]!.w).toBe(canvas.rects[windowId("book")]!.w);
   expect(grownBook.y).toBeCloseTo(0.05 * 850, 6);
-  expect(grownBook.h).toBeCloseTo(676, 6);
+  expect(grownBook.h).toBeCloseTo(656, 6);
 });
 
 test("아래 공간이 부족한 자유 배치 호가창은 새 최소 높이만큼 커지면서 위로 올라온다", () => {
   const windows: [WindowRef, ...WindowRef[]] = [ref("book", "book", "spacious")];
-  const canvas = canvasOf({ book: { x: 0.2, y: 300 / 850, w: 0.25, h: 536 / 850 } });
+  const canvas = canvasOf({ book: { x: 0.2, y: 300 / 850, w: 0.25, h: 516 / 850 } });
   const next = growForLadderDensity(placementOf(null, canvas), changeFor(windows)).canvas!;
   const px = toPx(next.rects[windowId("book")]!, area);
-  expect(px.h).toBeCloseTo(676, 6);
-  expect(px.y).toBeCloseTo(850 - 676, 6);
+  expect(px.h).toBeCloseTo(656, 6);
+  expect(px.y).toBeCloseTo(850 - 656, 6);
   expect(px.y + px.h).toBeCloseTo(850, 6);
 });
 
@@ -73,12 +73,12 @@ test("도킹의 떠 있는 호가창도 높이를 키우고 아래 자리가 모
   const windows: [WindowRef, ...WindowRef[]] = [ref("chart", "chart"), ref("book", "book", "spacious")];
   const dock: DockPlacement = {
     root: group("g1", ["chart"]),
-    floats: [{ id: "f1", tabs: [windowId("book")], active: windowId("book"), rect: { x: 0.4, y: 350 / 900, w: 0.25, h: 536 / 900 } }],
+    floats: [{ id: "f1", tabs: [windowId("book")], active: windowId("book"), rect: { x: 0.4, y: 350 / 900, w: 0.25, h: 516 / 900 } }],
   };
   const next = growForLadderDensity(placementOf(dock, null), changeFor(windows, "dock")).dock!;
   const px = toPx(next.floats[0]!.rect, dockArea);
-  expect(px.h).toBeCloseTo(676, 6);
-  expect(px.y).toBeCloseTo(900 - 676, 6);
+  expect(px.h).toBeCloseTo(656, 6);
+  expect(px.y).toBeCloseTo(900 - 656, 6);
 });
 
 test("도킹 세로 분할은 호가창 쪽을 새 최소 높이로 키우고 같은 열 이웃을 줄인다", () => {

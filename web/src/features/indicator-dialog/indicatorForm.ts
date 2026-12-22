@@ -49,6 +49,7 @@ export const hasOverlayHeight = (draft: Pick<Draft, "form" | "placement">): bool
   canOverlayPrice(draft.form.kind) && draft.placement === "price";
 
 export function hasBarOpacity(target: IndicatorKind | SpecForm): boolean {
+  if ((typeof target === "string" ? target : target.kind) === "programFlow") return false;
   if (typeof target === "string") {
     return target === "volume" || target === "tapeVelocity" || target === "foreignBrokerFlow" || isFlow(KINDS[target].defaults);
   }

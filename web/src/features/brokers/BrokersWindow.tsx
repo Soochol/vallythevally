@@ -1,3 +1,4 @@
+import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useEffect, useMemo, useState } from "react";
 import { useBrokerDays } from "../../api/brokers";
 import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
@@ -383,7 +384,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       <WindowToolbar
         className="br-bar"
         trailing={
-          <span className="win-toolbar-reading br-now">
+          <WindowHeadOr windowId={id} slot="inline"><span className="win-toolbar-reading br-now">
             {viewState.showArchiveBadge && (
               <span className="mw-replay-archive" data-testid="brokers-archive-badge" title={REPLAY_ARCHIVE_TITLE}>
                 KRX 단독
@@ -397,7 +398,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
             <span className="br-time" data-testid="brokers-time">{shownTime === null ? "" : formatClock(shownTime).slice(0, 5)}</span>
             {shownTime !== null && <span className="br-time-label">기준</span>}
             <b className="br-price" data-testid="brokers-price">{shownPrice === null ? "-" : formatPrice(shownPrice, false)}</b>
-          </span>
+          </span></WindowHeadOr>
         }
       >
         {!collapsed && <MarketSymbolName windowId={id} code={code} />}

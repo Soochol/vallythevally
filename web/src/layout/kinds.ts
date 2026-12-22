@@ -2,6 +2,7 @@ import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import { DEFAULT_DENSITY, densitySpec, type Density } from "../persist/density";
 
 export const WINDOW_HEAD_HEIGHT = 28;
+const MERGED_HEAD_HEIGHT = 40;
 export const DOCK_TABS_HEIGHT = 32;
 export const DOCK_MIN_HEIGHT = 120;
 export const WINDOW_BORDER_X = 2;
@@ -15,7 +16,8 @@ type KindSize = { readonly w: number; readonly h: number };
 const LADDER_ROW_COUNT = 20;
 const LADDER_PADDING_TOP = 4;
 const BOOK_HEAD_HEIGHT = 32;
-const ORDER_ACCOUNT_HEIGHT = 52;
+const ORDER_HEAD_HEIGHT = 28;
+const ORDER_SUMMARY_HEIGHT = 24;
 const LADDER_FOOTER_HEIGHT = 28;
 const LADDER_STATUS_HEIGHT = 24;
 const ORDER_QTY_TIGHT_HEIGHT = 28;
@@ -40,7 +42,7 @@ const minSizeByDensity = (w: number, chromeHeight: (density: Density) => number)
 const BOOK_MIN_SIZE_BY_DENSITY = minSizeByDensity(200, () => BOOK_HEAD_HEIGHT + LADDER_FOOTER_HEIGHT);
 const ORDER_MIN_SIZE_BY_DENSITY = minSizeByDensity(
   280,
-  (density) => ORDER_ACCOUNT_HEIGHT + (TIGHT_ORDER_QTY_DENSITIES.has(density) ? ORDER_QTY_TIGHT_HEIGHT : ORDER_QTY_HEIGHT) + LADDER_FOOTER_HEIGHT,
+  (density) => ORDER_HEAD_HEIGHT + ORDER_SUMMARY_HEIGHT + (TIGHT_ORDER_QTY_DENSITIES.has(density) ? ORDER_QTY_TIGHT_HEIGHT : ORDER_QTY_HEIGHT) + LADDER_FOOTER_HEIGHT,
 );
 
 export interface WindowKindSpec {
@@ -120,6 +122,11 @@ export interface WindowRef extends WindowIdentity {
 export type LadderKind = SpecKinds<"minSizeByDensity">;
 
 export const isLadderKind = (kind: WindowKind): kind is LadderKind => kindSpec(kind).minSizeByDensity !== undefined;
+
+const LADDER_HEAD_HEIGHT: Readonly<Record<LadderKind, number>> = { book: BOOK_HEAD_HEIGHT, order: ORDER_HEAD_HEIGHT };
+
+export const mergedHeadSaving = (kind: WindowKind): number =>
+  isLadderKind(kind) ? WINDOW_HEAD_HEIGHT + LADDER_HEAD_HEIGHT[kind] - MERGED_HEAD_HEIGHT : 0;
 
 export const contentMinSize = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY, minWidth?: number): WindowKindSpec["minSize"] => {
   const { minSize, minSizeByDensity } = kindSpec(kind);

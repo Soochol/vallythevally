@@ -1,3 +1,4 @@
+import { useWindowHeadSlot, WindowHeadOr } from "../workspace/windowHeadSlot";
 import { memo, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -169,6 +170,7 @@ export const AccountBand = memo(function AccountBand({
   holdingView,
   funds,
 }: Props) {
+  const titledByHead = useWindowHeadSlot(windowId, "inline") !== null;
   const [localPanel, setLocalPanel] = useState<AccountPanelKind | null>(null);
   const panel = controlledPanel !== undefined ? controlledPanel : localPanel;
   const setPanel = useStableCallback((next: AccountPanelKind | null) => {
@@ -233,21 +235,29 @@ export const AccountBand = memo(function AccountBand({
 
   return (
     <div className="od-account" data-testid="order-account" data-mock={mock ? "" : undefined} data-anchor-ready={anchorReady}>
-      <WindowToolbar
-        className="od-account-bar"
-        trailing={(
-          <>
-            {funds}
-            <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />
-          </>
-        )}
-      >
-        <span className="od-head-inline" data-testid="order-symbol-head">
-          <InlineSymbolInput windowId={windowId} code={symbolCode} name={symbolName} className="mw-head-name" testId="order-symbol-name" />
-          <SymbolTags marginRate={marginRate} nxtTraded={nxtTraded} testIdPrefix="order-symbol" />
-        </span>
-        {mock && <span className="win-tag od-env" data-tone="accent" data-testid="account-mock">모의</span>}
-      </WindowToolbar>
+      {titledByHead ? (
+        <WindowHeadOr windowId={windowId} slot="inline">
+          {mock && <span className="win-tag od-env" data-tone="accent" data-testid="account-mock">모의</span>}
+          {funds}
+          <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />
+        </WindowHeadOr>
+      ) : (
+        <WindowToolbar
+          className="od-account-bar"
+          trailing={(
+            <>
+              {funds}
+              <AccountLabel choice={choice} maskAccount={maskAccount} onPick={onPick} />
+            </>
+          )}
+        >
+          <span className="od-head-inline" data-testid="order-symbol-head">
+            <InlineSymbolInput windowId={windowId} code={symbolCode} name={symbolName} className="mw-head-name" testId="order-symbol-name" />
+            <SymbolTags marginRate={marginRate} nxtTraded={nxtTraded} testIdPrefix="order-symbol" />
+          </span>
+          {mock && <span className="win-tag od-env" data-tone="accent" data-testid="account-mock">모의</span>}
+        </WindowToolbar>
+      )}
       <HoldingSummary holding={holding} sellOrdered={sellOrdered} unit={profitUnit} onUnit={onProfitUnit} onFill={onFillQuantity} view={holdingView} trailing={tabs} />
       {panel !== null && activeAnchor !== null && (
         <Popover

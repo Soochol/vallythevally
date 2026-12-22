@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { WindowId } from "../../layout/kinds";
 
-export type WindowHeadSlotKind = "badges" | "tools";
+export type WindowHeadSlotKind = "badges" | "tools" | "title" | "inline";
 
 const slots = new Map<string, HTMLElement>();
 const listeners = new Map<string, Set<() => void>>();
@@ -55,13 +55,13 @@ export function WindowHeadSlotHost({
       ref={register}
       className="window-head-slot"
       data-head-slot={slot}
-      onPointerDown={slot === "tools" ? (event) => event.stopPropagation() : undefined}
+      onPointerDown={slot === "tools" || slot === "inline" ? (event) => event.stopPropagation() : undefined}
     />
   );
 }
 
-function useWindowHeadSlot(windowId: WindowId, slot: WindowHeadSlotKind): HTMLElement | null {
-  const key = slotKey(windowId, slot);
+export function useWindowHeadSlot(windowId: WindowId | null, slot: WindowHeadSlotKind): HTMLElement | null {
+  const key = windowId === null ? "" : slotKey(windowId, slot);
   return useSyncExternalStore(
     useCallback((listener) => subscribe(key, listener), [key]),
     () => slots.get(key) ?? null,
@@ -80,4 +80,17 @@ export function WindowHeadSlot({
 }) {
   const target = useWindowHeadSlot(windowId, slot);
   return target === null ? null : createPortal(children, target);
+}
+
+export function WindowHeadOr({
+  windowId,
+  slot,
+  children,
+}: {
+  readonly windowId: WindowId | null;
+  readonly slot: WindowHeadSlotKind;
+  readonly children: ReactNode;
+}) {
+  const target = useWindowHeadSlot(windowId, slot);
+  return target === null ? <>{children}</> : createPortal(children, target);
 }
