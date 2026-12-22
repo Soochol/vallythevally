@@ -243,6 +243,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
             type="button"
             className={variant === "dock" ? "dock-head-more head-more phone:hidden" : "window-action head-more phone:hidden"}
             data-testid="chart-head-more"
+            data-chart-panel-more={cellId}
             data-modified={settingsModified ? "true" : undefined}
             aria-label="차트 도구"
             title="창이 좁아 접은 차트 도구"
@@ -272,7 +273,7 @@ export function ChartHeadTools({ cellId, variant }: { cellId: WindowId; variant:
                   <SimilarChartHeadTools cellId={cellId} />
                   <ChartReplayToggle cellId={cellId} variant={variant} slotAvailable={replaySlot} />
                   <ChartCalendarTrigger cellId={cellId} variant={variant} />
-                  <ChartSettingsButton cellId={cellId} variant={variant} />
+                  <ChartSettingsButton cellId={cellId} variant={variant} onToggle={() => setOpen(false)} />
                 </div>
               </PopoverFrame>
             </Popover>
