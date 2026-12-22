@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { marketOverviewBaseline } from "./fixtures/market-data";
-import { expectFreshnessTone, revealCard } from "./fixtures/market-page";
+import { expectFreshnessTone, revealCard, section } from "./fixtures/market-page";
 import { expect, test } from "./harness";
 
 const rgba = (page: Page, colors: string[]) =>
@@ -36,18 +36,21 @@ const cssVar = (page: Page, name: string) => page.evaluate((key) => getComputedS
 test.describe("1440×900 격자", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("업종 지도의 글자 타일은 대비가 4.5:1 이상이고 색 범례가 보인다", async ({ page }) => {
+  test("업종 지도의 글자 타일은 등락률과 투자자 색 기준에서 모두 대비가 4.5:1 이상이다", async ({ page }) => {
     await page.goto("/market");
-    const sector = await revealCard(page, "업종 지도");
-    await expect(sector.getByRole("img", { name: /색 범례/ })).toBeVisible();
-    const tiles = sector.locator('.mk-tile:not([data-label="none"])');
-    await expect.poll(() => tiles.count()).toBeGreaterThan(0);
-    const colors = await tiles.evaluateAll((nodes) => nodes.map((node) => [getComputedStyle(node).color, getComputedStyle(node).backgroundColor, getComputedStyle(node).opacity]));
-    const parsed = await rgba(page, colors.flatMap(([ink, fill]) => [ink!, fill!]));
-    colors.forEach(([, , opacity], index) => {
-      expect(opacity).toBe("1");
-      expect(contrast(parsed[index * 2]!, parsed[index * 2 + 1]!)).toBeGreaterThanOrEqual(4.5);
-    });
+    const sector = section(page, "sectors");
+    await sector.scrollIntoViewIfNeeded();
+    for (const measure of ["등락률", "외국인"]) {
+      await sector.getByRole("group", { name: "색 기준" }).getByRole("button", { name: measure, exact: true }).click();
+      const tiles = sector.locator('.mk-tile:not([data-label="none"])');
+      await expect.poll(() => tiles.count()).toBeGreaterThan(0);
+      const colors = await tiles.evaluateAll((nodes) => nodes.map((node) => [getComputedStyle(node).color, getComputedStyle(node).backgroundColor, getComputedStyle(node).opacity]));
+      const parsed = await rgba(page, colors.flatMap(([ink, fill]) => [ink!, fill!]));
+      colors.forEach(([, , opacity], index) => {
+        expect(opacity).toBe("1");
+        expect(contrast(parsed[index * 2]!, parsed[index * 2 + 1]!)).toBeGreaterThanOrEqual(4.5);
+      });
+    }
   });
 
   test("거래대금 막대는 오늘만 강조색이고 평균 문구는 두 시장 모두 위 띠에 있어 그래프와 막대를 가리지 않는다", async ({ page }) => {

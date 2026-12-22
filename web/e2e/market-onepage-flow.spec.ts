@@ -1,5 +1,5 @@
 import { indexCardWithInvestors, indexCardWithoutBreadth, marketOverviewBaseline } from "./fixtures/market-data";
-import { card, main, marketCol, revealCard, section } from "./fixtures/market-page";
+import { featuredPick, featuredRows, leaderRows, main, marketCol, revealCard, section } from "./fixtures/market-page";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { expect, test } from "./harness";
 
@@ -9,9 +9,9 @@ const numbersOf = (path: string) => [...path.matchAll(/[ML]([\d.]+) ([\d.]+)/g)]
 test("scope=kosdaq 쿼리로 열어도 코스피·코스닥·선물 3열 카드가 모두 정상 표시된다", async ({ page }) => {
   await page.goto("/market?scope=kosdaq");
   await expect(marketCol(page, "kospi").getByTestId("index-level")).toHaveText("2,650.12");
-  await expect(marketCol(page, "kospi").getByTestId("card-status").locator('[data-stat="rising"] b')).toHaveText("520");
+  await expect(marketCol(page, "kospi").getByTestId("card-breadth")).toContainText("상승 520");
   await expect(marketCol(page, "kosdaq").getByTestId("index-level")).toHaveText("850.50");
-  await expect(marketCol(page, "kosdaq").getByTestId("card-status").locator('[data-stat="rising"] b')).toHaveText("800");
+  await expect(marketCol(page, "kosdaq").getByTestId("card-breadth")).toContainText("상승 800");
   await expect(marketCol(page, "futures").getByTestId("futures-price")).toHaveText("562.45");
 });
 
@@ -137,23 +137,21 @@ test("지수 봉을 받지 못해도 누적선은 그리고 지수 선만 비운
   await expect(kospi.getByRole("alert")).toHaveCount(0);
 });
 
-test("지수 종목 수가 없어도 지수와 거래대금은 정상이고 카드 현황의 종목 수와 상·하한가는 빈 값이다", async ({ page, scenario }) => {
+test("지수 종목 수가 없어도 지수와 거래대금은 정상이고 오르내림 막대는 없으며 보합과 상·하한가는 빈 값이다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === "/api/market-overview/index" && url.searchParams.get("market") === "kospi", { body: indexCardWithoutBreadth("kospi") });
   await page.goto("/market");
   const kospi = marketCol(page, "kospi");
   await expect(kospi.getByTestId("index-level")).toHaveText("2,650.12");
   const status = kospi.getByTestId("card-status");
-  for (const id of ["rising", "flat", "falling"] as const) {
-    await expect(status.locator(`[data-stat="${id}"] b`)).toHaveText("-");
-  }
+  await expect(kospi.getByTestId("card-breadth")).toHaveCount(0);
+  await expect(status.locator('[data-stat="flat"] b')).toHaveText("-");
   for (const id of ["upperLimit", "lowerLimit"] as const) {
     await expect(status.locator(`[data-stat="${id}"]`)).toHaveText("-");
   }
   await expect(status.locator('[data-stat="tradeValue"] b')).toHaveText("8.5조");
-  await expect(section(page, "top").locator(".mk-breadth-ratio")).toHaveCount(0);
 });
 
-test("직전 영업일 스냅샷 응답은 카드 머리·누적 그래프·등락 종목에 MM/DD 마감 기준 배지를 보이고 실시간에는 숨긴다", async ({ page, scenario }) => {
+test("직전 영업일 스냅샷 응답은 카드 머리·누적 그래프·등락 구획에 MM/DD 마감 기준 배지를 보이고 실시간에는 숨긴다", async ({ page, scenario }) => {
   const derivedBase = marketOverviewBaseline(new URL("http://host/api/market-overview/derived?scope=all"), "GET")!.body as { venueShare: { status: "ok"; value: Record<string, unknown> } };
   const intradayBase = (market: "kospi" | "kosdaq") =>
     marketOverviewBaseline(new URL(`http://host/api/market-overview/flow/intraday?market=${market}`), "GET")!.body as Record<string, unknown>;
@@ -172,9 +170,9 @@ test("직전 영업일 스냅샷 응답은 카드 머리·누적 그래프·등�
   const kospi = marketCol(page, "kospi");
   await expect(kospi.getByTestId("snapshot-fallback-badge").locator(".ui-badge")).toHaveText("11/06 마감 기준");
   await expect(kospi.getByRole("img", { name: "코스피 11/06 마감 기준 누적 순매수" })).toBeVisible();
-  const xrayBadge = (await revealCard(page, "등락 종목")).getByTestId("snapshot-fallback-badge");
-  await expect(xrayBadge.locator(".ui-badge")).toHaveText("11/06 마감 기준");
-  await expect(xrayBadge.locator(".ui-badge")).toHaveAttribute("data-tone", "warning");
+  const breadthBadge = section(page, "breadth").getByTestId("snapshot-fallback-badge");
+  await expect(breadthBadge.locator(".ui-badge")).toHaveText("11/06 마감 기준");
+  await expect(breadthBadge.locator(".ui-badge")).toHaveAttribute("data-tone", "warning");
 
   scenario.reply((url) => url.pathname === "/api/market-overview/derived", { body: derivedBase });
   for (const market of ["kospi", "kosdaq"] as const) {
@@ -186,11 +184,11 @@ test("직전 영업일 스냅샷 응답은 카드 머리·누적 그래프·등�
   await page.reload();
   await expect(kospi.getByRole("img", { name: "코스피 오늘 누적 순매수" })).toBeVisible();
   await expect(section(page, "top").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
-  await expect((await revealCard(page, "등락 종목")).locator('.mk-venue-item[data-venue="krx"]')).toContainText("82.1%");
-  await expect(card(page, "등락 종목").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
+  await expect(section(page, "breadth").getByTestId("venue-share")).toContainText("82.1%");
+  await expect(section(page, "breadth").getByTestId("snapshot-fallback-badge")).toHaveCount(0);
 });
 
-test("장전(08:00~09:00)에는 지수 카드·등락 종목·거래대금에 NXT 장전 집계를 보이고 빈 현물 누적선 자리는 안내 문구 없이 비워 둔다", async ({ page, scenario }) => {
+test("장전(08:00~09:00)에는 지수 카드·등락 구획·거래대금에 NXT 장전 집계를 보이고 빈 현물 누적선 자리는 안내 문구 없이 비워 둔다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const preMarketIndex = (market: "kospi" | "kosdaq") => {
     const base = indexCardWithInvestors(market, { status: "ok", value: null }, "preMarket");
@@ -230,15 +228,14 @@ test("장전(08:00~09:00)에는 지수 카드·등락 종목·거래대금에 NX
   await expect(kospi.locator(".mk-premarket-tag")).toHaveText("NXT 장전");
   await expect(kospi.getByTestId("snapshot-fallback-badge")).toHaveCount(0);
   await expect(kospi.locator('.mk-mcol-plot[data-kind="flow"] .mk-lines-empty-flow')).toHaveText("");
-  for (const line of ["foreign", "institution", "individual"] as const) {
-    await expect(kospi.locator(`.mk-mcol-legend [data-line="${line}"] b`)).toHaveText("—");
-  }
+  await expect(kospi.locator(".mk-line-ends li")).toHaveCount(0);
   await expect(kospi.getByRole("alert")).toHaveCount(0);
   await expect(marketCol(page, "futures")).toContainText("코스피200 선물 주간 시세·수급은 08:45 개시 후 집계합니다");
 
-  const xray = await revealCard(page, "등락 종목");
-  await expect(xray.locator(".mk-card-basis")).toContainText("NXT 장전");
-  await expect(xray).toContainText("NXT 대상 601종목");
+  const breadth = section(page, "breadth");
+  await expect(breadth.locator(".mk-section-meta")).toHaveText("NXT 장전");
+  await expect(breadth.locator(".mk-section-lead")).toContainText("NXT 장전 거래 종목만 셉니다");
+  await expect(breadth.locator(".wl-buckets li")).toHaveCount(9);
 
   const turnover = await revealCard(page, "거래대금 추이");
   for (const market of ["코스피", "코스닥"]) {
@@ -251,7 +248,7 @@ test("장전(08:00~09:00)에는 지수 카드·등락 종목·거래대금에 NX
 test.describe("거래일 06:30 초기화 상태", () => {
   test.use({ clockStart: "20261109063000", viewport: { width: 1440, height: 900 } });
 
-  test("06:00 초기화 뒤 표본이 없으면 전일 선·마감 기준 배지·안내 문구 없이 합계만 비운다", async ({ page, scenario }) => {
+  test("06:00 초기화 뒤 표본이 없으면 전일 선·마감 기준 배지·안내 문구 없이 선과 합계를 비운다", async ({ page, scenario }) => {
     const receivedAt = Date.parse("2026-11-09T06:30:00+09:00") / 1000;
     for (const market of ["kospi", "kosdaq"] as const) {
       scenario.reply(
@@ -265,9 +262,7 @@ test.describe("거래일 06:30 초기화 상태", () => {
     await expect(kospi.locator('.mk-mcol-plot[data-kind="flow"] .mk-lines-empty-flow')).toHaveText("");
     await expect(kospi.locator(".mk-line")).toHaveCount(0);
     await expect(kospi.getByTestId("snapshot-fallback-badge")).toHaveCount(0);
-    for (const line of ["foreign", "institution", "individual"] as const) {
-      await expect(kospi.locator(`.mk-mcol-legend [data-line="${line}"] b`)).toHaveText("—");
-    }
+    await expect(kospi.locator(".mk-line-ends li")).toHaveCount(0);
   });
 });
 
@@ -372,37 +367,21 @@ test("공개 서버에서도 순매수 상위·특징 종목을 받아 그리고
 
   const leaders = section(page, "leaders");
   await leaders.scrollIntoViewIfNeeded();
-  const leaderColumns = leaders.getByTestId("net-leaders").locator("section.mk-quad-col");
-  await expect(leaderColumns).toHaveCount(4);
-  expect(await leaderColumns.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")))).toEqual([
-    "코스피 순매수",
-    "코스피 순매도",
-    "코스닥 순매수",
-    "코스닥 순매도",
-  ]);
-  await expect(leaders.locator(".mk-rank-row")).toHaveCount(20);
+  await expect(leaderRows(page)).toHaveCount(20);
   await expect(leaders.getByTestId("public-unsupported")).toHaveCount(0);
   await expect(leaders.getByTestId("feed-unavailable")).toHaveCount(0);
   await expect(leaders.getByRole("alert")).toHaveCount(0);
 
-  await leaders.getByRole("button", { name: "기관계", exact: true }).click();
-  await expect(leaders.getByRole("button", { name: "기관계", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await leaders.getByRole("button", { name: /^기관 전체/ }).click();
+  await expect(leaders.getByRole("button", { name: /^기관 전체/ })).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => scenario.requests.some((request) => request.url().includes("/api/market-overview/net-leaders?investor=institution"))).toBe(true);
-  await expect(leaders.locator(".mk-rank-row")).toHaveCount(20);
+  await expect(leaderRows(page)).toHaveCount(20);
 
-  const featuredSection = section(page, "featured");
+  const featuredSection = section(page, "breadth");
   await featuredSection.scrollIntoViewIfNeeded();
-  const featuredCards = featuredSection.getByTestId("featured").locator("section.mk-card");
-  await expect(featuredCards).toHaveCount(4);
-  expect(await featuredCards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")))).toEqual([
-    "상한가",
-    "신고가",
-    "거래량 급증",
-    "VI 발동",
-  ]);
-  for (let at = 0; at < 4; at += 1) {
-    await expect(featuredCards.nth(at).getByTestId("featured-total")).toContainText("종목");
-    await expect(featuredCards.nth(at).locator(".mk-rank-row").first()).toBeVisible();
+  for (const kind of [/^상한가/, /^신고가/, /^거래량 급증/, /^VI 발동/]) {
+    await featuredPick(page, kind).click();
+    await expect(featuredRows(page).first()).toBeVisible();
   }
   await expect(featuredSection.getByTestId("public-unsupported")).toHaveCount(0);
   await expect(featuredSection.getByTestId("feed-unavailable")).toHaveCount(0);
@@ -431,7 +410,7 @@ test("공개 서버에서 순매수 상위·특징 종목이 not_prepared(404)�
   await expect(marketCol(page, "kospi")).toBeVisible();
   await expect(page.locator("#mk-section-themes")).toHaveCount(0);
 
-  for (const id of ["leaders", "featured"] as const) {
+  for (const id of ["leaders", "breadth"] as const) {
     const target = section(page, id);
     await target.scrollIntoViewIfNeeded();
     await expect(target.locator('[data-kind="not-prepared"]')).toBeVisible();

@@ -89,7 +89,7 @@ const CARDLESS_VIEWS: readonly CardlessView[] = [
       serveMarketRankings(scenario);
       await openMarket(page);
     },
-    boxes: ".mk-card, .mk-mcol, .mk-quad-col, .mk-dt, .mk-disc-list",
+    boxes: ".mk-card, .mk-mcol, .iv-market, .iv-who, .rt-rotation, .rt-sectors, .wl-wall, .wl-featured, .mk-disc-list",
     titles: ["page-frame-title", "page-section-title", "page-part-title"],
     dividers: 0,
   },
@@ -125,9 +125,9 @@ async function openMarket(page: Page): Promise<void> {
   await page.goto("/market?view=breadth");
   await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeVisible();
   await section(page, "leaders").scrollIntoViewIfNeeded();
-  await expect(section(page, "leaders").locator(".mk-quad-col")).toHaveCount(4);
-  await section(page, "featured").scrollIntoViewIfNeeded();
-  await expect(section(page, "featured").locator(".mk-card")).toHaveCount(4);
+  await expect(section(page, "leaders").locator(".iv-market")).toHaveCount(2);
+  await section(page, "breadth").scrollIntoViewIfNeeded();
+  await expect(section(page, "breadth").locator(".wl-stock").first()).toBeVisible();
   await main(page).evaluate((root) => root.scrollTo({ top: 0, behavior: "instant" }));
 }
 

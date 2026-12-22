@@ -1,6 +1,7 @@
 import { type ReactNode, type Ref, type RefObject, useMemo, useRef } from "react";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { Market } from "../../api/generated/Market";
+import type { MarketOverviewBreadth } from "../../api/generated/MarketOverviewBreadth";
 import type { MarketOverviewIndex } from "../../api/generated/MarketOverviewIndex";
 import { ApiRequestError } from "../../api/http";
 import { INDEX_BAR_LIMIT, useMarketFlow, useMarketIndex, useMarketIndexBars, useMarketIntraday } from "../../session/marketOverview";
@@ -8,7 +9,7 @@ import { Skeleton } from "../overlay/State";
 import { useOverviewOn } from "../status/marketFeed";
 import { Segmented } from "../ui/Segmented";
 import { CardError, FeedMark, FeedUnavailable, SnapshotBadge } from "./CardPart";
-import { FlowPlotPane, LevelPlotPane, LineSwatch, PlotXAxis, useFlowPlotLayout, type FlowPlotLayout, type LevelBase } from "./FlowPlot";
+import { FlowPlotPane, LevelPlotPane, PlotXAxis, useFlowPlotLayout, type FlowPlotLayout, type LevelBase } from "./FlowPlot";
 import { FuturesStatusTag, useViewedFuturesSession } from "./FuturesStatusTag";
 import { formatOptionalCount } from "./breadth";
 import {
@@ -18,13 +19,10 @@ import {
   futuresNightChart,
   futuresPeriodChart,
   intradayChart,
-  lastValue,
   levelAt,
-  LINE_LABEL,
   periodChart,
   presentKeys,
   resolveSyncedHover,
-  valueAt,
   type AxisMark,
   type FlowChart,
   type LineKey,
@@ -144,39 +142,14 @@ function FootStat({
   );
 }
 
-function LegendRow({
-  chart,
-  hoveredStop,
-  institutionLabel,
-  suppressed,
-}: {
-  chart: FlowChart | null;
-  hoveredStop: AxisMark | null;
-  institutionLabel: string;
-  suppressed?: boolean;
-}) {
+function BreadthBar({ breadth }: { breadth: MarketOverviewBreadth }) {
+  const { rising, flat, falling } = breadth;
+  if (rising === null || falling === null) return null;
   return (
-    <div className="mk-mcol-legend" role="list" aria-label="누적선 범례">
-      {BASE_LINES.map((key) => {
-        const value =
-          suppressed || chart === null
-            ? null
-            : hoveredStop === null
-              ? lastValue(chart, key)
-              : valueAt(chart, key, hoveredStop.at);
-        const label = key === "institution" ? institutionLabel : LINE_LABEL[key];
-        return (
-          <div key={key} role="listitem" data-line={key}>
-            <small>
-              <LineSwatch line={key} />
-              {label}
-            </small>
-            <b data-tone={value === null ? undefined : toneOf(value)}>
-              {value === null ? MISSING : signedEok(Math.round(value))}
-            </b>
-          </div>
-        );
-      })}
+    <div className="mk-balance mk-num" data-testid="card-breadth" role="img" aria-label={`상승 ${formatCount(rising)}, 보합 ${formatOptionalCount(flat)}, 하락 ${formatCount(falling)}`}>
+      <span data-side="up" style={{ flexGrow: rising }}>상승 {formatCount(rising)}</span>
+      <span data-side="flat" style={{ flexGrow: flat ?? 0 }} />
+      <span data-side="down" style={{ flexGrow: falling }}>하락 {formatCount(falling)}</span>
     </div>
   );
 }
@@ -196,11 +169,7 @@ function MarketCardFrame({
   flowRef,
   flowBody,
   layout,
-  chart,
-  hoveredStop,
-  institutionLabel,
-  suppressedLegend,
-  extraLines,
+  balance,
   foot,
 }: {
   col: MarketColumnId;
@@ -217,11 +186,7 @@ function MarketCardFrame({
   flowRef: RefObject<HTMLDivElement | null>;
   flowBody: ReactNode;
   layout: FlowPlotLayout | null;
-  chart: FlowChart | null;
-  hoveredStop: AxisMark | null;
-  institutionLabel: string;
-  suppressedLegend?: boolean;
-  extraLines?: ReactNode;
+  balance?: ReactNode;
   foot: ReactNode;
 }) {
   return (
@@ -244,8 +209,7 @@ function MarketCardFrame({
       </div>
 
       <div className="mk-mcol-box mk-num">
-        <LegendRow chart={chart} hoveredStop={hoveredStop} institutionLabel={institutionLabel} suppressed={suppressedLegend} />
-        <div className="mk-mcol-extra" data-testid="card-extra-lines">{extraLines}</div>
+        {balance}
         <div className="mk-mcol-foot" data-testid="card-status">{foot}</div>
       </div>
     </article>
@@ -419,6 +383,7 @@ export function SpotMarketCard({
             levelBase={levelBase}
             hoveredStop={hoveredStop}
             onPointerHover={handlePointerHover}
+            filled
           />
         ) : (
           <div className="mk-lines-empty-flow" />
@@ -439,6 +404,7 @@ export function SpotMarketCard({
             label={chartLabel}
             hoveredStop={hoveredStop}
             onPointerHover={handlePointerHover}
+            filled
           />
         ) : isToday ? (
           <div className="mk-lines-empty-flow" />
@@ -447,27 +413,10 @@ export function SpotMarketCard({
         )
       }
       layout={layout}
-      chart={chart}
-      hoveredStop={hoveredStop}
-      institutionLabel="기관계"
-      extraLines={toggled.map((line) => {
-        const value =
-          chart === null ? null : hoveredStop === null ? lastValue(chart, line) : valueAt(chart, line, hoveredStop.at);
-        return (
-          <span key={line} data-line={line}>
-            <LineSwatch line={line} />
-            {LINE_LABEL[line]}{" "}
-            <b data-tone={value === null ? undefined : toneOf(value)}>
-              {value === null ? MISSING : signedEok(Math.round(value))}
-            </b>
-          </span>
-        );
-      })}
+      balance={breadth !== null && <BreadthBar breadth={breadth} />}
       foot={
         <>
-          <FootStat id="rising" label="상승" value={formatOptionalCount(breadth?.rising ?? null)} tone="up" />
           <FootStat id="flat" label="보합" value={formatOptionalCount(breadth?.flat ?? null)} />
-          <FootStat id="falling" label="하락" value={formatOptionalCount(breadth?.falling ?? null)} tone="down" />
           <FootStat id="tradeValue" label="거래대금" value={index === null ? MISSING : formatEok(index.tradeValueEok)} />
           <FootStat
             id="program"
@@ -694,6 +643,7 @@ export function FuturesMarketCard({
             levelBase={levelBase}
             hoveredStop={hoveredStop}
             onPointerHover={handlePointerHover}
+            filled
           />
         ) : isNightView && flowOn && flowError === null ? (
           <div className="mk-lines-empty-flow">쌓인 야간 선물 시세가 없습니다</div>
@@ -720,16 +670,13 @@ export function FuturesMarketCard({
             label={chartLabel}
             hoveredStop={hoveredStop}
             onPointerHover={handlePointerHover}
+            filled
           />
         ) : (
           <div className="mk-lines-empty-flow">{flowEmptyText}</div>
         )
       }
       layout={layout}
-      chart={chart}
-      hoveredStop={hoveredStop}
-      institutionLabel="기관"
-      suppressedLegend={isNightToday}
       foot={
         <>
           <FootStat

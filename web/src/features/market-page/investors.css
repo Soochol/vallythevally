@@ -1,0 +1,47 @@
+.mk-page { --iv-table-h: 340px; }
+.iv-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s6) calc(var(--s6) + var(--s3)); align-items: start; }
+.iv-who { min-width: 0; }
+.iv-wholes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); }
+.iv-whole { padding: var(--s3) var(--s4); border-radius: var(--r-l); color: var(--text); text-align: left; }
+.iv-whole:hover, .iv-detail:hover { background: var(--hover); }
+.iv-whole[aria-pressed="true"], .iv-detail[aria-pressed="true"] { background: var(--page-well); box-shadow: inset 0 0 0 1px var(--accent); }
+.iv-whole:focus-visible, .iv-detail:focus-visible, .iv-leader:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.iv-whole-name { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-m); font-weight: 500; }
+.iv-whole-name::before { content: ""; width: var(--s3); height: var(--s3); border-radius: var(--r-s); background: var(--mk-line-color); }
+.iv-whole-values { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin-top: var(--s1); color: var(--text-3); font-size: var(--fs-s); }
+.iv-whole-values b { font-size: var(--fs-l); font-weight: 500; }
+.iv-details { display: grid; grid-template-columns: repeat(11, minmax(0, 1fr)); gap: var(--s0); margin-top: var(--s3); }
+.iv-detail { display: flex; flex-direction: column; align-items: stretch; padding: var(--s2) 0; border-radius: var(--r-l); color: var(--text); text-align: center; }
+.iv-detail:disabled { background: transparent; color: var(--text-off); cursor: default; }
+.iv-detail-name { font-size: var(--fs-s); font-weight: 500; white-space: nowrap; }
+.iv-bars { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); height: 180px; margin-top: var(--s2); }
+.iv-bars::before { content: ""; position: absolute; inset-inline: 0; top: 50%; border-top: 1px solid var(--line-strong); }
+.iv-bar { position: relative; }
+.iv-bar i { position: absolute; width: 60%; max-width: 20px; background: var(--up); }
+.iv-bar[data-side="up"] i { border-radius: var(--r-s) var(--r-s) 0 0; }
+.iv-bar[data-side="down"] i { border-radius: 0 0 var(--r-s) var(--r-s); background: var(--down); }
+.iv-bar[data-market="kospi"] i { right: 1px; }
+.iv-bar[data-market="kosdaq"] i { left: 1px; background: color-mix(in srgb, var(--up) 55%, var(--page-bg)); }
+.iv-bar[data-market="kosdaq"][data-side="down"] i { background: color-mix(in srgb, var(--down) 55%, var(--page-bg)); }
+.iv-detail-amount { font-size: var(--fs-xs); line-height: 1.35; white-space: nowrap; }
+.iv-leaders { min-width: 0; }
+.iv-leaders-who { margin: 0 0 var(--s3); color: var(--text-2); font-size: var(--fs-m); }
+.iv-leaders-who b { color: var(--text); font-weight: 500; }
+.iv-markets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s5); }
+.iv-market { min-width: 0; }
+.iv-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s0); }
+.iv-sides { height: var(--ctl-m); align-items: center; color: var(--text-3); font-size: var(--fs-s); }
+.iv-sides span { padding-inline: var(--s2); }
+.iv-sides span:first-child { text-align: right; }
+.iv-leader { position: relative; display: flex; align-items: center; gap: var(--s2); height: 52px; min-width: 0; padding-inline: var(--s2); color: var(--text); text-align: left; }
+.iv-leader[data-side="sell"] { flex-direction: row-reverse; text-align: right; }
+.iv-leader > i { position: absolute; inset-block: var(--s0); }
+.iv-leader[data-side="sell"] > i { right: 0; border-radius: var(--r-m) 0 0 var(--r-m); background: color-mix(in srgb, var(--down) 18%, var(--page-bg)); }
+.iv-leader[data-side="buy"] > i { left: 0; border-radius: 0 var(--r-m) var(--r-m) 0; background: color-mix(in srgb, var(--up) 17%, var(--page-bg)); }
+button.iv-leader:hover > i { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.iv-leader .symbol-mark, .iv-leader-name, .iv-leader-amount { position: relative; }
+.iv-leader-name { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.iv-leader-name b { overflow: hidden; font-size: var(--fs-s); font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.iv-leader-name small { font-size: var(--fs-xs); }
+.iv-leader-amount { font-size: var(--fs-b); font-weight: 500; white-space: nowrap; }
+@container mk-page (width < 1280px) { .iv-body { grid-template-columns: minmax(0, 1fr); } }

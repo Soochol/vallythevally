@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
@@ -17,11 +17,10 @@ import { useOverviewOn } from "../status/marketFeed";
 import { openSystemSettings } from "../system-settings/open";
 import { BreadthSection } from "./BreadthSection";
 import { DisclosuresSection } from "./DisclosuresSection";
-import { FeaturedSection } from "./FeaturedSection";
-import { InstitutionDetailSection } from "./InstitutionDetailSection";
-import { LeadersSection } from "./LeadersSection";
+import { InvestorsSection } from "./InvestorsSection";
 import { MarketBar } from "./MarketBar";
 import { PhoneMarketView } from "./PhoneMarketView";
+import { RiverSection } from "./river/RiverSection";
 import { SectorsSection } from "./SectorsSection";
 import { TopSection } from "./TopSection";
 import { TurnoverCreditSection } from "./TurnoverCreditSection";
@@ -174,10 +173,27 @@ function DesktopMarketPage() {
     [setParams],
   );
 
-  const spy = useScrollSpy(barRef, cardsRef, connected);
+  const [rotationPin, setRotationPin] = useState<string | null>(null);
+  const picker = {
+    period,
+    unit,
+    onPeriodChange: (next: typeof period) => change({ period: next }),
+    onUnitChange: (next: typeof unit) => change({ unit: next }),
+  };
+  const [chosenView, setChosenView] = useState<MarketView | null>(view);
+  const pickSector = (code: string) => {
+    setRotationPin(code);
+    change({ rrg: "sectors" });
+    setChosenView("rotation");
+    scrollToView("rotation", scrollBehavior());
+  };
+
+  const forgetChosenView = useCallback(() => setChosenView(null), []);
+  const spy = useScrollSpy(barRef, cardsRef, chosenView, forgetChosenView, connected);
   useInitialScroll(view, connected, contentRef);
   const selectView = useCallback(
     (next: MarketView) => {
+      setChosenView(next);
       scrollToView(next, scrollBehavior());
       change({ view: next });
     },
@@ -204,31 +220,21 @@ function DesktopMarketPage() {
             active={spy.active}
             summaryShown={spy.summaryShown}
             onSelect={selectView}
-            period={period}
-            unit={unit}
-            onPeriodChange={(next) => change({ period: next })}
-            onUnitChange={(next) => change({ unit: next })}
             enabled={connected}
           />
           <div className="page-sections">
-            <TopSection
-              selection={selection}
-              period={period}
-              unit={unit}
-              cardsRef={cardsRef}
+            <RiverSection marketsRef={cardsRef} onPickSector={pickSector} enabled={connected} />
+            <TopSection selection={selection} picker={picker} enabled={connected} />
+            <InvestorsSection selection={selection} period={period} enabled={connected} />
+            <SectorsSection
+              rrgMode={rrg}
+              onRrgModeChange={(next) => change({ rrg: next })}
+              pin={{ pinned: rotationPin, onPin: setRotationPin }}
+              onPickSector={pickSector}
               enabled={connected}
             />
-            <InstitutionDetailSection
-              period={period}
-              lines={selection.lines}
-              onToggle={selection.toggleLine}
-              enabled={connected}
-            />
-            <LeadersSection enabled={connected} />
-            <TurnoverCreditSection period={period} unit={unit} enabled={connected} />
-            <SectorsSection rrgMode={rrg} onRrgModeChange={(next) => change({ rrg: next })} enabled={connected} />
             <BreadthSection enabled={connected} />
-            <FeaturedSection enabled={connected} />
+            <TurnoverCreditSection picker={picker} enabled={connected} />
             <DisclosuresSection enabled={connected} />
           </div>
         </div>

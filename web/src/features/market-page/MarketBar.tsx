@@ -1,14 +1,10 @@
 import type { RefObject } from "react";
 import type { Market } from "../../api/generated/Market";
 import { useMarketIndex } from "../../session/marketOverview";
-import { Segmented } from "../ui/Segmented";
 import { MARKET_LABEL } from "./derivedFormat";
-import { canUseUnit, FLOW_PERIODS, FLOW_UNIT_LABEL, FLOW_UNITS, PERIOD_LABEL, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import { formatLevel, signedEok, signedRate, toneOf } from "./marketFormat";
 import { MARKET_NAV, type MarketView } from "./marketSections";
 import { MARKETS } from "./marketUrlState";
-
-const PERIOD_OPTIONS = FLOW_PERIODS.map((period) => ({ value: period, label: PERIOD_LABEL[period] }));
 
 function SummaryMarket({ market, enabled }: { market: Market; enabled: boolean }) {
   const part = useMarketIndex(market, { enabled }).data?.index;
@@ -43,20 +39,12 @@ export function MarketBar({
   active,
   summaryShown,
   onSelect,
-  period,
-  unit,
-  onPeriodChange,
-  onUnitChange,
   enabled,
 }: {
   barRef: RefObject<HTMLDivElement | null>;
   active: MarketView;
   summaryShown: boolean;
   onSelect: (view: MarketView) => void;
-  period: FlowPeriod;
-  unit: FlowUnit;
-  onPeriodChange: (next: FlowPeriod) => void;
-  onUnitChange: (next: FlowUnit) => void;
   enabled: boolean;
 }) {
   return (
@@ -75,25 +63,6 @@ export function MarketBar({
           <SummaryFlows label="기관" pick="institutionEok" enabled={enabled} />
         </div>
       )}
-      <div className="mk-bar-pick">
-        <Segmented
-          label="단위"
-          mode="pressed"
-          size="sm"
-          value={period === "today" ? "day" : unit}
-          options={FLOW_UNITS.map((value) => ({ value, label: FLOW_UNIT_LABEL[value], disabled: !canUseUnit(period, value) }))}
-          onChange={onUnitChange}
-        />
-        <Segmented
-          label="기간"
-          mode="pressed"
-          size="sm"
-          className="mk-flow-period"
-          value={period}
-          options={PERIOD_OPTIONS}
-          onChange={onPeriodChange}
-        />
-      </div>
     </div>
   );
 }
