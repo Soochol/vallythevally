@@ -141,18 +141,24 @@ test("교차 호가의 같은 가격에서 평단가 점과 예상체결 강조�
   expect(lines[10]).not.toContain("data-expected");
 });
 
-test("시가·고가·저가가 맞는 가격 행 왼쪽에 시·고·저 뱃지가 붙고 같은 가격이면 나란히 보인다", () => {
-  const html = render({ dayPrices: { open: 71_500, high: 71_700, low: 71_500 } });
-  expect(html).toContain('data-testid="ladder-day-tags" title="고가"><i class="mw-px-tag" data-kind="high" data-testid="ladder-day-tag-high">고</i></span><span class="mw-px-num">71,700</span>');
-  expect(html).toContain('data-testid="ladder-day-tags" title="시가 · 저가"><i class="mw-px-tag" data-kind="open" data-testid="ladder-day-tag-open">시</i><i class="mw-px-tag" data-kind="low" data-testid="ladder-day-tag-low">저</i></span><span class="mw-px-num">71,500</span>');
-  expect(html.match(/data-testid="ladder-day-tags"/g)).toHaveLength(2);
-});
+const dayTagsAt = (html: string, price: number) => {
+  const line = html.split('<div class="mw-lr"').find((part) => part.includes(`data-price="${price}"`)) ?? "";
+  return [...line.matchAll(/data-testid="ladder-day-tag-[a-z]+">([^<]+)</g)].map((match) => match[1]);
+};
 
-test("종가가 주어지면 해당 가격 행에 종 뱃지가 붙고 시·고·저와 같으면 나란히 보인다", () => {
-  const html = render({ dayPrices: { open: 71_500, high: 71_700, low: 71_500, close: 71_700 } });
-  expect(html).toContain('data-testid="ladder-day-tags" title="고가 · 종가"><i class="mw-px-tag" data-kind="high" data-testid="ladder-day-tag-high">고</i><i class="mw-px-tag" data-kind="close" data-testid="ladder-day-tag-close">종</i></span><span class="mw-px-num">71,700</span>');
-  const solo = render({ dayPrices: { open: null, high: null, low: null, close: 71_600 } });
-  expect(solo).toContain('data-testid="ladder-day-tags" title="종가"><i class="mw-px-tag" data-kind="close" data-testid="ladder-day-tag-close">종</i></span><span class="mw-px-num">71,600</span>');
+test.each([
+  { name: "고·종은 고", dayPrices: { open: 71_500, high: 71_700, low: 71_500, close: 71_700 }, price: 71_700, shown: "고" },
+  { name: "저·종은 저", dayPrices: { open: 71_600, high: 71_700, low: 71_500, close: 71_500 }, price: 71_500, shown: "저" },
+  { name: "시·고는 고", dayPrices: { open: 71_700, high: 71_700, low: 71_500 }, price: 71_700, shown: "고" },
+  { name: "시·저는 저", dayPrices: { open: 71_500, high: 71_700, low: 71_500 }, price: 71_500, shown: "저" },
+  { name: "시·종은 시", dayPrices: { open: 71_600, high: 71_700, low: 71_500, close: 71_600 }, price: 71_600, shown: "시" },
+  { name: "시·고·저는 시", dayPrices: { open: 71_500, high: 71_500, low: 71_500 }, price: 71_500, shown: "시" },
+  { name: "시·고·저·종은 시", dayPrices: { open: 71_500, high: 71_500, low: 71_500, close: 71_500 }, price: 71_500, shown: "시" },
+  { name: "종만 있으면 종", dayPrices: { open: null, high: null, low: null, close: 71_600 }, price: 71_600, shown: "종" },
+])("가격 뱃지는 한 행에 하나만 보인다: $name", ({ dayPrices, price, shown }) => {
+  const html = render({ dayPrices });
+  expect(dayTagsAt(html, price)).toEqual([shown]);
+  expect(html).not.toContain("title=");
 });
 
 test("extractedRange 밖의 미수신 매도·매수 행만 - 와 data-unreceived를 그리고 범위 안 빈 행과 일반 호가는 비워 둔다", () => {
