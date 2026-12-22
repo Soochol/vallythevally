@@ -30,7 +30,6 @@ export interface ProgramTape {
   readonly lines: readonly ProgramLine[];
   readonly trend: readonly number[];
   readonly latest: ProgramRow | undefined;
-  readonly fallbackDate: string | null;
   readonly droppedLines: number;
   readonly olderBottom: ProgramOlderBottom;
   readonly loadOlder: ((cursor: string) => void) | undefined;
@@ -175,7 +174,6 @@ export function useProgramTape(code: SymbolCode, { active, socket = marketSocket
     lines: joined.lines,
     trend: joined.trend,
     latest: joined.latest,
-    fallbackDate: isFallbackHistory && !hasLive ? historyDate : null,
     droppedLines: live.droppedLines,
     olderBottom: olderPages.bottom,
     loadOlder: loadsOlder ? olderPages.load : undefined,

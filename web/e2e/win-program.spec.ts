@@ -91,8 +91,8 @@ test("조회 행 뒤에 실시간 행이 붙고 겹치는 조회 행은 사라�
   await expect(page.getByTestId("program-sell-qty")).toHaveText("3,000");
   await expect(page.locator(".pg-bar")).toHaveCount(0);
   const trendWidth = () => page.getByTestId("program-trend").evaluate((el) => Math.round(el.getBoundingClientRect().width));
-  await expect.poll(trendWidth).toBe(54);
-  for (const [width, spark] of [[260, 54], [220, 36]] as const) {
+  await expect.poll(trendWidth).toBe(160);
+  for (const [width, spark] of [[260, 151], [220, 111]] as const) {
     await page.locator('[data-canvas-window="program"]').evaluate((el, value) => { el.style.width = `${value}px`; }, width);
     await expect(page.getByTestId("program-trend")).toBeVisible();
     await expect.poll(trendWidth, { message: `${width}px` }).toBe(spark);
@@ -174,7 +174,7 @@ test("프로그램매매 자료가 없는 종목은 빈 상태를 보인다", as
   await expect(rowsOf(page)).toHaveCount(0);
 });
 
-test("장 종료 후 직전 마감일 폴백을 배지와 함께 보이고 실시간이 오면 전일 행을 지우고 전환한다", async ({ page, scenario }) => {
+test("장 종료 후 직전 마감일 폴백을 보이고 실시간이 오면 전일 행을 지우고 전환한다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [{ id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS }, ...layout.windows.filter((w) => w.kind !== "chart")];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
@@ -190,12 +190,10 @@ test("장 종료 후 직전 마감일 폴백을 배지와 함께 보이고 실�
   await openProgramWindow(page);
   await expect(rowsOf(page)).toHaveCount(2);
   await expect(page.getByTestId("program-net-qty")).toHaveText("+80");
-  await expect(page.getByTestId("program-fallback-date")).toHaveText("11-06 마감");
   await expect(page.getByTestId("program-window").locator(".win-toolbar")).toHaveCount(0);
   expect(await page.getByTestId("program-window").locator(".win-summary").evaluate((el) => el.getBoundingClientRect().height)).toBe(28);
 
   await emitLive(scenario, (sub) => ({ type: "feed_program", sub, row: liveRow("09:01:00", 15, 15, 105) }));
-  await expect(page.getByTestId("program-fallback-date")).toHaveCount(0);
   await expect(page.getByTestId("program-net-qty")).toHaveText("+15");
   await expect(rowsOf(page)).toHaveCount(1);
   await expect(rowsOf(page).first()).toHaveAttribute("data-source", "live");
