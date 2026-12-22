@@ -17,6 +17,7 @@ import type { QuoteTotalPoint } from "../../api/generated/QuoteTotalPoint";
 import type { QuoteState, QuoteView } from "../quotes/feed";
 import { INDICATOR_COLORS, specLines } from "./kinds";
 import { IndicatorLayer } from "./layer";
+import type { MicroFamilyDeps } from "./microFamily";
 import type { FromWorker, LineDraw, ToWorker } from "./protocol";
 
 interface Datum {
@@ -151,7 +152,7 @@ const tail = (gen: number, draws: Draws): Exclude<FromWorker, { type: "fatal" }>
   results: [{ id: ICHIMOKU.id, gen, ok: true, draws: inLineOrder(draws) }],
 });
 
-function fixture(period: "1m" | "Q" | "Y" = "1m", configs: IndicatorConfig[] = [ICHIMOKU], panels: Panel[] = [], isIndex = false) {
+function fixture(period: "1m" | "Q" | "Y" = "1m", configs: IndicatorConfig[] = [ICHIMOKU], panels: Panel[] = [], isIndex = false, isPercentScale?: () => boolean, microDeps: MicroFamilyDeps = {}) {
   expect(specLines(ICHIMOKU.spec)).toEqual(LINES);
   const series: FakeSeries[] = [];
   const active: FakeSeries[] = [];
@@ -173,11 +174,13 @@ function fixture(period: "1m" | "Q" | "Y" = "1m", configs: IndicatorConfig[] = [
     panes: () => [],
   };
   const layer = new IndicatorLayer(
-    { chart: chart as unknown as IChartApi, tokens: () => theme.tokens, isIndex: () => isIndex, period: () => period, requestFrame: () => {}, axisFormatted: () => {}, axisCoordinates: () => [], axisFailed: () => {}, guard: (draw) => draw() },
+    { chart: chart as unknown as IChartApi, tokens: () => theme.tokens, isIndex: () => isIndex, period: () => period, requestFrame: () => {}, axisFormatted: () => {}, axisCoordinates: () => [], axisFailed: () => {}, guard: (draw) => draw(), ...(isPercentScale ? { isPercentScale } : {}) },
     (listener) => {
       port.listener = listener;
       return { chart: 1, post: (m) => sent.push(m), close: () => {} };
     },
+    undefined,
+    microDeps,
   );
   layer.setConfigs(configs, panels);
   const reply = (m: Exclude<FromWorker, { type: "fatal" }>) => port.listener?.message(structuredClone(m));
@@ -2426,4 +2429,105 @@ test("replay future mode keeps strictly ascending timestamps and aligned cloud d
   layer.setReplayFuture(null);
   expect(optionOf(cloud, "dimAfterTime")).toBeUndefined();
   layer.dispose();
+});
+
+const avwapFixture = (anchorPreset: "open" | "high") => {
+  const f = fixture("1m", [{ id: "av1", spec: { kind: "anchoredVwap", priceSource: "close", showBands: true, anchorPreset, anchorTime: null }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }]);
+  f.layer.reset(history(CONFIRMED));
+  f.layer.flush();
+  f.layer.priceLegendValues();
+  return f;
+};
+
+const redrawnFromScratch = (anchorPreset: "open" | "high", h: History) => {
+  const f = avwapFixture(anchorPreset);
+  f.layer.reset(h);
+  f.layer.flush();
+  return { data: f.active.map((s) => s.data), legend: f.layer.priceLegendValues() };
+};
+
+test("기준점 VWAP은 실시간 봉마다 선 전체를 다시 넣지 않고 처음부터 그린 것과 같은 선과 범례 값을 보인다", () => {
+  const f = avwapFixture("open");
+  const setsBefore = f.active.map((s) => s.setDataCalls);
+  const live = bar(20, 131);
+  const moved = { ...bar(20, 137), v: 4000 };
+  const next = bar(21, 90);
+  f.layer.advance(history(CONFIRMED, live), live, "live");
+  f.layer.flush();
+  f.layer.advance(history(CONFIRMED, moved), moved, "live");
+  f.layer.advance(history([...CONFIRMED, moved], next), next, "live");
+  f.layer.flush();
+
+  expect(f.active.map((s) => s.setDataCalls)).toEqual(setsBefore);
+  expect(f.series.flatMap((s) => s.rejected)).toEqual([]);
+  const expected = redrawnFromScratch("open", history([...CONFIRMED, moved], next));
+  expect(f.active.map((s) => s.data)).toEqual(expected.data);
+  expect(f.layer.priceLegendValues()).toEqual(expected.legend);
+});
+
+test("실시간 봉이 기준점 VWAP의 기준점을 옮기면 선 전체를 다시 그린다", () => {
+  const f = avwapFixture("high");
+  const peak: Bar = { ...bar(20, 150), h: 500 };
+  f.layer.advance(history(CONFIRMED, peak), peak, "live");
+  f.layer.flush();
+
+  const expected = redrawnFromScratch("high", history(CONFIRMED, peak));
+  expect(f.active.map((s) => s.data)).toEqual(expected.data);
+  expect(f.active[0]!.data.filter((d) => d.value !== undefined)).toHaveLength(1);
+});
+
+test("% 축이 아니면 과거 페이지를 붙일 때 가격 지표 선을 새 세대 응답에서 한 번만 다시 그린다", () => {
+  const f = fixture("1m", [ICHIMOKU], [], false, () => false);
+  f.layer.reset(history(CONFIRMED));
+  f.reply(created(1));
+  f.layer.flush();
+  const before = perLine((id) => f.line(id).setDataCalls);
+
+  f.layer.prepend(history([...OLDER, ...CONFIRMED]));
+  expect(perLine((id) => f.line(id).setDataCalls)).toEqual(before);
+  f.reply(created(latestCreate(f).gen, EXTENDED));
+  f.layer.flush();
+
+  expect(perLine((id) => f.line(id).setDataCalls - before[id])).toEqual(perLine(() => 1));
+  expect(realPoints(f)).toEqual(expectedPoints(EXTENDED));
+});
+
+test("프로그램 매매 선은 실시간 값과 새 봉마다 전체를 다시 넣지 않고 전체를 다시 넣은 것과 같은 점을 보인다", async () => {
+  const program: IndicatorConfig = { id: "prog", spec: { kind: "programFlow", displayMode: "both", aggregation: "cumulative", unit: "eok", showShare: false }, panel: "p", visible: true, style: { colors: ["ind-1", "ind-2"], width: 1 } };
+  const panels: Panel[] = [{ id: "p", stretch: 0.25 }];
+  const f = fixture("1m", [program], panels, false, undefined, {
+    fetchProgramSeries: async (symbol, period) => ({
+      symbol,
+      period,
+      state: "ready",
+      points: CONFIRMED.map((b, i) => ({ t: b.t, netBuyAmountMillionWon: 100 * (i + 1), netBuyQty: 10 * i, buyAmountMillionWon: 300, sellAmountMillionWon: 100, programSharePct: 25 })),
+    }),
+  });
+  f.layer.setMicroTarget({ symbol: "005930", period: "1m" }, true);
+  f.layer.reset(history(CONFIRMED));
+  await Promise.resolve();
+  await Promise.resolve();
+  f.layer.flush();
+  const pushProgram = (t: UnixSeconds, netAmount: number) =>
+    f.layer.applyLiveProgram("005930", { t, price: 70_200, sellQty: 100, sellAmount: 100, buyQty: 400, buyAmount: 450, netQty: 3000, netQtyChange: 500, netAmount, netAmountChange: 150 });
+  const setsBefore = f.active.map((s) => s.setDataCalls);
+  const drawnBefore = f.active.map((s) => [...s.data]);
+
+  expect(pushProgram(at(19) + 10, 2500)).toBe(true);
+  f.layer.flush();
+  const next = bar(20);
+  f.layer.advance(history(CONFIRMED, next), next, "live");
+  expect(pushProgram(at(20) + 5, 2900)).toBe(true);
+  f.layer.flush();
+
+  expect(f.active.map((s) => s.setDataCalls)).toEqual(setsBefore);
+  expect(f.series.flatMap((s) => s.rejected)).toEqual([]);
+  const updated = f.active.map((s) => s.data.map((d) => ({ ...d })));
+  expect(updated).not.toEqual(drawnBefore);
+  expect(updated.every((rows) => rows.at(-1)?.time === toChartTime(at(20)))).toBe(true);
+  f.layer.setConfigs([{ ...program, style: { ...program.style, width: 2 } }], panels);
+  f.layer.flush();
+  expect(f.active.every((s, i) => s.setDataCalls > setsBefore[i]!)).toBe(true);
+  expect(f.active.map((s) => s.data)).toEqual(updated);
+  f.layer.dispose();
 });

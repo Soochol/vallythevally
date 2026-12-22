@@ -46,6 +46,14 @@ export interface LegendSchedulerHost {
   readonly notifyViewport: () => void;
 }
 
+interface LaidOutBars {
+  readonly view: CellView;
+  readonly first: Bar;
+  readonly lastT: UnixSeconds;
+  readonly count: number;
+  readonly future: boolean;
+}
+
 export class LegendScheduler {
   private pendingPaneLayout: { panes: PaneBounds[]; axisWidth: number } | null = null;
   private indicatorRowsDirty = true;
@@ -53,6 +61,7 @@ export class LegendScheduler {
   private pendingBase: "full" | number | null = "full";
   private readonly pendingLegendSources = new Set<"indicators" | "compare">(["indicators", "compare"]);
   private legendLeftT: UnixSeconds | null = null;
+  private laidOut: LaidOutBars | null = null;
   private frame: number | null = null;
   private legendFrame: number | null = null;
   private paneLayoutDirty = true;
@@ -186,6 +195,23 @@ export class LegendScheduler {
     };
   }
 
+  private laidOutBars(view: CellView | null, bars: readonly Bar[]): LaidOutBars | null {
+    const first = bars[0];
+    const last = bars[bars.length - 1];
+    if (!view || !first || !last) return null;
+    return { view, first, lastT: last.t, count: bars.length, future: this.host.isFutureBar?.(last.t) ?? false };
+  }
+
+  private prependLaidOutBars(view: CellView, bars: readonly Bar[]): boolean {
+    const laidOut = this.laidOut;
+    if (laidOut === null || laidOut.view !== view || laidOut.future || (this.host.isFutureBar?.(laidOut.lastT) ?? false)) return false;
+    const added = bars.length - laidOut.count;
+    const last = bars.length - 1;
+    if (added <= 0 || bars[added] !== laidOut.first || bars[last]!.t !== laidOut.lastT) return false;
+    const head = bars.slice(0, added).map((_, i) => this.legendBarAt(view, i));
+    return this.host.legend().prependLayoutBars(head, this.legendBarAt(view, added), this.legendBarAt(view, last));
+  }
+
   private refreshPendingLegendSources(): boolean {
     const left = this.leftT();
     const view = this.host.view();
@@ -198,7 +224,7 @@ export class LegendScheduler {
     const bars = this.host.bars();
     const legend = this.host.legend();
     if (base === "full") {
-      legend.setLayoutBars(view ? bars.map((_, i) => this.legendBarAt(view, i)) : []);
+      if (!view || !this.prependLaidOutBars(view, bars)) legend.setLayoutBars(view ? bars.map((_, i) => this.legendBarAt(view, i)) : []);
       changed = true;
     } else if (base !== null) {
       if (!view || bars.length === 0) {
@@ -210,6 +236,7 @@ export class LegendScheduler {
         if (legend.updateLayoutTail(base, tail)) changed = true;
       }
     }
+    if (base !== null) this.laidOut = this.laidOutBars(view, bars);
     const indicators = this.host.indicators();
     if (this.pendingLegendSources.has("indicators")) {
       if (this.host.indicatorLegend().setLayoutRows(indicators.rows(bars.at(-1)?.t ?? null), indicators.priceLegendValues())) changed = true;

@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import { createHub, type WorkerLike } from "./client";
-import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
+import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQueue";
 import type { FromWorker, ToWorker } from "./protocol";
 import { syncHistoryOp, syncOp } from "./sync";
 
@@ -168,4 +168,15 @@ test("B10: 워커가 한 번 깨진 뒤 다음 create 요청에서는 한 번 �
   third.reply({ type: "fatal", message: "연속 실패" });
   p2.post({ type: "create", chart: p2.chart, gen: 3, period: "1m", cols: emptyCols, current: null, engines: [] });
   expect(make).toHaveBeenCalledTimes(3);
+});
+
+test("마지막 점이 바뀌거나 뒤에 점이 붙을 때만 꼬리 변경으로 본다", () => {
+  const prev = [{ t: 60, v: 1 }, { t: 120, v: 2 }];
+  expect(changesOnlyTail(prev, [{ t: 60, v: 1 }, { t: 120, v: 3 }])).toBe(true);
+  expect(changesOnlyTail(prev, [{ t: 60, v: 1 }, { t: 120, v: 3 }, { t: 180, v: 4 }, { t: 240, v: 5 }])).toBe(true);
+  expect(changesOnlyTail(prev, [{ t: 60, v: 9 }, { t: 120, v: 2 }])).toBe(false);
+  expect(changesOnlyTail(prev, [{ t: 60, v: 1, break: true }, { t: 120, v: 2 }])).toBe(false);
+  expect(changesOnlyTail(prev, [{ t: 60, v: 1 }, { t: 180, v: 2 }])).toBe(false);
+  expect(changesOnlyTail(prev, [{ t: 60, v: 1 }])).toBe(false);
+  expect(changesOnlyTail([], [{ t: 60, v: 1 }])).toBe(false);
 });
