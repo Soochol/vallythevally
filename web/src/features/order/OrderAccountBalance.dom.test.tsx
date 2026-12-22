@@ -158,8 +158,12 @@ test("보유종목 두 줄 행과 상단 합계는 실시간 시세를 반영하
   expect(samsungRow.textContent).toContain("삼성전자");
   expect(samsungRow.textContent).toContain("120주 · 70,040");
   expect(samsungRow.textContent).toContain("70,000");
+  expect(within(samsungRow).getByTestId("holding-purchase").textContent).toBe("8,404,800");
+  expect(within(samsungRow).getByTestId("holding-evaluation").textContent).toBe("8,400,000");
   expect(samsungRow.textContent).toContain("−4,800원");
   expect(samsungRow.textContent).toContain("−0.57%");
+  expect(within(hynixRow).getByTestId("holding-purchase").textContent).toBe("1,800,000");
+  expect(within(hynixRow).getByTestId("holding-evaluation").textContent).toBe("1,800,000");
 
   await act(async () => {
     env.socket.emit({
@@ -174,6 +178,8 @@ test("보유종목 두 줄 행과 상단 합계는 실시간 시세를 반영하
 
   expect(hynixRow.textContent).toContain("185,000");
   expect(hynixRow.textContent).toContain("+2.78%");
+  expect(within(hynixRow).getByTestId("holding-purchase").textContent).toBe("1,800,000");
+  expect(within(hynixRow).getByTestId("holding-evaluation").textContent).toBe("1,850,000");
   expect(hynixRow.textContent).toContain("+50,000원");
   expect(hynixRow.textContent).toContain("+2.78%");
   expect(samsungRow.textContent).toContain("+1.45%");

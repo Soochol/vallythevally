@@ -43,6 +43,16 @@ export const HoldingRow = memo(function HoldingRow({ row, funding, current, goTo
           {percentText(row.changeRate)}
         </span>
       </div>
+      <div className="od-h-cost">
+        <span className="od-h-buy">
+          <span className="od-h-cost-label">매입 </span>
+          <span data-testid="holding-purchase">{formatPrice(row.purchaseAmount, false)}</span>
+        </span>
+        <span className="od-h-eval">
+          <span className="od-h-cost-label">평가 </span>
+          <span data-testid="holding-evaluation">{formatPrice(row.evaluationAmount, false)}</span>
+        </span>
+      </div>
       <div className="od-h-pnl">
         <b className="od-h-profit" data-tone={profitTone(holding.evaluationProfit)}>
           {signedWonText(holding.evaluationProfit)}
