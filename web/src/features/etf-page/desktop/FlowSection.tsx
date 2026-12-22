@@ -9,6 +9,7 @@ import { type FlowGroup, flowGroupsOf, flowHeadline, flowSegments } from "./flow
 import { PageBlock } from "./PageBlock";
 import { usePointerTip } from "./usePointerTip";
 
+const MIN_COLLECTED_DAYS = 2;
 const EVERY_FUND = 1_000;
 const GROUP_NAME_WIDTH = 172;
 const MIN_TEXT_WIDTH = 74;
@@ -84,6 +85,9 @@ export function FlowSection({ pageWidth, window, holdingsDate, startHere, onWind
   const outflows = useEtfFlows(days, "outflow", "all", "amount", EVERY_FUND);
   const groups = useMemo(() => flowGroupsOf([...(inflows.data?.rows ?? []), ...(outflows.data?.rows ?? [])]), [inflows.data, outflows.data]);
   const ready = inflows.data !== undefined && outflows.data !== undefined;
+  const status = inflows.data?.status;
+  const tooFewDays = status !== undefined && status.collectedDays < MIN_COLLECTED_DAYS;
+  const comparedDays = status === undefined ? days : Math.min(days, Math.max(1, status.collectedDays - 1));
   const failed = !ready && (inflows.isError || outflows.isError);
 
   const lead = (() => {
@@ -98,7 +102,7 @@ export function FlowSection({ pageWidth, window, holdingsDate, startHere, onWind
   return (
     <PageBlock
       name="ETF 자금 흐름"
-      title={(ready ? flowHeadline(groups, days) : null) ?? "ETF 자금 흐름"}
+      title={(ready ? flowHeadline(groups, comparedDays) : null) ?? "ETF 자금 흐름"}
       lead={lead}
       startHere={startHere}
       actions={<Segmented label="자금 기간" mode="pressed" options={WINDOW_OPTIONS} value={window} onChange={onWindow} />}
@@ -113,6 +117,10 @@ export function FlowSection({ pageWidth, window, holdingsDate, startHere, onWind
         />
       ) : !ready ? (
         <Skeleton label="ETF 자금 흐름을 불러오는 중" shape="chart" minHeight={FLOW_SKELETON_HEIGHT} />
+      ) : tooFewDays ? (
+        status.state === "not_configured"
+          ? <EmptyState title="자금 자료를 아직 모으지 않습니다" />
+          : <EmptyState kind="waiting" title="자금을 셈할 이틀치 자료를 기다리는 중입니다" />
       ) : groups.length === 0 ? (
         <EmptyState title="이 기간에 들고 난 돈이 없습니다" />
       ) : (

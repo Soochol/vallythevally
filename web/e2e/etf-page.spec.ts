@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { EtfAccumulation } from "../src/api/generated/EtfAccumulation";
-import { ACCUMULATION_5_ACTIVE, etfDetailOf } from "./fixtures/etf-data";
+import { ACCUMULATION_5_ACTIVE, ACCUMULATION_5_ACTIVE_SELL, ETF_FUNDS, etfDetailOf } from "./fixtures/etf-data";
 import { contrastOf, inkAndFill } from "./contrast";
 import { cell, expect, test } from "./harness";
 import { emulateSafeArea, expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets } from "./phone";
@@ -229,6 +229,54 @@ test.describe("1440×900", () => {
     await expect.poll(() => scrollTop(page)).toBe(before);
   });
 
+  test("모두 펼친 ETF 목록에서 들어갔다 나오면 펼친 채로 같은 자리로 돌아온다", async ({ page, scenario }) => {
+    const funds = Array.from({ length: 60 }, (_, index) => ({ ...ETF_FUNDS.funds[0]!, code: String(900000 + index), name: `시험 ETF ${String(index).padStart(2, "0")}` }));
+    scenario.reply("/api/etf/funds", { body: { funds } });
+    scenario.reply((url) => /^\/api\/etf\/funds\/9\d{5}$/.test(url.pathname), { body: MEGA });
+    await page.goto("/etf?sort=name");
+    await page.getByRole("button", { name: "ETF 60개 모두 보기" }).click();
+    await foundFunds(page).filter({ hasText: "시험 ETF 55" }).scrollIntoViewIfNeeded();
+    const before = await scrollTop(page);
+    await foundFunds(page).filter({ hasText: "시험 ETF 55" }).click();
+    await page.getByRole("button", { name: "ETF 전체", exact: true }).click();
+    await expect(foundFunds(page)).toHaveCount(60);
+    await expect.poll(() => scrollTop(page)).toBe(before);
+  });
+
+  test("담은 ETF와 덜어낸 ETF가 하나씩인 종목도 벽에 서고 종목 판은 두 쪽의 이름을 모두 보인다", async ({ page, scenario }) => {
+    const bought = ACCUMULATION_5_ACTIVE.rows[0]!;
+    const sold = ACCUMULATION_5_ACTIVE_SELL.rows[0]!;
+    const isSide = (side: string) => (url: URL) => url.pathname === "/api/etf/accumulation" && url.searchParams.get("direction") === side;
+    scenario.reply(isSide("buy"), { body: { ...ACCUMULATION_5_ACTIVE, rows: [{ ...bought, contributors: [bought.contributors[0]!] }] } });
+    scenario.reply(isSide("sell"), { body: { ...ACCUMULATION_5_ACTIVE_SELL, rows: [{ ...sold, code: bought.code, name: bought.name, contributors: [sold.contributors[0]!] }] } });
+    await page.goto("/etf");
+    await expect(wall(page).getByRole("button")).toHaveCount(1);
+    const panel = stockPanel(page, bought.name);
+    await expect(panel.getByRole("group", { name: "담은 ETF" })).toContainText(bought.contributors[0]!.fundName);
+    await expect(panel.getByRole("group", { name: "덜어낸 ETF" })).toContainText(sold.contributors[0]!.fundName);
+  });
+
+  test("ETF 찾기와 ETF 화면은 패시브 ETF가 바꾼 종목 수를 같게 말한다", async ({ page }) => {
+    await page.goto("/etf");
+    const passive = foundFunds(page).filter({ hasText: "KODEX 반도체" });
+    await expect(passive).toContainText("담음 2, 덜어냄 1");
+    await passive.click();
+    await expect(region(page, "바뀐 종목").getByRole("heading", { level: 2 })).toHaveText("최근 5일 동안 2종목을 담고 1종목을 덜어냈습니다");
+  });
+
+  test("담은 ETF가 없는 종목을 찾으면 그렇게 말한다", async ({ page, scenario }) => {
+    scenario.reply("/api/symbols", { body: [{ code: "035720", name: "카카오", kind: "stock", market: "kospi", nxtEnabled: true }] });
+    await page.goto(`/etf?q=${encodeURIComponent("카카오")}`);
+    await expect(page.getByText("카카오를 담고 있는 ETF가 없습니다")).toBeVisible();
+  });
+
+  test("구성 종목이 모두 보합이면 끌어올리거나 내린 종목을 말하지 않는다", async ({ page, scenario }) => {
+    scenario.reply("/api/quotes", { body: MEGA.holdings.map(({ code }) => ({ symbol: code, price: 1000, change: 0, changeRate: 0, volume: 0, tradingValue: 0, t: 1795000000 })) });
+    await page.goto("/etf?code=444200");
+    await expect(treemap(page)).toContainText("0.00%");
+    await expect(region(page, "구성 종목").getByRole("heading", { name: /끌어/ })).toHaveCount(0);
+  });
+
   test("표로 보기는 종목마다 담은 ETF와 덜어낸 ETF 수를 보이고 Escape로 닫힌다", async ({ page }) => {
     await page.goto("/etf");
     await region(page, "담은 종목과 덜어낸 종목").getByRole("button", { name: "표로 보기" }).click();
@@ -266,7 +314,7 @@ test.describe("1440×900", () => {
 
   test("ETF 찾기의 정렬은 주소에 남고 오른쪽 값이 따라 바뀐다", async ({ page }) => {
     await page.goto("/etf");
-    await expect(foundFunds(page).first()).toContainText("4종목 바꿈");
+    await expect(foundFunds(page).first()).toContainText("3종목 바꿈");
     await page.getByRole("group", { name: "정렬" }).getByRole("button", { name: "큰 순" }).click();
     await expect(page).toHaveURL(/sort=cap/);
     await expect(foundFunds(page)).toHaveText([/KODEX 반도체.*8,610억원/, /SOL 코리아메가테크액티브.*5,005억원/, /TIME 미국나스닥100액티브.*자료 없음/]);

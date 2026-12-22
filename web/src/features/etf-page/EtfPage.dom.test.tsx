@@ -104,11 +104,20 @@ const HOLDERS: EtfStockHolders = { code: "000660", name: "SK하이닉스", ma: N
 
 resetDomAfterEach();
 
-function renderEtf(route: string, { collectedDays = 6, server = { sellFails: false } }: { collectedDays?: number; server?: { sellFails: boolean } } = {}) {
+interface EtfServer {
+  readonly collectedDays?: number;
+  readonly server?: { sellFails: boolean };
+  readonly funds?: readonly EtfFundSummary[];
+  readonly flowStatus?: EtfFlowRanking["status"];
+  readonly sharesFail?: boolean;
+}
+
+function renderEtf(route: string, { collectedDays = 6, server = { sellFails: false }, funds = FUNDS, flowStatus = STATUS, sharesFail = false }: EtfServer = {}) {
   const fetched = stubFetch(({ pathname, url }) => {
     const direction = url.searchParams.get("direction");
-    if (pathname === "/api/etf/funds") return { body: { funds: FUNDS } };
-    if (pathname === "/api/etf/flows") return { body: flowsOf(direction as EtfFlowRanking["direction"]) };
+    if (sharesFail && pathname.endsWith("/shares")) return errorResponse("실패", { code: "internal", status: 503 });
+    if (pathname === "/api/etf/funds") return { body: { funds } };
+    if (pathname === "/api/etf/flows") return { body: { ...flowsOf(direction as EtfFlowRanking["direction"]), status: flowStatus } };
     if (pathname === "/api/etf/accumulation") {
       if (direction === "sell" && server.sellFails) return errorResponse("실패", { code: "internal", status: 503 });
       return { body: accumulationOf(url.searchParams.get("window") === "20" ? 20 : 5, direction === "sell" ? "sell" : "buy", collectedDays) };
@@ -117,7 +126,7 @@ function renderEtf(route: string, { collectedDays = 6, server = { sellFails: fal
     if (pathname === "/api/symbol-logos") return { body: [] };
     if (pathname === "/api/etf/funds/069500/shares") return { body: SHARES_ONLY };
     if (pathname === "/api/etf/stocks/000660") return { body: HOLDERS };
-    const fund = FUNDS.find((entry) => pathname === `/api/etf/funds/${entry.code}`);
+    const fund = funds.find((entry) => pathname === `/api/etf/funds/${entry.code}`);
     if (fund !== undefined) return { body: detailOf(fund) };
     if (pathname.endsWith("/similar")) return { body: { code: "", items: [] } };
     return errorResponse("없음", { code: "not_found", status: 404 });
@@ -172,5 +181,47 @@ test("모르는 코드에서 ETF 전체 보기를 누르면 ETF 전체가 열린
   expect(await screen.findByText("찾을 수 없는 ETF입니다")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "ETF 전체 보기" }));
   expect(await screen.findByRole("region", { name: "ETF 찾기" })).toBeTruthy();
+  client.clear();
+});
+
+test("구성 변화를 못 받으면 종목 판, ETF 찾기, 구성 표 모두 바꾼 것이 없다고 말하지 않는다", async () => {
+  const { client } = renderEtf("/etf?sel=000660", { server: { sellFails: true } });
+  const panel = await screen.findByRole("group", { name: "SK하이닉스 자세히" });
+  expect(await within(panel).findByText("바꾼 ETF를 받지 못했습니다.")).toBeTruthy();
+  expect(panel.textContent).not.toContain("ETF가 없습니다");
+  const finder = screen.getByRole("region", { name: "ETF 찾기" });
+  expect(finder.textContent).not.toContain("바꾼 종목 없음");
+  expect(within(finder).getByRole("button", { name: "다시 시도" })).toBeTruthy();
+  fireEvent.click(within(finder).getByRole("button", { name: /KODEX AI반도체/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "표로 보기" }));
+  expect(within(screen.getByRole("dialog")).queryByText("바꾸지 않음")).toBeNull();
+  client.clear();
+});
+
+test("비교한 날이 고른 기간보다 짧으면 실제로 비교한 날수를 말한다", async () => {
+  const { client } = renderEtf("/etf?win=20", { collectedDays: 6 });
+  expect(await screen.findByText(/최근 5일 동안 액티브 ETF 1개가 담고 0개가 덜어냈습니다/)).toBeTruthy();
+  client.clear();
+});
+
+test("자금 자료를 모으지 않으면 들고 난 돈이 없다고 말하지 않는다", async () => {
+  const { client } = renderEtf("/etf", { flowStatus: { ...STATUS, state: "not_configured", configured: false, collectedDays: 0 } });
+  expect(await screen.findByText("자금 자료를 아직 모으지 않습니다")).toBeTruthy();
+  expect(screen.queryByText("이 기간에 들고 난 돈이 없습니다")).toBeNull();
+  client.clear();
+});
+
+test("ETF 하나의 자금을 못 받으면 알리고 다시 시도할 수 있다", async () => {
+  const { client } = renderEtf("/etf?code=444200", { sharesFail: true });
+  expect(await screen.findByText("들고 난 돈을 받지 못했습니다")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
+  expect(screen.getAllByText("받지 못함")).toHaveLength(3);
+  client.clear();
+});
+
+test("목록에 없는 ETF의 자금을 못 받으면 없는 ETF라고 말하지 않는다", async () => {
+  const { client } = renderEtf("/etf?code=069500", { sharesFail: true });
+  expect(await screen.findByText("ETF 자료를 받지 못했습니다")).toBeTruthy();
+  expect(screen.queryByText("찾을 수 없는 ETF입니다")).toBeNull();
   client.clear();
 });

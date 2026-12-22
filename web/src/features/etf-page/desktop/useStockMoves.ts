@@ -10,7 +10,7 @@ export type StockMovesResult =
   | { readonly state: "pending" }
   | { readonly state: "failed"; readonly retry: () => void }
   | { readonly state: "too-few-days" }
-  | { readonly state: "ready"; readonly stocks: readonly StockMoves[]; readonly period: MovePeriod | null };
+  | { readonly state: "ready"; readonly stocks: readonly StockMoves[]; readonly days: number; readonly period: MovePeriod | null };
 
 export function useStockMoves(window: EtfAccumulationWindow, style: EtfAccumulationStyle): StockMovesResult {
   const buy = useEtfAccumulation(window, style, "buy");
@@ -24,6 +24,7 @@ export function useStockMoves(window: EtfAccumulationWindow, style: EtfAccumulat
       return {
         state: "ready",
         stocks: stockMovesOf(buy.data.rows, sell.data.rows),
+        days: Math.min(window, collectedDays - 1),
         period: fromDate === null || toDate === null ? null : { from: fromDate, to: toDate },
       };
     }
@@ -35,5 +36,5 @@ export function useStockMoves(window: EtfAccumulationWindow, style: EtfAccumulat
         void refetchSell();
       },
     };
-  }, [buy.data, buy.isError, sell.data, sell.isError, refetchBuy, refetchSell]);
+  }, [window, buy.data, buy.isError, sell.data, sell.isError, refetchBuy, refetchSell]);
 }

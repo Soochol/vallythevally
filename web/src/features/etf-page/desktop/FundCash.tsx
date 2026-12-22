@@ -4,11 +4,12 @@ import { asSubject, dayText, plainWon, signedWon, toneOf } from "./etfText";
 import { PageBlock } from "./PageBlock";
 
 const SHOWN_DAYS = 10;
+const HEADLINE_DAYS = 5;
 
-export function cashHeadline(netFlow5dWon: number | null): string {
+export function cashHeadline(netFlow5dWon: number | null, days = HEADLINE_DAYS): string {
   if (netFlow5dWon === null) return "들고 난 돈";
-  if (netFlow5dWon === 0) return "5일 동안 들고 난 돈이 없습니다";
-  return `5일 동안 ${asSubject(plainWon(netFlow5dWon))} ${netFlow5dWon > 0 ? "들어왔습니다" : "나갔습니다"}`;
+  if (netFlow5dWon === 0) return `${days}일 동안 들고 난 돈이 없습니다`;
+  return `${days}일 동안 ${asSubject(plainWon(netFlow5dWon))} ${netFlow5dWon > 0 ? "들어왔습니다" : "나갔습니다"}`;
 }
 
 export function FundCash({ series, startHere }: { series: EtfSharesSeries; startHere: boolean }) {
@@ -20,12 +21,12 @@ export function FundCash({ series, startHere }: { series: EtfSharesSeries; start
   return (
     <PageBlock
       name="들고 난 돈"
-      title={cashHeadline(series.latest?.netFlow5dWon ?? null)}
+      title={cashHeadline(series.latest?.netFlow5dWon ?? null, Math.min(HEADLINE_DAYS, Math.max(1, series.status.collectedDays - 1)))}
       lead={last === undefined ? undefined : `하루마다 들어온 돈은 위로, 나간 돈은 아래로 그립니다. ${dayText(last.date)}까지의 자료입니다.`}
       startHere={startHere}
     >
       {range === 0 ? (
-        <p className="eb-quiet">최근 {SHOWN_DAYS}거래일 동안 들고 난 돈이 없습니다.</p>
+        <p className="eb-quiet">최근 {points.length}거래일 동안 들고 난 돈이 없습니다.</p>
       ) : (
         <ol className="eb-cash" aria-label="날짜별 자금">
           {points.map((point) => {

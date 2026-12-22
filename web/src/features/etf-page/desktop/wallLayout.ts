@@ -35,12 +35,12 @@ export function wallGroups(stocks: readonly StockMoves[], count: number): WallGr
   const bothSides = (stock: StockMoves) => Math.min(stock.bought.length, stock.sold.length);
   const mixedCount = count < COLUMNS_WITH_MIXED_GROUP ? 0 : Math.max(MIN_MIXED_COLUMNS, Math.round(count * MIXED_SHARE));
   const sideCount = (count - mixedCount) / 2;
-  const mixed = take(
+  const contested = take(
     stocks
       .filter((stock) => bothSides(stock) >= MIN_FUNDS_ON_BOTH_SIDES && Math.abs(netFunds(stock)) <= MAX_MIXED_NET)
       .toSorted((a, b) => bothSides(b) - bothSides(a) || b.bought.length + b.sold.length - a.bought.length - a.sold.length),
     mixedCount,
-  ).toSorted((a, b) => netFunds(b) - netFunds(a));
+  );
   const bought = take(
     stocks.filter((stock) => netFunds(stock) > 0).toSorted((a, b) => b.bought.length - a.bought.length || netFunds(b) - netFunds(a)),
     Math.ceil(sideCount),
@@ -49,6 +49,8 @@ export function wallGroups(stocks: readonly StockMoves[], count: number): WallGr
     stocks.filter((stock) => netFunds(stock) < 0).toSorted((a, b) => b.sold.length - a.sold.length || netFunds(a) - netFunds(b)),
     Math.floor(sideCount),
   ).toSorted((a, b) => netFunds(b) - netFunds(a) || a.sold.length - b.sold.length);
+  const evenlySplit = take(stocks.filter((stock) => netFunds(stock) === 0), count - used.size);
+  const mixed = [...contested, ...evenlySplit].toSorted((a, b) => netFunds(b) - netFunds(a));
   return { bought, mixed, sold };
 }
 

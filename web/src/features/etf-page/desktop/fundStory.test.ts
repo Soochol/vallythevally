@@ -26,9 +26,9 @@ test("머리 문장은 한 종목이 거의 다 움직였는지에 따라 달라
 
 test("바뀐 비중의 머리 문장은 가장 많이 담은 종목과 덜어낸 종목을 말한다", () => {
   const move = (name: string): HoldingMove => ({ code: name, name, kind: "increased", strength: 2, beforeBps: 100, afterBps: 200 });
-  expect(fundMovesHeadline({ bought: [move("삼성물산")], sold: [move("삼성SDI")] })).toBe("삼성물산을 가장 많이 담고, 삼성SDI를 가장 많이 덜어냈습니다");
-  expect(fundMovesHeadline({ bought: [], sold: [move("기아")] })).toBe("기아를 가장 많이 덜어냈습니다");
-  expect(fundMovesHeadline({ bought: [], sold: [] })).toBe("최근 5일 동안 비중을 바꾼 종목이 없습니다");
+  expect(fundMovesHeadline({ bought: [move("삼성물산")], sold: [move("삼성SDI")] }, 5)).toBe("삼성물산을 가장 많이 담고, 삼성SDI를 가장 많이 덜어냈습니다");
+  expect(fundMovesHeadline({ bought: [], sold: [move("기아")] }, 5)).toBe("기아를 가장 많이 덜어냈습니다");
+  expect(fundMovesHeadline({ bought: [], sold: [] }, 3)).toBe("최근 3일 동안 비중을 바꾼 종목이 없습니다");
 });
 
 test("두 ETF를 견줄 때 한쪽에만 있는 종목은 다른 쪽을 0으로 둔다", () => {

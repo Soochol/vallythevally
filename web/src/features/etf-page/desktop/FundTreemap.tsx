@@ -53,12 +53,14 @@ export function FundTreemap({
   holdings,
   day,
   moves,
+  comparedDays,
   lens,
   onOpenStock,
 }: {
   holdings: readonly EtfHolding[];
   day: DayRates;
   moves: ReadonlyMap<string, HoldingMove>;
+  comparedDays: number;
   lens: TreemapLens;
   onOpenStock: (code: string) => void;
 }) {
@@ -96,7 +98,7 @@ export function FundTreemap({
                 <b>{holding.name}</b>
                 <span>비중 {(holding.weightBps / 100).toFixed(2)}%</span>
                 {rate !== undefined && <span data-tone={toneOf(rate)}>{day.dayName} {signedText(rate)}%</span>}
-                {move !== undefined && <span>5일 사이 {weightText(move.beforeBps)}%에서 {weightText(move.afterBps)}%로</span>}
+                {move !== undefined && <span>{comparedDays}일 사이 {weightText(move.beforeBps)}%에서 {weightText(move.afterBps)}%로</span>}
                 <small>누르면 이 종목을 담은 ETF를 봅니다</small>
               </>
             ))}

@@ -23,7 +23,7 @@
 | 그림자·고리 | `--shadow-s` `--shadow` `--ring-line` `--ring-strong` `--ring-focus` | 메뉴·풍선 · 대화상자 · 안쪽 선 |
 | 스크롤바 | `--scrollbar-w` `--scrollbar-thumb` | 폭 4px · 막대 색. 모양은 `index.css`의 공통 규칙 하나가 모든 스크롤 영역에 준다. 터치 기기는 브라우저가 내용 위에 띄우는 막대를 그대로 쓰므로 폭이 0이다. |
 | 겹침 순서 | `--z-sticky` `--z-rail` `--z-float` `--z-pop` `--z-dialog` | 아래에서 위 순서 |
-| 전환 | `--dur` `--dur-fast` | 120ms 이하. 데스크톱 홈(`web/src/features/home/homePage.css`)만 `.home-page`의 `--home-*-dur`로 더 긴 움직임을 쓰고, 동작 줄이기 설정에서는 멈춘다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 시장 종합 첫 구획의 강은 캔버스에서 계속 흐르고 같은 설정에서 멈춘다([ADR 0127](../adr/0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)). ETF 첫 구획의 블록은 `--eb-stack-dur`로 한 번 쌓이고 같은 설정에서 움직이지 않는다([ADR 0129](../adr/0129-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). |
+| 전환 | `--dur` `--dur-fast` | 120ms 이하. 데스크톱 홈(`web/src/features/home/homePage.css`)만 `.home-page`의 `--home-*-dur`로 더 긴 움직임을 쓰고, 동작 줄이기 설정에서는 멈춘다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 시장 종합 첫 구획의 강은 캔버스에서 계속 흐르고 같은 설정에서 멈춘다([ADR 0127](../adr/0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)). ETF 첫 구획의 블록은 `--eb-stack-dur`로 한 번 쌓이고 같은 설정에서 움직이지 않는다([ADR 0130](../adr/0130-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). |
 
 ## 하지 말 것
 

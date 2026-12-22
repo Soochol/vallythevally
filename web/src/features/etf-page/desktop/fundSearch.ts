@@ -2,10 +2,16 @@ import type { EtfFundSummary } from "../../../api/generated/EtfFundSummary";
 import type { FinderSort, FundKind } from "./desktopUrl";
 import { changedHoldings, type FundActivity } from "./stockMoves";
 
+export type MissingFigures = { readonly state: "pending" } | { readonly state: "failed"; readonly retry: () => void } | { readonly state: "too-few-days" };
+export type Figures<T> = MissingFigures | { readonly state: "ready"; readonly byFund: ReadonlyMap<string, T> };
+
 export interface FundFigures {
-  readonly activity: ReadonlyMap<string, FundActivity>;
-  readonly marketCapWon: ReadonlyMap<string, number>;
+  readonly activity: Figures<FundActivity>;
+  readonly activityDays: number;
+  readonly marketCapWon: Figures<number>;
 }
+
+export const MISSING_TEXT: Readonly<Record<MissingFigures["state"], string>> = { pending: "불러오는 중", failed: "받지 못함", "too-few-days": "자료 없음" };
 
 const byName = (a: EtfFundSummary, b: EtfFundSummary): number => a.name.localeCompare(b.name, "ko");
 
@@ -17,12 +23,16 @@ export function searchFunds(funds: readonly EtfFundSummary[], query: string): Et
 }
 
 export function sortFoundFunds(funds: readonly EtfFundSummary[], sort: FinderSort, { activity, marketCapWon }: FundFigures): EtfFundSummary[] {
-  const valueOf = (fund: EtfFundSummary): number => {
-    if (sort === "activity") return changedHoldings(activity.get(fund.code));
-    if (sort === "flow_in") return fund.netFlow5dWon ?? 0;
-    if (sort === "flow_out") return -(fund.netFlow5dWon ?? 0);
-    if (sort === "cap") return marketCapWon.get(fund.code) ?? 0;
-    return 0;
+  const valueOf = (fund: EtfFundSummary): number | null => {
+    if (sort === "activity") return activity.state === "ready" ? changedHoldings(activity.byFund.get(fund.code)) : null;
+    if (sort === "flow_in") return fund.netFlow5dWon;
+    if (sort === "flow_out") return fund.netFlow5dWon === null ? null : -fund.netFlow5dWon;
+    if (sort === "cap") return marketCapWon.state === "ready" ? (marketCapWon.byFund.get(fund.code) ?? null) : null;
+    return null;
   };
-  return funds.toSorted((a, b) => valueOf(b) - valueOf(a) || byName(a, b));
+  const largestFirst = (a: number | null, b: number | null): number => {
+    if (a === null || b === null) return Number(a === null) - Number(b === null);
+    return b - a;
+  };
+  return funds.toSorted((a, b) => largestFirst(valueOf(a), valueOf(b)) || byName(a, b));
 }

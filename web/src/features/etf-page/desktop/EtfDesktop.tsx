@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router";
 import { useEtfFlows, useEtfFunds } from "../../../api/etf";
 import type { EtfDataStatus } from "../../../api/generated/EtfDataStatus";
@@ -9,9 +9,9 @@ import { type OverviewState, DEFAULT_OVERVIEW, fundParams, overviewParams, parse
 import { dayText } from "./etfText";
 import { FinderSection } from "./FinderSection";
 import { FlowSection } from "./FlowSection";
-import type { FundFigures } from "./fundSearch";
+import type { Figures, FundFigures } from "./fundSearch";
 import { FundView } from "./FundView";
-import { fundActivityOf } from "./stockMoves";
+import { type FundActivity, fundActivityOf } from "./stockMoves";
 import { useStockMoves } from "./useStockMoves";
 import { WallSection } from "./WallSection";
 import "./etfDesktop.css";
@@ -30,21 +30,21 @@ function readReturn(state: unknown): OverviewReturn | null {
 
 interface CatalogFigures extends FundFigures {
   readonly flowDate: string | null;
-  readonly movesSettled: boolean;
+  readonly wallSettled: boolean;
 }
 
 function useFundFigures(): CatalogFigures {
-  const moves = useStockMoves(5, "active");
-  const flows = useEtfFlows(5, "all", "catalog", "amount", EVERY_FUND);
-  return useMemo(
-    () => ({
-      activity: fundActivityOf(moves.state === "ready" ? moves.stocks : []),
-      marketCapWon: new Map((flows.data?.rows ?? []).map((row) => [row.code, row.marketCapWon])),
-      flowDate: flows.data?.toDate ?? null,
-      movesSettled: moves.state !== "pending",
-    }),
-    [moves, flows.data],
-  );
+  const moves = useStockMoves(5, "all");
+  const wallSettled = useStockMoves(5, "active").state !== "pending";
+  const { data: flows, isError: flowsFailed, refetch: refetchFlows } = useEtfFlows(5, "all", "catalog", "amount", EVERY_FUND);
+  return useMemo(() => {
+    const activity: Figures<FundActivity> = moves.state === "ready" ? { state: "ready", byFund: fundActivityOf(moves.stocks) } : moves;
+    const marketCapWon = ((): Figures<number> => {
+      if (flows !== undefined) return { state: "ready", byFund: new Map(flows.rows.map((row) => [row.code, row.marketCapWon])) };
+      return flowsFailed ? { state: "failed", retry: () => void refetchFlows() } : { state: "pending" };
+    })();
+    return { activity, activityDays: moves.state === "ready" ? moves.days : 5, marketCapWon, flowDate: flows?.toDate ?? null, wallSettled };
+  }, [moves, flows, flowsFailed, refetchFlows, wallSettled]);
 }
 
 function DataDates({ status, flowDate }: { status: EtfDataStatus; flowDate: string | null }) {
@@ -58,6 +58,8 @@ export function EtfDesktop() {
   const root = useRef<HTMLDivElement>(null);
   const { w: pageWidth } = useElementSize(root);
   const overviewScroll = useRef(0);
+  const [pinnedFund, setPinnedFund] = useState<string | null>(null);
+  const [everyFundShown, setEveryFundShown] = useState(false);
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const view = useMemo(() => parseDesktopView(params), [params]);
@@ -120,17 +122,21 @@ export function EtfDesktop() {
           window={state.window}
           selectedStock={state.stock}
           startAtStock={startAt === "stock"}
+          pinnedFund={pinnedFund}
+          onPinFund={setPinnedFund}
           onWindow={(window) => changeOverview({ window, stock: null })}
           onSelectStock={(stock) => changeOverview({ stock })}
           onOpenFund={openFund}
         />
-        <FlowSection pageWidth={pageWidth} window={state.flowWindow} holdingsDate={shownStatus?.holdingsAsOf ?? null} startHere={startAt === "flows" && figures.movesSettled} onWindow={(flowWindow) => changeOverview({ flowWindow })} onOpenFund={openFund} />
+        <FlowSection pageWidth={pageWidth} window={state.flowWindow} holdingsDate={shownStatus?.holdingsAsOf ?? null} startHere={startAt === "flows" && figures.wallSettled} onWindow={(flowWindow) => changeOverview({ flowWindow })} onOpenFund={openFund} />
         <FinderSection
           funds={list}
           figures={figures}
           query={state.query}
           kind={state.kind}
           sort={state.sort}
+          everyFundShown={everyFundShown}
+          onShowEveryFund={() => setEveryFundShown(true)}
           onQuery={(query) => changeOverview({ query })}
           onKind={(kind) => changeOverview({ kind })}
           onSort={(sort) => changeOverview({ sort })}

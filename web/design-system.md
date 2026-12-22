@@ -183,7 +183,7 @@ Alt+↑↓는 종목을 메모 너머로도 옮기고, 메모 줄에서는 메�
 
 ### ETF
 
-데스크톱 ETF 화면(`web/src/features/etf-page/desktop/`)은 탭이 없는 두 화면이다([ADR 0129](../docs/adr/0129-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). ETF 전체는 블록 벽, 고른 종목, 자금 흐름, ETF 찾기를 한 줄로 잇고, ETF 하나는 구성 트리맵, 바뀐 종목, 들고 난 돈, 겹치는 ETF를 잇는다. 카드 없는 페이지([화면 척도](../docs/design/ui-scale.md#카드-없는-페이지))라 구획에 면이 없고, 구획 제목은 자료로 만든 문장이다. 구획 영역의 접근성 이름은 문장이 바뀌어도 그대로다.
+데스크톱 ETF 화면(`web/src/features/etf-page/desktop/`)은 탭이 없는 두 화면이다([ADR 0130](../docs/adr/0130-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). ETF 전체는 블록 벽, 고른 종목, 자금 흐름, ETF 찾기를 한 줄로 잇고, ETF 하나는 구성 트리맵, 바뀐 종목, 들고 난 돈, 겹치는 ETF를 잇는다. 카드 없는 페이지([화면 척도](../docs/design/ui-scale.md#카드-없는-페이지))라 구획에 면이 없고, 구획 제목은 자료로 만든 문장이다. 구획 영역의 접근성 이름은 문장이 바뀌어도 그대로다.
 
 담음은 `--up`, 덜어냄은 `--down`이고, 얼마나 바꿨는지는 바탕에 섞은 농도 세 단계로, 새로 담음과 모두 덜어냄은 가운데 점으로 가른다. 자금 막대는 글자를 얹으므로 `--tile-up`·`--tile-down` 면을 쓰고, 트리맵은 히트맵과 같은 `rateFill` 색을 쓴다. 포인터를 따라가는 풍선(`usePointerTip`)은 페이지 안 컨테이너 쿼리에 갇히지 않게 `body`에 그리고, 같은 값을 버튼 이름이나 `표로 보기`에서도 읽을 수 있게 둔다.
 

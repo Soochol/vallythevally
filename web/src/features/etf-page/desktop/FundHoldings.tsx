@@ -11,10 +11,17 @@ import { useDayRates } from "./useDayRates";
 
 const NEARLY_ALL = 0.98;
 
-const LENS_OPTIONS: readonly SegmentedOption<TreemapLens>[] = [
+const lensOptions = (days: number): readonly SegmentedOption<TreemapLens>[] => [
   { value: "day", label: "하루 등락" },
-  { value: "moves", label: "5일 사이 바뀐 비중" },
+  { value: "moves", label: `${days}일 사이 바뀐 비중` },
 ];
+
+function weightBefore(moves: ReadonlyMap<string, HoldingMove> | null, code: string): string {
+  if (moves === null) return "자료 없음";
+  const move = moves.get(code);
+  if (move === undefined) return "바꾸지 않음";
+  return move.kind === "added" ? "새로 담음" : `${(move.beforeBps / 100).toFixed(2)}%`;
+}
 
 function PullRow({ pull, largest, oneSided }: { pull: Pull; largest: number; oneSided: boolean }) {
   const width = largest === 0 ? 0 : (Math.abs(pull.points) / largest) * (oneSided ? 100 : 50);
@@ -31,11 +38,13 @@ export function FundHoldings({
   fundName,
   holdings,
   moves,
+  comparedDays,
   onOpenStock,
 }: {
   fundName: string;
   holdings: readonly EtfHolding[];
   moves: Readonly<Record<MoveSide, readonly HoldingMove[]>> | null;
+  comparedDays: number;
   onOpenStock: (code: string) => void;
 }) {
   const [lens, setLens] = useState<TreemapLens>("day");
@@ -44,6 +53,7 @@ export function FundHoldings({
   const day = useMemo(() => fundDayOf(holdings, rates.rates), [holdings, rates.rates]);
   const pulls = pullRowsOf(day);
   const moveByCode = useMemo(() => new Map([...(moves?.bought ?? []), ...(moves?.sold ?? [])].map((move) => [move.code, move])), [moves]);
+  const anyPull = pulls.raised.length + pulls.lowered.length > 0;
   const oneSided = pulls.raised.length === 0 || pulls.lowered.length === 0;
   const pullTitle = pulls.raised.length === 0 ? "끌어내린 종목" : pulls.lowered.length === 0 ? "끌어올린 종목" : "끌어올리고 내린 종목";
   const coverageNote = rates.failed
@@ -55,20 +65,20 @@ export function FundHoldings({
   return (
     <PageBlock
       name="구성 종목"
-      title={lens === "moves" && moves !== null ? fundMovesHeadline(moves) : fundDayHeadline(holdings, day, rates.dayName)}
+      title={lens === "moves" && moves !== null ? fundMovesHeadline(moves, comparedDays) : fundDayHeadline(holdings, day, rates.dayName)}
       actions={
         <>
-          <Segmented label="트리맵 색" mode="pressed" options={LENS_OPTIONS} value={lens} onChange={(next) => setLens(next)} />
+          <Segmented label="트리맵 색" mode="pressed" options={lensOptions(comparedDays)} value={lens} onChange={(next) => setLens(next)} />
           <button type="button" className="btn" onClick={() => setTableOpen(true)}>표로 보기</button>
         </>
       }
     >
-      <div className="eb-duo" data-single={day.pulls.length === 0}>
+      <div className="eb-duo" data-single={!anyPull}>
         <div>
-          <FundTreemap holdings={holdings} day={rates} moves={moveByCode} lens={lens} onOpenStock={onOpenStock} />
+          <FundTreemap holdings={holdings} day={rates} moves={moveByCode} comparedDays={comparedDays} lens={lens} onOpenStock={onOpenStock} />
           <p className="eb-hint">넓이는 비중입니다.{coverageNote}</p>
         </div>
-        {day.pulls.length > 0 && (
+        {anyPull && (
           <div>
             <h3 className="page-part-title">{rates.dayName} {pullTitle}</h3>
             {pulls.raised.map((pull) => <PullRow key={pull.code} pull={pull} largest={pulls.largest} oneSided={oneSided} />)}
@@ -80,17 +90,16 @@ export function FundHoldings({
       {tableOpen && (
         <TableDialog
           title={`${fundName} 구성`}
-          columns={["종목", "비중", `${rates.dayName} 등락`, "5일 전 비중"]}
+          columns={["종목", "비중", `${rates.dayName} 등락`, `${comparedDays}일 전 비중`]}
           rows={holdings.toSorted((a, b) => b.weightBps - a.weightBps).map((holding) => {
             const rate = rates.rates.get(holding.code);
-            const move = moveByCode.get(holding.code);
             return {
               key: holding.code,
               name: holding.name,
               cells: [
                 { text: `${(holding.weightBps / 100).toFixed(2)}%` },
                 rate === undefined ? { text: "없음", tone: "flat" } : { text: `${signedText(rate)}%`, tone: toneOf(rate) },
-                { text: move === undefined ? "바꾸지 않음" : move.kind === "added" ? "새로 담음" : `${(move.beforeBps / 100).toFixed(2)}%` },
+                { text: weightBefore(moves === null ? null : moveByCode, holding.code) },
               ],
             };
           })}

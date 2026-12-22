@@ -36,6 +36,12 @@ test.each([360, 780, 1024, 1656])("%ipx 폭에서 열이 겹치거나 넘치지 
   expect(layout.blockWidth).toBeLessThan(layout.columnWidth);
 });
 
+test("담은 수와 덜어낸 수가 같은 종목은 자리가 남을 때만 가운데에 선다", () => {
+  const evenlySplit = stock("E", 1, 1);
+  expect(wallGroups([evenlySplit], wallColumnCount(1400)).mixed).toEqual([evenlySplit]);
+  expect(wallGroups([...MARKET, evenlySplit], wallColumnCount(1400)).mixed).not.toContain(evenlySplit);
+});
+
 test("그릴 종목이 없거나 폭을 모르면 배치하지 않는다", () => {
   expect(layoutWall([], 1200)).toBeNull();
   expect(layoutWall(MARKET, 0)).toBeNull();

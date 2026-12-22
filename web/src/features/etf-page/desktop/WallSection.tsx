@@ -37,12 +37,12 @@ function tableRows(stocks: readonly StockMoves[]): TableRow[] {
     }));
 }
 
-function FundNote({ activity, window, pinned, onOpenFund }: { activity: FundActivity | null; window: MoveWindow; pinned: boolean; onOpenFund: ((code: string) => void) | null }) {
+function FundNote({ activity, days, pinned, onOpenFund }: { activity: FundActivity | null; days: number; pinned: boolean; onOpenFund: ((code: string) => void) | null }) {
   if (activity === null) return <p className="eb-note">블록 하나가 ETF 하나입니다. 블록에 올리면 그 ETF가 다른 종목에서 무엇을 했는지 함께 켜집니다.</p>;
   return (
     <p className="eb-note">
       <span>
-        <b>{activity.name}</b>: 최근 {window}일 동안 <span data-tone="up">{activity.bought}종목을 담고</span> <span data-tone="down">{activity.sold}종목을 덜어냈습니다</span>
+        <b>{activity.name}</b>: 최근 {days}일 동안 <span data-tone="up">{activity.bought}종목을 담고</span> <span data-tone="down">{activity.sold}종목을 덜어냈습니다</span>
       </span>
       {pinned && onOpenFund !== null && <button type="button" className="btn" onClick={() => onOpenFund(activity.code)}>이 ETF 열기</button>}
     </p>
@@ -55,6 +55,8 @@ export function WallSection({
   window,
   selectedStock,
   startAtStock,
+  pinnedFund,
+  onPinFund,
   onWindow,
   onSelectStock,
   onOpenFund,
@@ -64,12 +66,13 @@ export function WallSection({
   window: MoveWindow;
   selectedStock: string | null;
   startAtStock: boolean;
+  pinnedFund: string | null;
+  onPinFund: (code: string | null) => void;
   onWindow: (next: MoveWindow) => void;
   onSelectStock: (code: string) => void;
   onOpenFund: (code: string) => void;
 }) {
   const moves = useStockMoves(window === "20" ? 20 : 5, "active");
-  const [pinnedFund, setPinnedFund] = useState<string | null>(null);
   const [hoveredFund, setHoveredFund] = useState<string | null>(null);
   const [tableOpen, setTableOpen] = useState(false);
   const stocks = moves.state === "ready" ? moves.stocks : null;
@@ -84,12 +87,12 @@ export function WallSection({
       <div className="eb-busy" role="group" aria-label="많이 바꾼 ETF">
         <span className="eb-busy-label">많이 바꾼 ETF</span>
         {busy.map((fund) => (
-          <Chip key={fund.code} size="sm" pressed={pinnedFund === fund.code} onPressedChange={(next) => setPinnedFund(next ? fund.code : null)}>
+          <Chip key={fund.code} size="sm" pressed={pinnedFund === fund.code} onPressedChange={(next) => onPinFund(next ? fund.code : null)}>
             {fund.name} <span className="eb-count">{changedHoldings(fund)}</span>
           </Chip>
         ))}
       </div>
-      <FundNote activity={litFund === null ? null : (activity.get(litFund) ?? null)} window={window} pinned={pinnedFund !== null && litFund === pinnedFund} onOpenFund={canOpen ? onOpenFund : null} />
+      <FundNote activity={litFund === null ? null : (activity.get(litFund) ?? null)} days={moves.state === "ready" ? moves.days : Number(window)} pinned={pinnedFund !== null && litFund === pinnedFund} onOpenFund={canOpen ? onOpenFund : null} />
     </>
   );
 
@@ -114,7 +117,7 @@ export function WallSection({
             options={WINDOW_OPTIONS}
             value={window}
             onChange={(next) => {
-              setPinnedFund(null);
+              onPinFund(null);
               onWindow(next);
             }}
           />
@@ -126,8 +129,7 @@ export function WallSection({
       {shownStock !== null && (
         <StockPanel
           code={shownStock}
-          moves={stocks?.find((stock) => stock.code === shownStock) ?? null}
-          window={window}
+          wallMoves={moves}
           funds={funds}
           startHere={startAtStock && moves.state !== "pending"}
           onOpenFund={onOpenFund}
