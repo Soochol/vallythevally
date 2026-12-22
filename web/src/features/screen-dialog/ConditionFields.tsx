@@ -44,7 +44,7 @@ const FAST_LINES: Options<CloseOrMa> = [
   ["ma", "짧은 이평"],
   ["close", "종가"],
 ];
-const RSI_TESTS: Options<"range" | "breakout"> = [
+const RANGE_OR_BREAKOUT_TESTS: Options<"range" | "breakout"> = [
   ["range", "범위"],
   ["breakout", "기준값"],
 ];
@@ -106,6 +106,7 @@ export const CHOICE_HINT: Record<KindChoice, string> = {
   vi_triggered: "급등락으로 거래가 멈춘 횟수",
   quote_wall: "큰 호가에 닿거나 돌파",
   quote_totals: "매수·매도 잔량 가운데 많은 쪽",
+  quote_ratio: "매도 총잔량 ÷ 매수 총잔량",
   market_cap: "회사 크기",
 };
 const VALUE_FIELDS: Partial<Record<KindChoice, Options<BarField>>> = { new_high: PRICE_FIELDS, new_low: BAR_FIELDS, value_range: PRICE_FIELDS };
@@ -195,6 +196,7 @@ const INDICATOR_PRESETS: { [K in KindChoice]?: Partial<Record<FieldKey, readonly
   loss_rank: RANK_PRESETS,
   quote_wall: { minWallEok: ["0.5", "1", "3", "5", "10"] },
   quote_totals: { minRatio: ["1.2", "1.5", "2", "3"], minTotalEok: ["5", "10", "30", "50", "100"] },
+  quote_ratio: { min: ["0.5", "1", "1.5", "2", "3"], max: ["0.3", "0.5", "0.8", "1", "2"], value: ["0.5", "1", "1.5", "2"], minTotalEok: ["5", "10", "30", "50", "100"] },
   volume_pivot_breakout: { streak: ["2", "3", "5"], within: ["3", "5", "10", "20"], closeMinPct: ["-2", "0", "2", "5"], closeMaxPct: ["5", "8", "10", "15"] },
 };
 const BAR_COUNT_FIELDS: ReadonlySet<FieldKey> = new Set(["n", "back"]);
@@ -275,6 +277,33 @@ function RangeTokens({ ui, keys: [minKey, maxKey], unit, min, max, end, onChange
 }
 
 const BOUNDS = ["min", "max"] as const;
+
+function MinTotalToggle({
+  ui,
+  enabled,
+  value,
+  onToggle,
+  onValue,
+}: {
+  ui: LineUi;
+  enabled: boolean;
+  value: string;
+  onToggle(): void;
+  onValue(value: string): void;
+}) {
+  return (
+    <>
+      <button type="button" aria-label={`${ui.label} 최소 총잔량 사용`} aria-pressed={enabled} className="ui-chip" onClick={onToggle}>
+        최소 총잔량
+      </button>
+      {enabled && (
+        <Word>
+          <NumberBox ui={ui} field="minTotalEok" value={value} onChange={onValue} />억 원 이상
+        </Word>
+      )}
+    </>
+  );
+}
 
 interface KindProps {
   ui: LineUi;
@@ -471,7 +500,7 @@ export function KindFields({ ui, line, onChange }: KindProps) {
       return (
         <>
           <Word>RSI({number("length", line.length, (length) => onChange({ ...line, length }))})가</Word>
-          <Choice label={choice("판정")} value={line.test} options={RSI_TESTS} onChange={(test) => onChange({ ...line, test })} />
+          <Choice label={choice("판정")} value={line.test} options={RANGE_OR_BREAKOUT_TESTS} onChange={(test) => onChange({ ...line, test })} />
           {line.test === "range" ? (
             <RangeTokens ui={ui} keys={BOUNDS} unit="" min={line.min} max={line.max} end="인" onChange={(min, max) => onChange({ ...line, min, max })} />
           ) : (
@@ -620,12 +649,22 @@ export function KindFields({ ui, line, onChange }: KindProps) {
         {line.minRatioEnabled && (
           <Word>{number("minRatio", line.minRatio, (minRatio) => onChange({ ...line, minRatio }))}배 이상</Word>
         )}
-        <button type="button" aria-label={choice("최소 총잔량 사용")} aria-pressed={line.minTotalEnabled} className="ui-chip" onClick={() => onChange({ ...line, minTotalEnabled: !line.minTotalEnabled })}>
-          최소 총잔량
-        </button>
-        {line.minTotalEnabled && (
-          <Word>{number("minTotalEok", line.minTotalEok, (minTotalEok) => onChange({ ...line, minTotalEok }))}억 원 이상</Word>
+        <MinTotalToggle ui={ui} enabled={line.minTotalEnabled} value={line.minTotalEok} onToggle={() => onChange({ ...line, minTotalEnabled: !line.minTotalEnabled })} onValue={(minTotalEok) => onChange({ ...line, minTotalEok })} />
+      </>;
+    case "quote_ratio":
+      return <>
+        <span>호가비가</span>
+        <Choice label={choice("판정")} value={line.test} options={RANGE_OR_BREAKOUT_TESTS} onChange={(test) => onChange({ ...line, test })} />
+        {line.test === "range" ? (
+          <RangeTokens ui={ui} keys={BOUNDS} unit="배" min={line.min} max={line.max} end="인" onChange={(min, max) => onChange({ ...line, min, max })} />
+        ) : (
+          <>
+            <Word>{number("value", line.value, (value) => onChange({ ...line, value }))}배를</Word>
+            {direction(line)}
+            <span>돌파한</span>
+          </>
         )}
+        <MinTotalToggle ui={ui} enabled={line.minTotalEnabled} value={line.minTotalEok} onToggle={() => onChange({ ...line, minTotalEnabled: !line.minTotalEnabled })} onValue={(minTotalEok) => onChange({ ...line, minTotalEok })} />
       </>;
   }
 }

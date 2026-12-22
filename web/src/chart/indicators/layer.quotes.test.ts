@@ -1,4 +1,4 @@
-import type { IChartApi } from "lightweight-charts";
+import { type IChartApi, PriceScaleMode } from "lightweight-charts";
 import { expect, test } from "vitest";
 import type { Bar } from "../../api/generated/Bar";
 import type { QuoteDepthPoint } from "../../api/generated/QuoteDepthPoint";
@@ -17,12 +17,18 @@ interface Datum {
   value?: number;
   base?: number;
   break?: true;
+  color?: string;
 }
 
 class StrictSeries {
   data: Datum[] = [];
-  readonly updates: { time: number; value?: number; historical: boolean }[] = [];
+  readonly updates: { time: number; value?: number; color?: string; historical: boolean }[] = [];
+  readonly appliedOptions: Record<string, unknown>[] = [];
+  readonly scaleOptions: Record<string, unknown>[] = [];
+  readonly priceLines: Record<string, unknown>[] = [];
   setDataCalls = 0;
+
+  constructor(readonly initialOptions: Record<string, unknown> = {}) {}
 
   setData(data: Datum[]): void {
     this.data = [...data];
@@ -30,7 +36,7 @@ class StrictSeries {
   }
 
   update(d: Datum, historical = false): void {
-    this.updates.push({ time: d.time, value: d.value, historical });
+    this.updates.push({ time: d.time, value: d.value, color: d.color, historical });
     const last = this.data[this.data.length - 1];
     if (historical) {
       if (!last) throw new Error("Cannot historicalUpdate empty series");
@@ -44,9 +50,11 @@ class StrictSeries {
     else this.data.push(d);
   }
 
-  applyOptions(): void {}
-  priceScale() { return { applyOptions() {} }; }
-  createPriceLine() { return { applyOptions() {} }; }
+  applyOptions(options: Record<string, unknown> = {}): void {
+    this.appliedOptions.push(options);
+  }
+  priceScale() { return { applyOptions: (options: Record<string, unknown>) => { this.scaleOptions.push(options); } }; }
+  createPriceLine(options: Record<string, unknown>) { this.priceLines.push(options); return { applyOptions() {} }; }
   setSeriesOrder(): void {}
 }
 
@@ -270,6 +278,103 @@ test("총잔량 표시 단위를 바꾸면 선과 범례를 새 단위로 다시
   expect(askTurn.setDataCalls).toBe(setsBeforeAdvance);
   expect(askTurn.updates).toHaveLength(1);
   expect(askTurn.data.at(-1)?.value).toBeCloseTo(3, 6);
+
+  layer.dispose();
+});
+
+test("호가비는 로그 눈금과 1배 기준선을 쓰고 한쪽·양쪽 0에서 선을 끊으며 실시간 갱신과 테마·색 변경 시 축 라벨 색을 반영한다", () => {
+  const series: StrictSeries[] = [];
+  const add = (_view: unknown, options: Record<string, unknown> = {}) => {
+    const s = new StrictSeries(options);
+    series.push(s);
+    return s;
+  };
+  let activeTokens: ThemeTokens = TOKENS;
+  const chart = { addSeries: add, addCustomSeries: add, removeSeries: () => {}, panes: () => [] };
+  const layer = new IndicatorLayer(
+    { chart: chart as unknown as IChartApi, tokens: () => activeTokens, isIndex: () => false, period: () => "1m", requestFrame: () => {}, axisFormatted: () => {}, axisCoordinates: () => [], axisFailed: () => {}, guard: (draw) => draw() },
+    () => ({ chart: 1, post: () => {}, close: () => {} }),
+  );
+  const ratioConfig: IndicatorConfig = {
+    id: "ratio",
+    spec: { kind: "quoteRatio" },
+    panel: "quotes",
+    visible: true,
+    style: { colors: ["down", "up"], width: 2 },
+  };
+  const bars = [bar(0), bar(1), bar(2), bar(3), bar(4)];
+  const points = new Map<UnixSeconds, QuoteTotalPoint>([
+    [at(0), pointOf(0, 200, 100)],
+    [at(1), pointOf(1, 100, 0)],
+    [at(2), pointOf(2, 0, 100)],
+    [at(3), pointOf(3, 0, 0)],
+    [at(4), pointOf(4, 50, 100)],
+  ]);
+  const view: QuoteView<QuoteTotalPoint> = { state: "ready", at: (t) => points.get(t) };
+
+  layer.setConfigs([ratioConfig], [{ id: "quotes", stretch: 0.25 }]);
+  layer.reset({ bars, current: null, nextBefore: null });
+  layer.setQuoteTotals(view);
+  layer.flush();
+
+  const ratioSeries = series[0]!;
+  expect(ratioSeries.initialOptions.color).toBe(TOKENS.down);
+  expect(ratioSeries.scaleOptions[0]?.mode).toBe(PriceScaleMode.Logarithmic);
+  expect(ratioSeries.priceLines.map((line) => line.price)).toEqual([1]);
+  expect(ratioSeries.data).toEqual([
+    { time: toChartTime(at(0)), value: 2, base: 2, color: TOKENS.down },
+    { time: toChartTime(at(4)), value: 0.5, base: 0.5, break: true, color: TOKENS.up },
+  ]);
+
+  expect(layer.rows(at(0))[0]).toMatchObject({
+    name: "호가비",
+    values: [{ text: "2.00배", color: TOKENS.down }],
+  });
+  expect(layer.rows(at(1))[0]!.values).toEqual([{ text: "매수 잔량 없음", color: TOKENS.text2 }]);
+  expect(layer.rows(at(2))[0]!.values).toEqual([{ text: "매도 잔량 없음", color: TOKENS.text2 }]);
+  expect(layer.rows(at(3))[0]!.values).toEqual([]);
+  expect(layer.rows(at(4))[0]!.values).toEqual([{ text: "0.50배", color: TOKENS.up }]);
+
+  points.set(at(4), pointOf(4, 150, 100));
+  layer.setQuoteTotals(view, at(4));
+  layer.flush();
+  expect(ratioSeries.data.at(-1)?.value).toBeCloseTo(1.5, 6);
+  expect(ratioSeries.data.at(-1)?.color).toBe(TOKENS.down);
+
+  points.set(at(4), pointOf(4, 150, 0));
+  const liveBar = { ...bar(4), c: 120 };
+  layer.advance({ bars: bars.slice(0, 4), current: liveBar, nextBefore: null }, liveBar, "live");
+  layer.flush();
+  expect(ratioSeries.data).toEqual([{ time: toChartTime(at(0)), value: 2, base: 2, color: TOKENS.down }]);
+
+  points.set(at(5), pointOf(5, 120, 100));
+  const nextBar = bar(5);
+  layer.advance({ bars, current: nextBar, nextBefore: null }, nextBar, "live");
+  layer.flush();
+  expect(ratioSeries.data).toEqual([
+    { time: toChartTime(at(0)), value: 2, base: 2, color: TOKENS.down },
+    { time: toChartTime(at(5)), value: 1.2, base: 1.2, break: true, color: TOKENS.down },
+  ]);
+
+  points.set(at(5), pointOf(5, 80, 100));
+  layer.setQuoteTotals(view, at(5));
+  layer.flush();
+  expect(ratioSeries.data.at(-1)?.color).toBe(TOKENS.up);
+
+  activeTokens = { ...TOKENS, up: "#D93848", down: "#1F6AE1" } as unknown as ThemeTokens;
+  layer.setTheme();
+  expect(ratioSeries.appliedOptions.at(-1)?.color).toBe("#1F6AE1");
+  expect(ratioSeries.data).toEqual([
+    { time: toChartTime(at(0)), value: 2, base: 2, color: "#1F6AE1" },
+    { time: toChartTime(at(5)), value: 0.8, base: 0.8, break: true, color: "#D93848" },
+  ]);
+
+  layer.setConfigs([{ ...ratioConfig, style: { colors: ["up", "down"], width: 2 } }], [{ id: "quotes", stretch: 0.25 }]);
+  expect(ratioSeries.appliedOptions.at(-1)?.color).toBe("#D93848");
+  expect(ratioSeries.data).toEqual([
+    { time: toChartTime(at(0)), value: 2, base: 2, color: "#D93848" },
+    { time: toChartTime(at(5)), value: 0.8, base: 0.8, break: true, color: "#1F6AE1" },
+  ]);
 
   layer.dispose();
 });

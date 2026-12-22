@@ -5,7 +5,7 @@ import { readyStatus, resultRows } from "./fixtures/screener";
 import { saveLayout } from "./harness";
 import { cell, expect, test } from "./screener-harness";
 import { editor, openScreener, panel, results, rows, savedTo, rerun } from "./screener-page";
-import { addCondition, fillNumber, renameScreen, savedEditor } from "./sentence-editor";
+import { addCondition, expandEditor, fillNumber, renameScreen, savedEditor } from "./sentence-editor";
 import { selectOption } from "./select-option";
 
 const MINUTE_AT_0950 = Date.parse("2026-11-09T09:50:00+09:00") / 1000;
@@ -136,4 +136,157 @@ test("호가 총잔량 조건 결과를 클릭하면 KRX 거래소와 총잔량(
     const totalsInd = chart ? parseChartSettings(chart.chartSettings).indicators.find((ind) => ind.spec.kind === "quoteTotals") : undefined;
     return totalsInd ? { spec: totalsInd.spec, visible: totalsInd.visible } : null;
   }).toEqual({ spec: { kind: "quoteTotals", unit: "shares" }, visible: true });
+});
+
+test("호가비 조건을 분봉 전용·검증·범위·돌파·최소 총잔량으로 저장하고 새로고침 뒤 복원한다", async ({ scenario, screener, page }) => {
+  screener.showStatus(readyStatus());
+  await page.goto("/");
+  await openScreener(page);
+
+  await panel(page).getByRole("button", { name: "새 조건식" }).click();
+  const dialog = editor(page, "새 조건식");
+  await renameScreen(dialog, "호가비 조건");
+
+  await dialog.getByRole("button", { name: "조건 추가", exact: true }).click();
+  const addPopup = page.getByRole("dialog", { name: "조건 추가", exact: true });
+  const quoteGroup = addPopup.getByRole("group", { name: "호가 (분봉)", exact: true });
+  const ratioChoice = quoteGroup.getByRole("button", { name: "호가비" });
+  await expect(ratioChoice).toBeVisible();
+  await expect(ratioChoice).toHaveAttribute("title", "매도 총잔량 ÷ 매수 총잔량");
+  await expect(ratioChoice).toContainText("매도 총잔량 ÷ 매수 총잔량");
+  await ratioChoice.click();
+
+  const periodTrigger = dialog.getByRole("combobox", { name: "조건 1 봉 주기" });
+  await expect(periodTrigger).toHaveAttribute("data-value", "5m");
+  await periodTrigger.click();
+  const periodMenu = page.getByRole("menu", { name: "조건 1 봉 주기", exact: true });
+  const periodValues = await periodMenu.locator("[data-option-value]").evaluateAll((els) => els.map((el) => el.getAttribute("data-option-value")));
+  expect(periodValues).toEqual(["1m", "3m", "5m", "10m", "15m", "30m", "60m"]);
+  await page.keyboard.press("Escape");
+
+  await expect(dialog.getByText("KRX 호가 총잔량(주식 수) 기준 · 돌파는 당일 안에서만 판정 · 15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다")).toBeVisible();
+
+  const minTotalToggle1 = dialog.getByRole("button", { name: "조건 1 최소 총잔량 사용" });
+  await expect(minTotalToggle1).toHaveAttribute("aria-pressed", "false");
+
+  await fillNumber(dialog.getByRole("button", { name: "조건 1 최소", exact: true }), "0");
+  await expect(dialog.getByRole("alert")).toContainText("0보다 큰 수를 넣으세요");
+
+  await fillNumber(dialog.getByRole("button", { name: "조건 1 최소", exact: true }), "3");
+  await selectOption(dialog.getByRole("combobox", { name: "조건 1 비교" }), "range");
+  await fillNumber(dialog.getByRole("button", { name: "조건 1 최대", exact: true }), "1");
+  await expect(dialog.getByRole("alert")).toContainText("최소보다 작을 수 없습니다");
+
+  await fillNumber(dialog.getByRole("button", { name: "조건 1 최소", exact: true }), "1.2");
+  await fillNumber(dialog.getByRole("button", { name: "조건 1 최대", exact: true }), "3");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+
+  await minTotalToggle1.click();
+  await expect(minTotalToggle1).toHaveAttribute("aria-pressed", "true");
+  await fillNumber(dialog.getByRole("button", { name: "조건 1 최소 총잔량", exact: true }), "10");
+
+  await addCondition(dialog, "호가비");
+  await selectOption(dialog.getByRole("combobox", { name: "조건 2 판정" }), "breakout");
+  await fillNumber(dialog.getByRole("button", { name: "조건 2 돌파 값", exact: true }), "0");
+  await expect(dialog.getByRole("alert")).toContainText("0보다 큰 수를 넣으세요");
+  await fillNumber(dialog.getByRole("button", { name: "조건 2 돌파 값", exact: true }), "1");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await expect(dialog.getByRole("combobox", { name: "조건 2 방향" })).toHaveAttribute("data-value", "down");
+
+  const saved = savedTo(page, "/api/screens");
+  await dialog.getByRole("button", { name: "저장", exact: true }).click();
+  await saved;
+  await savedEditor(dialog);
+
+  const stored = scenario.documents.screens().screens[0]!;
+  expect(stored.conditions).toEqual([
+    {
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "range", min: 1.2, max: 3 },
+      minTotalWon: 1_000_000_000,
+    },
+    {
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "breakout", value: 1, direction: "down" },
+      minTotalWon: null,
+    },
+  ]);
+
+  await page.reload();
+  await openScreener(page);
+  await expandEditor(page);
+  const reloaded = editor(page, "호가비 조건");
+  await expect(reloaded.getByRole("button", { name: "조건 1 최소", exact: true })).toHaveText("1.2");
+  await expect(reloaded.getByRole("button", { name: "조건 1 최대", exact: true })).toHaveText("3");
+  await expect(reloaded.getByRole("button", { name: "조건 1 최소 총잔량 사용" })).toHaveAttribute("aria-pressed", "true");
+  await expect(reloaded.getByRole("button", { name: "조건 1 최소 총잔량", exact: true })).toHaveText("10");
+  await expect(reloaded.getByRole("combobox", { name: "조건 2 판정" })).toHaveAttribute("data-value", "breakout");
+  await expect(reloaded.getByRole("button", { name: "조건 2 돌파 값", exact: true })).toHaveText("1");
+  await expect(reloaded.getByRole("combobox", { name: "조건 2 방향" })).toHaveAttribute("data-value", "down");
+  await expect(reloaded.getByRole("button", { name: "조건 2 최소 총잔량 사용" })).toHaveAttribute("aria-pressed", "false");
+});
+
+test("호가비 조건 결과를 클릭하면 KRX와 호가비 지표로 차트를 열고 숨긴 뒤 다시 클릭해도 중복 없이 복원한다", async ({ scenario, screener, page }) => {
+  const layout = scenario.documents.layout();
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: layout.windows.map((w) => (w.kind === "chart" || w.kind === "screener" ? { ...w, link: "a" } : w)),
+  });
+  const ratioScreen: Screen = {
+    id: "qr-5m",
+    name: "호가비 돌파",
+    markets: [],
+    exclude: [],
+    conditions: [
+      { kind: "quote_ratio", period: "5m", recentBars: 1, test: { kind: "breakout", value: 1, direction: "down" }, minTotalWon: null },
+    ],
+  };
+  scenario.documents.saveScreens({ screens: [ratioScreen], revision: 1 });
+  screener.showStatus(readyStatus());
+  screener.showResult(quoteResult());
+
+  await page.goto("/");
+  await openScreener(page);
+
+  await rerun(page);
+  await expect(rows(page)).toHaveCount(1);
+
+  const quoteTotalsReq = page.waitForRequest((req) => {
+    const url = new URL(req.url());
+    return url.pathname === "/api/symbols/110030/quote-totals" && url.searchParams.get("venue") === "krx";
+  });
+  await rows(page).nth(0).getByRole("button").click();
+  await expect(cell(page)).toHaveAttribute("aria-label", /가상분할 KRX 5분/);
+  await quoteTotalsReq;
+
+  await saveLayout(page);
+  await expect.poll(() => {
+    const chart = scenario.documents.layout().windows.find((w) => w.kind === "chart");
+    const ratioInds = chart ? parseChartSettings(chart.chartSettings).indicators.filter((ind) => ind.spec.kind === "quoteRatio") : [];
+    return ratioInds.map((ind) => ({ spec: ind.spec, visible: ind.visible }));
+  }).toEqual([{ spec: { kind: "quoteRatio" }, visible: true }]);
+
+  const ratioRow = page.locator("[data-indicator-row]").filter({ hasText: "호가비" });
+  await expect(ratioRow).toHaveCount(1);
+  await ratioRow.hover();
+  await ratioRow.locator('[data-indicator-command="toggle"]').click();
+  await saveLayout(page);
+  await expect.poll(() => {
+    const chart = scenario.documents.layout().windows.find((w) => w.kind === "chart");
+    const ratioInds = chart ? parseChartSettings(chart.chartSettings).indicators.filter((ind) => ind.spec.kind === "quoteRatio") : [];
+    return ratioInds.map((ind) => ({ spec: ind.spec, visible: ind.visible }));
+  }).toEqual([{ spec: { kind: "quoteRatio" }, visible: false }]);
+
+  await rows(page).nth(0).getByRole("button").click();
+  await saveLayout(page);
+  await expect.poll(() => {
+    const chart = scenario.documents.layout().windows.find((w) => w.kind === "chart");
+    const ratioInds = chart ? parseChartSettings(chart.chartSettings).indicators.filter((ind) => ind.spec.kind === "quoteRatio") : [];
+    return ratioInds.map((ind) => ({ spec: ind.spec, visible: ind.visible }));
+  }).toEqual([{ spec: { kind: "quoteRatio" }, visible: true }]);
 });

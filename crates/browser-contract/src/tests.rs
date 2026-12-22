@@ -975,3 +975,52 @@ fn memo_style_validators_effects_and_legacy_migrations() {
     assert_eq!(legacy_lists.lists[0].groups[0].icon.as_deref(), Some("cpu"));
     assert_eq!(legacy_lists.lists[0].groups[0].color.as_deref(), Some("#6D4EBF"));
 }
+
+#[test]
+fn quote_ratio_condition_json_shape_and_default_min_total_won() {
+    let range_wire = json!({
+        "kind": "quote_ratio",
+        "period": "5m",
+        "recentBars": 2,
+        "test": {"kind": "range", "min": 1.5, "max": 3.0},
+        "minTotalWon": 500_000_000
+    });
+    let range_parsed: Condition = serde_json::from_value(range_wire.clone()).unwrap();
+    assert_eq!(
+        range_parsed,
+        Condition::QuoteRatio {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(2).unwrap(),
+            test: QuoteRatioTest::Range { min: Bound(Some(1.5)), max: Bound(Some(3.0)) },
+            min_total_won: Some(500_000_000),
+        }
+    );
+    assert_eq!(serde_json::to_value(&range_parsed).unwrap(), range_wire);
+
+    let breakout_omitted_min = json!({
+        "kind": "quote_ratio",
+        "period": "1m",
+        "recentBars": 1,
+        "test": {"kind": "breakout", "value": 2.0, "direction": "up"}
+    });
+    let breakout_parsed: Condition = serde_json::from_value(breakout_omitted_min).unwrap();
+    assert_eq!(
+        breakout_parsed,
+        Condition::QuoteRatio {
+            period: ScreenPeriod::M1,
+            recent_bars: RecentBars::try_from(1).unwrap(),
+            test: QuoteRatioTest::Breakout { value: 2.0, direction: Direction::Up },
+            min_total_won: None,
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(&breakout_parsed).unwrap(),
+        json!({
+            "kind": "quote_ratio",
+            "period": "1m",
+            "recentBars": 1,
+            "test": {"kind": "breakout", "value": 2.0, "direction": "up"},
+            "minTotalWon": null
+        })
+    );
+}

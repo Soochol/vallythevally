@@ -206,6 +206,9 @@ export function formatConditionValue(line: ConditionDraft): string {
       return `${QUOTE_WALL_SIDE_LABEL[line.side]} ${QUOTE_WALL_TEST_LABEL[line.test]}`;
     case "quote_totals":
       return QUOTE_TOTALS_MODE_LABEL[line.mode];
+    case "quote_ratio":
+      if (line.test === "range") return formatRangeValue(line.min, line.max, "배");
+      return `${cleanNumber(line.value)}배 ${DIRECTION_LABEL[line.direction]}`;
   }
 }
 

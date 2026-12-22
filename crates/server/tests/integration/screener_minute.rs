@@ -1227,6 +1227,25 @@ async fn quote_wall_and_quote_totals_run_over_shared_data_with_watermark_current
     assert_eq!(ready_totals.rows[0].symbol.0, "500001");
     assert_eq!(ready_totals.rows[0].matched_at.map(|t| t.0), Some(kst(today, 10, 5, 0).unix()));
 
+    let ratio_breakout: Screen = serde_json::from_value(json!({
+        "id": "QR-DOWN",
+        "name": "호가비 하향 돌파",
+        "markets": [],
+        "exclude": [],
+        "conditions": [{
+            "kind": "quote_ratio",
+            "period": "5m",
+            "recentBars": 1,
+            "test": {"kind": "breakout", "value": 1.0, "direction": "down"},
+            "minTotalWon": null
+        }]
+    }))
+    .unwrap();
+    let ready_ratio = screener.run_shared(&ratio_breakout).await.unwrap();
+    assert_eq!(ready_ratio.rows.len(), 1);
+    assert_eq!(ready_ratio.rows[0].symbol.0, "500001");
+    assert_eq!(ready_ratio.rows[0].matched_at.map(|t| t.0), Some(kst(today, 10, 5, 0).unix()));
+
     clock.jump(130);
     let now_stale = clock.now().unix();
     write_snapshot(

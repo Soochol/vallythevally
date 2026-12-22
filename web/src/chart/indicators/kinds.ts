@@ -16,11 +16,12 @@ export type QuoteDepthSpec = {
 };
 export type QuoteTotalsUnit = "shares" | "won" | "density" | "turnover";
 export type QuoteTotalsSpec = { kind: "quoteTotals"; unit: QuoteTotalsUnit };
+export type QuoteRatioSpec = { kind: "quoteRatio" };
 export type FreshWallDisplay = "number" | "line" | "both";
 export type FreshWallSpec = { kind: "freshWall"; display: FreshWallDisplay; windowMin: number; showAsk: boolean; showBid: boolean; maxOpacity: number };
 export const FRESH_WALL_WINDOW_MIN = 1;
 export const FRESH_WALL_WINDOW_MAX = 120;
-export type QuoteSpec = QuoteTotalsSpec | QuoteDepthSpec | FreshWallSpec;
+export type QuoteSpec = QuoteTotalsSpec | QuoteRatioSpec | QuoteDepthSpec | FreshWallSpec;
 export type TickCvdSpec = {
   kind: "tickCvd";
   showWhale: boolean;
@@ -88,9 +89,11 @@ export type FinancialSpec = Extract<IndicatorSpec, { kind: FinancialMetric }>;
 export const FINANCIAL_LABEL: Record<FinancialMetric, string> = { revenue: "매출액", operating_income: "영업이익", owner_roe: "지배주주 ROE", investing_cash_flow: "투자활동 현금흐름", dps: "DPS", debt_ratio: "부채비율" };
 export const isFinancial = (spec: IndicatorSpec): spec is FinancialSpec => spec.kind in FINANCIAL_LABEL;
 export const isQuoteTotals = (spec: IndicatorSpec): spec is QuoteTotalsSpec => spec.kind === "quoteTotals";
+export const isQuoteRatio = (spec: IndicatorSpec): spec is QuoteRatioSpec => spec.kind === "quoteRatio";
+export const usesQuoteTotalsFeed = (spec: IndicatorSpec): spec is QuoteTotalsSpec | QuoteRatioSpec => isQuoteTotals(spec) || isQuoteRatio(spec);
 export const isQuoteDepth = (spec: IndicatorSpec): spec is QuoteDepthSpec => spec.kind === "quoteDepth";
 export const isFreshWall = (spec: IndicatorSpec): spec is FreshWallSpec => spec.kind === "freshWall";
-export const isQuote = (spec: IndicatorSpec): spec is QuoteSpec => isQuoteTotals(spec) || isQuoteDepth(spec) || isFreshWall(spec);
+export const isQuote = (spec: IndicatorSpec): spec is QuoteSpec => isQuoteTotals(spec) || isQuoteRatio(spec) || isQuoteDepth(spec) || isFreshWall(spec);
 export const isTickCvd = (spec: IndicatorSpec): spec is TickCvdSpec => spec.kind === "tickCvd";
 export const isProgramFlow = (spec: IndicatorSpec): spec is ProgramFlowSpec => spec.kind === "programFlow";
 export const isForeignFlow = (spec: IndicatorSpec): spec is ForeignFlowSpec => spec.kind === "foreignFlow";
@@ -137,6 +140,7 @@ export type PlotLineId =
   | "financial"
   | "quoteAsk"
   | "quoteBid"
+  | "quoteRatio"
   | "cvdWhale"
   | "cvdLarge"
   | "cvdMid"
@@ -218,6 +222,8 @@ interface KindInfo<K extends IndicatorKind> {
   label: string;
   place: Placement;
   overPrice?: true;
+  defaultWidth?: 1 | 2 | 3 | 4 | 5;
+  editableLineWidth?: true;
   defaults: SpecOf<K>;
   fields: SpecField[];
   parts?: readonly ColorPart[];
@@ -396,6 +402,20 @@ export const KINDS: Registry = {
             : "총잔량 소화 시간",
     lines: () => ["quoteAsk", "quoteBid"],
   },
+  quoteRatio: {
+    label: "호가비",
+    place: "panel",
+    defaultWidth: 2,
+    editableLineWidth: true,
+    defaults: { kind: "quoteRatio" },
+    fields: [],
+    parts: [
+      { id: "ask", role: "line", slot: 0, label: "매도 많음 색", defaultColor: "down", followsPrimary: false },
+      { id: "bid", role: "line", slot: 1, label: "매수 많음 색", defaultColor: "up", followsPrimary: false },
+    ],
+    name: () => "호가비",
+    lines: () => ["quoteRatio"],
+  },
   quoteDepth: {
     label: "호가 잔량 히트맵",
     place: "price",
@@ -484,7 +504,7 @@ export const KINDS: Registry = {
   },
 };
 
-export const KIND_ORDER: IndicatorKind[] = ["ma", "bollinger", "ichimoku", "anchoredVwap", "volumeProfile", "volume", "rsi", "macd", "stochSlow", "tickCvd", "tapeVelocity", "foreignBrokerFlow", "programFlow", "foreignFlow", "institutionFlow", "quoteTotals", "quoteDepth", "freshWall", "revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"];
+export const KIND_ORDER: IndicatorKind[] = ["ma", "bollinger", "ichimoku", "anchoredVwap", "volumeProfile", "volume", "rsi", "macd", "stochSlow", "tickCvd", "tapeVelocity", "foreignBrokerFlow", "programFlow", "foreignFlow", "institutionFlow", "quoteTotals", "quoteRatio", "quoteDepth", "freshWall", "revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"];
 
 export const isIndicatorKind = (value: string): value is IndicatorKind => Object.hasOwn(KINDS, value);
 
@@ -550,6 +570,7 @@ export const LINE_LABEL: Record<PlotLineId, string> = {
   d: "%D",
   quoteAsk: "매도총잔량",
   quoteBid: "매수총잔량",
+  quoteRatio: "호가비",
   cvdWhale: "초대형",
   cvdLarge: "대형",
   cvdMid: "중형",
@@ -576,6 +597,11 @@ export function colorLine(spec: IndicatorSpec): number | null {
   const i = specLines(spec).findIndex((l) => !isBarLine(l));
   return i < 0 ? null : i;
 }
+
+export const defaultWidthFor = (kind: IndicatorKind): 1 | 2 | 3 | 4 | 5 => KINDS[kind].defaultWidth ?? 1;
+
+export const hasLineWidth = (spec: IndicatorSpec): boolean =>
+  colorLine(spec) !== null || KINDS[spec.kind].editableLineWidth === true;
 
 const wrap = (i: number, groupOffset = 0): IndicatorToken =>
   INDICATOR_COLORS[groupOffset + (((i % INDICATOR_TIER_SIZE) + INDICATOR_TIER_SIZE) % INDICATOR_TIER_SIZE)]!;

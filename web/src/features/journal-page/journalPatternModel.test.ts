@@ -143,6 +143,8 @@ describe("classifyEntry", () => {
     const oneLevel = classifyEntry(context({ price: 10_010, book: { state: "measured", askTotal: 500, bidTotal: 1_000, asks: [level(10_010, 500)], bids, snapshotAgeMs: 0 } }));
     expect(oneLevel.get("wall"), "서버가 뺀 빈 호가는 잔량 0으로 10호가 중앙값을 낸다").toBe("매도벽 돌파");
     expect(classifyEntry(context({ book: { state: "measured", askTotal: 0, bidTotal: 0, asks: [], bids: [], snapshotAgeMs: 0 } })).has("wall")).toBe(false);
+    expect(PATTERN_CONDITIONS.find((c) => c.id === "tot")?.name).toBe("호가비");
+    expect(PATTERN_CONDITIONS.find((c) => c.id === "near")?.rule).toContain("문턱은 호가비와 같음.");
   });
 
   it("당일 거래대금 순위는 잰 날만 네 구간으로 나눈다", () => {

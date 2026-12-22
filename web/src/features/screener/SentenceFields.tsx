@@ -178,8 +178,10 @@ export function SentenceCondition({ ids, line, index, pastBlockReason, pastMarke
     {line.kind === "quote_wall" && (
       <p className="mt-1 text-xs text-text-3">KRX 호가 · 가격대마다 최댓값(priceMax) 기준 · 피크 없는 과거 봉은 거짓으로 봅니다</p>
     )}
-    {line.kind === "quote_totals" && (
-      <p className="mt-1 text-xs text-text-3">KRX 호가 총잔량(주식 수) 기준 · 전환은 당일 안에서만 판정 · 15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다</p>
+    {(line.kind === "quote_totals" || line.kind === "quote_ratio") && (
+      <p className="mt-1 text-xs text-text-3">
+        KRX 호가 총잔량(주식 수) 기준 · {line.kind === "quote_totals" ? "전환은" : "돌파는"} 당일 안에서만 판정 · 15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다
+      </p>
     )}
     {(Object.entries(ui.errors) as [FieldKey, string][]).map(([key, message]) => <p key={key} id={`${ui.base}-${key}-error`} role="alert" className="mt-1 text-xs text-danger">{fieldName(ui.kind, key)}: {message}</p>)}
   </div>;

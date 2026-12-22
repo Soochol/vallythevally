@@ -113,6 +113,7 @@ describe("JournalPatternSection", () => {
     expect(reading.bins.get("wall")).toBe("벽 없음");
     render(<JournalEntryCard trade={trade} reading={reading} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
     expect(screen.getByTestId("journal-entry-book").querySelectorAll("[data-wall]")).toHaveLength(0);
+    expect(screen.getByTestId("journal-entry-axis-book").textContent).toContain("호가비 (매도÷매수)");
   });
 
   it("진입 자리 카드는 원 단위를 한 번만 붙이고, 수정주가가 어긋난 날의 시가·전일 종가는 분차트 가격선에 올리지 않는다", () => {

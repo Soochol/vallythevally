@@ -429,6 +429,117 @@ describe("QuoteIndicatorController", () => {
     controller.dispose();
   });
 
+  it("opens totalsFeed for quoteRatio alone and formats ratioRow for values, zero sides, empty, statuses, and custom colors", () => {
+    const ratioConfig: IndicatorConfig = {
+      id: "ratio",
+      spec: { kind: "quoteRatio" },
+      panel: "quotes",
+      visible: true,
+      style: { colors: ["down", "up"], width: 2 },
+    };
+    const totalsFetch = vi.fn(async (): Promise<QuoteTotalsPage> => ({ status: "ok", points: [], gaps: [] } as never));
+    const bars = [bar(0), bar(1)];
+    const controller = new QuoteIndicatorController(
+      {
+        bars: () => bars,
+        tokens: () => TOKENS,
+        configs: () => [ratioConfig],
+        period: () => "1m",
+        onTotalsChanged: () => {},
+        onDepthChanged: () => {},
+      },
+      { fetchQuoteTotals: totalsFetch, now: () => (T0 + 300) as UnixSeconds },
+    );
+
+    controller.setTarget({ symbol: "005930", venue: "combined" as ShownVenue, period: "1m" });
+    expect(totalsFetch).toHaveBeenCalledTimes(1);
+
+    controller.setTotalsOverride({ state: "loading", at: () => undefined });
+    expect(controller.ratioRow(ratioConfig, T0 as UnixSeconds, TOKENS, null).state).toBe("pending");
+    expect(controller.ratioRow({ ...ratioConfig, visible: false }, T0 as UnixSeconds, TOKENS, null)).toMatchObject({
+      state: "hidden",
+      values: [],
+      color: TOKENS.down,
+    });
+
+    for (const [state, text] of [
+      ["disabled", "수집 폴더 미설정"],
+      ["notCollected", "수집하지 않는 종목"],
+      ["failed", "호가 자료 조회 실패"],
+    ] as const) {
+      controller.setTotalsOverride({ state, at: () => undefined });
+      expect(controller.ratioRow(ratioConfig, T0 as UnixSeconds, TOKENS, null)).toMatchObject({
+        state: "ok",
+        values: [{ text, color: TOKENS.text2 }],
+      });
+    }
+
+    const pt = (ask: number, bid: number) => ({
+      t: T0 as UnixSeconds,
+      ask,
+      bid,
+      askWon: ask * 1000,
+      bidWon: bid * 1000,
+      askBandWon: ask * 500,
+      bidBandWon: bid * 500,
+      askSpanPpm: 5000,
+      bidSpanPpm: 5000,
+    });
+
+    controller.setTotalsOverride({ state: "ready", at: () => pt(134, 100) });
+    expect(controller.ratioRow(ratioConfig, T0 as UnixSeconds, TOKENS, null)).toMatchObject({
+      name: "호가비",
+      state: "ok",
+      color: TOKENS.down,
+      values: [{ text: "1.34배", color: TOKENS.down }],
+    });
+
+    controller.setTotalsOverride({ state: "ready", at: () => pt(100, 200) });
+    expect(controller.ratioRow(ratioConfig, T0 as UnixSeconds, TOKENS, null)).toMatchObject({
+      color: TOKENS.up,
+      values: [{ text: "0.50배", color: TOKENS.up }],
+    });
+
+    controller.setTotalsOverride({ state: "ready", at: () => pt(100, 0) });
+    expect(controller.ratioRow(ratioConfig, T0 as UnixSeconds, TOKENS, null)).toMatchObject({
+      color: TOKENS.down,
+      values: [{ text: "매수 잔량 없음", color: TOKENS.text2 }],
+    });
+
+    controller.setTotalsOverride({ state: "ready", at: () => pt(0, 100) });
+    expect(controller.ratioRow(ratioConfig, T0 as UnixSeconds, TOKENS, null)).toMatchObject({
+      color: TOKENS.up,
+      values: [{ text: "매도 잔량 없음", color: TOKENS.text2 }],
+    });
+
+    controller.setTotalsOverride({ state: "ready", at: () => pt(0, 0) });
+    expect(controller.ratioRow(ratioConfig, T0 as UnixSeconds, TOKENS, null)).toMatchObject({
+      color: TOKENS.down,
+      values: [],
+    });
+
+    controller.setTotalsOverride({ state: "ready", at: () => undefined });
+    expect(controller.ratioRow(ratioConfig, T0 as UnixSeconds, TOKENS, null)).toMatchObject({
+      color: TOKENS.down,
+      values: [],
+    });
+
+    const customTokens = { ...TOKENS, ind: { "ind-1": "#E3BE76", "ind-2": "#B9A6FF" } } as unknown as ThemeTokens;
+    const customConfig: IndicatorConfig = { ...ratioConfig, style: { colors: ["ind-1", "ind-2"], width: 3 } };
+    controller.setTotalsOverride({ state: "ready", at: () => pt(150, 100) });
+    expect(controller.ratioRow(customConfig, T0 as UnixSeconds, customTokens, null)).toMatchObject({
+      color: "#E3BE76",
+      values: [{ text: "1.50배", color: "#E3BE76" }],
+    });
+    controller.setTotalsOverride({ state: "ready", at: () => pt(50, 100) });
+    expect(controller.ratioRow(customConfig, T0 as UnixSeconds, customTokens, null)).toMatchObject({
+      color: "#B9A6FF",
+      values: [{ text: "0.50배", color: "#B9A6FF" }],
+    });
+
+    controller.dispose();
+  });
+
   it("shows hover-date empty/failed status, single-venue combined notice, redraws on setActive(true), and projects tick replay cursor", async () => {
     const day1Bar = bar(0);
     const day2T0 = Date.parse("2026-11-26T09:00:00+09:00") / 1000;

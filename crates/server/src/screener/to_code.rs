@@ -94,6 +94,7 @@ fn kind_name(condition: &Condition) -> &'static str {
         Condition::ViTriggered { .. } => "VI 발동",
         Condition::QuoteWall { .. } => "호가벽 도달",
         Condition::QuoteTotals { .. } => "호가 총잔량 우위",
+        Condition::QuoteRatio { .. } => "호가비",
     }
 }
 
@@ -116,7 +117,8 @@ fn period_of(condition: &Condition) -> Option<ScreenPeriod> {
         | Condition::Bollinger { period, .. }
         | Condition::Ichimoku { period, .. }
         | Condition::QuoteWall { period, .. }
-        | Condition::QuoteTotals { period, .. } => Some(*period),
+        | Condition::QuoteTotals { period, .. }
+        | Condition::QuoteRatio { period, .. } => Some(*period),
         Condition::Rank { .. } | Condition::MarketCap { .. } | Condition::ProgramNetBuy { .. } | Condition::WhaleNetBuy { .. } | Condition::ViTriggered { .. } => None,
     }
 }
@@ -140,7 +142,8 @@ fn recent_of(condition: &Condition) -> u64 {
         | Condition::Bollinger { recent_bars, .. }
         | Condition::Ichimoku { recent_bars, .. }
         | Condition::QuoteWall { recent_bars, .. }
-        | Condition::QuoteTotals { recent_bars, .. } => u64::from(*recent_bars),
+        | Condition::QuoteTotals { recent_bars, .. }
+        | Condition::QuoteRatio { recent_bars, .. } => u64::from(*recent_bars),
         _ => 1,
     }
 }
@@ -148,7 +151,7 @@ fn recent_of(condition: &Condition) -> u64 {
 pub fn condition_expr(condition: &Condition) -> Result<String, String> {
     let name = kind_name(condition);
     match condition {
-        Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } => {
+        Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } | Condition::QuoteRatio { .. } => {
             return Err(format!("{name} 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다"));
         }
         Condition::Rank { .. } => {
@@ -249,7 +252,8 @@ pub fn condition_expr(condition: &Condition) -> Result<String, String> {
         | Condition::ViTriggered { .. }
         | Condition::VolumePivotBreakout { .. }
         | Condition::QuoteWall { .. }
-        | Condition::QuoteTotals { .. } => unreachable!("앞에서 거른다"),
+        | Condition::QuoteTotals { .. }
+        | Condition::QuoteRatio { .. } => unreachable!("앞에서 거른다"),
     })
 }
 
@@ -456,16 +460,18 @@ mod tests {
             {"kind": "vi_triggered", "days": 5, "minCount": 1},
             {"kind": "quote_wall", "period": "5m", "recentBars": 1, "side": "ask", "basis": "same", "test": "fresh_reach", "minWallWon": 100_000_000},
             {"kind": "quote_totals", "period": "5m", "recentBars": 1, "mode": "to_buy", "minRatio": 1.5, "minTotalWon": null},
+            {"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "breakout", "value": 2.0, "direction": "up"}, "minTotalWon": null},
             {"kind": "rsi", "period": "D", "recentBars": 1, "length": 14, "test": {"kind": "range", "min": null, "max": 30.0}}
         ]})).unwrap();
         let converted = convert(&screen);
         assert_eq!(converted.conditions, 1);
-        assert_eq!(converted.unsupported.len(), 8, "{:?}", converted.unsupported);
+        assert_eq!(converted.unsupported.len(), 9, "{:?}", converted.unsupported);
         assert!(converted.unsupported[0].contains("주봉 신고가 조건은 옮기지 않습니다"), "{}", converted.unsupported[0]);
         assert!(converted.unsupported[1].contains("5분봉 급증 조건은 옮기지 않습니다"), "{}", converted.unsupported[1]);
         assert!(converted.unsupported[2].contains("시가총액"));
         assert!(converted.unsupported[6].contains("호가벽 도달"), "{}", converted.unsupported[6]);
         assert!(converted.unsupported[7].contains("호가 총잔량 우위"), "{}", converted.unsupported[7]);
+        assert_eq!(converted.unsupported[8], "호가비 조건은 분봉 전용 호가 조건이라 전략 코드로 옮길 수 없습니다");
         assert_eq!(converted.source, "strategy(\"가\\\"나\", period=\"1D\")\n\nuniverse(markets=\"kosdaq\", exclude=\"\")\n\nc1 = defined(rsi(close, 14)) and rsi(close, 14) <= 30\n\nbuy(when=c1)\ntime_stop(20)\n");
         script::compile(&converted.source).unwrap();
         let empty = convert(&screen_of_nothing());

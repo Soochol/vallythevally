@@ -19,6 +19,7 @@ const ALIASES: Record<IndicatorKind, readonly string[]> = {
   foreignFlow: ["외국인 순매수", "외국인", "외인", "외국인수급", "foreign"],
   institutionFlow: ["기관 순매수", "기관", "기관수급", "institution"],
   quoteTotals: ["총잔량", "호가잔량", "호가"],
+  quoteRatio: ["호가비", "잔량비", "매도매수비", "호가"],
   quoteDepth: ["호가 잔량 히트맵", "호가히트맵", "히트맵", "호가"],
   freshWall: ["새 호가 벽", "호가벽", "호가 벽", "새 벽", "fresh wall"],
   revenue: ["매출액", "매출", "revenue"],

@@ -635,6 +635,8 @@ export function readSpecShape(raw: unknown): IndicatorSpec | null {
   switch (raw.kind) {
     case "quoteTotals":
       return { kind: "quoteTotals", unit: isOneOf(QUOTE_TOTALS_UNITS, r.unit) ? r.unit : "shares" };
+    case "quoteRatio":
+      return { kind: "quoteRatio" };
     case "revenue":
     case "operating_income":
     case "owner_roe":

@@ -12,6 +12,7 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import {
   firstMinutePeriod,
   hasMinuteConditions,
+  hasQuoteRatioConditions,
   hasQuoteTotalsConditions,
   hasQuoteWallConditions,
   isUpdating,
@@ -241,13 +242,14 @@ export function ScreenerPanel({
     const period = screen ? firstMinutePeriod(screen) : null;
     if (!period || !screen) return undefined;
     const quoteTotalsShares = hasQuoteTotalsConditions(screen) || undefined;
-    const venue = hasQuoteWallConditions(screen) || quoteTotalsShares ? "krx" : undefined;
+    const quoteRatio = hasQuoteRatioConditions(screen) || undefined;
+    const venue = hasQuoteWallConditions(screen) || quoteTotalsShares || quoteRatio ? "krx" : undefined;
     const matched = result?.rows.find((row) => row.symbol === code);
     if (matched?.matchedAt !== undefined && result) {
       const matchedDay = kstDateFromUnix(matched.matchedAt);
-      return { period, jumpDate: matchedDay < result.asOf ? matchedDay : null, venue, quoteTotalsShares };
+      return { period, jumpDate: matchedDay < result.asOf ? matchedDay : null, venue, quoteTotalsShares, quoteRatio };
     }
-    return { period, jumpDate: null, venue, quoteTotalsShares };
+    return { period, jumpDate: null, venue, quoteTotalsShares, quoteRatio };
   }, [screen, result]);
   const onOpenStock = surface?.onOpenStock;
   const select = useCallback((code: SymbolCode) => {

@@ -34,7 +34,7 @@ function checkConditionReason(
   period: ScreenPeriod | null,
 ): string | null {
   if (kind === "rank") return PAST_RANK_REASON;
-  if (kind === "quote_wall" || kind === "quote_totals") return PAST_QUOTE_REASON;
+  if (kind === "quote_wall" || kind === "quote_totals" || kind === "quote_ratio") return PAST_QUOTE_REASON;
   if (period !== null) return isMinutePeriod(period) ? PAST_MINUTE_REASON : null;
   return null;
 }
@@ -49,7 +49,7 @@ function conditionDetail(
   rankBy?: keyof typeof RANK_LABEL,
 ): string {
   if (kind === "rank" && rankBy !== undefined) return RANK_LABEL[rankBy];
-  if (kind === "quote_wall" || kind === "quote_totals") return KIND_LABEL[kind];
+  if (kind === "quote_wall" || kind === "quote_totals" || kind === "quote_ratio") return KIND_LABEL[kind];
   if (period !== null) return PERIOD_NAME[period];
   return KIND_LABEL[kind];
 }

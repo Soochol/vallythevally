@@ -115,3 +115,25 @@ export function formatQuoteTotalValue(unit: QuoteTotalsUnit, value: number | nul
       return `${oneDecimal.format(value)}분/1%`;
   }
 }
+
+export type QuoteRatioReading =
+  | { readonly kind: "value"; readonly ratio: number }
+  | { readonly kind: "noBid" }
+  | { readonly kind: "noAsk" }
+  | { readonly kind: "empty" };
+
+export function readQuoteRatio(pt: Pick<QuoteTotalPoint, "ask" | "bid"> | undefined): QuoteRatioReading {
+  if (!pt || (pt.ask <= 0 && pt.bid <= 0)) return { kind: "empty" };
+  if (pt.bid <= 0) return { kind: "noBid" };
+  if (pt.ask <= 0) return { kind: "noAsk" };
+  return { kind: "value", ratio: pt.ask / pt.bid };
+}
+
+export function quoteRatioValue(pt: Pick<QuoteTotalPoint, "ask" | "bid">): number | null {
+  const reading = readQuoteRatio(pt);
+  return reading.kind === "value" ? reading.ratio : null;
+}
+
+export function formatQuoteRatio(ratio: number): string {
+  return `${ratio.toFixed(2)}배`;
+}

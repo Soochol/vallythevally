@@ -4,12 +4,13 @@ use std::sync::{Arc, Mutex};
 
 use indicators::{BarInput, Folded, Memory, PreviewScratch, StepValues, ValidSpec};
 
-use crate::api::{BarField, Extreme, QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest};
+use crate::api::{BarField, Direction, Extreme, QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest};
 use crate::screener::exact::{Decimal, Exact};
 use crate::screener::indicator::{INPUT_CLOSE, INPUT_HIGH, INPUT_LOW, INPUT_OPEN, INPUT_VOLUME, Indicator, IndicatorKey};
 use crate::screener::line::{
     Cell, Kind, Line, PivotBreakoutOptions, PivotBreakoutState, extreme_field, natural_value, near, stored_exponent, within,
 };
+use crate::screener::quote::QuoteRatioRule;
 use crate::screener::memory::{Bar, Edition, PeriodBars};
 use crate::screener::period::CalendarPeriod;
 
@@ -156,6 +157,19 @@ fn quote_totals_mode_key(mode: QuoteTotalsMode) -> u8 {
     }
 }
 
+fn direction_key(direction: Direction) -> u8 {
+    match direction {
+        Direction::Up => 0,
+        Direction::Down => 1,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum QuoteRatioRuleKey {
+    Range(Option<String>, Option<String>),
+    Breakout(String, u8),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum KindKey {
     NewExtreme(u8, u8, u32),
@@ -168,6 +182,7 @@ pub(crate) enum KindKey {
     Indicator(IndicatorKey),
     QuoteWall(u8, u8, u8, Option<u64>),
     QuoteTotals(u8, Option<String>, Option<u64>),
+    QuoteRatio(QuoteRatioRuleKey, Option<u64>),
 }
 
 impl KindKey {
@@ -192,6 +207,13 @@ impl KindKey {
             }
             Kind::QuoteTotals { mode, min_ratio, min_total_won } => {
                 KindKey::QuoteTotals(quote_totals_mode_key(mode), min_ratio.map(decimal_key), min_total_won)
+            }
+            Kind::QuoteRatio { test, min_total_won } => {
+                let rule_key = match test {
+                    QuoteRatioRule::Range { min, max } => QuoteRatioRuleKey::Range(min.map(decimal_key), max.map(decimal_key)),
+                    QuoteRatioRule::Breakout { value, direction } => QuoteRatioRuleKey::Breakout(decimal_key(value), direction_key(direction)),
+                };
+                KindKey::QuoteRatio(rule_key, min_total_won)
             }
         }
     }
@@ -644,7 +666,7 @@ impl LineFold {
                 LineFold::Plain { last_hits }
             }
             Kind::Indicator(ref indicator) => build_indicator(edition, period, split_open_bucket, indicator, recent_bars),
-            Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } => unreachable!("호가 조건은 분봉 주기에서만 실행한다"),
+            Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio { .. } => unreachable!("호가 조건은 분봉 주기에서만 실행한다"),
         }
     }
 

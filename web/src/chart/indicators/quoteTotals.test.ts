@@ -7,10 +7,13 @@ import {
   barIndexAt,
   barTurnoverPerMinute,
   buildAvgTurnoverPerMin,
+  formatQuoteRatio,
   formatQuoteTotalValue,
   periodMinutes,
+  quoteRatioValue,
   quoteTotalDensity,
   quoteTotalValue,
+  readQuoteRatio,
   turnoverWindowBars,
 } from "./quoteTotals";
 
@@ -114,4 +117,22 @@ test("단위별 범례 서식을 만든다", () => {
   expect(formatQuoteTotalValue("turnover", 0)).toBe("0.0분/1%");
   expect(formatQuoteTotalValue("density", null)).toBe("—");
   expect(formatQuoteTotalValue("turnover", null)).toBe("—");
+});
+
+test("호가비 판독과 포맷은 한쪽·양쪽 0을 구분한다", () => {
+  expect(readQuoteRatio({ ask: 134, bid: 100 })).toEqual({ kind: "value", ratio: 1.34 });
+  expect(readQuoteRatio({ ask: 50, bid: 100 })).toEqual({ kind: "value", ratio: 0.5 });
+  expect(readQuoteRatio({ ask: 100, bid: 0 })).toEqual({ kind: "noBid" });
+  expect(readQuoteRatio({ ask: 0, bid: 100 })).toEqual({ kind: "noAsk" });
+  expect(readQuoteRatio({ ask: 0, bid: 0 })).toEqual({ kind: "empty" });
+  expect(readQuoteRatio(undefined)).toEqual({ kind: "empty" });
+
+  expect(quoteRatioValue({ ask: 200, bid: 100 })).toBe(2);
+  expect(quoteRatioValue({ ask: 100, bid: 0 })).toBeNull();
+  expect(quoteRatioValue({ ask: 0, bid: 100 })).toBeNull();
+  expect(quoteRatioValue({ ask: 0, bid: 0 })).toBeNull();
+
+  expect(formatQuoteRatio(1.344)).toBe("1.34배");
+  expect(formatQuoteRatio(2)).toBe("2.00배");
+  expect(formatQuoteRatio(0.5)).toBe("0.50배");
 });

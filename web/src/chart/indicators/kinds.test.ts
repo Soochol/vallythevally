@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { normalizeHex, PALETTE_TOKENS } from "../../lib/colors";
-import { applyPrimaryColor, colorsFrom, editablePartsOf, firstUnusedColor, INDICATOR_COLORS, indicatorCssColor, initialColorsFor, isDashedIndicatorColor, isFinancial, isFlow, isForeignFlow, isIndicatorColor, isInstitutionFlow, isInvestorFlow, isMicro, isProgramFlow, isQuote, isQuoteDepth, isQuoteTotals, isTechnical, isThemeColorToken, isTickCvd, KIND_ORDER, KINDS, lineColor, colorLine, partColor, partsOf, placementsOf, setPartColor, shownColor, specLines, specName, nameParts, VOLUME_PROFILE_BINS_MAX, VOLUME_PROFILE_BINS_MIN, VOLUME_PROFILE_VA_MAX, VOLUME_PROFILE_VA_MIN } from "./kinds";
+import { applyPrimaryColor, colorsFrom, editablePartsOf, firstUnusedColor, INDICATOR_COLORS, indicatorCssColor, initialColorsFor, isDashedIndicatorColor, isFinancial, isFlow, isForeignFlow, isIndicatorColor, isInstitutionFlow, isInvestorFlow, isMicro, isProgramFlow, isQuote, isQuoteDepth, isQuoteRatio, isQuoteTotals, isTechnical, isThemeColorToken, isTickCvd, KIND_ORDER, KINDS, lineColor, colorLine, partColor, partsOf, placementsOf, setPartColor, shownColor, specLines, specName, nameParts, VOLUME_PROFILE_BINS_MAX, VOLUME_PROFILE_BINS_MIN, VOLUME_PROFILE_VA_MAX, VOLUME_PROFILE_VA_MIN } from "./kinds";
 import { validateNonTechnicalSpec } from "./validate";
 
 test("기본값은 backend.md §9.5 표를 따른다", () => {
@@ -21,6 +21,7 @@ test("기본값은 backend.md §9.5 표를 따른다", () => {
     { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     { kind: "quoteTotals", unit: "density" },
+    { kind: "quoteRatio" },
     { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, dynamicContrast: true },
     { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
     ...["revenue", "operating_income", "owner_roe", "investing_cash_flow", "dps", "debt_ratio"].map((kind) => ({ kind })),
@@ -97,6 +98,26 @@ test("총잔량은 호가지표이고 선 둘을 아래 패널에 그린다", ()
   expect(placementsOf("quoteTotals")).toEqual(["panel"]);
   expect([isQuote(spec), isTechnical(spec), isFinancial(spec)]).toEqual([true, false, false]);
   expect([isQuote({ kind: "dps" }), isTechnical({ kind: "dps" }), isTechnical({ kind: "volume", maPeriod: null })]).toEqual([false, false, true]);
+});
+
+test("호가비는 아래 패널의 호가지표이고 매도·매수 우위 색 두 개를 선언한다", () => {
+  const spec = KINDS.quoteRatio.defaults;
+  expect(KINDS.quoteRatio.label).toBe("호가비");
+  expect(spec).toEqual({ kind: "quoteRatio" });
+  expect(specName(spec)).toBe("호가비");
+  expect(specLines(spec)).toEqual(["quoteRatio"]);
+  expect(colorLine(spec)).toBeNull();
+  expect(KINDS.quoteRatio.fields).toEqual([]);
+  expect(placementsOf("quoteRatio")).toEqual(["panel"]);
+  expect([isQuote(spec), isQuoteRatio(spec), isQuoteTotals(spec), isTechnical(spec)]).toEqual([true, true, false, false]);
+  expect(editablePartsOf(spec).map((part) => [part.id, part.label, part.defaultColor])).toEqual([
+    ["ask", "매도 많음 색", "down"],
+    ["bid", "매수 많음 색", "up"],
+  ]);
+  expect(initialColorsFor(spec, "ind-2")).toEqual(["down", "up"]);
+  expect(partColor(spec, [], "ask")).toBe("down");
+  expect(partColor(spec, [], "bid")).toBe("up");
+  expect(setPartColor(spec, [], "ask", "ind-4")).toEqual(["ind-4", "up"]);
 });
 
 test("히트맵은 가격 패널의 호가지표이고 매도·매수 부품 색을 레지스트리에 선언한다", () => {

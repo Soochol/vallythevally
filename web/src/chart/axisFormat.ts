@@ -2,7 +2,7 @@ import type { PriceFormatCustom } from "lightweight-charts";
 import type { FinancialMetric } from "../api/generated/FinancialMetric";
 import { MINUS } from "../lib/format";
 
-export type AxisUnit = "price" | "index" | "number" | "volume" | "KRW" | "millionWon" | "eok" | "shares" | "%" | "원/주" | "분" | { currency: string };
+export type AxisUnit = "price" | "index" | "number" | "volume" | "KRW" | "millionWon" | "eok" | "shares" | "%" | "원/주" | "분" | "배" | { currency: string };
 export interface AxisGeometry {
   toCoordinate(value: number): number | null;
   lastCoordinates(): number[];
@@ -25,17 +25,21 @@ const countScale = (v: number) => v >= COUNT_COMPACT_FROM ? COUNT_SCALES.find(([
 const fullDigits = (v: number, digits: number) => v >= WHOLE_NUMBER_FROM ? 0 : digits;
 const wonPer = (unit: AxisUnit) => unit === "eok" ? 1e8 : unit === "millionWon" ? 1e6 : null;
 const numberFormats = new Map<number, Intl.NumberFormat>();
-function numberText(value: number, digits: number, grouped: boolean): string {
-  const key = digits + (grouped ? 100 : 0);
+function numberText(value: number, digits: number, grouped: boolean, fixed = false): string {
+  const key = digits + (grouped ? 100 : 0) + (fixed ? 1000 : 0);
   let format = numberFormats.get(key);
   if (!format) {
-    format = new Intl.NumberFormat("en-US", { useGrouping: grouped, maximumFractionDigits: digits });
+    format = new Intl.NumberFormat("en-US", {
+      useGrouping: grouped,
+      maximumFractionDigits: digits,
+      ...(fixed ? { minimumFractionDigits: digits } : {}),
+    });
     numberFormats.set(key, format);
   }
   return format.format(value);
 }
 const decimal = (v: number, digits: number) => numberText(v, digits, false);
-const suffix = (unit: AxisUnit) => typeof unit === "object" ? unit.currency : unit === "%" || unit === "원/주" || unit === "분" ? unit : "";
+const suffix = (unit: AxisUnit) => typeof unit === "object" ? unit.currency : unit === "%" || unit === "원/주" || unit === "분" || unit === "배" ? unit : "";
 const signed = (value: number, text: string) => `${value < 0 ? MINUS : ""}${text}`;
 const scientific = (value: number, digits: number) => signed(value, Math.abs(value).toExponential(digits).replace("e+", "e"));
 const isExtreme = (value: number, unit: AxisUnit) => Math.abs(value) >= (unit === "KRW" ? EXTREME_KRW_THRESHOLD : EXTREME_THRESHOLD);
@@ -59,7 +63,7 @@ export function formatAxisValue(value: number, unit: AxisUnit, precision?: numbe
     const digits = scale ? precision ?? (scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2) : unit === "number" ? fullDigits(v, precision ?? 2) : 0;
     return countLabel(value, scale, digits);
   }
-  const compactFrom = unit === "원/주" || unit === "분" ? COUNT_COMPACT_FROM : 0;
+  const compactFrom = unit === "원/주" || unit === "분" || unit === "배" ? COUNT_COMPACT_FROM : 0;
   const compact = v >= compactFrom ? (unit === "KRW" ? KOREAN : INTERNATIONAL).find(([scale]) => v >= scale) : undefined;
   if (compact) {
     const [scale, label] = compact;
@@ -67,8 +71,17 @@ export function formatAxisValue(value: number, unit: AxisUnit, precision?: numbe
     const digits = precision ?? (label === "만" || scaled >= 100 ? 0 : label === "조" ? 1 : 2);
     return signed(value, `${numberText(scaled, digits, true)}${label}${suffix(unit)}`);
   }
-  const digits = unit === "원/주" || unit === "KRW" ? precision ?? 0 : unit === "분" ? precision ?? 1 : precision ?? 2;
-  return signed(value, numberText(v, unit === "원/주" || unit === "분" ? fullDigits(v, digits) : digits, true) + suffix(unit));
+  const baseDigits =
+    unit === "배"
+      ? (v > 0 && v < 0.01 ? (v < 0.001 ? 4 : 3) : fullDigits(v, 2))
+      : unit === "원/주" || unit === "KRW"
+        ? 0
+        : unit === "분"
+          ? 1
+          : 2;
+  const digits = precision ?? baseDigits;
+  const shownDigits = unit === "원/주" || unit === "분" ? fullDigits(v, digits) : digits;
+  return signed(value, numberText(v, shownDigits, true, unit === "배" && shownDigits > 0) + suffix(unit));
 }
 
 function countLabel(value: number, scale: (typeof COUNT_SCALES)[number] | undefined, digits: number): string {

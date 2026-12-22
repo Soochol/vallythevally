@@ -95,7 +95,7 @@ function visibleResolvedColors(config: IndicatorConfig, tokens: ThemeTokens): Re
     }
     return out;
   }
-  if (config.spec.kind === "quoteDepth" || config.spec.kind === "freshWall") {
+  if (config.spec.kind === "quoteDepth" || config.spec.kind === "freshWall" || config.spec.kind === "quoteRatio") {
     return {
       ask: resolvePartColor(config, "ask", tokens),
       bid: resolvePartColor(config, "bid", tokens),
@@ -350,6 +350,36 @@ test("총잔량 표시 단위는 2×2 그리드와 보조 단위 설명으로 �
 
   revert();
   expect(indicatorOf(id)?.spec).toEqual({ kind: "quoteTotals", unit: "density" });
+});
+
+test("호가비 설정 양식은 선 굵기와 매도·매수 많음 색만 보이고 변경 시 스토어에 즉시 반영된다", async () => {
+  const cellId = firstCellId();
+  const id = useLayoutStore.getState().addIndicator(
+    cellId,
+    { kind: "quoteRatio" },
+    { colors: ["down", "up"], width: 2 },
+    "panel",
+  )!;
+  const initial = indicatorOf(id)!;
+  let revert = () => {};
+
+  render(<LiveIchimokuHarness cellId={cellId} initial={initial} onRevertReady={(fn) => { revert = fn; }} />);
+
+  expect(screen.queryByRole("group", { name: "선 색" })).toBeNull();
+  const widthGroup = screen.getByRole("group", { name: "굵기" });
+  expect(within(widthGroup).getByRole("button", { name: "2" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("group", { name: "매도 많음 색" })).toBeTruthy();
+  expect(screen.getByRole("group", { name: "매수 많음 색" })).toBeTruthy();
+
+  fireEvent.click(within(widthGroup).getByRole("button", { name: "4" }));
+  fireEvent.click(within(screen.getByRole("group", { name: "매도 많음 색" })).getByRole("button", { name: "청록 #00A993" }));
+  await waitFor(() => {
+    expect(indicatorOf(id)?.style.width).toBe(4);
+    expect(indicatorOf(id)?.style.colors).toEqual(["pal-teal-base", "up"]);
+  });
+
+  revert();
+  expect(indicatorOf(id)?.style).toEqual({ colors: ["down", "up"], width: 2 });
 });
 
 const COLOR_INVARIANT_CASES: readonly { name: string; spec: IndicatorSpec; style?: Partial<IndicatorConfig["style"]> }[] = [

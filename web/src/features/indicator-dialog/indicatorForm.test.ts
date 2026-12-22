@@ -151,6 +151,7 @@ test("편집은 그 지표의 설정과 모양으로, 추가는 기본값과 자
   expect(startDraft(editing, "ma")).toEqual({ form: { kind: "volume", text: { maPeriod: "60" }, enabled: { maPeriod: true } }, colors: ["ind-2", "ind-4"], width: 2, placement: "panel", barOpacity: 0.38, overlayHeight: 0.2 });
   expect(startDraft({ ...editing, panel: "price", style: { ...editing.style, barOpacity: 0.8, overlayHeight: 0.35 } }, "volume")).toMatchObject({ placement: "price", barOpacity: 0.8, overlayHeight: 0.35 });
   expect(startDraft(null, "macd")).toEqual({ form: formFromSpec(KINDS.macd.defaults), colors: [], width: 1, placement: "panel", barOpacity: 0.38 });
+  expect(startDraft(null, "quoteRatio")).toEqual({ form: formFromSpec(KINDS.quoteRatio.defaults), colors: [], width: 2, placement: "panel", barOpacity: 0.38 });
   expect(startDraft(null, "ma")).toMatchObject({ placement: "price" });
 });
 
@@ -209,6 +210,7 @@ test("히트맵 설정 양식은 값을 그대로 오간다", () => {
 test("재무·호가·수급 지표만 주기 안내 문구를 돌려준다", () => {
   expect(indicatorPeriodNotice("revenue")).toContain("분기봉·연봉");
   expect(indicatorPeriodNotice("quoteTotals")).toContain("주식·ETF 분봉");
+  expect(indicatorPeriodNotice("quoteRatio")).toContain("주식·ETF 분봉");
   expect(indicatorPeriodNotice("quoteDepth")).toContain("주식·ETF 분봉");
   expect(indicatorPeriodNotice("tickCvd")).toContain("주식·ETF 분봉");
   expect(indicatorPeriodNotice("programFlow")).toContain("주식·ETF 분봉");

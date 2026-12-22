@@ -1,8 +1,9 @@
 import type { QuoteTotalPoint } from "../src/api/generated/QuoteTotalPoint";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
+import { parseChartSettings } from "../src/chart/settings";
 import { formatEokAmount, formatVolume } from "../src/lib/format";
-import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, withFirstChart } from "./harness";
-import { openAdd } from "./indicator-ui";
+import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, pollSaved, saveLayout, test, withFirstChart } from "./harness";
+import { addInput, detailRegion, kindOption, openAdd } from "./indicator-ui";
 
 const ASK_SHARES = 61_287;
 const BID_SHARES = 110_859;
@@ -415,4 +416,116 @@ test("좁은 차트 폭에서 총잔량 4모드 레전드 이름·값·단위가
     });
     expect(legendIssues, `320px 레전드 ${buttonName}`).toEqual([]);
   }
+});
+
+test.describe("호가비 지표", () => {
+  test.use({ clockStart: "20261109100000" });
+
+  test("호가비는 호가지표 그룹에서 별도 패널로 열리고 실시간 갱신·0 잔량·일봉 숨김·설정을 지원한다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
+    const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
+    const requested: { symbol: string; period: string }[] = [];
+    let latestPair: readonly [number, number] = [134_000, 100_000];
+
+    scenario.on(
+      (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/quote-totals$/.test(url.pathname),
+      (request) => {
+        const url = new URL(request.url());
+        const symbol = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+        const period = url.searchParams.get("period") ?? "";
+        const to = url.searchParams.get("to") ?? "2026-11-09";
+        requested.push({ symbol, period });
+        const points = bars.map((b, idx) => {
+          const [ask, bid] = idx === bars.length - 1 ? latestPair : [134_000, 100_000];
+          return { ...samplePoint(b.t), ask, bid };
+        });
+        const body: QuoteTotalsPage = {
+          available: true,
+          venue: "combined",
+          days: [{ date: to, state: "closed" }],
+          points,
+        };
+        return { body };
+      },
+    );
+
+    await page.goto("/?symbol=005930&period=5m");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+    const dialog = await openAdd(page);
+    await addInput(page).fill("호가비");
+    await expect(dialog.locator(".ia-group")).toHaveText(["호가지표"]);
+    await expect(kindOption(page, "호가비")).toBeVisible();
+    await kindOption(page, "호가비").click();
+    await expect(kindOption(page, "호가비")).toHaveAttribute("aria-selected", "true");
+
+    await addInput(page).fill("총잔량");
+    await kindOption(page, "총잔량").click();
+    await expect(kindOption(page, "총잔량")).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Escape");
+    await page.mouse.move(2, 2);
+
+    const totalsRow = page.locator("[data-indicator-row]").filter({ hasText: "총잔량" });
+    const ratioRow = page.locator("[data-indicator-row]").filter({ hasText: "호가비" });
+    await expect(totalsRow).toHaveCount(1);
+    await expect(ratioRow).toHaveCount(1);
+    await expect(ratioRow).toContainText("1.34배");
+
+    await saveLayout(page);
+    await pollSaved(() => {
+      const chart = scenario.documents.layout().windows.find((w) => w.kind === "chart");
+      if (!chart) return null;
+      const settings = parseChartSettings(chart.chartSettings);
+      const totals = settings.indicators.find((ind) => ind.spec.kind === "quoteTotals");
+      const ratio = settings.indicators.find((ind) => ind.spec.kind === "quoteRatio");
+      if (!totals || !ratio) return null;
+      return { separate: totals.panel !== ratio.panel && totals.panel !== "price" && ratio.panel !== "price" };
+    }).toEqual({ separate: true });
+
+    latestPair = [50_000, 100_000];
+    await page.clock.fastForward(5_000);
+    await expect(ratioRow).toContainText("0.50배");
+
+    latestPair = [100_000, 0];
+    await page.clock.fastForward(5_000);
+    await expect(ratioRow).toContainText("매수 잔량 없음");
+
+    latestPair = [0, 100_000];
+    await page.clock.fastForward(5_000);
+    await expect(ratioRow).toContainText("매도 잔량 없음");
+
+    latestPair = [0, 0];
+    await page.clock.fastForward(5_000);
+    await expect(ratioRow.locator("[data-indicator-values]")).toHaveText("");
+
+    latestPair = [134_000, 100_000];
+    await page.clock.fastForward(5_000);
+    await expect(ratioRow).toContainText("1.34배");
+
+    await ratioRow.locator("[data-indicator-edit]").click();
+    const detail = detailRegion(page, "호가비 설정");
+    await expect(detail).toBeVisible();
+    await expect(detail).toContainText("정할 값이 없는 지표입니다.");
+    await expect(detail).toContainText("선 굵기");
+    await expect(detail.getByRole("group", { name: "매도 많음 색" })).toBeVisible();
+    await expect(detail.getByRole("group", { name: "매수 많음 색" })).toBeVisible();
+    await detail.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true }).click();
+    await expect(detail.getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+
+    const periods = chartPeriods(page);
+    await periods.getByRole("button", { name: "일", exact: true }).click();
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(ratioRow).toHaveCount(0);
+    expect(requested.filter((r) => r.period === "D")).toEqual([]);
+
+    await periods.getByRole("button", { name: "분봉", exact: true }).click();
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(ratioRow).toHaveCount(1);
+    await expect(ratioRow).toContainText("1.34배");
+
+    await ratioRow.locator("[data-indicator-edit]").click();
+    await expect(detailRegion(page, "호가비 설정").getByRole("group", { name: "굵기" }).getByRole("button", { name: "3", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
 });

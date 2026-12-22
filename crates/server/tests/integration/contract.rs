@@ -315,6 +315,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<Period>(),
         generated::<PriceField>(),
         generated::<Quote>(),
+        generated::<QuoteRatioTest>(),
         generated::<QuoteTotalsMode>(),
         generated::<QuoteWallBasis>(),
         generated::<QuoteWallSide>(),

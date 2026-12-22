@@ -101,7 +101,7 @@ export const PATTERN_CONDITIONS: readonly PatternCondition[] = [
   {
     id: "tot",
     axis: "book",
-    name: "총잔량 비",
+    name: "호가비",
     bins: ["매도잔량 우위", "균형", "매수잔량 우위"],
     rule: "체결 초 직전에 받은 10호가의 총매도잔량 ÷ 총매수잔량. 1.3 이상 매도잔량 우위, 0.77 이하 매수잔량 우위, 그 사이 균형. 가격이 빈 호가 줄은 건너뛰고, 그 호가와 체결 사이에 수집이 끊겼으면 재지 않음.",
   },
@@ -110,7 +110,7 @@ export const PATTERN_CONDITIONS: readonly PatternCondition[] = [
     axis: "book",
     name: "1~3호가 잔량 비",
     bins: ["매도 우위", "균형", "매수 우위"],
-    rule: "매도 1~3호가 잔량 합 ÷ 매수 1~3호가 잔량 합. 문턱은 총잔량 비와 같음.",
+    rule: "매도 1~3호가 잔량 합 ÷ 매수 1~3호가 잔량 합. 문턱은 호가비와 같음.",
   },
   {
     id: "wall",

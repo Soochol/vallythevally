@@ -120,17 +120,20 @@ fn refused_for_history_refuses_only_unsupported_conditions_and_not_status_exclud
             {"kind": "surge", "period": "5m", "recentBars": 1, "field": "volume", "n": 10, "times": 2.0},
             {"kind": "quote_wall", "period": "5m", "recentBars": 1, "side": "ask", "basis": "same", "test": "reach", "minWallWon": null},
             {"kind": "quote_totals", "period": "5m", "recentBars": 1, "mode": "buy_dominant", "minRatio": null, "minTotalWon": null},
+            {"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": 1.5, "max": null}, "minTotalWon": null},
             {"kind": "market_cap", "min": 100_000_000_000.0, "max": null},
             {"kind": "program_net_buy", "days": 3, "minMillionWon": 100.0, "maxMillionWon": null}
         ]
     }))
     .unwrap();
     let refused = refused_for_history(&screen);
-    assert_eq!(refused.len(), 4);
+    assert_eq!(refused.len(), 5);
     assert_eq!(refused[0].target, ScreenerHistoryRefusalTarget::Condition { index: 1 });
     assert_eq!(refused[1].target, ScreenerHistoryRefusalTarget::Condition { index: 4 });
     assert_eq!(refused[2].target, ScreenerHistoryRefusalTarget::Condition { index: 5 });
     assert_eq!(refused[3].target, ScreenerHistoryRefusalTarget::Condition { index: 6 });
+    assert_eq!(refused[4].target, ScreenerHistoryRefusalTarget::Condition { index: 7 });
+    assert_eq!(refused[4].reason, refused[3].reason);
 }
 
 #[test]
