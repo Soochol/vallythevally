@@ -41,7 +41,7 @@ import { ownsChartKeyboard } from "../../ui/topLayer";
 import { draftMinuteBars, draftOf, setMinuteBars } from "../screen-dialog/screenForm";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { Segmented } from "../ui/Segmented";
-import { WindowHeadSlot } from "../workspace/windowHeadSlot";
+import { useWindowHeadSlot, WindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { CHANGED, ChangedBadge } from "./ChangedBadge";
 import {
@@ -347,10 +347,11 @@ export function ScreenerPanel({
     if (!isPast) setCustomPeriodOpen(false);
   }, [isPast]);
   const panel = useRef<HTMLElement>(null);
+  const titleSlot = useWindowHeadSlot(id, "title");
   const openCustomPeriod = useCallback(() => {
-    customPeriodFocus.current = panel.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null;
+    customPeriodFocus.current = (titleSlot ?? panel.current)?.querySelector<HTMLElement>('[aria-haspopup="menu"]') ?? null;
     setCustomPeriodOpen(true);
-  }, []);
+  }, [titleSlot]);
   const viewItems: MenuItem[] = isPast
     ? [
         { kind: "action", label: "기간 직접 고르기…", onSelect: openCustomPeriod },

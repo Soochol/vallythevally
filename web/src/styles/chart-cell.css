@@ -279,9 +279,6 @@
     gap: var(--s0);
     padding-right: var(--s1);
   }
-  .dock-tabs .dock-tabs-lead {
-    gap: var(--s0);
-  }
   .dock-tabs :is(.dock-chart-settings, .dock-head-more) {
     width: 22px;
     height: 22px;

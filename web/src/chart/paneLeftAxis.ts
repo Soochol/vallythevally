@@ -1,5 +1,4 @@
 import type { IChartApi, IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, SeriesAttachedParameter, SeriesType, Time } from "lightweight-charts";
-import { contrastRatioHex } from "../lib/colorContrast";
 import { PANE_LEFT_AXIS_WIDTH } from "./axisFormat";
 import type { ThemeTokens } from "./theme";
 
@@ -90,13 +89,6 @@ class PaneLeftAxis implements ISeriesPrimitive<Time> {
   }
 }
 
-function opaqueHex(context: CanvasRenderingContext2D, color: string): string {
-  context.fillStyle = color;
-  const parsed = String(context.fillStyle);
-  const channels = /^rgba?\((\d+), (\d+), (\d+)/.exec(parsed);
-  return channels ? `#${channels.slice(1).map((channel) => Number(channel).toString(16).padStart(2, "0")).join("")}` : parsed;
-}
-
 function drawAxis(target: Target, { series, legendBottom }: PaneLeftAxisContent, tokens: ThemeTokens, crosshairY: number | null): void {
   target.useMediaCoordinateSpace(({ context, mediaSize: { height } }) => {
     const { fontSize } = tokens;
@@ -136,13 +128,6 @@ function drawAxis(target: Target, { series, legendBottom }: PaneLeftAxisContent,
       if (y !== null && text) context.fillText(text, textRight, y);
     });
 
-    const last = series.lastValueData(false);
-    const lastY = last.noData ? null : series.priceToCoordinate(last.price);
-    if (!last.noData && lastY !== null) {
-      const background = opaqueHex(context, last.color);
-      const color = contrastRatioHex(tokens.chartBg, background) >= contrastRatioHex(tokens.text, background) ? tokens.chartBg : tokens.text;
-      label(formatter.format(last.price), lastY, background, color);
-    }
     const pointed = crosshairY === null || crosshairY < top ? null : series.coordinateToPrice(crosshairY);
     if (crosshairY !== null && pointed !== null) label(formatter.format(pointed), crosshairY, tokens.raised, tokens.text);
     context.restore();

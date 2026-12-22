@@ -2,7 +2,6 @@
 .dock-group { container-type:inline-size; position:absolute; box-sizing:border-box; display:flex; flex-direction:column; min-width:0; min-height:0; overflow:hidden; contain:layout paint; border:0; border-radius:var(--r-l); background:var(--surface); --strip-bg:var(--surface); --strip-cover:var(--surface); }
 .dock-group[data-kind=chart] { background:var(--chart-bg); --strip-bg:var(--chart-bg); --strip-cover:var(--chart-bg); }
 .dock-tabs { container-type:inline-size; display:flex; flex:none; align-items:stretch; gap:var(--size-6); height:var(--win-toolbar-h); padding:0 var(--size-8) 0 var(--s1); }
-.dock-tabs-lead { display:flex; flex:0 1 auto; align-items:stretch; gap:var(--size-4); min-width:0; margin-right:auto; }
 .dock-tab-actions { display:flex; flex:none; align-items:center; gap:var(--size-2); }
 .dock-tab-actions:empty { display:none; }
 .dock-tab-viewport { position:relative; display:flex; flex:0 1 auto; min-width:0; }
@@ -169,7 +168,6 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .canvas-stage:not([data-canvas-dragging]) .window-frame:is([data-front]:is([data-edged], [data-dock-float]), [data-always-on-top]) { box-shadow:var(--shadow-s); }
 .window-head { container-type:inline-size; height:var(--ctl-m); min-height:var(--ctl-m); display:flex; align-items:center; gap:var(--s2); padding:0 var(--s1) 0 var(--win-pad-x); background:var(--strip-bg, var(--surface)); cursor:grab; user-select:none; touch-action:none; outline-offset:calc(-1 * var(--size-2)); }
 .window-head:focus-visible { outline:var(--size-2) solid var(--accent); }
-.window-name { display:flex; flex:0 1 auto; align-items:baseline; gap:var(--s1); min-width:0; font-size:var(--fs-s); white-space:nowrap; }
 .window-title { min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:500; }
 .window-actions { display:flex; flex:none; align-items:center; margin-left:auto; gap:var(--s0); }
 .window-head-slot { display:inline-flex; flex:none; align-items:center; gap:var(--s1); }
@@ -252,9 +250,7 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .dock-floats { position:absolute; inset:0; z-index:var(--z-dock-floats); pointer-events:none; isolation:isolate; }
 .dock-floats .window-frame { pointer-events:auto; background:var(--surface); box-shadow:var(--shadow-s); }
 .dock-floats .window-head { height:var(--win-toolbar-h); min-height:var(--win-toolbar-h); align-items:stretch; gap:var(--s1); padding:0 var(--s1); background:var(--raised); --strip-cover:var(--raised); }
-.dock-floats .window-head .dock-tabs-lead { margin-right:0; }
 .dock-floats .window-head .window-actions { margin-left:0; }
-.float-head-space { flex:1 0 var(--s5); }
 .dock-floats .window-head .dock-tab-group:not([data-selected]):hover { background:var(--hover); }
 .dock-floats .window-head .dock-tab { cursor:grab; }
 .dock-floats .window-frame[data-leaving] { background:transparent; box-shadow:none; outline:1px dashed var(--line-strong); outline-offset:-1px; pointer-events:none; }

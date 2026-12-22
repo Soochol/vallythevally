@@ -44,6 +44,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
   const head = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const renameOpener = useRef<HTMLElement | null>(null);
+  const chooser = useRef<HTMLFieldSetElement>(null);
   const [rename, setRename] = useState<string | null>(null);
   const { draft, runnable: checked, saving: busy, canSave, nameError, alerts, flagged } = chosen;
   const choose = (id: string) => { dropPendingOpen(); screenEditing.choose(id); };
@@ -56,7 +57,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
     requestAnimationFrame(() => section.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
   };
   const screenItems: MenuItem[] = [
-    { kind: "action", label: "이름 바꾸기", onSelect: () => { renameOpener.current = head.current?.querySelector<HTMLElement>(`[aria-label="${CHOOSER}"]`) ?? null; setRename(draft.name); } },
+    { kind: "action", label: "이름 바꾸기", onSelect: () => { renameOpener.current = chooser.current?.querySelector<HTMLElement>("button") ?? null; setRename(draft.name); } },
     { kind: "action", label: "복제", icon: <CopyIcon size={14} />, onSelect: () => create(true) },
     { kind: "action", label: "지우기", icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, onSelect: () => void removeChosen(screenEditing, chosen) },
   ];
@@ -73,7 +74,7 @@ export function SentenceEditor({ windowId, screenEditing, chosen, entries, block
   const saveShown = !editing && chosen.dirty;
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line-subtle">
     <div ref={head} data-chart-control data-save-shown={saveShown || undefined} className="flex h-[var(--win-head-h)] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
-      <WindowHeadOr windowId={windowId ?? null} slot="title"><fieldset disabled={busy} className="contents">
+      <WindowHeadOr windowId={windowId ?? null} slot="title"><fieldset ref={chooser} disabled={busy} className="contents">
         <ScreenerMenu label={CHOOSER} items={chooserItems}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[500]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
       </fieldset>
       {summary}</WindowHeadOr>

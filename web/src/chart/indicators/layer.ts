@@ -1956,11 +1956,7 @@ export class IndicatorLayer {
       fontSize: () => this.host.tokens().fontSize,
       width: () => PANE_LEFT_AXIS_WIDTH,
       toCoordinate: (value) => series()?.priceToCoordinate(value) ?? null,
-      lastCoordinates: () => {
-        const last = series()?.lastValueData(false);
-        const y = last && !last.noData ? series()?.priceToCoordinate(last.price) ?? null : null;
-        return y === null ? [] : [y];
-      },
+      lastCoordinates: () => [],
     };
   }
 
