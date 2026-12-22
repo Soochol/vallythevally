@@ -291,7 +291,7 @@ test("카드 없는 페이지 옆에 연 소통 판의 글은 판 안 제목 크
   const panel = page.getByTestId("comm-panel");
   await panel.locator(".bl-mini").first().click();
   await expect(panel.locator(".board-detail-title")).toHaveCSS("font-size", "17px");
-  await expect(panel.locator(".board-comments-title")).toHaveCSS("font-size", "14px");
+  await expect(panel.locator(".board-comments-title")).toHaveCSS("font-size", "15px");
   await expect(panel.locator(".board-detail-card")).toHaveCSS("border-radius", "8px");
 });
 

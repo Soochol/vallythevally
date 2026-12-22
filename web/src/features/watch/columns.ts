@@ -26,12 +26,12 @@ export const columnTemplate = ({ shown, withChange }: WatchFit, rowFontPx: numbe
 const widthWithName = (nameWidth: number, { shown, withChange }: WatchFit, rowFontPx: number, edgePx: number) =>
   edgePx * 2
   + LIST_MARK_WIDTH
-  + LIST_COLUMN_GAP + scaleWatchWidth(nameWidth, rowFontPx)
+  + LIST_COLUMN_GAP + nameWidth
   + shown.length * (LIST_COLUMN_GAP + scaleWatchWidth(EXTRA_WIDTH, rowFontPx))
   + LIST_COLUMN_GAP + quoteWidth(withChange, rowFontPx);
 
 export const fittedWidth = (shown: readonly WatchExtraColumn[], rowFontPx: number, edgePx = LIST_EDGE) =>
-  widthWithName(LIST_NAME_MIN, { shown, withChange: false }, rowFontPx, edgePx);
+  widthWithName(scaleWatchWidth(LIST_NAME_MIN, rowFontPx), { shown, withChange: false }, rowFontPx, edgePx);
 
 export const changeFittedWidth = (shown: readonly WatchExtraColumn[], rowFontPx: number, edgePx = LIST_EDGE) =>
   widthWithName(LIST_NAME_COMFORT, { shown, withChange: true }, rowFontPx, edgePx);
