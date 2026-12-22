@@ -220,27 +220,31 @@ systemctl --user enable --now vally-recommended-themes.timer
 
 ```sh
 python3 scripts/deploy.py --dry-run                # 확인과 계획만 보이고 아무것도 바꾸지 않는다
+python3 scripts/deploy.py --prebuild               # 서버 빌드 폴더에서 빌드만 한다. 전체 e2e와 동시에 돌린다
 python3 scripts/deploy.py --confirm <대상 커밋 앞 7자 이상>   # 실제 배포
 ```
 
 1. **대상**: `origin/main`의 끝 커밋.
 2. **조건**: 그 커밋의 PR CI(`ci-ok`)가 초록이고, 개발 PC의 깨끗한 checkout을 그 커밋에 두고 돌린 **전체 e2e**(`python3 scripts/web.py e2e`, 옵션은 `--workers` 정도만)가 통과했어야 한다. 기록은 `target/web-runs/e2e-*/manifest.json`의 커밋·깨끗함·상태·명령으로 판정하고, `--quick`·`--changed`·spec 지정·`--grep`·`--shard` 실행은 세지 않는다. 다른 위치의 기록은 `--e2e-runs <폴더>`로 준다.
 3. **서버 확인**: ssh로 닿는지, 서버 checkout에 커밋하지 않은 변경이 없는지, 지금 HEAD에서 대상으로 앞으로만 갈 수 있는지 본다. 되돌리기는 이전 커밋을 다시 배포하지 않고 revert PR을 머지해 배포한다([여러 사용자 서비스 배포](multiuser-deploy.md#배포-되돌리기)).
-4. **단계**: 서버 checkout을 대상으로 맞춘 뒤(`main`에서 앞으로만) 아래 순서로 돈다. 한 단계가 실패하면 그 자리에서 멈춘다. 끝나면 `check_url`이 200인지 본다.
+4. **단계**: 빌드 폴더(`build_cwd`)를 대상으로 맞춰 1~3을 돌리고, 서버 checkout을 대상으로 맞춘 뒤(`main`에서 앞으로만) 4~8을 돌린다. 한 단계가 실패하면 그 자리에서 멈춘다. 빌드가 실패하면 서버 checkout과 실서버는 그대로다. 끝나면 `check_url`이 200인지 본다.
 
 | 순서 | 단계 | 하는 일 |
 |---|---|---|
 | 1 | `deploy/multiuser-build` | `tikk-api`·`feed-hub` release 빌드 |
 | 2 | `deploy/web-build` | 화면 빌드 |
-| 3 | `deploy/backup` | `vally.db` 백업(`api.db`가 있으면 그 스냅샷도) |
-| 4 | `deploy/collector-build` | 수집기 빌드 |
-| 5 | `deploy/collector-install` | 수집기 실행 파일·유닛 맞춤(수집 시간 안이면 `.next`) |
-| 6 | `deploy/multiuser-install` | 공개 웹 폴더 맞춤, `tikk-api`·`tikk-feed` 재시작, 입구 응답 확인 |
-| 7 | `deploy/collector-restart` | 수집 시간 밖이면 바로, 안이면 마감 뒤로 예약해 재시작 |
+| 3 | `deploy/collector-build` | 수집기 빌드 |
+| 4 | `deploy/backup` | `vally.db` 백업(`api.db`가 있으면 그 스냅샷도) |
+| 5 | `deploy/release-copy` | 빌드 폴더의 실행 파일과 `web/dist`를 서버 checkout으로 옮김 |
+| 6 | `deploy/collector-install` | 수집기 실행 파일·유닛 맞춤(수집 시간 안이면 `.next`) |
+| 7 | `deploy/multiuser-install` | 공개 웹 폴더 맞춤, `tikk-api`·`tikk-feed` 재시작, 입구 응답 확인 |
+| 8 | `deploy/collector-restart` | 수집 시간 밖이면 바로, 안이면 마감 뒤로 예약해 재시작 |
 
-`vally-server`는 배포하지 않는다. 모든 단계에 `VALLY_DEPLOY_OPERATOR_SERVER=off`와 대상 커밋 `VALLY_DEPLOY_SHA`를 넘긴다. 빌드 단계는 `VALLY_DEPLOY_SHA`가 서버 checkout HEAD와 다르면 멈춘다.
+`vally-server`는 배포하지 않는다. 모든 단계에 `VALLY_DEPLOY_OPERATOR_SERVER=off`, 대상 커밋 `VALLY_DEPLOY_SHA`, 빌드 폴더 `VALLY_DEPLOY_BUILD_DIR`을 넘긴다. `multiuser-build`와 `collector-build`는 `VALLY_DEPLOY_SHA`가 빌드 폴더 HEAD와 다르면 멈추고, `release-copy`는 빌드 폴더와 서버 checkout 가운데 하나라도 다르면 멈춘다.
 
-출력은 화면과 `target/deploy-logs/<시각>-<dry-run|deploy>.log`에 함께 남는다.
+`--prebuild`는 위의 **서버 확인** 뒤에 표의 1~3단계만 돌고 끝난다. CI와 e2e 조건을 보지 않으며 서버 checkout, 실행 중인 서비스, 공개 웹 폴더를 바꾸지 않는다. 전체 e2e가 통과한 뒤 같은 커밋을 `--confirm`으로 배포하면 끝난 빌드를 다시 쓴다. e2e가 실패해 새 커밋을 배포할 때는 `--prebuild`를 다시 돌리면 바뀐 부분만 빌드한다. 빌드 폴더를 나눈 이유는 [ADR 0126](adr/0126-releases-are-built-in-a-separate-server-checkout.md)에 있다.
+
+출력은 화면과 `target/deploy-logs/<시각>-<dry-run|prebuild|deploy>.log`에 함께 남는다.
 
 ### 스크립트와 환경 변수
 
@@ -254,6 +258,7 @@ python3 scripts/deploy.py --confirm <대상 커밋 앞 7자 이상>   # 실제 �
 | `deploy/collector-build` | `VALLY_CARGO_BIN`, `VALLY_BUILD_JOBS`: `server-build`와 같다 |
 | `deploy/collector-install` | `VALLY_COLLECTOR_BIN_DIR`(`$HOME/.local/bin`), `VALLY_SYSTEMD_USER_DIR`(`${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`). 판정에는 재시작 단계와 같은 `VALLY_DATA`, `VALLY_COLLECTOR_SCHEDULE_ARGS`, `VALLY_COLLECTOR_FINALIZE_MINUTES`를 쓴다 |
 | `deploy/collector-restart` | `VALLY_COLLECTOR_SERVICE`(`vally-collector.service`), `VALLY_COLLECTOR_BIN`(`$HOME/.local/bin/collector`), `VALLY_DATA`(`$HOME/vally-data/hoga`): 유닛의 `VALLY_DATA`와 같아야 한다. `VALLY_KEYS`(`$HOME/.config/vally/collector-keys.json`), `VALLY_SHARED_CONFIG`(`$HOME/.config/vally/collector-shared.json`), `VALLY_STATE`(`$HOME/.local/state/vallythevally/collector`): `--check`의 공용 자료 검사가 읽는 경로로 유닛과 같아야 한다. `VALLY_COLLECTOR_SCHEDULE_ARGS`(비어 있음): 유닛 `ExecStart=`에 `--judge-at`·`--plan-at`·`--launch-at`·`--close-at`을 적었다면 같은 인수. `VALLY_COLLECTOR_FINALIZE_MINUTES`(`120`): 마감 시각 뒤 정리를 기다리는 분. `VALLY_COLLECTOR_STABLE_SECONDS`(`10`, 1 이상 600 이하의 정수이고 아니면 재시작 전에 종료 코드 2로 실패. `00600`처럼 앞의 0은 값으로 센다), `VALLY_SYSTEMD_USER_DIR`(설치 단계와 같다), `VALLY_COLLECTOR_LOCK_SECONDS`(`120`, 1 이상 3600 이하의 정수이고 소수나 문자면 재시작 전에 종료 코드 2로 실패. 앞의 0은 값으로 센다. 설치 단계도 파일을 바꾸기 전에 `collector-restart --validate`로 이 값과 `VALLY_COLLECTOR_STABLE_SECONDS`를 검사하고 잘못되면 그 이름을 담은 한 줄과 종료 코드 2로 끝난다. 재시작 잠금의 대기는 여기에 확인 시간을 더한 값이다. `--promote`·`--retry-reload`·`--before-start`도 잠금을 잡기 전에 같은 규칙으로 검사하고 아니면 파일을 옮기거나 `systemctl`을 부르지 않고 종료 코드 2로 끝난다) |
+| `deploy/release-copy` | `VALLY_DEPLOY_BUILD_DIR`(필수): 빌드 폴더. `VALLY_DEPLOY_SHA`(필수): 대상 커밋 |
 | `deploy/backup` | `VALLY_DATA_DIR`(`$HOME/vally-data`): 원본 `server/vally.db`, 보관 폴더 `backups/`. `VALLY_BACKUP_KEEP`(`30`): 1 이상 |
 | `deploy/restart` | `VALLY_SERVICE`(`vally-server.service`), `VALLY_HEALTH_URL`(`http://127.0.0.1:8080/api/system/market-source`), `VALLY_RESTART_WAIT`(`120`초, 1 이상의 정수. 아니면 재시작 전에 멈춘다), `VALLY_DEPLOY_OPERATOR_SERVER`(`on`\|`off`, 기본 `on`) |
 
@@ -272,6 +277,7 @@ Node와 pnpm은 fnm으로 깔려 있어 비대화형 ssh의 PATH에 없다. `ls 
 }
 ```
 
+- `build_cwd`는 서버 PC의 빌드 폴더다. 적지 않으면 `cwd` 뒤에 `-build`를 붙인 폴더를 쓴다. 없으면 첫 빌드가 `cwd`의 git worktree로 만들고, `target`이 비어 있어 그 빌드는 오래 걸린다. `cwd`와 같은 폴더는 거절한다.
 - `env`는 서버에서 모든 단계에 넘긴다. 위 표의 스크립트 환경 변수를 여기에 더한다.
 - `collector-restart`의 제한(400초)은 최악을 덮는다. 다른 재시작을 기다리는 시간(확인 시간 + `VALLY_COLLECTOR_LOCK_SECONDS`)에 자기 승격(최대 `VALLY_COLLECTOR_LOCK_SECONDS`), `systemctl restart`(데몬 유닛의 `TimeoutStopSec` 120초까지), 확인 시간이 더해진다. 기본값(확인 10초, 잠금 120초)이면 최대 380초다.
 - `collector-build`는 `multiuser-build`와 같은 `target/`을 쓰지만 기능을 줄여 `server`를 쓰므로 일부를 다시 컴파일한다. 첫 배포는 오래 걸린다.

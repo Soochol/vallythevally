@@ -7,7 +7,7 @@ import unittest
 
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
-SCRIPTS = ["server-build", "server-install", "web-build", "backup", "restart", "collector-build", "collector-install", "collector-restart"]
+SCRIPTS = ["server-build", "server-install", "web-build", "backup", "restart", "collector-build", "collector-install", "collector-restart", "release-copy"]
 AUTO_INSTALL_UNITS = (
     "vally-collector.service",
     "vally-collector-alert.service",

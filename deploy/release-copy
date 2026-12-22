@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+root="$(cd "$(dirname "$0")/.." && pwd)"
+if [ -z "${VALLY_DEPLOY_BUILD_DIR:-}" ] || [ -z "${VALLY_DEPLOY_SHA:-}" ]; then
+    echo "vally-deploy release-copy: VALLY_DEPLOY_BUILD_DIR(빌드 폴더)과 VALLY_DEPLOY_SHA(배포 대상)가 필요합니다" >&2
+    exit 2
+fi
+build="$VALLY_DEPLOY_BUILD_DIR"
+for checkout in "$root" "$build"; do
+    head="$(git -C "$checkout" rev-parse HEAD)"
+    if [ "$head" != "$VALLY_DEPLOY_SHA" ]; then
+        echo "vally-deploy release-copy: $checkout의 HEAD $head가 배포 대상 $VALLY_DEPLOY_SHA와 다릅니다" >&2
+        exit 1
+    fi
+done
+binaries="tikk-api tikk-api-restore feed-hub collector"
+for bin in $binaries; do
+    if [ ! -x "$build/target/release/$bin" ]; then
+        echo "vally-deploy release-copy: $build/target/release/$bin가 없습니다. 빌드 단계를 먼저 돌리세요" >&2
+        exit 1
+    fi
+done
+if [ ! -f "$build/web/dist/index.html" ]; then
+    echo "vally-deploy release-copy: $build/web/dist/index.html이 없습니다. deploy/web-build를 먼저 돌리세요" >&2
+    exit 1
+fi
+release="$root/target/release"
+dist="$root/web/dist"
+cleanup() {
+    for bin in $binaries; do
+        rm -f "$release/$bin.part"
+    done
+    rm -rf "$dist.part"
+}
+trap cleanup EXIT
+mkdir -p "$release"
+cleanup
+for bin in $binaries; do
+    cp -p "$build/target/release/$bin" "$release/$bin.part"
+done
+cp -a "$build/web/dist" "$dist.part"
+for bin in $binaries; do
+    mv -f "$release/$bin.part" "$release/$bin"
+done
+rm -rf "$dist"
+mv "$dist.part" "$dist"
+echo "빌드 결과를 배포 checkout으로 옮겼습니다: $VALLY_DEPLOY_SHA"

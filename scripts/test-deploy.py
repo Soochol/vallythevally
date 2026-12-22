@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -11,7 +12,7 @@ spec.loader.exec_module(deploy)
 
 SHA = "a" * 40
 OTHER = "b" * 40
-CONFIG = deploy.DeployConfig(host="user@server", cwd="/home/user/apps/vallythevally", env={"VALLY_NODE_BIN": "/opt/node/bin"}, check_url="https://example.test/")
+CONFIG = deploy.DeployConfig(host="user@server", cwd="/home/user/apps/vallythevally", env={"VALLY_NODE_BIN": "/opt/node/bin"}, check_url="https://example.test/", build_cwd="/home/user/apps/vallythevally-build")
 
 
 def manifest(folder, head=SHA, status="passed", dirty=False, command=("web.py", "e2e"), after=None):
@@ -37,7 +38,7 @@ class Recorder:
 class Plan(unittest.TestCase):
     def test_steps_run_in_deploy_order_and_skip_the_operator_server(self):
         names = [step.name for step in deploy.plan_steps()]
-        self.assertEqual(names, ["multiuser-build", "web-build", "backup", "collector-build", "collector-install", "multiuser-install", "collector-restart"])
+        self.assertEqual(names, ["multiuser-build", "web-build", "collector-build", "backup", "release-copy", "collector-install", "multiuser-install", "collector-restart"])
         self.assertNotIn("server-build", names)
         self.assertNotIn("server-install", names)
 
@@ -50,6 +51,52 @@ class Plan(unittest.TestCase):
         tricky = deploy.DeployConfig(host="h", cwd="/a b", env={"X": "it's"}, check_url="u")
         self.assertIn("cd '/a b'", deploy.remote_command(tricky, SHA, ["true"]))
         self.assertIn("X='it'\"'\"'s'", deploy.remote_command(tricky, SHA, ["true"]))
+
+
+class BuildFolder(unittest.TestCase):
+    def config_with(self, **extra):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "deploy.json"
+            path.write_text(json.dumps({"host": "h", "cwd": "/srv/app/", "check_url": "u", **extra}))
+            return deploy.load_config(path)
+
+    def test_build_folder_defaults_next_to_the_checkout_and_can_be_set(self):
+        self.assertEqual(self.config_with().build_cwd, "/srv/app-build")
+        self.assertEqual(self.config_with(build_cwd="/srv/other").build_cwd, "/srv/other")
+
+    def test_building_inside_the_serving_checkout_is_refused(self):
+        with self.assertRaises(deploy.DeployStopped):
+            self.config_with(build_cwd="/srv/app")
+
+    def test_the_build_checkout_is_created_then_moved_without_touching_the_serving_checkout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            serving = Path(folder) / "app dir"
+            serving.mkdir()
+
+            def git(*args, cwd=serving):
+                return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+            git("init", "-q")
+            (serving / "file").write_text("1")
+            git("add", "file")
+            git("commit", "-q", "-m", "one")
+            first = git("rev-parse", "HEAD")
+            git("commit", "-q", "--allow-empty", "-m", "two")
+            second = git("rev-parse", "HEAD")
+            git("checkout", "-q", "-B", "main", first)
+            build = Path(folder) / "app dir-build"
+            config = deploy.DeployConfig(host="h", cwd=str(serving), build_cwd=str(build))
+
+            def align(sha):
+                return subprocess.run(["sh", "-c", deploy.remote_build_checkout_command(config, sha)], capture_output=True, text=True).returncode
+
+            for sha in (first, second):
+                self.assertEqual(align(sha), 0)
+                self.assertEqual(git("rev-parse", "HEAD", cwd=build), sha)
+                self.assertEqual(git("rev-parse", "HEAD"), first)
+            (build / "file").write_text("changed")
+            self.assertNotEqual(align(first), 0)
+            self.assertEqual(git("rev-parse", "HEAD", cwd=build), second)
 
 
 class EndToEndGate(unittest.TestCase):
@@ -157,6 +204,24 @@ class Orchestration(unittest.TestCase):
         self.assertFalse(any("merge --quiet --ff-only" in " ".join(call) for call in runner.calls))
         self.assertTrue(any("multiuser-install" in line for line in lines))
 
+    def test_prebuild_only_builds_in_the_build_folder_without_needing_e2e(self):
+        for run in self.runs.iterdir():
+            (run / "manifest.json").unlink()
+        code, runner, lines = self.run_deploy("--prebuild")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.streamed), len(deploy.build_steps()))
+        for step, argv in zip(deploy.build_steps(), self.streamed):
+            self.assertIn(step.argv[0], argv[-1])
+            self.assertTrue(argv[-1].startswith(f"cd {CONFIG.build_cwd} && "))
+        self.assertFalse(any("merge --quiet --ff-only" in " ".join(call) for call in runner.calls))
+
+    def test_a_failed_build_leaves_the_serving_checkout_alone(self):
+        runner = Recorder({"rev-parse HEAD": deploy.Ran(0, OTHER + "\n", "")})
+        arguments = deploy.parser().parse_args(["--config", str(self.config), "--e2e-runs", str(self.runs), "--confirm", SHA[:9]])
+        with self.assertRaisesRegex(deploy.DeployStopped, "실서버는 바꾸지 않았습니다"):
+            deploy.deploy(arguments, lambda line: None, runner=runner, stream=lambda argv, timeout, say: 1, resolve=lambda: SHA, check_runs=lambda sha: [{"name": "ci-ok", "conclusion": "success"}])
+        self.assertFalse(any("merge --quiet --ff-only" in " ".join(call) for call in runner.calls))
+
     def test_a_real_run_needs_the_target_named_in_confirm(self):
         with self.assertRaises(deploy.DeployStopped):
             self.run_deploy("--confirm", OTHER[:9])
@@ -171,6 +236,8 @@ class Orchestration(unittest.TestCase):
         self.assertTrue(any("merge --quiet --ff-only" in " ".join(call) for call in runner.calls))
         ran = [next(step.name for step in deploy.plan_steps() if step.argv[0] in argv[-1]) for argv in self.streamed]
         self.assertEqual(ran, [step.name for step in deploy.plan_steps()])
+        folders = [argv[-1].split(" && ")[0] for argv in self.streamed]
+        self.assertEqual(folders, [f"cd {CONFIG.build_cwd}"] * len(deploy.build_steps()) + [f"cd {CONFIG.cwd}"] * len(deploy.release_steps()))
 
     def test_a_failure_after_the_collector_install_says_how_to_restart_it(self):
         guidance = deploy.failure_guidance(next(step for step in deploy.plan_steps() if step.name == "multiuser-install"), 1, SHA)

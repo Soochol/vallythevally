@@ -31,6 +31,7 @@ class DeployConfig:
     cwd: str
     env: dict = field(default_factory=dict)
     check_url: str = ""
+    build_cwd: str = ""
 
 
 @dataclass(frozen=True)
@@ -51,16 +52,26 @@ class DeployStopped(Exception):
     pass
 
 
-def plan_steps():
+def build_steps():
     return [
         Step("multiuser-build", ("deploy/multiuser-build",), 5400),
         Step("web-build", ("deploy/web-build",), 1800),
-        Step("backup", ("deploy/backup",), 600),
         Step("collector-build", ("deploy/collector-build",), 5400),
+    ]
+
+
+def release_steps():
+    return [
+        Step("backup", ("deploy/backup",), 600),
+        Step("release-copy", ("deploy/release-copy",), 300),
         Step("collector-install", ("deploy/collector-install",), 120),
         Step("multiuser-install", ("deploy/multiuser-install",), 600),
         Step("collector-restart", ("deploy/collector-restart",), 400),
     ]
+
+
+def plan_steps():
+    return build_steps() + release_steps()
 
 
 def load_config(path):
@@ -76,13 +87,40 @@ def load_config(path):
     env = raw.get("env") or {}
     if not isinstance(env, dict) or not all(isinstance(value, str) for value in env.values()):
         raise DeployStopped(f"배포 설정 {path}의 env는 문자열 값의 객체여야 합니다")
-    return DeployConfig(host=raw["host"], cwd=raw["cwd"], env=env, check_url=raw["check_url"])
+    cwd = raw["cwd"].rstrip("/")
+    build_cwd = (raw.get("build_cwd") or f"{cwd}-build").rstrip("/")
+    if build_cwd == cwd:
+        raise DeployStopped(f"배포 설정 {path}의 build_cwd는 cwd와 다른 폴더여야 합니다")
+    return DeployConfig(host=raw["host"], cwd=cwd, env=env, check_url=raw["check_url"], build_cwd=build_cwd)
+
+
+def step_environment(config, sha):
+    env = {**config.env, "VALLY_DEPLOY_SHA": sha, "VALLY_DEPLOY_OPERATOR_SERVER": "off", "VALLY_DEPLOY_BUILD_DIR": config.build_cwd}
+    return " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items())
 
 
 def remote_command(config, sha, argv):
-    env = {**config.env, "VALLY_DEPLOY_SHA": sha, "VALLY_DEPLOY_OPERATOR_SERVER": "off"}
-    assignments = " ".join(f"{key}={shlex.quote(value)}" for key, value in env.items())
-    return f"cd {shlex.quote(config.cwd)} && env {assignments} {' '.join(shlex.quote(part) for part in argv)}"
+    return f"cd {shlex.quote(config.cwd)} && env {step_environment(config, sha)} {shlex.join(argv)}"
+
+
+def build_lock(config):
+    return shlex.quote(f"{config.cwd}/.git/deploy-build.lock")
+
+
+def remote_build_command(config, sha, argv):
+    return f"cd {shlex.quote(config.build_cwd)} && flock {build_lock(config)} env {step_environment(config, sha)} {shlex.join(argv)}"
+
+
+def remote_build_checkout_command(config, sha):
+    build = shlex.quote(config.build_cwd)
+    align = " && ".join([
+        f"{{ test -e {build}/.git || git worktree add --quiet --detach {build} {sha}; }}",
+        f"cd {build}",
+        'test -z "$(git status --porcelain --untracked-files=no)"',
+        f"git checkout --quiet --detach {sha}",
+        f'test "$(git rev-parse HEAD)" = {sha}',
+    ])
+    return in_checkout(config, f"flock {build_lock(config)} sh -c {shlex.quote(align)}")
 
 
 def ssh_argv(config, command):
@@ -178,6 +216,23 @@ def align_server(config, sha, runner):
         raise DeployStopped(f"서버 checkout을 {sha[:9]}로 맞추지 못했습니다: {ran.err.strip()}")
 
 
+def run_step(step, command, config, sha, stream, say):
+    say(f"▶ {step.name}")
+    code = stream(ssh_argv(config, command), step.timeout, say)
+    if code != 0:
+        raise DeployStopped(failure_guidance(step, code, sha))
+    say(f"✔ {step.name}")
+
+
+def build_release(config, sha, runner, stream, say):
+    ran = runner(ssh_argv(config, remote_build_checkout_command(config, sha)), 1800)
+    if ran.code != 0:
+        raise DeployStopped(f"서버 빌드 폴더 {config.build_cwd}를 {sha[:9]}로 맞추지 못했습니다. 커밋하지 않은 변경이 있는지 확인하세요: {ran.err.strip()}")
+    say(f"서버 빌드 폴더: {sha[:9]}")
+    for step in build_steps():
+        run_step(step, remote_build_command(config, sha, step.argv), config, sha, stream, say)
+
+
 def stream_step(argv, timeout, say):
     process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
@@ -223,6 +278,11 @@ def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=targ
     config = load_config(arguments.config)
     sha = resolve()
     say(f"배포 대상: origin/main {sha[:9]}")
+    if arguments.prebuild:
+        check_server(config, sha, runner, say)
+        build_release(config, sha, runner, stream, say)
+        say(f"미리 빌드 끝: {sha[:9]}. 실서버는 바꾸지 않았습니다. 전체 e2e가 통과하면: python3 scripts/deploy.py --confirm {sha[:9]}")
+        return 0
     if not ci_ok_passed(check_runs(sha)):
         raise DeployStopped(f"{sha[:9]}의 CI(ci-ok)가 초록이 아닙니다. CI가 통과한 커밋만 배포합니다")
     say("확인: CI(ci-ok) 초록")
@@ -238,24 +298,27 @@ def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=targ
     if len(commits) > 30:
         say(f"  … {len(commits) - 30}건 더")
     say("할 일:")
-    say(f"  1. 서버 checkout을 {sha[:9]}로 맞춤 (main 앞으로만)")
-    for number, step in enumerate(plan_steps(), start=2):
-        say(f"  {number}. {step.name}  ({' '.join(step.argv)}, 제한 {step.timeout}초)")
-    say(f"  {len(plan_steps()) + 2}. 상태 확인: {config.check_url} 가 200")
+    describe = lambda step: f"{step.name}  ({' '.join(step.argv)}, 제한 {step.timeout}초)"
+    todo = [
+        f"서버 빌드 폴더 {config.build_cwd}를 {sha[:9]}로 맞춤",
+        *map(describe, build_steps()),
+        f"서버 checkout을 {sha[:9]}로 맞춤 (main 앞으로만)",
+        *map(describe, release_steps()),
+        f"상태 확인: {config.check_url} 가 200",
+    ]
+    for number, line in enumerate(todo, start=1):
+        say(f"  {number}. {line}")
     say("건너뜀: vally-server(퇴역, VALLY_DEPLOY_OPERATOR_SERVER=off)")
     if arguments.dry_run:
         say("미리보기라 아무것도 바꾸지 않았습니다. 실제 배포: python3 scripts/deploy.py --confirm " + sha[:9])
         return 0
     if not confirmed(arguments.confirm, sha):
         raise DeployStopped(f"실제 배포는 --confirm에 대상 커밋 앞 7자 이상({sha[:9]})을 줘야 합니다. 먼저 --dry-run으로 확인하세요")
+    build_release(config, sha, runner, stream, say)
     align_server(config, sha, runner)
     say(f"서버 checkout: {sha[:9]}")
-    for step in plan_steps():
-        say(f"▶ {step.name}")
-        code = stream(ssh_argv(config, remote_command(config, sha, step.argv)), step.timeout, say)
-        if code != 0:
-            raise DeployStopped(failure_guidance(step, code, sha))
-        say(f"✔ {step.name}")
+    for step in release_steps():
+        run_step(step, remote_command(config, sha, step.argv), config, sha, stream, say)
     reachable, status = wait_for_url(config.check_url, CHECK_WAIT_SECONDS)
     if not reachable:
         raise DeployStopped(f"{config.check_url}이 {CHECK_WAIT_SECONDS}초 안에 200을 내지 않았습니다(마지막: {status})")
@@ -267,7 +330,9 @@ def deploy(arguments, say, runner=run_captured, stream=stream_step, resolve=targ
 def failure_guidance(step, code, sha):
     names = [item.name for item in plan_steps()]
     later = names[names.index(step.name) + 1:]
-    lines = [f"{step.name}이 실패했습니다(종료 {code}{', 제한 시간 넘음. 서버에서 그 단계가 아직 돌 수 있다' if code == 124 else ''}). 서버 checkout은 {sha[:9]}에 있습니다."]
+    building = step.name in [item.name for item in build_steps()]
+    place = "빌드 폴더에서 멈췄고 실서버는 바꾸지 않았습니다." if building else f"서버 checkout은 {sha[:9]}에 있습니다."
+    lines = [f"{step.name}이 실패했습니다(종료 {code}{', 제한 시간 넘음. 서버에서 그 단계가 아직 돌 수 있다' if code == 124 else ''}). {place}"]
     if later:
         lines.append(f"돌지 않은 단계: {', '.join(later)}.")
     if "collector-install" in names[: names.index(step.name)] and "collector-restart" in later:
@@ -278,8 +343,10 @@ def failure_guidance(step, code, sha):
 
 def parser():
     top = argparse.ArgumentParser(prog="deploy.py", description="origin/main을 서버 PC에 배포한다. CI 초록과 같은 커밋의 전체 e2e 통과가 조건이다")
-    top.add_argument("--dry-run", action="store_true", help="확인과 계획만 보이고 아무것도 바꾸지 않는다")
-    top.add_argument("--confirm", help="실제 배포할 대상 커밋 앞 7자 이상")
+    mode = top.add_mutually_exclusive_group()
+    mode.add_argument("--dry-run", action="store_true", help="확인과 계획만 보이고 아무것도 바꾸지 않는다")
+    mode.add_argument("--prebuild", action="store_true", help="서버 빌드 폴더에서 빌드만 한다. 전체 e2e와 동시에 돌리며 실서버는 바꾸지 않는다")
+    mode.add_argument("--confirm", help="실제 배포할 대상 커밋 앞 7자 이상")
     top.add_argument("--config", default=str(CONFIG_PATH))
     top.add_argument("--e2e-runs", default=str(E2E_RUNS))
     return top
@@ -288,7 +355,7 @@ def parser():
 def main(argv=None):
     arguments = parser().parse_args(argv)
     LOGS.mkdir(parents=True, exist_ok=True)
-    mode = "dry-run" if arguments.dry_run else "deploy"
+    mode = "dry-run" if arguments.dry_run else "prebuild" if arguments.prebuild else "deploy"
     log_path = LOGS / f"{datetime.datetime.now().strftime('%Y%m%d-%H%M%S')}-{mode}.log"
     with log_path.open("w", encoding="utf-8") as log:
         def say(line):
