@@ -350,3 +350,38 @@ test("같은 그룹 안에서 종목을 아래·위·바닥으로 끌면 삽입�
   fireEvent.drop(tail, { dataTransfer: tailTransfer });
   expect(symbolsOf()).toEqual(["086520", "005935", "005930", "035420", "035720", "000660"]);
 });
+
+test("행·메모·바닥은 dragover를 기다리지 않고 dragenter에서 바로 드롭을 받는다", () => {
+  seedWatchlist({
+    id: "L",
+    name: "기본",
+    symbols: ["005930", "086520", "005935"],
+    groups: [
+      { id: "g1", name: "반도체", symbols: ["005930", "086520"] },
+      { id: "g2", name: "2차전지", symbols: ["005935"] },
+    ],
+  });
+  renderWithProviders(<WatchPanel id={windowId("watch-1")} />);
+
+  const rowOf = (code: string) => document.querySelector<HTMLLIElement>(`li[data-code="${code}"]`)!;
+  const memo = screen.getByRole("button", { name: "메모 2차전지" }).parentElement!;
+  const section = document.querySelector<HTMLElement>('[data-watch-group="g2"]')!;
+  const tail = document.querySelector<HTMLElement>("[data-watch-cell-tail]")!;
+  const area = document.querySelector<HTMLElement>("[data-watch-drop-area]")!;
+  const accepts = (element: Element, dataTransfer: object) => !fireEvent.dragEnter(element, { dataTransfer });
+
+  const internal = makeInternalTransfer();
+  fireEvent.dragStart(rowOf("086520"), { dataTransfer: internal });
+  expect([rowOf("005930"), memo, tail].map((element) => accepts(element, internal))).toEqual([true, true, true]);
+  fireEvent.dragEnd(rowOf("086520"), { dataTransfer: internal });
+
+  const payload: SymbolDragPayload = { code: "000660", name: "SK하이닉스", sourceWindow: windowId("ranking-1") };
+  const external = makeTransfer(payload);
+  act(() => { useSymbolDragStore.getState().start(payload); });
+  expect([rowOf("005930"), memo, section, tail, area].map((element) => accepts(element, external))).toEqual([true, true, true, true, true]);
+  act(() => { useSymbolDragStore.getState().end(); });
+
+  const memoTransfer = makeInternalTransfer();
+  fireEvent.dragStart(memo, { dataTransfer: memoTransfer });
+  expect(accepts(rowOf("005930"), memoTransfer)).toBe(true);
+});

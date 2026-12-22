@@ -73,6 +73,7 @@ export function MemoRow({ group, head, editing, drop, dragProps, trailing, editO
       data-drop-state={dropActive ? drop.state : undefined}
       className="watch-memo"
       style={dropActive ? undefined : paint.rowStyle}
+      onDragEnter={drop?.over}
       onDragOver={drop?.over}
       onDragLeave={drop?.leave}
       onDrop={drop?.drop}

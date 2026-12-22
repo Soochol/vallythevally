@@ -132,6 +132,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, withChange, templa
         useSymbolDragStore.getState().start({ code, name, sourceWindow: sender });
         drag.start(list.id, row);
       }}
+      onDragEnter={(e) => drag.over(e, list.id, row)}
       onDragOver={(e) => drag.over(e, list.id, row)}
       onDrop={(e) => drag.drop(e, list.id, row)}
       onDragEnd={() => {
