@@ -19,7 +19,7 @@ export function Section({ id, title, note, children }: { id: string; title: stri
   return (
     <section aria-labelledby={id} className="sys-card min-w-0 rounded-m border border-line bg-surface">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h3 id={id} className="text-m font-semibold">{title}</h3>
+        <h3 id={id} className="page-part-title text-m font-semibold">{title}</h3>
         {note && <span className="min-w-0 break-words text-s text-text-2 [overflow-wrap:anywhere]">{note}</span>}
       </div>
       {children}

@@ -18,25 +18,29 @@ test("운영자 세션은 레일에서 운영 페이지를 열어 서비스 상�
   await expect(page).toHaveURL(/\/ops$/);
   const main = page.getByRole("main", { name: "운영" });
   await expect(main.getByRole("heading", { name: "운영", level: 1 })).toBeVisible();
-  await expect(main).toContainText("마지막 갱신");
-  await expect(main).toContainText("2026-11-18 09:30:12");
+  await expect(main.locator(".ops-updated")).toHaveText("09:30:12 갱신");
 
-  for (const title of ["계정", "읽기 한도", "공용 자료", "스크리너 사본", "시세 원천", "AI 보조", "실시간 허브"]) {
+  for (const title of ["공용 자료", "실시간 허브", "스크리너 사본", "읽기 한도", "AI 보조"]) {
     await expect(main.getByRole("region", { name: title })).toBeVisible();
   }
 
-  const accounts = main.getByRole("region", { name: "계정" });
-  await expect(accounts).toContainText("알 수 없음");
-  await expect(accounts).toContainText("100");
+  const attention = main.getByRole("status", { name: "확인할 것" });
+  await expect(attention).toContainText("순위 자료가 늦습니다");
+  await expect(attention).toContainText("알 수 없는 항목 4개");
+
+  const figures = main.getByRole("group", { name: "핵심 숫자" });
+  await expect(figures).toContainText("정상");
+  await expect(figures).toContainText("알 수 없음");
+  await expect(figures).toContainText("가입 상한 100");
 
   const shared = main.getByRole("region", { name: "공용 자료" });
   await expect(shared).toContainText("원천 테마");
   await expect(shared).toContainText("30초 전");
-  const warnAge = shared.locator('[data-warn="true"]', { hasText: "120초 전" });
+  const warnAge = shared.locator('[data-warn="true"]', { hasText: "2분 전" });
   await expect(warnAge).toBeVisible();
   await expect(shared).toContainText("알 수 없음");
 
-  await expect(main.getByRole("region", { name: "시세 원천" })).toContainText("정상");
+  await expect(shared.getByRole("row").nth(1)).toContainText("순위");
   await expect(main.getByRole("region", { name: "실시간 허브" })).toContainText("25.5");
 
   await assertNoForbiddenCopy(page, main);
@@ -99,7 +103,7 @@ test("수집 현황판 탭에서 운영자 권한이 회수돼 /v1/ops/collector
 
   await page.goto("/ops");
   const main = page.getByRole("main", { name: "운영" });
-  await expect(main.getByRole("region", { name: "계정" })).toBeVisible();
+  await expect(main.getByRole("region", { name: "공용 자료" })).toBeVisible();
 
   await main.getByRole("tab", { name: "수집 현황판" }).click();
   await expect(page).toHaveURL(/\/$/);

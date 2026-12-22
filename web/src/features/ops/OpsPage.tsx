@@ -3,11 +3,13 @@ import { Navigate } from "react-router";
 import { useOpsStatus } from "../../api/ops";
 import { useOpsPendingRequestsCount } from "../../api/requests";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { formatKstClockSeconds } from "../../lib/time";
 import { CollectorBoard } from "../collector-board/CollectorBoard";
 import { receivedAtIso, receivedAtText } from "../collector-board/labels";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { panelDomId, tabDomId, type TabItem, Tabs } from "../ui/Tabs";
 import { ServiceStatus } from "./ServiceStatus";
+import "../pages/pageFrame.css";
 import "./opsPage.css";
 
 const LazyBroadcastTab = lazy(() => import("./BroadcastTab").then((module) => ({ default: module.BroadcastTab })));
@@ -44,67 +46,69 @@ export function OpsPage() {
     return <Navigate to="/" replace />;
   }
 
-  const generatedAt = statusResult?.status.generatedAt ?? null;
+  const generatedAt = tab === "status" ? (statusResult?.status.generatedAt ?? null) : null;
   const updatedIso = generatedAt === null ? null : receivedAtIso(generatedAt);
 
   return (
-    <div className="ops-page">
+    <div className="page-frame ops-page">
       {(desktop || generatedAt !== null) && (
-        <header className="ops-head">
-          {desktop && <h1 className="ops-title">운영</h1>}
+        <header className="page-frame-bar ops-head">
+          {desktop && <h1 className="page-frame-title">운영</h1>}
           {generatedAt !== null && (
             <span className="ops-updated">
-              마지막 갱신{" "}
               {updatedIso === null ? (
                 <span className="num">{receivedAtText(generatedAt)}</span>
               ) : (
-                <time className="num" dateTime={updatedIso}>{receivedAtText(generatedAt)}</time>
-              )}
+                <time className="num" dateTime={updatedIso}>{formatKstClockSeconds(generatedAt)}</time>
+              )}{" "}
+              갱신
             </span>
           )}
         </header>
       )}
 
-      <Tabs
-        label="운영 탭"
-        idPrefix={idPrefix}
-        items={opsTabs}
-        value={tab}
-        onChange={(next) => {
-          if (isOpsTabId(next)) setTab(next);
-        }}
-        className="ops-tabs"
-      />
+      <div className="page-frame-body ops-body">
+        <Tabs
+          label="운영 탭"
+          idPrefix={idPrefix}
+          items={opsTabs}
+          value={tab}
+          onChange={(next) => {
+            if (isOpsTabId(next)) setTab(next);
+          }}
+          className="ops-tabs"
+        />
 
-      <div
-        role="tabpanel"
-        id={panelDomId(idPrefix, tab)}
-        aria-labelledby={tabDomId(idPrefix, tab)}
-        className="ops-panel"
-      >
-        {tab === "status" ? (
-          statusQuery.isPending ? (
-            <Skeleton label="서비스 상태를 불러오는 중" />
-          ) : statusQuery.isError || statusResult === undefined ? (
-            <ErrorState message="서비스 상태를 불러오지 못했습니다" retry={() => void statusQuery.refetch()} />
+        <div
+          role="tabpanel"
+          id={panelDomId(idPrefix, tab)}
+          aria-labelledby={tabDomId(idPrefix, tab)}
+          className="ops-panel"
+        >
+          {tab === "status" ? (
+            statusQuery.isPending ? (
+              <Skeleton label="서비스 상태를 불러오는 중" />
+            ) : statusQuery.isError || statusResult === undefined ? (
+              <ErrorState message="서비스 상태를 불러오지 못했습니다" retry={() => void statusQuery.refetch()} />
+            ) : (
+              <ServiceStatus status={statusResult.status} />
+            )
+          ) : tab === "collector" ? (
+            <CollectorBoard onDenied={handleCollectorDenied} />
+          ) : tab === "broadcast" ? (
+            <Suspense fallback={<Skeleton label="공지·메시지를 불러오는 중" shape="card" rows={3} />}>
+              <LazyBroadcastTab />
+            </Suspense>
+          ) : tab === "moderation" ? (
+            <Suspense fallback={<Skeleton label="신고·제재를 불러오는 중" shape="card" rows={3} />}>
+              <LazyModerationTab />
+            </Suspense>
           ) : (
-            <ServiceStatus status={statusResult.status} />
-          )
-        ) : tab === "collector" ? (
-          <CollectorBoard onDenied={handleCollectorDenied} />
-        ) : tab === "broadcast" ? (
-          <Suspense fallback={<Skeleton label="공지·메시지를 불러오는 중" shape="card" rows={3} />}>
-            <LazyBroadcastTab />
-          </Suspense>
-        ) : tab === "moderation" ? (
-          <Suspense fallback={<Skeleton label="신고·제재를 불러오는 중" shape="card" rows={3} />}>
-            <LazyModerationTab />
-          </Suspense>
-        ) : (
-          <Suspense fallback={<Skeleton label="요청사항을 불러오는 중" shape="card" rows={3} />}>
-            <LazyRequestsTab />
-          </Suspense>
-        )}
+            <Suspense fallback={<Skeleton label="요청사항을 불러오는 중" shape="card" rows={3} />}>
+              <LazyRequestsTab />
+            </Suspense>
+          )}
+        </div>
       </div>
     </div>
   );

@@ -9,6 +9,7 @@ import {
   type OpsRequestStatusAction,
   updateOpsRequestStatus,
 } from "../../api/requests";
+import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { RequestListRow } from "../requests/RequestListRow";
 import { RequestThread } from "../requests/RequestThread";
@@ -16,6 +17,7 @@ import "../requests/requests.css";
 import { Segmented } from "../ui/Segmented";
 
 export function RequestsTab() {
+  const desktop = useMediaQuery(DESKTOP_QUERY);
   const queryClient = useQueryClient();
   const [filter, setFilter] = useState<OpsRequestFilter>("todo");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -76,7 +78,7 @@ export function RequestsTab() {
   };
 
   return (
-    <div className="rq-split ops-rq-split">
+    <div className={desktop ? "rq-split page-split" : "rq-split ops-rq-split"}>
       <div className="rq-list" aria-label="운영 요청사항 목록">
         <div className="rq-list-top">
           <Segmented

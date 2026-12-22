@@ -1,31 +1,40 @@
 import { describe, expect, test } from "vitest";
+import type { OpsStatus } from "../../api/generated/contract/OpsStatus";
 import {
   AGE_WARN_SECS,
   ageDisplay,
   ageSeconds,
+  attentionItems,
   BOARD_KIND_LABEL,
   boardKindLabel,
+  durationText,
   formatAgeSeconds,
   formatCell,
   formatCount,
   formatFramesPerBatch,
   formatUsdMicros,
   isAgeWarn,
+  lateBoardsFirst,
   READ_CLASS_LABEL,
   readClassLabel,
+  sameDayTimeText,
   SOURCE_PHASE_META,
   sourcePhaseMeta,
   UNKNOWN_LABEL,
+  unknownCount,
 } from "./statusModel";
 
 describe("운영 상태 나이 계산과 경고 기준", () => {
-  test("나이는 기준 시각 대비 경과 초로 n초 전 형식으로 표기한다", () => {
+  test("나이는 기준 시각 대비 경과를 큰 단위부터 표기한다", () => {
     expect(ageSeconds(1000, 955)).toBe(45);
     expect(ageSeconds(1000, 1020)).toBe(0);
     expect(ageSeconds(1000, null)).toBeNull();
     expect(formatAgeSeconds(45)).toBe("45초 전");
     expect(formatAgeSeconds(0)).toBe("0초 전");
+    expect(formatAgeSeconds(120)).toBe("2분 전");
+    expect(formatAgeSeconds(5400)).toBe("1시간 30분 전");
     expect(formatAgeSeconds(null)).toBe(UNKNOWN_LABEL);
+    expect([59, 60, 119, 3600, 86_400, 97_200].map(durationText)).toEqual(["59초", "1분", "1분", "1시간", "1일", "1일 3시간"]);
   });
 
   test("기준값을 정확히 넘을 때만 경고다", () => {
@@ -34,11 +43,11 @@ describe("운영 상태 나이 계산과 경고 기준", () => {
     expect(isAgeWarn(null, AGE_WARN_SECS.rankings)).toBe(false);
 
     expect(ageDisplay(1000, 1000 - AGE_WARN_SECS.rankings, AGE_WARN_SECS.rankings)).toEqual({
-      text: `${AGE_WARN_SECS.rankings}초 전`,
+      text: "1분 전",
       warn: false,
     });
     expect(ageDisplay(1000, 1000 - AGE_WARN_SECS.rankings - 1, AGE_WARN_SECS.rankings)).toEqual({
-      text: `${AGE_WARN_SECS.rankings + 1}초 전`,
+      text: "1분 전",
       warn: true,
     });
     expect(ageDisplay(1000, null, AGE_WARN_SECS.rankings)).toEqual({
@@ -78,5 +87,54 @@ describe("OpsCell 및 중립 라벨 규칙", () => {
     expect(formatFramesPerBatch(0, 0)).toBe("—");
     expect(formatFramesPerBatch(250, 10)).toBe("25");
     expect(formatFramesPerBatch(255, 10)).toBe("25.5");
+  });
+});
+
+const NOW = Date.parse("2026-11-18T09:30:12+09:00") / 1000;
+
+const HEALTHY: OpsStatus = {
+  accounts: { count: { state: "known", value: 38 }, limit: 100 },
+  reads: { rejections: [], queryLanes: { state: "known", value: { open: 6, cooling: 0 } }, backtest: { state: "known", value: { running: 0, waiting: 0 } } },
+  sharedData: { state: "known", value: [{ kind: "symbols", asOf: NOW - 5400 }, { kind: "rankings", asOf: NOW - 60 }] },
+  screenerCopy: { state: "known", value: { enabled: true, generation: 1, modifiedAt: NOW - 600 } },
+  upstream: { state: "known", value: { phase: "up", observedAt: NOW - 15 } },
+  assist: { enabled: true, today: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } }, month: { state: "known", value: { calls: 0, costMicros: 0, heldMicros: 0 } } },
+  hub: { state: "known", value: { connections: 1, batches: 1, framesSent: 1, framesDropped: 0, tap: { planLoaded: true, collectedSymbols: 1, interruptedStreams: 0 }, whaleSource: true } },
+  generatedAt: NOW,
+};
+
+describe("확인할 것", () => {
+  test("모두 기준 안이면 비어 있고 모르는 칸도 없다", () => {
+    expect(attentionItems(HEALTHY)).toEqual([]);
+    expect(unknownCount(HEALTHY)).toBe(0);
+  });
+
+  test("기준을 넘은 자료는 마지막 시각과 기준을 함께 알리고 표 맨 앞에 온다", () => {
+    const boards = [{ kind: "symbols", asOf: NOW - 5400 }, { kind: "rankings", asOf: NOW - 120 }] as const;
+    expect(attentionItems({ ...HEALTHY, sharedData: { state: "known", value: [...boards] } })).toEqual([
+      { id: "board-rankings", title: "순위 자료가 늦습니다", detail: "마지막 자료 09:28:12 · 2분 전 · 1분을 넘으면 표시" },
+    ]);
+    expect(lateBoardsFirst(boards, NOW).map((board) => board.kind)).toEqual(["rankings", "symbols"]);
+  });
+
+  test("원천 장애, 늦은 사본, 허브 문제를 모두 모은다", () => {
+    const status: OpsStatus = {
+      ...HEALTHY,
+      upstream: { state: "known", value: { phase: "outage", observedAt: NOW - 301 } },
+      screenerCopy: { state: "known", value: { enabled: true, generation: 1, modifiedAt: NOW - 90_000 } },
+      hub: { state: "known", value: { connections: 1, batches: 1, framesSent: 1, framesDropped: 3, tap: { planLoaded: false, collectedSymbols: 0, interruptedStreams: 2 }, whaleSource: false } },
+    };
+    expect(attentionItems(status).map((item) => item.id)).toEqual(["upstream-phase", "upstream-age", "screener-copy", "hub-streams", "hub-dropped", "hub-plan"]);
+  });
+
+  test("받지 못한 칸은 정상으로 치지 않고 따로 센다", () => {
+    const status: OpsStatus = { ...HEALTHY, hub: { state: "unknown" }, sharedData: { state: "known", value: [{ kind: "market_overview", asOf: null }] } };
+    expect(attentionItems(status)).toEqual([]);
+    expect(unknownCount(status)).toBe(2);
+  });
+
+  test("같은 날이면 시각만, 다른 날이면 날짜까지 적는다", () => {
+    expect(sameDayTimeText(NOW - 60, NOW)).toBe("09:29:12");
+    expect(sameDayTimeText(NOW - 86_400, NOW)).toBe("2026-11-17 09:30:12");
   });
 });

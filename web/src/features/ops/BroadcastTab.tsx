@@ -141,32 +141,33 @@ export function BroadcastTab() {
   const broadcasts = broadcastsQuery.data?.broadcasts ?? [];
 
   return (
-    <div className="ops-comm-wrap">
+    <div className="ops-comm-wrap ops-broadcast">
       <section className="ops-comm-card" aria-label="공지 및 전체 메시지 발송">
-        <h2 className="ops-comm-section-title">공지 · 전체 메시지 발송</h2>
+        <h2 className="ops-comm-section-title page-part-title">공지 · 전체 메시지 발송</h2>
         <form className="ops-comm-form" onSubmit={handlePrepareSend}>
-          <div className="ops-comm-field">
-            <span className="ops-comm-label">종류</span>
-            <Segmented
-              label="발송 종류"
-              variant="plain"
-              size="sm"
-              options={KIND_OPTIONS}
-              value={kind}
-              onChange={(next) => setKind(next)}
-            />
-          </div>
-
-          <div className="ops-comm-field">
-            <span className="ops-comm-label">중요도</span>
-            <Segmented
-              label="메시지 중요도"
-              variant="plain"
-              size="sm"
-              options={SEVERITY_OPTIONS}
-              value={severity}
-              onChange={(next) => setSeverity(next)}
-            />
+          <div className="ops-comm-choices">
+            <div className="ops-comm-field">
+              <span className="ops-comm-label">종류</span>
+              <Segmented
+                label="발송 종류"
+                variant="plain"
+                size="sm"
+                options={KIND_OPTIONS}
+                value={kind}
+                onChange={(next) => setKind(next)}
+              />
+            </div>
+            <div className="ops-comm-field">
+              <span className="ops-comm-label">중요도</span>
+              <Segmented
+                label="메시지 중요도"
+                variant="plain"
+                size="sm"
+                options={SEVERITY_OPTIONS}
+                value={severity}
+                onChange={(next) => setSeverity(next)}
+              />
+            </div>
           </div>
 
           <div className="ops-comm-field">
@@ -238,7 +239,7 @@ export function BroadcastTab() {
       </section>
 
       <section className="ops-comm-card" aria-label="발송 기록">
-        <h2 className="ops-comm-section-title">발송 기록</h2>
+        <h2 className="ops-comm-section-title page-part-title">발송 기록</h2>
         {broadcastsQuery.isPending ? (
           <Skeleton label="발송 기록을 불러오는 중" shape="row" rows={4} />
         ) : broadcastsQuery.isError ? (
@@ -285,7 +286,7 @@ export function BroadcastTab() {
                         {!retracted && (
                           <button
                             type="button"
-                            className="btn-danger btn-sm"
+                            className="btn btn-sm"
                             onClick={() => setRetractTarget(item)}
                           >
                             거두기

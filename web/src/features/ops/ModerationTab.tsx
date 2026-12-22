@@ -19,6 +19,7 @@ import { SymbolChip } from "../community/SymbolChip";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
+import "../community/community.css";
 import "./opsCommunity.css";
 
 const SANCTION_DURATIONS = [
@@ -155,10 +156,11 @@ export function ModerationTab() {
   const sanctions = sanctionsQuery.data?.sanctions ?? [];
 
   return (
-    <div className="ops-comm-wrap">
+    <div className="ops-comm-wrap ops-moderation">
+      <div className="ops-moderation-main">
       {spikes.length > 0 && (
         <section className="ops-comm-card" aria-label="최근 1시간 급증 종목">
-          <h2 className="ops-comm-section-title">최근 1시간 글 급증 종목</h2>
+          <h2 className="ops-comm-section-title page-part-title">최근 1시간 글 급증 종목</h2>
           <div className="ops-comm-spikes">
             {spikes.map((spike) => (
               <div key={spike.symbol} className="ops-comm-spike-item">
@@ -173,7 +175,7 @@ export function ModerationTab() {
       )}
 
       <section className="ops-comm-card" aria-label="신고 목록">
-        <h2 className="ops-comm-section-title">신고 검토</h2>
+        <h2 className="ops-comm-section-title page-part-title">신고 검토</h2>
         {reportsQuery.isPending ? (
           <Skeleton label="신고 목록을 불러오는 중" shape="card" rows={3} />
         ) : reportsQuery.isError ? (
@@ -268,8 +270,10 @@ export function ModerationTab() {
         )}
       </section>
 
-      <section className="ops-comm-card" aria-label="사용자 제재">
-        <h2 className="ops-comm-section-title">사용자 제재</h2>
+      </div>
+
+      <section className="ops-comm-card ops-moderation-sanctions" aria-label="사용자 제재">
+        <h2 className="ops-comm-section-title page-part-title">사용자 제재</h2>
         <form className="ops-comm-form" onSubmit={(event) => void handleCreateSanction(event)}>
           <div className="ops-comm-sanction-row">
             <input
