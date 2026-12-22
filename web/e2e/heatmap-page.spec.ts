@@ -16,7 +16,7 @@ async function valueGroup(page: Page, name: string) {
 const group = (page: Page, name: string) => main(page).getByRole("region", { name: `${name} 지도` });
 const tile = (page: Page, code: string) => main(page).locator(`.hm-tile[data-code="${code}"]`);
 const legend = (page: Page) => main(page).getByRole("img", { name: /^색 범위/ });
-const fill = (target: Locator) => target.evaluate((el) => (el as HTMLElement).style.background);
+const fill = (target: Locator) => target.evaluate((el) => (el as HTMLElement).style.backgroundColor);
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
 const watched = (scenario: Scenario, code: string) => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes(code));
 
@@ -75,6 +75,8 @@ test("크기 기준과 종목 정렬은 주소에 남고 툴바에서 바로 바
   await expect(sizeGroup.getByRole("button", { name: "같게" })).toHaveAttribute("aria-pressed", "true");
   await sizeGroup.getByRole("button", { name: "거래대금" }).click();
   await expect(sizeGroup.getByRole("button", { name: "거래대금" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/size=traded/);
+  await sizeGroup.getByRole("button", { name: "고르게" }).click();
   await expect(page).not.toHaveURL(/size=/);
 });
 
@@ -90,10 +92,10 @@ test("실시간 프레임은 칸 색을 바로 바꾸지만 자리는 1분마다
   const second = (await tile(page, "000660").boundingBox())!;
   expect(first.x < second.x || first.y < second.y).toBe(true);
 
-  rows["000660"] = { rate: 9, traded: 200_000 };
+  rows["000660"] = { rate: 5, traded: 200_000 };
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [heatmapQuote("000660", rows["000660"], "realtime")] });
   await expect(tile(page, "000660")).toHaveAttribute("data-side", "up");
-  await expect(tile(page, "000660")).toHaveAccessibleName("SK하이닉스 +9.00%");
+  await expect(tile(page, "000660")).toHaveAccessibleName("SK하이닉스 +5.00%");
   expect(await tile(page, "000660").boundingBox()).toEqual(second);
   expect(await tile(page, "005930").boundingBox()).toEqual(first);
   expect(asked).toHaveLength(fetched);

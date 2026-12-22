@@ -21,4 +21,6 @@ export function finalConsonant(word: string): FinalConsonant {
 
 export const endsWithFinalConsonant = (word: string): boolean => finalConsonant(word) !== "none";
 
+export const subject = (word: string): string => `${word}${endsWithFinalConsonant(word) ? "이" : "가"}`;
+
 export const toward = (word: string): string => `${word}${finalConsonant(word) === "other" ? "으로" : "로"}`;

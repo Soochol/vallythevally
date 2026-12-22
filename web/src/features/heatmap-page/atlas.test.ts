@@ -9,9 +9,10 @@ function row(id: string, rate: number | null, traded: number | null): SnapshotRo
   return { code: code(id), name: `종목${id}`, price: 10_000, changeRate: rate, tradedMillionWon: traded };
 }
 
-function theme(id: string, count: number, tradedEach: number | null): AtlasThemeInput {
+function theme(id: string, count: number, tradedEach: number | null, rate: number | null = 1): AtlasThemeInput {
   return {
     id,
+    rate,
     rows: Array.from({ length: count }, (_, i) => row(`${id}-${i}`, ((i % 5) - 2) * 1.5, tradedEach)),
   };
 }
@@ -91,4 +92,26 @@ test("거래대금이 없는 보드에서는 traded 크기 기준에서도 테�
     return cell.rect.w * cell.rect.h;
   };
   expect(areaOf("six") / areaOf("two")).toBeCloseTo(3, 6);
+});
+
+test("오른 테마는 0% 선 위에, 내린 테마는 아래에 놓이고 많이 움직일수록 선에서 멀다", () => {
+  const rates = [9, 7, 5, 4, 3, 2, 1, 0.5, 0.1, null, -0.1, -0.5, -1, -2, -3, -4, -5, -7, -9];
+  const layout = arrangeAtlas(rates.map((rate) => theme(String(rate), 3, 100, rate)), "equal", "rate", 400, 800, 600);
+  const line = layout.zeroLine!;
+  const rectOf = (rate: number | null) => layout.cells.find((cell) => cell.themeId === String(rate))!.rect;
+
+  for (const rate of rates) {
+    const rect = rectOf(rate);
+    if (rate !== null && rate < 0) expect(rect.y).toBeGreaterThanOrEqual(line.y + line.h - 1e-6);
+    else expect(rect.y + rect.h).toBeLessThanOrEqual(line.y + 1e-6);
+  }
+  expect(rectOf(9).y).toBeLessThan(rectOf(0.1).y);
+  expect(rectOf(-0.1).y).toBeLessThan(rectOf(-9).y);
+  const topRates = layout.bands.map((band) => band.topRate);
+  expect(topRates).toEqual([...topRates].sort((a, b) => b - a));
+});
+
+test("한쪽으로만 움직인 보드에는 0% 선이 없다", () => {
+  expect(arrangeAtlas([theme("a", 2, 100, 1), theme("b", 2, 100, 0)], "even", "rate", 800, 400, 600).zeroLine).toBeNull();
+  expect(arrangeAtlas([theme("a", 2, 100, -1), theme("b", 2, 100, -3)], "even", "rate", 800, 400, 600).zeroLine).toBeNull();
 });

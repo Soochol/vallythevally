@@ -64,8 +64,9 @@ describe("기본값과 주소 파싱", () => {
       sort: "rate",
       order: "rate",
       map: "all",
-      size: "traded",
+      size: "even",
       range: 8,
+      look: "calm",
       zoom: null,
     });
     expect(VIEW_DEFAULTS).toEqual({
@@ -77,8 +78,9 @@ describe("기본값과 주소 파싱", () => {
       sort: "custom",
       order: "custom",
       map: "all",
-      size: "traded",
+      size: "even",
       range: 8,
+      look: "calm",
       zoom: null,
     });
     expect(defaultSettingsFor("board")).toEqual(DEFAULT_SETTINGS);
@@ -102,6 +104,7 @@ describe("기본값과 주소 파싱", () => {
       map: "themes",
       size: "equal",
       range: 15,
+      look: "calm",
     };
 
     expect(parseSettings(new URLSearchParams(""), stored)).toEqual({
@@ -111,6 +114,7 @@ describe("기본값과 주소 파싱", () => {
       map: "themes",
       size: "equal",
       range: 15,
+      look: "calm",
       zoom: null,
     });
 
@@ -121,6 +125,7 @@ describe("기본값과 주소 파싱", () => {
       map: "themes",
       size: "equal",
       range: 15,
+      look: "calm",
       zoom: null,
     });
 
@@ -131,6 +136,7 @@ describe("기본값과 주소 파싱", () => {
       ),
     ).toEqual({
       range: 3,
+      look: "calm",
       size: "traded",
       sort: "rate",
       view: "board",
@@ -148,6 +154,7 @@ describe("기본값과 주소 파싱", () => {
       map: "themes",
       size: "equal",
       range: 15,
+      look: "calm",
       zoom: null,
     });
   });
@@ -169,6 +176,7 @@ describe("기본값과 주소 파싱", () => {
     expect(parseSettings(boardZoomed)).toEqual({
       ...DEFAULT_SETTINGS,
       range: 15,
+      look: "calm",
       sort: "name",
       view: "board",
       map: "themes",
@@ -196,6 +204,21 @@ describe("기본값과 주소 파싱", () => {
   });
 });
 
+describe("모양", () => {
+  test("고른 모양은 주소와 저장 설정에 남고 모르는 값은 고요로 떨어진다", () => {
+    const led = { ...DEFAULT_SETTINGS, look: "led" } as const;
+    const params = withSettings(new URLSearchParams(""), led);
+    expect(params.toString()).toBe("look=led");
+    expect(parseSettings(params)).toEqual(led);
+
+    const stored = applySettingsToPrefs(DEFAULT_PREFS, led);
+    expect(parseStoredPrefs(JSON.stringify(stored)).look).toBe("led");
+    expect(parseSettings(new URLSearchParams(""), stored).look).toBe("led");
+    expect(switchViewPrefs(stored, led, "list").settings.look).toBe("led");
+    expect(parseStoredPrefs(JSON.stringify({ ...stored, look: "water" })).look).toBe("calm");
+  });
+});
+
 describe("저장 설정 파싱과 스토리지 입출력", () => {
   test("null·깨진 JSON·비객체는 기본값으로 떨어진다", () => {
     expect(parseStoredPrefs(null)).toEqual(DEFAULT_PREFS);
@@ -216,6 +239,7 @@ describe("저장 설정 파싱과 스토리지 입출력", () => {
       map: "themes",
       size: "equal",
       range: 3,
+      look: "calm",
     };
     expect(parseStoredPrefs(JSON.stringify(valid))).toEqual(valid);
 
@@ -242,6 +266,7 @@ describe("저장 설정 파싱과 스토리지 입출력", () => {
       map: "themes",
       size: "equal",
       range: 8,
+      look: "calm",
     });
     expect("zoom" in partial).toBe(false);
     expect("query" in partial).toBe(false);
@@ -260,6 +285,7 @@ describe("저장 설정 파싱과 스토리지 입출력", () => {
       map: "themes",
       size: "equal",
       range: 15,
+      look: "calm",
     };
     saveHeatmapPrefs(next, storage);
     expect(storage.getItem(HEATMAP_PREFS_STORAGE_KEY)).toBe(JSON.stringify(next));
@@ -283,6 +309,7 @@ describe("보기별 정렬·순서 독립 전환", () => {
       map: "themes",
       size: "equal",
       range: 15,
+      look: "calm",
     });
     expect(boardChanged).toEqual({
       view: "board",
@@ -293,6 +320,7 @@ describe("보기별 정렬·순서 독립 전환", () => {
       map: "themes",
       size: "equal",
       range: 15,
+      look: "calm",
     });
 
     const toList = switchViewPrefs(
@@ -307,6 +335,7 @@ describe("보기별 정렬·순서 독립 전환", () => {
       map: "themes",
       size: "equal",
       range: 15,
+      look: "calm",
       zoom: null,
     });
     expect(toList.prefs.view).toBe("list");
@@ -340,6 +369,7 @@ describe("보기별 정렬·순서 독립 전환", () => {
       map: "themes",
       size: "equal",
       range: 15,
+      look: "calm",
       zoom: null,
     });
     expect(backToBoard.prefs.byView.list).toEqual({ sort: "custom", order: "rate" });
@@ -355,6 +385,7 @@ describe("보기별 정렬·순서 독립 전환", () => {
       map: "themes",
       size: "equal",
       range: 15,
+      look: "calm",
     };
     const updated = applyViewSortPatch(start, "list", { sort: "rate" });
     expect(updated).toEqual({

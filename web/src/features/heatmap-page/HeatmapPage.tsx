@@ -33,6 +33,7 @@ import { HeatmapAtlas } from "./HeatmapAtlas";
 import { FirstUseEmpty } from "./HeatmapEmpty";
 import { HeatmapGroup } from "./HeatmapGroup";
 import { HeatmapList } from "./HeatmapList";
+import { HeatmapHeadline } from "./HeatmapHeadline";
 import { HeatmapOverview } from "./HeatmapOverview";
 import { HeatmapToolbar } from "./HeatmapToolbar";
 import { HeatmapZoom } from "./HeatmapZoom";
@@ -511,7 +512,8 @@ export function HeatmapPage() {
       fullWidth
       freshness={noThemes ? undefined : desktopFreshness}
     >
-      <div ref={scopeRef} className="hm-pinned-scope" data-zoomed={zoomedSection !== null ? "" : undefined}>
+      <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined}>
+        {settled && zoomedSection === null && settings.view === "board" && <HeatmapHeadline themes={displayBoard.themes} stale={failed} />}
         {!noThemes && (
           <div className="hm-sticky-head">
             {settled && (

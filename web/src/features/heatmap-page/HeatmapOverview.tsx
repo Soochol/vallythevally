@@ -28,19 +28,6 @@ export const HeatmapOverview = memo(function HeatmapOverview({ themes, range, zo
           <span className="hm-overview-label">거래대금</span>
           <b>{formatKrwCompact(data.tradedMillionWon, "full")}</b>
         </span>
-        {data.strongest && (
-          <span className="hm-overview-stat hm-overview-extremes">
-            <span className="hm-overview-label">강함</span>
-            <b data-side={rateSide(data.strongest.weightedRate)}>{data.strongest.name}</b>
-            {data.weakest && (
-              <>
-                <span className="hm-overview-sep" aria-hidden="true">·</span>
-                <span className="hm-overview-label">약함</span>
-                <b data-side={rateSide(data.weakest.weightedRate)}>{data.weakest.name}</b>
-              </>
-            )}
-          </span>
-        )}
       </div>
       <div className="hm-overview-chips" role="list" aria-label="테마 빠른 이동">
         {data.chips.map((chip) => {

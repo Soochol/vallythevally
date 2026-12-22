@@ -27,6 +27,8 @@ import { HeatmapZoom } from "./HeatmapZoom";
 import { formatPhoneHeatmapStatus } from "./phoneStatus";
 import { dimmedCodesForTheme } from "./search";
 import {
+  HEATMAP_LOOKS,
+  LOOK_LABEL,
   MAP_LABEL,
   MAP_LAYOUTS,
   ORDER_LABEL,
@@ -34,9 +36,11 @@ import {
   SIZE_MODES,
   SORT_LABEL,
   SORT_MODES,
+  sizeOptionTitle,
   THEME_ORDERS,
   type HeatmapSettings,
   type HeatmapSettingsPatch,
+  type SizeMode,
 } from "./settings";
 import { MAP_HEIGHT, MAP_WIDTH, ThemeMap } from "./ThemeMap";
 import type { ThemeChoice } from "./themeQuickEdit";
@@ -168,6 +172,8 @@ const PhoneThemeMapGroup = memo(function PhoneThemeMapGroup({
   );
 });
 
+const SIZE_LEGEND: Record<SizeMode, string> = { even: "넓이는 거래대금(차이 줄임)", traded: "넓이는 거래대금", equal: "칸 크기 같게" };
+
 function PhoneHeatmapLegend({
   range,
   size,
@@ -183,7 +189,7 @@ function PhoneHeatmapLegend({
       aria-label={`색 범위 −${range}%에서 +${range}%`}
       data-range={range}
     >
-      <span>{size === "traded" ? "넓이는 거래대금" : "칸 크기 같게"}</span>
+      <span>{SIZE_LEGEND[size]}</span>
       <span className="phone-hm-legend-scale">
         <span>−{range}%</span>
         <span className="phone-hm-legend-swatches" aria-hidden="true">
@@ -267,13 +273,13 @@ export function PhoneHeatmapView({
   const isAtlas = activeView === "board" && settings.map === "all" && zoomedSection === null;
   const orderDisabled = zoomedSection !== null || isAtlas;
   const noTradedNote =
-    tradedState === "notYet" && settings.size === "traded"
+    tradedState === "notYet" && settings.size !== "equal"
       ? "장 시작 전이라 거래대금이 아직 없어 같은 크기로 보입니다"
       : undefined;
   const orderDisabledReason = zoomedSection !== null
     ? "확대 화면에서는 테마 순서를 바꿀 수 없습니다"
     : isAtlas
-      ? "통합 지도는 넓이 순으로 놓입니다"
+      ? "통합 지도는 등락률 순으로 놓입니다"
       : undefined;
   const mapDisabledReason =
     zoomedSection !== null ? "확대 화면에서는 배치를 바꿀 수 없습니다" : undefined;
@@ -300,6 +306,7 @@ export function PhoneHeatmapView({
     <div
       ref={scopeRef}
       className="phone-shell-screen phone-hm-root"
+      data-heat-look={settings.look}
       data-testid="phone-heatmap-screen"
       data-heatmap-view={activeView}
     >
@@ -514,7 +521,7 @@ export function PhoneHeatmapView({
               options={SIZE_MODES.map((mode) => ({
                 value: mode,
                 label: SIZE_LABEL[mode],
-                title: mode === "traded" ? noTradedNote : undefined,
+                title: sizeOptionTitle(mode, noTradedNote),
               }))}
               onChange={(next) => setSetting("size", next)}
             />
@@ -563,6 +570,20 @@ export function PhoneHeatmapView({
               }
             />
           </div>
+
+          {isBoard && (
+            <div className="phone-hm-sheet-group">
+              <span className="phone-hm-sheet-label">모양</span>
+              <Segmented
+                label="모양"
+                mode="pressed"
+                size="md"
+                value={settings.look}
+                options={HEATMAP_LOOKS.map((look) => ({ value: look, label: LOOK_LABEL[look] }))}
+                onChange={(look) => setSetting("look", look)}
+              />
+            </div>
+          )}
 
           <div className="phone-hm-sheet-group">
             <span className="phone-hm-sheet-label">테마 순서</span>

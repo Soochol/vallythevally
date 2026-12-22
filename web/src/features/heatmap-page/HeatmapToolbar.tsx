@@ -15,7 +15,7 @@ import { Segmented } from "../ui/Segmented";
 import { Switch } from "../ui/Switch";
 import type { TradedState } from "./arrange";
 import { HeatmapAutoUpdatePopover } from "./HeatmapAutoUpdatePopover";
-import { HEATMAP_VIEWS, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings, type HeatmapSettingsPatch } from "./settings";
+import { HEATMAP_LOOKS, HEATMAP_VIEWS, LOOK_LABEL, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, sizeOptionTitle, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings, type HeatmapSettingsPatch } from "./settings";
 import type { AutoUpdateController } from "./useHeatmapAutoUpdate";
 import { useWatchlistImport } from "./useWatchlistImport";
 
@@ -394,7 +394,7 @@ function SizeControl({ settings, size, set, noTradedNote, showNote }: ControlPro
         mode="pressed"
         size={size}
         value={settings.size}
-        options={SIZE_MODES.map((mode) => ({ value: mode, label: SIZE_LABEL[mode], title: mode === "traded" ? noTradedNote : undefined }))}
+        options={SIZE_MODES.map((mode) => ({ value: mode, label: SIZE_LABEL[mode], title: sizeOptionTitle(mode, noTradedNote) }))}
         onChange={(next) => set("size", next)}
       />
       {showNote && noTradedNote && <span className="hm-toolbar-note" role="status">{noTradedNote}</span>}
@@ -418,6 +418,22 @@ function RangeControl({ settings, size, set }: ControlProps) {
   );
 }
 
+function LookControl({ settings, size, set }: ControlProps) {
+  return (
+    <span className="hm-toolbar-ctl">
+      <span className="hm-toolbar-label" aria-hidden="true">모양</span>
+      <Segmented
+        label="모양"
+        mode="pressed"
+        size={size}
+        value={settings.look}
+        options={HEATMAP_LOOKS.map((look) => ({ value: look, label: LOOK_LABEL[look] }))}
+        onChange={(look) => set("look", look)}
+      />
+    </span>
+  );
+}
+
 function SheetViewControls(props: ViewControlsProps) {
   const { settings, size, set, isBoard, zoomed, orderDisabled, orderDisabledReason, mapDisabledReason, noTradedNote } = props;
   return (
@@ -429,6 +445,7 @@ function SheetViewControls(props: ViewControlsProps) {
           <MapControl settings={settings} size={size} set={set} zoomed={zoomed} mapDisabledReason={mapDisabledReason} />
           <SizeControl settings={settings} size={size} set={set} noTradedNote={noTradedNote} showNote />
           <RangeControl settings={settings} size={size} set={set} />
+          <LookControl settings={settings} size={size} set={set} />
           <Legend range={settings.range} />
         </>
       )}
@@ -482,6 +499,9 @@ function ToolbarValueControls(props: ViewControlsProps) {
           <ValuePopover name="색 범위" current={`±${settings.range}%`}>
             <RangeControl settings={settings} size="xs" set={set} />
           </ValuePopover>
+          <ValuePopover name="모양" current={LOOK_LABEL[settings.look]}>
+            <LookControl settings={settings} size="xs" set={set} />
+          </ValuePopover>
           <Legend range={settings.range} />
         </>
       )}
@@ -499,11 +519,11 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
   const isBoard = settings.view === "board" || zoomed;
   const isAtlas = settings.view === "board" && settings.map === "all" && !zoomed;
   const orderDisabled = zoomed || isAtlas;
-  const noTradedNote = tradedState === "notYet" && settings.size === "traded" ? "장 시작 전이라 거래대금이 아직 없어 같은 크기로 보입니다" : undefined;
+  const noTradedNote = tradedState === "notYet" && settings.size !== "equal" ? "장 시작 전이라 거래대금이 아직 없어 같은 크기로 보입니다" : undefined;
   const orderDisabledReason = zoomed
     ? "확대 화면에서는 테마 순서를 바꿀 수 없습니다"
     : isAtlas
-      ? "통합 지도는 넓이 순으로 놓입니다"
+      ? "통합 지도는 등락률 순으로 놓입니다"
       : undefined;
   const mapDisabledReason = zoomed ? "확대 화면에서는 배치를 바꿀 수 없습니다" : undefined;
   const resolvedNames = names ?? EMPTY_NAMES;

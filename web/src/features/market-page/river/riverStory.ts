@@ -1,11 +1,10 @@
-import { endsWithFinalConsonant } from "../../../lib/josa";
+import { endsWithFinalConsonant, subject } from "../../../lib/josa";
 import { formatEok, signedEok, signedRate } from "../marketFormat";
 import { eokPerDropOf, RIVER_INVESTOR_LABEL, RIVER_INVESTORS, type InvestorAmounts, type RiverFocus, type RiverInvestor, type RiverLayout, type RiverSector } from "./riverModel";
 
 type NamedInvestor = Exclude<RiverInvestor, "other">;
 const NAMED: readonly NamedInvestor[] = ["foreign", "institution", "individual"];
 
-export const subject = (word: string): string => `${word}${endsWithFinalConsonant(word) ? "이" : "가"}`;
 export const topic = (word: string): string => `${word}${endsWithFinalConsonant(word) ? "은" : "는"}`;
 export const object = (word: string): string => `${word}${endsWithFinalConsonant(word) ? "을" : "를"}`;
 export const joined = (word: string): string => `${word}${endsWithFinalConsonant(word) ? "과" : "와"}`;

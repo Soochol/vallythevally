@@ -9,10 +9,6 @@ export interface OverviewThemeChip {
   symbolCount: number;
 }
 
-export interface RankedOverviewChip extends Omit<OverviewThemeChip, "weightedRate"> {
-  weightedRate: number;
-}
-
 export interface HeatmapOverviewData {
   themeCount: number;
   symbolCount: number;
@@ -20,13 +16,7 @@ export interface HeatmapOverviewData {
   flat: number;
   falling: number;
   tradedMillionWon: number;
-  strongest: RankedOverviewChip | null;
-  weakest: RankedOverviewChip | null;
   chips: OverviewThemeChip[];
-}
-
-function isRankedChip(chip: OverviewThemeChip): chip is RankedOverviewChip {
-  return chip.weightedRate !== null;
 }
 
 export function summarizeOverview(themes: readonly HeatmapBoardTheme[]): HeatmapOverviewData {
@@ -68,10 +58,6 @@ export function summarizeOverview(themes: readonly HeatmapBoardTheme[]): Heatmap
     })
     .map(({ chip }) => chip);
 
-  const ranked = chips.filter(isRankedChip);
-  const strongest = ranked[0] ?? null;
-  const weakest = ranked.length > 1 ? (ranked[ranked.length - 1] ?? null) : null;
-
   return {
     themeCount: themes.length,
     symbolCount: uniqueMembers.size,
@@ -79,8 +65,6 @@ export function summarizeOverview(themes: readonly HeatmapBoardTheme[]): Heatmap
     flat,
     falling,
     tradedMillionWon,
-    strongest,
-    weakest,
     chips,
   };
 }

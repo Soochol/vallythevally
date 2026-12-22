@@ -33,7 +33,7 @@ import type { UpdatePhase } from "../api/generated/UpdatePhase";
 import { KINDS } from "../chart/indicators/kinds";
 import { formatKstClockSeconds } from "./time";
 import { MINUS } from "./format";
-import { endsWithFinalConsonant } from "./josa";
+import { endsWithFinalConsonant, subject } from "./josa";
 
 export type MinuteScreenPeriod = "1m" | "3m" | "5m" | "10m" | "15m" | "30m" | "60m";
 export type CalendarScreenPeriod = "D" | "W" | "M";
@@ -323,7 +323,6 @@ const VALUE_TEXT: Record<BarField, (n: number) => string> = {
   traded_value: eokWon,
 };
 
-const subject = (word: string) => `${word}${endsWithFinalConsonant(word) ? "이" : "가"}`;
 const object = (word: string) => `${word}${endsWithFinalConsonant(word) ? "을" : "를"}`;
 const copula = (word: string) => `${word}${endsWithFinalConsonant(word) ? "이다" : "다"}`;
 

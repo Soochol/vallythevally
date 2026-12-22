@@ -1,6 +1,7 @@
 import { arrange, tileWeights, type Arrangement, type SnapshotRow } from "./arrange";
 import type { SizeMode, SortMode } from "./settings";
-import { layoutTiles, type TileRect } from "./treemap";
+import type { TileRect } from "./treemap";
+import { layoutWaterline, type RateBand, type ZeroLine } from "./waterline";
 
 export const ATLAS_TILE_CAP = 600;
 export const ATLAS_HEAD_HEIGHT = 20;
@@ -12,6 +13,7 @@ const ATLAS_COLLAPSE_MIN_H = 40;
 
 export interface AtlasThemeInput {
   id: string;
+  rate: number | null;
   rows: readonly SnapshotRow[];
 }
 
@@ -36,6 +38,8 @@ export type AtlasCell = ExpandedAtlasCell | CollapsedAtlasCell;
 
 export interface AtlasLayout {
   cells: AtlasCell[];
+  bands: RateBand[];
+  zeroLine: ZeroLine | null;
   emptyThemeIds: string[];
   tileCount: number;
 }
@@ -54,25 +58,23 @@ export function arrangeAtlas(
   cap = ATLAS_TILE_CAP,
 ): AtlasLayout {
   const emptyThemeIds: string[] = [];
-  const populated: { theme: AtlasThemeInput; weight: number; index: number }[] = [];
+  const populated: { theme: AtlasThemeInput; weight: number }[] = [];
 
-  for (let index = 0; index < themes.length; index += 1) {
-    const theme = themes[index]!;
+  for (const theme of themes) {
     if (theme.rows.length === 0) {
       emptyThemeIds.push(theme.id);
       continue;
     }
-    populated.push({ theme, weight: themeWeight(theme.rows, size), index });
+    populated.push({ theme, weight: themeWeight(theme.rows, size) });
   }
 
   if (populated.length === 0 || width <= 0 || height <= 0) {
-    return { cells: [], emptyThemeIds, tileCount: 0 };
+    return { cells: [], bands: [], zeroLine: null, emptyThemeIds, tileCount: 0 };
   }
 
-  const ordered = [...populated].sort((a, b) => b.weight - a.weight || a.index - b.index);
-  const byId = new Map(ordered.map((entry) => [entry.theme.id, entry.theme]));
-  const outerRects = layoutTiles(
-    ordered.map((entry) => ({ key: entry.theme.id, weight: entry.weight })),
+  const byId = new Map(populated.map((entry) => [entry.theme.id, entry.theme]));
+  const { rects: outerRects, bands, zeroLine } = layoutWaterline(
+    populated.map(({ theme, weight }) => ({ key: theme.id, weight, rate: theme.rate ?? 0 })),
     width,
     height,
   );
@@ -122,5 +124,5 @@ export function arrangeAtlas(
     };
   });
 
-  return { cells, emptyThemeIds, tileCount };
+  return { cells, bands, zeroLine, emptyThemeIds, tileCount };
 }
