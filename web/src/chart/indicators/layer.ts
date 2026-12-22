@@ -34,7 +34,7 @@ import type { MagnetCandidate, MagnetSource } from "../drawings/magnet";
 import type { DrawingTarget } from "../drawings/panelTarget";
 import type { IndicatorPort, OpenPort } from "./client";
 import type { PaneBounds } from "./legendRows";
-import { applyToPoints, DrawQueue, pointAtTime } from "./drawQueue";
+import { applyToPoints, changesOnlyTail, DrawQueue, pointAtTime } from "./drawQueue";
 import { FinancialIndicatorStore } from "./financialFamily";
 import { addBaselineOverlay, type BaselineOverlaySeries } from "./baselineOverlay";
 import { addIchimokuCloud, buildIchimokuCloudPoints, ichimokuLineOpacities, ichimokuLineWidth, ichimokuPalette, ichimokuSwatchColor, type IchimokuCloudSeries } from "./ichimokuCloud";
@@ -474,7 +474,7 @@ export class IndicatorLayer {
   private applyProgramUpdate(): void {
     for (const s of this.shown.values()) if (isProgramFlow(s.config.spec)) {
       this.updateProgramStatus(s);
-      if (s.config.visible) this.syncProgramFlow(s);
+      if (s.config.visible) this.syncProgramFlow(s, true);
     }
     this.host.requestFrame();
   }
@@ -490,7 +490,7 @@ export class IndicatorLayer {
   private applyForeignBrokerUpdate(): void {
     for (const s of this.shown.values()) if (isForeignBrokerFlow(s.config.spec)) {
       this.updateForeignBrokerStatus(s);
-      if (s.config.visible) this.syncForeignBrokerFlow(s);
+      if (s.config.visible) this.syncForeignBrokerFlow(s, true);
     }
     this.host.requestFrame();
   }
@@ -739,7 +739,8 @@ export class IndicatorLayer {
   prepend(h: History): void {
     this.host.guard(() => {
       this.load(h);
-      this.redrawPriceOverlays();
+      if (this.host.isPercentScale?.() ?? true) this.redrawPriceOverlays();
+      else this.volumeProfile.redraw();
     });
   }
 
@@ -796,7 +797,27 @@ export class IndicatorLayer {
     }
   }
 
-  private writeProLine(line: Line, pts: Point[], defer: boolean): void {
+  private redrawTail(line: Line, config: IndicatorConfig, next: Point[]): boolean {
+    const prev = line.points;
+    if (this.replayFuture.isActive() || !changesOnlyTail(prev, next)) return false;
+    const prevLast = prev.length - 1;
+    line.points = next;
+    for (let i = prevLast; i < next.length; i++) {
+      const point = next[i]!;
+      this.updateLineLegend(line, config, prev.length, next[Math.max(prevLast, i - 1)]!.t, point);
+      this.queue.push(line, { op: "update", point });
+    }
+    return true;
+  }
+
+  private writeFlowLine(s: Shown, line: Line, points: Point[], tail: boolean): void {
+    if (tail && this.redrawTail(line, s.config, points)) return;
+    line.points = points;
+    this.queue.push(line, { op: "set", points });
+  }
+
+  private writeProLine(line: Line, config: IndicatorConfig, pts: Point[], defer: boolean): void {
+    if (defer && this.redrawTail(line, config, pts)) return;
     const hadPoints = line.points.length > 0;
     line.points = pts;
     line.legendDirty = true;
@@ -824,7 +845,7 @@ export class IndicatorLayer {
     if (isAnchoredVwap(spec)) {
       const computed = computeAnchoredVwapForBars(spec, this.display, this.viTimes);
       for (const line of s.lines) {
-        this.writeProLine(line, anchoredVwapLinePoints(computed, line.id), defer);
+        this.writeProLine(line, s.config, anchoredVwapLinePoints(computed, line.id), defer);
       }
       return;
     }
@@ -886,7 +907,7 @@ export class IndicatorLayer {
     if (closeChanged) {
       this.rebaseLeadingSpans(bar);
       for (const s of this.shown.values()) {
-        if (s.config.visible && isInvestorFlow(s.config.spec)) this.syncInvestorFlow(s);
+        if (s.config.visible && isInvestorFlow(s.config.spec)) this.syncInvestorFlow(s, true);
       }
     }
     const point = volumePoint(bar);
@@ -1996,7 +2017,7 @@ export class IndicatorLayer {
     const programPt = this.micro.programPointAt(bar.t);
     if (programPt) {
       for (const s of this.shown.values()) if (s.config.visible && isProgramFlow(s.config.spec)) {
-        this.syncProgramFlow(s);
+        this.syncProgramFlow(s, true);
       }
     }
     const tapePt = this.micro.tapePointAt(bar.t);
@@ -2008,7 +2029,7 @@ export class IndicatorLayer {
     const brokerPt = this.micro.foreignBrokerPointAt(bar.t);
     if (brokerPt) {
       for (const s of this.shown.values()) if (s.config.visible && isForeignBrokerFlow(s.config.spec)) {
-        this.syncForeignBrokerFlow(s);
+        this.syncForeignBrokerFlow(s, true);
       }
     }
   }
@@ -2127,12 +2148,9 @@ export class IndicatorLayer {
     }
   }
 
-  private syncProgramFlow(s: Shown): void {
+  private syncProgramFlow(s: Shown, tail = false): void {
     const data = this.micro.programSeriesFor(s.config);
-    for (const line of s.lines) {
-      line.points = this.programLinePoints(line.id, data);
-      this.queue.push(line, { op: "set", points: line.points });
-    }
+    for (const line of s.lines) this.writeFlowLine(s, line, this.programLinePoints(line.id, data), tail);
   }
 
   private buildTapeVelocityPoints(line: Line, spec: TapeVelocitySpec): Point[] {
@@ -2210,20 +2228,14 @@ export class IndicatorLayer {
     return [];
   }
 
-  private syncForeignBrokerFlow(s: Shown): void {
+  private syncForeignBrokerFlow(s: Shown, tail = false): void {
     const data = this.micro.foreignBrokerSeriesFor(s.config);
-    for (const line of s.lines) {
-      line.points = this.foreignBrokerLinePoints(line.id, data);
-      this.queue.push(line, { op: "set", points: line.points });
-    }
+    for (const line of s.lines) this.writeFlowLine(s, line, this.foreignBrokerLinePoints(line.id, data), tail);
   }
 
-  private syncInvestorFlow(s: Shown): void {
+  private syncInvestorFlow(s: Shown, tail = false): void {
     const data = this.investors.seriesFor(s.config);
-    for (const line of s.lines) {
-      line.points = this.investorLinePoints(line.id, data);
-      this.queue.push(line, { op: "set", points: line.points });
-    }
+    for (const line of s.lines) this.writeFlowLine(s, line, this.investorLinePoints(line.id, data), tail);
   }
 
   private updateQuoteStatus(s: Shown): void {

@@ -556,6 +556,24 @@ export class Legend {
     this.fit("content");
   }
 
+  prependLayoutBars(added: readonly LegendBar[], first: LegendBar, last: LegendBar): boolean {
+    const head = emptyAlternatives();
+    added.forEach((bar, i) => this.putLayoutBar(head, i, bar, false));
+    const { layout } = this;
+    if (!layout.present || head.cells.length !== layout.cells.length) return false;
+    layout.price.close.prepend(head.price.close);
+    layout.price.change.prepend(head.price.change);
+    layout.price.time.prepend(head.price.time);
+    layout.price.fetched.prepend(head.price.fetched);
+    layout.price.future.prepend(head.price.future);
+    layout.cells.forEach((cell, i) => cell.values.prepend(head.cells[i]!.values));
+    layout.count += added.length;
+    this.putLayoutBar(layout, added.length, first, false);
+    this.putLayoutBar(layout, layout.count - 1, last, false);
+    this.fit("content");
+    return true;
+  }
+
   updateLayoutTail(from: number, bars: readonly LegendBar[]): boolean {
     if (from < 0 || from > this.layout.count || (from === 0 && !this.layout.present)) {
       this.setLayoutBars(bars);

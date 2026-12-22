@@ -86,3 +86,30 @@ test("syncAll은 모양 집합이 그대로면 버전을 올리지 않고 달라
   expect(tracked.shapeVersion).toBe(version + 1);
   expect(tracked.uniqueShapes().sort()).toEqual(["00,000", "000,000", "—"]);
 });
+
+test("앞에 붙인 추적 값은 처음부터 모두 넣은 것과 같은 값과 모양을 갖는다", () => {
+  const head = new TrackedValues();
+  head.setAll(["9,900", "100,000"]);
+  const tracked = new TrackedValues();
+  tracked.setAll(["71,200", "72,300"]);
+  const version = tracked.shapeVersion;
+  tracked.prepend(head);
+  expect(tracked.values).toEqual(["9,900", "100,000", "71,200", "72,300"]);
+  expect(tracked.uniqueShapes().sort()).toEqual(["0,000", "00,000", "000,000"]);
+  expect(tracked.shapeVersion).toBe(version + 1);
+  expect(tracked.setAt(1, "70,000")).toBe(true);
+  expect(tracked.values).toEqual(["9,900", "70,000", "71,200", "72,300"]);
+});
+
+test("앞에 붙인 선택 값은 빈 자리를 지키고 뒤쪽 자리의 값을 그대로 바꿀 수 있다", () => {
+  const head = new OptionalTrackedValues();
+  head.setAt(0, "");
+  head.setAt(1, "재생 시각 이후");
+  const tracked = new OptionalTrackedValues();
+  tracked.setAt(0, "");
+  tracked.setAt(1, "조회 값");
+  tracked.prepend(head);
+  expect([...tracked.values].sort()).toEqual(["재생 시각 이후", "조회 값"].sort());
+  expect(tracked.setAt(3, "")).toBe(true);
+  expect(tracked.values).toEqual(["재생 시각 이후"]);
+});

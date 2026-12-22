@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  lightweight-charts@5.2.1: 1d51810ebb9964e15ed1f45f33f5d6712b2f5bb540b826347476960c2a6e19f2
+  lightweight-charts@5.2.1: 3c2d30eac400f77eda64f7a1b8e535dcb0ad2852ced16926679851ee30e36c59
 
 importers:
 
@@ -34,7 +34,7 @@ importers:
         version: 5.107.1(@types/react@19.3.0)(react@19.3.1)
       lightweight-charts:
         specifier: ~5.2.1
-        version: 5.2.1(patch_hash=1d51810ebb9964e15ed1f45f33f5d6712b2f5bb540b826347476960c2a6e19f2)
+        version: 5.2.1(patch_hash=3c2d30eac400f77eda64f7a1b8e535dcb0ad2852ced16926679851ee30e36c59)
       pretendard:
         specifier: ^1.3.9
         version: 1.3.9
@@ -1440,7 +1440,7 @@ snapshots:
       lightningcss-win32-arm64-msvc: 1.33.0
       lightningcss-win32-x64-msvc: 1.33.0
 
-  lightweight-charts@5.2.1(patch_hash=1d51810ebb9964e15ed1f45f33f5d6712b2f5bb540b826347476960c2a6e19f2):
+  lightweight-charts@5.2.1(patch_hash=3c2d30eac400f77eda64f7a1b8e535dcb0ad2852ced16926679851ee30e36c59):
     dependencies:
       fancy-canvas: 2.1.0
 

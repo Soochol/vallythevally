@@ -127,6 +127,13 @@ export class TrackedValues {
     return changed;
   }
 
+  prepend(head: TrackedValues): void {
+    this.values.splice(0, 0, ...head.values);
+    let changed = false;
+    for (const value of head.values) if (this.shapes.add(value)) changed = true;
+    if (changed) this.version++;
+  }
+
   pushBeforeLast(value: string): boolean {
     if (this.values.length === 0) return this.push(value);
     const last = this.values[this.values.length - 1]!;
@@ -193,6 +200,11 @@ export class OptionalTrackedValues {
       if (removed !== "" && this.removeValue(removed)) changed = true;
     }
     return changed;
+  }
+
+  prepend(head: OptionalTrackedValues): void {
+    this.perIndex.splice(0, 0, ...head.perIndex);
+    for (const value of head.perIndex) if (value !== "") this.addValue(value);
   }
 
   private addValue(value: string): boolean {
