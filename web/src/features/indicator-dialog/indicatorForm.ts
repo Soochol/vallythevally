@@ -1,5 +1,6 @@
 import type { IndicatorSpec } from "../../chart/indicators/kinds";
 import {
+  defaultWidthFor,
   firstUnusedColor,
   type IndicatorColor,
   type IndicatorKind,
@@ -103,7 +104,7 @@ export function startDraft(editing: IndicatorConfig | null, kind: IndicatorKind)
   return {
     form: formFromSpec(KINDS[kind].defaults),
     colors: [],
-    width: 1,
+    width: defaultWidthFor(kind),
     placement: KINDS[kind].place,
     barOpacity: defaultBarOpacity(kind),
     ...(canOverlayPrice(kind) ? { overlayHeight: DEFAULT_VOLUME_OVERLAY_HEIGHT } : {}),

@@ -27,6 +27,7 @@ test("지표 종류별 스케일 도메인을 분류한다", () => {
   expect(scaleDomainOf({ kind: "quoteTotals", unit: "won" })).toBe("quote_won");
   expect(scaleDomainOf({ kind: "quoteTotals", unit: "density" })).toBe("quote_density");
   expect(scaleDomainOf({ kind: "quoteTotals", unit: "turnover" })).toBe("quote_minutes");
+  expect(scaleDomainOf({ kind: "quoteRatio" })).toBe("quote_ratio");
   expect(scaleDomainOf({ kind: "macd", fast: 12, slow: 26, signal: 9 })).toBe("oscillator_zero");
   expect(scaleDomainOf(PROG_BAR)).toBe("flow_won");
   expect(scaleDomainOf(PROG_CUM)).toBe("flow_won_cum");
@@ -80,6 +81,13 @@ test("같은 스케일 도메인은 우측 축을 공유하고 단위가 다른 
   expect(mixed.get("rsi")?.slot).toBe("overlay");
   expect(mixed.get("prog")?.slot).toBe("overlay");
   expect(priceScaleIdFor(config("prog", PROG_BAR), "overlay")).toBe("overlay:prog");
+
+  const withRatio = resolvePanelScales([
+    config("totals", { kind: "quoteTotals", unit: "density" }),
+    config("ratio", { kind: "quoteRatio" }),
+  ], "p1");
+  expect(withRatio.get("totals")?.slot).toBe("right");
+  expect(withRatio.get("ratio")?.slot).toBe("overlay");
 });
 
 test("좌측 축은 직접 지정한 지표만 쓰고 나머지 자동 배정보다 우선한다", () => {

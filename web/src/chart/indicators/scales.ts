@@ -7,6 +7,7 @@ export const SCALE_DOMAINS = [
   "quote_won",
   "quote_density",
   "quote_minutes",
+  "quote_ratio",
   "oscillator_zero",
   "flow_won",
   "flow_won_cum",
@@ -54,6 +55,8 @@ export function scaleDomainOf(spec: IndicatorSpec): ScaleDomain {
         case "turnover":
           return "quote_minutes";
       }
+    case "quoteRatio":
+      return "quote_ratio";
     case "macd":
       return "oscillator_zero";
     case "tickCvd":

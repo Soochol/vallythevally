@@ -1,6 +1,6 @@
 import { useEffect, useId, useState, useSyncExternalStore } from "react";
 import type { MaMethod } from "../../api/generated/MaMethod";
-import { applyPrimaryColor, colorLine, editablePartsOf, indicatorCssColor, isDashedIndicatorColor, isFlow, KINDS, partColor, setPartColor, shownColor } from "../../chart/indicators/kinds";
+import { applyPrimaryColor, colorLine, editablePartsOf, hasLineWidth, indicatorCssColor, isDashedIndicatorColor, isFlow, KINDS, partColor, setPartColor, shownColor } from "../../chart/indicators/kinds";
 import { loadValidator } from "../../chart/indicators/validate";
 import { BAR_OPACITY_MAX, BAR_OPACITY_MIN, DEFAULT_ICHIMOKU_STYLE, DEFAULT_VOLUME_OVERLAY_HEIGHT, ICHIMOKU_CLOUD_OPACITY_MAX, ICHIMOKU_CLOUD_OPACITY_MIN, VOLUME_OVERLAY_HEIGHT_MAX, VOLUME_OVERLAY_HEIGHT_MIN, VOLUME_OVERLAY_HEIGHT_STEP, type IchimokuStyle, type LineWidth } from "../../chart/settings";
 import { readChartBackgroundHex } from "../../chart/theme";
@@ -83,9 +83,10 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
   const setText = (key: string, value: string) => onChange({ ...draft, form: { ...draft.form, text: { ...draft.form.text, [key]: value } } });
   const setEnabled = (key: string, on: boolean) => onChange({ ...draft, form: { ...draft.form, enabled: { ...draft.form.enabled, [key]: on } } });
   const lined = colorLine(spec) !== null;
+  const showWidth = hasLineWidth(spec);
   const showValues = only !== "line";
   const showLine = only !== "values" && lined;
-  const showColors = only !== "values" && (lined || partControls.length > 0);
+  const showColors = only !== "values" && (showWidth || partControls.length > 0);
   const notice = showValues ? indicatorPeriodNotice(kind) : null;
   const chartBg = themeKey ? readChartBackgroundHex() : "";
   const css = indicatorCssColor(color, chartBg);
@@ -320,8 +321,8 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
       </section>}
       {showColors && (
         <section aria-labelledby={`${ids}-line`} className="ind-form-sec">
-          <h4 id={`${ids}-line`} className="ind-form-heading">{lined ? "선" : "색"}</h4>
-          {lined && <>
+          <h4 id={`${ids}-line`} className="ind-form-heading">{showWidth ? "선" : "색"}</h4>
+          {showWidth && (
             <Row label="선 굵기">
               <div role="group" aria-label="굵기" className="grid w-full grid-cols-5 gap-1">
                 {WIDTHS.map(([width, name]) => <button key={width} type="button" aria-label={name} aria-pressed={draft.width === width} className="ind-form-width" onClick={() => onChange({ ...draft, width })}>
@@ -329,6 +330,8 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
                 </button>)}
               </div>
             </Row>
+          )}
+          {lined && (
             <ColorTable
               label="선 색"
               value={color}
@@ -339,7 +342,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
               adaptContrast
               onChange={(next) => onChange({ ...draft, colors: applyPrimaryColor(spec, draft.colors, next) })}
             />
-          </>}
+          )}
           {partControls.map((part) => (
             <ColorTable
               key={part.id}

@@ -33,9 +33,9 @@ import { QuoteDepthHeatmap, type QuoteDepthLayer } from "../quotes/heatmap";
 import type { IndicatorConfig } from "../settings";
 import { resolvePartColor, type ThemeTokens } from "../theme";
 import { isIntraday } from "../../lib/time";
-import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteTotals, specName } from "./kinds";
+import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, specName, usesQuoteTotalsFeed } from "./kinds";
 import type { IndicatorRow, LegendValue, PriceLegendValues } from "./layer";
-import { avgTurnoverPerMinAt, barIndexAt, formatQuoteTotalValue, periodMinutes, quoteTotalValue } from "./quoteTotals";
+import { avgTurnoverPerMinAt, barIndexAt, formatQuoteRatio, formatQuoteTotalValue, periodMinutes, quoteTotalValue, readQuoteRatio } from "./quoteTotals";
 
 export interface QuoteTarget {
   readonly symbol: SymbolCode;
@@ -205,7 +205,7 @@ export class QuoteIndicatorController {
     const configs = this.host.configs();
     const eligible = target !== null && target.venue !== null && !isIndexCode(target.symbol) && isIntraday(target.period);
 
-    const totalsWanted = eligible && configs.some((c) => isQuoteTotals(c.spec) && c.visible);
+    const totalsWanted = eligible && configs.some((c) => usesQuoteTotalsFeed(c.spec) && c.visible);
     this.totalsActive = totalsWanted;
     if (!totalsWanted) {
       this.totalsFeed.open(null);
@@ -414,6 +414,42 @@ export class QuoteIndicatorController {
       values = [{ text: "—", color: tokens.down }, { text: "—", color: tokens.up }];
     }
     return { id: config.id, name: specName(config.spec), color: tokens.down, values, state: "ok", panel };
+  }
+
+  ratioRow(
+    config: IndicatorConfig,
+    time: UnixSeconds | null,
+    tokens: ThemeTokens,
+    panel: IndicatorRow["panel"],
+  ): IndicatorRow {
+    const askColor = resolvePartColor(config, "ask", tokens);
+    const bidColor = resolvePartColor(config, "bid", tokens);
+    if (!config.visible || !isQuoteRatio(config.spec)) {
+      return { id: config.id, name: specName(config.spec), color: askColor, values: [], state: "hidden", panel };
+    }
+    const view = this.totalsView();
+    const pt = time !== null && view ? view.at(time) : undefined;
+    const qState = view?.state ?? "loading";
+    if (qState === "loading" && !pt) {
+      return { id: config.id, name: specName(config.spec), color: askColor, values: [], state: "pending", panel };
+    }
+    const statusText = quoteStateMessage(qState);
+    if (statusText !== null) {
+      return { id: config.id, name: specName(config.spec), color: askColor, values: [{ text: statusText, color: tokens.text2 }], state: "ok", panel };
+    }
+    const reading = readQuoteRatio(pt);
+    switch (reading.kind) {
+      case "value": {
+        const color = reading.ratio >= 1 ? askColor : bidColor;
+        return { id: config.id, name: specName(config.spec), color, values: [{ text: formatQuoteRatio(reading.ratio), color }], state: "ok", panel };
+      }
+      case "noBid":
+        return { id: config.id, name: specName(config.spec), color: askColor, values: [{ text: "매수 잔량 없음", color: tokens.text2 }], state: "ok", panel };
+      case "noAsk":
+        return { id: config.id, name: specName(config.spec), color: bidColor, values: [{ text: "매도 잔량 없음", color: tokens.text2 }], state: "ok", panel };
+      case "empty":
+        return { id: config.id, name: specName(config.spec), color: askColor, values: [], state: "ok", panel };
+    }
   }
 
   depthRow(config: IndicatorConfig, time: UnixSeconds | null, tokens: ThemeTokens): IndicatorRow {

@@ -556,6 +556,14 @@ test("총잔량 설정을 저장했다가 그대로 읽고 unit이 없거나 모
   expect(readSpecShape({ kind: "quoteTotals", unit: "unknown" })).toEqual({ kind: "quoteTotals", unit: "shares" });
   expect(readSpecShape({ kind: "quoteTotals", unit: "won" })).toEqual({ kind: "quoteTotals", unit: "won" });
   expect(readSpecShape({ kind: "quoteTotals", unit: "turnover" })).toEqual({ kind: "quoteTotals", unit: "turnover" });
+
+  const ratioSettings: ChartSettings = {
+    ...SAVED_CHART_BASE_SETTINGS,
+    indicators: [{ id: "ratio", spec: { kind: "quoteRatio" }, panel: "quotes", visible: true, style: { colors: ["down", "up"], width: 2 } }],
+    panels: [{ id: "quotes", stretch: 0.25 }],
+  };
+  expect(parseChartSettings(JSON.parse(JSON.stringify(ratioSettings)))).toEqual(ratioSettings);
+  expect(readSpecShape({ kind: "quoteRatio" })).toEqual({ kind: "quoteRatio" });
 });
 
 test("히트맵 설정을 저장했다가 그대로 읽고 구버전 spec 색은 style.colors로 옮기며 틀린 값은 거절한다", () => {

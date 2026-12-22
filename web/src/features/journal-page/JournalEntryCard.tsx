@@ -204,7 +204,7 @@ function axisBody(axis: PatternAxisId, ctx: EntryContext): ReactNode {
           {ctx.book.state === "measured" && <BookLadder ctx={ctx} />}
           <Values
             items={[
-              ["총잔량 비 (매도÷매수)", times(read.totalRatio)],
+              ["호가비 (매도÷매수)", times(read.totalRatio)],
               ["1~3호가 비", times(read.nearRatio)],
               ["체결 직전 호가", ctx.book.snapshotAgeMs === null ? null : `${(ctx.book.snapshotAgeMs / 1000).toFixed(1)}초 전`],
             ]}
