@@ -982,3 +982,13 @@ test.describe("390px", () => {
     expect(errors).toEqual([]);
   });
 });
+
+test("1024px에서 목록을 열어도 탭 줄이 잘리지 않는다", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 768 });
+  for (const url of ["/etf?tab=overlap&basket=444200,091160", "/etf?code=444200&tab=similar"]) {
+    await page.goto(url);
+    await expect(page.locator('.etf-layout[data-rail="open"] .etf-scope-tab[aria-selected="true"]')).toBeVisible();
+    const hidden = await page.locator(".etf-scope-tabs").evaluate((tabs) => tabs.scrollWidth - tabs.clientWidth);
+    expect(hidden, url).toBe(0);
+  }
+});

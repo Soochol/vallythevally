@@ -552,6 +552,11 @@
   .etf-hide-m { display: none; }
 }
 
+@container etf-main (width < 40rem) {
+  .etf-scope-group { padding-right: var(--s1); }
+  .etf-scope-group:last-child { padding-right: 0; }
+  .etf-scope-group + .etf-scope-group { padding-left: var(--s2); }
+}
 @container etf-main (width < 56.25rem) {
   .etf-acc-spot { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(168px, 44%); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: var(--s1); }
   .etf-acc-spot-card { scroll-snap-align: start; }
