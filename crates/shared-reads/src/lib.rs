@@ -608,12 +608,15 @@ async fn themes_of(state: &HeatmapState, account: AccountId) -> Result<HeatmapTh
     }
 }
 
-async fn heatmap_board(State(state): State<HeatmapState>, Extension(account): Extension<ReadAccount>, Query(q): Query<HashMap<String, String>>) -> Response {
+async fn heatmap_board(State(state): State<HeatmapState>, account: Option<Extension<ReadAccount>>, Query(q): Query<HashMap<String, String>>) -> Response {
     let themes = match reads::heatmap_source_is_kiwoom(&q) {
         true => HeatmapThemes { themes: Vec::new(), revision: Revision(0) },
-        false => match themes_of(&state, account.0).await {
-            Ok(themes) => themes,
-            Err(failure) => return failure.into_response(),
+        false => match account {
+            Some(Extension(account)) => match themes_of(&state, account.0).await {
+                Ok(themes) => themes,
+                Err(failure) => return failure.into_response(),
+            },
+            None => return reads::signed_out().into_response(),
         },
     };
     let directory = state.reads.symbols.updates().borrow().clone();

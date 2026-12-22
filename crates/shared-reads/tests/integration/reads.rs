@@ -301,6 +301,24 @@ async fn an_account_without_a_theme_document_gets_an_empty_board() {
 }
 
 #[tokio::test]
+async fn kiwoom_heatmap_board_answers_without_an_account_while_personal_board_requires_sign_in() {
+    let dir = work_dir();
+    let reads = Reads::new(&config(dir.path()), clock()).unwrap();
+    let app = reads.router(Some(Arc::new(Themes(json!({"revision": 1, "themes": [{"id": "t1", "name": "개인", "symbols": ["005930"]}]})))));
+    let kiwoom = app.clone().oneshot(Request::get("/api/heatmap/board?source=kiwoom").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(kiwoom.status(), 200);
+    let kiwoom_body: Value = serde_json::from_slice(&to_bytes(kiwoom.into_body(), 1 << 20).await.unwrap()).unwrap();
+    assert_eq!(kiwoom_body["source"], "kiwoom", "{kiwoom_body}");
+
+    for path in ["/api/heatmap/board", "/api/heatmap/board?source=mine"] {
+        let response = app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), 401, "{path}");
+        let body: Value = serde_json::from_slice(&to_bytes(response.into_body(), 1 << 20).await.unwrap()).unwrap();
+        assert_eq!(body["error"]["code"], "signed_out", "{path}: {body}");
+    }
+}
+
+#[tokio::test]
 async fn the_screener_runs_only_from_shared_data_and_never_reaches_a_broker() {
     let h = Harness::with(|dir| ReadsConfig { screener_db: Some(screener_copy(dir)), ..config(dir) }, None);
     write_symbols(h.shared());

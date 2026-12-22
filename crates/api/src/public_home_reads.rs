@@ -40,12 +40,17 @@ fn is_public_quotes_query(query: Option<&str>) -> bool {
     count > 0
 }
 
+fn is_public_heatmap_board_query(query: Option<&str>) -> bool {
+    unique_query_param(query, "source").is_some_and(|source| source == "kiwoom")
+}
+
 pub(crate) fn is_public_home_read(method: &Method, path: &str, query: Option<&str>) -> bool {
     match *method {
         Method::GET => match path {
-            "/api/market-overview/index" | "/api/market-overview/flow" | "/api/market-overview/sectors" => true,
+            "/api/market-overview/index" | "/api/market-overview/flow" | "/api/market-overview/sectors" | "/api/etf/flows" => true,
             "/api/bars" => is_public_bars_query(query),
             "/api/quotes" => is_public_quotes_query(query),
+            "/api/heatmap/board" => is_public_heatmap_board_query(query),
             _ => is_single_symbol_path(path),
         },
         Method::POST => path == "/api/rankings",
@@ -75,6 +80,11 @@ mod tests {
             (Method::GET, "/api/quotes", Some("symbols=IDX:001,IDX:101")),
             (Method::GET, "/api/quotes", Some("symbols=IDX:001,%20IDX:101")),
             (Method::GET, "/api/quotes", Some("symbols=IDX%3A001%2CIDX%3A101")),
+            (Method::GET, "/api/heatmap/board", Some("source=kiwoom")),
+            (Method::GET, "/api/heatmap/board", Some("source=kiwoom&venue=krx&order=rate")),
+            (Method::GET, "/api/heatmap/board", Some("venue=combined&order=traded&source=kiwoom")),
+            (Method::GET, "/api/etf/flows", None),
+            (Method::GET, "/api/etf/flows", Some("window=5&direction=inflow&scope=all&sort=amount&limit=20")),
         ] {
             assert!(is_public_home_read(&method, path, query), "{method} {path}?{query:?}");
         }
@@ -103,6 +113,14 @@ mod tests {
             ("/api/quotes", Some("symbols=IDX:001,,IDX:101")),
             ("/api/quotes", Some("symbols=IDX:001&symbols=005930")),
             ("/api/quotes", Some("symbols=IDX:001&symbols=IDX:101")),
+            ("/api/heatmap/board", None),
+            ("/api/heatmap/board", Some("venue=krx&order=rate")),
+            ("/api/heatmap/board", Some("source=mine")),
+            ("/api/heatmap/board", Some("source=other")),
+            ("/api/heatmap/board", Some("source=")),
+            ("/api/heatmap/board", Some("source=kiwoom&source=mine")),
+            ("/api/heatmap/board", Some("source=kiwoom&source=kiwoom")),
+            ("/api/heatmap/board", Some("source=KIWOOM")),
         ] {
             assert!(!is_public_home_read(&Method::GET, path, query), "GET {path}?{query:?}");
         }
@@ -134,6 +152,18 @@ mod tests {
             (Method::POST, "/api/backtest/run", None),
             (Method::POST, "/api/patterns/similar", None),
             (Method::GET, "/api/heatmap/board", None),
+            (Method::POST, "/api/heatmap/board", Some("source=kiwoom")),
+            (Method::GET, "/api/heatmap/flow", None),
+            (Method::GET, "/api/etf/funds", None),
+            (Method::GET, "/api/etf/funds/091160", None),
+            (Method::GET, "/api/etf/funds/091160/shares", None),
+            (Method::GET, "/api/etf/funds/091160/history", None),
+            (Method::GET, "/api/etf/funds/091160/changes", None),
+            (Method::GET, "/api/etf/funds/091160/similar", None),
+            (Method::GET, "/api/etf/stocks/005930", None),
+            (Method::GET, "/api/etf/accumulation", None),
+            (Method::GET, "/api/etf/flows/", None),
+            (Method::POST, "/api/etf/flows", None),
             (Method::GET, "/api/market-overview/turnover", Some("market=kospi")),
             (Method::GET, "/api/market-overview/flow/intraday", Some("market=kospi")),
             (Method::GET, "/api/market-overview/pro", Some("market=kospi")),
