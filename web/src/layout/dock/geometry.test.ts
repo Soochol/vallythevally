@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { DENSITY_SCALE } from "../../persist/density";
 import { minWindowSize } from "../canvas/geometry";
-import { contentMinSize, DOCK_MIN_HEIGHT, DOCK_TABS_HEIGHT, dockWindowMinSize, isLadderKind, mergedHeadSaving, WINDOW_HEAD_HEIGHT, WINDOW_KIND_LIST, windowId, type WindowKind, type WindowRef } from "../kinds";
+import { contentMinSize, DOCK_MIN_HEIGHT, dockWindowMinSize, isLadderKind, mergedHeadSaving, WINDOW_HEAD_HEIGHT, WINDOW_KIND_LIST, windowId, type WindowKind, type WindowRef } from "../kinds";
 import type { DockNode, DockPlacement, Rect } from "../placement";
 import { leadRange } from "./axis";
 import { dockMinSize, drawDock, dropTarget, EDGE_ZONE_SHARE, heldMinSize, layoutDock, moveDivider, tabsMinSize, type DockSpace } from "./geometry";
@@ -57,14 +57,13 @@ test("묶음의 최소 크기는 탭 최소 크기의 큰 값이고, 나눔은 �
 test("도킹 최소 높이는 10호가·호가주문을 빼고 모두 120px이고, 캔버스·부유 최소 크기는 변하지 않는다", () => {
   const expectedLadderDockH = {
     book: { nano: 376, micro: 440, ultra: 480, compact: 540, normal: 600, spacious: 680 },
-    order: { nano: 424, micro: 488, ultra: 528, compact: 596, normal: 656, spacious: 736 },
+    order: { nano: 428, micro: 492, ultra: 532, compact: 600, normal: 660, spacious: 740 },
   } as const;
   for (const kind of WINDOW_KIND_LIST) {
     if (isLadderKind(kind)) {
       for (const { value: density } of DENSITY_SCALE) {
         const content = contentMinSize(kind, density);
         expect(dockWindowMinSize(kind, density)).toEqual({ w: content.w, h: expectedLadderDockH[kind][density] });
-        expect(dockWindowMinSize(kind, density).h).toBe(content.h + DOCK_TABS_HEIGHT);
       }
     } else {
       expect(dockWindowMinSize(kind)).toEqual({ w: contentMinSize(kind).w, h: DOCK_MIN_HEIGHT });

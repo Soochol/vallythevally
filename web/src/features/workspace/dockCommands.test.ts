@@ -111,7 +111,7 @@ test("부족한 축에 따라 높이·폭·둘 다 부족 문구를 명사형으
   const cases: { layout: DockPlacement; command: DockCommand; base: DockSpace; label: string }[] = [
     { layout: dock, command: { kind: "group-edge", window: screener, group: "g1", edge: "bottom" }, base: { ...space, area: { w: 1256, h: 240 } }, label: "높이 6px 부족" },
     { layout: dock, command: { kind: "group-edge", window: screener, group: "g1", edge: "right" }, base: { ...space, area: { w: 700, h: 500 } }, label: "폭 92px 부족" },
-    { layout: bothDock, command: { kind: "group-edge", window: book, group: "gTrades", edge: "right" }, base: { area: { w: 600, h: 808 }, gap: 8, windows: bothRefs }, label: "폭 116px·높이 336px 부족" },
+    { layout: bothDock, command: { kind: "group-edge", window: book, group: "gTrades", edge: "right" }, base: { area: { w: 600, h: 808 }, gap: 8, windows: bothRefs }, label: "폭 116px·높이 340px 부족" },
   ];
 
   for (const { layout, command, base, label } of cases) {
@@ -220,9 +220,9 @@ test("하나뿐인 탭을 다른 묶음에 끌다 막히면 미리보기 사각�
   const onScreenOrder = layoutDock(layout.root, at.area, at.gap).groups.find(({ group }) => group.id === "gOrder")!.rect;
   const plan = evaluateDock(layout, { kind: "group-edge", window: book, group: "gOrder", edge: "bottom", level: 0 }, at);
   if (plan.kind !== "blocked") throw new Error("10호가를 호가주문 아래에 놓는 자리가 막히지 않았습니다");
-  expect(plan.label).toBe("높이 336px 부족");
+  expect(plan.label).toBe("높이 340px 부족");
   expect(plan.hint).toEqual({
-    shortage: { w: 0, h: 336 },
+    shortage: { w: 0, h: 340 },
     openEdges: ["left", "right"],
     sub: "왼쪽·오른쪽 가능 · 가운데는 탭",
     scope: "group",

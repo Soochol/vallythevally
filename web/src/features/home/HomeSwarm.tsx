@@ -48,8 +48,8 @@ export function HomeSwarm({
           ? "settle"
           : "still";
     shown.current = { stocks, replays };
-    setHot(null);
     painter.current?.show({ stocks, width, height, top }, motion);
+    setHot((current) => (motion === "settle" && current !== null ? (painter.current?.restingNode(current.stock.code) ?? null) : null));
   }, [stocks, width, height, top, animate, replays]);
 
   useEffect(() => painter.current?.repaint(), [theme]);

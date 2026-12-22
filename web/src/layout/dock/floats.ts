@@ -1,6 +1,6 @@
 import { placeNewWindow } from "../canvas/arrange";
 import { drawRatioRect, effectiveMinWindowSize, keepHeadInArea, toRatio, type Area, type Size } from "../canvas/geometry";
-import { mergedHeadSaving, type WindowId, type WindowRef } from "../kinds";
+import { tabLineHeight, type WindowId, type WindowRef } from "../kinds";
 import { nextFloatId, type DockFloat, type DockPlacement, type Rect } from "../placement";
 import { defaultDock, fitDock, promoteFirstFloat, type WindowList } from "./fit";
 import { layoutDock, type DockSpace } from "./geometry";
@@ -30,7 +30,7 @@ export function floatMinSize(float: DockFloat, windows: readonly WindowRef[], ar
     if (!ref) continue;
     const min = effectiveMinWindowSize(ref.kind, area, ref.ladderDensity, ref.minWidth);
     if (min.w > w) w = min.w;
-    const tabbedHeight = float.tabs.length > 1 ? Math.min(min.h + mergedHeadSaving(ref.kind), Math.max(min.h, area.h)) : min.h;
+    const tabbedHeight = float.tabs.length > 1 ? Math.min(min.h + tabLineHeight(ref.kind), Math.max(min.h, area.h)) : min.h;
     if (tabbedHeight > h) h = tabbedHeight;
   }
   return { w, h };

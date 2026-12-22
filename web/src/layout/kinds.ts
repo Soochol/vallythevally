@@ -3,6 +3,7 @@ import { DEFAULT_DENSITY, densitySpec, type Density } from "../persist/density";
 
 export const WINDOW_HEAD_HEIGHT = 28;
 const MERGED_HEAD_HEIGHT = 40;
+const TABBED_HEAD_HEIGHT = 64;
 export const DOCK_TABS_HEIGHT = 32;
 export const DOCK_MIN_HEIGHT = 120;
 export const WINDOW_BORDER_X = 2;
@@ -128,6 +129,8 @@ const LADDER_HEAD_HEIGHT: Readonly<Record<LadderKind, number>> = { book: BOOK_HE
 export const mergedHeadSaving = (kind: WindowKind): number =>
   isLadderKind(kind) ? WINDOW_HEAD_HEIGHT + LADDER_HEAD_HEIGHT[kind] - MERGED_HEAD_HEIGHT : 0;
 
+export const tabLineHeight = (kind: WindowKind): number => (isLadderKind(kind) ? TABBED_HEAD_HEIGHT - MERGED_HEAD_HEIGHT : 0);
+
 export const contentMinSize = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY, minWidth?: number): WindowKindSpec["minSize"] => {
   const { minSize, minSizeByDensity } = kindSpec(kind);
   const base = minSizeByDensity?.[ladderDensity] ?? minSize;
@@ -136,7 +139,7 @@ export const contentMinSize = (kind: WindowKind, ladderDensity: Density = DEFAUL
 
 export const dockWindowMinSize = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY, minWidth?: number): WindowKindSpec["minSize"] => {
   const content = contentMinSize(kind, ladderDensity, minWidth);
-  return isLadderKind(kind) ? { w: content.w, h: content.h + DOCK_TABS_HEIGHT } : { w: content.w, h: DOCK_MIN_HEIGHT };
+  return isLadderKind(kind) ? { w: content.w, h: content.h + Math.max(DOCK_TABS_HEIGHT, TABBED_HEAD_HEIGHT - LADDER_HEAD_HEIGHT[kind]) } : { w: content.w, h: DOCK_MIN_HEIGHT };
 };
 
 export const comfortableDockMinHeight = (kind: WindowKind, ladderDensity: Density = DEFAULT_DENSITY): number =>

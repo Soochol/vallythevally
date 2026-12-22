@@ -15,7 +15,7 @@ import { useAccountStore } from "../stores/account";
 import { currentActionKeys } from "../stores/ui";
 import { activeTapeMatrixWindow, tapeCellSearchTarget } from "./tape-matrix/tapeCellSearch";
 
-const CHART_CELL = "section[aria-label^='칸 ']";
+const CHART_CELL = "section[aria-label^='칸 '], [data-legend-head]";
 
 function opensHotkeySheet(e: KeyboardEvent): boolean {
   return e.code === "Slash" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof Element && e.target.closest(CHART_CELL));

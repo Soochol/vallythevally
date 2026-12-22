@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { minWindowSize } from "../src/layout/canvas/geometry";
-import { contentMinSize, DOCK_TABS_HEIGHT } from "../src/layout/kinds";
+import { dockWindowMinSize } from "../src/layout/kinds";
 import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { DENSITY_SCALE, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
@@ -230,7 +230,7 @@ for (const kind of ["book", "order"] as const) {
       }
     });
 
-    test(`도킹 ${kind} 경계 끌기가 ${slice.name}에서 본문 최소 높이+탭 32px에 멈추고 스크롤바 없이 20행이 모두 보인다`, async ({ page, scenario }) => {
+    test(`도킹 ${kind} 경계 끌기가 ${slice.name}에서 최소 높이에 멈추고 스크롤바 없이 20행이 모두 보인다`, async ({ page, scenario }) => {
       await openDockColumn(page, scenario, kind, { density: slice.densities[0], viewport: { width: 1440, height: 1080 }, ratio: 0.2 });
       const pane = dockGroup(page, "g2");
       const divider = page.locator(".dock-divider").first();
@@ -240,7 +240,7 @@ for (const kind of ["book", "order"] as const) {
           await pickDensityInSettings(page, kind, density);
         }
         await dragBy(page, divider, 0, 500);
-        const expected = contentMinSize(kind, density).h + DOCK_TABS_HEIGHT;
+        const expected = dockWindowMinSize(kind, density).h;
         await expect.poll(async () => Math.round((await pane.boundingBox())!.height)).toBe(expected);
 
         await expect.poll(async () => {

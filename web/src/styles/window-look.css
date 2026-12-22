@@ -20,6 +20,12 @@
   @container (width < 320px) {
     [data-kind=order] .window-head-slot[data-head-slot=inline] .win-text-btn > svg { display:none; }
   }
+  @container (width < 360px) {
+    [data-kind=themes] .window-head-slot[data-head-slot=inline] .ui-live-status > span:not(.ui-live-dot) { display:none; }
+  }
+  @container (width < 300px) {
+    .window-head-slot[data-head-slot=inline] .news-scope { --ui-seg-min-w:0; --ui-seg-px:var(--s1); }
+  }
   @container (width < 280px) {
     [data-kind=watchlist] .window-head-slot[data-head-slot=title] > :not(:first-child) { display:none; }
     [data-kind=watchlist] .window-head-slot[data-head-slot=inline] { gap:0; }
@@ -32,8 +38,8 @@
   :is(.window-head, .tabbed-head-line) .watch-list-picker { margin:0; }
   .window-kind { flex:0 100 auto; min-width:0; overflow:hidden; color:var(--text-3); font-size:var(--fs-s); text-overflow:ellipsis; white-space:nowrap; }
   .window-head-slot[data-head-slot=title] { flex:0 1 auto; min-width:0; }
-  .window-head-slot[data-head-slot=title], .window-head-slot[data-head-slot=title] :not(button, button *, input, select, a, a *, [title], [popover], [popover] *) { pointer-events:none; }
-  .window-head-slot[data-head-slot=title] :is(button, input, select, a, [title], [popover]) { pointer-events:auto; }
+  .window-head-slot:is([data-head-slot=title], [data-head-slot=inline]) { pointer-events:none; }
+  .window-head-slot:is([data-head-slot=title], [data-head-slot=inline]) :is(button, input, select, label, a, [tabindex], [title], [popover]) { pointer-events:auto; }
   .window-head-slot[data-head-slot=title] [data-legend-head] { gap:var(--s2); padding:0; background:none; }
   .window-head-slot[data-head-slot=title] [data-legend-head] .inline-sym-trigger { font-size:var(--fs-m); font-weight:600; }
   .window-head-slot[data-head-slot=title] :is([data-legend-time], [data-legend-sub]) { display:none; }
@@ -68,6 +74,9 @@
     .win-toolbar > .ui-seg:first-child > .ui-seg-item:first-child { min-width:0; }
     .win-text-btn:not(:hover) { background:none; box-shadow:none; color:var(--text-3); font-weight:400; }
     .win-text-btn:is([aria-pressed=true], [aria-expanded=true]) { background:none; color:var(--text); font-weight:600; }
+    .win-text-btn[data-tone=danger] { color:var(--danger); }
+    .win-text-btn:disabled { color:var(--text-off); }
+    .win-text-btn:focus-visible, .chart-period-seg .ui-seg-item:focus-visible { box-shadow:var(--ring-focus); }
     :is(.btn, .btn-ghost):not(:hover) { border-color:transparent; background:none; box-shadow:none; }
     .win-tag { padding:0; background:none; color:var(--text-3); }
   }

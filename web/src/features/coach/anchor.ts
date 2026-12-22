@@ -49,7 +49,7 @@ export function selectorsForCoachStep(stepId: CoachStepId, menuOpen: boolean): S
         ? { mode: "union", selectors: ["[data-layout-trigger]", ".ws-pop"] }
         : { mode: "union", selectors: ["[data-layout-trigger]"] };
     case "watchlist":
-      return { mode: "union", selectors: ['aside[aria-label="관심종목"]'] };
+      return { mode: "union", selectors: ['aside[aria-label="관심종목"]', '[data-kind="watchlist"] :is(.tabbed-head-line, .window-head)'] };
     case "rail":
       return { mode: "union", selectors: ['nav[aria-label="옆 막대"]'] };
     case "settings":

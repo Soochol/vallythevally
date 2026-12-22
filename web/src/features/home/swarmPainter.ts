@@ -55,6 +55,7 @@ export interface SwarmPainter {
   show(scene: SwarmScene, motion: SwarmMotion): void;
   repaint(): void;
   nodeAt(x: number, y: number): SwarmNode | null;
+  restingNode(code: string): SwarmNode | null;
   focus(code: string | null): void;
   destroy(): void;
 }
@@ -278,7 +279,8 @@ export function createSwarmPainter(canvas: HTMLCanvasElement, onSettled: (settle
       font = getComputedStyle(canvas).fontFamily;
       schedule();
     },
-    nodeAt: (x, y) => (duration > 0 ? null : nearestNode(drawn, x, y, HOVER_SLACK_PX)),
+    nodeAt: (x, y) => (duration > 0 && running === "intro" ? null : nearestNode(duration > 0 ? dots : drawn, x, y, HOVER_SLACK_PX)),
+    restingNode: (code) => dots.find((dot) => dot.stock.code === code) ?? null,
     focus(code) {
       if (focused === code) return;
       focused = code;
