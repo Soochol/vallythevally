@@ -65,7 +65,6 @@ test("오늘 조회 뒤 실시간 행이 오면 첫 실시간 시각 이후 조�
   await waitFor(() => expect(times(result.current.lines)).toEqual(["history:09:00:00", "history:09:03:00", "live:09:05:00"]));
   expect(result.current.latest?.netQty).toBe(50);
   expect(result.current.trend).toEqual([10, 30, 50]);
-  expect(result.current.fallbackDate).toBeNull();
 });
 
 test("조회보다 먼저 온 실시간 행은 바로 보이고, 조회가 실시간보다 최신이면 조회를 보인다", async () => {
@@ -133,16 +132,14 @@ test("다시 보이면 조회를 새로 받는 동안 이전 값을 유지하고
   expect(times(result.current.lines)).toEqual(["history:09:00:00", "history:09:20:00"]);
 });
 
-test("지난 날 조회는 날짜를 알리고, 오늘 실시간 행이 오면 지난 날 행을 버리고 조회를 다시 받는다", async () => {
+test("지난 날 조회를 보이다가, 오늘 실시간 행이 오면 지난 날 행을 버리고 조회를 다시 받는다", async () => {
   const route = routeJson(() => timeline([point("15:20:00", 10), point("15:30:00", 30)], { date: "20261214" }));
   const feed = fakeFeedSocket();
   const { result } = renderTape({ active: true, socket: feed.socket, older: true });
-  await waitFor(() => expect(result.current.fallbackDate).toBe("20261214"));
-  expect(result.current.latest?.netQty).toBe(30);
+  await waitFor(() => expect(result.current.latest?.netQty).toBe(30));
 
   act(() => feed.emit(programFrame(liveRow("09:01:00", 5, 5))));
   await waitFor(() => expect(times(result.current.lines)).toEqual(["live:09:01:00"]));
-  expect(result.current.fallbackDate).toBeNull();
   expect(result.current.loadOlder).toBeUndefined();
   await waitFor(() => expect(route.historyCalls()).toBe(2));
 });

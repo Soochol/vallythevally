@@ -70,7 +70,7 @@ const shown = (locator: Locator) => locator.evaluateAll((els) => els.filter((el)
 
 const clippedTexts = (root: Locator) => root.evaluate((rootEl) => {
   const cut: string[] = [];
-  for (const el of rootEl.querySelectorAll<HTMLElement>(".mw-qty-value, .mw-px-num, .mw-head-name, .mw-head-price, .mw-footer-side b, .tr-time, .tr-price, .tr-qty, .pg-summary .win-figure-value, .pg-date, .pg-time, .pg-change em")) {
+  for (const el of rootEl.querySelectorAll<HTMLElement>(".mw-qty-value, .mw-px-num, .mw-head-name, .mw-head-price, .mw-footer-side b, .tr-time, .tr-price, .tr-qty, .pg-summary .win-figure-value, .pg-time, .pg-change em")) {
     if (el.getClientRects().length === 0 || !el.textContent) continue;
     const box = el.getBoundingClientRect();
     let clip = el.parentElement;
@@ -239,7 +239,7 @@ test("프로그램 체결은 폭 240px보다 좁으면 현재가 열을 숨기�
   await shot(page, info, "program", "program-W1");
 });
 
-test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서 금액·접미를 접어 헤더·배지·표가 겹치거나 넘치지 않는다", async ({ page, scenario }, info) => {
+test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서도 순매수·추이·표가 겹치거나 넘치지 않는다", async ({ page, scenario }, info) => {
   seed(scenario, { ...SPREAD, program: { x: 0.57, y: 0.46, w: 0.01, h: 0.01 } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-trades`, {
     body: {
@@ -272,20 +272,16 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   const trend = program.getByTestId("program-trend");
   const trendWidth = () => trend.evaluate((el) => Math.round(el.getBoundingClientRect().width));
   await expect(trend).toBeVisible();
-  await expect.poll(trendWidth).toBe(36);
+  await expect.poll(trendWidth).toBe(37);
   await expect(program.locator(".pg-th .pg-price")).toBeHidden();
-  await expect(program.getByTestId("program-fallback-date")).toBeVisible();
-  await expect.poll(() => program.getByTestId("program-fallback-date").innerText()).toBe("11-06");
   await expect(program.getByTestId("program-truncated")).toBeVisible();
 
-  const [netBox, dateBox, trendBox, summaryBox] = await Promise.all([
+  const [netBox, trendBox, summaryBox] = await Promise.all([
     program.getByTestId("program-net-toggle").boundingBox(),
-    program.getByTestId("program-fallback-date").boundingBox(),
     trend.boundingBox(),
     program.locator(".pg-summary").boundingBox(),
   ]);
-  expect(netBox!.x + netBox!.width).toBeLessThanOrEqual(dateBox!.x + 0.5);
-  expect(dateBox!.x + dateBox!.width).toBeLessThanOrEqual(trendBox!.x + 0.5);
+  expect(netBox!.x + netBox!.width).toBeLessThanOrEqual(trendBox!.x + 0.5);
   expect(trendBox!.x + trendBox!.width).toBeLessThanOrEqual(summaryBox!.x + summaryBox!.width + 0.5);
 
   const overflows = await program.evaluate((root) =>
@@ -295,24 +291,16 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   );
   expect(overflows).toEqual([]);
   const netLabel = program.locator(".pg-summary .win-figure-label");
-  const assertNetSummary = async (label: string, expectLabel: boolean, expectedDate: string) => {
-    await expect.poll(() => program.getByTestId("program-fallback-date").innerText()).toBe(expectedDate);
-    if (expectLabel) {
-      await expect(netLabel).toBeVisible();
-      await expect(netLabel).toHaveText("순매수");
-    } else {
-      await expect(netLabel).toBeHidden();
-    }
+  const assertNetSummary = async (label: string) => {
+    await expect(netLabel).toBeVisible();
+    await expect(netLabel).toHaveText("순매수");
     const net = await program.evaluate((root) => {
       const rootBox = root.getBoundingClientRect();
       const labelEl = root.querySelector<HTMLElement>(".pg-summary .win-figure-label")!;
       const value = root.querySelector<HTMLElement>(".pg-summary .win-figure-value")!;
-      const labelVisible = labelEl.getClientRects().length > 0;
-      const first = labelVisible ? labelEl : value;
       return {
         text: value.textContent ?? "",
-        labelVisible,
-        summaryLeft: Math.round(first.getBoundingClientRect().left - rootBox.left),
+        summaryLeft: Math.round(labelEl.getBoundingClientRect().left - rootBox.left),
         scrollWidth: value.scrollWidth,
         clientWidth: value.clientWidth,
       };
@@ -323,14 +311,14 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
     expect(await clippedTexts(program), label).toEqual([]);
   };
   await expect(program.getByTestId("program-net-toggle")).toHaveAccessibleName("순매수 +12,345,678주");
-  await assertNetSummary("200px", false, "11-06");
+  await assertNetSummary("200px");
   await shot(page, info, "program", "program-200x240");
 
-  for (const [w, expectLabel, expectedDate] of [[240, false, "11-06"], [279, false, "11-06"], [280, true, "11-06 마감"], [300, true, "11-06 마감"]] as const) {
+  for (const [w, spark] of [[240, 77], [280, 117], [300, 137]] as const) {
     await resize(page, "program", { w });
     await expect.poll(() => hostSize(page, "program").then((s) => s.w)).toBe(w);
-    await expect.poll(trendWidth).toBe(54);
-    await assertNetSummary(`${w}px`, expectLabel, expectedDate);
+    await expect.poll(trendWidth, { message: `${w}px` }).toBe(spark);
+    await assertNetSummary(`${w}px`);
   }
   await program.getByTestId("program-net-toggle").click();
   await expect(program.getByTestId("program-net-amount")).toBeVisible();

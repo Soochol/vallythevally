@@ -270,14 +270,11 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .mw-spark polyline { stroke:var(--text-3); stroke-width:1.5; }
 .mw-spark[data-direction=up] polyline { stroke:var(--up); }
 .mw-spark[data-direction=down] polyline { stroke:var(--down); }
+.win-summary .mw-spark { flex:1 1 36px; min-width:36px; max-width:160px; margin-left:var(--s2); margin-right:0; }
 .pg-totals { display:inline-flex; flex:0 1 auto; align-items:center; gap:var(--win-gap); min-width:0; overflow:hidden; color:var(--text-3); font-size:var(--fs-row-sub); white-space:nowrap; text-overflow:ellipsis; }
 .pg-totals b { font-weight:500; color:var(--text-2); }
-.pg-date { flex:none; padding:0 var(--s1); border-radius:var(--r-s); background:var(--accent-soft); color:var(--text); font-size:var(--fs-row-sub); font-weight:400; white-space:nowrap; }
 .win-summary.pg-summary[data-buttons] { padding-right:var(--win-pad-x); }
 .pg-summary .pg-totals { margin-left:var(--s1); }
-.pg-summary .pg-date, .pg-summary .mw-spark { margin-left:auto; }
-.pg-summary .mw-spark { margin-right:0; }
-.pg-summary .pg-date + .mw-spark { margin-left:0; }
 .pg-change { display:flex; align-items:center; justify-content:flex-end; height:100%; min-width:0; }
 .pg-change em { padding-left:var(--win-gap); font-style:normal; white-space:nowrap; }
 .pg-table { display:flex; flex:1; flex-direction:column; min-height:0; font-size:var(--fs-row); }
@@ -294,11 +291,6 @@ button.mw-card-row:focus-visible { outline:1px solid var(--accent); outline-offs
 .pg-gap-label, .pg-truncated-label { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @container pg (width < 480px) {
   .pg-totals { display:none; }
-}
-@container pg (width < 280px) {
-  .pg-date-suffix, .pg-summary:has(.pg-date) .win-figure-label { display:none; }
-  .win-summary.pg-summary[data-buttons]:has(.pg-date) { padding-left:max(var(--s0), calc(var(--win-pad-x) - var(--s1))); }
-  .win-summary.pg-summary[data-buttons]:has(.pg-date) > .win-figure { padding-inline:var(--s1); }
 }
 @container pg (width < 240px) {
   .pg .mw-spark { width:calc(var(--s6) + var(--s1)); }
