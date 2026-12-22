@@ -2,38 +2,25 @@ import { useMemo, useState } from "react";
 import type { Market } from "../../api/generated/Market";
 import type { MarketNetLeaderRow } from "../../api/generated/MarketNetLeaderRow";
 import type { MarketOverviewPeriod } from "../../api/generated/MarketOverviewPeriod";
-import type { RankingInvestor } from "../../api/generated/RankingInvestor";
-import { usePublicMode } from "../../api/serverMode";
-import { useMarketCredit, useMarketNetLeaders, useMarketTurnover } from "../../session/marketOverview";
-import { useMarketSource } from "../../stores/kiwoomLink";
+import { useMarketCredit, useMarketTurnover } from "../../session/marketOverview";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
+import { useOverviewOn } from "../status/marketFeed";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
-import { ErrorState } from "../overlay/State";
+import { EmptyState, ErrorState } from "../overlay/State";
 import { EmptyNote, FeedUnavailable, Loaded } from "./CardPart";
 import { creditChart } from "./cumulativeLines";
 import { MARKET_LABEL } from "./derivedFormat";
 import { averageEok, PERIOD_LABEL, turnoverPeriodOf, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import { FlowPlot, type FlowHover } from "./FlowPlot";
 import { formatEok, signedEok, toneOf } from "./marketFormat";
+import { isNetLeadersWaiting, NET_LEADER_INVESTORS, NET_LEADERS_WAITING_TITLE } from "./netLeadersView";
+import { useNetLeaders } from "./useNetLeaders";
 
 const MISSING = "—";
 
 const SPOT_SWITCH_OPTIONS: readonly SegmentedOption<Market>[] = [
   { value: "kospi", label: "코스피" },
   { value: "kosdaq", label: "코스닥" },
-];
-
-const LEADER_INVESTORS: readonly { readonly value: RankingInvestor; readonly label: string }[] = [
-  { value: "foreign", label: "외국인" },
-  { value: "institution", label: "기관계" },
-  { value: "financialInvestment", label: "금융투자" },
-  { value: "investmentTrust", label: "투신" },
-  { value: "pensionFund", label: "연기금등" },
-  { value: "insurance", label: "보험" },
-  { value: "bank", label: "은행" },
-  { value: "otherFinancial", label: "기타금융" },
-  { value: "state", label: "국가" },
 ];
 
 export function PhoneLeadersBlock({
@@ -47,11 +34,7 @@ export function PhoneLeadersBlock({
   readonly onSpotMarketChange: (next: Market) => void;
   readonly enabled: boolean;
 }) {
-  const [investor, setInvestor] = useState<RankingInvestor>("foreign");
-  const publicMode = usePublicMode();
-  const source = useMarketSource();
-  const supported = publicMode || feedBrokerOf(source) !== "kis";
-  const query = useMarketNetLeaders(investor, { enabled: enabled && supported });
+  const { investor, setInvestor, supported, query, session } = useNetLeaders(enabled);
   const send = useSendSymbol();
 
   const renderCell = (row: MarketNetLeaderRow | undefined) => {
@@ -91,7 +74,7 @@ export function PhoneLeadersBlock({
       </div>
 
       <div className="phone-mk-pills" role="group" aria-label="주체 고르기">
-        {LEADER_INVESTORS.map((item) => (
+        {NET_LEADER_INVESTORS.map((item) => (
           <button
             key={item.value}
             type="button"
@@ -109,6 +92,13 @@ export function PhoneLeadersBlock({
       ) : (
         <Loaded query={query} label="순매수 상위 종목" skeleton={{ shape: "card", minHeight: "var(--mk-skeleton-leaders)" }}>
           {(card) => {
+            if (isNetLeadersWaiting(card, session)) {
+              return (
+                <div className="phone-mk-leaders-card">
+                  <EmptyState kind="waiting" title={NET_LEADERS_WAITING_TITLE} />
+                </div>
+              );
+            }
             const buys = card[spotMarket].netBuy.slice(0, 5);
             const sells = card[spotMarket].netSell.slice(0, 5);
             const rowCount = Math.max(buys.length, sells.length);
