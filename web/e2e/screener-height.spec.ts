@@ -307,7 +307,8 @@ test("최소 창 높이(내용 206px)에서도 결과 줄이 1줄 이상 온전�
 test("머리 한 줄에 조건식 이름·종목 수·조건 고치기·정렬·열이 있고 나머지 일은 이름 메뉴에 담으며, 저장은 바뀐 것이 있을 때만 보인다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
-  await expect(sentenceEditor(page).getByRole("button")).toHaveCount(4);
+  await expect(sentenceEditor(page).getByRole("button")).toHaveCount(3);
+  await expect(resultSummary(page)).toBeVisible();
   const head = sentenceEditor(page);
   await expect(head.getByRole("button", { name: "저장", exact: true })).toHaveCount(0);
   await screenChooser(page).click();
@@ -327,8 +328,8 @@ test("머리 한 줄에 조건식 이름·종목 수·조건 고치기·정렬·
 test("좁은 창에서 저장 버튼이 뜨거나 창이 가장 좁으면 정렬 버튼은 아이콘만 남아 조건식 이름이 보인다", async ({ scenario, screener, page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await runReady(page, scenario, screener);
-  const windowHost = page.locator(".dock-window-host").filter({ has: panel(page) });
-  const narrowTo = (width: number) => windowHost.evaluate((el, px) => {
+  const windowFrame = page.locator("[data-canvas-window]").filter({ has: panel(page) });
+  const narrowTo = (width: number) => windowFrame.evaluate((el, px) => {
     (el as HTMLElement).style.width = `${px}px`;
   }, width);
   const sortLabel = panel(page).getByRole("button", { name: /^정렬: / }).locator("span");

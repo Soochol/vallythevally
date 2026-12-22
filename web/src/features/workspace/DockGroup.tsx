@@ -10,7 +10,7 @@ import { CollapseIcon } from "../../ui/icons";
 import { AddWindowMenu } from "./AddWindowMenu";
 import { DockTabStrip, tabId, TabListMenu, useStripOverflow, type StripInteraction } from "./DockTabStrip";
 import { SymbolDropOverlay } from "./SymbolDragOverlay";
-import { WindowHeadLeadTools, WindowHeadTools } from "./windowHead";
+import { WindowHeadLine } from "./WindowHeadLine";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 
 export { tabId };
@@ -71,30 +71,34 @@ export function DockGroup({ group, rect, number, interaction, maximized, onToggl
   const scrolls = scrollMinHeight !== null;
   const select = interaction.selectTab;
   const panelDropActive = dragPayload !== null && dragPayload.sourceWindow !== shown.id && dragTarget?.surface === "panel" && dragTarget.windowId === shown.id;
+  const single = group.tabs.length === 1;
+  const tabStrip = (
+    <DockTabStrip
+      host={{ kind: "group", id: group.id }}
+      tabs={group.tabs}
+      active={group.active}
+      windows={groupWindows}
+      panelId={panelId(group.id)}
+      stripLabel={`창 묶음 ${number}`}
+      stripRef={strip}
+      stripOverflow={stripOverflow}
+      interaction={interaction}
+    />
+  );
+  const tabList = stripOverflow.overflowing && <TabListMenu tabs={group.tabs} active={group.active} onSelect={select} />;
+  const restore = maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>;
   return (
     <div data-dock-group={group.id} data-dock-window={shown.id} data-kind={shown.kind} data-active-cell={shown.id === activeCell ? "" : undefined} data-symbol-drop-active={panelDropActive ? "" : undefined} className="dock-group"
       style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h }}>
-      <div className="dock-tabs" onDoubleClick={(event) => { if (!(event.target instanceof Element) || !event.target.closest("button, .link-dot, [popover]")) onToggleMaximize(); }}>
-        <div className="dock-tabs-lead">
-          <DockTabStrip
-            host={{ kind: "group", id: group.id }}
-            tabs={group.tabs}
-            active={group.active}
-            windows={groupWindows}
-            panelId={panelId(group.id)}
-            stripLabel={`창 묶음 ${number}`}
-            stripRef={strip}
-            stripOverflow={stripOverflow}
-            interaction={interaction}
-          />
-          <AddWindowMenu targetGroup={group.id} />
-          <WindowHeadLeadTools window={shown} host="dock" />
-        </div>
-        <span className="dock-tab-actions">
-          {stripOverflow.overflowing && <TabListMenu tabs={group.tabs} active={group.active} onSelect={select} />}
-          <WindowHeadTools window={shown} host="dock" />
-          {maximized && <button type="button" className="dock-restore" aria-label="원래 크기로" title="원래 크기로" onClick={onToggleMaximize}><CollapseIcon size={14} /></button>}
-        </span>
+      <div className="dock-tabs" data-tab-count={single ? "one" : "many"} onDoubleClick={(event) => { if (!(event.target instanceof Element) || !event.target.closest("button, .link-dot, [popover]")) onToggleMaximize(); }}>
+        {!single && (
+          <div className="tabbed-tab-line">
+            {tabStrip}
+            <AddWindowMenu targetGroup={group.id} />
+            <span className="dock-tab-actions">{tabList}{restore}</span>
+          </div>
+        )}
+        <WindowHeadLine window={shown} host="dock" tabStrip={single && <span className="tabbed-single-tab">{tabStrip}<AddWindowMenu targetGroup={group.id} /></span>}>{single && restore}</WindowHeadLine>
       </div>
       <div
         ref={panelRef}

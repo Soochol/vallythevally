@@ -116,7 +116,7 @@ test("오늘 흐름이 있으면 실시간 구독 없이 09:00부터 보이고 �
   expect(brokerFeeds(scenario)).toEqual([]);
   const bars = (await card(page, "키움").getByTestId("broker-bars").boundingBox())!;
   await page.mouse.move(bars.x + 1, bars.y + bars.height / 2);
-  await expect(window_(page).getByTestId("brokers-time")).toContainText("09:00");
+  await expect(page.getByTestId("brokers-time")).toContainText("09:00");
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+10");
 });
 
@@ -175,9 +175,9 @@ test("날짜 이동과 동기화 버튼이 없고 차트의 호가 복기 막대
 
   const earlyPos = await barCoordinate(page, at("09:30:00", "2026-11-06"));
   await page.mouse.move(earlyPos.x, earlyPos.y);
-  await expect(window_(page).getByTestId("brokers-sync-date")).toHaveText("11-06");
-  await expect(window_(page).getByTestId("brokers-time")).toHaveText("09:34");
-  await expect(window_(page).getByTestId("brokers-price")).toHaveText("70,500");
+  await expect(page.getByTestId("brokers-sync-date")).toHaveText("11-06");
+  await expect(page.getByTestId("brokers-time")).toHaveText("09:34");
+  await expect(page.getByTestId("brokers-price")).toHaveText("70,500");
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+5,000");
   await expect(window_(page).getByTestId("broker-future-shade")).toHaveCount(2);
   expect(counts.past).toBe(1);
@@ -186,7 +186,7 @@ test("날짜 이동과 동기화 버튼이 없고 차트의 호가 복기 막대
   const latePos = await barCoordinate(page, at("15:20:00", "2026-11-06"));
   await page.mouse.move(latePos.x, latePos.y);
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+8,000");
-  await expect(window_(page).getByTestId("brokers-time")).toHaveText("15:24");
+  await expect(page.getByTestId("brokers-time")).toHaveText("15:24");
   expect(counts.past).toBe(1);
   expect(counts.jump).toBe(1);
 
@@ -242,13 +242,13 @@ test("호가 복기에서 미수집 과거일은 안내를 보이고 수집일 �
 
   const pastPos = await barCoordinate(page, at("15:20:00", "2026-11-06"));
   await page.mouse.move(pastPos.x, pastPos.y);
-  await expect(window_(page).getByTestId("brokers-sync-date")).toHaveText("11-06");
+  await expect(page.getByTestId("brokers-sync-date")).toHaveText("11-06");
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+8,000");
   expect(counts.past).toBe(1);
 
   const emptyPos = await barCoordinate(page, at("09:30:00", "2026-11-05"));
   await page.mouse.move(emptyPos.x, emptyPos.y);
-  await expect(window_(page).getByTestId("brokers-sync-date")).toHaveText("11-05");
+  await expect(page.getByTestId("brokers-sync-date")).toHaveText("11-05");
   await expect(window_(page).getByTestId("replay-strip")).toHaveText("이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다");
   await expect(window_(page)).toContainText("이 날짜 이전 자료는 없습니다");
   await expect(window_(page)).toContainText("11/06부터 있습니다");
@@ -263,7 +263,7 @@ test("커서 시각의 가격이 머리에 보인다", async ({ page, scenario }
   minuteBars(scenario);
   collected(scenario, (after) => (after === null ? FLOW : day({ source: "flow", cursor: "f:1:2", reset: false })));
   await openBrokers(page, scenario);
-  await expect(window_(page).getByTestId("brokers-price")).toHaveText("71,300");
+  await expect(page.getByTestId("brokers-price")).toHaveText("71,300");
 });
 
 test("끊긴 구간은 카드마다 빗금으로 보인다", async ({ page, scenario }) => {
@@ -295,14 +295,14 @@ test("당일 자료가 없으면 직전 마감일을 배지와 함께 바로 보
 
   await openBrokers(page, scenario);
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+8,000");
-  await expect(window_(page).getByTestId("brokers-fallback-date")).toHaveText("11-06 마감");
-  await expect(window_(page).getByTestId("brokers-price")).toHaveText("70,900");
+  await expect(page.getByTestId("brokers-fallback-date")).toHaveText("11-06 마감");
+  await expect(page.getByTestId("brokers-price")).toHaveText("70,900");
   expect(jumpedDate).toBe("2026-11-06");
 
   await window_(page).getByRole("group", { name: "보기" }).getByRole("button", { name: "기본", exact: true }).click();
   await expect(window_(page).getByTestId("broker-table")).toBeVisible();
   await expect(window_(page).getByTestId("broker-buy-qty").first()).toHaveText("8,000");
-  await expect(window_(page).getByTestId("brokers-fallback-date")).toHaveText("11-06 마감");
+  await expect(page.getByTestId("brokers-fallback-date")).toHaveText("11-06 마감");
 
   await expect.poll(() => brokerFeeds(scenario).length).toBe(1);
   const request = brokerFeeds(scenario)[0]!;
@@ -310,7 +310,7 @@ test("당일 자료가 없으면 직전 마감일을 배지와 함께 바로 보
   scenario.live.emit({ type: "feed_brokers", sub: request.sub, brokers: kiwoom(at("09:32:00"), 300) });
 
   await expect(window_(page).getByTestId("broker-buy-qty").first()).toHaveText("300");
-  await expect(window_(page).getByTestId("brokers-fallback-date")).toHaveCount(0);
+  await expect(page.getByTestId("brokers-fallback-date")).toHaveCount(0);
 });
 
 test("KRX 단독 아카이브 거래원 응답은 호가 복기 상태 줄과 헤더에 KRX 단독 배지를 보인다", async ({ page, scenario }) => {
@@ -341,6 +341,6 @@ test("KRX 단독 아카이브 거래원 응답은 호가 복기 상태 줄과 �
 
   const pastPos = await barCoordinate(page, at("09:30:00", "2026-11-06"));
   await page.mouse.move(pastPos.x, pastPos.y);
-  await expect(window_(page).getByTestId("brokers-archive-badge")).toHaveText("KRX 단독");
+  await expect(page.getByTestId("brokers-archive-badge")).toHaveText("KRX 단독");
   await expect(window_(page).getByTestId("replay-archive-badge")).toHaveText("KRX 단독");
 });

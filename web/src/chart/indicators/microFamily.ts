@@ -895,7 +895,6 @@ export class MicroIndicatorController {
         const color = val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down;
         return { text: `${LINE_LABEL[lineId]} ${val === null ? "—" : formatFlowValue(val, spec.unit)}`, color };
       }
-      const color = indicatorColorValue(tokens, lineColor(spec, config.style.colors, i));
       const val = !entry
         ? null
         : lineId === "flowCum"
@@ -903,7 +902,8 @@ export class MicroIndicatorController {
           : spec.aggregation === "cumulative"
             ? entry.cum
             : entry.bar;
-      return { text: `${LINE_LABEL[lineId]} ${val === null ? "—" : formatFlowValue(val, spec.unit)}`, color };
+      const value = val === null ? "—" : formatFlowValue(val, spec.unit);
+      return { text: value, color: val === null || val === 0 ? tokens.text2 : val > 0 ? tokens.up : tokens.down };
     });
     return { id: config.id, name: specName(spec), color: primary, values, state: "ok", panel };
   }

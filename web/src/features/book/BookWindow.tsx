@@ -1,3 +1,4 @@
+import { useWindowHeadSlot, WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
@@ -35,6 +36,7 @@ function PastPriceLadder({ id, code, market, ladder, rateShown }: { id: WindowId
 
 function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: InfoPager }) {
   const collapsed = useSymbolRowCollapsed(id);
+  const titledByHead = useWindowHeadSlot(id, "inline") !== null;
   const windowVisible = useWindowVisible();
   const ladderBox = useRef<HTMLDivElement>(null);
   const settings = useOrderSettings();
@@ -78,7 +80,9 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
 
   return (
     <div className="bk" data-testid="book-window" data-symbol={code} data-connected={feed.connected || market.feedClosed ? "" : undefined} data-rate-hidden={rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind}>
-      {collapsed ? (
+      {titledByHead ? (
+        <WindowHeadOr windowId={id} slot="inline">{settingsPopover}</WindowHeadOr>
+      ) : collapsed ? (
         <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={null} previousClose={null} nxtTraded={market.symbolInfo?.nxtEnabled === true} marginRate={market.symbolInfo?.marginRate} mock={false} withPrice={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       ) : replay.kind === "live" ? (
         <MarketHead windowId={id} code={code} venue={market.venue} lastPrice={feed.lastPrice} priceWithheld={market.pricesWithheld} previousClose={feed.previousClose} badges trailing={settingsPopover} />

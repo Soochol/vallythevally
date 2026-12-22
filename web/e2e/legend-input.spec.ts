@@ -7,6 +7,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, DEFAULT_LAYOUT_ID, cell, chartOf, expect, test, firstChart, withFirstChart, pickDesktopVenue, expectDesktopVenue } from "./harness";
+import { chartHead } from "./chart-head";
 
 const LONG_NAME = "TIGER 엔비디아미국채커버드콜밸런스(합성) 장기 보유 목적 포트폴리오 시험 종목";
 const saved = async (scenario: Scenario): Promise<Drawing[]> => scenario.documents.drawings("005930");
@@ -81,10 +82,9 @@ for (const action of ["십자선", "휠 확대", "끌기"]) {
     await page.goto("/?symbol=0000D0");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "150");
-    const name = cell(page).getByText(LONG_NAME, { exact: true });
-    const priceRow = cell(page).locator("[data-price-row]");
-    await expect(priceRow).toBeVisible();
-    const box = await priceRow.boundingBox();
+    const ohlcRow = cell(page).locator("[data-ohlc]");
+    await expect(ohlcRow).toBeVisible();
+    const box = await ohlcRow.boundingBox();
     const chartBox = await cell(page).boundingBox();
     if (!box || !chartBox) throw new Error("범례 줄이 없습니다");
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -119,8 +119,7 @@ for (const action of ["십자선", "휠 확대", "끌기"]) {
         return range ? Math.abs(range.from - from) : 0;
       }, before.from), { timeout: 3000 }).toBeGreaterThan(2);
     }
-    expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-    await expect(cell(page).getByRole("heading", { name: LONG_NAME, exact: true })).toBeVisible();
+    await expect(chartHead(page).getByRole("heading", { name: LONG_NAME, exact: true })).toBeVisible();
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath(`name-${action}.png`) });
   });
 }

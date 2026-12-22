@@ -31,14 +31,14 @@ test("모르는 주소와 수집기 주소는 페이지가 아니다", () => {
 });
 
 test("카드 없는 모양은 차트 작업 화면과 홈을 뺀 모든 페이지에 켠다", () => {
-  expect(new Set(ALL_PAGES.map((page) => page.id).filter(isCardlessPage))).toEqual(new Set(["market", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops"]));
+  expect(new Set(ALL_PAGES.map((page) => page.id).filter(isCardlessPage))).toEqual(new Set(["home", "market", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops"]));
 });
 
 test("페이지 바탕은 차트 작업 화면과 카드 없는 페이지가 함께 쓴다", () => {
   const ids = ALL_PAGES.map((page) => page.id);
   expect(usesPageBackground("workspace")).toBe(true);
   expect(ids.filter((id) => isCardlessPage(id) && !usesPageBackground(id))).toEqual([]);
-  expect([usesPageBackground("home"), usesPageBackground("ops")]).toEqual([false, true]);
+  expect([usesPageBackground("home"), usesPageBackground("ops")]).toEqual([true, true]);
 });
 
 test("모든 페이지는 자기 주소와 이름을 돌려준다", () => {

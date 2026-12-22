@@ -35,7 +35,7 @@ import { resolvePartColor, type ThemeTokens } from "../theme";
 import { isIntraday } from "../../lib/time";
 import { FRESH_WALL_WINDOW_MAX, isFreshWall, isQuoteDepth, isQuoteRatio, isQuoteTotals, specName, usesQuoteTotalsFeed } from "./kinds";
 import type { IndicatorRow, LegendValue, PriceLegendValues } from "./layer";
-import { avgTurnoverPerMinAt, barIndexAt, formatQuoteRatio, formatQuoteTotalValue, periodMinutes, quoteTotalValue, readQuoteRatio } from "./quoteTotals";
+import { avgTurnoverPerMinAt, barIndexAt, formatNetQuoteTotal, netQuoteTotal, formatQuoteRatio, periodMinutes, readQuoteRatio } from "./quoteTotals";
 
 export interface QuoteTarget {
   readonly symbol: SymbolCode;
@@ -406,12 +406,10 @@ export class QuoteIndicatorController {
         const idx = barIndexAt(bars, time);
         if (idx >= 0) avgTurnover = avgTurnoverPerMinAt(bars, idx, this.host.period?.() ?? this.target?.period ?? "1m");
       }
-      values = [
-        { text: formatQuoteTotalValue(unit, quoteTotalValue(unit, "ask", pt, avgTurnover)), color: tokens.down },
-        { text: formatQuoteTotalValue(unit, quoteTotalValue(unit, "bid", pt, avgTurnover)), color: tokens.up },
-      ];
+      const net = netQuoteTotal(unit, pt, avgTurnover);
+      values = [{ text: formatNetQuoteTotal(unit, net), color: net === null || net === 0 ? tokens.text2 : net > 0 ? tokens.up : tokens.down }];
     } else {
-      values = [{ text: "—", color: tokens.down }, { text: "—", color: tokens.up }];
+      values = [{ text: "—", color: tokens.text2 }];
     }
     return { id: config.id, name: specName(config.spec), color: tokens.down, values, state: "ok", panel };
   }

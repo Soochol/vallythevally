@@ -121,7 +121,7 @@ function glideToPlace(window: WindowId, from: number) {
   });
 }
 
-function choose(id: WindowId) {
+export function chooseDockWindow(id: WindowId) {
   touchWindow(id);
   if (useLayoutStore.getState().layout.windows.some((window) => window.id === id && window.kind === "chart")) useSelectionStore.getState().setActiveCell(id);
 }
@@ -132,7 +132,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
   const selectTab = (id: WindowId) => {
     current.current.onPick(id);
     useLayoutStore.getState().selectTab(id);
-    choose(id);
+    chooseDockWindow(id);
   };
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [activeDrag, setActiveDrag] = useState<ActiveDrag | null>(null);
@@ -285,7 +285,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
           const minSize = float && current.current.space ? floatMinSize(float, current.current.space.windows, start.area) : undefined;
           minimumWindowNotice(start.window, start.area, minSize);
         }
-        if (!isTabOperation(start.operation) || result.next !== start.saved) choose(start.window.id);
+        if (!isTabOperation(start.operation) || result.next !== start.saved) chooseDockWindow(start.window.id);
         focusTab(start.window.id);
       } else if (isTabOperation(start.operation)) {
         selectTab(start.window.id);
@@ -301,7 +301,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     if (!latest.enabled || !latest.space || (state.layout.placement.dock !== null && state.layout.placement.dock !== latest.saved)) return;
     const { plan, next } = evaluateView({ saved: latest.saved, drawn: latest.dock }, command, latest.space);
     if (plan.kind === "blocked") useSelectionStore.getState().showToast(blockedMessage(plan), { tone: "warning" });
-    if (plan.kind === "change") { state.commitDock({ session: state.session, expected: state.layout.placement.dock, next }); choose(command.window); }
+    if (plan.kind === "change") { state.commitDock({ session: state.session, expected: state.layout.placement.dock, next }); chooseDockWindow(command.window); }
     else if (plan.kind === "unchanged" && (command.kind === "tab" || command.kind === "float-tab")) selectTab(command.window);
     focusTab(command.window);
   };
@@ -344,7 +344,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     focusWithoutActivation(event.currentTarget);
     gesture.begin(start);
     if (!tabOp) {
-      choose(window.id);
+      chooseDockWindow(window.id);
       setOutcome({ draft: frontFloat(dock, operation.floatId), next: saved, landing: NO_LANDING, guides: NO_GUIDES, atMinimum: false, grab: null, leavingFloat: null });
     } else if (operation.kind === "float-tab" && operation.whole) {
       setOutcome({ draft: frontFloat(dock, operation.floatId), next: saved, landing: NO_LANDING, guides: NO_GUIDES, atMinimum: false, grab: null, leavingFloat: null });
@@ -391,11 +391,11 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     const area = space && workArea(space.area.w, space.area.h);
     if (!enabled || !space || !area || (state.layout.placement.dock !== null && state.layout.placement.dock !== saved)) return;
     const rect = detachedRect(dock, window, space, area);
-    if (rect && state.commitDock({ session: state.session, expected: state.layout.placement.dock, next: detachWindow(saved, window, rect) })) { choose(window); focusTab(window); }
+    if (rect && state.commitDock({ session: state.session, expected: state.layout.placement.dock, next: detachWindow(saved, window, rect) })) { chooseDockWindow(window); focusTab(window); }
   };
   const duplicate = (window: WindowId) => {
     const copy = useLayoutStore.getState().duplicateWindow(window);
-    if (copy) { choose(copy); focusTab(copy); }
+    if (copy) { chooseDockWindow(copy); focusTab(copy); }
   };
   const lostCapture = (event: PointerEvent<HTMLElement>) => gesture.lostCapture(event.pointerId);
   const floatBindings = (float: DockFloat, window: WindowState): FrameBindings => {
@@ -410,7 +410,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
           if (target.closest("[data-tab-window]") && !target.closest(".dock-tab-close, .link-dot")) return;
           if (target.closest("[data-window-header]") && !target.closest("button, .link-dot")) return;
         }
-        choose(window.id);
+        chooseDockWindow(window.id);
         if (target instanceof Element && target.closest(".window-action, .dock-tab-close")) return;
         useLayoutStore.getState().commitDock({ session, expected: saved, next: frontFloat(saved, float.id) });
       },
@@ -420,7 +420,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
           const state = useLayoutStore.getState();
           const expected = state.layout.placement.dock;
           if (!expected) return;
-          choose(window.id);
+          chooseDockWindow(window.id);
           state.commitDock({ session: state.session, expected, next: frontFloat(expected, float.id) });
         },
         onPointerDown: (event) => {
@@ -440,7 +440,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
           const minSize = floatMinSize(float, space!.windows, area);
           const result = applyArrowGeometry(rect, window, others, area, offset, event.shiftKey, minSize);
           useLayoutStore.getState().commitDock({ session, expected: saved, next: moveFloat(frontFloat(saved, float.id), float.id, toRatio(result.rect, area)) });
-          choose(window.id);
+          chooseDockWindow(window.id);
           if (result.atMinimum) minimumWindowNotice(window, area, minSize);
         },
       },

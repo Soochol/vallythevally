@@ -5,7 +5,7 @@ import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem } from 
 import { type Scenario, expect, test } from "./screener-harness";
 import { openScreener, panel, results, rows, savedTo, resultSummary } from "./screener-page";
 import { allResult, readyStatus } from "./fixtures/screener";
-import { fillNumber, renameScreen, sentenceEditor } from "./sentence-editor";
+import { fillNumber, renameScreen, screenName, sentenceEditor } from "./sentence-editor";
 
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1440, height: 900 };
@@ -207,7 +207,7 @@ test("조건식 초안은 휴대폰과 데스크톱 폭을 넘나들어도 남�
   await page.setViewportSize(DESKTOP);
   await openScreener(page);
   const editor = sentenceEditor(page);
-  await expect(editor.getByRole("button", { name: "조건식 고르기", exact: true })).toHaveText("휴대폰 초안");
+  await expect(screenName(editor)).toHaveText("휴대폰 초안");
   await expect(editor.getByRole("button", { name: "저장", exact: true })).toBeEnabled();
   await renameScreen(editor, "데스크톱 초안");
 

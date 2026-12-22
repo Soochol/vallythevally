@@ -317,7 +317,7 @@ test("등락률을 끈 호가주문 창을 최소 폭 280px로 줄여도 7자리
   expect((await page.locator('[data-canvas-window="order"]').boundingBox())!.width).toBeCloseTo(280, 0);
   expect(new Set(await quantityRow.locator(".od-presets, .od-qty-input, .od-preset-cycle").evaluateAll((parts) => parts.map((part) => Math.round(part.getBoundingClientRect().top)))).size).toBe(1);
   expect(await cutTexts(win(page))).toEqual([]);
-  for (const row of [quantityRow, page.getByTestId("order-summary"), page.locator(".od-account-bar")]) expect(await overlappingChildren(row)).toEqual([]);
+  for (const row of [quantityRow, page.getByTestId("order-summary")]) expect(await overlappingChildren(row)).toEqual([]);
 });
 
 test("등락률을 켠 280px 호가주문 창은 좁은 폭에서 등락률을 스스로 숨겨 7자리 잔량을 다 보이고 매도·매수 주문 칸·수량이 색을 지킨 채 보이며 더블클릭으로 주문한다", async ({ page, scenario }) => {
@@ -569,13 +569,13 @@ test("호가주문 창은 호가 간격별 20행 최소 높이와 최소 폭 280
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 280, h: 652 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 636 });
 
   await openSettings(page);
   await pickLadderSpacing(page.getByTestId("order-settings"), "ultra");
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 508 });
 
   const assertCompactLayout = async (label: string) => {
     const ladderBox = (await page.getByTestId("price-ladder").boundingBox())!;
@@ -597,7 +597,7 @@ test("호가주문 창은 호가 간격별 20행 최소 높이와 최소 폭 280
 
     const quantityRow = page.getByTestId("order-quantity-row");
     expect(await cutTexts(win(page)), label).toEqual([]);
-    for (const row of [quantityRow, page.getByTestId("order-summary"), page.locator(".od-account-bar")]) {
+    for (const row of [quantityRow, page.getByTestId("order-summary")]) {
       expect(await overlappingChildren(row), label).toEqual([]);
     }
     const presetFit = await quantityRow.evaluate((row) => {
@@ -619,24 +619,24 @@ test("호가주문 창은 호가 간격별 20행 최소 높이와 최소 폭 280
 
   const cycle = page.locator(".od-preset-cycle");
   await expect(cycle).toBeVisible();
-  await expect(cycle).toHaveText("금액▾");
+  await expect(cycle).toHaveText("금액");
   await cycle.click();
-  await expect(cycle).toHaveText("매수▾");
+  await expect(cycle).toHaveText("매수");
   await cycle.click();
-  await expect(cycle).toHaveText("매도▾");
+  await expect(cycle).toHaveText("매도");
   await cycle.click();
-  await expect(cycle).toHaveText("금액▾");
+  await expect(cycle).toHaveText("금액");
 
   await openSettings(page);
   await page.getByRole("switch", { name: "등락률 표시" }).uncheck();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 508 });
   await assertCompactLayout("ultra 280px rate off");
 
   await openSettings(page);
   await page.getByRole("switch", { name: "등락률 표시" }).check();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 508 });
   await orderFrame.evaluate((element) => { element.style.width = "420px"; });
   await expect.poll(async () => Math.round((await orderFrame.boundingBox())!.width)).toBe(420);
   await assertCompactLayout("ultra 420px rate on");
@@ -869,7 +869,7 @@ test("기본 프리셋은 같은 줄에 100만·500만·1000만·5000만이다",
   expect((await tops(presets)).map(Math.round)).toEqual([input, input, input, input]);
 });
 
-test("금액 프리셋 4개는 모두 5,000만이 들어가는 최소 48px이고 더 긴 값도 잘리지 않는다", async ({ page, scenario }) => {
+test("금액 프리셋 4개는 글자 폭만큼 놓이고 더 긴 값도 잘리지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario);
   await openOrderWindow(page, scenario);
@@ -880,7 +880,6 @@ test("금액 프리셋 4개는 모두 5,000만이 들어가는 최소 48px이고
   await page.evaluate(() => document.fonts.ready);
   const initial = await sizes();
   for (const item of initial) {
-    expect(item.width).toBeGreaterThanOrEqual(48);
     expect(item.height).toBe(24);
     expect(item.cut).toBe(false);
   }
@@ -1774,7 +1773,7 @@ test("계좌 둘이면 계좌 단추로 목록을 열어 B를 고르면 미체�
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5)]);
   api.accounts[SECOND_ACCOUNT] = bAccount();
   await openOrderWindow(page, scenario);
-  await expect(accountButton(page)).toHaveText("키 1 · ****-**01");
+  await expect(accountButton(page)).toHaveText("키 1");
   await expect(page.getByTestId("account-tab-open")).toContainText("1");
 
   await accountButton(page).click();
@@ -1782,7 +1781,7 @@ test("계좌 둘이면 계좌 단추로 목록을 열어 B를 고르면 미체�
   await expect(accountOptions(page).first()).toHaveAttribute("aria-checked", "true");
   await accountOptions(page).nth(1).click();
   await expect(accountMenu(page)).toHaveCount(0);
-  await expect(accountButton(page)).toHaveText("위탁 2 · ****-**05");
+  await expect(accountButton(page)).toHaveText("위탁 2");
   await expect(page.getByTestId("summary-quantity")).toContainText("777");
   await expect(page.getByTestId("account-tab-open")).toContainText("1");
   await expect(page.getByTestId("account-tab-fills")).toContainText("1");
@@ -1805,7 +1804,7 @@ test("계좌 둘이면 계좌 단추로 목록을 열어 B를 고르면 미체�
   for (const name of ["호가주문 2", "호가주문 1"]) {
     await activateWindow(page, name);
     const frame = page.locator(`[data-canvas-window="${name === "호가주문 2" ? "order-2" : "order"}"]`);
-    await expect(frame.locator('button[data-testid="account-label"]')).toHaveText("위탁 2 · ****-**05");
+    await expect(frame.locator('button[data-testid="account-label"]')).toHaveText("위탁 2");
     await expect(frame.getByTestId("summary-quantity")).toHaveText(/777/);
   }
 });
@@ -1828,7 +1827,7 @@ test("고른 계좌가 없어지면 시세 키 계좌로 돌아가고 상태줄�
   api.accounts[SECOND_ACCOUNT] = bAccount();
   await openOrderWindow(page, scenario);
   await pickAccount(page, "위탁 2");
-  await expect(accountButton(page)).toHaveText("위탁 2 · ****-**05");
+  await expect(accountButton(page)).toHaveText("위탁 2");
   await pollSaved(() => savedAccount(scenario)).toBe(DIRECT_SECOND_ACCOUNT_REF);
 
   await openSystemSettings(page);
@@ -1853,7 +1852,7 @@ test("계좌를 바꾸면 보내는 중 칩이 사라진다", async ({ page, sce
   await place.received;
   await expect(chipAt(page, "buy", BASE)).toHaveAttribute("data-pending", "sending");
   await pickAccount(page, "위탁 2");
-  await expect(accountButton(page)).toHaveText("위탁 2 · ****-**05");
+  await expect(accountButton(page)).toHaveText("위탁 2");
   await expect(chipAt(page, "buy", BASE)).toHaveCount(0);
   place.reply({ body: commandOf("buy") });
 });

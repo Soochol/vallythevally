@@ -256,14 +256,14 @@ test("앱에서 토스 지정가·시장가·정정·전량취소와 capability 
   await expect(page.getByTestId("order-lock-band")).toHaveCount(0);
   await expect(nw).toHaveAttribute("data-writable", "");
   await expect(nw).toHaveAttribute("data-venue", "combined");
-  await expect(nw).toContainText(`****-**${userTail(TOSS_ACCOUNT_NO)}`);
+  await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(TOSS_ACCOUNT_NO)}`);
 
   await expect(nw.getByTestId("normal-order-type-limit")).toBeEnabled();
   await expect(nw.getByTestId("normal-order-type-market")).toBeEnabled();
   await expect(nw.getByTestId("normal-order-type-best_limit")).toBeDisabled();
   await expect(nw.getByTestId("normal-order-type-after_hours_close")).toBeDisabled();
 
-  await nw.getByTestId("order-settings-button").click();
+  await page.getByTestId("order-settings-button").click();
   await expect(page.getByTestId("order-settings").getByRole("group", { name: "주문 경로" }).getByRole("button")).toHaveText(["SOR"]);
   await page.keyboard.press("Escape");
 
@@ -561,11 +561,11 @@ test("키움과 토스를 함께 등록하면 종목 실시간은 키움이 맡�
   const qtyInput = win(page).getByRole("textbox", { name: "수량" });
   await qtyInput.fill("2");
 
-  const accountButton = win(page).locator('button[data-testid="account-label"]');
+  const accountButton = page.locator('button[data-testid="account-label"]');
   await expect(accountButton).toBeVisible();
   await accountButton.click();
   await page.getByTestId("account-option").filter({ hasText: TOSS_KEY.label }).click();
-  await expect(win(page)).toContainText(`****-**${userTail(TOSS_ACCOUNT_NO)}`);
+  await expect(accountButton).toHaveAttribute("title", `${TOSS_KEY.label} · 증권사 3 ****-**${userTail(TOSS_ACCOUNT_NO)}`);
   await expect(win(page)).toHaveAttribute("data-writable", "");
 
   await cellAt(page, "buy", BASE).dblclick();
@@ -574,7 +574,7 @@ test("키움과 토스를 함께 등록하면 종목 실시간은 키움이 맡�
 
   await accountButton.click();
   await page.getByTestId("account-option").filter({ hasText: KEY_ONE.label }).click();
-  await expect(win(page)).toContainText(`****-**${userTail(KIWOOM_ACCOUNT)}`);
+  await expect(accountButton).toHaveAttribute("title", `${KEY_ONE.label} · 증권사 1 ****-**${userTail(KIWOOM_ACCOUNT)}`);
 
   await cellAt(page, "buy", BASE).dblclick();
   await expect.poll(() => kiwoom.apiRequests.filter((req) => req.path === "/api/dostk/ordr").length).toBe(1);
@@ -612,7 +612,7 @@ test("토스가 IP를 거절하면 키움 실시간과 주문은 유지되고 �
 
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
-  await expect(win(page)).toContainText(`****-**${userTail(KIWOOM_ACCOUNT)}`);
+  await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(KIWOOM_ACCOUNT)}`);
   await expect(win(page)).toHaveAttribute("data-writable", "");
   await win(page).getByRole("textbox", { name: "수량" }).fill("2");
   await cellAt(page, "buy", BASE).dblclick();

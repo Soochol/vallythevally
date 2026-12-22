@@ -4,7 +4,7 @@ import type { Drawing } from "../src/api/generated/Drawing";
 import type { Layout } from "../src/api/generated/Layout";
 import { cell, DEFAULT_LAYOUT_ID, expect, test, type Scenario, withFirstChart, pollSaved } from "./harness";
 import { openScreener, panel } from "./screener-page";
-import { addCondition, renameScreen, sentenceEditor } from "./sentence-editor";
+import { addCondition, renameScreen, screenName, sentenceEditor } from "./sentence-editor";
 import { selectOption } from "./select-option";
 
 const savedDrawings = async (scenario: Scenario): Promise<Drawing[]> => scenario.documents.drawings("005930");
@@ -65,7 +65,7 @@ test("조건식 배경 누르기는 한 표면만 닫고 중첩 메뉴 아래 �
   await expect(page.getByRole("menu", { name: "봉 주기", exact: true })).toBeHidden();
   await expect(popup).toBeVisible(); await expect(trigger).toBeFocused();
   await expect(input).toHaveValue("7");
-  await expect(editor.getByRole("button", { name: "조건식 고르기", exact: true })).toHaveText("남겨 둘 조건식");
+  await expect(screenName(editor)).toHaveText("남겨 둘 조건식");
   await page.keyboard.press("Escape"); await expect(popup).toBeHidden();
   await expect(number).toBeFocused();
   await expect(editor).toBeVisible();

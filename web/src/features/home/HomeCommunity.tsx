@@ -14,6 +14,7 @@ import {
   HOME_COMMUNITY_TABS,
   type HomeCommunityTab,
 } from "./homeModel";
+import { HomeSectionHead } from "./HomeSectionHead";
 
 const COMMUNITY_TAB_ITEMS = HOME_COMMUNITY_TABS.map((item) => ({ id: item.id, label: item.label }));
 
@@ -27,56 +28,52 @@ function queryParamsFor(tab: HomeCommunityTab) {
   return { kind: "analysis" as const, feed: "popular" as const, limit: HOME_COMMUNITY_LIMIT };
 }
 
-export function HomeCommunityCard() {
+const homePostsQuery = (tab: HomeCommunityTab, signedIn: boolean) => ({
+  queryKey: ["community", "home-brief", signedIn, tab, HOME_COMMUNITY_LIMIT],
+  queryFn: ({ signal }: { signal: AbortSignal }) => fetchPosts(queryParamsFor(tab), signal),
+  staleTime: 30_000,
+});
+
+export function HomeCommunity() {
   const [tab, setTab] = useState<HomeCommunityTab>("popular");
   const tabPrefix = useId();
   const publicMode = usePublicMode();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const activeTab = HOME_COMMUNITY_TABS.find((item) => item.id === tab) ?? HOME_COMMUNITY_TABS[0]!;
 
-  const postsQuery = useQuery({
-    queryKey: ["community", "home-brief", signedIn, tab, HOME_COMMUNITY_LIMIT],
-    queryFn: ({ signal }) => fetchPosts(queryParamsFor(tab), signal),
-    enabled: publicMode,
-    staleTime: 30_000,
-  });
+  const popularQuery = useQuery({ ...homePostsQuery("popular", signedIn), enabled: publicMode });
+  const postsQuery = useQuery({ ...homePostsQuery(tab, signedIn), enabled: publicMode });
+  const posts = (postsQuery.data?.posts ?? []).slice(0, HOME_COMMUNITY_LIMIT);
 
-  const posts = publicMode ? (postsQuery.data?.posts ?? []).slice(0, HOME_COMMUNITY_LIMIT) : [];
+  if (!publicMode || (popularQuery.data?.posts.length ?? 0) === 0) return null;
 
   return (
     <section
-      className="home-card"
+      className="home-section"
       data-home-section="community"
       data-testid="popular-community-card"
       aria-label="커뮤니티"
     >
-      <div className="home-card-bar">
-        <div className="home-card-title-group">
-          <h2 className="home-card-title">커뮤니티</h2>
-          <Tabs
-            label="커뮤니티 분류"
-            idPrefix={tabPrefix}
-            items={COMMUNITY_TAB_ITEMS}
-            value={tab}
-            onChange={(next) => {
-              if (isCommunityTab(next)) setTab(next);
-            }}
-          />
-        </div>
-        <Link to={activeTab.boardPath} className="home-more-link">
-          더 보기 →
-        </Link>
-      </div>
+      <HomeSectionHead title="커뮤니티" more={{ to: activeTab.boardPath, label: "게시판" }}>
+        <Tabs
+          label="커뮤니티 분류"
+          idPrefix={tabPrefix}
+          items={COMMUNITY_TAB_ITEMS}
+          value={tab}
+          onChange={(next) => {
+            if (isCommunityTab(next)) setTab(next);
+          }}
+        />
+      </HomeSectionHead>
 
       <div
-        className="home-card-content"
         id={panelDomId(tabPrefix, tab)}
         role="tabpanel"
         aria-labelledby={tabDomId(tabPrefix, tab)}
       >
-        {publicMode && postsQuery.isPending ? (
+        {postsQuery.isPending ? (
           <Skeleton label="커뮤니티 글을 불러오는 중" shape="row" rows={HOME_COMMUNITY_LIMIT} />
-        ) : publicMode && postsQuery.isError ? (
+        ) : postsQuery.isError ? (
           <ErrorState
             message="커뮤니티 글을 불러오지 못했습니다"
             retry={() => void postsQuery.refetch()}

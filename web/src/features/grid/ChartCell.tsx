@@ -33,6 +33,7 @@ import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
 import { SimilarNavBar } from "../similar/SimilarNavBar";
 import { marketFeatureOn } from "../status/marketFeed";
 import { ChartReplayFills } from "../tick-replay/ChartReplayFills";
+import { useWindowHeadSlot } from "../workspace/windowHeadSlot";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AxisMode } from "./AxisMode";
 import { ChartCellOverlays } from "./ChartCellOverlays";
@@ -106,6 +107,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const [replayGoCursor, setReplayGoCursor] = useState(false);
   const onStatusRef = useRef(onStatus);
   onStatusRef.current = onStatus;
+  const headSlot = useWindowHeadSlot(cellId, "title");
   const cellIdRef = useRef(cellId);
   cellIdRef.current = cellId;
 
@@ -155,6 +157,14 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       useMatchedDayStore.getState().clearMatchedDay(cellId);
     };
   }, [cellId]);
+
+  useEffect(() => {
+    const head = ctl.current?.headElement;
+    const home = head?.parentElement;
+    if (!head || !home || headSlot === null) return;
+    headSlot.append(head);
+    return () => home.prepend(head);
+  }, [headSlot]);
 
   useEffect(() => {
     ctl.current?.setActive(windowVisible);

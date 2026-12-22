@@ -140,8 +140,8 @@ test("1440×900 작업 영역(1310×808, 간격 8)에서 호가 창 아래 나�
   if (trBelowOrder.ok) expect(undersized(trBelowOrder.dock.root, work)).toEqual([]);
 
   const bothLadders: DockPlacement = { root: split("row", 0.72, group("g1", ["c1"]), group("g2", ["book", "order"])), floats: [] };
-  expect(splitGroup(bothLadders, windowId("order"), "g2", "bottom", work)).toEqual({ ok: false, reason: "too-small", shortage: { w: 0, h: 336 } });
-  expect(splitGroup(bothLadders, windowId("book"), "g2", "bottom", work)).toEqual({ ok: false, reason: "too-small", shortage: { w: 0, h: 336 } });
+  expect(splitGroup(bothLadders, windowId("order"), "g2", "bottom", work)).toEqual({ ok: false, reason: "too-small", shortage: { w: 0, h: 340 } });
+  expect(splitGroup(bothLadders, windowId("book"), "g2", "bottom", work)).toEqual({ ok: false, reason: "too-small", shortage: { w: 0, h: 340 } });
 });
 
 test("부족한 픽셀에서 1px 덜 늘리면 1px 부족으로 남고 딱 그만큼 늘리면 나누기에 성공한다", () => {

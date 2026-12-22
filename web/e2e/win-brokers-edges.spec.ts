@@ -7,6 +7,7 @@ import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { chartReplayBar, chartReplayToggle, seedBookReplay } from "./book-replay-seed";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, test, windowHeader } from "./harness";
+import { maximizeWindow } from "./window-grab";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TODAY = "20261109";
@@ -32,7 +33,7 @@ async function openBrokers(page: Page, scenario: Scenario) {
   await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^거래원 입체분석/ }).click();
   await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);
-  await page.getByRole("button", { name: "거래원 입체분석 크게 보기", exact: true }).click();
+  await maximizeWindow(page, "거래원 입체분석");
 }
 
 test.beforeEach(async ({ page }) => {

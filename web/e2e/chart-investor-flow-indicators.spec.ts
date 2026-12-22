@@ -154,9 +154,9 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
 
   const expectedForeignEok = ((200_000 * lastDaily.c) / 1e8).toFixed(2);
   const expectedInstEok = ((100_000 * lastDaily.c) / 1e8).toFixed(2);
-  await expect(foreignRow).toContainText(`순매수 +${expectedForeignEok}억`);
-  await expect(instRow).toContainText(`순매수 −${expectedInstEok}억`);
-  await expect(progRow).toContainText("순매수 +3.50억");
+  await expect(foreignRow).toContainText(`+${expectedForeignEok}억`);
+  await expect(instRow).toContainText(`−${expectedInstEok}억`);
+  await expect(progRow).toContainText("+3.50억");
 
   expect(investorRequests).toHaveLength(1);
   expect(programRequests.some((u) => new URL(u).searchParams.get("period") === "D")).toBe(true);
@@ -166,17 +166,17 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   const detail = panel.getByRole("region", { name: "외국인 순매수 설정" });
 
   await detail.getByRole("group", { name: "단위" }).getByRole("button", { name: "주", exact: true }).click();
-  await expect(foreignRow).toContainText("순매수 +20.0만주");
+  await expect(foreignRow).toContainText("+20.0만주");
 
   await detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "누적", exact: true }).click();
-  await expect(foreignRow).toContainText("순매수 +30.0만주");
+  await expect(foreignRow).toContainText("+30.0만주");
 
   await detail.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "라인", exact: true }).click();
   await expect(detail.getByRole("group", { name: "굵기" })).toBeVisible();
 
   await detail.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "바+누적선", exact: true }).click();
   await expect(detail.getByRole("group", { name: "집계 방식" }).getByRole("button", { name: "봉별", exact: true })).toBeDisabled();
-  await expect(foreignRow).toContainText("순매수 +20.0만주");
+  await expect(foreignRow).toContainText("+20.0만주");
   await expect(foreignRow).toContainText("누적 +30.0만주");
 
   await detail.getByRole("group", { name: "표시 형태" }).getByRole("button", { name: "세로 바", exact: true }).click();
@@ -199,8 +199,8 @@ test("일봉에서 외국인·기관·프로그램 순매수를 추가하고 단
   await page.mouse.move(2, 2);
 
   const weekExpectedShares = `+${(expectedWeeklyShares / 1e4).toFixed(1)}만주`;
-  await expect(foreignRow).toContainText(`순매수 ${weekExpectedShares}`);
-  await expect(progRow).toContainText("순매수 +5.00억");
+  await expect(foreignRow).toContainText(weekExpectedShares);
+  await expect(progRow).toContainText("+5.00억");
 });
 
 test("분봉으로 전환하면 외국인·기관은 설정을 보존한 채 안내 문구를 보이고 프로그램 수급은 계속 동작한다", async ({ page, scenario }) => {
@@ -264,7 +264,7 @@ test("분봉으로 전환하면 외국인·기관은 설정을 보존한 채 안
 
   await expect(foreignRow).toContainText("주식·ETF 일봉 이상 전용");
   await expect(instRow).toContainText("주식·ETF 일봉 이상 전용");
-  await expect(progRow).toContainText("순매수 +1.80억");
+  await expect(progRow).toContainText("+1.80억");
 
   await pollSaved(() =>
     parseChartSettings(firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings).indicators.find((i) => i.id === "foreign-1")?.spec,

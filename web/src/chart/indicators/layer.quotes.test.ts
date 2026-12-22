@@ -101,39 +101,35 @@ test("빈 선과 아직 그리지 않은 점에는 지난 봉 고치기를 쓰�
   layer.setQuoteTotals(totalsView({}, "loading"));
   layer.flush();
 
-  const [ask, bid] = series as [StrictSeries, StrictSeries];
-  const setsBefore = ask.setDataCalls;
-  ask.updates.length = 0;
+  const [net] = series as [StrictSeries];
+  const setsBefore = net.setDataCalls;
+  net.updates.length = 0;
 
-  layer.setQuoteTotals(totalsView({ 0: [10, 20], 1: [11, 21] }), at(0));
+  layer.setQuoteTotals(totalsView({ 0: [10, 20], 1: [21, 11] }), at(0));
   layer.flush();
 
-  expect(ask.setDataCalls).toBe(setsBefore);
-  expect(ask.data).toEqual([
-    { time: toChartTime(at(0)), value: 10, base: 10 },
-    { time: toChartTime(at(1)), value: 11, base: 11 },
+  expect(net.setDataCalls).toBe(setsBefore);
+  expect(net.data).toEqual([
+    { time: toChartTime(at(0)), value: 10, base: 10, color: TOKENS.up },
+    { time: toChartTime(at(1)), value: -10, base: -10, color: TOKENS.down },
   ]);
-  expect(bid.data).toEqual([
-    { time: toChartTime(at(0)), value: 20, base: 20 },
-    { time: toChartTime(at(1)), value: 21, base: 21 },
-  ]);
-  expect(ask.updates).toEqual([
-    { time: toChartTime(at(0)), value: 10, historical: false },
-    { time: toChartTime(at(1)), value: 11, historical: false },
+  expect(net.updates).toEqual([
+    { time: toChartTime(at(0)), value: 10, color: TOKENS.up, historical: false },
+    { time: toChartTime(at(1)), value: -10, color: TOKENS.down, historical: false },
   ]);
 
-  ask.updates.length = 0;
-  layer.setQuoteTotals(totalsView({ 0: [15, 25], 1: [16, 26] }), at(0));
+  net.updates.length = 0;
+  layer.setQuoteTotals(totalsView({ 0: [10, 25], 1: [10, 26] }), at(0));
   layer.flush();
 
-  expect(ask.setDataCalls).toBe(setsBefore);
-  expect(ask.data).toEqual([
-    { time: toChartTime(at(0)), value: 15, base: 15 },
-    { time: toChartTime(at(1)), value: 16, base: 16 },
+  expect(net.setDataCalls).toBe(setsBefore);
+  expect(net.data).toEqual([
+    { time: toChartTime(at(0)), value: 15, base: 15, color: TOKENS.up },
+    { time: toChartTime(at(1)), value: 16, base: 16, color: TOKENS.up },
   ]);
-  expect(ask.updates).toEqual([
-    { time: toChartTime(at(0)), value: 15, historical: true },
-    { time: toChartTime(at(1)), value: 16, historical: false },
+  expect(net.updates).toEqual([
+    { time: toChartTime(at(0)), value: 15, color: TOKENS.up, historical: true },
+    { time: toChartTime(at(1)), value: 16, color: TOKENS.up, historical: false },
   ]);
   layer.dispose();
 });
@@ -235,49 +231,41 @@ test("총잔량 표시 단위를 바꾸면 선과 범례를 새 단위로 다시
   layer.setQuoteTotals(view);
   layer.flush();
 
-  const [askDensity, bidDensity] = series.slice(-2) as [StrictSeries, StrictSeries];
-  expect(askDensity.data).toEqual([
-    { time: toChartTime(at(0)), value: 5_000_000_000, base: 5_000_000_000 },
-    { time: toChartTime(at(2)), value: 6_000_000_000, base: 6_000_000_000, break: true },
+  const netDensity = series.at(-1)!;
+  expect(netDensity.data).toEqual([
+    { time: toChartTime(at(0)), value: 3_000_000_000, base: 3_000_000_000, color: TOKENS.up },
+    { time: toChartTime(at(2)), value: 3_000_000_000, base: 3_000_000_000, color: TOKENS.up, break: true },
   ]);
-  expect(bidDensity.data).toHaveLength(3);
   expect(layer.rows(at(0))[0]).toMatchObject({
     name: "총잔량 밀도",
-    values: [
-      { text: "50.0억/1%", color: TOKENS.down },
-      { text: "80.0억/1%", color: TOKENS.up },
-    ],
+    values: [{ text: "+30.0억/1%", color: TOKENS.up }],
   });
-  expect(layer.rows(at(1))[0]!.values.map((v) => v.text)).toEqual(["—", "80.0억/1%"]);
+  expect(layer.rows(at(1))[0]!.values.map((v) => v.text)).toEqual(["—"]);
 
   const wonConfig: IndicatorConfig = { ...TOTALS, spec: { kind: "quoteTotals", unit: "won" } };
   layer.setConfigs([wonConfig], [{ id: "quotes", stretch: 0.25 }]);
   layer.flush();
-  const [askWon] = series.slice(-2) as [StrictSeries, StrictSeries];
-  expect(askWon.data.map((d) => d.value)).toEqual([5_000_000_000, 5_000_000_000, 6_000_000_000]);
-  expect(layer.rows(at(0))[0]!.values.map((v) => v.text)).toEqual(["50.0억", "80.0억"]);
+  expect(series.at(-1)!.data.map((d) => d.value)).toEqual([3_000_000_000, 3_000_000_000, 3_000_000_000]);
+  expect(layer.rows(at(0))[0]!.values.map((v) => v.text)).toEqual(["+30.0억"]);
 
   const turnoverConfig: IndicatorConfig = { ...TOTALS, spec: { kind: "quoteTotals", unit: "turnover" } };
   layer.setConfigs([turnoverConfig], [{ id: "quotes", stretch: 0.25 }]);
   layer.flush();
-  const [askTurn] = series.slice(-2) as [StrictSeries, StrictSeries];
-  expect(askTurn.data.map((d) => d.value)).toEqual([5, 6]);
+  const netTurn = series.at(-1)!;
+  expect(netTurn.data.map((d) => d.value)).toEqual([3, 3]);
   expect(layer.rows(at(2))[0]).toMatchObject({
     name: "총잔량 소화 시간",
-    values: [
-      { text: "6.0분/1%", color: TOKENS.down },
-      { text: "9.0분/1%", color: TOKENS.up },
-    ],
+    values: [{ text: "+3.0분/1%", color: TOKENS.up }],
   });
 
-  const setsBeforeAdvance = askTurn.setDataCalls;
-  askTurn.updates.length = 0;
+  const setsBeforeAdvance = netTurn.setDataCalls;
+  netTurn.updates.length = 0;
   const liveBar: Bar = { t: at(2), o: 100_000, h: 100_000, l: 100_000, c: 100_000, v: 40_000 };
   layer.advance({ bars: bars.slice(0, 2), current: liveBar, nextBefore: null }, liveBar, "live");
   layer.flush();
-  expect(askTurn.setDataCalls).toBe(setsBeforeAdvance);
-  expect(askTurn.updates).toHaveLength(1);
-  expect(askTurn.data.at(-1)?.value).toBeCloseTo(3, 6);
+  expect(netTurn.setDataCalls).toBe(setsBeforeAdvance);
+  expect(netTurn.updates).toHaveLength(1);
+  expect(netTurn.data.at(-1)?.value).toBeCloseTo(1.5, 6);
 
   layer.dispose();
 });

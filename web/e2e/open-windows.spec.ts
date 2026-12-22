@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { parsePlacement } from "../src/layout/placement";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
 import { overlapCount, runCommand } from "./fixtures/layout-commands";
+import { dragHeadTo } from "./window-grab";
 
 test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
 
@@ -23,14 +24,6 @@ async function box(locator: Locator) {
   const rect = await locator.boundingBox();
   if (!rect) throw new Error("요소가 보이지 않습니다");
   return rect;
-}
-
-async function dragHeadTo(page: Page, source: Locator, to: { x: number; y: number }) {
-  const rect = await box(source);
-  await page.mouse.move(rect.x + Math.min(18, rect.width / 2), rect.y + rect.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 10 });
-  await page.mouse.up();
 }
 
 async function zIndexOf(page: Page, id: string) {

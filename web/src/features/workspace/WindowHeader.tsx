@@ -2,6 +2,8 @@ import { useWindowName, type WindowState } from "../../stores/layout";
 import { CloseIcon, CollapseIcon, ExpandIcon, PinIcon } from "../../ui/icons";
 import { LinkDot } from "./LinkDot";
 import { closeWindow } from "./manage";
+import { WindowHeadTitle } from "./WindowHeadTitle";
+import { WindowHeadSlotHost } from "./windowHeadSlot";
 import { useCloseAvailability, WindowBodyBadges, WindowHeadLeadTools, WindowHeadTools, WindowNameBadges } from "./windowHead";
 
 type HeaderProps = {
@@ -17,14 +19,12 @@ export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onTog
   const name = useWindowName(window);
   return (
     <>
-      <span className="window-name">
-        <span className="window-title">{name}</span>
-      </span>
       <LinkDot window={window} selected />
+      <WindowHeadTitle window={window} />
       <WindowNameBadges window={window} host="window" />
       <WindowBodyBadges window={window} host="window" />
       <WindowHeadLeadTools window={window} host="window" />
-      <span className="window-actions"><WindowHeadTools window={window} host="window" />
+      <span className="window-actions"><WindowHeadSlotHost windowId={window.id} slot="inline" /><WindowHeadTools window={window} host="window" />
         <span className="window-frame-ctl">
           <button type="button" className="window-action" data-skip-canvas-activate="" aria-label={`${name} ${alwaysOnTop ? "항상 위 해제" : "항상 위"}`} title={alwaysOnTop ? "항상 위 해제" : "항상 위"} aria-pressed={alwaysOnTop} onClick={onToggleAlwaysOnTop}><PinIcon size={14} filled={alwaysOnTop} /></button>
           <button type="button" className="window-action" aria-label={`${name} ${maximized ? "원래 크기로" : "크게 보기"}`} title={maximized ? "원래 크기로" : "크게 보기"} aria-pressed={maximized} onClick={onMaximize}>{maximized ? <CollapseIcon size={14} /> : <ExpandIcon size={14} />}</button>

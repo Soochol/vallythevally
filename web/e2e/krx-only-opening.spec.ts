@@ -139,20 +139,21 @@ test.describe("장전에서 정규장까지", () => {
     await expectBlankPriceCells(app);
     sendBook(app, "08:55:00", 35_700, 35_700);
     await expectPriceCells(app, { price: "35,700*", change: "+300", changeRate: "+0.85%" });
-    await expectDayPrices(app, "-", YESTERDAY_BEFORE_OPEN);
+    await expectDayPrices(app, null, YESTERDAY_BEFORE_OPEN);
     await captureOpening(app, "flow-0855");
 
     await page.clock.fastForward(minutes(5) + 3_000);
     sendTrade(app, "09:00:03", 35_650, 50_000, { open: 35_600 });
     await expectPriceCells(app, { price: "35,650", change: "+250", changeRate: "+0.71%" });
-    await expectDayPrices(app, "35,650", { open: "35,600", previousClose: "35,400", volume: "5만", tradedValue: "17억" });
+    await expect(app.book.getByTestId("ladder-trade").first()).toHaveAttribute("data-price", "35650");
+    await expectDayPrices(app, null, { open: "35,600", previousClose: "35,400", volume: "5만", tradedValue: "17억" });
     await captureOpening(app, "flow-0900");
   });
 
   test("NXT에서도 거래되는 종목은 08:37에 현재가는 그대로 두고 전날 호가의 잔량을 비웠다가 당일 호가가 오면 채운다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, { nxtEnabled: true });
     await expectPriceCells(app, { price: "35,400", change: "+400", changeRate: "+1.14%" });
-    await expectDayPrices(app, "35,400", YESTERDAY);
+    await expectDayPrices(app, 35_400, YESTERDAY);
     await expectNoQuantities(app);
     await captureOpening(app, "nxt-0837");
     sendBook(app, "08:37:05", 35_400, null);

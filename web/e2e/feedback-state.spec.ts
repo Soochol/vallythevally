@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowHeader } from "./harness";
+import { maximizeWindow } from "./window-grab";
 
 const CHART_SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 test.use({ clockStart: "20261109093230", viewport: { width: 1440, height: 900 } });
@@ -21,7 +22,7 @@ async function openBrokersWindow(page: Page, scenario: Scenario) {
   await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^거래원 입체분석/ }).click();
   await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);
-  await page.getByRole("button", { name: "거래원 입체분석 크게 보기", exact: true }).click();
+  await maximizeWindow(page, "거래원 입체분석");
 }
 
 const brokers = (page: Page) => page.getByTestId("brokers-window");

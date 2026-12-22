@@ -328,16 +328,17 @@ test.describe("호가주문창 시간외 칸 15:45", () => {
     await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
     await preset.click();
     await expect(input).toHaveValue("142");
+    const pickedShadow = await preset.evaluate((el) => getComputedStyle(el).boxShadow);
     await win(page).getByTestId("footer-clock").click();
     await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "after-hours");
     await expect(input).toHaveValue("143");
     await expect(preset).not.toHaveAttribute("data-ref-close");
-    await expect(preset).toHaveCSS("box-shadow", "none");
+    await expect(preset).toHaveCSS("box-shadow", pickedShadow);
     await expect(preset).toHaveAttribute("title", /당일 종가 69,500원 기준 143주/);
     await win(page).getByTestId("footer-clock").click();
     await expect(input).toHaveValue("142");
     await expect(preset).not.toHaveAttribute("data-ref-close");
-    await expect(preset).toHaveCSS("box-shadow", "none");
+    await expect(preset).toHaveCSS("box-shadow", pickedShadow);
 
     await win(page).getByTestId("footer-clock").click();
     await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "after-hours");

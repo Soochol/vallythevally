@@ -6,6 +6,7 @@ import type { IndicatorColor } from "../src/chart/indicators/kinds";
 import { normalizeHex } from "../src/lib/colors";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, type Scenario, test, saveLayout } from "./harness";
+import { chartPriceRow, chartSymbol } from "./chart-head";
 import { PHONE } from "./phone";
 
 test.use({ clockStart: "20261109100000" });
@@ -427,8 +428,8 @@ test("데스크톱 두 차트에서 호버한 차트만 지표·비교 값과 �
     return { tier: host.dataset.legendTier, nameLefts, priceMargins, panelMargins };
   });
 
-  await expect(c1.locator("[data-legend-head] [role=heading]")).toBeVisible();
-  await expect(c1.locator("[data-price-row]")).toBeVisible();
+  await expect(chartSymbol(page)).toBeVisible();
+  await expect(chartPriceRow(page)).toBeVisible();
   await expect(c1.locator("[data-ohlc]")).toBeVisible();
   await expect(c1.locator('[data-indicator-row="ma5"] [data-indicator-values]')).toBeHidden();
   await expect(c1.locator('[data-indicator-row="ma5"] [data-indicator-grip]')).toHaveCSS("visibility", "hidden");

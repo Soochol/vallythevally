@@ -399,7 +399,7 @@ test("선택한 신용 구분은 종목 전환과 새로고침 뒤에도 유지�
   await page.setViewportSize({ width: 1440, height: 1800 });
 
   const accountButton = page.locator('button[data-testid="account-label"]');
-  await expect(accountButton).toHaveText("계좌 A · ****-**01");
+  await expect(accountButton).toHaveText("계좌 A");
   await expect(page.getByTestId("order-funding")).toHaveText("현금");
 
   const panel = await openFunds(page);
@@ -417,12 +417,12 @@ test("선택한 신용 구분은 종목 전환과 새로고침 뒤에도 유지�
 
   await accountButton.click();
   await page.getByTestId("account-option").nth(1).click();
-  await expect(accountButton).toHaveText("위탁 2 · ****-**05");
+  await expect(accountButton).toHaveText("위탁 2");
   await expect(page.getByTestId("order-funding")).toHaveText("현금");
 
   await accountButton.click();
   await page.getByTestId("account-option").nth(0).click();
-  await expect(accountButton).toHaveText("계좌 A · ****-**01");
+  await expect(accountButton).toHaveText("계좌 A");
   await expect(page.getByTestId("order-funding")).toHaveText("신용");
 });
 

@@ -35,7 +35,7 @@ test("같은 그룹의 차트·10호가·호가주문·체결·프로그램 체�
   await expect(tradesOf(page, "trades-a").getByTestId("trade-cumulative")).toHaveText(group(tradedVolume));
   const program = [...day.programDay.rows].reverse().find((row) => row.secondOfDay <= POINTED_SECOND)!;
   await expect(programOf(page, "program-a").getByTestId("program-net-qty")).toHaveText(`${program.netQty >= 0 ? "+" : "-"}${group(Math.abs(program.netQty))}`);
-  await expect(brokersOf(page, "brokers-a").getByTestId("brokers-time")).toHaveText("09:02");
+  await expect(page.locator('[data-window-header="brokers-a"]').getByTestId("brokers-time")).toHaveText("09:02");
 
   const otherGroup = [bookOf(page, "book-b"), orderOf(page, "order-b"), tradesOf(page, "trades-b"), programOf(page, "program-b"), brokersOf(page, "brokers-b")];
   for (const root of otherGroup) await expect(root).not.toHaveAttribute("data-replay");
@@ -68,7 +68,7 @@ test("09:20 1분봉을 가리키면 막대와 그 그룹의 모든 창이 09:20:
     await expect(root.getByTestId("footer-clock")).toHaveAttribute("data-second", String(MIDNIGHT + expectedSecond));
     await expect(root.getByTestId("footer-clock")).toHaveText("11/25 09:20:59");
   }
-  await expect(brokersOf(page, "brokers-a").getByTestId("brokers-time")).toHaveText("09:20");
+  await expect(page.locator('[data-window-header="brokers-a"]').getByTestId("brokers-time")).toHaveText("09:20");
   await expect(bookOf(page, "book-b").getByTestId("footer-clock")).toHaveAttribute("data-view", "clock");
 });
 

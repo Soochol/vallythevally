@@ -4,6 +4,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved, saveLayout } from "./harness";
+import { chartHead, chartPriceRow, chartSymbol } from "./chart-head";
 import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 
 const RIGHT_OFFSET = 6;
@@ -477,15 +478,15 @@ const ohlcCells = (bar: Bar, prev: Bar | null) =>
 const PRICE_MA: IndicatorConfig = { id: "ma-price", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } };
 const VOLUME_ID = SAVED_CHART_BASE_SETTINGS.indicators[0]!.id;
 const legendSwitch = (page: Page) => popover(page).getByRole("switch", { name: /^범례/ });
-const fallbackBadge = (page: Page) => cell(page).getByText("통합", { exact: true });
+const fallbackBadge = (page: Page) => chartHead(page).getByText("통합", { exact: true });
 
 function showFallbackBadge(scenario: Scenario) {
   scenario.reply("/api/symbols/005930", { body: { code: "005930", name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: false } });
   scenario.documents.saveUiState({ ...scenario.documents.uiState(), venue: "nxt" });
 }
 const legendRows = (page: Page) => ({
-  name: cell(page).locator(".chart-legend [role=heading]"),
-  priceRow: cell(page).locator("[data-price-row]"),
+  name: chartSymbol(page),
+  priceRow: chartPriceRow(page),
   maRow: cell(page).locator(`[data-indicator-row="${PRICE_MA.id}"], [data-indicator-group-item="${PRICE_MA.id}"]`),
   compareRow: cell(page).locator(`[data-compare-row="000660"]`),
 });
@@ -498,7 +499,7 @@ async function expectLegendOff(page: Page) {
   const rows = legendRows(page);
   await expect(rows.name).toBeVisible();
   await expect(cell(page).locator("[data-legend-period]")).toHaveCount(0);
-  await expect(cell(page).locator("[data-legend-sub]")).toBeHidden();
+  await expect(chartHead(page).locator("[data-legend-sub]")).toBeHidden();
   for (const row of [rows.priceRow, rows.maRow, rows.compareRow]) await expect(row).toBeHidden();
   await expect(ohlc(page)).toBeVisible();
   await expect(cell(page).locator(`[data-indicator-row="${VOLUME_ID}"]`)).toBeVisible();
@@ -590,7 +591,7 @@ test("showOhlc: false가 든 옛 설정은 봉 값 줄과 범례를 모두 보�
   expect(saved(scenario)).not.toHaveProperty("showOhlc");
 });
 
-test("범례를 끈 좁은 칸에서는 종목명·통합 표시·오류 안내가 머리줄 안에 있고 봉 값은 다음 줄에서 줄을 바꾼다", async ({ page, scenario }) => {
+test("범례를 끈 좁은 칸에서는 종목명·통합 표시가 창 머리에, 오류 안내와 봉 값이 차트 안 다음 줄에 잘리지 않고 놓인다", async ({ page, scenario }) => {
   showFallbackBadge(scenario);
   await page.setViewportSize({ width: 1013, height: 800 });
   openWith(scenario, { showLegend: false, showOhlcChange: true });
@@ -598,7 +599,7 @@ test("범례를 끈 좁은 칸에서는 종목명·통합 표시·오류 안내�
   await open(page);
   await pollSaved(() => scenario.live.subscriptions().some((s) => s.symbol === "005930")).toBe(true);
   scenario.live.emit({ type: "sub_error", sub: scenario.live.subscriptions().find((s) => s.symbol === "005930")!.sub, code: "realtime_limit" });
-  const notice = cell(page).getByText("실시간 한도 초과: 조회 값만 보입니다", { exact: true });
+  const notice = cell(page).locator(".chart-legend").getByText("실시간 한도 초과: 조회 값만 보입니다", { exact: true });
   await expect(notice).toBeVisible();
   const venue = await middle(fallbackBadge(page));
   const name = await middle(legendRows(page).name);
@@ -629,7 +630,7 @@ test("봉 값이 그대로면 크기가 바뀌어 다시 그려도 봉 값 줄�
   await open(page);
   await pollSaved(() => scenario.live.subscriptions().some((s) => s.symbol === "005930")).toBe(true);
   scenario.live.emit({ type: "sub_error", sub: scenario.live.subscriptions().find((s) => s.symbol === "005930")!.sub, code: "realtime_limit" });
-  await expect(cell(page).getByText("실시간 한도 초과: 조회 값만 보입니다", { exact: true })).toBeVisible();
+  await expect(cell(page).locator(".chart-legend").getByText("실시간 한도 초과: 조회 값만 보입니다", { exact: true })).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(ohlc(page).locator(":scope > span")).toHaveCount(4);
   await ohlc(page).evaluate((line) => {

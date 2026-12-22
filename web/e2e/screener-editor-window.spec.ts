@@ -2,7 +2,7 @@ import type { Screen } from "../src/api/generated/Screen";
 import type { Page } from "@playwright/test";
 import { type Scenario, expect, test, pollSaved } from "./screener-harness";
 import { cell, chartOf, pickDesktopVenue } from "./screener-harness";
-import { openScreener, panel, updateBand, waitForUpdateToFinish } from "./screener-page";
+import { openScreener, panel, screenChooser, updateBand, waitForUpdateToFinish } from "./screener-page";
 import { addCondition, chooseKind, editorWindow, expectKind, expectSentence, numberToken } from "./sentence-editor";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -84,7 +84,7 @@ test("창 머리에서 이름을 고치고, 빈 이름으로 실행하면 닫힌
   await seed(scenario, page);
   await editButton(page).click();
   await nameField(page).fill("바꾼 이름");
-  await expect(panel(page).getByRole("button", { name: "조건식 고르기", exact: true })).toHaveText("바꾼 이름");
+  await expect(screenChooser(page)).toHaveText("바꾼 이름");
 
   await nameField(page).fill("");
   await page.keyboard.press("Escape");

@@ -158,7 +158,8 @@ test("미체결 패널 취소, 계좌번호 가리기 토글·실패 타이틀, 
   fireEvent.click(maskCheck);
   await waitFor(() => expect(screen.getByTestId("account-label").textContent).toContain("1234-5678"));
   fireEvent.click(maskCheck);
-  await waitFor(() => expect(screen.getByTestId("account-label").textContent).toContain("****-**12"));
+  await waitFor(() => expect(screen.getByTestId("account-label").textContent).not.toContain("1234-5678"));
+  expect(screen.getByTestId("account-label").title).toContain("****-**12");
 
   const rateCheck = within(settingsPop).getByRole("switch", { name: /등락률/ });
   fireEvent.click(rateCheck);

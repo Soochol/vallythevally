@@ -16,7 +16,7 @@ const DAY: Readonly<Record<string, readonly SampleWhaleTrade[]>> = {
 
 const whaleWindows = (page: Page) => page.getByTestId("whale-window");
 const tab = (win: Locator, name: string) => win.getByRole("radiogroup", { name: "보기" }).getByRole("radio", { name, exact: true });
-const threshold = (win: Locator) => win.getByRole("button", { name: "고래 기준 금액" });
+const threshold = (win: Locator) => win.locator("xpath=ancestor::*[@data-canvas-window][1]").getByRole("button", { name: "고래 기준 금액" });
 const thresholdMenu = (page: Page) => page.getByRole("menu", { name: "고래 기준" });
 async function chooseThreshold(page: Page, win: Locator, label: string) {
   await threshold(win).click();

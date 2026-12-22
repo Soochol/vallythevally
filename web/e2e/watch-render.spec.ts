@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
-import { type Scenario, cell, expect, pollSaved, test } from "./harness";
+import { type Scenario, cell, expect, pollSaved, test, canvasWindow } from "./harness";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
@@ -186,7 +186,7 @@ test("종목 1,000개 목록에서 DOM 줄 수와 시세 구독이 보이는 범
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(panel(page)).toContainText("1000종목");
+  await expect(canvasWindow(page, "watchlist")).toContainText("1000종목");
   await expect(row(page, thousand[0]!)).toBeVisible();
 
   const metrics = await panel(page).evaluate((aside) => {

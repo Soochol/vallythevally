@@ -7,7 +7,8 @@ import type { StreamRef } from "../src/feed/protocol";
 import { disableSharedWorker, FakeFeedHub, setVisible, showFeedHubMeta } from "./fixtures/feed-hub";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { PHONE } from "./phone";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test as base, shellAlert, openShellAlert } from "./harness";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test as base, shellAlert, openShellAlert, windowHeader } from "./harness";
+import { grabPoint } from "./window-grab";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const CODE = "005930";
@@ -99,7 +100,10 @@ test("호가 창이 허브 호가를 그린다", async ({ page, scenario, hub })
   await expect(page.getByTestId("book-total-ask")).toHaveText("4,321");
   await expect(page.getByTestId("book-total-bid")).toHaveText("8,765");
   await expect(page.getByTestId("ladder-strength")).toContainText("108.50%");
-  await page.getByRole("button", { name: "10호가 크게 보기" }).click({ force: true });
+  const bookHead = windowHeader(page, "10호가");
+  const grab = await grabPoint(bookHead);
+  await page.mouse.dblclick(grab.x, grab.y);
+  await expect(page.getByRole("button", { name: "10호가 원래 크기로" })).toHaveAttribute("aria-pressed", "true");
   const infoCard = page.getByTestId("ladder-info-card");
   await infoCard.getByText("거래량").click();
   await expect(infoCard.getByText("동시간비")).toBeVisible();
@@ -501,7 +505,7 @@ test.describe("확장 실시간 채널", () => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/home$/);
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
-    await expect(page.locator("[data-home-section='hero'] svg.home-intraday-svg")).toBeVisible();
+    await expect(page.locator("[data-home-section='hero']")).toBeVisible();
     expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/v1/tickets")).toHaveLength(0);
     expect(hub.connections).toHaveLength(0);
     expect(hub.bindings).toHaveLength(0);

@@ -182,7 +182,7 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await expect(page.getByTestId("tick-replay-clock")).toHaveText("11/23 09:04:59");
   await expect(bookWindow(page).getByTestId("replay-venue")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("71,200");
-  await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("71,200");
+  await expect(bookWindow(page).locator(".mw-lr[data-current]")).toHaveAttribute("data-price", "71200");
   await expect(bookWindow(page).getByTestId("book-total-ask")).toHaveText("1,200");
   await expect(bookWindow(page).getByTestId("book-total-bid")).toHaveText("2,400");
   await expect(bookWindow(page).getByRole("button", { name: /시간외|정규장/ })).toHaveCount(0);
@@ -259,7 +259,6 @@ test("수집 호가가 끊긴 봉은 바닥 시계에 끊김 표시와 구간을
   await expect(chartReplayBar(page).locator('[data-gap="true"]')).toBeVisible();
   await expect(chartReplayBar(page).getByTestId("tick-replay-play")).toBeDisabled();
   await expect(bookWindow(page).getByTestId("price-ladder")).toHaveCount(0);
-  await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("-");
   await expect(bookWindow(page).getByTestId("book-total-ask")).toHaveText("-");
   await expect(bookWindow(page).getByTestId("book-total-bid")).toHaveText("-");
 });
@@ -347,9 +346,8 @@ test("지난 날 봉은 등락률 없이 오늘 상·하한가 밖 호가도 그
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
   await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
   await expect(bookWindow(page).getByTestId("footer-clock")).toHaveText("11/22 09:04:59");
-  await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("120,000");
-  await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveAttribute("data-tone", "flat");
-  await expect(bookWindow(page).locator(".mw-head-rate")).toHaveCount(0);
+  await expect(bookWindow(page).locator(".mw-lr[data-current]")).toHaveAttribute("data-price", "120000");
+  await expect(bookWindow(page).getByTestId("ladder-current-box")).toHaveAttribute("data-tone", "flat");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("120,000");
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("119,900");
   await expect(bookWindow(page).locator(".mw-px small")).toHaveCount(0);
@@ -423,9 +421,8 @@ test("과거일과 마지막 거래일 다음날 전환에서도 수집 기준�
   await frames(page);
 
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
-  await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveText("120,000");
-  await expect(bookWindow(page).getByTestId("market-symbol-price")).toHaveAttribute("data-tone", "up");
-  await expect(bookWindow(page).locator(".mw-head-rate")).toHaveText("+0.08%");
+  await expect(bookWindow(page).locator(".mw-lr[data-current]")).toHaveAttribute("data-price", "120000");
+  await expect(bookWindow(page).getByTestId("ladder-current-box")).toHaveAttribute("data-tone", "up");
   await expect(bookWindow(page).locator(".mw-px.mw-up", { hasText: "120,000" }).locator("small")).toHaveText("0.08%");
   await expect(bookWindow(page).locator(".mw-px.mw-down", { hasText: "119,800" }).locator("small")).toHaveText("0.08%");
   await expect(bookWindow(page).getByTestId("ladder-trade").first().locator(".mw-trade-price")).toHaveAttribute("data-tone", "up");

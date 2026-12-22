@@ -3,7 +3,7 @@ import { parseChartSettings } from "../src/chart/settings";
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
-import { expectSaved, type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pollSaved, shellAlert } from "./harness";
+import { expectSaved, type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, pollSaved, shellAlert, canvasWindow } from "./harness";
 import { openPhoneMenuItem } from "./phone";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 
@@ -273,7 +273,7 @@ for (const height of [860, 360, 300, 240]) {
       await expect(row(page, crowded[0]!)).toBeVisible();
       expect(await overflowOf(page)).toBe(0);
       expect(await scrollerOf(page).evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
-      await expect(panel(page).getByRole("button", { name: "관심종목에 넣기" })).toBeInViewport();
+      await expect(canvasWindow(page, "watchlist").getByRole("button", { name: "관심종목에 넣기" })).toBeInViewport();
     });
   }
 }
@@ -285,7 +285,7 @@ test("관심종목 창이 낮아도 패널은 넘치지 않고 목록 칸만 줄
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(page.locator('[data-canvas-window="watchlist"]')).toBeVisible();
   expect(await overflowOf(page)).toBe(0);
-  await expect(panel(page).getByRole("button", { name: "관심종목에 넣기" })).toBeInViewport();
+  await expect(canvasWindow(page, "watchlist").getByRole("button", { name: "관심종목에 넣기" })).toBeInViewport();
 });
 
 test("목록 맨 위를 보다가 종목을 넣으면 넣은 줄이 보이도록 목록 칸만 스크롤한다", async ({ scenario, page }) => {
@@ -294,7 +294,7 @@ test("목록 맨 위를 보다가 종목을 넣으면 넣은 줄이 보이도록
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(scrollerOf(page)).toHaveJSProperty("scrollTop", 0);
-  await panel(page).getByRole("button", { name: "관심종목에 넣기" }).click();
+  await canvasWindow(page, "watchlist").getByRole("button", { name: "관심종목에 넣기" }).click();
   const dialog = page.getByRole("dialog", { name: "관심종목에 넣을 종목 검색" });
   await dialog.getByRole("combobox", { name: "종목 검색" }).fill("005930");
   await dialog.getByRole("option").filter({ hasText: "005930" }).first().click();

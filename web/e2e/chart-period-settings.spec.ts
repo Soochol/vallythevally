@@ -25,6 +25,7 @@ import {
   openChart,
   reloadChart,
 } from "./harness";
+import { clickHead, clickWindowAction } from "./window-grab";
 
 const popover = settingsPanel;
 const closeSettings = closeChartSettings;
@@ -745,7 +746,7 @@ test("비차트 창 클릭·다른 차트 클릭·호버 차트 닫기 시 호�
 
   await cell(page, 1).hover();
   await expect(activePeriodButton(page, 1)).toHaveText("주");
-  await g1.getByRole("button", { name: "차트 1 닫기" }).click();
+  await clickWindowAction(g1.getByRole("button", { name: "차트 1 닫기" }));
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 15분$/);
   await expect(activePeriodButton(page, 1)).toHaveAttribute("data-value", "15m");
 
@@ -783,8 +784,7 @@ test("차트 2 분봉 메뉴가 열린 채 다른 차트를 스쳐도 차트 2�
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 일$/);
 
   const g3Tabs = page.locator('[data-canvas-window="watchlist"] .window-head');
-  const g3TabsBox = (await g3Tabs.boundingBox())!;
-  await page.mouse.click(g3TabsBox.x + g3TabsBox.width / 2, g3TabsBox.y + g3TabsBox.height / 2);
+  await clickHead(page, g3Tabs);
   await expect(activePeriodButton(page, 1)).toHaveText("일");
 
   await page.locator('[data-chart-panel-toggle="cell-0"]').click();
@@ -797,7 +797,7 @@ test("차트 2 분봉 메뉴가 열린 채 다른 차트를 스쳐도 차트 2�
 
   await cell(page, 2).hover();
   await expect(activePeriodButton(page, 2)).toHaveAttribute("data-value", "10m");
-  await page.locator('[data-canvas-window="watchlist"]').getByRole("button", { name: "관심종목 닫기" }).click();
+  await clickWindowAction(page.locator('[data-canvas-window="watchlist"]').getByRole("button", { name: "관심종목 닫기" }));
   await expect(activePeriodButton(page, 1)).toHaveText("일");
   await page.keyboard.press("]");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", / 주$/);

@@ -9,6 +9,7 @@ import { CommunityFixture } from "./fixtures/community";
 import { serveMarketRankings } from "./fixtures/market-data";
 import type { Scenario } from "./fixtures/scenario";
 import { cell, expect, fixedWait, test } from "./harness";
+import { chartHead } from "./chart-head";
 
 const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
 
@@ -112,11 +113,11 @@ const moveReasonRequests = (scenario: Scenario): URL[] =>
 async function openHome(page: Page): Promise<Locator> {
   await page.goto("/home");
   const home = page.getByTestId("logged-in-home");
-  await expect(home.locator("[data-home-section='hero']").getByTestId("home-index-level")).toHaveText("2,650.12");
+  await expect(home.locator("[data-home-index='kospi']")).toContainText("2,650.12");
   return home;
 }
 
-test("등락 이유 구획은 왜 올랐지·왜 내렸지 두 카드를 나란히 두고 절댓값 상위 5개와 뉴스·테마·시각을 보인다", async ({
+test("등락 이유 구획은 왜 올랐지·왜 내렸지 두 목록을 나란히 두고 절댓값 상위 5개와 뉴스·테마·시각을 보인다", async ({
   page,
   scenario,
 }) => {
@@ -144,8 +145,8 @@ test("등락 이유 구획은 왜 올랐지·왜 내렸지 두 카드를 나란�
   await expect(upCard.locator("[data-home-symbol='051910']")).toHaveCount(0);
 
   await expect(upRows.nth(0)).toContainText("SK하이닉스");
-  await expect(upRows.nth(0).locator(".home-rate-chip")).toHaveText("+9.80%");
-  await expect(upRows.nth(0).locator(".home-rate-chip")).toHaveAttribute("data-tone", "up");
+  await expect(upRows.nth(0).locator(".home-row-rate")).toHaveText("+9.80%");
+  await expect(upRows.nth(0).locator(".home-row-rate")).toHaveAttribute("data-tone", "up");
   await expect(upRows.nth(0)).toContainText("HBM 공급 계약 확대");
   await expect(upRows.nth(0)).toContainText("이데일리");
   await expect(upRows.nth(0)).toContainText("09:41부터");
@@ -162,8 +163,8 @@ test("등락 이유 구획은 왜 올랐지·왜 내렸지 두 카드를 나란�
   await expect(downCard.locator("[data-home-symbol='000270']")).toHaveCount(0);
 
   await expect(downRows.nth(0)).toContainText("삼성바이오로직스");
-  await expect(downRows.nth(0).locator(".home-rate-chip")).toHaveText("−8.40%");
-  await expect(downRows.nth(0).locator(".home-rate-chip")).toHaveAttribute("data-tone", "down");
+  await expect(downRows.nth(0).locator(".home-row-rate")).toHaveText("−8.40%");
+  await expect(downRows.nth(0).locator(".home-row-rate")).toHaveAttribute("data-tone", "down");
   await expect(downRows.nth(0)).toContainText("실적 가이던스 하향 조정");
   await expect(downRows.nth(0)).toContainText("연합인포맥스");
   await expect(downRows.nth(0)).toContainText("09:41부터");
@@ -172,7 +173,7 @@ test("등락 이유 구획은 왜 올랐지·왜 내렸지 두 카드를 나란�
   await expect(downRows.nth(2)).toContainText("로봇 동반 하락");
   await expect(downRows.nth(2)).toContainText("09:45부터");
 
-  const boxes = await section.locator(".home-pair-grid").evaluate((grid) =>
+  const boxes = await section.locator(".home-columns").evaluate((grid) =>
     [...grid.querySelectorAll("[data-home-move-reason-list]")].map((card) => {
       const rect = card.getBoundingClientRect();
       return { x: rect.x, y: rect.y, right: rect.right };
@@ -215,8 +216,8 @@ test("등락 이유 행을 누르면 작업 영역 차트로 이동해 종목과
 
   await expect(page).toHaveURL(/\/$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page)).toContainText("SK하이닉스");
-  await expect(cell(page).getByTestId("move-reason-badge")).toHaveText("왜 올랐지?");
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
+  await expect(chartHead(page).getByTestId("move-reason-badge")).toHaveText("왜 올랐지?");
 });
 
 test("등락 이유 조회는 화면에 보이기 전에는 나가지 않고 노출 뒤 60초 주기로 다시 조회한다", async ({
@@ -315,7 +316,7 @@ test("등락 이유 조회가 실패하면 오류 안내를 보이고 다시 시
   await expect(downCard.locator("[data-home-symbol='207940']")).toBeVisible();
 });
 
-test("공개 모드 로그아웃 홈은 등락 이유를 요청하지 않고 로그인 안내와 로그인 창을 연다", async ({
+test("공개 모드 로그아웃 홈은 등락 이유 구획과 바로가기를 그리지 않고 요청하지 않는다", async ({
   page,
   scenario,
 }) => {
@@ -324,15 +325,13 @@ test("공개 모드 로그아웃 홈은 등락 이유를 요청하지 않고 로
   scenario.publicMode.enable(null);
 
   const home = await openHome(page);
-  const section = home.locator("[data-home-section='move-reasons']");
-  await section.scrollIntoViewIfNeeded();
-
-  await expect(section).toContainText("로그인하면 오늘의 등락 이유를 볼 수 있습니다");
-  await fixedWait(page, 400, "로그아웃 상태에서 등락 이유 구획이 보여도 API를 요청하지 않는지 확인");
+  await home.locator("[data-home-section='themes']").scrollIntoViewIfNeeded();
+  await home.locator("[data-home-section='investors']").scrollIntoViewIfNeeded();
+  await expect(home.locator("[data-home-section='move-reasons']")).toHaveCount(0);
+  await expect(home.locator("[data-home-nav='move-reasons']")).toHaveCount(0);
+  await expect(home).not.toContainText("로그인하면");
+  await fixedWait(page, 400, "로그아웃 상태에서 아래까지 내려도 등락 이유 API를 요청하지 않는지 확인");
   expect(moveReasonRequests(scenario)).toHaveLength(0);
-
-  await section.getByRole("button", { name: "로그인하고 시작하기" }).click();
-  await expect(page.getByRole("dialog", { name: "로그인" })).toBeVisible();
 });
 
 test("홈 구획 바로가기의 등락 이유 단추를 누르면 해당 구획으로 이동하고 현재 구획으로 표시한다", async ({
@@ -346,16 +345,14 @@ test("홈 구획 바로가기의 등락 이유 단추를 누르면 해당 구획
   const navButton = nav.locator("[data-home-nav='move-reasons']");
   await expect(navButton).toHaveText("등락 이유");
 
+  await home.locator("[data-home-section='ranking']").evaluate((el) => el.scrollIntoView({ block: "start" }));
   await navButton.click();
   const section = home.locator("[data-home-section='move-reasons']");
-  await expect
-    .poll(async () =>
-      Math.round(
-        (await section.evaluate((el) => el.getBoundingClientRect().top))
-        - (await nav.evaluate((el) => el.getBoundingClientRect().bottom)),
-      ),
-    )
-    .toBeLessThan(40);
+  const gapBelowNav = async () =>
+    (await section.locator(".home-list-title").first().evaluate((el) => el.getBoundingClientRect().top))
+    - (await nav.locator("ul").evaluate((el) => el.getBoundingClientRect().bottom));
+  await expect.poll(gapBelowNav).toBeLessThan(120);
+  expect(await gapBelowNav()).toBeGreaterThanOrEqual(0);
   await expect(navButton).toHaveAttribute("aria-current", "true");
   await expect(section.locator("[data-home-move-reason-list='up'] [data-home-symbol='000660']")).toBeVisible();
 });

@@ -10,7 +10,7 @@ import { DockIcon } from "../../ui/icons";
 import { floatPanelId, type DockInteraction } from "./dockInteraction";
 import { DockTabStrip, TabListMenu, useStripOverflow } from "./DockTabStrip";
 import { WindowFrame } from "./WindowFrame";
-import { WindowHeadLeadTools, WindowHeadTools } from "./windowHead";
+import { WindowHeadLine } from "./WindowHeadLine";
 import { WINDOW_KIND_VIEWS } from "./windowKindViews";
 
 function FloatHeader({ float, windows, activeWindow, activeName, interaction }: {
@@ -23,38 +23,36 @@ function FloatHeader({ float, windows, activeWindow, activeName, interaction }: 
   const strip = useRef<HTMLDivElement>(null);
   const stripOverflow = useStripOverflow(strip, float.tabs.join(" "));
   const tabWindows = float.tabs.map((tab) => windows.find((candidate) => candidate.id === tab) ?? null);
+  const tabStrip = (
+    <DockTabStrip
+      host={{ kind: "float", id: float.id }}
+      tabs={float.tabs}
+      active={float.active}
+      windows={tabWindows}
+      panelId={floatPanelId(float.id)}
+      stripLabel={`${activeName} 창 탭`}
+      stripRef={strip}
+      stripOverflow={stripOverflow}
+      interaction={interaction}
+    />
+  );
+  const tabList = stripOverflow.overflowing && <TabListMenu tabs={float.tabs} active={float.active} onSelect={interaction.selectTab} />;
+  const attach = (
+    <button
+      type="button"
+      className="window-action"
+      aria-label={`${activeName} 붙이기`}
+      title="붙이기"
+      onClick={() => { useLayoutStore.getState().attachFloat(float.id); }}
+    >
+      <DockIcon size={14} />
+    </button>
+  );
+  const single = float.tabs.length === 1;
   return (
     <>
-      <div className="dock-tabs-lead">
-        <DockTabStrip
-          host={{ kind: "float", id: float.id }}
-          tabs={float.tabs}
-          active={float.active}
-          windows={tabWindows}
-          panelId={floatPanelId(float.id)}
-          stripLabel={`${activeName} 창 탭`}
-          stripRef={strip}
-          stripOverflow={stripOverflow}
-          interaction={interaction}
-        />
-        <WindowHeadLeadTools window={activeWindow} host="window" />
-      </div>
-      <span className="float-head-space" aria-hidden="true" />
-      <span className="window-actions">
-        {stripOverflow.overflowing && <TabListMenu tabs={float.tabs} active={float.active} onSelect={interaction.selectTab} />}
-        <WindowHeadTools window={activeWindow} host="window" />
-        <span className="window-frame-ctl">
-          <button
-            type="button"
-            className="window-action"
-            aria-label={`${activeName} 붙이기`}
-            title="붙이기"
-            onClick={() => { useLayoutStore.getState().attachFloat(float.id); }}
-          >
-            <DockIcon size={14} />
-          </button>
-        </span>
-      </span>
+      {!single && <div className="tabbed-tab-line">{tabStrip}<span className="dock-tab-actions">{tabList}</span></div>}
+      <WindowHeadLine window={activeWindow} host="window" tabStrip={single && <span className="tabbed-single-tab">{tabStrip}</span>}><span className="window-frame-ctl">{attach}</span></WindowHeadLine>
     </>
   );
 }

@@ -6,6 +6,7 @@ import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { expectSaved, cell, chartOf, chartPeriods, expect, type Scenario, test } from "./harness";
+import { chartHead } from "./chart-head";
 import { installLegendSourceProbe } from "./legend-source-probe";
 
 test.use({ clockStart: "20261109100000" });
@@ -53,7 +54,7 @@ async function boundedFields(page: Page) {
       if (!bound) throw new Error(`원천 필드가 없습니다: ${key}`);
       values.push({ key, text, width, bound: bound.width, included: bound.alternatives.includes(text) });
     };
-    document.querySelectorAll<HTMLElement>("[data-price-row] > span").forEach((element, i) => sample(`price/${i}`, element));
+    document.querySelectorAll<HTMLElement>(".chart-legend [data-price-row] > span").forEach((element, i) => sample(`price/${i}`, element));
     document.querySelectorAll<HTMLElement>("[data-ohlc] > span").forEach((element, i) => {
       const label = element.querySelector("i");
       if (!label) throw new Error("봉 값 필드 이름이 없습니다");
@@ -127,7 +128,7 @@ test("all legend owners bound native main and shifted future fields without hove
   const future = await page.evaluate((last) => Math.max(...window.legendSources.times.filter((time) => time > last)), latest);
   expect(Number.isFinite(future)).toBe(true);
   await hover(page, future);
-  await expect(cell(page).locator("[data-price-row]")).toBeHidden();
+  await expect(chartHead(page).locator("[data-price-row]")).toBeHidden();
   await expect(cell(page).locator('[data-compare-row="000660"] > span.font-medium')).toHaveText("—");
   samples.push(await boundedFields(page));
   await page.mouse.move(0, 0);
@@ -186,10 +187,10 @@ for (const count of [4, 300, 3000]) test(`source ${count} uses bounded projectio
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(count));
   await boundedFields(page);
   const before = await page.evaluate(() => ({ counts: { ...window.legendSources.counts }, projection: window.legendSources.projections.at(-1), nodes: document.querySelectorAll("*").length, elements: [...document.querySelectorAll("*")].map((element) => `${element.tagName}:${element.getAttribute("class") ?? ""}`) }));
-  expect(before.projection?.fields.find((field) => field.key === "price/0")?.alternatives).toHaveLength(count);
-  expect(before.projection?.fields).toHaveLength(8);
-  expect(before.projection?.nodes).toBe(33);
-  expect(before.projection?.peakNodes).toBe(41);
+  expect(before.projection?.fields.find((field) => field.key === "ohlc/0")?.alternatives).toHaveLength(count);
+  expect(before.projection?.fields).toHaveLength(4);
+  expect(before.projection?.nodes).toBe(19);
+  expect(before.projection?.peakNodes).toBe(23);
   for (const bar of extended.slice(-Math.min(count, 20), -1)) await hover(page, bar.t);
   await frames(page, 30);
   const hovered = await page.evaluate(() => ({ counts: { ...window.legendSources.counts }, nodes: document.querySelectorAll("*").length, elements: [...document.querySelectorAll("*")].map((element) => `${element.tagName}:${element.getAttribute("class") ?? ""}`) }));
@@ -206,7 +207,7 @@ for (const count of [4, 300, 3000]) test(`source ${count} uses bounded projectio
   await frames(page, 30);
   await boundedFields(page);
   const narrowed = await page.evaluate(() => window.legendSources.projections.at(-1));
-  expect(narrowed?.fields.find((field) => field.key === "price/0")?.alternatives).toHaveLength(4);
+  expect(narrowed?.fields.find((field) => field.key === "ohlc/0")?.alternatives).toHaveLength(4);
   const widths = (projection: typeof narrowed) => projection?.fields.reduce((sum, field) => sum + field.width, 0) ?? 0;
   expect(widths(narrowed)).toBeLessThan(widths(before.projection));
   await writeFile(testInfo.outputPath("bounded-source.json"), JSON.stringify({ count, before, hovered, narrowed }, null, 2));

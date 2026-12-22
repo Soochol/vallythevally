@@ -7,7 +7,7 @@ import { ALL_DENSITIES, applyDensity } from "./window-probes";
 
 test.use({ clockStart: "20261109103000" });
 
-const choose = (win: Locator, group: string, name: string) => win.getByRole("radiogroup", { name: group }).getByRole("radio", { name, exact: true }).click();
+const choose = (win: Locator, group: string, name: string) => win.page().getByRole("radiogroup", { name: group }).getByRole("radio", { name, exact: true }).click();
 const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 
 function shiftIso(iso: string, delta: number): string {
@@ -440,11 +440,11 @@ test("요약은 개인·외국인·기관계 세 칸으로 이름·금액·연�
   expect(lines.groupEdges).toBe(0);
 });
 
-test("일별 투자자 도구 줄의 종목 이름은 굵기 500이고 고른 보기 항목은 본문색이다", async ({ page, scenario }) => {
+test("일별 투자자 창 머리의 종목 이름은 굵기 600이고 고른 보기 항목은 본문색이다", async ({ page, scenario }) => {
   await openInvestorsAt(page, scenario, 640, null);
   const win = page.getByTestId("investors-window");
   const look = await win.evaluate((root) => {
-    const name = root.querySelector(".win-toolbar .mw-head-name")!;
+    const name = root.closest("[data-canvas-window]")!.querySelector("[data-testid=window-head-symbol]")!;
     const selected = root.querySelector('.win-toolbar .ui-seg[data-variant=plain] .ui-seg-item[aria-checked=true], .win-toolbar .ui-seg[data-variant=plain] .ui-seg-item[aria-pressed=true]');
     const probe = document.createElement("span");
     probe.style.color = "var(--text)";
@@ -459,7 +459,7 @@ test("일별 투자자 도구 줄의 종목 이름은 굵기 500이고 고른 �
     };
   });
   const note = JSON.stringify(look);
-  expect(look.nameWeight, note).toBe("500");
+  expect(look.nameWeight, note).toBe("600");
   expect(look.selectedColor, note).toBe(look.text);
   expect(look.selectedWeight, note).toBe("600");
 });
@@ -490,7 +490,6 @@ test("일별 투자자의 줄과 단추는 최소 폭과 모든 밀도에서 겹
     const clipped = [...root.querySelectorAll<HTMLElement>(".inv-summary-label, .inv-summary-val")].filter((node) => node.scrollWidth > node.clientWidth + 1).map((node) => node.textContent);
     return {
       toolbarHeights: rows.map((row) => Math.round(row.height)),
-      toolbarTops: rows.map((row) => Math.round(row.top - rootBox.top)),
       overlaps,
       outside,
       buttonsOutside: buttons.some((box) => box.left < rootBox.left - 0.5 || box.right > rootBox.right + 0.5),
@@ -510,19 +509,13 @@ test("일별 투자자의 줄과 단추는 최소 폭과 모든 밀도에서 겹
       const fit = await measure();
       const note = `${density} ${width}px ${JSON.stringify(fit)}`;
       expect(fit.toolbarHeights[0], note).toBe(32);
-      expect(fit.toolbarHeights, note).toHaveLength(2);
-      expect(fit.toolbarHeights[1], note).toBeGreaterThanOrEqual(32);
+      expect(fit.toolbarHeights, note).toHaveLength(1);
       expect(fit.overlaps, note).toEqual([]);
       expect(fit.outside, note).toEqual([]);
       expect(fit.buttonsOutside, note).toBe(false);
       expect(fit.cardOverlap, note).toBe(false);
       expect(fit.cardOutside, note).toBe(false);
       expect(fit.clipped, note).toEqual([]);
-      if (width === 300) expect(fit.toolbarTops[1], note).toBeGreaterThan(fit.toolbarTops[0]!);
-      if (width === 640) {
-        expect(fit.toolbarTops[1], note).toBe(fit.toolbarTops[0]);
-        expect(fit.toolbarHeights[1], note).toBe(32);
-      }
       if (density === "compact" || density === "normal") {
         expect(fit.headLeft, note).toBe(12);
         expect(fit.dayPadding, note).toBe(12);

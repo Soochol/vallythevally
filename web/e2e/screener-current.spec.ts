@@ -4,6 +4,7 @@ import type { Page } from "@playwright/test";
 import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
 import { activateWindow } from "./harness";
+import { maximizeWindow } from "./window-grab";
 import { openPhoneMoreItem } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
 import { selectOption } from "./select-option";
@@ -273,7 +274,7 @@ test("일반 조건식은 프로그램 열을 자동 표시하지 않고 열 설
 
   await page.goto("/");
   await openScreener(page);
-  await page.getByRole("button", { name: "스크리너 크게 보기" }).click();
+  await maximizeWindow(page, "스크리너");
   await expect(rows(page)).toHaveCount(baseline.rows.length);
   await expect(rowOf(page, "110010").getByRole("cell")).toHaveCount(3);
   await expect(results(page).getByRole("columnheader", { name: /프로그램/ })).toHaveCount(0);

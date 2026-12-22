@@ -131,6 +131,7 @@ async function bootDirectReady(
 
 const topbar = (page: Page): Locator => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const newsWindow = (page: Page): Locator => page.locator(".news-window").first();
+const newsScope = (page: Page): Locator => page.getByRole("radiogroup", { name: "뉴스 범위" }).first();
 
 async function addNewsWindow(page: Page): Promise<void> {
   await topbar(page).getByRole("button", { name: "창 더하기" }).click();
@@ -308,10 +309,10 @@ test("키 없는 공개 모드 사용자는 프론트도어로 오늘·전체·�
   const win = newsWindow(page);
   await expect(win).toContainText("프론트도어 삼성전자 오늘 기사");
 
-  await win.getByRole("radiogroup", { name: "뉴스 범위" }).getByRole("radio", { name: "전체" }).click();
+  await newsScope(page).getByRole("radio", { name: "전체" }).click();
   await expect(win).toContainText("프론트도어 전체 오늘 기사");
 
-  await win.getByRole("radiogroup", { name: "뉴스 범위" }).getByRole("radio", { name: "종목" }).click();
+  await newsScope(page).getByRole("radio", { name: "종목" }).click();
   await expect(win).toContainText("프론트도어 삼성전자 오늘 기사");
 
   await switchSymbol(page, OTHER);
@@ -583,7 +584,7 @@ test("창 더하기로 연 뉴스 창은 범위만 레이아웃에 저장하고 
   const win = newsWindow(page);
   await expect(win).toContainText(`합성 기사 ${CODE} 2026-11-09`);
 
-  await win.getByRole("radiogroup", { name: "뉴스 범위" }).getByRole("radio", { name: "전체" }).click();
+  await newsScope(page).getByRole("radio", { name: "전체" }).click();
   await expect(win).toContainText("합성 기사 ALL 2026-11-09");
 
   await pickCalendarDate(page, "2026-11-06");
@@ -606,7 +607,7 @@ test("창 더하기로 연 뉴스 창은 범위만 레이아웃에 저장하고 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const reloadedWin = newsWindow(page);
-  await expect(reloadedWin.getByRole("radiogroup", { name: "뉴스 범위" }).getByRole("radio", { name: "전체" })).toHaveAttribute("aria-checked", "true");
+  await expect(newsScope(page).getByRole("radio", { name: "전체" })).toHaveAttribute("aria-checked", "true");
   await expect(reloadedWin.getByTestId("news-date-btn")).toHaveText("오늘");
   await expect(reloadedWin.getByTestId("news-date-chip")).toHaveCount(0);
   await expect(reloadedWin).toContainText("합성 기사 ALL 2026-11-09");
@@ -696,7 +697,7 @@ test("날짜별 등락률·휴장, 1회 본문 조회와 HTML 정제, 전체 범
   await expect(body).toContainText("정상 합성 문단입니다");
   expect(articleCalls).toBe(1);
 
-  await win.getByRole("radiogroup", { name: "뉴스 범위" }).getByRole("radio", { name: "전체" }).click();
+  await newsScope(page).getByRole("radio", { name: "전체" }).click();
   await expect(win).toContainText("합성 전체 기사 오늘");
   await expect(win.locator(".news-return")).toHaveCount(0);
   await expect(win.locator('.news-day .win-tag', { hasText: "휴장" })).toHaveCount(0);
@@ -710,22 +711,24 @@ async function assertToolbarSingleLineNoOverflow(win: Locator): Promise<void> {
     const toolbar = root.querySelector('[data-testid="news-toolbar"]') as HTMLElement;
     const dateBtn = root.querySelector('[data-testid="news-date-btn"]') as HTMLElement;
     const search = root.querySelector(".news-search") as HTMLElement;
-    const scope = root.querySelector(".news-scope") as HTMLElement;
+    const head = root.closest("[data-canvas-window], [data-dock-group]")!.querySelector(".window-head, .tabbed-head-line") as HTMLElement;
+    const scope = head.querySelector(".news-scope") as HTMLElement;
     const todayX = root.querySelector('[data-testid="news-date-today"]') as HTMLElement | null;
     const toolbarRect = toolbar.getBoundingClientRect();
     const dateRect = dateBtn.getBoundingClientRect();
     const searchRect = search.getBoundingClientRect();
     const scopeRect = scope.getBoundingClientRect();
+    const headRect = head.getBoundingClientRect();
     const todayRect = todayX ? todayX.getBoundingClientRect() : null;
     return {
       winOverflow: root.scrollWidth - root.clientWidth,
       toolbarOverflow: toolbar.scrollWidth - toolbar.clientWidth,
       toolbarRight: toolbarRect.right,
-      dateRight: dateRect.right,
+      headRight: headRect.right,
       dateTop: dateRect.top,
       searchLeft: searchRect.left,
       searchTop: searchRect.top,
-      scopeTop: scopeRect.top,
+      searchRight: searchRect.right,
       scopeRight: scopeRect.right,
       todayTop: todayRect ? todayRect.top : null,
       dateAnchorRight: (todayRect ? todayRect.right : dateRect.right),
@@ -735,11 +738,11 @@ async function assertToolbarSingleLineNoOverflow(win: Locator): Promise<void> {
   expect(metrics.toolbarOverflow).toBeLessThanOrEqual(0);
   expect(metrics.dateAnchorRight).toBeLessThanOrEqual(metrics.searchLeft + 1);
   expect(Math.abs(metrics.dateTop - metrics.searchTop)).toBeLessThan(6);
-  expect(Math.abs(metrics.dateTop - metrics.scopeTop)).toBeLessThan(6);
   if (metrics.todayTop !== null) {
     expect(Math.abs(metrics.dateTop - metrics.todayTop)).toBeLessThan(6);
   }
-  expect(metrics.scopeRight).toBeLessThanOrEqual(metrics.toolbarRight + 1);
+  expect(metrics.searchRight).toBeLessThanOrEqual(metrics.toolbarRight + 1);
+  expect(metrics.scopeRight).toBeLessThanOrEqual(metrics.headRight + 1);
 }
 
 test("도구 막대 순서·한 줄 정렬·오늘/과거 칩과 280px 폭 넘침 없음을 검증한다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {

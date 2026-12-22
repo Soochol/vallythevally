@@ -400,7 +400,7 @@ test("관심종목 용도로 연 검색은 바닥 줄의 Enter 안내가 넣기�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await cell(page).getAttribute("aria-label");
   const watchlist = page.getByRole("complementary", { name: "관심종목", exact: true });
-  await watchlist.getByRole("button", { name: "관심종목에 넣기", exact: true }).click();
+  await canvasWindow(page, "watchlist").getByRole("button", { name: "관심종목에 넣기", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "관심종목에 넣을 종목 검색" });
   const input = dialog.getByRole("combobox", { name: "종목 검색" });
   await input.fill("005930");
@@ -450,7 +450,7 @@ test("+종목으로 연 검색에서도 별이 같은 일을 하고 창은 열�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await cell(page).getAttribute("aria-label");
   const watchlist = page.getByRole("complementary", { name: "관심종목", exact: true });
-  await watchlist.getByRole("button", { name: "관심종목에 넣기", exact: true }).click();
+  await canvasWindow(page, "watchlist").getByRole("button", { name: "관심종목에 넣기", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "관심종목에 넣을 종목 검색" });
   const input = dialog.getByRole("combobox", { name: "종목 검색" });
   await input.fill("005930");

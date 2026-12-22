@@ -516,10 +516,10 @@ test("겹친 자리: 종목 찾기 결과를 주문 칸 위에서 더블클릭�
     body: searchRows,
   });
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, true, 360);
-  await page.getByTestId("order-symbol-name").click();
+  await page.getByTestId("window-head-symbol").click();
   const popover = page.getByTestId("inline-symbol-popover");
   await expect(popover).toBeVisible();
-  await page.getByTestId("order-symbol-name-input").fill("겹침");
+  await page.getByTestId("window-head-symbol-input").fill("겹침");
   const target = popover.getByRole("option", { name: /삼성전자/ });
   await expect(target).toBeVisible();
   const overlap = await overlapPointInOrderCell(page, target);

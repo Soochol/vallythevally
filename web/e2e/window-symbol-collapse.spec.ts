@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { kindSpec, WINDOW_KIND_LIST, type WindowKind } from "../src/layout/kinds";
 import { canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, openChart, test, type Scenario } from "./harness";
+import { chartSymbol } from "./chart-head";
 import { CLOCK, serveMarketData, useLook } from "./ui-audit-data";
 import { CHART_WINDOW, DEFAULT_CLOCK, SCENES, type WindowScene } from "./window-style-scenes";
 
@@ -10,7 +11,6 @@ const STAGE = { w: 1320, h: 820 };
 
 interface TargetSpec {
   readonly kind: WindowKind;
-  readonly symbolSelector: string;
   readonly headSettingsTestId?: string;
   readonly scene: WindowScene;
 }
@@ -33,14 +33,16 @@ const NEWS_SCENE: WindowScene = {
 };
 
 const TARGETS: readonly TargetSpec[] = [
-  { kind: "trades", symbolSelector: "[data-testid=market-symbol-name]", headSettingsTestId: "trades-settings-button", scene: sceneOf("trades") },
-  { kind: "book", symbolSelector: "[data-testid=market-symbol-price]", scene: sceneOf("book") },
-  { kind: "program", symbolSelector: "[data-testid=market-symbol-name]", scene: sceneOf("program") },
-  { kind: "brokers", symbolSelector: "[data-testid=market-symbol-name]", scene: sceneOf("brokers") },
-  { kind: "premarket", symbolSelector: "[data-testid=premarket-symbol-name]", scene: sceneOf("premarket") },
-  { kind: "investors", symbolSelector: "[data-testid=market-symbol-name]", scene: sceneOf("investors") },
-  { kind: "news", symbolSelector: ".news-title-label", scene: NEWS_SCENE },
+  { kind: "trades", headSettingsTestId: "trades-settings-button", scene: sceneOf("trades") },
+  { kind: "book", headSettingsTestId: "book-settings-button", scene: sceneOf("book") },
+  { kind: "program", scene: sceneOf("program") },
+  { kind: "brokers", scene: sceneOf("brokers") },
+  { kind: "premarket", scene: sceneOf("premarket") },
+  { kind: "investors", scene: sceneOf("investors") },
+  { kind: "news", scene: NEWS_SCENE },
 ];
+
+const BODY_SYMBOLS = ["market-symbol-name", "premarket-symbol-name"] as const;
 
 const clockMs = (clock: string): number =>
   Date.parse(`${clock.slice(0, 4)}-${clock.slice(4, 6)}-${clock.slice(6, 8)}T${clock.slice(8, 10)}:${clock.slice(10, 12)}:${clock.slice(12, 14)}+09:00`);
@@ -81,52 +83,35 @@ test("접기 대상 7종이 종목 줄을 접는 창 종류와 정확히 일치�
 });
 
 for (const target of TARGETS) {
-  test.describe(`종목 줄 접기 ${target.kind}`, () => {
+  test.describe(`머리 종목명 ${target.kind}`, () => {
     test.use({ viewport: VIEWPORT, clockStart: target.scene.clockStart ?? DEFAULT_CLOCK });
 
-    test(`${target.scene.name}: 연결 시 종목 줄이 없다`, async ({ page, scenario }, info) => {
-      const linkedFrame = await openTarget(page, scenario, target.scene, true);
-      const linkedPanel = linkedFrame.locator(".window-panel");
-      const linkedHead = linkedFrame.locator("[data-window-header]");
-      await expect(linkedPanel.locator(target.symbolSelector)).toHaveCount(0);
-      if (target.headSettingsTestId) {
-        await expect(linkedHead.getByTestId(target.headSettingsTestId)).toBeVisible();
-      }
-      if (target.kind === "book") {
-        await expect(linkedPanel.getByTestId("market-symbol-name")).toBeVisible();
-        await expect(linkedPanel.getByTestId("book-settings-button")).toBeVisible();
-        await expect(linkedHead.getByTestId("book-settings-button")).toHaveCount(0);
-      }
-      await page.mouse.move(1420, 880);
-      if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
-        await linkedFrame.screenshot({ path: info.outputPath(`${target.kind}-linked.png`), animations: "disabled", caret: "hide" });
-      }
-    });
-
-    test(`${target.scene.name}: 미연결 시 종목 줄이 그대로다`, async ({ page, scenario }, info) => {
-      const unlinkedFrame = await openTarget(page, scenario, target.scene, false);
-      const unlinkedPanel = unlinkedFrame.locator(".window-panel");
-      await expect(unlinkedPanel.locator(target.symbolSelector)).toHaveCount(1);
-      await expect(unlinkedPanel.locator(target.symbolSelector)).toBeVisible();
-      await page.mouse.move(1420, 880);
-      if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
-        await unlinkedFrame.screenshot({ path: info.outputPath(`${target.kind}-unlinked.png`), animations: "disabled", caret: "hide" });
-      }
-    });
+    for (const linked of [true, false]) {
+      test(`${target.scene.name}: ${linked ? "연결" : "미연결"} 상태에서 종목명은 창 머리에만 한 번 보인다`, async ({ page, scenario }, info) => {
+        const frame = await openTarget(page, scenario, target.scene, linked);
+        const panel = frame.locator(".window-panel");
+        const head = frame.locator("[data-window-header]");
+        await expect(head.getByTestId("window-head-symbol")).toBeVisible();
+        for (const testId of BODY_SYMBOLS) await expect(panel.getByTestId(testId)).toHaveCount(0);
+        if (target.headSettingsTestId) await expect(head.getByTestId(target.headSettingsTestId)).toBeVisible();
+        await page.mouse.move(1420, 880);
+        if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
+          await frame.screenshot({ path: info.outputPath(`${target.kind}-${linked ? "linked" : "unlinked"}.png`), animations: "disabled", caret: "hide" });
+        }
+      });
+    }
   });
 }
 
 test.describe("차트 제목·이동평균 범례·그리기 단추", () => {
   test.use({ viewport: VIEWPORT, clockStart: CLOCK });
 
-  test("차트 제목은 차트만 보이고 이동평균 5 20 60 120 한 줄에서 숫자를 누르면 해당 설정이 열린다", async ({ page, scenario }, info) => {
+  test("차트 머리는 종목명으로 시작하고 이동평균 5 20 60 120 한 줄에서 숫자를 누르면 해당 설정이 열린다", async ({ page, scenario }, info) => {
     await useLook(page, "editorial-dark", "compact");
     serveMarketData(scenario);
     await openChart(page, "/?symbol=005930");
 
-    const chartFrame = canvasWindow(page, "cell-0");
-    await expect(chartFrame.locator(".window-name")).toHaveText("차트");
-    await expect(chartFrame.locator(".window-subject")).toHaveCount(0);
+    await expect(chartSymbol(page)).toHaveAccessibleName("삼성전자");
 
     const maGroup = cell(page).locator('[data-indicator-group="ma:sma"]');
     await expect(maGroup).toBeVisible();

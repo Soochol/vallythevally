@@ -85,7 +85,7 @@ test("가격이 1,523,000인 종목도 가격축 글자는 11px 이상이고 축
   expect(await page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBe(80);
 });
 
-test("MACD 패널의 축 꼬리표는 MACD 선 하나다", async ({ page, scenario }) => {
+test("지표 패널은 축에 마지막 값 꼬리표를 붙이지 않는다", async ({ page, scenario }) => {
   const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const chartSettings: ChartSettings = {
     v: 2, style: "candle", scale: "normal", visibleBars: null, rightOffset: 6, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, dayLevels: DEFAULT_DAY_LEVELS, compare: [],
@@ -96,8 +96,7 @@ test("MACD 패널의 축 꼬리표는 MACD 선 하나다", async ({ page, scenar
   await openChart(page);
   await expect.poll(() => page.evaluate(() => window.chartProbe.chart.panes()[1]?.getSeries().filter((series) => series.data().length > 0).length)).toBe(3);
   const labelled = await page.evaluate(() => window.chartProbe.chart.panes()[1]!.getSeries().filter((series) => series.options().lastValueVisible).map((series) => series.seriesType()));
-  expect(labelled).toHaveLength(1);
-  expect(labelled).not.toContain("Histogram");
+  expect(labelled).toEqual([]);
 });
 
 test("봉 조회가 수동 조치를 요구하는 오류면 칸 안의 시스템 설정 열기로 시스템 설정을 연다", async ({ page, scenario }) => {

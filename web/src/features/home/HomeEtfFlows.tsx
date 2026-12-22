@@ -1,21 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useRef } from "react";
-import { Link, useNavigate } from "react-router";
+import { useMemo } from "react";
+import { useNavigate } from "react-router";
 import { etfFlowsQuery } from "../../api/etf";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { signedEok } from "../ranking/rankingFormat";
-import { buildHomeEtfRows, HOME_ETF_LIMIT } from "./homeModel";
-import { useSeen } from "./useSeen";
+import { buildHomeEtfRows, formatFlowBasis, HOME_ETF_LIMIT } from "./homeModel";
 
 const FLOW_WINDOW = 5;
 const FLOW_FETCH_LIMIT = 20;
 
-export function HomeEtfFlows() {
-  const ref = useRef<HTMLElement>(null);
-  const { seen } = useSeen(ref);
+export function HomeEtfFlows({ enabled }: { readonly enabled: boolean }) {
   const navigate = useNavigate();
-  const query = useQuery({ ...etfFlowsQuery(FLOW_WINDOW, "inflow", "all", "amount", FLOW_FETCH_LIMIT), enabled: seen });
+  const query = useQuery({ ...etfFlowsQuery(FLOW_WINDOW, "inflow", "all", "amount", FLOW_FETCH_LIMIT), enabled });
   const rows = useMemo(() => buildHomeEtfRows(query.data?.rows ?? []), [query.data?.rows]);
+  const largest = rows[0]?.flowWon ?? 1;
 
   const body = (() => {
     if (query.isError && query.data === undefined) {
@@ -24,26 +22,13 @@ export function HomeEtfFlows() {
     if (query.data === undefined) return <Skeleton label="ETF 자금 흐름을 불러오는 중" shape="row" rows={HOME_ETF_LIMIT} />;
     if (rows.length === 0) return <EmptyState kind="none" title="자금이 들어온 ETF가 없습니다" />;
     return (
-      <ol className="home-etf-list">
-        {rows.map((row, index) => (
+      <ol className="home-etfs">
+        {rows.map((row) => (
           <li key={row.code}>
-            <button
-              type="button"
-              className="home-etf-row"
-              data-home-etf={row.code}
-              onClick={() => navigate(`/etf?code=${encodeURIComponent(row.code)}`)}
-            >
-              <span className="home-rank-no num">{index + 1}</span>
-              <span className="home-rank-identity">
-                <span className="home-rank-name">{row.name}</span>
-                <span className="home-rank-code">{row.issuer ?? row.code}</span>
-              </span>
-              <span className="home-rank-metric">
-                <span className="home-rank-primary num" data-tone="up">
-                  {signedEok(row.flowWon)}
-                </span>
-                {row.streakDays > 1 && <span className="home-rank-sub num">{row.streakDays}일 연속 유입</span>}
-              </span>
+            <button type="button" className="home-etf" data-home-etf={row.code} onClick={() => navigate(`/etf?code=${encodeURIComponent(row.code)}`)}>
+              <span className="home-row-name">{row.name}</span>
+              <span className="home-etf-flow num">{signedEok(row.flowWon)}</span>
+              <span className="home-etf-bar" style={{ width: `${(row.flowWon / largest) * 100}%` }} />
             </button>
           </li>
         ))}
@@ -52,15 +37,11 @@ export function HomeEtfFlows() {
   })();
 
   return (
-    <section ref={ref} className="home-section" data-home-section="etf" aria-label="ETF 자금 유입">
-      <div className="home-section-head">
-        <h2 className="home-section-title">ETF 자금 유입</h2>
-        <p className="home-section-sub">최근 {FLOW_WINDOW}거래일 동안 돈이 가장 많이 들어온 ETF입니다.</p>
-        <Link to="/etf" className="home-more-link">
-          ETF 전체 →
-        </Link>
-      </div>
-      <div className="home-card">{body}</div>
-    </section>
+    <div className="home-list" data-home-section="etf">
+      <h3 className="home-list-title">
+        ETF 자금 유입{rows.length > 0 && <small>{formatFlowBasis(query.data?.toDate ?? null, FLOW_WINDOW)}</small>}
+      </h3>
+      {body}
+    </div>
   );
 }

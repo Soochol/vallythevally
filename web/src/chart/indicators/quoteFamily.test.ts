@@ -412,19 +412,19 @@ describe("QuoteIndicatorController", () => {
 
     const sharesRow = controller.totalsRow({ ...TOTALS_CONFIG, spec: { kind: "quoteTotals", unit: "shares" } }, T0 as UnixSeconds, TOKENS, null);
     expect(sharesRow.name).toBe("총잔량");
-    expect(sharesRow.values.map((v) => v.text)).toEqual(["6만", "11만"]);
+    expect(sharesRow.values.map((v) => v.text)).toEqual(["+5만"]);
 
     const wonRow = controller.totalsRow({ ...TOTALS_CONFIG, spec: { kind: "quoteTotals", unit: "won" } }, T0 as UnixSeconds, TOKENS, null);
     expect(wonRow.name).toBe("총잔량 금액");
-    expect(wonRow.values.map((v) => v.text)).toEqual(["61.3억", "111억"]);
+    expect(wonRow.values.map((v) => v.text)).toEqual(["+49.6억"]);
 
     const densityRow = controller.totalsRow({ ...TOTALS_CONFIG, spec: { kind: "quoteTotals", unit: "density" } }, T0 as UnixSeconds, TOKENS, null);
     expect(densityRow.name).toBe("총잔량 밀도");
-    expect(densityRow.values.map((v) => v.text)).toEqual(["100억/1%", "200억/1%"]);
+    expect(densityRow.values.map((v) => v.text)).toEqual(["+100억/1%"]);
 
     const turnoverRow = controller.totalsRow({ ...TOTALS_CONFIG, spec: { kind: "quoteTotals", unit: "turnover" } }, T0 as UnixSeconds, TOKENS, null);
     expect(turnoverRow.name).toBe("총잔량 소화 시간");
-    expect(turnoverRow.values.map((v) => v.text)).toEqual(["5.0분/1%", "10.0분/1%"]);
+    expect(turnoverRow.values.map((v) => v.text)).toEqual(["+5.0분/1%"]);
 
     controller.dispose();
   });

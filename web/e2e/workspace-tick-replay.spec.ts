@@ -12,6 +12,7 @@ import { chartReplayBar, chartReplayToggle } from "./book-replay-seed";
 import { installFrameProbe } from "./frame-probe";
 import { daySummaryOf } from "./fixtures/scenario";
 import { cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pickDesktopVenue, pollSaved, type Scenario } from "./harness";
+import { chartHead } from "./chart-head";
 import { cellAt, FUNDAMENTAL_FIGURES, openOrder, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 test.use({ clockStart: "20261126140000", viewport: { width: 1600, height: 960 } });
@@ -753,7 +754,7 @@ test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주�
   await replayToolbar(page).getByTestId("tick-replay-step-next").click();
   await expect(replayToolbar(page).getByTestId("tick-replay-clock")).toHaveText("11/25 09:01:20");
   await expect(programWin(page).getByTestId("program-net-qty")).toHaveText("+2,600");
-  await expect(brokersWin(page).getByTestId("brokers-time")).toHaveText("09:01");
+  await expect(page.getByTestId("brokers-time")).toHaveText("09:01");
   const morganCard = brokersWin(page).getByTestId("broker-card").and(page.locator('[data-broker="모건스탠리"]'));
   await expect(morganCard.getByTestId("broker-cumulative")).toHaveText("+3,500");
 
@@ -1505,8 +1506,8 @@ test("흐린 뒤 봉을 가리키면 범례에 값과 재생 시각 이후 이�
   await expect(chartHost(page)).toHaveAttribute("data-dimmed-bar-count", "5");
 
   await hoverBar(page, at(MIDNIGHT, 9, 3));
-  await expect(cell(page).getByTestId("legend-future-tag")).toBeVisible();
-  await expect(cell(page).getByTestId("legend-future-tag")).toHaveText("재생 시각 이후");
+  await expect(chartHead(page).getByTestId("legend-future-tag")).toBeVisible();
+  await expect(chartHead(page).getByTestId("legend-future-tag")).toHaveText("재생 시각 이후");
   await expect(cell(page).locator("[data-ohlc]")).toContainText("71,500");
 
   await replayToolbar(page).getByTestId("tick-replay-speed-trigger").click();

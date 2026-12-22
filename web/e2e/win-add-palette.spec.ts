@@ -69,6 +69,7 @@ test("도킹 묶음 + 창 더하기 팔레트에도 화살표 표시와 연동 �
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
+  await page.locator(".tabbed-head-line").first().hover();
   await page.getByRole("button", { name: "이 묶음에 창 더하기" }).first().click();
   const groupMenu = palette(page);
   await expect(groupMenu).toBeVisible();

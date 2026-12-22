@@ -266,7 +266,7 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
         title="클릭해 금액·매수·매도 전환"
         onClick={() => changeMode(nextPresetMode(mode))}
       >
-        {currentModeLabel}▾
+        {currentModeLabel}
       </button>
       <div className="od-presets" role="group" aria-label={PRESET_GROUP_LABEL[mode]}>
         {buttons.map((button) => {

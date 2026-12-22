@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { DENSITY_SCALE } from "../../persist/density";
 import { minWindowSize } from "../canvas/geometry";
-import { contentMinSize, DOCK_MIN_HEIGHT, DOCK_TABS_HEIGHT, dockWindowMinSize, isLadderKind, WINDOW_HEAD_HEIGHT, WINDOW_KIND_LIST, windowId, type WindowKind, type WindowRef } from "../kinds";
+import { contentMinSize, DOCK_MIN_HEIGHT, dockWindowMinSize, isLadderKind, mergedHeadSaving, WINDOW_HEAD_HEIGHT, WINDOW_KIND_LIST, windowId, type WindowKind, type WindowRef } from "../kinds";
 import type { DockNode, DockPlacement, Rect } from "../placement";
 import { leadRange } from "./axis";
 import { dockMinSize, drawDock, dropTarget, EDGE_ZONE_SHARE, heldMinSize, layoutDock, moveDivider, tabsMinSize, type DockSpace } from "./geometry";
@@ -57,14 +57,13 @@ test("묶음의 최소 크기는 탭 최소 크기의 큰 값이고, 나눔은 �
 test("도킹 최소 높이는 10호가·호가주문을 빼고 모두 120px이고, 캔버스·부유 최소 크기는 변하지 않는다", () => {
   const expectedLadderDockH = {
     book: { nano: 376, micro: 440, ultra: 480, compact: 540, normal: 600, spacious: 680 },
-    order: { nano: 424, micro: 488, ultra: 528, compact: 596, normal: 656, spacious: 736 },
+    order: { nano: 428, micro: 492, ultra: 532, compact: 600, normal: 660, spacious: 740 },
   } as const;
   for (const kind of WINDOW_KIND_LIST) {
     if (isLadderKind(kind)) {
       for (const { value: density } of DENSITY_SCALE) {
         const content = contentMinSize(kind, density);
         expect(dockWindowMinSize(kind, density)).toEqual({ w: content.w, h: expectedLadderDockH[kind][density] });
-        expect(dockWindowMinSize(kind, density).h).toBe(content.h + DOCK_TABS_HEIGHT);
       }
     } else {
       expect(dockWindowMinSize(kind)).toEqual({ w: contentMinSize(kind).w, h: DOCK_MIN_HEIGHT });
@@ -75,10 +74,10 @@ test("도킹 최소 높이는 10호가·호가주문을 빼고 모두 120px이�
     watchlist: { w: 220, h: 208 },
     screener: { w: 280, h: 268 },
     trades: { w: 220, h: 228 },
-    book: { w: 200, h: 536 },
+    book: { w: 200, h: 516 },
     program: { w: 200, h: 268 },
     brokers: { w: 480, h: 348 },
-    order: { w: 280, h: 592 },
+    order: { w: 280, h: 576 },
     normal_order: { w: 280, h: 388 },
     ranking: { w: 320, h: 268 },
     premarket: { w: 420, h: 348 },
@@ -92,7 +91,7 @@ test("도킹 최소 높이는 10호가·호가주문을 빼고 모두 120px이�
   };
   for (const kind of WINDOW_KIND_LIST) {
     const content = contentMinSize(kind);
-    expect(minWindowSize(kind)).toEqual({ w: content.w, h: content.h + WINDOW_HEAD_HEIGHT });
+    expect(minWindowSize(kind)).toEqual({ w: content.w, h: content.h + WINDOW_HEAD_HEIGHT - mergedHeadSaving(kind) });
     expect(minWindowSize(kind)).toEqual(expectedCanvasMin[kind]);
   }
 });

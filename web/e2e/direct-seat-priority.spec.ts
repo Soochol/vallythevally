@@ -311,7 +311,7 @@ test("키 사용자의 관심종목 한도는 150×쓸 수 있는 키 수이며 
   await expect(capLabel).toHaveText("205 / 300종목");
   await expect(page.getByTestId("watchlist-over-cap")).toHaveCount(0);
 
-  await watchPanel(page).getByRole("button", { name: "관심종목에 넣기" }).click();
+  await page.getByRole("button", { name: "관심종목에 넣기" }).click();
   const searchDialog = page.getByRole("dialog", { name: "관심종목에 넣을 종목 검색" });
   const searchInput = searchDialog.getByRole("combobox", { name: "종목 검색" });
   await searchInput.fill(addAllowedCode);
@@ -338,7 +338,7 @@ test("키 사용자의 관심종목 한도는 150×쓸 수 있는 키 수이며 
   await expect(page.getByTestId("watchlist-over-cap")).toBeVisible();
   await expect(page.getByTestId("watchlist-over-cap")).toContainText("관심종목이 현재 한도(150종목)를 넘었습니다");
 
-  await watchPanel(page).getByRole("button", { name: "관심종목에 넣기" }).click();
+  await page.getByRole("button", { name: "관심종목에 넣기" }).click();
   await expect(searchDialog).toBeVisible();
   await expect(searchDialog.getByTestId("search-watch-cap-notice")).toBeVisible();
   await searchInput.fill(addBlockedCode);

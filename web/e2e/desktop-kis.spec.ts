@@ -104,7 +104,7 @@ test("앱 안에서는 한투 키만 있어도 잠금 띠와 웹 안내창 없�
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
   await expect(page.getByTestId("order-lock-band")).toHaveCount(0);
-  await expect(win(page)).toContainText(`****-**${userTail(KIS_ACCOUNT)}`);
+  await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(KIS_ACCOUNT)}`);
   await expect(win(page)).toHaveAttribute("data-writable", "");
 
   await expect

@@ -976,30 +976,27 @@ function totalsView(values: Record<number, [number, number]>, state: QuoteState 
 function totalsFixture(minutes: number[]) {
   const f = fixture("1m", [TOTALS], [{ id: "quotes", stretch: 0.25 }]);
   f.layer.reset({ bars: minutes.map((m) => bar(m)), current: null, nextBefore: null });
-  const [ask, bid] = f.series as [FakeSeries, FakeSeries];
-  return { ...f, ask, bid };
+  const [net] = f.series as [FakeSeries];
+  return { ...f, net };
 }
 
-const totalAt = (minute: number, value: number, extra: { break?: true } = {}): Datum => ({ time: toChartTime(at(minute)), value, base: value, ...extra });
-const optionsOf = (s: FakeSeries) => Object.assign({}, ...s.options) as { color?: string; lineWidth?: number };
+const netAt = (minute: number, value: number, extra: { break?: true } = {}): Datum => ({ time: toChartTime(at(minute)), value, base: value, color: value > 0 ? TOKENS.up : TOKENS.down, ...extra });
 
-test("총잔량 선은 봉이 있는 자리에 그리고 빈 봉에서 끊는다", () => {
+test("총잔량은 매수에서 매도를 뺀 면 하나로 봉이 있는 자리에 그리고 빈 봉에서 끊는다", () => {
   const f = totalsFixture(range(0, 5));
-  f.layer.setQuoteTotals(totalsView({ 0: [10, 20], 1: [11, 21], 3: [13, 23], 4: [14, 24], 99: [1, 1] }));
+  f.layer.setQuoteTotals(totalsView({ 0: [10, 20], 1: [11, 25], 3: [23, 13], 4: [14, 26], 99: [1, 1] }));
   f.layer.flush();
-  expect(f.ask.data).toEqual([totalAt(0, 10), totalAt(1, 11), totalAt(3, 13, { break: true }), totalAt(4, 14)]);
-  expect(f.bid.data).toEqual([totalAt(0, 20), totalAt(1, 21), totalAt(3, 23, { break: true }), totalAt(4, 24)]);
-  expect([optionsOf(f.ask).color, optionsOf(f.bid).color]).toEqual([TOKENS.down, TOKENS.up]);
-  expect([optionsOf(f.ask).lineWidth, optionsOf(f.bid).lineWidth]).toEqual([2, 2]);
-  expect([f.ask.pane, f.bid.pane]).toEqual([1, 1]);
+  expect(f.series).toHaveLength(1);
+  expect(f.net.data).toEqual([netAt(0, 10), netAt(1, 14), netAt(3, -10, { break: true }), netAt(4, 12)]);
+  expect(f.net.pane).toBe(1);
   expect(f.sent.filter((m) => m.type === "create")).toEqual([]);
 
   f.layer.setQuoteTotals(totalsView({ 2: [12, 22] }));
   f.layer.flush();
-  expect(f.ask.data).toEqual([totalAt(2, 12, { break: true })]);
+  expect(f.net.data).toEqual([netAt(2, 10, { break: true })]);
   f.layer.setQuoteTotals(null);
   f.layer.flush();
-  expect([f.ask.data, f.bid.data]).toEqual([[], []]);
+  expect(f.net.data).toEqual([]);
 });
 
 test("총잔량 꼬리가 바뀌면 바뀐 봉만 고쳐 그린다", () => {
@@ -1007,26 +1004,25 @@ test("총잔량 꼬리가 바뀌면 바뀐 봉만 고쳐 그린다", () => {
   const values: Record<number, [number, number]> = { 0: [10, 20], 1: [11, 21], 2: [12, 22], 3: [13, 23], 4: [14, 24], 5: [15, 25] };
   f.layer.setQuoteTotals(totalsView(values));
   f.layer.flush();
-  const sets = f.ask.setDataCalls;
-  f.layer.setQuoteTotals(totalsView({ ...values, 4: [44, 24], 5: [55, 65], 6: [16, 26] }), at(4));
+  const sets = f.net.setDataCalls;
+  f.layer.setQuoteTotals(totalsView({ ...values, 4: [44, 24], 5: [55, 60], 6: [16, 28] }), at(4));
   f.layer.flush();
-  expect(f.ask.data.slice(3)).toEqual([totalAt(3, 13), totalAt(4, 44), totalAt(5, 55)]);
-  expect(f.bid.data[5]).toEqual(totalAt(5, 65));
+  expect(f.net.data.slice(3)).toEqual([netAt(3, 10), netAt(4, -20), netAt(5, 5)]);
 
   const six = bar(6);
   f.layer.advance({ bars: range(0, 5).map((m) => bar(m)), current: six, nextBefore: null }, six, "live");
   f.layer.flush();
-  expect(lastOf(f.ask)).toEqual(totalAt(6, 16));
+  expect(lastOf(f.net)).toEqual(netAt(6, 12));
   const eight = bar(8);
   f.layer.advance({ bars: [...range(0, 6).map((m) => bar(m))], current: eight, nextBefore: null }, eight, "live");
   f.layer.flush();
-  expect(lastOf(f.ask)).toEqual(totalAt(6, 16));
-  expect(f.ask.setDataCalls).toBe(sets);
-  expect(f.ask.rejected).toEqual([]);
+  expect(lastOf(f.net)).toEqual(netAt(6, 12));
+  expect(f.net.setDataCalls).toBe(sets);
+  expect(f.net.rejected).toEqual([]);
 
   f.layer.setQuoteTotals(totalsView({ ...values, 4: [44, 24] }), at(5));
   f.layer.flush();
-  expect(f.ask.data.map((d) => d.value)).toEqual([10, 11, 12, 13, 44, 15]);
+  expect(f.net.data.map((d) => d.value)).toEqual([10, 10, 10, 10, -20, 10]);
 });
 
 test("총잔량 범례는 값과 수집하지 않는 종목을 알린다", () => {
@@ -1036,9 +1032,9 @@ test("총잔량 범례는 값과 수집하지 않는 종목을 알린다", () =>
   expect(row().state).toBe("pending");
   f.layer.setQuoteTotals(totalsView({ 3: [61_287, 110_859] }));
   expect(row()).toMatchObject({ name: "총잔량", state: "ok" });
-  expect(row().values).toEqual([{ text: formatVolume(61_287), color: TOKENS.down }, { text: formatVolume(110_859), color: TOKENS.up }]);
+  expect(row().values).toEqual([{ text: `+${formatVolume(110_859 - 61_287)}`, color: TOKENS.up }]);
   f.layer.setQuoteTotals(totalsView({}));
-  expect(row().values.map((v) => v.text)).toEqual(["—", "—"]);
+  expect(row().values.map((v) => v.text)).toEqual(["—"]);
   f.layer.setQuoteTotals(totalsView({}, "notCollected"));
   expect(row().values.map((v) => v.text)).toEqual(["수집하지 않는 종목"]);
   f.layer.setQuoteTotals(totalsView({}, "disabled"));
@@ -1110,9 +1106,9 @@ test("분봉과 일봉 전환으로 히트맵이나 끝 패널 총잔량이 드�
 
   f.layer.setConfigs(intradayConfigs, intradayPanels);
   expect(f.active.slice(0, LINES.length + 2)).toEqual(keptBefore);
-  expect(f.active).toHaveLength(LINES.length + 4);
-  expect(f.active.slice(-2).map((s) => s.pane)).toEqual([2, 2]);
-  expect(f.series).toHaveLength(totalCreated + 2);
+  expect(f.active).toHaveLength(LINES.length + 3);
+  expect(f.active.at(-1)?.pane).toBe(2);
+  expect(f.series).toHaveLength(totalCreated + 1);
 });
 
 test("하단 패널 지표가 있는 상태에서 가격 지표의 스펙이 바뀌면 가격 시리즈를 패널 시리즈보다 앞 순서로 유지한다", () => {
@@ -2316,7 +2312,7 @@ test("replay future mode keeps known indicator values at t <= dimAfterT identica
   expect(optionOf(volSeries, "lastValueVisible")).toBe(false);
 
   layer.setReplayFuture(null);
-  expect(optionOf(volSeries, "lastValueVisible")).toBe(true);
+  expect(optionOf(volSeries, "lastValueVisible")).toBe(false);
   layer.dispose();
 });
 

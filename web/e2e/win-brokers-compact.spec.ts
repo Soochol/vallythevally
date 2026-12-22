@@ -3,6 +3,7 @@ import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowHeader } from "./harness";
+import { maximizeWindow } from "./window-grab";
 import { sizeWindow } from "./window-probes";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -55,7 +56,7 @@ async function openBrokers(page: Page, scenario: Scenario) {
   await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^거래원 입체분석/ }).click();
   await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);
-  await page.getByRole("button", { name: "거래원 입체분석 크게 보기", exact: true }).click();
+  await maximizeWindow(page, "거래원 입체분석");
   await expect(window_(page).getByTestId("broker-card")).toHaveCount(10);
 }
 

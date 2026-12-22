@@ -228,7 +228,8 @@ test("drawing engine: Alt tool aliases consume browser shortcuts and text fields
   await page.keyboard.press("Alt+f");
   await expect(cell(page)).toBeFocused();
   await (await expandDock(page)).getByRole("button", { name: "선택 도구", exact: true }).click();
-  const onLine = await chartPoint(page, 0.5, 0.5); await page.mouse.click(onLine.x, onLine.y);
+  const onLine = await chartPoint(page, 0.5, 0); const lineY = (await mirror(page)).find((d) => d.tool === "hline")!.points[0]!.y;
+  await page.mouse.click(onLine.x, onLine.y + lineY);
   await expect.poll(async () => (await mirror(page)).find((d) => d.tool === "hline")?.selected).toBe(true);
   await page.getByRole("button", { name: "드로잉 세부 설정" }).click();
   const dialog = page.getByRole("dialog", { name: "수평선 세부 설정" });

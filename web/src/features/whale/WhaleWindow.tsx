@@ -1,3 +1,4 @@
+import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -334,7 +335,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
       <WindowToolbar
         className="wh-toolbar"
         trailing={
-          <span ref={thresholdRoot} className="wh-threshold-root">
+          <WindowHeadOr windowId={id} slot="inline"><span ref={thresholdRoot} className="wh-threshold-root">
             <TextButton
               className="wh-threshold"
               aria-label="고래 기준 금액"
@@ -362,7 +363,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                 onClose={() => setThresholdOpen(false)}
               />
             )}
-          </span>
+          </span></WindowHeadOr>
         }
       >
         <Segmented<WhaleTab>

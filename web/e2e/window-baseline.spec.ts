@@ -31,7 +31,7 @@ const BODY_SELECTORS: readonly string[] = [
   ".br-tbl-row",
   ".pm-day-row",
   "[data-testid=similar-match-row]",
-  ".chart-legend [data-legend-head]",
+  ".chart-legend [data-ohlc]",
   ".tm-card",
   ".idx-legend",
   ".no-field-label",
@@ -143,10 +143,9 @@ interface ColHeadWeightViolation {
 
 interface BaselineReport {
   readonly innerLeft: number;
-  readonly titleLead: number | null;
-  readonly titleWeight: string | null;
-  readonly titleRight: number | null;
+  readonly titleLeft: number | null;
   readonly linkDotLeft: number | null;
+  readonly linkDotRight: number | null;
   readonly toolbars: readonly RowReport[];
   readonly summaries: readonly RowReport[];
   readonly colheads: readonly RowReport[];
@@ -260,13 +259,12 @@ const measureBaseline = (frame: Locator, cellAligned: boolean, bodySelectors: re
     };
 
     const head = root.querySelector(".window-head") ?? root;
-    const titleEl = head.querySelector<HTMLElement>(".window-title");
-    const titleGlyph = titleEl ? firstGlyphLeft(titleEl, titleEl) : null;
+    const titleEl = [...head.querySelectorAll<HTMLElement>(".window-title, .window-symbol, [data-head-slot=title] > *")].find(shown) ?? null;
     const titleRect = titleEl ? titleEl.getBoundingClientRect() : null;
     const linkDotEl = head.querySelector<HTMLElement>(".link-dot");
     const linkDotRect = linkDotEl && shown(linkDotEl) ? linkDotEl.getBoundingClientRect() : null;
 
-    const toolbars: RowReport[] = nonContinuation(".win-toolbar, .mw-head").map((row) => {
+    const toolbars: RowReport[] = nonContinuation(".dock-window-host .win-toolbar, .dock-window-host .mw-head").map((row) => {
       const lead = firstGlyphLeft(row, row);
       return { label: labelOf(row), lead: lead === null ? null : r1(lead - innerLeft) };
     });
@@ -323,10 +321,9 @@ const measureBaseline = (frame: Locator, cellAligned: boolean, bodySelectors: re
 
     return {
       innerLeft: r1(innerLeft),
-      titleLead: titleGlyph === null ? null : r1(titleGlyph - innerLeft),
-      titleWeight: titleEl ? getComputedStyle(titleEl).fontWeight : null,
-      titleRight: titleRect ? r1(titleRect.right) : null,
+      titleLeft: titleRect ? r1(titleRect.left) : null,
       linkDotLeft: linkDotRect ? r1(linkDotRect.left) : null,
+      linkDotRight: linkDotRect ? r1(linkDotRect.right) : null,
       toolbars,
       summaries,
       colheads,
@@ -363,18 +360,16 @@ for (const scene of ALL_SCENES) {
   const run = scene.kind === "order" || scene.kind === "normal_order" ? orderTest : test;
   run.describe(`기준선 ${scene.kind}`, () => {
     run.use({ viewport: VIEWPORT, clockStart: scene.clockStart ?? DEFAULT_CLOCK });
-    run(`${scene.name}: 왼쪽 기준선 12px·제목 500·연동 점 뒤·열 머리 400`, async ({ page, scenario }) => {
+    run(`${scene.name}: 왼쪽 기준선 12px·연동 글자 뒤 창 이름·열 머리 400`, async ({ page, scenario }) => {
       const size = scene.kind === "book" ? DEFAULT_BOOK_WIDTH_SIZE : scene.size;
       const frame = await openScene(page, scenario, scene, size);
       const report = await measureBaseline(frame, CELL_ALIGNED_KINDS.includes(scene.kind), BODY_SELECTORS);
       console.log(`baseline[${scene.kind}]: ${JSON.stringify(report)}`);
 
-      expectLead(report.titleLead, ".window-title");
-      expect.soft(report.titleWeight, ".window-title fontWeight").toBe("500");
-      expect.soft(report.linkDotLeft, ".link-dot 표시").not.toBeNull();
-      expect.soft(report.titleRight, ".window-title right").not.toBeNull();
-      if (report.linkDotLeft !== null && report.titleRight !== null) {
-        expect.soft(report.linkDotLeft, `.link-dot(${report.linkDotLeft}) >= .window-title right(${report.titleRight})`).toBeGreaterThanOrEqual(report.titleRight - TOLERANCE);
+      expect.soft(report.linkDotLeft, "연동 글자 표시").not.toBeNull();
+      expect.soft(report.titleLeft, "종목명·창 이름 표시").not.toBeNull();
+      if (report.linkDotRight !== null && report.titleLeft !== null) {
+        expect.soft(report.titleLeft, `창 이름(${report.titleLeft})은 연동 글자(${report.linkDotRight}) 뒤`).toBeGreaterThanOrEqual(report.linkDotRight - TOLERANCE);
       }
 
       for (const row of report.toolbars) expectLead(row.lead, `toolbar ${row.label}`);
@@ -438,7 +433,7 @@ test.describe("1440x900 기본 배치", () => {
     }
   });
 
-  test("도킹 탭에서도 연동 색 점이 제목 뒤에 놓이고 첫 탭 글자가 12px에서 시작한다", async ({ page, scenario }) => {
+  test("도킹 창 머리에서도 연동 글자가 12px에서 시작하고 창 제목이 그 뒤에 놓인다", async ({ page, scenario }) => {
     await useLook(page, "editorial-light", "compact");
     serveMarketData(scenario);
     seedWatchlist(scenario);
@@ -473,16 +468,16 @@ test.describe("1440x900 기본 배치", () => {
       elements.map((group) => {
         const groupRect = group.getBoundingClientRect();
         const groupInnerLeft = groupRect.left + (group instanceof HTMLElement ? group.clientLeft : 0);
-        const tabName = group.querySelector<HTMLElement>(".dock-tab-name");
+        const title = [...group.querySelectorAll<HTMLElement>(".tabbed-head-line .window-symbol, .tabbed-head-line .window-title, .tabbed-head-line [data-head-slot=title] > *")].find((element) => element.getBoundingClientRect().width > 0) ?? null;
         const linkDot = group.querySelector<HTMLElement>(".link-dot");
-        const tabRect = tabName ? tabName.getBoundingClientRect() : null;
+        const titleRect = title ? title.getBoundingClientRect() : null;
         const dotRect = linkDot ? linkDot.getBoundingClientRect() : null;
         const r1 = (value: number): number => Math.round(value * 10) / 10;
         return {
           id: group.getAttribute("data-dock-group"),
-          lead: tabRect ? r1(tabRect.left - groupInnerLeft) : null,
-          tabRight: tabRect ? r1(tabRect.right) : null,
-          dotLeft: dotRect ? r1(dotRect.left) : null,
+          lead: dotRect ? r1(dotRect.left - groupInnerLeft) : null,
+          dotRight: dotRect ? r1(dotRect.right) : null,
+          titleLeft: titleRect ? r1(titleRect.left) : null,
         };
       }),
     );
@@ -490,11 +485,11 @@ test.describe("1440x900 기본 배치", () => {
     console.log(`dock-tab-check: ${JSON.stringify(groups)}`);
     expect(groups.length).toBe(2);
     for (const group of groups) {
-      expectLead(group.lead, `dock group ${group.id} .dock-tab-name`);
-      expect.soft(group.dotLeft, `dock group ${group.id} .link-dot`).not.toBeNull();
-      expect.soft(group.tabRight, `dock group ${group.id} .dock-tab-name right`).not.toBeNull();
-      if (group.dotLeft !== null && group.tabRight !== null) {
-        expect.soft(group.dotLeft, `dock group ${group.id} .link-dot >= tabName right`).toBeGreaterThanOrEqual(group.tabRight - TOLERANCE);
+      expectLead(group.lead, `dock group ${group.id} .link-dot`);
+      expect.soft(group.dotRight, `dock group ${group.id} .link-dot`).not.toBeNull();
+      expect.soft(group.titleLeft, `dock group ${group.id} 제목`).not.toBeNull();
+      if (group.dotRight !== null && group.titleLeft !== null) {
+        expect.soft(group.titleLeft, `dock group ${group.id} 제목 >= .link-dot right`).toBeGreaterThanOrEqual(group.dotRight - TOLERANCE);
       }
     }
   });

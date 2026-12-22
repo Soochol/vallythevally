@@ -29,12 +29,12 @@ async function open(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-test("차트 창 머리는 통일된 이름과 우측 상단 차트 설정 톱니 버튼을 가지며 다른 창에는 톱니 버튼이 없다", async ({ page }) => {
+test("차트 창 머리는 종목 이름과 우측 상단 차트 설정 톱니 버튼을 가지며 다른 창에는 톱니 버튼이 없다", async ({ page }) => {
   await open(page);
   const chart = chartFrame(page);
   const side = sideFrame(page);
-  await expect(chart.locator(".window-title")).toHaveText("차트");
-  await expect(side.locator(".window-title")).toHaveText("관심종목");
+  await expect(chart.locator("[data-window-header]").getByRole("heading")).toHaveText("코스피");
+  await expect(side.locator("[data-window-header]")).toHaveAccessibleName("관심종목 창 머리");
 
   const gear = chart.getByRole("button", { name: "차트 설정 패널", exact: true });
   await expect(gear).toBeVisible();
@@ -48,8 +48,8 @@ test("차트 창 머리는 통일된 이름과 우측 상단 차트 설정 톱�
   await toolbar(page).getByRole("button", { name: "창 더하기" }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ }).click();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await expect(chartFrame(page).locator(".window-title")).toHaveText("차트 1");
-  await expect(page.locator('[data-canvas-window][data-kind="chart"] .window-title')).toHaveText(["차트 1", "차트 2"]);
+  await expect(chartFrame(page).locator("[data-window-header]")).toHaveAccessibleName("차트 1 창 머리");
+  await expect(page.getByRole("group", { name: "차트 2 창 머리", exact: true })).toBeVisible();
 });
 
 test("차트 설정 톱니 버튼은 300px 고정 도킹 패널을 지표 탭으로 열고, 차트 캔버스를 옆으로 밀어 가격축을 가리지 않는다", async ({ page, scenario }) => {

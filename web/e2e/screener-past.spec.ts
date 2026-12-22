@@ -5,7 +5,7 @@ import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerHistoryResult } from "../src/api/generated/ScreenerHistoryResult";
 import { defaultHistoryResult, readyStatus } from "./fixtures/screener";
 import { type Scenario, cell, chartOf, expect, pollSaved, test } from "./screener-harness";
-import { editButton, openScreener, panel, savedTo, screenChooser } from "./screener-page";
+import { editButton, openScreener, panel, resultSummary, savedTo, screenChooser } from "./screener-page";
 import { closeEditorWindow, editorWindow } from "./sentence-editor";
 
 const DAILY_SCREEN: Screen = {
@@ -168,7 +168,7 @@ test("보통 폭(약 520px) 과거 탭: 라벨 정리·직접 고르기·매칭�
   await expect(headerSection).not.toContainText("같은 종목은 처음 든 날만");
   await expect(headerSection).not.toContainText("7,485건");
   await expect(headerSection).not.toContainText("2,358종목");
-  await expect(panel(page).locator("[data-result-summary]")).toHaveCount(0);
+  await expect(resultSummary(page)).toHaveCount(0);
   await expect(pastResults.locator("tr.scr-day")).toHaveCount(0);
   await expect(pastResults.locator("[data-past-truncated]")).toHaveCount(0);
 

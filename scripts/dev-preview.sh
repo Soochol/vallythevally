@@ -195,6 +195,7 @@ unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 dropin_dir="${unit_dir}/${service}.d"
 
 mkdir -p "$preview_dir" "$HOME/vally-data/dev" "$HOME/.local/state/vallythevally/dev" "$dropin_dir"
+chmod 700 "$HOME/.local/state/vallythevally/dev"
 
 if [ -n "$given_host" ]; then
     dns_name="${given_host%.}"
@@ -249,10 +250,10 @@ run_deploy() {
         --exclude=*.db-* \
         --exclude=proposal-*.html \
         --exclude=.audit \
-        --exclude=data \
+        --exclude=/data \
         "${ROOT}/" "${HOST}:${RSYNC_DEST}/"
 
-    ssh -o BatchMode=yes "$HOST" bash -s -- "$PREVIEW_DIR" "$PREVIEW_SERVICE" "$PREVIEW_PORT" "$SYNC_SCREENER" "$SKIP_SERVER" "$SKIP_WEB" "$NODE_BIN" "$BUILD_JOBS" <<'EOF'
+    ssh -o BatchMode=yes "$HOST" bash -s -- "$PREVIEW_DIR" "$PREVIEW_SERVICE" "$PREVIEW_PORT" "$SYNC_SCREENER" "$SKIP_SERVER" "$SKIP_WEB" "$(printf '%q' "$NODE_BIN")" "$BUILD_JOBS" <<'EOF'
 set -euo pipefail
 raw_dir="$1"
 service="$2"
@@ -269,6 +270,7 @@ case "$raw_dir" in
 esac
 
 mkdir -p "$HOME/vally-data/dev" "$HOME/.local/state/vallythevally/dev"
+chmod 700 "$HOME/.local/state/vallythevally/dev"
 
 prod_screener="$HOME/vally-data/server/screener.duckdb"
 dev_screener="$HOME/vally-data/dev/screener.duckdb"

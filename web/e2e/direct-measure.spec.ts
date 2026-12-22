@@ -351,7 +351,7 @@ test("주문 200건 이상 분해 측정: 감사·보냄 시작 표시 왕복과
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
-  await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
+  await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
 
   await page.evaluate(
     async ({ base, count, paceMs }) => {

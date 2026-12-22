@@ -12,19 +12,20 @@ interface PageFrameProps {
   freshness?: FreshnessSource;
   actions?: ReactNode;
   fullWidth?: boolean;
+  bleed?: boolean;
   children: ReactNode;
 }
 
 const WIDE_TOPBAR_QUERY = "(width >= 80rem) and (not ((height < 30rem) and (pointer: coarse)))";
 
-export function PageFrame({ title, titleDisplay = "visible", freshness, actions, fullWidth = false, children }: PageFrameProps) {
+export function PageFrame({ title, titleDisplay = "visible", freshness, actions, fullWidth = false, bleed = false, children }: PageFrameProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const inlineFreshness = useMediaQuery(WIDE_TOPBAR_QUERY);
   const freshnessView = useFreshnessView(freshness);
   const status = freshnessView !== null ? <FreshnessDisplay view={freshnessView} /> : null;
   const showHeaderBar = titleDisplay === "visible" || Boolean(actions) || (inlineFreshness && status !== null);
   return (
-    <div className="page-frame" data-full-width={fullWidth ? "" : undefined}>
+    <div className="page-frame" data-full-width={fullWidth ? "" : undefined} data-bleed={bleed ? "" : undefined}>
       {desktop ? (
         <>
           {titleDisplay === "sr-only" && <h1 className="sr-only">{title}</h1>}

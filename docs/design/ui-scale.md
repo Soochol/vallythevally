@@ -7,9 +7,9 @@
 | 항목 | 토큰 | 값과 쓰임 |
 | --- | --- | --- |
 | 면 3단 | `--surface` `--raised` `--overlay` | 창 · 올린 면(버튼·고른 조각) · 뜨는 면. 차트 바탕 `--chart-bg`는 창 면과 같은 값이고, 창 면은 작업 영역 바탕 `--page-bg`보다 1.04~1.06:1만큼 밝다. 창은 테두리 없이 면 대비와 8px 간격(`--island-gap: var(--s2)`, `DOCK_GAP = 8`)으로 나눈다([ADR 0089](../adr/0089-windows-share-one-surface-slightly-lighter-than-the-workspace.md)). |
-| 선 3단 | `--line-subtle` `--line` `--line-strong` | 열 머리 밑줄·표 묶음 경계(가로 격자 `--grid-h` 농도) · 입력과 뜨는 면 가장자리, 관심종목 칸 사이 · 고른 고리. 간격이나 면 대비로 나뉘는 곳에는 선을 두지 않는다. |
+| 선 3단 | `--line-subtle` `--line` `--line-strong` | 페이지의 열 머리 밑줄·표 묶음 경계(가로 격자 `--grid-h` 농도) · 입력과 뜨는 면 가장자리, 관심종목 칸 사이 · 고른 고리. 간격이나 면 대비로 나뉘는 곳과 작업 영역 창 안의 줄 사이에는 선을 두지 않는다. |
 | 글자색 3단 | `--text` `--text-2` `--text-3` | `--text`(제목·값·본문 강조) · `--text-2`(본문·보조 값·축 눈금·범례·보합 값) · `--text-3`(이름표·단위·설명·열 머리). `--accent`는 면·선·초점 고리용 잉크이며 글자색으로 쓰지 않는다. |
-| 페이지 바탕 | `--page-bg` `--page-well` | 차트 작업 화면과 카드 없는 페이지, 그 둘레(상단 막대·옆 막대·상태 줄)의 바탕(다크 `#0F1215`, 화이트 `#F9FAFB`). 그 위 종목 찾기 칸은 `--raised`. 입력 칸처럼 파인 자리와 홈·휴대폰의 바탕은 `--bg`다. 카드 없는 페이지에 남기는 옅은 면은 `--text` 5%를 `--page-bg`에 섞은 `--page-well`이다. |
+| 페이지 바탕 | `--page-bg` `--page-well` | 차트 작업 화면과 카드 없는 페이지, 그 둘레(상단 막대·옆 막대·상태 줄)의 바탕(다크 `#0F1215`, 화이트 `#F9FAFB`). 그 위 종목 찾기 칸은 `--raised`. 입력 칸처럼 파인 자리와 휴대폰의 바탕은 `--bg`다. 카드 없는 페이지에 남기는 옅은 면은 `--text` 5%를 `--page-bg`에 섞은 `--page-well`이다. |
 | 비활성 글자색 | `--text-off` | 누를 수 없는 조작부. 투명도로 흐리지 않는다. 읽어야 하는 잠긴 입력 묶음은 `--text-3`. |
 | 뜻 색 | `--up` `--down` `--success` `--warning` `--danger` | 등락 방향과 상태에만. |
 | 캔들 색 | `--candle-up` `--candle-down` `--candle-up-dim` `--candle-down-dim` `--candle-up-vol-dim` `--candle-down-vol-dim` | 캔들과 거래량 막대. 두 테마 모두 `--candle-up`·`--candle-down`은 `--up`·`--down`의 별칭이다. 라이트 등락색은 글자 대비 4.5:1 대신 3:1을 지킨다([ADR 0106](../adr/0106-direction-colors-are-the-candle-colors-in-both-themes.md)). 복기 재생 시각 뒤 봉에 쓰는 `*-dim` 4개는 캔들 색을 차트 바탕 `--chart-bg`와 sRGB 비율(캔들 30%, 거래량 14%)로 섞은 불투명 단색이다. |
@@ -40,14 +40,14 @@
 
 ## 창 안 줄 순서와 높이
 
-창 안 줄은 위에서 아래로 도구 줄 → 요약 줄 → 열 머리 → 본문 순서로 놓는다. 창 머리(`.window-head`), 종목 줄, 요약 줄, 열 머리, 본문 첫 글자의 왼쪽 기준선은 모두 `--win-pad-x`(12px)이고, 연결 표시(`.link-dot`)는 창 제목 뒤에 놓인다. 좁은 창에서는 사다리 가로 여백이 `--win-pad-x` 아래로 줄어, 호가주문창은 컨테이너 폭 300px 미만([`web/src/styles/order-window.css`](../../web/src/styles/order-window.css)), 10호가창은 240px 미만([`web/src/styles/market-window.css`](../../web/src/styles/market-window.css))에서 2px를 쓴다.
+창 안 줄은 위에서 아래로 도구 줄 → 요약 줄 → 열 머리 → 본문 순서로 놓는다. 창 머리(`.window-head`), 요약 줄, 열 머리, 본문 첫 글자의 왼쪽 기준선은 모두 `--win-pad-x`(12px)이다. 창 머리는 연동 글자, 종목 이름, 창 이름, 도구를 한 줄에 놓고 본문에 종목 줄을 따로 두지 않는다. 창 안의 단추·조각·카드는 면과 테두리 없이 글자색과 굵기로 나타내고 줄 사이 구분선을 그리지 않는다([ADR 0128](../adr/0128-window-heads-are-one-line-that-starts-with-the-symbol.md), [`window-look.css`](../../web/src/styles/window-look.css)). 좁은 창에서는 사다리 가로 여백이 `--win-pad-x` 아래로 줄어, 호가주문창은 컨테이너 폭 300px 미만([`web/src/styles/order-window.css`](../../web/src/styles/order-window.css)), 10호가창은 240px 미만([`web/src/styles/market-window.css`](../../web/src/styles/market-window.css))에서 2px를 쓴다.
 
 | 줄 | 높이 | 부품 |
 | --- | --- | --- |
 | 도구 줄 | `--win-toolbar-h` 32px | `ui/WindowRows`의 `WindowToolbar`. 오른쪽 끝 묶음은 `trailing`, 글자 단추로 시작하면 `buttons`로 왼쪽 여백을 단추 안쪽 여백만큼 줄여 글자를 맞춘다 |
 | 요약 줄 | `--win-summary-h` 28px | `WindowSummary`와 값 쌍 `Figure`(이름 `--text-3`, 값 `--text`, 방향이 있을 때만 `tone`) |
 | 열 머리 | 22px | `ui/ColHead` |
-| 글자 단추 | `--ctl-s` 24px | `TextButton`. 평소는 면 없이 글자, `pressed`를 받으면 누르지 않았을 때 `--hover` 면, 눌렀을 때 `--raised` 면과 600 굵기 |
+| 글자 단추 | `--ctl-s` 24px | `TextButton`. 창 안에서는 언제나 면 없이 글자이고, 누르거나 펼친 것은 `--text` 색과 600 굵기로 나타낸다. 뜨는 틀에서는 `pressed`를 받으면 누르지 않았을 때 `--hover` 면, 눌렀을 때 `--raised` 면과 600 굵기 |
 | 이름표 | `--win-tag-h` 16px | `.win-tag` |
 | 카드 | 안쪽 여백은 쓰는 곳이 정한다 | `.win-card`. `--r-m` 반경, `--hover` 면 |
 
@@ -60,7 +60,7 @@
 
 ## 카드 없는 페이지
 
-[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 차트 작업 화면과 홈을 뺀 모든 페이지(시장 종합, 히트맵, ETF, 게시판, 요청사항, 매매 복기, 백테스트, 운영)가 켜져 있다. 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
+[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 차트 작업 화면을 뺀 모든 페이지(홈, 시장 종합, 히트맵, ETF, 게시판, 요청사항, 매매 복기, 백테스트, 운영)가 켜져 있다. 홈은 바탕만 함께 쓰고 아래 표의 제목 크기, 폭, 구획 간격 대신 `homePage.css`의 값을 쓴다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
 
 | 항목 | 규칙 |
 | --- | --- |
@@ -88,7 +88,7 @@
 
 - 뜨는 화면에는 `--fs-m`·`--fs-h` 글자와 700 굵기를 쓰지 않는다. 대화 상자의 600 굵기 글자 비율은 20% 이하다.
 - 창 설정 팝오버 5종(`.ui-popover[data-settings]`)은 `--line-strong` 1px 테두리, `--shadow` 그림자, `::backdrop` `color-mix(in srgb, var(--bg) 32%, transparent)`(`pointer-events: none`)로 뒤 창과 구분한다. 메뉴·검색·도움말 팝오버는 투명 `::backdrop`과 `--shadow-s`를 유지한다.
-- 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 고른 조각은 `--raised` 면과 600 굵기로 나타내고 고리·그림자를 두지 않는다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다.
+- 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 창 안과 창 머리에서는 면 없이 고른 조각만 `--text` 색과 600 굵기로 나타내고, 뜨는 틀과 차트 설정 패널에서는 `--raised` 면과 600 굵기로 나타낸다. 어디서도 고리·그림자를 두지 않는다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다.
 - 목록형 고른 줄(`PopItem` `selected`)은 `--accent-soft` 면과 600 굵기로 나타내고 확인 표시를 따로 두지 않는다. 역할은 `menuitemradio`(기본) · `radio` · `option` · `menuitem` 중에서 고른다.
 - 켜고 끄는 한 줄은 `PopSwitchRow`이고 역할은 `switch`다. 이름표와 스위치가 같은 라벨에 묶인다.
 - 뜨는 화면의 단축키 표시는 `ui/Kbd` 하나로 그리고 테두리 없는 `--raised` 면을 쓴다.

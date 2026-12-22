@@ -47,7 +47,7 @@ import { tapeMetricValue } from "./tapeVelocity";
 import { addOverlayLine, type OverlayPoint, type OverlaySeries } from "./overlayLine";
 import type { BarTuple, EngineErrorKind, EngineResult, FromWorker, LineInfo, Point } from "./protocol";
 import { type QuoteFamilyDeps, QuoteIndicatorController, type QuoteTarget } from "./quoteFamily";
-import { avgTurnoverPerMinAt, buildAvgTurnoverPerMin, quoteRatioValue, quoteTotalValue } from "./quoteTotals";
+import { avgTurnoverPerMinAt, buildAvgTurnoverPerMin, quoteRatioValue, netQuoteTotal } from "./quoteTotals";
 import {
   anchoredVwapLinePoints,
   columnsOf,
@@ -68,6 +68,9 @@ export type { ReplayFutureIndicatorState };
 type Status = { kind: "pending" } | { kind: "ready" } | { kind: "hidden" } | { kind: "error"; error: EngineErrorKind; message: string };
 
 type Kind = IndicatorConfig["spec"]["kind"];
+
+const isNetArea = (config: IndicatorConfig, id: LineId): boolean =>
+  (isQuoteTotals(config.spec) && id === "quoteBid") || (isProgramFlow(config.spec) && id === "flowCum");
 
 interface BaselineStyle {
   readonly baseValue: number;
@@ -562,12 +565,10 @@ export class IndicatorLayer {
     const prevConfigs = this.configs;
     const prevPanels = this.panels;
     const prevPaneById = new Map<string, number>();
-    const prevLeaderById = new Map<string, boolean>();
     const prevSlotById = new Map<string, ResolvedAxisSlot>();
     const prevVolMergedById = new Map<string, boolean>();
     for (const config of prevConfigs) {
       prevPaneById.set(config.id, this.paneOf(config));
-      prevLeaderById.set(config.id, this.isAxisLeader(config));
       prevSlotById.set(config.id, this.resolvedScaleOf(config).slot);
       prevVolMergedById.set(config.id, this.isVolumeMergedWithOther(config, prevConfigs));
     }
@@ -581,7 +582,6 @@ export class IndicatorLayer {
 
     const fresh: IndicatorConfig[] = [];
     const survivingIds = new Set<string>();
-    const leaderChanged: Shown[] = [];
     for (const config of configs) {
       const s = this.shown.get(config.id);
       if (!s || s.config.spec !== config.spec) {
@@ -608,14 +608,12 @@ export class IndicatorLayer {
         }
       }
       if (prev.style !== config.style || prev.visible !== config.visible) this.styleLines(s);
-      else if (prevLeaderById.get(config.id) !== this.isAxisLeader(config)) leaderChanged.push(s);
       if (barOpacityOf(prev.style, prev.spec.kind) !== barOpacityOf(config.style, config.spec.kind)) this.redrawBars(s);
       if (isVolumeOverPrice(prev) && isVolumeOverPrice(config) && overlayHeightOf(prev.style) !== overlayHeightOf(config.style)) {
         this.applyVolumeOverlayMargins(s);
       }
     }
     if (this.canPatchSeries(prevConfigs, prevPanels, prevPaneById, prevSlotById, prevVolMergedById, survivingIds)) {
-      for (const s of leaderChanged) this.styleLines(s);
       const added = configs
         .filter((config) => {
           const s = this.shown.get(config.id);
@@ -960,7 +958,7 @@ export class IndicatorLayer {
         prevAvg = prevBar !== undefined ? avgTurnoverPerMinAt(this.display, lastIdx - 1, period) : undefined;
       }
       for (const line of s.lines) {
-        const v = this.quoteValue(line, quotePt, spec, curAvg);
+        const v = this.quoteValue(quotePt, spec, curAvg);
         if (v === null) {
           if (line.points.at(-1)?.t === bar.t) {
             line.points = line.points.slice(0, -1);
@@ -968,7 +966,7 @@ export class IndicatorLayer {
           }
           continue;
         }
-        const prevVal = prevPt ? this.quoteValue(line, prevPt, spec, prevAvg) : null;
+        const prevVal = prevPt ? this.quoteValue(prevPt, spec, prevAvg) : null;
         const brk = prevBar !== undefined && prevVal === null;
         const qp: Point = brk ? { t: bar.t, v, break: true } : { t: bar.t, v };
         line.points = applyToPoints(line.points, { op: "update", point: qp });
@@ -1552,7 +1550,7 @@ export class IndicatorLayer {
         if (s.config.visible) {
           const avgTurnovers = isQuoteTotals(s.config.spec) && s.config.spec.unit === "turnover" ? buildAvgTurnoverPerMin(this.display, this.host.period()) : undefined;
           for (const line of s.lines) {
-            line.points = this.buildQuotePoints(line, this.quotes.totalsView(), s.config.spec, avgTurnovers);
+            line.points = this.buildQuotePoints(this.quotes.totalsView(), s.config.spec, avgTurnovers);
             if (line.points.length) this.draw(line, line.points);
           }
         }
@@ -1614,7 +1612,7 @@ export class IndicatorLayer {
     const pane = this.paneOf(config);
     const mergedVolume = this.isVolumeMergedWithOther(config);
     return specLines(config.spec).map((id, i): Line => {
-      const plot = this.addPlot(config, id, i, pane);
+      const plot = this.addPlot(config, id, pane);
       const { series } = plot;
       // 새 pane은 차트 단위 rightPriceScale을 물려받는데, 가격 패널의 축 모드(%·로그)를 바꾸면 그 값도 바뀐다.
       if (pane > 0) {
@@ -1669,7 +1667,7 @@ export class IndicatorLayer {
 
   private lineScaleId(config: IndicatorConfig, id: LineId): string {
     if (isVolumeOverPrice(config)) return `volume:${config.id}`;
-    if (id === "programShare" || id === "tapeStrength" || id === "flowCum") return `${id}:${config.id}`;
+    if (id === "programShare" || id === "tapeStrength" || (id === "flowCum" && !isNetArea(config, id))) return `${id}:${config.id}`;
     if (id === "foreignBrokerCum" && isForeignBrokerFlow(config.spec) && config.spec.displayMode === "both") return `${id}:${config.id}`;
     return this.paneOf(config) > 0 ? priceScaleIdFor(config, this.resolvedScaleOf(config).slot) : "right";
   }
@@ -1679,19 +1677,19 @@ export class IndicatorLayer {
     return this.priceFormat(config);
   }
 
-  private addPlot(config: IndicatorConfig, id: LineId, i: number, pane: number): Plot {
+  private addPlot(config: IndicatorConfig, id: LineId, pane: number): Plot {
     const priceFormat = this.linePriceFormat(config, id);
     const scaleId = this.lineScaleId(config, id);
     const scaleOverride = scaleId === "right" ? {} : { priceScaleId: scaleId };
-    if (isQuoteRatio(config.spec)) {
-      const options = { ...this.baselineOptions(config, i), priceFormat, ...scaleOverride };
+    if (isQuoteRatio(config.spec) || isNetArea(config, id)) {
+      const options = { ...this.baselineOptions(config), priceFormat, ...scaleOverride };
       return {
         overlay: true,
         baseline: { baseValue: options.baseValue, top: options.topColor, bottom: options.bottomColor },
         series: addBaselineOverlay(this.host.chart, options, pane),
       };
     }
-    const options = { ...this.lineOptions(config, id, i), priceFormat, ...scaleOverride };
+    const options = { ...this.lineOptions(config, id), priceFormat, ...scaleOverride };
     const bar = isFinancial(config.spec) ? isFinancialBar(config.spec.kind) : isBarLine(id);
     if (!bar) return { overlay: true, series: addOverlayLine(this.host.chart, options, pane, isOverlay(config, id)) };
     return { overlay: false, series: this.host.chart.addSeries(HistogramSeries, options, pane) };
@@ -1806,12 +1804,12 @@ export class IndicatorLayer {
     return out;
   }
 
-  private lineOptions(config: IndicatorConfig, id: LineId, i: number) {
+  private lineOptions(config: IndicatorConfig, id: LineId) {
     const tokens = this.host.tokens();
     const common = {
       visible: config.visible,
       priceLineVisible: false,
-      lastValueVisible: !this.replayFuture.isActive() && config.panel !== "price" && i === 0 && this.isAxisLeader(config),
+      lastValueVisible: false,
       title: "",
     };
     if (isQuoteTotals(config.spec)) {
@@ -1845,28 +1843,20 @@ export class IndicatorLayer {
     return isOverlay(config, id) ? { ...line, halo: config.id === this.previewId, autoscaleInfoProvider } : { ...line, crosshairMarkerVisible: false };
   }
 
-  private isAxisLeader(config: IndicatorConfig): boolean {
-    if (config.panel === "price") return false;
-    const slot = this.resolvedScaleOf(config).slot;
-    if (slot === "overlay") return false;
-    const visibleLeader = this.configs.find((other) => other.panel === config.panel && other.visible && this.resolvedScaleOf(other).slot === slot);
-    if (visibleLeader) return visibleLeader.id === config.id;
-    return this.configs.find((other) => other.panel === config.panel && this.resolvedScaleOf(other).slot === slot)?.id === config.id;
-  }
-
-  private baselineOptions(config: IndicatorConfig, i: number) {
+  private baselineOptions(config: IndicatorConfig) {
     const tokens = this.host.tokens();
-    const topColor = resolvePartColor(config, "ask", tokens);
-    const bottomColor = resolvePartColor(config, "bid", tokens);
+    const net = !isQuoteRatio(config.spec);
+    const topColor = net ? tokens.up : resolvePartColor(config, "ask", tokens);
+    const bottomColor = net ? tokens.down : resolvePartColor(config, "bid", tokens);
     const dimTopColor = mixOpaqueHex(topColor, tokens.chartBg, INDICATOR_DIM_MIX);
     const dimBottomColor = mixOpaqueHex(bottomColor, tokens.chartBg, INDICATOR_DIM_MIX);
     return {
       visible: config.visible,
       priceLineVisible: false,
-      lastValueVisible: !this.replayFuture.isActive() && config.panel !== "price" && i === 0 && this.isAxisLeader(config),
+      lastValueVisible: false,
       title: "",
       color: topColor,
-      baseValue: 1,
+      baseValue: net ? 0 : 1,
       topColor,
       bottomColor,
       topFillColor: withAlpha(topColor, 0.16),
@@ -1875,15 +1865,15 @@ export class IndicatorLayer {
       dimBottomColor,
       dimTopFillColor: withAlpha(dimTopColor, 0.16),
       dimBottomFillColor: withAlpha(dimBottomColor, 0.16),
-      lineWidth: config.style.width,
+      lineWidth: net ? 1 : config.style.width,
       opacity: 1,
     };
   }
 
   private styleLines(s: Shown): void {
-    s.lines.forEach((line, i) => {
+    s.lines.forEach((line) => {
       if (line.overlay && line.baseline) {
-        const options = this.baselineOptions(s.config, i);
+        const options = this.baselineOptions(s.config);
         const baselineChanged =
           line.baseline.baseValue !== options.baseValue ||
           line.baseline.top !== options.topColor ||
@@ -1895,7 +1885,7 @@ export class IndicatorLayer {
           this.draw(line, line.points);
         }
       } else {
-        line.series.applyOptions(this.lineOptions(s.config, line.id, i));
+        line.series.applyOptions(this.lineOptions(s.config, line.id));
       }
       line.guides.forEach((g) => g.applyOptions({ color: this.host.tokens().line }));
     });
@@ -1966,11 +1956,7 @@ export class IndicatorLayer {
       fontSize: () => this.host.tokens().fontSize,
       width: () => PANE_LEFT_AXIS_WIDTH,
       toCoordinate: (value) => series()?.priceToCoordinate(value) ?? null,
-      lastCoordinates: () => {
-        const last = series()?.lastValueData(false);
-        const y = last && !last.noData ? series()?.priceToCoordinate(last.price) ?? null : null;
-        return y === null ? [] : [y];
-      },
+      lastCoordinates: () => [],
     };
   }
 
@@ -2261,13 +2247,12 @@ export class IndicatorLayer {
     s.status = state === "loading" ? { kind: "pending" } : { kind: "ready" };
   }
 
-  private quoteValue(line: Line, pt: QuoteTotalPoint, spec: QuoteTotalsSpec | QuoteRatioSpec, avgTurnover?: number): number | null {
+  private quoteValue(pt: QuoteTotalPoint, spec: QuoteTotalsSpec | QuoteRatioSpec, avgTurnover?: number): number | null {
     if (isQuoteRatio(spec)) return quoteRatioValue(pt);
-    return quoteTotalValue(spec.unit, line.id === "quoteAsk" ? "ask" : "bid", pt, avgTurnover);
+    return netQuoteTotal(spec.unit, pt, avgTurnover);
   }
 
   private buildQuotePoints(
-    line: Line,
     view: QuoteView<QuoteTotalPoint> | null,
     spec: QuoteTotalsSpec | QuoteRatioSpec,
     avgTurnovers?: Float64Array,
@@ -2282,7 +2267,7 @@ export class IndicatorLayer {
         prevHad = false;
         continue;
       }
-      const v = this.quoteValue(line, pt, spec, avgTurnovers?.[i]);
+      const v = this.quoteValue(pt, spec, avgTurnovers?.[i]);
       if (v === null) {
         prevHad = false;
         continue;
@@ -2301,7 +2286,7 @@ export class IndicatorLayer {
     if (!view || from === null) {
       const avgTurnovers = view && isTurnover ? buildAvgTurnoverPerMin(this.display, this.host.period()) : undefined;
       for (const line of s.lines) {
-        line.points = this.buildQuotePoints(line, view, spec, avgTurnovers);
+        line.points = this.buildQuotePoints(view, spec, avgTurnovers);
         this.queue.push(line, { op: "set", points: line.points });
       }
       return;
@@ -2320,7 +2305,7 @@ export class IndicatorLayer {
         const existing = pIdx < line.points.length && line.points[pIdx]!.t === t ? pIdx : -1;
         const q = view.at(t);
         const avgTurnover = isTurnover ? avgTurnoverPerMinAt(this.display, i, period) : undefined;
-        const v = q ? this.quoteValue(line, q, spec, avgTurnover) : null;
+        const v = q ? this.quoteValue(q, spec, avgTurnover) : null;
         if (v === null) {
           if (existing >= 0) {
             needRedraw = true;
@@ -2332,7 +2317,7 @@ export class IndicatorLayer {
         if (i > 0) {
           const prevQ = view.at(this.display[i - 1]!.t);
           const prevAvg = isTurnover ? avgTurnoverPerMinAt(this.display, i - 1, period) : undefined;
-          brk = !prevQ || this.quoteValue(line, prevQ, spec, prevAvg) === null;
+          brk = !prevQ || this.quoteValue(prevQ, spec, prevAvg) === null;
         }
         const point: Point = brk ? { t, v, break: true } : { t, v };
         if (existing >= 0) {
@@ -2351,7 +2336,7 @@ export class IndicatorLayer {
         if (isTurnover && fullAvgTurnovers === undefined) {
           fullAvgTurnovers = buildAvgTurnoverPerMin(this.display, period);
         }
-        line.points = this.buildQuotePoints(line, view, spec, fullAvgTurnovers);
+        line.points = this.buildQuotePoints(view, spec, fullAvgTurnovers);
         this.queue.push(line, { op: "set", points: line.points });
       } else {
         for (const u of updates) {

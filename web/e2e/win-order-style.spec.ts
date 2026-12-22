@@ -414,28 +414,32 @@ async function setHostWidth(window: Locator, width: number): Promise<void> {
   await expect.poll(async () => Math.abs(widthOf(await rectsOf(window)) - width)).toBeLessThanOrEqual(4);
 }
 
-test("종목 증거금률 뱃지는 두 창의 NXT 뱃지 앞에 같은 높이로 붙고 좁으면 숨는다", async ({ page, scenario }) => {
+async function setHeadWidth(head: Locator, width: number): Promise<void> {
+  await head.evaluate((element, px) => {
+    (element as HTMLElement).style.width = `${px}px`;
+  }, width);
+  await expect.poll(async () => Math.abs(widthOf(await rectsOf(head)) - width)).toBeLessThanOrEqual(1);
+}
+
+test("종목 증거금률 뱃지는 10호가 창 머리의 NXT 뱃지 앞에 같은 높이로 붙고 좁으면 종목 이름에 자리를 내준다", async ({ page, scenario }) => {
   scenario.reply(`/api/symbols/${CODE}`, { body: { code: CODE, name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true, marginRate: 40 } });
   await openScene(page, scenario, { book: true });
-  for (const { window, prefix, wide, narrow } of [
-    { window: page.getByTestId("book-window"), prefix: "market-symbol", wide: 330, narrow: 285 },
-    { window: win(page), prefix: "order-symbol", wide: 400, narrow: 320 },
-  ]) {
-    const badge = window.getByTestId(`${prefix}-margin`);
-    const nxtBadge = window.getByTestId(`${prefix}-nxt`);
-    await setHostWidth(window, wide);
-    await expect(badge).toBeVisible();
-    await expect(badge).toHaveText("증 40%");
-    await expect(badge).toHaveAttribute("title", "종목 증거금률 40%");
-    await expect(nxtBadge).toBeVisible();
-    await expect(nxtBadge).toHaveText("NXT 지원");
-    const [margin, nxt] = await Promise.all([rectsOf(badge), rectsOf(nxtBadge)]);
-    expect(nxt.left, prefix).toBeGreaterThanOrEqual(margin.right);
-    expect([margin.top, margin.bottom], prefix).toEqual([nxt.top, nxt.bottom]);
-    await setHostWidth(window, narrow);
-    await expect(badge).toBeHidden();
-    await expect(window.getByTestId(`${prefix}-name`)).toBeVisible();
-  }
+  const head = page.getByTestId("book-window").locator("xpath=ancestor::*[@data-canvas-window][1]").locator("[data-window-header]");
+  const badge = head.getByTestId("window-head-symbol-margin");
+  const nxtBadge = head.getByTestId("window-head-symbol-nxt");
+  const name = head.getByTestId("window-head-symbol");
+  await setHeadWidth(head, 400);
+  await expect(badge).toBeVisible();
+  await expect(badge).toHaveText("증 40%");
+  await expect(badge).toHaveAttribute("title", "종목 증거금률 40%");
+  await expect(nxtBadge).toBeVisible();
+  await expect(nxtBadge).toHaveText("NXT 지원");
+  const [margin, nxt] = await Promise.all([rectsOf(badge), rectsOf(nxtBadge)]);
+  expect(nxt.left).toBeGreaterThanOrEqual(margin.right);
+  expect([margin.top, margin.bottom]).toEqual([nxt.top, nxt.bottom]);
+  await setHeadWidth(head, 200);
+  await expect(name).toBeVisible();
+  expect(await name.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
 test("금액 단추는 창을 넓혀도 글자 폭만큼만 차지하고 서로 붙어 있다", async ({ page, scenario }) => {
@@ -446,7 +450,7 @@ test("금액 단추는 창을 넓혀도 글자 폭만큼만 차지하고 서로 
     await setHostWidth(win(page), width);
     const boxes = await Promise.all((await presets.all()).map(rectsOf));
     expect(boxes).toHaveLength(4);
-    for (const [index, box] of boxes.slice(1).entries()) expect(box.left - boxes[index]!.right, `${width}px`).toBeCloseTo(4, 0);
+    for (const [index, box] of boxes.slice(1).entries()) expect(box.left - boxes[index]!.right, `${width}px`).toBeCloseTo(8, 0);
     widths.push(boxes.map((box) => Math.round(widthOf(box))));
   }
   expect(widths[1]).toEqual(widths[0]);

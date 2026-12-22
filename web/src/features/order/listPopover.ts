@@ -3,7 +3,9 @@ import type { Rect } from "../../ui/position";
 const LIST_MAX_WIDTH = 360;
 const LIST_MARGIN = 8;
 
-export const listWindowOf = (opener: HTMLElement | null) => opener?.closest(".od")?.getBoundingClientRect();
+const WINDOW_BOX = ".od, .no-win, .window-frame, [data-dock-group]";
+
+export const listWindowOf = (opener: HTMLElement | null) => opener?.closest(WINDOW_BOX)?.getBoundingClientRect();
 
 export const listWidthIn = (window: DOMRect) => Math.min(window.width - 2 * LIST_MARGIN, LIST_MAX_WIDTH);
 

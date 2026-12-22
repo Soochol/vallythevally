@@ -2,11 +2,11 @@ import { undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { WatchGrid } from "../src/api/generated/WatchGrid";
 import type { Watchlist } from "../src/api/generated/Watchlist";
-import { cell, type Scenario, expect, pollSaved, test } from "./harness";
+import { cell, type Scenario, expect, pollSaved, test, canvasWindow } from "./harness";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
 const openColumns = async (page: Page) => {
-  await panel(page).getByRole("button", { name: "관심종목 열 설정" }).click();
+  await page.getByRole("button", { name: "관심종목 열 설정" }).click();
   const dialog = page.getByRole("dialog", { name: "관심종목 열 설정" });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -31,7 +31,7 @@ function setWatchGrid(scenario: Scenario, grid: WatchGrid) {
 }
 
 const savedWatch = (scenario: Scenario) => scenario.documents.layout().windows.find((window) => window.kind === "watchlist");
-const watchPicker = (page: Page, index: number) => panel(page).locator(`[data-watch-list-picker="${index}"]`);
+const watchPicker = (page: Page, index: number) => canvasWindow(page, "watchlist").locator(`[data-watch-list-picker="${index}"]`);
 const pickerMenu = (page: Page) => page.getByRole("menu", { name: "관심종목 목록" });
 
 test("여러 목록은 합치지 않고 그대로 지키며, 옛 list 필드는 slots로 옮겨져 새로고침 뒤에도 유지된다", async ({ scenario, page }) => {
@@ -60,7 +60,7 @@ test("여러 목록은 합치지 않고 그대로 지키며, 옛 list 필드는 
   await page.reload();
   await expect.poll(() => groupNames(page)).toEqual(["c1", "c2"]);
   await expect(page.getByText(/하나로 합쳤습니다/)).toHaveCount(0);
-  await panel(page).getByRole("button", { name: "배열 1열 1행" }).click();
+  await page.getByRole("button", { name: "배열 1열 1행" }).click();
   await page.getByTestId("watch-array-2x1").click();
   const secondCell = panel(page).locator('[data-watch-cell="1"]');
   await expect(secondCell).toContainText("이 칸에서 볼 목록");
@@ -88,7 +88,7 @@ test("1×1에서는 창 머리에서 목록을 고르고, 2×2에서는 각 칸 
   await expect(watchPicker(page, 0)).toContainText("반도체");
   await expect(panel(page).locator("[data-watch-cell-head]")).toHaveCount(0);
 
-  await panel(page).getByTestId("watch-array-btn").click();
+  await page.getByTestId("watch-array-btn").click();
   await page.getByTestId("watch-array-2x2").click();
   await expect(panel(page).locator("[data-watch-cell-head]")).toHaveCount(4);
   for (let i = 0; i < 4; i += 1) {
@@ -135,7 +135,7 @@ test("2×2를 1×1로 줄여도 가려진 목록을 고를 수 있고 다시 늘
 
   await page.goto("/");
   await expect(watchPicker(page, 3)).toContainText("플랫폼");
-  await panel(page).getByTestId("watch-array-btn").click();
+  await page.getByTestId("watch-array-btn").click();
   await page.getByTestId("watch-array-1x1").click();
   await expect(panel(page).locator("[data-watch-cell-head]")).toHaveCount(0);
 
@@ -146,7 +146,7 @@ test("2×2를 1×1로 줄여도 가려진 목록을 고를 수 있고 다시 늘
   }
   await page.keyboard.press("Escape");
 
-  await panel(page).getByTestId("watch-array-btn").click();
+  await page.getByTestId("watch-array-btn").click();
   await page.getByTestId("watch-array-2x2").click();
   for (const [index, name] of ["반도체", "2차전지", "바이오", "플랫폼"].entries()) {
     await expect(watchPicker(page, index)).toContainText(name);
@@ -285,7 +285,7 @@ test("열 설정 팝오버에서 켠 수급(프로그램·고래) 열은 켠 순
   await page.goto("/?symbol=005930");
   await panel(page).evaluate((el) => { el.style.flex = "none"; el.style.width = "480px"; });
 
-  await panel(page).getByRole("button", { name: "관심종목 열 설정" }).click();
+  await page.getByRole("button", { name: "관심종목 열 설정" }).click();
   const dialog = page.getByRole("dialog", { name: "관심종목 열 설정" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("switch", { name: "고래" }).click();

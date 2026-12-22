@@ -26,12 +26,12 @@ test("최소 크기는 등락률 켜짐과 상관없이 호가 간격 6단계를
   for (const density of ["nano", "micro", "ultra", "compact", "normal", "spacious"] as const) {
     expect(contentMinSize("book", density)).toEqual({ w: 200, h: expectedBook[density] });
     expect(contentMinSize("order", density)).toEqual({ w: 280, h: expectedOrder[density] });
-    expect(minWindowSize("book", density)).toEqual({ w: 200, h: expectedBook[density] + 28 });
-    expect(minWindowSize("order", density)).toEqual({ w: 280, h: expectedOrder[density] + 28 });
+    expect(minWindowSize("book", density)).toEqual({ w: 200, h: expectedBook[density] + 8 });
+    expect(minWindowSize("order", density)).toEqual({ w: 280, h: expectedOrder[density] + 12 });
   }
   expect(contentMinSize("chart", "micro")).toBe(contentMinSize("chart"));
-  expect(minWindowSize("book")).toEqual({ w: 200, h: 536 });
-  expect(minWindowSize("order")).toEqual({ w: 280, h: 592 });
+  expect(minWindowSize("book")).toEqual({ w: 200, h: 516 });
+  expect(minWindowSize("order")).toEqual({ w: 280, h: 576 });
 });
 
 test("새로 여는 창의 기본 폭은 등락률 켜짐과 상관없이 호가주문 440px, 10호가 320px이다", () => {

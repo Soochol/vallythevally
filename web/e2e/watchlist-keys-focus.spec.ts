@@ -6,6 +6,7 @@ import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { allResult } from "./fixtures/screener";
 import { cell, expect, type Scenario, test } from "./screener-harness";
 import { openScreener, rows as resultRows, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
+import { clickWindowAction } from "./window-grab";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -18,7 +19,11 @@ const NO_KEY: KiwoomLinkStatus = { ...CONNECTED_KIWOOM, keySource: "none", appKe
 
 const watchPanel = (page: Page, id = "watchlist") => page.locator(`[data-canvas-window="${id}"]`);
 const row = (page: Page, code: string, id = "watchlist") => watchPanel(page, id).locator(`li[data-code="${code}"]`);
-const pressHead = (page: Page, count: number, id = "watchlist") => watchPanel(page, id).getByText(`${count}종목`, { exact: true }).first().click();
+async function pressHead(page: Page, count: number, id = "watchlist") {
+  await expect(watchPanel(page, id).getByText(`${count}종목`, { exact: true })).toBeVisible();
+  const box = (await watchPanel(page, id).locator(".window-panel").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
+}
 const showsSymbol = (page: Page, name: string) => expect(cell(page)).toHaveAttribute("aria-label", new RegExp(`^칸 1: ${name} `));
 
 function seedWatchlist(scenario: Scenario, symbols: string[]) {
@@ -89,7 +94,7 @@ test("다른 창을 닫아도 관심종목 방향키가 이어지고 다시 관�
   await expect(row(page, "005935")).toContainText("삼성전자우");
 
   await pressHead(page, 4);
-  await page.locator('[data-canvas-window="screener"]').getByRole("button", { name: "스크리너 닫기", exact: true }).click();
+  await clickWindowAction(page.locator('[data-canvas-window="screener"]').getByRole("button", { name: "스크리너 닫기", exact: true }));
   await expect(page.locator('[data-canvas-window="screener"]')).toHaveCount(0);
 
   await pressHead(page, 4);

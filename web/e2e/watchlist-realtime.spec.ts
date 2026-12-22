@@ -44,7 +44,7 @@ test("제한된 관심종목도 배지 없이 마지막 값을 두고 제한 해
   for (const code of synthetic) scenario.reply(`/api/symbols/${code}`, { body: { code, name: `합성${code}`, kind: "common", market: "kospi", nxtEnabled: false } });
   const requests = countQuoteRequests(page);
   await page.goto("/");
-  await expect(panel(page)).toContainText("200종목");
+  await expect(page.getByText("200종목", { exact: true })).toBeVisible();
   const button = row(page, "005930").locator("[data-main]");
   await expect(button).toHaveAccessibleName("삼성전자 50,000 −1,000 −1.96%");
   scenario.live.emit({ type: "watch_limited", symbols: ["005930"] });

@@ -490,13 +490,13 @@ test("창 안쪽 폭 358px의 거래대금 순위는 가로로 넘치지 않고 
   await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
 });
 
-test("창 안쪽 폭 242px에서는 글자 원을 빼고 거래대금과 등락률이 넘치지 않게 보인다", async ({ page, scenario }) => {
+test("창 안쪽 폭 234px에서는 글자 원을 빼고 거래대금과 등락률이 넘치지 않게 보인다", async ({ page, scenario }) => {
   serveRankings(scenario, { limited: true, hidden: 12 });
   openLayout(scenario);
   await open(page);
-  await shapeWindow(page, { width: 242 });
+  await shapeWindow(page, { width: 234 });
   await expect(rows(page).first()).toBeVisible();
-  await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(242);
+  await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(234);
   await expect(rowOf(page, "005930").locator('[data-col="tradeAmount"]')).toBeVisible();
   await expect(rowOf(page, "005930").locator('[data-col="tradeAmount"]')).toHaveText("1,000억");
   await expect(rowOf(page, "005930").locator('[data-col="changeRate"]')).toBeVisible();
@@ -880,7 +880,7 @@ test("다른 창이나 관심종목으로 옮기면 방향키 소유권이 전�
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
 
-  await watchPanel.getByText("3종목", { exact: true }).click();
+  await activateWindow(page, "관심종목");
   await page.keyboard.press("ArrowDown");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
   await page.keyboard.press("ArrowDown");

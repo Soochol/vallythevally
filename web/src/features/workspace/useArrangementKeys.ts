@@ -31,7 +31,7 @@ export function arrangementKeyCommand(e: ArrangementKeyEvent, scene: Arrangement
   return command;
 }
 
-const CHART_CELL = 'section[aria-label^="칸 "]';
+const CHART_CELL = 'section[aria-label^="칸 "], [data-legend-head]';
 const GESTURE_CLASSES = ["dock-dragging", "dock-resizing-col", "dock-resizing-row", "dock-resizing-junction", "canvas-gesturing"];
 
 const sceneOf = (e: KeyboardEvent): ArrangementKeyScene => ({

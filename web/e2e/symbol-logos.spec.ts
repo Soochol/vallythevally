@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { SymbolLogo } from "../src/api/generated/SymbolLogo";
 import { type Scenario, cell, expect, SEARCH_BUTTON_TITLE, test } from "./harness";
+import { chartHead } from "./chart-head";
 
 const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 40 40"><circle cx="20" cy="20" r="20" fill="#1428a0"/></svg>';
 const mark = (page: Page, code: string) => page.getByRole("complementary", { name: "관심종목" }).locator(`[data-symbol-mark="${code}"]`);
@@ -25,15 +26,15 @@ test("로고가 있는 종목은 원을 로고로 채우고 없는 종목은 글
   await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth)).toBe(40);
   await expect(mark(page, "005930")).toHaveText("");
   await expect(mark(page, "000660").locator("img")).toHaveCount(0);
-  await expect(mark(page, "000660")).toHaveText("SK");
+  await expect(mark(page, "000660")).toHaveText("S");
   expect(asked.filter((symbols) => symbols.includes("005930"))).toHaveLength(1);
 });
 
-test("차트 범례의 종목명 왼쪽과 위 막대 검색 칸에 16px 로고를 보이고 늦게 와도 종목명이 밀리지 않는다", async ({ page, scenario }) => {
+test("차트 창 머리의 종목명 왼쪽과 위 막대 검색 칸에 16px 로고를 보이고 늦게 와도 종목명이 밀리지 않는다", async ({ page, scenario }) => {
   const logos = scenario.hold("/api/symbol-logos");
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const legend = cell(page).locator(".chart-legend:not([data-legend-projection]) [data-legend-head]");
+  const legend = chartHead(page);
   const legendMark = legend.locator('[data-symbol-mark="005930"]');
   const name = legend.getByRole("button", { name: "삼성전자" });
   await expect(legendMark).toHaveText("삼");
@@ -51,7 +52,7 @@ test("차트 범례의 종목명 왼쪽과 위 막대 검색 칸에 16px 로고�
 test("지수 차트는 종목명 옆에 원을 그리지 않는다", async ({ page, scenario }) => {
   await openWith(page, scenario, []);
   await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 코스피 /);
-  await expect(cell(page).locator("[data-legend-head] [data-symbol-mark]")).toHaveCount(0);
+  await expect(chartHead(page).locator("[data-symbol-mark]")).toHaveCount(0);
   await expect(page.getByTitle(SEARCH_BUTTON_TITLE).locator("[data-symbol-mark]")).toHaveCount(0);
 });
 
@@ -82,7 +83,7 @@ test("휴대폰 검색 줄은 로고가 있어도 종목명을 자르지 않고 
 
 test("차트 종목명을 눌러 여는 목록에도 로고를 보인다", async ({ page, scenario }) => {
   await openWith(page, scenario, [{ symbol: "005930", svg: LOGO }]);
-  await cell(page).locator(".chart-legend:not([data-legend-projection]) [data-inline-symbol-trigger]").click();
+  await chartHead(page).locator("[data-inline-symbol-trigger]").click();
   const options = page.getByTestId("inline-symbol-popover");
   await expect(options.locator('[data-code="005930"] [data-symbol-mark] img')).toBeVisible();
   await expect(options.locator('[data-code="000660"] [data-symbol-mark]')).toHaveText("S");
@@ -91,6 +92,6 @@ test("차트 종목명을 눌러 여는 목록에도 로고를 보인다", async
 
 test("그릴 수 없는 로고를 받으면 글자로 돌아간다", async ({ page, scenario }) => {
   await openWith(page, scenario, [{ symbol: "005930", svg: "<svg" }]);
-  await expect(mark(page, "005930")).toHaveText("삼성");
+  await expect(mark(page, "005930")).toHaveText("삼");
   await expect(mark(page, "005930").locator("img")).toHaveCount(0);
 });

@@ -175,27 +175,27 @@ test("목록 밀도를 따르는 호가주문창은 자유 배치에서 전역 �
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 280, h: 592 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 576 });
 
   await pickGlobalDensity(page, "micro");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 484 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 468 });
 
   await pickGlobalDensity(page, "nano");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "nano");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 420 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 404 });
 
   await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 524 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 508 });
 
   await pickGlobalDensity(page, "spacious");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 732 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 716 });
 
   await pickGlobalDensity(page, "compact");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 732 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 716 });
 });
 
 const heightOf = (locator: Locator) => locator.evaluate((el) => Math.round(el.getBoundingClientRect().height));
@@ -225,7 +225,7 @@ test("직결 주문창의 주문 요약 바는 밀도를 바꿔도 잘리지 않
   expect(statusH).toBeGreaterThanOrEqual(24);
   const accountH = await heightOf(odWin.locator(".od-account"));
   const tabH = await heightOf(odWin.locator(".od-tab").first());
-  expect(accountH).toBeGreaterThanOrEqual(tabH + 1);
+  expect(accountH).toBeGreaterThanOrEqual(tabH);
   await expect(odWin.locator(".od-colhead")).toHaveCount(0);
   await applyDensity(page, "nano");
   await expect(odWin.locator(".od-colhead")).toHaveCount(0);

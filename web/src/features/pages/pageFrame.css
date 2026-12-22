@@ -1,6 +1,7 @@
 .page-frame { display: flex; flex-direction: column; gap: var(--s4); width: 100%; max-width: 1680px; min-height: 100%; margin-inline: auto; padding: 0 var(--s3) var(--s5); }
 .page-frame[data-full-width] { gap: 0; max-width: none; height: 100%; padding: 0 var(--s3); }
 .page-frame[data-full-width] > .page-frame-body { min-height: 0; }
+.page-frame[data-bleed] { gap: 0; max-width: none; padding: 0; }
 .page-frame-bar { display: flex; align-items: center; gap: var(--s2); padding: var(--s2) 0 var(--s2); border-bottom: 0; }
 .page-frame-title { margin: 0 var(--s1) 0 0; overflow: hidden; font-size: var(--fs-h); font-weight: 600; letter-spacing: -0.025em; text-overflow: ellipsis; white-space: nowrap; }
 .page-frame-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }

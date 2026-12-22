@@ -7,6 +7,7 @@ import { toChartTime } from "../src/lib/time";
 import { parsePlacement } from "../src/layout/placement";
 import { installChartProbe } from "./chart-probe";
 import { expectSaved, cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
+import { clickHead, pressPoint, clickWindowAction } from "./window-grab";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
@@ -60,8 +61,8 @@ async function addChart(page: Page) {
 }
 
 async function drag(page: Page, source: Locator, to: { x: number; y: number }, drop = true) {
-  const box = await boxOf(source);
-  await page.mouse.move(box.x + Math.min(18, box.width / 2), box.y + box.height / 2);
+  const from = await pressPoint(source);
+  await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, { steps: 10 });
   if (drop) await page.mouse.up();
@@ -188,7 +189,7 @@ test("연동 차트와 창 범위 드로잉은 캔버스 이동·겹침과 닫�
   const firstHead = await boxOf(head(page, "cell-0"));
   await drag(page, head(page, "cell-1"), { x: firstHead.x + 100, y: firstHead.y + 65 });
   await atSizes(page, testInfo, "canvas-overlap");
-  await frame(page, "cell-1").getByRole("button", { name: "차트 2 닫기" }).click();
+  await clickWindowAction(frame(page, "cell-1").getByRole("button", { name: "차트 2 닫기" }));
   await expect(frame(page, "cell-1")).toHaveCount(0);
   await expect(head(page, "cell-0")).toBeFocused();
   await exposed(head(page, "cell-0"));
@@ -233,7 +234,7 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마
   await chooseLink(page, head(page, "cell-0").getByRole("button", { name: /^연동 색:/ }), "A");
   await page.keyboard.press("Control+s");
   await pending.received;
-  const source = head(page, "watchlist").locator(".window-title");
+  const source = head(page, "watchlist");
   const original = await boxOf(frame(page, "watchlist"));
   const target = await boxOf(head(page, "cell-0"));
   await drag(page, source, { x: target.x + 150, y: target.y + target.height / 2 }, false);
@@ -277,7 +278,7 @@ test("다른 탭의 더 새 저장 순서는 오래된 창 편집을 덮어쓰�
   await second.keyboard.press("Control+s");
   await pollSaved(() => charts(scenario).length).toBe(2);
 
-  await frame(page, "screener").getByRole("button", { name: "스크리너 닫기", exact: true }).click();
+  await clickWindowAction(frame(page, "screener").getByRole("button", { name: "스크리너 닫기", exact: true }));
   await expect(frame(page, "screener")).toHaveCount(0);
   await page.keyboard.press("Control+s");
   const conflict = page.getByRole("alertdialog");
@@ -368,7 +369,7 @@ test("기본 휴대폰 화면과 데스크톱 캔버스의 여러 차트는 활�
   seed(scenario, 3);
   await page.goto("/");
   await ready(page, 3);
-  await head(page, "cell-2").click({ position: { x: 18, y: 17 } });
+  await clickHead(page, head(page, "cell-2"));
   await expect(frame(page, "cell-2")).toHaveAttribute("data-active-cell", "");
   const before = placement(scenario);
   await page.setViewportSize({ width: 390, height: 844 });

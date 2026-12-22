@@ -1,4 +1,6 @@
+import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { type KeyboardEvent, type ReactNode, type Ref, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import type { WindowId } from "../../layout/kinds";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
@@ -21,6 +23,7 @@ const BLOCKED_HINT = "자료가 준비되면 저절로 찾습니다";
 const CHOOSER = "조건식 고르기";
 
 interface EditorProps {
+  windowId?: WindowId | null;
   screenEditing: ScreenEditing;
   chosen: ChosenScreen;
   entries: readonly ScreenEntry[];
@@ -36,11 +39,12 @@ interface EditorProps {
   onRun(): void;
 }
 
-export function SentenceEditor({ screenEditing, chosen, entries, blocked, blockedHint, pastMode = false, belowHead, panelItems, summary, tools, editing, onEditingChange, onRun }: EditorProps) {
+export function SentenceEditor({ windowId, screenEditing, chosen, entries, blocked, blockedHint, pastMode = false, belowHead, panelItems, summary, tools, editing, onEditingChange, onRun }: EditorProps) {
   const section = useRef<HTMLElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const renameOpener = useRef<HTMLElement | null>(null);
+  const chooser = useRef<HTMLFieldSetElement>(null);
   const [rename, setRename] = useState<string | null>(null);
   const { draft, runnable: checked, saving: busy, canSave, nameError, alerts, flagged } = chosen;
   const choose = (id: string) => { dropPendingOpen(); screenEditing.choose(id); };
@@ -53,7 +57,7 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, blocke
     requestAnimationFrame(() => section.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
   };
   const screenItems: MenuItem[] = [
-    { kind: "action", label: "이름 바꾸기", onSelect: () => { renameOpener.current = head.current?.querySelector<HTMLElement>(`[aria-label="${CHOOSER}"]`) ?? null; setRename(draft.name); } },
+    { kind: "action", label: "이름 바꾸기", onSelect: () => { renameOpener.current = chooser.current?.querySelector<HTMLElement>("button") ?? null; setRename(draft.name); } },
     { kind: "action", label: "복제", icon: <CopyIcon size={14} />, onSelect: () => create(true) },
     { kind: "action", label: "지우기", icon: <Icon path={DRAWING_ICONS.trash} size={14} />, danger: true, onSelect: () => void removeChosen(screenEditing, chosen) },
   ];
@@ -70,10 +74,10 @@ export function SentenceEditor({ screenEditing, chosen, entries, blocked, blocke
   const saveShown = !editing && chosen.dirty;
   return <section ref={section} aria-label="조건식 편집" className="flex-none border-b border-line-subtle">
     <div ref={head} data-chart-control data-save-shown={saveShown || undefined} className="flex h-[var(--win-head-h)] items-center gap-[var(--ctrl-gap-s)] pl-[var(--win-pad-xs)] pr-[var(--win-pad-xs)] phone:h-[52px]">
-      <fieldset disabled={busy} className="contents">
+      <WindowHeadOr windowId={windowId ?? null} slot="title"><fieldset ref={chooser} disabled={busy} className="contents">
         <ScreenerMenu label={CHOOSER} items={chooserItems}><span className="truncate text-[length:var(--ctrl-fs-b)] font-[500]">{chosen.title}</span><ChevronIcon /></ScreenerMenu>
       </fieldset>
-      {summary}
+      {summary}</WindowHeadOr>
       {saveShown && <button type="button" title="저장 (Ctrl+S)" className="btn btn-sm flex-none phone:h-11 phone:min-w-11" disabled={!canSave} onClick={save}>{busy ? "저장 중" : "저장"}</button>}
       <EditConditionsButton ref={opener} count={draft.conditions.length} expanded={editing} onClick={() => onEditingChange(!editing)} />
       {tools}

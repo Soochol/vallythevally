@@ -248,8 +248,8 @@ export class Legend {
   private readonly closedTag = el("span", `${NEUTRAL_PILL} flex-none`, "마감");
   private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none phone:hidden`, "정규장");
   private readonly price = priceFields();
-  private readonly notice = el("span", `${WARNING_PILL} break-keep phone:hidden`);
-  private readonly head = el("div", "relative z-[var(--z-chart-hud)] flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)] pr-1");
+  private readonly notice = el("span", `${WARNING_PILL} max-w-full self-start break-keep phone:hidden`);
+  readonly head = el("div", "relative z-[var(--z-chart-hud)] flex min-w-0 max-w-full items-center gap-1 overflow-hidden whitespace-nowrap rounded-s bg-[color-mix(in_srgb,var(--chart-bg)_78%,transparent)] pr-1");
   private readonly ohlcLine = el("div", OHLC_ALONE.line);
   private readonly venueAndOhlc = el("div", OHLC_ALONE.group);
   private readonly ohlc = el("div", OHLC_ALONE.values);
@@ -320,7 +320,7 @@ export class Legend {
     this.reasonAnchor.dataset.moveReasonAnchor = "";
     this.price.fields.change.after(this.reasonAnchor);
     this.name.append(this.nameFallback, this.symbolAnchor);
-    this.head.append(this.name, this.sub, this.venueAnchor, this.regularBadge, this.price.row, this.notice);
+    this.head.append(this.name, this.sub, this.venueAnchor, this.regularBadge, this.price.row);
     this.name.setAttribute("role", "heading");
     this.name.setAttribute("aria-level", "2");
     this.notice.hidden = true;
@@ -335,7 +335,7 @@ export class Legend {
     this.ohlcLine.append(this.venueAndOhlc);
     this.body.append(this.ohlcLine);
     this.root.style.maxWidth = LEGEND_MAX_WIDTH;
-    this.root.append(this.head, this.body);
+    this.root.append(this.head, this.notice, this.body);
     parent.append(this.root);
     this.presentationResize = new ResizeObserver(() => this.fit("geometry"));
     this.presentationResize.observe(parent);
@@ -343,6 +343,7 @@ export class Legend {
       this.syncNameFallback();
       this.fit("content");
     });
+    this.presentationMutations.observe(this.root, { childList: true });
     this.presentationMutations.observe(this.venueAnchor, { subtree: true, childList: true, characterData: true, attributes: true });
     this.presentationMutations.observe(this.sourceAnchor, { subtree: true, childList: true, characterData: true });
     this.presentationMutations.observe(this.symbolAnchor, { subtree: true, childList: true, characterData: true });
@@ -389,7 +390,7 @@ export class Legend {
     if (this.closedTag.isConnected === closed) return;
     if (closed) {
       this.venueAnchor.after(this.sourceAnchor);
-      this.notice.before(this.closedTag);
+      this.head.append(this.closedTag);
     } else {
       this.sourceAnchor.remove();
       this.closedTag.remove();
@@ -419,7 +420,7 @@ export class Legend {
     if (display.showLegend) {
       this.mountPriceRow();
     } else {
-      this.head.after(this.ohlcLine);
+      this.body.before(this.ohlcLine);
     }
     this.applyTopRowBudget();
   }
@@ -437,7 +438,8 @@ export class Legend {
 
   private mountPriceRow(): void {
     if (!this.display.showLegend) return;
-    (this.closedTag.isConnected ? this.closedTag : this.notice).before(this.price.row);
+    if (this.closedTag.isConnected) this.closedTag.before(this.price.row);
+    else this.head.append(this.price.row);
     this.body.prepend(this.ohlcLine);
   }
 
@@ -730,8 +732,9 @@ export class Legend {
     root.style.maxWidth = this.root.style.maxWidth;
     root.style.visibility = "hidden";
     root.style.pointerEvents = "none";
+    const headInChart = this.head.parentElement === this.root;
     const head = this.head.cloneNode(false) as HTMLElement;
-    for (const child of this.head.children) {
+    for (const child of headInChart ? this.head.children : []) {
       if (child === this.price.row) continue;
       head.append(child.cloneNode(true));
     }
@@ -748,8 +751,8 @@ export class Legend {
       return { element, alternatives };
     };
     if (this.reasonAnchor.childElementCount > 0) price.fields.change.after(this.reasonAnchor.cloneNode(true));
-    const fields = [field("close"), field("change"), field("time"), field("fetched")];
-    if (hasFuture) fields.push(field("future"));
+    const fields = headInChart ? [field("close"), field("change"), field("time"), field("fetched")] : [];
+    if (headInChart && hasFuture) fields.push(field("future"));
     const classes = ohlcClasses(this.display);
     const line = el("div", classes.line);
     line.dataset.ohlcLine = "";
@@ -777,7 +780,8 @@ export class Legend {
       body.append(projected.root);
       fields.push(...projected.fields);
     }
-    root.append(head);
+    if (headInChart) root.append(head);
+    if (!this.notice.hidden) root.append(this.notice.cloneNode(true));
     if (!this.display.showLegend) root.append(line);
     root.append(body);
     return { root, fields };

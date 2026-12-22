@@ -2,7 +2,7 @@ import { toasts, undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import type { Watchlist } from "../src/api/generated/Watchlist";
-import { type Scenario, expect, test, pollSaved } from "./harness";
+import { type Scenario, expect, test, pollSaved, canvasWindow } from "./harness";
 import { openPhoneMenuItem } from "./phone";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
@@ -35,7 +35,7 @@ function seedSingle(scenario: Scenario, symbols: string[], groups: WatchGroup[])
 async function openWatchSearch(page: Page) {
   await page.goto("/?symbol=005930");
   await expect(panel(page).locator('li[data-code="005930"]')).toContainText("삼성전자");
-  await panel(page).getByRole("button", { name: "관심종목에 넣기" }).click();
+  await canvasWindow(page, "watchlist").getByRole("button", { name: "관심종목에 넣기" }).click();
   await expect(input(page)).toBeFocused();
 }
 

@@ -2,7 +2,7 @@ import type { Screen } from "../src/api/generated/Screen";
 import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
 import { readyStatus, resultRows, runError } from "./fixtures/screener";
 import { expect, test, cell } from "./screener-harness";
-import { editor, openScreener, panel, pickPeriod, results, rows, savedTo, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
+import { editor, openScreener, panel, pickPeriod, results, rows, savedTo, screenChooser, updateBand, waitForUpdateToFinish, rerun } from "./screener-page";
 import { addCondition, expandEditor, fillNumber, renameScreen, savedEditor } from "./sentence-editor";
 import { selectOption } from "./select-option";
 
@@ -108,7 +108,7 @@ test("분봉 실행 결과의 기준 배지·기준 봉 열·미수집 집계·�
   await rows(page).nth(0).getByRole("button").click();
   await expect(cell(page)).toHaveAttribute("aria-label", /가상분할 통합 5분/);
 
-  await panel(page).getByRole("button", { name: "조건식 고르기" }).click();
+  await screenChooser(page).click();
   const menu = page.getByRole("menu", { name: "조건식 고르기" });
   const follow = menu.getByRole("menuitemcheckbox", { name: "주기 따라가기", exact: true });
   await expect(follow).toHaveAttribute("aria-checked", "true");

@@ -95,7 +95,7 @@ test.describe("정규장 마감 뒤", () => {
       return sub;
     }).not.toBe("");
     scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: scenario.now / 1000 + 1, price: 172_000, qty: 3, venue: "krx", strength: 101.5 }] });
-    await expect(page.getByTestId("market-symbol-price")).toHaveText("172,000");
+    await expect(page.getByTestId("price-ladder").locator("[data-current]")).toHaveAttribute("data-price", "172000");
     await expect(info(page, "KRX종가").locator("b")).toHaveText("171,700");
 
     await info(page, "KRX종가").click();

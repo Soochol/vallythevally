@@ -4,9 +4,9 @@
 
 ## 정한 것
 
-- **페이지마다 켠다.** `web/src/features/page-rail/pages.ts`의 `CARDLESS_PAGES`에 페이지를 넣으면 `App.tsx`가 데스크톱 `.app-shell`에 `data-cardless`를 붙인다. 공통 규칙은 모두 이 속성 아래에 있어 켜지 않은 홈, 작업 영역, 휴대폰의 구획 모양은 바뀌지 않는다.
+- **페이지마다 켠다.** `web/src/features/page-rail/pages.ts`의 `CARDLESS_PAGES`에 페이지를 넣으면 `App.tsx`가 데스크톱 `.app-shell`에 `data-cardless`를 붙인다. 공통 규칙은 모두 이 속성 아래에 있어 켜지 않은 작업 영역과 휴대폰의 구획 모양은 바뀌지 않는다. 로그아웃 홈의 틀(`SignedOutHomeShell`)은 같은 속성을 직접 붙인다. 홈은 바탕만 함께 쓰고 제목 크기, 본문 폭, 구획 간격은 자기 값을 쓴다([ADR 0123](0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)).
 - **페이지와 둘레가 한 바탕을 쓰고, 차트 작업 화면도 같은 값을 쓴다.** 바탕은 `--page-bg`이고 다크는 `#0F1215`, 화이트는 `#F9FAFB`다. 상단 막대, 옆 막대, 상태 줄, 첫 뼈대 화면도 같은 바탕이라 페이지를 옮겨도 둘레 색이 바뀌지 않는다. `App.tsx`가 데스크톱에서 `usesPageBackground`인 페이지에 `data-page-bg`를 붙인다. 종목 찾기 칸은 바탕에 묻히지 않게 `--raised` 면을 쓴다.
-- **전역 면 값은 바꾸지 않는다.** `--bg`는 입력 칸, 홈, 휴대폰이 함께 쓰고 `--surface`, `--chart-bg`는 창 면이다. `--page-bg`는 `.ui-island`와 `.page-stage` 안에서만 `--bg`를 대신한다. 소통 판과 채팅 창의 파인 입력 칸은 원래 `--bg`를 쓴다.
+- **전역 면 값은 바꾸지 않는다.** `--bg`는 입력 칸과 휴대폰이 함께 쓰고 `--surface`, `--chart-bg`는 창 면이다. `--page-bg`는 `.ui-island`와 `.page-stage` 안에서만 `--bg`를 대신한다. 소통 판과 채팅 창의 파인 입력 칸은 원래 `--bg`를 쓴다.
 - **입력 칸, 말풍선, 코드 편집 칸처럼 테두리가 뜻을 갖는 것에만 옅은 면을 남긴다.** 밝은 바탕에서도 보이도록 `--text` 5%를 바탕에 섞은 `--page-well` 하나를 쓴다. 목록과 내용을 나눈 `.page-split` 안에서는 `--bg`가 이 값이라, 카드 위에 파인 면으로 그리던 부품을 고치지 않아도 바탕에 묻히지 않는다.
 - **목록과 내용은 1px `--line` 세로선으로 나눈다.** 두 칸이 따로 스크롤되어 여백만으로는 어느 쪽에 속한 줄인지 헷갈린다.
 - **구획은 여백과 1px `--line` 가로선으로 나눈다.** 면, 안쪽 여백, 모서리를 두지 않아 시작선이 하나가 된다.

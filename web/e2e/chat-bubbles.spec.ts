@@ -365,7 +365,7 @@ test.describe("데스크톱 말풍선 채팅과 차단 목록", () => {
     expect(symbolSearchHits.filter((q) => q === "삼성전자")).toHaveLength(1);
 
     await samsungChips.first().click();
-    await expect(cell(page)).toContainText("삼성전자");
+    await expect(cell(page)).toHaveAttribute("aria-label", /삼성전자/);
   });
 
   test("메시지 추천·취소, 두 컨텍스트 실시간 카운트 동기화, 본인 메시지 추천 불가", async ({

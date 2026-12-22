@@ -56,7 +56,7 @@ test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미
 
   const tmWin = page.getByTestId("tape-matrix-window");
   await expect(tmWin.locator('[data-tape-cell][data-state="empty"]')).toHaveCount(4);
-  await tmWin.getByTestId("tape-array-btn").click();
+  await page.getByTestId("tape-array-btn").click();
   await page.getByTestId("tape-array-3x2").click();
   await expect(tmWin.getByTestId("tape-matrix-grid")).toHaveAttribute("data-cols", "3");
   await expect(tmWin.locator("[data-tape-cell]")).toHaveCount(6);
@@ -90,7 +90,7 @@ test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미
   });
   await expect(tmWin.getByTestId("tape-matrix-grid")).toHaveAttribute("data-cols", "3");
   await expect(tmWin.locator("[data-tape-cell]")).toHaveCount(6);
-  const headOverflow = await tmWin.getByTestId("tape-matrix-toolbar").evaluate((el) => el.scrollWidth - el.clientWidth);
+  const headOverflow = await page.getByTestId("tape-matrix-toolbar").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(headOverflow).toBeLessThanOrEqual(0);
   const cardOverflow = await tmWin.getByTestId("tape-cell-0").evaluate((el) => el.scrollWidth - el.clientWidth);
   expect(cardOverflow).toBeLessThanOrEqual(0);
@@ -181,7 +181,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   await expect(whaleRow.getByTestId("whale-net")).toContainText("+5.1억");
 
   await activateWindowById(page, "tape_matrix");
-  expect((await measure(page.getByTestId("tape-matrix-toolbar"))).height).toBe(32);
+  expect((await measure(page.getByTestId("tape-matrix-toolbar"))).height).toBe(24);
 
   await page.evaluate((key) => {
     localStorage.setItem(key, "compact");
@@ -203,7 +203,7 @@ test("순위·테마·고래·미니그리드 창의 머리·열 머리·줄 높
   expect(await measure(whaleRow)).toEqual({ height: 26, fontSize: 14 });
 
   await activateWindowById(page, "tape_matrix");
-  expect((await measure(page.getByTestId("tape-matrix-toolbar"))).height).toBe(32);
+  expect((await measure(page.getByTestId("tape-matrix-toolbar"))).height).toBe(24);
 });
 
 test("테마 리더보드는 갱신 실패 유지·주도 표지·누락 안내·300px 비율 무넘침을 지킨다", async ({ page, scenario }) => {
@@ -258,7 +258,7 @@ test("테마 리더보드는 갱신 실패 유지·주도 표지·누락 안내�
   const row = win.getByTestId("theme-row-319");
   await expect(row).toBeVisible();
   await expect(win).toContainText("일부만 받음 · 3개 빠짐");
-  await expect(win.getByTestId("themes-live-status")).toBeVisible();
+  await expect(page.getByTestId("themes-live-status")).toBeVisible();
 
   await row.click();
   await expect(win.getByTestId("theme-member-010140").locator(".win-tag")).toHaveCount(0);

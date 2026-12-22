@@ -31,7 +31,7 @@ export function SymbolName({ name, id }: { name: string; id?: string }) {
 }
 
 export function PriceText({ children, direction, id }: { children: ReactNode; direction?: ChangeDirection; id?: string }) {
-  return <span id={id} className={`block whitespace-nowrap text-right text-row font-[500] ${direction ? DIRECTION_TEXT[direction] : "text-text"}`}>{children}</span>;
+  return <span id={id} data-price-text="" className={`block whitespace-nowrap text-right text-row font-[500] ${direction ? DIRECTION_TEXT[direction] : "text-text"}`}>{children}</span>;
 }
 
 const PAIR_LINE = "flex min-w-0 items-center gap-1";

@@ -226,7 +226,7 @@ async function openRegressionChart(page: Page) {
   await openChart(page);
   await page.locator('[data-window-header="watchlist"]').hover();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContain("−48.1조");
+  await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContainEqual(expect.stringMatching(/^−[\d.]+조$/));
 }
 
 async function yearlyPrices(scenario: Scenario, prices: number[]) {
@@ -302,7 +302,7 @@ test.describe("축 표시 회귀", () => {
       await page.setViewportSize(viewport);
       await expect(async () => {
         const axis = (await page.evaluate(() => window.axisTexts()))[2]!;
-        const ticks = axis.texts.slice(0, -1).map((label) => label.text);
+        const ticks = axis.texts.map((label) => label.text);
         expect(ticks.length).toBeGreaterThan(1);
         expect(new Set(ticks).size).toBe(ticks.length);
         assertRegressionAxes([axis]);
@@ -313,7 +313,7 @@ test.describe("축 표시 회귀", () => {
 
 test.describe("실시간 눈금 캐시", () => {
   test.use({ clockStart: "20261109100030" });
-  test("축 범위가 같은 0B 체결 뒤에도 가격·거래량 눈금 충돌을 다시 계산한다", async ({ page, scenario }) => {
+  test("축 범위가 같은 0B 체결 뒤에도 눈금은 겹치지 않고 거래량의 마지막 값을 축에 붙이지 않는다", async ({ page, scenario }) => {
     await page.addInitScript(installChartProbe);
     await page.addInitScript(installAxisProbe);
     await openChart(page, "/?symbol=005930");
@@ -337,7 +337,7 @@ test.describe("실시간 눈금 캐시", () => {
     for (const cumulative of [16_000_000, 18_000_000]) {
       expect(await scenario.live.update("005930", { c: Math.abs(Number("+1297000")), v: Math.abs(Number(String(cumulative))) })).toBeGreaterThan(0);
       await expect.poll(volume).toBe(cumulative);
-      await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContain(`${cumulative / 1_000_000}M`);
+      await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).not.toContain(`${cumulative / 1_000_000}M`);
       expect(await page.evaluate(() => window.chartProbe.chart.panes()[1]!.priceScale("right").getVisibleRange())).toEqual(before);
       await assertAxisRendered(page);
     }

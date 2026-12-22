@@ -4,7 +4,7 @@ import {
   atSec, barOf, bookOf, chartRegion, clickTimelineAtSecond, clockOf, CLOCK_START, DATE, frame, GROUP_B, openExplore, orderOf, playOf, pointAtBar, saveShot, secOfDay, secondOf,
 } from "./group-replay-fixture";
 import { judgeFillMarks } from "./fill-mark-judgement";
-import { expect } from "./harness";
+import { canvasWindow, expect } from "./harness";
 import { accountData, holdExecutionDay, type KiwoomRow, ordersOn, otherAccount, SECOND_ACCOUNT, test } from "./order-window";
 import { BOUGHT_TODAY, CHART, chartMarksOf, dotSecondsOf, hynix, narrowPlan, openFills, HOLDING_PLAN, rowPlan, type Shown, seekTick, shownIn, TODAY, WIDE_CHART } from "./replay-fills-fixture";
 
@@ -366,7 +366,7 @@ test("주문 계좌를 바꾸면 호가창·차트·시간 막대의 체결 표�
   await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 2건");
   await expect.poll(() => dotSecondsOf(page)).toHaveLength(2);
 
-  await order.locator('button[data-testid="account-label"]').click();
+  await canvasWindow(page, "order-b").getByTestId("account-label").click();
   await page.getByTestId("account-option").filter({ hasText: "위탁 2" }).click();
   const second = [{ side: "buy", price: 190_300, quantity: 7 }] satisfies Shown[];
   await expect.poll(() => shownIn(order)).toEqual(second);
@@ -376,7 +376,7 @@ test("주문 계좌를 바꾸면 호가창·차트·시간 막대의 체결 표�
   await expect.poll(() => dotSecondsOf(page)).toEqual([secOfDay(9, 3, 59)]);
   await expectThen(order, 7, 190_300);
 
-  await order.locator('button[data-testid="account-label"]').click();
+  await canvasWindow(page, "order-b").getByTestId("account-label").click();
   await page.getByTestId("account-option").filter({ hasText: "키 1" }).click();
   await expect.poll(() => shownIn(order)).toEqual(first);
   await expect(order.getByTestId("summary-then-fills-buy")).toHaveText("매수 10주 · 2건");

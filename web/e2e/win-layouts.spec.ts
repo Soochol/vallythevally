@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { expectSaved, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
+import { clickWindowAction } from "./window-grab";
 import { runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000" });
@@ -232,7 +233,7 @@ test("닫은 창과 가지런히 놓기는 명령 찾기의 배치 되돌리기�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const before = await canvasWindow(page, "cell-0").boundingBox();
   await activateWindow(page, "스크리너");
-  await page.getByRole("button", { name: "스크리너 닫기", exact: true }).click();
+  await clickWindowAction(page.getByRole("button", { name: "스크리너 닫기", exact: true }));
   await runCommand(page, "배치 되돌리기");
   await expect(canvasWindow(page, "screener")).toBeVisible();
   await runCommand(page, "가지런히 놓기");

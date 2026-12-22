@@ -8,7 +8,6 @@ import type { SymbolTarget } from "../../stores/layout";
 import { SymbolMark } from "../list/SymbolMark";
 import { MOVE_REASON_WHY } from "../move-reason/moveReasonModel";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
-import { HomeLoginButton } from "./HomeLoginButton";
 import { buildHomeMoveReasonRows, HOME_MOVE_REASON_LIMIT } from "./homeModel";
 import { useSeen } from "./useSeen";
 import "./homeMoveReasons.css";
@@ -20,7 +19,7 @@ const EMPTY_TITLE: Readonly<Record<MoveReasonDirection, string>> = {
   down: "오늘 내린 이유가 잡힌 종목이 없습니다",
 };
 
-function MoveReasonCard({
+function MoveReasonColumn({
   direction,
   enabled,
   onPickSymbol,
@@ -46,9 +45,9 @@ function MoveReasonCard({
     return (
       <>
         {query.isError && (
-          <div role="status" className="home-stale-note">
-            갱신하지 못했습니다 · 이전 목록을 표시 중입니다
-          </div>
+          <p role="status" className="home-stale-note">
+            갱신하지 못했습니다. 이전 목록을 표시 중입니다.
+          </p>
         )}
         <ul className="home-move-reason-list">
           {rows.map((row) => (
@@ -63,7 +62,7 @@ function MoveReasonCard({
                 <span className="home-move-reason-body">
                   <span className="home-move-reason-top">
                     <span className="home-move-reason-name">{row.name}</span>
-                    <span className="home-rate-chip num" data-tone={row.direction}>
+                    <span className="home-row-rate num" data-tone={row.direction}>
                       {row.rateText}
                     </span>
                   </span>
@@ -71,7 +70,7 @@ function MoveReasonCard({
                     <span className="home-move-reason-summary">
                       <span className="home-move-reason-text">{row.primary.text}</span>
                       {row.primary.kind === "news" && row.primary.press !== null && (
-                        <span className="home-move-reason-press">· {row.primary.press}</span>
+                        <span className="home-move-reason-press">{row.primary.press}</span>
                       )}
                     </span>
                     <span className="home-move-reason-since num">{row.since}</span>
@@ -86,13 +85,9 @@ function MoveReasonCard({
   })();
 
   return (
-    <div className="home-card home-move-reason-card" data-home-move-reason-list={direction}>
-      <div className="home-card-bar">
-        <div className="home-card-title-group">
-          <h3 className="home-card-title">{title}</h3>
-        </div>
-      </div>
-      <div className="home-card-content">{body}</div>
+    <div className="home-list" data-home-move-reason-list={direction}>
+      <h3 className="home-list-title">{title}</h3>
+      {body}
     </div>
   );
 }
@@ -101,29 +96,16 @@ export function HomeMoveReasons({ onPickSymbol }: { readonly onPickSymbol: (targ
   const ref = useRef<HTMLElement>(null);
   const { seen } = useSeen(ref);
   const publicMode = usePublicMode();
-  const accountStatus = useAccountStore((s) => s.status);
-  const signedOut = accountStatus?.state === "signed_out";
-  const queryEnabled = seen && !signedOut && !(publicMode && accountStatus === null);
+  const accountPending = useAccountStore((s) => s.status === null);
+  const enabled = seen && !(publicMode && accountPending);
 
   return (
-    <section ref={ref} className="home-section" data-home-section="move-reasons" aria-label="등락 이유">
-      <div className="home-section-head">
-        <h2 className="home-section-title">등락 이유</h2>
-        <p className="home-section-sub">오늘 크게 움직인 종목과 대표 이유입니다.</p>
+    <section ref={ref} className="home-section" data-home-section="move-reasons" data-joined="" aria-label="등락 이유">
+      <div className="home-columns" data-columns="two">
+        {DIRECTIONS.map((direction) => (
+          <MoveReasonColumn key={direction} direction={direction} enabled={enabled} onPickSymbol={onPickSymbol} />
+        ))}
       </div>
-      {signedOut ? (
-        <div className="home-card home-move-reason-gate">
-          <EmptyState kind="none" title="로그인하면 오늘의 등락 이유를 볼 수 있습니다">
-            <HomeLoginButton className="" />
-          </EmptyState>
-        </div>
-      ) : (
-        <div className="home-pair-grid">
-          {DIRECTIONS.map((direction) => (
-            <MoveReasonCard key={direction} direction={direction} enabled={queryEnabled} onPickSymbol={onPickSymbol} />
-          ))}
-        </div>
-      )}
     </section>
   );
 }

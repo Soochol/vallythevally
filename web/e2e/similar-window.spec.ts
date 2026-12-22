@@ -191,7 +191,7 @@ test("정렬 고르기의 고른 항목은 글자색 본문색·굵기 600이고
       otherColor: getComputedStyle(other).color,
       otherWeight: getComputedStyle(other).fontWeight,
       text: resolve("--text", "color"),
-      text2: resolve("--text-2", "color"),
+      text3: resolve("--text-3", "color"),
       bandFill: getComputedStyle(band).fill,
       hover: resolve("--hover", "backgroundColor"),
     };
@@ -200,7 +200,7 @@ test("정렬 고르기의 고른 항목은 글자색 본문색·굵기 600이고
   expect(look.selectedPressed, note).toBe("true");
   expect(look.selectedColor, note).toBe(look.text);
   expect(look.selectedWeight, note).toBe("600");
-  expect(look.otherColor, note).toBe(look.text2);
+  expect(look.otherColor, note).toBe(look.text3);
   expect(look.bandFill, note).toBe(look.hover);
 });
 

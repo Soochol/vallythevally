@@ -1,3 +1,4 @@
+import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Ranking } from "../../api/generated/Ranking";
@@ -89,7 +90,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
       <RankingHead
         ranking={ranking}
         onChange={change}
-        status={<>
+        status={<WindowHeadOr windowId={id} slot="inline">
           {mark !== null && <span className="rk-mark" data-testid="ranking-source-mark" title={`이 순위는 ${neutralBrokerName(mark)}에서 받았습니다`}>{neutralBrokerName(mark)}</span>}
           <LiveStatus
             fetchedAt={page?.fetchedAt ?? null}
@@ -103,7 +104,7 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
             dotTestId="ranking-live"
             onToggle={() => setStopped(!stopped)}
           />
-        </>}
+        </WindowHeadOr>}
       />
       <div className="rk-body">
         {!connected ? (

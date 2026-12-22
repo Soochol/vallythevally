@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 const paint = (target: Locator) => target.evaluate((el) => {
   const style = getComputedStyle(el);
-  return { height: el.getBoundingClientRect().height, top: style.borderTopWidth, bottom: style.borderBottomWidth, left: style.borderLeftWidth, background: style.backgroundColor };
+  return { height: el.getBoundingClientRect().height, top: style.borderTopWidth, bottom: style.borderBottomWidth, left: style.borderLeftWidth, background: style.backgroundColor, color: style.color, weight: style.fontWeight };
 });
 
 async function openWorkspace(page: Page): Promise<Locator> {
@@ -24,7 +24,7 @@ test("상단 바는 44px, 상태 줄은 24px이고 둘 다 선 없이 바탕 위
   expect(await paint(page.locator("footer.status-bar"))).toMatchObject({ height: 24, top: "0px" });
 });
 
-test("상단 바에는 거래소와 봉 주기가 없고 봉 주기는 차트 창 머리에서 고른 주기만 채운 조각이다", async ({ page }) => {
+test("상단 바에는 거래소와 봉 주기가 없고 봉 주기는 차트 창 머리에서 고른 주기만 글자색과 굵기로 가린다", async ({ page }) => {
   const bar = await openWorkspace(page);
   await expect(bar.getByRole("combobox", { name: "거래소" })).toHaveCount(0);
   await expect(bar.getByRole("group", { name: "봉 주기" })).toHaveCount(0);
@@ -34,7 +34,8 @@ test("상단 바에는 거래소와 봉 주기가 없고 봉 주기는 차트 �
   const other = await paint(periods.getByRole("button", { name: "주", exact: true }));
   expect(chosen.bottom).toBe("0px");
   expect(other.background).toBe("rgba(0, 0, 0, 0)");
-  expect(chosen.background).not.toBe(other.background);
+  expect(chosen.color).not.toBe(other.color);
+  expect(chosen.weight).toBe("600");
   expect(chosen.height).toBe(other.height);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") {
     await mkdir(SCREENS, { recursive: true });

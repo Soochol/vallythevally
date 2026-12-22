@@ -1,6 +1,7 @@
 import { selectMinute } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import type { SeriesKey } from "../src/api/bars";
+import { chartHead } from "./chart-head";
 import { cell, chartOf, chartPeriods, expect, test, pickDesktopVenue, expectDesktopVenue, pollSaved } from "./harness";
 
 function recordBarRequests(page: Page): SeriesKey[] {
@@ -66,7 +67,7 @@ test.describe("데스크톱", () => {
     await pickDesktopVenue(page, "NXT");
     await expectDesktopVenue(page, "NXT");
     await expectCellShows("삼성전자우 통합 일", "combined", "D");
-    await expect(cell(page).getByText("통합", { exact: true })).toBeVisible();
+    await expect(chartHead(page).getByText("통합", { exact: true })).toBeVisible();
   });
 });
 

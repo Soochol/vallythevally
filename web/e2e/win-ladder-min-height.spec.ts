@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { minWindowSize } from "../src/layout/canvas/geometry";
-import { contentMinSize, DOCK_TABS_HEIGHT } from "../src/layout/kinds";
+import { dockWindowMinSize } from "../src/layout/kinds";
 import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { DENSITY_SCALE, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
@@ -10,8 +10,8 @@ import { BASE, CODE, FUNDAMENTAL_FIGURES, nxtTraded, ordersOn, pickLadderSpacing
 type LadderTarget = "book" | "order";
 
 const ISSUE_CANVAS_MIN_HEIGHT: Readonly<Record<LadderTarget, Readonly<Record<Density, number>>>> = {
-  book: { nano: 371, micro: 435, ultra: 475, compact: 535, normal: 595, spacious: 675 },
-  order: { nano: 419, micro: 483, ultra: 523, compact: 591, normal: 651, spacious: 731 },
+  book: { nano: 351, micro: 415, ultra: 455, compact: 515, normal: 575, spacious: 655 },
+  order: { nano: 403, micro: 467, ultra: 507, compact: 575, normal: 635, spacious: 715 },
 };
 
 const DENSITY_SLICES: readonly { readonly name: string; readonly densities: readonly Density[] }[] = [
@@ -230,7 +230,7 @@ for (const kind of ["book", "order"] as const) {
       }
     });
 
-    test(`도킹 ${kind} 경계 끌기가 ${slice.name}에서 본문 최소 높이+탭 32px에 멈추고 스크롤바 없이 20행이 모두 보인다`, async ({ page, scenario }) => {
+    test(`도킹 ${kind} 경계 끌기가 ${slice.name}에서 최소 높이에 멈추고 스크롤바 없이 20행이 모두 보인다`, async ({ page, scenario }) => {
       await openDockColumn(page, scenario, kind, { density: slice.densities[0], viewport: { width: 1440, height: 1080 }, ratio: 0.2 });
       const pane = dockGroup(page, "g2");
       const divider = page.locator(".dock-divider").first();
@@ -240,7 +240,7 @@ for (const kind of ["book", "order"] as const) {
           await pickDensityInSettings(page, kind, density);
         }
         await dragBy(page, divider, 0, 500);
-        const expected = contentMinSize(kind, density).h + DOCK_TABS_HEIGHT;
+        const expected = dockWindowMinSize(kind, density).h;
         await expect.poll(async () => Math.round((await pane.boundingBox())!.height)).toBe(expected);
 
         await expect.poll(async () => {
@@ -265,7 +265,7 @@ test("자유 배치에서 호가 간격을 넓히면 자동 확장되며 아래 
   const frame = canvasFrame(page, "book");
   const stage = page.locator("[data-canvas-stage]");
   await dragBy(page, frame.locator('[data-resize-handle="s"]'), 0, -400);
-  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(536);
+  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(516);
 
   const stageBox = (await stage.boundingBox())!;
   const header = frame.locator('[data-window-header="book"]');
@@ -278,13 +278,13 @@ test("자유 배치에서 호가 간격을 넓히면 자동 확장되며 아래 
   const bottomAnchored = (await frame.boundingBox())!;
 
   await pickDensityInSettings(page, "book", "spacious");
-  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(676);
+  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(656);
   const widened = (await frame.boundingBox())!;
   expect(widened.y).toBeLessThan(bottomAnchored.y - 100);
   expect(widened.y + widened.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 1);
 
   await pickDensityInSettings(page, "book", "compact");
-  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(676);
+  await expect.poll(async () => Math.round((await frame.boundingBox())!.height)).toBe(656);
 });
 
 test("도킹 세로 분할에서 호가 간격을 넓히면 같은 열 이웃을 줄여 호가창을 키우고 좁히면 높이를 유지한다", async ({ page, scenario }) => {
@@ -395,7 +395,7 @@ test("자유 배치 최소 폭은 10호가 200px(연동·비연동 모두 설정
   await expect.poll(async () => Math.round((await linkedFrame.boundingBox())!.width)).toBe(200);
 
   const frameBox = (await linkedFrame.boundingBox())!;
-  const headBox = (await linkedFrame.getByTestId("market-symbol-head").boundingBox())!;
+  const headBox = (await linkedFrame.locator("[data-window-header]").boundingBox())!;
   const gearBox = (await linkedFrame.getByTestId("book-settings-button").boundingBox())!;
   expect(headBox.x).toBeGreaterThanOrEqual(frameBox.x - 0.5);
   expect(headBox.x + headBox.width).toBeLessThanOrEqual(frameBox.x + frameBox.width + 0.5);
@@ -405,18 +405,13 @@ test("자유 배치 최소 폭은 10호가 200px(연동·비연동 모두 설정
 
   await dragBy(page, unlinkedFrame.locator('[data-resize-handle="e"]'), -400, 0);
   await expect.poll(async () => Math.round((await unlinkedFrame.boundingBox())!.width)).toBe(200);
-  await expect(unlinkedFrame.getByTestId("market-symbol-nxt")).toBeHidden();
-  await expect(unlinkedFrame.locator(".mw-head-rate")).toBeHidden();
 
   const unlinkedBox = (await unlinkedFrame.boundingBox())!;
-  const unlinkedNameBox = (await unlinkedFrame.getByTestId("market-symbol-name").boundingBox())!;
-  const unlinkedPrice = unlinkedFrame.getByTestId("market-symbol-price");
-  const unlinkedPriceBox = (await unlinkedPrice.boundingBox())!;
+  const unlinkedNameBox = (await unlinkedFrame.getByTestId("window-head-symbol").boundingBox())!;
   const unlinkedGearBox = (await unlinkedFrame.getByTestId("book-settings-button").boundingBox())!;
   expect(unlinkedNameBox.width).toBeGreaterThan(20);
   expect(unlinkedNameBox.x).toBeGreaterThanOrEqual(unlinkedBox.x - 0.5);
-  expect(unlinkedPriceBox.x + unlinkedPriceBox.width).toBeLessThanOrEqual(unlinkedGearBox.x + 0.5);
-  expect(await unlinkedPrice.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  expect(unlinkedNameBox.x + unlinkedNameBox.width).toBeLessThanOrEqual(unlinkedGearBox.x + 0.5);
   expect(unlinkedGearBox.width).toBeGreaterThanOrEqual(24);
   expect(unlinkedGearBox.x).toBeGreaterThanOrEqual(unlinkedBox.x);
   expect(unlinkedGearBox.x + unlinkedGearBox.width).toBeLessThanOrEqual(unlinkedBox.x + unlinkedBox.width + 0.5);

@@ -245,7 +245,7 @@ test("기본 지수 레이아웃에서 장전 동시호가 창을 열어도 빈 
   const win = page.getByTestId("premarket-window");
   await expect(win).toBeVisible();
   await expect(win).toHaveAttribute("data-symbol", "");
-  await expect(win).toContainText("종목 미선택");
+  await expect(page.locator("[data-canvas-window]").filter({ has: win }).getByTestId("window-head-symbol")).toHaveText("코스피");
 
   const invalidSymbolCalls = scenario.requests
     .map((r) => new URL(r.url()).pathname)
@@ -277,7 +277,7 @@ test("관심종목 클릭으로 장전 동시호가 창의 종목이 연동된�
 
   await watchlist.locator('li[data-code="005930"]').click();
   await expect(win).toHaveAttribute("data-symbol", "005930");
-  await expect(cell(page)).toContainText("삼성전자");
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
 });
 
 test("실시간 flow 모드에서는 비교 자료를 주기적으로 갱신하고 마감 store 모드에서는 폴링을 멈춘다", async ({ page, scenario }) => {
@@ -573,7 +573,7 @@ test.describe("주말·휴장일 최근 수집일 표기", () => {
     await expect(focusRow).not.toContainText("오늘");
     await expect(win.getByTestId("premarket-focus-date")).toHaveText("11/27");
 
-    await win.getByTestId("premarket-help-btn").click();
+    await page.getByTestId("premarket-help-btn").click();
     await expect(page.getByTestId("premarket-help-popover")).toContainText("과거 9일");
   });
 });
@@ -640,8 +640,8 @@ test("장전 도구 줄은 예상가·예상물량 이름이 붙은 값과 공�
   await expect(win.locator(".pm-head-vol .win-figure-label")).toHaveText("예상물량");
   await expect(win.locator(".pm-head-price .win-figure-value")).toContainText("+5.40%");
   await expect(win.locator(".pm-head-vol .win-figure-value")).toContainText("16.8만주");
-  await expect(bar.locator(".ui-seg[data-variant=plain]")).toHaveCount(2);
-  await expect(win.getByTestId("premarket-help-btn")).toHaveClass(/win-text-btn/);
+  await expect(page.locator("[data-canvas-window]").filter({ has: win }).locator("[data-window-header] .ui-seg[data-variant=plain]")).toHaveCount(2);
+  await expect(page.getByTestId("premarket-help-btn")).toHaveClass(/win-text-btn/);
   await expect(win.locator(".pm-head-price .pm-val")).toHaveAttribute("data-tone", "up");
 });
 
@@ -736,8 +736,8 @@ test("장전 날짜 목록은 보통 굵기이고 고른 줄의 날짜만 600이
 });
 
 test("장전 도움말은 공용 창 틀에 제목, 과거 일수 보조 글, 일곱 줄을 보인다", async ({ page, scenario }) => {
-  const win = await openPreMarket(page, scenario);
-  await win.getByTestId("premarket-help-btn").click();
+  await openPreMarket(page, scenario);
+  await page.getByTestId("premarket-help-btn").click();
   const help = page.getByTestId("premarket-help-popover");
   await expect(help.locator(".pop-frame")).toHaveCount(1);
   await expect(help.locator(".pop-frame-title")).toHaveText("범위 밴드 읽는 법");
@@ -766,7 +766,7 @@ test("장전 날짜 목록 아래 안내는 기본 너비에서 한 줄로 잘�
 
 test("장전 도움말 단추는 원 안의 물음표이고 차트 끝점에 후광이 없으며 선 굵기는 모두 2px이다", async ({ page, scenario }) => {
   const win = await openPreMarket(page, scenario);
-  const icon = win.getByTestId("premarket-help-btn").locator("svg");
+  const icon = page.getByTestId("premarket-help-btn").locator("svg");
   await expect(icon.locator("circle")).toHaveCount(1);
   await expect(icon.locator("path")).toHaveCount(1);
   await expect(win.locator(".pm-end-pulse")).toHaveCount(0);
@@ -778,8 +778,8 @@ test("장전 도움말 단추는 원 안의 물음표이고 차트 끝점에 후
 });
 
 test("장전 도움말 일곱 줄은 과거 범위 말로 쓰인다", async ({ page, scenario }) => {
-  const win = await openPreMarket(page, scenario);
-  await win.getByTestId("premarket-help-btn").click();
+  await openPreMarket(page, scenario);
+  await page.getByTestId("premarket-help-btn").click();
   const help = page.getByTestId("premarket-help-popover");
   await expect(help.locator(".pop-row-label")).toHaveText([
     "과거 최저-최고",
@@ -854,7 +854,7 @@ test("비교 기간을 전환하는 동안 이전 차트를 유지해 스켈레�
   const win = page.getByTestId("premarket-window");
   await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
 
-  await win.getByTestId("premarket-range-5").click();
+  await page.getByTestId("premarket-range-5").click();
   await pollSaved(() => fiveDayInFlight).toBe(true);
   await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
   await expect(win.locator(".ui-skeleton")).toHaveCount(0);
@@ -948,5 +948,5 @@ test("장전 예상체결 자료가 없는 종목은 통일된 빈 상태를 보
   await tabOf(page, "premarket").click();
   const win = page.getByTestId("premarket-window");
   await expect(win).toContainText("이 종목은 자료가 없습니다");
-  await expect(win.getByTestId("premarket-range-5")).toHaveCount(0);
+  await expect(page.getByTestId("premarket-range-5")).toHaveCount(0);
 });

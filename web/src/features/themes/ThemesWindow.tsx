@@ -1,3 +1,4 @@
+import { WindowHeadOr } from "../workspace/windowHeadSlot";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useKiwoomThemeMembers, useKiwoomThemes } from "../../api/kiwoomThemes";
@@ -119,7 +120,7 @@ export function ThemesWindow({ id }: { id: WindowId }) {
         className="thm-bar"
         trailing={
           connected ? (
-            <LiveStatus
+            <WindowHeadOr windowId={id} slot="inline"><LiveStatus
               fetchedAt={fetchedAt}
               failure={query.isError ? "테마 목록을 받지 못했습니다" : null}
               loading={query.isFetching && query.data === undefined}
@@ -127,7 +128,7 @@ export function ThemesWindow({ id }: { id: WindowId }) {
               stopped={stopped}
               statusTestId="themes-live-status"
               onToggle={() => setStopped((prev) => !prev)}
-            />
+            /></WindowHeadOr>
           ) : undefined
         }
       >

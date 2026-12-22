@@ -10,6 +10,7 @@ import { toChartTime } from "../src/lib/time";
 import { DEFAULT_DAY_LEVELS } from "../src/chart/dayLevels";
 import { type ChartSettings, extractPeriodSettings, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
+import { chartHead } from "./chart-head";
 import { installFrameProbe } from "./frame-probe";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved } from "./harness";
 import { expandDock } from "./drawing-probe";
@@ -81,7 +82,7 @@ test.describe("재무 시각과 가격 시각", () => {
     await frames(page);
     let after = await coordinates(page);
     await page.mouse.move(box.x + after.candleX!, box.y + 200);
-    await expect(cell(page)).toContainText("2024-01-01");
+    await expect(chartHead(page)).toContainText("2024-01-01");
     await expect(row(page, "ma")).toContainText("155");
     await frames(page);
     after = await coordinates(page);

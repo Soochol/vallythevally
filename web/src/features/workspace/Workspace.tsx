@@ -26,12 +26,14 @@ import { DockTabGhost } from "./DockTabGhost";
 import { DockGroup } from "./DockGroup";
 import { DockTabMenu } from "./DockTabMenu";
 import { SymbolDragOverlay } from "./SymbolDragOverlay";
-import { floatPanelId, useDockInteraction } from "./dockInteraction";
+import { chooseDockWindow, floatPanelId, useDockInteraction } from "./dockInteraction";
 import { useDockMaximize } from "./useDockMaximize";
 import { WindowHost } from "./WindowHost";
 import { DOCK_GAP, useElementSize } from "./size";
 
 const FOLD_NOTICE = "자리가 좁아 창 묶음 일부를 탭으로 접었습니다 · 창을 넓히면 돌아옵니다";
+
+const pressesHeadLine = (target: EventTarget | null): boolean => target instanceof Element && target.closest(".tabbed-head-line") !== null;
 
 export function Workspace() {
   const root = useRef<HTMLElement>(null);
@@ -78,7 +80,8 @@ export function Workspace() {
     const onPointerDown = (event: PointerEvent) => {
       const targetId = windowIdFromTarget(event.target);
       if (targetId !== null) {
-        touchWindow(targetId);
+        if (pressesHeadLine(event.target)) chooseDockWindow(targetId);
+        else touchWindow(targetId);
         if (useUiStore.getState().prefs.placementMode === "dock") setPick(targetId);
       }
       const { hoveredCell, clearHoveredCell } = useSelectionStore.getState();

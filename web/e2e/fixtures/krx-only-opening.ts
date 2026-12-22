@@ -154,8 +154,10 @@ export interface DayPrices {
 export const YESTERDAY: DayPrices = { open: "35,050", previousClose: "35,000", volume: "250만", tradedValue: "885억" };
 export const YESTERDAY_BEFORE_OPEN: DayPrices = { ...YESTERDAY, open: "-" };
 
-export async function expectDayPrices(app: OpeningApp, head: string, day: DayPrices): Promise<void> {
-  await expect(app.book.getByTestId("market-symbol-price")).toHaveText(head);
+export async function expectDayPrices(app: OpeningApp, currentPrice: number | null, day: DayPrices): Promise<void> {
+  const current = app.book.locator(".mw-lr[data-current]");
+  if (currentPrice === null) await expect(current).toHaveCount(0);
+  else await expect(current).toHaveAttribute("data-price", String(currentPrice));
   for (const window of [app.book, app.order]) {
     const info = (label: string): Locator => window.locator(`[data-testid="ladder-info"][data-label="${label}"] b`);
     await expect(info("시가")).toHaveText(day.open);
@@ -166,7 +168,7 @@ export async function expectDayPrices(app: OpeningApp, head: string, day: DayPri
 }
 
 export async function expectBlankLadders(app: OpeningApp, day: DayPrices = YESTERDAY_BEFORE_OPEN): Promise<void> {
-  await expectDayPrices(app, "-", day);
+  await expectDayPrices(app, null, day);
   for (const ladder of ladders(app)) {
     await expect(ladder.locator(".mw-lr")).toHaveCount(LEVELS * 2);
     await expect(ladder.locator(".mw-lr[data-price]")).toHaveCount(0);

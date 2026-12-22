@@ -88,14 +88,14 @@ const clippedTexts = (root: Locator) => root.evaluate((rootEl) => {
   return cut;
 });
 
-test("10호가는 최소 200×568까지 줄어들고 W0에서 세 열만 남기며 낮은 높이에서 빈 상태 줄을 접고 20행을 유지하며 열 머리는 예상체결 머리와 같은 자리로 남긴다", async ({ page, scenario }, info) => {
+test("10호가는 최소 200×536까지 줄어들고 W0에서 세 열만 남기며 낮은 높이에서 빈 상태 줄을 접고 20행을 유지하며 열 머리는 예상체결 머리와 같은 자리로 남긴다", async ({ page, scenario }, info) => {
   seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const book = frame(page, "book").getByTestId("book-window");
   await expect(book.locator(".mw-qty-value").first()).toHaveText(/\d/);
-  await expect.poll(async () => { const box = (await frame(page, "book").boundingBox())!; return { w: Math.round(box.width), h: Math.round(box.height) }; }).toEqual({ w: 200, h: 596 });
-  await expect.poll(() => hostSize(page, "book")).toEqual({ w: 200, h: 568 });
+  await expect.poll(async () => { const box = (await frame(page, "book").boundingBox())!; return { w: Math.round(box.width), h: Math.round(box.height) }; }).toEqual({ w: 200, h: 576 });
+  await expect.poll(() => hostSize(page, "book")).toEqual({ w: 200, h: 536 });
   expect(await shown(book.locator(".mw-box-layer"))).toBe(0);
   expect(await shown(book.locator(".mw-info-layer"))).toBe(0);
   expect(await shown(book.getByTestId("footer-clock"))).toBe(1);
@@ -103,7 +103,7 @@ test("10호가는 최소 200×568까지 줄어들고 W0에서 세 열만 남기�
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 24);
   expect(await shown(book.locator(".mw-lr[data-side=ask]:not([data-empty])"))).toBe(10);
   expect(await clippedTexts(book)).toEqual([]);
-  await shot(page, info, "book", "book-200x568");
+  await shot(page, info, "book", "book-200x536");
 
   await resize(page, "book", { w: 340, h: 700 });
   await expect(book.getByTestId("book-column-head")).toHaveCount(0);
@@ -123,10 +123,10 @@ test("10호가는 최소 200×568까지 줄어들고 W0에서 세 열만 남기�
   await shot(page, info, "book", "book-W0");
 
   const ladderRows = book.locator(".mw-lr");
-  await resize(page, "book", { h: 389 });
+  await resize(page, "book", { h: 401 });
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(361);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 24);
-  await resize(page, "book", { h: 378 });
+  await resize(page, "book", { h: 390 });
   await expect.poll(() => hostSize(page, "book").then((size) => size.h)).toBe(350);
   await expect(book.getByTestId("book-status-slot")).toHaveJSProperty("offsetHeight", 0);
   await expect(book.getByTestId("book-column-head")).toHaveCount(0);
@@ -149,7 +149,7 @@ for (const density of ["spacious", "micro", "nano"] as const) {
   });
 }
 
-for (const [density, expectedHeight] of [["normal", 568], ["spacious", 648]] as const) {
+for (const [density, expectedHeight] of [["normal", 536], ["spacious", 616]] as const) {
   test(`${density} 호가 간격의 최소 높이 10호가는 상태 줄에 거절 글이 올라와도 총잔량 띠가 잘리지 않는다`, async ({ page, scenario }) => {
     seed(scenario, { ...SPREAD, book: { x: 0.31, y: 0, w: 0.01, h: 0.01 } }, density);
     await page.goto("/");
@@ -239,7 +239,7 @@ test("프로그램 체결은 폭 240px보다 좁으면 현재가 열을 숨기�
   await shot(page, info, "program", "program-W1");
 });
 
-test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서도 순매수·추이·표가 겹치거나 넘치지 않는다", async ({ page, scenario }, info) => {
+test("프로그램 체결은 최소 200×228까지 줄어들고 좁은 폭에서도 순매수·추이·표가 겹치거나 넘치지 않는다", async ({ page, scenario }, info) => {
   seed(scenario, { ...SPREAD, program: { x: 0.57, y: 0.46, w: 0.01, h: 0.01 } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-trades`, {
     body: {
@@ -263,7 +263,7 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
     const box = (await frame(page, "program").boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   }).toEqual({ w: 200, h: 268 });
-  await expect.poll(() => hostSize(page, "program")).toEqual({ w: 200, h: 240 });
+  await expect.poll(() => hostSize(page, "program")).toEqual({ w: 200, h: 228 });
 
   await expect(program.getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(program.locator(".pg-toolbar")).toHaveCount(0);
@@ -312,7 +312,7 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   };
   await expect(program.getByTestId("program-net-toggle")).toHaveAccessibleName("순매수 +12,345,678주");
   await assertNetSummary("200px");
-  await shot(page, info, "program", "program-200x240");
+  await shot(page, info, "program", "program-200x228");
 
   for (const [w, spark] of [[240, 72], [280, 112], [300, 132]] as const) {
     await resize(page, "program", { w });
@@ -345,7 +345,7 @@ test("분봉 차트 창 머리는 W2보다 좁으면 날짜 선택과 설정을 
   await expect(more).toBeVisible();
   await expect(tools).toHaveCount(0);
   await expect(head.getByRole("button", { name: "과거 날짜 선택" })).toHaveCount(0);
-  await expect(head.locator(".window-title")).toBeVisible();
+  await expect(head.getByRole("heading")).toBeVisible();
 
   await resize(page, "cell-0", { w: 340 });
   await more.click();
