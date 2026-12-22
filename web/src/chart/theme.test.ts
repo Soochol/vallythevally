@@ -49,7 +49,7 @@ function makeTokens(
     seriesLine: "#F3F1EC",
     seriesFill: "rgba(243,241,236,0.08)",
     fontFamily: "sans-serif",
-    fontSize: 11,
+    fontSize: 12,
     ind: {
       "ind-1": ind1,
       "ind-2": "#B9A6FF",

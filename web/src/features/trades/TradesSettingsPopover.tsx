@@ -47,6 +47,7 @@ export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focu
       {open && (
         <Popover
           solid
+          settings
           anchor={opener}
           focus={focusOnOpen === null}
           releasesClick={(target) => groupRef.current?.contains(target) === true}
@@ -57,7 +58,7 @@ export function TradesSettingsPopover({ open: controlledOpen, onOpenChange, focu
           data-testid="trades-settings"
         >
           <PopoverFrame
-            head={{ title: "체결 설정", aside: "바꾸면 바로 적용" }}
+            head={{ title: "체결 설정" }}
             footer={isDirty ? (
               <TextButton
                 className="ts-reset"

@@ -600,10 +600,13 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   fireEvent.click(screen.getByTestId("trades-settings-button"));
   const tradesPop = await screen.findByTestId("trades-settings");
+  expect(tradesPop.hasAttribute("data-settings")).toBe(true);
   expect(tradesPop.textContent).toContain("걸러 보기");
-  expect(tradesPop.textContent).toContain("모든 체결창");
+  expect(tradesPop.textContent).not.toContain("모든 체결창");
+  expect(tradesPop.textContent).not.toContain("바꾸면 바로 적용");
   expect(tradesPop.textContent).toContain("강조");
-  expect(tradesPop.textContent).toContain("10호가·호가주문·체결창");
+  expect(tradesPop.textContent).not.toContain("10호가·호가주문·체결창");
+  expect(tradesPop.querySelector(".ts-cap")).toBeNull();
   expect(within(tradesPop).queryByRole("button", { name: "단계 줄이기" })).toBeNull();
   expect(within(tradesPop).queryByRole("button", { name: "단계 추가" })).toBeNull();
 
@@ -665,7 +668,9 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   fireEvent.click(screen.getByTestId("book-settings-button"));
   const bookPop = await screen.findByTestId("book-settings");
-  expect(bookPop.textContent).toContain("호가주문창에도 적용");
+  expect(bookPop.hasAttribute("data-settings")).toBe(true);
+  expect(bookPop.textContent).not.toContain("호가주문창에도 적용");
+  expect(bookPop.textContent).not.toContain("매도·매수 10단씩 채웁니다");
   const bookToggle = within(bookPop).getByRole("switch", { name: "큰 체결 강조" });
   expect(bookToggle.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(bookToggle);
@@ -676,7 +681,11 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
 
   fireEvent.click(screen.getByTestId("order-settings-button"));
   const orderPop = await screen.findByTestId("order-settings");
-  expect(orderPop.textContent).toContain("큰 체결 · 10호가창에도 적용");
+  expect(orderPop.hasAttribute("data-settings")).toBe(true);
+  expect(orderPop.textContent).not.toContain("모든 호가주문창");
+  expect(orderPop.textContent).not.toContain("10호가창에도 적용");
+  expect(orderPop.textContent).not.toContain("보유 종목일 때 보입니다");
+  expect(orderPop.textContent).toContain("금액 프리셋 (만원)");
   expect(within(orderPop).getByRole("switch", { name: "큰 체결 강조" }).getAttribute("aria-checked")).toBe("true");
   fireEvent.click(screen.getByTestId("order-settings-button"));
 

@@ -555,7 +555,7 @@ describe("공통 치수 토큰", () => {
 
   it("글자 크기 단은 정한 값이다", () => {
     const names = ["--fs-xs", "--fs-s", "--fs-b", "--fs-m", "--fs-l", "--fs-part", "--fs-h", "--fs-section", "--fs-xl"];
-    expect(names.map(token)).toEqual(["11px", "12px", "13px", "14px", "17px", "18px", "20px", "24px", "28px"]);
+    expect(names.map(token)).toEqual(["12px", "13px", "14px", "15px", "17px", "18px", "20px", "24px", "28px"]);
   });
 
   it("남기는 구분선 --line-subtle은 가로 격자 --grid-h 농도다", () => {

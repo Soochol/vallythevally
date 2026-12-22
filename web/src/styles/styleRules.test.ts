@@ -119,8 +119,8 @@ describe("표식(.ui2)이 있는 폴더 규칙", () => {
   });
 
   it("표식이 있는 폴더의 허용 밖 px 글자 크기와 --size-* 우회를 잡는다", () => {
-    expect(ui2(".a { font-size: 10px; } .b { font-size: 15px; } .c { font-size: var(--size-10); }").map((violation) => violation.detail)).toEqual(["10px", "15px", "--size-10"]);
-    expect(ui2(".a { font-size: 11px; } .b { font-size: 28px; } .c { font-size: var(--fs-s); } .d { font: 600 13px/1.4 serif; }")).toEqual([]);
+    expect(ui2(".a { font-size: 11px; } .b { font-size: 16px; } .c { font-size: var(--size-10); }").map((violation) => violation.detail)).toEqual(["11px", "16px", "--size-10"]);
+    expect(ui2(".a { font-size: 12px; } .b { font-size: 28px; } .c { font-size: var(--fs-s); } .d { font: 600 13px/1.4 serif; }")).toEqual([]);
     expect(ui2("const s = { fontSize: 21 };", "A.tsx").map((violation) => violation.rule)).toEqual(["글자 크기"]);
   });
 
@@ -271,13 +271,13 @@ describe("밀도 표 정합", () => {
     const brokenMediaCustomPanel = `${tokensText}\n@media (width < 60rem) { .panel { --ctrl-fs-b: var(--fs-h); } }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaCustomPanel, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
 
-    const mediaWithMultilineRoot = `${tokensText}\n@media (width < 40rem) {\n  :root {\n    --fs-xs: 12px;\n    --row-h: 44px;\n    --win-colhead-h: 32px;\n    --win-chip-h: 16px;\n  }\n}`;
-    expect(parseControlDensityTable(mediaWithMultilineRoot, DENSITY_SCALE).get("micro")?.["--ctrl-fs-sub"]).toBe(11);
+    const mediaWithMultilineRoot = `${tokensText}\n@media (width < 40rem) {\n  :root {\n    --fs-xs: 13px;\n    --row-h: 44px;\n    --win-colhead-h: 32px;\n    --win-chip-h: 18px;\n  }\n}`;
+    expect(parseControlDensityTable(mediaWithMultilineRoot, DENSITY_SCALE).get("micro")?.["--ctrl-fs-sub"]).toBe(12);
     expect(findDensityScaleViolations(TOKENS_PATH, mediaWithMultilineRoot, DENSITY_SCALE)).toEqual([]);
     expect(findWindowDensityViolations(TOKENS_PATH, mediaWithMultilineRoot, DENSITY_SCALE)).toEqual([]);
 
-    const brokenMediaWindowChipViaFont = `${tokensText}\n@media (width < 40rem) { :root { --fs-xs: 12px; } }`;
-    expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowChipViaFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 40rem) micro --win-chip-h: 12px > 14px * 0.8");
+    const brokenMediaWindowChipViaFont = `${tokensText}\n@media (width < 40rem) { :root { --fs-xs: 13px; } }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowChipViaFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 40rem) ultra --win-chip-h: 13px > 15px * 0.8");
 
     const brokenNotNormal = `${tokensText}\n:not([data-density="normal"]) { --ctl-s: 20px; }`;
     const notNormalDetails = findControlDensityViolations(TOKENS_PATH, brokenNotNormal, DENSITY_SCALE).map((violation) => violation.detail);
@@ -337,7 +337,7 @@ describe("밀도 표 정합", () => {
     expect(findDensityScaleViolations(TOKENS_PATH, brokenMediaScaleFont, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --fs-row: 허용 밖 10px");
 
     const brokenMediaScaleRow = `${tokensText}\n@media (width < 60rem) { [data-density="micro"] { --row-h: 12px; } }`;
-    expect(findDensityScaleViolations(TOKENS_PATH, brokenMediaScaleRow, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --row-h: 11px > 12px * 0.8");
+    expect(findDensityScaleViolations(TOKENS_PATH, brokenMediaScaleRow, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --row-h: 12px > 12px * 0.8");
 
     const isMultiDensity = `${tokensText}\n:is([data-density="micro"], [data-density="ultra"]) { --ctl-s: 20px; }`;
     const isMultiDetails = findControlDensityViolations(TOKENS_PATH, isMultiDensity, DENSITY_SCALE).map((v) => v.detail);
@@ -416,7 +416,7 @@ describe("밀도 표 정합", () => {
     const drifted = marketWindowText!.replace("--mw-row-fs:var(--fs-row-4);", "--mw-row-fs:var(--fs-s);");
     expect(findLadderScaleViolations(marketWindowPath, drifted, tokensText!, DENSITY_SCALE).map((violation) => violation.detail)).toEqual([
       "compact --mw-row-fs: var(--fs-s) !== var(--fs-row-4)",
-      "compact --mw-row-fs: 12 !== 13px",
+      "compact --mw-row-fs: 13 !== 14px",
     ]);
   });
 });

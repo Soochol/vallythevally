@@ -31,7 +31,7 @@ describe("DayLevelsSection in ChartSettingsDialog", () => {
   test("minute chart renders 7 level rows, enables controls on toggle, edits style via ColorTable/Select, resets and applies to all", () => {
     const { container } = renderChartSettings("1m");
 
-    expect(container.querySelector(".cs-pane-desc")?.textContent).toContain("당일·전일 가격선");
+    expect(container.querySelector(".cs-pane-desc")).toBeNull();
     expect(screen.getByText("당일")).toBeTruthy();
     expect(screen.getByText("전일")).toBeTruthy();
     expect(screen.getByText("기준가: 전 거래일 KRX 정규장 종가(15:30)")).toBeTruthy();
@@ -96,9 +96,9 @@ describe("DayLevelsSection in ChartSettingsDialog", () => {
     expect(resetBtn.disabled).toBe(true);
   });
 
-  test.each(["D", "W", "M", "Q", "Y"] as const)("non-minute period %s hides DayLevelsSection and description suffix", (period) => {
+  test.each(["D", "W", "M", "Q", "Y"] as const)("non-minute period %s hides DayLevelsSection and pane description", (period) => {
     const { container } = renderChartSettings(period);
-    expect(container.querySelector(".cs-pane-desc")?.textContent).not.toContain("당일·전일 가격선");
+    expect(container.querySelector(".cs-pane-desc")).toBeNull();
     expect(screen.queryByText("기준가: 전 거래일 KRX 정규장 종가(15:30)")).toBeNull();
     expect(screen.queryByRole("switch", { name: "당일 시 선" })).toBeNull();
 

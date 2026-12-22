@@ -111,6 +111,7 @@ export function TapeMatrixToolbar({
       {open === "settings" && (
         <Popover
           solid
+          settings
           anchor={gearRef}
           releasesClick={(target) => gearRef.current?.contains(target) === true}
           onClose={() => setOpen(null)}

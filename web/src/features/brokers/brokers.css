@@ -154,3 +154,7 @@
   .br-cards { gap:var(--s1); }
   .br-card { padding:var(--s1); }
 }
+@container brokers (width < 560px) {
+  .br-cards { padding-inline:var(--s1); }
+  .br-card { padding:var(--s1) var(--s0); }
+}

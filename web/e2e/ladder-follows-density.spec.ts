@@ -29,7 +29,7 @@ test("목록 밀도를 따르는 호가주문창은 전역 6단계 목록 밀도
 
   await expect(win(page)).toHaveAttribute("data-ladder-density", "compact");
   await expect.poll(() => rowHeight(page)).toBe(21);
-  await expect.poll(() => rowFontSize(page)).toBe(13);
+  await expect.poll(() => rowFontSize(page)).toBe(14);
 
   await page.getByLabel("수량", { exact: true }).fill("5");
   await cellAt(page, "buy", BASE - 100).dblclick();
@@ -39,7 +39,7 @@ test("목록 밀도를 따르는 호가주문창은 전역 6단계 목록 밀도
   await pickGlobalDensity(page, "micro");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
   await expect.poll(() => rowHeight(page)).toBe(16);
-  await expect.poll(() => rowFontSize(page)).toBe(11);
+  await expect.poll(() => rowFontSize(page)).toBe(12);
   await cellAt(page, "buy", BASE - 200).dblclick();
   await pollSaved(() => writesTo(api, "place").length).toBe(2);
   expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 200, quantity: 5 });
@@ -55,17 +55,17 @@ test("목록 밀도를 따르는 호가주문창은 전역 6단계 목록 밀도
   await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(() => rowHeight(page)).toBe(18);
-  await expect.poll(() => rowFontSize(page)).toBe(12);
+  await expect.poll(() => rowFontSize(page)).toBe(13);
 
   await pickGlobalDensity(page, "normal");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
-  await expect.poll(() => rowFontSize(page)).toBe(13);
+  await expect.poll(() => rowFontSize(page)).toBe(14);
 
   await pickGlobalDensity(page, "spacious");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(28);
-  await expect.poll(() => rowFontSize(page)).toBe(14);
+  await expect.poll(() => rowFontSize(page)).toBe(15);
   await cellAt(page, "buy", BASE - 300).dblclick();
   await pollSaved(() => writesTo(api, "place").length).toBe(4);
   expect(writesTo(api, "place").at(-1)?.body).toMatchObject({ side: "buy", price: BASE - 300, quantity: 5 });
@@ -82,30 +82,30 @@ test("호가 간격을 따로 고정하면 목록 밀도를 바꿔도 유지되�
 
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
-  await expect.poll(() => rowFontSize(page)).toBe(13);
+  await expect.poll(() => rowFontSize(page)).toBe(14);
 
   await pickGlobalDensity(page, "micro");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
-  await expect.poll(() => rowFontSize(page)).toBe(13);
+  await expect.poll(() => rowFontSize(page)).toBe(14);
 
   await page.getByTestId("order-settings-button").click();
   const pop = page.getByTestId("order-settings");
   await pickLadderSpacing(pop, "auto");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
   await expect.poll(() => rowHeight(page)).toBe(16);
-  await expect.poll(() => rowFontSize(page)).toBe(11);
+  await expect.poll(() => rowFontSize(page)).toBe(12);
   await pickLadderSpacing(pop, "spacious");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(28);
-  await expect.poll(() => rowFontSize(page)).toBe(14);
+  await expect.poll(() => rowFontSize(page)).toBe(15);
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "spacious" });
   await page.keyboard.press("Escape");
 
   await pickGlobalDensity(page, "nano");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "spacious");
   await expect.poll(() => rowHeight(page)).toBe(28);
-  await expect.poll(() => rowFontSize(page)).toBe(14);
+  await expect.poll(() => rowFontSize(page)).toBe(15);
 });
 
 test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도 따름으로 읽고 시스템 설정에서 고정하면 판 번호와 함께 저장한다", async ({ page, scenario }) => {
@@ -136,7 +136,7 @@ test("판 번호 없이 저장된 옛 처음 값 보통은 한 번 목록 밀도
   await ladder.getByRole("slider", { name: "호가 간격 단계", exact: true }).fill(String(densityStep("normal")));
   await expect(win(page)).toHaveAttribute("data-ladder-density", "normal");
   await expect.poll(() => rowHeight(page)).toBe(24);
-  await expect(ladder.getByRole("slider", { name: "호가 간격 단계", exact: true })).toHaveAttribute("aria-valuetext", "보통 · 24px 줄 · 글자 13px");
+  await expect(ladder.getByRole("slider", { name: "호가 간격 단계", exact: true })).toHaveAttribute("aria-valuetext", "보통 · 24px 줄 · 글자 14px");
   await expect(dialog(page).getByTestId("screen-specimen").getByTestId("specimen-ladder-frame")).toHaveAttribute("data-ladder-density", "normal");
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown>)["orderSettings"]).toMatchObject({ version: ORDER_SETTINGS_VERSION, ladderDensity: "normal" });
   await page.keyboard.press("Escape");

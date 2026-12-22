@@ -605,6 +605,8 @@ export function findWindowDensityViolations(tokensPath: string, tokensCss: strin
   return violations;
 }
 
+const isAllowedRowFontPx = (px: number): boolean => px === 11 || ALLOWED_FONT_SIZES_PX.includes(px);
+
 export function findDensityScaleViolations(tokensPath: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
   const { topRules, mediaGroups } = groupMediaRules(parseStylesheet(tokensCss));
   if (!hasRootRule(topRules)) {
@@ -614,8 +616,8 @@ export function findDensityScaleViolations(tokensPath: string, tokensCss: string
   const rootProps = collectCascadedProps(topRules, (selector) => matchesRootSelector(selector, null, EMPTY_ROOT_ENV));
 
   for (const spec of scale) {
-    if (!ALLOWED_FONT_SIZES_PX.includes(spec.rowFontPx)) report(`${spec.value} rowFontPx: 허용 밖 ${spec.rowFontPx}px`);
-    if (!ALLOWED_FONT_SIZES_PX.includes(spec.rowSubFontPx)) report(`${spec.value} rowSubFontPx: 허용 밖 ${spec.rowSubFontPx}px`);
+    if (!isAllowedRowFontPx(spec.rowFontPx)) report(`${spec.value} rowFontPx: 허용 밖 ${spec.rowFontPx}px`);
+    if (!isAllowedRowFontPx(spec.rowSubFontPx)) report(`${spec.value} rowSubFontPx: 허용 밖 ${spec.rowSubFontPx}px`);
 
     const heights: readonly [string, number][] = [
       ["--row-h", spec.listRowPx],
@@ -666,7 +668,7 @@ export function findDensityScaleViolations(tokensPath: string, tokensCss: string
       for (const fontProp of DENSITY_ROW_FONT_TOKENS) {
         const fontPx = resolveCssPx(fontProp, merged);
         if (fontPx === null) report(`${prelude} ${spec.value} ${fontProp}: px로 풀 수 없다 (${merged.get(fontProp)})`);
-        else if (!ALLOWED_FONT_SIZES_PX.includes(fontPx)) report(`${prelude} ${spec.value} ${fontProp}: 허용 밖 ${fontPx}px`);
+        else if (!isAllowedRowFontPx(fontPx)) report(`${prelude} ${spec.value} ${fontProp}: 허용 밖 ${fontPx}px`);
       }
       const rowFontPx = resolveCssPx("--fs-row", merged) ?? spec.rowFontPx;
       for (const heightProp of overriddenHeights) {

@@ -128,14 +128,14 @@ test.describe("축 표기 규칙", () => {
     const ys = labels.map((label) => label.y).sort((a, b) => a - b);
     ys.slice(1).forEach((y, i) => expect(y - ys[i]!).toBeGreaterThan(labels[0]!.height));
     const fontSize = await page.evaluate(() => window.chartProbe.chart.options().layout.fontSize);
-    expect(fontSize).toBe(11);
+    expect(fontSize).toBe(12);
     expect(errors).toEqual([]);
   });
 
-  test("6자리 가격 종목의 축 글자 크기는 기본 11px 그대로다", async ({ page, scenario }) => {
+  test("6자리 가격 종목의 축 글자 크기는 기본 12px 그대로다", async ({ page, scenario }) => {
     const errors = await open(page, scenario);
     await expect.poll(() => axisLabels(page, 0).then((labels) => labels.length)).toBeGreaterThan(2);
-    expect(await page.evaluate(() => window.chartProbe.chart.options().layout.fontSize)).toBe(11);
+    expect(await page.evaluate(() => window.chartProbe.chart.options().layout.fontSize)).toBe(12);
     for (const label of await axisLabels(page, 0)) expect(label).toMatch(/^[\d,]+$/);
     expect(errors).toEqual([]);
   });

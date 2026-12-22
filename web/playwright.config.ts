@@ -17,6 +17,7 @@ const BROKER_SPECS = [
   "**/desktop-toss.spec.ts",
   "**/direct-*.spec.ts",
   "**/expected-history-restore.spec.ts",
+  "**/font-scale-popover.spec.ts",
   "**/inline-symbol-input.spec.ts",
   "**/journal-page.spec.ts",
   "**/journal-public.spec.ts",

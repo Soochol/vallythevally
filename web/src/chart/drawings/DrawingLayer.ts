@@ -108,10 +108,26 @@ export function paintShape(c: CanvasRenderingContext2D, s: Shape, pane: { width:
   c.restore();
 }
 
+let badgeFontKey: string | null = null;
+let cachedBadgeFont = "600 12px monospace";
+
+function canvasMonoBadgeFont(): string {
+  if (typeof document === "undefined") return cachedBadgeFont;
+  const root = document.documentElement;
+  const key = `${root.dataset.theme ?? ""}:${root.dataset.density ?? ""}`;
+  if (key === badgeFontKey) return cachedBadgeFont;
+  badgeFontKey = key;
+  const styles = getComputedStyle(root);
+  const size = styles.getPropertyValue("--fs-xs").trim() || "12px";
+  const family = styles.getPropertyValue("--font-mono").trim() || "monospace";
+  cachedBadgeFont = `600 ${size} ${family}`;
+  return cachedBadgeFont;
+}
+
 function paintPillBadge(c: CanvasRenderingContext2D, text: string, x: number, y: number, background: string, pane: { width: number; height: number }) {
   const ink = inkOn(background);
   c.save();
-  c.font = `600 11px ${getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace"}`;
+  c.font = canvasMonoBadgeFont();
   const padX = 6;
   const h = 20;
   const w = c.measureText(text).width + padX * 2;
@@ -201,7 +217,7 @@ function paintSnapIndicator(c: CanvasRenderingContext2D, snap: SnapIndicator, pa
   c.stroke();
   const modeTag = snap.strength === "strong" ? "강" : "약";
   const label = `${snap.tag} ${snap.priceText} · ${modeTag}`;
-  c.font = `600 11px ${getComputedStyle(document.documentElement).getPropertyValue("--font-mono").trim() || "monospace"}`;
+  c.font = canvasMonoBadgeFont();
   const w = c.measureText(label).width + 12;
   const h = 20;
   const bx = x + 12 + w <= pane.width - 4 ? x + 12 : x - 12 - w;

@@ -83,7 +83,7 @@ export function readThemeTokens(root: HTMLElement = document.documentElement): T
     seriesLine: v("--series-line"),
     seriesFill: v("--series-fill"),
     fontFamily: v("--font-sans"),
-    fontSize: Number.parseFloat(v("--fs-xs")) || 11,
+    fontSize: Number.parseFloat(v("--fs-xs")) || 12,
     ind: {
       "ind-1": v("--ind-1"),
       "ind-2": v("--ind-2"),

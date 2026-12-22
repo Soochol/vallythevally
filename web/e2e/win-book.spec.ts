@@ -724,7 +724,7 @@ test("10호가창의 좁은 상자에서도 수량은 7자리까지 끝까지 �
   expect(parts.map((part) => part.shown)).toEqual(["9,999,999", "999,999", "12,345", "9,999", "600", "7"]);
   for (const part of parts) {
     const note = JSON.stringify(part);
-    expect(part.fontSize).toBe("11px");
+    expect(part.fontSize).toBe("12px");
     expect(part.scroll, note).toBe(true);
     expect(part.inside, note).toBe(true);
     expect(part.background, note).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
@@ -885,9 +885,10 @@ test("NXT에서 거래되지 않는 종목을 NXT로 보면 통합으로 구독�
   await expect(bookHead.locator(".mw-integrated")).toHaveCount(0);
   await pickDesktopVenue(page, "NXT");
   await expect(bookHead.locator(".mw-integrated")).toHaveText("통합");
+  await expect(book(page)).toBeVisible();
   await expect(book(page).locator(".mw-integrated")).toHaveCount(0);
+  await pollSaved(() => feedSubscriptions(scenario, "book", "combined").length).toBe(1);
   expect(feedSubscriptions(scenario, "book", "nxt")).toHaveLength(0);
-  expect(feedSubscriptions(scenario, "book", "combined")).toHaveLength(1);
   expect(requestedVenues(scenario, "/api/symbols/005930/order-book")).toEqual(["combined"]);
   const headBox = (await bookHead.boundingBox())!;
   const badgeBox = (await bookHead.locator(".mw-integrated").boundingBox())!;
@@ -1591,8 +1592,8 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(async () => Math.round((await page.locator('[data-canvas-window="book"]').boundingBox())!.width)).toBe(200);
     const qtyFont = () => ladderRows(page).locator(".mw-qty-value").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
     const priceFont = () => ladderRows(page).first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
-    await expect.poll(qtyFont).toBe(12);
-    expect(await priceFont()).toBe(14);
+    await expect.poll(qtyFont).toBe(13);
+    expect(await priceFont()).toBe(15);
     await expect(ladderRows(page).locator(".mw-qty-value").first()).toHaveText(/^12,345,6[67]\d$/);
     const clipped = await ladderRows(page).locator(".mw-qty").evaluateAll((cells) =>
       cells.flatMap((qtyCell) => {

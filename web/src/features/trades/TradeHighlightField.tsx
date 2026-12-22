@@ -17,7 +17,7 @@ import { WonThresholdInput } from "./WonThresholdInput";
 
 type PresetChoice = HighlightPresetKey | "custom";
 
-const TRADE_HIGHLIGHT_GROUP_LABEL = "강조 · 10호가·호가주문·체결창";
+const TRADE_HIGHLIGHT_GROUP_LABEL = "강조";
 
 const PRESET_OPTIONS: readonly SegmentOption<PresetChoice>[] = [
   ...HIGHLIGHT_PRESETS.map((preset) => ({
@@ -44,29 +44,21 @@ function TradeSettingsPreview({ minWon, highlight }: { readonly minWon: number; 
     const highlighted = !filtered && highlight.enabled && won >= highlight.thresholdWon;
     return { ...row, filtered, highlighted };
   });
-  const anyFiltered = rows.some((row) => row.filtered);
-
   return (
-    <>
-      <div className="win-card ts-prev" aria-hidden="true">
-        {rows.map((row) => (
-          <div
-            key={row.time}
-            className={row.filtered ? "ts-prev-r is-off" : "ts-prev-r"}
-            data-hl={row.highlighted ? "" : undefined}
-            data-side={row.highlighted ? row.side : undefined}
-          >
-            <span>{row.time}</span>
-            <span>{row.price.toLocaleString("ko-KR")}</span>
-            <span className="ts-prev-qty" data-dir={row.side === "buy" ? "up" : row.side === "sell" ? "down" : undefined}>{row.qtyText}</span>
-          </div>
-        ))}
-      </div>
-      <p className="ts-cap">
-        미리보기: {anyFiltered ? "흐린 줄은 걸러져 안 보임" : "걸러진 체결 없음"}
-        {highlight.enabled ? " · 굵은 체결량은 강조" : ""}
-      </p>
-    </>
+    <div className="win-card ts-prev" aria-hidden="true">
+      {rows.map((row) => (
+        <div
+          key={row.time}
+          className={row.filtered ? "ts-prev-r is-off" : "ts-prev-r"}
+          data-hl={row.highlighted ? "" : undefined}
+          data-side={row.highlighted ? row.side : undefined}
+        >
+          <span>{row.time}</span>
+          <span>{row.price.toLocaleString("ko-KR")}</span>
+          <span className="ts-prev-qty" data-dir={row.side === "buy" ? "up" : row.side === "sell" ? "down" : undefined}>{row.qtyText}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 

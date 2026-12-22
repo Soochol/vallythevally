@@ -201,7 +201,7 @@ let measureContext: CanvasRenderingContext2D | null | undefined;
 let measureFont = "";
 let styleKey: string | null = null;
 let cachedFamily = "sans-serif";
-let cachedBaseSize = 11;
+let cachedBaseSize = 12;
 const measuredWidths = new Map<string, number>();
 
 export function invalidateAxisMeasureCache(): void {
@@ -233,7 +233,7 @@ function refreshAxisStyle(): void {
   styleKey = key;
   const styles = getComputedStyle(root);
   const nextFamily = styles.getPropertyValue("--font-sans") || "sans-serif";
-  const nextBaseSize = Number.parseFloat(styles.getPropertyValue("--fs-xs")) || 11;
+  const nextBaseSize = Number.parseFloat(styles.getPropertyValue("--fs-xs")) || 12;
   if (nextFamily !== cachedFamily || nextBaseSize !== cachedBaseSize) {
     cachedFamily = nextFamily;
     cachedBaseSize = nextBaseSize;
@@ -272,7 +272,7 @@ function axisMeasurer(): { baseSize(): number; widthAt(text: string, fontSize: n
 
 export function axisPriceFormat(unit: AxisUnit, minMove: number, geometry?: AxisGeometry) {
   const measurer = axisMeasurer();
-  const fontSize = () => geometry?.fontSize?.() ?? measurer?.baseSize() ?? 11;
+  const fontSize = () => geometry?.fontSize?.() ?? measurer?.baseSize() ?? 12;
   const fits = (text: string) => {
     const size = fontSize();
     return !measurer || measurer.widthAt(text, size) <= axisBudget(size, geometry?.width?.() ?? AXIS_WIDTH);

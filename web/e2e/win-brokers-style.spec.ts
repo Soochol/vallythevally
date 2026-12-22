@@ -125,7 +125,7 @@ test("입체 보기는 카드 사이 회색 줄과 빈 칸 회색 면이 없고 
   expect(look.cardRadius).toBe("6px");
   expect(look.gap).toBeGreaterThanOrEqual(8);
   expect(look.ranks.map((rank) => rank.text)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
-  for (const rank of look.ranks) expect(rank).toMatchObject({ size: "11px", background: "rgba(0, 0, 0, 0)", border: "0px" });
+  for (const rank of look.ranks) expect(rank).toMatchObject({ size: "12px", background: "rgba(0, 0, 0, 0)", border: "0px" });
   expect(look.tags.filter((tag) => tag !== null)).toEqual(["외국계"]);
   expect(look.tags[look.names.indexOf("JP모간")]).toBe("외국계");
   expect(look.loneForeignMark).toBe(false);

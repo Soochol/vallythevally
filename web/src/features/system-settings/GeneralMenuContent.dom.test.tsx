@@ -33,7 +33,7 @@ test("화면 탭에 6단계 목록 밀도 슬라이더와 양 끝 이름, 조작
   expect(slider.max).toBe("6");
   expect(slider.step).toBe("1");
   expect(slider.value).toBe("4");
-  expect(slider.getAttribute("aria-valuetext")).toBe("촘촘 · 목록 26px · 체결·호가 21px · 글자 13px");
+  expect(slider.getAttribute("aria-valuetext")).toBe("촘촘 · 목록 26px · 체결·호가 21px · 글자 14px");
   expect(densitySection.textContent).toContain("최대 밀집");
   expect(densitySection.querySelector(".ui-density-ends")?.textContent).toBe("최대 밀집여유");
 
@@ -123,7 +123,7 @@ test("따로 고정된 호가 간격은 목록 밀도를 바꿔도 견본 호가
 
   expect(ladder.textContent).toContain("보통");
   expect(within(ladder).getByRole("button", { name: "밀도 따르기" })).toBeTruthy();
-  expect(within(ladder).getByRole("slider", { name: "호가 간격 단계" }).getAttribute("aria-valuetext")).toBe("보통 · 24px 줄 · 글자 13px");
+  expect(within(ladder).getByRole("slider", { name: "호가 간격 단계" }).getAttribute("aria-valuetext")).toBe("보통 · 24px 줄 · 글자 14px");
   fireEvent.change(screen.getByRole("slider", { name: "목록 밀도" }), { target: { value: "1" } });
   expect(ladderFrame.dataset.ladderDensity).toBe("normal");
   expect(ladderCount()).toBe("이 높이에 8줄");

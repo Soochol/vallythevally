@@ -234,7 +234,7 @@ function NormalOrderBody({
         </span>
         <span className="no-trailing">
           <AccountLabel choice={choice} maskAccount={settings.maskAccount} onPick={session.pickAccount} />
-          <OrderSettingsPopover settings={settings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} holding={holding !== null} onChange={setSettings} />
+          <OrderSettingsPopover settings={settings} venue={route.venue} routes={supportedRoutes(route.capabilities)} mock={route.mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />
         </span>
       </div>
       <div className="no-summary-row">

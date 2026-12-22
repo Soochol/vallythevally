@@ -272,7 +272,7 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   const trend = program.getByTestId("program-trend");
   const trendWidth = () => trend.evaluate((el) => Math.round(el.getBoundingClientRect().width));
   await expect(trend).toBeVisible();
-  await expect.poll(trendWidth).toBe(37);
+  await expect.poll(trendWidth).toBe(38);
   await expect(program.locator(".pg-th .pg-price")).toBeHidden();
   await expect(program.getByTestId("program-truncated")).toBeVisible();
 
@@ -314,7 +314,7 @@ test("프로그램 체결은 최소 200×240까지 줄어들고 좁은 폭에서
   await assertNetSummary("200px");
   await shot(page, info, "program", "program-200x240");
 
-  for (const [w, spark] of [[240, 77], [280, 117], [300, 137]] as const) {
+  for (const [w, spark] of [[240, 72], [280, 112], [300, 132]] as const) {
     await resize(page, "program", { w });
     await expect.poll(() => hostSize(page, "program").then((s) => s.w)).toBe(w);
     await expect.poll(trendWidth, { message: `${w}px` }).toBe(spark);

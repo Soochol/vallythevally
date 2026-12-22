@@ -642,12 +642,12 @@ test("호가주문 창은 호가 간격별 20행 최소 높이와 최소 폭 280
   await assertCompactLayout("ultra 420px rate on");
 });
 
-test("보유가 없으면 평단가 점 옆에 안내가 보이고 보유가 있으면 점이 가격 숫자 왼쪽에 있으며 끄면 사라진다", async ({ page, scenario }) => {
+test("보유가 없으면 평단가 점 안내 문구가 없고 사다리에도 점이 없다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario).holdings = [];
   await openOrderWindow(page, scenario);
   await openSettings(page);
-  await expect(page.getByTestId("order-settings")).toContainText("보유 종목일 때 보입니다");
+  await expect(page.getByTestId("order-settings")).not.toContainText("보유 종목일 때 보입니다");
   await expect(page.getByTestId("ladder-mark")).toHaveCount(0);
 });
 
@@ -761,7 +761,7 @@ test("호가 사이 빈 가격 건너뛰기를 켜면 벌어진 호가에서도 
   await openSettings(page);
   const option = page.getByRole("switch", { name: "호가 사이 빈 가격 건너뛰기" });
   await expect(option).not.toBeChecked();
-  await expect(option.locator("xpath=ancestor::div[@class='pop-row'][1]")).toHaveAttribute("title", /10호가창에도 적용/);
+  await expect(option.locator("xpath=ancestor::div[@class='pop-row'][1]")).not.toHaveAttribute("title");
   await option.check();
   await expect(prices.nth(9)).toHaveText("70,000");
   await expect(prices.nth(10)).toHaveText("69,700");
@@ -1085,7 +1085,7 @@ test("470px 호가주문창에서 수량은 쉼표 숫자 그대로 끝까지 �
   expect(parts.map((part) => part.shown)).toEqual(["9,999,999", "999,999", "12,345", "9,999", "600", "7"]);
   for (const part of parts) {
     const note = JSON.stringify(part);
-    expect(part.fontSize).toBe("11px");
+    expect(part.fontSize).toBe("12px");
     expect(part.qtyScrollWidth, note).toBeLessThanOrEqual(part.qtyClientWidth);
     expect(part.qtyLeft, note).toBeGreaterThanOrEqual(part.boxLeft);
     expect(part.qtyRight, note).toBeLessThanOrEqual(part.boxRight);
@@ -1112,7 +1112,7 @@ test("421px 호가주문창에서는 체결 상자가 가격을 빼고 수량만
   expect(parts.map((part) => part.shown)).toEqual(["9,999,999", "999,999", "12,345", "9,999", "600", "7"]);
   for (const part of parts) {
     const note = JSON.stringify(part);
-    expect(part.fontSize).toBe("11px");
+    expect(part.fontSize).toBe("12px");
     expect(part.qtyScrollWidth, note).toBeLessThanOrEqual(part.qtyClientWidth);
     expect(part.qtyLeft, note).toBeGreaterThanOrEqual(part.boxLeft);
     expect(part.qtyRight, note).toBeLessThanOrEqual(part.boxRight);

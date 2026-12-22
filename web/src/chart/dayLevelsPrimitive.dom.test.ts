@@ -103,6 +103,7 @@ describe("DayLevelsPrimitive", () => {
     chartBg: "#15181C",
     text: "#ECEEF1",
     fontFamily: "Pretendard, sans-serif",
+    fontSize: 12,
   };
 
   test("draws full-width lines with dash/width scaling, skips out-of-range lines, and syncs host dataset", () => {

@@ -27,10 +27,10 @@ test("관심종목 열 폭은 목록 밀도의 행 글자가 13px보다 크면 �
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.getByRole("complementary", { name: "관심종목" }).evaluate((el) => { el.style.flex = "none"; el.style.width = "390px"; });
 
-  await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 64px 76px");
+  await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 69px 82px");
 
   await pickDensity(page, "spacious");
-  await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 69px 82px");
+  await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 74px 88px");
 
   await pickDensity(page, "nano");
   await expect.poll(() => watchHeadTemplate(page)).toBe("30px minmax(0px, 1fr) 64px 76px");
@@ -47,9 +47,9 @@ test("호가 미니 그리드 호가 글자는 목록 밀도의 보조 행 글�
   const card = page.getByTestId("tape-cell-0");
   const fonts = () => card.locator(".tm-lvl").first().evaluate((row) => [row.querySelector(".tm-px"), row.querySelector(".tm-qty")].map((el) => parseFloat(getComputedStyle(el!).fontSize)));
 
-  await expect.poll(fonts).toEqual([11, 11]);
-  await pickDensity(page, "spacious");
   await expect.poll(fonts).toEqual([12, 12]);
+  await pickDensity(page, "spacious");
+  await expect.poll(fonts).toEqual([13, 13]);
   await pickDensity(page, "nano");
   await expect.poll(fonts).toEqual([11, 11]);
 });
