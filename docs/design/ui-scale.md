@@ -53,26 +53,24 @@
 
 ## 페이지 여백과 구획 면
 
-시장 종합, 히트맵, ETF, 매매 복기, 백테스트 다섯 페이지는 아래 틀 규칙을 따른다. 구획 면 규칙은 카드 없는 모양을 켜지 않은 페이지의 것이고, 켠 페이지는 [카드 없는 페이지](#카드-없는-페이지)를 따른다.
+시장 종합, 히트맵, ETF, 매매 복기, 백테스트 다섯 페이지는 아래 틀 규칙을 따른다. 구획 면은 [카드 없는 페이지](#카드-없는-페이지)를 따른다.
 
 - [`pageFrame.css`](../../web/src/features/pages/pageFrame.css)의 `.page-frame`과 `.page-frame[data-full-width]`는 데스크톱에서 모두 가로 안쪽 여백 `--s3`(12px)를 쓴다. `.page-stage`의 바깥 여백 `--island-gap`(8px)과 합쳐 1440×900에서 틀 안쪽 기준선은 20px이며, `.desktop-topbar` 내용 시작선과 같다. `.page-frame-status-strip`에는 아래 구분선을 두지 않는다.
-- 카드·표·도식 묶음 같은 구획은 창(`.window-frame`)과 같이 `background: var(--surface)`, `border: 0`, `border-radius: var(--r-l)`을 쓰고, 구획 사이는 `--bg` 바탕 위 간격으로 나눈다. 구획 테두리와 구획 사이 구분선은 두지 않는다.
-- 구획 안쪽 가로 여백은 `--win-pad-x`(`tokens.css`의 `[data-density]`를 따르며 기본 `compact` 밀도에서 12px)다. 맨 왼쪽 열의 줄 시작 위치는 1440×900 `compact` 밀도에서 틀 안쪽 기준선(20px)과 구획 안쪽 기준선(32px) 두 가지로 맞춘다.
 - 굵기와 글자색 단은 위 표의 규칙을 따른다.
 
 ## 카드 없는 페이지
 
-[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 시장 종합, ETF, 게시판, 요청사항, 운영이 켜져 있다. 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
+[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 차트 작업 화면과 홈을 뺀 모든 페이지(시장 종합, 히트맵, ETF, 게시판, 요청사항, 매매 복기, 백테스트, 운영)가 켜져 있다. 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
 
 | 항목 | 규칙 |
 | --- | --- |
 | 바탕 | 페이지와 둘레가 모두 `--page-bg`다([`pageRail.css`](../../web/src/features/page-rail/pageRail.css)). 페이지 안의 `--bg`도 이 값이고, 차트 작업 화면도 같은 값을 쓴다. 전역 `--bg`·`--surface`·`--chart-bg`는 그대로다. |
 | 폭 | 본문은 1656px까지 넓어지고 가운데에 놓인다. `fullWidth` 페이지도 같다. 페이지 제목 시작선은 본문 왼쪽 선과 같다. |
 | 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커져, 같은 부품을 쓰는 소통 판은 판의 제목 크기를 지킨다. |
-| 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. ETF와 게시판 글은 선 위아래가 모두 24px이다. 나란히 놓인 구획은 줄 위에 선 하나만 두고, 좁아져 쌓이면 구획마다 선을 둔다. |
-| 목록과 내용 | 두 칸을 `.page-split`으로 묶으면 사이에 1px `--line` 세로선이 선다. 목록 폭은 `--page-split-list`, 두 칸 사이는 `--page-split-gap`이다. ETF 목록을 접거나 한 칸으로 줄면 선이 없다. |
+| 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. ETF, 게시판 글, 매매 복기, 백테스트 결과는 자기 간격을 쓰고, 여백은 선 위 24px, 아래 16~24px이다. 나란히 놓인 구획은 줄 위에 선 하나만 두고, 좁아져 쌓이면 구획마다 선을 둔다. |
+| 목록과 내용 | 두 칸을 `.page-split`으로 묶으면 사이에 1px `--line` 세로선이 선다. 목록 폭은 `--page-split-list`, 두 칸 사이는 `--page-split-gap`이다. ETF 목록을 접거나 한 칸으로 줄면 선이 없다. 백테스트의 세 칸은 코드 편집 칸의 옅은 면이 가운데에 있어 24px 간격으로만 나눈다. |
 | 상자 | 면, 안쪽 여백, 테두리를 두지 않는다. 구획 안 묶음은 32px 간격으로 나눈다. |
-| 옅은 면 | 입력 칸, 안내 줄, 댓글과 요청 대화 말풍선, ETF 핵심 컨빅션 카드는 `--page-well`이다. `.page-split` 안에서는 `--bg`가 이 값이라 파인 면이 바탕에 묻히지 않는다. ETF의 렌즈 줄·그래프 바탕은 `--etf-inset`, 떠 있는 비교 바구니는 `--raised`를 쓴다. |
+| 옅은 면 | 입력 칸, 안내 줄, 댓글과 요청 대화 말풍선, ETF 핵심 컨빅션 카드, 매매 복기 달력의 거래 없는 날, 백테스트의 코드 편집 칸·판정 띠·검증 항목은 `--page-well`이다. `.page-split` 안에서는 `--bg`가 이 값이라 파인 면이 바탕에 묻히지 않는다. ETF의 렌즈 줄·그래프 바탕은 `--etf-inset`, 떠 있는 비교 바구니는 `--raised`를 쓴다. |
 | 시작선 | 1440×900에서 글자와 조작부의 왼쪽 시작선은 20px 하나다. 누르는 줄은 글자를 이 선에 두고 고른 면과 올린 면만 바깥으로 8px 내민다. |
 
 ## 뜨는 틀과 고르기 단추
@@ -118,6 +116,6 @@
 | `src/styles/selRing.test.ts` | 고른 표시에 밑줄·왼쪽 띠가 없다 |
 | `src/styles/scrollbar.test.ts` | 스크롤바 모양이 `index.css` 한 곳에만 있다 |
 | `src/styles/disabledStyle.test.ts` | 비활성은 투명도 대신 색 |
-| `e2e/design-audit.spec.ts` | 작업 영역과 일곱 페이지 27개 탭·보기의 테두리 변·조작부 높이 가짓수·600 굵기 상한, 작업 영역 등락색 글자, 페이지 왼쪽 기준선(카드 없는 페이지는 하나, 나머지는 둘) |
-| `e2e/cardless-page.spec.ts` | 카드 없는 다섯 페이지와 차트 작업 화면이 함께 쓰는 바탕과 둘레, 뼈대 화면과 홈의 바탕, 상자 없음, 제목 크기·굵기, 본문 폭, 목록과 내용 사이 세로선, ETF 겹침의 가로선 간격, 요청사항 두 제목의 높이, 옆에 연 소통 판의 제목 크기 |
+| `e2e/design-audit.spec.ts` | 작업 영역과 일곱 페이지 27개 탭·보기의 테두리 변·조작부 높이 가짓수·600 굵기 상한, 작업 영역 등락색 글자, 페이지 왼쪽 기준선 하나 |
+| `e2e/cardless-page.spec.ts` | 카드 없는 페이지와 차트 작업 화면이 함께 쓰는 바탕과 둘레, 뼈대 화면과 홈의 바탕, 상자 없음, 제목 크기·굵기, 본문 폭, 목록과 내용 사이 세로선, ETF 겹침의 가로선 간격, 히트맵 크게 보기의 요약 줄 높이, 매매 복기와 백테스트의 옅은 면, 요청사항 두 제목의 높이, 옆에 연 소통 판의 제목 크기 |
 | `e2e/control-density.spec.ts` | 조작부 높이 고정과 밀도별 줄·여백 |

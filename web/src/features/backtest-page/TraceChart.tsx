@@ -29,7 +29,7 @@ export function TraceChart({ trace, trades, focus }: { trace: BacktestTrace; tra
   useEffect(() => {
     const element = host.current;
     if (!element) return;
-    const tokens = readThemeTokens();
+    const tokens = readThemeTokens(element);
     const css = getComputedStyle(document.documentElement);
     const chart = createChart(element, {
       autoSize: true,
@@ -50,7 +50,7 @@ export function TraceChart({ trace, trades, focus }: { trace: BacktestTrace; tra
     const at = trace.bars.findIndex((b) => b.date >= focus.entryDate);
     if (at >= 0) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, at - 60), to: Math.min(trace.bars.length - 1, at + 60) });
     const stop = subscribeTheme(() => {
-      const next = readThemeTokens();
+      const next = readThemeTokens(element);
       chart.applyOptions({ layout: { background: { color: next.chartBg }, textColor: next.text2 } });
     });
     return () => {

@@ -103,6 +103,16 @@
   font-weight: 500;
 }
 
+.bt-shell .bt-diag-sub {
+  color: var(--text);
+  font-size: var(--fs-m);
+  font-weight: 600;
+}
+
+.bt-shell .bt-diag-sub .bt-muted {
+  font-weight: 400;
+}
+
 .bt-diag-grid {
   border-collapse: collapse;
   font-size: var(--fs-xs);

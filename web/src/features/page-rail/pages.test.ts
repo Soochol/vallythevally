@@ -30,8 +30,8 @@ test("모르는 주소와 수집기 주소는 페이지가 아니다", () => {
   expect(pageOfPath("/accumulate")).toBeNull();
 });
 
-test("카드 없는 모양은 시장 종합·ETF·게시판·요청사항·운영만 켠다", () => {
-  expect(new Set(ALL_PAGES.map((page) => page.id).filter(isCardlessPage))).toEqual(new Set(["market", "etf", "board", "requests", "ops"]));
+test("카드 없는 모양은 차트 작업 화면과 홈을 뺀 모든 페이지에 켠다", () => {
+  expect(new Set(ALL_PAGES.map((page) => page.id).filter(isCardlessPage))).toEqual(new Set(["market", "heatmap", "etf", "board", "requests", "journal", "backtest", "ops"]));
 });
 
 test("페이지 바탕은 차트 작업 화면과 카드 없는 페이지가 함께 쓴다", () => {

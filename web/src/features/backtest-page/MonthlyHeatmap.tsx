@@ -40,7 +40,7 @@ export function MonthlyHeatmap({ months, dates, focus, onFocus }: { months: Back
   return (
     <section className="bt-section" aria-label="월별 수익률">
       <h2 className="bt-section-title">
-        월별 수익률 <span className="bt-muted">칸을 누르면 수익곡선이 그 달로 좁혀지고 거래 탭도 그 달로 걸러집니다</span>
+        <span className="page-section-title">월별 수익률</span> <span className="bt-muted">칸을 누르면 수익곡선이 그 달로 좁혀지고 거래 탭도 그 달로 걸러집니다</span>
       </h2>
       <div className="bt-scroll">
         <table className="bt-months">

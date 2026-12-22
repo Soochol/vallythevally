@@ -67,7 +67,7 @@ export function RunHistoryRail({
   return (
     <section className="bt-rail-section" aria-label="실험 기록">
       <div className="bt-rail-head">
-        <h2>
+        <h2 className="page-part-title">
           실험 기록 <span className="bt-num">({runs.length})</span>
         </h2>
         <button type="button" className="bt-rail-mini" aria-pressed={comparing} disabled={runs.length === 0 && !comparing} onClick={onToggleCompare}>

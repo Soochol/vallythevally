@@ -230,7 +230,7 @@ function CrossCard({
       <div className="jrn-v2-card-hd">
         <div className="jrn-v2-card-title-col">
           <span className="jrn-v2-kicker">11 · 두 조건 겹쳐 보기</span>
-          <h3>어떤 조합에서 벌고 잃나</h3>
+          <h3 className="page-section-title">어떤 조합에서 벌고 잃나</h3>
           <ConclusionText segments={buildCrossConclusion(cross)} testId="journal-pattern-conclusion-cross" />
         </div>
         <div className="jrn-pt-mx-ctl">
@@ -361,7 +361,7 @@ export function JournalPatternSection({ periodTrades, pattern, filteredListCount
   return (
     <section ref={rootRef} className="jrn-where jrn-pattern" data-testid="journal-pattern-section" aria-label="내 매매패턴 분석">
       <div className="jrn-band-head">
-        <h2 className="jrn-band-title">내 매매패턴 분석</h2>
+        <h2 className="jrn-band-title page-section-title">내 매매패턴 분석</h2>
         <span className="jrn-band-cap">매수 체결 순간의 자리를 조건별 구간으로 나눠 구간마다 빈도·승률·실현손익을 봅니다</span>
         <span className="jrn-grow" />
         {Object.values(filters).some((v) => v !== null) && (
@@ -445,7 +445,7 @@ export function JournalPatternSection({ periodTrades, pattern, filteredListCount
                 <div className="jrn-v2-card-hd">
                   <div className="jrn-v2-card-title-col">
                     <span className="jrn-v2-kicker">{`${axis.no} · ${axis.name}`}</span>
-                    <h3>{axis.question}</h3>
+                    <h3 className="page-section-title">{axis.question}</h3>
                     <ConclusionText segments={buildAxisConclusion(axisTables)} testId={`journal-pattern-conclusion-${axis.id}`} />
                   </div>
                   <div className="jrn-pt-cov" data-testid={`journal-pattern-coverage-${axis.id}`}>

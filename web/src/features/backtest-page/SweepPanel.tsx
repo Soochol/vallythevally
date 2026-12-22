@@ -94,7 +94,7 @@ export function SweepPanel({ source, params, current, onApply, onTerrain }: Prop
   return (
     <section className="bt-sweep" aria-label="감도 지도">
       <div className="bt-sweep-head">
-        <h2 className="bt-section-title">감도 지도</h2>
+        <h2 className="bt-section-title page-section-title">감도 지도</h2>
         <span className="bt-muted">검증 구간 기준 · 봉인 구간 제외</span>
       </div>
       <div className="bt-sweep-controls">

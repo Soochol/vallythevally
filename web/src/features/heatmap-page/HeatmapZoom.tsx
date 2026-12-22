@@ -211,7 +211,7 @@ export function HeatmapZoom({
             onCancel={() => setRenaming(false)}
           />
         ) : (
-          <h2 className="hm-zoom-title">{section.title}</h2>
+          <h2 className="hm-zoom-title page-section-title">{section.title}</h2>
         )}
         <span className="hm-zoom-rate" data-side={weightedSide} aria-label={`거래대금 가중 평균 ${weightedText}`}>
           {weightedText}

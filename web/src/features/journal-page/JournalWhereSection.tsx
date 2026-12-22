@@ -184,7 +184,7 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
   return (
     <section className="jrn-where" data-testid="journal-where-section" aria-label="매매 패턴 및 조건 분해">
       <div className="jrn-band-head">
-        <h2 className="jrn-band-title">어디서 벌고 잃었나</h2>
+        <h2 className="jrn-band-title page-section-title">어디서 벌고 잃었나</h2>
         <span className="jrn-grow" />
         {hasAnyFilter && (
           <button
@@ -203,7 +203,7 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
           <div className="jrn-v2-card-hd">
             <div className="jrn-v2-card-title-col">
               <span className="jrn-v2-kicker">01 · 매매시간</span>
-              <h3>언제 벌고 잃나</h3>
+              <h3 className="page-section-title">언제 벌고 잃나</h3>
               <ConclusionText segments={timeConclusion} testId="journal-where-time-conclusion" />
             </div>
             <Segmented
@@ -284,7 +284,7 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
                   </span>
                 )}
               </div>
-              <h3>어떤 방식으로 벌고 잃나</h3>
+              <h3 className="page-section-title">어떤 방식으로 벌고 잃나</h3>
               <ConclusionText segments={styleConclusion} testId="journal-where-style-conclusion" />
             </div>
             <Segmented
@@ -417,7 +417,7 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
           <div className="jrn-v2-card-hd">
             <div className="jrn-v2-card-title-col">
               <span className="jrn-v2-kicker">03 · 보유기간</span>
-              <h3>얼마나 들고 있을 때 벌고 잃나</h3>
+              <h3 className="page-section-title">얼마나 들고 있을 때 벌고 잃나</h3>
               <ConclusionText segments={holdConclusion} testId="journal-where-hold-conclusion" />
             </div>
             <Segmented

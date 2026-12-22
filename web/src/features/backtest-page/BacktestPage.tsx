@@ -169,7 +169,7 @@ function ParamDock({ located, startedFrom, current, onSet }: { located: Located 
   return (
     <section className="bt-dock" aria-label="파라미터 독">
       <div className="bt-dock-head">
-        <h2>파라미터</h2>
+        <h2 className="page-part-title">파라미터</h2>
         <span className="bt-dock-tag">param() ↔ 조절기</span>
       </div>
       {!located || located.params.length === 0 ? (
@@ -379,7 +379,7 @@ function RailLibrary({ activeName, onPick, onOpenGallery }: { activeName: string
   return (
     <section className="bt-rail-section" aria-label="라이브러리">
       <div className="bt-rail-head">
-        <h2>라이브러리</h2>
+        <h2 className="page-part-title">라이브러리</h2>
         <button type="button" className="bt-rail-mini" onClick={onOpenGallery}>
           전체
         </button>

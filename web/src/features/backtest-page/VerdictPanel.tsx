@@ -66,7 +66,7 @@ export function VerdictSignalsPanel({ report }: { report: VerdictReport }) {
   return (
     <section className="bt-section bt-verdict-panel" aria-label="판정 신호">
       <div className="bt-verdict-panel-head">
-        <h2 className="bt-section-title">판정 신호 6개 · {LIGHT_LABEL[report.light]}</h2>
+        <h2 className="bt-section-title page-section-title">판정 신호 6개 · {LIGHT_LABEL[report.light]}</h2>
         <span className="bt-muted">{report.summary}</span>
       </div>
       <ul className="bt-signal-grid">
@@ -95,7 +95,7 @@ export function VerdictQuadrantMap({ report }: { report: VerdictReport }) {
   return (
     <section className="bt-section bt-quadrant-section" aria-label="2×2 판정 지도">
       <div className="bt-verdict-panel-head">
-        <h2 className="bt-section-title">판정 지도 (표본 밖 × 파라미터 지형)</h2>
+        <h2 className="bt-section-title page-section-title">판정 지도 (표본 밖 × 파라미터 지형)</h2>
         <span className="bt-muted">
           {report.quadrant
             ? `현재 위치: ${report.quadrant.title}`
@@ -145,7 +145,7 @@ export function NextStepsPanel({
   return (
     <section className="bt-section bt-next-steps" aria-label="다음 걸음">
       <div className="bt-verdict-panel-head">
-        <h2 className="bt-section-title">다음 걸음</h2>
+        <h2 className="bt-section-title page-section-title">다음 걸음</h2>
         <span className="bt-muted">
           {passed
             ? "판정을 통과했습니다. 최근 진입 후보를 확인하거나 후속 단계를 준비합니다."
@@ -198,7 +198,7 @@ function CandidatesPanel({ state, onClose }: { state: Exclude<CandidatesState, {
     <section className="bt-candidates" aria-label="최근 진입 후보">
       <div className="bt-candidates-head">
         <div className="bt-candidates-title">
-          <h3 className="bt-section-title">최근 진입 후보</h3>
+          <h3 className="bt-section-title page-section-title">최근 진입 후보</h3>
           <span className="bt-muted">
             {state.status === "ready"
               ? `${state.data.day ?? "기준일 없음"} 기준 · ${state.data.candidates.length.toLocaleString("ko-KR")}종목 · 읽기 전용`

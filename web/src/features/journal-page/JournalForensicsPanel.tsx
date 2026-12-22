@@ -28,7 +28,7 @@ export function JournalForensicsPanel({ items, loading }: Props) {
     return (
       <section className="jrn-forensics" data-testid="journal-forensics-panel" aria-label="체결 포렌식">
         <div className="jrn-forensics-head">
-          <h3>체결 포렌식</h3>
+          <h3 className="page-part-title">체결 포렌식</h3>
           <span className="jrn-mute">분석 계산 중</span>
         </div>
       </section>
@@ -40,7 +40,7 @@ export function JournalForensicsPanel({ items, loading }: Props) {
     return (
       <section className="jrn-forensics" data-testid="journal-forensics-panel" aria-label="체결 포렌식">
         <div className="jrn-forensics-head">
-          <h3>체결 포렌식</h3>
+          <h3 className="page-part-title">체결 포렌식</h3>
         </div>
         <p className="jrn-forensics-empty" data-testid="journal-forensics-missing">
           {FORENSICS_NO_DATA_TEXT}
@@ -60,7 +60,7 @@ export function JournalForensicsPanel({ items, loading }: Props) {
   return (
     <section className="jrn-forensics" data-testid="journal-forensics-panel" aria-label="체결 포렌식">
       <div className="jrn-forensics-head">
-        <h3>체결 포렌식</h3>
+        <h3 className="page-part-title">체결 포렌식</h3>
         <Badge tone={badgeTone}>{DIAGNOSIS_LABEL[primary.diagnosis]}</Badge>
       </div>
       <dl className="jrn-d-stats jrn-forensics-stats">

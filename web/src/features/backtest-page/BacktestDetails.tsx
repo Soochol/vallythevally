@@ -74,7 +74,7 @@ export function TradesTable({ result, listed, counts, view, onView, selected, on
   return (
     <section className="bt-section" aria-label="거래 내역">
       <h2 className="bt-section-title">
-        거래 내역 <span className="bt-muted bt-num">{result.tradeCount > result.trades.length ? `최근 ${result.trades.length.toLocaleString("ko-KR")}건 / 전체 ${result.tradeCount.toLocaleString("ko-KR")}건` : `${result.tradeCount.toLocaleString("ko-KR")}건`}</span>
+        <span className="page-section-title">거래 내역</span> <span className="bt-muted bt-num">{result.tradeCount > result.trades.length ? `최근 ${result.trades.length.toLocaleString("ko-KR")}건 / 전체 ${result.tradeCount.toLocaleString("ko-KR")}건` : `${result.tradeCount.toLocaleString("ko-KR")}건`}</span>
       </h2>
       {month !== null && (
         <p className="bt-filter-row">
@@ -196,7 +196,7 @@ export function TracePanel({ source, params, trade, trades }: { source: string; 
     <section className="bt-section bt-trace" aria-label="타점 차트">
       <header className="bt-trace-head">
         <h2 className="bt-section-title">
-          {trade.name || trade.code} <span className="bt-muted bt-num">{trade.code}</span>
+          <span className="page-section-title">{trade.name || trade.code}</span> <span className="bt-muted bt-num">{trade.code}</span>
         </h2>
         <button type="button" className="bt-tool" onClick={() => send({ code: trade.code, name: trade.name || undefined })}>
           차트에서 열기
