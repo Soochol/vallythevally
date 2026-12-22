@@ -73,6 +73,11 @@ export class ChartViewport {
     this.refitHeld();
   }
 
+  refitRightOffset(): void {
+    if (this.shownEnd !== null) return;
+    if (this.initial.held || this.showsLatest()) this.fitLatest();
+  }
+
   release(): void {
     this.waitingEnd = null;
     this.initial.release();
@@ -165,7 +170,9 @@ export class ChartViewport {
   private endingAt(endT: UnixSeconds): FitInput {
     const bars = this.host.bars();
     const after = barIndexAfter(bars, endT);
-    return after === -1 ? this.fitInput(bars, this.host.rightOffset()) : this.fitInput(bars.slice(0, after), 0);
+    return after === -1
+      ? this.fitInput(bars, this.host.rightOffset())
+      : { ...this.fitInput(bars.slice(0, after), 0), flushRight: true };
   }
 
   private fitInput(bars: readonly Bar[], rightOffset: number): FitInput {
@@ -187,6 +194,6 @@ export class ChartViewport {
     const range = scale.getVisibleLogicalRange();
     const last = this.lastBarTime();
     const lastIndex = last === null ? null : scale.timeToIndex(toChartTime(last), false);
-    return range !== null && lastIndex !== null && range.to >= lastIndex;
+    return range !== null && lastIndex !== null && range.to >= lastIndex - 0.001;
   }
 }

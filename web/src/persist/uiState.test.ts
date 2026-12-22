@@ -255,6 +255,7 @@ test("주기별 기본 템플릿은 유효한 프로필만 왕복하고 틀린 �
     indicators: [],
     panels: [],
     visibleBars: 180,
+    rightOffset: 6,
     showExtremes: true,
     showLegend: false,
     extremeBasis: "extreme",

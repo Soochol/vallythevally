@@ -2,8 +2,9 @@ import type { IRange, ITimeScaleApi, Time } from "lightweight-charts";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
 import { isIntraday, kstDay, toChartTime } from "../lib/time";
+import { RIGHT_OFFSET_DEFAULT, showsWholeHistory } from "./rightOffset";
 
-export const RIGHT_OFFSET = 6;
+export const RIGHT_OFFSET = RIGHT_OFFSET_DEFAULT;
 const SAME_RANGE = 0.001;
 const DESKTOP_BARS = 130;
 const NARROW_BARS = 90;
@@ -29,6 +30,7 @@ export interface FitInput {
   visibleBars: number | null;
   narrow: boolean;
   rightOffset?: number;
+  flushRight?: boolean;
   plotWidth?: number;
 }
 
@@ -36,10 +38,11 @@ export function minuteBarsFitting(width: number): number {
   return Math.min(MAX_FIRST_BARS, Math.max(1, Math.floor(width / MIN_BAR_PX)));
 }
 
-function readableMinuteBars(input: Pick<FitInput, "period" | "visibleBars" | "plotWidth" | "rightOffset">): number | null {
+function readableMinuteBars(input: Pick<FitInput, "period" | "visibleBars" | "plotWidth" | "rightOffset" | "flushRight">): number | null {
   const wide = input.plotWidth !== undefined && input.plotWidth > 0;
   if (input.visibleBars !== null || !isIntraday(input.period) || !wide) return null;
-  return Math.max(1, minuteBarsFitting(input.plotWidth!) - (input.rightOffset ?? RIGHT_OFFSET));
+  const offset = input.flushRight ? 0 : (input.rightOffset ?? RIGHT_OFFSET);
+  return Math.max(1, minuteBarsFitting(input.plotWidth!) - offset);
 }
 
 function firstDayStartFrom(bars: readonly Bar[], index: number): number | null {
@@ -49,12 +52,8 @@ function firstDayStartFrom(bars: readonly Bar[], index: number): number | null {
   return null;
 }
 
-function showsWholeHistory(input: Pick<FitInput, "period" | "visibleBars">): boolean {
-  return input.visibleBars === null && (input.period === "Y" || input.period === "Q");
-}
-
 export function initialRangeOf(input: FitInput, startIndex: number, endIndex: number): IRange<number> {
-  const to = endIndex + (input.rightOffset ?? RIGHT_OFFSET);
+  const to = endIndex + (input.flushRight ? 0 : (input.rightOffset ?? RIGHT_OFFSET));
   const readable = readableMinuteBars(input);
   if (readable !== null) {
     const skipped = input.bars.length - readable;
@@ -63,8 +62,8 @@ export function initialRangeOf(input: FitInput, startIndex: number, endIndex: nu
     return { from: snapped ? startIndex + dayStart - 0.5 : endIndex + 1 - readable, to };
   }
   const show = input.visibleBars ?? (input.narrow ? NARROW_BARS : DESKTOP_BARS);
-  return showsWholeHistory(input)
-    ? { from: startIndex - 0.5, to: input.rightOffset === 0 ? endIndex : endIndex + 0.5 + Math.min(2, input.bars.length * 0.05) }
+  return showsWholeHistory(input.period, input.visibleBars)
+    ? { from: startIndex - 0.5, to: input.flushRight ? endIndex : endIndex + 0.5 + Math.min(2, input.bars.length * 0.05) }
     : { from: endIndex + 1 - show, to };
 }
 
@@ -112,7 +111,7 @@ export class InitialRange {
 
   refit(input: FitInput): IRange<number> | null {
     const held = this.fitted;
-    if (!held || held.shape !== fitShapeOf(input) || (showsWholeHistory(input) && this.pending)) return this.fit(input);
+    if (!held || held.shape !== fitShapeOf(input) || (showsWholeHistory(input.period, input.visibleBars) && this.pending)) return this.fit(input);
     const anchor = this.anchorOf(input);
     if (!anchor) return null;
     const shift = anchor.end - held.endIndex;

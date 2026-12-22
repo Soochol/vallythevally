@@ -336,3 +336,31 @@ describe("refitting while the first range is held", () => {
     expect(initial.held).toBe(false);
   });
 });
+
+describe("quarter and yearly right margin rules", () => {
+  test.each(["Q", "Y"] as const)("%s automatic whole-history range keeps max 2.5 bars regardless of configured rightOffset", (period) => {
+    for (const rightOffset of [0, 6, 24, 40]) {
+      expect(initialRangeOf({ bars: bars(300), period, visibleBars: null, narrow: false, rightOffset }, 0, 299))
+        .toEqual({ from: -0.5, to: 299.5 + 2 });
+      expect(initialRangeOf({ bars: bars(10), period, visibleBars: null, narrow: false, rightOffset }, 0, 9))
+        .toEqual({ from: -0.5, to: 9.5 + 0.5 });
+    }
+  });
+
+  test.each(["Q", "Y"] as const)("%s with explicit visibleBars applies configured rightOffset", (period) => {
+    expect(initialRangeOf({ bars: bars(40), period, visibleBars: 20, narrow: false, rightOffset: 24 }, 0, 39))
+      .toEqual({ from: 20, to: 39 + 24 });
+    expect(initialRangeOf({ bars: bars(40), period, visibleBars: 20, narrow: false, rightOffset: 0 }, 0, 39))
+      .toEqual({ from: 20, to: 39 });
+  });
+
+  test.each(["Q", "Y"] as const)("%s automatic whole-history range with flushRight ends at endIndex", (period) => {
+    expect(initialRangeOf({ bars: bars(30), period, visibleBars: null, narrow: false, rightOffset: 24, flushRight: true }, 0, 29))
+      .toEqual({ from: -0.5, to: 29 });
+  });
+
+  test("flushRight overrides rightOffset on non-whole-history periods too", () => {
+    expect(initialRangeOf({ bars: bars(300), period: "D", visibleBars: 50, narrow: false, rightOffset: 24, flushRight: true }, 0, 299))
+      .toEqual({ from: 250, to: 299 });
+  });
+});

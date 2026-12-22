@@ -142,6 +142,7 @@ test("보조패널(억·주)과 좌측 Y축에서도 경계 봉 스크롤 시 �
     style: "candle",
     scale: "normal",
     visibleBars: null,
+    rightOffset: 6,
     showExtremes: false,
     showLegend: true,
     showOhlcChange: false,

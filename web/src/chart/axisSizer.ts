@@ -17,7 +17,7 @@ import type { CellView } from "./chartTypes";
 import type { IndicatorLayer } from "./indicators/layer";
 import type { PanelLegendExtent } from "./indicators/legendRows";
 import type { ChartViewport } from "./chartViewport";
-import { RIGHT_OFFSET } from "./initialRange";
+import { effectiveRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
 import { lastPriceColor, type LastPriceHost } from "./lastPriceTag";
 import type { MainSeries } from "./series";
 import { shownScale } from "./settings";
@@ -158,13 +158,8 @@ export class AxisSizer {
   }
 
   rightOffset(): number {
-    let offset = RIGHT_OFFSET;
-    for (const config of this.host.view()?.settings.indicators ?? []) {
-      if (config.panel === "price" && config.visible && config.spec.kind === "ichimoku") {
-        offset = Math.max(offset, Math.min(config.spec.displacement + 4, 32));
-      }
-    }
-    return offset;
+    const view = this.host.view();
+    return view ? effectiveRightOffset(view.settings) : RIGHT_OFFSET_DEFAULT;
   }
 
   chartOptions(includeRightOffset = true): DeepPartial<ChartOptions> {

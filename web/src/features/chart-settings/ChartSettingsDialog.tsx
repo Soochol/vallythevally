@@ -2,6 +2,7 @@ import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import type { CrosshairScope } from "../../api/generated/CrosshairScope";
 import type { Period } from "../../api/generated/Period";
 import { sameDayLevels } from "../../chart/dayLevels";
+import { clampRightOffset, resolveRightOffset, RIGHT_OFFSET_DEFAULT, RIGHT_OFFSET_MAX, RIGHT_OFFSET_MIN, RIGHT_OFFSET_PRESETS, type RightOffsetResolution } from "../../chart/rightOffset";
 import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, DEFAULT_SHOW_OHLC_CHANGE, defaultPeriodSettings, type ExtremeBasis, PERIOD_PROFILE_LABEL, type PeriodChartSettings, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL } from "../../lib/symbol";
@@ -31,11 +32,27 @@ const EXTREME_BASES = [
   { value: "extreme", label: "고가·저가 대비", title: "화면 오른쪽 끝 봉 종가가 최고가보다 몇 % 내렸고 최저가보다 몇 % 올랐는지" },
 ] as const satisfies readonly SegmentedOption<ExtremeBasis>[];
 const BAR_PRESET_OPTIONS = BAR_PRESETS.map((bars): SegmentedOption<string> => ({ value: String(bars), label: bars ?? "자동", title: bars === null ? "기본 봉 수 (데스크톱 130, 휴대폰 90, 분기봉·연봉은 전체)" : undefined }));
+const RIGHT_OFFSET_PRESET_OPTIONS = RIGHT_OFFSET_PRESETS.map((bars): SegmentedOption<string> => ({ value: String(bars), label: String(bars) }));
 const CROSSHAIR_SCOPES = [
   { value: "all", label: "모든 차트" },
   { value: "symbol", label: "같은 종목" },
   { value: "link", label: "같은 연동 색" },
 ] as const satisfies readonly SegmentedOption<CrosshairScope>[];
+
+function rightOffsetNote(resolution: RightOffsetResolution): string {
+  switch (resolution.kind) {
+    case "wholeHistory":
+      return "전체 기간을 보는 중에는 최대 2.5봉";
+    case "ichimoku":
+      return `일목균형표 구름이 보이게 ${resolution.bars}봉으로 늘림`;
+    case "configured":
+      return "마지막 봉 오른쪽에 비워 두는 폭";
+    default: {
+      const _exhaustive: never = resolution;
+      return _exhaustive;
+    }
+  }
+}
 
 function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSettings, defaults: PeriodChartSettings, period: Period): boolean {
   if (sectionId === "bars") {
@@ -55,6 +72,7 @@ function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSet
       || settings.showDaySeparators !== defaults.showDaySeparators;
   }
   return settings.visibleBars !== defaults.visibleBars
+    || settings.rightOffset !== defaults.rightOffset
     || settings.regularHoursOnly !== defaults.regularHoursOnly;
 }
 
@@ -81,13 +99,12 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
   const name = useSymbolInfo(cell.symbol).data?.name ?? cell.symbol;
   const cellName = `${name} · ${PERIOD_LABEL[cell.period]}`;
   const profileLabel = PERIOD_PROFILE_LABEL[periodProfileOf(cell.period)];
-  const { setChartSettings, setVisibleBars, setShowExtremes, setShowLegend, setShowOhlcChange, setExtremeBasis, setShowDaySeparators, setShowHorzGrid, setShowVertGrid, setRegularHoursOnly, setCandlesOnTop, setScalePriceOnly, setStyle, setScale } = useLayoutStore.getState();
+  const { setChartSettings, setVisibleBars, setRightOffset, setShowExtremes, setShowLegend, setShowOhlcChange, setExtremeBasis, setShowDaySeparators, setShowHorzGrid, setShowVertGrid, setRegularHoursOnly, setCandlesOnTop, setScalePriceOnly, setStyle, setScale } = useLayoutStore.getState();
   const keepDateOnPeriodChange = useKeepDateOnPeriodChange();
   const regularCalendarSupported = marketFeatureOn(useMarketSource(), "regularCalendarBars");
   const crosshairSync = useCrosshairSync();
   const { setKeepDateOnPeriodChange, setCrosshairSync } = useUiStore.getState();
   const [activeSection, setActiveSection] = useState<ChartSettingsSectionId>("bars");
-  const [draft, setDraft] = useState<string | null>(null);
   const id = useId();
   const shown = shownScale(settings);
   const locked = settings.compare.length > 0;
@@ -95,24 +112,17 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
   const anyModified = anySectionModified(settings, defaults, cell.period);
   const currentMeta = CHART_SETTINGS_SECTIONS.find((s) => s.id === activeSection)!;
 
-  const commitDraft = () => {
-    if (draft === null) return;
-    setDraft(null);
-    if (draft.trim() === "") return setVisibleBars(cellId, null);
-    const bars = clampVisibleBars(Number(draft));
-    if (bars !== null) setVisibleBars(cellId, bars);
-  };
   const pickScale = (scale: PriceScale) => {
     const next = scale === "normal" ? scale : pressScale(settings, scale);
     if (next) setScale(cellId, next);
   };
   const resetDefaults = () => {
-    setDraft(null);
     setChartSettings(cellId, {
       ...settings,
       style: defaults.style,
       scale: locked ? settings.scale : defaults.scale,
       visibleBars: defaults.visibleBars,
+      rightOffset: defaults.rightOffset,
       showLegend: defaults.showLegend,
       showOhlcChange: DEFAULT_SHOW_OHLC_CHANGE,
       showExtremes: defaults.showExtremes,
@@ -170,17 +180,42 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
     }
     return (
       <div className="cs-group">
-        <div className="cs-row">
-          <span className="cs-name">화면에 보이는 봉</span>
-          <input type="number" inputMode="numeric" min={VISIBLE_BARS_MIN} max={VISIBLE_BARS_MAX} step={1} aria-label="보이는 봉 수 직접 입력" placeholder="자동"
-            className="ui-field cs-input" value={draft ?? settings.visibleBars ?? ""}
-            onChange={(e) => setDraft(e.currentTarget.value)} onBlur={commitDraft}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitDraft(); } }} />
-          <span className="cs-unit">봉</span>
-        </div>
-        <Segmented variant="plain" mode="pressed" label="화면에 보이는 봉" options={BAR_PRESET_OPTIONS} value={String(settings.visibleBars)} className="cs-presets"
-          onChange={(bars) => { setDraft(null); setVisibleBars(cellId, bars === "null" ? null : Number(bars)); }} />
-        <p className="cs-note">자동: 분봉은 봉 간격 3px 이상, 왼쪽 끝은 장 시작에 맞춤</p>
+        <BarPresetControl
+          label="화면에 보이는 봉"
+          inputLabel="보이는 봉 수 직접 입력"
+          placeholder="자동"
+          min={VISIBLE_BARS_MIN}
+          max={VISIBLE_BARS_MAX}
+          inputValue={settings.visibleBars === null ? "" : String(settings.visibleBars)}
+          presetValue={String(settings.visibleBars)}
+          options={BAR_PRESET_OPTIONS}
+          note="자동: 분봉은 봉 간격 3px 이상, 왼쪽 끝은 장 시작에 맞춤"
+          onCommitText={(text) => {
+            if (text.trim() === "") return setVisibleBars(cellId, null);
+            const bars = clampVisibleBars(Number(text));
+            if (bars !== null) setVisibleBars(cellId, bars);
+          }}
+          onSelectPreset={(bars) => setVisibleBars(cellId, bars === "null" ? null : Number(bars))}
+        />
+        <div className="cs-divider" />
+        <BarPresetControl
+          label="오른쪽 여백"
+          inputLabel="오른쪽 여백 직접 입력"
+          placeholder={String(RIGHT_OFFSET_DEFAULT)}
+          min={RIGHT_OFFSET_MIN}
+          max={RIGHT_OFFSET_MAX}
+          inputValue={String(settings.rightOffset)}
+          presetValue={String(settings.rightOffset)}
+          options={RIGHT_OFFSET_PRESET_OPTIONS}
+          note={rightOffsetNote(resolveRightOffset(cell.period, settings))}
+          noteLive
+          onCommitText={(text) => {
+            if (text.trim() === "") return setRightOffset(cellId, RIGHT_OFFSET_DEFAULT);
+            const bars = clampRightOffset(Number(text));
+            if (bars !== null) setRightOffset(cellId, bars);
+          }}
+          onSelectPreset={(bars) => setRightOffset(cellId, Number(bars))}
+        />
         <div className="cs-divider" />
         <SettingSwitch
           label="정규장만 보기"
@@ -294,6 +329,82 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
       {tabs}
       {content}
     </PopoverFrame>
+  );
+}
+
+function BarPresetControl({
+  label,
+  inputLabel,
+  placeholder,
+  min,
+  max,
+  inputValue,
+  presetValue,
+  options,
+  note,
+  noteLive = false,
+  onCommitText,
+  onSelectPreset,
+}: {
+  label: string;
+  inputLabel: string;
+  placeholder: string;
+  min: number;
+  max: number;
+  inputValue: string;
+  presetValue: string;
+  options: readonly SegmentedOption<string>[];
+  note: string;
+  noteLive?: boolean;
+  onCommitText(text: string): void;
+  onSelectPreset(value: string): void;
+}) {
+  const [draft, setDraft] = useState<{ readonly base: string; readonly text: string } | null>(null);
+  const activeDraft = draft !== null && draft.base === inputValue ? draft.text : null;
+  const commit = () => {
+    if (activeDraft === null) return;
+    setDraft(null);
+    onCommitText(activeDraft);
+  };
+  return (
+    <>
+      <div className="cs-row">
+        <span className="cs-name">{label}</span>
+        <input
+          type="number"
+          inputMode="numeric"
+          min={min}
+          max={max}
+          step={1}
+          aria-label={inputLabel}
+          placeholder={placeholder}
+          className="ui-field cs-input"
+          value={activeDraft ?? inputValue}
+          onChange={(e) => setDraft({ base: inputValue, text: e.currentTarget.value })}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            }
+          }}
+        />
+        <span className="cs-unit">봉</span>
+      </div>
+      <Segmented
+        variant="plain"
+        mode="pressed"
+        label={label}
+        options={options}
+        value={presetValue}
+        className="cs-presets"
+        onChange={(value) => {
+          setDraft(null);
+          onSelectPreset(value);
+        }}
+      />
+      <p className="cs-note" aria-live={noteLive ? "polite" : undefined}>{note}</p>
+    </>
   );
 }
 

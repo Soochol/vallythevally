@@ -6,6 +6,7 @@ import { isMinutePeriod } from "../lib/symbol";
 import { defaultSlotColor, FRESH_WALL_WINDOW_MAX, FRESH_WALL_WINDOW_MIN, isIndicatorColor, isTechnical, type IndicatorColor, KINDS, type Placement, placementOf, placementsOf, setPartColor, validateNonTechnicalSpec } from "./indicators/kinds";
 import { scaleDomainOf } from "./indicators/scales";
 import { DEFAULT_DAY_LEVELS, readDayLevels, sameDayLevels, type DayLevelsSettings } from "./dayLevels";
+import { isRightOffset, RIGHT_OFFSET_DEFAULT } from "./rightOffset";
 
 export const PERIOD_PROFILES = ["minute", "D", "W", "M", "Q", "Y"] as const;
 export type PeriodProfile = (typeof PERIOD_PROFILES)[number];
@@ -149,6 +150,7 @@ export interface ChartSettings {
   compare: SymbolCode[];
   panels: Panel[];
   visibleBars: number | null;
+  rightOffset: number;
   showExtremes: boolean;
   showLegend: boolean;
   showOhlcChange: boolean;
@@ -209,6 +211,7 @@ export const SAVED_CHART_BASE_SETTINGS: ChartSettings = {
   compare: [],
   panels: [{ id: DEFAULT_VOLUME_PANEL, stretch: DEFAULT_PANEL_STRETCH }],
   visibleBars: null,
+  rightOffset: RIGHT_OFFSET_DEFAULT,
   showExtremes: false,
   showLegend: true,
   showOhlcChange: false,
@@ -235,6 +238,7 @@ const DEFAULT_PERIOD_VIEW: Omit<PeriodChartSettings, "indicators" | "panels"> = 
   style: "candle",
   scale: "normal",
   visibleBars: null,
+  rightOffset: RIGHT_OFFSET_DEFAULT,
   showExtremes: true,
   showLegend: true,
   extremeBasis: "extreme",
@@ -339,6 +343,7 @@ export function samePeriodSettings(a: PeriodChartSettings, b: PeriodChartSetting
   return a.style === b.style
     && a.scale === b.scale
     && a.visibleBars === b.visibleBars
+    && a.rightOffset === b.rightOffset
     && a.showExtremes === b.showExtremes
     && a.showLegend === b.showLegend
     && a.extremeBasis === b.extremeBasis
@@ -388,6 +393,7 @@ function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSet
   const {
     style, scale,
     visibleBars = SAVED_CHART_BASE_SETTINGS.visibleBars,
+    rightOffset = SAVED_CHART_BASE_SETTINGS.rightOffset,
     showExtremes = SAVED_CHART_BASE_SETTINGS.showExtremes,
     showLegend = SAVED_CHART_BASE_SETTINGS.showLegend,
     extremeBasis = SAVED_CHART_BASE_SETTINGS.extremeBasis,
@@ -399,7 +405,7 @@ function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSet
     scalePriceOnly = SAVED_CHART_BASE_SETTINGS.scalePriceOnly,
   } = raw;
   if (!isOneOf(CHART_STYLES, style) || !isOneOf(PRICE_SCALES, scale)) return null;
-  if (!(visibleBars === null || isVisibleBars(visibleBars)) || typeof showExtremes !== "boolean") return null;
+  if (!(visibleBars === null || isVisibleBars(visibleBars)) || !isRightOffset(rightOffset) || typeof showExtremes !== "boolean") return null;
   if (typeof showLegend !== "boolean" || !isOneOf(EXTREME_BASES, extremeBasis)) return null;
   if (typeof showDaySeparators !== "boolean" || typeof showHorzGrid !== "boolean" || typeof showVertGrid !== "boolean" || typeof regularHoursOnly !== "boolean") return null;
   if (typeof candlesOnTop !== "boolean" || typeof scalePriceOnly !== "boolean") return null;
@@ -409,6 +415,7 @@ function readPeriodScalarSettings(raw: Record<string, unknown>): PeriodScalarSet
     style,
     scale,
     visibleBars,
+    rightOffset,
     showExtremes,
     showLegend,
     extremeBasis,
@@ -471,6 +478,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
   const visibleBars = raw.visibleBars === null || isVisibleBars(raw.visibleBars)
     ? raw.visibleBars
     : SAVED_CHART_BASE_SETTINGS.visibleBars;
+  const rightOffset = isRightOffset(raw.rightOffset) ? raw.rightOffset : SAVED_CHART_BASE_SETTINGS.rightOffset;
   const showLegend = typeof raw.showLegend === "boolean" ? raw.showLegend : SAVED_CHART_BASE_SETTINGS.showLegend;
   const showOhlcChange = typeof raw.showOhlcChange === "boolean" ? raw.showOhlcChange : SAVED_CHART_BASE_SETTINGS.showOhlcChange;
   const dayLevels = readDayLevels(raw.dayLevels) ?? DEFAULT_DAY_LEVELS;
@@ -487,7 +495,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
   }
   const rawIndicators = Array.isArray(raw.indicators) ? raw.indicators : null;
   if (rawIndicators === null) {
-    return { ...SAVED_CHART_BASE_SETTINGS, style, scale, visibleBars, showLegend, showOhlcChange, dayLevels, compare };
+    return { ...SAVED_CHART_BASE_SETTINGS, style, scale, visibleBars, rightOffset, showLegend, showOhlcChange, dayLevels, compare };
   }
   const validIndicators: IndicatorConfig[] = [];
   const indicatorIds = new Set<string>();
@@ -504,6 +512,7 @@ export function sanitizeChartSettings(raw: unknown): ChartSettings {
     style,
     scale,
     visibleBars,
+    rightOffset,
     showLegend,
     showOhlcChange,
     dayLevels,

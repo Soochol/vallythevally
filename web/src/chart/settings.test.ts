@@ -40,6 +40,7 @@ import {
   reorderPriceIndicator,
   sameIndicatorStyle,
   samePeriodSettings,
+  sanitizeChartSettings,
   serializeChartSettingsBundle,
   setIndicatorAxis,
   takeRightAxis,
@@ -70,6 +71,7 @@ const rsi: ChartSettings = {
   compare: ["005930"],
   panels: [{ id: "p1", stretch: 0.3 }],
   visibleBars: 240,
+  rightOffset: 6,
   showExtremes: true,
   showLegend: false,
   showOhlcChange: true,
@@ -1032,4 +1034,38 @@ test("가격 패널 지표 순서 변경은 앵커 기준으로 옮기고 숨은
 
   const movedBeforeMa20 = reorderPriceIndicator(movedToEnd, "ma5", { beforeId: "ma20" });
   expect(movedBeforeMa20.indicators.map((i) => i.id)).toEqual(["vol", "qd", "rsi", "ma5", "ma20", "bb"]);
+});
+
+test("오른쪽 여백이 없는 옛 저장값과 주기 템플릿은 6으로 읽고 유효한 0~100은 왕복하며 잘못된 값은 거절한다", () => {
+  const { rightOffset: _missing, ...legacyV2 } = rsi;
+  expect(parseChartSettings(legacyV2)).toEqual({ ...rsi, rightOffset: 6 });
+
+  const v1 = { v: 1, style: "bar", scale: "log", indicators: [], compare: [], panels: [] };
+  expect(parseChartSettings(v1).rightOffset).toBe(6);
+  expect(parseChartSettings({ ...v1, rightOffset: 24 }).rightOffset).toBe(24);
+
+  const legacyTemplate = extractPeriodSettings(rsi);
+  const { rightOffset: _tmplMissing, ...withoutOffset } = legacyTemplate;
+  expect(parseChartPeriodTemplates({ D: withoutOffset })).toEqual({
+    templates: { D: { ...legacyTemplate, rightOffset: 6 } },
+    clean: true,
+  });
+
+  for (const valid of [0, 3, 6, 12, 24, 100]) {
+    expect(parseChartSettings({ ...rsi, rightOffset: valid }).rightOffset).toBe(valid);
+  }
+
+  for (const bad of [-1, 101, 1.5, null, "6"]) {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(parseChartSettings({ ...rsi, rightOffset: bad })).toEqual(defaultChartSettings("D"));
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  }
+
+  expect(samePeriodSettings(extractPeriodSettings({ ...rsi, rightOffset: 6 }), extractPeriodSettings({ ...rsi, rightOffset: 12 }))).toBe(false);
+  expect(samePeriodSettings(extractPeriodSettings({ ...rsi, rightOffset: 12 }), extractPeriodSettings({ ...rsi, rightOffset: 12 }))).toBe(true);
+
+  expect(sanitizeChartSettings({ ...rsi, style: "broken", rightOffset: 24 }).rightOffset).toBe(24);
+  expect(sanitizeChartSettings({ ...rsi, style: "broken", rightOffset: 150 }).rightOffset).toBe(6);
+  expect(sanitizeChartSettings({ style: "candle", scale: "normal", rightOffset: 18 }).rightOffset).toBe(18);
 });
