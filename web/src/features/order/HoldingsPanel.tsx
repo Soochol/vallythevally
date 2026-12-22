@@ -116,6 +116,7 @@ export function HoldingsPanel({ balance, funding, symbolCode, activeHolding, goT
           <ColHead className="od-rows-head" data-kind="holdings">
             <span>종목 · 수량 · 평단</span>
             <SortHead cell="span" align="end" direction={order.sort === "changeRate" ? "descending" : null} onSort={() => handleSort("changeRate")}>현재가</SortHead>
+            <span className="od-h-head-cost" data-align="end">매입 · 평가</span>
             <SortHead cell="span" align="end" direction={order.sort === "profit" ? "descending" : null} onSort={() => handleSort("profit")}>평가손익</SortHead>
           </ColHead>
           <ul className="od-rows" data-kind="holdings" data-testid="account-holdings">

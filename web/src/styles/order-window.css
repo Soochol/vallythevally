@@ -228,7 +228,7 @@
 }
 
 .ui-popover.od-list-pop { width:var(--size-360); max-height:var(--size-240); font-size:var(--fs-s); }
-.ui-popover.od-list-pop[data-panel=holdings] { container:od-holdings / inline-size; max-height:var(--size-360); }
+.ui-popover.od-list-pop[data-panel=holdings] { container:od-holdings / inline-size; max-height:var(--size-360); --od-h-px-col:52px; --od-h-amt-col:80px; }
 .od-holdings-summary { display:flex; align-items:baseline; gap:var(--s2); margin:0 0 var(--s2); font-variant-numeric:tabular-nums; }
 .od-holdings-summary-profit { min-width:0; overflow:hidden; font-size:var(--fs-l); font-weight:500; line-height:1.25; color:var(--text); text-overflow:ellipsis; white-space:nowrap; }
 .od-holdings-summary-rate { flex:none; font-size:var(--fs-s); font-weight:500; color:var(--text-2); white-space:nowrap; }
@@ -240,8 +240,10 @@
 .od-rows li { min-height:calc(var(--ctl-m) + var(--s2)); font-size:var(--fs-s); }
 .od-rows-head[data-kind=open], .od-rows[data-kind=open] li { grid-template-columns:var(--size-28) minmax(0, 1fr) var(--size-48) var(--size-72) var(--size-48); }
 .od-rows-head[data-kind=fills], .od-rows[data-kind=fills] li { grid-template-columns:var(--size-28) minmax(0, 1fr) var(--size-48) var(--size-72); }
-.od-rows-head[data-kind=holdings], .od-rows[data-kind=holdings] li { grid-template-columns:minmax(0, 1fr) var(--size-72) var(--size-96); }
+.od-rows-head[data-kind=holdings], .od-rows[data-kind=holdings] li { grid-template-columns:minmax(0, 1fr) var(--od-h-px-col) var(--od-h-amt-col) var(--od-h-amt-col); }
 .od-rows-head[data-kind=holdings] > span { display:flex; align-items:center; height:100%; min-width:0; }
+.od-rows-head[data-kind=holdings] > span:first-child { display:block; height:auto; overflow:hidden; text-overflow:ellipsis; }
+.od-rows-head[data-kind=holdings] > [data-align=end] { justify-content:flex-end; }
 .od-rows-head[data-kind=holdings] .ui-colhead-sort { width:100%; margin-inline:0; padding:0; gap:var(--s0); }
 .od-rows[data-kind=holdings] { margin-inline:calc(-1 * var(--s2)); }
 .od-rows[data-kind=holdings] li { box-sizing:border-box; height:calc(var(--row-h) + 14px); padding:0 var(--s2); border-radius:var(--r-s); transition:background-color var(--dur-fast) var(--ease); }
@@ -249,22 +251,33 @@
 .od-rows[data-kind=holdings] li[data-current] { background:var(--accent-soft); }
 .od-rows[data-kind=holdings] .od-symbol { font-weight:400; color:var(--text); }
 .od-rows[data-kind=holdings] li[data-current] .od-symbol { font-weight:600; }
-.od-h-main, .od-h-price, .od-h-pnl { display:flex; flex-direction:column; justify-content:center; gap:var(--s0); min-width:0; }
-.od-h-price, .od-h-pnl { align-items:flex-end; text-align:right; }
+.od-h-main, .od-h-price, .od-h-cost, .od-h-pnl { display:flex; flex-direction:column; justify-content:center; gap:var(--s0); min-width:0; }
+.od-h-price, .od-h-cost, .od-h-pnl { align-items:flex-end; text-align:right; }
+.od-h-cost { white-space:nowrap; }
+.od-h-cost-label { display:none; color:var(--text-3); }
 .od-h-title { display:flex; align-items:center; gap:var(--s1); min-width:0; line-height:1.25; }
 .od-rows[data-kind=holdings] .od-h-credit { flex:none; height:var(--win-tag-h); padding:0 var(--s1); font-size:var(--fs-xs); }
 .od-h-meta { display:flex; align-items:baseline; min-width:0; overflow:hidden; font-size:var(--fs-xs); line-height:1.2; color:var(--text-3); white-space:nowrap; }
 .od-h-qty { flex:none; }
 .od-h-avg { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:pre; }
 .od-h-other { flex:none; color:var(--text-2); white-space:pre; }
-.od-h-px, .od-h-profit { font-size:var(--fs-s); font-weight:500; line-height:1.25; white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
-.od-h-px { color:var(--text); }
-.od-h-rate { font-size:var(--fs-xs); line-height:1.2; color:var(--text-2); white-space:nowrap; }
+.od-h-px, .od-h-buy, .od-h-profit { font-size:var(--fs-s); font-weight:500; line-height:1.25; white-space:nowrap; min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+.od-h-px, .od-h-buy { color:var(--text); }
+.od-h-rate, .od-h-eval { font-size:var(--fs-xs); font-weight:400; line-height:1.2; color:var(--text-2); white-space:nowrap; }
+.od-h-eval { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
 .od-h-rate[data-tone=up] { color:var(--up); }
 .od-h-rate[data-tone=down] { color:var(--down); }
 .od-holdings-other { color:var(--text-3); font-size:var(--fs-xs); font-variant-numeric:tabular-nums; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+@container od-holdings (width < 340px) {
+  .od-rows-head[data-kind=holdings] > .od-h-head-cost { display:none; }
+  .od-rows-head[data-kind=holdings], .od-rows[data-kind=holdings] li { grid-template-columns:minmax(0, 1fr) var(--od-h-px-col) var(--od-h-amt-col); }
+  .od-rows[data-kind=holdings] li { height:auto; min-height:calc(var(--row-h) + 30px); align-content:center; row-gap:var(--s0); }
+  .od-h-cost { order:4; grid-column:1 / -1; flex-direction:row; justify-content:flex-start; align-items:baseline; gap:var(--s2); text-align:left; }
+  .od-h-cost-label { display:inline; }
+  .od-h-buy { font-size:var(--fs-xs); font-weight:400; line-height:1.2; color:var(--text-2); }
+}
 @container od-holdings (width < 300px) {
-  .od-rows-head[data-kind=holdings], .od-rows[data-kind=holdings] li { grid-template-columns:minmax(0, 1fr) var(--size-54) var(--size-72); column-gap:var(--s1); }
+  .od-rows-head[data-kind=holdings], .od-rows[data-kind=holdings] li { --od-h-px-col:50px; column-gap:var(--s1); }
 }
 .od-rows-head[data-kind=open] span:nth-child(n+3):nth-child(-n+4), .od-rows-head[data-kind=fills] span:nth-child(n+3) { text-align:right; }
 .od-rows .od-figure { text-align:right; }

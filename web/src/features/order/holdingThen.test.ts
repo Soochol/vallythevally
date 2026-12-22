@@ -11,7 +11,7 @@ const thenView = (holding: ReplayHolding | null, price: number | null, fills: La
 describe("당시 보유 표시값", () => {
   it("수량·평단은 당시 값이고 평가손익은 (복기 현재가 − 당시 평단) × 수량이며 수수료와 세금은 없다", () => {
     const cells = thenCells(thenView(known(10, 190_100), 190_300), "won");
-    expect(cells).toMatchObject({ quantity: "10주", average: "190,100", tone: "up", unknownText: null, title: "매입총금액 1,901,000원" });
+    expect(cells).toMatchObject({ quantity: "10주", average: "190,100", tone: "up", unknownText: null, purchaseTitle: "1,901,000원", statusTitle: undefined });
     expect(cells.profit).toEqual({ current: "+2,000원", alternate: "+0.11%" });
     expect(thenCells(thenView(known(10, 190_100), 190_300), "percent").profit.current).toBe("+0.11%");
     expect(thenCells(thenView(known(4, 190_100), 189_900), "won")).toMatchObject({ tone: "down" });
@@ -20,24 +20,24 @@ describe("당시 보유 표시값", () => {
 
   it("복기 현재가가 없으면 평가손익만 줄표이고 수량·평단은 보인다", () => {
     const cells = thenCells(thenView(known(10, 190_100), null), "won");
-    expect(cells).toMatchObject({ quantity: "10주", average: "190,100", tone: undefined });
+    expect(cells).toMatchObject({ quantity: "10주", average: "190,100", tone: undefined, purchaseTitle: "1,901,000원", statusTitle: undefined });
     expect(cells.profit).toEqual({ current: "-", alternate: "-" });
   });
 
-  it("받는 중이면 값은 줄표이고 title에 받는 중임을 적는다", () => {
-    expect(thenCells(thenView({ kind: "loading" }, 190_000), "won")).toMatchObject({ quantity: "-", average: "-", title: THEN_LOADING_TITLE, unknownText: null, profit: { current: "-" } });
+  it("받는 중이면 값은 줄표이고 statusTitle에 받는 중임을 적는다", () => {
+    expect(thenCells(thenView({ kind: "loading" }, 190_000), "won")).toMatchObject({ quantity: "-", average: "-", purchaseTitle: undefined, statusTitle: THEN_LOADING_TITLE, unknownText: null, profit: { current: "-" } });
   });
 
-  it("확정할 수 없으면 값 대신 알 수 없음 문구를 보이고 title에 이유를 적으며 지금 평단가로 대신하지 않는다", () => {
+  it("확정할 수 없으면 값 대신 알 수 없음 문구를 보이고 statusTitle에 이유를 적으며 지금 평단가로 대신하지 않는다", () => {
     for (const reason of ["balance_failed", "history_cut", "history_failed", "quantity_mismatch"] as const) {
       const cells = thenCells(thenView({ kind: "unknown", reason }, 190_000), "won");
-      expect(cells).toMatchObject({ unknownText: THEN_UNKNOWN_TEXT, title: UNKNOWN_REASON_TEXT[reason], quantity: "-", average: "-" });
+      expect(cells).toMatchObject({ unknownText: THEN_UNKNOWN_TEXT, purchaseTitle: undefined, statusTitle: UNKNOWN_REASON_TEXT[reason], quantity: "-", average: "-" });
     }
   });
 
   it("그 시각에 보유가 없거나 시각이 없으면 줄표다", () => {
-    expect(thenCells(thenView({ kind: "known", position: null }, 190_000), "won")).toMatchObject({ quantity: "-", average: "-", unknownText: null, title: undefined });
-    expect(thenCells(thenView(null, 190_000), "won")).toMatchObject({ quantity: "-", title: undefined });
+    expect(thenCells(thenView({ kind: "known", position: null }, 190_000), "won")).toMatchObject({ quantity: "-", average: "-", unknownText: null, purchaseTitle: undefined, statusTitle: undefined });
+    expect(thenCells(thenView(null, 190_000), "won")).toMatchObject({ quantity: "-", purchaseTitle: undefined, statusTitle: undefined });
   });
 
   it("평가손익률은 매입 금액이 0이면 없다", () => {

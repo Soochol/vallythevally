@@ -3,13 +3,12 @@ import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import { formatPrice } from "../../lib/format";
 import { ChevronIcon } from "../../ui/icons";
 import { Figure, FigureButton, TextButton, WindowSummary } from "../ui/WindowRows";
-import { formatShares, formatWon } from "../market-window/format";
+import { formatWon } from "../market-window/format";
 import { FundsPopover } from "./FundsPopover";
 import { buyableName, cashMarginLimit, type CreditFundsState, FUNDING_LABEL } from "../../orders/order/funds";
-import { costTitle, fillSummaryTitle, type HoldingCells, type HoldingView, type ProfitUnit, profitDisplay, profitTone, sellableFill, sideFillSummaryText, THEN_UNKNOWN_TEXT, thenCells } from "./holdingSummary";
+import { fillSummaryTitle, holdingCells, type HoldingView, type ProfitUnit, sellableFill, sideFillSummaryText, THEN_UNKNOWN_TEXT } from "./holdingSummary";
 
 interface HoldingProps {
   readonly holding: TradingHolding | null;
@@ -33,33 +32,24 @@ function NowTag() {
 
 export const HoldingSummary = memo(function HoldingSummary({ holding, sellOrdered, unit, onUnit, onFill, view = LIVE_VIEW, trailing }: HoldingProps) {
   const fill = sellableFill(holding, sellOrdered);
-  const cells: HoldingCells = view.kind === "then"
-    ? thenCells(view, unit)
-    : {
-        quantity: holding === null ? "-" : formatShares(holding.quantity),
-        average: holding === null ? "-" : formatPrice(holding.averagePrice, false),
-        profit: profitDisplay(holding, unit),
-        tone: holding === null ? undefined : profitTone(holding.evaluationProfit),
-        title: costTitle(holding),
-        unknownText: null,
-      };
+  const cells = holdingCells(view, holding, unit);
   return (
     <WindowSummary buttons className="od-summary" data-testid="order-summary">
       {view.kind === "now_during_replay" && <NowTag />}
       {view.kind === "then" && <span className="win-tag od-now-badge" data-tone="accent" data-testid="summary-then-badge" title={THEN_BADGE_TITLE}>당시</span>}
       {cells.unknownText !== null ? (
-        <span className="od-then-unknown" data-testid="summary-then-unknown" title={cells.title}>
+        <span className="od-then-unknown" data-testid="summary-then-unknown" title={cells.statusTitle}>
           <b data-short="평단 불명"><i>{THEN_UNKNOWN_TEXT}</i></b>
         </span>
       ) : (
         <>
-          <FigureButton label="수량" data-testid="summary-quantity" className="od-held" disabled={view.kind === "then" || fill === null} title={cells.title} onClick={() => view.kind !== "then" && fill && onFill(fill)}>
+          <FigureButton label="수량" data-testid="summary-quantity" className="od-held" disabled={view.kind === "then" || fill === null} title={cells.purchaseTitle ?? cells.statusTitle} data-hover-tooltip={cells.purchaseTitle !== undefined ? "" : undefined} onClick={() => view.kind !== "then" && fill && onFill(fill)}>
             {cells.quantity}
           </FigureButton>
-          <Figure label="평단" className="od-average" data-testid="summary-average" title={view.kind === "then" ? cells.title : undefined}>
+          <Figure label="평단" className="od-average" data-testid="summary-average" title={cells.statusTitle}>
             {cells.average}
           </Figure>
-          <FigureButton className="od-profit" data-testid="summary-profit" tone={cells.tone} title={view.kind === "then" ? cells.title : undefined} onClick={onUnit}>
+          <FigureButton className="od-profit" data-testid="summary-profit" tone={cells.tone} title={cells.statusTitle} onClick={onUnit}>
             <span className="od-profit-value" data-alt={cells.profit.alternate} title={cells.profit.current}><span>{cells.profit.current}</span></span>
           </FigureButton>
         </>

@@ -7,7 +7,10 @@ import type { TradingOpenOrder } from "../src/api/generated/TradingOpenOrder";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import type { Density } from "../src/persist/density";
 import { MORNING } from "./fixtures/book-time";
-import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
+import { sendTo } from "./fixtures/direct-app";
+import { tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
+import { KEY_ONE } from "./fixtures/vault-engine";
+import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved } from "./harness";
 import { type Api, accountData, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoRowTops, infoTab, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 import { useLook } from "./ui-audit-data";
@@ -1665,13 +1668,29 @@ test("보내는 중 매도도 뺀다", async ({ page, scenario }) => {
   held.reply({ body: commandOf("sell", { price: 70_900, quantity: 10 }) });
 });
 
-test("모두 매도 주문 중이면 보유 칸과 매도 비율 단추가 꺼지고 매도 주문 중 툴팁은 없다", async ({ page, scenario }) => {
+test("모두 매도 주문 중이면 보유 칸과 매도 비율 단추가 꺼지고 비활성 보유 칸 호버 시 매입금액 풍선 도움말이 뜬다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "sell", 70_800, 120)]);
   api.holdings = [SELL_HOLDING];
   await openOrderWindow(page, scenario);
-  await expect(page.getByTestId("summary-quantity")).toBeDisabled();
-  await expect(page.getByTestId("summary-quantity")).toHaveAttribute("title", "매입총금액 8,404,800원");
+  const qty = page.getByTestId("summary-quantity");
+  const tooltip = page.getByRole("tooltip");
+  await expect(qty).toBeDisabled();
+  await expect(qty).toHaveAttribute("title", "8,404,800원");
+
+  await qty.hover();
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toHaveText("8,404,800원");
+
+  await page.mouse.move(4, 4);
+  await expect(tooltip).toHaveCount(0);
+
+  await qty.hover();
+  await expect(tooltip).toBeVisible();
+  const qtyBox = (await qty.boundingBox())!;
+  await page.mouse.click(qtyBox.x + qtyBox.width / 2, qtyBox.y + qtyBox.height / 2);
+  await expect(tooltip).toHaveCount(0);
+
   const row = page.getByTestId("order-quantity-row");
   await row.getByRole("group", { name: "프리셋 기준" }).getByRole("button", { name: "매도", exact: true }).click();
   const sellAll = row.getByRole("group", { name: "매도 비율 프리셋" }).getByRole("button", { name: "전량", exact: true });
@@ -1856,12 +1875,13 @@ test("보내는 중에 미체결을 다시 읽어도 같은 가격 보내는 중
   held.reply({ body: commandOf("sell", { price: 70_800, quantity: 30 }) });
 });
 
-test("280px 호가주문 창 보유종목 팝오버는 40px 두 줄 행으로 삼성전자·SK하이닉스·신용 수량을 잘림과 가로 스크롤 없이 보이고 현재 종목을 면과 굵기로 구분한다", async ({ page, scenario }) => {
+test("280px 호가주문 창 보유종목 팝오버는 56px 세 줄 행으로 매입·평가금액과 신용 수량을 잘림과 가로 스크롤 없이 보이고 현재 종목을 면과 굵기로 구분한다", async ({ page, scenario, kiwoom }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario);
   api.holdings = [
     HOLDING,
     { code: "000660", name: "SK하이닉스", quantity: 10, sellableQuantity: 10, averagePrice: 180_000, currentPrice: 185_000, evaluationProfit: 50_000, profitRateCenti: 278 },
+    { code: "034020", name: "두산에너빌리티", quantity: 1_500, sellableQuantity: 1_500, averagePrice: 84_200, currentPrice: 83_377, evaluationProfit: -1_234_567, profitRateCenti: -98 },
   ];
   api.creditHoldings = [
     { code: CODE, name: "삼성전자", quantity: 30, sellableQuantity: 30, averagePrice: 71_700, currentPrice: BASE, evaluationProfit: -51_000, profitRateCenti: -237 },
@@ -1888,31 +1908,62 @@ test("280px 호가주문 창 보유종목 팝오버는 40px 두 줄 행으로 �
   await page.getByTestId("account-tab-holdings").click();
   const panel = page.getByTestId("account-panel");
   await expect(panel).toBeVisible();
+  await pollSaved(() => kiwoom.liveSockets().some((socket) => {
+    const registered = kiwoom.registered(socket);
+    return registered.includes("0B:000660_AL") && registered.includes("0B:034020_AL");
+  })).toBe(true);
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame("000660", 185_000, { "20": "100020", "11": "+5000", "12": "+2.78" }));
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame("034020", 83_377, { "20": "100020", "11": "-823", "12": "-0.98" }));
   const list = page.getByTestId("account-holdings");
   const rows = page.getByTestId("account-holding");
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(3);
 
   const panelBox = (await panel.boundingBox())!;
   const windowBox = (await win(page).boundingBox())!;
-  expect(panelBox.width).toBeLessThanOrEqual(360);
+  expect(panelBox.width).toBeLessThan(340);
   expect(panelBox.x).toBeGreaterThanOrEqual(windowBox.x);
   expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(windowBox.x + windowBox.width);
 
+  await expect(panel.locator(".od-h-head-cost")).toBeHidden();
   expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 
   const samsungRow = rows.filter({ hasText: "삼성전자" });
   const hynixRow = rows.filter({ hasText: "SK하이닉스" });
+  const doosanRow = rows.filter({ hasText: "두산에너빌리티" });
   await expect(samsungRow).toHaveAttribute("data-current", "");
   await expect(hynixRow).not.toHaveAttribute("data-current", /.*/);
   await expect(samsungRow).toHaveAttribute("title", /삼성전자.*120주.*70,040원.*신용 30주/);
 
-  expect(Math.round((await samsungRow.boundingBox())!.height)).toBe(40);
-  expect(Math.round((await hynixRow.boundingBox())!.height)).toBe(40);
+  expect(Math.round((await samsungRow.boundingBox())!.height)).toBe(56);
+  expect(Math.round((await hynixRow.boundingBox())!.height)).toBe(56);
+  expect(Math.round((await doosanRow.boundingBox())!.height)).toBe(56);
+
+  await expect(samsungRow.locator(".od-h-buy")).toHaveText("매입 8,404,800");
+  await expect(samsungRow.locator(".od-h-eval")).toHaveText("평가 8,400,000");
+  await expect(doosanRow.getByTestId("holding-purchase")).toHaveText("126,300,000");
+  await expect(doosanRow.locator(".od-h-profit")).toHaveText("−1,234,567원");
+
+  const thirdLineOrder = await samsungRow.evaluate((row) => {
+    const main = row.querySelector<HTMLElement>(".od-h-main")!.getBoundingClientRect();
+    const cost = row.querySelector<HTMLElement>(".od-h-cost")!.getBoundingClientRect();
+    return cost.top >= main.bottom - 1;
+  });
+  expect(thirdLineOrder).toBe(true);
 
   for (const name of ["삼성전자로 이동", "SK하이닉스로 이동"]) {
     const button = panel.getByRole("button", { name });
     expect(await button.evaluate((el) => el.scrollWidth <= el.clientWidth), name).toBe(true);
+  }
+
+  for (const row of [samsungRow, hynixRow, doosanRow]) {
+    const cutTexts = await row.evaluate((el) =>
+      [".od-h-buy", ".od-h-eval", ".od-h-profit"].filter((selector) => {
+        const node = el.querySelector<HTMLElement>(selector)!;
+        return node.scrollWidth > node.clientWidth;
+      }),
+    );
+    expect(cutTexts).toEqual([]);
   }
 
   const counterpart = samsungRow.locator(".od-h-other");
@@ -1936,6 +1987,103 @@ test("280px 호가주문 창 보유종목 팝오버는 40px 두 줄 행으로 �
   expect(currentStyle.background).not.toBe(otherStyle.background);
   expect(currentStyle.symbolWeight).toBe("600");
   expect(otherStyle.symbolWeight).toBe("400");
+});
+
+test("440px 호가주문 창 보유종목 팝오버는 40px 4열로 매입·평가금액을 보이고 9자리 매입·7자리 손익이 잘리지 않으며 실시간 시세에 평가금액만 바뀐다", async ({ page, scenario, kiwoom }) => {
+  ordersOn(scenario);
+  const api = tradingApi(scenario);
+  api.holdings = [
+    HOLDING,
+    { code: "000660", name: "SK하이닉스", quantity: 10, sellableQuantity: 10, averagePrice: 180_000, currentPrice: 180_000, evaluationProfit: 0, profitRateCenti: 0 },
+    { code: "034020", name: "두산에너빌리티", quantity: 1_500, sellableQuantity: 1_500, averagePrice: 84_200, currentPrice: 83_377, evaluationProfit: -1_234_567, profitRateCenti: -98 },
+  ];
+  await openOrderWindow(page, scenario, false, "krx", { upper: 91_000, lower: 49_000 }, false, askAtLastSnapshot(), (windows) => windows, true, 440);
+  await page.getByTestId("account-tab-holdings").click();
+
+  const panel = page.getByTestId("account-panel");
+  await expect(panel).toBeVisible();
+  await pollSaved(() => kiwoom.liveSockets().some((socket) => {
+    const registered = kiwoom.registered(socket);
+    return registered.includes("0B:000660_AL") && registered.includes("0B:034020_AL");
+  })).toBe(true);
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame("000660", 180_000, { "20": "100020", "11": "0", "12": "0.00" }));
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame("034020", 83_377, { "20": "100020", "11": "-823", "12": "-0.98" }));
+  const panelBox = (await panel.boundingBox())!;
+  expect(panelBox.width).toBeGreaterThanOrEqual(340);
+
+  const head = panel.locator(".od-rows-head");
+  const headCells = head.locator(":scope > span");
+  await expect(headCells).toHaveCount(4);
+  await expect(headCells.nth(1)).toHaveText("현재가");
+  await expect(headCells.nth(2)).toHaveText("매입 · 평가");
+  await expect(headCells.nth(3)).toHaveText("평가손익");
+  await expect(headCells.nth(2).locator("button")).toHaveCount(0);
+
+  const list = page.getByTestId("account-holdings");
+  expect(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect(await list.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  const rows = page.getByTestId("account-holding");
+  await expect(rows).toHaveCount(3);
+  const samsungRow = rows.filter({ hasText: "삼성전자" });
+  const hynixRow = rows.filter({ hasText: "SK하이닉스" });
+  const doosanRow = rows.filter({ hasText: "두산에너빌리티" });
+
+  expect(Math.round((await samsungRow.boundingBox())!.height)).toBe(40);
+  expect(Math.round((await doosanRow.boundingBox())!.height)).toBe(40);
+
+  const samsungPurchase = samsungRow.getByTestId("holding-purchase");
+  const samsungEvaluation = samsungRow.getByTestId("holding-evaluation");
+  await expect(samsungPurchase).toHaveText("8,404,800");
+  await expect(samsungEvaluation).toHaveText("8,400,000");
+  expect((await samsungPurchase.boundingBox())!.y).toBeLessThan((await samsungEvaluation.boundingBox())!.y);
+  await expect(samsungRow.locator(".od-h-cost-label").first()).toBeHidden();
+
+  await expect(doosanRow.getByTestId("holding-purchase")).toHaveText("126,300,000");
+  await expect(doosanRow.locator(".od-h-profit")).toHaveText("−1,234,567원");
+
+  for (const row of [samsungRow, hynixRow, doosanRow]) {
+    const cutTexts = await row.evaluate((el) =>
+      [".od-h-buy", ".od-h-eval", ".od-h-profit"].filter((selector) => {
+        const node = el.querySelector<HTMLElement>(selector)!;
+        return node.scrollWidth > node.clientWidth;
+      }),
+    );
+    expect(cutTexts).toEqual([]);
+  }
+
+  await expect(hynixRow.getByTestId("holding-purchase")).toHaveText("1,800,000");
+  await expect(hynixRow.getByTestId("holding-evaluation")).toHaveText("1,800,000");
+  sendTo(kiwoom, KEY_ONE.appKey, tradeFrame("000660", 185_000, { "20": "100021", "11": "+5000", "12": "+2.78" }));
+  await expect(hynixRow.getByTestId("holding-evaluation")).toHaveText("1,850,000");
+  await expect(hynixRow.getByTestId("holding-purchase")).toHaveText("1,800,000");
+});
+
+test("보유 요약 수량 칸 호버 시 매입금액만 풍선 도움말로 뜨고 벗어나거나 누르면 사라지며 일반 title 요소는 호버 풍선을 띄우지 않는다", async ({ page, scenario }) => {
+  ordersOn(scenario);
+  tradingApi(scenario).holdings = [HOLDING];
+  await openOrderWindow(page, scenario);
+
+  const qty = page.getByTestId("summary-quantity");
+  const tooltip = page.getByRole("tooltip");
+
+  await qty.hover();
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toHaveText("8,404,800원");
+
+  await page.mouse.move(4, 4);
+  await expect(tooltip).toHaveCount(0);
+
+  await qty.hover();
+  await expect(tooltip).toBeVisible();
+  await qty.click();
+  await expect(tooltip).toHaveCount(0);
+  await expect(quantityField(page)).toHaveValue("100");
+
+  const settingsBtn = page.locator('[data-head-slot="tools"]').getByTestId("order-settings-button");
+  await settingsBtn.hover();
+  await fixedWait(page, 500, "비옵트인 title 요소 호버 시 400ms 후에도 풍선 도움말이 열리지 않음을 확인");
+  await expect(tooltip).toHaveCount(0);
 });
 
 test("종목이 많을 때 보유종목 팝오버는 360px로 제한되고 미체결·내 체결 팝오버는 240px로 제한된다", async ({ page, scenario }) => {
