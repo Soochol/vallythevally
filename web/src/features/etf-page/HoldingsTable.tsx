@@ -3,14 +3,11 @@ import type { EtfChangeRow } from "../../api/generated/EtfChangeRow";
 import type { EtfHolding } from "../../api/generated/EtfHolding";
 import type { EtfMaState } from "../../api/generated/EtfMaState";
 import type { EtfMaStates } from "../../api/generated/EtfMaStates";
-import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Field } from "../ui/Field";
-import { SortHeader } from "./SortHeader";
 import { formatPercent, formatRealChange, maAlignedCount, type RankedHolding } from "./etfModel";
 import { type SortState, sortRows } from "./tableSort";
-import { TableHead } from "../ui/ColHead";
 
 const MA_PERIODS = [20, 60, 120] as const;
 const STATE_LABEL: Record<EtfMaState, string> = { above: "상회", equal: "일치", below: "하회" };
@@ -69,25 +66,16 @@ function FlowBadge({ row }: { row: EtfChangeRow | undefined }) {
 interface HoldingsTableProps {
   ranked: readonly RankedHolding<EtfHolding>[];
   changesByCode?: ReadonlyMap<string, EtfChangeRow>;
-  hoveredCode?: string | null;
   sort?: SortState | null;
-  onSort?: (key: string) => void;
-  onHover?: (code: string | null) => void;
-  onPick: (holding: EtfHolding) => void;
-  onReverseStock?: (code: string) => void;
+  onReverseStock: (code: string) => void;
 }
 
 export function HoldingsTable({
   ranked,
   changesByCode,
-  hoveredCode = null,
   sort = null,
-  onSort,
-  onHover,
-  onPick,
   onReverseStock,
 }: HoldingsTableProps) {
-  const desktop = useMediaQuery(DESKTOP_QUERY);
   const [all, setAll] = useState(false);
   const [query, setQuery] = useState("");
   const [alignedOnly, setAlignedOnly] = useState(false);
@@ -115,9 +103,7 @@ export function HoldingsTable({
   );
   const isFiltered = alignedOnly || normalizedQuery !== "";
   const shown = all || isFiltered ? sorted : sorted.slice(0, VISIBLE_ROWS);
-  const heaviest = Math.max(1, ...ranked.map((item) => item.holding.weightBps));
   const showFlow = changesByCode !== undefined && changesByCode.size > 0;
-  const colSpan = 5 + (showFlow ? 1 : 0) + (onReverseStock ? 1 : 0);
 
   return (
     <div className="etf-table-wrap">
@@ -138,144 +124,43 @@ export function HoldingsTable({
         </Chip>
         <MaLegend />
       </div>
-      {desktop ? (
-        <table className="etf-table" aria-label="구성 종목 표">
-          <TableHead data-surface="page">
-            <tr>
-              <th scope="col" className="etf-num">#</th>
-              {onSort ? (
-                <SortHeader columnKey="name" label="종목" sort={sort} onSort={onSort} />
-              ) : (
-                <th scope="col">종목</th>
-              )}
-              {onSort ? (
-                <SortHeader columnKey="weight" label="비중" sort={sort} onSort={onSort} numeric />
-              ) : (
-                <th scope="col" className="etf-num">비중</th>
-              )}
-              {onSort ? (
-                <SortHeader columnKey="cumulative" label="누적 비중" sort={sort} onSort={onSort} numeric />
-              ) : (
-                <th scope="col" className="etf-num">누적 비중</th>
-              )}
-              {showFlow &&
-                (onSort ? (
-                  <SortHeader columnKey="change" label="최근 실질 증감" sort={sort} onSort={onSort} numeric hide="m" />
-                ) : (
-                  <th scope="col" className="etf-num etf-hide-m">최근 실질 증감</th>
-                ))}
-              {onSort ? (
-                <SortHeader columnKey="ma" label="이평선 20·60·120" sort={sort} onSort={onSort} className="etf-ma-head" />
-              ) : (
-                <th scope="col" className="etf-ma-head">이평선 20·60·120</th>
-              )}
-              {onReverseStock && <th scope="col" className="etf-num">동작</th>}
-            </tr>
-          </TableHead>
-          <tbody>
-            {shown.length === 0 ? (
-              <tr className="etf-empty-row">
-                <td colSpan={colSpan}>조건에 맞는 종목이 없습니다</td>
-              </tr>
-            ) : (
-              shown.map(({ holding, rank, cumulativeBps }) => (
-                <tr
-                  key={holding.code}
-                  data-code={holding.code}
-                  data-highlighted={hoveredCode === holding.code ? "true" : undefined}
-                  onMouseEnter={() => onHover?.(holding.code)}
-                  onMouseLeave={() => onHover?.(null)}
-                  onFocus={() => onHover?.(holding.code)}
-                  onBlur={() => onHover?.(null)}
-                  onClick={() => onPick(holding)}
-                >
-                  <td className="etf-num etf-rank">{rank}</td>
-                  <td>
-                    <span className="etf-stock-cell">
-                      <button type="button" className="etf-row-name" aria-label={`${holding.name} 연동 차트로 보내기`}>
-                        {holding.name}
-                      </button>
-                      <span className="etf-row-code">{holding.code}</span>
-                    </span>
-                  </td>
-                  <td className="etf-num etf-weight-cell">
-                    <span
-                      className="etf-weight-bar"
-                      style={{ "--weight": holding.weightBps / heaviest } as React.CSSProperties}
-                    />
-                    <span className="etf-weight-value">{formatPercent(holding.weightBps)}</span>
-                  </td>
-                  <td className="etf-num etf-cumulative">{formatPercent(cumulativeBps)}</td>
-                  {showFlow && (
-                    <td className="etf-num etf-hide-m">
-                      <FlowBadge row={changesByCode.get(holding.code)} />
-                    </td>
-                  )}
-                  <td className="etf-ma-cell">
-                    <MaMarks ma={holding.ma} />
-                  </td>
-                  {onReverseStock && (
-                    <td className="etf-num">
-                      <span className="etf-row-actions">
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          aria-label={`${holding.name} 역추적`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onReverseStock(holding.code);
-                          }}
-                        >
-                          역추적
-                        </button>
-                      </span>
-                    </td>
-                  )}
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      ) : (
-        <ul className="etf-holdings-list" aria-label="구성 종목 목록">
-          {shown.length === 0 ? (
-            <li className="etf-holdings-empty">조건에 맞는 종목이 없습니다</li>
-          ) : (
-            shown.map(({ holding, rank, cumulativeBps }) => (
-              <li
-                key={holding.code}
-                className="etf-holding-row"
-                data-code={holding.code}
-                data-highlighted={hoveredCode === holding.code ? "true" : undefined}
+      <ul className="etf-holdings-list" aria-label="구성 종목 목록">
+        {shown.length === 0 ? (
+          <li className="etf-holdings-empty">조건에 맞는 종목이 없습니다</li>
+        ) : (
+          shown.map(({ holding, rank, cumulativeBps }) => (
+            <li
+              key={holding.code}
+              className="etf-holding-row"
+              data-code={holding.code}
+            >
+              <button
+                type="button"
+                className="phone-etf-holding-btn"
+                aria-label={`${holding.name} 담은 ETF 보기`}
+                onClick={() => onReverseStock(holding.code)}
               >
-                <button
-                  type="button"
-                  className="phone-etf-holding-btn"
-                  aria-label={onReverseStock ? `${holding.name} 담은 ETF 보기` : `${holding.name} 보기`}
-                  onClick={() => (onReverseStock ? onReverseStock(holding.code) : onPick(holding))}
-                >
-                  <span className="phone-etf-row-main">
-                    <span className="phone-etf-row-title">
-                      <span className="etf-rank etf-num">{rank}</span> {holding.name}
-                    </span>
-                    <span className="phone-etf-row-sub">
-                      <span className="etf-row-code">{holding.code}</span>
-                      <span className="etf-cumulative etf-num">누적 {formatPercent(cumulativeBps)}</span>
-                      <span className="etf-ma-cell">
-                        <MaMarks ma={holding.ma} />
-                      </span>
+                <span className="phone-etf-row-main">
+                  <span className="phone-etf-row-title">
+                    <span className="etf-rank etf-num">{rank}</span> {holding.name}
+                  </span>
+                  <span className="phone-etf-row-sub">
+                    <span className="etf-row-code">{holding.code}</span>
+                    <span className="etf-cumulative etf-num">누적 {formatPercent(cumulativeBps)}</span>
+                    <span className="etf-ma-cell">
+                      <MaMarks ma={holding.ma} />
                     </span>
                   </span>
-                  <span className="phone-etf-row-side">
-                    <span className="phone-etf-row-val">{formatPercent(holding.weightBps)}</span>
-                    {showFlow && <FlowBadge row={changesByCode.get(holding.code)} />}
-                  </span>
-                </button>
-              </li>
-            ))
-          )}
-        </ul>
-      )}
+                </span>
+                <span className="phone-etf-row-side">
+                  <span className="phone-etf-row-val">{formatPercent(holding.weightBps)}</span>
+                  {showFlow && <FlowBadge row={changesByCode.get(holding.code)} />}
+                </span>
+              </button>
+            </li>
+          ))
+        )}
+      </ul>
       {!isFiltered && sorted.length > VISIBLE_ROWS && (
         <button type="button" className="btn etf-show-all" aria-expanded={all} onClick={() => setAll(!all)}>
           {all ? `상위 ${VISIBLE_ROWS}개만 보기` : `모두 보기 (${sorted.length}개)`}

@@ -104,7 +104,7 @@ export async function measureUiDetails(page: Page): Promise<UiDetails> {
       return false;
     };
     const controlSelector = "button, [role=button], [role=tab], input, select, [role=combobox]";
-    const tileSelector = ".etf-tile, .hm-tile, .mk-tile";
+    const tileSelector = ".eb-tile, .eb-flow-segment, .hm-tile, .mk-tile";
     const sides = [
       ["top", "t"],
       ["right", "r"],
@@ -257,7 +257,7 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
     };
 
     for (const element of body.querySelectorAll("*")) {
-      if (element.closest("svg, canvas, .mk-lines-yaxis, .mk-lines-xaxis") !== null) continue;
+      if (element.closest("svg, canvas, .mk-lines-yaxis, .mk-lines-xaxis, .eb-wall") !== null) continue;
       const group = element.closest(groupSelector);
       if (group !== null) {
         if (!visitedGroups.has(group)) {
@@ -271,7 +271,7 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
         continue;
       }
       if (insideRecordedControl(element) || isHidden(element)) continue;
-      if (element.matches(".mk-swatch, .ui-badge")) {
+      if (element.matches(".mk-swatch, .ui-badge, .symbol-mark")) {
         const box = element.getBoundingClientRect();
         if (isInViewport(box) && !isClipped(box, element.parentElement)) {
           items.push({

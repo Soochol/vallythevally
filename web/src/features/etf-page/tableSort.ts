@@ -7,13 +7,6 @@ export type SortValue = number | string | null | undefined;
 
 export type SortAccessors<T> = Readonly<Record<string, (row: T) => SortValue>>;
 
-export function nextSort(current: SortState | null, key: string): SortState {
-  if (current !== null && current.key === key) {
-    return { key, descending: !current.descending };
-  }
-  return { key, descending: true };
-}
-
 function isMissing(value: SortValue): value is null | undefined {
   return value === null || value === undefined || (typeof value === "number" && !Number.isFinite(value));
 }

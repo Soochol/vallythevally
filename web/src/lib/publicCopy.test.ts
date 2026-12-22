@@ -77,6 +77,7 @@ const BROKER_SELECTION_AND_KEY_SETUP_ALLOWLIST: Readonly<Record<string, string>>
 const NON_COPY_TEXT_HELPER_ALLOWLIST: Readonly<Record<string, string>> = {
   "/src/features/backtest-page/codeText.ts": "python_strategy_source_helper",
   "/src/features/backtest-page/failureText.ts": "rate_limit_retry_formatter",
+  "/src/features/etf-page/desktop/etfText.ts": "etf_number_and_date_formatter",
 };
 
 const ALL_BROKERS: readonly Broker[] = ["kiwoom", "kis"];

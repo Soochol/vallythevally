@@ -147,7 +147,6 @@ export interface PhoneAccumulationViewProps {
   readonly tableQuery: string;
   readonly onTableQueryChange: (next: string) => void;
   readonly onToggleCondition: (key: AccumulationCondition, pressed: boolean) => void;
-  readonly onResetInteraction: () => void;
   readonly onChange: (next: AccumulationUrlState) => void;
   readonly onOpenReverse: (stockCode: string) => void;
 }
@@ -170,7 +169,6 @@ export function PhoneAccumulationView({
   tableQuery,
   onTableQueryChange,
   onToggleCondition,
-  onResetInteraction,
   onChange,
   onOpenReverse,
 }: PhoneAccumulationViewProps) {
@@ -189,7 +187,6 @@ export function PhoneAccumulationView({
             aria-pressed={direction === opt.value}
             onClick={() => {
               if (opt.value === direction) return;
-              onResetInteraction();
               onChange({ ...state, direction: opt.value, filters: [], selected: null, zoom: "all" });
             }}
           >
@@ -204,7 +201,6 @@ export function PhoneAccumulationView({
             aria-pressed={windowOption === opt.value}
             onClick={() => {
               if (opt.value === windowOption) return;
-              onResetInteraction();
               onChange({ ...state, window: opt.value, selected: null });
             }}
           >
@@ -219,7 +215,6 @@ export function PhoneAccumulationView({
             aria-pressed={style === opt.value}
             onClick={() => {
               if (opt.value === style) return;
-              onResetInteraction();
               onChange({ ...state, scope: opt.value, selected: null });
             }}
           >
@@ -245,10 +240,7 @@ export function PhoneAccumulationView({
             <button
               type="button"
               className="phone-etf-chip-btn"
-              onClick={() => {
-                onResetInteraction();
-                onChange(DEFAULT_ACCUMULATION_STATE);
-              }}
+              onClick={() => onChange(DEFAULT_ACCUMULATION_STATE)}
             >
               초기화
             </button>

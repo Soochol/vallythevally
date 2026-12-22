@@ -82,29 +82,11 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
     ],
   },
   {
-    group: "ETF 시장",
+    group: "ETF",
     prepare: prepareBase,
     views: [
-      { name: "etf-accumulation", open: openUrl("/etf?tab=accumulation") },
-      { name: "etf-flows", open: openUrl("/etf?tab=flows") },
-      { name: "etf-reverse", open: openUrl("/etf?tab=reverse&stock=005930") },
-    ],
-  },
-  {
-    group: "ETF 개별",
-    prepare: prepareBase,
-    views: [
-      { name: "etf-holdings", open: openUrl("/etf?code=444200&tab=holdings") },
-      { name: "etf-history", open: openUrl("/etf?code=444200&tab=history") },
-      { name: "etf-shares", open: openUrl("/etf?code=444200&tab=shares") },
-      { name: "etf-similar", open: openUrl("/etf?code=444200&tab=similar") },
-    ],
-  },
-  {
-    group: "ETF 비교",
-    prepare: prepareBase,
-    views: [
-      { name: "etf-overlap", open: openUrl("/etf?tab=overlap&basket=444200,091160") },
+      { name: "etf", open: openUrl("/etf") },
+      { name: "etf-fund", open: openUrl("/etf?code=444200") },
     ],
   },
   {

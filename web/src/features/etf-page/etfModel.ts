@@ -1,4 +1,3 @@
-import type { EtfAccumulationContributor } from "../../api/generated/EtfAccumulationContributor";
 import type { EtfAccumulationDirection } from "../../api/generated/EtfAccumulationDirection";
 import type { EtfAccumulationRow } from "../../api/generated/EtfAccumulationRow";
 import type { EtfChangeKind } from "../../api/generated/EtfChangeKind";
@@ -14,12 +13,19 @@ export type GlobalTabId = "accumulation" | "flows" | "overlap" | "reverse";
 export type FundTabId = "holdings" | "history" | "shares" | "similar";
 export type TabId = GlobalTabId | FundTabId;
 
-export function isGlobalTab(tab: TabId): tab is GlobalTabId {
-  return tab === "accumulation" || tab === "flows" || tab === "overlap" || tab === "reverse";
+export const TAB_IDS: readonly TabId[] = ["accumulation", "flows", "reverse", "holdings", "history", "shares", "similar", "overlap"];
+
+export function tabOf(raw: string | null): TabId {
+  return TAB_IDS.find((id) => id === raw) ?? "holdings";
 }
 
-export function isMarketTab(tab: TabId): boolean {
-  return tab === "accumulation" || tab === "flows" || tab === "reverse";
+export interface DrillBackAction {
+  label: string;
+  onBack: () => void;
+}
+
+export function isGlobalTab(tab: TabId): tab is GlobalTabId {
+  return tab === "accumulation" || tab === "flows" || tab === "overlap" || tab === "reverse";
 }
 
 export type StyleFilter = EtfStyle | "all";
@@ -119,32 +125,6 @@ export function maAlignedCount(ma: EtfMaStates): number {
   return count;
 }
 
-export interface HoldingsBreadth {
-  evaluated: number;
-  above20Pct: number;
-  aligned3Pct: number;
-}
-
-export function holdingsBreadth(holdings: readonly EtfHolding[]): HoldingsBreadth {
-  let evaluated = 0;
-  let above20 = 0;
-  let aligned3 = 0;
-  for (const holding of holdings) {
-    const { ma20, ma60, ma120 } = holding.ma;
-    if (ma20 !== null || ma60 !== null || ma120 !== null) {
-      evaluated += 1;
-      if (ma20 === "above") above20 += 1;
-      if (maAlignedCount(holding.ma) === 3) aligned3 += 1;
-    }
-  }
-  if (evaluated === 0) return { evaluated: 0, above20Pct: 0, aligned3Pct: 0 };
-  return {
-    evaluated,
-    above20Pct: Math.round((above20 / evaluated) * 100),
-    aligned3Pct: Math.round((aligned3 / evaluated) * 100),
-  };
-}
-
 export interface TreemapInput {
   key: string;
   weight: number;
@@ -204,11 +184,6 @@ export function squarify(inputs: readonly TreemapInput[], width: number, height:
     start = end;
   }
   return tiles;
-}
-
-export interface CurvePoint {
-  rank: number;
-  cumulativeBps: number;
 }
 
 export interface RankedHolding<T extends WeightedHolding> {
@@ -299,42 +274,6 @@ export function filterAccumulationRows(
   });
 }
 
-export function netWeightDeltaBps(contributors: readonly EtfAccumulationContributor[]): number {
-  let sum = 0;
-  for (const item of contributors) {
-    sum += (item.afterWeightBps ?? 0) - (item.beforeWeightBps ?? 0);
-  }
-  return sum;
-}
-
-export interface RadarSummary {
-  total: number;
-  edgeStocks: number;
-  trendStocks: number;
-  topRow: EtfAccumulationRow | null;
-}
-
-export function radarSummary(
-  rows: readonly EtfAccumulationRow[],
-  direction: EtfAccumulationDirection = "buy",
-): RadarSummary {
-  let edgeStocks = 0;
-  let trendStocks = 0;
-  let topRow: EtfAccumulationRow | null = null;
-  for (const row of rows) {
-    if (direction === "sell") {
-      if (row.removedEtfCount > 0) edgeStocks += 1;
-      if (isMaInverseAligned(row.ma)) trendStocks += 1;
-      if (topRow === null || row.sellingEtfCount > topRow.sellingEtfCount) topRow = row;
-    } else {
-      if (row.addedEtfCount > 0) edgeStocks += 1;
-      if (maAlignedCount(row.ma) === 3) trendStocks += 1;
-      if (topRow === null || row.buyingEtfCount > topRow.buyingEtfCount) topRow = row;
-    }
-  }
-  return { total: rows.length, edgeStocks, trendStocks, topRow };
-}
-
 export type HistoryKindFilter = "all" | "changed" | "added" | "increased" | "decreased" | "removed" | "buy" | "sell";
 
 export interface DisplayedChangeRow {
@@ -378,12 +317,7 @@ export const formatScale = (scale: number | null): string => (scale === null ? "
 
 export const formatRealChange = (change: number): string => `${change > 0 ? "+" : ""}${(change * 100).toFixed(1)}%`;
 
-export const formatQuantity = (quantity: number | null): string => (quantity === null ? "-" : quantity.toLocaleString("en-US", { maximumFractionDigits: 4 }));
-
 export const formatMedianRealChange = (change: number | null): string => (change === null ? "-" : formatRealChange(change));
-
-export const formatAccumulationPeriod = (fromDate: string | null, toDate: string | null, collectedDays: number): string | null =>
-  fromDate !== null && toDate !== null ? `${fromDate} ~ ${toDate} · 수집일 ${collectedDays}일` : null;
 
 export const formatBuyingSummary = (buyingEtfCount: number, addedEtfCount: number): string =>
   addedEtfCount > 0 ? `${buyingEtfCount}개 (신규 ${addedEtfCount})` : `${buyingEtfCount}개`;
