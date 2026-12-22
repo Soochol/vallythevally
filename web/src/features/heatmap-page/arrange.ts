@@ -33,8 +33,12 @@ export function sortRows(rows: readonly SnapshotRow[], sort: SortMode): Snapshot
   return [...rows].sort(compare);
 }
 
+const UNTRADED_SHARE = 0.01;
+
+const isTraded = (row: SnapshotRow): row is SnapshotRow & { tradedMillionWon: number } => row.tradedMillionWon !== null && row.tradedMillionWon > 0;
+
 export function hasTradedValue(rows: readonly SnapshotRow[]): boolean {
-  return rows.some((row) => row.tradedMillionWon !== null && row.tradedMillionWon > 0);
+  return rows.some(isTraded);
 }
 
 export type TradedState = "known" | "notYet" | "noQuotes";
@@ -47,9 +51,10 @@ export function tradedState(rows: readonly SnapshotRow[]): TradedState {
 export function tileWeights(rows: readonly SnapshotRow[], size: SizeMode): number[] {
   if (size === "equal" || !hasTradedValue(rows)) return rows.map(() => 1);
   const weightOf = size === "even" ? Math.sqrt : (traded: number) => traded;
-  const known = rows.flatMap((row) => (row.tradedMillionWon !== null && row.tradedMillionWon > 0 ? [row.tradedMillionWon] : []));
-  const floor = Math.min(...known);
-  return rows.map((row) => (row.tradedMillionWon !== null && row.tradedMillionWon > 0 ? weightOf(row.tradedMillionWon) : weightOf(floor)));
+  const tradedWeights = rows.filter(isTraded).map((row) => weightOf(row.tradedMillionWon));
+  const tradedTotal = tradedWeights.reduce((sum, weight) => sum + weight, 0);
+  const untraded = Math.min(...tradedWeights, tradedTotal * UNTRADED_SHARE);
+  return rows.map((row) => (isTraded(row) ? weightOf(row.tradedMillionWon) : untraded));
 }
 
 export interface Arrangement {
