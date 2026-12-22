@@ -42,7 +42,7 @@ pub fn phase(now: KstTime) -> MarketOverviewPhase {
 
 pub fn is_sampling_minute(mark: KstTime) -> bool {
     let time = mark.kst_time_of_day();
-    !matches!(mark.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && (REGULAR_OPENS..=REGULAR_CLOSES).contains(&time)
+    !matches!(mark.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && (TRADING_STARTS..=TRADING_ENDS).contains(&time)
 }
 
 pub fn is_futures_sampling_minute(mark: KstTime) -> bool {
@@ -140,12 +140,17 @@ mod tests {
     }
 
     #[test]
-    fn sampling_covers_the_regular_session_minutes_only() {
-        assert!(!is_sampling_minute(at_time(9, 8, 59, 0)));
+    fn sampling_covers_the_extended_trading_minutes_only() {
+        assert!(!is_sampling_minute(at_time(9, 7, 59, 0)));
+        assert!(is_sampling_minute(at_time(9, 8, 0, 0)));
         assert!(is_sampling_minute(at_time(9, 9, 0, 0)));
         assert!(is_sampling_minute(at_time(9, 15, 30, 0)));
-        assert!(!is_sampling_minute(at_time(9, 15, 31, 0)));
+        assert!(is_sampling_minute(at_time(9, 15, 31, 0)));
+        assert!(is_sampling_minute(at_time(9, 19, 59, 0)));
+        assert!(is_sampling_minute(at_time(9, 20, 0, 0)));
+        assert!(!is_sampling_minute(at_time(9, 20, 1, 0)));
         assert!(!is_sampling_minute(at_time(14, 10, 0, 0)));
+        assert!(!is_sampling_minute(at_time(15, 10, 0, 0)));
     }
 
     #[test]

@@ -468,11 +468,11 @@ fn minutes_of(body: &Value) -> Vec<i64> {
 }
 
 #[tokio::test]
-async fn samples_are_taken_every_minute_of_the_regular_session_for_both_markets() {
+async fn samples_are_taken_every_minute_of_the_extended_session_for_both_markets() {
     let dir = tempfile::tempdir().unwrap();
-    let h = Harness::start_with_samples(at(MONDAY, 8, 58, 30), dir.path()).await;
+    let h = Harness::start_with_samples(at(MONDAY, 7, 58, 30), dir.path()).await;
     h.minute().await;
-    assert!(h.market_calls().is_empty(), "08:59에는 정규장이 아니다");
+    assert!(h.market_calls().is_empty(), "07:59에는 거래 시간이 아니다");
     h.minute().await;
     let first = h.market_calls();
     assert_eq!(first.iter().map(|c| c.api_id.as_str()).filter(|id| *id == "ka10051").count(), 2);
@@ -489,8 +489,8 @@ async fn samples_are_taken_every_minute_of_the_regular_session_for_both_markets(
     h.minute().await;
     h.minute().await;
     let body = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
-    assert_eq!(minutes_of(&body), [at(MONDAY, 9, 0, 0).unix(), at(MONDAY, 9, 1, 0).unix(), at(MONDAY, 9, 2, 0).unix()]);
-    assert_eq!(body["points"][0], json!({"at": at(MONDAY, 9, 0, 0).unix(), "individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893, "programEok": 3456.03, "programArbitrageEok": 208.85, "programNonArbitrageEok": 3247.18}));
+    assert_eq!(minutes_of(&body), [at(MONDAY, 8, 0, 0).unix(), at(MONDAY, 8, 1, 0).unix(), at(MONDAY, 8, 2, 0).unix()]);
+    assert_eq!(body["points"][0], json!({"at": at(MONDAY, 8, 0, 0).unix(), "individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893, "programEok": 3456.03, "programArbitrageEok": 208.85, "programNonArbitrageEok": 3247.18}));
     assert_eq!(body["day"], "2026-11-09");
     assert!(body["context"]["receivedAt"].is_i64());
     let kosdaq = h.ok("/api/market-overview/flow/intraday?market=kosdaq").await;
@@ -501,7 +501,7 @@ async fn samples_are_taken_every_minute_of_the_regular_session_for_both_markets(
 #[tokio::test]
 async fn intraday_flow_carries_institution_detail_and_program_split_without_more_ka10051_calls() {
     let dir = tempfile::tempdir().unwrap();
-    let h = Harness::start_sampled(at(MONDAY, 8, 58, 30), dir.path()).await;
+    let h = Harness::start_sampled(at(MONDAY, 7, 58, 30), dir.path()).await;
     let flows = sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893"), ("101_AL", "종합(KOSDAQ)", "+11", "-22", "+33")]);
     let flows = with_institution_detail(with_institution_detail(flows, "001_AL", 100), "101_AL", -50);
     h.fake.respond_with("ka10051", 200, flows);
@@ -514,7 +514,7 @@ async fn intraday_flow_carries_institution_detail_and_program_split_without_more
     assert_eq!(
         body["points"][0],
         json!({
-            "at": at(MONDAY, 9, 0, 0).unix(),
+            "at": at(MONDAY, 8, 0, 0).unix(),
             "individualEok": -8787,
             "foreignEok": 6473,
             "institutionEok": 1893,
@@ -537,11 +537,18 @@ async fn no_sample_is_taken_after_the_close_or_before_kiwoom_is_connected() {
     let dir = tempfile::tempdir().unwrap();
     let h = Harness::start_with_samples(at(MONDAY, 15, 29, 30), dir.path()).await;
     h.minute().await;
-    assert_eq!(h.calls("ka10051").len(), 2, "15:30의 마감 표본까지 받는다");
+    assert_eq!(h.calls("ka10051").len(), 2, "15:30 표본을 받는다");
+    h.minute().await;
+    assert_eq!(h.calls("ka10051").len(), 4, "15:31 애프터마켓 표본도 받는다");
+    h.clock.jump(at(MONDAY, 19, 58, 30).unix() - h.clock.now().unix());
+    h.minute().await;
+    assert_eq!(h.calls("ka10051").len(), 6, "19:59 표본을 받는다");
+    h.minute().await;
+    assert_eq!(h.calls("ka10051").len(), 8, "20:00 마감 표본까지 받는다");
     h.minute().await;
     h.clock.jump(3600);
     h.minute().await;
-    assert_eq!(h.calls("ka10051").len(), 2, "정규장이 끝난 뒤에는 부르지 않는다");
+    assert_eq!(h.calls("ka10051").len(), 8, "20:00 거래가 끝난 뒤에는 부르지 않는다");
 
     let late = tempfile::tempdir().unwrap();
     tokio::time::resume();

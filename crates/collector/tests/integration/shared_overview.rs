@@ -127,6 +127,10 @@ impl FakeKiwoom {
         counts
     }
 
+    fn calls_for(&self, api_id: &str) -> Vec<Value> {
+        self.calls.lock().unwrap().iter().filter(|(id, _)| id == api_id).map(|(_, body)| body.clone()).collect()
+    }
+
     fn days_asked(&self, api_id: &str) -> BTreeSet<String> {
         self.calls.lock().unwrap().iter().filter(|(id, _)| id == api_id).map(|(_, body)| body["base_dt"].as_str().unwrap().to_owned()).collect()
     }
@@ -275,6 +279,10 @@ async fn a_minute_asks_each_card_once_and_past_days_are_kept_until_0745() {
     tick(monday()).await.unwrap();
     let first = kiwoom.counts();
     assert_eq!(first["ka10131"], 4, "연속 매매는 시장마다 매수·매도 한 번씩이다");
+    let program_day_calls = kiwoom.calls_for("ka90010");
+    let program_day_markets: BTreeSet<&str> = program_day_calls.iter().map(|body| body["mrkt_tp"].as_str().unwrap()).collect();
+    assert_eq!(program_day_markets, BTreeSet::from(["P001_AL01", "P101_AL02"]));
+    assert!(program_day_calls.iter().all(|body| body["stex_tp"] == "3"));
     let first_flow_days = kiwoom.days_asked("ka10051");
     assert!(first_flow_days.contains("20261103") && first_flow_days.contains("20261109"), "{first_flow_days:?}");
 
@@ -402,34 +410,40 @@ fn samples_file(shared: &Path, day: &str) -> Vec<Value> {
 }
 
 #[tokio::test(start_paused = true)]
-async fn samples_are_four_per_regular_minute_once_resume_after_a_restart_and_old_files_go() {
+async fn samples_are_four_per_extended_minute_once_resume_after_a_restart_and_old_files_go() {
     let folders = Folders::new();
     let shared = folders.shared();
     std::fs::create_dir_all(shared.join("market-samples")).unwrap();
     std::fs::write(shared.join("market-samples/20261106.jsonl"), "{}\n").unwrap();
-    let clock = Clock::fake(at(monday(), 8, 59, 0));
+    let clock = Clock::fake(at(monday(), 7, 59, 0));
     let kiwoom = FakeKiwoom::default();
     let rest = kiwoom.rest(&clock);
     let name = key("rest-01");
     let job = JobName::IntradaySamples.job();
     let window = job.window();
-    assert_eq!((window.start, window.end), (TimeOfDay::hms(8, 45, 0).unwrap(), TimeOfDay::hms(16, 11, 0).unwrap()));
+    assert_eq!((window.start, window.end), (TimeOfDay::hms(8, 0, 0).unwrap(), TimeOfDay::hms(20, 1, 0).unwrap()));
+    let futures_window = JobName::FuturesSamples.job().window();
+    assert_eq!((futures_window.start, futures_window.end), (TimeOfDay::hms(8, 45, 0).unwrap(), TimeOfDay::hms(16, 11, 0).unwrap()));
     let tick = |job: Arc<dyn SharedJob>| {
         let (rest, shared, clock, name) = (&rest, &shared, &clock, &name);
         async move { run_once(job.as_ref(), Market::Kiwoom(rest), Seat { shared, day: monday(), clock, slice: Slice::WHOLE, peers: &[Broker::Kiwoom], key: name }).await }
     };
 
     tick(job.clone()).await.unwrap();
-    assert_eq!(kiwoom.total(), 0, "정규장 전에는 받지 않는다");
+    assert_eq!(kiwoom.total(), 0, "08:00 전에는 받지 않는다");
     assert!(!shared.join("market-samples/20261106.jsonl").exists(), "07:45 지난 날 파일은 지운다");
 
     clock.jump(60);
     tick(job.clone()).await.unwrap();
     assert_eq!(kiwoom.counts(), BTreeMap::from([("ka10051".to_owned(), 2), ("ka90005".to_owned(), 2)]), "분마다 4건");
+    let program_minute_calls = kiwoom.calls_for("ka90005");
+    let program_minute_markets: BTreeSet<&str> = program_minute_calls.iter().map(|body| body["mrkt_tp"].as_str().unwrap()).collect();
+    assert_eq!(program_minute_markets, BTreeSet::from(["P001_AL01", "P101_AL02"]));
+    assert!(program_minute_calls.iter().all(|body| body["stex_tp"] == "3"));
     let lines = samples_file(&shared, "20261109");
     assert_eq!(lines.len(), 4);
     assert_eq!(lines.iter().map(|line| (line["market"].as_str().unwrap(), line["value"]["kind"].as_str().unwrap())).collect::<BTreeSet<_>>().len(), 4);
-    assert!(lines.iter().all(|line| line["at"] == json!(at(monday(), 9, 0, 0).unix())));
+    assert!(lines.iter().all(|line| line["at"] == json!(at(monday(), 8, 0, 0).unix())));
 
     clock.jump(20);
     tick(job.clone()).await.unwrap();
@@ -442,14 +456,25 @@ async fn samples_are_four_per_regular_minute_once_resume_after_a_restart_and_old
     tick(restarted.clone()).await.unwrap();
     assert_eq!(samples_file(&shared, "20261109").len(), 8, "다음 분은 이어서 쌓는다");
 
+    for (h, m, expected_lines) in [(15, 31, 12), (19, 59, 16), (20, 0, 20)] {
+        clock.jump(at(monday(), h, m, 0).unix() - clock.now().unix());
+        tick(restarted.clone()).await.unwrap();
+        assert_eq!(samples_file(&shared, "20261109").len(), expected_lines, "{h:02}:{m:02}에도 표본을 쌓는다");
+    }
+    kiwoom.forget();
+    clock.jump(60);
+    tick(restarted.clone()).await.unwrap();
+    assert_eq!(kiwoom.total(), 0, "20:01에는 받지 않는다");
+    assert_eq!(samples_file(&shared, "20261109").len(), 20);
+
     let tuesday = monday().add_days(1);
-    clock.jump(at(tuesday, 9, 0, 0).unix() - clock.now().unix());
+    clock.jump(at(tuesday, 8, 0, 0).unix() - clock.now().unix());
     run_once(job.as_ref(), Market::Kiwoom(&rest), Seat { shared: &shared, day: tuesday, clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kiwoom], key: &name }).await.unwrap();
     assert!(shared.join("market-samples/20261109.jsonl").exists(), "관측일이 바뀌어도 직전 거래일 파일 1개는 남긴다");
     assert_eq!(samples_file(&shared, "20261110").len(), 4);
 
     let wednesday = tuesday.add_days(1);
-    clock.jump(at(wednesday, 9, 0, 0).unix() - clock.now().unix());
+    clock.jump(at(wednesday, 8, 0, 0).unix() - clock.now().unix());
     run_once(job.as_ref(), Market::Kiwoom(&rest), Seat { shared: &shared, day: wednesday, clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kiwoom], key: &name }).await.unwrap();
     assert!(!shared.join("market-samples/20261109.jsonl").exists(), "새 거래일이 쌓인 다음 롤오버에서는 그보다 앞선 파일을 지운다");
     assert!(shared.join("market-samples/20261110.jsonl").exists(), "직전 거래일 파일 1개는 남긴다");
@@ -564,10 +589,10 @@ fn kis_samples_job() -> IntradaySamplesJob {
 }
 
 #[tokio::test(start_paused = true)]
-async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_ledger_row_and_skips_futures_without_kis() {
+async fn full_day_collects_futures_in_0845_1610_spot_in_0800_2000_writes_one_ledger_row_and_skips_futures_without_kis() {
     let folders = Folders::new();
     let shared = folders.shared();
-    let clock = Clock::fake(at(monday(), 8, 40, 0));
+    let clock = Clock::fake(at(monday(), 7, 59, 0));
     let kiwoom = FakeKiwoom::default();
     let kiwoom_rest = kiwoom.rest(&clock);
     let kis = FuturesFakeKis::default();
@@ -578,19 +603,19 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
     let kiwoom_key = key("rest-01");
     let kis_key = key("rest-kis");
 
-    let start = at(monday(), 8, 40, 0).unix();
-    let end = at(monday(), 16, 15, 0).unix();
+    let start = at(monday(), 7, 59, 0).unix();
+    let end = at(monday(), 20, 1, 0).unix();
     for minute in (start..=end).step_by(60) {
         let delta = minute - clock.now().unix();
         if delta > 0 {
             clock.jump(delta);
         }
-        run_once(kiwoom_job.as_ref(), Market::Kiwoom(&kiwoom_rest), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice { index: 0, count: 2 }, peers: &peers, key: &kiwoom_key })
-            .await
-            .unwrap();
-        run_once(&kis_job, Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key })
-            .await
-            .unwrap();
+        let (kiwoom_result, kis_result) = tokio::join!(
+            run_once(kiwoom_job.as_ref(), Market::Kiwoom(&kiwoom_rest), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice { index: 0, count: 2 }, peers: &peers, key: &kiwoom_key }),
+            run_once(&kis_job, Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice { index: 1, count: 2 }, peers: &peers, key: &kis_key }),
+        );
+        kiwoom_result.unwrap();
+        kis_result.unwrap();
     }
 
     let lines = samples_file(&shared, "20261109");
@@ -599,9 +624,9 @@ async fn full_day_collects_futures_in_0845_1546_spot_in_0900_1530_writes_one_led
     assert_eq!(futures_times.len(), 446, "08:45~16:10 매분 1건");
     assert_eq!(futures_times.first().copied(), Some(at(monday(), 8, 45, 0).unix()));
     assert_eq!(futures_times.last().copied(), Some(at(monday(), 16, 10, 0).unix()));
-    assert_eq!(spot_times.len(), 391 * 4, "09:00~15:30 매분 4건");
-    assert_eq!(spot_times.iter().copied().min(), Some(at(monday(), 9, 0, 0).unix()));
-    assert_eq!(spot_times.iter().copied().max(), Some(at(monday(), 15, 30, 0).unix()));
+    assert_eq!(spot_times.len(), 721 * 4, "08:00~20:00 매분 4건");
+    assert_eq!(spot_times.iter().copied().min(), Some(at(monday(), 8, 0, 0).unix()));
+    assert_eq!(spot_times.iter().copied().max(), Some(at(monday(), 20, 0, 0).unix()));
 
     let ledger = server::market_overview::ledger_path(&shared);
     let (rows, errors) = server::market_overview::read_records(&ledger).unwrap().unwrap();
@@ -723,7 +748,7 @@ impl broker_io::kis::futures_master::FuturesMasterDownload for SyntheticFuturesM
 async fn split_spot_and_futures_samples_collect_full_day_with_institution_detail_program_split_and_single_futures_ledger() {
     let folders = Folders::new();
     let shared = folders.shared();
-    let clock = Clock::fake(at(monday(), 8, 40, 0));
+    let clock = Clock::fake(at(monday(), 7, 59, 0));
     let kiwoom = FakeKiwoom::default();
     let kiwoom_rest = kiwoom.rest(&clock);
     let kis = FuturesFakeKis::default();
@@ -733,19 +758,19 @@ async fn split_spot_and_futures_samples_collect_full_day_with_institution_detail
     let kiwoom_key = key("rest-01");
     let kis_key = key("rest-kis");
 
-    let start = at(monday(), 8, 40, 0).unix();
-    let end = at(monday(), 16, 15, 0).unix();
+    let start = at(monday(), 7, 59, 0).unix();
+    let end = at(monday(), 20, 1, 0).unix();
     for minute in (start..=end).step_by(60) {
         let delta = minute - clock.now().unix();
         if delta > 0 {
             clock.jump(delta);
         }
-        run_once(spot_job.as_ref(), Market::Kiwoom(&kiwoom_rest), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kiwoom], key: &kiwoom_key })
-            .await
-            .unwrap();
-        run_once(&futures_job, Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kis], key: &kis_key })
-            .await
-            .unwrap();
+        let (spot_result, futures_result) = tokio::join!(
+            run_once(spot_job.as_ref(), Market::Kiwoom(&kiwoom_rest), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kiwoom], key: &kiwoom_key }),
+            run_once(&futures_job, Market::Kis(Some(&kis_rest)), Seat { shared: &shared, day: monday(), clock: &clock, slice: Slice::WHOLE, peers: &[Broker::Kis], key: &kis_key }),
+        );
+        spot_result.unwrap();
+        futures_result.unwrap();
     }
 
     let lines = samples_file(&shared, "20261109");
@@ -754,7 +779,7 @@ async fn split_spot_and_futures_samples_collect_full_day_with_institution_detail
     let futures_flow: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "futures").collect();
     let futures_price: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "futuresPrice").collect();
 
-    assert_eq!(investors.len(), 391 * 2, "09:00~15:30 코스피·코스닥 투자자 표본");
+    assert_eq!(investors.len(), 721 * 2, "08:00~20:00 코스피·코스닥 투자자 표본");
     for row in &investors {
         assert_eq!(
             row["value"]["institution_detail"],
@@ -765,7 +790,7 @@ async fn split_spot_and_futures_samples_collect_full_day_with_institution_detail
             "현물 투자자 표본에 기관 세부 9칸이 모두 들어 있어야 한다"
         );
     }
-    assert_eq!(programs.len(), 391 * 2, "09:00~15:30 코스피·코스닥 프로그램 표본");
+    assert_eq!(programs.len(), 721 * 2, "08:00~20:00 코스피·코스닥 프로그램 표본");
     for row in &programs {
         assert_eq!(row["value"]["arbitrage_million_won"], json!(20_885));
         assert_eq!(row["value"]["non_arbitrage_million_won"], json!(324_718));
@@ -784,14 +809,14 @@ async fn split_spot_and_futures_samples_collect_full_day_with_institution_detail
 async fn legacy_kis_only_intraday_samples_keeps_spot_totals_futures_and_ledger() {
     let folders = Folders::new();
     let shared = folders.shared();
-    let clock = Clock::fake(at(monday(), 8, 40, 0));
+    let clock = Clock::fake(at(monday(), 7, 59, 0));
     let kis = FuturesFakeKis::default();
     let kis_rest = futures_kis_rest(&kis, &clock, folders.data.path());
     let job = IntradaySamplesJob::with_master(Arc::new(SyntheticFuturesMaster));
     let kis_key = key("rest-kis");
 
-    let start = at(monday(), 8, 40, 0).unix();
-    let end = at(monday(), 16, 15, 0).unix();
+    let start = at(monday(), 7, 59, 0).unix();
+    let end = at(monday(), 20, 1, 0).unix();
     for minute in (start..=end).step_by(60) {
         let delta = minute - clock.now().unix();
         if delta > 0 {
@@ -808,9 +833,9 @@ async fn legacy_kis_only_intraday_samples_keeps_spot_totals_futures_and_ledger()
     let futures_flow: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "futures").collect();
     let futures_price: Vec<&Value> = lines.iter().filter(|l| l["value"]["kind"] == "futuresPrice").collect();
 
-    assert_eq!(investors.len(), 391 * 2);
+    assert_eq!(investors.len(), 721 * 2);
     assert!(investors.iter().all(|row| row["value"]["foreign_eok"] == json!(200)));
-    assert_eq!(programs.len(), 391 * 2);
+    assert_eq!(programs.len(), 721 * 2);
     assert!(programs.iter().all(|row| row["value"]["total_million_won"] == json!(345_603)));
     assert_eq!(futures_flow.len(), 446);
     assert_eq!(futures_price.len(), 421);

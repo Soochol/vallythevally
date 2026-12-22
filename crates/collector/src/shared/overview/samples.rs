@@ -24,11 +24,19 @@ use super::{owns, pick_owner, source_of};
 use crate::shared::job::{JobCall, JobError, JobFuture, JobWindow, Market, SharedJob, Slice};
 
 pub(super) const SAMPLES_FOLDER: &str = "market-samples";
-const OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 45, 0) {
+const SPOT_OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 0, 0) {
     Some(time) => time,
     None => unreachable!(),
 };
-const CLOSES_AFTER: TimeOfDay = match TimeOfDay::hms(16, 11, 0) {
+const SPOT_CLOSES_AFTER: TimeOfDay = match TimeOfDay::hms(20, 1, 0) {
+    Some(time) => time,
+    None => unreachable!(),
+};
+const FUTURES_OPENS_AT: TimeOfDay = match TimeOfDay::hms(8, 45, 0) {
+    Some(time) => time,
+    None => unreachable!(),
+};
+const FUTURES_CLOSES_AFTER: TimeOfDay = match TimeOfDay::hms(16, 11, 0) {
     Some(time) => time,
     None => unreachable!(),
 };
@@ -291,7 +299,7 @@ async fn spot_value_of(source: &dyn OverviewSource, market: ApiMarket, kind: Spo
 
 impl SharedJob for IntradaySamplesJob {
     fn window(&self) -> JobWindow {
-        JobWindow { start: OPENS_AT, end: CLOSES_AFTER }
+        JobWindow { start: SPOT_OPENS_AT, end: SPOT_CLOSES_AFTER }
     }
 
     fn brokers(&self) -> &'static [Broker] {
@@ -347,7 +355,7 @@ impl SharedJob for IntradaySamplesJob {
 
 impl SharedJob for FuturesSamplesJob {
     fn window(&self) -> JobWindow {
-        JobWindow { start: OPENS_AT, end: CLOSES_AFTER }
+        JobWindow { start: FUTURES_OPENS_AT, end: FUTURES_CLOSES_AFTER }
     }
 
     fn brokers(&self) -> &'static [Broker] {
