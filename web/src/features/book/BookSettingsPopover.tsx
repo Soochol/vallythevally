@@ -33,6 +33,7 @@ export function BookSettingsPopover({ settings, onChange }: Props) {
       {open && (
         <Popover
           solid
+          settings
           anchor={opener}
           releasesClick={(target) => opener.current?.contains(target) === true}
           onClose={() => setOpen(false)}
@@ -41,7 +42,7 @@ export function BookSettingsPopover({ settings, onChange }: Props) {
           className="od-settings-pop"
           data-testid="book-settings"
         >
-          <PopoverFrame head={{ title: "10호가 설정", aside: "호가주문창에도 적용" }}>
+          <PopoverFrame head={{ title: "10호가 설정" }}>
             <PopGroup label="호가">
               <LadderSpacingField
                 value={settings.ladderDensity}
@@ -51,7 +52,6 @@ export function BookSettingsPopover({ settings, onChange }: Props) {
               <PopSwitchRow label="구분선" checked={settings.divider} onChange={(divider) => onChange({ ...settings, divider })} />
               <PopSwitchRow
                 label="호가 사이 빈 가격 건너뛰기"
-                description="매도·매수 10단씩 채웁니다"
                 checked={settings.skipSpreadGap}
                 onChange={(skipSpreadGap) => onChange({ ...settings, skipSpreadGap })}
               />

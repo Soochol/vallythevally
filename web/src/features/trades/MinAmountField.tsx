@@ -95,7 +95,7 @@ export function MinAmountField({ inputRef, focusOnOpen = null, resetEpoch = 0 }:
   };
 
   return (
-    <PopGroup ref={fieldRef} label="걸러 보기 · 모든 체결창" data-testid="trade-min-field">
+    <PopGroup ref={fieldRef} label="걸러 보기" data-testid="trade-min-field">
       <PopRow label="최소 금액">
         <Segmented<MinChoice>
           label="최소 체결 금액"

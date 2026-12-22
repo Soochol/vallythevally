@@ -13,9 +13,7 @@
 .cs-content { grid-row:1; grid-column:2; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; background:transparent; }
 .cs-pane-scroll { flex:1; min-height:0; overflow:auto; padding:var(--ctrl-pad); }
 .cs-pane-head { display:flex; align-items:flex-start; justify-content:space-between; gap:var(--ctrl-gap); margin-bottom:var(--ctrl-pad); }
-.cs-pane-title-wrap { display:flex; flex-direction:column; gap:var(--s0); min-width:0; }
 .cs-pane-title { font-size:var(--ctrl-fs-m); font-weight:600; color:var(--text); }
-.cs-pane-desc { font-size:var(--ctrl-fs-sub); color:var(--text-3); }
 .cs-group { display:flex; flex-direction:column; gap:var(--ctrl-gap); }
 .cs-divider { height:1px; background:transparent; margin:var(--s0) 0; }
 .cs-row { display:flex; align-items:center; gap:var(--ctrl-gap); min-height:var(--ctrl-row); }

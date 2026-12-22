@@ -1,4 +1,3 @@
-import { useId } from "react";
 import { densityLabel, densitySpec, type Density } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { Segmented } from "../market-window/parts";
@@ -8,7 +7,6 @@ import { LADDER_DENSITY_LABEL, LADDER_SPACING_MODES, ladderSpacingMode, resolveL
 
 interface Props {
   readonly value: LadderSpacing;
-  readonly title?: string;
   readonly onChange: (value: LadderSpacing) => void;
 }
 
@@ -17,26 +15,18 @@ export const ladderMetrics = (density: Density): string => {
   return `${spec.ladderRowPx}px 줄 · 글자 ${spec.rowFontPx}px`;
 };
 
-const ladderSpacingNote = (value: LadderSpacing, listDensity: Density): string =>
-  value === "auto"
-    ? `목록 밀도(${densityLabel(listDensity)})를 따라 ${ladderMetrics(listDensity)}입니다`
-    : `${densityLabel(value)} 고정 · 목록 밀도와 무관하게 ${ladderMetrics(value)}입니다`;
-
-export function LadderSpacingField({ value, title, onChange }: Props) {
-  const noteId = useId();
+export function LadderSpacingField({ value, onChange }: Props) {
   const listDensity = useDensity();
   const resolved = resolveLadderDensity(value, listDensity);
-  const note = ladderSpacingNote(value, listDensity);
 
   return (
     <>
-      <PopRow label={LADDER_DENSITY_LABEL} title={title}>
+      <PopRow label={LADDER_DENSITY_LABEL}>
         <Segmented
           label={LADDER_DENSITY_LABEL}
           options={LADDER_SPACING_MODES}
           value={ladderSpacingMode(value)}
           className="od-spacing-seg"
-          describedBy={noteId}
           onChange={(mode) => onChange(mode === "auto" ? "auto" : resolved)}
         />
       </PopRow>
@@ -50,7 +40,6 @@ export function LadderSpacingField({ value, title, onChange }: Props) {
           />
         </div>
       )}
-      <p id={noteId} className="od-settings-note">{note}</p>
     </>
   );
 }

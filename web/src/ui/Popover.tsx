@@ -43,9 +43,10 @@ interface Props extends HTMLAttributes<HTMLDivElement> {
   backdrop?: boolean;
   blockChartKeys?: boolean;
   solid?: boolean;
+  settings?: boolean;
   onClose(reason: "escape" | "outside"): void;
 }
-export function Popover({ panelRef, isInside, releasesClick, anchor, focusTarget, point, anchorRect, placement, focus, restoreFocus, dismiss, follow, minTop, backdrop, blockChartKeys, solid, onClose, className = "", ...props }: Props) {
+export function Popover({ panelRef, isInside, releasesClick, anchor, focusTarget, point, anchorRect, placement, focus, restoreFocus, dismiss, follow, minTop, backdrop, blockChartKeys, solid, settings, onClose, className = "", ...props }: Props) {
   const localPanel = useRef<HTMLDivElement>(null);
   const panel = panelRef ?? localPanel;
   const opener = useRef(typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -81,7 +82,7 @@ export function Popover({ panelRef, isInside, releasesClick, anchor, focusTarget
   }, []);
   return (
     <LayerEscapeContext.Provider value={registerEscape}>
-      <div ref={panel} popover="manual" tabIndex={-1} data-solid={solid ? "" : undefined} className={`ui-popover ${className}`} {...props} />
+      <div ref={panel} popover="manual" tabIndex={-1} data-solid={solid ? "" : undefined} data-settings={settings ? "" : undefined} className={`ui-popover ${className}`} {...props} />
     </LayerEscapeContext.Provider>
   );
 }

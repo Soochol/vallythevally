@@ -18,7 +18,7 @@ import { TextButton } from "../ui/WindowRows";
 import type { WindowId } from "../../layout/kinds";
 import { applyPeriodSettingsToAllWithUndo } from "./applyAll";
 import { DayLevelsSection } from "./DayLevelsSection";
-import { CHART_SETTINGS_SECTIONS, sectionDescription, type ChartSettingsSectionId } from "./menus";
+import { CHART_SETTINGS_SECTIONS, type ChartSettingsSectionId } from "./menus";
 
 const BAR_PRESETS = [null, 60, 120, 240, 480] as const;
 const STYLE_OPTIONS = (Object.entries(CHART_STYLE_LABEL) as [ChartStyle, string][]).map(([value, label]): SegmentedOption<ChartStyle> => ({ value, label }));
@@ -189,7 +189,6 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
           inputValue={settings.visibleBars === null ? "" : String(settings.visibleBars)}
           presetValue={String(settings.visibleBars)}
           options={BAR_PRESET_OPTIONS}
-          note="자동: 분봉은 봉 간격 3px 이상, 왼쪽 끝은 장 시작에 맞춤"
           onCommitText={(text) => {
             if (text.trim() === "") return setVisibleBars(cellId, null);
             const bars = clampVisibleBars(Number(text));
@@ -291,10 +290,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
       <div className="cs-pane-scroll">
         {!embedded && (
           <header className="cs-pane-head">
-            <div className="cs-pane-title-wrap">
-              <h3 id={`${id}-${activeSection}`} className="cs-pane-title">{currentMeta.label}</h3>
-              <p className="cs-pane-desc">{sectionDescription(activeSection, cell.period)}</p>
-            </div>
+            <h3 id={`${id}-${activeSection}`} className="cs-pane-title">{currentMeta.label}</h3>
           </header>
         )}
         {renderForm()}
@@ -354,7 +350,7 @@ function BarPresetControl({
   inputValue: string;
   presetValue: string;
   options: readonly SegmentedOption<string>[];
-  note: string;
+  note?: string;
   noteLive?: boolean;
   onCommitText(text: string): void;
   onSelectPreset(value: string): void;
@@ -403,7 +399,7 @@ function BarPresetControl({
           onSelectPreset(value);
         }}
       />
-      <p className="cs-note" aria-live={noteLive ? "polite" : undefined}>{note}</p>
+      {note !== undefined && <p className="cs-note" aria-live={noteLive ? "polite" : undefined}>{note}</p>}
     </>
   );
 }

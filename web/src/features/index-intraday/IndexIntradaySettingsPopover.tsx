@@ -85,6 +85,7 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
     <Popover
       anchor={anchor}
       solid
+      settings
       placement="bottom"
       minTop={belowTopbar}
       releasesClick={(target) => anchor.current?.contains(target) === true}
@@ -94,7 +95,7 @@ export function IndexIntradaySettingsPopover({ windowId, anchor }: { windowId: W
       onClose={close}
     >
       <PopoverFrame
-        head={{ title: "지수 당일 설정", aside: "바꾸면 바로 적용" }}
+        head={{ title: "지수 당일 설정" }}
         footer={hasCustomizedStyles ? <TextButton onClick={() => patchView({ styles: undefined })}>선 기본값으로</TextButton> : undefined}
       >
         {SHOWN_INDEX_SERIES.map((seriesId) => {

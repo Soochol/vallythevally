@@ -225,8 +225,8 @@ function OrderBody({
   }, [footer.view, afterHoursGate, closes, buyRatioActive, buying, quantity, capabilities, data.afterHoursGroups, canOrder, commands.cancelOrders, commands.cancelOne, commands.placeAfterHours]);
   const hasHolding = holding !== null;
   const settingsPopover = useMemo(
-    () => <OrderSettingsPopover settings={settings} venue={orderVenue} routes={supportedRoutes(route.capabilities)} mock={mock} nxtNotTraded={nxtNotTraded} holding={hasHolding} onChange={setSettings} />,
-    [settings, orderVenue, route.capabilities, mock, nxtNotTraded, hasHolding, setSettings],
+    () => <OrderSettingsPopover settings={settings} venue={orderVenue} routes={supportedRoutes(route.capabilities)} mock={mock} nxtNotTraded={nxtNotTraded} onChange={setSettings} />,
+    [settings, orderVenue, route.capabilities, mock, nxtNotTraded, setSettings],
   );
   const bandFunds = useMemo(
     () => <BuyableChip account={accountRef} accountText={accountText} balance={data.balance} orderable={data.orderable} funding={funding} credit={data.credit} buyableProblem={data.buyableProblem} view={holdingView} />,
