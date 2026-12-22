@@ -3,6 +3,7 @@ import { DataAgeNote } from "../data-age/DataAgeNote";
 import { formatLevel, signedRate } from "../market-page/marketFormat";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { Sparkline } from "../phone-ui/Sparkline";
+import { FUTURES_GROUP_NOTE, type TickerItem } from "../status/indexTicker";
 import type { HomeIndexSummaryRow } from "./homeModel";
 
 const SPARK_WIDTH = 160;
@@ -11,9 +12,11 @@ const SPARK_HEIGHT = 40;
 export function HomeIndexCards({
   rows,
   receivedAt,
+  futures,
 }: {
   readonly rows: readonly HomeIndexSummaryRow[];
   readonly receivedAt: number | null;
+  readonly futures: readonly TickerItem[];
 }) {
   const sendSymbol = useSendSymbol();
   const hasData = rows.some((row) => (row.kind === "index" ? row.level !== null : row.hasData));
@@ -70,6 +73,27 @@ export function HomeIndexCards({
           ),
         )}
       </ul>
+      {futures.length > 0 && (
+        <div className="home-futures" aria-label={`${FUTURES_GROUP_NOTE.lead} · ${FUTURES_GROUP_NOTE.trail}`} role="group">
+          <p className="home-futures-title">
+            <span>{FUTURES_GROUP_NOTE.lead}</span>
+            <span className="home-futures-delay">{FUTURES_GROUP_NOTE.trail}</span>
+          </p>
+          <ul className="home-futures-cards">
+            {futures.map((item) => (
+              <li key={item.id}>
+                <div className="home-futures-card" data-home-futures={item.id}>
+                  <span className="home-futures-name">{item.label}</span>
+                  <span className="home-futures-rate num" data-tone={item.tone}>
+                    {item.rateText ?? "—"}
+                  </span>
+                  <span className="home-futures-val num">{item.priceText}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </section>
   );
 }
