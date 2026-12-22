@@ -9,7 +9,7 @@ import { preloadWhenIdle } from "./features/shell/idlePreload";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
 import { useHiddenWorkspaceKeys } from "./features/page-rail/useHiddenWorkspaceKeys";
-import { isCardlessPage, isContentPage, pageOfPath, type PageId } from "./features/page-rail/pages";
+import { isCardlessPage, isContentPage, pageOfPath, usesPageBackground, type PageId } from "./features/page-rail/pages";
 import { recordVisitedScreen } from "./features/requests/screenTracker";
 import { loadKiwoomLink } from "./session/system";
 import { useSymbolInfo } from "./api/queries";
@@ -78,7 +78,7 @@ export function ChartRoute() {
   useEffect(() => preloadWhenIdle([SearchDialog.preload, ScreenDialog.preload, preloadShellDialogs, preloadChartPops]), []);
   return (
     <RouteShell overlaysEnabled={!restoring} accountDialogs={!showLandingOverlay}>
-      {restoring ? <ShellSkeleton restoring={restoring} /> : <ChartScreen page={page} />}
+      {restoring ? <ShellSkeleton restoring={restoring} pageBackground={desktop && usesPageBackground(page)} /> : <ChartScreen page={page} />}
       {showLandingOverlay && <div className="fixed inset-0 z-[var(--z-dialog)] bg-bg"><Landing /></div>}
     </RouteShell>
   );
@@ -179,6 +179,7 @@ function ChartScreen({ page }: { page: PageId }) {
   return (
     <div
       inert={hideShellForLanding}
+      data-page-bg={desktop && usesPageBackground(page) ? "" : undefined}
       data-cardless={desktop && isCardlessPage(page) ? "" : undefined}
       className={
         "app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg" +

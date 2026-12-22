@@ -67,6 +67,8 @@ const CARDLESS_PAGES: ReadonlySet<PageId> = new Set<PageId>(["market"]);
 
 export const isCardlessPage = (id: PageId): boolean => CARDLESS_PAGES.has(id);
 
+export const usesPageBackground = (id: PageId): boolean => id === "workspace" || isCardlessPage(id);
+
 export type NonWorkspacePageId = Exclude<PageId, "workspace">;
 
 export type ContentPageId = "market" | "heatmap" | "etf" | "board" | "requests" | "journal" | "backtest" | "ops";

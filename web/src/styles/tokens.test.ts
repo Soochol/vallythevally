@@ -540,10 +540,17 @@ describe("공통 치수 토큰", () => {
     }
   });
 
-  it("카드 없는 페이지 바탕 --page-bg는 다크에서 --bg, 화이트에서 흰색이고 종목 찾기 칸은 그 바탕과 다른 면이다", () => {
-    const pageTokens = (theme: (typeof THEME_KEYS)[number]) => ["--page-bg", "--page-find-bg"].map((name) => parseThemeProperties(tokensCss, theme).get(name));
-    expect(pageTokens("editorial-dark")).toEqual(["var(--bg)", "var(--surface)"]);
-    expect(pageTokens("editorial-light")).toEqual(["#FFFFFF", "var(--raised)"]);
+  it("데스크톱 페이지 바탕 --page-bg는 정한 값이고 창 면이 1.04~1.06:1만큼 밝다", () => {
+    const pageBg = { "editorial-dark": "#0F1215", "editorial-light": "#F9FAFB" } as const;
+    for (const theme of THEME_KEYS) {
+      const properties = parseThemeProperties(tokensCss, theme);
+      const surface = parseColor(properties.get("--surface")!);
+      const background = parseColor(properties.get("--page-bg")!);
+      expect(properties.get("--page-bg"), theme).toBe(pageBg[theme]);
+      expect(surface.r, theme).toBeGreaterThan(background.r);
+      expect(contrastRatio(surface, background), theme).toBeGreaterThanOrEqual(1.04);
+      expect(contrastRatio(surface, background), theme).toBeLessThanOrEqual(1.06);
+    }
   });
 
   it("글자 크기 단은 정한 값이다", () => {

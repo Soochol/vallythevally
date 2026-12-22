@@ -1,22 +1,22 @@
 import type { Page } from "@playwright/test";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { main, section } from "./fixtures/market-page";
-import { expect, test } from "./harness";
+import { DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import { CLOCK, useLook } from "./ui-audit-data";
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: CLOCK });
 
 const THEMES = [
-  { theme: "editorial-dark", workspace: "rgb(10, 11, 13)", page: "rgb(10, 11, 13)", find: "rgb(21, 24, 28)" },
-  { theme: "editorial-light", workspace: "rgb(240, 242, 245)", page: "rgb(255, 255, 255)", find: "rgb(230, 233, 237)" },
+  { theme: "editorial-dark", shared: "rgb(15, 18, 21)", home: "rgb(10, 11, 13)", window: "rgb(21, 24, 28)", find: "rgb(38, 43, 50)" },
+  { theme: "editorial-light", shared: "rgb(249, 250, 251)", home: "rgb(240, 242, 245)", window: "rgb(255, 255, 255)", find: "rgb(230, 233, 237)" },
 ] as const;
-const FRAME_SURFACES = [".app-shell", ".desktop-topbar", ".page-rail", ".page-stage"] as const;
+const FRAME_SURFACES = [".app-shell", ".desktop-topbar", ".page-rail"] as const;
 const CARD_BOXES = ".mk-card, .mk-mcol, .mk-quad-col, .mk-dt, .mk-disc-list";
 
 const backgroundOf = (page: Page, selector: string) => page.locator(selector).first().evaluate((element) => getComputedStyle(element).backgroundColor);
 
-async function expectFrameSurfaces(page: Page, color: string): Promise<void> {
-  for (const selector of FRAME_SURFACES) await expect.poll(() => backgroundOf(page, selector), selector).toBe(color);
+async function expectSurfaces(page: Page, selectors: readonly string[], color: string): Promise<void> {
+  for (const selector of selectors) await expect.poll(() => backgroundOf(page, selector), selector).toBe(color);
 }
 
 async function openMarket(page: Page): Promise<void> {
@@ -44,23 +44,40 @@ async function contentBox(page: Page) {
   });
 }
 
-for (const { theme, workspace, page: pageColor, find } of THEMES) {
-  test(`${theme}: 카드 없는 페이지는 둘레까지 한 바탕이고 다른 페이지와 차트로 가면 원래 바탕으로 돌아온다`, async ({ page, scenario }) => {
+for (const { theme, shared, home, window: windowColor, find } of THEMES) {
+  test(`${theme}: 시장 종합과 차트는 둘레까지 같은 바탕을 쓰고 창 면만 다르며 홈은 원래 바탕을 쓴다`, async ({ page, scenario }) => {
     await useLook(page, theme);
     serveMarketRankings(scenario);
     await openMarket(page);
-    await expectFrameSurfaces(page, pageColor);
+    await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     await expect.poll(() => backgroundOf(page, ".page-find")).toBe(find);
 
     const rail = page.getByRole("navigation", { name: "옆 막대" });
-    await rail.getByRole("link", { name: "ETF", exact: true }).click();
-    await expect(page.getByRole("main", { name: "ETF", exact: true })).toBeVisible();
-    await expectFrameSurfaces(page, workspace);
     await rail.getByRole("link", { name: "차트", exact: true }).click();
     await expect(page.locator(".page-stage")).toHaveCount(0);
     await expect(page.locator("[data-cardless]")).toHaveCount(0);
-    await expect.poll(() => backgroundOf(page, ".app-shell")).toBe(workspace);
+    await expectSurfaces(page, [...FRAME_SURFACES, ".drawing-toolbar"], shared);
+    await expectSurfaces(page, [".window-frame", ".window-frame[data-kind=chart]"], windowColor);
+    await expect.poll(() => backgroundOf(page, ".shell-search")).toBe(find);
+
+    await rail.getByRole("link", { name: "홈", exact: true }).click();
+    await expect(page.locator("[data-page-bg]")).toHaveCount(0);
+    await expect.poll(() => backgroundOf(page, ".app-shell")).toBe(home);
   });
+
+  for (const path of ["/", "/market"]) {
+    test(`${theme}: ${path}를 처음 여는 동안 뼈대 화면도 같은 바탕이다`, async ({ page, scenario }) => {
+      await useLook(page, theme);
+      const held = scenario.hold((url, request) => request.method() === "GET" && url.pathname.startsWith("/api/layouts/"));
+      await page.goto(path);
+      await held.received;
+      await expect(page.locator("[data-shell-skeleton]")).toBeVisible();
+      await expectSurfaces(page, FRAME_SURFACES, shared);
+      held.reply({ body: scenario.documents.layout(DEFAULT_LAYOUT_ID) });
+      await expect(page.locator("[data-shell-skeleton]")).toHaveCount(0);
+      await expectSurfaces(page, FRAME_SURFACES, shared);
+    });
+  }
 }
 
 test("카드 상자가 없고 굵기 700은 28·24·18px 제목에만 쓴다", async ({ page, scenario }) => {
