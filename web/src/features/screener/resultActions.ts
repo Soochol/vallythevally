@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { symbolInfoQuery } from "../../api/queries";
-import { initialColorsFor } from "../../chart/indicators/kinds";
+import { defaultWidthFor, initialColorsFor, type QuoteRatioSpec, type QuoteTotalsSpec } from "../../chart/indicators/kinds";
 import { nextColor } from "../indicator-dialog/indicatorForm";
 import type { MinuteScreenPeriod } from "../../lib/screener";
 import { isIntraday } from "../../lib/time";
@@ -19,6 +19,7 @@ export interface MinuteOpenSync {
   readonly jumpDate?: KstDate | null;
   readonly venue?: "krx";
   readonly quoteTotalsShares?: boolean;
+  readonly quoteRatio?: boolean;
 }
 
 export interface ResultOpenOptions {
@@ -77,22 +78,22 @@ function targetCharts(sender: WindowId | null, cellId: WindowId, opts?: { readon
   return unlocked(active) ? [active] : [];
 }
 
-function ensureQuoteTotalsShares(chartId: WindowId): void {
+function ensureQuoteIndicator(chartId: WindowId, spec: QuoteTotalsSpec | QuoteRatioSpec): void {
   const chart = chartWindows(useLayoutStore.getState().layout).find((w) => w.id === chartId);
   if (!chart) return;
-  const spec = { kind: "quoteTotals", unit: "shares" } as const;
-  const existing = chart.chartSettings.indicators.find((ind) => ind.spec.kind === "quoteTotals");
+  const existing = chart.chartSettings.indicators.find((ind) => ind.spec.kind === spec.kind);
   if (!existing) {
     useLayoutStore.getState().addIndicator(
       chartId,
       spec,
-      { colors: initialColorsFor(spec, nextColor(chart.chartSettings.indicators)), width: 1 },
+      { colors: initialColorsFor(spec, nextColor(chart.chartSettings.indicators)), width: defaultWidthFor(spec.kind) },
       "panel",
     );
     return;
   }
-  if (existing.spec.kind === "quoteTotals" && existing.spec.unit === "shares" && existing.visible) return;
-  useLayoutStore.getState().updateIndicator(chartId, existing.id, { spec, visible: true });
+  const sameSpec = spec.kind === "quoteRatio" || (existing.spec.kind === "quoteTotals" && existing.spec.unit === spec.unit);
+  if (sameSpec && existing.visible) return;
+  useLayoutStore.getState().updateIndicator(chartId, existing.id, sameSpec ? { visible: true } : { spec, visible: true });
 }
 
 function scheduleAfterOpen(seq: number, action: () => void) {
@@ -145,7 +146,8 @@ export async function openResult(
     for (const chart of targetCharts(sender, cellId)) {
       const chartId = chart.id;
       useLayoutStore.getState().setPeriod(chartId, minuteSync.period);
-      if (minuteSync.quoteTotalsShares) ensureQuoteTotalsShares(chartId);
+      if (minuteSync.quoteTotalsShares) ensureQuoteIndicator(chartId, { kind: "quoteTotals", unit: "shares" });
+      if (minuteSync.quoteRatio) ensureQuoteIndicator(chartId, { kind: "quoteRatio" });
       if (minuteSync.jumpDate) {
         const jumpDate = minuteSync.jumpDate;
         scheduleAfterOpen(seq, () => void jumpCellToDate(chartId, jumpDate));

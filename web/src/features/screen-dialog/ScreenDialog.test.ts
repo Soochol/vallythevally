@@ -140,7 +140,7 @@ test("잘못된 칸은 그 칸에 표시되고 줄 아래에 칸 이름과 이�
 test("종류 검색은 묶음별로 모든 조건을 보이고, 문장 맨 앞 종류 낱말이 지금 종류다", () => {
   const markup = markupOf(addCondition(draftOf(null)));
   const groups = KIND_GROUPS.map((group) => [group.label, conditionChoices("").filter((choice) => choice.group === group.label).map((choice) => choice.label)]);
-  expect(conditionChoices("")).toHaveLength(30);
+  expect(conditionChoices("")).toHaveLength(31);
   expect(groups).toEqual([
     ["순위", ["거래대금 순위", "거래량 순위", "상승률 순위", "하락률 순위"]],
     ["가격", ["신고가", "신저가", "값 범위", "등락률", "고점·저점 거리"]],
@@ -148,7 +148,7 @@ test("종류 검색은 묶음별로 모든 조건을 보이고, 문장 맨 앞 �
     ["이동평균", ["이평 위치", "이평 배열", "이평 교차"]],
     ["보조지표", ["RSI", "MACD", "스토캐스틱", "볼린저 밴드", "일목균형표"]],
     ["수급·미시", ["프로그램 순매수", "고래 순매수", "VI 발동 이력"]],
-    ["호가 (분봉)", ["호가벽 도달", "호가 총잔량 우위"]],
+    ["호가 (분봉)", ["호가벽 도달", "호가 총잔량 우위", "호가비"]],
     ["종목", ["시가총액"]],
   ]);
   expect(markup).toMatch(new RegExp(`aria-label="조건 1 종류"[^>]*>${CHOICE_LABEL.new_high}<svg`));
@@ -197,7 +197,7 @@ test("모든 봉 조건과 거래 신고 항목은 최근 기간을 세부 값 �
     for (const kind of kinds) {
       const picked = changeKind(addCondition(draftOf(null)), 0, kind);
       const line = picked.conditions[0]!;
-      const periods = line.kind === "quote_wall" || line.kind === "quote_totals" ? (["1m", "5m", "15m"] as const) : (["D", "W", "M"] as const);
+      const periods = line.kind === "quote_wall" || line.kind === "quote_totals" || line.kind === "quote_ratio" ? (["1m", "5m", "15m"] as const) : (["D", "W", "M"] as const);
       for (const period of periods) {
         const markup = markupOf(editCondition(picked, { ...line, period, recentBars: "260" }));
         const labels = labelsIn(markup).filter((label) => label.startsWith("조건 1 "));

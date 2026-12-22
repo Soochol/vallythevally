@@ -164,6 +164,30 @@ test("총잔량 조건 결과 열기는 거래소를 KRX로 바꾸고 차트에 
   expect(updated[0]!.visible).toBe(true);
 });
 
+test("호가비 조건 결과 열기는 거래소를 KRX로 바꾸고 차트에 호가비 지표를 켠 뒤 중복 없이 복원한다", async () => {
+  const query = client();
+  query.setQueryData(["symbol", "000660"], symbol("000660"));
+  query.setQueryData(["symbol", "035420"], symbol("035420"));
+
+  await openResult(query, "000660", null, { period: "5m", venue: "krx", quoteRatio: true });
+  expect(useUiStore.getState().prefs.venue).toBe("krx");
+  expect(cell()).toMatchObject({ symbol: "000660", period: "5m" });
+  const added = cell().chartSettings.indicators.find((ind) => ind.spec.kind === "quoteRatio");
+  expect(added?.spec).toEqual({ kind: "quoteRatio" });
+  expect(added?.style.width).toBe(2);
+  expect(added?.visible).toBe(true);
+
+  useLayoutStore.getState().updateIndicator(CELL, added!.id, { visible: false });
+  await openResult(query, "035420", null, { period: "15m", venue: "krx", quoteRatio: true });
+  const restored = cell().chartSettings.indicators.filter((ind) => ind.spec.kind === "quoteRatio");
+  expect(restored).toHaveLength(1);
+  expect(restored[0]!.id).toBe(added!.id);
+  expect(restored[0]!.visible).toBe(true);
+
+  await openResult(query, "000660", null, { period: "5m", venue: "krx", quoteRatio: true });
+  expect(cell().chartSettings.indicators.filter((ind) => ind.spec.kind === "quoteRatio")).toHaveLength(1);
+});
+
 test("과거 결과 열기는 일봉 차트에 focusCellMatchedDay, 분봉 차트에 jumpCellToDate를 호출하며 차트 주기를 바꾸지 않고 잠긴 창·다른 연동 색은 건드리지 않는다", async () => {
   const focusSpy = vi.spyOn(matchedDayAction, "focusCellMatchedDay").mockImplementation(() => {});
   const layoutStore = useLayoutStore.getState();

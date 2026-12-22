@@ -128,13 +128,14 @@ test("종류를 바꾸면 봉 주기와 봉 범위는 남고 나머지는 그 �
     rank: { kind: "rank", by: "traded_value", within: 50 },
     quote_wall: { kind: "quote_wall", period: "5m", recentBars: 3, side: "ask", basis: "same", test: "fresh_reach", minWallWon: 100_000_000 },
     quote_totals: { kind: "quote_totals", period: "5m", recentBars: 3, mode: "buy_dominant", minRatio: null, minTotalWon: null },
+    quote_ratio: { kind: "quote_ratio", period: "5m", recentBars: 3, test: { kind: "range", min: 1.5, max: null }, minTotalWon: null },
   };
   for (const kind of Object.keys(expected) as ConditionKind[]) {
     const changed = changeKind(start, 0, kind);
     expect(conditionOf(firstLine(changed))).toEqual(expected[kind]);
     const reverted = conditionOf(firstLine(changeKind(changed, 0, "new_high")));
     const expectedReverted =
-      kind === "quote_wall" || kind === "quote_totals"
+      kind === "quote_wall" || kind === "quote_totals" || kind === "quote_ratio"
         ? { kind: "new_high", period: "5m", recentBars: 3, field: "high", n: 60 }
         : expected.new_high;
     expect(reverted).toEqual(expectedReverted);
@@ -177,7 +178,7 @@ test("종류 메뉴는 순위, 가격, 거래, 이동평균, 보조지표, 수�
     ["이동평균", ["ma_position", "ma_alignment", "ma_cross"]],
     ["보조지표", ["rsi", "macd", "stochastic", "bollinger", "ichimoku"]],
     ["수급·미시", ["program_net_buy", "whale_net_buy", "vi_triggered"]],
-    ["호가 (분봉)", ["quote_wall", "quote_totals"]],
+    ["호가 (분봉)", ["quote_wall", "quote_totals", "quote_ratio"]],
     ["종목", ["market_cap"]],
   ]);
 });
@@ -589,6 +590,26 @@ test("호가벽 도달과 호가 총잔량 우위는 분봉으로 자동 전환�
   expect(errorsIn({ ...totalsLine, minRatioEnabled: true, minRatio: "0.8" })).toEqual({ minRatio: "1 이상의 수를 넣으세요" });
   expect(errorsIn({ ...totalsLine, minTotalEnabled: true, minTotalEok: "0" })).toEqual({ minTotalEok: "0보다 큰 수를 넣으세요" });
 
+  const ratioDraft = changeKind(oneLine(), 0, "quote_ratio");
+  const ratioLine = firstLine(ratioDraft);
+  expect(ratioLine.period).toBe("5m");
+  expect(conditionOf(ratioLine)).toEqual({
+    kind: "quote_ratio",
+    period: "5m",
+    recentBars: 1,
+    test: { kind: "range", min: 1.5, max: null },
+    minTotalWon: null,
+  });
+  if (ratioLine.kind !== "quote_ratio") throw new Error("quote_ratio여야 한다");
+  expect(errorsIn({ ...ratioLine, period: "D" })).toEqual({ period: "분봉 주기에서만 쓸 수 있습니다" });
+  expect(errorsIn({ ...ratioLine, min: "", max: "" })).toEqual({ min: "최소와 최대 가운데 하나는 넣으세요" });
+  expect(errorsIn({ ...ratioLine, min: "0", max: "" })).toEqual({ min: "0보다 큰 수를 넣으세요" });
+  expect(errorsIn({ ...ratioLine, min: "2", max: "1" })).toEqual({ max: "최소보다 작을 수 없습니다" });
+  expect(errorsIn({ ...ratioLine, test: "breakout", value: "0" })).toEqual({ value: "0보다 큰 수를 넣으세요" });
+  expect(errorsIn({ ...ratioLine, test: "breakout", value: "-1" })).toEqual({ value: "0보다 큰 수를 넣으세요" });
+  expect(errorsIn({ ...ratioLine, minTotalEnabled: true, minTotalEok: "0" })).toEqual({ minTotalEok: "0보다 큰 수를 넣으세요" });
+  expect(conditionOf({ ...ratioLine, minTotalEnabled: false, minTotalEok: "0" })).toMatchObject({ minTotalWon: null });
+
   const saved: Screen = {
     id: "quote-saved",
     name: "호가 조건",
@@ -597,6 +618,8 @@ test("호가벽 도달과 호가 총잔량 우위는 분봉으로 자동 전환�
     conditions: [
       { kind: "quote_wall", period: "15m", recentBars: 2, side: "bid", basis: "previous", test: "break", minWallWon: 300_000_000 },
       { kind: "quote_totals", period: "5m", recentBars: 1, mode: "to_buy", minRatio: 1.5, minTotalWon: 1_000_000_000 },
+      { kind: "quote_ratio", period: "5m", recentBars: 2, test: { kind: "range", min: 1.2, max: 3 }, minTotalWon: 1_000_000_000 },
+      { kind: "quote_ratio", period: "3m", recentBars: 1, test: { kind: "breakout", value: 1, direction: "down" }, minTotalWon: null },
     ],
   };
   expect(draftOf(saved).conditions.map(conditionOf)).toEqual(saved.conditions);

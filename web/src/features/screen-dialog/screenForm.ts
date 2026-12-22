@@ -11,6 +11,7 @@ import type { MacdTest } from "../../api/generated/MacdTest";
 import type { Market } from "../../api/generated/Market";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { PriceField } from "../../api/generated/PriceField";
+import type { QuoteRatioTest } from "../../api/generated/QuoteRatioTest";
 import type { QuoteTotalsMode } from "../../api/generated/QuoteTotalsMode";
 import type { QuoteWallBasis } from "../../api/generated/QuoteWallBasis";
 import type { QuoteWallSide } from "../../api/generated/QuoteWallSide";
@@ -58,7 +59,8 @@ export type KindFields =
   | { kind: "vi_triggered"; days: string; minCount: string }
   | { kind: "rank"; by: ScreenRankBy; within: string }
   | { kind: "quote_wall"; side: QuoteWallSide; basis: QuoteWallBasis; test: QuoteWallTest; minWallEnabled: boolean; minWallEok: string }
-  | { kind: "quote_totals"; mode: QuoteTotalsMode; minRatioEnabled: boolean; minRatio: string; minTotalEnabled: boolean; minTotalEok: string };
+  | { kind: "quote_totals"; mode: QuoteTotalsMode; minRatioEnabled: boolean; minRatio: string; minTotalEnabled: boolean; minTotalEok: string }
+  | { kind: "quote_ratio"; test: "range" | "breakout"; min: string; max: string; value: string; direction: Direction; minTotalEnabled: boolean; minTotalEok: string };
 
 type FieldsOf<K extends ConditionKind> = Extract<KindFields, { kind: K }>;
 
@@ -181,7 +183,7 @@ export const KIND_GROUPS: readonly { label: string; kinds: readonly KindChoice[]
   { label: "이동평균", kinds: ["ma_position", "ma_alignment", "ma_cross"] },
   { label: "보조지표", kinds: ["rsi", "macd", "stochastic", "bollinger", "ichimoku"] },
   { label: "수급·미시", kinds: ["program_net_buy", "whale_net_buy", "vi_triggered"] },
-  { label: "호가 (분봉)", kinds: ["quote_wall", "quote_totals"] },
+  { label: "호가 (분봉)", kinds: ["quote_wall", "quote_totals", "quote_ratio"] },
   { label: "종목", kinds: ["market_cap"] },
 ];
 
@@ -226,6 +228,7 @@ const DEFAULTS: { [K in ConditionKind]: FieldsOf<K> } = {
   rank: { kind: "rank", by: "traded_value", within: "50" },
   quote_wall: { kind: "quote_wall", side: "ask", basis: "same", test: "fresh_reach", minWallEnabled: true, minWallEok: "1" },
   quote_totals: { kind: "quote_totals", mode: "buy_dominant", minRatioEnabled: false, minRatio: "1.5", minTotalEnabled: false, minTotalEok: "10" },
+  quote_ratio: { kind: "quote_ratio", test: "range", min: "1.5", max: "", value: "1", direction: "down", minTotalEnabled: false, minTotalEok: "10" },
 };
 
 type Decimal = { sign: string; digits: string; point: number };
@@ -358,6 +361,19 @@ function fieldsOf(condition: Condition): KindFields {
         minTotalEnabled: condition.minTotalWon !== null,
         minTotalEok: condition.minTotalWon !== null ? numberText(condition.minTotalWon, EOK_PLACES) : DEFAULTS.quote_totals.minTotalEok,
       };
+    case "quote_ratio": {
+      const { test } = condition;
+      const read = test.kind === "range"
+        ? { min: boundText(test.min), max: boundText(test.max) }
+        : { value: numberText(test.value), direction: test.direction };
+      return {
+        ...DEFAULTS.quote_ratio,
+        test: test.kind,
+        ...read,
+        minTotalEnabled: condition.minTotalWon !== null,
+        minTotalEok: condition.minTotalWon !== null ? numberText(condition.minTotalWon, EOK_PLACES) : DEFAULTS.quote_ratio.minTotalEok,
+      };
+    }
   }
 }
 
@@ -620,8 +636,21 @@ function lookbackFieldKey(condition: BarCondition): FieldKey {
     case "volume_percent":
     case "quote_wall":
     case "quote_totals":
+    case "quote_ratio":
       return "recentBars";
   }
+}
+
+function parseOptionalEokWon(r: LineReader, enabled: boolean, field: FieldKey, raw: string): number | null {
+  if (!enabled) return null;
+  const won = r.number(field, raw, "positive", EOK_PLACES);
+  if (!r.fine(field)) return null;
+  const rounded = Math.round(won);
+  if (rounded < 1) {
+    r.fail(field, "0보다 큰 수를 넣으세요");
+    return null;
+  }
+  return rounded;
 }
 
 function parseCondition(line: ConditionDraft): { reader: LineReader; condition: Condition } {
@@ -765,15 +794,7 @@ function parseCondition(line: ConditionDraft): { reader: LineReader; condition: 
     }
     case "quote_wall": {
       if (!isMinutePeriod(period)) r.fail("period", "분봉 주기에서만 쓸 수 있습니다");
-      let minWallWon: number | null = null;
-      if (line.minWallEnabled) {
-        const won = r.number("minWallEok", line.minWallEok, "positive", EOK_PLACES);
-        if (r.fine("minWallEok")) {
-          const rounded = Math.round(won);
-          if (rounded < 1) r.fail("minWallEok", "0보다 큰 수를 넣으세요");
-          else minWallWon = rounded;
-        }
-      }
+      const minWallWon = parseOptionalEokWon(r, line.minWallEnabled, "minWallEok", line.minWallEok);
       return {
         reader: r,
         condition: { kind: "quote_wall", period, recentBars: recentBars(), side: line.side, basis: line.basis, test: line.test, minWallWon },
@@ -789,18 +810,25 @@ function parseCondition(line: ConditionDraft): { reader: LineReader; condition: 
           else minRatio = ratio;
         }
       }
-      let minTotalWon: number | null = null;
-      if (line.minTotalEnabled) {
-        const won = r.number("minTotalEok", line.minTotalEok, "positive", EOK_PLACES);
-        if (r.fine("minTotalEok")) {
-          const rounded = Math.round(won);
-          if (rounded < 1) r.fail("minTotalEok", "0보다 큰 수를 넣으세요");
-          else minTotalWon = rounded;
-        }
-      }
+      const minTotalWon = parseOptionalEokWon(r, line.minTotalEnabled, "minTotalEok", line.minTotalEok);
       return {
         reader: r,
         condition: { kind: "quote_totals", period, recentBars: recentBars(), mode: line.mode, minRatio, minTotalWon },
+      };
+    }
+    case "quote_ratio": {
+      if (!isMinutePeriod(period)) r.fail("period", "분봉 주기에서만 쓸 수 있습니다");
+      let test: QuoteRatioTest;
+      if (line.test === "range") {
+        const [min, max] = r.bounds("min", "max", line.min, line.max, "positive");
+        test = { kind: "range", min, max };
+      } else {
+        test = { kind: "breakout", value: r.number("value", line.value, "positive"), direction: line.direction };
+      }
+      const minTotalWon = parseOptionalEokWon(r, line.minTotalEnabled, "minTotalEok", line.minTotalEok);
+      return {
+        reader: r,
+        condition: { kind: "quote_ratio", period, recentBars: recentBars(), test, minTotalWon },
       };
     }
   }

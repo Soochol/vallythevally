@@ -61,6 +61,7 @@ test("일봉·주봉·월봉 조건은 통과시키고, 순위·호가·분봉 �
       { kind: "rank", by: "traded_value", within: 30 },
       { kind: "quote_wall", period: "5m", recentBars: 1, side: "ask", basis: "same", test: "reach", minWallWon: null },
       { kind: "quote_totals", period: "5m", recentBars: 1, mode: "buy_dominant", minRatio: null, minTotalWon: null },
+      { kind: "quote_ratio", period: "5m", recentBars: 1, test: { kind: "range", min: 1.5, max: null }, minTotalWon: null },
       { kind: "new_high", period: "W", recentBars: 1, field: "high", n: 52 },
       { kind: "new_high", period: "M", recentBars: 1, field: "high", n: 12 },
       { kind: "new_high", period: "10m", recentBars: 1, field: "high", n: 20 },
@@ -72,12 +73,14 @@ test("일봉·주봉·월봉 조건은 통과시키고, 순위·호가·분봉 �
     expect(checked.conditionReasons.get(1)).toBe(PAST_RANK_REASON);
     expect(checked.conditionReasons.get(2)).toBe(PAST_QUOTE_REASON);
     expect(checked.conditionReasons.get(3)).toBe(PAST_QUOTE_REASON);
-    expect(checked.conditionReasons.has(4)).toBe(false);
+    expect(checked.conditionReasons.get(4)).toBe(PAST_QUOTE_REASON);
     expect(checked.conditionReasons.has(5)).toBe(false);
-    expect(checked.conditionReasons.get(6)).toBe(PAST_MINUTE_REASON);
-    expect(checked.conditionReasons.has(7)).toBe(false);
-    expect(checked.marketCapConditionIndices.has(7)).toBe(true);
-    expect(checked.blocks).toHaveLength(4);
+    expect(checked.conditionReasons.has(6)).toBe(false);
+    expect(checked.conditionReasons.get(7)).toBe(PAST_MINUTE_REASON);
+    expect(checked.conditionReasons.has(8)).toBe(false);
+    expect(checked.marketCapConditionIndices.has(8)).toBe(true);
+    expect(checked.blocks).toHaveLength(5);
+    expect(checked.blocks.find((b) => b.target.kind === "condition" && b.target.index === 4)?.label).toBe("조건 5 (호가비)");
   }
 });
 

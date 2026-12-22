@@ -58,7 +58,7 @@ test("잘못된 숫자는 값 버튼과 연결된 오류를 보이고 행의 다
 });
 
 test("종류 검색은 그룹·이름·약어로 찾고 검색 결과가 없을 수 있다", () => {
-  expect(conditionChoices("")).toHaveLength(30);
+  expect(conditionChoices("")).toHaveLength(31);
   expect(conditionChoices(" rSi ").map((choice) => choice.kind)).toEqual(["rsi"]);
   expect(conditionChoices("이동평균").map((choice) => choice.kind)).toEqual(["ma_position", "ma_alignment", "ma_cross"]);
   expect(conditionChoices("거래").map((choice) => choice.kind)).toEqual(["traded_value_rank", "volume_rank", "volume_range", "traded_value_range", "volume_high", "volume_pivot_breakout", "traded_value_high", "surge", "volume_percent"]);
@@ -69,9 +69,10 @@ test("종류 검색은 그룹·이름·약어로 찾고 검색 결과가 없을 
   expect(conditionChoices("프로그램").map((choice) => choice.kind)).toEqual(["program_net_buy"]);
   expect(conditionChoices("고래").map((choice) => choice.kind)).toEqual(["whale_net_buy"]);
   expect(conditionChoices("VI").map((choice) => choice.kind)).toEqual(["vi_triggered"]);
-  expect(conditionChoices("호가").map((choice) => choice.kind)).toEqual(["quote_wall", "quote_totals"]);
+  expect(conditionChoices("호가").map((choice) => choice.kind)).toEqual(["quote_wall", "quote_totals", "quote_ratio"]);
   expect(conditionChoices("호가벽").map((choice) => choice.kind)).toEqual(["quote_wall"]);
   expect(conditionChoices("총잔량").map((choice) => choice.kind)).toEqual(["quote_totals"]);
+  expect(conditionChoices("호가비").map((choice) => choice.kind)).toEqual(["quote_ratio"]);
   expect(conditionChoices("거래대금").map((choice) => choice.kind)).toEqual(["traded_value_rank", "traded_value_range", "traded_value_high"]);
   expect(conditionChoices("순위").map((choice) => [choice.group, choice.label])).toEqual([["순위", "거래대금 순위"], ["순위", "거래량 순위"], ["순위", "상승률 순위"], ["순위", "하락률 순위"]]);
   expect(conditionChoices("").slice(0, 4).map((choice) => choice.kind)).toEqual(["traded_value_rank", "volume_rank", "gain_rank", "loss_rank"]);
@@ -149,6 +150,24 @@ test("순위 줄의 잘못된 숫자는 순위 이름을 붙인 오류를 줄 �
   const markup = renderToStaticMarkup(createElement(SentenceCondition, { ids: "t", line, index: 0, onChange: () => {}, onKind: () => {} }));
   expect(markup).toContain('aria-describedby="t-condition-0-within-error"');
   expect(markup).toContain("순위: 1 이상의 정수를 넣으세요");
+});
+
+test("호가비 줄은 범위·기준값 판정, 최소 총잔량 토글과 KRX·당일 돌파·15:30 안내를 보인다", () => {
+  const base = changeKind(addCondition(draftOf(null)), 0, "quote_ratio");
+  const rangeMarkup = markupOf(base);
+  expect(rangeMarkup).toContain("<span>호가비가</span>");
+  expect(rangeMarkup).toContain('aria-label="조건 1 판정"');
+  expect(rangeMarkup).toContain('aria-label="조건 1 최소 총잔량 사용" aria-pressed="false"');
+  expect(rangeMarkup).toContain("KRX 호가 총잔량(주식 수) 기준 · 돌파는 당일 안에서만 판정 · 15:30 마감 동시호가 봉은 총잔량이 없어 거짓입니다");
+
+  const line = base.conditions[0]!;
+  if (line.kind !== "quote_ratio") throw new Error("quote_ratio여야 한다");
+  const breakoutMarkup = markupOf(editCondition(base, { ...line, test: "breakout", minTotalEnabled: true }));
+  expect(breakoutMarkup).toContain('aria-label="조건 1 돌파 값"');
+  expect(breakoutMarkup).toContain('aria-label="조건 1 방향"');
+  expect(breakoutMarkup).toContain("<span>돌파한</span>");
+  expect(breakoutMarkup).toContain('aria-label="조건 1 최소 총잔량 사용" aria-pressed="true"');
+  expect(breakoutMarkup).toContain('aria-label="조건 1 최소 총잔량"');
 });
 
 test("숫자 토큰은 유효한 십진수에 천 단위 쉼표를 넣고 부호·소수와 잘못된 문자열은 보존한다", () => {

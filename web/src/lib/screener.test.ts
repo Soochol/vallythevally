@@ -578,6 +578,58 @@ test("호가벽 도달과 호가 총잔량 우위 문장과 필요 봉 수를 �
   expect(
     conditionNeededBars({ kind: "quote_totals", period: "5m", recentBars: 2, mode: "to_buy", minRatio: 1.5, minTotalWon: null }),
   ).toBe(3);
+
+  expect(
+    conditionSentence({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "range", min: 1.5, max: null },
+      minTotalWon: null,
+    }),
+  ).toBe("5분봉 최근 1봉 이내 호가비가 1.5배 이상인 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 1,
+      test: { kind: "range", min: null, max: 0.5 },
+      minTotalWon: null,
+    }),
+  ).toBe("5분봉 최근 1봉 이내 호가비가 0.5배 이하인 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 2,
+      test: { kind: "range", min: 1.2, max: 3 },
+      minTotalWon: 1_000_000_000,
+    }),
+  ).toBe("5분봉 최근 2봉 이내 호가비가 1.2배 이상 3배 이하(총잔량 10억 원 이상)인 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_ratio",
+      period: "3m",
+      recentBars: 1,
+      test: { kind: "breakout", value: 1, direction: "down" },
+      minTotalWon: null,
+    }),
+  ).toBe("3분봉 최근 1봉 이내 호가비가 1배를 아래로 돌파한 봉이 있다");
+  expect(
+    conditionSentence({
+      kind: "quote_ratio",
+      period: "5m",
+      recentBars: 2,
+      test: { kind: "breakout", value: 1.5, direction: "up" },
+      minTotalWon: 1_000_000_000,
+    }),
+  ).toBe("5분봉 최근 2봉 이내 호가비가 1.5배를 위로 돌파(총잔량 10억 원 이상)한 봉이 있다");
+  expect(
+    conditionNeededBars({ kind: "quote_ratio", period: "5m", recentBars: 2, test: { kind: "range", min: 1.5, max: null }, minTotalWon: null }),
+  ).toBe(2);
+  expect(
+    conditionNeededBars({ kind: "quote_ratio", period: "5m", recentBars: 2, test: { kind: "breakout", value: 1, direction: "down" }, minTotalWon: null }),
+  ).toBe(3);
 });
 
 test("순위 조건 문장은 종류와 순위로 읽고 봉 조건이 아니다", () => {

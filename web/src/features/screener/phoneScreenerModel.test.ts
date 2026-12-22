@@ -54,6 +54,8 @@ describe("phoneScreenerModel", () => {
         { kind: "rank", by: "traded_value", within: 30 },
         { kind: "ma_alignment", period: "5m", recentBars: 1, method: "sma", lengths: [5, 20, 60], order: "bullish" },
         { kind: "rsi", period: "D", recentBars: 1, length: 14, test: { kind: "range", min: null, max: 30 } },
+        { kind: "quote_ratio", period: "5m", recentBars: 1, test: { kind: "range", min: 1.5, max: 3 }, minTotalWon: null },
+        { kind: "quote_ratio", period: "3m", recentBars: 1, test: { kind: "breakout", value: 1, direction: "down" }, minTotalWon: null },
       ],
     };
     const draft = draftOf(screen);
@@ -62,6 +64,10 @@ describe("phoneScreenerModel", () => {
     expect(formatConditionLabel(draft.conditions[1]!)).toBe("5분봉 이평 배열");
     expect(formatConditionValue(draft.conditions[1]!)).toBe("5·20·60 정배열");
     expect(formatConditionValue(draft.conditions[2]!)).toBe("30 이하");
+    expect(formatConditionLabel(draft.conditions[3]!)).toBe("5분봉 호가비");
+    expect(formatConditionValue(draft.conditions[3]!)).toBe("1.5~3배");
+    expect(formatConditionLabel(draft.conditions[4]!)).toBe("3분봉 호가비");
+    expect(formatConditionValue(draft.conditions[4]!)).toBe("1배 아래로");
     expect(formatMarketsSummary(draft.markets)).toBe("코스피");
     expect(formatMarketsSummary([])).toBe("코스피, 코스닥");
     expect(formatExcludeSummary([])).toBe("없음");

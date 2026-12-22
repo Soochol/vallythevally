@@ -120,6 +120,7 @@ export const KIND_LABEL: Record<ConditionKind, string> = {
   rank: "순위",
   quote_wall: "호가벽 도달",
   quote_totals: "호가 총잔량 우위",
+  quote_ratio: "호가비",
 };
 export const RANK_LABEL: Record<ScreenRankBy, string> = { traded_value: "거래대금 순위", volume: "거래량 순위", gain: "상승률 순위", loss: "하락률 순위" };
 export const RANK_TOOLTIP = "오늘 순위 · 대상 시장과 제외를 적용한 종목끼리 매깁니다";
@@ -152,7 +153,7 @@ export type BarCondition = Exclude<Condition, { kind: NonBarKind }>;
 export const isBarKind = (kind: ConditionKind): boolean => !NON_BAR_KINDS.has(kind);
 export const isBarCondition = (condition: Condition): condition is BarCondition => !NON_BAR_KINDS.has(condition.kind);
 
-const MINUTE_ONLY_KINDS: ReadonlySet<string> = new Set<ConditionKind>(["quote_wall", "quote_totals"]);
+const MINUTE_ONLY_KINDS: ReadonlySet<string> = new Set<ConditionKind>(["quote_wall", "quote_totals", "quote_ratio"]);
 export const isMinuteOnlyKind = (kind: string): boolean => MINUTE_ONLY_KINDS.has(kind);
 
 export const hasQuoteWallConditions = (screen: Pick<Screen, "conditions">): boolean =>
@@ -160,6 +161,9 @@ export const hasQuoteWallConditions = (screen: Pick<Screen, "conditions">): bool
 
 export const hasQuoteTotalsConditions = (screen: Pick<Screen, "conditions">): boolean =>
   screen.conditions.some((condition) => condition.kind === "quote_totals");
+
+export const hasQuoteRatioConditions = (screen: Pick<Screen, "conditions">): boolean =>
+  screen.conditions.some((condition) => condition.kind === "quote_ratio");
 
 export const screenPeriod = (screen: Screen): ScreenPeriod => screen.conditions.find(isBarCondition)?.period ?? "D";
 
@@ -214,6 +218,8 @@ export function conditionNeededBars(condition: BarCondition): number {
         return condition.basis === "previous" ? 2 : 1;
       case "quote_totals":
         return condition.mode === "to_buy" || condition.mode === "to_sell" ? 2 : 1;
+      case "quote_ratio":
+        return condition.test.kind === "breakout" ? 2 : 1;
     }
   })();
   return Math.max(1, base) + Math.max(0, condition.recentBars - 1);
@@ -418,6 +424,14 @@ function claimOf(condition: BarCondition): Claim {
         case "to_sell":
           return { event: `호가 총잔량이 매수 우위에서 매도 우위${detail}로 전환` };
       }
+    }
+    case "quote_ratio": {
+      const total = condition.minTotalWon !== null ? `(총잔량 ${eokWon(condition.minTotalWon)} 이상)` : "";
+      const { test } = condition;
+      if (test.kind === "range") {
+        return { state: `호가비가 ${range(test.min, test.max, (n) => `${decimal(n)}배`)}${total}` };
+      }
+      return { event: `호가비가 ${decimal(test.value)}배를 ${DIRECTION_LABEL[test.direction]} 돌파${total}` };
     }
   }
 }
