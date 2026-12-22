@@ -209,6 +209,9 @@ fn backfill_of(code: &'static str) -> impl Fn(&Call) -> bool {
 }
 
 fn boot(fake: &ScriptedTransport, dir: &Path, clock_start: &str) -> Server {
+    for market_sample in ["ka10051", "ka90005"] {
+        fake.respond_with(market_sample, 200, json!({"inds_netprps": [], "prm_trde_trnsn": [], "return_code": 0, "return_msg": "정상"}));
+    }
     Server::spawn_with(fake, &dir.join("run/server.lock"), dir, &[("VALLY_CLOCK_START", OsStr::new(clock_start))])
 }
 
@@ -2518,7 +2521,7 @@ async fn regression_223_pre0800_evidence_expires_when_collection_crosses_0800() 
     server.stop().await;
     fake.set_quote_rows(vec![summary_row("300000", day(2026, 11, 6), 100, 100, 1000, 1)]);
     let collection = fake.hold("요약 수집", |call| call.api_id == "ka10095");
-    let server = Server::spawn_with(&fake, &dir.path().join("run/server.lock"), dir.path(), &[("VALLY_CLOCK_START", OsStr::new("20261109075500"))]);
+    let server = boot(&fake, dir.path(), "20261109075500");
     let api = Api::of(&server).await;
     let screen = every(vec![]);
     let cross_0800 = async {

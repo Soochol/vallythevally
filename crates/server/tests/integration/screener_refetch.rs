@@ -111,6 +111,9 @@ impl Api {
 }
 
 fn boot(fake: &ScriptedTransport, dir: &Path, clock: &str, extra: &[(&str, &OsStr)]) -> Server {
+    for market_sample in ["ka10051", "ka90005"] {
+        fake.respond_with(market_sample, 200, json!({"inds_netprps": [], "prm_trde_trnsn": [], "return_code": 0, "return_msg": "정상"}));
+    }
     let mut env: Vec<(&str, &OsStr)> = vec![("VALLY_CLOCK_START", OsStr::new(clock))];
     env.extend_from_slice(extra);
     Server::spawn_with(fake, &dir.join("run/server.lock"), dir, &env)
