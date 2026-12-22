@@ -211,7 +211,7 @@ test("홈을 포함한 모든 페이지 위 막대는 site-nav 없이 로고·�
   expect(h1Box.width).toBeLessThanOrEqual(2);
   expect(h1Box.height).toBeLessThanOrEqual(2);
 
-  const briefBar = homeMain.locator(".home-brief-bar");
+  const briefBar = homeMain.locator("[data-home-section='hero']");
   await expect(briefBar).toBeVisible();
   const stageBox = (await homeMain.boundingBox())!;
   const briefBox = (await briefBar.boundingBox())!;

@@ -31,18 +31,6 @@ export const HOME_MARKET_TABS: readonly HomeMarketTabSpec[] = Object.freeze([
 
 export type HomeRankingTab = "tradeAmount" | "gainers" | "losers" | "whale";
 
-export interface HomeRankingTabSpec {
-  readonly id: HomeRankingTab;
-  readonly label: string;
-}
-
-export const HOME_RANKING_TABS: readonly HomeRankingTabSpec[] = Object.freeze([
-  { id: "tradeAmount", label: "거래대금" },
-  { id: "gainers", label: "상승" },
-  { id: "losers", label: "하락" },
-  { id: "whale", label: "고래" },
-]);
-
 export type HomeCommunityTab = "popular" | "notice";
 
 export interface HomeCommunityTabSpec {
@@ -167,8 +155,14 @@ export function buildIndexSummaryRows(input: BuildIndexSummaryInput): readonly H
   ];
 }
 
+export interface ChartPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface IntradayChartGeometry {
   readonly empty: boolean;
+  readonly points: readonly ChartPoint[];
   readonly linePath: string;
   readonly areaPath: string;
   readonly baselineY: number | null;
@@ -180,6 +174,7 @@ export interface IntradayChartGeometry {
 
 const EMPTY_CHART_GEOMETRY: IntradayChartGeometry = Object.freeze({
   empty: true,
+  points: [],
   linePath: "",
   areaPath: "",
   baselineY: null,
@@ -216,7 +211,7 @@ export function buildIntradayChartGeometry(
   const toY = (value: number): number =>
     range === 0 ? usableHeight / 2 : CHART_PAD_Y + ((max - value) / range) * innerH;
 
-  const coords: readonly { readonly x: number; readonly y: number }[] =
+  const coords: readonly ChartPoint[] =
     closes.length === 1
       ? [
           { x: CHART_PAD_X, y: toY(closes[0]!) },
@@ -237,6 +232,7 @@ export function buildIntradayChartGeometry(
 
   return {
     empty: false,
+    points: coords,
     linePath,
     areaPath,
     baselineY: hasBase ? toY(baseClose) : null,
@@ -375,4 +371,109 @@ export function resolveHomeMarketMeta(input: ResolveHomeMarketMetaInput): HomeMa
     sessionBadge,
     receivedAt,
   };
+}
+
+export type HomeHeroVariant = "full" | "band";
+
+export const heroVariantOf = (signedOut: boolean): HomeHeroVariant => (signedOut ? "full" : "band");
+
+export const HOME_TAPE_LIMIT = 10;
+
+export interface HomeFlowClause {
+  readonly subject: Subject;
+  readonly subjectText: string;
+  readonly amountText: string;
+  readonly verbText: string;
+  readonly direction: Direction;
+}
+
+const SENTENCE_SUBJECTS: readonly Subject[] = Object.freeze(["foreign", "individual"]);
+
+export function buildHomeFlowSentence(rows: readonly HomeInvestorRow[]): readonly HomeFlowClause[] {
+  const present = SENTENCE_SUBJECTS.flatMap((subject) => {
+    const row = rows.find((candidate) => candidate.subject === subject);
+    if (row === undefined || row.valueEok === null || !Number.isFinite(row.valueEok)) return [];
+    const rounded = Math.round(row.valueEok);
+    return rounded === 0 ? [] : [{ row, rounded }];
+  });
+  return present.map(({ row, rounded }, index) => {
+    const last = index === present.length - 1;
+    const sold = rounded < 0;
+    return {
+      subject: row.subject,
+      subjectText: `${row.label}이`,
+      amountText: formatMarketEok(Math.abs(rounded)),
+      verbText: last ? (sold ? "팔았습니다" : "샀습니다") : sold ? "팔고," : "사고,",
+      direction: sold ? "down" : "up",
+    };
+  });
+}
+
+export const HERO_COUNT_MS = 1400;
+
+export const easeOutQuart = (progress: number): number => {
+  const clamped = Math.min(1, Math.max(0, progress));
+  return 1 - (1 - clamped) ** 4;
+};
+
+export function countUpValue(from: number, to: number, elapsedMs: number, durationMs: number): number {
+  if (durationMs <= 0 || elapsedMs >= durationMs) return to;
+  return from + (to - from) * easeOutQuart(elapsedMs / durationMs);
+}
+
+export interface HeroParticle {
+  readonly startX: number;
+  readonly startY: number;
+  readonly targetX: number;
+  readonly targetY: number;
+  readonly delay: number;
+  readonly size: number;
+  readonly accent: boolean;
+}
+
+const nextSeed = (seed: number): number => (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0;
+
+function seededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = nextSeed(state);
+    return state / 0x100000000;
+  };
+}
+
+export function pointOnPolyline(points: readonly ChartPoint[], fraction: number): ChartPoint {
+  if (points.length === 0) return { x: 0, y: 0 };
+  if (points.length === 1) return points[0]!;
+  const clamped = Math.min(1, Math.max(0, fraction));
+  const scaled = clamped * (points.length - 1);
+  const index = Math.min(points.length - 2, Math.floor(scaled));
+  const within = scaled - index;
+  const from = points[index]!;
+  const to = points[index + 1]!;
+  return { x: from.x + (to.x - from.x) * within, y: from.y + (to.y - from.y) * within };
+}
+
+export const HERO_ACCENT_SHARE = 0.04;
+
+export function buildHeroParticles(
+  points: readonly ChartPoint[],
+  count: number,
+  width: number,
+  height: number,
+  seed: number,
+): readonly HeroParticle[] {
+  if (points.length === 0 || count <= 0) return [];
+  const random = seededRandom(seed);
+  return Array.from({ length: count }, (_, index) => {
+    const target = pointOnPolyline(points, count === 1 ? 1 : index / (count - 1));
+    return {
+      startX: random() * width,
+      startY: random() * height,
+      targetX: target.x,
+      targetY: target.y + (random() - 0.5) * 4,
+      delay: random() * 0.35,
+      size: 0.6 + random() * 1.4,
+      accent: random() < HERO_ACCENT_SHARE,
+    };
+  });
 }

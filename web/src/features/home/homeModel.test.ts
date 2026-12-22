@@ -5,14 +5,19 @@ import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverview
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SeriesRuntime } from "../index-intraday/intradayData";
 import {
+  buildHeroParticles,
+  buildHomeFlowSentence,
   buildHomeInvestorRows,
   buildIndexSummaryRows,
   buildIntradayChartGeometry,
+  countUpValue,
   formatHomeRankingMetric,
   formatKstBriefDate,
   HOME_COMMUNITY_TABS,
+  heroVariantOf,
   HOME_MARKET_TABS,
-  HOME_RANKING_TABS,
+  type HomeInvestorRow,
+  pointOnPolyline,
   resolveHomeMarketMeta,
 } from "./homeModel";
 
@@ -95,7 +100,6 @@ describe("homeModel", () => {
       ["kospi", "IDX:001"],
       ["kosdaq", "IDX:101"],
     ]);
-    expect(HOME_RANKING_TABS.map((tab) => tab.label)).toEqual(["거래대금", "상승", "하락", "고래"]);
     expect(HOME_COMMUNITY_TABS.map((tab) => [tab.label, tab.boardPath])).toEqual([
       ["인기", "/board"],
       ["공지", "/board?cat=notice"],
@@ -250,5 +254,85 @@ describe("homeModel", () => {
     expect(meta.dateLabel).toBe("11월 9일 (월)");
     expect(meta.sessionBadge).toEqual({ kind: "live", label: "정규장" });
     expect(meta.receivedAt).toBe(1_794_186_000);
+  });
+});
+
+describe("홈 히어로 모델", () => {
+  const investor = (subject: HomeInvestorRow["subject"], valueEok: number | null): HomeInvestorRow => ({
+    subject,
+    label: subject === "foreign" ? "외국인" : subject === "individual" ? "개인" : subject === "institution" ? "기관" : "프로그램",
+    valueEok,
+    direction: valueEok === null || valueEok === 0 ? "flat" : valueEok > 0 ? "up" : "down",
+  });
+
+  test("흐름 문장은 외국인과 개인의 순매수를 팔고·샀습니다로 잇는다", () => {
+    const clauses = buildHomeFlowSentence([
+      investor("foreign", -3200),
+      investor("institution", 900),
+      investor("individual", 2300.4),
+    ]);
+    expect(clauses.map((clause) => `${clause.subjectText} ${clause.amountText} ${clause.verbText}`).join(" ")).toBe(
+      "외국인이 3,200억 팔고, 개인이 2,300억 샀습니다",
+    );
+    expect(clauses.map((clause) => clause.direction)).toEqual(["down", "up"]);
+  });
+
+  test("흐름 문장은 1조 이상을 조 단위로 쓰고 값이 없거나 0인 주체를 뺀다", () => {
+    expect(
+      buildHomeFlowSentence([investor("foreign", 12_000), investor("individual", 0)]).map((clause) => [
+        clause.amountText,
+        clause.verbText,
+      ]),
+    ).toEqual([["1.2조", "샀습니다"]]);
+    expect(buildHomeFlowSentence([investor("foreign", null), investor("individual", 0.2)])).toEqual([]);
+  });
+
+  test("로그아웃이면 전체 히어로, 로그인이면 띠 히어로를 쓴다", () => {
+    expect(heroVariantOf(true)).toBe("full");
+    expect(heroVariantOf(false)).toBe("band");
+  });
+
+  test("숫자 세기는 시작값에서 출발해 시간이 다 되면 목표값에 멈춘다", () => {
+    expect(countUpValue(0, 2650.12, 0, 1400)).toBe(0);
+    const middle = countUpValue(0, 2650.12, 700, 1400);
+    expect(middle).toBeGreaterThan(2650.12 / 2);
+    expect(middle).toBeLessThan(2650.12);
+    expect(countUpValue(0, 2650.12, 1400, 1400)).toBe(2650.12);
+    expect(countUpValue(100, 50, 5000, 1400)).toBe(50);
+    expect(countUpValue(100, 50, 0, 0)).toBe(50);
+  });
+
+  test("꺾은선 위 비율 위치는 양 끝과 구간 사이를 선형으로 잇는다", () => {
+    const points = [
+      { x: 0, y: 10 },
+      { x: 10, y: 20 },
+      { x: 20, y: 0 },
+    ];
+    expect(pointOnPolyline(points, 0)).toEqual({ x: 0, y: 10 });
+    expect(pointOnPolyline(points, 0.25)).toEqual({ x: 5, y: 15 });
+    expect(pointOnPolyline(points, 1)).toEqual({ x: 20, y: 0 });
+    expect(pointOnPolyline(points, 2)).toEqual({ x: 20, y: 0 });
+    expect(pointOnPolyline([], 0.5)).toEqual({ x: 0, y: 0 });
+  });
+
+  test("입자는 같은 씨앗이면 같은 배치를 내고 목표가 선 위에 있다", () => {
+    const points = [
+      { x: 0, y: 100 },
+      { x: 300, y: 40 },
+    ];
+    const first = buildHeroParticles(points, 50, 300, 200, 7);
+    const again = buildHeroParticles(points, 50, 300, 200, 7);
+    expect(first).toEqual(again);
+    expect(first).toHaveLength(50);
+    expect(first[0]).toMatchObject({ targetX: 0 });
+    expect(first[49]).toMatchObject({ targetX: 300 });
+    for (const particle of first) {
+      const lineY = 100 - (particle.targetX / 300) * 60;
+      expect(Math.abs(particle.targetY - lineY)).toBeLessThanOrEqual(2);
+      expect(particle.startX).toBeGreaterThanOrEqual(0);
+      expect(particle.startX).toBeLessThan(300);
+      expect(particle.delay).toBeLessThan(0.35);
+    }
+    expect(buildHeroParticles([], 50, 300, 200, 7)).toEqual([]);
   });
 });
