@@ -2,14 +2,36 @@ import type { ReactNode, RefObject } from "react";
 import { Chip } from "../ui/Chip";
 import { sectionDomId, type MarketSectionDef } from "./marketSections";
 
-export function MarketSection({ section, meta, pills, sectionRef, children }: { section: MarketSectionDef; meta?: ReactNode; pills?: ReactNode; sectionRef?: RefObject<HTMLElement | null>; children: ReactNode }) {
+export function MarketSection({
+  section,
+  headline,
+  lead,
+  actions,
+  meta,
+  pills,
+  sectionRef,
+  children,
+}: {
+  section: MarketSectionDef;
+  headline?: string | null;
+  lead?: ReactNode;
+  actions?: ReactNode;
+  meta?: ReactNode;
+  pills?: ReactNode;
+  sectionRef?: RefObject<HTMLElement | null>;
+  children: ReactNode;
+}) {
   const titled = !("heading" in section) || section.heading !== false;
   return (
     <section ref={sectionRef} id={sectionDomId(section.id)} className="mk-section page-section" data-section={section.id} data-group={section.group} aria-label={section.title}>
       {titled && (
         <header className="mk-section-head">
-          <h2 className="page-section-title">{section.title}</h2>
+          <div className="mk-section-story">
+            <h2 className="page-section-title">{headline ?? section.title}</h2>
+            {lead !== undefined && <p className="mk-section-lead">{lead}</p>}
+          </div>
           {meta !== undefined && <span className="mk-section-meta">{meta}</span>}
+          {actions !== undefined && <div className="mk-section-actions">{actions}</div>}
         </header>
       )}
       {pills}

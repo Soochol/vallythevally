@@ -1,10 +1,17 @@
-import { useCallback, useState, type Ref } from "react";
-import type { MarketHover } from "./cumulativeLines";
-import type { FlowPeriod, FlowUnit } from "./flowPeriod";
+import { useCallback, useMemo, useState } from "react";
+import { useMarketSessionSeconds } from "../../api/serverClock";
+import { useMarketIntraday } from "../../session/marketOverview";
+import { useMarketDayState } from "../../stores/marketClosed";
+import { useOverviewOn } from "../status/marketFeed";
+import { intradayChart, type MarketHover } from "./cumulativeLines";
+import { PERIOD_LABEL, type FlowPeriod } from "./flowPeriod";
+import { intradayHeadline, periodHeadline } from "./flowStory";
 import { FuturesMarketCard, SpotMarketCard } from "./MarketCard";
 import { MarketSection } from "./MarketSection";
 import { sectionOf } from "./marketSections";
+import { PeriodPicker, type PeriodPickerProps } from "./PeriodPicker";
 import type { TopSelectionControls } from "./topSelection";
+import { useFlowFigures } from "./useFlowFigures";
 
 const TOP = sectionOf("top");
 
@@ -15,19 +22,30 @@ function sameMarketHover(a: MarketHover, b: MarketHover): boolean {
   return false;
 }
 
+function useTopHeadline(period: FlowPeriod, enabled: boolean): string | null {
+  const today = period === "today";
+  const intradayOn = useOverviewOn("intradayFlow");
+  const intraday = useMarketIntraday("kospi", { enabled: enabled && intradayOn && today }).data;
+  const { figures } = useFlowFigures("kospi", period, enabled);
+  const { session } = useMarketDayState(useMarketSessionSeconds(enabled, false));
+  return useMemo(() => {
+    if (!today) return periodHeadline(figures, period);
+    const chart = intraday === undefined ? null : intradayChart(intraday.day, intraday.points, []);
+    return chart === null ? null : intradayHeadline(chart, session !== "closed" && intraday?.snapshotDay === undefined);
+  }, [today, figures, period, intraday, session]);
+}
+
 export function TopSection({
   selection,
-  period,
-  unit,
-  cardsRef,
+  picker,
   enabled,
 }: {
   selection: TopSelectionControls;
-  period: FlowPeriod;
-  unit: FlowUnit;
-  cardsRef: Ref<HTMLElement>;
+  picker: PeriodPickerProps;
   enabled: boolean;
 }) {
+  const { period, unit } = picker;
+  const headline = useTopHeadline(period, enabled);
   const scopeKey = `${period}|${unit}`;
   const [hovered, setHovered] = useState<{ scope: string; hover: MarketHover } | null>(null);
   const hover = hovered !== null && hovered.scope === scopeKey ? hovered.hover : null;
@@ -43,11 +61,15 @@ export function TopSection({
   );
 
   return (
-    <MarketSection section={TOP}>
+    <MarketSection
+      section={TOP}
+      headline={headline}
+      lead={period === "today" ? "선은 오늘 쌓인 투자자별 순매수입니다. 한 그래프에 손을 올리면 세 그래프가 같은 시각을 보입니다." : `선은 최근 ${PERIOD_LABEL[period]} 동안 쌓인 투자자별 순매수입니다.`}
+      actions={<PeriodPicker {...picker} />}
+    >
       <div
         className="mk-three"
         data-testid="market-three-up"
-        data-lines={selection.lines.size > 0 ? "" : undefined}
         onPointerLeave={() => setHovered(null)}
       >
         <SpotMarketCard
@@ -57,7 +79,6 @@ export function TopSection({
           unit={unit}
           hover={hover}
           onHover={onHover}
-          headRef={cardsRef}
           enabled={enabled}
         />
         <SpotMarketCard

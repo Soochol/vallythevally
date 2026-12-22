@@ -1,15 +1,10 @@
-import type { Page } from "@playwright/test";
-import { main, marketCol, revealCard, section } from "./fixtures/market-page";
+import { detailAmount, detailButton, lineEnd, marketCol, periodGroup, periodPick, revealCard, section, unitGroup } from "./fixtures/market-page";
 import { expect, test } from "./harness";
-
-const marketBar = (page: Page) => main(page).locator(".mk-bar");
-const periodOf = (page: Page) => marketBar(page).getByRole("group", { name: "기간" });
-const unitOf = (page: Page) => marketBar(page).getByRole("group", { name: "단위" });
 
 test("단위 조각은 기간 조각보다 왼쪽에 고정되고 7개 기간을 차례로 눌러도 기간 조각 첫 버튼의 x 위치가 바뀌지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/market");
-  const controls = marketBar(page).locator(".mk-bar-pick");
+  const controls = periodPick(page);
   await expect(controls).toBeVisible();
   const groupOrder = await controls.locator('[role="group"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
   expect(groupOrder).toEqual(["단위", "기간"]);
@@ -24,20 +19,20 @@ test("단위 조각은 기간 조각보다 왼쪽에 고정되고 7개 기간을
     { label: "5년", pressedUnit: "주", enabledUnits: ["주", "월"] },
   ] as const;
 
-  const firstPeriodBtn = periodOf(page).getByRole("button", { name: "오늘", exact: true });
+  const firstPeriodBtn = periodGroup(page).getByRole("button", { name: "오늘", exact: true });
   const xs: number[] = [];
 
   for (const step of periods) {
-    await periodOf(page).getByRole("button", { name: step.label, exact: true }).click();
-    await expect(unitOf(page)).toBeVisible();
-    await expect(unitOf(page).getByRole("button", { name: step.pressedUnit, exact: true })).toHaveAttribute("aria-pressed", "true");
+    await periodGroup(page).getByRole("button", { name: step.label, exact: true }).click();
+    await expect(unitGroup(page)).toBeVisible();
+    await expect(unitGroup(page).getByRole("button", { name: step.pressedUnit, exact: true })).toHaveAttribute("aria-pressed", "true");
     for (const unitLabel of ["일", "주", "월"] as const) {
-      const btn = unitOf(page).getByRole("button", { name: unitLabel, exact: true });
+      const btn = unitGroup(page).getByRole("button", { name: unitLabel, exact: true });
       if ((step.enabledUnits as readonly string[]).includes(unitLabel)) await expect(btn).toBeEnabled();
       else await expect(btn).toBeDisabled();
     }
-    const unitBox = (await unitOf(page).boundingBox())!;
-    const periodBox = (await periodOf(page).boundingBox())!;
+    const unitBox = (await unitGroup(page).boundingBox())!;
+    const periodBox = (await periodGroup(page).boundingBox())!;
     expect(unitBox.x + unitBox.width).toBeLessThanOrEqual(periodBox.x);
     xs.push((await firstPeriodBtn.boundingBox())!.x);
   }
@@ -47,13 +42,13 @@ test("단위 조각은 기간 조각보다 왼쪽에 고정되고 7개 기간을
 
 test("기간을 60일로 바꾸면 두 시장의 누적선·거래대금·신용융자를 다시 받고 주 단위가 거래대금에 적용되며 새로고침해도 남는다", async ({ page, scenario }) => {
   await page.goto("/market");
-  await expect(periodOf(page).getByRole("button", { name: "오늘" })).toHaveAttribute("aria-pressed", "true");
-  await expect(unitOf(page)).toBeVisible();
-  await expect(unitOf(page).getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(unitOf(page).getByRole("button", { name: "주", exact: true })).toBeDisabled();
-  await expect(unitOf(page).getByRole("button", { name: "월", exact: true })).toBeDisabled();
+  await expect(periodGroup(page).getByRole("button", { name: "오늘" })).toHaveAttribute("aria-pressed", "true");
+  await expect(unitGroup(page)).toBeVisible();
+  await expect(unitGroup(page).getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(unitGroup(page).getByRole("button", { name: "주", exact: true })).toBeDisabled();
+  await expect(unitGroup(page).getByRole("button", { name: "월", exact: true })).toBeDisabled();
 
-  await periodOf(page).getByRole("button", { name: "60일", exact: true }).click();
+  await periodGroup(page).getByRole("button", { name: "60일", exact: true }).click();
   await expect(page).toHaveURL(/period=60/);
   await expect(marketCol(page, "kospi").getByRole("img", { name: "코스피 최근 60일 누적 순매수" })).toBeVisible();
   await expect(marketCol(page, "kosdaq").getByRole("img", { name: "코스닥 최근 60일 누적 순매수" })).toBeVisible();
@@ -65,26 +60,26 @@ test("기간을 60일로 바꾸면 두 시장의 누적선·거래대금·신용
     }
   }
 
-  await unitOf(page).getByRole("button", { name: "주" }).click();
+  await unitGroup(page).getByRole("button", { name: "주" }).click();
   await expect(page).toHaveURL(/unit=week/);
   await expect(turnover.getByRole("list", { name: "주별 하루 평균 거래대금" })).toHaveCount(2);
 
   await page.reload();
-  await expect(unitOf(page).getByRole("button", { name: "주" })).toHaveAttribute("aria-pressed", "true");
-  await expect(periodOf(page).getByRole("button", { name: "60일", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(unitGroup(page).getByRole("button", { name: "주" })).toHaveAttribute("aria-pressed", "true");
+  await expect(periodGroup(page).getByRole("button", { name: "60일", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("5년을 고르면 주 단위로 바뀌고 일 단위는 막히며 월 단위는 거래대금도 달마다 묶고 새로고침해도 남는다", async ({ page, scenario }) => {
   await page.goto("/market?period=60&unit=day");
-  await periodOf(page).getByRole("button", { name: "5년" }).click();
+  await periodGroup(page).getByRole("button", { name: "5년" }).click();
   await expect(page).toHaveURL(/period=5y/);
   await expect(page).not.toHaveURL(/unit=/);
-  await expect(unitOf(page).getByRole("button", { name: "주" })).toHaveAttribute("aria-pressed", "true");
-  await expect(unitOf(page).getByRole("button", { name: "일" })).toBeDisabled();
+  await expect(unitGroup(page).getByRole("button", { name: "주" })).toHaveAttribute("aria-pressed", "true");
+  await expect(unitGroup(page).getByRole("button", { name: "일" })).toBeDisabled();
   await expect(marketCol(page, "kospi").getByRole("img", { name: "코스피 최근 5년 누적 순매수" })).toBeVisible();
   await expect.poll(() => scenario.requests.some((request) => /\/api\/bars\?symbol=IDX%3A001&period=D&limit=1000$/.test(request.url()))).toBe(true);
 
-  await unitOf(page).getByRole("button", { name: "월" }).click();
+  await unitGroup(page).getByRole("button", { name: "월" }).click();
   await expect(page).toHaveURL(/unit=month/);
   const turnover = await revealCard(page, "거래대금 추이");
   await expect(turnover.getByRole("list", { name: "월별 하루 평균 거래대금" })).toHaveCount(2);
@@ -93,8 +88,16 @@ test("5년을 고르면 주 단위로 바뀌고 일 단위는 막히며 월 단�
   }
 
   await page.reload();
-  await expect(unitOf(page).getByRole("button", { name: "월" })).toHaveAttribute("aria-pressed", "true");
-  await expect(periodOf(page).getByRole("button", { name: "5년" })).toHaveAttribute("aria-pressed", "true");
+  await expect(unitGroup(page).getByRole("button", { name: "월" })).toHaveAttribute("aria-pressed", "true");
+  await expect(periodGroup(page).getByRole("button", { name: "5년" })).toHaveAttribute("aria-pressed", "true");
+});
+
+test("거래대금 구획의 기간 조각은 시간별 구획과 같은 기간을 고르고 함께 바뀐다", async ({ page }) => {
+  await page.goto("/market?view=money");
+  const pick = periodPick(page, "turnoverCredit").getByRole("group", { name: "기간" });
+  await pick.getByRole("button", { name: "120일", exact: true }).click();
+  await expect(page).toHaveURL(/period=120/);
+  await expect(periodGroup(page).getByRole("button", { name: "120일", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("신용융자 잔고는 시장마다 증감 선을 그리고 마지막 잔고와 기간 증감을 적는다", async ({ page, scenario }) => {
@@ -113,7 +116,7 @@ test("신용융자 잔고는 시장마다 증감 선을 그리고 마지막 잔�
   await expect(section(page, "turnoverCredit")).toBeVisible();
 });
 
-test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 기관 세부 9칸과 차익·비차익 합계가 나오고, 일부 날만 있으면 날 수를 보이며, 세부 주체를 켜면 양 시장 기간 그래프에 선과 값이 표시된다", async ({ page, scenario }, testInfo) => {
+test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 세부 주체 9칸과 차익·비차익 합계가 나오고, 일부 날만 있으면 날 수를 보이며, 세부 주체를 켜면 양 시장 기간 그래프에 선과 값이 표시된다", async ({ page, scenario }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 
   const isoDay = (index: number) => new Date(Date.UTC(2021, 0, 1 + index)).toISOString().slice(0, 10);
@@ -176,42 +179,39 @@ test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 기관 �
   );
 
   await page.goto("/market");
-  const detailSection = section(page, "detail");
-  const detail = page.getByTestId("institution-detail");
-  const cellOf = (market: "kospi" | "kosdaq", line: string) =>
-    detail.locator(`.mk-dt-cell[data-market="${market}"][data-line="${line}"] b`);
+  const detailSection = section(page, "leaders");
 
-  await periodOf(page).getByRole("button", { name: "20일", exact: true }).click();
-  await expect(cellOf("kospi", "financialInvestment")).toHaveText("+200억");
-  await expect(cellOf("kospi", "investmentTrust")).toHaveText("−100억");
-  await expect(cellOf("kospi", "pensionFund")).toHaveText("+160억");
-  await expect(cellOf("kospi", "privateFund")).toHaveText("−60억");
-  await expect(cellOf("kospi", "insurance")).toHaveText("+80억");
-  await expect(cellOf("kospi", "bank")).toHaveText("−40억");
-  await expect(cellOf("kospi", "otherFinancial")).toHaveText("+120억");
-  await expect(cellOf("kospi", "state")).toHaveText("−20억");
-  await expect(cellOf("kospi", "otherCorporation")).toHaveText("+140억");
-  await expect(cellOf("kospi", "arbitrage")).toHaveText("+60억");
-  await expect(cellOf("kospi", "nonArbitrage")).toHaveText("−100억");
-  await expect(cellOf("kosdaq", "financialInvestment")).toHaveText("+200억");
+  await periodGroup(page).getByRole("button", { name: "20일", exact: true }).click();
+  await expect(detailAmount(page, "kospi", "financialInvestment")).toHaveText("+200억");
+  await expect(detailAmount(page, "kospi", "investmentTrust")).toHaveText("−100억");
+  await expect(detailAmount(page, "kospi", "pensionFund")).toHaveText("+160억");
+  await expect(detailAmount(page, "kospi", "privateFund")).toHaveText("−60억");
+  await expect(detailAmount(page, "kospi", "insurance")).toHaveText("+80억");
+  await expect(detailAmount(page, "kospi", "bank")).toHaveText("−40억");
+  await expect(detailAmount(page, "kospi", "otherFinancial")).toHaveText("+120억");
+  await expect(detailAmount(page, "kospi", "state")).toHaveText("−20억");
+  await expect(detailAmount(page, "kospi", "otherCorporation")).toHaveText("+140억");
+  await expect(detailAmount(page, "kospi", "arbitrage")).toHaveText("+60억");
+  await expect(detailAmount(page, "kospi", "nonArbitrage")).toHaveText("−100억");
+  await expect(detailAmount(page, "kosdaq", "financialInvestment")).toHaveText("+200억");
   await expect(detailSection.getByTestId("institution-detail-coverage")).toHaveCount(0);
 
-  await periodOf(page).getByRole("button", { name: "60일", exact: true }).click();
-  await expect(cellOf("kospi", "financialInvestment")).toHaveText("+380억");
-  await expect(cellOf("kospi", "otherCorporation")).toHaveText("+266억");
-  await expect(cellOf("kospi", "arbitrage")).toHaveText("+180억");
-  await expect(cellOf("kospi", "nonArbitrage")).toHaveText("−300억");
+  await periodGroup(page).getByRole("button", { name: "60일", exact: true }).click();
+  await expect(detailAmount(page, "kospi", "financialInvestment")).toHaveText("+380억");
+  await expect(detailAmount(page, "kospi", "otherCorporation")).toHaveText("+266억");
+  await expect(detailAmount(page, "kospi", "arbitrage")).toHaveText("+180억");
+  await expect(detailAmount(page, "kospi", "nonArbitrage")).toHaveText("−300억");
   await expect(detailSection.getByTestId("institution-detail-coverage")).toHaveText("38/60일");
 
-  await detail.locator('button.mk-dt-name[data-line="financialInvestment"]').click();
-  await expect(detail.locator('button.mk-dt-name[data-line="financialInvestment"]')).toHaveAttribute("aria-pressed", "true");
+  await detailButton(page, "financialInvestment").click();
+  await expect(detailButton(page, "financialInvestment")).toHaveAttribute("aria-pressed", "true");
   for (const market of ["kospi", "kosdaq"] as const) {
     const col = marketCol(page, market);
     await expect(col.locator('.mk-mcol-plot[data-kind="flow"] .mk-line[data-line="financialInvestment"]')).toHaveAttribute("d", /^M/);
-    await expect(col.getByTestId("card-extra-lines").locator('span[data-line="financialInvestment"]')).toContainText("+380억");
+    await expect(lineEnd(col, "financialInvestment")).toHaveText("+380억");
   }
   await detailSection.screenshot({ path: testInfo.outputPath("period-60d-partial-detail.png") });
-  await detail.locator('button.mk-dt-name[data-line="financialInvestment"]').click();
+  await detailButton(page, "financialInvestment").click();
 
   for (const [label, expectedFin, expectedCoverage] of [
     ["120일", "+1,200억", null],
@@ -219,8 +219,8 @@ test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 기관 �
     ["3년", "+7,500억", null],
     ["5년", "+9,000억", "900/1250일"],
   ] as const) {
-    await periodOf(page).getByRole("button", { name: label, exact: true }).click();
-    await expect(cellOf("kospi", "financialInvestment")).toHaveText(expectedFin);
+    await periodGroup(page).getByRole("button", { name: label, exact: true }).click();
+    await expect(detailAmount(page, "kospi", "financialInvestment")).toHaveText(expectedFin);
     if (expectedCoverage === null) {
       await expect(detailSection.getByTestId("institution-detail-coverage")).toHaveCount(0);
     } else {

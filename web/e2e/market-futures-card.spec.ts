@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { marketOverviewBaseline } from "./fixtures/market-data";
-import { main, marketCol, section } from "./fixtures/market-page";
+import { detailButton, lineEnd, main, marketCol, periodGroup as periodOf, section } from "./fixtures/market-page";
 import { expect, test } from "./harness";
 
 const DAY = "2026-11-09";
@@ -17,7 +17,6 @@ const DETAIL_KEYS = [
 ] as const;
 
 const futuresCard = (page: Page) => marketCol(page, "futures");
-const periodOf = (page: Page) => main(page).locator(".mk-bar").getByRole("group", { name: "기간" });
 const isoDayFrom = (baseIso: string, offset: number) => {
   const base = Date.parse(`${baseIso}T00:00:00Z`);
   return new Date(base + offset * 86_400_000).toISOString().slice(0, 10);
@@ -100,7 +99,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     await expect(cardEl.getByTestId("futures-price")).toHaveText("562.45");
     await expect(cardEl.getByTestId("futures-change")).toHaveText("+2.45 (+0.44%)");
     await expect(cardEl.locator('.mk-mcol-plot[data-kind="level"] .mk-line[data-line="level"]')).toHaveAttribute("d", /^M/);
-    await expect(cardEl.locator('.mk-mcol-legend [data-line="foreign"] b')).toContainText("억");
+    await expect(lineEnd(cardEl, "foreign")).toContainText("억");
     await expect(cardEl.getByTestId("card-status").locator('[data-stat="vkospi"] b')).toContainText("18.40");
 
     const overflow = await main(page).evaluate((root) => root.scrollWidth - root.clientWidth);
@@ -116,9 +115,8 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     );
 
     await page.goto("/market");
-    const detail = page.getByTestId("institution-detail");
-    await detail.locator('button.mk-dt-name[data-line="bank"]').click();
-    await expect(detail.locator('button.mk-dt-name[data-line="bank"]')).toHaveAttribute("aria-pressed", "true");
+    await detailButton(page, "bank").click();
+    await expect(detailButton(page, "bank")).toHaveAttribute("aria-pressed", "true");
 
     const cardEl = futuresCard(page);
     await expect(cardEl.locator('.mk-mcol-plot[data-kind="level"] .mk-line[data-line="level"]')).toHaveAttribute("d", /^M/);
@@ -140,6 +138,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     await expect(status.locator('[data-stat="futuresForeignContracts"] b')).toHaveText("+3,598");
     await expect(status.locator('[data-stat="futuresInstitutionContracts"] b')).toHaveText("−2,050");
 
+    await cardEl.scrollIntoViewIfNeeded();
     const pointer = cardEl.locator('.mk-mcol-plot[data-kind="flow"]').getByTestId("flow-pointer");
     const box = (await pointer.boundingBox())!;
     await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2);
@@ -149,11 +148,11 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     await section(page, "top").screenshot({ path: testInfo.outputPath("futures-panel-and-status.png") });
     await page.mouse.move(0, 0);
 
-    await expect(marketCol(page, "kospi").getByTestId("card-status").locator('[data-stat="rising"] b')).toHaveText("520");
-    await expect(marketCol(page, "kosdaq").getByTestId("card-status").locator('[data-stat="rising"] b')).toHaveText("800");
+    await expect(marketCol(page, "kospi").getByTestId("card-breadth")).toContainText("상승 520");
+    await expect(marketCol(page, "kosdaq").getByTestId("card-breadth")).toContainText("상승 800");
   });
 
-  test("AC5: 선물 기간 보기는 상단 막대 기간(오늘~5년, 5일 없음)을 따르고 60일 중 12일만 있으면 수집 전 공백 띠·모으기 전 문구·원장 12/60일과 3개 누적선을 그린다", async ({ page, scenario }) => {
+  test("AC5: 선물 기간 보기는 시간별 구획의 기간(오늘~5년, 5일 없음)을 따르고 60일 중 12일만 있으면 수집 전 공백 띠·모으기 전 문구·원장 12/60일과 3개 누적선을 그린다", async ({ page, scenario }) => {
     const sixtyDates = Array.from({ length: 60 }, (_, idx) => isoDayFrom("2026-08-20", idx));
     const twelveFuturesDays = sixtyDates.slice(-12).map((date, idx) => ({
       date,
@@ -236,7 +235,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     await page.goto("/market");
     const periodGroup = periodOf(page);
     const cardEl = futuresCard(page);
-    const foreignLegend = cardEl.locator('.mk-mcol-legend [data-line="foreign"] b');
+    const foreignLegend = lineEnd(cardEl, "foreign");
     const foreignContracts = cardEl.getByTestId("card-status").locator('[data-stat="futuresForeignContracts"] b');
 
     await periodGroup.getByRole("button", { name: "20일", exact: true }).click();
@@ -248,7 +247,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     await held60.received;
 
     await expect(cardEl.getByTestId("futures-coverage")).toHaveCount(0);
-    await expect(foreignLegend).toHaveText("—");
+    await expect(foreignLegend).toHaveCount(0);
     await expect(foreignContracts).toHaveText("—");
 
     held60.reply({
@@ -287,7 +286,7 @@ test.describe("코스피200 선물 카드와 주간 패널", () => {
     await expect(cardEl.getByTestId("futures-change")).toHaveText("—");
     await expect(cardEl.locator('.mk-mcol-plot[data-kind="level"] .mk-line[data-line="level"]')).toHaveCount(0);
     await expect(cardEl.locator('.mk-mcol-plot[data-kind="flow"] .mk-line:not([data-line="level"])')).toHaveCount(3);
-    await expect(cardEl.locator('.mk-mcol-legend [data-line="foreign"] b')).toContainText("억");
+    await expect(lineEnd(cardEl, "foreign")).toContainText("억");
     await expect(cardEl.getByRole("alert")).toHaveCount(0);
 
     const status = cardEl.getByTestId("card-status");
@@ -485,9 +484,7 @@ test.describe("2413 AC2: 18:00 야간 대기에서 첫 체결 자동 전환", ()
     expect(xTicks[0]).toBe("18:00");
     expect(xTicks.at(-1)).toBe("06:00");
 
-    for (const line of ["foreign", "institution", "individual"] as const) {
-      await expect(cardEl.locator(`.mk-mcol-legend [data-line="${line}"] b`)).toHaveText("—");
-    }
+    await expect(cardEl.locator(".mk-line-ends li")).toHaveCount(0);
     const status = cardEl.getByTestId("card-status");
     await expect(status.locator('[data-stat="basis"] b')).toHaveText("—");
     await expect(status.locator('[data-stat="futuresForeignContracts"] b')).toHaveText("—");
@@ -621,7 +618,7 @@ test.describe("2413 AC4·AC5·AC7: 야간 중 주간 토글과 자동 전환 복
     const dayTicks = await cardEl.locator('.mk-lines-xaxis[data-mode="intraday"] [data-time-tick]').allTextContents();
     expect(dayTicks[0]).toBe("08:45");
     expect(dayTicks.at(-1)).toBe("15:45");
-    await expect(cardEl.locator('.mk-mcol-legend [data-line="foreign"] b')).toHaveText("+3,920억");
+    await expect(lineEnd(cardEl, "foreign")).toHaveText("+3,920억");
 
     await section(page, "top").screenshot({ path: testInfo.outputPath("night-toggle-day.png") });
 

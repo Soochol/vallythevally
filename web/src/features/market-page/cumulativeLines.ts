@@ -676,6 +676,20 @@ export function projectedLinePath(
     .join(" ");
 }
 
+export function projectedAreaPath(
+  segments: readonly (readonly PlotPoint[])[],
+  range: PlotRange,
+  height: number,
+  xOf: (at: number) => number,
+  ruleY: number,
+  pad = 0,
+): string {
+  return segments
+    .filter((segment) => segment.length > 1)
+    .map((segment) => `${projectedLinePath([segment], range, height, xOf, pad)} L${xOf(segment.at(-1)!.at).toFixed(2)},${ruleY.toFixed(2)} L${xOf(segment[0]!.at).toFixed(2)},${ruleY.toFixed(2)} Z`)
+    .join(" ");
+}
+
 export function projectedDotsPath(
   segments: readonly (readonly PlotPoint[])[],
   range: PlotRange,

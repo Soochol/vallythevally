@@ -2,13 +2,17 @@ import { memo, type PointerEvent, type RefObject, useLayoutEffect, useMemo, useR
 import { formatLevel, signedEok, toneOf } from "./marketFormat";
 import {
   buildPlotXProjection,
+  lastValue,
   levelAt,
+  LINE_LABEL,
   levelsRange,
   linesRange,
   nearestStop,
   projectedDotsPath,
+  projectedAreaPath,
   projectedLinePath,
   projectedY,
+  valueAt,
   yFraction,
   type AxisMark,
   type FlowChart,
@@ -93,6 +97,7 @@ const Plot = memo(function Plot({
   showEndDots = false,
   voidUntilAt,
   stretchLinear = true,
+  filled = false,
 }: {
   label: string;
   lines: readonly PlottedLine[];
@@ -105,6 +110,7 @@ const Plot = memo(function Plot({
   showEndDots?: boolean;
   voidUntilAt?: number;
   stretchLinear?: boolean;
+  filled?: boolean;
 }) {
   const svgHeight = Math.max(1, height);
   const ruleY = rule === null ? svgHeight / 2 : projectedY(range, rule.value, svgHeight, pad);
@@ -170,6 +176,11 @@ const Plot = memo(function Plot({
           y2={ruleY}
         />
       )}
+      {filled &&
+        rule !== null &&
+        lines.map(({ key, segments, tone }) => (
+          <path key={key} className="mk-line-area" data-line={key} data-tone={tone} d={projectedAreaPath(segments, range, svgHeight, projection.xOf, ruleY, pad)} />
+        ))}
       {lines.map(({ key, segments, tone }) => (
         <path
           key={key}
@@ -370,6 +381,48 @@ export function useFlowPlotLayout({
   }, [chart, shown, levelBase, measureFlow, flowSize.width, flowSize.height, levelSize.width, levelSize.height]);
 }
 
+const END_LABEL_HEIGHT = 34;
+
+interface EndLabel {
+  readonly key: LineKey;
+  readonly value: number;
+  center: number;
+}
+
+export function spreadLabels(labels: readonly EndLabel[], height: number, slot: number): EndLabel[] {
+  const sorted = labels.map((label) => ({ ...label })).toSorted((a, b) => a.center - b.center);
+  let floor = slot / 2;
+  for (const label of sorted) {
+    label.center = Math.max(label.center, floor);
+    floor = label.center + slot;
+  }
+  let ceiling = height - slot / 2;
+  for (const label of sorted.toReversed()) {
+    label.center = Math.min(label.center, ceiling);
+    ceiling = label.center - slot;
+  }
+  return sorted;
+}
+
+function LineEndLabels({ chart, layout, hoveredStop }: { chart: FlowChart; layout: FlowPlotLayout; hoveredStop: AxisMark | null }) {
+  const labels = layout.flowLines.flatMap(({ key }): EndLabel[] => {
+    if (key === "level") return [];
+    const value = hoveredStop === null ? lastValue(chart, key) : valueAt(chart, key, hoveredStop.at);
+    return value === null ? [] : [{ key, value, center: projectedY(layout.range, value, layout.flowHeight, FLOW_PAD) }];
+  });
+  const slot = Math.min(END_LABEL_HEIGHT, layout.flowHeight / Math.max(labels.length, 1));
+  return (
+    <ul className="mk-line-ends" aria-label="누적선 값">
+      {spreadLabels(labels, layout.flowHeight, slot).map(({ key, value, center }) => (
+        <li key={key} data-line={key} style={{ top: center }}>
+          <span>{LINE_LABEL[key]}</span>
+          <b className="mk-num" data-tone={toneOf(Math.round(value))}>{signedEok(Math.round(value))}</b>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function LevelPlotPane({
   chart,
   layout,
@@ -379,6 +432,7 @@ export function LevelPlotPane({
   levelBase,
   hoveredStop,
   onPointerHover,
+  filled = false,
 }: {
   chart: FlowChart;
   layout: FlowPlotLayout;
@@ -388,6 +442,7 @@ export function LevelPlotPane({
   levelBase?: LevelBase;
   hoveredStop: AxisMark | null;
   onPointerHover: (stop: AxisMark | null) => void;
+  filled?: boolean;
 }) {
   return (
     <>
@@ -408,6 +463,7 @@ export function LevelPlotPane({
         pad={LEVEL_PAD}
         showEndDots
         stretchLinear={false}
+        filled={filled}
       />
       <PlotPointer
         chart={chart}
@@ -427,6 +483,7 @@ export function FlowPlotPane({
   seriesLabel = "누적 순매수",
   hoveredStop,
   onPointerHover,
+  filled = false,
 }: {
   chart: FlowChart;
   layout: FlowPlotLayout;
@@ -434,6 +491,7 @@ export function FlowPlotPane({
   seriesLabel?: string;
   hoveredStop: AxisMark | null;
   onPointerHover: (stop: AxisMark | null) => void;
+  filled?: boolean;
 }) {
   return (
     <>
@@ -455,7 +513,9 @@ export function FlowPlotPane({
         showEndDots
         voidUntilAt={chart.voidUntilAt}
         stretchLinear={false}
+        filled={filled}
       />
+      {filled && <LineEndLabels chart={chart} layout={layout} hoveredStop={hoveredStop} />}
       <PlotPointer
         chart={chart}
         projection={layout.projection}

@@ -1,4 +1,4 @@
-export const MARKET_VIEWS = ["flow", "rotation", "breadth"] as const;
+export const MARKET_VIEWS = ["flow", "time", "investors", "rotation", "breadth", "money", "disclosures"] as const;
 export type MarketView = (typeof MARKET_VIEWS)[number];
 
 interface SectionDef {
@@ -10,14 +10,13 @@ interface SectionDef {
 }
 
 export const MARKET_SECTIONS = [
-  { id: "top", title: "지수 · 누적 순매수", group: "flow", entry: "수급", heading: false },
-  { id: "detail", title: "기관 세부 순매수", group: "flow" },
-  { id: "leaders", title: "순매수 상위 종목", group: "flow" },
-  { id: "turnoverCredit", title: "거래대금 · 신용융자", group: "flow" },
-  { id: "sectors", title: "업종 · 테마", group: "rotation", entry: "업종·테마" },
-  { id: "breadth", title: "등락 분포", group: "breadth", entry: "등락·공시" },
-  { id: "featured", title: "특징 종목", group: "breadth" },
-  { id: "disclosures", title: "주요 공시", group: "breadth" },
+  { id: "river", title: "돈의 흐름", group: "flow", entry: "돈의 흐름", heading: false },
+  { id: "top", title: "시간별 지수와 누적 순매수", group: "time", entry: "시간별" },
+  { id: "leaders", title: "주체와 종목", group: "investors", entry: "주체와 종목" },
+  { id: "sectors", title: "업종과 테마", group: "rotation", entry: "업종과 테마" },
+  { id: "breadth", title: "등락 분포와 특징 종목", group: "breadth", entry: "등락" },
+  { id: "turnoverCredit", title: "거래대금과 신용융자", group: "money", entry: "거래대금과 신용" },
+  { id: "disclosures", title: "주요 공시", group: "disclosures", entry: "공시" },
 ] as const satisfies readonly SectionDef[];
 
 export type MarketSectionId = (typeof MARKET_SECTIONS)[number]["id"];

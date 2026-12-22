@@ -13,8 +13,13 @@ import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
 import { createTestQueryClient, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { LeadersSection } from "./LeadersSection";
+import { InvestorsSection } from "./InvestorsSection";
 import { NET_LEADERS_WAITING_TITLE } from "./netLeadersView";
+import { useTopSelection } from "./topSelection";
+
+function Investors() {
+  return <InvestorsSection selection={useTopSelection()} period="today" enabled />;
+}
 
 function makeRow(index: number, prefix: string): MarketNetLeaderRow {
   return {
@@ -69,7 +74,7 @@ function stubNetLeaders(resolver: (investor: RankingInvestor) => MarketNetLeader
       const investor = (call.url.searchParams.get("investor") ?? "foreign") as RankingInvestor;
       return { body: resolver(investor) };
     }
-    return { body: {} };
+    return { status: 503, body: {} };
   });
 }
 
@@ -79,10 +84,10 @@ async function flushQueries() {
   });
 }
 
-function expectFourEmptyColumns(container: HTMLElement) {
+function expectEmptyMarkets(container: HTMLElement) {
   expect(container.querySelector('.ui-state[data-kind="waiting"]')).toBeNull();
-  const cols = container.querySelectorAll("section.mk-quad-col");
-  expect(cols).toHaveLength(4);
+  const cols = container.querySelectorAll("section.iv-market");
+  expect(cols).toHaveLength(2);
   for (const col of cols) {
     const empty = col.querySelector('.ui-state[data-kind="none"]');
     expect(empty).not.toBeNull();
@@ -112,12 +117,12 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-describe("LeadersSection", () => {
-  test("거래일 09:07에 네 목록이 모두 비어 있으면 단일 대기 안내를 보이고 아이콘과 4열을 그리지 않는다", async () => {
+describe("InvestorsSection", () => {
+  test("거래일 09:07에 네 목록이 모두 비어 있으면 단일 대기 안내를 보이고 아이콘과 목록을 그리지 않는다", async () => {
     vi.setSystemTime(new Date("2026-12-22T09:07:00+09:00"));
     stubNetLeaders((investor) => emptyLeaders(investor));
 
-    const { unmount, client } = renderSection(<LeadersSection enabled />);
+    const { unmount, client } = renderSection(<Investors />);
     try {
       await flushQueries();
 
@@ -127,7 +132,7 @@ describe("LeadersSection", () => {
       expect(state?.querySelector(".ui-state-title")?.textContent).toBe(NET_LEADERS_WAITING_TITLE);
       expect(state?.textContent).toContain("대기 중");
       expect(state?.querySelector(".ui-state-icon")).toBeNull();
-      expect(container.querySelectorAll("section.mk-quad-col")).toHaveLength(0);
+      expect(container.querySelectorAll("section.iv-market")).toHaveLength(0);
     } finally {
       client.clear();
       unmount();
@@ -138,13 +143,13 @@ describe("LeadersSection", () => {
     vi.setSystemTime(new Date("2026-12-22T15:25:00+09:00"));
     stubNetLeaders((investor) => emptyLeaders(investor));
 
-    const { unmount, client } = renderSection(<LeadersSection enabled />);
+    const { unmount, client } = renderSection(<Investors />);
     try {
       await flushQueries();
 
       const container = screen.getByTestId("net-leaders");
       expect(container.querySelector('.ui-state[data-kind="waiting"]')).not.toBeNull();
-      expect(container.querySelectorAll("section.mk-quad-col")).toHaveLength(0);
+      expect(container.querySelectorAll("section.iv-market")).toHaveLength(0);
     } finally {
       client.clear();
       unmount();
@@ -155,15 +160,15 @@ describe("LeadersSection", () => {
     { label: "장 마감 뒤 16:00", iso: "2026-12-22T16:00:00+09:00", closedToday: null },
     { label: "휴장일 09:07", iso: "2026-12-22T09:07:00+09:00", closedToday: true },
     { label: "주말 09:07", iso: "2026-12-20T09:07:00+09:00", closedToday: null },
-  ])("$label에 네 목록이 모두 비어 있으면 4열마다 종목이 없습니다를 보인다", async ({ iso, closedToday }) => {
+  ])("$label에 네 목록이 모두 비어 있으면 시장마다 종목이 없습니다를 보인다", async ({ iso, closedToday }) => {
     vi.setSystemTime(new Date(iso));
     useServerModeStore.setState({ kind: "local", marketClosedToday: closedToday });
     stubNetLeaders((investor) => emptyLeaders(investor));
 
-    const { unmount, client } = renderSection(<LeadersSection enabled />);
+    const { unmount, client } = renderSection(<Investors />);
     try {
       await flushQueries();
-      expectFourEmptyColumns(screen.getByTestId("net-leaders"));
+      expectEmptyMarkets(screen.getByTestId("net-leaders"));
     } finally {
       client.clear();
       unmount();
@@ -179,97 +184,97 @@ describe("LeadersSection", () => {
     stubNetLeaders((investor) => emptyLeaders(investor));
 
     vi.setSystemTime(new Date("2026-12-22T09:30:00+09:00"));
-    const beforeOpen = renderSection(<LeadersSection enabled />);
+    const beforeOpen = renderSection(<Investors />);
     try {
       await flushQueries();
-      expectFourEmptyColumns(screen.getByTestId("net-leaders"));
+      expectEmptyMarkets(screen.getByTestId("net-leaders"));
     } finally {
       beforeOpen.client.clear();
       beforeOpen.unmount();
     }
 
     vi.setSystemTime(new Date("2026-12-22T16:00:00+09:00"));
-    const duringExtended = renderSection(<LeadersSection enabled />);
+    const duringExtended = renderSection(<Investors />);
     try {
       await flushQueries();
       const container = screen.getByTestId("net-leaders");
       expect(container.querySelector('.ui-state[data-kind="waiting"]')).not.toBeNull();
-      expect(container.querySelectorAll("section.mk-quad-col")).toHaveLength(0);
+      expect(container.querySelectorAll("section.iv-market")).toHaveLength(0);
     } finally {
       duringExtended.client.clear();
       duringExtended.unmount();
     }
   });
 
-  test("거래일 09:32에 한 목록에만 종목이 있어도 4열을 유지하고 대기 안내를 보이지 않는다", async () => {
+  test("거래일 09:32에 한 목록에만 종목이 있어도 목록을 유지하고 대기 안내를 보이지 않는다", async () => {
     vi.setSystemTime(new Date("2026-12-22T09:32:00+09:00"));
     stubNetLeaders((investor) => ({
       ...emptyLeaders(investor),
       kospi: { netBuy: [makeRow(0, "005")], netSell: [] },
     }));
 
-    const { unmount, client } = renderSection(<LeadersSection enabled />);
+    const { unmount, client } = renderSection(<Investors />);
     try {
       await flushQueries();
 
       const container = screen.getByTestId("net-leaders");
       expect(container.querySelector('.ui-state[data-kind="waiting"]')).toBeNull();
-      const cols = container.querySelectorAll("section.mk-quad-col");
-      expect(cols).toHaveLength(4);
-      expect(cols[0]?.querySelectorAll(".mk-rank-row")).toHaveLength(1);
+      const cols = container.querySelectorAll("section.iv-market");
+      expect(cols).toHaveLength(2);
+      expect(cols[0]?.querySelectorAll('button.iv-leader[data-side="buy"]')).toHaveLength(1);
+      expect(cols[0]?.querySelectorAll('button.iv-leader[data-side="sell"]')).toHaveLength(0);
       expect(cols[0]?.textContent).toContain("종목005-1");
-      for (const emptyCol of [cols[1], cols[2], cols[3]]) {
-        expect(emptyCol?.querySelector('.ui-state[data-kind="none"]')?.textContent).toContain("종목이 없습니다");
-      }
+      expect(cols[1]?.querySelector('.ui-state[data-kind="none"]')?.textContent).toContain("종목이 없습니다");
     } finally {
       client.clear();
       unmount();
     }
   });
 
-  test("거래일 09:32에 외국인은 4열 5종목이고 기관계가 비어 있으면 기관계 선택 시 단일 대기 안내로 바뀐다", async () => {
+  test("거래일 09:32에 외국인은 판 종목과 산 종목이 5개씩이고 기관이 비어 있으면 기관 전체 선택 시 단일 대기 안내로 바뀐다", async () => {
     vi.setSystemTime(new Date("2026-12-22T09:32:00+09:00"));
     stubNetLeaders((investor) => (investor === "foreign" ? populatedLeaders("foreign", 5) : emptyLeaders(investor)));
 
-    const { unmount, client } = renderSection(<LeadersSection enabled />);
+    const { unmount, client } = renderSection(<Investors />);
     try {
       await flushQueries();
 
       const foreignContainer = screen.getByTestId("net-leaders");
-      const cols = foreignContainer.querySelectorAll("section.mk-quad-col");
-      expect(cols).toHaveLength(4);
+      const cols = foreignContainer.querySelectorAll("section.iv-market");
+      expect(cols).toHaveLength(2);
       for (const col of cols) {
-        expect(col.querySelectorAll(".mk-rank-row")).toHaveLength(5);
+        expect(col.querySelectorAll('button.iv-leader[data-side="buy"]')).toHaveLength(5);
+        expect(col.querySelectorAll('button.iv-leader[data-side="sell"]')).toHaveLength(5);
       }
 
-      fireEvent.click(screen.getByRole("button", { name: "기관계" }));
+      fireEvent.click(screen.getByRole("button", { name: /^기관 전체/ }));
       await flushQueries();
 
       const instContainer = screen.getByTestId("net-leaders");
       expect(instContainer.querySelector('.ui-state[data-kind="waiting"]')?.textContent).toContain(NET_LEADERS_WAITING_TITLE);
-      expect(instContainer.querySelectorAll("section.mk-quad-col")).toHaveLength(0);
+      expect(instContainer.querySelectorAll("section.iv-market")).toHaveLength(0);
     } finally {
       client.clear();
       unmount();
     }
   });
 
-  test("15:29:59 대기 상태에서 1초 지나 15:30:00이 되면 4열 종목이 없습니다로 자동 전환된다", async () => {
+  test("15:29:59 대기 상태에서 1초 지나 15:30:00이 되면 종목이 없습니다로 자동 전환된다", async () => {
     vi.setSystemTime(new Date("2026-12-22T15:29:59+09:00"));
     stubNetLeaders((investor) => emptyLeaders(investor));
 
-    const { unmount, client } = renderSection(<LeadersSection enabled />);
+    const { unmount, client } = renderSection(<Investors />);
     try {
       await flushQueries();
 
       expect(screen.getByTestId("net-leaders").querySelector('.ui-state[data-kind="waiting"]')).not.toBeNull();
-      expect(screen.getByTestId("net-leaders").querySelectorAll("section.mk-quad-col")).toHaveLength(0);
+      expect(screen.getByTestId("net-leaders").querySelectorAll("section.iv-market")).toHaveLength(0);
 
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1_000);
       });
 
-      expectFourEmptyColumns(screen.getByTestId("net-leaders"));
+      expectEmptyMarkets(screen.getByTestId("net-leaders"));
     } finally {
       client.clear();
       unmount();

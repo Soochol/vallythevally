@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { entryOfView, MARKET_SECTIONS, sectionDomId, type MarketView } from "./marketSections";
+import { entryOfView, MARKET_SECTIONS, MARKET_VIEWS, sectionDomId, type MarketView } from "./marketSections";
 import { findScrollRoot } from "./useInView";
 
 const ACTIVE_SLACK_PX = 16;
 const SETTLE_MS = 3_000;
 const USER_INPUT_EVENTS = ["wheel", "touchstart", "keydown", "pointerdown"] as const;
+const MANUAL_SCROLL_EVENTS = ["wheel", "touchmove"] as const;
 
 export interface ScrollSpy {
   summaryShown: boolean;
@@ -30,7 +31,7 @@ export function scrollToView(view: MarketView, behavior: ScrollBehavior): void {
   target.scrollIntoView({ behavior, block: "start" });
 }
 
-export function useScrollSpy(barRef: RefObject<HTMLElement | null>, anchorRef: RefObject<HTMLElement | null>, active: boolean): ScrollSpy {
+export function useScrollSpy(barRef: RefObject<HTMLElement | null>, anchorRef: RefObject<HTMLElement | null>, chosen: MarketView | null, onManualScroll: () => void, active: boolean): ScrollSpy {
   const [spy, setSpy] = useState<ScrollSpy>({ summaryShown: false, active: FIRST_VIEW });
   useEffect(() => {
     const bar = barRef.current;
@@ -45,11 +46,14 @@ export function useScrollSpy(barRef: RefObject<HTMLElement | null>, anchorRef: R
         const element = document.getElementById(sectionDomId(section.id));
         if (element !== null && element.getBoundingClientRect().top - barBottom <= ACTIVE_SLACK_PX) current = section.group;
       }
-      if (root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 2) current = LAST_VIEW;
+      if (root.scrollTop > 0 && root.scrollTop + root.clientHeight >= root.scrollHeight - 2) {
+        current = chosen !== null && MARKET_VIEWS.indexOf(chosen) > MARKET_VIEWS.indexOf(current) ? chosen : LAST_VIEW;
+      }
       setSpy((previous) => (previous.summaryShown === summaryShown && previous.active === current ? previous : { summaryShown, active: current }));
     };
     const scrollTarget: EventTarget = root === document.scrollingElement || root === document.documentElement ? window : root;
     scrollTarget.addEventListener("scroll", update, { passive: true });
+    for (const name of MANUAL_SCROLL_EVENTS) root.addEventListener(name, onManualScroll, { passive: true });
     window.addEventListener("resize", update);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     observer?.observe(root);
@@ -57,10 +61,11 @@ export function useScrollSpy(barRef: RefObject<HTMLElement | null>, anchorRef: R
     update();
     return () => {
       scrollTarget.removeEventListener("scroll", update);
+      for (const name of MANUAL_SCROLL_EVENTS) root.removeEventListener(name, onManualScroll);
       window.removeEventListener("resize", update);
       observer?.disconnect();
     };
-  }, [barRef, anchorRef, active]);
+  }, [barRef, anchorRef, chosen, onManualScroll, active]);
   return spy;
 }
 

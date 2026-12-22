@@ -22,6 +22,7 @@ import { openSystemSettings } from "../system-settings/open";
 import { canUseUnit, FLOW_PERIODS, FLOW_UNIT_LABEL, FLOW_UNITS, PERIOD_LABEL, type FlowPeriod, type FlowUnit } from "./flowPeriod";
 import { resolveFreshness, resolveMarketFreshness, type ResolvedFreshness } from "./MarketPage";
 import { applyMarketUrlPatch, parseMarketUrlState, type MarketUrlPatch } from "./marketUrlState";
+import type { MarketView } from "./marketSections";
 import { PhoneMarketBreadthTab } from "./PhoneMarketBreadthTab";
 import { PhoneMarketFlowTab } from "./PhoneMarketFlowTab";
 import { PhoneMarketRotationTab } from "./PhoneMarketRotationTab";
@@ -161,6 +162,16 @@ function PhoneMarketPeriodSheet({
   );
 }
 
+const PHONE_TAB_OF_VIEW: Record<MarketView, PhoneMarketTabId> = {
+  flow: "flow",
+  time: "flow",
+  investors: "flow",
+  money: "flow",
+  rotation: "rotation",
+  breadth: "breadth",
+  disclosures: "breadth",
+};
+
 export function PhoneMarketView() {
   const chrome = usePhoneShellChrome();
   const [params, setParams] = useSearchParams();
@@ -174,7 +185,8 @@ export function PhoneMarketView() {
   const indexOn = useOverviewOn("index");
   const indexEnabled = connected && indexOn;
 
-  const { view: urlView, period, unit, rrg } = parseMarketUrlState(params);
+  const { view, period, unit, rrg } = parseMarketUrlState(params);
+  const urlView = view === null ? null : PHONE_TAB_OF_VIEW[view];
   const activeTab: PhoneMarketTabId = urlView ?? storeTab;
   const selection = useTopSelection();
 
