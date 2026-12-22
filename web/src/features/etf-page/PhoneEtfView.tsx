@@ -25,7 +25,6 @@ import type { PhoneEtfFundTabId, PhoneEtfTabId } from "../phone-shell/routes";
 import { AccumulationTab } from "./AccumulationTab";
 import { Failure, Loading, Notice } from "./EtfStates";
 import { FlowTab } from "./FlowTab";
-import type { DrillBackAction } from "./FundBar";
 import { HistoryTab } from "./HistoryTab";
 import { HoldingsTable } from "./HoldingsTable";
 import { OverlapTab } from "./OverlapTab";
@@ -36,6 +35,7 @@ import {
   BASKET_LIMIT,
   SORT_CHOICES,
   type FundFilter,
+  type DrillBackAction,
   type FundSort,
   type RailMetric,
   type TabId,
@@ -57,7 +57,6 @@ import {
   type SharesUrlState,
   type SimilarUrlState,
 } from "./etfUrlState";
-import { nextSort } from "./tableSort";
 import "./phoneEtf.css";
 
 export const PHONE_ETF_MARKET_ITEMS: PhoneBottomBarItems<PhoneEtfTabId> = [
@@ -104,12 +103,10 @@ export interface PhoneEtfViewProps {
   readonly onListChange: (next: ListUrlState) => void;
   readonly onAccumulationChange: (next: AccumulationUrlState) => void;
   readonly onFlowChange: (next: FlowUrlState) => void;
-  readonly onHoldingsChange: (next: HoldingsUrlState) => void;
   readonly onHistoryChange: (next: HistoryUrlState) => void;
   readonly onSharesChange: (next: SharesUrlState) => void;
   readonly onOverlapChange: (next: OverlapUrlState) => void;
   readonly onReverseChange: (next: ReverseUrlState) => void;
-  readonly onSimilarChange: (next: SimilarUrlState) => void;
   readonly onNavigateMarketTab: (tab: PhoneEtfTabId) => void;
   readonly onNavigateFundTab: (code: string, tab: PhoneEtfFundTabId) => void;
   readonly onOpenFund: (code: string, tab?: PhoneEtfFundTabId) => void;
@@ -120,7 +117,6 @@ export interface PhoneEtfViewProps {
   readonly onStock: (stockCode: string | null) => void;
   readonly onToggleBasket: (code: string) => void;
   readonly onClearBasket: () => void;
-  readonly onComparePair: (codeA: string, codeB: string) => void;
 }
 
 function formatAsOfShort(dateStr: string): string {
@@ -159,12 +155,10 @@ function PhoneMetricDisplay({ metric }: { readonly metric: RailMetric }) {
 function PhoneHoldingsPane({
   code,
   state,
-  onChange,
   onOpenReverse,
 }: {
   readonly code: string;
   readonly state: HoldingsUrlState;
-  readonly onChange: (next: HoldingsUrlState) => void;
   readonly onOpenReverse: (stockCode: string) => void;
 }) {
   const detail = useEtfFund(code);
@@ -228,8 +222,6 @@ function PhoneHoldingsPane({
           ranked={ranked}
           changesByCode={changesByCode}
           sort={state.order}
-          onSort={(key) => onChange({ ...state, order: nextSort(state.order, key) })}
-          onPick={(holding) => onOpenReverse(holding.code)}
           onReverseStock={onOpenReverse}
         />
       </section>
@@ -259,12 +251,10 @@ export function PhoneEtfView({
   onListChange,
   onAccumulationChange,
   onFlowChange,
-  onHoldingsChange,
   onHistoryChange,
   onSharesChange,
   onOverlapChange,
   onReverseChange,
-  onSimilarChange,
   onNavigateMarketTab,
   onNavigateFundTab,
   onOpenFund,
@@ -275,7 +265,6 @@ export function PhoneEtfView({
   onStock,
   onToggleBasket,
   onClearBasket,
-  onComparePair,
 }: PhoneEtfViewProps) {
   const chrome = usePhoneShellChrome();
   const send = useSendSymbol();
@@ -605,7 +594,6 @@ export function PhoneEtfView({
               <AccumulationTab
                 state={accumulationState}
                 onChange={onAccumulationChange}
-                onOpenFund={(fundCode) => onOpenFund(fundCode, "holdings")}
                 onOpenReverse={(stockCode) => onOpenReverse(stockCode, null, "accumulation")}
               />
             ) : resolved.view === "overlap" ? (
@@ -620,12 +608,10 @@ export function PhoneEtfView({
             ) : (
               <ReverseTab
                 state={reverseState}
-                basket={basket}
                 drillBack={fallbackDrillBack}
                 onStock={onStock}
                 onChange={onReverseChange}
                 onOpenFund={(fundCode) => onOpenFund(fundCode, "holdings")}
-                onToggleBasket={onToggleBasket}
               />
             )
           ) : missingFund ? (
@@ -646,7 +632,6 @@ export function PhoneEtfView({
               key={resolved.fundCode}
               code={resolved.fundCode}
               state={holdingsState}
-              onChange={onHoldingsChange}
               onOpenReverse={(stockCode) => onOpenReverse(stockCode, resolved.fundCode, "holdings")}
             />
           ) : resolved.view === "history" ? (
@@ -679,23 +664,17 @@ export function PhoneEtfView({
                 key={resolved.fundCode}
                 code={resolved.fundCode}
                 fundName={fundDisplayName}
-                basket={basket}
                 state={similarState}
-                onChange={onSimilarChange}
                 onOpenFund={(fundCode) => onOpenFund(fundCode, "holdings")}
-                onComparePair={onComparePair}
-                onToggleBasket={onToggleBasket}
               />
             </>
           ) : (
             <ReverseTab
               state={reverseState}
-              basket={basket}
               drillBack={fallbackDrillBack}
               onStock={onStock}
               onChange={onReverseChange}
               onOpenFund={(fundCode) => onOpenFund(fundCode, "holdings")}
-              onToggleBasket={onToggleBasket}
             />
           )}
         </div>

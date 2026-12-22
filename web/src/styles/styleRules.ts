@@ -463,7 +463,6 @@ const FEATURE_ROOT = "/src/features/";
 export const TITLE_HEAD_CLASSES: readonly string[] = [
   "bt-preview-head",
   "bt-result-head",
-  "etf-flow-rank-head",
   "hm-add-pop-head",
   "hm-atlas-head",
   "hm-cat-diffrow-head",

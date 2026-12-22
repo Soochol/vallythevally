@@ -93,10 +93,8 @@ const CARDLESS_VIEWS: readonly CardlessView[] = [
     titles: ["page-frame-title", "page-section-title", "page-part-title"],
     dividers: 0,
   },
-  { name: "ETF 동시 매집", open: openPage("/etf?tab=accumulation", ".etf-acc-table tbody tr"), boxes: ".etf-acc-radar, .etf-acc-table, .etf-summary-cell", titles: ["page-frame-title", "page-section-title"], dividers: 0 },
-  { name: "ETF 자금 흐름", open: openPage("/etf?tab=flows", ".etf-flow-bar-row"), boxes: ".etf-flow-rank-box, .etf-summary-cell", titles: ["page-frame-title", "page-section-title"], dividers: 0 },
-  { name: "ETF 구성", open: openPage("/etf?code=444200&tab=holdings", ".etf-treemap"), boxes: ".etf-panel > .etf-card:not(.etf-card-wide)", titles: ["page-frame-title", "page-section-title"], dividers: 1 },
-  { name: "ETF 겹침", open: openPage("/etf?tab=overlap&basket=444200,091160", ".etf-unique-item"), boxes: ".etf-overlap-top > :first-child", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 1 },
+  { name: "ETF 전체", open: openPage("/etf", ".eb-column"), boxes: ".eb-stage, .eb-flow, .eb-funds", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 0 },
+  { name: "ETF 하나", open: openPage("/etf?code=444200", ".eb-compare"), boxes: ".eb-duo > :first-child, .eb-two, .eb-cash, .eb-similar", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 0 },
   { name: "게시판 목록", open: openPage("/board", ".bl-row", serveBoard), boxes: ".bl-list", titles: ["page-frame-title"], dividers: 0 },
   { name: "게시판 글", open: openPage("/board/post-1", ".board-comment-item", serveBoard), boxes: ".board-detail-card, .bl-read", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 1 },
   { name: "요청사항 새 요청", open: openPage("/requests", ".rq-form", serveRequests), boxes: ".rq-pane", titles: ["page-frame-title", "page-part-title"], dividers: 1 },
@@ -249,21 +247,6 @@ for (const theme of THEMES) {
     await expectSurfaces(page, ["button.jrn-cal-c:not(.jrn-cal-up, .jrn-cal-dn, .jrn-cal-empty, .jrn-cal-out)"], well);
     await openBacktest("검증")(page, scenario);
     await expectSurfaces(page, [".bt-code-pane", ".bt-verdict", ".bt-checks li"], well);
-  });
-}
-
-for (const width of [1440, 1920]) {
-  test(`${width}px ETF 겹침의 가로선은 구획마다 하나씩이고 붙어 겹치지 않는다`, async ({ page, scenario }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await openPage("/etf?tab=overlap&basket=444200,091160", ".etf-unique-item")(page, scenario);
-    const lines = await page.locator(".etf-panel").evaluate((panel) =>
-      [...panel.querySelectorAll(":scope > *, :scope > * > *")]
-        .filter((node) => getComputedStyle(node).borderTopWidth !== "0px")
-        .map((node) => Math.round(node.getBoundingClientRect().top)),
-    );
-    const rows = [...new Set(lines)].sort((a, b) => a - b);
-    expect(rows.length).toBeGreaterThan(0);
-    for (const [index, top] of rows.entries()) if (index > 0) expect(top - rows[index - 1]!).toBeGreaterThan(48);
   });
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nextSort, sortRows } from "./tableSort";
+import { sortRows } from "./tableSort";
 
 interface SampleRow {
   id: string;
@@ -13,17 +13,6 @@ const ACCESSORS = {
 };
 
 describe("tableSort", () => {
-  it("다른 열을 고르면 내림차순부터 시작하고 같은 열을 다시 누르면 방향을 뒤집는다", () => {
-    const first = nextSort(null, "score");
-    expect(first).toEqual({ key: "score", descending: true });
-
-    const flipped = nextSort(first, "score");
-    expect(flipped).toEqual({ key: "score", descending: false });
-
-    const switched = nextSort(flipped, "name");
-    expect(switched).toEqual({ key: "name", descending: true });
-  });
-
   it("null은 정렬 방향과 관계없이 항상 뒤로 보낸다", () => {
     const rows: SampleRow[] = [
       { id: "a", name: "가", score: null },
