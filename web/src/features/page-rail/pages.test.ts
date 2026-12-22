@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ALL_PAGES, isCardlessPage, isContentPage, isPageShown, labelOfPage, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, SHORTCUT_PAGES, shortcutPagesFor } from "./pages";
+import { ALL_PAGES, isCardlessPage, isContentPage, isPageShown, labelOfPage, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, SHORTCUT_PAGES, shortcutPagesFor, usesPageBackground } from "./pages";
 
 test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", () => {
   expect(pageOfPath("/")).toBe("workspace");
@@ -32,6 +32,13 @@ test("모르는 주소와 수집기 주소는 페이지가 아니다", () => {
 
 test("카드 없는 모양은 시장 종합만 켠다", () => {
   expect(ALL_PAGES.map((page) => page.id).filter(isCardlessPage)).toEqual(["market"]);
+});
+
+test("페이지 바탕은 차트 작업 화면과 카드 없는 페이지가 함께 쓴다", () => {
+  const ids = ALL_PAGES.map((page) => page.id);
+  expect(usesPageBackground("workspace")).toBe(true);
+  expect(ids.filter((id) => isCardlessPage(id) && !usesPageBackground(id))).toEqual([]);
+  expect([usesPageBackground("home"), usesPageBackground("ops")]).toEqual([false, false]);
 });
 
 test("모든 페이지는 자기 주소와 이름을 돌려준다", () => {
