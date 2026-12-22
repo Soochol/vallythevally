@@ -1577,6 +1577,16 @@ async fn keyless_users_read_the_open_move_reasons_of_today_from_the_shared_folde
     let (status, closed) = h.get("/api/symbols/035720/move-reason").await;
     assert_eq!((status, closed), (200, json!({"symbol": "035720", "direction": null, "items": []})));
 
+    let (status, list) = h.get("/api/move-reasons?direction=up&limit=5").await;
+    assert_eq!(status, 200, "{list}");
+    assert_eq!(
+        list,
+        json!({"direction": "up", "items": [
+            {"symbol": "005930", "name": "삼성전자", "direction": "up", "changePct": 5.4, "changePctAt": theme_at, "since": news_at,
+                "primary": {"kind": "news", "reason": "HBM 공급 계약", "press": "이데일리", "articleTime": "09:40:00"}},
+        ]})
+    );
+
     let news_close = json!({"event": "reason_closed", "at": theme_at + 60, "code": "005930", "direction": "up", "kind": "news", "cause": "below_threshold"});
     let mut appended = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
     std::io::Write::write_all(&mut appended, format!("{news_close}\n").as_bytes()).unwrap();

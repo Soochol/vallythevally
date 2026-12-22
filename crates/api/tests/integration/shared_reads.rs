@@ -34,11 +34,59 @@ async fn shared_reads_answer_only_a_signed_in_session_and_keep_the_legacy_error_
         "/api/symbols/005930/quote-depth",
         "/api/quotes?symbols=005930",
         "/api/heatmap/board",
+        "/api/move-reasons?direction=up&limit=5",
     ] {
         assert_eq!(stranger.get(&format!("{}{path}", harness.base)).await.status(), 401, "{path}");
     }
 
+    let move_reasons_dir = dir.path().join("move-reasons");
+    std::fs::create_dir_all(&move_reasons_dir).unwrap();
+    let opened_at = KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(9, 30, 0).unwrap()).unix();
+    let line = serde_json::json!({
+        "event": "reason_opened",
+        "at": opened_at,
+        "code": "005930",
+        "name": "삼성전자",
+        "direction": "up",
+        "kind": "news",
+        "change_pct": 5.2,
+        "traded_million_won": 2500,
+        "detail": {
+            "detail_type": "news",
+            "reason": "HBM 공급 계약",
+            "press": "이데일리",
+            "article_time": "09:29:00",
+            "article_id": "a1",
+            "article_title": "[특징주] 삼성전자, HBM 공급 계약",
+            "source_kind": "featured_article",
+        },
+    });
+    std::fs::write(move_reasons_dir.join(format!("{DAY}.jsonl")), format!("{line}\n")).unwrap();
+
     let mut alice = harness.login("google", "alice").await;
+    let move_list = alice.get(&format!("{}/api/move-reasons?direction=up&limit=5", harness.base)).await;
+    assert_eq!(move_list.status(), 200);
+    let move_list_body: serde_json::Value = move_list.json().await.unwrap();
+    assert_eq!(
+        move_list_body,
+        serde_json::json!({
+            "direction": "up",
+            "items": [{
+                "symbol": "005930",
+                "name": "삼성전자",
+                "direction": "up",
+                "changePct": 5.2,
+                "changePctAt": opened_at,
+                "since": opened_at,
+                "primary": {
+                    "kind": "news",
+                    "reason": "HBM 공급 계약",
+                    "press": "이데일리",
+                    "articleTime": "09:29:00",
+                },
+            }],
+        })
+    );
     let found = alice.get(&format!("{}/api/symbols/005930", harness.base)).await;
     assert_eq!(found.status(), 200);
     let body: serde_json::Value = found.json().await.unwrap();
