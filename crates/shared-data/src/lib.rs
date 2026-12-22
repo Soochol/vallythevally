@@ -14,6 +14,7 @@ mod micro_live;
 pub mod micro_minutes;
 mod minute;
 pub mod minute_closed;
+pub mod move_reasons;
 pub mod quote_cell;
 mod quote_cell_book;
 mod quote_minutes;

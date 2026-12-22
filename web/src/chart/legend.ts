@@ -88,6 +88,8 @@ function priceFields(includeFuture = true) {
     fetched: el("span", NEUTRAL_PILL, "조회 값"),
     future: el("span", NEUTRAL_PILL, "재생 시각 이후"),
   };
+  fields.change.dataset.legendChange = "";
+  fields.time.dataset.legendTime = "";
   row.append(fields.close, fields.change, fields.time, fields.fetched);
   if (includeFuture) row.append(fields.future);
   return { row, fields };
@@ -242,6 +244,7 @@ export class Legend {
   private readonly sub = el("span", "flex-none text-s text-text-3");
   readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
   readonly sourceAnchor = el("span", "pointer-events-auto relative inline-flex flex-none");
+  readonly reasonAnchor = el("div", "pointer-events-auto inline-flex flex-none empty:hidden");
   private readonly closedTag = el("span", `${NEUTRAL_PILL} flex-none`, "마감");
   private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none phone:hidden`, "정규장");
   private readonly price = priceFields();
@@ -313,6 +316,9 @@ export class Legend {
     this.regularBadge.hidden = true;
     this.ohlcLine.dataset.ohlcLine = "";
     this.symbolAnchor.dataset.chartControl = "";
+    this.reasonAnchor.dataset.chartControl = "";
+    this.reasonAnchor.dataset.moveReasonAnchor = "";
+    this.price.fields.change.after(this.reasonAnchor);
     this.name.append(this.nameFallback, this.symbolAnchor);
     this.head.append(this.name, this.sub, this.venueAnchor, this.regularBadge, this.price.row, this.notice);
     this.name.setAttribute("role", "heading");
@@ -340,6 +346,7 @@ export class Legend {
     this.presentationMutations.observe(this.venueAnchor, { subtree: true, childList: true, characterData: true, attributes: true });
     this.presentationMutations.observe(this.sourceAnchor, { subtree: true, childList: true, characterData: true });
     this.presentationMutations.observe(this.symbolAnchor, { subtree: true, childList: true, characterData: true });
+    this.presentationMutations.observe(this.reasonAnchor, { subtree: true, childList: true, characterData: true });
     document.fonts.addEventListener("loadingdone", this.fontsChanged);
     void document.fonts.ready.then(this.fontsChanged);
   }
@@ -722,6 +729,7 @@ export class Legend {
       element.textContent = alternatives[0] ?? "";
       return { element, alternatives };
     };
+    if (this.reasonAnchor.childElementCount > 0) price.fields.change.after(this.reasonAnchor.cloneNode(true));
     const fields = [field("close"), field("change"), field("time"), field("fetched")];
     if (hasFuture) fields.push(field("future"));
     const classes = ohlcClasses(this.display);

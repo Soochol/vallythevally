@@ -59,6 +59,7 @@ FEATURE_SPEC_PREFIXES = {
     "market-page": ("market-page", "market-rrg", "quote-"),
     "market-window": ("market-window", "market-windows", "mw-render"),
     "menu": ("context-menu-dismissal", "float-menus", "browser-contextmenu"),
+    "move-reason": ("chart-move-reason",),
     "news": ("direct-news",),
     "ops": ("ops-page", "requests"),
     "order": ("win-order", "win-normal-order", "order-", "multi-broker-order"),

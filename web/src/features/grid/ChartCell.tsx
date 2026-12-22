@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSymbolInfo, useSymbolInfos } from "../../api/queries";
 import { barTargetDate, kstDateOf } from "../../chart/barJump";
 import { type CellStatus, ChartController } from "../../chart/ChartController";
@@ -9,12 +9,12 @@ import type { IndicatorCommand } from "../../chart/indicators/legendRows";
 import { resolvePanelScales } from "../../chart/indicators/scales";
 import { readThemeTokens } from "../../chart/theme";
 import type { WindowId } from "../../layout/kinds";
-import { PERIOD_LABEL } from "../../lib/symbol";
+import { isIndexCode, PERIOD_LABEL } from "../../lib/symbol";
 import { shownVenue, venueLabel } from "../../lib/venue";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useGroupDateStore } from "../../stores/groupDate";
-import { useJumpBadgeStore } from "../../stores/jumpBadge";
+import { useJumpBadge, useJumpBadgeStore } from "../../stores/jumpBadge";
 import { useMatchedDayStore } from "../../stores/matchedDay";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { useMarketSource } from "../../stores/kiwoomLink";
@@ -39,6 +39,8 @@ import { ChartCellOverlays } from "./ChartCellOverlays";
 import { attachController } from "./controllers";
 import type { ChartSource } from "../../api/savedSource";
 import { useChartCellRuntime } from "./useChartCellRuntime";
+
+const MoveReasonBadge = lazy(() => import("../move-reason/MoveReasonBadge").then((module) => ({ default: module.MoveReasonBadge })));
 
 function runIndicatorCommand(cellId: WindowId, id: string, command: Exclude<IndicatorCommand, "edit">): void {
   const store = useLayoutStore.getState();
@@ -98,6 +100,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
   const [symbolAnchor, setSymbolAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
+  const [reasonAnchor, setReasonAnchor] = useState<HTMLElement | null>(null);
+  const pastView = useJumpBadge(cellId) !== null;
   const [source, setSource] = useState<ChartSource | null>(null);
   const [replayGoCursor, setReplayGoCursor] = useState(false);
   const onStatusRef = useRef(onStatus);
@@ -131,6 +135,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     setVenueAnchor(c.venueAnchor);
     setSymbolAnchor(c.symbolAnchor);
     setSourceAnchor(c.sourceAnchor);
+    setReasonAnchor(c.reasonAnchor);
     return () => {
       c.dispose();
       ctl.current = null;
@@ -261,6 +266,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       <DrawingOverlay cellId={cellId} />
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />
+      {reasonAnchor && !pastView && !isIndexCode(cell.symbol) && createPortal(<Suspense fallback={null}><MoveReasonBadge symbol={cell.symbol} /></Suspense>, reasonAnchor)}
       {symbolAnchor && <ChartReplayFills ctl={ctl} cellId={cellId} symbol={cell.symbol} period={cell.period} />}
       <ChartCellOverlays
         venueAnchor={venueAnchor}

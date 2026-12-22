@@ -1,0 +1,66 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::common::{SymbolCode, UnixSeconds};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum MoveReasonDirection {
+    Up,
+    Down,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum MoveReasonThemeSource {
+    Recommended,
+    Kiwoom,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveReasonPeer {
+    pub code: String,
+    pub name: String,
+    pub change_pct: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
+pub enum MoveReasonDetail {
+    News {
+        reason: String,
+        press: String,
+        article_time: String,
+        title: String,
+    },
+    Theme {
+        source: MoveReasonThemeSource,
+        theme_name: String,
+        member_count: u32,
+        same_direction_count: u32,
+        average_change_pct: f64,
+        peers: Vec<MoveReasonPeer>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveReasonItem {
+    pub since: UnixSeconds,
+    pub detail: MoveReasonDetail,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MoveReasons {
+    pub symbol: SymbolCode,
+    pub direction: Option<MoveReasonDirection>,
+    pub items: Vec<MoveReasonItem>,
+}

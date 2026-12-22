@@ -32,6 +32,7 @@ import type { QuoteDepthPage } from "../../src/api/generated/QuoteDepthPage";
 import type { QuoteTotalsPage } from "../../src/api/generated/QuoteTotalsPage";
 import type { SymbolDaySummary } from "../../src/api/generated/SymbolDaySummary";
 import type { SymbolKrxClose } from "../../src/api/generated/SymbolKrxClose";
+import type { MoveReasons } from "../../src/api/generated/MoveReasons";
 import type { SymbolInfo } from "../../src/api/generated/SymbolInfo";
 import type { UiState } from "../../src/api/generated/UiState";
 import type { Venue } from "../../src/api/generated/Venue";
@@ -428,6 +429,8 @@ export class Scenario {
       if (symbol.startsWith("IDX:")) return error(400, "bad_request", "지수에는 KRX 종가가 없습니다");
       return { body: { symbol, date: null, price: null } satisfies SymbolKrxClose };
     }
+    const moveReason = /^\/api\/symbols\/([^/]+)\/move-reason$/.exec(path);
+    if (moveReason && method === "GET") return { body: { symbol: decodeURIComponent(moveReason[1]!), direction: null, items: [] } satisfies MoveReasons };
     if (path === "/api/symbol-logos" && method === "GET") return { body: [] };
     if (path === "/api/news" && method === "GET") return { body: { items: [], nextCursor: null } };
     const indexBars = indexMinuteBarsBaseline(url, method, this.now);

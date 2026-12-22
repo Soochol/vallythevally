@@ -1548,6 +1548,48 @@ async fn keyless_users_read_the_last_after_hours_totals_of_today_from_the_shared
 }
 
 #[tokio::test]
+async fn keyless_users_read_the_open_move_reasons_of_today_from_the_shared_folder() {
+    let h = Harness::start();
+    let folder = h.shared().join("move-reasons");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join(format!("{DAY}.jsonl"));
+    let news_at = at(DAY, 9, 41).unix();
+    let theme_at = at(DAY, 9, 45).unix();
+    let news = json!({"event": "reason_opened", "at": news_at, "code": "005930", "name": "삼성전자", "direction": "up", "kind": "news", "change_pct": 5.2, "traded_million_won": 2500,
+        "detail": {"detail_type": "news", "reason": "HBM 공급 계약", "press": "이데일리", "article_time": "09:40:00", "article_id": "a1", "article_title": "[특징주] 삼성전자, HBM 공급 계약에 5% 강세", "source_kind": "featured_article"}});
+    let theme = json!({"event": "reason_opened", "at": theme_at, "code": "005930", "name": "삼성전자", "direction": "up", "kind": "recommended_theme", "change_pct": 5.4, "traded_million_won": 2600,
+        "detail": {"detail_type": "theme", "source": "recommended", "theme_name": "반도체", "peer_count": 12, "same_dir_count": 10, "avg_change_pct": 2.1, "peers": [{"code": "000660", "name": "SK하이닉스", "change_pct": 4.4}]}});
+    let gone_open = json!({"event": "reason_opened", "at": news_at, "code": "035720", "name": "카카오", "direction": "down", "kind": "news", "change_pct": -3.0, "traded_million_won": 1500,
+        "detail": {"detail_type": "news", "reason": "실적 부진", "press": "연합뉴스", "article_time": "09:30:00", "article_id": "a2", "article_title": "카카오 실적 부진", "source_kind": "featured_article"}});
+    let gone_close = json!({"event": "reason_closed", "at": theme_at, "code": "035720", "direction": "down", "kind": "news", "cause": "direction_changed"});
+    let lines: Vec<String> = [&news, &theme, &gone_open, &gone_close].iter().map(|line| line.to_string()).collect();
+    std::fs::write(&file, format!("{}\n", lines.join("\n"))).unwrap();
+
+    let (status, body) = h.get("/api/symbols/005930/move-reason").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(
+        body,
+        json!({"symbol": "005930", "direction": "up", "items": [
+            {"since": news_at, "detail": {"kind": "news", "reason": "HBM 공급 계약", "press": "이데일리", "articleTime": "09:40:00", "title": "[특징주] 삼성전자, HBM 공급 계약에 5% 강세"}},
+            {"since": theme_at, "detail": {"kind": "theme", "source": "recommended", "themeName": "반도체", "memberCount": 12, "sameDirectionCount": 10, "averageChangePct": 2.1, "peers": [{"code": "000660", "name": "SK하이닉스", "changePct": 4.4}]}},
+        ]})
+    );
+    let (status, closed) = h.get("/api/symbols/035720/move-reason").await;
+    assert_eq!((status, closed), (200, json!({"symbol": "035720", "direction": null, "items": []})));
+
+    let news_close = json!({"event": "reason_closed", "at": theme_at + 60, "code": "005930", "direction": "up", "kind": "news", "cause": "below_threshold"});
+    let mut appended = std::fs::OpenOptions::new().append(true).open(&file).unwrap();
+    std::io::Write::write_all(&mut appended, format!("{news_close}\n").as_bytes()).unwrap();
+    let (status, after) = h.get("/api/symbols/005930/move-reason").await;
+    assert_eq!(status, 200, "{after}");
+    let kinds: Vec<&str> = after["items"].as_array().unwrap().iter().map(|item| item["detail"]["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["theme"], "{after}");
+
+    let (status, index) = h.get("/api/symbols/IDX:001/move-reason").await;
+    assert_eq!(status, 400, "{index}");
+}
+
+#[tokio::test]
 async fn keyless_users_read_the_last_after_hours_totals_of_a_closed_day_from_the_hoga_store() {
     let h = Harness::with(|dir| ReadsConfig { hoga_dir: Some(dir.join("hoga")), ..config(dir) }, None);
     write_symbols(h.shared());

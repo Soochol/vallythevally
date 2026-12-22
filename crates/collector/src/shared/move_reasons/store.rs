@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use browser_contract::HeatmapThemes;
@@ -12,7 +12,8 @@ use shared_data::{Board, DataKind, Loaded, SnapshotBody, SymbolsBody, ThemesBody
 use super::model::{CommonStockQuote, MoveReasonEvent, ThemeGroup, ThemeSource};
 use super::text::StockNameIndex;
 
-pub const MOVE_REASONS_FOLDER: &str = "move-reasons";
+pub use shared_data::move_reasons::{MOVE_REASONS_FOLDER, events_path, read_events};
+
 pub const RECOMMENDED_THEMES_FILE: &str = "recommended-themes.json";
 
 pub struct LoadedTickInputs {
@@ -102,10 +103,6 @@ impl SharedInputs {
     }
 }
 
-pub fn events_path(shared_dir: &Path, date: KstDate) -> PathBuf {
-    shared_dir.join(MOVE_REASONS_FOLDER).join(format!("{}.jsonl", date.yyyymmdd()))
-}
-
 pub fn append_events(shared_dir: &Path, date: KstDate, events: &[MoveReasonEvent]) -> io::Result<()> {
     if events.is_empty() {
         return Ok(());
@@ -122,26 +119,6 @@ pub fn append_events(shared_dir: &Path, date: KstDate, events: &[MoveReasonEvent
     }
     file.flush()?;
     Ok(())
-}
-
-pub fn read_events(path: &Path) -> io::Result<Vec<MoveReasonEvent>> {
-    let text = std::fs::read_to_string(path)?;
-    let ends_with_newline = text.ends_with('\n');
-    let lines: Vec<&str> = text.lines().collect();
-    let mut events = Vec::with_capacity(lines.len());
-    for (idx, line) in lines.iter().enumerate() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let is_unterminated_last = !ends_with_newline && idx + 1 == lines.len();
-        match serde_json::from_str::<MoveReasonEvent>(trimmed) {
-            Ok(event) => events.push(event),
-            Err(_) if is_unterminated_last => break,
-            Err(error) => return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{}번째 줄을 읽지 못했습니다: {error}", idx + 1))),
-        }
-    }
-    Ok(events)
 }
 
 fn extract_common_stocks(body: &SymbolsBody) -> HashMap<String, String> {
