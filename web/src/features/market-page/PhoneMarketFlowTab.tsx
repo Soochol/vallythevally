@@ -319,11 +319,6 @@ function PhoneSpotFlowPanel({
   }, [isToday, intradayData, periodCard]);
 
   const chartLabel = isToday ? `${MARKET_LABEL[market]} 오늘` : `${MARKET_LABEL[market]} 최근 ${PERIOD_LABEL[period]}`;
-  const emptyNote = isToday
-    ? intradayData?.context.phase === "preMarket"
-      ? "장중 누적선은 09:00 개시 후 집계합니다"
-      : "오늘 쌓인 장중 표본이 없습니다"
-    : "이 기간의 수급 자료가 없습니다";
 
   const visibleSeriesKeys: readonly LineKey[] = [...BASE_LINES, ...toggled];
 
@@ -365,8 +360,10 @@ function PhoneSpotFlowPanel({
               hoveredStop={activeStop}
               onPointerHover={setHoveredStop}
             />
+          ) : isToday ? (
+            <div className="mk-lines-empty-flow" />
           ) : (
-            <div className="mk-lines-empty-flow">{emptyNote}</div>
+            <div className="mk-lines-empty-flow">이 기간의 수급 자료가 없습니다</div>
           )}
         </div>
 

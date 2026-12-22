@@ -371,12 +371,6 @@ export function SpotMarketCard({
           ? <CardError message={periodCard.investors.error.message} code={periodCard.investors.error.code} retry={() => void periodQuery.refetch()} />
           : null;
 
-  const emptyNote = isToday
-    ? intradayData?.context.phase === "preMarket"
-      ? "투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다"
-      : "오늘 쌓인 장중 표본이 없습니다"
-    : "이 기간의 수급 자료가 없습니다";
-
   const program = useMemo<number | null>(() => {
     if (isToday) {
       if (intradayData === undefined) return null;
@@ -446,8 +440,10 @@ export function SpotMarketCard({
             hoveredStop={hoveredStop}
             onPointerHover={handlePointerHover}
           />
+        ) : isToday ? (
+          <div className="mk-lines-empty-flow" />
         ) : (
-          <div className="mk-lines-empty-flow">{emptyNote}</div>
+          <div className="mk-lines-empty-flow">이 기간의 수급 자료가 없습니다</div>
         )
       }
       layout={layout}

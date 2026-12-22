@@ -5,6 +5,8 @@ import {
   computeTimeDomain,
   computeTimeScale,
   computeTimeTicks,
+  EXTENDED_END,
+  EXTENDED_START,
   FOLD_WIDTH,
   formatMinuteClock,
   formatWrappedMinuteClock,
@@ -39,6 +41,26 @@ test("선물 주간 시간축(08:45~15:45)은 08:45·12:00·15:45를 기준 눈�
   expect(labels[0]).toBe("08:45");
   expect(labels).toContain("12:00");
   expect(labels.at(-1)).toBe("15:45");
+});
+
+test("확장 시간축(08:00~20:00)은 08:00·14:00·20:00을 기준 눈금으로 두고 모든 폭에서 라벨이 겹치지 않는다", () => {
+  const domain = { min: EXTENDED_START, max: EXTENDED_END };
+  expect(computeTimeDomain([minuteOf(8, 5), minuteOf(16, 0)], domain)).toEqual({
+    min: EXTENDED_START,
+    max: EXTENDED_END,
+  });
+  for (const width of WIDTHS) {
+    const plotLeft = width >= 420 ? PLOT_LEFT : 6;
+    const plotWidth = width - plotLeft - RIGHT_RESERVE;
+    const ticks = computeTimeTicks(domain, plotLeft, plotWidth, width, [EXTENDED_START, 14 * 60, EXTENDED_END]);
+    const labels = ticks.map((tick) => formatMinuteClock(tick.minute));
+    expect(labels[0]).toBe("08:00");
+    expect(labels).toContain("14:00");
+    expect(labels.at(-1)).toBe("20:00");
+    for (let i = 1; i < ticks.length; i++) {
+      expect(timeLabelsOverlap(ticks[i - 1]!.labelX, ticks[i]!.labelX)).toBe(false);
+    }
+  }
 });
 
 const PLOT_LEFT = 46;
