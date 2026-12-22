@@ -61,8 +61,8 @@ export function HomePage() {
   const flowQuery = useMarketFlow(selectedMarket, "5", { enabled: connected && flowOn });
   const intraday = useIntradaySeries(connected && indexOn ? HOME_INDEX_SERIES : EMPTY_SERIES);
   const tradeAmount = useHomeRanking("tradeAmount", false);
-  const futuresQuery = useUsIndexFutures({ enabled: !signedOut });
-  const futuresQuotes = signedOut ? undefined : futuresQuery.data?.items;
+  const futuresQuery = useUsIndexFutures();
+  const futuresQuotes = futuresQuery.data?.items;
   const futures = useMemo(() => (futuresQuotes === undefined ? NO_FUTURES : buildFuturesTickerItems(futuresQuotes)), [futuresQuotes]);
   const navItems = homeNavItems(signedOut);
 
