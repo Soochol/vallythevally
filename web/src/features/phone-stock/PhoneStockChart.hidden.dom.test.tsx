@@ -127,6 +127,7 @@ vi.mock("lightweight-charts", async (importOriginal) => {
         addSeries: makeSeries,
         addCustomSeries: makeSeries,
         removeSeries: () => {},
+        batchData: (change: () => void) => change(),
         applyOptions: (next: Partial<typeof chartOptions>) => {
           chartOptions = { ...chartOptions, ...next };
         },
