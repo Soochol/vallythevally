@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
+import { FAKE_KIWOOM_CATALOG } from "../dev/fakeHeatmapBoard";
 import { CommunityFixture, makeSamplePost } from "./fixtures/community";
 import { serveMarketRankings } from "./fixtures/market-data";
 import type { PublicSession } from "./fixtures/public-mode-data";
@@ -502,6 +503,7 @@ function seedHomeBrief(scenario: Parameters<typeof serveMarketRankings>[0]): voi
   });
   void community;
   serveMarketRankings(scenario);
+  scenario.kiwoomCatalog = FAKE_KIWOOM_CATALOG;
 }
 
 test("홈 카드는 다크·라이트 테마에서 --surface 면을 쓰고, 지수 끝점 테두리는 히어로 면, 순위 줄 호버는 --hover를 쓴다", async ({
@@ -663,8 +665,8 @@ for (const viewport of [
       for (const section of ["themes", "investors", "etf", "community"]) {
         await home.locator(`[data-home-section='${section}']`).scrollIntoViewIfNeeded();
       }
-      if (signedIn) await expect(home.locator("[data-home-etf]").first()).toBeVisible();
-      else await expect(home.locator("[data-home-section='etf']")).toContainText("로그인하면 ETF 자금 흐름을 볼 수 있습니다");
+      if (!signedIn) await expect(home.locator("[data-home-theme]").first()).toBeVisible();
+      await expect(home.locator("[data-home-etf]").first()).toBeVisible();
       const overflow = await page.evaluate(() => {
         const stage = document.querySelector(".page-stage");
         const wide = Array.from(document.querySelectorAll("[data-home-section]"))

@@ -4,9 +4,11 @@ import type { Page, Request } from "@playwright/test";
 import type { RankingPage } from "../src/api/generated/RankingPage";
 import type { RankingRequest } from "../src/api/generated/RankingRequest";
 import type { RankingRow } from "../src/api/generated/RankingRow";
+import { FAKE_KIWOOM_CATALOG } from "../dev/fakeHeatmapBoard";
 import { CommunityFixture } from "./fixtures/community";
-import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
+import { HEATMAP_TABLE, HEATMAP_THEMES, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { serveMarketRankings } from "./fixtures/market-data";
+import type { PublicSession } from "./fixtures/public-mode-data";
 import type { Scenario } from "./fixtures/scenario";
 import { cell, expect, fixedWait, test } from "./harness";
 
@@ -191,16 +193,66 @@ test("테마·수급 상위·ETF는 실패와 빈 응답에서 안내 문구를 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
-test("공개 모드 로그아웃 홈은 로그인 전용인 테마·ETF 조회를 보내지 않고 안내를 보이며, 수급 상위는 그대로 보인다", async ({ page, scenario }) => {
+test("공개 모드 로그아웃 홈은 키움 테마·ETF 유입·수급 상위를 로그인 안내 없이 보이고 개인 테마는 읽지 않는다", async ({ page, scenario }) => {
   void new CommunityFixture(scenario, { session: null, posts: [] });
   serveMarketRankings(scenario);
   serveNetBuy(scenario);
+  scenario.kiwoomCatalog = FAKE_KIWOOM_CATALOG;
+  scenario.documents.saveHeatmapThemes(HEATMAP_THEMES);
   scenario.publicMode.enable(null);
+
   const home = await openHome(page);
   for (const section of ["themes", "investors", "etf"]) await home.locator(`[data-home-section='${section}']`).scrollIntoViewIfNeeded();
-  await expect(home.locator("[data-home-section='themes']")).toContainText("로그인하면 테마 흐름을 볼 수 있습니다");
-  await expect(home.locator("[data-home-section='etf']")).toContainText("로그인하면 ETF 자금 흐름을 볼 수 있습니다");
+
+  const themes = home.locator("[data-home-section='themes']");
+  const themeCards = themes.locator("[data-home-theme]");
+  await expect(themeCards.first()).toBeVisible();
+  const themeIds = await themeCards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-home-theme") ?? ""));
+  expect(themeIds.length).toBeGreaterThan(0);
+  expect(themeIds.every((id) => id.startsWith("kiwoom-"))).toBe(true);
+  await expect(themes).not.toContainText("로그인하면");
+
+  const boardRequests = scenario.requests
+    .map((request) => new URL(request.url()))
+    .filter((url) => url.pathname === "/api/heatmap/board");
+  expect(boardRequests.length).toBeGreaterThan(0);
+  expect(boardRequests.every((url) => url.searchParams.get("source") === "kiwoom")).toBe(true);
+
+  const etf = home.locator("[data-home-section='etf']");
+  const etfRows = etf.locator("[data-home-etf]");
+  await expect(etfRows.first()).toBeVisible();
+  await expect(etf.locator("[data-home-etf='091160']")).toContainText("KODEX 반도체");
+  await expect(etf).not.toContainText("로그인하면");
+  expect(askedEtf(scenario)).toBeGreaterThan(0);
+
   await expect(home.locator("[data-home-ranking-list='foreignNetBuy'] [data-home-symbol='005930']")).toBeVisible();
-  await fixedWait(page, 300, "로그아웃 상태에서 테마·ETF 요청이 늦게라도 나가지 않는지 확인");
-  expect({ themes: askedThemes(scenario), etf: askedEtf(scenario) }).toEqual({ themes: 0, etf: 0 });
+});
+
+test("공개 모드 로그인 홈은 오늘의 테마에 키움 카탈로그 대신 내 테마 문서를 source 없이 요청해 보인다", async ({ page, scenario }) => {
+  const session: PublicSession = {
+    provider: "google",
+    createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000,
+  };
+  void new CommunityFixture(scenario, { session, posts: [] });
+  serveMarketRankings(scenario);
+  serveNetBuy(scenario);
+  scenario.documents.saveHeatmapThemes(HEATMAP_THEMES);
+  scenario.kiwoomCatalog = FAKE_KIWOOM_CATALOG;
+  scenario.publicMode.enable(session);
+
+  const home = await openHome(page);
+  const themes = home.locator("[data-home-section='themes']");
+  await themes.scrollIntoViewIfNeeded();
+
+  const themeCards = themes.locator("[data-home-theme]");
+  await expect(themeCards).toHaveCount(2);
+  const themeIds = await themeCards.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-home-theme") ?? ""));
+  expect(new Set(themeIds)).toEqual(new Set(["holding", "chips"]));
+  expect(themeIds.every((id) => !id.startsWith("kiwoom-"))).toBe(true);
+
+  const boardRequests = scenario.requests
+    .map((request) => new URL(request.url()))
+    .filter((url) => url.pathname === "/api/heatmap/board");
+  expect(boardRequests.length).toBeGreaterThan(0);
+  expect(boardRequests.every((url) => url.searchParams.get("source") === null)).toBe(true);
 });

@@ -440,3 +440,158 @@ async fn public_home_reads_answer_unauthenticated_visitors_with_per_ip_limits() 
     assert_eq!(stranger.get_signed("/api/symbols/005930", &[("cf-connecting-ip", "203.0.113.10".to_owned())]).await.status(), 200);
     assert_eq!(stranger.get_signed("/api/bars?symbol=IDX:001", &[("cf-connecting-ip", "203.0.113.11".to_owned())]).await.status(), 200);
 }
+
+#[tokio::test]
+async fn public_home_reads_allow_kiwoom_heatmap_board_and_etf_flows_with_per_ip_limits() {
+    use api::admission::GuardSettings;
+    use api::read_limit::SHARED_READ_BURST;
+    use axum::http::HeaderName;
+    use serde_json::json;
+    use shared_data::{SnapshotBody, SnapshotRow, ThemeEntry, ThemesBody};
+    use shared_reads::EtfFolders;
+
+    let shared = tempfile::Builder::new().prefix("api-public-themes-etf").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let day = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let received_at = KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()).unix();
+    let mk_header = |kind| Header::new(kind, day, received_at, received_at, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+
+    write_snapshot_at(data_path(shared.path(), DataKind::Symbols, DAY, "json"), mk_header(DataKind::Symbols), SymbolsBody { rows: vec![listed("005930", "삼성전자")] }).unwrap();
+    let kiwoom_themes = ThemesBody { themes: vec![ThemeEntry { code: "319".into(), name: "조선".into(), members: vec!["005930".into()] }] };
+    write_snapshot_at(data_path(shared.path(), DataKind::KiwoomThemes, DAY, "json"), mk_header(DataKind::KiwoomThemes), kiwoom_themes).unwrap();
+    let stock_row = SnapshotRow {
+        code: "005930".into(),
+        day: DAY.into(),
+        current_won: 71_000,
+        base_won: 70_000,
+        open_won: 70_500,
+        high_won: 71_500,
+        low_won: 70_000,
+        volume: 1_000,
+        traded_million_won: 500,
+        traded_at: Some(received_at),
+    };
+    let snapshot = SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![stock_row], indices: Vec::new() };
+    write_snapshot_at(data_path(shared.path(), DataKind::SnapshotCombined, DAY, "json"), mk_header(DataKind::SnapshotCombined), snapshot.clone()).unwrap();
+    write_snapshot_at(data_path(shared.path(), DataKind::SnapshotKrx, DAY, "json"), mk_header(DataKind::SnapshotKrx), snapshot).unwrap();
+
+    let pdf_dir = shared.path().join("etf-pdf");
+    let shares_dir = shared.path().join("etf-shares");
+    let pdf_day_dir = pdf_dir.join("pdf").join(DAY);
+    let shares_days_dir = shares_dir.join("days");
+    std::fs::create_dir_all(&pdf_day_dir).unwrap();
+    std::fs::create_dir_all(&shares_days_dir).unwrap();
+    std::fs::write(
+        pdf_day_dir.join("091160.json"),
+        r#"{"schemaVersion":1,"code":"091160","asOf":"2026-11-09","holdings":[{"code":"005930","name":"삼성전자","cuQuantity":100.0,"weightBps":6000}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        shares_days_dir.join("20261106.json"),
+        r#"{"schemaVersion":1,"date":"2026-11-06","rows":[{"code":"091160","name":"KODEX 반도체","listedShares":1000000,"aumWon":40000000000,"marketCapWon":40020000000,"nav":40000.0,"closePrice":40020,"tradingValueWon":5000000000}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        shares_days_dir.join("20261109.json"),
+        r#"{"schemaVersion":1,"date":"2026-11-09","rows":[{"code":"091160","name":"KODEX 반도체","listedShares":1200000,"aumWon":48000000000,"marketCapWon":48024000000,"nav":40000.0,"closePrice":40020,"tradingValueWon":6000000000}]}"#,
+    )
+    .unwrap();
+
+    let operator = server::shared_reads::ScreenerStore::open(&shared.path().join("operator.duckdb")).unwrap();
+    let screener_copy = shared.path().join("screener-copy.duckdb");
+    operator.export_copy(&screener_copy).unwrap();
+
+    let config = ReadsConfig {
+        shared_dir: shared.path().to_owned(),
+        poll: Duration::from_secs(1),
+        financial_db: None,
+        screener_db: Some(screener_copy),
+        snapshot_stale_limit: Duration::from_secs(120),
+        etf: Some(EtfFolders { pdf_dir, shares_dir }),
+        hoga_dir: None,
+        archive_dir: None,
+        query: None,
+        latest_reuse: Duration::ZERO,
+    };
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    reads.refresh(shared.path()).await;
+    reads.reload_etf().await;
+    let guard = GuardSettings { client_ip_header: Some(HeaderName::from_static("cf-connecting-ip")), legal_ready: false };
+    let harness = Harness::start_with(Options { reads: Some(reads), guard: Some(guard), ..Options::default() }).await;
+
+    let mut alice = harness.login("google", "alice").await;
+    let personal_themes = json!({"readVersion": 0, "body": {"revision": 1, "themes": [{"id": "t1", "name": "개인테마", "symbols": ["005930"]}]}});
+    let saved = alice.send(reqwest::Method::PUT, "/v1/documents/heatmap_themes/main", &personal_themes.to_string()).await;
+    assert_eq!(saved.status(), 200);
+
+    let mut stranger = harness.browser();
+    for path in [
+        "/api/heatmap/board?source=kiwoom",
+        "/api/heatmap/board?source=kiwoom&venue=krx&order=rate",
+        "/api/heatmap/board?source=kiwoom&venue=combined&order=traded",
+    ] {
+        let response = stranger.get_signed(path, &[("cf-connecting-ip", "203.0.113.1".to_owned())]).await;
+        assert_eq!(response.status(), 200, "{path}");
+        let board: serde_json::Value = response.json().await.unwrap();
+        assert_eq!(board["source"], "kiwoom", "{path}: {board}");
+        let names: Vec<&str> = board["themes"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        assert_eq!(names, vec!["조선"], "{path}: {board}");
+    }
+
+    for path in [
+        "/api/heatmap/board",
+        "/api/heatmap/board?venue=krx&order=rate",
+        "/api/heatmap/board?source=mine",
+        "/api/heatmap/board?source=other",
+        "/api/heatmap/board?source=kiwoom&source=mine",
+    ] {
+        let response = stranger.get_signed(path, &[("cf-connecting-ip", "203.0.113.2".to_owned())]).await;
+        assert_eq!(response.status(), 401, "{path}");
+    }
+
+    for path in [
+        "/api/etf/flows",
+        "/api/etf/flows?window=5&direction=inflow&scope=all&sort=amount&limit=20",
+    ] {
+        let response = stranger.get_signed(path, &[("cf-connecting-ip", "203.0.113.1".to_owned())]).await;
+        assert_eq!(response.status(), 200, "{path}");
+        let flows: serde_json::Value = response.json().await.unwrap();
+        let rows = flows["rows"].as_array().expect("rows array");
+        assert!(!rows.is_empty(), "{path}: {flows}");
+        assert_eq!(rows[0]["code"], "091160", "{path}: {flows}");
+    }
+
+    for path in [
+        "/api/etf/funds",
+        "/api/etf/funds/091160",
+        "/api/etf/funds/091160/shares",
+        "/api/etf/funds/091160/history",
+        "/api/etf/funds/091160/changes",
+        "/api/etf/funds/091160/similar",
+        "/api/etf/stocks/005930",
+        "/api/etf/accumulation",
+    ] {
+        let response = stranger.get_signed(path, &[("cf-connecting-ip", "203.0.113.2".to_owned())]).await;
+        assert_eq!(response.status(), 401, "{path}");
+    }
+
+    let exhaust_ip = [("cf-connecting-ip", "203.0.113.12".to_owned())];
+    for step in 0..SHARED_READ_BURST {
+        let path = if step % 2 == 0 { "/api/heatmap/board?source=kiwoom" } else { "/api/etf/flows" };
+        let response = stranger.get_signed(path, &exhaust_ip).await;
+        assert_eq!(response.status(), 200, "step={step} {path}");
+    }
+    for path in ["/api/heatmap/board?source=kiwoom", "/api/etf/flows"] {
+        let limited = stranger.get_signed(path, &exhaust_ip).await;
+        assert_eq!(limited.status(), 429, "{path}");
+        assert_eq!(limited.headers().get("cache-control").and_then(|v| v.to_str().ok()), Some("no-store"), "{path}");
+        assert!(limited.headers().get("retry-after").is_some(), "{path}");
+        let body: serde_json::Value = limited.json().await.unwrap();
+        assert_eq!(body["error"]["reason"], "account_read_limit", "{path}: {body}");
+    }
+
+    let other_ip = [("cf-connecting-ip", "203.0.113.13".to_owned())];
+    for path in ["/api/heatmap/board?source=kiwoom", "/api/etf/flows"] {
+        let response = stranger.get_signed(path, &other_ip).await;
+        assert_eq!(response.status(), 200, "{path}");
+    }
+}

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 import { Link, useNavigate } from "react-router";
+import type { HeatmapSource } from "../../api/generated/HeatmapSource";
 import { usePublicMode } from "../../api/serverMode";
 import { heatmapBoardQuery } from "../../session/heatmapBoard";
 import { useAccountStore } from "../../stores/account";
@@ -19,12 +20,16 @@ export function HomeThemes() {
   const publicMode = usePublicMode();
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
-  const signedOut = useAccountStore((s) => s.status?.state === "signed_out");
-  const query = useQuery({ ...heatmapBoardQuery(venue, "rate", publicMode), enabled: connected && seen && !signedOut });
+  const accountStatus = useAccountStore((s) => s.status);
+  const source: HeatmapSource | null =
+    accountStatus?.state === "signed_out" ? "kiwoom" : publicMode && accountStatus === null ? null : "mine";
+  const query = useQuery({
+    ...heatmapBoardQuery(venue, "rate", publicMode, source ?? "mine"),
+    enabled: connected && seen && source !== null,
+  });
   const cards = useMemo(() => buildHomeThemeCards(query.data?.themes ?? []), [query.data?.themes]);
 
   const body = (() => {
-    if (signedOut) return <EmptyState kind="none" title="로그인하면 테마 흐름을 볼 수 있습니다" />;
     if (!connected) return <EmptyState kind="none" title="시세에 연결되지 않았습니다" />;
     if (query.isError && query.data === undefined) {
       return <ErrorState message="테마를 받지 못했습니다" retry={() => void query.refetch()} />;
