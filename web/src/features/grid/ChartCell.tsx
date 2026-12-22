@@ -9,12 +9,12 @@ import type { IndicatorCommand } from "../../chart/indicators/legendRows";
 import { resolvePanelScales } from "../../chart/indicators/scales";
 import { readThemeTokens } from "../../chart/theme";
 import type { WindowId } from "../../layout/kinds";
-import { PERIOD_LABEL } from "../../lib/symbol";
+import { isIndexCode, PERIOD_LABEL } from "../../lib/symbol";
 import { shownVenue, venueLabel } from "../../lib/venue";
 import { matchesSnapTarget, useChartPointerStore } from "../../stores/chartPointer";
 import { cellDrawing, useDrawingSession } from "../../stores/drawingSession";
 import { useGroupDateStore } from "../../stores/groupDate";
-import { useJumpBadgeStore } from "../../stores/jumpBadge";
+import { useJumpBadge, useJumpBadgeStore } from "../../stores/jumpBadge";
 import { useMatchedDayStore } from "../../stores/matchedDay";
 import { chartNumber, chartWindows, useCell, useLayoutStore } from "../../stores/layout";
 import { useMarketSource } from "../../stores/kiwoomLink";
@@ -32,6 +32,7 @@ import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { SimilarChartOverlay } from "../similar/SimilarChartOverlay";
 import { SimilarNavBar } from "../similar/SimilarNavBar";
 import { marketFeatureOn } from "../status/marketFeed";
+import { MoveReasonBadge } from "../move-reason/MoveReasonBadge";
 import { ChartReplayFills } from "../tick-replay/ChartReplayFills";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AxisMode } from "./AxisMode";
@@ -98,6 +99,8 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
   const [symbolAnchor, setSymbolAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
+  const [reasonAnchor, setReasonAnchor] = useState<HTMLElement | null>(null);
+  const pastView = useJumpBadge(cellId) !== null;
   const [source, setSource] = useState<ChartSource | null>(null);
   const [replayGoCursor, setReplayGoCursor] = useState(false);
   const onStatusRef = useRef(onStatus);
@@ -131,6 +134,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
     setVenueAnchor(c.venueAnchor);
     setSymbolAnchor(c.symbolAnchor);
     setSourceAnchor(c.sourceAnchor);
+    setReasonAnchor(c.reasonAnchor);
     return () => {
       c.dispose();
       ctl.current = null;
@@ -261,6 +265,7 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
       <DrawingOverlay cellId={cellId} />
       <SimilarChartOverlay cellId={cellId} controllerRef={ctl} hostRef={sectionEl} />
       <SimilarNavBar cellId={cellId} />
+      {reasonAnchor && !pastView && !isIndexCode(cell.symbol) && createPortal(<MoveReasonBadge symbol={cell.symbol} />, reasonAnchor)}
       {symbolAnchor && <ChartReplayFills ctl={ctl} cellId={cellId} symbol={cell.symbol} period={cell.period} />}
       <ChartCellOverlays
         venueAnchor={venueAnchor}
