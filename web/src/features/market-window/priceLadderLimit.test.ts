@@ -44,15 +44,15 @@ test("현재가 테두리 층은 전일 종가 대비 방향에 따라 data-tone
   expect(currentLayerOf(renderLadder(ladder([70_100, 70_000, 69_900], 0), null))).toContain('data-testid="ladder-current-box" data-tone="flat"');
 });
 
-test("상·하한가 현재가는 전일 종가가 없어도 상·하 뱃지와 가격 칸 data-limit, 테두리 data-tone을 방향에 맞춘다", () => {
+test("상·하한가 현재가는 전일 종가가 없어도 상·하 뱃지 없이 가격 칸 data-limit과 테두리 data-tone을 방향에 맞춘다", () => {
   for (const previousClose of [70_000, null]) {
     const upper = renderLadder(ladder([null, 91_000, 90_900], 1), previousClose, limits);
-    expect(upper).toContain('<i class="mw-px-limit" data-side="up" data-testid="ladder-limit">상</i>');
+    expect(upper).not.toContain(">상<");
     expect(upper).toMatch(/class="mw-px[^"]*" data-limit="up"/);
     expect(currentLayerOf(upper)).toContain('data-testid="ladder-current-box" data-tone="up"');
 
     const lower = renderLadder(ladder([49_100, 49_000, null], 1), previousClose, limits);
-    expect(lower).toContain('<i class="mw-px-limit" data-side="down" data-testid="ladder-limit">하</i>');
+    expect(lower).not.toContain(">하<");
     expect(lower).toMatch(/class="mw-px[^"]*" data-limit="down"/);
     expect(currentLayerOf(lower)).toContain('data-testid="ladder-current-box" data-tone="down"');
   }

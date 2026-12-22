@@ -120,7 +120,7 @@ test("10호가 창 최소 폭은 등락률과 무관하게 200px이고 그 폭�
   await expect.poll(() => width(frameOf)).toBeCloseTo(200, 0);
 });
 
-test("10호가와 호가주문 창 모두 거래소에 맞는 시·고·저 뱃지를 가격 왼쪽에 보이고 같은 가격이면 나란히 둔다", async ({ page, scenario }) => {
+test("10호가와 호가주문 창 모두 거래소에 맞는 시·고·저 뱃지를 가격 왼쪽에 보이고 같은 가격이면 하나만 둔다", async ({ page, scenario }) => {
   await canvasWith(page, scenario, { book: { x: 0.22, y: 0.01, w: 0.25, h: 0.6 }, order: { x: 0.5, y: 0.01, w: 0.35, h: 0.7 } }, () => {
     scenario.on((url) => url.pathname === `/api/symbols/${CODE}/day-summary`, (request) => {
       const venue = new URL(request.url()).searchParams.get("venue") ?? "combined";
@@ -137,10 +137,11 @@ test("10호가와 호가주문 창 모두 거래소에 맞는 시·고·저 뱃�
     const highRow = rowOf(area, "70,300");
     await expect(highRow.getByTestId("ladder-day-tag-high")).toHaveText("고");
     const overlapRow = rowOf(area, "69,900");
-    await expect(overlapRow.getByTestId("ladder-day-tags")).toHaveText("시저");
-    const tagsBox = (await overlapRow.getByTestId("ladder-day-tags").boundingBox())!;
+    const overlapTag = overlapRow.locator(".mw-px-tag");
+    await expect(overlapTag).toHaveText(["저"]);
+    const tagBox = (await overlapTag.boundingBox())!;
     const numBox = (await overlapRow.locator(".mw-px-num").boundingBox())!;
-    expect(tagsBox.x + tagsBox.width).toBeLessThanOrEqual(numBox.x + 1);
+    expect(tagBox.x + tagBox.width).toBeLessThanOrEqual(numBox.x + 1);
   }
   await pickDesktopVenue(page, "KRX");
   for (const area of [book(page), win(page)]) {

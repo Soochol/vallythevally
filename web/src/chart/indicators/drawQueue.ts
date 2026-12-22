@@ -34,6 +34,15 @@ export class DrawQueue<K> {
   }
 }
 
+const samePoint = (a: Point, b: Point): boolean => a.t === b.t && a.v === b.v && a.up === b.up && a.break === b.break && a.dim === b.dim;
+
+export function changesOnlyTail(prev: readonly Point[], next: readonly Point[]): boolean {
+  const last = prev.length - 1;
+  if (last < 0 || next.length < prev.length || prev[last]!.t !== next[last]!.t) return false;
+  for (let i = 0; i < last; i++) if (!samePoint(prev[i]!, next[i]!)) return false;
+  return true;
+}
+
 export function applyToPoints(points: Point[], draw: LineDraw): Point[] {
   if (draw.op === "none") return points;
   if (draw.op === "set") return draw.points;
