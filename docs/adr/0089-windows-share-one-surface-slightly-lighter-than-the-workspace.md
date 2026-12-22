@@ -7,7 +7,7 @@
 - **`--surface`와 `--chart-bg`는 한 값이고 작업 영역 바탕 `--page-bg`보다 1.04~1.06:1만큼 밝다.** 바탕은 다크 `#0F1215`, 화이트 `#F9FAFB`이고 창은 다크 `#15181C`, 화이트 `#FFFFFF`다. 창 모양은 남기되 바탕이 창 사이로 이어져 보이게 하는 차이다. 이 바탕은 카드 없는 페이지와 함께 쓴다([ADR 0125](0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). `tokens.test.ts`가 두 면이 같은지와 대비를 검사한다.
 - **창은 테두리 없이 면 대비와 8px 간격으로 나눈다.** `.dock-group`과 `.window-frame`은 `border: 0`을 쓰고, 창 간격은 `--island-gap: var(--s2)`(8px)과 `DOCK_GAP = 8`로 맞춘다.
 - **창 머리와 창 안의 띠도 창 면을 쓴다.** 차트 창(`.dock-group[data-kind=chart]`, `.window-frame[data-kind=chart]`)은 배경과 `--strip-bg`·`--strip-cover`를 `--chart-bg`로 둔다. 창 폭을 채우는 띠에 `--bg`를 칠하지 않는다. 창 안에서 `--bg`는 입력 칸과 조각 묶음처럼 파인 작은 자리에만 쓴다.
-- **목록 창의 구분선은 `--line-subtle`이다.** 관심종목 그룹 경계, 스크리너 띠, 순위 발 줄이 차트 가로 격자(`--grid-h`)와 같은 농도다. 관심종목 칸 사이만 한 단계 진한 `--line`이다. 종목을 끌 때 칸을 넘으면 복사, 넘지 않으면 이동이라 칸 경계가 그룹 경계와 갈려 보여야 한다.
+- **창 안의 줄과 띠 사이에는 구분선을 그리지 않는다.** 단추와 카드의 면도 두지 않는다([ADR 0127](0127-window-heads-are-one-line-that-starts-with-the-symbol.md)). 관심종목 칸 사이만 `--line`으로 가른다. 종목을 끌 때 칸을 넘으면 복사, 넘지 않으면 이동이라 칸 경계가 그룹 경계와 갈려 보여야 한다.
 
 ## 받아들인 제약
 
