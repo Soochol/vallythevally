@@ -5,15 +5,22 @@ import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewFlowCard";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
+import type { MoveReasonDirection } from "../../api/generated/MoveReasonDirection";
+import type { MoveReasonListEntry } from "../../api/generated/MoveReasonListEntry";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { INDEX_SERIES_META } from "../../layout/windows/indexSeries";
-import type { Direction } from "../../lib/format";
+import { type Direction, formatPercent } from "../../lib/format";
 import { KST_OFFSET_SECONDS } from "../../lib/kst";
 import type { SeriesRuntime } from "../index-intraday/intradayData";
 import { SUBJECT_LABEL, type Subject } from "../market-page/cumulativeLines";
 import { investorTotals } from "../market-page/investorTotals";
 import { formatEok as formatMarketEok, formatLevel, pointChangeOf, signedRate, toneOf } from "../market-page/marketFormat";
+import {
+  formatMoveReasonPrimary,
+  formatMoveReasonSince,
+  type MoveReasonPrimaryLine,
+} from "../move-reason/moveReasonModel";
 import { resolveConnectionBadge, sampleSparkline } from "../phone-home/model";
 import type { HomeConnectionBadge } from "../phone-home/types";
 import { type Cell, formatEok as formatWonEok, priceCell, rateCell, signedEok as signedWonEok, signedWonCell } from "../ranking/rankingFormat";
@@ -492,6 +499,38 @@ export function buildHeroParticles(
 export const HOME_THEME_LIMIT = 6;
 export const HOME_NET_BUY_LIMIT = 5;
 export const HOME_ETF_LIMIT = 5;
+export const HOME_MOVE_REASON_LIMIT = 5;
+
+export interface HomeMoveReasonRow {
+  readonly symbol: SymbolCode;
+  readonly name: string;
+  readonly direction: MoveReasonDirection;
+  readonly rateText: string;
+  readonly primary: MoveReasonPrimaryLine;
+  readonly since: string;
+}
+
+export function buildHomeMoveReasonRows(
+  entries: readonly MoveReasonListEntry[],
+  limit = HOME_MOVE_REASON_LIMIT,
+): readonly HomeMoveReasonRow[] {
+  return entries
+    .toSorted(
+      (a, b) =>
+        Math.abs(b.changePct) - Math.abs(a.changePct)
+        || a.since - b.since
+        || a.symbol.localeCompare(b.symbol),
+    )
+    .slice(0, limit)
+    .map((entry) => ({
+      symbol: entry.symbol,
+      name: entry.name,
+      direction: entry.direction,
+      rateText: formatPercent(entry.changePct),
+      primary: formatMoveReasonPrimary(entry.primary, entry.direction),
+      since: formatMoveReasonSince(entry.since),
+    }));
+}
 
 export interface HomeThemeCard {
   readonly id: string;
@@ -547,7 +586,16 @@ export function buildHomeEtfRows(rows: readonly EtfFlowRankRow[], limit = HOME_E
     .slice(0, limit);
 }
 
-export type HomeNavSection = "indices" | "flow" | "ranking" | "themes" | "investors" | "etf" | "community" | "workspace";
+export type HomeNavSection =
+  | "indices"
+  | "flow"
+  | "ranking"
+  | "move-reasons"
+  | "themes"
+  | "investors"
+  | "etf"
+  | "community"
+  | "workspace";
 
 export interface HomeNavItem {
   readonly id: HomeNavSection;
@@ -558,6 +606,7 @@ const HOME_NAV_ITEMS: readonly HomeNavItem[] = [
   { id: "indices", label: "시장 요약" },
   { id: "flow", label: "자금 흐름" },
   { id: "ranking", label: "순위" },
+  { id: "move-reasons", label: "등락 이유" },
   { id: "themes", label: "테마" },
   { id: "investors", label: "수급" },
   { id: "etf", label: "ETF" },

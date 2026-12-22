@@ -4,7 +4,7 @@
   --home-settle-dur: 480ms;
   --home-pulse-dur: 1800ms;
   --home-hero-band-h: 260px;
-  --home-nav-room: 72px;
+  --home-nav-room: 64px;
   --home-ws-chart-h: 176px;
   --home-ws-pane-h: 120px;
   display: flex;

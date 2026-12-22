@@ -32,6 +32,7 @@ import type { QuoteDepthPage } from "../../src/api/generated/QuoteDepthPage";
 import type { QuoteTotalsPage } from "../../src/api/generated/QuoteTotalsPage";
 import type { SymbolDaySummary } from "../../src/api/generated/SymbolDaySummary";
 import type { SymbolKrxClose } from "../../src/api/generated/SymbolKrxClose";
+import type { MoveReasonList } from "../../src/api/generated/MoveReasonList";
 import type { MoveReasons } from "../../src/api/generated/MoveReasons";
 import type { SymbolInfo } from "../../src/api/generated/SymbolInfo";
 import type { UiState } from "../../src/api/generated/UiState";
@@ -431,6 +432,11 @@ export class Scenario {
     }
     const moveReason = /^\/api\/symbols\/([^/]+)\/move-reason$/.exec(path);
     if (moveReason && method === "GET") return { body: { symbol: decodeURIComponent(moveReason[1]!), direction: null, items: [] } satisfies MoveReasons };
+    if (path === "/api/move-reasons" && method === "GET") {
+      const direction = url.searchParams.get("direction");
+      if (direction !== "up" && direction !== "down") return error(400, "bad_request", "Invalid direction");
+      return { body: { direction, items: [] } satisfies MoveReasonList };
+    }
     if (path === "/api/symbol-logos" && method === "GET") return { body: [] };
     if (path === "/api/news" && method === "GET") return { body: { items: [], nextCursor: null } };
     const indexBars = indexMinuteBarsBaseline(url, method, this.now);
