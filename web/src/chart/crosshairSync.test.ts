@@ -81,9 +81,10 @@ test("주·월·분기·연의 끝은 한국 달력 경계를 따른다", () => 
 function participant() {
   let listener: (bar: PointedBar) => void = () => {};
   const seen: PointedBar[] = [];
-  const element = { isConnected: true, clientWidth: 300, clientHeight: 200, checkVisibility: () => true };
+  const shown = { current: true };
   return {
-    element, seen,
+    shown, seen,
+    canShowCrosshair: () => shown.current,
     subscribePointedBar(next: typeof listener) { listener = next; return () => { listener = () => {}; }; },
     showSyncedCrosshair(bar: PointedBar) { seen.push(bar); },
     point(bar: PointedBar) { listener(bar); },
@@ -95,9 +96,9 @@ test("보내는 창 교대 뒤 이전 창의 leave는 새 십자선을 지우지
   const a = participant();
   const b = participant();
   const c = participant();
-  sync.connect("layout", a, a.element);
-  const leaveB = sync.connect("layout", b, b.element);
-  sync.connect("layout", c, c.element);
+  sync.connect("layout", a);
+  const leaveB = sync.connect("layout", b);
+  sync.connect("layout", c);
   const first = barInterval(day, "D");
   const second = barInterval(day + 86400, "D");
   a.point(first);
@@ -118,22 +119,22 @@ test("숨긴 창과 다른 레이아웃 세션은 제외하고 다시 연결해�
   const a = participant();
   const b = participant();
   const c = participant();
-  const leaveA = sync.connect("1:layout", a, a.element);
-  const leaveB = sync.connect("1:layout", b, b.element);
-  sync.connect("2:layout", c, c.element);
+  const leaveA = sync.connect("1:layout", a);
+  const leaveB = sync.connect("1:layout", b);
+  sync.connect("2:layout", c);
   a.point(barInterval(day, "D"));
   expect(c.seen).toEqual([]);
-  b.element.clientWidth = 0;
+  b.shown.current = false;
   a.point(barInterval(day, "D"));
   expect(b.seen.at(-1)).toBeNull();
-  b.element.clientWidth = 300;
-  a.element.isConnected = false;
+  b.shown.current = true;
+  a.shown.current = false;
   a.point(barInterval(day, "D"));
   expect(b.seen.at(-1)).toBeNull();
   leaveA();
   leaveB();
-  sync.connect("1:layout", a, a.element);
-  sync.connect("1:layout", b, b.element);
+  sync.connect("1:layout", a);
+  sync.connect("1:layout", b);
   expect(b.seen.at(-1)).toBeNull();
 });
 

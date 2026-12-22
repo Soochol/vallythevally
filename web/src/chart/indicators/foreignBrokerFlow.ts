@@ -1,10 +1,9 @@
 import type { Bar } from "../../api/generated/Bar";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { ForeignBrokerSeriesPoint } from "../../api/generated/ForeignBrokerSeriesPoint";
-import type { KstDate } from "../../api/generated/KstDate";
 import type { Period } from "../../api/generated/Period";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { kstDateOf } from "../barJump";
+import { kstDay } from "../../lib/kst";
 import type { ForeignBrokerFlowSpec } from "./kinds";
 import { bucketStartSec } from "./microFamily";
 import type { Point } from "./protocol";
@@ -85,12 +84,12 @@ export function diffForeignBrokerPoints(
   source: ForeignBrokerSource = "auto",
 ): ForeignBrokerDeltaPoint[] {
   const out: ForeignBrokerDeltaPoint[] = [];
-  let prevDay: KstDate | null = null;
+  let prevDay: number | null = null;
   let prevCum: number | null = null;
   let prevKind: ResolvedSourceKind | null = null;
   for (const pt of points) {
     if (!Number.isFinite(pt.t)) continue;
-    const day = kstDateOf(pt.t);
+    const day = kstDay(pt.t);
     const sameDay = prevDay === day;
     const raw = resolveWithKind(pt.foreignEstNetQty, pt.top5ForeignNetQty, source);
     if (raw === null) continue;
@@ -184,12 +183,12 @@ export function buildForeignBrokerFlowSeries(
   }
 
   let prevHad = true;
-  let prevDay: KstDate | null = null;
+  let prevDay: number | null = null;
   let prevCum: number | null = null;
   let prevKind: ResolvedSourceKind | null = null;
 
   const visit = (t: UnixSeconds, pt: ForeignBrokerSeriesPoint) => {
-    const day = kstDateOf(t);
+    const day = kstDay(t);
     const sameDay = prevDay === day;
     const raw = resolveWithKind(pt.foreignEstNetQty, pt.top5ForeignNetQty, spec.source);
     if (raw === null) {

@@ -1,7 +1,7 @@
 import type { IChartApi } from "lightweight-charts";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
-import { crosshairVisible, matchingBarTime, type PointedBar } from "./crosshairSync";
+import { matchingBarTime, type PointedBar } from "./crosshairSync";
 import { formatBarTime, toChartTime } from "../lib/time";
 
 export class CrosshairMarker {
@@ -16,7 +16,7 @@ export class CrosshairMarker {
   private lastLabelWidth = 0;
   private lastLabelLeft: number | null = null;
 
-  constructor(private readonly host: { element: HTMLElement; chart: IChartApi; bars(): readonly Bar[]; period(): Period }) {
+  constructor(private readonly host: { element: HTMLElement; chart: IChartApi; bars(): readonly Bar[]; period(): Period; visible(): boolean; height(): number }) {
     this.root.dataset.syncedCrosshair = "";
     this.root.setAttribute("aria-hidden", "true");
     Object.assign(this.root.style, { position: "absolute", inset: "0", pointerEvents: "none", overflow: "hidden", zIndex: "var(--z-chart-extreme)" });
@@ -45,8 +45,8 @@ export class CrosshairMarker {
       this.hide();
       return;
     }
-    const { element, chart, bars, period } = this.host;
-    if (!crosshairVisible(element)) {
+    const { chart, bars, period } = this.host;
+    if (!this.host.visible()) {
       this.pointed = null;
       this.hide();
       return;
@@ -63,7 +63,7 @@ export class CrosshairMarker {
       this.hide();
       return;
     }
-    const height = element.clientHeight - scale.height();
+    const height = this.host.height() - scale.height();
     if (!this.visible) {
       this.visible = true;
       this.root.hidden = false;
