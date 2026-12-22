@@ -375,7 +375,7 @@ test("6호가에서 가격이 없는 줄의 가격 칸은 칠하지 않는다", 
   for (const cell of [page.locator(".mw-lr[data-empty] .mw-px").first(), page.locator(".mw-lr[data-empty] .mw-px").last()]) await expect(cell).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
-test("10호가창의 현재가 칸은 같은 쪽 호가 바탕에 방향색 2px 안쪽 테두리이고 상·하한가는 뱃지와 펄스를 함께 보인다", async ({ page, scenario }) => {
+test("10호가창의 현재가 칸은 같은 쪽 호가 바탕에 방향색 2px 안쪽 테두리이고 상·하한가는 펄스를 보인다", async ({ page, scenario }) => {
   await open(page, scenario, 70_000, 0);
   const tokens = await ladderCurrentTokens(page);
   const currentRow = page.locator(".mw-lr[data-current]");
@@ -395,14 +395,14 @@ test("10호가창의 현재가 칸은 같은 쪽 호가 바탕에 방향색 2px 
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf([[91_000, 10]], [[90_900, 20]], [10, 20]), t: MORNING + 2 } });
   await emitTrade(scenario, 3, 91_000, 1);
   await expect(currentRow).toHaveAttribute("data-price", "91000");
-  await expect(page.getByTestId("ladder-limit")).toHaveText("상");
+  await expect(current).toHaveAttribute("data-limit", "up");
   await expect(current).toHaveCSS("animation-name", "pulse-edge");
   await expect(box).toHaveCSS("box-shadow", `${tokens.up} 0px 0px 0px 2px inset`);
 
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: { ...liveOf([[49_100, 10]], [[49_000, 20]], [10, 20]), t: MORNING + 3 } });
   await emitTrade(scenario, 4, 49_000, 1);
   await expect(currentRow).toHaveAttribute("data-price", "49000");
-  await expect(page.getByTestId("ladder-limit")).toHaveText("하");
+  await expect(current).toHaveAttribute("data-limit", "down");
   await expect(current).toHaveCSS("animation-name", "pulse-edge");
   await expect(box).toHaveCSS("box-shadow", `${tokens.down} 0px 0px 0px 2px inset`);
 });

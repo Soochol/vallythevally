@@ -77,8 +77,7 @@ button.mw-strip-clock:focus-visible { outline:none; box-shadow:var(--ring-focus)
 .mw-px { display:grid; grid-template-columns:auto minmax(0, 1fr) 48px; align-items:center; height:var(--mw-px-h, 20px); padding:0 var(--s1); border-radius:0; font-weight:500; }
 .mw-px[data-clickable] { cursor:pointer; }
 .mw-px[data-clickable]:hover { box-shadow:var(--ring-strong); }
-.mw-px-tags { grid-column:1; display:inline-flex; align-items:center; gap:var(--s0); margin-right:var(--s0); }
-.mw-px-tag { box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; width:12px; height:max(12px, calc(var(--win-chip-h) - 2px)); border-radius:0; font-size:var(--mw-card-fs, var(--fs-row-sub)); font-style:normal; font-weight:400; line-height:1; white-space:nowrap; }
+.mw-px-tag { grid-column:1; margin-right:var(--s0); box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; width:12px; height:max(12px, calc(var(--win-chip-h) - 2px)); border-radius:0; font-size:var(--mw-card-fs, var(--fs-row-sub)); font-style:normal; font-weight:400; line-height:1; white-space:nowrap; }
 .mw-px-tag[data-kind=open] { background:transparent; color:var(--warning); }
 .mw-px-tag[data-kind=high] { background:transparent; color:var(--up); }
 .mw-px-tag[data-kind=low] { background:transparent; color:var(--down); }
@@ -95,8 +94,6 @@ button.mw-strip-clock:focus-visible { outline:none; box-shadow:var(--ring-focus)
 .mw-current-box { border-radius:var(--r-s); box-shadow:inset 0 0 0 2px var(--current-tone); }
 .mw-px[data-limit=up] { --pulse-color:var(--up); animation:pulse-edge var(--pulse) ease-out 1; }
 .mw-px[data-limit=down] { --pulse-color:var(--down); animation:pulse-edge var(--pulse) ease-out 1; }
-.mw-px-limit { box-sizing:border-box; display:inline-flex; align-items:center; padding:0 var(--s0); font-size:var(--mw-card-fs, var(--fs-row-sub)); font-style:normal; font-weight:400; line-height:1; white-space:nowrap; }
-.mw-px-limit[data-side=up] { color:var(--up); } .mw-px-limit[data-side=down] { color:var(--down); }
 .mw-px-tag[data-renew] { animation:pulse-edge var(--pulse) ease-out 1; }
 :is(.bk, .od) .mw-ladder .mw-lr[data-expected] .mw-px { height:100%; background:var(--warning-soft); }
 

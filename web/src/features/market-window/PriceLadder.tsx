@@ -38,26 +38,18 @@ export interface DayPrices {
 
 type DayTagKind = "open" | "high" | "low" | "close";
 
-const DAY_TAG_META: Readonly<Record<DayTagKind, { readonly short: string; readonly label: string }>> = {
-  open: { short: "시", label: "시가" },
-  high: { short: "고", label: "고가" },
-  low: { short: "저", label: "저가" },
-  close: { short: "종", label: "종가" },
-};
+const DAY_TAG_TEXT: Readonly<Record<DayTagKind, string>> = { open: "시", high: "고", low: "저", close: "종" };
 
-const DAY_TAG_ORDER: readonly DayTagKind[] = ["open", "high", "low", "close"];
+const DAY_TAG_PRIORITY: readonly DayTagKind[] = ["high", "low", "open", "close"];
 
 const RENEW_MARK = "*";
 
 function dayTagKey(price: number | null, repeat: boolean, dayPrices: DayPrices | null | undefined, renewed: ReadonlySet<DayTagKind>): string {
   if (price === null || repeat || !dayPrices) return "";
-  let key = "";
-  for (const kind of DAY_TAG_ORDER) {
-    if (dayPrices[kind] !== price) continue;
-    const tag = renewed.has(kind) ? `${kind}${RENEW_MARK}` : kind;
-    key = key === "" ? tag : `${key},${tag}`;
-  }
-  return key;
+  const singlePriceDay = dayPrices.open === price && dayPrices.high === price && dayPrices.low === price;
+  const kind = singlePriceDay ? "open" : DAY_TAG_PRIORITY.find((candidate) => dayPrices[candidate] === price);
+  if (kind === undefined) return "";
+  return renewed.has(kind) ? `${kind}${RENEW_MARK}` : kind;
 }
 
 const EMPTY_RENEWED: ReadonlySet<DayTagKind> = new Set();
@@ -165,12 +157,11 @@ const sameProps = (a: object, b: object): boolean => {
 const sameNode = (a: ReactNode, b: ReactNode): boolean =>
   Object.is(a, b) || (isValidElement(a) && isValidElement(b) && a.type === b.type && a.key === b.key && sameProps(a.props as object, b.props as object));
 
-function Price({ row, previousClose, rateShown, markTitle, dayTags, limit, onPriceClick }: { row: LadderRow; previousClose: number | null; rateShown: boolean; markTitle: string | null; dayTags: string; limit: LimitSide | null; onPriceClick?: (price: number) => void }) {
+function Price({ row, previousClose, rateShown, markTitle, dayTag, limit, onPriceClick }: { row: LadderRow; previousClose: number | null; rateShown: boolean; markTitle: string | null; dayTag: string; limit: LimitSide | null; onPriceClick?: (price: number) => void }) {
   if (row.price === null) return <div className="mw-px" />;
   const price = row.price;
   const tone = priceTone(price, previousClose);
-  const tags = dayTags === "" ? [] : dayTags.split(",").map((tag) => ({ kind: tag.replace(RENEW_MARK, "") as DayTagKind, renewed: tag.endsWith(RENEW_MARK) }));
-  const hasTags = tags.length > 0 || limit !== null;
+  const tagKind = dayTag === "" ? null : (dayTag.replace(RENEW_MARK, "") as DayTagKind);
   return (
     <div
       className={`mw-px ${TONE[tone]}`}
@@ -178,13 +169,8 @@ function Price({ row, previousClose, rateShown, markTitle, dayTags, limit, onPri
       data-clickable={onPriceClick ? "" : undefined}
       onClick={onPriceClick ? () => onPriceClick(price) : undefined}
     >
-      {hasTags && (
-        <span className="mw-px-tags" data-testid="ladder-day-tags" title={tags.map(({ kind }) => DAY_TAG_META[kind].label).join(" · ")}>
-          {limit !== null && <i className="mw-px-limit" data-side={limit} data-testid="ladder-limit">{limit === "up" ? "상" : "하"}</i>}
-          {tags.map(({ kind, renewed }) => (
-            <i key={kind} className="mw-px-tag" data-kind={kind} data-renew={renewed ? "" : undefined} data-testid={`ladder-day-tag-${kind}`}>{DAY_TAG_META[kind].short}</i>
-          ))}
-        </span>
+      {tagKind !== null && (
+        <i key={tagKind} className="mw-px-tag" data-kind={tagKind} data-renew={dayTag.endsWith(RENEW_MARK) ? "" : undefined} data-testid={`ladder-day-tag-${tagKind}`}>{DAY_TAG_TEXT[tagKind]}</i>
       )}
       <span className="mw-px-num">
         {markTitle !== null && <i className="mw-px-mark" data-testid="ladder-mark" title={markTitle} />}
@@ -202,7 +188,7 @@ interface LineProps {
   readonly previousClose: number | null;
   readonly rateShown: boolean;
   readonly markTitle: string | null;
-  readonly dayTags: string;
+  readonly dayTag: string;
   readonly limit: LimitSide | null;
   readonly expected: boolean;
   readonly left: ReactNode;
@@ -217,7 +203,7 @@ interface LineProps {
 }
 
 const sameLine = (a: LineProps, b: LineProps): boolean =>
-  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTags === b.dayTags && a.limit === b.limit && a.expected === b.expected && sameFillCell(a.fillBuy, b.fillBuy) && sameFillCell(a.fillSell, b.fillSell) && a.fillNote === b.fillNote && a.fillZone === b.fillZone && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && a.onPriceClick === b.onPriceClick && sameNode(a.left, b.left) && sameNode(a.right, b.right);
+  sameRow(a.row, b.row) && a.side === b.side && a.columns === b.columns && a.previousClose === b.previousClose && a.rateShown === b.rateShown && a.markTitle === b.markTitle && a.dayTag === b.dayTag && a.limit === b.limit && a.expected === b.expected && sameFillCell(a.fillBuy, b.fillBuy) && sameFillCell(a.fillSell, b.fillSell) && a.fillNote === b.fillNote && a.fillZone === b.fillZone && a.onRowPointerEnter === b.onRowPointerEnter && a.onRowPointerLeave === b.onRowPointerLeave && a.onPriceClick === b.onPriceClick && sameNode(a.left, b.left) && sameNode(a.right, b.right);
 
 function EmptyQuantity({ side, unreceived, mark }: { side: "ask" | "bid"; unreceived: boolean; mark: ReactNode }) {
   const dash = unreceived ? <span className="mw-qty-unreceived" aria-label="미수신">-</span> : null;
@@ -238,7 +224,7 @@ function EmptyQuantity({ side, unreceived, mark }: { side: "ask" | "bid"; unrece
   );
 }
 
-const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTags, limit, expected, left, right, fillBuy, fillSell, fillNote, fillZone, onRowPointerEnter, onRowPointerLeave, onPriceClick }: LineProps) {
+const LadderLine = memo(function LadderLine({ row, side, columns, previousClose, rateShown, markTitle, dayTag, limit, expected, left, right, fillBuy, fillSell, fillNote, fillZone, onRowPointerEnter, onRowPointerLeave, onPriceClick }: LineProps) {
   const price = row.price;
   const markOf = (side: "buy" | "sell", cell: FillCell | null) => (price !== null && cell !== null ? <FillMark key="fill" side={side} price={price} quantity={cell.quantity} opacity={cell.opacity} note={fillNote} /> : null);
   return (
@@ -260,7 +246,7 @@ const LadderLine = memo(function LadderLine({ row, side, columns, previousClose,
       {row.ask
         ? <Quantity side="ask" quantity={row.ask.quantity} change={row.ask.change} ratio={row.askRatio} mark={markOf("sell", fillSell)} />
         : <EmptyQuantity side="ask" unreceived={row.askUnreceived} mark={markOf("sell", fillSell)} />}
-      <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} dayTags={dayTags} limit={limit} onPriceClick={onPriceClick} />
+      <Price row={row} previousClose={previousClose} rateShown={rateShown} markTitle={markTitle} dayTag={dayTag} limit={limit} onPriceClick={onPriceClick} />
       {row.bid
         ? <Quantity side="bid" quantity={row.bid.quantity} change={row.bid.change} ratio={row.bidRatio} mark={markOf("buy", fillBuy)} />
         : <EmptyQuantity side="bid" unreceived={row.bidUnreceived} mark={markOf("buy", fillBuy)} />}
@@ -300,7 +286,7 @@ export function PriceLadder({ rows, previousClose, slots, rowSlots, mark, dayPri
       {rows.map((row, index) => (
         <LadderLine key={row.key} row={row} side={index < firstBidIndex ? "ask" : "bid"} columns={columns} previousClose={previousClose} rateShown={rateShown}
           markTitle={mark !== undefined && mark.price === row.price && row.price !== null && !row.repeat ? mark.label : null}
-          dayTags={dayTagKey(row.price, row.repeat, dayPrices, renewed)}
+          dayTag={dayTagKey(row.price, row.repeat, dayPrices, renewed)}
           limit={row.current ? limit : null}
           expected={expectedPrice !== null && row.price === expectedPrice && !row.repeat} left={slots?.left?.(row)} right={slots?.right?.(row)}
           fillBuy={lineFills?.[index]?.buy ?? null} fillSell={lineFills?.[index]?.sell ?? null} fillNote={fillNote} fillZone={zoneOf(index)}
