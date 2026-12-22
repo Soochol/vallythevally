@@ -18,12 +18,13 @@ const BAND_COUNT_PENALTY = 0.6;
 export interface RatedTile {
   readonly key: string;
   readonly weight: number;
-  readonly rate: number;
+  readonly rate: number | null;
 }
 
 export interface RateBand {
   readonly y: number;
-  readonly topRate: number;
+  readonly topRate: number | null;
+  readonly touchesZeroLine: boolean;
 }
 
 export interface ZeroLine {
@@ -89,7 +90,7 @@ function placeBands(bands: readonly RatedTile[][], width: number, height: number
   bands.forEach((band, index) => {
     const bandHeight = (height * totalWeight(band)) / total;
     const mirrored = index % 2 === 1;
-    marks.push({ y, topRate: band[0]!.rate });
+    marks.push({ y, topRate: band[0]!.rate, touchesZeroLine: false });
     for (const rect of layoutTiles([...band].sort((a, b) => b.weight - a.weight), width, bandHeight)) {
       rects.push({ ...rect, x: mirrored ? width - rect.x - rect.w : rect.x, y: y + rect.y });
     }
@@ -122,29 +123,32 @@ function layoutSide(tiles: readonly RatedTile[], width: number, height: number, 
   return best;
 }
 
-function shiftDown({ rects, bands }: SideLayout, offset: number): SideLayout {
+function belowZeroLine({ rects, bands }: SideLayout, offset: number): SideLayout {
   return {
     rects: rects.map((rect) => ({ ...rect, y: rect.y + offset })),
-    bands: bands.map((band) => ({ ...band, y: band.y + offset })),
+    bands: bands.map((band, index) => ({ ...band, y: band.y + offset, touchesZeroLine: index === 0 })),
   };
 }
 
+const heldRate = (tile: RatedTile) => tile.rate ?? 0;
+
 export function layoutWaterline(tiles: readonly RatedTile[], width: number, height: number): WaterlineLayout {
   if (tiles.length === 0 || width <= 0 || height <= 0) return { rects: [], bands: [], zeroLine: null };
-  const byRate = [...tiles].sort((a, b) => b.rate - a.rate);
-  const rising = byRate.filter((tile) => tile.rate >= 0);
-  const falling = byRate.filter((tile) => tile.rate < 0);
+  const byRate = [...tiles].sort((a, b) => heldRate(b) - heldRate(a) || Number(a.rate === null) - Number(b.rate === null));
+  const above = byRate.filter((tile) => heldRate(tile) >= 0);
+  const below = byRate.filter((tile) => heldRate(tile) < 0);
+  const movedBothWays = below.length > 0 && above.some((tile) => heldRate(tile) > 0);
   const bandHeight = targetBandHeight(width, height);
-  if (rising.length === 0 || falling.length === 0 || height <= ZERO_LINE_HEIGHT) {
+  if (!movedBothWays || height <= ZERO_LINE_HEIGHT) {
     return { ...layoutSide(byRate, width, height, bandHeight), zeroLine: null };
   }
   const free = height - ZERO_LINE_HEIGHT;
-  const risingShare = clamp(totalWeight(rising) / totalWeight(byRate), MIN_SIDE_SHARE, 1 - MIN_SIDE_SHARE);
-  const above = layoutSide(rising, width, free * risingShare, bandHeight);
-  const below = shiftDown(layoutSide(falling, width, free * (1 - risingShare), bandHeight), free * risingShare + ZERO_LINE_HEIGHT);
+  const aboveHeight = free * clamp(totalWeight(above) / totalWeight(byRate), MIN_SIDE_SHARE, 1 - MIN_SIDE_SHARE);
+  const upper = layoutSide(above, width, aboveHeight, bandHeight);
+  const lower = belowZeroLine(layoutSide(below, width, free - aboveHeight, bandHeight), aboveHeight + ZERO_LINE_HEIGHT);
   return {
-    rects: [...above.rects, ...below.rects],
-    bands: [...above.bands, ...below.bands],
-    zeroLine: { y: free * risingShare, h: ZERO_LINE_HEIGHT },
+    rects: [...upper.rects, ...lower.rects],
+    bands: [...upper.bands, ...lower.bands],
+    zeroLine: { y: aboveHeight, h: ZERO_LINE_HEIGHT },
   };
 }

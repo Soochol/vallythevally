@@ -23,12 +23,12 @@ export function rateFill(rate: number, range: ColorRange): string {
   return `color-mix(in srgb, var(--tile-${side}) ${mixPercent(rate, range)}%, var(--surface))`;
 }
 
-const MAX_THEME_MIX_PERCENT = 34;
-const MIN_THEME_MIX_PERCENT = 8;
+const MAX_THEME_MIX_PERCENT = 18;
+const MIN_THEME_MIX_PERCENT = 6;
 
 export function themeFill(rate: number | null, range: ColorRange): string {
   const side = rate === null ? "flat" : rateSide(rate);
-  if (rate === null || side === "flat") return "var(--raised)";
+  if (rate === null || side === "flat") return "color-mix(in srgb, var(--raised) 50%, var(--surface))";
   const mix = Math.round(MIN_THEME_MIX_PERCENT + rateStrength(rate, range) * (MAX_THEME_MIX_PERCENT - MIN_THEME_MIX_PERCENT));
   return `color-mix(in srgb, var(--tile-${side}) ${mix}%, var(--surface))`;
 }

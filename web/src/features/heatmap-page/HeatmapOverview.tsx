@@ -2,6 +2,7 @@ import { memo, useMemo } from "react";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import { formatKrwCompact, formatPercent } from "../../lib/format";
 import { type ColorRange, rateFill, rateSide } from "../../lib/heat/colors";
+import { themeExtremes } from "./headline";
 import { summarizeOverview } from "./overview";
 
 interface HeatmapOverviewProps {
@@ -9,11 +10,13 @@ interface HeatmapOverviewProps {
   range: ColorRange;
   zoomedId: string | null;
   stale: boolean;
+  showsExtremes: boolean;
   onZoom(themeId: string): void;
 }
 
-export const HeatmapOverview = memo(function HeatmapOverview({ themes, range, zoomedId, stale, onZoom }: HeatmapOverviewProps) {
+export const HeatmapOverview = memo(function HeatmapOverview({ themes, range, zoomedId, stale, showsExtremes, onZoom }: HeatmapOverviewProps) {
   const data = useMemo(() => summarizeOverview(themes), [themes]);
+  const extremes = useMemo(() => (showsExtremes ? themeExtremes(themes) : null), [showsExtremes, themes]);
   if (data.themeCount === 0) return null;
 
   return (
@@ -28,6 +31,18 @@ export const HeatmapOverview = memo(function HeatmapOverview({ themes, range, zo
           <span className="hm-overview-label">거래대금</span>
           <b>{formatKrwCompact(data.tradedMillionWon, "full")}</b>
         </span>
+        {extremes && (
+          <span className="hm-overview-stat">
+            <span className="hm-overview-label">강함</span>
+            <b data-side={rateSide(extremes.strongest.rate)}>{extremes.strongest.name}</b>
+            {extremes.weakest && (
+              <>
+                <span className="hm-overview-label">약함</span>
+                <b data-side={rateSide(extremes.weakest.rate)}>{extremes.weakest.name}</b>
+              </>
+            )}
+          </span>
+        )}
       </div>
       <div className="hm-overview-chips" role="list" aria-label="테마 빠른 이동">
         {data.chips.map((chip) => {

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
-import { headlineOf } from "./headline";
+import { headlineOf, themeExtremes } from "./headline";
 
 function theme(name: string, weightedRate: number | null): HeatmapBoardTheme {
   return {
@@ -23,6 +23,12 @@ test("한쪽으로만 움직였거나 테마가 하나면 그대로 말한다", 
   expect(sentence(theme("게임", 2), theme("은행", 0))).toBe("내린 테마 없이 게임이 가장 많이 올랐습니다");
   expect(sentence(theme("게임", -2), theme("은행", -1))).toBe("오른 테마 없이 게임이 가장 많이 내렸습니다");
   expect(sentence(theme("게임", 2), theme("은행", null))).toBe("게임이 올랐습니다");
+});
+
+test("테마가 하나뿐이면 약한 테마는 없다", () => {
+  expect(themeExtremes([theme("게임", 2), theme("은행", null)])).toEqual({ strongest: { name: "게임", rate: 2 }, weakest: null });
+  expect(themeExtremes([theme("게임", 2), theme("은행", -1)])?.weakest?.name).toBe("은행");
+  expect(themeExtremes([theme("은행", null)])).toBeNull();
 });
 
 test("움직인 테마가 없으면 문장을 만들지 않는다", () => {

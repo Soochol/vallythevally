@@ -74,7 +74,7 @@ export function arrangeAtlas(
 
   const byId = new Map(populated.map((entry) => [entry.theme.id, entry.theme]));
   const { rects: outerRects, bands, zeroLine } = layoutWaterline(
-    populated.map(({ theme, weight }) => ({ key: theme.id, weight, rate: theme.rate ?? 0 })),
+    populated.map(({ theme, weight }) => ({ key: theme.id, weight, rate: theme.rate })),
     width,
     height,
   );

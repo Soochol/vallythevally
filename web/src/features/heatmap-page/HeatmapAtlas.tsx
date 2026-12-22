@@ -194,12 +194,11 @@ const AtlasCollapsedCell = memo(function AtlasCollapsedCell({
 });
 
 function RateScale({ bands, zeroLine, layoutH }: { bands: readonly RateBand[]; zeroLine: ZeroLine | null; layoutH: number }) {
-  const lineBottom = zeroLine === null ? null : zeroLine.y + zeroLine.h;
   return (
     <div className="hm-rate-scale" aria-hidden="true">
-      {bands.filter((band) => band.y !== lineBottom).map((band) => (
+      {bands.map((band) => (band.touchesZeroLine || band.topRate === null ? null : (
         <span key={band.y} style={{ top: percentOf(band.y, layoutH) }}>{formatPercent(band.topRate)}</span>
-      ))}
+      )))}
       {zeroLine && <span className="hm-rate-scale-zero" style={{ top: percentOf(zeroLine.y, layoutH), height: percentOf(zeroLine.h, layoutH) }}>0%</span>}
     </div>
   );

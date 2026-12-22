@@ -353,6 +353,7 @@ export function HeatmapPage() {
   const retry = () => void board.refetch();
   const cause = board.error instanceof ApiRequestError ? board.error.message : "서버에 닿지 못했습니다";
   const noThemes = settled && sections.length === 0;
+  const showsHeadline = zoomedSection === null && settings.view === "board";
 
   const markCatalogSeen = useCallback((version: number) => {
     if (version <= 0) return;
@@ -513,7 +514,7 @@ export function HeatmapPage() {
       freshness={noThemes ? undefined : desktopFreshness}
     >
       <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined}>
-        {settled && zoomedSection === null && settings.view === "board" && <HeatmapHeadline themes={displayBoard.themes} stale={failed} />}
+        {settled && showsHeadline && <HeatmapHeadline themes={displayBoard.themes} stale={failed} />}
         {!noThemes && (
           <div className="hm-sticky-head">
             {settled && (
@@ -522,6 +523,7 @@ export function HeatmapPage() {
                 range={settings.range}
                 zoomedId={zoomedSection?.key ?? null}
                 stale={failed}
+                showsExtremes={!showsHeadline}
                 onZoom={openZoom}
               />
             )}

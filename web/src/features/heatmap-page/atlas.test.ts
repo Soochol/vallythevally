@@ -108,7 +108,7 @@ test("오른 테마는 0% 선 위에, 내린 테마는 아래에 놓이고 많�
   expect(rectOf(9).y).toBeLessThan(rectOf(0.1).y);
   expect(rectOf(-0.1).y).toBeLessThan(rectOf(-9).y);
   const topRates = layout.bands.map((band) => band.topRate);
-  expect(topRates).toEqual([...topRates].sort((a, b) => b - a));
+  expect(topRates).toEqual([...topRates].sort((a, b) => (b ?? 0) - (a ?? 0)));
 });
 
 test("한쪽으로만 움직인 보드에는 0% 선이 없다", () => {
