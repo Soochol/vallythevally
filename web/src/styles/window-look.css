@@ -38,8 +38,8 @@
   :is(.window-head, .tabbed-head-line) .watch-list-picker { margin:0; }
   .window-kind { flex:0 100 auto; min-width:0; overflow:hidden; color:var(--text-3); font-size:var(--fs-s); text-overflow:ellipsis; white-space:nowrap; }
   .window-head-slot[data-head-slot=title] { flex:0 1 auto; min-width:0; }
-  .window-head-slot:is([data-head-slot=title], [data-head-slot=inline]) { pointer-events:none; }
-  .window-head-slot:is([data-head-slot=title], [data-head-slot=inline]) :is(button, input, select, label, a, [tabindex], [title], [popover]) { pointer-events:auto; }
+  .window-head-slot:is([data-head-slot=title], [data-head-slot=inline]), .window-head-slot:is([data-head-slot=title], [data-head-slot=inline]) :not(button, button *, input, select, label, label *, a, a *, [title], [popover], [popover] *) { pointer-events:none; }
+  .window-head-slot:is([data-head-slot=title], [data-head-slot=inline]) :is(button, input, select, label, a, [title], [popover]) { pointer-events:auto; }
   .window-head-slot[data-head-slot=title] [data-legend-head] { gap:var(--s2); padding:0; background:none; }
   .window-head-slot[data-head-slot=title] [data-legend-head] .inline-sym-trigger { font-size:var(--fs-m); font-weight:600; }
   .window-head-slot[data-head-slot=title] :is([data-legend-time], [data-legend-sub]) { display:none; }

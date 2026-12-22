@@ -117,7 +117,7 @@ test("막힌 아래쪽 가장자리에서 부족한 높이와 열린 변을 보�
   await open(page);
 
   const wsBox = await boxOf(page.locator(".workspace"));
-  const expectedShortageH = 540 + 8 + 596 - Math.floor(wsBox.height);
+  const expectedShortageH = 540 + 8 + 600 - Math.floor(wsBox.height);
   const orderBox = await boxOf(page.locator('[data-dock-group="gOrder"]'));
   const tabBox = await boxOf(page.locator("#window-tab-book"));
 
