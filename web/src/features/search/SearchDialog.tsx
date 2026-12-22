@@ -62,7 +62,7 @@ const commandRowsOf = (commands: readonly SearchCommand[], query: string, comman
 const directionOf = (rate: number): ChangeDirection => rate > 0 ? "up" : rate < 0 ? "down" : "flat";
 
 const ROW_GRID = "grid min-h-[36px] cursor-pointer items-center gap-2 rounded-m px-3 text-b";
-const PHONE_ROW_GRID = "grid min-h-12 cursor-pointer items-center gap-2 rounded-m px-3 text-m phone-land:min-h-[var(--touch-min)]";
+const PHONE_ROW_GRID = "grid min-h-12 cursor-pointer items-center gap-2 rounded-m px-3 text-m phone-land:min-h-[var(--touch-min)] phone-land:leading-tight";
 const SYMBOL_COLUMNS = "grid-cols-[16px_var(--mark-result)_minmax(0,1fr)_56px_96px_72px]";
 const PHONE_SYMBOL_COLUMNS = "grid-cols-[var(--mark-result)_minmax(0,1fr)_auto_var(--touch-min)]";
 const COMMAND_COLUMNS = "grid-cols-[16px_minmax(0,1fr)_auto]";

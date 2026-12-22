@@ -124,7 +124,7 @@
 .hm-tile[data-big="true"] .hm-tile-name { font-size: var(--fs-m); }
 .hm-tile[data-big="true"] .hm-tile-rate { font-size: var(--fs-s); }
 .hm-tile-rate[data-expected="true"] { display: flex; max-width: 100%; }
-.hm-tile-rate-value { min-width: 0; overflow: hidden; }
+.hm-tile-rate-value { min-width: 0; overflow: hidden; letter-spacing: -0.02em; }
 .hm-tile-star { flex: none; margin-right: calc(-1 * var(--s0)); }
 .hm-tile-card { position: absolute; z-index: var(--z-pop); display: grid; gap: var(--s0); min-width: 140px; padding: var(--s2) var(--s2); border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--overlay); box-shadow: var(--shadow-s); font-size: var(--fs-s); pointer-events: none; }
 .hm-tile-card[data-flip-x="true"] { transform: translateX(-100%); }

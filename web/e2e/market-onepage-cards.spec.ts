@@ -28,6 +28,7 @@ async function resolveTokens(page: Page) {
     };
     return {
       bg: read("--bg"),
+      pageBg: read("--page-bg"),
       surface: read("--surface"),
       hover: read("--hover"),
       accentSoft: read("--accent-soft"),
@@ -191,7 +192,7 @@ test("다크와 라이트에서 카드 면이 없고 안쪽 면·점 테두리�
     const tokens = await resolveTokens(page);
     expect(tokens.bg, `${theme} bg differs from surface`).not.toBe(tokens.surface);
     const pageSurface = await main(page).evaluate((node) => getComputedStyle(node).backgroundColor);
-    expect(pageSurface, `${theme} page`).toBe(mode === "dark" ? tokens.bg : "rgb(255, 255, 255)");
+    expect(pageSurface, `${theme} page`).toBe(tokens.pageBg);
 
     for (const col of MARKET_COLS) {
       const colCard = marketCol(page, col);

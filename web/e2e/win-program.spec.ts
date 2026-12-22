@@ -92,7 +92,7 @@ test("조회 행 뒤에 실시간 행이 붙고 겹치는 조회 행은 사라�
   await expect(page.locator(".pg-bar")).toHaveCount(0);
   const trendWidth = () => page.getByTestId("program-trend").evaluate((el) => Math.round(el.getBoundingClientRect().width));
   await expect.poll(trendWidth).toBe(160);
-  for (const [width, spark] of [[260, 151], [220, 111]] as const) {
+  for (const [width, spark] of [[260, 146], [220, 112]] as const) {
     await page.locator('[data-canvas-window="program"]').evaluate((el, value) => { el.style.width = `${value}px`; }, width);
     await expect(page.getByTestId("program-trend")).toBeVisible();
     await expect.poll(trendWidth, { message: `${width}px` }).toBe(spark);

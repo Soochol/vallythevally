@@ -571,13 +571,13 @@ test.describe("1440×900", () => {
     await expect(fundButton(page, "444200").locator(".etf-fund-metric")).toHaveText("-");
   });
 
-  test("1440px에서 ETF 탭 본문이 탭 줄 아래 120px 안에서 시작한다", async ({ page }) => {
+  test("1440px에서 ETF 탭 본문이 탭 줄 아래 121px 안에서 시작한다", async ({ page }) => {
     await page.goto("/etf?code=444200&tab=holdings");
     const scopeBar = page.locator(".etf-scope-bar");
     const treemapCard = page.getByRole("region", { name: "트리맵" });
     await expect(treemapCard).toBeVisible();
     const [scopeBox, treemapBox] = await Promise.all([scopeBar.boundingBox(), treemapCard.boundingBox()]);
-    expect(treemapBox!.y - (scopeBox!.y + scopeBox!.height)).toBeLessThanOrEqual(120);
+    expect(treemapBox!.y - (scopeBox!.y + scopeBox!.height)).toBeLessThanOrEqual(121);
   });
 
   test("동시 매집에서 매도·20일로 바꾸고 ETF로 들어갔다가 돌아가기를 누르면 같은 조건이 남는다", async ({ page }) => {

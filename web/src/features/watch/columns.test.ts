@@ -19,6 +19,12 @@ test("등락 금액은 이름 칸이 넉넉할 때만 등락률 앞에 붙고, �
   expect(fitWatchRow(["program"], 403, 13)).toEqual({ shown: ["program"], withChange: false });
 });
 
+test("행 글자가 커져도 등락 금액이 붙는 이름 칸 기준은 150px 그대로다", () => {
+  expect(changeFittedWidth([], 14)).toBe(24 + 30 + 8 + 150 + 8 + 121);
+  expect(fitWatchRow([], 341, 14).withChange).toBe(true);
+  expect(fitWatchRow([], 340, 14).withChange).toBe(false);
+});
+
 test("폭은 13px보다 큰 행 글자에서만 늘고 로고 칸은 그대로다", () => {
   expect(fittedWidth(["program"], 13)).toBe(24 + 30 + 8 + 96 + 8 + 64 + 8 + 76);
   expect(fittedWidth(["program"], 14)).toBe(24 + 30 + 8 + 104 + 8 + 69 + 8 + 82);

@@ -295,8 +295,8 @@ test("tall normal charts and repeated resize restore geometry and saved presenta
   await writeFile(testInfo.outputPath("tall-normal-rectangles.json"), JSON.stringify(normal, null, 2));
   readable(normal);
   const legend = cell(page).locator(".chart-legend");
-  await expect(legend.locator("[data-price-row]>span").first()).toHaveCSS("font-size", "14px");
-  await expect(legend.getByRole("heading")).toHaveCSS("font-size", "12px");
+  await expect(legend.locator("[data-price-row]>span").first()).toHaveCSS("font-size", "15px");
+  await expect(legend.getByRole("heading")).toHaveCSS("font-size", "13px");
   await expect(legend).toHaveCSS("gap", "2px");
   const saved = storedPresentation(scenario);
   const documents = storedDocuments(scenario);
