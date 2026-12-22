@@ -34,8 +34,8 @@ describe("평가손익", () => {
 });
 
 describe("매입수량 툴팁", () => {
-  it("평단가 × 매입수량을 매입총금액으로 보인다", () => {
-    expect(costTitle({ ...HOLDING, averagePrice: 70_040 })).toBe("매입총금액 8,404,800원");
+  it("평단가 × 매입수량을 매입금액으로 보인다", () => {
+    expect(costTitle({ ...HOLDING, averagePrice: 70_040 })).toBe("8,404,800원");
   });
 
   it("보유가 없으면 툴팁이 없다", () => {

@@ -1,12 +1,17 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
-import { resetDomAfterEach } from "../../test/domSetup";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { TooltipHost } from "../overlay/Tooltip";
 import { BuyableChip, HoldingSummary } from "./HoldingSummary";
 import type { HoldingView } from "./holdingSummary";
 
 resetDomAfterEach();
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const NOW: TradingHolding = { code: "005930", name: "삼성전자", quantity: 20, sellableQuantity: 20, averagePrice: 65_000, currentPrice: 70_000, evaluationProfit: 100_000, profitRateCenti: 769 };
 
@@ -15,6 +20,7 @@ function show(view: HoldingView, onFill = vi.fn()) {
   const chip = { account: null, accountText: "", balance: null, orderable: null, funding: "cash" as const, credit: { kind: "loading" as const }, buyableProblem: null };
   const both = (shown: HoldingView) => (
     <>
+      <TooltipHost />
       <HoldingSummary {...props} view={shown} />
       <BuyableChip {...chip} view={shown} />
     </>
@@ -77,11 +83,59 @@ test("당시 보유 수량을 누르면 지금 매도 가능 수량으로 주문
   expect(onFill).not.toHaveBeenCalled();
 });
 
-test("체결 이력을 받는 중이면 값은 줄표이고 title에 받는 중임을 적는다", () => {
+test("체결 이력을 받는 중이면 값은 줄표이고 title에 받는 중임을 적으며 호버 툴팁은 열리지 않는다", () => {
+  installDomShims();
+  vi.useFakeTimers();
   show({ kind: "then", holding: { kind: "loading" }, price: 190_400, fills: null });
+  const qty = screen.getByTestId("summary-quantity");
   expect(text("summary-quantity")).toBe("수량-");
-  expect(screen.getByTestId("summary-quantity").getAttribute("title")).toBe("체결 이력을 받는 중");
+  expect(qty.getAttribute("title")).toBe("체결 이력을 받는 중");
+  expect(qty.hasAttribute("data-hover-tooltip")).toBe(false);
+  expect(screen.getByTestId("summary-average").getAttribute("title")).toBe("체결 이력을 받는 중");
+  expect(screen.getByTestId("summary-profit").getAttribute("title")).toBe("체결 이력을 받는 중");
   expect(text("summary-profit")).toBe("-");
+  fireEvent.pointerOver(qty);
+  act(() => {
+    vi.advanceTimersByTime(400);
+  });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+});
+
+test("당시 보유가 있으면 비활성 수량 칸에 400ms 호버 시 당시 매입금액 풍선이 뜨고 로딩·알 수 없음 전환 시 닫힌다", async () => {
+  installDomShims();
+  vi.useFakeTimers();
+  const { rerender } = show({ kind: "then", holding: { kind: "known", position: { quantity: 5, averagePrice: 190_000 } }, price: 190_400, fills: null });
+  const qty = screen.getByTestId("summary-quantity");
+  expect(qty.hasAttribute("data-hover-tooltip")).toBe(true);
+  expect(qty.getAttribute("title")).toBe("950,000원");
+  expect(screen.getByTestId("summary-average").hasAttribute("title")).toBe(false);
+  expect(screen.getByTestId("summary-profit").hasAttribute("title")).toBe(false);
+
+  fireEvent.pointerOver(qty);
+  act(() => {
+    vi.advanceTimersByTime(400);
+  });
+  expect(screen.getByRole("tooltip").textContent).toBe("950,000원");
+
+  rerender({ kind: "then", holding: { kind: "loading" }, price: 190_400, fills: null });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole("tooltip")).toBeNull();
+
+  fireEvent.pointerOut(qty, { relatedTarget: document.body });
+  rerender({ kind: "then", holding: { kind: "known", position: { quantity: 5, averagePrice: 190_000 } }, price: 190_400, fills: null });
+  fireEvent.pointerOver(qty);
+  act(() => {
+    vi.advanceTimersByTime(400);
+  });
+  expect(screen.getByRole("tooltip").textContent).toBe("950,000원");
+
+  rerender({ kind: "then", holding: { kind: "unknown", reason: "history_cut" }, price: 190_400, fills: null });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 test("당시 평단가를 확정할 수 없으면 값 대신 알 수 없음 문구를 보이고 title에 이유를 적는다", () => {
@@ -94,10 +148,20 @@ test("당시 평단가를 확정할 수 없으면 값 대신 알 수 없음 문�
   expect(text("summary-then-badge")).toBe("당시");
 });
 
-test("그 시각에 보유가 없으면 줄표다", () => {
+test("그 시각에 보유가 없으면 줄표이고 호버 풍선이 뜨지 않는다", () => {
+  installDomShims();
+  vi.useFakeTimers();
   show({ kind: "then", holding: { kind: "known", position: null }, price: 190_400, fills: null });
+  const qty = screen.getByTestId("summary-quantity");
   expect(text("summary-quantity")).toBe("수량-");
   expect(text("summary-average")).toBe("평단-");
+  expect(qty.hasAttribute("data-hover-tooltip")).toBe(false);
+  expect(qty.hasAttribute("title")).toBe(false);
+  fireEvent.pointerOver(qty);
+  act(() => {
+    vi.advanceTimersByTime(400);
+  });
+  expect(screen.queryByRole("tooltip")).toBeNull();
 });
 
 test("복기가 켜졌지만 실시간을 보면 지금 값과 지금 표시이고 복기를 끄면 표시가 사라진다", () => {

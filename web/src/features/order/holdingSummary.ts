@@ -145,11 +145,12 @@ export interface HoldingCells {
   readonly average: string;
   readonly profit: ProfitDisplay;
   readonly tone: "up" | "down" | undefined;
-  readonly title: string | undefined;
+  readonly purchaseTitle: string | undefined;
+  readonly statusTitle: string | undefined;
   readonly unknownText: string | null;
 }
 
-const NO_CELLS: HoldingCells = { quantity: "-", average: "-", profit: { current: "-", alternate: "-" }, tone: undefined, title: undefined, unknownText: null };
+const NO_CELLS: HoldingCells = { quantity: "-", average: "-", profit: { current: "-", alternate: "-" }, tone: undefined, purchaseTitle: undefined, statusTitle: undefined, unknownText: null };
 
 export function thenPosition(holding: ReplayHolding | null): Position | null {
   return holding !== null && holding.kind === "known" ? holding.position : null;
@@ -157,8 +158,8 @@ export function thenPosition(holding: ReplayHolding | null): Position | null {
 
 export function thenCells({ holding, price }: ThenView, unit: ProfitUnit): HoldingCells {
   if (holding === null) return NO_CELLS;
-  if (holding.kind === "loading") return { ...NO_CELLS, title: THEN_LOADING_TITLE };
-  if (holding.kind === "unknown") return { ...NO_CELLS, title: UNKNOWN_REASON_TEXT[holding.reason], unknownText: THEN_UNKNOWN_TEXT };
+  if (holding.kind === "loading") return { ...NO_CELLS, statusTitle: THEN_LOADING_TITLE };
+  if (holding.kind === "unknown") return { ...NO_CELLS, statusTitle: UNKNOWN_REASON_TEXT[holding.reason], unknownText: THEN_UNKNOWN_TEXT };
   const { position } = holding;
   if (position === null) return NO_CELLS;
   const figures = profitFiguresAt(position, price);
@@ -167,7 +168,22 @@ export function thenCells({ holding, price }: ThenView, unit: ProfitUnit): Holdi
     average: formatPrice(position.averagePrice, false),
     profit: figuresDisplay(figures, unit),
     tone: figures === null ? undefined : profitTone(figures.won),
-    title: `매입총금액 ${formatWon(Math.round(position.averagePrice * position.quantity))}`,
+    purchaseTitle: costTitle(position),
+    statusTitle: undefined,
+    unknownText: null,
+  };
+}
+
+export function holdingCells(view: HoldingView, holding: TradingHolding | null, unit: ProfitUnit): HoldingCells {
+  if (view.kind === "then") return thenCells(view, unit);
+  if (holding === null) return NO_CELLS;
+  return {
+    quantity: formatShares(holding.quantity),
+    average: formatPrice(holding.averagePrice, false),
+    profit: profitDisplay(holding, unit),
+    tone: profitTone(holding.evaluationProfit),
+    purchaseTitle: costTitle(holding),
+    statusTitle: undefined,
     unknownText: null,
   };
 }
@@ -226,7 +242,8 @@ export function sellableFill(holding: TradingHolding | null, sellOrdered: number
   return remaining > 0 ? String(remaining) : null;
 }
 
-export const costTitle = (holding: TradingHolding | null): string | undefined => (holding === null ? undefined : `매입총금액 ${formatWon(Math.round(holding.averagePrice * holding.quantity))}`);
+export const costTitle = (holding: Pick<TradingHolding, "averagePrice" | "quantity"> | null): string | undefined =>
+  holding === null ? undefined : formatWon(Math.round(holding.averagePrice * holding.quantity));
 
 export function averageRowPrice(rowPrices: readonly (number | null)[], average: number | null): number | null {
   if (average === null || !(average > 0)) return null;
