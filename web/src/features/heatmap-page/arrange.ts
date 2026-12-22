@@ -46,9 +46,10 @@ export function tradedState(rows: readonly SnapshotRow[]): TradedState {
 
 export function tileWeights(rows: readonly SnapshotRow[], size: SizeMode): number[] {
   if (size === "equal" || !hasTradedValue(rows)) return rows.map(() => 1);
+  const weightOf = size === "even" ? Math.sqrt : (traded: number) => traded;
   const known = rows.flatMap((row) => (row.tradedMillionWon !== null && row.tradedMillionWon > 0 ? [row.tradedMillionWon] : []));
   const floor = Math.min(...known);
-  return rows.map((row) => (row.tradedMillionWon !== null && row.tradedMillionWon > 0 ? row.tradedMillionWon : floor));
+  return rows.map((row) => (row.tradedMillionWon !== null && row.tradedMillionWon > 0 ? weightOf(row.tradedMillionWon) : weightOf(floor)));
 }
 
 export interface Arrangement {

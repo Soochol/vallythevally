@@ -9,7 +9,7 @@ import { expect, pollSaved, test, type Scenario } from "./harness";
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
-const VALUE_BUTTON: Record<string, string> = { "테마 순서": "정렬", "종목 정렬": "정렬", 배치: "배치", "칸 크기": "칸 크기", "색 범위": "색 범위" };
+const VALUE_BUTTON: Record<string, string> = { "테마 순서": "정렬", "종목 정렬": "정렬", 배치: "배치", "칸 크기": "칸 크기", "색 범위": "색 범위", 모양: "모양" };
 async function valueGroup(page: Page, name: string) {
   const button = VALUE_BUTTON[name]!;
   const dialog = page.getByRole("dialog", { name: button, exact: true });
@@ -68,7 +68,7 @@ const settled = (page: Page) => page.evaluate(() => new Promise<void>((resolve) 
 test("통합 지도는 테마 머리와 접힌 칸으로 확대하고 빈 테마를 아래에 두며 테마 순서를 끈다", async ({ page, scenario }) => {
   const rows: HeatmapTable = {
     ...structuredClone(HEATMAP_TABLE),
-    "900001": { rate: -1.5, traded: 50 },
+    "900001": { rate: 0, traded: 50 },
   };
   const themes: HeatmapThemes = {
     revision: 100,
@@ -125,6 +125,41 @@ test("통합 지도는 테마 머리와 접힌 칸으로 확대하고 빈 테마
   await page.keyboard.press("Escape");
   await expect(page).not.toHaveURL(/[?&]map=/);
   await expect(atlas(page)).toBeVisible();
+});
+
+test("오른 테마는 0% 선 위에, 내린 테마는 아래에 놓이고 첫 줄이 둘을 한 문장으로 말한다", async ({ page, scenario }) => {
+  const themes: HeatmapThemes = {
+    revision: 100,
+    themes: [
+      { id: "falling", name: "은행", symbols: ["086520"] },
+      { id: "rising", name: "반도체", symbols: ["005930"] },
+    ],
+  };
+  seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE), themes);
+  await page.goto("/heatmap?view=board");
+
+  await expect(main(page).getByText("반도체가 가장 많이 올랐고 은행이 가장 많이 내렸습니다")).toBeVisible();
+  const line = (await atlas(page).locator(".hm-zero-line").boundingBox())!;
+  const rising = (await atlas(page).locator('[data-atlas-theme="rising"]').boundingBox())!;
+  const falling = (await atlas(page).locator('[data-atlas-theme="falling"]').boundingBox())!;
+  expect(rising.y + rising.height).toBeLessThanOrEqual(line.y + 1);
+  expect(falling.y).toBeGreaterThanOrEqual(line.y + line.height - 1);
+});
+
+test("모양을 전광판으로 바꾸면 칸이 점으로 채워지고 새로 열어도 남는다", async ({ page, scenario }) => {
+  seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
+  await page.goto("/heatmap?view=board");
+  const tile = atlas(page).locator(".hm-tile").first();
+  await expect(tile).toHaveCSS("background-image", "none");
+
+  await (await valueGroup(page, "모양")).getByRole("button", { name: "전광판" }).click();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/[?&]look=led(&|$)/);
+  await expect(tile).toHaveCSS("background-image", /radial-gradient/);
+
+  await page.goto("/heatmap");
+  await expect(main(page).getByRole("button", { name: "모양 전광판" })).toBeVisible();
+  await expect(tile).toHaveCSS("background-image", /radial-gradient/);
 });
 
 test("통합 지도에서 한 종목의 시세 프레임은 그 종목이 속한 테마 칸만 다시 그린다", async ({ page, scenario }) => {

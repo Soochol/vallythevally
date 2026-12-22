@@ -142,12 +142,12 @@ test("테마 여덟 개·종목 일흔두 개 보드에서 한 종목의 시세 
   expect(counts[target]).toBe(1);
 });
 
-test("1440×900에서 첫 타일의 위 끝은 y=220 이하이고 390×844에서는 y=300 이하다", async ({ page, scenario }) => {
+test("1440×900에서 첫 타일의 위 끝은 y=240 이하이고 390×844에서는 y=300 이하다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap?view=board");
   await expect(tile(page, CODES[0]!)).toBeVisible();
   const top = async () => Math.min(...(await main(page).locator(".hm-tile").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().y))));
-  expect(await top()).toBeLessThanOrEqual(220);
+  expect(await top()).toBeLessThanOrEqual(240);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(tile(page, CODES[0]!)).toBeVisible();
   expect(await top()).toBeLessThanOrEqual(300);
@@ -200,7 +200,7 @@ test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 
       if (nearest.theme === a.theme) sameTheme.push(nearest.gap);
       else crossTheme.push(nearest.gap);
     }
-    const normalTile = nodes.find((node) => !node.hasAttribute("data-big") && node.querySelector(".hm-tile-name") && node.querySelector(".hm-tile-rate"));
+    const normalTile = nodes.find((node) => node.dataset.textSize === "base" && node.querySelector(".hm-tile-name") && node.querySelector(".hm-tile-rate"));
     const nameStyle = normalTile ? getComputedStyle(normalTile.querySelector(".hm-tile-name")!) : null;
     const rateStyle = normalTile ? getComputedStyle(normalTile.querySelector(".hm-tile-rate")!) : null;
     return {

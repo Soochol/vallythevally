@@ -13,8 +13,6 @@ test("테마가 없으면 빈 요약을 돌려준다", () => {
     flat: 0,
     falling: 0,
     tradedMillionWon: 0,
-    strongest: null,
-    weakest: null,
     chips: [],
   });
 });
@@ -64,26 +62,10 @@ test("겹치는 종목은 한 번만 세고 missing은 제외하며 요약 없�
   expect(overview.flat).toBe(1);
   expect(overview.falling).toBe(1);
   expect(overview.tradedMillionWon).toBe(600_000);
-  expect(overview.strongest?.id).toBe("chips");
-  expect(overview.weakest?.id).toBe("battery");
   expect(overview.chips.map((chip) => [chip.id, chip.weightedRate])).toEqual([
     ["chips", 2.5],
     ["battery", -1.8],
     ["empty", null],
     ["unquoted", null],
   ]);
-});
-
-test("요약이 있는 테마가 하나뿐이면 weakest는 null이다", () => {
-  const overview = summarizeOverview([
-    {
-      id: "only",
-      name: "단독",
-      summary: { weightedRate: 1.2, tradedMillionWon: 100_000, rising: 1, flat: 0, falling: 0, leader: code("005930") },
-      members: [{ symbol: code("005930"), name: "삼성전자", price: 10_000, changeRate: 1.2, tradedMillionWon: 100_000 }],
-      missing: [],
-    },
-  ]);
-  expect(overview.strongest?.id).toBe("only");
-  expect(overview.weakest).toBeNull();
 });

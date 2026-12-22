@@ -206,6 +206,7 @@ test("주소 쿼리는 저장된 설정보다 우선하며 읽기만으로 덮�
     map: "all",
     size: "traded",
     range: 3,
+    look: "calm",
   });
 
   await page.goto("/heatmap");

@@ -2,7 +2,8 @@ import { formatEok } from "./marketFormat";
 import { PERIOD_LABEL, type FlowPeriod } from "./flowPeriod";
 import type { FlowFigures } from "./flowFigures";
 import type { FlowChart } from "./cumulativeLines";
-import { joined, subject } from "./river/riverStory";
+import { subject } from "../../lib/josa";
+import { joined } from "./river/riverStory";
 
 const NEAR_PEAK = 0.97;
 const RECENT_SECONDS = 30 * 60;

@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent } from "../../lib/format";
-import { needsStrongInk, rateFill, rateSide } from "../../lib/heat/colors";
+import { needsStrongInk, rateFill, themeFill } from "../../lib/heat/colors";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { ExpandIcon } from "../../ui/icons";
 import { boardRows, type SnapshotRow } from "./arrange";
@@ -12,9 +12,13 @@ import type { HeatmapSettings } from "./settings";
 import { ThemeMap } from "./ThemeMap";
 import type { ThemeChoice } from "./themeQuickEdit";
 import { useElementSize } from "./useElementSize";
+import type { RateBand, ZeroLine } from "./waterline";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
 
 const SNAP_PX = 8;
+const COLLAPSED_LABEL_MIN_WIDTH = 52;
+
+const percentOf = (value: number, whole: number) => `${(value / whole) * 100}%`;
 
 interface HeatmapAtlasProps {
   sections: readonly HeatmapSection[];
@@ -68,7 +72,6 @@ const AtlasExpandedCell = memo(function AtlasExpandedCell({
 
   const weighted = section.theme.summary?.weightedRate ?? null;
   const weightedText = weighted === null ? "–" : formatPercent(weighted);
-  const weightedSide = weighted === null ? "none" : rateSide(weighted);
   const themeTraded = section.theme.summary?.tradedMillionWon ?? 0;
 
   return (
@@ -78,10 +81,11 @@ const AtlasExpandedCell = memo(function AtlasExpandedCell({
       tabIndex={cell.hasHead ? undefined : -1}
       data-zoom-trigger={cell.hasHead ? undefined : section.key}
       style={{
-        left: `${(cell.rect.x / layoutW) * 100}%`,
-        top: `${(cell.rect.y / layoutH) * 100}%`,
-        width: `${(cell.rect.w / layoutW) * 100}%`,
-        height: `${(cell.rect.h / layoutH) * 100}%`,
+        backgroundColor: themeFill(weighted, range),
+        left: percentOf(cell.rect.x, layoutW),
+        top: percentOf(cell.rect.y, layoutH),
+        width: `calc(${percentOf(cell.rect.w, layoutW)} - var(--s1))`,
+        height: `calc(${percentOf(cell.rect.h, layoutH)} - var(--s1))`,
       }}
     >
       {cell.hasHead && (desktop ? (
@@ -94,13 +98,13 @@ const AtlasExpandedCell = memo(function AtlasExpandedCell({
           onClick={() => onZoom(section.key)}
         >
           <span className="hm-atlas-head-name">{section.title}</span>
-          <span className="hm-atlas-head-rate" data-side={weightedSide}>{weightedText}</span>
+          <span className="hm-atlas-head-rate">{weightedText}</span>
           <ExpandIcon size={10} />
         </button>
       ) : (
         <div className="hm-atlas-head" data-zoom-trigger={section.key}>
           <span className="hm-atlas-head-name">{section.title}</span>
-          <span className="hm-atlas-head-rate" data-side={weightedSide}>{weightedText}</span>
+          <span className="hm-atlas-head-rate">{weightedText}</span>
         </div>
       ))}
       <div className="hm-atlas-body">
@@ -152,8 +156,8 @@ const AtlasCollapsedCell = memo(function AtlasCollapsedCell({
     return filterThemeRows(section.title, rows, needle).length === 0;
   }, [section.title, rows, needle]);
 
-  const showName = cell.rect.w >= 44 && cell.rect.h >= 24;
-  const showRate = cell.rect.w >= 44 && cell.rect.h >= 34;
+  const showName = cell.rect.w >= COLLAPSED_LABEL_MIN_WIDTH && cell.rect.h >= 24;
+  const showRate = cell.rect.w >= COLLAPSED_LABEL_MIN_WIDTH && cell.rect.h >= 34;
 
   return (
     <div
@@ -161,10 +165,10 @@ const AtlasCollapsedCell = memo(function AtlasCollapsedCell({
       data-atlas-theme={section.key}
       data-atlas-collapsed="true"
       style={{
-        left: `${(cell.rect.x / layoutW) * 100}%`,
-        top: `${(cell.rect.y / layoutH) * 100}%`,
-        width: `${(cell.rect.w / layoutW) * 100}%`,
-        height: `${(cell.rect.h / layoutH) * 100}%`,
+        left: percentOf(cell.rect.x, layoutW),
+        top: percentOf(cell.rect.y, layoutH),
+        width: `calc(${percentOf(cell.rect.w, layoutW)} - var(--s1))`,
+        height: `calc(${percentOf(cell.rect.h, layoutH)} - var(--s1))`,
       }}
     >
       <button
@@ -175,7 +179,7 @@ const AtlasCollapsedCell = memo(function AtlasCollapsedCell({
         data-dim={dimmed ? "true" : undefined}
         aria-label={`${section.title} ${weightedText} 확대`}
         title={`${section.title} ${weightedText} · 확대`}
-        style={{ background: weighted === null ? "var(--raised)" : rateFill(weighted, range) }}
+        style={{ backgroundColor: weighted === null ? "var(--raised)" : rateFill(weighted, range) }}
         onClick={() => onZoom(section.key)}
       >
         {showName && (
@@ -188,6 +192,25 @@ const AtlasCollapsedCell = memo(function AtlasCollapsedCell({
     </div>
   );
 });
+
+function RateScale({ bands, zeroLine, layoutH }: { bands: readonly RateBand[]; zeroLine: ZeroLine | null; layoutH: number }) {
+  return (
+    <div className="hm-rate-scale" aria-hidden="true">
+      {bands.map((band) => (band.touchesZeroLine || band.topRate === null ? null : (
+        <span key={band.y} style={{ top: percentOf(band.y, layoutH) }}>{formatPercent(band.topRate)}</span>
+      )))}
+      {zeroLine && <span className="hm-rate-scale-zero" style={{ top: percentOf(zeroLine.y, layoutH), height: percentOf(zeroLine.h, layoutH) }}>0%</span>}
+    </div>
+  );
+}
+
+function ZeroLineRow({ line, layoutH, labelled }: { line: ZeroLine; layoutH: number; labelled: boolean }) {
+  return (
+    <div className="hm-zero-line" aria-hidden="true" style={{ top: percentOf(line.y, layoutH), height: percentOf(line.h, layoutH) }}>
+      {labelled && <span>0%</span>}
+    </div>
+  );
+}
 
 export const HeatmapAtlas = memo(function HeatmapAtlas({
   sections,
@@ -205,7 +228,7 @@ export const HeatmapAtlas = memo(function HeatmapAtlas({
   const snappedH = Math.floor(measured.h / SNAP_PX) * SNAP_PX;
 
   const themeInputs = useMemo(
-    () => sections.map((section) => ({ id: section.key, rows: boardRows(section.theme, names) })),
+    () => sections.map((section) => ({ id: section.key, rate: section.theme.summary?.weightedRate ?? null, rows: boardRows(section.theme, names) })),
     [sections, names],
   );
   const sectionById = useMemo(() => new Map(sections.map((section) => [section.key, section])), [sections]);
@@ -229,14 +252,30 @@ export const HeatmapAtlas = memo(function HeatmapAtlas({
   return (
     <section className="hm-atlas-wrap" aria-label="통합 지도">
       {hasPopulated ? (
-        <div ref={canvasRef} className="hm-atlas">
-          {snappedW > 0 && snappedH > 0 && layout.cells.map((cell) => {
-            const section = sectionById.get(cell.themeId);
-            const rows = rowsById.get(cell.themeId);
-            if (!section || !rows) return null;
-            if (cell.kind === "collapsed") {
+        <div className="hm-atlas-plot">
+          <div ref={canvasRef} className="hm-atlas">
+            {layout.zeroLine && <ZeroLineRow line={layout.zeroLine} layoutH={snappedH} labelled={!desktop} />}
+            {snappedW > 0 && snappedH > 0 && layout.cells.map((cell) => {
+              const section = sectionById.get(cell.themeId);
+              const rows = rowsById.get(cell.themeId);
+              if (!section || !rows) return null;
+              if (cell.kind === "collapsed") {
+                return (
+                  <AtlasCollapsedCell
+                    key={cell.themeId}
+                    cell={cell}
+                    section={section}
+                    rows={rows}
+                    layoutW={snappedW}
+                    layoutH={snappedH}
+                    range={settings.range}
+                    needle={needle}
+                    onZoom={onZoom}
+                  />
+                );
+              }
               return (
-                <AtlasCollapsedCell
+                <AtlasExpandedCell
                   key={cell.themeId}
                   cell={cell}
                   section={section}
@@ -244,29 +283,17 @@ export const HeatmapAtlas = memo(function HeatmapAtlas({
                   layoutW={snappedW}
                   layoutH={snappedH}
                   range={settings.range}
-                  needle={needle}
+                  themes={themes}
+                  names={names}
+                  query={query}
+                  desktop={desktop}
+                  edit={edit}
                   onZoom={onZoom}
                 />
               );
-            }
-            return (
-              <AtlasExpandedCell
-                key={cell.themeId}
-                cell={cell}
-                section={section}
-                rows={rows}
-                layoutW={snappedW}
-                layoutH={snappedH}
-                range={settings.range}
-                themes={themes}
-                names={names}
-                query={query}
-                desktop={desktop}
-                edit={edit}
-                onZoom={onZoom}
-              />
-            );
-          })}
+            })}
+          </div>
+          {desktop && <RateScale bands={layout.bands} zeroLine={layout.zeroLine} layoutH={snappedH} />}
         </div>
       ) : (
         <p className="hm-group-empty">종목이 담긴 테마가 없습니다</p>

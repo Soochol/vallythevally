@@ -11,7 +11,8 @@ import { SectorRankTable } from "../SectorRankTable";
 import { MarketPicker } from "./MarketPicker";
 import { RiverPlot } from "./RiverPlot";
 import { RIVER_INVESTOR_LABEL, riverSectorsOf, turnoverOf, withOther, type InvestorAmounts, type RiverInvestor, type RiverSector } from "./riverModel";
-import { headlineOf, joined, leadOf, subject } from "./riverStory";
+import { subject } from "../../../lib/josa";
+import { headlineOf, joined, leadOf } from "./riverStory";
 import "./river.css";
 
 const SECTION = sectionOf("river");

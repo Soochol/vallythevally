@@ -257,7 +257,6 @@ export function HeatmapZoom({
                 mapHeight={layoutH}
                 measuredSize={measured}
                 fill
-                largeText
                 edit={edit}
               />
             )}

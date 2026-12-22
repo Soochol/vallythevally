@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { THEME_KEYS, type ThemeKey } from "../../persist/theme";
 import { contrastRatio, over, parseColor, parseThemeProperties, type Rgba } from "../../styles/colorMath";
 import tokensCss from "../../styles/tokens.css?raw";
-import { COLOR_RANGES, legendStops, mixPercent, needsStrongInk, rateFill, rateSide, rateStrength } from "./colors";
+import { COLOR_RANGES, legendStops, mixPercent, needsStrongInk, rateFill, rateSide, rateStrength, themeFill } from "./colors";
 
 test("색 세기는 범위에서 포화한다", () => {
   expect(rateStrength(1.5, 3)).toBeCloseTo(0.5);
@@ -66,6 +66,26 @@ for (const theme of THEME_KEYS) {
     }
   });
 }
+
+for (const theme of THEME_KEYS) {
+  test(`[${theme}] 테마 판은 가장 옅은 종목 칸보다도 옅고 글자 대비가 4.5:1 이상이다`, () => {
+    const properties = parseThemeProperties(tokensCss, theme);
+    const token = (name: string) => parseColor(properties.get(name)!);
+    for (const range of COLOR_RANGES) {
+      for (const rate of [-range * 2, -range, -0.01, 0.01, range, range * 2]) {
+        const [, side, percent] = /--tile-(up|down)\) (\d+)%/.exec(themeFill(rate, range))!;
+        expect(Number(percent)).toBeLessThan(mixPercent(0.01, range));
+        expect(contrastRatio(token("--text"), mixOver(token(`--tile-${side}`), token("--surface"), Number(percent) / 100))).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+}
+
+test("시세가 없거나 보합인 테마 판은 색이 없고 보합 칸과 구분된다", () => {
+  expect(themeFill(null, 8)).toBe(themeFill(0, 8));
+  expect(themeFill(0, 8)).not.toContain("--tile-");
+  expect(themeFill(0, 8)).not.toBe(rateFill(0, 8));
+});
 
 test("±0.5% 안팎도 보합과 구분되는 색 비율이다", () => {
   expect(mixPercent(0.5, 8)).toBeGreaterThanOrEqual(24);

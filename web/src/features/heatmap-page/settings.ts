@@ -2,7 +2,7 @@ import type { HeatmapThemeOrder } from "../../api/generated/HeatmapThemeOrder";
 import { deviceStorage } from "../../lib/deviceStorage";
 import { COLOR_RANGES, type ColorRange, DEFAULT_COLOR_RANGE } from "../../lib/heat/colors";
 
-export const SIZE_MODES = ["traded", "equal"] as const;
+export const SIZE_MODES = ["even", "traded", "equal"] as const;
 export type SizeMode = (typeof SIZE_MODES)[number];
 
 export const SORT_MODES = ["custom", "rate", "traded", "name"] as const;
@@ -15,6 +15,9 @@ export type HeatmapView = (typeof HEATMAP_VIEWS)[number];
 
 export const MAP_LAYOUTS = ["all", "themes"] as const;
 export type MapLayout = (typeof MAP_LAYOUTS)[number];
+
+export const HEATMAP_LOOKS = ["calm", "led"] as const;
+export type HeatmapLook = (typeof HEATMAP_LOOKS)[number];
 
 export const HEATMAP_PREFS_STORAGE_KEY = "vally.heatmap.prefs.v1";
 
@@ -29,6 +32,7 @@ export interface StoredHeatmapPrefs {
   readonly map: MapLayout;
   readonly size: SizeMode;
   readonly range: ColorRange;
+  readonly look: HeatmapLook;
 }
 
 export interface HeatmapSettings {
@@ -38,6 +42,7 @@ export interface HeatmapSettings {
   view: HeatmapView;
   order: HeatmapThemeOrder;
   map: MapLayout;
+  look: HeatmapLook;
   zoom: string | null;
 }
 
@@ -55,8 +60,9 @@ export const DEFAULT_PREFS: StoredHeatmapPrefs = {
     board: VIEW_DEFAULTS.board,
   },
   map: "all",
-  size: "traded",
+  size: "even",
   range: DEFAULT_COLOR_RANGE,
+  look: "calm",
 };
 
 export function defaultSettingsFor(view: HeatmapView): HeatmapSettings {
@@ -68,17 +74,23 @@ export function defaultSettingsFor(view: HeatmapView): HeatmapSettings {
     view,
     order,
     map: DEFAULT_PREFS.map,
+    look: DEFAULT_PREFS.look,
     zoom: null,
   };
 }
 
 export const DEFAULT_SETTINGS: HeatmapSettings = defaultSettingsFor(DEFAULT_PREFS.view);
 
-export const SIZE_LABEL: Record<SizeMode, string> = { traded: "거래대금", equal: "같게" };
+export const SIZE_LABEL: Record<SizeMode, string> = { even: "고르게", traded: "거래대금", equal: "같게" };
+export function sizeOptionTitle(size: SizeMode, noTradedNote: string | undefined): string | undefined {
+  if (size === "equal") return undefined;
+  return noTradedNote ?? (size === "even" ? "거래대금 차이를 줄여 작은 종목도 보이게 합니다" : undefined);
+}
 export const SORT_LABEL: Record<SortMode, string> = { custom: "내 순서", rate: "등락률", traded: "거래대금", name: "이름" };
 export const ORDER_LABEL: Record<HeatmapThemeOrder, string> = { rate: "가중 평균 등락률", custom: "내 순서", traded: "거래대금" };
 export const VIEW_LABEL: Record<HeatmapView, string> = { list: "리스트", board: "히트맵" };
 export const MAP_LABEL: Record<MapLayout, string> = { all: "통합", themes: "테마별" };
+export const LOOK_LABEL: Record<HeatmapLook, string> = { calm: "고요", led: "전광판" };
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -119,6 +131,7 @@ export function parseStoredPrefs(raw: string | null): StoredHeatmapPrefs {
     map: oneOf(MAP_LAYOUTS, parsed.map, DEFAULT_PREFS.map),
     size: oneOf(SIZE_MODES, parsed.size, DEFAULT_PREFS.size),
     range: parseColorRangeNumber(parsed.range, DEFAULT_PREFS.range),
+    look: oneOf(HEATMAP_LOOKS, parsed.look, DEFAULT_PREFS.look),
   };
 }
 
@@ -152,6 +165,7 @@ export function parseSettings(params: URLSearchParams, stored: StoredHeatmapPref
     view,
     order: oneOf(THEME_ORDERS, params.get("order"), viewPrefs.order),
     map: oneOf(MAP_LAYOUTS, params.get("map"), stored.map),
+    look: oneOf(HEATMAP_LOOKS, params.get("look"), stored.look),
     zoom: rawZoom.length > 0 ? rawZoom : null,
   };
 }
@@ -172,6 +186,7 @@ export function withSettings(params: URLSearchParams, next: HeatmapSettings): UR
   setOrDelete(out, "map", next.map, defaults.map);
   setOrDelete(out, "size", next.size, defaults.size);
   setOrDelete(out, "range", String(next.range), String(defaults.range));
+  setOrDelete(out, "look", next.look, defaults.look);
   if (next.zoom === null || next.zoom.trim() === "") out.delete("zoom");
   else out.set("zoom", next.zoom);
   return out;
@@ -213,6 +228,7 @@ export function applySettingsToPrefs(prefs: StoredHeatmapPrefs, next: HeatmapSet
     map: next.map,
     size: next.size,
     range: next.range,
+    look: next.look,
   };
 }
 
@@ -228,6 +244,7 @@ export function switchViewPrefs(
     map: current.map,
     size: current.size,
     range: current.range,
+    look: current.look,
   };
   const settings: HeatmapSettings = {
     view: nextView,
@@ -236,6 +253,7 @@ export function switchViewPrefs(
     map: current.map,
     size: current.size,
     range: current.range,
+    look: current.look,
     zoom: null,
   };
   return { prefs: nextPrefs, settings };

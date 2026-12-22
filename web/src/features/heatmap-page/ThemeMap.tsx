@@ -32,6 +32,21 @@ const ARROW_TO_DIRECTION: Record<string, NavDirection> = {
   ArrowRight: "right",
 };
 
+type TileTextSize = "base" | "big" | "huge";
+
+function tileTextSize(widthPx: number, heightPx: number): TileTextSize {
+  if (widthPx >= 200 && heightPx >= 110) return "huge";
+  if (widthPx >= 120 && heightPx >= 70) return "big";
+  return "base";
+}
+
+const RATE_ONLY_MIN_WIDTH = 52;
+
+function fittingLabel(widthPx: number, heightPx: number): TileLabel {
+  const label = tileLabel(widthPx, heightPx);
+  return label === "rate" && widthPx < RATE_ONLY_MIN_WIDTH ? "none" : label;
+}
+
 interface TileProps {
   themeId: string;
   row: SnapshotRow;
@@ -41,7 +56,7 @@ interface TileProps {
   range: HeatmapSettings["range"];
   label: TileLabel;
   lines: 1 | 2;
-  big: boolean;
+  textSize: TileTextSize;
   dimmed: boolean;
   tabIndex: 0 | -1;
   onActivate(code: SymbolCode): void;
@@ -77,7 +92,7 @@ const Tile = memo(function Tile({
   range,
   label,
   lines,
-  big,
+  textSize,
   dimmed,
   tabIndex,
   onActivate,
@@ -101,7 +116,7 @@ const Tile = memo(function Tile({
       data-side={rate === null ? "none" : rateSide(rate)}
       data-strong={rate !== null && needsStrongInk(rate, range)}
       data-dim={dimmed ? "true" : undefined}
-      data-big={big ? "true" : undefined}
+      data-text-size={textSize}
       aria-label={expected ? `${row.name} ${text} 예상체결` : `${row.name} ${text}`}
       aria-haspopup="menu"
       aria-keyshortcuts="Shift+F10"
@@ -110,7 +125,7 @@ const Tile = memo(function Tile({
         top: `${(rect.y / mapHeight) * 100}%`,
         width: `${(rect.w / mapWidth) * 100}%`,
         height: `${(rect.h / mapHeight) * 100}%`,
-        background: rate === null ? "var(--raised)" : rateFill(rate, range),
+        backgroundColor: rate === null ? "var(--raised)" : rateFill(rate, range),
         ["--name-lines" as string]: lines,
       }}
       onFocus={() => onActivate(row.code)}
@@ -154,7 +169,7 @@ const Tile = memo(function Tile({
       }}
     >
       {label !== "none" && (
-        <span className="hm-tile-text">
+        <span className="hm-tile-text" data-rate-only={label === "rate" ? "" : undefined}>
           {label === "full" && <b className="hm-tile-name">{row.name}</b>}
           {expected ? (
             <span className="hm-tile-rate" data-expected="true">
@@ -340,7 +355,6 @@ export interface ThemeMapProps {
   measuredSize?: Size;
   cardOrigin?: CardOrigin;
   fill?: boolean;
-  largeText?: boolean;
   edit?: InlineEditActions;
 }
 
@@ -357,7 +371,6 @@ export const ThemeMap = memo(function ThemeMap({
   measuredSize,
   cardOrigin,
   fill = false,
-  largeText = false,
   edit,
 }: ThemeMapProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
@@ -480,9 +493,9 @@ export const ThemeMap = memo(function ThemeMap({
               mapWidth={mapWidth}
               mapHeight={mapHeight}
               range={range}
-              label={tileLabel(px.w, px.h)}
+              label={fittingLabel(px.w, px.h)}
               lines={nameLines(px.h)}
-              big={largeText && px.w >= 120 && px.h >= 70}
+              textSize={tileTextSize(px.w, px.h)}
               dimmed={dimmed.has(row.code)}
               tabIndex={row.code === tabCode ? 0 : -1}
               onActivate={setActiveCode}

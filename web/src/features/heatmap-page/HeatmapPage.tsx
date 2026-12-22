@@ -33,6 +33,7 @@ import { HeatmapAtlas } from "./HeatmapAtlas";
 import { FirstUseEmpty } from "./HeatmapEmpty";
 import { HeatmapGroup } from "./HeatmapGroup";
 import { HeatmapList } from "./HeatmapList";
+import { HeatmapHeadline } from "./HeatmapHeadline";
 import { HeatmapOverview } from "./HeatmapOverview";
 import { HeatmapToolbar } from "./HeatmapToolbar";
 import { HeatmapZoom } from "./HeatmapZoom";
@@ -352,6 +353,7 @@ export function HeatmapPage() {
   const retry = () => void board.refetch();
   const cause = board.error instanceof ApiRequestError ? board.error.message : "서버에 닿지 못했습니다";
   const noThemes = settled && sections.length === 0;
+  const showsHeadline = zoomedSection === null && settings.view === "board";
 
   const markCatalogSeen = useCallback((version: number) => {
     if (version <= 0) return;
@@ -511,7 +513,8 @@ export function HeatmapPage() {
       fullWidth
       freshness={noThemes ? undefined : desktopFreshness}
     >
-      <div ref={scopeRef} className="hm-pinned-scope" data-zoomed={zoomedSection !== null ? "" : undefined}>
+      <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined}>
+        {settled && showsHeadline && <HeatmapHeadline themes={displayBoard.themes} stale={failed} />}
         {!noThemes && (
           <div className="hm-sticky-head">
             {settled && (
@@ -520,6 +523,7 @@ export function HeatmapPage() {
                 range={settings.range}
                 zoomedId={zoomedSection?.key ?? null}
                 stale={failed}
+                showsExtremes={!showsHeadline}
                 onZoom={openZoom}
               />
             )}
