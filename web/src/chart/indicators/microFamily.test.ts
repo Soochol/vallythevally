@@ -1206,3 +1206,55 @@ describe("MicroIndicatorController", () => {
     }
   });
 });
+
+describe("수급 계열 재사용", () => {
+  const program = (unit: "eok" | "shares"): IndicatorConfig => ({ id: "p", spec: { kind: "programFlow", displayMode: "both", aggregation: "cumulative", unit, showShare: false }, panel: "p", visible: true, style: { colors: ["ind-1"], width: 1 } });
+  const broker: IndicatorConfig = { id: "f", spec: { kind: "foreignBrokerFlow", source: "auto", displayMode: "both" }, panel: "f", visible: true, style: { colors: ["ind-1"], width: 1 } };
+
+  async function loaded(period: "1m" | "D", config: IndicatorConfig) {
+    const t0 = Date.parse(period === "D" ? "2026-11-09T00:00:00+09:00" : "2026-11-09T09:00:00+09:00") / 1000;
+    const step = period === "D" ? 86_400 : 60;
+    const at = (i: number, c: number): Bar => ({ t: t0 + i * step, o: 100, h: 200, l: 50, c, v: 10 });
+    const bars = [at(0, 100), at(1, 100)];
+    const times = [0, 1, 2].map((i) => t0 + i * step);
+    const ctl = new MicroIndicatorController(
+      { bars: () => bars, tokens: () => TOKENS, configs: () => [config], onTickCvdChanged: () => {}, onProgramChanged: () => {}, onTapeVelocityChanged: () => {}, onForeignBrokerChanged: () => {} },
+      {
+        fetchProgramSeries: async (symbol): Promise<ProgramSeriesPage> => ({ symbol, period, state: "ready", points: times.map((t) => ({ t, netBuyAmountMillionWon: 100, netBuyQty: 0, buyAmountMillionWon: 200, sellAmountMillionWon: 100, programSharePct: 10 })) }),
+        fetchForeignBrokerSeries: async (symbol): Promise<ForeignBrokerSeriesPage> => ({ symbol, period, state: "ready", points: times.map((t, i) => ({ t, foreignEstNetQty: 10 * (i + 1), top5ForeignNetQty: 5 })) }),
+      },
+    );
+    ctl.setTarget({ symbol: "005930", period });
+    await Promise.resolve();
+    await Promise.resolve();
+    return { ctl, bars, at };
+  }
+
+  test("분봉은 마지막 봉의 가격만 바뀌면 계산한 계열을 다시 쓰고, 새 봉이 붙으면 다시 계산한다", async () => {
+    const config = program("eok");
+    const p = await loaded("1m", config);
+    const f = await loaded("1m", broker);
+    const first = p.ctl.programSeriesFor(config);
+    const firstBroker = f.ctl.foreignBrokerSeriesFor(broker);
+    expect(first.cum).toHaveLength(2);
+    p.bars[1] = p.at(1, 150);
+    f.bars[1] = f.at(1, 150);
+    expect(p.ctl.programSeriesFor(config)).toBe(first);
+    expect(f.ctl.foreignBrokerSeriesFor(broker)).toBe(firstBroker);
+    p.bars.push(p.at(2, 150));
+    f.bars.push(f.at(2, 150));
+    expect(p.ctl.programSeriesFor(config).cum).toHaveLength(3);
+    expect(f.ctl.foreignBrokerSeriesFor(broker).cum).toHaveLength(3);
+    p.ctl.dispose();
+    f.ctl.dispose();
+  });
+
+  test("일봉 주 단위는 종가로 환산하므로 마지막 봉의 가격이 바뀌면 다시 계산한다", async () => {
+    const config = program("shares");
+    const { ctl, bars, at } = await loaded("D", config);
+    const before = ctl.programSeriesFor(config).bar.at(-1)!.v;
+    bars[1] = at(1, 200);
+    expect(ctl.programSeriesFor(config).bar.at(-1)!.v).toBe(before / 2);
+    ctl.dispose();
+  });
+});
