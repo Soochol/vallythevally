@@ -47,7 +47,11 @@ fn is_public_heatmap_board_query(query: Option<&str>) -> bool {
 pub(crate) fn is_public_home_read(method: &Method, path: &str, query: Option<&str>) -> bool {
     match *method {
         Method::GET => match path {
-            "/api/market-overview/index" | "/api/market-overview/flow" | "/api/market-overview/sectors" | "/api/etf/flows" => true,
+            "/api/market-overview/index"
+            | "/api/market-overview/flow"
+            | "/api/market-overview/sectors"
+            | "/api/market-overview/us-index-futures"
+            | "/api/etf/flows" => true,
             "/api/bars" => is_public_bars_query(query),
             "/api/quotes" => is_public_quotes_query(query),
             "/api/heatmap/board" => is_public_heatmap_board_query(query),
@@ -69,6 +73,7 @@ mod tests {
             (Method::GET, "/api/market-overview/index", Some("market=kospi")),
             (Method::GET, "/api/market-overview/flow", Some("market=kospi")),
             (Method::GET, "/api/market-overview/sectors", Some("market=kosdaq")),
+            (Method::GET, "/api/market-overview/us-index-futures", None),
             (Method::POST, "/api/rankings", None),
             (Method::GET, "/api/symbols/005930", None),
             (Method::GET, "/api/symbols/IDX:001", None),
@@ -167,6 +172,10 @@ mod tests {
             (Method::GET, "/api/market-overview/turnover", Some("market=kospi")),
             (Method::GET, "/api/market-overview/flow/intraday", Some("market=kospi")),
             (Method::GET, "/api/market-overview/pro", Some("market=kospi")),
+            (Method::GET, "/api/market-overview/global-indices", None),
+            (Method::GET, "/api/market-overview/us-index-futures/", None),
+            (Method::POST, "/api/market-overview/us-index-futures", None),
+            (Method::HEAD, "/api/market-overview/us-index-futures", None),
             (Method::GET, "/api/news", None),
             (Method::GET, "/api/kiwoom-themes", None),
             (Method::GET, "/api/move-reasons", None),

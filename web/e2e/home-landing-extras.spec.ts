@@ -38,9 +38,7 @@ async function openHome(page: Page): Promise<Locator> {
 
 const topOf = (locator: Locator) => locator.evaluate((el) => el.getBoundingClientRect().top);
 
-test("시장 요약은 미국 지수 선물 네 장을 값·방향 색 등락률·10분 지연 표시와 함께 보인다", async ({ page, scenario }) => {
-  scenario.reply("/api/market-overview/us-index-futures", { body: FUTURES });
-  const home = await openHome(page);
+async function expectFuturesGroup(home: Locator): Promise<void> {
   const indices = home.locator("[data-home-section='indices']");
   await indices.scrollIntoViewIfNeeded();
   const group = indices.getByRole("group", { name: "미국 선물 · 10분 지연" });
@@ -54,13 +52,24 @@ test("시장 요약은 미국 지수 선물 네 장을 값·방향 색 등락률
   await expect(cards.nth(1)).toContainText("S&P500");
   await expect(cards.nth(1).locator(".home-futures-rate")).toHaveAttribute("data-tone", "down");
   await expect(cards.nth(3)).toContainText("러셀2000");
+}
+
+test("시장 요약은 미국 지수 선물 네 장을 값·방향 색 등락률·10분 지연 표시와 함께 보인다", async ({ page, scenario }) => {
+  scenario.reply("/api/market-overview/us-index-futures", { body: FUTURES });
+  const home = await openHome(page);
+  await expectFuturesGroup(home);
+});
+
+test("로그아웃 홈의 시장 요약도 미국 지수 선물 네 장을 값·방향 색 등락률·10분 지연 표시와 함께 보인다", async ({ page, scenario }) => {
+  signOut(scenario);
+  scenario.reply("/api/market-overview/us-index-futures", { body: FUTURES });
+  const home = await openHome(page);
+  await expectFuturesGroup(home);
 });
 
 test("로그아웃 홈 끝에는 작업 영역 소개와 로그인 권유가 있고, 권유 단추는 로그인 창을 연다", async ({ page, scenario }) => {
   signOut(scenario);
-  scenario.reply("/api/market-overview/us-index-futures", { body: FUTURES });
   const home = await openHome(page);
-  await expect(home.locator(".home-futures")).toHaveCount(0);
   const workspace = home.locator("[data-home-section='workspace']");
   await workspace.scrollIntoViewIfNeeded();
   await expect(workspace.getByRole("img", { name: "차트·호가·관심종목·스크리너를 한 화면에 놓은 작업 영역 그림" })).toBeVisible();
