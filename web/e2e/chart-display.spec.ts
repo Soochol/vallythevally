@@ -22,6 +22,7 @@ async function seedPhoneChartDisplay(page: Page, period: "Y" | "Q"): Promise<voi
           style: "candle",
           scale: "normal",
           visibleBars: null,
+          rightOffset: 6,
           showExtremes: false,
           showLegend: true,
           showOhlcChange: false,

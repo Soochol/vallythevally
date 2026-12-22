@@ -1812,3 +1812,31 @@ test("맨 앞 다중 탭 떠 있는 창의 탭 전환은 되돌리기 단계를 
   expect(state().revision).toBe(revisionBeforeRepeat);
   expect(state().steps).toHaveLength(stepsBeforeSwitch);
 });
+
+test("setRightOffset은 칸과 주기 프로필별로 독립 보관하고 모두 적용과 되돌리기에 포함된다", () => {
+  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, chartPeriodTemplates: {} }, {});
+  state().load(structuredClone(DEFAULT_LAYOUT));
+  const cellA = firstChart().id;
+  const cellB = state().addChart(cellA, room)!;
+
+  state().setRightOffset(cellA, 24);
+  expect(chartWindow(state().layout, cellA).chartSettings.rightOffset).toBe(24);
+  expect(chartWindow(state().layout, cellB).chartSettings.rightOffset).toBe(6);
+
+  state().setPeriod(cellA, "W");
+  expect(chartWindow(state().layout, cellA).chartSettings.rightOffset).toBe(6);
+  state().setRightOffset(cellA, 12);
+  state().setPeriod(cellA, "D");
+  expect(chartWindow(state().layout, cellA).chartSettings.rightOffset).toBe(24);
+  state().setPeriod(cellA, "W");
+  expect(chartWindow(state().layout, cellA).chartSettings.rightOffset).toBe(12);
+  state().setPeriod(cellA, "D");
+
+  const applied = state().applyPeriodSettingsToAll(cellA, "all")!;
+  expect(chartWindow(state().layout, cellB).chartSettings.rightOffset).toBe(24);
+  expect(useUiStore.getState().prefs.chartPeriodTemplates.D?.rightOffset).toBe(24);
+
+  state().restorePeriodSettingsBatch(applied.snapshot);
+  expect(chartWindow(state().layout, cellB).chartSettings.rightOffset).toBe(6);
+  expect(useUiStore.getState().prefs.chartPeriodTemplates.D).toBeUndefined();
+});

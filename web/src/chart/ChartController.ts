@@ -81,7 +81,8 @@ import { tradingHoursForTime } from "../lib/marketSession";
 import { fromChartTime, isIntraday, isRegularHoursBar, toChartTime } from "../lib/time";
 import type { ChartExtension, ExtensionFactory } from "./extensions";
 import { ChartViewport } from "./chartViewport";
-import { minuteBarsFitting, RIGHT_OFFSET } from "./initialRange";
+import { minuteBarsFitting } from "./initialRange";
+import { effectiveRightOffset, showsWholeHistory } from "./rightOffset";
 import { attachChartPageZoomGuard } from "./wheelZoomGuard";
 import { readTimeScaleCoords } from "./timeScaleCoords";
 import { TickReplayOverlay } from "./tickReplayOverlay";
@@ -719,6 +720,17 @@ export class ChartController {
     } else if (!reopenSeries && prev && prev.settings.visibleBars !== next.settings.visibleBars) {
       this.viewport.refit();
       this.timeTravel.coverNextFrame();
+    } else if (
+      !reopenSeries
+      && prev
+      && !this.tickReplay.isActive()
+      && !this.timeTravel.isPastView()
+      && !showsWholeHistory(next.period, next.settings.visibleBars)
+      && prev.settings.rightOffset !== next.settings.rightOffset
+      && effectiveRightOffset(prev.settings) !== effectiveRightOffset(next.settings)
+    ) {
+      this.viewport.refitRightOffset();
+      this.timeTravel.coverNextFrame();
     }
     if (prev?.settings.showExtremes !== next.settings.showExtremes || prev?.settings.extremeBasis !== next.settings.extremeBasis) this.legendScheduler.scheduleFrame();
     this.indicators.setPreview(next.previewIndicator ?? null);
@@ -775,7 +787,7 @@ export class ChartController {
         if (targetIndex < range.from || targetIndex > range.to || offscreen) {
           const span = Math.max(10, range.to - range.from);
           const half = span / 2;
-          const maxFrom = Math.max(0, this.bars.length - 1 + RIGHT_OFFSET - span);
+          const maxFrom = Math.max(0, this.bars.length - 1 + this.axisSizer.rightOffset() - span);
           const from = Math.max(0, Math.min(targetIndex - half, maxFrom));
           this.viewport.showRange({ from, to: from + span });
         }

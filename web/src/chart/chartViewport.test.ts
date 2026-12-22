@@ -252,3 +252,60 @@ describe("다시 받기와 범위 알림", () => {
     expect(s.viewport.rangeChanged()).toEqual(s.shown());
   });
 });
+
+describe("오른쪽 여백 다시 맞추기", () => {
+  const main = timesOf(0, BARS);
+
+  test("최신을 보는 중에는 0봉 여백에서도 refitRightOffset이 새 여백을 즉시 반영한다", () => {
+    const s = stage();
+    s.setRightOffset(0);
+    s.viewport.showLatest();
+    s.paint();
+    expectShown(s, BARS - 60, BARS - 1);
+
+    s.setRightOffset(12);
+    s.viewport.refitRightOffset();
+    s.paint();
+    expectShown(s, BARS - 60, BARS - 1 + 12);
+
+    s.userMoves({ from: BARS - 40, to: BARS - 1 - 0.0005 });
+    s.setRightOffset(24);
+    s.viewport.refitRightOffset();
+    s.paint();
+    expectShown(s, BARS - 60, BARS - 1 + 24);
+  });
+
+  test("왼쪽으로 스크롤해 과거를 보는 중에는 refitRightOffset이 범위를 옮기지 않고 최신 복귀 시 새 여백을 쓴다", () => {
+    const s = stage();
+    s.setRightOffset(6);
+    s.viewport.showLatest();
+    s.paint();
+    s.userMoves({ from: 100, to: 160 });
+
+    s.setRightOffset(24);
+    s.viewport.refitRightOffset();
+    s.paint();
+    expectShown(s, 100, 160);
+
+    s.viewport.showLatest();
+    s.paint();
+    expectShown(s, BARS - 60, BARS - 1 + 24);
+  });
+
+  test("과거 날짜 이동(showEndingAt) 중에는 refitRightOffset이 범위를 옮기지 않고 최신 복귀 시 새 여백을 쓴다", () => {
+    const s = stage();
+    s.setRightOffset(6);
+    s.viewport.showEndingAt(main[100]!);
+    s.paint();
+    expectShown(s, 41, 100);
+
+    s.setRightOffset(24);
+    s.viewport.refitRightOffset();
+    s.paint();
+    expectShown(s, 41, 100);
+
+    s.viewport.showLatest();
+    s.paint();
+    expectShown(s, BARS - 60, BARS - 1 + 24);
+  });
+});

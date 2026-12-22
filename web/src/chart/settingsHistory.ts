@@ -130,6 +130,7 @@ function singleColorDiff(
     a.style !== b.style
     || a.scale !== b.scale
     || a.visibleBars !== b.visibleBars
+    || a.rightOffset !== b.rightOffset
     || a.showExtremes !== b.showExtremes
     || a.showLegend !== b.showLegend
     || a.extremeBasis !== b.extremeBasis

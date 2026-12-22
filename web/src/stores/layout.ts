@@ -195,6 +195,7 @@ interface LayoutState {
   setStyle(cellId: WindowId, s: ChartStyle): void;
   setScale(cellId: WindowId, s: PriceScale): void;
   setVisibleBars(cellId: WindowId, n: number | null): void;
+  setRightOffset(cellId: WindowId, n: number): void;
   setShowExtremes(cellId: WindowId, on: boolean): void;
   setShowLegend(cellId: WindowId, on: boolean): void;
   setShowOhlcChange(cellId: WindowId, on: boolean): void;
@@ -291,7 +292,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     }, "quiet");
     return { changed, notice: null };
   };
-  const patchSetting = <K extends "style" | "scale" | "visibleBars" | "showExtremes" | "showLegend" | "showOhlcChange" | "extremeBasis" | "showDaySeparators" | "showHorzGrid" | "showVertGrid" | "regularHoursOnly" | "candlesOnTop" | "scalePriceOnly">(cellId: WindowId, key: K, value: ChartSettings[K]) =>
+  const patchSetting = <K extends "style" | "scale" | "visibleBars" | "rightOffset" | "showExtremes" | "showLegend" | "showOhlcChange" | "extremeBasis" | "showDaySeparators" | "showHorzGrid" | "showVertGrid" | "regularHoursOnly" | "candlesOnTop" | "scalePriceOnly">(cellId: WindowId, key: K, value: ChartSettings[K]) =>
     patchCell(cellId, (c) => (c.chartSettings[key] === value ? c : { ...c, chartSettings: { ...c.chartSettings, [key]: value } }));
   const patchSettings = (cellId: WindowId, f: (s: ChartSettings) => ChartSettings) =>
     patchCell(cellId, (c) => {
@@ -769,6 +770,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     setStyle: (cellId, style) => patchSetting(cellId, "style", style),
     setScale: (cellId, scale) => patchSetting(cellId, "scale", scale),
     setVisibleBars: (cellId, n) => patchSetting(cellId, "visibleBars", n),
+    setRightOffset: (cellId, n) => patchSetting(cellId, "rightOffset", n),
     setShowExtremes: (cellId, on) => patchSetting(cellId, "showExtremes", on),
     setShowLegend: (cellId, on) => patchSetting(cellId, "showLegend", on),
     setShowOhlcChange: (cellId, on) => patchSetting(cellId, "showOhlcChange", on),
