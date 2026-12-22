@@ -29,9 +29,17 @@ test("크기 기준이 거래대금이면 넓이가 거래대금 비율이고 �
   expect(area(equal, "A")).toBeCloseTo(area(equal, "B"), 6);
 });
 
-test("거래대금이 하나도 없으면 같은 크기이고 빠진 종목은 가장 작은 칸이다", () => {
+test("거래대금이 하나도 없으면 같은 크기다", () => {
   expect(tileWeights(rows([quote("A", 1), quote("B", 2)]), "traded")).toEqual([1, 1, 1]);
-  expect(tileWeights(rows([quote("A", 1, 50), quote("C", 2, 20)]), "traded")).toEqual([50, 20, 20]);
+});
+
+test("거래되지 않은 종목은 테마 거래의 1%짜리 칸이라 테마를 부풀리지 않는다", () => {
+  expect(tileWeights(rows([quote("A", 1, 60_000), quote("B", 0, 0)]), "traded")).toEqual([60_000, 600, 600]);
+  expect(tileWeights(rows([quote("A", 1, 10_000), quote("B", 0, 0)]), "even")).toEqual([100, 1, 1]);
+});
+
+test("거래되지 않은 칸은 가장 적게 거래된 칸보다 크지 않다", () => {
+  expect(tileWeights(rows([quote("A", 1, 10_000), quote("B", 2, 5)]), "traded")).toEqual([10_000, 5, 5]);
 });
 
 test("거래대금 상태는 시세가 없으면 noQuotes, 시세는 있는데 거래대금이 모두 0이면 notYet, 하나라도 있으면 known이다", () => {
