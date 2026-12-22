@@ -251,7 +251,7 @@ async fn the_kosdaq_argument_reaches_every_tr_body() {
     let body = |api_id: &str| h.calls(api_id).into_iter().next().unwrap_or_else(|| panic!("{api_id}를 부르지 않았습니다")).body;
     assert_eq!(body("ka20003"), json!({"mrkt_tp": "1", "inds_cd": "101"}));
     assert_eq!(body("ka10051"), json!({"mrkt_tp": "1", "amt_qty_tp": "0", "base_dt": "20261109", "stex_tp": "3"}));
-    assert_eq!(body("ka90010"), json!({"date": "20261109", "amt_qty_tp": "1", "mrkt_tp": "P10102", "min_tic_tp": "1", "stex_tp": "3"}));
+    assert_eq!(body("ka90010"), json!({"date": "20261109", "amt_qty_tp": "1", "mrkt_tp": "P101_AL02", "min_tic_tp": "1", "stex_tp": "3"}));
     assert_eq!(body("ka20006"), json!({"inds_cd": "101", "base_dt": "20261109"}));
     let streak_bodies: Vec<_> = h.calls("ka10131").into_iter().map(|c| c.body["netslmt_tp"].as_str().unwrap().to_owned()).collect();
     assert_eq!(streak_bodies.len(), 2);
@@ -483,7 +483,8 @@ async fn samples_are_taken_every_minute_of_the_regular_session_for_both_markets(
         values
     };
     assert_eq!(markets("ka10051", "mrkt_tp"), ["0", "1"]);
-    assert_eq!(markets("ka90005", "mrkt_tp"), ["P00101", "P10102"]);
+    assert_eq!(markets("ka90005", "mrkt_tp"), ["P001_AL01", "P101_AL02"]);
+    assert!(first.iter().filter(|c| c.api_id == "ka90005").all(|c| c.body["stex_tp"] == "3"));
     assert!(first.iter().all(|c| c.body.get("base_dt").is_none_or(|d| d == "20261109") && c.body.get("date").is_none_or(|d| d == "20261109")));
     h.minute().await;
     h.minute().await;
