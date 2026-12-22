@@ -35,7 +35,7 @@ export function HomeSectionNav({ items }: { readonly items: readonly HomeNavItem
         const section = sectionOf(home, item.id);
         if (section !== null) tops.push({ id: item.id, top: section.getBoundingClientRect().top });
       }
-      const navRoom = parseFloat(getComputedStyle(home).getPropertyValue("--home-nav-room")) || navRect.height;
+      const navRoom = parseFloat(getComputedStyle(home).getPropertyValue("--home-nav-h")) || navRect.height;
       const atEnd =
         scroller !== null && scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - END_SLACK;
       setActive(activeHomeSection(tops, rootTop + navRoom + ACTIVE_LINE_SLACK, atEnd));

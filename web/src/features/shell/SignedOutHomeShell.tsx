@@ -15,7 +15,7 @@ export function SignedOutHomeShell() {
   const { leaving, error, login } = useLoginStart();
 
   return (
-    <div className="app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg">
+    <div data-page-bg="" data-cardless="" className="app-shell relative flex h-dvh min-h-0 min-w-0 flex-col overflow-hidden bg-bg">
       <header
         role="toolbar"
         aria-label="사이트 메뉴"

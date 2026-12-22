@@ -7,7 +7,7 @@ import { useVenue } from "../../stores/ui";
 import { buildRankQuery } from "../phone-rank/rankModel";
 import { type RankingFeed, useRankingFeed } from "../ranking/useRankingFeed";
 import { rankingKindOn } from "../status/marketFeed";
-import { HOME_RANKING_LIMIT, HOME_TAPE_LIMIT, type HomeRankingListKind } from "./homeModel";
+import type { HomeRankingListKind } from "./homeModel";
 
 export type HomeRankingKind = HomeRankingListKind;
 
@@ -20,7 +20,7 @@ export interface HomeRanking {
 }
 
 const NOOP = () => {};
-const ROW_LIMIT = Math.max(HOME_RANKING_LIMIT, HOME_TAPE_LIMIT);
+const NO_ROWS: readonly RankingRow[] = Object.freeze([]);
 
 function homeRankingQuery(kind: HomeRankingKind, venue: Venue): Ranking {
   if (kind === "foreignNetBuy" || kind === "institutionNetBuy") {
@@ -44,6 +44,5 @@ export function useHomeRanking(kind: HomeRankingKind, paused: boolean): HomeRank
   const ranking = useMemo(() => homeRankingQuery(kind, venue), [kind, venue]);
   const kindOn = rankingKindOn(source, ranking.kind);
   const feed = useRankingFeed(ranking, connected && kindOn, true, NOOP, paused);
-  const rows = useMemo(() => (feed.page?.rows ?? []).slice(0, ROW_LIMIT), [feed.page?.rows]);
-  return { kind, connected, kindOn, feed, rows };
+  return { kind, connected, kindOn, feed, rows: feed.page?.rows ?? NO_ROWS };
 }

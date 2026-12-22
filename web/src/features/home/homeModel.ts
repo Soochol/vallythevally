@@ -1,44 +1,27 @@
-import type { Connection } from "../../api/connection";
 import type { EtfFlowRankRow } from "../../api/generated/EtfFlowRankRow";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
-import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
-import type { MarketOverviewFlowCard } from "../../api/generated/MarketOverviewFlowCard";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
+import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSector";
 import type { MoveReasonDirection } from "../../api/generated/MoveReasonDirection";
 import type { MoveReasonListEntry } from "../../api/generated/MoveReasonListEntry";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { INDEX_SERIES_META } from "../../layout/windows/indexSeries";
 import { type Direction, formatPercent } from "../../lib/format";
-import { KST_OFFSET_SECONDS } from "../../lib/kst";
+import { endsWithFinalConsonant } from "../../lib/josa";
 import type { SeriesRuntime } from "../index-intraday/intradayData";
-import { SUBJECT_LABEL, type Subject } from "../market-page/cumulativeLines";
-import { investorTotals } from "../market-page/investorTotals";
-import { formatEok as formatMarketEok, formatLevel, pointChangeOf, signedRate, toneOf } from "../market-page/marketFormat";
+import { formatCount, formatEok, formatLevel, pointChangeOf, signedRate, toneOf } from "../market-page/marketFormat";
+import { SECTOR_RATE_RANGE } from "../market-page/sectorMap";
 import {
   formatMoveReasonPrimary,
   formatMoveReasonSince,
   type MoveReasonPrimaryLine,
 } from "../move-reason/moveReasonModel";
-import { resolveConnectionBadge, sampleSparkline } from "../phone-home/model";
-import type { HomeConnectionBadge } from "../phone-home/types";
-import { type Cell, formatEok as formatWonEok, priceCell, rateCell, signedEok as signedWonEok, signedWonCell } from "../ranking/rankingFormat";
+import type { HomeStock } from "./homeStocks";
+import { rateOffset } from "./swarmLayout";
 
 export type HomeMarketTab = "kospi" | "kosdaq";
-
-export interface HomeMarketTabSpec {
-  readonly id: HomeMarketTab;
-  readonly label: string;
-  readonly symbol: SymbolCode;
-}
-
-export const HOME_MARKET_TABS: readonly HomeMarketTabSpec[] = Object.freeze([
-  { id: "kospi", label: INDEX_SERIES_META.kospi.name, symbol: INDEX_SERIES_META.kospi.symbol! },
-  { id: "kosdaq", label: INDEX_SERIES_META.kosdaq.name, symbol: INDEX_SERIES_META.kosdaq.symbol! },
-]);
-
-export type HomeRankingTab = "tradeAmount" | "gainers" | "losers" | "whale";
 
 export type HomeCommunityTab = "popular" | "notice";
 
@@ -55,17 +38,22 @@ export const HOME_COMMUNITY_TABS: readonly HomeCommunityTabSpec[] = Object.freez
 ]);
 
 export const HOME_INDEX_SERIES: readonly IndexSeries[] = Object.freeze(["kospi", "kosdaq"]);
-export const HOME_RANKING_LIMIT = 6;
+export const HOME_RANKING_LIMIT = 8;
+export const HOME_THEME_LIMIT = 8;
+export const HOME_NET_BUY_LIMIT = 8;
+export const HOME_ETF_LIMIT = 8;
 export const HOME_COMMUNITY_LIMIT = 4;
+export const HOME_MOVE_REASON_LIMIT = 5;
 
-const INVESTOR_ORDER: readonly Subject[] = Object.freeze(["foreign", "institution", "individual", "program"]);
-const KST_WEEKDAYS: readonly string[] = Object.freeze(["일", "월", "화", "수", "목", "금", "토"]);
-const SPARK_MAX_POINTS = 24;
-const CHART_PAD_X = 4;
-const CHART_PAD_Y = 10;
+export type HomeRankingListKind = "tradeAmount" | "gainers" | "losers" | "foreignNetBuy" | "institutionNetBuy";
 
-export interface HomeIndexRow {
-  readonly kind: "index";
+export type HomeHeroVariant = "full" | "band";
+
+export const heroVariantOf = (signedOut: boolean): HomeHeroVariant => (signedOut ? "full" : "band");
+
+const indexOf = (card: MarketOverviewIndexCard | undefined) => (card?.index.status === "ok" ? card.index.value : null);
+
+export interface HomeIndexFigure {
   readonly id: HomeMarketTab;
   readonly label: string;
   readonly symbol: SymbolCode;
@@ -73,433 +61,180 @@ export interface HomeIndexRow {
   readonly pointChange: number | null;
   readonly changeRate: number | null;
   readonly direction: Direction;
-  readonly spark: readonly number[];
-  readonly prevClose: number | undefined;
+  readonly closes: readonly number[];
+  readonly prevClose: number | null;
 }
 
-export interface HomeStatRow {
-  readonly kind: "stat";
-  readonly id: "vkospi" | "tradeValue";
+export function buildIndexFigure(
+  id: HomeMarketTab,
+  card: MarketOverviewIndexCard | undefined,
+  runtime: SeriesRuntime | undefined,
+): HomeIndexFigure {
+  const live = indexOf(card);
+  const intraday = runtime?.data ?? null;
+  const level = live?.level ?? intraday?.lastPrice ?? null;
+  const changeRate = live?.changeRate ?? intraday?.lastPct ?? null;
+  const pointChange = live === null ? (intraday?.lastChange ?? null) : pointChangeOf(live.level, live.changeRate);
+  return {
+    id,
+    label: INDEX_SERIES_META[id].name,
+    symbol: INDEX_SERIES_META[id].symbol!,
+    level,
+    pointChange,
+    changeRate,
+    direction: changeRate === null ? "flat" : toneOf(changeRate),
+    closes: (intraday?.points ?? []).map((point) => point.close),
+    prevClose: intraday?.base ?? (level !== null && pointChange !== null ? level - pointChange : null),
+  };
+}
+
+const LINE_PAD_Y = 2;
+
+export interface IndexLine {
+  readonly path: string;
+  readonly baselineY: number | null;
+}
+
+export function buildIndexLine(closes: readonly number[], prevClose: number | null, width: number, height: number): IndexLine | null {
+  if (closes.length < 2) return null;
+  const values = prevClose === null ? closes : [...closes, prevClose];
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const yOf = (value: number): number =>
+    high === low ? height / 2 : height - LINE_PAD_Y - ((value - low) / (high - low)) * (height - LINE_PAD_Y * 2);
+  const path = closes
+    .map((close, index) => `${index === 0 ? "M" : "L"}${((index / (closes.length - 1)) * width).toFixed(1)} ${yOf(close).toFixed(1)}`)
+    .join("");
+  return { path, baselineY: prevClose === null ? null : yOf(prevClose) };
+}
+
+export interface BreadthClause {
+  readonly countText: string;
+  readonly verbText: string;
+  readonly direction: "up" | "down";
+}
+
+export function buildBreadthTitle(
+  kospiCard: MarketOverviewIndexCard | undefined,
+  kosdaqCard: MarketOverviewIndexCard | undefined,
+): readonly [BreadthClause, BreadthClause] | null {
+  const breadths = [indexOf(kospiCard)?.breadth, indexOf(kosdaqCard)?.breadth];
+  let rising = 0;
+  let falling = 0;
+  for (const breadth of breadths) {
+    if (breadth === undefined || breadth.rising === null || breadth.falling === null) return null;
+    rising += breadth.rising;
+    falling += breadth.falling;
+  }
+  const up = `${formatCount(rising)}종목`;
+  const down = `${formatCount(falling)}종목`;
+  return falling >= rising
+    ? [
+        { countText: down, verbText: "이 내리고", direction: "down" },
+        { countText: up, verbText: "이 올랐습니다", direction: "up" },
+      ]
+    : [
+        { countText: up, verbText: "이 오르고", direction: "up" },
+        { countText: down, verbText: "이 내렸습니다", direction: "down" },
+      ];
+}
+
+export interface HomeStat {
+  readonly id: "kospiTradeValue" | "kosdaqTradeValue" | "vkospi";
   readonly label: string;
   readonly valueText: string;
-  readonly secondaryText: string;
+  readonly rateText: string | null;
   readonly direction: Direction;
-  readonly hasData: boolean;
 }
 
-export type HomeIndexSummaryRow = HomeIndexRow | HomeStatRow;
-
-export interface BuildIndexSummaryInput {
-  readonly kospiCard: MarketOverviewIndexCard | undefined;
-  readonly kosdaqCard: MarketOverviewIndexCard | undefined;
-  readonly intradaySeries: Readonly<Partial<Record<IndexSeries, SeriesRuntime>>>;
-}
-
-export function buildIndexSummaryRows(input: BuildIndexSummaryInput): readonly HomeIndexSummaryRow[] {
-  const kospiLive = input.kospiCard?.index.status === "ok" ? input.kospiCard.index.value : null;
-  const kosdaqLive = input.kosdaqCard?.index.status === "ok" ? input.kosdaqCard.index.value : null;
-
-  const buildMarketRow = (
-    id: HomeMarketTab,
-    live: { readonly level: number; readonly changeRate: number } | null,
-  ): HomeIndexRow => {
-    const meta = INDEX_SERIES_META[id];
-    const runtime = input.intradaySeries[id]?.data ?? null;
-    const level = live?.level ?? runtime?.lastPrice ?? null;
-    const changeRate = live?.changeRate ?? runtime?.lastPct ?? null;
-    const pointChange =
-      live !== null
-        ? pointChangeOf(live.level, live.changeRate)
-        : runtime !== null
-          ? runtime.lastChange
-          : null;
-    const spark =
-      runtime !== null && runtime.points.length > 0
-        ? sampleSparkline(
-            runtime.points.map((point) => point.close),
-            SPARK_MAX_POINTS,
-          )
-        : [];
-    const prevClose = runtime?.base ?? (level !== null && pointChange !== null ? level - pointChange : undefined);
-    return {
-      kind: "index",
-      id,
-      label: meta.name,
-      symbol: meta.symbol!,
-      level,
-      pointChange,
-      changeRate,
-      direction: changeRate === null ? "flat" : toneOf(changeRate),
-      spark,
-      prevClose,
-    };
-  };
-
-  const volatility = kospiLive?.volatility ?? null;
-  const vkospiRow: HomeStatRow = {
-    kind: "stat",
-    id: "vkospi",
-    label: "VKOSPI",
-    valueText: volatility === null ? "—" : formatLevel(volatility.level),
-    secondaryText: volatility === null ? "변동성 지수" : signedRate(volatility.changeRate),
-    direction: volatility === null ? "flat" : toneOf(volatility.changeRate),
-    hasData: volatility !== null,
-  };
-
-  const tradeValueRow: HomeStatRow = {
-    kind: "stat",
-    id: "tradeValue",
-    label: "거래대금",
-    valueText: kospiLive === null ? "—" : formatMarketEok(kospiLive.tradeValueEok),
-    secondaryText: kosdaqLive !== null ? `코스닥 ${formatMarketEok(kosdaqLive.tradeValueEok)}` : "—",
+export function buildHomeStats(
+  kospiCard: MarketOverviewIndexCard | undefined,
+  kosdaqCard: MarketOverviewIndexCard | undefined,
+): readonly HomeStat[] {
+  const kospi = indexOf(kospiCard);
+  const kosdaq = indexOf(kosdaqCard);
+  const volatility = kospi?.volatility ?? null;
+  const tradeValue = (id: HomeStat["id"], label: string, eok: number | undefined): HomeStat => ({
+    id,
+    label,
+    valueText: eok === undefined ? "—" : formatEok(eok),
+    rateText: null,
     direction: "flat",
-    hasData: kospiLive !== null || kosdaqLive !== null,
-  };
-
+  });
   return [
-    buildMarketRow("kospi", kospiLive),
-    buildMarketRow("kosdaq", kosdaqLive),
-    vkospiRow,
-    tradeValueRow,
+    tradeValue("kospiTradeValue", "코스피 거래대금", kospi?.tradeValueEok),
+    tradeValue("kosdaqTradeValue", "코스닥 거래대금", kosdaq?.tradeValueEok),
+    {
+      id: "vkospi",
+      label: "VKOSPI",
+      valueText: volatility === null ? "—" : formatLevel(volatility.level),
+      rateText: volatility === null ? null : signedRate(volatility.changeRate),
+      direction: volatility === null ? "flat" : toneOf(volatility.changeRate),
+    },
   ];
 }
 
-export interface ChartPoint {
-  readonly x: number;
-  readonly y: number;
+const CONCENTRATED_SHARE = 0.3;
+
+export function buildSectorTitle(sectors: readonly MarketOverviewSector[], marketTradeValueEok: number | null): string | null {
+  const roots = sectors.filter((sector) => sector.partOf === null && sector.tradeValueEok > 0);
+  const largest = roots.toSorted((a, b) => b.tradeValueEok - a.tradeValueEok)[0];
+  if (largest === undefined) return null;
+  const sectorTotal = roots.reduce((sum, sector) => sum + sector.tradeValueEok, 0);
+  const total = marketTradeValueEok !== null && marketTradeValueEok >= largest.tradeValueEok ? marketTradeValueEok : sectorTotal;
+  const share = largest.tradeValueEok / total;
+  return share >= CONCENTRATED_SHARE
+    ? `코스피 거래대금의 ${Math.round(share * 100)}%가 ${largest.name}에 몰렸습니다`
+    : `코스피에서 ${largest.name}의 거래대금이 가장 많습니다`;
 }
 
-export interface IntradayChartGeometry {
-  readonly empty: boolean;
-  readonly points: readonly ChartPoint[];
-  readonly linePath: string;
-  readonly areaPath: string;
-  readonly baselineY: number | null;
-  readonly endX: number | null;
-  readonly endY: number | null;
-  readonly min: number | null;
-  readonly max: number | null;
+const TILE_MIN_MIX = 46;
+
+export function sectorTileFill(rate: number): string {
+  if (rate === 0) return "var(--home-tile-base)";
+  const strength = Math.min(1, Math.abs(rate) / SECTOR_RATE_RANGE);
+  const mix = Math.round(TILE_MIN_MIX + strength * (100 - TILE_MIN_MIX));
+  return `color-mix(in srgb, var(--tile-${rate > 0 ? "up" : "down"}) ${mix}%, var(--home-tile-base))`;
 }
 
-const EMPTY_CHART_GEOMETRY: IntradayChartGeometry = Object.freeze({
-  empty: true,
-  points: [],
-  linePath: "",
-  areaPath: "",
-  baselineY: null,
-  endX: null,
-  endY: null,
-  min: null,
-  max: null,
-});
-
-const fmt = (value: number): string => value.toFixed(1);
-
-export function buildIntradayChartGeometry(
-  points: readonly { readonly close: number }[],
-  baseClose: number | null | undefined,
-  width: number,
-  height: number,
-): IntradayChartGeometry {
-  const usableWidth = Math.max(CHART_PAD_X * 2 + 1, width);
-  const usableHeight = Math.max(CHART_PAD_Y * 2 + 1, height);
-  const closes = points.map((point) => point.close).filter(Number.isFinite);
-  if (closes.length === 0) return EMPTY_CHART_GEOMETRY;
-
-  const hasBase = baseClose !== null && baseClose !== undefined && Number.isFinite(baseClose);
-  let min = hasBase ? baseClose : closes[0]!;
-  let max = hasBase ? baseClose : closes[0]!;
-  for (const value of closes) {
-    if (value < min) min = value;
-    if (value > max) max = value;
-  }
-
-  const innerW = usableWidth - CHART_PAD_X * 2;
-  const innerH = usableHeight - CHART_PAD_Y * 2;
-  const range = max - min;
-  const toY = (value: number): number =>
-    range === 0 ? usableHeight / 2 : CHART_PAD_Y + ((max - value) / range) * innerH;
-
-  const coords: readonly ChartPoint[] =
-    closes.length === 1
-      ? [
-          { x: CHART_PAD_X, y: toY(closes[0]!) },
-          { x: usableWidth - CHART_PAD_X, y: toY(closes[0]!) },
-        ]
-      : closes.map((value, index) => ({
-          x: CHART_PAD_X + (index / (closes.length - 1)) * innerW,
-          y: toY(value),
-        }));
-
-  const linePath = coords
-    .map((point, index) => `${index === 0 ? "M" : "L"}${fmt(point.x)} ${fmt(point.y)}`)
-    .join(" ");
-  const bottomY = usableHeight - CHART_PAD_Y;
-  const first = coords[0]!;
-  const last = coords[coords.length - 1]!;
-  const areaPath = `${linePath} L${fmt(last.x)} ${fmt(bottomY)} L${fmt(first.x)} ${fmt(bottomY)} Z`;
-
-  return {
-    empty: false,
-    points: coords,
-    linePath,
-    areaPath,
-    baselineY: hasBase ? toY(baseClose) : null,
-    endX: last.x,
-    endY: last.y,
-    min,
-    max,
-  };
+export interface SectorTileText {
+  readonly fontPx: number;
+  readonly padPx: number;
+  readonly lines: 0 | 1 | 2 | 3;
 }
 
-export interface HomeInvestorRow {
-  readonly subject: Subject;
-  readonly label: string;
-  readonly valueEok: number | null;
-  readonly direction: Direction;
+const TILE_FONT_MIN_PX = 12;
+const TILE_FONT_MAX_PX = 52;
+const TILE_PAD_MIN_PX = 5;
+const TILE_PAD_MAX_PX = 28;
+const TILE_TEXT_MIN_WIDTH_PX = 58;
+const TILE_TEXT_MIN_HEIGHT_PX = 36;
+const TILE_AMOUNT_MIN_SIDE_PX = 200;
+
+const clamp = (low: number, value: number, high: number): number => Math.max(low, Math.min(high, value));
+
+export function sectorTileText(width: number, height: number, name: string): SectorTileText {
+  const side = Math.min(width, height);
+  const fontPx = clamp(TILE_FONT_MIN_PX, Math.min(side * 0.13, width / (name.length * 1.35)), TILE_FONT_MAX_PX);
+  const padPx = clamp(TILE_PAD_MIN_PX, side * 0.08, TILE_PAD_MAX_PX);
+  if (width <= TILE_TEXT_MIN_WIDTH_PX || height <= TILE_TEXT_MIN_HEIGHT_PX) return { fontPx, padPx, lines: 0 };
+  if (height <= fontPx * 2.4 + padPx * 2) return { fontPx, padPx, lines: 1 };
+  return { fontPx, padPx, lines: side > TILE_AMOUNT_MIN_SIDE_PX ? 3 : 2 };
 }
 
-export interface HomeInvestorSummary {
-  readonly rows: readonly HomeInvestorRow[];
-  readonly maxAbs: number;
+const WON_PER_EOK = 100_000_000;
+
+const withAnd = (name: string): string => `${name}${endsWithFinalConsonant(name) ? "과" : "와"}`;
+
+export function buildRankingTitle(rows: readonly RankingRow[]): string | null {
+  const top = rows.flatMap((row) => (row.figures.kind === "tradeAmount" ? [{ name: row.name, won: row.figures.tradeAmount }] : [])).slice(0, 2);
+  const first = top[0];
+  if (first === undefined) return null;
+  const second = top[1];
+  const names = second === undefined ? first.name : `${withAnd(first.name)} ${second.name}`;
+  const eok = Math.round(top.reduce((sum, { won }) => sum + won, 0) / WON_PER_EOK);
+  return `${names}에서 ${formatEok(eok)}원이 오갔습니다`;
 }
-
-export function buildHomeInvestorRows(
-  indexCard: MarketOverviewIndexCard | undefined,
-  flowCard: MarketOverviewFlowCard | undefined,
-): HomeInvestorSummary {
-  const latestInvestorDay =
-    flowCard?.investors.status === "ok" && flowCard.investors.value.length > 0
-      ? flowCard.investors.value.slice(-1)
-      : null;
-  const latestProgramDay =
-    flowCard?.program.status === "ok" && flowCard.program.value.length > 0
-      ? flowCard.program.value.slice(-1)
-      : null;
-
-  const totals = investorTotals(latestInvestorDay, latestProgramDay);
-  const liveInvestors =
-    indexCard?.investors?.status === "ok" && indexCard.investors.value !== null
-      ? indexCard.investors.value
-      : null;
-
-  const merged: Record<Subject, number | null> = {
-    foreign: liveInvestors !== null ? Number(liveInvestors.foreignEok) : totals.foreign,
-    institution: liveInvestors !== null ? Number(liveInvestors.institutionEok) : totals.institution,
-    individual: liveInvestors !== null ? Number(liveInvestors.individualEok) : totals.individual,
-    program: totals.program,
-  };
-
-  let maxAbs = 0;
-  for (const subject of INVESTOR_ORDER) {
-    const value = merged[subject];
-    if (value !== null && Number.isFinite(value)) {
-      maxAbs = Math.max(maxAbs, Math.abs(value));
-    }
-  }
-
-  const rows = INVESTOR_ORDER.map((subject) => {
-    const valueEok = merged[subject];
-    return {
-      subject,
-      label: SUBJECT_LABEL[subject],
-      valueEok,
-      direction: valueEok === null ? "flat" : toneOf(valueEok),
-    };
-  });
-
-  return { rows, maxAbs };
-}
-
-export interface HomeRankingMetric {
-  readonly primary: string;
-  readonly secondary: string | null;
-  readonly rate: Cell;
-}
-
-export type HomeRankingListKind = Exclude<HomeRankingTab, "whale"> | "foreignNetBuy" | "institutionNetBuy";
-
-export function formatHomeRankingMetric(
-  tab: HomeRankingListKind,
-  row: RankingRow,
-): HomeRankingMetric {
-  const rate = rateCell(row.changeRate);
-  if (tab === "foreignNetBuy" || tab === "institutionNetBuy") {
-    return {
-      primary: row.figures.kind === "netAmounts" ? signedWonEok(row.figures.net) : "—",
-      secondary: row.price === null ? null : priceCell(row.price).text,
-      rate,
-    };
-  }
-  if (tab === "tradeAmount") {
-    const tradeAmountText =
-      row.figures.kind === "tradeAmount" ? formatWonEok(row.figures.tradeAmount) : priceCell(row.price).text;
-    return {
-      primary: tradeAmountText,
-      secondary: row.price === null ? null : priceCell(row.price).text,
-      rate,
-    };
-  }
-  const changeText = row.figures.kind === "movers" ? signedWonCell(row.figures.priceChange).text : null;
-  return {
-    primary: priceCell(row.price).text,
-    secondary: changeText,
-    rate,
-  };
-}
-
-export function formatKstBriefDate(nowMs: number): string {
-  const shifted = new Date(nowMs + KST_OFFSET_SECONDS * 1000);
-  const month = shifted.getUTCMonth() + 1;
-  const day = shifted.getUTCDate();
-  const weekday = KST_WEEKDAYS[shifted.getUTCDay()] ?? "";
-  return `${month}월 ${day}일 (${weekday})`;
-}
-
-export interface HomeMarketMeta {
-  readonly dateLabel: string;
-  readonly sessionBadge: HomeConnectionBadge;
-  readonly receivedAt: number | null;
-}
-
-export interface ResolveHomeMarketMetaInput {
-  readonly nowMs: number;
-  readonly selectedCard: MarketOverviewIndexCard | undefined;
-  readonly fallbackCard: MarketOverviewIndexCard | undefined;
-  readonly connection: Connection;
-  readonly link: KiwoomLinkStatus | null;
-}
-
-export function resolveHomeMarketMeta(input: ResolveHomeMarketMetaInput): HomeMarketMeta {
-  const ctx =
-    input.selectedCard?.index.status === "ok"
-      ? input.selectedCard.context
-      : input.fallbackCard?.index.status === "ok"
-        ? input.fallbackCard.context
-        : null;
-  const phase = ctx?.phase ?? null;
-  const receivedAt = ctx?.receivedAt ?? null;
-  const sessionBadge = resolveConnectionBadge({
-    connection: input.connection,
-    link: input.link,
-    phase,
-  });
-  return {
-    dateLabel: formatKstBriefDate(input.nowMs),
-    sessionBadge,
-    receivedAt,
-  };
-}
-
-export type HomeHeroVariant = "full" | "band";
-
-export const heroVariantOf = (signedOut: boolean): HomeHeroVariant => (signedOut ? "full" : "band");
-
-export const HOME_TAPE_LIMIT = 10;
-
-export interface HomeFlowClause {
-  readonly subject: Subject;
-  readonly subjectText: string;
-  readonly amountText: string;
-  readonly verbText: string;
-  readonly direction: Direction;
-}
-
-const SENTENCE_SUBJECTS: readonly Subject[] = Object.freeze(["foreign", "individual"]);
-
-export function buildHomeFlowSentence(rows: readonly HomeInvestorRow[]): readonly HomeFlowClause[] {
-  const present = SENTENCE_SUBJECTS.flatMap((subject) => {
-    const row = rows.find((candidate) => candidate.subject === subject);
-    if (row === undefined || row.valueEok === null || !Number.isFinite(row.valueEok)) return [];
-    const rounded = Math.round(row.valueEok);
-    return rounded === 0 ? [] : [{ row, rounded }];
-  });
-  return present.map(({ row, rounded }, index) => {
-    const last = index === present.length - 1;
-    const sold = rounded < 0;
-    return {
-      subject: row.subject,
-      subjectText: `${row.label}이`,
-      amountText: formatMarketEok(Math.abs(rounded)),
-      verbText: last ? (sold ? "팔았습니다" : "샀습니다") : sold ? "팔고," : "사고,",
-      direction: sold ? "down" : "up",
-    };
-  });
-}
-
-export const HERO_COUNT_MS = 1400;
-
-export const easeOutQuart = (progress: number): number => {
-  const clamped = Math.min(1, Math.max(0, progress));
-  return 1 - (1 - clamped) ** 4;
-};
-
-export function countUpValue(from: number, to: number, elapsedMs: number, durationMs: number): number {
-  if (durationMs <= 0 || elapsedMs >= durationMs) return to;
-  return from + (to - from) * easeOutQuart(elapsedMs / durationMs);
-}
-
-export interface HeroParticle {
-  readonly startX: number;
-  readonly startY: number;
-  readonly targetX: number;
-  readonly targetY: number;
-  readonly delay: number;
-  readonly size: number;
-  readonly accent: boolean;
-}
-
-const nextSeed = (seed: number): number => (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x9e3779b9) >>> 0;
-
-function seededRandom(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = nextSeed(state);
-    return state / 0x100000000;
-  };
-}
-
-export function pointOnPolyline(points: readonly ChartPoint[], fraction: number): ChartPoint {
-  if (points.length === 0) return { x: 0, y: 0 };
-  if (points.length === 1) return points[0]!;
-  const clamped = Math.min(1, Math.max(0, fraction));
-  const scaled = clamped * (points.length - 1);
-  const index = Math.min(points.length - 2, Math.floor(scaled));
-  const within = scaled - index;
-  const from = points[index]!;
-  const to = points[index + 1]!;
-  return { x: from.x + (to.x - from.x) * within, y: from.y + (to.y - from.y) * within };
-}
-
-export const HERO_ACCENT_SHARE = 0.04;
-
-export function buildHeroParticles(
-  points: readonly ChartPoint[],
-  count: number,
-  width: number,
-  height: number,
-  seed: number,
-): readonly HeroParticle[] {
-  if (points.length === 0 || count <= 0) return [];
-  const random = seededRandom(seed);
-  return Array.from({ length: count }, (_, index) => {
-    const target = pointOnPolyline(points, count === 1 ? 1 : index / (count - 1));
-    return {
-      startX: random() * width,
-      startY: random() * height,
-      targetX: target.x,
-      targetY: target.y + (random() - 0.5) * 4,
-      delay: random() * 0.35,
-      size: 0.6 + random() * 1.4,
-      accent: random() < HERO_ACCENT_SHARE,
-    };
-  });
-}
-
-export const HOME_THEME_LIMIT = 6;
-export const HOME_NET_BUY_LIMIT = 5;
-export const HOME_ETF_LIMIT = 5;
-export const HOME_MOVE_REASON_LIMIT = 5;
 
 export interface HomeMoveReasonRow {
   readonly symbol: SymbolCode;
@@ -532,70 +267,110 @@ export function buildHomeMoveReasonRows(
     }));
 }
 
-export interface HomeThemeCard {
+export type ThemeDirection = "up" | "down";
+
+export interface HomeThemeRow {
   readonly id: string;
   readonly name: string;
   readonly rate: number;
-  readonly direction: Direction;
-  readonly rising: number;
-  readonly falling: number;
-  readonly leaderName: string | null;
+  readonly stocks: readonly HomeStock[];
 }
 
-export function buildHomeThemeCards(themes: readonly HeatmapBoardTheme[], limit = HOME_THEME_LIMIT): readonly HomeThemeCard[] {
+export function buildHomeThemeRows(
+  themes: readonly HeatmapBoardTheme[],
+  stocks: ReadonlyMap<SymbolCode, HomeStock>,
+  direction: ThemeDirection,
+  limit = HOME_THEME_LIMIT,
+): readonly HomeThemeRow[] {
+  const sign = direction === "up" ? 1 : -1;
   return themes
     .flatMap((theme) => {
-      const summary = theme.summary;
-      if (summary === null || summary.weightedRate === null || !Number.isFinite(summary.weightedRate)) return [];
-      const leader = theme.members.find((member) => member.symbol === summary.leader);
-      return [
-        {
-          id: theme.id,
-          name: theme.name,
-          rate: summary.weightedRate,
-          direction: toneOf(summary.weightedRate),
-          rising: summary.rising,
-          falling: summary.falling,
-          leaderName: leader?.name ?? null,
-        },
-      ];
+      const rate = theme.summary?.weightedRate ?? null;
+      return rate === null || !Number.isFinite(rate) || Math.sign(rate) !== sign ? [] : [{ theme, rate }];
     })
-    .toSorted((a, b) => b.rate - a.rate)
-    .slice(0, limit);
+    .toSorted((a, b) => sign * (b.rate - a.rate) || a.theme.id.localeCompare(b.theme.id))
+    .slice(0, limit)
+    .map(({ theme, rate }) => ({
+      id: theme.id,
+      name: theme.name,
+      rate,
+      stocks: theme.members
+        .flatMap((member) => stocks.get(member.symbol) ?? [])
+        .toSorted((a, b) => b.amountWon - a.amountWon),
+    }));
+}
+
+export function buildThemeTitle(rows: readonly HomeThemeRow[], direction: ThemeDirection): string | null {
+  const top = rows[0];
+  if (top === undefined) return null;
+  const name = top.name.endsWith("테마") ? top.name : `${top.name} 테마`;
+  return `${name}가 ${Math.abs(top.rate).toFixed(1)}%로 가장 많이 ${direction === "up" ? "올랐습니다" : "내렸습니다"}`;
+}
+
+export const THEME_ROW_HEIGHT = 58;
+const THEME_DOT_MIN_PX = 5;
+const THEME_DOT_MAX_PX = 24;
+const THEME_SIDE_ROOM_PX = 14;
+const THEME_LABEL_GAP_PX = 8;
+const THEME_LETTER_PX = 13;
+const THEME_LABEL_MIN_WIDTH_PX = 420;
+const WIDE_THEME_TICKS: readonly number[] = [-30, -10, -3, 0, 3, 10, 30];
+const NARROW_THEME_TICKS: readonly number[] = [-30, 0, 30];
+
+export const themeTicks = (width: number): readonly number[] => (width < THEME_LABEL_MIN_WIDTH_PX ? NARROW_THEME_TICKS : WIDE_THEME_TICKS);
+
+export const themeRateX = (rate: number, width: number): number => width / 2 + rateOffset(rate) * (width / 2 - THEME_SIDE_ROOM_PX);
+
+export interface ThemeDot {
+  readonly stock: HomeStock;
+  readonly x: number;
+  readonly r: number;
+}
+
+export interface ThemeStrip {
+  readonly dots: readonly ThemeDot[];
+  readonly label: { readonly text: string; readonly x: number; readonly anchor: "start" | "end" } | null;
+}
+
+export function layoutThemeStrip(stocks: readonly HomeStock[], width: number): ThemeStrip {
+  const dots = stocks.map((stock) => ({
+    stock,
+    x: themeRateX(stock.rate, width),
+    r: clamp(THEME_DOT_MIN_PX, Math.sqrt(stock.amountWon / WON_PER_EOK) * 0.5, THEME_DOT_MAX_PX),
+  }));
+  const lead = dots[0];
+  if (lead === undefined || width < THEME_LABEL_MIN_WIDTH_PX) return { dots, label: null };
+  const labelWidth = lead.stock.name.length * THEME_LETTER_PX;
+  const isFree = (from: number, to: number) =>
+    from >= 0 && to <= width && dots.every((dot) => dot === lead || dot.x + dot.r < from || dot.x - dot.r > to);
+  const right = lead.x + lead.r + THEME_LABEL_GAP_PX;
+  const left = lead.x - lead.r - THEME_LABEL_GAP_PX;
+  if (isFree(right, right + labelWidth)) return { dots, label: { text: lead.stock.name, x: right, anchor: "start" } };
+  if (isFree(left - labelWidth, left)) return { dots, label: { text: lead.stock.name, x: left, anchor: "end" } };
+  const outside = Math.min(...dots.map((dot) => dot.x - dot.r)) - THEME_LABEL_GAP_PX;
+  return { dots, label: outside >= labelWidth ? { text: lead.stock.name, x: outside, anchor: "end" } : null };
 }
 
 export interface HomeEtfRow {
   readonly code: string;
   readonly name: string;
-  readonly issuer: string | null;
   readonly flowWon: number;
-  readonly streakDays: number;
 }
 
 export function buildHomeEtfRows(rows: readonly EtfFlowRankRow[], limit = HOME_ETF_LIMIT): readonly HomeEtfRow[] {
   return rows
-    .map((row) => ({
-      code: row.code,
-      name: row.name,
-      issuer: row.issuer,
-      flowWon: row.netFlow5dWon ?? row.netFlowWon,
-      streakDays: row.streakDays,
-    }))
+    .map((row) => ({ code: row.code, name: row.name, flowWon: row.netFlow5dWon ?? row.netFlowWon }))
     .filter((row) => Number.isFinite(row.flowWon) && row.flowWon > 0)
     .toSorted((a, b) => b.flowWon - a.flowWon)
     .slice(0, limit);
 }
 
-export type HomeNavSection =
-  | "indices"
-  | "flow"
-  | "ranking"
-  | "move-reasons"
-  | "themes"
-  | "investors"
-  | "etf"
-  | "community"
-  | "workspace";
+export function formatFlowBasis(toDate: string | null, days: number): string {
+  const match = toDate === null ? null : /^\d{4}-?(\d{2})-?(\d{2})$/.exec(toDate);
+  return match === null ? `최근 ${days}거래일` : `${Number(match[1])}월 ${Number(match[2])}일까지 ${days}거래일`;
+}
+
+export type HomeNavSection = "flow" | "sectors" | "ranking" | "move-reasons" | "themes" | "investors";
 
 export interface HomeNavItem {
   readonly id: HomeNavSection;
@@ -603,20 +378,17 @@ export interface HomeNavItem {
 }
 
 const HOME_NAV_ITEMS: readonly HomeNavItem[] = [
-  { id: "indices", label: "시장 요약" },
   { id: "flow", label: "자금 흐름" },
+  { id: "sectors", label: "업종" },
   { id: "ranking", label: "순위" },
   { id: "move-reasons", label: "등락 이유" },
   { id: "themes", label: "테마" },
-  { id: "investors", label: "수급" },
-  { id: "etf", label: "ETF" },
-  { id: "community", label: "커뮤니티" },
+  { id: "investors", label: "수급·ETF" },
 ];
 
-const HOME_NAV_SIGNED_OUT_ITEMS: readonly HomeNavItem[] = [...HOME_NAV_ITEMS, { id: "workspace", label: "작업 영역" }];
+const HOME_NAV_SIGNED_OUT_ITEMS: readonly HomeNavItem[] = HOME_NAV_ITEMS.filter((item) => item.id !== "move-reasons");
 
-export const homeNavItems = (signedOut: boolean): readonly HomeNavItem[] =>
-  signedOut ? HOME_NAV_SIGNED_OUT_ITEMS : HOME_NAV_ITEMS;
+export const homeNavItems = (signedOut: boolean): readonly HomeNavItem[] => (signedOut ? HOME_NAV_SIGNED_OUT_ITEMS : HOME_NAV_ITEMS);
 
 export interface HomeSectionTop {
   readonly id: HomeNavSection;
