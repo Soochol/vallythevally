@@ -269,7 +269,7 @@ export function ConvictionRadar({
   return (
     <section className="etf-card etf-acc-radar" aria-label="컨빅션 버블 레이더">
       <div className="etf-card-head">
-        <h3>컨빅션 버블 레이더</h3>
+        <h3 className="page-section-title">컨빅션 버블 레이더</h3>
         <div className="etf-radar-legend">
           {legend.map((item) => (
             <span key={item.tone} data-tone={item.tone}>

@@ -29,7 +29,7 @@
   padding: 0 var(--s2);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
-  background: var(--surface);
+  background: var(--page-well);
   color: var(--text-3);
 }
 
@@ -93,9 +93,6 @@
 .bl-list {
   display: flex;
   flex-direction: column;
-  padding: var(--s1) 0;
-  border-radius: var(--r-l);
-  background: var(--surface);
 }
 
 .bl-row {
@@ -103,10 +100,12 @@
   grid-template-columns: 36px minmax(0, 1fr) 200px 96px 64px 104px;
   align-items: center;
   column-gap: var(--s3);
-  width: 100%;
+  width: calc(100% + var(--s2) * 2);
   height: 40px;
-  padding: 0 var(--s3);
+  margin-inline: calc(var(--s2) * -1);
+  padding: 0 var(--s2);
   border: 0;
+  border-radius: var(--r-m);
   background: transparent;
   color: var(--text);
   font-family: inherit;
@@ -207,10 +206,7 @@
 }
 
 .bl-split {
-  display: grid;
   flex: 1;
-  grid-template-columns: 420px minmax(0, 1fr);
-  gap: var(--s3);
   min-height: 0;
 }
 
@@ -220,8 +216,16 @@
   overflow-y: auto;
 }
 
-.bl-read {
-  border-radius: var(--r-l);
+.bl-split > .bl-list {
+  margin-inline: calc(var(--s2) * -1);
+  padding-inline: var(--s2);
+}
+
+.bl-split .bl-mini {
+  width: calc(100% + var(--s2) * 2);
+  margin-inline: calc(var(--s2) * -1);
+  padding-inline: var(--s2);
+  border-radius: var(--r-m);
 }
 
 .bl-read .board-detail {
@@ -308,21 +312,20 @@
   overflow-y: auto;
 }
 
-.board-sheet-list .bl-mini {
-  border-radius: 0;
-}
-
 .board-sheet-detail {
   padding: var(--s3);
 }
 
 .board-sheet-detail .board-detail {
+  gap: var(--s4);
   max-width: none;
 }
 
 .board-sheet-detail .board-detail-card,
 .board-sheet-detail .board-comments-card {
   padding: var(--s3);
+  border-top: 0;
+  border-radius: var(--r-l);
   background: var(--bg);
 }
 
@@ -334,7 +337,7 @@
 .board-detail {
   display: flex;
   flex-direction: column;
-  gap: var(--s4);
+  gap: var(--s5);
   max-width: 820px;
   width: 100%;
 }
@@ -349,10 +352,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--s3);
-  padding: var(--s4);
-  border: 0;
-  border-radius: var(--r-l);
-  background: var(--surface);
+}
+
+.board-comments-card {
+  padding-top: var(--s5);
+  border-top: 1px solid var(--line);
 }
 
 .board-detail-tags {

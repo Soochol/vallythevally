@@ -201,7 +201,7 @@ function ContributorsSection({
     return (
       <section className="etf-card etf-acc-detail" data-empty="true" aria-label="참여 ETF 인스펙터">
         <div className="etf-card-head">
-          <h3>참여 ETF 인스펙터</h3>
+          <h3 className="page-section-title">참여 ETF 인스펙터</h3>
         </div>
         <p className="etf-acc-insp-empty">
           버블이나 순위표 행을 고르면 참여 ETF와 비중 변화가 여기에 고정됩니다
@@ -231,7 +231,7 @@ function ContributorsSection({
       data-detail-for={row.code}
     >
       <div className="etf-card-head">
-        <h3>
+        <h3 className="page-section-title">
           {row.name} {copy.contribRegionVerb} ETF · {contributors.length}개
         </h3>
         <button type="button" className="btn btn-sm" aria-label="선택 해제" onClick={onClose}>
@@ -836,7 +836,7 @@ export function AccumulationTab({ state, onChange, onOpenFund, onOpenReverse }: 
             )}
             <section className="etf-card etf-acc-table" aria-label={copy.tableSectionLabel}>
               <div className="etf-card-head">
-                <h3>
+                <h3 className="page-section-title">
                   {copy.tableHeading} ·{" "}
                   {visibleTableRows.length === filteredRows.length
                     ? `${filteredRows.length}종목`

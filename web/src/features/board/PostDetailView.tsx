@@ -261,7 +261,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
           {closeButton}
         </div>
 
-        <h2 className="board-detail-title">{post.title || "제목 없음"}</h2>
+        <h2 className="board-detail-title page-section-title">{post.title || "제목 없음"}</h2>
 
         <div className="board-detail-meta">
           <CommunityAuthorMeta
@@ -406,7 +406,7 @@ export function PostDetailView({ postId, onBack, showBack = true, onClose }: Pos
       </article>
 
       <section className="board-comments-card" aria-label="댓글">
-        <h3 className="board-comments-title">
+        <h3 className="board-comments-title page-part-title">
           댓글 <span className="num">{comments.length}</span>
         </h3>
 

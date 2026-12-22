@@ -36,7 +36,7 @@ export function FundBar({
       <header className="etf-card etf-entity-bar" data-kind="bar">
         <div className="etf-entity-id">
           <div className="etf-entity-title">
-            <h2>{fallback.name}</h2>
+            <h2 className="page-section-title">{fallback.name}</h2>
             <Badge tone="neutral">KRX 전종목 확장</Badge>
           </div>
           <div className="etf-entity-sub">
@@ -69,7 +69,7 @@ export function FundBar({
     <header className="etf-card etf-entity-bar" data-kind="bar">
       <div className="etf-entity-id">
         <div className="etf-entity-title">
-          <h2>{fund.name}</h2>
+          <h2 className="page-section-title">{fund.name}</h2>
           <Badge tone={fund.style === "active" ? "accent" : "neutral"}>
             {fund.style === "active" ? "액티브" : "패시브"}
           </Badge>

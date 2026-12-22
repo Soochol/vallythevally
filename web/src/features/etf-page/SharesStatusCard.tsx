@@ -17,7 +17,7 @@ export function SharesNotConfiguredCard({ onOpenAccumulation }: { onOpenAccumula
     <section className="etf-shares-setup etf-card-wide" aria-label="KRX Open API 설정 안내">
       <div className="etf-shares-setup-copy">
         <Badge tone="warning">KRX Open API 미설정</Badge>
-        <h3>ETF 상장좌수 · 자금 유출입 수집이 꺼져 있습니다</h3>
+        <h3 className="page-section-title">ETF 상장좌수 · 자금 유출입 수집이 꺼져 있습니다</h3>
         <p>
           상장좌수(LIST_SHRS)와 순자산총액(INVSTASST_NETASST_TOTAMT)은 한국거래소 공식 Open API(etf_bydd_trd)에서 수집합니다.
           인증키가 없으면 이 탭만 안내 상태로 표시되며 기존 ETF 기능은 정상 동작합니다.

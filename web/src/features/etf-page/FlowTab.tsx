@@ -543,7 +543,7 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
 
           <section className="etf-card etf-card-wide" aria-label="설정·환매 상위 비교">
             <div className="etf-card-head">
-              <h3>
+              <h3 className="page-section-title">
                 {windowDays}일 설정·환매 TOP
                 <HelpTip
                   label="추정 순자금 유출입 설명"
@@ -575,7 +575,7 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
 
           <section className="etf-card etf-card-wide" aria-label="자금 유출입 순위">
             <div className="etf-card-head">
-              <h3>자금 유출입 상세 순위 ({sortedRows.length}개)</h3>
+              <h3 className="page-section-title">자금 유출입 상세 순위 ({sortedRows.length}개)</h3>
               <span className="etf-table-hint">행 클릭: 그 ETF의 좌수·자금</span>
             </div>
             <div className="etf-table-wrap">

@@ -9,7 +9,7 @@
 | 면 3단 | `--surface` `--raised` `--overlay` | 창 · 올린 면(버튼·고른 조각) · 뜨는 면. 차트 바탕 `--chart-bg`는 창 면과 같은 값이고, 창 면은 작업 영역 바탕 `--page-bg`보다 1.04~1.06:1만큼 밝다. 창은 테두리 없이 면 대비와 8px 간격(`--island-gap: var(--s2)`, `DOCK_GAP = 8`)으로 나눈다([ADR 0089](../adr/0089-windows-share-one-surface-slightly-lighter-than-the-workspace.md)). |
 | 선 3단 | `--line-subtle` `--line` `--line-strong` | 열 머리 밑줄·표 묶음 경계(가로 격자 `--grid-h` 농도) · 입력과 뜨는 면 가장자리, 관심종목 칸 사이 · 고른 고리. 간격이나 면 대비로 나뉘는 곳에는 선을 두지 않는다. |
 | 글자색 3단 | `--text` `--text-2` `--text-3` | `--text`(제목·값·본문 강조) · `--text-2`(본문·보조 값·축 눈금·범례·보합 값) · `--text-3`(이름표·단위·설명·열 머리). `--accent`는 면·선·초점 고리용 잉크이며 글자색으로 쓰지 않는다. |
-| 페이지 바탕 | `--page-bg` | 차트 작업 화면과 카드 없는 페이지, 그 둘레(상단 막대·옆 막대·상태 줄)의 바탕(다크 `#0F1215`, 화이트 `#F9FAFB`). 그 위 종목 찾기 칸은 `--raised`. 입력 칸처럼 파인 자리와 홈·운영·휴대폰의 바탕은 `--bg`다. |
+| 페이지 바탕 | `--page-bg` `--page-well` | 차트 작업 화면과 카드 없는 페이지, 그 둘레(상단 막대·옆 막대·상태 줄)의 바탕(다크 `#0F1215`, 화이트 `#F9FAFB`). 그 위 종목 찾기 칸은 `--raised`. 입력 칸처럼 파인 자리와 홈·운영·휴대폰의 바탕은 `--bg`다. 카드 없는 페이지에 남기는 옅은 면은 `--text` 5%를 `--page-bg`에 섞은 `--page-well`이다. |
 | 비활성 글자색 | `--text-off` | 누를 수 없는 조작부. 투명도로 흐리지 않는다. 읽어야 하는 잠긴 입력 묶음은 `--text-3`. |
 | 뜻 색 | `--up` `--down` `--success` `--warning` `--danger` | 등락 방향과 상태에만. |
 | 캔들 색 | `--candle-up` `--candle-down` `--candle-up-dim` `--candle-down-dim` `--candle-up-vol-dim` `--candle-down-vol-dim` | 캔들과 거래량 막대. 두 테마 모두 `--candle-up`·`--candle-down`은 `--up`·`--down`의 별칭이다. 라이트 등락색은 글자 대비 4.5:1 대신 3:1을 지킨다([ADR 0106](../adr/0106-direction-colors-are-the-candle-colors-in-both-themes.md)). 복기 재생 시각 뒤 봉에 쓰는 `*-dim` 4개는 캔들 색을 차트 바탕 `--chart-bg`와 sRGB 비율(캔들 30%, 거래량 14%)로 섞은 불투명 단색이다. |
@@ -62,15 +62,17 @@
 
 ## 카드 없는 페이지
 
-[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 지금은 시장 종합이 켜져 있다. 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
+[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 시장 종합, ETF, 게시판, 요청사항이 켜져 있다. 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
 
 | 항목 | 규칙 |
 | --- | --- |
 | 바탕 | 페이지와 둘레가 모두 `--page-bg`다([`pageRail.css`](../../web/src/features/page-rail/pageRail.css)). 페이지 안의 `--bg`도 이 값이고, 차트 작업 화면도 같은 값을 쓴다. 전역 `--bg`·`--surface`·`--chart-bg`는 그대로다. |
 | 폭 | 본문은 1656px까지 넓어지고 가운데에 놓인다. `fullWidth` 페이지도 같다. 페이지 제목 시작선은 본문 왼쪽 선과 같다. |
-| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. |
-| 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. |
+| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커져, 같은 부품을 쓰는 소통 판은 판의 제목 크기를 지킨다. |
+| 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. ETF와 게시판 글은 선 위아래가 모두 24px이다. 나란히 놓인 구획은 줄 위에 선 하나만 두고, 좁아져 쌓이면 구획마다 선을 둔다. |
+| 목록과 내용 | 두 칸을 `.page-split`으로 묶으면 사이에 1px `--line` 세로선이 선다. 목록 폭은 `--page-split-list`, 두 칸 사이는 `--page-split-gap`이다. ETF 목록을 접거나 한 칸으로 줄면 선이 없다. |
 | 상자 | 면, 안쪽 여백, 테두리를 두지 않는다. 구획 안 묶음은 32px 간격으로 나눈다. |
+| 옅은 면 | 입력 칸, 안내 줄, 댓글과 요청 대화 말풍선, ETF 핵심 컨빅션 카드는 `--page-well`이다. `.page-split` 안에서는 `--bg`가 이 값이라 파인 면이 바탕에 묻히지 않는다. ETF의 렌즈 줄·그래프 바탕은 `--etf-inset`, 떠 있는 비교 바구니는 `--raised`를 쓴다. |
 | 시작선 | 1440×900에서 글자와 조작부의 왼쪽 시작선은 20px 하나다. 누르는 줄은 글자를 이 선에 두고 고른 면과 올린 면만 바깥으로 8px 내민다. |
 
 ## 뜨는 틀과 고르기 단추
@@ -116,6 +118,6 @@
 | `src/styles/selRing.test.ts` | 고른 표시에 밑줄·왼쪽 띠가 없다 |
 | `src/styles/scrollbar.test.ts` | 스크롤바 모양이 `index.css` 한 곳에만 있다 |
 | `src/styles/disabledStyle.test.ts` | 비활성은 투명도 대신 색 |
-| `e2e/design-audit.spec.ts` | 작업 영역과 다섯 페이지 24개 탭·보기의 테두리 변·조작부 높이 가짓수·600 굵기 상한, 작업 영역 등락색 글자, 페이지 왼쪽 기준선(카드 없는 페이지는 하나, 나머지는 둘) |
-| `e2e/cardless-page.spec.ts` | 카드 없는 페이지와 차트 작업 화면이 함께 쓰는 바탕과 둘레, 뼈대 화면과 홈의 바탕, 상자 없음, 제목 크기·굵기, 본문 폭 |
+| `e2e/design-audit.spec.ts` | 작업 영역과 일곱 페이지 27개 탭·보기의 테두리 변·조작부 높이 가짓수·600 굵기 상한, 작업 영역 등락색 글자, 페이지 왼쪽 기준선(카드 없는 페이지는 하나, 나머지는 둘) |
+| `e2e/cardless-page.spec.ts` | 카드 없는 네 페이지와 차트 작업 화면이 함께 쓰는 바탕과 둘레, 뼈대 화면과 홈의 바탕, 상자 없음, 제목 크기·굵기, 본문 폭, 목록과 내용 사이 세로선, ETF 겹침의 가로선 간격, 요청사항 두 제목의 높이, 옆에 연 소통 판의 제목 크기 |
 | `e2e/control-density.spec.ts` | 조작부 높이 고정과 밀도별 줄·여백 |

@@ -271,7 +271,7 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
         continue;
       }
       if (insideRecordedControl(element) || isHidden(element)) continue;
-      if (element.matches(".mk-swatch")) {
+      if (element.matches(".mk-swatch, .ui-badge")) {
         const box = element.getBoundingClientRect();
         if (isInViewport(box) && !isClipped(box, element.parentElement)) {
           items.push({

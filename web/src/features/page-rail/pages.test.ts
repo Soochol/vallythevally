@@ -30,8 +30,8 @@ test("모르는 주소와 수집기 주소는 페이지가 아니다", () => {
   expect(pageOfPath("/accumulate")).toBeNull();
 });
 
-test("카드 없는 모양은 시장 종합만 켠다", () => {
-  expect(ALL_PAGES.map((page) => page.id).filter(isCardlessPage)).toEqual(["market"]);
+test("카드 없는 모양은 시장 종합·ETF·게시판·요청사항만 켠다", () => {
+  expect(ALL_PAGES.map((page) => page.id).filter(isCardlessPage)).toEqual(["market", "etf", "board", "requests"]);
 });
 
 test("페이지 바탕은 차트 작업 화면과 카드 없는 페이지가 함께 쓴다", () => {

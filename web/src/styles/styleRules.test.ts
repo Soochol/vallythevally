@@ -703,10 +703,10 @@ describe("카드 없는 페이지 제목 규칙", () => {
 
   it("세 제목의 크기나 굵기가 다르거나 규칙이 없으면 잡는다", () => {
     expect(findPageTitleViolations([titleSheet()], TOKENS_PATH)).toEqual([]);
-    const changed = titleSheet({ "[data-cardless] .page-section-title": "font-size: var(--fs-h); font-weight: 600;", "[data-cardless] .page-part-title": "" });
+    const changed = titleSheet({ "[data-cardless] .page-stage .page-section-title": "font-size: var(--fs-h); font-weight: 600;", "[data-cardless] .page-stage .page-part-title": "" });
     expect(findPageTitleViolations([changed], TOKENS_PATH).map((violation) => violation.detail)).toEqual([
-      "[data-cardless] .page-section-title: var(--fs-h) 600 (기대: var(--fs-section) 700)",
-      "[data-cardless] .page-part-title: 없음 없음 (기대: var(--fs-part) 700)",
+      "[data-cardless] .page-stage .page-section-title: var(--fs-h) 600 (기대: var(--fs-section) 700)",
+      "[data-cardless] .page-stage .page-part-title: 없음 없음 (기대: var(--fs-part) 700)",
     ]);
   });
 

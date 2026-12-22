@@ -163,7 +163,7 @@ function HoldingsTab({
     <>
       <section className="etf-card" aria-label="트리맵">
         <div className="etf-card-head">
-          <h3>전 종목 트리맵</h3>
+          <h3 className="page-section-title">전 종목 트리맵</h3>
           <Segmented
             label="트리맵 렌즈"
             mode="pressed"
@@ -190,12 +190,12 @@ function HoldingsTab({
         />
       </section>
       <section className="etf-card" aria-label="누적 비중">
-        <h3>누적 비중 곡선</h3>
+        <h3 className="page-section-title">누적 비중 곡선</h3>
         <CumulativeCurve curve={ranked} hoveredCode={hoveredCode} />
       </section>
       <section className="etf-card etf-card-wide" aria-label="구성 표">
         <div className="etf-card-head">
-          <h3>구성 표</h3>
+          <h3 className="page-section-title">구성 표</h3>
           <span className="etf-table-hint">행 클릭: 연동 차트로 보내기</span>
         </div>
         <HoldingsTable

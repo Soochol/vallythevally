@@ -226,9 +226,9 @@ export function RequestsPage() {
           </button>
         }
       >
-        <div className="rq-split">
+        <div className="rq-split page-split">
           <div className="rq-list" aria-label="내 요청 목록">
-            <div className="rq-list-top">내 요청</div>
+            <div className="rq-list-top page-part-title">내 요청</div>
             {renderListRows()}
           </div>
           <div className="rq-pane">

@@ -167,7 +167,7 @@ function Timeline({
   return (
     <section className="etf-card etf-card-wide" aria-label="날짜 쌍 타임라인">
       <div className="etf-card-head">
-        <h3>수집한 날짜 쌍 · 최근순</h3>
+        <h3 className="page-section-title">수집한 날짜 쌍 · 최근순</h3>
         {rangePair !== null && (
           <Chip pressed={fullRange} onPressedChange={onToggleFullRange}>
             전체 구간 ({rangePair.before} → {rangePair.after})
@@ -494,7 +494,7 @@ function Changes({
       </ControlBar>
       <section className="etf-card etf-card-wide" aria-label="종목별 증감">
         <div className="etf-card-head">
-          <h3>종목별 증감 · {sorted.length}종목</h3>
+          <h3 className="page-section-title">종목별 증감 · {sorted.length}종목</h3>
           <span className="etf-table-hint">행 클릭: 연동 차트로 보내기</span>
         </div>
         <div className="etf-table-wrap">

@@ -296,7 +296,7 @@ function DesktopBoardView({
         )}
 
         {postId !== null ? (
-          <div className="bl-split" data-testid="board-split">
+          <div className="bl-split page-split" data-testid="board-split">
             <div ref={splitListRef} className="bl-list" data-testid="board-list">
               {isPending ? (
                 <Skeleton label="게시글을 불러오는 중" shape="row" rows={8} />

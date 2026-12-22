@@ -71,7 +71,7 @@ describe("척도 밖 값 규칙", () => {
     expect(sheet(titles)).toEqual({});
     expect(sheet(titles, "/src/features/x/x.css")).toEqual({ "bold-weight": 3 });
     expect(sheet(`${titles} .page-section-title { font-weight: 700; } .other { font-weight: 700; }`)).toEqual({ "bold-weight": 2 });
-    expect(sheet("[data-cardless] .page-part-title { font-weight: 800; padding: 3px; }")).toEqual({ "bold-weight": 1, "raw-spacing": 1 });
+    expect(sheet("[data-cardless] .page-stage .page-part-title { font-weight: 800; padding: 3px; }")).toEqual({ "bold-weight": 1, "raw-spacing": 1 });
   });
 
   it("이름 없는 겹침 순서를 센다", () => {

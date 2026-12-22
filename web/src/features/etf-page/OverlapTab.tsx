@@ -59,7 +59,7 @@ function UniqueBetColumn({
   const shown = showAll ? items : items.slice(0, UNIQUE_VISIBLE);
   return (
     <section className="etf-card etf-alpha-side" data-side={tone} aria-label={`${fundName} 고유 베팅`}>
-      <h3>
+      <h3 className="page-part-title">
         {fundName} 고유 베팅 · {items.length}종목
       </h3>
       {items.length === 0 ? (
@@ -126,7 +126,7 @@ function ButterflyCard({
       className={wide ? "etf-card etf-card-wide" : "etf-card etf-alpha-center"}
       aria-label="공통 종목 나비 막대"
     >
-      <h3>
+      <h3 className={wide ? "page-section-title" : "page-part-title"}>
         {a.fund.name} × {b.fund.name} · 겹침 {formatPercent(overlap)} · 공통 {common.length}종목
       </h3>
       {common.length === 0 ? (
@@ -196,7 +196,7 @@ function PairSummaryCard({
   return (
     <section className="etf-card" aria-label="겹침 대비 차별화 요약">
       <div className="etf-card-head">
-        <h3>
+        <h3 className="page-section-title">
           {a.fund.name} × {b.fund.name}
         </h3>
         <Segmented
@@ -305,7 +305,7 @@ export function OverlapTab({
       <div className="etf-overlap-top etf-card-wide">
         <section className="etf-card" aria-label="겹침 행렬 카드">
           <div className="etf-card-head">
-            <h3>
+            <h3 className="page-section-title">
               겹침 비율
               <HelpTip
                 label="겹침 비율 설명"

@@ -827,6 +827,39 @@
 .phone-etf-root .etf-card {
   max-width: 100%;
   overflow-x: hidden;
+  padding: var(--s3) var(--win-pad-x);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+
+.phone-etf-root .etf-card h3 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 500;
+}
+
+.phone-etf-root .etf-overlap-top,
+.phone-etf-root .etf-alpha-grid {
+  gap: var(--s3);
+}
+
+.phone-etf-root .etf-shares-setup {
+  gap: var(--s4);
+  padding: var(--s4);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+
+.phone-etf-root .etf-shares-setup-copy h3 {
+  margin: var(--s1) 0 var(--s2);
+  color: var(--text);
+  font-size: var(--fs-l);
+  font-weight: 500;
+}
+
+.phone-etf-root .etf-shares-banner[data-tone="info"] {
+  background: color-mix(in srgb, var(--series-1) 10%, var(--surface));
 }
 
 .phone-etf-root .etf-table-wrap {
