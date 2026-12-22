@@ -161,10 +161,10 @@ export function ChartCell({ cellId, status, onStatus }: Props) {
   }, [windowVisible]);
 
   useEffect(() => {
-    if (crosshairScope === null || !ctl.current || !chartEl.current) return;
+    if (crosshairScope === null || !ctl.current) return;
     const key = crosshairGroupKey(crosshairScope, `${layoutSession}:${layoutId}`, cell);
     if (key === null) return;
-    return crosshairSync.connect(key, ctl.current, chartEl.current);
+    return crosshairSync.connect(key, ctl.current);
   }, [cellId, layoutId, layoutSession, crosshairScope, cell.symbol, cell.link]);
 
   useEffect(() => {

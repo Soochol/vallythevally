@@ -71,36 +71,35 @@ export function matchingBarTime(source: BarInterval, follower: { period: Period;
   return containing && source.start < barInterval(containing.t, period).end ? containing.t : null;
 }
 
-type ParticipantElement = Pick<HTMLElement, "isConnected" | "clientWidth" | "clientHeight" | "checkVisibility">;
-
-export function crosshairVisible(element: ParticipantElement): boolean {
+export function crosshairVisible(element: Pick<HTMLElement, "isConnected" | "clientWidth" | "clientHeight" | "checkVisibility">): boolean {
   return element.isConnected && element.clientWidth > 0 && element.clientHeight > 0 && element.checkVisibility();
 }
 
 interface Participant {
   subscribePointedBar(listener: (bar: PointedBar) => void): () => void;
   showSyncedCrosshair(bar: PointedBar): void;
+  canShowCrosshair(): boolean;
 }
 
-type Lease = { controller: Participant; element: ParticipantElement };
+type Lease = { controller: Participant };
 type Group = { participants: Set<Lease>; owner: Lease | null };
 
 export class CrosshairSync {
   private readonly groups = new Map<string, Group>();
 
-  connect(key: string, controller: Participant, element: ParticipantElement): () => void {
+  connect(key: string, controller: Participant): () => void {
     const group = this.groups.get(key) ?? { participants: new Set<Lease>(), owner: null };
     this.groups.set(key, group);
-    const lease = { controller, element };
+    const lease = { controller };
     group.participants.add(lease);
     const unsubscribe = controller.subscribePointedBar((bar) => {
       if (!group.participants.has(lease)) return;
       if (group.participants.size === 1 && group.owner === null) return;
-      const pointed = crosshairVisible(element) ? bar : null;
+      const pointed = controller.canShowCrosshair() ? bar : null;
       if (pointed === null && group.owner !== lease) return;
       group.owner = pointed === null ? null : lease;
       for (const peer of group.participants) {
-        peer.controller.showSyncedCrosshair(peer !== lease && crosshairVisible(peer.element) ? pointed : null);
+        peer.controller.showSyncedCrosshair(peer !== lease && peer.controller.canShowCrosshair() ? pointed : null);
       }
     });
     return () => {

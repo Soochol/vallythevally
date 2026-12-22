@@ -5,6 +5,7 @@ import type { Period } from "../../api/generated/Period";
 import type { ProgramSeriesPoint } from "../../api/generated/ProgramSeriesPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { MINUS } from "../../lib/format";
+import { kstDay } from "../../lib/kst";
 import { kstDateOf } from "../barJump";
 import { isIntraday } from "../../lib/time";
 import type { FlowUnit, InvestorFlowSpec, ProgramFlowSpec } from "./kinds";
@@ -205,11 +206,11 @@ export function buildProgramFlowSeries(
   if (intraday) {
     let prevHad = true;
     let prevShareHad = true;
-    let prevDay: KstDate | null = null;
+    let prevDay: number | null = null;
     let prevCum: number | null = null;
 
     const visit = (t: UnixSeconds, pt: ProgramSeriesPoint) => {
-      const day = kstDateOf(t);
+      const day = kstDay(t);
       const cumVal = spec.unit === "shares" ? pt.netBuyQty : pt.netBuyAmountMillionWon / 100;
       const barVal = prevDay === day && prevCum !== null ? cumVal - prevCum : cumVal;
       prevDay = day;

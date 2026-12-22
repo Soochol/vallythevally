@@ -141,6 +141,7 @@ export class ChartController {
   private readonly drawingTargetListeners = new Set<() => void>();
   private pointerOwnsCrosshair = false;
   private elVisible = false;
+  private elHeight = 0;
   private hovered = false;
   get venueAnchor(): HTMLElement { return this.legend.venueAnchor; }
   get symbolAnchor(): HTMLElement { return this.legend.symbolAnchor; }
@@ -192,6 +193,7 @@ export class ChartController {
     this.tokens = deps.tokens;
     this.onStatus = deps.onStatus;
     this.elVisible = crosshairVisible(el);
+    this.elHeight = el.clientHeight;
     this.legendScheduler = new LegendScheduler({
       el,
       chart: () => this.chart,
@@ -372,7 +374,7 @@ export class ChartController {
       this.tokens,
     );
     this.matchedDayCoordinator.attach(this.main.api);
-    this.crosshairMarker = new CrosshairMarker({ element: el, chart: this.chart, bars: () => this.bars, period: () => this.period() });
+    this.crosshairMarker = new CrosshairMarker({ element: el, chart: this.chart, bars: () => this.bars, period: () => this.period(), visible: () => this.canShowCrosshair(), height: () => this.elHeight });
     el.addEventListener("pointerenter", this.onPointerEnter);
     el.addEventListener("pointermove", this.onPointerMove, { passive: true });
     el.addEventListener("pointerleave", this.onPointerLeave);
@@ -586,7 +588,7 @@ export class ChartController {
       if (p.sourceEvent) this.pointerOwnsCrosshair = true;
       if (this.pointedListeners.size === 0 || !this.pointerOwnsCrosshair) return;
       const bar = this.hoverIndex === null ? undefined : this.bars[this.hoverIndex];
-      const onChart = p.point !== undefined && this.elVisible && this.el.isConnected;
+      const onChart = p.point !== undefined && this.canShowCrosshair();
       if (onChart && bar !== undefined) this.emitPointedBar(barInterval(bar.t, this.period()), bar.c);
       else this.emitPointedBar(null, null, onChart && p.point !== undefined && this.isAfterLastBar(p.point.x));
     });
@@ -757,6 +759,10 @@ export class ChartController {
     };
   }
 
+  canShowCrosshair(): boolean {
+    return this.elVisible && this.el.isConnected;
+  }
+
   showSyncedCrosshair(bar: PointedBar): void {
     this.crosshairMarker.show(bar);
   }
@@ -880,6 +886,7 @@ export class ChartController {
 
   private readonly refreshVisibility = (): void => {
     this.elVisible = crosshairVisible(this.el);
+    this.elHeight = this.el.clientHeight;
     if (!this.elVisible) {
       this.setHovered(false);
       this.clearPointedBar();

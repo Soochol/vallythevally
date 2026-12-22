@@ -47,7 +47,7 @@ afterEach(() => {
 });
 
 describe("CrosshairMarker", () => {
-  test("skips host visibility reads when hidden and caches label width across repeated refreshes on the same bar", () => {
+  test("never reads host layout and caches label width across repeated refreshes on the same bar", () => {
     const created: FakeNode[] = [];
     vi.stubGlobal("document", {
       createElement: () => {
@@ -79,6 +79,8 @@ describe("CrosshairMarker", () => {
       chart,
       bars: () => BARS,
       period: () => "1m",
+      visible: () => true,
+      height: () => 500,
     });
     const [root, line, label] = created as [FakeNode, FakeNode, FakeNode];
 
@@ -90,6 +92,7 @@ describe("CrosshairMarker", () => {
     marker.show(barInterval(NINE, "1m"));
     expect(root.hidden).toBe(false);
     expect(line.style.left).toBe("240px");
+    expect(line.style.height).toBe("472px");
     expect(label.offsetWidthReads).toBe(1);
 
     marker.refresh();
@@ -101,9 +104,8 @@ describe("CrosshairMarker", () => {
 
     marker.show(null);
     expect(root.hidden).toBe(true);
-    const readsBeforeIdle = layoutReads;
     marker.refresh();
-    expect(layoutReads).toBe(readsBeforeIdle);
+    expect(layoutReads).toBe(0);
 
     marker.dispose();
   });

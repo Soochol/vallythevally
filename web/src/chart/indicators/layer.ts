@@ -811,6 +811,7 @@ export class IndicatorLayer {
   }
 
   private writeFlowLine(s: Shown, line: Line, points: Point[], tail: boolean): void {
+    if (tail && line.points === points && !this.replayFuture.isActive()) return;
     if (tail && this.redrawTail(line, s.config, points)) return;
     line.points = points;
     this.queue.push(line, { op: "set", points });

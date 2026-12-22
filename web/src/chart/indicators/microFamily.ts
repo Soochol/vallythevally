@@ -841,7 +841,7 @@ export class MicroIndicatorController {
       && cached.rev === this.programRev
       && cached.bars === bars
       && cached.barsLen === bars.length
-      && cached.lastBar === lastBar
+      && (isIntraday(period) ? cached.lastBar?.t === lastBar?.t : cached.lastBar === lastBar)
       && cached.period === period
       && cached.regularHoursOnly === regularHoursOnly
       && cached.spec === config.spec
@@ -957,7 +957,7 @@ export class MicroIndicatorController {
       && cached.rev === this.foreignBrokerRev
       && cached.bars === bars
       && cached.barsLen === bars.length
-      && cached.lastBar === lastBar
+      && cached.lastBar?.t === lastBar?.t
       && cached.period === period
       && cached.regularHoursOnly === regularHoursOnly
       && cached.spec === config.spec
