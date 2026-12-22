@@ -140,7 +140,6 @@
 .od-preset[data-side-tone=buy][data-picked] { background:var(--up-soft); border-color:color-mix(in srgb, var(--up) 45%, transparent); color:var(--up); font-weight:600; }
 .od-preset[data-side-tone=sell]:not([data-picked]):hover:not(:disabled) { background:color-mix(in srgb, var(--down) 8%, transparent); border-color:transparent; color:var(--down); }
 .od-preset[data-side-tone=sell][data-picked] { background:var(--down-soft); border-color:color-mix(in srgb, var(--down) 45%, transparent); color:var(--down); font-weight:600; }
-.od-preset[data-ref-close] { box-shadow:inset 0 -2px 0 color-mix(in srgb, var(--warning) 70%, transparent); }
 .od-footer .mw-footer-side > b { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .od .mw-qty { container:qty / inline-size; }
 @container qty (width < 90px) {

@@ -85,10 +85,10 @@ describe("intradayChart", () => {
     expect(presentKeys(chart)).toEqual(["foreign", "institution", "individual"]);
   });
 
-  it("가로축은 정규장 전체이다", () => {
+  it("가로축은 확장 거래 시간 08:00~20:00 전체이다", () => {
     const chart = intradayChart(DAY, POINTS, [])!;
     const spot = linesRange(chart, ["foreign", "individual"]);
-    expect([chart.markLabel(spot.from), chart.markLabel(spot.to), spot.min, spot.max]).toEqual(["09:00", "15:30", -200, 300]);
+    expect([chart.markLabel(spot.from), chart.markLabel(spot.to), spot.min, spot.max]).toEqual(["08:00", "20:00", -200, 300]);
   });
 
   it("기관 세부와 차익·비차익 선을 읽고 비어 있는 세부는 선이 없다", () => {
@@ -102,12 +102,43 @@ describe("intradayChart", () => {
     expect(presentKeys(intradayChart(DAY, POINTS, [])!)).not.toContain("bank");
   });
 
-  it("지수 선은 그날 정규장 분봉만 쓰고 그 시각까지의 마지막 값을 읽는다", () => {
-    const chart = intradayChart(DAY, POINTS, [bar(at("15:30", "2026-11-06"), 2_500), bar(at("09:00"), 2_600), bar(at("09:02"), 2_610), bar(at("15:45"), 2_700)])!;
-    expect(chart.levels.map((level) => level.value)).toEqual([2_600, 2_610]);
+  it("지수 선은 그날 정규장 분봉(09:00~15:30)만 쓰고 그 시각까지의 마지막 값을 읽는다", () => {
+    const chart = intradayChart(
+      DAY,
+      [point("08:00", 10, -10, 0, null), ...POINTS, point("16:00", 400, -300, 100, null)],
+      [
+        bar(at("15:30", "2026-11-06"), 2_500),
+        bar(at("08:30"), 2_580),
+        bar(at("09:00"), 2_600),
+        bar(at("09:02"), 2_610),
+        bar(at("15:30"), 2_650),
+        bar(at("16:00"), 2_700),
+      ],
+    )!;
+    expect(chart.levels.map((level) => ({ label: chart.markLabel(level.at), value: level.value }))).toEqual([
+      { label: "09:00", value: 2_600 },
+      { label: "09:02", value: 2_610 },
+      { label: "15:30", value: 2_650 },
+    ]);
+    expect(chart.stops[0]!.label).toBe("08:00");
+    expect(chart.stops.at(-1)!.label).toBe("16:00");
+    expect(chart.series.foreign.flat().map((p) => chart.markLabel(p.at))).toEqual(["08:00", "09:00", "09:01", "09:02", "09:03", "16:00"]);
     expect(levelAt(chart, at("09:01"))).toBe(2_600);
     expect(levelAt(chart, at("08:59"))).toBeNull();
-    expect(levelsRange(chart, linesRange(chart, ["foreign"]))).toMatchObject({ min: 2_600, max: 2_610 });
+    expect(levelsRange(chart, linesRange(chart, ["foreign"]))).toMatchObject({ min: 2_600, max: 2_650 });
+  });
+
+  it("장전 08:05 표본은 지수 선 없이 08:00~20:00 축으로 그린다", () => {
+    const chart = intradayChart(DAY, [point("08:00", 10, -5, -5, null), point("08:05", 30, -20, -10, null)], [])!;
+    expect(chart.levels).toEqual([]);
+    expect(chart.stops.map((stop) => stop.label)).toEqual(["08:00", "08:05"]);
+    const projection = buildPlotXProjection(chart, linesRange(chart, ["foreign"]), 640);
+    if (projection.kind !== "intraday") throw new Error("expected intraday projection");
+    expect(projection.fold).not.toBeNull();
+    expect(projection.ticks[0]!.label).toBe("08:00");
+    expect(projection.ticks.at(-1)!.label).toBe("20:00");
+    expect(projection.xOf(at("08:00"))).toBe(0);
+    expect(projection.xOf(at("08:05"))).toBeCloseTo((640 - FOLD_WIDTH) * (5 / 15));
   });
 
   it("지수 범위는 전일 종가를 넣으면 넓어지고 지수 선이 없으면 넣은 값도 쓰지 않는다", () => {
@@ -268,8 +299,8 @@ describe("buildPlotXProjection", () => {
       [],
     )!;
 
-  it("09:03 장중 차트는 09:15까지 접어 펼치고 마지막 표본 뒤와 접힌 띠에서 null을 돌려준다", () => {
-    const chart = intradayAt(["09:00", "09:01", "09:02", "09:03"]);
+  it("08:03 장전 차트는 08:15까지 접어 펼치고 마지막 표본 뒤와 접힌 띠에서 null을 돌려준다", () => {
+    const chart = intradayAt(["08:00", "08:01", "08:02", "08:03"]);
     const range = linesRange(chart, ["foreign", "institution", "individual"]);
     const projection = buildPlotXProjection(chart, range, 640);
 
@@ -278,13 +309,13 @@ describe("buildPlotXProjection", () => {
     expect(projection.fold).not.toBeNull();
     expect(projection.fold!.width).toBe(FOLD_WIDTH);
     expect(projection.shownRight).toBe(640 - FOLD_WIDTH);
-    expect(projection.xOf(at("09:00"))).toBe(0);
-    expect(projection.xOf(at("09:03"))).toBeCloseTo((640 - FOLD_WIDTH) * (3 / 15));
-    expect(projection.atOf(projection.xOf(at("09:02")))).toBeCloseTo(at("09:02"));
-    expect(projection.atOf(projection.xOf(at("09:03")) + 60)).toBeNull();
+    expect(projection.xOf(at("08:00"))).toBe(0);
+    expect(projection.xOf(at("08:03"))).toBeCloseTo((640 - FOLD_WIDTH) * (3 / 15));
+    expect(projection.atOf(projection.xOf(at("08:02")))).toBeCloseTo(at("08:02"));
+    expect(projection.atOf(projection.xOf(at("08:03")) + 60)).toBeNull();
     expect(projection.atOf(projection.fold!.x + 10)).toBeNull();
-    expect(projection.ticks[0]!.label).toBe("09:00");
-    expect(projection.ticks.at(-1)!.label).toBe("15:30");
+    expect(projection.ticks[0]!.label).toBe("08:00");
+    expect(projection.ticks.at(-1)!.label).toBe("20:00");
   });
 
   it("09:36 장중 차트는 마지막 표본이 접힘 경계에 맞고 눈금이 서로·접힘 표시와 겹치지 않는다", () => {
@@ -298,8 +329,8 @@ describe("buildPlotXProjection", () => {
     expect(projection.xOf(at("09:36"))).toBeCloseTo(projection.fold!.x);
     expect(projection.atOf(projection.fold!.x)).toBeCloseTo(at("09:36"));
     expect(projection.atOf(projection.fold!.x + 1)).toBeNull();
-    expect(projection.ticks[0]!.label).toBe("09:00");
-    expect(projection.ticks.at(-1)!.label).toBe("15:30");
+    expect(projection.ticks[0]!.label).toBe("08:00");
+    expect(projection.ticks.at(-1)!.label).toBe("20:00");
     for (let i = 1; i < projection.ticks.length; i++) {
       expect(timeLabelsOverlap(projection.ticks[i - 1]!.x, projection.ticks[i]!.x)).toBe(false);
     }
@@ -308,21 +339,45 @@ describe("buildPlotXProjection", () => {
     }
   });
 
-  it("15:10은 640px에서 접힘을 풀고 1200px에서는 접으며, 15:30은 항상 펼친다", () => {
-    const lateChart = intradayAt(["09:00", "12:00", "15:10"]);
+  it("16:00 애프터마켓 차트는 08:00~20:00 축에서 16:00 앞까지 접히고 정규장 지수 선은 09:00~15:30 안에 놓인다", () => {
+    const chart = intradayChart(
+      DAY,
+      [point("08:00", 10, -10, 0, null), point("09:00", 20, -20, 0, null), point("15:30", 100, -80, -20, null), point("16:00", 120, -90, -30, null)],
+      [bar(at("08:30"), 2_590), bar(at("09:00"), 2_600), bar(at("15:30"), 2_650), bar(at("16:00"), 2_660)],
+    )!;
+    const range = linesRange(chart, ["foreign"]);
+    const projection = buildPlotXProjection(chart, range, 640);
+    if (projection.kind !== "intraday") throw new Error("expected intraday projection");
+    expect(projection.fold).not.toBeNull();
+    expect(projection.ticks[0]!.label).toBe("08:00");
+    expect(projection.ticks.at(-1)!.label).toBe("20:00");
+    expect(projection.xOf(at("08:00"))).toBe(0);
+    expect(projection.xOf(at("16:00"))).toBeCloseTo(projection.fold!.x);
+    expect(projection.xOf(chart.levels[0]!.at)).toBeGreaterThan(projection.xOf(at("08:00")));
+    expect(projection.xOf(chart.levels.at(-1)!.at)).toBeLessThan(projection.xOf(at("16:00")));
+  });
+
+  it("19:00은 640px에서 접힘을 풀고 1200px에서는 접으며, 20:00은 항상 펼치고 08:00·14:00·20:00 눈금을 둔다", () => {
+    const lateChart = intradayAt(["08:00", "14:00", "19:00"]);
     const lateRange = linesRange(lateChart, ["foreign"]);
     expect(buildPlotXProjection(lateChart, lateRange, 640).fold).toBeNull();
     const wideLate = buildPlotXProjection(lateChart, lateRange, 1200);
     expect(wideLate.fold).not.toBeNull();
-    expect(wideLate.xOf(at("15:10"))).toBeCloseTo(wideLate.fold!.x);
+    expect(wideLate.xOf(at("19:00"))).toBeCloseTo(wideLate.fold!.x);
 
-    const closeChart = intradayAt(["09:00", "12:00", "15:30"]);
+    const closeChart = intradayAt(["08:00", "14:00", "20:00"]);
     const closeRange = linesRange(closeChart, ["foreign"]);
-    expect(buildPlotXProjection(closeChart, closeRange, 640).fold).toBeNull();
+    const full640 = buildPlotXProjection(closeChart, closeRange, 640);
+    expect(full640.fold).toBeNull();
     expect(buildPlotXProjection(closeChart, closeRange, 1200).fold).toBeNull();
+    if (full640.kind !== "intraday") throw new Error("expected intraday projection");
+    const labels = full640.ticks.map((tick) => tick.label);
+    expect(labels[0]).toBe("08:00");
+    expect(labels).toContain("14:00");
+    expect(labels.at(-1)).toBe("20:00");
   });
 
-  it("장 마감 뒤 선물만 든 표본(15:31~16:10)은 시간축과 범례 시각을 15:30 밖으로 늘리지 않는다", () => {
+  it("장 마감 뒤 선물만 든 표본(15:31~16:10)은 현물 정지점과 마지막 시각을 15:30 밖으로 늘리지 않는다", () => {
     const chart = intradayChart(
       DAY,
       [
@@ -337,10 +392,11 @@ describe("buildPlotXProjection", () => {
     const projection = buildPlotXProjection(chart, range, 640);
 
     expect(chart.stops.at(-1)?.label).toBe("15:30");
-    expect(projection.fold).toBeNull();
     if (projection.kind !== "intraday") throw new Error("expected intraday projection");
-    expect(projection.ticks.at(-1)?.label).toBe("15:30");
-    expect(projection.xOf(at("15:30"))).toBeCloseTo(640);
+    expect(projection.fold).not.toBeNull();
+    expect(projection.ticks[0]?.label).toBe("08:00");
+    expect(projection.ticks.at(-1)?.label).toBe("20:00");
+    expect(projection.xOf(at("15:30"))).toBeCloseTo(projection.fold!.x);
   });
 
   it("기간 차트는 선형 축을 유지하며 접히지 않고 눈금 3개를 만든다", () => {

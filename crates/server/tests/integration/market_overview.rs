@@ -251,7 +251,7 @@ async fn the_kosdaq_argument_reaches_every_tr_body() {
     let body = |api_id: &str| h.calls(api_id).into_iter().next().unwrap_or_else(|| panic!("{api_id}를 부르지 않았습니다")).body;
     assert_eq!(body("ka20003"), json!({"mrkt_tp": "1", "inds_cd": "101"}));
     assert_eq!(body("ka10051"), json!({"mrkt_tp": "1", "amt_qty_tp": "0", "base_dt": "20261109", "stex_tp": "3"}));
-    assert_eq!(body("ka90010"), json!({"date": "20261109", "amt_qty_tp": "1", "mrkt_tp": "P10102", "min_tic_tp": "1", "stex_tp": "3"}));
+    assert_eq!(body("ka90010"), json!({"date": "20261109", "amt_qty_tp": "1", "mrkt_tp": "P101_AL02", "min_tic_tp": "1", "stex_tp": "3"}));
     assert_eq!(body("ka20006"), json!({"inds_cd": "101", "base_dt": "20261109"}));
     let streak_bodies: Vec<_> = h.calls("ka10131").into_iter().map(|c| c.body["netslmt_tp"].as_str().unwrap().to_owned()).collect();
     assert_eq!(streak_bodies.len(), 2);
@@ -468,11 +468,11 @@ fn minutes_of(body: &Value) -> Vec<i64> {
 }
 
 #[tokio::test]
-async fn samples_are_taken_every_minute_of_the_regular_session_for_both_markets() {
+async fn samples_are_taken_every_minute_of_the_extended_session_for_both_markets() {
     let dir = tempfile::tempdir().unwrap();
-    let h = Harness::start_with_samples(at(MONDAY, 8, 58, 30), dir.path()).await;
+    let h = Harness::start_with_samples(at(MONDAY, 7, 58, 30), dir.path()).await;
     h.minute().await;
-    assert!(h.market_calls().is_empty(), "08:59에는 정규장이 아니다");
+    assert!(h.market_calls().is_empty(), "07:59에는 거래 시간이 아니다");
     h.minute().await;
     let first = h.market_calls();
     assert_eq!(first.iter().map(|c| c.api_id.as_str()).filter(|id| *id == "ka10051").count(), 2);
@@ -483,13 +483,14 @@ async fn samples_are_taken_every_minute_of_the_regular_session_for_both_markets(
         values
     };
     assert_eq!(markets("ka10051", "mrkt_tp"), ["0", "1"]);
-    assert_eq!(markets("ka90005", "mrkt_tp"), ["P00101", "P10102"]);
+    assert_eq!(markets("ka90005", "mrkt_tp"), ["P001_AL01", "P101_AL02"]);
+    assert!(first.iter().filter(|c| c.api_id == "ka90005").all(|c| c.body["stex_tp"] == "3"));
     assert!(first.iter().all(|c| c.body.get("base_dt").is_none_or(|d| d == "20261109") && c.body.get("date").is_none_or(|d| d == "20261109")));
     h.minute().await;
     h.minute().await;
     let body = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
-    assert_eq!(minutes_of(&body), [at(MONDAY, 9, 0, 0).unix(), at(MONDAY, 9, 1, 0).unix(), at(MONDAY, 9, 2, 0).unix()]);
-    assert_eq!(body["points"][0], json!({"at": at(MONDAY, 9, 0, 0).unix(), "individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893, "programEok": 3456.03, "programArbitrageEok": 208.85, "programNonArbitrageEok": 3247.18}));
+    assert_eq!(minutes_of(&body), [at(MONDAY, 8, 0, 0).unix(), at(MONDAY, 8, 1, 0).unix(), at(MONDAY, 8, 2, 0).unix()]);
+    assert_eq!(body["points"][0], json!({"at": at(MONDAY, 8, 0, 0).unix(), "individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893, "programEok": 3456.03, "programArbitrageEok": 208.85, "programNonArbitrageEok": 3247.18}));
     assert_eq!(body["day"], "2026-11-09");
     assert!(body["context"]["receivedAt"].is_i64());
     let kosdaq = h.ok("/api/market-overview/flow/intraday?market=kosdaq").await;
@@ -500,7 +501,7 @@ async fn samples_are_taken_every_minute_of_the_regular_session_for_both_markets(
 #[tokio::test]
 async fn intraday_flow_carries_institution_detail_and_program_split_without_more_ka10051_calls() {
     let dir = tempfile::tempdir().unwrap();
-    let h = Harness::start_sampled(at(MONDAY, 8, 58, 30), dir.path()).await;
+    let h = Harness::start_sampled(at(MONDAY, 7, 58, 30), dir.path()).await;
     let flows = sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893"), ("101_AL", "종합(KOSDAQ)", "+11", "-22", "+33")]);
     let flows = with_institution_detail(with_institution_detail(flows, "001_AL", 100), "101_AL", -50);
     h.fake.respond_with("ka10051", 200, flows);
@@ -513,7 +514,7 @@ async fn intraday_flow_carries_institution_detail_and_program_split_without_more
     assert_eq!(
         body["points"][0],
         json!({
-            "at": at(MONDAY, 9, 0, 0).unix(),
+            "at": at(MONDAY, 8, 0, 0).unix(),
             "individualEok": -8787,
             "foreignEok": 6473,
             "institutionEok": 1893,
@@ -536,11 +537,18 @@ async fn no_sample_is_taken_after_the_close_or_before_kiwoom_is_connected() {
     let dir = tempfile::tempdir().unwrap();
     let h = Harness::start_with_samples(at(MONDAY, 15, 29, 30), dir.path()).await;
     h.minute().await;
-    assert_eq!(h.calls("ka10051").len(), 2, "15:30의 마감 표본까지 받는다");
+    assert_eq!(h.calls("ka10051").len(), 2, "15:30 표본을 받는다");
+    h.minute().await;
+    assert_eq!(h.calls("ka10051").len(), 4, "15:31 애프터마켓 표본도 받는다");
+    h.clock.jump(at(MONDAY, 19, 58, 30).unix() - h.clock.now().unix());
+    h.minute().await;
+    assert_eq!(h.calls("ka10051").len(), 6, "19:59 표본을 받는다");
+    h.minute().await;
+    assert_eq!(h.calls("ka10051").len(), 8, "20:00 마감 표본까지 받는다");
     h.minute().await;
     h.clock.jump(3600);
     h.minute().await;
-    assert_eq!(h.calls("ka10051").len(), 2, "정규장이 끝난 뒤에는 부르지 않는다");
+    assert_eq!(h.calls("ka10051").len(), 8, "20:00 거래가 끝난 뒤에는 부르지 않는다");
 
     let late = tempfile::tempdir().unwrap();
     tokio::time::resume();
@@ -592,8 +600,111 @@ async fn the_days_samples_continue_after_a_restart_and_go_after_the_next_0745() 
     second.minute().await;
     assert_eq!(files_in(dir.path()), ["20261109.jsonl"], "07:45가 지나도 직전 거래일 표본 파일 1개는 남긴다");
     let next = second.ok_from_storage("/api/market-overview/flow/intraday?market=kospi").await;
-    assert_eq!((&next["day"], &next["snapshotDay"]), (&json!("2026-11-09"), &json!("2026-11-09")));
-    assert!(!minutes_of(&next).is_empty());
+    assert_eq!((&next["day"], next.get("snapshotDay")), (&json!("2026-11-10"), None));
+    assert!(minutes_of(&next).is_empty());
+}
+
+#[tokio::test]
+async fn intraday_flow_resets_at_0600_on_trading_days_and_falls_back_before_0600_and_on_holidays() {
+    let write_day = |shared: &Path, day: &str, samples: &[server::market_overview::Sample]| {
+        let folder = shared.join(server::shared_data::SAMPLES_FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
+        let text: String = samples.iter().map(|s| format!("{}\n", serde_json::to_string(s).unwrap())).collect();
+        std::fs::write(folder.join(format!("{day}.jsonl")), text).unwrap();
+    };
+    let investor_sample = |t: KstTime, foreign_eok: i64| server::market_overview::Sample {
+        at: t.unix(),
+        received_at: t.unix(),
+        market: server::api::Market::Kospi,
+        value: server::market_overview::SampleValue::Investors { individual_eok: -foreign_eok, foreign_eok, institution_eok: 0, institution_detail: None },
+    };
+    let futures_price_sample = |t: KstTime, price: f64, base_price: f64, basis: Option<f64>| server::market_overview::Sample {
+        at: t.unix(),
+        received_at: t.unix(),
+        market: server::api::Market::Kospi,
+        value: server::market_overview::SampleValue::FuturesPrice {
+            index: server::market_source::IndexFutures::Kospi200,
+            contract_code: "A01612".into(),
+            contract_month: "202612".into(),
+            price,
+            base_price,
+            basis,
+            open_interest: Some(310_000),
+            volume: Some(5_000),
+        },
+    };
+
+    let shared = tempfile::tempdir().unwrap();
+    write_day(shared.path(), "20261106", &[investor_sample(at(6, 15, 30, 0), 300)]);
+    let h = Harness::start(at(MONDAY, 5, 59, 0), true).await;
+    h.state.shared_data.enable(shared.path().to_path_buf());
+    h.state.shared_data.poll_once(shared.path()).await;
+
+    let mon_0559 = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!((&mon_0559["day"], &mon_0559["snapshotDay"]), (&json!("2026-11-06"), &json!("2026-11-06")));
+    assert_eq!(mon_0559["points"][0]["foreignEok"], 300);
+
+    write_day(
+        shared.path(),
+        "20261109",
+        &[
+            investor_sample(at(MONDAY, 15, 30, 0), 450),
+            futures_price_sample(at(MONDAY, 15, 45, 0), 563.10, 560.00, Some(0.25)),
+            futures_price_sample(at(MONDAY, 18, 0, 0), 563.50, 562.80, None),
+            futures_price_sample(at(MONDAY + 1, 5, 55, 0), 564.50, 562.80, None),
+        ],
+    );
+    h.state.shared_data.poll_once(shared.path()).await;
+
+    h.clock.jump(at(MONDAY + 1, 5, 59, 0).unix() - h.clock.now().unix());
+    let tue_0559 = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!((&tue_0559["day"], tue_0559.get("snapshotDay")), (&json!("2026-11-09"), None));
+    assert_eq!(tue_0559["points"].as_array().unwrap().len(), 2);
+    assert_eq!(tue_0559["futuresNight"]["sessionDay"], "2026-11-09");
+    assert_eq!(tue_0559["futuresNight"]["quote"]["price"], 564.50);
+
+    h.clock.jump(60);
+    let tue_0600 = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!((&tue_0600["day"], tue_0600.get("snapshotDay")), (&json!("2026-11-10"), None));
+    assert_eq!(tue_0600["points"], json!([]));
+    assert!(tue_0600.get("futuresQuote").is_none());
+    assert_eq!(tue_0600["futuresNight"]["sessionDay"], "2026-11-09");
+    assert_eq!(tue_0600["futuresNight"]["quote"]["price"], 564.50);
+
+    h.clock.jump(at(MONDAY + 1, 7, 50, 0).unix() - h.clock.now().unix());
+    let tue_0750 = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!((&tue_0750["day"], tue_0750.get("snapshotDay")), (&json!("2026-11-10"), None));
+    assert_eq!(tue_0750["points"], json!([]));
+    assert!(tue_0750.get("futuresQuote").is_none());
+    assert_eq!(tue_0750["futuresNight"]["sessionDay"], "2026-11-09");
+    assert_eq!(tue_0750["futuresNight"]["quote"]["price"], 564.50);
+
+    h.clock.jump(at(MONDAY + 1, 8, 5, 0).unix() - h.clock.now().unix());
+    let tue_0805_empty = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!((&tue_0805_empty["day"], tue_0805_empty.get("snapshotDay")), (&json!("2026-11-10"), None));
+    assert_eq!(tue_0805_empty["points"], json!([]));
+
+    write_day(shared.path(), "20261110", &[investor_sample(at(MONDAY + 1, 8, 5, 0), 125)]);
+    h.state.shared_data.poll_once(shared.path()).await;
+    let tue_0805_live = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!((&tue_0805_live["day"], tue_0805_live.get("snapshotDay")), (&json!("2026-11-10"), None));
+    assert_eq!(minutes_of(&tue_0805_live), [at(MONDAY + 1, 8, 5, 0).unix()]);
+    assert_eq!(tue_0805_live["points"][0]["foreignEok"], 125);
+
+    let cal = shared.path().join("calendar");
+    std::fs::create_dir_all(&cal).unwrap();
+    std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261111}]}"#).unwrap();
+    h.state.collector_paths.configure(server::shared_data::CollectorPaths::shared_only(shared.path().to_path_buf()));
+
+    h.clock.jump(at(MONDAY + 2, 10, 0, 0).unix() - h.clock.now().unix());
+    let weekday_holiday = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!((&weekday_holiday["day"], &weekday_holiday["snapshotDay"]), (&json!("2026-11-10"), &json!("2026-11-10")));
+    assert_eq!(weekday_holiday["points"][0]["foreignEok"], 125);
+
+    h.clock.jump(at(14, 10, 0, 0).unix() - h.clock.now().unix());
+    let saturday = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!((&saturday["day"], &saturday["snapshotDay"]), (&json!("2026-11-10"), &json!("2026-11-10")));
+    assert_eq!(saturday["points"][0]["foreignEok"], 125);
 }
 
 #[tokio::test]

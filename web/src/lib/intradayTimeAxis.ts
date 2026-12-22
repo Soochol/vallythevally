@@ -1,5 +1,7 @@
 export const REGULAR_START = 9 * 60;
 export const REGULAR_END = 15 * 60 + 30;
+export const EXTENDED_START = 8 * 60;
+export const EXTENDED_END = 20 * 60;
 export const FUTURES_DAY_START = 8 * 60 + 45;
 export const FUTURES_DAY_END = 15 * 60 + 45;
 export const FUTURES_NIGHT_START = 18 * 60;

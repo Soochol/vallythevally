@@ -12,6 +12,8 @@ import {
   computeTimeDomain,
   computeTimeScale,
   computeTimeTicks,
+  EXTENDED_END,
+  EXTENDED_START,
   formatMinuteClock,
   formatWrappedMinuteClock,
   FUTURES_DAY_END,
@@ -58,9 +60,6 @@ export const LINE_LABEL: Record<LineKey, string> = {
   nonArbitrage: "비차익",
   credit: "신용융자",
 };
-
-const SESSION_OPEN_SECONDS = 9 * 3_600;
-const SESSION_CLOSE_SECONDS = 15.5 * 3_600;
 
 export type MarketColumnId = "kospi" | "kosdaq" | "futures";
 
@@ -203,8 +202,9 @@ export function intradayChart(day: KstDate, points: readonly MarketOverviewIntra
   if (lastStop === undefined) return null;
   const series = byLine((key) => segmentsOf(ordered.map((point) => ({ at: point.at, value: intradayValue(point, key) }))));
   const dayStart = kstDayStartOfIsoDate(day);
-  const [from, to] = [dayStart + SESSION_OPEN_SECONDS, dayStart + SESSION_CLOSE_SECONDS];
-  const levels = minuteBars.filter((bar) => bar.t >= from && bar.t <= to).map((bar) => ({ at: bar.t, value: bar.c }));
+  const [from, to] = [dayStart + EXTENDED_START * 60, dayStart + EXTENDED_END * 60];
+  const [regularFrom, regularTo] = [dayStart + REGULAR_START * 60, dayStart + REGULAR_END * 60];
+  const levels = minuteBars.filter((bar) => bar.t >= regularFrom && bar.t <= regularTo).map((bar) => ({ at: bar.t, value: bar.c }));
   const lastStopAt = lastStop.at;
   const latestAt = Math.max(lastStopAt, levels.at(-1)?.at ?? lastStopAt);
   return {
@@ -215,7 +215,8 @@ export function intradayChart(day: KstDate, points: readonly MarketOverviewIntra
       dayStart,
       latestAt,
       lastStopAt,
-      sessionWindow: { min: REGULAR_START, max: REGULAR_END },
+      sessionWindow: { min: EXTENDED_START, max: EXTENDED_END },
+      anchors: [EXTENDED_START, 14 * 60, EXTENDED_END],
     },
     stops: plottedPoints.map(({ at }) => ({ at, label: formatKstClock(at) })),
     series,

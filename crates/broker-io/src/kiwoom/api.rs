@@ -117,6 +117,13 @@ impl ListedMarket {
         }
     }
 
+    const fn combined_program_code(self) -> &'static str {
+        match self {
+            ListedMarket::Kospi => "P001_AL01",
+            ListedMarket::Kosdaq => "P101_AL02",
+        }
+    }
+
     const fn sector_code(self) -> &'static str {
         match self {
             ListedMarket::Kospi => "0",
@@ -666,7 +673,7 @@ struct ProgramTrendBody {
 
 impl ProgramTrendBody {
     fn new(market: ListedMarket, day: KstDate, min_tic_tp: &'static str) -> Self {
-        ProgramTrendBody { date: day.yyyymmdd(), amt_qty_tp: PROGRAM_AMOUNT, mrkt_tp: market.program_code(), min_tic_tp, stex_tp: exchange_code(Venue::Combined) }
+        ProgramTrendBody { date: day.yyyymmdd(), amt_qty_tp: PROGRAM_AMOUNT, mrkt_tp: market.combined_program_code(), min_tic_tp, stex_tp: exchange_code(Venue::Combined) }
     }
 }
 
@@ -1196,8 +1203,10 @@ mod tests {
         assert_eq!(body(AllIndices::new(ListedMarket::Kospi)), json!({"mrkt_tp": "0", "inds_cd": "001"}));
         assert_eq!(body(AllIndices::new(ListedMarket::Kosdaq)), json!({"mrkt_tp": "1", "inds_cd": "101"}));
         assert_eq!(body(SectorInvestorNet::new(ListedMarket::Kosdaq, today())), json!({"mrkt_tp": "1", "amt_qty_tp": "0", "base_dt": "20261109", "stex_tp": "3"}));
-        assert_eq!(body(ProgramTrendByMinute::new(ListedMarket::Kospi, today())), json!({"date": "20261109", "amt_qty_tp": "1", "mrkt_tp": "P00101", "min_tic_tp": "0", "stex_tp": "3"}));
-        assert_eq!(body(ProgramTrendByDay::new(ListedMarket::Kosdaq, today())), json!({"date": "20261109", "amt_qty_tp": "1", "mrkt_tp": "P10102", "min_tic_tp": "1", "stex_tp": "3"}));
+        assert_eq!(body(ProgramTrendByMinute::new(ListedMarket::Kospi, today())), json!({"date": "20261109", "amt_qty_tp": "1", "mrkt_tp": "P001_AL01", "min_tic_tp": "0", "stex_tp": "3"}));
+        assert_eq!(body(ProgramTrendByMinute::new(ListedMarket::Kosdaq, today())), json!({"date": "20261109", "amt_qty_tp": "1", "mrkt_tp": "P101_AL02", "min_tic_tp": "0", "stex_tp": "3"}));
+        assert_eq!(body(ProgramTrendByDay::new(ListedMarket::Kospi, today())), json!({"date": "20261109", "amt_qty_tp": "1", "mrkt_tp": "P001_AL01", "min_tic_tp": "1", "stex_tp": "3"}));
+        assert_eq!(body(ProgramTrendByDay::new(ListedMarket::Kosdaq, today())), json!({"date": "20261109", "amt_qty_tp": "1", "mrkt_tp": "P101_AL02", "min_tic_tp": "1", "stex_tp": "3"}));
         assert_eq!(
             body(InstitutionForeignStreak::new(StreakSide::Selling, ListedMarket::Kosdaq)),
             json!({"dt": "1", "mrkt_tp": "101", "netslmt_tp": "1", "stk_inds_tp": "0", "amt_qty_tp": "0", "stex_tp": "3"})

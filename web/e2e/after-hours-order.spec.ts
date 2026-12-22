@@ -321,6 +321,7 @@ test.describe("호가주문창 시간외 칸 15:45", () => {
 
   test("금액 프리셋은 시간외 보기에서 종가 기준이고 시계로 돌아오면 현재가 기준으로 다시 셈한다", async ({ page, scenario }) => {
     await open(page, scenario, []);
+    const row = win(page).getByTestId("order-quantity-row");
     const input = win(page).getByLabel("수량");
     const preset = win(page).getByRole("button", { name: "1,000만" });
     await win(page).getByTestId("footer-clock").click();
@@ -330,11 +331,20 @@ test.describe("호가주문창 시간외 칸 15:45", () => {
     await win(page).getByTestId("footer-clock").click();
     await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "after-hours");
     await expect(input).toHaveValue("143");
-    await expect(preset).toHaveAttribute("data-ref-close", "");
+    await expect(preset).not.toHaveAttribute("data-ref-close");
+    await expect(preset).toHaveCSS("box-shadow", "none");
     await expect(preset).toHaveAttribute("title", /당일 종가 69,500원 기준 143주/);
     await win(page).getByTestId("footer-clock").click();
     await expect(input).toHaveValue("142");
     await expect(preset).not.toHaveAttribute("data-ref-close");
+    await expect(preset).toHaveCSS("box-shadow", "none");
+
+    await win(page).getByTestId("footer-clock").click();
+    await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "after-hours");
+    await row.getByRole("group", { name: "프리셋 기준" }).getByRole("button", { name: "매수", exact: true }).click();
+    const buyPreset = row.getByRole("group", { name: "매수 비율 프리셋" }).getByRole("button", { name: "전량", exact: true });
+    await expect(buyPreset).not.toHaveAttribute("data-ref-close");
+    await expect(buyPreset).toHaveCSS("box-shadow", "none");
   });
 });
 
@@ -352,6 +362,8 @@ test.describe("호가주문창 시간외 칸 매수 비율 15:45", () => {
     await row.getByRole("group", { name: "프리셋 기준" }).getByRole("button", { name: "매수", exact: true }).click();
     const full = row.getByRole("group", { name: "매수 비율 프리셋" }).getByRole("button", { name: "전량", exact: true });
     await expect(win(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "after-hours");
+    await expect(full).not.toHaveAttribute("data-ref-close");
+    await expect(full).toHaveCSS("box-shadow", "none");
     await expect(full).toHaveAttribute("title", /당일 종가 69,500원 기준 143주/);
     await full.click();
     await expect(win(page).getByLabel("수량")).toHaveValue("143");
