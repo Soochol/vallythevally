@@ -5,6 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { Venue } from "../src/api/generated/Venue";
 import { type Scenario, canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, expectDesktopVenue, pollSaved, windowHeaderById, saveLayout } from "./harness";
+import { clickHead } from "./window-grab";
 
 const SCREENS = path.resolve("../target/ux-screens");
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -420,12 +421,12 @@ test("창 머리 10호가·호가주문: 연동된 창에 저장된 종목은 �
   scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
   await page.goto("/");
 
-  await headOf(page, "book").locator(".window-title").click();
+  await clickHead(page, headOf(page, "book"));
   const bookDot = dotOf(page, "book");
   await expect(bookDot).toHaveAttribute("data-locked", "");
   await expect(bookDot.locator(".link-dot-lock")).toBeVisible();
 
-  await headOf(page, "order").locator(".window-title").click();
+  await clickHead(page, headOf(page, "order"));
   const orderDot = dotOf(page, "order");
   await expect(orderDot).not.toHaveAttribute("data-locked", "");
   await expect(orderDot.locator(".link-dot-lock")).toHaveCount(0);
@@ -478,7 +479,7 @@ test("호가주문 창을 빈 색 B로 바꾸면 빈 화면 없이 현재 종목
   await drawn(cell(page, 1), /^칸 1: SK하이닉스 .* 일$/);
   await drawn(cell(page, 2), /^칸 2: 삼성전자 .* 일$/);
 
-  await headOf(page, "order").locator(".window-title").click();
+  await clickHead(page, headOf(page, "order"));
   const order = page.getByTestId("order-window");
   await expect(order).toHaveAttribute("data-symbol", "000660");
 
@@ -500,7 +501,7 @@ test("호가주문 창을 빈 색 B로 바꾸면 빈 화면 없이 현재 종목
 
   await page.reload();
   await drawn(cell(page, 1), /^칸 1: SK하이닉스 .* 일$/);
-  await headOf(page, "order").locator(".window-title").click();
+  await clickHead(page, headOf(page, "order"));
   await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", "000660");
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
 
@@ -555,7 +556,7 @@ test("지수 차트가 활성일 때 연동 끔 호가주문을 빈 색으로 �
   await page.goto("/");
   await drawn(cell(page, 1), /^칸 1: 코스피 일$/);
 
-  await headOf(page, "order").locator(".window-title").click();
+  await clickHead(page, headOf(page, "order"));
   await expect(page.getByText("이 창은 주식만 보입니다")).toBeVisible();
 
   const orderDot = dotOf(page, "order");
@@ -569,13 +570,13 @@ test("지수 차트가 활성일 때 연동 끔 호가주문을 빈 색으로 �
   await expect(page.getByTestId("unlinked-empty-state").getByRole("button", { name: "종목 검색" })).toBeVisible();
 });
 
-test("연동 색 점은 캔버스 창 머리에서 창 이름보다 오른쪽에 놓인다", async ({ page, scenario }) => {
+test("연동 글자는 캔버스 창 머리에서 창 이름보다 왼쪽에 놓인다", async ({ page, scenario }) => {
   linkedCharts(scenario);
   await ready(page);
   for (const id of ["cell-0", "watchlist", "screener"]) {
     const canvasHead = headOf(page, id);
     const dot = await boxOf(canvasHead.locator(".link-dot"));
-    const title = await boxOf(canvasHead.locator(".window-title"));
-    expect(dot.x).toBeGreaterThanOrEqual(title.x + title.width);
+    const title = await boxOf(canvasHead.locator("[data-head-slot=title] > *").first());
+    expect(dot.x + dot.width).toBeLessThanOrEqual(title.x + 1);
   }
 });

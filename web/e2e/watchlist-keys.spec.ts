@@ -20,7 +20,12 @@ const panel = (page: Page) => page.getByRole("complementary", { name: "관심종
 const row = (page: Page, code: string) => panel(page).locator(`li[data-code="${code}"]`);
 const main = (page: Page, code: string) => row(page, code).locator("[data-main]");
 const codes = (page: Page) => panel(page).locator("li[data-code]").evaluateAll((items) => items.map((el) => el.getAttribute("data-code")));
-const pressHead = (page: Page, count: number) => panel(page).getByText(`${count}종목`, { exact: true }).first().click();
+async function pressHead(page: Page, count: number) {
+  const frame = page.locator('[data-canvas-window="watchlist"]');
+  await expect(frame.locator("li[data-code]")).toHaveCount(count);
+  const box = (await frame.locator(".window-panel").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 12);
+}
 const showsSymbol = (page: Page, name: string) => expect(cell(page)).toHaveAttribute("aria-label", new RegExp(`^칸 1: ${name} `));
 
 function seed(scenario: Scenario, symbols: string[], groups?: WatchGroup[]) {
@@ -41,7 +46,7 @@ async function open(page: Page, symbol = "005930") {
   await expect(row(page, "005935").first()).toContainText("삼성전자우");
 }
 
-test("관심종목 머리를 누른 뒤 방향키는 보는 종목을 위아래로 바꾸고 양 끝에서 멈춘다", async ({ scenario, page }) => {
+test("관심종목 창 본문을 누른 뒤 방향키는 보는 종목을 위아래로 바꾸고 양 끝에서 멈춘다", async ({ scenario, page }) => {
   seed(scenario, THREE);
   await open(page);
   await pressHead(page, 3);

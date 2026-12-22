@@ -30,18 +30,9 @@ const WIDTHS = [640, 480, 360, 300] as const;
 
 type Box = { x: number; y: number; width: number; height: number };
 
-const DOCK_HEAD_SELECTORS = [
-  ":scope > .dock-tabs-lead > .dock-tab-viewport",
-  ":scope > .dock-tabs-lead .dock-add",
-  ":scope > .dock-tabs-lead > .head-lead-tools > *",
-  ":scope > .dock-tab-actions > .dock-tab-list",
-  ":scope > .dock-tab-actions > .head-tools > *",
-  ":scope > .dock-tab-actions > .dock-restore",
-] as const;
-
-const WINDOW_HEAD_SELECTORS = [
-  ":scope > .window-name",
+const HEAD_ITEM_SELECTORS = [
   ":scope > .link-dot",
+  ":scope > .window-head-slot[data-head-slot=title] > *",
   ":scope > .head-lead-tools > *",
   ":scope > .window-actions > .head-tools > *",
   ":scope > .window-actions > .window-frame-ctl > *",
@@ -107,8 +98,11 @@ async function boxOf(locator: Locator): Promise<Box> {
   return box;
 }
 
-async function backgroundOf(locator: Locator): Promise<string> {
-  return locator.evaluate((el) => getComputedStyle(el).backgroundColor);
+async function textStyleOf(locator: Locator): Promise<{ background: string; color: string; weight: number }> {
+  return locator.evaluate((el) => {
+    const css = getComputedStyle(el);
+    return { background: css.backgroundColor, color: css.color, weight: Number(css.fontWeight) };
+  });
 }
 
 async function saveScreen(page: Page, filename: string): Promise<void> {
@@ -117,7 +111,7 @@ async function saveScreen(page: Page, filename: string): Promise<void> {
   await page.screenshot({ path: path.join(SCREENS, filename) });
 }
 
-async function expectExpandedSelectedSurface(page: Page, minuteLabel = "3분"): Promise<void> {
+async function expectExpandedSelectedText(page: Page, minuteLabel = "3분"): Promise<void> {
   const periods = chartPeriods(page);
   await expect(periods).toBeVisible();
   await expect(periods).not.toHaveAttribute("data-compact", "");
@@ -126,10 +120,11 @@ async function expectExpandedSelectedSurface(page: Page, minuteLabel = "3분"): 
   const pressed = periods.locator('[aria-pressed="true"]');
   await expect(pressed).toHaveCount(1);
   await expect(pressed).toHaveText("일");
-  const selectedBg = await backgroundOf(pressed);
-  const unselectedBg = await backgroundOf(periods.getByRole("button", { name: "주", exact: true }));
-  expect(selectedBg).not.toBe("rgba(0, 0, 0, 0)");
-  expect(selectedBg).not.toBe(unselectedBg);
+  const selected = await textStyleOf(pressed);
+  const unselected = await textStyleOf(periods.getByRole("button", { name: "주", exact: true }));
+  expect(selected.background).toBe("rgba(0, 0, 0, 0)");
+  expect(selected.color).not.toBe(unselected.color);
+  expect(selected.weight).toBeGreaterThan(unselected.weight);
 }
 
 async function resizeCanvasWindow(page: Page, id: string, targetWidth: number): Promise<void> {
@@ -220,7 +215,7 @@ async function enterPastView(page: Page, scenario: Scenario): Promise<void> {
 }
 
 for (const placement of ["dock", "float", "canvas"] as const) {
-  test(`480px 이상 ${placement} 차트 머리 오른쪽에 펼친 봉 주기 6개가 달력·설정 왼쪽에 놓이고 다크·화이트에서 고른 주기만 채운 면이다`, async ({ page, scenario }) => {
+  test(`480px 이상 ${placement} 차트 머리 오른쪽에 펼친 봉 주기 6개가 달력·설정 왼쪽에 놓이고 다크·화이트에서 고른 주기만 진한 글자다`, async ({ page, scenario }) => {
     if (placement === "dock") seedDock(scenario, "D");
     else if (placement === "float") seedFloat(scenario, "D");
     else seedCanvas(scenario, "D");
@@ -231,9 +226,9 @@ for (const placement of ["dock", "float", "canvas"] as const) {
 
     const frame = chartFrame(page);
     expect((await boxOf(frame)).width).toBeGreaterThanOrEqual(480);
-    await expectExpandedSelectedSurface(page);
+    await expectExpandedSelectedText(page);
 
-    const lead = placement === "canvas" ? windowHeaderById(page, "cell-0").locator(".window-name") : frame.locator(".dock-tab-group").first();
+    const lead = frame.locator("[data-legend-head]").getByRole("heading");
     const periodsBox = await boxOf(chartPeriods(page));
     const leadBox = await boxOf(lead);
     const calendarBox = await boxOf(frame.getByRole("button", { name: "과거 날짜 선택", exact: true }));
@@ -248,7 +243,7 @@ for (const placement of ["dock", "float", "canvas"] as const) {
     await reloadChart(page);
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await expectExpandedSelectedSurface(page);
+    await expectExpandedSelectedText(page);
     await saveScreen(page, `period-${placement}-light.png`);
   });
 }
@@ -345,7 +340,7 @@ test("차트 두 개의 머리 봉 주기는 서로 독립적으로 바뀌고 �
 });
 
 for (const mode of ["dock", "canvas"] as const) {
-  const headHeight = mode === "dock" ? 32 : 28;
+  const headHeight = 40;
   test(`${mode} 차트 머리는 640·480·360·300px 일반과 과거 보기에서 높이 ${headHeight}px을 지키고 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
     await page.clock.setFixedTime(new Date("2026-11-04T06:00:00Z"));
     if (mode === "dock") seedDock(scenario, "D");
@@ -355,8 +350,7 @@ for (const mode of ["dock", "canvas"] as const) {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     const frame = chartFrame(page);
-    const header = mode === "dock" ? frame.locator(".dock-tabs") : windowHeaderById(page, "cell-0");
-    const selectors = mode === "dock" ? DOCK_HEAD_SELECTORS : WINDOW_HEAD_SELECTORS;
+    const header = mode === "dock" ? frame.locator(".tabbed-head-line") : windowHeaderById(page, "cell-0");
     const resize = (width: number) => (mode === "dock" ? resizeDockChart(page, width) : resizeCanvasWindow(page, "cell-0", width));
 
     for (const width of WIDTHS) {
@@ -365,7 +359,7 @@ for (const mode of ["dock", "canvas"] as const) {
       else await expect(chartPeriods(page)).not.toHaveAttribute("data-compact", "");
       if (width < 360) await expect(frame.getByTestId("chart-head-more")).toBeVisible();
       else await expect(frame.getByTestId("chart-head-more")).toHaveCount(0);
-      await expectHeaderGeometry(page, header, selectors, headHeight, `${mode} 일반 ${width}px`);
+      await expectHeaderGeometry(page, header, HEAD_ITEM_SELECTORS, headHeight, `${mode} 일반 ${width}px`);
     }
 
     await resize(760);
@@ -378,7 +372,7 @@ for (const mode of ["dock", "canvas"] as const) {
       else await expect(chartPeriods(page)).not.toHaveAttribute("data-compact", "");
       if (width < 360) await expect(frame.getByTestId("chart-head-more")).toBeVisible();
       else await expect(frame.getByTestId("chart-head-more")).toHaveCount(0);
-      await expectHeaderGeometry(page, header, selectors, headHeight, `${mode} 과거보기 ${width}px`);
+      await expectHeaderGeometry(page, header, HEAD_ITEM_SELECTORS, headHeight, `${mode} 과거보기 ${width}px`);
     }
   });
 }
@@ -464,7 +458,7 @@ test("860px 차트 창에서 주기·분기·과거 보기·실시간 복귀·�
   await enterPastView(page, scenario);
   await expect(periods).not.toHaveAttribute("data-compact", "");
   await expect(calendar).toHaveAttribute("aria-pressed", "true");
-  const titleBox = await boxOf(windowHeaderById(page, "cell-0").locator(".window-name"));
+  const titleBox = await boxOf(frame.locator("[data-legend-head]").getByRole("heading"));
   const chipBox = await boxOf(frame.locator("[data-jump-chip]"));
   const periodsBox = await boxOf(periods);
   expect(chipBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width - 1);

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
+import { grabPoint } from "./window-grab";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 860 } });
 
@@ -8,14 +9,8 @@ const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compa
 const stage = (page: Page) => page.locator("[data-canvas-stage]");
 const header = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
 
-async function grabPoint(locator: Locator, fromLeft?: number) {
-  const box = await locator.boundingBox();
-  if (!box) throw new Error("화면에 없는 요소의 자리를 찾았습니다");
-  return { x: box.x + (fromLeft === undefined ? box.width / 2 : Math.min(fromLeft, box.width / 2)), y: box.y + box.height / 2 };
-}
-
-async function pressAndMove(page: Page, target: Locator, dx: number, dy: number, fromLeft?: number) {
-  const at = await grabPoint(target, fromLeft);
+async function pressAndMove(page: Page, target: Locator, dx: number, dy: number) {
+  const at = await grabPoint(target);
   await page.mouse.move(at.x, at.y);
   await page.mouse.down();
   await page.mouse.move(at.x + dx, at.y + dy, { steps: 8 });
@@ -43,7 +38,7 @@ test.describe("잡기를 잃으면 다음 포인터 이벤트 없이도 끌기�
     seedCanvas(scenario);
     await page.goto("/");
     await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-    await pressAndMove(page, header(page, "cell-1"), 100, 80, 18);
+    await pressAndMove(page, header(page, "cell-1"), 100, 80);
     await expect(stage(page)).toHaveAttribute("data-canvas-dragging", "");
     await loseCapture(header(page, "cell-1"));
     await expect(stage(page)).not.toHaveAttribute("data-canvas-dragging");

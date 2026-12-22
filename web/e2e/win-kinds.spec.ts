@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader, windowHeaderById, saveLayout } from "./harness";
+import { clickHead } from "./window-grab";
 import { drawingDock, expandDock } from "./drawing-probe";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -56,7 +57,7 @@ for (const { kind, name } of KINDS) {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     await addWindow(page, name);
-    await expect(headOf(page, kind)).toContainText(new RegExp(`^.*${name}`));
+    await expect(headOf(page, kind)).toHaveAccessibleName(new RegExp(`^${name}`));
     if (!(kind in READY_BODIES)) await expect(preparing(page)).toContainText(`${name} 준비 중`);
     if (kind === "brokers") await expect(body(page, kind).getByTestId("market-symbol-name")).toHaveCount(0);
     await expect(body(page, kind)).toHaveAttribute("data-symbol", "005930");
@@ -76,7 +77,6 @@ for (const { kind, name } of KINDS) {
     await kindItem(page, name).click();
     await expect(windowHeader(page, `${name} 1`)).toHaveCount(1);
     await expect(windowHeader(page, `${name} 2`)).toHaveCount(1);
-    await expect(page.locator("[data-window-header] .window-title").filter({ hasText: new RegExp(`^${name}( \\d)?$`) })).toHaveCount(2);
     await expect(dotOf(page, `${kind}-2`)).toHaveAccessibleName("연동 색: B");
     await saveLayout(page);
     await pollSaved(() => savedWindows(scenario).filter((w) => w.kind === kind).map((w) => [w.id, w.link])).toEqual([[kind, "b"], [`${kind}-2`, "b"]]);
@@ -137,12 +137,12 @@ test("새 창은 활성 창의 연동 색을 상속하고 무그룹 활성 창�
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await headOf(page, "cell-1").locator(".window-title").click();
+  await clickHead(page, headOf(page, "cell-1"));
   await addWindow(page, "10호가");
   await expect(dotOf(page, "book")).toHaveAccessibleName("연동 색: B");
   await expect(body(page, "book")).toHaveAttribute("data-symbol", "000660");
 
-  await headOf(page, "watchlist").locator(".window-title").click();
+  await clickHead(page, headOf(page, "watchlist"));
   await addWindow(page, "체결");
   await expect(dotOf(page, "trades")).toHaveAccessibleName("연동 색: B");
   await expect(body(page, "trades")).toHaveAttribute("data-symbol", "000660");

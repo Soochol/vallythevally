@@ -4,6 +4,7 @@ import { parsePlacement } from "../src/layout/placement";
 import { windowId } from "../src/layout/kinds";
 import { drawings, mirror } from "./drawing-probe";
 import { canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario, windowHeaderById } from "./harness";
+import { grabPoint } from "./window-grab";
 import { runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
@@ -36,10 +37,10 @@ async function open(page: Page) {
 }
 
 async function moveWindow(page: Page, id: string, dx: number, dy: number) {
-  const header = await boxOf(windowHeaderById(page, id));
-  await page.mouse.move(header.x + 18, header.y + header.height / 2);
+  const grip = await grabPoint(windowHeaderById(page, id));
+  await page.mouse.move(grip.x, grip.y);
   await page.mouse.down();
-  await page.mouse.move(header.x + 18 + dx, header.y + header.height / 2 + dy, { steps: 8 });
+  await page.mouse.move(grip.x + dx, grip.y + dy, { steps: 8 });
   await page.mouse.up();
 }
 
@@ -144,10 +145,10 @@ test("창을 끄는 중의 Ctrl+Z는 배치를 되돌리지 않고 이어 놓으
   await open(page);
   const frame = canvasWindow(page, "watchlist");
   const before = await boxOf(frame);
-  const header = await boxOf(windowHeaderById(page, "watchlist"));
-  await page.mouse.move(header.x + 18, header.y + header.height / 2);
+  const grip = await grabPoint(windowHeaderById(page, "watchlist"));
+  await page.mouse.move(grip.x, grip.y);
   await page.mouse.down();
-  await page.mouse.move(header.x - 40, header.y + header.height / 2 + 60, { steps: 10 });
+  await page.mouse.move(grip.x - 58, grip.y + 60, { steps: 10 });
   await page.keyboard.press("Control+z");
   await expect(page.locator("[data-canvas-stage]")).toHaveAttribute("data-canvas-dragging", "");
   await page.mouse.up();

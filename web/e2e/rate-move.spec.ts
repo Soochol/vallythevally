@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
+import { grabPoint } from "./window-grab";
 
 const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"]`);
 const head = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
@@ -54,8 +55,7 @@ test("등락률을 끈 캔버스에서 호가주문과 10호가 창을 옮겨도
     expect(Math.abs((await boxOf(book)).width - bookBefore.width)).toBeLessThanOrEqual(1);
   };
 
-  const grip = await boxOf(head(page, "order"));
-  await dragBy(page, { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }, { x: 20, y: 0 });
+  await dragBy(page, await grabPoint(head(page, "order")), { x: 20, y: 0 });
   await expect.poll(async () => (await boxOf(order)).x).toBeGreaterThan(orderBefore.x + 10);
   await expectWidths();
 

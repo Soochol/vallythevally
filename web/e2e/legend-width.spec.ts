@@ -5,6 +5,7 @@ import { type ChartSettings, SAVED_CHART_BASE_SETTINGS } from "../src/chart/sett
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
 import { cell, chartOf, chartPeriods, expect, pollSaved, type Scenario, test } from "./harness";
+import { chartHead } from "./chart-head";
 import { installLegendSourceProbe } from "./legend-source-probe";
 
 test.use({ clockStart: "20261109100000" });
@@ -70,7 +71,7 @@ test("같은 자릿수 체결은 범례 폭을 다시 재지 않는다", async (
   const before = await page.evaluate(() => window.legendSources.projections.length);
   for (let i = 1; i <= 10; i++) await tick(page, scenario, previous + 1_100 + i * 20);
   expect(await page.evaluate(() => window.legendSources.projections.length)).toBe(before);
-  await expect(cell(page).locator("[data-price-row] > span").first()).toHaveText((previous + 1_300).toLocaleString("ko-KR"));
+  await expect(chartHead(page).locator("[data-price-row] > span").first()).toHaveText((previous + 1_300).toLocaleString("ko-KR"));
 });
 
 test("봉 3000개에서 체결 열 번의 숫자 서식 호출은 만 번을 넘지 않는다", async ({ page, scenario }) => {
@@ -167,7 +168,7 @@ test("체결로 자릿수가 늘었다 준 뒤 투영 필드 폭과 가격 패�
   await frames(page, 16);
   const grown = await readLegendGeometry(page);
   expect(grown.projections).toBeGreaterThan(settled.projections);
-  expect(grown.fields["price/0"]).toBeGreaterThan(settled.fields["price/0"] ?? 0);
+  expect(grown.fields["ohlc/0"]).toBeGreaterThan(settled.fields["ohlc/0"] ?? 0);
   expect(grown.fields["compare/000660"]).toBeGreaterThan(settled.fields["compare/000660"] ?? 0);
 
   scenario.live.bar("005930", finalMain);
@@ -177,7 +178,7 @@ test("체결로 자릿수가 늘었다 준 뒤 투영 필드 폭과 가격 패�
   await frames(page, 16);
   const shrunk = await readLegendGeometry(page);
   expect(shrunk.projections).toBeGreaterThan(grown.projections);
-  expect(shrunk.fields["price/0"]).toBeLessThan(grown.fields["price/0"] ?? 0);
+  expect(shrunk.fields["ohlc/0"]).toBeLessThan(grown.fields["ohlc/0"] ?? 0);
   expect(shrunk.fields["compare/000660"]).toBeLessThan(grown.fields["compare/000660"] ?? 0);
 
   pages["005930"] = { symbol: "005930", venue: "combined", period: "D", bars: [...mainBars.slice(0, -1), finalMain], current: null, nextBefore: null, seq: null };
@@ -256,7 +257,7 @@ test("조회 값 제거, 과거 봉 추가, 비교 왼쪽 끝 이동, 멈춤, �
 
   scenario.live.status({ realtime: "reconnecting", since: scenario.now / 1000, backfilling: false });
   await frames(page, 12);
-  await expect(cell(page).locator("[data-price-row]")).not.toContainText("멈춤");
+  await expect(chartHead(page).locator("[data-price-row]")).not.toContainText("멈춤");
 
   const settingsDialog = await openChartSettings(page, "봉 · 선");
   await settingsDialog.getByRole("switch", { name: "봉 값 등락률" }).click();

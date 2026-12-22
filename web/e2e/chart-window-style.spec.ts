@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { installChartProbe } from "./chart-probe";
 import { seedReplayScenario } from "./replay-tick-fixture";
 import { canvasWindow, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, type Scenario, test } from "./harness";
+import { chartPriceRow } from "./chart-head";
 import { chartReplayBar, chartReplayToggle } from "./book-replay-seed";
 import { addDialog, detailRegion, openAdd, rightPanel } from "./indicator-ui";
 import { tokenColor } from "./window-probes";
@@ -13,7 +14,7 @@ const PROPOSAL_WIDTH = 759;
 const OHLC_LINE_HEIGHT = 14;
 const PANEL_ROW_HEIGHT = 18;
 const PRICE_PANE_ROW_HEIGHT = 20;
-const OHLC_BOTTOM_IN_PANE = 44;
+const OHLC_BOTTOM_IN_PANE = 18;
 const PANEL_LEGEND_BOTTOM_IN_PANE = 22;
 const DENSITIES = ["nano", "micro", "ultra", "compact", "normal", "spacious"] as const;
 const WIDTHS = [640, 480, 300] as const;
@@ -49,7 +50,7 @@ async function openSeeded(page: Page, scenario: Scenario, width = PROPOSAL_WIDTH
   if (density) await page.addInitScript((value) => localStorage.setItem("vally.density", value), density);
   await openChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page).locator("[data-price-row]")).toBeVisible();
+  await expect(chartPriceRow(page)).toBeVisible();
   await expect(cell(page).locator("[data-indicator-fold]")).toBeVisible();
 }
 
@@ -62,9 +63,8 @@ async function boxOf(locator: Locator): Promise<Box> {
 }
 
 const legendRoot = (page: Page) => cell(page).locator(".chart-legend");
-const headLine = (page: Page) => legendRoot(page).locator('[role="heading"]').first();
 const ohlcLine = (page: Page) => legendRoot(page).locator("[data-ohlc]");
-const priceRow = (page: Page) => legendRoot(page).locator("[data-price-row]");
+const priceRow = (page: Page) => chartPriceRow(page);
 const indicatorRow = (page: Page, id: string) => cell(page).locator(`[data-indicator-row="${id}"]`);
 const foldButton = (page: Page) => cell(page).locator("[data-indicator-fold]");
 
@@ -74,19 +74,19 @@ async function expandIfFolded(page: Page) {
   await expect(fold).toHaveAttribute("aria-expanded", "true");
 }
 
-test("범례의 머리·OHLC·지표 줄·접기 단추는 모두 같은 x에서 시작한다", async ({ page, scenario }) => {
+test("범례의 OHLC·지표 줄·접기 단추는 모두 같은 x에서 시작한다", async ({ page, scenario }) => {
   await openSeeded(page, scenario);
   await expandIfFolded(page);
-  const head = await boxOf(headLine(page));
+  const first = await boxOf(ohlcLine(page));
   const maGroup = cell(page).locator('[data-indicator-group="ma:sma"]');
-  const lines = [ohlcLine(page), maGroup, indicatorRow(page, "e60"), indicatorRow(page, "vol"), foldButton(page)];
+  const lines = [maGroup, indicatorRow(page, "e60"), indicatorRow(page, "vol"), foldButton(page)];
   for (const line of lines) {
     await expect(line).toBeVisible();
-    expect(Math.abs((await boxOf(line)).x - head.x), "왼쪽 줄 x 차이").toBeLessThanOrEqual(1);
+    expect(Math.abs((await boxOf(line)).x - first.x), "왼쪽 줄 x 차이").toBeLessThanOrEqual(1);
   }
   const frame = await boxOf(canvasWindow(page, "cell-0"));
-  expect(head.x - frame.x).toBeGreaterThanOrEqual(12);
-  expect(head.x - frame.x).toBeLessThanOrEqual(frame.width / 4);
+  expect(first.x - frame.x).toBeGreaterThanOrEqual(12);
+  expect(first.x - frame.x).toBeLessThanOrEqual(frame.width / 4);
 });
 
 test("단순 이동평균 여러 개는 한 줄('이동평균 5 20')로 묶이고 지수 이동평균은 단독 줄('이동평균 지수 60')로 읽는다", async ({ page, scenario }) => {
@@ -151,8 +151,7 @@ for (const density of DENSITIES) {
       const previous = boxes[index - 1];
       if (previous) expect(box.y, `${index}번째 줄이 앞줄과 겹침`).toBeGreaterThanOrEqual(previous.y + previous.height - 1);
     }
-    const head = await boxOf(headLine(page));
-    for (const box of boxes.slice(1)) expect(Math.abs(box.x - head.x)).toBeLessThanOrEqual(1);
+    for (const box of boxes.slice(1)) expect(Math.abs(box.x - boxes[0]!.x)).toBeLessThanOrEqual(1);
     const extents = await measureLegendExtents(page);
     expect(extents.ohlcBottomInPane, "가격 pane 위에서 시·고·저·종 줄 아래 끝까지(가격축 위 여백의 기준)").toBeCloseTo(OHLC_BOTTOM_IN_PANE, 0);
     expect(extents.panelLegendBottomInPane, "아래 패널 위에서 지표 줄 아래 끝까지(그 패널 위 여백의 기준)").toBeCloseTo(PANEL_LEGEND_BOTTOM_IN_PANE, 0);

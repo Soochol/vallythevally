@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test } from "./harness";
+import { chartHead } from "./chart-head";
 import { drawingDock as dock } from "./drawing-probe";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -145,7 +146,7 @@ test("숫자 1~9는 분봉 주기를 순서대로 바꾸고 옛 Shift+숫자와 
   await expect(periodButton(page, "일")).toHaveAttribute("aria-pressed", "true");
   await expect(cell(page)).toHaveAttribute("aria-label", / 일$/);
 
-  await cell(page).locator("[data-inline-symbol-trigger]").click();
+  await chartHead(page).locator("[data-inline-symbol-trigger]").click();
   const input = page.getByTestId("inline-symbol-input");
   await expect(input).toBeFocused();
   for (const code of ["Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6", "Digit7", "Digit8", "Digit9"]) {

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { toChartTime } from "../src/lib/time";
 import { nextChartFrame } from "./chart-probe";
-import { expect, fixedWait, pollSaved } from "./harness";
+import { canvasWindow, expect, fixedWait, pollSaved } from "./harness";
 import { type Api, test, writesTo } from "./order-window";
 import {
   atSec,
@@ -75,7 +75,7 @@ async function setWindowLocked(page: Page, id: string, locked: boolean): Promise
 }
 
 async function switchCellSymbol(page: Page, id: string, code: string): Promise<void> {
-  await chartRegion(page, id).locator("[data-inline-symbol-trigger]").click();
+  await canvasWindow(page, id).locator("[data-legend-head] [data-inline-symbol-trigger]").click();
   const input = page.getByTestId("inline-symbol-input");
   await input.fill(code);
   await input.press("Enter");

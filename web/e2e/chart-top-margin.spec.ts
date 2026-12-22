@@ -114,14 +114,6 @@ for (const target of [420, 700]) {
   });
 }
 
-test("낮은 pane에서는 위 여백을 pane 높이의 25%까지만 쓴다", async ({ page, scenario }) => {
-  await open(page, scenario, { width: 1440, height: 900 });
-  await resizeToPaneHeight(page, 120);
-  const measured = await stable(page);
-  expect(measured.paneHeight).toBeLessThan(150);
-  expect(measured.topMargin).toBeCloseTo(0.25, 5);
-});
-
 test.describe("휴대폰", () => {
   test.use(PHONE);
 

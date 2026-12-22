@@ -10,6 +10,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Screen } from "../src/api/generated/Screen";
 import type { Density } from "../src/persist/density";
 import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
+import { maximizeWindow } from "./window-grab";
 import { serveRankings } from "./fixtures/ranking-data";
 import { allResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
@@ -546,7 +547,7 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)을 �
   }
   await applyDensity(page, "compact");
   await watchAside.evaluate((el) => { el.style.flex = ""; el.style.width = ""; });
-  await page.getByRole("button", { name: "관심종목 크게 보기", exact: true }).click();
+  await maximizeWindow(page, "관심종목");
   await expect(watchAside.locator("[data-list-head]").first()).toBeVisible();
   const watchPadDiffs: number[] = [];
   for (const density of ALL_DENSITIES) {

@@ -20,8 +20,10 @@ export async function renameScreen(scope: Locator, name: string) {
   if (editing) await expandEditor(page);
 }
 
+export const screenName = (scope: Locator) => scope.or(scope.page().locator("[data-head-slot=title]")).getByRole("button", { name: "조건식 고르기", exact: true });
+
 export async function screenAction(scope: Locator, action: string) {
-  await scope.getByRole("button", { name: "조건식 고르기", exact: true }).click();
+  await screenName(scope).click();
   await scope.page().getByRole("menu", { name: "조건식 고르기", exact: true }).getByRole("menuitem", { name: action, exact: true }).click();
 }
 

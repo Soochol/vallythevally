@@ -36,14 +36,15 @@ async function surfaceColor(page: Page): Promise<string> {
   return page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--surface").trim());
 }
 
-async function expectFaceSelected(page: Page, selected: Locator, other: Locator, label: string, ringWidth = 0): Promise<void> {
+async function expectFaceSelected(page: Page, selected: Locator, other: Locator, label: string, { face = true }: { readonly face?: boolean } = {}): Promise<void> {
   await expect(selected, label).toBeVisible();
   const edge = await selectedEdge(selected);
-  expect(edge.width, `${label} 가장자리 두께`).toBe(ringWidth);
+  expect(edge.width, `${label} 가장자리 두께`).toBe(0);
   await expect(selected, `${label} 굵기`).toHaveCSS("font-weight", "600");
   const [on] = await inkAndFill(selected);
   const [off] = await inkAndFill(other);
-  expect(on!.fill, `${label} 고른 면`).not.toBe(off!.fill);
+  if (face) expect(on!.fill, `${label} 고른 면`).not.toBe(off!.fill);
+  else expect(on!.fill, `${label} 고른 면`).toBe(off!.fill);
   expect(on!.ink, `${label} 고른 글자색`).not.toBe(off!.ink);
   const [ratio] = await contrastOf(page, [on!], await surfaceColor(page));
   expect(ratio, `${label} 글자 대비`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
@@ -52,12 +53,12 @@ async function expectFaceSelected(page: Page, selected: Locator, other: Locator,
 const useTheme = (page: Page, themeKey: string) => page.addInitScript((key) => localStorage.setItem("vally.theme", key), themeKey);
 
 for (const themeKey of THEME_KEYS) {
-  test(`${themeKey}: 차트 창 머리 봉 주기의 고른 조각은 고리 없이 면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {
+  test(`${themeKey}: 차트 창 머리 봉 주기의 고른 조각은 고리와 면 없이 글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {
     await useTheme(page, themeKey);
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     const periods = chartPeriods(page);
-    await expectFaceSelected(page, periods.locator("[aria-pressed='true']").first(), periods.locator("[aria-pressed='false']").first(), `${themeKey} 봉 주기`);
+    await expectFaceSelected(page, periods.locator("[aria-pressed='true']").first(), periods.locator("[aria-pressed='false']").first(), `${themeKey} 봉 주기`, { face: false });
   });
 
   test(`${themeKey}: 시스템 설정 고른 메뉴는 가장자리 없이 면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {

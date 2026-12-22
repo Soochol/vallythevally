@@ -5,6 +5,7 @@ import type { WatchGroup } from "../src/api/generated/WatchGroup";
 import type { WatchGrid } from "../src/api/generated/WatchGrid";
 import type { Watchlist } from "../src/api/generated/Watchlist";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, type Scenario, test } from "./harness";
+import { chartHead } from "./chart-head";
 import { openPhoneMenuItem, PHONE } from "./phone";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
@@ -160,7 +161,7 @@ test.describe("관심종목 배열", () => {
     await expect(row(page, CODES[0]!)).toBeVisible();
 
     const arrayBox = (await arrayButton(page).boundingBox())!;
-    const columnsBox = (await panel(page).getByRole("button", { name: "관심종목 열 설정" }).boundingBox())!;
+    const columnsBox = (await page.getByRole("button", { name: "관심종목 열 설정" }).boundingBox())!;
     expect(arrayBox.x + arrayBox.width).toBeLessThanOrEqual(columnsBox.x);
 
     await arrayButton(page).click();
@@ -369,7 +370,7 @@ test.describe("관심종목 배열", () => {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(row(page, "005930")).toBeVisible();
 
-    await cell(page).locator("[data-inline-symbol-trigger]").click();
+    await chartHead(page).locator("[data-inline-symbol-trigger]").click();
     await page.getByTestId("inline-symbol-input").fill("카카오");
     const kakao = page.getByTestId("inline-symbol-popover").locator('.inline-sym-row[data-code="035720"]');
     await expect(kakao).toBeVisible();

@@ -57,7 +57,7 @@ test("연결 안 함: 관심종목은 보이고 가격은 —, 검색은 연결 
   await expect(guide(page).getByRole("heading", { name: "시세에 연결하지 않았습니다" })).toBeVisible();
 
   const watch = page.getByRole("complementary", { name: "관심종목" });
-  await expect(watch.getByText("저장된 목록 · 시세 없음")).toBeVisible();
+  await expect(page.getByText("저장된 목록 · 시세 없음")).toBeVisible();
   const row = watch.locator('li[data-code="005930"]');
   await expect(row.locator("[data-main]")).toHaveAccessibleName("005930");
   await expect(row.getByText("—").first()).toBeVisible();
@@ -160,7 +160,7 @@ test("연결됨 상태 메시지가 오면 카드가 사라지고 기존 화면�
   scenario.live.link({ ...CONNECTED_KIWOOM });
   await expect(guide(page)).toHaveCount(0);
   await expect(statusBar(page).getByRole("button", { name: /실시간 연결됨|장 마감/ })).toBeVisible();
-  await expect(page.getByRole("complementary", { name: "관심종목" }).getByText("저장된 목록 · 시세 없음")).toHaveCount(0);
+  await expect(page.getByText("저장된 목록 · 시세 없음")).toHaveCount(0);
 });
 
 test("연결되면 코드로 남았던 관심종목 줄이 종목 이름을 다시 받는다", async ({ page, scenario }) => {

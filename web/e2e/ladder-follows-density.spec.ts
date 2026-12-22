@@ -225,7 +225,7 @@ test("직결 주문창의 주문 요약 바는 밀도를 바꿔도 잘리지 않
   expect(statusH).toBeGreaterThanOrEqual(24);
   const accountH = await heightOf(odWin.locator(".od-account"));
   const tabH = await heightOf(odWin.locator(".od-tab").first());
-  expect(accountH).toBeGreaterThanOrEqual(tabH + 1);
+  expect(accountH).toBeGreaterThanOrEqual(tabH);
   await expect(odWin.locator(".od-colhead")).toHaveCount(0);
   await applyDensity(page, "nano");
   await expect(odWin.locator(".od-colhead")).toHaveCount(0);

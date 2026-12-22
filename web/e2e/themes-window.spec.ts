@@ -86,7 +86,7 @@ test("테마 도구 줄은 공용 고르기와 받는 상태를 쓰고, 열 이�
   expect((await win.locator(".thm-bar").boundingBox())!.height).toBe(32);
   await expect(win.locator(".thm-bar .ui-seg[data-variant=plain]")).toHaveCount(1);
   await expect(win.locator(".thm-bar .ui-seg-item")).toHaveText(["등락률순", "상승비율순", "종목수순"]);
-  await expect(win.getByTestId("themes-live-status")).toBeVisible();
+  await expect(page.getByTestId("themes-live-status")).toBeVisible();
   const head = win.locator(".thm-colhead");
   await expect(head).toHaveClass(/ui-colhead/);
   await expect(head).toContainText("테마 3개");

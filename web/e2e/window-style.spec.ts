@@ -45,7 +45,7 @@ interface WindowStyle {
 }
 
 const ROW_SELECTOR: Record<RowKind, string> = {
-  toolbar: ".win-toolbar, .mw-head",
+  toolbar: ".dock-window-host .win-toolbar, .dock-window-host .mw-head",
   summary: ".win-summary",
   colhead: ".ui-colhead",
 };
@@ -90,11 +90,11 @@ const STYLE: Record<string, WindowStyle> = {
     ],
   },
   "10호가": {
-    toolbar: rows(1, 32), summary: NONE, colhead: NONE, pressed: 1,
+    toolbar: NONE, summary: NONE, colhead: NONE, pressed: 1,
     popovers: [{ name: "10호가 설정", open: "[data-testid=book-settings-button]" }],
   },
   "호가주문": {
-    toolbar: rows(1, 28), summary: rows(1, 24), colhead: NONE, quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 2,
+    toolbar: NONE, summary: rows(1, 24), colhead: NONE, quantityRow: LADDER_PROPOSAL.quantityRow, pressed: 2,
     popovers: [
       search,
       { name: "호가주문 설정", open: "[data-testid=order-settings-button]" },
@@ -145,7 +145,7 @@ const STYLE: Record<string, WindowStyle> = {
     popovers: [],
   },
   "호가 미니 그리드": {
-    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: NONE, pressed: 0,
+    toolbar: NONE, summary: NONE, colhead: NONE, pressed: 0,
     popovers: [
       { name: "배열", open: "[data-testid=tape-array-btn]" },
       { name: "표시 설정", open: "[data-testid=tape-settings-btn]" },
@@ -153,7 +153,7 @@ const STYLE: Record<string, WindowStyle> = {
     ],
   },
   "유사 패턴": {
-    toolbar: rows(2, TOOLBAR_HEIGHT), summary: NONE, colhead: NONE, pressed: 2,
+    toolbar: rows(1, TOOLBAR_HEIGHT), summary: NONE, colhead: NONE, pressed: 2,
     popovers: [
       { name: "패턴 저장", open: "[data-testid=similar-save-btn]" },
       { name: "저장된 패턴", open: "[data-testid=similar-library-trigger]" },

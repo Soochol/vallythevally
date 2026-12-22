@@ -408,7 +408,7 @@ directTest.describe("주문 길", () => {
     await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
     await activateWindow(page, "호가주문");
     await expect(orderWin(page)).toBeVisible();
-    await expect(orderWin(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
+    await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
 
     await cellAt(page, "buy", BASE).dblclick();
     await expect(orderStatus(page)).toContainText("접수 · 매수 10 · 70,000원");
@@ -416,7 +416,7 @@ directTest.describe("주문 길", () => {
     expect(kiwoom.apiRequests.filter((request) => request.apiId === "kt10000")).toHaveLength(1);
     expect(scenario.requests.filter((request) => new URL(request.url()).pathname.startsWith("/api/trading/"))).toEqual([]);
     expect(gateway.gatewayRequests).toEqual([]);
-    await expect(orderWin(page).getByTestId("account-label")).toHaveText(`****-**${userTail(ACCOUNT)}`);
+    await expect(page.getByTestId("account-label")).toHaveText(`****-**${userTail(ACCOUNT)}`);
     await assertNoForbiddenCopy(page);
   });
 });

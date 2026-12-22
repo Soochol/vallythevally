@@ -67,11 +67,11 @@ const askedNetBuy = (scenario: Scenario) =>
 async function openHome(page: Page) {
   await page.goto("/home");
   const home = page.getByTestId("logged-in-home");
-  await expect(home.locator("[data-home-section='hero']").getByTestId("home-index-level")).toHaveText("2,650.12");
+  await expect(home.locator("[data-home-index='kospi']")).toContainText("2,650.12");
   return home;
 }
 
-test("오늘의 테마는 가중 등락률 높은 순으로 테마 카드를 보이고 누르면 히트맵으로 간다", async ({ page, scenario }) => {
+test("오늘의 테마는 가중 등락률 높은 순으로 테마 줄과 종목 점을 보이고 누르면 히트맵으로 간다", async ({ page, scenario }) => {
   seedSections(scenario);
   const home = await openHome(page);
   const themes = home.locator("[data-home-section='themes']");
@@ -81,8 +81,7 @@ test("오늘의 테마는 가중 등락률 높은 순으로 테마 카드를 보
   await expect(cards.nth(0)).toHaveAttribute("data-home-theme", "holding");
   await expect(cards.nth(0)).toContainText("지주");
   await expect(cards.nth(0).locator(".home-theme-rate")).toHaveAttribute("data-tone", "up");
-  await expect(cards.nth(0)).toContainText(/오름 \d+ · 내림 \d+/);
-  await expect(cards.nth(0)).toContainText("대장");
+  await expect(cards.nth(0).locator("[data-theme-dot]").first()).toBeAttached();
   await expect(cards.nth(1)).toContainText("반도체");
   await cards.nth(0).click();
   await expect(page).toHaveURL(/\/heatmap$/);
@@ -98,9 +97,9 @@ test("수급 상위는 외국인·기관 순매수 상위를 탭 없이 나란�
   const institution = investors.locator("[data-home-ranking-list='institutionNetBuy']");
   await expect(foreign).toContainText("외국인 순매수 상위");
   await expect(institution).toContainText("기관 순매수 상위");
-  await expect(foreign.locator("[data-home-symbol='005930']")).toContainText("+1,200억");
+  await expect(foreign.locator("[data-home-symbol='005930']")).toContainText("순매수 1,200억");
   await expect(institution.locator("[data-home-symbol='028260']")).toContainText("삼성물산");
-  const boxes = await investors.locator(".home-pair-grid").evaluate((grid) =>
+  const boxes = await investors.locator(".home-columns").evaluate((grid) =>
     [...grid.querySelectorAll("[data-home-ranking-list]")].map((list) => {
       const rect = list.getBoundingClientRect();
       return { x: rect.x, y: rect.y, right: rect.right };
@@ -113,10 +112,10 @@ test("수급 상위는 외국인·기관 순매수 상위를 탭 없이 나란�
   await foreign.locator("[data-home-symbol='000660']").click();
   await expect(page).toHaveURL(/\/$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page)).toContainText("SK하이닉스");
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 });
 
-test("ETF 자금 유입은 5일 순유입이 많은 ETF를 운용사와 함께 보이고 누르면 그 ETF 화면으로 간다", async ({ page, scenario }) => {
+test("ETF 자금 유입은 5일 순유입이 많은 ETF를 순유입 금액과 함께 보이고 누르면 그 ETF 화면으로 간다", async ({ page, scenario }) => {
   seedSections(scenario);
   const home = await openHome(page);
   const etf = home.locator("[data-home-section='etf']");
@@ -125,7 +124,6 @@ test("ETF 자금 유입은 5일 순유입이 많은 ETF를 운용사와 함께 �
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toHaveAttribute("data-home-etf", "091160");
   await expect(rows.nth(0)).toContainText("KODEX 반도체");
-  await expect(rows.nth(0)).toContainText("삼성자산운용");
   await expect(rows.nth(0)).toContainText("+520억");
   await expect(rows.nth(1)).toContainText("SOL 코리아메가테크액티브");
   await expect(etf).not.toContainText("KODEX 200");
@@ -133,15 +131,15 @@ test("ETF 자금 유입은 5일 순유입이 많은 ETF를 운용사와 함께 �
   await expect(page).toHaveURL(/\/etf\?code=091160$/);
 });
 
-test("테마·수급 상위·ETF 조회는 각 구획이 화면에 들어오기 전에는 나가지 않는다", async ({ page, scenario }) => {
+test("수급 상위·ETF 조회는 각 구획이 화면에 들어오기 전에는 나가지 않고 테마는 첫 화면과 함께 받는다", async ({ page, scenario }) => {
   seedSections(scenario);
   const home = await openHome(page);
-  await fixedWait(page, 400, "아래 구획이 화면 밖일 때 테마·수급·ETF 요청이 늦게라도 나가지 않는지 확인");
-  expect({ themes: askedThemes(scenario), netBuy: askedNetBuy(scenario), etf: askedEtf(scenario) }).toEqual({ themes: 0, netBuy: 0, etf: 0 });
+  await expect.poll(() => askedThemes(scenario)).toBeGreaterThan(0);
+  await fixedWait(page, 400, "아래 구획이 화면 밖일 때 수급·ETF 요청이 늦게라도 나가지 않는지 확인");
+  expect({ netBuy: askedNetBuy(scenario), etf: askedEtf(scenario) }).toEqual({ netBuy: 0, etf: 0 });
 
   await home.locator("[data-home-section='themes']").scrollIntoViewIfNeeded();
   await expect(home.locator("[data-home-theme]").first()).toBeVisible();
-  expect(askedThemes(scenario)).toBeGreaterThan(0);
 
   await home.locator("[data-home-section='investors']").scrollIntoViewIfNeeded();
   await expect(home.locator("[data-home-ranking-list='foreignNetBuy'] [data-home-symbol='005930']")).toBeVisible();
@@ -236,8 +234,7 @@ test("공개 모드 로그인 홈은 오늘의 테마에 키움 카탈로그 대
   void new CommunityFixture(scenario, { session, posts: [] });
   serveMarketRankings(scenario);
   serveNetBuy(scenario);
-  scenario.documents.saveHeatmapThemes(HEATMAP_THEMES);
-  scenario.kiwoomCatalog = FAKE_KIWOOM_CATALOG;
+  seedHeatmapThemes(scenario, HEATMAP_TABLE);
   scenario.publicMode.enable(session);
 
   const home = await openHome(page);

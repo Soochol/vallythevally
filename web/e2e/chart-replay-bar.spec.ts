@@ -3,6 +3,7 @@ import { installChartProbe } from "./chart-probe";
 import { chartReplayBar, chartReplayToggle } from "./book-replay-seed";
 import { cell, expect, test } from "./harness";
 import { at, hoverCollectedBar, seedReplayScenario } from "./replay-tick-fixture";
+import { clickHead } from "./window-grab";
 
 test.use({ clockStart: "20261126140000", viewport: { width: 1440, height: 900 } });
 
@@ -311,7 +312,7 @@ test("관심종목에서 넘기다 틱 복기 중인 같은 색 차트를 누르
   await expect(speedValue(bar)).toHaveText("1x");
   const initialLabel = (await cell(page).getAttribute("aria-label"))!;
 
-  await page.getByRole("complementary", { name: "관심종목" }).getByText("3종목", { exact: true }).first().click();
+  await clickHead(page, page.locator('[data-window-header="watchlist"]'));
   await cell(page).click({ position: { x: 120, y: 120 } });
   await page.keyboard.press("ArrowUp");
   await expect(speedValue(bar)).toHaveText("2x");

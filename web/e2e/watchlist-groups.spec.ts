@@ -3,7 +3,7 @@ import path from "node:path";
 import { toasts, undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import type { WatchGroup } from "../src/api/generated/WatchGroup";
-import { type Scenario, expect, test, pollSaved } from "./harness";
+import { type Scenario, expect, test, pollSaved, windowHeaderById } from "./harness";
 import { openPhoneMenuItem } from "./phone";
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
@@ -438,7 +438,7 @@ test("이미 같은 종목이 있는 메모 아래에는 놓을 수 없고 메�
   expect(await codes(page)).toEqual(["005935", "086520", "086520", "000660"]);
 });
 
-const head = (page: Page) => panel(page).getByRole("heading", { name: "관심종목", exact: true }).locator("xpath=..");
+const head = (page: Page) => windowHeaderById(page, "watchlist");
 
 test("목록 아래 빈 바닥의 메뉴로 맨 끝에 메모를 넣는다", async ({ scenario, page }) => {
   await seed(scenario);

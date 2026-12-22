@@ -42,8 +42,8 @@ test("직결이 켜져 있으면 한투 계좌는 호가를 보이되 안내 띠
 
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
-  await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
-  await win(page).getByTestId("account-label").click();
+  await expect(page.getByTestId("account-label")).toHaveAttribute("title", `${KEY_ONE.label} · 증권사 1 ****-**${userTail(ACCOUNT)}`);
+  await page.getByTestId("account-label").click();
   await page.getByTestId("account-option").filter({ hasText: "한투 계좌" }).click();
 
   await expect(page.getByTestId("order-lock-band")).toHaveText(LOCK_TEXT);

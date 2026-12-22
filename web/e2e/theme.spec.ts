@@ -47,7 +47,7 @@ test("테마와 밀도를 바꾸면 즉시 적용되고 새로고침·다른 페
   await expect(root(page)).toHaveAttribute("data-theme", "light");
 });
 
-test("붙박이 열 머리와 가림 면 배경은 불투명(알파 1)이다", async ({ page, scenario }) => {
+test("호가 가림 면은 불투명(알파 1)이고 체결 열 머리는 스크롤되는 줄 위에 따로 놓인다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     ...layout.windows,
@@ -88,7 +88,9 @@ test("붙박이 열 머리와 가림 면 배경은 불투명(알파 1)이다", a
   await activateWindowById(page, "trades");
   const trHead = page.getByTestId("trades-window").locator(".tr-head");
   await expect(trHead).toBeVisible();
-  expect(alphaOf(await trHead.evaluate((el) => getComputedStyle(el).backgroundColor))).toBe(1);
+  const headBox = (await trHead.boundingBox())!;
+  const tapeBox = (await page.getByTestId("trade-tape").boundingBox())!;
+  expect(headBox.y + headBox.height).toBeLessThanOrEqual(tapeBox.y + 0.5);
 });
 
 for (const retired of ["carbon", "glass", "forest", "bento"]) {

@@ -3,6 +3,7 @@ import { inkAndFill } from "./contrast";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { setupPublicOpsSession } from "./fixtures/operator/opsData";
 import { cell, desktopVenueCombo, expect, test, withFirstChart, type Scenario } from "./harness";
+import { maximizeWindow } from "./window-grab";
 import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
@@ -385,8 +386,7 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const maxButton = page.locator('[data-canvas-window="watchlist"]').getByRole("button", { name: "관심종목 크게 보기", exact: true });
-  await maxButton.click();
+  await maximizeWindow(page, "관심종목");
   const restoreButton = page.locator('[data-canvas-window="watchlist"]').getByRole("button", { name: "관심종목 원래 크기로", exact: true });
   await expect(restoreButton).toHaveAttribute("aria-pressed", "true");
   await railLink(page, "시장 종합").click();
@@ -408,7 +408,7 @@ test("tikk 로고를 누르면 로그인 홈으로 가고, 홈 구역이 모두 
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "작업 영역 열기", exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "페이지 바로가기" })).toHaveCount(0);
-  for (const section of ["hero", "indices", "flow", "ranking", "sectors", "community"]) {
+  for (const section of ["hero", "indices", "flow", "ranking", "sectors"]) {
     await expect(loggedInHome(page).locator(`[data-home-section='${section}']`)).toBeVisible();
   }
 

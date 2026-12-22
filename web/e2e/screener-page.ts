@@ -53,9 +53,11 @@ export async function expectCellOn(page: Page, row: Locator, label: string) {
 
 export const savedTo = (page: Page, path: string) => page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === path && r.ok());
 
-export const screenChooser = (page: Page) => panel(page).getByRole("button", { name: "조건식 고르기", exact: true }).or(panel(page).getByRole("button", { name: /^조건식: / }));
+export const screenerHead = (page: Page) => page.locator("[data-canvas-window], .dock-group, .window-frame").filter({ has: panel(page) }).locator("[data-window-header], .tabbed-head-line");
 
-export const resultSummary = (page: Page) => panel(page).locator("[data-result-summary]");
+export const screenChooser = (page: Page) => screenerHead(page).or(panel(page)).getByRole("button", { name: /^조건식(: | 고르기$)/ });
+
+export const resultSummary = (page: Page) => screenerHead(page).or(panel(page)).locator("[data-result-summary]");
 
 export async function rerun(page: Page) {
   await expect(results(page).or(panel(page).getByRole("alert")).first()).toBeVisible();

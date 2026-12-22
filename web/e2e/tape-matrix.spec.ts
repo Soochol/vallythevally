@@ -63,13 +63,13 @@ const savedGrid = (scenario: Scenario) => () => {
 const savedCells = (scenario: Scenario) => () => savedGrid(scenario)()?.cells ?? [];
 
 async function pickArray(page: Page, cols: number, rows: number) {
-  await tapeWindow(page).getByTestId("tape-array-btn").click();
+  await page.getByTestId("tape-array-btn").click();
   await page.getByTestId(`tape-array-${cols}x${rows}`).click();
 }
 
 async function sizeWindow(page: Page, width: number, height: number) {
   await tapeWindow(page).evaluate((el, size) => {
-    const target = el as HTMLElement;
+    const target = el.closest<HTMLElement>("[data-canvas-window]")!;
     target.style.width = `${size.width}px`;
     target.style.height = `${size.height}px`;
   }, { width, height });
@@ -85,7 +85,7 @@ test("새 호가 미니 그리드 창은 빈 호가창 2×2로 열리고 단수�
   await expect(win).toBeVisible();
   await expect(cells(page)).toHaveCount(4);
   await expect(win.locator('[data-tape-cell][data-state="empty"]')).toHaveCount(4);
-  await expect(win.getByTestId("tape-array-btn")).toContainText("2 × 2");
+  await expect(page.getByTestId("tape-array-btn")).toContainText("2 × 2");
   await expect(win.getByTestId("tape-matrix-grid")).toHaveAttribute("data-cols", "2");
   await expect(win.getByTestId("tape-matrix-grid")).toHaveAttribute("data-rows", "2");
   await expect(cellAt(page, 2)).toContainText("3번");
@@ -105,7 +105,7 @@ test("배열 선택판에서 2×2·3×2·10×5를 고르면 칸 수가 바뀌고
 
   await pickArray(page, 3, 2);
   await expect(cells(page)).toHaveCount(6);
-  await expect(tapeWindow(page).getByTestId("tape-array-btn")).toContainText("3 × 2");
+  await expect(page.getByTestId("tape-array-btn")).toContainText("3 × 2");
   await saveLayout(page);
   await expect.poll(async () => (await savedGrid(scenario)())?.cols).toBe(3);
 
@@ -126,7 +126,7 @@ test("배열 선택판에서 2×2·3×2·10×5를 고르면 칸 수가 바뀌고
 test("배열 선택판은 가리킨 배열을 미리 보이고 방향키로 옮기고 Enter로 고른다", async ({ page, scenario }) => {
   seedTape(scenario);
   await page.goto("/");
-  await tapeWindow(page).getByTestId("tape-array-btn").click();
+  await page.getByTestId("tape-array-btn").click();
   const picker = page.getByRole("dialog", { name: "배열 고르기" });
   await expect(picker.getByTestId("tape-array-caption")).toHaveText("2 × 2 · 4칸");
   await picker.getByTestId("tape-array-4x3").hover();
@@ -337,17 +337,17 @@ test("배열을 줄였다 늘려도 종목은 돌아오고 새로 고침해도 �
 
   await pickArray(page, 2, 1);
   await expect(cells(page)).toHaveCount(2);
-  await expect(tapeWindow(page).getByTestId("tape-hidden-btn")).toHaveText("가려진 3종목");
+  await expect(page.getByTestId("tape-hidden-btn")).toHaveText("가려진 3종목");
   await pollSaved(() => savedGrid(scenario)()?.cells.length).toBe(6);
 
   await page.reload();
   await expect(cells(page)).toHaveCount(2);
-  await expect(tapeWindow(page).getByTestId("tape-hidden-btn")).toHaveText("가려진 3종목");
-  await expect(tapeWindow(page).getByTestId("tape-array-btn")).toContainText("2 × 1");
+  await expect(page.getByTestId("tape-hidden-btn")).toHaveText("가려진 3종목");
+  await expect(page.getByTestId("tape-array-btn")).toContainText("2 × 1");
 
   await pickArray(page, 3, 2);
   await expect(cells(page)).toHaveCount(6);
-  await expect(tapeWindow(page).getByTestId("tape-hidden-btn")).toHaveCount(0);
+  await expect(page.getByTestId("tape-hidden-btn")).toHaveCount(0);
   await expect.poll(() => codesOf(page)).toEqual(["005930", "000660", "086520", null, "035420", "035720"]);
   await expect(cellAt(page, 1)).toHaveAttribute("data-venue-chosen", "krx");
 
@@ -359,7 +359,7 @@ test("배열을 줄였다 늘려도 종목은 돌아오고 새로 고침해도 �
 test("모두 비우기는 종목만 비우고 배열을 두며 되돌리기로 복구된다", async ({ page, scenario }) => {
   seedTape(scenario, { grid: { cols: 3, rows: 1, cells: [{ symbol: "005930" }, null, { symbol: "000660" }] } });
   await page.goto("/");
-  await tapeWindow(page).getByTestId("tape-clear-all-btn").click();
+  await page.getByTestId("tape-clear-all-btn").click();
   await expect(tapeWindow(page).locator('[data-tape-cell][data-state="empty"]')).toHaveCount(3);
   await saveLayout(page);
   await expect.poll(() => savedGrid(scenario)()).toEqual({ cols: 3, rows: 1, cells: [] });
@@ -462,7 +462,7 @@ test("360×260 최소 창에서 상단 바와 칸 가로 넘침이 없고 종목
   await sizeWindow(page, 360, 260);
   await expect(cellAt(page, 0).locator(".tm-lvl").first()).toBeVisible();
   const metrics = await tapeWindow(page).evaluate((winEl) => {
-    const head = winEl.querySelector<HTMLElement>('[data-testid="tape-matrix-toolbar"]')!;
+    const head = winEl.closest("[data-canvas-window]")!.querySelector<HTMLElement>('[data-testid="tape-matrix-toolbar"]')!;
     const card = winEl.querySelector<HTMLElement>('[data-testid="tape-cell-0"]')!;
     const title = card.querySelector<HTMLElement>(".tm-card-title")!;
     return { headOverflow: head.scrollWidth - head.clientWidth, cardOverflow: card.scrollWidth - card.clientWidth, titleWidth: title.getBoundingClientRect().width };
@@ -637,14 +637,14 @@ test("배열·표시 설정·칸 거래소 popover는 공용 틀을 쓰고 표�
   await page.goto("/");
   await expect(cellAt(page, 0).locator(".tm-lvl").first()).toBeVisible();
 
-  await tapeWindow(page).getByTestId("tape-array-btn").click();
+  await page.getByTestId("tape-array-btn").click();
   const array = page.getByTestId("tape-array-popover");
   await expect(array.locator(".pop-frame-title")).toHaveText("배열");
   await expect(array.locator(".pop-frame-aside")).toHaveText("2 × 1 · 2칸");
   await page.keyboard.press("Escape");
   await expect(array).toHaveCount(0);
 
-  await tapeWindow(page).getByTestId("tape-settings-btn").click();
+  await page.getByTestId("tape-settings-btn").click();
   const settings = page.getByTestId("tape-settings-popover");
   await expect(settings.locator(".pop-frame-title")).toHaveText("표시 설정");
   await expect(settings.getByRole("checkbox")).toHaveCount(0);
@@ -686,7 +686,7 @@ test("최소 폭에서 모든 목록 밀도마다 도구 줄과 칸 머리의 �
         return found;
       };
       const outside = (els: Element[], box: DOMRect) => els.filter((el) => rectOf(el).left < box.left - 0.5 || rectOf(el).right > box.right + 0.5).map((el) => el.textContent ?? "");
-      const toolbar = win.querySelector('[data-testid="tape-matrix-toolbar"]')!;
+      const toolbar = win.closest("[data-canvas-window]")!.querySelector('[data-testid="tape-matrix-toolbar"]')!;
       const toolbarParts = shown([...toolbar.querySelectorAll("button")]);
       const card = win.querySelector('[data-testid="tape-cell-0"]')!;
       const headParts = shown([...card.querySelectorAll(".tm-card-title, .tm-venue, .tm-quote, .tm-card-price, .tm-card-rate")]);
@@ -701,21 +701,4 @@ test("최소 폭에서 모든 목록 밀도마다 도구 줄과 칸 머리의 �
     });
     expect(clash, density).toEqual({ toolbarOverlap: [], toolbarOutside: [], headOverlap: [], headOutside: [], cut: [] });
   }
-});
-
-test("도구 줄 첫 글자(배열 단추)가 창 안쪽 왼쪽에서 12px에 놓이고 단추 면은 창 안에 남는다", async ({ page, scenario }) => {
-  seedTape(scenario, { grid: { cols: 2, rows: 1, cells: [{ symbol: "005930" }, { symbol: "000660" }] } });
-  await page.goto("/");
-  const look = await tapeWindow(page).evaluate((root) => {
-    const button = root.querySelector("[data-testid=tape-array-btn]")!;
-    const range = document.createRange();
-    range.selectNodeContents(button.querySelector("span")!);
-    const text = range.getBoundingClientRect();
-    const face = button.getBoundingClientRect();
-    const rootLeft = root.getBoundingClientRect().left;
-    return { glyph: text.left - rootLeft, face: face.left - rootLeft, bg: getComputedStyle(button).backgroundColor };
-  });
-  const note = JSON.stringify(look);
-  expect(Math.abs(look.glyph - 12), note).toBeLessThanOrEqual(0.5);
-  expect(look.face, note).toBeGreaterThanOrEqual(0);
 });

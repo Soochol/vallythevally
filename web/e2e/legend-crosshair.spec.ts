@@ -7,6 +7,7 @@ import { fromChartTime, toChartTime } from "../src/lib/time";
 import { formatPrice } from "../src/lib/format";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
+import { chartHead } from "./chart-head";
 import { installLegendSourceProbe } from "./legend-source-probe";
 
 test.use({ clockStart: "20261109100000" });
@@ -68,14 +69,14 @@ test("같은 봉 안에서 움직이면 범례를 고치지 않는다", async ({
   const at = await barPoint(page, bars.at(-10)!.t);
   await page.mouse.move(at.x, at.y);
   await frames(page, 30);
-  const close = await cell(page).locator("[data-price-row] > span").first().textContent();
+  const close = await chartHead(page).locator("[data-price-row] > span").first().textContent();
   const before = await paints(page);
   for (let i = 1; i <= 10; i++) {
     await page.mouse.move(at.x, at.y + (i % 2 === 0 ? i : -i) * 4);
     await frames(page, 2);
   }
   expect(await paints(page)).toBe(before);
-  expect(await cell(page).locator("[data-price-row] > span").first().textContent()).toBe(close);
+  expect(await chartHead(page).locator("[data-price-row] > span").first().textContent()).toBe(close);
 });
 
 test("멈춘 마우스 아래 체결이 와도 한 프레임에 범례를 두 번 넘게 고치지 않는다", async ({ page, scenario }) => {
@@ -101,7 +102,7 @@ test("멈춘 마우스 아래 체결이 와도 한 프레임에 범례를 두 �
     await expect(chartOf(cell(page))).toHaveAttribute("data-last-close", String(close));
     await frames(page, 6);
   }
-  await expect(cell(page).locator("[data-price-row] > span").first()).toHaveText("201,000");
+  await expect(chartHead(page).locator("[data-price-row] > span").first()).toHaveText("201,000");
   expect(await page.evaluate(() => (window as unknown as { legendFramePeak: number }).legendFramePeak)).toBeLessThanOrEqual(2);
 });
 
@@ -174,7 +175,7 @@ test("십자선이 차트를 벗어나면 범례는 마지막 봉 값으로 돌�
   const body: BarsPage = { symbol: "005930", venue: "combined", period: "D", bars: bars.slice(0, -1), current: bars.at(-1)!, nextBefore: null, seq: 1 };
   scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930", { body });
   await openGuard(page, scenario, "D");
-  const closeCell = cell(page).locator("[data-price-row] > span").first();
+  const closeCell = chartHead(page).locator("[data-price-row] > span").first();
   const latest = bars.at(-1)!;
   const hovered = bars.at(-10)!;
   await expect(closeCell).toHaveText(formatPrice(latest.c, false));
@@ -190,7 +191,7 @@ test("멈춘 마우스 아래로 차트를 스크롤하면 새로 놓인 봉의 
   const body: BarsPage = { symbol: "005930", venue: "combined", period: "D", bars: bars.slice(0, -1), current: bars.at(-1)!, nextBefore: null, seq: 1 };
   scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930", { body });
   await openGuard(page, scenario, "D");
-  const closeCell = cell(page).locator("[data-price-row] > span").first();
+  const closeCell = chartHead(page).locator("[data-price-row] > span").first();
   const initial = bars.at(-10)!;
   const at = await guardBarPoint(page, initial.t);
   await page.mouse.move(at.x, at.y);
@@ -227,7 +228,7 @@ test("멈춘 마우스 아래에 과거 봉이 추가되면 범례가 새 봉 �
   const firstRecent = recent[0]!;
   const at = await guardBarPoint(page, firstRecent.t);
   await page.mouse.move(at.x, at.y);
-  const priceRow = cell(page).locator("[data-price-row]");
+  const priceRow = chartHead(page).locator("[data-price-row]");
   await expect(priceRow.locator("> span").first()).toHaveText(formatPrice(firstRecent.c, false));
   await expect(priceRow).not.toContainText("1,000");
   olderRequest.reply({ body: olderBody });
@@ -245,7 +246,7 @@ test("실시간으로 새 봉이 하나 늘면 멈춘 마우스와 벗어난 마
   const body: BarsPage = { symbol: "005930", venue: "combined", period: "1m", bars: bars.slice(0, -1), current: bars.at(-1)!, nextBefore: null, seq: null };
   scenario.reply((url) => url.pathname === "/api/bars" && url.searchParams.get("symbol") === "005930" && url.searchParams.get("period") === "1m", { body });
   await openGuard(page, scenario, "1m");
-  const closeCell = cell(page).locator("[data-price-row] > span").first();
+  const closeCell = chartHead(page).locator("[data-price-row] > span").first();
   const target = bars.at(-10)!;
   const at = await guardBarPoint(page, target.t);
   await page.mouse.move(at.x, at.y);

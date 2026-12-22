@@ -424,7 +424,7 @@ test("체결 구독 거절은 바닥 상태 자리에 표시하고 링크 끊김
 });
 
 test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
-  const TOOLBAR_HEIGHT = 32;
+  const HEAD_HEIGHT = 40;
   const SUMMARY_HEIGHT = 28;
   const WINDOW_PAD_X = 12;
   const SHORT_WINDOW_HEIGHT = 250;
@@ -453,28 +453,26 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
 
   const tradesLayout = (page: Page) =>
     page.getByTestId("trades-window").evaluate((window) => {
-      const toolbar = window.querySelector<HTMLElement>(".win-toolbar")!.getBoundingClientRect();
       const summary = window.querySelector<HTMLElement>(".win-summary")!.getBoundingClientRect();
       const body = window.querySelector<HTMLElement>(".tr-body")!.getBoundingClientRect();
       const visibleRows = [...window.querySelectorAll<HTMLElement>("[data-testid=trade-row]")].filter((row) => {
         const box = row.getBoundingClientRect();
         return box.height > 0 && box.bottom <= body.bottom + 0.5 && box.top >= body.top - 0.5;
       }).length;
-      return { toolbar: Math.round(toolbar.height * 10) / 10, summary: Math.round(summary.height * 10) / 10, body: Math.round(body.height * 10) / 10, visibleRows };
+      return { summary: Math.round(summary.height * 10) / 10, body: Math.round(body.height * 10) / 10, visibleRows };
     });
 
   async function expectRowsAt(page: Page, resize: (height: number) => Promise<void>, where: string) {
     for (const height of [SHORT_WINDOW_HEIGHT, TALL_WINDOW_HEIGHT]) {
       await resize(height);
-      await expect.poll(async () => (await tradesLayout(page)).toolbar, { message: `${where} ${height}px 도구 줄` }).toBe(TOOLBAR_HEIGHT);
+      await expect.poll(async () => (await tradesLayout(page)).summary, { message: `${where} ${height}px 요약 줄` }).toBe(SUMMARY_HEIGHT);
       const layout = await tradesLayout(page);
-      expect(layout.summary, `${where} ${height}px ${JSON.stringify(layout)}`).toBe(SUMMARY_HEIGHT);
       expect(layout.body, `${where} ${JSON.stringify(layout)}`).toBeGreaterThan(0);
       expect(layout.visibleRows, `${where} ${JSON.stringify(layout)}`).toBeGreaterThan(0);
     }
   }
 
-  test("체결 창 도구 줄은 32px, 요약 줄은 28px이고 창 높이와 무관하다", async ({ page, scenario }) => {
+  test("체결 창 요약 줄은 28px이고 창 높이와 무관하다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario);
     const frame = canvasWindow(page, "trades");
     await expectRowsAt(page, (height) => frame.evaluate((element, value) => {
@@ -487,16 +485,18 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
       const win = window.getBoundingClientRect();
       const box = (selector: string) => window.querySelector<HTMLElement>(selector);
       const rectOf = (element: HTMLElement | null) => (element === null ? null : element.getBoundingClientRect());
-      const toolbar = rectOf(box(".win-toolbar"));
+      const headElement = window.closest("[data-canvas-window]")!.querySelector<HTMLElement>("[data-window-header]")!;
+      const headBox = (selector: string) => headElement.querySelector<HTMLElement>(selector);
+      const toolbar = rectOf(headElement);
       const summary = rectOf(box(".win-summary"))!;
       const within = (item: DOMRect | null, row: DOMRect | null) =>
         row !== null && item !== null && item.width > 0 && item.left >= row.left - 0.5 && item.right <= row.right + 0.5 && item.left >= win.left - 0.5 && item.right <= win.right + 0.5;
       const toolbarItems = {
-        name: rectOf(box("[data-testid=market-symbol-name]")),
-        spark: rectOf(box(".tr-toolbar [data-testid=trade-strength-trend]")),
-        badge: rectOf(box("[data-testid=trade-integrated-only]")),
-        chip: rectOf(box("[data-testid=trade-filter-chip]")),
-        gear: rectOf(box("[data-testid=trades-settings-button]")),
+        name: rectOf(headBox("[data-testid=window-head-symbol]")),
+        spark: rectOf(headBox("[data-testid=trade-strength-trend]")),
+        badge: rectOf(headBox("[data-testid=trade-integrated-only]")),
+        chip: rectOf(headBox("[data-testid=trade-filter-chip]")),
+        gear: rectOf(headBox("[data-testid=trades-settings-button]")),
       };
       const summaryItems = {
         figure: rectOf(box("[data-testid=trade-figure-toggle]")),
@@ -531,7 +531,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
         figureInside: within(summaryItems.figure, summary),
         toolbarOverlaps: overlaps(toolbarItems),
         summaryOverlaps: overlaps(summaryItems),
-        symbolNameText: box("[data-testid=market-symbol-name]")?.textContent?.trim() ?? null,
+        symbolNameText: headBox("[data-testid=window-head-symbol]")?.textContent?.trim() ?? null,
         strengthText: strength?.textContent ?? null,
         strengthWhole: strength !== null && strength.scrollWidth <= strength.clientWidth,
         cumulativeText: cumulative?.textContent ?? null,
@@ -567,7 +567,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
   }
 
   async function expectNarrowStrip(page: Page, where: string, integrated: boolean) {
-    await expect.poll(async () => (await stripFit(page)).toolbarHeight, { message: where }).toBe(TOOLBAR_HEIGHT);
+    await expect.poll(async () => (await stripFit(page)).toolbarHeight, { message: where }).toBe(HEAD_HEIGHT);
     const settled = async () => { const fit = await stripFit(page); return fit.nameInside && fit.figureInside && fit.gearInside && fit.namesKept && (!integrated || fit.badgeInside === true); };
     await expect.poll(settled, { message: where }).toBe(true);
     const fit = await stripFit(page);
@@ -626,7 +626,7 @@ test.describe("체결 창 도구 줄과 요약 줄 반응형", () => {
     expect(cumulativeFit.sparkWidth!, cumulativeNote).toBeLessThan(SPARK_MAX_PX);
   });
 
-  test("체결 창 도구 줄과 요약 줄은 좁은 폭에서도 겹치지 않고 값과 통합 기준을 보인다", async ({ page, scenario }) => {
+  test("체결 창 머리와 요약 줄은 좁은 폭에서도 겹치지 않고 값과 통합 기준을 보인다", async ({ page, scenario }) => {
     await openStripTradesWindow(page, scenario);
     const frame = canvasWindow(page, "trades");
     const resize = (width: number) => frame.evaluate((element, size) => {

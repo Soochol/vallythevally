@@ -693,7 +693,7 @@ test("데스크톱 최대 밀집에서 좁은 체결창 톱니·조건식 토큰
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await applyDensityAttr(page, "nano");
 
-  const tradesGear = page.getByTestId("trades-window").getByTestId("trades-settings-button");
+  const tradesGear = page.getByTestId("trades-settings-button");
   await expect(tradesGear).toBeVisible();
   const gearBox = await tradesGear.boundingBox();
   expect(Math.round(gearBox!.width)).toBeGreaterThanOrEqual(24);

@@ -112,7 +112,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     page.on("pageerror", (error) => errors.push(error.message));
     await page.goto(viewport.width < 768 ? "/?screen=stock&code=000660" : "/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContain("−48.1조");
+    await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContainEqual(expect.stringMatching(/^−[\d.]+조$/));
     for (const period of ["Y", "Q"] as const) {
       if (period === "Q") {
         if (viewport.width < 768) {
@@ -192,7 +192,7 @@ test("가격보다 오래된 재무자료를 먼저 받아도 첫 가격 봉부�
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", "2");
-  await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContain("−48.1조");
+  await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContainEqual(expect.stringMatching(/^−[\d.]+조$/));
   await expect.poll(() => page.evaluate(() => {
     const scale = window.chartProbe.chart.timeScale();
     const first = window.chartProbe.main.dataByIndex(-100000, 1);

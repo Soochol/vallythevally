@@ -6,6 +6,7 @@ import { TOOLS } from "../src/chart/drawings/tools";
 import { installChartProbe } from "./chart-probe";
 import { expandDock } from "./drawing-probe";
 import { cell, chartOf, expect, type Scenario, test, pickDesktopVenue, expectDesktopVenue, pollSaved, openChart } from "./harness";
+import { chartHead, chartPriceRow } from "./chart-head";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -75,11 +76,12 @@ async function geometry(page: Page) {
     return window.chartProbes.map(({ chart }) => {
       const body = chart.chartElement().parentElement;
       const legend = body?.querySelector(".chart-legend");
-      const price = legend?.querySelector("[data-price-row]");
+      const head = body?.closest(".dock-group, .window-frame")?.querySelector("[data-legend-head]");
+      const headLine = head?.closest("[data-window-header], .tabbed-head-line");
+      const price = head?.querySelector("[data-price-row]");
       const ohlc = legend?.querySelector("[data-ohlc]");
-      const head = legend?.firstElementChild;
       const volume = [...(body?.querySelectorAll("[data-indicator-row]") ?? [])].find((row) => row.textContent?.includes("거래량"));
-      if (!body || !legend || !head || !price || !ohlc || !volume) throw new Error("차트의 정보 행이 없습니다");
+      if (!body || !legend || !head || !headLine || !price || !ohlc || !volume) throw new Error("차트의 정보 행이 없습니다");
       const panes = chart.panes().map((pane) => {
         const element = pane.getHTMLElement();
         if (!element) throw new Error("차트 패널이 없습니다");
@@ -89,7 +91,7 @@ async function geometry(page: Page) {
       const timeAxis = { x: chartBox.x, y: chartBox.bottom - chart.timeScale().height(), right: chartBox.right, bottom: chartBox.bottom };
       const period = body.closest(".dock-group, .window-frame")?.querySelector(".chart-period-seg [aria-pressed=true]")?.textContent ?? null;
       return {
-        body: rect(body), panes, timeAxis, period,
+        body: rect(body), headLine: rect(headLine), panes, timeAxis, period,
         rows: { head: { box: rect(head), text: head.textContent, texts: textRects(head, "[data-price-row]") }, price: { box: rect(price), text: price.textContent, texts: textRects(price) }, ohlc: { box: rect(ohlc), text: ohlc.textContent, texts: textRects(ohlc) } },
         volume: { box: rect(volume), text: volume.textContent, texts: textRects(volume), commands: [...volume.querySelectorAll("button[data-indicator-command]:not([hidden])")].filter((button) => getComputedStyle(button).display !== "none").map((button) => ({ label: button.getAttribute("aria-label"), ...rect(button) })) },
       };
@@ -114,7 +116,8 @@ function readable(charts: Awaited<ReturnType<typeof geometry>>) {
     expect(chart.rows.ohlc.text).toMatch(/시.+고.+저.+종/);
     expect(chart.rows.ohlc.text).not.toContain("량");
     expect(chart.volume.text).toContain("거래량");
-    for (const row of Object.values(chart.rows)) for (const box of row.texts) expect.soft(contained(box, pane), `chart ${index + 1} text ${box.text} is inside its price pane`).toBe(true);
+    for (const row of [chart.rows.head, chart.rows.price]) for (const box of row.texts) expect.soft(contained(box, chart.headLine), `chart ${index + 1} text ${box.text} is inside its window head`).toBe(true);
+    for (const box of chart.rows.ohlc.texts) expect.soft(contained(box, pane), `chart ${index + 1} text ${box.text} is inside its price pane`).toBe(true);
     for (const [i, row] of Object.values(chart.rows).entries()) for (const later of Object.values(chart.rows).slice(i + 1)) {
       for (const a of row.texts) for (const b of later.texts) expect.soft(disjoint(a, b), `chart ${index + 1} text rows do not overlap`).toBe(true);
     }
@@ -295,8 +298,8 @@ test("tall normal charts and repeated resize restore geometry and saved presenta
   await writeFile(testInfo.outputPath("tall-normal-rectangles.json"), JSON.stringify(normal, null, 2));
   readable(normal);
   const legend = cell(page).locator(".chart-legend");
-  await expect(legend.locator("[data-price-row]>span").first()).toHaveCSS("font-size", "15px");
-  await expect(legend.getByRole("heading")).toHaveCSS("font-size", "13px");
+  await expect(chartPriceRow(page).locator(":scope > span").first()).toHaveCSS("font-size", "15px");
+  await expect(chartHead(page).getByRole("heading")).toHaveCSS("font-size", "15px");
   await expect(legend).toHaveCSS("gap", "2px");
   const saved = storedPresentation(scenario);
   const documents = storedDocuments(scenario);

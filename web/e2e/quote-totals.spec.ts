@@ -12,6 +12,9 @@ const BID_WON = 22_100_000_000;
 const ASK_BAND_WON = 4_000_000_000;
 const BID_BAND_WON = 6_000_000_000;
 const SPAN_PPM = 5_000;
+const NET_SHARES = `+${formatVolume(BID_SHARES - ASK_SHARES)}`;
+const NET_WON = `+${formatEokAmount(BID_WON - ASK_WON)}`;
+const NET_DENSITY = `+${formatEokAmount((BID_BAND_WON - ASK_BAND_WON) / (SPAN_PPM / 10_000))}/1%`;
 
 function samplePoint(t: number): QuoteTotalPoint {
   return {
@@ -30,8 +33,6 @@ function samplePoint(t: number): QuoteTotalPoint {
 test("총잔량을 더하면 밀도가 기본으로 보이고 일봉에서는 사라진다", async ({ page, scenario }) => {
   const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
   const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
-  const askDensityText = `${formatEokAmount(ASK_BAND_WON / (SPAN_PPM / 10_000))}/1%`;
-  const bidDensityText = `${formatEokAmount(BID_BAND_WON / (SPAN_PPM / 10_000))}/1%`;
   const requested: { symbol: string; period: string }[] = [];
 
   scenario.on(
@@ -75,8 +76,7 @@ test("총잔량을 더하면 밀도가 기본으로 보이고 일봉에서는 �
   await totalsRow.locator("[data-indicator-edit]").click();
   await expect(page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 밀도 설정", exact: true })).toContainText("주식·ETF 분봉의 호가 자료입니다");
   await page.keyboard.press("Escape");
-  await expect(totalsRow).toContainText(askDensityText);
-  await expect(totalsRow).toContainText(bidDensityText);
+  await expect(totalsRow).toContainText(NET_DENSITY);
 
   const periods = chartPeriods(page);
   await periods.getByRole("button", { name: "일", exact: true }).click();
@@ -87,8 +87,7 @@ test("총잔량을 더하면 밀도가 기본으로 보이고 일봉에서는 �
   await periods.getByRole("button", { name: "분봉", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(totalsRow).toHaveCount(1);
-  await expect(totalsRow).toContainText(askDensityText);
-  await expect(totalsRow).toContainText(bidDensityText);
+  await expect(totalsRow).toContainText(NET_DENSITY);
 
   await page.getByRole("button", { name: "종목·지표·명령 찾기" }).click();
   const searchBox = page.getByRole("dialog").getByRole("combobox");
@@ -141,20 +140,17 @@ test("저장된 잔량 지표는 그대로 보이고 단위를 바꾸면 범례�
 
   const totalsRow = page.locator("[data-indicator-row]").filter({ hasText: "총잔량" });
   await expect(totalsRow).toHaveCount(1);
-  await expect(totalsRow).toContainText(formatVolume(ASK_SHARES));
-  await expect(totalsRow).toContainText(formatVolume(BID_SHARES));
+  await expect(totalsRow).toContainText(NET_SHARES);
 
   await totalsRow.locator("[data-indicator-edit]").click();
   const popover = page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true });
   await popover.getByRole("button", { name: "밀도(억 원/1%)", exact: true }).click();
   await expect(totalsRow).toContainText("총잔량 밀도");
-  await expect(totalsRow).toContainText(`${formatEokAmount(ASK_BAND_WON / (SPAN_PPM / 10_000))}/1%`);
-  await expect(totalsRow).toContainText(`${formatEokAmount(BID_BAND_WON / (SPAN_PPM / 10_000))}/1%`);
+  await expect(totalsRow).toContainText(NET_DENSITY);
 
   await popover.getByRole("button", { name: "금액(억 원)", exact: true }).click();
   await expect(totalsRow).toContainText("총잔량 금액");
-  await expect(totalsRow).toContainText(formatEokAmount(ASK_WON));
-  await expect(totalsRow).toContainText(formatEokAmount(BID_WON));
+  await expect(totalsRow).toContainText(NET_WON);
 
   await popover.getByRole("button", { name: "소화 시간(분/1%)", exact: true }).click();
   await expect(totalsRow).toContainText("총잔량 소화 시간");
@@ -353,8 +349,8 @@ test("좁은 차트 폭에서 총잔량 4모드 레전드 이름·값·단위가
 
   await page.setViewportSize({ width: 320, height: 640 });
   const modeExpectations: readonly (readonly [unit: "shares" | "won" | "density" | "turnover", label: (typeof UNIT_BUTTONS)[number], expectedText: string])[] = [
-    ["shares", "잔량(주)", formatVolume(ASK_SHARES)],
-    ["won", "금액(억 원)", formatEokAmount(ASK_WON)],
+    ["shares", "잔량(주)", NET_SHARES],
+    ["won", "금액(억 원)", NET_WON],
     ["density", "밀도(억 원/1%)", "/1%"],
     ["turnover", "소화 시간(분/1%)", "분/1%"],
   ];

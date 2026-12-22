@@ -6,6 +6,7 @@ import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { openPhoneMoreItem } from "./phone";
 import { cell, expect, test, withFirstChart } from "./harness";
+import { clickWindowAction } from "./window-grab";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
@@ -311,7 +312,7 @@ test("F13: 차트를 닫고 연동 체결창만 남긴 뒤 /market에서 종목�
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await cell(page, 2).click();
-  await page.getByRole("button", { name: "차트 2 닫기" }).click();
+  await clickWindowAction(page.getByRole("button", { name: "차트 2 닫기" }));
   await expect(page.getByRole("region", { name: "차트 2 창" })).toHaveCount(0);
 
   await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "시장 종합", exact: true }).click();

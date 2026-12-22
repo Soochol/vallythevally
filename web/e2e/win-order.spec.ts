@@ -887,7 +887,7 @@ test.describe("주문 후속", () => {
     intent.release();
     await page.locator('button[data-testid="account-label"]').click();
     await page.getByTestId("account-option").nth(1).click();
-    await expect(page.locator('button[data-testid="account-label"]')).toHaveText("위탁 2 · ****-**05");
+    await expect(page.locator('button[data-testid="account-label"]')).toHaveText("위탁 2");
     await expect(status(page)).toContainText("서버의 답을 받지 못했습니다");
     await expect(status(page)).toContainText("****-**01");
     const resend = status(page).getByRole("button", { name: /다시 보내기/ });

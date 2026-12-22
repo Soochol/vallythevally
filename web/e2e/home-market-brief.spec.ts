@@ -22,7 +22,7 @@ async function saveShot(page: Page, filename: string): Promise<void> {
   await page.screenshot({ path: path.join(EVIDENCE_DIR, filename), fullPage: true });
 }
 
-test("데스크톱 /home은 히어로·시장 요약·돈 흐름·국내 주식 4목록·업종 지도·커뮤니티를 가로 넘침 없이 그린다", async ({
+test("데스크톱 /home은 종목 분포·시장 요약·자금 흐름·업종·순위·커뮤니티를 가로 넘침 없이 그린다", async ({
   page,
   scenario,
 }) => {
@@ -73,46 +73,36 @@ test("데스크톱 /home은 히어로·시장 요약·돈 흐름·국내 주식 
   const sectors = home.locator("[data-home-section='sectors']");
   const communitySection = home.locator("[data-home-section='community']");
 
-  await expect(hero).toBeVisible();
-  await expect(hero).toContainText("11월 9일 (월)");
-  await expect(hero.getByTestId("home-index-level")).toHaveText("2,650.12");
-  await expect(hero.locator(".home-hero-change")).toContainText("+0.85%");
-  await expect(hero.getByTestId("home-flow-sentence")).toHaveText("외국인이 1.2조 사고, 개인이 1.6조 팔았습니다");
-  await expect(hero.locator("svg.home-intraday-svg")).toBeVisible();
-  await expect(hero.getByRole("button", { name: "종목 이름이나 코드로 찾기" })).toBeVisible();
-  await expect(hero.getByRole("group", { name: "거래대금 상위" }).locator("[data-home-tape-symbol='005930']")).toContainText("삼성전자");
+  await expect(hero.getByTestId("home-breadth-title")).toHaveText("1,320종목이 오르고 1,210종목이 내렸습니다");
+  await expect(hero.locator("[data-home-index='kospi']")).toContainText("2,650.12");
+  await expect(hero.locator("[data-home-index='kospi']")).toContainText("+0.85%");
+  await expect(hero.locator("[data-home-index='kosdaq']")).toContainText("850.50");
+  await expect(hero.locator("[data-home-index='kospi'] svg.home-index-line")).toBeVisible();
+  await expect(hero.locator("[data-home-index='kosdaq'] svg.home-index-line")).toBeVisible();
+  await expect(hero.locator(".home-swarm")).toHaveAttribute("data-settled", "true");
+  await expect(hero).toContainText("순위와 테마에 든");
 
   await indices.scrollIntoViewIfNeeded();
-  await expect(indices.locator("[data-home-index]")).toHaveCount(4);
-  await expect(indices.locator("[data-home-index='kospi']")).toContainText("2,650.12");
-  await expect(indices.locator("[data-home-index='kosdaq']")).toContainText("850.50");
-  await expect(indices.locator("[data-home-index='vkospi']")).toContainText("18.40");
-  await expect(indices.locator("[data-home-index='tradeValue']")).toBeVisible();
-  await expect(indices.locator("[data-home-index='kospi'] svg")).toBeVisible();
-  await expect(indices.locator("[data-home-index='kosdaq'] svg")).toBeVisible();
+  await expect(indices.locator("[data-home-stat]")).toHaveCount(3);
+  await expect(indices.locator("[data-home-stat='kospiTradeValue']")).toContainText("8.5조");
+  await expect(indices.locator("[data-home-stat='kosdaqTradeValue']")).toContainText("6");
+  await expect(indices.locator("[data-home-stat='vkospi']")).toContainText("18.40");
 
   await flow.scrollIntoViewIfNeeded();
-  await expect(flow.locator("[data-investor]")).toHaveCount(4);
-  await expect(flow.locator("[data-investor='foreign']")).toContainText("+1.2조");
-  await expect(flow.locator("[data-investor='program']")).toContainText("+30억");
-  await expect(flow.locator("[data-home-section='sectors']")).toBeVisible();
-
-  await hero.getByRole("tab", { name: "코스닥", exact: true }).click();
-  await expect(hero.getByTestId("home-index-level")).toHaveText("850.50");
-  await expect(flow).toContainText("코스닥 투자자 순매수");
-  await hero.getByRole("tab", { name: "코스피", exact: true }).click();
-  await expect(hero.getByTestId("home-index-level")).toHaveText("2,650.12");
+  await expect(flow.locator("[data-home-flow^='kospi-']")).toHaveCount(4);
+  await expect(flow.locator("[data-home-flow='kospi-foreign']")).toContainText("+1.2조");
+  await expect(flow.locator("[data-home-flow='kospi-foreign']")).toHaveAttribute("data-side", "buy");
+  await expect(flow.locator("[data-home-flow='kospi-individual']")).toHaveAttribute("data-side", "sell");
+  await expect(flow.locator("[data-home-flow='kosdaq-foreign']")).toHaveAttribute("data-side", "sell");
 
   await ranking.scrollIntoViewIfNeeded();
   await expect(ranking.getByRole("tab")).toHaveCount(0);
-  await expect(ranking.locator("[data-home-ranking-list]")).toHaveCount(4);
-  const lists = ["tradeAmount", "whale", "gainers", "losers"] as const;
-  for (const list of lists) await expect(ranking.locator(`[data-home-ranking-list='${list}']`)).toBeVisible();
+  await expect(ranking.locator("[data-home-ranking-list]")).toHaveCount(3);
   await expect(ranking.locator("[data-home-ranking-list='tradeAmount'] [data-home-symbol='005930']")).toContainText("삼성전자");
   await expect(ranking.locator("[data-home-ranking-list='gainers'] [data-home-symbol='000660']")).toContainText("SK하이닉스");
   await expect(ranking.locator("[data-home-ranking-list='losers'] [data-home-symbol='051910']")).toContainText("LG화학");
-  await expect(ranking.locator("[data-home-ranking-list='gainers'] .home-rate-chip").first()).toHaveAttribute("data-tone", "up");
-  await expect(ranking.locator("[data-home-ranking-list='losers'] .home-rate-chip").first()).toHaveAttribute("data-tone", "down");
+  await expect(ranking.locator("[data-home-ranking-list='gainers'] .home-row-rate").first()).toHaveAttribute("data-tone", "up");
+  await expect(ranking.locator("[data-home-ranking-list='losers'] .home-row-rate").first()).toHaveAttribute("data-tone", "down");
 
   await expect(sectors.locator("[data-sector-code='013']")).toBeVisible();
   await expect(sectors.locator("[data-sector-code='021']")).toBeVisible();
@@ -135,38 +125,16 @@ test("데스크톱 /home은 히어로·시장 요약·돈 흐름·국내 주식 
   await saveShot(page, "home-market-brief-loaded.png");
 });
 
-test("홈 투자자 수급 점 색상은 다크·라이트 테마 모두 지정 RGB와 일치한다", async ({ page, scenario }) => {
-  serveMarketRankings(scenario);
-  await page.goto("/home");
-  const market = page.getByTestId("logged-in-home").locator("[data-home-section='flow']");
-  await expect(market.locator(".home-inv-dot[data-subject='foreign']")).toBeVisible();
-
-  const expectedColors = [
-    ["foreign", "rgb(236, 156, 121)"],
-    ["institution", "rgb(143, 121, 221)"],
-    ["individual", "rgb(97, 189, 212)"],
-  ] as const;
-
-  for (const theme of ["dark", "light"] as const) {
-    await page.evaluate((nextTheme) => {
-      document.documentElement.dataset.theme = nextTheme;
-    }, theme);
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    for (const [subject, color] of expectedColors) {
-      await expect(market.locator(`.home-inv-dot[data-subject="${subject}"]`)).toHaveCSS("background-color", color);
-    }
-  }
-});
-
 test("각 섹션의 더 보기 링크는 대상 페이지로 이동하고, 순위 종목을 누르면 작업 영역 연동 차트로 보낸다", async ({
   page,
   scenario,
 }) => {
+  void new CommunityFixture(scenario, { posts: [makeSamplePost({ id: "p-more-1", title: "코스피 반도체 업황", category: "analysis", symbols: [] })] });
   serveMarketRankings(scenario);
   await page.goto("/home");
   await expect(page.getByTestId("logged-in-home")).toBeVisible();
 
-  await page.locator("[data-home-section='indices'] a.home-more-link").click();
+  await page.locator("[data-home-section='flow'] a.home-more-link").click();
   await expect(page).toHaveURL(/\/market$/);
 
   await page.goto("/home");
@@ -198,7 +166,7 @@ test("각 섹션의 더 보기 링크는 대상 페이지로 이동하고, 순�
 
   await expect(page).toHaveURL(/\/$/);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page)).toContainText("SK하이닉스");
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 });
 
 test("빈 응답과 오류 응답에서도 각 섹션이 깨지지 않고 안내 문구를 보인다", async ({
@@ -280,19 +248,26 @@ test("빈 응답과 오류 응답에서도 각 섹션이 깨지지 않고 안내
     }),
   );
 
+  const posts = page.waitForResponse((response) => new URL(response.url()).pathname === "/v1/community/posts");
   await page.goto("/home");
   const home = page.getByTestId("logged-in-home");
   await expect(home).toBeVisible();
-  await expect(home.locator("[data-home-section='hero']").getByTestId("home-index-level")).toHaveText("—");
-  await expect(home.locator("[data-home-section='hero']")).toContainText("장중 지수 자료가 없습니다");
-  await expect(home.getByTestId("home-flow-sentence")).toHaveCount(0);
-  await expect(home.locator("[data-home-section='flow'] [data-investor='foreign']")).toContainText("—");
+  await posts;
+  const hero = home.locator("[data-home-section='hero']");
+  await expect(hero.getByTestId("home-breadth-title")).toHaveText("오늘 국내 증시");
+  await expect(hero.locator("[data-home-index='kospi'] .home-index-level")).toHaveText("—");
+  await expect(hero.locator(".home-index-line")).toHaveCount(0);
+  await expect(hero).toContainText("종목 시세를 받지 못했습니다");
+  await expect(hero.getByRole("button", { name: "다시 시도" })).toBeVisible();
+  await expect(home.locator("[data-home-stat='kospiTradeValue'] .home-stat-value")).toHaveText("—");
+  await expect(home.locator("[data-home-section='flow']")).toContainText("투자자별 순매수 자료가 없습니다");
+  await expect(home.locator("[data-home-flow]")).toHaveCount(0);
   await expect(home.locator("[data-home-ranking-list='tradeAmount']")).toContainText("순위를 받지 못했습니다");
   await home.locator("[data-home-section='ranking']").scrollIntoViewIfNeeded();
   await expect(home.locator("[data-home-ranking-list='gainers']")).toContainText("순위를 받지 못했습니다");
   await expect(home.locator("[data-home-ranking-list='losers']")).toContainText("순위를 받지 못했습니다");
   await expect(home.locator("[data-home-section='sectors']")).toContainText("표시할 업종이 없습니다");
-  await expect(home.locator("[data-home-section='community']")).toContainText("아직 올라온 분석 글이 없습니다");
+  await expect(home.locator("[data-home-section='community']")).toHaveCount(0);
 
   const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(scrollWidth).toBeLessThanOrEqual(1440);
@@ -327,11 +302,13 @@ for (const slice of SIGNED_OUT_ROUTE_SLICES) {
       await expect(home).toBeVisible();
       await expect(page.getByTestId("landing")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "로그인", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: /로그인/ })).toHaveCount(1);
       await expect(page.getByTestId("account-menu-button")).toHaveCount(0);
       await expect(page.getByRole("navigation", { name: "옆 막대" })).toHaveCount(0);
-      for (const section of ["hero", "indices", "flow", "ranking", "sectors", "community"]) {
+      for (const section of ["hero", "indices", "flow", "sectors", "ranking", "themes", "investors"]) {
         await expect(home.locator(`[data-home-section='${section}']`)).toBeVisible();
       }
+      await expect(home.locator("[data-home-section='move-reasons']")).toHaveCount(0);
     }
   });
 }
@@ -381,18 +358,21 @@ test("공개 모드 로그아웃 데스크톱 /home은 4개 카드 실자료를 
   const communitySection = home.locator("[data-home-section='community']");
 
   await expect(hero).toHaveAttribute("data-variant", "full");
-  await expect(hero.getByRole("button", { name: "로그인하고 시작하기", exact: true })).toBeVisible();
+  await expect(hero.getByRole("button", { name: /로그인/ })).toHaveCount(0);
   const heroHeight = (await hero.boundingBox())!.height;
   expect(heroHeight).toBeGreaterThanOrEqual(900 * 0.7);
-  await expect(hero.getByTestId("home-index-level")).toHaveText("2,650.12");
-  await expect(hero.locator("svg.home-intraday-svg")).toBeVisible();
-  await expect(hero.getByTestId("home-flow-sentence")).toHaveText("외국인이 1.2조 사고, 개인이 1.6조 팔았습니다");
-  await expect(flow.locator("[data-investor='foreign']")).toContainText("+1.2조");
+  await expect(hero.locator("[data-home-index='kospi']")).toContainText("2,650.12");
+  await expect(hero.locator("[data-home-index='kospi'] svg.home-index-line")).toBeVisible();
+  await expect(hero.locator(".home-swarm")).toHaveAttribute("data-settled", "true");
+  await expect(flow.locator("[data-home-flow='kospi-foreign']")).toContainText("+1.2조");
   await ranking.scrollIntoViewIfNeeded();
   await expect(ranking.locator("[data-home-ranking-list='tradeAmount'] [data-home-symbol='005930']")).toContainText("삼성전자");
   await expect(sectors.locator("[data-sector-code='013']")).toBeVisible();
   await expect(sectors.locator("[data-sector-code='021']")).toBeVisible();
   await expect(communitySection.getByRole("link", { name: "코스피 반도체 업황과 외국인 수급 정리" })).toBeVisible();
+  const etfResponse = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/etf/flows");
+  await home.locator("[data-home-section='investors']").scrollIntoViewIfNeeded();
+  await etfResponse;
 
   const homeDataPaths = new Set([
     "/api/market-overview/index",
@@ -506,7 +486,7 @@ function seedHomeBrief(scenario: Parameters<typeof serveMarketRankings>[0]): voi
   scenario.kiwoomCatalog = FAKE_KIWOOM_CATALOG;
 }
 
-test("홈 카드는 다크·라이트 테마에서 --surface 면을 쓰고, 지수 끝점 테두리는 히어로 면, 순위 줄 호버는 --hover를 쓴다", async ({
+test("홈 구획은 다크·라이트 테마에서 카드 면 없이 페이지 바탕에 놓이고, 순위 줄 호버는 --hover를 쓴다", async ({
   page,
   scenario,
 }) => {
@@ -514,10 +494,9 @@ test("홈 카드는 다크·라이트 테마에서 --surface 면을 쓰고, 지�
 
   await page.goto("/home");
   const home = page.getByTestId("logged-in-home");
-  const hero = home.locator("[data-home-section='hero']");
   const ranking = home.locator("[data-home-section='ranking']");
-  await expect(hero.locator("svg.home-intraday-svg .home-intraday-dot")).toBeVisible();
-  await expect(home.locator("[data-home-section='indices'] .home-index-card")).toHaveCount(4);
+  const samsungRow = ranking.locator("[data-home-ranking-list='tradeAmount'] [data-home-symbol='005930']");
+  await expect(samsungRow).toBeVisible();
   await expect(home.locator("[data-home-section='community'] .home-community-item")).toHaveCount(2);
 
   for (const theme of ["dark", "light"] as const) {
@@ -535,40 +514,27 @@ test("홈 카드는 다크·라이트 테마에서 --surface 면을 쓰고, 지�
         el.remove();
         return value;
       };
-      const bgOf = (selector: string): string[] =>
-        Array.from(document.querySelectorAll(selector)).map((el) => getComputedStyle(el).backgroundColor);
       return {
-        surfaceToken: probeToken("--surface"),
-        bgToken: probeToken("--bg"),
+        pageBg: probeToken("--page-bg"),
         hoverBg: probeToken("--hover"),
-        heroBg: bgOf("[data-home-section='hero']"),
-        indexCardBgs: bgOf(".home-index-card"),
-        investorBg: bgOf(".home-investor-block"),
-        rankCardBgs: bgOf(".home-rank-card"),
-        communityBg: bgOf("[data-home-section='community']"),
+        shellBg: getComputedStyle(document.querySelector(".app-shell")!).backgroundColor,
+        sectionBgs: [...new Set(Array.from(document.querySelectorAll("[data-home-section]"), (el) => getComputedStyle(el).backgroundColor))],
       };
     });
 
-    expect(colors.surfaceToken).not.toBe(colors.bgToken);
-    expect(colors.heroBg).toEqual([colors.surfaceToken]);
-    expect(colors.indexCardBgs).toEqual(Array(4).fill(colors.surfaceToken));
-    expect(colors.investorBg).toEqual([colors.surfaceToken]);
-    expect(colors.rankCardBgs).toEqual(Array(6).fill(colors.surfaceToken));
-    expect(colors.communityBg).toEqual([colors.surfaceToken]);
-    await expect(hero.locator(".home-intraday-dot")).toHaveCSS("stroke", colors.surfaceToken);
+    expect(colors.shellBg).toBe(colors.pageBg);
+    expect(colors.sectionBgs).toEqual(["rgba(0, 0, 0, 0)"]);
 
     expect(colors.hoverBg).not.toBe("rgba(0, 0, 0, 0)");
     await ranking.scrollIntoViewIfNeeded();
-    const samsungRow = ranking.locator("[data-home-ranking-list='tradeAmount'] [data-home-symbol='005930']");
     await samsungRow.hover();
     await expect(samsungRow).toHaveCSS("background-color", colors.hoverBg);
     await page.mouse.move(0, 0);
     await expect(samsungRow).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await page.evaluate(() => document.querySelector(".page-stage")?.scrollTo(0, 0));
   }
 });
 
-test("로그인한 데스크톱 홈 히어로는 260px 이하 띠로 접히고 로그인 단추가 없으며 종목 찾기 단추는 검색 창을 연다", async ({
+test("로그인한 데스크톱 홈의 첫 화면은 520px 띠이고 로그인 단추가 없으며 지수를 누르면 작업 영역 차트로 간다", async ({
   page,
   scenario,
 }) => {
@@ -576,76 +542,81 @@ test("로그인한 데스크톱 홈 히어로는 260px 이하 띠로 접히고 �
   await page.goto("/home");
   const hero = page.getByTestId("logged-in-home").locator("[data-home-section='hero']");
   await expect(hero).toHaveAttribute("data-variant", "band");
-  await expect(hero.getByTestId("home-index-level")).toHaveText("2,650.12");
-  expect((await hero.boundingBox())!.height).toBeLessThanOrEqual(260);
-  await expect(hero.getByRole("button", { name: "로그인하고 시작하기" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "로그인", exact: true })).toHaveCount(0);
+  await expect(hero.locator("[data-home-index='kospi']")).toContainText("2,650.12");
+  expect((await hero.boundingBox())!.height).toBe(520);
+  await expect(page.getByRole("button", { name: /로그인/ })).toHaveCount(0);
 
-  await hero.getByRole("button", { name: "종목 이름이나 코드로 찾기", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "종목 검색" })).toBeVisible();
+  await hero.locator("[data-home-index='kospi']").click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(cell(page)).toHaveAttribute("aria-label", /^칸 1: 코스피 /);
 });
 
-test("홈 국내 주식의 상승·하락 순위 요청은 그 구역이 화면에 들어오기 전에는 나가지 않는다", async ({ page, scenario }) => {
+test("홈의 상승·하락 순위 갱신은 첫 화면과 국내 주식 순위가 모두 화면 밖이면 멈추고 다시 보이면 잇는다", async ({ page, scenario }) => {
   seedHomeBrief(scenario);
-  const askedKinds = (): string[] =>
+  await page.clock.install({ time: scenario.now });
+  const asked = (kind: string): number =>
     scenario.requests
       .filter((request) => new URL(request.url()).pathname === "/api/rankings" && request.method() === "POST")
-      .map((request) => (request.postDataJSON() as { ranking: { kind: string } }).ranking.kind);
+      .filter((request) => (request.postDataJSON() as { ranking: { kind: string } }).ranking.kind === kind).length;
 
   await page.goto("/home");
   const home = page.getByTestId("logged-in-home");
+  const hero = home.locator("[data-home-section='hero']");
   const ranking = home.locator("[data-home-section='ranking']");
-  await expect(home.getByRole("group", { name: "거래대금 상위" }).locator("[data-home-tape-symbol='005930']")).toBeVisible();
-  await expect(ranking).toHaveAttribute("data-home-ranking-active", "false");
-  await fixedWait(page, 400, "순위 구역이 화면 밖일 때 상승·하락 요청이 늦게라도 나가지 않는지 확인");
-  expect(askedKinds()).toContain("tradeAmount");
-  expect(askedKinds()).not.toContain("gainers");
-  expect(askedKinds()).not.toContain("losers");
+  await expect(ranking.locator("[data-home-ranking-list='gainers'] [data-home-symbol='000660']")).toBeAttached();
+  await expect(ranking.locator("[data-home-ranking-list='losers'] [data-home-symbol='051910']")).toBeAttached();
+
+  await home.locator("[data-home-section='community']").evaluate((el) => el.scrollIntoView({ block: "start" }));
+  await expect(hero).not.toBeInViewport();
+  await expect(ranking).not.toBeInViewport();
+  await fixedWait(page, 400, "첫 화면과 순위가 화면 밖이라는 관찰 결과가 화면에 반영되기를 기다림");
+  const before = { tradeAmount: asked("tradeAmount"), gainers: asked("gainers"), losers: asked("losers") };
+
+  await page.clock.fastForward(10_000);
+  await expect.poll(() => asked("tradeAmount")).toBeGreaterThan(before.tradeAmount);
+  await fixedWait(page, 400, "화면 밖에서 상승·하락 순위 갱신이 늦게라도 나가지 않는지 확인");
+  expect({ gainers: asked("gainers"), losers: asked("losers") }).toEqual({ gainers: before.gainers, losers: before.losers });
 
   await ranking.scrollIntoViewIfNeeded();
-  await expect(ranking).toHaveAttribute("data-home-ranking-active", "true");
-  await expect(ranking.locator("[data-home-ranking-list='gainers'] [data-home-symbol='000660']")).toBeVisible();
-  await expect(ranking.locator("[data-home-ranking-list='losers'] [data-home-symbol='051910']")).toBeVisible();
-  expect(askedKinds()).toEqual(expect.arrayContaining(["tradeAmount", "gainers", "losers"]));
+  await expect.poll(() => asked("gainers")).toBeGreaterThan(before.gainers);
+  await expect.poll(() => asked("losers")).toBeGreaterThan(before.losers);
 });
 
-test("동작 줄이기 설정에서는 홈의 입자·숫자 세기·흐르는 띠·나타나기 효과 없이 정지 화면으로 그린다", async ({ page, scenario }) => {
+test("동작 줄이기 설정에서는 홈이 첫 움직임·다시 보기·자금 흐름 펼침 없이 정지 화면으로 그린다", async ({ page, scenario }) => {
   seedHomeBrief(scenario);
+  scenario.publicMode.enable(null);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/home");
   const home = page.getByTestId("logged-in-home");
   const hero = home.locator("[data-home-section='hero']");
   await expect(home).toHaveAttribute("data-motion", "still");
-  await expect(hero.getByTestId("home-index-level")).toHaveText("2,650.12");
-  await expect(hero.locator(".home-hero-plot")).toHaveAttribute("data-settled", "true");
-  await expect(hero.locator("canvas")).toHaveCount(0);
-  const tape = hero.getByRole("group", { name: "거래대금 상위" });
-  await expect(tape).toHaveAttribute("data-motion", "still");
-  await expect(tape.locator(".home-tape-list")).toHaveCount(1);
-  await expect(tape.locator(".home-tape-track")).toHaveCSS("animation-name", "none");
-  await expect(hero.locator(".home-intraday-pulse")).toHaveCSS("animation-name", "none");
-  await expect(home.locator(".home-reveal[data-reveal='pending']")).toHaveCount(0);
-  const offscreenOpacity = await home.locator("[data-home-section='community']").evaluate((el) => getComputedStyle(el.closest(".home-reveal")!).opacity);
-  expect(offscreenOpacity).toBe("1");
+  await expect(hero.locator("[data-home-index='kospi']")).toContainText("2,650.12");
+  await expect(hero.locator(".home-swarm")).toHaveAttribute("data-settled", "true");
+  await expect(hero.getByRole("button", { name: "어제 종가부터 다시 보기" })).toHaveCount(0);
+  await expect(home.locator(".home-flow")).toHaveAttribute("data-drawn", "true");
+  await expect(home.locator(".home-flow-sweep")).toHaveCSS("transition-duration", "0s");
 });
 
-test("움직임을 켠 홈은 지수가 0에서 세어 올라가 실제 값에 멈추고, 띠가 흐르며, 아래 구역은 화면에 들어올 때 나타난다", async ({ page, scenario }) => {
+test("움직임을 켠 홈은 첫 화면을 다시 볼 수 있고 자금 흐름은 화면에 들어올 때 펼쳐진다", async ({ page, scenario }) => {
   seedHomeBrief(scenario);
+  scenario.publicMode.enable(null);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/home");
   const home = page.getByTestId("logged-in-home");
-  const hero = home.locator("[data-home-section='hero']");
+  const swarm = home.locator("[data-home-section='hero'] .home-swarm");
+  const flow = home.locator(".home-flow");
   await expect(home).toHaveAttribute("data-motion", "run");
-  await expect(hero.getByTestId("home-index-level")).toHaveText("2,650.12");
-  await expect(hero.locator(".home-hero-plot")).toHaveAttribute("data-settled", "true");
-  await expect(hero.locator("canvas")).toHaveCount(0);
-  const tape = hero.getByRole("group", { name: "거래대금 상위" });
-  await expect(tape.locator(".home-tape-list")).toHaveCount(2);
-  await expect(tape.locator(".home-tape-track")).toHaveCSS("animation-name", "home-tape-scroll");
-  const community = home.locator("[data-home-section='community']").locator("xpath=ancestor::div[contains(@class,'home-reveal')]");
-  await expect(community).toHaveAttribute("data-reveal", "pending");
-  await community.scrollIntoViewIfNeeded();
-  await expect(community).toHaveAttribute("data-reveal", "shown");
+  await expect(swarm).toHaveAttribute("data-settled", "true");
+  await expect(flow.locator("[data-home-flow]").first()).toBeAttached();
+  await expect(flow).toHaveAttribute("data-drawn", "false");
+
+  await home.getByRole("button", { name: "어제 종가부터 다시 보기" }).click();
+  await expect(swarm).toHaveAttribute("data-settled", "false");
+  await expect(swarm).toHaveAttribute("data-settled", "true");
+
+  await flow.scrollIntoViewIfNeeded();
+  await expect(flow).toHaveAttribute("data-drawn", "true");
+  await expect(home.locator(".home-flow-sweep")).toHaveCSS("transition-duration", "1.5s");
 });
 
 for (const viewport of [
@@ -659,7 +630,7 @@ for (const viewport of [
       await page.setViewportSize(viewport);
       await page.goto("/home");
       const home = page.getByTestId("logged-in-home");
-      await expect(home.locator("[data-home-section='hero']").getByTestId("home-index-level")).toHaveText("2,650.12");
+      await expect(home.locator("[data-home-index='kospi']")).toContainText("2,650.12");
       await home.locator("[data-home-section='ranking']").scrollIntoViewIfNeeded();
       await expect(home.locator("[data-home-ranking-list='gainers'] [data-home-symbol='000660']")).toBeVisible();
       for (const section of ["themes", "investors", "etf", "community"]) {
@@ -685,7 +656,7 @@ for (const viewport of [
   }
 }
 
-test("홈 히어로 그래프는 창 크기 전환 뒤 스스로 커지지 않고, 1024px에서 한 줄로 접히며 휴대폰은 랜딩을 그대로 보인다", async ({
+test("홈 첫 화면은 창 크기 전환 뒤 스스로 커지지 않고, 1024px에서 순위가 두 열로 접히며 휴대폰은 랜딩을 그대로 보인다", async ({
   page,
   scenario,
 }) => {
@@ -693,8 +664,8 @@ test("홈 히어로 그래프는 창 크기 전환 뒤 스스로 커지지 않�
 
   await page.goto("/home");
   const home = page.getByTestId("logged-in-home");
-  const svg = home.locator("[data-home-section='hero'] svg.home-intraday-svg");
-  await expect(svg).toBeVisible();
+  const swarm = home.locator("[data-home-section='hero'] .home-swarm");
+  await expect(swarm).toHaveAttribute("data-settled", "true");
 
   await page.setViewportSize({ width: 1024, height: 900 });
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1024);
@@ -703,7 +674,7 @@ test("홈 히어로 그래프는 창 크기 전환 뒤 스스로 커지지 않�
     .poll(() =>
       page.evaluate(() => {
         const stage = document.querySelector(".page-stage");
-        const board = document.querySelector(".home-rank-board");
+        const board = document.querySelector(".home-columns[data-columns='three']");
         return {
           docOk: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
           stageOk: stage ? stage.scrollWidth <= stage.clientWidth : true,
@@ -711,15 +682,13 @@ test("홈 히어로 그래프는 창 크기 전환 뒤 스스로 커지지 않�
         };
       }),
     )
-    .toEqual({ docOk: true, stageOk: true, boardColumns: 1 });
+    .toEqual({ docOk: true, stageOk: true, boardColumns: 2 });
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(1440);
-  await expect.poll(async () => (await svg.boundingBox())?.height ?? 0).toBeGreaterThan(100);
-  const beforeH = (await svg.boundingBox())!.height;
-  await fixedWait(page, 300, "창 크기 변경 뒤 홈 지수 그래프 높이가 스스로 커지지 않는지 확인");
-  const afterH = (await svg.boundingBox())!.height;
-  expect(Math.abs(afterH - beforeH)).toBeLessThanOrEqual(1);
+  await expect.poll(async () => (await swarm.boundingBox())?.height ?? 0).toBe(520);
+  await fixedWait(page, 300, "창 크기 변경 뒤 홈 첫 화면 캔버스 높이가 스스로 커지지 않는지 확인");
+  expect((await swarm.boundingBox())!.height).toBe(520);
 
   await page.setViewportSize(PHONE.viewport);
   await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(PHONE.viewport.width);

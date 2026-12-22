@@ -31,7 +31,7 @@ async function ready(page: Page, scenario: Parameters<typeof openOrderWindow>[1]
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
-  await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
+  await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
 }
 
 const LOST = { status: 502, body: "{}" };

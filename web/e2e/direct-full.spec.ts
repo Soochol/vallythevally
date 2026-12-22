@@ -39,7 +39,7 @@ async function openOrders(page: Page, scenario: Scenario, kiwoom: SyntheticKiwoo
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
-  await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
+  await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
 }
 
 const placedAt = (price: number, orderNo = "0000999") => ({ ...OPEN_ROW(orderNo, 10, 10), ord_pric: String(price) });
@@ -227,7 +227,7 @@ function suite(withGateway: boolean): void {
 
       await expect(page.getByTestId("key-gate")).toHaveCount(0);
       await expect(win(page)).toBeVisible();
-      await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
+      await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
     });
   });
 }

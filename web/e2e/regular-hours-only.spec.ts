@@ -9,6 +9,7 @@ import { type ChartSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } f
 import { toChartTime } from "../src/lib/time";
 import { KIS_MARKET_SOURCE } from "./fixtures/market-source";
 import { installChartProbe, nextChartFrame } from "./chart-probe";
+import { chartHead, chartPriceRow } from "./chart-head";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, firstChart, openChart, pollSaved, reloadChart, test, withFirstChart } from "./harness";
 import { selectMinute } from "./select-option";
@@ -46,7 +47,7 @@ const SMA5_INDICATOR: IndicatorConfig = {
 const saved = (scenario: Scenario) => firstChart(scenario.documents.layout(DEFAULT_LAYOUT_ID)).chartSettings as ChartSettings;
 const popover = settingsPanel;
 const regularSwitch = (page: Page) => popover(page).getByRole("switch", { name: /^정규장만 보기/ });
-const regularBadge = (page: Page) => cell(page).locator("[data-regular-hours-badge]");
+const regularBadge = (page: Page) => chartHead(page).locator("[data-regular-hours-badge]");
 
 function seedChart(scenario: Scenario, period: "1m" | "3m" | "D", settings: Partial<ChartSettings> = {}, venue: "combined" | "krx" | "nxt" = "combined") {
   if (venue !== "combined") {
@@ -254,7 +255,7 @@ test("정규장만 보기 중 장외 실시간 체결은 숨기고 스위치를 
   const updatedLastRegular: Bar = { ...lastRegular, h: 64_000, c: 63_500, v: lastRegular.v + 500 };
   scenario.live.emit({ type: "bar", sub, seq: 11, bar: updatedLastRegular });
   await expect(chart).toHaveAttribute("data-last-close", String(updatedLastRegular.c));
-  await expect(cell(page).locator("[data-price-row]")).toContainText("63,500");
+  await expect(chartPriceRow(page)).toContainText("63,500");
 
   scenario.live.emit({ type: "bar", sub, seq: 12, bar: afterBar1 });
   scenario.live.emit({ type: "confirmed", sub, seq: 13, bar: afterBar1 });
@@ -263,7 +264,7 @@ test("정규장만 보기 중 장외 실시간 체결은 숨기고 스위치를 
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
   await expect(chart).toHaveAttribute("data-last-bar-t", String(lastRegular.t));
   await expect(chart).toHaveAttribute("data-last-close", String(updatedLastRegular.c));
-  await expect(cell(page).locator("[data-price-row]")).toContainText("63,500");
+  await expect(chartPriceRow(page)).toContainText("63,500");
 
   const requestsBeforeToggleOff = barRequests.length;
   await openChartSettings(page, "시간");
@@ -271,7 +272,7 @@ test("정규장만 보기 중 장외 실시간 체결은 숨기고 스위치를 
   await expect(chart).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length + 2));
   await expect(chart).toHaveAttribute("data-last-bar-t", String(afterBar2.t));
   await expect(chart).toHaveAttribute("data-last-close", String(afterBar2.c));
-  await expect(cell(page).locator("[data-price-row]")).toContainText("88,800");
+  await expect(chartPriceRow(page)).toContainText("88,800");
   await pollSaved(() => barRequests.slice(requestsBeforeToggleOff).some((s) => !isRegularSearch(s))).toBe(true);
 });
 
@@ -510,7 +511,7 @@ test("정규장만 보기 중 장외 실시간 수급 틱이 CVD·프로그램 �
   const cvdRow = cell(page).locator(`[data-indicator-row="${cvdIndicator.id}"]`);
   const programRow = cell(page).locator(`[data-indicator-row="${programIndicator.id}"]`);
   await expect(cvdRow).toContainText("초대형 +1.50억");
-  await expect(programRow).toContainText("순매수 +2.40억");
+  await expect(programRow).toContainText("+2.40억");
 
   const cvdCountBeforeToggle = cvdRequests.length;
   const programCountBeforeToggle = programRequests.length;
@@ -518,7 +519,7 @@ test("정규장만 보기 중 장외 실시간 수급 틱이 CVD·프로그램 �
   await regularSwitch(page).click();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(REGULAR_BARS.length));
   await expect(cvdRow).toContainText("초대형 +1.50억");
-  await expect(programRow).toContainText("순매수 +2.40억");
+  await expect(programRow).toContainText("+2.40억");
   expect(cvdRequests.length).toBe(cvdCountBeforeToggle);
   expect(programRequests.length).toBe(programCountBeforeToggle);
 
@@ -557,7 +558,7 @@ test("정규장만 보기 중 장외 실시간 수급 틱이 CVD·프로그램 �
 
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await expect(cvdRow).toContainText("초대형 +1.50억");
-  await expect(programRow).toContainText("순매수 +2.40억");
+  await expect(programRow).toContainText("+2.40억");
   const afterHoursIndex = await page.evaluate(
     (time) => window.chartProbes[0]?.chart.timeScale().timeToIndex(time as never, false) ?? null,
     toChartTime(afterHoursT),
@@ -567,7 +568,7 @@ test("정규장만 보기 중 장외 실시간 수급 틱이 CVD·프로그램 �
   await regularSwitch(page).click();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(microDayBars.length));
   await expect(cvdRow).toContainText("초대형 +3.50억");
-  await expect(programRow).toContainText("순매수 +9.90억");
+  await expect(programRow).toContainText("+9.90억");
   expect(cvdRequests.length).toBe(cvdCountBeforeToggle);
   expect(programRequests.length).toBe(programCountBeforeToggle);
 });
@@ -650,7 +651,7 @@ test("KIS 시세에서는 일봉 정규장을 미적용으로 안내하고 분�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(dailyBars.length));
   await expect(regularBadge(page)).toBeHidden();
-  await expect(cell(page)).toContainText("일봉 이상 정규장 미적용");
+  await expect(cell(page).locator(".chart-legend")).toContainText("일봉 이상 정규장 미적용");
   expect(barRequests.filter((s) => new URLSearchParams(s).get("period") === "D").some(isRegularSearch)).toBe(false);
 
   await openChartSettings(page, "시간");

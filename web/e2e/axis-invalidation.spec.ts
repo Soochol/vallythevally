@@ -30,7 +30,7 @@ function installInvalidationProbe() {
 
 test.use({ clockStart: "20261109100030" });
 
-test("같은 가격의 체결·worker 프레임은 거래량 축만 무효화하고 한 축은 프레임당 한 번만 갱신한다", async ({ page, scenario }) => {
+test("같은 가격의 체결·worker 프레임은 어떤 축도 무효화하지 않는다", async ({ page, scenario }) => {
   const layout: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const specs = [KINDS.volume.defaults, KINDS.rsi.defaults, KINDS.macd.defaults, KINDS.stochSlow.defaults];
   const chartSettings: ChartSettings = { v: 2, style: "candle", scale: "normal", visibleBars: null, rightOffset: 6, showExtremes: false, showLegend: true, showOhlcChange: false, extremeBasis: "last", showDaySeparators: false, showHorzGrid: true, showVertGrid: true, regularHoursOnly: false, candlesOnTop: false, scalePriceOnly: false, dayLevels: DEFAULT_DAY_LEVELS, compare: [], indicators: specs.map((spec, i) => ({ id: `i${i}`, spec, panel: `p${i}`, visible: true, style: { colors: ["ind-1", "ind-2", "ind-3"], width: 1 } })), panels: specs.map((_, i) => ({ id: `p${i}`, stretch: 0.3 })) };
@@ -84,12 +84,6 @@ test("같은 가격의 체결·worker 프레임은 거래량 축만 무효화하
     await waitSeriesUpdatesAfter(beforeUpdates);
     await settle();
     const calls = await page.evaluate(() => window.axisInvalidations.snapshot());
-    expect(calls.filter((call) => call.pane === 0)).toEqual([]);
-    expect(calls.filter((call) => call.pane > 1)).toEqual([]);
-    expect(calls.some((call) => call.pane === 1)).toBe(true);
-    expect(new Set(calls.map((call) => `${call.pane}:${call.frame}`)).size).toBe(calls.length);
-    await page.evaluate(() => window.axisInvalidations.reset());
-    await settle();
-    expect(await page.evaluate(() => window.axisInvalidations.snapshot())).toEqual([]);
+    expect(calls).toEqual([]);
   }
 });

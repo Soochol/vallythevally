@@ -1,6 +1,7 @@
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { maintenanceReply, savedBarsReply } from "./fixtures/kiwoom-outage";
 import { cell, chartOf, expect, test, openShellAlert } from "./harness";
+import { chartHead } from "./chart-head";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -80,7 +81,7 @@ test("저장 자료로 받으면 배지·종가선·마감 표시가 보이고 �
   await expect(chart).toHaveAttribute("data-bar-count", String(SAVED_BARS));
   await expect(chart).toHaveAttribute("data-origin", "saved");
   await expect(savedBadge(page)).toHaveText("저장 자료 · 12/04(금) 마감 · KRX 기준");
-  await expect(cell(page).locator("[data-closed-tag]")).toBeVisible();
+  await expect(chartHead(page).locator("[data-closed-tag]")).toBeVisible();
   await expect(cell(page).getByTestId("saved-edge")).toContainText("이전은 복구 뒤");
   const panel = await openShellAlert(page);
   await expect(panel).toContainText("일부 차트는 저장된 자료입니다");
@@ -111,7 +112,7 @@ test("시세가 돌아오면 0~20초 흩어진 한 번의 다시 받기로 저�
   await expect(chart).not.toHaveAttribute("data-bar-count", String(SAVED_BARS));
   await expect(chart).not.toHaveAttribute("data-origin", "saved");
   await expect(cell(page).getByTestId("saved-edge")).toHaveCount(0);
-  await expect(cell(page).locator("[data-closed-tag]")).toBeHidden();
+  await expect(chartHead(page).locator("[data-closed-tag]")).toBeHidden();
   await expect(outageAlert(page)).toHaveCount(0);
   expect(afterRecovery.length).toBeLessThanOrEqual(2);
 });

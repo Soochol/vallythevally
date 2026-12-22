@@ -13,6 +13,7 @@ import {
 import { toChartTime } from "../src/lib/time";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, expect, pickChartPeriod, saveChartShare, type Scenario, test } from "./harness";
+import { chartPriceRow, chartSymbol } from "./chart-head";
 import { installLegendSourceProbe } from "./legend-source-probe";
 
 test.use({ clockStart: "20261109100000" });
@@ -212,7 +213,7 @@ test("폭 280px 칸의 범례는 한 줄과 지표 알약이고 알약을 누르
   const rows = cell(page).locator(".chart-legend [data-indicator-row]:visible");
   await expect(pill).toHaveAttribute("aria-expanded", "false");
   await expect(rows).toHaveCount(0);
-  await expect(cell(page).locator("[data-legend-head] [role=heading]")).toBeVisible();
+  await expect(chartSymbol(page)).toBeVisible();
   await pill.click();
   await page.mouse.move(0, 0);
   await expect(pill).toHaveAttribute("aria-expanded", "true");
@@ -449,7 +450,7 @@ test("일봉과 분봉 차트 범례가 동일한 1줄 헤더로 통일되고 �
   for (const n of [1, 2]) {
     const current = cell(page, n);
     await expect(page.locator("[data-legend-tier]").nth(n - 1)).toHaveAttribute("data-legend-tier", "compact");
-    await expect(current.locator("[data-legend-head] [data-price-row]")).toBeVisible();
+    await expect(chartPriceRow(page, n)).toBeVisible();
     const ohlc = current.locator("[data-ohlc]");
     await expect(ohlc).toBeVisible();
     await expect(ohlc.locator(":scope > span")).toHaveCount(4);

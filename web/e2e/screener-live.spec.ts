@@ -269,8 +269,8 @@ test.describe("장중 자동 갱신", () => {
     await expect(rows(page).first()).toHaveAttribute("data-diff", "entered");
     await expect(rows(page).first().locator("[data-new-badge]")).toHaveText("신규");
     await expect(results(page).locator('tr[data-code="110020"]')).toHaveAttribute("data-diff", "exited");
-    await expect(panel(page).locator("[data-diff-counts]")).toContainText("+1");
-    await expect(panel(page).locator("[data-diff-counts]")).toContainText("−1");
+    await expect(page.locator("[data-diff-counts]")).toContainText("+1");
+    await expect(page.locator("[data-diff-counts]")).toContainText("−1");
     await expect(results(page).locator("[data-exited-bar]")).toContainText("이탈 1종목");
 
     await page.clock.fastForward(16_000);

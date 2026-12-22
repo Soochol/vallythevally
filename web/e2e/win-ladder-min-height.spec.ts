@@ -395,7 +395,7 @@ test("자유 배치 최소 폭은 10호가 200px(연동·비연동 모두 설정
   await expect.poll(async () => Math.round((await linkedFrame.boundingBox())!.width)).toBe(200);
 
   const frameBox = (await linkedFrame.boundingBox())!;
-  const headBox = (await linkedFrame.getByTestId("market-symbol-head").boundingBox())!;
+  const headBox = (await linkedFrame.locator("[data-window-header]").boundingBox())!;
   const gearBox = (await linkedFrame.getByTestId("book-settings-button").boundingBox())!;
   expect(headBox.x).toBeGreaterThanOrEqual(frameBox.x - 0.5);
   expect(headBox.x + headBox.width).toBeLessThanOrEqual(frameBox.x + frameBox.width + 0.5);
@@ -405,18 +405,13 @@ test("자유 배치 최소 폭은 10호가 200px(연동·비연동 모두 설정
 
   await dragBy(page, unlinkedFrame.locator('[data-resize-handle="e"]'), -400, 0);
   await expect.poll(async () => Math.round((await unlinkedFrame.boundingBox())!.width)).toBe(200);
-  await expect(unlinkedFrame.getByTestId("market-symbol-nxt")).toBeHidden();
-  await expect(unlinkedFrame.locator(".mw-head-rate")).toBeHidden();
 
   const unlinkedBox = (await unlinkedFrame.boundingBox())!;
-  const unlinkedNameBox = (await unlinkedFrame.getByTestId("market-symbol-name").boundingBox())!;
-  const unlinkedPrice = unlinkedFrame.getByTestId("market-symbol-price");
-  const unlinkedPriceBox = (await unlinkedPrice.boundingBox())!;
+  const unlinkedNameBox = (await unlinkedFrame.getByTestId("window-head-symbol").boundingBox())!;
   const unlinkedGearBox = (await unlinkedFrame.getByTestId("book-settings-button").boundingBox())!;
   expect(unlinkedNameBox.width).toBeGreaterThan(20);
   expect(unlinkedNameBox.x).toBeGreaterThanOrEqual(unlinkedBox.x - 0.5);
-  expect(unlinkedPriceBox.x + unlinkedPriceBox.width).toBeLessThanOrEqual(unlinkedGearBox.x + 0.5);
-  expect(await unlinkedPrice.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  expect(unlinkedNameBox.x + unlinkedNameBox.width).toBeLessThanOrEqual(unlinkedGearBox.x + 0.5);
   expect(unlinkedGearBox.width).toBeGreaterThanOrEqual(24);
   expect(unlinkedGearBox.x).toBeGreaterThanOrEqual(unlinkedBox.x);
   expect(unlinkedGearBox.x + unlinkedGearBox.width).toBeLessThanOrEqual(unlinkedBox.x + unlinkedBox.width + 0.5);

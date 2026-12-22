@@ -8,7 +8,7 @@ import { fromChartTime, toChartTime } from "../src/lib/time";
 import type { CrosshairSyncPref } from "../src/persist/uiState";
 import { installChartProbe } from "./chart-probe";
 import { closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
+import { type Scenario, cell, chartFrame, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
 
 declare global {
   interface Window { pointedCrosshairTime: UTCTimestamp | null; nativeCrosshairEvents: (UTCTimestamp | null)[] }
@@ -115,7 +115,7 @@ for (const [source, follower, symbol] of [
   test(`${source} → ${follower} ${symbol}: 시각을 맞추고 범례·가격선·이미지를 지킨다`, async ({ page, scenario }) => {
     seed(scenario, source, follower, symbol);
     await ready(page);
-    const beforeLegend = await legend(cell(page, 2));
+    const beforeLegend = await legend(chartFrame(page, 2));
     const beforeBitmap = await bitmap(page);
     const range = await page.evaluate(() => window.chartProbes[1]?.chart.timeScale().getVisibleLogicalRange());
     const sourceTime = TARGET + (source === "5m" ? 9 * 3600 + 1500 : 0);
@@ -123,7 +123,7 @@ for (const [source, follower, symbol] of [
     await point(page, 1, sourceTime);
     await markerAt(page, 2, followerTime);
     await expect(marker(page)).toHaveText(follower === "5m" ? "2026-11-08 09:00" : "2026-11-08");
-    expect(await legend(cell(page, 2))).toEqual(beforeLegend);
+    expect(await legend(chartFrame(page, 2))).toEqual(beforeLegend);
     expect(await bitmap(page)).toBe(beforeBitmap);
     expect(await page.evaluate(() => window.chartProbes[1]?.chart.timeScale().getVisibleLogicalRange())).toEqual(range);
     const children = await marker(page).locator("div").all();

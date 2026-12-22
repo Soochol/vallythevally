@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Venue } from "../src/api/generated/Venue";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pickDesktopVenue, desktopVenueCombo, expectDesktopVenue, pollSaved } from "./harness";
+import { chartHead } from "./chart-head";
 
 const SETTINGS = { v: 2, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const LEGEND_OFF = { ...SETTINGS, showLegend: false };
@@ -153,9 +154,9 @@ test.describe("데스크톱", () => {
     await drawn(cell(page, 2), /^칸 2: 삼성전자우 통합 일$/);
     await drawn(cell(page, 3), /^칸 3: 코스피 일$/);
     await pollSaved(() => [lastRequest(seen, "005930")?.venue, lastRequest(seen, "005935")?.venue, lastRequest(seen, "IDX:001")?.venue]).toEqual(["nxt", "combined", null]);
-    await expect(fallbackBadge(cell(page, 2))).toHaveAttribute("title", "NXT에서 거래되지 않는 종목이라 통합 시세로 보입니다");
-    await expect(fallbackBadge(cell(page, 1))).toHaveCount(0);
-    await expect(fallbackBadge(cell(page, 3))).toHaveCount(0);
+    await expect(fallbackBadge(chartHead(page, 2))).toHaveAttribute("title", "NXT에서 거래되지 않는 종목이라 통합 시세로 보입니다");
+    await expect(fallbackBadge(chartHead(page, 1))).toHaveCount(0);
+    await expect(fallbackBadge(chartHead(page, 3))).toHaveCount(0);
     await expectDesktopVenue(page, "NXT");
     await expect(cell(page, 2).getByRole("button", { name: /^(KRX|NXT|통합)/ })).toHaveCount(0);
   });
@@ -166,7 +167,7 @@ test.describe("데스크톱", () => {
     await drawn(cell(page), /^칸 1: 삼성전자우 통합 일$/);
     await pickDesktopVenue(page, "NXT");
     await drawn(cell(page), /^칸 1: 삼성전자우 통합 일$/);
-    const badge = fallbackBadge(cell(page));
+    const badge = fallbackBadge(chartHead(page));
     await expect(badge).toBeVisible();
     const ohlc = cell(page).locator("[data-ohlc]");
     const [b, o] = await Promise.all([badge.boundingBox(), ohlc.boundingBox()]);

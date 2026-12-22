@@ -729,7 +729,7 @@ test.describe("종료 결과 60초 표시와 결과 칩 접기", () => {
     for (const sub of tSubs) {
       scenario.live.emit({ type: "feed_trades", sub, seq: 1, trades: [{ t: openSec, price: 71_400, qty: 200, venue: null, strength: 105 }] });
     }
-    await expect(bookWin.locator(".mw-head-price")).toContainText("71,400");
+    await expect(bookWin.getByTestId("ladder-trade").first()).toHaveAttribute("data-price", "71400");
     await expect(orderWin.getByTestId("order-auction-top")).toBeVisible();
 
     await page.clock.fastForward(12_000);
@@ -740,7 +740,7 @@ test.describe("종료 결과 60초 표시와 결과 칩 접기", () => {
     for (const sub of tSubs) {
       scenario.live.emit({ type: "feed_trades", sub, seq: 2, trades: [{ t: openSec + 2, price: 72_500, qty: 150, venue: null, strength: 110 }] });
     }
-    await expect(bookWin.locator(".mw-head-price")).toContainText("72,500");
+    await expect(bookWin.getByTestId("ladder-trade").first()).toHaveAttribute("data-price", "72500");
     await expect(orderEnded.getByTestId("order-expected-outcome")).toContainText("71,400");
     await expect(orderEnded.getByTestId("order-expected-outcome")).not.toContainText("72,500");
   });

@@ -5,6 +5,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, activateWindow, canvasWindow, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeaderById } from "./harness";
+import { clickHead } from "./window-grab";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -151,10 +152,10 @@ test("둘째 차트를 누르면 위 막대·봉 주기·관심종목·드로잉
   await expect(chartMenu).not.toContainText(/드로잉/);
   await page.keyboard.press("Escape");
 
-  await windowHeaderById(page, "cell-0").locator(".window-title").click();
+  await clickHead(page, windowHeaderById(page, "cell-0"));
   await expect(currentSymbol(topbar)).toContainText("삼성전자");
   await expect(canvasWindow(page, "cell-0")).toHaveAttribute("data-active-cell", "");
-  await windowHeaderById(page, "cell-1").locator(".window-title").click();
+  await clickHead(page, windowHeaderById(page, "cell-1"));
   await expect(currentSymbol(topbar)).toContainText("SK하이닉스");
 
   await secondPeriods.getByRole("button", { name: "월", exact: true }).click();
@@ -239,6 +240,7 @@ test("휴대폰 화면은 홈·사이트 머리와 종목 페이지의 머리·�
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") { await mkdir(SCREENS, { recursive: true }); await page.screenshot({ path: path.join(SCREENS, "win-shell-phone-390x844.png") }); }
 });
 
+const closeOf = (page: Page, id: string) => windowHeaderById(page, id).getByRole("button", { name: /닫기$/ });
 const maximizeOf = (page: Page, id: string) => windowHeaderById(page, id).getByRole("button", { name: /크게 보기$/ });
 const resizeMarkOpacity = (page: Page, id: string) => canvasWindow(page, id).locator(".window-resize-se").evaluate((handle) => getComputedStyle(handle, "::after").opacity);
 
@@ -246,12 +248,12 @@ test("창 조작은 활성 창이어도 포인터·키보드 초점이 있을 �
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.mouse.move(2, 2);
-  const idle = maximizeOf(page, "watchlist");
+  const idle = closeOf(page, "watchlist");
   await expect(maximizeOf(page, "cell-0")).toHaveCSS("opacity", "0");
   await expect.poll(() => resizeMarkOpacity(page, "cell-0")).not.toBe("0");
   await expect(idle).toHaveCSS("opacity", "0");
   await expect.poll(() => resizeMarkOpacity(page, "watchlist")).toBe("0");
-  await expect(windowHeaderById(page, "watchlist").locator(".window-title")).toHaveCSS("opacity", "1");
+  await expect(windowHeaderById(page, "watchlist").locator("[data-head-slot=title]")).toHaveCSS("opacity", "1");
 
   await canvasWindow(page, "watchlist").locator(".window-panel").hover();
   await expect(idle).toHaveCSS("opacity", "1");
@@ -281,7 +283,7 @@ test.describe("터치 화면", () => {
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)).toBe(true);
-    await expect(maximizeOf(page, "watchlist")).toHaveCSS("opacity", "1");
+    await expect(closeOf(page, "watchlist")).toHaveCSS("opacity", "1");
     await expect.poll(() => resizeMarkOpacity(page, "watchlist")).not.toBe("0");
   });
 });

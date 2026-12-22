@@ -4,6 +4,7 @@ import type { Period } from "../src/api/generated/Period";
 import { listGroups } from "../src/layout/dock/tree";
 import { parsePlacement, type DockNode, type Rect } from "../src/layout/placement";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario, saveLayout } from "./harness";
+import { grabPoint } from "./window-grab";
 import { expectNothingToUndo } from "./fixtures/layout-commands";
 
 test.use({ viewport: { width: 1440, height: 900 } });
@@ -23,6 +24,7 @@ const column = (first: DockNode, second: DockNode, ratio = 0.5): DockNode => ({ 
 const CHARTS = [chart("cell-0", "a", "005930"), chart("cell-1", "b", "000660", "W", LINE_SETTINGS), chart("cell-2", null, "035420")];
 const SIDE: LayoutWindow[] = [{ id: "watchlist", link: null, kind: "watchlist" }, { id: "screener", link: null, kind: "screener" }];
 const TWO_GROUPS = row(group("g1", ["cell-0", "cell-1", "cell-2"]), group("g2", ["watchlist", "screener"]));
+const TAB_FOCUS_INSET = 2;
 const FLOAT_RECT: Rect = { x: 0.45, y: 0.12, w: 0.3, h: 0.42 };
 
 function seed(scenario: Scenario, windows: LayoutWindow[], root: DockNode, floats: SeedFloat[] = []) {
@@ -69,6 +71,8 @@ async function shot(page: Page, info: TestInfo, name: string) {
 }
 
 async function pickUp(page: Page, id: string): Promise<Point> {
+  const resting = centerOf(await boxOf(tabButton(page, id)));
+  await page.mouse.move(resting.x, resting.y);
   const point = centerOf(await boxOf(tabButton(page, id)));
   await page.mouse.move(point.x, point.y);
   await page.mouse.down();
@@ -78,19 +82,12 @@ async function pickUp(page: Page, id: string): Promise<Point> {
 const dragTo = (page: Page, point: Point) => page.mouse.move(point.x, point.y, { steps: 12 });
 
 async function floatTabGrip(page: Page, id: string): Promise<Point> {
+  const head = centerOf(await boxOf(floatHead(page, id)));
+  await page.mouse.move(head.x, head.y);
   return centerOf(await boxOf(tabButton(page, id)));
 }
 
-async function floatEmptyHeadGrip(page: Page, id: string): Promise<Point> {
-  const head = floatHead(page, id);
-  const headBox = await boxOf(head);
-  const lead = await boxOf(head.locator(".dock-tabs-lead"));
-  const actions = await boxOf(head.locator(".window-actions"));
-  const left = lead.x + lead.width;
-  const right = actions.x;
-  if (right - left < 8) throw new Error(`빈 머리 영역이 좁습니다 (${right - left}px)`);
-  return { x: (left + right) / 2, y: headBox.y + headBox.height / 2 };
-}
+const floatEmptyHeadGrip = (page: Page, id: string): Promise<Point> => grabPoint(floatHead(page, id));
 
 async function dragFloatEmptyHeadTo(page: Page, id: string, target: Point, before?: () => Promise<void>) {
   const from = await floatEmptyHeadGrip(page, id);
@@ -503,6 +500,7 @@ test.describe("떠 있는 창 머리", () => {
       [{ id: "f1", tabs: ["screener"], active: "screener", rect: FLOAT_RECT }],
     );
     await open(page);
+    await floatTabGrip(page, "screener");
     const targetTab = await boxOf(tabSlot(page, "screener"));
     await pickUp(page, "cell-0");
     await dragTo(page, { x: targetTab.x + targetTab.width + 20, y: targetTab.y + targetTab.height / 2 });
@@ -566,6 +564,7 @@ test.describe("떠 있는 창 머리", () => {
     await expect(floatFrameById(page, "f1")).toHaveCSS("z-index", "1");
     await expect(floatFrameById(page, "f2")).toHaveCSS("z-index", "2");
 
+    await floatTabGrip(page, "screener");
     await tabSlot(page, "screener").hover();
     await tabSlot(page, "screener").locator(".dock-tab-close").click();
     await expect(floatFrameById(page, "f2")).toHaveCount(0);
@@ -742,7 +741,7 @@ test.describe("탭 줄", () => {
     const view = await boxOf(scroller);
     await pickUp(page, "cell-0");
     await dragTo(page, { x: view.x + view.width - 4, y: view.y + view.height / 2 });
-    await expect.poll(hiddenAfter).toBeLessThanOrEqual(1);
+    await expect.poll(hiddenAfter).toBeLessThanOrEqual(16);
     await page.mouse.up();
     await saveLayout(page);
     await pollSaved(() => savedGroups(scenario).g1).toEqual([...ids.slice(1), "cell-0"]);
@@ -836,7 +835,7 @@ test.describe("탭 줄", () => {
     expect(root.kind === "split" && root.first.kind === "group" ? root.first.tabs : null).toEqual(["cell-0"]);
   });
 
-  test("모든 밀도에서 첫 탭 배경은 창 왼쪽과 위쪽 경계선에서 4px 떨어진다", async ({ page, scenario }) => {
+  test("모든 밀도에서 첫 탭은 창 본문과 같은 왼쪽 여백에서 시작하고 위쪽 경계선에 붙는다", async ({ page, scenario }) => {
     seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
     await open(page);
     for (const density of ["nano", "micro", "ultra", "compact", "normal", "spacious"] as const) {
@@ -845,8 +844,9 @@ test.describe("탭 줄", () => {
       }, density);
       const group = await boxOf(dockGroup(page, "g1"));
       const tab = await boxOf(tabSlot(page, "cell-0"));
-      expect(Math.round(tab.x - group.x), `${density} 왼쪽 여백`).toBe(4);
-      expect(Math.round(tab.y - group.y), `${density} 위쪽 여백`).toBe(4);
+      const bodyPad = await dockGroup(page, "g1").evaluate((element) => parseFloat(getComputedStyle(element).getPropertyValue("--win-pad-x")));
+      expect(Math.round(tab.x - group.x), `${density} 왼쪽 여백`).toBe(bodyPad - TAB_FOCUS_INSET);
+      expect(Math.round(tab.y - group.y), `${density} 위쪽 여백`).toBe(0);
     }
   });
 

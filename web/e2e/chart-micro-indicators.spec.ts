@@ -87,7 +87,7 @@ test("1분봉에서 계층별 CVD와 프로그램 수급을 추가하고 실시�
   await expect(cvdRow).not.toContainText("중형");
 
   await expect(programRow).toHaveCount(1);
-  await expect(programRow).toContainText("순매수 +2.40억");
+  await expect(programRow).toContainText("+2.40억");
   await expect(programRow).not.toContainText("비중");
 
   const tradeSub = await pollSaved(
@@ -144,7 +144,7 @@ test("1분봉에서 계층별 CVD와 프로그램 수급을 추가하고 실시�
 
   await expect(cvdRow).toContainText("초대형 +2.90억");
   await expect(cvdRow).toContainText("소형 −30백만");
-  await expect(programRow).toContainText("순매수 +3.60억");
+  await expect(programRow).toContainText("+3.60억");
 
   expect(cvdRequests.length).toBe(cvdCountBefore);
   expect(programRequests.length).toBe(programCountBefore);
@@ -250,7 +250,7 @@ test("60분봉에서 31일 초과 구간을 31일 이하 청크로 분할 조회
   const cvdRow = page.locator("[data-indicator-row]").filter({ hasText: "계층별 CVD" });
   const programRow = page.locator("[data-indicator-row]").filter({ hasText: "프로그램 수급" });
   await expect(cvdRow).toContainText("초대형 +1.20억");
-  await expect(programRow).toContainText("순매수 +1.80억");
+  await expect(programRow).toContainText("+1.80억");
 
   await pollSaved(() => cvdSpans.length >= 2 && programSpans.length >= 2, { message: "60분봉 다중 청크 조회 대기" }).toBe(true);
   expect(cvdSpans.every((span) => span <= MAX_RANGE_DAYS)).toBe(true);
@@ -292,7 +292,7 @@ test("계층별 CVD 없이 프로그램 수급 비중을 켜면 0B trades를 구
   await page.mouse.move(2, 2);
 
   const programRow = page.locator("[data-indicator-row]").filter({ hasText: "프로그램 수급" });
-  await expect(programRow).toContainText("순매수 +2.00억");
+  await expect(programRow).toContainText("+2.00억");
 
   await programRow.locator("[data-indicator-edit]").first().click();
   const panel = page.getByRole("complementary", { name: "차트 설정 패널" });
@@ -352,7 +352,7 @@ test("계층별 CVD 없이 프로그램 수급 비중을 켜면 0B trades를 구
     },
   });
 
-  await expect(programRow).toContainText("순매수 +3.50억");
+  await expect(programRow).toContainText("+3.50억");
   await expect(programRow).toContainText("비중 25.0%");
 });
 
@@ -561,7 +561,7 @@ test("과거 보기 진입 시 실시간 0B·0w 구독을 해제하고 오늘 �
   const cvdRow = cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "계층별 CVD" });
   const programRow = cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "프로그램 수급" });
   await expect(cvdRow).toContainText("초대형 +70백만");
-  await expect(programRow).toContainText("순매수 +45백만");
+  await expect(programRow).toContainText("+45백만");
 
   scenario.live.emit({
     type: "feed_trades",
@@ -587,7 +587,7 @@ test("과거 보기 진입 시 실시간 0B·0w 구독을 해제하고 오늘 �
   });
 
   await expect(cvdRow).toContainText("초대형 +70백만");
-  await expect(programRow).toContainText("순매수 +45백만");
+  await expect(programRow).toContainText("+45백만");
 });
 
 test("수급 지표 응답이 not_collected이면 통일된 빈 상태 문구를 보인다", async ({ page, scenario }) => {

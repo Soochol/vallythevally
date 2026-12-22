@@ -6,6 +6,8 @@ import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import type { TradePrint } from "../src/api/generated/TradePrint";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario } from "./harness";
+import { chartHead } from "./chart-head";
+import { headSymbol } from "./window-grab";
 import { FUNDAMENTAL_FIGURES, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -144,10 +146,10 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "005930");
   await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "005930");
   await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "005930");
-  await expect(page.getByTestId("order-symbol-name")).toHaveText("삼성전자");
+  await expect(headSymbol(page, "order")).toHaveText("삼성전자");
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "005930");
 
-  const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
+  const chartTrigger = chartHead(page, 1).locator("[data-inline-symbol-trigger]");
   await chartTrigger.click();
   const chartInput = page.getByTestId("inline-symbol-input");
   await expect(chartInput).toBeFocused();
@@ -162,10 +164,10 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "000660");
   await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "000660");
   await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "000660");
-  await expect(page.getByTestId("order-symbol-name")).toHaveText("SK하이닉스");
+  await expect(headSymbol(page, "order")).toHaveText("SK하이닉스");
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "000660");
 
-  const bookSymbolName = page.getByTestId("book-window").getByTestId("market-symbol-name");
+  const bookSymbolName = headSymbol(page, "book");
   await expect(bookSymbolName).toHaveText("SK하이닉스");
   await expect(page.getByTestId("book-window").getByTestId("market-symbol-price")).toHaveCount(0);
   await expect(page.getByTestId("trades-window").getByTestId("market-symbol-name")).toHaveCount(0);
@@ -173,12 +175,12 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
   await expect(page.getByTestId("brokers-window").getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(page.getByTestId("premarket-symbol-name")).toHaveCount(0);
 
-  await page.getByTestId("order-symbol-name").click();
-  await expect(page.getByTestId("order-symbol-name-input")).toBeFocused();
+  await headSymbol(page, "order").click();
+  await expect(page.getByTestId("window-head-symbol-input")).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("order-symbol-name")).toHaveText("SK하이닉스");
+  await expect(headSymbol(page, "order")).toHaveText("SK하이닉스");
 
-  await page.getByTestId("order-symbol-name").click();
+  await headSymbol(page, "order").click();
   await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /NAVER/ }).click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: NAVER /);
@@ -187,11 +189,11 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "035420");
   await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "035420");
   await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "035420");
-  await expect(page.getByTestId("order-symbol-name")).toHaveText("NAVER");
+  await expect(headSymbol(page, "order")).toHaveText("NAVER");
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "035420");
 
   await bookSymbolName.click();
-  const bookInput = page.getByTestId("market-symbol-name-input");
+  const bookInput = page.getByTestId("window-head-symbol-input");
   await expect(bookInput).toBeFocused();
   await bookInput.fill("035720");
   await bookInput.press("Enter");
@@ -202,10 +204,10 @@ test("7종 연동 창 어디에서나 종목명을 눌러 인라인 입력으로
   await expect(page.getByTestId("trades-window")).toHaveAttribute("data-symbol", "035720");
   await expect(page.getByTestId("program-window")).toHaveAttribute("data-symbol", "035720");
   await expect(page.getByTestId("brokers-window")).toHaveAttribute("data-symbol", "035720");
-  await expect(page.getByTestId("order-symbol-name")).toHaveText("카카오");
+  await expect(headSymbol(page, "order")).toHaveText("카카오");
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "035720");
 
-  await cell(page, 2).locator("[data-inline-symbol-trigger]").click();
+  await chartHead(page, 2).locator("[data-inline-symbol-trigger]").click();
   await page.getByTestId("inline-symbol-popover").getByRole("option", { name: /삼성전자/ }).click();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
   await expect(page.getByTestId("premarket-window")).toHaveAttribute("data-symbol", "005930");
@@ -238,7 +240,7 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
   await page.keyboard.press("Escape");
   await expect(cell1Dot).toHaveAttribute("data-locked", "");
 
-  const bareTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
+  const bareTrigger = chartHead(page, 1).locator("[data-inline-symbol-trigger]");
   await expect(bareTrigger).toBeVisible();
   await expect(bareTrigger).toHaveText("삼성전자");
   await bareTrigger.click();
@@ -248,7 +250,7 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 삼성전자 /);
 
-  await cell(page, 2).locator("[data-inline-symbol-trigger]").click();
+  await chartHead(page, 2).locator("[data-inline-symbol-trigger]").click();
   await expect(page.getByTestId("inline-symbol-scope")).toHaveCount(0);
   await expect(page.getByTestId("inline-symbol-popover")).not.toContainText("이 창만 변경");
   const lockedInput = page.getByTestId("inline-symbol-input");
@@ -258,16 +260,16 @@ test("범례 숨김 차트, 종목 고정 창, 미연동 시세 창, 장전 미�
   await expect(cell1Dot).toHaveAttribute("data-locked", "");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
-  await page.getByTestId("book-window").getByTestId("market-symbol-name").click();
+  await headSymbol(page, "book").click();
   await expect(page.getByTestId("inline-symbol-scope")).toHaveCount(0);
   await expect(page.getByTestId("inline-symbol-popover")).not.toContainText("이 창만 변경");
-  const bookInput = page.getByTestId("market-symbol-name-input");
+  const bookInput = page.getByTestId("window-head-symbol-input");
   await bookInput.fill("035720");
   await bookInput.press("Enter");
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "035720");
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스 /);
 
-  await page.getByTestId("book-window").getByTestId("market-symbol-name").click();
+  await headSymbol(page, "book").click();
   await expect(page.getByTestId("inline-symbol-scope")).toHaveCount(0);
   await expect(page.getByTestId("inline-symbol-popover")).not.toContainText("이 창만 변경");
   await page.keyboard.press("Escape");
@@ -298,7 +300,7 @@ test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주�
   await expect(canvasWindow(page, "book")).toContainText("이 창은 주식만 보입니다");
 
   await page.getByRole("navigation", { name: "드로잉 도구" }).getByRole("button", { name: "추세선", exact: true }).click();
-  const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
+  const chartTrigger = chartHead(page, 1).locator("[data-inline-symbol-trigger]");
   await chartTrigger.click();
   const chartInput = page.getByTestId("inline-symbol-input");
   await expect(chartInput).toBeFocused();
@@ -311,16 +313,16 @@ test("드로잉 도구 활성·좁은 차트 폭·지수/미연동 시세·주�
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
   await expect(page.getByTestId("book-window")).toHaveAttribute("data-symbol", "005930");
 
-  await cell(page, 1).locator("[data-inline-symbol-trigger]").click();
+  await chartHead(page, 1).locator("[data-inline-symbol-trigger]").click();
   await page.getByTestId("inline-symbol-input").fill("IDX:001");
   await page.keyboard.press("Escape");
 
-  const orderEmptyTrigger = canvasWindow(page, "order").getByTestId("order-symbol-name");
+  const orderEmptyTrigger = headSymbol(page, "order");
   await expect(orderEmptyTrigger).toHaveText("종목 미선택");
   await orderEmptyTrigger.click();
-  await page.getByTestId("order-symbol-name-input").fill("000660");
-  await page.getByTestId("order-symbol-name-input").press("Enter");
-  await expect(canvasWindow(page, "order").getByTestId("order-symbol-name")).toHaveText("SK하이닉스");
+  await page.getByTestId("window-head-symbol-input").fill("000660");
+  await page.getByTestId("window-head-symbol-input").press("Enter");
+  await expect(headSymbol(page, "order")).toHaveText("SK하이닉스");
 });
 
 test("최소폭 좌측축 차트·기본폭 체결·최소폭 시세 창에서도 트리거 노출과 편집 입력 잘림·넘침이 없다", async ({ page, scenario }) => {
@@ -363,31 +365,31 @@ test("최소폭 좌측축 차트·기본폭 체결·최소폭 시세 창에서�
   await canvasWindow(page, "program").evaluate((el) => { el.style.width = "200px"; });
   await canvasWindow(page, "brokers").evaluate((el) => { el.style.width = "360px"; });
 
-  const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
+  const chartTrigger = chartHead(page, 1).locator("[data-inline-symbol-trigger]");
   await expect(chartTrigger).toBeVisible();
   expect((await chartTrigger.boundingBox())!.width).toBeGreaterThanOrEqual(40);
   await chartTrigger.click();
   const chartInput = page.getByTestId("inline-symbol-input");
-  const chartBox = (await canvasWindow(page, "cell-0").boundingBox())!;
+  const chartPopBox = (await page.getByTestId("inline-symbol-popover").boundingBox())!;
   const chartInputBox = (await chartInput.boundingBox())!;
   expect(chartInputBox.width).toBeGreaterThanOrEqual(115);
-  expect(chartInputBox.x + chartInputBox.width).toBeLessThanOrEqual(chartBox.x + chartBox.width + 1);
+  expect(chartInputBox.x + chartInputBox.width).toBeLessThanOrEqual(chartPopBox.x + chartPopBox.width + 1);
   await page.keyboard.press("Escape");
 
-  const tradesTrigger = canvasWindow(page, "trades").getByTestId("market-symbol-name");
+  const tradesTrigger = headSymbol(page, "trades");
   await expect(tradesTrigger).toBeVisible();
   expect((await tradesTrigger.boundingBox())!.width).toBeGreaterThan(20);
 
   for (const id of ["book", "program", "brokers"] as const) {
     const win = canvasWindow(page, id);
-    const trigger = win.getByTestId("market-symbol-name");
+    const trigger = headSymbol(page, id);
     await expect(trigger).toBeVisible();
     await trigger.click();
-    const input = page.getByTestId("market-symbol-name-input");
+    const input = page.getByTestId("window-head-symbol-input");
     await expect(input).toBeVisible();
     const viewport = page.viewportSize()!;
     const winBox = (await win.boundingBox())!;
-    const headBox = (await win.locator(".mw-head, .win-toolbar").first().boundingBox())!;
+    const headBox = (await win.locator("[data-window-header]").boundingBox())!;
     const popBox = (await page.getByTestId("inline-symbol-popover").boundingBox())!;
     const inputBox = (await input.boundingBox())!;
     expect(headBox.x + headBox.width).toBeLessThanOrEqual(winBox.x + winBox.width + 1);
@@ -446,7 +448,7 @@ test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 �
   const dropArea = watchPanel.locator("[data-watch-drop-area]");
   const watchGroupHead = watchPanel.locator("[data-memo-row]").filter({ has: page.getByRole("button", { name: "메모 관찰", exact: true }) });
 
-  const chartTrigger = cell(page, 1).locator("[data-inline-symbol-trigger]");
+  const chartTrigger = chartHead(page, 1).locator("[data-inline-symbol-trigger]");
   await expect(chartTrigger).toHaveAttribute("draggable", "true");
   await expect(chartTrigger).toHaveCSS("cursor", "grab");
   await chartTrigger.dragTo(dropArea);
@@ -479,8 +481,8 @@ test("인라인 종목 검색 결과 행과 편집 전 종목명을 드래그 �
   await expect(watchPanel.locator('li[data-code="035720"]')).toBeVisible();
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자 /);
 
-  await page.getByTestId("book-window").getByTestId("market-symbol-name").click();
-  const bookInput = page.getByTestId("market-symbol-name-input");
+  await headSymbol(page, "book").click();
+  const bookInput = page.getByTestId("window-head-symbol-input");
   await bookInput.fill("NAVER");
   const naverOption = page.getByTestId("inline-symbol-popover").locator('.inline-sym-row[data-code="035420"]');
   await expect(naverOption).toBeVisible();

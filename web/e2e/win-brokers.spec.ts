@@ -5,6 +5,7 @@ import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, windowHeader, pollSaved, saveLayout } from "./harness";
+import { maximizeWindow } from "./window-grab";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TODAY = "20261109";
@@ -98,7 +99,7 @@ async function openBrokersWindow(page: Page, scenario: Scenario) {
   await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
   await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^거래원 입체분석/ }).click();
   await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);
-  await page.getByRole("button", { name: "거래원 입체분석 크게 보기", exact: true }).click();
+  await maximizeWindow(page, "거래원 입체분석");
 }
 
 async function openBrokers(page: Page, scenario: Scenario) {
@@ -151,7 +152,7 @@ test("카드 모양 단추로 막대와 숫자를 바꾸고 창을 다시 열어
   await saveLayout(page);
   await pollSaved(() => savedBrokers(scenario)).toMatchObject({ kind: "brokers", cards: "numbers" });
   await page.reload();
-  await page.getByRole("button", { name: "거래원 입체분석 크게 보기", exact: true }).click();
+  await maximizeWindow(page, "거래원 입체분석");
   await expect(window_(page).getByRole("group", { name: "카드 모양" }).getByRole("button", { name: "숫자", exact: true })).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -164,7 +165,7 @@ test("한 카드 막대 위의 시각이 모든 카드의 커서와 누적을 �
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+400");
   await expect(card(page, "한투").getByTestId("broker-cumulative")).toHaveText("-");
   await expect(card(page, "미래").getByTestId("broker-cumulative")).toHaveText("+60");
-  await expect(window_(page).getByTestId("brokers-time")).toContainText("09:31");
+  await expect(page.getByTestId("brokers-time")).toContainText("09:31");
   await page.mouse.move(5, 5);
   await expect(window_(page).getByTestId("broker-cursor")).toHaveCount(0);
   await expect(card(page, "키움").getByTestId("broker-cumulative")).toHaveText("+700");
@@ -202,7 +203,7 @@ test("기본 보기는 매도·매수 상위 5개 표와 외국계 순매수를 
   await expect(window_(page).getByTestId("broker-table-totals")).toContainText("630");
   await expect(window_(page).getByTestId("broker-table-totals")).toContainText("950");
   await expect(window_(page).getByTestId("broker-table-foreign")).toContainText("+250");
-  await expect(window_(page).getByTestId("brokers-time")).toContainText("09:33");
+  await expect(page.getByTestId("brokers-time")).toContainText("09:33");
   await expect(window_(page).getByTestId("broker-table-stamp")).toHaveCount(0);
 
   await saveLayout(page);

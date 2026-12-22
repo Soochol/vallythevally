@@ -147,7 +147,7 @@ async function contentBox(page: Page) {
 }
 
 for (const theme of THEMES) {
-  test(`${theme}: 카드 없는 페이지와 차트는 둘레까지 같은 바탕을 쓰고 창 면만 다르며 홈은 원래 바탕을 쓴다`, async ({ page, scenario }) => {
+  test(`${theme}: 카드 없는 페이지와 차트는 둘레까지 같은 바탕을 쓰고 창 면만 다르며 홈도 같은 바탕을 쓴다`, async ({ page, scenario }) => {
     await useLook(page, theme);
     serveMarketRankings(scenario);
     seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
@@ -155,10 +155,10 @@ for (const theme of THEMES) {
     serveBacktest(scenario);
     await openMarket(page);
     const shared = await tokenColor(page, "--page-bg");
-    const home = await tokenColor(page, "--bg");
+    const base = await tokenColor(page, "--bg");
     const windowColor = await tokenColor(page, "--surface");
     const find = await tokenColor(page, "--raised");
-    expect(new Set([shared, home, windowColor, find]).size).toBe(4);
+    expect(new Set([shared, base, windowColor, find]).size).toBe(4);
     await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     await expect.poll(() => backgroundOf(page, ".page-find")).toBe(find);
 
@@ -176,8 +176,9 @@ for (const theme of THEMES) {
     await expect.poll(() => backgroundOf(page, ".shell-search")).toBe(find);
 
     await rail.getByRole("link", { name: "홈", exact: true }).click();
-    await expect(page.locator("[data-page-bg]")).toHaveCount(0);
-    await expect.poll(() => backgroundOf(page, ".app-shell")).toBe(home);
+    await expect(page.getByTestId("logged-in-home")).toBeVisible();
+    await expect(page.locator(".app-shell[data-cardless][data-page-bg]")).toHaveCount(1);
+    await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
   });
 
   for (const path of ["/", "/market"]) {

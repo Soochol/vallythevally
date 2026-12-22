@@ -6,9 +6,9 @@ import { expectKind, expectSentence, expectSentences, fillNumber, renameScreen, 
 import { selectOption } from "./select-option";
 import type { Locator, Page } from "@playwright/test";
 import { openPhoneMenuItem, openPhoneMoreItem } from "./phone";
-import { windowHeader } from "./harness";
+import { maximizeWindow } from "./window-grab";
 import { type Scenario, cell, chartOf, expect, SEARCH_BUTTON_TITLE, test } from "./screener-harness";
-import { editor, expectCellOn, expectRows, openDataStorageSettings, openScreener, panel, pickPeriod, pickVenue, results, rows, savedTo, screenChooser, storageSection, systemSettingsDialog, updateBand, waitForUpdateToFinish, rerun, resultSummary, sortResults } from "./screener-page";
+import { editor, expectCellOn, expectRows, openDataStorageSettings, openScreener, panel, pickPeriod, pickVenue, results, rows, savedTo, screenChooser, screenerHead, storageSection, systemSettingsDialog, updateBand, waitForUpdateToFinish, rerun, resultSummary, sortResults } from "./screener-page";
 
 const SCREEN_NAME = "고가 60일 신고가";
 const EDITED_NAME = "고가 60일 신고가 정지 제외";
@@ -110,7 +110,7 @@ test("업데이트 상태와 조건식 결과를 표시하고 종목을 칸의 �
       ["110040", "가상정지"],
       ["110050", "가상관리"],
     ]);
-    await expect(windowHeader(page, "스크리너")).not.toContainText("4");
+    await expect(panel(page)).not.toContainText("4종목");
   });
 
   await test.step("지수 칸에서 행을 누르면 그 종목을 통합으로 연다", async () => {
@@ -736,7 +736,7 @@ for (const { state, label } of WRITER_STATES) {
     await openScreener(page);
     await rerun(page);
     await expect(rows(page)).toHaveCount(4);
-    const writer = panel(page).locator("[data-writer-state]");
+    const writer = screenerHead(page).or(panel(page)).locator("[data-writer-state]");
     await expect(writer).toHaveCount(0);
     const before = (await rows(page).first().boundingBox())!.y;
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await panel(page).screenshot({ path: info.outputPath("ready.png") });
@@ -813,7 +813,7 @@ test("순위 조건을 메뉴에서 더하고 숫자를 바꿔 실행하면 순�
     await saved;
     await savedEditor(dialog);
     expect(scenario.documents.screens().screens[0]!.conditions).toEqual([{ kind: "rank", by: "traded_value", within: 20 }]);
-    await page.getByRole("button", { name: "스크리너 크게 보기" }).click();
+    await maximizeWindow(page, "스크리너");
     await expect(rows(page)).toHaveCount(4);
     expect(sentConditions.at(-1)).toEqual([{ kind: "rank", by: "traded_value", within: 20 }]);
     await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "거래대금 순위", "현재가"]);

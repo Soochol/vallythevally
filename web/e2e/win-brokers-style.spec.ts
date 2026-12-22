@@ -109,7 +109,6 @@ test("입체 보기는 카드 사이 회색 줄과 빈 칸 회색 면이 없고 
       emptyIsGrid: emptyPoint === grid,
       emptyHit: emptyPoint === null ? null : `${emptyPoint.tagName}.${emptyPoint.className}`,
       cardBackground: css(cards[0]!)!.backgroundColor,
-      cardRadius: css(cards[0]!)!.borderTopLeftRadius,
       gap: second.left - first.right,
       ranks: [...root.querySelectorAll<HTMLElement>('[data-testid="broker-rank"]')].map((el) => ({ text: el.textContent, size: getComputedStyle(el).fontSize, background: getComputedStyle(el).backgroundColor, border: getComputedStyle(el).borderTopWidth })),
       tags: cards.map((card) => card.querySelector(".win-tag")?.textContent ?? null),
@@ -121,8 +120,7 @@ test("입체 보기는 카드 사이 회색 줄과 빈 칸 회색 면이 없고 
   expect(look.gridBorderBottom).toBe("0px");
   expect(look.gapIsGrid).toBe(true);
   expect(look.emptyHit, "빈 칸 위치에 놓인 요소").toBe(look.gridHit);
-  expect(look.cardBackground).not.toBe("rgba(0, 0, 0, 0)");
-  expect(look.cardRadius).toBe("6px");
+  expect(look.cardBackground).toBe("rgba(0, 0, 0, 0)");
   expect(look.gap).toBeGreaterThanOrEqual(8);
   expect(look.ranks.map((rank) => rank.text)).toEqual(["1", "2", "3", "4", "5", "6", "7", "8"]);
   for (const rank of look.ranks) expect(rank).toMatchObject({ size: "12px", background: "rgba(0, 0, 0, 0)", border: "0px" });
