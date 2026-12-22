@@ -105,15 +105,28 @@ impl MinutePeriod {
         }
     }
 
-    pub fn retention(self) -> MinuteRetention {
+    pub const fn retention(self) -> MinuteRetention {
+        let days = match self {
+            MinutePeriod::M1 => 2,
+            MinutePeriod::M3 => 6,
+            MinutePeriod::M5 => 10,
+            MinutePeriod::M10 => 20,
+            MinutePeriod::M15 => 29,
+            MinutePeriod::M30 => 56,
+            MinutePeriod::M60 => 111,
+        };
+        MinuteRetention { days, bars: days * self.regular_bars_per_day() }
+    }
+
+    pub const fn regular_bars_per_day(self) -> u32 {
         match self {
-            MinutePeriod::M1 => MinuteRetention { days: 2, bars: 762 },
-            MinutePeriod::M3 => MinuteRetention { days: 6, bars: 768 },
-            MinutePeriod::M5 => MinuteRetention { days: 10, bars: 770 },
-            MinutePeriod::M10 => MinuteRetention { days: 20, bars: 780 },
-            MinutePeriod::M15 => MinuteRetention { days: 29, bars: 783 },
-            MinutePeriod::M30 => MinuteRetention { days: 56, bars: 784 },
-            MinutePeriod::M60 => MinuteRetention { days: 111, bars: 777 },
+            MinutePeriod::M1 => 381,
+            MinutePeriod::M3 => 128,
+            MinutePeriod::M5 => 77,
+            MinutePeriod::M10 => 39,
+            MinutePeriod::M15 => 27,
+            MinutePeriod::M30 => 14,
+            MinutePeriod::M60 => 7,
         }
     }
 }
@@ -167,6 +180,24 @@ mod tests {
             assert!(minute_retention(screen).is_none());
             assert_eq!(CalendarPeriod::of(screen), Some(period));
             assert!(MinutePeriod::of(screen).is_none());
+        }
+    }
+
+    #[test]
+    fn regular_bars_per_day_matches_retention_ratio_and_krx_regular_buckets() {
+        use std::collections::BTreeSet;
+
+        for period in MinutePeriod::ALL {
+            let retention = period.retention();
+            assert_eq!(retention.bars % retention.days, 0, "{period:?}");
+            assert_eq!(period.regular_bars_per_day(), retention.bars / retention.days, "{period:?}");
+
+            let step = period.step();
+            let buckets: BTreeSet<u16> = (0..1440_u16)
+                .filter(|&minute| crate::shared_data::minute_closed::is_krx_regular_minute(minute))
+                .map(|minute| minute - (minute % step))
+                .collect();
+            assert_eq!(period.regular_bars_per_day(), buckets.len() as u32, "{period:?}");
         }
     }
 }

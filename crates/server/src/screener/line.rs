@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use super::exact::{Decimal, Exact};
 use super::indicator::Indicator;
 use super::period::is_minute;
-use super::quote::QuoteRatioRule;
+use super::quote::QuoteRatioSpec;
 #[cfg(test)]
 use super::quote::{QuoteRatioState, QuoteTotalsState, QuoteWallBar, QuoteWallPeak, kst_day_index, quote_ratio_bar, quote_wall_matches, totals_state};
 use crate::api::{BarField, Extreme, QuoteTotalsMode, QuoteWallBasis, QuoteWallSide, QuoteWallTest, RecentBars, ScreenPeriod};
@@ -149,10 +149,7 @@ pub(super) enum Kind {
         min_ratio: Option<Decimal>,
         min_total_won: Option<u64>,
     },
-    QuoteRatio {
-        test: QuoteRatioRule,
-        min_total_won: Option<u64>,
-    },
+    QuoteRatio(QuoteRatioSpec),
 }
 
 impl Kind {
@@ -173,10 +170,7 @@ impl Kind {
                 QuoteTotalsMode::BuyDominant | QuoteTotalsMode::SellDominant => 1,
                 QuoteTotalsMode::ToBuy | QuoteTotalsMode::ToSell => 2,
             },
-            Kind::QuoteRatio { test, .. } => match test {
-                QuoteRatioRule::Range { .. } => 1,
-                QuoteRatioRule::Breakout { .. } => 2,
-            },
+            Kind::QuoteRatio(spec) => spec.needed_bars(),
         }
     }
 
@@ -190,7 +184,7 @@ impl Kind {
             Kind::VolumePivotBreakout(_) => vec![BarField::Volume, BarField::High, BarField::Close],
             Kind::Indicator(ref indicator) => indicator.columns(),
             Kind::QuoteWall { .. } => vec![BarField::Open, BarField::High, BarField::Low],
-            Kind::QuoteTotals { .. } | Kind::QuoteRatio { .. } => vec![BarField::Close],
+            Kind::QuoteTotals { .. } | Kind::QuoteRatio(_) => vec![BarField::Close],
         }
     }
 }
@@ -305,14 +299,14 @@ impl Line {
                 }
                 hit
             }
-            Kind::QuoteRatio { test, min_total_won } => {
+            Kind::QuoteRatio(spec) => {
                 let close = &series.column(BarField::Close)[..end];
                 let mut state = QuoteRatioState::default();
                 let mut hit = None;
                 for i in 0..cells.len() {
                     let quote = series.quote_cell_at(i);
-                    let bar = quote_ratio_bar(quote.tot_ask, quote.tot_bid, (close[i] / 100) as u32, min_total_won);
-                    let matched = state.step(kst_day_index(cells[i]), bar, test);
+                    let bar = quote_ratio_bar(quote.tot_ask, quote.tot_bid, (close[i] / 100) as u32, spec.min_total_won);
+                    let matched = state.step(kst_day_index(cells[i]), bar, spec);
                     if i >= recent && matched {
                         hit = Some(i);
                     }

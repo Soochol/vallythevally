@@ -993,9 +993,12 @@ fn quote_ratio_condition_json_shape_and_default_min_total_won() {
             recent_bars: RecentBars::try_from(2).unwrap(),
             test: QuoteRatioTest::Range { min: Bound(Some(1.5)), max: Bound(Some(3.0)) },
             min_total_won: Some(500_000_000),
+            streak: None,
         }
     );
-    assert_eq!(serde_json::to_value(&range_parsed).unwrap(), range_wire);
+    let range_serialized = serde_json::to_value(&range_parsed).unwrap();
+    assert_eq!(range_serialized, range_wire);
+    assert!(range_serialized.get("streak").is_none());
 
     let breakout_omitted_min = json!({
         "kind": "quote_ratio",
@@ -1011,10 +1014,12 @@ fn quote_ratio_condition_json_shape_and_default_min_total_won() {
             recent_bars: RecentBars::try_from(1).unwrap(),
             test: QuoteRatioTest::Breakout { value: 2.0, direction: Direction::Up },
             min_total_won: None,
+            streak: None,
         }
     );
+    let breakout_serialized = serde_json::to_value(&breakout_parsed).unwrap();
     assert_eq!(
-        serde_json::to_value(&breakout_parsed).unwrap(),
+        breakout_serialized,
         json!({
             "kind": "quote_ratio",
             "period": "1m",
@@ -1023,4 +1028,26 @@ fn quote_ratio_condition_json_shape_and_default_min_total_won() {
             "minTotalWon": null
         })
     );
+    assert!(breakout_serialized.get("streak").is_none());
+
+    let breakout_with_streak = json!({
+        "kind": "quote_ratio",
+        "period": "5m",
+        "recentBars": 2,
+        "test": {"kind": "breakout", "value": 2.0, "direction": "up"},
+        "minTotalWon": 100_000_000,
+        "streak": 3
+    });
+    let streak_parsed: Condition = serde_json::from_value(breakout_with_streak.clone()).unwrap();
+    assert_eq!(
+        streak_parsed,
+        Condition::QuoteRatio {
+            period: ScreenPeriod::M5,
+            recent_bars: RecentBars::try_from(2).unwrap(),
+            test: QuoteRatioTest::Breakout { value: 2.0, direction: Direction::Up },
+            min_total_won: Some(100_000_000),
+            streak: Some(3),
+        }
+    );
+    assert_eq!(serde_json::to_value(&streak_parsed).unwrap(), breakout_with_streak);
 }

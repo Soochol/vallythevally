@@ -451,7 +451,7 @@ pub(super) fn apply_line(
                 return false;
             }
         }
-        Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio { .. } => {
+        Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio(_) => {
             eligible.fill(false);
             return false;
         }

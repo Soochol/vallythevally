@@ -358,6 +358,9 @@ pub enum Condition {
         #[serde(default)]
         #[ts(type = "number | null")]
         min_total_won: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        streak: Option<u32>,
     },
 }
 
