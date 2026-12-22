@@ -28,6 +28,19 @@
   gap: var(--s3);
 }
 
+.ops-comm-choices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.ops-moderation-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s4);
+  min-width: 0;
+}
+
 .ops-comm-field {
   display: flex;
   flex-direction: column;
@@ -197,4 +210,21 @@
 .ops-comm-reason-input {
   min-width: 180px;
   flex: 1;
+}
+
+[data-cardless] .ops-comm-wrap { gap: var(--s6); }
+[data-cardless] .ops-comm-card { gap: var(--s4); padding: 0; border-radius: 0; background: transparent; }
+[data-cardless] .ops-comm-report-list { gap: 0; }
+[data-cardless] .ops-comm-report-item { padding: var(--s4) 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
+[data-cardless] .ops-comm-report-preview { font-size: var(--fs-m); font-weight: 600; }
+[data-cardless] .ops-comm-report-actions .ops-comm-reason-input { flex: 0 1 280px; min-width: 0; }
+[data-cardless] .ops-comm-table :is(th, td) { padding-left: 0; }
+[data-cardless] .ops-comm-choices { flex-direction: row; flex-wrap: wrap; column-gap: var(--s5); }
+
+@container ops (width >= 72rem) {
+  [data-cardless] :is(.ops-broadcast, .ops-moderation) { display: grid; align-items: start; gap: var(--s5) calc(var(--s6) + var(--s5)); }
+  [data-cardless] .ops-broadcast { grid-template-columns: minmax(0, 560px) minmax(0, 1fr); }
+  [data-cardless] .ops-broadcast .ops-comm-textarea { min-height: 180px; }
+  [data-cardless] .ops-moderation { grid-template-columns: minmax(0, 1fr) minmax(0, 520px); }
+  [data-cardless] .ops-moderation-sanctions { position: sticky; top: 0; }
 }

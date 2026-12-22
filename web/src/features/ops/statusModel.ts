@@ -1,8 +1,11 @@
 import type { OpsBoardKind } from "../../api/generated/contract/OpsBoardKind";
 import type { OpsCell } from "../../api/generated/contract/OpsCell";
 import type { OpsReadClass } from "../../api/generated/contract/OpsReadClass";
+import type { OpsBoard } from "../../api/generated/contract/OpsBoard";
 import type { OpsSourcePhase } from "../../api/generated/contract/OpsSourcePhase";
-import { ownEntry, type Tone } from "../collector-board/labels";
+import type { OpsStatus } from "../../api/generated/contract/OpsStatus";
+import { formatBarTime, formatKstClockSeconds } from "../../lib/time";
+import { ownEntry, receivedAtIso, receivedAtText, type Tone } from "../collector-board/labels";
 
 export const UNKNOWN_LABEL = "알 수 없음";
 
@@ -59,9 +62,28 @@ export function ageSeconds(nowSecs: number, targetSecs: number | null): number |
   return Math.max(0, Math.floor(nowSecs - targetSecs));
 }
 
+const DURATION_UNITS = [["일", 86_400], ["시간", 3_600], ["분", 60], ["초", 1]] as const;
+
+export function durationText(secs: number): string {
+  const total = Math.max(0, Math.floor(secs));
+  const first = DURATION_UNITS.findIndex(([, size]) => total >= size);
+  if (first === -1) return "0초";
+  const [unit, size] = DURATION_UNITS[first]!;
+  const lead = `${Math.floor(total / size)}${unit}`;
+  const next = DURATION_UNITS[first + 1];
+  if (next === undefined || unit === "분") return lead;
+  const rest = Math.floor((total % size) / next[1]);
+  return rest === 0 ? lead : `${lead} ${rest}${next[0]}`;
+}
+
+export function sameDayTimeText(target: number, now: number): string {
+  if (receivedAtIso(target) === null || receivedAtIso(now) === null) return receivedAtText(target);
+  return formatBarTime(target, "D") === formatBarTime(now, "D") ? formatKstClockSeconds(target) : receivedAtText(target);
+}
+
 export function formatAgeSeconds(secs: number | null): string {
   if (secs === null || !Number.isFinite(secs)) return UNKNOWN_LABEL;
-  return `${Math.max(0, Math.floor(secs))}초 전`;
+  return `${durationText(secs)} 전`;
 }
 
 export function isAgeWarn(secs: number | null, thresholdSecs: number): boolean {
@@ -110,4 +132,61 @@ export function formatUsdMicros(micros: number): string {
 export function formatFramesPerBatch(framesSent: number, batches: number): string {
   if (!Number.isFinite(framesSent) || !Number.isFinite(batches) || batches <= 0) return "—";
   return (framesSent / batches).toLocaleString("ko-KR", { maximumFractionDigits: 1 });
+}
+
+const isBoardLate = (board: OpsBoard, now: number): boolean => ageDisplay(now, board.asOf, boardWarnThreshold(board.kind)).warn;
+
+export function lateBoardsFirst(boards: readonly OpsBoard[], now: number): readonly OpsBoard[] {
+  return [...boards].sort((a, b) => Number(isBoardLate(b, now)) - Number(isBoardLate(a, now)));
+}
+
+export interface AttentionItem {
+  readonly id: string;
+  readonly title: string;
+  readonly detail: string;
+}
+
+function lateDetail(target: number, now: number, thresholdSecs: number): string {
+  return `마지막 자료 ${sameDayTimeText(target, now)} · ${formatAgeSeconds(ageSeconds(now, target))} · ${durationText(thresholdSecs)}을 넘으면 표시`;
+}
+
+export function attentionItems(status: OpsStatus): readonly AttentionItem[] {
+  const { generatedAt: now, upstream, sharedData, screenerCopy, hub } = status;
+  const items: AttentionItem[] = [];
+  if (upstream.state === "known") {
+    const { phase, observedAt } = upstream.value;
+    const meta = sourcePhaseMeta(phase);
+    if (meta.tone !== "ok") items.push({ id: "upstream-phase", title: "시세 원천이 정상이 아닙니다", detail: meta.label });
+    if (ageDisplay(now, observedAt, AGE_WARN_SECS.upstream).warn) {
+      items.push({ id: "upstream-age", title: "시세 원천 확인이 늦습니다", detail: lateDetail(observedAt, now, AGE_WARN_SECS.upstream) });
+    }
+  }
+  if (sharedData.state === "known") {
+    for (const board of sharedData.value) {
+      if (board.asOf === null || !isBoardLate(board, now)) continue;
+      items.push({ id: `board-${board.kind}`, title: `${boardKindLabel(board.kind)} 자료가 늦습니다`, detail: lateDetail(board.asOf, now, boardWarnThreshold(board.kind)) });
+    }
+  }
+  if (screenerCopy.state === "known") {
+    const { modifiedAt } = screenerCopy.value;
+    if (modifiedAt !== null && ageDisplay(now, modifiedAt, AGE_WARN_SECS.screenerCopy).warn) {
+      items.push({ id: "screener-copy", title: "스크리너 사본이 늦습니다", detail: lateDetail(modifiedAt, now, AGE_WARN_SECS.screenerCopy) });
+    }
+  }
+  if (hub.state === "known") {
+    const { framesDropped, tap } = hub.value;
+    if (tap.interruptedStreams > 0) items.push({ id: "hub-streams", title: "실시간 스트림이 끊겼습니다", detail: `${formatCount(tap.interruptedStreams)}개` });
+    if (framesDropped > 0) items.push({ id: "hub-dropped", title: "실시간 허브가 프레임을 건너뛰었습니다", detail: `${formatCount(framesDropped)}개` });
+    if (!tap.planLoaded) items.push({ id: "hub-plan", title: "수집 계획이 적재되지 않았습니다", detail: "미적재" });
+  }
+  return items;
+}
+
+export function unknownCount(status: OpsStatus): number {
+  const cells = [
+    status.accounts.count, status.reads.queryLanes, status.reads.backtest, status.sharedData, status.screenerCopy,
+    status.upstream, status.assist.today, status.assist.month, status.hub,
+  ];
+  const boards = status.sharedData.state === "known" ? status.sharedData.value.filter((board) => board.asOf === null).length : 0;
+  return cells.filter((cell) => cell.state === "unknown").length + boards;
 }

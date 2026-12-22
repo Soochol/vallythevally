@@ -53,7 +53,7 @@ function DaemonBand({ page }: { page: CollectorStatusPage }) {
   const receivedIso = page.received_at === null ? null : receivedAtIso(page.received_at);
   const notifications = useNotificationAccess();
   return (
-    <div role={banner.alert ? "alert" : "status"} aria-label="감독 데몬" data-judgment={page.judgment} className={`flex flex-wrap items-center gap-x-[var(--sys-stack-gap,var(--size-16))] gap-y-2 rounded-m border px-[var(--sys-card-pad,var(--size-16))] py-[var(--sys-card-gap,var(--size-12))] ${banner.alert ? "border-current bg-[color-mix(in_srgb,currentColor_12%,transparent)]" : "border-line bg-surface"} ${toneText(banner.tone)}`}>
+    <div role={banner.alert ? "alert" : "status"} aria-label="감독 데몬" data-judgment={page.judgment} className={`collector-band flex flex-wrap items-center gap-x-[var(--sys-stack-gap,var(--size-16))] gap-y-2 rounded-m border px-[var(--sys-card-pad,var(--size-16))] py-[var(--sys-card-gap,var(--size-12))] ${banner.alert ? "border-current bg-[color-mix(in_srgb,currentColor_12%,transparent)]" : "border-line bg-surface"} ${toneText(banner.tone)}`}>
       <Status tone={banner.tone}><strong className="text-m font-semibold">{banner.title}</strong></Status>
       <span className="text-s text-text-2">
         {page.received_at === null ? "받은 상태 없음" : receivedIso === null ? <>마지막으로 받은 상태 {receivedAtText(page.received_at)}</> : <>마지막으로 받은 상태 <time dateTime={receivedIso}>{receivedAtText(page.received_at)}</time></>}
@@ -69,6 +69,7 @@ function DaemonBand({ page }: { page: CollectorStatusPage }) {
 
 function Today({ status }: { status: CollectorStatus }) {
   const t = status.today;
+  const problems = new Set(["등록 실패", "끊김"]);
   const tiles: readonly (readonly [string, number, string])[] = [
     ["계획 종목", t.planned_stocks, "종목"],
     ["받는 중", t.receiving_stocks, "종목"],
@@ -79,9 +80,9 @@ function Today({ status }: { status: CollectorStatus }) {
   ];
   return (
     <Section id="collector-today" title="오늘의 요약" note={`${dateText(status.date)} · ${phaseLabel(status.phase)}`}>
-      <dl className="grid grid-cols-3 gap-[var(--sys-card-gap,var(--size-12))] max-md:grid-cols-2">
+      <dl className="collector-tiles grid grid-cols-3 gap-[var(--sys-card-gap,var(--size-12))] max-md:grid-cols-2">
         {tiles.map(([label, value, unit]) => (
-          <div key={label} className="flex flex-col gap-0.5 rounded-m border border-line px-[var(--sys-card-gap,var(--size-12))] py-[var(--sys-tile-py,var(--size-8))]">
+          <div key={label} data-warn={problems.has(label) && value > 0} className="collector-tile flex flex-col gap-0.5 rounded-m border border-line px-[var(--sys-card-gap,var(--size-12))] py-[var(--sys-tile-py,var(--size-8))]">
             <dt className="text-s text-text-2">{label}</dt>
             <dd className="text-xl font-semibold">{value.toLocaleString("ko-KR")}<span className="ml-1 text-s font-normal text-text-2">{unit}</span></dd>
           </div>
@@ -136,7 +137,7 @@ function Universe({ changes, alerts }: { changes: CollectorUniverseChanges | nul
       {changes === null ? <Empty>아침 종목 목록을 아직 받지 않았습니다.</Empty> : (
         <div className="grid grid-cols-2 gap-[var(--sys-card-gap,var(--size-12))] max-md:grid-cols-1">
           {groups.map(([label, items]) => (
-            <div key={label} className="flex min-w-0 flex-col gap-1 rounded-m border border-line px-[var(--sys-card-gap,var(--size-12))] py-[var(--sys-tile-py,var(--size-8))]">
+            <div key={label} className="collector-change flex min-w-0 flex-col gap-1 rounded-m border border-line px-[var(--sys-card-gap,var(--size-12))] py-[var(--sys-tile-py,var(--size-8))]">
               <h4 className="text-s text-text-2">{label} <span className="text-text">{items.length.toLocaleString("ko-KR")}</span></h4>
               {items.length === 0 ? <p className="text-s text-text-3">없음</p> : <ul className="max-h-32 overflow-y-auto text-s">{items.map((item) => <li key={item} className="truncate">{item}</li>)}</ul>}
             </div>

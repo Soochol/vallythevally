@@ -30,15 +30,15 @@ test("모르는 주소와 수집기 주소는 페이지가 아니다", () => {
   expect(pageOfPath("/accumulate")).toBeNull();
 });
 
-test("카드 없는 모양은 시장 종합·ETF·게시판·요청사항만 켠다", () => {
-  expect(ALL_PAGES.map((page) => page.id).filter(isCardlessPage)).toEqual(["market", "etf", "board", "requests"]);
+test("카드 없는 모양은 시장 종합·ETF·게시판·요청사항·운영만 켠다", () => {
+  expect(new Set(ALL_PAGES.map((page) => page.id).filter(isCardlessPage))).toEqual(new Set(["market", "etf", "board", "requests", "ops"]));
 });
 
 test("페이지 바탕은 차트 작업 화면과 카드 없는 페이지가 함께 쓴다", () => {
   const ids = ALL_PAGES.map((page) => page.id);
   expect(usesPageBackground("workspace")).toBe(true);
   expect(ids.filter((id) => isCardlessPage(id) && !usesPageBackground(id))).toEqual([]);
-  expect([usesPageBackground("home"), usesPageBackground("ops")]).toEqual([false, false]);
+  expect([usesPageBackground("home"), usesPageBackground("ops")]).toEqual([false, true]);
 });
 
 test("모든 페이지는 자기 주소와 이름을 돌려준다", () => {

@@ -348,7 +348,7 @@ test("셋업 묶음: 계정 A 내보내기 뒤 계정 B 새 컨텍스트에서 �
   }
 });
 
-test("운영 페이지: 서비스 상태 7개 영역과 수집 현황판 표시, 쓰기 요청 0건 및 금지어 없음", async ({ page, scenario }) => {
+test("운영 페이지: 핵심 숫자와 서비스 상태 5개 영역, 수집 현황판 표시, 쓰기 요청 0건 및 금지어 없음", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -360,7 +360,8 @@ test("운영 페이지: 서비스 상태 7개 영역과 수집 현황판 표시,
 
   await expect(page).toHaveURL(/\/ops$/);
   const main = page.getByRole("main", { name: "운영" });
-  for (const title of ["계정", "읽기 한도", "공용 자료", "스크리너 사본", "시세 원천", "AI 보조", "실시간 허브"]) {
+  await expect(main.getByRole("group", { name: "핵심 숫자" })).toBeVisible();
+  for (const title of ["공용 자료", "실시간 허브", "스크리너 사본", "읽기 한도", "AI 보조"]) {
     await expect(main.getByRole("region", { name: title })).toBeVisible();
   }
   await assertNoForbiddenCopy(page);
