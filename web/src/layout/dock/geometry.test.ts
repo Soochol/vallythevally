@@ -306,6 +306,16 @@ test("두 행이 똑같은 폭만큼 넘쳐도 넘치지 않을 때까지 묶음
   expect(listGroups(drawDock(saved, wide).dock.root)).toHaveLength(7);
 });
 
+test("관심종목의 배열 최소 폭이 있으면 도킹 분할 최소 폭과 경계 이동이 그 폭을 지킨다", () => {
+  const watchRefs: WindowRef[] = [ref("c1", "chart"), { id: windowId("w"), kind: "watchlist", minWidth: 516 }];
+  const watchSpace: DockSpace = { area: { w: 1200, h: 700 }, gap: 6, windows: watchRefs };
+  const pair: DockPlacement = { root: rowOf(0.5, group("g1", ["c1"]), group("g2", ["w"])), floats: [] };
+  expect(dockMinSize(group("g2", ["w"]), watchSpace)).toEqual({ w: 516, h: DOCK_MIN_HEIGHT });
+  const pushed = moveDivider(pair, [], 0.9, watchSpace);
+  expect(pushed.clamped).toBe(true);
+  expect(layoutDock(pushed.dock.root, watchSpace.area, watchSpace.gap).groups[1]?.rect.w).toBe(516);
+});
+
 test("2×2 격자가 높이로 넘쳐도 넘치지 않을 때까지 접고 모든 경계의 leadRange가 열린다", () => {
   const refs = [ref("c1", "chart"), ref("c2", "chart"), ref("w", "watchlist"), ref("s", "screener")];
   const grid: DockPlacement = {

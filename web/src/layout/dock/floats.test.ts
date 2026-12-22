@@ -207,3 +207,22 @@ test("다중 탭 떠 있는 창에서 탭 하나를 닫으면 남은 탭을 유�
   expect(listGroups(promoted.root).flatMap((group) => group.tabs)).toEqual([d]);
   expect(promoted.floats).toEqual([{ id: "f1", tabs: [a], active: a, rect }]);
 });
+
+test("다열 관심종목 떠 있는 창은 지정한 최소 폭을 지키고 영역이 더 좁으면 영역 폭에 맞춘다", () => {
+  const watchWindows: WindowList = [
+    { id: a, kind: "chart" },
+    { id: b, kind: "watchlist", minWidth: 516 },
+  ];
+  const wide = workArea(1400, 800)!;
+  const dock = detachWindow(defaultDock(watchWindows), b, { x: 0.1, y: 0.1, w: 0.2, h: 0.3 });
+  const float = dock.floats[0]!;
+  expect(floatMinSize(float, watchWindows, wide)).toEqual({ w: 516, h: 208 });
+  expect(floatRects(dock, watchWindows, wide)[float.id]!.w).toBe(516);
+
+  const narrow = workArea(400, 800)!;
+  expect(floatMinSize(float, watchWindows, narrow)).toEqual({ w: 400, h: 208 });
+  expect(floatRects(dock, watchWindows, narrow)[float.id]!.w).toBe(400);
+
+  const detached = detachedRect(defaultDock(watchWindows), b, { area: wide, gap: 6, windows: watchWindows }, wide)!;
+  expect(toPx(detached, wide).w).toBe(516);
+});

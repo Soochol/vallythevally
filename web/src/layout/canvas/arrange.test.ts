@@ -262,6 +262,16 @@ describe("가지런히", () => {
     expect(countOverlaps(Object.values(rects))).toBe(0);
     Object.values(rects).forEach((rect) => expectInside(rect, short));
   });
+
+  test("2×1 관심종목처럼 기본 옆 열보다 넓은 창은 그 최소 폭으로 열을 넓혀 겹침과 오경고를 막는다", () => {
+    const wide = area(1440, 900);
+    const windows = [win("c1", "chart"), { id: id("w"), kind: "watchlist" as const, minWidth: 498 }];
+    const { rects, undersized } = tidyWindows(windows, wide);
+    expect(undersized).toBe(0);
+    expect(countOverlaps(Object.values(rects))).toBe(0);
+    expect(rects[id("w")]!.w).toBe(498);
+    expect(rects[id("c1")]!.w).toBe(1440 - 8 - 498);
+  });
 });
 
 describe("작업 영역 크기가 바뀔 때", () => {

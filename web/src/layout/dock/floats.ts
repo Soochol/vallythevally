@@ -28,7 +28,7 @@ export function floatMinSize(float: DockFloat, windows: readonly WindowRef[], ar
   for (const tab of float.tabs) {
     const ref = windows.find((candidate) => candidate.id === tab);
     if (!ref) continue;
-    const min = effectiveMinWindowSize(ref.kind, area, ref.ladderDensity);
+    const min = effectiveMinWindowSize(ref.kind, area, ref.ladderDensity, ref.minWidth);
     if (min.w > w) w = min.w;
     if (min.h > h) h = min.h;
   }
@@ -120,7 +120,7 @@ export function detachedRect(dock: DockPlacement, window: WindowId, space: DockS
   const ref = space.windows.find((ref) => ref.id === window);
   if (!ref) return null;
   const boxes = floatRects(dock, space.windows, area);
-  const base = placeNewWindow(ref.kind, Object.values(boxes), area, ref.ladderDensity);
+  const base = placeNewWindow(ref.kind, Object.values(boxes), area, ref.ladderDensity, ref.minWidth);
   const sourceFloat = floatOfWindow(dock, window);
   const sourceRect = sourceFloat
     ? boxes[sourceFloat.id]
