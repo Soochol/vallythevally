@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef } from "react";
 import { Link, useNavigate } from "react-router";
 import { etfFlowsQuery } from "../../api/etf";
-import { useAccountStore } from "../../stores/account";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { signedEok } from "../ranking/rankingFormat";
 import { buildHomeEtfRows, HOME_ETF_LIMIT } from "./homeModel";
@@ -15,12 +14,10 @@ export function HomeEtfFlows() {
   const ref = useRef<HTMLElement>(null);
   const { seen } = useSeen(ref);
   const navigate = useNavigate();
-  const signedOut = useAccountStore((s) => s.status?.state === "signed_out");
-  const query = useQuery({ ...etfFlowsQuery(FLOW_WINDOW, "inflow", "all", "amount", FLOW_FETCH_LIMIT), enabled: seen && !signedOut });
+  const query = useQuery({ ...etfFlowsQuery(FLOW_WINDOW, "inflow", "all", "amount", FLOW_FETCH_LIMIT), enabled: seen });
   const rows = useMemo(() => buildHomeEtfRows(query.data?.rows ?? []), [query.data?.rows]);
 
   const body = (() => {
-    if (signedOut) return <EmptyState kind="none" title="로그인하면 ETF 자금 흐름을 볼 수 있습니다" />;
     if (query.isError && query.data === undefined) {
       return <ErrorState message="ETF 자금 흐름을 받지 못했습니다" retry={() => void query.refetch()} />;
     }

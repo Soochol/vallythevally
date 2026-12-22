@@ -25,11 +25,16 @@ export function isPublicHomeRead(method: string, url: URL): boolean {
       pathname === "/api/market-overview/index"
       || pathname === "/api/market-overview/flow"
       || pathname === "/api/market-overview/sectors"
+      || pathname === "/api/etf/flows"
       || pathname === "/v1/community/posts"
     ) {
       return true;
     }
     if (PUBLIC_HOME_SYMBOL_PATH.test(pathname)) return true;
+    if (pathname === "/api/heatmap/board") {
+      const sources = searchParams.getAll("source");
+      return sources.length === 1 && sources[0] === "kiwoom";
+    }
     if (pathname === "/api/bars") {
       const symbols = searchParams.getAll("symbol");
       return symbols.length === 1 && PUBLIC_HOME_INDEX_SYMBOLS.has(symbols[0]!);
