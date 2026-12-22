@@ -255,7 +255,7 @@ export class SavedMode {
       root.style.cssText = `position:absolute;top:0;width:0;pointer-events:none;z-index:6;border-left:1px dashed ${this.host.lineColor()}`;
       const label = document.createElement("span");
       label.textContent = EDGE_LABEL;
-      label.style.cssText = "position:absolute;top:36%;white-space:nowrap;padding:2px 6px;border-radius:4px;font-size:11px;background:var(--surface);color:var(--text-2);border:1px solid var(--line)";
+      label.style.cssText = "position:absolute;top:36%;white-space:nowrap;padding:2px 6px;border-radius:4px;font-size:var(--fs-xs);background:var(--surface);color:var(--text-2);border:1px solid var(--line)";
       root.append(label);
       this.host.container.append(root);
       this.edge = { root, label };

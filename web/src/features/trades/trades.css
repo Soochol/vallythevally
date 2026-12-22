@@ -39,9 +39,9 @@
   .window-head-slot .tr-filter-chip:not(:hover):not(:focus-within) .tr-filter-chip-btn { border-radius:var(--r-s); }
 }
 @container tr (width < 240px) {
-  .tr-head, .tr-row { grid-template-columns:61px 1fr 1.06fr; }
-  .tr-head { padding-inline:var(--s2) calc(var(--s1) + var(--s0)); }
-  .tr-row { padding-inline:var(--s1) var(--s0); }
+  .tr-head, .tr-row { grid-template-columns:66px 1fr 1.12fr; }
+  .tr-head { padding-inline:var(--s1) calc(var(--s1) + var(--s0)); }
+  .tr-row { margin-inline:var(--s0) 0; padding-inline:var(--s0); }
 }
 .tr-gap { display:flex; align-items:center; justify-content:center; box-sizing:border-box; height:var(--tape-row-h); padding:0 var(--win-pad-x); background:var(--raised); overflow:hidden; color:var(--text-3); font-size:var(--fs-row-note); white-space:nowrap; }
 .tr-older { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:var(--win-gap); box-sizing:border-box; min-height:calc(var(--row-h) + var(--s1)); padding:var(--win-gap) var(--win-pad-x); color:var(--text-3); font-size:var(--fs-row-note); text-align:center; }
@@ -72,7 +72,6 @@
 .ts-prev-r.is-off, .ts-prev-r.is-off [data-dir] { color:var(--text-off); }
 .ts-prev-r.is-off { text-decoration:line-through; }
 .ts-prev-r[data-hl] .ts-prev-qty { font-weight:600; }
-.ts-cap { margin:0; color:var(--text-3); font-size:var(--ctrl-fs-sub); }
 
 .tr-row[data-fresh][data-side=buy] { animation:flash-row-up var(--flash-row) ease-out; }
 .tr-row[data-fresh][data-side=sell] { animation:flash-row-down var(--flash-row) ease-out; }

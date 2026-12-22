@@ -2,10 +2,10 @@
   --font-sans: "Pretendard Variable", Pretendard, "Noto Sans CJK KR", "Apple SD Gothic Neo", system-ui, sans-serif;
   --font-num: var(--font-sans); --num-features: "tnum" 1, "case" 1;
   --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, "Noto Sans Mono CJK KR", monospace;
-  --fs-xs: 11px; --fs-s: 12px; --fs-b: 13px; --fs-m: 14px; --fs-l: 17px; --fs-h: 20px; --fs-xl: 28px;
+  --fs-xs: 12px; --fs-s: 13px; --fs-b: 14px; --fs-m: 15px; --fs-l: 17px; --fs-h: 20px; --fs-xl: 28px;
   --fs-part: 18px; --fs-section: 24px;
-  --fs-row-1: var(--fs-xs); --fs-row-2: var(--fs-xs); --fs-row-3: var(--fs-s); --fs-row-4: var(--fs-b); --fs-row-5: var(--fs-b); --fs-row-6: var(--fs-m);
-  --fs-row-sub-1: var(--fs-xs); --fs-row-sub-2: var(--fs-xs); --fs-row-sub-3: var(--fs-xs); --fs-row-sub-4: var(--fs-xs); --fs-row-sub-5: var(--fs-xs); --fs-row-sub-6: var(--fs-s);
+  --fs-row-1: 11px; --fs-row-2: var(--fs-xs); --fs-row-3: var(--fs-s); --fs-row-4: var(--fs-b); --fs-row-5: var(--fs-b); --fs-row-6: var(--fs-m);
+  --fs-row-sub-1: 11px; --fs-row-sub-2: 11px; --fs-row-sub-3: var(--fs-xs); --fs-row-sub-4: var(--fs-xs); --fs-row-sub-5: var(--fs-xs); --fs-row-sub-6: var(--fs-s);
   --fs-row: var(--fs-row-4); --fs-row-sub: var(--fs-row-sub-4); --fs-row-note: var(--fs-xs);
   --fs-display: clamp(34px, 6vw, 88px); --fs-title: clamp(26px, 3vw, 40px); --fs-lead: clamp(15px, 1.4vw, 19px);
   --s0: 2px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
@@ -175,6 +175,6 @@
 @media (pointer: coarse) { :root { --scrollbar-w: 0px; } }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
-  :root { --fs-row: max(var(--fs-m), var(--fs-row-6)); --fs-row-sub: var(--fs-s); }
+  :root { --fs-row: max(var(--fs-m), var(--fs-row-6)); --fs-row-sub: var(--fs-xs); }
   :root, [data-density] { --ctrl-row: 32px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m); --ctrl-gap-s: var(--s1); --ctrl-gap: var(--s2); --ctrl-pad-x: var(--s2); --ctrl-pad: var(--s3); --ctrl-dlg-pad: var(--s4); --ctrl-pop-w-sm: var(--size-220); --win-colhead-h: 24px; --win-pad-x: var(--s3); --win-pad-xs: var(--s2); --win-gap: var(--s1); --win-chip-h: 16px; }
 }

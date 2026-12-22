@@ -76,11 +76,11 @@ describe("목록 밀도 저장", () => {
     expect(DENSITY_OPTIONS.map((option) => option.value)).toEqual(["nano", "micro", "ultra", "compact", "normal", "spacious"]);
     const expected = [
       ["nano", 1, "최대 밀집", 16, 14, 14, 11, 11, 19, 6, 4, 2, 14],
-      ["micro", 2, "밀집", 20, 16, 16, 11, 11, 20, 6, 4, 2, 14],
-      ["ultra", 3, "초촘촘", 24, 18, 18, 12, 11, 21, 8, 6, 3, 15],
-      ["compact", 4, "촘촘", 26, 21, 21, 13, 11, 22, 12, 8, 4, 16],
-      ["normal", 5, "보통", 32, 24, 24, 13, 11, 26, 12, 8, 5, 18],
-      ["spacious", 6, "여유", 36, 28, 28, 14, 12, 28, 14, 10, 6, 20],
+      ["micro", 2, "밀집", 20, 16, 16, 12, 11, 20, 6, 4, 2, 14],
+      ["ultra", 3, "초촘촘", 24, 18, 18, 13, 12, 21, 8, 6, 3, 15],
+      ["compact", 4, "촘촘", 26, 21, 21, 14, 12, 22, 12, 8, 4, 16],
+      ["normal", 5, "보통", 32, 24, 24, 14, 12, 26, 12, 8, 5, 18],
+      ["spacious", 6, "여유", 36, 28, 28, 15, 13, 28, 14, 10, 6, 20],
     ] as const;
     for (const [value, step, label, listPx, tapePx, ladderPx, rowFontPx, rowSubFontPx, winColheadPx, winPadXPx, winPadXsPx, winGapPx, winChipPx] of expected) {
       writeDensity(value, () => storage);

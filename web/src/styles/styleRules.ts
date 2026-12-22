@@ -3,7 +3,7 @@ export interface SourceFile { path: string; text: string }
 export interface RuleViolation { path: string; rule: string; detail: string }
 
 export const ALLOWED_FONT_WEIGHTS: readonly number[] = [400, 500, 600, 700];
-export const ALLOWED_FONT_SIZES_PX: readonly number[] = [11, 12, 13, 14, 17, 20, 28];
+export const ALLOWED_FONT_SIZES_PX: readonly number[] = [12, 13, 14, 15, 17, 20, 28];
 
 const CUSTOM_PROPERTY_USE = /var\(\s*(--[\w-]+)(?![\w-]|\$\{)/g;
 const CSS_DECLARATION = /(?<![\w-])(--[\w-]+)\s*:(?!\s*var\(\s*\1\s*\))/g;

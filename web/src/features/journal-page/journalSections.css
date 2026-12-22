@@ -456,7 +456,7 @@
 }
 .jrn-pt-strip svg { display: block; }
 .jrn-pt-tick { stroke: var(--line-subtle); }
-.jrn-pt-tick-label { fill: var(--text-3); font-size: 11px; }
+.jrn-pt-tick-label { fill: var(--text-3); font-size: var(--fs-xs); }
 .jrn-pt-dot-up { fill: var(--up); fill-opacity: 0.5; }
 .jrn-pt-dot-dn { fill: var(--down); fill-opacity: 0.5; }
 
@@ -540,7 +540,7 @@
 .jrn-pt-mx button[aria-pressed="true"] { outline: 2px solid var(--text); }
 .jrn-pt-mx button:focus-visible { outline: 2px solid var(--text); outline-offset: 1px; }
 .jrn-pt-mx button b { font-size: var(--fs-s); font-weight: 500; }
-.jrn-pt-mx button small { font-size: 11px; color: var(--text-2); }
+.jrn-pt-mx button small { font-size: var(--fs-xs); color: var(--text-2); }
 .jrn-pt-mx-zero { border-radius: var(--r-s); background: repeating-linear-gradient(135deg, var(--line-subtle) 0 2px, transparent 2px 6px); }
 .jrn-pt-mx-lg { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); margin-top: var(--s3); font-size: var(--fs-xs); color: var(--text-2); }
 .jrn-pt-mx-lg i { display: inline-block; width: 10px; height: 10px; margin-right: var(--s1); border-radius: var(--r-s); vertical-align: -1px; }
@@ -560,7 +560,7 @@
 .jrn-ec-line svg { display: block; }
 .jrn-ec-axis { stroke: var(--line); }
 .jrn-ec-band { fill: var(--text-3); fill-opacity: 0.22; }
-.jrn-ec-mark text { fill: var(--text-3); font-size: 11px; }
+.jrn-ec-mark text { fill: var(--text-3); font-size: var(--fs-xs); }
 .jrn-ec-mark line { stroke: var(--text-2); stroke-width: 1.4; }
 .jrn-ec-mark-soft line { stroke: var(--text-3); stroke-dasharray: 2 2; }
 .jrn-ec-mark-entry circle { fill: var(--bg); stroke: var(--text); stroke-width: 1.8; }
@@ -594,7 +594,7 @@
   font-size: var(--fs-xs);
   cursor: pointer;
 }
-.jrn-ec-tag small { color: var(--text-3); font-size: 11px; }
+.jrn-ec-tag small { color: var(--text-3); font-size: var(--fs-xs); }
 .jrn-ec-tag:hover { background: var(--hover); }
 .jrn-ec-tag[aria-pressed="true"] { box-shadow: var(--ring-strong); background: var(--hover); }
 .jrn-ec-tag-none { color: var(--text-3); cursor: default; }

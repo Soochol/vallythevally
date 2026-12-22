@@ -23,13 +23,14 @@ export interface DayLevelsRenderState {
   readonly showAxisLabels: boolean;
   readonly fitToScale: boolean;
   readonly isIndex: boolean;
-  readonly tokens: Pick<ThemeTokens, "chartBg" | "text" | "fontFamily">;
+  readonly tokens: Pick<ThemeTokens, "chartBg" | "text" | "fontFamily" | "fontSize">;
 }
 
-const DEFAULT_TOKENS: Pick<ThemeTokens, "chartBg" | "text" | "fontFamily"> = {
+const DEFAULT_TOKENS: Pick<ThemeTokens, "chartBg" | "text" | "fontFamily" | "fontSize"> = {
   chartBg: "",
   text: "",
   fontFamily: "sans-serif",
+  fontSize: 12,
 };
 
 const EMPTY_STATE: DayLevelsRenderState = {
@@ -181,7 +182,7 @@ export class DayLevelsPrimitive implements ISeriesPrimitive<Time> {
       }
       if (!showAxisLabels || rendered.labels.length === 0) return;
       context.save();
-      context.font = `${Math.round(11 * verticalPixelRatio)}px ${tokens.fontFamily}`;
+      context.font = `${Math.round(tokens.fontSize * verticalPixelRatio)}px ${tokens.fontFamily}`;
       context.textAlign = "left";
       context.textBaseline = "alphabetic";
       const xPx = Math.round(6 * horizontalPixelRatio);
@@ -218,7 +219,7 @@ export class DayLevelsPrimitive implements ISeriesPrimitive<Time> {
       const strokeW = Math.max(1, Math.round(horizontalPixelRatio));
       const textRight = bitmapSize.width - Math.round(6 * horizontalPixelRatio);
       context.save();
-      context.font = `${Math.round(11 * verticalPixelRatio)}px ${tokens.fontFamily}`;
+      context.font = `${Math.round(tokens.fontSize * verticalPixelRatio)}px ${tokens.fontFamily}`;
       context.textAlign = "right";
       context.textBaseline = "middle";
       const pillStep = 17;

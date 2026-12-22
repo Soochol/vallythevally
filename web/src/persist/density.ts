@@ -28,11 +28,11 @@ export const MAX_DENSITY_STEP: DensityStep = 6;
 
 export const DENSITY_SCALE = [
   { value: "nano", step: 1, label: "최대 밀집", listRowPx: 16, tapeRowPx: 14, ladderRowPx: 14, rowFontPx: 11, rowSubFontPx: 11, winColheadPx: 19, winPadXPx: 6, winPadXsPx: 4, winGapPx: 2, winChipPx: 14 },
-  { value: "micro", step: 2, label: "밀집", listRowPx: 20, tapeRowPx: 16, ladderRowPx: 16, rowFontPx: 11, rowSubFontPx: 11, winColheadPx: 20, winPadXPx: 6, winPadXsPx: 4, winGapPx: 2, winChipPx: 14 },
-  { value: "ultra", step: 3, label: "초촘촘", listRowPx: 24, tapeRowPx: 18, ladderRowPx: 18, rowFontPx: 12, rowSubFontPx: 11, winColheadPx: 21, winPadXPx: 8, winPadXsPx: 6, winGapPx: 3, winChipPx: 15 },
-  { value: "compact", step: 4, label: "촘촘", listRowPx: 26, tapeRowPx: 21, ladderRowPx: 21, rowFontPx: 13, rowSubFontPx: 11, winColheadPx: 22, winPadXPx: 12, winPadXsPx: 8, winGapPx: 4, winChipPx: 16 },
-  { value: "normal", step: 5, label: "보통", listRowPx: 32, tapeRowPx: 24, ladderRowPx: 24, rowFontPx: 13, rowSubFontPx: 11, winColheadPx: 26, winPadXPx: 12, winPadXsPx: 8, winGapPx: 5, winChipPx: 18 },
-  { value: "spacious", step: 6, label: "여유", listRowPx: 36, tapeRowPx: 28, ladderRowPx: 28, rowFontPx: 14, rowSubFontPx: 12, winColheadPx: 28, winPadXPx: 14, winPadXsPx: 10, winGapPx: 6, winChipPx: 20 },
+  { value: "micro", step: 2, label: "밀집", listRowPx: 20, tapeRowPx: 16, ladderRowPx: 16, rowFontPx: 12, rowSubFontPx: 11, winColheadPx: 20, winPadXPx: 6, winPadXsPx: 4, winGapPx: 2, winChipPx: 14 },
+  { value: "ultra", step: 3, label: "초촘촘", listRowPx: 24, tapeRowPx: 18, ladderRowPx: 18, rowFontPx: 13, rowSubFontPx: 12, winColheadPx: 21, winPadXPx: 8, winPadXsPx: 6, winGapPx: 3, winChipPx: 15 },
+  { value: "compact", step: 4, label: "촘촘", listRowPx: 26, tapeRowPx: 21, ladderRowPx: 21, rowFontPx: 14, rowSubFontPx: 12, winColheadPx: 22, winPadXPx: 12, winPadXsPx: 8, winGapPx: 4, winChipPx: 16 },
+  { value: "normal", step: 5, label: "보통", listRowPx: 32, tapeRowPx: 24, ladderRowPx: 24, rowFontPx: 14, rowSubFontPx: 12, winColheadPx: 26, winPadXPx: 12, winPadXsPx: 8, winGapPx: 5, winChipPx: 18 },
+  { value: "spacious", step: 6, label: "여유", listRowPx: 36, tapeRowPx: 28, ladderRowPx: 28, rowFontPx: 15, rowSubFontPx: 13, winColheadPx: 28, winPadXPx: 14, winPadXsPx: 10, winGapPx: 6, winChipPx: 20 },
 ] as const satisfies readonly DensitySpec[];
 
 export const DENSITY_OPTIONS = DENSITY_SCALE;
