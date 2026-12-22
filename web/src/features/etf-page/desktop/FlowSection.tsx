@@ -92,7 +92,7 @@ export function FlowSection({ pageWidth, window, holdingsDate, startHere, onWind
 
   const lead = (() => {
     const ranking = inflows.data;
-    if (!ready || ranking === undefined || ranking.toDate === null) return undefined;
+    if (!ready || ranking === undefined || ranking.toDate === null || tooFewDays) return undefined;
     const { totalEtfCount, inflowTotalWon, outflowTotalWon } = ranking.summary;
     const span = ranking.fromDate === null || ranking.fromDate === ranking.toDate ? dayText(ranking.toDate) : `${dayText(ranking.fromDate)}부터 ${dayText(ranking.toDate)}까지`;
     const late = holdingsDate !== null && ranking.toDate < holdingsDate ? ` 자금 자료는 ${dayText(ranking.toDate)}까지만 있어 구성 자료보다 늦습니다.` : "";

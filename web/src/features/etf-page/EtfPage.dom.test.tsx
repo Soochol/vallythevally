@@ -110,9 +110,10 @@ interface EtfServer {
   readonly funds?: readonly EtfFundSummary[];
   readonly flowStatus?: EtfFlowRanking["status"];
   readonly sharesFail?: boolean;
+  readonly shares?: EtfSharesSeries;
 }
 
-function renderEtf(route: string, { collectedDays = 6, server = { sellFails: false }, funds = FUNDS, flowStatus = STATUS, sharesFail = false }: EtfServer = {}) {
+function renderEtf(route: string, { collectedDays = 6, server = { sellFails: false }, funds = FUNDS, flowStatus = STATUS, sharesFail = false, shares = SHARES_ONLY }: EtfServer = {}) {
   const fetched = stubFetch(({ pathname, url }) => {
     const direction = url.searchParams.get("direction");
     if (sharesFail && pathname.endsWith("/shares")) return errorResponse("실패", { code: "internal", status: 503 });
@@ -124,7 +125,7 @@ function renderEtf(route: string, { collectedDays = 6, server = { sellFails: fal
     }
     if (pathname === "/api/quotes") return { body: [] };
     if (pathname === "/api/symbol-logos") return { body: [] };
-    if (pathname === "/api/etf/funds/069500/shares") return { body: SHARES_ONLY };
+    if (pathname === "/api/etf/funds/069500/shares") return { body: shares };
     if (pathname === "/api/etf/stocks/000660") return { body: HOLDERS };
     const fund = funds.find((entry) => pathname === `/api/etf/funds/${entry.code}`);
     if (fund !== undefined) return { body: detailOf(fund) };
@@ -223,5 +224,20 @@ test("목록에 없는 ETF의 자금을 못 받으면 없는 ETF라고 말하지
   const { client } = renderEtf("/etf?code=069500", { sharesFail: true });
   expect(await screen.findByText("ETF 자료를 받지 못했습니다")).toBeTruthy();
   expect(screen.queryByText("찾을 수 없는 ETF입니다")).toBeNull();
+  client.clear();
+});
+
+test("자금 자료가 하루치면 두 화면 모두 0원이나 없음 대신 기다린다고 말한다", async () => {
+  const oneDay = { ...STATUS, collectedDays: 1 };
+  const overview = renderEtf("/etf", { flowStatus: oneDay });
+  expect(await screen.findByText("자금을 셈할 이틀치 자료를 기다리는 중입니다")).toBeTruthy();
+  expect(screen.queryByText(/모두 더하면/)).toBeNull();
+  overview.unmount();
+  overview.client.clear();
+
+  const oneDayShares: EtfSharesSeries = { ...SHARES_ONLY, status: oneDay, latest: { ...SHARES_ONLY.latest!, netFlow5dWon: null }, points: SHARES_ONLY.points.map((point) => ({ ...point, netFlowWon: 0 })) };
+  const { client } = renderEtf("/etf?code=069500", { shares: oneDayShares });
+  expect(await screen.findByText("자금을 셈할 이틀치 자료를 기다리는 중입니다")).toBeTruthy();
+  expect(screen.queryByText(/들고 난 돈이 없습니다/)).toBeNull();
   client.clear();
 });
