@@ -6,9 +6,10 @@ use super::line::{Kind, Line, PivotBreakoutOptions};
 use super::market_cap::MarketCapRange;
 use super::micro::MicroRule;
 use super::minute::QuoteColumnNeeds;
+use super::quote::QuoteRatioRule;
 use super::rank::RankRule;
 use super::period::{MinutePeriod, is_minute, minute_retention, period_name};
-use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, MinuteBarMode, RsiTest, Screen, StochasticTest, SurgeField};
+use crate::api::{BarField, Bound, Condition, ExcludeKind, Extreme, Market, MinuteBarMode, QuoteRatioTest, RsiTest, Screen, ScreenPeriod, StochasticTest, SurgeField};
 
 const MAX_MICRO_DAYS: u32 = 60;
 
@@ -52,7 +53,7 @@ impl RunnableScreen {
         for line in &self.lines {
             match line.kind {
                 Kind::QuoteWall { .. } => needs.peaks = true,
-                Kind::QuoteTotals { .. } => needs.totals = true,
+                Kind::QuoteTotals { .. } | Kind::QuoteRatio { .. } => needs.totals = true,
                 _ => {}
             }
         }
@@ -68,7 +69,7 @@ impl RunnableScreen {
             }
             match line.kind {
                 Kind::QuoteWall { .. } => needs.peaks = true,
-                Kind::QuoteTotals { .. } => needs.totals = true,
+                Kind::QuoteTotals { .. } | Kind::QuoteRatio { .. } => needs.totals = true,
                 _ => {}
             }
         }
@@ -138,6 +139,14 @@ impl Allowed {
 
 fn at_least_one(what: &str, value: u32) -> Result<(), String> {
     if value >= 1 { Ok(()) } else { Err(format!("{what}는 1 이상이어야 합니다")) }
+}
+
+fn require_minute(period: ScreenPeriod, label: &str) -> Result<(), String> {
+    if is_minute(period) { Ok(()) } else { Err(format!("{label} 조건은 분봉 주기에서만 쓸 수 있습니다")) }
+}
+
+fn positive_opt_u64(what: &str, value: Option<u64>) -> Result<(), String> {
+    if value == Some(0) { Err(format!("{what}는 1 이상이어야 합니다")) } else { Ok(()) }
 }
 
 fn micro_days(value: u32) -> Result<(), String> {
@@ -347,18 +356,12 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
             Ok(Rule::Micro(MicroRule::ViTriggered { days, min_count }))
         }
         Condition::QuoteWall { period, recent_bars, side, basis, test, min_wall_won } => {
-            if !is_minute(period) {
-                return Err("호가벽 도달 조건은 분봉 주기에서만 쓸 수 있습니다".to_owned());
-            }
-            if min_wall_won == Some(0) {
-                return Err("minWallWon는 1 이상이어야 합니다".to_owned());
-            }
+            require_minute(period, "호가벽 도달")?;
+            positive_opt_u64("minWallWon", min_wall_won)?;
             line(period, recent_bars, Kind::QuoteWall { side, basis, test, min_wall_won })
         }
         Condition::QuoteTotals { period, recent_bars, mode, min_ratio, min_total_won } => {
-            if !is_minute(period) {
-                return Err("호가 총잔량 조건은 분봉 주기에서만 쓸 수 있습니다".to_owned());
-            }
+            require_minute(period, "호가 총잔량")?;
             let min_ratio = min_ratio
                 .map(|value| {
                     let invalid = || format!("minRatio는 1 이상의 유한한 수여야 합니다: {value}");
@@ -369,10 +372,23 @@ fn rule_of(condition: &Condition) -> Result<Rule, String> {
                     }
                 })
                 .transpose()?;
-            if min_total_won == Some(0) {
-                return Err("minTotalWon는 1 이상이어야 합니다".to_owned());
-            }
+            positive_opt_u64("minTotalWon", min_total_won)?;
             line(period, recent_bars, Kind::QuoteTotals { mode, min_ratio, min_total_won })
+        }
+        Condition::QuoteRatio { period, recent_bars, test, min_total_won } => {
+            require_minute(period, "호가비")?;
+            let test = match test {
+                QuoteRatioTest::Range { min, max } => {
+                    let (min, max) = bounds(min, max, Allowed::Positive)?;
+                    QuoteRatioRule::Range { min, max }
+                }
+                QuoteRatioTest::Breakout { value, direction } => {
+                    let value = Allowed::Positive.decimal("value", value)?;
+                    QuoteRatioRule::Breakout { value, direction }
+                }
+            };
+            positive_opt_u64("minTotalWon", min_total_won)?;
+            line(period, recent_bars, Kind::QuoteRatio { test, min_total_won })
         }
     }
 }
@@ -382,7 +398,7 @@ mod tests {
     use serde_json::{Value, json};
 
     use super::*;
-    use crate::api::{RecentBars, ScreenPeriod, Side};
+    use crate::api::{RecentBars, Side};
 
     fn example(kind: &str) -> Value {
         match kind {
@@ -803,5 +819,145 @@ mod tests {
         let split_periods = parse_screen(&screen_of(vec![wall_no_min, totals_ok])).unwrap();
         assert_eq!(split_periods.quote_column_needs_for(MinutePeriod::M15), QuoteColumnNeeds { peaks: true, totals: false });
         assert_eq!(split_periods.quote_column_needs_for(MinutePeriod::M5), QuoteColumnNeeds { peaks: false, totals: true });
+    }
+
+    #[test]
+    fn quote_ratio_validates_minute_only_bounds_breakout_lookback_and_column_needs() {
+        let range_min = json!({
+            "kind": "quote_ratio",
+            "period": "5m",
+            "recentBars": 1,
+            "test": {"kind": "range", "min": 1.5, "max": null},
+            "minTotalWon": null
+        });
+        let range_max = json!({
+            "kind": "quote_ratio",
+            "period": "1m",
+            "recentBars": 762,
+            "test": {"kind": "range", "min": null, "max": 0.5}
+        });
+        let range_both = json!({
+            "kind": "quote_ratio",
+            "period": "15m",
+            "recentBars": 3,
+            "test": {"kind": "range", "min": 0.5, "max": 2.0},
+            "minTotalWon": 100_000_000
+        });
+        let range_equal = json!({
+            "kind": "quote_ratio",
+            "period": "5m",
+            "recentBars": 1,
+            "test": {"kind": "range", "min": 1.5, "max": 1.5},
+            "minTotalWon": 1
+        });
+        let breakout_up = json!({
+            "kind": "quote_ratio",
+            "period": "5m",
+            "recentBars": 2,
+            "test": {"kind": "breakout", "value": 2.0, "direction": "up"},
+            "minTotalWon": 500_000_000
+        });
+        let breakout_down = json!({
+            "kind": "quote_ratio",
+            "period": "1m",
+            "recentBars": 761,
+            "test": {"kind": "breakout", "value": 0.5, "direction": "down"},
+            "minTotalWon": null
+        });
+        for ok in [&range_min, &range_max, &range_both, &range_equal, &breakout_up, &breakout_down] {
+            assert_eq!(judged(ok.clone()), Ok(()), "{ok}");
+        }
+
+        for period in ["D", "W", "M"] {
+            let mut bad_period = range_min.clone();
+            bad_period["period"] = json!(period);
+            assert_eq!(judged(bad_period), refused("호가비 조건은 분봉 주기에서만 쓸 수 있습니다"), "{period}");
+        }
+
+        let invalid_cases = [
+            (
+                json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": null, "max": null}}),
+                "min과 max 가운데 하나는 있어야 합니다",
+            ),
+            (
+                json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": 0.0, "max": null}}),
+                "min는 0보다 큰 유한한 수여야 합니다: 0",
+            ),
+            (
+                json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": -1.0, "max": null}}),
+                "min는 0보다 큰 유한한 수여야 합니다: -1",
+            ),
+            (
+                json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": null, "max": 0.0}}),
+                "max는 0보다 큰 유한한 수여야 합니다: 0",
+            ),
+            (
+                json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": null, "max": -0.5}}),
+                "max는 0보다 큰 유한한 수여야 합니다: -0.5",
+            ),
+            (
+                json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": 2.0, "max": 1.0}}),
+                "min은 max 이하여야 합니다: min=2, max=1",
+            ),
+            (
+                json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "breakout", "value": 0.0, "direction": "up"}}),
+                "value는 0보다 큰 유한한 수여야 합니다: 0",
+            ),
+            (
+                json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "breakout", "value": -2.0, "direction": "down"}}),
+                "value는 0보다 큰 유한한 수여야 합니다: -2",
+            ),
+            (
+                json!({"kind": "quote_ratio", "period": "5m", "recentBars": 1, "test": {"kind": "range", "min": 1.0, "max": null}, "minTotalWon": 0}),
+                "minTotalWon는 1 이상이어야 합니다",
+            ),
+        ];
+        for (cond, why) in invalid_cases {
+            assert_eq!(judged(cond.clone()), refused(why), "{cond}");
+        }
+
+        let over_range = json!({
+            "kind": "quote_ratio",
+            "period": "1m",
+            "recentBars": 763,
+            "test": {"kind": "range", "min": 1.0, "max": null}
+        });
+        assert!(judged(over_range).unwrap_err().contains("보관한 1분봉"));
+
+        let over_breakout = json!({
+            "kind": "quote_ratio",
+            "period": "1m",
+            "recentBars": 762,
+            "test": {"kind": "breakout", "value": 1.0, "direction": "up"}
+        });
+        assert!(judged(over_breakout).unwrap_err().contains("보관한 1분봉"));
+
+        let recent_one = RecentBars::try_from(1).unwrap();
+        let screen_with = |condition| Screen {
+            id: "S".into(),
+            name: "기본".into(),
+            markets: vec![],
+            exclude: vec![],
+            minute_bars: crate::api::MinuteBarMode::Confirmed,
+            conditions: vec![condition],
+        };
+        for (test, expected) in [
+            (QuoteRatioTest::Range { min: Bound(Some(f64::NAN)), max: Bound(None) }, "min는 0보다 큰 유한한 수여야 합니다: NaN"),
+            (QuoteRatioTest::Range { min: Bound(Some(f64::INFINITY)), max: Bound(None) }, "min는 0보다 큰 유한한 수여야 합니다: inf"),
+            (QuoteRatioTest::Range { min: Bound(None), max: Bound(Some(f64::NAN)) }, "max는 0보다 큰 유한한 수여야 합니다: NaN"),
+            (QuoteRatioTest::Range { min: Bound(None), max: Bound(Some(f64::INFINITY)) }, "max는 0보다 큰 유한한 수여야 합니다: inf"),
+            (QuoteRatioTest::Breakout { value: f64::NAN, direction: crate::api::Direction::Up }, "value는 0보다 큰 유한한 수여야 합니다: NaN"),
+            (QuoteRatioTest::Breakout { value: f64::INFINITY, direction: crate::api::Direction::Down }, "value는 0보다 큰 유한한 수여야 합니다: inf"),
+        ] {
+            let cond = Condition::QuoteRatio { period: ScreenPeriod::M5, recent_bars: recent_one, test, min_total_won: None };
+            let err = parse_screen(&screen_with(cond)).map(drop).unwrap_err().to_string();
+            assert_eq!(Err(err), refused(expected));
+        }
+
+        let ratio_only = parse_screen(&screen_of(vec![breakout_up])).unwrap();
+        assert!(ratio_only.uses_quote_cells());
+        assert_eq!(ratio_only.quote_column_needs(), QuoteColumnNeeds { peaks: false, totals: true });
+        assert_eq!(ratio_only.quote_column_needs_for(MinutePeriod::M5), QuoteColumnNeeds { peaks: false, totals: true });
+        assert_eq!(ratio_only.quote_column_needs_for(MinutePeriod::M15), QuoteColumnNeeds::default());
     }
 }

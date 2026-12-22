@@ -231,6 +231,14 @@ pub enum QuoteTotalsMode {
     ToSell,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+#[ts(export)]
+pub enum QuoteRatioTest {
+    Range { min: Bound, max: Bound },
+    Breakout { value: f64, direction: Direction },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -339,6 +347,14 @@ pub enum Condition {
         mode: QuoteTotalsMode,
         #[serde(default)]
         min_ratio: Option<f64>,
+        #[serde(default)]
+        #[ts(type = "number | null")]
+        min_total_won: Option<u64>,
+    },
+    QuoteRatio {
+        period: ScreenPeriod,
+        recent_bars: RecentBars,
+        test: QuoteRatioTest,
         #[serde(default)]
         #[ts(type = "number | null")]
         min_total_won: Option<u64>,

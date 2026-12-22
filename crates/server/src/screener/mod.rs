@@ -11,6 +11,7 @@ pub mod memory;
 mod micro;
 pub mod minute;
 pub mod period;
+mod quote;
 pub mod refetch_policy;
 mod rank;
 mod rules;

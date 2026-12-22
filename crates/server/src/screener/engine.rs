@@ -1060,6 +1060,7 @@ mod tests {
     use crate::screener::indicator::Indicator;
     use crate::screener::line::{Kind, PivotBreakoutOptions};
     use crate::screener::minute::{ClosedPeriodEdition, ClosedStockBars, MemoryClosedProvider, QuoteColumnNeeds};
+    use crate::screener::quote::QuoteRatioRule;
     use crate::screener::store::{DayBar, Write};
     use crate::shared_data::{
         ClosedMinutePeriod, CurrentQuoteCellEntry, MinuteBar, MinuteBook, MinuteInstrument, MinuteVenue, QuoteCell, QuoteCellBook,
@@ -1776,6 +1777,10 @@ mod tests {
             Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteTotals { mode: QuoteTotalsMode::SellDominant, min_ratio: Some(Decimal::of(2.0).unwrap()), min_total_won: None } },
             Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteTotals { mode: QuoteTotalsMode::ToBuy, min_ratio: Some(Decimal::of(1.5).unwrap()), min_total_won: None } },
             Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::QuoteTotals { mode: QuoteTotalsMode::ToSell, min_ratio: Some(Decimal::of(1.5).unwrap()), min_total_won: None } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteRatio { test: QuoteRatioRule::Range { min: Decimal::of(2.0), max: None }, min_total_won: None } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteRatio { test: QuoteRatioRule::Range { min: None, max: Decimal::of(0.5) }, min_total_won: Some(500_000_000) } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(1).unwrap(), kind: Kind::QuoteRatio { test: QuoteRatioRule::Breakout { value: Decimal::of(2.0).unwrap(), direction: Direction::Up }, min_total_won: None } },
+            Line { period: ScreenPeriod::M5, recent_bars: RecentBars::try_from(2).unwrap(), kind: Kind::QuoteRatio { test: QuoteRatioRule::Breakout { value: Decimal::of(1.0).unwrap(), direction: Direction::Down }, min_total_won: Some(500_000_000) } },
         ];
 
         for (step_idx, tod) in [

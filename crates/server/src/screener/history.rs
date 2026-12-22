@@ -112,7 +112,7 @@ fn partition_excludes(excludes: &[ExcludeKind]) -> (Vec<ExcludeKind>, Vec<Exclud
 fn condition_refusal(condition: &Condition) -> Option<&'static str> {
     match *condition {
         Condition::Rank { .. } => Some(RANK_REASON),
-        Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } => Some(QUOTE_REASON),
+        Condition::QuoteWall { .. } | Condition::QuoteTotals { .. } | Condition::QuoteRatio { .. } => Some(QUOTE_REASON),
         Condition::NewHigh { period, .. }
         | Condition::NewLow { period, .. }
         | Condition::ValueRange { period, .. }
@@ -217,7 +217,7 @@ fn line_cost(line: &Line) -> u8 {
         Kind::VolumePivotBreakout(_) => 6,
         Kind::Indicator(ind) if ind.all_bounded_memory() => 7,
         Kind::Indicator(_) => 8,
-        Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } => 9,
+        Kind::QuoteWall { .. } | Kind::QuoteTotals { .. } | Kind::QuoteRatio { .. } => 9,
     }
 }
 
