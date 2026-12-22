@@ -595,3 +595,88 @@ async fn public_home_reads_allow_kiwoom_heatmap_board_and_etf_flows_with_per_ip_
         assert_eq!(response.status(), 200, "{path}");
     }
 }
+
+#[tokio::test]
+async fn public_home_reads_allow_us_index_futures_with_per_ip_limits() {
+    use api::admission::GuardSettings;
+    use api::read_limit::SHARED_READ_BURST;
+    use axum::http::HeaderName;
+    use browser_contract::UnixSeconds;
+    use browser_contract::market_overview::{UsIndexFuturesId, UsIndexFuturesQuote};
+    use serde_json::json;
+    use shared_data::UsIndexFuturesBody;
+
+    let shared = tempfile::Builder::new().prefix("api-public-us-futures").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let day = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let as_of = KstTime::from_kst_civil(day, TimeOfDay::hms(9, 50, 0).unwrap()).unix();
+    let header = Header::new(DataKind::UsIndexFutures, day, as_of, as_of, Vec::new());
+    write_snapshot_at(
+        data_path(shared.path(), DataKind::UsIndexFutures, DAY, "json"),
+        header,
+        UsIndexFuturesBody {
+            items: vec![
+                UsIndexFuturesQuote { id: UsIndexFuturesId::Nasdaq100, price: 28122.0, change: 3.75, change_rate: 0.01, as_of: UnixSeconds(as_of) },
+                UsIndexFuturesQuote { id: UsIndexFuturesId::Sp500, price: 7370.25, change: -1.75, change_rate: -0.02, as_of: UnixSeconds(as_of) },
+                UsIndexFuturesQuote { id: UsIndexFuturesId::Dow, price: 49972.0, change: -31.0, change_rate: -0.06, as_of: UnixSeconds(as_of) },
+                UsIndexFuturesQuote { id: UsIndexFuturesId::Russell2000, price: 2705.2, change: -2.2, change_rate: -0.08, as_of: UnixSeconds(as_of) },
+            ],
+        },
+    )
+    .unwrap();
+
+    let config = ReadsConfig {
+        shared_dir: shared.path().to_owned(),
+        poll: Duration::from_secs(1),
+        financial_db: None,
+        screener_db: None,
+        snapshot_stale_limit: Duration::from_secs(120),
+        etf: None,
+        hoga_dir: None,
+        archive_dir: None,
+        query: None,
+        latest_reuse: Duration::ZERO,
+    };
+    let reads = Reads::new(&config, market_time::Clock::frozen(KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    reads.refresh(shared.path()).await;
+    let guard = GuardSettings { client_ip_header: Some(HeaderName::from_static("cf-connecting-ip")), legal_ready: false };
+    let harness = Harness::start_with(Options { reads: Some(reads), guard: Some(guard), ..Options::default() }).await;
+
+    let mut stranger = harness.browser();
+    let response = stranger
+        .get_signed("/api/market-overview/us-index-futures", &[("cf-connecting-ip", "203.0.113.1".to_owned())])
+        .await;
+    assert_eq!(response.status(), 200);
+    let body: serde_json::Value = response.json().await.unwrap();
+    assert_eq!(
+        body,
+        json!({
+            "updatedAt": as_of,
+            "items": [
+                {"id": "nasdaq100", "price": 28122.0, "change": 3.75, "changeRate": 0.01, "asOf": as_of},
+                {"id": "sp500", "price": 7370.25, "change": -1.75, "changeRate": -0.02, "asOf": as_of},
+                {"id": "dow", "price": 49972.0, "change": -31.0, "changeRate": -0.06, "asOf": as_of},
+                {"id": "russell2000", "price": 2705.2, "change": -2.2, "changeRate": -0.08, "asOf": as_of}
+            ]
+        })
+    );
+
+    let global = stranger
+        .get_signed("/api/market-overview/global-indices", &[("cf-connecting-ip", "203.0.113.2".to_owned())])
+        .await;
+    assert_eq!(global.status(), 401);
+
+    let exhaust_ip = [("cf-connecting-ip", "203.0.113.14".to_owned())];
+    for step in 0..SHARED_READ_BURST {
+        let response = stranger.get_signed("/api/market-overview/us-index-futures", &exhaust_ip).await;
+        assert_eq!(response.status(), 200, "step={step}");
+    }
+    let limited = stranger.get_signed("/api/market-overview/us-index-futures", &exhaust_ip).await;
+    assert_eq!(limited.status(), 429);
+    assert_eq!(limited.headers().get("cache-control").and_then(|v| v.to_str().ok()), Some("no-store"));
+    assert!(limited.headers().get("retry-after").is_some());
+    let body: serde_json::Value = limited.json().await.unwrap();
+    assert_eq!(body["error"]["reason"], "account_read_limit", "{body}");
+
+    let other_ip = [("cf-connecting-ip", "203.0.113.15".to_owned())];
+    assert_eq!(stranger.get_signed("/api/market-overview/us-index-futures", &other_ip).await.status(), 200);
+}
