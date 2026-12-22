@@ -7,10 +7,11 @@ import {
   watchCellCount,
   type WatchGrid,
 } from "../../layout/windows/watchGrid";
-import { useLayoutStore, type WindowState } from "../../stores/layout";
+import { currentWatchMinWidth, useLayoutStore, type WindowState } from "../../stores/layout";
 import { undoUntilLayoutChanges } from "../../stores/layoutUndo";
 import { useSelectionStore } from "../../stores/selection";
 import { useWatchlistStore } from "../../stores/watchlist";
+import { widenWatchWindow } from "../workspace/canvasCommands";
 
 function gridOfWindow(windows: readonly WindowState[], id: WindowId): WatchGrid {
   const window = windows.find((w) => w.id === id);
@@ -41,5 +42,10 @@ export function assignWatchCell(id: WindowId, cell: number, listId: string | nul
 }
 
 export function resizeWatchSlots(id: WindowId, cols: number, rows: number, knownIds: readonly string[]): void {
-  writeWatchGrid(id, resizeWatchGridSlots(readWatchGrid(id), cols, rows, knownIds));
+  const previous = readWatchGrid(id);
+  const next = resizeWatchGridSlots(previous, cols, rows, knownIds);
+  const prevMinW = currentWatchMinWidth(previous) ?? 0;
+  const nextMinW = currentWatchMinWidth(next) ?? 0;
+  writeWatchGrid(id, next);
+  if (nextMinW > prevMinW) widenWatchWindow(id);
 }

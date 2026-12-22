@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { workArea } from "../../layout/canvas/geometry";
 import { windowId } from "../../layout/kinds";
 import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
+import { watchWindowMinWidth } from "../../layout/windows/watchSizing";
+import { densitySpec, DEFAULT_DENSITY } from "../../persist/density";
 import type { WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import {
@@ -246,6 +248,28 @@ describe("minimumWindowNotice", () => {
 
     minimumWindowNotice(book, workArea(1200, 900)!);
     expect(useSelectionStore.getState().toast?.text).toContain("200×536");
+
+    const watch2x1: WindowState = {
+      id: windowId("watchlist"),
+      link: null,
+      kind: "watchlist",
+      grid: { cols: 2, rows: 1, slots: ["L1", "L2"] },
+    };
+    const expectedMinW = watchWindowMinWidth(watch2x1.grid, densitySpec(DEFAULT_DENSITY), 0)!;
+    const wideArea = workArea(1200, 900)!;
+    minimumWindowNotice(watch2x1, wideArea);
+    expect(useSelectionStore.getState().toast?.text).toContain(`${expectedMinW}×208`);
+
+    const narrowed = applyArrowGeometry(
+      { x: 100, y: 100, w: expectedMinW, h: 400 },
+      watch2x1,
+      [],
+      wideArea,
+      { x: -16, y: 0 },
+      true,
+    );
+    expect(narrowed.rect.w).toBe(expectedMinW);
+    expect(narrowed.atMinimum).toBe(true);
 
     useSelectionStore.getState().clearToasts();
   });

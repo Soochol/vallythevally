@@ -1,12 +1,12 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { bringToFront, rectsForArea, toggleAlwaysOnTop as toggleCanvasAlwaysOnTop } from "../../layout/canvas/arrange";
-import { effectiveMinWindowSize, toRatio, type Area } from "../../layout/canvas/geometry";
+import { toRatio, type Area } from "../../layout/canvas/geometry";
 import { moveRect, resizeRect, type ResizeHandle } from "../../layout/canvas/snap";
 import type { WindowId, WindowRef } from "../../layout/kinds";
 import type { CanvasPlacement, Rect } from "../../layout/placement";
 import { useLayoutStore, windowName, type WindowState } from "../../stores/layout";
 import { touchWindow } from "../../stores/activeWindow";
-import { ladderDensity, useUiStore } from "../../stores/ui";
+import { useUiStore } from "../../stores/ui";
 import { useSelectionStore } from "../../stores/selection";
 import { useMaximizeRelease } from "./canvasRelease";
 import { closeWindow } from "./manage";
@@ -20,6 +20,7 @@ import {
   type GestureCursor,
   isInteractiveTarget,
   minimumWindowNotice,
+  minSizeFor,
   NO_GUIDES,
   type Point,
   RESIZE_CURSOR,
@@ -81,7 +82,9 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       const offset = { x: point.x - start.point.x, y: point.y - start.point.y };
       const boxes = rectsForArea(start.expected, latest.current.refs, start.area);
       const others = latest.current.windows.filter((window) => window.id !== start.window.id).map((window) => boxes[window.id]!);
-      const result = start.operation.kind === "move" ? { ...moveRect(start.rect, offset, others, start.area), atMinimum: false } : resizeRect(start.rect, start.operation.handle, offset, effectiveMinWindowSize(start.window.kind, start.area, ladderDensity()), others, start.area);
+      const result = start.operation.kind === "move"
+        ? { ...moveRect(start.rect, offset, others, start.area), atMinimum: false }
+        : resizeRect(start.rect, start.operation.handle, offset, minSizeFor(start.window, latest.current.refs, start.area), others, start.area);
       const front = bringToFront(start.expected, start.window.id);
       const next = { ...front, rects: { ...front.rects, [start.window.id]: toRatio(result.rect, start.area) } };
       pendingRef.current = { next, atMinimum: result.atMinimum };
@@ -101,7 +104,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       if (!accepted || !pending) return;
       useLayoutStore.getState().commitCanvas({ session: start.session, expected: start.expected, next: pending.next });
       if (wasDragging && start.operation.kind === "move") pulseFrame(start.window.id);
-      if (wasDragging && pending.atMinimum) minimumWindowNotice(start.window, start.area);
+      if (wasDragging && pending.atMinimum) minimumWindowNotice(start.window, start.area, minSizeFor(start.window, latest.current.refs, start.area));
     },
     onIdleEscape: visible && maximized ? () => setMaximization(null) : undefined,
   });
@@ -168,11 +171,12 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     event.preventDefault();
     const boxes = rectsForArea(canvas, refs, area);
     const others = windows.filter((candidate) => candidate.id !== window.id).map((candidate) => boxes[candidate.id]!);
-    const result = applyArrowGeometry(boxes[window.id]!, window, others, area, offset, event.shiftKey);
+    const minSize = minSizeFor(window, refs, area);
+    const result = applyArrowGeometry(boxes[window.id]!, window, others, area, offset, event.shiftKey, minSize);
     const front = bringToFront(canvas, window.id);
     useLayoutStore.getState().commitCanvas({ session, expected: canvas, next: { ...front, rects: { ...front.rects, [window.id]: toRatio(result.rect, area) } } });
     choose(window);
-    if (result.atMinimum) minimumWindowNotice(window, area);
+    if (result.atMinimum) minimumWindowNotice(window, area, minSize);
   };
   const bindings = (window: WindowState): FrameBindings => ({
     activate: (event) => {

@@ -12,3 +12,11 @@ test("가려지는 것이 없으면 어느 쪽으로 스크롤하는지 알린�
   expect(arrayNote(null, { horizontal: false, vertical: true })).toBe("지금 창 크기에서는 세로로 스크롤합니다.");
   expect(arrayNote(null, { horizontal: false, vertical: false })).toBe("지금 창에 다 들어갑니다.");
 });
+
+test("가로 넘침이 창 넓힘이면 넓어짐 문구를 쓰고 가려짐 안내가 여전히 우선한다", () => {
+  expect(arrayNote("1목록", { horizontal: true, vertical: true }, "widen")).toBe("1목록이 가려집니다. 다시 늘리면 돌아옵니다.");
+  expect(arrayNote(null, { horizontal: true, vertical: true }, "widen")).toBe("창이 필요한 폭으로 넓어지고 세로로 스크롤합니다.");
+  expect(arrayNote(null, { horizontal: true, vertical: false }, "widen")).toBe("창이 필요한 폭으로 넓어집니다.");
+  expect(arrayNote(null, { horizontal: false, vertical: true }, "widen")).toBe("지금 창 크기에서는 세로로 스크롤합니다.");
+  expect(arrayNote(null, { horizontal: false, vertical: false }, "widen")).toBe("지금 창에 다 들어갑니다.");
+});
