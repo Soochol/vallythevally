@@ -890,6 +890,10 @@ async fn intraday_flow_comes_from_shared_samples_and_falls_back_to_the_in_memory
     assert_eq!((flow["context"]["receivedAt"].as_i64(), flow["context"]["source"].as_str()), (Some(RECEIVED_AT + 60), Some("kiwoom")), "{flow}");
     assert_eq!(h.get("/api/market-overview/flow/intraday?market=kosdaq").await.1["points"], json!([]));
     moving.jump(ONE_DAY_SECS);
+    let (status, reset) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
+    assert_eq!(status, 200, "{reset}");
+    assert_eq!((reset.get("snapshotDay"), reset["day"].as_str(), reset["points"].clone()), (None, Some("2026-11-10"), json!([])), "{reset}");
+    moving.jump(4 * ONE_DAY_SECS);
     let (status, kept) = h.get("/api/market-overview/flow/intraday?market=kospi").await;
     assert_eq!(status, 200, "{kept}");
     assert_eq!((kept["snapshotDay"].as_str(), kept["day"].as_str()), (Some("2026-11-09"), Some("2026-11-09")), "{kept}");
@@ -2604,13 +2608,9 @@ async fn holiday_intraday_flow_falls_back_to_previous_market_samples_without_wri
 
         let (kosdaq_status, kosdaq) = h.get("/api/market-overview/flow/intraday?market=kosdaq").await;
         assert_eq!(kosdaq_status, 200, "{kosdaq}");
-        assert_eq!(kosdaq["day"], "2026-11-06", "{kosdaq}");
-        assert_eq!(kosdaq["snapshotDay"], "2026-11-06", "{kosdaq}");
-        assert_eq!(
-            kosdaq["points"],
-            json!([{"at": fri_kosdaq_at, "individualEok": -60, "foreignEok": 45, "institutionEok": 15, "programEok": null}]),
-            "{kosdaq}"
-        );
+        assert_eq!(kosdaq["day"], "2026-11-09", "{kosdaq}");
+        assert!(kosdaq.get("snapshotDay").is_none(), "{kosdaq}");
+        assert_eq!(kosdaq["points"], json!([]), "{kosdaq}");
 
         assert_eq!(snapshot_tree(h.shared()), before);
     }

@@ -538,13 +538,9 @@ async fn a_sample_file_of_another_day_gives_no_points() {
     h.poll().await;
     let (status, flow) = h.get(&h.operator, "/api/market-overview/flow/intraday?market=kospi").await;
     assert_eq!(status, 200, "{flow}");
-    assert_eq!(flow["day"], "2026-11-06", "{flow}");
-    assert_eq!(flow["snapshotDay"], "2026-11-06", "{flow}");
-    assert_eq!(
-        flow["points"],
-        json!([{"at": fri_at.unix(), "individualEok": 1, "foreignEok": 2, "institutionEok": 3, "programEok": null}]),
-        "{flow}"
-    );
+    assert_eq!(flow["day"], "2026-11-09", "{flow}");
+    assert!(flow.get("snapshotDay").is_none(), "{flow}");
+    assert_eq!(flow["points"], json!([]), "{flow}");
 
     let future = Harness::start(true).await;
     let tue_at = KstTime::from_kst_civil(KstDate::new(2026, 11, 10).unwrap(), TimeOfDay::hms(9, 1, 0).unwrap());

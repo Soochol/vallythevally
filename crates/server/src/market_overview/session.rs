@@ -19,9 +19,24 @@ pub(super) const FUTURES_TRADING_ENDS: TimeOfDay = at(15, 45);
 pub(super) const FUTURES_TALLY_CLOSES: TimeOfDay = at(16, 10);
 pub(super) const FUTURES_NIGHT_OPENS: TimeOfDay = at(18, 0);
 pub(super) const FUTURES_NIGHT_CLOSES: TimeOfDay = at(6, 0);
+pub(super) const FLOW_RESET_AT: TimeOfDay = at(6, 0);
 const TRADING_ENDS: TimeOfDay = at(20, 0);
 
 pub const SAMPLE_INTERVAL_SECS: i64 = 60;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct IntradayFlowWindow {
+    pub(super) day: KstDate,
+    pub(super) allow_fallback: bool,
+}
+
+pub(super) fn intraday_flow_window(now: KstTime, is_trading_day: bool) -> IntradayFlowWindow {
+    if is_trading_day && now.kst_time_of_day() >= FLOW_RESET_AT {
+        IntradayFlowWindow { day: now.kst_date(), allow_fallback: false }
+    } else {
+        IntradayFlowWindow { day: observation_day(now), allow_fallback: true }
+    }
+}
 
 pub fn phase_at(now: KstTime, is_trading_day: bool) -> MarketOverviewPhase {
     let time = now.kst_time_of_day();
@@ -194,6 +209,22 @@ mod tests {
         assert_eq!(observation_day(at_time(9, 7, 44, 59)), day(8));
         assert_eq!(observation_day(at_time(9, 7, 45, 0)), day(9));
         assert_eq!(observation_day(at_time(9, 23, 59, 0)), day(9));
+    }
+
+    #[test]
+    fn intraday_flow_window_disables_fallback_from_0600_on_trading_days_only() {
+        let day = |d| KstDate::new(2026, 11, d).unwrap();
+        assert_eq!(intraday_flow_window(at_time(10, 5, 59, 59), true), IntradayFlowWindow { day: day(9), allow_fallback: true });
+        assert_eq!(intraday_flow_window(at_time(10, 6, 0, 0), true), IntradayFlowWindow { day: day(10), allow_fallback: false });
+        assert_eq!(intraday_flow_window(at_time(10, 7, 44, 59), true), IntradayFlowWindow { day: day(10), allow_fallback: false });
+        assert_eq!(intraday_flow_window(at_time(10, 7, 45, 0), true), IntradayFlowWindow { day: day(10), allow_fallback: false });
+        assert_eq!(intraday_flow_window(at_time(10, 8, 0, 0), true), IntradayFlowWindow { day: day(10), allow_fallback: false });
+        assert_eq!(intraday_flow_window(at_time(10, 20, 0, 0), true), IntradayFlowWindow { day: day(10), allow_fallback: false });
+
+        assert_eq!(intraday_flow_window(at_time(14, 5, 59, 0), false), IntradayFlowWindow { day: day(13), allow_fallback: true });
+        assert_eq!(intraday_flow_window(at_time(14, 6, 0, 0), false), IntradayFlowWindow { day: day(13), allow_fallback: true });
+        assert_eq!(intraday_flow_window(at_time(14, 10, 0, 0), false), IntradayFlowWindow { day: day(14), allow_fallback: true });
+        assert_eq!(intraday_flow_window(at_time(10, 10, 0, 0), false), IntradayFlowWindow { day: day(10), allow_fallback: true });
     }
 
     #[test]
