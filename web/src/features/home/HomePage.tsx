@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import type { RankingRow } from "../../api/generated/RankingRow";
+import { useUsIndexFutures } from "../../api/usIndexFutures";
 import { reducesMotion } from "../../lib/motion";
 import { useMarketFlow, useMarketIndex } from "../../session/marketOverview";
 import { useAccountStore } from "../../stores/account";
@@ -10,6 +11,7 @@ import { useIntradaySeries } from "../index-intraday/intradayData";
 import { PageFrame } from "../pages/PageFrame";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { RANK_UNLISTED_TEXT, type RankWhaleRow } from "../phone-rank/rankModel";
+import { buildFuturesTickerItems } from "../status/indexTicker";
 import { useOverviewOn } from "../status/marketFeed";
 import { useServerTime } from "../status/useServerTime";
 import { HomeCommunityCard } from "./HomeCommunityCard";
@@ -20,7 +22,10 @@ import { HomeMoneyFlow } from "./HomeMoneyFlow";
 import { HomeNetBuyLeaders } from "./HomeNetBuyLeaders";
 import { HomeRankingBoard } from "./HomeRankingBoard";
 import { HomeReveal } from "./HomeReveal";
+import { HomeSectionNav } from "./HomeSectionNav";
+import { HomeStartCta } from "./HomeStartCta";
 import { HomeThemes } from "./HomeThemes";
+import { HomeWorkspaceShowcase } from "./HomeWorkspaceShowcase";
 import {
   buildHomeFlowSentence,
   buildHomeInvestorRows,
@@ -28,6 +33,7 @@ import {
   heroVariantOf,
   HOME_INDEX_SERIES,
   HOME_MARKET_TABS,
+  homeNavItems,
   type HomeIndexRow,
   type HomeMarketTab,
   resolveHomeMarketMeta,
@@ -36,6 +42,7 @@ import { useHomeRanking } from "./useHomeRanking";
 import "./homePage.css";
 
 const EMPTY_SERIES: readonly [] = Object.freeze([]);
+const NO_FUTURES: readonly [] = Object.freeze([]);
 
 export function HomePage() {
   const [selectedMarket, setSelectedMarket] = useState<HomeMarketTab>("kospi");
@@ -54,6 +61,10 @@ export function HomePage() {
   const flowQuery = useMarketFlow(selectedMarket, "5", { enabled: connected && flowOn });
   const intraday = useIntradaySeries(connected && indexOn ? HOME_INDEX_SERIES : EMPTY_SERIES);
   const tradeAmount = useHomeRanking("tradeAmount", false);
+  const futuresQuery = useUsIndexFutures({ enabled: !signedOut });
+  const futuresQuotes = signedOut ? undefined : futuresQuery.data?.items;
+  const futures = useMemo(() => (futuresQuotes === undefined ? NO_FUTURES : buildFuturesTickerItems(futuresQuotes)), [futuresQuotes]);
+  const navItems = homeNavItems(signedOut);
 
   const selectedQuery = selectedMarket === "kospi" ? kospiQuery : kosdaqQuery;
   const selectedCard = selectedQuery.data;
@@ -139,8 +150,9 @@ export function HomePage() {
           tapeRows={tradeAmount.rows}
           onPickRow={onPickRow}
         />
+        <HomeSectionNav items={navItems} />
         <HomeReveal animate={animate}>
-          <HomeIndexCards rows={summaryRows} receivedAt={meta.receivedAt} />
+          <HomeIndexCards rows={summaryRows} receivedAt={meta.receivedAt} futures={futures} />
         </HomeReveal>
         <HomeReveal animate={animate}>
           <HomeMoneyFlow marketLabel={marketLabel} summary={investorSummary} connected={connected} flowOn={flowOn} />
@@ -160,6 +172,16 @@ export function HomePage() {
         <HomeReveal animate={animate}>
           <HomeCommunityCard />
         </HomeReveal>
+        {signedOut && (
+          <>
+            <HomeReveal animate={animate}>
+              <HomeWorkspaceShowcase />
+            </HomeReveal>
+            <HomeReveal animate={animate}>
+              <HomeStartCta />
+            </HomeReveal>
+          </>
+        )}
       </div>
     </PageFrame>
   );

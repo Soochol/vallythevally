@@ -546,3 +546,44 @@ export function buildHomeEtfRows(rows: readonly EtfFlowRankRow[], limit = HOME_E
     .toSorted((a, b) => b.flowWon - a.flowWon)
     .slice(0, limit);
 }
+
+export type HomeNavSection = "indices" | "flow" | "ranking" | "themes" | "investors" | "etf" | "community" | "workspace";
+
+export interface HomeNavItem {
+  readonly id: HomeNavSection;
+  readonly label: string;
+}
+
+const HOME_NAV_ITEMS: readonly HomeNavItem[] = [
+  { id: "indices", label: "시장 요약" },
+  { id: "flow", label: "자금 흐름" },
+  { id: "ranking", label: "순위" },
+  { id: "themes", label: "테마" },
+  { id: "investors", label: "수급" },
+  { id: "etf", label: "ETF" },
+  { id: "community", label: "커뮤니티" },
+];
+
+const HOME_NAV_SIGNED_OUT_ITEMS: readonly HomeNavItem[] = [...HOME_NAV_ITEMS, { id: "workspace", label: "작업 영역" }];
+
+export const homeNavItems = (signedOut: boolean): readonly HomeNavItem[] =>
+  signedOut ? HOME_NAV_SIGNED_OUT_ITEMS : HOME_NAV_ITEMS;
+
+export interface HomeSectionTop {
+  readonly id: HomeNavSection;
+  readonly top: number;
+}
+
+export function activeHomeSection(
+  tops: readonly HomeSectionTop[],
+  line: number,
+  atEnd: boolean,
+): HomeNavSection | null {
+  if (atEnd && tops.length > 0 && tops[0]!.top <= line) return tops[tops.length - 1]!.id;
+  let active: HomeNavSection | null = null;
+  for (const section of tops) {
+    if (section.top > line) break;
+    active = section.id;
+  }
+  return active;
+}
