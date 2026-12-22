@@ -105,6 +105,7 @@ export interface ChartTimeTravelHost {
   readonly regularFilterActive: () => boolean;
   readonly deriveHistory: (raw: History) => History;
   readonly setBars: (bars: Bar[], owned?: boolean) => void;
+  readonly prependBars: (bars: Bar[], history: History) => void;
   readonly clearPendingDraw: () => void;
   readonly exposeBarsToE2e: () => void;
   readonly syncFinancials: () => void;
@@ -1292,10 +1293,7 @@ export class ChartTimeTravel {
     if (!more) this.hideOlderLoading();
     if (added === 0) return this.updateHistoryEnd();
     if (bars.length === prevLen) return this.updateHistoryEnd();
-    this.host.viewport().keep(() => {
-      this.host.setBars(bars, true);
-      this.host.indicators().prepend(h);
-    });
+    this.host.prependBars(bars, h);
     const hoverTime = this.host.financialHoverTime();
     if (hoverTime !== null) this.host.setHoverIndex(barIndexAt(this.host.bars(), hoverTime));
     this.host.compare().coverFrom(this.host.legendScheduler().leftT());

@@ -148,6 +148,7 @@ export function createMockLightweightCharts(actual: typeof import("lightweight-c
         addSeries: (def: unknown) => makeSeries(def === actual.CandlestickSeries),
         addCustomSeries: () => makeSeries(false),
         removeSeries: () => {},
+        batchData: (change: () => void) => change(),
         applyOptions: (next: Partial<typeof chartOptions> & DeepPartial<ChartOptions>) => {
           chartOptions = { ...chartOptions, ...next };
           if (typeof next.grid?.vertLines?.color === "string") {

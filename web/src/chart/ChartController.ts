@@ -258,6 +258,7 @@ export class ChartController {
       regularFilterActive: () => this.regularIntradayFilterActive(),
       deriveHistory: (raw) => this.deriveHistory(raw),
       setBars: (bars, owned) => this.setBars(bars, owned),
+      prependBars: (bars, h) => this.prependBars(bars, h),
       clearPendingDraw: () => {
         this.pendingDraw.clear();
         this.pendingViewportNotify = false;
@@ -415,7 +416,7 @@ export class ChartController {
         priceAxisGeometry: () => this.axisSizer.priceAxisGeometry(),
         requestFrame: () => this.legendScheduler.requestLegendSources("indicators"),
         guard: (draw) => this.viewport.silently(draw),
-        preserve: (draw) => this.viewport.keep(draw),
+        preserve: (draw) => this.viewport.keep(() => this.chart.batchData(draw)),
         axisFormatted: (pane) => this.axisLabels.record(pane),
         axisCoordinates: (pane) => this.axisLabels.lastCoordinates(pane),
         axisFailed: (pane, error) => this.axisLabels.failed(pane, error),
@@ -1235,7 +1236,19 @@ export class ChartController {
     });
   }
 
+  private prependBars(bars: Bar[], h: History): void {
+    this.viewport.keep(() => this.chart.batchData(() => {
+      this.drawBars(bars, true);
+      this.indicators.prepend(h);
+    }));
+  }
+
   private setBars(bars: Bar[], owned = false): void {
+    this.drawBars(bars, owned);
+    this.notifyViewport();
+  }
+
+  private drawBars(bars: Bar[], owned: boolean): void {
     this.bars = bars;
     this.barsOwned = owned;
     this.legendScheduler.requestLegendSources("base", "indicators", "compare");
@@ -1246,7 +1259,6 @@ export class ChartController {
     this.exposeBarsToE2e();
     this.matchedDayCoordinator.refreshBandIfActive();
     this.savedMode?.sync();
-    this.notifyViewport();
   }
 
   private exposeBarsToE2e(): void {

@@ -21,10 +21,17 @@ const history: readonly Bar[] = Array.from({ length: TOTAL }, (_, i) => {
 });
 const last = history.at(-1)!;
 
-function serve(scenario: Scenario, style: string, firstPage: () => number) {
+const panelStyle = { colors: ["ind-1", "ind-2", "ind-3"], width: 1 };
+const TECHNICALS = [
+  { id: "bollinger", spec: { kind: "bollinger", period: 20, k: 2 }, panel: "price", visible: true, style: panelStyle },
+  { id: "macd", spec: { kind: "macd", fast: 12, slow: 26, signal: 9 }, panel: "p-macd", visible: true, style: panelStyle },
+];
+const ICHIMOKU = { id: "ichimoku", spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, panel: "price", visible: true, style: panelStyle };
+
+function serve(scenario: Scenario, style: string, firstPage: () => number, technicals: readonly { id: string; spec: object; panel: string; visible: boolean; style: typeof panelStyle }[] = []) {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const minute = structuredClone(CODE_DEFAULT_PERIOD_SETTINGS.minute);
-  const chartSettings = { ...SAVED_CHART_BASE_SETTINGS, ...minute, style, regularHoursOnly: false, indicators: [...minute.indicators, VWAP] };
+  const chartSettings = { ...SAVED_CHART_BASE_SETTINGS, ...minute, style, regularHoursOnly: false, indicators: [...minute.indicators, VWAP, ...technicals], panels: [...minute.panels, ...technicals.filter(({ panel }) => panel !== "price").map(({ panel }) => ({ id: panel, stretch: 0.2 }))] };
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { link: "a", symbol: CODE, venue: "krx", period: "1m", chartSettings }) });
   scenario.on((url) => url.pathname === "/api/bars", (request) => {
     const query = new URL(request.url()).searchParams;
@@ -107,4 +114,105 @@ test("과거 봉을 이어 받은 차트의 범례 폭은 처음부터 모두 �
   await nextChartFrame(page);
   expect(await legendWidths()).toEqual(prepended);
   expect(narrow.length).toBeGreaterThan(0);
+});
+
+async function settledPicture(page: Page): Promise<string> {
+  let shown = await picture(page);
+  await expect
+    .poll(
+      async () => {
+        const previous = shown;
+        shown = await picture(page);
+        return shown === previous;
+      },
+      { intervals: [150] },
+    )
+    .toBe(true);
+  return shown;
+}
+
+for (const style of ["candle", "line"]) {
+  test(`과거 봉을 이어 받은 ${style} 차트는 지표까지 처음부터 모두 받은 차트와 화면이 같다`, async ({ page, scenario }) => {
+    let firstPage = FIRST_PAGE;
+    serve(scenario, style, () => firstPage, TECHNICALS);
+    const befores: string[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      const before = url.searchParams.get("before");
+      if (url.pathname === "/api/bars" && url.searchParams.get("symbol") === CODE && before !== null) befores.push(before);
+    });
+    await page.addInitScript(installChartProbe);
+    await openChart(page);
+    const box = (await chart(page).boundingBox())!;
+    await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.3);
+    const ranges = [{ from: 0, to: 300 }, { from: 1000, to: 1200 }, { from: TOTAL - 60, to: TOTAL + 5 }];
+    const pictures = async () => {
+      await page.mouse.move(0, 0);
+      const shown: string[] = [];
+      for (const range of ranges) {
+        await page.evaluate((next) => window.chartProbe.chart.timeScale().setVisibleLogicalRange(next), range);
+        shown.push(await settledPicture(page));
+      }
+      return shown;
+    };
+    await showAll(page);
+    const prepended = await pictures();
+    expect(new Set(prepended).size).toBe(ranges.length);
+    expect(new Set(befores).size).toBe(befores.length);
+
+    firstPage = TOTAL;
+    await reloadChart(page);
+    await showAll(page);
+    expect(await pictures()).toEqual(prepended);
+  });
+}
+
+test("여러 시리즈를 묶어 넣은 차트는 하나씩 넣은 차트와 같고 십자선은 한 번만 알린다", async ({ page, scenario }) => {
+  serve(scenario, "candle", () => TOTAL, [...TECHNICALS, ICHIMOKU]);
+  await page.addInitScript(installChartProbe);
+  await openChart(page);
+  await showAll(page);
+  await settledPicture(page);
+  const box = (await chart(page).boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.3);
+  await nextChartFrame(page);
+  const result = await page.evaluate(async () => {
+    const { chart: probed } = window.chartProbe;
+    const all = probed.panes().flatMap((pane) => pane.getSeries()).map((series) => ({ series, rows: [...series.data()], isMain: series.seriesType() === "Candlestick" }));
+    let moves = 0;
+    const count = () => { moves += 1; };
+    probed.subscribeCrosshairMove(count);
+    const painted = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    const apply = async (batched: boolean) => {
+      for (const { series, rows } of all) series.setData(rows.slice(-500));
+      await painted();
+      probed.timeScale().setVisibleLogicalRange({ from: 100, to: 300 });
+      await painted();
+      moves = 0;
+      const change = () => {
+        for (const { series, rows, isMain } of all) {
+          if (!isMain) series.setData([]);
+          series.setData(rows);
+        }
+      };
+      if (batched) probed.batchData(change);
+      else change();
+      return {
+        moves,
+        range: probed.timeScale().getVisibleLogicalRange(),
+        lengths: all.map(({ series }) => series.data().length),
+        picture: probed.takeScreenshot().toDataURL(),
+      };
+    };
+    const oneByOne = await apply(false);
+    const together = await apply(true);
+    probed.unsubscribeCrosshairMove(count);
+    return { series: all.length, oneByOne, together };
+  });
+  expect(result.series).toBeGreaterThan(8);
+  expect(result.together.lengths).toEqual(result.oneByOne.lengths);
+  expect(result.together.range).toEqual(result.oneByOne.range);
+  expect(result.together.picture).toBe(result.oneByOne.picture);
+  expect(result.oneByOne.moves).toBeGreaterThan(result.series);
+  expect(result.together.moves).toBeLessThanOrEqual(2);
 });
