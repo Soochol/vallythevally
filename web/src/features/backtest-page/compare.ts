@@ -37,7 +37,7 @@ interface Metric {
 
 const CATALOG = {
   total: { label: "총수익률", kind: "percent", better: "higher", read: (m) => m.totalReturn },
-  cagr: { label: "CAGR", kind: "percent", better: "higher", read: (m) => m.cagr },
+  cagr: { label: "한 해 수익률", kind: "percent", better: "higher", read: (m) => m.cagr },
   monthWin: { label: "월 승률", kind: "percent", better: "higher", read: (m) => m.monthlyWinRate },
   start: { label: "시작 자산", kind: "won", better: null, read: (m) => m.startEquity },
   end: { label: "끝 자산", kind: "won", better: "higher", read: (m) => m.endEquity },
@@ -97,9 +97,9 @@ const finite = (v: number | null): v is number => v !== null && Number.isFinite(
 
 const signed = (v: number, text: string) => `${v > 0 ? "+" : v < 0 ? "−" : "±"}${text}`;
 
-export const formatPercent = (v: number | null, digits = 1) => (finite(v) ? `${(v * 100).toFixed(digits)}%` : "—");
+export const formatPercent = (v: number | null, digits = 1) => (finite(v) ? `${(v * 100).toFixed(digits).replace("-", "−")}%` : "—");
 
-export const formatRatio = (v: number | null) => (finite(v) ? v.toFixed(2) : "—");
+export const formatRatio = (v: number | null) => (finite(v) ? v.toFixed(2).replace("-", "−") : "—");
 
 export const formatPoints = (v: number) => signed(v, `${Math.abs(v * 100).toFixed(1)}%p`);
 

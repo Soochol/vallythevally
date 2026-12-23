@@ -174,7 +174,7 @@ export function TradesTable({ result, listed, counts, view, onView, selected, on
   );
 }
 
-export function TracePanel({ source, params, trade, trades }: { source: string; params: BacktestParamValue[]; trade: BacktestTrade; trades: BacktestTrade[] }) {
+export function TracePanel({ source, params, trade, trades, solo = false }: { source: string; params: BacktestParamValue[]; trade: BacktestTrade; trades: BacktestTrade[]; solo?: boolean }) {
   const [trace, setTrace] = useState<BacktestTrace | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const send = useSendSymbol();
@@ -190,19 +190,19 @@ export function TracePanel({ source, params, trade, trades }: { source: string; 
     );
     return () => controller.abort();
   }, [source, params, trade.code]);
-  const marks = useMemo(() => trades.filter((t) => t.code === trade.code), [trades, trade.code]);
+  const marks = useMemo(() => (solo ? [trade] : trades.filter((t) => t.code === trade.code)), [solo, trade, trades]);
   const ready = trace !== null && trace.code === trade.code;
   return (
     <section className="bt-section bt-trace" aria-label="타점 차트">
       <header className="bt-trace-head">
-        <h2 className="bt-section-title">
+        <h2 className={solo ? "sr-only" : "bt-section-title"}>
           <span className="page-section-title">{trade.name || trade.code}</span> <span className="bt-muted bt-num">{trade.code}</span>
         </h2>
         <button type="button" className="bt-tool" onClick={() => send({ code: trade.code, name: trade.name || undefined })}>
           차트에서 열기
         </button>
       </header>
-      <p className="bt-trace-summary bt-num">
+      <p className={solo ? "bt-trace-summary bt-num sr-only" : "bt-trace-summary bt-num"}>
         {trade.entryDate} 진입 {price(trade.entryPrice)} → {trade.exitDate ? `${trade.exitDate} ${reasonText(trade)} ${price(trade.exitPrice)}` : "보유 중"} · <span data-dir={direction(trade.returnPct)}>{trade.returnPct === null ? "—" : `${trade.returnPct.toFixed(2)}%`}</span> · {trade.barsHeld}봉
       </p>
       {failure && (
@@ -210,7 +210,7 @@ export function TracePanel({ source, params, trade, trades }: { source: string; 
           {failure}
         </p>
       )}
-      {ready ? <TraceChart trace={trace} trades={marks} focus={trade} /> : !failure && <p className="bt-muted">타점을 불러오는 중…</p>}
+      {ready ? <TraceChart trace={trace} trades={marks} focus={trade} holding={solo} /> : !failure && <p className="bt-muted">타점을 불러오는 중…</p>}
     </section>
   );
 }

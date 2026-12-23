@@ -44,8 +44,7 @@ test("백테스트: 전략 실행 결과 표시 및 금지어 없음", async ({ 
   await page.goto("/backtest");
 
   await expect(page.getByRole("main", { name: "백테스트", exact: true })).toBeVisible();
-  const totalKpi = page.locator('[data-kpi="total"]');
-  await expect(totalKpi).not.toHaveAttribute("data-value", "");
+  await expect(page.locator(".bt-headline-title")).toBeVisible();
   await assertNoForbiddenCopy(page);
 });
 

@@ -116,6 +116,7 @@ test("백테스트 페이지는 공개 CSP 아래에서 위반 없이 CodeMirror
   scenario.on("/api/backtest/run", () => ({ body: { kind: "invalid", diagnostics: [] } }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/backtest");
+  await page.getByRole("button", { name: "코드 고치기" }).click();
   const editor = page.locator(".cm-editor");
   const gutters = editor.locator(".cm-gutters");
   const content = editor.locator(".cm-content");

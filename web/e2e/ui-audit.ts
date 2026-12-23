@@ -257,7 +257,7 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
     };
 
     for (const element of body.querySelectorAll("*")) {
-      if (element.closest("svg, canvas, .mk-lines-yaxis, .mk-lines-xaxis, .eb-wall") !== null) continue;
+      if (element.closest("svg, canvas, .mk-lines-yaxis, .mk-lines-xaxis, .eb-wall, .bt-rules li > *") !== null) continue;
       const group = element.closest(groupSelector);
       if (group !== null) {
         if (!visitedGroups.has(group)) {
@@ -271,7 +271,7 @@ export async function measurePageBaseline(page: Page): Promise<PageBaseline> {
         continue;
       }
       if (insideRecordedControl(element) || isHidden(element)) continue;
-      if (element.matches(".mk-swatch, .ui-badge, .symbol-mark")) {
+      if (element.matches(".mk-swatch, .ui-badge, .symbol-mark, .bt-trust-mark")) {
         const box = element.getBoundingClientRect();
         if (isInViewport(box) && !isClipped(box, element.parentElement)) {
           items.push({

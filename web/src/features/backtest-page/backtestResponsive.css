@@ -1,7 +1,5 @@
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .bt-segment button,
-  .bt-periods button,
-  .bt-tabs [role="tab"],
   .bt-tool,
   .bt-pager button,
   .bt-speech-input {
