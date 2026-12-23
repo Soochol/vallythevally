@@ -13,7 +13,7 @@ export type HeadWords = {
 
 export const headWords = (row: Locator): Promise<HeadWords> => row.evaluate((element) => {
   const head = element.parentElement!;
-  const frame = element.closest(".window-frame")!;
+  const frame = element.closest(".window-frame, .dock-group")!;
   const words: { text: string; width: number; state: "visible" | "hidden" | "cut" }[] = [];
   const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {

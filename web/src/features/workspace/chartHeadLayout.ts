@@ -17,16 +17,12 @@ export interface ChartHeadLayoutInput {
   readonly hasReplaySlot: boolean;
 }
 
-const PAST_VIEW_MIN_WIDTH: Readonly<Record<ChartHeadLayoutInput["variant"], number>> = {
-  dock: 652,
-  window: 692,
-};
-
 const LIVE_VIEW_MIN_WIDTH: Readonly<Record<ChartHeadLayoutInput["variant"], number>> = {
   dock: 580,
   window: 660,
 };
 
+const DATE_CHIP_WIDTH = 220;
 const REPLAY_TOOL_WIDTH = 28;
 const SIMILAR_TOOLS_WIDTH = 80;
 
@@ -43,8 +39,10 @@ export function resolveChartHeadLayout(input: ChartHeadLayoutInput): ChartHeadLa
       ? "more-keep-jump"
       : "more-all";
 
-  const viewMinWidth = (hasPinnedChip ? PAST_VIEW_MIN_WIDTH : LIVE_VIEW_MIN_WIDTH)[variant];
-  const periodMinWidth = viewMinWidth + (hasReplaySlot ? REPLAY_TOOL_WIDTH : 0) + (hasSimilar ? SIMILAR_TOOLS_WIDTH : 0);
+  const periodMinWidth = LIVE_VIEW_MIN_WIDTH[variant]
+    + (hasPinnedChip ? DATE_CHIP_WIDTH : 0)
+    + (hasReplaySlot ? REPLAY_TOOL_WIDTH : 0)
+    + (hasSimilar ? SIMILAR_TOOLS_WIDTH : 0);
   const period: PeriodDisplay = width < periodMinWidth ? "compact" : "expanded";
 
   return { period, tools };
