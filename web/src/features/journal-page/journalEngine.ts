@@ -51,6 +51,11 @@ export function formatCompactWon(value: number, signed = true): string {
   return `${sign}${abs.toLocaleString("ko-KR")}원`;
 }
 
+export function compactWonAmount(value: number): string {
+  const text = formatCompactWon(value, false);
+  return text.endsWith("원") ? text : `${text}원`;
+}
+
 export function formatPct(value: number, digits = 2): string {
   const abs = Math.abs(value).toFixed(digits);
   const zero = Number(abs) === 0;

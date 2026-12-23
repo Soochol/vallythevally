@@ -1,15 +1,6 @@
 import { SymbolMark } from "../list/SymbolMark";
 import { Segmented } from "../ui/Segmented";
-import {
-  DOW_KO,
-  dayOfWeek,
-  formatCompactWon,
-  formatHoldDuration,
-  formatMinutes,
-  formatPct,
-  formatWon,
-  toneClass,
-} from "./journalEngine";
+import { DOW_KO, dayOfWeek, formatHoldDuration, formatMinutes, formatPct, formatWon, toneClass, compactWonAmount } from "./journalEngine";
 import { JOURNAL_TFS, type JournalSymbolGroup, type JournalTf, type JournalTrade } from "./journalTypes";
 
 export interface DetailTotals {
@@ -119,7 +110,7 @@ export function TradeFacts({ group, trade, totals, unsold, afterBuySeen }: {
       </div>
       <div>
         <dt>수량, 산 금액</dt>
-        <dd>{`${(unsold ?? totals).qty.toLocaleString("ko-KR")}주, ${formatCompactWon((unsold ?? totals).buyAmt, false)}원`}</dd>
+        <dd>{`${(unsold ?? totals).qty.toLocaleString("ko-KR")}주, ${compactWonAmount((unsold ?? totals).buyAmt)}`}</dd>
       </div>
       {trade === null ? (
         <>

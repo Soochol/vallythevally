@@ -10,7 +10,7 @@ import {
   buildDaySymbolGroups,
   buildPeriodPnlRows,
   buildPeriodSparkline,
-  buildRoundTrips,
+  buildRoundTrips, compactWonAmount,
   buildSymbolTableRows,
   computeHistoryQueryRange,
   computePeriodRange,
@@ -686,5 +686,11 @@ describe("산 뒤 5분 최저와 최고", () => {
 
   it("잰 값이 없으면 비운다", () => {
     expect(roundTrip([null, null], [3, -3]).afterBuy).toBeNull();
+  });
+});
+
+describe("줄인 금액에 붙이는 단위", () => {
+  it("만과 억에는 원을 붙이고 원으로 끝난 값에는 다시 붙이지 않는다", () => {
+    expect([compactWonAmount(3_017), compactWonAmount(1_400_000), compactWonAmount(250_000_000)]).toEqual(["3,017원", "140만원", "2.50억원"]);
   });
 });

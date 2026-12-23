@@ -1,5 +1,5 @@
 import { Badge } from "../ui/Badge";
-import { formatCompactWon, formatPct, formatWon, toneClass } from "./journalEngine";
+import { formatCompactWon, formatPct, formatWon, toneClass, compactWonAmount } from "./journalEngine";
 import type { JournalSummary } from "./journalTypes";
 import type { PnlBucket } from "./review";
 
@@ -63,7 +63,7 @@ export function JournalSummaryBand({ periodLabel, allPeriod, afterCost, summary,
     <section className="jrn-band" aria-label="기간 손익 요약" data-testid="journal-summary-band">
       <div className="jrn-band-cell">
         <div className="jrn-band-k">
-          <span>{`${periodLabel} 실현손익, 비용 ${formatCompactWon(summary.cost, false)}원 ${afterCost ? "뺌" : "빼기 전"}`}</span>
+          <span>{`${periodLabel} 실현손익, 비용 ${compactWonAmount(summary.cost)} ${afterCost ? "뺌" : "빼기 전"}`}</span>
           {allPeriod && (
             <Badge tone="neutral" size="xs" className="jrn-all-note-badge">
               최근 365일 + 저장분
