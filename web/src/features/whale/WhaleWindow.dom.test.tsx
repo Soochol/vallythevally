@@ -9,6 +9,8 @@ import type { WindowId } from "../../layout/kinds";
 import { whaleEventOf, whaleSampleOf, whaleSummaryOf } from "../../test/whaleSummary";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
+const NO_QUOTE = vi.hoisted(() => ({ quote: undefined, limited: false, stale: false }));
+
 const hoisted = vi.hoisted(() => ({
   emitWhale: null as ((event: WhaleSocketEvent) => void) | null,
   requestedInfoBatches: [] as (readonly string[])[],
@@ -20,6 +22,7 @@ vi.mock("../../stores/realtime", async () => {
   const { create } = await import("zustand");
   return {
     useRealtimeStore: create(() => ({ connection: { socket: "closed" as const } })),
+    quoteBook: { lease: () => () => {}, subscribe: () => () => {}, get: () => NO_QUOTE },
     whaleBook: new WhaleBook({
       subscribeWhales: (cb) => {
         hoisted.emitWhale = cb;

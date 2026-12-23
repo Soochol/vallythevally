@@ -38,11 +38,11 @@
   table-layout: fixed;
 }
 
-.wh-col-rank { width: 40px; }
+.wh-col-rank { width: 34px; }
+.wh-col-rate { width: 68px; }
 .wh-col-bar { width: 22%; }
 .wh-col-net { width: 80px; }
 .wh-col-count { width: 76px; }
-.wh-col-last { width: 52px; }
 .wh-col-time { width: 76px; }
 .wh-col-time-short { width: 52px; }
 .wh-col-amount { width: 80px; }

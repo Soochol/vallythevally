@@ -68,17 +68,14 @@ test.describe("데스크톱", () => {
     });
   }
 
-  test("펼친 메뉴에 머리와 세 항목과 설명이 보인다", async ({ page, scenario }) => {
+  test("펼친 메뉴에 머리와 세 이름만 보인다", async ({ page, scenario }) => {
     seedCharts(scenario, [chart("cell-0", "005930", "combined")]);
     await page.goto("/");
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await desktopVenueCombo(page).click();
     const menu = page.getByRole("menu", { name: "거래소", exact: true });
-    await expect(menu).toContainText("모든 차트와 관심종목에 적용");
-    await expect(menu.getByRole("menuitemradio")).toHaveCount(3);
-    await expect(menu.getByRole("menuitemradio", { name: /^통합/ })).toContainText("KRX와 NXT를 합친 시세");
-    await expect(menu.getByRole("menuitemradio", { name: /^KRX/ })).toContainText("한국거래소 시세 (애프터마켓 포함)");
-    await expect(menu.getByRole("menuitemradio", { name: /^NXT/ })).toContainText("넥스트레이드 시세 · 없는 종목은 통합");
+    await expect(menu).toHaveText("거래소통합KRXNXT");
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["통합", "KRX", "NXT"]);
     await expect(menu.getByRole("menuitemradio", { name: /^통합/ })).toHaveAttribute("aria-checked", "true");
   });
 

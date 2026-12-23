@@ -59,6 +59,15 @@ function seedCanvas(scenario: Scenario) {
 
 test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1440, height: 900 }); });
 
+test("겹친 창을 고르면 외곽선 없이 그림자만 생긴다", async ({ page, scenario }) => {
+  seedCanvas(scenario);
+  await openChart(page);
+  const front = frame(page, "cell-1");
+  await expect(front).toHaveAttribute("data-front", "");
+  await expect(front).toHaveAttribute("data-edged", "");
+  await expect(front).toHaveCSS("box-shadow", /^rgba?\([^)]+\) 0px 4px \d+px 0px$/);
+});
+
 test("기존 도킹 레이아웃과 옛 layoutMode 도킹 설정을 열면 캔버스로 변환하고 도킹 배치를 보존하며 메뉴는 캔버스를 고른 채 보인다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const dock = {

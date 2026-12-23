@@ -8,15 +8,18 @@ import { symbolInfoQuery, useSymbolInfos } from "../../api/queries";
 import type { WindowId } from "../../layout/kinds";
 import { WHALE_THRESHOLDS, isWhaleMinWon, type WhaleMinWon, whaleThresholdLabel } from "../../layout/windows/whaleThreshold";
 import { WINDOW_WIDTH_STEPS } from "../../layout/windowSteps";
+import { formatPercent } from "../../lib/format";
 import { formatWonShort } from "../../lib/won";
 import { listRowHeightPx } from "../../persist/density";
 import { touchWindow } from "../../stores/activeWindow";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { isFollowsWindow, useLayoutStore, watchedSymbol } from "../../stores/layout";
 import { whaleBook } from "../../stores/realtime";
+import { tradedQuoteOf } from "../../stores/quoteBook";
 import { useSelectionStore } from "../../stores/selection";
 import { symbolDragProps } from "../../stores/symbolDrag";
 import { useUiStore, useWhaleMinWon } from "../../stores/ui";
+import { useWatchQuote } from "../../stores/watchQuote";
 import type { WhaleBookSnapshot } from "../../stores/whaleBook";
 import { type ListRowAction, listRowAction, useListKeyNav } from "../list/listKeys";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
@@ -32,12 +35,14 @@ import { ChevronIcon } from "../../ui/icons";
 import { useLiveGate, useWindowVisible } from "../workspace/windowVisibility";
 import { nextWhaleRow, useOrderHold, type WhaleRowRef, whaleRowIndex } from "./whaleKeys";
 import { formatWhaleTime, rankWhales, type WhaleRankRow, whaleRankRow, whaleRowsInOrder, type WhaleRankSort } from "./whaleModel";
+import { useWhaleQuoteLease } from "./whaleQuoteLease";
 import "./whale.css";
 
 const NOOP_SUBSCRIBE = () => () => {};
 const subscribeWhaleBook = (onStoreChange: () => void) => whaleBook.subscribe(onStoreChange);
 const RANK_BAR_MIN_WIDTH_PX = 440;
 const NO_RANKS: readonly WhaleRankRow[] = [];
+const NO_SYMBOLS: readonly SymbolCode[] = [];
 const KEY_SHORTCUTS = "ArrowUp ArrowDown Home End";
 
 const THRESHOLD_OPTIONS = WHALE_THRESHOLDS.map((threshold) => ({ value: String(threshold.minWon), label: `${threshold.label} 이상` }));
@@ -50,7 +55,7 @@ const TAB_OPTIONS: readonly SegmentedOption<WhaleTab>[] = [
   { value: "trades", label: "체결" },
 ];
 
-const signTone = (won: number): string => (won > 0 ? "wh-up" : won < 0 ? "wh-down" : "");
+const signTone = (value: number): string => (value > 0 ? "wh-up" : value < 0 ? "wh-down" : "");
 
 function useSelectedSymbol(id: WindowId, picked: WhaleRowRef | null): SymbolCode | null {
   const activeCell = useSelectionStore((s) => s.activeCell);
@@ -102,12 +107,17 @@ function SymbolRow({ symbol, eventId, name, mark, windowId, onSelect, children }
   );
 }
 
+function DayRateCell({ symbol }: { symbol: SymbolCode }) {
+  const rate = tradedQuoteOf(useWatchQuote(symbol))?.changeRate;
+  const known = rate !== undefined && Number.isFinite(rate);
+  return <td className={`wh-num ${known ? signTone(rate) : "wh-sub"}`} data-testid="whale-rate">{known ? formatPercent(rate) : "—"}</td>;
+}
+
 const RankRow = memo(function RankRow({
   rank,
   netWon,
   buyCount,
   sellCount,
-  lastAt,
   barPct,
   ...row
 }: RowProps & {
@@ -115,13 +125,13 @@ const RankRow = memo(function RankRow({
   netWon: number;
   buyCount: number;
   sellCount: number;
-  lastAt: number;
   barPct: number | null;
 }) {
   return (
     <SymbolRow {...row}>
       <td className="wh-sub">{rank}</td>
       <td className="wh-name">{row.name ?? "—"}</td>
+      <DayRateCell symbol={row.symbol} />
       {barPct !== null && (
         <td aria-hidden="true">
           <div className="wh-bar" data-side={netWon > 0 ? "buy" : "sell"} style={{ width: `${barPct}%` }} />
@@ -131,7 +141,6 @@ const RankRow = memo(function RankRow({
       <td className="wh-num wh-count" data-testid="whale-count">
         <span className="wh-up">{buyCount}</span>/<span className="wh-down">{sellCount}</span>
       </td>
-      <td className="wh-num wh-sub" data-testid="whale-last">{formatWhaleTime(lastAt, true)}</td>
     </SymbolRow>
   );
 });
@@ -232,6 +241,8 @@ export function WhaleWindow({ id }: { id: WindowId }) {
   const { start, end } = windowed.range;
   const visibleRanks = ranks.slice(start, end);
   const visibleTrades = trades.slice(start, end);
+  const live = useLiveGate();
+  useWhaleQuoteLease(live && tab !== "trades" ? visibleRanks.map((row) => row.symbol) : NO_SYMBOLS);
   const showBar = windowed.width >= RANK_BAR_MIN_WIDTH_PX;
   const compactTime = windowed.width < WINDOW_WIDTH_STEPS.W2;
 
@@ -431,22 +442,22 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                   <colgroup>
                     <col className="wh-col-rank" />
                     <col />
+                    <col className="wh-col-rate" />
                     {showBar && <col className="wh-col-bar" />}
                     <col className="wh-col-net" />
                     <col className="wh-col-count" />
-                    <col className="wh-col-last" />
                   </colgroup>
                   <TableHead>
                     <tr>
                       <th scope="col" aria-label="순위">#</th>
                       <th scope="col">종목</th>
+                      <th scope="col" className="wh-num">당일 등락률</th>
                       <SortHead className="wh-num" align="end" colSpan={showBar ? 2 : 1} direction={sort === "net" ? "descending" : null} onSort={() => setSort("net")}>
-                        {tab === "buy" ? "당일 순매수" : "당일 순매도"}
+                        {tab === "buy" ? "순매수" : "순매도"}
                       </SortHead>
                       <SortHead className="wh-num" align="end" direction={sort === "count" ? "descending" : null} onSort={() => setSort("count")}>
                         매수/매도
                       </SortHead>
-                      <th scope="col" className="wh-num">최근</th>
                     </tr>
                   </TableHead>
                   <tbody
@@ -464,7 +475,6 @@ export function WhaleWindow({ id }: { id: WindowId }) {
                         netWon={row.netWon}
                         buyCount={row.buyCount}
                         sellCount={row.sellCount}
-                        lastAt={row.lastAt}
                         barPct={showBar ? Math.round((Math.abs(row.netWon) / maxNetWon) * 100) : null}
                       />
                     ))}
