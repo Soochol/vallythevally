@@ -43,6 +43,17 @@ openingTest.describe("키 없는 사용자의 장 시작 동시호가", () => {
     await expectPriceCells(app, TRADED_CELLS);
   });
 
+  openingTest("08:59:58 허브 예상체결가는 새 시세가 없으면 15:20 장 마감 동시호가 시작에 마지막 체결가로 돌아온다", async ({ page, scenario, kiwoom, hub }) => {
+    hubTrade(hub, ETF, { atMs: tradingMs("08:49:59"), price: LAST.price, previousClose: 35_000 });
+    await page.clock.install({ time: scenario.now });
+    const app = await openOpening({ page, scenario, kiwoom, hub }, { ...KEYLESS, lastTradeMs: tradingMs("08:49:59") });
+    await expect.poll(() => subscribed(hub, "expected", ETF)).toBe(true);
+    hubExpected(hub, ETF, tradingMs("08:59:58"), 35_700, 35_000);
+    await expectPriceCells(app, EXPECTED_CELLS);
+    await page.clock.fastForward(tradingMs("15:20:01") - scenario.now);
+    await expectPriceCells(app, LAST_CELLS);
+  });
+
   openingTest("앱 전체 거래소가 NXT이면 허브의 KRX 예상체결가가 현재가를 바꾸지 않는다", async ({ page, scenario, kiwoom, hub }) => {
     hubTrade(hub, ETF, { atMs: tradingMs("08:49:59"), price: LAST.price, previousClose: 35_000, venue: "nxt" });
     hubExpected(hub, ETF, tradingMs("08:55:01"), 35_700, 35_000);
@@ -112,6 +123,16 @@ heatmapTest.describe("키 없는 사용자의 히트맵", () => {
     await expectTileRate(page, "+2.00%", false);
     await expect(card).toContainText("100,980");
     await expect(card).not.toContainText("*");
+  });
+
+  heatmapTest("PC 타일은 새 시세가 없으면 15:20 장 마감 동시호가 시작에 마지막 체결의 등락률로 돌아온다", async ({ page, scenario, hub }) => {
+    await page.clock.install({ time: scenario.now });
+    await openHeatmap(page, scenario, hub, "/heatmap?view=board&size=equal&order=custom");
+    await expectTileRate(page, "−0.50%", false);
+    announceExpected(hub);
+    await expectTileRate(page, "+3.00%", true);
+    await page.clock.fastForward(tradingMs("15:20:01") - scenario.now);
+    await expectTileRate(page, "−0.50%", false);
   });
 
   heatmapTest("PC 리스트 줄이 허브 예상체결가와 *로 바뀌고 첫 체결에 돌아온다", async ({ page, scenario, hub }) => {
