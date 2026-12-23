@@ -18,6 +18,7 @@ use super::{format_hms, listed_stock, pages_param, require, symbol_code};
 
 pub const DEFAULT_PROGRAM_LIMIT: usize = 300;
 pub const DEFAULT_PROGRAM_MAX_PAGES: usize = 3;
+const FIRST_PROGRAM_PAGES: usize = 1;
 pub const PROGRAM_CACHE_TTL_SECS: i64 = 15;
 const MAX_PAST_PROGRAM_DAYS: usize = 5;
 
@@ -96,7 +97,8 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
         };
         let cursor = program_cursor_param(&q)?;
         let custom_pages = pages_param(&q)?.filter(|_| st.source_budget().takes_custom_pages());
-        let max_pages = custom_pages.unwrap_or(DEFAULT_PROGRAM_MAX_PAGES);
+        let default_pages = if cursor.is_some() { DEFAULT_PROGRAM_MAX_PAGES } else { FIRST_PROGRAM_PAGES };
+        let max_pages = custom_pages.unwrap_or(default_pages);
         let target_rows = custom_pages.is_none().then_some(DEFAULT_PROGRAM_LIMIT + 1);
         let use_cache = custom_pages.is_none();
         let now = st.clock().now();

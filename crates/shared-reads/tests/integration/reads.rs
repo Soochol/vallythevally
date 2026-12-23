@@ -1084,10 +1084,14 @@ async fn the_operator_key_walks_at_most_three_pages_for_older_trades_and_program
     assert_eq!(older["source"], "api");
     let (status, program) = h.get("/api/symbols/005930/program-trades?pages=30").await;
     assert_eq!(status, 200, "{program}");
-    assert_eq!(program["points"].as_array().unwrap().len(), 3);
+    assert_eq!(program["points"].as_array().unwrap().len(), 1);
     assert_eq!(h.get("/api/symbols/005930/program-trades").await.0, 200);
+    let cursor = program["nextCursor"].as_str().expect("다음 묶음 커서");
+    let (status, older) = h.get(&format!("/api/symbols/005930/program-trades?cursor={cursor}")).await;
+    assert_eq!(status, 200, "{older}");
+    assert_eq!(older["points"].as_array().unwrap().len(), 3);
     let calls: Vec<String> = broker.calls().into_iter().map(|(_, what, _)| what).collect();
-    assert_eq!(calls, vec!["trades 005930 0", "trades 005930 1", "trades 005930 2", "program 005930 0", "program 005930 1", "program 005930 2"]);
+    assert_eq!(calls, vec!["trades 005930 0", "trades 005930 1", "trades 005930 2", "program 005930 0", "program 005930 1", "program 005930 2", "program 005930 3"]);
 }
 
 #[tokio::test]

@@ -19,6 +19,7 @@ const MAX_TRADE_LIMIT: usize = 500;
 const MAX_TRADE_PAGES: usize = 30;
 const DEFAULT_PROGRAM_LIMIT: usize = 300;
 const DEFAULT_PROGRAM_MAX_PAGES: usize = 3;
+const FIRST_PROGRAM_PAGES: usize = 1;
 const MAX_PAST_PROGRAM_DAYS: usize = 5;
 
 pub(super) struct OrderBookJob {
@@ -313,7 +314,8 @@ impl ProgramTradesJob {
             Some(raw) => Some(KeyId::from_base64url(raw).map_err(|_| MarketQueryError::InvalidRequest)?),
             None => None,
         };
-        let max_pages = pages.map_or(DEFAULT_PROGRAM_MAX_PAGES, |p| (p as usize).min(MAX_TRADE_PAGES));
+        let default_pages = if cursor.is_some() { DEFAULT_PROGRAM_MAX_PAGES } else { FIRST_PROGRAM_PAGES };
+        let max_pages = pages.map_or(default_pages, |p| (p as usize).min(MAX_TRADE_PAGES));
         let target_rows = pages.is_none().then_some(DEFAULT_PROGRAM_LIMIT + 1);
         let today = KstTime::from_unix(now_ms.div_euclid(1000)).kst_date();
         let active_date = cursor.as_ref().map_or(today, |c| c.date);

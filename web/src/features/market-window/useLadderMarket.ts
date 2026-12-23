@@ -32,7 +32,6 @@ import { tradeRowsOf } from "./recentTrades";
 import { useShownVenue } from "./useShownVenue";
 import { useViInfo } from "./useViInfo";
 
-const HISTORY_PAGES = 1;
 const NO_DAY_PRICES = { open: null, high: null, low: null } as const;
 
 export interface InfoPager {
@@ -97,7 +96,7 @@ export function useLadderMarket(code: SymbolCode, pager: InfoPager, skipSpreadGa
   const replayOrderLock = useBookReplayOrderLock(code, windowId);
   const replay = useBookReplay(code, windowId, true);
   const liveEnabled = windowVisible && replay.kind === "live";
-  const { state: tapeState, view: tapeView, hold, release } = useTradeTape(code, venue, { active: liveEnabled, historyPages: HISTORY_PAGES });
+  const { state: tapeState, view: tapeView, hold, release } = useTradeTape(code, venue, { active: liveEnabled });
   const tradeList = useMemo(() => tradeRowsOf(tapeView), [tapeView]);
   const trades = useMemo<LadderTrades>(
     () => ({ strength: tapeState.strength, sameTimeRatio: tapeState.sameTimeRatio, lastTrade: tapeState.lastTrade, trades: tradeList, hold, release }),

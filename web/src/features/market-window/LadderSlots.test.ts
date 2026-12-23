@@ -66,9 +66,9 @@ test("스크롤이 내려가 있으면 hold하고 맨 위로 돌아오면 releas
   expect(prices(state)).toEqual([3, 2, 1]);
 });
 
-test("사다리 지난 체결 요청은 pages=1을 싣고 체결창 요청은 싣지 않는다", () => {
-  expect(tradeHistoryPath("005930" as never, "combined", 1)).toBe("/api/symbols/005930/trades?venue=combined&limit=500&pages=1");
-  expect(tradeHistoryPath("005930" as never, "krx")).toBe("/api/symbols/005930/trades?venue=krx&limit=500");
+test("당일 체결 요청은 한 쪽만 받고 최소 금액이 있으면 함께 싣는다", () => {
+  expect(tradeHistoryPath("005930" as never, "combined")).toBe("/api/symbols/005930/trades?venue=combined&limit=500&pages=1");
+  expect(tradeHistoryPath("005930" as never, "krx", 30_000_000)).toBe("/api/symbols/005930/trades?venue=krx&limit=500&pages=1&min_amount=30000000");
 });
 
 test("정보란은 바꿀 수 있는 줄만 button으로 그리고 data-flipped를 싣는다", () => {

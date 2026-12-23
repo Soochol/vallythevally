@@ -318,6 +318,7 @@ describe("휴대폰 체결 구획 가린 탭 검증", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
         const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.includes("collectedOnly=1")) return jsonResponse({}, 404);
         if (url.includes(`/api/symbols/${SYMBOL}/trades/older`)) {
           olderCalls.push(url);
           return jsonResponse({
