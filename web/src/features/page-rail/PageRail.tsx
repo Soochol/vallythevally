@@ -16,7 +16,6 @@ import {
   MailIcon,
   MarketIcon,
   SlidersIcon,
-  SymbolTagIcon,
   WorkspaceIcon,
 } from "../../ui/icons";
 import { VenuePicker } from "../venue/VenuePicker";
@@ -24,9 +23,7 @@ import { formatBadgeCount } from "../community/badgeCount";
 import { isPageShown, type PageId } from "./pages";
 import {
   railNavPagesFor,
-  railPagePanelsFor,
   type RailNavPageId,
-  type RailPagePanelId,
 } from "./railModel";
 import { ThemeToggle } from "./ThemeToggle";
 import "./pageRail.css";
@@ -42,10 +39,6 @@ const NAV_ICONS = {
   ops: SlidersIcon,
 } as const satisfies Record<RailNavPageId, typeof WorkspaceIcon>;
 
-const PANEL_ICONS = {
-  symbol: SymbolTagIcon,
-} as const satisfies Record<RailPagePanelId, typeof SymbolTagIcon>;
-
 const LazyOpsRailBadge = lazy(() => import("../ops/OpsRailBadge").then((m) => ({ default: m.OpsRailBadge })));
 
 export function PageRail({ page }: { page: PageId }) {
@@ -54,7 +47,6 @@ export function PageRail({ page }: { page: PageId }) {
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const railNavPages = railNavPagesFor(publicMode, { operator: isOperator, signedIn });
   const showRequestsLink = isPageShown("requests", publicMode, { signedIn });
-  const pagePanels = railPagePanelsFor(page);
   const commOpen = useCommPanelStore((s) => s.open);
   const commTab = useCommPanelStore((s) => s.tab);
   const chatOpen = useCommPanelStore((s) => s.chatOpen);
@@ -85,33 +77,6 @@ export function PageRail({ page }: { page: PageId }) {
           );
         })}
       </div>
-
-      {pagePanels.length > 0 && (
-        <>
-          <div className="page-rail-sep" role="separator" />
-          <div className="page-rail-group" data-group="page-panel">
-            {pagePanels.map((item) => {
-              const Glyph = PANEL_ICONS[item.id];
-              const count = unreadByTab[item.commTab];
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="page-rail-item"
-                  title={item.label}
-                  data-hover-tooltip="icon"
-                  aria-pressed={commOpen && commTab === item.commTab}
-                  onClick={() => toggleTab(item.commTab)}
-                >
-                  <Glyph size={20} />
-                  <span className="sr-only">{item.label}</span>
-                  {count > 0 && <span className="page-rail-badge num">{formatBadgeCount(count)}</span>}
-                </button>
-              );
-            })}
-          </div>
-        </>
-      )}
 
       <div className="page-rail-group page-rail-common" data-group="common">
         <button

@@ -91,9 +91,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const info = useSymbolInfo(cell.symbol).data;
   const pushRecent = useUiStore((s) => s.pushRecent);
   const commPanelOpen = useCommPanelStore((s) => s.open);
-  const commPanelTab = useCommPanelStore((s) => s.tab);
   const chatOpen = useCommPanelStore((s) => s.chatOpen);
-  const closeCommPanel = useCommPanelStore((s) => s.close);
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
   const shellBodyRef = useRef<HTMLDivElement>(null);
 
@@ -102,14 +100,8 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   useEffect(() => {
     if (info) pushRecent(info.code);
   }, [info, pushRecent]);
-  useEffect(() => {
-    if (!onWorkspace && commPanelOpen && commPanelTab === "symbol") {
-      closeCommPanel();
-    }
-  }, [closeCommPanel, commPanelOpen, commPanelTab, onWorkspace]);
 
   const shownPage: StagePageId | null = page === "home" ? "home" : isContentPage(page) ? page : null;
-  const commPanelVisible = commPanelOpen && !(commPanelTab === "symbol" && !onWorkspace);
 
   return (
     <>
@@ -134,7 +126,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               </div>
               {shownPage && <PageStage page={shownPage} />}
             </div>
-            {commPanelVisible && (
+            {commPanelOpen && (
               <Suspense fallback={null}>
                 <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} containerRef={shellBodyRef} />
               </Suspense>
@@ -148,7 +140,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
         </div>
         <PageRail page={page} />
       </div>
-      <StatusBar sheetVisible={commPanelVisible} sheetContainerRef={shellBodyRef} />
+      <StatusBar sheetVisible={commPanelOpen} sheetContainerRef={shellBodyRef} />
     </>
   );
 }

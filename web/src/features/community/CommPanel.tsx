@@ -9,13 +9,10 @@ import {
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { markInboxRead } from "../../api/community";
-import { useSymbolInfo } from "../../api/queries";
 import { useMediaQuery } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
 import { useCommPanelStore } from "../../stores/commPanel";
-import { useCell } from "../../stores/layout";
-import { useSelectionStore } from "../../stores/selection";
-import { CloseIcon, ExternalLinkIcon, PenIcon, PinIcon } from "../../ui/icons";
+import { CloseIcon, ExternalLinkIcon, PenIcon } from "../../ui/icons";
 import { BoardSheetTab } from "../board/BoardSheetTab";
 import { Segmented } from "../ui/Segmented";
 import { shouldHandleCommunityEscape, usePageLayerEscape } from "./communityEscape";
@@ -33,12 +30,10 @@ import {
   type SideSheetTab,
   stepSheetPreset,
 } from "./sheetLayout";
-import { SymbolNotesTab } from "./SymbolNotesTab";
 import { useAvailableSheetWidth } from "./useAvailableSheetWidth";
 import "./community.css";
 
 const SHEET_TITLES: Readonly<Record<SideSheetTab, string>> = {
-  symbol: "이 종목",
   news: "소식",
   board: "게시판",
 };
@@ -86,19 +81,12 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
   const sheetDragWidth = useCommPanelStore((s) => s.sheetDragWidth);
   const selectedNewsId = useCommPanelStore((s) => s.selectedNewsId);
   const selectedBoardPostId = useCommPanelStore((s) => s.selectedBoardPostId);
-  const pinnedSymbol = useCommPanelStore((s) => s.pinnedSymbol);
   const setSheetDragWidth = useCommPanelStore((s) => s.setSheetDragWidth);
   const setSheetWidth = useCommPanelStore((s) => s.setSheetWidth);
   const selectNewsItem = useCommPanelStore((s) => s.selectNewsItem);
   const openBoardPost = useCommPanelStore((s) => s.openBoardPost);
   const selectBoardPost = useCommPanelStore((s) => s.selectBoardPost);
-  const setPinnedSymbol = useCommPanelStore((s) => s.setPinnedSymbol);
   const setUnreadNews = useCommPanelStore((s) => s.setUnreadNews);
-
-  const activeCell = useSelectionStore((s) => s.activeCell);
-  const activeSymbol = useCell(activeCell)?.symbol ?? null;
-  const effectiveSymbol = pinnedSymbol ?? activeSymbol;
-  const symbolInfo = useSymbolInfo(tab === "symbol" ? effectiveSymbol : null).data;
 
   const isPush = useMediaQuery(SHEET_PUSH_QUERY);
   const availableWidth = useAvailableSheetWidth({ containerRef });
@@ -189,8 +177,6 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
     setBoardEditorOpen(true);
   };
 
-  const isPinned = pinnedSymbol !== null;
-
   return (
     <aside
       className="comm-sheet phone:hidden"
@@ -224,27 +210,9 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
         <header className="comm-sheet-header">
           <div className="comm-sheet-title-group">
             <h3 className="comm-sheet-title">{SHEET_TITLES[tab]}</h3>
-            {tab === "symbol" && effectiveSymbol && (
-              <div className="comm-symbol-identity">
-                <strong className="comm-symbol-name">{symbolInfo?.name ?? effectiveSymbol}</strong>
-                <span className="comm-symbol-code num">{effectiveSymbol}</span>
-              </div>
-            )}
           </div>
 
           <div className="comm-sheet-actions">
-            {tab === "symbol" && effectiveSymbol && (
-              <button
-                type="button"
-                className="btn-ghost btn-sm"
-                aria-pressed={isPinned}
-                onClick={() => setPinnedSymbol(isPinned ? null : effectiveSymbol)}
-              >
-                <PinIcon size={13} filled={isPinned} />
-                <span>{isPinned ? "고정 해제" : "종목 고정"}</span>
-              </button>
-            )}
-
             {tab === "news" && (
               <button
                 type="button"
@@ -304,7 +272,6 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
         </header>
 
         <div className="comm-sheet-body">
-          {tab === "symbol" && <SymbolNotesTab layout={layout} />}
           {tab === "news" && (
             <NewsTab
               layout={layout}
@@ -348,9 +315,8 @@ export function CommPanel({ layer, containerRef }: CommPanelProps) {
   const tab = useCommPanelStore((s) => s.tab);
   const close = useCommPanelStore((s) => s.close);
 
-  const visible = open && !(layer === "page" && tab === "symbol");
-  usePanelEscape(visible, layer, close);
+  usePanelEscape(open, layer, close);
 
-  if (!visible) return null;
+  if (!open) return null;
   return <RailSideSheet tab={tab} containerRef={containerRef} close={close} />;
 }

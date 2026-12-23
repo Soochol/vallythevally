@@ -6,11 +6,10 @@ import { COMMUNITY_DISCLAIMER } from "../src/api/community";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixtures/community";
 import { SAMPLE_OPS_STATUS } from "./fixtures/operator/opsData";
-import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test, withFirstChart } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { expectInputsReadable, expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
 const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
-const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 
 async function saveEvidence(page: Page, filename: string): Promise<void> {
   await mkdir(EVIDENCE_DIR, { recursive: true });
@@ -19,7 +18,7 @@ async function saveEvidence(page: Page, filename: string): Promise<void> {
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
-test("데스크톱 공통 옆 막대 4묶음·페이지 위 막대, 운영자/비운영자 표시 및 스크린샷", async ({ page, browser, scenario }) => {
+test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/비운영자 표시 및 스크린샷", async ({ page, browser, scenario }) => {
   const community = new CommunityFixture(scenario, {
     roles: ["operator"],
     posts: [
@@ -59,14 +58,12 @@ test("데스크톱 공통 옆 막대 4묶음·페이지 위 막대, 운영자/�
   await expect(rail).toBeVisible();
 
   const pagesGroup = rail.locator('[data-group="pages"]');
-  const pagePanelGroup = rail.locator('[data-group="page-panel"]');
   const commonGroup = rail.locator('[data-group="common"]');
   const settingsGroup = rail.locator('[data-group="settings"]');
   await expect(pagesGroup.getByRole("link")).toHaveCount(8);
   for (const label of ["홈", "차트", "시장 종합", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
     await expect(pagesGroup.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
-  await expect(pagePanelGroup.getByRole("button", { name: "이 종목", exact: true })).toBeVisible();
   for (const label of ["채팅", "소식", "게시판"]) {
     await expect(commonGroup.getByRole("button", { name: label, exact: true })).toBeVisible();
   }
@@ -91,7 +88,6 @@ test("데스크톱 공통 옆 막대 4묶음·페이지 위 막대, 운영자/�
     await page.goto(routePath);
     await expect(page.getByRole("main", { name: mainName, exact: true })).toBeVisible();
     await expect(rail).toBeVisible();
-    await expect(rail.locator('[data-group="page-panel"]')).toHaveCount(0);
 
     const siteToolbar = page.getByRole("toolbar", { name: "사이트 메뉴" });
     const brandLink = siteToolbar.getByRole("link", { name: "tikk", exact: true });
@@ -463,48 +459,22 @@ test("AC4·AC8·AC9: 사이드 시트 두 줄 목록·분류 필터 없음, 글�
   await expect(page.getByTestId("board-list").locator('.bl-mini[data-post-id="op-post-1"]')).toContainText("운영 추천");
 });
 
-test("이 종목 사이드 시트 기본 half·드래그 스냅·작업 영역 축소·레이아웃 미저장·활성 칸 종목 재조회", async ({ page, scenario }) => {
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  const second = { id: "cell-1", link: null, kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
-  scenario.documents.saveLayout({
-    ...layout,
-    revision: layout.revision + 1,
-    windows: [...withFirstChart(layout, { symbol: "005930", venue: "combined" }), second],
-  });
-
-  const community = new CommunityFixture(scenario, {
-    posts: [
-      makeSamplePost({
-        id: "note-samsung",
-        kind: "symbol_note",
-        category: "symbol_note",
-        title: "",
-        body: "삼성전자 외국인 매수세가 강합니다",
-        symbols: ["005930"],
-      }),
-      makeSamplePost({
-        id: "note-hynix",
-        kind: "symbol_note",
-        category: "symbol_note",
-        title: "",
-        body: "SK하이닉스 거래대금 급증 구간입니다",
-        symbols: ["000660"],
-      }),
-    ],
+test("게시판 사이드 시트 기본 half·드래그 스냅·작업 영역 축소·레이아웃 미저장", async ({ page, scenario }) => {
+  new CommunityFixture(scenario, {
+    posts: [makeSamplePost({ id: "drag-post-1", title: "폭 조절 점검 글", body: "끌어서 폭을 바꿉니다." })],
   });
 
   await page.goto("/");
-  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
-  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const workspace = page.getByRole("main", { name: "작업 영역" });
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   const workspaceBefore = (await workspace.boundingBox())!;
 
-  await rail.getByRole("button", { name: "이 종목", exact: true }).click();
+  await rail.getByRole("button", { name: /^게시판/ }).click();
   const panel = page.getByTestId("comm-panel");
   await expect(panel).toBeVisible();
-  await expect(panel).toHaveAttribute("data-panel-kind", "symbol");
+  await expect(panel).toHaveAttribute("data-panel-kind", "board");
   await expect(panel).toHaveAttribute("data-sheet-preset", "half");
   await expect(panel).toHaveAttribute("data-sheet-layout", "split");
   await expect(panel).toHaveAttribute("data-sheet-mode", "push");
@@ -539,23 +509,6 @@ test("이 종목 사이드 시트 기본 half·드래그 스냅·작업 영역 �
   expect(savedLayoutJson).not.toContain("commPanel");
   expect(savedLayoutJson).not.toContain("comm-panel");
   expect(savedLayoutJson).not.toContain("panelWidth");
-
-  await expect(panel).toContainText("삼성전자 외국인 매수세가 강합니다");
-  await expect(panel).not.toContainText("SK하이닉스 거래대금 급증 구간입니다");
-
-  await cell(page, 2).click();
-  await pollSaved(() =>
-    community.postRequests.some((req) => req.kind === "symbol_note" && req.symbol === "000660"),
-  ).toBe(true);
-  await expect(panel).toContainText("SK하이닉스 거래대금 급증 구간입니다");
-  await expect(panel).not.toContainText("삼성전자 외국인 매수세가 강합니다");
-
-  await panel.getByRole("radiogroup", { name: "판 폭" }).getByRole("radio", { name: "절반", exact: true }).click();
-  await expect(panel).toHaveAttribute("data-sheet-layout", "split");
-  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("SK하이닉스 거래대금 급증 구간입니다");
-
-  await cell(page, 1).click();
-  await expect(panel.locator('[data-sheet-pane="detail"]')).toContainText("삼성전자 외국인 매수세가 강합니다");
 });
 
 test("레일 사이드 시트: 한 번에 하나 열림, 3단 폭 프리셋·드래그 스냅·시트별 폭 유지, 1열/2열 전환과 스크린샷", async ({ page, scenario }) => {
@@ -592,22 +545,16 @@ test("레일 사이드 시트: 한 번에 하나 열림, 3단 폭 프리셋·드
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const rail = page.getByRole("navigation", { name: "옆 막대" });
-  const symbolBtn = rail.getByRole("button", { name: "이 종목", exact: true });
   const newsBtn = rail.getByRole("button", { name: /^소식/ });
   const boardBtn = rail.getByRole("button", { name: /^게시판/ });
   const panel = page.getByTestId("comm-panel");
   const railBox = (await rail.boundingBox())!;
 
-  await symbolBtn.click();
-  await expect(panel).toHaveCount(1);
-  await expect(panel).toHaveAttribute("data-panel-kind", "symbol");
-  const symbolBox = (await panel.boundingBox())!;
-  expect(symbolBox.x + symbolBox.width).toBeLessThanOrEqual(railBox.x);
-
   await newsBtn.click();
   await expect(panel).toHaveCount(1);
   await expect(panel).toHaveAttribute("data-panel-kind", "news");
-  await expect(symbolBtn).toHaveAttribute("aria-pressed", "false");
+  const newsBox = (await panel.boundingBox())!;
+  expect(newsBox.x + newsBox.width).toBeLessThanOrEqual(railBox.x);
   await expect(newsBtn).toHaveAttribute("aria-pressed", "true");
   await expect(panel).toHaveAttribute("data-sheet-preset", "narrow");
   await expect(panel).toHaveAttribute("data-sheet-layout", "single");
@@ -709,7 +656,7 @@ test("레일 사이드 시트: 게시판 본문 열람·URL 유지·↗ 페이�
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await rail.getByRole("button", { name: "이 종목", exact: true }).click();
+  await rail.getByRole("button", { name: /^소식/ }).click();
   await expect(panel).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel).toHaveCount(0);

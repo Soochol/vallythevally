@@ -531,9 +531,3 @@ export const BellOffIcon = ({ size = 16 }: P) => (
     <path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5zM10.5 20.5h3M4.5 4.5l15 15" />
   </Icon>
 );
-export const SymbolTagIcon = ({ size = 16 }: P) => (
-  <Icon size={size}>
-    <path d="M4 11.5V5a1 1 0 0 1 1-1h6.5l8.5 8.5-7.5 7.5z" />
-    <circle cx="8.5" cy="8.5" r="1.2" />
-  </Icon>
-);

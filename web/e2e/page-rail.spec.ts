@@ -166,7 +166,6 @@ test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래�
     "ETF",
     "매매 복기",
     "백테스트",
-    "이 종목",
     "채팅",
     "소식",
     "게시판",
@@ -189,7 +188,6 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
     "매매 복기",
     "백테스트",
     "운영",
-    "이 종목",
     "채팅",
     "소식",
     "게시판",
@@ -267,15 +265,12 @@ test("1366×768에서 비운영자 옆 막대는 스크롤 없이 모두 들어�
   }
 });
 
-test("작업 영역과 시장 종합에서 페이지별 패널·구분선만 달라지고 하단 채팅·거래소 세로 위치는 같다", async ({ page }) => {
+test("작업 영역과 시장 종합에서 구분선 수와 하단 채팅·거래소 세로 위치가 같다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(rail(page)).toBeVisible();
 
-  const pagePanel = rail(page).locator('[data-group="page-panel"]');
-  await expect(pagePanel).toHaveCount(1);
-  await expect(pagePanel.getByRole("button", { name: "이 종목", exact: true })).toBeVisible();
-  await expect(rail(page).getByRole("separator")).toHaveCount(2);
+  await expect(rail(page).getByRole("separator")).toHaveCount(1);
 
   const chatButton = rail(page).getByRole("button", { name: /^채팅/ });
   const venueCombo = rail(page).getByRole("combobox", { name: "거래소", exact: true });
@@ -286,7 +281,6 @@ test("작업 영역과 시장 종합에서 페이지별 패널·구분선만 달
   await expect(page).toHaveURL(/\/market$/);
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
 
-  await expect(pagePanel).toHaveCount(0);
   await expect(rail(page).getByRole("separator")).toHaveCount(1);
 
   const marketChatBox = (await chatButton.boundingBox())!;
@@ -352,7 +346,7 @@ test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단�
   await page.goto("/");
   await expect(rail(page).getByRole("button", { name: "시스템 설정", exact: true })).toHaveCount(0);
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByTestId("account-menu-button")).toBeVisible();
-  const current = rail(page).getByRole("button", { name: "이 종목", exact: true });
+  const current = rail(page).getByRole("button", { name: /^소식/ });
   await current.click();
   await expect(current).toHaveAttribute("aria-pressed", "true");
   await expect(current).toHaveCSS("box-shadow", "none");

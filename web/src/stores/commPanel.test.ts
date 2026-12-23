@@ -74,7 +74,7 @@ describe("commPanel store", () => {
     expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
 
     store.setSheetDragWidth(480);
-    store.openTab("symbol");
+    store.openTab("board");
     expect(useCommPanelStore.getState().sheetDragWidth).toBeNull();
 
     store.setSheetDragWidth(480);
@@ -100,12 +100,11 @@ describe("commPanel store", () => {
   });
 
   it("clears only the opened side sheet tab unread count without touching other tabs or chat", () => {
-    const tabs: readonly CommPanelTab[] = ["symbol", "news", "board"];
+    const tabs: readonly CommPanelTab[] = ["news", "board"];
 
     for (const target of tabs) {
       hydrateCommPanelFromStorage();
       const store = useCommPanelStore.getState();
-      store.setUnread("symbol", 2);
       store.setUnread("news", 3);
       store.setUnread("board", 4);
       store.setUnread("chat", 5);
@@ -205,11 +204,9 @@ describe("commPanel store", () => {
     const store = useCommPanelStore.getState();
     store.openTab("board");
     store.setSheetWidth("board", "wide");
-    store.setSheetWidth("symbol", "narrow");
     store.openChat();
     store.setChatRect({ x: 320, y: 80, width: 380, height: 500 });
     store.setChatBadgeMuted(true);
-    store.setPinnedSymbol("005930");
     store.setUnreadNews(5);
     store.setSelectedBoardPostId("post-1");
     store.setImportantBanner({
@@ -226,7 +223,6 @@ describe("commPanel store", () => {
       open: true,
       tab: "board",
       sheetWidths: {
-        symbol: "narrow",
         news: "narrow",
         board: "wide",
       },
@@ -266,7 +262,7 @@ describe("commPanel store", () => {
     );
     expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: false,
-      tab: "symbol",
+      tab: "news",
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatOpen: true,
       chatRect: null,
@@ -279,7 +275,7 @@ describe("commPanel store", () => {
     );
     expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: false,
-      tab: "symbol",
+      tab: "news",
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatOpen: false,
       chatRect: null,
@@ -292,7 +288,7 @@ describe("commPanel store", () => {
     );
     expect(loadPersistedCommPanel(localStorage)).toEqual({
       open: false,
-      tab: "symbol",
+      tab: "news",
       sheetWidths: DEFAULT_SHEET_WIDTHS,
       chatOpen: false,
       chatRect: null,
