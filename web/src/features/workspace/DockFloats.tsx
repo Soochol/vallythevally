@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { workArea } from "../../layout/canvas/geometry";
+import { listInsetBelowArea, workArea } from "../../layout/canvas/geometry";
 import { floatRects } from "../../layout/dock/floats";
 import type { Size } from "../../layout/dock/geometry";
 import type { WindowRef } from "../../layout/kinds";
@@ -77,6 +77,7 @@ export function DockFloats({ dock, windows, refs, area, interaction }: { dock: D
           id={window.id}
           name={name}
           rect={boxes[float.id]!}
+          insetBottom={listInsetBelowArea(window.kind, boxes[float.id]!, room)}
           layer={dock.floats.indexOf(float) + 1}
           panelId={floatPanelId(float.id)}
           overflow={WINDOW_KIND_VIEWS[window.kind].content.overflow}

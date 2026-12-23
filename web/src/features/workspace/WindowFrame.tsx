@@ -15,11 +15,12 @@ export type FrameBindings = {
 
 const HANDLES: readonly ResizeHandle[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 
-export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, bindings, maximized, active, front = false, alwaysOnTop = false, edged = false, surface = "canvas", activeResizeHandle = null, floatId, leaving = false }: {
+export function WindowFrame({ id, name, rect, insetBottom = 0, layer, panelId, overflow, header, bindings, maximized, active, front = false, alwaysOnTop = false, edged = false, surface = "canvas", activeResizeHandle = null, floatId, leaving = false }: {
   surface?: "canvas" | "dock-float";
   id: WindowId;
   name: string;
   rect: Rect;
+  insetBottom?: number;
   layer: number;
   panelId: string;
   overflow: "auto" | "hidden";
@@ -83,7 +84,7 @@ export function WindowFrame({ id, name, rect, layer, panelId, overflow, header, 
     <section ref={frame} data-canvas-window={surface === "canvas" ? id : undefined} data-dock-float={surface === "dock-float" ? id : undefined} data-dock-float-id={floatId} data-leaving={leaving ? "" : undefined} data-kind={kind ?? undefined} data-active-cell={active ? "" : undefined} data-front={front ? "" : undefined} data-active-window={activeWindow ? "" : undefined} data-edged={edged ? "" : undefined} data-always-on-top={alwaysOnTop ? "" : undefined} data-maximized={maximized ? "" : undefined} data-chart-escape-owner={maximized ? "" : undefined} data-symbol-drop-active={dropActive ? "" : undefined} aria-label={`${name} 창`} className="window-frame" style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: layer }}>
       <div className="window-surface">
         <div tabIndex={0} role="group" aria-label={`${name} 창 머리`} data-window-header={id} data-chart-control="" className="window-head" {...bindings.header}>{header}</div>
-        <div id={panelId} className={`window-panel overflow-${overflow}`} />
+        <div id={panelId} className={`window-panel overflow-${overflow}`} style={insetBottom > 0 ? { paddingBottom: insetBottom } : undefined} />
         {dropActive && dragPayload && kind && <SymbolDropOverlay kind={kind} payload={dragPayload} />}
       </div>
       {!maximized && HANDLES.map((handle) => <div key={handle} data-chart-control="" data-resize-handle={handle} data-active-handle={activeResizeHandle === handle ? "" : undefined} aria-label={`${name} 창 크기 ${handle}`} className={`window-resize window-resize-${handle}`} onPointerDown={bindings.resize(handle)} onLostPointerCapture={bindings.header.onLostPointerCapture} />)}

@@ -99,6 +99,10 @@ export const WINDOW_FAMILIES = Object.freeze([
 
 export type WindowFamily = (typeof WINDOW_FAMILIES)[number]["id"];
 
+const LIST_WINDOW_KINDS: ReadonlySet<WindowKind> = new Set<WindowKind>(WINDOW_FAMILIES.find(({ id }) => id === "find")?.kinds);
+
+export const isListWindowKind = (kind: WindowKind): boolean => LIST_WINDOW_KINDS.has(kind);
+
 type SpecKinds<Facet extends keyof WindowKindSpec> = { [K in WindowKind]: (typeof WINDOW_KINDS)[K] extends Record<Facet, unknown> ? K : never }[WindowKind];
 
 export type PinnedSymbolKind = SpecKinds<"pinsSymbol">;
