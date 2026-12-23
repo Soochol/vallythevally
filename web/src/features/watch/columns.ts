@@ -1,11 +1,11 @@
 import {
   LIST_COLUMN_GAP,
   LIST_EDGE,
+  LIST_MARK_WIDTH,
   LIST_NAME_COMFORT,
   LIST_NAME_MIN,
   LIST_PRICE_WIDTH,
   LIST_QUOTE_WIDTH,
-  WATCH_MARK_WIDTH,
 } from "../../layout/listMetrics";
 import { scaleWatchWidth, WATCH_BASE_ROW_FONT_PX, watchMinColumnWidth } from "../../layout/windows/watchSizing";
 import { WATCH_EXTRA_COLUMNS, type WatchExtraColumn } from "../../lib/watchlist";
@@ -21,11 +21,11 @@ export interface WatchFit {
 }
 
 export const columnTemplate = ({ shown, withChange }: WatchFit, rowFontPx: number) =>
-  [`${WATCH_MARK_WIDTH}px`, "minmax(0,1fr)", ...shown.map(() => `${scaleWatchWidth(EXTRA_WIDTH, rowFontPx)}px`), `${quoteWidth(withChange, rowFontPx)}px`].join(" ");
+  [`${LIST_MARK_WIDTH}px`, "minmax(0,1fr)", ...shown.map(() => `${scaleWatchWidth(EXTRA_WIDTH, rowFontPx)}px`), `${quoteWidth(withChange, rowFontPx)}px`].join(" ");
 
 const widthWithName = (nameWidth: number, { shown, withChange }: WatchFit, rowFontPx: number, edgePx: number) =>
   edgePx * 2
-  + WATCH_MARK_WIDTH
+  + LIST_MARK_WIDTH
   + LIST_COLUMN_GAP + nameWidth
   + shown.length * (LIST_COLUMN_GAP + scaleWatchWidth(EXTRA_WIDTH, rowFontPx))
   + LIST_COLUMN_GAP + quoteWidth(withChange, rowFontPx);

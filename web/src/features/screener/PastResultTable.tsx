@@ -102,7 +102,7 @@ const PastResultRow = memo(function PastResultRow({
       onClick={() => onSelect(row)}
       className={`${LIST_PAIR_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)}`}
     >
-      <td className="pl-[var(--win-pad-x)]"><SymbolMark code={row.symbol} name={row.name} size="row" /></td>
+      <td className="pl-[var(--win-pad-x)]"><SymbolMark code={row.symbol} name={row.name} /></td>
       <td className={CELL_AFTER_FIRST}>
         <PairCell
           top={(
@@ -371,7 +371,7 @@ function renderPastBody(
         <div aria-hidden="true">
           {Array.from({ length: 6 }, (_, index) => (
             <div key={index} className="flex h-[var(--row-pair-h)] items-center gap-2 px-3">
-              <span className="size-[var(--mark-row)] flex-none rounded-full bg-raised" />
+              <span className="size-[var(--list-mark)] flex-none rounded-full bg-raised" />
               <span className="h-3 flex-1 rounded-s bg-raised" style={{ maxWidth: `${60 - (index % 3) * 12}%` }} />
               <span className="h-3 w-16 rounded-s bg-raised" />
               <span className="h-4 w-16 rounded-s bg-raised" />

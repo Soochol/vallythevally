@@ -119,7 +119,7 @@ const ResultRow = memo(function ResultRow({
       onContextMenu={desktop ? (e) => { e.preventDefault(); onOpenMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
       className={`${LIST_PAIR_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${diffClass}`}
     >
-      <td className="pl-[var(--win-pad-x)]"><SymbolMark code={row.symbol} name={row.name} size="row" /></td>
+      <td className="pl-[var(--win-pad-x)]"><SymbolMark code={row.symbol} name={row.name} /></td>
       <td className={CELL_AFTER_FIRST}>
         <PairCell bottom={renderTradedContent(row)} top={(
         <button

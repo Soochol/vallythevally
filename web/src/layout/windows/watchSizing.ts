@@ -1,5 +1,5 @@
 import type { DensitySpec } from "../../persist/density";
-import { LIST_COLUMN_GAP, LIST_EDGE, LIST_NAME_MIN, LIST_PRICE_WIDTH, WATCH_MARK_WIDTH } from "../listMetrics";
+import { LIST_COLUMN_GAP, LIST_EDGE, LIST_MARK_WIDTH, LIST_NAME_MIN, LIST_PRICE_WIDTH } from "../listMetrics";
 import type { WatchGrid } from "./watchGrid";
 
 export const WATCH_CELL_LINE_PX = 1;
@@ -10,7 +10,7 @@ export const scaleWatchWidth = (px: number, rowFontPx: number): number =>
 
 export const watchMinColumnWidth = (rowFontPx: number, edgePx: number = LIST_EDGE): number =>
   edgePx * 2
-  + WATCH_MARK_WIDTH
+  + LIST_MARK_WIDTH
   + LIST_COLUMN_GAP + scaleWatchWidth(LIST_NAME_MIN, rowFontPx)
   + LIST_COLUMN_GAP + scaleWatchWidth(LIST_PRICE_WIDTH, rowFontPx);
 
