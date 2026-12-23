@@ -4,15 +4,13 @@ import type { QuoteTotalPoint } from "../../api/generated/QuoteTotalPoint";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import {
   avgTurnoverPerMinAt,
-  barIndexAt,
   barTurnoverPerMinute,
-  buildAvgTurnoverPerMin,
   formatQuoteRatio,
+  formatNetQuoteTotal,
   formatQuoteTotalValue,
+  netQuoteTotal,
   periodMinutes,
   quoteRatioValue,
-  quoteTotalDensity,
-  quoteTotalValue,
   readQuoteRatio,
   turnoverWindowBars,
 } from "./quoteTotals";
@@ -65,24 +63,10 @@ test("주기별 봉 분 수와 20분 이동평균 창 크기를 계산한다", (
   expect(avgTurnoverPerMinAt(sampleBars, 0, "240m")).toBeCloseTo(5_000_000, 3);
 });
 
-test("단위별 총잔량 값과 밀도·소화 시간을 계산하고 분모가 0이면 null을 돌려준다", () => {
-  expect(quoteTotalValue("shares", "ask", SAMPLE_PT)).toBe(60_000);
-  expect(quoteTotalValue("shares", "bid", SAMPLE_PT)).toBe(110_000);
-  expect(quoteTotalValue("won", "ask", SAMPLE_PT)).toBe(12_000_000_000);
-  expect(quoteTotalValue("won", "bid", SAMPLE_PT)).toBe(22_000_000_000);
-
-  expect(quoteTotalValue("density", "ask", SAMPLE_PT)).toBeCloseTo(10_000_000_000, 3);
-  expect(quoteTotalValue("density", "bid", SAMPLE_PT)).toBeCloseTo(20_000_000_000, 3);
-
-  const avgTurnover = 2_000_000_000;
-  expect(quoteTotalValue("turnover", "ask", SAMPLE_PT, avgTurnover)).toBeCloseTo(5.0, 6);
-  expect(quoteTotalValue("turnover", "bid", SAMPLE_PT, avgTurnover)).toBeCloseTo(10.0, 6);
-
-  expect(quoteTotalDensity(5_000_000_000, 0)).toBeNull();
-  expect(quoteTotalValue("density", "ask", { ...SAMPLE_PT, askSpanPpm: 0 })).toBeNull();
-  expect(quoteTotalValue("turnover", "ask", SAMPLE_PT, 0)).toBeNull();
-  expect(quoteTotalValue("turnover", "ask", SAMPLE_PT, undefined)).toBeNull();
-  expect(quoteTotalValue("turnover", "ask", { ...SAMPLE_PT, askSpanPpm: 0 }, avgTurnover)).toBeNull();
+test("총잔량 값은 두 단위 모두 매도에서 매수를 뺀 값이다", () => {
+  expect(netQuoteTotal("shares", SAMPLE_PT)).toBe(-50_000);
+  expect(netQuoteTotal("won", SAMPLE_PT)).toBe(-10_000_000_000);
+  expect(netQuoteTotal("shares", { ...SAMPLE_PT, ask: 110_000, bid: 60_000 })).toBe(50_000);
 });
 
 test("분당 거래대금 이동평균은 첫 봉 구간과 날짜 경계를 이어서 계산한다", () => {
@@ -95,28 +79,17 @@ test("분당 거래대금 이동평균은 첫 봉 구간과 날짜 경계를 이
   ];
   expect(barTurnoverPerMinute(bars[0]!, 5)).toBe(100_000_000);
 
-  const avgs = buildAvgTurnoverPerMin(bars, "5m");
-  expect(avgs[0]).toBeCloseTo(100_000_000, 3);
-  expect(avgs[1]).toBeCloseTo(150_000_000, 3);
-  expect(avgs[2]).toBeCloseTo(200_000_000, 3);
-  expect(avgs[3]).toBeCloseTo(250_000_000, 3);
-  expect(avgs[4]).toBeCloseTo(350_000_000, 3);
-
-  for (let i = 0; i < bars.length; i++) {
-    expect(avgTurnoverPerMinAt(bars, i, "5m")).toBeCloseTo(avgs[i]!, 3);
-    expect(barIndexAt(bars, bars[i]!.t)).toBe(i);
-  }
-  expect(barIndexAt(bars, (T0 - 60) as UnixSeconds)).toBe(-1);
+  [100_000_000, 150_000_000, 200_000_000, 250_000_000, 350_000_000].forEach((expected, i) => {
+    expect(avgTurnoverPerMinAt(bars, i, "5m")).toBeCloseTo(expected, 3);
+  });
 });
 
-test("단위별 범례 서식을 만든다", () => {
+test("단위별 범례 서식은 매도가 많으면 +, 매수가 많으면 −를 붙인다", () => {
   expect(formatQuoteTotalValue("shares", 61_287)).toBe("6만");
   expect(formatQuoteTotalValue("won", 12_340_000_000)).toBe("123억");
-  expect(formatQuoteTotalValue("density", 1_234_000_000)).toBe("12.3억/1%");
-  expect(formatQuoteTotalValue("turnover", 12.36)).toBe("12.4분/1%");
-  expect(formatQuoteTotalValue("turnover", 0)).toBe("0.0분/1%");
-  expect(formatQuoteTotalValue("density", null)).toBe("—");
-  expect(formatQuoteTotalValue("turnover", null)).toBe("—");
+  expect(formatNetQuoteTotal("shares", 61_287)).toBe("+6만");
+  expect(formatNetQuoteTotal("won", -12_340_000_000)).toBe("−123억");
+  expect(formatNetQuoteTotal("shares", 0)).toBe(formatQuoteTotalValue("shares", 0));
 });
 
 test("호가비 판독과 포맷은 한쪽·양쪽 0을 구분한다", () => {
