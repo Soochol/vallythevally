@@ -799,8 +799,16 @@
     min-height: 200px;
   }
 
+  .board-editor-body {
+    padding-inline: var(--ui-dlg-pad);
+  }
+
   .board-editor-foot .board-disclaimer {
     flex-basis: 100%;
     order: 1;
+  }
+
+  .board-editor-cancel {
+    margin-left: auto;
   }
 }

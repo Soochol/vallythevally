@@ -280,7 +280,7 @@ export function PostEditorDialog({ open, initialSymbol, onClose, onCreated }: Po
           )}
           <p className="board-disclaimer">{COMMUNITY_DISCLAIMER}</p>
           <TextLimitCount length={body.length} max={BODY_MAX} />
-          <button type="button" className="btn-ghost" disabled={submitting} onClick={onClose}>취소</button>
+          <button type="button" className="btn-ghost board-editor-cancel" disabled={submitting} onClick={onClose}>취소</button>
           <button
             type="submit"
             className="btn-primary"
