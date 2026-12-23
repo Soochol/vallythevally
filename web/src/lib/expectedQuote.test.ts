@@ -90,3 +90,22 @@ describe("전일 종가", () => {
     expect(changeFrom(tradedAt(at("15:30:00", YESTERDAY), { price: 0 }))).toBeUndefined();
   });
 });
+
+describe("당일 거래량이 0인 시세", () => {
+  const untraded = (t: number, patch: Partial<Quote> = {}): Quote => tradedAt(t, { volume: 0, tradedMillionWon: 0, source: "polled", ...patch });
+  const changeAt = (quote: Quote, clock: string, patch: Partial<ExpectedQuoteContext> = {}, date = TODAY): number | undefined => quoteAtExpected(quote, { price: 35_700, t: at(clock, date) }, context(patch))?.change;
+
+  test("시각이 예상체결가보다 늦거나 09:00 뒤여도 체결 시각으로 보지 않고 예상체결가를 쓴다", () => {
+    expect(changeAt(untraded(at("09:00:05"), { change: 0 }), "08:59:58", { nxtEnabled: false })).toBe(300);
+    expect(changeAt(untraded(at("09:00:05")), "08:59:58")).toBe(700);
+    expect(changeAt(untraded(at("15:31:00"), { change: 0 }), "15:29:58", { nxtEnabled: false })).toBe(300);
+  });
+
+  test("거래량이 생긴 첫 체결부터는 쓰지 않는다", () => {
+    expect(changeAt(untraded(at("09:00:05"), { volume: 1 }), "08:59:58")).toBeUndefined();
+  });
+
+  test("전날 받은 예상체결가는 쓰지 않는다", () => {
+    expect(changeAt(untraded(at("08:00:00")), "15:29:58", {}, YESTERDAY)).toBeUndefined();
+  });
+});

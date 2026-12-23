@@ -209,6 +209,23 @@ describe("동시호가 예상체결가", () => {
     expect(book.get(CODE).quote).toMatchObject({ price: 35_800, source: "expected" });
   });
 
+  test("09:00 뒤 첫 체결 전에 목록을 떠났다 돌아와 거래량 0인 시세를 다시 조회해도 예상체결가를 유지하고 첫 체결에 끝난다", async () => {
+    const { book, release, expected, endExpected, trade, poll } = await openBook(false);
+    const untraded = (clock: string) => traded(clock, 35_400, { change: 0, changeRate: 0, volume: 0, tradedMillionWon: 0, source: "polled" });
+    await poll(untraded("08:54:50"));
+    expected("08:59:58", 35_700);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    endExpected();
+    book.lease([CODE]);
+    await vi.advanceTimersByTimeAsync(0);
+    await poll(untraded("09:00:05"));
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, change: 300, source: "expected" }, stale: false });
+    const first = traded("09:00:20", 35_650);
+    trade(first);
+    expect(book.get(CODE)).toEqual({ quote: first, limited: false, stale: false });
+  });
+
   test("다른 거래소의 예상체결가는 버리고, 거래소를 바꾸면 받은 예상체결가를 지운다", async () => {
     const { book, expected, trade, poll } = await openBook();
     trade(traded("08:49:59", 35_400));

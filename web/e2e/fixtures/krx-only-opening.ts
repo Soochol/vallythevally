@@ -50,9 +50,10 @@ export interface OpeningOptions {
   readonly keyless?: boolean;
   readonly venue?: Venue;
   readonly watched?: readonly string[];
+  readonly otherList?: { readonly name: string; readonly symbols: readonly string[] };
 }
 
-function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = tradingMs("15:30:00") - DAY_MS, venue = "combined", watched = [ETF] }: OpeningOptions): void {
+function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, lastTradeMs = tradingMs("15:30:00") - DAY_MS, venue = "combined", watched = [ETF], otherList }: OpeningOptions): void {
   const lastTradeAt = lastTradeMs / 1000;
   hub.rejects.set(ETF, "not_collected");
   kiwoom.accounts[KEY_ONE.appKey] = ACCOUNT_NUMBER;
@@ -82,7 +83,7 @@ function prepare({ scenario, kiwoom, hub }: OpeningRig, { nxtEnabled = false, la
     placement: { v: 1, dock: { root: split(0.2, group("cell-0"), split(0.3, group("book"), split(0.5, group("order"), group(watchlist.id)))), floats: [] }, canvas: null },
     revision: saved.revision + 1,
   });
-  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [...watched] }] });
+  scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "L", name: "기본", symbols: [...watched] }, ...(otherList ? [{ id: "M", name: otherList.name, symbols: [...otherList.symbols] }] : [])] });
   scenario.reply(`/api/symbols/${ETF}`, { body: { code: ETF, name: "KODEX 200", kind: "etf", market: "kospi", nxtEnabled } });
   scenario.on(
     (url) => url.pathname === "/api/quotes",

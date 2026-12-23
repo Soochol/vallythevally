@@ -127,6 +127,34 @@ test.describe("정규장 중 VI", () => {
 test.describe("휴대폰의 장 시작 동시호가", () => {
   test.use({ ...PHONE, clockStart: tradingStamp("08:55:00") });
 
+  test("09:00 뒤 첫 체결 전에 다른 목록을 보고 돌아와도 예상체결가를 유지하고 첫 체결에 체결가로 바뀐다", async ({ page, scenario, kiwoom, hub }) => {
+    await page.clock.install({ time: scenario.now });
+    const phone = await openPhoneOpening({ page, scenario, kiwoom, hub }, "watch", { nxtEnabled: false, otherList: { name: "다른 목록", symbols: [BALANCE_HOLDING] } });
+    sendBook(phone, "08:59:58", 35_700, 35_700);
+    await expectPhonePrice(phone, "35,700* 예상체결", "+0.85%");
+    await page.clock.fastForward(tradingMs("09:00:10") - scenario.now);
+    scenario.on(
+      (url) => url.pathname === "/api/quotes",
+      (request) => {
+        const symbols = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",").filter(Boolean);
+        return { body: symbols.map((symbol) => ({ symbol, price: 35_400, change: 0, changeRate: 0, volume: 0, tradedMillionWon: 0, t: tradingMs("09:00:05") / 1000, source: "polled", venue: "combined" })) };
+      },
+    );
+    const openList = async (name: string) => {
+      await page.getByRole("button", { name: /^목록 고르기/ }).click();
+      await page.getByRole("menuitemradio", { name: new RegExp(`^${name}`) }).click();
+    };
+    await openList("다른 목록");
+    await expect(phone.row).toHaveCount(0);
+    await expect(page.locator(`li[data-code="${BALANCE_HOLDING}"] .phone-stock-row-price`)).toHaveText("35,400");
+    await openList("기본");
+    await expect(phone.row.locator(".phone-stock-row-price")).toBeVisible();
+    await expect(phone.row).not.toContainText("885억");
+    await expectPhonePrice(phone, "35,700* 예상체결", "+0.85%");
+    sendTrade(phone, "09:00:20", 35_650, 50_000);
+    await expectPhonePrice(phone, "35,650", "+0.71%");
+  });
+
   for (const { screen, label } of [{ screen: "watch", label: "관심종목" }, { screen: "rank", label: "순위" }] as const) {
     for (const { name, id, options, expectedRate, tradedRate, trade } of PHONE_STOCKS) {
       test(`휴대폰 ${label} 줄의 ${name}이 예상체결가와 *로 바뀌고 첫 체결에 체결가로 돌아간다`, async ({ page, scenario, kiwoom, hub }) => {
