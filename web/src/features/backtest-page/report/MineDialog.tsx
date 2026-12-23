@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { StrategySummary } from "../../../api/generated/StrategySummary";
 import { runBacktest } from "../../../api/backtest";
 import type { BacktestResult } from "../../../api/generated/BacktestResult";
@@ -29,6 +29,16 @@ export function MineDialog({ strategies, curveOf, onPin, onRunning, onClose }: P
   const [session] = useState(newId);
   const [overlaying, setOverlaying] = useState(false);
   const { list, openedId, armed, note, refresh, disarm } = strategies;
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+  const closeSelf = () => {
+    if (shown.current) onClose();
+  };
   useEffect(() => {
     disarm();
     void refresh();
@@ -48,7 +58,7 @@ export function MineDialog({ strategies, curveOf, onPin, onRunning, onClose }: P
       }
       onPin(strategy.name, response.result, strategy.source);
       strategies.setNote({ tone: "ok", text: `「${strategy.name}」을 겹쳤습니다` });
-      onClose();
+      closeSelf();
     } catch (error: unknown) {
       strategies.setNote({ tone: "error", text: error instanceof Error ? error.message : "겹쳐 보지 못했습니다" });
     } finally {
@@ -85,7 +95,7 @@ export function MineDialog({ strategies, curveOf, onPin, onRunning, onClose }: P
                     type="button"
                     className="bt-mine-open"
                     aria-label={`${summary.name} 열기`}
-                    onClick={() => void strategies.open(summary.id).then((done) => done && onClose())}
+                    onClick={() => void strategies.open(summary.id).then((done) => done && closeSelf())}
                   >
                     <span className="bt-mine-curve">{curve && <Sparkline values={curve} />}</span>
                     <span className="bt-mine-text">

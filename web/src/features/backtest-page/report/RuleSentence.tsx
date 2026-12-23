@@ -10,6 +10,7 @@ interface Props {
   located: Located | null;
   startedFrom: Located | null;
   current: boolean;
+  waiting: boolean;
   onTune: (next: Located) => void;
 }
 
@@ -96,7 +97,7 @@ function NumberChip({ dial, text, initial, current, onSet }: { dial: Dial; text:
 const literalsOf = (built: RuleSentence | null) =>
   new Map((built?.sentences ?? []).flatMap((sentence) => sentence.parts.flatMap((part) => (part.kind === "number" && part.slot.kind === "literal" ? [[part.slot.key, part.value] as const] : []))));
 
-export function RuleSentenceView({ analysis, located, startedFrom, current, onTune }: Props) {
+export function RuleSentenceView({ analysis, located, startedFrom, current, waiting, onTune }: Props) {
   const summary = analysis?.ok ? analysis.summary : null;
   const bar = barUnitOf(located ? (periodIn(located) ?? "1D") : "1D", (analysis?.ok ? analysis.strategy.minute : false) ?? false);
   const fresh = located !== null && current;
@@ -106,17 +107,18 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, onTu
   const shown = built ?? kept;
   const before = useMemo(() => literalsOf(summary && startedFrom ? ruleSentence(startedFrom.source, summary, startedFrom, bar) : null), [summary, startedFrom, bar]);
   if (!shown || !located) return null;
+  const live = current && !waiting;
   const initials = new Map(startedFrom?.params.map((param) => [keyOf(param), param.value] as const));
   const byId = new Map(located.params.map((param) => [param.id, param]));
   const paramChip = (id: number, label: string, key: string) => {
     const param = byId.get(id);
     if (!param) return <span key={key}>{label}</span>;
     const dial = { name: nameOfParam(param), value: param.value, low: param.low, high: param.high, step: stepOf(param), line: lineOf(located.source, param.range.start) };
-    return <NumberChip key={key} dial={dial} text={label} initial={initials.get(keyOf(param)) ?? param.value} current={current} onSet={(value) => onTune(setParamValue(located, id, value))} />;
+    return <NumberChip key={key} dial={dial} text={label} initial={initials.get(keyOf(param)) ?? param.value} current={live} onSet={(value) => onTune(setParamValue(located, id, value))} />;
   };
   const literalChip = (slot: Extract<Slot, { kind: "literal" }>, value: number, label: string, key: string) => {
     const dial = { name: slot.label, value, low: slot.low, high: slot.high, step: slot.step, line: lineOf(located.source, slot.range.start) };
-    return <NumberChip key={key} dial={dial} text={label} initial={before.get(slot.key) ?? value} current={current} onSet={(next) => onTune(setLiteral(located, slot.range, next))} />;
+    return <NumberChip key={key} dial={dial} text={label} initial={before.get(slot.key) ?? value} current={live} onSet={(next) => onTune(setLiteral(located, slot.range, next))} />;
   };
   const part = (item: Part, at: number) => {
     if (item.kind === "text") return <span key={at}>{item.text}</span>;
@@ -139,7 +141,7 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, onTu
         {shown.absent.length > 0 && (
           <li className="bt-rule-adds">
             {EXITS.filter((exit) => shown.absent.includes(exit.call)).map((exit) => (
-              <button key={exit.call} type="button" className="btn btn-sm" disabled={!current} onClick={() => add(exit.call)}>
+              <button key={exit.call} type="button" className="btn btn-sm" disabled={!live} onClick={() => add(exit.call)}>
                 {exit.label} 넣기
               </button>
             ))}

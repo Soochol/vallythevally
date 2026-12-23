@@ -39,6 +39,10 @@ export function versus(b: BacktestBenchmark): Versus[] {
   });
 }
 
+const INDEX_ONLY = new Set(["indexTotal", "indexCagr"]);
+
+export const indexOnly = (group: SheetGroup): SheetGroup => ({ ...group, rows: group.rows.filter((row) => INDEX_ONLY.has(row.key)) });
+
 export function benchmarkGroup(b: BacktestBenchmark): SheetGroup {
   return { key: "benchmark", label: `벤치마크 · ${b.name}`, rows: MEASURES.map((measure) => ({ key: measure.key, label: measure.label(b.name), value: measure.format(measure.read(b)) })) };
 }

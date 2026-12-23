@@ -207,3 +207,13 @@ test("not과 or는 뜻을 뒤집거나 잇고, and와 섞인 or는 요약으로 
 test("문장에 나오지 않는 param은 따로 알려 준다", () => {
   expect(read('n = param(3, 1, 5, step=1, label="안 씀")\nbuy(when=close > open)\n').unplaced).toEqual([0]);
 });
+
+test("문장으로 못 읽은 청산 호출도 코드에 있으니 넣자고 하지 않는다", () => {
+  const rule = read('strategy("a")\nbuy(when=close > sma(close, 20))\nstop_loss(+8)\n');
+  expect(rule.absent).not.toContain("stop_loss");
+  expect(rule.absent).toContain("take_profit");
+});
+
+test("주석과 따옴표 안의 청산 이름은 코드에 있는 것으로 치지 않는다", () => {
+  expect(read('strategy("stop_loss(8)")\nbuy(when=close > sma(close, 20))\n# take_profit(20)\n').absent).toEqual(["stop_loss", "take_profit", "trailing_stop", "time_stop"]);
+});

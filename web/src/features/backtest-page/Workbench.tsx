@@ -2,14 +2,16 @@ import { useId } from "react";
 import type { BacktestBenchmark } from "../../api/generated/BacktestBenchmark";
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import { DialogFrame } from "../../ui/DialogParts";
-import { benchmarkGroup } from "./benchmark";
+import { benchmarkGroup, indexOnly } from "./benchmark";
 import { direction, metricGroups } from "./compare";
 import type { Check, WindowReturn } from "./workbench";
 
-export function MetricSheet({ metrics, benchmark }: { metrics: BacktestMetrics; benchmark: BacktestBenchmark | null }) {
-  const groups = benchmark ? [...metricGroups(metrics), benchmarkGroup(benchmark)] : metricGroups(metrics);
+export function MetricSheet({ metrics, benchmark, idle }: { metrics: BacktestMetrics; benchmark: BacktestBenchmark | null; idle: boolean }) {
+  const whole = benchmark ? [...metricGroups(metrics), benchmarkGroup(benchmark)] : metricGroups(metrics);
+  const groups = !idle ? whole : benchmark ? [indexOnly(benchmarkGroup(benchmark))] : [];
   return (
     <section className="bt-section" aria-label="지표 전체">
+      {idle && <p className="bt-muted">매매가 한 번도 없어 전략 지표는 없습니다.</p>}
       {groups.map((group) => (
         <section key={group.key} className="bt-sheet-group" aria-label={group.label} data-group={group.key}>
           <h3 className="bt-sheet-title">{group.label}</h3>
@@ -27,7 +29,7 @@ export function MetricSheet({ metrics, benchmark }: { metrics: BacktestMetrics; 
   );
 }
 
-export function MetricsDrawer({ metrics, benchmark, onClose }: { metrics: BacktestMetrics; benchmark: BacktestBenchmark | null; onClose: () => void }) {
+export function MetricsDrawer({ metrics, benchmark, idle, onClose }: { metrics: BacktestMetrics; benchmark: BacktestBenchmark | null; idle: boolean; onClose: () => void }) {
   const titleId = useId();
   return (
     <DialogFrame variant="drawer" solid panelClassName="bt-dialog bt-metrics-drawer" labelledBy={titleId} onClose={onClose} width="w-[min(560px,calc(100vw-24px))] h-full">
@@ -38,7 +40,7 @@ export function MetricsDrawer({ metrics, benchmark, onClose }: { metrics: Backte
         </button>
       </div>
       <div className="bt-dialog-body">
-        <MetricSheet metrics={metrics} benchmark={benchmark} />
+        <MetricSheet metrics={metrics} benchmark={benchmark} idle={idle} />
       </div>
     </DialogFrame>
   );

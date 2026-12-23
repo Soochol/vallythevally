@@ -30,7 +30,12 @@ test("MDD는 작을수록 좋은 칸이고, 칸이 하나뿐이면 판정하지 
   expect(metricText("sharpe", 1.234)).toBe("1.23");
 });
 
-test("색 단계는 가운데에서 멀수록 진하고 좋은 쪽이 up이다", () => {
-  const shaded = shades(grid([[0, 0.05, 0.1]]), "cagr");
-  expect(shaded[0]).toEqual([{ level: 4, dir: "down" }, { level: 1, dir: "up" }, { level: 4, dir: "up" }]);
+test("수익률 칸의 방향 색은 값의 부호를 따르고 진하기는 크기를 따른다", () => {
+  expect(shades(grid([[0.04, 0.2, 0.4]]), "cagr")[0]).toEqual([{ level: 1, dir: "up" }, { level: 2, dir: "up" }, { level: 4, dir: "up" }]);
+  expect(shades(grid([[-0.1, 0, 0.05]]), "cagr")[0]).toEqual([{ level: 4, dir: "down" }, { level: 1, dir: "flat" }, { level: 2, dir: "up" }]);
+});
+
+test("부호가 없는 MDD 칸은 방향 색 없이 크기만 칠한다", () => {
+  const cells: Grid = [[{ ...base, maxDrawdown: 0.1 }, { ...base, maxDrawdown: 0.4 }]];
+  expect(shades(cells, "mdd")[0]).toEqual([{ level: 1, dir: "size" }, { level: 4, dir: "size" }]);
 });

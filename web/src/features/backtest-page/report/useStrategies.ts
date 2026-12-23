@@ -124,7 +124,7 @@ export function useStrategies(source: string, result: BacktestResult | null, onO
     }
   };
   const state: SaveState = opened === null ? "new" : opened.source === source ? "saved" : "changed";
-  return { state, openedId: opened?.id ?? null, list, busy, note, armed, disarm: () => setArmed(null), setNote, refresh, save, open, read, duplicate, remove };
+  return { state, opened, reopen: remember, openedId: opened?.id ?? null, list, busy, note, armed, disarm: () => setArmed(null), setNote, refresh, save, open, read, duplicate, remove };
 }
 
 export type Strategies = ReturnType<typeof useStrategies>;

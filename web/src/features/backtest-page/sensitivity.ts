@@ -32,26 +32,20 @@ export function emptyGrid(columns: number, rows: number): Grid {
 
 export interface Shade {
   level: number;
-  dir: "up" | "down";
+  dir: "up" | "down" | "flat" | "size";
 }
 
+const SIGNLESS: ReadonlySet<SweepMetric> = new Set<SweepMetric>(["mdd"]);
+
 export function shades(grid: Grid, metric: SweepMetric): Array<Array<Shade | null>> {
-  const scores = grid.flat().flatMap((m) => {
-    const v = m && metricValue(metric, m);
-    return v === null || v === undefined ? [] : [score(metric, v)];
-  });
-  if (scores.length === 0) return grid.map((row) => row.map(() => null));
-  const lo = Math.min(...scores);
-  const hi = Math.max(...scores);
-  const mid = (lo + hi) / 2;
-  const half = (hi - lo) / 2 || 1;
+  const read = (m: BacktestMetrics | null) => (m ? metricValue(metric, m) : null);
+  const peak = Math.max(...grid.flat().map((m) => Math.abs(read(m) ?? 0)), Number.EPSILON);
   return grid.map((row) =>
     row.map((m) => {
-      const v = m && metricValue(metric, m);
-      if (v === null || v === undefined) return null;
-      const s = score(metric, v);
-      const level = Math.min(4, Math.max(1, Math.ceil((Math.abs(s - mid) / half) * 4)));
-      return { level, dir: s >= mid ? "up" : "down" };
+      const value = read(m);
+      if (value === null) return null;
+      const level = Math.min(4, Math.max(1, Math.ceil((Math.abs(value) / peak) * 4)));
+      return { level, dir: SIGNLESS.has(metric) ? "size" : value > 0 ? "up" : value < 0 ? "down" : "flat" };
     }),
   );
 }

@@ -135,6 +135,14 @@
   color: var(--text-3);
 }
 
+.bt-results[data-stale] :is(.page-section-title, .page-part-title) {
+  color: var(--text-3);
+}
+
+.bt-preview[data-stale] .bt-preview-cell {
+  color: var(--text-3);
+}
+
 .bt-headline-lead {
   margin: 0;
   color: var(--text-2);
@@ -1379,4 +1387,20 @@ li[data-tone="bad"] .bt-trust-mark {
 
 .bt-report .bt-sweep-grid tbody td[data-dir="down"][data-level="4"] {
   background-color: color-mix(in srgb, var(--down) 42%, var(--bg));
+}
+
+.bt-report .bt-sweep-grid tbody td[data-dir="size"][data-level="1"] {
+  background-color: color-mix(in srgb, var(--text) 4%, var(--bg));
+}
+
+.bt-report .bt-sweep-grid tbody td[data-dir="size"][data-level="2"] {
+  background-color: color-mix(in srgb, var(--text) 8%, var(--bg));
+}
+
+.bt-report .bt-sweep-grid tbody td[data-dir="size"][data-level="3"] {
+  background-color: color-mix(in srgb, var(--text) 13%, var(--bg));
+}
+
+.bt-report .bt-sweep-grid tbody td[data-dir="size"][data-level="4"] {
+  background-color: color-mix(in srgb, var(--text) 18%, var(--bg));
 }

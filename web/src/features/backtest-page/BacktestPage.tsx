@@ -11,7 +11,8 @@ import { MonthlyHeatmap } from "./MonthlyHeatmap";
 import { readDraft, writeDraft } from "./draft";
 import { SpeechPanel, type SpeechRequest } from "./SpeechPanel";
 import { SweepPanel } from "./SweepPanel";
-import { nameOf, newId, setName } from "./drawer";
+import { nameOf, newId, readOpened, setName, type Opened } from "./drawer";
+import type { SpeechMode } from "./offline";
 import { fetchBacktestCandidates, fetchBacktestVerdict, runBacktest } from "../../api/backtest";
 import { failureText } from "./failureText";
 import { RunDiffPanel, RunHistoryRail, type RunCompareTarget } from "./RunDiff";
@@ -41,26 +42,44 @@ import { TopBar } from "./report/TopBar";
 import { TradeSection } from "./report/TradeSection";
 import { TrustSection } from "./report/TrustSection";
 import { useStrategies } from "./report/useStrategies";
+import { hasNoTrades } from "./report/headline";
+import { useLasting } from "./useLasting";
 import "./backtestPage.css";
 
 const HISTORY = 30;
+const STALE_MARK_DELAY_MS = 1500;
+
+type PickKind = SpeechMode | "open";
+
+interface Earlier {
+  source: string;
+  reopen?: Opened | null;
+}
 
 export function BacktestPage() {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const [source, setSource] = useState(readDraft);
-  const [history, setHistory] = useState<string[]>([]);
-  const replace = (next: string) => {
+  const [history, setHistory] = useState<Earlier[]>([]);
+  const change = (next: string, leaving: Omit<Earlier, "source">) => {
     if (next === source) return;
     forgetTuning();
-    setHistory((h) => [...h, source].slice(-HISTORY));
+    setHistory((h) => [...h, { source, ...leaving }].slice(-HISTORY));
     setSource(next);
   };
+  const replace = (next: string) => change(next, {});
+  const switchStrategy = (next: string) => change(next, { reopen: readOpened() });
+  const startNew = (next: string) => {
+    switchStrategy(next);
+    strategies.reopen(null);
+  };
+  const pick = (next: string, kind: PickKind) => (kind === "new" ? startNew(next) : kind === "open" ? switchStrategy(next) : replace(next));
   const undo = () => {
     const previous = history.at(-1);
     if (previous === undefined) return;
     setHistory((h) => h.slice(0, -1));
     forgetTuning();
-    setSource(previous);
+    setSource(previous.source);
+    if (previous.reopen !== undefined) strategies.reopen(previous.reopen);
   };
   const service = useLanguageService();
   const analysis = useMemo(() => service?.analyze(source) ?? null, [service, source]);
@@ -75,7 +94,7 @@ export function BacktestPage() {
   const minuteRun = useMinuteRun(source, plan);
   const minuteLocated = useMemo(() => (minute && analysis?.ok ? locate(source, analysis.source) : null), [minute, analysis, source]);
   const run = minute
-    ? { phase: minuteRun.phase, result: minuteRun.result, cached: false, diagnostics: minuteRun.diagnostics, located: minuteLocated, resultSource: minuteRun.resultSource, failure: minuteRun.failure, adopt: (_: Located) => undefined }
+    ? { phase: minuteRun.phase, result: minuteRun.result, cached: false, diagnostics: minuteRun.diagnostics, located: minuteLocated, resultSource: minuteRun.resultSource, failure: minuteRun.failure, resultLocated: null, adopt: (_: Located) => undefined }
     : server;
   useEffect(() => writeDraft(source), [source]);
   const [formatTick, setFormatTick] = useState(0);
@@ -95,7 +114,15 @@ export function BacktestPage() {
     setSource(next.source);
   };
   const diagnostics = analysis ? analysis.diagnostics : run.phase === "invalid" ? run.diagnostics : [];
-  const stale = run.result !== null && run.resultSource !== source && (diagnostics.length > 0 || (run.phase === "invalid" && (minute || !server.pending)));
+  const written = useMemo(() => (analysis?.ok ? locate(source, analysis.source) : null), [analysis, source]);
+  const spelled = current ? run.located : written;
+  const outdated = run.result !== null && run.resultSource !== source;
+  const coming = minute
+    ? minuteRun.fresh && minuteRun.phase !== "failed" && minuteRun.phase !== "invalid"
+    : server.pending && !server.cancelled && (auto || server.phase === "running");
+  const arriving = outdated && diagnostics.length === 0 && coming;
+  const overdue = useLasting(arriving, STALE_MARK_DELAY_MS);
+  const stale = outdated && (!arriving || overdue);
   const runStore = useMemo(() => getRunStore(), []);
   const [compareSession] = useState(newId);
   const [runs, setRuns] = useState<ExperimentRun[]>([]);
@@ -109,7 +136,7 @@ export function BacktestPage() {
   const activeName = nameOf(source);
   const currentFingerprint = useMemo(() => codeFingerprint(source), [source]);
   const [sweepTerrain, setSweepTerrain] = useState<{ source: string; summary: TerrainSummary } | null>(null);
-  const terrain = sweepTerrain?.source === source ? sweepTerrain.summary : null;
+  const terrain = sweepTerrain?.source === run.resultSource ? sweepTerrain.summary : null;
   const result = run.result;
   const [verdictSession] = useState(newId);
   const [candidatesSession] = useState(newId);
@@ -184,7 +211,7 @@ export function BacktestPage() {
   const [speech, setSpeech] = useState<SpeechRequest | null>(null);
   const tradeStepper = useRef<((by: 1 | -1) => void) | null>(null);
   const openHotkeySheet = useSelectionStore((s) => s.openHotkeySheet);
-  const strategies = useStrategies(source, run.resultSource === source ? run.result : null, replace, desktop);
+  const strategies = useStrategies(source, run.resultSource === source ? run.result : null, switchStrategy, desktop);
   const curveStore = useRef(new Map<string, number[]>());
   useEffect(() => {
     if (run.result && run.resultSource !== null) curveStore.current.set(nameOf(run.resultSource), run.result.equity.map((point) => point.equity));
@@ -330,7 +357,7 @@ export function BacktestPage() {
         canUndo={history.length > 0}
         candidatesState={candidatesState}
         onFocus={setFocus}
-        onPickSource={replace}
+        onPickSource={pick}
         onUndo={undo}
         onEdit={edit}
         onTune={tune}
@@ -404,7 +431,7 @@ export function BacktestPage() {
                 onFormat={format}
               />
             )}
-            <div className="bt-results" role="region" aria-label="백테스트 결과">
+            <div className="bt-results" role="region" aria-label="백테스트 결과" data-stale={stale ? "" : undefined}>
               {firstProblem && (
                 <div className="bt-banner bt-banner-warning bt-problem" role="note">
                   <span>
@@ -431,8 +458,8 @@ export function BacktestPage() {
                 ) : (
                   <EmptyState title={minute ? "분봉을 받으면 결과가 나옵니다" : "아직 결과가 없습니다"}>{minute ? "아래에서 종목을 정하고 분봉을 받으세요." : "코드를 고치면 바로 다시 계산합니다."}</EmptyState>
                 )}
-                <RuleSentenceView analysis={analysis} located={run.located} startedFrom={tunedFrom?.located ?? null} current={current} onTune={tune} />
-                <SpeechPanel variant="report" source={source} request={speech} onApply={replace} onFocusCode={startEditing} />
+                <RuleSentenceView analysis={analysis} located={run.located ? (spelled ?? run.located) : null} startedFrom={tunedFrom?.located ?? null} current={spelled !== null} waiting={arriving && !current} onTune={tune} />
+                <SpeechPanel variant="report" source={source} request={speech} onApply={pick} onFocusCode={startEditing} />
                 {plan && (
                   <MinutePanel
                     plan={plan}
@@ -479,14 +506,16 @@ export function BacktestPage() {
                   {!minute && run.located && (
                     <SweepPanel
                       source={source}
-                      params={run.located.params}
-                      current={current}
+                      written={spelled}
+                      params={(spelled ?? run.located).params}
                       neighbors={hasTrades ? (verdictReport?.neighbors ?? null) : null}
+                      neighborParams={(run.resultLocated ?? run.located).params}
+                      outdated={outdated}
                       checking={!serverVerdict || serverVerdict.status === "loading"}
                       onTerrain={(summary) => setSweepTerrain(summary ? { source, summary } : null)}
                       onApply={(x, y) => {
-                        if (!run.located) return;
-                        const moved = setParamValue(run.located, x.id, x.value);
+                        if (!spelled) return;
+                        const moved = setParamValue(spelled, x.id, x.value);
                         edit(y ? setParamValue(moved, y.id, y.value) : moved);
                       }}
                     />
@@ -509,7 +538,7 @@ export function BacktestPage() {
         <NewStrategyDialog
           analyze={analyze}
           onPick={(picked) => {
-            replace(picked);
+            startNew(picked);
             setDialog(null);
           }}
           onSay={(sentence) => {
@@ -517,7 +546,7 @@ export function BacktestPage() {
             setDialog(null);
           }}
           onWriteCode={(picked) => {
-            replace(picked);
+            startNew(picked);
             setDialog(null);
             setCodeOpen(true);
           }}
@@ -533,7 +562,7 @@ export function BacktestPage() {
           onClose={() => setDialog(null)}
         />
       )}
-      {dialog === "metrics" && result && <MetricsDrawer metrics={result.metrics} benchmark={result.benchmark} onClose={() => setDialog(null)} />}
+      {dialog === "metrics" && result && <MetricsDrawer metrics={result.metrics} benchmark={result.benchmark} idle={hasNoTrades(result)} onClose={() => setDialog(null)} />}
       {dialog === "keys" && (
         <KeySheet
           onAllKeys={() => {

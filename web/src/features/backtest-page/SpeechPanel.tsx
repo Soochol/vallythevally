@@ -60,7 +60,7 @@ const REPORT_EXAMPLES: readonly string[] = ["손절 10%로 바꿔줘", "최대 3
 interface Props {
   source: string;
   canUndo?: boolean;
-  onApply: (next: string) => void;
+  onApply: (next: string, mode: SpeechMode) => void;
   onUndo?: () => void;
   variant?: "sheet" | "report";
   request?: SpeechRequest | null;
@@ -132,7 +132,7 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
           return;
         }
         setOutcome({ understood: [], unread: [], diff: [], ai: aiNote(response) });
-        setTurn({ kind: "preview", source: response.source, diff: diffLines(asked, response.source), attempts: response.attempts, askedFrom: asked });
+        setTurn({ kind: "preview", mode, source: response.source, diff: diffLines(asked, response.source), attempts: response.attempts, askedFrom: asked });
       })
       .catch((error: unknown) => {
         setTurn({ kind: "idle" });
@@ -165,11 +165,11 @@ export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant 
       return;
     }
     setOutcome({ understood: result.understood, unread: result.unread, diff: result.ok ? diffLines(source, result.source) : [], ai: null });
-    if (result.ok) onApply(result.source);
+    if (result.ok) onApply(result.source, mode);
   };
   const applyPreview = () => {
     if (turn.kind !== "preview" || turn.askedFrom !== source) return;
-    onApply(turn.source);
+    onApply(turn.source, turn.mode);
     setOutcome({ understood: [], unread: [], diff: turn.diff, ai: turn.attempts > 1 ? `AI가 고쳤습니다(${turn.attempts}번째 답이 컴파일 검사를 통과)` : "AI가 고쳤습니다" });
     setTurn({ kind: "idle" });
   };

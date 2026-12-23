@@ -115,6 +115,12 @@ export function setParamValue(located: Located, id: number, value: number): Loca
   return { ...next, params: next.params.map((p) => (p.id === id ? { ...p, value } : p)) };
 }
 
+export function shapeOf(located: Located, ids: ReadonlyArray<number>): string | null {
+  const blanks = ids.map((id) => located.params.find((param) => param.id === id)?.range);
+  if (!blanks.every((range) => range !== undefined)) return null;
+  return [...blanks].sort((a, b) => b!.start - a!.start).reduce((text, range) => `${text.slice(0, range!.start)}\u0000${text.slice(range!.end)}`, located.source);
+}
+
 export function setLiteral(located: Located, range: Range, value: number): Located {
   const old = located.source.slice(range.start, range.end);
   const text = formatNumber(value);

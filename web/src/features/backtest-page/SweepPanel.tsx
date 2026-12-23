@@ -5,21 +5,25 @@ import type { SweepAxis } from "../../api/generated/SweepAxis";
 import { largestFirst, previewCells } from "./report/neighborMap";
 import type { NeighborCell } from "./verdict";
 import { failureText } from "./failureText";
+import { shapeOf, type Located } from "./codeText";
 import { emptyGrid, metricText, metricValue, shades, SWEEP_METRICS, verdict, type Grid, type SweepMetric } from "./sensitivity";
 import { terrainOfSweep, type TerrainSummary } from "./verdict";
 import { newId } from "./drawer";
 
 interface Props {
   source: string;
+  written: Located | null;
   params: (BacktestParamSpec & { value: number })[];
-  current: boolean;
   neighbors: NeighborCell[] | null;
+  neighborParams: (BacktestParamSpec & { value: number })[];
+  outdated: boolean;
   checking: boolean;
   onApply: (x: { id: number; value: number }, y: { id: number; value: number } | null) => void;
   onTerrain?: (terrain: TerrainSummary | null) => void;
 }
 
 interface SweepMap {
+  basis: string | null;
   x: SweepAxis;
   y: SweepAxis | null;
   grid: Grid;
@@ -28,18 +32,22 @@ interface SweepMap {
 
 const nameOf = (param: BacktestParamSpec) => param.label ?? param.name ?? `param ${param.id + 1}`;
 
-export function SweepPanel({ source, params, current, neighbors, checking, onApply, onTerrain }: Props) {
+const axesOf = (map: Pick<SweepMap, "x" | "y">) => [map.x.id, ...(map.y ? [map.y.id] : [])];
+
+export function SweepPanel({ source, written, params, neighbors, neighborParams, outdated, checking, onApply, onTerrain }: Props) {
   const [session] = useState(newId);
   const [xId, setXId] = useState<number | null>(null);
   const [yId, setYId] = useState<number | null>(null);
   const [metric, setMetric] = useState<SweepMetric>("cagr");
   const [map, setMap] = useState<SweepMap | null>(null);
+  const shownMap = map && (written === null || shapeOf(written, axesOf(map)) === map.basis) ? map : null;
+  const current = written !== null;
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [state, setState] = useState<{ tone: "info" | "error"; text: string } | null>(null);
   const [running, setRunning] = useState(false);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
-  const terrain = useMemo(() => (params.length > 0 && map ? terrainOfSweep(map.grid, metric, map.x, map.y) : null), [params.length, map, metric]);
+  const terrain = useMemo(() => (params.length > 0 && shownMap ? terrainOfSweep(shownMap.grid, metric, shownMap.x, shownMap.y) : null), [params.length, shownMap, metric]);
   const onTerrainRef = useRef(onTerrain);
   useEffect(() => {
     onTerrainRef.current = onTerrain;
@@ -67,7 +75,7 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
         if (event.kind === "started") {
           total = event.cells;
           setProgress({ done: 0, total });
-          setMap({ x: event.x, y: event.y, grid: emptyGrid(event.x.values.length, event.y?.values.length ?? 1), errors: 0 });
+          setMap({ basis: written ? shapeOf(written, axesOf(event)) : null, x: event.x, y: event.y, grid: emptyGrid(event.x.values.length, event.y?.values.length ?? 1), errors: 0 });
         } else if (event.kind === "cell") {
           done += 1;
           setProgress({ done, total });
@@ -93,18 +101,19 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
   };
   const cancel = () => controller.current?.abort();
   const valueOf = (id: number) => params.find((param) => param.id === id)?.value;
-  const shaded = map ? shades(map.grid, metric) : null;
-  const judged = map ? verdict(map.grid, metric, map.x, map.y) : null;
+  const fits = (id: number, value: number) => params.some((param) => param.id === id && value >= param.low && value <= param.high);
+  const shaded = shownMap ? shades(shownMap.grid, metric) : null;
+  const judged = shownMap ? verdict(shownMap.grid, metric, shownMap.x, shownMap.y) : null;
   return (
     <section className="bt-sweep" aria-label="감도 지도">
       <div className="bt-sweep-head">
         <h2 className="bt-section-title page-part-title">{judged === null ? "다른 숫자였다면 어땠을까요" : judged.kind === "plateau" ? "둘레 값도 비슷하게 나왔습니다" : "한 값에서만 잘 나왔습니다"}</h2>
         <span className="bt-muted">칸마다 그 숫자로 다시 돌린 값입니다. 떼어 둔 구간은 빼고 셈하며, 누르면 그 값으로 바뀝니다.</span>
       </div>
-      {!map &&
+      {!shownMap &&
         (neighbors ? (
-          <div className="bt-preview" role="group" aria-label="바로 둘레 값" data-rows={neighbors.some((cell) => cell.dy !== 0) ? 3 : 1}>
-            {previewCells(neighbors, params).map((cell) => (
+          <div className="bt-preview" data-stale={outdated ? "" : undefined} role="group" aria-label="바로 둘레 값" data-rows={neighbors.some((cell) => cell.dy !== 0) ? 3 : 1}>
+            {previewCells(neighbors, neighborParams).map((cell) => (
               <button
                 key={cell.key}
                 type="button"
@@ -114,7 +123,7 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
                 aria-current={cell.current ? "true" : undefined}
                 aria-label={cell.where ? `${cell.where}: ${cell.text}` : cell.text}
                 title={cell.where ?? undefined}
-                disabled={!current || cell.move === null}
+                disabled={!current || outdated || cell.move === null}
                 onClick={() => cell.move && onApply(cell.move.x, cell.move.y)}
               >
                 {cell.text}
@@ -126,9 +135,9 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
             {checking ? "둘레 값을 확인하고 있습니다." : "전체 지도를 계산하면 여기에 보입니다."}
           </div>
         ))}
-      {!map && neighbors && params.length > 0 && (
+      {!shownMap && neighbors && neighborParams.length > 0 && (
         <p className="bt-muted">
-          가로는 {nameOf(params[0]!)}{params[1] ? `, 세로는 ${nameOf(params[1])}` : ""}입니다. 테두리가 지금 값입니다.
+          가로는 {nameOf(neighborParams[0]!)}{neighborParams[1] ? `, 세로는 ${nameOf(neighborParams[1])}` : ""}입니다. {outdated ? "고치기 전 결과의 둘레 값입니다." : "테두리가 지금 값입니다."}
         </p>
       )}
       <div className="bt-sweep-controls">
@@ -174,13 +183,13 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
             전체 지도 계산
           </button>
         )}
-        {progress && (
+        {progress && (running || !map || shownMap) && (
           <span className="bt-muted bt-num" role="progressbar" aria-label="계산 진행" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
             {progress.done}/{progress.total}칸
           </span>
         )}
       </div>
-      {state && (
+      {state && (running || !map || shownMap) && (
         <p className={state.tone === "info" ? "bt-muted" : "bt-banner bt-banner-warning"} role="status" aria-label="계산 상태">
           {state.text}
         </p>
@@ -190,15 +199,15 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
           {judged.text}
         </p>
       )}
-      {map && shaded && (
+      {shownMap && shaded && (
         <div className="bt-sweep-scroll">
-          <table className="bt-sweep-grid" aria-label={`${map.y ? `${map.y.label} × ` : ""}${map.x.label} 감도`}>
+          <table className="bt-sweep-grid" aria-label={`${shownMap.y ? `${shownMap.y.label} × ` : ""}${shownMap.x.label} 감도`}>
             <thead className="sr-only">
               <tr>
                 <th scope="col">
-                  <span className="sr-only">{map.y ? `${map.y.label} ↓ · ${map.x.label} →` : map.x.label}</span>
+                  <span className="sr-only">{shownMap.y ? `${shownMap.y.label} ↓ · ${shownMap.x.label} →` : shownMap.x.label}</span>
                 </th>
-                {map.x.values.map((v) => (
+                {shownMap.x.values.map((v) => (
                   <th key={v} scope="col">
                     <span className="sr-only">{v}</span>
                   </th>
@@ -206,26 +215,26 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
               </tr>
             </thead>
             <tbody>
-              {(map.y ? largestFirst(map.y.values) : [0]).map((cy) => (
+              {(shownMap.y ? largestFirst(shownMap.y.values) : [0]).map((cy) => (
                 <tr key={cy}>
                   <th scope="row" className="bt-num">
-                    {map.y ? map.y.values[cy] : ""}
+                    {shownMap.y ? shownMap.y.values[cy] : ""}
                   </th>
-                  {map.grid[cy]!.map((cell, cx) => {
+                  {shownMap.grid[cy]!.map((cell, cx) => {
                     const value = cell ? metricValue(metric, cell) : null;
                     const shade = shaded[cy]?.[cx] ?? null;
-                    const where = map.y ? `${map.x.label} ${map.x.values[cx]}, ${map.y.label} ${map.y.values[cy]}` : `${map.x.label} ${map.x.values[cx]}`;
-                    const here = map.x.values[cx] === valueOf(map.x.id) && (!map.y || map.y.values[cy] === valueOf(map.y.id));
+                    const where = shownMap.y ? `${shownMap.x.label} ${shownMap.x.values[cx]}, ${shownMap.y.label} ${shownMap.y.values[cy]}` : `${shownMap.x.label} ${shownMap.x.values[cx]}`;
+                    const here = shownMap.x.values[cx] === valueOf(shownMap.x.id) && (!shownMap.y || shownMap.y.values[cy] === valueOf(shownMap.y.id));
                     return (
                       <td key={cx} data-dir={shade?.dir} data-level={shade?.level} data-best={judged && judged.x === cx && judged.y === cy ? "" : undefined} data-current={here ? "" : undefined}>
                         {cell ? (
                           <button
                             type="button"
                             className="bt-num"
-                            disabled={!current}
+                            disabled={!current || !fits(shownMap.x.id, shownMap.x.values[cx]!) || (shownMap.y !== null && !fits(shownMap.y.id, shownMap.y.values[cy]!))}
                             aria-label={`${where}: ${metricText(metric, value)}`}
                             aria-current={here ? "true" : undefined}
-                            onClick={() => onApply({ id: map.x.id, value: map.x.values[cx]! }, map.y ? { id: map.y.id, value: map.y.values[cy]! } : null)}
+                            onClick={() => onApply({ id: shownMap.x.id, value: shownMap.x.values[cx]! }, shownMap.y ? { id: shownMap.y.id, value: shownMap.y.values[cy]! } : null)}
                           >
                             {metricText(metric, value)}
                           </button>
@@ -241,7 +250,7 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
             <tfoot aria-hidden="true">
               <tr>
                 <td />
-                {map.x.values.map((v) => (
+                {shownMap.x.values.map((v) => (
                   <td key={v} className="bt-num">
                     {v}
                   </td>
@@ -249,7 +258,7 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
               </tr>
               <tr>
                 <td />
-                <td colSpan={map.x.values.length}>{map.y ? `가로 ${map.x.label}, 세로 ${map.y.label}` : map.x.label}</td>
+                <td colSpan={shownMap.x.values.length}>{shownMap.y ? `가로 ${shownMap.x.label}, 세로 ${shownMap.y.label}` : shownMap.x.label}</td>
               </tr>
             </tfoot>
           </table>

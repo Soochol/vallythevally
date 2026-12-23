@@ -30,6 +30,8 @@ export interface RuleSentence {
 
 export const barUnitOf = (period: PeriodCode | null, minute: boolean): BarUnit => (minute ? "봉" : period === "1D" ? "일" : period === "1W" ? "주" : period === "1M" ? "달" : "봉");
 
+const QUOTED_OR_REMARK = /"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|#[^\n]*/g;
+
 type Call = Statement & { kind: "call" };
 
 interface Program {
@@ -168,7 +170,7 @@ export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummar
 
   const sentences = [...buys, ...sells, ...leaving, ...holdings];
   const placed = new Set([...sentences, ...asides].flatMap((sentence) => sentence.parts.flatMap((part) => (part.kind === "number" && part.slot.kind === "param" ? [part.slot.id] : []))));
-  const stated = new Set(statements?.flatMap((statement) => (statement.kind === "call" ? [statement.call.name] : [])) ?? []);
-  const absent = program ? EXITS.filter((exit) => !stated.has(exit.call)).map((exit) => exit.call) : [];
+  const code = source.replace(QUOTED_OR_REMARK, " ");
+  const absent = program ? EXITS.filter((exit) => !new RegExp(`\\b${exit.call}\\s*\\(`).test(code)).map((exit) => exit.call) : [];
   return { sentences, asides, absent, unplaced: (located?.params ?? []).map((param) => param.id).filter((id) => !placed.has(id)) };
 }
