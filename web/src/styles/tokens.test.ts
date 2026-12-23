@@ -264,6 +264,14 @@ for (const theme of THEME_KEYS) {
       expect(hueDistance(toOklch(color("--tile-down")).h, toOklch(color("--candle-down")).h), `${theme} --tile-down`).toBeLessThanOrEqual(2);
     });
 
+    it("가장 진한 타일 위에서 타일 글자가 4.5:1 이상이다", () => {
+      const strongest = 0.82;
+      for (const side of ["up", "down"] as const) {
+        const tile = over({ ...color(`--tile-${side}`), a: strongest }, color("--page-bg"));
+        expect(contrastRatio(color(`--tile-ink-${side}`), tile), `${theme} --tile-ink-${side}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
+    });
+
     it("십자선·데이터 위 글자·격자·날짜 구분선은 OKLCH 257°에서 5° 안에 있다", () => {
       for (const name of ["--crosshair", "--on-data", "--grid", "--grid-h", "--day-sep"] as const) {
         expect(hueDistance(toOklch(color(name)).h, COOL_GRAY_HUE), `${theme} ${name}`).toBeLessThanOrEqual(5);

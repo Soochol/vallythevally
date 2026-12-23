@@ -215,8 +215,8 @@ test("1440 통합 지도에서 같은 테마 가로 이웃 타일 간격은 1px 
   expect(metrics.crossTheme.length).toBeGreaterThan(0);
   for (const gap of metrics.sameTheme) expect(gap).toBeLessThanOrEqual(1.05);
   for (const gap of metrics.crossTheme) expect(gap).toBeGreaterThanOrEqual(2.95);
-  expect(metrics.nameFont).toEqual({ size: 13, weight: 500 });
-  expect(metrics.rateFont).toEqual({ size: 12, weight: 500 });
+  expect(metrics.nameFont).toEqual({ size: 14, weight: 500 });
+  expect(metrics.rateFont).toEqual({ size: 13, weight: 400 });
 });
 
 test("등락률순 배치에서 가로세로 비 4:1을 넘는 타일은 72개 중 4개 이하다", async ({ page, scenario }) => {
@@ -230,36 +230,18 @@ test("등락률순 배치에서 가로세로 비 4:1을 넘는 타일은 72개 �
   expect(stretched).toBeLessThanOrEqual(4);
 });
 
-test("리스트 탭은 여덟 테마를 24px 초밀집 행과 등락 강도 헤더로 렌더링하고 첫 줄이 y=211 이하에 놓인다", async ({ page, scenario }) => {
+test("리스트 탭은 여덟 테마를 왼쪽에 두고 고른 테마의 종목만 34px 줄로 보인다", async ({ page, scenario }) => {
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap?view=list");
-  await expect(main(page).locator(".hm-list-group")).toHaveCount(8);
-  await expect(main(page).locator(".hm-list-row")).toHaveCount(72);
+  await expect(main(page).locator(".hm-theme-item")).toHaveCount(8);
+  await expect(main(page).locator(".hm-list-row")).toHaveCount(9);
   const rowBox = (await main(page).locator(".hm-list-row").first().boundingBox())!;
-  expect(rowBox.height).toBeLessThanOrEqual(25);
-  expect(rowBox.y).toBeLessThanOrEqual(211);
-  await expect(main(page).locator(".hm-list-head").first()).toHaveAttribute("data-level", /^[0-3]$/);
-
-  const boxes = await main(page).locator(".hm-list-group").evaluateAll((nodes) =>
-    nodes.map((node) => {
-      const r = node.getBoundingClientRect();
-      return { x: Math.round(r.x), y: r.y, bottom: r.bottom };
-    }),
-  );
-  const byColumn = new Map<number, { y: number; bottom: number }[]>();
-  for (const box of boxes) {
-    const col = byColumn.get(box.x) ?? [];
-    col.push({ y: box.y, bottom: box.bottom });
-    byColumn.set(box.x, col);
-  }
-  const stacked = [...byColumn.values()].filter((col) => col.length >= 2);
-  expect(stacked.length).toBeGreaterThan(0);
-  for (const col of stacked) {
-    col.sort((a, b) => a.y - b.y);
-    for (let i = 1; i < col.length; i += 1) {
-      expect(Math.abs(col[i]!.y - col[i - 1]!.bottom)).toBeLessThanOrEqual(1);
-    }
-  }
+  const itemBox = (await main(page).locator(".hm-theme-item").first().boundingBox())!;
+  expect(rowBox.height).toBe(34);
+  expect(itemBox.height).toBe(34);
+  expect(itemBox.x + itemBox.width).toBeLessThan(rowBox.x);
+  const clipped = await main(page).locator(".hm-theme-name, .hm-list-name").evaluateAll((nodes) => nodes.filter((node) => node.scrollWidth > node.clientWidth).map((node) => node.textContent));
+  expect(clipped).toEqual([]);
 });
 
 test("2560×1440에서 본문이 스테이지 폭을 채우고 통합 지도와 확대 지도가 남은 높이를 채운다", async ({ page, scenario }) => {
@@ -281,21 +263,19 @@ test("2560×1440에서 본문이 스테이지 폭을 채우고 통합 지도와 
   expect(Math.abs((stageBox.y + stageBox.height) - (zoomMapBox.y + zoomMapBox.height))).toBeLessThanOrEqual(8);
 });
 
-test("리스트가 화면보다 길면 스테이지가 세로로 스크롤돼 마지막 종목까지 보인다", async ({ page, scenario }) => {
-  await page.setViewportSize({ width: 1024, height: 600 });
+test("종목 표가 화면보다 길면 표만 스크롤돼 마지막 종목까지 보이고 테마 목록과 열 머리는 제자리에 있다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1280, height: 480 });
   seedWideBoard(scenario, wideTable());
   await page.goto("/heatmap?view=list");
-  await expect(main(page).locator(".hm-list-row")).toHaveCount(72);
+  await expect(main(page).locator(".hm-list-row")).toHaveCount(9);
+  const topOf = async (selector: string) => (await main(page).locator(selector).first().boundingBox())!.y;
+  const before = [await topOf(".hm-theme-item"), await topOf(".hm-theme-cols"), await topOf(".hm-toolbar")];
 
-  const stage = main(page);
-  const metrics = await stage.evaluate((el) => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
-  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
-
-  const lastRow = stage.locator(".hm-list-row").last();
+  const lastRow = main(page).locator(".hm-list-row").last();
   await lastRow.scrollIntoViewIfNeeded();
-  const scrollTop = await stage.evaluate((el) => el.scrollTop);
-  expect(scrollTop).toBeGreaterThan(0);
-  const stageBox = (await stage.boundingBox())!;
+  expect(await main(page).locator(".hm-theme-table").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  expect([await topOf(".hm-theme-item"), await topOf(".hm-theme-cols"), await topOf(".hm-toolbar")]).toEqual(before);
+  const stageBox = (await main(page).boundingBox())!;
   const lastRowBox = (await lastRow.boundingBox())!;
   expect(lastRowBox.y + lastRowBox.height).toBeLessThanOrEqual(stageBox.y + stageBox.height + 1);
 });
@@ -311,17 +291,14 @@ async function scrollToolbarScroller(page: Page) {
       }
     }
     const overview = head.querySelector<HTMLElement>(".hm-overview")!;
-    const chips = head.querySelector<HTMLElement>(".hm-overview-chips")!;
     const toolbar = head.querySelector<HTMLElement>(".hm-toolbar")!;
     const viewTop = scroller === document.scrollingElement ? 0 : scroller.getBoundingClientRect().top + scroller.clientTop;
     const restingOffset = head.getBoundingClientRect().top - viewTop;
     const beforeOverviewTop = overview.getBoundingClientRect().top;
-    const beforeChipsTop = chips.getBoundingClientRect().top;
     const beforeToolbarTop = toolbar.getBoundingClientRect().top;
     scroller.scrollTop = scroller.scrollHeight;
     const rect = head.getBoundingClientRect();
     const overviewRect = overview.getBoundingClientRect();
-    const chipsRect = chips.getBoundingClientRect();
     const toolbarRect = toolbar.getBoundingClientRect();
     const hitsOn = (el: HTMLElement) => {
       const r = el.getBoundingClientRect();
@@ -335,7 +312,6 @@ async function scrollToolbarScroller(page: Page) {
       restingOffset,
       gap: Math.abs(rect.top - viewTop),
       overviewShift: Math.abs(overviewRect.top - beforeOverviewTop),
-      chipsShift: Math.abs(chipsRect.top - beforeChipsTop),
       toolbarShift: Math.abs(toolbarRect.top - beforeToolbarTop),
       coveredByBar: hitsOn(overview) && hitsOn(toolbar),
       alpha: Math.min(alphaOf(head), alphaOf(overview), alphaOf(toolbar)),
@@ -345,14 +321,12 @@ async function scrollToolbarScroller(page: Page) {
 
 async function expectToolbarPinned(page: Page) {
   await expect(main(page).locator(".hm-overview")).toBeVisible();
-  await expect(main(page).locator(".hm-overview-chips")).toBeVisible();
   await expect(main(page).locator(".hm-toolbar")).toBeVisible();
   const pinned = await scrollToolbarScroller(page);
   expect(pinned.scrolledPastBar).toBeGreaterThan(40);
   expect(pinned.gap).toBeLessThanOrEqual(1);
   if (pinned.restingOffset <= 1) {
     expect(pinned.overviewShift).toBeLessThanOrEqual(1);
-    expect(pinned.chipsShift).toBeLessThanOrEqual(1);
     expect(pinned.toolbarShift).toBeLessThanOrEqual(1);
   }
   expect(pinned.coveredByBar).toBe(true);

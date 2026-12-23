@@ -1,18 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
+import { readout, valueGroup } from "./fixtures/heatmap-view";
 import { cell, expect, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
-const VALUE_BUTTON: Record<string, string> = { "테마 순서": "정렬", "종목 정렬": "정렬", 배치: "배치", "칸 크기": "칸 크기", "색 범위": "색 범위" };
-async function valueGroup(page: Page, name: string) {
-  const button = VALUE_BUTTON[name]!;
-  const dialog = page.getByRole("dialog", { name: button, exact: true });
-  if (!(await dialog.isVisible())) await main(page).getByRole("button", { name: new RegExp(`^${button}`) }).click();
-  return dialog.getByRole("group", { name });
-}
 const group = (page: Page, name: string) => main(page).getByRole("region", { name: `${name} 지도` });
 const tile = (page: Page, code: string) => main(page).locator(`.hm-tile[data-code="${code}"]`);
 const legend = (page: Page) => main(page).getByRole("img", { name: /^색 범위/ });
@@ -36,7 +30,7 @@ test("테마마다 타일 지도가 보이고 칸 색이 등락률 부호를 따
   await expect(legend(page)).toHaveAttribute("title", /칸 색 = 등락률/);
   await expect(legend(page)).toHaveAttribute("title", /시세 없음/);
   await expect(main(page).getByRole("button", { name: "보기 설정" })).toHaveCount(0);
-  for (const label of ["정렬", "배치", "칸 크기", "색 범위"]) await expect(main(page).getByRole("button", { name: new RegExp(`^${label}`) })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: "보기", exact: true })).toBeVisible();
   const big = (await tile(page, "005930").boundingBox())!;
   const small = (await tile(page, "000660").boundingBox())!;
   expect(big.width * big.height).toBeGreaterThan(small.width * small.height);
@@ -55,7 +49,6 @@ test("색 범위를 ±3으로 바꾸면 범례와 칸 색이 바뀌고 주소에
   await expect(tile(page, "000660")).toHaveAttribute("data-strong", "false");
   await page.reload();
   await expect(legend(page)).toHaveAccessibleName("색 범위 −3%에서 +3%");
-  await expect(main(page).getByRole("button", { name: "색 범위 ±3%" })).toBeVisible();
   await expect((await valueGroup(page, "색 범위")).getByRole("button", { name: "±3%" })).toHaveAttribute("aria-pressed", "true");
 });
 
@@ -133,12 +126,14 @@ test("테마 머리에 거래대금 가중 평균과 거래대금 합, 상승·�
   await expect(summary).toContainText("대장주 삼성전자");
   await expect(tile(page, "005930")).not.toHaveAttribute("title", /.+/);
   await tile(page, "005930").hover();
-  const card = page.getByRole("tooltip");
+  const card = readout(page);
   await expect(card).toContainText("삼성전자");
-  await expect(card).toContainText("005930");
-  await expect(card.getByText("등락률", { exact: true }).locator("xpath=following-sibling::dd[1]")).toHaveText("+2.00%");
-  await expect(card.getByText("거래대금", { exact: true }).locator("xpath=following-sibling::dd[1]")).toHaveText("3,000억");
-  await expect(card.getByText("반도체 안 비중", { exact: true }).locator("xpath=following-sibling::dd[1]")).toHaveText("60.0%");
+  await expect(card).toContainText("+2.00%");
+  await expect(card).toContainText("3,000억");
+  await expect(card).toContainText("반도체 안 60.0%");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await expect(card).toBeEmpty();
 });
 
 test("테마 순서는 기본이 가중 평균 등락률 높은 순이고 바꾸면 주소에 남는다", async ({ page, scenario }) => {

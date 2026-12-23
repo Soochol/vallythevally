@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatPercent } from "../../lib/format";
-import { needsStrongInk, rateFill, themeFill } from "../../lib/heat/colors";
+import { needsStrongInk, rateFill, rateSide, themeFill } from "../../lib/heat/colors";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { ExpandIcon } from "../../ui/icons";
 import { boardRows, type SnapshotRow } from "./arrange";
@@ -65,10 +65,6 @@ const AtlasExpandedCell = memo(function AtlasExpandedCell({
   );
   const dimmed = useMemo(() => dimmedCodesForTheme(section.title, rows, query), [section.title, rows, query]);
   const bodySize = useMemo(() => ({ w: cell.bodyWidth, h: cell.bodyHeight }), [cell.bodyWidth, cell.bodyHeight]);
-  const cardOrigin = useMemo(
-    () => ({ x: cell.rect.x, y: cell.rect.y + cell.headHeight, w: layoutW, h: layoutH }),
-    [cell.rect.x, cell.rect.y, cell.headHeight, layoutW, layoutH],
-  );
 
   const weighted = section.theme.summary?.weightedRate ?? null;
   const weightedText = weighted === null ? "–" : formatPercent(weighted);
@@ -98,7 +94,7 @@ const AtlasExpandedCell = memo(function AtlasExpandedCell({
           onClick={() => onZoom(section.key)}
         >
           <span className="hm-atlas-head-name">{section.title}</span>
-          <span className="hm-atlas-head-rate">{weightedText}</span>
+          <span className="hm-atlas-head-rate" data-side={weighted === null ? "none" : rateSide(weighted)}>{weightedText}</span>
           <ExpandIcon size={10} />
         </button>
       ) : (
@@ -119,7 +115,6 @@ const AtlasExpandedCell = memo(function AtlasExpandedCell({
           mapWidth={cell.bodyWidth}
           mapHeight={cell.bodyHeight}
           measuredSize={bodySize}
-          cardOrigin={cardOrigin}
           fill
           edit={edit}
         />
@@ -175,6 +170,7 @@ const AtlasCollapsedCell = memo(function AtlasCollapsedCell({
         type="button"
         className="hm-atlas-agg"
         data-zoom-trigger={section.key}
+        data-side={weighted === null ? "none" : rateSide(weighted)}
         data-strong={weighted !== null && needsStrongInk(weighted, range)}
         data-dim={dimmed ? "true" : undefined}
         aria-label={`${section.title} ${weightedText} 확대`}

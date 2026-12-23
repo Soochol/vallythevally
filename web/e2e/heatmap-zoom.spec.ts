@@ -1,18 +1,12 @@
 import { undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
+import { readout, valueGroup } from "./fixtures/heatmap-view";
 import { expect, pollSaved, test, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
-const VALUE_BUTTON: Record<string, string> = { "테마 순서": "정렬", "종목 정렬": "정렬", 배치: "배치", "칸 크기": "칸 크기", "색 범위": "색 범위" };
-async function valueGroup(page: Page, name: string) {
-  const button = VALUE_BUTTON[name]!;
-  const dialog = page.getByRole("dialog", { name: button, exact: true });
-  if (!(await dialog.isVisible())) await main(page).getByRole("button", { name: new RegExp(`^${button}`) }).click();
-  return dialog.getByRole("group", { name });
-}
 const overview = (page: Page) => main(page).getByRole("region", { name: "히트맵 요약" });
 const tile = (page: Page, code: string) => main(page).locator(`.hm-tile[data-code="${code}"]`);
 const table = (): HeatmapTable => structuredClone(HEATMAP_TABLE);
@@ -55,7 +49,7 @@ async function countOverviewRenders(page: Page): Promise<void> {
   });
 }
 
-test("요약 띠가 상승·하락 수와 강한·약한 테마를 보이고 시세 프레임이 와도 다시 그려지지 않는다", async ({ page, scenario }) => {
+test("요약 줄이 상승·하락 수와 가장 많이 움직인 테마를 보이고 시세 프레임이 와도 다시 그려지지 않는다", async ({ page, scenario }) => {
   const rows = table();
   seedHeatmapThemes(scenario, rows);
   await countOverviewRenders(page);
@@ -64,7 +58,6 @@ test("요약 띠가 상승·하락 수와 강한·약한 테마를 보이고 시
   await expect(overview(page)).toContainText("▲2");
   await expect(overview(page)).toContainText("▼2");
   await expect(overview(page)).toContainText("지주");
-  await expect(overview(page)).toContainText("반도체");
   await pollSaved(() => watched(scenario, "000660")).toBe(true);
 
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
@@ -81,13 +74,12 @@ test("요약 띠가 상승·하락 수와 강한·약한 테마를 보이고 시
   expect(renders).toBe(0);
 });
 
-test("칩을 누르면 테마가 확대되고 Esc·전체 테마·뒤로 가기로 풀리며 초점이 그 테마로 돌아간다", async ({ page, scenario }) => {
+test("지도의 테마 이름을 누르면 테마가 확대되고 Esc·전체 테마·뒤로 가기로 풀리며 초점이 그 테마로 돌아간다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   await page.goto("/heatmap?view=board");
-  const chip = overview(page).locator('.hm-chip[data-theme-chip="chips"]');
-  await chip.click();
+  const head = main(page).getByRole("button", { name: "반도체 확대" });
+  await head.click();
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
-  await expect(chip).toHaveAttribute("aria-current", "true");
   await expect(main(page).getByRole("region", { name: "반도체 확대" })).toBeVisible();
   await expect((await valueGroup(page, "테마 순서")).getByRole("button", { name: "내 순서" })).toBeDisabled();
   await page.keyboard.press("Escape");
@@ -96,13 +88,13 @@ test("칩을 누르면 테마가 확대되고 Esc·전체 테마·뒤로 가기�
   await expect(page).not.toHaveURL(/[?&]zoom=/);
   await expect(main(page).getByRole("button", { name: "반도체 확대" })).toBeFocused();
 
-  await chip.click();
+  await head.click();
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
   await main(page).getByRole("button", { name: "‹ 전체 테마" }).click();
   await expect(page).not.toHaveURL(/[?&]zoom=/);
   await expect(main(page).getByRole("button", { name: "반도체 확대" })).toBeFocused();
 
-  await chip.click();
+  await head.click();
   await expect(page).toHaveURL(/[?&]zoom=chips(&|$)/);
   await expect(main(page).getByRole("region", { name: "반도체 확대" })).toBeVisible();
   await page.goBack();
@@ -151,15 +143,15 @@ test("확대 중 30초 보드가 다시 와도 확대 화면이 유지된다", a
   await expect(zoom.locator('.hm-tile[data-code="005930"]')).toBeVisible();
 });
 
-test("현재가 요청이 끝나기 전에도 타일 카드는 보드의 현재가를 보인다", async ({ page, scenario }) => {
+test("현재가 요청이 끝나기 전에도 한 줄 표시는 보드의 현재가를 보인다", async ({ page, scenario }) => {
   seedHeatmapThemes(scenario, table());
   const quotes = scenario.hold("/api/quotes");
   await page.goto("/heatmap?view=board&order=custom&size=equal");
   await quotes.received;
   await tile(page, "005930").focus();
-  await expect(page.getByRole("tooltip")).toContainText("현재가102,000");
+  await expect(readout(page)).toContainText("102,000");
   await tile(page, "086520").focus();
-  await expect(page.getByRole("tooltip")).toContainText("현재가96,000");
+  await expect(readout(page)).toContainText("96,000");
 });
 
 test("지도에서 방향키로 초점이 옮겨 가고 Shift+F10과 터치 길게 누르기로 메뉴가 열린다", async ({ page, scenario }) => {
@@ -172,7 +164,7 @@ test("지도에서 방향키로 초점이 옮겨 가고 Shift+F10과 터치 길�
   await first.focus();
   await expect(first).toHaveAttribute("tabindex", "0");
   await expect(second).toHaveAttribute("tabindex", "-1");
-  await expect(page.getByRole("tooltip")).toContainText("누르기 차트로 · 우클릭 메뉴");
+  await expect(readout(page)).toContainText("삼성전자");
 
   const firstBox = (await first.boundingBox())!;
   const secondBox = (await second.boundingBox())!;

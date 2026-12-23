@@ -17,6 +17,7 @@ import { useWatchlistStore } from "../../stores/watchlist";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { HeatmapPage } from "./HeatmapPage";
+import { useThemeSelection } from "./themeSelection";
 import { HEATMAP_PREFS_STORAGE_KEY } from "./settings";
 
 const NAMES: Record<string, string> = {
@@ -124,6 +125,7 @@ function setupHeatmap(
 }
 
 beforeEach(() => {
+  useThemeSelection.setState({ themeId: null });
   localStorage.removeItem(HEATMAP_PREFS_STORAGE_KEY);
   useServerModeStore.setState({ kind: "local" });
   useSessionCapabilitiesStore.setState({ catalogEditor: false, accountId: null });
@@ -143,6 +145,13 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
+const themeNav = () => within(screen.getByRole("list", { name: "테마" }));
+
+function openTheme(name: string) {
+  fireEvent.click(themeNav().getByText(name));
+  return screen.getByRole("region", { name: `${name} 목록` });
+}
+
 test("테마 추가·인라인 종목 검색·이름 바꾸기(Esc 취소)·삭제 확인 및 Ctrl+Z 되돌리기", async () => {
   const env = setupHeatmap();
   const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
@@ -160,7 +169,7 @@ test("테마 추가·인라인 종목 검색·이름 바꾸기(Esc 취소)·삭�
   fireEvent.click(await within(robotRegion).findByRole("button", { name: /에코프로/ }));
   await waitFor(() => expect(env.getDoc().themes[2]!.symbols).toEqual(["086520"]));
 
-  const chipRegion = screen.getByRole("region", { name: "반도체 목록" });
+  const chipRegion = openTheme("반도체");
   fireEvent.click(within(chipRegion).getByRole("button", { name: "반도체 이름 바꾸기" }));
   const renameBox = within(chipRegion).getByRole("textbox", { name: "반도체 새 이름" });
   fireEvent.change(renameBox, { target: { value: "취소됨" } });
@@ -173,13 +182,13 @@ test("테마 추가·인라인 종목 검색·이름 바꾸기(Esc 취소)·삭�
   fireEvent.keyDown(renameBox2, { key: "Enter" });
   await screen.findByRole("region", { name: "반도체 소부장 목록" });
 
-  const holding = screen.getByRole("region", { name: "지주 목록" });
+  const holding = openTheme("지주");
   fireEvent.click(within(holding).getByRole("button", { name: /^지주 지우기$/ }));
   fireEvent.click(within(holding).getByRole("button", { name: "지주 지우기 확인" }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "지주 목록" })).toBeNull());
 
   fireEvent.keyDown(window, { key: "z", ctrlKey: true });
-  expect(await screen.findByRole("region", { name: "지주 목록" })).toBeTruthy();
+  expect(await themeNav().findByText("지주")).toBeTruthy();
   client.clear();
 });
 
@@ -237,7 +246,7 @@ describe("동시호가에 편집으로 더한 종목의 테마 요약", () => {
   ] as const)("%s 종목은 예상체결가가 아니라 마지막 체결로 센다", async (_name, expected, interrupt) => {
     const { chips, client } = await addDuringAuction({ type: "quotes", venue: "combined", quotes: [lastTrade] }, expected, interrupt);
     expect(within(chips).getByLabelText("상승 2 · 하락 1")).toBeTruthy();
-    expect(chips.querySelector(".hm-list-head")?.textContent).toContain("+1.00%");
+    expect(chips.querySelector(".hm-theme-head")?.textContent).toContain("+1.00%");
     client.clear();
   });
 
@@ -248,7 +257,7 @@ describe("동시호가에 편집으로 더한 종목의 테마 요약", () => {
     const unknownRate: QuoteEvent = { type: "quotes", venue: "combined", quotes: [{ ...lastTrade, change: 0, changeRate: 0 }], withoutPreviousClose: [ADDED] };
     const { chips, client } = await addDuringAuction(unknownRate, fromStream, interrupt);
     expect(within(chips).getByLabelText("상승 2 · 하락 0")).toBeTruthy();
-    expect(chips.querySelector(".hm-list-head")?.textContent).toContain("+2.00%");
+    expect(chips.querySelector(".hm-theme-head")?.textContent).toContain("+2.00%");
     client.clear();
   });
 });
@@ -268,7 +277,6 @@ test("종목 행에 호버 × 버튼이 렌더링되지 않고 우클릭 메뉴 
   const stickyHead = container.querySelector(".hm-sticky-head");
   expect(stickyHead).toBeTruthy();
   expect(stickyHead!.querySelector(".hm-overview")).toBeTruthy();
-  expect(stickyHead!.querySelector(".hm-overview-chips")).toBeTruthy();
   expect(stickyHead!.querySelector(".hm-toolbar")).toBeTruthy();
 
   fireEvent.contextMenu(row, { clientX: 100, clientY: 100 });
@@ -302,11 +310,12 @@ test("이름 검증·60종목 상한·빈 상태 관심종목 가져오기(원�
 
   setupHeatmap(INITIAL_THEMES, { rejectPut: true });
   const view2 = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
-  const holding = await screen.findByRole("region", { name: "지주 목록" });
+  await screen.findByRole("region", { name: "반도체 목록" });
+  const holding = openTheme("지주");
   fireEvent.click(within(holding).getByRole("button", { name: /^지주 지우기$/ }));
   fireEvent.click(within(holding).getByRole("button", { name: "지주 지우기 확인" }));
   await waitFor(() => expect(screen.getByText(/테마를 저장하지 못했습니다/)).toBeTruthy());
-  expect(screen.getByRole("region", { name: "지주 목록" })).toBeTruthy();
+  expect(themeNav().getByText("지주")).toBeTruthy();
   view2.client.clear();
   view2.unmount();
 

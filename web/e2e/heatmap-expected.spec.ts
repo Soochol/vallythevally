@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Quote } from "../src/api/generated/Quote";
 import { HEATMAP_TABLE, heatmapQuote, seedHeatmapThemes } from "./fixtures/heatmap-data";
+import { readout } from "./fixtures/heatmap-view";
 import { expect, pollSaved, test, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109085500" });
@@ -66,17 +67,17 @@ async function expectSeparateNumbers(page: Page, mark: "" | "*") {
   }
 }
 
-async function expectShortColumns(page: Page, code: string, tradedWidth: number, moreWidth: number) {
+async function expectShortColumns(page: Page, code: string, { leadWidth, priceWidth, rateWidth, gap }: { leadWidth: number | null; priceWidth: number; rateWidth: number; gap: number }, tradedWidth: number, moreWidth: number) {
   const { row, name, priceCell, chip, traded } = await rowBoxes(page, code);
   const near = (value: number, wanted: number, label: string) => expect.soft(value, `${code} ${label}`).toBeCloseTo(wanted, 0);
-  near(name.width, row.width - 10 - 60 - 60 - tradedWidth - moreWidth - 4 * 4, "name width");
-  near(priceCell.width, 60, "price column");
-  near(chip.right - priceCell.right, 64, "rate column with its gap");
+  if (leadWidth !== null) near(name.width, row.width - leadWidth - priceWidth - rateWidth - tradedWidth - moreWidth - gap * 3, "name width");
+  near(priceCell.width, priceWidth, "price column");
+  near(chip.right - priceCell.right, rateWidth + gap, "rate column with its gap");
   near(traded.width, tradedWidth, "traded column");
 }
 
 async function expectAlignedWithHead(page: Page) {
-  const head = await main(page).locator(".hm-zoom-cols > span").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().right));
+  const head = await main(page).locator(":is(.hm-zoom-cols, .hm-theme-cols) > span:not(:empty)").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().right));
   for (const { code, priceText } of PAIRS) {
     const { priceCell, chip, traded } = await rowBoxes(page, code);
     [priceCell, chip, traded].forEach((cell, index) => expect.soft(cell.right, `${priceText} under head ${index + 1}`).toBeCloseTo(head[index + 1]!, 0));
@@ -84,10 +85,10 @@ async function expectAlignedWithHead(page: Page) {
 }
 
 for (const { view, zoom, width, touch, density, tradedWidth } of [
-  { view: "리스트", zoom: false, width: 1280, touch: false, density: "compact", tradedWidth: 54 },
-  { view: "좁은 리스트", zoom: false, width: 800, touch: false, density: "compact", tradedWidth: 54 },
-  { view: "터치 리스트", zoom: false, width: 1920, touch: true, density: "compact", tradedWidth: 48 },
-  { view: "여유 밀도 리스트", zoom: false, width: 1280, touch: false, density: "spacious", tradedWidth: 54 },
+  { view: "리스트", zoom: false, width: 1280, touch: false, density: "compact", tradedWidth: 72 },
+  { view: "좁은 리스트", zoom: false, width: 800, touch: false, density: "compact", tradedWidth: 60 },
+  { view: "터치 리스트", zoom: false, width: 1920, touch: true, density: "compact", tradedWidth: 72 },
+  { view: "여유 밀도 리스트", zoom: false, width: 1280, touch: false, density: "spacious", tradedWidth: 72 },
   { view: "확대 목록", zoom: true, width: 1280, touch: false, density: "compact", tradedWidth: 48 },
   { view: "좁은 확대 목록", zoom: true, width: 800, touch: false, density: "compact", tradedWidth: 48 },
   { view: "터치 확대 목록", zoom: true, width: 1920, touch: true, density: "compact", tradedWidth: 48 },
@@ -98,6 +99,7 @@ for (const { view, zoom, width, touch, density, tradedWidth } of [
 
     test(`PC ${view}의 긴 현재가는 등락률 칩과 겹치지 않고 짧은 값만 있으면 열 폭이 그대로다`, async ({ page, scenario }) => {
       const moreWidth = touch ? 48 : 0;
+      const columns = zoom ? { leadWidth: 10 + 4, priceWidth: 60, rateWidth: 60, gap: 4 } : width < 1152 ? { leadWidth: 8 * 2, priceWidth: 72, rateWidth: 68, gap: 8 } : { leadWidth: null, priceWidth: 88, rateWidth: 76, gap: 16 };
       const emit = (quotes: Quote[]) => scenario.live.emit({ type: "quotes", venue: "combined", quotes });
       const shoot = async (kind: string) => {
         const folder = process.env.VALLY_E2E_SHOTS;
@@ -113,19 +115,18 @@ for (const { view, zoom, width, touch, density, tradedWidth } of [
       await page.addInitScript((value) => localStorage.setItem("vally.density", value), density);
       await page.goto(`/heatmap?view=list${zoom ? "&zoom=chips" : ""}`);
       await pollSaved(() => watched(scenario, PAIRS[2].code)).toBe(true);
-      for (const { code } of PAIRS) await expectShortColumns(page, code, tradedWidth, moreWidth);
+      for (const { code } of PAIRS) await expectShortColumns(page, code, columns, tradedWidth, moreWidth);
 
       for (const [source, mark] of [["realtime", ""], ["expected", "*"]] as const) {
         emit(pairQuotes(source));
         await expectSeparateNumbers(page, mark);
-        if (!zoom) await expectShortColumns(page, SHORT_THEME_CODE, tradedWidth, moreWidth);
-        else await expectAlignedWithHead(page);
+        await expectAlignedWithHead(page);
         await shoot(source);
       }
 
       emit(shortQuotes());
       await expect(listRow(page, PAIRS[2].code)).toContainText("105,000");
-      for (const { code } of PAIRS) await expectShortColumns(page, code, tradedWidth, moreWidth);
+      for (const { code } of PAIRS) await expectShortColumns(page, code, columns, tradedWidth, moreWidth);
       await shoot("short");
     });
   });
@@ -147,7 +148,7 @@ test("예상 시세 타일은 등락률 뒤와 카드 현재가 뒤에 별표를
   expect(await target.boundingBox()).toEqual(before);
 
   await target.hover();
-  const card = page.getByRole("tooltip");
+  const card = readout(page);
   await expect(card).toContainText("123,400*");
 
   scenario.live.emit({ type: "quotes", venue: "combined", quotes: [quote(8, 122_000)] });

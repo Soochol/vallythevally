@@ -1,3 +1,4 @@
+import { themeItem } from "./fixtures/heatmap-view";
 import type { Page } from "@playwright/test";
 import { boardOf, parseOrder } from "../dev/fakeHeatmapBoard";
 import type { HeatmapThemes } from "../src/api/generated/HeatmapThemes";
@@ -353,8 +354,8 @@ test("두 탭 동시 적용 시 중복이 없고, 저장 실패 시 버전을 �
   ]);
 
   await pollSaved(() => env.storedPref()?.appliedVersion).toBe(2);
-  await expect(main(page).getByRole("region", { name: "유전체 목록" })).toBeVisible();
-  await expect(main(page2).getByRole("region", { name: "유전체 목록" })).toBeVisible();
+  await expect(themeItem(page, "유전체")).toBeVisible();
+  await expect(themeItem(page2, "유전체")).toBeVisible();
   await expect(main(page).getByRole("button", { name: /12월 21일 · 3종목/ })).toBeVisible();
   await expect(main(page2).getByRole("button", { name: /12월 21일 · 3종목/ })).toBeVisible();
   expect(env.storedThemes().map((t) => [t.name, t.symbols])).toEqual([
@@ -494,7 +495,7 @@ test("요약 팝오버는 버전당 한 번 자동 열리고 사유·기사 링�
   await pollSaved(() => env.storedPref()?.lastPoppedVersion).toBe(2);
 
   await page.reload();
-  await expect(main(page).getByRole("region", { name: "유전체 목록" })).toBeVisible();
+  await expect(themeItem(page, "유전체")).toBeVisible();
   await expect(page.getByRole("dialog", { name: "추천 테마 업데이트" })).toHaveCount(0);
 
   const statusBtn = main(page).getByRole("button", { name: /12월 21일 · 4종목/ });
@@ -533,7 +534,7 @@ test("되돌리기는 업데이트 변경만 취소하고 스위치는 켜짐을
 
   await page.reload();
   await expect(main(page).getByRole("region", { name: "반도체 목록" })).toBeVisible();
-  await expect(main(page).getByRole("region", { name: "유전체 목록" })).toHaveCount(0);
+  await expect(themeItem(page, "유전체")).toHaveCount(0);
   await expect(main(page).getByRole("switch", { name: "자동 업데이트" })).toHaveAttribute("aria-checked", "true");
   expect(env.storedThemes().map((t) => t.name)).toEqual(["반도체", "조선"]);
 });

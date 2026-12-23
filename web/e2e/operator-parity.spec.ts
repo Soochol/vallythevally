@@ -101,7 +101,6 @@ test("히트맵: 테마에 종목 추가·저장 뒤 서버 공용 카탈로그 
   const semiGroup = main.getByRole("region", { name: "반도체 목록" });
   await expect(semiGroup).toBeVisible();
 
-  await semiGroup.locator(".hm-list-head").hover();
   await semiGroup.getByRole("button", { name: "반도체 종목 추가" }).click();
   const searchBox = semiGroup.getByRole("searchbox", { name: "반도체 종목 검색" });
   await searchBox.fill("SK하이닉스");

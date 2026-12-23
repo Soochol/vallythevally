@@ -16,6 +16,7 @@ import { Switch } from "../ui/Switch";
 import type { TradedState } from "./arrange";
 import { HeatmapAutoUpdatePopover } from "./HeatmapAutoUpdatePopover";
 import { HEATMAP_LOOKS, HEATMAP_VIEWS, LOOK_LABEL, MAP_LABEL, MAP_LAYOUTS, ORDER_LABEL, SIZE_LABEL, SIZE_MODES, SORT_LABEL, SORT_MODES, sizeOptionTitle, THEME_ORDERS, VIEW_LABEL, type HeatmapSettings, type HeatmapSettingsPatch } from "./settings";
+import { TileReadoutLine } from "./TileReadoutLine";
 import type { AutoUpdateController } from "./useHeatmapAutoUpdate";
 import { useWatchlistImport } from "./useWatchlistImport";
 
@@ -43,7 +44,7 @@ interface Props {
   names?: ReadonlyMap<SymbolCode, string>;
 }
 
-export function Legend({ range }: { range: HeatmapSettings["range"] }) {
+export function Legend({ range, ends = false }: { range: HeatmapSettings["range"]; ends?: boolean }) {
   const stops = legendStops(range);
   const zero = (stops.length - 1) / 2;
   return (
@@ -53,10 +54,13 @@ export function Legend({ range }: { range: HeatmapSettings["range"] }) {
       aria-label={`색 범위 −${range}%에서 +${range}%`}
       title={`칸 색 = 등락률 · −${range}% ~ +${range}% · 회색 칸은 시세 없음`}
       data-range={range}
+      data-ends={ends ? "" : undefined}
     >
+      {ends && <span className="hm-legend-end">−{range}%</span>}
       <div className="hm-legend-bar">
-        {stops.map((stop, i) => <span key={stop.rate} style={{ background: stop.fill }}>{i === zero ? "0" : null}</span>)}
+        {stops.map((stop, i) => <span key={stop.rate} style={{ background: stop.fill }}>{!ends && i === zero ? "0" : null}</span>)}
       </div>
+      {ends && <span className="hm-legend-end">+{range}%</span>}
     </div>
   );
 }
@@ -66,13 +70,13 @@ interface SegmentTabsProps<T extends string> {
   values: readonly T[];
   labels: Record<T, string>;
   value: T;
-  size: "xs" | "sm";
+  bare: boolean;
   onSelect(value: T): void;
 }
 
-function SegmentTabs<T extends string>({ label, values, labels, value, size, onSelect }: SegmentTabsProps<T>) {
+function SegmentTabs<T extends string>({ label, values, labels, value, bare, onSelect }: SegmentTabsProps<T>) {
   return (
-    <div role="tablist" aria-label={label} className="ui-seg hm-tabs" data-size={size}>
+    <div role="tablist" aria-label={label} className="ui-seg hm-tabs" data-size="sm" data-variant={bare ? "bare" : undefined}>
       {values.map((item) => (
         <button key={item} type="button" role="tab" className="ui-seg-item" aria-selected={value === item} onClick={() => onSelect(item)}>
           {labels[item]}
@@ -289,7 +293,7 @@ function AddThemePopover({
       <button
         ref={button}
         type="button"
-        className="btn-primary btn-sm hm-add-btn"
+        className={`${desktop ? "btn-ghost" : "btn-primary"} btn-sm hm-add-btn`}
         aria-haspopup="dialog"
         aria-expanded={open}
         data-catalog-updated={catalogUpdated ? "true" : undefined}
@@ -342,6 +346,7 @@ function OrderControl({ settings, size, set, orderDisabled, orderDisabledReason 
       <Segmented
         label="테마 순서"
         mode="pressed"
+        variant="plain"
         size={size}
         disabled={orderDisabled}
         value={settings.order}
@@ -359,6 +364,7 @@ function SortControl({ settings, size, set }: ControlProps) {
       <Segmented
         label="종목 정렬"
         mode="pressed"
+        variant="plain"
         size={size}
         value={settings.sort}
         options={SORT_MODES.map((mode) => ({ value: mode, label: SORT_LABEL[mode] }))}
@@ -375,6 +381,7 @@ function MapControl({ settings, size, set, zoomed, mapDisabledReason }: ControlP
       <Segmented
         label="배치"
         mode="pressed"
+        variant="plain"
         size={size}
         disabled={zoomed}
         value={settings.map}
@@ -392,6 +399,7 @@ function SizeControl({ settings, size, set, noTradedNote, showNote }: ControlPro
       <Segmented
         label="칸 크기"
         mode="pressed"
+        variant="plain"
         size={size}
         value={settings.size}
         options={SIZE_MODES.map((mode) => ({ value: mode, label: SIZE_LABEL[mode], title: sizeOptionTitle(mode, noTradedNote) }))}
@@ -409,6 +417,7 @@ function RangeControl({ settings, size, set }: ControlProps) {
       <Segmented
         label="색 범위"
         mode="pressed"
+        variant="plain"
         size={size}
         value={String(settings.range)}
         options={COLOR_RANGES.map((range) => ({ value: String(range), label: `±${range}%` }))}
@@ -425,6 +434,7 @@ function LookControl({ settings, size, set }: ControlProps) {
       <Segmented
         label="모양"
         mode="pressed"
+        variant="plain"
         size={size}
         value={settings.look}
         options={HEATMAP_LOOKS.map((look) => ({ value: look, label: LOOK_LABEL[look] }))}
@@ -434,8 +444,8 @@ function LookControl({ settings, size, set }: ControlProps) {
   );
 }
 
-function SheetViewControls(props: ViewControlsProps) {
-  const { settings, size, set, isBoard, zoomed, orderDisabled, orderDisabledReason, mapDisabledReason, noTradedNote } = props;
+function ViewControls(props: ViewControlsProps & { showNote: boolean }) {
+  const { settings, size, set, isBoard, zoomed, orderDisabled, orderDisabledReason, mapDisabledReason, noTradedNote, showNote } = props;
   return (
     <>
       <OrderControl settings={settings} size={size} set={set} orderDisabled={orderDisabled} orderDisabledReason={orderDisabledReason} />
@@ -443,17 +453,16 @@ function SheetViewControls(props: ViewControlsProps) {
       {isBoard && (
         <>
           <MapControl settings={settings} size={size} set={set} zoomed={zoomed} mapDisabledReason={mapDisabledReason} />
-          <SizeControl settings={settings} size={size} set={set} noTradedNote={noTradedNote} showNote />
+          <SizeControl settings={settings} size={size} set={set} noTradedNote={noTradedNote} showNote={showNote} />
           <RangeControl settings={settings} size={size} set={set} />
           <LookControl settings={settings} size={size} set={set} />
-          <Legend range={settings.range} />
         </>
       )}
     </>
   );
 }
 
-function ValuePopover({ name, current, title, children }: { name: string; current: string; title?: string; children: ReactNode }) {
+function ViewPopover({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   return (
@@ -461,49 +470,18 @@ function ValuePopover({ name, current, title, children }: { name: string; curren
       <button
         ref={button}
         type="button"
-        className="btn btn-sm hm-value-btn"
+        className="btn-ghost btn-sm hm-view-btn"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={title}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="hm-value-name">{name}</span>
-        <span className="hm-value-now">{current}</span>
+        <SlidersIcon size={14} />
+        <span>보기</span>
       </button>
       {open && (
-        <Popover anchor={button} role="dialog" aria-label={name} releasesClick={(target) => target instanceof Element && target.closest(".hm-value-btn") !== null} onClose={() => setOpen(false)} className="hm-value-pop">
-          <PopoverFrame head={{ title: name }}>{children}</PopoverFrame>
+        <Popover anchor={button} role="dialog" aria-label="보기 설정" onClose={() => setOpen(false)} className="hm-view-pop">
+          <PopoverFrame head={{ title: "보기 설정" }}>{children}</PopoverFrame>
         </Popover>
-      )}
-    </>
-  );
-}
-
-function ToolbarValueControls(props: ViewControlsProps) {
-  const { settings, set, isBoard, zoomed, orderDisabled, orderDisabledReason, mapDisabledReason, noTradedNote } = props;
-  return (
-    <>
-      <ValuePopover name="정렬" current={SORT_LABEL[settings.sort]}>
-        <OrderControl settings={settings} size="xs" set={set} orderDisabled={orderDisabled} orderDisabledReason={orderDisabledReason} />
-        <SortControl settings={settings} size="xs" set={set} />
-      </ValuePopover>
-      {isBoard && (
-        <>
-          <ValuePopover name="배치" current={MAP_LABEL[settings.map]} title={mapDisabledReason}>
-            <MapControl settings={settings} size="xs" set={set} zoomed={zoomed} mapDisabledReason={mapDisabledReason} />
-          </ValuePopover>
-          <ValuePopover name="칸 크기" current={SIZE_LABEL[settings.size]} title={noTradedNote}>
-            <SizeControl settings={settings} size="xs" set={set} noTradedNote={noTradedNote} showNote={false} />
-          </ValuePopover>
-          {noTradedNote && <span className="hm-toolbar-note" role="status">{noTradedNote}</span>}
-          <ValuePopover name="색 범위" current={`±${settings.range}%`}>
-            <RangeControl settings={settings} size="xs" set={set} />
-          </ValuePopover>
-          <ValuePopover name="모양" current={LOOK_LABEL[settings.look]}>
-            <LookControl settings={settings} size="xs" set={set} />
-          </ValuePopover>
-          <Legend range={settings.range} />
-        </>
       )}
     </>
   );
@@ -530,7 +508,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
 
   return (
     <div className="hm-toolbar">
-      <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} size={desktop ? "xs" : "sm"} onSelect={(view) => onChange({ view })} />
+      <SegmentTabs label="보기" values={HEATMAP_VIEWS} labels={VIEW_LABEL} value={settings.view} bare={desktop} onSelect={(view) => onChange({ view })} />
       <div className="hm-list-search">
         <SearchIcon size={13} />
         <input
@@ -557,20 +535,28 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
         )}
       </div>
       {searchMatchCount !== null && <span className="hm-search-count" role="status">{searchMatchCount}건</span>}
+      {desktop && isBoard && <TileReadoutLine />}
       <div className="hm-toolbar-end">
         {desktop ? (
           <>
-            <ToolbarValueControls
-              settings={settings}
-              size="xs"
-              isBoard={isBoard}
-              zoomed={zoomed}
-              orderDisabled={orderDisabled}
-              orderDisabledReason={orderDisabledReason}
-              mapDisabledReason={mapDisabledReason}
-              noTradedNote={noTradedNote}
-              set={set}
-            />
+            {isBoard && noTradedNote && <span className="hm-toolbar-note" role="status">{noTradedNote}</span>}
+            {isBoard && (
+              <ViewPopover>
+                <ViewControls
+                  settings={settings}
+                  size="sm"
+                  isBoard
+                  zoomed={zoomed}
+                  orderDisabled={orderDisabled}
+                  orderDisabledReason={orderDisabledReason}
+                  mapDisabledReason={mapDisabledReason}
+                  noTradedNote={noTradedNote}
+                  showNote={false}
+                  set={set}
+                />
+              </ViewPopover>
+            )}
+            {isBoard && <Legend range={settings.range} ends />}
             {autoUpdate?.visible && (
               <div ref={autoCtlRef} className="hm-auto-ctl">
                 <Switch
@@ -645,7 +631,7 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
                       )}
                     </>
                   )}
-                  <SheetViewControls
+                  <ViewControls
                     settings={settings}
                     size="sm"
                     isBoard={isBoard}
@@ -654,8 +640,10 @@ export function HeatmapToolbar({ settings, onChange, zoomed, tradedState, themeC
                     orderDisabledReason={orderDisabledReason}
                     mapDisabledReason={mapDisabledReason}
                     noTradedNote={noTradedNote}
+                    showNote
                     set={set}
                   />
+                  {isBoard && <Legend range={settings.range} />}
                 </div>
               </DialogFrame>
             )}

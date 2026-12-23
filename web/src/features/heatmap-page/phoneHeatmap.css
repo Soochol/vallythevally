@@ -254,6 +254,9 @@
   margin-top: var(--s3);
 }
 
+.hm-list-item + .hm-list-item > .hm-list-phone-row {
+  border-top: 1px solid var(--line-subtle);
+}
 .hm-list-phone-row {
   display: flex;
   align-items: center;

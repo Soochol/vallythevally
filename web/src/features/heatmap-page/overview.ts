@@ -2,13 +2,6 @@ import type { HeatmapBoardMember } from "../../api/generated/HeatmapBoardMember"
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 
-export interface OverviewThemeChip {
-  id: string;
-  name: string;
-  weightedRate: number | null;
-  symbolCount: number;
-}
-
 export interface HeatmapOverviewData {
   themeCount: number;
   symbolCount: number;
@@ -16,7 +9,6 @@ export interface HeatmapOverviewData {
   flat: number;
   falling: number;
   tradedMillionWon: number;
-  chips: OverviewThemeChip[];
 }
 
 export function summarizeOverview(themes: readonly HeatmapBoardTheme[]): HeatmapOverviewData {
@@ -38,26 +30,6 @@ export function summarizeOverview(themes: readonly HeatmapBoardTheme[]): Heatmap
     tradedMillionWon += member.tradedMillionWon ?? 0;
   }
 
-  const chips = themes
-    .map((theme, index): { chip: OverviewThemeChip; index: number } => ({
-      index,
-      chip: {
-        id: theme.id,
-        name: theme.name,
-        weightedRate: theme.summary?.weightedRate ?? null,
-        symbolCount: theme.members.length + theme.missing.length,
-      },
-    }))
-    .sort((a, b) => {
-      const left = a.chip.weightedRate;
-      const right = b.chip.weightedRate;
-      if (left === right) return a.index - b.index;
-      if (left === null) return 1;
-      if (right === null) return -1;
-      return right - left || a.index - b.index;
-    })
-    .map(({ chip }) => chip);
-
   return {
     themeCount: themes.length,
     symbolCount: uniqueMembers.size,
@@ -65,6 +37,5 @@ export function summarizeOverview(themes: readonly HeatmapBoardTheme[]): Heatmap
     flat,
     falling,
     tradedMillionWon,
-    chips,
   };
 }
