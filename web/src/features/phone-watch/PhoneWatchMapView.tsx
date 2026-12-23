@@ -26,7 +26,7 @@ function sameQuoteList(a: readonly (Quote | undefined)[], b: readonly (Quote | u
     const qb = b[i];
     if (qa === qb) continue;
     if (!qa || !qb) return false;
-    if (qa.changeRate !== qb.changeRate || qa.tradedMillionWon !== qb.tradedMillionWon) return false;
+    if (qa.changeRate !== qb.changeRate || qa.tradedMillionWon !== qb.tradedMillionWon || qa.source !== qb.source) return false;
   }
   return true;
 }

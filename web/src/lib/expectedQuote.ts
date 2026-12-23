@@ -6,6 +6,7 @@ import { secondOfKstDay, sessionSchedule, type TradingHoursByDate, tradingHoursF
 
 export interface ExpectedPrice {
   readonly price: number;
+  readonly previousClose: number;
   readonly t: UnixSeconds;
 }
 
@@ -13,6 +14,7 @@ export interface ExpectedQuoteContext {
   readonly venue: Venue;
   readonly nxtEnabled: boolean | undefined;
   readonly tradingHours: TradingHoursByDate | undefined;
+  readonly now: UnixSeconds;
 }
 
 const lastTradeBound = ({ t, volume, source }: Quote): UnixSeconds => (source === "polled" && volume === 0 ? kstDayStart(t) : t);
@@ -27,6 +29,12 @@ function replacesLastTrade(tradedAt: UnixSeconds, expectedAt: UnixSeconds, { nxt
   return second >= openingStart && tradedAt < dayStart + schedule.regularOpen;
 }
 
+function fromPastAuction(expectedAt: UnixSeconds, { now, tradingHours }: ExpectedQuoteContext): boolean {
+  if (kstDay(expectedAt) !== kstDay(now)) return true;
+  const { closingAuctionStart } = sessionSchedule(tradingHoursForTime(now, tradingHours));
+  return secondOfKstDay(now) >= closingAuctionStart && secondOfKstDay(expectedAt) < closingAuctionStart;
+}
+
 function previousCloseAt(traded: Quote, tradedAt: UnixSeconds, at: UnixSeconds, { venue, nxtEnabled, tradingHours }: ExpectedQuoteContext): number | null {
   const regularOpen = kstDayStart(at) + sessionSchedule(tradingHoursForTime(at, tradingHours)).regularOpen;
   const tradesOnlyOnKrx = nxtEnabled === false || venue === "krx";
@@ -37,8 +45,8 @@ function previousCloseAt(traded: Quote, tradedAt: UnixSeconds, at: UnixSeconds, 
 
 export function quoteAtExpected(traded: Quote, expected: ExpectedPrice, context: ExpectedQuoteContext): Quote | null {
   const tradedAt = lastTradeBound(traded);
-  if (context.venue === "nxt" || !replacesLastTrade(tradedAt, expected.t, context)) return null;
-  const previousClose = previousCloseAt(traded, tradedAt, expected.t, context);
+  if (context.venue === "nxt" || fromPastAuction(expected.t, context) || !replacesLastTrade(tradedAt, expected.t, context)) return null;
+  const previousClose = expected.previousClose > 0 ? expected.previousClose : previousCloseAt(traded, tradedAt, expected.t, context);
   if (previousClose === null || !(previousClose > 0)) return null;
   const change = expected.price - previousClose;
   return { ...traded, price: expected.price, change, changeRate: (change / previousClose) * 100, t: expected.t, source: "expected" };

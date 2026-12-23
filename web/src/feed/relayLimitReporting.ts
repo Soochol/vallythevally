@@ -18,7 +18,7 @@ export function reportRelayLimits(feed: SubscribableHub): SubscribableHub {
   if (known) return known;
   const holders = new Map<string, number>();
   const subscribe: HubFeed["subscribe"] = (ref, handler, options?: SubscribeOptions) => {
-    if (CHANNEL_QUOTA_PRIORITY[ref.channel] === null) {
+    if (CHANNEL_QUOTA_PRIORITY[ref.channel] === null || ref.channel === "expected") {
       return options !== undefined ? feed.subscribe(ref, handler, options) : feed.subscribe(ref, handler);
     }
     holders.set(ref.symbol, (holders.get(ref.symbol) ?? 0) + 1);

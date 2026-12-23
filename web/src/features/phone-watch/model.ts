@@ -274,7 +274,7 @@ export function buildWatchMapTiles(
     tiles.push({
       id: code,
       label: nameOf(code),
-      sublabel: hasRate ? formatSignedRateWithMark(changeRate) : undefined,
+      sublabel: hasRate ? `${formatSignedRateWithMark(changeRate)}${quote.source === "expected" ? "*" : ""}` : undefined,
       weight,
       changeRate,
       direction: hasRate ? direction(changeRate) : "flat",
