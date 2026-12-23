@@ -79,14 +79,14 @@ test.describe("장 시작 동시호가의 NXT 거래 종목", () => {
     await expectPriceCells(app, { price: "35,400", change: "+400", changeRate: "+1.14%" });
   });
 
-  test("호가 미니 그리드 머리의 현재가와 등락률은 예상체결가가 와도 마지막 체결가를 유지한다", async ({ page, scenario, kiwoom, hub }) => {
+  test("호가 미니 그리드 머리의 현재가와 등락률이 예상체결가와 *로 바뀐다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, { ...NXT_STOCK, tape: true });
     await expect(page.getByTestId("tape-price-0")).toHaveText("35,400");
     sendBook(app, "08:55:01", 35_700, 35_700);
     await expect(page.getByTestId("tape-expected-0")).toContainText("35,700");
     await expect(app.row.locator('[data-cell="price"]')).toHaveText("35,700*");
-    await expect(page.getByTestId("tape-price-0")).toHaveText("35,400");
-    await expect(page.getByTestId("tape-rate-0")).toHaveText("+1.14%");
+    await expect(page.getByTestId("tape-price-0")).toHaveText("35,700*");
+    await expect(page.getByTestId("tape-rate-0")).toHaveText("+2.00%");
     await captureOpening(app, "nxt-opening-tape");
   });
 
