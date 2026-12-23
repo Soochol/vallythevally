@@ -10,6 +10,7 @@ import { blankWindow, chartWindows, closeAvailability, DEFAULT_LAYOUT, useLayout
 import { createTestQueryClient, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { DockGroup } from "./DockGroup";
+import { DockTabGhost } from "./DockTabGhost";
 import { WindowHeader } from "./WindowHeader";
 import { WindowHeadSlot } from "./windowHeadSlot";
 
@@ -177,6 +178,35 @@ describe("창 머리 도구", () => {
       expect(within(head).queryByRole("button", { name: "본문 설정" })).toBeNull();
       unmount();
     }
+  });
+});
+
+describe("같은 종류 창이 둘일 때 이름", () => {
+  test("도킹 탭과 끄는 이름표는 번호 없이 보이고 탭·닫기 접근성 이름은 번호로 가른다", () => {
+    seedSecondChart();
+    const group: GroupNode = { kind: "group", id: "g-head", tabs: [CHART, SECOND_CHART], active: CHART };
+    const { container } = render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <DockGroup group={group} rect={{ x: 0, y: 0, w: 600, h: 400 }} number={1} interaction={TAB_INTERACTION} maximized={false} onToggleMaximize={() => {}} />
+        <DockTabGhost grab={{ window: SECOND_CHART, point: { x: 0, y: 0 }, hint: null }} />
+      </QueryClientProvider>,
+    );
+    const view = within(container);
+    expect(view.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["차트", "차트"]);
+    expect(container.querySelector("[data-dock-ghost]")?.textContent).toBe("차트");
+    for (const name of ["차트 1", "차트 2"]) {
+      expect(view.getByRole("tab", { name })).toBeTruthy();
+      expect(view.getByRole("button", { name: `${name} 닫기` })).toBeTruthy();
+    }
+  });
+
+  test("창 틀 머리 제목은 번호 없이 보이고 닫기 단추 이름은 번호로 가른다", () => {
+    const first = windowId("ranking");
+    const second = windowId("ranking-2");
+    seed([blankWindow(first, "ranking", "krx", "a"), blankWindow(second, "ranking", "krx", "a")]);
+    const { head, close } = renderHead("window", second);
+    expect(head.querySelector(".window-title")?.textContent).toBe("순위");
+    expect(close.getAttribute("aria-label")).toBe("순위 2 닫기");
   });
 });
 
