@@ -3,7 +3,7 @@ import { installAxisProbe } from "./axis-probe";
 import { installChartProbe } from "./chart-probe";
 import { chartPriceRow } from "./chart-head";
 import { test, tradingMs, tradingStamp } from "./fixtures/direct-app";
-import { captureOpening, ETF, expectFilledLadders, hubExpected, hubTrade, type OpeningOptions, openOpening, openPhoneOpening, sendBook, sendTrade } from "./fixtures/krx-only-opening";
+import { captureOpening, ETF, expectFilledLadders, hubDayBar, hubExpected, hubTrade, type OpeningOptions, openOpening, openPhoneOpening, sendBook, sendTrade } from "./fixtures/krx-only-opening";
 import { cell, chartOf, expect } from "./harness";
 import { PHONE } from "./phone";
 
@@ -199,7 +199,8 @@ test.describe("키 없는 사용자의 차트와 미니 그리드 장 시작 동
     await expectChartTitle(page, "35,700*", "+700 +2.00%");
     await expectTape(page, 0, "35,700*", "+2.00%");
     hubTrade(hub, ETF, { atMs: tradingMs("09:00:20"), price: 35_650, previousClose: 35_000 });
-    await expectChartTitle(page, "35,400", "0 0.00%");
+    hubDayBar(hub, ETF, tradingMs("08:00:00"), tradingMs("09:00:00"), 35_650, 50_000);
+    await expectChartTitle(page, "35,650", "+250 +0.71%");
     await expectTape(page, 0, "35,650", "+1.86%");
     await expect.poll(async () => (await axisTags(page)).filter((label) => label.endsWith("*"))).toEqual([]);
     expect(kiwoom.sockets).toEqual([]);
