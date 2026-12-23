@@ -6,8 +6,16 @@ import { eventStream, isAssistPost, refusalReply, serveAssist, statusOf, usageOf
 test.use({ clockStart: "20261201100000" });
 
 const code = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
-const readCode = (page: Page) => code(page).evaluate((el) => Array.from(el.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n"));
-const say = (page: Page) => page.getByRole("textbox", { name: "말로 쓰기" });
+async function openCode(page: Page) {
+  const toggle = page.getByRole("button", { name: /^코드 (고치기|접기)$/ });
+  await expect(toggle.or(page.getByRole("textbox", { name: "전략 코드" }))).not.toHaveCount(0);
+  if ((await toggle.count()) > 0 && (await toggle.getAttribute("aria-pressed")) !== "true") await toggle.click();
+}
+const readCode = async (page: Page) => {
+  await openCode(page);
+  return code(page).evaluate((el) => Array.from(el.querySelectorAll(".cm-line"), (line) => line.textContent ?? "").join("\n"));
+};
+const say = (page: Page) => page.getByRole("textbox", { name: /^말로 (고치기|쓰기)$/ });
 const chip = (page: Page) => page.getByLabel("AI 사용량");
 const UNREADABLE = "보름달이 뜨면 사줘";
 
@@ -62,6 +70,7 @@ test("미리보기를 버리면 코드는 그대로이고, 기다리는 동안 �
   expect(await readCode(page)).toBe(before);
   await ask(page);
   await expect(preview).toBeVisible();
+  await openCode(page);
   await code(page).focus();
   await page.keyboard.press("Control+End");
   await page.keyboard.type("\n");

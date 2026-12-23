@@ -24,6 +24,14 @@ export function nameOf(source: string): string {
   return clampName(match?.[1] ?? match?.[2] ?? "");
 }
 
+export function setName(source: string, name: string): string {
+  const quoted = `"${clampName(name.replace(/["'\\]/g, ""))}"`;
+  const match = NAME.exec(source);
+  if (!match) return `strategy(${quoted})\n${source}`;
+  const literalStart = match.index + match[0].indexOf(match[1] !== undefined ? `"` : "'");
+  return source.slice(0, literalStart) + quoted + source.slice(match.index + match[0].length);
+}
+
 export function copyName(name: string): string {
   const suffix = " 사본";
   return clampName(Array.from(name).slice(0, MAX_NAME_CHARS - Array.from(suffix).length).join("") + suffix);

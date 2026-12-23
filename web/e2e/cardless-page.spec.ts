@@ -51,12 +51,12 @@ const openAnalytics: CardlessView["open"] = async (page, scenario) => {
   await expect(page.locator(".jrn-an-hero")).toBeVisible();
 };
 
-const openBacktest = (tab: string): CardlessView["open"] => async (page, scenario) => {
+const openBacktest = (part: "결과" | "매매 표"): CardlessView["open"] => async (page, scenario) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
-  await expect(page.locator('[data-kpi="total"]')).not.toHaveAttribute("data-value", "");
-  await page.getByRole("tablist", { name: "결과 보기" }).getByRole("tab", { name: tab, exact: true }).click();
-  await expect(page.locator(".bt-tabpanel:not([hidden]) .page-section-title").first()).toBeVisible();
+  await expect(page.locator(".bt-headline-title")).toBeVisible();
+  if (part === "매매 표") await page.getByRole("button", { name: "표로 보기" }).click();
+  await expect(page.locator(".bt-results .page-section-title").first()).toBeVisible();
 };
 
 const WORK_VIEWS: readonly CardlessView[] = [
@@ -65,10 +65,10 @@ const WORK_VIEWS: readonly CardlessView[] = [
   { name: "히트맵 테마 크게", open: openHeatmap("zoom=chips", ".hm-zoom-side"), boxes: ".hm-zoom-side", titles: ["page-frame-title", "page-section-title"], dividers: 0 },
   { name: "매매 복기", open: openJournal, boxes: ".jrn-list-col, .jrn-detail-col", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 1 },
   { name: "매매 복기 수익 분석", open: openAnalytics, boxes: ".jrn-an-hero", titles: ["page-frame-title", "page-section-title"], dividers: 0 },
-  ...["성과", "거래", "검증"].map((tab): CardlessView => ({
-    name: `백테스트 ${tab}`,
-    open: openBacktest(tab),
-    boxes: ".bt-result-pane, .bt-tabpanel:not([hidden]) > .bt-section:first-child",
+  ...(["결과", "매매 표"] as const).map((part): CardlessView => ({
+    name: `백테스트 ${part}`,
+    open: openBacktest(part),
+    boxes: ".bt-results, .bt-hero",
     titles: ["page-frame-title", "page-section-title", "page-part-title"],
     dividers: 0,
   })),
@@ -245,8 +245,9 @@ for (const theme of THEMES) {
     await page.getByRole("group", { name: "기간별 보기" }).getByRole("button", { name: "달력", exact: true }).click();
     const well = await tokenColor(page, "--page-well");
     await expectSurfaces(page, ["button.jrn-cal-c:not(.jrn-cal-up, .jrn-cal-dn, .jrn-cal-empty, .jrn-cal-out)"], well);
-    await openBacktest("검증")(page, scenario);
-    await expectSurfaces(page, [".bt-code-pane", ".bt-verdict", ".bt-checks li"], well);
+    await openBacktest("결과")(page, scenario);
+    await page.getByRole("button", { name: "코드 고치기" }).click();
+    await expectSurfaces(page, [".bt-code-pane .cm-editor"], well);
   });
 }
 

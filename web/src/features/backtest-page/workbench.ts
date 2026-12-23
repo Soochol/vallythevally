@@ -1,62 +1,5 @@
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 
-export type LayoutMode = "studio" | "focus";
-export type NarrowView = "code" | "result";
-export type ResultTab = "perf" | "trades" | "verify";
-
-export interface Layout {
-  mode: LayoutMode;
-  split: number;
-}
-
-const SPLIT_MIN = 0.25;
-const SPLIT_MAX = 0.7;
-export const SPLIT_STEP = 0.02;
-export const SPLIT_PERCENT = { min: Math.round(SPLIT_MIN * 100), max: Math.round(SPLIT_MAX * 100) };
-export const DEFAULT_LAYOUT: Layout = { mode: "studio", split: 0.44 };
-
-const LAYOUT_KEY = "vally.backtest.layout";
-
-export interface ResultTabSpec {
-  id: ResultTab;
-  label: string;
-  question: string;
-}
-
-export const RESULT_TABS: ReadonlyArray<ResultTabSpec> = [
-  { id: "perf", label: "성과", question: "벌었나" },
-  { id: "trades", label: "거래", question: "왜 벌고 잃었나" },
-  { id: "verify", label: "검증", question: "믿어도 되나" },
-];
-
-export const clampSplit = (value: number) => (Number.isFinite(value) ? Math.min(SPLIT_MAX, Math.max(SPLIT_MIN, value)) : DEFAULT_LAYOUT.split);
-
-export function parseLayout(text: string | null): Layout {
-  if (!text) return DEFAULT_LAYOUT;
-  try {
-    const raw = JSON.parse(text) as Partial<Layout> | null;
-    return { mode: raw?.mode === "focus" ? "focus" : "studio", split: clampSplit(typeof raw?.split === "number" ? raw.split : DEFAULT_LAYOUT.split) };
-  } catch {
-    return DEFAULT_LAYOUT;
-  }
-}
-
-export function readLayout(): Layout {
-  try {
-    return parseLayout(window.localStorage.getItem(LAYOUT_KEY));
-  } catch {
-    return DEFAULT_LAYOUT;
-  }
-}
-
-export function writeLayout(layout: Layout) {
-  try {
-    window.localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
-  } catch {
-    return;
-  }
-}
-
 const RUN_KEY = "vally.backtest.run";
 
 export function readAutoRun(): boolean {
@@ -77,8 +20,6 @@ export function writeAutoRun(auto: boolean) {
 
 export const RUN_LIMIT_MS = 10_000;
 
-export const WIDE_MIN = 1000;
-
 export interface Check {
   key: string;
   tone: "ok" | "caution" | "info";
@@ -86,13 +27,6 @@ export interface Check {
   text: string;
   lean?: string;
   remedy?: string;
-}
-
-export type TrustGrade = "좋음" | "주의" | "약함";
-
-export function trustGrade(checks: readonly Check[]): TrustGrade {
-  const cautions = checks.filter((check) => check.tone === "caution").length;
-  return cautions === 0 ? "좋음" : cautions === 1 ? "주의" : "약함";
 }
 
 const BADGE_LEAN: Record<BacktestResult["badges"][number]["kind"], { lean: string; remedy: string }> = {

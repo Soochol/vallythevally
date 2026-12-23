@@ -364,19 +364,19 @@ test("공개 모드의 백테스트는 로그인 계정으로 실행하고 전�
   });
   scenario.on("/api/backtest/verdict", () => ({ status: 409, body: { error: { code: "conflict", message: "새 실행이 들어와 멈췄습니다", reason: null, retryAt: null, manualActionRequired: false } } }));
   await page.goto("/backtest");
-  await expect(page.locator('[data-kpi="total"]')).not.toHaveAttribute("data-value", "");
+  await expect(page.locator(".bt-headline-title")).toBeVisible();
   expect(runs.length).toBeGreaterThan(0);
 
-  const drawer = page.getByRole("region", { name: "전략 서랍" });
+  await page.getByRole("button", { name: "코드 고치기" }).click();
   await page.getByRole("textbox", { name: "전략 코드" }).click();
   await page.keyboard.press("Control+s");
-  await expect(drawer.getByRole("status")).toContainText("을 저장했습니다");
+  await expect(page.getByRole("status").filter({ hasText: "을 저장했습니다" })).toBeVisible();
   await pollSaved(() => scenario.publicMode.documents.body("strategies", firstStrategyId(scenario))).toMatchObject({ revision: expect.any(Number), lastRun: expect.anything() });
   expect(documentWrites(scenario).filter((write) => write.includes("/api/strategies"))).toEqual([]);
   expect(documentWrites(scenario).some((write) => /^PUT \/v1\/documents\/strategies\/[\w-]+$/.test(write))).toBe(true);
 
-  await drawer.getByRole("button", { name: "불러오기" }).click();
-  const saved = page.getByRole("region", { name: "저장한 전략" });
+  await page.getByRole("button", { name: /^내 전략/ }).click();
+  const saved = page.getByRole("list", { name: "저장한 전략" });
   await expect(saved.getByRole("listitem")).toHaveCount(1);
   await saved.getByRole("button", { name: /지우기/ }).first().click();
   await saved.getByRole("button", { name: /지우기/ }).first().click();

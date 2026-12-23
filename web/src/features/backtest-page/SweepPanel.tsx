@@ -82,20 +82,21 @@ export function SweepPanel({ source, params, current, onApply, onTerrain }: Prop
       }
     } catch (error: unknown) {
       if (abort.signal.aborted) setState({ tone: "info", text: `취소했습니다. ${done}칸까지 계산했습니다` });
-      else setState({ tone: "error", text: failureText(error, "스윕을 실행하지 못했습니다") });
+      else setState({ tone: "error", text: failureText(error, "둘레 값을 계산하지 못했습니다") });
     } finally {
       if (controller.current === abort) controller.current = null;
       setRunning(false);
     }
   };
   const cancel = () => controller.current?.abort();
+  const valueOf = (id: number) => params.find((param) => param.id === id)?.value;
   const shaded = map ? shades(map.grid, metric) : null;
   const judged = map ? verdict(map.grid, metric, map.x, map.y) : null;
   return (
     <section className="bt-sweep" aria-label="감도 지도">
       <div className="bt-sweep-head">
-        <h2 className="bt-section-title page-section-title">감도 지도</h2>
-        <span className="bt-muted">검증 구간 기준 · 봉인 구간 제외</span>
+        <h2 className="bt-section-title page-part-title">{judged === null ? "다른 숫자였다면 어땠을까요" : judged.kind === "plateau" ? "둘레 값도 비슷하게 나왔습니다" : "한 값에서만 잘 나왔습니다"}</h2>
+        <span className="bt-muted">칸마다 그 숫자로 다시 돌린 값입니다. 떼어 둔 구간은 빼고 셈하며, 누르면 그 값으로 바뀝니다.</span>
       </div>
       <div className="bt-sweep-controls">
         <label>
@@ -137,17 +138,17 @@ export function SweepPanel({ source, params, current, onApply, onTerrain }: Prop
           </button>
         ) : (
           <button type="button" className="bt-tool" disabled={!current || x === null} onClick={() => void start()}>
-            스윕 실행
+            둘레 값 계산
           </button>
         )}
         {progress && (
-          <span className="bt-muted bt-num" role="progressbar" aria-label="스윕 진행" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
+          <span className="bt-muted bt-num" role="progressbar" aria-label="계산 진행" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
             {progress.done}/{progress.total}칸
           </span>
         )}
       </div>
       {state && (
-        <p className={state.tone === "info" ? "bt-muted" : "bt-banner bt-banner-warning"} role="status" aria-label="스윕 상태">
+        <p className={state.tone === "info" ? "bt-muted" : "bt-banner bt-banner-warning"} role="status" aria-label="계산 상태">
           {state.text}
         </p>
       )}
@@ -179,14 +180,16 @@ export function SweepPanel({ source, params, current, onApply, onTerrain }: Prop
                     const value = cell ? metricValue(metric, cell) : null;
                     const shade = shaded[cy]?.[cx] ?? null;
                     const where = map.y ? `${map.x.label} ${map.x.values[cx]}, ${map.y.label} ${map.y.values[cy]}` : `${map.x.label} ${map.x.values[cx]}`;
+                    const here = map.x.values[cx] === valueOf(map.x.id) && (!map.y || map.y.values[cy] === valueOf(map.y.id));
                     return (
-                      <td key={cx} data-dir={shade?.dir} data-level={shade?.level} data-best={judged && judged.x === cx && judged.y === cy ? "" : undefined}>
+                      <td key={cx} data-dir={shade?.dir} data-level={shade?.level} data-best={judged && judged.x === cx && judged.y === cy ? "" : undefined} data-current={here ? "" : undefined}>
                         {cell ? (
                           <button
                             type="button"
                             className="bt-num"
                             disabled={!current}
                             aria-label={`${where}: ${metricText(metric, value)}`}
+                            aria-current={here ? "true" : undefined}
                             onClick={() => onApply({ id: map.x.id, value: map.x.values[cx]! }, map.y ? { id: map.y.id, value: map.y.values[cy]! } : null)}
                           >
                             {metricText(metric, value)}

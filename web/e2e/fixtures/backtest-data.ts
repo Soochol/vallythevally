@@ -143,6 +143,8 @@ export function verdictAnswer(source: string): BacktestVerdict {
 
 export function serveVerdict(scenario: Scenario): BacktestRequest[] {
   const seen: BacktestRequest[] = [];
+  scenario.on((url, request) => url.pathname === "/api/strategies" && request.method() === "GET", () => ({ body: [] }));
+  scenario.on("/api/backtest/trace", (request: Request) => ({ body: traceOf((request.postDataJSON() as BacktestTraceRequest).code) }));
   scenario.on("/api/backtest/verdict", (request: Request) => {
     const body = request.postDataJSON() as BacktestRequest;
     seen.push(body);
