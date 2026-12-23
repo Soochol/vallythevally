@@ -3,5 +3,7 @@
 @import "./backtestResults.css";
 @import "./backtestAnalysis.css";
 @import "./backtestRuns.css";
+@import "./backtestReport.css";
+@import "./guides.css";
 @import "./backtestResponsive.css";
 @import "./phoneBacktest.css";

@@ -4,7 +4,7 @@ import type { AssistUsage } from "../../api/generated/AssistUsage";
 import type { QuotaScope } from "../../api/generated/QuotaScope";
 import type { ScriptAssistStatus } from "../../api/generated/ScriptAssistStatus";
 import { ApiRequestError } from "../../api/http";
-import type { DiffLine } from "./offline";
+import type { DiffLine, SpeechMode } from "./offline";
 
 export type Availability =
   | { kind: "loading" }
@@ -20,7 +20,7 @@ export type Availability =
 export type Turn =
   | { kind: "idle" }
   | { kind: "asking"; stage: AssistProgress["stage"]; attempt: number; startedAt: number }
-  | { kind: "preview"; source: string; diff: DiffLine[]; attempts: number; askedFrom: string };
+  | { kind: "preview"; mode: SpeechMode; source: string; diff: DiffLine[]; attempts: number; askedFrom: string };
 
 export const REQUEST_DEADLINE_SECONDS = 90;
 

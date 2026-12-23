@@ -49,14 +49,26 @@ function useNow(active: boolean): number {
   return now;
 }
 
-interface Props {
-  source: string;
-  canUndo: boolean;
-  onApply: (next: string) => void;
-  onUndo: () => void;
+export interface SpeechRequest {
+  id: number;
+  sentence: string;
+  mode: SpeechMode;
 }
 
-export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
+const REPORT_EXAMPLES: readonly string[] = ["손절 10%로 바꿔줘", "최대 3종목", "RSI 70 이하 조건 추가", "트레일링 스톱 12%"];
+
+interface Props {
+  source: string;
+  canUndo?: boolean;
+  onApply: (next: string, mode: SpeechMode) => void;
+  onUndo?: () => void;
+  variant?: "sheet" | "report";
+  request?: SpeechRequest | null;
+  onFocusCode?: () => void;
+}
+
+export function SpeechPanel({ source, canUndo = false, onApply, onUndo, variant = "sheet", request = null, onFocusCode }: Props) {
+  const report = variant === "report";
   const [text, setText] = useState("");
   const [outcome, setOutcome] = useState<SpeechOutcome | null>(null);
   const [availability, setAvailability] = useState<Availability>({ kind: "loading" });
@@ -120,7 +132,7 @@ export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
           return;
         }
         setOutcome({ understood: [], unread: [], diff: [], ai: aiNote(response) });
-        setTurn({ kind: "preview", source: response.source, diff: diffLines(asked, response.source), attempts: response.attempts, askedFrom: asked });
+        setTurn({ kind: "preview", mode, source: response.source, diff: diffLines(asked, response.source), attempts: response.attempts, askedFrom: asked });
       })
       .catch((error: unknown) => {
         setTurn({ kind: "idle" });
@@ -153,11 +165,11 @@ export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
       return;
     }
     setOutcome({ understood: result.understood, unread: result.unread, diff: result.ok ? diffLines(source, result.source) : [], ai: null });
-    if (result.ok) onApply(result.source);
+    if (result.ok) onApply(result.source, mode);
   };
   const applyPreview = () => {
     if (turn.kind !== "preview" || turn.askedFrom !== source) return;
-    onApply(turn.source);
+    onApply(turn.source, turn.mode);
     setOutcome({ understood: [], unread: [], diff: turn.diff, ai: turn.attempts > 1 ? `AI가 고쳤습니다(${turn.attempts}번째 답이 컴파일 검사를 통과)` : "AI가 고쳤습니다" });
     setTurn({ kind: "idle" });
   };
@@ -165,7 +177,14 @@ export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
     setTurn({ kind: "idle" });
     setOutcome({ understood: [], unread: [], diff: [], ai: "AI의 답을 버렸습니다. 코드는 그대로입니다" });
   };
-  const focusCode = () => panel.current?.closest(".bt-code-pane")?.querySelector<HTMLElement>('[role="textbox"]')?.focus();
+  const handled = useRef(0);
+  useEffect(() => {
+    if (!request || handled.current === request.id) return;
+    handled.current = request.id;
+    setText(request.sentence);
+    speak(request.sentence, request.mode);
+  });
+  const focusCode = () => (onFocusCode ? onFocusCode() : panel.current?.closest(".bt-code-pane")?.querySelector<HTMLElement>('[role="textbox"]')?.focus());
   const copy = copyFor(availability);
   const elapsed = turn.kind === "asking" ? Math.max(0, Math.floor((now - turn.startedAt) / 1000)) : 0;
   const changed = outcome?.diff.filter((line) => line.kind !== "same") ?? [];
@@ -178,16 +197,20 @@ export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
           speak(text, "edit");
         }}
       >
-        <input className="bt-speech-input" aria-label="말로 쓰기" placeholder="예: 5일선 이탈 손절 추가해줘" value={text} onChange={(event) => setText(event.target.value)} />
-        <button type="submit" className="bt-tool" disabled={asking}>
-          지금 코드 고치기
+        <input className="bt-speech-input" aria-label={report ? "말로 고치기" : "말로 쓰기"} placeholder={report ? "말로 고치기. 예: 5일선 이탈 손절 추가해줘" : "예: 5일선 이탈 손절 추가해줘"} value={text} onChange={(event) => setText(event.target.value)} />
+        <button type="submit" className={report ? "btn" : "bt-tool"} disabled={asking}>
+          {report ? "고치기" : "지금 코드 고치기"}
         </button>
-        <button type="button" className="bt-tool" disabled={asking} onClick={() => speak(text, "new")}>
-          새 전략으로 시작
-        </button>
-        <button type="button" className="bt-tool" disabled={!canUndo} onClick={onUndo}>
-          되돌리기
-        </button>
+        {!report && (
+          <>
+            <button type="button" className="bt-tool" disabled={asking} onClick={() => speak(text, "new")}>
+              새 전략으로 시작
+            </button>
+            <button type="button" className="bt-tool" disabled={!canUndo} onClick={onUndo}>
+              되돌리기
+            </button>
+          </>
+        )}
       </form>
       <p className="bt-ai-usage" data-tone={copy.tone} aria-label="AI 사용량" title="컴파일 검사에 떨어져 다시 물으면 1회를 더 씁니다">
         {copy.chip}
@@ -219,12 +242,12 @@ export function SpeechPanel({ source, canUndo, onApply, onUndo }: Props) {
       )}
       {turn.kind === "preview" && <AssistPreview diff={turn.diff} attempts={turn.attempts} stale={turn.askedFrom !== source} onApply={applyPreview} onDiscard={discardPreview} />}
       <div className="bt-examples" role="group" aria-label="예시 문장">
-        {EXAMPLES.map((example) => (
+        {(report ? [] : EXAMPLES).map((example) => (
           <button key={example} type="button" className="bt-example" data-mode="new" onClick={() => { setText(example); speak(example, "new"); }}>
             {example}
           </button>
         ))}
-        {EDIT_EXAMPLES.map((example) => (
+        {(report ? REPORT_EXAMPLES : EDIT_EXAMPLES).map((example) => (
           <button key={example} type="button" className="bt-example" data-mode="edit" onClick={() => { setText(example); speak(example, "edit"); }}>
             {example}
           </button>

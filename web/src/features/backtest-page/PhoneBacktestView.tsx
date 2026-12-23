@@ -20,6 +20,7 @@ import {
 import { direction, formatPercent, formatPoints, formatRatio } from "./compare";
 import type { Curves, Focus } from "./curves";
 import { findTradeIndex } from "./diagnostics";
+import type { SpeechMode } from "./offline";
 import { EquityChart } from "./EquityChart";
 import {
   PhoneBacktestMetricsSheet,
@@ -72,7 +73,7 @@ export interface PhoneBacktestViewProps {
   readonly canUndo: boolean;
   readonly candidatesState: CandidatesState;
   readonly onFocus: (focus: Focus) => void;
-  readonly onPickSource: (source: string) => void;
+  readonly onPickSource: (source: string, kind: SpeechMode | "open") => void;
   readonly onUndo: () => void;
   readonly onApplyEdit: (located: Located) => void;
   readonly onApplyParamsAndRun: (located: Located) => void;
@@ -107,7 +108,7 @@ export interface PhoneBacktestScreenProps {
   readonly canUndo: boolean;
   readonly candidatesState: CandidatesState;
   readonly onFocus: (focus: Focus) => void;
-  readonly onPickSource: (source: string) => void;
+  readonly onPickSource: (source: string, kind: SpeechMode | "open") => void;
   readonly onUndo: () => void;
   readonly onEdit: (located: Located) => void;
   readonly onTune: (located: Located) => void;
@@ -309,7 +310,7 @@ export function PhoneBacktestView({
           )}
           {stale && (
             <p className="phone-bt-banner phone-bt-banner-warn" role="note">
-              코드에 오류가 있어 마지막으로 통과한 결과를 보여 주는 중입니다
+              {diagnostics.length > 0 ? "코드에 오류가 있어 마지막으로 통과한 결과를 보여 주는 중입니다" : "고치기 전 결과를 보여 주는 중입니다"}
             </p>
           )}
           {diagnostics.length > 0 && !stale && (

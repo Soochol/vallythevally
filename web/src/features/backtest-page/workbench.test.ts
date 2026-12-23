@@ -1,31 +1,13 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import { kpis, metricGroups } from "./compare";
-import { checksOf, clampSplit, DEFAULT_LAYOUT, parseLayout, RESULT_TABS, trustGrade, windowReturns } from "./workbench";
+import { checksOf, windowReturns } from "./workbench";
 
 const METRICS: BacktestResult["metrics"] = { startEquity: 1_000, endEquity: 1_200, totalReturn: 0.2, cagr: 0.1, maxDrawdown: 0.2, sharpe: 1, sortino: null, trades: 100, openTrades: 2, winRate: 0.5, payoffRatio: 1.2, profitFactor: 1.3, averageBarsHeld: 5.25, calmar: 0.5, volatility: 0.18, exposure: 0.42, turnover: 3.25, positions: 80, positionWinRate: 0.4, expectancy: 1_234.6, averageReturn: 0.012, sqn: 1.5, averageWin: 9_000, averageLoss: 4_000, bestTrade: 0.35, worstTrade: -0.12, maxConsecutiveLosses: 5, longestDrawdownBars: 40, recoveryBars: null, monthlyWinRate: 0.55 };
 
 function result(overrides: Partial<BacktestResult> = {}): BacktestResult {
   return { generation: 1, name: "", period: "1D", firstDay: null, lastDay: null, stocks: 1, survivorsOnly: false, delisted: 0, badges: [], params: [], metrics: METRICS, equity: [{ date: "2024-01-02", equity: 1_000, drawdown: 0 }, { date: "2024-01-03", equity: 1_200, drawdown: 0 }], ghost: [{ date: "2024-01-02", equity: 1_000, drawdown: 0 }, { date: "2024-01-03", equity: 1_250, drawdown: 0 }], monthly: [], trades: [], tradeCount: 0, elapsedMs: 0, benchmark: null, columns: { reasons: [], returnPct: [], profit: [], barsHeld: [], mfePct: [], maePct: [], reason: [], regime: [], codes: [], code: [], entryDay: [], entryMinute: [], stopLossPct: null, closed: 0 }, ...overrides };
 }
-
-test("저장된 배치는 스튜디오·포커스와 코드 열 비율을 되살리고 깨진 값은 기본값·범위 안으로 돌린다", () => {
-  expect(parseLayout(null)).toEqual(DEFAULT_LAYOUT);
-  expect(parseLayout("{")).toEqual(DEFAULT_LAYOUT);
-  expect(parseLayout('{"mode":"focus","split":0.5}')).toEqual({ mode: "focus", split: 0.5 });
-  expect(parseLayout('{"mode":"analyze","split":0.95}')).toEqual({ mode: "studio", split: 0.7 });
-  expect(parseLayout('{"split":"wide"}')).toEqual(DEFAULT_LAYOUT);
-  expect(clampSplit(0.1)).toBe(0.25);
-  expect(clampSplit(Number.NaN)).toBe(DEFAULT_LAYOUT.split);
-});
-
-test("결과 탭은 질문 세 개(성과·거래·검증)로 나뉜다", () => {
-  expect(RESULT_TABS.map((tab) => [tab.id, tab.label, tab.question])).toEqual([
-    ["perf", "성과", "벌었나"],
-    ["trades", "거래", "왜 벌고 잃었나"],
-    ["verify", "검증", "믿어도 되나"],
-  ]);
-});
 
 test("구간별 수익률은 수익곡선을 구간으로 나누고 벤치마크가 있으면 함께 계산한다", () => {
   const equity = Array.from({ length: 11 }, (_, i) => ({ date: `2024-01-${String(i + 1).padStart(2, "0")}`, equity: 100 * 1.1 ** i, drawdown: 0 }));
@@ -48,9 +30,6 @@ test("신뢰도 점검은 생존 편향·계열 배지·거래 수·환상 차�
   expect(checks[3]!.text).toBe("비용·체결 제약이 수익의 5.0%p를 가져갑니다.");
   expect(checks.map((check) => check.lean)).toEqual(["실제보다 좋게", "불확실", "우연에 흔들림", "비용만큼 낮게"]);
   expect(checks.every((check) => check.remedy)).toBe(true);
-  expect(trustGrade(checks)).toBe("약함");
-  expect(trustGrade(checks.slice(1))).toBe("주의");
-  expect(trustGrade(checksOf(result({ ghost: [] })))).toBe("좋음");
   const better = checksOf(result({ ghost: [{ date: "2024-01-02", equity: 1_000, drawdown: 0 }, { date: "2024-01-03", equity: 1_150, drawdown: 0 }] })).find((check) => check.key === "illusion")!;
   expect([better.text, better.lean]).toEqual(["비용·체결 제약을 끈 곡선보다 5.0%p 높습니다.", "비용을 끈 곡선보다 높게"]);
   expect(checksOf(result({ ghost: [] })).map((check) => [check.key, check.tone])).toEqual([["survivors", "ok"], ["trades", "ok"]]);
@@ -64,8 +43,8 @@ test("KPI 띠는 8칸이고 승률·거래 수는 포지션 기준, 샤프는 �
   const items = kpis(METRICS);
   expect(items.map((item) => [item.key, item.label, item.text])).toEqual([
     ["total", "총수익률", "20.0%"],
-    ["cagr", "CAGR", "10.0%"],
-    ["mdd", "MDD", "-20.0%"],
+    ["cagr", "한 해 수익률", "10.0%"],
+    ["mdd", "MDD", "−20.0%"],
     ["sharpe", "샤프 · 무위험 0%", "1.00"],
     ["calmar", "Calmar", "0.50"],
     ["pf", "수익 팩터", "1.30"],
@@ -81,5 +60,5 @@ test("지표 전체 표는 수익·위험·포지션·체결·운용으로 묶�
   const rows = Object.fromEntries(groups.flatMap((group) => group.rows).map((row) => [row.key, row.value]));
   const calm = Object.fromEntries(metricGroups({ ...METRICS, maxDrawdown: 0, longestDrawdownBars: 0 }).flatMap((group) => group.rows).map((row) => [row.key, row.value]));
   expect(calm.recovery).toBe("낙폭 없음");
-  expect(rows).toMatchObject({ end: "1,200원", underwater: "40봉", recovery: "회복 못 함", volatility: "18.0%", sortino: "—", expectancy: "1,235원", worst: "-12.0%", losingStreak: "5", fills: "100", fillWin: "50.0%", held: "5.3봉", exposure: "42.0%", turnover: "3.3회", monthWin: "55.0%" });
+  expect(rows).toMatchObject({ end: "1,200원", underwater: "40봉", recovery: "회복 못 함", volatility: "18.0%", sortino: "—", expectancy: "1,235원", worst: "−12.0%", losingStreak: "5", fills: "100", fillWin: "50.0%", held: "5.3봉", exposure: "42.0%", turnover: "3.3회", monthWin: "55.0%" });
 });

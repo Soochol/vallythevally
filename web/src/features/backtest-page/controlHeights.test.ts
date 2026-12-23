@@ -64,15 +64,11 @@ const { topRules, mediaGroups } = groupMediaRules(parseStylesheet(orderedCss, { 
 const mobileRules = mediaGroups.get(MOBILE_MEDIA) ?? [];
 
 const CONTROLS: readonly { readonly name: string; readonly chain: readonly ElementState[]; readonly desktop: string; readonly mobile: string }[] = [
-  { name: '.bt-tabs [role="tab"]', chain: [element("div", ["bt-tabs"]), element("button", [], [["role", "tab"]])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
   { name: ".bt-tool", chain: [element("button", ["bt-tool"])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
-  { name: ".bt-command .bt-tool", chain: [element("div", ["bt-command"]), element("button", ["bt-tool"])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
   { name: ".bt-status-actions .bt-tool", chain: [element("div", ["bt-status-actions"]), element("button", ["bt-tool"])], desktop: "var(--ctl-s)", mobile: "var(--ctl-s)" },
-  { name: ".bt-tool.bt-run-record-btn", chain: [element("button", ["bt-tool", "bt-run-record-btn"])], desktop: "var(--ctl-s)", mobile: "var(--touch-min)" },
   { name: ".bt-pager button", chain: [element("nav", ["bt-pager"]), element("button", [])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
   { name: ".bt-speech-input", chain: [element("input", ["bt-speech-input"])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
   { name: ".bt-segment button", chain: [element("div", ["bt-segment"]), element("button", [])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
-  { name: ".bt-periods button", chain: [element("div", ["bt-periods"]), element("button", [])], desktop: "var(--ctl-m)", mobile: "var(--touch-min)" },
 ];
 
 for (const control of CONTROLS) {
