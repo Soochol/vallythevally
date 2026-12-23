@@ -5,6 +5,8 @@ import type { Venue } from "../../api/generated/Venue";
 import { useSymbolInfo } from "../../api/queries";
 import { daySummaryQueryKey, fetchDaySummary } from "../../api/userData";
 import type { WindowId } from "../../layout/kinds";
+import { useExpectedQuote } from "../../stores/liveExpected";
+import { useWindowVisible } from "../workspace/windowVisibility";
 import { InlineSymbolInput } from "./InlineSymbolInput";
 import { SymbolHead } from "./SymbolHead";
 
@@ -44,8 +46,11 @@ export function MarketSymbolName({ windowId, code }: { readonly windowId: Window
 export function MarketHead({ windowId, code, venue, lastPrice, priceWithheld = false, previousClose, badges = false, trailing }: Props) {
   const info = useSymbolInfo(code).data;
   const quote = useDayQuote(code, venue);
+  const expected = useExpectedQuote(code, venue, useWindowVisible());
+  const shownPrice = expected?.price ?? (priceWithheld ? null : lastPrice ?? quote.price);
+  const shownPreviousClose = expected === null ? previousClose ?? quote.previousClose : expected.price - expected.change;
   return (
-    <SymbolHead windowId={windowId} code={code} name={info?.name ?? null} lastPrice={priceWithheld ? null : lastPrice ?? quote.price} previousClose={previousClose ?? quote.previousClose}
+    <SymbolHead windowId={windowId} code={code} name={info?.name ?? null} lastPrice={shownPrice} previousClose={shownPreviousClose} expected={expected !== null}
       nxtTraded={badges && info?.nxtEnabled === true} marginRate={badges ? info?.marginRate : undefined} mock={false} testIdPrefix="market-symbol" trailing={trailing} />
   );
 }
