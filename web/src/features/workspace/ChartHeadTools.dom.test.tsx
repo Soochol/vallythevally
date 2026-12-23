@@ -139,19 +139,19 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     expect(screen.getByTestId("chart-head-more").getAttribute("aria-expanded")).toBe("false");
   });
 
-  test("480px에서는 봉 주기 6버튼을 펼치고 479px와 300px에서는 하나로 접되 더 보기 팝오버 안으로는 넣지 않는다", () => {
+  test("660px에서는 봉 주기 6버튼을 펼치고 659px와 300px에서는 하나로 접되 더 보기 팝오버 안으로는 넣지 않는다", () => {
     useLayoutStore.setState({ layout: structuredClone(DEFAULT_LAYOUT) });
     const surface = document.createElement("div");
     surface.className = "window-frame";
-    Object.defineProperty(surface, "clientWidth", { value: 480, configurable: true });
+    Object.defineProperty(surface, "clientWidth", { value: 660, configurable: true });
     document.body.append(surface);
 
     const { rerender } = renderTools(<ChartHeadTools cellId={CELL} variant="window" />, surface);
     const expandedGroup = within(surface).getByRole("group", { name: "봉 주기" });
     expect(within(expandedGroup).getAllByRole("button")).toHaveLength(6);
 
-    Object.defineProperty(surface, "clientWidth", { value: 479, configurable: true });
-    rerender(<QueryClientProvider client={createTestQueryClient()}><ChartHeadTools key="w479" cellId={CELL} variant="window" /></QueryClientProvider>);
+    Object.defineProperty(surface, "clientWidth", { value: 659, configurable: true });
+    rerender(<QueryClientProvider client={createTestQueryClient()}><ChartHeadTools key="w659" cellId={CELL} variant="window" /></QueryClientProvider>);
     const compactGroup = within(surface).getByRole("group", { name: "봉 주기" });
     expect(within(compactGroup).getAllByRole("button")).toHaveLength(1);
     expect(within(compactGroup).getByRole("button", { name: "봉 주기 일" })).toBeTruthy();
@@ -235,7 +235,7 @@ describe("ChartHeadTools F11 좁은 폭 접기", () => {
     for (const variant of ["dock", "window"] as const) {
       const surface = document.createElement("div");
       surface.className = variant === "dock" ? "dock-group" : "window-surface";
-      Object.defineProperty(surface, "clientWidth", { value: 760, configurable: true });
+      Object.defineProperty(surface, "clientWidth", { value: 800, configurable: true });
       document.body.append(surface);
 
       const { unmount } = renderHeaderParts(CELL, variant, surface);

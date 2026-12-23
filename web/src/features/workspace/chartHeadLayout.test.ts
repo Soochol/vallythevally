@@ -19,15 +19,19 @@ describe("resolveChartHeadLayout", () => {
     });
   });
 
-  test("일반 보기에서 W2(360)와 W3(480) 경계에 따라 도구와 봉 주기를 접는다", () => {
+  test("일반 보기에서 도구는 W2(360) 미만에서, 봉 주기는 제목 숫자 자리가 모자란 폭(도킹 580·창 660 미만)에서 접는다", () => {
     expect(resolveChartHeadLayout(base({ width: 300 }))).toEqual({ period: "compact", tools: "more-all" });
     expect(resolveChartHeadLayout(base({ width: 359, hasSimilar: true }))).toEqual({ period: "compact", tools: "more-all" });
     expect(resolveChartHeadLayout(base({ width: 359, hasReplaySlot: true }))).toEqual({ period: "compact", tools: "more-all" });
     expect(resolveChartHeadLayout(base({ width: 359 }))).toEqual({ period: "compact", tools: "more-all" });
     expect(resolveChartHeadLayout(base({ width: 360 }))).toEqual({ period: "compact", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 479 }))).toEqual({ period: "compact", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 480 }))).toEqual({ period: "expanded", tools: "inline" });
-    expect(resolveChartHeadLayout(base({ width: 640, variant: "window", hasSimilar: true, hasReplaySlot: true }))).toEqual({
+    expect(resolveChartHeadLayout(base({ width: 579 }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 580 }))).toEqual({ period: "expanded", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 659, variant: "window" }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 660, variant: "window" }))).toEqual({ period: "expanded", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 687, variant: "window", hasReplaySlot: true }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 688, variant: "window", hasReplaySlot: true }))).toEqual({ period: "expanded", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 800, variant: "window", hasSimilar: true, hasReplaySlot: true }))).toEqual({
       period: "expanded",
       tools: "inline",
     });
@@ -42,35 +46,13 @@ describe("resolveChartHeadLayout", () => {
     expect(resolveChartHeadLayout(base({ width: 388, variant: "window", pastView: true, hasReplaySlot: true }))).toEqual({ period: "compact", tools: "inline" });
   });
 
-  test("유사 차트 도구(구간 선택 단추 하나)가 붙으면 480px 일반 보기에서도 봉 주기를 먼저 접어 넘침을 막는다", () => {
-    expect(resolveChartHeadLayout(base({ width: 480, variant: "window", hasSimilar: true }))).toEqual({
-      period: "compact",
-      tools: "inline",
-    });
-    expect(resolveChartHeadLayout(base({ width: 577, variant: "window", hasSimilar: true }))).toEqual({
-      period: "compact",
-      tools: "inline",
-    });
-    expect(resolveChartHeadLayout(base({ width: 578, variant: "window", hasSimilar: true }))).toEqual({
-      period: "expanded",
-      tools: "inline",
-    });
-    expect(resolveChartHeadLayout(base({ width: 537, variant: "dock", hasSimilar: true }))).toEqual({
-      period: "compact",
-      tools: "inline",
-    });
-    expect(resolveChartHeadLayout(base({ width: 538, variant: "dock", hasSimilar: true }))).toEqual({
-      period: "expanded",
-      tools: "inline",
-    });
-    expect(resolveChartHeadLayout(base({ width: 565, variant: "dock", hasSimilar: true, hasReplaySlot: true }))).toEqual({
-      period: "compact",
-      tools: "inline",
-    });
-    expect(resolveChartHeadLayout(base({ width: 566, variant: "dock", hasSimilar: true, hasReplaySlot: true }))).toEqual({
-      period: "expanded",
-      tools: "inline",
-    });
+  test("유사 차트 도구(구간 선택 단추 하나)가 붙으면 그 폭만큼 더 넓은 창까지 봉 주기를 접는다", () => {
+    expect(resolveChartHeadLayout(base({ width: 739, variant: "window", hasSimilar: true }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 740, variant: "window", hasSimilar: true }))).toEqual({ period: "expanded", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 659, variant: "dock", hasSimilar: true }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 660, variant: "dock", hasSimilar: true }))).toEqual({ period: "expanded", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 687, variant: "dock", hasSimilar: true, hasReplaySlot: true }))).toEqual({ period: "compact", tools: "inline" });
+    expect(resolveChartHeadLayout(base({ width: 688, variant: "dock", hasSimilar: true, hasReplaySlot: true }))).toEqual({ period: "expanded", tools: "inline" });
   });
 
   test("과거 보기에서는 창 종류와 유사 차트·호가 복기 자리 유무에 따라 봉 주기를 더 넓은 폭까지 접는다", () => {

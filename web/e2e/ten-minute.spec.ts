@@ -5,7 +5,7 @@ import type { SeriesKey } from "../src/api/bars";
 import type { Drawing } from "../src/api/generated/Drawing";
 import type { Layout } from "../src/api/generated/Layout";
 import { openChartSettings } from "./chart-settings-menu";
-import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
+import { type Scenario, cell, chartOf, chartPeriods, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, pickChartPeriod, pickDesktopVenue, pollSaved } from "./harness";
 import { foldedMenuItems, settledMirror } from "./drawing-probe";
 
 const TEN_MINUTES = 600;
@@ -87,7 +87,7 @@ test.describe("데스크톱", () => {
       const toolbar = page.getByRole("toolbar", { name: "차트 도구 막대" });
       await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
 
-      await choose(chartPeriods(page), "10분");
+      await pickChartPeriod(page, "10분");
       await expectTenMinuteBars(page, requested, "삼성전자 통합 10분", { symbol: "005930", venue: "combined", period: "10m" });
       expect(await toolbarLayout(page)).toEqual({ wrapped: [], pageOverflow: 0, toolbarOverflow: 0 });
 

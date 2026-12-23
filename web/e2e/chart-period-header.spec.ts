@@ -27,6 +27,7 @@ const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compa
 const MINUTE_LABELS = ["1분", "3분", "5분", "10분", "15분", "30분", "60분", "120분", "240분"] as const;
 const CALENDAR_LABELS = ["일", "주", "월", "분기", "년"] as const;
 const WIDTHS = [640, 480, 360, 300] as const;
+const EXPANDED_MIN_WIDTH = { dock: 580, canvas: 660 } as const;
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -215,7 +216,7 @@ async function enterPastView(page: Page, scenario: Scenario): Promise<void> {
 }
 
 for (const placement of ["dock", "float", "canvas"] as const) {
-  test(`480px 이상 ${placement} 차트 머리 오른쪽에 펼친 봉 주기 6개가 달력·설정 왼쪽에 놓이고 다크·화이트에서 고른 주기만 진한 글자다`, async ({ page, scenario }) => {
+  test(`넓은 ${placement} 차트 머리 오른쪽에 펼친 봉 주기 6개가 달력·설정 왼쪽에 놓이고 다크·화이트에서 고른 주기만 진한 글자다`, async ({ page, scenario }) => {
     if (placement === "dock") seedDock(scenario, "D");
     else if (placement === "float") seedFloat(scenario, "D");
     else seedCanvas(scenario, "D");
@@ -225,7 +226,7 @@ for (const placement of ["dock", "float", "canvas"] as const) {
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
     const frame = chartFrame(page);
-    expect((await boxOf(frame)).width).toBeGreaterThanOrEqual(480);
+    expect((await boxOf(frame)).width).toBeGreaterThanOrEqual(EXPANDED_MIN_WIDTH.canvas);
     await expectExpandedSelectedText(page);
 
     const lead = frame.locator("[data-legend-head]").getByRole("heading");
@@ -248,7 +249,7 @@ for (const placement of ["dock", "float", "canvas"] as const) {
   });
 }
 
-test("차트 폭 480px에서 펼침, 479px에서 1개 콤팩트 메뉴, 300px에서도 더 보기 밖에 봉 주기가 남는다", async ({ page, scenario }) => {
+test("차트 폭 660px에서 펼침, 659px에서 1개 콤팩트 메뉴, 300px에서도 더 보기 밖에 봉 주기가 남는다", async ({ page, scenario }) => {
   seedCanvas(scenario, "3m", false);
   await openChart(page);
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -256,20 +257,20 @@ test("차트 폭 480px에서 펼침, 479px에서 1개 콤팩트 메뉴, 300px에
   const frame = canvasWindow(page, "cell-0");
   const periods = chartPeriods(page);
 
-  await resizeCanvasWindow(page, "cell-0", 480);
+  await resizeCanvasWindow(page, "cell-0", 660);
   await expect(periods).not.toHaveAttribute("data-compact", "");
   await expect(periods.getByRole("button")).toHaveText(["3분", ...CALENDAR_LABELS]);
   await expect(periods.getByRole("button", { name: "분봉", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await saveScreen(page, "period-widths-480.png");
+  await saveScreen(page, "period-widths-660.png");
 
-  await resizeCanvasWindow(page, "cell-0", 479);
+  await resizeCanvasWindow(page, "cell-0", 659);
   await expect(periods).toHaveAttribute("data-compact", "");
   const compactButton = periods.getByRole("button");
   await expect(compactButton).toHaveCount(1);
   await expect(compactButton).toHaveText("3분");
   await expect(compactButton).toHaveAttribute("aria-pressed", "true");
   await expect(compactButton.locator("svg")).toHaveCount(1);
-  await saveScreen(page, "period-widths-479.png");
+  await saveScreen(page, "period-widths-659.png");
 
   await compactButton.click();
   const menu = page.getByRole("menu", { name: "봉 주기", exact: true });
@@ -305,6 +306,7 @@ test("차트 폭 480px에서 펼침, 479px에서 1개 콤팩트 메뉴, 300px에
 });
 
 test("차트 두 개의 머리 봉 주기는 서로 독립적으로 바뀌고 상대 차트의 주기·버튼은 그대로다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
   seedTwoCanvasCharts(scenario);
   await openChart(page);
   const first = cell(page, 1);
@@ -341,7 +343,7 @@ test("차트 두 개의 머리 봉 주기는 서로 독립적으로 바뀌고 �
 
 for (const mode of ["dock", "canvas"] as const) {
   const headHeight = 40;
-  test(`${mode} 차트 머리는 640·480·360·300px 일반과 과거 보기에서 높이 ${headHeight}px을 지키고 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
+  test(`${mode} 차트 머리는 660·640·480·360·300px 일반과 과거 보기에서 높이 ${headHeight}px을 지키고 잘리거나 겹치지 않는다`, async ({ page, scenario }) => {
     await page.clock.setFixedTime(new Date("2026-11-04T06:00:00Z"));
     if (mode === "dock") seedDock(scenario, "D");
     else seedCanvas(scenario, "D", false);
@@ -353,9 +355,9 @@ for (const mode of ["dock", "canvas"] as const) {
     const header = mode === "dock" ? frame.locator(".tabbed-head-line") : windowHeaderById(page, "cell-0");
     const resize = (width: number) => (mode === "dock" ? resizeDockChart(page, width) : resizeCanvasWindow(page, "cell-0", width));
 
-    for (const width of WIDTHS) {
+    for (const width of [660, ...WIDTHS]) {
       await resize(width);
-      if (width < 480) await expect(chartPeriods(page)).toHaveAttribute("data-compact", "");
+      if (width < EXPANDED_MIN_WIDTH[mode]) await expect(chartPeriods(page)).toHaveAttribute("data-compact", "");
       else await expect(chartPeriods(page)).not.toHaveAttribute("data-compact", "");
       if (width < 360) await expect(frame.getByTestId("chart-head-more")).toBeVisible();
       else await expect(frame.getByTestId("chart-head-more")).toHaveCount(0);

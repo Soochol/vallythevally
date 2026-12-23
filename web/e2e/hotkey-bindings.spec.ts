@@ -71,6 +71,7 @@ test("피보나치 팬을 Alt+P로 심으면 Alt+P가 피보나치 팬 도구를
 });
 
 test("둘째 차트 위에 포인터를 올리면 봉 주기 단축키가 둘째 차트만 바꾸고, 벗어나면 활성 칸을 바꾼다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
     { id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
