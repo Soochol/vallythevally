@@ -13,7 +13,7 @@ import { installFrameProbe } from "./frame-probe";
 import { daySummaryOf } from "./fixtures/scenario";
 import { cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pickDesktopVenue, pollSaved, type Scenario } from "./harness";
 import { chartHead } from "./chart-head";
-import { cellAt, FUNDAMENTAL_FIGURES, openOrder, ordersOn, pinQuote, test, tradingApi } from "./order-window";
+import { cellAt, FUNDAMENTAL_FIGURES, openOrder, orderConnected, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 test.use({ clockStart: "20261126140000", viewport: { width: 1600, height: 960 } });
 
@@ -663,7 +663,7 @@ test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주�
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(bookWin(page)).toBeVisible();
-  await expect(orderWin(page)).toBeVisible();
+  await orderConnected(page);
   await expect(tradesWin(page)).toBeVisible();
   await expect(programWin(page)).toBeVisible();
   await expect(brokersWin(page)).toBeVisible();

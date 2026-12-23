@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, orderConnected, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
 import { grabPoint } from "./window-grab";
 
 const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"]`);
@@ -28,6 +28,7 @@ async function openCanvas(page: Page, scenario: Scenario): Promise<void> {
   await page.setViewportSize({ width: 1440, height: 1300 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await orderConnected(page);
   await expect(page.getByTestId("price-ladder")).toHaveCount(2);
 }
 

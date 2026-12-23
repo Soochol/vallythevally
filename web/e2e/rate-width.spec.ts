@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, openOrderWindow, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi, win } from "./order-window";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, openOrderWindow, orderConnected, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi, win } from "./order-window";
 
 const RATE_WIDTH = 48;
 const LIMITS = { upper: 91_000, lower: 49_000 };
@@ -40,6 +40,7 @@ async function canvasWith(page: Page, scenario: Scenario, rects: Record<string, 
   await page.setViewportSize({ width: 1440, height: 1500 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await orderConnected(page);
   await expect(rows(win(page))).toHaveCount(20);
   await expect(rows(book(page))).toHaveCount(20);
 }

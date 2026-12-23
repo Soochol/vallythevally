@@ -124,6 +124,10 @@ export async function pickLadderSpacing(scope: Locator, spacing: LadderSpacing):
   if ((await fixed.getAttribute("aria-pressed")) !== "true") await fixed.click();
   await scope.getByRole("slider", { name: "호가 간격 단계", exact: true }).fill(String(densityStep(spacing)));
 }
+export async function orderConnected(page: Page): Promise<void> {
+  await expect(win(page)).toBeVisible();
+  await expect(win(page)).not.toHaveAttribute("data-keyless");
+}
 export const status = (page: Page) => page.getByTestId("order-status");
 export const cellAt = (page: Page, side: OrderSide, price: number): Locator => page.locator(`[data-order-cell][data-side="${side}"][data-price="${price}"]`);
 export const chipAt = (page: Page, side: OrderSide, price: number): Locator => cellAt(page, side, price).getByTestId("order-chip");
@@ -1089,7 +1093,7 @@ export async function openOrderWindow(page: Page, scenario: Scenario, withSecond
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   if (!waitForWindow) return;
   if (rightEdgeWidth === null) await activateWindow(page, "호가주문");
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   if (!bookFails) await expect(win(page).getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
 }
 

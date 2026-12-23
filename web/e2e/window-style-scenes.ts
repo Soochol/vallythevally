@@ -4,7 +4,7 @@ import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
 import type { WindowKind } from "../src/layout/kinds";
 import { whaleSummaryOf } from "../src/test/whaleSummary";
 import { expect, type Scenario } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, HELD, openOrder, ordersOn, otherAccount, pinQuote, seedDirectRig, snapshot, tradingApi } from "./order-window";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, HELD, openOrder, orderConnected, ordersOn, otherAccount, pinQuote, seedDirectRig, snapshot, tradingApi } from "./order-window";
 import { serveMarketData, serveWindowData } from "./ui-audit-data";
 import { CHART_SETTINGS, serveBrokers, serveIndexBars, servePremarket, serveSimilar, serveTapeBooks, TAPE_CODES } from "./window-style-data";
 
@@ -97,7 +97,7 @@ export const SCENES: readonly WindowScene[] = [
   { name: "10호가", kind: "book", size: { w: 332, h: 737 }, window: { id: "book", link: "a", kind: "book" }, prepare: (_page, scenario) => serveMarket(scenario), ready: async (page) => { await expect(page.getByTestId("book-window")).toContainText("70,000"); } },
   { name: "호가주문", kind: "order", size: { w: 424, h: 737 }, window: { id: "order", link: "a", kind: "order", venue: "krx" }, prepare: orderPrepare, ready: async (page) => {
     const order = page.getByTestId("order-window");
-    await expect(order).toBeVisible();
+    await orderConnected(page);
     await expect(order.getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
     await expect(order.locator("[data-order-cell]").filter({ hasText: "30" }).first()).toBeVisible();
   } },

@@ -1,9 +1,7 @@
 [
   "chart/ChartController.ts -> features",
-  "features/journal-page/JournalPage.tsx -> public-mode",
   "features/shell/RouteShell.tsx -> public-mode",
   "features/system-settings/SystemSettingsDialog.tsx -> public-mode",
-  "features/workspace/WindowHost.tsx -> public-mode",
   "layout/chartDefaults.ts -> chart",
   "layout/presets.ts -> chart",
   "layout/windows/indexSeries.ts -> chart",

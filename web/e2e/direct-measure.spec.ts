@@ -14,7 +14,7 @@ import { ACK_OK, bookFrame, type SyntheticKiwoom, type SyntheticSocket } from ".
 import { CODE, hubStreams, kstMs, marketLayout, postToEngine, registeredSymbols, seedVaultKeys, showDirectMeta, test, timedTrade } from "./fixtures/direct-app";
 import { ACCOUNT, KEY_ONE, KEY_TWO, ownerOf, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
-import { BASE, openOrderWindow, win } from "./order-window";
+import { BASE, openOrderWindow, orderConnected } from "./order-window";
 
 const IDLE_COUNT = Number(process.env.VALLY_MEASURE_IDLE_COUNT ?? 100);
 const EVEN_COUNT = Number(process.env.VALLY_MEASURE_EVEN_COUNT ?? 100);
@@ -350,7 +350,7 @@ test("주문 200건 이상 분해 측정: 감사·보냄 시작 표시 왕복과
   await seedVaultKeys(page, [KEY_ONE]);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
   await activateWindow(page, "호가주문");
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
 
   await page.evaluate(

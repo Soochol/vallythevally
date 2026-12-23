@@ -4,7 +4,7 @@ import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, expect, test as base } from "./harness";
-import { BASE, cellAt, openOrderWindow, win } from "./order-window";
+import { BASE, cellAt, openOrderWindow, orderConnected, win } from "./order-window";
 
 const KIS_KEY = { broker: "kis" as const, label: "한투 계좌", appKey: "SYNTH-KIS-LOCK-01", appSecret: "SYNTH-KIS-SECRET-01", accountNo: "50112233-44" };
 const LOCK_TEXT = "이 계좌는 데스크톱 앱에서 주문할 수 있습니다";
@@ -41,7 +41,7 @@ test("직결이 켜져 있으면 한투 계좌는 호가를 보이되 안내 띠
   await page.getByRole("alertdialog", { name: SUNSET_TITLE }).getByRole("button", { name: "확인" }).click();
 
   await activateWindow(page, "호가주문");
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(page.getByTestId("account-label")).toHaveAttribute("title", `${KEY_ONE.label} · 증권사 1 ****-**${userTail(ACCOUNT)}`);
   await page.getByTestId("account-label").click();
   await page.getByTestId("account-option").filter({ hasText: "한투 계좌" }).click();

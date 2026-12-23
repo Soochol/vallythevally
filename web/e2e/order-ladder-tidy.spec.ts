@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { TradingOpenOrder } from "../src/api/generated/TradingOpenOrder";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
-import { BASE, cellAt, chipAt, CODE, FUNDAMENTAL_FIGURES, openOrder, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
+import { BASE, cellAt, chipAt, CODE, FUNDAMENTAL_FIGURES, openOrder, orderConnected, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
 
 async function openDockedPair(
   page: Page,
@@ -75,6 +75,7 @@ async function openDockedPair(
   await page.setViewportSize(options.viewport ?? { width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await orderConnected(page);
   await expect(page.getByTestId("order-window").getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
   await expect(page.getByTestId("book-window").getByTestId("price-ladder").locator(".mw-lr").first()).toBeVisible();
 }
