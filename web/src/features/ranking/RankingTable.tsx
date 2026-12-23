@@ -5,10 +5,10 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { densitySpec } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
-import { LIST_COLUMN_GAP, LIST_MARK_WIDTH, listRowFill } from "../list/listRow";
+import { LIST_COLUMN_GAP, LIST_MARK_WIDTH } from "../list/listRow";
 import { SymbolMark } from "../list/SymbolMark";
 import { useFitted } from "../list/useFitted";
-import { type Column, RANK_WIDTH, type RankingLine, type RankingPart, fitRankingParts, placesOf, rankingLine, rankingQuoteWidth } from "./rankingColumns";
+import { type Column, RANK_WIDTH, type RankingLine, type RankingPart, RANKING_QUOTE_WIDTH, fitRankingParts, rankingLine } from "./rankingColumns";
 import { findRankingRowElement, type RankingActiveRowStore } from "./rankingKeys";
 import { RANKING_NAME } from "../../layout/windows/rankingKinds";
 import { RankingRowMenu, type RankingMenuState } from "./RankingRowMenu";
@@ -27,8 +27,9 @@ interface Props {
 const NEAR_END_PX = 48;
 const KEY_SHORTCUTS = "ArrowUp ArrowDown Home End Enter Shift+F10";
 
-const PARTS: readonly RankingPart[] = ["mark", "rank", "quote"];
-const PARTS_WITH_CHANGE: readonly RankingPart[] = [...PARTS, "change"];
+const ROW_INSET_PX = 4;
+
+const PARTS: readonly RankingPart[] = ["rank", "mark", "quote"];
 
 function Figure({ column, row }: { column: Column; row: RankingRow }) {
   const cell = column.cell(row);
@@ -52,12 +53,9 @@ interface RowProps {
 
 function RankingTableRowFrame({ windowId, row, line, parts, activeRow, onChoose, onOpenMenu }: RowProps) {
   const active = useIsActiveRankingRow(activeRow, row.code);
-  const places = placesOf(row);
-  const withChange = parts.includes("change");
   const withQuote = parts.includes("quote");
   const untold = [
-    ...(withQuote ? [] : [line.price, line.rate]),
-    ...(withChange ? [] : [line.change]),
+    ...(withQuote ? [] : [line.basis, line.support]),
     ...line.rest,
   ].flatMap((column) => column ?? []);
   return (
@@ -68,31 +66,21 @@ function RankingTableRowFrame({ windowId, row, line, parts, activeRow, onChoose,
       data-listed={row.listed}
       data-active={active || undefined}
       aria-current={active ? "true" : undefined}
-      className={`rk-line ${listRowFill(active)} ${row.listed ? "" : "rk-unlisted"}`}
+      className={`rk-line ${row.listed ? "" : "rk-unlisted"}`}
       {...symbolDragProps({ code: row.code, name: row.name, sourceWindow: windowId })}
       onClick={() => onChoose(row)}
       onContextMenu={(e) => { e.preventDefault(); onOpenMenu(row.code, e.clientX, e.clientY); }}
     >
+      {parts.includes("rank") && <td className="rk-rank">{row.rank}</td>}
       {parts.includes("mark") && <td><SymbolMark code={row.code} name={row.name} /></td>}
-      {parts.includes("rank") && (
-        <td className="rk-rank">
-          <span>{row.rank}</span>
-          {places && <small className={`rk-tone-${places.tone}`} data-testid="ranking-places">{places.text}</small>}
-        </td>
-      )}
       <td className="rk-name">
         <b title={[row.name, ...untold.map((c) => `${c.label} ${c.cell(row).text}`)].join("\n")}>{row.name}</b>
-        {line.basis && <small><Figure column={line.basis} row={row} /></small>}
+        <small><Figure column={line.price} row={row} /></small>
       </td>
       {withQuote && (
         <td className="rk-quote">
-          <Figure column={line.price} row={row} />
-          {line.rate && (
-            <small>
-              {withChange && line.change && <Figure column={line.change} row={row} />}
-              <Figure column={line.rate} row={row} />
-            </small>
-          )}
+          <Figure column={line.basis} row={row} />
+          {line.support && <small><Figure column={line.support} row={row} /></small>}
         </td>
       )}
     </tr>
@@ -104,9 +92,10 @@ const RankingTableRow = memo(RankingTableRowFrame);
 export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoose, onNearEnd, scroller }: Props) {
   const density = useDensity();
   const { winPadXPx } = densitySpec(density);
+  const rowPadPx = winPadXPx - ROW_INSET_PX;
   const line = useMemo(() => rankingLine(ranking), [ranking]);
   const fit = useCallback((chosen: readonly RankingPart[], width: number) => fitRankingParts(chosen, width, winPadXPx), [winPadXPx]);
-  const { shown: parts } = useFitted(scroller, line.change === null ? PARTS : PARTS_WITH_CHANGE, fit);
+  const { shown: parts } = useFitted(scroller, PARTS, fit);
   const withMark = parts.includes("mark");
   const withRank = parts.includes("rank");
   const withQuote = parts.includes("quote");
@@ -166,16 +155,16 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
     >
       <table ref={table} className="rk-table" aria-label={`${RANKING_NAME[ranking.kind]} 순위`}>
         <colgroup>
-          {withMark && <col style={{ width: winPadXPx + LIST_MARK_WIDTH }} />}
-          {withRank && <col style={{ width: (withMark ? LIST_COLUMN_GAP : winPadXPx) + RANK_WIDTH }} />}
+          {withRank && <col style={{ width: rowPadPx + RANK_WIDTH }} />}
+          {withMark && <col style={{ width: (withRank ? LIST_COLUMN_GAP : rowPadPx) + LIST_MARK_WIDTH }} />}
           <col />
-          {withQuote && <col style={{ width: LIST_COLUMN_GAP + rankingQuoteWidth(parts.includes("change")) + winPadXPx }} />}
+          {withQuote && <col style={{ width: LIST_COLUMN_GAP + RANKING_QUOTE_WIDTH + rowPadPx }} />}
         </colgroup>
         <thead className="sr-only">
           <tr>
-            {withRank && <th scope="col" colSpan={withMark ? 2 : 1}>순위</th>}
-            <th scope="col">{line.basis ? `종목 · ${line.basis.label}` : "종목"}</th>
-            {withQuote && <th scope="col">{[line.price, line.rate].flatMap((c) => c?.label ?? []).join(" · ")}</th>}
+            {withRank && <th scope="col">순위</th>}
+            <th scope="col" colSpan={withMark ? 2 : 1}>{`종목 · ${line.price.label}`}</th>
+            {withQuote && <th scope="col">{[line.basis, line.support].flatMap((c) => c?.label ?? []).join(" · ")}</th>}
           </tr>
         </thead>
         <tbody>

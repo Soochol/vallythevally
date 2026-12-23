@@ -46,7 +46,7 @@ test("모든 창 본문은 win 크기 컨테이너이고 size 격리 뒤에도 �
   await info.attach("dock", { body: await page.screenshot(), contentType: "image/png" });
 });
 
-test("순위 창이 좁아지면 등락 금액을 빼고 종목명 툴팁에 그 값을 보인다", async ({ page, scenario }, info) => {
+test("상승률 순위는 창이 좁아져도 등락률과 등락 금액을 오른쪽에, 현재가를 종목명 아래에 보인다", async ({ page, scenario }, info) => {
   serveRankings(scenario, { rows: () => rankingRows(30).map((row) => ({ ...row, figures: { kind: "movers", priceChange: 12_300, volume: 3_210_000 } })) });
   seedCanvas(scenario, GAINERS);
   await page.goto("/");
@@ -59,14 +59,13 @@ test("순위 창이 좁아지면 등락 금액을 빼고 종목명 툴팁에 그
 
   await setFrameWidth(page, "ranking", 560);
   await expect(change).toBeVisible();
-  await expect(name).not.toHaveAttribute("title", /전일대비/);
   await shot(page, info, "ranking", "ranking-wide");
 
   await setFrameWidth(page, "ranking", 330);
-  await expect(change).toHaveCount(0);
-  await expect(name).toHaveAttribute("title", /\n전일대비 \+12,300/);
-  await expect(first.locator('[data-col="price"]')).toBeVisible();
-  await expect(first.locator('[data-col="changeRate"]')).toBeVisible();
+  await expect(change).toHaveText("+12,300");
+  await expect(first.locator('.rk-name [data-col="price"]')).toBeVisible();
+  await expect(first.locator('.rk-quote [data-col="changeRate"]')).toBeVisible();
+  await expect(name).not.toHaveAttribute("title", /전일대비/);
   await shot(page, info, "ranking", "ranking-narrow");
 });
 

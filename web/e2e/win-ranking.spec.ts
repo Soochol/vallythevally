@@ -250,13 +250,13 @@ test("더 받는 동안 더 보기 버튼은 받는 중이고 다시 누를 수 
   expect(rankingCalls(scenario).filter((c) => c.pages === 2)).toHaveLength(1);
 });
 
-test("end가 참인 응답 뒤에는 마지막 순위입니다를 보이고 더 보기 요청이 나가지 않으며 limited와 hidden도 문구를 보인다", async ({ page, scenario }) => {
+test("end가 참인 응답 뒤에는 모두 몇 종목인지 보이고 더 보기 요청이 나가지 않으며 limited와 hidden도 문구를 보인다", async ({ page, scenario }) => {
   const server = serveRankings(scenario, { rows: () => rankingRows(120), hidden: 7 });
   openLayout(scenario);
   await open(page);
   await toBottom(scroller(page));
   await expect(rows(page)).toHaveCount(120);
-  await expect(page.getByTestId("ranking-end")).toHaveText("마지막 순위입니다 · 모두 120종목");
+  await expect(page.getByTestId("ranking-end")).toHaveText("모두 120종목");
   await expect(more(page)).toHaveCount(0);
   await expect(page.getByTestId("ranking-hidden")).toHaveText("뺀 종목 7");
   await expect(page.getByTestId("ranking-hidden")).toHaveAttribute("title", "목록에 없거나 뺀 종목 7개");
@@ -506,8 +506,8 @@ test("창 안쪽 폭 234px에서는 글자 원을 빼고 거래대금과 등락�
   await expect.poll(() => page.getByTestId("ranking-foot").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-for (const { width, rank, price } of [{ width: 160, rank: 0, price: 0 }, { width: 200, rank: 0, price: 1 }, { width: 220, rank: 1, price: 1 }]) {
-  test(`창 안쪽 폭 ${width}px에서는 글자 원, 순위 번호, 현재가 차례로 빼서 이름 칸이 64px 아래로 줄지 않고 넘치지도 않는다`, async ({ page, scenario }) => {
+for (const { width, rank, basis } of [{ width: 160, rank: 0, basis: 0 }, { width: 200, rank: 0, basis: 1 }, { width: 220, rank: 1, basis: 1 }]) {
+  test(`창 안쪽 폭 ${width}px에서는 글자 원, 순위 번호, 기준값 차례로 빼서 이름 칸이 64px 아래로 줄지 않고 넘치지도 않는다`, async ({ page, scenario }) => {
     serveRankings(scenario);
     openLayout(scenario);
     await open(page);
@@ -516,7 +516,8 @@ for (const { width, rank, price } of [{ width: 160, rank: 0, price: 0 }, { width
     await expect.poll(() => scroller(page).evaluate((el) => el.clientWidth)).toBe(width);
     await expect(rows(page).first().locator(".symbol-mark")).toHaveCount(0);
     await expect(rows(page).first().locator(".rk-rank")).toHaveCount(rank);
-    await expect(rows(page).first().locator('[data-col="price"]')).toHaveCount(price);
+    await expect(rows(page).first().locator('.rk-quote [data-col="tradeAmount"]')).toHaveCount(basis);
+    await expect(rows(page).first().locator('.rk-name [data-col="price"]')).toBeVisible();
     await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
     await expect.poll(() => rows(page).first().locator("td.rk-name").evaluate((el) => el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(64);
   });
@@ -681,7 +682,7 @@ test("순위 머리나 탭을 누른 뒤 방향키는 관심종목과 같은 활
   await expect(rowOf(page, "000660")).toHaveCSS("outline-style", "none");
   await expect(rowOf(page, "000660")).toHaveCSS("box-shadow", "none");
   const activeStyle = await rowOf(page, "000660").evaluate((el) => ({
-    bg: getComputedStyle(el).backgroundColor,
+    bg: getComputedStyle(el.querySelector("td")!).backgroundColor,
     beforeContent: getComputedStyle(el, "::before").content,
     borderLeftWidth: getComputedStyle(el).borderLeftWidth,
   }));
