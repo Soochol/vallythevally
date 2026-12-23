@@ -54,8 +54,9 @@
 
 .jrn-hit { position: sticky; bottom: 0; z-index: var(--z-chrome); padding: var(--s2) 0 var(--s3); border-top: 1px solid var(--line-strong); background: var(--page-bg); }
 .jrn-hit-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2) var(--s3); }
+.jrn-hit-actions { display: inline-flex; gap: var(--s3); white-space: nowrap; }
 .jrn-hit-rule { display: inline-flex; align-items: center; gap: var(--s2); font-size: var(--fs-s); }
-.jrn-hit-trades { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s2); max-height: 5em; overflow-y: auto; font-size: var(--fs-s); }
+.jrn-hit-trades { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1); margin-top: var(--s2); font-size: var(--fs-s); }
 .jrn-hit-trades button { min-height: var(--ctl-s); padding: 0 var(--s2); border: 0; border-radius: var(--r-s); background: var(--raised); color: var(--text); white-space: nowrap; cursor: pointer; }
 .jrn-hit-trades button:hover { background: var(--overlay); }
 

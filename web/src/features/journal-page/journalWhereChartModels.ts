@@ -36,6 +36,12 @@ import {
   type WhereTooltipContent,
   type WhereTooltipRow,
 } from "./journalWhereModel";
+import { placeRibbonLabels, type RibbonLabelSpot } from "./journalRibbonLabels";
+
+const END_LABEL_ID = "end";
+const END_LABEL_FONT = 13;
+const DOT_LABEL_FONT = 12;
+const LABEL_CEILING = 52;
 
 export interface RibbonBand {
   readonly session: WhereSessionDef;
@@ -56,6 +62,8 @@ export interface RibbonPoint {
   readonly trade: JournalTrade;
   readonly pnl: number;
   readonly tooltip: WhereTooltipContent;
+  readonly label: string;
+  readonly labelSpot: RibbonLabelSpot | undefined;
 }
 
 export interface RibbonModel {
@@ -69,6 +77,8 @@ export interface RibbonModel {
   readonly finalCum: number;
   readonly endX: number;
   readonly endY: number;
+  readonly endLabel: string;
+  readonly endLabelSpot: RibbonLabelSpot | undefined;
   readonly linePath: string;
   readonly areaPath: string;
   readonly yTicks: readonly { readonly value: number; readonly y: number; readonly label: string }[];
@@ -180,7 +190,7 @@ export function buildRibbonModel(
     };
   });
 
-  const points: RibbonPoint[] = rawPts
+  const dots = rawPts
     .filter((p): p is { x: number; cum: number; trade: JournalTrade; pnl: number } => p.trade !== null)
     .map((p) => ({
       x: p.x,
@@ -189,7 +199,36 @@ export function buildRibbonModel(
       trade: p.trade,
       pnl: p.pnl,
       tooltip: buildTradeTooltip(p.trade, afterCost),
+      label: `${p.trade.name} ${formatWhereWon(p.pnl)}`,
     }));
+
+  const showSparseDots = trades.length <= 12;
+  const endY = yOf(cum);
+  const endLabel = `장 마감까지 누적 ${formatWhereWon(cum)}`;
+  const labelSpots = placeRibbonLabels(
+    [
+      {
+        id: END_LABEL_ID,
+        text: endLabel,
+        fontSize: END_LABEL_FONT,
+        dotX: width - right,
+        dotY: endY,
+        preferBelow: cum >= 0 && y0 - endY > 28,
+        priority: Number.POSITIVE_INFINITY,
+      },
+      ...(showSparseDots ? dots : []).map((dot) => ({
+        id: dot.trade.id,
+        text: dot.label,
+        fontSize: DOT_LABEL_FONT,
+        dotX: dot.x,
+        dotY: dot.y,
+        preferBelow: dot.pnl < 0,
+        priority: Math.abs(dot.pnl),
+      })),
+    ],
+    { x0: left, x1: width, y0: LABEL_CEILING, y1: top + plotHeight + 14 },
+  );
+  const points: RibbonPoint[] = dots.map((dot) => ({ ...dot, labelSpot: labelSpots.get(dot.trade.id) }));
 
   const buyStripY = top + plotHeight + 18;
   const sellStripY = buyStripY + 30;
@@ -213,13 +252,15 @@ export function buildRibbonModel(
     y0,
     finalCum: cum,
     endX: width - right,
-    endY: yOf(cum),
+    endY,
+    endLabel,
+    endLabelSpot: labelSpots.get(END_LABEL_ID),
     linePath,
     areaPath,
     yTicks,
     bands,
     points,
-    showSparseDots: trades.length <= 12,
+    showSparseDots,
     buyStripY,
     sellStripY,
     buyTicks,

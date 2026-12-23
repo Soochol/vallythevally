@@ -36,8 +36,7 @@ export function RuleCurve({ points, showSimulated }: { points: readonly CurvePoi
     series.map((value, index) => (index === 0 ? `M${x(0)} ${y(value)}` : `H${x(index)}V${y(value)}`)).join("");
   const actualEnd = actual[actual.length - 1]!;
   const simulatedEnd = simulated[simulated.length - 1]!;
-  const unchanged = showSimulated && actualEnd === simulatedEnd;
-  const separate = showSimulated && !unchanged;
+  const separate = showSimulated && actualEnd !== simulatedEnd;
   let actualLabel = y(actualEnd);
   let simulatedLabel = y(simulatedEnd);
   if (separate && Math.abs(actualLabel - simulatedLabel) < LABEL_GAP) {
@@ -64,7 +63,7 @@ export function RuleCurve({ points, showSimulated }: { points: readonly CurvePoi
           ))}
           <path className="jrn-rule-actual" d={path(actual)} />
           {showSimulated && <path className="jrn-rule-simulated" d={path(simulated)} />}
-          <text className="jrn-v2-ts" x={right + 12} y={actualLabel - 2}>{unchanged ? "실제와 같음" : "실제"}</text>
+          <text className="jrn-v2-ts" x={right + 12} y={actualLabel - 2}>실제</text>
           <text className="jrn-v2-ts jrn-v2-num" x={right + 12} y={actualLabel + 15}>{endAmount(actualEnd)}</text>
           {separate && (
             <>

@@ -118,6 +118,7 @@
 .jrn-row:hover,
 .jrn-row:focus-visible { background: var(--hover); outline: none; }
 .jrn-row[aria-selected="true"] { background: var(--raised); }
+.jrn-row[aria-selected="true"] .symbol-mark { background: var(--page-bg); }
 .jrn-row[aria-selected="true"] .jrn-r-name,
 .jrn-row[aria-selected="true"] .jrn-r-pnl { font-weight: 600; }
 

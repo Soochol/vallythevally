@@ -77,8 +77,10 @@ export function FilteredResults({ periodTrades, filteredTrades, notes, patterns,
           </span>
         )}
         <span className="jrn-grow" />
-        <button type="button" className="jrn-txt-btn" onClick={onShowList}>목록에서 보기</button>
-        <button type="button" className="jrn-txt-btn" onClick={() => clearFilter("*")}>조건 지우기</button>
+        <span className="jrn-hit-actions">
+          <button type="button" className="jrn-txt-btn" onClick={onShowList}>목록에서 보기</button>
+          <button type="button" className="jrn-txt-btn" onClick={() => clearFilter("*")}>조건 지우기</button>
+        </span>
       </div>
       <div className="jrn-hit-trades">
         {filteredTrades.slice(0, SHOWN_TRADES).map((trade) => {

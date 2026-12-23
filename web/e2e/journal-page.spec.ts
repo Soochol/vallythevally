@@ -1086,3 +1086,53 @@ test("종목 이름이 아주 길고 움직임 줄이기를 켜도 화면이 옆
     await expectNoHorizontalScroll(page);
   }
 });
+
+const sameSlotDay = (count: number): readonly HistoryDayFixture[] => [
+  {
+    day: "2026-11-02",
+    executions: Array.from({ length: count }, (_, index) => {
+      const at = (seconds: string) => `09:${String(index % 25).padStart(2, "0")}:${seconds}`;
+      const base = { code: String(100_000 + index), name: `아주긴이름의시험종목${index}`, quantity: 1, venue: "krx" as const };
+      return [
+        { ...base, orderNo: `S${index}B`, side: "buy" as const, price: 10_000, time: at("10") },
+        { ...base, orderNo: `S${index}S`, side: "sell" as const, price: 10_100 + index, time: at("40") },
+      ];
+    }).flat(),
+  },
+];
+
+for (const count of [5, 12, 40]) {
+  test(`고른 매매 ${count}건은 잘리지 않고 목록 단추 두 개가 한 줄에 있다`, async ({ page, context, scenario, kiwoom, gateway }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await setupDirectJournal(page, context, scenario, kiwoom, gateway, sameSlotDay(count), new Date("2026-11-02T20:00:00+09:00"));
+    await page.getByTestId("journal-time-row-1").click();
+    const hits = page.getByTestId("journal-filtered-results");
+    await expect(hits.locator(".jrn-hit-trades button")).toHaveCount(Math.min(count, 12));
+    expect(await hits.locator(".jrn-hit-trades").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+    const showList = await hits.getByRole("button", { name: "목록에서 보기" }).boundingBox();
+    const clear = await hits.getByRole("button", { name: "조건 지우기" }).boundingBox();
+    expect(clear!.y).toBe(showList!.y);
+  });
+}
+
+for (const width of [1920, 1440, 1100]) {
+  test(`${width}px 시간 그래프의 이름표는 점과 다른 이름표를 가리지 않는다`, async ({ page, context, scenario, kiwoom, gateway }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await setupDirectJournal(page, context, scenario, kiwoom, gateway, [], JOURNAL_NOW);
+    await page.getByTestId("journal-enable-demo").click();
+    await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
+    const chart = page.getByTestId("journal-chart-ribbon");
+    await expect(chart.locator("[data-ribbon-label]").first()).toBeVisible();
+    const collisions = await chart.evaluate((svg) => {
+      const rects = (selector: string) => [...svg.querySelectorAll(selector)].map((node) => ({ name: node.textContent, box: node.getBoundingClientRect() }));
+      const labels = rects("[data-ribbon-label]");
+      const others = [...labels, ...rects("[data-ribbon-dot]")];
+      return labels.flatMap((label, index) =>
+        others
+          .filter((other, at) => at !== index && label.box.left < other.box.right && other.box.left < label.box.right && label.box.top < other.box.bottom && other.box.top < label.box.bottom)
+          .map((other) => `${label.name} / ${other.name}`),
+      );
+    });
+    expect(collisions).toEqual([]);
+  });
+}
