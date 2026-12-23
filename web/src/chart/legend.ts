@@ -259,7 +259,7 @@ export class Legend {
   private readonly sub = el("span", "flex-none text-s text-text-3");
   readonly venueAnchor = el("span", "inline-flex flex-none phone:hidden");
   readonly sourceAnchor = el("span", "pointer-events-auto relative inline-flex flex-none");
-  readonly reasonAnchor = el("div", "pointer-events-auto inline-flex flex-none empty:hidden");
+  readonly reasonAnchor = el("div", "pointer-events-auto inline-flex flex-none empty:hidden phone:hidden");
   private readonly closedTag = el("span", `${NEUTRAL_PILL} flex-none`, "마감");
   private readonly regularBadge = el("span", `${NEUTRAL_PILL} flex-none phone:hidden`, "정규장");
   private readonly price = priceFields();
@@ -337,11 +337,10 @@ export class Legend {
     this.symbolAnchor.dataset.chartControl = "";
     this.reasonAnchor.dataset.chartControl = "";
     this.reasonAnchor.dataset.moveReasonAnchor = "";
-    this.price.fields.change.after(this.reasonAnchor);
     this.expectedMark.title = "예상체결가";
     this.expectedMark.setAttribute("aria-hidden", "true");
     this.name.append(this.nameFallback, this.symbolAnchor);
-    this.head.append(this.name, this.sub, this.venueAnchor, this.regularBadge, this.price.row);
+    this.head.append(this.name, this.reasonAnchor, this.sub, this.venueAnchor, this.regularBadge, this.price.row);
     this.name.setAttribute("role", "heading");
     this.name.setAttribute("aria-level", "2");
     this.notice.hidden = true;
@@ -791,7 +790,6 @@ export class Legend {
       element.textContent = alternatives[0] ?? "";
       return { element, alternatives, overlay: expectedTexts[name] };
     };
-    if (this.reasonAnchor.childElementCount > 0) price.fields.change.after(this.reasonAnchor.cloneNode(true));
     const fields = headInChart ? [field("close"), field("change"), field("time"), field("fetched")] : [];
     if (headInChart && hasFuture) fields.push(field("future"));
     const classes = ohlcClasses(this.display);
