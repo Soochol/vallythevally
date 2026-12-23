@@ -110,31 +110,36 @@ export function ChatMessageGroup({
         className="ch-m"
         data-message-id={msg.id}
         data-mine={isOwn ? "true" : undefined}
-        data-liked={isLiked ? "true" : undefined}
         data-on={toolsOn ? "true" : undefined}
       >
-        <div
-          className="ch-b"
-          onClick={(event) => {
-            event.stopPropagation();
-            onToggleTools(msg.id);
-          }}
-        >
-          {msg.replyTo !== null && (
-            <span className="ch-q" data-reply-status={msg.replyTo.status}>
-              {msg.replyTo.status === "available" ? (
-                <>
-                  <strong className="ch-q-author">{msg.replyTo.authorName}</strong>
-                  <span className="ch-q-text">{stripDollarPrefix(msg.replyTo.excerpt)}</span>
-                </>
-              ) : (
-                <span className="ch-q-text">볼 수 없는 메시지입니다</span>
-              )}
-            </span>
-          )}
-          <span className="ch-b-text">
+        {msg.replyTo !== null && (
+          <div className="ch-q" data-reply-status={msg.replyTo.status}>
+            <ReplyIcon size={12} />
+            {msg.replyTo.status === "available" ? (
+              <>
+                <span className="ch-q-author">{msg.replyTo.authorName}</span>
+                <span className="ch-q-text">{stripDollarPrefix(msg.replyTo.excerpt)}</span>
+              </>
+            ) : (
+              <span className="ch-q-text">볼 수 없는 메시지입니다</span>
+            )}
+          </div>
+        )}
+        <div className="ch-line">
+          <div
+            className="ch-b"
+            onClick={(event) => {
+              event.stopPropagation();
+              onToggleTools(msg.id);
+            }}
+          >
             <ChatRichText text={msg.body} symbolQuotes={symbolQuotes} />
-          </span>
+          </div>
+
+          {isOwn && isLast && (
+            <span className="ch-t num">{formatChatClockKst(msg.createdAtMs)}</span>
+          )}
+
           {isLiked && (
             <button
               type="button"
@@ -147,63 +152,61 @@ export function ChatMessageGroup({
                 onVote(msg, isOwn);
               }}
             >
-              <ThumbsUpIcon size={12} />
+              <ThumbsUpIcon size={13} />
               <span>{msg.voteCount}</span>
             </button>
           )}
+
+          {signedIn && (
+            <div className="ch-tools" onClick={(event) => event.stopPropagation()}>
+              {!isOwn && (
+                <button
+                  type="button"
+                  className="ch-tool-btn"
+                  aria-label="추천"
+                  title="추천"
+                  aria-pressed={msg.voted}
+                  onClick={() => onVote(msg, isOwn)}
+                >
+                  <ThumbsUpIcon size={15} />
+                </button>
+              )}
+              <button
+                type="button"
+                className="ch-tool-btn"
+                aria-label="답장"
+                title="답장"
+                onClick={() => onReply(msg)}
+              >
+                <ReplyIcon size={15} />
+              </button>
+              {showMore && (
+                <button
+                  type="button"
+                  className="ch-tool-btn"
+                  aria-label="더 보기"
+                  title="더 보기"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    const anchor = event.currentTarget;
+                    const bubbleAnchor =
+                      anchor.closest(".ch-m")?.querySelector<HTMLElement>(".ch-b") ?? anchor;
+                    onOpenMenu({
+                      message: msg,
+                      isOwn,
+                      canSelfDelete,
+                      activeSanction: group.activeSanction,
+                      anchor,
+                      bubbleAnchor,
+                    });
+                  }}
+                >
+                  <MoreIcon size={15} />
+                </button>
+              )}
+            </div>
+          )}
         </div>
-
-        {isLast && <span className="ch-t num">{formatChatClockKst(msg.createdAtMs)}</span>}
-
-        {signedIn && (
-          <div className="ch-tools" onClick={(event) => event.stopPropagation()}>
-            {!isOwn && (
-              <button
-                type="button"
-                className="ch-tool-btn"
-                aria-label="추천"
-                title="추천"
-                aria-pressed={msg.voted}
-                onClick={() => onVote(msg, isOwn)}
-              >
-                <ThumbsUpIcon size={15} />
-              </button>
-            )}
-            <button
-              type="button"
-              className="ch-tool-btn"
-              aria-label="답장"
-              title="답장"
-              onClick={() => onReply(msg)}
-            >
-              <ReplyIcon size={15} />
-            </button>
-            {showMore && (
-              <button
-                type="button"
-                className="ch-tool-btn"
-                aria-label="더 보기"
-                title="더 보기"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  const anchor = event.currentTarget;
-                  const bubbleAnchor =
-                    anchor.closest(".ch-m")?.querySelector<HTMLElement>(".ch-b") ?? anchor;
-                  onOpenMenu({
-                    message: msg,
-                    isOwn,
-                    canSelfDelete,
-                    activeSanction: group.activeSanction,
-                    anchor,
-                    bubbleAnchor,
-                  });
-                }}
-              >
-                <MoreIcon size={15} />
-              </button>
-            )}
-          </div>
-        )}
       </div>
     );
   });
@@ -222,7 +225,7 @@ export function ChatMessageGroup({
       isOperator={group.authorIsOperator}
       level={group.authorLevel}
       showLevelPill
-      size="md"
+      size="sm"
       edge="overlay"
     />
   );
@@ -265,11 +268,8 @@ export function ChatMessageGroup({
               제한 {sanctionDurationLabel(group.activeSanction.duration)}
             </span>
           )}
-          {group.authorIsOperator ? (
-            <span className="comm-op-badge">운영</span>
-          ) : group.authorAttendanceDays !== null ? (
-            <span className="ch-days num">출석 {group.authorAttendanceDays}일</span>
-          ) : null}
+          {group.authorIsOperator && <span className="ch-op">운영</span>}
+          <span className="ch-t num">{formatChatClockKst(group.messages[0].createdAtMs)}</span>
         </div>
         {bubbles}
       </div>

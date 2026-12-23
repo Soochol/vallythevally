@@ -82,6 +82,8 @@
 }
 
 .ch-root {
+  --ch-bubble: color-mix(in srgb, var(--text) 5%, var(--overlay));
+  --ch-bubble-mine: color-mix(in srgb, var(--text) 14%, var(--overlay));
   position: relative;
   display: flex;
   flex: 1;
@@ -97,8 +99,8 @@
   flex: none;
   align-items: center;
   gap: var(--s1);
-  height: 44px;
-  padding: 0 var(--s2) 0 var(--s4);
+  height: 40px;
+  padding: 0 var(--s2) 0 var(--s3);
 }
 
 .ch-header-title {
@@ -110,24 +112,12 @@
 }
 
 .ch-on {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
   flex: 1;
   min-width: 0;
-  margin-left: var(--s2);
-  color: var(--text-2);
-  font-size: var(--fs-s);
+  margin-left: var(--s1);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
   white-space: nowrap;
-}
-
-.ch-on::before {
-  content: "";
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--r-round);
-  background: var(--success);
 }
 
 .ch-on[data-hidden="true"] {
@@ -155,6 +145,21 @@
   color: var(--text);
 }
 
+.comm-chat-window .ch-ico-quiet:not([aria-pressed="true"]) {
+  opacity: 0;
+}
+
+.comm-chat-window:hover .ch-ico-quiet:not([aria-pressed="true"]),
+.comm-chat-window:focus-within .ch-ico-quiet:not([aria-pressed="true"]) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .comm-chat-window .ch-ico-quiet:not([aria-pressed="true"]) {
+    opacity: 1;
+  }
+}
+
 .ch-ico:focus-visible,
 .ch-tool-btn:focus-visible,
 .ch-like:focus-visible,
@@ -179,39 +184,29 @@
 .ch-list {
   flex: 1;
   min-height: 0;
-  padding: 0 var(--s3) var(--s4) var(--s3);
+  padding: 0 var(--s3) var(--s3);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .ch-day {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  margin: var(--s4) var(--s1) var(--s2) var(--s1);
+  margin: var(--s3) 0 0;
   color: var(--text-3);
   font-size: var(--fs-xs);
+  text-align: center;
   white-space: nowrap;
-}
-
-.ch-day::before,
-.ch-day::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--line);
 }
 
 .ch-grp {
   display: grid;
-  grid-template-columns: 58px minmax(0, 1fr);
+  grid-template-columns: 44px minmax(0, 1fr);
   column-gap: var(--s2);
-  margin-top: var(--s4);
+  margin-top: var(--s3);
 }
 
 .ch-grp > .ch-av-btn,
 .ch-grp > .ch-av {
-  margin-top: calc(-1 * var(--s1));
+  margin: calc(-1 * var(--s1)) 0 0 calc(-1 * var(--s1));
 }
 
 .ch-av-btn {
@@ -231,10 +226,10 @@
 
 .ch-top {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: var(--s1);
   min-width: 0;
-  margin-bottom: var(--s1);
+  margin-bottom: var(--s0);
 }
 
 .ch-name {
@@ -243,14 +238,14 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font-size: var(--fs-b);
+  font-size: var(--fs-s);
   font-weight: 600;
 }
 
 .ch-name-btn {
   position: relative;
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
   overflow: visible;
   padding: 0;
   border: 0;
@@ -273,11 +268,10 @@
   text-underline-offset: 3px;
 }
 
-.ch-days {
+.ch-op {
   flex: none;
   color: var(--text-3);
   font-size: var(--fs-xs);
-  white-space: nowrap;
 }
 
 .ch-lim {
@@ -293,27 +287,26 @@
 }
 
 .ch-m {
-  position: relative;
-  display: flex;
-  align-items: flex-end;
-  gap: var(--s1);
+  min-width: 0;
 }
 
 .ch-m + .ch-m {
   margin-top: var(--s1);
 }
 
-.ch-m[data-liked="true"] {
-  margin-bottom: var(--s4);
+.ch-line {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  gap: var(--s1);
 }
 
 .ch-b {
-  position: relative;
   min-width: 0;
-  max-width: 250px;
-  padding: var(--s2) var(--s3);
-  border-radius: 14px;
-  background: var(--bg);
+  max-width: 252px;
+  padding: var(--s1) var(--s3);
+  border-radius: var(--r-l);
+  background: var(--ch-bubble);
   color: var(--text);
   font-size: var(--fs-b);
   line-height: 1.5;
@@ -322,80 +315,73 @@
   cursor: default;
 }
 
-.ch-m:first-of-type .ch-b {
-  border-top-left-radius: var(--r-s);
-}
-
 .ch-t {
   flex: none;
-  padding-bottom: var(--s0);
   color: var(--text-3);
   font-size: var(--fs-xs);
 }
 
-.ch-me {
-  margin-top: var(--s4);
+.ch-line .ch-t {
+  line-height: var(--ctl-s);
 }
 
-.ch-me .ch-m {
+.ch-me {
+  margin-top: var(--s3);
+}
+
+.ch-me .ch-line {
   flex-direction: row-reverse;
 }
 
-.ch-me .ch-b {
-  background: var(--accent);
-  color: var(--accent-ink);
-  border-top-left-radius: 14px;
+.ch-me .ch-q {
+  margin-left: auto;
 }
 
-.ch-me .ch-m:first-child .ch-b {
-  border-top-right-radius: var(--r-s);
+.ch-me .ch-b {
+  background: var(--ch-bubble-mine);
 }
 
 .ch-q {
-  position: relative;
-  display: block;
-  margin: 0 0 var(--s1);
-  padding: 0 0 0 var(--s2);
-  font-size: var(--fs-s);
-  line-height: 1.45;
-  color: color-mix(in srgb, currentColor 76%, transparent);
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: var(--s0);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
 }
 
-.ch-q::before {
-  content: "";
-  position: absolute;
-  top: var(--s0);
-  bottom: var(--s0);
-  left: 0;
-  width: 2px;
-  border-radius: var(--r-round);
-  background: currentColor;
+.ch-q > svg {
+  flex: none;
+  transform: scaleX(-1);
 }
 
 .ch-q-author {
-  display: block;
-  font-weight: 600;
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 500;
 }
 
 .ch-q-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
+  min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ch-sym {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--s1);
-  margin: 0 var(--s0);
-  padding: 0 var(--s2);
+  display: inline;
+  padding: 0;
   border: 0;
   border-radius: var(--r-s);
-  background: var(--overlay);
+  background: transparent;
   color: var(--text);
   font: inherit;
   font-weight: 600;
+  text-align: inherit;
   cursor: pointer;
 }
 
@@ -405,6 +391,7 @@
 }
 
 .ch-sym-rate {
+  margin-left: var(--s1);
   font-size: var(--fs-s);
   font-weight: 500;
   color: var(--text-2);
@@ -419,28 +406,30 @@
 }
 
 .ch-like {
-  position: absolute;
-  right: var(--s1);
-  bottom: -14px;
+  position: relative;
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: var(--s1);
-  height: 20px;
-  padding: 0 var(--s2);
+  gap: var(--s0);
+  height: var(--ctl-s);
+  padding: 0 var(--s1);
   border: 0;
-  border-radius: var(--r-round);
-  background: var(--overlay);
-  box-shadow: var(--shadow-s);
-  color: var(--text-2);
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text-3);
   font-family: inherit;
   font-size: var(--fs-xs);
-  font-weight: 600;
   cursor: pointer;
 }
 
 .ch-like[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--accent-ink);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ch-like:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
 }
 
 .ch-like:disabled {
@@ -450,7 +439,7 @@
 .ch-tools {
   position: absolute;
   z-index: var(--z-sticky);
-  top: -16px;
+  top: -18px;
   right: 0;
   display: none;
   padding: var(--s0);
@@ -515,8 +504,8 @@
   align-items: center;
   gap: var(--s1);
   padding: var(--s1) var(--s1) var(--s1) var(--s3);
-  border-radius: var(--r-round);
-  background: var(--bg);
+  border-radius: var(--r-m);
+  background: var(--ch-bubble);
 }
 
 .ch-send-form:focus-within {
@@ -526,7 +515,7 @@
 .ch-send-input {
   flex: 1;
   min-width: 0;
-  height: 30px;
+  height: var(--ctl-m);
   padding: 0;
   border: 0;
   outline: none;
@@ -542,10 +531,10 @@
 
 .ch-send-btn {
   flex: none;
-  height: 30px;
+  height: var(--ctl-m);
   padding: 0 var(--s3);
   border: 0;
-  border-radius: var(--r-round);
+  border-radius: var(--r-s);
   background: var(--accent);
   color: var(--accent-ink);
   font-family: inherit;
@@ -555,7 +544,7 @@
 }
 
 .ch-send-btn:disabled {
-  background: var(--raised);
+  background: transparent;
   color: var(--text-3);
   cursor: default;
 }
@@ -674,7 +663,7 @@
 }
 
 .ch-phone .ch-b {
-  max-width: min(242px, calc(100vw - 120px));
+  max-width: min(252px, calc(100vw - 124px));
   font-size: var(--fs-m);
 }
 
@@ -701,7 +690,7 @@
 .ch-phone .ch-like::after {
   content: "";
   position: absolute;
-  inset: -12px -8px;
+  inset: -10px -8px;
 }
 
 .ch-phone .ch-send {
