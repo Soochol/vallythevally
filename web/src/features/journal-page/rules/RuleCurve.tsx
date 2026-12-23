@@ -36,15 +36,17 @@ export function RuleCurve({ points, showSimulated }: { points: readonly CurvePoi
     series.map((value, index) => (index === 0 ? `M${x(0)} ${y(value)}` : `H${x(index)}V${y(value)}`)).join("");
   const actualEnd = actual[actual.length - 1]!;
   const simulatedEnd = simulated[simulated.length - 1]!;
+  const unchanged = showSimulated && actualEnd === simulatedEnd;
+  const separate = showSimulated && !unchanged;
   let actualLabel = y(actualEnd);
   let simulatedLabel = y(simulatedEnd);
-  if (showSimulated && Math.abs(actualLabel - simulatedLabel) < LABEL_GAP) {
+  if (separate && Math.abs(actualLabel - simulatedLabel) < LABEL_GAP) {
     const middle = (actualLabel + simulatedLabel) / 2;
     const direction = simulatedLabel <= actualLabel ? -1 : 1;
     simulatedLabel = middle + (direction * LABEL_GAP) / 2;
     actualLabel = middle - (direction * LABEL_GAP) / 2;
   }
-  const clipped = Math.max(0, PAD.top - Math.min(actualLabel, showSimulated ? simulatedLabel : actualLabel));
+  const clipped = Math.max(0, PAD.top - Math.min(actualLabel, separate ? simulatedLabel : actualLabel));
   actualLabel += clipped;
   simulatedLabel += clipped;
   const ticks = [...new Set([high, 0, low])];
@@ -62,9 +64,9 @@ export function RuleCurve({ points, showSimulated }: { points: readonly CurvePoi
           ))}
           <path className="jrn-rule-actual" d={path(actual)} />
           {showSimulated && <path className="jrn-rule-simulated" d={path(simulated)} />}
-          <text className="jrn-v2-ts" x={right + 12} y={actualLabel - 2}>실제</text>
+          <text className="jrn-v2-ts" x={right + 12} y={actualLabel - 2}>{unchanged ? "실제와 같음" : "실제"}</text>
           <text className="jrn-v2-ts jrn-v2-num" x={right + 12} y={actualLabel + 15}>{endAmount(actualEnd)}</text>
-          {showSimulated && (
+          {separate && (
             <>
               <text className="jrn-rule-label" x={right + 12} y={simulatedLabel - 2}>이렇게 했다면</text>
               <text className="jrn-rule-label jrn-v2-num" x={right + 12} y={simulatedLabel + 15}>{endAmount(simulatedEnd)}</text>

@@ -54,9 +54,9 @@ export function JournalPatternSummary({ summary, overall, tradeCount, activeKey,
   return (
     <div className="jrn-pt-sum" data-testid="journal-pattern-summary">
       <h3 className="jrn-pt-sum-title">가장 번 자리</h3>
-      <RankedRows rows={summary.best} widest={widest} empty={`${PATTERN_MIN_TRADES}건 넘게 사서 번 자리가 없습니다.`} activeKey={activeKey} onToggle={onToggle} />
+      <RankedRows rows={summary.best} widest={widest} empty={`${PATTERN_MIN_TRADES}건 이상 산 자리 가운데 번 곳이 없습니다.`} activeKey={activeKey} onToggle={onToggle} />
       <h3 className="jrn-pt-sum-title">가장 잃은 자리</h3>
-      <RankedRows rows={summary.worst} widest={widest} empty={`${PATTERN_MIN_TRADES}건 넘게 사서 잃은 자리가 없습니다.`} activeKey={activeKey} onToggle={onToggle} />
+      <RankedRows rows={summary.worst} widest={widest} empty={`${PATTERN_MIN_TRADES}건 이상 산 자리 가운데 잃은 곳이 없습니다.`} activeKey={activeKey} onToggle={onToggle} />
       <h3 className="jrn-pt-sum-title">승률을 가장 크게 가르는 조건</h3>
       {summary.splits.length === 0 ? (
         <p className="jrn-pt-empty">견줄 매매가 모자랍니다.</p>
