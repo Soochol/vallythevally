@@ -320,7 +320,7 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .ow-empty { padding:var(--ctrl-pad) var(--ctrl-pad-x); font-size:var(--fs-s); color:var(--text-3); text-align:center; }
 .ow-hint { display:inline-flex; align-items:center; gap:var(--size-4); font-size:var(--fs-xs); color:var(--text-3); white-space:nowrap; }
 .window-frame[data-pulse] { animation:window-pulse 600ms var(--ease); }
-@keyframes window-pulse { from { box-shadow:0 0 0 var(--size-3) color-mix(in srgb, var(--accent) 55%, transparent); } to { box-shadow:0 0 0 0 transparent; } }
+@keyframes window-pulse { from { outline:var(--size-3) solid color-mix(in srgb, var(--accent) 55%, transparent); } to { outline:0 solid transparent; } }
 @media (width < 80rem) { .ow-chip { padding-inline:var(--size-6); gap:var(--size-4); } }
 @media (prefers-reduced-motion: reduce) {
   .ow-chip, .ow-main { transition:none; }

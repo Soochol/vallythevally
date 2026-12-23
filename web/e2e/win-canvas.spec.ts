@@ -259,6 +259,29 @@ test("뒤 차트를 Enter로 크게 보면 활성 칸이 따라가고 도구 막
   await expect(frame(page, "watchlist-2")).toHaveCSS("z-index", String(total));
 });
 
+test("겹친 자리에 놓은 창은 반짝이는 동안에도 그림자를 보인다", async ({ page, scenario }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  seedCanvas(scenario);
+  await page.goto("/");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  await drag(page, header(page, "cell-1"), 40, 40, false);
+  await expect(stage(page)).toHaveAttribute("data-canvas-dragging", "");
+  const watcher = await frame(page, "cell-1").evaluateHandle((element) => ({ pulseStart: new Promise<{ animation: string; shadow: string }>((resolve) => {
+    new MutationObserver((_, observer) => {
+      if (!element.hasAttribute("data-pulse")) return;
+      observer.disconnect();
+      const { animationName, boxShadow } = getComputedStyle(element);
+      resolve({ animation: animationName, shadow: boxShadow });
+    }).observe(element, { attributes: true, attributeFilter: ["data-pulse"] });
+  }) }));
+  await page.mouse.up();
+  const { animation, shadow } = await watcher.evaluate(({ pulseStart }) => pulseStart);
+  expect(animation).toBe("window-pulse");
+  expect(shadow).not.toBe("none");
+  await expect(frame(page, "cell-1")).not.toHaveAttribute("data-pulse");
+  await expect(frame(page, "cell-1")).toHaveCSS("box-shadow", shadow);
+});
+
 test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조작은 최소 크기에서 멈춰 한 번 저장한다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   await page.goto("/");
