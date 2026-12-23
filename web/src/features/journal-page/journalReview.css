@@ -40,6 +40,7 @@
 
 .jrn-replay { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); padding-top: var(--s2); font-size: var(--fs-s); }
 .jrn-replay-range { flex: 1 1 10em; min-width: 8em; accent-color: var(--text); }
+.jrn-replay-status b, .jrn-hit b { font-weight: 600; }
 .jrn-replay-status { min-width: 14em; margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
 
 .jrn-memo-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s2); font-size: var(--fs-s); }
