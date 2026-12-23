@@ -6,6 +6,7 @@ import { installFrameProbe } from "./frame-probe";
 import { cell, DEFAULT_LAYOUT_ID, expect, firstChart, pickChartPeriod, pollSaved, test, withFirstChart, type Scenario } from "./harness";
 import { configButton, detailRegion, openAdd, rightPanel } from "./indicator-ui";
 import { openSystemSettings } from "./system-menu";
+import { layoutTrigger, addWindow } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100030" });
 
@@ -271,18 +272,7 @@ test("차트 설정·지표 패널·팝오버·메뉴·단축키·시스템 설�
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
 
-  for (const [buttonName, menuName] of [[/^레이아웃:/, "레이아웃"], ["창 더하기", "창 더하기"]] as const) {
-    const trigger = typeof buttonName === "string"
-      ? toolbar(page).getByRole("button", { name: buttonName, exact: true })
-      : toolbar(page).getByRole("button", { name: buttonName });
-    await trigger.click();
-    const menu = page.getByRole("menu", { name: menuName, exact: true });
-    await expect(menu).toBeVisible();
-    expect(await bg(menu)).toBe(overlay);
-    await page.keyboard.press("Escape");
-    await expect(menu).toBeHidden();
-  }
-
+  await layoutTrigger(page).focus();
   await page.keyboard.press("Shift+Slash");
   const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
   await expect(hotkeys).toBeVisible();
@@ -631,8 +621,7 @@ test("목록 화면 바닥의 일봉에 모두 적용이 다른 일봉 차트 �
   seed(scenario, [MA20]);
   await open(page);
 
-  await toolbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ }).click();
+  await addWindow(page, /^차트/);
   await expect(page.locator("[data-cell]")).toHaveCount(2);
 
   await openRightPanel(page);

@@ -10,6 +10,7 @@ import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from 
 import { clickWindowAction } from "./window-grab";
 import { BASE, CODE, ordersOn, pinQuote, snapshot, test as directTest, tradingApi, win } from "./order-window";
 import { readyStatus, resultRows } from "./fixtures/screener";
+import { windowPicker, windowKind, openWindowPicker, addWindow } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const WINDOW_LIMIT = "창은 50개까지 둘 수 있습니다";
@@ -18,9 +19,6 @@ const frames = (page: Page) => page.locator("[data-canvas-window]");
 const headOf = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
 const headDot = (page: Page, id: string) => headOf(page, id).locator(".link-dot");
 const heads = (page: Page, name: RegExp) => page.getByRole("group", { name });
-const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
-const menu = (page: Page) => page.getByRole("menu", { name: "창 더하기" });
-const kindItem = (page: Page, name: string) => menu(page).getByRole("menuitem", { name: new RegExp(`^${name}`) });
 const closeButton = (page: Page, name: string) => page.getByRole("button", { name: `${name} 닫기`, exact: true });
 const saved = (scenario: Scenario) => scenario.documents.layout(DEFAULT_LAYOUT_ID);
 const savedWindows = (scenario: Scenario, kind: string) => saved(scenario).windows.filter((w) => w.kind === kind);
@@ -39,11 +37,6 @@ function saveWindows(scenario: Scenario, others: LayoutWindow[], mode: "dock" | 
 async function open(page: Page) {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-}
-
-async function addWindow(page: Page, name: string) {
-  await addButton(page).click();
-  await kindItem(page, name).click();
 }
 
 async function chooseLink(page: Page, id: string, letter: string) {
@@ -153,9 +146,7 @@ directTest("같은 종류 호가주문 창 둘의 수량 칸은 label 없이 이
 
 test("관심종목 창 둘을 열 수 있고 저장한 뒤 새로 고쳐도 둘이다", async ({ page, scenario }) => {
   await open(page);
-  await addButton(page).click();
-  await expect(kindItem(page, "관심종목")).not.toContainText("열림");
-  await kindItem(page, "관심종목").click();
+  await addWindow(page, "관심종목");
   await expect(heads(page, /^관심종목 \d 창 머리$/)).toHaveCount(2);
   await page.keyboard.press("Control+s");
   await pollSaved(() => savedWindows(scenario, "watchlist").map((w) => w.id)).toEqual(["watchlist", "watchlist-2"]);
@@ -177,11 +168,11 @@ test("창 49개가 든 레이아웃에서 하나를 더하면 50개가 되고 �
   await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).windows.length).toBe(50);
 
-  await addButton(page).click();
-  await expect(menu(page).getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.length);
-  for (const item of await menu(page).getByRole("menuitem").all()) await expect(item).toBeDisabled();
-  await expect(menu(page)).toContainText(WINDOW_LIMIT);
-  await expect(kindItem(page, "체결")).toHaveAccessibleDescription(WINDOW_LIMIT);
+  await openWindowPicker(page);
+  await expect(windowPicker(page).getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.length);
+  for (const item of await windowPicker(page).getByRole("menuitem").all()) await expect(item).toBeDisabled();
+  await expect(windowPicker(page)).toContainText(WINDOW_LIMIT);
+  await expect(windowKind(page, "체결")).toHaveAccessibleDescription(WINDOW_LIMIT);
   await page.keyboard.press("Escape");
 
   await page.reload();

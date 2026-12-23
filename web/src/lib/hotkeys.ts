@@ -11,6 +11,7 @@ export type HotkeyAction =
   | { kind: "indicators" }
   | { kind: "showWatchlist" }
   | { kind: "systemSettings" }
+  | { kind: "overview" }
   | { kind: "snapshot"; mode: "download" | "copy" }
   | { kind: "jump" }
   | { kind: "jumpDayStep"; dir: -1 | 1 }
@@ -103,6 +104,7 @@ export const HOTKEY_ACTIONS: readonly HotkeyActionDef[] = [
   action("indicators", "지표 추가", "chart", ["KeyI"], { kind: "indicators" }),
   action("showWatchlist", "관심종목 창 보이기", "general", ["Alt+KeyW"], { kind: "showWatchlist" }, true),
   action("systemSettings", "시스템 설정", "general", ["Alt+Comma"], { kind: "systemSettings" }),
+  action("overview", "작업 화면 펼쳐 보기", "general", ["Backquote"], { kind: "overview" }, true),
   action("jump", "바로가기", "chart", ["Alt+KeyG"], { kind: "jump" }),
   action("jumpPrevDay", "전 거래일", "chart", ["Alt+ArrowLeft"], { kind: "jumpDayStep", dir: -1 }),
   action("jumpNextDay", "다음 거래일", "chart", ["Alt+ArrowRight"], { kind: "jumpDayStep", dir: 1 }),

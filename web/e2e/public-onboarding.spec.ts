@@ -1,4 +1,3 @@
-import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
@@ -12,6 +11,7 @@ import { rankingRows, serveRankings } from "./fixtures/ranking-data";
 import { showDirectMeta } from "./fixtures/direct-app";
 import { SyntheticGateway } from "./fixtures/vault";
 import { openSystemSettings } from "./system-menu";
+import { layoutTrigger, openOverview, layoutCards, layoutCard, createLayout } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -168,37 +168,23 @@ function registerPublicMarketFixtures(scenario: Scenario) {
   }));
 }
 
-async function openLayoutMenu(page: Page) {
-  await page.locator("[data-layout-trigger]").click();
-  const menu = page.getByRole("menu", { name: "레이아웃" });
-  await expect(menu).toBeVisible();
-  return menu;
-}
-
-test("레이아웃 메뉴에서 틀로 새 레이아웃을 만들면 목록이 2개가 되고 기본은 그대로다", async ({ page, scenario }) => {
+test("펼쳐 보기에서 틀로 새 레이아웃을 만들면 목록이 2개가 되고 기본은 그대로다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
   registerPublicMarketFixtures(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  const menu = await openLayoutMenu(page);
-  const presetGroup = menu.getByRole("group", { name: "새 레이아웃 만들기" });
-  const basicItem = presetGroup.getByRole("menuitem", { name: /새 레이아웃.*기본/ });
-  await basicItem.hover();
-  await expect(menu.locator("[data-layout-preview]")).toContainText("기본");
-
-  await basicItem.click();
-  await expect(page.locator("[data-layout-trigger]")).toContainText("기본 2");
+  await createLayout(page);
+  await expect(layoutTrigger(page)).toHaveAccessibleName("레이아웃: 기본 2");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(windowHeaderById(page, "watchlist")).toBeVisible();
   await expect(windowHeaderById(page, "screener")).toBeVisible();
 
-  const reopened = await openLayoutMenu(page);
-  const savedRows = reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio");
-  await expect(savedRows).toHaveCount(2);
-  await expect(reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio", { name: "기본", exact: true })).toBeVisible();
-  await expect(reopened.getByRole("group", { name: "레이아웃 목록" }).getByRole("menuitemradio", { name: "기본 2" })).toHaveAttribute("aria-checked", "true");
+  await openOverview(page);
+  await expect(layoutCards(page)).toHaveCount(2);
+  await expect(layoutCard(page, "기본")).toHaveCount(1);
+  await expect(layoutCard(page, "기본 2")).toHaveAttribute("aria-current", "true");
 
   await pollSaved(() => scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r).startsWith("/v1/documents/layouts/")).length).toBeGreaterThanOrEqual(1);
   assertPublicOnlyCalls(scenario);
@@ -328,13 +314,11 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
   await expect(tour.locator("[data-coach-progress]")).toHaveText(`5 / ${COACH_STEPS.length}`);
   await expect(tour.locator("[data-coach-shield]")).toHaveCount(0);
 
-  await page.locator("[data-layout-trigger]").click();
-  const menu = page.getByRole("menu", { name: "레이아웃" });
-  await expect(menu).toBeVisible();
-  await expect(tour).toContainText("'새 레이아웃' 단추를 눌러 보세요");
-  await menu.getByRole("group", { name: "새 레이아웃 만들기" }).getByRole("menuitem", { name: /새 레이아웃.*기본/ }).click();
+  await openOverview(page);
+  await expect(tour).toContainText("'새 레이아웃'을 눌러 보세요");
+  await createLayout(page);
 
-  await expect(page.locator("[data-layout-trigger]")).toContainText("기본 2");
+  await expect(layoutTrigger(page)).toHaveAccessibleName("레이아웃: 기본 2");
   await expect(tour).toHaveAttribute("data-coach-step", "watchlist");
   await expect(tour.locator("[data-coach-progress]")).toHaveText(`6 / ${COACH_STEPS.length}`);
   await expect(tour.locator("[data-coach-ring]")).toBeVisible();

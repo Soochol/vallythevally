@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, windowHeader } from "./harness";
 import { maximizeWindow } from "./window-grab";
+import { addWindow } from "./workspace-overview";
 
 const CHART_SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 test.use({ clockStart: "20261109093230", viewport: { width: 1440, height: 900 } });
@@ -19,8 +20,7 @@ async function openBrokersWindow(page: Page, scenario: Scenario) {
   linkedChart(scenario);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^거래원 입체분석/ }).click();
+  await addWindow(page, /^거래원 입체분석/);
   await expect(windowHeader(page, "거래원 입체분석")).toHaveCount(1);
   await maximizeWindow(page, "거래원 입체분석");
 }
@@ -54,8 +54,7 @@ test("오류 화면은 서버 문장에 든 내부 주소를 보이지 않고 �
   linkedChart(scenario);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^순위/ }).click();
+  await addWindow(page, /^순위/);
   const failed = page.getByRole("alert").filter({ has: page.getByRole("button", { name: "다시 시도" }) });
   await expect(failed).toContainText("순위를 받지 못했습니다.");
   await expect(failed).not.toContainText("127.0.0.1");

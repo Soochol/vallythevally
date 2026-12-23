@@ -18,7 +18,7 @@ function kindItem(
   count: number,
   windowCount: number,
   limitNoticeId: string,
-  targetGroup?: string,
+  targetGroup: string,
 ): ActionMenuItem {
   const { name, maxCount } = WINDOW_KINDS[kind];
   const { Icon } = WINDOW_KIND_VIEWS[kind];
@@ -36,14 +36,14 @@ function kindItem(
     keepOpen: (event) => event.shiftKey,
     onSelect: (event) => {
       const id = addWindow(kind, workspaceRoom(), targetGroup);
-      if (targetGroup && id && !event?.shiftKey) {
+      if (id && !event?.shiftKey) {
         requestAnimationFrame(() => focusWithoutActivation(document.getElementById(`window-tab-${id}`)));
       }
     },
   };
 }
 
-function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTMLDivElement | null>; targetGroup?: string; onClose(): void }) {
+function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTMLDivElement | null>; targetGroup: string; onClose(): void }) {
   const layout = useLayoutStore((s) => s.layout);
   const windows = layout.windows;
   const [query, setQuery] = useState("");
@@ -62,15 +62,13 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
   }));
 
   const atWindowLimit = windows.length >= MAX_WINDOWS;
-  const targetGroupIndex = targetGroup
-    ? listGroups(fittedDock(layout).root).findIndex((group) => group.id === targetGroup)
-    : -1;
-  const targetHeader = targetGroup ? (
+  const targetGroupIndex = listGroups(fittedDock(layout).root).findIndex((group) => group.id === targetGroup);
+  const targetHeader = (
     <div className="window-palette-target" data-palette-target="">
       <PlusIcon size={12} />
       <span>{targetGroupIndex >= 0 ? `묶음 ${targetGroupIndex + 1}에 탭으로 더하기` : "이 묶음에 탭으로 더하기"}</span>
     </div>
-  ) : undefined;
+  );
 
   return (
     <Menu
@@ -105,22 +103,21 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
   );
 }
 
-export function AddWindowMenu({ targetGroup }: { targetGroup?: string }) {
+export function AddWindowMenu({ targetGroup }: { targetGroup: string }) {
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   return (
     <div ref={root} className="contents">
       <button
         type="button"
-        className={targetGroup ? "dock-add aria-expanded:bg-accent-soft aria-expanded:text-text" : "ws-add"}
-        aria-label={targetGroup ? "이 묶음에 창 더하기" : "창 더하기"}
+        className="dock-add aria-expanded:bg-accent-soft aria-expanded:text-text"
+        aria-label="이 묶음에 창 더하기"
         aria-haspopup="menu"
         aria-expanded={open}
         title="창 더하기"
         onClick={() => setOpen((now) => !now)}
       >
-        <PlusIcon size={targetGroup ? 14 : 15} />
-        {!targetGroup && <span className="max-xl:hidden">창</span>}
+        <PlusIcon size={14} />
       </button>
       {open && <AddWindowMenuList root={root} targetGroup={targetGroup} onClose={() => setOpen(false)} />}
     </div>

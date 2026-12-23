@@ -9,6 +9,7 @@ import type { CrosshairSyncPref } from "../src/persist/uiState";
 import { installChartProbe } from "./chart-probe";
 import { closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { type Scenario, cell, chartFrame, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
+import { layoutTrigger, openOverview } from "./workspace-overview";
 
 declare global {
   interface Window { pointedCrosshairTime: UTCTimestamp | null; nativeCrosshairEvents: (UTCTimestamp | null)[] }
@@ -136,7 +137,6 @@ for (const [source, follower, symbol] of [
   });
 }
 
-const layoutButton = (page: Page) => page.getByRole("button", { name: /^레이아웃:/ });
 const settingsDialog = settingsPanel;
 const crosshairSwitch = (page: Page) => settingsDialog(page).getByRole("switch", { name: /^십자선 연동/ });
 const scopeGroup = (page: Page) => settingsDialog(page).getByRole("group", { name: "십자선 연동 범위", exact: true });
@@ -181,15 +181,15 @@ async function readyAll(page: Page, count: number) {
   await frames(page);
 }
 
-test("레이아웃 메뉴에서 십자선 연동이 제거되고 차트 설정 시간 탭에서 전역으로 켜고 끄며 범위를 저장한다", async ({ page, scenario }) => {
+test("펼쳐 보기에서 십자선 연동이 제거되고 차트 설정 시간 탭에서 전역으로 켜고 끄며 범위를 저장한다", async ({ page, scenario }) => {
   seed(scenario, "D", "D");
   await ready(page);
 
-  await layoutButton(page).click();
-  await expect(layoutButton(page)).toHaveAttribute("aria-expanded", "true");
+  await openOverview(page);
+  await expect(layoutTrigger(page)).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("group", { name: "십자선 연동", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(layoutButton(page)).toHaveAttribute("aria-expanded", "false");
+  await expect(layoutTrigger(page)).toHaveAttribute("aria-expanded", "false");
 
   await point(page, 1, TARGET);
   await expect(marker(page)).toBeVisible();

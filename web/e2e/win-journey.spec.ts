@@ -9,6 +9,7 @@ import { installChartProbe } from "./chart-probe";
 import { expectSaved, cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
 import { clickHead, pressPoint, clickWindowAction } from "./window-grab";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
+import { layoutTrigger, overview, overviewSearch, windowPicker, windowKind, workspaceSettled, closeOverview, openWindowPicker, addWindow, layoutCard, chooseLayout, layoutAction, saveLayoutAs } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
 test.describe.configure({ mode: "parallel" });
@@ -18,8 +19,6 @@ const SHOTS = [{ width: 1440, height: 900 }, { width: 1024, height: 768 }] as co
 const NOV9 = Date.parse("2026-11-09T00:00:00+09:00") / 1000;
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 40 };
 const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
-const layoutButton = (page: Page) => topbar(page).getByRole("button", { name: /^레이아웃:/ });
-const layoutMenu = (page: Page) => page.getByRole("menu", { name: "레이아웃", exact: true });
 const head = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
 const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"]`);
 const placement = (scenario: Scenario, id = DEFAULT_LAYOUT_ID) => parsePlacement(scenario.documents.layout(id).placement);
@@ -49,15 +48,8 @@ async function ready(page: Page, count = 1) {
   }
 }
 
-async function chooseLayout(page: Page, name: string) {
-  await layoutButton(page).click();
-  await layoutMenu(page).getByRole("menuitemradio", { name, exact: true }).click();
-  await expect(layoutButton(page)).toHaveAccessibleName(`레이아웃: ${name}`);
-}
-
 async function addChart(page: Page) {
-  await topbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ }).click();
+  await addWindow(page, /^차트/);
 }
 
 async function drag(page: Page, source: Locator, to: { x: number; y: number }, drop = true) {
@@ -142,11 +134,7 @@ test("하루의 창 편집을 캔버스와 이름 저장·다시 열기·새로�
   await expect.poll(() => overlapCount(page)).toBeGreaterThan(0);
   await runCommand(page, "가지런히 놓기");
   await expect.poll(() => overlapCount(page)).toBe(0);
-  await layoutButton(page).click();
-  await layoutMenu(page).getByRole("menuitem", { name: "다른 이름으로 저장", exact: true }).click();
-  await layoutMenu(page).getByRole("textbox", { name: "레이아웃 이름" }).fill("복기");
-  await layoutMenu(page).getByRole("button", { name: "저장", exact: true }).click();
-  await expect(layoutMenu(page)).toBeHidden();
+  await saveLayoutAs(page, "복기");
   const copy = scenario.documents.layoutSummaries().find((entry) => entry.name === "복기");
   if (!copy) throw new Error("저장한 복기 레이아웃이 없습니다");
   await pollSaved(() => scenario.documents.layout(copy.id).windows.filter((window) => window.kind === "chart").map((window) => ({ id: window.id, symbol: window.symbol, link: window.link }))).toEqual([
@@ -161,7 +149,7 @@ test("하루의 창 편집을 캔버스와 이름 저장·다시 열기·새로�
   await chooseLayout(page, "복기");
   await page.reload();
   await ready(page, 3);
-  await expect(layoutButton(page)).toHaveAccessibleName("레이아웃: 복기");
+  await expect(layoutTrigger(page)).toHaveAccessibleName("레이아웃: 복기");
   await expect(cell(page)).toHaveAttribute("aria-label", /NAVER/);
   await expect(cell(page, 2)).toHaveAttribute("aria-label", /NAVER/);
   await expect(cell(page, 3)).toHaveAttribute("aria-label", /삼성전자/);
@@ -220,8 +208,8 @@ test("차트 여덟 개에 봉·실시간·십자선이 함께 작동하고 아�
   }, toChartTime(NOV9 - 86400));
   await page.mouse.move(point.x, point.y);
   for (let n = 2; n <= 8; n++) await expect(chartOf(cell(page, n)).locator("[data-synced-crosshair]")).toBeVisible();
-  await topbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
-  await expect(page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ })).toBeDisabled();
+  await openWindowPicker(page);
+  await expect(windowKind(page, "차트")).toBeDisabled();
   await page.keyboard.press("Escape");
   expect(charts(scenario)).toHaveLength(8);
 });
@@ -241,20 +229,19 @@ test("끄는 중 저장 실패에도 배치를 지키고 다시 저장으로 마
   const draft = frame(page, "watchlist");
   const dragging = await boxOf(draft);
   pending.reply({ status: 503, body: { error: { code: "internal", message: "저장 연결 끊김" } } });
-  await expect(layoutButton(page).getByText("저장 실패")).toBeVisible();
+  await expect(layoutTrigger(page)).toHaveAttribute("data-layout-save-failed", "true");
   expect(await boxOf(draft)).toEqual(dragging);
   await page.mouse.up();
   const moved = await boxOf(frame(page, "watchlist"));
   expect(moved).not.toEqual(original);
-  await expect(layoutButton(page).getByText("저장 실패")).toBeVisible();
-  await topbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^고래 체결/ }).click();
+  await expect(layoutTrigger(page)).toHaveAttribute("data-layout-save-failed", "true");
+  await addWindow(page, /^고래 체결/);
   await page.getByRole("button", { name: "고래 체결 닫기", exact: true }).click();
   await expect.poll(() => page.getByRole("button", { name: "고래 체결 닫기", exact: true }).count()).toBe(0);
-  await expect(layoutButton(page).getByText("저장 실패")).toBeVisible();
+  await expect(layoutTrigger(page)).toHaveAttribute("data-layout-save-failed", "true");
   scenario.on((url, request) => url.pathname === `/api/layouts/${DEFAULT_LAYOUT_ID}` && request.method() === "PUT", (request) => ({ body: scenario.documents.saveLayout(request.postDataJSON()) }));
-  await layoutButton(page).click();
-  await layoutMenu(page).getByRole("menuitem", { name: "다시 저장", exact: true }).click();
+  await layoutAction(page, "다시 저장");
+  await closeOverview(page);
   await expectSaved(page);
   expect(await boxOf(frame(page, "watchlist"))).toEqual(moved);
   expect(windows(scenario).map((window) => window.kind)).toEqual(["chart", "watchlist", "screener"]);
@@ -323,12 +310,8 @@ for (const viewport of VIEWPORTS) {
       await within(button, topbar(page));
       await button.click({ trial: true });
     }
-    await topbar(page).getByRole("button", { name: "창 더하기", exact: true }).click();
-    await expect(page.getByRole("menu", { name: "창 더하기" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await layoutButton(page).click();
-    await expect(layoutMenu(page)).toBeVisible();
-    await page.keyboard.press("Escape");
+    await openWindowPicker(page);
+    await closeOverview(page);
     const tools = page.getByRole("navigation", { name: "드로잉 도구" });
     await tools.hover();
     await expect(tools.getByRole("button", { name: "드로잉 단축키 도움말" })).toBeVisible();
@@ -391,10 +374,16 @@ test("키보드만으로 창 더하기·캔버스 이동/크기·닫기·레이�
   scenario.documents.saveLayout({ ...base, id: "01900000-0000-7000-8000-0000000000b8", name: "복기" });
   await page.goto("/");
   await ready(page);
-  await focusInView(topbar(page).getByRole("button", { name: "창 더하기", exact: true }));
+  await focusInView(layoutTrigger(page));
   await page.keyboard.press("Enter");
-  await page.keyboard.press("Home");
+  await expect(overviewSearch(page)).toBeFocused();
+  await focusInView(overview(page).getByRole("button", { name: "창 더하기", exact: true }));
   await page.keyboard.press("Enter");
+  await expect(overviewSearch(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(windowPicker(page)).toBeHidden();
+  await page.keyboard.press("Escape");
+  await workspaceSettled(page);
   await expect(cell(page, 2)).toBeVisible();
   await page.keyboard.press("Control+s");
   await pollSaved(() => charts(scenario).length).toBe(2);
@@ -417,13 +406,15 @@ test("키보드만으로 창 더하기·캔버스 이동/크기·닫기·레이�
   await expect(page.locator(":focus")).not.toHaveJSProperty("tagName", "BODY");
   await page.keyboard.press("Control+s");
   await pollSaved(() => charts(scenario).length).toBe(1);
-  await focusInView(layoutButton(page));
+  await focusInView(layoutTrigger(page));
   await page.keyboard.press("Enter");
-  await expect(layoutMenu(page).getByRole("menuitemradio").first()).toBeFocused();
-  await page.keyboard.press("ArrowDown");
+  await expect(overviewSearch(page)).toBeFocused();
+  await page.keyboard.press("ArrowRight");
+  await expect(layoutCard(page, "복기")).toHaveAttribute("data-centered", "");
+  await expect(layoutCard(page, "복기").getByRole("button", { name: "열기", exact: true })).toBeEnabled();
   await page.keyboard.press("Enter");
-  await expect(layoutButton(page)).toHaveAccessibleName("레이아웃: 복기");
-  await expect(layoutButton(page)).toBeFocused();
+  await expect(layoutTrigger(page)).toHaveAccessibleName("레이아웃: 복기");
+  await expect(layoutTrigger(page)).toBeFocused();
 });
 
 for (const media of [
@@ -487,7 +478,7 @@ for (const destination of ["button", "input", "body"] as const) {
       await frame(page, "watchlist").locator("li[data-code] [data-main]").last().click({ button: "right" });
       await page.getByRole("menuitem", { name: "위에 빈칸/메모 추가", exact: true }).click();
     }
-    const target = destination === "input" ? page.getByRole("textbox", { name: "메모 글자", exact: true }) : destination === "button" ? topbar(page).getByRole("button", { name: "창 더하기", exact: true }) : page.locator("body");
+    const target = destination === "input" ? page.getByRole("textbox", { name: "메모 글자", exact: true }) : destination === "button" ? layoutTrigger(page) : page.locator("body");
     await expect(target).toBeVisible();
     expect(await target.evaluate(async (target, destination) => {
       const header = document.querySelector<HTMLElement>('[data-window-header="screener"]');
@@ -553,7 +544,7 @@ test("키보드에서 뒤 창의 크기 조작으로 넘어가 취소해도 순�
   } });
   await page.goto("/");
   await ready(page);
-  await focusInView(layoutButton(page));
+  await focusInView(layoutTrigger(page));
   const beforeStyle = await frame(page, "whale").getAttribute("style");
   if (!beforeStyle) throw new Error("창의 배치가 없습니다");
   const before = placement(scenario);

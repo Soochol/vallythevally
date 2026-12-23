@@ -9,15 +9,13 @@ import { findSymbol } from "../dev/fakeMarket";
 import { type Scenario, activateWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader } from "./harness";
 import { clickWindowAction } from "./window-grab";
 import { runCommand } from "./fixtures/layout-commands";
+import { layoutTrigger, overviewSearch, windowPicker, windowKind, workspaceSettled, addWindow, layoutAction } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
 
 const NOV9 = Date.parse("2026-11-09T00:00:00+09:00") / 1000;
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 
-const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
-const addButton = (page: Page) => topbar(page).getByRole("button", { name: "창 더하기" });
-const kindItem = (page: Page, name: string) => page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: new RegExp(`^${name}`) });
 const frames = (page: Page) => page.locator("[data-canvas-window]");
 const closeButton = (page: Page, name: string) => page.getByRole("button", { name: `${name} 닫기`, exact: true });
 const toast = (page: Page) => page.getByRole("status").filter({ hasText: "창을 닫았습니다" });
@@ -27,11 +25,6 @@ async function boxOf(locator: Locator) {
   const box = await locator.boundingBox();
   if (!box) throw new Error("화면에 없는 요소의 자리를 찾았습니다");
   return box;
-}
-
-async function addWindow(page: Page, name: string) {
-  await addButton(page).click();
-  await kindItem(page, name).click();
 }
 
 function expectServerRules(layout: Layout) {
@@ -215,8 +208,7 @@ test("새 차트 창에 이 칸 범위로 그린 드로잉은 레이아웃을 �
   await expect.poll(() => stagedDrawings(page)).toBeGreaterThan(0);
   expect(scenario.documents.drawings("005930")).toHaveLength(0);
 
-  await topbar(page).getByRole("button", { name: /^레이아웃:/ }).click();
-  await page.getByRole("menu", { name: "레이아웃", exact: true }).getByRole("menuitem", { name: "저장", exact: true }).click();
+  await layoutAction(page, "저장");
   await pollSaved(() => scenario.documents.drawings("005930").length).toBe(1);
   const added = saved(scenario).windows.filter((w) => w.kind === "chart").at(-1)!;
   expect(scenario.documents.drawings("005930")[0]!.scope).toEqual({ kind: "cell", layoutId: DEFAULT_LAYOUT_ID, windowId: added.id });
@@ -392,7 +384,7 @@ test("닫기 저장의 응답이 오기 전에 되돌리고 그 창에 그려도
   expect(drawingPutCount(scenario)).toBe(0);
   release();
   await firstResponse;
-  await expect(topbar(page).getByRole("button", { name: /^레이아웃:/ })).toBeEnabled();
+  await expect(layoutTrigger(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("Control+s");
   await pollRetried(page, () => scenario.documents.drawings("005930").map((d) => d.scope), { timeout: 15_000 }).toEqual([{ kind: "cell", layoutId: DEFAULT_LAYOUT_ID, windowId: "cell-1" }]);
   expect(drawingPutCount(scenario)).toBe(1);
@@ -488,7 +480,7 @@ test("서버가 반영하고 연결이 끊긴 닫기 저장 뒤 되돌려 그린
   await clickWindowAction(closeButton(page, "차트 2"));
   await page.keyboard.press("Control+s");
   await pollSaved(() => saved(scenario).windows.filter((w) => w.kind === "chart").length).toBe(1);
-  await expect(topbar(page).getByRole("button", { name: /^레이아웃:/ }).getByText("저장 실패")).toBeVisible();
+  await expect(layoutTrigger(page)).toHaveAttribute("data-layout-save-failed", "true");
   await runCommand(page, "배치 되돌리기");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("Control+s");
@@ -548,7 +540,7 @@ test("드로잉이 서버에 머무는 사이 그 창을 닫았다 되돌려도 
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   releaseClose();
   await firstResponse;
-  await expect(topbar(page).getByRole("button", { name: /^레이아웃:/ })).toBeEnabled();
+  await expect(layoutTrigger(page)).toHaveAttribute("aria-busy", "false");
   await page.keyboard.press("Control+s");
   await pollSaved(() => undoAnswered).toBe(true);
   releaseDrawing();
@@ -556,22 +548,18 @@ test("드로잉이 서버에 머무는 사이 그 창을 닫았다 되돌려도 
   await expect(drawingFailed(page)).toHaveCount(0);
 });
 
-test("창 더하기 메뉴와 창 머리의 닫기 버튼을 키보드만으로 쓴다", async ({ page }) => {
+test("펼쳐 보기의 창 더하기와 창 머리의 닫기 버튼을 키보드만으로 쓴다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await addButton(page).focus();
+  await layoutTrigger(page).focus();
   await page.keyboard.press("Enter");
-  const palette = page.getByRole("menu", { name: "창 더하기" });
-  await expect(palette.getByRole("textbox", { name: "창 종류 찾기" })).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(kindItem(page, "차트")).toBeFocused();
-  await page.keyboard.press("ArrowDown");
-  await expect(kindItem(page, "지수 당일")).toBeFocused();
-  await page.keyboard.press("ArrowUp");
-  await expect(kindItem(page, "차트")).toBeFocused();
-  await page.keyboard.press("ArrowRight");
-  await expect(kindItem(page, "유사 패턴")).toBeFocused();
+  await expect(overviewSearch(page)).toBeFocused();
+  await page.keyboard.type("유사");
+  await expect(windowKind(page, "유사 패턴")).toHaveAttribute("data-picked", "");
   await page.keyboard.press("Enter");
+  await expect(windowPicker(page)).toBeHidden();
+  await page.keyboard.press("Escape");
+  await workspaceSettled(page);
   await expect(windowHeader(page, "유사 패턴")).toBeVisible();
 
   await closeButton(page, "유사 패턴").focus();

@@ -5,16 +5,17 @@ import { presetPlacementFor } from "../../layout/presets";
 import { layoutDock } from "../../layout/dock/geometry";
 import { canvasFromDock, dockFromCanvas } from "../../layout/modes";
 import { DOCK_GAP } from "../workspace/size";
-import { isLadderKind, WINDOW_KINDS, type WindowIdentity, type WindowRef } from "../../layout/kinds";
+import { isLadderKind, WINDOW_KINDS, type WindowIdentity, type WindowKind, type WindowRef } from "../../layout/kinds";
 import type { Placement, Rect } from "../../layout/placement";
 import { kstDay, KST_OFFSET_SECONDS } from "../../lib/kst";
 import type { Density } from "../../persist/density";
 import type { UiPrefs } from "../../persist/uiState";
 
-type LayoutMode = UiPrefs["placementMode"];
+export type LayoutMode = UiPrefs["placementMode"];
 
 export interface PreviewBox {
   readonly id: string;
+  readonly kind: WindowKind | null;
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -22,7 +23,6 @@ export interface PreviewBox {
   readonly wide: boolean;
   readonly label: string;
 }
-
 
 const DEFAULT_CANVAS_AREA = workArea(1280, 720)!;
 const DOCK_VIRTUAL_AREA = { w: 1000, h: 600 };
@@ -66,6 +66,7 @@ export function previewBoxes(input: {
       if (!rect || !kind) continue;
       boxes.push({
         id,
+        kind,
         ...normalizeCanvasRect(rect, area),
         wide: WINDOW_KINDS[kind].home === "wide",
         label: WINDOW_KINDS[kind].name,
@@ -84,6 +85,7 @@ export function previewBoxes(input: {
     const label = baseName && extraTabs > 0 ? `${baseName} +${extraTabs}` : baseName;
     return {
       id: group.id,
+      kind: activeKind ?? null,
       x: (rect.x / DOCK_VIRTUAL_AREA.w) * 100,
       y: (rect.y / DOCK_VIRTUAL_AREA.h) * 100,
       w: (rect.w / DOCK_VIRTUAL_AREA.w) * 100,
@@ -99,6 +101,7 @@ export function previewBoxes(input: {
     const label = baseName && extraTabs > 0 ? `${baseName} +${extraTabs}` : baseName;
     boxes.push({
       id: float.id,
+      kind: activeKind ?? null,
       x: clamp(float.rect.x, 0, 1) * 100,
       y: clamp(float.rect.y, 0, 1) * 100,
       w: clamp(float.rect.w, 0.04, 1) * 100,
@@ -109,7 +112,6 @@ export function previewBoxes(input: {
   }
   return boxes;
 }
-
 
 export function formatLayoutUpdatedAt(updatedAt: number, nowSec: number): string {
   if (!Number.isFinite(updatedAt) || updatedAt <= 0) return "";
@@ -124,48 +126,4 @@ export function formatLayoutUpdatedAt(updatedAt: number, nowSec: number): string
   const month = String(kst.getUTCMonth() + 1).padStart(2, "0");
   const day = String(kst.getUTCDate()).padStart(2, "0");
   return `${month}-${day}`;
-}
-
-export interface LayoutPreviewProps {
-  name: string;
-  windows?: readonly WindowIdentity[];
-  placement?: Placement;
-  loadState?: "loading" | "error";
-  mode: LayoutMode;
-  canvasArea?: Area | null;
-  density?: Density;
-}
-
-export function LayoutPreview({ name, windows, placement, loadState = "loading", mode, canvasArea, density }: LayoutPreviewProps) {
-  const ready = windows !== undefined && placement !== undefined;
-  const boxes = ready ? previewBoxes({ windows, placement, mode, canvasArea, density }) : [];
-
-  return (
-    <div className="ws-prev" data-layout-preview="">
-      {ready ? (
-        <div className="ws-mm" aria-hidden="true">
-          {boxes.map((box) => (
-            <span
-              key={box.id}
-              className="ws-mm-box"
-              data-wide={box.wide ? "" : undefined}
-              style={{
-                left: `${box.x}%`,
-                top: `${box.y}%`,
-                width: `calc(${box.w}% - var(--size-1))`,
-                height: `calc(${box.h}% - var(--size-1))`,
-              }}
-            >
-              {box.label && <span className="ws-mm-label">{box.label}</span>}
-            </span>
-          ))}
-        </div>
-      ) : loadState === "loading" ? (
-        <div className="ws-mm ws-mm-empty" aria-hidden="true">
-          <span className="ws-mm-loading">불러오는 중</span>
-        </div>
-      ) : null}
-      <strong className="ws-prev-name">{name}</strong>
-    </div>
-  );
 }

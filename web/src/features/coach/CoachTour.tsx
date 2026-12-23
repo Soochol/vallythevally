@@ -147,7 +147,7 @@ export function CoachTour() {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof Node ? event.target : null;
       const insideCard = target !== null && (cardRef.current?.contains(target) ?? false);
-      const insidePopover = menuOpen && target !== null && (document.querySelector(".ws-pop")?.contains(target) ?? false);
+      const insidePopover = menuOpen && target !== null && (document.querySelector("[data-workspace-overview]")?.contains(target) ?? false);
 
       if (event.key === "Escape") {
         event.preventDefault();

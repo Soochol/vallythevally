@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, pickDesktopVenue, expectDesktopVenue, type Scenario } from "./harness";
+import { layoutTrigger, addWindow } from "./workspace-overview";
 
 test("바꾼 종목·거래소·봉 주기가 저장하지 않아도 브라우저 초안으로 새로고침 뒤에 남는다", async ({ page, scenario }) => {
   await page.goto("/?symbol=005930");
@@ -24,11 +25,11 @@ test("바꾼 종목·거래소·봉 주기가 저장하지 않아도 브라우�
 });
 
 test("종목과 화면 변경을 저장하면 창 목록과 배치째 서버에 남고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
+  scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
 
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^체결/ }).click();
+  await addWindow(page, /^체결/);
   const saved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/layouts/") && r.ok());
   await page.keyboard.press("Control+s");
   await saved;
@@ -55,7 +56,7 @@ test("브라우저 미저장본에 옛 개체 목록 창이 있으면 그 창만
   await plantUnsavedLayout(page, scenario, { id: "objects", link: null, kind: "objects" });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 코스피 주");
-  await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^레이아웃:/ }).getByText("변경됨")).toBeVisible();
+  await expect(layoutTrigger(page)).toHaveAttribute("data-layout-dirty", "true");
   expect(scenario.requests.filter((r) => r.method() === "PUT" && new URL(r.url()).pathname.startsWith("/api/layouts/"))).toHaveLength(0);
 
   const saved = page.waitForResponse((r) => r.request().method() === "PUT" && r.url().includes("/api/layouts/") && r.ok());

@@ -21,7 +21,7 @@
   --z-chrome: 20; --z-banner: 30; --z-notice: 50; --z-modal: 60; --z-drag-ghost: 120;
   --z-sticky: 5; --z-rail: var(--z-chrome); --z-float: 30; --z-pop: 40; --z-dialog: var(--z-modal);
   --ring-line: inset 0 0 0 var(--size-1) var(--line); --ring-strong: inset 0 0 0 var(--size-1) var(--line-strong); --ring-focus: inset 0 0 0 var(--size-2) var(--accent);
-    --dur-fast: 80ms; --dur: 120ms; --dur-slow: var(--dur); --ease: cubic-bezier(0.2, 0, 0, 1);
+    --dur-fast: 80ms; --dur: 120ms; --dur-slow: var(--dur); --dur-overview: 300ms; --ease: cubic-bezier(0.2, 0, 0, 1);
   --page-bg: #0F1215; --page-well: color-mix(in srgb, var(--text) 5%, var(--page-bg));
   --bg: #0A0B0D; --chart-bg: #15181C; --chart-day-band: rgba(255, 255, 255, 0.07); --surface: #15181C; --strip-cover: var(--surface); --raised: #262B32; --overlay: #2A2F36; --line: rgba(255, 255, 255, 0.1); --line-subtle: rgba(255, 255, 255, 0.04); --line-strong: rgba(255, 255, 255, 0.18); --pane-line: rgba(255, 255, 255, 0.16); --grid: rgba(246, 248, 251, 0.03); --grid-h: rgba(246, 248, 251, 0.04); --day-sep: rgba(246, 248, 251, 0.1);
   --text: #ECEEF1; --text-2: #B0B6BF; --text-3: #929AA5; --text-off: color-mix(in srgb, var(--text-3) 55%, var(--surface));

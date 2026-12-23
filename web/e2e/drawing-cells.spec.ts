@@ -4,6 +4,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, pollSaved, test } from "./harness";
 import { chartPoint, drawingDock, expandDock, settledMirror } from "./drawing-probe";
+import { chooseLayout, saveLayoutAs } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -191,18 +192,9 @@ test("레이아웃을 바꿨다 돌아오면 어느 칸에도 스타일 막대�
   await ready(page, scenario);
   await trendline(page, 1);
   await pollSaved(() => scenario.documents.drawings("005930").length).toBe(1);
-  const layoutButton = page.getByRole("button", { name: /^레이아웃:/ });
-  const menu = page.getByRole("menu", { name: "레이아웃", exact: true });
-  await layoutButton.click();
-  await menu.getByRole("menuitem", { name: "다른 이름으로 저장", exact: true }).click();
-  await menu.getByRole("textbox", { name: "레이아웃 이름" }).fill("복기");
-  await menu.getByRole("button", { name: "저장", exact: true }).click();
-  await expect(menu).toBeHidden();
-  await expect(layoutButton).toHaveAccessibleName("레이아웃: 복기");
+  await saveLayoutAs(page, "복기");
   await expect(page.getByRole("toolbar", { name: "드로잉 스타일", exact: true })).toHaveCount(0);
-  await layoutButton.click();
-  await menu.getByRole("menuitemradio", { name: "기본", exact: true }).click();
-  await expect(layoutButton).toHaveAccessibleName("레이아웃: 기본");
+  await chooseLayout(page, "기본");
   for (const n of [1, 2]) await expect(chartOf(cell(page, n))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   await expect(page.getByRole("toolbar", { name: "드로잉 스타일", exact: true })).toHaveCount(0);
   await expect.poll(async () => (await settledMirror(page, 1)).map((m) => m.selected)).toEqual([false]);

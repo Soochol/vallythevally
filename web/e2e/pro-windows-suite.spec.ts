@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DENSITY_STORAGE_KEY } from "../src/persist/density";
 import { whaleSummaryOf } from "../src/test/whaleSummary";
 import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import { addWindow } from "./workspace-overview";
 
 test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미니그리드 열·종목을 편집한다", async ({ page, scenario }) => {
   scenario.on("/api/kiwoom-themes", () => ({
@@ -46,12 +47,10 @@ test("신규 창 2종(테마·미니그리드)을 창 더하기에서 열고 미
     }));
   }
   await page.goto("/");
-  await page.getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menuitem", { name: "테마 리더보드" }).click();
+  await addWindow(page, "테마 리더보드");
   await expect(page.getByTestId("themes-window")).toBeVisible();
 
-  await page.getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menuitem", { name: "호가 미니 그리드" }).click();
+  await addWindow(page, "호가 미니 그리드");
   await expect(page.getByTestId("tape-matrix-window")).toBeVisible();
 
   const tmWin = page.getByTestId("tape-matrix-window");

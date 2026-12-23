@@ -14,6 +14,7 @@ import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWa
 import { type Api, accountData, askAtLastSnapshot, orderConnected, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoRowTops, infoTab, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 import { useLook } from "./ui-audit-data";
+import { addWindow } from "./workspace-overview";
 
 const HOLDING: TradingHolding = { code: CODE, name: "삼성전자", quantity: 120, sellableQuantity: 100, averagePrice: 70_040, currentPrice: BASE, evaluationProfit: -4_800, profitRateCenti: -57 };
 const FILL: TradingExecution = { orderNo: "0000010", code: CODE, name: "삼성전자", side: "buy", quantity: 5, price: 70_000, time: "093015", venue: "krx" };
@@ -1552,8 +1553,7 @@ test("호가주문창 둘에서 같은 종목: 1번 창에서 37로 주문해도
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
+  await addWindow(page, /^호가주문/);
   await expect(page.locator('[data-canvas-window="order-2"]')).toBeVisible();
   await page.keyboard.press("Control+s");
   await pollSaved(() => publicLayout(scenario).windows.some((w) => w.id === "order-2")).toBe(true);
@@ -1577,8 +1577,7 @@ test("새로 연 둘째 호가주문창은 원본의 기억 없이 10으로 시�
   await openOrderWindow(page, scenario);
   await placeKept(page, api, "37", 1);
   await pollSaved(() => keptEntries(scenario)).toMatchObject({ [entryKeyOf("order")]: { quantity: 37 } });
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
+  await addWindow(page, /^호가주문/);
   await expect(page.locator('[data-canvas-window="order-2"]')).toBeVisible();
   await expect(page.locator('[data-canvas-window="order-2"]').getByLabel("수량", { exact: true })).toHaveValue("10");
 });
@@ -1794,8 +1793,7 @@ test("계좌 둘이면 계좌 단추로 목록을 열어 B를 고르면 미체�
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   expect(writesTo(api, "place")[0]!.body.account).toBe(DIRECT_SECOND_ACCOUNT_REF);
 
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
+  await addWindow(page, /^호가주문/);
   await expect(page.locator('[data-canvas-window="order-2"]')).toBeVisible();
   await page.keyboard.press("Control+s");
   await pollSaved(() => publicLayout(scenario).windows.some((w) => w.id === "order-2")).toBe(true);

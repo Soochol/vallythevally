@@ -8,6 +8,7 @@ import { useSelectionStore } from "../stores/selection";
 import { exitCellJumpMode, stepCellJumpDate } from "./jump/jumpDateAction";
 import { jumpToBar } from "./jump/jumpToBar";
 import { saveSnapshot } from "./snapshot/saveSnapshot";
+import { layoutMenu } from "./layouts/presentation";
 import { openSystemSettings } from "./system-settings/open";
 import { wizardVisible, useWizardStore } from "../stores/setupWizardOpen";
 import { getWorkspaceSurface } from "./surface/workspaceSurface";
@@ -42,6 +43,10 @@ export function useHotkeys(enabled: boolean) {
       if (action.kind === "systemSettings") {
         e.preventDefault();
         return openSystemSettings();
+      }
+      if (action.kind === "overview") {
+        e.preventDefault();
+        return layoutMenu.toggle();
       }
       if (action.kind === "search") {
         e.preventDefault();

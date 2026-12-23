@@ -8,6 +8,7 @@ import type { PatternMatchItem } from "../src/api/generated/PatternMatchItem";
 import type { PatternSimilarResponse } from "../src/api/generated/PatternSimilarResponse";
 import { indexSourceMap, summarizeProfile, type CpuProfile, type SourceMapIndex } from "../dev/cpuProfile";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
+import { addWindow } from "./workspace-overview";
 
 const BAR_COUNT = 6000;
 const LAST_DAY = "2026-11-06";
@@ -204,8 +205,7 @@ function serveScenario(scenario: Scenario, history: readonly Bar[], matches: Pat
 }
 
 async function openSimilarWindow(page: Page) {
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^유사 패턴/ }).click();
+  await addWindow(page, /^유사 패턴/);
   await expect(page.getByTestId("similar-window")).toBeVisible();
 }
 

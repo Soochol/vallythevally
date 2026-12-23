@@ -7,6 +7,7 @@ import type { TradePrint } from "../src/api/generated/TradePrint";
 import type { Venue } from "../src/api/generated/Venue";
 import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, test, pollSaved } from "./harness";
 import { pinQuote } from "./order-window";
+import { addWindow } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const at = (clock: string): number => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
@@ -32,7 +33,6 @@ const tradesOf = (scenario: Scenario, venue: Venue) => scenario.on(
   },
 );
 
-const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
 const rows = (page: Page) => page.getByTestId("trade-row");
 type FeedRequest = Extract<ClientMessage, { type: "subscribe_feed" }>;
 const feedRequests = (scenario: Scenario): FeedRequest[] => scenario.live.messages.filter((m): m is FeedRequest => m.type === "subscribe_feed" && m.kind === "trades");
@@ -45,8 +45,7 @@ async function openTradesWindow(page: Page, scenario: Scenario): Promise<string>
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await addButton(page).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^체결/ }).click();
+  await addWindow(page, /^체결/);
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await page.mouse.move(2, 2);
   await pollSaved(() => feedSub(scenario)).toBeDefined();

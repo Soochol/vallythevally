@@ -11,6 +11,7 @@ import type { ApiAnswer, ApiRequest, SyntheticKiwoom } from "./fixtures/kiwoom-d
 import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
 import type { FixtureReply } from "./fixtures/scenario";
 import { canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved, SEARCH_BUTTON_TITLE, type Scenario } from "./harness";
+import { addWindow } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100500" });
 
@@ -134,8 +135,7 @@ const newsWindow = (page: Page): Locator => page.locator(".news-window").first()
 const newsScope = (page: Page): Locator => page.getByRole("radiogroup", { name: "뉴스 범위" }).first();
 
 async function addNewsWindow(page: Page): Promise<void> {
-  await topbar(page).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^뉴스/ }).click();
+  await addWindow(page, /^뉴스/);
 }
 
 async function pickCalendarDate(page: Page, isoDate: string): Promise<void> {

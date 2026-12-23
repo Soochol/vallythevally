@@ -7,9 +7,6 @@ import { useCell } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
 import { SearchIcon } from "../../ui/icons";
-import { WorkspaceMenu } from "../layouts/WorkspaceMenu";
-import { AddWindowMenu } from "../workspace/AddWindowMenu";
-import { OpenWindowsMenu } from "../workspace/OpenWindowsMenu";
 import { ShellAlertButton } from "../status/ShellAlertButton";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { CompanyMark } from "../list/SymbolMark";
@@ -55,11 +52,6 @@ export function Topbar() {
         <ShellAlertButton variant="desktop" />
       </div>
       <div className="topbar-zone" data-zone="workspace">
-        <div role="group" aria-label="작업영역" className="ws-cluster">
-          <WorkspaceMenu />
-          <OpenWindowsMenu />
-          <AddWindowMenu />
-        </div>
         <AccountMenuButton />
       </div>
     </header>

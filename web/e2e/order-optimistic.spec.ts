@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { type Scenario, activateWindowById, canvasWindow, expect } from "./harness";
 import { ACCOUNT, BASE, cellAt, center, chipAt, commandOf, dragChip, holdOpenOrders, holdOrderWrite, openOrder, openOrderWindow, ordersOn, status, test, tradingApi, writesTo } from "./order-window";
+import { addWindow } from "./workspace-overview";
 
 const openOrdersBody = (orders: unknown[]) => ({ body: { accountRef: ACCOUNT, orders } });
 const notPending = (chip: Locator) => expect(chip).not.toHaveAttribute("data-pending", /.+/);
@@ -245,8 +246,7 @@ test("같은 종목 호가주문창 둘에서 한 창의 신규가 미결이면 
   ordersOn(scenario);
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ }).click();
+  await addWindow(page, /^호가주문/);
   await expect(canvasWindow(page, "order-2")).toBeVisible();
   await activateWindowById(page, "order");
   const noReply = holdOrderWrite(scenario, "place");

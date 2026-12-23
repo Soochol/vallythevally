@@ -92,8 +92,8 @@ export const CREATABLE_WINDOW_KINDS: readonly WindowKind[] = Object.freeze(WINDO
 
 export const WINDOW_FAMILIES = Object.freeze([
   { id: "chart", label: "차트·분석", kinds: ["chart", "similar", "index_intraday"] },
-  { id: "tape", label: "호가·체결", kinds: ["book", "order", "normal_order", "trades", "whale", "tape_matrix", "premarket"] },
-  { id: "flow", label: "수급", kinds: ["program", "brokers", "investors"] },
+  { id: "tape", label: "호가·체결", kinds: ["book", "order", "normal_order", "trades", "tape_matrix", "premarket"] },
+  { id: "flow", label: "수급", kinds: ["program", "brokers", "investors", "whale"] },
   { id: "find", label: "종목 찾기", kinds: ["watchlist", "screener", "ranking", "themes", "news"] },
 ] as const satisfies readonly { readonly id: string; readonly label: string; readonly kinds: readonly WindowKind[] }[]);
 

@@ -13,12 +13,12 @@ import { openOrder, openOrderWindow, ordersOn, test as directTest, tradingApi, w
 import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 import { CLOCK, addWindows, chartReady, marketWindows, openTradingWorkspace, seedWatchlist, serveMarketData, serveWindowData, useLook } from "./ui-audit-data";
+import { layoutTrigger, overview, windowPicker, closeOverview, openWindowPicker } from "./workspace-overview";
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: CLOCK });
 
 const shot = (page: Page, name: string): Promise<Buffer> => page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: "disabled", caret: "hide" });
 const shotOf = (target: Locator, name: string): Promise<Buffer> => target.screenshot({ path: test.info().outputPath(`${name}.png`), animations: "disabled", caret: "hide" });
-const addWindowButton = (page: Page) => page.getByRole("button", { name: "창 더하기", exact: true });
 const settingsDialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 
 async function openDefault(page: Page, scenario: Scenario, theme = "editorial-dark"): Promise<void> {
@@ -38,11 +38,11 @@ async function capturePopup(page: Page, name: string, opened: Locator): Promise<
 test("d01 작업 영역·풍선·창 더하기·계정 메뉴 @measure", async ({ page, scenario }) => {
   await openDefault(page, scenario);
   await shot(page, "d01-workspace");
-  await addWindowButton(page).hover();
+  await layoutTrigger(page).hover();
   await shot(page, "d01-tooltip");
-  await addWindowButton(page).click();
-  await capturePopup(page, "d01-addmenu", page.getByRole("menu").first());
-  await page.keyboard.press("Escape");
+  await openWindowPicker(page);
+  await capturePopup(page, "d01-addmenu", windowPicker(page));
+  await closeOverview(page);
   await accountMenuButton(page).click();
   await capturePopup(page, "d01-account-menu", page.getByRole("menu", { name: "계정 메뉴" }));
 });
@@ -93,8 +93,8 @@ for (const theme of THEME_KEYS.filter((key) => key !== "editorial-dark")) {
   test(`d03 테마 ${theme} @measure`, async ({ page, scenario }) => {
     await openTradingWorkspace(page, scenario, theme);
     await shot(page, `d03-${theme}`);
-    await addWindowButton(page).click();
-    await capturePopup(page, `d03-${theme}-menu`, page.getByRole("menu").first());
+    await openWindowPicker(page);
+    await capturePopup(page, `d03-${theme}-menu`, windowPicker(page));
   });
 }
 
@@ -282,8 +282,7 @@ const CHART_POPUPS: readonly (readonly [string, (page: Page) => Locator, (page: 
   ["e01-jump-calendar", (page) => page.locator("[data-jump-cal-trigger]").first(), (page) => page.getByRole("dialog", { name: "과거 날짜 선택", exact: true })],
   ["e01-legend-ma", (page) => cell(page).getByRole("button", { name: /이동평균.*설정 열기/ }).first(), (page) => page.getByRole("region", { name: "이동평균 설정" })],
   ["e01-venue", (page) => desktopVenueCombo(page), (page) => page.getByRole("menu", { name: "거래소", exact: true })],
-  ["e01-layout-menu", (page) => page.getByRole("button", { name: /^레이아웃: / }), (page) => page.getByRole("menu", { name: "레이아웃", exact: true })],
-  ["e01-open-windows", (page) => page.getByRole("button", { name: /^열린 창 \d+/ }), (page) => page.getByRole("dialog", { name: "열린 창", exact: true })],
+  ["e01-workspace-overview", (page) => layoutTrigger(page), (page) => overview(page)],
   ["e01-link-swatch", (page) => page.getByRole("button", { name: /^연동 색: / }).nth(1), (page) => page.getByRole("menu", { name: "연동 색" })],
   ["e01-watch-columns", (page) => page.getByRole("button", { name: "관심종목 열 설정" }).first(), (page) => page.getByRole("dialog", { name: "관심종목 열 설정" })],
 ];

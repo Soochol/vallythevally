@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { activateWindowById, cell, chartPeriods, desktopVenueCombo, expect, test, type Scenario } from "./harness";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 import { CLOCK, chartReady, openTradingWorkspace, seedWatchlist, serveMarketData, useLook } from "./ui-audit-data";
+import { openOverview, closeOverview } from "./workspace-overview";
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: CLOCK });
 
@@ -117,15 +118,15 @@ async function measureOverlay(page: Page, target: Locator, name: string, kind: "
         if (st.color !== tokenText3) menuHeadingNonText3.push(`${(el.textContent ?? "").trim()}:${st.color}`);
       }
 
-      if (el.matches('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="tab"], .pop-item, .ow-main, .acct-item, .ws-row')) {
-        if (meta.kind === "dialog" || !el.matches(".ws-act, .acct-theme-item, .acct-key-action, .acct-credit")) {
+      if (el.matches('[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="tab"], .pop-item, .acct-item')) {
+        if (meta.kind === "dialog" || !el.matches(".acct-theme-item, .acct-key-action, .acct-credit")) {
           rowHeights.add(Math.round(box.height));
         }
-        const icon = el.querySelector<HTMLElement>("[data-menu-icon], .ow-icon, svg");
-        if (icon && icon.closest(".ow-quick") === null) {
+        const icon = el.querySelector<HTMLElement>("[data-menu-icon], svg");
+        if (icon) {
           const ib = icon.getBoundingClientRect();
           if (ib.width > 0) iconLefts.add(Math.round(ib.left - surfaceRect.left));
-          const label = el.querySelector<HTMLElement>("[data-menu-label], .pop-item-label, .ow-name, .ws-row-name, .ws-new-label");
+          const label = el.querySelector<HTMLElement>("[data-menu-label], .pop-item-label");
           if (label) {
             const lb = label.getBoundingClientRect();
             if (lb.width > 0) textLeftsWithIcon.add(Math.round(lb.left - surfaceRect.left));
@@ -202,10 +203,6 @@ async function measureOverlay(page: Page, target: Locator, name: string, kind: "
 
 test("overlay-measure d01 상단 메뉴·우클릭 @measure", async ({ page, scenario }) => {
   await openDefault(page, scenario);
-  await page.getByRole("button", { name: "창 더하기", exact: true }).click();
-  await measureOverlay(page, page.getByRole("menu").first(), "addmenu", "menu");
-  await page.keyboard.press("Escape");
-
   await accountMenuButton(page).click();
   await measureOverlay(page, page.getByRole("menu", { name: "계정 메뉴" }), "account-menu", "menu");
   await page.keyboard.press("Escape");
@@ -290,16 +287,8 @@ test("overlay-measure e01 차트 팝오버 1 @measure", async ({ page, scenario 
   await measureOverlay(page, page.getByRole("menu", { name: "거래소", exact: true }), "venue", "menu");
 });
 
-test("overlay-measure e01 작업영역 팝오버 2 @measure", async ({ page, scenario }) => {
+test("overlay-measure e01 관심종목 팝오버 @measure", async ({ page, scenario }) => {
   await openDefault(page, scenario);
-  await page.getByRole("button", { name: /^레이아웃: / }).click();
-  await measureOverlay(page, page.getByRole("menu", { name: "레이아웃", exact: true }), "layout-menu", "menu");
-  await page.keyboard.press("Escape");
-
-  await page.getByRole("button", { name: /^열린 창 \d+/ }).click();
-  await measureOverlay(page, page.getByRole("dialog", { name: "열린 창", exact: true }), "open-windows", "popover");
-  await page.keyboard.press("Escape");
-
   await page.getByRole("button", { name: "관심종목 열 설정" }).first().click();
   const watchCols = await measureOverlay(page, page.getByRole("dialog", { name: "관심종목 열 설정" }), "watch-columns", "popover");
   expect(watchCols.checkboxes).toBe(0);
@@ -343,15 +332,9 @@ for (const theme of ["editorial-dark", "editorial-light"] as const) {
     await page.screenshot({ path: test.info().outputPath(`${theme}-hotkeys.png`), animations: "disabled", caret: "hide" });
     await page.keyboard.press("Escape");
 
-    await page.getByRole("button", { name: /^레이아웃: / }).click();
-    await expect(page.getByRole("menu", { name: "레이아웃", exact: true })).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath(`${theme}-layout.png`), animations: "disabled", caret: "hide" });
-    await page.keyboard.press("Escape");
-
-    await page.getByRole("button", { name: /^열린 창 \d+/ }).click();
-    await expect(page.getByRole("dialog", { name: "열린 창", exact: true })).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath(`${theme}-open-windows.png`), animations: "disabled", caret: "hide" });
-    await page.keyboard.press("Escape");
+    await openOverview(page);
+    await page.screenshot({ path: test.info().outputPath(`${theme}-workspace-overview.png`), animations: "disabled", caret: "hide" });
+    await closeOverview(page);
 
     await page.getByRole("button", { name: "관심종목 열 설정" }).first().click();
     await expect(page.getByRole("dialog", { name: "관심종목 열 설정" })).toBeVisible();

@@ -5,6 +5,7 @@ import { CHART_SETTINGS, CODE, OTHER, registeredSymbols, seedVaultKeys, showDire
 import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
 import { cell, DEFAULT_LAYOUT_ID, expect, pickChartPeriod, SEARCH_BUTTON_TITLE, type Scenario } from "./harness";
 import { openAdd } from "./indicator-ui";
+import { addWindow } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100500" });
 
@@ -255,11 +256,6 @@ async function switchSymbol(page: Page, code: string): Promise<void> {
   await expect(option).toHaveAttribute("aria-disabled", "false");
   await option.click();
   await expect(dialog).toBeHidden();
-}
-
-async function addWindow(page: Page, menuLabel: RegExp): Promise<void> {
-  await topbar(page).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: menuLabel }).click();
 }
 
 async function runDirectMarketQuery(page: Page, id: number, query: Record<string, unknown>): Promise<unknown> {

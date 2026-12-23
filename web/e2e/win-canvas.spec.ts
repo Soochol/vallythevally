@@ -9,6 +9,7 @@ import { parsePlacement } from "../src/layout/placement";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, openChart, pickChartPeriod, pollSaved, reloadChart, type Scenario, test } from "./harness";
 import { clickHead, doubleClickHead, pressPoint, clickWindowAction, maximizeWindow } from "./window-grab";
 import { expectNothingToUndo, overlapCount, runCommand } from "./fixtures/layout-commands";
+import { overview, openOverview, workspaceSettled, addWindow } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
 const SCREENS = path.resolve("../target/ux-screens");
@@ -17,11 +18,9 @@ const stage = (page: Page) => page.locator("[data-canvas-stage]");
 const frame = (page: Page, id: string) => page.locator(`[data-canvas-window="${id}"]`);
 const header = (page: Page, id: string) => page.locator(`[data-window-header="${id}"]`);
 const saved = (scenario: Scenario) => parsePlacement(scenario.documents.layout(DEFAULT_LAYOUT_ID).placement);
-const layoutButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^레이아웃:/ });
 
 async function addFromTopbar(page: Page, name: string) {
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
+  await addWindow(page, new RegExp(`^${name}`));
 }
 
 async function boxOf(locator: Locator) {
@@ -102,12 +101,12 @@ test("기존 도킹 레이아웃과 옛 layoutMode 도킹 설정을 열면 캔�
   expect(saved(scenario).canvas).toBeNull();
   expect(saved(scenario).dock).toEqual(dock);
 
-  await layoutButton(page).click();
-  await expect(page.getByRole("menu", { name: "레이아웃", exact: true })).toBeVisible();
+  await openOverview(page);
   await expect(page.getByRole("menuitem", { name: /^가지런히/ })).toHaveCount(0);
-  await expect(page.getByRole("menu", { name: "레이아웃", exact: true }).getByRole("group", { name: "창 배치 방식" })).toHaveCount(0);
+  await expect(overview(page).getByRole("group", { name: "창 배치 방식" })).toHaveCount(0);
   await expect(page.getByRole("menuitem", { name: "크기 모두 고르게" })).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await workspaceSettled(page);
 
   await drag(page, header(page, "cell-0"), 100, 50);
   await drag(page, frame(page, "cell-0").locator('[data-resize-handle="ne"]'), -80, 40);

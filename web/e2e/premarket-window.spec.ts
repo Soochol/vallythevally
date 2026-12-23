@@ -3,11 +3,10 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { PreMarketDaySeries } from "../src/api/generated/PreMarketDaySeries";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test, windowHeaderById } from "./harness";
 import { ALL_DENSITIES, applyDensity, sizeWindow } from "./window-probes";
+import { addWindow } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 test.use({ clockStart: "20261127093000" });
-const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
-const kindItem = (page: Page, name: string) => page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: new RegExp(`^${name}`) });
 const tabOf = (page: Page, id: string) => windowHeaderById(page, id);
 
 const TEN_DATES = [
@@ -110,8 +109,7 @@ test("장전 동시호가 창이 과거 2중 범위 밴드, 오늘 돌파 강조
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await addButton(page).click();
-  await kindItem(page, "장전 동시호가").click();
+  await addWindow(page, "장전 동시호가");
   await expect(tabOf(page, "premarket")).toHaveAccessibleName(/^장전 동시호가/);
 
   const win = page.getByTestId("premarket-window");
@@ -240,8 +238,7 @@ test("기본 지수 레이아웃에서 장전 동시호가 창을 열어도 빈 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await addButton(page).click();
-  await kindItem(page, "장전 동시호가").click();
+  await addWindow(page, "장전 동시호가");
   const win = page.getByTestId("premarket-window");
   await expect(win).toBeVisible();
   await expect(win).toHaveAttribute("data-symbol", "");
@@ -265,8 +262,7 @@ test("관심종목 클릭으로 장전 동시호가 창의 종목이 연동된�
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await addButton(page).click();
-  await kindItem(page, "장전 동시호가").click();
+  await addWindow(page, "장전 동시호가");
   const win = page.getByTestId("premarket-window");
   await expect(win).toHaveAttribute("data-symbol", "005930");
 
@@ -563,8 +559,7 @@ test.describe("주말·휴장일 최근 수집일 표기", () => {
 
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await addButton(page).click();
-    await kindItem(page, "장전 동시호가").click();
+    await addWindow(page, "장전 동시호가");
 
     const win = page.getByTestId("premarket-window");
     const focusRow = win.getByTestId("premarket-day-row-20261127");
@@ -585,8 +580,7 @@ async function openPreMarket(page: Page, scenario: Scenario) {
   setupPreMarketMocks(scenario);
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await addButton(page).click();
-  await kindItem(page, "장전 동시호가").click();
+  await addWindow(page, "장전 동시호가");
   const win = page.getByTestId("premarket-window");
   await expect(win.getByTestId("premarket-overlay-chart")).toBeVisible();
   return win;

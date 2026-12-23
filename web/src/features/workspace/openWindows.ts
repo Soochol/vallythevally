@@ -13,6 +13,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore, useLadderDensity } from "../../stores/ui";
 import { releaseMaximization } from "./canvasRelease";
 import { focusWithoutActivation } from "./focus";
+import { matchesWindowKind } from "./windowPalette";
 
 export const COVERED_WARNING_FRACTION = 0.5;
 const FULLY_COVERED_FRACTION = 0.99;
@@ -170,6 +171,15 @@ export function statusLabel(row: OpenWindowRow): string | null {
 
 export function openWindowsLabel(view: OpenWindowsView): string {
   return view.warnedCount > 0 ? `열린 창 ${view.rows.length}, 가려진 창 ${view.warnedCount}` : `열린 창 ${view.rows.length}`;
+}
+
+export const stepsAside = (row: OpenWindowRow): boolean =>
+  row.status === "tab-hidden" || row.coveredFraction >= COVERED_WARNING_FRACTION;
+
+export function matchesOpenWindow(row: OpenWindowRow, detail: string, rawQuery: string): boolean {
+  const query = rawQuery.trim().toLowerCase();
+  if (query === "") return true;
+  return matchesWindowKind(row.kind, query) || row.name.toLowerCase().includes(query) || detail.toLowerCase().includes(query);
 }
 
 export function pulseFrame(id: WindowId) {

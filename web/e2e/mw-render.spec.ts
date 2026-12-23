@@ -6,6 +6,7 @@ import type { TradePrint } from "../src/api/generated/TradePrint";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved } from "./harness";
 import { BASE, CODE, cellAt, openOrderWindow, ordersOn, test, tradingApi } from "./order-window";
 import { RenderProbe } from "./render-probe";
+import { addWindow } from "./workspace-overview";
 
 const LEVELS = 10;
 const FRAMES = 100;
@@ -178,8 +179,7 @@ async function openTradesWindow(page: Page, scenario: Scenario): Promise<string>
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^체결/ }).click();
+  await addWindow(page, /^체결/);
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await page.mouse.move(2, 2);
   await pollSaved(() => feedSub(scenario, "trades")).toBeDefined();
