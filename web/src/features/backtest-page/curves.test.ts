@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
-import { ALL, curvesOf, dateTicks, episodes, episodeText, focusFits, heatOf, pickableMonths, heightOf, inMonth, lengthBetween, narrowedSpan, niceTicks, plotted, rangeOf, rebased, valueScale, valueTicks } from "./curves";
+import { drawdownWithin, ALL, curvesOf, dateTicks, episodes, episodeText, focusFits, heatOf, pickableMonths, heightOf, inMonth, lengthBetween, narrowedSpan, niceTicks, plotted, rangeOf, rebased, valueScale, valueTicks } from "./curves";
 
 const point = (date: string, equity: number, drawdown = 0) => ({ date, equity, drawdown });
 
@@ -176,4 +176,8 @@ test("전체를 볼 때의 곡선 끝은 첫 점이 시작 자본과 달라도 �
   const span = { from: 0, to: 1 };
   expect(plotted(curves.lines[0]!.values, span, true).at(-1)).toBeCloseTo(120);
   expect(plotted(curves.lines[0]!.values, span, false).at(-1)).toBeCloseTo((1_200 / 1_100) * 100);
+});
+
+test("보이는 구간의 낙폭은 그 구간의 시작부터 센다", () => {
+  expect(drawdownWithin([200, 100, 110, 121, 110], { from: 1, to: 4 })).toEqual([null, 0, 0, 0, (121 - 110) / 121]);
 });

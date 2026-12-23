@@ -28,7 +28,8 @@ export function MineDialog({ strategies, curveOf, onPin, onRunning, onClose }: P
   const titleId = useId();
   const [session] = useState(newId);
   const [overlaying, setOverlaying] = useState(false);
-  const { list, openedId, armed, note, refresh, disarm } = strategies;
+  const { list, listFailure, openedId, armed, note, refresh, disarm } = strategies;
+  const unread = list === null && listFailure !== null;
   const shown = useRef(true);
   useEffect(() => {
     shown.current = true;
@@ -76,12 +77,20 @@ export function MineDialog({ strategies, curveOf, onPin, onRunning, onClose }: P
         </button>
       </div>
       <div className="bt-dialog-body">
-        {note?.tone === "error" && (
+        {unread && (
+          <div className="bt-banner bt-banner-danger" role="alert">
+            <span>{listFailure}</span>
+            <button type="button" className="btn btn-sm" onClick={() => void refresh()}>
+              다시 시도
+            </button>
+          </div>
+        )}
+        {note?.tone === "error" && !unread && (
           <p className="bt-banner bt-banner-danger" role="alert">
             {note.text}
           </p>
         )}
-        {list === null ? (
+        {unread ? null : list === null ? (
           <Skeleton label="저장한 전략을 읽는 중" />
         ) : list.length === 0 ? (
           <EmptyState title="저장한 전략이 없습니다">지금 전략을 저장하면 여기에 쌓입니다.</EmptyState>

@@ -1818,6 +1818,77 @@ test("저장한 전략을 연 뒤 새로 시작한 전략은 새 전략으로 �
   }
 });
 
+test("문장에서 고친 값은 하나씩 되돌리고, 정수만 받는 칸은 정수로 고친다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(headline(page)).toBeVisible();
+  const undo = page.getByRole("button", { name: "되돌리기" });
+  await (await newStrategy(page)).locator('li[data-template="golden-cross"] button').click();
+  await expect(rules(page)).toContainText("7% 잃");
+  const picked = await readCode(page);
+  await rules(page).getByRole("button", { name: "트레일링 스톱 넣기" }).click();
+  await expectCode(page).toContain("trailing_stop(12)");
+  const added = await readCode(page);
+  await chip(page, "손절").click();
+  const stop = page.getByRole("dialog", { name: "손절" }).getByRole("spinbutton");
+  await stop.fill("3");
+  await stop.press("Enter");
+  await page.keyboard.press("Escape");
+  await expectCode(page).toContain("stop_loss(3)");
+  await undo.click();
+  await expectCode(page).toBe(added);
+  await undo.click();
+  await expectCode(page).toBe(picked);
+  await writeCode(page, `${picked}time_stop(40)\n`);
+  const before = await readCode(page);
+  await chip(page, "최대 보유").click();
+  const hold = page.getByRole("dialog", { name: "최대 보유" }).getByRole("spinbutton");
+  await hold.fill("2.5");
+  await hold.press("Enter");
+  await page.keyboard.press("Escape");
+  await expectCode(page).toContain("time_stop(3)");
+  const held = await readCode(page);
+  const slider = (await paramControl(page, "짧은 선")).getByRole("slider");
+  const box = (await slider.boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  await page.keyboard.press("Escape");
+  await expect.poll(() => readCode(page)).not.toBe(held);
+  await undo.click();
+  await expectCode(page).toBe(held);
+  await undo.click();
+  await expectCode(page).toBe(before);
+});
+
+test("읽을 수 없는 다른 코드로 바꾸면 남은 전략 문장에 고치기 전이라고 적는다", async ({ page, scenario }) => {
+  serveBacktest(scenario);
+  await page.goto("/backtest");
+  await expect(rules(page)).toContainText("8% 잃");
+  await writeCode(page, "buy(when=close < open)\nstop_loss(2)\nimport os\n");
+  await expect(page.getByText("고치기 전 전략 문장", { exact: true })).toBeVisible();
+});
+
+test("한 달로 좁힌 곡선의 낙폭은 그 달의 시작부터 센다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
+  scenario.on("/api/backtest/run", (request: Request) => {
+    const reply = answer((request.postDataJSON() as BacktestRequest).source);
+    if (reply.kind !== "done") return { body: reply };
+    const equity = Array.from({ length: 60 }, (_, i) => ({ date: `2025-0${1 + Math.floor(i / 20)}-${String(1 + (i % 20)).padStart(2, "0")}`, equity: 1e8 * (i < 20 ? 1.4 - i * 0.022 : 1 + (i - 20) * 0.001), drawdown: i < 20 ? (i * 0.022) / 1.4 : (1.4 - (1 + (i - 20) * 0.001)) / 1.4 }));
+    const monthly = [1, 2, 3].map((month) => ({ year: 2025, month, value: month === 1 ? -0.27 : 0.02 }));
+    return { body: { ...reply, result: { ...reply.result, equity, ghost: equity, monthly, benchmark: null, firstDay: equity[0]!.date, lastDay: equity.at(-1)!.date } } };
+  });
+  await page.goto("/backtest");
+  await expect(headline(page)).toBeVisible();
+  const curve = page.getByRole("figure", { name: "수익곡선과 낙폭" });
+  await expect(curve.locator(".bt-deepest")).toContainText("가장 크게 줄 때");
+  await page.getByRole("region", { name: "월별 수익률" }).getByRole("button", { name: /2025.*2월|2025-02/ }).click();
+  await expect(curve).toContainText("2025-02만 보는 중");
+  await expect(curve.locator(".bt-deepest")).toHaveCount(0);
+});
+
 test("매매가 한 번도 없으면 전체 지표에도 전략 수익률과 초과 수익을 내지 않는다", async ({ page, scenario }) => {
   serveVerdict(scenario);
   scenario.on("/api/backtest/run", (request: Request) => ({ body: untraded(answer((request.postDataJSON() as BacktestRequest).source)) }));

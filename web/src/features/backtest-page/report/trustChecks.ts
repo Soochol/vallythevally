@@ -1,5 +1,5 @@
 import type { BacktestResult } from "../../../api/generated/BacktestResult";
-import { VERDICT_THRESHOLDS, type NeighborCell, type ServerVerdictState, type SignalKey, type SignalTone, type VerdictReport, type VerdictSignal } from "../verdict";
+import { nothingSold, VERDICT_THRESHOLDS, type NeighborCell, type ServerVerdictState, type SignalKey, type SignalTone, type VerdictReport, type VerdictSignal } from "../verdict";
 import { countWord, koreanDate, percentText, signedPercentText } from "./josa";
 import { wonText } from "./wonText";
 
@@ -157,8 +157,19 @@ function bear(signal: VerdictSignal, { result, server }: Input): TrustCheck {
 
 const BUILD: Record<SignalKey, (signal: VerdictSignal, input: Input) => TrustCheck> = { oos: outOfSample, terrain, cost, sample, focus, bear };
 
+const UNSOLD_TITLE: Partial<Record<SignalKey, string>> = {
+  sample: "아직 판 거래가 없습니다",
+  focus: "수익이 몰렸는지는 팔아야 압니다",
+  bear: "지수가 내릴 때는 팔아야 압니다",
+};
+
+function built(signal: VerdictSignal, input: Input): TrustCheck {
+  const title = nothingSold(input.result) ? UNSOLD_TITLE[signal.key] : undefined;
+  return title === undefined ? BUILD[signal.key](signal, input) : { key: signal.key, tone: "pending", title, text: "산 종목을 아직 하나도 팔지 않았습니다.", picture: null };
+}
+
 export function trustChecks(input: Input): TrustCheck[] {
-  return input.report.signals.map((signal) => BUILD[signal.key](signal, input)).sort((a, b) => ORDER[a.tone] - ORDER[b.tone]);
+  return input.report.signals.map((signal) => built(signal, input)).sort((a, b) => ORDER[a.tone] - ORDER[b.tone]);
 }
 
 export function trustTitle(checks: ReadonlyArray<Pick<TrustCheck, "tone">>): string {
@@ -177,6 +188,7 @@ export function trustAdvice(checks: ReadonlyArray<Pick<TrustCheck, "tone">>): st
   const pending = checks.filter((check) => check.tone === "pending").length;
   if (pending === checks.length) return null;
   if (passed >= 5) return "지난 자료에 우연히 맞았을 가능성은 낮은 편입니다. 앞으로도 번다는 뜻은 아닙니다.";
+  if (!checks.some((check) => check.tone === "bad" || check.tone === "warn")) return null;
   if (passed >= 3) return "통과하지 못한 것부터 앞에 두었습니다. 그것부터 고쳐 보세요.";
   return "이 숫자로는 믿기 어렵습니다. 전략을 바꾸거나 숫자를 다시 고르세요.";
 }

@@ -3,7 +3,7 @@ import type { Expr, Span, Statement } from "./strategyParse";
 
 export type BarUnit = "일" | "주" | "달" | "봉";
 
-export type Slot = { kind: "param"; id: number } | { kind: "literal"; key: string; label: string; range: Span; low: number; high: number; step: number };
+export type Slot = { kind: "param"; id: number } | { kind: "literal"; key: string; label: string; range: Span; low: number; high: number; step: number; whole: boolean };
 
 export type Part = { kind: "text"; text: string } | { kind: "number"; text: string; value: number; slot: Slot };
 
@@ -14,6 +14,8 @@ export interface Clause {
 }
 
 export class NoPhrase extends Error {}
+
+export const figure = (value: number) => value.toLocaleString("ko-KR", { maximumSignificantDigits: 15 }).replace("-", "−");
 
 const no = (): never => {
   throw new NoPhrase();
@@ -107,7 +109,7 @@ export interface Speaker {
 }
 
 export function phraser({ bar, paramAt }: Speaker) {
-  const plain = (value: number) => value.toLocaleString("ko-KR", { maximumFractionDigits: 6 });
+  const plain = figure;
 
   const number = (expr: Expr, unit: string): Part => {
     if (expr.kind !== "number") return no();
@@ -218,7 +220,6 @@ export function phraser({ bar, paramAt }: Speaker) {
   const moved = (stem: Part[], end: string, adnominal: string, tail: Clause["tail"] = "면"): Clause => ({ stem: [...stem, text(end)], tail, after: [...stem, text(adnominal)] });
 
   const FLIPPED: Record<string, string> = { ">": "<", "<": ">", ">=": "<=", "<=": ">=" };
-  const NEGATED: Record<string, string> = { ">": "<=", "<": ">=", ">=": "<", "<=": ">" };
 
   const extreme = (side: Expr): { pick: "highest" | "lowest"; source: string; count: Expr } | null => {
     if (side.kind !== "call" || side.name !== "shift") return null;
@@ -275,23 +276,46 @@ export function phraser({ bar, paramAt }: Speaker) {
     const stem = [...subject, text(" "), ...bound, text("보다 ")];
     if (op === ">") return amount ? clause([...stem, text("크")], "면") : clause([...stem, text("높")], "으면");
     if (op === "<") return clause([...stem, text(amount ? "작" : "낮")], "으면");
-    if (op === ">=") return clause([...stem, text(amount ? "작지 않" : "낮지 않")], "으면");
-    if (op === "<=") return clause([...stem, text(amount ? "크지 않" : "높지 않")], "으면");
+    if (op === ">=" || op === "<=") return clause([...subject, text(" "), ...bound, text(op === ">=" ? " 이상이" : " 이하이")], "면");
+    return no();
+  };
+
+  const EVENTS = new Set(["bars_since", "count", "cross_up", "cross_down"]);
+
+  const eventful = (expr: Expr): boolean => {
+    if (expr.kind === "call") return EVENTS.has(expr.name) || [...expr.args, ...Object.values(expr.named)].some(eventful);
+    if (expr.kind === "not") return eventful(expr.operand);
+    return expr.kind === "binary" || expr.kind === "compare" || expr.kind === "logic" ? eventful(expr.left) || eventful(expr.right) : false;
+  };
+
+  const denied = (op: string, left: Expr, right: Expr): Clause => {
+    if (eventful(left) || eventful(right)) return no();
+    if (left.kind === "number" && right.kind !== "number") return denied(FLIPPED[op]!, right, left);
+    const source = seriesOf(left);
+    const subject = after(noun(left), "이", "가");
+    const constant = right.kind === "number" || (right.kind === "binary" && right.left.kind === "number" && right.right.kind === "number");
+    const bound = constant ? quantity(right, unitOf(left, bar)) : noun(right);
+    const amount = (source !== null && AMOUNTS.has(source)) || (left.kind === "call" && left.name === "sum");
+    if (op === ">=" || op === "<=") return clause([...subject, text(" "), ...bound, text(op === ">=" ? " 이상이 아니" : " 이하가 아니")], "면");
+    if (op === ">" && constant) return clause([...subject, text(" "), ...after(bound, "을", "를"), text(" 넘지 않")], "으면");
+    const stem = [...subject, text(" "), ...bound, text("보다 ")];
+    if (op === ">") return clause([...stem, text(amount ? "크지 않" : "높지 않")], "으면");
+    if (op === "<") return clause([...stem, text(amount ? "작지 않" : "낮지 않")], "으면");
     return no();
   };
 
   const atom = (expr: Expr, negated: boolean): Clause => {
     if (expr.kind === "not") return atom(expr.operand, !negated);
     if (expr.kind === "compare") {
-      if (!NEGATED[expr.op]) return no();
-      return comparison(negated ? NEGATED[expr.op]! : expr.op, expr.left, expr.right);
+      if (!FLIPPED[expr.op]) return no();
+      return (negated ? denied : comparison)(expr.op, expr.left, expr.right);
     }
     if (expr.kind !== "call") return no();
     const [first, second] = expr.args;
     if (!first || !second) return no();
     if (expr.name === "rank_top") {
       const rank = [...noun(first), text(" 순위가 "), ...quantity(second, "위")];
-      return negated ? clause([...rank, text(" 밖으로 밀려나")], "면") : clause([...rank, text(" 안에 들")], "면");
+      return negated ? clause([...rank, text(" 안에 들지 않")], "으면") : clause([...rank, text(" 안에 들")], "면");
     }
     if (negated) return no();
     const subject = after(noun(first), "이", "가");

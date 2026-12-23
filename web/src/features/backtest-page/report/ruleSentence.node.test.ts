@@ -23,7 +23,7 @@ const said = (source: string) => read(source).sentences.map(textOf).join(" ");
 
 const EXPECTED: Record<string, string[]> = {
   "new-high": [
-    "최근 [60일] 가운데 가장 높은 값을 넘고 거래대금이 20일 평균의 [2배]를 넘고 종가가 60일선보다 높고 14일 RSI가 80 이하이면 삽니다.",
+    "최근 [60일] 가운데 가장 높은 값을 넘고 거래대금이 20일 평균의 [2배]를 넘고 종가가 60일선보다 높고 14일 RSI가 80을 넘지 않으면 삽니다.",
     "종가가 5일선 아래로 내려가면 팝니다.",
     "[8%] 잃거나 [20%] 벌거나 산 지 [40일] 지나면 바로 팝니다.",
     "한 번에 [10종목]까지 담고, 자리가 모자라면 60일 상승률이 높은 것부터 삽니다.",
@@ -47,7 +47,7 @@ const EXPECTED: Record<string, string[]> = {
     "한 번에 [10종목]까지 담고, 자리가 모자라면 60일 상승률이 높은 것부터 삽니다.",
   ],
   "high-pullback": [
-    "최근 [60일] 가운데 가장 높은 값을 넘은 지 1일 이상이고 최근 [60일] 가운데 가장 높은 값을 넘은 지 [5일] 이하이고 종가가 5일선보다 높고 저가가 10일선보다 높지 않으면 삽니다.",
+    "최근 [60일] 가운데 가장 높은 값을 넘은 지 1일 이상이고 최근 [60일] 가운데 가장 높은 값을 넘은 지 [5일] 이하이고 종가가 5일선보다 높고 저가가 10일선 이하이면 삽니다.",
     "종가가 10일선보다 낮으면 팝니다.",
     "[7%] 잃으면 바로 팝니다.",
     "한 번에 [8종목]까지 담고, 자리가 모자라면 20일 상승률이 높은 것부터 삽니다.",
@@ -96,7 +96,7 @@ const EXPECTED: Record<string, string[]> = {
   ],
   "momentum-top": [
     "120일 상승률 순위가 [10위] 안에 들면 삽니다.",
-    "120일 상승률 순위가 30위 밖으로 밀려나면 팝니다.",
+    "120일 상승률 순위가 30위 안에 들지 않으면 팝니다.",
     "한 번에 [10종목]까지 담습니다.",
   ],
   "weekly-momentum": [
@@ -159,7 +159,7 @@ const UNPHRASED = ["weekly-momentum", "weekly-lowvol"];
 
 test("기본 전략은 합니다체 문장이 되고 param과 손절·익절·보유·종목 수를 누를 수 있다", () => {
   expect(said(DEFAULT_SOURCE)).toBe(
-    "최근 [60일] 가운데 가장 높은 값을 넘고 거래대금이 20일 평균의 [2배]를 넘고 종가가 60일선보다 높고 14일 RSI가 80 이하이면 삽니다. 종가가 5일선 아래로 내려가면 팝니다. [8%] 잃거나 [20%] 벌거나 산 지 [40일] 지나면 바로 팝니다. 한 번에 [10종목]까지 담고, 자리가 모자라면 60일 상승률이 높은 것부터 삽니다.",
+    "최근 [60일] 가운데 가장 높은 값을 넘고 거래대금이 20일 평균의 [2배]를 넘고 종가가 60일선보다 높고 14일 RSI가 80을 넘지 않으면 삽니다. 종가가 5일선 아래로 내려가면 팝니다. [8%] 잃거나 [20%] 벌거나 산 지 [40일] 지나면 바로 팝니다. 한 번에 [10종목]까지 담고, 자리가 모자라면 60일 상승률이 높은 것부터 삽니다.",
   );
   expect(read(DEFAULT_SOURCE).absent).toEqual(["trailing_stop"]);
   expect(read(DEFAULT_SOURCE).unplaced).toEqual([]);
@@ -199,7 +199,7 @@ test("for·if가 있으면 값을 짐작하지 않고 모두 요약으로 둔다
 });
 
 test("not과 or는 뜻을 뒤집거나 잇고, and와 섞인 or는 요약으로 둔다", () => {
-  expect(said("buy(when=not (rsi(close, 14) > 70 or close < open))\n")).toContain("14일 RSI가 70 이하이고 종가가 시가보다 낮지 않으면 삽니다.");
+  expect(said("buy(when=not (rsi(close, 14) > 70 or close < open))\n")).toContain("14일 RSI가 70을 넘지 않고 종가가 시가보다 낮지 않으면 삽니다.");
   expect(said("buy(when=close > open or volume > 1000)\n")).toContain("종가가 시가보다 높거나 거래량이 1,000주를 넘으면 삽니다.");
   expect(said("buy(when=(close > open or close > high) and volume > 0)\n")).toMatch(/^매수: /);
 });
@@ -216,4 +216,52 @@ test("문장으로 못 읽은 청산 호출도 코드에 있으니 넣자고 하
 
 test("주석과 따옴표 안의 청산 이름은 코드에 있는 것으로 치지 않는다", () => {
   expect(read('strategy("stop_loss(8)")\nbuy(when=close > sma(close, 20))\n# take_profit(20)\n').absent).toEqual(["stop_loss", "take_profit", "trailing_stop", "time_stop"]);
+});
+
+const PHRASES: ReadonlyArray<readonly [ending: string, holds: (x: number, a: number) => boolean]> = [
+  ["80을 넘지 않으면", (x, a) => !(x > a)],
+  ["80을 넘으면", (x, a) => x > a],
+  ["80 이상이 아니면", (x, a) => !(x >= a)],
+  ["80 이하가 아니면", (x, a) => !(x <= a)],
+  ["80 이상이면", (x, a) => x >= a],
+  ["80 이하이면", (x, a) => x <= a],
+  ["80보다 높으면", (x, a) => x > a],
+  ["80보다 낮지 않으면", (x, a) => !(x < a)],
+  ["80보다 낮으면", (x, a) => x < a],
+];
+
+const COMPARE: Record<string, (x: number, a: number) => boolean> = { ">": (x, a) => x > a, "<": (x, a) => x < a, ">=": (x, a) => x >= a, "<=": (x, a) => x <= a };
+
+test.each(Object.keys(COMPARE).flatMap((op) => [[op, false], [op, true]] as const))("RSI %s 80 (not: %s) 문장은 값이 없을 때도 코드와 같은 뜻이다", (op, negated) => {
+  const inner = `rsi(close, 14) ${op} 80`;
+  const sentence = said(`buy(when=${negated ? `not (${inner})` : inner})\n`);
+  const phrase = PHRASES.find(([ending]) => sentence.includes(`14일 RSI가 ${ending} 삽니다.`));
+  expect(phrase, sentence).toBeDefined();
+  for (const x of [79, 80, 81, Number.NaN]) expect(phrase![1](x, 80), `${sentence} x=${x}`).toBe(negated ? !COMPARE[op]!(x, 80) : COMPARE[op]!(x, 80));
+});
+
+test("종목끼리 견주는 >= 와 <= 도 값이 없으면 참이 되는 말을 쓰지 않는다", () => {
+  expect(said("buy(when=close >= sma(close, 20))\n")).toContain("종가가 20일선 이상이면 삽니다.");
+  expect(said("buy(when=not (close > sma(close, 20) and value > 100))\n")).toContain("종가가 20일선보다 높지 않거나 거래대금이 100원을 넘지 않으면 삽니다.");
+});
+
+test.each([
+  "not (bars_since(cross_up(close, sma(close, 20))) > 5)",
+  "not (count(vi_count > 0, 20) >= 1)",
+  "not cross_up(close, sma(close, 20))",
+])("일어난 적이 없는 경우가 있는 부정은 요약으로 둔다: %s", (condition) => {
+  expect(said(`buy(when=${condition})\n`)).toMatch(/^매수: /);
+});
+
+test("같은 이름을 두 번 정의하면 뒤의 정의로 앞의 호출을 말하지 않는다", () => {
+  expect(said("def n():\n    return 5\nbuy(when=close > sma(close, n()))\ndef n():\n    return 60\n")).toMatch(/^매수: /);
+});
+
+test("읽을 수 없는 손절이 있으면 손절을 넣자고 하지 않는다", () => {
+  expect(read("buy(when=close > open)\nstop_loss(8 if True else 5)\n").absent).not.toContain("stop_loss");
+});
+
+test("문장의 숫자는 코드의 값을 반올림하지 않고 음수는 빼기 기호로 쓴다", () => {
+  expect(said("buy(when=close > sma(close, 5) * 1.00000001)\nstop_loss(8.12345)\n")).toMatch(/1\.00000001배.*\[?8\.12345%/);
+  expect(said("buy(when=roc(close, 5) > -3)\n")).toContain("−3%");
 });

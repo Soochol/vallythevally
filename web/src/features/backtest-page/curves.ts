@@ -134,6 +134,15 @@ export function rebased(values: Array<number | null>, span: Span): Array<number 
 
 export const plotted = (values: Array<number | null>, span: Span, fromCapital: boolean) => (fromCapital ? values.slice(span.from, span.to + 1) : rebased(values, span));
 
+export function drawdownWithin(values: Array<number | null>, span: Span): Array<number | null> {
+  let peak = 0;
+  return values.map((value, at) => {
+    if (at < span.from || at > span.to || value === null) return null;
+    peak = Math.max(peak, value);
+    return peak > 0 ? (peak - value) / peak : null;
+  });
+}
+
 export function niceTicks(lo: number, hi: number, count: number): number[] {
   const step0 = (hi - lo || Math.abs(hi) || 1) / count;
   const magnitude = 10 ** Math.floor(Math.log10(step0));

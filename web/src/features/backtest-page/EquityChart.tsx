@@ -4,7 +4,7 @@ import { Popover } from "../../ui/Popover";
 import { formatPercent } from "./compare";
 import { koreanDate } from "./report/josa";
 import { axisDate, endLabels, gainText, holdoutFrom } from "./report/chartLabels";
-import { ALL, dateTicks, episodes, episodeText, heightOf, narrowedSpan, niceTicks, plotted, rangeOf, valueScale, valueTicks, type Curves, type Episode, type Focus, type LineKey, type Span } from "./curves";
+import { ALL, dateTicks, episodes, episodeText, heightOf, drawdownWithin, narrowedSpan, niceTicks, plotted, rangeOf, valueScale, valueTicks, type Curves, type Episode, type Focus, type LineKey, type Span } from "./curves";
 import "./equityChart.css";
 
 const W = 1000;
@@ -58,6 +58,11 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
   const span = narrowed ?? { from: 0, to: curves.dates.length - 1 };
   const { from, to } = span;
   const fromCapital = inReport && !narrowed;
+  const whole = !narrowed;
+  const drawdown = useMemo(() => {
+    const own = curves.lines.find((line) => line.key === "b");
+    return whole || !own ? curves.drawdown : drawdownWithin(own.values, { from, to });
+  }, [curves, whole, from, to]);
   const drawn = useMemo(() => {
     const series = curves.lines.filter((line) => !hidden.has(line.key)).map((line) => ({ line, values: plotted(line.values, { from, to }, fromCapital) }));
     const scale = valueScale(
@@ -65,7 +70,7 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
       log,
     );
     const drawable = (v: number) => !log || v > 0;
-    const depth = curves.drawdown.slice(from, to + 1);
+    const depth = drawdown.slice(from, to + 1);
     const deepest = Math.max(0.01, ...depth.map((d) => d ?? 0));
     const water = pathOf(depth, (d) => (d / deepest) * UNDERWATER_H, () => true);
     const paths = DRAW_ORDER.flatMap((key) => series.filter((s) => s.line.key === key).flatMap((s) => {
@@ -83,10 +88,10 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
         .filter((t) => t <= deepest * 100)
         .map((t) => ({ value: t, at: t / 100 / deepest })),
       deepest,
-      episodes: episodes(curves.dates, curves.drawdown, { from, to }, DEEPEST_SHOWN),
+      episodes: episodes(curves.dates, drawdown, { from, to }, DEEPEST_SHOWN),
       dateTicks: dateTicks(curves.dates, { from, to }, 6),
     };
-  }, [curves, from, to, hidden, log, fromCapital]);
+  }, [curves, drawdown, from, to, hidden, log, fromCapital]);
   if (curves.dates.length < 2) return <p className="bt-muted">수익곡선을 그릴 봉이 모자랍니다.</p>;
   const indexAt = (clientX: number) => {
     const box = area.current?.getBoundingClientRect();
@@ -135,7 +140,7 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
   const illusion = curves.illusion;
   const dragged = drag && drag.from !== drag.to ? { left: share(Math.min(drag.from, drag.to), span), right: share(Math.max(drag.from, drag.to), span) } : null;
   const crosshair = atX === null ? null : <line x1={atX * W} x2={atX * W} y1="0" y2="100%" className="bt-crosshair" vectorEffect="non-scaling-stroke" />;
-  const depthAt = at === null ? null : curves.drawdown[at];
+  const depthAt = at === null ? null : drawdown[at];
   const rangeText = narrowed && focus.kind === "month" ? `${focus.month}만 보는 중` : report ? `${koreanDate(curves.dates[from]!)}부터 ${koreanDate(curves.dates[to]!)}까지` : `${curves.dates[from]} ~ ${curves.dates[to]}`;
   const legend = (
         <span className="bt-legend" aria-label="곡선 범례">

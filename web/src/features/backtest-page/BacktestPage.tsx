@@ -67,6 +67,9 @@ export function BacktestPage() {
     setSource(next);
   };
   const replace = (next: string) => change(next, {});
+  const record = (next: string) => {
+    if (next !== source) setHistory((h) => [...h, { source }].slice(-HISTORY));
+  };
   const switchStrategy = (next: string) => change(next, { reopen: readOpened() });
   const startNew = (next: string) => {
     switchStrategy(next);
@@ -74,9 +77,10 @@ export function BacktestPage() {
   };
   const pick = (next: string, kind: PickKind) => (kind === "new" ? startNew(next) : kind === "open" ? switchStrategy(next) : replace(next));
   const undo = () => {
-    const previous = history.at(-1);
+    const at = history.findLastIndex((entry) => entry.source !== source || entry.reopen !== undefined);
+    const previous = history[at];
     if (previous === undefined) return;
-    setHistory((h) => h.slice(0, -1));
+    setHistory((h) => h.slice(0, at));
     forgetTuning();
     setSource(previous.source);
     if (previous.reopen !== undefined) strategies.reopen(previous.reopen);
@@ -103,11 +107,13 @@ export function BacktestPage() {
   const kpiBase = tunedFrom?.metrics ?? null;
   const forgetTuning = () => setTunedFrom(null);
   const edit = (next: Located) => {
+    record(next.source);
     forgetTuning();
     run.adopt(next);
     setSource(next.source);
   };
-  const tune = (next: Located) => {
+  const tune = (next: Located, merge = false) => {
+    if (!merge) record(next.source);
     const settled = run.result !== null && run.resultSource === source && run.located?.source === source;
     if (!tunedFrom && settled) setTunedFrom({ metrics: run.result!.metrics, located: run.located! });
     run.adopt(next);
@@ -458,7 +464,7 @@ export function BacktestPage() {
                 ) : (
                   <EmptyState title={minute ? "분봉을 받으면 결과가 나옵니다" : "아직 결과가 없습니다"}>{minute ? "아래에서 종목을 정하고 분봉을 받으세요." : "코드를 고치면 바로 다시 계산합니다."}</EmptyState>
                 )}
-                <RuleSentenceView analysis={analysis} located={run.located ? (spelled ?? run.located) : null} startedFrom={tunedFrom?.located ?? null} current={spelled !== null} waiting={arriving && !current} onTune={tune} />
+                <RuleSentenceView analysis={analysis} located={run.located ? (spelled ?? run.located) : null} startedFrom={tunedFrom?.located ?? null} current={spelled !== null} waiting={arriving && !current} analyze={service ? (text) => service.analyze(text) : null} onTune={tune} />
                 <SpeechPanel variant="report" source={source} request={speech} onApply={pick} onFocusCode={startEditing} />
                 {plan && (
                   <MinutePanel

@@ -1,6 +1,6 @@
 import type { BacktestResult } from "../../../api/generated/BacktestResult";
-import { NeighborGrid } from "../VerdictPanel";
-import { judgeVerdict, type ServerVerdictState } from "../verdict";
+import { judgeVerdict, type NeighborCell, type ServerVerdictState } from "../verdict";
+import { mapPercent, topDown } from "./neighborMap";
 import { CheckList, WindowReturns } from "../Workbench";
 import type { WindowReturn } from "../workbench";
 import { trustAdvice, trustChecks, trustTitle, type TrustBar, type TrustCheck } from "./trustChecks";
@@ -28,6 +28,25 @@ function Bars({ bars }: { bars: TrustBar[] }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+function ReportNeighbors({ cells }: { cells: ReadonlyArray<NeighborCell> }) {
+  return (
+    <div className="bt-neighbor-grid" role="group" aria-label="둘레 검증 구간" data-rows={cells.length > 3 ? "3" : "1"}>
+      {topDown(cells).map((cell) => (
+        <span
+          key={`${cell.dx},${cell.dy}`}
+          className="bt-neighbor-cell bt-num"
+          data-center={cell.isCenter ? "" : undefined}
+          data-dir={cell.value === null || cell.value === 0 ? undefined : cell.value > 0 ? "up" : "down"}
+          data-empty={cell.value === null ? "" : undefined}
+          title={cell.isCenter ? "현재 값" : `(${cell.dx >= 0 ? `+${cell.dx}` : cell.dx}, ${cell.dy >= 0 ? `+${cell.dy}` : cell.dy})`}
+        >
+          {cell.value === null ? "·" : mapPercent(cell.value)}
+        </span>
+      ))}
+    </div>
   );
 }
 
@@ -60,7 +79,7 @@ export function TrustSection({ result, report, server, windows }: Props) {
             </h3>
             <p>{check.text}</p>
             {check.picture?.kind === "bars" && <Bars bars={check.picture.bars} />}
-            {check.picture?.kind === "grid" && <NeighborGrid cells={check.picture.cells} />}
+            {check.picture?.kind === "grid" && <ReportNeighbors cells={check.picture.cells} />}
           </li>
         ))}
       </ul>

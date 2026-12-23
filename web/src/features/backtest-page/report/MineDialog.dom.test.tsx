@@ -62,6 +62,10 @@ describe("내 전략의 429 다시 읽기", () => {
     const view = render(<Harness onOpen={() => undefined} />);
     for (let i = 0; i < 4; i += 1) await settle(3_500);
     expect(screen.getByRole("alert").textContent).toContain("한도 초과");
+    expect(screen.queryByText("저장한 전략을 읽는 중")).toBeNull();
+    expect(screen.queryByRole("status", { name: "저장한 전략을 읽는 중" })).toBeNull();
+    expect(screen.queryByLabelText("저장한 전략을 읽는 중")).toBeNull();
+    expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
     view.unmount();
     const calls = list.mock.calls.length;
     await settle(5_000);

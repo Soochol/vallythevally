@@ -474,6 +474,10 @@ function evalCost(result: BacktestResult, server: ServerVerdictState | null): Ve
   };
 }
 
+export const nothingSold = (result: BacktestResult) => result.tradeCount > 0 && result.columns.closed === 0;
+
+const unsold = (key: SignalKey, title: string): VerdictSignal => ({ key, title, tone: "pending", value: "판 거래 없음", detail: "산 종목을 아직 하나도 팔지 않았습니다.", ratio: null, approximate: false });
+
 function evalSample(result: BacktestResult): VerdictSignal {
   const closed = result.columns.closed;
   const tone: SignalTone =
@@ -585,8 +589,9 @@ export function judgeVerdict(result: BacktestResult, server: ServerVerdictState 
   const { signal: oos, segment } = evalOos(result, server);
   const { signal: terrainSignal, neighbors } = evalTerrain(terrain, server);
   const cost = evalCost(result, server);
-  const sample = evalSample(result);
-  const focus = evalFocus(result);
+  const open = nothingSold(result);
+  const sample = open ? unsold("sample", "표본 크기") : evalSample(result);
+  const focus = open ? unsold("focus", "수익 쏠림") : evalFocus(result);
   const bear = evalBear(result);
   const signals: VerdictSignal[] = [oos, terrainSignal, cost, sample, focus, bear];
 

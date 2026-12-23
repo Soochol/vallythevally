@@ -46,3 +46,11 @@ test("제목의 세 갈래", () => {
   expect(of("bad", "bad", "warn", "warn", "bad", "bad")).toBe("여섯 가지 가운데 통과한 것이 없습니다");
   expect(of("pending", "pending", "pending", "pending", "pending", "pending")).toBe("여섯 가지를 확인하고 있습니다");
 });
+
+test("산 것을 하나도 팔지 않았으면 나쁘다고 하지 않고 아직 모른다고 한다", () => {
+  const open = result([], { tradeCount: 8, metrics: metrics({ totalReturn: 0.4, positions: 0, positionWinRate: null }) });
+  const checks = checksFor(open, ready);
+  for (const key of ["sample", "focus", "bear"]) expect(checks.find((check) => check.key === key), key).toMatchObject({ tone: "pending", text: "산 종목을 아직 하나도 팔지 않았습니다." });
+  expect(JSON.stringify(checks)).not.toContain("손해이거나 본전");
+  expect(judgeVerdict(open, ready, null).signals.find((signal) => signal.key === "sample")?.value).toBe("판 거래 없음");
+});

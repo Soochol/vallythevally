@@ -3,6 +3,7 @@ import type { ScriptAnalysis } from "../../../wasm/script/script";
 import { appendStatement, formatNumber, periodIn, setLiteral, setParamValue, type Located, type LocatedParam } from "../codeText";
 import { PopoverFrame } from "../../overlay/PopoverFrame";
 import { Popover } from "../../../ui/Popover";
+import { figure } from "./phrase";
 import { barUnitOf, EXITS, ruleSentence, type ExitCall, type Part, type RuleSentence, type Sentence, type Slot } from "./ruleSentence";
 
 interface Props {
@@ -11,7 +12,8 @@ interface Props {
   startedFrom: Located | null;
   current: boolean;
   waiting: boolean;
-  onTune: (next: Located) => void;
+  analyze: ((source: string) => ScriptAnalysis) | null;
+  onTune: (next: Located, merge: boolean) => void;
 }
 
 interface Dial {
@@ -21,6 +23,7 @@ interface Dial {
   high: number;
   step: number;
   line: number;
+  whole: boolean;
 }
 
 const nameOfParam = (param: LocatedParam) => param.label ?? param.name ?? `param ${param.id + 1}`;
@@ -36,7 +39,7 @@ function NumberField({ dial, disabled, onCommit }: { dial: Dial; disabled: boole
   const commit = (typedText: string | null) => {
     const typed = Number(typedText);
     if (typedText === null || typedText.trim() === "" || !Number.isFinite(typed)) return;
-    const next = Math.min(dial.high, Math.max(dial.low, typed));
+    const next = Math.min(dial.high, Math.max(dial.low, dial.whole ? Math.round(typed) : typed));
     if (next !== dial.value) onCommit(next);
   };
   return (
@@ -65,8 +68,17 @@ function NumberField({ dial, disabled, onCommit }: { dial: Dial; disabled: boole
   );
 }
 
-function NumberChip({ dial, text, initial, current, onSet }: { dial: Dial; text: string; initial: number; current: boolean; onSet: (value: number) => void }) {
+function NumberChip({ dial, text, initial, current, onSet }: { dial: Dial; text: string; initial: number; current: boolean; onSet: (value: number, merge: boolean) => void }) {
   const [open, setOpen] = useState(false);
+  const drag = useRef<"idle" | "pressed" | "moving">("idle");
+  const release = () => {
+    drag.current = "idle";
+  };
+  const slide = (value: number) => {
+    onSet(value, drag.current === "moving");
+    if (drag.current === "pressed") drag.current = "moving";
+  };
+  const set = (value: number) => onSet(value, false);
   const anchor = useRef<HTMLButtonElement>(null);
   return (
     <>
@@ -77,13 +89,13 @@ function NumberChip({ dial, text, initial, current, onSet }: { dial: Dial; text:
         <Popover anchor={anchor} role="dialog" aria-label={dial.name} className="bt-param-pop" onClose={() => setOpen(false)}>
           <PopoverFrame head={{ title: dial.name, aside: <span className="bt-muted bt-num">코드 {dial.line}번째 줄</span>, onClose: () => setOpen(false) }}>
             <div className="bt-param-body">
-              <input type="range" aria-label={dial.name} min={dial.low} max={dial.high} step={dial.step} value={dial.value} disabled={!current} onChange={(event) => onSet(Number(event.target.value))} />
+              <input type="range" aria-label={dial.name} min={dial.low} max={dial.high} step={dial.step} value={dial.value} disabled={!current} onPointerDown={() => (drag.current = "pressed")} onPointerUp={release} onPointerCancel={release} onBlur={release} onChange={(event) => slide(Number(event.target.value))} />
               <div className="bt-param-row bt-num">
                 <span className="bt-muted">{formatNumber(dial.low)}</span>
-                <NumberField dial={dial} disabled={!current} onCommit={onSet} />
+                <NumberField dial={dial} disabled={!current} onCommit={set} />
                 <span className="bt-muted">{formatNumber(dial.high)}</span>
               </div>
-              <button type="button" className="btn btn-ghost btn-sm" disabled={!current || dial.value === initial} onClick={() => onSet(initial)}>
+              <button type="button" className="btn btn-ghost btn-sm" disabled={!current || dial.value === initial} onClick={() => set(initial)}>
                 처음 값({formatNumber(initial)})으로 되돌리기
               </button>
             </div>
@@ -97,7 +109,7 @@ function NumberChip({ dial, text, initial, current, onSet }: { dial: Dial; text:
 const literalsOf = (built: RuleSentence | null) =>
   new Map((built?.sentences ?? []).flatMap((sentence) => sentence.parts.flatMap((part) => (part.kind === "number" && part.slot.kind === "literal" ? [[part.slot.key, part.value] as const] : []))));
 
-export function RuleSentenceView({ analysis, located, startedFrom, current, waiting, onTune }: Props) {
+export function RuleSentenceView({ analysis, located, startedFrom, current, waiting, analyze, onTune }: Props) {
   const summary = analysis?.ok ? analysis.summary : null;
   const bar = barUnitOf(located ? (periodIn(located) ?? "1D") : "1D", (analysis?.ok ? analysis.strategy.minute : false) ?? false);
   const fresh = located !== null && current;
@@ -108,17 +120,21 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
   const before = useMemo(() => literalsOf(summary && startedFrom ? ruleSentence(startedFrom.source, summary, startedFrom, bar) : null), [summary, startedFrom, bar]);
   if (!shown || !located) return null;
   const live = current && !waiting;
+  const reads = (next: Located) => analyze === null || analyze(next.source).ok;
+  const commit = (next: Located, merge: boolean) => {
+    if (reads(next)) onTune(next, merge);
+  };
   const initials = new Map(startedFrom?.params.map((param) => [keyOf(param), param.value] as const));
   const byId = new Map(located.params.map((param) => [param.id, param]));
   const paramChip = (id: number, label: string, key: string) => {
     const param = byId.get(id);
     if (!param) return <span key={key}>{label}</span>;
-    const dial = { name: nameOfParam(param), value: param.value, low: param.low, high: param.high, step: stepOf(param), line: lineOf(located.source, param.range.start) };
-    return <NumberChip key={key} dial={dial} text={label} initial={initials.get(keyOf(param)) ?? param.value} current={live} onSet={(value) => onTune(setParamValue(located, id, value))} />;
+    const dial = { name: nameOfParam(param), value: param.value, low: param.low, high: param.high, step: stepOf(param), line: lineOf(located.source, param.range.start), whole: false };
+    return <NumberChip key={key} dial={dial} text={label} initial={initials.get(keyOf(param)) ?? param.value} current={live} onSet={(value, merge) => commit(setParamValue(located, id, value), merge)} />;
   };
   const literalChip = (slot: Extract<Slot, { kind: "literal" }>, value: number, label: string, key: string) => {
-    const dial = { name: slot.label, value, low: slot.low, high: slot.high, step: slot.step, line: lineOf(located.source, slot.range.start) };
-    return <NumberChip key={key} dial={dial} text={label} initial={before.get(slot.key) ?? value} current={live} onSet={(next) => onTune(setLiteral(located, slot.range, next))} />;
+    const dial = { name: slot.label, value, low: slot.low, high: slot.high, step: slot.step, line: lineOf(located.source, slot.range.start), whole: slot.whole };
+    return <NumberChip key={key} dial={dial} text={label} initial={before.get(slot.key) ?? value} current={live} onSet={(next, merge) => commit(setLiteral(located, slot.range, next), merge)} />;
   };
   const part = (item: Part, at: number) => {
     if (item.kind === "text") return <span key={at}>{item.text}</span>;
@@ -130,18 +146,16 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
       {sentence.parts.map(part)}{" "}
     </li>
   );
-  const add = (call: ExitCall) => {
-    const exit = EXITS.find((item) => item.call === call)!;
-    onTune(appendStatement(located, `${call}(${exit.initial})`));
-  };
+  const added = (call: ExitCall) => appendStatement(located, `${call}(${EXITS.find((item) => item.call === call)!.initial})`);
   return (
-    <div className="bt-rules">
+    <div className="bt-rules" data-stale={current ? undefined : ""}>
+      {!current && <p className="bt-stale-tag">고치기 전 전략 문장</p>}
       <ul aria-label="전략 규칙">
         {shown.sentences.map(row)}
         {shown.absent.length > 0 && (
           <li className="bt-rule-adds">
             {EXITS.filter((exit) => shown.absent.includes(exit.call)).map((exit) => (
-              <button key={exit.call} type="button" className="btn btn-sm" disabled={!live} onClick={() => add(exit.call)}>
+              <button key={exit.call} type="button" className="btn btn-sm" disabled={!live || !reads(added(exit.call))} onClick={() => commit(added(exit.call), false)}>
                 {exit.label} 넣기
               </button>
             ))}
@@ -160,7 +174,7 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, wait
             const param = byId.get(id);
             return param ? (
               <span key={id}>
-                {nameOfParam(param)} {paramChip(id, formatNumber(param.value), `u${id}`)}
+                {nameOfParam(param)} {paramChip(id, figure(param.value), `u${id}`)}
               </span>
             ) : null;
           })}

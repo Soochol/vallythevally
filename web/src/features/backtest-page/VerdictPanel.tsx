@@ -1,7 +1,6 @@
 import type { BacktestCandidates } from "../../api/generated/BacktestCandidates";
 import type { NeighborCell } from "./verdict";
 import { TableHead } from "../ui/ColHead";
-import { mapPercent, topDown } from "./report/neighborMap";
 
 export type CandidatesState =
   | { status: "idle" }
@@ -9,19 +8,23 @@ export type CandidatesState =
   | { status: "ready"; data: BacktestCandidates }
   | { status: "error"; message: string };
 
+function neighborText(value: number | null): string {
+  if (value === null) return "·";
+  return `${(value * 100).toFixed(1)}%`;
+}
+
 export function NeighborGrid({ cells }: { cells: ReadonlyArray<NeighborCell> }) {
   return (
     <div className="bt-neighbor-grid" role="group" aria-label="둘레 검증 구간" data-rows={cells.length > 3 ? "3" : "1"}>
-      {topDown(cells).map((cell) => (
+      {cells.map((cell) => (
         <span
           key={`${cell.dx},${cell.dy}`}
           className="bt-neighbor-cell bt-num"
           data-center={cell.isCenter ? "" : undefined}
-          data-dir={cell.value === null || cell.value === 0 ? undefined : cell.value > 0 ? "up" : "down"}
           data-empty={cell.value === null ? "" : undefined}
           title={cell.isCenter ? "현재 값" : `(${cell.dx >= 0 ? `+${cell.dx}` : cell.dx}, ${cell.dy >= 0 ? `+${cell.dy}` : cell.dy})`}
         >
-          {cell.value === null ? "·" : mapPercent(cell.value)}
+          {neighborText(cell.value)}
         </span>
       ))}
     </div>

@@ -23,6 +23,7 @@ const reasonOf = (error: unknown, fallback: string) => (error instanceof ApiRequ
 export function useStrategies(source: string, result: BacktestResult | null, onOpen: (source: string) => void, listed: boolean) {
   const [opened, setOpened] = useState<Opened | null>(readOpened);
   const [list, setList] = useState<StrategySummary[] | null>(null);
+  const [listFailure, setListFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<StrategyNote | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
@@ -45,12 +46,16 @@ export function useStrategies(source: string, result: BacktestResult | null, onO
   const refresh = useCallback(
     (quiet = false) => {
       const signal = signalOfReads();
+      setListFailure(null);
       return withReadRetry((s) => fetchStrategies(s), signal)
         .then((items) => {
           if (!signal.aborted) setList(items);
         })
         .catch((error: unknown) => {
-          if (!signal.aborted && !quiet) setNote({ tone: "error", text: reasonOf(error, "저장한 전략을 읽지 못했습니다") });
+          if (signal.aborted) return;
+          const text = reasonOf(error, "저장한 전략을 읽지 못했습니다");
+          setListFailure(text);
+          if (!quiet) setNote({ tone: "error", text });
         });
     },
     [signalOfReads],
@@ -124,7 +129,7 @@ export function useStrategies(source: string, result: BacktestResult | null, onO
     }
   };
   const state: SaveState = opened === null ? "new" : opened.source === source ? "saved" : "changed";
-  return { state, opened, reopen: remember, openedId: opened?.id ?? null, list, busy, note, armed, disarm: () => setArmed(null), setNote, refresh, save, open, read, duplicate, remove };
+  return { state, opened, reopen: remember, openedId: opened?.id ?? null, list, listFailure, busy, note, armed, disarm: () => setArmed(null), setNote, refresh, save, open, read, duplicate, remove };
 }
 
 export type Strategies = ReturnType<typeof useStrategies>;

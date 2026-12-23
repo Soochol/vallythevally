@@ -104,7 +104,7 @@ function applyEdit(located: Located, edit: Range, text: string, edited?: (range:
 
 export function formatNumber(value: number): string {
   if (Number.isInteger(value)) return String(value);
-  return String(Number(value.toFixed(6)));
+  return String(Number(value.toPrecision(12)));
 }
 
 export function setParamValue(located: Located, id: number, value: number): Located {

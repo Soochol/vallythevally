@@ -1,7 +1,7 @@
 import type { ScriptSummaryLine } from "../../../wasm/script/script";
 import type { Located, PeriodCode } from "../codeText";
 import { josa } from "./josa";
-import { expand, NoPhrase, phraser, text, type BarUnit, type Definition, type Part, type Slot } from "./phrase";
+import { expand, figure, NoPhrase, phraser, text, type BarUnit, type Definition, type Part, type Slot } from "./phrase";
 import { parseStrategy, type Expr, type Statement } from "./strategyParse";
 
 export type { Part, Slot } from "./phrase";
@@ -18,6 +18,8 @@ export const EXITS = [
   { call: "trailing_stop", label: "트레일링 스톱", initial: 12, unit: "%", more: "내리거나", last: "내리면", low: 0.5, high: 50, step: 0.5 },
   { call: "time_stop", label: "최대 보유", initial: 40, unit: "", more: "지나거나", last: "지나면", low: 1, high: 250, step: 1 },
 ] as const;
+
+const WHOLE_SLOTS: ReadonlySet<string> = new Set(["time_stop", "max_positions"]);
 
 export type ExitCall = (typeof EXITS)[number]["call"];
 
@@ -46,7 +48,7 @@ function programOf(statements: Statement[]): Program {
   const calls: Program["calls"] = new Map();
   const counts = new Map<string, number>();
   for (const statement of statements) {
-    if (statement.kind === "define") definitions.set(statement.name, statement);
+    if (statement.kind === "define") definitions.set(statement.name, definitions.has(statement.name) ? { params: statement.params, body: null } : statement);
     else if (statement.kind === "unreadable" && statement.assigns !== null) scope.set(statement.assigns, null);
     else if (statement.kind === "assign") {
       try {
@@ -90,11 +92,11 @@ export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummar
   const exits: { line: number; at: number; parts: Part[] }[] = [];
   let fillsNextOpen = false;
 
-  const literal = (expr: Expr, slot: Omit<Extract<Slot, { kind: "literal" }>, "kind" | "range">, unit: string): Part => {
+  const literal = (expr: Expr, slot: Omit<Extract<Slot, { kind: "literal" }>, "kind" | "range" | "whole">, unit: string): Part => {
     if (expr.kind !== "number") throw new NoPhrase();
     if (paramAt(expr.start) !== null) return say.number(expr, unit);
     const range = { start: expr.start, end: expr.end };
-    return { kind: "number", text: `${expr.value.toLocaleString("ko-KR")}${unit}`, value: expr.value, slot: { kind: "literal", ...slot, range, low: Math.min(slot.low, expr.value), high: Math.max(slot.high, expr.value) } };
+    return { kind: "number", text: `${figure(expr.value)}${unit}`, value: expr.value, slot: { kind: "literal", ...slot, range, whole: WHOLE_SLOTS.has(slot.key), low: Math.min(slot.low, expr.value), high: Math.max(slot.high, expr.value) } };
   };
 
   const phrase = (line: ScriptSummaryLine): boolean => {
