@@ -601,10 +601,10 @@ test("체결·10호가·호가주문 설정 팝오버의 체결 하이라이트 
   fireEvent.click(screen.getByTestId("trades-settings-button"));
   const tradesPop = await screen.findByTestId("trades-settings");
   expect(tradesPop.hasAttribute("data-settings")).toBe(true);
-  expect(tradesPop.textContent).toContain("걸러 보기");
+  expect(tradesPop.textContent).toContain("최소 금액");
   expect(tradesPop.textContent).not.toContain("모든 체결창");
   expect(tradesPop.textContent).not.toContain("바꾸면 바로 적용");
-  expect(tradesPop.textContent).toContain("강조");
+  expect(tradesPop.textContent).toContain("큰 체결 강조");
   expect(tradesPop.textContent).not.toContain("10호가·호가주문·체결창");
   expect(tradesPop.querySelector(".ts-cap")).toBeNull();
   expect(within(tradesPop).queryByRole("button", { name: "단계 줄이기" })).toBeNull();

@@ -27,7 +27,7 @@ const parseLadderSpacing = (value: unknown, version: unknown): LadderSpacing => 
 export const resolveLadderDensity = (spacing: LadderSpacing, density: Density): Density => (spacing === "auto" ? density : spacing);
 export const LADDER_DENSITY_LABEL = "호가 간격";
 export const ladderRowHeightPx = (density: Density): number => LADDER_ROW_HEIGHT_BY_DENSITY[density];
-export const KEEP_LAST_ENTRY_LABEL = "마지막 주문 수량 유지";
+export const KEEP_LAST_ENTRY_LABEL = "마지막 수량 유지";
 export const ORDER_SOUND_LABEL = "주문 소리";
 export const CONFIRM_ORDERS_LABEL = "주문 확인";
 

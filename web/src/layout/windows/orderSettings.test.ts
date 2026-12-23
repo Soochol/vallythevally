@@ -79,7 +79,7 @@ describe("호가주문 설정", () => {
     expect(parseOrderSettings({ skipSpreadGap: false }).skipSpreadGap).toBe(false);
   });
 
-  it("마지막 주문 수량 유지는 기본이 켜짐이고 옛 저장값에 없거나 깨졌으면 켜짐이며 있으면 그 값이다", () => {
+  it("마지막 수량 유지는 기본이 켜짐이고 옛 저장값에 없거나 깨졌으면 켜짐이며 있으면 그 값이다", () => {
     expect(DEFAULT_ORDER_SETTINGS.keepLastEntry).toBe(true);
     expect(parseOrderSettings({ amountPresets: [1, 2, 3, 4] }).keepLastEntry).toBe(true);
     expect(parseOrderSettings({ keepLastEntry: "no" }).keepLastEntry).toBe(true);

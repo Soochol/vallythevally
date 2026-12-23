@@ -11,23 +11,23 @@ import { formatPrice } from "../../lib/format";
 import { useStableCallback } from "../../lib/useStableCallback";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { formatQuantity } from "../market-window/format";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { SymbolTags } from "../market-window/SymbolTags";
 import { Popover } from "../../ui/Popover";
 import { PopoverFrame } from "../overlay/PopoverFrame";
-import { ColHead } from "../ui/ColHead";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { keyNewestFirstFills, newestFirst } from "./accountLists";
 import { AccountLabel } from "./AccountPicker";
-import { formatFillTime, holdingsForFunding, type HoldingView, type ProfitUnit } from "./holdingSummary";
+import { holdingsForFunding, type HoldingView, type ProfitUnit } from "./holdingSummary";
 import { HoldingSummary } from "./HoldingSummary";
 import { HoldingsPanel } from "./HoldingsPanel";
-import { listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
+import { ACCOUNT_LIST_MAX_WIDTH, isCompactList, listAnchorRect, listWidthIn, listWindowOf } from "./listPopover";
 import type { OrderAccountChoice } from "./orderAccount";
 import { SIDE_LABEL } from "../../lib/orderSide";
 import { openOrderPriceText, orderSideLabel } from "./orderRules";
-import { type GoToSymbol, SymbolName } from "./SymbolName";
+import type { GoToSymbol } from "./SymbolName";
+import { TradeRow, TradeSummary } from "./TradeList";
+import { executionAmount, openOrderAmount, tradeTotals } from "./tradeTotals";
 
 export type AccountPanelKind = "open" | "holdings" | "fills";
 
@@ -65,41 +65,41 @@ interface Props {
   readonly funds?: ReactNode;
 }
 
-type RowsKind = "open" | "fills";
-
-const HEADS: Readonly<Record<RowsKind, readonly string[]>> = {
-  open: ["구분", "종목 · 시각", "수량", "가격", ""],
-  fills: ["구분", "종목 · 시각", "수량", "가격"],
-};
-
-function RowsHead({ kind }: { kind: RowsKind }) {
-  return <ColHead className="od-rows-head" data-kind={kind} aria-hidden="true">{HEADS[kind].map((name, index) => <span key={index}>{name}</span>)}</ColHead>;
+interface TradePanelProps {
+  readonly symbolCode: SymbolCode;
+  readonly compact: boolean;
+  readonly goTo: GoToSymbol;
 }
 
-const quantityOf = (orders: readonly TradingOpenOrder[], side: TradingOpenOrder["side"]): number =>
-  orders.reduce((sum, order) => (order.side === side ? sum + order.openQuantity : sum), 0);
+const plainPrice = (price: number): string => (price > 0 ? formatPrice(price, false) : "-");
 
-function OpenPanel({ orders, writable, cancelDisabledTitle, onCancel, goTo }: { orders: readonly TradingOpenOrder[]; writable: boolean; cancelDisabledTitle?: string; onCancel(orderNo: string): void; goTo: GoToSymbol }) {
-  const aside = orders.length === 0 ? undefined : `${orders.length}건 · 매수 ${formatQuantity(quantityOf(orders, "buy"))} · 매도 ${formatQuantity(quantityOf(orders, "sell"))}`;
+function OpenPanel({ orders, writable, cancelDisabledTitle, onCancel, symbolCode, compact, goTo }: TradePanelProps & { readonly orders: readonly TradingOpenOrder[]; readonly writable: boolean; readonly cancelDisabledTitle?: string; onCancel(orderNo: string): void }) {
   return (
-    <PopoverFrame head={{ title: "미체결 주문", aside }}>
+    <PopoverFrame head={{ title: "미체결 주문", aside: orders.length === 0 ? undefined : `${orders.length}건` }}>
       {orders.length === 0 ? (
         <p className="od-list-empty">미체결 주문이 없습니다</p>
       ) : (
         <>
-          <RowsHead kind="open" />
-          <ul className="od-rows" data-kind="open" data-testid="account-open-orders">
+          <TradeSummary totals={tradeTotals(orders, openOrderAmount)} />
+          <ul className="od-trades" data-kind="open" data-testid="account-open-orders">
             {orders.map((order) => (
-              <li key={order.orderNo} data-side={order.side} data-testid="account-open-order">
-                <span className="od-side">{orderSideLabel(order.side, order.credit)}</span>
-                <span className="od-name-time">
-                  <SymbolName code={order.code} name={order.name} goTo={goTo} />
-                  <span className="od-time">{formatFillTime(order.orderedAt)}</span>
-                </span>
-                <span className="od-figure">{formatQuantity(order.openQuantity)}</span>
-                <b className="od-figure">{openOrderPriceText(order)}</b>
-                <TextButton tone="cancel" className="od-row-cancel" disabled={!writable} title={!writable ? cancelDisabledTitle : undefined} onClick={() => onCancel(order.orderNo)}>취소</TextButton>
-              </li>
+              <TradeRow
+                key={order.orderNo}
+                testId="account-open-order"
+                code={order.code}
+                name={order.name}
+                side={order.side}
+                sideText={orderSideLabel(order.side, order.credit)}
+                time={order.orderedAt}
+                quantity={order.openQuantity}
+                orderedQuantity={order.quantity}
+                priceText={openOrderPriceText(order, plainPrice)}
+                amount={openOrderAmount(order)}
+                current={order.code === symbolCode}
+                compact={compact}
+                goTo={goTo}
+                action={<TextButton tone="cancel" className="od-row-cancel" disabled={!writable} title={!writable ? cancelDisabledTitle : undefined} onClick={() => onCancel(order.orderNo)}>취소</TextButton>}
+              />
             ))}
           </ul>
         </>
@@ -108,13 +108,7 @@ function OpenPanel({ orders, writable, cancelDisabledTitle, onCancel, goTo }: { 
   );
 }
 
-function FillsPanel({
-  executions,
-  goTo,
-}: {
-  executions: readonly TradingExecution[];
-  goTo: GoToSymbol;
-}) {
+function FillsPanel({ executions, symbolCode, compact, goTo }: TradePanelProps & { readonly executions: readonly TradingExecution[] }) {
   const keyedFills = useMemo(() => keyNewestFirstFills(newestFirst(executions)), [executions]);
   return (
     <PopoverFrame head={{ title: "내 체결", aside: keyedFills.length === 0 ? undefined : `오늘 ${keyedFills.length}건` }}>
@@ -122,18 +116,24 @@ function FillsPanel({
         <p className="od-list-empty">오늘 체결이 없습니다</p>
       ) : (
         <>
-          <RowsHead kind="fills" />
-          <ul className="od-rows" data-kind="fills" data-testid="account-fills">
-            {keyedFills.map(({ item: fill, key: rowKey }) => (
-              <li key={rowKey} data-side={fill.side} data-testid="account-fill">
-                <span className="od-side">{SIDE_LABEL[fill.side]}</span>
-                <span className="od-name-time">
-                  <SymbolName code={fill.code} name={fill.name} goTo={goTo} />
-                  <span className="od-time">{formatFillTime(fill.time)}</span>
-                </span>
-                <span className="od-figure">{formatQuantity(fill.quantity)}</span>
-                <b className="od-figure">{formatPrice(fill.price, false)}원</b>
-              </li>
+          <TradeSummary totals={tradeTotals(executions, executionAmount)} />
+          <ul className="od-trades" data-kind="fills" data-testid="account-fills">
+            {keyedFills.map(({ item: fill, key }) => (
+              <TradeRow
+                key={key}
+                testId="account-fill"
+                code={fill.code}
+                name={fill.name}
+                side={fill.side}
+                sideText={SIDE_LABEL[fill.side]}
+                time={fill.time}
+                quantity={fill.quantity}
+                priceText={plainPrice(fill.price)}
+                amount={executionAmount(fill)}
+                current={fill.code === symbolCode}
+                compact={compact}
+                goTo={goTo}
+              />
             ))}
           </ul>
         </>
@@ -192,6 +192,8 @@ export const AccountBand = memo(function AccountBand({
   const counts: Record<AccountPanelKind, number> = { open: openOrders.length, holdings: activeHoldings.length, fills: executions.length };
   const activeAnchor = panel === null ? null : (tabButtons.current[panel] ?? opener.current);
   const listWindow = listWindowOf(activeAnchor);
+  const listWidth = listWindow && listWidthIn(listWindow, ACCOUNT_LIST_MAX_WIDTH);
+  const compact = listWidth !== undefined && isCompactList(listWidth);
   const label = TABS.find((tab) => tab.kind === panel)?.label;
 
   const goTo: GoToSymbol = useStableCallback((target) => {
@@ -264,8 +266,8 @@ export const AccountBand = memo(function AccountBand({
           solid
           key={panel}
           anchor={opener}
-          anchorRect={() => listAnchorRect(tabButtons.current[panel] ?? opener.current)}
-          style={listWindow && { width: listWidthIn(listWindow) }}
+          anchorRect={() => listAnchorRect(tabButtons.current[panel] ?? opener.current, ACCOUNT_LIST_MAX_WIDTH)}
+          style={listWidth === undefined ? undefined : { width: listWidth }}
           releasesClick={isTab}
           onClose={closePanel}
           role="dialog"
@@ -273,10 +275,11 @@ export const AccountBand = memo(function AccountBand({
           className="od-list-pop"
           data-testid="account-panel"
           data-panel={panel}
+          data-compact={compact ? "" : undefined}
         >
-          {panel === "open" && <OpenPanel orders={openOrders} writable={writable} cancelDisabledTitle={cancelDisabledTitle} onCancel={onCancel} goTo={goTo} />}
-          {panel === "holdings" && <HoldingsPanel key={funding} balance={balance} funding={funding} symbolCode={symbolCode} activeHolding={holding} goTo={goTo} />}
-          {panel === "fills" && <FillsPanel executions={executions} goTo={goTo} />}
+          {panel === "open" && <OpenPanel orders={openOrders} writable={writable} cancelDisabledTitle={cancelDisabledTitle} onCancel={onCancel} symbolCode={symbolCode} compact={compact} goTo={goTo} />}
+          {panel === "holdings" && <HoldingsPanel key={funding} balance={balance} funding={funding} symbolCode={symbolCode} activeHolding={holding} compact={compact} goTo={goTo} />}
+          {panel === "fills" && <FillsPanel executions={executions} symbolCode={symbolCode} compact={compact} goTo={goTo} />}
         </Popover>
       )}
     </div>

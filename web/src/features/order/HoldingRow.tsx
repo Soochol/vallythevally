@@ -2,6 +2,7 @@ import { memo } from "react";
 import type { OrderFunding } from "../../api/generated/contract/OrderFunding";
 import { formatPrice, formatShares } from "../../lib/format";
 import { FUNDING_LABEL } from "../../orders/order/funds";
+import { SymbolMark } from "../list/SymbolMark";
 import { formatQuantity } from "../market-window/format";
 import { Badge } from "../ui/Badge";
 import { holdingRowTitle, oppositeFunding, type ResolvedHolding } from "./holdingsList";
@@ -12,10 +13,11 @@ interface Props {
   readonly row: ResolvedHolding;
   readonly funding: OrderFunding;
   readonly current: boolean;
+  readonly compact: boolean;
   readonly goTo: GoToSymbol;
 }
 
-export const HoldingRow = memo(function HoldingRow({ row, funding, current, goTo }: Props) {
+export const HoldingRow = memo(function HoldingRow({ row, funding, current, compact, goTo }: Props) {
   const { holding } = row;
   return (
     <li
@@ -24,6 +26,7 @@ export const HoldingRow = memo(function HoldingRow({ row, funding, current, goTo
       data-current={current ? "" : undefined}
       title={holdingRowTitle(row, funding)}
     >
+      {!compact && <SymbolMark code={holding.code} name={holding.name} size="result" />}
       <div className="od-h-main">
         <div className="od-h-title">
           {funding === "credit" && <Badge tone="danger" className="od-h-credit">신용</Badge>}

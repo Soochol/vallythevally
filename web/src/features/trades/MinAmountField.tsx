@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Segmented, type SegmentOption } from "../market-window/parts";
-import { PopGroup, PopRow } from "../overlay/PopoverFrame";
+import { PopGroup } from "../overlay/PopoverFrame";
 import { HIGHLIGHT_PRESETS, presetOf, type HighlightPresetKey } from "../../layout/windows/tradeHighlight";
 import { useLastCustomMinWon, useTradesMinWon, useUiStore } from "../../stores/ui";
 import { WonThresholdInput } from "./WonThresholdInput";
@@ -95,15 +95,14 @@ export function MinAmountField({ inputRef, focusOnOpen = null, resetEpoch = 0 }:
   };
 
   return (
-    <PopGroup ref={fieldRef} label="걸러 보기" data-testid="trade-min-field">
-      <PopRow label="최소 금액">
-        <Segmented<MinChoice>
-          label="최소 체결 금액"
-          options={MIN_OPTIONS}
-          value={currentChoice}
-          onChange={onSelect}
-        />
-      </PopRow>
+    <PopGroup ref={fieldRef} label="최소 금액" data-testid="trade-min-field">
+      <Segmented<MinChoice>
+        label="최소 체결 금액"
+        className="pop-seg-full"
+        options={MIN_OPTIONS}
+        value={currentChoice}
+        onChange={onSelect}
+      />
       {showInput && (
         <div className="pop-row-extra">
           <WonThresholdInput

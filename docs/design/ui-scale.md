@@ -75,7 +75,7 @@
 
 ## 뜨는 틀과 고르기 단추
 
-뜨는 면 안은 `overlay/PopoverFrame`의 틀로 위에서 아래로 제목(`title`)·곁글(`aside`)·닫기 줄 → 본문 → 아래 줄(`footer`) 순서로 놓는다. 제목이 필요 없는 메뉴나 보조 판은 `head`를 생략한다. 검색이 머리인 틀(`head={{ search }}`)은 제목 자리에 `PopSearchField`를 둔다. 본문은 `PopGroup`(이름표가 붙은 묶음) 안에 `PopRow`(이름·설명 + 조작부) 또는 `PopSwitchRow`(스위치 한 줄)를 쌓고, 목록형은 `PopItem`을 쓴다. `Menu`·`RadioMenu`는 항상 `PopoverFrame`으로 그린다. `Popover` 예외 목록(풍선 도움말, 토스트, 대화 상자 바탕, 휴대폰, 소개 페이지)에 이름이 없는 파일은 `PopoverFrame`을 직접 쓰거나 `PopoverFrame`을 그리는 자식에 위임해야 한다.
+뜨는 면 안은 `overlay/PopoverFrame`의 틀로 위에서 아래로 제목(`title`)·곁글(`aside`)·닫기 줄 → 본문 → 아래 줄(`footer`) 순서로 놓는다. 제목이 필요 없는 메뉴나 보조 판은 `head`를 생략한다. 검색이 머리인 틀(`head={{ search }}`)은 제목 자리에 `PopSearchField`를 둔다. 본문은 `PopGroup`(이름표가 붙은 묶음) 안에 `PopRow`(이름·설명 + 조작부) 또는 `PopSwitchRow`(스위치 한 줄), `PopToggles`(두 칸씩 놓인 켜고 끄는 단추)를 쌓고, 목록형은 `PopItem`을 쓴다. `Menu`·`RadioMenu`는 항상 `PopoverFrame`으로 그린다. `Popover` 예외 목록(풍선 도움말, 토스트, 대화 상자 바탕, 휴대폰, 소개 페이지)에 이름이 없는 파일은 `PopoverFrame`을 직접 쓰거나 `PopoverFrame`을 그리는 자식에 위임해야 한다.
 
 | 항목 | 팝오버·메뉴 | 대화 상자 |
 | --- | --- | --- |
@@ -87,10 +87,12 @@
 | 묶음 이름표 | 12px(`--fs-xs`) · 500 · `--text-3` | 500 · `--text-3` |
 
 - 뜨는 화면에는 `--fs-m`·`--fs-h` 글자와 700 굵기를 쓰지 않는다. 대화 상자의 600 굵기 글자 비율은 20% 이하다.
-- 창 설정 팝오버 5종(`.ui-popover[data-settings]`)은 `--line-strong` 1px 테두리, `--shadow` 그림자, `::backdrop` `color-mix(in srgb, var(--bg) 32%, transparent)`(`pointer-events: none`)로 뒤 창과 구분한다. 메뉴·검색·도움말 팝오버는 투명 `::backdrop`과 `--shadow-s`를 유지한다.
+- 창 설정 팝오버 7종(`.ui-popover[data-settings]`: 호가주문, 10호가, 체결, 호가 미니 그리드, 지수 당일, 스크리너 열, 관심종목 열)은 폭 320px, 좌우 안쪽 여백 `--s4`이고, `--line-strong` 1px 테두리, `--shadow` 그림자, `::backdrop` `color-mix(in srgb, var(--bg) 32%, transparent)`(`pointer-events: none`)로 뒤 창과 구분한다. 메뉴·검색·도움말 팝오버는 투명 `::backdrop`과 `--shadow-s`를 유지한다.
 - 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 창 안과 창 머리에서는 면 없이 고른 조각만 `--text` 색과 600 굵기로 나타내고, 뜨는 틀과 차트 설정 패널에서는 `--raised` 면과 600 굵기로 나타낸다. 어디서도 고리·그림자를 두지 않는다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다. 페이지나 대화 상자의 제목 옆에 놓는 조각 고르기는 `variant="bare"`이며, 묶음 면 없이 고른 조각만 `--accent-soft` 면과 600 굵기로 나타낸다.
 - 목록형 고른 줄(`PopItem` `selected`)은 `--accent-soft` 면과 600 굵기로 나타내고 확인 표시를 따로 두지 않는다. 역할은 `menuitemradio`(기본) · `radio` · `option` · `menuitem` 중에서 고른다.
-- 켜고 끄는 한 줄은 `PopSwitchRow`이고 역할은 `switch`다. 이름표와 스위치가 같은 라벨에 묶인다.
+- 켜고 끄는 항목이 둘 이상 이어지면 `PopToggles` 안에 `PopToggle`로 두 칸씩 놓는다. 켠 단추는 `--accent-soft` 면과 확인 표시로 나타낸다. 항목이 하나뿐이거나 설명·다른 조작이 붙은 줄은 `PopSwitchRow`다. 둘 다 역할은 `switch`다. `PopSwitchRow`는 이름표와 스위치가 같은 라벨에 묶인다.
+- 설정 팝오버에서 하나를 고르는 조각 고르기는 `pop-seg-full`로 폭 전체를 쓴다. 묶음 전체를 켜고 끄는 스위치나 짧은 고르기는 `PopGroup`의 `aside`로 이름표 줄 오른쪽에 둔다.
+- 화면 모양을 바꾸는 설정에는 고른 값대로 바뀌는 작은 미리보기를 `.win-card` 면에 두고 `aria-hidden`으로 가린다.
 - 뜨는 화면의 단축키 표시는 `ui/Kbd` 하나로 그리고 테두리 없는 `--raised` 면을 쓴다.
 - 시스템 설정 왼쪽 `시스템 설정` 이름표는 14px(`--fs-b`) 500 `--text-2`이고, 오른쪽 갈래 제목은 17px 600이다.
 
@@ -103,7 +105,7 @@
 | 창 안 줄 | `ui/WindowRows`(`WindowToolbar` `WindowSummary` `Figure` `TextButton`) `.win-card` `.win-tag` |
 | 입력·표시 | `ui/Field` `ui/TextLimitCount`(한도의 90%부터 글자 수) `ui/Badge` `ui/Notice` `ui/Kbd` `data-age/DataAgeNote` |
 | 열 머리 | `ui/ColHead` |
-| 뜨는 틀 | `overlay/PopoverFrame` `PopSearchField` `PopGroup` `PopRow` `PopSwitchRow` `PopItem` |
+| 뜨는 틀 | `overlay/PopoverFrame` `PopSearchField` `PopGroup` `PopRow` `PopSwitchRow` `PopToggles` `PopToggle` `PopItem` |
 | 뜨는 것 | `menu/Menu` `menu/RadioMenu` `overlay/Popover` `overlay/Tooltip` `overlay/Confirm` `dialog/DialogParts` |
 | 빈 화면·불러오기·오류 | `overlay/State` |
 

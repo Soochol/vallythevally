@@ -2,17 +2,18 @@ import { useRef, useState } from "react";
 import { hiddenSymbolCount, MAX_TAPE_COLS, MAX_TAPE_ROWS, type TapeGrid, type TapeMatrixShow } from "../../layout/windows/tapeMatrixConfig";
 import { ChevronIcon, CogIcon } from "../../ui/icons";
 import { Popover } from "../../ui/Popover";
-import { PopoverFrame, PopSwitchRow } from "../overlay/PopoverFrame";
+import { PopoverFrame, PopToggle, PopToggles } from "../overlay/PopoverFrame";
 import { TextButton, WindowToolbar } from "../ui/WindowRows";
 import { ArrayPicker } from "../array-picker/ArrayPicker";
 import { arrayNote, type ArrayShape } from "../array-picker/arrayShape";
+import { TapePreview } from "./TapePreview";
 import { type TapeBodySize, type TapeGridMetrics, tapeScrollAxes } from "./tapeGridLayout";
 
-const SHOW_FLAGS: readonly { readonly key: keyof TapeMatrixShow; readonly label: string }[] = [
-  { key: "rate", label: "호가별 등락률" },
+const SHOW_FLAGS: readonly { readonly key: keyof TapeMatrixShow; readonly label: string; readonly ariaLabel?: string }[] = [
+  { key: "rate", label: "등락률", ariaLabel: "호가별 등락률" },
   { key: "bars", label: "잔량 막대" },
-  { key: "totals", label: "총잔량 비율 바" },
-  { key: "vi", label: "VI·예상체결 표시" },
+  { key: "totals", label: "총잔량 비율", ariaLabel: "총잔량 비율 바" },
+  { key: "vi", label: "VI·예상체결", ariaLabel: "VI·예상체결 표시" },
   { key: "skip", label: "빈 호가 건너뛰기" },
 ];
 
@@ -117,13 +118,15 @@ export function TapeMatrixToolbar({
           onClose={() => setOpen(null)}
           role="dialog"
           aria-label="표시 설정"
-          className="tm-pop"
           data-testid="tape-settings-popover"
         >
           <PopoverFrame head={{ title: "표시 설정" }}>
-            {SHOW_FLAGS.map((flag) => (
-              <PopSwitchRow key={flag.key} label={flag.label} checked={show[flag.key]} onChange={(next) => onToggleShow(flag.key, next)} />
-            ))}
+            <TapePreview show={show} />
+            <PopToggles>
+              {SHOW_FLAGS.map(({ key, label, ariaLabel }) => (
+                <PopToggle key={key} label={label} ariaLabel={ariaLabel} checked={show[key]} onChange={(next) => onToggleShow(key, next)} />
+              ))}
+            </PopToggles>
           </PopoverFrame>
         </Popover>
       )}

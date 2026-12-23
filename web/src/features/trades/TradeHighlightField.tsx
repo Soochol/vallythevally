@@ -4,7 +4,8 @@ import { isSharedAudioRunning, subscribeAudioRunning } from "../../lib/sound/ton
 import { previewTradeSound, primeTradeSound } from "../../stores/tradeSound";
 import { useLastCustomHighlightWon, useTradeHighlight, useUiStore } from "../../stores/ui";
 import { Segmented, type SegmentOption } from "../market-window/parts";
-import { PopGroup, PopRow, PopSwitchRow } from "../overlay/PopoverFrame";
+import { PopGroup, PopSwitchRow, PopToggle } from "../overlay/PopoverFrame";
+import { Switch } from "../ui/Switch";
 import { TextButton } from "../ui/WindowRows";
 import {
   formatThresholdWon,
@@ -17,7 +18,8 @@ import { WonThresholdInput } from "./WonThresholdInput";
 
 type PresetChoice = HighlightPresetKey | "custom";
 
-const TRADE_HIGHLIGHT_GROUP_LABEL = "강조";
+const TRADE_HIGHLIGHT_LABEL = "큰 체결 강조";
+const TRADE_SOUND_LABEL = "큰 체결 소리";
 
 const PRESET_OPTIONS: readonly SegmentOption<PresetChoice>[] = [
   ...HIGHLIGHT_PRESETS.map((preset) => ({
@@ -37,7 +39,7 @@ const PREVIEW_ROWS = [
   { time: "10:00:01", price: 70_000, qty: 500, qtyText: "500", side: "sell" as const },
 ] as const;
 
-function TradeSettingsPreview({ minWon, highlight }: { readonly minWon: number; readonly highlight: TradeHighlight }) {
+export function TradeSettingsPreview({ minWon, highlight }: { readonly minWon: number; readonly highlight: TradeHighlight }) {
   const rows = PREVIEW_ROWS.map((row) => {
     const won = row.price * row.qty;
     const filtered = minWon > 0 && won < minWon;
@@ -62,18 +64,52 @@ function TradeSettingsPreview({ minWon, highlight }: { readonly minWon: number; 
   );
 }
 
-interface Props {
-  readonly standalone?: boolean;
-  readonly minWon?: number;
-  readonly resetEpoch?: number;
-  readonly groupLabel?: string;
+export function TradeSoundPreviewButton() {
+  const { enabled } = useTradeHighlight();
+  return <TextButton disabled={!enabled} onClick={() => previewTradeSound()}>미리 듣기</TextButton>;
 }
 
-export function TradeHighlightField({ standalone = false, minWon = 0, resetEpoch = 0, groupLabel = TRADE_HIGHLIGHT_GROUP_LABEL }: Props) {
+function useTradeSoundSwitch() {
+  const highlight = useTradeHighlight();
+  const setHighlight = useUiStore((s) => s.setTradeHighlight);
+  return {
+    checked: highlight.sound,
+    disabled: !highlight.enabled,
+    onChange: (sound: boolean) => {
+      if (sound) primeTradeSound();
+      setHighlight({ ...highlight, sound });
+    },
+  };
+}
+
+export function TradeSoundToggle() {
+  return <PopToggle label={TRADE_SOUND_LABEL} {...useTradeSoundSwitch()} />;
+}
+
+function TradeSoundRow() {
+  return <PopSwitchRow label={TRADE_SOUND_LABEL} beforeSwitch={<TradeSoundPreviewButton />} {...useTradeSoundSwitch()} />;
+}
+
+export function TradeSoundNotice() {
+  const highlight = useTradeHighlight();
+  const audioRunning = useSyncExternalStore(subscribeAudioRunning, isSharedAudioRunning, () => false);
+  if (!highlight.enabled || !highlight.sound || audioRunning) return null;
+  return (
+    <p className="hl-sound-note" data-testid="hl-sound-blocked">
+      화면을 한 번 누르면 소리가 켜집니다
+    </p>
+  );
+}
+
+interface Props {
+  readonly resetEpoch?: number;
+  readonly sound?: boolean;
+}
+
+export function TradeHighlightField({ resetEpoch = 0, sound = true }: Props) {
   const highlight = useTradeHighlight();
   const lastCustomWon = useLastCustomHighlightWon();
   const setHighlight = useUiStore((s) => s.setTradeHighlight);
-  const audioRunning = useSyncExternalStore(subscribeAudioRunning, isSharedAudioRunning, () => false);
   const [customMode, setCustomMode] = useState(() => presetOf(highlight.thresholdWon) === "custom");
   const inputRef = useRef<HTMLInputElement>(null);
   const pendingFocus = useRef(false);
@@ -90,7 +126,6 @@ export function TradeHighlightField({ standalone = false, minWon = 0, resetEpoch
   });
 
   const currentPreset: PresetChoice = customMode ? "custom" : presetOf(highlight.thresholdWon);
-  const showBlockedNotice = highlight.enabled && highlight.sound && !audioRunning;
 
   const applyPreset = (choice: PresetChoice) => {
     if (choice === "custom") {
@@ -108,22 +143,26 @@ export function TradeHighlightField({ standalone = false, minWon = 0, resetEpoch
   };
 
   return (
-    <PopGroup label={groupLabel} data-testid="trade-highlight-field">
-      <PopSwitchRow
-        label={standalone ? "큰 체결" : "큰 체결 강조"}
-        ariaLabel="큰 체결 강조"
-        checked={highlight.enabled}
-        onChange={(enabled) => setHighlight({ ...highlight, enabled })}
+    <PopGroup
+      label={TRADE_HIGHLIGHT_LABEL}
+      data-testid="trade-highlight-field"
+      aside={(
+        <>
+          {highlight.enabled && (
+            <span className="hl-preview-chip" data-hl="" data-side="buy" aria-hidden="true">{formatThresholdWon(highlight.thresholdWon)}↑</span>
+          )}
+          <Switch size="sm" ariaLabel={TRADE_HIGHLIGHT_LABEL} checked={highlight.enabled} onChange={(enabled) => setHighlight({ ...highlight, enabled })} />
+        </>
+      )}
+    >
+      <Segmented<PresetChoice>
+        label="체결 하이라이트 프리셋"
+        className="pop-seg-full"
+        options={PRESET_OPTIONS}
+        value={currentPreset}
+        disabled={highlight.enabled ? undefined : ALL_PRESET_CHOICES}
+        onChange={applyPreset}
       />
-      <PopRow label="기준">
-        <Segmented<PresetChoice>
-          label="체결 하이라이트 프리셋"
-          options={PRESET_OPTIONS}
-          value={currentPreset}
-          disabled={highlight.enabled ? undefined : ALL_PRESET_CHOICES}
-          onChange={applyPreset}
-        />
-      </PopRow>
       {currentPreset === "custom" && (
         <div className="pop-row-extra">
           <WonThresholdInput
@@ -135,34 +174,11 @@ export function TradeHighlightField({ standalone = false, minWon = 0, resetEpoch
           />
         </div>
       )}
-      <PopSwitchRow
-        label={standalone ? "소리" : "큰 체결 소리"}
-        ariaLabel="큰 체결 소리"
-        checked={highlight.sound}
-        disabled={!highlight.enabled}
-        beforeSwitch={(
-          <TextButton disabled={!highlight.enabled} onClick={() => previewTradeSound()}>
-            미리 듣기
-          </TextButton>
-        )}
-        onChange={(sound) => {
-          if (sound) primeTradeSound();
-          setHighlight({ ...highlight, sound });
-        }}
-      />
-      {showBlockedNotice && (
-        <p className="hl-sound-note" data-testid="hl-sound-blocked">
-          화면을 한 번 누르면 소리가 켜집니다
-        </p>
-      )}
-      {standalone ? (
-        <TradeSettingsPreview minWon={minWon} highlight={highlight} />
-      ) : (
-        highlight.enabled && (
-          <PopRow label="미리보기" className="hl-preview" aria-hidden="true">
-            <span className="hl-preview-chip" data-hl="" data-side="buy">{formatThresholdWon(highlight.thresholdWon)}↑</span>
-          </PopRow>
-        )
+      {sound && (
+        <>
+          <TradeSoundRow />
+          <TradeSoundNotice />
+        </>
       )}
     </PopGroup>
   );
