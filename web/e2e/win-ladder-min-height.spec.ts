@@ -5,7 +5,7 @@ import { dockWindowMinSize } from "../src/layout/kinds";
 import { DEFAULT_ORDER_SETTINGS, ORDER_SETTINGS_VERSION } from "../src/layout/windows/orderSettings";
 import { DENSITY_SCALE, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, nxtTraded, ordersOn, pickLadderSpacing, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, nxtTraded, orderConnected, ordersOn, pickLadderSpacing, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
 
 type LadderTarget = "book" | "order";
 
@@ -90,6 +90,7 @@ async function openCanvas(
   await page.setViewportSize(options.viewport ?? { width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  if (kind === "order") await orderConnected(page);
   await expect(rootOf(page, kind).getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
 }
 
@@ -139,6 +140,7 @@ async function openDockColumn(
   await page.setViewportSize(options.viewport ?? { width: 1440, height: 1080 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  if (kind === "order") await orderConnected(page);
   await expect(rootOf(page, kind).getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
 }
 
@@ -389,6 +391,7 @@ test("자유 배치 최소 폭은 10호가 200px(연동·비연동 모두 설정
   const unlinkedFrame = page.locator('[data-canvas-window="book-unlinked"]');
   await expect(linkedFrame.getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
   await expect(unlinkedFrame.getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
+  await orderConnected(page);
   await expect(rootOf(page, "order").getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
 
   await dragBy(page, linkedFrame.locator('[data-resize-handle="e"]'), -400, 0);

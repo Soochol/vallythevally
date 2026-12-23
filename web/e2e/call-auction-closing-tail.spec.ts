@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, nxtTraded, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, nxtTraded, orderConnected, ordersOn, pinQuote, SETTINGS, snapshot, test, tradingApi } from "./order-window";
 
 function liveBook(base: number, t: number, expected: { price: number; qty: number } | null): FeedBook {
   return {
@@ -73,6 +73,7 @@ async function openOrderAndBook(page: Page, scenario: Scenario, nxtEnabled: bool
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await orderConnected(page);
   await expect(page.getByTestId("order-window").getByTestId("price-ladder").locator(".mw-lr")).toHaveCount(20);
   await expect(page.getByTestId("book-window").getByTestId("price-ladder").locator(".mw-lr").first()).toBeVisible();
 }

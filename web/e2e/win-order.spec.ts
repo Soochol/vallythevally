@@ -3,7 +3,7 @@ import type { FeedBook } from "../src/api/generated/FeedBook";
 import { MORNING } from "./fixtures/book-time";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, windowHeader } from "./harness";
 import { DEFAULT_ORDER_SETTINGS } from "../src/layout/windows/orderSettings";
-import { BASE, CODE, DIRECT_ACCOUNT_REF, HELD, cellAt, center, chipAt, commandOf, confirmOrdersOn, dragChip, emitAccountUpdate, feedSubscriptions, holdOrderIntent, holdOrderWrite, intentIds, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, accountData, snapshot, status, test, tradingApi, venueScene, win, writesTo } from "./order-window";
+import { BASE, CODE, DIRECT_ACCOUNT_REF, HELD, cellAt, center, chipAt, commandOf, confirmOrdersOn, dragChip, emitAccountUpdate, feedSubscriptions, holdOrderIntent, holdOrderWrite, intentIds, nxtTraded, openOrder, openOrderWindow, orderConnected, ordersOn, otherAccount, requestedVenues, SECOND_ACCOUNT, accountData, snapshot, status, test, tradingApi, venueScene, win, writesTo } from "./order-window";
 
 test("더블클릭이 그 가격에 지정가 신규를 내고 실시간 호가를 따른다", async ({ page, scenario }) => {
   ordersOn(scenario);
@@ -145,7 +145,7 @@ test("설정에서 주문 경로를 NXT로 바꾸면 단추와 요청에 실리�
   expect(writesTo(api, "place")[0]!.body.venue).toBe("nxt");
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as Record<string, unknown> | undefined)?.orderSettings).toMatchObject({ venue: "nxt" });
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(routeButton(page)).toHaveText("");
   await expect(routeButton(page)).toHaveAccessibleName("호가주문 설정 · 주문 경로 NXT");
   await expect(routeButton(page)).toHaveAttribute("title", "호가주문 설정 · 주문 경로 NXT");
@@ -847,6 +847,7 @@ test.describe("주문 후속", () => {
     ordersOn(scenario);
     const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5), openOrder("0000002", "buy", 69_900, 3)]);
     await openOrderWindow(page, scenario);
+    await expect(page.getByTestId("order-total-buy")).toContainText("(2)");
     await page.clock.pauseAt(PAUSED_AT);
     await pressTotal(page);
     await arriveAtSamePrice(page, scenario, api, () => api.open.push(openOrder("0000003", "buy", 70_000, 9)));
@@ -1066,7 +1067,7 @@ test("다른 페이지로 이동해 작업 영역이 가려진 동안 주문 창
   expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/api/system/kiwoom/keys")).toHaveLength(keysBeforeHide);
 
   await page.getByRole("navigation", { name: "옆 막대" }).getByRole("link", { name: "차트", exact: true }).click();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await page.clock.runFor(100);
   await expect.poll(() => api.seen.filter((s) => s.path === "/api/trading/open-orders").length).toBeGreaterThan(
     api.seen.slice(0, tradingBeforeHide).filter((s) => s.path === "/api/trading/open-orders").length,

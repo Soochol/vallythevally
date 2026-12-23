@@ -26,7 +26,7 @@ import { Scenario } from "./fixtures/scenario";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, chartOf, expect, pollSaved, test } from "./harness";
-import { BASE, cellAt, openOrderWindow, status as orderStatus, win as orderWin } from "./order-window";
+import { BASE, cellAt, openOrderWindow, orderConnected, status as orderStatus } from "./order-window";
 import { openScreener, rows as screenerRows, rerun } from "./screener-page";
 import { openSystemSettings } from "./system-menu";
 
@@ -406,7 +406,7 @@ directTest.describe("주문 길", () => {
     await seedVaultKeys(page, [KEY_ONE]);
     await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
     await activateWindow(page, "호가주문");
-    await expect(orderWin(page)).toBeVisible();
+    await orderConnected(page);
     await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
 
     await cellAt(page, "buy", BASE).dblclick();

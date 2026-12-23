@@ -1,0 +1,83 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { readWizardProgress, type WizardStoredProgress } from "../../vault-client/keyFlow";
+import { openKeyWizard, useWizardStore } from "../../stores/setupWizardOpen";
+import { readDirectEnabled } from "../../feed/direct/config";
+import { browserDeviceSigner } from "../../feed/ticket";
+import { useAccountStore } from "../../stores/account";
+import { hasDirectAccount, useKeyPresenceStore } from "../../stores/keyPresence";
+import { brokerMenuAvailable, readVaultLocation } from "../../vault-client/config";
+import { fetchBlob } from "../../vault-client/sync";
+import { usePublicMode } from "../../api/serverMode";
+import { openSystemSettings } from "../system-settings/open";
+
+export const KEY_GATE_TITLE = "주문하려면 증권사 키를 연결하세요";
+export const KEY_GATE_SHORT_TITLE = "주문은 키 연결 후";
+
+export type KeyGateActionState = "connect" | "resume" | "restore";
+
+const ACTION_LABEL: Record<KeyGateActionState, string> = {
+  connect: "키 연결하기",
+  resume: "이어서 하기",
+  restore: "비밀번호로 되살리기",
+};
+
+export function keyGateActionState(progress: WizardStoredProgress, hasRemoteVault: boolean): KeyGateActionState {
+  if (hasRemoteVault) return "restore";
+  if (progress.ipConfirmedAt !== null) return "resume";
+  return "connect";
+}
+
+function startKeyGateAction(state: KeyGateActionState): void {
+  if (state === "connect" && brokerMenuAvailable()) openSystemSettings("kiwoom");
+  else openKeyWizard();
+}
+
+export function useHasOrderableAccount(): boolean {
+  const engineHasAccount = useKeyPresenceStore(hasDirectAccount);
+  return readDirectEnabled() && engineHasAccount;
+}
+
+export function useOrderKeyMissing(): boolean {
+  const publicMode = usePublicMode();
+  const hasAccount = useHasOrderableAccount();
+  return publicMode && !hasAccount;
+}
+
+export function KeyGate({ nudged = false }: { readonly nudged?: boolean }) {
+  const account = useAccountStore((s) => s.status);
+  const accountId = account?.state === "signed_in" ? account.accountId : null;
+  const wizardOpen = useWizardStore((s) => s.open);
+  const progress = useMemo(() => readWizardProgress(accountId), [accountId, wizardOpen]);
+  const blobCheck = useRef<{ accountId: string; promise: Promise<boolean> } | null>(null);
+  const [hasRemoteVault, setHasRemoteVault] = useState(false);
+
+  useEffect(() => {
+    if (accountId === null || readVaultLocation() === null) return;
+    if (blobCheck.current?.accountId !== accountId) {
+      const promise = fetchBlob(browserDeviceSigner()).then(
+        (view) => view !== null,
+        () => false,
+      );
+      blobCheck.current = { accountId, promise };
+    }
+    let active = true;
+    void blobCheck.current.promise.then((exists) => {
+      if (active) setHasRemoteVault(exists);
+    });
+    return () => {
+      active = false;
+    };
+  }, [accountId]);
+
+  const actionState = keyGateActionState(progress, hasRemoteVault);
+
+  return (
+    <section aria-label={KEY_GATE_TITLE} data-testid="key-gate" className="od-key" data-nudged={nudged ? "" : undefined}>
+      <span className="od-key-text">{KEY_GATE_TITLE}</span>
+      <span className="od-key-text-short">{KEY_GATE_SHORT_TITLE}</span>
+      <button type="button" className="btn-primary" onClick={() => startKeyGateAction(actionState)}>
+        {ACTION_LABEL[actionState]}
+      </button>
+    </section>
+  );
+}

@@ -15,7 +15,7 @@ import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { getJson } from "../api/http";
 import { PublicSetupWizard } from "./PublicSetupWizard";
 import { PublicSystemSettings } from "./PublicSystemSettings";
-import { KeyGate } from "./KeyGate";
+import { KeyGate } from "../features/order/KeyGate";
 import { useServerModeStore } from "../api/serverMode";
 import { useWizardStore } from "../stores/setupWizardOpen";
 

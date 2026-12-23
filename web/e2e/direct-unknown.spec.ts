@@ -4,7 +4,7 @@ import { seedVaultKeys, showDirectMeta, test } from "./fixtures/direct-app";
 import { VAULT_ORIGIN } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, expect, fixedWait } from "./harness";
-import { BASE, cellAt, chipAt, openOrderWindow, win } from "./order-window";
+import { BASE, cellAt, chipAt, openOrderWindow, orderConnected, win } from "./order-window";
 
 const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
 const BAND = "결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다. 취소는 할 수 있습니다";
@@ -30,7 +30,7 @@ async function ready(page: Page, scenario: Parameters<typeof openOrderWindow>[1]
   await seedVaultKeys(page, [KEY_ONE]);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
   await activateWindow(page, "호가주문");
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(page.getByTestId("account-label")).toContainText(`****-**${userTail(ACCOUNT)}`);
 }
 

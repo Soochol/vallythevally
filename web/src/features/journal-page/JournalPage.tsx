@@ -4,7 +4,7 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useOrdersStatus } from "../../session/system";
 import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } from "../../journal/tradingApi";
-import { useHasOrderableAccount } from "../../public-mode/KeyGate";
+import { useHasOrderableAccount } from "../order/KeyGate";
 import { usePublicMode } from "../../api/serverMode";
 import { ordersRuntime } from "../../orders/start";
 import { useAccountStore } from "../../stores/account";

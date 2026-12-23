@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import type { TradingHolding } from "../src/api/generated/TradingHolding";
 import { cell, expect, pollSaved } from "./harness";
-import { accountData, cellAt, CODE, openOrder, openOrderWindow, ordersOn, otherAccount, SECOND_ACCOUNT, snapshot, status, test, tradingApi, win } from "./order-window";
+import { accountData, cellAt, CODE, openOrder, openOrderWindow, orderConnected, ordersOn, otherAccount, SECOND_ACCOUNT, snapshot, status, test, tradingApi, win } from "./order-window";
 import { accountMenuButton } from "./system-menu";
 
 const PRICE_72 = 72_000;
@@ -412,7 +412,7 @@ test("선택한 신용 구분은 종목 전환과 새로고침 뒤에도 유지�
   await expect(page.getByTestId("order-funding")).toHaveText("신용");
 
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(page.getByTestId("order-funding")).toHaveText("신용");
 
   await accountButton.click();

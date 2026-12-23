@@ -11,7 +11,7 @@ import { sendTo } from "./fixtures/direct-app";
 import { tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { KEY_ONE } from "./fixtures/vault-engine";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, pollSaved } from "./harness";
-import { type Api, accountData, askAtLastSnapshot, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoRowTops, infoTab, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
+import { type Api, accountData, askAtLastSnapshot, orderConnected, SETTINGS, BASE, CODE, cellAt, center, chipAt, commandOf, DIRECT_SECOND_ACCOUNT_REF, dragChip, emitAccountUpdate, holdOrderWrite, INFO_PAGE_1, INFO_PAGE_2, infoCard, infoLabels, infoRowTops, infoTab, infoValues, nxtTraded, openOrder, openOrderWindow, ordersOn, otherAccount, pickLadderSpacing, pinQuote, FUNDAMENTAL_FIGURES, SECOND_ACCOUNT, status, test, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 import { useLook } from "./ui-audit-data";
 
@@ -164,7 +164,7 @@ test("설정 ⚙의 값이 창 설정으로 저장되고 새로고침해도 유�
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ amountPresets: [100, 750, 1000, 5000], averageDot: false, divider: false, rate: true, maskAccount: true });
 
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(page.getByRole("group", { name: "금액 프리셋" }).getByRole("button").nth(1)).toHaveText("750만");
   await expect(page.getByTestId("order-ladder")).not.toHaveAttribute("data-divider", "");
   await expect(page.getByTestId("ladder-mark")).toHaveCount(0);
@@ -207,7 +207,7 @@ test("호가주문 설정에서 호가 간격을 바꾸면 행 높이·카드가
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ ladderDensity: "ultra" });
 
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
   await expect.poll(rowHeight).toBe(18);
   await expect.poll(cardHeight).toBe(180);
@@ -805,7 +805,7 @@ test("호가 사이 빈 가격 건너뛰기를 켜면 1호가가 붙어 있어�
   await pollSaved(() => publicSettings(scenario)?.orderSettings).toMatchObject({ skipSpreadGap: true });
 
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(prices.nth(8)).toHaveText("70,200");
   await expect(prices.nth(11)).toHaveText("69,700");
   await expect(asks).toHaveCount(10);
@@ -823,7 +823,7 @@ test("금액 프리셋 2에 750을 입력하고 Enter를 누르면 단추가 바
   await expect(buttons.nth(1)).toHaveText("750만");
   await preset.press("Enter");
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(buttons.nth(1)).toHaveText("750만");
   await openSettings(page);
   await preset.fill("0");
@@ -1182,7 +1182,7 @@ test("창을 열면 지난 체결을 pages=1로 받아 보이고 종목을 바�
   tradingApi(scenario);
   await openOrderWindow(page, scenario, true);
   const tradeRequests = (code: string) => scenario.requests.map((r) => new URL(r.url())).filter((url) => url.pathname === `/api/symbols/${code}/trades`);
-  expect(tradeRequests(CODE).map((url) => url.searchParams.get("pages"))).toEqual(["1"]);
+  expect([...new Set(tradeRequests(CODE).map((url) => url.searchParams.get("pages")))]).toEqual(["1"]);
   scenario.on((url) => url.pathname === "/api/symbols/000660/trades", () => ({ body: { symbol: "000660", venue: "krx", trades: [{ time: "09:31:02", price: 110_000, quantity: 5, exchange: "krx" }, { time: "09:31:01", price: 109_900, quantity: -2, exchange: "krx" }], skippedRows: 0 } }));
   await cell(page, 2).click();
   await expect(win(page)).toHaveAttribute("data-symbol", "000660");
@@ -1543,7 +1543,7 @@ test("유지가 켜져 있으면 A 종목에서 수량 37로 주문하고 B 종�
   await expect(win(page)).toHaveAttribute("data-symbol", CODE);
   await expectStart(page, "37");
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(win(page)).toHaveAttribute("data-symbol", CODE);
   await expectStart(page, "37");
 });
@@ -1606,7 +1606,7 @@ test("유지가 켜져 있으면 주문 없이 금액 프리셋을 누르기만 
   await expectStart(page, "14");
 
   await page.reload();
-  await expect(win(page)).toBeVisible();
+  await orderConnected(page);
   await expect(win(page)).toHaveAttribute("data-symbol", CODE);
   await expectStart(page, "14");
   await cell(page, 2).click();

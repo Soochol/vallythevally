@@ -1,6 +1,6 @@
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
-import { ordersOn, pinQuote, test, tradingApi } from "./order-window";
+import { orderConnected, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 
@@ -70,7 +70,7 @@ test("직결 주문창의 호가 사다리도 체결창·10호가와 함께 체�
 
   await expect(page.getByTestId("trades-window")).toBeVisible();
   await expect(page.getByTestId("book-window")).toBeVisible();
-  await expect(page.getByTestId("order-window")).toBeVisible();
+  await orderConnected(page);
 
   await pollSaved(() => scenario.live.messages.filter((m) => m.type === "subscribe_feed" && m.kind === "trades" && m.symbol === "005930").length).toBeGreaterThanOrEqual(1);
   const subs = scenario.live.messages.flatMap((m) => (m.type === "subscribe_feed" && m.kind === "trades" && m.symbol === "005930" ? [m.sub] : []));

@@ -4,7 +4,7 @@ import type { FeedAfterHoursTotals } from "../src/api/generated/FeedAfterHoursTo
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Venue } from "../src/api/generated/Venue";
 import { activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, expect, pickDesktopVenue, pollSaved, type Scenario, test as plainTest } from "./harness";
-import { BASE, CODE, FUNDAMENTAL_FIGURES, openOrderWindow, ordersOn, pinQuote, seedDirectRig, SETTINGS, snapshot, test as orderTest, tradingApi, win } from "./order-window";
+import { BASE, CODE, FUNDAMENTAL_FIGURES, openOrderWindow, orderConnected, ordersOn, pinQuote, seedDirectRig, SETTINGS, snapshot, test as orderTest, tradingApi, win } from "./order-window";
 
 type Target = "book" | "order";
 
@@ -442,7 +442,10 @@ for (const target of ["book", "order"] as const) {
       await page.clock.setFixedTime(new Date(scenario.now));
       await page.goto("/");
       await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-      if (target === "order") await activateWindow(page, "호가주문");
+      if (target === "order") {
+        await activateWindow(page, "호가주문");
+        await orderConnected(page);
+      }
       const strip = stripOf(page, target);
       await expect(askOf(page, target)).toHaveText("98,765,432");
       const frame = canvasWindow(page, target);

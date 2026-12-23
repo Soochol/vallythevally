@@ -41,6 +41,8 @@ import { QuantityRow } from "./QuantityRow";
 import { ReplayLockRow } from "./ReplayLockRow";
 import { REPLAY_LOCKED_TEXT } from "./statusText";
 import { canAmend, supportedRoutes } from "../../orders/order/orderCapabilities";
+import { useOrderKeyMissing } from "./KeyGate";
+import { KeylessOrderWindow } from "./KeylessOrderWindow";
 import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
@@ -343,9 +345,11 @@ function OrderStockWindow({ id, code, infoPager }: { id: WindowId; code: SymbolC
 export function OrderWindow({ id }: { id: WindowId }) {
   const code = useLinkedSymbol(id);
   const infoPager = useInfoPager();
+  const keyMissing = useOrderKeyMissing();
   if (code === null || isIndexCode(code)) {
     return <StockSymbolGate id={id} code={code} testId="order-symbol-name" />;
   }
+  if (keyMissing) return <KeylessOrderWindow id={id} code={code} infoPager={infoPager} />;
   if (ordersRuntime() === null) {
     return (
       <div className="od" data-testid="order-window" data-symbol={code}>

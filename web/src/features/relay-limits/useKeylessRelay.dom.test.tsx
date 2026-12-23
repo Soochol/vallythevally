@@ -1,22 +1,20 @@
 // @vitest-environment happy-dom
 import { act, screen } from "@testing-library/react";
-import { beforeAll, expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { useServerModeStore } from "../../api/serverMode";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
+import { useKeylessRelay } from "./useKeylessRelay";
 
 resetDomAfterEach();
 
-beforeAll(() => {
-  const meta = document.createElement("meta");
-  meta.name = "tikk-rt-feed";
-  meta.content = "wss://rt.example.test/v1/feed";
-  document.head.append(meta);
-});
+vi.mock("../../feed/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../feed/config")>()),
+  readFeedHubUrl: () => "wss://rt.example.test/v1/feed",
+}));
 
-test("공개 모드에서 허브가 켜져 있고 연결된 키가 없을 때만 키 없는 사용자다", async () => {
-  const { useKeylessRelay } = await import("./useKeylessRelay");
+test("공개 모드에서 허브가 켜져 있고 연결된 키가 없을 때만 키 없는 사용자다", () => {
   function Probe() {
     return <span data-testid="probe">{useKeylessRelay() ? "keyless" : "keyed"}</span>;
   }

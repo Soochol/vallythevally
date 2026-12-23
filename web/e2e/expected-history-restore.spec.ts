@@ -5,7 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import { type Scenario, activateWindow, cell, DEFAULT_LAYOUT_ID, expect, pollSaved } from "./harness";
 import { daySummaryOf } from "./fixtures/scenario";
-import { CODE as SAMSUNG, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, test, tradingApi } from "./order-window";
+import { CODE as SAMSUNG, FUNDAMENTAL_FIGURES, orderConnected, ordersOn, pinQuote, test, tradingApi } from "./order-window";
 
 const HYNIX = "000660";
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -134,6 +134,7 @@ test.describe("장전 동시호가 08:30 HTTP 백필 및 새로고침 복원", (
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await activateWindow(page, "호가주문");
+    await orderConnected(page);
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", SAMSUNG);
 
     await expect(page.getByTestId("order-auction-top")).toBeVisible();
@@ -155,6 +156,7 @@ test.describe("장전 동시호가 08:30 HTTP 백필 및 새로고침 복원", (
     await page.reload();
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await activateWindow(page, "호가주문");
+    await orderConnected(page);
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", SAMSUNG);
     await expect(page.getByTestId("order-auction-top")).toBeVisible();
     await expect(page.getByTestId("order-auction-sparkline").locator("rect.xh-bar")).toHaveCount(3);
@@ -210,6 +212,7 @@ test.describe("VI 도중 진입 및 종목 전환 복원", () => {
     await page.goto("/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await activateWindow(page, "호가주문");
+    await orderConnected(page);
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", SAMSUNG);
 
     scenario.live.emit({
@@ -219,6 +222,7 @@ test.describe("VI 도중 진입 및 종목 전환 복원", () => {
 
     await switchSymbol(page, HYNIX);
     await activateWindow(page, "호가주문");
+    await orderConnected(page);
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", HYNIX);
 
     await expect(page.getByTestId("order-vi-top")).toBeVisible();
@@ -227,12 +231,14 @@ test.describe("VI 도중 진입 및 종목 전환 복원", () => {
 
     await switchSymbol(page, SAMSUNG);
     await activateWindow(page, "호가주문");
+    await orderConnected(page);
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", SAMSUNG);
     await expect(page.getByTestId("order-vi-top")).toHaveCount(0);
 
     hynixPoints.push({ t: triggeredAt + 35, price: 223_000, qty: 1_100 });
     await switchSymbol(page, HYNIX);
     await activateWindow(page, "호가주문");
+    await orderConnected(page);
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", HYNIX);
     await expect(page.getByTestId("order-vi-top")).toBeVisible();
     await expect(page.getByTestId("order-vi-sparkline").locator("rect.xh-bar")).toHaveCount(3);
@@ -265,6 +271,7 @@ test.describe("VI 도중 진입 및 종목 전환 복원", () => {
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await switchSymbol(page, HYNIX);
     await activateWindow(page, "호가주문");
+    await orderConnected(page);
     await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", HYNIX);
 
     scenario.live.emit({
