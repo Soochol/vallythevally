@@ -17,6 +17,7 @@ import { DEFAULT_TRADE_HIGHLIGHT, isValidThresholdWon, parseTradeHighlight, type
 import { DEFAULT_WHALE_MIN_WON, isWhaleMinWon, type WhaleMinWon } from "../layout/windows/whaleThreshold";
 import { isMinAmountKey, minAmountWon } from "../feed/tradeTape";
 import { NO_PROFILE, parseProfilePrefs, type ProfilePrefs } from "./profile";
+import { NO_JOURNAL_RULES, parseStoredJournalRules, type StoredJournalRules } from "./journalRules";
 
 export type Theme = UiState["theme"];
 
@@ -56,6 +57,7 @@ export interface UiPrefs {
   keepDateOnPeriodChange: boolean;
   crosshairSync: CrosshairSyncPref;
   profile: ProfilePrefs;
+  journalRules: StoredJournalRules;
 }
 
 export type UiExtra = Record<string, unknown>;
@@ -91,6 +93,7 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   keepDateOnPeriodChange: false,
   crosshairSync: DEFAULT_CROSSHAIR_SYNC,
   profile: NO_PROFILE,
+  journalRules: NO_JOURNAL_RULES,
 };
 
 const isCrosshairScope = (x: unknown): x is CrosshairScope => x === "all" || x === "symbol" || x === "link";
@@ -112,7 +115,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, replayFutureBars, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId: _activeWatchlistId, mergedWatchLists: _mergedWatchLists, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups: _collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode: _layoutMode, placementMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, replayFutureBars, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, tradesMinWon, whaleMinWon, keepDateOnPeriodChange, crosshairSync, profile, journalRules, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -132,7 +135,10 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
   if (!parsedHotkeys.clean) bad.push("hotkeys");
   const parsedChartPeriodTemplates = parseChartPeriodTemplates(chartPeriodTemplates);
   if (!parsedChartPeriodTemplates.clean) bad.push("chartPeriodTemplates");
+  const parsedJournalRules = parseStoredJournalRules(journalRules);
+  if (!parsedJournalRules.clean) bad.push("journalRules");
   const prefs: UiPrefs = {
+    journalRules: parsedJournalRules.rules,
     lastLayoutId: pick("lastLayoutId", lastLayoutId, (x): x is string | null => x === null || typeof x === "string", null),
     theme: "dark",
     recentSymbols: pick("recentSymbols", recentSymbols, isStringArray, [], true).slice(0, MAX_RECENT),

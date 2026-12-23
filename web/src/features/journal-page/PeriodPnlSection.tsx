@@ -108,7 +108,7 @@ const DRILL_HINT: Record<JournalPeriodGrain, string> = {
   year: "그 해 월별",
   month: "그 달 주별",
   week: "그 주 일별",
-  day: "/journal 그날 복기",
+  day: "그날 매매 복기",
 };
 
 const FLAG_LABEL: Record<PeriodRowFlag, string> = {

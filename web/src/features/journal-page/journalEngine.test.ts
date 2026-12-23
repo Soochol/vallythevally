@@ -1,3 +1,4 @@
+import { synthesizeDemoBars } from "./demoBars";
 import { describe, expect, it } from "vitest";
 import { buildBarFillClusters, findBarIndexForFill } from "./journalChartOverlay";
 import {
@@ -19,7 +20,6 @@ import {
   mondayOf,
   nextDrillGrain,
   resolveTradesVenue,
-  synthesizeDemoBars,
   tfStepMinutes,
   weekNameOf,
 } from "./journalEngine";

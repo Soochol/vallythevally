@@ -1,8 +1,9 @@
 import { useRef, type ReactNode } from "react";
 import type { EntryContext } from "../../api/generated/EntryContext";
 import { formatEokAmount } from "../../lib/format";
-import { clamp, formatPct, formatWon, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
-import { PATTERN_AXES, PATTERN_CONDITIONS, patternFilterKey, type PatternAxisId } from "./journalPatternConditions";
+import { spotRecord, type SpotRecord } from "./review";
+import { clamp, formatCompactWon, formatPct, formatWon, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
+import { PATTERN_AXES, PATTERN_CONDITIONS, patternFilterKey, type PatternAxisId, type PatternIndex } from "./journalPatternConditions";
 import { entryAxisNote, NOTE_LABELS, readEntry, wallLevels, type PatternReading, type PatternStatus } from "./journalPatternModel";
 import type { JournalTrade } from "./journalTypes";
 import { usePlotWidth } from "./usePlotWidth";
@@ -14,6 +15,8 @@ interface Props {
   readonly requested: boolean;
   readonly afterCost: boolean;
   readonly activeKey: string | null;
+  readonly periodTrades: readonly JournalTrade[];
+  readonly patternIndex: PatternIndex;
   readonly onRequest: () => void;
   readonly onRetry: () => void;
   readonly onToggle: (key: string) => void;
@@ -242,7 +245,18 @@ function axisBody(axis: PatternAxisId, ctx: EntryContext): ReactNode {
   }
 }
 
-export function JournalEntryCard({ trade, reading, status, requested, afterCost, activeKey, onRequest, onRetry, onToggle }: Props) {
+function SpotLine({ record }: { readonly record: SpotRecord }) {
+  if (record.count === 0) return null;
+  const tone = toneClass(record.pnl);
+  return (
+    <span className="jrn-ec-record">
+      {`${record.count}건 중 ${record.wins}건 수익, `}
+      <b className={tone ? `jrn-${tone}` : ""}>{formatCompactWon(record.pnl)}</b>
+    </span>
+  );
+}
+
+export function JournalEntryCard({ trade, reading, status, requested, afterCost, activeKey, periodTrades, patternIndex, onRequest, onRetry, onToggle }: Props) {
   const pnl = tradePnl(trade, afterCost);
   const head = (
     <div className="jrn-ec-hd">
@@ -321,6 +335,7 @@ export function JournalEntryCard({ trade, reading, status, requested, afterCost,
                     >
                       <small>{condition.name}</small>
                       {bin}
+                      <SpotLine record={spotRecord(periodTrades, patternIndex, condition.id, bin, afterCost)} />
                     </button>
                   );
                 })}

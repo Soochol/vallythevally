@@ -319,7 +319,13 @@ test("/journal 상단 S1 요약 띠가 기간 탭별 전체 실현손익·매수
   await expect(band).not.toContainText("최근 365일 + 저장분");
   await expect(page.getByTestId("journal-summary-trades")).toContainText("4건");
   await expect(page.getByTestId("journal-summary-volume")).toContainText("매수 · 매도");
-  await expect(page.getByTestId("journal-summary-spark").locator("svg path")).toHaveCount(1);
+  const dayBars = page.getByTestId("journal-summary-spark");
+  await expect(dayBars.getByRole("button", { name: /^3\.16 .*1건$/ })).toBeEnabled();
+  await expect(dayBars.getByRole("button", { name: /^3\.04 .*0건$/ })).toBeDisabled();
+  await dayBars.getByRole("button", { name: /^3\.16 / }).click();
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
+  await expect(page.getByTestId("journal-token-day")).toContainText("3.16");
+  await page.getByTestId("journal-token-day").click();
 
   const monthNet = await page.getByTestId("journal-summary-net").innerText();
 
@@ -337,7 +343,7 @@ test("/journal 상단 S1 요약 띠가 기간 탭별 전체 실현손익·매수
   await expect(page.getByTestId("journal-summary-trades")).toContainText("7건", { timeout: 30_000 });
   await expect(band).toContainText("최근 365일 + 저장분");
 
-  await page.getByTestId("journal-band-analytics").click();
+  await page.getByTestId("journal-go-analytics").click();
   await expect(page).toHaveURL(/\/journal\/analytics$/);
   await expect(page.getByTestId("period-pnl-section")).toBeVisible();
 });
@@ -941,3 +947,48 @@ for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LAN
     });
   });
 }
+
+test("이렇게 했다면은 규칙의 효과를 다시 계산해 저장하고, 팔기 규칙은 분봉을 받아 계산한다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS);
+  await expect(page.getByTestId("journal-summary-trades")).toContainText("8건");
+
+  const section = page.getByTestId("journal-rules");
+  await section.scrollIntoViewIfNeeded();
+  const addButton = section.getByTestId("journal-rule-add");
+  await addButton.click();
+  await page.getByRole("menuitem").filter({ hasText: "내릴 때 더 사지 않기" }).click();
+  const added = section.getByTestId("journal-rule").filter({ hasText: "내릴 때 더 사지 않기" });
+  await expect(added).toContainText("1건");
+  await expect(added.getByTestId("journal-rule-effect")).toHaveText(/^\+[\d,.]+(원|만)$/);
+  await expect(section.getByTestId("journal-rule-result")).toContainText("더 벌었습니다");
+
+  await addButton.click();
+  await page.keyboard.press("Escape");
+  await expect(addButton).toBeFocused();
+
+  const asked = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/bars");
+  await addButton.click();
+  await asked;
+  await page.getByRole("menuitem").filter({ hasText: "내리면 팔기" }).click();
+  const stop = section.getByTestId("journal-rule").filter({ hasText: "팔기" });
+  await expect(stop.getByTestId("journal-rule-effect")).not.toHaveText("—", { timeout: 60_000 });
+
+  await page.reload();
+  await expect(page.getByTestId("journal-rules").getByTestId("journal-rule")).toHaveCount(2);
+});
+
+test("다시 보기는 앞으로의 봉을 가리고 그 자리의 손익을 보여 주며 닫으면 돌아온다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, [], JOURNAL_NOW);
+  await page.getByTestId("journal-enable-demo").click();
+  const replay = page.getByTestId("journal-replay");
+  await replay.getByTestId("journal-replay-play").click();
+  await expect(replay.getByTestId("journal-replay-play")).toHaveText("❚❚ 멈춤");
+  await replay.getByTestId("journal-replay-play").click();
+  const scrub = replay.getByRole("slider", { name: "다시 보기 위치" });
+  await scrub.press("Home");
+  await expect(replay.getByTestId("journal-replay-status")).toContainText(/사기 전|이때 팔았다면/);
+  await scrub.press("End");
+  await expect(replay.getByTestId("journal-replay-status")).toContainText("판 값보다");
+  await replay.getByRole("button", { name: "닫기" }).click();
+  await expect(replay.getByRole("slider")).toHaveCount(0);
+});

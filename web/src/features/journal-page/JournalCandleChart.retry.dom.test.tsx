@@ -75,6 +75,7 @@ const TRADE: JournalTrade = {
   avgSell: 71_000,
   mfe: 0,
   mae: 0,
+  measuredExcursion: false,
   exitRet: 10_000 / 700_000,
   styleIdx: 0,
   entrySlot: 0,

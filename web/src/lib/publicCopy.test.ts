@@ -5,6 +5,7 @@ import type { TradingCapabilities } from "../api/generated/contract/profile/Trad
 import * as keyOwnerCopy from "../features/direct-feed/keyOwnerCopy";
 import * as directFeedCopy from "../vault-client/directFeedCopy";
 import * as todayOnlyNotice from "../features/journal-page/TodayOnlyNotice";
+import * as ruleText from "../features/journal-page/rules/ruleText";
 import * as orderAccount from "../features/order/orderAccount";
 import * as orderCapabilities from "../orders/order/orderCapabilities";
 import * as orderStatusText from "../features/order/statusText";
@@ -55,6 +56,7 @@ const CHECKED_PUBLIC_COPY_MODULES: Readonly<Record<string, Record<string, unknow
   "/src/features/direct-feed/keyOwnerCopy.ts": keyOwnerCopy,
   "/src/features/order/unresolvedText.ts": unresolvedText,
   "/src/features/journal-page/TodayOnlyNotice.tsx": todayOnlyNotice,
+  "/src/features/journal-page/rules/ruleText.ts": ruleText,
   "/src/features/order/orderAccount.ts": orderAccount,
   "/src/orders/order/orderCapabilities.ts": orderCapabilities,
   "/src/features/sunset/copy.ts": sunsetCopy,

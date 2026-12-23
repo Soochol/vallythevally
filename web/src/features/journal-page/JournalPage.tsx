@@ -17,6 +17,7 @@ import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import { JournalAnalyticsView } from "./JournalAnalyticsView";
 import {
   aggregateSummary,
+  resolveNote,
   buildRoundTrips,
   computeHistoryQueryRange,
   computePeriodRange,
@@ -29,6 +30,8 @@ import {
 import { combineDayExecutionsWithForensics, normalizeDayString } from "./journalNotes";
 import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
+import { isReviewed } from "./review";
+import { JournalTabs } from "./JournalTabs";
 import { JournalStudioView } from "./JournalStudioView";
 import { PhoneJournalView } from "./PhoneJournalView";
 import {
@@ -41,6 +44,7 @@ import {
 import { usePendingDaysBackfill } from "./usePendingDaysBackfill";
 import { usePublicJournalNotes } from "./usePublicJournalNotes";
 import "./journalPage.css";
+import "./journalReview.css";
 
 interface AccumulatedHistory {
   readonly accountKey: string;
@@ -49,7 +53,6 @@ interface AccumulatedHistory {
 
 interface ContentProps {
   readonly isAnalytics: boolean;
-  readonly pageTitle: string;
   readonly publicMode: boolean;
   readonly desktop: boolean;
 }
@@ -99,14 +102,13 @@ export function JournalPage() {
   return (
     <JournalContent
       isAnalytics={isAnalytics}
-      pageTitle={pageTitle}
       publicMode={publicMode}
       desktop={desktop}
     />
   );
 }
 
-function JournalContent({ isAnalytics, pageTitle, publicMode, desktop }: ContentProps) {
+function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   const ordersStatus = useOrdersStatus();
   const orderAccount = useOrderAccount();
   const accountStatus = useAccountStore((s) => s.status);
@@ -323,9 +325,10 @@ function JournalContent({ isAnalytics, pageTitle, publicMode, desktop }: Content
         if (quick === "intraday") return !t.swing;
         if (quick === "swing") return t.swing;
         if (quick === "scaled") return t.styleIdx !== 0;
+        if (quick === "unreviewed") return !isReviewed(resolveNote(t, notes));
         return true;
       }),
-    [filteredTrades, quick],
+    [filteredTrades, quick, notes],
   );
 
   const summary = useMemo(() => aggregateSummary(filteredTrades, afterCost), [filteredTrades, afterCost]);
@@ -384,7 +387,7 @@ function JournalContent({ isAnalytics, pageTitle, publicMode, desktop }: Content
   }
 
   return (
-    <PageFrame title={pageTitle} fullWidth>
+    <PageFrame title="매매 복기" titleAside={<JournalTabs analytics={isAnalytics} />} fullWidth>
       <div className="jrn-root" data-testid="journal-page">
         {pastCut !== null && <PastUnavailableNotice before={pastCut.before} />}
         {todayOnly ? (

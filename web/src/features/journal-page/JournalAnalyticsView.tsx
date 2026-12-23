@@ -18,7 +18,6 @@ import {
   formatUtcMsToDay,
   formatWon,
   isPeriodAtToday,
-  MINUS,
   pad2,
   parseDayUtcMs,
   toneClass,
@@ -307,11 +306,7 @@ export function JournalAnalyticsView({
   const retTone = toneClass(summary.retPct);
 
   const tlMetaText =
-    view === "flow"
-      ? summary.mdd < 0
-        ? `최대 낙폭 ${formatCompactWon(summary.mdd)}`
-        : ""
-      : view === "cal"
+    view === "cal"
         ? period.type === "year" || period.type === "all"
           ? `${yearMonths.filter((m) => m.count > 0 && m.pnl > 0).length}승월 · ${yearMonths.filter((m) => m.count > 0 && m.pnl < 0).length}패월`
           : `${calendarMonth.year}년 ${calendarMonth.month}월 · ${calendarMonth.winDays}승일 · ${calendarMonth.lossDays}패일`
@@ -321,15 +316,6 @@ export function JournalAnalyticsView({
     <div className="jrn-shell" data-testid="journal-analytics-view">
       <header className="jrn-top">
         <div className="jrn-top-inner">
-          <button
-            type="button"
-            className="jrn-route-btn"
-            data-testid="journal-back-btn"
-            onClick={() => void navigate("/journal")}
-          >
-            ← 매매복기
-          </button>
-          <span className="jrn-vsep" />
           <Segmented
             label="기간 단위"
             mode="pressed"
@@ -409,13 +395,11 @@ export function JournalAnalyticsView({
             label={<span className="text-s text-text-2">{afterCost ? "세후" : "세전"}</span>}
             onChange={toggleAfterCost}
           />
-          <button
-            type="button"
-            className="jrn-route-btn jrn-route-primary"
-            onClick={() => void navigate("/journal")}
-          >
-            {tokens.length > 0 ? `조건 거래 ${summary.count}건 복기 ↗` : "매매복기에서 보기 ↗"}
-          </button>
+          {tokens.length > 0 && (
+            <button type="button" className="jrn-route-btn jrn-route-primary" onClick={() => void navigate("/journal")}>
+              {`조건 거래 ${summary.count}건 복기 ↗`}
+            </button>
+          )}
         </div>
       </header>
 
@@ -424,7 +408,6 @@ export function JournalAnalyticsView({
           <div>
             <div className="jrn-h-kicker">
               <span>{`${formatPeriodLabel(period, range)} 실현손익`}</span>
-              <span className="jrn-mute">· FIFO</span>
               {period.type === "all" && (
                 <Badge tone="neutral" size="xs" className="jrn-all-note-badge">
                   최근 365일 + 저장분
@@ -442,36 +425,14 @@ export function JournalAnalyticsView({
               <div className={`jrn-h-ret${retTone ? ` jrn-${retTone}` : ""}`}>{formatPct(summary.retPct)}</div>
             </div>
 
-            <dl className="jrn-h-stats">
-              <div className="jrn-h-stat">
-                <dt>거래</dt>
-                <dd>{`${summary.count}건`}</dd>
-                <small>{`당일 ${summary.count - summary.swingCount} · 스윙 ${summary.swingCount}`}</small>
-              </div>
-              <div className="jrn-h-stat">
-                <dt>수익 · 손실</dt>
-                <dd>{`${summary.wins}승 ${summary.losses}패`}</dd>
-                <small>{`승률 ${summary.count > 0 ? `${summary.winRate.toFixed(1)}%` : "—"}`}</small>
-              </div>
-              <div className="jrn-h-stat">
-                <dt>평균 손익</dt>
-                <dd>
-                  <span className="jrn-up">{summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}</span>
-                  {" / "}
-                  <span className="jrn-dn">{summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}</span>
-                </dd>
-                <small>{`손익비 ${summary.count > 0 ? summary.rr.toFixed(2) : "—"}`}</small>
-              </div>
-            </dl>
-
             <div className="jrn-ledger">
               <div className="jrn-ledger-row">
-                <span>총 매도</span>
+                <span>판 금액</span>
                 <b>{`${formatWon(summary.sellAmt, false)}원`}</b>
               </div>
               <div className="jrn-ledger-row">
-                <span>총 매입</span>
-                <b>{`${MINUS}${formatWon(summary.buyAmt, false)}원`}</b>
+                <span>산 금액</span>
+                <b>{`${formatWon(summary.buyAmt, false)}원`}</b>
               </div>
               <div className="jrn-ledger-row">
                 <Switch
@@ -480,12 +441,34 @@ export function JournalAnalyticsView({
                   label={<span className="text-s text-text-2">수수료·세금 반영</span>}
                   onChange={toggleAfterCost}
                 />
-                <b className={afterCost ? undefined : "jrn-mute line-through"}>{`${MINUS}${formatWon(summary.cost, false)}원`}</b>
+                <b className={afterCost ? undefined : "jrn-mute line-through"}>{`${formatWon(summary.cost, false)}원`}</b>
               </div>
-              <div className="jrn-ledger-row jrn-ledger-total">
-                <span>{afterCost ? "순 실현손익 (세후)" : "실현손익 (세전)"}</span>
-                <b className={netTone ? `jrn-${netTone}` : ""}>{`${formatWon(summary.net)}원`}</b>
-              </div>
+              <dl className="jrn-ledger-facts">
+                <div className="jrn-ledger-row">
+                  <dt>거래</dt>
+                  <dd>{`${summary.count}건 (스윙 ${summary.swingCount})`}</dd>
+                </div>
+                <div className="jrn-ledger-row">
+                  <dt>승률</dt>
+                  <dd>{summary.count > 0 ? `${summary.winRate.toFixed(1)}% (${summary.wins}승 ${summary.losses}패)` : "—"}</dd>
+                </div>
+                <div className="jrn-ledger-row">
+                  <dt>평균 수익, 평균 손실</dt>
+                  <dd>
+                    <span className="jrn-up">{summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}</span>
+                    {", "}
+                    <span className="jrn-dn">{summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}</span>
+                  </dd>
+                </div>
+                <div className="jrn-ledger-row">
+                  <dt>손익비</dt>
+                  <dd>{summary.wins > 0 && summary.losses > 0 ? summary.rr.toFixed(2) : "—"}</dd>
+                </div>
+                <div className="jrn-ledger-row">
+                  <dt>최대 낙폭</dt>
+                  <dd>{summary.mdd < 0 ? formatCompactWon(summary.mdd) : "—"}</dd>
+                </div>
+              </dl>
             </div>
           </div>
 
@@ -504,7 +487,7 @@ export function JournalAnalyticsView({
                 onChange={setView}
               />
               <div className="jrn-tl-right">
-                <span>{tlMetaText}</span>
+                <span>{view === "flow" ? "" : tlMetaText}</span>
               </div>
             </div>
 
@@ -796,7 +779,7 @@ export function JournalAnalyticsView({
               )}
             </div>
             <div className="jrn-tl-hint">
-              날짜 · 월 · 종목 행을 클릭하면 해당 기간/종목이 유지된 채 매매복기(/journal)로 바로 이동합니다
+              날짜·월·종목을 누르면 그 기간이나 종목만 남긴 매매 복기로 갑니다
             </div>
           </div>
         </section>
