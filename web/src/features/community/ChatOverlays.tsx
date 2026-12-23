@@ -4,7 +4,7 @@ import { Popover } from "../../ui/Popover";
 import { Menu, type MenuItem } from "../menu/Menu";
 import { PopoverFrame } from "../overlay/PopoverFrame";
 import { AuthorProfilePopover } from "./AuthorProfilePopover";
-import { useChatSelfDeleteOpen } from "./chatDeleteWindow";
+import { focusMessageTools, useChatSelfDeleteOpen } from "./chatDeleteWindow";
 import type { ChatGroupItem } from "./chatModel";
 import { SanctionFormPopover } from "./SanctionFormPopover";
 import "./authorProfile.css";
@@ -127,6 +127,7 @@ function OwnMessageMenu({
   message,
   isOperator,
   root,
+  bubbleAnchor,
   onClose,
   onDelete,
 }: {
@@ -134,6 +135,7 @@ function OwnMessageMenu({
   readonly message: ChatMessageItem;
   readonly isOperator: boolean;
   readonly root: RefObject<HTMLElement | null>;
+  readonly bubbleAnchor: HTMLElement;
   readonly onClose: () => void;
   readonly onDelete: (message: ChatMessageItem) => Promise<void>;
 }) {
@@ -141,8 +143,10 @@ function OwnMessageMenu({
   const deletable = open || isOperator;
 
   useEffect(() => {
-    if (!deletable) onClose();
-  }, [deletable, onClose]);
+    if (deletable) return;
+    if (document.activeElement === document.body) focusMessageTools(bubbleAnchor);
+    onClose();
+  }, [bubbleAnchor, deletable, onClose]);
 
   if (!deletable) return null;
 
@@ -265,6 +269,7 @@ export function ChatOverlays({
         message={overlay.message}
         isOperator={isOperator}
         root={menuAnchorRef}
+        bubbleAnchor={overlay.bubbleAnchor}
         onClose={close}
         onDelete={onDeleteOwn}
       />

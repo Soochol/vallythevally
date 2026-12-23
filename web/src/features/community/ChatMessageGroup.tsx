@@ -1,11 +1,11 @@
-import { type MouseEvent, useMemo } from "react";
+import { type MouseEvent, useLayoutEffect, useMemo, useRef } from "react";
 import type { ChatAuthorSanctionItem, ChatMessageItem } from "../../api/community";
 import { formatPercent } from "../../lib/format";
 import { MoreIcon, ReplyIcon, ThumbsUpIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { ExpectedMark } from "../phone-ui/PhoneStockRow";
 import { ChatAvatar } from "./ChatAvatar";
-import { useChatSelfDeleteOpen } from "./chatDeleteWindow";
+import { focusMessageTools, useChatSelfDeleteOpen } from "./chatDeleteWindow";
 import {
   type ChatGroupItem,
   formatChatClockKst,
@@ -58,8 +58,18 @@ function ChatRichText({
 }
 
 function MoreButton({ onOpen }: { readonly onOpen: (event: MouseEvent<HTMLButtonElement>) => void }) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+
+  useLayoutEffect(() => {
+    const button = buttonRef.current;
+    return () => {
+      if (button !== null && document.activeElement === button) focusMessageTools(button);
+    };
+  }, []);
+
   return (
     <button
+      ref={buttonRef}
       type="button"
       className="ch-tool-btn"
       aria-label="더 보기"
