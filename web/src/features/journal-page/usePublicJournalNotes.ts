@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { JournalEntry } from "../../api/generated/contract/JournalEntry";
 import type { JournalNoteDraft } from "../../journal/journalDocuments";
 import { monthsInRange } from "../../session/documents";
@@ -45,6 +45,14 @@ function hasNoteContent(entry: JournalEntry): boolean {
 function findTradeEntry(trade: JournalTrade, remoteByOrder: ReadonlyMap<string, JournalEntry>): JournalEntry | undefined {
   const entries = trade.buys.flatMap((buy) => remoteByOrder.get(entryKey(buy.day, buy.orderNo)) ?? []);
   return entries.find(hasNoteContent) ?? entries[0];
+}
+
+function noteMonths(range: readonly [string, string], trades: readonly JournalTrade[]): readonly string[] {
+  const [from, to] = range;
+  const buyMonths = trades
+    .filter((trade) => trade.exitDay >= from && trade.exitDay <= to)
+    .flatMap((trade) => trade.buys.map((buy) => buy.day.slice(0, 7)));
+  return [...new Set([...monthsInRange(from, to), ...buyMonths])].sort();
 }
 
 export function usePublicJournalNotes(
@@ -93,7 +101,7 @@ export function usePublicJournalNotes(
     seqRef.current.clear();
   }, [accountRef]);
 
-  const months = useMemo(() => (enabled ? monthsInRange(range[0], range[1]) : []), [enabled, range]);
+  const months = useMemo(() => (enabled ? noteMonths(range, trades) : []), [enabled, range, trades]);
   const accountMatches = resolvedAccount !== null && resolvedAccount.raw === accountRef;
   const queryKey = useMemo(() => ["journal", "documents", accountRef ?? "", ...months] as const, [accountRef, months]);
 
@@ -104,6 +112,7 @@ export function usePublicJournalNotes(
       return readJournalMonths(months, fetch, signal, queryClient);
     },
     enabled: enabled && accountRef !== null && accountMatches && months.length > 0,
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
     retry: false,
   });
