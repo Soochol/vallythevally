@@ -17,25 +17,6 @@ use server::saved_bars::SavedBars;
 use tokio::net::UnixStream;
 use tower::ServiceExt;
 
-pub const QUERY_PATHS: [&str; 17] = [
-    "/api/bars",
-    "/api/bars/jump",
-    "/api/quotes",
-    "/api/symbols/{code}/day-summary",
-    "/api/symbols/{code}/krx-close",
-    "/api/symbols/{code}/fundamentals",
-    "/api/symbols/{code}/order-book",
-    "/api/symbols/{code}/trades",
-    "/api/symbols/{code}/trades/older",
-    "/api/symbols/{code}/program-trades",
-    "/api/symbols/{code}/foreign-holdings",
-    "/api/symbols/{code}/investor-net-shares",
-    "/api/symbols/{code}/investor-days",
-    "/api/kiwoom-themes",
-    "/api/kiwoom-themes/{code}",
-    "/api/news",
-    "/api/news/article",
-];
 const ANSWER_LIMIT: Duration = Duration::from_secs(30);
 const RETRY_AFTER_SECS: i64 = 3;
 const IDLE_CONNECTIONS: usize = 16;

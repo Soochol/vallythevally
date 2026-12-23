@@ -569,6 +569,6 @@ async fn net_leaders_and_featured_never_call_operator_market_overview_or_query_f
         assert_eq!(feat_status, 200, "with_query={with_query}: {feat}");
         assert_eq!(feat["vi"]["value"]["stocks"][0]["price"], 77_000, "with_query={with_query}: {feat}");
     }
-    assert!(!shared_reads::QUERY_PATHS.contains(&"/api/market-overview/net-leaders"));
-    assert!(!shared_reads::QUERY_PATHS.contains(&"/api/market-overview/featured"));
+    assert!(!shared_reads::reaches_operator_key("/api/market-overview/net-leaders"));
+    assert!(!shared_reads::reaches_operator_key("/api/market-overview/featured"));
 }

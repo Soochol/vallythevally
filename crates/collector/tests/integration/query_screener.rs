@@ -22,7 +22,7 @@ use broker_io::instance::InstanceLock;
 use broker_io::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
 use broker_io::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use broker_io::kiwoom::wire::{KrxDailyRow, KrxDayQuote, MillionWon};
-use shared_reads::{QUERY_PATHS, QuerySettings, Reads, ReadsConfig};
+use shared_reads::{QuerySettings, Reads, ReadsConfig, reaches_operator_key};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, watch};
@@ -584,10 +584,9 @@ async fn day_quotes_returns_krx_batch_and_rejects_invalid_requests_without_calli
 }
 
 #[tokio::test]
-async fn internal_screener_routes_are_excluded_from_query_paths_and_reads_router() {
-    assert!(!QUERY_PATHS.contains(&DAILY_PATH));
-    assert!(!QUERY_PATHS.contains(&DAY_QUOTES_PATH));
-    assert!(QUERY_PATHS.iter().all(|path| !path.starts_with("/internal/")));
+async fn internal_screener_routes_are_excluded_from_operator_reads_and_reads_router() {
+    assert!(!reaches_operator_key(DAILY_PATH));
+    assert!(!reaches_operator_key(DAY_QUOTES_PATH));
 
     let harness = QueryHarness::start().await;
     let config = ReadsConfig {

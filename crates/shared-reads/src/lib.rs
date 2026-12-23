@@ -26,9 +26,12 @@ pub const SCREEN_BODY_LIMIT: usize = 64 * 1024;
 pub const ETF_RELOAD: Duration = Duration::from_secs(30 * 60);
 pub use server::screener::follow::COPY_WATCH;
 
+mod operator_reads;
 mod query;
 
-pub use query::{AnsweredWithoutSource, QUERY_PATHS, QuerySettings};
+pub use operator_reads::reaches_operator_key;
+use operator_reads::{PROGRAM_SERIES, QUERY_POOL_READS};
+pub use query::{AnsweredWithoutSource, QuerySettings};
 use query::{ProgramSplit, QueryForward};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -316,12 +319,12 @@ impl Reads {
         match &self.query {
             Some(query) => {
                 let beside = self.collected.routes_beside_the_query_pool();
-                let forwarded = QUERY_PATHS.iter().fold(Router::new(), |routes, path| routes.route(path, get(forward_query)));
+                let forwarded = QUERY_POOL_READS.iter().fold(Router::new(), |routes, path| routes.route(path, get(forward_query)));
                 let program = Arc::new(ProgramSplit { query: query.clone(), local: beside.program_series.with_state(self.collected.clone()) });
                 router = router
                     .merge(beside.others.with_state(self.collected.clone()))
                     .merge(forwarded.with_state(query.clone()))
-                    .merge(Router::new().route("/api/symbols/{code}/program-series", get(program_series_split)).with_state(program));
+                    .merge(Router::new().route(PROGRAM_SERIES, get(program_series_split)).with_state(program));
             }
             None => {
                 router = router
