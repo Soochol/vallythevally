@@ -56,7 +56,7 @@ test("수정주가 감지 시 refetch_started 안내와 Refetch 진행 바가 �
 
   await expect(updateBand(page)).toContainText("자동 · 수정 이력 다시 받기");
   await expect(panel(page)).toContainText("수정 이력 업데이트를 자동으로 시작했습니다");
-  await expect(panel(page)).not.toContainText("수집 중 자료가 바뀌었습니다");
+  await expect(panel(page)).not.toContainText("조회 중 자료가 바뀌었습니다");
 
   phase = "recovered";
   await expect(updateBand(page)).toBeHidden();

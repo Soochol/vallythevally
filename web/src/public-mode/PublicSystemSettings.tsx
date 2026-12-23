@@ -29,7 +29,7 @@ const MENUS: readonly (ShellMenu & { readonly id: PublicMenuId })[] = [
   { id: "general", label: "화면", icon: <MonitorIcon />, ready: true, group: "쓰기 편하게" },
   { id: "hotkeys", label: "단축키", icon: <KeyboardIcon />, ready: true, group: "쓰기 편하게" },
   { id: "data", label: "데이터", icon: <DatabaseIcon />, ready: true, group: "자료" },
-  { id: "collector", label: "수집 현황판", icon: <ChartIcon size={16} />, ready: true, group: "자료" },
+  { id: "collector", label: "시세 수신 현황판", icon: <ChartIcon size={16} />, ready: true, group: "자료" },
 ];
 
 function renderMenuContent(id: SystemMenuId, vault: VaultLocation | null, desktop: boolean, onReplayCoach: () => void): ReactNode {

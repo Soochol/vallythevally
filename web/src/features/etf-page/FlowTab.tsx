@@ -181,7 +181,7 @@ export function FlowTab({ state, onChange, onOpenShares, onOpenAccumulation }: F
 
       {status.collectedDays < 2 ? (
         <Notice title="상장좌수 자료가 2영업일 이상 쌓이면 자금 흐름이 집계됩니다">
-          현재 수집일 {status.collectedDays}일
+          현재 쌓인 날 {status.collectedDays}일
         </Notice>
       ) : (
         <>

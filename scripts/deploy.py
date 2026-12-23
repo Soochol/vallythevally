@@ -444,7 +444,7 @@ def failure_guidance(step, code, sha):
     if later:
         lines.append(f"돌지 않은 단계: {', '.join(later)}.")
     if "collector-install" in names[: names.index(step.name)] and "collector-restart" in later:
-        lines.append("수집기 실행 파일은 이미 바뀌었을 수 있습니다. 고친 뒤 다시 배포하거나 서버에서 deploy/collector-restart를 돌리세요.")
+        lines.append("시세 수신 프로그램 실행 파일은 이미 바뀌었을 수 있습니다. 고친 뒤 다시 배포하거나 서버에서 deploy/collector-restart를 돌리세요.")
     lines.append("원인을 고친 뒤 같은 커밋으로 다시 배포하면 됩니다(빌드는 이어서 재사용됩니다).")
     return " ".join(lines)
 

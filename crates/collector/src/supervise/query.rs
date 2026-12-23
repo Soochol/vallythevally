@@ -223,7 +223,7 @@ mod tests {
 
     impl Launcher for FakeLauncher {
         fn launch(&self, _key: &KeyName) -> io::Result<Spawned> {
-            Err(io::Error::other("수집 자식은 띄우지 않는다"))
+            Err(io::Error::other("수신 자식은 띄우지 않는다"))
         }
 
         fn launch_query(&self) -> io::Result<Spawned> {

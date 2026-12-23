@@ -67,8 +67,8 @@ pub fn spawn_delivery(deliverer: Arc<dyn AlertDeliverer>, message: String, timeo
     tokio::spawn(async move {
         match tokio::time::timeout(timeout, deliverer.deliver(&message)).await {
             Ok(Ok(())) => {}
-            Ok(Err(error)) => tracing::warn!(%error, "수집기 운영 알림을 보내지 못했습니다"),
-            Err(_) => tracing::warn!(timeout_secs = timeout.as_secs(), "수집기 운영 알림 전달이 시간 초과됐습니다"),
+            Ok(Err(error)) => tracing::warn!(%error, "시세 수신 운영 알림을 보내지 못했습니다"),
+            Err(_) => tracing::warn!(timeout_secs = timeout.as_secs(), "시세 수신 운영 알림 전달이 시간 초과됐습니다"),
         }
     })
 }

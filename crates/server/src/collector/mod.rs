@@ -211,7 +211,7 @@ fn apply_judgment(pipeline: &AlertPipeline, judgment: DaemonJudgment, ctx: Marke
     match judgment {
         DaemonJudgment::Down => {
             let event = AlertEvent::active(AlertSource::ServerWatch, AlertCode::DaemonDown, "supervise", "감독 데몬이 꺼져 있습니다", "상태 소켓(supervise.sock) 연결이 45초 이상 실패했습니다")
-                .with_impact("실시간 수집 및 마감 정리가 중단됐을 수 있습니다")
+                .with_impact("실시간 수신 및 마감 정리가 중단됐을 수 있습니다")
                 .with_action("systemctl --user status vally-collector && journalctl --user -u vally-collector -n 50");
             pipeline.emit(event, ctx);
         }

@@ -210,7 +210,7 @@ test.describe("과거 보기 새 호가 벽", () => {
     await jumpCalendar.locator(`[data-date="${pastEmpty}"]`).click();
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await page.mouse.move(2, 2);
-    await expect(wallRow).toContainText("수집 자료 없음");
+    await expect(wallRow).toContainText("자료 없음");
 
     await page.locator(".dock-group, .window-frame").filter({ has: cell(page) }).locator("[data-jump-prev]").click();
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");

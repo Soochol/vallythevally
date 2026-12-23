@@ -202,8 +202,8 @@ fn badges_of(edition: &Edition, used: &std::collections::BTreeSet<script::builti
             badges.push(BacktestBadge { kind: BacktestBadgeKind::Approximate, series, message: "`market_cap`은 오늘 상장주식수에 그날 종가를 곱한 근사값입니다. 과거 증자·감자·분할은 반영하지 않습니다.".into() });
         } else if field.is_collected() {
             let message = match edition.micro_since() {
-                Some(since) => format!("`{}`는 수집을 시작한 {since}부터 있어 실행 범위를 그날부터로 줄였습니다.", field.name()),
-                None => format!("`{}` 수집 자료가 아직 없어 비어 있습니다.", field.name()),
+                Some(since) => format!("`{}`는 자료가 시작된 {since}부터 있어 실행 범위를 그날부터로 줄였습니다.", field.name()),
+                None => format!("`{}` 자료가 아직 없어 비어 있습니다.", field.name()),
             };
             let kind = if edition.micro_since().is_some() { BacktestBadgeKind::Range } else { BacktestBadgeKind::Missing };
             badges.push(BacktestBadge { kind, series, message });
@@ -1175,7 +1175,7 @@ pub(crate) mod tests {
             assert_eq!(*cap, close * 1_000_000.0);
         }
         assert_eq!((market.program_net[3], market.whale_net[4], market.vi_count[8]), (100.0, 20.0, 2.0));
-        assert!(market.program_net[0].is_nan() && market.program_net[5].is_nan(), "수집 행이 없는 날은 NaN");
+        assert!(market.program_net[0].is_nan() && market.program_net[5].is_nan(), "자료 행이 없는 날은 NaN");
         let week = data.frames()[0].market.unwrap();
         let week_last = edition.cell_last_days(domain::Period::Week);
         let cells = edition.period_bars(domain::Period::Week).unwrap().cells(edition.period_bars(domain::Period::Week).unwrap().range(0));
@@ -1273,7 +1273,7 @@ pub(crate) mod tests {
         let result = compute(&edition, &strategy_of("buy(when=market_cap > 0 and kosdaq > 0 or close > 0)\nsell(when=program_net > 0)\n"), &|| None).unwrap();
         let kinds: Vec<(BacktestBadgeKind, &str)> = result.badges.iter().map(|b| (b.kind, b.series.as_str())).collect();
         assert_eq!(kinds, [(BacktestBadgeKind::Missing, "kosdaq"), (BacktestBadgeKind::Approximate, "market_cap"), (BacktestBadgeKind::Range, "program_net"), (BacktestBadgeKind::Approximate, "tick")]);
-        assert_eq!(result.first_day.as_deref(), Some(days[60].to_string().as_str()), "수집 계열을 쓰면 수집 시작일부터 돈다");
+        assert_eq!(result.first_day.as_deref(), Some(days[60].to_string().as_str()), "저장 계열을 쓰면 자료 시작일부터 돈다");
         let plain = compute(&edition, &strategy_of("buy(when=close > 0)\n"), &|| None).unwrap();
         assert_eq!(plain.badges.iter().map(|b| (b.kind, b.series.as_str())).collect::<Vec<_>>(), [(BacktestBadgeKind::Approximate, "tick")]);
         assert_eq!(plain.first_day.as_deref(), Some(days[0].to_string().as_str()));

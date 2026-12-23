@@ -340,7 +340,7 @@ test("셋업 묶음: 계정 A 내보내기 뒤 계정 B 새 컨텍스트에서 �
   }
 });
 
-test("운영 페이지: 핵심 숫자와 서비스 상태 5개 영역, 수집 현황판 표시, 쓰기 요청 0건 및 금지어 없음", async ({ page, scenario }) => {
+test("운영 페이지: 핵심 숫자와 서비스 상태 5개 영역, 시세 수신 현황판 표시, 쓰기 요청 0건 및 금지어 없음", async ({ page, scenario }) => {
   setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -358,7 +358,7 @@ test("운영 페이지: 핵심 숫자와 서비스 상태 5개 영역, 수집 �
   }
   await assertNoForbiddenCopy(page);
 
-  await main.getByRole("tab", { name: "수집 현황판" }).click();
+  await main.getByRole("tab", { name: "시세 수신 현황판" }).click();
   await expect(main.getByRole("table", { name: "키별 상태" })).toBeVisible();
   await expect(main.getByRole("region", { name: "디스크 사용량" })).toContainText("800 GB");
   await assertNoForbiddenCopy(page);

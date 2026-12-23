@@ -78,7 +78,7 @@ pub async fn execute_with_shutdown(config: RunConfig, clock: Clock, symbol_poll:
         shares_dir = %shares_dir.display(),
         shared_dir = %shared_dir.display(),
         shares_enabled = shares_task.is_some(),
-        "ETF 원자료 수집 프로세스를 시작했습니다"
+        "ETF 원자료 프로세스를 시작했습니다"
     );
 
     let _ = stopped.wait_for(|stop| *stop).await;
@@ -87,7 +87,7 @@ pub async fn execute_with_shutdown(config: RunConfig, clock: Clock, symbol_poll:
         drain_task(task).await;
     }
     drain_task(symbols_task).await;
-    tracing::info!("ETF 원자료 수집 프로세스를 끝냅니다");
+    tracing::info!("ETF 원자료 프로세스를 끝냅니다");
     ExitCode::SUCCESS
 }
 
@@ -328,7 +328,7 @@ mod tests {
         let naver = NaverClient::new(base.clone()).unwrap();
         let (_keep_collecting, mut collecting) = watch::channel(false);
         assert_eq!(collect_pdf_day(&pdf_host, &server_pdf, &naver, &dir, now.kst_date(), Duration::from_millis(1), &mut collecting).await, 0);
-        assert_eq!(pdf_host.book().revision(), 0, "독립 수집 프로세스는 아무도 읽지 않는 목록 겹침을 만들지 않는다");
+        assert_eq!(pdf_host.book().revision(), 0, "독립 수신 프로세스는 아무도 읽지 않는 목록 겹침을 만들지 않는다");
 
         let shares_host = Arc::new(StandaloneSharesHost::new(server_clock));
         let krx = KrxClient::new(base, server::config::Secret::new(SECRET_KEY.into())).unwrap();

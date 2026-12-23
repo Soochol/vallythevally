@@ -30,7 +30,7 @@ impl fmt::Display for Violation {
             Violation::EmptySectorCode(key) => write!(formatter, "키 {key}에 빈 업종 코드가 있습니다"),
             Violation::KeyOverCapacity { key, stocks } => write!(formatter, "키 {key}의 등록 항목이 {stocks}개로 한 키의 몫 {KEY_CAPACITY}개를 넘습니다"),
             Violation::SpareHoldsWork(key) => write!(formatter, "예비 키 {key}에 종목, 업종, 시장 단위 타입, REST 작업이 있습니다"),
-            Violation::MarketTypeCount { market_type, keys } => write!(formatter, "시장 단위 타입 {market_type}이 {keys}개 키에 있습니다. 수집 키 하나에만 있어야 합니다"),
+            Violation::MarketTypeCount { market_type, keys } => write!(formatter, "시장 단위 타입 {market_type}이 {keys}개 키에 있습니다. 수신 키 하나에만 있어야 합니다"),
             Violation::SectorTypesMismatch { key } => write!(formatter, "키 {key}의 업종 코드 목록과 0J·0U 배정이 맞지 않습니다"),
         }
     }

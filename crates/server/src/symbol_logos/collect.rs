@@ -192,14 +192,14 @@ pub async fn collect_day(folder: &LogoFolder, client: &LogoClient, listed: &Dire
             attempts.stop(today);
         }
         if let Err(error) = folder.save_attempts(&attempts) {
-            tracing::error!(%error, "종목 로고 시도 기록을 저장하지 못해 오늘 수집을 멈춥니다");
+            tracing::error!(%error, "종목 로고 시도 기록을 저장하지 못해 오늘 받기를 멈춥니다");
             break;
         }
         if let Some(reason) = outcome.stopped {
-            tracing::error!(?reason, "종목 로고 수집을 오늘은 멈춥니다. 받은 로고는 그대로 씁니다");
+            tracing::error!(?reason, "종목 로고 받기를 오늘은 멈춥니다. 받은 로고는 그대로 씁니다");
             break;
         }
     }
-    tracing::info!(date = %today, stored = outcome.stored, missing = outcome.missing, failed = outcome.failed, "종목 로고 수집을 마쳤습니다");
+    tracing::info!(date = %today, stored = outcome.stored, missing = outcome.missing, failed = outcome.failed, "종목 로고 받기를 마쳤습니다");
     outcome
 }

@@ -161,7 +161,7 @@ impl fmt::Display for KeysError {
             KeysError::Malformed { path, detail } => write!(formatter, "키 목록 설정 형식이 틀렸습니다({}): {detail}", path.display()),
             KeysError::UnsupportedVersion(version) => write!(formatter, "키 목록 설정의 형식 버전 {version}은 지원하지 않습니다"),
             KeysError::EntryFields { key, detail } => write!(formatter, "키 {key:?}의 칸이 형식 버전과 맞지 않습니다: {detail}"),
-            KeysError::KisNeedsRestRole(key) => write!(formatter, "키 {key}는 한투 키라 역할이 rest여야 합니다. 한투는 실시간 수집과 예비를 맡지 않습니다"),
+            KeysError::KisNeedsRestRole(key) => write!(formatter, "키 {key}는 한투 키라 역할이 rest여야 합니다. 한투는 실시간 수신과 예비를 맡지 않습니다"),
             KeysError::BadName { name, detail } => write!(formatter, "키 이름 {name:?}을 쓸 수 없습니다: {detail}"),
             KeysError::DuplicateName(name) => write!(formatter, "키 이름 {name}이 겹칩니다"),
             KeysError::SpareCount(count) => write!(formatter, "예비 키는 정확히 하나여야 합니다({count}개)"),

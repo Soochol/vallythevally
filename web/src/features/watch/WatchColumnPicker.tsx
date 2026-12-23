@@ -49,7 +49,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchExtraColum
             head={{ title: "표시 열 설정" }}
             footer={hasMicro && microState === "disabled" ? (
               <p className="ui-pop-sub text-text-3">
-                수집기가 연결되지 않으면 프로그램·고래 열은 —로 표시됩니다.
+                공용 시세 자료를 받지 못하면 프로그램·고래 열은 —로 표시됩니다.
               </p>
             ) : undefined}
           >

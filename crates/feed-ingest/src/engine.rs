@@ -142,7 +142,7 @@ impl Engine {
                 self.apply(plan).await;
             }
             SessionEvent::Blocked(reason) => {
-                tracing::warn!(key = %name.0, ?reason, "수집 키가 막혀 종목을 옮긴다");
+                tracing::warn!(key = %name.0, ?reason, "수신 키가 막혀 종목을 옮긴다");
                 let plan = self.pool.key_failed(&name, &*self.serves);
                 self.apply(plan).await;
             }

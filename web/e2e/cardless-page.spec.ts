@@ -78,7 +78,7 @@ const WORK_VIEWS: readonly CardlessView[] = [
 
 const OPS_VIEWS: readonly CardlessView[] = [
   { name: "운영 서비스 상태", open: openOps("서비스 상태", ".ops-columns"), boxes: ".sys-card", titles: ["page-frame-title", "page-part-title"], dividers: 0 },
-  { name: "운영 수집 현황판", open: openOps("수집 현황판", "[aria-labelledby=collector-keys]"), boxes: ".sys-card:not([aria-labelledby=collector-today]), .collector-change", titles: ["page-frame-title", "page-part-title"], dividers: 0 },
+  { name: "운영 시세 수신 현황판", open: openOps("시세 수신 현황판", "[aria-labelledby=collector-keys]"), boxes: ".sys-card:not([aria-labelledby=collector-today]), .collector-change", titles: ["page-frame-title", "page-part-title"], dividers: 0 },
   { name: "운영 공지·메시지", open: openOps("공지·메시지", ".ops-broadcast"), boxes: ".ops-comm-card", titles: ["page-frame-title", "page-part-title"], dividers: 0 },
   { name: "운영 신고·제재", open: openOps("신고·제재", ".ops-moderation"), boxes: ".ops-comm-card", titles: ["page-frame-title", "page-part-title"], dividers: 0 },
   { name: "운영 요청사항", open: openOps("요청사항", ".rq-pane"), boxes: ".rq-list-top, .rq-pane", titles: ["page-frame-title"], dividers: 1 },

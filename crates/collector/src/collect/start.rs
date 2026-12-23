@@ -106,7 +106,7 @@ pub fn run_collector(config: &CollectorConfig, data_dir: PathBuf, items: &Items)
         };
         match execute(config, data_dir, items, injected, shutdown).await {
             Err(error) => {
-                eprintln!("collect: 수집기를 시작하지 못했습니다: {error}");
+                eprintln!("collect: 시세 수신을 시작하지 못했습니다: {error}");
                 ExitCode::FAILURE
             }
             Ok(finish) => {

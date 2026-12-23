@@ -408,7 +408,7 @@ fn bad_names_and_repeated_names_are_refused() {
     let mut repeated = good_entries(&files);
     repeated.push(repeated[0].clone());
     assert!(matches!(files.load(repeated, &Variables::new()), Err(KeysError::DuplicateName(name)) if name.as_str() == "collect-01"));
-    for bad in ["Collect-01", "collect_01", "수집", ""] {
+    for bad in ["Collect-01", "collect_01", "수신", ""] {
         let mut entries = good_entries(&files);
         entries[0]["name"] = json!(bad);
         assert!(matches!(files.load(entries, &Variables::new()), Err(KeysError::BadName { .. })), "{bad:?}");
@@ -738,15 +738,15 @@ fn the_alert_for_excluded_stocks_counts_the_keys_needed_rounded_up() {
     let plan = plan(&identities(3), &universe_of(600), &BTreeMap::new());
     assert_eq!(
         plan.alerts,
-        ["등록할 종목 600개가 수집 키 3개의 몫 570개를 넘어 종목코드 순서로 30개(000571~000600)를 제외했습니다. 수집 키가 4개 필요합니다"]
+        ["등록할 종목 600개가 수신 키 3개의 몫 570개를 넘어 종목코드 순서로 30개(000571~000600)를 제외했습니다. 수신 키가 4개 필요합니다"]
     );
     let exact = self::plan(&identities(3), &universe_of(760), &BTreeMap::new());
     assert_eq!(
         exact.alerts,
-        ["등록할 종목 760개가 수집 키 3개의 몫 570개를 넘어 종목코드 순서로 190개(000571~000760)를 제외했습니다. 수집 키가 4개 필요합니다"]
+        ["등록할 종목 760개가 수신 키 3개의 몫 570개를 넘어 종목코드 순서로 190개(000571~000760)를 제외했습니다. 수신 키가 4개 필요합니다"]
     );
     let one_over = self::plan(&identities(3), &universe_of(761), &BTreeMap::new());
-    assert!(one_over.alerts[0].ends_with("수집 키가 5개 필요합니다"), "{:?}", one_over.alerts);
+    assert!(one_over.alerts[0].ends_with("수신 키가 5개 필요합니다"), "{:?}", one_over.alerts);
 }
 
 #[test]

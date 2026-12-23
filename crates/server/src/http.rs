@@ -481,7 +481,7 @@ impl<'a> SourceReads<'a> {
     }
 
     fn collected_directory(&self) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {
-        self.symbols.updates().borrow().clone().ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "수집기가 아직 종목 사전을 만들지 않았습니다"))
+        self.symbols.updates().borrow().clone().ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotPrepared, "종목 사전이 아직 준비되지 않았습니다"))
     }
 
     pub(crate) async fn ready_directory(&self, failure: impl Fn(BarError) -> ApiFailure) -> Result<Arc<crate::symbols::Directory>, ApiFailure> {

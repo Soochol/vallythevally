@@ -298,7 +298,7 @@ struct KisLauncher {
 
 impl Launcher for KisLauncher {
     fn launch(&self, _: &KeyName) -> io::Result<Spawned> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "수집 자식은 띄우지 않는다"))
+        Err(io::Error::new(io::ErrorKind::Unsupported, "수신 자식은 띄우지 않는다"))
     }
 
     fn launch_shared(&self, key: &KeyName, launch: &SharedLaunch) -> io::Result<Spawned> {

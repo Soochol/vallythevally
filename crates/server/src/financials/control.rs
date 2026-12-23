@@ -214,7 +214,7 @@ impl UpdateControl {
     pub(super) async fn finish_company(&self, corp: &str, result: &Result<Collection, Interrupt>) {
         let mut run = self.run.lock().await;
         if let Err(Interrupt::Failure(failure)) = *result {
-            tracing::warn!(?failure, "재무 자료를 수집하지 못했습니다");
+            tracing::warn!(?failure, "재무 자료를 받지 못했습니다");
             run.company_failures.insert(corp.into(), failure);
         }
     }

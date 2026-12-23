@@ -242,7 +242,7 @@ async fn daytime_window_samples_0845_to_1545_deduplicates_and_stops_price_calls_
     tick(&job, &rest, &shared, &clock).await;
     assert_eq!(kis.count_tr("FHMIF10000000"), price_calls_at_1545, "15:46에는 선물 현재가를 부르지 않는다");
     assert_eq!(kis.count_tr("FHKIF03020200"), minute_calls_at_1545, "15:46에는 선물 분봉을 부르지 않는다");
-    assert_eq!(kis.count_tr("FHPTJ04030000"), flow_calls_at_1545 + 1, "15:46에도 선물 수급은 계속 수집한다");
+    assert_eq!(kis.count_tr("FHPTJ04030000"), flow_calls_at_1545 + 1, "15:46에도 선물 수급은 계속 수신한다");
 
     let samples = read_samples(&shared);
     let price_times: Vec<i64> = samples

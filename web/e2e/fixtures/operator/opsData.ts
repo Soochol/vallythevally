@@ -98,7 +98,7 @@ export const SAMPLE_COLLECTOR_STATUS: CollectorStatus = {
   phase: "collecting",
   today: { planned_stocks: 2600, receiving_stocks: 2380, register_failed_batches: 1, disconnected_stocks: 190, handed_off_stocks: 30, excluded_stocks: 12 },
   keys: [
-    { name: "수집-01", app_key_hash_prefix: "a1b2c3d4", role: "collecting", state: "receiving", stocks: 190, messages_per_second: 412.5, register_failures: 0, restarts: 0, rest: { planned_jobs: 0, finished_jobs: 0 } },
+    { name: "수신-01", app_key_hash_prefix: "a1b2c3d4", role: "collecting", state: "receiving", stocks: 190, messages_per_second: 412.5, register_failures: 0, restarts: 0, rest: { planned_jobs: 0, finished_jobs: 0 } },
   ],
   universe_changes: { added: [], removed: [], renamed: [], halt_started: [], halt_lifted: [] },
   observation_day: { verdict: "observed", reasons: ["평일이고 공휴일이 아니다"] },

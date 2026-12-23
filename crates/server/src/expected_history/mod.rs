@@ -65,15 +65,15 @@ async fn expected_history<H: CollectedHost>(
             }
         };
         let (expected_res, vi_res, live_sessions) = tokio::join!(expected_fut, vi_fut, live_fut);
-        let expected_slice = expected_res.map_err(|e| internal_error("예상체결 수집 이력을 읽지 못했습니다", e))?;
-        let vi_slice = vi_res.map_err(|e| internal_error("VI 수집 이력을 읽지 못했습니다", e))?;
+        let expected_slice = expected_res.map_err(|e| internal_error("예상체결 이력을 읽지 못했습니다", e))?;
+        let vi_slice = vi_res.map_err(|e| internal_error("VI 이력을 읽지 못했습니다", e))?;
 
         let ticks_slice = if needs_closing_tail_ticks(ctx, &expected_slice.snapshots) {
             Some(
                 collected
                     .ticks_day(paths.clone(), stock, day, &date_str, None, now)
                     .await
-                    .map_err(|e| internal_error("체결 수집 이력을 읽지 못했습니다", e))?,
+                    .map_err(|e| internal_error("체결 이력을 읽지 못했습니다", e))?,
             )
         } else {
             None
@@ -86,7 +86,7 @@ async fn expected_history<H: CollectedHost>(
             let ticks_slice = collected
                 .ticks_day(paths, stock, day, &date_str, None, now)
                 .await
-                .map_err(|e| internal_error("체결 수집 이력을 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("체결 이력을 읽지 못했습니다", e))?;
             apply_tick_outcomes(&mut prepared, &ticks_slice.snapshots, day, now);
         }
         Ok(Json(finalize_day(stock, day, now, prepared)))

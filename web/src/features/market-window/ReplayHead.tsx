@@ -4,7 +4,7 @@ import type { WindowReplayActions } from "../book-replay/useWindowReplayActions"
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { EmptyState } from "../overlay/State";
 
-export const REPLAY_GAP_TITLE = "호가 수집이 끊긴 구간입니다";
+export const REPLAY_GAP_TITLE = "호가 자료가 끊긴 구간입니다";
 
 export function ReplayGapEmpty({ at, gap, actions }: { readonly at: UnixSeconds | null; readonly gap: ReplayGap | undefined; readonly actions: WindowReplayActions | null }) {
   const jumps = at !== null && gap !== undefined ? gapJumps(at, gap) : null;

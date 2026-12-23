@@ -490,7 +490,7 @@ test("홈 오른쪽 위 설정 메뉴에서 단축키와 시스템 설정이 열
   await expect(settings).toHaveCount(0);
 });
 
-test("수집 현황판 헤더 오른쪽 끝에 설정 메뉴가 있고 단축키 설정이 열린다", async ({ page, scenario }) => {
+test("시세 수신 현황판 헤더 오른쪽 끝에 설정 메뉴가 있고 단축키 설정이 열린다", async ({ page, scenario }) => {
   scenario.reply("/api/collector/access", { body: { access: "allowed" } });
   scenario.reply("/api/collector/status", {
     body: {
@@ -512,7 +512,7 @@ test("수집 현황판 헤더 오른쪽 끝에 설정 메뉴가 있고 단축키
   scenario.reply("/api/collector/disk", { body: { sent_at: "2026-11-09T10:00:00+09:00", disk: { filesystem: { free_bytes: 800 * 1024 ** 3, total_bytes: 2048 * 1024 ** 3 }, raw: [], store: [] } } });
   await page.goto("/collector");
   const header = page.locator("main header");
-  await expect(header.getByRole("heading", { name: "수집 현황판" })).toBeVisible();
+  await expect(header.getByRole("heading", { name: "시세 수신 현황판" })).toBeVisible();
   const avatar = header.getByTestId("account-menu-button");
   await expect(avatar).toBeVisible();
   const headerBox = (await header.boundingBox())!;

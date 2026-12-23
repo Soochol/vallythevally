@@ -531,7 +531,7 @@ async fn ac8_expiry_day_rolls_over_from_near_month_at_1759_to_next_quarterly_at_
     let written = wait_for_file_lines(&shared, expiry_day, 1).await;
 
     let _ = stop.send(true);
-    tokio::time::timeout(WAIT, task).await.expect("수집기가 종료되어야 한다").unwrap();
+    tokio::time::timeout(WAIT, task).await.expect("시세 수신 프로그램이 종료되어야 한다").unwrap();
 
     assert_eq!(written.len(), 1);
     match &written[0].value {
@@ -593,7 +593,7 @@ async fn ac9_closed_nights_never_open_websocket_or_write_samples() {
 
         tokio::time::sleep(Duration::from_millis(50)).await;
         let _ = stop.send(true);
-        tokio::time::timeout(WAIT, task).await.expect("닫힌 밤 수집기가 종료되어야 한다").unwrap();
+        tokio::time::timeout(WAIT, task).await.expect("닫힌 밤 시세 수신 프로그램이 종료되어야 한다").unwrap();
 
         assert_eq!(connector.attempts(), 0, "{label}");
         assert!(read_day_samples(&shared, date).is_empty(), "{label}");

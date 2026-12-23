@@ -53,10 +53,10 @@ pub async fn execute_with_shutdown(config: RunConfig, clock: Clock, symbol_poll:
     };
     let folder = LogoFolder::in_shared(&shared_dir);
     let (symbols, symbols_task) = watch_symbols(shared_dir, symbol_poll, stopped.clone());
-    tracing::info!(folder = %folder.root().display(), "종목 로고 수집 프로세스를 시작했습니다");
+    tracing::info!(folder = %folder.root().display(), "종목 로고 프로세스를 시작했습니다");
     run_loop(clock, symbols, folder, client, LogoSchedule { collect_at: COLLECT_AT, spacing }, stopped).await;
     symbols_task.abort();
-    tracing::info!("종목 로고 수집 프로세스를 끝냅니다");
+    tracing::info!("종목 로고 프로세스를 끝냅니다");
     ExitCode::SUCCESS
 }
 

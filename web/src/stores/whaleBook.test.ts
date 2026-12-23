@@ -189,7 +189,7 @@ test("WhaleBook은 1천만 실시간 틱 2000건 유입 뒤에도 장 초반 1�
   unsub();
 });
 
-test("로컬→수집기 승격으로 ID가 커지거나 재시작 후 snapMaxId>=maxEventId여도 epoch을 올린다", () => {
+test("로컬→공용 자료 승격으로 ID가 커지거나 재시작 후 snapMaxId>=maxEventId여도 epoch을 올린다", () => {
   const stream = { emit: null as ((event: WhaleSocketEvent) => void) | null };
   const book = new WhaleBook({
     subscribeWhales: (cb) => {

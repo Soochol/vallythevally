@@ -479,9 +479,9 @@ export const NOTE_LABELS: Readonly<Record<CoverageNote, string>> = {
   young: "상장 초기·자료 부족",
   held: "수정주가 불일치로 보류",
   retention: "분봉 보관 기간 밖",
-  before: "수집 전",
-  gap: "수집 끊김",
-  notCollected: "수집 대상 아님",
+  before: "자료 받기 전",
+  gap: "자료 끊김",
+  notCollected: "자료 받는 대상 아님",
   pending: "계산 대기",
 };
 

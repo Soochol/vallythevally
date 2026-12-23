@@ -150,7 +150,7 @@ test("1분봉에서 계층별 CVD와 프로그램 수급을 추가하고 실시�
   expect(programRequests.length).toBe(programCountBefore);
 });
 
-test("수집 폴더 미설정과 일봉 전환 시 깔끔한 상태 문구를 보인다", async ({ page }) => {
+test("자료 폴더 미설정과 일봉 전환 시 깔끔한 상태 문구를 보인다", async ({ page }) => {
   await page.goto("/?symbol=005930&period=1m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -161,7 +161,7 @@ test("수집 폴더 미설정과 일봉 전환 시 깔끔한 상태 문구를 �
 
   const cvdRow = page.locator("[data-indicator-row]").filter({ hasText: "계층별 CVD" });
   await expect(cvdRow).toHaveCount(1);
-  await expect(cvdRow).toContainText("수집 폴더 미설정");
+  await expect(cvdRow).toContainText("자료 폴더 미설정");
 
   await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

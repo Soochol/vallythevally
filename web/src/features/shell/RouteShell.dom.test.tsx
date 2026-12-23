@@ -159,7 +159,7 @@ test("signedOutRedirect 경로는 데스크톱 signed_out에서 /home으로 이�
             path="/collector"
             element={
               <RouteShell signedOutRedirect overlaysEnabled={false}>
-                <div>수집 현황판</div>
+                <div>시세 수신 현황판</div>
               </RouteShell>
             }
           />
@@ -171,7 +171,7 @@ test("signedOutRedirect 경로는 데스크톱 signed_out에서 /home으로 이�
   );
 
   const { rerender } = render(renderCollector());
-  expect(screen.getByText("수집 현황판")).toBeTruthy();
+  expect(screen.getByText("시세 수신 현황판")).toBeTruthy();
 
   useAccountStore.setState({ status: { state: "signed_out" }, loginFailure: null });
   rerender(renderCollector());
@@ -201,7 +201,7 @@ test("모바일 signedOutRedirect 경로는 /로 이동하고 일반 경로는 �
             path="/collector"
             element={
               <RouteShell signedOutRedirect overlaysEnabled={false}>
-                <div>수집 현황판</div>
+                <div>시세 수신 현황판</div>
               </RouteShell>
             }
           />
@@ -266,7 +266,7 @@ test("데스크톱 signed_out은 /에서 /home으로 이동해 로그인 단추�
   }
 });
 
-test("F57 키 주인 대화상자는 홈·수집 현황판에서는 뜨지 않고 작업 화면에서 뜬다", () => {
+test("F57 키 주인 대화상자는 홈·시세 수신 현황판에서는 뜨지 않고 작업 화면에서 뜬다", () => {
   stubSystemEndpoints();
   direct.enabled = true;
   sessionStorage.clear();

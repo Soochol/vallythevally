@@ -105,7 +105,7 @@ pub async fn serve(socket: BoundSocket, control: Arc<Control>) {
                 });
             }
             Err(error) => {
-                tracing::warn!(%error, "재무 수집 소켓 연결을 받지 못했습니다");
+                tracing::warn!(%error, "재무 자료 소켓 연결을 받지 못했습니다");
                 tokio::time::sleep(Duration::from_secs(1)).await;
             }
         }

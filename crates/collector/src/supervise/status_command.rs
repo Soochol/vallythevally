@@ -128,7 +128,7 @@ fn table(header: &[&str], rows: &[Vec<String>]) -> String {
 
 pub fn render(sent_at: &str, status: &DaemonStatus) -> String {
     let today = &status.today;
-    let mut text = format!("수집 상태 {} · {} · {sent_at}\n", status.date, status.phase.label());
+    let mut text = format!("시세 수신 상태 {} · {} · {sent_at}\n", status.date, status.phase.label());
     text += &format!(
         "계획 {} · 받는 중 {} · 등록 실패 {}묶음 · 끊김 {} · 인계됨 {} · 제외 {} (종목 수)\n",
         today.planned_stocks, today.receiving_stocks, today.register_failed_batches, today.disconnected_stocks, today.handed_off_stocks, today.excluded_stocks
@@ -246,7 +246,7 @@ mod tests {
             ..DaemonStatus::default()
         };
         let text = render("2026-11-18T09:00:05+09:00", &status);
-        assert!(text.starts_with("수집 상태 20261118 · 장중 수집 · "), "{text}");
+        assert!(text.starts_with("시세 수신 상태 20261118 · 장중 수신 · "), "{text}");
         assert!(text.contains("계획 6 · 받는 중 3"), "{text}");
         let key_line = text.lines().find(|line| line.starts_with("collect-01")).unwrap();
         assert!(key_line.contains("1a2b3c4d") && key_line.contains("받는 중") && key_line.contains("10.0"), "{key_line}");

@@ -57,7 +57,7 @@ pub fn start_from_config(state: Arc<AppState>, config: &crate::config::Config) {
             config.etf_call_spacing,
         );
     } else {
-        tracing::info!("VALLY_ETF_COLLECT=off로 ETF 수집을 끄고 폴더만 읽습니다");
+        tracing::info!("VALLY_ETF_COLLECT=off로 ETF 자료 받기를 끄고 폴더만 읽습니다");
         start_folder_reader(state, config.etf_pdf_dir.clone(), config.etf_shares_dir.clone());
     }
 }
@@ -498,7 +498,7 @@ async fn changes<H: EtfHost>(State(st): State<Arc<H>>, Path(code): Path<String>,
         return Err(ApiFailure::bad_request("before는 after보다 앞선 날짜여야 합니다"));
     }
     let collection = collection_of(&st, code).await;
-    history::changes(code, &collection, before, after).map(Json).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, format!("{}의 {before}·{after} 수집본이 없습니다", code.as_str())))
+    history::changes(code, &collection, before, after).map(Json).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, format!("{}의 {before}·{after} 자료가 없습니다", code.as_str())))
 }
 
 async fn accumulation<H: EtfHost>(

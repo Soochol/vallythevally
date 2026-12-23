@@ -103,7 +103,7 @@ impl AlertRouter {
             }
             match rule.sink.send(message).await {
                 Ok(()) => any_delivered = true,
-                Err(failure) => tracing::warn!(sink = rule.sink.name(), %failure, "수집 경보를 텔레그램으로 보내지 못했습니다"),
+                Err(failure) => tracing::warn!(sink = rule.sink.name(), %failure, "시세 수신 경보를 텔레그램으로 보내지 못했습니다"),
             }
         }
         any_delivered

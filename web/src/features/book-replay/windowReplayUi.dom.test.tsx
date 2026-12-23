@@ -94,8 +94,8 @@ test("복기 중에는 별도 열 머리 없이 바닥 가운데 시계 자리�
       expect(clock.getAttribute("data-second")).toBe(String(unixKst("09:04:59")));
       expect(clock.textContent).toBe("09:04:59");
       expect(clock.hasAttribute("data-gap")).toBe(false);
-      expect(clock.getAttribute("title")).toMatch(/^수집 호가 11\/09 09:04:59 · 매도\/매수 \d+\.\d{2}$/);
-      expect(root.textContent).not.toContain("수집 호가");
+      expect(clock.getAttribute("title")).toMatch(/^복기 호가 11\/09 09:04:59 · 매도\/매수 \d+\.\d{2}$/);
+      expect(root.textContent).not.toContain("복기 호가");
     }
   });
   view.client.clear();
@@ -144,7 +144,7 @@ test("수량 입력은 잠금 줄로 바뀌었다 돌아와도 그대로다", as
   view.client.clear();
 });
 
-test("수집이 끊긴 구간에서는 구간과 앞뒤 보기 단추를 보이고 누르면 그 분의 끝 시각으로 옮긴다", async () => {
+test("자료가 끊긴 구간에서는 구간과 앞뒤 보기 단추를 보이고 누르면 그 분의 끝 시각으로 옮긴다", async () => {
   setup();
   const view = renderWithProviders(<><BookWindow id={windowId("book")} /><OrderWindow id={windowId("order")} /></>);
   await screen.findAllByTestId("price-ladder");
@@ -153,7 +153,7 @@ test("수집이 끊긴 구간에서는 구간과 앞뒤 보기 단추를 보이�
 
   await waitFor(() => {
     for (const root of [bookWindow(), orderWindow()]) {
-      expect(within(root).getByText("호가 수집이 끊긴 구간입니다")).not.toBeNull();
+      expect(within(root).getByText("호가 자료가 끊긴 구간입니다")).not.toBeNull();
       expect(within(root).getByTestId("replay-gap-range").textContent).toBe("09:30 ~ 09:46");
       expect(within(root).getByTestId("replay-gap-before").textContent).toBe("09:29 보기");
       expect(within(root).getByTestId("replay-gap-after").textContent).toBe("09:46 보기");

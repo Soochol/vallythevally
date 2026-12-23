@@ -68,7 +68,7 @@ struct FakeTransport(Arc<FakeKiwoom>);
 
 impl Transport for FakeTransport {
     fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
-        assert_eq!(request.api_id.as_str(), "au10001", "수집기는 토큰 발급 말고는 REST를 부르지 않는다");
+        assert_eq!(request.api_id.as_str(), "au10001", "시세 수신 프로그램은 토큰 발급 말고는 REST를 부르지 않는다");
         let number = {
             let mut issued = self.0.issued.lock().unwrap();
             issued.push((Instant::now(), request.body.expose().clone()));

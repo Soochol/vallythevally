@@ -42,13 +42,13 @@ export const REPLAY_REASON = {
   inProgress: "아직 진행 중인 봉입니다",
   dayNotCollected: HISTORY_EDGE_TITLE.missingDay,
   symbolNotCollected: HISTORY_EDGE_TITLE.noSymbolData,
-  afterLastCovered: "아직 수집되지 않은 구간입니다",
-  beforeFirstCovered: "이 시각의 수집 호가가 없습니다",
-  gap: "수집이 끊긴 시각입니다",
-  loading: "수집 호가를 불러오는 중입니다",
+  afterLastCovered: "아직 자료가 없는 구간입니다",
+  beforeFirstCovered: "이 시각의 호가가 없습니다",
+  gap: "자료가 끊긴 시각입니다",
+  loading: "복기 호가를 불러오는 중입니다",
   tradesLoading: "체결을 불러오는 중입니다",
   programLoading: "프로그램 매매를 불러오는 중입니다",
-  failed: "수집 호가를 불러오지 못했습니다",
+  failed: "복기 호가를 불러오지 못했습니다",
 } as const;
 
 export function isReplayGap(replay: ReplayView): boolean {

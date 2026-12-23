@@ -167,7 +167,7 @@ pub fn board_from(shared: &crate::shared_data::SharedData, catalog: &crate::kiwo
     let directory = match (symbols.is_empty(), directory) {
         (true, _) => None,
         (false, Some(directory)) => Some(directory),
-        (false, None) => return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "수집기가 아직 종목 사전을 만들지 않았습니다")),
+        (false, None) => return Err(ApiFailure::new(crate::api::ApiErrorCode::NotPrepared, "종목 사전이 아직 준비되지 않았습니다")),
     };
     Ok(board_in(shared, &params, Wanted { document, catalog, symbols, directory }))
 }

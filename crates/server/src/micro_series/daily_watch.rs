@@ -107,12 +107,12 @@ pub(super) async fn program_series_daily<H: CollectedHost>(
             let (collected, program_minutes) = cache
                 .load_program_minutes(st, paths.clone(), stock, today, &today_str, now)
                 .await
-                .map_err(|e| internal_error("수집 프로그램 자료를 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("프로그램 자료를 읽지 못했습니다", e))?;
             if collected && !program_minutes.is_empty() {
                 let (_, tick_minutes) = cache
                     .load_tick_minutes(st, paths, stock, today, &today_str, now)
                     .await
-                    .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
+                    .map_err(|e| internal_error("체결 자료를 읽지 못했습니다", e))?;
                 if let Some(live_today) = DailyProgramInput::from_live_day(today, &program_minutes, &tick_minutes) {
                     by_day.insert(today, live_today);
                 }
@@ -164,12 +164,12 @@ async fn program_series_daily_fallback<H: CollectedHost>(
         let (collected, program_minutes) = cache
             .load_program_minutes(st, paths.clone(), stock, today, &today_str, now)
             .await
-            .map_err(|e| internal_error("수집 프로그램 자료를 읽지 못했습니다", e))?;
+            .map_err(|e| internal_error("프로그램 자료를 읽지 못했습니다", e))?;
         if collected && !program_minutes.is_empty() {
             let (_, tick_minutes) = cache
                 .load_tick_minutes(st, paths.clone(), stock, today, &today_str, now)
                 .await
-                .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("체결 자료를 읽지 못했습니다", e))?;
             if let Some(today_input) = DailyProgramInput::from_live_day(today, &program_minutes, &tick_minutes) {
                 inputs.push(today_input);
             }
@@ -184,7 +184,7 @@ async fn program_series_daily_fallback<H: CollectedHost>(
             .collected
             .program_days(paths, stock, now)
             .await
-            .map_err(|e| internal_error("프로그램 수집 날짜 목록을 읽지 못했습니다", e))?;
+            .map_err(|e| internal_error("프로그램 날짜 목록을 읽지 못했습니다", e))?;
         if available.is_empty() { MicroSeriesState::NotCollected } else { MicroSeriesState::Ready }
     } else {
         MicroSeriesState::NotCollected
@@ -217,8 +217,8 @@ async fn latest_store_date<H: CollectedHost>(st: &H, paths: &CollectorPaths) -> 
     let store = Arc::clone(st.services().collected.store());
     let dates = tokio::task::spawn_blocking(move || store.available_dates(&hoga_dir))
         .await
-        .map_err(|e| internal_error("수집 저장소 날짜 확인 작업이 실패했습니다", e))?
-        .map_err(|e| internal_error("수집 저장소 날짜 목록을 읽지 못했습니다", e))?;
+        .map_err(|e| internal_error("시세 저장소 날짜 확인 작업이 실패했습니다", e))?
+        .map_err(|e| internal_error("시세 저장소 날짜 목록을 읽지 못했습니다", e))?;
     Ok(dates.iter().rev().find_map(|raw| KstDate::parse_yyyymmdd(raw)))
 }
 
@@ -245,10 +245,10 @@ async fn fallback_raw_program_net<H: CollectedHost>(
         .collected
         .program_days(paths.clone(), stock, now)
         .await
-        .map_err(|e| internal_error("프로그램 수집 날짜 목록을 읽지 못했습니다", e))?;
+        .map_err(|e| internal_error("프로그램 날짜 목록을 읽지 못했습니다", e))?;
     for date_str in available.iter().rev() {
         let Some(date) = KstDate::parse_yyyymmdd(date_str) else {
-            return Err(internal_error("프로그램 수집 날짜 형식이 잘못되었습니다", date_str));
+            return Err(internal_error("프로그램 날짜 형식이 잘못되었습니다", date_str));
         };
         if let Some((sum_date, value)) = summary_program
             && sum_date >= date
@@ -258,7 +258,7 @@ async fn fallback_raw_program_net<H: CollectedHost>(
         let (_, minutes) = cache
             .load_program_minutes(st, paths.clone(), stock, date, date_str, now)
             .await
-            .map_err(|e| internal_error("수집 프로그램 자료를 읽지 못했습니다", e))?;
+            .map_err(|e| internal_error("프로그램 자료를 읽지 못했습니다", e))?;
         if let Some(last) = minutes.last() {
             return Ok(Some(last.net_buy_amount_million_won as f64));
         }
@@ -289,10 +289,10 @@ async fn fallback_raw_whale_net<H: CollectedHost>(
         .collected
         .ticks_days(paths.clone(), stock, now)
         .await
-        .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
+        .map_err(|e| internal_error("체결 날짜 목록을 읽지 못했습니다", e))?;
     for date_str in available.iter().rev() {
         let Some(date) = KstDate::parse_yyyymmdd(date_str) else {
-            return Err(internal_error("체결 수집 날짜 형식이 잘못되었습니다", date_str));
+            return Err(internal_error("체결 날짜 형식이 잘못되었습니다", date_str));
         };
         if let Some((sum_date, value)) = summary_whale
             && sum_date >= date
@@ -302,7 +302,7 @@ async fn fallback_raw_whale_net<H: CollectedHost>(
         let (_, minutes) = cache
             .load_tick_minutes(st, paths.clone(), stock, date, date_str, now)
             .await
-            .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
+            .map_err(|e| internal_error("체결 자료를 읽지 못했습니다", e))?;
         if !minutes.is_empty() {
             return Ok(Some(minutes.iter().map(|bucket| bucket.whale_won).sum::<i128>() as f64 / WON_PER_MILLION));
         }
@@ -336,14 +336,14 @@ pub(super) async fn watch_micro<H: CollectedHost>(
             let (prog_collected, prog_minutes) = cache
                 .load_program_minutes(st, paths.clone(), stock, today, &today_str, now)
                 .await
-                .map_err(|e| internal_error("수집 프로그램 자료를 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("프로그램 자료를 읽지 못했습니다", e))?;
             if prog_collected {
                 today_program.insert(stock, prog_minutes.last().map(|bucket| bucket.net_buy_amount_million_won as f64));
             }
             let (tick_collected, tick_minutes) = cache
                 .load_tick_minutes(st, paths.clone(), stock, today, &today_str, now)
                 .await
-                .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
+                .map_err(|e| internal_error("체결 자료를 읽지 못했습니다", e))?;
             if tick_collected {
                 today_whale.insert(
                     stock,

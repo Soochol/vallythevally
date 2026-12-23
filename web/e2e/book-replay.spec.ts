@@ -178,7 +178,7 @@ test("호가 복기를 켜고 봉을 가리키면 10호가창이 그 봉의 수�
   await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-view", "replay");
   await expect(bookWindow(page).getByTestId("footer-clock")).toHaveText("09:04:59");
   await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("data-second", String(at(9, 4) + 59));
-  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("title", "수집 호가 11/23 09:04:59 · 매도/매수 0.50");
+  await expect(bookWindow(page).getByTestId("footer-clock")).toHaveAttribute("title", "복기 호가 11/23 09:04:59 · 매도/매수 0.50");
   await expect(page.getByTestId("tick-replay-clock")).toHaveText("11/23 09:04:59");
   await expect(bookWindow(page).getByTestId("replay-venue")).toHaveCount(0);
   await expect(bookWindow(page).getByTestId("price-ladder")).toContainText("71,200");
@@ -485,7 +485,7 @@ test("오늘 마감 봉이 미수집이고 응답이 20초 넘었으면 곧바�
   await page.mouse.move(bar0905.x, bar0905.y);
   await frames(page);
   await pollSaved(() => requests).toBe(2);
-  await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("아직 수집되지 않은 구간입니다");
+  await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("아직 자료가 없는 구간입니다");
 
   await page.clock.fastForward(10_000);
   await page.mouse.move(bar0900.x, bar0900.y);
@@ -567,7 +567,7 @@ test("재조회가 실패해도 이미 받은 수집 호가는 유지되고 20�
   await (await failedResponse).finished();
   await frames(page);
   await pollSaved(() => requests).toBe(2);
-  await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("아직 수집되지 않은 구간입니다");
+  await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("아직 자료가 없는 구간입니다");
 
   await page.mouse.move(bar0900.x, bar0900.y);
   await frames(page);

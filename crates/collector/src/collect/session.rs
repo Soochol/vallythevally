@@ -105,13 +105,13 @@ impl Halt {
             Halt::Token(error) if error.failure().and_then(|failure| failure.detail()) == Some(CodeKey::Rest(8050)) => {
                 "키움 포털에서 지금 공인 IP가 등록돼 있는지 확인하세요. 반복 발급 잠금이면 포털에서 해제됐는지 확인하세요"
             }
-            Halt::Token(_) => "수집기 전용 앱키와 시크릿이 맞는지, 키움 포털의 계정 상태가 정상인지 확인하세요",
-            Halt::TokenState(_) => "토큰 파일을 확인하고 수집기를 다시 실행하세요",
-            Halt::Login(_) => "수집기 전용 키가 다른 프로세스와 겹치지 않는지, 앱키와 시크릿이 맞는지 확인하세요",
+            Halt::Token(_) => "시세 수신 전용 앱키와 시크릿이 맞는지, 키움 포털의 계정 상태가 정상인지 확인하세요",
+            Halt::TokenState(_) => "토큰 파일을 확인하고 시세 수신 프로그램을 다시 실행하세요",
+            Halt::Login(_) => "시세 수신 전용 키가 다른 프로세스와 겹치지 않는지, 앱키와 시크릿이 맞는지 확인하세요",
             Halt::Register(rejection) if rejection.category == Category::RealtimeCapacity => "등록 한도를 넘었습니다. --items의 종목 수를 줄여 다시 실행하세요",
             Halt::Register(_) => "--items의 종목 코드와 개수를 확인하세요. 같은 입력으로 다시 접속하면 같은 거절이 반복됩니다",
             Halt::Output(_) => "데이터 폴더의 디스크 공간과 권한을 확인하세요",
-            Halt::Protocol(_) => "데몬과 수집기의 프로토콜 버전이 같은지, 데몬이 명령을 형식대로 보내는지 확인하세요",
+            Halt::Protocol(_) => "데몬과 시세 수신 프로그램의 프로토콜 버전이 같은지, 데몬이 명령을 형식대로 보내는지 확인하세요",
         }
     }
 }
@@ -711,7 +711,7 @@ impl Session {
         self.live = true;
         self.set_state(SessionState::Live);
         self.events.live();
-        tracing::info!("수집을 시작합니다(LOGIN과 REG 완료)");
+        tracing::info!("수신을 시작합니다(LOGIN과 REG 완료)");
         Ok(())
     }
 

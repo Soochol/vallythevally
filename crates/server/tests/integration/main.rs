@@ -14,6 +14,7 @@ mod collected_flows;
 mod collector_board;
 mod company_records;
 mod contract;
+mod copy_words;
 mod e2e;
 mod etf;
 mod etf_accumulation;

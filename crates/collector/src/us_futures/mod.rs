@@ -175,9 +175,9 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
     runtime.block_on(async move {
         let (stop, stopped) = watch::channel(false);
         tokio::spawn(forward_termination_signals(stop));
-        tracing::info!(shared_dir = %shared_dir.display(), "미국 지수선물 수집을 시작했습니다");
+        tracing::info!(shared_dir = %shared_dir.display(), "미국 지수선물 수신을 시작했습니다");
         run_loop(FuturesCollector::new(client, shared_dir), Clock::system(), Schedule::default(), stopped).await;
-        tracing::info!("미국 지수선물 수집을 끝냅니다");
+        tracing::info!("미국 지수선물 수신을 끝냅니다");
     });
     runtime.shutdown_timeout(RUNTIME_STOP_LIMIT);
     ExitCode::SUCCESS

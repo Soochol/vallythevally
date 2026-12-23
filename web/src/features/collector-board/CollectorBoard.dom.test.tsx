@@ -28,8 +28,8 @@ const STATUS: CollectorStatus = {
   phase: "collecting",
   today: { planned_stocks: 2600, receiving_stocks: 2380, register_failed_batches: 1, disconnected_stocks: 190, handed_off_stocks: 30, excluded_stocks: 12 },
   keys: [
-    { name: "수집-01", app_key_hash_prefix: "a1b2c3d4", role: "collecting", state: "receiving", stocks: 190, messages_per_second: 412.5, register_failures: 0, restarts: 0, rest: { planned_jobs: 0, finished_jobs: 0 } },
-    { name: "수집-02", app_key_hash_prefix: "e5f6a7b8", role: "collecting", state: "disconnected", stocks: 190, messages_per_second: null, register_failures: 1, restarts: 3, rest: { planned_jobs: 8, finished_jobs: 5 } },
+    { name: "수신-01", app_key_hash_prefix: "a1b2c3d4", role: "collecting", state: "receiving", stocks: 190, messages_per_second: 412.5, register_failures: 0, restarts: 0, rest: { planned_jobs: 0, finished_jobs: 0 } },
+    { name: "수신-02", app_key_hash_prefix: "e5f6a7b8", role: "collecting", state: "disconnected", stocks: 190, messages_per_second: null, register_failures: 1, restarts: 3, rest: { planned_jobs: 8, finished_jobs: 5 } },
     { name: "예비-01", app_key_hash_prefix: "99aa00bb", role: "spare", state: "handed_off", stocks: 0, messages_per_second: 0, register_failures: 0, restarts: 0, rest: { planned_jobs: 0, finished_jobs: 0 } },
   ],
   universe_changes: {
@@ -42,7 +42,7 @@ const STATUS: CollectorStatus = {
   observation_day: { verdict: "observed", reasons: ["평일이고 공휴일이 아니다", "KRX 휴장일 목록에 없다"] },
   alerts: [
     { at: "2026-11-18T07:35:00+09:00", kind: "plan_note", message: "전날보다 종목이 3% 넘게 줄어 가장 최근 목록을 씁니다" },
-    { at: "2026-11-18T09:12:40+09:00", kind: "key_stopped", message: "수집-02 키가 멈췄습니다" },
+    { at: "2026-11-18T09:12:40+09:00", kind: "key_stopped", message: "수신-02 키가 멈췄습니다" },
   ],
 };
 
@@ -131,13 +131,13 @@ test("권한이 허용이면 메뉴 항목이 보이고 현황판에 모든 구�
   expect(within(panel).getByRole("status", { name: "감독 데몬" }).textContent).toContain("2026-11-18 09:30:12");
 
   const today = within(panel).getByRole("region", { name: "오늘의 요약" });
-  expect(today.textContent).toContain("2026-11-18 · 장중 수집");
+  expect(today.textContent).toContain("2026-11-18 · 장중 수신");
   for (const value of ["2,600", "2,380", "1", "190", "30", "12"]) expect(today.textContent).toContain(value);
 
   const keys = within(panel).getByRole("table", { name: "키별 상태" });
-  expect(within(keys).getByRole("row", { name: /수집-01/ }).textContent).toContain("받는 중");
-  expect(within(keys).getByRole("row", { name: /수집-01/ }).textContent).toContain("412.5");
-  expect(within(keys).getByRole("row", { name: /수집-02/ }).textContent).toContain("5 / 8");
+  expect(within(keys).getByRole("row", { name: /수신-01/ }).textContent).toContain("받는 중");
+  expect(within(keys).getByRole("row", { name: /수신-01/ }).textContent).toContain("412.5");
+  expect(within(keys).getByRole("row", { name: /수신-02/ }).textContent).toContain("5 / 8");
   expect(within(keys).getByRole("row", { name: /예비-01/ }).textContent).toContain("인계됨");
 
   const universe = within(panel).getByRole("region", { name: "종목 목록 변동" });
@@ -145,7 +145,7 @@ test("권한이 허용이면 메뉴 항목이 보이고 현황판에 모든 구�
   expect(universe.textContent).toContain("005930 삼성전자 → 삼성전자홀딩스");
   expect(within(universe).getByRole("list", { name: "종목 목록 안내" }).textContent).toContain("가장 최근 목록을 씁니다");
   expect(within(panel).getByRole("region", { name: "관측일 판단" }).textContent).toContain("KRX 휴장일 목록에 없다");
-  expect(within(panel).getByRole("list", { name: "경보 목록" }).textContent).toContain("수집-02 키가 멈췄습니다");
+  expect(within(panel).getByRole("list", { name: "경보 목록" }).textContent).toContain("수신-02 키가 멈췄습니다");
   const covTable = await within(panel).findByRole("table", { name: "날짜별 커버리지" });
   expect(covTable.textContent).toContain("2,588 / 2,600");
   expect(covTable.textContent).toContain("대조 실패");
@@ -158,20 +158,20 @@ test("권한이 꺼짐·없음이면 메뉴 항목이 없고 다시 열면 바�
   useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "general" } } });
   const offView = renderWithProviders(<SystemSettingsDialog />);
   await screen.findByRole("tab", { name: "화면" });
-  expect(screen.queryByRole("tab", { name: "수집 현황판" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "시세 수신 현황판" })).toBeNull();
   offView.client.clear();
   offView.unmount();
 
   api.setAccess("denied");
   const deniedView = renderWithProviders(<SystemSettingsDialog />);
   await screen.findByRole("tab", { name: "화면" });
-  expect(screen.queryByRole("tab", { name: "수집 현황판" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "시세 수신 현황판" })).toBeNull();
   deniedView.client.clear();
   deniedView.unmount();
 
   api.setAccess("allowed");
   const allowedView = renderWithProviders(<SystemSettingsDialog />);
-  expect(await screen.findByRole("tab", { name: "수집 현황판" })).toBeTruthy();
+  expect(await screen.findByRole("tab", { name: "시세 수신 현황판" })).toBeTruthy();
   allowedView.client.clear();
 });
 
@@ -185,7 +185,7 @@ test("권한이 없으면 /collector로 직접 열어도 현황판을 그리지 
     { route: "/collector" },
   );
   await waitFor(() => expect(screen.getByTestId("chart-home")).toBeTruthy());
-  expect(screen.queryByRole("heading", { name: "수집 현황판" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "시세 수신 현황판" })).toBeNull();
   deniedView.client.clear();
   deniedView.unmount();
 
@@ -196,7 +196,7 @@ test("권한이 없으면 /collector로 직접 열어도 현황판을 그리지 
     </Routes>,
     { route: "/collector" },
   );
-  expect(await screen.findByRole("heading", { name: "수집 현황판", level: 1 })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "시세 수신 현황판", level: 1 })).toBeTruthy();
   expect(await screen.findByRole("table", { name: "키별 상태" })).toBeTruthy();
   allowedView.client.clear();
 });
@@ -219,15 +219,15 @@ test("데몬 down·unresponsive 및 실시간 알림·브라우저 Notification 
   expect(band.getAttribute("data-judgment")).toBe("down");
 
   receiveCollectorDaemon("healthy", RECEIVED_AT);
-  expect(screen.queryByText(/수집 감독 데몬이/)).toBeNull();
+  expect(screen.queryByText("감독 데몬이 꺼졌습니다")).toBeNull();
   receiveCollectorDaemon("down", RECEIVED_AT);
-  expect(await screen.findByText("수집 감독 데몬이 꺼졌습니다")).toBeTruthy();
+  expect(await screen.findByText("감독 데몬이 꺼졌습니다")).toBeTruthy();
   expect(shown).toEqual([]);
 
   fireEvent.click(screen.getByRole("button", { name: "브라우저 알림 허용" }));
   await screen.findByText("브라우저 알림 켜짐");
   receiveCollectorDaemon("unresponsive", RECEIVED_AT);
-  expect(shown).toEqual(["수집 현황판|수집 감독 데몬이 응답하지 않습니다"]);
+  expect(shown).toEqual(["시세 수신 현황판|감독 데몬이 응답하지 않습니다"]);
 
   expect(screen.queryByRole("button", { name: /재시작|인계|멈춤|중지|시작|전환/ })).toBeNull();
 
@@ -266,19 +266,19 @@ test("커버리지 실패, 모르는 판단 값, 범위 밖 received_at 및 오�
     const api = serveCollector("allowed", statusPage("healthy", broken));
     useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "collector" } } });
     const recovered = renderWithProviders(<SystemSettingsDialog />);
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("수집 현황판을 그리지 못했습니다"));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("시세 수신 현황판을 그리지 못했습니다"));
 
     api.setStatus(statusPage("healthy"));
     fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("table", { name: "키별 상태" })).toBeTruthy();
-    expect(screen.queryByText("수집 현황판을 그리지 못했습니다")).toBeNull();
+    expect(screen.queryByText("시세 수신 현황판을 그리지 못했습니다")).toBeNull();
     recovered.client.clear();
   } finally {
     consoleSpy.mockRestore();
   }
 });
 
-test("공개 모드에서는 /v1/ops/collector/*를 호출하고 설정 대화상자에서 수집 현황판 메뉴와 /api/collector/access 호출을 숨긴다", async () => {
+test("공개 모드에서는 /v1/ops/collector/*를 호출하고 설정 대화상자에서 시세 수신 현황판 메뉴와 /api/collector/access 호출을 숨긴다", async () => {
   useServerModeStore.setState({ kind: "public", marketClosedToday: null });
   useAccountStore.setState({
     status: {
@@ -314,7 +314,7 @@ test("공개 모드에서는 /v1/ops/collector/*를 호출하고 설정 대화�
   useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "general" } } });
   const settings = renderWithProviders(<SystemSettingsDialog />);
   await screen.findByRole("tab", { name: "계정" });
-  expect(screen.queryByRole("tab", { name: "수집 현황판" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "시세 수신 현황판" })).toBeNull();
   expect(requested).not.toContain("/api/collector/access");
   settings.client.clear();
   settings.unmount();

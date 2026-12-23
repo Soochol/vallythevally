@@ -88,7 +88,7 @@ describe("체결이 없던 분", () => {
     });
   });
 
-  test("수집 체결이 없고 분봉에만 거래가 있는 분은 그 분봉의 가격과 거래량을 함께 쓴다", () => {
+  test("체결이 없고 분봉에만 거래가 있는 분은 그 분봉의 가격과 거래량을 함께 쓴다", () => {
     const session = tickSession([checkpoint(540, { price: 71_000, volume: 100 }), checkpoint(541, null)], [barAt(541, 71_200, 70)]);
     expect(project(session, 543 * 60, "tick").bars).toEqual([barAt(540, 71_000, 100), barAt(541, 71_200, 70)]);
   });

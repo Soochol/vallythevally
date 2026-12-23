@@ -88,17 +88,17 @@ impl OpsAlertKind {
             OpsAlertKind::RealtimeHalted { stalled_minutes, receiving, total, last_frame_at } => {
                 let last = last_frame_at.map_or_else(|| "기록 없음".to_owned(), |at| at.to_string());
                 format!(
-                    "[수집기] 실시간 시세가 {stalled_minutes}분째 들어오지 않습니다 | 수신 세션 {receiving}/{total} | 마지막 프레임 {last} | 시각 {now}"
+                    "[시세 수신] 실시간 시세가 {stalled_minutes}분째 들어오지 않습니다 | 수신 세션 {receiving}/{total} | 마지막 프레임 {last} | 시각 {now}"
                 )
             }
             OpsAlertKind::RealtimeRecovered { receiving, total } => {
-                format!("[수집기] 실시간 시세가 회복됐습니다 | 수신 세션 {receiving}/{total} | 시각 {now}")
+                format!("[시세 수신] 실시간 시세가 회복됐습니다 | 수신 세션 {receiving}/{total} | 시각 {now}")
             }
             OpsAlertKind::UpstreamDown { lanes_down } => {
-                format!("[수집기] 시세 원천이 응답하지 않습니다 | 중단 차선 {lanes_down}개 | 시각 {now}")
+                format!("[시세 수신] 시세 원천이 응답하지 않습니다 | 중단 차선 {lanes_down}개 | 시각 {now}")
             }
             OpsAlertKind::UpstreamRecovered => {
-                format!("[수집기] 시세 원천이 회복됐습니다 | 시각 {now}")
+                format!("[시세 수신] 시세 원천이 회복됐습니다 | 시각 {now}")
             }
         }
     }

@@ -91,7 +91,7 @@ test("복기 중 시가·고가·저가·기준가 카드는 그 시각의 값�
   }
 });
 
-test("수집이 끊긴 시각을 고르면 재생이 꺼지고 호가창에 끊긴 범위와 앞뒤 단추가 나오며 실시간 시계가 사라진다", async ({ page, scenario }) => {
+test("자료가 끊긴 시각을 고르면 재생이 꺼지고 호가창에 끊긴 범위와 앞뒤 단추가 나오며 실시간 시계가 사라진다", async ({ page, scenario }) => {
   await openPlan(page, scenario, withDays(GAP_SHAPE));
   await openExplore(page, "cell-0");
   await clickTimelineAtSecond(page, "cell-0", secOfDay(9, 7, 30));

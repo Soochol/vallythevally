@@ -898,7 +898,7 @@ impl Screener {
                 .await;
         }
         if screen.has_minute_lines() {
-            return Err(ApiFailure::screener_not_ready(ApiErrorReason::MinuteUnavailable, "분봉 조건은 수집 공용 자료가 있는 서버에서만 됩니다"));
+            return Err(ApiFailure::screener_not_ready(ApiErrorReason::MinuteUnavailable, "분봉 조건은 공용 자료가 있는 서버에서만 됩니다"));
         }
         self.ingest_daily_micro_and_sync_copy().await?;
         let micro_live = self.load_micro_live(now.kst_date()).await;
@@ -1052,7 +1052,7 @@ impl Screener {
         self.check_ready(&edition, need_day, now, from_shared_data_only)?;
         let observation = calendar.observation(now);
         let Some(snapshot) = shared.snapshot(observation, now.kst_date(), need_day) else {
-            return Err(ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, "공용 시세 스냅샷을 아직 받지 못했습니다. 수집 데몬이 오늘 첫 스냅샷을 쓴 뒤 다시 실행하세요"));
+            return Err(ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, "공용 시세 스냅샷을 아직 받지 못했습니다. 오늘 첫 스냅샷이 들어온 뒤 다시 실행하세요"));
         };
         if observation == Observation::Current && !Period::Day.bucket(now).is_confirmed_at(now) {
             shared.refuse_if_stale(&snapshot, now)?;
@@ -1142,7 +1142,7 @@ impl Screener {
         let SharedLiveRun { snapshot_run, daily_micro_stamp, observation, known, parsed_known } = run;
         let SnapshotRun { screen, keys, calendar, need_day, now, update_epoch, from_shared_data_only, micro_live } = snapshot_run;
         let Some(snapshot) = shared.snapshot(observation, now.kst_date(), need_day) else {
-            return Err(ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, "공용 시세 스냅샷을 아직 받지 못했습니다. 수집 데몬이 오늘 첫 스냅샷을 쓴 뒤 다시 실행하세요").into());
+            return Err(ApiFailure::new(api::ApiErrorCode::KiwoomUnavailable, "공용 시세 스냅샷을 아직 받지 못했습니다. 오늘 첫 스냅샷이 들어온 뒤 다시 실행하세요").into());
         };
         if observation == Observation::Current && !Period::Day.bucket(now).is_confirmed_at(now) {
             shared.refuse_if_stale(&snapshot, now)?;
@@ -1218,7 +1218,7 @@ impl Screener {
     async fn live_local(self: &Arc<Self>, run: LocalLiveRun) -> Result<ScreenerLive, LiveFailure> {
         let LocalLiveRun { screen, calendar, need_day, observation, now, update_epoch, from_shared_data_only, known, parsed_known } = run;
         if screen.has_minute_lines() {
-            return Err(ApiFailure::screener_not_ready(ApiErrorReason::MinuteUnavailable, "분봉 조건은 수집 공용 자료가 있는 서버에서만 됩니다").into());
+            return Err(ApiFailure::screener_not_ready(ApiErrorReason::MinuteUnavailable, "분봉 조건은 공용 자료가 있는 서버에서만 됩니다").into());
         }
         let micro_live = self.load_micro_live(now.kst_date()).await;
         let uses_micro = !screen.micros.is_empty();
@@ -1296,7 +1296,7 @@ impl Screener {
                 return Err(data_changed("실행 중 날짜가 바뀌었습니다. 다시 실행하세요"));
             }
             if me.store.generation() != basis.generation || me.next_run.load(Ordering::SeqCst) != basis.update_epoch {
-                return Err(data_changed("수집 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요"));
+                return Err(data_changed("조회 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요"));
             }
             if base.rows.is_empty() {
                 return Ok(ScreenerResult::clone(&base));
@@ -1378,7 +1378,7 @@ impl Screener {
         if !refetch_summary.pending_codes.is_empty() || refetch_summary.full_refetch {
             return self.handle_pending_refetch(&refetch_summary.pending_codes, refetch_summary.full_refetch, self.clock.now(), from_shared_data_only);
         }
-        data_changed("수집 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요")
+        data_changed("조회 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요")
     }
 
     async fn judge(self: &Arc<Self>, judging: Judging) -> Result<ScreenerResult, ApiFailure> {
@@ -1517,7 +1517,7 @@ fn refetch_required(codes: &[StockCode], block: AutoRefetchBlock) -> ApiFailure 
         ),
         AutoRefetchBlock::CopyMode => ApiFailure::screener_not_ready(
             ApiErrorReason::RefetchRequired,
-            format!("기준가와 확정 이력의 차이가 커 수정 이력을 확인해야 합니다: {sample}. 사본 모드에서는 서버가 자동으로 업데이트하지 않으므로 수집기 데몬이 끝난 뒤 다시 실행하세요"),
+            format!("기준가와 확정 이력의 차이가 커 수정 이력을 확인해야 합니다: {sample}. 사본 모드에서는 서버가 자동으로 업데이트하지 않으므로 자료 업데이트가 끝난 뒤 다시 실행하세요"),
         ),
         AutoRefetchBlock::NoKiwoomKey => ApiFailure::screener_not_ready(
             ApiErrorReason::RefetchRequired,
@@ -1604,7 +1604,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 async fn start_update(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<ScreenerStatus>, ApiFailure> {
     let request: ScreenerUpdateRequest = read_json(body, JSON_LIMIT, "업데이트 본문").await?;
     if st.screener.is_copy_mode() {
-        return Err(writer_elsewhere("사본 모드에서는 스크리너 업데이트를 실행할 수 없습니다. 수집기 데몬이 갱신합니다"));
+        return Err(writer_elsewhere("사본 모드에서는 스크리너 업데이트를 실행할 수 없습니다. 자료는 자동으로 업데이트됩니다"));
     }
     refuse_without_kiwoom_key(&st)?;
     if !st.screener.is_configured() {

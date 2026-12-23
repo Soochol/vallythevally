@@ -8,7 +8,7 @@ export const SYSTEM_MENUS = [
   { id: "hotkeys", label: "단축키", ready: true, group: "쓰기 편하게" },
   { id: "telegram", label: "알림 · 텔레그램", ready: false, group: "쓰기 편하게" },
   { id: "data", label: "데이터 · 저장소", ready: true, group: "자료" },
-  { id: "collector", label: "수집 현황판", ready: true, group: "자료" },
+  { id: "collector", label: "시세 수신 현황판", ready: true, group: "자료" },
   { id: "about", label: "정보", ready: true, group: "자료" },
 ] as const;
 

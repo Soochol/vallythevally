@@ -11,7 +11,7 @@ use crate::args::Arguments;
 use crate::collect::config::process_variables;
 
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
-const OFF: &str = "스크리너 수집 프로세스가 꺼져 있습니다";
+const OFF: &str = "스크리너 자료 프로세스가 꺼져 있습니다";
 
 enum AskError {
     Off,
@@ -23,7 +23,7 @@ fn ask_inner(socket: &Path, command: Command) -> Result<Reply, AskError> {
         io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => AskError::Off,
         _ => AskError::Other(format!("{}에 연결하지 못했습니다: {error}", socket.display())),
     })?;
-    let failed = |error: io::Error| AskError::Other(format!("스크리너 수집 프로세스와 통신하지 못했습니다: {error}"));
+    let failed = |error: io::Error| AskError::Other(format!("스크리너 자료 프로세스와 통신하지 못했습니다: {error}"));
     stream.set_read_timeout(Some(ANSWER_TIMEOUT)).map_err(failed)?;
     stream.set_write_timeout(Some(ANSWER_TIMEOUT)).map_err(failed)?;
     let mut request = serde_json::to_string(&Request { v: VERSION, command }).expect("요청은 항상 JSON으로 바뀐다");
@@ -32,7 +32,7 @@ fn ask_inner(socket: &Path, command: Command) -> Result<Reply, AskError> {
     let mut line = String::new();
     BufReader::new((&stream).take(MAX_REPLY_BYTES)).read_line(&mut line).map_err(failed)?;
     if line.is_empty() {
-        return Err(AskError::Other("스크리너 수집 프로세스가 답하지 않고 연결을 닫았습니다".to_owned()));
+        return Err(AskError::Other("스크리너 자료 프로세스가 답하지 않고 연결을 닫았습니다".to_owned()));
     }
     serde_json::from_str(&line).map_err(|error| AskError::Other(format!("응답을 읽을 수 없습니다. collector 실행 파일과 스크리너 프로세스의 버전을 맞추세요: {error}")))
 }

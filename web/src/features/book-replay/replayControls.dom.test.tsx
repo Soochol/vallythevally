@@ -32,7 +32,7 @@ resetDomAfterEach();
 describe("replayControls helpers", () => {
   test("sessionPillFor, speedChipLabel, parseJumpClockSec는 구간·방식·시각 점프를 정확히 처리한다", () => {
     expect(sessionPillFor(false, false, 15 * 3600 + 30 * 60, true)).toEqual({ kind: "ended", tone: "neutral", label: "끝" });
-    expect(sessionPillFor(true, false, 9 * 3600)).toEqual({ kind: "gap", tone: "danger", label: "수집 끊김" });
+    expect(sessionPillFor(true, false, 9 * 3600)).toEqual({ kind: "gap", tone: "danger", label: "자료 끊김" });
     expect(sessionPillFor(false, true, 9 * 3600)).toEqual({ kind: "vi", tone: "warning", label: "단일가" });
     expect(sessionPillFor(false, false, 8 * 3600 + 30)).toEqual({ kind: "extended", tone: "neutral", label: "장전" });
     expect(sessionPillFor(false, false, 9 * 3600 + 30)).toEqual({ kind: "open", tone: "accent", label: "정규장" });

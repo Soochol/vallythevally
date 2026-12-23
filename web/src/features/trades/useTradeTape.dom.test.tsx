@@ -149,7 +149,7 @@ test("보이는 행이 원하는 수보다 적으면 이전 묶음을 이어 받
   expect(prices(result.current.view)).toEqual([70_000, 69_600, 69_500]);
 });
 
-test("수집 체결을 먼저 보이고 첫 쪽이 오면 온전한 초만 바꿔 빠지거나 겹치는 행이 없다", async () => {
+test("체결을 먼저 보이고 첫 쪽이 오면 온전한 초만 바꿔 빠지거나 겹치는 행이 없다", async () => {
   const broker = deferred<TradeTape>();
   const paths = routeJson((path) => {
     if (isCollectedOnly(path)) return olderBody([print(5, 70_050), print(4, 70_040), print(4, 70_041), print(3, 70_030)], 32_402);
@@ -167,7 +167,7 @@ test("수집 체결을 먼저 보이고 첫 쪽이 오면 온전한 초만 바�
   expect(paths.filter(isCollectedOnly)).toHaveLength(1);
 });
 
-test("수집 체결이 첫 쪽에 닿지 못하면 버리고 첫 쪽부터 다시 이어 받는다", async () => {
+test("체결이 첫 쪽에 닿지 못하면 버리고 첫 쪽부터 다시 이어 받는다", async () => {
   const broker = deferred<TradeTape>();
   const paths = routeJson((path) => {
     if (isCollectedOnly(path)) return olderBody([print(1, 69_010)], null);

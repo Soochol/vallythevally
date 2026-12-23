@@ -141,7 +141,7 @@ describe("거래원 물량 이동 추정 엔진", () => {
     expect(steps[0]!.grossSellTop5).toBe(3896);
   });
 
-  it("수집 끊김(gapBefore) 직후의 누적 점프는 제외하고 skippedGaps를 센다", () => {
+  it("자료 끊김(gapBefore) 직후의 누적 점프는 제외하고 skippedGaps를 센다", () => {
     const t0 = kst("10:00");
     const t1 = kst("10:01");
     const t2 = kst("11:00");

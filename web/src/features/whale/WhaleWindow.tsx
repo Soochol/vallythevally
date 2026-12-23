@@ -188,7 +188,7 @@ function WhaleEmptyState({ snapshot, rowsTitle }: { snapshot: WhaleBookSnapshot;
   if (snapshot.availability === "no_source") {
     return (
       <EmptyState title="고래 체결 원천이 연결되지 않았습니다">
-        <p>이 시세 노드에는 수집기 공용 자료가 없습니다.</p>
+        <p>이 시세 노드에는 공용 자료가 없습니다.</p>
       </EmptyState>
     );
   }
@@ -391,7 +391,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
         />
         {availability === "interrupted" && (
           <span className="wh-status" data-testid="whale-status-badge" role="status">
-            <Badge tone="danger" size="xs" dot>수집 끊김</Badge>
+            <Badge tone="danger" size="xs" dot>자료 끊김</Badge>
           </span>
         )}
       </WindowToolbar>

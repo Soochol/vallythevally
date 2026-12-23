@@ -503,7 +503,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
         copy = %daemon.config.copy_path.display(),
         shared = %daemon.config.shared_dir.display(),
         query_socket = %daemon.config.query_socket.display(),
-        "스크리너 수집 프로세스를 시작했습니다"
+        "스크리너 자료 프로세스를 시작했습니다"
     );
     daemon.startup().await;
 
@@ -559,7 +559,7 @@ pub async fn run_daemon(runtime: DaemonRuntime, mut stop: watch::Receiver<bool>)
 
     daemon.cancel_active();
     socket_task.abort();
-    tracing::info!("스크리너 수집 프로세스를 끝냅니다");
+    tracing::info!("스크리너 자료 프로세스를 끝냅니다");
     ExitCode::SUCCESS
 }
 

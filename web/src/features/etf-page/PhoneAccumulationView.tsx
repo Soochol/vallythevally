@@ -253,8 +253,8 @@ export function PhoneAccumulationView({
       ) : isError ? (
         <Failure what={copy.failureWhat} retry={onRetry} />
       ) : fromDate === null || toDate === null ? (
-        <Notice title="수집일이 2일 이상 쌓이면 집계됩니다">
-          {collectedDays === 0 ? "아직 수집한 날짜가 없습니다" : `현재 수집일 ${collectedDays}일`}
+        <Notice title="자료가 2일 이상 쌓이면 집계됩니다">
+          {collectedDays === 0 ? "아직 받은 날짜가 없습니다" : `현재 쌓인 날 ${collectedDays}일`}
         </Notice>
       ) : totalRows === 0 ? (
         <Notice title={copy.emptyTitle}>기간이나 대상 ETF 조건을 바꿔 보세요</Notice>

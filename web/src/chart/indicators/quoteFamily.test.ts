@@ -46,8 +46,8 @@ function fakeSeries() {
 
 describe("QuoteIndicatorController", () => {
   it("single-sources quote status messages across totals and depth", () => {
-    expect(quoteStateMessage("disabled")).toBe("수집 폴더 미설정");
-    expect(quoteStateMessage("notCollected")).toBe("수집하지 않는 종목");
+    expect(quoteStateMessage("disabled")).toBe("자료 폴더 미설정");
+    expect(quoteStateMessage("notCollected")).toBe("자료를 받지 않는 종목");
     expect(quoteStateMessage("failed")).toBe("호가 자료 조회 실패");
     expect(quoteStateMessage("ready")).toBeNull();
     expect(quoteStateMessage("loading")).toBeNull();
@@ -226,7 +226,7 @@ describe("QuoteIndicatorController", () => {
     );
     controller.setTarget({ symbol: "005930", venue: "combined" as ShownVenue, period: "1m" });
     await vi.waitFor(() => expect(controller.freshWallState(wallConfig)).toBe("empty"));
-    expect(controller.freshWallRow(wallConfig, bar(0).t, TOKENS).values[0]!.text).toBe("수집 자료 없음");
+    expect(controller.freshWallRow(wallConfig, bar(0).t, TOKENS).values[0]!.text).toBe("자료 없음");
     expect(controller.freshWallRow({ ...wallConfig, visible: false }, bar(0).t, TOKENS).state).toBe("hidden");
     controller.dispose();
 
@@ -461,8 +461,8 @@ describe("QuoteIndicatorController", () => {
     });
 
     for (const [state, text] of [
-      ["disabled", "수집 폴더 미설정"],
-      ["notCollected", "수집하지 않는 종목"],
+      ["disabled", "자료 폴더 미설정"],
+      ["notCollected", "자료를 받지 않는 종목"],
       ["failed", "호가 자료 조회 실패"],
     ] as const) {
       controller.setTotalsOverride({ state, at: () => undefined });
@@ -612,7 +612,7 @@ describe("QuoteIndicatorController", () => {
 
     await vi.waitFor(() => {
       expect(controller.freshWallRow(wallConfig, day1Bar.t, TOKENS).values[0]!.text).toContain("+9,500");
-      expect(controller.freshWallRow(wallConfig, day2Bar.t, TOKENS).values[0]!.text).toBe("수집 자료 없음");
+      expect(controller.freshWallRow(wallConfig, day2Bar.t, TOKENS).values[0]!.text).toBe("자료 없음");
       expect(controller.freshWallRow(wallConfig, day3Bar.t, TOKENS).values[0]!.text).toBe("호가 벽 조회 실패");
     });
 

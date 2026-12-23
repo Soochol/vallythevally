@@ -694,7 +694,7 @@ test("결과 목록을 아래로 스크롤해도 종목 수 줄이 그대로 보
   expect((await summary.boundingBox())!.y).toBeCloseTo(beforeTop, 1);
 });
 
-test("사본 모드에서 결과가 없으면 수집기 상태를 단추 없이 목록 자리에 보이고 정상이면 아무 줄도 없다", async ({ scenario, screener, page }) => {
+test("사본 모드에서 결과가 없으면 자료 업데이트 상태를 단추 없이 목록 자리에 보이고 정상이면 아무 줄도 없다", async ({ scenario, screener, page }) => {
   const base: ScreenerStatus = { ...readyStatus(), lastDay: "2026-11-05", needDay: "2026-11-06" };
   const writer = panel(page).locator("[data-writer-state]");
   scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
@@ -723,12 +723,12 @@ test("사본 모드에서 결과가 없으면 수집기 상태를 단추 없이 
 const WRITER_STATES = [
   { state: "updating", label: "자료 업데이트 중" },
   { state: "stale", label: "자료 늦음" },
-  { state: "failed", label: "수집기 멈춤" },
-  { state: "not_running", label: "수집기 응답 없음" },
+  { state: "failed", label: "업데이트 멈춤" },
+  { state: "not_running", label: "업데이트 응답 없음" },
 ] as const;
 
 for (const { state, label } of WRITER_STATES) {
-  test(`사본 모드에서 결과를 보는 중 수집기가 ${state}로 바뀌어도 목록은 밀리지 않고 상태 글자만 바뀐다`, async ({ scenario, screener, page }, info) => {
+  test(`사본 모드에서 결과를 보는 중 업데이트 상태가 ${state}로 바뀌어도 목록은 밀리지 않고 상태 글자만 바뀐다`, async ({ scenario, screener, page }, info) => {
     scenario.documents.saveScreens({ screens: [SEEDED_SCREEN], revision: 1 });
     screener.showStatus({ ...readyStatus(), writer: { state: "ready", at: 1_762_420_000 } });
     screener.showResult(highResult());

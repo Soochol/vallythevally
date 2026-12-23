@@ -101,7 +101,7 @@ fn key_lists_of_both_versions_load_with_roles_and_brokers() {
     let files = KeyFiles::new();
     let old = files.load(1, vec![files.v1("collect-01", "FAKE-APPKEY-A", false), files.v1("spare-01", "FAKE-APPKEY-B", true)], &Variables::new()).unwrap();
     let roles: Vec<(KeyRole, Broker)> = old.active.iter().map(|key| (key.identity.role, key.broker)).collect();
-    assert_eq!(roles, [(KeyRole::Collecting, Broker::Kiwoom), (KeyRole::Spare, Broker::Kiwoom)], "버전 1은 spare:true가 예비, 나머지가 수집, 증권사는 키움이다");
+    assert_eq!(roles, [(KeyRole::Collecting, Broker::Kiwoom), (KeyRole::Spare, Broker::Kiwoom)], "버전 1은 spare:true가 예비, 나머지가 수신, 증권사는 키움이다");
 
     let new = files
         .load(
@@ -1382,7 +1382,7 @@ async fn the_daemon_reads_the_assignment_again_at_the_plan_time_and_starts_one_s
     let received = day.launcher.received_by("rest-02").remove(0);
     let assigned = received.assigned();
     assert_eq!((assigned[0].0, assigned[0].1[0].period_secs, assigned[0].1[0].slice_count), (DATE, 45, 1));
-    assert_eq!(day.launcher.collect.lock().unwrap().len(), 3, "수집 자식은 수집·예비 키만 뜬다");
+    assert_eq!(day.launcher.collect.lock().unwrap().len(), 3, "수신 자식은 수신·예비 키만 뜬다");
     let plan = collector::plan::read_plan(&day.data(), DATE).unwrap();
     assert!(plan.keys.iter().all(|key| key.role != KeyRole::Rest), "계획에 rest 키는 들지 않는다");
     let status = day.status_now();
@@ -1416,7 +1416,7 @@ async fn an_unreadable_assignment_with_no_previous_one_runs_no_shared_job_and_al
     assert!(day.launcher.shared_keys().is_empty());
     assert!(day.status_now().alerts.iter().any(|alert| alert.kind == AlertKind::SharedJobsOff && alert.message.contains("공용 자료 일을 돌리지 않습니다")));
     assert_eq!(day.status_now().shared_jobs, Some(SharedJobsState::Off { reason: SharedJobsOff::Unusable }));
-    assert_eq!(day.launcher.collect.lock().unwrap().len(), 3, "수집은 그대로 돈다");
+    assert_eq!(day.launcher.collect.lock().unwrap().len(), 3, "수신은 그대로 돈다");
     day.finish().await;
 }
 

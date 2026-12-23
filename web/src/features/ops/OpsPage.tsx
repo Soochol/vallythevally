@@ -34,7 +34,7 @@ export function OpsPage() {
   const opsTabs = useMemo<readonly TabItem[]>(
     () => [
       { id: "status", label: "서비스 상태" },
-      { id: "collector", label: "수집 현황판" },
+      { id: "collector", label: "시세 수신 현황판" },
       { id: "broadcast", label: "공지·메시지" },
       { id: "moderation", label: "신고·제재" },
       { id: "requests", label: "요청사항", count: pendingRequestsCount > 0 ? pendingRequestsCount : undefined },

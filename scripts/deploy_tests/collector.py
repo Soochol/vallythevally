@@ -50,7 +50,7 @@ class CollectorInstallTest(FakeCollectorHost):
         self.units = Path(self.temp.name) / "units"
         self.bin.mkdir()
         self.units.mkdir()
-        self.say("now\t지금은 수집 시간 밖이다")
+        self.say("now\t지금은 수신 시간 밖이다")
 
     def script_text(self, version):
         return "#!/bin/sh\n" + self.collector_body(version, record=False)
@@ -108,7 +108,7 @@ class CollectorInstallTest(FakeCollectorHost):
         self.assertEqual(self.names(self.bin), ["collector", "vally-collector-restart"])
 
     def test_installs_the_executable_when_none_is_there_yet_even_inside_collection_hours(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.bin / "collector").read_text(), self.script_text("new collector"))
@@ -263,7 +263,7 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_inside_collection_hours_only_puts_the_new_files_beside_the_running_ones(self):
         self.install_everything_old()
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.bin / "collector").read_text(), self.script_text("old collector"))
@@ -279,7 +279,7 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_two_deploys_in_one_day_leave_one_pending_copy_of_the_last_build(self):
         self.install_everything_old()
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         self.install()
         self.build("newer collector")
         result = self.install()
@@ -292,7 +292,7 @@ class CollectorInstallTest(FakeCollectorHost):
         self.install_collector()
         (self.bin / "collector.next").write_text("stale")
         self.build("old collector")
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.names(self.bin), ["collector", "vally-collector-restart.next"])
@@ -335,7 +335,7 @@ class CollectorInstallTest(FakeCollectorHost):
         elsewhere.mkdir()
         (elsewhere / "vally-collector.service").write_text("[Service]\nExecStart=/old\n")
         (self.units / "vally-collector.service").symlink_to(elsewhere / "vally-collector.service")
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue((self.units / "vally-collector.service").is_symlink())
@@ -367,7 +367,7 @@ class CollectorInstallTest(FakeCollectorHost):
         self.assertEqual(result.returncode, 0, result.stderr)
         for name in ["vally-collector.service", "vally-collector-alert.service"]:
             self.assertEqual(stat.S_IMODE((self.units / name).stat().st_mode), 0o644, name)
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         (self.root / "deploy/systemd/vally-collector.service").write_text("[Service]\nExecStart=/newer\n")
         (self.root / "deploy/systemd/vally-collector.service").chmod(0o755)
         result = self.install()
@@ -380,7 +380,7 @@ class CollectorInstallTest(FakeCollectorHost):
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(verdict.read_text(), "now\n")
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         self.build("newer collector")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -398,7 +398,7 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_a_pending_copy_with_the_same_content_but_a_wrong_mode_gets_the_right_mode(self):
         self.install_everything_old()
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         self.install()
         for name, wrong in [("vally-collector.service.next", 0o600), ("vally-collector-alert.service.next", 0o755)]:
             (self.units / name).chmod(wrong)
@@ -411,7 +411,7 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_a_deploy_inside_collection_hours_retries_a_daemon_reload_that_failed_earlier(self):
         self.install_everything_old()
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         marker = self.units / ".vally-collector-reload-pending"
         marker.write_text("")
         result = self.install()
@@ -422,7 +422,7 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_a_retry_that_fails_inside_collection_hours_warns_and_keeps_the_mark(self):
         self.install_everything_old()
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         marker = self.units / ".vally-collector-reload-pending"
         marker.write_text("")
         (self.state / "reload-fails").write_text("")
@@ -552,7 +552,7 @@ class DeferredDeployTest(FakeCollectorHost):
         return env
 
     def test_a_deploy_inside_collection_hours_waits_and_the_scheduled_run_moves_the_files_then_restarts(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         self.deploy("first")
         self.assertEqual(self.running.read_text(), self.script_text("running"))
         self.assertEqual((self.bin / "collector.next").read_text(), self.script_text("first"))
@@ -589,7 +589,7 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertNotIn("systemctl --user enable vally-collector-alert.service", calls)
 
     def test_a_deploy_outside_collection_hours_installs_enables_and_starts_new_history_unit_once(self):
-        self.say("now\t지금은 수집 시간 밖이다")
+        self.say("now\t지금은 수신 시간 밖이다")
         self.deploy("fresh")
         calls = self.recorded()
         self.assertLess(calls.index("systemctl --user daemon-reload"), calls.index("systemctl --user enable vally-history.service"))
@@ -600,7 +600,7 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertEqual(self.recorded().count("systemctl --user enable vally-history.service"), 1, self.recorded())
 
     def test_an_enable_failure_in_the_scheduled_run_rolls_back_and_tells_the_alert_script(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         env = self.deploy("new")
         write_stub(self.bin, "vally-collector-alert-telegram", f'echo "alert $1" >> "{self.calls}"\n')
         (self.state / "enable-fails-vally-history.service").write_text("")
@@ -618,7 +618,7 @@ class DeferredDeployTest(FakeCollectorHost):
 
     def test_an_installed_financials_unit_waits_beside_inside_collection_hours_and_the_scheduled_run_moves_it(self):
         (self.units / "vally-financials.service").write_text("[Service]\nExecStart=/old\n")
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         env = self.deploy("first")
         self.assertEqual((self.units / "vally-financials.service").read_text(), "[Service]\nExecStart=/old\n")
         self.assertEqual((self.units / "vally-financials.service.next").read_text(), (DEPLOY / "systemd/vally-financials.service").read_text())
@@ -629,7 +629,7 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertEqual(self.names_with_next(), [])
 
     def test_stages_and_promotes_installed_etf_unit_without_auto_installing_it(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         self.deploy("before-etf")
         self.assertFalse((self.units / "vally-etf.service").exists())
         self.assertFalse((self.units / "vally-etf.service.next").exists())
@@ -646,7 +646,7 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertEqual(self.names_with_next(), [])
 
     def test_stages_and_promotes_installed_recommended_themes_units_without_auto_installing_them(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         self.deploy("before-recommended-themes")
         units = ("vally-recommended-themes.service", "vally-recommended-themes.timer")
         for name in units:
@@ -668,7 +668,7 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertEqual(self.names_with_next(), [])
 
     def test_stages_and_promotes_installed_alert_watch_unit(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         (self.units / "vally-collector-alert-watch.service").write_text("[Service]\nExecStart=/old\n")
         env = self.deploy("with-alert-watch")
         self.assertEqual((self.units / "vally-collector-alert-watch.service").read_text(), "[Service]\nExecStart=/old\n")
@@ -686,7 +686,7 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertEqual(self.names_with_next(), [])
 
     def test_a_deploy_outside_collection_hours_replaces_and_restarts_without_a_pending_copy(self):
-        self.say("now\t지금은 수집 시간 밖이다")
+        self.say("now\t지금은 수신 시간 밖이다")
         self.deploy("fresh")
         self.assertEqual(self.running.read_text(), self.script_text("fresh"))
         self.assertEqual(self.names_with_next(), [])
@@ -695,13 +695,13 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertIn("systemctl --user restart vally-collector.service", self.recorded())
 
     def test_a_deploy_that_judged_now_restarts_even_when_the_hours_began_before_the_restart_step(self):
-        self.say("now\t지금은 수집 시간 밖이다")
+        self.say("now\t지금은 수신 시간 밖이다")
         self.built.write_text(self.script_text("fresh"))
         self.built.chmod(0o755)
         env = {"VALLY_COLLECTOR_BIN_DIR": str(self.bin), "VALLY_COLLECTOR_BIN": str(self.running), "VALLY_SYSTEMD_USER_DIR": str(self.units), "VALLY_COLLECTOR_STABLE_SECONDS": "2"}
         self.assertEqual(self.run_script("collector-install", **env).returncode, 0)
         self.assertEqual(self.running.read_text(), self.script_text("fresh"))
-        self.say("wait\t2026-11-25 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-25 22:05:00 Asia/Seoul\t수신 시간 안이다")
         restarted = self.run_script("collector-restart", **env)
         self.assertEqual(restarted.returncode, 0, restarted.stderr)
         self.assertIn("systemctl --user restart vally-collector.service", self.recorded())
@@ -709,7 +709,7 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertFalse((self.units / ".vally-collector-install-verdict").exists())
 
     def test_a_deploy_that_judged_wait_follows_the_calendar_of_the_restart_step_when_the_hours_ended_between(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         self.built.write_text(self.script_text("late"))
         self.built.chmod(0o755)
         env = {"VALLY_COLLECTOR_BIN_DIR": str(self.bin), "VALLY_COLLECTOR_BIN": str(self.running), "VALLY_SYSTEMD_USER_DIR": str(self.units), "VALLY_COLLECTOR_STABLE_SECONDS": "2"}
@@ -723,7 +723,7 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertIn("systemctl --user restart vally-collector.service", self.recorded())
 
     def test_a_scheduled_run_and_the_restart_step_at_the_same_time_both_succeed_and_leave_the_new_files(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         env = self.deploy("racing")
         scheduled_env = {key: env[key] for key in ["VALLY_COLLECTOR_BIN", "VALLY_SYSTEMD_USER_DIR", "VALLY_COLLECTOR_STABLE_SECONDS"]}
         self.say("now\t마감 정리 여유가 끝났다")
@@ -743,7 +743,7 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertEqual(self.names_with_next(), [])
 
     def test_a_daemon_reload_that_fails_in_the_scheduled_run_leaves_the_old_files_and_tells_the_alert_script(self):
-        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수신 시간 안이다")
         env = self.deploy("new")
         write_stub(self.bin, "vally-collector-alert-telegram", f'echo "alert $1" >> "{self.calls}"\n')
         (self.state / "reload-fails").write_text("")

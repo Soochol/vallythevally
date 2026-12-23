@@ -15,9 +15,9 @@ const REASON: Record<FinancialReason, string> = {
   non_finite_result: "표시할 수 없는 계산값", receipt_mismatch: "공시 접수번호 불일치", refresh_incomplete: "비교기간 갱신 미완료",
 };
 const STATUS: Record<string, string> = {
-  available: "확인", unpublished: "미공시", missing_item: "항목 없음", not_calculable: "산출 불가", failed: "조회 실패", pending: "수집 대기",
+  available: "확인", unpublished: "미공시", missing_item: "항목 없음", not_calculable: "산출 불가", failed: "조회 실패", pending: "대기",
   unsupported: "재무지표 미지원", missing_report: "비교 보고서 없음", not_configured: "이 서버에 재무자료가 없습니다",
-  not_collected: "미수집",
+  not_collected: "받지 않음",
   ready: "확인 완료", stale: "저장 자료 · 갱신 대기", partial_failure: "일부 조회 실패",
 };
 const FAILURE: Record<string, string> = {

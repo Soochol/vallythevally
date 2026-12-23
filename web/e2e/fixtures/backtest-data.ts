@@ -100,7 +100,7 @@ export function answer(source: string): BacktestResponse {
     delisted: 2,
     badges: [
       { kind: "approximate", series: "market_cap", message: "`market_cap`은 오늘 상장주식수에 그날 종가를 곱한 근사값입니다." },
-      { kind: "range", series: "program_net", message: "`program_net`는 수집을 시작한 2025-06-02부터 있어 실행 범위를 그날부터로 줄였습니다." },
+      { kind: "range", series: "program_net", message: "`program_net`는 자료가 시작된 2025-06-02부터 있어 실행 범위를 그날부터로 줄였습니다." },
     ],
     params: params.map((p) => p.value),
     metrics: { startEquity: 1e8, endEquity: 1e8 * (1 + total), totalReturn: total, cagr: total / 2, maxDrawdown: 0.12, sharpe: 1.1, sortino: 1.4, trades: 321, openTrades: 3, winRate: 0.48, payoffRatio: 1.7, profitFactor: 1.3, averageBarsHeld: 9.5, calmar: total / 2 / 0.12, volatility: 0.21, exposure: 0.63, turnover: 5.5, positions: 300, positionWinRate: 0.44, expectancy: 12_345, averageReturn: 0.008, sqn: 1.8, averageWin: 410_000, averageLoss: 230_000, bestTrade: 0.42, worstTrade: -0.15, maxConsecutiveLosses: 6, longestDrawdownBars: 48, recoveryBars: 21, monthlyWinRate: 0.57 },

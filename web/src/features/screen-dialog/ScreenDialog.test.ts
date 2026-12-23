@@ -187,7 +187,7 @@ test("분봉 조건 줄은 보관 봉을 넘을 때만 그 안내를 붙이고 �
   expect(markup).not.toContain("data-minute-retention");
   const tooLong = editCondition(minuteDraft, { ...minuteDraft.conditions[0]!, recentBars: "900" });
   expect(markupOf(tooLong)).toMatch(/data-minute-retention[^>]*>필요 [\d,]+ \/ 보관 770봉/);
-  expect(markup).toContain("분봉 미수집 종목(ETF·ETN 등)");
+  expect(markup).toContain("분봉이 없는 종목(ETF·ETN 등)");
   const lockedMarkup = markupOf(minuteDraft, true);
   expect(lockedMarkup).toContain('<fieldset disabled=""');
 });

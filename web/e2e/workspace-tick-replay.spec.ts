@@ -651,10 +651,10 @@ test("분봉 차트 우클릭 메뉴는 수집일에 틱 복기 2항목을 맨 �
   await expect(uncollectedItems.nth(2)).toContainText("이 날로 과거 보기");
   await expect(uncollectedItems.nth(3)).toContainText("이 시각부터 틱 복기");
   await expect(uncollectedItems.nth(3)).toBeDisabled();
-  await expect(uncollectedItems.nth(3)).toContainText("수집 데이터 없음");
+  await expect(uncollectedItems.nth(3)).toContainText("데이터 없음");
   await expect(uncollectedItems.nth(4)).toContainText("이 날 처음부터 틱 복기");
   await expect(uncollectedItems.nth(4)).toBeDisabled();
-  await expect(uncollectedItems.nth(4)).toContainText("수집 데이터 없음");
+  await expect(uncollectedItems.nth(4)).toContainText("데이터 없음");
 });
 
 test("틱 복기 재생은 상단 툴바·분봉 자라남·5개 연동창·주문 잠금·분봉 주기 전환을 동기화하고 차트 하단을 가리지 않는다", async ({ page, scenario }) => {

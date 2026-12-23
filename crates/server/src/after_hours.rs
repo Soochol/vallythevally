@@ -52,7 +52,7 @@ async fn after_hours_close<H: CollectedHost>(
             .collected
             .after_hours_day(paths.clone(), stock, date, date_str, st.clock().now())
             .await
-            .map_err(|e| internal_error("수집 시간외 잔량을 읽지 못했습니다", e))?;
+            .map_err(|e| internal_error("시간외 잔량을 읽지 못했습니다", e))?;
         let hours = crate::calendar::trading_hours_async(paths, date).await;
         let totals = last_in_session(&slice.snapshots, session, hours).map(|row| api::FeedAfterHoursTotals {
             t: api::UnixSeconds(KstTime::from_kst_civil(date, row.hhmmss).unix()),

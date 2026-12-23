@@ -52,7 +52,7 @@ pub fn decide(inputs: &RestartInputs) -> RestartVerdict {
     let window_end = times.close.plus_secs(inputs.finalize_allowance.as_secs() as i64);
     let window = format!("{}~{}", inputs.schedule.judge_at, window_end.kst_time_of_day());
     if inputs.now < times.judge || inputs.now >= window_end {
-        return RestartVerdict::Now { reason: format!("지금은 수집 시간({window}) 밖이다") };
+        return RestartVerdict::Now { reason: format!("지금은 수신 시간({window}) 밖이다") };
     }
     let judgment = inputs.calendar.judge(Day::from_yyyymmdd(date).expect("오늘 날짜는 달력에 있다"));
     match judgment.verdict {
@@ -69,7 +69,7 @@ pub fn decide(inputs: &RestartInputs) -> RestartVerdict {
             if inputs.now >= times.close && finalized {
                 RestartVerdict::Now { reason: "오늘 마감 정리가 끝났다".to_owned() }
             } else {
-                RestartVerdict::Wait { until: window_end, reason: format!("수집 시간({window}) 안이고 마감 정리가 끝나지 않았다") }
+                RestartVerdict::Wait { until: window_end, reason: format!("수신 시간({window}) 안이고 마감 정리가 끝나지 않았다") }
             }
         }
     }

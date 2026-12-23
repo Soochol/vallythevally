@@ -299,7 +299,7 @@ fn load_archive_quote_day(store: &CollectedStore, root: &Path, date_str: &str, c
             Ok(Some(day)) => Ok(ArchiveQuoteOutcome::Found(day)),
             Ok(None) => Ok(ArchiveQuoteOutcome::MissingStock),
             Err(QuoteDayError::Corrupt(reason)) => {
-                tracing::warn!(%reason, date = date_str, code, "보관소의 분 호가 파일이 깨져 그날만 미수집으로 답합니다");
+                tracing::warn!(%reason, date = date_str, code, "보관소의 분 호가 파일이 깨져 그날만 자료 없음으로 답합니다");
                 Ok(ArchiveQuoteOutcome::Unreadable)
             }
             Err(QuoteDayError::Unavailable(reason)) => Err(reason),

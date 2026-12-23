@@ -200,7 +200,7 @@ async fn daemon_with_two_children_online_with(setup: &Setup, kiwoom: &Kiwoom, hu
     assert!(registered_items.iter().any(|item| item["type"] == json!(["0s"]) && item["item"] == json!([""])), "{registered_items:?}");
     sleep(Duration::from_secs(1)).await;
     let children = children_of(daemon_pid);
-    assert_eq!(children.len(), 2, "자식은 수집 키 하나와 예비 키 하나");
+    assert_eq!(children.len(), 2, "자식은 수신 키 하나와 예비 키 하나");
     (daemon, children)
 }
 
@@ -221,7 +221,7 @@ async fn supervise_process_two_real_children_go_live_and_end_with_the_daemon() {
     let status = timeout(WAIT, daemon.wait()).await.expect("데몬이 끝나지 않았다").unwrap();
     assert_eq!(status.code(), Some(0), "{}", std::fs::read_to_string(setup.folder.path().join("daemon.log")).unwrap());
     until_all_gone(&children).await;
-    assert!(stored_live_markers(&setup.data) >= 1, "수집 키의 원문에 live 표시가 있다");
+    assert!(stored_live_markers(&setup.data) >= 1, "수신 키의 원문에 live 표시가 있다");
     let log = std::fs::read_to_string(setup.folder.path().join("daemon.log")).unwrap();
     for name in ["collect-01", "spare-01"] {
         assert!(!log.contains(&seeded_token(name)), "로그에 토큰이 있다");

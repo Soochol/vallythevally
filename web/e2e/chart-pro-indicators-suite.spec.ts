@@ -148,7 +148,7 @@ test("프로 트레이더 보조지표 4종이 데이터와 함께 그려지고 
   expect(errors).toEqual([]);
 });
 
-test("체결강도·속도와 외국계 추정 순매수는 수집 폴더 미설정과 일봉 전환 시 안내 문구를 보인다", async ({ page, scenario }) => {
+test("체결강도·속도와 외국계 추정 순매수는 자료 폴더 미설정과 일봉 전환 시 안내 문구를 보인다", async ({ page, scenario }) => {
   seedProIndicators(
     scenario,
     [
@@ -161,8 +161,8 @@ test("체결강도·속도와 외국계 추정 순매수는 수집 폴더 미설
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.mouse.move(2, 2);
 
-  await expect(page.locator('[data-indicator-row="tv1"]')).toContainText("수집 폴더 미설정");
-  await expect(page.locator('[data-indicator-row="fb1"]')).toContainText("수집 폴더 미설정");
+  await expect(page.locator('[data-indicator-row="tv1"]')).toContainText("자료 폴더 미설정");
+  await expect(page.locator('[data-indicator-row="fb1"]')).toContainText("자료 폴더 미설정");
 
   await pickChartPeriod(page, "일");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

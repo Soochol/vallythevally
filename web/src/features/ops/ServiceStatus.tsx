@@ -147,13 +147,13 @@ function Hub({ hub }: { readonly hub: OpsStatus["hub"] }) {
     <Section id="ops-hub" title="실시간 허브">
       <dl className="ops-facts">
         <Fact label="연결">{formatCount(connections)}</Fact>
-        <Fact label="수집 종목">{formatCount(tap.collectedSymbols)}</Fact>
+        <Fact label="수신 종목">{formatCount(tap.collectedSymbols)}</Fact>
         <Fact label="끊긴 스트림" warn={tap.interruptedStreams > 0}>{formatCount(tap.interruptedStreams)}</Fact>
         <Fact label="건너뛴 프레임" warn={framesDropped > 0}>{formatCount(framesDropped)}</Fact>
         <Fact label="전송 묶음">{formatCount(batches)}</Fact>
         <Fact label="전송 프레임">{formatCount(framesSent)}</Fact>
         <Fact label="묶음당 프레임">{formatFramesPerBatch(framesSent, batches)}</Fact>
-        <Fact label="수집 계획 적재"><OnOff on={tap.planLoaded} labels={["적재됨", "미적재"]} offTone="warn" /></Fact>
+        <Fact label="수신 계획 적재"><OnOff on={tap.planLoaded} labels={["적재됨", "미적재"]} offTone="warn" /></Fact>
         <Fact label="고래 원천"><OnOff on={whaleSource} /></Fact>
       </dl>
     </Section>

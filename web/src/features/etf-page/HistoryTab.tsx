@@ -89,7 +89,7 @@ function Timeline({
   return (
     <section className="phone-etf-card" aria-label="날짜 쌍 타임라인">
       <div className="phone-etf-sec-row">
-        <h3 className="phone-etf-sec-title">수집 날짜 · 최근순</h3>
+        <h3 className="phone-etf-sec-title">자료 날짜 · 최근순</h3>
         {rangePair !== null && (
           <button
             type="button"
@@ -266,8 +266,8 @@ export function HistoryTab({ code, state, onChange, onOpenReverse }: HistoryTabP
   const selected = pairOf(pairs, state.pair);
   if (selected === null) {
     return (
-      <Notice title="수집을 시작한 날부터 쌓입니다">
-        {firstCollectedOn === null ? "아직 수집한 날짜가 없습니다" : `첫 수집일 ${firstCollectedOn}`}
+      <Notice title="자료를 받기 시작한 날부터 쌓입니다">
+        {firstCollectedOn === null ? "아직 받은 날짜가 없습니다" : `자료 시작일 ${firstCollectedOn}`}
       </Notice>
     );
   }

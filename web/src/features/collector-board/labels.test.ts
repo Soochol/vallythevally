@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { alertKindLabel, bannerOf, BANNERS, bytesText, coverageRatio, daemonAlertText, dateText, dayStateOf, keyRoleLabel, keyStateOf, verdictOf, messageRateText, phaseLabel, receivedAtText, restText } from "./labels";
 
-describe("수집 현황판 표시 규칙", () => {
+describe("시세 수신 현황판 표시 규칙", () => {
   test("REST 작업이 없으면 없음이고 있으면 끝난 수 / 계획한 수다", () => {
     expect(restText({ planned_jobs: 0, finished_jobs: 0 })).toBe("없음");
     expect(restText({ planned_jobs: 8, finished_jobs: 5 })).toBe("5 / 8");
@@ -25,8 +25,8 @@ describe("수집 현황판 표시 규칙", () => {
   });
 
   test("화면 안 알림 문구는 꺼짐과 응답 없음에만 있다", () => {
-    expect(daemonAlertText("down")).toBe("수집 감독 데몬이 꺼졌습니다");
-    expect(daemonAlertText("unresponsive")).toBe("수집 감독 데몬이 응답하지 않습니다");
+    expect(daemonAlertText("down")).toBe("감독 데몬이 꺼졌습니다");
+    expect(daemonAlertText("unresponsive")).toBe("감독 데몬이 응답하지 않습니다");
     expect(daemonAlertText("healthy")).toBeNull();
     expect(daemonAlertText("checking")).toBeNull();
     expect(daemonAlertText("version_mismatch")).toBeNull();

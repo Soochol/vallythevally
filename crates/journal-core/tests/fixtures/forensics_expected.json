@@ -95,7 +95,7 @@
       "preEntryCancelRatePct": null,
       "programDeltaMillionWon": null,
       "whaleNetDeltaMillionWon": null,
-      "summary": "수집 데이터가 없어 체결 해부를 표시할 수 없습니다"
+      "summary": "시세 자료가 없어 체결 해부를 표시할 수 없습니다"
     }
   ]
 }

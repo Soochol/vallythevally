@@ -64,7 +64,7 @@ test("프로그램 순매수는 매수에서 매도를 뺀다", () => {
   assert.equal(frame.program.value.netAmt, 5);
 });
 
-test("수집 끊김 안의 시각을 알아낸다", () => {
+test("자료 끊김 안의 시각을 알아낸다", () => {
   const current = { key: "f", span: { streams: { gaps: { rows: 1, columns: columns({ from_ms: [100], to_ms: [200] }) } } } };
   assert.equal(buildFrame({ current, timeMs: 99, members: {} }).inGap, false);
   assert.equal(buildFrame({ current, timeMs: 100, members: {} }).inGap, true);

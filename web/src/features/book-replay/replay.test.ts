@@ -66,12 +66,12 @@ test("수집 호가가 없는 봉은 이유마다 다른 글을 준다", () => {
   const empty = { covered: [], books: [], trades: [] };
   expect(reason({ ...DAY, ...empty, coverage: "day_not_collected" })).toBe("이 날은 자료가 없습니다");
   expect(reason({ ...DAY, ...empty, coverage: "symbol_not_collected" })).toBe("이 종목은 자료가 없습니다");
-  expect(reason(DAY, barInterval(at(10, 1), "1m"))).toBe("수집이 끊긴 시각입니다");
+  expect(reason(DAY, barInterval(at(10, 1), "1m"))).toBe("자료가 끊긴 시각입니다");
   expect(reason(DAY, barInterval(at(10, 0), "1m"))).toBe("past");
-  expect(reason(DAY, barInterval(at(15, 1), "1m"))).toBe("아직 수집되지 않은 구간입니다");
+  expect(reason(DAY, barInterval(at(15, 1), "1m"))).toBe("아직 자료가 없는 구간입니다");
   expect(reason(DAY, barInterval(at(15, 0), "1m"))).toBe("past");
-  expect(reason(DAY, barInterval(at(8, 50), "5m"))).toBe("이 시각의 수집 호가가 없습니다");
-  expect(reason({ ...DAY, ...empty })).toBe("이 시각의 수집 호가가 없습니다");
+  expect(reason(DAY, barInterval(at(8, 50), "5m"))).toBe("이 시각의 호가가 없습니다");
+  expect(reason({ ...DAY, ...empty })).toBe("이 시각의 호가가 없습니다");
 });
 
 test("복기 커서 시각까지의 누적 시·고·저가를 계산하고 앞뒤 이동 시 미래 체결이 섞이지 않는다", () => {
@@ -252,10 +252,10 @@ test("복기 시각이 있는 비어 있는 보기는 모두 at을 갖는다", (
   const inProgress = view(DAY, fiveMinutes(9, 0), at(9, 3));
   expect(inProgress).toMatchObject({ kind: "none", reason: "아직 진행 중인 봉입니다", at: at(9, 4, 59) });
   expect(view({ ...DAY, covered: [] })).toMatchObject({ kind: "none", at: at(9, 4, 59) });
-  expect(view(DAY, fiveMinutes(8, 0))).toMatchObject({ kind: "none", reason: "이 시각의 수집 호가가 없습니다", at: at(8, 4, 59) });
-  expect(view(DAY, fiveMinutes(15, 30))).toMatchObject({ kind: "none", reason: "아직 수집되지 않은 구간입니다", at: at(15, 34, 59) });
+  expect(view(DAY, fiveMinutes(8, 0))).toMatchObject({ kind: "none", reason: "이 시각의 호가가 없습니다", at: at(8, 4, 59) });
+  expect(view(DAY, fiveMinutes(15, 30))).toMatchObject({ kind: "none", reason: "아직 자료가 없는 구간입니다", at: at(15, 34, 59) });
   const gapView = view(DAY, barInterval(at(10, 1), "1m"));
-  expect(gapView).toMatchObject({ kind: "none", reason: "수집이 끊긴 시각입니다", at: at(10, 1, 59), gap: { startMinute: 601, endMinute: 601 } });
+  expect(gapView).toMatchObject({ kind: "none", reason: "자료가 끊긴 시각입니다", at: at(10, 1, 59), gap: { startMinute: 601, endMinute: 601 } });
 });
 
 test("끊긴 구간은 첫 비수집 분과 마지막 비수집 분을 준다", () => {

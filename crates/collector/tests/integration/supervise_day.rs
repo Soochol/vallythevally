@@ -972,7 +972,7 @@ async fn a_morning_whose_token_cannot_be_issued_goes_on_with_the_previous_list()
     assert_eq!(universe["replaced"]["source_date"], PREVIOUS_DATE);
     assert_eq!(universe["stocks"].as_array().unwrap().len(), PREVIOUS_CODES.len());
     assert!(read_plan(&harness.data(), DATE).is_ok(), "이전 목록으로 계획을 세운다");
-    assert_eq!(harness.launcher.launched(), 3, "그날 수집이 이어진다");
+    assert_eq!(harness.launcher.launched(), 3, "그날 수신이 이어진다");
     assert!(harness.alert_kinds().contains(&"stage_failed".to_owned()));
     harness.until_finalize_finished(1).await;
     assert!(harness.complete_exists());
@@ -1507,7 +1507,7 @@ async fn the_status_socket_answers_in_every_phase_with_the_contract_shape() {
     with_alert["status"]["shared_jobs"] = filled["status"]["shared_jobs"].clone();
     let mut shape_reference = filled.clone();
     shape_reference["status"]["keys"] = fixture("reply-status.json")["status"]["keys"].clone();
-    same_shape(&shape_reference, &with_alert, "장중 수집");
+    same_shape(&shape_reference, &with_alert, "장중 수신");
     phases.push(reply["status"]["phase"].clone());
 
     harness.until(at(20, 5, 20)).await;
@@ -1562,7 +1562,7 @@ async fn the_query_pool_runs_from_the_start_with_the_collecting_keys_and_shows_i
     assert_eq!(shown, [("collect-01", "no_token"), ("collect-02", "no_token")]);
     let watched = harness.status_now().query_pool.expect("데몬 상태 채널에도 조회 풀이 실린다");
     assert_eq!(watched.lanes.iter().map(|lane| lane.name.as_str()).collect::<Vec<_>>(), ["collect-01", "collect-02"]);
-    assert!(harness.launcher.spawned.lock().unwrap().iter().all(|child| child.key.as_str() == "query-pool"), "장 밖이라 수집 자식은 아직 뜨지 않았다");
+    assert!(harness.launcher.spawned.lock().unwrap().iter().all(|child| child.key.as_str() == "query-pool"), "장 밖이라 수신 자식은 아직 뜨지 않았다");
     let recorder = harness.recorder.clone();
     harness.finish().await;
     assert!(recorder.notes.lock().unwrap().iter().any(|(_, note)| note == "shutdown:query-pool"), "데몬이 끝날 때 조회 풀도 끝낸다");
@@ -1940,10 +1940,10 @@ async fn distinct_daemon_alerts_and_daily_digests_go_to_telegram_without_swallow
     let texts = hook.texts();
     assert_eq!(texts.len(), 4, "{texts:?}");
     assert!(texts.iter().any(|text| text.contains("관측일 판단 불가")), "{texts:?}");
-    assert!(texts.iter().any(|text| text.contains("장전 수집 준비 점검")), "{texts:?}");
+    assert!(texts.iter().any(|text| text.contains("장전 시세 수신 준비 점검")), "{texts:?}");
     assert!(texts.iter().any(|text| text.contains("코스피 지수 일봉 대조 실패")), "{texts:?}");
     assert!(texts.iter().any(|text| text.contains("P1 장애") && text.contains("마감 정리 실패")), "{texts:?}");
-    assert!(texts.iter().any(|text| text.contains("일일 수집 완결 리포트")), "{texts:?}");
+    assert!(texts.iter().any(|text| text.contains("일일 시세 수신 완결 리포트")), "{texts:?}");
     let alerts = harness.status_now().alerts.iter().filter(|alert| serde_json::to_value(alert.kind).unwrap() == "stage_failed").count();
     assert_eq!(alerts, 2, "현황에는 두 번 다 남는다");
     for text in &texts {
@@ -1978,7 +1978,7 @@ async fn the_day_runs_to_the_complete_file_while_telegram_fails(telegram: AlertT
     assert!(harness.complete_exists(), "텔레그램이 실패해도 정리까지 간다");
     assert_eq!(harness.launcher.launched(), 3);
     let text = logs.text();
-    assert!(text.contains("수집 경보를 텔레그램으로 보내지 못했습니다"), "{text}");
+    assert!(text.contains("시세 수신 경보를 텔레그램으로 보내지 못했습니다"), "{text}");
     for hidden in [harness_telegram_secret, "/bot123456"] {
         assert!(!text.contains(hidden), "{hidden}가 로그에 나온다: {text}");
     }
@@ -2016,7 +2016,7 @@ async fn plan_notes_go_out_once_in_the_morning_brief_when_collection_starts() {
     hook.wait_for_requests(1).await;
     harness.until_finalize_finished(1).await;
     harness.until(at(23, 0, 0)).await;
-    let briefs: Vec<String> = hook.texts().into_iter().filter(|text| text.contains("장전 수집 준비 점검")).collect();
+    let briefs: Vec<String> = hook.texts().into_iter().filter(|text| text.contains("장전 시세 수신 준비 점검")).collect();
     assert_eq!(briefs.len(), 1, "{briefs:?}");
     assert!(briefs[0].contains("예비 키 용량이 빠듯합니다") && briefs[0].contains("인계할 몫이 큽니다"), "{}", briefs[0]);
     harness.finish().await;
@@ -2046,13 +2046,13 @@ async fn a_daemon_restarted_the_same_day_does_not_send_the_same_incident_or_dige
     run_the_failing_day_with_notes(hook.telegram(folder.path())).await;
     let first = hook.texts();
     assert_eq!(count_containing(&first, "코스피 지수 일봉 대조 실패"), 1, "{first:?}");
-    assert_eq!(count_containing(&first, "장전 수집 준비 점검"), 1, "{first:?}");
-    assert_eq!(count_containing(&first, "일일 수집 완결 리포트"), 1, "{first:?}");
+    assert_eq!(count_containing(&first, "장전 시세 수신 준비 점검"), 1, "{first:?}");
+    assert_eq!(count_containing(&first, "일일 시세 수신 완결 리포트"), 1, "{first:?}");
     run_the_failing_day_with_notes(hook.telegram(folder.path())).await;
     let all = hook.texts();
     assert_eq!(count_containing(&all, "코스피 지수 일봉 대조 실패"), 1, "{all:?}");
-    assert_eq!(count_containing(&all, "장전 수집 준비 점검"), 1, "{all:?}");
-    assert_eq!(count_containing(&all, "일일 수집 완결 리포트"), 1, "{all:?}");
+    assert_eq!(count_containing(&all, "장전 시세 수신 준비 점검"), 1, "{all:?}");
+    assert_eq!(count_containing(&all, "일일 시세 수신 완결 리포트"), 1, "{all:?}");
     assert!(folder.path().join("alert-state-supervise.json").exists());
 }
 
@@ -2065,7 +2065,7 @@ async fn a_broken_state_file_does_not_stop_the_daemon_and_the_alerts_are_sent() 
     run_the_failing_day_with_notes(hook.telegram(folder.path())).await;
     let texts = hook.texts();
     assert_eq!(count_containing(&texts, "코스피 지수 일봉 대조 실패"), 1, "{texts:?}");
-    assert_eq!(count_containing(&texts, "장전 수집 준비 점검"), 1, "{texts:?}");
+    assert_eq!(count_containing(&texts, "장전 시세 수신 준비 점검"), 1, "{texts:?}");
     let log = logs.text();
     assert!(log.contains("알림 상태 파일이 깨져 있어"), "{log}");
     assert!(!log.contains(TELEGRAM_SECRET), "{log}");
@@ -2081,7 +2081,7 @@ async fn an_alert_that_never_reached_telegram_is_sent_again_after_a_restart() {
     run_the_failing_day_with_notes(accepting.telegram(folder.path())).await;
     let texts = accepting.texts();
     assert_eq!(count_containing(&texts, "코스피 지수 일봉 대조 실패"), 1, "{texts:?}");
-    assert_eq!(count_containing(&texts, "장전 수집 준비 점검"), 1, "{texts:?}");
+    assert_eq!(count_containing(&texts, "장전 시세 수신 준비 점검"), 1, "{texts:?}");
 }
 
 #[tokio::test(start_paused = true)]

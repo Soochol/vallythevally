@@ -68,8 +68,8 @@ interface DepthLegend {
 }
 
 const QUOTE_STATE_TEXT: Readonly<Partial<Record<QuoteState, string>>> = {
-  disabled: "수집 폴더 미설정",
-  notCollected: "수집하지 않는 종목",
+  disabled: "자료 폴더 미설정",
+  notCollected: "자료를 받지 않는 종목",
   failed: "호가 자료 조회 실패",
 };
 
@@ -78,7 +78,7 @@ export function quoteStateMessage(state: QuoteState): string | null {
 }
 
 const FRESH_WALL_STATE_TEXT: Readonly<Partial<Record<FreshWallFeedState, string>>> = {
-  empty: "수집 자료 없음",
+  empty: "자료 없음",
   failed: "호가 벽 조회 실패",
 };
 

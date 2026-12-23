@@ -63,7 +63,7 @@ function buildBook(root) {
   }
   const cross = element("span", "cross", "교차");
   cross.id = "book-cross";
-  const gap = element("div", "gap-banner", "수집 끊김");
+  const gap = element("div", "gap-banner", "자료 끊김");
   gap.id = "gap-banner";
   root.append(gap, askTotal, list, bidTotal, cross);
   return { rows, askTotalValue, bidTotalValue, cross, gap };

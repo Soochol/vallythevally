@@ -139,6 +139,8 @@ describe("공개 문구 금지어 규칙", () => {
       "정기 점검 중",
       "시스템 장애 발생",
       "게이트웨이에 연결할 수 없습니다",
+      "수집기 응답 없음",
+      "수집 끊김",
     ]) {
       expect(findForbiddenPublicCopy(sample), sample).not.toBeNull();
     }
@@ -175,6 +177,11 @@ describe("공개 문구 금지어 규칙", () => {
 });
 
 describe("공개 화면 문구 전체 검사", () => {
+  test("화면 소스 어디에도 수집이라는 말이 없다", () => {
+    const paths = Object.entries(ALL_RAW_SOURCES).filter(([, text]) => text.includes("수집")).map(([path]) => path);
+    expect(paths).toEqual([]);
+  });
+
   test("금지어 목록의 정의는 publicCopy 한 곳뿐이다", () => {
     expect(directFeedCopy.FORBIDDEN_WORDS).toBe(FORBIDDEN_PUBLIC_COPY);
     expect(sunsetCopy.SUNSET_FORBIDDEN_WORDS).toBe(FORBIDDEN_PUBLIC_COPY);

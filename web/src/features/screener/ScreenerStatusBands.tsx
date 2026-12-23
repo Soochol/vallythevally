@@ -119,16 +119,16 @@ export function writerNotice(status: ScreenerStatus, writer: ScreenerWriter): Wr
     case "updating":
       return { label: "자료 업데이트 중", detail: detailOf("끝나면 자동으로 반영됩니다"), tone: "accent" };
     case "failed":
-      return { label: "수집기 멈춤", detail: detailOf("수집기에서 오류가 났습니다. 서버에서 수집기 상태를 확인하세요"), tone: "danger" };
+      return { label: "업데이트 멈춤", detail: detailOf("자료를 업데이트하는 중 오류가 났습니다. 서버 상태를 확인하세요"), tone: "danger" };
     case "not_running":
-      return { label: "수집기 응답 없음", detail: detailOf("상태 응답이 2분 넘게 끊겼습니다. 서버에서 수집기를 확인하세요"), tone: "danger" };
+      return { label: "업데이트 응답 없음", detail: detailOf("상태 응답이 2분 넘게 끊겼습니다. 서버 상태를 확인하세요"), tone: "danger" };
     case "stale":
     case "ready":
-      if (hasPendingRefetch(status)) return { label: "수정 이력 확인 중", detail: detailOf("수집기가 확인하면 자동으로 반영됩니다"), tone: "warning" };
+      if (hasPendingRefetch(status)) return { label: "수정 이력 확인 중", detail: detailOf("확인이 끝나면 자동으로 반영됩니다"), tone: "warning" };
       if (writer.state === "ready") return null;
       return {
         label: status.lastDay === null ? "일봉 없음" : "자료 늦음",
-        detail: detailOf(status.needDay === null ? "수집기가 갱신하면 자동으로 반영됩니다" : `${dayLabel(status.needDay, status.needDay)} 자료가 필요합니다`),
+        detail: detailOf(status.needDay === null ? "새 자료가 들어오면 자동으로 반영됩니다" : `${dayLabel(status.needDay, status.needDay)} 자료가 필요합니다`),
         tone: "warning",
       };
   }

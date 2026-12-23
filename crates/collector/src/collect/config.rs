@@ -92,11 +92,11 @@ pub(crate) fn default_state_folder(variables: &Variables) -> Result<PathBuf, Con
 }
 
 pub(crate) fn reject_app_server_key(process: &Variables, collector_key: &str) -> Result<(), ConfigError> {
-    reject_same_as(process, collector_key, APP_SERVER_KEY_VARIABLE, "수집기 전용 키를 쓰세요")
+    reject_same_as(process, collector_key, APP_SERVER_KEY_VARIABLE, "시세 수신 전용 키를 쓰세요")
 }
 
 pub(crate) fn reject_server_kis_key(process: &Variables, collector_key: &str) -> Result<(), ConfigError> {
-    reject_same_as(process, collector_key, APP_SERVER_KIS_KEY_VARIABLE, "수집기 전용 한투 키를 쓰세요(ADR 0039)")
+    reject_same_as(process, collector_key, APP_SERVER_KIS_KEY_VARIABLE, "시세 수신 전용 한투 키를 쓰세요(ADR 0039)")
 }
 
 fn reject_same_as(process: &Variables, collector_key: &str, server_variable: &str, advice: &str) -> Result<(), ConfigError> {

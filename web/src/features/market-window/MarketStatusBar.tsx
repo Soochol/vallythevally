@@ -80,7 +80,7 @@ export function ReplayStatusLine({
         kind="past"
         tone="replay"
         venueScope={isArchive ? "krx_archive" : undefined}
-        text={showTime ? `수집 ${subject} · ${formatReplayAt(view.at)}` : null}
+        text={showTime ? `복기 ${subject} · ${formatReplayAt(view.at)}` : null}
       >
         {badge}
         {trailing}

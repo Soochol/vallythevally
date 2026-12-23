@@ -339,7 +339,7 @@ async fn collected_today_program<H: CollectedHost>(
         }
         Ok(_) => None,
         Err(reason) => {
-            tracing::warn!(code = stock.as_str(), reason = %reason, "당일 수집 프로그램매매를 읽지 못했습니다");
+            tracing::warn!(code = stock.as_str(), reason = %reason, "당일 프로그램매매를 읽지 못했습니다");
             None
         }
     }
@@ -360,7 +360,7 @@ async fn collected_program_fallback<H: CollectedHost>(
         }
         Ok(_) => None,
         Err(reason) => {
-            tracing::warn!(code = stock.as_str(), reason = %reason, "수집 프로그램매매 폴백을 읽지 못했습니다");
+            tracing::warn!(code = stock.as_str(), reason = %reason, "프로그램매매 폴백을 읽지 못했습니다");
             None
         }
     }

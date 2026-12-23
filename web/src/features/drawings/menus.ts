@@ -92,7 +92,7 @@ function tickReplayItems(
   const blockedCode = isPhoneSurface() ? null : replayBlockedGroupSymbol(layout, surface.cellId, groupSymbols, lockedWindows);
   const blockedReason = blockedCode === null ? null : replayBlockedReason(tickReplay.blockedGroupName ?? blockedCode);
   const disabled = blockedReason !== null || !hasData;
-  const disabledReason = blockedReason ?? (!hasData ? (tickReplay.pending ? "수집 여부 확인 중" : "수집 데이터 없음") : undefined);
+  const disabledReason = blockedReason ?? (!hasData ? (tickReplay.pending ? "자료 확인 중" : "데이터 없음") : undefined);
   return [
     {
       kind: "action",

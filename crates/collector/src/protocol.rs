@@ -480,9 +480,9 @@ impl fmt::Display for ProtocolError {
         match self {
             ProtocolError::NotJson => formatter.write_str("JSON 객체가 아닌 줄을 받았습니다"),
             ProtocolError::Version(Some(version)) => {
-                write!(formatter, "형식 버전 {version}인 줄을 받았습니다(이 수집기는 {PROTOCOL_VERSION}만 읽습니다)")
+                write!(formatter, "형식 버전 {version}인 줄을 받았습니다(이 프로그램은 {PROTOCOL_VERSION}만 읽습니다)")
             }
-            ProtocolError::Version(None) => write!(formatter, "형식 버전(v)이 없는 줄을 받았습니다(이 수집기는 {PROTOCOL_VERSION}만 읽습니다)"),
+            ProtocolError::Version(None) => write!(formatter, "형식 버전(v)이 없는 줄을 받았습니다(이 프로그램은 {PROTOCOL_VERSION}만 읽습니다)"),
             ProtocolError::UnknownCommand(name) => write!(formatter, "모르는 명령을 받았습니다: {name}"),
             ProtocolError::Invalid { command, message } => write!(formatter, "{command} 명령의 형식이 맞지 않습니다: {message}"),
             ProtocolError::Unreadable => formatter.write_str("명령을 읽는 입력에서 줄을 읽지 못했습니다"),

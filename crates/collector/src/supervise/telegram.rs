@@ -193,7 +193,7 @@ fn classify_stage_failed(date: u32, message: &str) -> (AlertCode, String, String
     (
         AlertCode::StageCollectFailed,
         format!("{stage}:{date}"),
-        format!("수집 단계 실패 ({stage})"),
+        format!("수신 단계 실패 ({stage})"),
         "collector status --state ~/.local/state/vallythevally/collector && journalctl --user -u vally-collector -n 50".to_owned(),
     )
 }
@@ -205,26 +205,26 @@ pub fn classify_alert(date: u32, alert: &Alert) -> AlertEvent {
             let target = leading_key_target(message);
             let is_auth = message.contains("8050") || message.contains("인증");
             let code = if is_auth { AlertCode::KeyAuthHalted } else { AlertCode::KeyStopped };
-            let title = if is_auth { format!("{target} 인증 차단으로 정지") } else { format!("{target} 수집 키 정지") };
+            let title = if is_auth { format!("{target} 인증 차단으로 정지") } else { format!("{target} 수신 키 정지") };
             let action = if is_auth {
                 "키움 포털에 현재 공인 IP 등록 후 collector status 확인"
             } else {
                 "journalctl --user -u vally-collector -n 50 && collector status"
             };
             AlertEvent::active(AlertSource::Supervise, code, target, title, message)
-                .with_impact("해당 키의 실시간 수집 또는 REST 작업이 멈췄습니다")
+                .with_impact("해당 키의 실시간 수신 또는 REST 작업이 멈췄습니다")
                 .with_action(action)
         }
         AlertKind::Handoff => {
             let target = leading_key_target(message);
             AlertEvent::active(AlertSource::Supervise, AlertCode::HandoffCompleted, target, "예비 키 인계 완료", message)
-                .with_impact("수집 결손은 없으나 남은 예비 키 여유가 0개입니다")
+                .with_impact("수신 결손은 없으나 남은 예비 키 여유가 0개입니다")
                 .with_action("정지된 원 키의 원인을 점검하세요 (collector status)")
         }
         AlertKind::HandoffSkipped => {
             let target = leading_key_target(message);
-            AlertEvent::active(AlertSource::Supervise, AlertCode::HandoffSkipped, target, "예비 키 인계 실패 — 종목 수집 중단", message)
-                .with_impact("해당 키에 배정된 종목의 실시간 호가·체결 수집이 끊긴 상태입니다")
+            AlertEvent::active(AlertSource::Supervise, AlertCode::HandoffSkipped, target, "예비 키 인계 실패 — 종목 수신 중단", message)
+                .with_impact("해당 키에 배정된 종목의 실시간 호가·체결 수신이 끊긴 상태입니다")
                 .with_action("키움 포털 공인 IP 및 키 상태 즉시 점검 (collector status)")
         }
         AlertKind::RegisterFailed => {
@@ -237,7 +237,7 @@ pub fn classify_alert(date: u32, alert: &Alert) -> AlertEvent {
             .with_impact("관측일 개장 확인이 되지 않았습니다 (임시 휴장 또는 키움 세션 이상)")
             .with_action("임시 휴장 여부 확인 후 필요 시 calendar/overrides.json 보정"),
         AlertKind::ObservationUnknown => AlertEvent::active(AlertSource::Supervise, AlertCode::ObservationUnknown, format!("calendar:{date}"), "관측일 판단 불가 — 관측일 간주 진행", message)
-            .with_impact("달력 캐시 부재로 관측일로 간주해 수집을 진행합니다")
+            .with_impact("달력 캐시 부재로 관측일로 간주해 수신을 진행합니다")
             .with_action("holiday-service-key 와 calendar/overrides.json 점검"),
         AlertKind::IndexMismatch => AlertEvent::active(AlertSource::Supervise, AlertCode::IndexMismatch, format!("index:{date}"), "관측일 판단 vs 코스피 지수 일봉 불일치", message)
             .with_impact("휴장일/개장일 판정이 실제 거래소와 달랐습니다")
@@ -261,7 +261,7 @@ pub fn classify_alert(date: u32, alert: &Alert) -> AlertEvent {
             } else if code == AlertCode::StageDegraded {
                 "폴백 상태로 계속 진행하거나 다음 정리 기회에 재시도합니다"
             } else {
-                "해당 단계가 실패해 당일 수집이 불완전할 수 있습니다"
+                "해당 단계가 실패해 당일 수신이 불완전할 수 있습니다"
             };
             AlertEvent::active(AlertSource::Supervise, code, target, title, message)
                 .with_impact(impact)
@@ -322,7 +322,7 @@ impl AlertTelegram {
     }
 
     fn tracker(&self) -> std::sync::MutexGuard<'_, Tracker> {
-        self.tracker.lock().expect("수집 경보 상태 잠금")
+        self.tracker.lock().expect("수신 경보 상태 잠금")
     }
 
     pub(super) fn resolve_pending_crash(&self, ctx: MarketContext) {
@@ -593,7 +593,7 @@ impl AlertTelegram {
         let spare_total = status.keys.iter().filter(|k| k.role == KeyRole::Spare).count();
         let rest_total = status.keys.iter().filter(|k| k.role == KeyRole::Rest).count();
 
-        let mut summary_parts = vec![format!("관측일 {} 수집 준비 완료", ctx.date)];
+        let mut summary_parts = vec![format!("관측일 {} 시세 수신 준비 완료", ctx.date)];
         if !notes.is_empty() {
             summary_parts.push(format!("계획 메모 {}건: {}", notes.len(), notes.join(" / ")));
         }
@@ -606,11 +606,11 @@ impl AlertTelegram {
             AlertSource::Supervise,
             AlertCode::MorningBrief,
             format!("morning:{}", ctx.date),
-            format!("{} 장전 수집 준비 점검", ctx.date),
+            format!("{} 장전 시세 수신 준비 점검", ctx.date),
             summary_parts.join("\n"),
         )
         .with_metric("배정 종목", format!("{}종목 (제외 {})", status.today.planned_stocks, status.today.excluded_stocks))
-        .with_metric("키 상태", format!("수집 {collecting_live}/{collecting_total} · 예비 {spare_total} · REST {rest_total}"));
+        .with_metric("키 상태", format!("수신 {collecting_live}/{collecting_total} · 예비 {spare_total} · REST {rest_total}"));
 
         if let Some(fs) = &disk.filesystem {
             event = event.with_metric("디스크", format!("잔여 {} ({:.1}% 사용)", format_gib(fs.free_bytes), used_percent(fs)));
@@ -658,7 +658,7 @@ impl AlertTelegram {
             AlertSource::Supervise,
             AlertCode::DailyCloseReport,
             format!("close:{}", ctx.date),
-            format!("{} 일일 수집 완결 리포트", ctx.date),
+            format!("{} 일일 시세 수신 완결 리포트", ctx.date),
             format!("장 마감 및 정리 절차가 종료됐습니다 (미해결 P1 {active_p1}건 · P2 {active_p2}건)"),
         )
         .with_metric("커버리지", coverage_line)
@@ -794,10 +794,10 @@ mod tests {
 
         let messages = sink.messages();
         assert_eq!(messages.len(), 4, "{messages:?}");
-        assert!(messages[0].html.contains("장전 수집 준비 점검") && messages[0].html.contains("특일정보 서비스 키 읽기 실패") && messages[0].html.contains("예비 키가 없어") && messages[0].silent);
+        assert!(messages[0].html.contains("장전 시세 수신 준비 점검") && messages[0].html.contains("특일정보 서비스 키 읽기 실패") && messages[0].html.contains("예비 키가 없어") && messages[0].silent);
         assert!(messages[1].html.contains("P1 장애") && messages[1].html.contains("마감 정리 실패"));
         assert!(messages[2].html.contains("collect-01") && messages[2].html.contains("인증 차단"));
-        assert!(messages[3].html.contains("collect-02") && messages[3].html.contains("수집 키 정지"));
+        assert!(messages[3].html.contains("collect-02") && messages[3].html.contains("수신 키 정지"));
     }
 
     #[tokio::test(start_paused = true)]

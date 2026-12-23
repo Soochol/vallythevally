@@ -24,7 +24,7 @@ pub enum PlanError {
 impl fmt::Display for PlanError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            PlanError::NoCollectingKey => formatter.write_str("활성 수집 키가 없어 계획을 세울 수 없습니다"),
+            PlanError::NoCollectingKey => formatter.write_str("활성 수신 키가 없어 계획을 세울 수 없습니다"),
             PlanError::Violation(violation) => write!(formatter, "계획이 틀렸습니다: {violation}"),
             PlanError::AlreadyExists { path } => write!(formatter, "{}가 이미 있어 덮어쓰지 않습니다", path.display()),
             PlanError::Read { path, cause } => write!(formatter, "{}를 읽을 수 없습니다: {cause}", path.display()),

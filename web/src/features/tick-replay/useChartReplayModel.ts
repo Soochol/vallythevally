@@ -150,7 +150,7 @@ export function useChartReplayModel(key: ReplayScopeKey): ChartReplayModel | nul
   } else if (day.daysPending && date === null) {
     hint = "불러오는 중";
   } else if (!day.hasCollectedDay && !day.daysPending) {
-    hint = "수집 없음";
+    hint = "자료 없음";
   } else if (pointed === null) {
     hint = EXPLORE_HINT;
   } else if (day.status === "error") {

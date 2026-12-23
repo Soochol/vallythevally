@@ -177,7 +177,7 @@ export function attentionItems(status: OpsStatus): readonly AttentionItem[] {
     const { framesDropped, tap } = hub.value;
     if (tap.interruptedStreams > 0) items.push({ id: "hub-streams", title: "실시간 스트림이 끊겼습니다", detail: `${formatCount(tap.interruptedStreams)}개` });
     if (framesDropped > 0) items.push({ id: "hub-dropped", title: "실시간 허브가 프레임을 건너뛰었습니다", detail: `${formatCount(framesDropped)}개` });
-    if (!tap.planLoaded) items.push({ id: "hub-plan", title: "수집 계획이 적재되지 않았습니다", detail: "미적재" });
+    if (!tap.planLoaded) items.push({ id: "hub-plan", title: "수신 계획이 적재되지 않았습니다", detail: "미적재" });
   }
   return items;
 }

@@ -681,7 +681,7 @@ impl Collected {
             Ok(days)
         })
         .await
-        .map_err(|e| format!("수집 날짜 목록 작업이 멈췄습니다: {e}"))?
+        .map_err(|e| format!("날짜 목록 작업이 멈췄습니다: {e}"))?
     }
 
     async fn read_day<K: CollectedKind>(
@@ -700,7 +700,7 @@ impl Collected {
                 let key_check = cache_key.clone();
                 tokio::task::spawn_blocking(move || check_store_cache(&collected, select(&collected), &dir_check, &date_check, &key_check))
                     .await
-                    .map_err(|e| format!("수집 저장소 확인 작업이 멈췄습니다: {e}"))??
+                    .map_err(|e| format!("시세 저장소 확인 작업이 멈췄습니다: {e}"))??
             };
             match lookup {
                 StoreLookup::Hit(stamp, day) => {
@@ -746,7 +746,7 @@ impl Collected {
             Ok::<_, String>((flow, missing))
         })
         .await
-        .map_err(|e| format!("수집 흐름 읽기 작업이 멈췄습니다: {e}"))??;
+        .map_err(|e| format!("시세 흐름 읽기 작업이 멈췄습니다: {e}"))??;
         let Some(flow) = flow else {
             return Ok(DaySlice::none(missing_coverage.unwrap_or(api::BookReplayCoverage::DayNotCollected)));
         };
@@ -788,13 +788,13 @@ impl Collected {
                 let key_check = cache_key.clone();
                 tokio::task::spawn_blocking(move || check_store_cache(&collected, select(&collected), &dir_check, &date_check, &key_check))
                     .await
-                    .map_err(|e| format!("수집 저장소 확인 작업이 멈췄습니다: {e}"))??
+                    .map_err(|e| format!("시세 저장소 확인 작업이 멈췄습니다: {e}"))??
             };
             match lookup {
                 StoreLookup::Hit(_, day) => {
                     return tokio::task::spawn_blocking(move || on_store(&day))
                         .await
-                        .map_err(|e| format!("수집 저장소 집계 작업이 멈췄습니다: {e}"));
+                        .map_err(|e| format!("시세 저장소 집계 작업이 멈췄습니다: {e}"));
                 }
                 StoreLookup::Miss => {
                     let loaded = self.load_store_day_async(select, &dir, date, &date_str, stock.as_str(), &cache_key).await?;
@@ -802,7 +802,7 @@ impl Collected {
                         StoreLoad::Loaded(loaded) => {
                             return tokio::task::spawn_blocking(move || on_store(&loaded.day))
                                 .await
-                                .map_err(|e| format!("수집 저장소 집계 작업이 멈췄습니다: {e}"));
+                                .map_err(|e| format!("시세 저장소 집계 작업이 멈췄습니다: {e}"));
                         }
                         StoreLoad::SymbolNotCollected => return Ok(on_empty(api::BookReplayCoverage::SymbolNotCollected)),
                         StoreLoad::DayNotCollected => return Ok(on_empty(api::BookReplayCoverage::DayNotCollected)),
@@ -829,7 +829,7 @@ impl Collected {
             }
         })
         .await
-        .map_err(|e| format!("수집 흐름 읽기 작업이 멈췄습니다: {e}"))?
+        .map_err(|e| format!("시세 흐름 읽기 작업이 멈췄습니다: {e}"))?
     }
 
     async fn read_day_or_latest<K: CollectedKind>(
@@ -881,13 +881,13 @@ impl Collected {
                 prepare_store_day(&collected, select(&collected), &dir_prepare, &date_prepare, &stock_prepare, &key_prepare)
             })
             .await
-            .map_err(|e| format!("수집 저장소 파일 준비 작업이 멈췄습니다: {e}"))??
+            .map_err(|e| format!("시세 저장소 파일 준비 작업이 멈췄습니다: {e}"))??
         };
         let (stamp, prepared) = match prepared {
             PreparedStoreDay::Done(done) => return Ok(done),
             PreparedStoreDay::Query { stamp, prepared } => (stamp, prepared),
         };
-        let permit = self.store.acquire_permit().await.map_err(|e| format!("수집 저장소 조회 허가를 얻지 못했습니다: {e}"))?;
+        let permit = self.store.acquire_permit().await.map_err(|e| format!("시세 저장소 조회 허가를 얻지 못했습니다: {e}"))?;
         let collected = Arc::clone(self);
         let key_query = cache_key.clone();
         let stock_query = stock_str.to_owned();
@@ -896,7 +896,7 @@ impl Collected {
             query_prepared_store_day(&collected, select(&collected), date, &stock_query, &key_query, stamp, prepared)
         })
         .await
-        .map_err(|e| format!("수집 저장소 조회 작업이 멈췄습니다: {e}"))?
+        .map_err(|e| format!("시세 저장소 조회 작업이 멈췄습니다: {e}"))?
     }
 }
 

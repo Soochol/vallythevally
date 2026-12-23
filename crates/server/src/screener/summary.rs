@@ -92,10 +92,10 @@ impl fmt::Display for CollectionError {
         match self {
             Self::Kiwoom(e) => e.fmt(f),
             Self::Kis(e) => e.fmt(f),
-            Self::DateChanged => f.write_str("수집 중 날짜가 바뀌었습니다"),
-            Self::Cancelled => f.write_str("당일 요약 수집을 취소했습니다"),
-            Self::BasisChanged => f.write_str("수집을 시작한 확정 이력 세대가 다릅니다. 다시 실행하세요"),
-            Self::TargetsChanged => f.write_str("수집 중 대상 종목이 바뀌었습니다"),
+            Self::DateChanged => f.write_str("조회 중 날짜가 바뀌었습니다"),
+            Self::Cancelled => f.write_str("당일 요약 조회를 취소했습니다"),
+            Self::BasisChanged => f.write_str("조회를 시작한 확정 이력 세대가 다릅니다. 다시 실행하세요"),
+            Self::TargetsChanged => f.write_str("조회 중 대상 종목이 바뀌었습니다"),
             Self::UnexpectedContinuation => f.write_str("당일 요약이 한 응답으로 끝나지 않았습니다"),
         }
     }
@@ -255,7 +255,7 @@ impl SummaryCollector {
         if state.flight.as_ref().is_none_or(|f| f.id != id) {
             return;
         }
-        let flight = state.flight.take().expect("실행 중 수집");
+        let flight = state.flight.take().expect("실행 중 조회");
         if self.check_date(flight.target).is_err() {
             result = Err(CollectionError::DateChanged);
         }

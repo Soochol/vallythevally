@@ -100,7 +100,7 @@ test("분봉 실행 결과의 기준 배지·기준 봉 열·미수집 집계·�
   const basis = results(page).locator("[data-minute-basis]");
   await expect(basis).toContainText("장중");
   await expect(basis).toContainText("5분봉 09:50 확정");
-  await expect(basis).toContainText("분봉 미수집 1,360종목");
+  await expect(basis).toContainText("분봉 없음 1,360종목");
   await expect(results(page).getByRole("columnheader")).toHaveText(["종목", "기준 봉", "현재가"]);
   await expect(rows(page).nth(0)).toContainText("09:50");
   await expect(rows(page).nth(1)).toContainText("11/06 15:30");
@@ -145,14 +145,14 @@ test("공용 자료 없음과 수집 지연 오류를 분봉 전용 안내로 �
   await updateBand(page).getByRole("button", { name: "처음 받기" }).click();
   await waitForUpdateToFinish(page);
 
-  screener.failRun(runError("분봉 조건은 수집 공용 자료가 있는 서버에서만 실행됩니다", "minute_unavailable"), 503);
+  screener.failRun(runError("분봉 조건은 공용 자료가 있는 서버에서만 실행됩니다", "minute_unavailable"), 503);
   await rerun(page);
   await expect(panel(page).getByRole("alert")).toContainText("분봉 조건을 실행할 수 없습니다");
-  await expect(panel(page).getByRole("alert")).toContainText("수집 공용 자료가 있는 서버에서만");
+  await expect(panel(page).getByRole("alert")).toContainText("공용 자료가 있는 서버에서만");
 
-  screener.failRun(runError("분봉 수집이 60초 넘게 지연되었습니다", "stale_data"), 503);
+  screener.failRun(runError("분봉 자료가 60초 넘게 지연되었습니다", "stale_data"), 503);
   await rerun(page);
-  await expect(panel(page).getByRole("alert")).toContainText("분봉 수집이 지연되고 있습니다");
+  await expect(panel(page).getByRole("alert")).toContainText("분봉 자료가 지연되고 있습니다");
   await expect(panel(page).getByRole("alert").getByRole("button", { name: "다시 시도" })).toBeVisible();
 });
 

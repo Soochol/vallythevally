@@ -22,7 +22,7 @@ test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", 
   expect(isContentPage("ops")).toBe(true);
 });
 
-test("모르는 주소와 수집기 주소는 페이지가 아니다", () => {
+test("모르는 주소와 시세 수신 현황 주소는 페이지가 아니다", () => {
   expect(pageOfPath("/collector")).toBeNull();
   expect(pageOfPath("/replay")).toBeNull();
   expect(pageOfPath("/market/x")).toBeNull();
