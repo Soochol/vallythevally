@@ -4,6 +4,8 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import { formatBarTime } from "../src/lib/time";
+import { chartPriceRow } from "./chart-head";
+import { headWords } from "./fixtures/head-words";
 import {
   canvasWindow,
   cell,
@@ -28,6 +30,8 @@ const MINUTE_LABELS = ["1분", "3분", "5분", "10분", "15분", "30분", "60분
 const CALENDAR_LABELS = ["일", "주", "월", "분기", "년"] as const;
 const WIDTHS = [640, 480, 360, 300] as const;
 const EXPANDED_MIN_WIDTH = { dock: 580, canvas: 660 } as const;
+const PAST_VIEW_EXPANDED_MIN_WIDTH = { dock: 800, canvas: 880 } as const;
+const PAST_VIEW_TITLE_WIDTHS = { dock: [640, 652, 680, 720, 799, 800], canvas: [660, 692, 720, 760, 800, 879, 880] } as const;
 
 type Box = { x: number; y: number; width: number; height: number };
 
@@ -364,13 +368,13 @@ for (const mode of ["dock", "canvas"] as const) {
       await expectHeaderGeometry(page, header, HEAD_ITEM_SELECTORS, headHeight, `${mode} 일반 ${width}px`);
     }
 
-    await resize(760);
+    await resize(880);
     await enterPastView(page, scenario);
 
-    for (const width of [760, ...WIDTHS]) {
+    for (const width of [880, 760, ...WIDTHS]) {
       await resize(width);
       await expect(frame.locator("[data-jump-chip]")).toBeVisible();
-      if (width <= 640) await expect(chartPeriods(page)).toHaveAttribute("data-compact", "");
+      if (width < PAST_VIEW_EXPANDED_MIN_WIDTH[mode]) await expect(chartPeriods(page)).toHaveAttribute("data-compact", "");
       else await expect(chartPeriods(page)).not.toHaveAttribute("data-compact", "");
       if (width < 360) await expect(frame.getByTestId("chart-head-more")).toBeVisible();
       else await expect(frame.getByTestId("chart-head-more")).toHaveCount(0);
@@ -379,7 +383,36 @@ for (const mode of ["dock", "canvas"] as const) {
   });
 }
 
-test("860px 차트 창에서 주기·분기·과거 보기·실시간 복귀·종목 전환을 거쳐도 9개 버튼 x 좌표가 0.5px 이내로 고정되고 과거 보기 칩은 제목 뒤에 놓인다", async ({ page, scenario }, testInfo) => {
+for (const mode of ["dock", "canvas"] as const) {
+  test(`과거 보기 ${mode} 차트 창은 ${PAST_VIEW_TITLE_WIDTHS[mode].join("·")}px에서 제목의 종목명 전체와 가격, 등락률을 보인다`, async ({ page, scenario }) => {
+    await page.clock.setFixedTime(new Date("2026-11-04T06:00:00Z"));
+    if (mode === "dock") seedDock(scenario, "D");
+    else seedCanvas(scenario, "D", false);
+    await openChart(page);
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await enterPastView(page, scenario);
+
+    for (const width of PAST_VIEW_TITLE_WIDTHS[mode]) {
+      await (mode === "dock" ? resizeDockChart(page, width) : resizeCanvasWindow(page, "cell-0", width));
+      const read = () => headWords(chartPriceRow(page));
+      await expect.poll(async () => {
+        const { visible, cut, nameOverflow } = await read();
+        return {
+          price: visible.includes("195,100"),
+          rate: visible.some((word) => word.endsWith("2.69%")),
+          cut,
+          nameClipped: nameOverflow > 0,
+        };
+      }, `${mode} ${width}px 제목`).toEqual({ price: true, rate: true, cut: [], nameClipped: false });
+      const expanded = width >= PAST_VIEW_EXPANDED_MIN_WIDTH[mode];
+      await expect(chartPeriods(page).getByRole("button")).toHaveCount(expanded ? 6 : 1);
+      const { frameWidth, rowWidth, nameWidth, nameOverflow, visible, widths } = await read();
+      console.log("past-view-title", JSON.stringify({ mode, periods: expanded ? "expanded" : "compact", frameWidth, rowWidth, nameWidth, nameOverflow, visible, widths }));
+    }
+  });
+}
+
+test("920px 차트 창에서 주기·분기·과거 보기·실시간 복귀·종목 전환을 거쳐도 9개 버튼 x 좌표가 0.5px 이내로 고정되고 과거 보기 칩은 제목 뒤에 놓인다", async ({ page, scenario }, testInfo) => {
   await page.clock.setFixedTime(new Date("2026-11-04T06:00:00Z"));
   scenario.reply("/api/book-replay/access", { body: { available: true } });
   seedCanvas(scenario, "3m", false);
@@ -387,7 +420,7 @@ test("860px 차트 창에서 주기·분기·과거 보기·실시간 복귀·�
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const frame = canvasWindow(page, "cell-0");
-  await resizeCanvasWindow(page, "cell-0", 860);
+  await resizeCanvasWindow(page, "cell-0", 920);
 
   const periods = chartPeriods(page);
   const minuteBtn = periods.getByRole("button", { name: "분봉", exact: true });
@@ -468,9 +501,9 @@ test("860px 차트 창에서 주기·분기·과거 보기·실시간 복귀·�
   await recordAndAssert("일봉 과거 보기");
 
   await mkdir(SCREENS, { recursive: true });
-  const pastViewShot = path.join(SCREENS, "chart-head-past-view-860.png");
+  const pastViewShot = path.join(SCREENS, "chart-head-past-view-920.png");
   await frame.screenshot({ path: pastViewShot });
-  await testInfo.attach("chart-head-past-view-860", { path: pastViewShot, contentType: "image/png" });
+  await testInfo.attach("chart-head-past-view-920", { path: pastViewShot, contentType: "image/png" });
 
   await frame.locator("[data-jump-live]").click();
   await expect(frame.locator("[data-jump-chip]")).toHaveCount(0);
@@ -484,7 +517,7 @@ test("860px 차트 창에서 주기·분기·과거 보기·실시간 복귀·�
   await expect(cell(page)).toHaveAttribute("aria-label", /TIGER 엔비디아/);
   await recordAndAssert("종목 전환(긴 이름)");
 
-  console.log("CHART_HEAD_860_X_COORDS=" + JSON.stringify(rows));
+  console.log("CHART_HEAD_920_X_COORDS=" + JSON.stringify(rows));
 });
 
 test("도킹 차트에서도 주기 전환·과거 보기 진입 시 모든 버튼 x 좌표가 고정되고 좁은 창에서 콤팩트 주기 버튼이 ⋯ 왼쪽에 놓인다", async ({ page, scenario }) => {
