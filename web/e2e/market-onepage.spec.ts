@@ -1,11 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { marketOverviewBaseline } from "./fixtures/market-data";
-import { card, detailAmount, detailButton, featuredPick, featuredRows, leaderRows, lineEnd, main, marketCol, openView, periodGroup, rotationMap, section, unfold, unitGroup, viewButton } from "./fixtures/market-page";
+import { card, detailAmount, detailButton, featuredPick, featuredRows, leaderRows, lineEnd, main, marketCol, openView, periodGroup, rotationMap, section, unitGroup, viewButton } from "./fixtures/market-page";
 import { expect, test } from "./harness";
 
 const GAP_PX = 32;
 const TITLE_PX = 24;
-const MAX_RATIO = 6;
+const MAX_RATIO = 7;
 const MAX_CARD_HEIGHT_PX = 540;
 
 const SECTION_IDS = ["river", "top", "leaders", "breadth", "sectors", "themes", "ranking", "disclosures", "turnoverCredit", "funds"] as const;
@@ -56,9 +56,8 @@ async function loaded(page: Page) {
   await expect(section(page, "sectors").locator(".mk-tile").first()).toBeVisible();
   await section(page, "breadth").scrollIntoViewIfNeeded();
   await expect(featuredRows(page).first()).toBeVisible();
-  await unfold(page, "disclosures");
   await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeVisible();
-  await unfold(page, "turnoverCredit");
+  await section(page, "turnoverCredit").scrollIntoViewIfNeeded();
   await expect(card(page, "신용융자 잔고").locator(".mk-lines-plot").first()).toBeVisible();
   await expect(card(page, "거래대금 추이").locator(".mk-turnover").first()).toBeVisible();
   await scroller(page).evaluate((root) => root.scrollTo({ top: 0, behavior: "instant" }));
@@ -76,7 +75,7 @@ async function offsetBelowBar(page: Page, target: Locator): Promise<number> {
 test.describe("1440×900 한 장 구성", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("탭 없이 구획이 정해진 차례로 쌓이고, 제목은 지금 상황을 24px 문장으로 말하며 구획 사이는 32px 여백과 1px 선이다. 카드 안에 스크롤이 없고 접힌 구획을 접었을 때 길이 비율은 6 이하다", async ({ page }, testInfo) => {
+  test(`탭 없이 구획이 정해진 차례로 쌓이고, 제목은 지금 상황을 24px 문장으로 말하며 구획 사이는 32px 여백과 1px 선이다. 카드 안에 스크롤이 없고 구획을 접는 버튼이 없으며 길이 비율은 ${MAX_RATIO} 이하다`, async ({ page }, testInfo) => {
     await loaded(page);
     await expect(main(page).getByRole("tab")).toHaveCount(0);
     await expect(main(page).locator(".mk-section").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-section")))).resolves.toEqual([...SECTION_IDS]);
@@ -100,7 +99,7 @@ test.describe("1440×900 한 장 구성", () => {
     evidence("안쪽 스크롤 요소", scrolling);
     expect(scrolling).toEqual([]);
 
-    for (const id of ["disclosures", "turnoverCredit"] as const) await section(page, id).getByRole("button", { name: /접기$/ }).click();
+    for (const id of ["disclosures", "turnoverCredit"] as const) await expect(section(page, id).getByRole("button", { name: /(접기|펼치기)$/ })).toHaveCount(0);
     const metrics = await scroller(page).evaluate((element) => ({ scrollHeight: element.scrollHeight, clientHeight: element.clientHeight }));
     const ratio = metrics.scrollHeight / metrics.clientHeight;
     evidence("길이 비율", { ...metrics, ratio: Number(ratio.toFixed(2)) });
@@ -371,9 +370,14 @@ test.describe("1440×900 한 장 구성", () => {
     await expect(detailAmount(page, "kospi", "nonArbitrage")).toHaveText("+140억");
 
     await unitGroup(page).getByRole("button", { name: "주", exact: true }).click();
+    await section(page, "turnoverCredit").scrollIntoViewIfNeeded();
     await expect(card(page, "거래대금 추이").getByRole("list", { name: /주/ }).first()).toBeVisible();
-    const calls = scenario.requests.map((request) => new URL(request.url())).filter((url) => /\/api\/market-overview\/(flow|turnover|credit)$/.test(url.pathname));
-    expect(calls.filter((url) => url.searchParams.get("period") === "60").map((url) => url.pathname.split("/").at(-1))).toEqual(expect.arrayContaining(["flow", "turnover", "credit"]));
+    const sixtyDayCalls = () =>
+      scenario.requests
+        .map((request) => new URL(request.url()))
+        .filter((url) => /\/api\/market-overview\/(flow|turnover|credit)$/.test(url.pathname) && url.searchParams.get("period") === "60")
+        .map((url) => url.pathname.split("/").at(-1));
+    await expect.poll(sixtyDayCalls).toEqual(expect.arrayContaining(["flow", "turnover", "credit"]));
   });
 
   test("1440px·1024px의 다크·라이트 테마와 390px 모바일에서 가로 넘침이 없고 390px에서는 3열 카드가 세로로 쌓인다", async ({ page }) => {

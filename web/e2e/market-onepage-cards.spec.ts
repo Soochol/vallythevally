@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { PHONE } from "./phone";
 import { marketOverviewBaseline, serveMarketRankings } from "./fixtures/market-data";
-import { featuredRows, main, marketCol, periodGroup, revealCard, rotationMap, section, unfold } from "./fixtures/market-page";
+import { featuredRows, main, marketCol, periodGroup, revealCard, rotationMap, section } from "./fixtures/market-page";
 import { cell, expect, test } from "./harness";
 
 const MARKET_COLS = ["kospi", "kosdaq", "futures"] as const;
@@ -131,7 +131,6 @@ test("특징 종목을 누르면 차트가 그 종목으로 바뀐다", async ({
 
 test("주요 공시는 공시 원문 새 탭 링크를 두고 유형을 거른 뒤 종목을 누르면 차트가 그 종목으로 바뀐다", async ({ page }) => {
   await page.goto("/home");
-  await unfold(page, "disclosures");
   const disclosures = section(page, "disclosures");
   const source = disclosures.getByRole("link", { name: "SK하이닉스 공시 원문, 새 탭" });
   await expect(source).toHaveAttribute("href", "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261109000101");
