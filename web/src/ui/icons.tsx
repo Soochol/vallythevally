@@ -530,4 +530,6 @@ export const BellOffIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
     <path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5zM10.5 20.5h3M4.5 4.5l15 15" />
   </Icon>
+);export const MegaphoneIcon = ({ size = 16 }: P) => (
+  <Icon size={size} path="M4 10v4h3l8 4V6l-8 4zM18 9.5a4 4 0 0 1 0 5M7.5 14l1 5H11l-1-4" />
 );

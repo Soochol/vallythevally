@@ -252,7 +252,6 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     await expect(win).toContainText("탈퇴자 채팅 메시지");
     await expect(win.locator(".lv-pill")).toHaveCount(0);
     await expect(win.locator(".ch-av-bar")).toHaveCount(0);
-    await expect(win.locator(".ch-days")).toHaveCount(0);
   });
 
   test("채팅·글 상세·댓글 이름 클릭 시 활동 기록 팝오버가 열리고 일반 신고/차단과 운영자 활동 제한/풀기가 동작한다", async ({
@@ -351,7 +350,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     await page.getByRole("navigation", { name: "옆 막대" }).getByRole("button", { name: /^채팅/ }).click();
     const win = page.getByTestId("chat-window");
     const starGroup = win.locator('.ch-grp[data-group-author="acct-star"]');
-    await expect(starGroup.locator(".ch-days")).toHaveText("출석 312일");
+    await expect(starGroup).not.toContainText("출석");
     await expect(starGroup.locator(".ch-av-bar")).toHaveCount(40);
     await starGroup.locator(".ch-name-btn").click();
 
@@ -648,7 +647,7 @@ test.describe("모바일 레벨 배지·프로필·제재 팝오버 (360×800 / 
         const scrollWidth = document.documentElement.scrollWidth;
         const clientWidth = document.documentElement.clientWidth;
         const overflowed: string[] = [];
-        for (const el of document.querySelectorAll(".ch-top .ch-name-btn, .ch-top .ch-days")) {
+        for (const el of document.querySelectorAll(".ch-top .ch-name-btn, .ch-top .ch-t")) {
           const rect = el.getBoundingClientRect();
           if (rect.right > clientWidth + 1) overflowed.push(el.textContent ?? "");
         }

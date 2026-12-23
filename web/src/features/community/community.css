@@ -31,6 +31,25 @@
   padding: var(--s2) var(--s3);
 }
 
+.comm-sheet-header .ui-seg {
+  gap: 0;
+  padding: 0;
+  background: none;
+}
+
+.comm-sheet-header .ui-seg .ui-seg-item {
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-weight: 400;
+}
+
+.comm-sheet-header .ui-seg .ui-seg-item[aria-checked="true"] {
+  background: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
 .comm-sheet-title-group {
   display: flex;
   align-items: baseline;
@@ -508,22 +527,28 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--s2);
   min-height: 0;
-  padding: var(--s2) var(--s3);
+  padding: 0 var(--s1) var(--s2);
   overflow-y: auto;
 }
 
-.comm-news-item {
+.comm-news-row {
   display: flex;
+  flex: none;
   flex-direction: column;
-  gap: var(--s1);
+  align-items: flex-start;
+}
+
+.comm-news-item {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  gap: var(--s2);
   width: 100%;
   padding: var(--s2);
   border: 0;
   border-radius: var(--r-m);
-  background: var(--bg);
-  color: var(--text);
+  background: transparent;
+  color: var(--text-2);
   text-align: left;
   cursor: pointer;
 }
@@ -532,84 +557,91 @@
   background: var(--hover);
 }
 
-.comm-news-item[data-unread="true"] {
-  background: var(--raised);
+.comm-news-item:focus-visible {
+  outline: none;
+  box-shadow: var(--ring-focus);
 }
 
-.comm-news-item[data-selected="true"] {
-  background: var(--accent-soft);
+.comm-news-icon {
+  position: relative;
+  align-self: start;
+  padding-top: var(--s0);
+  color: var(--text-3);
 }
 
-.comm-news-item[data-selected="true"] .comm-news-item-title {
-  font-weight: 600;
-}
-
-.comm-news-detail {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s3);
-  padding: var(--s4);
-}
-
-.comm-news-detail-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s2);
-}
-
-.comm-news-detail-title {
-  margin: 0;
-  font-size: var(--fs-l);
-  font-weight: 600;
-  line-height: 1.35;
+.comm-news-item[data-unread="true"] .comm-news-icon {
   color: var(--text);
 }
 
-.comm-news-detail-body {
-  margin: 0;
+.comm-news-item[data-unread="true"] .comm-news-icon::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-round);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+.comm-news-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s0);
+  min-width: 0;
+}
+
+.comm-news-lead,
+.comm-news-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comm-news-lead {
   font-size: var(--fs-b);
-  line-height: 1.6;
-  color: var(--text-2);
-  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.comm-news-item[data-unread="true"] .comm-news-lead {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.comm-news-important {
+  color: var(--warning);
+  font-weight: 600;
+}
+
+.comm-news-detail,
+.comm-news-time {
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.comm-news-time {
+  padding-top: var(--s0);
+}
+
+.comm-news-item[aria-expanded="true"] .comm-news-lead {
+  white-space: normal;
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 
-.comm-news-detail-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-}
-
-.comm-news-item-top {
-  display: flex;
-  align-items: center;
-  gap: var(--s1);
-}
-
-.comm-unread-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: var(--r-round);
-  background: var(--warning);
-}
-
-.comm-news-item-title {
-  font-size: var(--fs-b);
-  font-weight: 500;
-  color: var(--text);
-}
-
-.comm-news-item[data-unread="true"] .comm-news-item-title {
-  font-weight: 600;
-}
-
-.comm-news-item-body {
-  margin: 0;
-  font-size: var(--fs-s);
+.comm-news-item[aria-expanded="true"] .comm-news-detail {
   color: var(--text-2);
-  line-height: 1.4;
+  font-size: var(--fs-s);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.comm-news-link {
+  margin: 0 0 var(--s2) calc(var(--s5) + var(--s0));
 }
 
 .comm-symbol-chip {

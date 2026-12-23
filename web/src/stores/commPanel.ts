@@ -63,7 +63,6 @@ export interface CommPanelState extends PersistedCommPanel {
   setChatRect(rect: ChatWindowRect): void;
   openNewsItem(broadcastId: string): void;
   openBoardPost(postId: string): void;
-  selectNewsItem(newsId: string): void;
   selectBoardPost(postId: string | null): void;
   close(): void;
   setSheetDragWidth(width: number | null): void;
@@ -283,7 +282,6 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
         open: true,
         tab: "news",
         selectedNewsId: `b:${broadcastId}`,
-        sheetWidths: widenIfNarrow(prev.sheetWidths, "news"),
         ...withTabUnread(prev, "news", 0),
       })),
     openBoardPost: (postId) =>
@@ -293,11 +291,6 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
         selectedBoardPostId: postId,
         sheetWidths: widenIfNarrow(prev.sheetWidths, "board"),
         ...withTabUnread(prev, "board", 0),
-      })),
-    selectNewsItem: (newsId) =>
-      updatePersisted((prev) => ({
-        selectedNewsId: newsId,
-        sheetWidths: widenIfNarrow(prev.sheetWidths, "news"),
       })),
     selectBoardPost: (postId) =>
       updatePersisted((prev) => ({

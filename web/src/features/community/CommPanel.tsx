@@ -83,7 +83,7 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
   const selectedBoardPostId = useCommPanelStore((s) => s.selectedBoardPostId);
   const setSheetDragWidth = useCommPanelStore((s) => s.setSheetDragWidth);
   const setSheetWidth = useCommPanelStore((s) => s.setSheetWidth);
-  const selectNewsItem = useCommPanelStore((s) => s.selectNewsItem);
+  const setSelectedNewsId = useCommPanelStore((s) => s.setSelectedNewsId);
   const openBoardPost = useCommPanelStore((s) => s.openBoardPost);
   const selectBoardPost = useCommPanelStore((s) => s.selectBoardPost);
   const setUnreadNews = useCommPanelStore((s) => s.setUnreadNews);
@@ -274,9 +274,8 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
         <div className="comm-sheet-body">
           {tab === "news" && (
             <NewsTab
-              layout={layout}
-              selectedId={selectedNewsId}
-              onSelectId={selectNewsItem}
+              expandedId={selectedNewsId}
+              onExpand={setSelectedNewsId}
               onOpenBoardPost={openBoardPost}
               onOpenRequest={(requestId) => {
                 close();
