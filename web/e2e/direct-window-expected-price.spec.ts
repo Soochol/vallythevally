@@ -213,6 +213,41 @@ test.describe("창과 차트의 정규장 중 VI", () => {
   });
 });
 
+test.describe("체결이 없는 당일 요약의 조회 시각이 첫 체결보다 늦을 때", () => {
+  test.use({ clockStart: tradingStamp("08:55:00") });
+
+  for (const order of ["첫 체결 뒤에 온 요약", "첫 체결 전에 온 요약"] as const) {
+    test(`${order}이 거래소를 따로 고른 칸의 첫 체결가를 옛 가격으로 돌리지 않는다`, async ({ page, scenario, kiwoom, hub }) => {
+      await page.clock.install({ time: scenario.now });
+      const app = await openOpening({ page, scenario, kiwoom, hub }, { ...VENUE_CELLS, lastTradeMs: tradingMs("08:49:59") });
+      const untradedAt = tradingMs("09:01:00") / 1000;
+      let summary = { price: 35_400, volume: null as number | null, t: untradedAt };
+      let served = 0;
+      scenario.on((url) => url.pathname === `/api/symbols/${ETF}/day-summary`, () => {
+        served += 1;
+        return { body: { symbol: ETF, venue: "krx", previousClose: 35_400, open: null, high: null, low: null, tradeValueWon: null, ...summary } };
+      });
+      const pollSummary = async () => {
+        const seen = served;
+        await page.clock.fastForward(5_100);
+        await expect.poll(() => served).toBeGreaterThan(seen + 1);
+        await page.clock.runFor(500);
+      };
+      sendBook(app, "08:55:01", 35_700, 35_700);
+      await expect(page.getByTestId("tape-price-1")).toHaveText("35,700*");
+      await page.clock.fastForward(tradingMs("09:00:54") - scenario.now);
+      if (order === "첫 체결 전에 온 요약") await pollSummary();
+      sendTrade(app, "09:00:59", 35_650, 50_000);
+      await expectTape(page, 0, "35,650", "+0.71%");
+      if (order === "첫 체결 뒤에 온 요약") await pollSummary();
+      await expectTape(page, 1, "35,650", "+0.71%");
+      summary = { price: 35_600, volume: 10, t: untradedAt + 1 };
+      await pollSummary();
+      await expectTape(page, 1, "35,600", "+0.56%");
+    });
+  }
+});
+
 test.describe("허브가 거절한 종목의 거래소를 따로 고른 미니 그리드 칸", () => {
   test.use({ clockStart: tradingStamp("10:00:00") });
 
