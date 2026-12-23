@@ -18,7 +18,7 @@ export function HomeLead({ leadRef, onLeave }: { readonly leadRef: RefObject<HTM
         </>
       )}
       <button type="button" className="home-lead-down" aria-label="시장 화면으로 내려가기" onClick={onLeave}>
-        <ChevronIcon size={24} />
+        <ChevronIcon size={48} />
       </button>
     </section>
   );

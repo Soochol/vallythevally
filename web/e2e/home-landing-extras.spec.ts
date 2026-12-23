@@ -79,7 +79,7 @@ test("첫 화면에서 조금 지나치게 내려가면 시장 화면 시작에 
   await expect.poll(scrolled).toBe(start);
 });
 
-test("커서를 가운데 둔 채 휠로 내려오면 마우스를 다시 움직이지 않아도 커서 밑 업종이 강조된다", async ({ page, scenario }) => {
+test("커서를 가운데 둔 채 휠로 내려오면 마우스를 움직이기 전에는 업종이 강조되지 않는다", async ({ page, scenario }) => {
   signOut(scenario);
   const home = await openHome(page);
   await expect(home).toHaveAttribute("data-arriving", "far");
@@ -91,7 +91,9 @@ test("커서를 가운데 둔 채 휠로 내려오면 마우스를 다시 움직
   });
   await page.mouse.move(largest.x, largest.y);
   await page.mouse.wheel(0, largest.lead);
-  await expect(home.locator(".rv-block[data-dimmed='false']")).toHaveCount(1);
+  await expect(home).not.toHaveAttribute("data-arriving");
+  await expect(home.locator(".rv-block[data-dimmed='true']")).toHaveCount(0);
+  await page.mouse.move(largest.x + 2, largest.y + 2);
   await expect(home.locator(`.rv-block[data-code='${largest.code}']`)).toHaveAttribute("data-dimmed", "false");
 });
 

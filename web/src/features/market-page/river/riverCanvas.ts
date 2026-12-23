@@ -14,8 +14,9 @@ export interface RiverInks {
 }
 
 const DPR_CAP = 2;
-const DIMMED_STREAM = 0.1;
-const DIMMED_BLOCK = 0.16;
+const DIMMED_STREAM = 0.48;
+const DIMMED_BLOCK = 0.6;
+const DIMMED_DROP = 0.4;
 const STREAM_ALPHA = 0.88;
 const LABELLED_BLOCK_HEIGHT = 20;
 const TALL_BLOCK_HEIGHT = 90;
@@ -123,25 +124,29 @@ function hiddenByLabel(layout: RiverLayout, drop: RiverDrop, x: number, y: numbe
 export function drawDrops(context: CanvasRenderingContext2D, layout: RiverLayout, drops: readonly RiverDrop[], focus: RiverFocus | null, inks: RiverInks): void {
   const { blockLeft, blockRight } = layout.columns;
   context.clearRect(0, 0, layout.width, layout.height);
-  const wide = new Path2D();
-  const thin = new Path2D();
+  const lit = { wide: new Path2D(), thin: new Path2D() };
+  const dimmed = { wide: new Path2D(), thin: new Path2D() };
   for (const drop of drops) {
-    if (!dropInFocus(drop, focus)) continue;
     const [x, y] = dropPosition(layout, drop, drop.progress);
     if (hiddenByLabel(layout, drop, x, y)) continue;
     const [tailX, tailY] = dropPosition(layout, drop, Math.max(0, drop.progress - TAIL_PROGRESS));
     const thickness = x < blockLeft ? drop.from.thickness : x > blockRight ? drop.to.thickness : drop.from.block.height;
-    const path = thickness < THIN_STREAM ? thin : wide;
+    const paths = dropInFocus(drop, focus) ? lit : dimmed;
+    const path = thickness < THIN_STREAM ? paths.thin : paths.wide;
     path.moveTo(tailX, tailY);
     path.lineTo(x + 0.1, y);
   }
   context.lineCap = "round";
-  context.lineWidth = 1.9;
-  context.strokeStyle = inks.drop;
-  context.stroke(wide);
-  context.lineWidth = 1.4;
-  context.strokeStyle = inks.thinDrop;
-  context.stroke(thin);
+  for (const paths of [dimmed, lit]) {
+    context.globalAlpha = paths === lit ? 1 : DIMMED_DROP;
+    context.lineWidth = 1.9;
+    context.strokeStyle = inks.drop;
+    context.stroke(paths.wide);
+    context.lineWidth = 1.4;
+    context.strokeStyle = inks.thinDrop;
+    context.stroke(paths.thin);
+  }
+  context.globalAlpha = 1;
 }
 
 export function advanceDrops(drops: readonly RiverDrop[], seconds: number): void {
