@@ -5,7 +5,7 @@ import { chartPriceRow } from "./chart-head";
 import { headWords } from "./fixtures/head-words";
 import { test, tradingMs, tradingStamp } from "./fixtures/direct-app";
 import { captureOpening, ETF, expectFilledLadders, hubDayBar, hubExpected, hubTrade, type OpeningApp, type OpeningOptions, openOpening, openPhoneOpening, sendBook, sendTrade } from "./fixtures/krx-only-opening";
-import { cell, chartOf, expect } from "./harness";
+import { cell, chartFrame, chartOf, chartPeriods, expect } from "./harness";
 import { PHONE } from "./phone";
 
 const NXT_STOCK: OpeningOptions = { nxtEnabled: true, lastTradeMs: tradingMs("08:49:59"), tape: true };
@@ -52,6 +52,28 @@ async function expectTitleWords(app: OpeningApp, visible: readonly string[], cap
   const { frameWidth, rowWidth, nameWidth, widths } = await headWords(row);
   console.log(capture, JSON.stringify({ frameWidth, rowWidth, nameWidth, widths }));
   await captureOpening(app, capture);
+}
+
+async function resizeChartFrame(page: Page, target: number) {
+  const width = async () => (await chartFrame(page).boundingBox())!.width;
+  await expect(async () => {
+    const viewport = page.viewportSize()!;
+    const viewportPerFrame = viewport.width / (await width());
+    await page.setViewportSize({ ...viewport, width: Math.round(viewport.width + (target - (await width())) * viewportPerFrame) });
+    expect(Math.abs((await width()) - target)).toBeLessThanOrEqual(1);
+  }).toPass();
+}
+
+async function expectTitleFits(page: Page, words: readonly string[], periods: "compact" | "expanded") {
+  await expect(chartPeriods(page).getByRole("button")).toHaveCount(periods === "compact" ? 1 : 6);
+  const read = () => headWords(chartPriceRow(page));
+  await expect.poll(async () => {
+    const { visible, cut } = await read();
+    return { cut, missing: words.filter((word) => !visible.includes(word)) };
+  }).toEqual({ cut: [], missing: [] });
+  const { frameWidth, rowWidth, nameWidth, nameOverflow, visible, widths } = await read();
+  console.log("chart-title", JSON.stringify({ periods, frameWidth, rowWidth, nameWidth, nameOverflow, visible, widths }));
+  return nameOverflow;
 }
 
 const tagBox = (page: Page, text: string) => page.evaluate((wanted) => {
@@ -115,6 +137,26 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
     await page.setViewportSize({ width: 2150, height: 1000 });
     await expectTitleWords(app, ["35,650", "+250", "+0.71%"], "window-title-wide-trade");
   });
+
+  for (const { width, periods } of [
+    { width: 480, periods: "compact" },
+    { width: 500, periods: "compact" },
+    { width: 540, periods: "compact" },
+    { width: 600, periods: "compact" },
+    { width: 800, periods: "expanded" },
+  ] as const) {
+    test(`${width}px 차트 창의 제목은 종목명 전체와 가격, 등락률을 보이고 일곱 자리 예상체결가의 등락률도 숨기지 않는다`, async ({ page, scenario, kiwoom, hub }) => {
+      const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);
+      await resizeChartFrame(page, width);
+      sendBook(app, "08:55:02", 1_200_000, 1_200_000);
+      await expectChartTitle(page, "1,200,000*", "+1,165,000 +3,328.57%");
+      await expectTitleFits(page, ["1,200,000", "*", "+3,328.57%"], periods);
+      sendTrade(app, "09:00:20", 35_650, 50_000, PREVIOUS_CLOSE);
+      await expectChartTitle(page, "35,650", "+250 +0.71%");
+      expect(await expectTitleFits(page, ["35,650", "+0.71%"], periods)).toBeLessThanOrEqual(0);
+      await captureOpening(app, `window-title-${width}-trade`);
+    });
+  }
 
   test("10호가 창 머리에는 가격이 없고 주문 창은 예상체결가를 가격 칸에 넣지 않는다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);

@@ -4,6 +4,7 @@ export type HeadWords = {
   readonly frameWidth: number;
   readonly rowWidth: number;
   readonly nameWidth: number;
+  readonly nameOverflow: number;
   readonly visible: string[];
   readonly hidden: string[];
   readonly cut: string[];
@@ -43,10 +44,12 @@ export const headWords = (row: Locator): Promise<HeadWords> => row.evaluate((ele
   }
   const of = (state: string) => words.filter((word) => word.state === state).map((word) => word.text);
   const width = (node: Element) => Math.round(node.getBoundingClientRect().width * 10) / 10;
+  const heading = head.querySelector("[role=heading]")!;
   return {
     frameWidth: width(frame),
     rowWidth: width(element),
-    nameWidth: width(head.querySelector("[role=heading]")!),
+    nameWidth: width(heading),
+    nameOverflow: Math.max(...[heading, ...heading.querySelectorAll("*")].map((node) => node.scrollWidth - node.clientWidth)),
     visible: of("visible"),
     hidden: of("hidden"),
     cut: of("cut"),

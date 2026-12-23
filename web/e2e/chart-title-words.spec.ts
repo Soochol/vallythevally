@@ -14,7 +14,7 @@ const CASES = [
   { title: "280px 정규장 창은 등락률을 통째로 숨긴다", frame: 280, regularHoursOnly: true, previous: 35_000, close: 35_650, visible: ["35,650"] },
   { title: "280px 창은 일곱 자리 가격의 등락률을 통째로 숨긴다", frame: 280, regularHoursOnly: false, previous: 1_000_000, close: 1_234_000, visible: ["1,234,000"] },
   { title: "301px 창은 일곱 자리 가격과 등락률을 보인다", frame: 301, regularHoursOnly: false, previous: 1_000_000, close: 1_234_000, visible: ["1,234,000", "+23.40%"] },
-  { title: "주기 단추가 펼쳐진 510px 창은 일곱 자리 가격의 등락률을 통째로 숨긴다", frame: 510, regularHoursOnly: false, previous: 1_000_000, close: 1_234_000, visible: ["1,234,000"] },
+  { title: "510px 창은 주기 단추를 접어 일곱 자리 가격과 등락폭, 등락률을 모두 보인다", frame: 510, regularHoursOnly: false, previous: 1_000_000, close: 1_234_000, visible: ["1,234,000", "+234,000", "+23.40%"] },
 ];
 
 for (const { title, frame, regularHoursOnly, previous, close, visible } of CASES) {
