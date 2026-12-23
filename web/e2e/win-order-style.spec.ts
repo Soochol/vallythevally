@@ -173,7 +173,7 @@ test("호가주문창의 매도 가격 칸은 옅은 파랑, 매수 가격 칸�
   }
 });
 
-test("현재가 칸은 같은 쪽 호가 바탕에 방향색 2px 안쪽 테두리이고 주문 칸 띠는 매도 옅은 파랑·매수 옅은 빨강이고 칩은 옅은 채움이다", async ({ page, scenario, kiwoom }) => {
+test("현재가 칸은 같은 쪽 호가 바탕에 방향색 1px 안쪽 테두리이고 주문 칸 띠는 매도 옅은 파랑·매수 옅은 빨강이고 칩은 옅은 채움이다", async ({ page, scenario, kiwoom }) => {
   await openScene(page, scenario);
   await pollSaved(() => kiwoom.liveSockets().some((socket) => kiwoom.registered(socket).includes(`0B:${CODE}_AL`))).toBe(true);
   const tokens = await ladderCurrentTokens(page);
