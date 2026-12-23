@@ -108,6 +108,19 @@ test.describe("휴대폰", () => {
     await openPhoneMenuItem(page, "관심종목");
     await expect.poll(() => expectedStreamOpen(hub)).toBe(false);
   });
+
+  test("글이 많은 게시판에서 *의 읽기 문구가 화면 바깥 높이를 늘리지 않는다", async ({ page, scenario, hub }) => {
+    seed(scenario, { posts: 20 });
+    await page.goto("/board");
+    lastTradeYesterday(hub);
+    announceExpected(hub);
+    await expect(page.getByTestId("phone-board-post")).toHaveCount(20);
+    await expect(page.getByTestId("phone-board-post").last().locator(`[data-symbol="${CODE}"]`)).toHaveText("SK하이닉스+3.00%* 예상체결");
+
+    const body = page.locator(".phone-shell-body");
+    await expect.poll(() => body.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(0);
+    await shot(page, "phone-board-many");
+  });
 });
 
 test("PC에서 관심종목을 띄운 채 연 채팅은 첫 체결이 오면 열린 채로 *를 떼어낸다", async ({ page, scenario, hub }) => {
