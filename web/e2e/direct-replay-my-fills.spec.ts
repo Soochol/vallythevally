@@ -1,4 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
+import { canvasWidthAt } from "./canvas-width";
 import { fillDaysAsked } from "./fixtures/journal-direct";
 import {
   atSec, barOf, bookOf, chartRegion, clickTimelineAtSecond, clockOf, CLOCK_START, DATE, frame, GROUP_B, openExplore, orderOf, playOf, pointAtBar, saveShot, secOfDay, secondOf,
@@ -437,7 +438,7 @@ const FILLED_EVERY_ROW = Array.from({ length: 20 }, (_, row) => 189_400 + row * 
 
 const narrowPlanForStage = (width: number) => {
   const base = narrowPlan(width);
-  return { ...base, rects: { ...base.rects!, "book-b": { ...base.rects!["book-b"]!, w: width / 1870 } } };
+  return { ...base, rects: { ...base.rects!, "book-b": { ...base.rects!["book-b"]!, w: width / canvasWidthAt(base.viewport!.width) } } };
 };
 
 for (const { width, quantityHidden } of [{ width: 320, quantityHidden: 4 }, { width: 240, quantityHidden: 0 }]) {

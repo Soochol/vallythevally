@@ -2,13 +2,14 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { minWindowSize } from "../src/layout/canvas/geometry";
 import { DENSITY_STORAGE_KEY, DENSITY_SCALE, type Density } from "../src/persist/density";
+import { canvasWidthAt } from "./canvas-width";
 import { BROKER_BROWSER_ARGS } from "./fixtures/broker-args";
 import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test, type Scenario } from "./harness";
 import { test as orderTest } from "./order-window";
 import { CHART_WINDOW, SCENES, type Size, type WindowScene } from "./window-style-scenes";
 
 const VIEWPORT = { width: 1600, height: 1300 };
-const STAGE = { w: VIEWPORT.width - 130, h: VIEWPORT.height - 86 };
+const STAGE = { w: canvasWidthAt(VIEWPORT.width), h: VIEWPORT.height - 86 };
 const THEMES = [{ name: "다크", key: "editorial-dark" }, { name: "화이트", key: "editorial-light" }] as const;
 const DENSITIES: readonly Density[] = DENSITY_SCALE.map((spec) => spec.value);
 const DEFAULT_DENSITY_FOR_STYLE: Density = "compact";
