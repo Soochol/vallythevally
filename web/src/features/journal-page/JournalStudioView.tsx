@@ -37,6 +37,7 @@ import {
   type JournalTrade,
 } from "./journalTypes";
 import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
+import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
 import { JournalWhereSection } from "./JournalWhereSection";
 import { ReplayBar } from "./replay/ReplayBar";
 import { useReplay } from "./replay/useReplay";
@@ -60,6 +61,7 @@ interface Props {
   readonly isSyncingHistory: boolean;
   readonly pendingDays: number;
   readonly historyError: string | null;
+  readonly historyGap: HistoryGap | null;
   readonly onRetryHistory: () => void;
   readonly pattern: JournalPatternData;
   readonly notesOverride?: Record<string, JournalNote>;
@@ -87,6 +89,7 @@ export function JournalStudioView({
   isSyncingHistory,
   pendingDays,
   historyError,
+  historyGap,
   onRetryHistory,
   pattern,
   notesOverride,
@@ -357,212 +360,219 @@ export function JournalStudioView({
         onRetryHistory={onRetryHistory}
       />
 
-      <div className="jrn-studio-page">
-        <JournalSummaryBand
-          periodLabel={periodLabel}
-          allPeriod={period.type === "all"}
-          afterCost={afterCost}
-          summary={summary}
-          buckets={buckets}
-          activeBucket={period.type === "day" ? (selectedTrade?.id ?? null) : filters.day}
-          onPick={(bucket) => (period.type === "day" ? selectTrade(bucket.key) : toggleFilter("day", bucket.key))}
-        />
-
-        <section className="jrn-studio page-split" aria-label="타점 복기 스튜디오">
-          <TradeList
-            groups={groups}
-            count={visibleList.length}
-            sort={sort}
-            quick={quick}
-            quickCount={(value) => filteredTrades.filter((trade) => matchesQuick(trade, value, reviewed)).length}
-            activeKey={activeGroup?.key ?? null}
-            showDayHeaders={showDayHeaders}
-            singleDay={range[0] === range[1]}
+      {historyGap !== null ? (
+        <div className="jrn-state-wrap">
+          <HistoryGapState gap={historyGap} errorText={historyError} onRetry={onRetryHistory} />
+        </div>
+      ) : (
+        <div className="jrn-studio-page">
+          <JournalSummaryBand
+            periodLabel={periodLabel}
+            allPeriod={period.type === "all"}
             afterCost={afterCost}
-            glyphCap={glyphCap}
-            filtered={tokens.length > 0 || quick !== "all"}
-            syncing={isSyncingHistory}
-            demoOffered={!hasRealTrades && !demoMode}
-            reviewed={reviewed}
-            onSort={setSort}
-            onQuick={setQuick}
-            onSelect={(group) => (group.trades.length > 1 ? selectGroup(group.key) : selectTrade(group.trades[0]!.id))}
-            onClear={() => clearFilter("*")}
-            onDemo={() => setDemoMode(true)}
+            summary={summary}
+            buckets={buckets}
+            activeBucket={period.type === "day" ? (selectedTrade?.id ?? null) : filters.day}
+            onPick={(bucket) => (period.type === "day" ? selectTrade(bucket.key) : toggleFilter("day", bucket.key))}
           />
 
-          <section className="jrn-detail-col" aria-label="개별 거래 타점 복기">
-            {resolved === null || activeGroup === null ? (
-              <div className="jrn-detail-empty">거래를 선택하면 차트와 체결 내역이 표시됩니다</div>
-            ) : (
-              <>
-                <TradeDetailHead group={activeGroup} trade={selectedTrade} totals={activeTotals} tf={activeTf} onTf={setTf} position={position} sold={unsold === null} />
+          <section className="jrn-studio page-split" aria-label="타점 복기 스튜디오">
+            <TradeList
+              groups={groups}
+              count={visibleList.length}
+              sort={sort}
+              quick={quick}
+              quickCount={(value) => filteredTrades.filter((trade) => matchesQuick(trade, value, reviewed)).length}
+              activeKey={activeGroup?.key ?? null}
+              showDayHeaders={showDayHeaders}
+              singleDay={range[0] === range[1]}
+              afterCost={afterCost}
+              glyphCap={glyphCap}
+              filtered={tokens.length > 0 || quick !== "all"}
+              syncing={isSyncingHistory}
+              demoOffered={!hasRealTrades && !demoMode}
+              reviewed={reviewed}
+              onSort={setSort}
+              onQuick={setQuick}
+              onSelect={(group) => (group.trades.length > 1 ? selectGroup(group.key) : selectTrade(group.trades[0]!.id))}
+              onClear={() => clearFilter("*")}
+              onDemo={() => setDemoMode(true)}
+            />
 
-                {activeGroup.trades.length > 1 && (
-                  <div className="jrn-rt-tabs" role="group" aria-label="회차 선택" data-testid="journal-rt-tabs">
-                    <button
-                      type="button"
-                      className="jrn-rt-tab"
-                      aria-pressed={resolved.kind === "group"}
-                      data-testid="journal-rt-tab-all"
-                      onClick={() => selectGroup(activeGroup.key)}
-                    >
-                      <span>{`전체 ${activeGroup.trades.length}건`}</span>
-                      {unsold === null && (
-                        <span className={toneClass(activeGroup.net) ? `jrn-${toneClass(activeGroup.net)}` : ""}>
-                          {formatWon(activeGroup.net)}
-                        </span>
-                      )}
-                    </button>
-                    {activeGroup.trades.map((t, idx) => {
-                      const tp = tradePnl(t, afterCost);
-                      const tr = tradeRetPct(t, afterCost);
-                      const hidden = unsold !== null && selectedTrade?.id === t.id;
-                      const dotTone = hidden ? "flat" : tp > 0 ? "up" : tp < 0 ? "dn" : "flat";
-                      const label = t.swing
-                        ? `${idx + 1}회 스윙`
-                        : `${idx + 1}회 ${formatMinutes(t.entryMin)}–${formatMinutes(t.exitMin)}`;
-                      return (
-                        <button
-                          key={t.id}
-                          type="button"
-                          className="jrn-rt-tab"
-                          aria-pressed={selectedTrade?.id === t.id}
-                          data-testid={`journal-rt-tab-${idx + 1}`}
-                          onClick={() => selectTrade(t.id)}
-                        >
-                          <span className={`jrn-wl-dot jrn-wl-dot-${dotTone}`} aria-hidden="true" />
-                          <span>{label}</span>
-                          {!hidden && <span className={toneClass(tr) ? `jrn-${toneClass(tr)}` : ""}>{formatPct(tr)}</span>}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+            <section className="jrn-detail-col" aria-label="개별 거래 타점 복기">
+              {resolved === null || activeGroup === null ? (
+                <div className="jrn-detail-empty">거래를 선택하면 차트와 체결 내역이 표시됩니다</div>
+              ) : (
+                <>
+                  <TradeDetailHead group={activeGroup} trade={selectedTrade} totals={activeTotals} tf={activeTf} onTf={setTf} position={position} sold={unsold === null} />
 
-                <TradeFacts group={activeGroup} trade={selectedTrade} totals={activeTotals} unsold={unsold} afterBuySeen={replay.known.afterBuy} />
-
-                <JournalCandleChart
-                  trades={activeTrades}
-                  tf={activeTf}
-                  today={today}
-                  afterCost={afterCost}
-                  highlightFill={shownHighlight}
-                  resetTick={resetTick}
-                  replayCutTime={replay.cutTime}
-                  replayTrade={replay.shownTrade}
-                  onBars={setBars}
-                />
-
-                {selectedTrade !== null && <ReplayBar replay={replay} />}
-
-                {unsold === null && <JournalForensicsPanel items={activeForensics} loading={forensicsLoading} />}
-
-                <div className="jrn-d-foot">
-                  {selectedTrade !== null && selectedNote !== null ? (
-                    <MemoPanel
-                      trade={selectedTrade}
-                      note={selectedNote}
-                      saveState={noteSaveState}
-                      savedFlash={savedFlash}
-                      reviewed={reviewed(selectedTrade!)}
-                      hasNext={upcoming !== null}
-                      onToggleTag={toggleTag}
-                      onMemo={writeMemo}
-                      onFlush={() => onFlushMemo?.()}
-                      onNext={goNext}
-                      onShortcuts={() => setShortcutsOpen((open) => !open)}
-                    />
-                  ) : (
-                    <div className="jrn-memo-area">
-                      <h3>
-                        <span className="page-part-title">회차별 메모</span>
-                        <span className="jrn-mute">{`${activeGroup.trades.length}건`}</span>
-                      </h3>
-                      <div className="jrn-group-memos" data-testid="journal-group-memos">
-                        {activeGroup.trades.map((t, idx) => {
-                          const n = resolveNote(t, notes);
-                          const tr = tradeRetPct(t, afterCost);
-                          const text = n.memo || n.tags.map((x) => `#${x}`).join(" ");
-                          return (
-                            <button key={t.id} type="button" className="jrn-group-memo-item" onClick={() => selectTrade(t.id)}>
-                              <span className="jrn-gm-head">
-                                <b>{`${idx + 1}회 · ${formatMinutes(t.entryMin)}–${formatMinutes(t.exitMin)}`}</b>
-                                <span className={toneClass(tr) ? `jrn-${toneClass(tr)}` : ""}>{formatPct(tr)}</span>
-                              </span>
-                              <span className={text !== "" ? "jrn-gm-body" : "jrn-gm-empty"}>{text !== "" ? text : "메모 작성"}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                  {activeGroup.trades.length > 1 && (
+                    <div className="jrn-rt-tabs" role="group" aria-label="회차 선택" data-testid="journal-rt-tabs">
+                      <button
+                        type="button"
+                        className="jrn-rt-tab"
+                        aria-pressed={resolved.kind === "group"}
+                        data-testid="journal-rt-tab-all"
+                        onClick={() => selectGroup(activeGroup.key)}
+                      >
+                        <span>{`전체 ${activeGroup.trades.length}건`}</span>
+                        {unsold === null && (
+                          <span className={toneClass(activeGroup.net) ? `jrn-${toneClass(activeGroup.net)}` : ""}>
+                            {formatWon(activeGroup.net)}
+                          </span>
+                        )}
+                      </button>
+                      {activeGroup.trades.map((t, idx) => {
+                        const tp = tradePnl(t, afterCost);
+                        const tr = tradeRetPct(t, afterCost);
+                        const hidden = unsold !== null && selectedTrade?.id === t.id;
+                        const dotTone = hidden ? "flat" : tp > 0 ? "up" : tp < 0 ? "dn" : "flat";
+                        const label = t.swing
+                          ? `${idx + 1}회 스윙`
+                          : `${idx + 1}회 ${formatMinutes(t.entryMin)}–${formatMinutes(t.exitMin)}`;
+                        return (
+                          <button
+                            key={t.id}
+                            type="button"
+                            className="jrn-rt-tab"
+                            aria-pressed={selectedTrade?.id === t.id}
+                            data-testid={`journal-rt-tab-${idx + 1}`}
+                            onClick={() => selectTrade(t.id)}
+                          >
+                            <span className={`jrn-wl-dot jrn-wl-dot-${dotTone}`} aria-hidden="true" />
+                            <span>{label}</span>
+                            {!hidden && <span className={toneClass(tr) ? `jrn-${toneClass(tr)}` : ""}>{formatPct(tr)}</span>}
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
-                  <div className="jrn-d-side">
-                    {selectedNote !== null && <Observations lines={observed} memo={selectedNote.memo} onMemo={writeMemo} />}
-                    <FillsTable
-                      trades={unsold === null ? activeTrades : [unsold]}
-                      grouped={resolved.kind === "group"}
-                      day={activeGroup.day}
-                      afterCost={afterCost && unsold === null}
-                      highlight={shownHighlight}
-                      onHighlight={setHighlightFill}
-                    />
-                  </div>
-                </div>
-              </>
-            )}
-          </section>
-        </section>
 
-        {selectedTrade !== null && (
-          <JournalEntryCard
-            trade={selectedTrade}
-            sold={unsold === null}
-            reading={pattern.readings.get(selectedTrade.id)}
-            status={pattern.status}
-            requested={patternRequested}
-            afterCost={afterCost}
-            activeKey={filters.pattern}
+                  <TradeFacts group={activeGroup} trade={selectedTrade} totals={activeTotals} unsold={unsold} afterBuySeen={replay.known.afterBuy} />
+
+                  <JournalCandleChart
+                    trades={activeTrades}
+                    tf={activeTf}
+                    today={today}
+                    afterCost={afterCost}
+                    highlightFill={shownHighlight}
+                    resetTick={resetTick}
+                    replayCutTime={replay.cutTime}
+                    replayTrade={replay.shownTrade}
+                    onBars={setBars}
+                  />
+
+                  {selectedTrade !== null && <ReplayBar replay={replay} />}
+
+                  {unsold === null && <JournalForensicsPanel items={activeForensics} loading={forensicsLoading} />}
+
+                  <div className="jrn-d-foot">
+                    {selectedTrade !== null && selectedNote !== null ? (
+                      <MemoPanel
+                        trade={selectedTrade}
+                        note={selectedNote}
+                        saveState={noteSaveState}
+                        savedFlash={savedFlash}
+                        reviewed={reviewed(selectedTrade!)}
+                        hasNext={upcoming !== null}
+                        onToggleTag={toggleTag}
+                        onMemo={writeMemo}
+                        onFlush={() => onFlushMemo?.()}
+                        onNext={goNext}
+                        onShortcuts={() => setShortcutsOpen((open) => !open)}
+                      />
+                    ) : (
+                      <div className="jrn-memo-area">
+                        <h3>
+                          <span className="page-part-title">회차별 메모</span>
+                          <span className="jrn-mute">{`${activeGroup.trades.length}건`}</span>
+                        </h3>
+                        <div className="jrn-group-memos" data-testid="journal-group-memos">
+                          {activeGroup.trades.map((t, idx) => {
+                            const n = resolveNote(t, notes);
+                            const tr = tradeRetPct(t, afterCost);
+                            const text = n.memo || n.tags.map((x) => `#${x}`).join(" ");
+                            return (
+                              <button key={t.id} type="button" className="jrn-group-memo-item" onClick={() => selectTrade(t.id)}>
+                                <span className="jrn-gm-head">
+                                  <b>{`${idx + 1}회 · ${formatMinutes(t.entryMin)}–${formatMinutes(t.exitMin)}`}</b>
+                                  <span className={toneClass(tr) ? `jrn-${toneClass(tr)}` : ""}>{formatPct(tr)}</span>
+                                </span>
+                                <span className={text !== "" ? "jrn-gm-body" : "jrn-gm-empty"}>{text !== "" ? text : "메모 작성"}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                    <div className="jrn-d-side">
+                      {selectedNote !== null && <Observations lines={observed} memo={selectedNote.memo} onMemo={writeMemo} />}
+                      <FillsTable
+                        trades={unsold === null ? activeTrades : [unsold]}
+                        grouped={resolved.kind === "group"}
+                        day={activeGroup.day}
+                        afterCost={afterCost && unsold === null}
+                        highlight={shownHighlight}
+                        onHighlight={setHighlightFill}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+            </section>
+          </section>
+
+          {selectedTrade !== null && (
+            <JournalEntryCard
+              trade={selectedTrade}
+              sold={unsold === null}
+              reading={pattern.readings.get(selectedTrade.id)}
+              status={pattern.status}
+              requested={patternRequested}
+              afterCost={afterCost}
+              activeKey={filters.pattern}
+              periodTrades={periodTrades}
+              patternIndex={pattern.index}
+              onRequest={requestPatterns}
+              onRetry={pattern.retry}
+              onToggle={(key) => toggleFilter("pattern", key)}
+            />
+          )}
+
+          <JournalWhereSection
             periodTrades={periodTrades}
             patternIndex={pattern.index}
-            onRequest={requestPatterns}
-            onRetry={pattern.retry}
-            onToggle={(key) => toggleFilter("pattern", key)}
+            filteredListCount={visibleList.length}
+            onScrollTop={scrollTop}
+            hitHost={hitHost}
+            hits={filteredResults}
+            receiving={pendingDays > 0}
           />
-        )}
-
-        <JournalWhereSection
-          periodTrades={periodTrades}
-          patternIndex={pattern.index}
-          filteredListCount={visibleList.length}
-          onScrollTop={scrollTop}
-          hitHost={hitHost}
-          hits={filteredResults}
-        />
-        <JournalRulesSection
-          trades={filteredTrades}
-          periodTradeCount={periodTrades.length}
-          notes={notes}
-          patterns={pattern.index}
-          afterCost={afterCost}
-          demo={demoMode}
-          today={today}
-          onClearFilters={() => clearFilter("*")}
-        />
-        <JournalPatternSection
-          periodTrades={periodTrades}
-          pattern={pattern}
-          filteredListCount={visibleList.length}
-          onScrollTop={scrollTop}
-        />
-        {hitHost === "outside" && filteredResults}
-        {shortcutsOpen && (
-          <ShortcutsDialog
-            anchor={() => rootRef.current?.querySelector<HTMLElement>("[data-testid=journal-shortcuts]") ?? rootRef.current}
-            onClose={() => setShortcutsOpen(false)}
+          <JournalRulesSection
+            trades={filteredTrades}
+            periodTradeCount={periodTrades.length}
+            notes={notes}
+            patterns={pattern.index}
+            afterCost={afterCost}
+            demo={demoMode}
+            today={today}
+            onClearFilters={() => clearFilter("*")}
           />
-        )}
-      </div>
+          <JournalPatternSection
+            periodTrades={periodTrades}
+            pattern={pattern}
+            filteredListCount={visibleList.length}
+            onScrollTop={scrollTop}
+          />
+          {hitHost === "outside" && filteredResults}
+          {shortcutsOpen && (
+            <ShortcutsDialog
+              anchor={() => rootRef.current?.querySelector<HTMLElement>("[data-testid=journal-shortcuts]") ?? rootRef.current}
+              onClose={() => setShortcutsOpen(false)}
+            />
+          )}
+        </div>
+      )}
     </div>
   );
 }

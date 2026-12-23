@@ -319,6 +319,158 @@ describe("fetchPublicExecutionHistoryWith", () => {
     expect(await store.get("acct-1", opaque, "2026-11-09")).toEqual([]);
   });
 
+  describe("키 연결이 잠깐 끊긴 동안", () => {
+    const KEYS = [{ id: "k1", broker: "kiwoom", alias: "주계좌" }] as const;
+    const TODAY = "2026-12-24";
+    const THIS_MONTH = ["2026-11-17", "2026-12-31"] as const;
+
+    async function visitWithSavedMonth() {
+      const store = createMemoryHistoryStore();
+      const asked: string[] = [];
+      const deps = {
+        fetchFromRuntime: async (accountRef: string, [from, to]: readonly [string, string]): Promise<BrokerExecutionHistory> => {
+          asked.push(from);
+          return { history: { accountRef, today: TODAY, from, to, days: [], pendingDays: 0 }, past: { kind: "full" } };
+        },
+        defaultAccountRef: async () => "kiwoom:5000000100",
+        cache: store,
+        accountId: () => "acct-a",
+        todayKst: () => TODAY,
+      };
+      useAccountStore.setState({
+        status: {
+          state: "signed_in",
+          provider: "google",
+          accountId: "acct-a",
+          signedInAt: 1,
+          sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+        },
+      });
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys(KEYS);
+      const unwire = wireHistoryCacheLifecycle(store);
+      const ask = async () => {
+        asked.length = 0;
+        await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", THIS_MONTH);
+        return asked.length;
+      };
+      const firstVisits = [await ask(), await ask(), await ask()];
+      return { store, ask, firstVisits, unwire };
+    }
+
+    test.each(["unavailable", "off"] as const)("엔진이 %s였다가 같은 키로 돌아오면 저장된 확정일을 그대로 두고 오늘만 다시 묻는다", async (gone) => {
+      const { store, ask, firstVisits, unwire } = await visitWithSavedMonth();
+      try {
+        expect(firstVisits).toEqual([20, 9, 1]);
+        expect(await store.countForAccount("acct-a")).toBe(37);
+
+        useKeyPresenceStore.getState().setEngine(gone);
+        useKeyPresenceStore.getState().setEngine("starting");
+        useKeyPresenceStore.getState().setEngine("ready");
+        useKeyPresenceStore.getState().receiveKeys(KEYS);
+
+        expect({ savedDays: await store.countForAccount("acct-a"), asked: await ask() }).toEqual({ savedDays: 37, asked: 1 });
+      } finally {
+        unwire();
+      }
+    });
+  });
+
+  describe("저장된 체결을 지우는 때", () => {
+    const signedIn = (accountId: string) => ({
+      state: "signed_in" as const,
+      provider: "google" as const,
+      accountId,
+      signedInAt: 1,
+      sync: { state: "running" as const, lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    });
+    const FIRST = { id: "k1", broker: "kiwoom", alias: "주계좌" } as const;
+    const SECOND = { id: "k2", broker: "kiwoom", alias: "둘째" } as const;
+    const presence = () => useKeyPresenceStore.getState();
+
+    async function savedDaysAfter(act: () => void) {
+      const store = createMemoryHistoryStore();
+      useAccountStore.setState({ status: signedIn("acct-a") });
+      presence().setEngine("ready");
+      presence().receiveKeys([FIRST, SECOND]);
+      const unwire = wireHistoryCacheLifecycle(store);
+      try {
+        await store.putConfirmed("acct-a", "acc_1", "2026-11-06", "2026-11-09", [SAMPLE_FILL]);
+        act();
+        await Promise.resolve();
+        return await store.countForAccount("acct-a");
+      } finally {
+        unwire();
+      }
+    }
+
+    const reconnect = () => {
+      presence().setEngine("unavailable");
+      presence().setEngine("starting");
+      presence().setEngine("ready");
+    };
+
+    test.each([
+      ["키 둘 중 하나를 삭제하면", () => presence().receiveKeys([FIRST])],
+      ["마지막 키까지 목록에서 사라지면", () => presence().receiveKeys([])],
+      ["엔진이 꺼진 사이에 마지막 키를 삭제하면", () => {
+        presence().setEngine("off");
+        presence().noteKeyRemoval();
+      }],
+      ["엔진이 끊긴 사이에 삭제한 키를 다시 연결해 알게 되면", () => {
+        reconnect();
+        presence().receiveKeys([SECOND]);
+      }],
+      ["로그아웃하면", () => useAccountStore.setState({ status: { state: "signed_out" } })],
+      ["다른 계정으로 바꾸면", () => useAccountStore.setState({ status: signedIn("acct-b") })],
+    ])("%s 저장된 체결이 0건이 된다", async (_name, act) => {
+      expect(await savedDaysAfter(act)).toBe(0);
+    });
+
+    test.each([
+      ["키가 다른 곳에서 쓰이면", () => {
+        presence().receiveEvent({ type: "key_account", key: "k1", account: "5000000100" });
+        presence().setOwner("k1", "elsewhere");
+      }],
+      ["키를 끄면", () => presence().receiveKeys([{ ...FIRST, disabled: true }, SECOND])],
+    ])("%s 저장된 체결을 그대로 둔다", async (_name, act) => {
+      presence().setEngine("ready");
+      presence().receiveKeys([FIRST, SECOND]);
+      presence().receiveEvent({ type: "key_account", key: "k1", account: "5000000100" });
+      expect(await savedDaysAfter(act)).toBe(1);
+    });
+  });
+
+  test("엔진이 끊긴 채 다른 계정으로 바꾸고 그 계정의 키를 연결해도 새 계정의 저장된 체결은 그대로다", async () => {
+    const store = createMemoryHistoryStore();
+    const signedIn = (accountId: string) => ({
+      status: {
+        state: "signed_in" as const,
+        provider: "google" as const,
+        accountId,
+        signedInAt: 1,
+        sync: { state: "running" as const, lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+      },
+    });
+    const presence = () => useKeyPresenceStore.getState();
+    useAccountStore.setState(signedIn("acct-a"));
+    presence().setEngine("ready");
+    presence().receiveKeys([{ id: "k1", broker: "kiwoom", alias: "주계좌" }]);
+    const unwire = wireHistoryCacheLifecycle(store);
+    try {
+      presence().setEngine("off");
+      useAccountStore.setState({ status: { state: "signed_out" } });
+      await store.putConfirmed("acct-b", "acc_1", "2026-11-06", "2026-11-09", [SAMPLE_FILL]);
+      useAccountStore.setState(signedIn("acct-b"));
+      presence().setEngine("ready");
+      presence().receiveKeys([{ id: "k9", broker: "kiwoom", alias: "새 계정 키" }]);
+      await Promise.resolve();
+      expect(await store.countForAccount("acct-b")).toBe(1);
+    } finally {
+      unwire();
+    }
+  });
+
   test("F5: clears anonymous bucket on logout and key deletion", async () => {
     const store = createMemoryHistoryStore();
     const opaque = await opaqueAccountRef("kiwoom:5000000100");

@@ -45,6 +45,8 @@ export interface EngineSink {
   state?(state: EngineState): void;
   keys?(keys: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   event?(event: EngineAppEvent): void;
+  locked?(): void;
+  keysRemoved?(): void;
   market?(data: readonly EngineMarketData[]): void;
   reply?(reply: EngineReply): void;
 }
@@ -148,6 +150,7 @@ export class EnginePort {
   private stopVisibility: (() => void) | null = null;
   private current: EngineState = "off";
   private nextId = 1;
+  private clearKeysRequestId: number | null = null;
   private lastWants: SentWants = NO_WANTS;
   private lastSentWants: SentWants = NO_WANTS;
   private readyTimer: unknown = null;
@@ -215,6 +218,7 @@ export class EnginePort {
     this.lastSentWants = NO_WANTS;
     this.retryCount = 0;
     this.vaultKeys = 0;
+    this.clearKeysRequestId = null;
     this.reportVault(VAULT_UNKNOWN);
     this.setState("off");
   }
@@ -243,6 +247,7 @@ export class EnginePort {
     if (message.type === "clear_keys" || message.type === "public_ip") {
       if (this.frame === null || this.frame.contentWindow === null || this.vaultReport.type !== "keys") return null;
       const id = this.nextId++;
+      if (message.type === "clear_keys") this.clearKeysRequestId = id;
       this.frame.contentWindow.postMessage({ ...message, id }, this.deps.vault.origin);
       return id;
     }
@@ -345,17 +350,24 @@ export class EnginePort {
   private receiveFrame(event: FrameMessageEvent): void {
     const frame = this.frame;
     if (frame === null || event.origin !== this.deps.vault.origin || event.source === null || event.source !== frame.contentWindow) return;
-    const reply = event.data as { type?: unknown; version?: unknown; status?: VaultStatus } | null;
+    const reply = event.data as { type?: unknown; version?: unknown; id?: unknown; reason?: unknown; status?: VaultStatus } | null;
     if (typeof reply !== "object" || reply === null) return;
     if (typeof reply.type === "string" && FRAME_ROUTED_REPLIES.has(reply.type)) {
       if (reply.type === "result" && reply.status !== undefined) this.vaultStatus(reply.status);
+      if (this.clearKeysRequestId !== null && reply.id === this.clearKeysRequestId) {
+        this.clearKeysRequestId = null;
+        if (reply.type === "result" && reply.status?.keys === 0) this.reportKeysRemoved();
+      }
       for (const sink of [...this.sinks]) sink.reply?.(reply as EngineReply);
       return;
     }
     switch (reply.type) {
       case "ready":
-      case "changed":
         return this.vaultStatus(reply.status);
+      case "changed":
+        this.vaultStatus(reply.status);
+        if (reply.reason === "key_removed") this.reportKeysRemoved();
+        return;
       case "unavailable":
         this.clearVaultTimer();
         return this.reportVault({ type: "silent" });
@@ -407,7 +419,7 @@ export class EnginePort {
         this.readyTimer = null;
         this.clearRetryTimer();
         this.closeWorkerPort();
-        for (const sink of [...this.sinks]) sink.keys?.([], []);
+        for (const sink of [...this.sinks]) sink.locked?.();
         this.setState("off");
         return;
       case "keys": {
@@ -436,6 +448,10 @@ export class EnginePort {
         return;
       }
     }
+  }
+
+  private reportKeysRemoved(): void {
+    for (const sink of [...this.sinks]) sink.keysRemoved?.();
   }
 
   private vaultStatus(status: VaultStatus | undefined): void {

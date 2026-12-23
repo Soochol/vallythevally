@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
 import {
   aggregateSummary,
   dayShortLabel,
@@ -87,6 +88,7 @@ export interface PhoneJournalViewProps {
   readonly isSyncingHistory: boolean;
   readonly pendingDays: number;
   readonly historyError: string | null;
+  readonly historyGap: HistoryGap | null;
   readonly initialErrorText: string;
   readonly todayOnly: boolean;
   readonly pastCutBefore: string | null;
@@ -131,7 +133,9 @@ export function PhoneJournalView({
   range,
   today,
   hasRealTrades,
+  pendingDays,
   historyError,
+  historyGap,
   initialErrorText,
   todayOnly,
   pastCutBefore,
@@ -416,12 +420,20 @@ export function PhoneJournalView({
 
       <div ref={scrollRef} className="phone-shell-scroll">
         {pastCutBefore !== null && <PastUnavailableNotice before={pastCutBefore} />}
-        {historyError !== null && !isInitialError && (
+        {historyError !== null && !isInitialError && historyGap !== "failed" && (
           <div className="phone-jrn-banner" role="alert">
             <span>{historyError}</span>
             <button type="button" className="phone-jrn-clear-btn" onClick={onRetryHistory}>
               다시 시도
             </button>
+          </div>
+        )}
+
+        {pendingDays > 0 && historyError === null && (
+          <div className="phone-jrn-hero">
+            <p className="phone-jrn-hero-sub" data-testid="phone-journal-sync-status">
+              {`과거 체결 불러오는 중 (${pendingDays}일 남음)`}
+            </p>
           </div>
         )}
 
@@ -434,6 +446,10 @@ export function PhoneJournalView({
         ) : isInitialError ? (
           <div className="phone-jrn-empty">
             <ErrorState message={initialErrorText} retry={onRetryHistory} />
+          </div>
+        ) : historyGap !== null ? (
+          <div className="phone-jrn-empty">
+            <HistoryGapState gap={historyGap} errorText={historyError} onRetry={onRetryHistory} />
           </div>
         ) : (
           <>
@@ -514,11 +530,13 @@ export function PhoneJournalView({
                 {displayedTrades.length === 0 ? (
                   <div className="phone-jrn-empty">
                     <EmptyState
-                      kind="none"
+                      kind={pendingDays > 0 ? "waiting" : "none"}
                       title={
-                        hasActiveFilter || effectiveSelectedDay !== null
-                          ? "조건에 맞는 거래가 없습니다"
-                          : "이 기간에 완료된 거래가 없습니다"
+                        pendingDays > 0
+                          ? "체결 내역을 불러오는 중입니다"
+                          : hasActiveFilter || effectiveSelectedDay !== null
+                            ? "조건에 맞는 거래가 없습니다"
+                            : "이 기간에 완료된 거래가 없습니다"
                       }
                     />
                     <div className="phone-jrn-empty-actions">

@@ -28,6 +28,7 @@ import type { JournalPeriod, JournalSummary, JournalTrade } from "./journalTypes
 import { PeriodPnlSection } from "./PeriodPnlSection";
 import { AnalyticsDayGrid, AnalyticsMonthGrid } from "./AnalyticsCalendar";
 import { AnalyticsSymbolTable } from "./AnalyticsSymbolTable";
+import { HistoryGapState, type HistoryGap } from "./HistoryGapState";
 
 interface Props {
   readonly allTrades: readonly JournalTrade[];
@@ -40,6 +41,7 @@ interface Props {
   readonly isSyncingHistory: boolean;
   readonly pendingDays: number;
   readonly historyError: string | null;
+  readonly historyGap: HistoryGap | null;
   readonly onRetryHistory: () => void;
 }
 
@@ -62,6 +64,7 @@ export function JournalAnalyticsView({
   isSyncingHistory,
   pendingDays,
   historyError,
+  historyGap,
   onRetryHistory,
 }: Props) {
   const navigate = useNavigate();
@@ -98,7 +101,7 @@ export function JournalAnalyticsView({
     const ro = new ResizeObserver(sync);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [view]);
+  }, [view, historyGap]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -404,248 +407,254 @@ export function JournalAnalyticsView({
         </div>
       </header>
 
-      <div className="jrn-an-page">
-        <section className="jrn-an-hero" aria-label="실현손익 결산">
-          <div>
-            <div className="jrn-h-kicker">
-              <span>{`${formatPeriodLabel(period, range)} 실현손익`}</span>
-              {period.type === "all" && (
-                <Badge tone="neutral" size="xs" className="jrn-all-note-badge">
-                  최근 365일 + 저장분
-                </Badge>
-              )}
-            </div>
-            <div className="jrn-h-scope">
-              {summary.count !== periodTrades.length ? `조건 적용 ${summary.count}건 · 기간 전체 ${periodTrades.length}건` : ""}
-            </div>
-            <div className="jrn-h-net-row">
-              <div className="jrn-h-net" data-testid="analytics-net-pnl">
-                <span className={netTone ? `jrn-${netTone}` : ""}>{formatWon(summary.net)}</span>
-                <small>원</small>
+      {historyGap !== null ? (
+        <div className="jrn-state-wrap">
+          <HistoryGapState gap={historyGap} errorText={historyError} onRetry={onRetryHistory} />
+        </div>
+      ) : (
+        <div className="jrn-an-page">
+          <section className="jrn-an-hero" aria-label="실현손익 결산">
+            <div>
+              <div className="jrn-h-kicker">
+                <span>{`${formatPeriodLabel(period, range)} 실현손익`}</span>
+                {period.type === "all" && (
+                  <Badge tone="neutral" size="xs" className="jrn-all-note-badge">
+                    최근 365일 + 저장분
+                  </Badge>
+                )}
               </div>
-              <div className={`jrn-h-ret${retTone ? ` jrn-${retTone}` : ""}`}>{formatPct(summary.retPct)}</div>
-            </div>
+              <div className="jrn-h-scope">
+                {summary.count !== periodTrades.length ? `조건 적용 ${summary.count}건 · 기간 전체 ${periodTrades.length}건` : ""}
+              </div>
+              <div className="jrn-h-net-row">
+                <div className="jrn-h-net" data-testid="analytics-net-pnl">
+                  <span className={netTone ? `jrn-${netTone}` : ""}>{formatWon(summary.net)}</span>
+                  <small>원</small>
+                </div>
+                <div className={`jrn-h-ret${retTone ? ` jrn-${retTone}` : ""}`}>{formatPct(summary.retPct)}</div>
+              </div>
 
-            <div className="jrn-ledger">
-              <div className="jrn-ledger-row">
-                <span>판 금액</span>
-                <b>{`${formatWon(summary.sellAmt, false)}원`}</b>
-              </div>
-              <div className="jrn-ledger-row">
-                <span>산 금액</span>
-                <b>{`${formatWon(summary.buyAmt, false)}원`}</b>
-              </div>
-              <div className="jrn-ledger-row">
-                <span>수수료와 세금</span>
-                <b className={afterCost ? undefined : "jrn-mute line-through"}>{`${formatWon(summary.cost, false)}원`}</b>
-              </div>
-              <dl className="jrn-ledger-facts">
+              <div className="jrn-ledger">
                 <div className="jrn-ledger-row">
-                  <dt>거래</dt>
-                  <dd>{`${summary.count}건 (스윙 ${summary.swingCount})`}</dd>
+                  <span>판 금액</span>
+                  <b>{`${formatWon(summary.sellAmt, false)}원`}</b>
                 </div>
                 <div className="jrn-ledger-row">
-                  <dt>승률</dt>
-                  <dd>{summary.count > 0 ? `${summary.winRate.toFixed(1)}% (${summary.wins}승 ${summary.losses}패)` : "—"}</dd>
+                  <span>산 금액</span>
+                  <b>{`${formatWon(summary.buyAmt, false)}원`}</b>
                 </div>
                 <div className="jrn-ledger-row">
-                  <dt>평균 수익, 평균 손실</dt>
-                  <dd>
-                    <span className="jrn-up">{summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}</span>
-                    {", "}
-                    <span className="jrn-dn">{summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}</span>
-                  </dd>
+                  <span>수수료와 세금</span>
+                  <b className={afterCost ? undefined : "jrn-mute line-through"}>{`${formatWon(summary.cost, false)}원`}</b>
                 </div>
-                <div className="jrn-ledger-row">
-                  <dt>손익비</dt>
-                  <dd>{summary.wins > 0 && summary.losses > 0 ? summary.rr.toFixed(2) : "—"}</dd>
-                </div>
-                <div className="jrn-ledger-row">
-                  <dt>최대 낙폭</dt>
-                  <dd>{summary.mdd < 0 ? formatCompactWon(summary.mdd) : "—"}</dd>
-                </div>
-              </dl>
-            </div>
-          </div>
-
-          <div className="jrn-tl-col">
-            <div className="jrn-tl-head">
-              <Segmented
-                label="기간별 보기"
-                mode="pressed"
-                size="sm"
-                value={view}
-                options={[
-                  { value: "flow", label: "흐름" },
-                  { value: "cal", label: "달력" },
-                  { value: "table", label: "종목별 표" },
-                ]}
-                onChange={setView}
-              />
-              <div className="jrn-tl-right">
-                <span>{view === "flow" ? "" : tlMetaText}</span>
-              </div>
-            </div>
-
-            <div ref={tlRef} className="jrn-tl-body" data-testid="analytics-explorer-body">
-              {view === "flow" && (
-                filteredTrades.length === 0 ? (
-                  <div className="jrn-tl-empty">이 조건에 해당하는 청산 거래가 없습니다</div>
-                ) : (
-                  <div
-                    className="jrn-flow-wrap"
-                    onMouseMove={(e) => {
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const x = e.clientX - rect.left;
-                      if (flowModel.single) {
-                        let best = flowModel.pts[0]!;
-                        for (const p of flowModel.pts) {
-                          if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p;
-                        }
-                        const tp = tradePnl(best.trade, afterCost);
-                        setFlowHover({
-                          x: best.x,
-                          title: best.trade.name,
-                          rows: [
-                            { label: "청산", value: formatMinutes(best.trade.exitMin) },
-                            { label: "손익", value: `${formatWon(tp)}원`, tone: toneClass(tp) },
-                            { label: "누적", value: `${formatWon(best.cum)}원` },
-                          ],
-                          targetDay: null,
-                          targetTradeId: best.trade.id,
-                        });
-                      } else {
-                        const idx = clamp(Math.floor(x / flowModel.sw), 0, tradingDaysInRange.length - 1);
-                        const day = tradingDaysInRange[idx]!;
-                        let ce = 0;
-                        for (let i = idx; i >= 0; i -= 1) {
-                          const d = tradingDaysInRange[i]!;
-                          if (flowModel.cumEnd.has(d)) {
-                            ce = flowModel.cumEnd.get(d)!;
-                            break;
-                          }
-                        }
-                        const v = flowModel.sums.get(day) ?? 0;
-                        const [, m, dd] = day.split("-").map(Number);
-                        setFlowHover({
-                          x: (idx + 0.5) * flowModel.sw,
-                          title: `${m}월 ${dd}일 ${DOW_KO[dayOfWeek(day)]}`,
-                          rows: [
-                            { label: "당일", value: `${formatWon(v)}원`, tone: toneClass(v) },
-                            { label: "누적", value: `${formatWon(ce)}원` },
-                            { label: "거래", value: `${flowModel.cnt.get(day) ?? 0}건` },
-                          ],
-                          targetDay: day,
-                          targetTradeId: null,
-                        });
-                      }
-                    }}
-                    onMouseLeave={() => setFlowHover(null)}
-                    onClick={() => {
-                      if (flowHover === null) return;
-                      if (flowHover.targetTradeId !== null) {
-                        selectTrade(flowHover.targetTradeId);
-                        void navigate("/journal");
-                      } else if (flowHover.targetDay !== null) {
-                        jumpToDay(flowHover.targetDay);
-                      }
-                    }}
-                  >
-                    <svg width={flowModel.W} height={flowModel.H} role="img" aria-label="누적 실현손익 흐름">
-                      <defs>
-                        <linearGradient id="jrnFlowGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor={flowModel.areaColor} stopOpacity="0.16" />
-                          <stop offset="100%" stopColor={flowModel.areaColor} stopOpacity="0" />
-                        </linearGradient>
-                      </defs>
-                      <text x="0" y="10">누적</text>
-                      <text x="0" y={flowModel.top + flowModel.lineH + flowModel.gap - 4}>
-                        {flowModel.single ? "거래마다, 누르면 차트로 복기합니다" : "날마다, 누르면 그날 매매를 복기합니다"}
-                      </text>
-                      <line className="jrn-z-dash" x1="0" x2={flowModel.W} y1={flowModel.y0} y2={flowModel.y0} />
-                      <line className="jrn-z-line" x1="0" x2={flowModel.W} y1={flowModel.by0} y2={flowModel.by0} />
-                      <path d={flowModel.dArea} fill="url(#jrnFlowGrad)" />
-                      {flowModel.bars.map((b, i) => {
-                        const bh = Math.max(2, Math.abs(b.v) * flowModel.bs);
-                        return (
-                          <rect
-                            key={i}
-                            className={b.v > 0 ? "jrn-f-up" : b.v < 0 ? "jrn-f-dn" : "jrn-f-flat"}
-                            x={b.x - flowModel.bw / 2}
-                            y={b.v >= 0 ? flowModel.by0 - bh : flowModel.by0}
-                            width={flowModel.bw}
-                            height={bh}
-                            rx="1.5"
-                            opacity="0.88"
-                          />
-                        );
-                      })}
-                      <path className="jrn-cum-path" d={flowModel.dLine} />
-                      <circle className="jrn-f-ink" cx={flowModel.W} cy={flowModel.endY} r="3.2" />
-                      {flowHover !== null && (
-                        <line
-                          className="jrn-guide"
-                          x1={flowHover.x}
-                          x2={flowHover.x}
-                          y1={flowModel.top}
-                          y2={flowModel.H - flowModel.axis}
-                        />
-                      )}
-                      {flowModel.labels.map((l, i) => (
-                        <text key={i} x={clamp(l.x, 12, flowModel.W - 24)} y={flowModel.H - 5}>
-                          {l.text}
-                        </text>
-                      ))}
-                    </svg>
-                    {flowHover !== null && (
-                      <div
-                        className="jrn-tip"
-                        style={{ left: `${clamp(flowHover.x + 14, 0, Math.max(0, flowModel.W - 180))}px` }}
-                      >
-                        <b>{flowHover.title}</b>
-                        {flowHover.rows.map((r) => (
-                          <div key={r.label}>
-                            <span>{r.label}</span>
-                            <span className={r.tone ? `jrn-${r.tone}` : ""}>{r.value}</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                <dl className="jrn-ledger-facts">
+                  <div className="jrn-ledger-row">
+                    <dt>거래</dt>
+                    <dd>{`${summary.count}건 (스윙 ${summary.swingCount})`}</dd>
                   </div>
-                )
-              )}
-
-              {view === "cal" && (
-                period.type === "year" || period.type === "all" ? (
-                  <AnalyticsMonthGrid months={yearMonths} showYear={period.type === "all"} onPick={jumpToMonth} />
-                ) : (
-                  <AnalyticsDayGrid weeks={calendarMonth.weeks} widest={calendarMonth.maxAbs} period={period} firstDay={range[0]} onPick={jumpToDay} />
-                )
-              )}
-
-              {view === "table" && (
-                symbolRows.length === 0 ? (
-                  <div className="jrn-tl-empty">이 조건에 해당하는 청산 거래가 없습니다</div>
-                ) : (
-                  <AnalyticsSymbolTable rows={symbolRows} summary={summary} afterCost={afterCost} onPick={jumpToSymbol} />
-                )
-              )}
+                  <div className="jrn-ledger-row">
+                    <dt>승률</dt>
+                    <dd>{summary.count > 0 ? `${summary.winRate.toFixed(1)}% (${summary.wins}승 ${summary.losses}패)` : "—"}</dd>
+                  </div>
+                  <div className="jrn-ledger-row">
+                    <dt>평균 수익, 평균 손실</dt>
+                    <dd>
+                      <span className="jrn-up">{summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"}</span>
+                      {", "}
+                      <span className="jrn-dn">{summary.losses > 0 ? formatCompactWon(summary.avgLoss) : "—"}</span>
+                    </dd>
+                  </div>
+                  <div className="jrn-ledger-row">
+                    <dt>손익비</dt>
+                    <dd>{summary.wins > 0 && summary.losses > 0 ? summary.rr.toFixed(2) : "—"}</dd>
+                  </div>
+                  <div className="jrn-ledger-row">
+                    <dt>최대 낙폭</dt>
+                    <dd>{summary.mdd < 0 ? formatCompactWon(summary.mdd) : "—"}</dd>
+                  </div>
+                </dl>
+              </div>
             </div>
-            <div className="jrn-tl-hint">
-              날짜·월·종목을 누르면 그 기간이나 종목만 남긴 매매 복기로 갑니다
-            </div>
-          </div>
-        </section>
 
-        <PeriodPnlSection
-          allTrades={allTrades}
-          filteredTrades={filteredTrades}
-          summary={summary}
-          range={range}
-          today={today}
-          onJumpToPeriod={jumpToPeriod}
-        />
-      </div>
+            <div className="jrn-tl-col">
+              <div className="jrn-tl-head">
+                <Segmented
+                  label="기간별 보기"
+                  mode="pressed"
+                  size="sm"
+                  value={view}
+                  options={[
+                    { value: "flow", label: "흐름" },
+                    { value: "cal", label: "달력" },
+                    { value: "table", label: "종목별 표" },
+                  ]}
+                  onChange={setView}
+                />
+                <div className="jrn-tl-right">
+                  <span>{view === "flow" ? "" : tlMetaText}</span>
+                </div>
+              </div>
+
+              <div ref={tlRef} className="jrn-tl-body" data-testid="analytics-explorer-body">
+                {view === "flow" && (
+                  filteredTrades.length === 0 ? (
+                    <div className="jrn-tl-empty">이 조건에 해당하는 청산 거래가 없습니다</div>
+                  ) : (
+                    <div
+                      className="jrn-flow-wrap"
+                      onMouseMove={(e) => {
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const x = e.clientX - rect.left;
+                        if (flowModel.single) {
+                          let best = flowModel.pts[0]!;
+                          for (const p of flowModel.pts) {
+                            if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p;
+                          }
+                          const tp = tradePnl(best.trade, afterCost);
+                          setFlowHover({
+                            x: best.x,
+                            title: best.trade.name,
+                            rows: [
+                              { label: "청산", value: formatMinutes(best.trade.exitMin) },
+                              { label: "손익", value: `${formatWon(tp)}원`, tone: toneClass(tp) },
+                              { label: "누적", value: `${formatWon(best.cum)}원` },
+                            ],
+                            targetDay: null,
+                            targetTradeId: best.trade.id,
+                          });
+                        } else {
+                          const idx = clamp(Math.floor(x / flowModel.sw), 0, tradingDaysInRange.length - 1);
+                          const day = tradingDaysInRange[idx]!;
+                          let ce = 0;
+                          for (let i = idx; i >= 0; i -= 1) {
+                            const d = tradingDaysInRange[i]!;
+                            if (flowModel.cumEnd.has(d)) {
+                              ce = flowModel.cumEnd.get(d)!;
+                              break;
+                            }
+                          }
+                          const v = flowModel.sums.get(day) ?? 0;
+                          const [, m, dd] = day.split("-").map(Number);
+                          setFlowHover({
+                            x: (idx + 0.5) * flowModel.sw,
+                            title: `${m}월 ${dd}일 ${DOW_KO[dayOfWeek(day)]}`,
+                            rows: [
+                              { label: "당일", value: `${formatWon(v)}원`, tone: toneClass(v) },
+                              { label: "누적", value: `${formatWon(ce)}원` },
+                              { label: "거래", value: `${flowModel.cnt.get(day) ?? 0}건` },
+                            ],
+                            targetDay: day,
+                            targetTradeId: null,
+                          });
+                        }
+                      }}
+                      onMouseLeave={() => setFlowHover(null)}
+                      onClick={() => {
+                        if (flowHover === null) return;
+                        if (flowHover.targetTradeId !== null) {
+                          selectTrade(flowHover.targetTradeId);
+                          void navigate("/journal");
+                        } else if (flowHover.targetDay !== null) {
+                          jumpToDay(flowHover.targetDay);
+                        }
+                      }}
+                    >
+                      <svg width={flowModel.W} height={flowModel.H} role="img" aria-label="누적 실현손익 흐름">
+                        <defs>
+                          <linearGradient id="jrnFlowGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor={flowModel.areaColor} stopOpacity="0.16" />
+                            <stop offset="100%" stopColor={flowModel.areaColor} stopOpacity="0" />
+                          </linearGradient>
+                        </defs>
+                        <text x="0" y="10">누적</text>
+                        <text x="0" y={flowModel.top + flowModel.lineH + flowModel.gap - 4}>
+                          {flowModel.single ? "거래마다, 누르면 차트로 복기합니다" : "날마다, 누르면 그날 매매를 복기합니다"}
+                        </text>
+                        <line className="jrn-z-dash" x1="0" x2={flowModel.W} y1={flowModel.y0} y2={flowModel.y0} />
+                        <line className="jrn-z-line" x1="0" x2={flowModel.W} y1={flowModel.by0} y2={flowModel.by0} />
+                        <path d={flowModel.dArea} fill="url(#jrnFlowGrad)" />
+                        {flowModel.bars.map((b, i) => {
+                          const bh = Math.max(2, Math.abs(b.v) * flowModel.bs);
+                          return (
+                            <rect
+                              key={i}
+                              className={b.v > 0 ? "jrn-f-up" : b.v < 0 ? "jrn-f-dn" : "jrn-f-flat"}
+                              x={b.x - flowModel.bw / 2}
+                              y={b.v >= 0 ? flowModel.by0 - bh : flowModel.by0}
+                              width={flowModel.bw}
+                              height={bh}
+                              rx="1.5"
+                              opacity="0.88"
+                            />
+                          );
+                        })}
+                        <path className="jrn-cum-path" d={flowModel.dLine} />
+                        <circle className="jrn-f-ink" cx={flowModel.W} cy={flowModel.endY} r="3.2" />
+                        {flowHover !== null && (
+                          <line
+                            className="jrn-guide"
+                            x1={flowHover.x}
+                            x2={flowHover.x}
+                            y1={flowModel.top}
+                            y2={flowModel.H - flowModel.axis}
+                          />
+                        )}
+                        {flowModel.labels.map((l, i) => (
+                          <text key={i} x={clamp(l.x, 12, flowModel.W - 24)} y={flowModel.H - 5}>
+                            {l.text}
+                          </text>
+                        ))}
+                      </svg>
+                      {flowHover !== null && (
+                        <div
+                          className="jrn-tip"
+                          style={{ left: `${clamp(flowHover.x + 14, 0, Math.max(0, flowModel.W - 180))}px` }}
+                        >
+                          <b>{flowHover.title}</b>
+                          {flowHover.rows.map((r) => (
+                            <div key={r.label}>
+                              <span>{r.label}</span>
+                              <span className={r.tone ? `jrn-${r.tone}` : ""}>{r.value}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )
+                )}
+
+                {view === "cal" && (
+                  period.type === "year" || period.type === "all" ? (
+                    <AnalyticsMonthGrid months={yearMonths} showYear={period.type === "all"} onPick={jumpToMonth} />
+                  ) : (
+                    <AnalyticsDayGrid weeks={calendarMonth.weeks} widest={calendarMonth.maxAbs} period={period} firstDay={range[0]} onPick={jumpToDay} />
+                  )
+                )}
+
+                {view === "table" && (
+                  symbolRows.length === 0 ? (
+                    <div className="jrn-tl-empty">이 조건에 해당하는 청산 거래가 없습니다</div>
+                  ) : (
+                    <AnalyticsSymbolTable rows={symbolRows} summary={summary} afterCost={afterCost} onPick={jumpToSymbol} />
+                  )
+                )}
+              </div>
+              <div className="jrn-tl-hint">
+                날짜·월·종목을 누르면 그 기간이나 종목만 남긴 매매 복기로 갑니다
+              </div>
+            </div>
+          </section>
+
+          <PeriodPnlSection
+            allTrades={allTrades}
+            filteredTrades={filteredTrades}
+            summary={summary}
+            range={range}
+            today={today}
+            onJumpToPeriod={jumpToPeriod}
+          />
+        </div>
+      )}
     </div>
   );
 }

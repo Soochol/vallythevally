@@ -77,6 +77,7 @@ export async function fetchPublicExecutionHistoryWith(
   requestedAccountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
+  onPartial?: (partial: ExecutionHistory) => void,
 ): Promise<ExecutionHistory> {
   const accountRef = requestedAccountRef !== null && requestedAccountRef !== "" ? requestedAccountRef : await deps.defaultAccountRef();
   const deviceToday = deps.todayKst();
@@ -105,6 +106,23 @@ export async function fetchPublicExecutionHistoryWith(
   let askedWeekdays = 0;
   let pendingDays = 0;
 
+  const weekdaysFrom = (index: number): number => pieces.slice(index).reduce((total, rest) => total + weekdayCount(rest.covered), 0);
+
+  const answerWith = (waitingDays: number): ExecutionHistory => {
+    const to = lastDay();
+    const days: TradingExecutionDay[] = [...ledger.days.entries()]
+      .filter(([day, executions]) => day >= from && day <= to && executions.length > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([day, executions]) => ({ day, executions: [...executions] }));
+
+    const missingBefore = cutBefore !== undefined && allDays.some((day) => day < cutBefore! && isWeekday(day) && !ledger.days.has(day));
+
+    return {
+      history: { accountRef, today: ledger.today(), from, to, days, pendingDays: waitingDays },
+      past: missingBefore ? { kind: "cut", before: cutBefore! } : { kind: "full" },
+    };
+  };
+
   const firstServedAfter = (refused: string): Promise<string> => {
     const knownServed = [...cached.keys(), servedFloor ?? ledger.today()].filter((day) => day > refused && isWeekday(day)).sort()[0] ?? ledger.today();
     return findServedBoundary(refused, knownServed, async (day) => {
@@ -118,10 +136,12 @@ export async function fetchPublicExecutionHistoryWith(
     if (cutBefore !== undefined && (piece.ask ?? piece.covered)[1] < cutBefore) break;
     const weekdays = weekdayCount(piece.covered);
     if (askedWeekdays > 0 && askedWeekdays + weekdays > WEEKDAYS_PER_VISIT) {
-      pendingDays = pieces.slice(i).reduce((total, rest) => total + weekdayCount(rest.covered), 0);
+      pendingDays = weekdaysFrom(i);
       break;
     }
     askedWeekdays += weekdays;
+    const waitingDays = weekdaysFrom(i);
+    if (waitingDays > 0 && !signal?.aborted) onPartial?.(answerWith(waitingDays));
     if (i > 0) await deps.yieldLowPriority?.();
     const past = await take(piece);
     if (past.kind !== "full") {
@@ -141,24 +161,14 @@ export async function fetchPublicExecutionHistoryWith(
     }
   }
 
-  const to = lastDay();
-  const days: TradingExecutionDay[] = [...ledger.days.entries()]
-    .filter(([day, executions]) => day >= from && day <= to && executions.length > 0)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([day, executions]) => ({ day, executions: [...executions] }));
-
-  const missingBefore = cutBefore !== undefined && allDays.some((day) => day < cutBefore! && isWeekday(day) && !ledger.days.has(day));
-
-  return {
-    history: { accountRef, today: ledger.today(), from, to, days, pendingDays },
-    past: missingBefore ? { kind: "cut", before: cutBefore! } : { kind: "full" },
-  };
+  return answerWith(pendingDays);
 }
 
 export function fetchPublicExecutionHistory(
   accountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
+  onPartial?: (partial: ExecutionHistory) => void,
 ): Promise<ExecutionHistory> {
-  return fetchPublicExecutionHistoryWith(defaultDeps(), accountRef, range, signal);
+  return fetchPublicExecutionHistoryWith(defaultDeps(), accountRef, range, signal, onPartial);
 }

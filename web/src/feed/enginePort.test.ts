@@ -8,6 +8,8 @@ import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vaul
 import { installDirectControls, installedDirectControls } from "./direct/controls";
 import { appOnlyOf, ENGINE_READY_WAIT_MS, EnginePort, type FrameMessageEvent, type MarketMeasureEntry, type OrderMeasureEntry, type WorkerPort } from "./enginePort";
 import { startEnginePort } from "./start";
+import { ANONYMOUS_ACCOUNT_BUCKET, createMemoryHistoryStore, wireHistoryCacheLifecycle } from "../journal/historyCache";
+import { useKeyPresenceStore } from "../stores/keyPresence";
 
 const ORIGIN = "https://vault.synthetic.test";
 const URL = `${ORIGIN}/vault.html`;
@@ -364,6 +366,124 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     silent.port.start();
     silent.fromVault({ type: "unavailable" });
     expect(silent.port.request({ type: "clear_keys" })).toBeNull();
+  });
+
+  const listed = [{ id: KEY, broker: "kiwoom", alias: "주계좌" }];
+
+  const readyRig = () => {
+    const rig = new Rig();
+    const seen: string[] = [];
+    rig.port.subscribe({
+      keys: (keys) => seen.push(`keys:${keys.length}`),
+      locked: () => seen.push("locked"),
+      keysRemoved: () => seen.push("removed"),
+    });
+    rig.port.start();
+    rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
+    rig.handOff();
+    rig.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
+    return { rig, seen };
+  };
+
+  test("잠금은 키 목록을 비워 알리지 않고 잠겼다고만 알린다", () => {
+    const { rig, seen } = readyRig();
+    rig.workerPort.fromWorker({ type: "keys", keys: listed });
+    rig.workerPort.fromWorker({ type: "locked" });
+    expect(seen).toEqual(["keys:1", "locked"]);
+    expect(rig.port.state).toBe("off");
+  });
+
+  test("금고가 키를 지웠다고 알리면 남은 키 수와 상관없이 키 삭제로 전한다", () => {
+    const { rig, seen } = readyRig();
+    rig.fromVault({ type: "changed", reason: "key_removed", status: status(["kiwoom"]) });
+    rig.fromVault({ type: "changed", reason: "key_removed", status: status([]) });
+    expect(seen).toEqual(["removed", "removed"]);
+  });
+
+  test("모두 지우기의 답이 0개면 키 삭제로 전한다", () => {
+    const { rig, seen } = readyRig();
+    const id = rig.port.request({ type: "clear_keys" });
+    rig.fromVault({ type: "result", id, status: status([]) });
+    expect(seen).toEqual(["removed"]);
+  });
+
+  test("세션이 아직 없어 0개로 알리는 것은 키 삭제가 아니다", () => {
+    const { rig, seen } = readyRig();
+    const ipId = rig.port.request({ type: "public_ip" });
+    rig.fromVault({ type: "result", id: ipId, status: status([]) });
+    rig.fromVault({ type: "ready", status: status([]) });
+    rig.fromVault({ type: "changed", reason: "key_saved", status: status([]) });
+    expect(seen).toEqual([]);
+  });
+
+  test("startEnginePort는 잠겼다 같은 키로 다시 붙어도 알고 있던 키를 유지하고, 엔진이 끊긴 사이 키를 지우면 남은 키가 있어도 저장된 체결을 지운다", async () => {
+    const store = new Map<string, string>();
+    const frameWindow = { postMessage: () => {} };
+    const winListeners = new Set<(event: unknown) => void>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    vi.stubGlobal("document", {
+      visibilityState: "visible",
+      querySelector: () => null,
+      createElement: () => ({ hidden: false, setAttribute: () => {}, tabIndex: 0, src: "", contentWindow: frameWindow, remove: () => {} }),
+      body: { append: () => {} },
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    vi.stubGlobal("window", {
+      addEventListener: (_name: string, fn: (event: unknown) => void) => winListeners.add(fn),
+      removeEventListener: (_name: string, fn: (event: unknown) => void) => winListeners.delete(fn),
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
+    vi.useFakeTimers();
+    try {
+      const runtime = startEnginePort({ url: URL, origin: ORIGIN });
+      runtime.start();
+      const sendVault = (data: unknown, ports: readonly WorkerPort[] = []) => {
+        for (const fn of winListeners) fn({ origin: ORIGIN, source: frameWindow, data, ports });
+      };
+      const attach = () => {
+        const workerPort = new FakeWorkerPort();
+        sendVault({ type: "engine_port", version: ENGINE_VERSION }, [workerPort]);
+        workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
+        workerPort.fromWorker({ type: "keys", keys: listed });
+        return workerPort;
+      };
+      const known = () => [...useKeyPresenceStore.getState().knownKeyIds];
+
+      sendVault({ type: "ready", status: status(["kiwoom"]) });
+      const first = attach();
+      expect(known()).toEqual([KEY]);
+
+      first.fromWorker({ type: "locked" });
+      expect(useKeyPresenceStore.getState().keys).toEqual([]);
+      expect(known()).toEqual([KEY]);
+
+      sendVault({ type: "changed", reason: "key_saved", status: status(["kiwoom"]) });
+      const second = attach();
+      expect(known()).toEqual([KEY]);
+
+      const saved = createMemoryHistoryStore();
+      const unwire = wireHistoryCacheLifecycle(saved);
+      const savedAfterRemoval = async (left: Parameters<typeof status>[0]) => {
+        await saved.putConfirmed(ANONYMOUS_ACCOUNT_BUCKET, "acc_1", "2026-11-06", "2026-11-09", []);
+        sendVault({ type: "changed", reason: "key_removed", status: status(left) });
+        await Promise.resolve();
+        return saved.countForAccount(ANONYMOUS_ACCOUNT_BUCKET);
+      };
+      second.fromWorker({ type: "unavailable" });
+      expect(useKeyPresenceStore.getState().engine).toBe("unavailable");
+      expect({ keyLeft: await savedAfterRemoval(["kiwoom"]), noneLeft: await savedAfterRemoval([]) }).toEqual({ keyLeft: 0, noneLeft: 0 });
+      unwire();
+      runtime.stop();
+    } finally {
+      useKeyPresenceStore.getState().setEngine("off");
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 
   test("앱 안에서는 shell_bridge를 먼저 보내고 engine_hello에 place=app을 싣는다", async () => {

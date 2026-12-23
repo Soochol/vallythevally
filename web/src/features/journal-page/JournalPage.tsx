@@ -1,5 +1,5 @@
 import { PATTERN_CONDITIONS } from "./journalPatternConditions";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
@@ -8,13 +8,13 @@ import { useEntryContexts, useExecutionForensics, useTradingExecutionHistory } f
 import { useHasOrderableAccount } from "../order/KeyGate";
 import { usePublicMode } from "../../api/serverMode";
 import { ordersRuntime } from "../../orders/start";
-import { useAccountStore } from "../../stores/account";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
 import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
+import type { HistoryGap } from "./HistoryGapState";
 import { JournalAnalyticsView } from "./JournalAnalyticsView";
 import {
   aggregateSummary,
@@ -111,27 +111,10 @@ export function JournalPage() {
 function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   const ordersStatus = useOrdersStatus();
   const orderAccount = useOrderAccount();
-  const accountStatus = useAccountStore((s) => s.status);
-  const accountId = accountStatus?.state === "signed_in" && accountStatus.accountId !== "" ? accountStatus.accountId : null;
   const engineConnected = ordersRuntime() !== null;
   const accountReady = orderAccount.current !== null;
   const accountRef = orderAccount.current?.ref ?? null;
   const accountKey = accountRef ?? "";
-
-  const prevAccountRefs = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    if (!publicMode || ordersStatus.data === undefined) return;
-    const nextRefs = new Set(
-      ordersStatus.data.accounts
-        .map((item) => item.accountRef)
-        .filter((ref): ref is string => ref !== null && ref !== ""),
-    );
-    const removed = [...prevAccountRefs.current].some((ref) => !nextRefs.has(ref));
-    prevAccountRefs.current = nextRefs;
-    if (removed && accountId !== null) {
-      void import("../../journal/historyCache").then(({ clearJournalHistoryAccount }) => clearJournalHistoryAccount(accountId));
-    }
-  }, [publicMode, ordersStatus.data, accountId]);
 
   const period = useJournalStore((s) => s.period);
   const afterCost = useJournalStore((s) => s.afterCost);
@@ -238,7 +221,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   const backfillScopeKey = `${accountKey}|${rangeKey}`;
   const pendingFromServer = historyData?.pendingDays ?? 0;
 
-  usePendingDaysBackfill({
+  const historyStalled = usePendingDaysBackfill({
     scopeKey: backfillScopeKey,
     enabled: !demoMode,
     pendingDays: pendingFromServer,
@@ -335,7 +318,14 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   const isInitialError = !demoMode && historyHasError && !todayOnly && realTrades.length === 0;
   const historyErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "체결 이력을 불러오지 못했습니다";
   const initialErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "매매 복기 데이터를 불러오지 못했습니다";
-  const historyError = !demoMode && historyHasError && !todayOnly ? historyErrorText : null;
+  const historyBroken = historyHasError || historyStalled;
+  const historyError = !demoMode && historyBroken && !todayOnly ? historyErrorText : null;
+  const historyGap: HistoryGap | null =
+    demoMode || !historyEnabled || (!historyPending && !historyBroken && pendingDays === 0)
+      ? null
+      : historyBroken
+        ? periodTrades.length === 0 && (historyResult === undefined || pendingDays > 0) ? "failed" : null
+        : filteredTrades.length === 0 ? "receiving" : null;
   const setPeriod = useJournalStore((s) => s.setPeriod);
   const retryHistory = () => {
     void refetchHistory();
@@ -357,6 +347,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
         isSyncingHistory={isSyncingHistory}
         pendingDays={pendingDays}
         historyError={historyError}
+        historyGap={historyGap}
         initialErrorText={initialErrorText}
         todayOnly={todayOnly}
         pastCutBefore={pastCut?.before ?? null}
@@ -406,6 +397,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
             isSyncingHistory={isSyncingHistory}
             pendingDays={pendingDays}
             historyError={historyError}
+            historyGap={historyGap}
             onRetryHistory={retryHistory}
           />
         ) : (
@@ -421,6 +413,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
             isSyncingHistory={isSyncingHistory}
             pendingDays={pendingDays}
             historyError={historyError}
+            historyGap={historyGap}
             onRetryHistory={retryHistory}
             pattern={{ readings: patternReadings, index: patternIndex, status: patternStatus, retry: () => void contextsQuery.refetch() }}
             notesOverride={publicMode && !demoMode ? publicNotes.notes : undefined}

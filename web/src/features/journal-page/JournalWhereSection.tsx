@@ -49,9 +49,11 @@ interface Props {
   readonly onScrollTop: () => void;
   readonly hitHost: HitHost | null;
   readonly hits: ReactNode;
+  readonly receiving: boolean;
 }
 
-export function JournalWhereSection({ periodTrades, patternIndex, filteredListCount, onScrollTop, hitHost, hits }: Props) {
+export function JournalWhereSection({ periodTrades, patternIndex, filteredListCount, onScrollTop, hitHost, hits, receiving }: Props) {
+  const emptyLabel = receiving ? "받는 중" : "거래 없음";
   const filters = useJournalStore((s) => s.filters);
   const afterCost = useJournalStore((s) => s.afterCost);
   const notes = useJournalStore((s) => s.notes);
@@ -280,7 +282,7 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
               {...tableHandlers}
             />
           ) : (
-            <LaneStripChart trades={styleTrades} afterCost={afterCost} width={styleWidth} {...styleStripProps} {...tableHandlers} />
+            <LaneStripChart trades={styleTrades} emptyLabel={emptyLabel} afterCost={afterCost} width={styleWidth} {...styleStripProps} {...tableHandlers} />
           )
         }
         legend={
@@ -325,6 +327,7 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
           holdTrades.length === 0 ? null : holdTab === "mirror" ? (
             <HoldMirrorChart
               trades={holdTrades}
+              emptyLabel={emptyLabel}
               afterCost={afterCost}
               width={holdWidth}
               activeHold={filters.hold}
@@ -380,6 +383,7 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
           tagLanes.length === 0 ? null : (
             <LaneStripChart
               trades={tagTrades}
+              emptyLabel={emptyLabel}
               afterCost={afterCost}
               width={tagWidth}
               lanes={tagLanes}
