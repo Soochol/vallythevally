@@ -128,6 +128,11 @@ function AuthorProfilePopoverContent({
   const activeSanction = profile?.activeSanction ?? null;
   const shownLevel = isTargetOperator ? null : (profile?.level ?? target.level ?? null);
 
+  const record = [
+    shownLevel === null ? null : `레벨 ${shownLevel}`,
+    profile === undefined ? null : `출석 ${profile.attendanceDays ?? 0}일`,
+  ].filter((part) => part !== null).join(" · ");
+
   const runAction = async (action: () => Promise<void>) => {
     if (actionBusy) return;
     setActionBusy(true);
@@ -151,7 +156,7 @@ function AuthorProfilePopoverContent({
         <div className="ap-card" data-testid="author-profile-card">
           {isTargetOperator ? (
             <div className="ap-who">
-              <ChatAvatar accountId={target.accountId} isOperator size="card" edge="overlay" />
+              <ChatAvatar accountId={target.accountId} isOperator size="post" edge="overlay" />
               <div className="ap-who-text">
                 <strong className="ap-name">{displayName}</strong>
                 <p className="ap-note">tikk 운영자입니다</p>
@@ -165,12 +170,15 @@ function AuthorProfilePopoverContent({
                   isOperator={false}
                   level={shownLevel}
                   showLevelPill
-                  size="card"
+                  size="post"
                   edge="overlay"
                 />
                 <div className="ap-who-text">
                   <strong className="ap-name">{displayName}</strong>
-                  <p className="ap-note">{LEVEL_EXPLANATION}</p>
+                  {record !== "" && (
+                    <p className="ap-note num" title={LEVEL_EXPLANATION} data-hover-tooltip="">{record}</p>
+                  )}
+                  {surface === "phone" && <p className="ap-note">{LEVEL_EXPLANATION}</p>}
                 </div>
               </div>
 
@@ -187,24 +195,11 @@ function AuthorProfilePopoverContent({
                 </div>
               ) : (
                 <>
-                  <div className="ap-nums">
-                    <div className="ap-stat">
-                      <strong className="ap-stat-val num">{profile.attendanceDays ?? 0}일</strong>
-                      <span className="ap-stat-label">출석</span>
-                    </div>
-                    <div className="ap-stat">
-                      <strong className="ap-stat-val num">{profile.postCount ?? 0}</strong>
-                      <span className="ap-stat-label">글</span>
-                    </div>
-                    <div className="ap-stat">
-                      <strong className="ap-stat-val num">{profile.commentCount ?? 0}</strong>
-                      <span className="ap-stat-label">댓글</span>
-                    </div>
-                    <div className="ap-stat">
-                      <strong className="ap-stat-val num">{profile.editorPickCount ?? 0}</strong>
-                      <span className="ap-stat-label">운영 추천</span>
-                    </div>
-                  </div>
+                  <dl className="ap-nums">
+                    <div><dt>글</dt><dd className="num">{profile.postCount ?? 0}</dd></div>
+                    <div><dt>댓글</dt><dd className="num">{profile.commentCount ?? 0}</dd></div>
+                    <div><dt>운영 추천</dt><dd className="num">{profile.editorPickCount ?? 0}</dd></div>
+                  </dl>
 
                   {signedIn && !isMine && (
                     <div className="ap-act">
@@ -212,7 +207,7 @@ function AuthorProfilePopoverContent({
                         activeSanction !== null && onLiftSanction ? (
                           <button
                             type="button"
-                            className="btn btn-sm"
+                            className="btn btn-ghost btn-sm"
                             disabled={actionBusy}
                             onClick={() =>
                               void runAction(() =>
@@ -225,7 +220,7 @@ function AuthorProfilePopoverContent({
                         ) : onSanction ? (
                           <button
                             type="button"
-                            className="btn btn-sm"
+                            className="btn btn-ghost btn-sm"
                             disabled={actionBusy}
                             onClick={() => setMode("sanction")}
                           >
@@ -237,7 +232,7 @@ function AuthorProfilePopoverContent({
                           {onReport && (
                             <button
                               type="button"
-                              className="btn btn-sm"
+                              className="btn btn-ghost btn-sm"
                               disabled={actionBusy}
                               onClick={() => void runAction(onReport)}
                             >
@@ -247,7 +242,7 @@ function AuthorProfilePopoverContent({
                           {onBlock && (
                             <button
                               type="button"
-                              className="btn btn-sm"
+                              className="btn btn-ghost btn-sm"
                               disabled={actionBusy}
                               onClick={() =>
                                 void runAction(() => onBlock(target.accountId, displayName))

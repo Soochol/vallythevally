@@ -36,11 +36,11 @@ async function surfaceColor(page: Page): Promise<string> {
   return page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--surface").trim());
 }
 
-async function expectFaceSelected(page: Page, selected: Locator, other: Locator, label: string, { face = true }: { readonly face?: boolean } = {}): Promise<void> {
+async function expectFaceSelected(page: Page, selected: Locator, other: Locator, label: string, { face = true, bold = true }: { readonly face?: boolean; readonly bold?: boolean } = {}): Promise<void> {
   await expect(selected, label).toBeVisible();
   const edge = await selectedEdge(selected);
   expect(edge.width, `${label} 가장자리 두께`).toBe(0);
-  await expect(selected, `${label} 굵기`).toHaveCSS("font-weight", "600");
+  if (bold) await expect(selected, `${label} 굵기`).toHaveCSS("font-weight", "600");
   const [on] = await inkAndFill(selected);
   const [off] = await inkAndFill(other);
   if (face) expect(on!.fill, `${label} 고른 면`).not.toBe(off!.fill);
@@ -70,7 +70,7 @@ for (const themeKey of THEME_KEYS) {
     await expectFaceSelected(page, dialog.getByRole("tab", { selected: true }), dialog.getByRole("tab", { selected: false }).first(), `${themeKey} 시스템 설정 메뉴`);
   });
 
-  test(`${themeKey}: 옆 막대의 지금 페이지는 가장자리 없이 면·글자색·굵기로 가리고 글자가 칸과 화면을 넘치지 않는다`, async ({ page, scenario }) => {
+  test(`${themeKey}: 옆 막대의 지금 페이지는 가장자리 없이 면과 아이콘 색으로 가리고 칸과 화면을 넘치지 않는다`, async ({ page, scenario }) => {
     serveMarketRankings(scenario);
     await useTheme(page, themeKey);
     await page.goto("/market");
@@ -78,13 +78,13 @@ for (const themeKey of THEME_KEYS) {
     await expect(main).toBeVisible();
     const rail = page.getByRole("navigation", { name: "옆 막대" });
     const current = rail.locator(".page-rail-item[aria-current='page']");
-    await expectFaceSelected(page, current, rail.locator(".page-rail-item:not([aria-current])").first(), `${themeKey} 옆 막대`);
+    await expectFaceSelected(page, current, rail.locator(".page-rail-item:not([aria-current])").first(), `${themeKey} 옆 막대`, { bold: false });
     const [resting] = await inkAndFill(current);
     await current.hover();
     await current.evaluate((item) => Promise.all(item.getAnimations().map((animation) => animation.finished)));
     expect((await inkAndFill(current))[0], `${themeKey} 고른 항목 hover`).toEqual(resting);
     const spill = await current.evaluate((item) => item.scrollWidth - item.clientWidth);
-    expect(spill, `${themeKey} 고른 글자 넘침`).toBeLessThanOrEqual(0);
+    expect(spill, `${themeKey} 고른 칸 넘침`).toBeLessThanOrEqual(0);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `${themeKey} 가로 넘침`).toBeLessThanOrEqual(0);
   });
