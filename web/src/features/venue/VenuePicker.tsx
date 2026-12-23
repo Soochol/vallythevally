@@ -5,10 +5,7 @@ import { VENUE_LABEL, VENUES } from "../../lib/venue";
 import { useUiStore, useVenue } from "../../stores/ui";
 import { VenueIcon } from "./VenueIcon";
 
-const VENUE_HINT = { combined: "KRX와 NXT를 합친 시세", krx: "한국거래소 시세 (애프터마켓 포함)", nxt: "넥스트레이드 시세 · 없는 종목은 통합" } as const;
-const VENUE_SCOPE = "모든 차트와 관심종목에 적용";
-const VENUE_MENU_HEADING = `거래소 · ${VENUE_SCOPE}`;
-const VENUE_OPTIONS = VENUES.map((value) => ({ value, label: VENUE_LABEL[value], hint: VENUE_HINT[value], group: VENUE_MENU_HEADING }));
+const VENUE_OPTIONS = VENUES.map((value) => ({ value, label: VENUE_LABEL[value], group: "거래소" }));
 
 function RailVenuePicker() {
   const venue = useVenue();
@@ -20,7 +17,6 @@ function RailVenuePicker() {
     kind: "radio",
     label: VENUE_LABEL[value],
     icon: <VenueIcon venue={value} />,
-    hint: VENUE_HINT[value],
     value,
     checked: value === venue,
     onSelect: () => setVenue(value),
@@ -50,7 +46,7 @@ function RailVenuePicker() {
         <VenueIcon venue={venue} size={20} />
         <span className="sr-only">{VENUE_LABEL[venue]}</span>
       </button>
-      {open && <Menu id={menuId} label="거래소" root={root} items={items} frame={{ title: "거래소", aside: VENUE_SCOPE }} className="venue-menu" placement="left-end" onClose={() => setOpen(false)} />}
+      {open && <Menu id={menuId} label="거래소" root={root} items={items} frame={{ title: "거래소" }} className="venue-menu" placement="left-end" onClose={() => setOpen(false)} />}
     </span>
   );
 }
