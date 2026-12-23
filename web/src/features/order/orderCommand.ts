@@ -25,8 +25,6 @@ import {
   buyRatioLabel,
   type BuyRatioPercent,
   type Capacity,
-  type CashReserveBasis,
-  deductBuyingPower,
   type DragOutcome,
   type DragSource,
   needsHighValueConfirm,
@@ -76,7 +74,7 @@ export interface OrderCommandSink {
   readonly clearBuyRatio: () => void;
   readonly disableBookReplay: () => void;
   readonly readPending: () => readonly PendingWrite[];
-  readonly readExtraCashReserved?: (account: string | null, basis: CashReserveBasis | undefined) => number;
+  readonly capacityNow: (capacity: Capacity) => Capacity;
   readonly nowMs: () => number;
 }
 
@@ -187,18 +185,8 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
-  const liveCapacity = (ctx: OrderCommandContext): Capacity => {
-    const extra = sink.readExtraCashReserved?.(ctx.currentAccount?.ref ?? null, ctx.capacity.cashReserveBasis) ?? 0;
-    if (!(extra > 0)) return ctx.capacity;
-    return {
-      ...ctx.capacity,
-      buying: deductBuyingPower(ctx.capacity.buying, extra),
-      ...(ctx.capacity.cashBuying === undefined ? {} : { cashBuying: deductBuyingPower(ctx.capacity.cashBuying, extra) }),
-    };
-  };
-
   const liveCheckContext = (ctx: OrderCommandContext, quotes?: OrderQuotes): OrderCheckContext => {
-    const capacity = liveCapacity(ctx);
+    const capacity = sink.capacityNow(ctx.capacity);
     return { buying: capacity.buying, sellable: capacity.sellableQuantity, nxtNotTraded: ctx.nxtNotTraded, quotes };
   };
 
@@ -289,7 +277,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         resend,
         request: (latest, check, confirmHighValue) => {
           const listedWhenIn = side === "sell" ? sellQuantityAtPrice(latest.groups, sink.readPending(), latest.code, price, latest.openOrdersListedAt) + quantity : 0;
-          return { side, price, quantity, confirmHighValue, margin: check.margin, listedWhenIn, funding };
+          return { side, price, quantity, confirmHighValue, requiredAmount: check.requiredAmount, margin: check.margin, listedWhenIn, funding };
         },
       });
     });
@@ -303,7 +291,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const totalOpen = orders.reduce((sum, order) => sum + order.openQuantity, 0);
-      const problem = side === "buy" ? amendBuyProblem(orders, to, liveCapacity(ctx)) : null;
+      const problem = side === "buy" ? amendBuyProblem(orders, to, sink.capacityNow(ctx.capacity)) : null;
       if (problem) {
         sink.say({ tone: "error", text: problem });
         return;
@@ -345,7 +333,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const { orders } = plan;
-      const problem = side === "buy" ? amendBuyProblem(orders, to, liveCapacity(ctx)) : null;
+      const problem = side === "buy" ? amendBuyProblem(orders, to, sink.capacityNow(ctx.capacity)) : null;
       if (problem) {
         sink.say({ tone: "error", text: problem });
         return;
@@ -497,7 +485,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
           const listedWhenIn = side === "sell" && isLimit
             ? sellQuantityAtPrice(latest.groups, sink.readPending(), latest.code, price!, latest.openOrdersListedAt) + orderQuantity
             : 0;
-          return { side, orderType, price: isLimit ? price! : 0, quantity: orderQuantity, confirmHighValue, margin: latestCheck.margin, listedWhenIn, funding };
+          return { side, orderType, price: isLimit ? price! : 0, quantity: orderQuantity, confirmHighValue, requiredAmount: latestCheck.requiredAmount, margin: latestCheck.margin, listedWhenIn, funding };
         },
       });
     });
@@ -528,7 +516,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         detail: `${formatShares(quantity)} · ${afterHoursName(session)} 종가 ${formatPrice(evalPrice, false)}원`,
         usedBuyRatio: sized.usedBuyRatio,
         resend,
-        request: (_latest, check, confirmHighValue) => ({ side, price: 0, quantity, afterHours: placement, confirmHighValue, margin: check.margin, listedWhenIn: 0, funding }),
+        request: (_latest, check, confirmHighValue) => ({ side, price: 0, quantity, afterHours: placement, confirmHighValue, requiredAmount: check.requiredAmount, margin: check.margin, listedWhenIn: 0, funding }),
       });
     });
   };

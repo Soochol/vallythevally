@@ -91,7 +91,7 @@ function mount(windowId: string, guard?: OrderWriteGuard) {
 
 async function sendPlaces(view: ReturnType<typeof mount>, count: number) {
   act(() => {
-    for (let index = 0; index < count; index += 1) view.writes().place({ side: "buy", price: BASE, quantity: 3, confirmHighValue: false, listedWhenIn: 0 });
+    for (let index = 0; index < count; index += 1) view.writes().place({ side: "buy", price: BASE, quantity: 3, confirmHighValue: false, listedWhenIn: 0, requiredAmount: BASE * 3 });
   });
   await waitFor(() => expect(places()).toHaveLength(count));
 }

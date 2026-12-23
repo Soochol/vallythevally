@@ -77,7 +77,7 @@ function invalidationCounts(spy: MockInstance<QueryClient["invalidateQueries"]>)
   };
 }
 
-const sell = { side: "sell", price: BASE, quantity: 2, confirmHighValue: false, listedWhenIn: 0 } as const;
+const sell = { side: "sell", price: BASE, quantity: 2, confirmHighValue: false, listedWhenIn: 0, requiredAmount: 0 } as const;
 
 const idOf = (env: ReturnType<typeof setupOrderEnv>, index: number) => String(env.placedBodies()[index]!.commandId);
 

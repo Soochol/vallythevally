@@ -17,7 +17,6 @@ export interface PlacePlan {
   readonly venue: Venue;
   readonly action: string;
   readonly flightPrice: number;
-  readonly reservePrice: number;
   readonly afterHours: AfterHoursSession | undefined;
   readonly starting: OrderStatus;
   readonly typeFields: Pick<OrderPlaceInput, "price" | "orderType" | "afterHours">;
@@ -32,7 +31,6 @@ function afterHoursPlan(r: PlaceRequest, code: string): PlacePlan {
     venue,
     action: placeAction(code, r.side, r.price, r.quantity, venue, `after_hours_close:${placement.session}`),
     flightPrice: 0,
-    reservePrice: placement.closePrice ?? 0,
     afterHours: placement.session,
     starting: statusOfSendingAfterHours(r.side, r.quantity, placement.session),
     typeFields: { afterHours: placement.session },
@@ -49,7 +47,6 @@ function regularPlan(r: PlaceRequest, code: string, venue: Venue): PlacePlan {
     venue,
     action: placeAction(code, r.side, r.price, r.quantity, venue, orderType),
     flightPrice: limitPrice,
-    reservePrice: limitPrice,
     afterHours: undefined,
     starting: statusOfSending(r.side, r.quantity, r.price, orderType),
     typeFields: r.orderType === undefined ? { price: r.price } : isLimit ? { price: r.price, orderType: "limit" } : { orderType },

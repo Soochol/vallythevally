@@ -239,7 +239,7 @@ test("호가주문창 하나를 닫아도 다른 호가주문창의 낙관적 �
   expect(screen.getByTestId("second-order")).toBeTruthy();
 
   act(() => {
-    firstWrites!.place({ side: "buy", price: BASE, quantity: 3, confirmHighValue: false, listedWhenIn: 0 });
+    firstWrites!.place({ side: "buy", price: BASE, quantity: 3, confirmHighValue: false, listedWhenIn: 0, requiredAmount: BASE * 3 });
   });
   await waitFor(() => expect(pendingWrites.snapshot().some((write) => write.kind === "placed" && write.code === CODE)).toBe(true));
 

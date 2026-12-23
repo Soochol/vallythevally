@@ -171,7 +171,7 @@ async function cancelAllWhilePlacing(count: number, pressAfterMs: number) {
   sent.length = 0;
   const placedAt = Date.now();
   act(() => {
-    for (let index = 0; index < count; index += 1) view.writes().place({ side: "buy", price: PRICE, quantity: 1, confirmHighValue: false, listedWhenIn: 0 });
+    for (let index = 0; index < count; index += 1) view.writes().place({ side: "buy", price: PRICE, quantity: 1, confirmHighValue: false, listedWhenIn: 0, requiredAmount: PRICE * 1 });
   });
   await advance(pressAfterMs);
   const pressedAt = Date.now();

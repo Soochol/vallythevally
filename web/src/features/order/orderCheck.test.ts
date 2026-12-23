@@ -138,6 +138,7 @@ function recordingSink() {
     clearBuyRatio: vi.fn(),
     disableBookReplay: vi.fn(),
     readPending: () => [],
+    capacityNow: (capacity) => capacity,
     nowMs: () => Date.UTC(2026, 10, 25, 1, 0, 0),
   };
   return sink;

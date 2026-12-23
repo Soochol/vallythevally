@@ -493,3 +493,37 @@ test("같은 틱 연속 더블클릭과 일반주문 연속 클릭도 렌더 전
   expect(normalEnv.placedBodies()).toHaveLength(1);
   secondView.client.clear();
 });
+
+test("시장가 매수는 상한가로 잡아 둔 현금만큼 다음 매수 한도를 줄인다", async () => {
+  const env = setupOrderEnv({
+    quotePrice: PRICE,
+    priceLimits: { upperLimit: 93_600, lowerLimit: 50_400 },
+    orderable: { price: PRICE, cashAmount: 8_596_000, cashQuantity: 119, marginAmount: 21_495_000, marginQuantity: 298, accountRate: 40, stockRate: 40, appliedRate: 40 },
+  });
+  env.customPlaceHandler = () => new Promise(() => undefined);
+  useUiStore.setState((s) => ({ ...s, prefs: { ...s.prefs, orderSettings: { ...s.prefs.orderSettings, confirmOrders: false } } }));
+  const id = windowId("normal-order-market");
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, period: "D", chartSettings: SETTINGS_CHART },
+        { id, link: "a", kind: "normal_order" },
+      ],
+    },
+  }));
+
+  const { client } = renderWithProviders(<NormalOrderWindow id={id} />);
+  await waitFor(() => expect(screen.getByTestId("summary-buyable").textContent).toContain("8,596,000원"));
+  fireEvent.click(screen.getByTestId("normal-order-type-market"));
+  fireEvent.change(requireInput(screen.getByTestId("normal-order-qty-input")), { target: { value: "50" } });
+  const submit = requireButton(screen.getByTestId("normal-order-submit"));
+  fireEvent.click(submit);
+
+  await waitFor(() => expect(env.placedBodies()).toHaveLength(1));
+  await waitFor(() => expect(screen.getByTestId("summary-buyable").textContent).toContain("3,916,000원"));
+  await waitFor(() => expect(submit.disabled).toBe(true));
+  expect(submit.textContent).toContain("주문 가능 한도 초과");
+  client.clear();
+});

@@ -3,7 +3,7 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { UNSUPPORTED_TEXT } from "./statusText";
 import { createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
-import type { BuyingPower } from "./orderRules";
+import type { Capacity, BuyingPower } from "./orderRules";
 import { BROKERS } from "../../lib/brokers";
 import { AMEND_UNSUPPORTED_TEXT } from "../../orders/order/orderCapabilities";
 import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL, STALE_BOOK_TEXT } from "./statusText";
@@ -56,6 +56,7 @@ function makeSink() {
     clearBuyRatio: vi.fn(),
     disableBookReplay: vi.fn(),
     readPending: () => [],
+    capacityNow: (capacity) => capacity,
     nowMs: () => Date.UTC(2026, 10, 25, 1, 0, 0),
   };
   return { sink, confirms };
@@ -421,9 +422,9 @@ describe("createOrderCommands", () => {
   });
 
   it("주문 확인 창이 열린 동안 현금이 예약되면 확인을 눌러도 남은 현금 한도로 막는다", () => {
-    let extraReserved = 0;
+    let cashLeft = 8_596_000;
     const { sink, confirms } = makeSink();
-    const liveSink = { ...sink, readExtraCashReserved: () => extraReserved };
+    const liveSink = { ...sink, capacityNow: (capacity: Capacity) => ({ ...capacity, buying: cashBuying(cashLeft) }) };
     const ctx = makeContext({
       confirmOrders: true,
       quantity: 30,
@@ -433,7 +434,7 @@ describe("createOrderCommands", () => {
 
     commands.place("buy", 72_000);
     expect(confirms).toHaveLength(1);
-    extraReserved = 7_200_000;
+    cashLeft = 1_396_000;
     confirms[0]?.run();
     expect(sink.place).not.toHaveBeenCalled();
     expect(vi.mocked(sink.say).mock.calls[0]?.[0].text).toContain("현금 한도 1,396,000원을 넘습니다");
@@ -443,7 +444,7 @@ describe("createOrderCommands", () => {
       { ask1: null, bid1: null, upperLimit: 93_600, referencePrice: 72_000 },
     );
     expect(confirms).toHaveLength(2);
-    extraReserved = 8_000_000;
+    cashLeft = 596_000;
     confirms[1]?.run();
     expect(sink.place).not.toHaveBeenCalled();
     expect(vi.mocked(sink.say).mock.calls[1]?.[0].text).toContain("현금 한도 596,000원을 넘습니다");
