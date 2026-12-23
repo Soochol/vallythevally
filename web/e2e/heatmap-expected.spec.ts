@@ -88,10 +88,10 @@ for (const { view, zoom, width, touch, density, tradedWidth } of [
   { view: "좁은 리스트", zoom: false, width: 800, touch: false, density: "compact", tradedWidth: 54 },
   { view: "터치 리스트", zoom: false, width: 1920, touch: true, density: "compact", tradedWidth: 48 },
   { view: "여유 밀도 리스트", zoom: false, width: 1280, touch: false, density: "spacious", tradedWidth: 54 },
-  { view: "확대 목록", zoom: true, width: 1280, touch: false, density: "compact", tradedWidth: 42 },
-  { view: "좁은 확대 목록", zoom: true, width: 800, touch: false, density: "compact", tradedWidth: 42 },
-  { view: "터치 확대 목록", zoom: true, width: 1920, touch: true, density: "compact", tradedWidth: 42 },
-  { view: "여유 밀도 확대 목록", zoom: true, width: 1280, touch: false, density: "spacious", tradedWidth: 42 },
+  { view: "확대 목록", zoom: true, width: 1280, touch: false, density: "compact", tradedWidth: 48 },
+  { view: "좁은 확대 목록", zoom: true, width: 800, touch: false, density: "compact", tradedWidth: 48 },
+  { view: "터치 확대 목록", zoom: true, width: 1920, touch: true, density: "compact", tradedWidth: 48 },
+  { view: "여유 밀도 확대 목록", zoom: true, width: 1280, touch: false, density: "spacious", tradedWidth: 48 },
 ] as const) {
   test.describe(view, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: touch });
