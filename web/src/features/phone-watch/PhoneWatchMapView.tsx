@@ -2,6 +2,7 @@ import { type RefObject, useCallback, useMemo, useRef, useSyncExternalStore } fr
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfos } from "../../api/queries";
+import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import type { PhoneStockContext } from "../phone-shell";
 import { MiniHeatmap, type MiniMapTile, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
@@ -76,7 +77,7 @@ export function PhoneWatchMapView({
   }, [capped, nameMap, quotes]);
 
   const handleSelect = (tile: MiniMapTile) => {
-    const quote = quoteBook.get(tile.id).quote;
+    const quote = tradedQuoteOf(quoteBook.get(tile.id));
     onOpenStock(tile.id, {
       context: {
         listSymbols: allSymbols,

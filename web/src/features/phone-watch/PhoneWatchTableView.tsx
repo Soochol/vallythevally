@@ -12,6 +12,7 @@ import {
 } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { isMicroWatchColumn, WATCH_COLUMN_LABEL, type WatchColumn } from "../../lib/watchlist";
+import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useUiStore } from "../../stores/ui";
 import { useWatchMicro } from "../../stores/watchMicro";
@@ -177,7 +178,7 @@ export function PhoneWatchTableView({
     sort.key === "manual" ? null : { key: sort.key, direction: sort.direction };
 
   const handleRowClick = (code: SymbolCode) => {
-    const quote = quoteBook.get(code).quote;
+    const quote = tradedQuoteOf(quoteBook.get(code));
     onOpenStock(code, {
       context: {
         listSymbols: allSymbols,
