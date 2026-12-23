@@ -209,7 +209,7 @@ function seedCommon(scenario: Scenario) {
 
 test.use({ ...PHONE, clockStart: "20261109103000" });
 
-test("수급 구획은 5주체 방향·30분 띠·일별 투자자를 그리고 누락 축을 빗금으로 접어 남은 주체 수를 보인다", async ({ page, scenario }) => {
+test("수급 구획은 5주체 방향과 일별 투자자를 그리고 누락 축을 뺀 남은 주체로 요약 문장을 만든다", async ({ page, scenario }) => {
   seedCommon(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/tick-cvd`, { body: sampleTickCvd() });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/program-series`, { body: sampleProgram() });
@@ -226,8 +226,7 @@ test("수급 구획은 5주체 방향·30분 띠·일별 투자자를 그리고 
 
   const flow = page.getByTestId("phone-stock-flow");
   await expect(flow).toBeVisible();
-  await expect(flow.getByTestId("phone-stock-flow-summary")).toContainText("주체 5 중 3 확보");
-  await expect(flow.getByTestId("phone-stock-flow-summary")).toContainText("매수 2 · 매도 1");
+  await expect(flow.getByTestId("phone-stock-flow-summary")).toHaveText("자료가 있는 셋 가운데 둘이 사고 있습니다");
 
   await expect(flow.locator("[data-flow-axis='whale']")).toHaveAttribute("data-axis-state", "available");
   await expect(flow.locator("[data-flow-axis='program']")).toHaveAttribute("data-axis-state", "available");
@@ -235,9 +234,7 @@ test("수급 구획은 5주체 방향·30분 띠·일별 투자자를 그리고 
   await expect(flow.locator("[data-flow-axis='etf']")).toHaveAttribute("data-axis-state", "missing");
   await expect(flow.locator("[data-flow-axis='pressure']")).toHaveAttribute("data-axis-state", "available");
 
-  const strip = flow.getByTestId("phone-stock-flow-strip");
-  await expect(strip).toBeVisible();
-  await expect(strip).toHaveAttribute("data-available-axes", "3");
+  await expect(flow.locator("[data-axis-state='available']")).toHaveCount(3);
 
   const investorsTable = flow.getByTestId("phone-stock-flow-investors").getByRole("table", { name: "일별 투자자" });
   await expect(investorsTable).toBeVisible();
@@ -268,7 +265,7 @@ test("수급 구획이 보이지 않으면 수급 API를 요청하지 않고, �
 
   const tabs = page.getByRole("tablist", { name: "종목 하단 메뉴" });
   await tabs.getByRole("tab", { name: "수급", exact: true }).click();
-  await expect(page.getByTestId("phone-stock-flow-summary")).toContainText("5축 가운데 4축이 매수");
+  await expect(page.getByTestId("phone-stock-flow-summary")).toHaveText("다섯 가운데 넷이 사고 있습니다");
   await pollSaved(() => flowRequestCount).toBeGreaterThanOrEqual(1);
 
   await tabs.getByRole("tab", { name: "호가", exact: true }).click();

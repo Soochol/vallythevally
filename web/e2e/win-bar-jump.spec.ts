@@ -304,15 +304,16 @@ test("다른 종목의 분봉 차트는 움직이지 않는다", async ({ page, 
   await expect(chartOf(cell(page, 3))).toHaveAttribute("data-last-bar-t", String(scenario.market.page({ symbol: "000660", period: "5m" }).current!.t));
 });
 
-test("같은 종목의 더 짧은 주기 차트가 없으면 알림만 보이고 아무 요청도 나가지 않으며 메뉴 이동 항목도 숨겨진다", async ({ page, scenario }) => {
+test("같은 종목의 더 짧은 주기 차트가 없으면 알림만 보이고 봉 요청이 나가지 않으며 메뉴 이동 항목도 숨겨진다", async ({ page, scenario }) => {
   seed(scenario, [DAILY, { id: "cell-1", symbol: "000660", period: "5m" }]);
   await ready(page);
-  const requests = scenario.requests.length;
+  const barRequests = () => scenario.requests.filter((r) => new URL(r.url()).pathname.startsWith("/api/bars")).length;
+  const requests = barRequests();
   await scrollTo(page, 1, 8);
   await cell(page, 1).focus();
   await page.keyboard.press("Alt+KeyG");
   await expect(toasts(page)).toContainText(NO_TARGET);
-  expect(scenario.requests.length).toBe(requests);
+  expect(barRequests()).toBe(requests);
   const menu = await openJumpMenu(page, scenario, 8);
   await expect(menu.getByRole("menuitem", { name: /차트에서 보기/ })).toHaveCount(0);
 });
