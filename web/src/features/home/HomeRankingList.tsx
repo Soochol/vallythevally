@@ -11,12 +11,9 @@ const LIST_TITLE: Record<HomeRankingKind, string> = {
   tradeAmount: "거래대금 상위",
   gainers: "상승률 상위",
   losers: "하락률 상위",
-  foreignNetBuy: "외국인 순매수 상위",
-  institutionNetBuy: "기관 순매수 상위",
 };
 
 function rankingDetail(row: RankingRow, stock: HomeStock | undefined): string {
-  if (row.figures.kind === "netAmounts") return `순매수 ${formatAmountWon(row.figures.net)}`;
   if (stock !== undefined) return `${stock.approximate ? "약 " : ""}${formatAmountWon(stock.amountWon)}`;
   const amountWon = estimatedAmountWon(row);
   return amountWon > 0 ? formatAmountWon(amountWon) : "—";

@@ -36,7 +36,7 @@ const openConditions = async (page: Page) => {
   if (!(await page.getByRole("dialog", { name: "순위 조건" }).isVisible())) await page.getByRole("button", { name: "조건", exact: true }).click();
 };
 const statusBar = (page: Page) => page.locator("footer.status-bar");
-const main = (page: Page) => page.getByRole("main", { name: "시장 종합", exact: true });
+const main = (page: Page) => page.getByRole("main", { name: "홈", exact: true });
 
 const BROKER_NAMES = /키움|한투|한국투자|점검/;
 
@@ -61,7 +61,7 @@ test("시세 공급원이 한투이고 순위를 키움에서 받으면 순위 �
 
 test("시세 공급원이 한투이고 시장 개요를 키움에서 받으면 칸 머리마다 '증권사 1'이 붙고, 키움이면 붙지 않는다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_SOURCE_KIWOOM_FEED;
-  await page.goto("/market");
+  await page.goto("/home");
   const marks = main(page).getByTestId("feed-source-mark");
   await expect(marks.first()).toHaveText("증권사 1");
   await expect(

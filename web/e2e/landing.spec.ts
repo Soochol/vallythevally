@@ -83,18 +83,18 @@ const horizontalOverflow = (page: Page) => page.evaluate(() => ({
 test.describe("1440×900", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("로컬 모드 데스크톱 /home에서는 종목 분포·시장 요약·자금 흐름·국내 주식·업종이 보이고 커뮤니티와 옛 바로가기는 없다", async ({ page }) => {
+  test("로컬 모드 데스크톱 /home에서는 돈의 흐름부터 ETF·고래까지 구획이 보이고 커뮤니티와 옛 바로가기는 없다", async ({ page }) => {
     await page.goto("/home");
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
     await expect(landing(page)).toHaveCount(0);
     await expect(loginButton(page)).toHaveCount(0);
     await expect(pageShortcuts(page)).toHaveCount(0);
     await expect(page.getByRole("link", { name: "작업 영역 열기", exact: true })).toHaveCount(0);
-    for (const section of ["hero", "indices", "flow", "sectors", "ranking", "move-reasons", "themes", "investors"]) {
-      await expect(page.locator(`[data-home-section='${section}']`)).toBeVisible();
+    for (const section of ["river", "top", "leaders", "breadth", "sectors", "themes", "ranking", "disclosures", "turnoverCredit", "funds"]) {
+      await expect(page.locator(`[data-section='${section}']`)).toBeVisible();
     }
-    await expect(page.locator("[data-home-section='community']")).toHaveCount(0);
-    await expect(page.locator("[data-home-section='workspace']")).toHaveCount(0);
+    await expect(page.locator("[data-section='community']")).toHaveCount(0);
+    await expect(page.locator("[data-section='workspace']")).toHaveCount(0);
     await shot(page, "landing-home-desktop.png");
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth);

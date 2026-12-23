@@ -2,30 +2,28 @@ import { useEffect, useMemo, useRef } from "react";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import { formatPrice } from "../../lib/format";
 import { useThemeMode } from "../../persist/useThemeMode";
-import { useMarketIndexBars } from "../../session/marketOverview";
+import { useMarketIndex, useMarketIndexBars } from "../../session/marketOverview";
 import { useElementSize } from "../heatmap-page/useElementSize";
-import { formatLevel, signedRate } from "../market-page/marketFormat";
+import { formatLevel, signedRate, toneOf } from "../market-page/marketFormat";
+import { MarketSection } from "../market-page/MarketSection";
+import { sectionOf } from "../market-page/marketSections";
+import { useOverviewOn } from "../status/marketFeed";
 import { Skeleton } from "../overlay/State";
 import { rateCell } from "../ranking/rankingFormat";
 import { groupBars, latestDayBars } from "./candles";
 import { paintCandles } from "./candlePainter";
-import type { HomeIndexFigure } from "./homeModel";
-import { HomeSectionHead } from "./HomeSectionHead";
 import { estimatedAmountWon, formatAmountWon } from "./homeStocks";
 import { HomeStockRow } from "./HomeStockRow";
 import { useSeen } from "./useSeen";
 
+const SECTION = sectionOf("workspace");
 const CANDLE_MINUTES = 3;
 const WATCH_LIMIT = 8;
 
 export function HomeWorkspacePreview({
-  connected,
-  kospi,
   rows,
   onPickRow,
 }: {
-  readonly connected: boolean;
-  readonly kospi: HomeIndexFigure;
   readonly rows: readonly RankingRow[];
   readonly onPickRow: (row: RankingRow) => void;
 }) {
@@ -33,7 +31,10 @@ export function HomeWorkspacePreview({
   const canvas = useRef<HTMLCanvasElement>(null);
   const { seen } = useSeen(ref);
   const theme = useThemeMode();
-  const query = useMarketIndexBars("kospi", "1m", { enabled: connected && seen });
+  const indexOn = useOverviewOn("index");
+  const index = useMarketIndex("kospi", { enabled: indexOn }).data?.index;
+  const kospi = index?.status === "ok" ? index.value : null;
+  const query = useMarketIndexBars("kospi", "1m", { enabled: seen });
   const size = useElementSize(canvas, query.data !== undefined);
   const candles = useMemo(() => groupBars(latestDayBars(query.data?.bars ?? []), CANDLE_MINUTES), [query.data?.bars]);
 
@@ -41,18 +42,17 @@ export function HomeWorkspacePreview({
     if (canvas.current !== null && size.w > 0 && size.h > 0) paintCandles(canvas.current, candles, size.w, size.h);
   }, [candles, size.w, size.h, theme]);
 
-  if (!connected || query.isError || (query.data !== undefined && candles.length === 0)) return null;
+  if (query.isError || (query.data !== undefined && candles.length === 0)) return null;
 
   return (
-    <section ref={ref} className="home-section" data-home-section="workspace" aria-label="차트 작업 화면">
-      <HomeSectionHead title="보던 시세에서 바로 차트로" sub="차트, 호가, 관심종목, 스크리너를 한 화면에 놓고 씁니다." />
+    <MarketSection section={SECTION} sectionRef={ref} lead="차트, 호가, 관심종목, 스크리너를 한 화면에 놓고 씁니다.">
       <div className="home-preview">
         <div className="home-preview-chart">
           <p className="home-preview-quote">
             <b>코스피</b>
-            <span className="num">{kospi.level === null ? "—" : formatLevel(kospi.level)}</span>
-            {kospi.changeRate !== null && (
-              <span className="num" data-tone={kospi.direction}>
+            <span className="num">{kospi === null ? "—" : formatLevel(kospi.level)}</span>
+            {kospi !== null && (
+              <span className="num" data-tone={toneOf(kospi.changeRate)}>
                 {signedRate(kospi.changeRate)}
               </span>
             )}
@@ -89,6 +89,6 @@ export function HomeWorkspacePreview({
           </ol>
         </div>
       </div>
-    </section>
+    </MarketSection>
   );
 }

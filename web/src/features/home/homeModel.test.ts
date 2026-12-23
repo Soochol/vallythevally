@@ -1,51 +1,19 @@
 import { describe, expect, test } from "vitest";
 import type { HeatmapBoardTheme } from "../../api/generated/HeatmapBoardTheme";
-import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
-import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSector";
 import type { MoveReasonListEntry } from "../../api/generated/MoveReasonListEntry";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import {
-  activeHomeSection,
-  buildBreadthTitle,
   buildHomeEtfRows,
   buildHomeMoveReasonRows,
-  buildHomeStats,
   buildHomeThemeRows,
-  buildIndexFigure,
-  buildIndexLine,
   buildRankingTitle,
-  buildSectorTitle,
   buildThemeTitle,
   formatFlowBasis,
-  heroVariantOf,
   HOME_COMMUNITY_TABS,
   HOME_MOVE_REASON_LIMIT,
-  homeNavItems,
   layoutThemeStrip,
-  sectorTileFill,
-  sectorTileText,
 } from "./homeModel";
 import type { HomeStock } from "./homeStocks";
-
-const indexCard = (rising: number, falling: number): MarketOverviewIndexCard => ({
-  context: { market: "kospi", phase: "regular", receivedAt: 1_794_186_000, source: "kiwoom" },
-  index: {
-    status: "ok",
-    value: {
-      code: "001",
-      name: "코스피",
-      level: 2650.12,
-      changeRate: 0.85,
-      breadth: { rising, flat: 60, falling, upperLimit: 3, lowerLimit: 1 },
-      tradeValueEok: 85_000,
-      volatility: { level: 18.4, changeRate: -1.2 },
-    },
-  },
-  investors: { status: "ok", value: { individualEok: 0n, foreignEok: 0n, institutionEok: 0n } },
-});
-
-const sector = (name: string, tradeValueEok: number, partOf: string | null = null): MarketOverviewSector =>
-  ({ code: name, name, changeRate: 1, tradeValueEok, partOf }) as unknown as MarketOverviewSector;
 
 const stock = (code: string, rate: number, eok: number, name = code): HomeStock => ({
   code,
@@ -58,66 +26,6 @@ const stock = (code: string, rate: number, eok: number, name = code): HomeStock 
 
 const theme = (id: string, weightedRate: number | null, symbols: readonly string[] = []): HeatmapBoardTheme =>
   ({ id, name: id, summary: weightedRate === null ? null : { weightedRate }, members: symbols.map((symbol) => ({ symbol })) }) as unknown as HeatmapBoardTheme;
-
-describe("홈 히어로 문장과 지수", () => {
-  test("두 시장을 더해 많은 쪽을 먼저 쓴다", () => {
-    const text = (clauses: ReturnType<typeof buildBreadthTitle>) => clauses?.map((clause) => clause.countText + clause.verbText).join(" ");
-    expect(text(buildBreadthTitle(indexCard(600, 900), indexCard(464, 546)))).toBe("1,446종목이 내리고 1,064종목이 올랐습니다");
-    expect(text(buildBreadthTitle(indexCard(900, 100), indexCard(100, 100)))).toBe("1,000종목이 오르고 200종목이 내렸습니다");
-  });
-
-  test("한 시장이라도 자료가 없으면 문장을 만들지 않는다", () => {
-    expect(buildBreadthTitle(indexCard(1, 1), undefined)).toBeNull();
-  });
-
-  test("지수 카드가 없으면 값을 비우고 있으면 전일 종가를 되짚는다", () => {
-    expect(buildIndexFigure("kospi", undefined, undefined)).toMatchObject({ level: null, changeRate: null, direction: "flat", closes: [] });
-    const figure = buildIndexFigure("kospi", indexCard(1, 1), undefined);
-    expect(figure).toMatchObject({ level: 2650.12, direction: "up" });
-    expect(figure.prevClose).toBeCloseTo(2650.12 / 1.0085, 1);
-  });
-
-  test("장중 선은 두 점부터 그리고 전일 종가 높이를 함께 준다", () => {
-    expect(buildIndexLine([10], 10, 100, 50)).toBeNull();
-    const line = buildIndexLine([10, 20], 10, 100, 50);
-    expect(line?.path).toBe("M0.0 48.0L100.0 2.0");
-    expect(line?.baselineY).toBe(48);
-  });
-
-  test("로그아웃이면 전체 히어로, 로그인이면 띠 히어로를 쓴다", () => {
-    expect([heroVariantOf(true), heroVariantOf(false)]).toEqual(["full", "band"]);
-  });
-
-  test("지표 줄은 거래대금 둘과 VKOSPI이고 자료가 없으면 줄표를 쓴다", () => {
-    expect(buildHomeStats(indexCard(1, 1), undefined).map(({ id, valueText, rateText }) => [id, valueText, rateText])).toEqual([
-      ["kospiTradeValue", "8.5조", null],
-      ["kosdaqTradeValue", "—", null],
-      ["vkospi", "18.40", "−1.20%"],
-    ]);
-  });
-});
-
-describe("홈 업종 지도", () => {
-  test("한 업종이 30퍼센트를 넘으면 비중을, 아니면 1위 업종을 쓴다", () => {
-    expect(buildSectorTitle([sector("전기·전자", 45), sector("금융", 20)], 100)).toBe("코스피 거래대금의 45%가 전기·전자에 몰렸습니다");
-    expect(buildSectorTitle([sector("전기·전자", 20), sector("금융", 15)], 100)).toBe("코스피에서 전기·전자의 거래대금이 가장 많습니다");
-    expect(buildSectorTitle([], 100)).toBeNull();
-  });
-
-  test("하위 업종은 세지 않고 시장 거래대금이 1위보다 작으면 업종 합계로 나눈다", () => {
-    expect(buildSectorTitle([sector("제조", 60), sector("부품", 90, "제조"), sector("금융", 40)], 10)).toBe("코스피 거래대금의 60%가 제조에 몰렸습니다");
-  });
-
-  test("타일 색은 등락률이 클수록 짙고 보합은 바탕색이다", () => {
-    expect(sectorTileFill(0)).toBe("var(--home-tile-base)");
-    expect(sectorTileFill(5)).toBe("color-mix(in srgb, var(--tile-up) 100%, var(--home-tile-base))");
-    expect(sectorTileFill(-1.5)).toContain("var(--tile-down) 73%");
-  });
-
-  test("타일이 작아지면 글줄을 줄인다", () => {
-    expect([sectorTileText(600, 400, "전기·전자"), sectorTileText(150, 100, "금융"), sectorTileText(90, 38, "금융"), sectorTileText(40, 40, "금융")].map(({ lines }) => lines)).toEqual([3, 2, 1, 0]);
-  });
-});
 
 describe("홈 순위와 테마", () => {
   const ranked = (name: string, tradeAmount: number): RankingRow => ({ name, figures: { kind: "tradeAmount", tradeAmount } }) as unknown as RankingRow;
@@ -148,7 +56,7 @@ describe("홈 순위와 테마", () => {
   });
 });
 
-describe("홈 ETF와 바로가기", () => {
+describe("홈 ETF와 커뮤니티", () => {
   test("순유입이 양수인 ETF만 많은 순으로 고른다", () => {
     const rows = [
       { code: "1", name: "가", netFlow5dWon: 10, netFlowWon: 0 },
@@ -161,22 +69,6 @@ describe("홈 ETF와 바로가기", () => {
   test("기준일이 있으면 날짜를, 없으면 기간만 쓴다", () => {
     expect(formatFlowBasis("2026-12-11", 5)).toBe("12월 11일까지 5거래일");
     expect(formatFlowBasis(null, 5)).toBe("최근 5거래일");
-  });
-
-  test("로그아웃이면 등락 이유 바로가기가 없다", () => {
-    expect(homeNavItems(false).map((item) => item.id)).toEqual(["flow", "sectors", "ranking", "move-reasons", "themes", "investors"]);
-    expect(homeNavItems(true).map((item) => item.id)).not.toContain("move-reasons");
-  });
-
-  test("기준선 위로 올라간 마지막 구획을 고르고 끝까지 내리면 마지막 구획을 고른다", () => {
-    const tops = [
-      { id: "flow", top: -300 },
-      { id: "sectors", top: 40 },
-      { id: "ranking", top: 500 },
-    ] as const;
-    expect(activeHomeSection(tops, 72, false)).toBe("sectors");
-    expect(activeHomeSection(tops, -400, false)).toBeNull();
-    expect(activeHomeSection(tops, 72, true)).toBe("ranking");
   });
 
   test("커뮤니티 탭은 인기와 최신을 포함한다", () => {

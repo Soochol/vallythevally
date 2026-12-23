@@ -73,8 +73,8 @@ for (const themeKey of THEME_KEYS) {
   test(`${themeKey}: 옆 막대의 지금 페이지는 가장자리 없이 면과 아이콘 색으로 가리고 칸과 화면을 넘치지 않는다`, async ({ page, scenario }) => {
     serveMarketRankings(scenario);
     await useTheme(page, themeKey);
-    await page.goto("/market");
-    const main = page.getByRole("main", { name: "시장 종합", exact: true });
+    await page.goto("/home");
+    const main = page.getByRole("main", { name: "홈", exact: true });
     await expect(main).toBeVisible();
     const rail = page.getByRole("navigation", { name: "옆 막대" });
     const current = rail.locator(".page-rail-item[aria-current='page']");

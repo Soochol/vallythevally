@@ -1,8 +1,11 @@
 import type { Ref } from "react";
 import type { Bar } from "../../../api/generated/Bar";
 import type { Market } from "../../../api/generated/Market";
+import { useUsIndexFutures } from "../../../api/usIndexFutures";
 import { kstIsoDate } from "../../../lib/kst";
 import { useMarketIndex, useMarketIndexBars, useMarketIntraday } from "../../../session/marketOverview";
+import { useAccountStore } from "../../../stores/account";
+import { buildFuturesTickerItems, FUTURES_GROUP_NOTE } from "../../status/indexTicker";
 import { useOverviewOn } from "../../status/marketFeed";
 import { MARKET_LABEL } from "../derivedFormat";
 import { barsOf } from "../indexBars";
@@ -52,21 +55,41 @@ function MarketButton({ market, selected, onSelect, enabled }: { market: Market;
   );
 }
 
-function SideQuote({ label, level, changeRate }: { label: string; level: number; changeRate: number }) {
+function SideRow({ label, levelText, rateText, tone }: { label: string; levelText: string; rateText: string; tone: string }) {
   return (
     <div>
       <dt>{label}</dt>
       <dd className="mk-num">
-        <b>{formatLevel(level)}</b>
-        <span data-tone={toneOf(changeRate)}>{signedRate(changeRate)}</span>
+        <b>{levelText}</b>
+        <span data-tone={tone}>{rateText}</span>
       </dd>
     </div>
   );
 }
 
+function SideQuote({ label, level, changeRate }: { label: string; level: number; changeRate: number }) {
+  return <SideRow label={label} levelText={formatLevel(level)} rateText={signedRate(changeRate)} tone={toneOf(changeRate)} />;
+}
+
+function UsFutures() {
+  const items = buildFuturesTickerItems(useUsIndexFutures().data?.items ?? []);
+  if (items.length === 0) return null;
+  return (
+    <>
+      <p className="rv-side-note">
+        {FUTURES_GROUP_NOTE.lead} <small>{FUTURES_GROUP_NOTE.trail}</small>
+      </p>
+      <dl className="rv-side" data-testid="us-futures">
+        {items.map((item) => <SideRow key={item.id} label={item.label} levelText={item.priceText} rateText={item.rateText ?? "—"} tone={item.tone} />)}
+      </dl>
+    </>
+  );
+}
+
 export function MarketPicker({ market, onSelect, groupRef, enabled }: { market: Market; onSelect: (market: Market) => void; groupRef: Ref<HTMLElement>; enabled: boolean }) {
   const indexOn = useOverviewOn("index") && enabled;
-  const intradayOn = useOverviewOn("intradayFlow") && enabled;
+  const signedOut = useAccountStore((s) => s.status?.state === "signed_out");
+  const intradayOn = useOverviewOn("intradayFlow") && enabled && !signedOut;
   const intraday = useMarketIntraday("kospi", { enabled: intradayOn }).data;
   const kospi = useMarketIndex("kospi", { enabled: indexOn }).data?.index;
   const volatility = kospi?.status === "ok" ? kospi.value.volatility : null;
@@ -75,11 +98,14 @@ export function MarketPicker({ market, onSelect, groupRef, enabled }: { market: 
   return (
     <section ref={groupRef} className="rv-markets" aria-label="시장 고르기">
       {MARKETS.map((id) => <MarketButton key={id} market={id} selected={id === market} onSelect={onSelect} enabled={indexOn} />)}
-      <dl className="rv-side">
-        {futures !== undefined && <SideQuote label="코스피200 선물" level={futures.price} changeRate={futures.changeRate} />}
-        {night !== undefined && <SideQuote label="야간 선물" level={night.price} changeRate={night.changeRate} />}
-        {volatility !== null && <SideQuote label="VKOSPI" level={volatility.level} changeRate={volatility.changeRate} />}
-      </dl>
+      <div className="rv-sides">
+        <dl className="rv-side">
+          {futures !== undefined && <SideQuote label="코스피200 선물" level={futures.price} changeRate={futures.changeRate} />}
+          {night !== undefined && <SideQuote label="야간 선물" level={night.price} changeRate={night.changeRate} />}
+          {volatility !== null && <SideQuote label="VKOSPI" level={volatility.level} changeRate={volatility.changeRate} />}
+        </dl>
+        <UsFutures />
+      </div>
     </section>
   );
 }

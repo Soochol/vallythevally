@@ -104,7 +104,7 @@ export async function measureUiDetails(page: Page): Promise<UiDetails> {
       return false;
     };
     const controlSelector = "button, [role=button], [role=tab], input, select, [role=combobox]";
-    const tileSelector = ".eb-tile, .eb-flow-segment, .hm-tile, .mk-tile";
+    const tileSelector = ".eb-tile, .eb-flow-segment, .hm-tile, .mk-tile, .rv-block";
     const sides = [
       ["top", "t"],
       ["right", "r"],

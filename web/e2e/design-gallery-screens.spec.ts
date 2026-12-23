@@ -184,7 +184,6 @@ test("d07 토스트와 없는 종목 @measure", async ({ page }) => {
 });
 
 const PAGES: readonly (readonly [string, string])[] = [
-  ["market", "/market"],
   ["heatmap-board", "/heatmap?view=board&map=themes"],
   ["heatmap-list", "/heatmap?view=list"],
   ["heatmap", "/heatmap"],
@@ -228,9 +227,9 @@ for (const [name, url] of PAGES) {
   });
 }
 
-test("e06 시장 종합 화이트 @measure", async ({ page, scenario }) => {
+test("e06 홈 화이트 @measure", async ({ page, scenario }) => {
   await useLook(page, "editorial-light");
-  await openPage(page, scenario, "market", "/market");
+  await openPage(page, scenario, "home", "/home");
   await shot(page, "e06-market-light");
 });
 

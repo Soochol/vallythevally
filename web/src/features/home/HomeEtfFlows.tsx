@@ -37,7 +37,7 @@ export function HomeEtfFlows({ enabled }: { readonly enabled: boolean }) {
   })();
 
   return (
-    <div className="home-list" data-home-section="etf">
+    <div className="home-list" data-testid="home-etf-flows">
       <h3 className="home-list-title">
         ETF 자금 유입{rows.length > 0 && <small>{formatFlowBasis(query.data?.toDate ?? null, FLOW_WINDOW)}</small>}
       </h3>

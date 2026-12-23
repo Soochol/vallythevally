@@ -3,7 +3,7 @@ import { expect, test } from "./harness";
 
 test("단위 조각은 기간 조각보다 왼쪽에 고정되고 7개 기간을 차례로 눌러도 기간 조각 첫 버튼의 x 위치가 바뀌지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/market");
+  await page.goto("/home");
   const controls = periodPick(page);
   await expect(controls).toBeVisible();
   const groupOrder = await controls.locator('[role="group"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
@@ -41,7 +41,7 @@ test("단위 조각은 기간 조각보다 왼쪽에 고정되고 7개 기간을
 });
 
 test("기간을 60일로 바꾸면 두 시장의 누적선·거래대금·신용융자를 다시 받고 주 단위가 거래대금에 적용되며 새로고침해도 남는다", async ({ page, scenario }) => {
-  await page.goto("/market");
+  await page.goto("/home");
   await expect(periodGroup(page).getByRole("button", { name: "오늘" })).toHaveAttribute("aria-pressed", "true");
   await expect(unitGroup(page)).toBeVisible();
   await expect(unitGroup(page).getByRole("button", { name: "일", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -50,8 +50,8 @@ test("기간을 60일로 바꾸면 두 시장의 누적선·거래대금·신용
 
   await periodGroup(page).getByRole("button", { name: "60일", exact: true }).click();
   await expect(page).toHaveURL(/period=60/);
-  await expect(marketCol(page, "kospi").getByRole("img", { name: "코스피 최근 60일 누적 순매수" })).toBeVisible();
-  await expect(marketCol(page, "kosdaq").getByRole("img", { name: "코스닥 최근 60일 누적 순매수" })).toBeVisible();
+  await expect(marketCol(page, "kospi").getByRole("img", { name: "코스피 최근 3일 누적 순매수" })).toBeVisible();
+  await expect(marketCol(page, "kosdaq").getByRole("img", { name: "코스닥 최근 3일 누적 순매수" })).toBeVisible();
   const turnover = await revealCard(page, "거래대금 추이");
   await expect(turnover.getByRole("list", { name: "일별 거래대금" })).toHaveCount(2);
   for (const market of ["kospi", "kosdaq"]) {
@@ -70,13 +70,13 @@ test("기간을 60일로 바꾸면 두 시장의 누적선·거래대금·신용
 });
 
 test("5년을 고르면 주 단위로 바뀌고 일 단위는 막히며 월 단위는 거래대금도 달마다 묶고 새로고침해도 남는다", async ({ page, scenario }) => {
-  await page.goto("/market?period=60&unit=day");
+  await page.goto("/home?period=60&unit=day");
   await periodGroup(page).getByRole("button", { name: "5년" }).click();
   await expect(page).toHaveURL(/period=5y/);
   await expect(page).not.toHaveURL(/unit=/);
   await expect(unitGroup(page).getByRole("button", { name: "주" })).toHaveAttribute("aria-pressed", "true");
   await expect(unitGroup(page).getByRole("button", { name: "일" })).toBeDisabled();
-  await expect(marketCol(page, "kospi").getByRole("img", { name: "코스피 최근 5년 누적 순매수" })).toBeVisible();
+  await expect(marketCol(page, "kospi").getByRole("img", { name: "코스피 최근 3일 누적 순매수" })).toBeVisible();
   await expect.poll(() => scenario.requests.some((request) => /\/api\/bars\?symbol=IDX%3A001&period=D&limit=1000$/.test(request.url()))).toBe(true);
 
   await unitGroup(page).getByRole("button", { name: "월" }).click();
@@ -93,7 +93,7 @@ test("5년을 고르면 주 단위로 바뀌고 일 단위는 막히며 월 단�
 });
 
 test("거래대금 구획의 기간 조각은 시간별 구획과 같은 기간을 고르고 함께 바뀐다", async ({ page }) => {
-  await page.goto("/market?view=money");
+  await page.goto("/home?view=money");
   const pick = periodPick(page, "turnoverCredit").getByRole("group", { name: "기간" });
   await pick.getByRole("button", { name: "120일", exact: true }).click();
   await expect(page).toHaveURL(/period=120/);
@@ -101,7 +101,7 @@ test("거래대금 구획의 기간 조각은 시간별 구획과 같은 기간�
 });
 
 test("신용융자 잔고는 시장마다 증감 선을 그리고 마지막 잔고와 기간 증감을 적는다", async ({ page, scenario }) => {
-  await page.goto("/market?period=120");
+  await page.goto("/home?period=120");
   const credit = await revealCard(page, "신용융자 잔고");
   for (const [market, balance] of [["코스피", "19.1조"], ["코스닥", "6.2조"]] as const) {
     const column = credit.getByRole("region", { name: market, exact: true });
@@ -178,7 +178,7 @@ test("기간을 20일·60일·120일·1년·3년·5년으로 바꾸면 세부 �
     },
   );
 
-  await page.goto("/market");
+  await page.goto("/home");
   const detailSection = section(page, "leaders");
 
   await periodGroup(page).getByRole("button", { name: "20일", exact: true }).click();

@@ -15,7 +15,7 @@ export interface ChatWindowRect {
   readonly height: number;
 }
 
-export type SideSheetTab = "news" | "board";
+export type SideSheetTab = "news" | "board" | "requests";
 export type SheetWidthPreset = "narrow" | "half" | "wide";
 export type CommPanelTab = SideSheetTab;
 export type CommunityUnreadKey = SideSheetTab | "chat";
@@ -26,10 +26,11 @@ export type UnreadByTabMap = Readonly<Record<CommunityUnreadKey, number>>;
 export const DEFAULT_SHEET_WIDTHS: SheetWidthsMap = {
   news: "narrow",
   board: "half",
+  requests: "half",
 };
 
 export function isSideSheetTab(value: unknown): value is SideSheetTab {
-  return value === "news" || value === "board";
+  return value === "news" || value === "board" || value === "requests";
 }
 
 export function isSheetWidthPreset(value: unknown): value is SheetWidthPreset {
@@ -52,6 +53,7 @@ export interface CommPanelState extends PersistedCommPanel {
   readonly unreadNews: number;
   readonly selectedNewsId: string | null;
   readonly selectedBoardPostId: string | null;
+  readonly selectedRequestId: string | null;
   readonly importantBanner: BroadcastItem | null;
   readonly mutedAccountIds: ReadonlySet<string>;
   readonly onlineCount: number | null;
@@ -63,8 +65,10 @@ export interface CommPanelState extends PersistedCommPanel {
   setChatRect(rect: ChatWindowRect): void;
   openNewsItem(broadcastId: string): void;
   openBoardPost(postId: string): void;
-  selectNewsItem(newsId: string): void;
   selectBoardPost(postId: string | null): void;
+  openRequest(requestId: string): void;
+  selectRequest(requestId: string | null): void;
+  composeRequest(): void;
   close(): void;
   setSheetDragWidth(width: number | null): void;
   setSheetWidth(tab: SideSheetTab, preset: SheetWidthPreset): void;
@@ -116,6 +120,7 @@ function emptyUnreadByTab(): UnreadByTabMap {
   return {
     news: 0,
     board: 0,
+    requests: 0,
     chat: 0,
   };
 }
@@ -128,6 +133,7 @@ function parseSheetWidths(raw: unknown): SheetWidthsMap {
   return {
     news: isSheetWidthPreset(record.news) ? record.news : DEFAULT_SHEET_WIDTHS.news,
     board: isSheetWidthPreset(record.board) ? record.board : DEFAULT_SHEET_WIDTHS.board,
+    requests: isSheetWidthPreset(record.requests) ? record.requests : DEFAULT_SHEET_WIDTHS.requests,
   };
 }
 
@@ -219,6 +225,7 @@ function createRuntimeDefaults(): Pick<
   | "unreadNews"
   | "selectedNewsId"
   | "selectedBoardPostId"
+  | "selectedRequestId"
   | "importantBanner"
   | "mutedAccountIds"
   | "onlineCount"
@@ -230,6 +237,7 @@ function createRuntimeDefaults(): Pick<
     unreadNews: 0,
     selectedNewsId: null,
     selectedBoardPostId: null,
+    selectedRequestId: null,
     importantBanner: null,
     mutedAccountIds: new Set<string>(),
     onlineCount: null,
@@ -283,7 +291,6 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
         open: true,
         tab: "news",
         selectedNewsId: `b:${broadcastId}`,
-        sheetWidths: widenIfNarrow(prev.sheetWidths, "news"),
         ...withTabUnread(prev, "news", 0),
       })),
     openBoardPost: (postId) =>
@@ -294,15 +301,27 @@ export const useCommPanelStore = create<CommPanelState>()((set) => {
         sheetWidths: widenIfNarrow(prev.sheetWidths, "board"),
         ...withTabUnread(prev, "board", 0),
       })),
-    selectNewsItem: (newsId) =>
-      updatePersisted((prev) => ({
-        selectedNewsId: newsId,
-        sheetWidths: widenIfNarrow(prev.sheetWidths, "news"),
-      })),
     selectBoardPost: (postId) =>
       updatePersisted((prev) => ({
         selectedBoardPostId: postId,
         sheetWidths: postId !== null ? widenIfNarrow(prev.sheetWidths, "board") : prev.sheetWidths,
+      })),
+    openRequest: (requestId) =>
+      updatePersisted((prev) => ({
+        open: true,
+        tab: "requests",
+        selectedRequestId: requestId,
+        sheetWidths: widenIfNarrow(prev.sheetWidths, "requests"),
+      })),
+    selectRequest: (requestId) =>
+      updatePersisted((prev) => ({
+        selectedRequestId: requestId,
+        sheetWidths: requestId !== null ? widenIfNarrow(prev.sheetWidths, "requests") : prev.sheetWidths,
+      })),
+    composeRequest: () =>
+      updatePersisted((prev) => ({
+        selectedRequestId: null,
+        sheetWidths: widenIfNarrow(prev.sheetWidths, "requests"),
       })),
     close: () => updatePersisted(() => ({ open: false })),
     setSheetDragWidth: (width) =>

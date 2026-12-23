@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { MarketOverviewIntradayPoint } from "../../api/generated/MarketOverviewIntradayPoint";
 import { intradayChart } from "./cumulativeLines";
-import { intradayHeadline } from "./flowStory";
+import { NO_FIGURES } from "./flowFigures";
+import { intradayHeadline, periodHeadline } from "./flowStory";
 
 const OPEN = Date.parse("2026-12-22T09:00:00+09:00") / 1000;
 
@@ -28,5 +29,11 @@ describe("시간별 구획 제목", () => {
   it("가장 컸던 값에서 물러나면 줄었다고 말하고 0이면 말하지 않는다", () => {
     expect(intradayHeadline(chartOf([[0, -100], [30, -3_000], [60, -2_000]]), true)).toBe("외국인 순매도가 장중에 가장 컸던 값에서 줄었습니다");
     expect(intradayHeadline(chartOf([[0, -100], [30, 0]]), true)).toBeNull();
+  });
+
+  it("기간 제목은 실제로 받은 날수를 말한다", () => {
+    const figures = { ...NO_FIGURES, foreign: -503_000, institution: 132_000, individual: 28_000 };
+    expect(periodHeadline(figures, "5y", 60)).toBe("60일 동안 외국인이 코스피에서 50.3조 원어치를 팔았습니다");
+    expect(periodHeadline(figures, "5y", 1_250)).toBe("5년 동안 외국인이 코스피에서 50.3조 원어치를 팔았습니다");
   });
 });

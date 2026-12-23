@@ -86,14 +86,15 @@ const OPS_VIEWS: readonly CardlessView[] = [
 
 const CARDLESS_VIEWS: readonly CardlessView[] = [
   {
-    name: "시장 종합",
+    name: "홈",
     open: async (page, scenario) => {
       serveMarketRankings(scenario);
-      await openMarket(page);
+      await openHome(page);
     },
     boxes: ".mk-card, .mk-mcol, .iv-market, .iv-who, .rt-rotation, .rt-sectors, .wl-wall, .wl-featured, .mk-disc-list",
-    titles: ["page-frame-title", "page-section-title", "page-part-title"],
+    titles: ["page-section-title", "page-part-title"],
     dividers: 0,
+    hiddenTitle: true,
   },
   { name: "ETF 전체", open: openPage("/etf", ".eb-column"), boxes: ".eb-stage, .eb-flow, .eb-funds", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 0 },
   { name: "ETF 하나", open: openPage("/etf?code=444200", ".eb-compare"), boxes: ".eb-duo > :first-child, .eb-two, .eb-cash, .eb-similar", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 0 },
@@ -121,8 +122,8 @@ async function expectSurfaces(page: Page, selectors: readonly string[], color: s
   for (const selector of selectors) await expect.poll(() => backgroundOf(page, selector), selector).toBe(color);
 }
 
-async function openMarket(page: Page): Promise<void> {
-  await page.goto("/market?view=breadth");
+async function openHome(page: Page): Promise<void> {
+  await page.goto("/home?view=disclosures");
   await expect(section(page, "disclosures").locator(".mk-disc-item").first()).toBeVisible();
   await section(page, "leaders").scrollIntoViewIfNeeded();
   await expect(section(page, "leaders").locator(".iv-market")).toHaveCount(2);
@@ -153,7 +154,7 @@ for (const theme of THEMES) {
     seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
     serveRequests(scenario);
     serveBacktest(scenario);
-    await openMarket(page);
+    await openHome(page);
     const shared = await tokenColor(page, "--page-bg");
     const base = await tokenColor(page, "--bg");
     const windowColor = await tokenColor(page, "--surface");
@@ -163,11 +164,15 @@ for (const theme of THEMES) {
     await expect.poll(() => backgroundOf(page, ".page-find")).toBe(find);
 
     const rail = page.getByRole("navigation", { name: "옆 막대" });
-    for (const name of ["ETF", "요청사항", "히트맵", "매매 복기", "백테스트"]) {
+    for (const name of ["ETF", "히트맵", "매매 복기", "백테스트"]) {
       await rail.getByRole("link", { name, exact: true }).click();
       await expect(page.getByRole("main", { name, exact: true })).toBeVisible();
       await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     }
+    await rail.getByRole("button", { name: "요청사항", exact: true }).click();
+    await page.getByRole("button", { name: "요청사항 페이지로", exact: true }).click();
+    await expect(page.getByRole("main", { name: "요청사항", exact: true })).toBeVisible();
+    await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     await rail.getByRole("link", { name: "차트", exact: true }).click();
     await expect(page.locator(".page-stage")).toHaveCount(0);
     await expect(page.locator("[data-cardless]")).toHaveCount(0);
@@ -181,7 +186,7 @@ for (const theme of THEMES) {
     await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
   });
 
-  for (const path of ["/", "/market"]) {
+  for (const path of ["/", "/home"]) {
     test(`${theme}: ${path}를 처음 여는 동안 뼈대 화면도 같은 바탕이다`, async ({ page, scenario }) => {
       await useLook(page, theme);
       const held = scenario.hold((url, request) => request.method() === "GET" && url.pathname.startsWith("/api/layouts/"));
@@ -279,7 +284,7 @@ test("카드 없는 페이지 옆에 연 소통 판의 글은 판 안 제목 크
   await panel.locator(".bl-mini").first().click();
   await expect(panel.locator(".board-detail-title")).toHaveCSS("font-size", "17px");
   await expect(panel.locator(".board-comments-title")).toHaveCSS("font-size", "15px");
-  await expect(panel.locator(".board-detail-card")).toHaveCSS("border-radius", "8px");
+  await expect(panel.locator(".board-detail-card")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
 test.describe("2560×1300", () => {

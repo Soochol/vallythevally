@@ -31,7 +31,6 @@ export interface ChatGroupItem {
   readonly authorName: string;
   readonly authorIsOperator: boolean;
   readonly authorLevel: number | null;
-  readonly authorAttendanceDays: number | null;
   readonly activeSanction: ChatAuthorSanctionItem | null;
   readonly messages: readonly [ChatMessageItem, ...ChatMessageItem[]];
 }
@@ -116,7 +115,6 @@ export function buildChatTimeline(
     readonly authorName: string;
     readonly authorIsOperator: boolean;
     authorLevel: number | null;
-    authorAttendanceDays: number | null;
     activeSanction: ChatAuthorSanctionItem | null;
     readonly messages: [ChatMessageItem, ...ChatMessageItem[]];
   } | null = null;
@@ -168,7 +166,6 @@ export function buildChatTimeline(
 
     const hideLevel = msg.authorIsOperator || msg.accountId === null;
     const msgLevel = hideLevel ? null : (msg.authorLevel ?? null);
-    const msgAttendanceDays = hideLevel ? null : (msg.authorAttendanceDays ?? null);
 
     if (canJoin && activeGroup !== null) {
       activeGroup.messages.push(msg);
@@ -177,9 +174,6 @@ export function buildChatTimeline(
       }
       if (msgLevel !== null) {
         activeGroup.authorLevel = msgLevel;
-      }
-      if (msgAttendanceDays !== null) {
-        activeGroup.authorAttendanceDays = msgAttendanceDays;
       }
     } else {
       activeGroup = {
@@ -190,7 +184,6 @@ export function buildChatTimeline(
         authorName: msg.authorName,
         authorIsOperator: msg.authorIsOperator,
         authorLevel: msgLevel,
-        authorAttendanceDays: msgAttendanceDays,
         activeSanction: msg.authorSanction ?? null,
         messages: [msg],
       };

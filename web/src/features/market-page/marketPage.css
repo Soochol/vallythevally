@@ -35,6 +35,7 @@
 .mk-nav-btn[aria-current="true"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 .mk-nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .mk-summary { display: flex; flex: 1 1 0; align-items: baseline; gap: var(--s4); min-width: 0; overflow: hidden; font-size: var(--fs-s); white-space: nowrap; }
+.mk-bar .page-frame-freshness { flex: none; margin-left: auto; }
 .mk-summary-item { display: inline-flex; align-items: baseline; gap: var(--s1); }
 .mk-summary-key { color: var(--text-3); }
 .mk-summary-item b { font-weight: 500; }

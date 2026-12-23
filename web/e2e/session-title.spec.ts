@@ -62,7 +62,7 @@ test("시세 구독이 없는 종목은 요청을 늘리지 않고 이름만 제
 
 test("차트가 아닌 페이지의 제목에는 종목이 들어가지 않는다", async ({ page, scenario }) => {
   await page.clock.install({ time: scenario.now });
-  await page.goto("/market");
+  await page.goto("/home");
   await expect(page.getByTestId("topbar-clock")).toBeVisible();
   await page.clock.fastForward(2000);
   expect(await page.title()).toBe("tikk");

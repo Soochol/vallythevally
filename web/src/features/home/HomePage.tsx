@@ -1,122 +1,103 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import type { RankingRow } from "../../api/generated/RankingRow";
-import { useUsIndexFutures } from "../../api/usIndexFutures";
-import { reducesMotion } from "../../lib/motion";
-import { useMarketFlow, useMarketIndex } from "../../session/marketOverview";
+import { useServerCalendarStore } from "../../api/serverMode";
+import { tradingHoursForTime } from "../../lib/marketSession";
+import { useMarketIndex } from "../../session/marketOverview";
 import { useAccountStore } from "../../stores/account";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useSelectionStore } from "../../stores/selection";
-import { useIntradaySeries } from "../index-intraday/intradayData";
+import { BreadthSection } from "../market-page/BreadthSection";
+import { DisclosuresSection } from "../market-page/DisclosuresSection";
+import { InvestorsSection } from "../market-page/InvestorsSection";
+import { MarketBar } from "../market-page/MarketBar";
+import { buildMarketFreshness, resolveFreshness } from "../market-page/marketFreshness";
+import type { SectionFold } from "../market-page/MarketSection";
+import { marketNavFor, type MarketView } from "../market-page/marketSections";
+import { applyMarketUrlPatch, type MarketUrlPatch, parseMarketUrlState } from "../market-page/marketUrlState";
+import { RiverSection } from "../market-page/river/RiverSection";
+import { SectorsSection } from "../market-page/SectorsSection";
+import { TopSection } from "../market-page/TopSection";
+import { useTopSelection } from "../market-page/topSelection";
+import { TurnoverCreditSection } from "../market-page/TurnoverCreditSection";
 import { useInView } from "../market-page/useInView";
+import { scrollBehavior, scrollToView, useInitialScroll, useScrollSpy } from "../market-page/useMarketScroll";
+import { EmptyState } from "../overlay/State";
+import type { FreshnessSource } from "../pages/Freshness";
 import { PageFrame } from "../pages/PageFrame";
 import { useSendSymbol } from "../pages/sendSymbol";
-import { RANK_UNLISTED_TEXT, type RankWhaleRow } from "../phone-rank/rankModel";
-import { buildFuturesTickerItems } from "../status/indexTicker";
+import { RANK_UNLISTED_TEXT } from "../phone-rank/rankModel";
+import { linkUserText } from "../status/linkText";
 import { useOverviewOn } from "../status/marketFeed";
+import { openSystemSettings } from "../system-settings/open";
 import { HomeCommunity } from "./HomeCommunity";
-import { buildFlowParties, type FlowMarket } from "./homeFlow";
-import { HomeHero, type HomeHeroState } from "./HomeHero";
-import { HomeInvestors } from "./HomeInvestors";
-import {
-  buildBreadthTitle,
-  buildHomeStats,
-  buildIndexFigure,
-  heroVariantOf,
-  HOME_INDEX_SERIES,
-  homeNavItems,
-} from "./homeModel";
-import { HomeMoneyFlow, type HomeFlowStatus } from "./HomeMoneyFlow";
+import { HomeFunds } from "./HomeFunds";
 import { HomeMoveReasons } from "./HomeMoveReasons";
 import { HomeRankingBoard } from "./HomeRankingBoard";
-import { HomeSectionNav } from "./HomeSectionNav";
-import { HomeSectorMap } from "./HomeSectorMap";
-import { HomeStats } from "./HomeStats";
-import { buildHomeStocks, type HomeStock } from "./homeStocks";
 import { HomeThemes } from "./HomeThemes";
 import { HomeWorkspacePreview } from "./HomeWorkspacePreview";
-import { type HomeRanking, useHomeRanking } from "./useHomeRanking";
-import { useHomeThemeBoard } from "./useHomeThemeBoard";
+import { useHomeStocks } from "./useHomeStocks";
+import "../market-page/marketPage.css";
 import "./homePage.css";
 
-const EMPTY_SERIES: readonly [] = Object.freeze([]);
-const NO_FUTURES: readonly [] = Object.freeze([]);
-const STOCKS_WAIT_MS = 3000;
-
-const rankingSettled = ({ kindOn, feed }: HomeRanking): boolean => !kindOn || feed.page !== null || feed.error !== null;
-
-function useWaited(ms: number): boolean {
-  const [waited, setWaited] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setWaited(true), ms);
-    return () => clearTimeout(timer);
-  }, [ms]);
-  return waited;
-}
-
-export function HomePage() {
-  const heroRef = useRef<HTMLElement>(null);
+function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; readonly freshness: FreshnessSource }) {
+  const [params, setParams] = useSearchParams();
+  const { view, period, unit, rrg } = parseMarketUrlState(params);
+  const selection = useTopSelection();
+  const barRef = useRef<HTMLDivElement>(null);
+  const cardsRef = useRef<HTMLElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const rankingRef = useRef<HTMLElement>(null);
-  const [animate] = useState(() => !reducesMotion());
-  const signedOut = useAccountStore((s) => s.status?.state === "signed_out");
-  const link = useFeedLink();
-  const connected = link === null || link.state === "connected";
-  const indexOn = useOverviewOn("index");
-  const flowOn = useOverviewOn("flow");
+  const breadthRef = useRef<HTMLElement>(null);
+  const rankingInView = useInView(rankingRef);
+  const breadthInView = useInView(breadthRef);
+  const stocks = useHomeStocks(rankingInView || breadthInView);
   const sendSymbol = useSendSymbol();
 
-  const heroInView = useInView(heroRef, { rootMargin: "0px" });
-  const rankingInView = useInView(rankingRef, { rootMargin: "0px" });
-  const moversPaused = !heroInView && !rankingInView;
-
-  const kospiQuery = useMarketIndex("kospi", { enabled: connected && indexOn });
-  const kosdaqQuery = useMarketIndex("kosdaq", { enabled: connected && indexOn });
-  const kospiFlow = useMarketFlow("kospi", "5", { enabled: connected && flowOn });
-  const kosdaqFlow = useMarketFlow("kosdaq", "5", { enabled: connected && flowOn });
-  const intraday = useIntradaySeries(connected && indexOn ? HOME_INDEX_SERIES : EMPTY_SERIES);
-  const tradeAmount = useHomeRanking("tradeAmount", false);
-  const gainers = useHomeRanking("gainers", moversPaused);
-  const losers = useHomeRanking("losers", moversPaused);
-  const themeBoard = useHomeThemeBoard(connected);
-  const futuresQuotes = useUsIndexFutures().data?.items;
-  const futures = useMemo(() => (futuresQuotes === undefined ? NO_FUTURES : buildFuturesTickerItems(futuresQuotes)), [futuresQuotes]);
-
-  const themes = themeBoard.data?.themes;
-  const stocks = useMemo(
-    () => buildHomeStocks({ tradeAmount: tradeAmount.rows, movers: [...gainers.rows, ...losers.rows], themes: themes ?? [] }),
-    [tradeAmount.rows, gainers.rows, losers.rows, themes],
+  const change = useCallback(
+    (patch: MarketUrlPatch) => {
+      setParams((current) => applyMarketUrlPatch(current, patch), { replace: true });
+    },
+    [setParams],
   );
-  const stocksByCode = useMemo(() => new Map(stocks.map((stock) => [stock.code, stock])), [stocks]);
-  const waited = useWaited(STOCKS_WAIT_MS);
-  const settled = [tradeAmount, gainers, losers].every(rankingSettled) && (themes !== undefined || themeBoard.isError);
 
-  const heroState: HomeHeroState = (() => {
-    if (!connected) return { kind: "disconnected" };
-    if (stocks.length > 0 && (settled || waited)) return { kind: "ready", stocks };
-    if (!settled) return { kind: "loading" };
-    if (tradeAmount.feed.error !== null && !tradeAmount.feed.notPrepared) return { kind: "failed", retry: tradeAmount.feed.retry };
-    return { kind: "empty" };
-  })();
+  const [rotationPin, setRotationPin] = useState<string | null>(null);
+  const [chosenView, setChosenView] = useState<MarketView | null>(view);
+  const [opened, setOpened] = useState<ReadonlySet<MarketView>>(() => new Set(view === null ? [] : [view]));
+  const foldOf = (id: MarketView): SectionFold => ({
+    open: opened.has(id),
+    onToggle: () =>
+      setOpened((current) => {
+        const next = new Set(current);
+        if (!next.delete(id)) next.add(id);
+        return next;
+      }),
+  });
+  const picker = {
+    period,
+    unit,
+    onPeriodChange: (next: typeof period) => change({ period: next }),
+    onUnitChange: (next: typeof unit) => change({ unit: next }),
+  };
+  const pickSector = (code: string) => {
+    setRotationPin(code);
+    change({ rrg: "sectors" });
+    setChosenView("rotation");
+    scrollToView("rotation", scrollBehavior());
+  };
 
-  const kospi = useMemo(() => buildIndexFigure("kospi", kospiQuery.data, intraday.series.kospi), [kospiQuery.data, intraday.series.kospi]);
-  const kosdaq = useMemo(() => buildIndexFigure("kosdaq", kosdaqQuery.data, intraday.series.kosdaq), [kosdaqQuery.data, intraday.series.kosdaq]);
-  const kospiIndex = kospiQuery.data?.index.status === "ok" ? kospiQuery.data.index.value : null;
-
-  const flowMarkets = useMemo<readonly FlowMarket[]>(
-    () => [
-      { id: "kospi", label: "코스피", parties: buildFlowParties(kospiQuery.data, kospiFlow.data) },
-      { id: "kosdaq", label: "코스닥", parties: buildFlowParties(kosdaqQuery.data, kosdaqFlow.data) },
-    ],
-    [kospiQuery.data, kospiFlow.data, kosdaqQuery.data, kosdaqFlow.data],
+  const forgetChosenView = useCallback(() => setChosenView(null), []);
+  const spy = useScrollSpy(barRef, cardsRef, chosenView, forgetChosenView, true);
+  useInitialScroll(view, true, contentRef);
+  const selectView = useCallback(
+    (next: MarketView) => {
+      setChosenView(next);
+      setOpened((current) => new Set(current).add(next));
+      scrollToView(next, scrollBehavior());
+      change({ view: next });
+    },
+    [change],
   );
-  const flowStatus: HomeFlowStatus = !connected
-    ? "disconnected"
-    : !flowOn
-      ? "unavailable"
-      : kospiFlow.isPending || kosdaqFlow.isPending
-        ? "pending"
-        : kospiFlow.isError || kospiFlow.data?.investors.status === "failed"
-          ? "failed"
-          : "ready";
 
   const onPickRow = useCallback(
     (row: RankingRow) => {
@@ -128,48 +109,68 @@ export function HomePage() {
     },
     [sendSymbol],
   );
-  const onPickWhale = useCallback((row: RankWhaleRow) => sendSymbol({ code: row.code, name: row.name }), [sendSymbol]);
-  const onPickStock = useCallback((stock: HomeStock) => sendSymbol({ code: stock.code, name: stock.name }), [sendSymbol]);
 
   return (
-    <PageFrame title="홈" titleDisplay="sr-only" bleed>
-      <div className="home-page" data-testid="logged-in-home" data-motion={animate ? "run" : "still"}>
-        <HomeHero
-          sectionRef={heroRef}
-          variant={heroVariantOf(signedOut)}
-          animate={animate}
-          title={buildBreadthTitle(kospiQuery.data, kosdaqQuery.data)}
-          figures={[kospi, kosdaq]}
-          state={heroState}
-          receivedAt={kospiQuery.data?.context.receivedAt ?? null}
-          onPickStock={onPickStock}
+    <div className="mk-page home-page" ref={contentRef} data-testid="logged-in-home">
+      <MarketBar barRef={barRef} nav={marketNavFor(signedOut)} active={spy.active} summaryShown={spy.summaryShown} onSelect={selectView} freshness={freshness} enabled />
+      <div className="page-sections">
+        <RiverSection marketsRef={cardsRef} onPickSector={pickSector} enabled />
+        {!signedOut && (
+          <>
+            <TopSection selection={selection} picker={picker} enabled />
+            <InvestorsSection selection={selection} period={period} enabled />
+          </>
+        )}
+        <BreadthSection sectionRef={breadthRef} stocks={stocks} signedOut={signedOut} enabled />
+        <SectorsSection
+          rotationShown={!signedOut}
+          rrgMode={rrg}
+          onRrgModeChange={(next) => change({ rrg: next })}
+          pin={{ pinned: rotationPin, onPin: setRotationPin }}
+          onPickSector={pickSector}
+          enabled
         />
-        <HomeSectionNav items={homeNavItems(signedOut)} />
-        <HomeStats stats={buildHomeStats(kospiQuery.data, kosdaqQuery.data)} futures={futures} />
-        <HomeMoneyFlow
-          markets={flowMarkets}
-          status={flowStatus}
-          retry={() => {
-            void kospiFlow.refetch();
-            void kosdaqFlow.refetch();
-          }}
-          animate={animate}
-        />
-        <HomeSectorMap connected={connected} marketTradeValueEok={kospiIndex?.tradeValueEok ?? null} />
-        <HomeRankingBoard
-          sectionRef={rankingRef}
-          tradeAmount={tradeAmount}
-          gainers={gainers}
-          losers={losers}
-          stocks={stocksByCode}
-          onPickRow={onPickRow}
-        />
-        {!signedOut && <HomeMoveReasons onPickSymbol={sendSymbol} />}
-        <HomeThemes connected={connected} board={themeBoard} stocks={stocksByCode} />
-        <HomeInvestors stocks={stocksByCode} onPickRow={onPickRow} onPickWhale={onPickWhale} />
+        <HomeThemes board={stocks.themeBoard} stocks={stocks.byCode} />
+        <HomeRankingBoard sectionRef={rankingRef} stocks={stocks} onPickRow={onPickRow}>
+          {!signedOut && <HomeMoveReasons onPickSymbol={sendSymbol} />}
+        </HomeRankingBoard>
+        {!signedOut && (
+          <>
+            <DisclosuresSection fold={foldOf("disclosures")} enabled />
+            <TurnoverCreditSection picker={picker} fold={foldOf("money")} enabled />
+          </>
+        )}
+        <HomeFunds whalesShown={!signedOut} onPickSymbol={sendSymbol} />
         <HomeCommunity />
-        {signedOut && <HomeWorkspacePreview connected={connected} kospi={kospi} rows={tradeAmount.rows} onPickRow={onPickRow} />}
+        {signedOut && <HomeWorkspacePreview rows={stocks.tradeAmount.rows} onPickRow={onPickRow} />}
       </div>
+    </div>
+  );
+}
+
+export function HomePage() {
+  const signedOut = useAccountStore((s) => s.status?.state === "signed_out");
+  const link = useFeedLink();
+  const connected = link === null || link.state === "connected";
+  const indexEnabled = useOverviewOn("index") && connected;
+  const tradingHours = useServerCalendarStore((state) => state.tradingHours);
+  const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled });
+  const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled });
+  const resolved = resolveFreshness(kospiQuery, kosdaqQuery);
+
+  const freshness: FreshnessSource = (nowSec, serverClosed) => buildMarketFreshness(resolved, nowSec, serverClosed, tradingHoursForTime(nowSec, tradingHours));
+
+  return (
+    <PageFrame title="홈" titleDisplay="sr-only">
+      {connected ? (
+        <HomeSections signedOut={signedOut} freshness={freshness} />
+      ) : (
+        <div className="mk-before-connect" data-testid="logged-in-home">
+          <EmptyState title="시세 연결 전입니다" action={signedOut ? undefined : "시스템 설정 열기"} onAction={signedOut ? undefined : () => openSystemSettings("kiwoom")}>
+            {link && <p>{linkUserText(link)}</p>}
+          </EmptyState>
+        </div>
+      )}
     </PageFrame>
   );
 }

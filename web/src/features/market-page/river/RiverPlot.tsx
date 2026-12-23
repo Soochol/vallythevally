@@ -2,7 +2,7 @@ import { type PointerEvent, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { needsStrongInk } from "../../../lib/heat/colors";
 import { reducesMotion } from "../../../lib/motion";
 import { useElementSize } from "../../heatmap-page/useElementSize";
-import { formatEok, signedRate, toneOf } from "../marketFormat";
+import { formatEok, signedRate } from "../marketFormat";
 import { SECTOR_RATE_RANGE } from "../sectorMap";
 import { useInView } from "../useInView";
 import { advanceDrops, drawDrops, drawStreams, prepareCanvas, readRiverInks } from "./riverCanvas";
@@ -66,7 +66,7 @@ function BlockLabel({ block, layout, dimmed }: { block: RiverBlock; layout: Rive
     >
       <span className="rv-block-tag">
         <span>{sector.name}</span>
-        <b className="mk-num" data-tone={shape === "thin" ? toneOf(sector.changeRate) : undefined}>{signedRate(sector.changeRate)}</b>
+        <b className="mk-num">{signedRate(sector.changeRate)}</b>
       </span>
       {shape === "tall" && <small className="mk-num">거래대금 {formatEok(sector.tradeValueEok)}</small>}
     </button>

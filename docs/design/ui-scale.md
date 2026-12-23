@@ -23,7 +23,7 @@
 | 그림자·고리 | `--shadow-s` `--shadow` `--ring-line` `--ring-strong` `--ring-focus` | 메뉴·풍선 · 대화상자 · 안쪽 선 |
 | 스크롤바 | `--scrollbar-w` `--scrollbar-thumb` | 폭 4px · 막대 색. 모양은 `index.css`의 공통 규칙 하나가 모든 스크롤 영역에 준다. 터치 기기는 브라우저가 내용 위에 띄우는 막대를 그대로 쓰므로 폭이 0이다. |
 | 겹침 순서 | `--z-sticky` `--z-rail` `--z-float` `--z-pop` `--z-dialog` | 아래에서 위 순서 |
-| 전환 | `--dur` `--dur-fast` | 120ms 이하. 데스크톱 홈(`web/src/features/home/homePage.css`)만 `.home-page`의 `--home-*-dur`로 더 긴 움직임을 쓰고, 동작 줄이기 설정에서는 멈춘다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 시장 종합 첫 구획의 강은 캔버스에서 계속 흐르고 같은 설정에서 멈춘다([ADR 0127](../adr/0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)). ETF 첫 구획의 블록은 `--eb-stack-dur`로 한 번 쌓이고 같은 설정에서 움직이지 않는다([ADR 0130](../adr/0130-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). |
+| 전환 | `--dur` `--dur-fast` | 120ms 이하. 데스크톱 홈의 종목 분포(`swarmPainter.ts`)만 더 긴 움직임을 쓰고, 동작 줄이기 설정에서는 멈춘다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 홈 첫 구획의 강은 캔버스에서 계속 흐르고 같은 설정에서 멈춘다([ADR 0127](../adr/0127-market-page-opens-with-a-money-river-and-says-each-section-in-a-sentence.md)). ETF 첫 구획의 블록은 `--eb-stack-dur`로 한 번 쌓이고 같은 설정에서 움직이지 않는다([ADR 0130](../adr/0130-etf-page-opens-with-a-block-wall-and-has-two-views-without-tabs.md)). |
 
 ## 하지 말 것
 
@@ -53,24 +53,24 @@
 
 ## 페이지 여백과 구획 면
 
-시장 종합, 히트맵, ETF, 매매 복기, 백테스트 다섯 페이지는 아래 틀 규칙을 따른다. 구획 면은 [카드 없는 페이지](#카드-없는-페이지)를 따른다.
+홈, 히트맵, ETF, 매매 복기, 백테스트 다섯 페이지는 아래 틀 규칙을 따른다. 구획 면은 [카드 없는 페이지](#카드-없는-페이지)를 따른다.
 
 - [`pageFrame.css`](../../web/src/features/pages/pageFrame.css)의 `.page-frame`과 `.page-frame[data-full-width]`는 데스크톱에서 모두 가로 안쪽 여백 `--s3`(12px)를 쓴다. `.page-stage`의 바깥 여백 `--island-gap`(8px)과 합쳐 1440×900에서 틀 안쪽 기준선은 20px이며, `.desktop-topbar` 내용 시작선과 같다. `.page-frame-status-strip`에는 아래 구분선을 두지 않는다.
 - 굵기와 글자색 단은 위 표의 규칙을 따른다.
 
 ## 카드 없는 페이지
 
-[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 차트 작업 화면을 뺀 모든 페이지(홈, 시장 종합, 히트맵, ETF, 게시판, 요청사항, 매매 복기, 백테스트, 운영)가 켜져 있다. 홈은 바탕만 함께 쓰고 아래 표의 제목 크기, 폭, 구획 간격 대신 `homePage.css`의 값을 쓴다([ADR 0123](../adr/0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)). 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
+[`pages.ts`](../../web/src/features/page-rail/pages.ts)의 `CARDLESS_PAGES`에 있는 페이지는 구획을 카드 상자에 담지 않고 바탕에 바로 놓는다([ADR 0125](../adr/0125-cardless-pages-sit-on-the-page-background-with-large-titles.md)). 차트 작업 화면을 뺀 모든 페이지(홈, 히트맵, ETF, 게시판, 요청사항, 매매 복기, 백테스트, 운영)가 켜져 있다. 데스크톱에서 이 페이지가 열리면 `App.tsx`가 `.app-shell`에 `data-cardless`를 붙이고 아래 공통 규칙이 켜진다. 휴대폰 화면에는 붙지 않는다.
 
 | 항목 | 규칙 |
 | --- | --- |
 | 바탕 | 페이지와 둘레가 모두 `--page-bg`다([`pageRail.css`](../../web/src/features/page-rail/pageRail.css)). 페이지 안의 `--bg`도 이 값이고, 차트 작업 화면도 같은 값을 쓴다. 전역 `--bg`·`--surface`·`--chart-bg`는 그대로다. |
 | 폭 | 본문은 1656px까지 넓어지고 가운데에 놓인다. `fullWidth` 페이지도 같다. 페이지 제목 시작선은 본문 왼쪽 선과 같다. |
-| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커져, 같은 부품을 쓰는 소통 판은 판의 제목 크기를 지킨다. 매매 복기는 페이지 제목 옆에 `복기`·`수익 분석` 탭을 둔다(`PageFrame`의 `titleAside`). 시장 종합 첫 구획의 문장(`.rv-headline`)만 `river.css`의 더 큰 크기와 굵기 600을 쓴다. |
+| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커져, 같은 부품을 쓰는 소통 판은 판의 제목 크기를 지킨다. 매매 복기는 페이지 제목 옆에 `복기`·`수익 분석` 탭을 둔다(`PageFrame`의 `titleAside`). 홈 첫 구획의 문장(`.rv-headline`)만 `river.css`의 더 큰 크기와 굵기 600을 쓴다. |
 | 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. 게시판 글, 매매 복기, 백테스트 결과는 자기 간격을 쓰고, 여백은 선 위 24px, 아래 16~24px이다. 나란히 놓인 구획은 줄 위에 선 하나만 두고, 좁아져 쌓이면 구획마다 선을 둔다. |
 | 목록과 내용 | 두 칸을 `.page-split`으로 묶으면 사이에 1px `--line` 세로선이 선다. 목록 폭은 `--page-split-list`, 두 칸 사이는 `--page-split-gap`이다. 한 칸으로 줄면 선이 없다. 백테스트는 코드 편집 칸을 열면 결과 왼쪽에 24px 간격으로만 나누어 놓는다([ADR 0132](../adr/0132-backtest-page-reads-as-one-report-without-tabs.md)). |
 | 상자 | 면, 안쪽 여백, 테두리를 두지 않는다. 구획 안 묶음은 32px 간격으로 나눈다. |
-| 옅은 면 | 입력 칸, 안내 줄, 댓글과 요청 대화 말풍선, 매매 복기 달력의 거래 없는 날, 백테스트의 코드 편집기 면과 말로 고치기 칸은 `--page-well`이다. `.page-split` 안에서는 `--bg`가 이 값이라 파인 면이 바탕에 묻히지 않는다. |
+| 옅은 면 | 입력 칸, 안내 줄, 댓글과 요청 대화 말풍선, 매매 복기 달력의 거래 없는 날, 백테스트의 코드 편집기 면과 말로 고치기 칸은 `--page-well`이다. 채팅의 말풍선과 입력 칸은 뜨는 면 위에 있어 `chat.css`의 `--ch-bubble`(내 말은 `--ch-bubble-mine`)을 쓴다. `.page-split` 안에서는 `--bg`가 이 값이라 파인 면이 바탕에 묻히지 않는다. |
 | 시작선 | 1440×900에서 글자와 조작부의 왼쪽 시작선은 20px 하나다. 누르는 줄은 글자를 이 선에 두고 고른 면과 올린 면만 바깥으로 8px 내민다. |
 
 ## 뜨는 틀과 고르기 단추
@@ -88,7 +88,7 @@
 
 - 뜨는 화면에는 `--fs-m`·`--fs-h` 글자와 700 굵기를 쓰지 않는다. 대화 상자의 600 굵기 글자 비율은 20% 이하다.
 - 창 설정 팝오버 5종(`.ui-popover[data-settings]`)은 `--line-strong` 1px 테두리, `--shadow` 그림자, `::backdrop` `color-mix(in srgb, var(--bg) 32%, transparent)`(`pointer-events: none`)로 뒤 창과 구분한다. 메뉴·검색·도움말 팝오버는 투명 `::backdrop`과 `--shadow-s`를 유지한다.
-- 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 창 안과 창 머리에서는 면 없이 고른 조각만 `--text` 색과 600 굵기로 나타내고, 뜨는 틀과 차트 설정 패널에서는 `--raised` 면과 600 굵기로 나타낸다. 어디서도 고리·그림자를 두지 않는다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다.
+- 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 창 안과 창 머리에서는 면 없이 고른 조각만 `--text` 색과 600 굵기로 나타내고, 뜨는 틀과 차트 설정 패널에서는 `--raised` 면과 600 굵기로 나타낸다. 어디서도 고리·그림자를 두지 않는다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다. 페이지나 대화 상자의 제목 옆에 놓는 조각 고르기는 `variant="bare"`이며, 묶음 면 없이 고른 조각만 `--accent-soft` 면과 600 굵기로 나타낸다.
 - 목록형 고른 줄(`PopItem` `selected`)은 `--accent-soft` 면과 600 굵기로 나타내고 확인 표시를 따로 두지 않는다. 역할은 `menuitemradio`(기본) · `radio` · `option` · `menuitem` 중에서 고른다.
 - 켜고 끄는 한 줄은 `PopSwitchRow`이고 역할은 `switch`다. 이름표와 스위치가 같은 라벨에 묶인다.
 - 뜨는 화면의 단축키 표시는 `ui/Kbd` 하나로 그리고 테두리 없는 `--raised` 면을 쓴다.
@@ -99,9 +99,9 @@
 | 종류 | 부품 (`web/src/features/`) |
 | --- | --- |
 | 버튼 | `.btn` `.btn-primary` `.btn-ghost` `.btn-line` `.btn-danger` `.icon-btn` `.tb-btn` |
-| 고르기 | `ui/Segmented`(`default` `boxed` `plain`) `ui/Tabs` `ui/Chip` `ui/Switch` `menu/Select` |
+| 고르기 | `ui/Segmented`(`default` `boxed` `plain` `bare`) `ui/Tabs` `ui/Chip` `ui/Switch` `menu/Select` |
 | 창 안 줄 | `ui/WindowRows`(`WindowToolbar` `WindowSummary` `Figure` `TextButton`) `.win-card` `.win-tag` |
-| 입력·표시 | `ui/Field` `ui/Badge` `ui/Notice` `ui/Kbd` `data-age/DataAgeNote` |
+| 입력·표시 | `ui/Field` `ui/TextLimitCount`(한도의 90%부터 글자 수) `ui/Badge` `ui/Notice` `ui/Kbd` `data-age/DataAgeNote` |
 | 열 머리 | `ui/ColHead` |
 | 뜨는 틀 | `overlay/PopoverFrame` `PopSearchField` `PopGroup` `PopRow` `PopSwitchRow` `PopItem` |
 | 뜨는 것 | `menu/Menu` `menu/RadioMenu` `overlay/Popover` `overlay/Tooltip` `overlay/Confirm` `dialog/DialogParts` |

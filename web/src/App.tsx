@@ -90,11 +90,15 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const cell = useCell(cellId);
   const info = useSymbolInfo(cell.symbol).data;
   const pushRecent = useUiStore((s) => s.pushRecent);
-  const commPanelOpen = useCommPanelStore((s) => s.open);
+  const commPanelOpen = useCommPanelStore((s) => s.open && s.tab !== page);
   const chatOpen = useCommPanelStore((s) => s.chatOpen);
   const importantBanner = useCommPanelStore((s) => s.importantBanner);
   const shellBodyRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    const { open, tab, close } = useCommPanelStore.getState();
+    if (open && tab === page) close();
+  }, [page]);
   useWorkspaceTabGuard(onWorkspace);
   useOpenFromAddress(onWorkspace);
   useEffect(() => {
@@ -128,7 +132,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
             </div>
             {commPanelOpen && (
               <Suspense fallback={null}>
-                <LazyCommPanel layer={onWorkspace ? "workspace" : "page"} containerRef={shellBodyRef} />
+                <LazyCommPanel page={page} containerRef={shellBodyRef} />
               </Suspense>
             )}
             {chatOpen && (

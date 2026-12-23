@@ -8,12 +8,15 @@ import {
 } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { markInboxRead } from "../../api/community";
+import { type BoardFeed, markInboxRead } from "../../api/community";
 import { useMediaQuery } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
 import { useCommPanelStore } from "../../stores/commPanel";
 import { CloseIcon, ExternalLinkIcon, PenIcon } from "../../ui/icons";
+import { BOARD_FEED_OPTIONS } from "../board/BoardPostRow";
 import { BoardSheetTab } from "../board/BoardSheetTab";
+import { type PageId, pathOfPage } from "../page-rail/pages";
+import { RequestsSheetTab } from "../requests/RequestsSheetTab";
 import { Segmented } from "../ui/Segmented";
 import { shouldHandleCommunityEscape, usePageLayerEscape } from "./communityEscape";
 import { NewsTab } from "./NewsTab";
@@ -36,6 +39,7 @@ import "./community.css";
 const SHEET_TITLES: Readonly<Record<SideSheetTab, string>> = {
   news: "소식",
   board: "게시판",
+  requests: "요청사항",
 };
 
 const WIDTH_PRESET_OPTIONS = [
@@ -45,7 +49,7 @@ const WIDTH_PRESET_OPTIONS = [
 ] as const satisfies readonly { readonly value: SheetWidthPreset; readonly label: string }[];
 
 export interface CommPanelProps {
-  readonly layer: "workspace" | "page";
+  readonly page: PageId;
   readonly containerRef?: RefObject<HTMLElement | null>;
 }
 
@@ -66,12 +70,13 @@ function usePanelEscape(open: boolean, layer: "workspace" | "page", close: () =>
 }
 
 interface RailSideSheetProps {
+  readonly page: PageId;
   readonly tab: SideSheetTab;
   readonly containerRef?: RefObject<HTMLElement | null>;
   readonly close: () => void;
 }
 
-function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
+function RailSideSheet({ page, tab, containerRef, close }: RailSideSheetProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
@@ -83,9 +88,12 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
   const selectedBoardPostId = useCommPanelStore((s) => s.selectedBoardPostId);
   const setSheetDragWidth = useCommPanelStore((s) => s.setSheetDragWidth);
   const setSheetWidth = useCommPanelStore((s) => s.setSheetWidth);
-  const selectNewsItem = useCommPanelStore((s) => s.selectNewsItem);
+  const setSelectedNewsId = useCommPanelStore((s) => s.setSelectedNewsId);
   const openBoardPost = useCommPanelStore((s) => s.openBoardPost);
   const selectBoardPost = useCommPanelStore((s) => s.selectBoardPost);
+  const openRequest = useCommPanelStore((s) => s.openRequest);
+  const composeRequest = useCommPanelStore((s) => s.composeRequest);
+  const composingRequest = useCommPanelStore((s) => s.selectedRequestId === null);
   const setUnreadNews = useCommPanelStore((s) => s.setUnreadNews);
 
   const isPush = useMediaQuery(SHEET_PUSH_QUERY);
@@ -93,6 +101,7 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
 
   const [newsHasUnread, setNewsHasUnread] = useState(false);
   const [markingAllRead, setMarkingAllRead] = useState(false);
+  const [boardFeed, setBoardFeed] = useState<BoardFeed>("popular");
   const [boardEditorOpen, setBoardEditorOpen] = useState(false);
   const [nickDialogOpen, setNickDialogOpen] = useState(false);
 
@@ -210,6 +219,16 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
         <header className="comm-sheet-header">
           <div className="comm-sheet-title-group">
             <h3 className="comm-sheet-title">{SHEET_TITLES[tab]}</h3>
+            {tab === "board" && (
+              <Segmented
+                label="게시판 정렬"
+                variant="plain"
+                size="xs"
+                options={BOARD_FEED_OPTIONS}
+                value={boardFeed}
+                onChange={(next) => setBoardFeed(next)}
+              />
+            )}
           </div>
 
           <div className="comm-sheet-actions">
@@ -225,29 +244,37 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
             )}
 
             {tab === "board" && (
-              <>
-                <button
-                  type="button"
-                  className="btn-primary btn-sm"
-                  disabled={!signedIn}
-                  onClick={handleOpenBoardEditor}
-                >
-                  <PenIcon size={13} />
-                  <span>글쓰기</span>
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label="게시판 페이지로"
-                  title="게시판 페이지로"
-                  onClick={() => {
-                    close();
-                    navigate("/board");
-                  }}
-                >
-                  <ExternalLinkIcon size={14} />
-                </button>
-              </>
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                disabled={!signedIn}
+                onClick={handleOpenBoardEditor}
+              >
+                <PenIcon size={13} />
+                <span>글쓰기</span>
+              </button>
+            )}
+
+            {tab === "requests" && signedIn && (layout === "single" || !composingRequest) && (
+              <button type="button" className="btn-ghost btn-sm" onClick={composeRequest}>
+                <PenIcon size={13} />
+                <span>새 요청</span>
+              </button>
+            )}
+
+            {tab !== "news" && (
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={`${SHEET_TITLES[tab]} 페이지로`}
+                title={`${SHEET_TITLES[tab]} 페이지로`}
+                onClick={() => {
+                  close();
+                  void navigate(pathOfPage(tab));
+                }}
+              >
+                <ExternalLinkIcon size={14} />
+              </button>
             )}
 
             <Segmented
@@ -274,13 +301,15 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
         <div className="comm-sheet-body">
           {tab === "news" && (
             <NewsTab
-              layout={layout}
-              selectedId={selectedNewsId}
-              onSelectId={selectNewsItem}
-              onOpenBoardPost={openBoardPost}
+              expandedId={selectedNewsId}
+              onExpand={setSelectedNewsId}
+              onOpenBoardPost={(postId) => {
+                if (page === "board") void navigate(`/board/${encodeURIComponent(postId)}`);
+                else openBoardPost(postId);
+              }}
               onOpenRequest={(requestId) => {
-                close();
-                void navigate(`/requests/${encodeURIComponent(requestId)}`);
+                if (page === "requests") void navigate(`/requests/${encodeURIComponent(requestId)}`);
+                else openRequest(requestId);
               }}
               onUnreadChange={setNewsHasUnread}
             />
@@ -288,6 +317,7 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
           {tab === "board" && (
             <BoardSheetTab
               layout={layout}
+              feed={boardFeed}
               selectedPostId={selectedBoardPostId}
               onSelectPost={selectBoardPost}
               editorOpen={boardEditorOpen}
@@ -295,6 +325,7 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
               onOpenEditor={handleOpenBoardEditor}
             />
           )}
+          {tab === "requests" && <RequestsSheetTab layout={layout} />}
         </div>
       </div>
 
@@ -310,13 +341,13 @@ function RailSideSheet({ tab, containerRef, close }: RailSideSheetProps) {
   );
 }
 
-export function CommPanel({ layer, containerRef }: CommPanelProps) {
+export function CommPanel({ page, containerRef }: CommPanelProps) {
   const open = useCommPanelStore((s) => s.open);
   const tab = useCommPanelStore((s) => s.tab);
   const close = useCommPanelStore((s) => s.close);
 
-  usePanelEscape(open, layer, close);
+  usePanelEscape(open, page === "workspace" ? "workspace" : "page", close);
 
   if (!open) return null;
-  return <RailSideSheet tab={tab} containerRef={containerRef} close={close} />;
+  return <RailSideSheet page={page} tab={tab} containerRef={containerRef} close={close} />;
 }

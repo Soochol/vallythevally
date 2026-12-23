@@ -10,7 +10,7 @@ import { EmptyNote, FeedUnavailable, Loaded } from "./CardPart";
 import { INSTITUTION_DETAIL_LINES, LINE_LABEL, TOGGLE_LINES, type ToggleLine } from "./cumulativeLines";
 import { MARKET_LABEL } from "./derivedFormat";
 import type { DetailCoverage, FlowFigures } from "./flowFigures";
-import { PERIOD_LABEL, type FlowPeriod } from "./flowPeriod";
+import { receivedPeriodLabel, type FlowPeriod } from "./flowPeriod";
 import { pairHeadline } from "./flowStory";
 import { formatEok, signedEok, signedRate, toneOf } from "./marketFormat";
 import { MarketSection } from "./MarketSection";
@@ -48,10 +48,10 @@ function coverageTextOf(kospi: DetailCoverage | null, kosdaq: DetailCoverage | n
   return texts.length === 2 && texts[0]!.days === texts[1]!.days ? texts[0]!.days : texts.map(({ label, days }) => `${label} ${days}`).join(", ");
 }
 
-function PeriodNote({ period, coverage }: { period: FlowPeriod; coverage: string | null }) {
+function PeriodNote({ period, receivedDays, coverage }: { period: FlowPeriod; receivedDays: number | null; coverage: string | null }) {
   return (
     <>
-      막대는 최근 {PERIOD_LABEL[period]} 합계
+      막대는 최근 {receivedPeriodLabel(period, receivedDays)} 합계
       {coverage !== null && <>(세부 주체는 <span className="mk-num" data-testid="institution-detail-coverage">{coverage}</span>만 있음)</>}
       , 종목은 오늘 기준
     </>
@@ -139,7 +139,7 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
   const sectionRef = useRef<HTMLElement>(null);
   const inView = useInView(sectionRef);
   const { investor, setInvestor, supported, query, session } = useNetLeaders(enabled && inView);
-  const { figures: kospi, detailCoverage: kospiCoverage } = useFlowFigures("kospi", period, enabled);
+  const { figures: kospi, detailCoverage: kospiCoverage, receivedDays } = useFlowFigures("kospi", period, enabled);
   const { figures: kosdaq, detailCoverage: kosdaqCoverage } = useFlowFigures("kosdaq", period, enabled);
   const figures: FiguresByMarket = { kospi, kosdaq };
   const reach = Math.max(0, ...TOGGLE_LINES.flatMap((line) => MARKETS.map((market) => Math.abs(figures[market]?.[line] ?? 0))));
@@ -170,7 +170,7 @@ export function InvestorsSection({ selection, period, enabled }: { selection: To
       sectionRef={sectionRef}
       headline={headline}
       lead="주체를 누르면 많이 사고 판 종목이 오른쪽에 나오고, 세부 주체는 위 시간별 그래프에 선으로도 켜집니다. 숫자는 위가, 막대는 왼쪽이 코스피입니다."
-      meta={period === "today" ? undefined : <PeriodNote period={period} coverage={coverageTextOf(kospiCoverage, kosdaqCoverage)} />}
+      meta={period === "today" ? undefined : <PeriodNote period={period} receivedDays={receivedDays} coverage={coverageTextOf(kospiCoverage, kosdaqCoverage)} />}
     >
       <div className="iv-body">
         <div className="iv-who">

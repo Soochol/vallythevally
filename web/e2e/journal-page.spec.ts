@@ -701,9 +701,9 @@ test("선택한 봉 주기가 다른 거래 선택, 다른 페이지 왕복, 새
   await expect.poll(() => requestedBars.some((r) => r.period === "10m")).toBe(true);
 
   const nav = page.getByRole("navigation", { name: "옆 막대" });
-  await nav.getByRole("link", { name: "시장 종합", exact: true }).click();
-  await expect(page).toHaveURL(/\/market$/);
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await nav.getByRole("link", { name: "히트맵", exact: true }).click();
+  await expect(page).toHaveURL(/\/heatmap$/);
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
   requestedBars.length = 0;
   await nav.getByRole("link", { name: "매매 복기", exact: true }).click();

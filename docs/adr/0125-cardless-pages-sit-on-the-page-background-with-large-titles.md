@@ -4,7 +4,7 @@
 
 ## 정한 것
 
-- **페이지마다 켠다.** `web/src/features/page-rail/pages.ts`의 `CARDLESS_PAGES`에 페이지를 넣으면 `App.tsx`가 데스크톱 `.app-shell`에 `data-cardless`를 붙인다. 공통 규칙은 모두 이 속성 아래에 있어 켜지 않은 작업 영역과 휴대폰의 구획 모양은 바뀌지 않는다. 로그아웃 홈의 틀(`SignedOutHomeShell`)은 같은 속성을 직접 붙인다. 홈은 바탕만 함께 쓰고 제목 크기, 본문 폭, 구획 간격은 자기 값을 쓴다([ADR 0123](0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)).
+- **페이지마다 켠다.** `web/src/features/page-rail/pages.ts`의 `CARDLESS_PAGES`에 페이지를 넣으면 `App.tsx`가 데스크톱 `.app-shell`에 `data-cardless`를 붙인다. 공통 규칙은 모두 이 속성 아래에 있어 켜지 않은 작업 영역과 휴대폰의 구획 모양은 바뀌지 않는다. 로그아웃 홈의 틀(`SignedOutHomeShell`)은 같은 속성을 직접 붙인다. 홈도 제목 크기, 본문 폭, 구획 간격을 그대로 쓴다.
 - **페이지와 둘레가 한 바탕을 쓰고, 차트 작업 화면도 같은 값을 쓴다.** 바탕은 `--page-bg`이고 다크는 `#0F1215`, 화이트는 `#F9FAFB`다. 상단 막대, 옆 막대, 상태 줄, 첫 뼈대 화면도 같은 바탕이라 페이지를 옮겨도 둘레 색이 바뀌지 않는다. `App.tsx`가 데스크톱에서 `usesPageBackground`인 페이지에 `data-page-bg`를 붙인다. 종목 찾기 칸은 바탕에 묻히지 않게 `--raised` 면을 쓴다.
 - **전역 면 값은 바꾸지 않는다.** `--bg`는 입력 칸과 휴대폰이 함께 쓰고 `--surface`, `--chart-bg`는 창 면이다. `--page-bg`는 `.ui-island`와 `.page-stage` 안에서만 `--bg`를 대신한다. 소통 판과 채팅 창의 파인 입력 칸은 원래 `--bg`를 쓴다.
 - **입력 칸, 말풍선, 코드 편집 칸처럼 테두리가 뜻을 갖는 것에만 옅은 면을 남긴다.** 밝은 바탕에서도 보이도록 `--text` 5%를 바탕에 섞은 `--page-well` 하나를 쓴다. 목록과 내용을 나눈 `.page-split` 안에서는 `--bg`가 이 값이라, 카드 위에 파인 면으로 그리던 부품을 고치지 않아도 바탕에 묻히지 않는다.
@@ -15,9 +15,9 @@
 
 ## 받아들인 제약
 
-- 구획 여백과 제목이 커져 시장 종합의 전체 길이가 늘어난다. 1440×900에서 화면 높이의 5.5배 이하로 지킨다(`market-onepage.spec.ts`).
+- 구획 여백과 제목이 커져 홈의 전체 길이가 늘어난다. 길이 상한은 [ADR 0123](0123-home-is-a-moving-landing-surface-with-motion-kept-inside-home.md)이 정한다.
 - 소통 판을 페이지 옆에 붙이면 판 면과 페이지 바탕의 차이가 옅어 경계가 흐리다. 그래서 카드 없는 페이지 옆에 붙은 판에는 두 테마 모두 1px `--line` 고리를 둔다.
-- 소통 판의 게시글과 휴대폰 운영 페이지의 요청사항 탭은 게시판·요청사항 페이지와 부품을 함께 쓴다. 구획·작은 제목은 `.page-stage` 안에서만 커지고, 두 곳의 카드 면은 `board.css`의 `.board-sheet-detail`과 `requests.css`의 `.ops-rq-split`이 정한다.
+- 소통 판의 게시글·요청사항과 휴대폰 운영 페이지의 요청사항 탭은 게시판·요청사항 페이지와 부품을 함께 쓴다. 구획·작은 제목은 `.page-stage` 안에서만 커진다. 소통 판은 카드 면 없이 목록과 내용 사이에 세로선 하나만 두고, 휴대폰 운영 페이지의 카드 면은 `requests.css`의 `.ops-rq-split`이 정한다.
 - 운영 페이지의 수집 현황판은 `/collector`와 시스템 설정도 함께 쓴다. 두 곳은 카드 면을 지키므로, 상자를 걷는 규칙은 `opsPage.css`의 `[data-cardless] .ops-panel` 아래에만 둔다.
 - 휴대폰 ETF의 겹침 탭은 데스크톱 부품을 함께 쓰므로 `phoneEtf.css`가 카드 면과 제목 크기를 정한다.
 - 휴대폰 시장 종합은 순환 지도 카드를 데스크톱과 함께 쓰므로 `phoneMarket.css`가 카드 면과 제목 크기를 정한다.

@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   type BroadcastItem,
@@ -10,34 +10,74 @@ import {
 } from "../../api/community";
 import { useAccountStore } from "../../stores/account";
 import { syncInboxToCommPanel } from "../../stores/commPanel";
+import { ChatIcon, MailIcon, MegaphoneIcon, StarIcon } from "../../ui/icons";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
-import { Badge } from "../ui/Badge";
-import type { SheetPaneLayout } from "./sheetLayout";
-import { SheetSplitPanes } from "./SheetSplitPanes";
 
 type NewsTimelineEntry =
   | { readonly entryKind: "broadcast"; readonly id: string; readonly createdAtMs: number; readonly read: boolean; readonly item: BroadcastItem }
   | { readonly entryKind: "notification"; readonly id: string; readonly createdAtMs: number; readonly read: boolean; readonly item: InboxNotificationItem };
 
+type NewsTarget =
+  | { readonly kind: "post"; readonly id: string }
+  | { readonly kind: "request"; readonly id: string };
+
+const NEWS_ICONS = {
+  broadcast: MegaphoneIcon,
+  request_reply: MailIcon,
+  editor_pick: StarIcon,
+  comment: ChatIcon,
+} as const;
+
+interface NewsRow {
+  readonly icon: keyof typeof NEWS_ICONS;
+  readonly important: boolean;
+  readonly lead: string;
+  readonly detail: string;
+  readonly target: NewsTarget | null;
+  readonly noticePostId: string | null;
+}
+
+function newsRow(entry: NewsTimelineEntry): NewsRow {
+  if (entry.entryKind === "broadcast") {
+    return {
+      icon: "broadcast",
+      important: entry.item.severity === "important",
+      lead: entry.item.title,
+      detail: entry.item.body,
+      target: null,
+      noticePostId: entry.item.noticePostId ?? null,
+    };
+  }
+  const { kind, title, body, refId } = entry.item;
+  const isRequest = kind === "request_reply";
+  return {
+    icon: isRequest ? "request_reply" : kind === "editor_pick" ? "editor_pick" : "comment",
+    important: false,
+    lead: body || title,
+    detail: body ? title : "",
+    target: refId ? { kind: isRequest ? "request" : "post", id: refId } : null,
+    noticePostId: null,
+  };
+}
+
 export interface NewsTabProps {
-  readonly layout: SheetPaneLayout;
-  readonly selectedId: string | null;
-  readonly onSelectId: (id: string) => void;
+  readonly expandedId: string | null;
+  readonly onExpand: (id: string | null) => void;
   readonly onOpenBoardPost: (postId: string) => void;
   readonly onOpenRequest: (requestId: string) => void;
   readonly onUnreadChange: (hasUnread: boolean) => void;
 }
 
 export function NewsTab({
-  layout,
-  selectedId,
-  onSelectId,
+  expandedId,
+  onExpand,
   onOpenBoardPost,
   onOpenRequest,
   onUnreadChange,
 }: NewsTabProps) {
   const queryClient = useQueryClient();
   const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
+  const listRef = useRef<HTMLDivElement>(null);
 
   const inboxQuery = useQuery({
     queryKey: ["community", "inbox"],
@@ -75,132 +115,94 @@ export function NewsTab({
     return [...broadcasts, ...notifications].sort((a, b) => b.createdAtMs - a.createdAtMs);
   }, [inboxQuery.data]);
 
-  const selectedEntry =
-    (selectedId !== null ? timeline.find((entry) => entry.id === selectedId) : undefined) ??
-    (layout === "split" ? (timeline[0] ?? null) : null);
-  const effectiveSelectedId = selectedEntry?.id ?? null;
+  const hasEntries = timeline.length > 0;
+  useEffect(() => {
+    if (expandedId === null || !hasEntries) return;
+    listRef.current
+      ?.querySelector(`[data-news-id="${CSS.escape(expandedId)}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  }, [expandedId, hasEntries]);
 
-  const handleEntryClick = async (entry: NewsTimelineEntry) => {
-    onSelectId(entry.id);
-    if (!entry.read) {
-      try {
-        if (entry.entryKind === "broadcast") {
-          await markInboxRead({ broadcastIds: [entry.item.id] });
-        } else {
-          await markInboxRead({ ids: [entry.item.id] });
-        }
-        void queryClient.invalidateQueries({ queryKey: ["community", "inbox"] });
-      } catch {
-        return;
-      }
+  const markRead = async (entry: NewsTimelineEntry) => {
+    if (entry.read) return;
+    try {
+      await markInboxRead(
+        entry.entryKind === "broadcast" ? { broadcastIds: [entry.item.id] } : { ids: [entry.item.id] },
+      );
+      void queryClient.invalidateQueries({ queryKey: ["community", "inbox"] });
+    } catch {
+      return;
     }
   };
 
-  const linkedRequestId =
-    selectedEntry !== null &&
-    selectedEntry.entryKind === "notification" &&
-    selectedEntry.item.kind === "request_reply" &&
-    selectedEntry.item.refId
-      ? selectedEntry.item.refId
-      : null;
+  const handleEntryClick = (entry: NewsTimelineEntry, target: NewsTarget | null) => {
+    void markRead(entry);
+    if (target === null) {
+      onExpand(expandedId === entry.id ? null : entry.id);
+    } else if (target.kind === "request") {
+      onOpenRequest(target.id);
+    } else {
+      onOpenBoardPost(target.id);
+    }
+  };
 
-  const linkedPostId =
-    linkedRequestId !== null || selectedEntry === null
-      ? null
-      : selectedEntry.entryKind === "notification"
-        ? selectedEntry.item.refId
-        : (selectedEntry.item.noticePostId ?? null);
+  if (!signedIn) return <EmptyState title="로그인 후 소식을 확인할 수 있습니다" />;
 
-  if (!signedIn) {
-    return (
-      <SheetSplitPanes
-        layout={layout}
-        list={<EmptyState title="로그인 후 소식을 확인할 수 있습니다" />}
-        detail={<EmptyState title="선택된 소식이 없습니다" />}
-      />
-    );
-  }
-
-  const listPane = (
-    <div className="comm-news-list">
+  return (
+    <div ref={listRef} className="comm-news-list">
       {inboxQuery.isPending ? (
-        <Skeleton label="소식을 불러오는 중" shape="card" rows={3} />
+        <Skeleton label="소식을 불러오는 중" shape="row" rows={5} />
       ) : inboxQuery.isError ? (
         <ErrorState message="소식을 불러오지 못했습니다" retry={() => void inboxQuery.refetch()} />
-      ) : timeline.length === 0 ? (
+      ) : !hasEntries ? (
         <EmptyState title="새 소식이 없습니다" />
       ) : (
         timeline.map((entry) => {
-          const isImportant = entry.entryKind === "broadcast" && entry.item.severity === "important";
-          const isSelected = effectiveSelectedId === entry.id;
+          const row = newsRow(entry);
+          const RowIcon = NEWS_ICONS[row.icon];
+          const expanded = row.target === null && expandedId === entry.id;
+          const { noticePostId } = row;
           return (
-            <button
-              key={entry.id}
-              type="button"
-              className="comm-news-item"
-              data-news-id={entry.id}
-              data-unread={entry.read ? undefined : "true"}
-              data-selected={isSelected ? "true" : undefined}
-              aria-current={isSelected ? "true" : undefined}
-              onClick={() => void handleEntryClick(entry)}
-            >
-              <div className="comm-news-item-top">
-                {!entry.read && <span className="comm-unread-dot" aria-label="읽지 않음" />}
-                {entry.entryKind === "broadcast" ? (
-                  <Badge tone={isImportant ? "warning" : "neutral"}>
-                    {isImportant ? "중요 공지" : "전체 메시지"}
-                  </Badge>
-                ) : (
-                  <Badge tone="neutral">알림</Badge>
-                )}
-                <span className="comm-time num">{formatCommunityTime(entry.createdAtMs)}</span>
-              </div>
-              <strong className="comm-news-item-title">{entry.item.title}</strong>
-              {entry.item.body && <p className="comm-news-item-body">{entry.item.body}</p>}
-            </button>
+            <div key={entry.id} className="comm-news-row" data-news-id={entry.id}>
+              <button
+                type="button"
+                className="comm-news-item"
+                data-unread={entry.read ? undefined : "true"}
+                aria-expanded={row.target === null ? expanded : undefined}
+                onClick={() => handleEntryClick(entry, row.target)}
+              >
+                <span className="comm-news-icon">
+                  <RowIcon size={17} />
+                </span>
+                <span className="comm-news-text">
+                  <span className="comm-news-lead">
+                    {!entry.read && <span className="sr-only">읽지 않음 </span>}
+                    {row.important && <span className="comm-news-important">중요 </span>}
+                    {row.lead}
+                  </span>
+                  {row.detail && <span className="comm-news-detail">{row.detail}</span>}
+                </span>
+                <time
+                  className="comm-news-time num"
+                  dateTime={new Date(entry.createdAtMs).toISOString()}
+                  title={formatFullDateTime(entry.createdAtMs)}
+                >
+                  {formatCommunityTime(entry.createdAtMs)}
+                </time>
+              </button>
+              {expanded && noticePostId !== null && (
+                <button
+                  type="button"
+                  className="btn-ghost btn-sm comm-news-link"
+                  onClick={() => onOpenBoardPost(noticePostId)}
+                >
+                  공지 글 보기
+                </button>
+              )}
+            </div>
           );
         })
       )}
     </div>
   );
-
-  const detailPane = inboxQuery.isPending ? (
-    <div className="comm-news-detail">
-      <Skeleton label="소식을 불러오는 중" shape="card" rows={2} />
-    </div>
-  ) : selectedEntry === null ? (
-    <EmptyState title="선택된 소식이 없습니다" />
-  ) : (
-    <article className="comm-news-detail" data-news-detail-id={selectedEntry.id}>
-      <div className="comm-news-detail-meta">
-        {selectedEntry.entryKind === "broadcast" ? (
-          <Badge tone={selectedEntry.item.severity === "important" ? "warning" : "neutral"}>
-            {selectedEntry.item.severity === "important" ? "중요 공지" : "전체 메시지"}
-          </Badge>
-        ) : (
-          <Badge tone="neutral">알림</Badge>
-        )}
-        <time className="comm-time num">{formatFullDateTime(selectedEntry.createdAtMs)}</time>
-      </div>
-      <h4 className="comm-news-detail-title">{selectedEntry.item.title}</h4>
-      {selectedEntry.item.body && (
-        <p className="comm-news-detail-body">{selectedEntry.item.body}</p>
-      )}
-      {linkedRequestId !== null ? (
-        <div className="comm-news-detail-actions">
-          <button type="button" className="btn btn-sm" onClick={() => onOpenRequest(linkedRequestId)}>
-            요청 보기
-          </button>
-        </div>
-      ) : linkedPostId ? (
-        <div className="comm-news-detail-actions">
-          <button type="button" className="btn btn-sm" onClick={() => onOpenBoardPost(linkedPostId)}>
-            관련 글 보기
-          </button>
-        </div>
-      ) : null}
-    </article>
-  );
-
-  return <SheetSplitPanes layout={layout} list={listPane} detail={detailPane} />;
 }
