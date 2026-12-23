@@ -1,8 +1,9 @@
 import { useRef, type ReactNode } from "react";
 import type { EntryContext } from "../../api/generated/EntryContext";
 import { formatEokAmount } from "../../lib/format";
-import { clamp, formatPct, formatWon, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
-import { PATTERN_AXES, PATTERN_CONDITIONS, patternFilterKey, type PatternAxisId } from "./journalPatternConditions";
+import { spotRecord, type SpotRecord } from "./review";
+import { clamp, formatCompactWon, formatPct, formatWon, toneClass, tradePnl, tradeRetPct } from "./journalEngine";
+import { PATTERN_AXES, PATTERN_CONDITIONS, patternFilterKey, type PatternAxisId, type PatternIndex } from "./journalPatternConditions";
 import { entryAxisNote, NOTE_LABELS, readEntry, wallLevels, type PatternReading, type PatternStatus } from "./journalPatternModel";
 import type { JournalTrade } from "./journalTypes";
 import { usePlotWidth } from "./usePlotWidth";
@@ -13,7 +14,10 @@ interface Props {
   readonly status: PatternStatus;
   readonly requested: boolean;
   readonly afterCost: boolean;
+  readonly sold: boolean;
   readonly activeKey: string | null;
+  readonly periodTrades: readonly JournalTrade[];
+  readonly patternIndex: PatternIndex;
   readonly onRequest: () => void;
   readonly onRetry: () => void;
   readonly onToggle: (key: string) => void;
@@ -242,14 +246,25 @@ function axisBody(axis: PatternAxisId, ctx: EntryContext): ReactNode {
   }
 }
 
-export function JournalEntryCard({ trade, reading, status, requested, afterCost, activeKey, onRequest, onRetry, onToggle }: Props) {
+function SpotLine({ record }: { readonly record: SpotRecord }) {
+  if (record.count === 0) return null;
+  const tone = toneClass(record.pnl);
+  return (
+    <span className="jrn-ec-record">
+      {`${record.count}건 중 ${record.wins}건 수익, `}
+      <b className={tone ? `jrn-${tone}` : ""}>{formatCompactWon(record.pnl)}</b>
+    </span>
+  );
+}
+
+export function JournalEntryCard({ sold, trade, reading, status, requested, afterCost, activeKey, periodTrades, patternIndex, onRequest, onRetry, onToggle }: Props) {
   const pnl = tradePnl(trade, afterCost);
   const head = (
     <div className="jrn-ec-hd">
       <h3 className="page-section-title">{`진입 자리 · ${trade.name}`}</h3>
       <span className="jrn-mute">
-        {`${trade.entryDay} · 첫 매수 ${formatWon(trade.buys[0]?.price ?? 0, false)}원 · 결과 `}
-        <b className={toneClass(pnl) ? `jrn-${toneClass(pnl)}` : ""}>{`${formatPct(tradeRetPct(trade, afterCost))} · ${formatWon(pnl)}원`}</b>
+        {`${trade.entryDay} · 첫 매수 ${formatWon(trade.buys[0]?.price ?? 0, false)}원${sold ? " · 결과 " : ""}`}
+        {sold && <b className={toneClass(pnl) ? `jrn-${toneClass(pnl)}` : ""}>{`${formatPct(tradeRetPct(trade, afterCost))} · ${formatWon(pnl)}원`}</b>}
       </span>
     </div>
   );
@@ -262,7 +277,7 @@ export function JournalEntryCard({ trade, reading, status, requested, afterCost,
       </div>
     </section>
   );
-  if (status === "demo") return message("데모 매매에는 진입 자리 자료가 없습니다.");
+  if (status === "demo") return message("예시 매매에는 진입 자리 자료가 없습니다.");
   if (!requested) {
     return message(
       "매수 체결 순간의 일봉·분봉·호가 자리를 봅니다.",
@@ -294,7 +309,7 @@ export function JournalEntryCard({ trade, reading, status, requested, afterCost,
           return (
             <div key={axis.id} className="jrn-ec-blk" data-testid={`journal-entry-axis-${axis.id}`}>
               <h4>
-                {`${axis.no} ${axis.name}`}
+                {axis.name}
                 {note !== null && <small>{NOTE_LABELS[note]}</small>}
               </h4>
               {measured ? axisBody(axis.id, ctx) : <div className="jrn-ec-na">{`${note === null ? "자료 없음" : NOTE_LABELS[note]} · 이 매매는 이 축의 집계에서 뺐습니다.`}</div>}
@@ -321,6 +336,7 @@ export function JournalEntryCard({ trade, reading, status, requested, afterCost,
                     >
                       <small>{condition.name}</small>
                       {bin}
+                      {sold && <SpotLine record={spotRecord(periodTrades, patternIndex, condition.id, bin, afterCost)} />}
                     </button>
                   );
                 })}

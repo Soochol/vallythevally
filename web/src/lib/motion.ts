@@ -33,3 +33,7 @@ export function busyScale(eventsPerSecond: number): number {
 export function reducesMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
+
+export function scrollBehavior(): ScrollBehavior {
+  return reducesMotion() ? "auto" : "smooth";
+}

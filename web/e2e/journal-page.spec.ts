@@ -199,7 +199,7 @@ test("/journal에서 타점 복기 스튜디오와 어디서 벌고 잃었나가
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
 
-  await page.getByRole("group", { name: "매매시간 차트" }).getByRole("button", { name: "진입→청산 흐름", exact: true }).click();
+  await page.getByRole("group", { name: "매매시간 차트" }).getByRole("button", { name: "산 시각과 판 시각", exact: true }).click();
   await expect(page.getByTestId("journal-chart-matrix")).toBeVisible();
   await page.getByTestId("journal-matrix-cell-1-1").click();
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
@@ -208,7 +208,7 @@ test("/journal에서 타점 복기 스튜디오와 어디서 벌고 잃었나가
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
 
-  await page.getByRole("group", { name: "보유기간 차트" }).getByRole("button", { name: "보유 × 수익률", exact: true }).click();
+  await page.getByRole("group", { name: "보유기간 차트" }).getByRole("button", { name: "한 건씩", exact: true }).click();
   await expect(page.getByTestId("journal-chart-scatter")).toBeVisible();
 
   await page.getByTestId("journal-memo-input").fill("시초 거래대금 돌파 확인");
@@ -228,11 +228,16 @@ test("어디서 벌고 잃었나는 표본이 8건 이상이면 기대값 지도
   await expect(page.getByTestId("journal-where-style-conclusion")).not.toBeEmpty();
   await expect(page.getByTestId("journal-where-hold-conclusion")).not.toBeEmpty();
 
+  await expect(page.getByTestId("journal-where-time-card").getByTestId(/journal-time-row-/)).toHaveCount(8);
+  await expect(page.getByTestId("journal-where-hold-card").getByTestId("journal-hold-row-5")).toContainText("–");
+  await expect(page.getByTestId("journal-where-hold-card").getByTestId("journal-hold-row-5")).toBeDisabled();
+
   await page.getByTestId("journal-style-card-1").click();
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
   await expect(page.getByTestId("journal-token-style")).toBeVisible();
+  await expect(page.getByTestId("journal-where-style-card").getByTestId("journal-filtered-results")).toContainText("고른 매매 2건");
 
-  await page.getByRole("group", { name: "진입방식 차트" }).getByRole("button", { name: "분포 스트립", exact: true }).click();
+  await page.getByRole("group", { name: "진입방식 차트" }).getByRole("button", { name: "한 건씩", exact: true }).click();
   await expect(page.getByTestId("journal-chart-strip")).toBeVisible();
 
   await page.keyboard.press("Escape");
@@ -319,7 +324,13 @@ test("/journal 상단 S1 요약 띠가 기간 탭별 전체 실현손익·매수
   await expect(band).not.toContainText("최근 365일 + 저장분");
   await expect(page.getByTestId("journal-summary-trades")).toContainText("4건");
   await expect(page.getByTestId("journal-summary-volume")).toContainText("매수 · 매도");
-  await expect(page.getByTestId("journal-summary-spark").locator("svg path")).toHaveCount(1);
+  const dayBars = page.getByTestId("journal-summary-spark");
+  await expect(dayBars.getByRole("button", { name: /^3\.16 .*1건$/ })).toBeEnabled();
+  await expect(dayBars.getByRole("button", { name: /^3\.04 .*0건$/ })).toBeDisabled();
+  await dayBars.getByRole("button", { name: /^3\.16 / }).click();
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
+  await expect(page.getByTestId("journal-token-day")).toContainText("3.16");
+  await page.getByTestId("journal-token-day").click();
 
   const monthNet = await page.getByTestId("journal-summary-net").innerText();
 
@@ -337,7 +348,7 @@ test("/journal 상단 S1 요약 띠가 기간 탭별 전체 실현손익·매수
   await expect(page.getByTestId("journal-summary-trades")).toContainText("7건", { timeout: 30_000 });
   await expect(band).toContainText("최근 365일 + 저장분");
 
-  await page.getByTestId("journal-band-analytics").click();
+  await page.getByTestId("journal-go-analytics").click();
   await expect(page).toHaveURL(/\/journal\/analytics$/);
   await expect(page.getByTestId("period-pnl-section")).toBeVisible();
 });
@@ -879,8 +890,13 @@ test("직결 일지의 매매패턴 분석은 화면에 들어올 때 일지 문
 
   const section = page.getByTestId("journal-pattern-section");
   await section.scrollIntoViewIfNeeded();
-  await expect(page.locator("[data-testid^='journal-pattern-axis-']")).toHaveCount(PATTERN_AXIS_COUNT);
+  await expect(section.getByRole("group", { name: "자리 종류" }).getByRole("button")).toHaveCount(PATTERN_AXIS_COUNT);
   await expect(page.getByTestId("journal-pattern-axis-daily")).toBeVisible();
+  for (const axis of PATTERN_AXES) {
+    await page.getByTestId(`journal-pattern-tab-${axis.id}`).click();
+    await expect(page.getByTestId(`journal-pattern-axis-${axis.id}`)).toBeVisible();
+    await expect(page.locator("[data-testid^='journal-pattern-axis-']")).toHaveCount(1);
+  }
   await expect(page.getByTestId("journal-pattern-state")).toHaveCount(0);
   expect(journalMonthReads(scenario, "2026-11")).toBeGreaterThan(0);
   expect(scenario.requests.filter((request) => new URL(request.url()).pathname.startsWith("/api/trading"))).toEqual([]);
@@ -933,11 +949,215 @@ for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LAN
         await expectNoHorizontalScroll(page);
         await expectInputsReadable(page);
       };
-      await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+      const section = page.getByTestId("journal-pattern-section");
+      await section.scrollIntoViewIfNeeded();
+      await expect(section.getByRole("heading", { level: 2 })).toHaveText("내 매매패턴 분석");
+      await expect(page.getByTestId("journal-pattern-summary")).toContainText("많이 번 자리");
+      await expect(section.getByRole("group", { name: "자리 종류" })).toHaveCount(0);
       const axisCards = page.locator("[data-testid^='journal-pattern-axis-']");
       await expect(axisCards).toHaveCount(PATTERN_AXIS_COUNT);
       for (let k = 0; k < PATTERN_AXIS_COUNT; k += 1) await expectPhoneRulesAt(axisCards.nth(k));
       await expectPhoneRulesAt(page.getByTestId("journal-pattern-cross-rows"));
     });
+  });
+}function serveSessionMinuteBars(scenario: Scenario): void {
+  const held = ["2026-11-01", "2026-11-02"]
+    .flatMap((day) => Array.from({ length: 720 }, (_, index) => Date.parse(`${day}T08:00:00+09:00`) / 1000 + index * 60))
+    .map((t) => ({ t, o: 100_000, h: 400_000, l: 1_000, c: 100_000, v: 1 }));
+  scenario.on((url) => url.pathname === "/api/bars" && url.searchParams.get("period") === "1m", (request) => {
+    const query = new URL(request.url()).searchParams;
+    const before = Number(query.get("before") ?? Number.MAX_SAFE_INTEGER);
+    const older = held.filter((bar) => bar.t < before);
+    const bars = older.slice(-Number(query.get("limit") ?? 500));
+    return { body: { symbol: query.get("symbol"), venue: query.get("venue") ?? "combined", period: "1m", bars, current: null, nextBefore: older.length > bars.length ? bars[0]!.t : null, seq: null } };
+  });
+}
+
+test("이렇게 했다면은 규칙의 효과를 다시 계산해 저장하고, 팔기 규칙은 종목마다 분봉 한 번으로 계산한다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  serveSessionMinuteBars(scenario);
+  const ruleBars: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/bars" && url.searchParams.get("limit") === "1000" && url.searchParams.get("venue") === "krx") ruleBars.push(url.searchParams.get("symbol")!);
+  });
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS, new Date("2026-11-02T20:00:00+09:00"));
+  await expect(page.getByTestId("journal-summary-trades")).toContainText("8건");
+
+  const section = page.getByTestId("journal-rules");
+  await section.scrollIntoViewIfNeeded();
+  const addButton = section.getByTestId("journal-rule-add");
+  await addButton.click();
+  const savedRules = page.waitForRequest((request) => request.method() === "PUT" && new URL(request.url()).pathname === "/v1/documents/settings/main" && (request.postData() ?? "").includes("no_add_down"));
+  await page.getByRole("menuitem").filter({ hasText: "내릴 때 더 사지 않기" }).click();
+  await savedRules;
+  const added = section.getByTestId("journal-rule").filter({ hasText: "내릴 때 더 사지 않기" });
+  await expect(added).toContainText("1건");
+  await expect(added.getByTestId("journal-rule-effect")).toHaveText(/^\+[\d,.]+(원|만)$/);
+  await expect(section.getByTestId("journal-rule-result")).toContainText("더 벌었습니다");
+
+  await addButton.click();
+  await page.keyboard.press("Escape");
+  await expect(addButton).toBeFocused();
+
+  const asked = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/bars");
+  await addButton.click();
+  await asked;
+  await page.getByRole("menuitem").filter({ hasText: "내리면 팔기" }).click();
+  const stop = section.getByTestId("journal-rule").filter({ hasText: "팔기" });
+  await expect(stop.getByTestId("journal-rule-effect")).not.toHaveText("—");
+  expect(ruleBars.length).toBe(8);
+  expect(new Set(ruleBars).size).toBe(8);
+
+  await page.reload();
+  await expect(page.getByTestId("journal-rules").getByTestId("journal-rule")).toHaveCount(2);
+});
+
+test("다시 보기는 앞으로의 봉을 가리고 그 자리의 손익을 보여 주며 닫으면 돌아온다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, [], JOURNAL_NOW);
+  await page.getByTestId("journal-enable-demo").click();
+  const chart = page.getByTestId("journal-candle-chart");
+  await expect.poll(async () => Number(await chart.getAttribute("data-visible-from"))).toBeGreaterThanOrEqual(-1);
+  const replay = page.getByTestId("journal-replay");
+  await replay.getByTestId("journal-replay-play").click();
+  await expect(replay.getByTestId("journal-replay-play")).toHaveText("❚❚ 멈춤");
+  await replay.getByTestId("journal-replay-play").click();
+  const scrub = replay.getByRole("slider", { name: "다시 보기 위치" });
+  await scrub.press("Home");
+  await expect(replay.getByTestId("journal-replay-status")).toContainText(/사기 전|이때 팔았다면/);
+  await scrub.press("End");
+  await expect(replay.getByTestId("journal-replay-status")).toContainText("판 값보다");
+  await replay.getByRole("button", { name: "닫기" }).click();
+  await expect(replay.getByRole("button", { name: "닫기" })).toHaveCount(0);
+  await expect(replay.getByRole("slider")).toBeEnabled();
+  await expect(replay.getByTestId("journal-replay-status")).toContainText("판 값보다");
+});
+
+test("다시 보기에서 팔기 전에는 결과를 가리고, 판 봉에 닿으면 돌아온다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  serveSessionMinuteBars(scenario);
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, DEFAULT_TODAY_DAYS, new Date("2026-11-02T20:00:00+09:00"));
+  const head = page.locator(".jrn-d-head");
+  const facts = page.locator(".jrn-d-stats").first();
+  const fills = page.locator(".jrn-fills tbody tr");
+  const slider = page.getByRole("slider", { name: "다시 보기 위치" });
+  await expect(head).toContainText("뒤 팔았습니다");
+  await expect(page.getByTestId("journal-replay-play")).toBeEnabled();
+
+  await slider.press("Home");
+  await expect(head).toContainText("에 샀습니다");
+  await expect(head.locator(".jrn-d-pnl-pair")).toHaveCount(0);
+  for (const hidden of ["판 값", "비용", "산 뒤 5분"]) await expect(facts).not.toContainText(hidden);
+  await expect(fills.filter({ hasText: "매도" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "눈에 띄는 점" })).toHaveCount(0);
+
+  await slider.press("End");
+  await expect(head).toContainText("뒤 팔았습니다");
+  await expect(head.locator(".jrn-d-pnl-pair")).toBeVisible();
+  await expect(facts).toContainText("판 값");
+  await expect(fills.filter({ hasText: "매도" })).not.toHaveCount(0);
+});
+
+test("단축키는 매매를 오가고 메모로 옮기며, 단축키 창을 닫으면 연 자리로 초점이 돌아온다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  serveSessionMinuteBars(scenario);
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, RICH_DAYS, new Date("2026-11-02T20:00:00+09:00"));
+  const position = page.getByRole("group", { name: "거래 이동" });
+  await expect(page.getByTestId("journal-replay-play")).toBeEnabled();
+  await expect(position).toContainText("1 / 8");
+  await page.keyboard.press("j");
+  await expect(position).toContainText("2 / 8");
+  await page.keyboard.press("k");
+  await expect(position).toContainText("1 / 8");
+  const tf = page.getByRole("group", { name: "봉 주기" });
+  await page.keyboard.press("d");
+  await expect(tf.locator("[aria-pressed=true]")).toHaveText("일봉");
+  await page.keyboard.press("1");
+  await expect(tf.locator("[aria-pressed=true]")).toHaveText("1분");
+
+  const replayPlay = page.getByTestId("journal-replay-play");
+  await expect(replayPlay).toBeEnabled();
+  await page.keyboard.press(" ");
+  await expect(replayPlay).toHaveText("❚❚ 멈춤");
+  await page.keyboard.press(" ");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("journal-replay").getByRole("button", { name: "닫기" })).toHaveCount(0);
+
+  const dialog = page.getByTestId("journal-shortcuts-dialog");
+  const opener = page.getByTestId("journal-shortcuts");
+  await opener.click();
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await page.keyboard.press("?");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "닫기" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.keyboard.press("m");
+  await expect(page.getByRole("textbox", { name: /메모/ })).toBeFocused();
+  await page.keyboard.type("시험 메모");
+  await page.keyboard.press("Control+Enter");
+  await expect(position).not.toContainText("1 / 8");
+});
+
+test("종목 이름이 아주 길고 움직임 줄이기를 켜도 화면이 옆으로 넘치지 않는다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const longName = "아주긴이름의합성상장지수펀드커버드콜액티브월배당플러스(합성)".repeat(2);
+  const days = RICH_DAYS.map((day) => ({ ...day, executions: day.executions.map((fill) => (fill.code === "005930" ? { ...fill, name: longName } : fill)) }));
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, days);
+  await expect(page.getByTestId("journal-list-count")).toHaveText("거래 8건");
+  await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
+  for (const width of [1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalScroll(page);
+  }
+});
+
+const sameSlotDay = (count: number): readonly HistoryDayFixture[] => [
+  {
+    day: "2026-11-02",
+    executions: Array.from({ length: count }, (_, index) => {
+      const at = (seconds: string) => `09:${String(index % 25).padStart(2, "0")}:${seconds}`;
+      const base = { code: String(100_000 + index), name: `아주긴이름의시험종목${index}`, quantity: 1, venue: "krx" as const };
+      return [
+        { ...base, orderNo: `S${index}B`, side: "buy" as const, price: 10_000, time: at("10") },
+        { ...base, orderNo: `S${index}S`, side: "sell" as const, price: 10_100 + index, time: at("40") },
+      ];
+    }).flat(),
+  },
+];
+
+for (const count of [5, 12, 40]) {
+  test(`고른 매매 ${count}건은 잘리지 않고 목록 단추 두 개가 한 줄에 있다`, async ({ page, context, scenario, kiwoom, gateway }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await setupDirectJournal(page, context, scenario, kiwoom, gateway, sameSlotDay(count), new Date("2026-11-02T20:00:00+09:00"));
+    await page.getByTestId("journal-time-row-1").click();
+    const hits = page.getByTestId("journal-filtered-results");
+    await expect(hits.locator(".jrn-hit-trades button")).toHaveCount(Math.min(count, 12));
+    expect(await hits.locator(".jrn-hit-trades").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+    const showList = await hits.getByRole("button", { name: "목록에서 보기" }).boundingBox();
+    const clear = await hits.getByRole("button", { name: "조건 지우기" }).boundingBox();
+    expect(clear!.y).toBe(showList!.y);
+  });
+}
+
+for (const width of [1920, 1440, 1100]) {
+  test(`${width}px 시간 그래프의 이름표는 점과 다른 이름표를 가리지 않는다`, async ({ page, context, scenario, kiwoom, gateway }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await setupDirectJournal(page, context, scenario, kiwoom, gateway, [], JOURNAL_NOW);
+    await page.getByTestId("journal-enable-demo").click();
+    await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "월", exact: true }).click();
+    const chart = page.getByTestId("journal-chart-ribbon");
+    await expect(chart.locator("[data-ribbon-label]").first()).toBeVisible();
+    const collisions = await chart.evaluate((svg) => {
+      const rects = (selector: string) => [...svg.querySelectorAll(selector)].map((node) => ({ name: node.textContent, box: node.getBoundingClientRect() }));
+      const labels = rects("[data-ribbon-label]");
+      const others = [...labels, ...rects("[data-ribbon-dot]")];
+      return labels.flatMap((label, index) =>
+        others
+          .filter((other, at) => at !== index && label.box.left < other.box.right && other.box.left < label.box.right && label.box.top < other.box.bottom && other.box.top < label.box.bottom)
+          .map((other) => `${label.name} / ${other.name}`),
+      );
+    });
+    expect(collisions).toEqual([]);
   });
 }

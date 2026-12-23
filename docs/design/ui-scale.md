@@ -66,7 +66,7 @@
 | --- | --- |
 | 바탕 | 페이지와 둘레가 모두 `--page-bg`다([`pageRail.css`](../../web/src/features/page-rail/pageRail.css)). 페이지 안의 `--bg`도 이 값이고, 차트 작업 화면도 같은 값을 쓴다. 전역 `--bg`·`--surface`·`--chart-bg`는 그대로다. |
 | 폭 | 본문은 1656px까지 넓어지고 가운데에 놓인다. `fullWidth` 페이지도 같다. 페이지 제목 시작선은 본문 왼쪽 선과 같다. |
-| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커져, 같은 부품을 쓰는 소통 판은 판의 제목 크기를 지킨다. 홈 첫 구획의 문장(`.rv-headline`)만 `river.css`의 더 큰 크기와 굵기 600을 쓴다. |
+| 제목 | 페이지 `.page-frame-title` 28px · 구획 `.page-section-title` 24px · 구획 안 `.page-part-title` 18px, 모두 굵기 700이다. 페이지 제목과 본문 사이는 24px이다. 구획·작은 제목 클래스는 `.page-stage` 안에서만 커져, 같은 부품을 쓰는 소통 판은 판의 제목 크기를 지킨다. 매매 복기는 페이지 제목 옆에 `복기`·`수익 분석` 탭을 둔다(`PageFrame`의 `titleAside`). 홈 첫 구획의 문장(`.rv-headline`)만 `river.css`의 더 큰 크기와 굵기 600을 쓴다. |
 | 구획 | `.page-sections` 안에 `.page-section`을 쌓는다. 구획 사이는 여백 32px, 1px `--line` 가로선, 여백 24px이다. 게시판 글, 매매 복기, 백테스트 결과는 자기 간격을 쓰고, 여백은 선 위 24px, 아래 16~24px이다. 나란히 놓인 구획은 줄 위에 선 하나만 두고, 좁아져 쌓이면 구획마다 선을 둔다. |
 | 목록과 내용 | 두 칸을 `.page-split`으로 묶으면 사이에 1px `--line` 세로선이 선다. 목록 폭은 `--page-split-list`, 두 칸 사이는 `--page-split-gap`이다. 한 칸으로 줄면 선이 없다. 백테스트는 코드 편집 칸을 열면 결과 왼쪽에 24px 간격으로만 나누어 놓는다([ADR 0132](../adr/0132-backtest-page-reads-as-one-report-without-tabs.md)). |
 | 상자 | 면, 안쪽 여백, 테두리를 두지 않는다. 구획 안 묶음은 32px 간격으로 나눈다. |

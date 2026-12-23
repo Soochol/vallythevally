@@ -123,17 +123,19 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   setPeriodType: (type) =>
     set((s) => ({
       period: { type, anchor: s.period.anchor },
+      filters: { ...s.filters, day: null },
       periodGrain: defaultPeriodGrain(type),
       periodDrillStack: [],
     })),
 
   setPeriod: (period) =>
-    set({
+    set((s) => ({
+      filters: { ...s.filters, day: null },
       period,
       anchorTouched: true,
       periodGrain: defaultPeriodGrain(period.type),
       periodDrillStack: [],
-    }),
+    })),
 
   syncInitialAnchor: (day) =>
     set((s) =>
@@ -145,6 +147,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   stepPeriod: (dir, today) =>
     set((s) => ({
       period: { type: s.period.type, anchor: stepPeriodAnchor(s.period, dir, today) },
+      filters: { ...s.filters, day: null },
       anchorTouched: true,
       periodDrillStack: [],
     })),
@@ -152,6 +155,7 @@ export const useJournalStore = create<JournalStoreState>((set) => ({
   jumpToday: (today) =>
     set((s) => ({
       period: { type: s.period.type, anchor: today },
+      filters: { ...s.filters, day: null },
       anchorTouched: true,
       periodDrillStack: [],
     })),

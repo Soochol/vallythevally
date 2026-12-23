@@ -3,6 +3,7 @@ import type { DocumentKind } from "../api/generated/contract/DocumentKind";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
 import { DEFAULT_WATCH_PACK } from "../lib/watchPacks";
 import { FIRST_WATCH_GROUP_ID } from "../lib/watchlist";
+import { DEFAULT_UI_PREFS, parseUiState, toUiState } from "../persist/uiState";
 import { DocumentAdapter, monthsInRange } from "./documents";
 
 const NOW_MS = 1_800_000_000_000;
@@ -155,6 +156,41 @@ describe("단일 문서", () => {
     const res = await adapter.handle("/api/watchlists", init("GET"));
     expect(res.status).toBe(401);
     expect(await errorCode(res)).toBe("signed_out");
+  });
+});
+
+describe("계정 설정 문서의 매매 규칙", () => {
+  const rule = { id: "r1", on: true, kind: "stop", percent: 1.5 };
+  const settings = (patch: Partial<typeof DEFAULT_UI_PREFS>, revision: number) => ({ ...toUiState({ ...DEFAULT_UI_PREFS, ...patch }, {}), revision });
+  const rulesAfterReload = async (api: FakeApi) => {
+    const reloaded = new DocumentAdapter(api.fetch, compilesUnlessSmaa);
+    return parseUiState(await (await reloaded.handle("/api/ui-state", init("GET"))).json()).prefs;
+  };
+
+  test("저장한 규칙은 settings 문서에 남고 새로 열어도 그대로 읽힌다", async () => {
+    const { api, adapter } = setup();
+    expect((await adapter.handle("/api/ui-state", init("PUT", settings({ journalRules: [rule] }, 1)))).status).toBe(200);
+    expect(api.stored.get("settings/main")?.body).toMatchObject({ journalRules: [rule] });
+    expect((await rulesAfterReload(api)).journalRules).toEqual([rule]);
+  });
+
+  test("먼저 열어 둔 탭의 더 오래된 저장은 거절되어 다른 기기의 규칙이 남는다", async () => {
+    const { api, adapter } = setup();
+    await adapter.handle("/api/ui-state", init("GET"));
+    api.put("settings", "main", settings({ journalRules: [rule] }, 10));
+    const refused = await adapter.handle("/api/ui-state", init("PUT", settings({ theme: "light" }, 9)));
+    expect(await errorCode(refused)).toBe("stale_revision");
+    expect((await rulesAfterReload(api)).journalRules).toEqual([rule]);
+  });
+
+  test("먼저 열어 둔 탭이 나중에 저장하면 다른 설정처럼 규칙도 그 탭의 값이 된다", async () => {
+    const { api, adapter } = setup();
+    await adapter.handle("/api/ui-state", init("GET"));
+    api.put("settings", "main", settings({ journalRules: [rule], theme: "light" }, 10));
+    expect((await adapter.handle("/api/ui-state", init("PUT", settings({}, 11)))).status).toBe(200);
+    const prefs = await rulesAfterReload(api);
+    expect(prefs.journalRules).toEqual([]);
+    expect(prefs.theme).toBe(DEFAULT_UI_PREFS.theme);
   });
 });
 
