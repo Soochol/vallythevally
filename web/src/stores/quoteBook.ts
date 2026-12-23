@@ -64,6 +64,11 @@ interface ReceivedExpectedPrice extends ExpectedPrice {
   readonly stale: boolean;
 }
 
+interface LastTrade {
+  readonly quote: Quote;
+  readonly stale: boolean;
+}
+
 const sameShown = (a: WatchQuote, b: WatchQuote): boolean =>
   a.stale === b.stale && a.quote?.price === b.quote?.price && a.quote?.change === b.quote?.change && a.quote?.source === b.quote?.source;
 
@@ -166,7 +171,7 @@ export class QuoteBook {
   // 서버는 이 집합이 바뀔 때만 다시 보낸다. 줄이 빠졌다 들어와도 서버가 새로 알리기 전까지는 이 값이 맞다.
   private serverLimited = new Set<SymbolCode>();
   private readonly rows = new Map<SymbolCode, WatchQuote>();
-  private readonly lastTrades = new Map<SymbolCode, Quote>();
+  private readonly lastTrades = new Map<SymbolCode, LastTrade>();
   private readonly expectedPrices = new Map<SymbolCode, ReceivedExpectedPrice>();
   private readonly shown = new Map<SymbolCode, WatchQuote>();
   private readonly missingClose = new Set<SymbolCode>();
@@ -242,6 +247,10 @@ export class QuoteBook {
 
   get(code: SymbolCode): WatchQuote {
     return this.shown.get(code) ?? EMPTY;
+  }
+
+  lastTrade(code: SymbolCode): Quote | undefined {
+    return this.lastTrades.get(code)?.quote;
   }
 
   private tradeRow(code: SymbolCode): WatchQuote {
@@ -578,10 +587,18 @@ export class QuoteBook {
 
   private put(code: SymbolCode, row: WatchQuote): void {
     this.rows.set(code, row);
-    if (row.stale) this.lastTrades.delete(code);
-    else if (row.quote !== undefined && row.quote.source !== "expected") this.lastTrades.set(code, row.quote);
+    this.keepTrade(code, row);
     this.shown.set(code, this.shownRow(code, row));
     this.notify(code);
+  }
+
+  private keepTrade(code: SymbolCode, row: WatchQuote): void {
+    if (row.quote !== undefined && row.quote.source !== "expected") {
+      this.lastTrades.set(code, { quote: row.quote, stale: row.stale });
+      return;
+    }
+    const known = this.lastTrades.get(code);
+    if (known !== undefined && row.stale) this.lastTrades.set(code, { quote: known.quote, stale: true });
   }
 
   private expireExpectedPrices(): void {
@@ -603,7 +620,8 @@ export class QuoteBook {
   private shownRow(code: SymbolCode, row: WatchQuote): WatchQuote {
     const expected = this.expectedQuote(code, row.quote);
     if (expected === null && row.quote?.source !== "expected") return row;
-    const lastTrade = this.lastTrades.get(code);
+    const known = this.lastTrades.get(code);
+    const lastTrade = known?.stale === false ? known.quote : undefined;
     return {
       quote: expected ?? row.quote,
       limited: row.limited,

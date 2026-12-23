@@ -275,6 +275,38 @@ describe("동시호가 예상체결가", () => {
     trade(traded("08:55:01", 35_700, { source: "expected", volume: 0 }));
     expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, change: 700, source: "expected", volume: 1_000 }, lastTrade: last });
   });
+
+  test.each(["목록에서 빠지면", "시세 흐름이 다시 시작되면", "자리가 제한되면"] as const)("%s 마지막 체결은 살아 있는 값으로 주지 않지만 따로 물으면 준다", async (cause) => {
+    const { book, release, resync, limit, expected, trade } = await openBook();
+    const last = traded("08:49:59", 35_400);
+    trade(last);
+    expected("08:55:01", 35_700);
+    if (cause === "목록에서 빠지면") release();
+    else if (cause === "시세 흐름이 다시 시작되면") resync();
+    else limit([CODE]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(book.get(CODE)).toMatchObject({ quote: { source: "expected" }, stale: true });
+    expect(book.get(CODE).lastTrade).toBeUndefined();
+    expect(book.lastTrade(CODE)).toBe(last);
+  });
+
+  test("서버가 예상체결가를 시세로 보내는 로컬 모드에서 흐름이 다시 시작된 뒤 온 예상체결가는 옛 체결을 살리지 않는다", async () => {
+    const { book, resync, trade } = await openBook();
+    const last = traded("08:49:59", 35_400);
+    trade(last);
+    resync();
+    trade(traded("08:55:01", 35_700, { source: "expected", volume: 0 }));
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, source: "expected" }, stale: false });
+    expect(book.get(CODE).lastTrade).toBeUndefined();
+    expect(book.lastTrade(CODE)).toBe(last);
+  });
+
+  test("거래소를 바꾸면 마지막 체결을 잊는다", async () => {
+    const { book, trade } = await openBook();
+    trade(traded("08:49:59", 35_400));
+    book.setVenue("krx");
+    expect(book.lastTrade(CODE)).toBeUndefined();
+  });
 });
 
 const atMs = (clock: string, date = "2026-11-10"): number => Date.parse(`${date}T${clock}+09:00`);
