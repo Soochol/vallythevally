@@ -365,7 +365,7 @@ function claimOf(condition: BarCondition): Claim {
         else if (min !== undefined) extras.push(`종가가 기준봉 고가의 ${decimal(min)}% 이상 위`);
         else if (max !== undefined) extras.push(`종가가 기준봉 고가의 ${decimal(max)}% 이하 위`);
       }
-      const head = `${subject("고가")} ${bars(condition.n)} 신고거래량 봉 중 가장 최근 봉의 고가를 ${breakout}`;
+      const head = `${subject("고가")} 직전 ${bars(condition.n)} 중 거래량이 가장 많은 봉의 고가를 ${breakout}`;
       if (extras.length === 0) return { event: head };
       return { state: `${head}하고, ${extras.join(", ")}` };
     }

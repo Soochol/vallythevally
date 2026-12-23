@@ -996,7 +996,7 @@ async fn volume_percent_compares_with_the_previous_bar_across_periods_and_recent
 }
 
 #[tokio::test]
-async fn volume_pivot_breakout_compares_with_the_high_of_the_last_new_volume_high_bar() {
+async fn volume_pivot_breakout_compares_with_the_high_of_the_largest_volume_bar_before_it() {
     let days = fortnight();
     let pivot_volumes = |i: usize| match i {
         10 => 500,
@@ -1025,23 +1025,23 @@ async fn volume_pivot_breakout_compares_with_the_high_of_the_last_new_volume_hig
 
     let today = api.result(&run("D", 1, 4)).await;
     assert_eq!(today["excluded"], excluded(1, 0), "N=4는 5봉이 필요해 3봉 종목은 상장 기간 부족이다");
-    assert_eq!(hits(&today), [hit("200010", days[14])], "기준봉(10일, 고가 120)보다 오늘 고가 121이 높다. 200030의 120은 같을 뿐이라 돌파가 아니다");
+    assert_eq!(hits(&today), [hit("200010", days[14]), hit("200050", days[14])], "기준봉(10일, 고가 120)보다 오늘 고가 121이 높다. 200030의 120은 같을 뿐이라 돌파가 아니다. 거래량이 줄기만 하는 200050의 기준봉은 앞 4봉 가운데 가장 이른 봉이다");
 
-    assert_eq!(hits(&api.result(&run("D", 2, 4)).await), [hit("200010", days[14])]);
-    assert_eq!(hits(&api.result(&run("D", 3, 4)).await), [hit("200010", days[14]), hit("200020", days[12])], "200020은 12일 고가 125가 기준봉 고가 120을 넘었다");
+    assert_eq!(hits(&api.result(&run("D", 2, 4)).await), [hit("200010", days[14]), hit("200050", days[14])]);
+    assert_eq!(hits(&api.result(&run("D", 3, 4)).await), [hit("200010", days[14]), hit("200050", days[14]), hit("200020", days[12])], "200020은 12일 고가 125가 기준봉 고가 120을 넘었다");
     assert_eq!(
         hits(&api.result(&run("D", 6, 4)).await),
-        [hit("200010", days[14]), hit("200020", days[12]), hit("200030", days[10])],
-        "200030은 10일 고가 120이 그 앞의 기준봉(고가 100)을 넘었다. 거래량이 줄기만 하는 200050에는 기준봉이 없다"
+        [hit("200010", days[14]), hit("200050", days[14]), hit("200020", days[12]), hit("200030", days[10])],
+        "200030은 10일 고가 120이 그 앞의 기준봉(고가 100)을 넘었다"
     );
 
     let previous_bar = api.result(&run("D", 1, 1)).await;
     assert_eq!(previous_bar["excluded"], excluded(0, 0), "N=1은 2봉이면 판정한다");
-    assert_eq!(hits(&previous_bar), [hit("200010", days[14]), hit("200020", days[14]), hit("200030", days[14]), hit("200050", days[14])], "N=1은 모든 봉이 신고 봉이라 직전 봉 고가와 견준다");
+    assert_eq!(hits(&previous_bar), [hit("200010", days[14]), hit("200020", days[14]), hit("200030", days[14]), hit("200050", days[14])], "N=1은 직전 봉이 기준봉이라 직전 봉 고가와 견준다");
 
     let weekly = api.result(&run("W", 1, 2)).await;
     assert_eq!(weekly["excluded"], excluded(1, 0));
-    assert_eq!(hits(&weekly), [hit("200010", day(2026, 11, 2)), hit("200020", day(2026, 11, 2)), hit("200030", day(2026, 11, 2))], "주 거래량이 앞 주와 같거나 큰 지난주가 기준봉이고, 거래량이 줄기만 하는 200050은 기준봉이 없다");
+    assert_eq!(hits(&weekly), [hit("200010", day(2026, 11, 2)), hit("200020", day(2026, 11, 2)), hit("200030", day(2026, 11, 2)), hit("200050", day(2026, 11, 2))], "이번 주 고가가 앞 2주 가운데 주 거래량이 가장 많은 주의 고가를 넘었다");
 }
 
 fn picks(result: &Value, code: &str) -> bool {
@@ -1099,16 +1099,16 @@ async fn decimal_parameters_meet_their_exact_boundary_and_the_floats_beside_it_f
 }
 
 #[tokio::test]
-async fn a_surge_needs_a_value_above_zero_even_when_the_bars_before_average_zero() {
+async fn a_surge_needs_the_bars_before_to_average_above_zero() {
     let days = fortnight();
-    let traded = |code: &str, today: u64| stock(code, days.iter().enumerate().map(|(i, &d)| KrxBar { traded_million_won: if i == 14 { today } else { 0 }, ..bar(d, 100, 100) }).collect());
-    let session = loaded(KrxMarket { days: days.clone(), stocks: vec![traded("200010", 0), traded("200020", 1)] }).await;
+    let traded = |code: &str, before: u64, today: u64| stock(code, days.iter().enumerate().map(|(i, &d)| KrxBar { traded_million_won: if i == 14 { today } else { before }, ..bar(d, 100, 100) }).collect());
+    let session = loaded(KrxMarket { days: days.clone(), stocks: vec![traded("200010", 0, 0), traded("200020", 0, 1), traded("200030", 1, 3)] }).await;
     let api = &session.api;
     for n in [1, 5] {
         assert_eq!(
             hits(&api.result(&every(vec![surge("D", 1, "traded_value", n, 3.0)])).await),
-            [hit("200020", days[14])],
-            "n={n}: 거래대금 0백만 원이 이어진 200010은 오늘도 0이라 급증이 아니고, 0에서 1백만 원이 된 200020은 급증이다"
+            [hit("200030", days[14])],
+            "n={n}: 직전 평균이 0백만 원인 200010과 200020은 견줄 평균이 없어 급증이 아니고, 1에서 3백만 원이 된 200030은 급증이다"
         );
     }
 }

@@ -1,4 +1,3 @@
-#[cfg(test)]
 use std::collections::VecDeque;
 
 use super::exact::{Decimal, Exact};
@@ -26,105 +25,55 @@ pub(super) struct PivotBreakoutOptions {
 }
 
 impl PivotBreakoutOptions {
-    pub(super) const fn has_options(&self) -> bool {
-        self.streak.is_some()
-            || self.within.is_some()
-            || self.close_min_pct.is_some()
-            || self.close_max_pct.is_some()
+    fn streak_bars(&self) -> usize {
+        self.streak.unwrap_or(1) as usize
     }
-}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct PivotPoint {
-    pub(super) idx: usize,
-    pub(super) high: u128,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct PivotBreakoutState {
-    pub(super) pivot: Option<PivotPoint>,
-    pub(super) pending_pivot: Option<PivotPoint>,
-    pub(super) run_len: u32,
-    pub(super) run_first_idx: Option<usize>,
-}
-
-impl PivotBreakoutState {
-    pub(super) fn preview_matches(
-        &self,
-        options: &PivotBreakoutOptions,
-        bar_idx: usize,
-        high: u128,
-        close: u128,
-    ) -> bool {
-        let Some(pivot) = self.pivot else {
-            return false;
-        };
-        if high <= pivot.high {
-            return false;
-        }
-        let next_run_len = self.run_len.saturating_add(1);
-        let next_first_idx = self.run_first_idx.unwrap_or(bar_idx);
-        let streak_ok = next_run_len >= options.streak.unwrap_or(1);
-        let within_ok = options.within.is_none_or(|w| next_first_idx.saturating_sub(pivot.idx) <= w as usize);
-        let close_ok = (options.close_min_pct.is_none() && options.close_max_pct.is_none())
-            || (pivot.high > 0
+    pub(super) fn breaks_out(&self, bar: usize, pivot: usize, high: impl Fn(usize) -> u128, close: u128) -> bool {
+        let pivot_high = high(pivot);
+        let streak_first = bar + 1 - self.streak_bars();
+        let first_allowed = self.within.map_or(streak_first, |within| streak_first.min(pivot + within as usize));
+        let close_ok = (self.close_min_pct.is_none() && self.close_max_pct.is_none())
+            || (pivot_high > 0
                 && within(
-                    Exact::new(close < pivot.high, close.abs_diff(pivot.high) * 100, 0),
-                    options.close_min_pct,
-                    options.close_max_pct,
-                    pivot.high,
+                    Exact::new(close < pivot_high, close.abs_diff(pivot_high) * 100, 0),
+                    self.close_min_pct,
+                    self.close_max_pct,
+                    pivot_high,
                 ));
-        streak_ok && within_ok && close_ok
+        close_ok && (first_allowed..=bar).rev().all(|i| high(i) > pivot_high)
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub(super) struct PivotWindow {
+    volumes: VecDeque<(usize, u128)>,
+}
+
+impl PivotWindow {
+    pub(super) fn slide_to(&mut self, options: &PivotBreakoutOptions, bar: usize, volume: impl Fn(usize) -> u128) {
+        let Some(entering) = bar.checked_sub(options.streak_bars()) else {
+            return;
+        };
+        let entering_volume = volume(entering);
+        while self.volumes.back().is_some_and(|&(_, earlier)| earlier <= entering_volume) {
+            self.volumes.pop_back();
+        }
+        self.volumes.push_back((entering, entering_volume));
+        while self.volumes.front().is_some_and(|&(i, _)| entering - i >= options.n as usize) {
+            self.volumes.pop_front();
+        }
     }
 
-    pub(super) fn step(
-        &mut self,
-        options: &PivotBreakoutOptions,
-        bar_idx: usize,
-        high: u128,
-        close: u128,
-        is_new_volume_high: bool,
-    ) -> bool {
-        let breaking_out = self.pivot.is_some_and(|p| high > p.high);
-        let hit = if breaking_out {
-            self.preview_matches(options, bar_idx, high, close)
-        } else {
-            false
-        };
-        let required_streak = options.streak.unwrap_or(1);
-        if breaking_out {
-            let next_run_len = self.run_len.saturating_add(1);
-            let next_first_idx = self.run_first_idx.unwrap_or(bar_idx);
-            if options.has_options() && next_run_len < required_streak {
-                self.run_len = next_run_len;
-                self.run_first_idx = Some(next_first_idx);
-                if is_new_volume_high {
-                    self.pending_pivot = Some(PivotPoint { idx: bar_idx, high });
-                }
-            } else if is_new_volume_high {
-                self.pivot = Some(PivotPoint { idx: bar_idx, high });
-                self.pending_pivot = None;
-                self.run_len = 0;
-                self.run_first_idx = None;
-            } else if let Some(pending) = self.pending_pivot.take() {
-                self.pivot = Some(pending);
-                self.run_len = 0;
-                self.run_first_idx = None;
-            } else {
-                self.run_len = next_run_len;
-                self.run_first_idx = Some(next_first_idx);
-            }
-        } else {
-            self.run_len = 0;
-            self.run_first_idx = None;
-            if is_new_volume_high {
-                self.pivot = Some(PivotPoint { idx: bar_idx, high });
-                self.pending_pivot = None;
-            } else if let Some(pending) = self.pending_pivot.take() {
-                self.pivot = Some(pending);
-            }
+    pub(super) fn pivot_for(&self, options: &PivotBreakoutOptions, bar: usize) -> Option<usize> {
+        if bar + 1 < options.n as usize + options.streak_bars() {
+            return None;
         }
-        hit
+        self.volumes.front().map(|&(i, _)| i)
+    }
+
+    pub(super) fn heap_bytes(&self) -> usize {
+        self.volumes.capacity() * size_of::<(usize, u128)>()
     }
 }
 
@@ -242,16 +191,12 @@ impl Line {
                 let volume = &series.column(BarField::Volume)[..end];
                 let high = &series.column(BarField::High)[..end];
                 let close = &series.column(BarField::Close)[..end];
-                let mut state = PivotBreakoutState::default();
-                let mut last = None;
-                for i in 0..cells.len() {
-                    let is_new_vol_high = full_window(i, options.n)
-                        && volume[i + 1 - options.n as usize..i].iter().all(|&earlier| earlier <= volume[i]);
-                    if state.step(&options, i, high[i], close[i], is_new_vol_high) && i >= recent {
-                        last = Some(i);
-                    }
-                }
-                last
+                (recent..cells.len()).rev().find(|&i| {
+                    let Some(streak_first) = (i + 1).checked_sub(options.streak_bars()) else { return false };
+                    let Some(window_first) = streak_first.checked_sub(options.n as usize) else { return false };
+                    let Some(pivot) = (window_first..streak_first).max_by_key(|&j| (volume[j], j)) else { return false };
+                    options.breaks_out(i, pivot, |j| high[j], close[i])
+                })
             }
             Kind::Indicator(ref indicator) => indicator.last_candidate(series, recent, end),
             Kind::QuoteWall { side, basis, test, min_wall_won } => {
@@ -414,6 +359,10 @@ fn window_extremes(values: &[u128], n: usize, recent: usize, extreme: Extreme) -
     best
 }
 
+pub(super) fn surges(value: u128, n: usize, sum_before: u128, times: Decimal) -> bool {
+    sum_before > 0 && Exact::new(false, value * n as u128, 0) >= times.times(sum_before)
+}
+
 #[cfg(test)]
 fn last_surge(values: &[u128], n: usize, recent: usize, times: Decimal) -> Option<usize> {
     let first = recent.max(n);
@@ -426,7 +375,7 @@ fn last_surge(values: &[u128], n: usize, recent: usize, times: Decimal) -> Optio
         if i > first {
             before = before + values[i - 1] - values[i - 1 - n];
         }
-        if values[i] > 0 && Exact::new(false, values[i] * n as u128, 0) >= times.times(before) {
+        if surges(values[i], n, before, times) {
             last = Some(i);
         }
     }
@@ -572,7 +521,7 @@ mod tests {
     const PIVOT_THEN_BREAKOUT: [(u128, u128); 8] = [(10, 1), (11, 2), (12, 3), (20, 10), (15, 4), (19, 3), (21, 2), (18, 1)];
 
     #[test]
-    fn volume_pivot_breakout_checks_only_the_recent_bars_against_the_last_pivot_high() {
+    fn volume_pivot_breakout_checks_only_the_recent_bars_against_the_pivot_high() {
         let data = pivot_series(&PIVOT_THEN_BREAKOUT);
         assert_eq!(pivot_line(1, 4).last_candidate(&data), None);
         assert_eq!(pivot_line(2, 4).last_candidate(&data), Some(60));
@@ -585,7 +534,7 @@ mod tests {
     }
 
     #[test]
-    fn volume_pivot_breakout_accepts_equal_volume_as_a_new_pivot() {
+    fn volume_pivot_breakout_takes_the_later_bar_of_equal_volumes() {
         let data = pivot_series(&[(10, 1), (11, 2), (12, 3), (20, 10), (18, 10), (19, 3)]);
         assert_eq!(pivot_line(1, 4).last_candidate(&data), Some(50));
         let strictly_greater_would_keep_the_older_pivot = pivot_series(&[(10, 1), (11, 2), (12, 3), (20, 10), (18, 9), (19, 3)]);
@@ -593,12 +542,12 @@ mod tests {
     }
 
     #[test]
-    fn volume_pivot_breakout_needs_the_preceding_bars_and_a_pivot() {
+    fn volume_pivot_breakout_needs_the_preceding_bars() {
         let too_few_before_the_peak = pivot_series(&[(10, 1), (11, 2), (12, 10), (13, 3)]);
         assert_eq!(pivot_line(4, 4).last_candidate(&too_few_before_the_peak), None);
         assert_eq!(pivot_line(4, 3).last_candidate(&too_few_before_the_peak), Some(30));
-        let never_a_pivot = pivot_series(&[(1, 9), (2, 8), (3, 7), (4, 6), (5, 5), (6, 4)]);
-        assert_eq!(pivot_line(6, 4).last_candidate(&never_a_pivot), None);
+        let falling_volume = pivot_series(&[(1, 9), (2, 8), (3, 7), (4, 6), (5, 5), (6, 4)]);
+        assert_eq!(pivot_line(1, 4).last_candidate(&falling_volume), Some(50));
         assert_eq!(pivot_line(1, 4).last_candidate(&pivot_series(&[(10, 5)])), None);
     }
 
@@ -700,29 +649,14 @@ mod tests {
     }
 
     #[test]
-    fn volume_pivot_breakout_state_preview_matches_step() {
-        let options = PivotBreakoutOptions {
-            n: 3,
-            streak: Some(2),
-            within: Some(3),
-            close_min_pct: Decimal::of(-2.0),
-            close_max_pct: Decimal::of(15.0),
-        };
-        let mut state = PivotBreakoutState::default();
-        assert!(!state.step(&options, 0, 1_000, 1_000, false));
-        assert!(!state.step(&options, 1, 1_100, 1_100, false));
-        assert!(!state.step(&options, 2, 10_000, 9_800, true));
-        assert!(!state.step(&options, 3, 9_500, 9_400, false));
-        assert!(!state.preview_matches(&options, 4, 10_200, 10_100));
-        assert!(!state.step(&options, 4, 10_200, 10_100, true));
-        assert!(state.preview_matches(&options, 5, 10_500, 11_000));
-        assert!(!state.preview_matches(&options, 5, 10_500, 11_600));
-        assert!(!state.preview_matches(&options, 5, 10_000, 10_000));
-        assert!(state.step(&options, 5, 10_500, 11_000, false));
+    fn volume_pivot_breakout_ignores_a_larger_volume_older_than_the_window() {
+        let bars = [(100, 1), (120, 900), (110, 100), (105, 500), (103, 200), (102, 150), (101, 100), (108, 50)];
+        assert_eq!(pivot_line(1, 4).last_candidate(&pivot_series(&bars)), Some(70));
+        assert_eq!(pivot_line(1, 6).last_candidate(&pivot_series(&bars)), None);
     }
 
     #[test]
-    fn volume_pivot_breakout_unfreezes_pivot_across_uptrending_cycles() {
+    fn volume_pivot_breakout_moves_to_a_later_pivot_across_uptrending_cycles() {
         let options = PivotBreakoutOptions {
             n: 4,
             streak: Some(2),
@@ -744,22 +678,10 @@ mod tests {
         assert_eq!(pivot_line_with(1, options).last_candidate(&pivot_series_with_close(&bars[..6])), Some(50));
         assert_eq!(pivot_line_with(1, options).last_candidate(&pivot_series_with_close(&bars[..8])), None);
         assert_eq!(pivot_line_with(1, options).last_candidate(&pivot_series_with_close(&bars)), Some(80));
-
-        let mut state = PivotBreakoutState::default();
-        assert!(!state.step(&options, 3, 10_000, 9_800, true));
-        assert!(!state.step(&options, 4, 10_500, 10_300, false));
-        assert!(state.step(&options, 5, 11_000, 10_800, false));
-        assert!(!state.step(&options, 6, 20_000, 19_800, true));
-        assert_eq!(state.pivot, Some(PivotPoint { idx: 6, high: 20_000 }));
-        assert_eq!(state.pending_pivot, None);
-        assert_eq!(state.run_len, 0);
-        assert_eq!(state.run_first_idx, None);
-        assert!(!state.step(&options, 7, 20_500, 20_300, false));
-        assert!(state.step(&options, 8, 21_000, 20_800, false));
     }
 
     #[test]
-    fn volume_pivot_breakout_promotes_pending_t1_pivot_on_streak_hit_or_break() {
+    fn volume_pivot_breakout_streak_keeps_the_pivot_chosen_before_its_first_bar() {
         let options = PivotBreakoutOptions {
             n: 4,
             streak: Some(2),
@@ -767,30 +689,6 @@ mod tests {
             close_min_pct: None,
             close_max_pct: None,
         };
-
-        let mut on_hit = PivotBreakoutState::default();
-        assert!(!on_hit.step(&options, 3, 10_000, 9_800, true));
-        assert!(!on_hit.step(&options, 4, 11_000, 10_800, true));
-        assert_eq!(on_hit.pivot, Some(PivotPoint { idx: 3, high: 10_000 }));
-        assert_eq!(on_hit.pending_pivot, Some(PivotPoint { idx: 4, high: 11_000 }));
-        assert!(on_hit.step(&options, 5, 10_500, 10_400, false));
-        assert_eq!(on_hit.pivot, Some(PivotPoint { idx: 4, high: 11_000 }));
-        assert_eq!(on_hit.pending_pivot, None);
-        assert_eq!(on_hit.run_len, 0);
-        assert_eq!(on_hit.run_first_idx, None);
-        assert!(!on_hit.step(&options, 6, 10_800, 10_700, false));
-
-        let mut on_fail = PivotBreakoutState::default();
-        assert!(!on_fail.step(&options, 3, 10_000, 9_800, true));
-        assert!(!on_fail.step(&options, 4, 11_000, 10_800, true));
-        assert!(!on_fail.step(&options, 5, 9_500, 9_400, false));
-        assert_eq!(on_fail.pivot, Some(PivotPoint { idx: 4, high: 11_000 }));
-        assert_eq!(on_fail.pending_pivot, None);
-        assert_eq!(on_fail.run_len, 0);
-        assert_eq!(on_fail.run_first_idx, None);
-        assert!(!on_fail.step(&options, 6, 10_500, 10_400, false));
-        assert!(!on_fail.step(&options, 7, 11_500, 11_400, false));
-        assert!(on_fail.step(&options, 8, 12_000, 11_900, false));
 
         let failed_t2_bars = [
             (10, 10, 1),

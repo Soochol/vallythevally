@@ -66,7 +66,7 @@ test("모든 조건 종류의 문장 숫자 편집을 저장하고 마지막 줄
     ["신고거래대금", "신고거래대금 기간", "3", { kind: "new_high", field: "traded_value", n: 3 }],
     ["거래 급증", "배수", "2", { kind: "surge", times: 2 }],
     ["거래량 %", "거래량 %", "250", { kind: "volume_percent", minPct: 250 }],
-    ["거래량 기준봉 고가 돌파", "신고 기간", "7", { kind: "volume_pivot_breakout", period: "D", recentBars: 1, n: 7 }],
+    ["거래량 기준봉 고가 돌파", "기준봉 기간", "7", { kind: "volume_pivot_breakout", period: "D", recentBars: 1, n: 7 }],
     ["이평 위치", "이평 기간", "7", { kind: "ma_position", length: 7 }],
     ["이평 배열", "이평 1", "6", { kind: "ma_alignment", lengths: [6, 20, 60, 120] }],
     ["이평 교차", "짧은 이평", "6", { kind: "ma_cross", fast: 6 }],
@@ -87,7 +87,7 @@ test("모든 조건 종류의 문장 숫자 편집을 저장하고 마지막 줄
       if (label === "기간 내 거래량") await expectSentence(editor, 1, "기간 내 거래량 일봉 최근 5봉 이내에 거래량이 200,000주 이상인 봉이 있다");
       if (label === "기간 내 거래대금") await expectSentence(editor, 1, "기간 내 거래대금 일봉 최근 5봉 이내에 거래대금이 1,000억 원 이상인 봉이 있다");
       if (expected.kind === "volume_percent") await expectSentence(editor, 1, "거래량 % 일봉 최근 1봉 이내에 전일대비 거래량 200% 이상인 봉이 있다");
-      if (expected.kind === "volume_pivot_breakout") await expectSentence(editor, 1, "거래량 기준봉 고가 돌파 일봉 최근 1봉 이내에 고가가 4일 신고거래량 봉 중 가장 최근 봉의 고가를 돌파한 봉이 있다");
+      if (expected.kind === "volume_pivot_breakout") await expectSentence(editor, 1, "거래량 기준봉 고가 돌파 일봉 최근 1봉 이내에 고가가 직전 4일 중 거래량이 가장 많은 봉의 고가를 돌파한 봉이 있다");
       await setNumber(editor, `조건 1 ${field}`, value);
       await editor.getByRole("button", { name: "저장", exact: true }).click();
       await savedEditor(editor);
