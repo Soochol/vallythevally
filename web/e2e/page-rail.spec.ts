@@ -131,8 +131,8 @@ test("옆 막대는 아이콘만 보이고 이름은 마우스를 올리거나 �
   await rail(page).getByRole("button", { name: /^소식/ }).hover();
   await expect(tip).toHaveText("소식");
 
-  await page.goto("/market");
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await page.goto("/home");
+  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
   await page.mouse.move(400, 400);
   await expect(tip).toHaveCount(0);
   await railLink(page, "홈").focus();
