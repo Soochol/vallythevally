@@ -15,6 +15,7 @@ export interface ResolvedChatSymbol {
   readonly info: SymbolInfo;
   readonly changeRate: number | null;
   readonly tone: QuoteRateTone;
+  readonly expected: boolean;
 }
 
 export interface ChatMentionTokens {
@@ -147,6 +148,7 @@ export function useChatSymbolQuotes(
         info,
         changeRate,
         tone: quoteRateTone(changeRate),
+        expected: quote?.source === "expected",
       });
     }
     return result;

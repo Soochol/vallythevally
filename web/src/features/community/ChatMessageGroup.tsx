@@ -3,6 +3,7 @@ import type { ChatAuthorSanctionItem, ChatMessageItem } from "../../api/communit
 import { formatPercent } from "../../lib/format";
 import { MoreIcon, ReplyIcon, ThumbsUpIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
+import { ExpectedMark } from "../phone-ui/PhoneStockRow";
 import { ChatAvatar } from "./ChatAvatar";
 import {
   type ChatGroupItem,
@@ -47,6 +48,7 @@ function ChatRichText({
             {resolved.changeRate !== null && (
               <span className="ch-sym-rate num" data-tone={resolved.tone}>
                 {formatPercent(resolved.changeRate)}
+                {resolved.expected && <ExpectedMark />}
               </span>
             )}
           </button>
