@@ -38,7 +38,6 @@
   flex-direction: column;
 }
 
-.jrn-mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .jrn-up { color: var(--up); }
 .jrn-dn { color: var(--down); }
 .jrn-mute { color: var(--text-3); }

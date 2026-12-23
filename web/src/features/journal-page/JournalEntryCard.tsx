@@ -276,7 +276,7 @@ export function JournalEntryCard({ trade, reading, status, requested, afterCost,
       </div>
     </section>
   );
-  if (status === "demo") return message("데모 매매에는 진입 자리 자료가 없습니다.");
+  if (status === "demo") return message("예시 매매에는 진입 자리 자료가 없습니다.");
   if (!requested) {
     return message(
       "매수 체결 순간의 일봉·분봉·호가 자리를 봅니다.",

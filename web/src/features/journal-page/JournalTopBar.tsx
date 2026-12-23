@@ -1,6 +1,7 @@
 import { Segmented } from "../ui/Segmented";
 import { Select } from "../menu/Select";
-import { formatCompactWon, formatPct, toneClass } from "./journalEngine";
+import { formatWon, toneClass } from "./journalEngine";
+import { useBandHidden } from "./useBandHidden";
 import { useJournalStore } from "./journalStore";
 import { DEFAULT_TAGS, type JournalFilterKey, type JournalSummary } from "./journalTypes";
 
@@ -46,8 +47,9 @@ export function JournalTopBar({
   const setDemoMode = useJournalStore((s) => s.setDemoMode);
   const tone = toneClass(summary.net);
   const left = tradeCount - reviewedCount;
+  const { header, bandHidden } = useBandHidden();
   return (
-    <header className="jrn-top">
+    <header ref={header} className="jrn-top">
       <div className="jrn-top-inner">
         <Segmented
           label="기간 단위"
@@ -114,13 +116,11 @@ export function JournalTopBar({
         {demoMode && (
           <button type="button" className="jrn-txt-btn" onClick={() => setDemoMode(false)}>예시 닫기</button>
         )}
-        <div className="jrn-quiet-summary" data-testid="journal-quiet-summary">
-          <span>{`${summary.count}건`}</span>
-          <span>·</span>
-          <span>{`${summary.wins}승 ${summary.losses}패`}</span>
-          <span>·</span>
-          <b className={tone ? `jrn-${tone}` : ""}>{`${formatCompactWon(summary.net)} (${formatPct(summary.retPct)})`}</b>
-        </div>
+        {bandHidden && (
+          <div className="jrn-quiet-summary" data-testid="journal-quiet-summary">
+            <b className={tone ? `jrn-${tone}` : ""}>{`${formatWon(summary.net)}원`}</b>
+          </div>
+        )}
         {tradeCount > 0 && (
           <div className="jrn-progress" data-testid="journal-review-progress">
             <span>{`복기 ${reviewedCount}/${tradeCount}`}</span>

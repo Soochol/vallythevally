@@ -202,7 +202,6 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
         <article className="jrn-v2-card" data-testid="journal-where-time-card">
           <div className="jrn-v2-card-hd">
             <div className="jrn-v2-card-title-col">
-              <span className="jrn-v2-kicker">매매시간</span>
               <h3 className="page-section-title">언제 벌고 잃나</h3>
               <ConclusionText segments={timeConclusion} testId="journal-where-time-conclusion" />
             </div>
@@ -277,10 +276,9 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
           <div className="jrn-v2-card-hd">
             <div className="jrn-v2-card-title-col">
               <div className="jrn-v2-kicker-row">
-                <span className="jrn-v2-kicker">진입방식</span>
                 {isSmallStyleSample && styleTrades.length > 0 && (
                   <span className="jrn-v2-thin-pill" data-testid="journal-where-style-auto-note">
-                    {`표본 ${STYLE_QUAD_MIN_TRADES}건 미만 · 분포 스트립 기본 표시`}
+                    {`매매가 ${STYLE_QUAD_MIN_TRADES}건보다 적어 분포로 보입니다`}
                   </span>
                 )}
               </div>
@@ -416,7 +414,6 @@ export function JournalWhereSection({ periodTrades, patternIndex, filteredListCo
         <article className="jrn-v2-card" data-testid="journal-where-hold-card">
           <div className="jrn-v2-card-hd">
             <div className="jrn-v2-card-title-col">
-              <span className="jrn-v2-kicker">보유기간</span>
               <h3 className="page-section-title">얼마나 들고 있을 때 벌고 잃나</h3>
               <ConclusionText segments={holdConclusion} testId="journal-where-hold-conclusion" />
             </div>

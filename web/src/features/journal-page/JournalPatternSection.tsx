@@ -377,7 +377,7 @@ export function JournalPatternSection({ periodTrades, pattern, filteredListCount
       </p>
 
       {pattern.status === "demo" ? (
-        <div className="jrn-v2-card jrn-pt-state" data-testid="journal-pattern-state">데모 매매에는 진입 자리 자료가 없습니다.</div>
+        <div className="jrn-v2-card jrn-pt-state" data-testid="journal-pattern-state">예시 매매에는 진입 자리 자료가 없습니다.</div>
       ) : pattern.status === "error" ? (
         <div className="jrn-v2-card jrn-pt-state" data-testid="journal-pattern-state">
           진입 자리를 불러오지 못했습니다.

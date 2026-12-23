@@ -801,7 +801,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       {legend !== null && (
         <div className="jrn-chart-legend">
           <span>{tfName}</span>
-          <span className="jrn-mono">{legend.dateLabel}</span>
+          <span>{legend.dateLabel}</span>
           <span>시<b>{formatWon(legend.o, false)}</b></span>
           <span>고<b className="jrn-up">{formatWon(legend.h, false)}</b></span>
           <span>저<b className="jrn-dn">{formatWon(legend.l, false)}</b></span>

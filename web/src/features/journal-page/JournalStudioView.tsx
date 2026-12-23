@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
-import { Segmented } from "../ui/Segmented";
 import { FilteredResults } from "./FilteredResults";
 import { FillsTable } from "./FillsTable";
 import { JournalCandleChart } from "./JournalCandleChart";
@@ -9,14 +8,12 @@ import { JournalForensicsPanel } from "./JournalForensicsPanel";
 import { JournalSummaryBand } from "./JournalSummaryBand";
 import { JournalTopBar } from "./JournalTopBar";
 import { MEMO_INPUT_ID, MemoPanel } from "./MemoPanel";
+import { Observations } from "./Observations";
 import {
   activeFilterTokens,
   autoTfForTrades,
   buildDaySymbolGroups,
   clamp,
-  dayShortLabel,
-  formatCompactWon,
-  formatHoldDuration,
   formatMinutes,
   formatPct,
   formatPeriodLabel,
@@ -30,7 +27,6 @@ import {
 } from "./journalEngine";
 import { useJournalStore } from "./journalStore";
 import {
-  JOURNAL_TFS,
   type JournalBar,
   type JournalFill,
   type JournalNote,
@@ -42,9 +38,10 @@ import { JournalPatternSection, type JournalPatternData } from "./JournalPattern
 import { JournalWhereSection } from "./JournalWhereSection";
 import { ReplayBar } from "./replay/ReplayBar";
 import { useReplay } from "./replay/useReplay";
-import { isReviewed, nextUnreviewed, observations, pnlBuckets } from "./review";
+import { isReviewed, matchesQuick, nextUnreviewed, observations, pnlBuckets } from "./review";
 import { JournalRulesSection } from "./rules/JournalRulesSection";
 import { ShortcutsDialog } from "./ShortcutsDialog";
+import { TradeDetailHead, TradeFacts } from "./TradeDetail";
 import { TradeList } from "./TradeList";
 import type { NoteSaveState } from "./usePublicJournalNotes";
 import { useStudioShortcuts } from "./useStudioShortcuts";
@@ -315,20 +312,10 @@ export function JournalStudioView({
     replayStep: replay.active ? replay.step : null,
   });
 
-  const detailMeta = useMemo(() => {
-    if (resolved === null) return "";
-    if (resolved.kind === "group") {
-      const g = resolved.group;
-      const venueTag = g.hasNxt ? "NXT · " : "";
-      return `${g.code} · ${venueTag}${dayShortLabel(g.day)} ${formatMinutes(g.earliestEntryMin)}–${formatMinutes(g.latestExitMin)}`;
-    }
-    const t = resolved.trade;
-    const venueTag = t.venue === "nxt" ? "NXT · " : "";
-    const span = t.swing
-      ? `${dayShortLabel(t.entryDay)} ${formatMinutes(t.entryMin)} → ${dayShortLabel(t.exitDay)} ${formatMinutes(t.exitMin)}`
-      : `${dayShortLabel(t.exitDay)} ${formatMinutes(t.entryMin)}–${formatMinutes(t.exitMin)}`;
-    return `${t.code} · ${venueTag}${span}`;
-  }, [resolved]);
+  const positionIndex = ordered.findIndex((trade) => trade.id === selectedTrade?.id);
+  const position = positionIndex < 0 || ordered.length < 2
+    ? null
+    : { index: positionIndex, count: ordered.length, onStep: (step: -1 | 1) => selectTrade(ordered[positionIndex + step]!.id) };
 
   return (
     <div ref={rootRef} className="jrn-shell">
@@ -364,6 +351,7 @@ export function JournalStudioView({
             count={visibleList.length}
             sort={sort}
             quick={quick}
+            quickCount={(value) => filteredTrades.filter((trade) => matchesQuick(trade, value, reviewed)).length}
             activeKey={activeGroup?.key ?? null}
             showDayHeaders={showDayHeaders}
             singleDay={range[0] === range[1]}
@@ -385,30 +373,7 @@ export function JournalStudioView({
               <div className="jrn-detail-empty">거래를 선택하면 차트와 체결 내역이 표시됩니다</div>
             ) : (
               <>
-                <div className="jrn-d-head">
-                  <div className="jrn-d-title">
-                    <b className="page-section-title" data-testid="journal-detail-name">{activeGroup.name}</b>
-                    <span className="jrn-code jrn-mono">{detailMeta}</span>
-                  </div>
-                  <div className="jrn-d-head-right">
-                    <div className="jrn-d-pnl-pair">
-                      <b className={toneClass(activeTotals.net) ? `jrn-${toneClass(activeTotals.net)}` : ""}>
-                        {`${formatWon(activeTotals.net)}원`}
-                      </b>
-                      <span className={toneClass(activeTotals.retPct) ? `jrn-${toneClass(activeTotals.retPct)}` : ""}>
-                        {formatPct(activeTotals.retPct)}
-                      </span>
-                    </div>
-                    <Segmented
-                      label="봉 주기"
-                      mode="pressed"
-                      size="sm"
-                      value={activeTf}
-                      options={JOURNAL_TFS.map(({ tf, label }) => ({ value: tf, label }))}
-                      onChange={(tf) => setTf(tf)}
-                    />
-                  </div>
-                </div>
+                <TradeDetailHead group={activeGroup} trade={selectedTrade} totals={activeTotals} tf={activeTf} onTf={setTf} position={position} />
 
                 {activeGroup.trades.length > 1 && (
                   <div className="jrn-rt-tabs" role="group" aria-label="회차 선택" data-testid="journal-rt-tabs">
@@ -449,48 +414,7 @@ export function JournalStudioView({
                   </div>
                 )}
 
-                <dl className="jrn-d-stats">
-                  <div>
-                    <dt>평단 → 청산</dt>
-                    <dd>{`${formatWon(activeTotals.avgBuy, false)} → ${formatWon(activeTotals.avgSell, false)}원`}</dd>
-                  </div>
-                  {selectedTrade !== null ? (
-                    <div>
-                      <dt>보유</dt>
-                      <dd>{formatHoldDuration(selectedTrade)}</dd>
-                    </div>
-                  ) : (
-                    <div>
-                      <dt>승패</dt>
-                      <dd>{`${activeGroup.wins}승 ${activeGroup.losses}패`}</dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt>수량 · 금액</dt>
-                    <dd>{`${activeTotals.qty.toLocaleString("ko-KR")}주 · ${formatCompactWon(activeTotals.buyAmt, false)}`}</dd>
-                  </div>
-                  {selectedTrade !== null ? (
-                    <div>
-                      <dt>보유 중 최저 / 최고</dt>
-                      <dd>
-                        {selectedTrade.measuredExcursion ? (
-                          <>
-                            <span className="jrn-dn">{formatPct(selectedTrade.mae)}</span>
-                            <small> / </small>
-                            <span className="jrn-up">{formatPct(selectedTrade.mfe)}</span>
-                          </>
-                        ) : (
-                          "—"
-                        )}
-                      </dd>
-                    </div>
-                  ) : (
-                    <div>
-                      <dt>체결</dt>
-                      <dd>{`매수 ${activeTotals.buyCount} · 매도 ${activeTotals.sellCount}`}</dd>
-                    </div>
-                  )}
-                </dl>
+                <TradeFacts group={activeGroup} trade={selectedTrade} totals={activeTotals} />
 
                 <JournalCandleChart
                   trades={activeTrades}
@@ -515,7 +439,6 @@ export function JournalStudioView({
                       note={selectedNote}
                       saveState={noteSaveState}
                       savedFlash={savedFlash}
-                      observations={observed}
                       reviewed={isReviewed(selectedNote)}
                       hasNext={upcoming !== null}
                       onToggleTag={toggleTag}
@@ -548,14 +471,17 @@ export function JournalStudioView({
                       </div>
                     </div>
                   )}
-                  <FillsTable
-                    trades={activeTrades}
-                    grouped={resolved.kind === "group"}
-                    day={activeGroup.day}
-                    afterCost={afterCost}
-                    highlight={highlightFill}
-                    onHighlight={setHighlightFill}
-                  />
+                  <div className="jrn-d-side">
+                    {selectedNote !== null && <Observations lines={observed} memo={selectedNote.memo} onMemo={writeMemo} />}
+                    <FillsTable
+                      trades={activeTrades}
+                      grouped={resolved.kind === "group"}
+                      day={activeGroup.day}
+                      afterCost={afterCost}
+                      highlight={highlightFill}
+                      onHighlight={setHighlightFill}
+                    />
+                  </div>
                 </div>
               </>
             )}

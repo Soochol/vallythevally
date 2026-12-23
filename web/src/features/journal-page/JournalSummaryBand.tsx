@@ -50,7 +50,7 @@ function DayBars({ buckets, activeBucket, onPick }: Pick<Props, "buckets" | "act
                 {formatCompactWon(bucket.pnl)}
               </span>
             )}
-            <span className="jrn-bar-label">{index % every === 0 ? bucket.label.replace(/^\d+월 (?=\d)/, "").replace(/ \(.\)$/, "") : ""}</span>
+            <span className="jrn-bar-label">{index % every === 0 ? bucket.label.replace(/^\d+\.0?/, "") : ""}</span>
           </button>
         );
       })}
@@ -63,8 +63,7 @@ export function JournalSummaryBand({ periodLabel, allPeriod, afterCost, summary,
     <section className="jrn-band" aria-label="기간 손익 요약" data-testid="journal-summary-band">
       <div className="jrn-band-cell">
         <div className="jrn-band-k">
-          <span>{`${periodLabel} 실현손익`}</span>
-          <span className="jrn-mute">{`· ${afterCost ? "세후" : "세전"} · 비용 ${formatCompactWon(summary.cost, false)} ${afterCost ? "반영" : "제외"}`}</span>
+          <span>{`${periodLabel} 실현손익, 비용 ${formatCompactWon(summary.cost, false)}원 ${afterCost ? "뺌" : "빼기 전"}`}</span>
           {allPeriod && (
             <Badge tone="neutral" size="xs" className="jrn-all-note-badge">
               최근 365일 + 저장분
@@ -77,12 +76,17 @@ export function JournalSummaryBand({ periodLabel, allPeriod, afterCost, summary,
         </div>
         <dl className="jrn-band-facts">
           <div data-testid="journal-summary-trades">
-            <dt>거래 · 승률</dt>
-            <dd>{`${summary.count}건 · ${summary.count > 0 ? `${summary.winRate.toFixed(0)}%` : "—"}`}</dd>
-            <dd className="jrn-mute">{`${summary.wins}승 ${summary.losses}패 · 스윙 ${summary.swingCount}`}</dd>
+            <dt>거래</dt>
+            <dd>{`${summary.count}건`}</dd>
+            <dd className="jrn-mute">{`스윙 ${summary.swingCount}`}</dd>
           </div>
           <div>
-            <dt>평균 수익 · 손실</dt>
+            <dt>승률</dt>
+            <dd>{summary.count > 0 ? `${summary.winRate.toFixed(0)}%` : "—"}</dd>
+            <dd className="jrn-mute">{`${summary.wins}승 ${summary.losses}패`}</dd>
+          </div>
+          <div>
+            <dt>평균 수익, 손실</dt>
             <dd>{`${summary.wins > 0 ? formatCompactWon(summary.avgWin) : "—"} / ${summary.losses > 0 ? formatCompactWon(-Math.abs(summary.avgLoss)) : "—"}`}</dd>
           </div>
           <div>

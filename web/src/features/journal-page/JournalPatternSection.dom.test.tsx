@@ -148,7 +148,7 @@ describe("JournalPatternSection", () => {
 
   it("데모·불러오는 중에는 표 대신 상태를 적는다", () => {
     const { rerender } = render(<JournalPatternSection periodTrades={TRADES} pattern={data("demo")} filteredListCount={2} onScrollTop={vi.fn()} />);
-    expect(screen.getByTestId("journal-pattern-state").textContent).toContain("데모 매매에는 진입 자리 자료가 없습니다");
+    expect(screen.getByTestId("journal-pattern-state").textContent).toContain("예시 매매에는 진입 자리 자료가 없습니다");
     rerender(<JournalPatternSection periodTrades={TRADES} pattern={data("loading")} filteredListCount={2} onScrollTop={vi.fn()} />);
     expect(screen.getByTestId("journal-pattern-state").textContent).toContain("계산하는 중");
     expect(screen.queryByTestId("journal-pattern-summary")).toBeNull();

@@ -1,6 +1,5 @@
 import { Kbd } from "../ui/Kbd";
 import { DEFAULT_TAGS, type JournalNote, type JournalTrade } from "./journalTypes";
-import { appendToMemo } from "./review";
 import type { NoteSaveState } from "./usePublicJournalNotes";
 
 interface Props {
@@ -8,7 +7,6 @@ interface Props {
   readonly note: JournalNote;
   readonly saveState: NoteSaveState | undefined;
   readonly savedFlash: boolean;
-  readonly observations: readonly string[];
   readonly reviewed: boolean;
   readonly hasNext: boolean;
   readonly onToggleTag: (tag: string) => void;
@@ -28,7 +26,7 @@ function SaveIndicator({ trade, saveState, savedFlash }: Pick<Props, "trade" | "
 }
 
 export function MemoPanel(props: Props) {
-  const { trade, note, saveState, observations, reviewed, hasNext, onToggleTag, onMemo, onFlush, onNext, onShortcuts } = props;
+  const { trade, note, saveState, reviewed, hasNext, onToggleTag, onMemo, onFlush, onNext, onShortcuts } = props;
   const failed =
     saveState !== undefined &&
     saveState.status === "error" &&
@@ -74,24 +72,6 @@ export function MemoPanel(props: Props) {
         <span className="jrn-grow" />
         <button type="button" className="jrn-txt-btn" data-testid="journal-shortcuts" onClick={onShortcuts}>단축키</button>
       </div>
-      {observations.length > 0 && (
-        <section className="jrn-observations" aria-label="눈에 띄는 점">
-          <h3><span className="page-part-title">눈에 띄는 점</span></h3>
-          <ul>
-            {observations.map((line) => {
-              const added = note.memo.includes(line);
-              return (
-                <li key={line}>
-                  <span>{line}</span>
-                  <button type="button" className="jrn-txt-btn" disabled={added} onClick={() => onMemo(appendToMemo(note.memo, line))}>
-                    {added ? "넣었습니다" : "메모에 넣기"}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
     </div>
   );
 }

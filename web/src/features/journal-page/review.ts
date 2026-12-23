@@ -1,9 +1,17 @@
 import { findBarIndexForFill } from "./journalChartOverlay";
 import { dayShortLabel, formatMinutes, formatPct, formatWon, parseDayUtcMs, formatUtcMsToDay, tradePnl } from "./journalEngine";
 import type { PatternConditionId, PatternIndex } from "./journalPatternConditions";
-import type { JournalBar, JournalNote, JournalPeriodType, JournalTf, JournalTrade } from "./journalTypes";
+import type { JournalBar, JournalNote, JournalPeriodType, JournalQuickFilter, JournalTf, JournalTrade } from "./journalTypes";
 
 export const isReviewed = (note: JournalNote): boolean => note.memo.trim() !== "" || note.tags.length > 0;
+
+export function matchesQuick(trade: JournalTrade, quick: JournalQuickFilter, reviewed: (trade: JournalTrade) => boolean): boolean {
+  if (quick === "intraday") return !trade.swing;
+  if (quick === "swing") return trade.swing;
+  if (quick === "scaled") return trade.styleIdx !== 0;
+  if (quick === "unreviewed") return !reviewed(trade);
+  return true;
+}
 
 export interface PnlBucket {
   readonly key: string;

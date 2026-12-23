@@ -30,7 +30,7 @@ import {
 import { combineDayExecutionsWithForensics, normalizeDayString } from "./journalNotes";
 import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
-import { isReviewed } from "./review";
+import { isReviewed, matchesQuick } from "./review";
 import { JournalTabs } from "./JournalTabs";
 import { JournalStudioView } from "./JournalStudioView";
 import { PhoneJournalView } from "./PhoneJournalView";
@@ -321,13 +321,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
 
   const visibleList = useMemo(
     () =>
-      filteredTrades.filter((t) => {
-        if (quick === "intraday") return !t.swing;
-        if (quick === "swing") return t.swing;
-        if (quick === "scaled") return t.styleIdx !== 0;
-        if (quick === "unreviewed") return !isReviewed(resolveNote(t, notes));
-        return true;
-      }),
+      filteredTrades.filter((t) => matchesQuick(t, quick, (trade) => isReviewed(resolveNote(trade, notes)))),
     [filteredTrades, quick, notes],
   );
 

@@ -18,6 +18,7 @@ interface Props {
   readonly count: number;
   readonly sort: JournalSort;
   readonly quick: JournalQuickFilter;
+  readonly quickCount: (quick: JournalQuickFilter) => number;
   readonly activeKey: string | null;
   readonly showDayHeaders: boolean;
   readonly singleDay: boolean;
@@ -65,6 +66,7 @@ export function TradeList({
   count,
   sort,
   quick,
+  quickCount,
   activeKey,
   showDayHeaders,
   singleDay,
@@ -102,7 +104,7 @@ export function TradeList({
       <div className="jrn-quick-links" role="group" aria-label="거래 형태 빠른 거르기">
         {QUICK_LABELS.map(([value, label]) => (
           <button key={value} type="button" aria-pressed={quick === value} onClick={() => onQuick(value)}>
-            {label}
+            {label} <span className="jrn-quick-n">{quickCount(value)}</span>
           </button>
         ))}
       </div>
