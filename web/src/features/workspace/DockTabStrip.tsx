@@ -1,5 +1,6 @@
 import { type DragEvent as ReactDragEvent, type KeyboardEvent, type RefObject, useLayoutEffect, useRef, useState } from "react";
-import type { WindowId } from "../../layout/kinds";
+import { useShallow } from "zustand/react/shallow";
+import { WINDOW_KINDS, type WindowId } from "../../layout/kinds";
 import { useCell, useLayoutStore, useWindowName, type WindowState } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { applySymbolDrop, canDropDraggedSymbol, isSymbolDropKind, readDraggedSymbol, useSymbolDragStore } from "../../stores/symbolDrag";
@@ -33,7 +34,6 @@ const TAB_KEYS: Record<string, (index: number, count: number) => number> = {
 
 function ChartTabLabel({ window }: { window: WindowState }) {
   const cell = useCell(window.id);
-  const name = useWindowName(window);
   const [seen, setSeen] = useState(cell.symbol);
   const [flash, setFlash] = useState(0);
   if (seen !== cell.symbol) {
@@ -42,14 +42,14 @@ function ChartTabLabel({ window }: { window: WindowState }) {
   }
   return (
     <>
-      <span className="dock-tab-name">{name}</span>
+      <span className="dock-tab-name">{WINDOW_KINDS[window.kind].name}</span>
       {flash > 0 && <span key={flash} className="dock-tab-flash" aria-hidden="true" onAnimationEnd={() => setFlash(0)} />}
     </>
   );
 }
 
 function OtherTabLabel({ window }: { window: WindowState }) {
-  return <span className="dock-tab-name">{useWindowName(window)}</span>;
+  return <span className="dock-tab-name">{WINDOW_KINDS[window.kind].name}</span>;
 }
 
 function TabLabel({ window }: { window: WindowState }) {
@@ -132,6 +132,7 @@ type DockTabStripProps = {
 
 export function DockTabStrip({ host, tabs, active, windows, panelId, stripLabel, stripRef, stripOverflow, interaction }: DockTabStripProps) {
   const activeCell = useSelectionStore((s) => s.activeCell);
+  const accessibleNames = useLayoutStore(useShallow((s) => tabs.map((tab) => windowTabLabel(s.layout.windows, tab))));
   const dragPayload = useSymbolDragStore((s) => s.payload);
   const dragTarget = useSymbolDragStore((s) => s.target);
   const sorting = interaction.sorting?.host.kind === host.kind && interaction.sorting.host.id === host.id ? interaction.sorting : null;
@@ -191,7 +192,7 @@ export function DockTabStrip({ host, tabs, active, windows, panelId, stripLabel,
                 event.stopPropagation();
                 applySymbolDrop(tab, window.kind, payload, "tab");
               } : undefined}>
-              <button id={tabId(tab)} type="button" role="tab" data-window-id={tab} data-active-cell={tab === activeCell ? "" : undefined}
+              <button id={tabId(tab)} type="button" role="tab" aria-label={accessibleNames[tabIndex]} data-window-id={tab} data-active-cell={tab === activeCell ? "" : undefined}
                 aria-selected={selected} aria-controls={selected ? panelId : undefined} tabIndex={selected ? 0 : -1}
                 className="dock-tab" onClick={() => interaction.selectTab(tab)} onKeyDown={(event) => move(event, tab)}
                 onPointerDown={(event) => interaction.pressTab(event, tab)} onContextMenu={host.kind === "group" ? (event) => interaction.contextTab(event, tab) : undefined} onDragStart={(event) => event.preventDefault()}>

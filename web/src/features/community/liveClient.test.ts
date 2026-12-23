@@ -138,10 +138,9 @@ describe("liveClient", () => {
     }
   });
 
-  it("relays SSE events from leader tab to follower tab over BroadcastChannel and forwards focus", async () => {
+  it("relays SSE events from leader tab to follower tab over BroadcastChannel", async () => {
     const bus = new FakeChannelBus();
     const sources: FakeEventSource[] = [];
-    const focusCalls: { connectionId: string; symbol: string | null }[] = [];
 
     const leaderTab = createLiveClient({
       tabId: "a-leader",
@@ -150,9 +149,6 @@ describe("liveClient", () => {
         const es = new FakeEventSource();
         sources.push(es);
         return es;
-      },
-      postFocus: async (connectionId, symbol) => {
-        focusCalls.push({ connectionId, symbol });
       },
       electionDelayMs: 100,
     });
@@ -164,9 +160,6 @@ describe("liveClient", () => {
         const es = new FakeEventSource();
         sources.push(es);
         return es;
-      },
-      postFocus: async (connectionId, symbol) => {
-        focusCalls.push({ connectionId, symbol });
       },
       electionDelayMs: 100,
     });
@@ -187,9 +180,6 @@ describe("liveClient", () => {
     sources[0]!.emit("ready", { connectionId: "conn-42" });
     expect(leaderTab.getConnectionId()).toBe("conn-42");
 
-    followerTab.setFocusSymbol("005930");
-    expect(focusCalls).toEqual([{ connectionId: "conn-42", symbol: "005930" }]);
-
     sources[0]!.emit("chat", { ...SAMPLE_CHAT, authorLevel: 16, authorAttendanceDays: 42 });
     const received = followerEvents.find((e) => e.type === "chat" && e.message.id === 1);
     expect(received?.type).toBe("chat");
@@ -208,7 +198,6 @@ describe("liveClient", () => {
       tabId: "solo",
       createChannel: () => null,
       createEventSource: () => source,
-      postFocus: async () => {},
     });
 
     client.start();
@@ -240,7 +229,6 @@ describe("liveClient", () => {
       tabId: "chat-test",
       createChannel: () => null,
       createEventSource: () => source,
-      postFocus: async () => {},
     });
 
     client.start();
@@ -275,7 +263,6 @@ describe("liveClient", () => {
       tabId: "vote-test",
       createChannel: () => null,
       createEventSource: () => source,
-      postFocus: async () => {},
     });
     client.subscribe((event) => events.push(event));
 
@@ -295,7 +282,6 @@ describe("liveClient", () => {
       tabId: "news-test",
       createChannel: () => null,
       createEventSource: () => source,
-      postFocus: async () => {},
     });
 
     client.start();
@@ -330,7 +316,6 @@ describe("liveClient", () => {
       tabId: "stop-test",
       createChannel: () => null,
       createEventSource: () => source,
-      postFocus: async () => {},
     });
 
     client.start();
@@ -353,7 +338,6 @@ describe("liveClient", () => {
         sources.push(es);
         return es;
       },
-      postFocus: async () => {},
       electionDelayMs: 100,
     });
 
@@ -365,7 +349,6 @@ describe("liveClient", () => {
         sources.push(es);
         return es;
       },
-      postFocus: async () => {},
       electionDelayMs: 100,
     });
 

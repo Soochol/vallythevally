@@ -92,7 +92,6 @@ export class CommunityFixture {
   readonly votedChatIds = new Set<number>();
   readonly chatReplyTargetIds = new Map<number, number>();
   readonly mutedAccounts = new Map<string, MutedAccountItem>();
-  readonly focusHistory: Array<{ connectionId: string; symbol: string | null }> = [];
   readonly postRequests: Array<{
     kind: string | null;
     feed: string | null;
@@ -248,18 +247,6 @@ export class CommunityFixture {
     );
 
     this.scenario.on("/v1/live", (request) => this.requireSession(() => this.handleLiveSse(request)));
-
-    this.scenario.on("/v1/live/focus", (request) =>
-      this.requireSession(() => {
-        if (request.method() !== "POST") return failure(405, "method_not_allowed", "허용하지 않는 메서드입니다");
-        const payload = request.postDataJSON() as { connectionId?: string; symbol?: string | null };
-        this.focusHistory.push({
-          connectionId: payload.connectionId ?? "",
-          symbol: payload.symbol ?? null,
-        });
-        return { status: 204 };
-      }),
-    );
 
     this.scenario.on("/v1/community/posts", (request) => this.handlePostsCollection(request));
     this.scenario.on(
@@ -430,7 +417,7 @@ export class CommunityFixture {
       const post: PostItem = {
         id: `post-new-${this.nextPostSeq++}`,
         kind: payload.kind,
-        category: payload.category ?? (payload.kind === "symbol_note" ? "symbol_note" : "analysis"),
+        category: payload.category ?? "analysis",
         title: (payload.title ?? "").trim(),
         body: trimmedBody,
         symbols: [...(payload.symbols ?? [])],
@@ -452,9 +439,6 @@ export class CommunityFixture {
         updatedAtMs: now,
       };
       this.posts.unshift(post);
-      if (post.kind === "symbol_note") {
-        this.pushLiveEvent("symbol_note", { post: { ...post, isMine: false } });
-      }
       const body: CreatePostResponse = { post: this.decoratePost(post), disclaimer: COMMUNITY_DISCLAIMER };
       return { status: 201, body };
     }

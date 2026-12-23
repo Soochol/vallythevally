@@ -648,6 +648,7 @@ test.describe("탭 줄", () => {
     seed(scenario, [...CHARTS, ...SIDE], TWO_GROUPS);
     await open(page);
     const strip = await boxOf(stripOf(page, "g1"));
+    const first = await boxOf(tabSlot(page, "cell-0"));
     const second = await boxOf(tabSlot(page, "cell-1"));
     const button = await boxOf(tabButton(page, "cell-0"));
     const start = { x: button.x + button.width / 2, y: button.y + button.height - 3 };
@@ -656,7 +657,7 @@ test.describe("탭 줄", () => {
     await dragTo(page, { x: start.x + 10, y: strip.y + 2 });
     await expect(slotOf(page, "g1")).toHaveCount(1);
     await expect(preview(page)).toHaveCount(0);
-    await dragTo(page, { x: start.x + second.width / 2 + 60, y: strip.y + 2 });
+    await dragTo(page, { x: start.x + second.x - first.x, y: strip.y + 2 });
     await expect(preview(page)).toHaveCount(0);
     await page.mouse.up();
     await saveLayout(page);

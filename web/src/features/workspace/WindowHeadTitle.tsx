@@ -1,5 +1,5 @@
-import type { WindowKind } from "../../layout/kinds";
-import { useWindowName, type WindowState } from "../../stores/layout";
+import { WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
+import type { WindowState } from "../../stores/layout";
 import { useSymbolInfo } from "../../api/queries";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { useLinkedSymbol } from "../market-window/MarketWindowGate";
@@ -35,12 +35,11 @@ function SymbolTitle({ window, label }: { readonly window: WindowState; readonly
 }
 
 export function WindowHeadTitle({ window, namedByTab = false }: { readonly window: WindowState; readonly namedByTab?: boolean }) {
-  const name = useWindowName(window);
   const label = SYMBOL_KIND_LABEL[window.kind];
   if (label !== undefined) return <SymbolTitle window={window} label={namedByTab ? null : label} />;
   return (
     <>
-      {!namedByTab && !BODY_TITLED.has(window.kind) && <span className="window-title">{name}</span>}
+      {!namedByTab && !BODY_TITLED.has(window.kind) && <span className="window-title">{WINDOW_KINDS[window.kind].name}</span>}
       <WindowHeadSlotHost windowId={window.id} slot="title" />
     </>
   );
