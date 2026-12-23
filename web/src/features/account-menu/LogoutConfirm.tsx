@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { logoutPublic, type LogoutOptions } from "../../session/accountActions";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { useCommand } from "../system-settings/useCommand";
@@ -44,6 +44,7 @@ export function LogoutConfirm({ storage, onCancel, onDone, onBusyChange, preflig
   const command = useCommand();
   const preflight = useLogoutPreflight(preflightDeps);
   const [clearDeviceKeys, setClearDeviceKeys] = useState(false);
+  const clearKeysHintId = useId();
   const clearKeysActive = preflight.hasDeviceKeys && clearDeviceKeys;
 
   useEffect(() => {
@@ -76,7 +77,8 @@ export function LogoutConfirm({ storage, onCancel, onDone, onBusyChange, preflig
       {openOrdersNotice !== null && <div className="acct-confirm-notices">{openOrdersNotice}</div>}
       {preflight.hasDeviceKeys && (
         <div className="acct-confirm-toggle">
-          <Switch checked={clearKeysActive} onChange={setClearDeviceKeys} disabled={command.busy} label="이 기기에서 키도 지우기" />
+          <Switch checked={clearKeysActive} onChange={setClearDeviceKeys} disabled={command.busy} label="이 기기에서 키도 지우기" ariaDescribedBy={clearKeysHintId} />
+          <p id={clearKeysHintId}>공용 PC에서는 켜세요.</p>
         </div>
       )}
     </ConfirmDialog>

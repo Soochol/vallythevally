@@ -35,7 +35,7 @@ import { isBrokerAppOnlyHere, isBrokerDirectHere, isDesktopApp } from "../shell"
 import { readDirectEnabled } from "../feed/direct/config";
 import { installedDirectControls } from "../feed/direct/controls";
 import { FAILURE_TEXT } from "../vault-client/failures";
-import { fetchBlob, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultSyncProblemText } from "../vault-client/sync";
+import { fetchBlob, rememberStrongPassword, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultSyncProblemText } from "../vault-client/sync";
 import { SyncResetDialog } from "../vault-client/SyncResetDialog";
 import { VaultSyncControls } from "../vault-client/VaultSyncControls";
 import { DIRECT_CONNECT_STAGES, directConnectSummary, publicWizardFacts } from "../vault-client/vaultDriver";
@@ -239,7 +239,10 @@ function PublicVaultWizard({
       }
       setVaultStatus(reply.status);
       setBroker(null);
-      if (accountId) rememberVersion(accountId, remoteBlob.blob.version);
+      if (accountId) {
+        rememberVersion(accountId, remoteBlob.blob.version);
+        if (reply.type === "result" && reply.strongPassword === true) rememberStrongPassword(accountId, remoteBlob.blob.version);
+      }
       const current = readWizardProgress(accountId);
       writeWizardProgress(accountId, { ...current, broker: null });
       setStep("connect");

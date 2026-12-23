@@ -11,6 +11,7 @@ const CONTEXT = "tikk-vault-blob-v1";
 const PATH = "/v1/vault-blob";
 const VERSION_KEY = "tikk.vault-sync.version";
 const versionKey = (account: string) => `${VERSION_KEY}.${account}`;
+const strongVersionKey = (account: string) => `tikk.vault-sync.strong-version.${account}`;
 
 export const VAULT_SYNC_AUDIT_KEY = ["vault-sync", "downloads"] as const;
 
@@ -177,9 +178,27 @@ export function rememberedVersion(account: string): number | null {
 export function rememberVersion(account: string, version: number | null): void {
   try {
     localStorage.removeItem(VERSION_KEY);
-    if (version === null) localStorage.removeItem(versionKey(account));
-    else localStorage.setItem(versionKey(account), String(version));
+    if (version === null) {
+      localStorage.removeItem(versionKey(account));
+      localStorage.removeItem(strongVersionKey(account));
+    } else localStorage.setItem(versionKey(account), String(version));
   } catch {
     return;
+  }
+}
+
+export function rememberStrongPassword(account: string, version: number): void {
+  try {
+    localStorage.setItem(strongVersionKey(account), String(version));
+  } catch {
+    return;
+  }
+}
+
+export function hasStrongPassword(account: string, version: number): boolean {
+  try {
+    return localStorage.getItem(strongVersionKey(account)) === String(version);
+  } catch {
+    return false;
   }
 }

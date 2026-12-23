@@ -240,7 +240,7 @@ test("키 삭제 확인은 키보드만으로 취소하고 확인할 수 있다"
   await expect(page.getByRole("button", { name: "계좌 연결" })).toBeVisible();
 });
 
-test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암호화한 묶음만 올리고, 틀린 비밀번호는 서버에 묻지 않고 실패한다", async ({ page, gateway, sentBodies }) => {
+test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암호화한 묶음만 올리고, 틀린 비밀번호는 서버에 묻지 않고 실패한다", async ({ page, gateway, sentBodies }, testInfo) => {
   const password = "합성-동기화-비밀번호-하늘";
   gateway.otherDeviceDownloadAtMs = Date.parse("2026-12-01T09:00:00+09:00");
   await startDirectSettings(page);
@@ -258,6 +258,11 @@ test("키 암호화 서버 저장은 금고 창에서 받은 비밀번호로 암
   await clickVaultButton(page, "sync", "암호화해 올리기");
   await expect(frame.getByRole("alert")).toContainText("10자");
   await expectVaultFitsContent(page);
+  await frame.getByRole("button", { name: "추천 비밀번호 넣기" }).click();
+  await expect(frame.getByRole("status")).toContainText("비밀번호 관리자에 저장하거나 적어 두세요.");
+  await expect(frame.getByRole("alert")).toBeEmpty();
+  await expectVaultFitsContent(page);
+  await page.screenshot({ path: testInfo.outputPath("sync-suggested.png") });
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByLabel("동기화 비밀번호 확인").fill(password);
   await clickVaultButton(page, "sync", "암호화해 올리기", { waitHidden: true });

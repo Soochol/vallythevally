@@ -234,6 +234,7 @@ test("LogoutConfirm: 키가 있으면 키 삭제 토글이 기본 꺼짐으로 �
   );
   const toggle = screen.getByRole("switch", { name: "이 기기에서 키도 지우기" });
   expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(document.getElementById(toggle.getAttribute("aria-describedby")!)?.textContent).toBe("공용 PC에서는 켜세요.");
   expect(screen.getByRole("button", { name: "로그아웃" }).className).toContain("btn-primary");
   expect(screen.getByRole("alertdialog").textContent).toContain("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
 

@@ -242,6 +242,14 @@ button:disabled {
   display: grid;
   gap: var(--s1);
 }
+.vault-sync-suggested {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--fs-b);
+}
+.vault-sync-suggested:empty {
+  display: none;
+}
 .vault-sync-problem {
   margin: 0;
   color: var(--danger);
