@@ -249,8 +249,8 @@ export class QuoteBook {
     return this.shown.get(code) ?? EMPTY;
   }
 
-  lastTrade(code: SymbolCode): Quote | undefined {
-    return this.lastTrades.get(code)?.quote;
+  lastRatedTrade(code: SymbolCode): Quote | undefined {
+    return this.missingClose.has(code) ? undefined : this.lastTrades.get(code)?.quote;
   }
 
   private tradeRow(code: SymbolCode): WatchQuote {
