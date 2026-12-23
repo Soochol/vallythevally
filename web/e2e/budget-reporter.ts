@@ -31,8 +31,11 @@ class BudgetReporter implements Reporter {
   private outputDir = "";
   private readonly durations: DurationRecord[] = [];
   private runStart = new Date();
+  private planned: TestCase[] = [];
+  private globalErrors = 0;
 
-  onBegin(config: FullConfig, _suite: Suite): void {
+  onBegin(config: FullConfig, suite: Suite): void {
+    this.planned = suite.allTests();
     this.rootDir = config.rootDir;
     this.runStart = new Date();
     this.outputDir = config.projects[0]?.outputDir ?? "";
@@ -54,8 +57,12 @@ class BudgetReporter implements Reporter {
     this.over.push({ title: `${file}:${test.location.line} › ${test.titlePath().slice(3).join(" › ")}`, durationMs: result.duration });
   }
 
-  onEnd(_result: FullResult): void {
-    this.writeDurations();
+  onError(): void {
+    this.globalErrors += 1;
+  }
+
+  onEnd(result: FullResult): void {
+    this.writeDurations(result.status);
     this.over.sort((a, b) => b.durationMs - a.durationMs);
     if (this.outputDir) {
       mkdirSync(this.outputDir, { recursive: true });
@@ -68,8 +75,9 @@ class BudgetReporter implements Reporter {
     process.stdout.write(`\ne2e 시간 예산 ${this.budget / 1000}초를 넘은 시험 ${this.over.length}개 (경고만 한다. 부하가 높으면 시간이 3~5배 늘 수 있다):\n${lines.join("\n")}\n`);
   }
 
-  private writeDurations(): void {
-    const json = JSON.stringify({ runStart: this.runStart.toISOString(), count: this.durations.length, tests: this.durations });
+  private writeDurations(result: FullResult["status"]): void {
+    const notRun = this.planned.filter((test) => test.results.length === 0 || (test.outcome() === "skipped" && test.expectedStatus !== "skipped")).length;
+    const json = JSON.stringify({ runStart: this.runStart.toISOString(), result, notRun, globalErrors: this.globalErrors, count: this.durations.length, tests: this.durations });
     if (this.outputDir) {
       mkdirSync(this.outputDir, { recursive: true });
       writeFileSync(join(this.outputDir, "durations.json"), json);

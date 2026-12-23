@@ -132,6 +132,111 @@ class EndToEndGate(unittest.TestCase):
         self.assertIsNone(deploy.full_e2e_pass(self.runs, SHA))
 
 
+class TestOnlyChanges(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name) / "repo"
+        self.runs = Path(self.tmp.name) / "runs"
+        self.runs.mkdir()
+        self.repo.mkdir()
+        self.git("init", "-q")
+        self.base = self.commit({
+            "web/src/app.ts": "1",
+            "web/playwright.config.ts": 'import { ARGS } from "./e2e/fixtures/args";',
+            "web/e2e/fixtures/args.ts": "1",
+            "web/e2e/fixtures/shared.ts": "1",
+            "web/e2e/serve.mjs": "1",
+            "web/e2e/one.spec.ts": 'import { x } from "./fixtures/shared";',
+            "web/e2e/two.spec.ts": 'import { x } from "./fixtures/shared";',
+            "web/e2e/three.spec.ts": "1",
+            "web/e2e/four.spec.ts": 'import { ARGS } from "./fixtures/args";',
+        })
+
+    def git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *args], cwd=self.repo, check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, files):
+        for name, text in files.items():
+            path = self.repo / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "change")
+        return self.git("rev-parse", "HEAD")
+
+    def failed_full_run(self, failed=("e2e/three.spec.ts",), **record):
+        manifest(self.runs, head=self.base, status="failed")
+        results = max(self.runs.iterdir(), key=lambda run: run.name) / "results"
+        results.mkdir()
+        tests = [{"file": "e2e/one.spec.ts", "status": "passed"}, *({"file": spec, "status": "failed"} for spec in failed)]
+        (results / "durations.json").write_text(json.dumps({"result": "failed", "notRun": 0, "globalErrors": 0, "tests": tests, **record}))
+
+    def confirm(self, sha):
+        lines = []
+        deploy.confirm_e2e(self.runs, sha, self.repo, lines.append)
+        return lines
+
+    def assert_full_run_needed(self, sha):
+        with self.assertRaisesRegex(deploy.DeployStopped, "통과한 전체 e2e 기록이 없습니다"):
+            self.confirm(sha)
+
+    def test_the_failed_and_changed_specs_are_named_and_enough(self):
+        self.failed_full_run()
+        sha = self.commit({"web/e2e/fixtures/shared.ts": "2"})
+        with self.assertRaisesRegex(deploy.DeployStopped, "web.py e2e e2e/one.spec.ts e2e/three.spec.ts e2e/two.spec.ts$"):
+            self.confirm(sha)
+        manifest(self.runs, head=sha, command=("web.py", "e2e", "e2e/one.spec.ts", "e2e/two.spec.ts"))
+        with self.assertRaises(deploy.DeployStopped):
+            self.confirm(sha)
+        manifest(self.runs, head=sha, command=("web.py", "e2e", "--workers=4", "e2e/one.spec.ts", "e2e/two.spec.ts", "e2e/three.spec.ts"))
+        self.assertIn("시험 코드만", self.confirm(sha)[0])
+
+    def test_a_passed_full_run_needs_only_the_changed_specs(self):
+        manifest(self.runs, head=self.base)
+        sha = self.commit({"web/e2e/three.spec.ts": "2"})
+        with self.assertRaisesRegex(deploy.DeployStopped, "web.py e2e e2e/three.spec.ts$"):
+            self.confirm(sha)
+
+    def test_a_narrowed_failed_or_dirty_spec_run_is_not_enough(self):
+        self.failed_full_run()
+        sha = self.commit({"web/e2e/three.spec.ts": "2"})
+        spec = "e2e/three.spec.ts"
+        manifest(self.runs, head=sha, command=("web.py", "e2e", f"{spec}:3"))
+        manifest(self.runs, head=sha, command=("web.py", "e2e", spec, "--grep", "x"))
+        manifest(self.runs, head=sha, command=("web.py", "e2e", spec, "--project=broker"))
+        manifest(self.runs, head=sha, command=("web.py", "e2e", spec), status="failed")
+        manifest(self.runs, head=sha, command=("web.py", "e2e", spec), dirty=True)
+        manifest(self.runs, head=self.base, command=("web.py", "e2e", spec))
+        with self.assertRaisesRegex(deploy.DeployStopped, "시험 코드만"):
+            self.confirm(sha)
+
+    def test_anything_but_kept_test_files_with_known_users_needs_a_full_run(self):
+        self.failed_full_run()
+        changes = {
+            "product code": {"web/src/app.ts": "2", "web/e2e/three.spec.ts": "2"},
+            "runner config import": {"web/e2e/fixtures/args.ts": "2"},
+            "static host": {"web/e2e/serve.mjs": "2"},
+        }
+        for name, files in changes.items():
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", self.base)
+                self.assert_full_run_needed(self.commit(files))
+        with self.subTest("deleted spec"):
+            self.git("reset", "-q", "--hard", self.base)
+            (self.repo / "web/e2e/three.spec.ts").unlink()
+            self.assert_full_run_needed(self.commit({"web/e2e/one.spec.ts": "2"}))
+        with self.subTest("same commit"):
+            self.assert_full_run_needed(self.base)
+
+    def test_a_full_run_that_did_not_reach_the_end_is_not_a_base(self):
+        sha = self.commit({"web/e2e/three.spec.ts": "2"})
+        for record in ({"result": "interrupted"}, {"notRun": 1}, {"notRun": None}, {"globalErrors": 1}, {"tests": []}):
+            with self.subTest(record):
+                self.failed_full_run(**record)
+                self.assert_full_run_needed(sha)
+
+
 class Gates(unittest.TestCase):
     def test_ci_ok_must_be_a_successful_check_run(self):
         self.assertTrue(deploy.ci_ok_passed([{"name": "web", "conclusion": "success"}, {"name": "ci-ok", "conclusion": "success"}]))
