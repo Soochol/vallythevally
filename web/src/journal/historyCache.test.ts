@@ -319,6 +319,63 @@ describe("fetchPublicExecutionHistoryWith", () => {
     expect(await store.get("acct-1", opaque, "2026-11-09")).toEqual([]);
   });
 
+  describe("키 연결이 잠깐 끊긴 동안", () => {
+    const KEYS = [{ id: "k1", broker: "kiwoom", alias: "주계좌" }] as const;
+    const TODAY = "2026-12-24";
+    const THIS_MONTH = ["2026-11-17", "2026-12-31"] as const;
+
+    async function visitWithSavedMonth() {
+      const store = createMemoryHistoryStore();
+      const asked: string[] = [];
+      const deps = {
+        fetchFromRuntime: async (accountRef: string, [from, to]: readonly [string, string]): Promise<BrokerExecutionHistory> => {
+          asked.push(from);
+          return { history: { accountRef, today: TODAY, from, to, days: [], pendingDays: 0 }, past: { kind: "full" } };
+        },
+        defaultAccountRef: async () => "kiwoom:5000000100",
+        cache: store,
+        accountId: () => "acct-a",
+        todayKst: () => TODAY,
+      };
+      useAccountStore.setState({
+        status: {
+          state: "signed_in",
+          provider: "google",
+          accountId: "acct-a",
+          signedInAt: 1,
+          sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+        },
+      });
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys(KEYS);
+      const unwire = wireHistoryCacheLifecycle(store);
+      const ask = async () => {
+        asked.length = 0;
+        await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", THIS_MONTH);
+        return asked.length;
+      };
+      const firstVisits = [await ask(), await ask(), await ask()];
+      return { store, ask, firstVisits, unwire };
+    }
+
+    test.each(["unavailable", "off"] as const)("엔진이 %s였다가 같은 키로 돌아오면 저장된 확정일을 그대로 두고 오늘만 다시 묻는다", async (gone) => {
+      const { store, ask, firstVisits, unwire } = await visitWithSavedMonth();
+      try {
+        expect(firstVisits).toEqual([20, 9, 1]);
+        expect(await store.countForAccount("acct-a")).toBe(37);
+
+        useKeyPresenceStore.getState().setEngine(gone);
+        useKeyPresenceStore.getState().setEngine("starting");
+        useKeyPresenceStore.getState().setEngine("ready");
+        useKeyPresenceStore.getState().receiveKeys(KEYS);
+
+        expect({ savedDays: await store.countForAccount("acct-a"), asked: await ask() }).toEqual({ savedDays: 37, asked: 1 });
+      } finally {
+        unwire();
+      }
+    });
+  });
+
   test("F5: clears anonymous bucket on logout and key deletion", async () => {
     const store = createMemoryHistoryStore();
     const opaque = await opaqueAccountRef("kiwoom:5000000100");
