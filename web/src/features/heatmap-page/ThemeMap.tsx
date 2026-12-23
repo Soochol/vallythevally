@@ -13,6 +13,7 @@ import type { Arrangement, SnapshotRow } from "./arrange";
 import { type NavDirection, nearestInDirection } from "./mapNav";
 import type { HeatmapSettings } from "./settings";
 import { TileMenu, type TileMenuState } from "./TileMenu";
+import { pointAtTile } from "./tileReadout";
 import { addSymbolToThemeNow, removeSymbolFromThemeNow, type ThemeChoice } from "./themeQuickEdit";
 import { putWatchSymbolAtPutTarget } from "../watch/watchlistEdits";
 import type { TileRect } from "./treemap";
@@ -32,12 +33,12 @@ const ARROW_TO_DIRECTION: Record<string, NavDirection> = {
   ArrowRight: "right",
 };
 
-type TileTextSize = "base" | "big" | "huge";
+type TileTextSize = "tight" | "base" | "big" | "huge";
 
 function tileTextSize(widthPx: number, heightPx: number): TileTextSize {
   if (widthPx >= 200 && heightPx >= 110) return "huge";
   if (widthPx >= 120 && heightPx >= 70) return "big";
-  return "base";
+  return widthPx >= 84 && heightPx >= 60 ? "base" : "tight";
 }
 
 const RATE_ONLY_MIN_WIDTH = 52;
@@ -185,70 +186,6 @@ const Tile = memo(function Tile({
   );
 });
 
-interface CardOrigin {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-interface CardProps {
-  row: SnapshotRow;
-  rect: TileRect;
-  mapWidth: number;
-  mapHeight: number;
-  cardOrigin?: CardOrigin;
-  themeName: string;
-  themeTraded: number;
-}
-
-function TileCard({ row, rect, mapWidth, mapHeight, cardOrigin, themeName, themeTraded }: CardProps) {
-  const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(row.code, listener), [row.code]);
-  const quote = useSyncExternalStore(subscribe, () => quoteBook.get(row.code)).quote;
-  const price = quote?.price ?? row.price;
-  const rate = quote?.changeRate ?? row.changeRate;
-  const expected = quote?.source === "expected";
-  const traded = row.tradedMillionWon === null ? "–" : formatKrwCompact(row.tradedMillionWon, "full");
-  const share = row.tradedMillionWon === null || themeTraded <= 0 ? null : `${((row.tradedMillionWon / themeTraded) * 100).toFixed(1)}%`;
-  const originX = cardOrigin?.x ?? 0;
-  const originY = cardOrigin?.y ?? 0;
-  const boundsW = cardOrigin?.w ?? mapWidth;
-  const boundsH = cardOrigin?.h ?? mapHeight;
-  const right = originX + rect.x + rect.w / 2 > boundsW / 2;
-  const below = originY + rect.y + rect.h / 2 <= boundsH / 2;
-  const topPct = below ? Math.min(rect.y + rect.h, mapHeight) : Math.max(rect.y, 0);
-  return (
-    <div
-      role="tooltip"
-      className="hm-tile-card"
-      data-flip-x={right}
-      data-flip-y={!below}
-      style={{ left: `${((right ? rect.x : rect.x + rect.w) / mapWidth) * 100}%`, top: `${(topPct / mapHeight) * 100}%` }}
-    >
-      <strong>{row.name}</strong>
-      <span>{row.code}</span>
-      <dl>
-        <dt>현재가</dt>
-        <dd>
-          {price === null ? "–" : formatPrice(price, false)}
-          {expected && <span aria-hidden="true">*</span>}
-        </dd>
-        <dt>등락률</dt>
-        <dd data-side={rate === null ? "none" : rateSide(rate)}>{rate === null ? "–" : formatPercent(rate)}</dd>
-        <dt>거래대금</dt>
-        <dd>{traded}</dd>
-        {share && (
-          <>
-            <dt>{themeName} 안 비중</dt>
-            <dd>{share}</dd>
-          </>
-        )}
-      </dl>
-      <p className="hm-tile-card-hint">누르기 차트로 · 우클릭 메뉴</p>
-    </div>
-  );
-}
-
 interface TileSheetProps {
   row: SnapshotRow;
   themeName: string;
@@ -353,7 +290,6 @@ export interface ThemeMapProps {
   mapWidth?: number;
   mapHeight?: number;
   measuredSize?: Size;
-  cardOrigin?: CardOrigin;
   fill?: boolean;
   edit?: InlineEditActions;
 }
@@ -369,7 +305,6 @@ export const ThemeMap = memo(function ThemeMap({
   mapWidth = MAP_WIDTH,
   mapHeight = MAP_HEIGHT,
   measuredSize,
-  cardOrigin,
   fill = false,
   edit,
 }: ThemeMapProps) {
@@ -380,7 +315,7 @@ export const ThemeMap = memo(function ThemeMap({
   const observedSize = useElementSize(map, measuredSize === undefined);
   const size = measuredSize ?? observedSize;
   const [menu, setMenu] = useState<TileMenuState | null>(null);
-  const [card, setCard] = useState<SymbolCode | null>(null);
+  const [pointedCode, setPointedCode] = useState<SymbolCode | null>(null);
   const [sheetCode, setSheetCode] = useState<SymbolCode | null>(null);
   const [activeCode, setActiveCode] = useState<SymbolCode | null>(null);
 
@@ -402,7 +337,7 @@ export const ThemeMap = memo(function ThemeMap({
 
   const openMenu = useCallback((code: SymbolCode, x: number, y: number) => {
     map.current?.querySelector<HTMLButtonElement>(`.hm-tile[data-code="${code}"]`)?.focus();
-    setCard(null);
+    setPointedCode(null);
     setMenu({ code, kind: "actions", x, y });
   }, []);
 
@@ -440,28 +375,30 @@ export const ThemeMap = memo(function ThemeMap({
 
   const sendRow = useCallback((row: SnapshotRow) => {
     if (!desktop) {
-      setCard(null);
+      setPointedCode(null);
       setSheetCode(row.code);
       return;
     }
     send({ code: row.code, name: row.name });
   }, [desktop, send]);
 
-  const showCard = (event: { target: EventTarget }) => {
+  const pointTile = (event: { target: EventTarget }) => {
     if (!desktop) return;
     const code = (event.target as HTMLElement).closest<HTMLElement>(".hm-tile")?.dataset.code;
-    setCard((code as SymbolCode | undefined) ?? null);
+    setPointedCode((code as SymbolCode | undefined) ?? null);
   };
 
-  const hideCard = (event: PointerEvent<HTMLDivElement> | FocusEvent<HTMLDivElement>) => {
+  const leaveTile = (event: PointerEvent<HTMLDivElement> | FocusEvent<HTMLDivElement>) => {
     if (!desktop) return;
     if (event.relatedTarget instanceof Node && map.current?.contains(event.relatedTarget)) return;
-    setCard(null);
+    setPointedCode(null);
   };
 
   const tabCode = activeCode !== null && arrangement.rects.has(activeCode) ? activeCode : (arrangement.rows[0]?.code ?? null);
-  const cardRow = desktop && card !== null ? arrangement.rows.find((row) => row.code === card) : undefined;
-  const cardRect = desktop && card !== null ? arrangement.rects.get(card) : undefined;
+  const pointedRow = desktop && pointedCode !== null && !menu ? arrangement.rows.find((row) => row.code === pointedCode) : undefined;
+  useEffect(() => {
+    if (pointedRow) return pointAtTile({ row: pointedRow, themeName: theme.name, themeTraded });
+  }, [pointedRow, theme.name, themeTraded]);
   const sheetRow = !desktop && sheetCode !== null ? arrangement.rows.find((row) => row.code === sheetCode) : undefined;
 
   return (
@@ -472,13 +409,10 @@ export const ThemeMap = memo(function ThemeMap({
         data-fill={fill ? "" : undefined}
         role="group"
         aria-label={`${theme.name} 칸`}
-        onPointerOver={showCard}
-        onPointerOut={hideCard}
-        onFocus={showCard}
-        onBlur={hideCard}
-        onKeyDown={(event) => {
-          if (event.key === "Escape" && card !== null) setCard(null);
-        }}
+        onPointerOver={pointTile}
+        onPointerOut={leaveTile}
+        onFocus={pointTile}
+        onBlur={leaveTile}
       >
         {arrangement.rows.map((row) => {
           const rect = arrangement.rects.get(row.code);
@@ -510,17 +444,6 @@ export const ThemeMap = memo(function ThemeMap({
           );
         })}
       </div>
-      {cardRow && cardRect && !menu && (
-        <TileCard
-          row={cardRow}
-          rect={cardRect}
-          mapWidth={mapWidth}
-          mapHeight={mapHeight}
-          cardOrigin={cardOrigin}
-          themeName={theme.name}
-          themeTraded={themeTraded}
-        />
-      )}
       {sheetRow && !menu && (
         <TileSheet
           row={sheetRow}

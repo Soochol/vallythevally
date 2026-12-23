@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { HeatmapBoard } from "../../api/generated/HeatmapBoard";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { createSerialQueue, projectBoardThemes, rateIntensityLevel, snapshotVisualThemes } from "./themeInlineEdit";
+import { createSerialQueue, projectBoardThemes, snapshotVisualThemes } from "./themeInlineEdit";
 
 const code = (value: string) => value as SymbolCode;
 
@@ -33,35 +33,6 @@ const SAMPLE_BOARD: HeatmapBoard = {
     },
   ],
 };
-
-test("등락률 크기와 색 범위에 따라 4단계 헤더 강도를 비례 구분한다", () => {
-  expect(rateIntensityLevel(null, 8)).toBe(0);
-  expect(rateIntensityLevel(0, 8)).toBe(0);
-  expect(rateIntensityLevel(0.29, 8)).toBe(0);
-  expect(rateIntensityLevel(-0.29, 8)).toBe(0);
-  expect(rateIntensityLevel(0.3, 8)).toBe(1);
-  expect(rateIntensityLevel(-1.49, 8)).toBe(1);
-  expect(rateIntensityLevel(1.5, 8)).toBe(2);
-  expect(rateIntensityLevel(-2.99, 8)).toBe(2);
-  expect(rateIntensityLevel(3.0, 8)).toBe(3);
-  expect(rateIntensityLevel(-5.4, 8)).toBe(3);
-
-  expect(rateIntensityLevel(null, 3)).toBe(0);
-  expect(rateIntensityLevel(0.11, 3)).toBe(0);
-  expect(rateIntensityLevel(0.1125, 3)).toBe(1);
-  expect(rateIntensityLevel(0.56, 3)).toBe(1);
-  expect(rateIntensityLevel(0.5625, 3)).toBe(2);
-  expect(rateIntensityLevel(1.12, 3)).toBe(2);
-  expect(rateIntensityLevel(1.125, 3)).toBe(3);
-
-  expect(rateIntensityLevel(null, 15)).toBe(0);
-  expect(rateIntensityLevel(0.56, 15)).toBe(0);
-  expect(rateIntensityLevel(0.5625, 15)).toBe(1);
-  expect(rateIntensityLevel(2.81, 15)).toBe(1);
-  expect(rateIntensityLevel(2.8125, 15)).toBe(2);
-  expect(rateIntensityLevel(5.62, 15)).toBe(2);
-  expect(rateIntensityLevel(5.625, 15)).toBe(3);
-});
 
 test("낙관적 보드 투영은 옮긴 종목과 가중 평균을 즉시 반영한다", () => {
   const projected = projectBoardThemes(

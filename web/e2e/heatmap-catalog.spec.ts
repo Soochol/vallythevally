@@ -1,3 +1,4 @@
+import { openTheme } from "./fixtures/heatmap-view";
 import { toasts, undoLatestToast } from "./fixtures/toasts";
 import type { Page } from "@playwright/test";
 import { boardOf, parseOrder } from "../dev/fakeHeatmapBoard";
@@ -108,7 +109,7 @@ test("빈 화면에서 서버 추천 테마 전체 가져오기 후 되돌리기
 
   await reco.getByRole("button", { name: "추천 테마 15개 모두 가져오기" }).click();
 
-  await expect(main(page).locator(".hm-list-group")).toHaveCount(15);
+  await expect(main(page).locator(".hm-theme-item")).toHaveCount(15);
   await pollSaved(() => storedPublicThemes(scenario).length).toBe(15);
   expect(storedPublicThemes(scenario).map((t) => t.id)).not.toContain("t-semi");
 
@@ -144,7 +145,7 @@ test("사용 중 화면에서 골라 담기 add-new와 replace 확인·되돌리
   await dlg.getByRole("button", { name: "1개 가져오기" }).click();
 
   await expect(dlg).toHaveCount(0);
-  await expect(main(page).getByRole("region", { name: "조선 목록" })).toBeVisible();
+  await openTheme(page, "조선");
   await pollSaved(() => storedPublicThemes(scenario).map((t) => [t.name, t.symbols])).toEqual([
     ["반도체", ["005930"]],
     ["지주", ["028260"]],
@@ -163,12 +164,12 @@ test("사용 중 화면에서 골라 담기 add-new와 replace 확인·되돌리
   await dlg2.getByRole("button", { name: "내 테마 3개를 바꾸기" }).click();
 
   await expect(dlg2).toHaveCount(0);
-  await expect(main(page).locator(".hm-list-group")).toHaveCount(1);
+  await expect(main(page).locator(".hm-theme-item")).toHaveCount(1);
   await expect(main(page).getByRole("region", { name: "이차전지 목록" })).toBeVisible();
   await pollSaved(() => storedPublicThemes(scenario).map((t) => t.name)).toEqual(["이차전지"]);
 
   await undoLatestToast(page);
-  await expect(main(page).locator(".hm-list-group")).toHaveCount(3);
+  await expect(main(page).locator(".hm-theme-item")).toHaveCount(3);
   await pollSaved(() => storedPublicThemes(scenario).map((t) => t.name)).toEqual(["반도체", "지주", "조선"]);
 });
 

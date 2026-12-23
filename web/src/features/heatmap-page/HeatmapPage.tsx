@@ -32,8 +32,6 @@ import { CatalogPublishDialog } from "./CatalogPublishDialog";
 import { HeatmapAtlas } from "./HeatmapAtlas";
 import { FirstUseEmpty } from "./HeatmapEmpty";
 import { HeatmapGroup } from "./HeatmapGroup";
-import { HeatmapList } from "./HeatmapList";
-import { HeatmapHeadline } from "./HeatmapHeadline";
 import { HeatmapOverview } from "./HeatmapOverview";
 import { HeatmapToolbar } from "./HeatmapToolbar";
 import { HeatmapZoom } from "./HeatmapZoom";
@@ -54,7 +52,9 @@ import {
   type ViewSortPrefs,
 } from "./settings";
 import { themesFromBoard } from "./themeInlineEdit";
+import { ThemeBrowser } from "./ThemeBrowser";
 import { type ThemeChoice } from "./themeQuickEdit";
+import { useThemeSelection } from "./themeSelection";
 import { useHeatmapAutoUpdate } from "./useHeatmapAutoUpdate";
 import { type SaveIndicatorState, useHeatmapInlineEdit } from "./useHeatmapInlineEdit";
 import "./heatmapPage.css";
@@ -270,6 +270,11 @@ export function HeatmapPage() {
     setZoom(null, false);
   }, [settled, settings.zoom, zoomedSection, setZoom]);
 
+  const selectTheme = useThemeSelection((state) => state.select);
+  useEffect(() => {
+    if (settings.zoom !== null) selectTheme(settings.zoom);
+  }, [settings.zoom, selectTheme]);
+
   const openZoom = useCallback((themeId: string) => {
     if (settings.zoom === themeId) return;
     setZoom(themeId, settings.zoom === null);
@@ -353,7 +358,6 @@ export function HeatmapPage() {
   const retry = () => void board.refetch();
   const cause = board.error instanceof ApiRequestError ? board.error.message : "서버에 닿지 못했습니다";
   const noThemes = settled && sections.length === 0;
-  const showsHeadline = zoomedSection === null && settings.view === "board";
 
   const markCatalogSeen = useCallback((version: number) => {
     if (version <= 0) return;
@@ -413,7 +417,7 @@ export function HeatmapPage() {
       onSelectTheme={selectZoomTheme}
     />
   ) : settings.view === "list" ? (
-    <HeatmapList sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} />
+    <ThemeBrowser orderSettled={displayBoard.order === settings.order} sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} onChange={patchSettings} />
   ) : settings.map === "all" ? (
     <HeatmapAtlas sections={sections} settings={settings} names={nameOf} themes={choices} query={query} edit={actions} onZoom={openZoom} />
   ) : (
@@ -513,18 +517,14 @@ export function HeatmapPage() {
       fullWidth
       freshness={noThemes ? undefined : desktopFreshness}
     >
-      <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined}>
-        {settled && showsHeadline && <HeatmapHeadline themes={displayBoard.themes} stale={failed} />}
+      <div ref={scopeRef} className="hm-pinned-scope" data-heat-look={settings.look} data-zoomed={zoomedSection !== null ? "" : undefined} data-paned={settled && !noThemes && zoomedSection === null && settings.view === "list" ? "" : undefined}>
         {!noThemes && (
           <div className="hm-sticky-head">
             {settled && (
               <HeatmapOverview
                 themes={displayBoard.themes}
-                range={settings.range}
-                zoomedId={zoomedSection?.key ?? null}
                 stale={failed}
-                showsExtremes={!showsHeadline}
-                onZoom={openZoom}
+                showsHeadline={zoomedSection === null}
               />
             )}
             <HeatmapToolbar

@@ -4,18 +4,12 @@ import { boardOf } from "../dev/fakeHeatmapBoard";
 import { ATLAS_TILE_CAP } from "../src/features/heatmap-page/atlas";
 import { MAX_THEMES, MAX_THEME_SYMBOLS } from "../src/lib/heatmapThemes";
 import { HEATMAP_TABLE, heatmapQuote, QUOTED_AT, seedHeatmapThemes, type HeatmapTable } from "./fixtures/heatmap-data";
+import { expectChosen, valueGroup } from "./fixtures/heatmap-view";
 import { expect, pollSaved, test, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
 const main = (page: Page) => page.getByRole("main", { name: "히트맵", exact: true });
-const VALUE_BUTTON: Record<string, string> = { "테마 순서": "정렬", "종목 정렬": "정렬", 배치: "배치", "칸 크기": "칸 크기", "색 범위": "색 범위", 모양: "모양" };
-async function valueGroup(page: Page, name: string) {
-  const button = VALUE_BUTTON[name]!;
-  const dialog = page.getByRole("dialog", { name: button, exact: true });
-  if (!(await dialog.isVisible())) await main(page).getByRole("button", { name: new RegExp(`^${button}`) }).click();
-  return dialog.getByRole("group", { name });
-}
 const atlas = (page: Page) => main(page).getByRole("region", { name: "통합 지도" });
 const watched = (scenario: Scenario, code: string) => scenario.live.messages.some((m) => m.type === "watch" && m.symbols.includes(code));
 
@@ -158,7 +152,7 @@ test("모양을 전광판으로 바꾸면 칸이 점으로 채워지고 새로 �
   await expect(tile).toHaveCSS("background-image", /radial-gradient/);
 
   await page.goto("/heatmap");
-  await expect(main(page).getByRole("button", { name: "모양 전광판" })).toBeVisible();
+  await expectChosen(page, "모양", "전광판");
   await expect(tile).toHaveCSS("background-image", /radial-gradient/);
 });
 

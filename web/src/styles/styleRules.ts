@@ -466,7 +466,7 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "hm-atlas-head",
   "hm-cat-diffrow-head",
   "hm-group-head",
-  "hm-list-head",
+  "hm-theme-head",
   "hm-skeleton-head",
   "hm-sticky-head",
   "inv-head",

@@ -33,7 +33,7 @@
   --hl-strong: 16%;
   --candle-up: var(--up); --candle-down: var(--down); --candle-up-vol: var(--up-vol); --candle-down-vol: var(--down-vol);
   --candle-up-dim: #5B3336; --candle-down-dim: #304460; --candle-up-vol-dim: #362528; --candle-down-vol-dim: #222D3C;
-  --up: #FF7272; --down: #6FABFF; --tile-up: #CC3B44; --tile-down: #1470DF; --tile-ink-strong: #FFFFFF; --up-vol: rgba(255, 114, 114, 0.32); --down-vol: rgba(111, 171, 255, 0.32);
+  --up: #FF7272; --down: #6FABFF; --tile-up: #CC3B44; --tile-down: #1470DF; --tile-ink-up: var(--text); --tile-ink-down: var(--text); --tile-ink-strong: #FFFFFF; --up-vol: rgba(255, 114, 114, 0.32); --down-vol: rgba(111, 171, 255, 0.32);
   --ind-1: #FEC1A6; --ind-2: #FDC773; --ind-3: #D6D781; --ind-4: #A5E59B; --ind-5: #73EBCA; --ind-6: #5EE8F7; --ind-7: #D0CAFE; --ind-8: #F9B6FA;
   --ind-9: #DB865F; --ind-10: #C8943E; --ind-11: #A4A443; --ind-12: #74B16A; --ind-13: #35B697; --ind-14: #19B3C1; --ind-15: #9E92E2; --ind-16: #C483C6;
   --ind-17: var(--ind-1); --ind-18: var(--ind-2); --ind-19: var(--ind-3); --ind-20: var(--ind-4); --ind-21: var(--ind-5); --ind-22: var(--ind-6); --ind-23: var(--ind-7); --ind-24: var(--ind-8);
@@ -126,7 +126,7 @@
   --hl-strong: 12%;
   --candle-up: var(--up); --candle-down: var(--down); --candle-up-vol: var(--up-vol); --candle-down-vol: var(--down-vol);
   --candle-up-dim: #FDC9CC; --candle-down-dim: #C3DCFD; --candle-up-vol-dim: #FEE6E7; --candle-down-vol-dim: #E3EEFE;
-  --up: #F84B54; --down: #3689F7; --tile-up: #ED8583; --tile-down: #7EB0F7; --tile-ink-strong: #0B0B0A; --up-vol: rgba(248, 75, 84, 0.30); --down-vol: rgba(54, 137, 247, 0.30);
+  --up: #F84B54; --down: #3689F7; --tile-up: #ED8583; --tile-down: #7EB0F7; --tile-ink-up: #7A1219; --tile-ink-down: #0A3680; --tile-ink-strong: #0B0B0A; --up-vol: rgba(248, 75, 84, 0.30); --down-vol: rgba(54, 137, 247, 0.30);
   --ind-1: #A3522A; --ind-2: #8E620A; --ind-3: #717009; --ind-4: #427B39; --ind-5: #027D65; --ind-6: #077A84; --ind-7: #6C5EAC; --ind-8: #8E5290;
   --ind-9: #732C00; --ind-10: #5D3E00; --ind-11: #494801; --ind-12: #16540B; --ind-13: #075141; --ind-14: #014F56; --ind-15: #46367F; --ind-16: #642967;
   --ind-17: var(--ind-1); --ind-18: var(--ind-2); --ind-19: var(--ind-3); --ind-20: var(--ind-4); --ind-21: var(--ind-5); --ind-22: var(--ind-6); --ind-23: var(--ind-7); --ind-24: var(--ind-8);

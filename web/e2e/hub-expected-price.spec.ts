@@ -110,13 +110,13 @@ async function expectTileRate(page: Page, rate: string, expected: boolean): Prom
 heatmapTest.describe("키 없는 사용자의 히트맵", () => {
   heatmapTest.use({ clockStart: tradingStamp("08:55:00") });
 
-  heatmapTest("PC 타일과 카드가 허브 예상체결가와 *로 바뀌고 첫 체결에 돌아온다", async ({ page, scenario, hub }) => {
+  heatmapTest("PC 타일과 한 줄 표시가 허브 예상체결가와 *로 바뀌고 첫 체결에 돌아온다", async ({ page, scenario, hub }) => {
     await openHeatmap(page, scenario, hub, "/heatmap?view=board&size=equal&order=custom");
     await expectTileRate(page, "−0.50%", false);
     announceExpected(hub);
     await expectTileRate(page, "+3.00%", true);
     await tile(page).hover();
-    const card = page.getByRole("tooltip");
+    const card = page.getByRole("group", { name: "가리킨 종목" });
     await expect(card).toContainText("101,970*");
     await captureOpening({ page }, "hub-heatmap-pc-tile");
     announceFirstTrade(hub);
@@ -168,14 +168,13 @@ heatmapTest.describe("홈에서 예상체결가를 받은 관심종목을 히트
     await expect(chips.getByLabel("상승 1 · 하락 0")).toBeVisible();
 
     await page.route((url) => url.pathname === "/api/heatmap/board", () => {});
-    await chips.locator(".hm-list-head").hover();
     await chips.getByRole("button", { name: "반도체 종목 추가" }).click();
     await chips.getByRole("searchbox", { name: "반도체 종목 검색" }).fill("SK하이닉스");
     await chips.getByRole("button", { name: /SK하이닉스/ }).click();
     await expect(chips.locator(".hm-list-row")).toHaveCount(2);
     await captureOpening({ page }, "hub-heatmap-edit-stale-trade");
     await expect(chips.getByLabel("상승 1 · 하락 1")).toBeVisible();
-    await expect(chips.locator(".hm-list-avg")).toHaveText("+1.32%");
+    await expect(chips.locator(".hm-theme-rate")).toHaveText("+1.32%");
   });
 });
 

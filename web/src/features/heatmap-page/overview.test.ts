@@ -13,11 +13,10 @@ test("테마가 없으면 빈 요약을 돌려준다", () => {
     flat: 0,
     falling: 0,
     tradedMillionWon: 0,
-    chips: [],
   });
 });
 
-test("겹치는 종목은 한 번만 세고 missing은 제외하며 요약 없는 테마는 맨 뒤에 둔다", () => {
+test("겹치는 종목은 한 번만 세고 missing은 제외한다", () => {
   const themes: HeatmapBoardTheme[] = [
     {
       id: "empty",
@@ -62,10 +61,4 @@ test("겹치는 종목은 한 번만 세고 missing은 제외하며 요약 없�
   expect(overview.flat).toBe(1);
   expect(overview.falling).toBe(1);
   expect(overview.tradedMillionWon).toBe(600_000);
-  expect(overview.chips.map((chip) => [chip.id, chip.weightedRate])).toEqual([
-    ["chips", 2.5],
-    ["battery", -1.8],
-    ["empty", null],
-    ["unquoted", null],
-  ]);
 });

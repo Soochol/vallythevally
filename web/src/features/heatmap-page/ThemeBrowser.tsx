@@ -1,0 +1,360 @@
+import { type DragEvent, type KeyboardEvent, type RefObject, useEffect, useRef, useState } from "react";
+import { formatKrwCompact, formatPercent } from "../../lib/format";
+import { rateSide } from "../../lib/heat/colors";
+import { TOUCH_QUERY, useMediaQuery } from "../../lib/media";
+import { SortIcon } from "../../ui/icons";
+import { ColHead } from "../ui/ColHead";
+import { EmptyState } from "../overlay/State";
+import { InlineSymbolAdd, type ListProps, RenameField } from "./HeatmapList";
+import type { HeatmapSection } from "./HeatmapPage";
+import { normalizeSearchQuery } from "./search";
+import { type HeatmapSettings, type HeatmapSettingsPatch, ORDER_LABEL, SORT_LABEL, type SortMode } from "./settings";
+import { useThemeSelection } from "./themeSelection";
+import { type ListDrag, MIN_STOCK_RATE_SCALE, RateBar, ThemeRows, useVisibleThemes, type VisibleTheme } from "./ThemeRows";
+import type { InlineEditActions } from "./useHeatmapInlineEdit";
+import { useNumberColumnStyle } from "./widestNumbers";
+
+const MIN_THEME_RATE_SCALE = 3;
+
+type ThemePanel = { kind: "adding" | "renaming" | "deleting"; themeId: string };
+
+const widestRate = (rates: readonly (number | null)[], floor: number) => Math.max(floor, ...rates.map((rate) => Math.abs(rate ?? 0)));
+
+function weightedOf(section: HeatmapSection) {
+  const rate = section.theme.summary?.weightedRate ?? null;
+  return { rate, text: rate === null ? "–" : formatPercent(rate), side: rate === null ? "none" : rateSide(rate) };
+}
+
+interface SortPickProps<T extends string> {
+  value: T;
+  current: T;
+  label: string;
+  text?: string;
+  onPick(value: T): void;
+}
+
+function SortPick<T extends string>({ value, current, label, text = label, onPick }: SortPickProps<T>) {
+  const active = value === current;
+  return (
+    <button type="button" className="ui-colhead-sort hm-sort-pick" aria-label={label} aria-pressed={active} title={`${label} 순으로 놓기`} onClick={() => onPick(value)}>
+      {text}
+      {active && value !== "custom" && <SortIcon size={12} dir={value === "name" ? "up" : "down"} />}
+    </button>
+  );
+}
+
+interface ThemeItemProps {
+  section: HeatmapSection;
+  selected: boolean;
+  rateScale: number;
+  dndEnabled: boolean;
+  dragRef: RefObject<ListDrag | null>;
+  edit: InlineEditActions;
+  onSelect(themeId: string): void;
+  onStep(event: KeyboardEvent<HTMLElement>, step: 1 | -1): void;
+  onStockDragChange(dragging: boolean): void;
+}
+
+function ThemeItem({ section, selected, rateScale, dndEnabled, dragRef, edit, onSelect, onStep, onStockDragChange }: ThemeItemProps) {
+  const root = useRef<HTMLLIElement>(null);
+  const [dragging, setDragging] = useState(false);
+  const [themeDrop, setThemeDrop] = useState<"before" | "after" | null>(null);
+  const [stockDrop, setStockDrop] = useState<"move" | "copy" | null>(null);
+  const weighted = weightedOf(section);
+  const summary = section.theme.summary;
+
+  useEffect(() => {
+    if (selected) root.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+
+  const clearMarks = () => {
+    setThemeDrop(null);
+    setStockDrop(null);
+  };
+  const dropSide = (event: DragEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return event.clientY > box.top + box.height / 2 ? "after" : "before";
+  };
+
+  return (
+    <li
+      ref={root}
+      className="hm-theme-item"
+      data-theme-id={section.key}
+      data-dragging={dragging ? "" : undefined}
+      data-drop-theme={themeDrop ?? undefined}
+      data-drop-stock={stockDrop ?? undefined}
+      onDragOver={(event) => {
+        const drag = dragRef.current;
+        if (drag?.kind === "group" && dndEnabled && drag.themeId !== section.key) {
+          event.preventDefault();
+          setThemeDrop(dropSide(event));
+        } else if (drag?.kind === "stock" && drag.fromThemeId !== section.key) {
+          event.preventDefault();
+          setStockDrop(event.shiftKey ? "copy" : "move");
+        }
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) clearMarks();
+      }}
+      onDrop={(event) => {
+        const drag = dragRef.current;
+        if (!drag) return;
+        event.preventDefault();
+        if (drag.kind === "group" && dndEnabled && drag.themeId !== section.key) {
+          edit.reorderTheme(drag.themeId, section.key, dropSide(event) === "after");
+        } else if (drag.kind === "stock" && drag.fromThemeId !== section.key) {
+          edit.transferStock(drag.fromThemeId, section.key, drag.code, { copy: event.shiftKey });
+        }
+        clearMarks();
+        onStockDragChange(false);
+        dragRef.current = null;
+      }}
+    >
+      <div
+        role="button"
+        tabIndex={0}
+        className="hm-theme-pick"
+        aria-current={selected ? "true" : undefined}
+        data-zoom-trigger={section.key}
+        draggable={dndEnabled}
+        onClick={() => onSelect(section.key)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onSelect(section.key);
+          } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            onStep(event, event.key === "ArrowDown" ? 1 : -1);
+          }
+        }}
+        onDragStart={(event) => {
+          event.dataTransfer.effectAllowed = "move";
+          event.dataTransfer.setData("text/plain", section.key);
+          dragRef.current = { kind: "group", themeId: section.key };
+          setDragging(true);
+        }}
+        onDragEnd={() => {
+          setDragging(false);
+          dragRef.current = null;
+        }}
+      >
+        <span className="hm-theme-name">{section.title}</span>
+        <RateBar rate={weighted.rate} scale={rateScale} />
+        <span className="hm-theme-rate" data-side={weighted.side}>{weighted.text}</span>
+        {stockDrop ? (
+          <span className="hm-list-drop-pill" data-mode={stockDrop}>{stockDrop === "copy" ? "+ 복제" : "이동"}</span>
+        ) : (
+          <span className="hm-theme-traded">{summary ? formatKrwCompact(summary.tradedMillionWon, "short") : "–"}</span>
+        )}
+      </div>
+    </li>
+  );
+}
+
+interface ThemeDetailProps extends Pick<ListProps, "settings" | "names" | "themes" | "edit" | "onZoom"> {
+  theme: VisibleTheme;
+  searching: boolean;
+  panel: ThemePanel["kind"] | null;
+  dragRef: RefObject<ListDrag | null>;
+  onPanel(kind: ThemePanel["kind"] | null): void;
+  onDelete(): void;
+  onChange(patch: HeatmapSettingsPatch): void;
+  onStockDragChange(dragging: boolean): void;
+}
+
+function ThemeDetail({ theme: { section, rows }, settings, names, themes, searching, panel, dragRef, edit, onZoom, onPanel, onDelete, onChange, onStockDragChange }: ThemeDetailProps) {
+  const touch = useMediaQuery(TOUCH_QUERY);
+  const numberColumnStyle = useNumberColumnStyle(rows);
+  const weighted = weightedOf(section);
+  const summary = section.theme.summary;
+  const { title } = section;
+  const sortBy = (sort: SortMode) => onChange({ sort });
+
+  return (
+    <section className="hm-theme-detail" aria-label={`${title} 목록`}>
+      <header className="hm-theme-head">
+        {panel === "renaming" ? (
+          <RenameField
+            title={title}
+            onCommit={(name) => {
+              onPanel(null);
+              edit.rename(section.key, name);
+            }}
+            onCancel={() => onPanel(null)}
+          />
+        ) : (
+          <h2 className="hm-theme-title page-section-title">{title}</h2>
+        )}
+        <span className="hm-theme-rate" data-side={weighted.side} aria-label={`거래대금 가중 평균 ${weighted.text}`}>{weighted.text}</span>
+        {summary && (
+          <span className="hm-theme-sub">
+            {formatKrwCompact(summary.tradedMillionWon, "short")}
+            {" · "}
+            <span aria-label={`상승 ${summary.rising} · 하락 ${summary.falling}`}>▲{summary.rising} ▼{summary.falling}</span>
+          </span>
+        )}
+        <div className="hm-theme-actions">
+          {panel === "deleting" ? (
+            <span className="hm-list-del-confirm">
+              <button type="button" className="hm-list-mini" data-danger="" aria-label={`${title} 지우기 확인`} onClick={onDelete}>지우기</button>
+              <button type="button" className="hm-list-mini" aria-label={`${title} 지우기 취소`} onClick={() => onPanel(null)}>취소</button>
+            </span>
+          ) : (
+            <>
+              <button type="button" className="btn btn-sm" aria-label={`${title} 종목 추가`} aria-pressed={panel === "adding"} onClick={() => onPanel(panel === "adding" ? null : "adding")}>+ 종목 추가</button>
+              <button type="button" className="btn btn-sm" aria-label={`${title} 이름 바꾸기`} onClick={() => onPanel("renaming")}>이름 바꾸기</button>
+              <button type="button" className="btn btn-sm" aria-label={`${title} 지우기`} onClick={() => (section.symbols.length === 0 ? onDelete() : onPanel("deleting"))}>지우기</button>
+              <button type="button" className="btn btn-sm" aria-label={`${title} 확대`} onClick={() => onZoom(section.key)}>확대</button>
+            </>
+          )}
+        </div>
+      </header>
+      {panel === "adding" && (
+        <InlineSymbolAdd
+          themeName={title}
+          symbols={section.symbols}
+          onAdd={(code, name) => edit.addSymbol(section.key, code, name)}
+          onClose={() => onPanel(null)}
+        />
+      )}
+      {rows.length === 0 ? (
+        <div className="hm-list-empty">
+          <span>이 테마에 종목이 없습니다</span>
+          <button type="button" onClick={() => onPanel("adding")}>+ 종목 추가</button>
+        </div>
+      ) : (
+        <div key={section.key} className="hm-theme-table" style={numberColumnStyle}>
+          <ColHead data-surface="page" className="hm-theme-colhead" role="group" aria-label="종목 정렬">
+            <div className="hm-theme-cols">
+              <span className="hm-sort-lead">
+                <b className="hm-sort-count">종목 {rows.length}</b>
+                <SortPick value="custom" current={settings.sort} label={SORT_LABEL.custom} onPick={sortBy} />
+                <SortPick value="name" current={settings.sort} label={SORT_LABEL.name} onPick={sortBy} />
+              </span>
+              <span>현재가</span>
+              <span data-align="end"><SortPick value="rate" current={settings.sort} label={SORT_LABEL.rate} onPick={sortBy} /></span>
+              <span />
+              <span data-align="end"><SortPick value="traded" current={settings.sort} label={SORT_LABEL.traded} onPick={sortBy} /></span>
+              <span>테마 안 비중</span>
+            </div>
+          </ColHead>
+          <ThemeRows
+            section={section}
+            rows={rows}
+            variant="table"
+            rateScale={widestRate(rows.map((row) => row.changeRate), MIN_STOCK_RATE_SCALE)}
+            names={names}
+            themes={themes}
+            desktop
+            showRowMore={touch}
+            dndEnabled={!searching}
+            customSort={settings.sort === "custom"}
+            dragRef={dragRef}
+            edit={edit}
+            onStockDragChange={onStockDragChange}
+          />
+        </div>
+      )}
+    </section>
+  );
+}
+
+interface ThemeBrowserProps extends ListProps {
+  orderSettled: boolean;
+  onChange(patch: HeatmapSettingsPatch): void;
+}
+
+export function ThemeBrowser({ orderSettled, sections, settings, names, themes, query, edit, onZoom, onChange }: ThemeBrowserProps) {
+  const selectedId = useThemeSelection((state) => state.themeId);
+  const select = useThemeSelection((state) => state.select);
+  const [panel, setPanel] = useState<ThemePanel | null>(null);
+  const [draggingStock, setDraggingStock] = useState(false);
+  const dragRef = useRef<ListDrag | null>(null);
+  const searching = normalizeSearchQuery(query) !== "";
+  const visible = useVisibleThemes(sections, names, settings.sort, query);
+  const shown = visible.find(({ section }) => section.key === selectedId) ?? visible[0];
+  const firstId = sections[0]?.key;
+  const selectionMissing = !sections.some((section) => section.key === selectedId);
+
+  useEffect(() => {
+    if (orderSettled && selectionMissing && firstId !== undefined) select(firstId);
+  }, [orderSettled, selectionMissing, firstId, select]);
+
+  useEffect(() => {
+    if (edit.justCreatedId === null) return;
+    select(edit.justCreatedId);
+    setPanel({ kind: "adding", themeId: edit.justCreatedId });
+    edit.clearJustCreated();
+  }, [edit, select]);
+
+  if (!shown) return <EmptyState title="조건에 맞는 종목이 없습니다" />;
+
+  const shownId = shown.section.key;
+  const rateScale = widestRate(visible.map(({ section }) => weightedOf(section).rate), MIN_THEME_RATE_SCALE);
+  const step = (event: KeyboardEvent<HTMLElement>, by: 1 | -1) => {
+    const items = [...event.currentTarget.closest("ul")!.querySelectorAll<HTMLElement>(".hm-theme-pick")];
+    const index = items.indexOf(event.currentTarget) + by;
+    const next = visible[index];
+    event.preventDefault();
+    if (!next) return;
+    select(next.section.key);
+    items[index]?.focus();
+  };
+  const orderBy = (order: HeatmapSettings["order"]) => onChange({ order });
+  const deleteShown = () => {
+    const index = sections.findIndex((section) => section.key === shownId);
+    const neighbor = sections[index + 1] ?? sections[index - 1];
+    setPanel(null);
+    if (neighbor) select(neighbor.key);
+    edit.removeTheme(shownId);
+  };
+
+  return (
+    <div className="hm-theme-browser">
+      <div className="hm-theme-nav">
+        <ColHead data-surface="page" className="hm-theme-colhead" role="group" aria-label="테마 순서">
+          <div className="hm-theme-nav-cols">
+            <span className="hm-sort-lead">
+              <b className="hm-sort-count">테마 {visible.length}</b>
+              <SortPick value="custom" current={settings.order} label={ORDER_LABEL.custom} onPick={orderBy} />
+            </span>
+            <span data-align="end"><SortPick value="rate" current={settings.order} label={ORDER_LABEL.rate} text="등락률" onPick={orderBy} /></span>
+            <span data-align="end"><SortPick value="traded" current={settings.order} label={ORDER_LABEL.traded} onPick={orderBy} /></span>
+          </div>
+        </ColHead>
+        <ul className="hm-theme-list" aria-label="테마">
+          {visible.map(({ section }) => (
+            <ThemeItem
+              key={section.key}
+              section={section}
+              selected={section.key === shownId}
+              rateScale={rateScale}
+              dndEnabled={!searching}
+              dragRef={dragRef}
+              edit={edit}
+              onSelect={select}
+              onStep={step}
+              onStockDragChange={setDraggingStock}
+            />
+          ))}
+        </ul>
+      </div>
+      <ThemeDetail
+        theme={shown}
+        names={names}
+        themes={themes}
+        searching={searching}
+        settings={settings}
+        onChange={onChange}
+        panel={panel?.themeId === shownId ? panel.kind : null}
+        dragRef={dragRef}
+        edit={edit}
+        onZoom={onZoom}
+        onPanel={(kind) => setPanel(kind && { kind, themeId: shownId })}
+        onDelete={deleteShown}
+        onStockDragChange={setDraggingStock}
+      />
+      {draggingStock && <p className="hm-drag-hint" role="status">왼쪽 테마에 놓으면 옮기고, Shift를 누르면 복제</p>}
+    </div>
+  );
+}
