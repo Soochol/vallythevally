@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { PHONE } from "./phone";
-import { marketOverviewBaseline } from "./fixtures/market-data";
-import { featuredRows, main, marketCol, periodGroup, revealCard, rotationMap, section } from "./fixtures/market-page";
+import { marketOverviewBaseline, serveMarketRankings } from "./fixtures/market-data";
+import { featuredRows, main, marketCol, periodGroup, revealCard, rotationMap, section, unfold } from "./fixtures/market-page";
 import { cell, expect, test } from "./harness";
 
 const MARKET_COLS = ["kospi", "kosdaq", "futures"] as const;
@@ -106,7 +106,7 @@ function partialFuturesFlow60(): Record<string, unknown> {
 }
 
 test("등락 구획은 9구간 종목 수와 비율, 이동평균선 위 비율, KRX·NXT 거래대금 비중을 보인다", async ({ page }) => {
-  await page.goto("/market");
+  await page.goto("/home");
   const breadth = section(page, "breadth");
   await expect(breadth.locator(".wl-buckets li")).toHaveCount(9);
   const bucket = breadth.locator('.wl-buckets li[data-bucket="+0.5~+2%"]');
@@ -120,7 +120,7 @@ test("등락 구획은 9구간 종목 수와 비율, 이동평균선 위 비율,
 });
 
 test("특징 종목을 누르면 차트가 그 종목으로 바뀐다", async ({ page }) => {
-  await page.goto("/market");
+  await page.goto("/home");
   await section(page, "breadth").scrollIntoViewIfNeeded();
   const first = featuredRows(page).first();
   const code = await first.getAttribute("data-code");
@@ -130,7 +130,8 @@ test("특징 종목을 누르면 차트가 그 종목으로 바뀐다", async ({
 });
 
 test("주요 공시는 공시 원문 새 탭 링크를 두고 유형을 거른 뒤 종목을 누르면 차트가 그 종목으로 바뀐다", async ({ page }) => {
-  await page.goto("/market");
+  await page.goto("/home");
+  await unfold(page, "disclosures");
   const disclosures = section(page, "disclosures");
   const source = disclosures.getByRole("link", { name: "SK하이닉스 공시 원문, 새 탭" });
   await expect(source).toHaveAttribute("href", "https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261109000101");
@@ -146,7 +147,7 @@ test("주요 공시는 공시 원문 새 탭 링크를 두고 유형을 거른 �
 test("다크와 라이트에서 카드 면이 없고 안쪽 면·점 테두리가 페이지 바탕색과 같으며 가로 넘침이 없다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === "/api/market-overview/pro", { body: proWithSinglePointTheme() });
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/market");
+  await page.goto("/home");
   for (const [theme, mode] of [["editorial-dark", "dark"], ["editorial-light", "light"]] as const) {
     if (theme !== "editorial-dark") {
       await page.evaluate((value) => localStorage.setItem("vally.theme", value), theme);
@@ -190,7 +191,7 @@ test("다크와 라이트에서 카드 면이 없고 안쪽 면·점 테두리�
     await breadth.scrollIntoViewIfNeeded();
     await expect(featuredRows(page).first()).toBeVisible();
     await page.mouse.move(0, 0);
-    await expectSurfaceOrTransparent(breadth.locator(".wl-wall, .wl-buckets li, .wl-featured, .wl-stock"), pageSurface, `${theme} breadth`);
+    await expectSurfaceOrTransparent(breadth.locator(".wl-buckets li, .wl-featured, .wl-stock"), pageSurface, `${theme} breadth`);
     await featuredRows(page).first().hover();
     await expect(featuredRows(page).first()).toHaveCSS("background-color", tokens.hover);
     await expectSurfaceOrTransparent(section(page, "leaders").locator("section.iv-market, .iv-who"), pageSurface, `${theme} leaders`);
@@ -208,7 +209,7 @@ test("선물 기간 보기의 수집 전 공백 띠는 다크와 라이트에서
     { body: partialFuturesFlow60() },
   );
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/market");
+  await page.goto("/home");
   await periodGroup(page).getByRole("button", { name: "60일", exact: true }).click();
   const voidBand = marketCol(page, "futures").locator('.mk-mcol-plot[data-kind="flow"] .mk-lines-void-band[data-void-band]');
   await expect(voidBand).toBeVisible();
@@ -223,9 +224,10 @@ test("선물 기간 보기의 수집 전 공백 띠는 다크와 라이트에서
   }
 });
 
-test("시장 카드 그래프 간격, 등락 점 벽과 구간 이름의 왼쪽 기준선, 1440·1024·390 가로 폭을 지킨다", async ({ page }) => {
+test("시장 카드 그래프 간격, 종목 분포와 구간 이름의 왼쪽 기준선, 1440·1024·390 가로 폭을 지킨다", async ({ page, scenario }) => {
+  serveMarketRankings(scenario);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/market");
+  await page.goto("/home");
   for (const col of MARKET_COLS) {
     const colCard = marketCol(page, col);
     const levelPlot = colCard.locator('.mk-mcol-plot[data-kind="level"]');
@@ -240,7 +242,7 @@ test("시장 카드 그래프 간격, 등락 점 벽과 구간 이름의 왼쪽 
 
   const breadth = section(page, "breadth");
   await breadth.scrollIntoViewIfNeeded();
-  const wall = breadth.locator(".wl-canvas");
+  const wall = breadth.locator("canvas.home-swarm");
   await expect(wall).toBeVisible();
   const [wallBox, countBox, averageBox] = [(await wall.boundingBox())!, (await breadth.locator(".wl-buckets b").first().boundingBox())!, (await breadth.locator(".wl-averages b").first().boundingBox())!];
   expect(wallBox.height).toBeGreaterThan(64);
@@ -257,6 +259,7 @@ test("시장 카드 그래프 간격, 등락 점 벽과 구간 이름의 왼쪽 
   expect(tabletOverflow, "1024x900").toBeLessThanOrEqual(0);
 
   await page.setViewportSize(PHONE.viewport);
+  await page.goto("/market");
   await page.getByRole("tablist", { name: "시장 종합 하단 메뉴" }).getByRole("tab", { name: "등락 · 공시", exact: true }).click();
   const phoneBreadth = page.getByTestId("phone-breadth-distribution");
   await expect(phoneBreadth).toBeVisible();

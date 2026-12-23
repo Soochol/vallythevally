@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { CommunityFixture, type ChatMessageSeed, makeSamplePost } from "./fixtures/community";
+import { homeSection } from "./fixtures/home-page";
 import { expect, test } from "./harness";
 import { openPhoneMenuItem, PHONE } from "./phone";
 
@@ -114,7 +115,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
     });
 
     await page.goto("/home");
-    const homeCard = page.getByTestId("popular-community-card");
+    const homeCard = homeSection(page.getByTestId("logged-in-home"), "community");
     await expect(homeCard).toContainText("거래량 고리와 레벨 표시 확인");
     await expect(homeCard.locator(".lv-pill")).toHaveCount(0);
     await expect(homeCard).not.toContainText("Lv.");
@@ -546,7 +547,7 @@ test.describe("레벨 배지·거래량 고리·활동 기록 팝오버·PC 계�
 
     expect(oneAuthorRequests.some((url) => url.includes("/profiles/"))).toBe(false);
     expect(twentyAuthorRequests.some((url) => url.includes("/profiles/"))).toBe(false);
-    expect(twentyAuthorRequests).toEqual(oneAuthorRequests);
+    expect([...twentyAuthorRequests].sort()).toEqual([...oneAuthorRequests].sort());
   });
 });
 

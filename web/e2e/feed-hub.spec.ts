@@ -505,7 +505,7 @@ test.describe("확장 실시간 채널", () => {
     await page.goto("/");
     await expect(page).toHaveURL(/\/home$/);
     await expect(page.getByTestId("logged-in-home")).toBeVisible();
-    await expect(page.locator("[data-home-section='hero']")).toBeVisible();
+    await expect(page.locator("[data-section='river']")).toBeVisible();
     expect(scenario.requests.filter((r) => new URL(r.url()).pathname === "/v1/tickets")).toHaveLength(0);
     expect(hub.connections).toHaveLength(0);
     expect(hub.bindings).toHaveLength(0);

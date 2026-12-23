@@ -22,6 +22,13 @@ export const FLOW_UNIT_LABEL: Record<FlowUnit, string> = { day: "일", week: "�
 
 export const PERIOD_DAYS: Record<MarketOverviewPeriod, number> = { "5": 5, "20": 20, "60": 60, "120": 120, "1y": 250, "3y": 750, "5y": 1250 };
 
+const FULL_PERIOD_SHARE = 0.95;
+
+export const isShortOf = (period: "today" | MarketOverviewPeriod, receivedDays: number | null): receivedDays is number =>
+  period !== "today" && receivedDays !== null && receivedDays > 0 && receivedDays < PERIOD_DAYS[period] * FULL_PERIOD_SHARE;
+
+export const receivedPeriodLabel = (period: "today" | MarketOverviewPeriod, receivedDays: number | null): string => (isShortOf(period, receivedDays) ? `${receivedDays}일` : PERIOD_LABEL[period]);
+
 const INDEX_DAYS_MARGIN = 10;
 
 export const indexDaysOf = (period: MarketOverviewPeriod, atLeast: number): number => Math.max(atLeast, PERIOD_DAYS[period] + INDEX_DAYS_MARGIN);

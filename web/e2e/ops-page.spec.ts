@@ -77,7 +77,7 @@ test("비운영자 세션은 레일에 운영이 없고 /ops 직접 접근은 �
 
   await expect(page).toHaveURL(/\/$/);
   const rail = page.getByRole("navigation", { name: "옆 막대" });
-  await expect(rail.getByRole("link", { name: "시장 종합" })).toBeVisible();
+  await expect(rail.getByRole("link", { name: "히트맵" })).toBeVisible();
   await expect(rail.getByRole("link", { name: "운영" })).toHaveCount(0);
   await expect(toasts(page)).toHaveCount(0);
   expect(scenario.requests.filter((req) => new URL(req.url()).pathname.startsWith("/v1/ops/"))).toEqual([]);

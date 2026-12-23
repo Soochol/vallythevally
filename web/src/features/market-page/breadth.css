@@ -1,7 +1,7 @@
-.mk-page { --wl-skeleton: 420px; }
+.mk-page { --wl-skeleton: 420px; --wl-skeleton-buckets: 160px; }
 .wl-body { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--s6) calc(var(--s6) + var(--s3)); align-items: start; }
 .wl-wall { min-width: 0; }
-.wl-canvas { display: block; width: 100%; font-family: var(--font-sans); }
+.wl-body[data-solo] { grid-template-columns: minmax(0, 1fr); }
 .wl-buckets { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); margin: var(--s2) 0 0; padding: 0; list-style: none; }
 .wl-buckets li { display: flex; flex-direction: column; min-width: 0; }
 .wl-buckets b { font-size: var(--fs-h); font-weight: 500; letter-spacing: -0.02em; }

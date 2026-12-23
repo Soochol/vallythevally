@@ -11,6 +11,7 @@ export function HomeSwarm({
   top,
   animate,
   replays,
+  litCode,
   onPick,
 }: {
   readonly stocks: readonly HomeStock[];
@@ -19,6 +20,7 @@ export function HomeSwarm({
   readonly top: number;
   readonly animate: boolean;
   readonly replays: number;
+  readonly litCode: string | null;
   readonly onPick: (stock: HomeStock) => void;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -53,7 +55,7 @@ export function HomeSwarm({
   }, [stocks, width, height, top, animate, replays]);
 
   useEffect(() => painter.current?.repaint(), [theme]);
-  useEffect(() => painter.current?.focus(hot?.stock.code ?? null), [hot]);
+  useEffect(() => painter.current?.focus(hot?.stock.code ?? litCode), [hot, litCode]);
   useEffect(() => {
     let alive = true;
     void document.fonts?.ready.then(() => {

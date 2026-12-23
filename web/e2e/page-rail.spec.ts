@@ -8,7 +8,7 @@ import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
-const PAGES = [["시장 종합", "/market"], ["히트맵", "/heatmap"], ["ETF", "/etf"], ["매매 복기", "/journal"]] as const;
+const PAGES = [["히트맵", "/heatmap"], ["ETF", "/etf"], ["매매 복기", "/journal"]] as const;
 
 const rail = (page: Page) => page.getByRole("navigation", { name: "옆 막대" });
 const railLink = (page: Page, name: string) => rail(page).getByRole("link", { name, exact: true });
@@ -33,14 +33,9 @@ test("옆 막대로 홈을 포함한 페이지를 오가고 지금 페이지가 
   await expect(railLink(page, "홈")).toHaveAttribute("aria-current", "page");
   await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
 
-  await railLink(page, "시장 종합").click();
-  await expect(page).toHaveURL(/\/market$/);
-  await expect(rail(page)).toBeVisible();
-  await expect(railLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
-  await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await expect(railLink(page, "시장 종합")).toHaveCount(0);
   await expect(workspace(page)).toBeHidden();
-  for (const [label, path] of PAGES.slice(1)) {
+  for (const [label, path] of PAGES) {
     await railLink(page, label).click();
     await expect(page).toHaveURL(new RegExp(`${path}$`));
     await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
@@ -99,7 +94,6 @@ test("1440×900에서 모든 데스크톱 페이지에 옆 막대가 보인다",
 
   const targets = [
     ["차트", "/", "작업 영역"],
-    ["시장 종합", "/market", "시장 종합"],
     ["히트맵", "/heatmap", "히트맵"],
     ["ETF", "/etf", "ETF"],
     ["매매 복기", "/journal", "매매 복기"],
@@ -137,8 +131,8 @@ test("옆 막대는 아이콘만 보이고 이름은 마우스를 올리거나 �
   await rail(page).getByRole("button", { name: /^소식/ }).hover();
   await expect(tip).toHaveText("소식");
 
-  await page.goto("/market");
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await page.goto("/home");
+  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
   await page.mouse.move(400, 400);
   await expect(tip).toHaveCount(0);
   await railLink(page, "홈").focus();
@@ -156,11 +150,11 @@ test("게시판 페이지에서는 옆 막대 게시판 항목이 지금 페이�
 
 test("게시판을 옆 판으로 연 채 게시판 페이지로 가면 판이 닫히고 게시판 항목은 목록을 연다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/market");
+  await page.goto("/home");
   const board = rail(page).getByRole("button", { name: /^게시판/ });
   await board.click();
   await expect(board).toHaveAttribute("aria-pressed", "true");
-  await expect(page).toHaveURL(/\/market$/);
+  await expect(page).toHaveURL(/\/home$/);
   const panel = page.getByTestId("comm-panel");
   await expect(panel).toBeVisible();
 
@@ -184,7 +178,6 @@ test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래�
   expect(await railItemLabelsInOrder(page)).toEqual([
     "홈",
     "차트",
-    "시장 종합",
     "히트맵",
     "ETF",
     "매매 복기",
@@ -205,7 +198,6 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
   expect(await railItemLabelsInOrder(page)).toEqual([
     "홈",
     "차트",
-    "시장 종합",
     "히트맵",
     "ETF",
     "매매 복기",
@@ -220,7 +212,7 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
   ]);
 });
 
-test("홈과 시장 종합을 오갈 때 옆 막대 모든 항목의 세로 위치가 0px 차이로 같다", async ({ page }) => {
+test("홈과 히트맵을 오갈 때 옆 막대 모든 항목의 세로 위치가 0px 차이로 같다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const itemYs = () =>
     rail(page)
@@ -231,12 +223,11 @@ test("홈과 시장 종합을 오갈 때 옆 막대 모든 항목의 세로 위�
   await expect(loggedInHome(page)).toBeVisible();
   const homeYs = await itemYs();
 
-  await railLink(page, "시장 종합").click();
-  await expect(page).toHaveURL(/\/market$/);
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-  const marketYs = await itemYs();
+  await railLink(page, "히트맵").click();
+  await expect(page).toHaveURL(/\/heatmap$/);
+  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 
-  expect(marketYs).toEqual(homeYs);
+  expect(await itemYs()).toEqual(homeYs);
 });
 
 test("1366×768에서 비운영자 옆 막대는 스크롤 없이 모두 들어오고 운영자 옆 막대는 모든 항목에 닿는다", async ({ page, browser, scenario }) => {
@@ -288,7 +279,7 @@ test("1366×768에서 비운영자 옆 막대는 스크롤 없이 모두 들어�
   }
 });
 
-test("작업 영역과 시장 종합에서 구분선 수와 하단 채팅·거래소 세로 위치가 같다", async ({ page }) => {
+test("작업 영역과 홈에서 구분선 수와 하단 채팅·거래소 세로 위치가 같다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(rail(page)).toBeVisible();
@@ -300,22 +291,22 @@ test("작업 영역과 시장 종합에서 구분선 수와 하단 채팅·거�
   const workspaceChatBox = (await chatButton.boundingBox())!;
   const workspaceVenueBox = (await venueCombo.boundingBox())!;
 
-  await railLink(page, "시장 종합").click();
-  await expect(page).toHaveURL(/\/market$/);
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await railLink(page, "홈").click();
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
 
   await expect(rail(page).getByRole("separator")).toHaveCount(1);
 
-  const marketChatBox = (await chatButton.boundingBox())!;
-  const marketVenueBox = (await venueCombo.boundingBox())!;
-  expect(marketChatBox.y).toBe(workspaceChatBox.y);
-  expect(marketVenueBox.y).toBe(workspaceVenueBox.y);
+  const homeChatBox = (await chatButton.boundingBox())!;
+  const homeVenueBox = (await venueCombo.boundingBox())!;
+  expect(homeChatBox.y).toBe(workspaceChatBox.y);
+  expect(homeVenueBox.y).toBe(workspaceVenueBox.y);
 });
 
-test("시장 종합 옆 막대에서 채팅은 떠 있는 창을, 소식·게시판은 사이드 시트를 열고 ↗로 /board로 이동한다", async ({ page }) => {
+test("홈 옆 막대에서 채팅은 떠 있는 창을, 소식·게시판은 사이드 시트를 열고 ↗로 /board로 이동한다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/market");
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await page.goto("/home");
+  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
 
   const chatButton = rail(page).getByRole("button", { name: /^채팅/ });
   const newsButton = rail(page).getByRole("button", { name: /^소식/ });
@@ -340,7 +331,7 @@ test("시장 종합 옆 막대에서 채팅은 떠 있는 창을, 소식·게시
   await expect(chatButton).toHaveAttribute("aria-pressed", "true");
   await expect(chatWindow).toBeVisible();
   await expect(panel).toHaveAttribute("data-panel-kind", "board");
-  await expect(page).toHaveURL(/\/market$/);
+  await expect(page).toHaveURL(/\/home$/);
 
   await panel.getByRole("button", { name: "게시판 페이지로", exact: true }).click();
   await expect(page).toHaveURL(/\/board$/);
@@ -354,7 +345,7 @@ test("시장 종합 옆 막대에서 채팅은 떠 있는 창을, 소식·게시
 });
 
 test("아바타 메뉴의 단축키 항목은 시스템 설정의 단축키를 연다", async ({ page }) => {
-  await page.goto("/market");
+  await page.goto("/home");
   await accountMenuButton(page).click();
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "단축키", exact: true }).click();
   const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
@@ -362,7 +353,7 @@ test("아바타 메뉴의 단축키 항목은 시스템 설정의 단축키를 �
   await expect(settings.getByRole("searchbox", { name: "단축키 찾기" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
-  await expect(page).toHaveURL(/\/market$/);
+  await expect(page).toHaveURL(/\/home$/);
 });
 
 test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단추가 없으며 활성 항목은 가장자리 없이 면과 아이콘 색으로 표시된다", async ({ page }) => {
@@ -374,7 +365,7 @@ test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단�
   await expect(current).toHaveAttribute("aria-pressed", "true");
   await expect(current).toHaveCSS("box-shadow", "none");
   const [selected] = await inkAndFill(current);
-  const [resting] = await inkAndFill(railLink(page, "시장 종합"));
+  const [resting] = await inkAndFill(railLink(page, "홈"));
   expect(selected!.fill).not.toBe(resting!.fill);
   expect(selected!.ink).not.toBe(resting!.ink);
   await openSystemSettings(page);
@@ -396,14 +387,14 @@ test("아바타 메뉴의 색상 모드 항목은 라이트와 다크만 전환�
   await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("editorial-dark");
 });
 
-test("시장 종합에서 새로 고침해도 그 주소이고, 뒤로 가기로 작업 영역에 돌아온다", async ({ page }) => {
+test("홈에서 새로 고침해도 그 주소이고, 뒤로 가기로 작업 영역에 돌아온다", async ({ page }) => {
   await page.goto("/");
-  await railLink(page, "시장 종합").click();
-  await expect(page).toHaveURL(/\/market$/);
+  await railLink(page, "홈").click();
+  await expect(page).toHaveURL(/\/home$/);
   await page.reload();
-  await expect(page).toHaveURL(/\/market$/);
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-  await expect(railLink(page, "시장 종합")).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveURL(/\/home$/);
+  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
+  await expect(railLink(page, "홈")).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect(page).toHaveURL(/\/$/);
   await expect(workspace(page)).toBeVisible();
@@ -441,8 +432,8 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await maximizeWindow(page, "관심종목");
   const restoreButton = page.locator('[data-canvas-window="watchlist"]').getByRole("button", { name: "관심종목 원래 크기로", exact: true });
   await expect(restoreButton).toHaveAttribute("aria-pressed", "true");
-  await railLink(page, "시장 종합").click();
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await railLink(page, "홈").click();
+  await expect(page.getByRole("main", { name: "홈", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "종목 찾기" }).focus();
   await page.keyboard.press("Escape");
@@ -460,8 +451,8 @@ test("tikk 로고를 누르면 로그인 홈으로 가고, 홈 구역이 모두 
   await expect(page.getByRole("button", { name: "로그인", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "작업 영역 열기", exact: true })).toHaveCount(0);
   await expect(page.getByRole("region", { name: "페이지 바로가기" })).toHaveCount(0);
-  for (const section of ["hero", "indices", "flow", "ranking", "sectors"]) {
-    await expect(loggedInHome(page).locator(`[data-home-section='${section}']`)).toBeVisible();
+  for (const section of ["river", "top", "leaders", "breadth", "sectors", "themes", "ranking", "funds"]) {
+    await expect(loggedInHome(page).locator(`[data-section='${section}']`)).toBeVisible();
   }
 
   await railLink(page, "차트").click();
@@ -533,14 +524,11 @@ test("수집 현황판 헤더 오른쪽 끝에 설정 메뉴가 있고 단축키
   await expect(hotkeys).toHaveCount(0);
 });
 
-test("페이지의 로고도 로그인 홈으로 가고, 업종 지도 더 보기로 히트맵에 간다", async ({ page }) => {
+test("페이지의 로고도 로그인 홈으로 간다", async ({ page }) => {
   await page.goto("/etf");
   await brand(page).click();
   await expect(page).toHaveURL(/\/home$/);
   await expect(loggedInHome(page)).toBeVisible();
-  await loggedInHome(page).locator("[data-home-section='sectors'] a.home-more-link").click();
-  await expect(page).toHaveURL(/\/heatmap$/);
-  await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
 });
 
 test("로그아웃 상태의 데스크톱은 어느 주소로 와도 /home으로 보내고 옆 막대와 랜딩 없이 로그인 단추를 보인다", async ({ page, scenario }) => {
@@ -577,7 +565,7 @@ test.describe("종목 보내기", () => {
   test("마지막으로 선택한 연동 색의 차트에 종목이 열리고 새로고침 뒤에도 유지된다", async ({ page }) => {
     await page.goto("/");
     await cell(page, 2).click();
-    await railLink(page, "시장 종합").click();
+    await railLink(page, "홈").click();
     await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
     await page.reload();
     await clickDisclosureOf(page, "196170");
@@ -585,12 +573,12 @@ test.describe("종목 보내기", () => {
     await expect(cell(page, 2)).toHaveAttribute("aria-label", /^칸 2: 알테오젠/);
     await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: 삼성전자/);
     await page.goBack();
-    await expect(page).toHaveURL(/\/market(\?[^#]*view=disclosures[^#]*)?$/);
+    await expect(page).toHaveURL(/\/home(\?[^#]*view=disclosures[^#]*)?$/);
   });
 
   test("마지막으로 기억된 연동 색의 차트가 레이아웃에 없으면 활성 차트에 열린다", async ({ page }) => {
     await page.addInitScript(() => localStorage.setItem("vally.lastUsedLink", "c"));
-    await page.goto("/market");
+    await page.goto("/home");
     await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
     await clickDisclosureOf(page, "196170");
     await expect(page).toHaveURL(/\/$/);

@@ -14,7 +14,6 @@ import {
   JournalIcon,
   ListIcon,
   MailIcon,
-  MarketIcon,
   SlidersIcon,
   WorkspaceIcon,
 } from "../../ui/icons";
@@ -31,7 +30,6 @@ import "./pageRail.css";
 const NAV_ICONS = {
   home: HomeIcon,
   workspace: WorkspaceIcon,
-  market: MarketIcon,
   heatmap: HeatmapIcon,
   etf: EtfIcon,
   journal: JournalIcon,

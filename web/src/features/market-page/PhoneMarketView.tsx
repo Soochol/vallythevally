@@ -20,7 +20,7 @@ import { useOverviewOn } from "../status/marketFeed";
 import { useServerTime } from "../status/useServerTime";
 import { openSystemSettings } from "../system-settings/open";
 import { canUseUnit, FLOW_PERIODS, FLOW_UNIT_LABEL, FLOW_UNITS, PERIOD_LABEL, type FlowPeriod, type FlowUnit } from "./flowPeriod";
-import { resolveFreshness, resolveMarketFreshness, type ResolvedFreshness } from "./MarketPage";
+import { resolveFreshness, resolveMarketFreshness, type ResolvedFreshness } from "./marketFreshness";
 import { applyMarketUrlPatch, parseMarketUrlState, type MarketUrlPatch } from "./marketUrlState";
 import type { MarketView } from "./marketSections";
 import { PhoneMarketBreadthTab } from "./PhoneMarketBreadthTab";
@@ -164,12 +164,14 @@ function PhoneMarketPeriodSheet({
 
 const PHONE_TAB_OF_VIEW: Record<MarketView, PhoneMarketTabId> = {
   flow: "flow",
+  ranking: "flow",
   time: "flow",
   investors: "flow",
   money: "flow",
   rotation: "rotation",
   breadth: "breadth",
   disclosures: "breadth",
+  funds: "flow",
 };
 
 export function PhoneMarketView() {

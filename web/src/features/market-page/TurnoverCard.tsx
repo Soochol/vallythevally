@@ -5,7 +5,7 @@ import { useOverviewOn } from "../status/marketFeed";
 import { Badge } from "../ui/Badge";
 import { CardShell, FeedUnavailable, Loaded, PartView } from "./CardPart";
 import { MarketColumns, MarketHead } from "./MarketColumns";
-import { averageEok, crossesYear, PERIOD_LABEL, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit, type TurnoverBar } from "./flowPeriod";
+import { averageEok, crossesYear, receivedPeriodLabel, turnoverBars, turnoverPeriodOf, type FlowPeriod, type FlowUnit, type TurnoverBar } from "./flowPeriod";
 import { formatEok } from "./marketFormat";
 
 const TURNOVER_SKELETON = { shape: "chart", minHeight: "var(--mk-compact-total)" } as const;
@@ -39,7 +39,7 @@ function MarketTurnover({ market, period, unit, enabled }: { market: Market; per
                     <span className="mk-turnover-max">최대 {formatEok(Math.round(largest))}</span>
                     <span className="mk-turnover-legend">
                       <i aria-hidden="true" />
-                      <span>{PERIOD_LABEL[card.period]} 평균 {formatEok(Math.round(average))}</span>
+                      <span>{receivedPeriodLabel(card.period, days.length)} 평균 {formatEok(Math.round(average))}</span>
                     </span>
                   </div>
                   <div className="mk-turnover-plot">

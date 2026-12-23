@@ -6,7 +6,7 @@ import { useMarketPro } from "../../session/marketOverview";
 import { ExternalLinkIcon } from "../../ui/icons";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { EmptyNote, Loaded, PartView } from "./CardPart";
-import { MarketSection, SectionPills } from "./MarketSection";
+import { MarketSection, type SectionFold, SectionPills } from "./MarketSection";
 import { sectionOf } from "./marketSections";
 import { formatCount, signedRate, toneOf } from "./marketFormat";
 import {
@@ -68,8 +68,8 @@ function DisclosureList({ items, filter }: { items: readonly MarketOverviewDiscl
   );
 }
 
-export function DisclosuresSection({ enabled }: { enabled: boolean }) {
-  const query = useMarketPro("all", { enabled });
+export function DisclosuresSection({ fold, enabled }: { fold: SectionFold; enabled: boolean }) {
+  const query = useMarketPro("all", { enabled: enabled && fold.open });
   const [filter, setFilter] = useState<DisclosureFilter>("all");
   const radar = query.data?.disclosures.status === "ok" ? query.data.disclosures.value : null;
   const pills = (
@@ -88,7 +88,7 @@ export function DisclosuresSection({ enabled }: { enabled: boolean }) {
     </>
   );
   return (
-    <MarketSection section={SECTION} pills={pills}>
+    <MarketSection section={SECTION} fold={fold} pills={pills}>
       <Loaded query={query} label="주요 공시" skeleton={PRO_SKELETON}>
         {(card) => <PartView part={card.disclosures} onRetry={() => void query.refetch()}>{(items) => <DisclosureList items={items.items} filter={filter} />}</PartView>}
       </Loaded>

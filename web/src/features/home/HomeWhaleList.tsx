@@ -3,6 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfos } from "../../api/queries";
 import { direction } from "../../lib/format";
 import { whaleBook } from "../../stores/realtime";
+import { EmptyState } from "../overlay/State";
 import { buildWhaleRankingRows, type RankWhaleRow } from "../phone-rank/rankModel";
 import { signedEok } from "../ranking/rankingFormat";
 import { HomeStockRow } from "./HomeStockRow";
@@ -26,10 +27,10 @@ export function HomeWhaleList({ limit, onPick }: { readonly limit: number; reado
     return base.map((row) => ({ ...row, name: names.get(row.code) ?? row.code }));
   }, [base, infos]);
 
-  if (rows.length === 0) return null;
   return (
     <div className="home-list" data-home-ranking-list="whale">
       <h3 className="home-list-title">고래 체결</h3>
+      {rows.length === 0 && <EmptyState kind="none" title="아직 잡힌 고래 체결이 없습니다" />}
       <ol className="home-rows">
         {rows.map((row) => {
           const tone = direction(row.netWon);

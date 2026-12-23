@@ -6,6 +6,8 @@ import { usePublicMode } from "../../api/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { SymbolChip } from "../community/SymbolChip";
 import "../community/community.css";
+import { MarketSection } from "../market-page/MarketSection";
+import { sectionOf } from "../market-page/marketSections";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { Badge } from "../ui/Badge";
 import { panelDomId, tabDomId, Tabs } from "../ui/Tabs";
@@ -14,8 +16,8 @@ import {
   HOME_COMMUNITY_TABS,
   type HomeCommunityTab,
 } from "./homeModel";
-import { HomeSectionHead } from "./HomeSectionHead";
 
+const SECTION = sectionOf("community");
 const COMMUNITY_TAB_ITEMS = HOME_COMMUNITY_TABS.map((item) => ({ id: item.id, label: item.label }));
 
 const isCommunityTab = (id: string): id is HomeCommunityTab =>
@@ -48,24 +50,25 @@ export function HomeCommunity() {
   if (!publicMode || (popularQuery.data?.posts.length ?? 0) === 0) return null;
 
   return (
-    <section
-      className="home-section"
-      data-home-section="community"
-      data-testid="popular-community-card"
-      aria-label="커뮤니티"
+    <MarketSection
+      section={SECTION}
+      actions={
+        <>
+          <Tabs
+            label="커뮤니티 분류"
+            idPrefix={tabPrefix}
+            items={COMMUNITY_TAB_ITEMS}
+            value={tab}
+            onChange={(next) => {
+              if (isCommunityTab(next)) setTab(next);
+            }}
+          />
+          <Link to={activeTab.boardPath} className="home-more-link">
+            게시판
+          </Link>
+        </>
+      }
     >
-      <HomeSectionHead title="커뮤니티" more={{ to: activeTab.boardPath, label: "게시판" }}>
-        <Tabs
-          label="커뮤니티 분류"
-          idPrefix={tabPrefix}
-          items={COMMUNITY_TAB_ITEMS}
-          value={tab}
-          onChange={(next) => {
-            if (isCommunityTab(next)) setTab(next);
-          }}
-        />
-      </HomeSectionHead>
-
       <div
         id={panelDomId(tabPrefix, tab)}
         role="tabpanel"
@@ -124,6 +127,6 @@ export function HomeCommunity() {
           </ul>
         )}
       </div>
-    </section>
+    </MarketSection>
   );
 }

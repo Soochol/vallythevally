@@ -1,11 +1,11 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
-import type { Locator, Page } from "@playwright/test";
 import type { MoveReasonDirection } from "../src/api/generated/MoveReasonDirection";
 import type { MoveReasonList } from "../src/api/generated/MoveReasonList";
 import type { MoveReasonListEntry } from "../src/api/generated/MoveReasonListEntry";
 import type { MoveReasons } from "../src/api/generated/MoveReasons";
 import { CommunityFixture } from "./fixtures/community";
+import { homeSection, openHome, pageFitsWidth } from "./fixtures/home-page";
 import { serveMarketRankings } from "./fixtures/market-data";
 import type { Scenario } from "./fixtures/scenario";
 import { cell, expect, fixedWait, test } from "./harness";
@@ -110,13 +110,6 @@ const moveReasonRequests = (scenario: Scenario): URL[] =>
     .map((request) => new URL(request.url()))
     .filter((url) => url.pathname === "/api/move-reasons");
 
-async function openHome(page: Page): Promise<Locator> {
-  await page.goto("/home");
-  const home = page.getByTestId("logged-in-home");
-  await expect(home.locator("[data-home-index='kospi']")).toContainText("2,650.12");
-  return home;
-}
-
 test("등락 이유 구획은 왜 올랐지·왜 내렸지 두 목록을 나란히 두고 절댓값 상위 5개와 뉴스·테마·시각을 보인다", async ({
   page,
   scenario,
@@ -124,7 +117,7 @@ test("등락 이유 구획은 왜 올랐지·왜 내렸지 두 목록을 나란�
   serveMarketRankings(scenario);
   serveMoveReasons(scenario);
   const home = await openHome(page);
-  const section = home.locator("[data-home-section='move-reasons']");
+  const section = home.getByTestId("move-reasons");
   await section.scrollIntoViewIfNeeded();
 
   const upCard = section.locator("[data-home-move-reason-list='up']");
@@ -173,7 +166,7 @@ test("등락 이유 구획은 왜 올랐지·왜 내렸지 두 목록을 나란�
   await expect(downRows.nth(2)).toContainText("로봇 동반 하락");
   await expect(downRows.nth(2)).toContainText("09:45부터");
 
-  const boxes = await section.locator(".home-columns").evaluate((grid) =>
+  const boxes = await section.evaluate((grid) =>
     [...grid.querySelectorAll("[data-home-move-reason-list]")].map((card) => {
       const rect = card.getBoundingClientRect();
       return { x: rect.x, y: rect.y, right: rect.right };
@@ -210,7 +203,7 @@ test("등락 이유 행을 누르면 작업 영역 차트로 이동해 종목과
   );
 
   const home = await openHome(page);
-  const section = home.locator("[data-home-section='move-reasons']");
+  const section = home.getByTestId("move-reasons");
   await section.scrollIntoViewIfNeeded();
   await section.locator("[data-home-move-reason-list='up'] [data-home-symbol='000660']").click();
 
@@ -232,7 +225,7 @@ test("등락 이유 조회는 화면에 보이기 전에는 나가지 않고 노
   await fixedWait(page, 400, "등락 이유 구획이 화면 밖일 때 요청이 나가지 않는지 확인");
   expect(moveReasonRequests(scenario)).toHaveLength(0);
 
-  const section = home.locator("[data-home-section='move-reasons']");
+  const section = home.getByTestId("move-reasons");
   await section.scrollIntoViewIfNeeded();
   await expect(section.locator("[data-home-move-reason-list='up'] [data-home-symbol='000660']")).toBeVisible();
   await expect(section.locator("[data-home-move-reason-list='down'] [data-home-symbol='207940']")).toBeVisible();
@@ -263,7 +256,7 @@ test("등락 이유 조회는 화면에 보이기 전에는 나가지 않고 노
 test("등락 이유 구획은 이유가 잡힌 종목이 없으면 빈 안내를 보인다", async ({ page, scenario }) => {
   serveMarketRankings(scenario);
   const home = await openHome(page);
-  const section = home.locator("[data-home-section='move-reasons']");
+  const section = home.getByTestId("move-reasons");
   await section.scrollIntoViewIfNeeded();
 
   await expect(section.locator("[data-home-move-reason-list='up']")).toContainText("오늘 오른 이유가 잡힌 종목이 없습니다");
@@ -301,7 +294,7 @@ test("등락 이유 조회가 실패하면 오류 안내를 보이고 다시 시
   );
 
   const home = await openHome(page);
-  const section = home.locator("[data-home-section='move-reasons']");
+  const section = home.getByTestId("move-reasons");
   await section.scrollIntoViewIfNeeded();
 
   const upCard = section.locator("[data-home-move-reason-list='up']");
@@ -316,7 +309,7 @@ test("등락 이유 조회가 실패하면 오류 안내를 보이고 다시 시
   await expect(downCard.locator("[data-home-symbol='207940']")).toBeVisible();
 });
 
-test("공개 모드 로그아웃 홈은 등락 이유 구획과 바로가기를 그리지 않고 요청하지 않는다", async ({
+test("공개 모드 로그아웃 홈은 등락 이유를 그리지 않고 요청하지 않는다", async ({
   page,
   scenario,
 }) => {
@@ -325,36 +318,12 @@ test("공개 모드 로그아웃 홈은 등락 이유 구획과 바로가기를 
   scenario.publicMode.enable(null);
 
   const home = await openHome(page);
-  await home.locator("[data-home-section='themes']").scrollIntoViewIfNeeded();
-  await home.locator("[data-home-section='investors']").scrollIntoViewIfNeeded();
-  await expect(home.locator("[data-home-section='move-reasons']")).toHaveCount(0);
-  await expect(home.locator("[data-home-nav='move-reasons']")).toHaveCount(0);
+  await homeSection(home, "ranking").scrollIntoViewIfNeeded();
+  await homeSection(home, "funds").scrollIntoViewIfNeeded();
+  await expect(home.getByTestId("move-reasons")).toHaveCount(0);
   await expect(home).not.toContainText("로그인하면");
   await fixedWait(page, 400, "로그아웃 상태에서 아래까지 내려도 등락 이유 API를 요청하지 않는지 확인");
   expect(moveReasonRequests(scenario)).toHaveLength(0);
-});
-
-test("홈 구획 바로가기의 등락 이유 단추를 누르면 해당 구획으로 이동하고 현재 구획으로 표시한다", async ({
-  page,
-  scenario,
-}) => {
-  serveMarketRankings(scenario);
-  serveMoveReasons(scenario);
-  const home = await openHome(page);
-  const nav = home.getByRole("navigation", { name: "홈 구획 바로가기" });
-  const navButton = nav.locator("[data-home-nav='move-reasons']");
-  await expect(navButton).toHaveText("등락 이유");
-
-  await home.locator("[data-home-section='ranking']").evaluate((el) => el.scrollIntoView({ block: "start" }));
-  await navButton.click();
-  const section = home.locator("[data-home-section='move-reasons']");
-  const gapBelowNav = async () =>
-    (await section.locator(".home-list-title").first().evaluate((el) => el.getBoundingClientRect().top))
-    - (await nav.locator("ul").evaluate((el) => el.getBoundingClientRect().bottom));
-  await expect.poll(gapBelowNav).toBeLessThan(120);
-  expect(await gapBelowNav()).toBeGreaterThanOrEqual(0);
-  await expect(navButton).toHaveAttribute("aria-current", "true");
-  await expect(section.locator("[data-home-move-reason-list='up'] [data-home-symbol='000660']")).toBeVisible();
 });
 
 for (const viewport of [
@@ -370,24 +339,19 @@ for (const viewport of [
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     const home = await openHome(page);
-    const section = home.locator("[data-home-section='move-reasons']");
+    const section = home.getByTestId("move-reasons");
     await section.scrollIntoViewIfNeeded();
     await expect(section.locator("[data-home-move-reason-list='up'] [data-home-symbol='0000D0']")).toBeVisible();
     await expect(section.locator("[data-home-move-reason-list='down'] [data-home-symbol='0000E0']")).toBeVisible();
 
-    const overflow = await page.evaluate(() => {
-      const stage = document.querySelector(".page-stage");
-      const moveSection = document.querySelector("[data-home-section='move-reasons']");
-      return {
-        docOk: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
-        stageOk: stage ? stage.scrollWidth <= stage.clientWidth : true,
-        sectionOk: moveSection ? moveSection.scrollWidth <= moveSection.clientWidth + 1 : false,
-      };
+    expect(await pageFitsWidth(page)).toBe(true);
+    const outside = await section.evaluate((element) => {
+      const right = element.getBoundingClientRect().right;
+      return [...element.querySelectorAll("span, b, strong, time")].filter((node) => node.getBoundingClientRect().right > right + 1).map((node) => node.textContent);
     });
-    expect(overflow).toEqual({ docOk: true, stageOk: true, sectionOk: true });
+    expect(outside).toEqual([]);
 
     await section.evaluate((el) => el.scrollIntoView({ block: "start" }));
-    await expect(home.locator("[data-home-nav='move-reasons']")).toHaveAttribute("aria-current", "true");
     await mkdir(EVIDENCE_DIR, { recursive: true });
     await page.screenshot({ path: path.join(EVIDENCE_DIR, viewport.shot) });
   });

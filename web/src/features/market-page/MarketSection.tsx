@@ -2,6 +2,11 @@ import type { ReactNode, RefObject } from "react";
 import { Chip } from "../ui/Chip";
 import { sectionDomId, type MarketSectionDef } from "./marketSections";
 
+export interface SectionFold {
+  readonly open: boolean;
+  readonly onToggle: () => void;
+}
+
 export function MarketSection({
   section,
   headline,
@@ -9,6 +14,7 @@ export function MarketSection({
   actions,
   meta,
   pills,
+  fold,
   sectionRef,
   children,
 }: {
@@ -18,10 +24,12 @@ export function MarketSection({
   actions?: ReactNode;
   meta?: ReactNode;
   pills?: ReactNode;
+  fold?: SectionFold;
   sectionRef?: RefObject<HTMLElement | null>;
   children: ReactNode;
 }) {
   const titled = !("heading" in section) || section.heading !== false;
+  const open = fold?.open ?? true;
   return (
     <section ref={sectionRef} id={sectionDomId(section.id)} className="mk-section page-section" data-section={section.id} data-group={section.group} aria-label={section.title}>
       {titled && (
@@ -31,11 +39,16 @@ export function MarketSection({
             {lead !== undefined && <p className="mk-section-lead">{lead}</p>}
           </div>
           {meta !== undefined && <span className="mk-section-meta">{meta}</span>}
-          {actions !== undefined && <div className="mk-section-actions">{actions}</div>}
+          {open && actions !== undefined && <div className="mk-section-actions">{actions}</div>}
+          {fold !== undefined && (
+            <button type="button" className="btn btn-sm" aria-expanded={open} aria-label={`${section.title} ${open ? "접기" : "펼치기"}`} onClick={fold.onToggle}>
+              {open ? "접기" : "펼치기"}
+            </button>
+          )}
         </header>
       )}
-      {pills}
-      {children}
+      {open && pills}
+      {open && children}
     </section>
   );
 }

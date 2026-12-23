@@ -1,15 +1,16 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
-const NESTED_ZERO_DELAY_TIMER_MS = 1;
+const REACT_SUSPENSE_REVEAL_STEP_MS = 100;
 
 export async function expectFreshnessTone(page: Page, freshness: Locator, tone: "ok" | "closed") {
   await expect(async () => {
-    await page.clock.runFor(NESTED_ZERO_DELAY_TIMER_MS);
+    await page.clock.runFor(REACT_SUSPENSE_REVEAL_STEP_MS);
     await expect(freshness).toHaveAttribute("data-tone", tone, { timeout: 500 });
   }).toPass();
 }
 
-export const main = (page: Page) => page.getByRole("main", { name: "시장 종합", exact: true });
+export const main = (page: Page) => page.getByRole("main", { name: "홈", exact: true });
+export const phoneMain = (page: Page) => page.getByRole("main", { name: "시장 종합", exact: true });
 export const card = (page: Page, name: string) => main(page).getByRole("region", { name, exact: true });
 export const section = (page: Page, id: string) => main(page).locator(`[data-section="${id}"]`);
 export const marketCol = (page: Page, col: "kospi" | "kosdaq" | "futures") =>
@@ -35,7 +36,16 @@ export async function openView(page: Page, view: string) {
   await viewButton(page, view).click();
 }
 
+export async function unfold(page: Page, id: "disclosures" | "turnoverCredit") {
+  const toggle = section(page, id).getByRole("button", { name: /(접기|펼치기)$/ });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+}
+
+const TURNOVER_CREDIT_CARDS: ReadonlySet<string> = new Set(["거래대금 추이", "신용융자 잔고"]);
+
 export async function revealCard(page: Page, name: string) {
+  if (TURNOVER_CREDIT_CARDS.has(name)) await unfold(page, "turnoverCredit");
   const target = card(page, name);
   await target.scrollIntoViewIfNeeded();
   return target;

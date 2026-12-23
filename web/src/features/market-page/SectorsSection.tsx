@@ -79,11 +79,11 @@ export interface RotationPin {
   readonly onPin: (code: string | null) => void;
 }
 
-export function SectorsSection({ rrgMode, onRrgModeChange, pin, onPickSector, enabled }: { rrgMode: RrgMode; onRrgModeChange: (next: RrgMode) => void; pin: RotationPin; onPickSector: (code: string) => void; enabled: boolean }) {
+export function SectorsSection({ rotationShown, rrgMode, onRrgModeChange, pin, onPickSector, enabled }: { rotationShown: boolean; rrgMode: RrgMode; onRrgModeChange: (next: RrgMode) => void; pin: RotationPin; onPickSector: (code: string) => void; enabled: boolean }) {
   const [filter, setFilter] = useState<RotationFilter>("all");
   const [measure, setMeasure] = useState<TileMeasure>("rate");
   const sectorsOn = useOverviewOn("sectors");
-  const query = useMarketPro("all", { enabled });
+  const query = useMarketPro("all", { enabled: enabled && rotationShown });
   const rrg = query.data?.rrg.status === "ok" ? query.data.rrg.value : null;
   const counts = useMemo(() => {
     const list = rrg?.[rrgMode] ?? [];
@@ -95,28 +95,30 @@ export function SectorsSection({ rrgMode, onRrgModeChange, pin, onPickSector, en
     onRrgModeChange(next);
   };
   return (
-    <MarketSection section={SECTION} headline={leadersHeadline(rrg, rrgMode)} lead="점은 지금 자리, 꼬리는 지나온 길입니다. 오른쪽일수록 시장보다 강하고 위일수록 힘이 붙고 있습니다.">
-      <div className="rt-body">
-        <div className="rt-rotation">
-          <div className="rt-controls">
-            <Segmented<RotationFilter>
-              label="자리 고르기"
-              mode="pressed"
-              size="sm"
-              value={filter}
-              options={FILTERS.map((id) => ({ value: id, label: `${id === "all" ? "전체" : RRG_QUADRANT_LABEL[id]} ${formatCount(counts.get(id) ?? 0)}`, disabled: id !== "all" && counts.get(id) === 0 }))}
-              onChange={setFilter}
-            />
-            <Segmented label="테마·업종" mode="pressed" size="sm" value={rrgMode} options={MODE_OPTIONS} onChange={changeMode} />
+    <MarketSection section={SECTION} headline={leadersHeadline(rrg, rrgMode)} lead={rotationShown ? "점은 지금 자리, 꼬리는 지나온 길입니다. 오른쪽일수록 시장보다 강하고 위일수록 힘이 붙고 있습니다." : undefined}>
+      <div className="rt-body" data-solo={rotationShown ? undefined : ""}>
+        {rotationShown && (
+          <div className="rt-rotation">
+            <div className="rt-controls">
+              <Segmented<RotationFilter>
+                label="자리 고르기"
+                mode="pressed"
+                size="sm"
+                value={filter}
+                options={FILTERS.map((id) => ({ value: id, label: `${id === "all" ? "전체" : RRG_QUADRANT_LABEL[id]} ${formatCount(counts.get(id) ?? 0)}`, disabled: id !== "all" && counts.get(id) === 0 }))}
+                onChange={setFilter}
+              />
+              <Segmented label="테마·업종" mode="pressed" size="sm" value={rrgMode} options={MODE_OPTIONS} onChange={changeMode} />
+            </div>
+            <Loaded query={query} label="순환 지도" skeleton={ROTATION_SKELETON}>
+              {(card) => (
+                <PartView part={card.rrg} onRetry={() => void query.refetch()}>
+                  {(value) => value[rrgMode].length === 0 ? <EmptyNote>순환 지도에 그릴 자료가 없습니다</EmptyNote> : <RotationMap list={value[rrgMode]} filter={filter} pinned={pin.pinned} onPin={pin.onPin} />}
+                </PartView>
+              )}
+            </Loaded>
           </div>
-          <Loaded query={query} label="순환 지도" skeleton={ROTATION_SKELETON}>
-            {(card) => (
-              <PartView part={card.rrg} onRetry={() => void query.refetch()}>
-                {(value) => value[rrgMode].length === 0 ? <EmptyNote>순환 지도에 그릴 자료가 없습니다</EmptyNote> : <RotationMap list={value[rrgMode]} filter={filter} pinned={pin.pinned} onPin={pin.onPin} />}
-              </PartView>
-            )}
-          </Loaded>
-        </div>
+        )}
         <div className="rt-sectors">
           <div className="rt-controls">
             <h3 className="page-part-title">업종 지도</h3>
