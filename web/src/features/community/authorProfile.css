@@ -1,21 +1,19 @@
 .ap-pop {
-  min-width: 264px;
+  min-width: 232px;
 }
 
 .ap-card {
-  width: 264px;
-  box-sizing: border-box;
-  padding: var(--s4);
+  width: calc(232px - 2 * var(--s3));
 }
 
 .ap-who {
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
 }
 
 .ap-who .ch-av {
-  margin: calc(-1 * var(--s1)) 0 calc(-1 * var(--s0)) calc(-1 * var(--s2));
+  margin-left: calc(-1 * var(--s1));
 }
 
 .ap-who-text {
@@ -33,50 +31,43 @@
 }
 
 .ap-note {
-  margin: var(--s0) 0 0;
+  margin: 0;
   color: var(--text-3);
-  font-size: var(--fs-s);
+  font-size: var(--fs-xs);
   line-height: 1.45;
   word-break: keep-all;
 }
 
 .ap-nums {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--s2);
-  margin: var(--s3) 0;
-}
-
-.ap-stat {
   display: flex;
-  flex-direction: column;
-  gap: var(--s0);
-}
-
-.ap-stat-val {
-  color: var(--text);
-  font-size: var(--fs-b);
-  font-weight: 600;
-}
-
-.ap-stat-label {
-  color: var(--text-3);
+  gap: var(--s3);
+  margin: var(--s3) 0 var(--s2);
   font-size: var(--fs-xs);
-  white-space: nowrap;
+}
+
+.ap-nums div {
+  display: flex;
+  gap: var(--s1);
+}
+
+.ap-nums dt {
+  color: var(--text-3);
+}
+
+.ap-nums dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
 }
 
 .ap-act {
   display: flex;
-  gap: var(--s2);
-}
-
-.ap-act button {
-  flex: 1;
-  justify-content: center;
+  gap: var(--s1);
+  margin: 0 calc(-1 * var(--s2)) calc(-1 * var(--s2));
 }
 
 .ap-loading {
-  margin: var(--s3) 0 0;
+  margin: var(--s3) 0 var(--s2);
 }
 
 .ap-pop-phone .ap-card {

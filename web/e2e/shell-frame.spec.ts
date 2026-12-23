@@ -43,7 +43,7 @@ test("상단 바에는 거래소와 봉 주기가 없고 봉 주기는 차트 �
   }
 });
 
-test("옆 막대는 선 없이 44px 항목을 쌓고 누른 소통 판 항목만 면을 가진다", async ({ page }) => {
+test("옆 막대는 선 없이 36px 항목을 쌓고 누른 소통 판 항목만 면을 가진다", async ({ page }) => {
   await openWorkspace(page);
   const rail = page.getByRole("navigation", { name: "옆 막대" });
   expect(await paint(rail)).toMatchObject({ left: "0px", top: "0px" });
@@ -51,8 +51,8 @@ test("옆 막대는 선 없이 44px 항목을 쌓고 누른 소통 판 항목만
   const panelBtn = rail.getByRole("button", { name: "이 종목", exact: true });
   await panelBtn.click();
   const active = await paint(panelBtn);
-  expect(active.height).toBe(44);
-  expect(resting.height).toBe(44);
+  expect(active.height).toBe(36);
+  expect(resting.height).toBe(36);
   expect(resting.background).toBe("rgba(0, 0, 0, 0)");
   expect(active.background).not.toBe(resting.background);
 });

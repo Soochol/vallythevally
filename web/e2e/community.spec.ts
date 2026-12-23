@@ -646,7 +646,7 @@ test("레일 사이드 시트: 한 번에 하나 열림, 3단 폭 프리셋·드
   await expect(panel).toHaveAttribute("data-sheet-preset", "wide");
   await expect(panel).toHaveAttribute("data-sheet-layout", "split");
   const wideWidth = Math.round((await panel.boundingBox())!.width);
-  expect(Math.abs(wideWidth - Math.round((1440 - 70) * 2 / 3))).toBeLessThanOrEqual(4);
+  expect(Math.abs(wideWidth - Math.round((1440 - 56) * 2 / 3))).toBeLessThanOrEqual(4);
 
   await page.reload();
   await expect(panel).toBeVisible();

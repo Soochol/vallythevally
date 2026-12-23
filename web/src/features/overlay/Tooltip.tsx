@@ -3,6 +3,7 @@ import { Kbd } from "../ui/Kbd";
 import { Popover } from "../../ui/Popover";
 
 const SHOW_DELAY_MS = 400;
+const ICON_NAME_DELAY_MS = 100;
 
 interface SuppressedElement {
   read: () => string | null;
@@ -21,6 +22,8 @@ type ActiveTip =
 const isHoverTooltipTarget = (el: HTMLElement): boolean =>
   el.hasAttribute("data-hover-tooltip") && !el.hasAttribute("data-own-tooltip");
 
+const namesIcon = (el: HTMLElement): boolean => el.getAttribute("data-hover-tooltip") === "icon";
+
 const withoutSpaces = (text: string) => text.replace(/\s+/g, "");
 const clips = (overflow: string) => overflow === "hidden" || overflow === "clip";
 
@@ -32,6 +35,7 @@ function isCut(element: HTMLElement): boolean {
 }
 
 function showsWholeText(target: HTMLElement, text: string): boolean {
+  if (namesIcon(target)) return false;
   if (withoutSpaces(target.innerText) !== withoutSpaces(text)) return false;
   const holder = getComputedStyle(target).display === "inline" ? target.parentElement : null;
   return ![target, ...(holder ? [holder] : []), ...target.querySelectorAll<HTMLElement>("*")].some(isCut);
@@ -179,7 +183,7 @@ export function TooltipHost() {
       if (!next || !nextTitle) return;
       suppressed = suppressNativeTip(next);
       if (!(e instanceof PointerEvent && e.pointerType === "touch") && isHoverTooltipTarget(next) && active?.target !== next) {
-        showAfter({ kind: "hover", target: next }, SHOW_DELAY_MS);
+        showAfter({ kind: "hover", target: next }, namesIcon(next) ? ICON_NAME_DELAY_MS : SHOW_DELAY_MS);
       }
     };
 
@@ -263,7 +267,7 @@ export function TooltipHost() {
       if (previous) tip.target.setAttribute("aria-describedby", previous); else tip.target.removeAttribute("aria-describedby");
     };
   }, [id, tip]);
-  return tip && <Popover key={tip.text} anchorRect={() => tip.target.getBoundingClientRect()} role="tooltip" id={id} focus={false} dismiss={false} restoreFocus={false} onClose={() => setTip(null)} className="ui-tooltip"><TipText text={tip.text} /></Popover>;
+  return tip && <Popover key={tip.text} anchorRect={() => tip.target.getBoundingClientRect()} placement={namesIcon(tip.target) ? "left-center" : undefined} role="tooltip" id={id} focus={false} dismiss={false} restoreFocus={false} onClose={() => setTip(null)} className="ui-tooltip"><TipText text={tip.text} /></Popover>;
 }
 
 const KEYS_IN_TITLE = /^(.*?) \(([^()]+)\)(.*)$/;

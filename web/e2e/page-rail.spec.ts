@@ -118,6 +118,42 @@ test("1440×900에서 모든 데스크톱 페이지에 옆 막대가 보인다",
   await expect(rail(page)).toBeVisible();
 });
 
+test("옆 막대는 아이콘만 보이고 이름은 마우스를 올리거나 키보드로 옮기면 왼쪽에 나온다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(rail(page)).toBeVisible();
+  expect((await rail(page).boundingBox())!.width).toBe(40);
+  const tip = page.getByRole("tooltip");
+  await expect(tip).toHaveCount(0);
+
+  const etf = railLink(page, "ETF");
+  await etf.hover();
+  await expect(tip).toHaveText("ETF");
+  const etfBox = (await etf.boundingBox())!;
+  const tipBox = (await tip.boundingBox())!;
+  expect(tipBox.x + tipBox.width).toBeLessThanOrEqual(etfBox.x);
+  expect(Math.abs(tipBox.y + tipBox.height / 2 - (etfBox.y + etfBox.height / 2))).toBeLessThanOrEqual(1);
+
+  await rail(page).getByRole("button", { name: /^소식/ }).hover();
+  await expect(tip).toHaveText("소식");
+
+  await page.goto("/market");
+  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
+  await page.mouse.move(400, 400);
+  await expect(tip).toHaveCount(0);
+  await railLink(page, "홈").focus();
+  await page.keyboard.press("Tab");
+  await expect(railLink(page, "차트")).toBeFocused();
+  await expect(tip).toHaveText("차트");
+});
+
+test("게시판 페이지에서는 옆 막대 게시판 항목이 지금 페이지로 표시된다", async ({ page }) => {
+  await page.goto("/board");
+  await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
+  await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
+  await expect(rail(page).getByRole("button", { name: /^게시판/ })).toHaveAttribute("aria-current", "page");
+});
+
 test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래로 놓인다", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -312,7 +348,7 @@ test("아바타 메뉴의 단축키 항목은 시스템 설정의 단축키를 �
   await expect(page).toHaveURL(/\/market$/);
 });
 
-test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단추가 없으며 활성 항목은 가장자리 없이 면·글자색·굵기로 표시된다", async ({ page }) => {
+test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단추가 없으며 활성 항목은 가장자리 없이 면과 아이콘 색으로 표시된다", async ({ page }) => {
   await page.goto("/");
   await expect(rail(page).getByRole("button", { name: "시스템 설정", exact: true })).toHaveCount(0);
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByTestId("account-menu-button")).toBeVisible();
@@ -320,7 +356,6 @@ test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단�
   await current.click();
   await expect(current).toHaveAttribute("aria-pressed", "true");
   await expect(current).toHaveCSS("box-shadow", "none");
-  await expect(current).toHaveCSS("font-weight", "600");
   const [selected] = await inkAndFill(current);
   const [resting] = await inkAndFill(railLink(page, "시장 종합"));
   expect(selected!.fill).not.toBe(resting!.fill);
@@ -616,14 +651,14 @@ test("레일 버튼과 계정 메뉴와 시스템 설정의 색상 모드가 서
   await expect(setting("다크")).toHaveAttribute("aria-checked", "true");
 });
 
-test("색상 모드 버튼은 차트 옆 막대에서 거래소 아래 맨 끝에 44px로 있고 겹치지 않는다", async ({ page }) => {
+test("색상 모드 버튼은 차트 옆 막대에서 거래소 아래 맨 끝에 36px로 있고 겹치지 않는다", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto("/");
   await expect(themeToggle(page)).toBeVisible();
   const button = (await themeToggle(page).boundingBox())!;
   const venue = (await desktopVenueCombo(page).boundingBox())!;
   const frame = (await rail(page).boundingBox())!;
-  expect(button.height).toBe(44);
+  expect(button.height).toBe(36);
   expect(button.y).toBeGreaterThanOrEqual(venue.y + venue.height);
   expect(frame.y + frame.height - (button.y + button.height)).toBe(4);
 });

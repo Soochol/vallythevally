@@ -8,15 +8,15 @@ import {
   BacktestIcon,
   BellIcon,
   ChatIcon,
-  DocumentIcon,
   EtfIcon,
   HeatmapIcon,
   HomeIcon,
   JournalIcon,
+  ListIcon,
   MailIcon,
   MarketIcon,
   SlidersIcon,
-  SymbolNoteIcon,
+  SymbolTagIcon,
   WorkspaceIcon,
 } from "../../ui/icons";
 import { VenuePicker } from "../venue/VenuePicker";
@@ -43,8 +43,8 @@ const NAV_ICONS = {
 } as const satisfies Record<RailNavPageId, typeof WorkspaceIcon>;
 
 const PANEL_ICONS = {
-  symbol: SymbolNoteIcon,
-} as const satisfies Record<RailPagePanelId, typeof SymbolNoteIcon>;
+  symbol: SymbolTagIcon,
+} as const satisfies Record<RailPagePanelId, typeof SymbolTagIcon>;
 
 const LazyOpsRailBadge = lazy(() => import("../ops/OpsRailBadge").then((m) => ({ default: m.OpsRailBadge })));
 
@@ -73,9 +73,9 @@ export function PageRail({ page }: { page: PageId }) {
         {railNavPages.map(({ id, path, label }) => {
           const Glyph = NAV_ICONS[id];
           return (
-            <Link key={id} to={path} className="page-rail-item" aria-current={page === id ? "page" : undefined}>
-              <Glyph size={19} />
-              <span>{label}</span>
+            <Link key={id} to={path} className="page-rail-item" title={label} data-hover-tooltip="icon" aria-current={page === id ? "page" : undefined}>
+              <Glyph size={20} />
+              <span className="sr-only">{label}</span>
               {id === "ops" && publicMode && isOperator && (
                 <Suspense fallback={null}>
                   <LazyOpsRailBadge />
@@ -98,11 +98,13 @@ export function PageRail({ page }: { page: PageId }) {
                   key={item.id}
                   type="button"
                   className="page-rail-item"
+                  title={item.label}
+                  data-hover-tooltip="icon"
                   aria-pressed={commOpen && commTab === item.commTab}
                   onClick={() => toggleTab(item.commTab)}
                 >
-                  <Glyph size={19} />
-                  <span>{item.label}</span>
+                  <Glyph size={20} />
+                  <span className="sr-only">{item.label}</span>
                   {count > 0 && <span className="page-rail-badge num">{formatBadgeCount(count)}</span>}
                 </button>
               );
@@ -115,41 +117,50 @@ export function PageRail({ page }: { page: PageId }) {
         <button
           type="button"
           className="page-rail-item"
+          title="채팅"
+          data-hover-tooltip="icon"
           aria-pressed={chatOpen}
           onClick={toggleChat}
         >
-          <ChatIcon size={19} />
-          <span>채팅</span>
+          <ChatIcon size={20} />
+          <span className="sr-only">채팅</span>
           {showChatBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadByTab.chat)}</span>}
         </button>
         <button
           type="button"
           className="page-rail-item"
+          title="소식"
+          data-hover-tooltip="icon"
           aria-pressed={commOpen && commTab === "news"}
           onClick={() => toggleTab("news")}
         >
-          <BellIcon size={19} />
-          <span>소식</span>
+          <BellIcon size={20} />
+          <span className="sr-only">소식</span>
           {showNewsBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadByTab.news)}</span>}
         </button>
         <button
           type="button"
           className="page-rail-item"
+          title="게시판"
+          data-hover-tooltip="icon"
+          aria-current={page === "board" ? "page" : undefined}
           aria-pressed={commOpen && commTab === "board"}
           onClick={() => toggleTab("board")}
         >
-          <DocumentIcon size={19} />
-          <span>게시판</span>
+          <ListIcon size={20} />
+          <span className="sr-only">게시판</span>
           {showBoardBadge && <span className="page-rail-badge num">{formatBadgeCount(unreadByTab.board)}</span>}
         </button>
         {showRequestsLink && (
           <Link
             to="/requests"
             className="page-rail-item"
+            title="요청사항"
+            data-hover-tooltip="icon"
             aria-current={page === "requests" ? "page" : undefined}
           >
-            <MailIcon size={19} />
-            <span>요청사항</span>
+            <MailIcon size={20} />
+            <span className="sr-only">요청사항</span>
           </Link>
         )}
       </div>
