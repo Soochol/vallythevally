@@ -536,6 +536,9 @@ test("첫 실시간 호가가 스냅샷을 대신하고 체결이 현재가 행�
   await expect(page.locator(".mw-lr[data-current]")).toContainText("70,100");
   await expect(ladderRows(page).locator(".mw-px-num").nth(9)).toHaveText("70,100");
 
+  const animations = await page.context().newCDPSession(page);
+  await animations.send("Animation.enable");
+  await animations.send("Animation.setPlaybackRate", { playbackRate: 0 });
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf([[70100, 70], [70200, 40], [70300, 30], [70400, 20]], [[70000, 80], [69900, 10]], [110, 90]) });
   const ask = page.locator(".mw-qty[data-side=ask]").filter({ has: page.locator(".mw-qty-change") });
   const bid = page.locator(".mw-qty[data-side=bid]").filter({ has: page.locator(".mw-qty-change") });
@@ -563,16 +566,13 @@ test("첫 실시간 호가가 스냅샷을 대신하고 체결이 현재가 행�
   expect(bidCell.x + bidCell.width - (bidChange.x + bidChange.width)).toBeLessThanOrEqual(6);
   await expect(ladderRows(page).locator(".mw-qty-value").filter({ hasText: "주" })).toHaveCount(0);
   const glowAlpha = await ask.locator(".mw-qty-glow").evaluate((glow) => {
-    const [brightest] = glow.getAnimations();
-    if (brightest === undefined) throw new Error("번쩍임이 돌고 있지 않다");
-    brightest.pause();
-    brightest.currentTime = 0;
     const color = getComputedStyle(glow).backgroundColor;
     const slash = color.match(/\/\s*([\d.]+)\s*\)/);
     if (slash) return Number(slash[1]);
     const parts = color.match(/rgba\(([^)]+)\)/);
     return parts ? Number(parts[1]!.split(",")[3]) : 1;
   });
+  expect(glowAlpha).toBeGreaterThan(0);
   expect(glowAlpha).toBeLessThanOrEqual(0.2);
   await expect(page.locator(".mw-qty-delta")).toHaveCount(0);
   await expect(page.getByTestId("book-total-ask")).toHaveText("110");

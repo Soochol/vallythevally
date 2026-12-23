@@ -28,24 +28,26 @@ export function useTodayReplayRefetch<TData>(
     intervalMs: number,
   ) => number | null,
 ): void {
-  const retryDelay = (() => {
+  const delayNow = () => {
     if (pointed === null || !pointed.isToday || query.isFetching) return null;
     const nowMs = Date.now();
     if (query.isError) return remainingRefreshDelayMs(query.errorUpdatedAt, nowMs, TODAY_REFETCH_MS);
     if (query.data === undefined) return null;
     const nowSec = Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
     return delayForData(query.data, pointed, nowSec, query.dataUpdatedAt, nowMs, TODAY_REFETCH_MS);
-  })();
+  };
+  const retryDelay = delayNow();
 
   useEffect(() => {
-    if (retryDelay === null) return;
-    if (retryDelay === 0) {
+    const armDelay = delayNow();
+    if (armDelay === null) return;
+    if (armDelay === 0) {
       void query.refetch({ cancelRefetch: false });
       return;
     }
     const timer = window.setTimeout(() => {
       void query.refetch({ cancelRefetch: false });
-    }, retryDelay);
+    }, armDelay);
     return () => window.clearTimeout(timer);
   }, [retryDelay, query.refetch, query.dataUpdatedAt, query.errorUpdatedAt, pointed]);
 }
