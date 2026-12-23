@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { parseVaultAccountId, type VaultAccountId, type VaultConfig } from "./config";
 import { Vault } from "./main";
+import { deleteKey } from "./vaultFake.testkit";
 import { ENGINE_VERSION } from "./protocol";
 import type { AccountVaultStore, StoredKey, VaultStore } from "./store";
 
@@ -317,8 +318,7 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
     const pendingRefresh = (vault as unknown as { refresh(broadcast?: boolean): Promise<void> }).refresh(false);
     for (let i = 0; i < 6 && releaseForAccountB === null; i += 1) await Promise.resolve();
 
-    const staleDelete = root.querySelector("ul.vault-keys button") as HTMLButtonElement;
-    staleDelete.click();
+    deleteKey(root, "삭제");
     releaseForAccountB!();
     await pendingRefresh;
     for (let i = 0; i < 10; i += 1) await Promise.resolve();

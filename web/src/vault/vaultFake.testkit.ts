@@ -83,6 +83,13 @@ export function submitForm(root: HTMLElement, values: Record<string, string>): v
 export const buttonNamed = (root: HTMLElement, name: string): HTMLButtonElement | undefined =>
   [...root.querySelectorAll("button")].find((button) => button.textContent === name && !button.closest("[hidden]"));
 
+export const removalConfirmation = (root: HTMLElement): HTMLElement | null => root.querySelector<HTMLElement>('ul.vault-keys [role="group"]');
+
+export function deleteKey(root: HTMLElement, opener: "삭제" | "키 삭제" = "키 삭제"): void {
+  buttonNamed(root, opener)!.click();
+  buttonNamed(removalConfirmation(root)!, "키 삭제")!.click();
+}
+
 export function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => { resolve = done; });

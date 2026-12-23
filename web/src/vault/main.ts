@@ -201,6 +201,7 @@ export class Vault {
     this.heading.hidden = this.manageMode || !isList;
     this.lead.hidden = this.manageMode || !isList;
     this.formWrap.hidden = this.manageMode || view === "sync";
+    this.listSignature = null;
     this.renderList();
     this.updateFormFold();
   }
@@ -604,27 +605,47 @@ export class Vault {
   }
 
   private keyItem(account: VaultAccountId | null, row: KeyRow): HTMLLIElement {
+    const removal: HTMLButtonElement = element("button", { type: "button", className: "vault-btn", onclick: () => this.confirmRemoval(account, row, removal) }, "삭제");
     return element(
       "li",
       {},
       element("span", { className: "vault-key-label" }, `${BROKER_NAMES[row.broker].shortName} · ${row.label}`),
       element("span", { className: "vault-key-mask" }, row.mask),
-      element("button", { type: "button", className: "vault-btn", onclick: () => void this.remove(account, row.id) }, "삭제"),
+      removal,
     );
   }
 
+  private confirmRemoval(account: VaultAccountId | null, row: KeyRow, opener: HTMLButtonElement, replaced: HTMLElement = opener): void {
+    const restore = () => {
+      group.replaceWith(replaced);
+      opener.focus();
+    };
+    const question = element("p", { id: `vault-confirm-${row.id}` }, "이 키를 삭제할까요? 다시 쓰려면 키를 새로 등록해야 합니다.");
+    const confirm = element("button", { type: "button", className: "vault-btn-danger", onclick: () => {
+      restore();
+      void this.remove(account, row.id);
+    } }, "키 삭제");
+    const cancel = element("button", { type: "button", className: "vault-btn", onclick: restore }, "취소");
+    const group = element("div", { className: "vault-confirm", role: "group" }, question, confirm, cancel);
+    group.setAttribute("aria-labelledby", question.id);
+    group.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.stopPropagation();
+      restore();
+    });
+    replaced.replaceWith(group);
+    cancel.focus();
+  }
+
   private singleKeyItem(account: VaultAccountId | null, row: KeyRow): HTMLLIElement {
-    return element(
-      "li",
-      {},
-      element("span", { className: "vault-key-label" }, "앱키 ", element("span", { className: "vault-key-mask" }, row.mask)),
-      element(
-        "div",
-        { className: "vault-actions" },
-        element("button", { type: "button", className: "vault-btn vault-btn-sm", onclick: () => this.openForm("replace") }, "새 키로 바꾸기"),
-        element("button", { type: "button", className: "vault-btn-danger vault-btn-sm", onclick: () => void this.remove(account, row.id) }, "키 삭제"),
-      ),
+    const removal: HTMLButtonElement = element("button", { type: "button", className: "vault-btn-danger vault-btn-sm", onclick: () => this.confirmRemoval(account, row, removal, actions) }, "키 삭제");
+    const actions: HTMLDivElement = element(
+      "div",
+      { className: "vault-actions" },
+      element("button", { type: "button", className: "vault-btn vault-btn-sm", onclick: () => this.openForm("replace") }, "새 키로 바꾸기"),
+      removal,
     );
+    return element("li", {}, element("span", { className: "vault-key-label" }, "앱키 ", element("span", { className: "vault-key-mask" }, row.mask)), actions);
   }
 
   private async readKeys(scoped: AccountVaultStore): Promise<{ readonly keys: StoredKey[]; readonly ids: string[] }> {

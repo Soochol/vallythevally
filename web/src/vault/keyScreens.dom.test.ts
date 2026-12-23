@@ -4,7 +4,7 @@ import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import type { VaultAccountId } from "./config";
 import { Vault } from "./main";
 import { sealKeys } from "./sync";
-import { ACCOUNT_A, ACCOUNT_B, afterSaveStore, buttonNamed, captureUnhandledRejections, type FakeAccountRecords, failingSaveStore, fakeVaultStore, gatedFailingSaveStore, gatedKeysStore, idOf, keyOf, nextCommandId, openGatedVault, openVault, recordsOf, sendToVault, spyOnVaultReplies, stubBroadcastChannel, submitForm, vaultConfig, view } from "./vaultFake.testkit";
+import { ACCOUNT_A, ACCOUNT_B, afterSaveStore, buttonNamed, captureUnhandledRejections, deleteKey, type FakeAccountRecords, failingSaveStore, fakeVaultStore, gatedFailingSaveStore, gatedKeysStore, idOf, keyOf, nextCommandId, openGatedVault, openVault, recordsOf, removalConfirmation, sendToVault, spyOnVaultReplies, stubBroadcastChannel, submitForm, vaultConfig, view } from "./vaultFake.testkit";
 
 installDomShims();
 resetDomAfterEach();
@@ -22,6 +22,7 @@ beforeEach(() => {
 afterEach(() => {
   window.dispatchEvent(new Event("pagehide"));
   for (const [type, listener] of listeners.splice(0)) window.removeEventListener(type, listener);
+  document.body.replaceChildren();
   vi.restoreAllMocks();
   delete document.documentElement.dataset.theme;
 });
@@ -649,7 +650,7 @@ describe("금고 화면 keys", () => {
     const { root, replies, arm } = await openGatedVault(records);
 
     const accountGate = arm();
-    buttonNamed(root, "삭제")?.click();
+    deleteKey(root, "삭제");
     await accountGate.entered;
 
     buttonNamed(root, "키 하나 더 추가")?.click();
@@ -786,7 +787,7 @@ describe("금고 화면 key", () => {
     await view(replies, { view: "key", key: firstId });
     replies.clear();
 
-    buttonNamed(root, "키 삭제")!.click();
+    deleteKey(root);
     await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
 
     expect(records.get(ACCOUNT_A)!.keys).toEqual([SECOND]);
@@ -809,7 +810,7 @@ describe("금고 화면 key", () => {
 
       await view(replies, { view: "key", key: firstId });
       replies.clear();
-      buttonNamed(root, "키 삭제")!.click();
+      deleteKey(root);
       await vi.waitFor(() => expect(channel.sent).toHaveBeenCalledWith(expect.objectContaining({ type: "changed", reason: "key_removed" })));
       const removed = order("key_removed");
       expect(removed.reply).toBeLessThan(removed.broadcast);
@@ -834,7 +835,7 @@ describe("금고 화면 key", () => {
     replies.clear();
 
     const unhandled = await captureUnhandledRejections(async () => {
-      buttonNamed(root, "키 삭제")?.click();
+      deleteKey(root);
       await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("삭제하지 못했습니다"));
     });
 
@@ -855,7 +856,7 @@ describe("금고 화면 key", () => {
     vi.spyOn(store, "forAccount").mockRejectedValue(new DOMException("storage blocked", "SecurityError"));
 
     const unhandled = await captureUnhandledRejections(async () => {
-      buttonNamed(root, "키 삭제")?.click();
+      deleteKey(root);
       await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("삭제하지 못했습니다"));
     });
 
@@ -1139,7 +1140,7 @@ describe("금고 화면 key", () => {
     const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "key", key: firstId });
 
     const accountGate = arm();
-    buttonNamed(root, "키 삭제")?.click();
+    deleteKey(root);
     await accountGate.entered;
 
     await view(replies, { view: "keys", broker: "kiwoom" });
@@ -1164,7 +1165,7 @@ describe("금고 화면 key", () => {
 
     const accountGate = arm();
     const refreshGate = keysStore.arm(ACCOUNT_B);
-    buttonNamed(root, "키 삭제")?.click();
+    deleteKey(root);
     await accountGate.entered;
     accountGate.release(ACCOUNT_B);
     await refreshGate.entered;
@@ -1187,7 +1188,7 @@ describe("금고 화면 key", () => {
     const { root, replies, arm } = await openGatedVault(records, fakeVaultStore(records), { view: "key", key: firstId });
 
     const accountGate = arm();
-    buttonNamed(root, "키 삭제")?.click();
+    deleteKey(root);
     await accountGate.entered;
 
     records.get(ACCOUNT_A)!.keys = [];
@@ -1210,7 +1211,7 @@ describe("금고 화면 key", () => {
     replies.clear();
 
     const unhandled = await captureUnhandledRejections(async () => {
-      buttonNamed(root, "키 삭제")?.click();
+      deleteKey(root);
       await entered;
       await view(replies, { view: "add", broker: "kiwoom" });
       release();
@@ -1233,7 +1234,7 @@ describe("금고 화면 key", () => {
     replies.clear();
 
     const unhandled = await captureUnhandledRejections(async () => {
-      buttonNamed(root, "키 삭제")?.click();
+      deleteKey(root);
       await entered;
 
       current = null;
@@ -1270,7 +1271,7 @@ describe("금고 화면 key", () => {
     await view(replies, { view: "key", key: firstId });
     replies.clear();
 
-    buttonNamed(root, "키 삭제")?.click();
+    deleteKey(root);
     await vi.waitFor(() => expect(refreshGate).not.toBeNull());
     await refreshGate!.entered;
 
@@ -1298,7 +1299,7 @@ describe("금고 화면 key", () => {
     await view(replies, { view: "key", key: firstId });
     replies.clear();
 
-    buttonNamed(root, "키 삭제")?.click();
+    deleteKey(root);
     await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
 
     expect(records.get(ACCOUNT_A)?.keys).toEqual([]);
@@ -1349,7 +1350,7 @@ describe("금고 화면 key", () => {
     replies.clear();
 
     account = ACCOUNT_B;
-    buttonNamed(root, "키 삭제")!.click();
+    deleteKey(root);
     await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("계정이 바뀌어"));
 
     expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST, SECOND]);
@@ -1369,6 +1370,163 @@ describe("금고 화면 key", () => {
     await view(replies, { view: "key", key: await idOf(SECOND) });
     expect((root.querySelector("form.vault-form") as HTMLElement).hidden).toBe(true);
     expect(root.querySelector("ul.vault-keys li")?.textContent).toContain("BBBB••••");
+  });
+});
+
+describe("금고 화면 키 삭제 확인", () => {
+  const QUESTION = "이 키를 삭제할까요? 다시 쓰려면 키를 새로 등록해야 합니다.";
+
+  async function openScreen(screen: "key" | "keys", records: Map<string, FakeAccountRecords>, account: () => VaultAccountId | null = () => ACCOUNT_A) {
+    const opened = await openVault(records, account);
+    await view(opened.replies, screen === "key" ? { view: "key", key: await idOf(FIRST) } : { view: "keys", broker: "kiwoom" });
+    opened.replies.clear();
+    document.body.append(opened.root);
+    return opened;
+  }
+
+  const pendingRemovalSettled = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+  const twoAccounts = () =>
+    new Map<string, FakeAccountRecords>([
+      [ACCOUNT_A, { keys: [FIRST], disabled: [] }],
+      [ACCOUNT_B, { keys: [SECOND], disabled: [] }],
+    ]);
+
+  const screens = [
+    { name: "키 상세", screen: "key", opener: "키 삭제" },
+    { name: "키 목록", screen: "keys", opener: "삭제" },
+  ] as const;
+
+  it.each(screens)("$name 화면의 삭제 단추는 바로 지우지 않고 되묻고 초점을 취소에 둔다", async ({ screen, opener }) => {
+    const records = recordsOf([FIRST]);
+    const { root, replies } = await openScreen(screen, records);
+
+    buttonNamed(root, opener)!.click();
+
+    const group = removalConfirmation(root)!;
+    expect(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent).toBe(QUESTION);
+    expect([...group.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["키 삭제", "취소"]);
+    expect(document.activeElement).toBe(buttonNamed(group, "취소"));
+    await view(replies, { view: screen, ...(screen === "key" ? { key: await idOf(FIRST) } : { broker: "kiwoom" }) });
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it.each(screens)("$name 화면에서 취소하면 키와 꺼짐 표시가 그대로고 누른 단추로 초점이 돌아온다", async ({ screen, opener }) => {
+    const disabled = [await idOf(FIRST)];
+    const records = recordsOf([FIRST], [...disabled]);
+    const { root, replies } = await openScreen(screen, records);
+
+    buttonNamed(root, opener)!.click();
+    buttonNamed(removalConfirmation(root)!, "취소")!.click();
+
+    expect(removalConfirmation(root)).toBeNull();
+    expect(document.activeElement).toBe(buttonNamed(root, opener));
+    await pendingRemovalSettled();
+    expect(records.get(ACCOUNT_A)).toEqual({ keys: [FIRST], disabled });
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("키 목록에서 확인하면 그 키만 지우고 그 키의 꺼짐 표시만 걷는다", async () => {
+    const secondId = await idOf(SECOND);
+    const records = recordsOf([FIRST, SECOND], [await idOf(FIRST), secondId]);
+    const { root, replies } = await openScreen("keys", records);
+
+    deleteKey(root, "삭제");
+    await vi.waitFor(() => expect(replies.ofType("changed")).toHaveLength(1));
+
+    expect(records.get(ACCOUNT_A)).toEqual({ keys: [SECOND], disabled: [secondId] });
+  });
+
+  it.each(screens)("$name 화면의 확인에서 Esc는 앱에 알리지 않고 취소하며 한글 조합 중에는 그대로 둔다", async ({ screen, opener }) => {
+    const records = recordsOf([FIRST]);
+    const { root, replies } = await openScreen(screen, records);
+    buttonNamed(root, opener)!.click();
+    const press = (isComposing: boolean) => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, isComposing }));
+
+    press(true);
+    expect(removalConfirmation(root)).not.toBeNull();
+    press(false);
+
+    expect(removalConfirmation(root)).toBeNull();
+    expect(document.activeElement).toBe(buttonNamed(root, opener));
+    await pendingRemovalSettled();
+    expect(replies.ofType("escape")).toHaveLength(0);
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST]);
+  });
+
+  it("다른 키 화면으로 옮기면 확인이 취소되고 아무 키도 지우지 않는다", async () => {
+    const records = recordsOf([FIRST, SECOND]);
+    const { root, replies } = await openScreen("key", records);
+    buttonNamed(root, "키 삭제")!.click();
+
+    await view(replies, { view: "key", key: await idOf(SECOND) });
+
+    expect(removalConfirmation(root)).toBeNull();
+    expect(buttonNamed(root, "키 삭제")).toBeDefined();
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST, SECOND]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("키 목록에서 다른 증권사 화면으로 옮기면 확인이 취소되고 아무 키도 지우지 않는다", async () => {
+    const records = recordsOf([FIRST, SECOND]);
+    const { root, replies } = await openScreen("keys", records);
+    buttonNamed(root, "삭제")!.click();
+
+    await view(replies, { view: "keys", broker: "toss" });
+
+    expect(removalConfirmation(root)).toBeNull();
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST, SECOND]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("로그인 계정이 바뀌었다는 알림이 오면 확인이 취소되고 두 계정의 키가 그대로다", async () => {
+    const channel = stubBroadcastChannel();
+    try {
+      const records = twoAccounts();
+      let account = ACCOUNT_A;
+      const { root, replies } = await openScreen("keys", records, () => account);
+      buttonNamed(root, "삭제")!.click();
+
+      account = ACCOUNT_B;
+      channel.deliver({ type: "account", account: ACCOUNT_B });
+      await vi.waitFor(() => expect(root.querySelector("ul.vault-keys")?.textContent).toContain("둘째"));
+
+      expect(removalConfirmation(root)).toBeNull();
+      expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST]);
+      expect(records.get(ACCOUNT_B)!.keys).toEqual([SECOND]);
+      expect(replies.ofType("changed")).toHaveLength(0);
+    } finally {
+      channel.restore();
+    }
+  });
+
+  it("금고가 모르는 사이 계정이 바뀐 뒤 확인해도 두 계정의 키가 그대로다", async () => {
+    const records = twoAccounts();
+    let account = ACCOUNT_A;
+    const { root, replies } = await openScreen("keys", records, () => account);
+
+    account = ACCOUNT_B;
+    deleteKey(root, "삭제");
+    await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("계정이 바뀌어"));
+
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST]);
+    expect(records.get(ACCOUNT_B)!.keys).toEqual([SECOND]);
+    expect(replies.ofType("changed")).toHaveLength(0);
+  });
+
+  it("지우지 못하면 원래 단추로 돌아와 초점을 두고 안내를 보인다", async () => {
+    const records = recordsOf([FIRST]);
+    const { root, replies } = await openVault(records, () => ACCOUNT_A, failingSaveStore(records));
+    await view(replies, { view: "keys", broker: "kiwoom" });
+    document.body.append(root);
+
+    deleteKey(root, "삭제");
+    await vi.waitFor(() => expect(root.querySelector(".vault-note")?.textContent).toContain("삭제하지 못했습니다"));
+
+    expect(removalConfirmation(root)).toBeNull();
+    expect(document.activeElement).toBe(buttonNamed(root, "삭제"));
+    expect(records.get(ACCOUNT_A)!.keys).toEqual([FIRST]);
   });
 });
 
