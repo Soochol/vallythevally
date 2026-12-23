@@ -299,7 +299,7 @@ test("폰 백테스트 결과 탭이 판정·4개 KPI·수익곡선·벤치마�
 
   const kpis = screen.getByTestId("phone-bt-kpis");
   expect(kpis.querySelector('[data-kpi="total"]')?.textContent).toContain("32.0%");
-  expect(kpis.querySelector('[data-kpi="mdd"]')?.textContent).toContain("-8.0%");
+  expect(kpis.querySelector('[data-kpi="mdd"]')?.textContent).toContain("−8.0%");
   expect(kpis.querySelector('[data-kpi="win"]')?.textContent).toContain("58%");
   expect(kpis.querySelector('[data-kpi="pf"]')?.textContent).toContain("1.75");
 

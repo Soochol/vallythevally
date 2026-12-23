@@ -1,5 +1,9 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { PopoverFrame } from "../overlay/PopoverFrame";
+import { Popover } from "../../ui/Popover";
 import { formatPercent } from "./compare";
+import { koreanDate } from "./report/josa";
+import { axisDate, endLabels, gainText, holdoutFrom } from "./report/chartLabels";
 import { ALL, dateTicks, episodes, episodeText, heightOf, narrowedSpan, niceTicks, rangeOf, rebased, valueScale, valueTicks, type Curves, type Episode, type Focus, type LineKey, type Span } from "./curves";
 import "./equityChart.css";
 
@@ -32,13 +36,18 @@ interface EquityChartProps {
   curves: Curves;
   focus: Focus;
   onFocus: (focus: Focus) => void;
+  report?: { holdout: string | null };
 }
 
-export function EquityChart({ curves, focus, onFocus }: EquityChartProps) {
+export function EquityChart({ curves: given, focus, onFocus, report }: EquityChartProps) {
+  const inReport = report !== undefined;
+  const curves = useMemo(() => (inReport && !given.pinned ? { ...given, lines: given.lines.map((line) => (line.key === "b" ? { ...line, label: "내 전략" } : line)) } : given), [given, inReport]);
   const [hidden, setHidden] = useState<ReadonlySet<LineKey>>(new Set());
   const [log, setLog] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
   const [dragging, setDrag] = useState<{ dates: string[]; from: number; to: number } | null>(null);
+  const [viewOpen, setViewOpen] = useState(false);
+  const viewAnchor = useRef<HTMLButtonElement>(null);
   const drag = dragging?.dates === curves.dates ? dragging : null;
   const area = useRef<HTMLDivElement>(null);
   const narrowed = narrowedSpan(curves.dates, focus);
@@ -59,6 +68,7 @@ export function EquityChart({ curves, focus, onFocus }: EquityChartProps) {
       return path ? [{ key, points: path.points }] : [];
     }));
     return {
+      scale,
       series,
       paths,
       ticks: valueTicks(scale, 5).map((t) => ({ value: t, at: heightOf(scale, t) })),
@@ -121,10 +131,8 @@ export function EquityChart({ curves, focus, onFocus }: EquityChartProps) {
   const dragged = drag && drag.from !== drag.to ? { left: share(Math.min(drag.from, drag.to), span), right: share(Math.max(drag.from, drag.to), span) } : null;
   const crosshair = atX === null ? null : <line x1={atX * W} x2={atX * W} y1="0" y2="100%" className="bt-crosshair" vectorEffect="non-scaling-stroke" />;
   const depthAt = at === null ? null : curves.drawdown[at];
-  return (
-    <figure className="bt-chart" aria-label="수익곡선과 낙폭">
-      <figcaption className="bt-chart-caption">
-        <span>수익곡선 (보이는 구간의 시작 = 100)</span>
+  const rangeText = narrowed && focus.kind === "month" ? `${focus.month}만 보는 중` : report ? `${koreanDate(curves.dates[from]!)}부터 ${koreanDate(curves.dates[to]!)}까지` : `${curves.dates[from]} ~ ${curves.dates[to]}`;
+  const legend = (
         <span className="bt-legend" aria-label="곡선 범례">
           {curves.lines.map((line) =>
             line.key === "b" ? (
@@ -139,20 +147,73 @@ export function EquityChart({ curves, focus, onFocus }: EquityChartProps) {
             ),
           )}
         </span>
-        <span className="bt-chart-tools">
-          <span className="bt-num">
-            {narrowed && focus.kind === "month" ? `${focus.month}만 보는 중` : `${curves.dates[from]} ~ ${curves.dates[to]}`}
+  );
+  const logButton = (
+    <button type="button" className={report ? "btn btn-sm" : "bt-tool"} aria-pressed={log} onClick={() => setLog(!log)} title="값 축을 로그 눈금으로">
+      {report ? "로그 눈금" : "로그"}
+    </button>
+  );
+  const episodeList = (
+    <Episodes
+      episodes={drawn.episodes}
+      dates={curves.dates}
+      onPick={(episode) => {
+        const range = rangeOf(curves.dates, episode.start, episode.end);
+        if (range) onFocus(range);
+      }}
+    />
+  );
+  const illusionNote = illusion !== null && (
+    <p className="bt-muted bt-num" aria-label="비용이 없을 때와의 차이">
+      비용과 체결 제약이 없다고 본 곡선보다 {Math.abs(illusion).toFixed(1)}%p {illusion >= 0 ? "낮습니다" : "높습니다"}
+    </p>
+  );
+  const ends = report ? endLabels(drawn.series.map((s) => ({ key: s.line.key, name: s.line.label, values: s.values })), (value) => heightOf(drawn.scale, value)) : [];
+  const held = report ? holdoutFrom(curves.dates, report.holdout, { from, to }) : null;
+  const deepest = drawn.episodes[0];
+  return (
+    <figure className="bt-chart" data-report={report ? "" : undefined} aria-label="수익곡선과 낙폭">
+      {report ? (
+        <figcaption className="bt-chart-caption">
+          <span className="bt-chart-tools">
+            <span className="bt-num">{rangeText}</span>
+            {narrowed && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => onFocus(ALL)}>
+                전체 보기
+              </button>
+            )}
           </span>
-          {narrowed && (
-            <button type="button" className="bt-tool" onClick={() => onFocus(ALL)}>
-              전체 보기
-            </button>
-          )}
-          <button type="button" className="bt-tool" aria-pressed={log} onClick={() => setLog(!log)} title="값 축을 로그 눈금으로">
-            로그
+          <button ref={viewAnchor} type="button" className="btn btn-ghost btn-sm" aria-haspopup="dialog" aria-expanded={viewOpen} onClick={() => setViewOpen((open) => !open)}>
+            보기
           </button>
-        </span>
-      </figcaption>
+          {viewOpen && (
+            <Popover anchor={viewAnchor} role="dialog" aria-label="곡선 보기" className="bt-view-pop" onClose={() => setViewOpen(false)}>
+              <PopoverFrame head={{ title: "곡선 보기", onClose: () => setViewOpen(false) }}>
+                <div className="bt-view-body">
+                  {legend}
+                  {logButton}
+                  {episodeList}
+                  {illusionNote}
+                </div>
+              </PopoverFrame>
+            </Popover>
+          )}
+        </figcaption>
+      ) : (
+        <figcaption className="bt-chart-caption">
+          <span>수익곡선 (보이는 구간의 시작 = 100)</span>
+          {legend}
+          <span className="bt-chart-tools">
+            <span className="bt-num">{rangeText}</span>
+            {narrowed && (
+              <button type="button" className="bt-tool" onClick={() => onFocus(ALL)}>
+                전체 보기
+              </button>
+            )}
+            {logButton}
+          </span>
+        </figcaption>
+      )}
       <div
         className="bt-plot"
         tabIndex={0}
@@ -186,6 +247,7 @@ export function EquityChart({ curves, focus, onFocus }: EquityChartProps) {
               {drawn.ticks.map((tick) => (
                 <line key={tick.value} x1="0" x2={W} y1={tick.at * EQUITY_H} y2={tick.at * EQUITY_H} className="bt-gridline" vectorEffect="non-scaling-stroke" />
               ))}
+              {held !== null && <rect className="bt-holdout" x={held * W} width={(1 - held) * W} y="0" height={EQUITY_H} />}
               <line x1="0" x2={W} y1={drawn.base * EQUITY_H} y2={drawn.base * EQUITY_H} className="bt-baseline" />
               {drawn.paths.map((path) => (
                 <polyline key={path.key} points={path.points} className={LINE_CLASS[path.key]} vectorEffect="non-scaling-stroke" />
@@ -193,6 +255,11 @@ export function EquityChart({ curves, focus, onFocus }: EquityChartProps) {
               {dragged && <rect x={dragged.left * W} width={(dragged.right - dragged.left) * W} y="0" height={EQUITY_H} className="bt-brush" />}
               {crosshair}
             </svg>
+            {held !== null && (
+              <span className="bt-holdout-label" style={{ left: percentOf(held) }}>
+                떼어 둔 구간
+              </span>
+            )}
             {at !== null && atX !== null && (
               <div className="bt-readout" role="status" style={atX > 0.6 ? { right: percentOf(1 - atX) } : { left: percentOf(atX) }}>
                 <b className="bt-num">{curves.dates[at]}</b>
@@ -210,7 +277,16 @@ export function EquityChart({ curves, focus, onFocus }: EquityChartProps) {
               </div>
             )}
           </div>
-          <Axis ticks={drawn.ticks} label={(value) => value.toLocaleString("ko-KR")} />
+          <Axis ticks={drawn.ticks} label={(value) => (report ? gainText(value) : value.toLocaleString("ko-KR"))} />
+          {report && (
+            <ul className="bt-ends" aria-label="곡선별 수익률">
+              {ends.map((end) => (
+                <li key={end.key} data-line={end.key} data-dir={end.dir} style={{ top: percentOf(end.at) }}>
+                  <span>{end.name}</span> <b>{end.text}</b>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
         <div className="bt-plot-row">
           <div className="bt-plot-area">
@@ -221,7 +297,12 @@ export function EquityChart({ curves, focus, onFocus }: EquityChartProps) {
               {drawn.water && <polygon points={drawn.water} className="bt-drawdown-area" />}
               {crosshair}
             </svg>
-            {drawn.episodes.map((episode) => (
+            {report && deepest && (
+              <span className="bt-deepest" data-end={share(deepest.trough, span) > 0.85 ? "" : undefined} data-start={share(deepest.trough, span) < 0.15 ? "" : undefined} style={{ left: percentOf(share(deepest.trough, span)), top: percentOf(deepest.depth / drawn.deepest) }}>
+                가장 크게 줄 때 −{(deepest.depth * 100).toFixed(1)}%
+              </span>
+            )}
+            {(report ? [] : drawn.episodes).map((episode) => (
               <span key={episode.rank} className="bt-episode-rank bt-num" data-mark="" style={{ left: percentOf(share(episode.trough, span)), top: percentOf(episode.depth / drawn.deepest) }} aria-hidden="true">
                 {episode.rank}
               </span>
@@ -233,25 +314,14 @@ export function EquityChart({ curves, focus, onFocus }: EquityChartProps) {
           <div className="bt-axis-x" aria-hidden="true">
             {drawn.dateTicks.map((tick) => (
               <span key={tick.at} className="bt-num" style={{ left: percentOf(share(tick.at, span)) }}>
-                {tick.label}
+                {report ? axisDate(curves.dates[tick.at]!, tick.label) : tick.label}
               </span>
             ))}
           </div>
         </div>
       </div>
-      <Episodes
-        episodes={drawn.episodes}
-        dates={curves.dates}
-        onPick={(episode) => {
-          const range = rangeOf(curves.dates, episode.start, episode.end);
-          if (range) onFocus(range);
-        }}
-      />
-      {illusion !== null && (
-        <p className="bt-muted bt-num" aria-label="환상 곡선과의 차이">
-          비용·체결 제약을 끈 환상 곡선보다 {Math.abs(illusion).toFixed(1)}%p {illusion >= 0 ? "낮습니다" : "높습니다"}
-        </p>
-      )}
+      {!report && episodeList}
+      {!report && illusionNote}
     </figure>
   );
 }

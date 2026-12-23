@@ -160,7 +160,7 @@ function toCmDiagnostics(source: string, diagnostics: ReadonlyArray<EditorDiagno
       to,
       severity: "error",
       source: CATEGORY_LABEL[d.category],
-      message: d.message,
+      message: d.message.replaceAll("`", ""),
     };
   });
 }

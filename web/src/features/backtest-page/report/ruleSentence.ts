@@ -1,76 +1,174 @@
-import type { ScriptAnalysis, ScriptSummaryLine } from "../../../wasm/script/script";
-import { setParamValue, type Located, type LocatedParam } from "../codeText";
+import type { ScriptSummaryLine } from "../../../wasm/script/script";
+import type { Located, PeriodCode } from "../codeText";
+import { josa } from "./josa";
+import { expand, NoPhrase, phraser, text, type BarUnit, type Definition, type Part, type Slot } from "./phrase";
+import { parseStrategy, type Expr, type Statement } from "./strategyParse";
 
-export type RulePart = { kind: "text"; text: string } | { kind: "param"; id: number; text: string };
+export type { Part, Slot } from "./phrase";
 
-export interface Rule {
+export interface Sentence {
   line: number;
   head: string | null;
-  parts: RulePart[];
-  aside: boolean;
+  parts: Part[];
 }
 
+export const EXITS = [
+  { call: "stop_loss", label: "손절", initial: 8, unit: "%", more: "잃거나", last: "잃으면", low: 0.5, high: 50, step: 0.5 },
+  { call: "take_profit", label: "익절", initial: 20, unit: "%", more: "벌거나", last: "벌면", low: 1, high: 200, step: 1 },
+  { call: "trailing_stop", label: "트레일링 스톱", initial: 12, unit: "%", more: "내리거나", last: "내리면", low: 0.5, high: 50, step: 0.5 },
+  { call: "time_stop", label: "최대 보유", initial: 40, unit: "", more: "지나거나", last: "지나면", low: 1, high: 250, step: 1 },
+] as const;
+
+export type ExitCall = (typeof EXITS)[number]["call"];
+
 export interface RuleSentence {
-  rules: Rule[];
+  sentences: Sentence[];
+  asides: Sentence[];
+  absent: ExitCall[];
   unplaced: number[];
 }
 
-const NUMBER = /(\d+(?:\.\d+)?)/;
-const ASIDE_HEADS = new Set(["비용", "대상", "체결 제약", "표시"]);
+export const barUnitOf = (period: PeriodCode | null, minute: boolean): BarUnit => (minute ? "봉" : period === "1D" ? "일" : period === "1W" ? "주" : period === "1M" ? "달" : "봉");
 
-const tokensOf = (text: string) => text.split(NUMBER);
+type Call = Statement & { kind: "call" };
 
-const probesOf = (param: LocatedParam) => {
-  const middle = param.step === null ? (param.low + param.high) / 2 : param.low + Math.round((param.high - param.low) / 2 / param.step) * param.step;
-  return [param.high, param.low, Number(middle.toFixed(6))].filter((probe) => probe !== param.value);
-};
-
-function placesOf(param: LocatedParam, located: Located, shown: string[][], analyze: (source: string) => ScriptAnalysis): string[] {
-  for (const probe of probesOf(param)) {
-    const probed = analyze(setParamValue(located, param.id, probe).source);
-    if (!probed.ok || probed.summary.length !== shown.length) continue;
-    const places = probed.summary.flatMap((line, at) => {
-      const tokens = tokensOf(line.text);
-      const before = shown[at]!;
-      if (tokens.length !== before.length) return [];
-      return tokens.flatMap((token, index) => (token !== before[index] && Number(token) === probe && Number(before[index]) === param.value ? [`${at}:${index}`] : []));
-    });
-    if (places.length > 0) return places;
-  }
-  return [];
+interface Program {
+  calls: Map<number, { statement: Call; scope: Map<string, Expr | null> }>;
+  definitions: Map<string, Definition>;
+  counts: Map<string, number>;
 }
 
-export function ruleSentence(summary: ReadonlyArray<ScriptSummaryLine>, located: Located | null, analyze: (source: string) => ScriptAnalysis): RuleSentence {
-  const lines = summary.filter((line) => !line.text.startsWith("「"));
-  const offset = summary.length - lines.length;
-  const shown = summary.map((line) => tokensOf(line.text));
-  const owner = new Map<string, number>();
-  const unplaced: number[] = [];
-  for (const param of located?.params ?? []) {
-    const places = placesOf(param, located!, shown, analyze);
-    if (places.length === 0) unplaced.push(param.id);
-    for (const place of places) owner.set(place, param.id);
+function programOf(statements: Statement[]): Program {
+  const scope = new Map<string, Expr | null>();
+  const definitions = new Map<string, Definition>();
+  const calls: Program["calls"] = new Map();
+  const counts = new Map<string, number>();
+  for (const statement of statements) {
+    if (statement.kind === "define") definitions.set(statement.name, statement);
+    else if (statement.kind === "unreadable" && statement.assigns !== null) scope.set(statement.assigns, null);
+    else if (statement.kind === "assign") {
+      try {
+        scope.set(statement.name, expand(statement.value, scope, definitions));
+      } catch (error) {
+        if (!(error instanceof NoPhrase)) throw error;
+        scope.set(statement.name, null);
+      }
+    } else if (statement.kind === "call") {
+      calls.set(statement.line, { statement, scope: new Map(scope) });
+      counts.set(statement.call.name, (counts.get(statement.call.name) ?? 0) + 1);
+    }
   }
-  const rules = lines.map((line, position): Rule => {
-    const at = position + offset;
-    const colon = line.text.indexOf(": ");
-    const head = colon < 0 ? null : line.text.slice(0, colon);
-    const skipped = colon < 0 ? 0 : colon + 2;
-    let consumed = 0;
-    const parts: RulePart[] = [];
-    const push = (text: string) => {
-      const last = parts.at(-1);
-      if (last?.kind === "text") last.text += text;
-      else if (text !== "") parts.push({ kind: "text", text });
+  return { calls, definitions, counts };
+}
+
+const headed = (line: ScriptSummaryLine): Sentence => {
+  const colon = line.text.indexOf(": ");
+  return colon < 0 ? { line: line.line, head: null, parts: [text(line.text)] } : { line: line.line, head: line.text.slice(0, colon), parts: [text(line.text.slice(colon + 2))] };
+};
+
+export function merged(parts: Part[]): Part[] {
+  return parts.reduce<Part[]>((out, part) => {
+    const last = out.at(-1);
+    if (part.kind === "text" && last?.kind === "text") out[out.length - 1] = text(last.text + part.text);
+    else if (part.kind !== "text" || part.text !== "") out.push(part);
+    return out;
+  }, []);
+}
+
+export function ruleSentence(source: string, summary: ReadonlyArray<ScriptSummaryLine>, located: Located | null, bar: BarUnit): RuleSentence {
+  const lines = summary.filter((line) => !line.text.startsWith("「"));
+  const statements = parseStrategy(source);
+  const program = statements ? programOf(statements) : null;
+  const paramAt = (start: number) => located?.params.find((param) => param.range.start === start)?.id ?? null;
+  const say = phraser({ bar, paramAt });
+  const buys: Sentence[] = [];
+  const sells: Sentence[] = [];
+  const holdings: Sentence[] = [];
+  const asides: Sentence[] = [];
+  const exits: { line: number; at: number; parts: Part[] }[] = [];
+  let fillsNextOpen = false;
+
+  const literal = (expr: Expr, slot: Omit<Extract<Slot, { kind: "literal" }>, "kind" | "range">, unit: string): Part => {
+    if (expr.kind !== "number") throw new NoPhrase();
+    if (paramAt(expr.start) !== null) return say.number(expr, unit);
+    const range = { start: expr.start, end: expr.end };
+    return { kind: "number", text: `${expr.value.toLocaleString("ko-KR")}${unit}`, value: expr.value, slot: { kind: "literal", ...slot, range, low: Math.min(slot.low, expr.value), high: Math.max(slot.high, expr.value) } };
+  };
+
+  const phrase = (line: ScriptSummaryLine): boolean => {
+    const found = program?.calls.get(line.line);
+    if (!program || !found) return false;
+    const { call } = found.statement;
+    const read = (expr: Expr) => expand(expr, found.scope, program.definitions);
+    const only = (names: string[], positional: number) => {
+      if (call.args.length > positional || Object.keys(call.named).some((name) => !names.includes(name))) throw new NoPhrase();
     };
-    shown[at]!.forEach((token, index) => {
-      const start = consumed;
-      consumed += token.length;
-      const id = owner.get(`${at}:${index}`);
-      if (id !== undefined) parts.push({ kind: "param", id, text: token });
-      else push(token.slice(Math.max(0, skipped - start)));
-    });
-    return { line: line.line, head, parts, aside: head !== null && ASIDE_HEADS.has(head) };
-  });
-  return { rules, unplaced };
+    if (call.name === "buy" || call.name === "sell") {
+      const when = call.named.when ?? call.args[0];
+      if (!when) return false;
+      if (call.name === "sell") {
+        only(["when", "label"], 1);
+        sells.push({ line: line.line, head: null, parts: merged([...say.condition(read(when)), text(" 팝니다.")]) });
+        return true;
+      }
+      if (program.counts.get("buy") !== 1) return false;
+      only(["when", "rank", "max_positions", "size"], 1);
+      const entry = merged([...say.condition(read(when)), text(" 삽니다.")]);
+      const most = call.named.max_positions;
+      const seats = most
+        ? literal(read(most), { key: "max_positions", label: "한 번에 담는 종목", low: 1, high: 50, step: 1 }, "종목")
+        : text(`${/최대 (\d+)종목/.exec(line.text)?.[1] ?? "10"}종목`);
+      const rank = call.named.rank ? say.noun(read(call.named.rank)) : null;
+      const holding: Part[] = [text("한 번에 "), seats, text("까지 담")];
+      if (rank) holding.push(text("고, 자리가 모자라면 "), ...rank, text(`${josa(rank.at(-1)!.text, "이", "가")} 높은 것부터 삽니다.`));
+      else holding.push(text("습니다."));
+      const size = call.named.size;
+      if (size) {
+        if (size.kind !== "call") return false;
+        if (size.name === "size_volatility" && size.args.length === 1) holding.push(text(" 비중은 연 변동성 "), say.number(read(size.args[0]!), "%"), text("에 맞춥니다."));
+        else if (size.name !== "size_equal" || size.args.length > 0 || Object.keys(size.named).length > 0) return false;
+      }
+      buys.push({ line: line.line, head: null, parts: entry });
+      holdings.push({ line: line.line, head: null, parts: merged(holding) });
+      return true;
+    }
+    const at = EXITS.findIndex((exit) => exit.call === call.name);
+    const exit = EXITS[at];
+    if (!exit || program.counts.get(exit.call) !== 1) return false;
+    only(["pct", "bars"], 1);
+    const amount = call.args[0] ?? call.named.pct ?? call.named.bars;
+    if (!amount) return false;
+    const chip = literal(read(amount), { key: exit.call, label: exit.label, low: exit.low, high: exit.high, step: exit.step }, exit.unit || bar);
+    const lead = exit.call === "trailing_stop" ? "가장 높았을 때보다 " : exit.call === "time_stop" ? "산 지 " : "";
+    exits.push({ line: line.line, at, parts: [text(lead), chip, text(" ")] });
+    return true;
+  };
+
+  for (const line of lines) {
+    if (line.text.startsWith("매수") && line.text.includes("다음 봉 시가에 산다")) fillsNextOpen = true;
+    let phrased = false;
+    try {
+      phrased = phrase(line);
+    } catch (error) {
+      if (!(error instanceof NoPhrase)) throw error;
+    }
+    if (phrased) continue;
+    const kept = headed(line);
+    if (kept.head === "매수") buys.push(kept);
+    else if (kept.head?.startsWith("매도") || ["손절", "익절", "트레일링", "시간 청산"].includes(kept.head ?? "")) sells.push(kept);
+    else asides.push(kept);
+  }
+
+  exits.sort((a, b) => a.at - b.at);
+  const leaving: Sentence[] =
+    exits.length === 0
+      ? []
+      : [{ line: exits[0]!.line, head: null, parts: merged([...exits.flatMap((exit, index) => [...exit.parts, text(index < exits.length - 1 ? `${EXITS[exit.at]!.more} ` : `${EXITS[exit.at]!.last} 바로 팝니다.`)])]) }];
+  if (fillsNextOpen) asides.push({ line: 0, head: null, parts: [text(`매수는 신호가 나온 다음 ${bar === "일" ? "날" : bar} 시가에 합니다.`)] });
+
+  const sentences = [...buys, ...sells, ...leaving, ...holdings];
+  const placed = new Set([...sentences, ...asides].flatMap((sentence) => sentence.parts.flatMap((part) => (part.kind === "number" && part.slot.kind === "param" ? [part.slot.id] : []))));
+  const stated = new Set(statements?.flatMap((statement) => (statement.kind === "call" ? [statement.call.name] : [])) ?? []);
+  const absent = program ? EXITS.filter((exit) => !stated.has(exit.call)).map((exit) => exit.call) : [];
+  return { sentences, asides, absent, unplaced: (located?.params ?? []).map((param) => param.id).filter((id) => !placed.has(id)) };
 }

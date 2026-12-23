@@ -43,6 +43,16 @@ async function paramControl(page: Page, name: string) {
   if (!(await popover.isVisible())) await chip(page, name).click();
   return popover;
 }
+async function openConditions(page: Page) {
+  const popover = page.getByRole("dialog", { name: "계산 조건" });
+  if (!(await popover.isVisible())) await page.getByRole("button", { name: "계산 조건" }).click();
+  return popover;
+}
+async function chooseRunMode(page: Page, mode: "자동" | "수동") {
+  await (await openConditions(page)).getByRole("button", { name: mode }).click();
+  await page.keyboard.press("Escape");
+}
+const openCurveView = (page: Page) => page.getByRole("button", { name: "보기", exact: true }).click();
 const newStrategy = async (page: Page) => {
   await page.getByRole("button", { name: "새 전략", exact: true }).click();
   return page.getByRole("dialog", { name: "새 전략" });
@@ -76,7 +86,7 @@ test("코드에 오류가 있으면 오류 줄이 표시되고 마지막으로 �
   const errors = page.getByRole("list", { name: "코드 오류" });
   await expect(errors.getByRole("listitem")).toHaveCount(1);
   await expect(errors.getByRole("listitem")).toHaveAttribute("data-line", "1");
-  await expect(errors).toContainText("`import`는 쓸 수 없습니다");
+  await expect(errors).toContainText("import는 쓸 수 없습니다");
   await expect(page.locator(".cm-line[data-error]")).toHaveCount(1);
   await expect(page.locator(".cm-line").first()).toHaveAttribute("data-error", "");
   await expect(page.getByRole("note")).toContainText("코드에 고칠 곳이 있습니다. 1번째 줄:");
@@ -95,7 +105,7 @@ test("코드에 오류가 있으면 오류 줄이 표시되고 마지막으로 �
 test("규칙 문장의 숫자를 눌러 조절하면 코드의 param() 기본값 글자가 바뀌고 그 코드로 다시 계산한다", async ({ page, scenario }) => {
   const seen = serveBacktest(scenario);
   await page.goto("/backtest");
-  await expect(page.getByRole("list", { name: "전략 규칙" })).toContainText("손절");
+  await expect(page.getByRole("list", { name: "전략 규칙" })).toContainText("8% 잃");
   const length = await paramControl(page, "신고가 봉 수");
   const slider = length.getByRole("slider");
   await expect(slider).toHaveValue("60");
@@ -232,7 +242,7 @@ test("서버 답을 기다리지 않고 편집기 안에서 오류 줄을 바로
   const errors = page.getByRole("list", { name: "코드 오류" });
   await expect(errors.getByRole("listitem")).toHaveCount(1);
   await expect(errors.getByRole("listitem")).toHaveAttribute("data-line", "18");
-  await expect(errors).toContainText("`smaa`라는 이름이 없습니다. `sma`를 뜻했나요?");
+  await expect(errors).toContainText("smaa라는 이름이 없습니다. sma를 뜻했나요?");
   await expect(page.locator('.cm-line[data-error]')).toHaveCount(1);
   await expect(page.getByRole("region", { name: "읽은 대로" })).toHaveCount(0);
   held.reply({ body: answer(await readCode(page)) });
@@ -521,7 +531,7 @@ test("내 전략은 오류 표시와 실행 요약을 보이고, 열기·복제�
   const mine = await openMine(page);
   await expect(savedList(page).locator("li")).toHaveCount(2);
   await expect(savedList(page).locator("li").nth(0)).toContainText("코드에 고칠 곳이 있습니다");
-  await expect(savedList(page).locator('li[data-id="A"]')).toContainText("한 해 12.3% · 가장 크게 준 폭 -20.5% · 1,234번 매매");
+  await expect(savedList(page).locator('li[data-id="A"]')).toContainText("한 해 12.3% · 가장 크게 준 폭 −20.5% · 1,234번 매매");
   await savedList(page).getByRole("button", { name: "골든크로스 복제" }).click();
   await expect(savedList(page).locator("li")).toHaveCount(3);
   await expect(savedList(page).locator("li").nth(0)).toContainText("골든크로스 사본");
@@ -572,13 +582,15 @@ test("지금 곡선을 남겨 두면 코드를 고친 뒤 Run Diff(지표·파�
   await expect(compareRow(page, "total").nth(1)).not.toHaveText(before.total);
   const after = await compareRow(page, "total").nth(1).innerText();
   await expect(compareRow(page, "total").nth(0)).toHaveText(before.total);
-  const pct = (text: string) => Number(text.replace("%", ""));
+  const pct = (text: string) => Number(text.replace("%", "").replace("−", "-"));
   const delta = pct(after) - pct(before.total);
   await expect(compareRow(page, "total").nth(2)).toHaveText(`${delta > 0 ? "+" : "−"}${Math.abs(delta).toFixed(1)}%p`);
   await expect(compareRow(page, "total").nth(2)).toHaveAttribute("data-verdict", delta > 0 ? "better" : "worse");
   await expect(compareRow(page, "trades").nth(0)).toHaveText(before.trades);
   await expect(panel.getByRole("list", { name: "코드 차이" }).getByRole("listitem")).toHaveText(["- stop_loss(8)", "+ stop_loss(12)"]);
-  await expect(page.getByLabel("곡선 범례")).toHaveText("B 지금A 60일 신고가 돌파환상 곡선코스피");
+  await openCurveView(page);
+  await expect(page.getByLabel("곡선 범례")).toHaveText("B 지금A 60일 신고가 돌파비용이 없다면코스피");
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("img", { name: "수익곡선" })).toHaveAttribute("data-pinned", /^[1-9]\d*$/);
   await expect(page.locator(".bt-equity-pin")).not.toHaveCount(0);
   await page.getByRole("button", { name: "겹친 곡선 풀기" }).click();
@@ -620,7 +632,7 @@ function sweepReply(lines: unknown[]): { body: Uint8Array; headers: Record<strin
 
 const sweepGrid = (page: Page) => page.getByRole("region", { name: "감도 지도" });
 
-test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 고원·봉우리를 말하며, 칸을 누르면 코드의 두 param 값이 바뀐다", async ({ page, scenario }) => {
+test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 둘레가 고른지 말하며, 칸을 누르면 코드의 두 param 값이 바뀐다", async ({ page, scenario }) => {
   const seen = serveBacktest(scenario);
   const asked: Array<{ x: number; y: number | null; source: string; segment?: string }> = [];
   const xs = [50, 60, 70];
@@ -637,9 +649,9 @@ test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 고원·�
   const panel = sweepGrid(page);
   await expect(panel.getByLabel("가로 축")).toHaveValue("0");
   await expect(panel.getByLabel("세로 축")).toHaveValue("1");
-  await expect(panel.getByRole("button", { name: "둘레 값 계산" })).toBeEnabled();
+  await expect(panel.getByRole("button", { name: "전체 지도 계산" })).toBeEnabled();
   expect(asked).toEqual([]);
-  await panel.getByRole("button", { name: "둘레 값 계산" }).click();
+  await panel.getByRole("button", { name: "전체 지도 계산" }).click();
   await expect(panel.getByRole("status", { name: "계산 상태" })).toHaveText("9칸을 1.2초에 계산했습니다");
   expect(asked).toEqual([expect.objectContaining({ x: 0, y: 1, segment: "in_sample", source: await readCode(page) })]);
   await expect(panel.getByRole("progressbar", { name: "계산 진행" })).toHaveText("9/9칸");
@@ -647,15 +659,15 @@ test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 고원·�
   await expect(table.locator("tbody tr")).toHaveCount(3);
   await expect(table.getByRole("button", { name: "신고가 봉 수 60, 거래대금 배수 2: 25.0%" })).toBeVisible();
   await expect(table.locator("td[data-best]")).toHaveText("25.0%");
-  await expect(panel.getByLabel("감도 판정")).toHaveText("봉우리: 가장 좋은 칸(신고가 봉 수 60 · 거래대금 배수 2)만 두드러지고 둘레는 떨어집니다. 이 값에 맞춘 과최적화일 수 있습니다.");
+  await expect(panel.getByLabel("감도 판정")).toHaveText("가장 좋은 칸(신고가 봉 수 60 · 거래대금 배수 2)만 두드러지고 둘레는 떨어집니다. 지난 자료에만 맞춘 값일 수 있습니다.");
   await expect(signals(page).locator('li[data-signal="terrain"]')).toHaveAttribute("data-tone", "bad");
   await panel.getByLabel("지표").selectOption("sharpe");
   await expect(table.locator("td[data-best]")).toHaveText("2.50");
   await table.getByRole("button", { name: "신고가 봉 수 70, 거래대금 배수 2.5: 0.40" }).click();
   await expectCode(page).toMatch(/n = param\(70, 10, 180, step=5, label="신고가 봉 수"\)\nmult = param\(2\.5, 1\.0, 5\.0, step=0\.5, label="거래대금 배수"\)/);
   await expect.poll(() => seen.at(-1)).toContain("param(2.5, 1.0, 5.0");
-  await expect(chip(page, "신고가 봉 수")).toHaveText("70");
-  await expect(chip(page, "거래대금 배수")).toHaveText("2.5");
+  await expect(chip(page, "신고가 봉 수")).toHaveText("70일");
+  await expect(chip(page, "거래대금 배수")).toHaveText("2.5배");
 });
 
 test("스윕 중에 취소하면 요청을 끊고 계산한 칸까지만 알린다", async ({ page, scenario }) => {
@@ -664,36 +676,37 @@ test("스윕 중에 취소하면 요청을 끊고 계산한 칸까지만 알린�
   await page.goto("/backtest");
   await expect(headline(page)).toBeVisible();
   const panel = sweepGrid(page);
-  await panel.getByRole("button", { name: "둘레 값 계산" }).click();
+  await panel.getByRole("button", { name: "전체 지도 계산" }).click();
   await held.received;
   await panel.getByRole("button", { name: "취소" }).click();
   await expect(panel.getByRole("status", { name: "계산 상태" })).toHaveText("취소했습니다. 0칸까지 계산했습니다");
-  await expect(panel.getByRole("button", { name: "둘레 값 계산" })).toBeEnabled();
+  await expect(panel.getByRole("button", { name: "전체 지도 계산" })).toBeEnabled();
 });
 
 test("수익곡선에 비용·체결 제약을 끈 환상 곡선을 겹치고 그 차이를 알린다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
   await expect(headline(page)).toBeVisible();
-  await expect(page.getByLabel("곡선 범례")).toHaveText("수익곡선환상 곡선코스피");
+  await openCurveView(page);
+  await expect(page.getByLabel("곡선 범례")).toHaveText("내 전략비용이 없다면코스피");
   await expect(page.locator(".bt-equity-ghost")).not.toHaveCount(0);
-  await expect(page.getByLabel("환상 곡선과의 차이")).toHaveText(/^비용·체결 제약을 끈 환상 곡선보다 \d+\.\d%p 낮습니다$/);
+  await expect(page.getByLabel("비용이 없을 때와의 차이")).toHaveText(/^비용과 체결 제약이 없다고 본 곡선보다 \d+\.\d%p 낮습니다$/);
 });
 
 test("상태 줄은 판에 오른 상장폐지 종목 수와 그 전분이 빠졌음을 알린다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
-  const survivors = page.locator(".bt-survivors");
-  await expect(survivors).toHaveText(" · 상장폐지 2종목 포함(보존 뒤분만)");
-  await expect(survivors).toHaveAttribute("title", /그 전 상장폐지분은 아직 없어/);
+  const conditions = await openConditions(page);
+  await expect(conditions.locator(".bt-survivors")).toHaveText(" · 상장폐지 2종목 포함(보존 뒤분만)");
+  await expect(conditions).toContainText("그 전 상장폐지분은 아직 없어");
 });
 
 test("결과의 계열 배지를 상태 줄 아래에 종류와 설명으로 보인다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
-  const badges = page.getByRole("list", { name: "계열 배지" }).getByRole("listitem");
-  await expect(badges).toHaveText(["근사 market_cap", "범위 program_net"]);
-  await expect(badges.nth(1)).toHaveAttribute("title", /수집을 시작한 2025-06-02부터/);
+  await expect(page.getByRole("group", { name: "실행 설정" })).toContainText("일부 자료는 어림값이거나 최근 것만 있습니다");
+  const badges = (await openConditions(page)).getByRole("list", { name: "계열 배지" }).getByRole("listitem");
+  await expect(badges).toHaveText([/^근사 /, /^범위 .*수집을 시작한 2025-06-02부터/]);
 });
 
 function minuteBars(code: string, request: Request) {
@@ -743,7 +756,8 @@ test("분봉 전략은 종목·기간 한도를 이유와 함께 막고, 분봉�
   await expect(rows.nth(0)).toContainText("다 받음 · 1쪽 · 280봉 · VI 기록 2일");
   await expect(rows.nth(1)).toContainText("다 받음 · 1쪽 · 280봉 · VI 기록 0일");
   await expect(panel.getByLabel("분봉 체결 규칙")).toContainText("VI 단일가 구간 봉에서는 체결하지 않고");
-  await expect(page.getByRole("status").filter({ hasText: "60m" })).toContainText("2종목 · 60m");
+  await expect((await openConditions(page)).getByTestId("run-conditions")).toContainText("2종목 · 60분봉");
+  await page.keyboard.press("Escape");
   await expect(headline(page)).toBeVisible();
   expect(asked).toEqual(["005930 60m", "000660 60m"]);
   expect(runs.length).toBe(before);
@@ -759,7 +773,7 @@ test("개요는 수익곡선과 Underwater가 십자선을 나누고 로그·곡
   await page.keyboard.press("ArrowRight");
   const readout = plot.getByRole("status");
   await expect(readout).toContainText("2025-01-01");
-  await expect(readout).toContainText("수익곡선 100.0");
+  await expect(readout).toContainText("내 전략 100.0");
   await expect(readout).toContainText("낙폭");
   await expect(plot.locator(".bt-crosshair")).toHaveCount(2);
   await page.keyboard.press("Escape");
@@ -771,11 +785,13 @@ test("개요는 수익곡선과 Underwater가 십자선을 나누고 로그·곡
   await expect(readout).toContainText("2025-01-01");
   await page.mouse.move(0, 0);
 
+  await openCurveView(page);
   await page.getByLabel("곡선 범례").getByRole("checkbox", { name: "코스피" }).uncheck();
   await expect(page.locator(".bt-equity-bench")).toHaveCount(0);
-  await expect(page.getByLabel("곡선 범례")).toHaveText("수익곡선환상 곡선코스피");
-  await page.getByRole("button", { name: "로그", exact: true }).click();
+  await expect(page.getByLabel("곡선 범례")).toHaveText("내 전략비용이 없다면코스피");
+  await page.getByRole("button", { name: "로그 눈금", exact: true }).click();
   await expect(chart).toHaveAttribute("data-scale", "log");
+  await page.keyboard.press("Escape");
 
   const box = (await chart.boundingBox())!;
   const y = box.y + box.height / 2;
@@ -787,7 +803,9 @@ test("개요는 수익곡선과 Underwater가 십자선을 나누고 로그·곡
   await expect(chart).toHaveAttribute("data-to", /^2025-0[67]-/);
   await page.getByRole("button", { name: "전체 보기" }).click();
   await expect(chart).toHaveAttribute("data-from", "2025-01-01");
+  await openCurveView(page);
   await expect(page.getByRole("list", { name: "깊은 낙폭" }).getByRole("listitem").first()).toContainText(/^1−2\.0% · \d+일 · 회복 전/);
+  await page.keyboard.press("Escape");
 
   await openTable(page);
   await tradeTable(page).locator("tbody tr").first().click();
@@ -980,8 +998,7 @@ test("새 전략은 예시 24종과 Phase 2 예고를 계산 없이 보이고, �
   const examples = dialog.getByRole("region", { name: "예시에서 고르기" });
   await expect(examples.locator(".bt-template-group")).toHaveCount(8);
   await expect(examples.getByRole("button", { name: /템플릿 쓰기$/ })).toHaveCount(24);
-  await expect(examples.locator('li[data-phase="2"]')).toHaveCount(4);
-  await expect(examples.locator('li[data-phase="2"] button').first()).toBeDisabled();
+  await expect(examples).toContainText("아직 쓸 수 없는 예시: ");
   await expect(examples.locator('[data-template="program-turn"]')).toContainText("프로그램");
   expect(seen).toHaveLength(runs);
   await dialog.getByRole("button", { name: "이동평균 골든크로스 템플릿 쓰기" }).click();
@@ -1035,7 +1052,7 @@ test("믿어도 되나는 서버 판정 실제 값(holdout·비용 2배·둘레 
   await page.goto("/backtest");
   const trust = page.getByRole("region", { name: "믿어도 되나" });
   await expect(signals(page).locator("li[data-signal]")).toHaveCount(6);
-  await expect(signals(page).locator('li[data-signal="oos"]')).toContainText("2025-09-01부터 떼어 둔 구간");
+  await expect(signals(page).locator('li[data-signal="oos"]')).toContainText("2025년 9월 1일부터 떼어 둔 구간");
   await expect(trust).not.toContainText("어림한 값");
   await expect(signals(page).locator('li[data-signal="cost"]')).toContainText("수수료와 밀림을 두 배로 하면");
   await expect(signals(page).locator('li[data-signal="terrain"]')).toContainText("88%");
@@ -1061,7 +1078,7 @@ test("믿어도 되나는 서버 판정 실제 값(holdout·비용 2배·둘레 
   expect(candidateCalls).toHaveLength(1);
 
   await writeCode(page, `${await readCode(page)}\nholdout(from="2025-06-02")\n`);
-  await expect(signals(page).locator('li[data-signal="oos"]')).toContainText("2025-06-02부터 떼어 둔 구간");
+  await expect(signals(page).locator('li[data-signal="oos"]')).toContainText("2025년 6월 2일부터 떼어 둔 구간");
   await expect(candidates).toHaveCount(0);
 
   emptyCandidates = true;
@@ -1213,7 +1230,7 @@ test("수동 실행에서는 고쳐도 계산하지 않고 Ctrl+Enter나 계산 
   await page.goto("/backtest");
   const run = page.getByRole("group", { name: "실행", exact: true });
   await expect(run.getByRole("status")).toHaveText("완료 · 412ms");
-  await run.getByRole("button", { name: "수동" }).click();
+  await chooseRunMode(page, "수동");
   const runs = seen.length;
   await writeCode(page, `${await readCode(page)}\nmanual = 1\n`);
   await expect(run.getByRole("status")).toHaveText("고친 코드 계산 전");
@@ -1223,7 +1240,7 @@ test("수동 실행에서는 고쳐도 계산하지 않고 Ctrl+Enter나 계산 
   await expect.poll(() => seen.at(-1)).toContain("manual = 1");
   await expect(run.getByRole("status")).toHaveText("완료 · 412ms");
   await page.reload();
-  await expect(page.getByRole("group", { name: "실행", exact: true }).getByRole("button", { name: "수동" })).toHaveAttribute("aria-pressed", "true");
+  await expect((await openConditions(page)).getByRole("button", { name: "수동" })).toHaveAttribute("aria-pressed", "true");
 });
 
 test("기간 고르기는 strategy의 start를 고치고 전체는 지우며, 직접을 고르면 시작일을 넣을 수 있다", async ({ page, scenario }) => {
@@ -1253,10 +1270,10 @@ test("값은 직접 쳐서 넣고 처음 값으로 되돌릴 수 있으며, 조�
   const field = popover.getByRole("spinbutton", { name: "신고가 봉 수 값" });
   await field.fill("95");
   await field.press("Enter");
-  await expect(chip(page, "신고가 봉 수")).toHaveText("95");
+  await expect(chip(page, "신고가 봉 수")).toHaveText("95일");
   await expect(changes(page)).toContainText(/[▲▼] /);
   await popover.getByRole("button", { name: "처음 값(60)으로 되돌리기" }).click();
-  await expect(chip(page, "신고가 봉 수")).toHaveText("60");
+  await expect(chip(page, "신고가 봉 수")).toHaveText("60일");
   await field.fill("999");
   await field.press("Enter");
   await expect(field).toHaveValue("180");
@@ -1283,7 +1300,7 @@ test("계산 중에 수동으로 바꾸면 그 계산은 끝까지 하고, 수�
   await writeCode(page, `${await readCode(page)}\nslow = 1\n`);
   await expect(pill).toHaveAttribute("data-state", "running");
   const runs = seen.length;
-  await run.getByRole("button", { name: "수동" }).click();
+  await chooseRunMode(page, "수동");
   await expect(pill).toHaveAttribute("data-state", "running");
   held.shift()!();
   await expect(pill).toHaveText("완료 · 412ms");
@@ -1297,7 +1314,7 @@ test("계산 중에 수동으로 바꾸면 그 계산은 끝까지 하고, 수�
   await expect(run.getByRole("button", { name: "계산" })).toBeVisible();
   const before = seen.length;
   await writeCode(page, (await readCode(page)).replace("slow = 1", "fast = 1"));
-  await run.getByRole("button", { name: "자동" }).click();
+  await chooseRunMode(page, "자동");
   await expect(pill).toHaveText("완료 · 412ms");
   expect(seen.slice(before)).toHaveLength(1);
   for (const release of held) release();
@@ -1361,9 +1378,9 @@ test("값 칸은 바꾸지 않고 떠나거나 Esc를 누르면 코드를 고치
   const fast = await paramControl(page, "짧은 선");
   await fast.getByRole("spinbutton", { name: "짧은 선 값" }).fill("9");
   await fast.getByRole("spinbutton", { name: "짧은 선 값" }).press("Enter");
-  await expect(chip(page, "짧은 선")).toHaveText("9");
+  await expect(chip(page, "짧은 선")).toHaveText("9일선");
   await fast.getByRole("button", { name: "처음 값(5)으로 되돌리기" }).click();
-  await expect(chip(page, "짧은 선")).toHaveText("5");
+  await expect(chip(page, "짧은 선")).toHaveText("5일선");
 });
 
 test("되돌리기는 바뀐 양 표시를 지운다", async ({ page, scenario }) => {
@@ -1520,11 +1537,11 @@ test("응답 전에 코드에서 param 기본값을 고쳐도 처음 값으로 �
   });
   let holding = false;
   await page.goto("/backtest");
-  await expect(chip(page, "신고가 봉 수")).toHaveText("60");
+  await expect(chip(page, "신고가 봉 수")).toHaveText("60일");
   await writeCode(page, (await readCode(page)).replace("param(60, 10, 180", "param(120, 10, 180"));
   await expect.poll(() => held.length).toBe(1);
   held.shift()!();
-  await expect(chip(page, "신고가 봉 수")).toHaveText("120");
+  await expect(chip(page, "신고가 봉 수")).toHaveText("120일");
   const popover = await paramControl(page, "신고가 봉 수");
   const slider = popover.getByRole("slider");
   await expect(slider).toBeEnabled();

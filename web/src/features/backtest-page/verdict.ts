@@ -101,10 +101,10 @@ export const SIGNAL_TONE_LABEL: Record<SignalTone, string> = {
 };
 
 export const QUADRANTS: ReadonlyArray<{ kind: QuadrantKind; oosGood: boolean; terrainGood: boolean; title: string; description: string }> = [
-  { kind: "overfit", oosGood: false, terrainGood: false, title: "과최적화", description: "표본 밖에서 무너지고 둘레도 절벽입니다. 파라미터를 줄이고 규칙을 단순화합니다." },
-  { kind: "regime", oosGood: false, terrainGood: true, title: "장세가 바뀜", description: "파라미터 지형은 평탄하지만 최근 봉인 구간 장세가 달랐습니다. 장세 필터를 점검합니다." },
-  { kind: "lucky", oosGood: true, terrainGood: false, title: "운 좋은 한 점", description: "봉인 구간은 버텼지만 둘레가 절벽입니다. 값이 조금만 어긋나도 흔들릴 수 있습니다." },
-  { kind: "edge", oosGood: true, terrainGood: true, title: "우위일 가능성", description: "표본 밖에서도 유지되고 둘레도 고원입니다. 나머지 위험 신호가 없으면 다음 걸음으로 갑니다." },
+  { kind: "overfit", oosGood: false, terrainGood: false, title: "과최적화", description: "떼어 둔 구간에서 무너졌고 숫자를 조금만 바꿔도 결과가 달라집니다. 숫자를 줄이고 규칙을 단순하게 해 보세요." },
+  { kind: "regime", oosGood: false, terrainGood: true, title: "장세가 바뀜", description: "숫자를 바꿔도 비슷하지만 최근 시장은 달랐습니다. 시장 흐름을 거르는 조건을 살펴보세요." },
+  { kind: "lucky", oosGood: true, terrainGood: false, title: "운 좋은 한 점", description: "떼어 둔 구간은 버텼지만 숫자가 조금만 달라져도 결과가 흔들립니다." },
+  { kind: "edge", oosGood: true, terrainGood: true, title: "우위일 가능성", description: "지난 자료에 우연히 맞았을 가능성은 낮은 편입니다. 앞으로도 번다는 뜻은 아닙니다." },
 ];
 
 const DAY_MS = 86_400_000;
@@ -150,7 +150,7 @@ function maxDrawdownOf(points: ReadonlyArray<BacktestEquityPoint>): number {
 }
 
 function pct(value: number): string {
-  return `${(value * 100).toFixed(1)}%`;
+  return `${(value * 100).toFixed(1).replace("-", "−")}%`;
 }
 
 function clamp01(value: number): number {
@@ -256,7 +256,7 @@ function evalOosApprox(result: BacktestResult): { signal: VerdictSignal; segment
       title: "표본 밖 유지",
       tone,
       value: `유지 ${Math.round(clamp01(keepRatio) * 100)}%`,
-      detail: `검증 CAGR ${pct(isStats.cagr)} → 봉인 ${pct(oosStats.cagr)} · MDD ${mddDelta >= 0 ? "+" : "−"}${Math.abs(mddDelta).toFixed(1)}%p (분봉 곡선 70/30 근사)`,
+      detail: `검증 한 해 ${pct(isStats.cagr)} → 봉인 ${pct(oosStats.cagr)} · MDD ${mddDelta >= 0 ? "+" : "−"}${Math.abs(mddDelta).toFixed(1)}%p (분봉 곡선 70/30 근사)`,
       ratio: clamp01(keepRatio),
       approximate: true,
     },
@@ -298,7 +298,7 @@ function evalOos(result: BacktestResult, server: ServerVerdictState | null): { s
   const useCagr = inSample.cagr !== null && outOfSample.cagr !== null;
   const isRate = useCagr ? inSample.cagr! : inSample.totalReturn;
   const oosRate = useCagr ? outOfSample.cagr! : outOfSample.totalReturn;
-  const rateLabel = useCagr ? "CAGR" : "수익률";
+  const rateLabel = useCagr ? "한 해 수익률" : "수익률";
   const keepRatio = isRate <= 0 ? (oosRate > 0 ? 1 : 0) : oosRate / isRate;
   const tone: SignalTone =
     keepRatio >= VERDICT_THRESHOLDS.oosKeepOk ? "ok" : keepRatio >= VERDICT_THRESHOLDS.oosKeepWarn ? "warn" : "bad";
@@ -410,7 +410,7 @@ function evalCostApprox(result: BacktestResult): VerdictSignal {
       title: "비용 내성",
       tone: "pending",
       value: "자료 없음",
-      detail: "환상 곡선이 없어 비용 내성을 계산하지 못했습니다.",
+      detail: "비용을 끈 곡선이 없어 비용 내성을 계산하지 못했습니다.",
       ratio: null,
       approximate: true,
     };
@@ -425,7 +425,7 @@ function evalCostApprox(result: BacktestResult): VerdictSignal {
     title: "비용 내성",
     tone,
     value: `유지 ${Math.round(clamp01(retention) * 100)}%`,
-    detail: `환상 곡선 대비 비용·체결 차이 ${gapPct >= 0 ? `${gapPct.toFixed(1)}%p` : `+${Math.abs(gapPct).toFixed(1)}%p`} (분봉 근사)`,
+    detail: `비용을 끈 곡선 대비 비용·체결 차이 ${gapPct >= 0 ? `${gapPct.toFixed(1)}%p` : `+${Math.abs(gapPct).toFixed(1)}%p`} (분봉 근사)`,
     ratio: clamp01(retention),
     approximate: true,
   };
@@ -459,7 +459,7 @@ function evalCost(result: BacktestResult, server: ServerVerdictState | null): Ve
   const useCagr = result.metrics.cagr !== null && stressed.cagr !== null;
   const baseRate = useCagr ? result.metrics.cagr! : result.metrics.totalReturn;
   const stressedRate = useCagr ? stressed.cagr! : stressed.totalReturn;
-  const rateLabel = useCagr ? "CAGR" : "수익률";
+  const rateLabel = useCagr ? "한 해 수익률" : "수익률";
   const retention = baseRate <= 0 ? (stressedRate > 0 ? 1 : 0) : Math.max(0, stressedRate / baseRate);
   const tone: SignalTone =
     retention >= VERDICT_THRESHOLDS.costRetentionOk ? "ok" : retention >= VERDICT_THRESHOLDS.costRetentionWarn ? "warn" : "bad";

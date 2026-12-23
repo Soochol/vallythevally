@@ -4,6 +4,8 @@ import type { ScriptAnalysis } from "../../../wasm/script/script";
 import { CodeEditor } from "../CodeEditor";
 import type { LanguageService } from "../languageService";
 
+import { plainMessage } from "./plainMessage";
+
 export type Problem = Pick<BacktestDiagnostic, "line" | "col" | "category" | "message">;
 
 const CATEGORY_LABEL: Record<BacktestDiagnostic["category"], string> = {
@@ -37,7 +39,7 @@ export function EditorPane({ source, diagnostics, analysis, service, formatTick,
         <div className="bt-status-line" data-error={firstError ? "" : undefined}>
           <span className="bt-dot" data-tone={firstError ? "bad" : "ok"} aria-hidden="true" />
           <span className="bt-status-text bt-num">
-            {firstError ? `오류 ${diagnostics.length}건 · ${firstError.line}줄 ${firstError.col}칸 ${firstError.message}` : `오류 없음 · ${lines}줄`}
+            {firstError ? `오류 ${diagnostics.length}건 · ${firstError.line}줄 ${firstError.col}칸 ${plainMessage(firstError.message)}` : `오류 없음 · ${lines}줄`}
           </span>
           <div className="bt-status-actions">
             <button type="button" className="btn btn-ghost btn-sm" aria-expanded={readbackOpen} disabled={!analysis?.ok} onClick={() => setReadbackOpen((open) => !open)}>
@@ -56,7 +58,7 @@ export function EditorPane({ source, diagnostics, analysis, service, formatTick,
                   {d.line}줄 {d.col}칸
                 </span>
                 <span className="bt-diag-kind">{CATEGORY_LABEL[d.category]}</span>
-                <span>{d.message}</span>
+                <span>{plainMessage(d.message)}</span>
               </li>
             ))}
           </ul>

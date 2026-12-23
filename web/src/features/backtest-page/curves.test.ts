@@ -41,7 +41,7 @@ test("곡선은 시작 자산 = 100으로 맞추고, 자료가 없는 환상·�
   expect(pinned.lines.map((line) => [line.key, line.label, line.values])).toEqual([
     ["b", "B 지금", [null, 100, 125, 99]],
     ["a", "A 기준", [100, null, 100, null]],
-    ["ghost", "환상 곡선", [null, null, 120, null]],
+    ["ghost", "비용이 없다면", [null, null, 120, null]],
   ]);
   expect(pinned.drawdown).toEqual([null, 0, 0, 0.1]);
 });

@@ -34,6 +34,7 @@ import { Hero } from "./report/Hero";
 import { KeySheet } from "./report/KeySheet";
 import { MineDialog } from "./report/MineDialog";
 import { NewStrategyDialog } from "./report/NewStrategyDialog";
+import { plainMessage } from "./report/plainMessage";
 import { RuleSentenceView } from "./report/RuleSentence";
 import { RunBar } from "./report/RunBar";
 import { TopBar } from "./report/TopBar";
@@ -350,7 +351,7 @@ export function BacktestPage() {
   const pinned = compareTarget !== null;
   const hasTrades = result !== null && result.tradeCount > 0;
   return (
-    <PageFrame title="백테스트" fullWidth>
+    <PageFrame title="백테스트" titleDisplay="sr-only" fullWidth>
       <div className="bt-shell" ref={shell}>
         <div className="bt-report">
           <TopBar
@@ -407,7 +408,7 @@ export function BacktestPage() {
               {firstProblem && (
                 <div className="bt-banner bt-banner-warning bt-problem" role="note">
                   <span>
-                    코드에 고칠 곳이 있습니다. {firstProblem.line}번째 줄: {firstProblem.message}
+                    코드에 고칠 곳이 있습니다. {firstProblem.line}번째 줄: {plainMessage(firstProblem.message)}
                     {stale ? " 아래는 고치기 전 결과입니다." : ""}
                   </span>
                   {!codeOpen && (
@@ -430,7 +431,7 @@ export function BacktestPage() {
                 ) : (
                   <EmptyState title={minute ? "분봉을 받으면 결과가 나옵니다" : "아직 결과가 없습니다"}>{minute ? "아래에서 종목을 정하고 분봉을 받으세요." : "코드를 고치면 바로 다시 계산합니다."}</EmptyState>
                 )}
-                <RuleSentenceView analysis={analysis} analyze={analyze} located={run.located} startedFrom={tunedFrom?.located ?? null} current={current} onSet={(id, value) => run.located && tune(setParamValue(run.located, id, value))} />
+                <RuleSentenceView analysis={analysis} located={run.located} startedFrom={tunedFrom?.located ?? null} current={current} onTune={tune} />
                 <SpeechPanel variant="report" source={source} request={speech} onApply={replace} onFocusCode={startEditing} />
                 {plan && (
                   <MinutePanel
@@ -448,7 +449,7 @@ export function BacktestPage() {
               {result && curves && (
                 <div className="bt-curve-split" data-map={!minute && run.located && run.located.params.length > 0 ? "" : undefined} data-stale={stale ? "" : undefined}>
                   <div className="bt-curve">
-                    <EquityChart curves={curves} focus={focus} onFocus={setFocus} />
+                    <EquityChart curves={curves} focus={focus} onFocus={setFocus} report={{ holdout: verdictReport?.segment?.splitDate ?? null }} />
                     <div className="bt-curve-tools">
                       <button type="button" className="btn btn-sm" disabled={!pinned && !pinnable} onClick={() => (pinned ? setCompareTarget(null) : pin())}>
                         {pinned ? "겹친 곡선 풀기" : "지금 곡선 남겨 두기"}
@@ -480,6 +481,8 @@ export function BacktestPage() {
                       source={source}
                       params={run.located.params}
                       current={current}
+                      neighbors={hasTrades ? (verdictReport?.neighbors ?? null) : null}
+                      checking={!serverVerdict || serverVerdict.status === "loading"}
                       onTerrain={(summary) => setSweepTerrain(summary ? { source, summary } : null)}
                       onApply={(x, y) => {
                         if (!run.located) return;

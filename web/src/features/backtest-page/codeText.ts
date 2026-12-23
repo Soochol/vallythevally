@@ -115,6 +115,17 @@ export function setParamValue(located: Located, id: number, value: number): Loca
   return { ...next, params: next.params.map((p) => (p.id === id ? { ...p, value } : p)) };
 }
 
+export function setLiteral(located: Located, range: Range, value: number): Located {
+  const old = located.source.slice(range.start, range.end);
+  const text = formatNumber(value);
+  return applyEdit(located, range, old.includes(".") && !text.includes(".") ? `${text}.0` : text);
+}
+
+export function appendStatement(located: Located, statement: string): Located {
+  const end = located.source.trimEnd().length;
+  return applyEdit(located, { start: end, end: located.source.length }, `${end === 0 ? "" : "\n"}${statement}\n`);
+}
+
 export type PeriodCode = "1D" | "1W" | "1M" | "1Q" | "1Y";
 
 export const PERIODS: ReadonlyArray<{ code: PeriodCode; label: string }> = [

@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { BacktestResult } from "../../../api/generated/BacktestResult";
 import { periodIn, setPeriod, setStart, SPANS, startFor, startIn, TOOLBAR_PERIODS, type Located, type PeriodCode } from "../codeText";
 import { kstToday } from "../minute/limits";
 import type { RunPhase } from "../useBacktestRun";
+import { PopoverFrame } from "../../overlay/PopoverFrame";
+import { Popover } from "../../../ui/Popover";
 import { BADGE_LABEL, RUN_LIMIT_MS } from "../workbench";
+import { koreanDate } from "./josa";
+import { plainMessage } from "./plainMessage";
 
 export interface RunView {
   phase: RunPhase;
@@ -14,7 +18,9 @@ export interface RunView {
   startedAt: number | null;
 }
 
-function RunPill({ run, auto, minute, onAuto, onRun, onCancel }: { run: RunView; auto: boolean; minute: boolean; onAuto: (auto: boolean) => void; onRun: () => void; onCancel: () => void }) {
+const QUIET = new Set(["done", "cached", "idle"]);
+
+function RunPill({ run, auto, minute, onRun, onCancel }: { run: RunView; auto: boolean; minute: boolean; onRun: () => void; onCancel: () => void }) {
   const [now, setNow] = useState(() => performance.now());
   useEffect(() => {
     if (run.phase !== "running") return;
@@ -36,17 +42,7 @@ function RunPill({ run, auto, minute, onAuto, onRun, onCancel }: { run: RunView;
   }[state];
   return (
     <div className="bt-run" role="group" aria-label="실행">
-      {!minute && (
-        <div className="bt-segment" role="group" aria-label="실행 방식" title="수동이면 Ctrl+Enter나 계산 단추로만 계산합니다">
-          <button type="button" aria-pressed={auto} onClick={() => onAuto(true)}>
-            자동
-          </button>
-          <button type="button" aria-pressed={!auto} onClick={() => onAuto(false)}>
-            수동
-          </button>
-        </div>
-      )}
-      <span className="bt-run-pill bt-num" role="status" data-state={state}>
+      <span className={QUIET.has(state) ? "sr-only" : "bt-run-pill bt-num"} role="status" data-state={state}>
         {text}
         {elapsed > 1000 && <span className="bt-run-bar" aria-hidden="true" style={{ width: `${Math.min(100, (elapsed / RUN_LIMIT_MS) * 100).toFixed(1)}%` }} />}
       </span>
@@ -106,29 +102,57 @@ function PeriodButtons({ located, current, onSet }: { located: Located | null; c
   );
 }
 
-function Status({ phase, result, failure, minute }: { phase: string; result: BacktestResult | null; failure: string | null; minute: boolean }) {
-  if (phase === "failed" && failure) return <p className="bt-banner bt-banner-danger" role="alert">{failure}</p>;
-  if (!result) return <p className="bt-muted" role="status">{minute ? "분봉을 받으면 계산합니다." : "코드를 고치면 바로 다시 계산합니다."}</p>;
+const PERIOD_WORD: Record<string, string> = { "1D": "일봉", "1W": "주봉", "1M": "월봉", "1Q": "분기봉", "1Y": "연봉" };
+
+const periodWord = (period: string) => PERIOD_WORD[period] ?? `${period.replace("m", "")}분봉`;
+
+const rangeText = (result: BacktestResult) => `${result.firstDay ? koreanDate(result.firstDay) : "—"} ~ ${result.lastDay ? koreanDate(result.lastDay) : "—"}`;
+
+function warningsOf(result: BacktestResult): string[] {
+  const survivors = result.survivorsOnly && result.delisted === 0 ? ["상장폐지 종목이 빠져 있어 실제보다 좋게 나올 수 있습니다."] : [];
+  const partial = result.badges.length > 0 ? ["일부 자료는 어림값이거나 최근 것만 있습니다. 계산 조건에서 확인하세요."] : [];
+  return [...survivors, ...partial];
+}
+
+function Conditions({ phase, result, cached, auto, minute, onAuto }: { phase: string; result: BacktestResult | null; cached: boolean; auto: boolean; minute: boolean; onAuto: (auto: boolean) => void }) {
   return (
-    <>
-      <p className="bt-muted bt-num" role="status" data-phase={phase}>
-        {result.stocks.toLocaleString("ko-KR")}종목 · {result.period} · {result.firstDay ?? "—"} ~ {result.lastDay ?? "—"}
-        {result.survivorsOnly && (
-          <span className="bt-survivors" title="상장폐지 종목은 보존을 시작한 뒤에 빠진 것만 포함합니다. 그 전 상장폐지분은 아직 없어 결과가 실제보다 좋게 나올 수 있습니다.">
-            {result.delisted > 0 ? ` · 상장폐지 ${result.delisted.toLocaleString("ko-KR")}종목 포함(보존 뒤분만)` : " · 생존 종목만"}
-          </span>
-        )}
-      </p>
-      {result.badges.length > 0 && (
-        <ul className="bt-badges" aria-label="계열 배지">
-          {result.badges.map((badge) => (
-            <li key={badge.series} className="bt-series-badge" data-kind={badge.kind} title={badge.message}>
-              <b>{BADGE_LABEL[badge.kind]}</b> {badge.series}
-            </li>
-          ))}
-        </ul>
+    <div className="bt-calc-body">
+      {!minute && (
+        <div className="bt-segment" role="group" aria-label="실행 방식" title="수동이면 Ctrl+Enter나 계산 단추로만 계산합니다">
+          <button type="button" aria-pressed={auto} onClick={() => onAuto(true)}>
+            자동
+          </button>
+          <button type="button" aria-pressed={!auto} onClick={() => onAuto(false)}>
+            수동
+          </button>
+        </div>
       )}
-    </>
+      {result ? (
+        <>
+          <p className="bt-num" data-testid="run-conditions" data-phase={phase}>
+            {result.stocks.toLocaleString("ko-KR")}종목 · {periodWord(result.period)} · {rangeText(result)}
+            {result.survivorsOnly && (
+              <span className="bt-survivors">
+                {result.delisted > 0 ? ` · 상장폐지 ${result.delisted.toLocaleString("ko-KR")}종목 포함(보존 뒤분만)` : " · 생존 종목만"}
+              </span>
+            )}
+          </p>
+          {result.survivorsOnly && <p className="bt-muted">상장폐지 종목은 보존을 시작한 뒤에 빠진 것만 포함합니다. 그 전 상장폐지분은 아직 없어 결과가 실제보다 좋게 나올 수 있습니다.</p>}
+          {result.badges.length > 0 && (
+            <ul className="bt-badges" aria-label="계열 배지">
+              {result.badges.map((badge) => (
+                <li key={badge.series} className="bt-series-badge" data-kind={badge.kind}>
+                  <b>{BADGE_LABEL[badge.kind]}</b> {plainMessage(badge.message)}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="bt-muted bt-num">{cached ? "저장해 둔 결과를 보여 줍니다." : `계산에 ${result.elapsedMs.toLocaleString("ko-KR")}ms 걸렸습니다.`}</p>
+        </>
+      ) : (
+        <p className="bt-muted">{minute ? "분봉을 받으면 계산합니다." : "코드를 고치면 바로 다시 계산합니다."}</p>
+      )}
+    </div>
   );
 }
 
@@ -147,17 +171,37 @@ interface Props {
 }
 
 export function RunBar({ run, failure, auto, minute, located, current, onEdit, onAuto, onRun, onCancel, onKeys }: Props) {
+  const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLButtonElement>(null);
+  const warnings = run.result ? warningsOf(run.result) : [];
   return (
     <div className="bt-runbar" role="group" aria-label="실행 설정">
+      {run.phase === "failed" && failure && (
+        <p className="bt-banner bt-banner-danger bt-runbar-alert" role="alert">
+          {failure}
+        </p>
+      )}
       <PeriodButtons located={located} current={current} onSet={(code) => located && onEdit(setPeriod(located, code))} />
       <SpanPicker located={located} current={current} today={kstToday(Date.now())} onSet={(start) => located && onEdit(setStart(located, start))} />
-      <RunPill run={run} auto={auto} minute={minute} onAuto={onAuto} onRun={onRun} onCancel={onCancel} />
-      <div className="bt-runbar-status">
-        <Status phase={run.phase} result={run.result} failure={failure} minute={minute} />
-      </div>
+      <RunPill run={run} auto={auto} minute={minute} onRun={onRun} onCancel={onCancel} />
+      <button ref={anchor} type="button" className="btn btn-ghost btn-sm" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
+        계산 조건
+      </button>
+      {open && (
+        <Popover anchor={anchor} role="dialog" aria-label="계산 조건" className="bt-calc-pop" onClose={() => setOpen(false)}>
+          <PopoverFrame head={{ title: "계산 조건", onClose: () => setOpen(false) }}>
+            <Conditions phase={run.phase} result={run.result} cached={run.cached} auto={auto} minute={minute} onAuto={onAuto} />
+          </PopoverFrame>
+        </Popover>
+      )}
       <button type="button" className="btn btn-ghost btn-sm" aria-label="단축키" title="단축키 (?)" onClick={onKeys}>
         ?
       </button>
+      {warnings.map((warning) => (
+        <p key={warning} className="bt-runbar-warning">
+          {warning}
+        </p>
+      ))}
     </div>
   );
 }

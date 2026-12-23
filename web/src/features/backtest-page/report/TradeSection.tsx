@@ -10,8 +10,9 @@ import { findTradeIndex, tradeAt } from "../diagnostics";
 import { TradeDiagnostics } from "../TradeDiagnostics";
 import { DEFAULT_VIEW, reasonCounts, reasonText, REASON_LABEL, tradeKey, viewTrades, type TradeView } from "../trades";
 import { TradeWall, percentOfTrade } from "./TradeWall";
+import { koreanDate } from "./josa";
 import { useSeen } from "./useSeen";
-import { candlesOf, dayText, GROUPINGS, wallOf, wallTitle, type Grouping } from "./tradeWall";
+import { candlesOf, dayText, GROUPINGS, wallOf, wallTitle, type Grouping, type LabelOf } from "./tradeWall";
 
 type Pick = { kind: "candle"; index: number } | { kind: "row"; trade: BacktestTrade };
 
@@ -34,6 +35,19 @@ interface Props {
 
 const NO_PARAMS: BacktestParamValue[] = [];
 
+function sellLabels(result: BacktestResult, source: string | null): LabelOf {
+  const signals = result.trades.filter((trade) => trade.reason === "signal");
+  const labels = new Set(signals.map((trade) => trade.label));
+  const only = labels.size === 1 && (result.trades.length >= result.tradeCount || source?.match(/^\s*sell\(/gm)?.length === 1) ? (signals[0]?.label ?? null) : null;
+  const known = new Map(signals.map((trade) => [`${trade.code}|${trade.entryDate}|${trade.barsHeld}`, trade.label]));
+  return (index) => {
+    if (result.columns.reasons[result.columns.reason[index]!] !== "signal") return null;
+    if (only) return only;
+    const at = tradeAt(result.columns, index);
+    return known.get(`${at.code}|${at.entryDate}|${result.columns.barsHeld[index]}`) || null;
+  };
+}
+
 export function TradeSection({ result, minute, source, month, onClearMonth, stepper }: Props) {
   const [grouping, setGrouping] = useState<Grouping>("reason");
   const [tableOpen, setTableOpen] = useState(false);
@@ -41,7 +55,8 @@ export function TradeSection({ result, minute, source, month, onClearMonth, step
   const [picked, setPicked] = useState<{ result: BacktestResult; pick: Pick } | null>(null);
   const link = useLinkSymbol();
   const unit = result.period === "1D" || minute ? "일" : "봉";
-  const wall = useMemo(() => wallOf(result.columns, grouping, minute ? "봉" : unit, month), [result.columns, grouping, unit, minute, month]);
+  const labelOf = useMemo(() => sellLabels(result, source), [result, source]);
+  const wall = useMemo(() => wallOf(result.columns, grouping, minute ? "봉" : unit, month, labelOf), [result.columns, grouping, unit, minute, month, labelOf]);
   const best = useMemo(() => candlesOf(wall).reduce<{ index: number; ret: number } | null>((found, candle) => (found && found.ret >= candle.ret ? found : candle), null), [wall]);
   const pick: Pick | null = picked?.result === result ? picked.pick : best ? { kind: "candle", index: best.index } : null;
   const trade = useMemo(() => {
@@ -88,19 +103,21 @@ export function TradeSection({ result, minute, source, month, onClearMonth, step
   return (
     <section ref={section} className="bt-trade-section page-section" aria-label="매매">
       <div className="bt-part-head">
-        <h2 className="page-section-title">{wallTitle(wall)}</h2>
-        <p className="bt-muted">매매 한 건이 캔들 하나입니다. 산 값에서 시작해 판 값에서 끝나고, 꼬리는 들고 있는 동안 가장 높았던 때와 낮았던 때입니다.</p>
-        <div className="bt-trade-tools">
-          <Segmented<Grouping> label="늘어놓기" size="sm" mode="pressed" options={GROUPINGS} value={grouping} onChange={setGrouping} />
-          <button type="button" className="btn btn-ghost btn-sm" aria-expanded={tableOpen} onClick={() => setTableOpen((open) => !open)}>
-            {tableOpen ? "표 접기" : "표로 보기"}
-          </button>
-          {month !== null && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={onClearMonth}>
-              {month} 거르기 풀기
+        <div className="bt-part-row">
+          <h2 className="page-section-title">{wallTitle(wall)}</h2>
+          <div className="bt-trade-tools">
+            {month !== null && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={onClearMonth}>
+                {month} 거르기 풀기
+              </button>
+            )}
+            <Segmented<Grouping> label="늘어놓기" size="sm" mode="pressed" options={GROUPINGS} value={grouping} onChange={setGrouping} />
+            <button type="button" className="btn btn-ghost btn-sm" aria-expanded={tableOpen} onClick={() => setTableOpen((open) => !open)}>
+              {tableOpen ? "표 접기" : "표로 보기"}
             </button>
-          )}
+          </div>
         </div>
+        <p className="bt-part-lead">매매 한 건이 캔들 하나입니다. 산 값에서 시작해 판 값에서 끝나고, 꼬리는 들고 있는 동안 가장 높았던 때와 낮았던 때입니다.</p>
       </div>
       {wall.total > 0 && <TradeWall wall={wall} columns={result.columns} selected={selectedIndex} onSelect={chooseCandle} />}
       {tableOpen && (
@@ -117,7 +134,7 @@ export function TradeSection({ result, minute, source, month, onClearMonth, step
           </div>
           <div>
             <dt>산 날</dt>
-            <dd className="bt-num">{dayText(result.columns.entryDay[pick.index]!)}</dd>
+            <dd className="bt-num">{koreanDate(dayText(result.columns.entryDay[pick.index]!))}</dd>
           </div>
           <div>
             <dt>판 이유</dt>
@@ -139,15 +156,23 @@ export function TradeSection({ result, minute, source, month, onClearMonth, step
         </dl>
       )}
       {trade && (
-        <>
+        <div className="bt-trade-one">
+          <div className="bt-trade-chart">{!minute && source !== null && seen && <TracePanel source={source} params={NO_PARAMS} trade={trade} trades={result.trades} solo />}</div>
+          <div className="bt-trade-side">
+            <h3 className="page-part-title">
+              {trade.name || trade.code}{" "}
+              <span className="bt-num" data-dir={trade.returnPct === null || trade.returnPct === 0 ? undefined : trade.returnPct < 0 ? "down" : "up"}>
+                {trade.returnPct === null ? "" : percentOfTrade(trade.returnPct)}
+              </span>
+            </h3>
           <dl className="bt-trade-facts" aria-label="고른 매매">
             <div>
               <dt>산 날</dt>
-              <dd className="bt-num">{trade.entryDate}</dd>
+              <dd className="bt-num">{koreanDate(trade.entryDate)}</dd>
             </div>
             <div>
               <dt>판 날</dt>
-              <dd className="bt-num">{trade.exitDate ?? "보유 중"}</dd>
+              <dd className="bt-num">{trade.exitDate ? koreanDate(trade.exitDate) : "보유 중"}</dd>
             </div>
             <div>
               <dt>판 이유</dt>
@@ -166,8 +191,8 @@ export function TradeSection({ result, minute, source, month, onClearMonth, step
               <dd className="bt-num">{percentOfTrade(trade.maePct)}</dd>
             </div>
           </dl>
-          {!minute && source !== null && seen && <TracePanel source={source} params={NO_PARAMS} trade={trade} trades={result.trades} />}
-        </>
+          </div>
+        </div>
       )}
     </section>
   );

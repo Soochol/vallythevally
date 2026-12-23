@@ -3,7 +3,7 @@ import { NeighborGrid } from "../VerdictPanel";
 import { judgeVerdict, type ServerVerdictState } from "../verdict";
 import { CheckList, WindowReturns } from "../Workbench";
 import type { WindowReturn } from "../workbench";
-import { trustChecks, trustTitle, type TrustBar, type TrustCheck } from "./trustChecks";
+import { trustAdvice, trustChecks, trustTitle, type TrustBar, type TrustCheck } from "./trustChecks";
 
 const TONE_MARK: Record<TrustCheck["tone"], { path: string; label: string }> = {
   ok: { path: "M4 12.5l5 5 11-11", label: "통과" },
@@ -20,10 +20,10 @@ function Bars({ bars }: { bars: TrustBar[] }) {
         <div key={bar.label}>
           <dt>{bar.label}</dt>
           <dd>
-            <span className="bt-trust-track" aria-hidden="true">
-              <i data-negative={bar.value < 0 ? "" : undefined} style={{ width: `${((Math.abs(bar.value) / peak) * 100).toFixed(1)}%` }} />
+            <i aria-hidden="true" data-tone={bar.neutral ? "neutral" : bar.value < 0 ? "down" : "up"} style={{ width: `${((Math.abs(bar.value) / peak) * 62).toFixed(1)}%` }} />
+            <span className="bt-num" data-dir={bar.neutral || bar.value === 0 ? undefined : bar.value < 0 ? "down" : "up"}>
+              {bar.text}
             </span>
-            <span className="bt-num">{bar.text}</span>
           </dd>
         </div>
       ))}
@@ -45,20 +45,18 @@ export function TrustSection({ result, report, server, windows }: Props) {
     <section className="bt-trust page-section" aria-label="믿어도 되나">
       <div className="bt-part-head">
         <h2 className="page-section-title">{trustTitle(checks)}</h2>
-        {report.quadrant && (
-          <p className="bt-muted">
-            {report.quadrant.title}. {report.quadrant.description}
-          </p>
-        )}
+        {trustAdvice(checks) && <p className="bt-part-lead">{trustAdvice(checks)}</p>}
       </div>
       <ul className="bt-trust-grid" aria-label="판정 신호">
         {checks.map((check) => (
           <li key={check.key} data-signal={check.key} data-tone={check.tone}>
             <h3 className="bt-trust-title">
+              <span className="bt-trust-mark">
+                <svg viewBox="0 0 24 24" role="img" aria-label={TONE_MARK[check.tone].label}>
+                  <path d={TONE_MARK[check.tone].path} />
+                </svg>
+              </span>
               {check.title}
-              <svg className="bt-trust-mark" viewBox="0 0 24 24" role="img" aria-label={TONE_MARK[check.tone].label}>
-                <path d={TONE_MARK[check.tone].path} />
-              </svg>
             </h3>
             <p>{check.text}</p>
             {check.picture?.kind === "bars" && <Bars bars={check.picture.bars} />}

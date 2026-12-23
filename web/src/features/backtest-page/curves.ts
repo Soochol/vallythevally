@@ -51,7 +51,7 @@ export function curvesOf(result: BacktestResult, pinned: Pinned | null): Curves 
   if (pinned && aligned) lines.push({ key: "a", label: `A ${pinned.name}`, values: aligned.a });
   lines.push({
     key: "ghost",
-    label: "환상 곡선",
+    label: "비용이 없다면",
     values: onDates(result.ghost),
   });
   if (result.benchmark)

@@ -89,18 +89,10 @@ export function NewStrategyDialog({ analyze, onPick, onSay, onWriteCode, onClose
                     </button>
                   </li>
                 ))}
-                {PHASE2_TEMPLATES.filter((template) => template.group === group).map((upcoming) => (
-                  <li key={upcoming.id} data-template={upcoming.id} data-phase="2">
-                    <button type="button" className="bt-template-card" disabled aria-label={`${upcoming.name} (${upcoming.stage} 예정)`}>
-                      <b>{upcoming.name}</b>
-                      <span>{upcoming.summary}</span>
-                      <span>{upcoming.stage} 계열이 들어오면 열립니다.</span>
-                    </button>
-                  </li>
-                ))}
               </ul>
             </section>
           ))}
+          <p className="bt-muted bt-new-later">아직 쓸 수 없는 예시: {PHASE2_TEMPLATES.map((upcoming) => upcoming.name).join(", ")}</p>
         </section>
         <section aria-label="코드로 시작" className="bt-new-blank">
           <h3 className="page-part-title">코드로 시작</h3>

@@ -1,12 +1,13 @@
 import type { BacktestResult } from "../../../api/generated/BacktestResult";
 import { VERDICT_THRESHOLDS, type NeighborCell, type ServerVerdictState, type SignalKey, type SignalTone, type VerdictReport, type VerdictSignal } from "../verdict";
-import { countWord, percentText, signedPercentText } from "./josa";
+import { countWord, koreanDate, percentText, signedPercentText } from "./josa";
 import { wonText } from "./wonText";
 
 export interface TrustBar {
   label: string;
   value: number;
   text: string;
+  neutral?: boolean;
 }
 
 export type TrustPicture = { kind: "bars"; bars: TrustBar[] } | { kind: "grid"; cells: NeighborCell[] };
@@ -59,7 +60,7 @@ function outOfSample(signal: VerdictSignal, { report, server }: Input): TrustChe
     key: signal.key,
     tone: signal.tone,
     title,
-    text: `앞 구간은 한 해 ${rateText(segment.isCagr)}, ${segment.splitDate}부터 떼어 둔 구간은 한 해 ${rateText(segment.oosCagr)}였습니다.${note}`,
+    text: `앞 구간은 한 해 ${rateText(segment.isCagr)}, ${koreanDate(segment.splitDate)}부터 떼어 둔 구간은 한 해 ${rateText(segment.oosCagr)}였습니다.${note}`,
     picture: { kind: "bars", bars: [rateBar("앞 구간", segment.isCagr), rateBar("떼어 둔 구간", segment.oosCagr)] },
   };
 }
@@ -114,7 +115,7 @@ function sample(signal: VerdictSignal, { result }: Input): TrustCheck {
     tone: signal.tone,
     title,
     text: `${closed.toLocaleString("ko-KR")}번 사고팔았습니다. ${need}번은 넘어야 우연이 아니라고 볼 만합니다.`,
-    picture: { kind: "bars", bars: [{ label: "매매", value: closed, text: `${closed.toLocaleString("ko-KR")}번` }, { label: "기준", value: need, text: `${need}번` }] },
+    picture: { kind: "bars", bars: [{ label: "매매", value: closed, text: `${closed.toLocaleString("ko-KR")}번`, neutral: true }, { label: "기준", value: need, text: `${need}번`, neutral: true }] },
   };
 }
 
@@ -128,7 +129,7 @@ function focus(signal: VerdictSignal, { result }: Input): TrustCheck {
     tone: signal.tone,
     title,
     text: `가장 많이 번 ${top}건이 번 돈의 ${Math.round(share * 100)}%를 차지합니다.`,
-    picture: { kind: "bars", bars: [{ label: `큰 ${top}건`, value: share, text: `${Math.round(share * 100)}%` }, { label: "나머지", value: 1 - share, text: `${Math.round((1 - share) * 100)}%` }] },
+    picture: { kind: "bars", bars: [{ label: `큰 ${top}건`, value: share, text: `${Math.round(share * 100)}%`, neutral: true }, { label: "나머지", value: 1 - share, text: `${Math.round((1 - share) * 100)}%`, neutral: true }] },
   };
 }
 
@@ -149,7 +150,7 @@ function bear(signal: VerdictSignal, { result, server }: Input): TrustCheck {
     key: signal.key,
     tone: signal.tone,
     title,
-    text: `지수가 오를 때 산 매매는 ${wonText(rising)}, 내릴 때 산 ${fallingCount.toLocaleString("ko-KR")}건은 ${wonText(falling)}이었습니다.`,
+    text: `지수가 오를 때 산 매매는 ${wonText(rising)}, 지수가 내릴 때 산 ${fallingCount.toLocaleString("ko-KR")}건은 ${wonText(falling)}이었습니다.`,
     picture: { kind: "bars", bars: [{ label: "오를 때", value: rising, text: wonText(rising) }, { label: "내릴 때", value: falling, text: wonText(falling) }] },
   };
 }
@@ -169,4 +170,13 @@ export function trustTitle(checks: ReadonlyArray<Pick<TrustCheck, "tone">>): str
   const rest = pending > 0 ? `, ${countWord(pending)} 가지는 아직 모릅니다` : "";
   if (passed === 0) return pending > 0 ? `통과한 것이 없고${rest}` : `${total} 가지 가운데 통과한 것이 없습니다`;
   return pending > 0 ? `${total} 가지 가운데 ${countWord(passed)} 가지를 통과했고${rest}` : `${total} 가지 가운데 ${countWord(passed)} 가지를 통과했습니다`;
+}
+
+export function trustAdvice(checks: ReadonlyArray<Pick<TrustCheck, "tone">>): string | null {
+  const passed = checks.filter((check) => check.tone === "ok").length;
+  const pending = checks.filter((check) => check.tone === "pending").length;
+  if (pending === checks.length) return null;
+  if (passed >= 5) return "지난 자료에 우연히 맞았을 가능성은 낮은 편입니다. 앞으로도 번다는 뜻은 아닙니다.";
+  if (passed >= 3) return "통과하지 못한 것부터 앞에 두었습니다. 그것부터 고쳐 보세요.";
+  return "이 숫자로는 믿기 어렵습니다. 전략을 바꾸거나 숫자를 다시 고르세요.";
 }

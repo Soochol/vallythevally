@@ -13,7 +13,7 @@ const points = (v: number | null) => (v === null ? "—" : formatPoints(v));
 
 const MEASURES: Measure[] = [
   { key: "indexTotal", label: (name) => `${name} 수익률`, read: (b) => b.totalReturn, format: formatPercent, versus: { label: (name) => name, directed: true } },
-  { key: "indexCagr", label: (name) => `${name} CAGR`, read: (b) => b.cagr, format: formatPercent },
+  { key: "indexCagr", label: (name) => `${name} 한 해 수익률`, read: (b) => b.cagr, format: formatPercent },
   { key: "excess", label: () => "초과 수익", read: (b) => b.excessReturn, format: points, versus: { label: () => "초과", directed: true } },
   { key: "alpha", label: () => "알파(연)", read: (b) => b.alpha, format: formatPercent, versus: { label: () => "알파", directed: true } },
   { key: "beta", label: () => "베타", read: (b) => b.beta, format: formatRatio, versus: { label: () => "베타", directed: false } },

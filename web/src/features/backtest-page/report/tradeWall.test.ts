@@ -54,6 +54,12 @@ test("많으면 최근 것만 그리되 합계는 전부로 센다", () => {
   expect(candlesOf(wall).every((c) => c.day >= 20200151)).toBe(true);
 });
 
+test("판 이름이 있으면 매도 신호 대신 그 이름으로 묶는다", () => {
+  const wall = wallOf(columns([{ ret: 3, reason: 0, day: 20240105, bars: 2 }]), "reason", "일", null, () => "5일선 이탈");
+  expect(wall.groups.map((g) => g.label)).toEqual(["5일선 이탈"]);
+  expect(wallTitle(wall)).toBe("5일선 이탈로 판 1건이 벌었습니다");
+});
+
 test("눈금은 가장 높은 꼬리와 낮은 꼬리를 담는다", () => {
   const scale = wallScale(candlesOf(wallOf(sample, "reason", "일")));
   expect([scale.top, scale.bottom, scale.at(scale.top), scale.at(scale.bottom)]).toEqual([21, -9, 0, 1]);

@@ -4,7 +4,7 @@ import type { SweepAxis } from "../../api/generated/SweepAxis";
 export type SweepMetric = "cagr" | "total" | "sharpe" | "mdd";
 
 export const SWEEP_METRICS: ReadonlyArray<{ key: SweepMetric; label: string }> = [
-  { key: "cagr", label: "CAGR" },
+  { key: "cagr", label: "한 해 수익률" },
   { key: "total", label: "총수익률" },
   { key: "sharpe", label: "샤프" },
   { key: "mdd", label: "MDD" },
@@ -17,8 +17,8 @@ export function metricValue(metric: SweepMetric, m: BacktestMetrics): number | n
 
 export function metricText(metric: SweepMetric, value: number | null): string {
   if (value === null) return "—";
-  if (metric === "sharpe") return value.toFixed(2);
-  return `${((metric === "mdd" ? -value : value) * 100).toFixed(1)}%`;
+  if (metric === "sharpe") return value.toFixed(2).replace("-", "−");
+  return `${((metric === "mdd" ? -value : value) * 100).toFixed(1).replace("-", "−")}%`;
 }
 
 const score = (metric: SweepMetric, value: number) => (metric === "mdd" ? -value : value);
@@ -85,7 +85,7 @@ export function verdict(grid: Grid, metric: SweepMetric, x: SweepAxis, y: SweepA
   const close = neighbours.filter((c) => c.s >= near).length;
   const at = place(x, y, best.cx, best.cy);
   if (close * 2 >= neighbours.length) {
-    return { x: best.cx, y: best.cy, kind: "plateau", text: `고원: 가장 좋은 칸(${at}) 둘레도 비슷합니다. 값이 조금 바뀌어도 성과가 유지될 가능성이 큽니다.` };
+    return { x: best.cx, y: best.cy, kind: "plateau", text: `가장 좋은 칸(${at}) 둘레도 비슷합니다. 값이 조금 바뀌어도 성과가 유지될 가능성이 큽니다.` };
   }
-  return { x: best.cx, y: best.cy, kind: "peak", text: `봉우리: 가장 좋은 칸(${at})만 두드러지고 둘레는 떨어집니다. 이 값에 맞춘 과최적화일 수 있습니다.` };
+  return { x: best.cx, y: best.cy, kind: "peak", text: `가장 좋은 칸(${at})만 두드러지고 둘레는 떨어집니다. 지난 자료에만 맞춘 값일 수 있습니다.` };
 }

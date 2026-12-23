@@ -14,10 +14,10 @@ function grid(rows: number[][]): Grid {
 test("둘레가 가장 좋은 칸과 비슷하면 고원, 떨어지면 봉우리라고 말한다", () => {
   const plateau = verdict(grid([[0.1, 0.18, 0.19], [0.1, 0.19, 0.2], [0.1, 0.18, 0.19]]), "cagr", X, Y);
   expect(plateau).toMatchObject({ x: 2, y: 1, kind: "plateau" });
-  expect(plateau!.text).toBe("고원: 가장 좋은 칸(빠른 선 7 · 손절 8) 둘레도 비슷합니다. 값이 조금 바뀌어도 성과가 유지될 가능성이 큽니다.");
+  expect(plateau!.text).toBe("가장 좋은 칸(빠른 선 7 · 손절 8) 둘레도 비슷합니다. 값이 조금 바뀌어도 성과가 유지될 가능성이 큽니다.");
   const peak = verdict(grid([[0.01, 0.02, 0.01], [0.02, 0.3, 0.02], [0.01, 0.02, 0.01]]), "cagr", X, Y);
   expect(peak).toMatchObject({ x: 1, y: 1, kind: "peak" });
-  expect(peak!.text).toContain("봉우리: 가장 좋은 칸(빠른 선 5 · 손절 8)");
+  expect(peak!.text).toContain("가장 좋은 칸(빠른 선 5 · 손절 8)만 두드러지고");
 });
 
 test("MDD는 작을수록 좋은 칸이고, 칸이 하나뿐이면 판정하지 않는다", () => {
@@ -26,7 +26,7 @@ test("MDD는 작을수록 좋은 칸이고, 칸이 하나뿐이면 판정하지 
   const lonely = emptyGrid(3, 3);
   lonely[0]![0] = at(0.1);
   expect(verdict(lonely, "cagr", X, Y)).toBeNull();
-  expect(metricText("mdd", 0.25)).toBe("-25.0%");
+  expect(metricText("mdd", 0.25)).toBe("−25.0%");
   expect(metricText("sharpe", 1.234)).toBe("1.23");
 });
 

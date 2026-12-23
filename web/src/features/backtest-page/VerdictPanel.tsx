@@ -10,7 +10,7 @@ export type CandidatesState =
 
 function neighborText(value: number | null): string {
   if (value === null) return "·";
-  return `${(value * 100).toFixed(1)}%`;
+  return `${(value * 100).toFixed(1).replace("-", "−")}%`;
 }
 
 export function NeighborGrid({ cells }: { cells: ReadonlyArray<NeighborCell> }) {
@@ -21,6 +21,7 @@ export function NeighborGrid({ cells }: { cells: ReadonlyArray<NeighborCell> }) 
           key={`${cell.dx},${cell.dy}`}
           className="bt-neighbor-cell bt-num"
           data-center={cell.isCenter ? "" : undefined}
+          data-dir={cell.value === null || cell.value === 0 ? undefined : cell.value > 0 ? "up" : "down"}
           data-empty={cell.value === null ? "" : undefined}
           title={cell.isCenter ? "현재 값" : `(${cell.dx >= 0 ? `+${cell.dx}` : cell.dx}, ${cell.dy >= 0 ? `+${cell.dy}` : cell.dy})`}
         >

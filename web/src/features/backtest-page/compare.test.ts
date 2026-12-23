@@ -20,13 +20,13 @@ test("지표 차이 표는 A·B 값과 B − A를 보이고 MDD는 작을수록,
   const by = Object.fromEntries(rows.map((row) => [row.key, row]));
   expect(by.total).toEqual({ key: "total", label: "총수익률", a: "20.0%", b: "25.0%", diff: "+5.0%p", verdict: "better" });
   expect(by.cagr).toMatchObject({ a: "10.0%", b: "8.0%", diff: "−2.0%p", verdict: "worse" });
-  expect(by.mdd).toMatchObject({ a: "-20.0%", b: "-15.0%", diff: "+5.0%p", verdict: "better" });
+  expect(by.mdd).toMatchObject({ a: "−20.0%", b: "−15.0%", diff: "+5.0%p", verdict: "better" });
   expect(by.sharpe).toMatchObject({ a: "1.00", b: "1.25", diff: "+0.25", verdict: "better" });
   expect(by.sortino).toMatchObject({ a: "1.50", b: "—", diff: "—", verdict: null });
   expect(by.win).toMatchObject({ diff: "±0.0%p", verdict: null });
   expect(by.trades).toMatchObject({ a: "90", b: "1,340", diff: "+1,250", verdict: null });
   expect(by.expectancy).toMatchObject({ a: "2원", b: "2원", diff: "±0원", verdict: null });
-  expect(rows.map((row) => row.label)).toEqual(["총수익률", "CAGR", "MDD", "샤프", "소르티노", "Calmar", "연 변동성", "승률", "손익비", "수익 팩터", "기대값", "거래 수"]);
+  expect(rows.map((row) => row.label)).toEqual(["총수익률", "한 해 수익률", "MDD", "샤프", "소르티노", "Calmar", "연 변동성", "승률", "손익비", "수익 팩터", "기대값", "거래 수"]);
 });
 
 test("조절기로 바뀐 KPI는 화면에 보이는 값 기준 화살표와 좋아졌는지를 낸다", () => {

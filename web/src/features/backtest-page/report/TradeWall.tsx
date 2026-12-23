@@ -1,6 +1,6 @@
 import type { BacktestTradeColumns } from "../../../api/generated/BacktestTradeColumns";
 import { wonText } from "./wonText";
-import { candlesOf, dayText, wallScale, type Candle, type Wall } from "./tradeWall";
+import { candlesOf, dayText, wallGuides, wallScale, type Candle, type Wall } from "./tradeWall";
 
 const SLOT = 10;
 const HEIGHT = 100;
@@ -20,7 +20,11 @@ export function TradeWall({ wall, columns, selected, onSelect }: Props) {
   const candles = candlesOf(wall);
   const scale = wallScale(candles);
   const y = (percent: number) => scale.at(percent) * HEIGHT;
-  const peak = Math.max(...wall.groups.map((group) => Math.abs(group.profit)), Number.EPSILON);
+  const gain = Math.max(0, ...wall.groups.map((group) => group.profit));
+  const loss = Math.max(0, ...wall.groups.map((group) => -group.profit));
+  const spread = gain + loss || 1;
+  const zero = (gain / spread) * 100;
+  const guides = wallGuides(scale);
   const chosen = candles.find((candle) => candle.index === selected) ?? null;
   const step = (by: number) => {
     const at = candles.findIndex((candle) => candle.index === selected);
@@ -29,6 +33,13 @@ export function TradeWall({ wall, columns, selected, onSelect }: Props) {
   };
   return (
     <div className="bt-wall">
+      <div className="bt-wall-axis" aria-hidden="true">
+        {guides.map((guide) => (
+          <span key={guide} className="bt-num" style={{ top: `${(scale.at(guide) * 100).toFixed(2)}%` }}>
+            {guide === 0 ? "산 값" : `${guide < 0 ? "−" : "+"}${Math.abs(guide)}%`}
+          </span>
+        ))}
+      </div>
       <div
         className="bt-wall-scroll"
         role="group"
@@ -44,7 +55,9 @@ export function TradeWall({ wall, columns, selected, onSelect }: Props) {
         {wall.groups.map((group) => (
           <figure key={group.key} className="bt-wall-group" data-group={group.key} style={{ flexGrow: Math.max(1, group.candles.length) }}>
             <svg viewBox={`0 0 ${Math.max(1, group.candles.length) * SLOT} ${HEIGHT}`} preserveAspectRatio="none" aria-hidden="true">
-              <line className="bt-wall-zero" x1="0" x2={Math.max(1, group.candles.length) * SLOT} y1={y(0)} y2={y(0)} vectorEffect="non-scaling-stroke" />
+              {guides.map((guide) => (
+                <line key={guide} className={guide === 0 ? "bt-wall-zero" : "bt-wall-guide"} x1="0" x2={Math.max(1, group.candles.length) * SLOT} y1={y(guide)} y2={y(guide)} vectorEffect="non-scaling-stroke" />
+              ))}
               {group.candles.map((candle, at) => (
                 <g key={candle.index} data-dir={candle.ret < 0 ? "down" : "up"} data-selected={candle.index === selected ? "" : undefined} onClick={() => onSelect(candle.index)}>
                   <rect className="bt-wall-hit" x={at * SLOT} width={SLOT} y="0" height={HEIGHT} />
@@ -54,24 +67,28 @@ export function TradeWall({ wall, columns, selected, onSelect }: Props) {
               ))}
             </svg>
             <figcaption>
-              <b title={group.label}>{group.label}</b>
-              <span className="bt-num">
-                {group.wins.toLocaleString("ko-KR")}승 {group.losses.toLocaleString("ko-KR")}패
-              </span>
               <span className="bt-wall-sum" aria-hidden="true">
-                <i data-negative={group.profit < 0 ? "" : undefined} style={{ width: `${((Math.abs(group.profit) / peak) * 100).toFixed(1)}%` }} />
+                <i data-negative={group.profit < 0 ? "" : undefined} style={group.profit < 0 ? { top: `${zero}%`, height: `${((-group.profit / spread) * 100).toFixed(1)}%` } : { bottom: `${100 - zero}%`, height: `${((group.profit / spread) * 100).toFixed(1)}%` }} />
               </span>
               <span className="bt-num" data-dir={group.profit < 0 ? "down" : group.profit > 0 ? "up" : undefined}>
                 {wonText(group.profit)}
+              </span>
+              <b title={group.label}>{group.label}</b>
+              <span className="bt-num bt-muted">
+                {group.wins.toLocaleString("ko-KR")}승 {group.losses.toLocaleString("ko-KR")}패
               </span>
             </figcaption>
           </figure>
         ))}
       </div>
-      <p className="bt-muted bt-num" aria-live="polite" data-testid="wall-selection">
-        {chosen ? `고른 매매: ${candleText(columns, chosen)}` : "캔들을 누르면 아래에 그 매매가 나옵니다."}
-        {wall.total > wall.shown ? ` · 최근 ${wall.shown.toLocaleString("ko-KR")}건만 그렸습니다(전체 ${wall.total.toLocaleString("ko-KR")}건)` : ""}
+      <p className="sr-only" aria-live="polite" data-testid="wall-selection">
+        {chosen ? candleText(columns, chosen) : ""}
       </p>
+      {wall.total > wall.shown && (
+        <p className="bt-muted bt-num bt-wall-note">
+          최근 {wall.shown.toLocaleString("ko-KR")}건만 그렸습니다(전체 {wall.total.toLocaleString("ko-KR")}건).
+        </p>
+      )}
     </div>
   );
 }

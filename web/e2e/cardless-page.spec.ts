@@ -21,6 +21,7 @@ interface CardlessView {
   readonly boxes: string;
   readonly titles: readonly (keyof typeof TITLE_LOOKS)[];
   readonly dividers: number;
+  readonly hiddenTitle?: true;
 }
 
 const openPage = (url: string, ready: string, serve: (scenario: Scenario) => void = () => undefined): CardlessView["open"] => async (page, scenario) => {
@@ -69,8 +70,9 @@ const WORK_VIEWS: readonly CardlessView[] = [
     name: `백테스트 ${part}`,
     open: openBacktest(part),
     boxes: ".bt-results, .bt-hero",
-    titles: ["page-frame-title", "page-section-title", "page-part-title"],
+    titles: ["page-section-title", "page-part-title"],
     dividers: 0,
+    hiddenTitle: true,
   })),
 ];
 
@@ -131,14 +133,14 @@ async function openMarket(page: Page): Promise<void> {
 
 async function contentBox(page: Page) {
   return page.locator("main.page-stage .page-frame").evaluate((frame) => {
-    const title = frame.querySelector(".page-frame-title")!.getBoundingClientRect();
+    const title = frame.querySelector(".page-frame-title")?.getBoundingClientRect();
     const body = frame.querySelector(".page-frame-body")!.getBoundingClientRect();
     const stage = frame.closest(".page-stage")!;
     const stageLeft = stage.getBoundingClientRect().left;
     return {
       width: Math.round(body.width),
-      titleOffset: Math.round(title.left - body.left),
-      titleGap: Math.round(body.top - title.bottom),
+      titleOffset: title ? Math.round(title.left - body.left) : null,
+      titleGap: title ? Math.round(body.top - title.bottom) : null,
       sideDifference: Math.round(Math.abs(body.left - stageLeft - (stageLeft + stage.clientWidth - body.right))),
     };
   });
@@ -284,9 +286,9 @@ test.describe("2560×1300", () => {
   test.use({ viewport: { width: 2560, height: 1300 } });
 
   for (const view of CARDLESS_VIEWS) {
-    test(`${view.name}: 본문은 1656px로 가운데 놓이고 제목은 본문 왼쪽 선에서 24px 위에 있다`, async ({ page, scenario }) => {
+    test(`${view.name}: 본문은 1656px로 가운데 놓이고 ${view.hiddenTitle ? "보이는 제목 줄이 없다" : "제목은 본문 왼쪽 선에서 24px 위에 있다"}`, async ({ page, scenario }) => {
       await view.open(page, scenario);
-      expect(await contentBox(page)).toEqual({ width: 1656, titleOffset: 0, titleGap: 24, sideDifference: 0 });
+      expect(await contentBox(page)).toEqual({ width: 1656, titleOffset: view.hiddenTitle ? null : 0, titleGap: view.hiddenTitle ? null : 24, sideDifference: 0 });
     });
   }
 });

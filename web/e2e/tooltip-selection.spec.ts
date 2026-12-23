@@ -179,6 +179,7 @@ test("검색 입력칸, 여러 줄 입력과 오류 자세히 글은 끌어서 �
 test("백테스트 코드 편집기의 글자는 끌어서 선택된다", async ({ page, scenario }) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
+  await expect(page.locator(".bt-headline-title")).toBeVisible();
   await page.getByRole("button", { name: "코드 고치기" }).click();
   const line = page.getByRole("textbox", { name: "전략 코드" }).locator(".cm-line").filter({ hasText: /\S{4}/ }).first();
   await expect(line).toBeVisible();

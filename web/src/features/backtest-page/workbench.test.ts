@@ -43,8 +43,8 @@ test("KPI 띠는 8칸이고 승률·거래 수는 포지션 기준, 샤프는 �
   const items = kpis(METRICS);
   expect(items.map((item) => [item.key, item.label, item.text])).toEqual([
     ["total", "총수익률", "20.0%"],
-    ["cagr", "CAGR", "10.0%"],
-    ["mdd", "MDD", "-20.0%"],
+    ["cagr", "한 해 수익률", "10.0%"],
+    ["mdd", "MDD", "−20.0%"],
     ["sharpe", "샤프 · 무위험 0%", "1.00"],
     ["calmar", "Calmar", "0.50"],
     ["pf", "수익 팩터", "1.30"],
@@ -60,5 +60,5 @@ test("지표 전체 표는 수익·위험·포지션·체결·운용으로 묶�
   const rows = Object.fromEntries(groups.flatMap((group) => group.rows).map((row) => [row.key, row.value]));
   const calm = Object.fromEntries(metricGroups({ ...METRICS, maxDrawdown: 0, longestDrawdownBars: 0 }).flatMap((group) => group.rows).map((row) => [row.key, row.value]));
   expect(calm.recovery).toBe("낙폭 없음");
-  expect(rows).toMatchObject({ end: "1,200원", underwater: "40봉", recovery: "회복 못 함", volatility: "18.0%", sortino: "—", expectancy: "1,235원", worst: "-12.0%", losingStreak: "5", fills: "100", fillWin: "50.0%", held: "5.3봉", exposure: "42.0%", turnover: "3.3회", monthWin: "55.0%" });
+  expect(rows).toMatchObject({ end: "1,200원", underwater: "40봉", recovery: "회복 못 함", volatility: "18.0%", sortino: "—", expectancy: "1,235원", worst: "−12.0%", losingStreak: "5", fills: "100", fillWin: "50.0%", held: "5.3봉", exposure: "42.0%", turnover: "3.3회", monthWin: "55.0%" });
 });

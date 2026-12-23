@@ -29,6 +29,7 @@ export function TopBar({ name, state, busy, count, canUndo, codeOpen, onRename, 
     <div className="bt-topbar" role="group" aria-label="전략">
       <input
         className="bt-name"
+        size={Math.max(6, Array.from(draft ?? name).length + 1)}
         aria-label="전략 이름"
         title={name}
         maxLength={MAX_NAME_CHARS}

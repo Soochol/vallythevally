@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sweepEvents } from "../../api/backtest";
 import type { BacktestParamSpec } from "../../api/generated/BacktestParamSpec";
 import type { SweepAxis } from "../../api/generated/SweepAxis";
+import { previewCells } from "./report/neighborMap";
+import type { NeighborCell } from "./verdict";
 import { failureText } from "./failureText";
 import { emptyGrid, metricText, metricValue, shades, SWEEP_METRICS, verdict, type Grid, type SweepMetric } from "./sensitivity";
 import { terrainOfSweep, type TerrainSummary } from "./verdict";
@@ -10,8 +12,10 @@ import { TableHead } from "../ui/ColHead";
 
 interface Props {
   source: string;
-  params: BacktestParamSpec[];
+  params: (BacktestParamSpec & { value: number })[];
   current: boolean;
+  neighbors: NeighborCell[] | null;
+  checking: boolean;
   onApply: (x: { id: number; value: number }, y: { id: number; value: number } | null) => void;
   onTerrain?: (terrain: TerrainSummary | null) => void;
 }
@@ -25,7 +29,7 @@ interface SweepMap {
 
 const nameOf = (param: BacktestParamSpec) => param.label ?? param.name ?? `param ${param.id + 1}`;
 
-export function SweepPanel({ source, params, current, onApply, onTerrain }: Props) {
+export function SweepPanel({ source, params, current, neighbors, checking, onApply, onTerrain }: Props) {
   const [session] = useState(newId);
   const [xId, setXId] = useState<number | null>(null);
   const [yId, setYId] = useState<number | null>(null);
@@ -98,6 +102,36 @@ export function SweepPanel({ source, params, current, onApply, onTerrain }: Prop
         <h2 className="bt-section-title page-part-title">{judged === null ? "다른 숫자였다면 어땠을까요" : judged.kind === "plateau" ? "둘레 값도 비슷하게 나왔습니다" : "한 값에서만 잘 나왔습니다"}</h2>
         <span className="bt-muted">칸마다 그 숫자로 다시 돌린 값입니다. 떼어 둔 구간은 빼고 셈하며, 누르면 그 값으로 바뀝니다.</span>
       </div>
+      {!map &&
+        (neighbors ? (
+          <div className="bt-preview" role="group" aria-label="바로 둘레 값" data-rows={neighbors.some((cell) => cell.dy !== 0) ? 3 : 1}>
+            {previewCells(neighbors, params).map((cell) => (
+              <button
+                key={cell.key}
+                type="button"
+                className="bt-preview-cell bt-num"
+                data-dir={cell.dir}
+                data-level={cell.level}
+                aria-current={cell.current ? "true" : undefined}
+                aria-label={cell.where ? `${cell.where}: ${cell.text}` : cell.text}
+                title={cell.where ?? undefined}
+                disabled={!current || cell.move === null}
+                onClick={() => cell.move && onApply(cell.move.x, cell.move.y)}
+              >
+                {cell.text}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div className="bt-preview-empty" role="status">
+            {checking ? "둘레 값을 확인하고 있습니다." : "전체 지도를 계산하면 여기에 보입니다."}
+          </div>
+        ))}
+      {!map && neighbors && params.length > 0 && (
+        <p className="bt-muted">
+          가로는 {nameOf(params[0]!)}{params[1] ? `, 세로는 ${nameOf(params[1])}` : ""}입니다. 테두리가 지금 값입니다.
+        </p>
+      )}
       <div className="bt-sweep-controls">
         <label>
           가로 축
@@ -138,7 +172,7 @@ export function SweepPanel({ source, params, current, onApply, onTerrain }: Prop
           </button>
         ) : (
           <button type="button" className="bt-tool" disabled={!current || x === null} onClick={() => void start()}>
-            둘레 값 계산
+            전체 지도 계산
           </button>
         )}
         {progress && (

@@ -1,6 +1,7 @@
 import type { BacktestExitReason } from "../../../api/generated/BacktestExitReason";
 import type { BacktestTradeColumns } from "../../../api/generated/BacktestTradeColumns";
 import { REASON_LABEL } from "../trades";
+import { toward } from "./josa";
 
 export type Grouping = "reason" | "date" | "hold";
 
@@ -65,9 +66,11 @@ interface Placement {
   phrase: string;
 }
 
-function placementOf(columns: BacktestTradeColumns, index: number, grouping: Grouping, unit: string): Placement {
+function placementOf(columns: BacktestTradeColumns, index: number, grouping: Grouping, unit: string, labelOf: LabelOf): Placement {
   if (grouping === "reason") {
     const reason = columns.reasons[columns.reason[index]!] ?? "signal";
+    const label = reason === "signal" ? labelOf(index) : null;
+    if (label !== null) return { order: REASON_ORDER.indexOf(reason), key: `${reason}:${label}`, label, phrase: `${label}${toward(label)} 판` };
     return { order: REASON_ORDER.indexOf(reason), key: reason, label: REASON_LABEL[reason], phrase: REASON_PHRASE[reason] };
   }
   if (grouping === "hold") {
@@ -82,13 +85,17 @@ function placementOf(columns: BacktestTradeColumns, index: number, grouping: Gro
   return { order: year * 2 + half, key: `date-${year}-${half}`, label, phrase: `${label}에 산` };
 }
 
-export function wallOf(columns: BacktestTradeColumns, grouping: Grouping, unit: string, month: string | null = null): Wall {
+export type LabelOf = (index: number) => string | null;
+
+const NO_LABEL: LabelOf = () => null;
+
+export function wallOf(columns: BacktestTradeColumns, grouping: Grouping, unit: string, month: string | null = null, labelOf: LabelOf = NO_LABEL): Wall {
   const all = columns.returnPct.map((_, index) => index).filter((index) => month === null || dayText(columns.entryDay[index]!).startsWith(month));
   const total = all.length;
   const shown = new Set(total > WALL_CAP ? [...all].sort((a, b) => columns.entryDay[b]! - columns.entryDay[a]! || b - a).slice(0, WALL_CAP) : all);
   const groups = new Map<string, CandleGroup & { order: number }>();
   for (const index of all) {
-    const { order, key, label, phrase } = placementOf(columns, index, grouping, unit);
+    const { order, key, label, phrase } = placementOf(columns, index, grouping, unit, labelOf);
     let group = groups.get(key);
     if (!group) {
       group = { order, key, label, phrase, candles: [], count: 0, profit: 0, wins: 0, losses: 0 };
@@ -139,4 +146,11 @@ export function wallScale(candles: readonly Candle[]): WallScale {
     bottom = Math.min(bottom, candle.ret, candle.mae);
   }
   return { top, bottom, at: (percent) => (top - percent) / (top - bottom) };
+}
+
+export function wallGuides(scale: WallScale): number[] {
+  const range = scale.top - scale.bottom;
+  const step = range <= 15 ? 5 : range <= 45 ? 10 : range <= 120 ? 20 : Math.ceil(range / 300) * 50;
+  const first = Math.ceil(scale.bottom / step);
+  return Array.from({ length: Math.floor(scale.top / step) - first + 1 }, (_, at) => (first + at) * step);
 }
