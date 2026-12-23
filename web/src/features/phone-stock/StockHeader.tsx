@@ -42,9 +42,10 @@ export interface StockHeaderProps {
   readonly symbol: SymbolCode;
   readonly info: SymbolInfo | undefined;
   readonly activeSection: StockSectionId;
-  readonly currentPrice: number | null;
-  readonly liveChange: number | null;
-  readonly liveRate: number | null;
+  readonly headPrice: number | null;
+  readonly headChange: number | null;
+  readonly headRate: number | null;
+  readonly headExpected: boolean;
   readonly dayRange: DayRange | null;
   readonly previewName?: string;
   readonly menuOpen: boolean;
@@ -100,9 +101,10 @@ export function StockHeader({
   symbol,
   info,
   activeSection,
-  currentPrice,
-  liveChange,
-  liveRate,
+  headPrice,
+  headChange,
+  headRate,
+  headExpected,
   dayRange,
   previewName,
   menuOpen,
@@ -196,7 +198,7 @@ export function StockHeader({
     : [symbolSub(symbol, info), info ? MARKET_LABEL[info.market] : null, venueLabel(symbol, effectiveVenue)];
   const subText = subParts.filter((part): part is string => Boolean(part)).join(" · ");
 
-  const priceDir = liveChange !== null ? direction(liveChange) : liveRate !== null ? direction(liveRate) : "flat";
+  const priceDir = headChange !== null ? direction(headChange) : headRate !== null ? direction(headRate) : "flat";
   const dirClass = DIR_CLASS[priceDir];
   const glyph = DIR_GLYPH[priceDir];
   const showConnectionRow = !publicMode && (connection.tone !== "mint" || connection.action !== null);
@@ -339,23 +341,25 @@ export function StockHeader({
       >
         <div className="phone-replay-price" aria-hidden={replayActive || undefined}>
           <div className="phone-stock-price-group">
-            {currentPrice !== null ? (
+            {headPrice !== null ? (
               <>
                 <strong
                   data-testid="phone-stock-price"
                   className="num phone-stock-price-value text-text"
                 >
-                  {formatPrice(currentPrice, isIndex)}
+                  {formatPrice(headPrice, isIndex)}
+                  {headExpected && <span aria-hidden="true" title="예상체결가">*</span>}
                 </strong>
-                {(liveChange !== null || liveRate !== null) && (
+                {headExpected && <span className="sr-only">예상체결</span>}
+                {(headChange !== null || headRate !== null) && (
                   <span data-testid="phone-stock-change" className={`num phone-stock-change ${dirClass}`}>
-                    {liveRate !== null && (
+                    {headRate !== null && (
                       <span>
                         {glyph ? `${glyph} ` : ""}
-                        {formatPercent(liveRate)}
+                        {formatPercent(headRate)}
                       </span>
                     )}
-                    {liveChange !== null && <span>{formatChange(liveChange, isIndex)}</span>}
+                    {headChange !== null && <span>{formatChange(headChange, isIndex)}</span>}
                   </span>
                 )}
               </>

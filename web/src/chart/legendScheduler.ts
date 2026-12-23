@@ -1,6 +1,7 @@
 import type { IChartApi } from "lightweight-charts";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
+import type { Quote } from "../api/generated/Quote";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { isIndexCode } from "../lib/symbol";
 import type { History } from "./barFeed";
@@ -36,6 +37,7 @@ export interface LegendSchedulerHost {
   readonly bars: () => readonly Bar[];
   readonly history: () => History | null;
   readonly hoverIndex: () => number | null;
+  readonly expectedQuote: () => Quote | null;
   readonly defaultLegendIndex?: () => number;
   readonly isFutureBar?: (t: UnixSeconds) => boolean;
   readonly financialHoverTime: () => number | null;
@@ -332,6 +334,6 @@ export class LegendScheduler {
       isFuture: this.host.isFutureBar?.(bar.t) ?? false,
       isIndex: isIndexCode(view.symbol),
       period: view.period,
-    }, hoverIndex !== null);
+    }, hoverIndex !== null, hoverIndex === null ? this.host.expectedQuote() : null);
   }
 }

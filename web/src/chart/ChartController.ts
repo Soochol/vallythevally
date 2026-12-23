@@ -213,6 +213,7 @@ export class ChartController {
       bars: () => this.bars,
       history: () => this.history,
       hoverIndex: () => this.hoverIndex,
+      expectedQuote: () => this.shownExpectedQuote(),
       defaultLegendIndex: () => this.tickReplay.defaultLegendIndex(this.bars),
       isFutureBar: (t) => this.tickReplay.isFutureBar(t),
       financialHoverTime: () => this.financialHoverTime,
@@ -534,6 +535,7 @@ export class ChartController {
       },
       onSource: (source) => {
         this.legend.setClosed(source !== null);
+        this.legendScheduler.scheduleLegendPaint();
         deps.onSource?.(source);
       },
     });
@@ -939,13 +941,19 @@ export class ChartController {
     this.expectedQuote = quote;
     const last = lastDataOf(this.main.api);
     if (last !== null) this.main.api.update(last);
+    this.legendScheduler.scheduleLegendPaint();
+  }
+
+  private shownExpectedQuote(): Quote | null {
+    const quote = this.expectedQuote;
+    if (quote === null || this.tickReplay.isActive() || quote.symbol !== this.view?.symbol || this.savedMode?.active || this.timeTravel.isPastView()) return null;
+    return quote;
   }
 
   private lastPriceOverride(): LastPriceOverride | null {
     if (this.tickReplay.isActive()) return this.tickReplay.lastPriceOverride(this.tokens);
-    const quote = this.expectedQuote;
-    if (quote === null || quote.symbol !== this.view?.symbol || this.savedMode?.active || this.timeTravel.isPastView()) return null;
-    return expectedPriceOverride(quote, this.tokens);
+    const quote = this.shownExpectedQuote();
+    return quote === null ? null : expectedPriceOverride(quote, this.tokens);
   }
 
   private readonly priceAlertLines = new PriceAlertLines();

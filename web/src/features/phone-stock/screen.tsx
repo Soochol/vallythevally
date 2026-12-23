@@ -1,14 +1,16 @@
-import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import type { ChartSource } from "../../api/savedSource";
 import { useSymbolInfo } from "../../api/queries";
-import { daySummaryQueryKey, fetchDaySummary } from "../../api/userData";
 import type { CellStatus } from "../../chart/ChartController";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isPeriod } from "../../lib/symbol";
 import { isVenue, shownVenue } from "../../lib/venue";
+import { useDaySummary } from "../../stores/daySummary";
 import { useDrawingSession } from "../../stores/drawingSession";
+import { useJumpBadge } from "../../stores/jumpBadge";
+import { useExpectedQuote } from "../../stores/liveExpected";
 import { useUiStore, useVenue } from "../../stores/ui";
 import {
   BookIcon,
@@ -23,6 +25,7 @@ import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBo
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { registerPhoneChart } from "../surface/surfacePort";
+import { useTickReplayMatch } from "../tick-replay/scope";
 import { panelDomId, tabDomId } from "../ui/Tabs";
 import { LandscapeBookStrip } from "./LandscapeBookStrip";
 import { resolveStockListContext, stepStockListSymbol } from "./listNavigation";
@@ -87,6 +90,7 @@ export default function PhoneStockScreen({
   const [localForcePortrait, setLocalForcePortrait] = useState(false);
   const [landscapeBookOpen, setLandscapeBookOpen] = useState(false);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
+  const [chartSource, setChartSource] = useState<ChartSource | null>(null);
   const [liveBookQuote, setLiveBookQuote] = useState<{
     readonly symbol: string;
     readonly price: number;
@@ -193,13 +197,7 @@ export default function PhoneStockScreen({
     [listContext, onOpenStock, activeSection],
   );
 
-  const daySummaryQuery = useQuery({
-    queryKey: daySummaryQueryKey(symbol, effectiveVenue ?? "combined"),
-    queryFn: ({ signal }) => fetchDaySummary(symbol, effectiveVenue ?? "combined", signal),
-    staleTime: 60_000,
-    enabled: active && !isIndex,
-  });
-  const daySummary = daySummaryQuery.data;
+  const daySummary = useDaySummary(symbol, effectiveVenue ?? "combined", active && liveActive && !isIndex);
 
   const handleLiveBookPrice = useCallback(
     (price: number, prevClose: number | null) => {
@@ -219,7 +217,7 @@ export default function PhoneStockScreen({
     ? (ready ? ready.latest.c : (daySummary?.price ?? stockContext?.previewPrice ?? null))
     : (activeBookQuote?.price ?? daySummary?.price ?? ready?.latest.c ?? stockContext?.previewPrice ?? null);
   const dailyPreviousClose =
-    period === "D"
+    showChartPane && period === "D"
       ? (ready?.prev?.c ?? daySummary?.previousClose ?? activeBookQuote?.previousClose ?? null)
       : (daySummary?.previousClose ?? activeBookQuote?.previousClose ?? ready?.prev?.c ?? null);
   const liveChange =
@@ -230,7 +228,15 @@ export default function PhoneStockScreen({
     liveChange !== null && dailyPreviousClose !== null && dailyPreviousClose > 0
       ? (liveChange / dailyPreviousClose) * 100
       : (stockContext?.previewChangeRate ?? null);
-  const priceDir = liveChange !== null ? direction(liveChange) : liveRate !== null ? direction(liveRate) : "flat";
+  const tickReplay = useTickReplayMatch(PHONE_STOCK_CELL_ID, symbol);
+  const expectedQuote = useExpectedQuote(symbol, effectiveVenue ?? "combined", active && liveActive && tickReplay === null);
+  const chartInPastView = useJumpBadge(PHONE_STOCK_CELL_ID) !== null;
+  const chartHidesExpected = showChartPane && (chartInPastView || chartSource?.origin === "saved");
+  const expected = chartHidesExpected ? null : expectedQuote;
+  const headPrice = expected?.price ?? currentPrice;
+  const headChange = expected?.change ?? liveChange;
+  const headRate = expected?.changeRate ?? liveRate;
+  const headDir = headChange !== null ? direction(headChange) : headRate !== null ? direction(headRate) : "flat";
 
   const dayRange = useMemo<DayRange | null>(() => {
     if (
@@ -314,9 +320,10 @@ export default function PhoneStockScreen({
           symbol={symbol}
           info={info}
           activeSection={activeSection}
-          currentPrice={currentPrice}
-          liveChange={liveChange}
-          liveRate={liveRate}
+          headPrice={headPrice}
+          headChange={headChange}
+          headRate={headRate}
+          headExpected={expected !== null}
           dayRange={dayRange}
           previewName={stockContext?.previewName}
           menuOpen={menuOpen}
@@ -338,14 +345,16 @@ export default function PhoneStockScreen({
         <div className="phone-stock-landscape-head" data-testid="phone-stock-landscape-head">
           <div className="phone-stock-landscape-symbol">
             <b className="truncate text-m font-[600]">{displayName}</b>
-            {currentPrice !== null && (
+            {headPrice !== null && (
               <strong className="num text-m font-[600] text-text">
-                {formatPrice(currentPrice, isIndex)}
+                {formatPrice(headPrice, isIndex)}
+                {expected !== null && <span aria-hidden="true" title="예상체결가">*</span>}
               </strong>
             )}
-            {liveRate !== null && (
-              <span className={`num text-xs font-[500] ${DIR_CLASS[priceDir]}`}>
-                {formatPercent(liveRate)}
+            {expected !== null && <span className="sr-only">예상체결</span>}
+            {headRate !== null && (
+              <span className={`num text-xs font-[500] ${DIR_CLASS[headDir]}`}>
+                {formatPercent(headRate)}
               </span>
             )}
           </div>
@@ -430,6 +439,8 @@ export default function PhoneStockScreen({
               drawingEditable={drawingEditable}
               status={status}
               onStatus={setStatus}
+              source={chartSource}
+              onSource={setChartSource}
               onOpenSearch={onOpenSearch}
               onOpenIndicators={() => setIndicatorOpen(true)}
               onSwitchToDaily={() => setPeriod("D")}

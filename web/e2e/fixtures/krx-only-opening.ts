@@ -282,6 +282,11 @@ export function hubTrade(hub: FakeFeedHub, symbol: string, { atMs, price, previo
   hub.push({ channel: "quote", venue, symbol }, { channel: "quote", data });
 }
 
+export function hubDayBar(hub: FakeFeedHub, symbol: string, coveredFromMs: number, startMs: number, price: number, volume: number): void {
+  const bar = { startMs, open: price, high: price, low: price, close: price, volume };
+  hub.push({ channel: "bars", venue: "combined", symbol }, { channel: "bars", data: { coveredFromMs, bars: [bar] } });
+}
+
 export function hubExpected(hub: FakeFeedHub, symbol: string, atMs: number, price: number, previousClose: number): void {
   hub.push({ channel: "expected", venue: "combined", symbol }, { channel: "expected", data: { atMs, price, previousClose } });
 }

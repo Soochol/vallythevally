@@ -1,6 +1,7 @@
 import { AXIS_WIDTH } from "./axisFormat";
 import type { Bar } from "../api/generated/Bar";
 import type { Period } from "../api/generated/Period";
+import type { Quote } from "../api/generated/Quote";
 import { type Direction, direction, formatChange, formatPercent, formatPrice } from "../lib/format";
 import { PHONE_QUERY } from "../lib/media";
 import type { PaneBounds } from "./indicators/legendRows";
@@ -47,6 +48,14 @@ export interface LegendParts {
 }
 
 export type LegendDisplay = Pick<ChartSettings, "showLegend" | "showOhlcChange">;
+export type LegendExpectedQuote = Pick<Quote, "price" | "change" | "changeRate">;
+type TitleParts = Pick<LegendParts, "close" | "change" | "dir">;
+
+const EXPECTED_MARK = "*";
+
+function expectedTitle({ price, change, changeRate }: LegendExpectedQuote, isIndex: boolean): TitleParts {
+  return { close: formatPrice(price, isIndex), change: `${formatChange(change, isIndex)}  ${formatPercent(changeRate)}`, dir: direction(change) };
+}
 
 function prevCloseChange(value: number, prev: Bar | null): PrevCloseChange | null {
   if (!prev || prev.c === 0) return null;
@@ -260,6 +269,10 @@ export class Legend {
   private lastShownIsCurrent = false;
   private lastShownIsFuture = false;
   private lastShownIsIndex = false;
+  private lastShownExpected: LegendExpectedQuote | null = null;
+  private expectedTitle: TitleParts | null = null;
+  private readonly expectedMark = el("span", "", EXPECTED_MARK);
+  private readonly expectedSpoken = el("span", "sr-only", "예상체결");
   private lastShownPeriod: Period | null = null;
   private lastShownLegend = true;
   private lastShownOhlcChange = false;
@@ -319,6 +332,8 @@ export class Legend {
     this.reasonAnchor.dataset.chartControl = "";
     this.reasonAnchor.dataset.moveReasonAnchor = "";
     this.price.fields.change.after(this.reasonAnchor);
+    this.expectedMark.title = "예상체결가";
+    this.expectedMark.setAttribute("aria-hidden", "true");
     this.name.append(this.nameFallback, this.symbolAnchor);
     this.head.append(this.name, this.sub, this.venueAnchor, this.regularBadge, this.price.row);
     this.name.setAttribute("role", "heading");
@@ -443,10 +458,11 @@ export class Legend {
     this.body.prepend(this.ohlcLine);
   }
 
-  show(v: LegendBar | null, pointed = false): void {
+  show(v: LegendBar | null, pointed = false, expected: LegendExpectedQuote | null = null): void {
     if (
       v !== null
       && this.pointed === pointed
+      && expected === this.lastShownExpected
       && v.bar === this.lastShownBar
       && v.prev === this.lastShownPrev
       && v.isCurrent === this.lastShownIsCurrent
@@ -493,6 +509,7 @@ export class Legend {
     }
     this.lastShownLegend = this.display.showLegend;
     this.lastShownOhlcChange = withChange;
+    this.lastShownExpected = expected;
     if (!v) {
       this.lastShownBar = null;
       return;
@@ -504,10 +521,18 @@ export class Legend {
     this.lastShownIsIndex = v.isIndex;
     this.lastShownPeriod = v.period;
     const parts = legendParts(v);
-    const dir = DIR_CLASS[parts.dir];
-    if (this.lastCloseText !== parts.close) {
-      this.lastCloseText = parts.close;
-      this.price.fields.close.textContent = parts.close;
+    const title = expected === null ? parts : expectedTitle(expected, v.isIndex);
+    this.reserveExpectedTitle(expected === null ? null : title);
+    const dir = DIR_CLASS[title.dir];
+    const closeText = expected === null ? title.close : `${title.close}${EXPECTED_MARK}`;
+    if (this.lastCloseText !== closeText) {
+      this.lastCloseText = closeText;
+      this.price.fields.close.textContent = title.close;
+      if (expected === null) this.expectedSpoken.remove();
+      else {
+        this.price.fields.close.append(this.expectedMark);
+        this.price.fields.close.after(this.expectedSpoken);
+      }
     }
     const closeClass = `text-l font-semibold tracking-[-0.02em] ${dir}`;
     if (this.lastCloseClass !== closeClass) {
@@ -515,9 +540,9 @@ export class Legend {
       this.price.fields.close.className = closeClass;
     }
     const status = statusParts(v);
-    if (this.lastChangeText !== parts.change) {
-      this.lastChangeText = parts.change;
-      this.price.fields.change.textContent = parts.change;
+    if (this.lastChangeText !== title.change) {
+      this.lastChangeText = title.change;
+      this.price.fields.change.textContent = title.change;
     }
     const changeClass = `text-s whitespace-pre ${dir}`;
     if (this.lastChangeClass !== changeClass) {
@@ -528,7 +553,7 @@ export class Legend {
       this.lastTimeText = parts.time;
       this.price.fields.time.textContent = parts.time;
     }
-    const fetchedHidden = status.fetched === "";
+    const fetchedHidden = status.fetched === "" || expected !== null;
     if (this.lastFetchedHidden !== fetchedHidden) {
       this.lastFetchedHidden = fetchedHidden;
       this.price.fields.fetched.hidden = fetchedHidden;
@@ -546,6 +571,13 @@ export class Legend {
     for (let i = 0; i < parts.cells.length; i++) {
       syncOhlcCell(this.ohlcCells[i]!, parts.cells[i]!, withChange);
     }
+  }
+
+  private reserveExpectedTitle(next: TitleParts | null): void {
+    const shape = (title: TitleParts | null) => (title === null ? "" : valueShape(`${title.close} ${title.change}`));
+    const changed = shape(this.expectedTitle) !== shape(next);
+    this.expectedTitle = next;
+    if (changed) this.fit("content");
   }
 
   setLayoutBars(bars: readonly LegendBar[]): void {
@@ -743,12 +775,15 @@ export class Legend {
     const hasFuture = this.layout.price.future.values.length > 0;
     const price = priceFields(hasFuture);
     price.row.hidden = !this.layout.present;
+    const expectedTexts: Partial<Record<keyof PriceAlternatives, string>> = this.expectedTitle === null
+      ? {}
+      : { close: `${this.expectedTitle.close}${EXPECTED_MARK}`, change: this.expectedTitle.change };
     const field = (name: keyof PriceAlternatives): LegendField => {
       const element = price.fields[name];
       const alternatives = this.layout.price[name].values;
       element.hidden = alternatives.length === 0;
       element.textContent = alternatives[0] ?? "";
-      return { element, alternatives };
+      return { element, alternatives, overlay: expectedTexts[name] };
     };
     if (this.reasonAnchor.childElementCount > 0) price.fields.change.after(this.reasonAnchor.cloneNode(true));
     const fields = headInChart ? [field("close"), field("change"), field("time"), field("fetched")] : [];

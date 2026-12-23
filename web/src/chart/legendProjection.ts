@@ -1,4 +1,4 @@
-import { shapeSetOf, trackedValuesOf } from "./legendShapes";
+import { shapeSetOf, trackedValuesOf, valueShape } from "./legendShapes";
 
 export type LegendTier = "compact" | "minimal";
 
@@ -33,6 +33,7 @@ export function indicatorRowsFolded(tier: LegendTier, rowCount: number, pinnedOp
 export interface LegendField {
   element: HTMLElement;
   alternatives: readonly string[];
+  overlay?: string | undefined;
 }
 
 export interface LegendProjection {
@@ -54,16 +55,18 @@ function expandShapeDigits(shapes: Iterable<string>): string {
   return lines.join("\n");
 }
 
-function probeShapes(alternatives: readonly string[]): string {
+function probeShapes({ alternatives, overlay }: LegendField): string {
   const tracked = trackedValuesOf(alternatives);
-  return expandShapeDigits(tracked ? tracked.uniqueShapes() : shapeSetOf(alternatives));
+  const shapes = tracked ? tracked.uniqueShapes() : shapeSetOf(alternatives);
+  return expandShapeDigits(overlay === undefined ? shapes : [...shapes, valueShape(overlay)]);
 }
 
 export function reserveLegendFields(fields: readonly LegendField[]): void {
   const styles = fields.map(({ element }) => getComputedStyle(element));
-  const probes = fields.map(({ element, alternatives }, i) => {
+  const probes = fields.map((field, i) => {
+    const { element } = field;
     const probe = document.createElement("span");
-    probe.textContent = probeShapes(alternatives);
+    probe.textContent = probeShapes(field);
     const style = styles[i];
     if (style) Object.assign(probe.style, { font: style.font, letterSpacing: style.letterSpacing, fontFeatureSettings: style.fontFeatureSettings, fontVariantNumeric: style.fontVariantNumeric });
     Object.assign(probe.style, { position: "absolute", whiteSpace: "pre", width: "max-content", maxWidth: "none", height: "0px", overflow: "hidden" });
