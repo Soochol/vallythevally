@@ -450,6 +450,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
     });
     const traded = { symbol: "000660", price: 214_500, change: 6_500, changeRate: 3.12, volume: 1_000_000, t: 1_794_186_000, source: "realtime" as const, venue: "combined" as const };
     const watched = { quote: { ...traded, price: 220_000, change: 12_000, changeRate: 5.77, source: "expected" as const }, limited: false, stale: false, lastTrade: traded };
+    vi.spyOn(quoteBook, "lease").mockReturnValue(() => {});
     vi.spyOn(quoteBook, "get").mockImplementation((code) => (code === "000660" ? watched : { quote: undefined, limited: false, stale: false }));
     vi.stubGlobal(
       "fetch",
@@ -457,7 +458,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
         const url = String(input);
         const json = (body: unknown) => Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } }));
         if (url.includes("/api/symbols")) return json({ code: "000660", name: "SK하이닉스", market: "kospi", kind: "stock" });
-        if (url.includes("/api/quotes")) return json([traded]);
+        if (url.includes("/api/quotes")) return json([{ ...traded, price: 200_000, change: -8_000, changeRate: -3.85, source: "polled" }]);
         if (url.includes("/api/market-overview/index")) return json(MOCK_INDEX_CARD);
         return new Promise<Response>(() => {});
       }),

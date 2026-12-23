@@ -20,6 +20,7 @@ import {
 } from "../../session/marketOverview";
 import { useAccountStore } from "../../stores/account";
 import { useFeedLink } from "../../stores/kiwoomLink";
+import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook, useRealtimeStore, whaleBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
 import { resolveList, useWatchlists, useWatchlistStore } from "../../stores/watchlist";
@@ -400,12 +401,13 @@ export function useHomeData({
     () =>
       rankedMovers.map((item) => {
         const liveQuote = liveQuotes.get(item.symbol);
-        if (liveQuote === undefined || liveQuote.source === "expected") return item;
+        const traded = liveQuote?.source === "expected" ? tradedQuoteOf(quoteBook.get(item.symbol)) : liveQuote;
+        if (traded === undefined) return item;
         return {
           ...item,
-          price: liveQuote.price,
-          changeRate: liveQuote.changeRate,
-          direction: toneOf(liveQuote.changeRate),
+          price: traded.price,
+          changeRate: traded.changeRate,
+          direction: toneOf(traded.changeRate),
         };
       }),
     [rankedMovers, liveQuotes],
