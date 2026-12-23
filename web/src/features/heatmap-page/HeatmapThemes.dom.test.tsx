@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { HeatmapBoard } from "../../api/generated/HeatmapBoard";
 import type { HeatmapTheme } from "../../api/generated/HeatmapTheme";
 import type { HeatmapThemes } from "../../api/generated/HeatmapThemes";
+import type { Quote } from "../../api/generated/Quote";
 import type { HeatmapCatalog } from "../../api/generated/contract/HeatmapCatalog";
 import { useServerModeStore } from "../../api/serverMode";
+import type { QuoteEvent } from "../../feed/marketSocket";
 import { useSessionCapabilitiesStore } from "../../session/session";
 import { useAccountStore } from "../../stores/account";
-import { quoteBook } from "../../stores/realtime";
+import { marketSocket, quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
@@ -181,21 +183,74 @@ test("테마 추가·인라인 종목 검색·이름 바꾸기(Esc 취소)·삭�
   client.clear();
 });
 
-test("편집으로 더한 종목의 테마 평균은 예상체결가가 아니라 마지막 체결로 계산한다", async () => {
-  const quote = (changeRate: number, source: "expected" | "realtime") => ({ symbol: "086520", price: 90_000, change: 0, changeRate, volume: 1, tradedMillionWon: 100_000, t: 1_794_186_000, source, venue: "combined" as const });
-  const added = { quote: quote(8, "expected"), lastTrade: quote(-1, "realtime"), limited: false, stale: false };
-  const empty = { quote: undefined, limited: false, stale: false };
-  const held = vi.spyOn(quoteBook, "get").mockImplementation((code) => (code === "086520" ? added : empty));
-  setupHeatmap({ revision: 100, themes: INITIAL_THEMES.themes.slice(0, 1) }, { holdPut: true });
-  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
-  const chips = await screen.findByRole("region", { name: "반도체 목록" });
-  fireEvent.click(within(chips).getByRole("button", { name: "반도체 종목 추가" }));
-  fireEvent.change(within(chips).getByRole("searchbox", { name: "반도체 종목 검색" }), { target: { value: "에코프로" } });
-  fireEvent.click(await within(chips).findByRole("button", { name: /에코프로/ }));
-  await waitFor(() => expect(chips.querySelector('.hm-list-row[data-code="086520"]')).not.toBeNull());
-  expect(chips.querySelector(".hm-list-head")?.textContent).toContain("+1.00%");
-  client.clear();
-  held.mockRestore();
+describe("동시호가에 편집으로 더한 종목의 테마 요약", () => {
+  const ADDED = "086520";
+  const at = (stamp: string) => Date.parse(`${stamp}+09:00`) / 1000;
+  const lastTrade: Quote = { symbol: ADDED, price: 99_000, change: -1_000, changeRate: -1, volume: 1_000, tradedMillionWon: 100_000, t: at("2026-11-06T15:30:00"), source: "realtime", venue: "combined" };
+  const fromStream: QuoteEvent = { type: "expected_price", venue: "combined", symbol: ADDED, price: 108_000, previousClose: 100_000, t: at("2026-11-09T08:55:00") };
+  const fromLocalServer: QuoteEvent = { type: "quotes", venue: "combined", quotes: [{ ...lastTrade, price: 108_000, change: 8_000, changeRate: 8, volume: 0, t: at("2026-11-09T08:55:00"), source: "expected" }] };
+  const keepLease = () => {};
+  const releaseLease = (release: () => void) => release();
+  const loseConnection = () => marketSocket.reportRealtime("reconnecting", at("2026-11-09T08:55:02"));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(at("2026-11-09T08:55:01") * 1000);
+    marketSocket.serveWithoutSocket(at("2026-11-09T08:55:01"));
+  });
+
+  afterEach(() => {
+    marketSocket.routeWatch(null);
+    marketSocket.stop();
+    quoteBook.clear();
+    vi.useRealTimers();
+  });
+
+  async function addDuringAuction(traded: QuoteEvent, expected: QuoteEvent, interrupt: (release: () => void) => void) {
+    let emit: (event: QuoteEvent) => void = () => {};
+    marketSocket.routeWatch({ watch: (_symbols, _venue, send) => { emit = send; }, stop: () => {} });
+    const release = quoteBook.lease([ADDED]);
+    await act(async () => {});
+    emit(traded);
+    emit(expected);
+    expect(quoteBook.get(ADDED).quote).toMatchObject({ price: 108_000, source: "expected" });
+    interrupt(release);
+    await act(async () => {});
+    expect(quoteBook.get(ADDED)).toMatchObject({ quote: { price: 108_000, source: "expected" }, stale: interrupt !== keepLease });
+
+    setupHeatmap({ revision: 100, themes: INITIAL_THEMES.themes.slice(0, 1) }, { holdPut: true });
+    const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+    const chips = await screen.findByRole("region", { name: "반도체 목록" });
+    fireEvent.click(within(chips).getByRole("button", { name: "반도체 종목 추가" }));
+    fireEvent.change(within(chips).getByRole("searchbox", { name: "반도체 종목 검색" }), { target: { value: "에코프로" } });
+    fireEvent.click(await within(chips).findByRole("button", { name: /에코프로/ }));
+    await waitFor(() => expect(chips.querySelector(`.hm-list-row[data-code="${ADDED}"]`)).not.toBeNull());
+    return { chips, client };
+  }
+
+  test.each([
+    ["구독 중인", fromStream, keepLease],
+    ["구독이 풀린", fromStream, releaseLease],
+    ["연결이 끊긴", fromStream, loseConnection],
+    ["로컬 서버가 예상 시세를 준 뒤 구독이 풀린", fromLocalServer, releaseLease],
+    ["로컬 서버가 예상 시세를 준 뒤 연결이 끊긴", fromLocalServer, loseConnection],
+  ] as const)("%s 종목은 예상체결가가 아니라 마지막 체결로 센다", async (_name, expected, interrupt) => {
+    const { chips, client } = await addDuringAuction({ type: "quotes", venue: "combined", quotes: [lastTrade] }, expected, interrupt);
+    expect(within(chips).getByLabelText("상승 2 · 하락 1")).toBeTruthy();
+    expect(chips.querySelector(".hm-list-head")?.textContent).toContain("+1.00%");
+    client.clear();
+  });
+
+  test.each([
+    ["구독 중인", keepLease],
+    ["구독이 풀린", releaseLease],
+  ] as const)("%s 종목의 전일 종가를 모르면 등락률을 0으로 치지 않고 요약에서 뺀다", async (_name, interrupt) => {
+    const unknownRate: QuoteEvent = { type: "quotes", venue: "combined", quotes: [{ ...lastTrade, change: 0, changeRate: 0 }], withoutPreviousClose: [ADDED] };
+    const { chips, client } = await addDuringAuction(unknownRate, fromStream, interrupt);
+    expect(within(chips).getByLabelText("상승 2 · 하락 0")).toBeTruthy();
+    expect(chips.querySelector(".hm-list-head")?.textContent).toContain("+2.00%");
+    client.clear();
+  });
 });
 
 test("종목 행에 호버 × 버튼이 렌더링되지 않고 우클릭 메뉴 빼기와 상단 고정 헤더가 동작한다", async () => {

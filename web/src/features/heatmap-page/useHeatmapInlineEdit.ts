@@ -28,7 +28,6 @@ import {
   transferSymbol,
 } from "../../lib/heatmapThemes";
 import { isTypingTarget } from "../../lib/typingTarget";
-import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { runLatestToastUndo, type ToastUndo, useSelectionStore } from "../../stores/selection";
 import type { HeatmapSettings, HeatmapView, ViewSortPrefs } from "./settings";
@@ -119,7 +118,7 @@ export function useHeatmapInlineEdit(
   }, []);
 
   const liveQuoteOf = useCallback((code: SymbolCode): LiveMemberQuote | null => {
-    const quote = tradedQuoteOf(quoteBook.get(code));
+    const quote = quoteBook.lastRatedTrade(code);
     return quote ? { price: quote.price, changeRate: quote.changeRate, tradedMillionWon: quote.tradedMillionWon } : null;
   }, []);
 
