@@ -119,6 +119,7 @@ describe("summarizeGroup", () => {
     };
     const summary = (codes: string[]) => summarizeGroup(codes, (code) => quotes[code]);
     expect(summary(["A", "B"]).expected).toBe(true);
+    expect(summary(["B", "A"]).expected).toBe(true);
     expect(summary(["A", "C"]).expected).toBe(false);
   });
 });
