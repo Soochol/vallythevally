@@ -629,7 +629,7 @@ test("창 안 plain Segmented 모양과 DrawingDetails 탭 모양이 깨지지 �
   });
 });
 
-test("데스크톱에서 362px 호가주문창 빈 상태가 가로로 넘치지 않는다", async ({ scenario, page }) => {
+test("데스크톱에서 362px 호가주문창의 주문 막힘 안내와 호가가 가로로 넘치지 않는다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, (w) => w, false);
   await page.evaluate(() => {
@@ -641,7 +641,7 @@ test("데스크톱에서 362px 호가주문창 빈 상태가 가로로 넘치지
   await orderHost.evaluate((el) => {
     (el as HTMLElement).style.width = "362px";
   });
-  await expect(orderWin(page)).toContainText("연결 안 됨");
+  await expect(orderWin(page)).toContainText("이 서버에서는 주문할 수 없습니다");
   const winOverflow = await orderWin(page).evaluate((el) => ({
     scrollWidth: el.scrollWidth,
     clientWidth: el.clientWidth,

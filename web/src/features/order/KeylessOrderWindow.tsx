@@ -48,7 +48,19 @@ const swallowContextMenu = (event: MouseEvent): void => {
   event.stopPropagation();
 };
 
-export function KeylessOrderWindow({ id, code, infoPager }: { readonly id: WindowId; readonly code: SymbolCode; readonly infoPager: InfoPager }) {
+export type OrderBlock = "key_missing" | "orders_off";
+
+export const ORDERS_OFF_TEXT = "이 서버에서는 주문할 수 없습니다";
+
+function OrdersOffNotice({ nudged }: { readonly nudged: boolean }) {
+  return (
+    <section aria-label={ORDERS_OFF_TEXT} data-testid="orders-off" className="od-key" data-nudged={nudged ? "" : undefined}>
+      <span>{ORDERS_OFF_TEXT}</span>
+    </section>
+  );
+}
+
+export function KeylessOrderWindow({ id, code, infoPager, block }: { readonly id: WindowId; readonly code: SymbolCode; readonly infoPager: InfoPager; readonly block: OrderBlock }) {
   const windowVisible = useWindowVisible();
   const settings = useOrderSettings();
   const setSettings = useUiStore((s) => s.setOrderSettings);
@@ -71,7 +83,7 @@ export function KeylessOrderWindow({ id, code, infoPager }: { readonly id: Windo
       <WindowHeadSlot windowId={id} slot="tools">
         <OrderSettingsPopover settings={settings} venue={venue} routes={supportedRoutes(capabilities)} mock={mock} nxtNotTraded={venue === "nxt" && symbolInfo?.nxtEnabled === false} onChange={setSettings} />
       </WindowHeadSlot>
-      <KeyGate nudged={nudged} />
+      {block === "key_missing" ? <KeyGate nudged={nudged} /> : <OrdersOffNotice nudged={nudged} />}
       <div className="bk-ladder od-ladder-wrap" data-state={body.kind === "past" || body.kind === "live" ? undefined : ""} onClick={(event) => { if (isOrderCell(event.target)) nudge(); }} onContextMenuCapture={swallowContextMenu}>
         {body.kind === "replayNone" ? (
           <ReplayNoneEmpty replay={body.replay} actions={replayActions} />

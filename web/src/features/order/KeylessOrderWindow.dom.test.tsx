@@ -92,3 +92,20 @@ test("직결 주문이 꺼진 페이지에서도 키가 없으면 연결 안 됨
     useServerModeStore.setState({ kind: "local" });
   }
 });
+
+test("주문을 켜지 않은 로컬 서버에서는 호가를 보이고 키 연결 단추 없이 주문할 수 없다고 알린다", async () => {
+  const env = setupOrderEnv();
+  vi.spyOn(ordersStart, "ordersRuntime").mockReturnValue(null);
+  const { client } = renderWithProviders(<OrderWindow id={windowId("order")} />);
+  expect((await screen.findByTestId("price-ladder")).textContent).toContain("70,000");
+  const notice = screen.getByTestId("orders-off");
+  expect(notice.textContent).toBe("이 서버에서는 주문할 수 없습니다");
+  expect(notice.querySelector("button")).toBeNull();
+  expect(screen.queryByTestId("key-gate")).toBeNull();
+
+  fireEvent.click(orderCell("buy"));
+  fireEvent.dblClick(orderCell("buy"));
+  expect(notice.hasAttribute("data-nudged")).toBe(true);
+  expect(env.placedBodies()).toHaveLength(0);
+  act(() => client.clear());
+});
