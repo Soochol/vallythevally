@@ -36,16 +36,7 @@ export async function openView(page: Page, view: string) {
   await viewButton(page, view).click();
 }
 
-export async function unfold(page: Page, id: "disclosures" | "turnoverCredit") {
-  const toggle = section(page, id).getByRole("button", { name: /(접기|펼치기)$/ });
-  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-}
-
-const TURNOVER_CREDIT_CARDS: ReadonlySet<string> = new Set(["거래대금 추이", "신용융자 잔고"]);
-
 export async function revealCard(page: Page, name: string) {
-  if (TURNOVER_CREDIT_CARDS.has(name)) await unfold(page, "turnoverCredit");
   const target = card(page, name);
   await target.scrollIntoViewIfNeeded();
   return target;

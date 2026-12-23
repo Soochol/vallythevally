@@ -12,7 +12,6 @@ import { DisclosuresSection } from "../market-page/DisclosuresSection";
 import { InvestorsSection } from "../market-page/InvestorsSection";
 import { MarketBar } from "../market-page/MarketBar";
 import { buildMarketFreshness, resolveFreshness } from "../market-page/marketFreshness";
-import type { SectionFold } from "../market-page/MarketSection";
 import { marketNavFor, type MarketView } from "../market-page/marketSections";
 import { applyMarketUrlPatch, type MarketUrlPatch, parseMarketUrlState } from "../market-page/marketUrlState";
 import { RiverSection } from "../market-page/river/RiverSection";
@@ -63,16 +62,6 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
 
   const [rotationPin, setRotationPin] = useState<string | null>(null);
   const [chosenView, setChosenView] = useState<MarketView | null>(view);
-  const [opened, setOpened] = useState<ReadonlySet<MarketView>>(() => new Set(view === null ? [] : [view]));
-  const foldOf = (id: MarketView): SectionFold => ({
-    open: opened.has(id),
-    onToggle: () =>
-      setOpened((current) => {
-        const next = new Set(current);
-        if (!next.delete(id)) next.add(id);
-        return next;
-      }),
-  });
   const picker = {
     period,
     unit,
@@ -92,7 +81,6 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
   const selectView = useCallback(
     (next: MarketView) => {
       setChosenView(next);
-      setOpened((current) => new Set(current).add(next));
       scrollToView(next, scrollBehavior());
       change({ view: next });
     },
@@ -136,8 +124,8 @@ function HomeSections({ signedOut, freshness }: { readonly signedOut: boolean; r
         </HomeRankingBoard>
         {!signedOut && (
           <>
-            <DisclosuresSection fold={foldOf("disclosures")} enabled />
-            <TurnoverCreditSection picker={picker} fold={foldOf("money")} enabled />
+            <DisclosuresSection enabled />
+            <TurnoverCreditSection picker={picker} enabled />
           </>
         )}
         <HomeFunds whalesShown={!signedOut} onPickSymbol={sendSymbol} />

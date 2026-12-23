@@ -1,5 +1,5 @@
 import { anyMarketOverviewCall, marketOverviewBaseline } from "./fixtures/market-data";
-import { card, featuredPick, featuredRows, leaderRows, main, revealCard, rotationMap, section, unfold } from "./fixtures/market-page";
+import { card, featuredPick, featuredRows, leaderRows, main, revealCard, rotationMap, section } from "./fixtures/market-page";
 import { KIS_MARKET_SOURCE, KIWOOM_MARKET_SOURCE } from "./fixtures/market-source";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { expect, test } from "./harness";
@@ -14,7 +14,6 @@ test("프로 인텔리전스 경로가 503으로 실패해도 나머지 구획�
   await loadedPage(page);
   await expect(section(page, "breadth").locator(".wl-buckets li")).toHaveCount(9);
   await expect(section(page, "sectors").getByRole("alert")).toContainText("프로 지표 자료가 아직 준비되지 않았습니다");
-  await unfold(page, "disclosures");
   await expect(section(page, "disclosures").getByRole("alert")).toContainText("프로 지표 자료가 아직 준비되지 않았습니다");
 });
 
@@ -24,7 +23,6 @@ test("공시 구역만 실패해도 순환 지도는 궤적을 그린다", async
     body: { ...base, disclosures: { status: "failed", error: { code: "not_prepared", message: "공시 자료가 비어 있습니다", reason: null, retryAt: null, manualActionRequired: false } } },
   });
   await loadedPage(page);
-  await unfold(page, "disclosures");
   const disc = section(page, "disclosures");
   await expect(disc.getByRole("alert")).toContainText("공시 자료가 비어 있습니다");
   await expect(disc.locator('[data-kind="not-prepared"]')).toBeVisible();
@@ -118,7 +116,6 @@ test("공시 알약의 개수는 필터 가능한 항목 수와 같고 알약을
     body: { ...base, disclosures: { status: "ok", value: { totalMatched: 35, counts: { contract: 30, shareholder: 0, earnings: 0, capital: 5 }, items } } },
   });
   await loadedPage(page);
-  await unfold(page, "disclosures");
   const disc = section(page, "disclosures");
   await expect(disc.getByTestId("disclosure-total")).toHaveText("총 35건 중 최근 30건");
   const filters = disc.getByRole("group", { name: "공시 유형 필터" });
