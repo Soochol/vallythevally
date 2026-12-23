@@ -13,6 +13,7 @@ import { RiverPlot } from "./RiverPlot";
 import { RIVER_INVESTOR_LABEL, riverSectorsOf, turnoverOf, withOther, type InvestorAmounts, type RiverInvestor, type RiverSector } from "./riverModel";
 import { subject } from "../../../lib/josa";
 import { headlineOf, joined, leadOf } from "./riverStory";
+import type { LeadRef } from "./useRiverArrival";
 import "./river.css";
 
 const SECTION = sectionOf("river");
@@ -60,7 +61,7 @@ function RiverHeadline({ market, total, sectors }: { market: Market; total: Inve
   );
 }
 
-export function RiverSection({ marketsRef, onPickSector, enabled }: { marketsRef: Ref<HTMLElement>; onPickSector: (code: string) => void; enabled: boolean }) {
+export function RiverSection({ marketsRef, leadRef, onPickSector, enabled }: { marketsRef: Ref<HTMLElement>; leadRef?: LeadRef; onPickSector: (code: string) => void; enabled: boolean }) {
   const [market, setMarket] = useState<Market>("kospi");
   const [tableShown, setTableShown] = useState(false);
   const on = useOverviewOn("sectors");
@@ -91,7 +92,7 @@ export function RiverSection({ marketsRef, onPickSector, enabled }: { marketsRef
             if (sectors.every((sector) => turnoverOf(sector.net) === 0)) return <EmptyNote>아직 집계된 업종별 수급이 없습니다</EmptyNote>;
             return (
               <div className="rv-body" key={market}>
-                <RiverPlot label={MARKET_LABEL[market]} sectors={sectors} total={total} />
+                <RiverPlot label={MARKET_LABEL[market]} sectors={sectors} total={total} leadRef={leadRef} />
                 <div className="rv-foot">
                   <button type="button" className="btn btn-sm" aria-expanded={tableShown} onClick={() => setTableShown((shown) => !shown)}>
                     {tableShown ? "표 접기" : "표로 보기"}

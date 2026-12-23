@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAccountStore } from "../../stores/account";
 import { LoginPopover } from "../landing/LoginPopover";
+import { LoginPromptProvider } from "../landing/loginPrompt";
 import { useLoginStart } from "../landing/useLoginStart";
 import { BrandLink } from "../page-rail/BrandLink";
 import { PageStage } from "../page-rail/PageStage";
@@ -10,8 +11,14 @@ import { TopbarClock } from "../topbar/TopbarClock";
 export function SignedOutHomeShell() {
   const [failure] = useState(() => useAccountStore.getState().loginFailure);
   useEffect(() => useAccountStore.getState().showLoginFailure(null), []);
-  const [loginOpen, setLoginOpen] = useState(() => failure !== null);
   const loginRef = useRef<HTMLButtonElement>(null);
+  const anchorRef = useRef<HTMLElement>(null);
+  const [openedBy, setOpenedBy] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (failure !== null) setOpenedBy(loginRef.current);
+  }, [failure]);
+  anchorRef.current = openedBy;
+  const prompt = useMemo(() => ({ openedBy, toggle: (trigger: HTMLElement) => setOpenedBy((current) => (current === trigger ? null : trigger)) }), [openedBy]);
   const { leaving, error, login } = useLoginStart();
 
   return (
@@ -33,24 +40,27 @@ export function SignedOutHomeShell() {
             ref={loginRef}
             type="button"
             className="btn btn-primary"
-            aria-expanded={loginOpen}
-            onClick={() => setLoginOpen((open) => !open)}
+            aria-expanded={openedBy !== null && openedBy === loginRef.current}
+            onClick={(event) => prompt.toggle(event.currentTarget)}
           >
             로그인
           </button>
         </div>
       </header>
       <div className="relative flex min-h-0 min-w-0 flex-1">
-        <PageStage page="home" />
+        <LoginPromptProvider value={prompt}>
+          <PageStage page="home" />
+        </LoginPromptProvider>
       </div>
-      {loginOpen && (
+      {openedBy !== null && (
         <LoginPopover
-          anchor={loginRef}
+          key={openedBy === loginRef.current ? "bar" : "lead"}
+          anchor={anchorRef}
           failure={failure}
           leaving={leaving}
           error={error}
           onLogin={(provider) => void login(provider)}
-          onClose={() => setLoginOpen(false)}
+          onClose={() => setOpenedBy(null)}
         />
       )}
     </div>
