@@ -15,7 +15,7 @@ import {
 } from "./journalPatternModel";
 import type { JournalTrade } from "./journalTypes";
 import { formatWhereWon, formatWinRate } from "./journalWhereModel";
-import { ConclusionText } from "./JournalWhereSection";
+import { ConclusionText } from "./ConclusionText";
 import { usePlotWidth } from "./usePlotWidth";
 
 const STRIP_MIN_WIDTH = 280;

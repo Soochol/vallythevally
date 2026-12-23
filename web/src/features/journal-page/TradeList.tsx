@@ -11,6 +11,7 @@ import {
   toneClass,
   tradePnl,
 } from "./journalEngine";
+import { SymbolMark } from "../list/SymbolMark";
 import { STYLE_SHORT, type JournalQuickFilter, type JournalSort, type JournalSymbolGroup, type JournalTrade } from "./journalTypes";
 
 interface Props {
@@ -178,8 +179,11 @@ export function TradeList({
                   data-unreviewed={unreviewed ? "" : undefined}
                   onClick={() => onSelect(g)}
                 >
+                  <span className="jrn-r-mark">
+                    {unreviewed ? <span className="jrn-r-todo" role="img" aria-label="복기 안 함" /> : <span />}
+                    <SymbolMark code={g.code} name={g.name} size="result" />
+                  </span>
                   <span className="jrn-r-title">
-                    {unreviewed && <span className="jrn-r-todo" role="img" aria-label="복기 안 함" />}
                     <span className="jrn-r-name" title={g.name}>{g.name}</span>
                     {isMulti && <span className="ui-badge jrn-cnt-pill" data-tone="accent">{`${g.trades.length}건`}</span>}
                     {badge !== "" && <span className="jrn-r-badge">{badge}</span>}

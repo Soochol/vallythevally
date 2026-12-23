@@ -17,7 +17,8 @@
   .jrn-where { padding: var(--s5) var(--s4) calc(var(--s6) + var(--s4)); }
   .jrn-v2-card-hd { padding: var(--s4) var(--s4) var(--s3); }
   .jrn-v2-card-body { padding: var(--s3) var(--s4) var(--s4); }
-  .jrn-v2-stats { grid-template-columns: 1fr; }
+  .jrn-wt-head, .jrn-wt-row { grid-template-columns: minmax(0, 1fr) 2.5em 3em 5em; }
+  .jrn-wt-head > span:nth-child(4), .jrn-wt-row > :nth-child(4) { display: none; }
   .jrn-pt-sum-cols, .jrn-pt-sum-row { grid-template-columns: minmax(0, 1fr) 2.5em 3em 5.5em; }
   .jrn-pt-sum-cols span:nth-child(4), .jrn-pt-sum-row .jrn-sbar { display: none; }
   .jrn-pt-conds { grid-template-columns: minmax(0, 1fr); }
@@ -51,7 +52,7 @@
   .jrn-d-head-right .ui-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
   .jrn-fills, .jrn-group-memos { max-height: none; overflow-y: visible; }
   .jrn-chart-box { flex: none; height: min(56dvh, 400px); }
-  .jrn-row { grid-template-columns: minmax(0, 1fr) 64px 72px; min-height: 54px; padding: var(--s2); }
+  .jrn-row { grid-template-columns: auto minmax(0, 1fr) 64px 72px; min-height: 54px; padding: var(--s2); }
   .jrn-seg button,
   .jrn-icon-btn,
   .jrn-txt-btn,
@@ -64,7 +65,8 @@
   .jrn-row-jump,
   .jrn-v2-card .ui-seg-item,
   .jrn-pt-tabs .ui-seg-item,
-  .jrn-tag-chip,
+  .jrn-part .ui-seg-item,
+  .jrn-wt-row,
   .jrn-m-tag,
   .jrn-root .ui-switch,
   .jrn-psec-crumb-btn,

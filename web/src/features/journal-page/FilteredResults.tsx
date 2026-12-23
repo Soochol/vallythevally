@@ -1,5 +1,6 @@
 import { scrollBehavior } from "../../lib/motion";
 import { useMemo } from "react";
+import { hitHostOf } from "./hitHost";
 import { dayShortLabel, formatWon, toneClass, tradePnl } from "./journalEngine";
 import type { PatternIndex } from "./journalPatternConditions";
 import { useJournalStore } from "./journalStore";
@@ -11,7 +12,6 @@ import { useJournalRules } from "./rules/useJournalRules";
 import { useRuleSimulation } from "./rules/useRuleSimulation";
 
 const SHOWN_TRADES = 12;
-const SECTION_KEYS: readonly JournalFilterKey[] = ["slot", "pair", "matrixCell", "hold", "ret", "style", "tag", "pattern"];
 
 interface OfferedRule {
   readonly key: JournalFilterKey;
@@ -49,7 +49,7 @@ export function FilteredResults({ periodTrades, filteredTrades, notes, patterns,
   const { run } = useRuleSimulation({ trades: periodTrades, notes, patterns, afterCost, barsOf: noBars });
   const offered = offeredRule(filters);
   const difference = useMemo(() => (offered === null ? 0 : run([offered.spec]).difference), [run, filters]);
-  if (!SECTION_KEYS.some((key) => filters[key] !== null)) return null;
+  if (hitHostOf(filters) === null) return null;
   const total = filteredTrades.reduce((sum, trade) => sum + tradePnl(trade, afterCost), 0);
   const existing = offered === null ? undefined : rules.find((rule) => sameSpec(rule, offered.spec));
   const showRules = () => document.getElementById(RULES_SECTION_ID)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });

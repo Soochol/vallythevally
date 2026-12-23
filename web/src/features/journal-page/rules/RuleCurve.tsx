@@ -12,6 +12,11 @@ const HEIGHT = 300;
 const PAD = { top: 16, bottom: 28, left: 64, right: 128 };
 const LABEL_GAP = 40;
 
+const endAmount = (value: number): string => {
+  const compact = formatCompactWon(value);
+  return compact.endsWith("원") ? compact : `${compact}원`;
+};
+
 export function RuleCurve({ points, showSimulated }: { points: readonly CurvePoint[]; showSimulated: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const width = usePlotWidth(ref, 320);
@@ -39,6 +44,9 @@ export function RuleCurve({ points, showSimulated }: { points: readonly CurvePoi
     simulatedLabel = middle + (direction * LABEL_GAP) / 2;
     actualLabel = middle - (direction * LABEL_GAP) / 2;
   }
+  const clipped = Math.max(0, PAD.top - Math.min(actualLabel, showSimulated ? simulatedLabel : actualLabel));
+  actualLabel += clipped;
+  simulatedLabel += clipped;
   const ticks = [...new Set([high, 0, low])];
   const first = points[0];
   const last = points[points.length - 1];
@@ -55,11 +63,11 @@ export function RuleCurve({ points, showSimulated }: { points: readonly CurvePoi
           <path className="jrn-rule-actual" d={path(actual)} />
           {showSimulated && <path className="jrn-rule-simulated" d={path(simulated)} />}
           <text className="jrn-v2-ts" x={right + 12} y={actualLabel - 2}>실제</text>
-          <text className="jrn-v2-ts jrn-v2-num" x={right + 12} y={actualLabel + 15}>{formatCompactWon(actualEnd)}</text>
+          <text className="jrn-v2-ts jrn-v2-num" x={right + 12} y={actualLabel + 15}>{endAmount(actualEnd)}</text>
           {showSimulated && (
             <>
               <text className="jrn-rule-label" x={right + 12} y={simulatedLabel - 2}>이렇게 했다면</text>
-              <text className="jrn-rule-label jrn-v2-num" x={right + 12} y={simulatedLabel + 15}>{formatCompactWon(simulatedEnd)}</text>
+              <text className="jrn-rule-label jrn-v2-num" x={right + 12} y={simulatedLabel + 15}>{endAmount(simulatedEnd)}</text>
             </>
           )}
           <text className="jrn-v2-ts" x={PAD.left} y={HEIGHT - 6}>{dayShortLabel(first.day)}</text>

@@ -1,3 +1,4 @@
+import { SymbolMark } from "../list/SymbolMark";
 import { Segmented } from "../ui/Segmented";
 import {
   DOW_KO,
@@ -55,12 +56,15 @@ export function TradeDetailHead({ group, trade, totals, tf, onTf, position }: {
   const nxt = trade === null ? group.hasNxt : trade.venue === "nxt";
   return (
     <div className="jrn-d-head">
-      <div>
-        <div className="jrn-d-title">
-          <b className="page-section-title" data-testid="journal-detail-name">{group.name}</b>
-          <span className="jrn-code">{nxt ? `${group.code} NXT` : group.code}</span>
+      <div className="jrn-d-symbol">
+        <SymbolMark code={group.code} name={group.name} />
+        <div>
+          <div className="jrn-d-title">
+            <b className="page-section-title" data-testid="journal-detail-name">{group.name}</b>
+            <span className="jrn-code">{nxt ? `${group.code} NXT` : group.code}</span>
+          </div>
+          <p className="jrn-d-sentence">{sentence(trade, group)}</p>
         </div>
-        <p className="jrn-d-sentence">{sentence(trade, group)}</p>
       </div>
       <div className="jrn-d-head-right">
         <div className="jrn-d-result">

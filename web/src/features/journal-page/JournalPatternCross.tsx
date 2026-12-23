@@ -9,7 +9,7 @@ import {
 } from "./journalPatternConditions";
 import { PATTERN_MIN_TRADES, buildCrossConclusion, type PatternCross } from "./journalPatternModel";
 import { formatWhereWon, formatWinRate } from "./journalWhereModel";
-import { ConclusionText } from "./JournalWhereSection";
+import { ConclusionText } from "./ConclusionText";
 import { TableHead } from "../ui/ColHead";
 
 function ConditionPicker({ label, value, onPick }: { readonly label: string; readonly value: PatternConditionId; readonly onPick: (id: PatternConditionId) => void }) {

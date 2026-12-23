@@ -38,6 +38,8 @@ describe("JournalWhereSection", () => {
         patternIndex={new Map()}
         filteredListCount={TWO_TRADES.length}
         onScrollTop={vi.fn()}
+        hitHost={null}
+        hits={null}
       />,
     );
 
@@ -50,7 +52,7 @@ describe("JournalWhereSection", () => {
     expect(screen.queryByTestId("journal-where-symbols-card")).toBeNull();
 
     expect(screen.queryByRole("button", { name: /시계/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /누적/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /게이지/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /불릿/ })).toBeNull();
   });
 
@@ -62,6 +64,8 @@ describe("JournalWhereSection", () => {
         patternIndex={new Map()}
         filteredListCount={richTrades.length}
         onScrollTop={vi.fn()}
+        hitHost={null}
+        hits={null}
       />,
     );
 
@@ -69,15 +73,15 @@ describe("JournalWhereSection", () => {
     expect(screen.queryByTestId("journal-where-style-auto-note")).toBeNull();
 
     const timeCard = screen.getByTestId("journal-where-time-card");
-    fireEvent.click(within(timeCard).getByRole("button", { name: "진입→청산 흐름" }));
+    fireEvent.click(within(timeCard).getByRole("button", { name: "산 시각과 판 시각" }));
     expect(screen.getByTestId("journal-chart-matrix")).toBeTruthy();
 
     const styleCard = screen.getByTestId("journal-where-style-card");
-    fireEvent.click(within(styleCard).getByRole("button", { name: "분포 스트립" }));
+    fireEvent.click(within(styleCard).getByRole("button", { name: "한 건씩" }));
     expect(screen.getByTestId("journal-chart-strip")).toBeTruthy();
 
     const holdCard = screen.getByTestId("journal-where-hold-card");
-    fireEvent.click(within(holdCard).getByRole("button", { name: "보유 × 수익률" }));
+    fireEvent.click(within(holdCard).getByRole("button", { name: "한 건씩" }));
     expect(screen.getByTestId("journal-chart-scatter")).toBeTruthy();
 
     fireEvent.click(screen.getByTestId("journal-style-card-0"));
@@ -93,6 +97,8 @@ describe("JournalWhereSection", () => {
         patternIndex={new Map()}
         filteredListCount={TWO_TRADES.length}
         onScrollTop={vi.fn()}
+        hitHost={null}
+        hits={null}
       />,
     );
 

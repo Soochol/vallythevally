@@ -199,7 +199,7 @@ test("/journal에서 타점 복기 스튜디오와 어디서 벌고 잃었나가
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
 
-  await page.getByRole("group", { name: "매매시간 차트" }).getByRole("button", { name: "진입→청산 흐름", exact: true }).click();
+  await page.getByRole("group", { name: "매매시간 차트" }).getByRole("button", { name: "산 시각과 판 시각", exact: true }).click();
   await expect(page.getByTestId("journal-chart-matrix")).toBeVisible();
   await page.getByTestId("journal-matrix-cell-1-1").click();
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 1건");
@@ -208,7 +208,7 @@ test("/journal에서 타점 복기 스튜디오와 어디서 벌고 잃었나가
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
 
-  await page.getByRole("group", { name: "보유기간 차트" }).getByRole("button", { name: "보유 × 수익률", exact: true }).click();
+  await page.getByRole("group", { name: "보유기간 차트" }).getByRole("button", { name: "한 건씩", exact: true }).click();
   await expect(page.getByTestId("journal-chart-scatter")).toBeVisible();
 
   await page.getByTestId("journal-memo-input").fill("시초 거래대금 돌파 확인");
@@ -228,11 +228,16 @@ test("어디서 벌고 잃었나는 표본이 8건 이상이면 기대값 지도
   await expect(page.getByTestId("journal-where-style-conclusion")).not.toBeEmpty();
   await expect(page.getByTestId("journal-where-hold-conclusion")).not.toBeEmpty();
 
+  await expect(page.getByTestId("journal-where-time-card").getByTestId(/journal-time-row-/)).toHaveCount(8);
+  await expect(page.getByTestId("journal-where-hold-card").getByTestId("journal-hold-row-5")).toContainText("–");
+  await expect(page.getByTestId("journal-where-hold-card").getByTestId("journal-hold-row-5")).toBeDisabled();
+
   await page.getByTestId("journal-style-card-1").click();
   await expect(page.getByTestId("journal-list-count")).toHaveText("거래 2건");
   await expect(page.getByTestId("journal-token-style")).toBeVisible();
+  await expect(page.getByTestId("journal-where-style-card").getByTestId("journal-filtered-results")).toContainText("고른 매매 2건");
 
-  await page.getByRole("group", { name: "진입방식 차트" }).getByRole("button", { name: "분포 스트립", exact: true }).click();
+  await page.getByRole("group", { name: "진입방식 차트" }).getByRole("button", { name: "한 건씩", exact: true }).click();
   await expect(page.getByTestId("journal-chart-strip")).toBeVisible();
 
   await page.keyboard.press("Escape");
@@ -1021,7 +1026,9 @@ test("다시 보기는 앞으로의 봉을 가리고 그 자리의 손익을 보
   await scrub.press("End");
   await expect(replay.getByTestId("journal-replay-status")).toContainText("판 값보다");
   await replay.getByRole("button", { name: "닫기" }).click();
-  await expect(replay.getByRole("slider")).toHaveCount(0);
+  await expect(replay.getByRole("button", { name: "닫기" })).toHaveCount(0);
+  await expect(replay.getByRole("slider")).toBeEnabled();
+  await expect(replay.getByTestId("journal-replay-status")).toContainText("판 값보다");
 });
 
 test("단축키는 매매를 오가고 메모로 옮기며, 단축키 창을 닫으면 연 자리로 초점이 돌아온다", async ({ page, context, scenario, kiwoom, gateway }) => {
@@ -1046,7 +1053,7 @@ test("단축키는 매매를 오가고 메모로 옮기며, 단축키 창을 닫
   await expect(replayPlay).toHaveText("❚❚ 멈춤");
   await page.keyboard.press(" ");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("journal-replay").getByRole("slider")).toHaveCount(0);
+  await expect(page.getByTestId("journal-replay").getByRole("button", { name: "닫기" })).toHaveCount(0);
 
   const dialog = page.getByTestId("journal-shortcuts-dialog");
   const opener = page.getByTestId("journal-shortcuts");

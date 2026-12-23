@@ -2,6 +2,7 @@ import { scrollBehavior } from "../../lib/motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { FilteredResults } from "./FilteredResults";
+import { hitHostOf } from "./hitHost";
 import { FillsTable } from "./FillsTable";
 import { JournalCandleChart } from "./JournalCandleChart";
 import { JournalEntryCard } from "./JournalEntryCard";
@@ -318,6 +319,23 @@ export function JournalStudioView({
     ? null
     : { index: positionIndex, count: ordered.length, onStep: (step: -1 | 1) => selectTrade(ordered[positionIndex + step]!.id) };
 
+  const hitHost = hitHostOf(filters);
+  const filteredResults = (
+    <FilteredResults
+      periodTrades={periodTrades}
+      filteredTrades={filteredTrades}
+      notes={notes}
+      patterns={pattern.index}
+      afterCost={afterCost}
+      demo={demoMode}
+      onPick={(trade) => {
+        selectTrade(trade.id);
+        scrollTop();
+      }}
+      onShowList={scrollTop}
+    />
+  );
+
   return (
     <div ref={rootRef} className="jrn-shell">
       <JournalTopBar
@@ -510,6 +528,8 @@ export function JournalStudioView({
           patternIndex={pattern.index}
           filteredListCount={visibleList.length}
           onScrollTop={scrollTop}
+          hitHost={hitHost}
+          hits={filteredResults}
         />
         <JournalRulesSection
           trades={filteredTrades}
@@ -527,19 +547,7 @@ export function JournalStudioView({
           filteredListCount={visibleList.length}
           onScrollTop={scrollTop}
         />
-        <FilteredResults
-          periodTrades={periodTrades}
-          filteredTrades={filteredTrades}
-          notes={notes}
-          patterns={pattern.index}
-          afterCost={afterCost}
-          demo={demoMode}
-          onPick={(trade) => {
-            selectTrade(trade.id);
-            scrollTop();
-          }}
-          onShowList={scrollTop}
-        />
+        {hitHost === "outside" && filteredResults}
         {shortcutsOpen && (
           <ShortcutsDialog
             anchor={() => rootRef.current?.querySelector<HTMLElement>("[data-testid=journal-shortcuts]") ?? rootRef.current}

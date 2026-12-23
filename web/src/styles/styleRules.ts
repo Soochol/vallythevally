@@ -470,7 +470,6 @@ export const TITLE_HEAD_CLASSES: readonly string[] = [
   "hm-skeleton-head",
   "hm-sticky-head",
   "inv-head",
-  "jrn-fc-head",
   "jrn-gm-head",
   "jrn-tl-head",
   "mk-card-head",

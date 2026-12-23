@@ -504,8 +504,15 @@ export interface StripMeanMarker {
   readonly labelOffsetY: number;
 }
 
+export interface StripLaneDef {
+  readonly key: string;
+  readonly label: string;
+  readonly toneClass: string | null;
+  readonly has: (trade: JournalTrade) => boolean;
+}
+
 export interface StripLaneModel {
-  readonly style: WhereStyleDef;
+  readonly lane: StripLaneDef;
   readonly agg: WhereAgg;
   readonly topY: number;
   readonly centerY: number;
@@ -532,16 +539,19 @@ export interface StripModel {
   readonly lanes: readonly StripLaneModel[];
 }
 
+export const STRIP_MARKER_ROW_HEIGHT = 84;
+
 export function buildStripModel(
   trades: readonly JournalTrade[],
   afterCost: boolean,
   width: number,
+  defs: readonly StripLaneDef[],
+  rowHeight: number,
 ): StripModel {
   const left = 128;
   const right = 24;
   const top = 34;
-  const rowHeight = 84;
-  const height = top + WHERE_STYLES.length * rowHeight + 34;
+  const height = top + defs.length * rowHeight + 34;
 
   const rets = trades.map((t) => tradeRetPct(t, afterCost));
   const axis = computeNiceAxis(Math.min(-1, ...rets) * 1.05, Math.max(1, ...rets) * 1.05, 7);
@@ -553,8 +563,8 @@ export function buildStripModel(
     label: value === 0 ? "0" : formatPct(value, Number.isInteger(value) ? 0 : 1),
   }));
 
-  const lanes: StripLaneModel[] = WHERE_STYLES.map((style, i) => {
-    const group = trades.filter((t) => t.styleIdx === style.idx);
+  const lanes: StripLaneModel[] = defs.map((lane, i) => {
+    const group = trades.filter(lane.has);
     const agg = aggregateWhere(group, afterCost);
     const topY = top + i * rowHeight;
     const centerY = topY + rowHeight / 2;
@@ -571,7 +581,7 @@ export function buildStripModel(
     }));
 
     const markers: StripMeanMarker[] = [];
-    if (agg.n >= 3) {
+    if (agg.n >= 3 && rowHeight >= STRIP_MARKER_ROW_HEIGHT) {
       const winX = agg.awr !== null ? xOf(agg.awr) : null;
       const lossX = agg.alr !== null ? xOf(agg.alr) : null;
       const tooClose = winX !== null && lossX !== null && Math.abs(winX - lossX) < 110;
@@ -593,7 +603,7 @@ export function buildStripModel(
       }
     }
 
-    return { style, agg, topY, centerY, points, markers };
+    return { lane, agg, topY, centerY, points, markers };
   });
 
   return {

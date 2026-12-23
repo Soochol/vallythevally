@@ -69,7 +69,7 @@ export function useReplay(trade: JournalTrade | null, bars: readonly JournalBar[
     from,
     to,
     shownTrade: current === null || trade === null ? null : tradeAsOf(trade, bars, tf, position),
-    status: current === null || trade === null ? null : replayStatus(trade, bars, tf, position),
+    status: window === null || trade === null ? null : replayStatus(trade, bars, tf, position),
     toggle: () => {
       if (window === null) return;
       if (playing) setState({ key, position, playing: false });
