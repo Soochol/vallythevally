@@ -180,8 +180,11 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
     });
   };
 
+  const endExpectedPrice = (symbol: SymbolCode): void => currentEmit?.({ type: "expected_price_ended", symbol });
+
   const watchExpectedPrice = (feed: DirectEngine["feed"], code: SymbolCode, venue: Venue): (() => void) =>
     feed.subscribe({ channel: "book", venue: "combined", symbol: code }, (event) => {
+      if (event.type === "link" && !event.live) return endExpectedPrice(code);
       if (event.type !== "frame" || event.frame.body.channel !== "book" || venue !== currentVenue) return;
       const { atMs, expected } = event.frame.body.data;
       if (expected === null || expected.price <= 0) return;
@@ -209,8 +212,11 @@ export function publicWatchRoute({ hub, direct, deps = browserRouterDeps }: Publ
       },
       slot.tier,
     );
+    if (direct === null) return;
     const stopQuote = slot.stop;
-    if (direct === null || stopQuote === null || slot.tier === "heatmap" || subscribedVenue === "nxt") return;
+    const watchesExpected = stopQuote !== null && slot.tier !== "heatmap" && subscribedVenue !== "nxt";
+    if (!watchesExpected || !direct.presence.direct(slot.code)) endExpectedPrice(slot.code);
+    if (!watchesExpected) return;
     const stopExpected = watchExpectedPrice(direct.feed, slot.code, subscribedVenue);
     slot.stop = () => {
       stopQuote();

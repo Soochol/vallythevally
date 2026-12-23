@@ -71,6 +71,14 @@ test.describe("장 시작 동시호가의 NXT 거래 종목", () => {
     await expectPriceCells(app, { price: "35,450", change: "+450", changeRate: "+1.29%" });
   });
 
+  test("동시호가 중 키움 직결이 끊기면 관심종목은 마지막 체결가로 돌아간다", async ({ page, scenario, kiwoom, hub }) => {
+    const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);
+    sendBook(app, "08:55:01", 35_700, 35_700);
+    await expectPriceCells(app, { price: "35,700*", change: "+700", changeRate: "+2.00%" });
+    for (const socket of kiwoom.liveSockets()) socket.close();
+    await expectPriceCells(app, { price: "35,400", change: "+400", changeRate: "+1.14%" });
+  });
+
   test("예상체결가를 받아도 키움 실시간 등록 종목은 창과 보유종목 그대로다", async ({ page, scenario, kiwoom, hub }) => {
     const app = await openOpening({ page, scenario, kiwoom, hub }, NXT_STOCK);
     const registered = () => [...registeredSymbols(kiwoom)].sort();

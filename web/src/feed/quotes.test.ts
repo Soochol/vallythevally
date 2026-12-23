@@ -558,6 +558,8 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(hub.subs[0]!.live).toBe(true);
   });
 
+  const limitedChanges = (events: readonly QuoteEvent[]) => events.filter((event) => event.type === "watch_limited");
+
   test("직결 자리를 넘친 종목을 허브도 거절하면 watch_limited에 넣고, 직결 자리가 나면 해제한다", () => {
     const hub = fakeFeed();
     const direct = fakeDirect(["005930"]);
@@ -569,13 +571,13 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(hub.subs.map((s) => s.ref.symbol)).toEqual(["000660"]);
 
     hub.subs[0]!.handler({ type: "rejected", stream: hub.subs[0]!.ref, reason: "not_collected" });
-    expect(emitted).toEqual([{ type: "watch_limited", symbols: ["000660"] }]);
+    expect(limitedChanges(emitted)).toEqual([{ type: "watch_limited", symbols: ["000660"] }]);
 
     direct.setSeats(["005930", "000660"]);
     expect(direct.subs.map((s) => s.ref.symbol)).toEqual(["005930", "000660"]);
     direct.subs[1]!.handler({ type: "subscribed", stream: direct.subs[1]!.ref });
     expect(hub.subs[0]!.live).toBe(false);
-    expect(emitted).toEqual([
+    expect(limitedChanges(emitted)).toEqual([
       { type: "watch_limited", symbols: ["000660"] },
       { type: "watch_limited", symbols: [] },
     ]);
@@ -638,7 +640,7 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     direct.flushWants();
 
     expect(direct.sentWants).toEqual([[...windowSymbols, ...watchSymbols]]);
-    expect(emitted).toEqual([{ type: "watch_limited", symbols: watchSymbols.slice(SEATS_PER_KEY - 10).sort() }]);
+    expect(limitedChanges(emitted)).toEqual([{ type: "watch_limited", symbols: watchSymbols.slice(SEATS_PER_KEY - 10).sort() }]);
   });
 
   test("키 사용자의 히트맵 250종목은 직결 wants·직결 feed에 절대 들어가지 않고 허브에만 tier heatmap으로 최대 200종목 구독된다", async () => {
@@ -802,6 +804,38 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     expect(liveBooks(direct)).toEqual([]);
   });
 
+  const endedSymbols = (events: readonly QuoteEvent[]): SymbolCode[] => events.flatMap((event) => (event.type === "expected_price_ended" ? [event.symbol] : []));
+
+  test("직결 통합 호가가 끊기면 예상체결가가 끝났다고 알린다", () => {
+    const direct = fakeDirect(["005930"]);
+    const emitted: QuoteEvent[] = [];
+    publicWatchRoute({ hub: null, direct: direct.engine, deps: direct.clock.deps }).watch(["005930"], "combined", (event) => emitted.push(event));
+    const book = direct.books[0]!;
+    book.handler({ type: "subscribed", stream: book.ref });
+    bookFrame(book, 1_795_000_001_000, 71_900);
+    expect(endedSymbols(emitted)).toEqual([]);
+    book.handler({ type: "link", stream: book.ref, live: false, atMs: 1_795_000_002_000 });
+    expect(endedSymbols(emitted)).toEqual(["005930"]);
+  });
+
+  test("히트맵 단계나 NXT로 다시 열거나 자리 없이 열면 예상체결가가 끝났다고 알리고, 목록에서 빠질 때는 알리지 않는다", () => {
+    const direct = fakeDirect(["005930"]);
+    const route = publicWatchRoute({ hub: fakeFeed().feed, direct: direct.engine, deps: direct.clock.deps });
+    const endedBy = (symbols: SymbolCode[], venue: Venue, tier: QuoteTier): SymbolCode[] => {
+      const emitted: QuoteEvent[] = [];
+      route.watch(symbols, venue, (event) => emitted.push(event), new Map(symbols.map((code) => [code, tier])));
+      return endedSymbols(emitted);
+    };
+    expect(endedBy(["005930"], "combined", "watch")).toEqual([]);
+    expect(endedBy(["005930"], "combined", "heatmap")).toEqual(["005930"]);
+    expect(endedBy(["005930"], "combined", "watch")).toEqual([]);
+    expect(endedBy(["005930"], "nxt", "watch")).toEqual(["005930"]);
+    expect(endedBy(["005930"], "krx", "watch")).toEqual([]);
+    expect(endedBy([], "krx", "watch")).toEqual([]);
+    direct.setSeats([]);
+    expect(endedBy(["005930"], "krx", "watch")).toEqual(["005930"]);
+  });
+
   test("예상체결가를 받아도 키움 실시간 자리 요청은 시세 구독 한 번씩 그대로다", () => {
     const direct = fakeDirect(["005930", "000660"]);
     const add = vi.spyOn(direct.engine.wants, "add");
@@ -822,7 +856,6 @@ describe("공개 모드 직결·허브 통합 관심종목 경로", () => {
     frame: { kind, venue: "combined", symbol: 0, sequence: 1, body: { channel: "index", data: { atMs: 1_795_000_001_000, levelCenti, changeCenti: 1_000, cumulativeVolume: 250_000 } } },
   });
   const indexPrices = (events: readonly QuoteEvent[]) => events.flatMap((event) => (event.type === "quotes" ? event.quotes.map((quote) => quote.price) : []));
-  const limitedChanges = (events: readonly QuoteEvent[]) => events.filter((event) => event.type === "watch_limited");
   const watchIndex = (hub: Pick<HubFeed, "subscribe"> | null, direct: ReturnType<typeof fakeDirect> | null) => {
     const emitted: QuoteEvent[] = [];
     const route = publicWatchRoute({ hub, direct: direct?.engine ?? null, ...(direct === null ? {} : { deps: direct.clock.deps }) });

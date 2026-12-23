@@ -507,6 +507,10 @@ export class QuoteBook {
         this.reshow(e.symbol);
         return;
       }
+      case "expected_price_ended": {
+        if (this.entries.has(e.symbol) && this.expectedPrices.delete(e.symbol)) this.reshow(e.symbol);
+        return;
+      }
       case "watch_limited": {
         this.serverLimited = new Set(e.symbols);
         const recovered: SymbolCode[] = [];

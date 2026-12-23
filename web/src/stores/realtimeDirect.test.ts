@@ -208,6 +208,7 @@ test("예상체결가 이벤트는 실시간을 못 받는 종목 목록을 지�
   const limited = () => [...useRealtimeStopsStore.getState().limitedQuotes];
   emit({ type: "watch_limited", symbols: ["000660"] });
   emit({ type: "expected_price", venue: "combined", symbol: "005930", price: 71_900, t: 1_795_000_001 });
+  emit({ type: "expected_price_ended", symbol: "005930" });
   expect(limited()).toEqual(["000660"]);
   emit({ type: "resync" });
   expect(limited()).toEqual([]);

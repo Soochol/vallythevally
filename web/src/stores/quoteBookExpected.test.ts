@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Quote } from "../api/generated/Quote";
+import { EngineFeed } from "../feed/direct/engineFeed";
 import type { QuoteEvent } from "../feed/marketSocket";
+import type { HubEvent, StreamRef } from "../feed/protocol";
+import { publicWatchRoute } from "../feed/quotes";
+import type { DirectEngine } from "../feed/router";
+import { SeatWants } from "../feed/seats";
 import { QuoteBook } from "./quoteBook";
 
 const CODE = "005930";
@@ -99,6 +104,7 @@ describe("동시호가 예상체결가", () => {
       heard,
       release,
       resync: () => emit({ type: "resync" }),
+      endExpected: () => emit({ type: "expected_price_ended", symbol: CODE }),
       limit: (symbols: string[]) => emit({ type: "watch_limited", symbols }),
       poll: async (polled: Quote) => {
         answer([polled]);
@@ -192,6 +198,17 @@ describe("동시호가 예상체결가", () => {
     expect(book.get(CODE).quote?.price).toBe(35_700);
   });
 
+  test("예상체결가가 끝났다는 알림이 오면 마지막 체결로 돌아가고, 새 예상체결가가 오면 다시 보인다", async () => {
+    const { book, expected, endExpected, trade } = await openBook();
+    const last = traded("08:49:59", 35_400);
+    trade(last);
+    expected("08:55:01", 35_700);
+    endExpected();
+    expect(book.get(CODE)).toEqual({ quote: last, limited: false, stale: false });
+    expected("08:55:02", 35_800);
+    expect(book.get(CODE).quote).toMatchObject({ price: 35_800, source: "expected" });
+  });
+
   test("다른 거래소의 예상체결가는 버리고, 거래소를 바꾸면 받은 예상체결가를 지운다", async () => {
     const { book, expected, trade, poll } = await openBook();
     trade(traded("08:49:59", 35_400));
@@ -213,5 +230,98 @@ describe("동시호가 예상체결가", () => {
     trade(last);
     trade(traded("08:55:01", 35_700, { source: "expected", volume: 0 }));
     expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, change: 700, source: "expected", volume: 1_000 }, lastTrade: last });
+  });
+});
+
+describe("직결 자리의 예상체결가", () => {
+  const atMs = (clock: string): number => Date.parse(`2026-11-10T${clock}+09:00`);
+  const LAST_TRADE = { atMs: atMs("08:49:59"), price: 35_400, previousClose: 35_000, open: 35_000, high: 35_400, low: 35_000, volume: 10, tradedWon: 1_000_000_000 };
+  const timers = { setTimer: (run: () => void, ms: number) => setTimeout(run, ms), clearTimer: (handle: unknown) => clearTimeout(handle as number) };
+
+  async function openSeatedBook() {
+    vi.setSystemTime(atMs("08:50:00"));
+    const feed = new EngineFeed({ now: () => Date.now() });
+    let seated = new Set([CODE]);
+    feed.setSeats(seated, true);
+    const seatListeners = new Set<() => void>();
+    const direct: DirectEngine = {
+      feed,
+      presence: {
+        direct: (symbol) => seated.has(symbol),
+        subscribe: (listener) => {
+          seatListeners.add(listener);
+          return () => seatListeners.delete(listener);
+        },
+      },
+      wants: new SeatWants(() => {}, timers),
+    };
+    const hub = {
+      subscribe: (stream: StreamRef, handler: (event: HubEvent) => void) => {
+        queueMicrotask(() => {
+          handler({ type: "subscribed", stream });
+          handler({ type: "frame", stream, frame: { kind: "snapshot", venue: stream.venue, symbol: 0, sequence: 1, body: { channel: "quote", data: LAST_TRADE } } });
+        });
+        return () => {};
+      },
+    };
+    const route = publicWatchRoute({ hub, direct, deps: { now: () => Date.now(), ...timers } });
+    let emit: (e: QuoteEvent) => void = () => {};
+    const book = new QuoteBook({
+      socket: {
+        setWatch: (symbols, venue, tiers) => route.watch(symbols, venue, emit, tiers),
+        onQuotes: (handler) => {
+          emit = handler;
+          return () => {};
+        },
+      },
+      fetchQuotePages: (symbols) => [{ symbols, quotes: new Promise(() => {}) }],
+      nxtEnabled: () => true,
+      tradingHours: () => ({}),
+    });
+    const release = book.lease([CODE]);
+    await vi.advanceTimersByTimeAsync(100);
+    feed.receiveMarket([{ type: "quote", symbol: CODE, venue: "combined", state: LAST_TRADE }]);
+    const expected = (clock: string, price: number) =>
+      feed.receiveMarket([{ type: "book", symbol: CODE, venue: "combined", state: { atMs: atMs(clock), asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: { price, quantity: 10 } } }]);
+    expected("08:51:00", 35_700);
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, source: "expected" }, stale: false });
+    return {
+      book,
+      release,
+      expected,
+      loseSeat: () => {
+        seated = new Set();
+        feed.setSeats(seated, true);
+        for (const listener of [...seatListeners]) listener();
+      },
+    };
+  }
+
+  test("동시호가 중 자리를 잃으면 마지막 체결로 돌아간다", async () => {
+    const { book, expected, loseSeat } = await openSeatedBook();
+    loseSeat();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expected("08:58:00", 36_100);
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_400, change: 400, source: "realtime" }, stale: false });
+  });
+
+  test("히트맵 단계로만 남으면 마지막 체결로 돌아간다", async () => {
+    const { book, expected, release } = await openSeatedBook();
+    book.lease([CODE], { tier: "heatmap" });
+    release();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expected("08:58:00", 36_100);
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_400, change: 400, source: "realtime" }, stale: false });
+  });
+
+  test("목록에서 빠진 사이 자리를 잃었으면 다시 볼 때 마지막 체결로 돌아간다", async () => {
+    const { book, release, loseSeat } = await openSeatedBook();
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    loseSeat();
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_700, source: "expected" }, stale: true });
+    book.lease([CODE]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(book.get(CODE)).toMatchObject({ quote: { price: 35_400, source: "realtime" }, stale: false });
   });
 });
