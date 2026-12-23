@@ -1,6 +1,6 @@
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
-import { chartPriceRow } from "./chart-head";
+import { chartHead, chartPriceRow } from "./chart-head";
 import { headWords } from "./fixtures/head-words";
 import { cell, DEFAULT_LAYOUT_ID, expect, openChart, test } from "./harness";
 
@@ -9,6 +9,7 @@ test.use({ clockStart: "20261109100000" });
 const TODAY = Date.parse("2026-11-09T00:00:00+09:00") / 1000;
 const CANVAS_WIDTH_SHARE = 0.25;
 const CANVAS_SIDE_WIDTH = 116;
+const NAME_MIN_WIDTH = 40;
 
 const CASES = [
   { title: "280px 정규장 창은 등락률을 통째로 숨긴다", frame: 280, regularHoursOnly: true, previous: 35_000, close: 35_650, visible: ["35,650"] },
@@ -32,6 +33,7 @@ for (const { title, frame, regularHoursOnly, previous, close, visible } of CASES
       const words = await headWords(chartPriceRow(page));
       return { frame: Math.round(words.frameWidth), cut: words.cut, visible: words.visible };
     }).toEqual({ frame, cut: [], visible });
+    expect((await chartHead(page).locator("[data-inline-symbol-trigger]").boundingBox())!.width).toBeGreaterThanOrEqual(NAME_MIN_WIDTH);
     const { rowWidth, nameWidth, widths } = await headWords(chartPriceRow(page));
     console.log(title, JSON.stringify({ rowWidth, nameWidth, widths }));
   });
