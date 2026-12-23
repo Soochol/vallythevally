@@ -1,4 +1,4 @@
-import type { RequestKind, RequestStatus } from "../../api/requests";
+import type { RequestDetailItem, RequestKind, RequestStatus } from "../../api/requests";
 import type { BadgeTone } from "../ui/Badge";
 
 export const REQUEST_BODY_MAX = 2000;
@@ -41,6 +41,11 @@ const OPS_STATUS_BADGES: Readonly<Record<RequestStatus, RequestStatusBadge>> = {
 
 export function requestKindLabel(kind: RequestKind): string {
   return REQUEST_KIND_META[kind].label;
+}
+
+export function requestTitle(detail: Pick<RequestDetailItem, "kind" | "messages">): string {
+  const firstLine = detail.messages[0]?.body.trim().split("\n", 1)[0]?.trim() ?? "";
+  return firstLine || requestKindLabel(detail.kind);
 }
 
 export function requestKindPlaceholder(kind: RequestKind): string {
