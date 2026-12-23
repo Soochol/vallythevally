@@ -82,6 +82,7 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
   });
 
   test("일반 주문 창의 가격, 가격 칩, 최대 수량, 매수가능 금액은 예상체결가를 따라가지 않는다", async ({ page, scenario, kiwoom, hub }) => {
+    await page.clock.install({ time: scenario.now });
     const app = await openOpening({ page, scenario, kiwoom, hub }, { ...NXT_STOCK, orderWindow: "normal_order" });
     const price = app.order.getByTestId("normal-order-price-input");
     const chips = app.order.locator('[data-testid^="normal-order-price-chip-"]');
@@ -94,11 +95,18 @@ test.describe("창과 차트의 장 시작 동시호가", () => {
       await expect(maxQuantity).toHaveText("최대 6주");
       await expect(buyable).toHaveText("현금213,000원");
     };
+    const buyingPowerPrices = () => kiwoom.apiRequests.filter((request) => request.apiId === "kt00011").map((request) => request.body.uv);
     sendTrade(app, "08:55:00", 35_400, 2_500_100, { previousClose: 35_000, exchange: "NXT" });
     sendBook(app, "08:55:01", 35_500, null);
     await expect.poll(chipTitles).toContain("매수1 35,500원");
     await expectTradedOrderEntry();
     sendBook(app, "08:55:02", 35_500, 36_500);
+    await expect(app.row.locator('[data-cell="price"]')).toHaveText("36,500*");
+    await expectTradedOrderEntry();
+    const askedBeforeRefetch = buyingPowerPrices().length;
+    await page.clock.fastForward(16_000);
+    await expect.poll(() => buyingPowerPrices().length).toBeGreaterThan(askedBeforeRefetch);
+    expect([...new Set(buyingPowerPrices())]).toEqual(["35400"]);
     await expect(app.row.locator('[data-cell="price"]')).toHaveText("36,500*");
     await expectTradedOrderEntry();
     await captureOpening(app, "window-expected-normal-order-0855");
