@@ -596,8 +596,8 @@
 .home-lead-down {
   display: grid;
   place-items: center;
-  width: var(--touch-min);
-  height: var(--touch-min);
+  width: 64px;
+  height: 64px;
   margin-top: auto;
   margin-bottom: var(--s2);
   border-radius: var(--r-m);

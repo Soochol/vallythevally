@@ -151,7 +151,6 @@ export function RiverPlot({ label, sectors, total, leadRef }: { label: string; s
         role="group"
         aria-label={`${label} 투자자와 업종 사이의 순매수 흐름`}
         data-hot={hovered !== null}
-        onPointerOver={(event) => hover(focusAt(event))}
         onPointerMove={(event) => hover(focusAt(event))}
         onPointerLeave={() => hover(null)}
         onPointerUp={(event) => {
