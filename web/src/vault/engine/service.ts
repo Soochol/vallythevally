@@ -253,16 +253,24 @@ export class EngineService {
   }
 
   private reopen(): Promise<void> {
+    if (this.session === null) return Promise.resolve();
+    this.locked = false;
+    return this.loader.loadKeys(this.openWithKeys(true));
+  }
+
+  private async openWithKeys(notify: boolean): Promise<void> {
     const epoch = this.lockEpoch;
     const session = this.session;
-    if (session === null) return Promise.resolve();
-    this.locked = false;
-    return this.loader.loadKeys(
-      this.reloadKeys(true).then(async () => {
-        if (this.lockEpoch !== epoch || this.locked || this.session !== session) return;
-        void this.orderDesk?.open();
-      }),
-    );
+    const superseded = () => this.locked || this.lockEpoch !== epoch || this.session !== session;
+    try {
+      await this.reloadKeys(notify);
+    } catch {
+      if (superseded()) return;
+      this.closeEngine();
+      this.loader.failUnready();
+      return;
+    }
+    if (!superseded()) void this.orderDesk?.open();
   }
 
   private setupDesks(store: WorkerStore): void {
@@ -305,9 +313,8 @@ export class EngineService {
       this.orderDesk?.lock();
       return;
     }
-    await this.loader.loadKeys(this.reloadKeys(false));
+    await this.loader.loadKeys(this.openWithKeys(false));
     if (this.locked || this.lockEpoch !== lockEpoch || this.session !== session) return;
-    void this.orderDesk?.open();
     this.loader.readyUnready();
   }
 
@@ -386,9 +393,13 @@ export class EngineService {
     return engine;
   }
 
-  private lock(): void {
+  private closeEngine(): void {
     this.suspendEngine();
     this.orderDesk?.lock();
+  }
+
+  private lock(): void {
+    this.closeEngine();
     this.broadcast({ type: "locked" });
   }
 

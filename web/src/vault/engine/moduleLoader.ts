@@ -59,13 +59,11 @@ export class EngineModuleLoader {
     const { relay, waitingApps } = this.stage;
     if (!relay.withdraw(control) || !relay.exhausted) return;
     this.stage = { name: "idle" };
-    for (const waiter of waitingApps) {
-      if (this.appPorts.has(waiter)) waiter.postMessage({ type: "unavailable", reason: "load_failed" });
-    }
+    this.refuse(waitingApps);
   }
 
   loadKeys(work: Promise<void>): Promise<void> {
-    const run = work.catch(() => undefined).finally(() => {
+    const run = work.finally(() => {
       if (this.keysLoading === run) this.keysLoading = null;
     });
     this.keysLoading = run;
@@ -80,6 +78,12 @@ export class EngineModuleLoader {
       port.postMessage({ type: "ready", version: ENGINE_VERSION });
       this.hooks.replay(port);
     }
+  }
+
+  failUnready(): void {
+    const ports = [...this.unreadyApps];
+    this.unreadyApps.clear();
+    this.refuse(ports);
   }
 
   async attach(control: ControlPort, appPort: AppPort): Promise<void> {
@@ -129,9 +133,7 @@ export class EngineModuleLoader {
     if (started.status === "rejected" || opened.status === "rejected") {
       if (started.status === "fulfilled") started.value.dispose();
       this.stage = { name: "idle" };
-      for (const waiter of waitingApps) {
-        if (this.appPorts.has(waiter)) waiter.postMessage({ type: "unavailable", reason: "load_failed" });
-      }
+      this.refuse(waitingApps);
       return;
     }
     const engine = started.value;
@@ -142,6 +144,12 @@ export class EngineModuleLoader {
       if (this.appPorts.has(waiter)) this.unreadyApps.add(waiter);
     }
     await this.hooks.afterRunning();
+  }
+
+  private refuse(ports: Iterable<AppPort>): void {
+    for (const port of ports) {
+      if (this.appPorts.has(port)) port.postMessage({ type: "unavailable", reason: "load_failed" });
+    }
   }
 
   private askModule(control: ControlPort, appPort: AppPort): void {
