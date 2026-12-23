@@ -1,7 +1,9 @@
 import argparse
+import base64
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+import hashlib
 import ipaddress
 import json
 import os
@@ -42,7 +44,8 @@ SOURCE_URL_CHARS = 512
 FORBIDDEN_HOST_CHARS = set("%#/:<>?@[\\]^|")
 ASCII_HOST = re.compile(r"^[a-zA-Z0-9.-]+$")
 LISTED_THEME = "신규상장"
-THEME_WORDS = Path(__file__).resolve().parents[1] / "theme-words.json"
+WORDS_SNAPSHOT = "theme-words.json"
+WORD_KINDS = ("themes", "watch")
 NOISE = re.compile(r"시황|풍향계|상승주|급등락주|공모주|고래사냥|수급포착|마감분석|공시|개장|\[표\]|증시 오늘|뚜렷한 공시 없이|장중 [0-9]+%대 (?:상승|하락|강세|약세|급등)세?(?: 기록|$)")
 
 
@@ -89,6 +92,32 @@ newest = max((shared / "symbols").glob("*.json"))
 print(json.dumps({"days": days, "symbols": [{k: r[k] for k in ("code", "name", "marketCode")} for r in body(newest)["rows"]]}))
 '''
 
+REMOTE_WORDS_READER = '''
+import json, pathlib
+folder = pathlib.Path.home() / "vally-data/tikk-theme"
+path = folder / "theme-words.json"
+backups = sorted((folder / "backups").glob("theme-words-*.json"))
+print(json.dumps({"text": path.read_text() if path.exists() else None, "backup": backups[-1].read_text() if backups else None}))
+'''
+
+REMOTE_WORDS_WRITER = '''
+import base64, fcntl, hashlib, json, os, pathlib, sys
+folder = pathlib.Path.home() / "vally-data/tikk-theme"
+path, draft, backups = folder / "theme-words.json", folder / "theme-words.json.next", folder / "backups"
+text, expected, stamp = base64.b64decode(sys.argv[1]), sys.argv[2], sys.argv[3]
+backups.mkdir(parents=True, exist_ok=True)
+with open(folder / ".lock", "w") as lock:
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    held = path.read_bytes() if path.exists() else b""
+    same = hashlib.sha256(held).hexdigest() == expected
+    if same:
+        if held:
+            (backups / ("theme-words-" + stamp + ".json")).write_bytes(held)
+        draft.write_bytes(text)
+        os.replace(draft, path)
+print(json.dumps({"saved": same}))
+'''
+
 
 class Refused(Exception):
     pass
@@ -105,12 +134,48 @@ def ssh(*options):
 def read_server(script, *args):
     done = subprocess.run(ssh(server_host(), "python3", "-I", "-", *args), input=script, capture_output=True, text=True)
     if done.returncode:
-        raise Refused(f"서버 순위를 읽지 못했습니다: {done.stderr.strip()[-300:]}")
+        raise Refused(f"서버 자료를 읽거나 쓰지 못했습니다: {done.stderr.strip()[-300:]}")
     return json.loads(done.stdout)
 
 
 def read_server_day(date):
     return read_server(REMOTE_READER, date)
+
+
+def parse_words(text):
+    try:
+        words = json.loads(text)
+        whole = set(words) == set(WORD_KINDS) and all(
+            theme and held and all(isinstance(word, str) and word.strip() for word in held) for kind in WORD_KINDS for theme, held in words[kind].items()
+        )
+    except (ValueError, TypeError, AttributeError) as failure:
+        raise Refused(f"단어 목록을 읽을 수 없습니다: {failure}") from failure
+    if not whole:
+        raise Refused("단어 목록의 모양이 다릅니다")
+    return words
+
+
+def words_text(words):
+    kinds = []
+    for kind in WORD_KINDS:
+        rows = [f"  {json.dumps(theme, ensure_ascii=False)}: {json.dumps(held, ensure_ascii=False)}" for theme, held in words[kind].items()]
+        kinds.append(f' "{kind}": {{\n' + ",\n".join(rows) + "\n }")
+    return "{\n" + ",\n".join(kinds) + "\n}\n"
+
+
+def read_words():
+    held = read_server(REMOTE_WORDS_READER)
+    if held["text"] is None:
+        raise Refused("서버에 단어 목록이 없습니다: ~/vally-data/tikk-theme/theme-words.json")
+    return held
+
+
+def save_words(before, text):
+    parse_words(text)
+    expected = hashlib.sha256(before.encode()).hexdigest()
+    stamp = datetime.now(KST).strftime("%Y%m%d-%H%M%S-%f")
+    if not read_server(REMOTE_WORDS_WRITER, base64.b64encode(text.encode()).decode(), expected, stamp)["saved"]:
+        raise Refused("그사이 서버의 단어 목록이 바뀌었습니다. 다시 실행합니다")
 
 
 @contextmanager
@@ -331,7 +396,7 @@ def brief(review, news, theme_words):
     lines = [f"{review['date']} 순위 {review['receivedAt'][11:16]} 후보 {len(review['candidates'])}개, 테마 {len(review['themes'])}개"]
     unknown = sorted(set(theme_words["themes"]) - set(review["themes"]))
     if unknown:
-        lines.append(f"theme-words.json에만 있는 테마: {', '.join(unknown)}")
+        lines.append(f"단어 목록에만 있는 테마: {', '.join(unknown)}")
     lines.append("[추가안]")
     lines += [
         f"{number}. {stock['name']} [{', '.join(stock['themes']) or '-'}] -> {label} ({len(fresh)}건) {' / '.join(map(short, fresh[:2]))}"
@@ -358,7 +423,8 @@ def brief(review, news, theme_words):
 def run_prepare(args):
     date = args.date or datetime.now(KST).strftime("%Y%m%d")
     folder = review_folder(date)
-    theme_words = json.loads(THEME_WORDS.read_text())
+    theme_words = parse_words(read_words()["text"])
+    write_json(folder / WORDS_SNAPSHOT, theme_words)
     if args.saved:
         review, news = (json.loads((folder / name).read_text()) for name in ("candidates.json", "news.json"))
     else:
@@ -512,7 +578,10 @@ def split_pair(text):
 def build_proposal(args):
     folder = review_folder(args.date or datetime.now(KST).strftime("%Y%m%d"))
     review, news = (json.loads((folder / name).read_text()) for name in ("candidates.json", "news.json"))
-    theme_words = json.loads(THEME_WORDS.read_text())
+    snapshot = folder / WORDS_SNAPSHOT
+    if not snapshot.exists():
+        raise Refused("이 날짜에 쓴 단어 목록이 없습니다. prepare --saved를 먼저 실행합니다")
+    theme_words = parse_words(snapshot.read_text())
     adds, _, unclear, _ = judge(review, news, theme_words)
     stocks = {held["code"]: {"code": held["code"], "name": name} for name, held in review["market"].items()}
     themes = set(review["themes"])
@@ -859,6 +928,63 @@ def run_publish(args):
         print(f"{saved['result']} v{saved['version']} 사유 {saved.get('reasons', 0)}건", *saved["changes"], sep="\n")
 
 
+def words_added(words, theme, added, watch):
+    kind, other = ("watch", "themes") if watch else ("themes", "watch")
+    merged = list(dict.fromkeys([*words[other].get(theme, []), *words[kind].get(theme, []), *added]))
+    if not merged:
+        raise Refused(f"단어가 없는 테마입니다: {theme}")
+    return {kind: {**words[kind], theme: merged}, other: {name: held for name, held in words[other].items() if name != theme}}
+
+
+def words_removed(words, theme, removed):
+    kind = next((kind for kind in WORD_KINDS if theme in words[kind]), None)
+    if kind is None:
+        raise Refused(f"단어 목록에 없는 테마입니다: {theme}")
+    unknown = sorted(set(removed) - set(words[kind][theme]))
+    if unknown:
+        raise Refused(f"{theme}에 없는 단어입니다: {', '.join(unknown)}")
+    left = [word for word in words[kind][theme] if word not in removed] if removed else []
+    return {**words, kind: {name: left if name == theme else held for name, held in words[kind].items() if name != theme or left}}
+
+
+def words_lines(words, themes):
+    index = word_index(words)
+    lines = [f"[{kind}] {theme}: {', '.join(words[kind][theme])}" for kind in WORD_KINDS for theme in words[kind] if not themes or theme in themes]
+    shared = [f"여러 테마가 쓰는 단어 {word}: {' | '.join(held)}" for word, held in index.items() if len(held) > 1 and (not themes or set(held) & set(themes))]
+    return lines + shared
+
+
+def run_words_show(args):
+    print("\n".join(words_lines(parse_words(read_words()["text"]), args.themes)) or "단어가 없습니다")
+
+
+def change_words(theme, changed):
+    before = read_words()["text"]
+    words = parse_words(before)
+    after = changed(words)
+    if after == words:
+        print("바뀐 것이 없습니다")
+        return
+    save_words(before, words_text(after))
+    print("\n".join(["서버에 저장했습니다", *(words_lines(after, [theme]) or [f"{theme}: 뺐습니다"])]))
+
+
+def run_words_add(args):
+    change_words(args.theme, lambda words: words_added(words, args.theme, args.words, args.watch))
+
+
+def run_words_remove(args):
+    change_words(args.theme, lambda words: words_removed(words, args.theme, args.words))
+
+
+def run_words_undo(args):
+    held = read_words()
+    if held["backup"] is None:
+        raise Refused("되돌릴 단어 목록이 없습니다")
+    save_words(held["text"], held["backup"])
+    print("바로 앞의 단어 목록으로 되돌렸습니다")
+
+
 def parser():
     root = argparse.ArgumentParser(description="매일 테마 검토: 준비, 제안, 승인, 저장, 공개")
     commands = root.add_subparsers(dest="command", required=True)
@@ -898,6 +1024,18 @@ def parser():
         command.set_defaults(run=run)
         if name == "publish":
             command.add_argument("--note", required=True)
+    words = commands.add_parser("words").add_subparsers(dest="words_command", required=True)
+    show = words.add_parser("show")
+    show.add_argument("themes", nargs="*")
+    show.set_defaults(run=run_words_show)
+    for name, run in (("add", run_words_add), ("remove", run_words_remove)):
+        change = words.add_parser(name)
+        change.add_argument("theme")
+        change.add_argument("words", nargs="*")
+        change.set_defaults(run=run)
+        if name == "add":
+            change.add_argument("--watch", action="store_true")
+    words.add_parser("undo").set_defaults(run=run_words_undo)
     return root
 
 

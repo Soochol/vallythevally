@@ -41,7 +41,21 @@ TR prepare
 
 승인 단계가 없으므로 확실한 것만 넣는다. 망설여지면 넣지 않고 보류로 알린다.
 
-기사가 쓰는 테마 이름이 `theme-words.json`에 없어 놓쳤으면 단어를 더한다. 우리 테마면 `themes`, 아직 없는 테마면 `watch`에 둔다.
+기사가 쓰는 테마 이름이 단어 목록에 없어 놓쳤으면 단어를 더한다. 목록은 서버에 있고 `TR words`로만 고친다. PR이나 배포는 필요 없다.
+
+```sh
+TR words show "원전"
+TR words add "원전" SMR 소형모듈원자로
+TR words add "초전도체" 초전도체 --watch
+TR words remove "원전" SMR
+TR words undo
+```
+
+- 우리 테마면 그대로, 아직 없는 테마면 `--watch`로 더한다.
+- 새 테마를 공개한 뒤 `TR words add "테마"`를 실행하면 `watch`에 있던 단어가 우리 테마로 옮겨진다.
+- 단어 없이 `remove`를 실행하면 그 테마의 단어를 모두 뺀다. 테마를 없앤 뒤에 쓴다.
+- 고친 단어는 `TR prepare --saved`를 다시 실행해야 요약과 번호에 반영된다. `register`와 `propose`는 마지막 `prepare`가 쓴 단어를 쓴다.
+- "제안만"인 실행에서는 단어를 고치지 않고 고칠 것을 알린다.
 
 ## 3. 등록
 
@@ -83,5 +97,6 @@ TR propose-delete "테마 이름" "다른 테마"
 ## 준비와 자료
 
 - 서버 주소는 `~/.config/vally/deploy.json`, 토큰은 `~/.config/vally/catalog-token`(권한 600)에서 스크립트가 읽는다. 토큰을 출력하거나 다른 곳에 적지 않는다. SSH 포워드는 스크립트가 열고 닫는다.
+- 단어 목록은 서버의 `~/vally-data/tikk-theme/theme-words.json`이고, 고치기 전 목록은 그 옆 `backups/`에 남는다.
 - 후보와 제안은 `~/.local/state/handoffs/vallythevally/<날짜>-tikk-theme/`에 남는다. 실제 시세가 들어 있으므로 저장소에 커밋하지 않는다.
 - 시험: `cd .claude/skills/tikk-theme/scripts && python3 -B -m unittest test_tikk_theme`
