@@ -1,5 +1,5 @@
-.chart-replay-bar { display:flex; flex:none; align-items:center; gap:var(--s1); height:var(--ctl-l); min-width:0; padding-inline:var(--s1) var(--s2); border-top:1px solid var(--line-subtle); background:var(--surface); color:var(--text-2); }
-.chart-replay-transport { display:inline-flex; flex:none; align-items:center; gap:var(--s0); }
+.chart-replay-bar { display:flex; flex:none; align-items:center; gap:var(--s0); height:var(--ctl-l); min-width:0; padding-inline:var(--s1) var(--s2); border-top:1px solid var(--line-subtle); background:var(--surface); color:var(--text-2); }
+.chart-replay-transport { display:inline-flex; flex:none; align-items:center; }
 .chart-replay-btn { display:inline-flex; flex:none; align-items:center; justify-content:center; width:var(--ctl-s); height:var(--ctl-s); padding:0; border-radius:var(--r-s); color:var(--text-2); cursor:pointer; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .chart-replay-btn:hover:not(:disabled) { background:var(--hover); color:var(--text); }
 .chart-replay-btn:disabled, .chart-replay-btn:disabled * { color:var(--text-off); cursor:not-allowed; }
@@ -14,7 +14,7 @@
 .chart-replay-time[data-gap="true"] { color:var(--danger); }
 .chart-replay-hint { min-width:0; overflow:hidden; text-overflow:ellipsis; font-family:var(--font-sans); font-size:var(--fs-xs); font-weight:500; color:var(--text-3); }
 .chart-replay-jump { position:absolute; inset:0; width:100%; height:100%; padding:0; border:1px solid var(--accent); border-radius:var(--r-s); background:var(--surface); color:var(--text); font:inherit; text-align:center; outline:none; }
-.chart-replay-archive { flex:none; font-size:var(--fs-xs); font-weight:600; color:var(--warning); white-space:nowrap; }
+.chart-replay-bar .replay-speed-trigger { width:calc(var(--s6) * 2 + var(--s1)); }
 .chart-replay-timeline-wrap { position:relative; flex:1 1 0; min-width:0; height:var(--ctl-m); }
 .chart-replay-timeline { position:relative; width:100%; height:100%; border-radius:var(--r-s); background:var(--raised); cursor:pointer; touch-action:none; }
 .chart-replay-timeline:focus-visible { outline:none; box-shadow:var(--ring-focus); }
@@ -30,5 +30,5 @@
 .chart-replay-fill-mark { flex:none; width:var(--s2); height:var(--s2); border:1px solid var(--surface); border-radius:var(--r-round); background:var(--up); }
 .chart-replay-fill-dot[data-sides="sell"] .chart-replay-fill-mark { background:var(--down); }
 .chart-replay-fill-dot[data-sides="both"] .chart-replay-fill-mark { background:linear-gradient(90deg, var(--up) 50%, var(--down) 50%); }
-.chart-replay-tip { position:absolute; bottom:calc(100% + var(--s0)); transform:translateX(-50%); padding:0 var(--s1); border-radius:var(--r-s); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-xs); white-space:nowrap; pointer-events:none; z-index:var(--z-pop); }
+.chart-replay-tip { position:absolute; bottom:calc(100% + var(--s0)); padding:0 var(--s1); border-radius:var(--r-s); background:var(--overlay); box-shadow:var(--shadow-s); color:var(--text); font-size:var(--fs-xs); white-space:nowrap; pointer-events:none; z-index:var(--z-pop); }
 @media (prefers-reduced-motion: reduce) { .chart-replay-btn { transition:none; } }

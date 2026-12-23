@@ -217,7 +217,7 @@ export function ReplayTimeline({ model }: { readonly model: ChartReplayModel }) 
         ))}
         <div ref={headRef} className="chart-replay-head" data-testid="chart-replay-head" hidden={currentSec === null} />
         {hover !== null && (
-          <div className="chart-replay-tip" data-testid="chart-replay-tip" style={{ left: percent(hover.ratio) }}>
+          <div className="chart-replay-tip" data-testid="chart-replay-tip" style={{ left: percent(hover.ratio), transform: `translateX(-${percent(hover.ratio)})` }}>
             {tipText}
           </div>
         )}
