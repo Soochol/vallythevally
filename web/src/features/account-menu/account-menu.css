@@ -77,8 +77,9 @@
 .acct-pop .acct-foot { margin: 0 calc(-1 * var(--s3)) calc(-1 * var(--s3)); }
 
 .acct-confirm-notices { display: flex; flex-direction: column; gap: var(--s2); }
-.acct-confirm-toggle { display: flex; flex-direction: column; padding-top: var(--s1); border-top: 1px solid var(--line-subtle); }
-.acct-confirm-toggle .ui-switch { font-size: var(--ctrl-fs-b); }
+.acct-confirm-toggle { display: flex; flex-direction: column; gap: var(--s1); padding: var(--s2) var(--s3); border-radius: var(--r-m); background: var(--raised); }
+.acct-confirm-toggle .ui-switch { color: var(--text); font-size: var(--ctrl-fs-b); font-weight: 500; }
+.acct-confirm-toggle p { margin: 0; white-space: normal; color: var(--text-2); font-size: var(--fs-s); }
 
 @media (width < 52rem) { .desktop-topbar .acct-menu-anchor { margin-inline-start: 0; } }
 

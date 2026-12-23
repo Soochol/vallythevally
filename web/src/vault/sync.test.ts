@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { fromBase64url, toBase64url } from "./bytes";
 import type { StoredKey } from "./store";
-import { kdfText, openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
+import { kdfText, openKeys, sealKeys } from "./sync";
+import { PASSWORD_MIN_BITS, passwordBits, passwordProblem, suggestPassphrase } from "./syncPassword";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -54,10 +55,28 @@ describe("비밀번호 규칙", () => {
     expect(passwordProblem(PASSWORD, ACCOUNT)).toBeNull();
   });
 
-  test("권하는 문장은 다섯 단어이고 그 자체로 규칙을 통과한다", () => {
-    const phrase = suggestPassphrase(() => Uint8Array.of(0, 1, 2, 3, 4));
-    expect(phrase.split("-")).toHaveLength(5);
-    expect(passwordProblem(phrase, ACCOUNT)).toBeNull();
+  test("추천 비밀번호는 바이트마다 다른 낱말을 고른 다섯 쌍이고 규칙을 통과한다", () => {
+    const pick = (modifier: number, noun: number) => suggestPassphrase((count) => Uint8Array.from({ length: count }, (_, index) => (index % 2 === 0 ? modifier : noun))).split("-")[0]!;
+    expect(new Set(Array.from({ length: 128 }, (_, index) => pick(index, 0))).size).toBe(128);
+    expect(new Set(Array.from({ length: 128 }, (_, index) => pick(0, index))).size).toBe(128);
+    for (let round = 0; round < 200; round++) {
+      const phrase = suggestPassphrase();
+      expect(phrase.split("-")).toHaveLength(5);
+      expect(passwordProblem(phrase, ACCOUNT), phrase).toBeNull();
+    }
+  });
+
+  test("낱말 다섯 개만 이은 예전 추천 비밀번호는 받지 않는다", () => {
+    expect(passwordProblem("하늘-고래-연필-기차-노래", ACCOUNT)).toContain("예전 추천");
+  });
+
+  test.each(["password1234567", "qwertyuiopasdfgh", "asdf1234asdf1234", "abcdefghijklmnop", "사랑해사랑해사랑해사랑해", "2026122420261224"])("추측하기 쉬운 %s는 길어도 받지 않는다", (password) => {
+    expect(passwordProblem(password, ACCOUNT)).toContain("추측하기 쉬운");
+  });
+
+  test.each(["vT9#kLq2!xWz7Rb4", "k7mq2xhdw9ptc4nz", "우리집마당에는감나무가셋"])("넉넉히 긴 %s는 받는다", (password) => {
+    expect(passwordBits(password)).toBeGreaterThanOrEqual(PASSWORD_MIN_BITS);
+    expect(passwordProblem(password, ACCOUNT)).toBeNull();
   });
 
   test("키 유도 설명 문자열이 서버의 서명 입력과 같은 모양이다", () => {

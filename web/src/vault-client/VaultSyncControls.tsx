@@ -15,7 +15,7 @@ import type { VaultClient } from "./client";
 import { LANE_APP_LABEL, LANE_BROWSER_LABEL } from "./directFeedCopy";
 import { FAILURE_TEXT } from "./failures";
 import { SyncResetDialog } from "./SyncResetDialog";
-import { fetchBlob, putBlob, rememberedVersion, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultSyncProblemText } from "./sync";
+import { fetchBlob, hasStrongPassword, putBlob, rememberedVersion, rememberStrongPassword, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultSyncProblemText } from "./sync";
 
 export { VAULT_SYNC_AUDIT_KEY };
 const VAULT_SYNC_SESSION_KEY = ["vault-sync", "session"] as const;
@@ -108,6 +108,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
         remember(owner, written.latest?.blob.version ?? null);
         return setProblem("다른 기기가 먼저 저장했습니다. 다시 누르면 그 버전 위에 저장합니다.");
       }
+      rememberStrongPassword(owner, reply.blob.version);
       remember(owner, reply.blob.version);
       setNote("암호화한 키를 서버에 저장했습니다.");
     });
@@ -127,6 +128,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
         if (reply.code === "wrong_password") setOfferReset(true);
         return setProblem(FAILURE_TEXT[reply.code]);
       }
+      if (reply.type === "result" && reply.strongPassword === true) rememberStrongPassword(owner, view.blob.version);
       remember(owner, view.blob.version);
       setNote("저장된 키를 이 기기로 불러왔습니다.");
     });
@@ -151,6 +153,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
   const other = version !== null ? (download.data ?? null) : null;
   const actionable = account !== null && !busy;
   const saved = version !== null;
+  const passwordUnproven = account !== null && version !== null && !hasStrongPassword(account, version);
   const keyCount = useKeyPresenceStore((state) => state.keys.length + state.appOnlyAccounts.length);
   const openReset = () => {
     setResetError(null);
@@ -209,6 +212,9 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
         <p className="text-s text-warning" data-testid="vault-sync-other-device">
           다른 기기가 {timeText(other.atMs)}에 암호화된 키를 불러왔습니다.
         </p>
+      ) : null}
+      {passwordUnproven ? (
+        <p className="text-s text-warning">서버에 저장한 키의 비밀번호가 약할 수 있습니다. ‘다시 저장’을 눌러 추천 비밀번호로 바꾸세요.</p>
       ) : null}
       {note ? <p className="text-s text-text-2">{note}</p> : null}
       {problem ? (

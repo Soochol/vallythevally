@@ -102,3 +102,23 @@ test("연결 그림은 저장 기록이 없으면 끊긴 선, 저장돼 있으�
   fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
 });
+
+test("비밀번호 강도를 모르는 저장에는 다시 저장하라고 안내하고, 강한 비밀번호로 확인되면 안내를 거둔다", async () => {
+  rememberVersion("acct-a", 3);
+  let strongPassword = false;
+  const opening = { request: async () => ({ type: "result", id: 1, status: { keys: 1, brokers: [], connected: false }, strongPassword }) } as unknown as VaultClient;
+  stubFetch((call) => {
+    if (call.pathname === "/v1/session") return session();
+    if (call.pathname === "/v1/audit") return { body: { records: [], cursor: 0, more: false, headSeq: 0, headHash: "" } };
+    return call.pathname === "/v1/vault-blob" ? { body: blob(3) } : undefined;
+  });
+  renderWithProviders(<VaultSyncControls client={opening} signer={signer} ready onStatus={() => {}} />);
+  await waitFor(() => expect(screen.getByTestId("vault-sync-status").textContent).toBe("저장됨 · v3"));
+  expect(screen.getByText(/비밀번호가 약할 수 있습니다/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "불러오기" }));
+  await screen.findByText("저장된 키를 이 기기로 불러왔습니다.");
+  expect(screen.getByText(/비밀번호가 약할 수 있습니다/)).toBeTruthy();
+  strongPassword = true;
+  fireEvent.click(screen.getByRole("button", { name: "불러오기" }));
+  await waitFor(() => expect(screen.queryByText(/비밀번호가 약할 수 있습니다/)).toBeNull());
+});

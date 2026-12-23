@@ -129,7 +129,7 @@ export type VaultReply =
   | { readonly type: "engine_port"; readonly version: number }
   | { readonly type: "engine_unavailable"; readonly reason: EngineUnavailableReason }
   | { readonly type: "public_ip"; readonly id: number; readonly ip: string }
-  | { readonly type: "result"; readonly id: number; readonly status: VaultStatus }
+  | { readonly type: "result"; readonly id: number; readonly status: VaultStatus; readonly strongPassword?: boolean }
   | { readonly type: "sync_sealed"; readonly id: number; readonly blob: VaultBlob; readonly status: VaultStatus }
   | { readonly type: "failed"; readonly id: number; readonly code: VaultFailure; readonly status: VaultStatus };
 

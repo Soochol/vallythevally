@@ -12,7 +12,7 @@ import { checkPublicIp } from "./engine/publicIp";
 import { startPageEngine } from "./engine/page";
 import { ENGINE_VERSION, parseCommand, VAULT_MAX_HEIGHT_PX, type DirectVaultCommand, type VaultBroker, type VaultReply, type VaultStatus, type VaultTheme, type VaultViewMode } from "./protocol";
 import { type AccountVaultStore, type DisabledKeyUpdate, HTS_ID_MAX, keyFingerprint, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
-import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
+import { openKeys, sealKeys } from "./sync";
 import { toBase64url } from "./bytes";
 
 const PASTE_BLOCKED_NOTICE = "붙여넣기가 막혀 있습니다. 칸을 누르고 Ctrl+V(⌘V)로 붙여 넣으세요.";
@@ -49,6 +49,10 @@ function keyProblem(key: StoredKey): string | null {
   if (!validAccountNo(key.broker, key.accountNo ?? "")) return "계좌번호는 입력 칸이 있는 증권사에만, 숫자 8자리-2자리로 넣어 주세요.";
   return null;
 }
+
+type PasswordRules = typeof import("./syncPassword");
+
+const loadPasswordRules = (): Promise<PasswordRules | null> => import("./syncPassword").catch(() => null);
 
 type PasswordResult = { readonly kind: "value"; readonly password: string } | { readonly kind: "cancelled" } | { readonly kind: "reset" };
 
@@ -347,7 +351,12 @@ export class Vault {
           return this.reply({ type: "failed", id: command.id, code: "storage_failed", status: this.status() });
         }
         if (initialKeys.length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
-        const answer = await this.askPassword("seal", account);
+        const rules = await loadPasswordRules();
+        if (rules === null) {
+          this.note.textContent = KEY_SEAL_FAILED;
+          return this.reply({ type: "failed", id: command.id, code: "seal_failed", status: this.status() });
+        }
+        const answer = await this.askPassword("seal", account, rules);
         if (answer.kind !== "value") return this.reply({ type: "failed", id: command.id, code: "cancelled", status: this.status() });
         const current = await this.resolveActiveAccount();
         if (current === null) {
@@ -380,7 +389,12 @@ export class Vault {
           this.clearRenderedKeys();
           return this.reply({ type: "failed", id: command.id, code: "not_signed_in", status: this.status() });
         }
-        const answer = await this.askPassword("open", account);
+        const rules = await loadPasswordRules();
+        if (rules === null) {
+          this.note.textContent = KEY_OPEN_FAILED;
+          return this.reply({ type: "failed", id: command.id, code: "open_failed", status: this.status() });
+        }
+        const answer = await this.askPassword("open", account, rules);
         if (answer.kind === "reset") {
           this.note.textContent = "서버 저장 초기화를 요청했습니다.";
           return this.reply({ type: "failed", id: command.id, code: "reset_requested", status: this.status() });
@@ -415,7 +429,7 @@ export class Vault {
         await this.refresh().catch(() => {});
         this.postVaultBroadcast({ type: "changed", reason: "key_saved", account });
         this.note.textContent = `키 ${opened.keys.length}개를 이 기기 금고에 되살렸습니다.`;
-        return this.reply({ type: "result", id: command.id, status: this.status() });
+        return this.reply({ type: "result", id: command.id, status: this.status(), strongPassword: rules.passwordProblem(answer.password, account) === null });
       }
       case "disconnect":
         return this.reply({ type: "result", id: command.id, status: this.status() });
@@ -492,7 +506,7 @@ export class Vault {
     }
   }
 
-  private askPassword(mode: "seal" | "open", account: string): Promise<PasswordResult> {
+  private askPassword(mode: "seal" | "open", account: string, rules: PasswordRules): Promise<PasswordResult> {
     this.cancelPrompt?.();
     return new Promise((resolve) => {
       const password = element("input", { type: "password", autocomplete: "new-password", spellcheck: false, ariaLabel: "동기화 비밀번호" });
@@ -514,12 +528,15 @@ export class Vault {
       const form = element("form", { className: "vault-form" }, element("label", {}, "동기화 비밀번호", password));
       if (mode === "seal") {
         const suggest = element("button", { type: "button", className: "vault-btn", onclick: () => {
-          const phrase = suggestPassphrase();
+          const phrase = rules.suggestPassphrase();
           password.value = phrase;
           confirm.value = phrase;
-          password.type = "text";
-        } }, "다섯 단어 문장 권하기");
-        form.append(element("label", {}, "비밀번호 확인", confirm), suggest);
+          problem.textContent = "";
+          suggested.textContent = `${phrase} · 비밀번호 관리자에 저장하거나 적어 두세요.`;
+        } }, "추천 비밀번호 넣기");
+        const suggested = element("p", { className: "vault-sync-suggested", role: "status" });
+        for (const input of [password, confirm]) input.addEventListener("input", () => { suggested.textContent = ""; });
+        form.append(element("label", {}, "비밀번호 확인", confirm), suggest, suggested);
       }
       form.append(problem, actions);
       if (mode === "open") {
@@ -530,7 +547,7 @@ export class Vault {
         event.preventDefault();
         const value = password.value;
         if (mode === "seal") {
-          const reason = passwordProblem(value, account) ?? (value === confirm.value ? null : "두 비밀번호가 다릅니다.");
+          const reason = rules.passwordProblem(value, account) ?? (value === confirm.value ? null : "두 비밀번호가 다릅니다.");
           if (reason !== null) {
             problem.textContent = reason;
             return;
@@ -544,7 +561,6 @@ export class Vault {
             { className: "vault-sync-warnings" },
             element("li", {}, "암호화한 키 목록이 서버에 저장됩니다."),
             element("li", {}, "비밀번호를 잊으면 서버에서도 복구할 수 없으며, 금고를 초기화하고 증권사 키를 다시 입력해야 합니다."),
-            element("li", {}, "비밀번호가 약하면 서버가 털렸을 때 풀릴 수 있습니다."),
           )
         : element("p", {}, "다른 기기에서 정한 동기화 비밀번호를 넣으세요. 틀려도 서버에는 아무것도 보내지 않습니다.");
       this.prompt.replaceChildren(element("h2", {}, mode === "seal" ? "키 암호화 서버 저장" : "저장된 키 불러오기"), warnings, form);

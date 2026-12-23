@@ -84,6 +84,8 @@ test("키 유무에 따라 키 삭제 토글이 숨겨지거나 꺼짐으로 보
   await expect(toggle).toHaveAttribute("aria-checked", "false");
   await expect(withKey).toContainText("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
   expect(await withKey.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  const hint = withKey.getByText("공용 PC에서는 켜세요.");
+  await expect.poll(() => hint.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("logout-confirm-with-key.png") });
 
   await withKey.getByRole("button", { name: "로그아웃", exact: true }).click();
