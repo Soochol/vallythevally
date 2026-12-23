@@ -75,8 +75,10 @@ for (const { view, path, width } of [
     if (folder) await main(page).screenshot({ path: `${folder}/heatmap-list-expected-${width}${view.includes("확대") ? "-zoom" : ""}.png` });
 
     scenario.live.emit({ type: "quotes", venue: "combined", quotes: pairQuotes("realtime") });
-    await expect(listRow(page, PAIRS[0].code)).not.toContainText("*");
-    expect(await columnsOf(page, PAIRS[0].code)).toBe(traded);
+    for (const { code } of PAIRS) {
+      await expect(listRow(page, code)).not.toContainText("*");
+      expect.soft(await columnsOf(page, code), `${code} traded columns`).toBe(traded);
+    }
   });
 }
 
