@@ -1,4 +1,4 @@
-import { effectiveRegularHours } from "../../api/directMarketRoute";
+import { effectiveRegularHours, MAX_PROGRAM_CURSOR_LENGTH } from "../../api/directMarketRoute";
 import type { InvestorUnit } from "../../api/generated/InvestorUnit";
 import type { Period } from "../../api/generated/Period";
 import type { Venue } from "../../api/generated/Venue";
@@ -163,10 +163,12 @@ export function parseMarketQuery(raw: unknown): EngineMarketQuery | null {
       return { type: "fundamentals", symbol };
     }
     case "program_trades": {
-      const { symbol, pages } = raw;
+      const { symbol, pages, cursor } = raw;
       if (!isStockSymbol(symbol)) return null;
       if (pages !== null && !isIntIn(pages, 1, 30)) return null;
-      return { type: "program_trades", symbol, pages };
+      if (cursor === undefined) return { type: "program_trades", symbol, pages };
+      if (typeof cursor !== "string" || cursor.length === 0 || cursor.length > MAX_PROGRAM_CURSOR_LENGTH) return null;
+      return { type: "program_trades", symbol, pages, cursor };
     }
     case "foreign_holdings": {
       const { symbol, from, to } = raw;

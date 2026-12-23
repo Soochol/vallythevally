@@ -319,6 +319,43 @@ test("당일 시세 REST 6종은 직결 준비 후 프론트도어 호출 0건�
   expect(frontDoor).toEqual([]);
 });
 
+const PROGRAM_PAGES = 6;
+
+function programPageAnswer(continueKey: string | undefined): ApiAnswer {
+  const index = continueKey === undefined ? 0 : Number(continueKey.replace("PRG-", ""));
+  const net = String(1000 - index * 100);
+  return {
+    ...(index + 1 < PROGRAM_PAGES ? { continueKey: `PRG-${index + 1}` } : {}),
+    body: JSON.stringify({
+      return_code: 0,
+      return_msg: "",
+      stk_tm_prm_trde_trnsn: [
+        { tm: `100${4 - Math.floor(index / 2)}${index % 2 === 0 ? "30" : "00"}`, cur_prc: "+201500", prm_sell_qty: "0", prm_buy_qty: net, prm_netprps_qty: `+${net}`, prm_sell_amt: "0", prm_buy_amt: net, prm_netprps_amt: `+${net}` },
+      ],
+    }),
+  };
+}
+
+test("프로그램 체결창은 직결에서도 커서로 이전 줄을 끝까지 이어 받는다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
+  await showDirectMeta(context, gateway);
+  kiwoom.apiAnswer = (request) => (request.apiId === "ka90008" ? programPageAnswer(request.continueKey) : makeSyntheticMarketAnswer(request));
+  setupLinkedChartLayout(scenario, "1m");
+  await bootDirectReady(page, kiwoom, owners);
+
+  const frontDoor: string[] = [];
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === `/api/symbols/${OTHER}/program-trades`) frontDoor.push(pathname);
+  });
+  await switchSymbol(page, OTHER);
+  await addWindow(page, /^프로그램 체결/);
+
+  await expect(page.getByTestId("program-window").getByText("10:02:00")).toBeVisible();
+  const continued = kiwoom.apiRequests.filter((request) => request.apiId === "ka90008").map((request) => request.continueKey);
+  expect(continued).toEqual([undefined, "PRG-1", "PRG-2", "PRG-3", "PRG-4", "PRG-5"]);
+  expect(frontDoor).toEqual([]);
+});
+
 test("과거 분봉·일주월봉·투자자·외국인·키움 테마는 직결로 키움 TR을 호출하고 프론트도어 호출은 0건이다", async ({ page, context, scenario, kiwoom, gateway, owners }) => {
   await showDirectMeta(context, gateway);
   kiwoom.apiAnswer = makeSyntheticMarketAnswer;
