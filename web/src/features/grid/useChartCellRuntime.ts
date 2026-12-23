@@ -17,6 +17,7 @@ import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
 import { serverNow, useServerClock } from "../../api/serverClock";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { useExpectedQuote } from "../../stores/liveExpected";
 import { useSymbolVi } from "../../stores/symbolVi";
 import { createReplayPointScheduler } from "../../replay/pointScheduler";
 import { PHONE_SCOPE_KEY, useReplayStore } from "../../stores/replay";
@@ -59,6 +60,7 @@ export interface ChartCellRuntimeOptions {
   readonly period: Period;
   readonly chartSettings: ChartSettings;
   readonly status: CellStatus;
+  readonly visible: boolean;
   readonly onOpenSearch: () => void;
 }
 
@@ -71,6 +73,7 @@ export function useChartCellRuntime({
   period,
   chartSettings,
   status,
+  visible,
   onOpenSearch,
 }: ChartCellRuntimeOptions) {
   const request = financialRequest(period, chartSettings);
@@ -80,6 +83,7 @@ export function useChartCellRuntime({
   const tickReplay = useTickReplayMatch(cellId, symbol);
   const replayFutureBars = useReplayFutureBars();
   const exploreKey = useExploreReplayKey(cellId, symbol);
+  const expected = useExpectedQuote(symbol, venue ?? "combined", visible && tickReplay === null);
 
   useEffect(() => {
     const section = sectionEl.current;
@@ -138,6 +142,10 @@ export function useChartCellRuntime({
   useEffect(() => {
     ctl.current?.setViTimes(viTimes);
   }, [viTimes, ctl]);
+
+  useEffect(() => {
+    ctl.current?.setExpectedQuote(expected);
+  }, [expected, ctl]);
 
   useEffect(() => {
     ctl.current?.setTheme(readThemeTokens());

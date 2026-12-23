@@ -281,6 +281,7 @@ export function PhoneStockChart({
     period,
     chartSettings,
     status,
+    visible: active && liveActive,
     onOpenSearch,
   });
 
