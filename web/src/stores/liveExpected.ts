@@ -11,9 +11,9 @@ import { useServerCalendarStore } from "../api/serverMode";
 import { daySummaryQueryKey, fetchDaySummary } from "../api/userData";
 import type { HubEvent } from "../feed/protocol";
 import { type ExpectedPrice, quoteAtExpected } from "../lib/expectedQuote";
-import { kstDay, kstDayStart } from "../lib/kst";
+import { kstDay } from "../lib/kst";
 import { isIndexCode } from "../lib/symbol";
-import { overlayQuote, type QuoteSource, supersedes } from "./daySummary";
+import { overlayQuote, type QuoteSource, supersedes, withoutQueryTime } from "./daySummary";
 
 type Channel = "quote" | "expected";
 
@@ -123,8 +123,6 @@ export class LiveExpected {
 export const liveExpected = new LiveExpected();
 
 const unfetched = (symbol: SymbolCode, venue: Venue): SymbolDaySummary => ({ symbol, venue, price: null, previousClose: null, open: null, high: null, low: null, volume: null, tradeValueWon: null, t: null });
-
-const withoutQueryTime = (summary: SymbolDaySummary): SymbolDaySummary => (summary.t === null || (summary.volume ?? 0) > 0 ? summary : { ...summary, t: kstDayStart(summary.t) });
 
 function lastTradeQuote(code: SymbolCode, venue: Venue, state: QuoteState | null, fetched: SymbolDaySummary | undefined): Quote | null {
   const summary = withoutQueryTime(fetched ?? unfetched(code, venue));
