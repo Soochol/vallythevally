@@ -327,6 +327,7 @@
 .hm-list-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-row); font-weight: 500; color: var(--text); }
 .hm-list-price { grid-area: 1 / 3; text-align: right; font-size: var(--fs-row); font-weight: 400; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hm-list-rate { grid-area: 1 / 4; text-align: right; font-size: var(--fs-row); font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+:is(.hm-list-row, .hm-zoom-cols)::before, :is(.hm-list-row, .hm-zoom-cols)::after, .hm-list-price, .hm-list-rate { text-rendering: geometricPrecision; }
 .hm-list-rate[data-side="up"] { color: var(--up); }
 .hm-list-rate[data-side="down"] { color: var(--down); }
 .hm-list-rate[data-side="flat"], .hm-list-rate[data-side="none"] { color: var(--text-2); font-weight: 400; }

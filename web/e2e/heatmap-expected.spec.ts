@@ -13,7 +13,7 @@ const quote = (rate: number, price: number) => ({ ...heatmapQuote("000660", { ra
 const PAIRS = [
   { code: "005930", price: 101_970, rate: 3, priceText: "101,970", rateText: "+3.00%", tradedText: "3,000억" },
   { code: "000660", price: 128_700, rate: 30, priceText: "128,700", rateText: "+30.00%", tradedText: "2,000억" },
-  { code: "028260", price: 1_287_000, rate: 30, priceText: "1,287,000", rateText: "+30.00%", tradedText: "500억" },
+  { code: "028260", price: 1_287_000, rate: 11.11, priceText: "1,287,000", rateText: "+11.11%", tradedText: "500억" },
 ] as const;
 const SHORT_THEME_CODE = "086520";
 
@@ -119,7 +119,7 @@ for (const { view, zoom, width, touch, density, tradedWidth } of [
         emit(pairQuotes(source));
         await expectSeparateNumbers(page, mark);
         if (!zoom) await expectShortColumns(page, SHORT_THEME_CODE, tradedWidth, moreWidth);
-        else if (density === "compact") await expectAlignedWithHead(page);
+        else await expectAlignedWithHead(page);
         await shoot(source);
       }
 
