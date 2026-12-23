@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { RankingFigures } from "../../api/generated/RankingFigures";
 import type { RankingRow } from "../../api/generated/RankingRow";
-import { columnsFor, placesOf, rankingLine, fitRankingParts, type RankingPart } from "./rankingColumns";
+import { columnsFor, rankingLine, fitRankingParts, type RankingPart } from "./rankingColumns";
 import { startRanking } from "./rankingChoices";
 import { RANKING_KINDS } from "../../layout/windows/rankingKinds";
 
@@ -55,61 +55,50 @@ test("등락 값은 부호로 up·down을 가르고 값이 없으면 대시다",
   expect(columnsFor(startRanking("tradeAmount", common))[2]!.cell(row({ kind: "netAmounts", net: 1, buy: 1, sell: 1 })).text).toBe("—");
 });
 
-test("순위 변동은 올랐으면 ▲n, 내렸으면 ▼n, 같으면 –이고 변동이 없는 순위는 보이지 않는다", () => {
-  const traded = (placesGained: number | null) => row({ kind: "tradeAmount", tradeAmount: 1, volume: 1, placesGained });
-  expect(placesOf(traded(3))).toEqual({ text: "▲3", tone: "up" });
-  expect(placesOf(traded(-2))).toEqual({ text: "▼2", tone: "down" });
-  expect(placesOf(traded(0))).toEqual({ text: "–", tone: "flat" });
-  expect(placesOf(traded(null))).toEqual({ text: "–", tone: "flat" });
-  expect(placesOf(row({ kind: "mostViewed", referencePrice: 1, changeFromReferenceRate: 1, placesGained: 5 }))?.text).toBe("▲5");
-  expect(placesOf(row({ kind: "turnover", turnoverRate: 1, volume: 1 }))).toBeNull();
-});
-
 const lineOf = (kind: Parameters<typeof startRanking>[0]) => {
-  const { price, rate, change, basis } = rankingLine(startRanking(kind, common));
-  return [price, rate, change, basis].map((column) => column?.label ?? null);
+  const { price, basis, support } = rankingLine(startRanking(kind, common));
+  return [price, basis, support].map((column) => column?.label ?? null);
 };
 
-test("순위 행은 현재가와 등락률을 오른쪽에, 그 순위의 기준값을 종목명 아래에 둔다", () => {
-  expect(lineOf("tradeAmount")).toEqual(["현재가", "등락률", null, "거래대금"]);
-  expect(lineOf("tradeVolume")).toEqual(["현재가", "등락률", null, "거래량"]);
-  expect(lineOf("turnover")).toEqual(["현재가", "등락률", null, "회전율"]);
-  expect(lineOf("volumeSurge")).toEqual(["현재가", "등락률", null, "급증률"]);
-  expect(lineOf("investorNetBuy")).toEqual(["현재가", "등락률", null, "순매수"]);
-  expect(lineOf("program")).toEqual(["현재가", "등락률", null, "순매수"]);
-  expect(lineOf("creditRatio")).toEqual(["현재가", "등락률", null, "신용비율"]);
+test("순위 행은 현재가를 종목명 아래에, 그 순위의 기준값과 등락률을 오른쪽에 둔다", () => {
+  expect(lineOf("tradeAmount")).toEqual(["현재가", "거래대금", "등락률"]);
+  expect(lineOf("tradeVolume")).toEqual(["현재가", "거래량", "등락률"]);
+  expect(lineOf("turnover")).toEqual(["현재가", "회전율", "등락률"]);
+  expect(lineOf("volumeSurge")).toEqual(["현재가", "급증률", "등락률"]);
+  expect(lineOf("investorNetBuy")).toEqual(["현재가", "순매수", "등락률"]);
+  expect(lineOf("program")).toEqual(["현재가", "순매수", "등락률"]);
+  expect(lineOf("creditRatio")).toEqual(["현재가", "신용비율", "등락률"]);
 });
 
-test("기준이 등락률인 순위는 종목명 아래를 비우고, 등락률이 없는 순위는 현재가만 오른쪽에 둔다", () => {
-  expect(lineOf("gainers")).toEqual(["현재가", "등락률", "전일대비", null]);
+test("기준이 등락률인 순위는 그 아래에 전일대비를 두고, 곁들일 값이 없는 순위는 기준값만 오른쪽에 둔다", () => {
+  expect(lineOf("gainers")).toEqual(["현재가", "등락률", "전일대비"]);
   expect(lineOf("losers")).toEqual(lineOf("gainers"));
-  expect(lineOf("expected")).toEqual(["예상체결가", "예상 등락률", null, null]);
-  expect(lineOf("mostViewed")).toEqual(["기준 시점 가격", "기준가 대비", null, null]);
-  expect(lineOf("foreignStreak")).toEqual(["현재가", null, null, "합계"]);
-  expect(lineOf("bidAskBalance")).toEqual(["현재가", null, null, "순매수잔량"]);
+  expect(lineOf("expected")).toEqual(["예상체결가", "예상 등락률", null]);
+  expect(lineOf("mostViewed")).toEqual(["기준 시점 가격", "기준가 대비", null]);
+  expect(lineOf("foreignStreak")).toEqual(["현재가", "합계", null]);
+  expect(lineOf("bidAskBalance")).toEqual(["현재가", "순매수잔량", null]);
 });
 
 test("13종 순위 모두 행에 못 싣는 값은 빠짐없이 나머지로 남는다", () => {
   for (const kind of RANKING_KINDS) {
     const ranking = startRanking(kind, common);
-    const { price, rate, change, basis, rest } = rankingLine(ranking);
-    const keys = [price, rate, change, basis, ...rest].flatMap((column) => (column ? [column.key] : []));
+    const { price, basis, support, rest } = rankingLine(ranking);
+    const keys = [price, basis, support, ...rest].flatMap((column) => (column ? [column.key] : []));
     expect(keys.toSorted()).toEqual(columnsFor(ranking).map((column) => column.key).toSorted());
   }
 });
 
-const ALL_PARTS: readonly RankingPart[] = ["mark", "rank", "quote", "change"];
+const ALL_PARTS: readonly RankingPart[] = ["rank", "mark", "quote"];
 
-test("순위 행은 좁아질수록 등락 금액, 글자 원, 순위 번호, 현재가 차례로 빼고 종목명 64px을 지킨다", () => {
-  expect(fitRankingParts(ALL_PARTS, 370)).toEqual(["mark", "rank", "quote", "change"]);
-  expect(fitRankingParts(ALL_PARTS, 369)).toEqual(["mark", "rank", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 248)).toEqual(["mark", "rank", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 247)).toEqual(["rank", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 209)).toEqual(["quote"]);
+test("순위 행은 좁아질수록 글자 원, 순위 번호, 기준값 차례로 빼고 종목명 64px을 지킨다", () => {
+  expect(fitRankingParts(ALL_PARTS, 246)).toEqual(["rank", "mark", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 245)).toEqual(["rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 208)).toEqual(["rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 207)).toEqual(["quote"]);
   expect(fitRankingParts(ALL_PARTS, 171)).toEqual([]);
 });
 
 test("밀도의 좌우 여백이 넓으면 그만큼 일찍 뺀다", () => {
-  expect(fitRankingParts(ALL_PARTS, 381, 18)).toEqual(["mark", "rank", "quote"]);
-  expect(fitRankingParts(ALL_PARTS, 382, 18)).toEqual(["mark", "rank", "quote", "change"]);
+  expect(fitRankingParts(ALL_PARTS, 257, 18)).toEqual(["rank", "quote"]);
+  expect(fitRankingParts(ALL_PARTS, 258, 18)).toEqual(["rank", "mark", "quote"]);
 });

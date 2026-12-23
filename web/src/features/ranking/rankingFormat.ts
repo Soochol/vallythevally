@@ -32,8 +32,3 @@ export const signedEokCell = (won: number): Cell => ({ text: signedEok(won), ton
 export const signedSharesCell = (shares: number): Cell => ({ text: signedShares(shares), tone: toneOf(shares) });
 export const signedWonCell = (won: number): Cell => ({ text: withSign(won, formatPrice(Math.abs(won), false)), tone: toneOf(won) });
 export const percentCell = (rate: number): Cell => plain(`${twoDecimals.format(rate)}%`);
-
-export function placesGained(places: number | null): Cell {
-  if (places === null || places === 0) return { text: "–", tone: "flat" };
-  return places > 0 ? { text: `▲${places}`, tone: "up" } : { text: `▼${-places}`, tone: "down" };
-}

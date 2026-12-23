@@ -128,15 +128,13 @@ function RankingBody({ id, ranking }: { id: WindowId; ranking: Ranking }) {
       </div>
       {feedActive && page !== null && (
         <footer className="rk-foot" data-testid="ranking-foot">
-          <span className="rk-source" title={sourceLabel || undefined}>
-            {page.rows.length === 0 ? EMPTY_FOOT_TEXT : `${page.rows[page.rows.length - 1]?.rank ?? 0}위까지`}
+          <span className="rk-source" title={sourceLabel || undefined} data-testid={page.end && page.rows.length > 0 ? "ranking-end" : undefined}>
+            {page.rows.length === 0 ? EMPTY_FOOT_TEXT : page.end ? `모두 ${page.rows.length}종목` : `${page.rows[page.rows.length - 1]?.rank ?? 0}위까지`}
           </span>
           {page.hidden > 0 && <span className="rk-hidden" data-testid="ranking-hidden" title={`목록에 없거나 뺀 종목 ${page.hidden}개`}>{`뺀 종목 ${page.hidden}`}</span>}
           {feed.failure !== null && <span className="rk-failure" role="status" data-testid="ranking-failure">받지 못함 · {feed.failure}</span>}
           <span className="rk-grow" />
-          {page.rows.length === 0 ? null : page.end ? (
-            <span className="rk-foot-note" data-testid="ranking-end" title={`마지막 순위입니다 · 모두 ${page.rows.length}종목`}>마지막 순위입니다 · 모두 {page.rows.length}종목</span>
-          ) : page.limited ? (
+          {page.rows.length === 0 || page.end ? null : page.limited ? (
             <span className="rk-foot-note" data-testid="ranking-limited" title={`한 창에서는 ${page.rows.length}위까지만 받습니다`}>한 창에서는 {page.rows.length}위까지만 받습니다</span>
           ) : (
             <button type="button" className="btn btn-sm" data-testid="ranking-more" disabled={feed.loadingMore} aria-busy={feed.loadingMore} onClick={feed.more}>
