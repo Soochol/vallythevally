@@ -11,9 +11,9 @@ const watched = (scenario: Scenario, code: string) => scenario.live.messages.som
 const quote = (rate: number, price: number) => ({ ...heatmapQuote("000660", { rate, traded: 200_000 }, "realtime"), price });
 
 const PAIRS = [
-  { code: "005930", price: 101_970, rate: 3, priceText: "101,970", rateText: "+3.00%" },
-  { code: "000660", price: 128_700, rate: 30, priceText: "128,700", rateText: "+30.00%" },
-  { code: "028260", price: 1_287_000, rate: 30, priceText: "1,287,000", rateText: "+30.00%" },
+  { code: "005930", price: 101_970, rate: 3, priceText: "101,970", rateText: "+3.00%", tradedText: "3,000억" },
+  { code: "000660", price: 128_700, rate: 30, priceText: "128,700", rateText: "+30.00%", tradedText: "2,000억" },
+  { code: "028260", price: 1_287_000, rate: 30, priceText: "1,287,000", rateText: "+30.00%", tradedText: "500억" },
 ] as const;
 const SHORT_THEME_CODE = "086520";
 
@@ -32,6 +32,7 @@ const rowBoxes = (page: Page, code: string) =>
       range.selectNodeContents(row.querySelector(selector)!);
       return edges(range.getBoundingClientRect());
     };
+    const more = row.querySelector(".hm-list-row-more");
     return {
       row: edges(row.getBoundingClientRect()),
       name: cellOf(".hm-list-name"),
@@ -40,13 +41,16 @@ const rowBoxes = (page: Page, code: string) =>
       chip: cellOf(".hm-list-rate"),
       rate: inkOf(".hm-list-rate"),
       traded: cellOf(".hm-list-traded"),
+      tradedInk: inkOf(".hm-list-traded"),
+      more: more && edges(more.getBoundingClientRect()),
     };
   });
 
 async function expectSeparateNumbers(page: Page, mark: "" | "*") {
-  for (const { code, priceText, rateText } of PAIRS) {
+  for (const { code, priceText, rateText, tradedText } of PAIRS) {
     await expect(listRow(page, code).locator(".hm-list-price")).toHaveText(`${priceText}${mark}`);
     await expect(listRow(page, code).locator(".hm-list-rate")).toHaveText(`${rateText}${mark}`);
+    await expect(listRow(page, code).locator(".hm-list-traded")).toHaveText(tradedText);
   }
   for (const { code, priceText, rateText } of PAIRS) {
     const boxes = await rowBoxes(page, code);
@@ -58,6 +62,7 @@ async function expectSeparateNumbers(page: Page, mark: "" | "*") {
     expect.soft(boxes.chip.right - boxes.rate.right, `${label} rate inside chip right`).toBeGreaterThanOrEqual(0);
     expect.soft(boxes.traded.left - boxes.chip.right, `${label} chip to traded`).toBeGreaterThanOrEqual(0);
     expect.soft(boxes.row.right - boxes.traded.right, `${label} traded inside row`).toBeGreaterThanOrEqual(0);
+    expect.soft((boxes.more?.left ?? boxes.row.right) - boxes.tradedInk.right, `${label} traded ink inside ${boxes.more ? "more button" : "row"}`).toBeGreaterThanOrEqual(0);
   }
 }
 
@@ -86,6 +91,7 @@ for (const { view, zoom, width, touch, density, tradedWidth } of [
   { view: "확대 목록", zoom: true, width: 1280, touch: false, density: "compact", tradedWidth: 42 },
   { view: "좁은 확대 목록", zoom: true, width: 800, touch: false, density: "compact", tradedWidth: 42 },
   { view: "터치 확대 목록", zoom: true, width: 1920, touch: true, density: "compact", tradedWidth: 42 },
+  { view: "여유 밀도 확대 목록", zoom: true, width: 1280, touch: false, density: "spacious", tradedWidth: 42 },
 ] as const) {
   test.describe(view, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: touch });
@@ -112,8 +118,8 @@ for (const { view, zoom, width, touch, density, tradedWidth } of [
       for (const [source, mark] of [["realtime", ""], ["expected", "*"]] as const) {
         emit(pairQuotes(source));
         await expectSeparateNumbers(page, mark);
-        if (zoom) await expectAlignedWithHead(page);
-        else await expectShortColumns(page, SHORT_THEME_CODE, tradedWidth, moreWidth);
+        if (!zoom) await expectShortColumns(page, SHORT_THEME_CODE, tradedWidth, moreWidth);
+        else if (density === "compact") await expectAlignedWithHead(page);
         await shoot(source);
       }
 
