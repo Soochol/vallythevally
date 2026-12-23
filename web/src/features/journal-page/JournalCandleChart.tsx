@@ -220,6 +220,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   const settingDataRef = useRef(false);
   const hasOlderRef = useRef(false);
   const reachingEntryRef = useRef(false);
+  const drawnCutRef = useRef(replayCutTime);
   const tokensRef = useRef<ThemeTokens>(readThemeTokens());
 
   const shownTrades = useMemo(
@@ -280,6 +281,12 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       bars: barsRef.current,
       hasOlder: hasOlderRef.current,
     }));
+  };
+
+  const focusTrades = () => {
+    const chart = chartRef.current;
+    if (!chart || barsRef.current.length === 0) return;
+    chart.timeScale().setVisibleLogicalRange(computeTradeFocusRange(barsRef.current, propsRef.current.trades, propsRef.current.tf, hasOlderRef.current));
   };
 
   const clearChartData = () => {
@@ -393,8 +400,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     }
 
     if (shiftLogicalBy === null && bars.length > 0) {
-      const focus = computeTradeFocusRange(bars, curTrades, curTf, hasOlderRef.current);
-      chart.timeScale().setVisibleLogicalRange(focus);
+      focusTrades();
       updateLegendForIndex(defaultLegendIndex(bars, curTrades, curTf));
     }
     requestAnimationFrame(() => {
@@ -574,9 +580,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
         if (disposed) return;
         reachingEntryRef.current = false;
         if (chartRef.current && barsRef.current.length > 0) {
-          chartRef.current.timeScale().setVisibleLogicalRange(
-            computeTradeFocusRange(barsRef.current, propsRef.current.trades, propsRef.current.tf, hasOlderRef.current),
-          );
+          focusTrades();
           requestAnimationFrame(() => {
             if (!disposed) ensureOlderCover();
           });
@@ -724,6 +728,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   useEffect(() => {
     const chart = chartRef.current;
     const bars = barsRef.current;
+    if (drawnCutRef.current === replayCutTime) return;
+    drawnCutRef.current = replayCutTime;
     if (!chart || bars.length === 0 || barsTfRef.current !== tf) return;
     const range = chart.timeScale().getVisibleLogicalRange();
     settingDataRef.current = true;
@@ -737,8 +743,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   }, [replayCutTime]);
 
   useEffect(() => {
-    if (resetTick === 0 || !chartRef.current || barsRef.current.length === 0) return;
-    chartRef.current.timeScale().setVisibleLogicalRange(computeTradeFocusRange(barsRef.current, trades, tf, hasOlderRef.current));
+    if (resetTick !== 0) focusTrades();
   }, [resetTick, trades, tf]);
 
   const tfName = JOURNAL_TFS.find((entry) => entry.tf === tf)?.label ?? tf;
@@ -752,10 +757,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       data-period={period}
       data-trade-count={trades.length}
       data-marker-mode="minimal"
-      onDoubleClick={() => {
-        if (!chartRef.current || barsRef.current.length === 0) return;
-        chartRef.current.timeScale().setVisibleLogicalRange(computeTradeFocusRange(barsRef.current, trades, tf, hasOlderRef.current));
-      }}
+      onDoubleClick={focusTrades}
     >
       <div ref={hostRef} className="jrn-chart-host" />
       {legend !== null && (

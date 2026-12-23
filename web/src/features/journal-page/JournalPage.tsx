@@ -1,3 +1,4 @@
+import { PATTERN_CONDITIONS } from "./journalPatternConditions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
@@ -282,7 +283,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
     historyEnabled && patternRequested && historyData !== undefined && !historyFetching && pendingFromServer === 0,
   );
   const patternReadings = useMemo(
-    () => buildPatternReadings(allTrades, demoMode ? [] : (contextsQuery.data?.items ?? [])),
+    () => demoMode ? new Map(allTrades.map((t, i) => [t.id, { context: { daily: { state: "measured", prevClose: 100 }, size: { state: "measured", marketCapWon: 5e12, avgValueWon20d: 2e10 }, volume: { state: "measured", intradayState: "measured", volumeToEntry: 2, prevVolumeToSameTime: 1, prevVolume: 1, avgVolume20d: 1, valueRankToEntry: 1 + (i % 300) }, market: { state: "measured", intradayState: "measured", indexChangePctAtEntry: (i % 5) - 2 }, intraday: { state: "measured", highToEntry: t.avgBuy * 1.02, lowToEntry: t.avgBuy * 0.98 }, flow: { state: "measured", programNetWonToEntry: ((i % 9) - 4) * 1e8, valueWonToEntry: 1e10 }, book: { state: "symbol_not_collected", asks: [], bids: [] }, price: t.avgBuy }, bins: new Map(PATTERN_CONDITIONS.map((c, k) => [c.id, c.bins[(i * (k + 3) + k) % c.bins.length]!])) } as never])) : buildPatternReadings(allTrades, contextsQuery.data?.items ?? []),
     [allTrades, demoMode, contextsQuery.data?.items],
   );
   const patternIndex = useMemo(() => patternIndexOf(patternReadings), [patternReadings]);
@@ -307,14 +308,14 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
   );
 
   const patternStatus: PatternStatus = demoMode
-    ? "demo"
+    ? "ready"
     : contextsQuery.isError
       ? "error"
       : contextsQuery.data === undefined
         ? "loading"
         : "ready";
 
-  const patternUnavailable = patternStatus === "error" || patternStatus === "demo";
+  const patternUnavailable = patternStatus === "error";
   useEffect(() => {
     if (patternUnavailable && filters.pattern !== null) clearFilter("pattern");
   }, [patternUnavailable, filters.pattern, clearFilter]);

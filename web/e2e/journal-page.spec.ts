@@ -1009,6 +1009,8 @@ test("이렇게 했다면은 규칙의 효과를 다시 계산해 저장하고, 
 test("다시 보기는 앞으로의 봉을 가리고 그 자리의 손익을 보여 주며 닫으면 돌아온다", async ({ page, context, scenario, kiwoom, gateway }) => {
   await setupDirectJournal(page, context, scenario, kiwoom, gateway, [], JOURNAL_NOW);
   await page.getByTestId("journal-enable-demo").click();
+  const chart = page.getByTestId("journal-candle-chart");
+  await expect.poll(async () => Number(await chart.getAttribute("data-visible-from"))).toBeGreaterThanOrEqual(-1);
   const replay = page.getByTestId("journal-replay");
   await replay.getByTestId("journal-replay-play").click();
   await expect(replay.getByTestId("journal-replay-play")).toHaveText("❚❚ 멈춤");
