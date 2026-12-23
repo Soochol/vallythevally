@@ -54,7 +54,8 @@ FEATURE_SPEC_PREFIXES = {
     "jump": ("chart-tools", "win-bar-jump"),
     "key-wizard": ("key-wizard", "setup-wizard", "direct-"),
     "landing": ("landing", "onboarding", "public-"),
-    "layouts": ("win-layouts", "win-manage", "restore"),
+    "layouts": ("win-layouts", "win-manage", "restore", "workspace-overview"),
+    "overview": ("workspace-overview", "win-layouts", "win-manage", "win-multi", "open-windows", "win-journey", "page-rail"),
     "list": ("watchlist", "screener"),
     "market-page": ("market-page", "market-rrg", "quote-"),
     "market-window": ("market-window", "market-windows", "mw-render"),
@@ -102,7 +103,7 @@ FEATURE_SPEC_PREFIXES = {
     "venue": ("venue-",),
     "watch": ("watch", "watchlist", "venue-watch"),
     "whale": ("win-whale", "public-whale"),
-    "workspace": ("win-canvas", "win-layouts", "win-manage", "win-multi", "win-link", "win-shell", "win-head-controls", "win-add-palette", "win-arrangement-undo", "win-dock-tabs", "window-density", "window-steps", "open-windows", "pane-merge-dnd"),
+    "workspace": ("win-canvas", "win-layouts", "win-manage", "win-multi", "win-link", "win-shell", "win-head-controls", "win-add-palette", "win-arrangement-undo", "win-dock-tabs", "window-density", "window-steps", "open-windows", "pane-merge-dnd", "workspace-overview"),
 }
 
 CHART_SUBDIR_PREFIXES = {

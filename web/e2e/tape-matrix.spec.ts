@@ -6,6 +6,7 @@ import { undoLatestToast } from "./fixtures/toasts";
 import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, firstChart, fixedWait, pollSaved, test, type Scenario, saveLayout } from "./harness";
 import { BASE, pinQuote, snapshot } from "./order-window";
 import { ALL_DENSITIES, applyDensity } from "./window-probes";
+import { addWindow } from "./workspace-overview";
 
 const CODES = ["005930", "000660", "086520", "005935", "035420", "035720"] as const;
 const TAPE_ID = "tape_matrix";
@@ -78,8 +79,7 @@ async function sizeWindow(page: Page, width: number, height: number) {
 test("새 호가 미니 그리드 창은 빈 호가창 2×2로 열리고 단수·열 수·그룹·종목 추가·편집 단추가 없다", async ({ page, scenario }) => {
   stubBooks(scenario);
   await page.goto("/");
-  await page.getByRole("button", { name: "창 더하기", exact: true }).click();
-  await page.getByRole("menuitem", { name: "호가 미니 그리드" }).click();
+  await addWindow(page, "호가 미니 그리드");
 
   const win = tapeWindow(page);
   await expect(win).toBeVisible();

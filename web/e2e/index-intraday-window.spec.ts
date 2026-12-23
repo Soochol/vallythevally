@@ -7,6 +7,7 @@ import type { LinkColor } from "../src/api/generated/LinkColor";
 import type { Quote } from "../src/api/generated/Quote";
 import { canvasWidthAt } from "./canvas-width";
 import { cell, DEFAULT_LAYOUT_ID, expect, withFirstChart, pollSaved, test, type Scenario } from "./harness";
+import { addWindow } from "./workspace-overview";
 
 test.use({ clockStart: "20261109103000" });
 
@@ -75,8 +76,7 @@ function registerIndexBars(
 }
 
 async function openIndexIntradayWindow(page: Page) {
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^지수 당일/ }).click();
+  await addWindow(page, /^지수 당일/);
   const win = page.locator("[data-index-intraday-window]").first();
   await expect(win).toBeVisible();
   return win;

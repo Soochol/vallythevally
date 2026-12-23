@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { Layout } from "../src/api/generated/Layout";
 import { parseChartSettings } from "../src/chart/settings";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, firstChart, pollSaved, test, withFirstChart, type Scenario, saveLayout } from "./harness";
+import { addWindow } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100030", viewport: { width: 1440, height: 900 } });
 
@@ -45,8 +46,7 @@ test("차트 창 머리는 종목 이름과 우측 상단 차트 설정 톱니 �
   await expect(side.getByRole("button", { name: "차트 설정 패널", exact: true })).toHaveCount(0);
   await expect(cell(page).locator("[data-chart-settings-open]")).toHaveCount(0);
 
-  await toolbar(page).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^차트/ }).click();
+  await addWindow(page, /^차트/);
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(chartFrame(page).locator("[data-window-header]")).toHaveAccessibleName("차트 1 창 머리");
   await expect(page.getByRole("group", { name: "차트 2 창 머리", exact: true })).toBeVisible();

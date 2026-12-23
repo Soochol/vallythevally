@@ -327,10 +327,10 @@ test("걸린 키를 누르면 오른쪽에 동작 이름이 나오고 빈 키는
 
 test("그림에 없는 키에 걸린 동작은 개수로 알린다", () => {
   const { client } = mountHotkeys();
-  expect(screen.getByRole("status").textContent).toContain("그림에 없는 키 1개");
-  act(() => useUiStore.getState().setHotkeys({ "period:1m": ["Digit1", "Home"] }));
   expect(screen.getByRole("status").textContent).toContain("그림에 없는 키 2개");
-  act(() => useUiStore.getState().setHotkeys({ watchRemove: [] }));
+  act(() => useUiStore.getState().setHotkeys({ "period:1m": ["Digit1", "Home"] }));
+  expect(screen.getByRole("status").textContent).toContain("그림에 없는 키 3개");
+  act(() => useUiStore.getState().setHotkeys({ watchRemove: [], overview: [] }));
   expect(screen.getByRole("status").textContent).not.toContain("그림에 없는 키");
   client.clear();
 });

@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { cell, chartPeriods, expect, test } from "./harness";
+import { layoutTrigger } from "./workspace-overview";
 
 const SCREENS = path.resolve("../target/ux-screens");
 
@@ -57,13 +58,9 @@ test("옆 막대는 선 없이 36px 항목을 쌓고 누른 소통 판 항목만
   expect(active.background).not.toBe(resting.background);
 });
 
-test("작업 영역 조작은 테두리 상자가 없고 창 더하기만 면 버튼이다", async ({ page }) => {
+test("상단 바에는 작업 영역 조작이 없고 옆 막대의 차트 단추가 레이아웃을 맡는다", async ({ page }) => {
   const bar = await openWorkspace(page);
-  const cluster = bar.getByRole("group", { name: "작업영역" });
-  expect(await paint(cluster)).toMatchObject({ top: "0px", left: "0px" });
-  const add = await paint(bar.getByRole("button", { name: "창 더하기", exact: true }));
-  const open = await paint(bar.getByRole("button", { name: /^열린 창/ }));
-  expect(open.left).toBe("0px");
-  expect(add.left).toBe("0px");
-  expect(add.background).not.toBe(open.background);
+  await expect(bar.getByRole("button", { name: /^(레이아웃:|열린 창|창 더하기)/ })).toHaveCount(0);
+  await expect(layoutTrigger(page)).toHaveAttribute("aria-current", "page");
+  expect((await paint(layoutTrigger(page))).height).toBe(36);
 });

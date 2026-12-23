@@ -1,9 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 import { canvasWindow, expect, openChart, test, windowHeaderById } from "./harness";
+import { layoutTrigger } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
-const topbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 const restPointer = (page: Page) => page.mouse.move(720, 4);
 
 async function boxOf(locator: Locator) {
@@ -19,10 +19,8 @@ test("첫 화면은 차트 왼쪽, 관심종목·스크리너 오른쪽 위·아
   expect(screener.x).toBe(watchlist.x);
   expect(screener.width).toBe(watchlist.width);
   expect(screener.y).toBeGreaterThan(watchlist.y + watchlist.height);
-  const chip = topbar(page).getByRole("button", { name: /^열린 창 \d+/ });
-  await expect(chip).toHaveAccessibleName(/^열린 창 3/);
-  await expect(chip.locator(".ow-chip-warn")).toHaveCount(0);
-  await expect(topbar(page).getByRole("button", { name: /^레이아웃:/ }).locator(".ws-dot")).toHaveCount(0);
+  await expect(layoutTrigger(page)).toHaveAccessibleDescription("열린 창 3");
+  await expect(layoutTrigger(page).locator(".rail-layout-dot")).toHaveCount(0);
   const newScreen = canvasWindow(page, "screener").getByRole("button", { name: "새 조건식", exact: true });
   await expect(newScreen).toBeVisible();
   await expect(newScreen).toHaveClass(/\bbtn-line\b/);

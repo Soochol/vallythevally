@@ -40,6 +40,6 @@ export function focusAfterClose(active: WindowId) {
     revealTab(tab);
     if (exposed(tab)) { focusWithoutActivation(tab); return; }
   }
-  const add = document.querySelector<HTMLElement>('button[aria-label="창 더하기"]');
+  const add = document.querySelector<HTMLElement>("[data-layout-trigger]");
   if (add && exposed(add)) focusWithoutActivation(add);
 }

@@ -2,6 +2,8 @@ import { useRefetchNamesOnConnect } from "./session/refetchNamesOnConnect";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { useCommunityLiveSync } from "./features/community/useCommunityLiveSync";
+import { preloadWorkspaceOverview } from "./features/overview/preload";
+import { WorkspaceStage } from "./features/overview/WorkspaceStage";
 import { PageRail } from "./features/page-rail/PageRail";
 import { PageStage, type StagePageId } from "./features/page-rail/PageStage";
 import { preloadShellDialogs, RouteShell } from "./features/shell/RouteShell";
@@ -37,7 +39,6 @@ import { useSelectionStore } from "./stores/selection";
 import { useUiStore } from "./stores/ui";
 import { DrawingToolbar } from "./features/drawings/DrawingToolbar";
 import { WindowVisibleProvider } from "./features/workspace/windowVisibility";
-import { Workspace } from "./features/workspace/Workspace";
 import { WorkspaceSeatKeeper } from "./features/workspace/workspaceSeats";
 import { installKeyboardInset } from "./lib/keyboardInset";
 import { DESKTOP_QUERY, useMediaQuery } from "./lib/media";
@@ -99,6 +100,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
     const { open, tab, close } = useCommPanelStore.getState();
     if (open && tab === page) close();
   }, [page]);
+  useEffect(() => preloadWhenIdle([() => { preloadWorkspaceOverview().catch(() => {}); }]), []);
   useWorkspaceTabGuard(onWorkspace);
   useOpenFromAddress(onWorkspace);
   useEffect(() => {
@@ -125,7 +127,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               <div inert={!onWorkspace} className={"absolute inset-0 flex" + (onWorkspace ? "" : " invisible")}>
                 <WindowVisibleProvider value={onWorkspace}>
                   <DrawingToolbar />
-                  <Workspace />
+                  <WorkspaceStage shown={onWorkspace} />
                 </WindowVisibleProvider>
               </div>
               {shownPage && <PageStage page={shownPage} />}

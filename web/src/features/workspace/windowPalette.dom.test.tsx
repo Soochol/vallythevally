@@ -80,8 +80,8 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
   });
 
   test("별칭 수급을 입력하면 일별 투자자 항목을 보인다", () => {
-    render(<AddWindowMenu />);
-    fireEvent.click(screen.getByRole("button", { name: "창 더하기" }));
+    render(<AddWindowMenu targetGroup="g1" />);
+    fireEvent.click(screen.getByRole("button", { name: "이 묶음에 창 더하기" }));
     const menu = screen.getByRole("menu", { name: "창 더하기" });
     const filter = within(menu).getByRole("textbox", { name: "창 종류 찾기" });
 
@@ -96,8 +96,8 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     }
     useLayoutStore.setState({ layout: base });
 
-    render(<AddWindowMenu />);
-    fireEvent.click(screen.getByRole("button", { name: "창 더하기" }));
+    render(<AddWindowMenu targetGroup="g1" />);
+    fireEvent.click(screen.getByRole("button", { name: "이 묶음에 창 더하기" }));
     const menu = screen.getByRole("menu", { name: "창 더하기" });
 
     const limitNotice = menu.querySelector(".window-palette-limit");
@@ -133,8 +133,8 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     }
     useLayoutStore.setState({ layout: base });
 
-    render(<AddWindowMenu />);
-    fireEvent.click(screen.getByRole("button", { name: "창 더하기" }));
+    render(<AddWindowMenu targetGroup="g1" />);
+    fireEvent.click(screen.getByRole("button", { name: "이 묶음에 창 더하기" }));
     const menu = screen.getByRole("menu", { name: "창 더하기" });
 
     expect(menu.querySelector(".window-palette-limit")).toBeNull();

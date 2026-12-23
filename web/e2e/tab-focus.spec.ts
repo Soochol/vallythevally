@@ -1,11 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
 import { cell, expect, type Scenario, test, windowHeader } from "./harness";
 import { openOrderWindow, ordersOn, test as directTest, tradingApi, win } from "./order-window";
+import { layoutTrigger } from "./workspace-overview";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
 const panel = (page: Page) => page.getByRole("complementary", { name: "관심종목" });
-const layoutTrigger = (page: Page) => page.getByRole("button", { name: /^레이아웃:/ });
 const focusOnBody = (page: Page) => page.evaluate(() => document.activeElement === document.body);
 
 function seed(scenario: Scenario) {

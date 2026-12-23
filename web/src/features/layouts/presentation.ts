@@ -8,6 +8,7 @@ import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { useCoachStore } from "../coach/coachStore";
 import { confirmAction, confirmChoice } from "../overlay/Confirm";
+import { releaseMaximization } from "../workspace/canvasRelease";
 import { layoutCommands, layoutNameProblem, showLayoutError, useLayoutsStore } from "./controller";
 
 export type LayoutNaming = { operation: "saveAs" | "rename"; value: string; error: string | null };
@@ -33,6 +34,10 @@ function handoff() {
 }
 function close() {
   focus({ kind: "closed" }, "trigger");
+}
+function canLeaveMenu() {
+  const { surface } = useLayoutMenuPresentation.getState();
+  return surface.kind === "menu" && (surface.naming === null || useLayoutsStore.getState().phase === "ready");
 }
 function rejectName(naming: LayoutNaming, error: unknown) {
   focus({ kind: "menu", naming: { ...naming, error: error instanceof Error ? error.message : String(error) } }, "name");
@@ -91,19 +96,19 @@ export function acknowledgeLayoutMenuFocus(revision: number) {
 }
 
 export const layoutMenu = {
-  async toggle() {
+  toggle() {
     const { surface } = useLayoutMenuPresentation.getState();
-    if (surface.kind === "menu") { layoutMenu.dismissMenu(); return; }
-    if (surface.kind !== "closed" || !available()) return;
-    try {
-      await layoutCommands.refresh();
-      useLayoutMenuPresentation.setState({ surface: { kind: "menu", naming: null }, focus: null });
-    } catch (error) { showLayoutError(error); close(); }
+    if (surface.kind === "menu") { layoutMenu.leave(); return; }
+    if (surface.kind !== "closed" || usePersistStore.getState().phase.kind === "restoring") return;
+    releaseMaximization();
+    useLayoutMenuPresentation.setState({ surface: { kind: "menu", naming: null }, focus: null });
+    if (available()) layoutCommands.refresh().catch(showLayoutError);
   },
   dismissMenu() {
-    if (useLayoutMenuPresentation.getState().surface.kind === "menu" && useLayoutsStore.getState().phase === "ready") {
-      useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
-    }
+    if (canLeaveMenu()) useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
+  },
+  leave() {
+    if (canLeaveMenu()) close();
   },
   async save() {
     if (!available()) return;
@@ -141,10 +146,10 @@ export const layoutMenu = {
       return;
     }
     if (!current.dirty) {
-      useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
-      try { await layoutCommands.open(id); }
-      catch (error) { showLayoutError(error); }
-      finally { close(); }
+      try {
+        await layoutCommands.open(id);
+        close();
+      } catch (error) { showLayoutError(error); }
       return;
     }
     const targetName = useLayoutsStore.getState().layouts.find((entry) => entry.id === id)?.name ?? "다른 레이아웃";
@@ -180,13 +185,11 @@ export const layoutMenu = {
   },
   async createFromPreset(presetId: LayoutPresetId) {
     if (!available()) return;
-    useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
     try {
       await layoutCommands.createFromPreset(presetId);
+      close();
       useCoachStore.getState().dispatch({ type: "preset_created" });
-    }
-    catch (error) { showLayoutError(error); }
-    finally { close(); }
+    } catch (error) { showLayoutError(error); }
   },
   startNaming(operation: LayoutNaming["operation"]) {
     const { surface } = useLayoutMenuPresentation.getState();
@@ -212,8 +215,11 @@ export const layoutMenu = {
     const { naming } = surface;
     const problem = layoutNameProblem(naming.value, useLayoutsStore.getState().layouts, naming.operation === "rename" ? useLayoutStore.getState().layout.id : undefined);
     if (problem) { rejectName(naming, problem); return; }
-    try { await layoutCommands[naming.operation](naming.value); close(); }
-    catch (error) { rejectName(naming, error); }
+    try {
+      await layoutCommands[naming.operation](naming.value);
+      if (naming.operation === "rename") focus({ kind: "menu", naming: null }, "menu");
+      else close();
+    } catch (error) { rejectName(naming, error); }
   },
   async confirmDelete() {
     if (!available()) return;

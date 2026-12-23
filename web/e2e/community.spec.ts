@@ -8,6 +8,7 @@ import { CommunityFixture, makeSampleBroadcast, makeSamplePost } from "./fixture
 import { SAMPLE_OPS_STATUS } from "./fixtures/operator/opsData";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
+import { layoutTrigger } from "./workspace-overview";
 
 const EVIDENCE_DIR = path.resolve("../target/e2e-evidence");
 
@@ -60,8 +61,9 @@ test("데스크톱 공통 옆 막대 3묶음·페이지 위 막대, 운영자/�
   const pagesGroup = rail.locator('[data-group="pages"]');
   const commonGroup = rail.locator('[data-group="common"]');
   const settingsGroup = rail.locator('[data-group="settings"]');
-  await expect(pagesGroup.getByRole("link")).toHaveCount(7);
-  for (const label of ["홈", "차트", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
+  await expect(pagesGroup.getByRole("link")).toHaveCount(6);
+  await expect(layoutTrigger(page)).toBeVisible();
+  for (const label of ["홈", "히트맵", "ETF", "매매 복기", "백테스트", "운영"]) {
     await expect(pagesGroup.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   for (const label of ["채팅", "소식", "게시판"]) {

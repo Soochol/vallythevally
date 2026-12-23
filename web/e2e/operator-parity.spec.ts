@@ -1,6 +1,5 @@
 import { toasts } from "./fixtures/toasts";
 import { readFile } from "node:fs/promises";
-import type { Page } from "@playwright/test";
 import { SUPPORTED_KIND_SPECS, type SupportedDocumentKind } from "../src/features/setup-bundle/types";
 import { chartPoint, mirror, pickTool } from "./drawing-probe";
 import { APP_ORIGIN, seedVaultKeys, showDirectMeta, test as directTest } from "./fixtures/direct-app";
@@ -29,14 +28,13 @@ import { activateWindow, cell, chartOf, expect, pollSaved, test } from "./harnes
 import { BASE, cellAt, openOrderWindow, orderConnected, status as orderStatus } from "./order-window";
 import { openScreener, rows as screenerRows, rerun } from "./screener-page";
 import { openSystemSettings } from "./system-menu";
+import { layoutTrigger, saveLayoutAs } from "./workspace-overview";
 
 test.use({ clockStart: "20261118093012" });
 
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 const chartSettings = () => ({ v: 1 as const, style: "candle" as const, scale: "normal" as const, indicators: [], compare: [], panels: [] });
 
-const layoutTrigger = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^레이아웃:/ });
-const layoutMenu = (page: Page) => page.getByRole("menu", { name: "레이아웃", exact: true });
 
 test("백테스트: 전략 실행 결과 표시 및 금지어 없음", async ({ page, scenario }) => {
   setupOperatorBacktest(scenario);
@@ -184,11 +182,7 @@ test("화면 저장: 레이아웃 저장과 차트 그리기가 같은 계정의
   await page.goto("/");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
-  await layoutTrigger(page).click();
-  await layoutMenu(page).getByRole("menuitem", { name: "다른 이름으로 저장", exact: true }).click();
-  await layoutMenu(page).getByRole("textbox", { name: "레이아웃 이름" }).fill("운영 배치");
-  await layoutMenu(page).getByRole("button", { name: "저장", exact: true }).click();
-  await expect(layoutTrigger(page)).toHaveAccessibleName("레이아웃: 운영 배치");
+  await saveLayoutAs(page, "운영 배치");
 
   let savedLayoutId = "";
   await pollSaved(() => {

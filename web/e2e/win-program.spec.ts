@@ -3,6 +3,7 @@ import type { FeedProgramRow } from "../src/api/generated/FeedProgramRow";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { ProgramTradePoint } from "../src/api/generated/ProgramTradePoint";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pollSaved } from "./harness";
+import { addWindow } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const kstSeconds = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
@@ -22,8 +23,7 @@ async function openProgramWindow(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^프로그램 체결/ }).click();
+  await addWindow(page, /^프로그램 체결/);
 }
 
 async function emitLive(scenario: Scenario, frame: (sub: string) => Parameters<Scenario["live"]["emit"]>[0]) {

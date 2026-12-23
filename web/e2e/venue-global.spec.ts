@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Venue } from "../src/api/generated/Venue";
 import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, test, pickDesktopVenue, desktopVenueCombo, expectDesktopVenue, pollSaved } from "./harness";
 import { chartHead } from "./chart-head";
+import { addWindow, saveLayoutAs } from "./workspace-overview";
 
 const SETTINGS = { v: 2, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const LEGEND_OFF = { ...SETTINGS, showLegend: false };
@@ -128,13 +129,7 @@ test.describe("데스크톱", () => {
     await drawn(cell(page), /^칸 1: 삼성전자 KRX 일$/);
     await expectDesktopVenue(page, "KRX");
 
-    await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: /^레이아웃:/ }).click();
-    const layoutMenu = page.getByRole("menu", { name: "레이아웃", exact: true });
-    await layoutMenu.getByRole("menuitem", { name: "다른 이름으로 저장", exact: true }).click();
-    await layoutMenu.getByRole("textbox", { name: "레이아웃 이름" }).fill("둘째");
-    await layoutMenu.getByRole("button", { name: "저장", exact: true }).click();
-    await expect(layoutMenu).toBeHidden();
-    await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "레이아웃: 둘째" })).toBeVisible();
+    await saveLayoutAs(page, "둘째");
     await expectDesktopVenue(page, "KRX");
     await drawn(cell(page), /^칸 1: 삼성전자 KRX 일$/);
   });
@@ -172,13 +167,13 @@ test.describe("데스크톱", () => {
   });
 
   test("옛 레이아웃의 칸마다 거래소는 읽지 않고, 저장하면 주식 창은 combined 지수 창은 null이다", async ({ page, scenario }) => {
+    scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
     seedCharts(scenario, [chart("cell-0", "005930", "krx"), chart("cell-1", "000660", "nxt"), chart("cell-2", "IDX:001", null)]);
     await page.goto("/");
     await drawn(cell(page, 1), /^칸 1: 삼성전자 통합 일$/);
     await drawn(cell(page, 2), /^칸 2: SK하이닉스 통합 일$/);
     await expectDesktopVenue(page, "통합");
-    await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기", exact: true }).click();
-    await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^체결/ }).click();
+    await addWindow(page, /^체결/);
     await page.keyboard.press("Control+s");
     await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "chart").map((w) => w.kind === "chart" ? w.venue : undefined)).toEqual(["combined", "combined", null]);
   });

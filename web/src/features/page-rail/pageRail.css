@@ -19,6 +19,14 @@
 .page-rail-item[aria-current="page"],
 .page-rail-item[aria-pressed="true"],
 .page-rail-item[aria-expanded="true"] { background: var(--raised); color: var(--text); }
+.page-rail-item[data-layout-trigger][aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); }
+.rail-layout-glyph { fill: color-mix(in srgb, currentColor 52%, transparent); }
+.rail-layout-glyph [data-wide] { fill: currentColor; }
+.rail-layout-dot {
+  position: absolute; top: var(--s1); right: var(--s1); width: var(--s2); height: var(--s2);
+  border-radius: var(--r-round); background: var(--warning); box-shadow: 0 0 0 var(--s0) var(--page-bg);
+}
+.rail-layout-dot[data-state="failed"] { background: var(--danger); }
 .page-rail-venue-wrap { display: flex; justify-content: center; width: 100%; }
 .venue-menu [data-menu-body] { min-width: var(--s6); }
 .page-rail-badge {

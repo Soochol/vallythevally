@@ -10,6 +10,7 @@ import { type Scenario, activateWindow, canvasWindow, cell, DEFAULT_LAYOUT_ID, e
 import { headSymbol } from "./window-grab";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { FUNDAMENTAL_FIGURES, pinQuote } from "./order-window";
+import { addWindow } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const CODE = "005930";
@@ -70,9 +71,8 @@ async function openBook(page: Page) {
   await expect(page.getByTestId("book-window")).toBeVisible();
 }
 
-async function addWindow(page: Page, kind: MenuKind) {
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: MENU[kind] }).click();
+async function addMarketWindow(page: Page, kind: MenuKind) {
+  await addWindow(page, MENU[kind]);
   await page.mouse.move(2, 2);
 }
 
@@ -115,21 +115,21 @@ test("네 시세 창 모두 머리에 종목 이름을 보이고 기본 촘촘 �
   await expect(headSymbol(page, "book")).toHaveText(NAME);
   await expectRows(page.getByTestId("price-ladder").locator(".mw-lr:not([data-empty])"), ".mw-qty-value", 21);
 
-  await addWindow(page, "trades");
+  await addMarketWindow(page, "trades");
   const trades = page.getByTestId("trades-window");
   await expect(trades).toHaveAttribute("data-symbol", CODE);
   await expect(trades.getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(trades.getByTestId("trade-row")).toHaveCount(2);
   await expectRows(trades.getByTestId("trade-row"), ".tr-qty", 21);
 
-  await addWindow(page, "program");
+  await addMarketWindow(page, "program");
   const program = page.locator("[data-canvas-window]").filter({ has: page.getByTestId("program-window") });
   await expect(program.getByTestId("program-window")).toHaveAttribute("data-symbol", CODE);
   await expect(program.getByTestId("market-symbol-name")).toHaveCount(0);
   await expect(program.getByTestId("program-row")).toHaveCount(3);
   await expectRows(program.getByTestId("program-row"), ".pg-change em", 21);
 
-  await addWindow(page, "brokers");
+  await addMarketWindow(page, "brokers");
   const brokers = page.getByTestId("brokers-window");
   await expect(brokers).toHaveAttribute("data-symbol", CODE);
   await expect(brokers.getByTestId("market-symbol-name")).toHaveCount(0);
@@ -146,7 +146,7 @@ test("프로그램 체결 표의 숫자 열 머리와 값은 오른쪽 끝이 �
   serve(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/day-summary`, { body: { symbol: CODE, venue: "combined", price: 70_200, previousClose: 70_100, open: null, high: null, low: null, volume: null, tradeValueWon: null, t: null } });
   await start(page);
-  await addWindow(page, "program");
+  await addMarketWindow(page, "program");
   await canvasWindow(page, "program").evaluate((el) => { el.style.width = "420px"; });
   const window = page.getByTestId("program-window");
   await expect(window.getByTestId("program-row")).toHaveCount(3);
@@ -169,7 +169,7 @@ test("매수 체결과 매도 체결의 체결량 글자색이 다르다", async
   layoutWith(scenario);
   serve(scenario);
   await start(page);
-  await addWindow(page, "trades");
+  await addMarketWindow(page, "trades");
   const rows = page.getByTestId("trade-row");
   await expect(rows).toHaveCount(2);
   const quantityOf = (side: string) => page.locator(`[data-testid=trade-row][data-side=${side}] .tr-qty`).first();
@@ -249,7 +249,7 @@ test("체결 조회가 실패하면 알림 띠의 다시 시도로 다시 조회
   serve(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, FAILURE);
   await start(page);
-  await addWindow(page, "trades");
+  await addMarketWindow(page, "trades");
   const trades = page.getByTestId("trades-window");
   const alert = trades.getByRole("alert").filter({ hasText: "당일 체결을 불러오지 못했습니다" });
   await expect(alert).toBeVisible();
@@ -267,7 +267,7 @@ test("거래원 구독이 실패하면 다시 시도로 다시 구독한다", as
   layoutWith(scenario);
   serve(scenario);
   await start(page);
-  await addWindow(page, "brokers");
+  await addMarketWindow(page, "brokers");
   const brokers = page.getByTestId("brokers-window");
   scenario.live.emit({ type: "sub_error", sub: await subOf(scenario, "brokers"), code: "realtime_limit" });
   await expect(brokers.getByText("거래원을 받지 못했습니다")).toBeVisible();
@@ -300,7 +300,7 @@ test("차트가 연동 끔 상태인 레이아웃에서 프로그램 체결 창�
   serve(scenario);
   await start(page);
 
-  await addWindow(page, "program");
+  await addMarketWindow(page, "program");
   const program = page.getByTestId("program-window");
   await expect(program).toBeVisible();
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
@@ -318,7 +318,7 @@ test("연동 차트를 끔으로 바꾼 뒤 프로그램 체결 창을 열고 �
 
   await canvasWindow(page, "cell-0").locator(".link-dot").click();
   await page.getByRole("menu", { name: "연동 색" }).getByRole("menuitemradio", { name: "연동 끄기" }).click();
-  await addWindow(page, "program");
+  await addMarketWindow(page, "program");
 
   const program = page.getByTestId("program-window");
   await expect(program).toBeVisible();

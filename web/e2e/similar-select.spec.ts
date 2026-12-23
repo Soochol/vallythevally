@@ -6,6 +6,7 @@ import type { PatternSimilarRequest } from "../src/api/generated/PatternSimilarR
 import type { PatternSimilarResponse } from "../src/api/generated/PatternSimilarResponse";
 import { installChartProbe } from "./chart-probe";
 import { activateWindowById, DEFAULT_LAYOUT_ID, expect, test, withFirstChart, type Scenario } from "./harness";
+import { addWindow } from "./workspace-overview";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -106,8 +107,7 @@ function makeResponse(req: PatternSimilarRequest): PatternSimilarResponse {
 }
 
 async function openSimilarWindow(page: Page) {
-  await page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" }).click();
-  await page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^유사 패턴/ }).click();
+  await addWindow(page, /^유사 패턴/);
   await expect(page.getByTestId("similar-window")).toBeVisible();
 }
 

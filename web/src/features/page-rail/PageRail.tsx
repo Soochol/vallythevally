@@ -17,6 +17,7 @@ import {
   SlidersIcon,
   WorkspaceIcon,
 } from "../../ui/icons";
+import { WorkspaceRailButton } from "../overview/WorkspaceRailButton";
 import { VenuePicker } from "../venue/VenuePicker";
 import { formatBadgeCount } from "../community/badgeCount";
 import { isPageShown, type PageId, pathOfPage } from "./pages";
@@ -96,6 +97,7 @@ export function PageRail({ page }: { page: PageId }) {
     <nav aria-label="옆 막대" className="page-rail ui-island phone:hidden">
       <div className="page-rail-group" data-group="pages">
         {railNavPages.map(({ id, path, label }) => {
+          if (id === "workspace" && page === "workspace") return <WorkspaceRailButton key={id} />;
           const Glyph = NAV_ICONS[id];
           return (
             <Link key={id} to={path} className="page-rail-item" title={label} data-hover-tooltip="icon" aria-current={page === id ? "page" : undefined}>

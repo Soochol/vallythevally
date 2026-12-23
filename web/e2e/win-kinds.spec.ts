@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader, windowHeaderById, saveLayout } from "./harness";
 import { clickHead } from "./window-grab";
 import { drawingDock, expandDock } from "./drawing-probe";
+import { windowKind, openWindowPicker, addWindow } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const KINDS = [
@@ -12,8 +13,6 @@ const KINDS = [
   { kind: "brokers", name: "거래원 입체분석" },
 ] as const;
 
-const addButton = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "창 더하기" });
-const kindItem = (page: Page, name: string) => page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: new RegExp(`^${name}`) });
 const headOf = (page: Page, id: string) => windowHeaderById(page, id);
 const dotOf = (page: Page, id: string) => headOf(page, id).locator(".link-dot");
 const READY_BODIES: Readonly<Record<string, string>> = { program: "program-window", brokers: "brokers-window", trades: "trades-window", book: "book-window" };
@@ -34,11 +33,6 @@ function twoLinkedCharts(scenario: Scenario) {
     ...layout.windows.filter((w) => w.kind !== "chart"),
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
-}
-
-async function addWindow(page: Page, name: string) {
-  await addButton(page).click();
-  await kindItem(page, name).click();
 }
 
 test.beforeEach(async ({ page, scenario }) => {
@@ -73,8 +67,7 @@ for (const { kind, name } of KINDS) {
     await saveLayout(page);
     await pollSaved(() => savedWindows(scenario).find((w) => w.kind === kind)?.link).toBe("b");
 
-    await addButton(page).click();
-    await kindItem(page, name).click();
+    await addWindow(page, name);
     await expect(windowHeader(page, `${name} 1`)).toHaveCount(1);
     await expect(windowHeader(page, `${name} 2`)).toHaveCount(1);
     await expect(dotOf(page, `${kind}-2`)).toHaveAccessibleName("연동 색: B");
@@ -88,9 +81,7 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 �
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await addButton(page).click();
-  await expect(kindItem(page, "순위")).toBeVisible();
-  await kindItem(page, "순위").click();
+  await addWindow(page, "순위");
   await expect(headOf(page, "ranking").locator(".window-title")).toHaveText("순위");
   await expect(page.getByTestId("ranking-window")).toBeVisible();
   await expect(page.getByTestId("ranking-window")).toContainText("거래대금");
@@ -104,8 +95,7 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 �
   await saveLayout(page);
   await pollSaved(() => savedWindows(scenario).find((w) => w.kind === "ranking")?.link).toBe("b");
 
-  await addButton(page).click();
-  await kindItem(page, "순위").click();
+  await addWindow(page, "순위");
   await expect(windowHeader(page, "순위 1")).toHaveCount(1);
   await expect(windowHeader(page, "순위 2")).toHaveCount(1);
   await expect(headOf(page, "ranking").locator(".window-title")).toHaveText("순위");
@@ -165,9 +155,9 @@ test("새 종류 넷을 레이아웃에 저장하면 다시 열어도 그대로 
 test("개체 목록은 창 더하기 메뉴와 드로잉 도구 막대 어디에도 없고 캔버스 하단 막대도 없다", async ({ page }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await addButton(page).click();
-  await expect(kindItem(page, "관심종목")).toBeVisible();
-  await expect(kindItem(page, "개체 목록")).toHaveCount(0);
+  await openWindowPicker(page);
+  await expect(windowKind(page, "관심종목")).toBeVisible();
+  await expect(windowKind(page, "개체 목록")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expandDock(page);
   await expect(drawingDock(page).getByRole("button", { name: "개체 목록 열기" })).toHaveCount(0);

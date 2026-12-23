@@ -6,6 +6,7 @@ import { cell, desktopVenueCombo, expect, test, withFirstChart, type Scenario } 
 import { maximizeWindow } from "./window-grab";
 import { PHONE } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
+import { layoutTrigger } from "./workspace-overview";
 
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] } as const;
 const PAGES = [["히트맵", "/heatmap"], ["ETF", "/etf"], ["매매 복기", "/journal"]] as const;
@@ -47,7 +48,8 @@ test("옆 막대로 홈을 포함한 페이지를 오가고 지금 페이지가 
   await expect(page).toHaveURL(/\/$/);
   await expect(workspace(page)).toBeVisible();
   await expect(rail(page)).toBeVisible();
-  await expect(railLink(page, "차트")).toHaveAttribute("aria-current", "page");
+  await expect(railLink(page, "차트")).toHaveCount(0);
+  await expect(layoutTrigger(page)).toHaveAttribute("aria-current", "page");
   await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
   await expect(rail(page).getByRole("button", { name: "화이트 모드로 바꾸기" })).toBeVisible();
   await expect(rail(page).getByRole("combobox", { name: "거래소", exact: true })).toBeVisible();
@@ -81,6 +83,7 @@ async function railItemLabelsInOrder(page: Page): Promise<string[]> {
   return items.map((item) => {
     if (/모드로 바꾸기$/.test(item.ariaLabel)) return "색상";
     if (item.role === "combobox") return item.ariaLabel;
+    if (item.ariaLabel.startsWith("레이아웃: ")) return item.ariaLabel;
     return item.text.replace(/\s*\d+\+?$/, "");
   });
 }
@@ -177,7 +180,7 @@ test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래�
   await expect(rail(page)).toBeVisible();
   expect(await railItemLabelsInOrder(page)).toEqual([
     "홈",
-    "차트",
+    "레이아웃: 기본",
     "히트맵",
     "ETF",
     "매매 복기",
@@ -197,7 +200,7 @@ test("운영자 옆 막대 항목은 백테스트 뒤에 운영이 붙는다", a
   await expect(rail(page)).toBeVisible();
   expect(await railItemLabelsInOrder(page)).toEqual([
     "홈",
-    "차트",
+    "레이아웃: 기본",
     "히트맵",
     "ETF",
     "매매 복기",

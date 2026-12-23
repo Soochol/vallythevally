@@ -337,19 +337,6 @@ test("메뉴 팝오버는 투명 ::backdrop과 --shadow-s를 유지한다", asyn
   });
   await page.keyboard.press("Escape");
   await expect(acctMenu).toHaveCount(0);
-
-  await page.getByRole("button", { name: "창 더하기", exact: true }).click();
-  const addMenu = page.getByRole("menu").first();
-  await expect(addMenu).toBeVisible();
-  const addStyle = await addMenu.evaluate((el) => ({
-    backdropBg: getComputedStyle(el, "::backdrop").backgroundColor,
-    boxShadow: getComputedStyle(el).boxShadow,
-  }));
-  expect(addStyle).toEqual({
-    backdropBg: "rgba(0, 0, 0, 0)",
-    boxShadow: expected.shadowS,
-  });
-  await page.keyboard.press("Escape");
 });
 
 test("창·차트 설정에서 중복 문구와 행 title이 사라지고 조건부 안내는 조건이 맞을 때 보인다", async ({ page, scenario }) => {
