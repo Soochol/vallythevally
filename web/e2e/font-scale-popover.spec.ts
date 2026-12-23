@@ -397,6 +397,7 @@ test("창·차트 설정에서 중복 문구와 행 title이 사라지고 조건
   await chartReady(page);
 
   await activateWindow(page, "호가주문");
+  await orderConnected(page);
   await page.getByTestId("order-settings-button").click();
   const orderPop = page.getByTestId("order-settings");
   await expect(orderPop).toBeVisible();

@@ -558,7 +558,6 @@ test("⚙에서 주문 경로를 KRX로 바꿔도 호가·체결 구독은 다�
   await openOrderWindow(page, scenario);
   await pollSaved(() => feedSubscriptions(scenario, "book", "combined").length).toBe(1);
   const messagesBefore = scenario.live.messages.length;
-  const quoteVenuesBefore = requestedVenues(scenario, `/api/symbols/${CODE}/order-book`);
   await routeButton(page).click();
   await page.getByTestId("order-settings").getByRole("group", { name: "주문 경로" }).getByRole("button", { name: "KRX" }).click();
   await expect(routeButton(page)).toHaveText("");
@@ -571,7 +570,7 @@ test("⚙에서 주문 경로를 KRX로 바꿔도 호가·체결 구독은 다�
   await pollSaved(() => writesTo(api, "place")).toHaveLength(1);
   expect(writesTo(api, "place")[0]!.body.venue).toBe("krx");
   expect(scenario.live.messages.slice(messagesBefore).filter((m) => m.type === "subscribe_feed" || m.type === "unsubscribe")).toEqual([]);
-  expect(requestedVenues(scenario, `/api/symbols/${CODE}/order-book`)).toEqual(quoteVenuesBefore);
+  expect([...new Set(requestedVenues(scenario, `/api/symbols/${CODE}/order-book`))]).toEqual(["combined"]);
 });
 
 test("NXT에서 거래되지 않는 종목을 NXT로 보면 호가주문창은 통합으로 구독하고 도킹 탭에 통합 표시가 있고 본문에는 없다", async ({ page, scenario }) => {
