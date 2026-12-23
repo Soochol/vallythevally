@@ -50,6 +50,7 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
       : RESIZE_CURSOR[activeDrag.operation.handle]
     : null;
   const activeResize = activeDrag?.operation.kind === "resize" ? { window: activeDrag.window, handle: activeDrag.operation.handle } : null;
+  const movingWindow = activeDrag?.operation.kind === "move" ? activeDrag.window : null;
   const maximized = maximization?.base === canvas ? maximization.window : null;
   const visible = useWindowVisible();
   const session = useLayoutStore((s) => s.session);
@@ -202,5 +203,5 @@ export function useCanvasInteraction(canvas: CanvasPlacement, windows: readonly 
     },
     resize: (handle) => (event) => press(event, window, { kind: "resize", handle }),
   });
-  return { shown: draft ?? canvas, guides, dragging, dragCursor, activeResize, maximized, toggleMaximize, toggleAlwaysOnTop, bindings };
+  return { shown: draft ?? canvas, guides, dragging, dragCursor, activeResize, movingWindow, maximized, toggleMaximize, toggleAlwaysOnTop, bindings };
 }

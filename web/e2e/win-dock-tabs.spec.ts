@@ -330,6 +330,25 @@ test.describe("떠 있는 창 머리", () => {
     expect(savedDock(scenario)!.floats).toEqual([saved]);
   });
 
+  test("떠 있는 창은 끄는 동안 더 깊은 그림자를 띄우고 놓으면 원래 그림자로 돌아온다", async ({ page, scenario }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    floating(scenario);
+    await open(page);
+    const float = floatFrame(page, "screener");
+    const shadow = () => float.evaluate((element) => getComputedStyle(element).boxShadow);
+    const resting = await shadow();
+    expect(resting).not.toBe("none");
+    const from = await floatTabGrip(page, "screener");
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await dragTo(page, { x: from.x - 40, y: from.y + 40 });
+    await expect(float).toHaveAttribute("data-dragging", "");
+    expect(await shadow()).not.toBe(resting);
+    await page.mouse.up();
+    await expect(float).not.toHaveAttribute("data-dragging");
+    expect(await shadow()).toBe(resting);
+  });
+
   test("떠 있는 창 탭을 탭 줄 위로 끌면 점선 빈자리·슬롯·이름표가 보이고 벗어나면 복귀하며 Esc로 취소된다", async ({ page, scenario }, info) => {
     floating(scenario);
     await open(page);

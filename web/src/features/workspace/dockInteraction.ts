@@ -147,6 +147,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
       : "grabbing"
     : null;
   const activeResize = activeDrag?.operation.kind === "float-resize" ? { floatId: activeDrag.operation.floatId, handle: activeDrag.operation.handle } : null;
+  const movingFloat = activeDrag && (activeDrag.operation.kind === "float-move" || (activeDrag.operation.kind === "float-tab" && activeDrag.operation.whole)) ? activeDrag.operation.floatId : null;
   const session = useLayoutStore((s) => s.session);
   const windows = useLayoutStore((s) => s.layout.windows);
   const topology = topologyOf(windows);
@@ -456,6 +457,7 @@ export function useDockInteraction({ root, dock, saved, space, enabled, onPick }
     dragging,
     dragCursor,
     activeResize,
+    movingFloat,
     preview: outcome?.landing.kind === "area" ? outcome.landing.plan : null,
     sorting: outcome?.landing.kind === "strip" ? outcome.landing : null,
     landingLabel: outcome?.landing.kind === "area" ? (outcome.landing.plan.kind === "blocked" ? blockedMessage(outcome.landing.plan) : outcome.landing.plan.label) : outcome?.landing.kind === "strip" ? outcome.landing.label : "",

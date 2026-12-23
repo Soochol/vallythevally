@@ -64,7 +64,10 @@ test("겹친 창을 고르면 외곽선 없이 그림자만 생긴다", async ({
   const front = frame(page, "cell-1");
   await expect(front).toHaveAttribute("data-front", "");
   await expect(front).toHaveAttribute("data-edged", "");
-  await expect(front).toHaveCSS("box-shadow", /^rgba?\([^)]+\) 0px 4px \d+px 0px$/);
+  await expect(front).not.toHaveCSS("box-shadow", "none");
+  await expect(front).toHaveCSS("outline-style", "none");
+  await expect(frame(page, "cell-0")).toHaveCSS("box-shadow", "none");
+  await expect(frame(page, "watchlist")).toHaveCSS("box-shadow", "none");
 });
 
 test("기존 도킹 레이아웃과 옛 layoutMode 도킹 설정을 열면 캔버스로 변환하고 도킹 배치를 보존하며 메뉴는 캔버스를 고른 채 보인다", async ({ page, scenario }) => {
@@ -287,7 +290,28 @@ test("겹친 자리에 놓은 창은 반짝이는 동안에도 그림자를 보�
   expect(animation).toBe("window-pulse");
   expect(shadow).not.toBe("none");
   await expect(frame(page, "cell-1")).not.toHaveAttribute("data-pulse");
-  await expect(frame(page, "cell-1")).toHaveCSS("box-shadow", shadow);
+  await expect(frame(page, "cell-1")).not.toHaveCSS("box-shadow", "none");
+});
+
+test("끄는 창은 더 깊은 그림자를 띄우고 먼저 겹쳐 있던 창의 그림자도 남으며 떨어진 자리에 놓으면 사라진다", async ({ page, scenario }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  seedCanvas(scenario);
+  await page.goto("/");
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
+  const shadowOf = (id: string) => frame(page, id).evaluate((element) => getComputedStyle(element).boxShadow);
+  const raised = await shadowOf("cell-1");
+  expect(raised).not.toBe("none");
+  expect(await shadowOf("watchlist")).toBe("none");
+  await drag(page, header(page, "watchlist"), 0, 60, false);
+  await expect(frame(page, "watchlist")).toHaveAttribute("data-dragging", "");
+  const dragged = await shadowOf("watchlist");
+  expect(dragged).not.toBe("none");
+  expect(dragged).not.toBe(raised);
+  expect(await shadowOf("cell-1")).toBe(raised);
+  await page.mouse.up();
+  await expect(frame(page, "watchlist")).not.toHaveAttribute("data-dragging");
+  await expect(frame(page, "watchlist")).toHaveCSS("box-shadow", "none");
+  await expect(frame(page, "cell-1")).toHaveCSS("box-shadow", raised);
 });
 
 test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조작은 최소 크기에서 멈춰 한 번 저장한다", async ({ page, scenario }) => {
