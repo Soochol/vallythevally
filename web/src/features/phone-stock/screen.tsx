@@ -9,6 +9,7 @@ import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode, isPeriod } from "../../lib/symbol";
 import { isVenue, shownVenue } from "../../lib/venue";
 import { useDrawingSession } from "../../stores/drawingSession";
+import { useExpectedQuote } from "../../stores/liveExpected";
 import { useUiStore, useVenue } from "../../stores/ui";
 import {
   BookIcon,
@@ -23,6 +24,7 @@ import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBo
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { registerPhoneChart } from "../surface/surfacePort";
+import { useTickReplayMatch } from "../tick-replay/scope";
 import { panelDomId, tabDomId } from "../ui/Tabs";
 import { LandscapeBookStrip } from "./LandscapeBookStrip";
 import { resolveStockListContext, stepStockListSymbol } from "./listNavigation";
@@ -230,7 +232,12 @@ export default function PhoneStockScreen({
     liveChange !== null && dailyPreviousClose !== null && dailyPreviousClose > 0
       ? (liveChange / dailyPreviousClose) * 100
       : (stockContext?.previewChangeRate ?? null);
-  const priceDir = liveChange !== null ? direction(liveChange) : liveRate !== null ? direction(liveRate) : "flat";
+  const tickReplay = useTickReplayMatch(PHONE_STOCK_CELL_ID, symbol);
+  const expected = useExpectedQuote(symbol, effectiveVenue ?? "combined", active && liveActive && tickReplay === null);
+  const headPrice = expected?.price ?? currentPrice;
+  const headChange = expected?.change ?? liveChange;
+  const headRate = expected?.changeRate ?? liveRate;
+  const headDir = headChange !== null ? direction(headChange) : headRate !== null ? direction(headRate) : "flat";
 
   const dayRange = useMemo<DayRange | null>(() => {
     if (
@@ -314,9 +321,10 @@ export default function PhoneStockScreen({
           symbol={symbol}
           info={info}
           activeSection={activeSection}
-          currentPrice={currentPrice}
-          liveChange={liveChange}
-          liveRate={liveRate}
+          headPrice={headPrice}
+          headChange={headChange}
+          headRate={headRate}
+          headExpected={expected !== null}
           dayRange={dayRange}
           previewName={stockContext?.previewName}
           menuOpen={menuOpen}
@@ -338,14 +346,16 @@ export default function PhoneStockScreen({
         <div className="phone-stock-landscape-head" data-testid="phone-stock-landscape-head">
           <div className="phone-stock-landscape-symbol">
             <b className="truncate text-m font-[600]">{displayName}</b>
-            {currentPrice !== null && (
+            {headPrice !== null && (
               <strong className="num text-m font-[600] text-text">
-                {formatPrice(currentPrice, isIndex)}
+                {formatPrice(headPrice, isIndex)}
+                {expected !== null && <span aria-hidden="true" title="예상체결가">*</span>}
               </strong>
             )}
-            {liveRate !== null && (
-              <span className={`num text-xs font-[500] ${DIR_CLASS[priceDir]}`}>
-                {formatPercent(liveRate)}
+            {expected !== null && <span className="sr-only">예상체결</span>}
+            {headRate !== null && (
+              <span className={`num text-xs font-[500] ${DIR_CLASS[headDir]}`}>
+                {formatPercent(headRate)}
               </span>
             )}
           </div>

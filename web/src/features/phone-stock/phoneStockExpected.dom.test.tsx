@@ -1,0 +1,164 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { createRef, useState } from "react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CellStatus } from "../../chart/ChartController";
+import type { HubEvent, StreamRef } from "../../feed/protocol";
+import { PHONE_LANDSCAPE_QUERY } from "../../lib/media";
+import { liveExpected } from "../../stores/liveExpected";
+import { useUiStore } from "../../stores/ui";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { PhoneLiveProvider, usePhoneShellStore } from "../phone-shell";
+import PhoneStockScreen from "./screen";
+
+vi.mock("./PhoneStockChart", () => ({
+  PHONE_STOCK_CELL_ID: "phone-stock-chart",
+  PhoneStockChart: ({ onStatus }: { onStatus: (status: CellStatus) => void }) => {
+    const [trades] = useState(() => (price: number) =>
+      onStatus({ kind: "ready", latest: { t: 0, o: price, h: price, l: price, c: price, v: 1 }, prev: { t: 0, o: 35_000, h: 35_000, l: 35_000, c: 35_000, v: 1 } } as CellStatus));
+    return (
+      <>
+        <button type="button" onClick={() => trades(35_400)}>마지막 체결</button>
+        <button type="button" onClick={() => trades(35_650)}>첫 체결</button>
+      </>
+    );
+  },
+}));
+
+let CODE = "069500";
+const at = (clock: string, date = "2026-11-27"): number => Date.parse(`${date}T${clock}+09:00`);
+
+function hubDouble() {
+  const open = new Set<{ ref: StreamRef; handler: (event: HubEvent) => void }>();
+  return {
+    subscribe: (ref: StreamRef, handler: (event: HubEvent) => void) => {
+      const entry = { ref, handler };
+      open.add(entry);
+      return () => void open.delete(entry);
+    },
+    expected: (atMs: number, price: number) => act(async () => {
+      for (const { ref, handler } of [...open]) {
+        if (ref.channel !== "expected") continue;
+        handler({ type: "frame", stream: ref, frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 1, body: { channel: "expected", data: { atMs, price, previousClose: 35_000 } } } });
+      }
+      await vi.advanceTimersByTimeAsync(0);
+    }),
+    trade: (atMs: number, price: number) => act(async () => {
+      for (const { ref, handler } of [...open]) {
+        if (ref.channel !== "quote") continue;
+        handler({ type: "frame", stream: ref, frame: { kind: "delta", venue: "combined", symbol: 0, sequence: 2, body: { channel: "quote", data: { atMs, price, previousClose: 35_000, open: 0, high: 0, low: 0, volume: 2_600_000, tradedWon: 0 } } } });
+      }
+      await vi.advanceTimersByTimeAsync(0);
+    }),
+  };
+}
+
+const press = (name: string) => act(async () => {
+  fireEvent.click(screen.getByRole("button", { name }));
+  await vi.advanceTimersByTimeAsync(0);
+});
+
+async function openStock() {
+  const hub = hubDouble();
+  liveExpected.route(hub);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["symbol", CODE], { code: CODE, name: "KODEX 200", market: "kospi", kind: "etf", nxtEnabled: true });
+  for (const venue of ["combined", "nxt"]) {
+    client.setQueryData(["day-summary", CODE, venue], { symbol: CODE, venue, price: 35_400, previousClose: 35_000, open: 35_100, high: 35_500, low: 35_050, volume: 2_500_000, tradeValueWon: null, t: at("15:30:00", "2026-11-26") / 1000 });
+  }
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[`/?screen=stock&code=${CODE}&section=chart`]}>
+        <PhoneLiveProvider active visible resumeCount={0}>
+          <PhoneStockScreen
+            active
+            liveActive
+            scrollRef={createRef<HTMLDivElement | null>()}
+            symbol={CODE}
+            section="chart"
+            stockContext={null}
+            menuOpen={false}
+            onOpenStock={vi.fn()}
+            onSelectStockSymbol={vi.fn()}
+            onOpenScreen={vi.fn()}
+            onOpenFlow={vi.fn()}
+            onOpenMenu={vi.fn()}
+            onSetSection={vi.fn()}
+            onBack={vi.fn()}
+            onOpenSearch={vi.fn()}
+          />
+        </PhoneLiveProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await press("마지막 체결");
+  return hub;
+}
+
+const header = () => ({
+  price: screen.getByTestId("phone-stock-price").textContent,
+  change: screen.getByTestId("phone-stock-change").textContent,
+  spoken: screen.queryByText("예상체결") !== null,
+});
+
+const TRADED = { price: "35,400", change: "▲ +1.14%+400", spoken: false };
+const EXPECTED = { price: "35,700*", change: "▲ +2.00%+700", spoken: true };
+
+beforeEach(() => {
+  CODE = String(Number(CODE) + 1).padStart(6, "0");
+  installDomShims();
+  vi.useFakeTimers({ now: at("08:55:00") });
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+  usePhoneShellStore.setState({ symbol: CODE, period: "D", lastStockQuote: null });
+});
+
+resetDomAfterEach();
+
+afterEach(() => {
+  liveExpected.route(null);
+  useUiStore.getState().setVenue("combined");
+  vi.useRealTimers();
+});
+
+describe("휴대폰 종목 머리의 동시호가 예상체결가", () => {
+  it("예상체결가와 등락률을 *와 함께 보이고 첫 체결에 체결가로 돌아온다", async () => {
+    const hub = await openStock();
+    expect(header()).toEqual(TRADED);
+
+    await hub.expected(at("08:55:01"), 35_700);
+    expect(header()).toEqual(EXPECTED);
+    expect(screen.getByTitle("예상체결가").getAttribute("aria-hidden")).toBe("true");
+
+    await hub.trade(at("09:00:20"), 35_650);
+    await press("첫 체결");
+    expect(header()).toEqual({ price: "35,650", change: "▲ +1.86%+650", spoken: false });
+  });
+
+  it("다른 화면에 넘기는 마지막 시세와 가격 알림선의 처음 값은 체결가다", async () => {
+    const hub = await openStock();
+    await hub.expected(at("08:55:01"), 35_700);
+    expect(header()).toEqual(EXPECTED);
+    expect(usePhoneShellStore.getState().lastStockQuote).toMatchObject({ symbol: CODE, price: 35_400 });
+    expect(usePhoneShellStore.getState().lastStockQuote!.changeRate!.toFixed(2)).toBe("1.14");
+
+    await press("가격 알림선");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "KODEX 200 기준 가격" }).value).toBe("35400");
+  });
+
+  it("앱 거래소가 NXT이면 머리는 체결가 그대로다", async () => {
+    useUiStore.getState().setVenue("nxt");
+    const hub = await openStock();
+    await hub.expected(at("08:55:01"), 35_700);
+    expect(header()).toEqual(TRADED);
+  });
+
+  it("가로 화면 머리도 예상체결가와 등락률을 *와 함께 보인다", async () => {
+    const portrait = matchMedia;
+    vi.stubGlobal("matchMedia", (query: string) => ({ ...portrait(query), matches: query === PHONE_LANDSCAPE_QUERY }));
+    const hub = await openStock();
+    await hub.expected(at("08:55:01"), 35_700);
+    expect(screen.getByTestId("phone-stock-landscape-head").textContent).toContain("35,700*예상체결+2.00%");
+  });
+});
