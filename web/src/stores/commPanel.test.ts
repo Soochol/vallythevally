@@ -100,13 +100,14 @@ describe("commPanel store", () => {
   });
 
   it("clears only the opened side sheet tab unread count without touching other tabs or chat", () => {
-    const tabs: readonly CommPanelTab[] = ["news", "board"];
+    const tabs: readonly CommPanelTab[] = ["news", "board", "requests"];
 
     for (const target of tabs) {
       hydrateCommPanelFromStorage();
       const store = useCommPanelStore.getState();
       store.setUnread("news", 3);
       store.setUnread("board", 4);
+      store.setUnread("requests", 2);
       store.setUnread("chat", 5);
 
       store.toggleTab(target);
@@ -225,6 +226,7 @@ describe("commPanel store", () => {
       sheetWidths: {
         news: "narrow",
         board: "wide",
+        requests: "half",
       },
       chatOpen: true,
       chatRect: {
@@ -320,6 +322,22 @@ describe("commPanel store", () => {
     expect(useCommPanelStore.getState().unreadNews).toBe(0);
     syncInboxToCommPanel({ unreadCount: 3, importantBanner: null });
     expect(useCommPanelStore.getState().unreadNews).toBe(0);
+  });
+
+  it("widens a narrow requests sheet when a request opens or a new one starts, and keeps it when the selection clears", () => {
+    const store = useCommPanelStore.getState();
+    store.setSheetWidth("requests", "narrow");
+    store.openRequest("req-7");
+    expect(useCommPanelStore.getState()).toMatchObject({ open: true, tab: "requests", selectedRequestId: "req-7" });
+    expect(useCommPanelStore.getState().sheetWidths.requests).toBe("half");
+
+    store.setSheetWidth("requests", "narrow");
+    store.selectRequest(null);
+    expect(useCommPanelStore.getState().selectedRequestId).toBeNull();
+    expect(useCommPanelStore.getState().sheetWidths.requests).toBe("narrow");
+
+    store.composeRequest();
+    expect(useCommPanelStore.getState().sheetWidths.requests).toBe("half");
   });
 
   it("tracks mutedAccountIds and onlineCount in runtime state without persisting them", () => {

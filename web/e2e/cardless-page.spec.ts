@@ -164,11 +164,15 @@ for (const theme of THEMES) {
     await expect.poll(() => backgroundOf(page, ".page-find")).toBe(find);
 
     const rail = page.getByRole("navigation", { name: "옆 막대" });
-    for (const name of ["ETF", "요청사항", "히트맵", "매매 복기", "백테스트"]) {
+    for (const name of ["ETF", "히트맵", "매매 복기", "백테스트"]) {
       await rail.getByRole("link", { name, exact: true }).click();
       await expect(page.getByRole("main", { name, exact: true })).toBeVisible();
       await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     }
+    await rail.getByRole("button", { name: "요청사항", exact: true }).click();
+    await page.getByRole("button", { name: "요청사항 페이지로", exact: true }).click();
+    await expect(page.getByRole("main", { name: "요청사항", exact: true })).toBeVisible();
+    await expectSurfaces(page, [...FRAME_SURFACES, ".page-stage"], shared);
     await rail.getByRole("link", { name: "차트", exact: true }).click();
     await expect(page.locator(".page-stage")).toHaveCount(0);
     await expect(page.locator("[data-cardless]")).toHaveCount(0);
@@ -280,7 +284,7 @@ test("카드 없는 페이지 옆에 연 소통 판의 글은 판 안 제목 크
   await panel.locator(".bl-mini").first().click();
   await expect(panel.locator(".board-detail-title")).toHaveCSS("font-size", "17px");
   await expect(panel.locator(".board-comments-title")).toHaveCSS("font-size", "15px");
-  await expect(panel.locator(".board-detail-card")).toHaveCSS("border-radius", "8px");
+  await expect(panel.locator(".board-detail-card")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
 test.describe("2560×1300", () => {

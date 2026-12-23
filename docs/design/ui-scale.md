@@ -88,7 +88,7 @@
 
 - 뜨는 화면에는 `--fs-m`·`--fs-h` 글자와 700 굵기를 쓰지 않는다. 대화 상자의 600 굵기 글자 비율은 20% 이하다.
 - 창 설정 팝오버 5종(`.ui-popover[data-settings]`)은 `--line-strong` 1px 테두리, `--shadow` 그림자, `::backdrop` `color-mix(in srgb, var(--bg) 32%, transparent)`(`pointer-events: none`)로 뒤 창과 구분한다. 메뉴·검색·도움말 팝오버는 투명 `::backdrop`과 `--shadow-s`를 유지한다.
-- 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 창 안과 창 머리에서는 면 없이 고른 조각만 `--text` 색과 600 굵기로 나타내고, 뜨는 틀과 차트 설정 패널에서는 `--raised` 면과 600 굵기로 나타낸다. 어디서도 고리·그림자를 두지 않는다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다.
+- 조각 고르기(`ui/Segmented`)는 창 안과 뜨는 틀에서 `variant="plain"`이다. 창 안과 창 머리에서는 면 없이 고른 조각만 `--text` 색과 600 굵기로 나타내고, 뜨는 틀과 차트 설정 패널에서는 `--raised` 면과 600 굵기로 나타낸다. 어디서도 고리·그림자를 두지 않는다. 시장 창 부품(`market-window/parts`)의 `Segmented`는 항상 `plain`이다. 페이지나 대화 상자의 제목 옆에 놓는 조각 고르기는 `variant="bare"`이며, 묶음 면 없이 고른 조각만 `--accent-soft` 면과 600 굵기로 나타낸다.
 - 목록형 고른 줄(`PopItem` `selected`)은 `--accent-soft` 면과 600 굵기로 나타내고 확인 표시를 따로 두지 않는다. 역할은 `menuitemradio`(기본) · `radio` · `option` · `menuitem` 중에서 고른다.
 - 켜고 끄는 한 줄은 `PopSwitchRow`이고 역할은 `switch`다. 이름표와 스위치가 같은 라벨에 묶인다.
 - 뜨는 화면의 단축키 표시는 `ui/Kbd` 하나로 그리고 테두리 없는 `--raised` 면을 쓴다.
@@ -99,9 +99,9 @@
 | 종류 | 부품 (`web/src/features/`) |
 | --- | --- |
 | 버튼 | `.btn` `.btn-primary` `.btn-ghost` `.btn-line` `.btn-danger` `.icon-btn` `.tb-btn` |
-| 고르기 | `ui/Segmented`(`default` `boxed` `plain`) `ui/Tabs` `ui/Chip` `ui/Switch` `menu/Select` |
+| 고르기 | `ui/Segmented`(`default` `boxed` `plain` `bare`) `ui/Tabs` `ui/Chip` `ui/Switch` `menu/Select` |
 | 창 안 줄 | `ui/WindowRows`(`WindowToolbar` `WindowSummary` `Figure` `TextButton`) `.win-card` `.win-tag` |
-| 입력·표시 | `ui/Field` `ui/Badge` `ui/Notice` `ui/Kbd` `data-age/DataAgeNote` |
+| 입력·표시 | `ui/Field` `ui/TextLimitCount`(한도의 90%부터 글자 수) `ui/Badge` `ui/Notice` `ui/Kbd` `data-age/DataAgeNote` |
 | 열 머리 | `ui/ColHead` |
 | 뜨는 틀 | `overlay/PopoverFrame` `PopSearchField` `PopGroup` `PopRow` `PopSwitchRow` `PopItem` |
 | 뜨는 것 | `menu/Menu` `menu/RadioMenu` `overlay/Popover` `overlay/Tooltip` `overlay/Confirm` `dialog/DialogParts` |

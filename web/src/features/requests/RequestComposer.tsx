@@ -9,6 +9,9 @@ import {
 } from "../../api/requests";
 import { CloseIcon, ImageIcon } from "../../ui/icons";
 import { Notice } from "../ui/Notice";
+import { Segmented } from "../ui/Segmented";
+import { Switch } from "../ui/Switch";
+import { TextLimitCount } from "../ui/TextLimitCount";
 import {
   collectScreenDiagnostics,
   formatScreenDiagnostics,
@@ -22,6 +25,8 @@ import {
   REQUEST_MAX_IMAGES,
   requestKindPlaceholder,
 } from "./requestView";
+
+const KIND_OPTIONS = REQUEST_KINDS.map(({ id, label }) => ({ value: id, label }));
 
 export interface RequestComposerProps {
   readonly onCreated: (detail: RequestDetailItem) => void;
@@ -107,76 +112,37 @@ export function RequestComposer({ onCreated, textareaRef }: RequestComposerProps
   return (
     <form className="rq-form" onSubmit={(event) => void handleSubmit(event)}>
       <div>
-        <h2 className="rq-title page-part-title">운영자에게 보내기</h2>
+        <div className="rq-form-top">
+          <h2 className="rq-title page-part-title">새 요청</h2>
+          <Segmented
+            label="종류"
+            variant="bare"
+            size="sm"
+            options={KIND_OPTIONS}
+            value={kind}
+            onChange={(next) => {
+              setKind(next);
+              if (submitError !== null) setSubmitError(null);
+            }}
+          />
+        </div>
         <p className="rq-lead">보낸 내용은 운영자만 봅니다. 답변이 오면 소식으로 알려 드립니다.</p>
       </div>
 
-      <div className="rq-field">
-        <span className="rq-label">종류</span>
-        <div className="rq-chips" role="radiogroup" aria-label="종류">
-          {REQUEST_KINDS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              role="radio"
-              aria-checked={kind === item.id}
-              className="ui-chip"
-              onClick={() => {
-                setKind(item.id);
-                if (submitError !== null) setSubmitError(null);
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <label className="rq-field">
-        <span className="rq-label">
-          <span>내용</span>
-          <span className="num">{body.length}/{REQUEST_BODY_MAX}</span>
-        </span>
+      <div className="rq-box">
         <textarea
           ref={textareaRef}
-          className="ui-field rq-text"
+          className="rq-text"
           rows={8}
           maxLength={REQUEST_BODY_MAX}
           placeholder={requestKindPlaceholder(kind)}
+          aria-label="내용"
           value={body}
           onChange={(event) => {
             setBody(event.target.value);
             if (submitError !== null) setSubmitError(null);
           }}
         />
-      </label>
-
-      <div className="rq-pics">
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/png,image/jpeg,image/webp"
-          multiple
-          className="sr-only"
-          aria-label="그림 파일 고르기"
-          onChange={(event) => void handleImagePick(event)}
-        />
-        <div className="rq-pics-row">
-          <button
-            type="button"
-            className="btn"
-            disabled={uploading || images.length >= REQUEST_MAX_IMAGES}
-            onClick={() => fileInputRef.current?.click()}
-          >
-            <ImageIcon size={14} />
-            <span>{uploading ? "올리는 중" : "그림 추가"}</span>
-          </button>
-          {images.length > 0 && (
-            <span className="rq-pics-count num">
-              {images.length}/{REQUEST_MAX_IMAGES}
-            </span>
-          )}
-        </div>
 
         {images.length > 0 && (
           <div className="rq-thumbs">
@@ -196,21 +162,49 @@ export function RequestComposer({ onCreated, textareaRef }: RequestComposerProps
           </div>
         )}
 
-        {uploadError !== null && <Notice tone="danger">{uploadError}</Notice>}
+        <div className="rq-box-foot">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            multiple
+            className="sr-only"
+            aria-label="그림 파일 고르기"
+            onChange={(event) => void handleImagePick(event)}
+          />
+          <button
+            type="button"
+            className="btn-ghost btn-sm"
+            disabled={uploading || images.length >= REQUEST_MAX_IMAGES}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <ImageIcon size={14} />
+            <span>{uploading ? "올리는 중" : "그림 추가"}</span>
+          </button>
+          {images.length > 0 && (
+            <span className="rq-pics-count num">
+              {images.length}/{REQUEST_MAX_IMAGES}
+            </span>
+          )}
+          <span className="rq-hint" />
+          <TextLimitCount length={body.length} max={REQUEST_BODY_MAX} />
+        </div>
       </div>
 
+      {uploadError !== null && <Notice tone="danger">{uploadError}</Notice>}
+
       {screenContext !== null && (
-        <label className="rq-info" data-testid="request-screen-context">
-          <div>
-            <p>보던 화면 정보 함께 보내기</p>
-            <p className="num">{formatScreenDiagnostics(screenContext)}</p>
-          </div>
-          <input
-            type="checkbox"
-            checked={includeScreen}
-            onChange={(event) => setIncludeScreen(event.target.checked)}
-          />
-        </label>
+        <Switch
+          checked={includeScreen}
+          onChange={setIncludeScreen}
+          testId="request-screen-context"
+          label={
+            <span className="rq-info">
+              <span>보던 화면 정보 함께 보내기</span>
+              <span className="num">{formatScreenDiagnostics(screenContext)}</span>
+            </span>
+          }
+        />
       )}
 
       {submitError !== null && <Notice tone="danger">{submitError}</Notice>}

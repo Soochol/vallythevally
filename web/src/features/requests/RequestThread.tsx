@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import { formatCommunityTime } from "../../api/community";
 import type { OpsRequestStatusAction, RequestDetailItem, RequestImageItem } from "../../api/requests";
-import { Badge } from "../ui/Badge";
+import { ChatAvatar } from "../community/ChatAvatar";
 import { Notice } from "../ui/Notice";
 import { formatScreenDiagnostics } from "./diagnostics";
 import { ImageLightbox } from "./ImageLightbox";
@@ -9,6 +9,7 @@ import {
   opsRequestStatusBadge,
   REQUEST_BODY_MAX,
   requestKindLabel,
+  requestTitle,
   userRequestStatusBadge,
 } from "./requestView";
 
@@ -43,8 +44,7 @@ export function RequestThread({
     setLightboxImage(null);
   }, [detail.id]);
 
-  const badge = forOps ? opsRequestStatusBadge(detail.status) : userRequestStatusBadge(detail.status);
-  const sentTime = `${forOps ? `${detail.authorName} · ` : ""}${formatCommunityTime(detail.createdAtMs)} 보냄`;
+  const status = forOps ? opsRequestStatusBadge(detail.status) : userRequestStatusBadge(detail.status);
   const replyPlaceholder = forOps ? "답변을 적어 주세요" : "더 적을 내용이 있으면 남겨 주세요";
   const replyButtonLabel = forOps ? "답변 보내기" : "보내기";
 
@@ -60,12 +60,29 @@ export function RequestThread({
     <div className="rq-thread" data-request-detail={detail.id}>
       <div className="rq-head">
         <div>
-          <h2 className="rq-title page-part-title">{requestKindLabel(detail.kind)}</h2>
-          <div className="rq-head-meta num">
-            <Badge tone={badge.tone}>{badge.label}</Badge>
-            <span>{sentTime}</span>
-          </div>
+          <h2 className="rq-title page-part-title">{requestTitle(detail)}</h2>
+          <p className="rq-head-meta num">
+            <span>{requestKindLabel(detail.kind)}</span>
+            <span className="rq-status" data-tone={status.tone}>
+              {status.label}
+            </span>
+            {forOps && <span>{detail.authorName}</span>}
+            {detail.screenContext !== null && (
+              <span className="rq-screen">{formatScreenDiagnostics(detail.screenContext)}</span>
+            )}
+          </p>
         </div>
+
+        {onChangeStatus && (
+          <button
+            type="button"
+            className="btn-ghost btn-sm"
+            disabled={busy}
+            onClick={() => void onChangeStatus(detail.status === "done" ? "reopen" : "done")}
+          >
+            {detail.status === "done" ? "다시 열기" : "완료로 바꾸기"}
+          </button>
+        )}
 
         {!forOps && onDelete && (
           confirmDelete ? (
@@ -73,7 +90,7 @@ export function RequestThread({
               <span className="rq-wait">답변까지 지웁니다</span>
               <button
                 type="button"
-                className="btn-ghost"
+                className="btn-ghost btn-sm"
                 disabled={busy}
                 onClick={() => setConfirmDelete(false)}
               >
@@ -81,7 +98,7 @@ export function RequestThread({
               </button>
               <button
                 type="button"
-                className="btn-danger"
+                className="btn-danger btn-sm"
                 disabled={busy}
                 onClick={() => void onDelete()}
               >
@@ -91,7 +108,7 @@ export function RequestThread({
           ) : (
             <button
               type="button"
-              className="btn-ghost"
+              className="btn-ghost btn-sm"
               disabled={busy}
               onClick={() => setConfirmDelete(true)}
             >
@@ -102,33 +119,46 @@ export function RequestThread({
       </div>
 
       <div className="rq-msgs">
-        {detail.messages.map((msg, index) => (
-          <div key={msg.id} className="rq-msg" data-from={msg.authorRole}>
-            <div className="rq-msg-top">
-              <span>{msg.authorRole === "ops" ? "tikk 운영" : forOps ? msg.authorName : "나"}</span>
-              <time className="num">{formatCommunityTime(msg.createdAtMs)}</time>
-            </div>
-            <p>{msg.body}</p>
-            {index === 0 && detail.images.length > 0 && (
-              <div className="rq-msg-images">
-                {detail.images.map((img, imgIndex) => (
-                  <button
-                    key={img.id}
-                    type="button"
-                    className="rq-msg-thumb"
-                    aria-label={`첨부 그림 ${imgIndex + 1} 크게 보기`}
-                    onClick={() => setLightboxImage(img)}
-                  >
-                    <img src={img.url} alt={`첨부 그림 ${imgIndex + 1}`} />
-                  </button>
-                ))}
+        {detail.messages.map((msg, index) => {
+          const mine = (msg.authorRole === "ops") === forOps;
+          const sentAt = <time className="rq-msg-time num">{formatCommunityTime(msg.createdAtMs)}</time>;
+          return (
+            <div key={msg.id} className="rq-msg" data-from={msg.authorRole} data-mine={mine ? "true" : undefined}>
+              {msg.authorRole === "ops" && !mine && <ChatAvatar accountId={null} isOperator size="sm" edge="bg" />}
+              <div className="rq-msg-col">
+                {mine ? (
+                  <span className="sr-only">나</span>
+                ) : (
+                  <div className="rq-msg-top">
+                    <span className="rq-msg-name">{msg.authorRole === "ops" ? "tikk 운영" : msg.authorName}</span>
+                    {sentAt}
+                  </div>
+                )}
+                <div className="rq-msg-line">
+                  <div className="rq-bubble">
+                    <p>{msg.body}</p>
+                    {index === 0 && detail.images.length > 0 && (
+                      <div className="rq-msg-images">
+                        {detail.images.map((img, imgIndex) => (
+                          <button
+                            key={img.id}
+                            type="button"
+                            className="rq-msg-thumb"
+                            aria-label={`첨부 그림 ${imgIndex + 1} 크게 보기`}
+                            onClick={() => setLightboxImage(img)}
+                          >
+                            <img src={img.url} alt={`첨부 그림 ${imgIndex + 1}`} />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  {mine && sentAt}
+                </div>
               </div>
-            )}
-            {index === 0 && detail.screenContext !== null && (
-              <p className="rq-screen num">{formatScreenDiagnostics(detail.screenContext)}</p>
-            )}
-          </div>
-        ))}
+            </div>
+          );
+        })}
       </div>
 
       {!forOps && detail.status === "waiting" && (
@@ -138,36 +168,19 @@ export function RequestThread({
       {error !== null && <Notice tone="danger">{error}</Notice>}
 
       {withReply && onSendReply && (
-        <form className="rq-field" onSubmit={(event) => void handleReplySubmit(event)}>
+        <form className="rq-reply" onSubmit={(event) => void handleReplySubmit(event)}>
           <textarea
-            className="ui-field rq-text"
-            rows={3}
+            className="rq-reply-input"
+            rows={1}
             maxLength={REQUEST_BODY_MAX}
             placeholder={replyPlaceholder}
             aria-label={replyPlaceholder}
             value={replyText}
             onChange={(event) => setReplyText(event.target.value)}
           />
-          <div className="rq-actions">
-            <span className="rq-hint" />
-            {forOps && onChangeStatus && (
-              <button
-                type="button"
-                className="btn"
-                disabled={busy}
-                onClick={() => void onChangeStatus(detail.status === "done" ? "reopen" : "done")}
-              >
-                {detail.status === "done" ? "다시 열기" : "완료로 바꾸기"}
-              </button>
-            )}
-            <button
-              type="submit"
-              className="btn-primary"
-              disabled={busy || replyText.trim().length === 0}
-            >
-              {replyButtonLabel}
-            </button>
-          </div>
+          <button type="submit" className="btn-primary" disabled={busy || replyText.trim().length === 0}>
+            {replyButtonLabel}
+          </button>
         </form>
       )}
 

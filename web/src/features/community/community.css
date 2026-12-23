@@ -1,4 +1,5 @@
 .comm-sheet {
+  --page-well: color-mix(in srgb, var(--text) 5%, var(--surface));
   position: relative;
   display: flex;
   flex: none;
@@ -105,6 +106,7 @@
 
 .comm-sheet-panes[data-sheet-layout="split"] .comm-sheet-pane-detail {
   flex: 1;
+  border-left: 1px solid var(--line);
   overflow-y: auto;
 }
 
@@ -252,6 +254,20 @@
   font-size: var(--fs-s);
   font-weight: 500;
   color: var(--text);
+}
+
+.comm-author-stack {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.comm-author-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
 }
 
 .comm-author-btn {

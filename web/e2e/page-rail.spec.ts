@@ -145,7 +145,30 @@ test("게시판 페이지에서는 옆 막대 게시판 항목이 지금 페이�
   await page.goto("/board");
   await expect(page.getByRole("main", { name: "게시판", exact: true })).toBeVisible();
   await expect(rail(page).locator("[aria-current=page]")).toHaveCount(1);
-  await expect(rail(page).getByRole("button", { name: /^게시판/ })).toHaveAttribute("aria-current", "page");
+  await expect(rail(page).getByRole("link", { name: /^게시판/ })).toHaveAttribute("aria-current", "page");
+});
+
+test("게시판을 옆 판으로 연 채 게시판 페이지로 가면 판이 닫히고 게시판 항목은 목록을 연다", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/home");
+  const board = rail(page).getByRole("button", { name: /^게시판/ });
+  await board.click();
+  await expect(board).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(/\/market$/);
+  const panel = page.getByTestId("comm-panel");
+  await expect(panel).toBeVisible();
+
+  await panel.getByRole("button", { name: "게시판 페이지로", exact: true }).click();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(panel).toHaveCount(0);
+
+  await rail(page).getByRole("link", { name: /^게시판/ }).click();
+  await expect(page).toHaveURL(/\/board$/);
+  await expect(panel).toHaveCount(0);
+
+  await rail(page).getByRole("button", { name: /^소식/ }).click();
+  await expect(panel).toBeVisible();
+  await expect(page).toHaveURL(/\/board$/);
 });
 
 test("비운영자 옆 막대 항목은 정해진 순서대로 위에서 아래로 놓인다", async ({ page }) => {
