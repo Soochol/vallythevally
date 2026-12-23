@@ -1,6 +1,5 @@
 [
   "chart/ChartController.ts -> features",
-  "features/shell/RouteShell.tsx -> public-mode",
   "features/system-settings/SystemSettingsDialog.tsx -> public-mode",
   "layout/chartDefaults.ts -> chart",
   "layout/presets.ts -> chart",

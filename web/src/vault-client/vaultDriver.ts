@@ -1,11 +1,9 @@
 import type { Broker } from "../api/generated/contract/Broker";
 import { conditionOfKey, type KeyCondition } from "./keyStates";
-import { brokerNeedsIpRegistration, type WizardFacts, type WizardRefusal, type WizardStoredProgress } from "./keyFlow";
 import type { EngineState } from "../feed/enginePort";
 import { isBrokerAppOnlyHere, isBrokerDirectHere } from "../shell";
 import type { PresenceKey } from "../stores/keyPresence";
 import type { EnginePoolView } from "../vault/engine/types";
-import type { VaultStatus } from "../vault/protocol";
 
 export const DIRECT_CONNECT_STAGES: readonly string[] = [
   "키 확인",
@@ -13,12 +11,14 @@ export const DIRECT_CONNECT_STAGES: readonly string[] = [
   "계좌 읽기",
 ];
 
+type ConnectRefusal = "ip_not_registered" | "key_rejected" | "broker_unavailable" | "key_in_use" | "unknown";
+
 export type DirectConnectSummary = {
   readonly stage: number;
   readonly retryKind: "reconnect" | "takeover" | "retry" | null;
   readonly targetKeyId: string | null;
 } & (
-  | { readonly state: "failed"; readonly refusal: WizardRefusal; readonly detail: string }
+  | { readonly state: "failed"; readonly refusal: ConnectRefusal; readonly detail: string }
   | { readonly state: "idle" | "running" | "connected"; readonly refusal: null; readonly detail: null }
 );
 
@@ -123,23 +123,4 @@ export function directConnectSummary(
   }
   const stage = presence.engine === "ready" && relevant.length > 0 ? 1 : 0;
   return { state: "running", stage, refusal: null, detail: null, retryKind: null, targetKeyId: null };
-}
-
-export function publicWizardFacts(
-  status: VaultStatus | null,
-  progress: WizardStoredProgress,
-  lastFailure: WizardRefusal | null,
-  directConnected = false,
-): WizardFacts {
-  const connected = directConnected || Boolean(status?.connected);
-  const keysStored = (status?.keys ?? 0) > 0;
-  const broker = progress.broker ?? null;
-  const ipNeeded = broker === null || brokerNeedsIpRegistration(broker);
-  return {
-    brokerChosen: broker !== null || keysStored || connected,
-    ipConfirmed: progress.ipConfirmedAt !== null || connected || !ipNeeded,
-    keysStored,
-    connected,
-    lastFailure,
-  };
 }

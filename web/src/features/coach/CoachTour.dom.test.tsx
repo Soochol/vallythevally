@@ -13,7 +13,6 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { CoachTourHost } from "./CoachTour";
 import { useCoachStore } from "./coachStore";
 import { COACH_STEPS } from "./tour";
@@ -62,7 +61,6 @@ beforeEach(() => {
   usePersistStore.setState({ phase: { kind: "ready" } });
   useUiStore.getState().load(DEFAULT_UI_PREFS, { coach: "pending" });
   useSelectionStore.setState({ dialog: null });
-  useWizardStore.setState({ open: false });
   useAccountStore.setState({
     status: {
       state: "signed_in",
@@ -109,12 +107,12 @@ test("공개 모드·데스크톱·pending 상태에서만 자동으로 열리�
   done.unmount();
 
   useUiStore.getState().load(DEFAULT_UI_PREFS, { coach: "pending" });
-  useWizardStore.setState({ open: true });
-  const wizard = render(<CoachTourHost page="workspace" />);
+  useSelectionStore.setState({ dialog: { kind: "system-settings", place: { at: "menu", menu: "kiwoom" } } });
+  const settings = render(<CoachTourHost page="workspace" />);
   expect(screen.queryByTestId("coach-tour")).toBeNull();
-  wizard.unmount();
+  settings.unmount();
 
-  useWizardStore.setState({ open: false });
+  useSelectionStore.setState({ dialog: null });
   render(<CoachTourHost page="workspace" />);
   const tour = screen.getByTestId("coach-tour");
   expect(tour.querySelector("[data-coach-progress]")?.textContent).toBe(`1 / ${COACH_STEPS.length}`);

@@ -515,9 +515,9 @@ _Avoid_: 기기 키, 인증서, 패스키
 증권사 키를 입력·보관하고 **엔진 워커**를 띄우는 `vault.tikk.trading`의 정적 번들. 앱 화면과 다른 출처라 앱 화면의 스크립트가 키 입력 칸과 금고 저장소에 닿지 못한다. 앱 화면과는 `postMessage`와 워커 포트로만 말하고, 키나 토큰을 앱 화면으로 넘기지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](docs/adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)).
 _Avoid_: 키 보관소, 지갑, 키체인
 
-**키 등록 마법사**:
-공개 모드와 로컬 모드가 공용 껍데기(`features/key-wizard/`)에 모드 드라이버를 꽂아 쓰는 단계별 증권사 키 등록 화면. 공개는 4단계(준비·IP 등록 → 키 입력 → 보관·동기화 → 연결 테스트), 로컬은 3단계(준비·IP 등록 → 키 입력 → 연결 테스트, 필요하면 셋업 고르기)이며 현재 사실에서 재개 단계를 계산한다.
-_Avoid_: 온보딩, 초기 위자드
+**증권사 · 계좌**:
+증권사 키를 등록·교체·삭제하고, 서버에 저장해 둔 키를 불러오는 시스템 설정의 메뉴. 키 등록 입구는 모두 이 메뉴를 연다. 키가 없는 기기에서는 저장해 둔 키 불러오기와 증권사 고르기가 첫 화면이다(`features/direct-feed/NoAccounts.tsx`).
+_Avoid_: 키 등록 마법사, 온보딩, 초기 위자드
 
 **동기화 금고 초기화**:
 동기화 비밀번호를 잊었을 때 서버의 암호화 금고 묶음(`DELETE /v1/vault-blob`)을 지우고 키를 다시 입력해 재등록하는 절차. 서버는 비밀번호나 평문 키를 복구할 수 없으므로 이 기기 금고의 키와 관심종목·레이아웃은 남기고 서버 동기화 묶음만 지운다.

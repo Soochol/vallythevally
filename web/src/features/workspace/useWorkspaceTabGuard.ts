@@ -1,15 +1,12 @@
 import { useEffect } from "react";
 import { DESKTOP_QUERY } from "../../lib/media";
-import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
 import { ownsWorkspaceTab } from "../../ui/topLayer";
-import { useWizardStore, wizardVisible } from "../../stores/setupWizardOpen";
 
 export type WorkspaceTabEvent = Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "defaultPrevented" | "isComposing" | "keyCode">;
 
 export type WorkspaceTabScene = {
   ownsKeyboard: boolean;
-  wizardShown: boolean;
   dialogOpen: boolean;
   inDialog: boolean;
   desktop: boolean;
@@ -25,12 +22,11 @@ export function isWorkspaceTabKey(event: WorkspaceTabEvent): boolean {
 
 export function shouldBlockWorkspaceTab(event: WorkspaceTabEvent, scene: WorkspaceTabScene): boolean {
   if (!isWorkspaceTabKey(event)) return false;
-  return scene.desktop && !scene.ownsKeyboard && !scene.wizardShown && !scene.dialogOpen && !scene.inDialog;
+  return scene.desktop && !scene.ownsKeyboard && !scene.dialogOpen && !scene.inDialog;
 }
 
 export const workspaceTabScene = (event: Pick<KeyboardEvent, "target">): WorkspaceTabScene => ({
   ownsKeyboard: ownsWorkspaceTab(event.target),
-  wizardShown: wizardVisible(useAccountStore.getState().status, useWizardStore.getState().open),
   dialogOpen: useSelectionStore.getState().dialog !== null,
   inDialog: event.target instanceof Element && event.target.closest(DIALOG_ANCESTOR) !== null,
   desktop: matchMedia(DESKTOP_QUERY).matches,

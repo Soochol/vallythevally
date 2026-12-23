@@ -2,14 +2,12 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { readCoachState } from "../../persist/uiState";
 import { usePublicMode } from "../../api/serverMode";
-import { useAccountStore } from "../../stores/account";
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { useLayoutMenuPresentation } from "../layouts/presentation";
 import type { PageId } from "../page-rail/pages";
-import { useWizardStore, wizardVisible } from "../../stores/setupWizardOpen";
 import { measureCoachAnchor, placeCoachCard, type AnchorBox, type CardPlacement, type ViewportSize } from "./anchor";
 import { useCoachStore } from "./coachStore";
 import { COACH_STEPS, currentCoachStep } from "./tour";
@@ -25,13 +23,9 @@ export function CoachTourHost({ page }: { readonly page: PageId }) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const persistReady = usePersistStore((s) => s.phase.kind === "ready");
   const coachStatus = useUiStore((s) => readCoachState(s.extra));
-  const dialogOpen = useSelectionStore((s) => s.dialog !== null);
-  const account = useAccountStore((s) => s.status);
-  const wizardOpen = useWizardStore((s) => s.open);
+  const blocked = useSelectionStore((s) => s.dialog !== null);
   const state = useCoachStore((s) => s.state);
   const replayPending = state.kind === "pending-replay";
-
-  const blocked = dialogOpen || wizardVisible(account, wizardOpen);
 
   useEffect(() => {
     if (!replayPending) return;

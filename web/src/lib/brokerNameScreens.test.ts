@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 
 const BROKER_NAME_LITERAL = /키움|한투|한국투자/;
-const BROKER_NAME_ACCESS = /(?:BROKERS\[[^\]]+\]|BROKER_GUIDE(?:\[[^\]]+\])?|BROKER_NAMES(?:\[[^\]]+\])?|\bguide)\??\.(?:name|shortName|keyLabelPrefix)\b|\{[^{}]*\b(?:shortName|keyLabelPrefix)\b[^{}]*\}\s*=\s*(?:BROKERS|BROKER_GUIDE|BROKER_NAMES)|\bWIZARD_BROKER_NAME\b/;
+const BROKER_NAME_ACCESS = /(?:BROKERS\[[^\]]+\]|BROKER_GUIDE(?:\[[^\]]+\])?|BROKER_NAMES(?:\[[^\]]+\])?|\bguide)\??\.(?:name|shortName|keyLabelPrefix)\b|\{[^{}]*\b(?:shortName|keyLabelPrefix)\b[^{}]*\}\s*=\s*(?:BROKERS|BROKER_GUIDE|BROKER_NAMES)/;
 
 const SOURCES = import.meta.glob<string>(["/src/**/*.{ts,tsx}", "!/src/**/*.test.{ts,tsx}", "!/src/api/generated/**", "!/src/test/**"], { query: "?raw", import: "default", eager: true });
 
@@ -9,7 +9,6 @@ const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
   "/src/lib/brokerGuides.ts": "key_issue_guide",
   "/src/lib/brokerNames.ts": "key_issue_guide",
   "/src/lib/kiwoomPortal.ts": "key_issue_guide",
-  "/src/vault-client/keyFlow.ts": "key_wizard",
   "/src/lib/brokers.ts": "broker_picker",
   "/src/features/system-settings/KiwoomKeyFields.tsx": "key_entry",
   "/src/features/system-settings/KiwoomIpHelp.tsx": "key_issue_guide",
@@ -22,17 +21,13 @@ const NAMED_ON_PURPOSE: Readonly<Record<string, string>> = {
 };
 
 const NAMES_THE_CHOSEN_BROKER: Readonly<Record<string, string>> = {
-  "/src/vault-client/keyFlow.ts": "key_wizard",
-  "/src/features/key-wizard/BrokerPickerCard.tsx": "broker_picker",
-  "/src/features/key-wizard/IpRegisterCard.tsx": "key_wizard",
-  "/src/features/setup-wizard/SetupWizard.tsx": "key_wizard",
-  "/src/public-mode/PublicSetupWizard.tsx": "key_wizard",
   "/src/vault/main.ts": "key_entry",
   "/src/lib/keyShape.ts": "account_name_tag",
   "/src/features/direct-feed/AccountLane.tsx": "account_lane_link_label",
   "/src/features/direct-feed/AccountAddDetail.tsx": "key_issue_guide",
   "/src/features/direct-feed/BrokerGroup.tsx": "key_settings_group_heading",
   "/src/features/direct-feed/BrokerIpPanel.tsx": "key_issue_guide",
+  "/src/features/direct-feed/BrokerPickText.tsx": "broker_picker",
   "/src/features/direct-feed/IpRegisterSteps.tsx": "key_issue_guide",
   "/src/features/direct-feed/PortalLinks.tsx": "key_issue_guide",
   "/src/features/system-settings/AddKeyPanel.tsx": "broker_picker",

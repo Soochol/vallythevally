@@ -11,7 +11,6 @@ import { chartWindow, chartWindows, DEFAULT_LAYOUT, useLayoutStore } from "../..
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { useHotkeys } from "../useHotkeys";
 import { Topbar } from "./Topbar";
@@ -54,7 +53,6 @@ beforeEach(() => {
   useSelectionStore.setState({ activeCell: CELL_1, hoveredCell: null, dialog: null, chartPop: null });
   useUiStore.getState().load(DEFAULT_UI_PREFS, {});
   useAccountStore.setState({ status: { state: "local_only" } });
-  useWizardStore.setState({ open: false });
 });
 
 resetDomAfterEach();

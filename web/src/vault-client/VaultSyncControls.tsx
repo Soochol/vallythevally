@@ -5,8 +5,6 @@ import type { AuditPage } from "../api/generated/contract/AuditPage";
 import { isDesktopApp } from "../shell";
 import type { DeviceSigner } from "../feed/ticket";
 import { deviceKeyFingerprint } from "../orders/signing";
-import { readSession } from "../session/session";
-import { useAccountStore } from "../stores/account";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 import { Icon } from "../ui/icons";
 import "./broker-figures.css";
@@ -15,11 +13,12 @@ import { fetchAuditPage, MAX_AUDIT_PAGE } from "./audit";
 import type { VaultClient } from "./client";
 import { LANE_APP_LABEL, LANE_BROWSER_LABEL } from "./directFeedCopy";
 import { FAILURE_TEXT } from "./failures";
+import { savedKeysQueryKey } from "./savedKeys";
 import { SyncResetDialog } from "./SyncResetDialog";
 import { fetchBlob, hasStrongPassword, putBlob, rememberedVersion, rememberStrongPassword, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultSyncProblemText } from "./sync";
+import { useSyncAccount } from "./useSyncAccount";
 
 export { VAULT_SYNC_AUDIT_KEY };
-const VAULT_SYNC_SESSION_KEY = ["vault-sync", "session"] as const;
 
 const timeText = (ms: number) => new Date(ms).toLocaleString("ko-KR", { timeZone: "Asia/Seoul" });
 
@@ -44,10 +43,7 @@ export async function otherDeviceDownload(signer: DeviceSigner, page: (after: nu
 }
 
 export function VaultSyncControls({ client, signer, ready, onStatus }: { client: VaultClient; signer: DeviceSigner; ready: boolean; onStatus: (status: VaultStatus) => void }) {
-  const status = useAccountStore((state) => state.status);
-  const identity = status === null ? "unknown" : status.state === "signed_in" ? `${status.provider}:${status.accountId}:${status.signedInAt}` : status.state;
-  const session = useQuery({ queryKey: [...VAULT_SYNC_SESSION_KEY, identity], queryFn: () => readSession(), staleTime: 0, gcTime: 0 });
-  const account = session.data?.state === "signed_in" && session.data.accountId !== "" ? session.data.accountId : null;
+  const { account } = useSyncAccount();
   const queryClient = useQueryClient();
   const [version, setVersion] = useState<number | null>(() => (account === null ? null : rememberedVersion(account)));
   const [busy, setBusy] = useState(false);
@@ -73,6 +69,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
   current.current = account;
   const remember = (owner: string, next: number | null) => {
     rememberVersion(owner, next);
+    queryClient.setQueryData(savedKeysQueryKey(owner), next !== null);
     if (current.current === owner) setVersion(next);
   };
 

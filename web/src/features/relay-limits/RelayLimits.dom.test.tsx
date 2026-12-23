@@ -5,6 +5,7 @@ import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import type { BookReplayTradesDay } from "../../api/generated/BookReplayTradesDay";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { symbolInfoQuery } from "../../api/queries";
+import { useSelectionStore } from "../../stores/selection";
 import { useServerClock } from "../../api/serverClock";
 import { useServerModeStore } from "../../api/serverMode";
 import { barInterval } from "../../chart/crosshairSync";
@@ -15,7 +16,6 @@ import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { marketSocket } from "../../stores/realtime";
 import { useRelayLimitsStore } from "../../stores/relayLimits";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { createTestQueryClient, installMockWebSocket, renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { pointForTest, resetReplayStores } from "../../test/replayFixtures";
@@ -31,6 +31,8 @@ const harnessState = vi.hoisted(() => ({
   quotes: new Map<string, WatchQuote>(),
 }));
 
+const settingsMenu = vi.hoisted(() => ({ available: true }));
+vi.mock("../../vault-client/config", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../vault-client/config")>()), brokerMenuAvailable: () => settingsMenu.available }));
 vi.mock("./useKeylessRelay", () => ({ useKeylessRelay: () => harnessState.keyless }));
 vi.mock("../../stores/keyPresence", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../stores/keyPresence")>();
@@ -51,7 +53,8 @@ beforeEach(() => {
   useServerModeStore.setState({ kind: "public", marketClosedToday: null });
   useRelayLimitsStore.setState({ reasons: {} });
   useKeyPresenceStore.setState({ overflow: new Set() });
-  useWizardStore.setState({ open: false });
+  settingsMenu.available = true;
+  useSelectionStore.setState({ dialog: null });
 });
 
 afterEach(() => {
@@ -72,8 +75,16 @@ test("키 없는 사용자의 상태 줄 칩은 한도를 보이고 누르면 �
   expect(explanation.textContent).toContain("처음 받은 값만 보여 줍니다");
   expect(explanation.textContent).toContain("증권사 키를 등록하면 모든 종목을 실시간으로 볼 수 있습니다");
   fireEvent.click(screen.getByRole("button", { name: "키 등록" }));
-  expect(useWizardStore.getState().open).toBe(true);
+  expect(useSelectionStore.getState().dialog).toEqual({ kind: "system-settings", place: { at: "menu", menu: "kiwoom" } });
   expect(screen.queryByTestId("relay-limit-explanation")).toBeNull();
+});
+
+test("증권사 · 계좌 메뉴가 없으면 설명만 있고 키 등록 단추는 없다", () => {
+  settingsMenu.available = false;
+  renderWithProviders(<RelayLimitChip />);
+  fireEvent.click(screen.getByTestId("relay-limit-chip"));
+  expect(screen.getByTestId("relay-limit-explanation").textContent).toContain("거래대금 상위 약 760종목");
+  expect(screen.queryByRole("button", { name: "키 등록" })).toBeNull();
 });
 
 test("키 사용자에게는 제한 없는 종목에 칩·배지·창 머리 문구가 보이지 않는다", () => {

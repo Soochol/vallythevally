@@ -46,11 +46,12 @@ beforeEach(() => {
 
 const menuLabel = (tab: HTMLElement) => tab.querySelector(".truncate")?.textContent;
 
-test("네 상세를 오가는 동안 대화상자는 하나이고 이름은 그대로이며 제목이 상세에 맞는다", () => {
+test("다섯 상세를 오가는 동안 대화상자는 하나이고 이름은 그대로이며 제목이 상세에 맞는다", () => {
   open({ at: "menu", menu: "kiwoom" });
   renderWithProviders(<SystemSettingsDialog />);
   const details: readonly [SettingsPlace, string][] = [
     [{ at: "detail", detail: { kind: "account-add" } }, "계좌 연결"],
+    [{ at: "detail", detail: { kind: "key-restore" } }, "키 불러오기"],
     [openers.account, "주계좌"],
     [{ at: "detail", detail: { kind: "vault-sync" } }, "다른 기기에서도 쓰기"],
     [{ at: "detail", detail: { kind: "bundle-import", file: new File(["{}"], "setup.json") } }, "셋업 가져오기"],

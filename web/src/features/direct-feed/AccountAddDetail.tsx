@@ -1,7 +1,6 @@
 import { type KeyboardEvent, useRef, useState } from "react";
 import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import type { Broker } from "../../api/generated/contract/Broker";
-import type { BrokerProfile } from "../../api/generated/contract/profile/BrokerProfile";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { brokerOrder } from "../../lib/brokers";
 import { menuOfDetail } from "../../lib/settingsPlace";
@@ -11,7 +10,6 @@ import {
   ACCOUNT_CONNECTED_TOAST,
   ADD_IP_PATH_LABEL,
   ADD_PICK_BROKER_HINT,
-  APP_ORDER_TEXT,
   IP_CHECK_ACTION,
   IP_CHECK_NOTICE,
   IP_COPIED_TEXT,
@@ -20,7 +18,6 @@ import {
   IP_PC_LABEL,
   IP_RECHECK_ACTION,
   IP_UNCHECKED_TEXT,
-  WEB_ORDER_TEXT,
   addPasteStepHeading,
   addPortalStepHeading,
   portalLabel,
@@ -31,14 +28,10 @@ import { useClipboardCopy } from "../ui/IpCopyChip";
 import { rovingTarget } from "../ui/roving";
 import { openSystemSettings } from "../system-settings/open";
 import "../../vault-client/broker-figures.css";
+import { BrokerPickText } from "./BrokerPickText";
 import { PortalLink } from "./PortalLinks";
 import { useIpCheck } from "./useIpCheck";
 import { VaultDetailFrame } from "./VaultDetailFrame";
-
-const PLACEMENT_SUB: Readonly<Record<BrokerProfile["placement"]["web"], string>> = {
-  direct: WEB_ORDER_TEXT,
-  app_only: APP_ORDER_TEXT,
-};
 
 function connected() {
   openSystemSettings(menuOfDetail["account-add"]);
@@ -61,7 +54,6 @@ function BrokerPicker({ selected, onSelect }: { selected: Broker | null; onSelec
   return (
     <div className="bk-pick" role="radiogroup" aria-label="증권사">
       {brokers.map((broker, index) => {
-        const guide = BROKER_GUIDE[broker];
         const checked = selected === broker;
         return (
           <button
@@ -77,8 +69,7 @@ function BrokerPicker({ selected, onSelect }: { selected: Broker | null; onSelec
             onClick={() => onSelect(broker)}
             onKeyDown={(event) => onKeyDown(index, event)}
           >
-            <b>{guide.name}</b>
-            <small>{PLACEMENT_SUB[BROKER_PROFILE[broker].placement.web]}</small>
+            <BrokerPickText broker={broker} />
           </button>
         );
       })}
@@ -156,8 +147,8 @@ function BrokerPortalStep({ broker, onFinished }: { broker: Broker; onFinished()
   );
 }
 
-export function AccountAddDetail({ vault }: { vault: VaultLocation }) {
-  const [selected, setSelected] = useState<Broker | null>(null);
+export function AccountAddDetail({ vault, initialBroker }: { vault: VaultLocation; initialBroker?: Broker }) {
+  const [selected, setSelected] = useState<Broker | null>(initialBroker ?? null);
   const keyFrame = useRef<HTMLDivElement>(null);
   return (
     <div className="bk-stack">

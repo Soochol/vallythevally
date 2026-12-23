@@ -61,13 +61,6 @@ export async function waitVaultFrame(target: Page | Locator, view: VaultScreen):
   return frame;
 }
 
-export async function leaveSavedKeyStep(wizard: Locator): Promise<void> {
-  const next = wizard.getByRole("button", { name: "다음" });
-  await expect(next).toBeEnabled();
-  await waitVaultFrame(wizard, "keys");
-  await next.click();
-}
-
 export async function clickVaultButton(
   target: Page | Locator,
   view: VaultScreen,
@@ -230,7 +223,7 @@ export class SyntheticGateway {
     const current = this.blob?.blob.version ?? 0;
     if (request.method() === "GET") return this.blob === null ? json(route, 404, { code: "not_found", message: "" }) : json(route, 200, this.blob);
     const sent = JSON.parse(body) as { readVersion: number; blob?: { version: number } };
-    if (sent.readVersion !== current) return json(route, 409, { code: "version_conflict", latestVersion: this.blob?.blob.version ?? null });
+    if (sent.readVersion !== current || (request.method() === "DELETE" && this.blob === null)) return json(route, 409, { code: "version_conflict", latestVersion: this.blob?.blob.version ?? null });
     if (request.method() === "DELETE") {
       this.blob = null;
       return route.fulfill({ status: 204 });

@@ -10,7 +10,6 @@ import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { PageRail } from "../page-rail/PageRail";
-import { useWizardStore } from "../../stores/setupWizardOpen";
 import { useHotkeys } from "../useHotkeys";
 import { HotkeySheet } from "./HotkeySheet";
 
@@ -38,7 +37,6 @@ beforeEach(() => {
   useSelectionStore.setState({ activeCell: windowId("cell-0"), dialog: null });
   useUiStore.getState().setHotkeys({});
   useAccountStore.setState({ status: { state: "local_only" } });
-  useWizardStore.setState({ open: false });
 });
 
 resetDomAfterEach();

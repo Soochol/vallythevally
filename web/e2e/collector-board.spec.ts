@@ -6,6 +6,7 @@ import type { CollectorStatusPage } from "../src/api/generated/CollectorStatusPa
 import type { DaemonJudgment } from "../src/api/generated/DaemonJudgment";
 import { expect, test, type Scenario } from "./harness";
 import { setupPublicOpsSession } from "./fixtures/operator/opsData";
+import { openKeyStartFromMenu } from "./system-menu";
 
 const GB = 1024 ** 3;
 const RECEIVED_AT = Date.parse("2026-11-18T09:30:12+09:00") / 1000;
@@ -76,18 +77,15 @@ test.describe("360px 폭", () => {
   });
 });
 
-test("F5: 수집 현황판 계정 메뉴에서 키 등록 마법사를 열고 닫을 수 있다", async ({ page: p, scenario }) => {
+test("F5: 수집 현황판 계정 메뉴의 키 등록 시작은 시스템 설정의 증권사 · 계좌를 연다", async ({ page: p, scenario }) => {
   scenario.live.kiwoomLink = { ...scenario.live.kiwoomLink, state: "noKey" };
   serve(scenario, "allowed");
   await p.goto("/collector");
   await expect(p.getByRole("heading", { name: "수집 현황판" })).toBeVisible();
 
-  await p.getByTestId("account-menu-button").click();
-  await p.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "키 등록 시작" }).click();
-  const wizard = p.getByRole("dialog", { name: "처음 설정" });
-  await expect(wizard).toBeVisible();
-  await wizard.getByRole("button", { name: "나중에 하기" }).click();
-  await expect(wizard).toBeHidden();
+  const settings = await openKeyStartFromMenu(p);
+  await settings.getByRole("button", { name: "닫기" }).first().click();
+  await expect(settings).toBeHidden();
 });
 
 test("공개 모드 운영자는 /ops 수집 현황판 탭에서 /v1/ops/collector/*를 읽고 /api/collector/access는 호출하지 않는다", async ({ page: p, scenario }) => {
