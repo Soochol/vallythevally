@@ -21,6 +21,7 @@ interface CardlessView {
   readonly boxes: string;
   readonly titles: readonly (keyof typeof TITLE_LOOKS)[];
   readonly dividers: number;
+  readonly hiddenTitle?: true;
 }
 
 const openPage = (url: string, ready: string, serve: (scenario: Scenario) => void = () => undefined): CardlessView["open"] => async (page, scenario) => {
@@ -51,12 +52,12 @@ const openAnalytics: CardlessView["open"] = async (page, scenario) => {
   await expect(page.locator(".jrn-an-hero")).toBeVisible();
 };
 
-const openBacktest = (tab: string): CardlessView["open"] => async (page, scenario) => {
+const openBacktest = (part: "결과" | "매매 표"): CardlessView["open"] => async (page, scenario) => {
   serveBacktest(scenario);
   await page.goto("/backtest");
-  await expect(page.locator('[data-kpi="total"]')).not.toHaveAttribute("data-value", "");
-  await page.getByRole("tablist", { name: "결과 보기" }).getByRole("tab", { name: tab, exact: true }).click();
-  await expect(page.locator(".bt-tabpanel:not([hidden]) .page-section-title").first()).toBeVisible();
+  await expect(page.locator(".bt-headline-title")).toBeVisible();
+  if (part === "매매 표") await page.getByRole("button", { name: "표로 보기" }).click();
+  await expect(page.locator(".bt-results .page-section-title").first()).toBeVisible();
 };
 
 const WORK_VIEWS: readonly CardlessView[] = [
@@ -65,12 +66,13 @@ const WORK_VIEWS: readonly CardlessView[] = [
   { name: "히트맵 테마 크게", open: openHeatmap("zoom=chips", ".hm-zoom-side"), boxes: ".hm-zoom-side", titles: ["page-frame-title", "page-section-title"], dividers: 0 },
   { name: "매매 복기", open: openJournal, boxes: ".jrn-list-col, .jrn-detail-col", titles: ["page-frame-title", "page-section-title", "page-part-title"], dividers: 1 },
   { name: "매매 복기 수익 분석", open: openAnalytics, boxes: ".jrn-an-hero", titles: ["page-frame-title", "page-section-title"], dividers: 0 },
-  ...["성과", "거래", "검증"].map((tab): CardlessView => ({
-    name: `백테스트 ${tab}`,
-    open: openBacktest(tab),
-    boxes: ".bt-result-pane, .bt-tabpanel:not([hidden]) > .bt-section:first-child",
-    titles: ["page-frame-title", "page-section-title", "page-part-title"],
+  ...(["결과", "매매 표"] as const).map((part): CardlessView => ({
+    name: `백테스트 ${part}`,
+    open: openBacktest(part),
+    boxes: ".bt-results, .bt-hero",
+    titles: ["page-section-title", "page-part-title"],
     dividers: 0,
+    hiddenTitle: true,
   })),
 ];
 
@@ -131,14 +133,14 @@ async function openMarket(page: Page): Promise<void> {
 
 async function contentBox(page: Page) {
   return page.locator("main.page-stage .page-frame").evaluate((frame) => {
-    const title = frame.querySelector(".page-frame-title")!.getBoundingClientRect();
+    const title = frame.querySelector(".page-frame-title")?.getBoundingClientRect();
     const body = frame.querySelector(".page-frame-body")!.getBoundingClientRect();
     const stage = frame.closest(".page-stage")!;
     const stageLeft = stage.getBoundingClientRect().left;
     return {
       width: Math.round(body.width),
-      titleOffset: Math.round(title.left - body.left),
-      titleGap: Math.round(body.top - title.bottom),
+      titleOffset: title ? Math.round(title.left - body.left) : null,
+      titleGap: title ? Math.round(body.top - title.bottom) : null,
       sideDifference: Math.round(Math.abs(body.left - stageLeft - (stageLeft + stage.clientWidth - body.right))),
     };
   });
@@ -245,8 +247,9 @@ for (const theme of THEMES) {
     await page.getByRole("group", { name: "기간별 보기" }).getByRole("button", { name: "달력", exact: true }).click();
     const well = await tokenColor(page, "--page-well");
     await expectSurfaces(page, ["button.jrn-cal-c:not(.jrn-cal-up, .jrn-cal-dn, .jrn-cal-empty, .jrn-cal-out)"], well);
-    await openBacktest("검증")(page, scenario);
-    await expectSurfaces(page, [".bt-code-pane", ".bt-verdict", ".bt-checks li"], well);
+    await openBacktest("결과")(page, scenario);
+    await page.getByRole("button", { name: "코드 고치기" }).click();
+    await expectSurfaces(page, [".bt-code-pane .cm-editor"], well);
   });
 }
 
@@ -283,9 +286,9 @@ test.describe("2560×1300", () => {
   test.use({ viewport: { width: 2560, height: 1300 } });
 
   for (const view of CARDLESS_VIEWS) {
-    test(`${view.name}: 본문은 1656px로 가운데 놓이고 제목은 본문 왼쪽 선에서 24px 위에 있다`, async ({ page, scenario }) => {
+    test(`${view.name}: 본문은 1656px로 가운데 놓이고 ${view.hiddenTitle ? "보이는 제목 줄이 없다" : "제목은 본문 왼쪽 선에서 24px 위에 있다"}`, async ({ page, scenario }) => {
       await view.open(page, scenario);
-      expect(await contentBox(page)).toEqual({ width: 1656, titleOffset: 0, titleGap: 24, sideDifference: 0 });
+      expect(await contentBox(page)).toEqual({ width: 1656, titleOffset: view.hiddenTitle ? null : 0, titleGap: view.hiddenTitle ? null : 24, sideDifference: 0 });
     });
   }
 });

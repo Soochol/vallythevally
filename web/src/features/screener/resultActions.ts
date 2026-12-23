@@ -2,7 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { KstDate } from "../../api/generated/KstDate";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { symbolInfoQuery } from "../../api/queries";
-import { defaultWidthFor, initialColorsFor, type QuoteRatioSpec, type QuoteTotalsSpec } from "../../chart/indicators/kinds";
+import { defaultWidthFor, initialColorsFor, KINDS, type QuoteRatioSpec, type QuoteTotalsSpec } from "../../chart/indicators/kinds";
 import { nextColor } from "../indicator-dialog/indicatorForm";
 import type { MinuteScreenPeriod } from "../../lib/screener";
 import { isIntraday } from "../../lib/time";
@@ -91,9 +91,9 @@ function ensureQuoteIndicator(chartId: WindowId, spec: QuoteTotalsSpec | QuoteRa
     );
     return;
   }
-  const sameSpec = spec.kind === "quoteRatio" || (existing.spec.kind === "quoteTotals" && existing.spec.unit === spec.unit);
-  if (sameSpec && existing.visible) return;
-  useLayoutStore.getState().updateIndicator(chartId, existing.id, sameSpec ? { visible: true } : { spec, visible: true });
+  const switched = spec.kind === "quoteTotals" && existing.spec.kind === "quoteTotals" && existing.spec.unit !== spec.unit ? { ...existing.spec, unit: spec.unit } : null;
+  if (switched === null && existing.visible) return;
+  useLayoutStore.getState().updateIndicator(chartId, existing.id, switched === null ? { visible: true } : { spec: switched, visible: true });
 }
 
 function scheduleAfterOpen(seq: number, action: () => void) {
@@ -146,7 +146,7 @@ export async function openResult(
     for (const chart of targetCharts(sender, cellId)) {
       const chartId = chart.id;
       useLayoutStore.getState().setPeriod(chartId, minuteSync.period);
-      if (minuteSync.quoteTotalsShares) ensureQuoteIndicator(chartId, { kind: "quoteTotals", unit: "shares" });
+      if (minuteSync.quoteTotalsShares) ensureQuoteIndicator(chartId, { ...KINDS.quoteTotals.defaults, unit: "shares" });
       if (minuteSync.quoteRatio) ensureQuoteIndicator(chartId, { kind: "quoteRatio" });
       if (minuteSync.jumpDate) {
         const jumpDate = minuteSync.jumpDate;

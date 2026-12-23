@@ -20,7 +20,9 @@ import { direction } from "./compare";
 import { nameOf, newId, nextRevision, readOpened, runOf, writeOpened } from "./drawer";
 import { kstToday } from "./minute/limits";
 import type { ExperimentRun } from "./runs";
+import { hasNoTrades } from "./report/headline";
 import { SpeechPanel } from "./SpeechPanel";
+import type { SpeechMode } from "./offline";
 import { GROUP_LABEL, TEMPLATES } from "./templates";
 import { TradeDiagnostics } from "./TradeDiagnostics";
 import { reasonText } from "./trades";
@@ -47,7 +49,7 @@ export interface PhoneBacktestStrategySheetProps {
   readonly open: boolean;
   readonly activeName: string;
   readonly onClose: () => void;
-  readonly onPickSource: (source: string) => void;
+  readonly onPickSource: (source: string, kind: SpeechMode | "open") => void;
 }
 
 export function PhoneBacktestStrategySheet({
@@ -79,8 +81,8 @@ export function PhoneBacktestStrategySheet({
     setLoadError(null);
     try {
       const strategy = await fetchStrategy(summary.id);
+      onPickSource(strategy.source, "open");
       writeOpened({ id: strategy.id, revision: strategy.revision, source: strategy.source });
-      onPickSource(strategy.source);
       onClose();
     } catch (error: unknown) {
       setLoadError(error instanceof ApiRequestError ? error.message : "전략을 열지 못했습니다");
@@ -130,7 +132,7 @@ export function PhoneBacktestStrategySheet({
               className="phone-bt-sheet-item"
               aria-current={activeName === template.name ? "true" : undefined}
               onClick={() => {
-                onPickSource(template.source);
+                onPickSource(template.source, "new");
                 onClose();
               }}
             >
@@ -158,7 +160,7 @@ export interface PhoneBacktestMoreSheetProps {
   readonly onClose: () => void;
   readonly onSetPeriod: (code: PeriodCode) => void;
   readonly onSetStart: (start: string | null) => void;
-  readonly onPickSource: (source: string) => void;
+  readonly onPickSource: (source: string, kind: SpeechMode | "open") => void;
   readonly onUndo: () => void;
   readonly onRecordRun: () => void;
   readonly onOpenRun: (run: ExperimentRun) => void;
@@ -292,8 +294,8 @@ export function PhoneBacktestMoreSheet({
         <SpeechPanel
           source={source}
           canUndo={canUndo}
-          onApply={(next) => {
-            onPickSource(next);
+          onApply={(next, mode) => {
+            onPickSource(next, mode);
             onClose();
           }}
           onUndo={onUndo}
@@ -478,7 +480,7 @@ export function PhoneBacktestMetricsSheet({
     >
       {result && (
         <div className="phone-bt-embedded">
-          <MetricSheet metrics={result.metrics} benchmark={result.benchmark} />
+          <MetricSheet metrics={result.metrics} benchmark={result.benchmark} idle={hasNoTrades(result)} />
         </div>
       )}
     </PhoneBottomSheet>

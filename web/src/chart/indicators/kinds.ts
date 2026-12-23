@@ -14,8 +14,8 @@ export type QuoteDepthSpec = {
   aboveBars: boolean;
   dynamicContrast?: boolean;
 };
-export type QuoteTotalsUnit = "shares" | "won" | "density" | "turnover";
-export type QuoteTotalsSpec = { kind: "quoteTotals"; unit: QuoteTotalsUnit };
+export type QuoteTotalsUnit = "shares" | "won";
+export type QuoteTotalsSpec = { kind: "quoteTotals"; unit: QuoteTotalsUnit; showRatio: boolean };
 export type QuoteRatioSpec = { kind: "quoteRatio" };
 export type FreshWallDisplay = "number" | "line" | "both";
 export type FreshWallSpec = { kind: "freshWall"; display: FreshWallDisplay; windowMin: number; showAsk: boolean; showBid: boolean; maxOpacity: number };
@@ -369,7 +369,7 @@ export const KINDS: Registry = {
   quoteTotals: {
     label: "총잔량",
     place: "panel",
-    defaults: { kind: "quoteTotals", unit: "density" },
+    defaults: { kind: "quoteTotals", unit: "shares", showRatio: true },
     fields: [
       {
         key: "unit",
@@ -379,23 +379,15 @@ export const KINDS: Registry = {
         options: [
           ["shares", "잔량", "주"],
           ["won", "금액", "억 원"],
-          ["density", "밀도", "억 원/1%"],
-          ["turnover", "소화 시간", "분/1%"],
         ],
       },
+      { key: "showRatio", label: "호가비 함께 보기", type: "flag" },
     ],
     parts: [
       { id: "quoteAsk", role: "line", defaultColor: "down", followsPrimary: false },
       { id: "quoteBid", role: "line", defaultColor: "up", followsPrimary: false },
     ],
-    name: (s) =>
-      s.unit === "shares"
-        ? "총잔량"
-        : s.unit === "won"
-          ? "총잔량 금액"
-          : s.unit === "density"
-            ? "총잔량 밀도"
-            : "총잔량 소화 시간",
+    name: (s) => (s.unit === "shares" ? "총잔량" : "총잔량 금액"),
     lines: () => ["quoteBid"],
   },
   quoteRatio: {

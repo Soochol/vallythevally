@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
 import { createBrowserRouter, Navigate, RouterProvider } from "react-router";
+import type { SymbolInfo } from "./api/generated/SymbolInfo";
+import { symbolInfoQuery } from "./api/queries";
 import { retryDelay, shouldRetry } from "./api/retry";
 import { ChartRoute } from "./App";
 import { takeLoginFailure } from "./lib/loginFailure";
@@ -19,7 +21,7 @@ import { loadAccount } from "./session/accountApi";
 import { start } from "./persist/start";
 import { useAccountStore } from "./stores/account";
 import { usePersistStore } from "./stores/persist";
-import { startRealtime } from "./stores/realtime";
+import { readNxtEnabledFrom, startRealtime } from "./stores/realtime";
 
 const CollectorPage = lazy(() => import("./features/collector-board/CollectorPage").then((module) => ({ default: module.CollectorPage })));
 
@@ -34,6 +36,7 @@ const queryClient = new QueryClient({
     },
   },
 });
+readNxtEnabledFrom((code) => queryClient.getQueryData<SymbolInfo>(symbolInfoQuery(code).queryKey)?.nxtEnabled);
 
 const loginFailure = takeLoginFailure(new URL(location.href));
 if (loginFailure) {

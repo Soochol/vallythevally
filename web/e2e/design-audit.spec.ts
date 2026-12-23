@@ -166,34 +166,31 @@ const PAGE_AUDIT_GROUPS: readonly PageAuditGroup[] = [
         open: async (page) => {
           await page.goto("/backtest");
           await expect(page.getByRole("main", { name: "백테스트", exact: true })).toBeVisible();
-          await expect(page.locator('[data-kpi="total"]')).not.toHaveAttribute("data-value", "");
+          await expect(page.locator(".bt-headline-title")).toBeVisible();
           await waitPageReady(page);
         },
       },
       {
         name: "backtest-trades",
         open: async (page) => {
-          const tab = page.getByRole("tablist", { name: "결과 보기" }).getByRole("tab", { name: "거래", exact: true });
-          await tab.click();
-          await expect(tab).toHaveAttribute("aria-selected", "true");
+          await page.getByRole("button", { name: "표로 보기" }).click();
+          await expect(page.getByRole("region", { name: "거래 내역" })).toBeVisible();
           await waitPageReady(page);
         },
       },
       {
-        name: "backtest-verify",
+        name: "backtest-code",
         open: async (page) => {
-          const tab = page.getByRole("tablist", { name: "결과 보기" }).getByRole("tab", { name: "검증", exact: true });
-          await tab.click();
-          await expect(tab).toHaveAttribute("aria-selected", "true");
+          await page.getByRole("button", { name: "코드 고치기" }).click();
+          await expect(page.getByRole("textbox", { name: "전략 코드" })).toBeVisible();
           await waitPageReady(page);
         },
       },
       {
-        name: "backtest-focus",
+        name: "backtest-new",
         open: async (page) => {
-          const button = page.getByRole("button", { name: "2단 포커스" });
-          await button.click();
-          await expect(button).toHaveAttribute("aria-pressed", "true");
+          await page.getByRole("button", { name: "새 전략", exact: true }).click();
+          await expect(page.getByRole("dialog", { name: "새 전략" })).toBeVisible();
           await waitPageReady(page);
         },
       },

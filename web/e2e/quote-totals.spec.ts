@@ -2,19 +2,16 @@ import type { QuoteTotalPoint } from "../src/api/generated/QuoteTotalPoint";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { parseChartSettings } from "../src/chart/settings";
 import { formatEokAmount, formatVolume } from "../src/lib/format";
-import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, pollSaved, saveLayout, test, withFirstChart } from "./harness";
+import { cell, chartPeriods, DEFAULT_LAYOUT_ID, expect, openChart, pollSaved, reloadChart, saveLayout, test, withFirstChart } from "./harness";
 import { addInput, detailRegion, kindOption, openAdd } from "./indicator-ui";
 
 const ASK_SHARES = 61_287;
 const BID_SHARES = 110_859;
 const ASK_WON = 12_300_000_000;
 const BID_WON = 22_100_000_000;
-const ASK_BAND_WON = 4_000_000_000;
-const BID_BAND_WON = 6_000_000_000;
-const SPAN_PPM = 5_000;
-const NET_SHARES = `+${formatVolume(BID_SHARES - ASK_SHARES)}`;
-const NET_WON = `+${formatEokAmount(BID_WON - ASK_WON)}`;
-const NET_DENSITY = `+${formatEokAmount((BID_BAND_WON - ASK_BAND_WON) / (SPAN_PPM / 10_000))}/1%`;
+const NET_SHARES = `−${formatVolume(BID_SHARES - ASK_SHARES)}`;
+const NET_WON = `−${formatEokAmount(BID_WON - ASK_WON)}`;
+const RATIO = `호가비${(ASK_SHARES / BID_SHARES).toFixed(2)}배`;
 
 function samplePoint(t: number): QuoteTotalPoint {
   return {
@@ -23,14 +20,14 @@ function samplePoint(t: number): QuoteTotalPoint {
     bid: BID_SHARES,
     askWon: ASK_WON,
     bidWon: BID_WON,
-    askBandWon: ASK_BAND_WON,
-    bidBandWon: BID_BAND_WON,
-    askSpanPpm: SPAN_PPM,
-    bidSpanPpm: SPAN_PPM,
+    askBandWon: 4_000_000_000,
+    bidBandWon: 6_000_000_000,
+    askSpanPpm: 5_000,
+    bidSpanPpm: 5_000,
   };
 }
 
-test("총잔량을 더하면 밀도가 기본으로 보이고 일봉에서는 사라진다", async ({ page, scenario }) => {
+test("총잔량을 더하면 잔량과 호가비가 기본으로 보이고 일봉에서는 사라진다", async ({ page, scenario }) => {
   const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
   const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
   const requested: { symbol: string; period: string }[] = [];
@@ -72,11 +69,10 @@ test("총잔량을 더하면 밀도가 기본으로 보이고 일봉에서는 �
 
   const totalsRow = page.locator("[data-indicator-row]").filter({ hasText: "총잔량" });
   await expect(totalsRow).toHaveCount(1);
-  await expect(totalsRow).toContainText("총잔량 밀도");
   await totalsRow.locator("[data-indicator-edit]").click();
-  await expect(page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 밀도 설정", exact: true })).toContainText("주식·ETF 분봉의 호가 자료입니다");
+  await expect(page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true })).toContainText("주식·ETF 분봉의 호가 자료입니다");
   await page.keyboard.press("Escape");
-  await expect(totalsRow).toContainText(NET_DENSITY);
+  await expect(totalsRow.locator("[data-indicator-values]")).toHaveText(`${NET_SHARES}${RATIO}`);
 
   const periods = chartPeriods(page);
   await periods.getByRole("button", { name: "일", exact: true }).click();
@@ -87,7 +83,7 @@ test("총잔량을 더하면 밀도가 기본으로 보이고 일봉에서는 �
   await periods.getByRole("button", { name: "분봉", exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(totalsRow).toHaveCount(1);
-  await expect(totalsRow).toContainText(NET_DENSITY);
+  await expect(totalsRow).toContainText(NET_SHARES);
 
   await page.getByRole("button", { name: "종목·지표·명령 찾기" }).click();
   const searchBox = page.getByRole("dialog").getByRole("combobox");
@@ -144,17 +140,69 @@ test("저장된 잔량 지표는 그대로 보이고 단위를 바꾸면 범례�
 
   await totalsRow.locator("[data-indicator-edit]").click();
   const popover = page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "총잔량 설정", exact: true });
-  await popover.getByRole("button", { name: "밀도(억 원/1%)", exact: true }).click();
-  await expect(totalsRow).toContainText("총잔량 밀도");
-  await expect(totalsRow).toContainText(NET_DENSITY);
-
   await popover.getByRole("button", { name: "금액(억 원)", exact: true }).click();
   await expect(totalsRow).toContainText("총잔량 금액");
   await expect(totalsRow).toContainText(NET_WON);
+});
 
-  await popover.getByRole("button", { name: "소화 시간(분/1%)", exact: true }).click();
-  await expect(totalsRow).toContainText("총잔량 소화 시간");
-  await expect(totalsRow).toContainText("분/1%");
+test("호가비 스위치를 끄면 마우스를 올린 봉의 호가비만 사라지고 새로고침해도 꺼진 채로 남는다", async ({ page, scenario }) => {
+  const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
+  const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  scenario.documents.saveLayout({
+    ...layout,
+    revision: layout.revision + 1,
+    windows: withFirstChart(layout, {
+      symbol: "005930",
+      venue: "combined",
+      period: "5m",
+      chartSettings: {
+        v: 2,
+        style: "candle",
+        scale: "normal",
+        compare: [],
+        indicators: [{ id: "qt", spec: { kind: "quoteTotals", unit: "density" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+        panels: [{ id: "quotes", stretch: 0.28 }],
+      },
+    }),
+  });
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/quote-totals$/.test(url.pathname),
+    (request) => {
+      const to = new URL(request.url()).searchParams.get("to") ?? "2026-11-09";
+      const body: QuoteTotalsPage = { available: true, venue: "combined", days: [{ date: to, state: "closed" }], points: bars.map((b) => samplePoint(b.t)) };
+      return { body };
+    },
+  );
+
+  await openChart(page, "/?symbol=005930&period=5m");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const totalsRow = page.locator("[data-indicator-row='qt']");
+  const values = totalsRow.locator("[data-indicator-values]");
+  const hoverChart = () => cell(page).hover({ position: { x: 200, y: 200 } });
+
+  await hoverChart();
+  await expect(values).toBeVisible();
+  await expect(values).toHaveText(`${NET_SHARES}${RATIO}`);
+  await page.mouse.move(2, 2);
+  await expect(values).toBeHidden();
+
+  await totalsRow.locator("[data-indicator-edit]").click();
+  const toggle = detailRegion(page, "총잔량 설정").getByRole("switch", { name: "호가비 함께 보기" });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await page.keyboard.press("Escape");
+  await hoverChart();
+  await expect(values).toBeVisible();
+  await expect(values).toHaveText(NET_SHARES);
+
+  await saveLayout(page);
+  await reloadChart(page);
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await hoverChart();
+  await expect(values).toBeVisible();
+  await expect(values).toHaveText(NET_SHARES);
 });
 
 test("서버에 호가 자료 폴더가 없으면 수집 폴더 미설정 안내를 보인다", async ({ page, scenario }) => {
@@ -180,7 +228,7 @@ test("서버에 호가 자료 폴더가 없으면 수집 폴더 미설정 안내
   await expect(totalsRow).toContainText("수집 폴더 미설정");
 });
 
-const UNIT_BUTTONS = ["잔량(주)", "금액(억 원)", "밀도(억 원/1%)", "소화 시간(분/1%)"] as const;
+const UNIT_BUTTONS = ["잔량(주)", "금액(억 원)"] as const;
 
 const THEME_CASES = ["dark", "light"] as const;
 
@@ -217,7 +265,7 @@ async function assertUnitGridNoOverlap(container: import("@playwright/test").Loc
         parts,
       };
     });
-    if (buttons.length !== 4) issues.push(`단위 버튼 수가 4가 아님 (${buttons.length})`);
+    if (buttons.length !== 2) issues.push(`단위 버튼 수가 2가 아님 (${buttons.length})`);
     for (let i = 0; i < buttons.length; i++) {
       const a = buttons[i]!;
       if (a.left < gr.left - 0.5 || a.right > gr.right + 0.5 || a.top < gr.top - 0.5 || a.bottom > gr.bottom + 0.5) {
@@ -247,11 +295,11 @@ async function assertUnitGridNoOverlap(container: import("@playwright/test").Loc
     return { issues, rows: distinctRows, cols: distinctCols };
   });
   expect(result.issues, context).toEqual([]);
-  expect(result.rows, `${context} 2행`).toBe(2);
+  expect(result.rows, `${context} 1행`).toBe(1);
   expect(result.cols, `${context} 2열`).toBe(2);
 }
 
-test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 4모드가 모든 테마에서 겹침 없이 2×2 그리드로 보인다", async ({ page, scenario }) => {
+test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 두 가지가 모든 테마에서 겹침 없이 한 줄 2열로 보인다", async ({ page, scenario }) => {
   const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
   const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -267,7 +315,7 @@ test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 4모드가 
         style: "candle",
         scale: "normal",
         compare: [],
-        indicators: [{ id: "qt", spec: { kind: "quoteTotals", unit: "density" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+        indicators: [{ id: "qt", spec: { kind: "quoteTotals", unit: "won" }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
         panels: [{ id: "quotes", stretch: 0.28 }],
       },
     }),
@@ -285,12 +333,12 @@ test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 4모드가 
   await page.goto("/?symbol=005930&period=5m");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const totalsRow = page.locator("[data-indicator-row='qt']");
-  await expect(totalsRow).toContainText("총잔량 밀도");
+  await expect(totalsRow).toContainText("총잔량 금액");
 
   await totalsRow.locator("[data-indicator-edit]").click();
   const rightPanel = page.getByRole("complementary", { name: "차트 설정 패널", exact: true });
   await expect(rightPanel).toBeVisible();
-  const detail = rightPanel.getByRole("region", { name: "총잔량 밀도 설정", exact: true });
+  const detail = rightPanel.getByRole("region", { name: "총잔량 금액 설정", exact: true });
   await expect(detail).toBeVisible();
   for (const theme of THEME_CASES) {
     await page.evaluate((t) => {
@@ -317,7 +365,7 @@ test("300px 우측 패널과 팝오버에서 총잔량 표시 단위 4모드가 
   }
 });
 
-test("좁은 차트 폭에서 총잔량 4모드 레전드 이름·값·단위가 겹치지 않고 우측 Y축을 침범하지 않는다", async ({ page, scenario }) => {
+test("좁은 차트 폭에서 총잔량 두 단위의 레전드 이름·값·단위가 겹치지 않고 우측 Y축을 침범하지 않는다", async ({ page, scenario }) => {
   const sample = scenario.market.page({ symbol: "005930", period: "5m", venue: "combined" });
   const bars = sample.current ? [...sample.bars, sample.current] : sample.bars;
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -348,11 +396,9 @@ test("좁은 차트 폭에서 총잔량 4모드 레전드 이름·값·단위가
   );
 
   await page.setViewportSize({ width: 320, height: 640 });
-  const modeExpectations: readonly (readonly [unit: "shares" | "won" | "density" | "turnover", label: (typeof UNIT_BUTTONS)[number], expectedText: string])[] = [
+  const modeExpectations: readonly (readonly [unit: "shares" | "won", label: (typeof UNIT_BUTTONS)[number], expectedText: string])[] = [
     ["shares", "잔량(주)", NET_SHARES],
     ["won", "금액(억 원)", NET_WON],
-    ["density", "밀도(억 원/1%)", "/1%"],
-    ["turnover", "소화 시간(분/1%)", "분/1%"],
   ];
 
   for (const [unit, buttonName, expectedText] of modeExpectations) {
@@ -380,6 +426,7 @@ test("좁은 차트 폭에서 총잔량 4모드 레전드 이름·값·단위가
     const totalsRow = page.locator("[data-indicator-row='qt']");
     await expect(totalsRow).toContainText("총잔량");
     await expect(totalsRow).toContainText(expectedText);
+    await expect(totalsRow).toContainText(RATIO);
 
     const legendIssues = await page.evaluate(() => {
       const row = document.querySelector<HTMLElement>("[data-indicator-row='qt']");
@@ -463,7 +510,7 @@ test.describe("호가비 지표", () => {
     await page.mouse.move(2, 2);
 
     const totalsRow = page.locator("[data-indicator-row]").filter({ hasText: "총잔량" });
-    const ratioRow = page.locator("[data-indicator-row]").filter({ hasText: "호가비" });
+    const ratioRow = page.locator("[data-indicator-row]").filter({ hasText: "호가비", hasNotText: "총잔량" });
     await expect(totalsRow).toHaveCount(1);
     await expect(ratioRow).toHaveCount(1);
     await expect(ratioRow).toContainText("1.34배");

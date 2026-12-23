@@ -51,7 +51,7 @@ export function curvesOf(result: BacktestResult, pinned: Pinned | null): Curves 
   if (pinned && aligned) lines.push({ key: "a", label: `A ${pinned.name}`, values: aligned.a });
   lines.push({
     key: "ghost",
-    label: "환상 곡선",
+    label: "비용이 없다면",
     values: onDates(result.ghost),
   });
   if (result.benchmark)
@@ -130,6 +130,17 @@ export function rebased(values: Array<number | null>, span: Span): Array<number 
   const window = values.slice(span.from, span.to + 1);
   const base = window.find((v): v is number => v !== null && v > 0);
   return base === undefined ? window.map(() => null) : window.map((v) => (v === null ? null : (v / base) * 100));
+}
+
+export const plotted = (values: Array<number | null>, span: Span, fromCapital: boolean) => (fromCapital ? values.slice(span.from, span.to + 1) : rebased(values, span));
+
+export function drawdownWithin(values: Array<number | null>, span: Span): Array<number | null> {
+  let peak = 0;
+  return values.map((value, at) => {
+    if (at < span.from || at > span.to || value === null) return null;
+    peak = Math.max(peak, value);
+    return peak > 0 ? (peak - value) / peak : null;
+  });
 }
 
 export function niceTicks(lo: number, hi: number, count: number): number[] {

@@ -104,7 +104,7 @@ function applyEdit(located: Located, edit: Range, text: string, edited?: (range:
 
 export function formatNumber(value: number): string {
   if (Number.isInteger(value)) return String(value);
-  return String(Number(value.toFixed(6)));
+  return String(Number(value.toPrecision(12)));
 }
 
 export function setParamValue(located: Located, id: number, value: number): Located {
@@ -113,6 +113,23 @@ export function setParamValue(located: Located, id: number, value: number): Loca
   const text = formatNumber(value);
   const next = applyEdit(located, param.range, text, (range) => ({ start: range.start, end: range.start + text.length }));
   return { ...next, params: next.params.map((p) => (p.id === id ? { ...p, value } : p)) };
+}
+
+export function shapeOf(located: Located, ids: ReadonlyArray<number>): string | null {
+  const blanks = ids.map((id) => located.params.find((param) => param.id === id)?.range);
+  if (!blanks.every((range) => range !== undefined)) return null;
+  return [...blanks].sort((a, b) => b!.start - a!.start).reduce((text, range) => `${text.slice(0, range!.start)}\u0000${text.slice(range!.end)}`, located.source);
+}
+
+export function setLiteral(located: Located, range: Range, value: number): Located {
+  const old = located.source.slice(range.start, range.end);
+  const text = formatNumber(value);
+  return applyEdit(located, range, old.includes(".") && !text.includes(".") ? `${text}.0` : text);
+}
+
+export function appendStatement(located: Located, statement: string): Located {
+  const end = located.source.trimEnd().length;
+  return applyEdit(located, { start: end, end: located.source.length }, `${end === 0 ? "" : "\n"}${statement}\n`);
 }
 
 export type PeriodCode = "1D" | "1W" | "1M" | "1Q" | "1Y";

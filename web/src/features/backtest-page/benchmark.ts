@@ -13,7 +13,7 @@ const points = (v: number | null) => (v === null ? "—" : formatPoints(v));
 
 const MEASURES: Measure[] = [
   { key: "indexTotal", label: (name) => `${name} 수익률`, read: (b) => b.totalReturn, format: formatPercent, versus: { label: (name) => name, directed: true } },
-  { key: "indexCagr", label: (name) => `${name} CAGR`, read: (b) => b.cagr, format: formatPercent },
+  { key: "indexCagr", label: (name) => `${name} 한 해 수익률`, read: (b) => b.cagr, format: formatPercent },
   { key: "excess", label: () => "초과 수익", read: (b) => b.excessReturn, format: points, versus: { label: () => "초과", directed: true } },
   { key: "alpha", label: () => "알파(연)", read: (b) => b.alpha, format: formatPercent, versus: { label: () => "알파", directed: true } },
   { key: "beta", label: () => "베타", read: (b) => b.beta, format: formatRatio, versus: { label: () => "베타", directed: false } },
@@ -38,6 +38,10 @@ export function versus(b: BacktestBenchmark): Versus[] {
     return [{ key: measure.key, label: measure.versus.label(b.name), text: measure.format(value), dir: measure.versus.directed ? direction(value) : undefined }];
   });
 }
+
+const INDEX_ONLY = new Set(["indexTotal", "indexCagr"]);
+
+export const indexOnly = (group: SheetGroup): SheetGroup => ({ ...group, rows: group.rows.filter((row) => INDEX_ONLY.has(row.key)) });
 
 export function benchmarkGroup(b: BacktestBenchmark): SheetGroup {
   return { key: "benchmark", label: `벤치마크 · ${b.name}`, rows: MEASURES.map((measure) => ({ key: measure.key, label: measure.label(b.name), value: measure.format(measure.read(b)) })) };

@@ -1,10 +1,11 @@
-import { CandlestickSeries, createChart, createSeriesMarkers, LineSeries, LineStyle, type SeriesMarker, type Time } from "lightweight-charts";
+import { CandlestickSeries, createChart, createSeriesMarkers, HistogramSeries, LineSeries, LineStyle, type SeriesMarker, type Time } from "lightweight-charts";
 import { useEffect, useMemo, useRef } from "react";
 import type { BacktestTrace } from "../../api/generated/BacktestTrace";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
 import { readThemeTokens } from "../../chart/theme";
 import { subscribeTheme } from "../../persist/theme";
 
+const WON = { type: "price", precision: 0, minMove: 1 } as const;
 const PLOT_TOKENS = ["--series-1", "--series-2", "--series-3", "--series-4", "--series-5", "--series-6"] as const;
 
 export function traceMarkers(trace: BacktestTrace, trades: readonly BacktestTrade[]): SeriesMarker<Time>[] {
@@ -23,7 +24,9 @@ export function priceLines(trade: BacktestTrade): Array<{ side: "entry" | "exit"
   return lines;
 }
 
-export function TraceChart({ trace, trades, focus }: { trace: BacktestTrace; trades: readonly BacktestTrade[]; focus: BacktestTrade }) {
+const AROUND = 25;
+
+export function TraceChart({ trace, trades, focus, holding = false }: { trace: BacktestTrace; trades: readonly BacktestTrade[]; focus: BacktestTrade; holding?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const markers = useMemo(() => traceMarkers(trace, trades), [trace, trades]);
   useEffect(() => {
@@ -38,17 +41,24 @@ export function TraceChart({ trace, trades, focus }: { trace: BacktestTrace; tra
       rightPriceScale: { borderColor: tokens.line },
       timeScale: { borderColor: tokens.line },
     });
-    const candles = chart.addSeries(CandlestickSeries, { upColor: tokens.candleUp, downColor: tokens.candleDown, borderUpColor: tokens.candleUp, borderDownColor: tokens.candleDown, wickUpColor: tokens.candleUp, wickDownColor: tokens.candleDown, priceLineVisible: false, lastValueVisible: false });
+    const candles = chart.addSeries(CandlestickSeries, { upColor: tokens.candleUp, downColor: tokens.candleDown, borderUpColor: tokens.candleUp, borderDownColor: tokens.candleDown, wickUpColor: tokens.candleUp, wickDownColor: tokens.candleDown, priceFormat: WON, priceLineVisible: false, lastValueVisible: false });
     candles.setData(trace.bars.map((b) => ({ time: b.date as Time, open: b.open, high: b.high, low: b.low, close: b.close })));
     trace.plots.forEach((plot, index) => {
       const color = css.getPropertyValue(PLOT_TOKENS[index % PLOT_TOKENS.length]!).trim() || tokens.accent;
-      const line = chart.addSeries(LineSeries, { color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false, title: plot.label });
+      const line = chart.addSeries(LineSeries, { color, lineWidth: 2, priceFormat: WON, priceLineVisible: false, lastValueVisible: false, title: plot.label });
       line.setData(trace.bars.flatMap((b, i) => (plot.values[i] === null || plot.values[i] === undefined ? [] : [{ time: b.date as Time, value: plot.values[i]! }])));
     });
     createSeriesMarkers(candles, markers.map((m) => ({ ...m, color: m.shape === "arrowUp" ? tokens.up : tokens.down })));
     for (const line of priceLines(focus)) candles.createPriceLine({ price: line.price, title: line.title, color: line.side === "entry" ? tokens.up : tokens.down, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true });
     const at = trace.bars.findIndex((b) => b.date >= focus.entryDate);
-    if (at >= 0) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, at - 60), to: Math.min(trace.bars.length - 1, at + 60) });
+    const exit = focus.exitDate ? trace.bars.findIndex((b) => b.date >= focus.exitDate!) : -1;
+    const end = exit < 0 ? trace.bars.length - 1 : exit;
+    if (holding && at >= 0) {
+      const band = chart.addSeries(HistogramSeries, { color: css.getPropertyValue("--accent-soft").trim() || tokens.grid, priceScaleId: "", priceLineVisible: false, lastValueVisible: false, base: 0 });
+      band.priceScale().applyOptions({ scaleMargins: { top: 0, bottom: 0 } });
+      band.setData(trace.bars.slice(at, end + 1).map((b) => ({ time: b.date as Time, value: 1 })));
+      chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, at - AROUND), to: Math.min(trace.bars.length - 1, end + AROUND) });
+    } else if (at >= 0) chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, at - 60), to: Math.min(trace.bars.length - 1, at + 60) });
     const stop = subscribeTheme(() => {
       const next = readThemeTokens(element);
       chart.applyOptions({ layout: { background: { color: next.chartBg }, textColor: next.text2 } });
@@ -57,7 +67,7 @@ export function TraceChart({ trace, trades, focus }: { trace: BacktestTrace; tra
       stop();
       chart.remove();
     };
-  }, [trace, focus, markers]);
+  }, [trace, focus, markers, holding]);
   return (
     <div className="bt-trace-chart" ref={host} role="img" aria-label={`${trace.name || trace.code} 타점 차트`} data-bars={trace.bars.length} data-plots={trace.plots.map((p) => p.label).join("|")} data-marks={markers.length} data-lines={priceLines(focus).map((line) => line.title).join("|")}>
       <ul className="bt-trace-legend">

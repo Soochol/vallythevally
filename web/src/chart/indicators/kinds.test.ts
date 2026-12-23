@@ -20,7 +20,7 @@ test("기본값은 backend.md §9.5 표를 따른다", () => {
     { kind: "programFlow", displayMode: "histogram", aggregation: "cumulative", unit: "eok", showShare: false },
     { kind: "foreignFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
     { kind: "institutionFlow", displayMode: "histogram", aggregation: "bar", unit: "eok" },
-    { kind: "quoteTotals", unit: "density" },
+    { kind: "quoteTotals", unit: "shares", showRatio: true },
     { kind: "quoteRatio" },
     { kind: "quoteDepth", source: "priceMax", topLevels: null, maxOpacity: 0.7, aboveBars: false, dynamicContrast: true },
     { kind: "freshWall", display: "number", windowMin: 10, showAsk: true, showBid: true, maxOpacity: 0.6 },
@@ -71,14 +71,12 @@ test("안 쓴 첫 색, 선이 늘어나면 대표 색에서 이어 칠한다", (
   expect(isDashedIndicatorColor("down")).toBe(false);
 });
 
-test("총잔량은 호가지표이고 선 둘을 아래 패널에 그린다", () => {
+test("총잔량은 호가지표이고 잔량 단위와 호가비 켜짐으로 시작해 차이 면 하나를 아래 패널에 그린다", () => {
   const spec = KINDS.quoteTotals.defaults;
   expect(KINDS.quoteTotals.label).toBe("총잔량");
-  expect(spec).toEqual({ kind: "quoteTotals", unit: "density" });
-  expect(specName({ kind: "quoteTotals", unit: "shares" })).toBe("총잔량");
-  expect(specName({ kind: "quoteTotals", unit: "won" })).toBe("총잔량 금액");
-  expect(specName({ kind: "quoteTotals", unit: "density" })).toBe("총잔량 밀도");
-  expect(specName({ kind: "quoteTotals", unit: "turnover" })).toBe("총잔량 소화 시간");
+  expect(spec).toEqual({ kind: "quoteTotals", unit: "shares", showRatio: true });
+  expect(specName({ kind: "quoteTotals", unit: "shares", showRatio: true })).toBe("총잔량");
+  expect(specName({ kind: "quoteTotals", unit: "won", showRatio: true })).toBe("총잔량 금액");
   expect(specLines(spec)).toEqual(["quoteBid"]);
   expect(colorLine(spec)).toBeNull();
   expect(KINDS.quoteTotals.fields).toEqual([
@@ -90,10 +88,9 @@ test("총잔량은 호가지표이고 선 둘을 아래 패널에 그린다", ()
       options: [
         ["shares", "잔량", "주"],
         ["won", "금액", "억 원"],
-        ["density", "밀도", "억 원/1%"],
-        ["turnover", "소화 시간", "분/1%"],
       ],
     },
+    { key: "showRatio", label: "호가비 함께 보기", type: "flag" },
   ]);
   expect(placementsOf("quoteTotals")).toEqual(["panel"]);
   expect([isQuote(spec), isTechnical(spec), isFinancial(spec)]).toEqual([true, false, false]);
@@ -129,7 +126,7 @@ test("히트맵은 가격 패널의 호가지표이고 매도·매수 부품 색
   expect(colorLine(spec)).toBeNull();
   expect(placementsOf("quoteDepth")).toEqual(["price"]);
   expect([isQuote(spec), isQuoteDepth(spec), isQuoteTotals(spec), isTechnical(spec)]).toEqual([true, true, false, false]);
-  expect([isQuoteDepth({ kind: "quoteTotals", unit: "density" }), isQuoteTotals({ kind: "quoteTotals", unit: "density" })]).toEqual([false, true]);
+  expect([isQuoteDepth({ kind: "quoteTotals", unit: "shares", showRatio: true }), isQuoteTotals({ kind: "quoteTotals", unit: "shares", showRatio: true })]).toEqual([false, true]);
   expect(KINDS.quoteDepth.fields.map((field) => [field.key, field.label, field.type])).toEqual([
     ["source", "잔량 기준", "choice"],
     ["topLevels", "가격대 수", "optionalInt"],

@@ -161,6 +161,17 @@ afterEach(() => {
 });
 
 describe("PhoneRankScreen", () => {
+  it("예상체결가를 보이는 줄을 열면 종목 화면에는 마지막 체결가를 넘긴다", async () => {
+    const lastTrade = { symbol: "100000", price: 214_500, change: 6_500, changeRate: 3.12, volume: 3_000_000, t: 1_794_186_000, source: "realtime" as const, venue: "combined" as const };
+    const shown = { quote: { ...lastTrade, price: 220_000, change: 12_000, changeRate: 5.77, source: "expected" as const }, limited: false, stale: false, lastTrade };
+    const empty = { quote: undefined, limited: false, stale: false };
+    vi.spyOn(quoteBook, "get").mockImplementation((code) => (code === "100000" ? shown : empty));
+    const { props, container } = renderRank();
+    await waitFor(() => expect(container.querySelector("[data-rank-symbol='100000'] .phone-stock-row-price")?.textContent).toBe("220,000* 예상체결"));
+    fireEvent.click(container.querySelector<HTMLElement>("[data-rank-symbol='100000']")!);
+    expect(props.onOpenStock).toHaveBeenCalledWith("100000", { context: expect.objectContaining({ previewPrice: 214_500, previewChangeRate: 3.12 }) });
+  });
+
   it("renders 5 bottom bar tabs, PhoneStockRow with HorizontalCandle, and switches subtext per tab", async () => {
     const leaseSpy = vi.spyOn(quoteBook, "lease").mockReturnValue(() => {});
     const liveEntry = {
