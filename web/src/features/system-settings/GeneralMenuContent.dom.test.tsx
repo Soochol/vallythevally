@@ -35,7 +35,7 @@ test("화면 탭에 6단계 목록 밀도 슬라이더와 양 끝 이름, 조작
   expect(slider.value).toBe("4");
   expect(slider.getAttribute("aria-valuetext")).toBe("촘촘 · 목록 26px · 체결·호가 21px · 글자 14px");
   expect(densitySection.textContent).toContain("최대 밀집");
-  expect(densitySection.querySelector(".ui-density-ends")?.textContent).toBe("최대 밀집여유");
+  expect(densitySection.querySelector(".sys-den-ends")?.textContent).toBe("최대 밀집여유");
 
   const ticks = within(densitySection).getByTestId("density-ticks").children;
   expect(ticks).toHaveLength(6);
@@ -92,7 +92,7 @@ test("호가 간격은 따로 정하기와 밀도 따르기로 바뀌고 견본 
   expect(ladder.textContent).toContain("밀도 따름");
   expect(ladder.textContent).toContain("목록 밀도를 바꾸면 함께 바뀝니다");
   expect(ladderFrame.dataset.ladderDensity).toBe("compact");
-  expect(ladderCount()).toBe("이 높이에 9줄");
+  expect(ladderCount()).toBe("이 높이에 7줄");
 
   fireEvent.change(screen.getByRole("slider", { name: "목록 밀도" }), { target: { value: "1" } });
   expect(ladderFrame.dataset.ladderDensity).toBe("nano");
@@ -104,7 +104,7 @@ test("호가 간격은 따로 정하기와 밀도 따르기로 바뀌고 견본 
   fireEvent.change(ladderSlider, { target: { value: "6" } });
   expect(useUiStore.getState().prefs.orderSettings.ladderDensity).toBe("spacious");
   expect(ladderFrame.dataset.ladderDensity).toBe("spacious");
-  expect(ladderCount()).toBe("이 높이에 6줄");
+  expect(ladderCount()).toBe("이 높이에 5줄");
 
   fireEvent.change(screen.getByRole("slider", { name: "목록 밀도" }), { target: { value: "4" } });
   expect(ladderFrame.dataset.ladderDensity).toBe("spacious");
@@ -126,7 +126,7 @@ test("따로 고정된 호가 간격은 목록 밀도를 바꿔도 견본 호가
   expect(within(ladder).getByRole("slider", { name: "호가 간격 단계" }).getAttribute("aria-valuetext")).toBe("보통 · 24px 줄 · 글자 14px");
   fireEvent.change(screen.getByRole("slider", { name: "목록 밀도" }), { target: { value: "1" } });
   expect(ladderFrame.dataset.ladderDensity).toBe("normal");
-  expect(ladderCount()).toBe("이 높이에 8줄");
+  expect(ladderCount()).toBe("이 높이에 6줄");
 });
 
 test("색상 모드는 다크·화이트 두 그림 중 하나를 눌러 고르고 방향키로도 고르며 고른 것만 탭 순서에 든다", () => {

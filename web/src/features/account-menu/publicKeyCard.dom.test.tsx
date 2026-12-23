@@ -76,14 +76,14 @@ test("금고에 키가 없으면 키 등록 시작을 안내한다", () => {
 test("직결 키가 토큰을 받았으면 연결됨이다", () => {
   open();
   present({ vault: { type: "keys", count: 1 }, engine: "ready", keys: [KEY] });
-  expect(card().getByText("시세 연결 연결됨")).toBeTruthy();
+  expect(card().getByText("시세 연결됨")).toBeTruthy();
   expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).not.toContain("시세 연결");
 });
 
 test("토큰을 받는 중이면 연결 중이고 단추 이름에도 알린다", () => {
   open();
   present({ vault: { type: "keys", count: 1 }, engine: "starting" });
-  expect(card().getByText("시세 연결 연결 중")).toBeTruthy();
+  expect(card().getByText("시세 연결 중")).toBeTruthy();
   expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toContain("시세 연결 연결 중");
 });
 
@@ -117,11 +117,11 @@ test("금고가 답하지 않으면 확인 중에 머무르지 않는다", () =>
 test("모든 키를 쓰지 않으면 연결 안 함이다", () => {
   open();
   present({ vault: { type: "keys", count: 1 }, engine: "ready", keys: [{ ...KEY, disabled: true, view: { type: "disabled" } }] });
-  expect(card().getByText("시세 연결 연결 안 함")).toBeTruthy();
+  expect(card().getByText("시세 연결 안 함")).toBeTruthy();
 });
 
 test("직결이 아닌 공개 화면은 불러오는 중에 머무르지 않는다", () => {
   document.head.innerHTML = "";
   open();
-  expect(card().getByText("시세 연결 연결 안 함")).toBeTruthy();
+  expect(card().getByText("시세 연결 안 함")).toBeTruthy();
 });

@@ -20,9 +20,9 @@ export function ScreenTab({ rowsBefore, rowsAfter }: Props) {
         <DensitySection />
         <LadderSpacingSection />
       </div>
-      <div className="sys-screen-low">
+      <div className="sys-screen-duo">
         <ThemeSection />
-        <div className="sys-screen-rows">
+        <div className="sys-screen-rows sys-screen-card">
           {rowsBefore}
           <PlacementModeSection />
           <ZoomHintSection />

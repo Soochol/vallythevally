@@ -2,7 +2,7 @@ import type { AccountStatus } from "../../api/accountTypes";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { resolveNickname } from "../../persist/profile";
 import type { ConnectionTone } from "../status/connectionView";
-import { PROVIDER_NAME, shortAccountId } from "../account/provider";
+import { PROVIDER_NAME } from "../account/provider";
 import { linkDotTone } from "../system-settings/linkDot";
 import { systemButtonSentence } from "../system-settings/kiwoomKeys";
 import { shortcutMenu, type SystemMenuId } from "../../lib/settingsMenus";
@@ -56,6 +56,8 @@ const ITEMS: Record<AccountMenuItemId, AccountMenuItem> = {
   general: { id: "general", label: "화면 설정", menu: "general", hint: null },
 };
 
+const REPEATED_CONNECTION_WORDS = /^시세 연결 연결(?=됨| 중| 안 함)/;
+
 const withSettingsKey = (items: readonly AccountMenuItem[], settingsKey: string | null, publicMode: boolean): readonly AccountMenuItem[] =>
   items.map((item) => (item.menu === shortcutMenu(publicMode) ? { ...item, hint: settingsKey } : item));
 
@@ -71,9 +73,10 @@ function keyAction(quote: QuoteLink | null): KeyAction {
 
 function keyCard(quote: QuoteLink | null, publicMode: boolean): AccountMenuView["key"] {
   const storage: KeyStorage = publicMode ? "browser_vault" : "keychain";
-  const title = quote === null ? "시세 연결 확인 중" : systemButtonSentence(quote);
+  const sentence = quote === null ? "시세 연결 확인 중" : systemButtonSentence(quote);
+  const title = sentence.replace(REPEATED_CONNECTION_WORDS, "시세 연결");
   const explanation = quote?.detail ?? systemButtonSentence(null);
-  const detail = quote?.tone === "mint" || explanation === title ? null : explanation;
+  const detail = quote?.tone === "mint" || explanation === sentence ? null : explanation;
   return { tone: quote?.tone ?? "gray", title, detail, storage, action: keyAction(quote) };
 }
 
@@ -107,10 +110,9 @@ export function accountMenuView({ status, link, publicLink = null, publicMode, d
   }
   const provider = PROVIDER_NAME[status.provider];
   const title = displayName ?? `${provider} 계정`;
-  const accountNumber = status.accountId === "" ? "" : ` · 번호 ${shortAccountId(status.accountId)}`;
   return {
     trigger: { label: `${title} 계정 메뉴${sentence}`, mark, dot },
-    head: { local: false, title, sub: `${provider} 로그인${accountNumber}` },
+    head: { local: false, title, sub: `${provider} 로그인` },
     key,
     items: withSettingsKey(publicMode ? [ITEMS.account, ITEMS.kiwoom, ITEMS.general] : [ITEMS.kiwoom, ITEMS.general], settingsKey, publicMode),
     canLogout: publicMode,

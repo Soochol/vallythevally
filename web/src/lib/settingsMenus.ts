@@ -1,15 +1,15 @@
-export const MENU_GROUPS = ["연결", "화면", "서버·계정", "준비 중"] as const;
+export const MENU_GROUPS = ["내 계정", "쓰기 편하게", "자료"] as const;
 
 export type MenuGroup = (typeof MENU_GROUPS)[number];
 
 export const SYSTEM_MENUS = [
-  { id: "kiwoom", label: "증권사 · 계좌", ready: true, group: "연결" },
-  { id: "general", label: "화면", ready: true, group: "화면" },
-  { id: "hotkeys", label: "단축키", ready: true, group: "화면" },
-  { id: "data", label: "데이터 · 저장소", ready: true, group: "서버·계정" },
-  { id: "collector", label: "수집 현황판", ready: true, group: "서버·계정" },
-  { id: "about", label: "정보", ready: true, group: "서버·계정" },
-  { id: "telegram", label: "알림 · 텔레그램", ready: false, group: "준비 중" },
+  { id: "kiwoom", label: "증권사 · 계좌", ready: true, group: "내 계정" },
+  { id: "general", label: "화면", ready: true, group: "쓰기 편하게" },
+  { id: "hotkeys", label: "단축키", ready: true, group: "쓰기 편하게" },
+  { id: "telegram", label: "알림 · 텔레그램", ready: false, group: "쓰기 편하게" },
+  { id: "data", label: "데이터 · 저장소", ready: true, group: "자료" },
+  { id: "collector", label: "수집 현황판", ready: true, group: "자료" },
+  { id: "about", label: "정보", ready: true, group: "자료" },
 ] as const;
 
 export type SystemMenuId = (typeof SYSTEM_MENUS)[number]["id"] | "account";

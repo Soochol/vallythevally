@@ -3,6 +3,7 @@ import { ApiRequestError } from "../api/http";
 import { deleteFailureText } from "../features/account/accountMenu";
 import { DeleteAccountConfirm } from "../features/account/DeleteAccountConfirm";
 import { LegalLinksSection } from "../features/account/LegalLinksSection";
+import { AccountNumberSection } from "../features/account/AccountNumberSection";
 import { MyInfoSection } from "../features/account/MyInfoSection";
 import { useReturnFocus } from "../features/account/useReturnFocus";
 import { LogoutConfirm } from "../features/account-menu/LogoutConfirm";
@@ -50,6 +51,7 @@ export function PublicAccountMenu() {
   return (
     <div className="sys-stack">
       <MyInfoSection provider={status.provider} profile={profile} signedInAt={status.signedInAt} />
+      {status.accountId !== "" && <AccountNumberSection accountId={status.accountId} />}
       <div>
         <div className="acct-rows">
           <div className="acct-row">

@@ -12,7 +12,7 @@ export function ZoomHintSection() {
   if (!desktop) return null;
   const modifier = isApplePlatform() ? "⌘" : "Ctrl";
   return (
-    <section aria-label="화면 배율" className="sys-screen-row">
+    <section aria-label="화면 배율" className="sys-screen-row sys-screen-row-quiet" title="전체 크기는 확대/축소로 바꿉니다. 목록 밀도와 곱해집니다">
       <div className="sys-screen-row-text">
         <h3>화면 배율</h3>
         <p>전체 크기는 확대/축소로 바꿉니다. 목록 밀도와 곱해집니다</p>

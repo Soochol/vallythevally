@@ -11,6 +11,7 @@ import { useUiStore } from "../../stores/ui";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { createTestQueryClient, renderWithProviders, stubFetch } from "../../test/domHarness";
 import type { KiwoomKeyList } from "../../api/generated/KiwoomKeyList";
+import { HOTKEY_GROUP_LABEL, hotkeyAction } from "../../lib/hotkeys";
 
 const EMPTY_KEYS: KiwoomKeyList = { keys: [], limit: 5, ipHalt: null, keyFileProblem: null };
 
@@ -25,12 +26,19 @@ function mountHotkeys() {
 }
 
 const dialog = () => screen.getByRole("dialog", { name: "시스템 설정" });
+const showGroup = (label: string) => {
+  const tabs = screen.queryByRole("radiogroup", { name: "단축키 묶음" });
+  if (tabs) fireEvent.click(within(tabs).getByRole("radio", { name: label }));
+};
+
 const panelWithContainer = () => {
   const el = within(dialog()).getByRole("tabpanel");
   return {
     el,
     ...within(el),
     row: (action: string) => {
+      const known = hotkeyAction(action);
+      if (known && !el.querySelector(`li[data-action="${action}"]`)) showGroup(HOTKEY_GROUP_LABEL[known.group]);
       const li = el.querySelector<HTMLElement>(`li[data-action="${action}"]`);
       if (!li) throw new Error(`Missing action row: ${action}`);
       return { el: li, ...within(li) };
@@ -39,7 +47,10 @@ const panelWithContainer = () => {
   };
 };
 
-const group = (label: string) => within(document.body).getByRole("region", { name: label });
+const group = (label: string) => {
+  if (!screen.queryByRole("region", { name: label })) showGroup(label);
+  return screen.getByRole("region", { name: label });
+};
 const expandKeyless = (label: string) => fireEvent.click(within(group(label)).getByRole("button", { name: /키가 없는 동작 \d+개/ }));
 const keyboard = () => within(screen.getByRole("group", { name: "키보드 그림" }));
 const capButtons = () => screen.getByRole("group", { name: "키보드 그림" }).querySelectorAll<HTMLButtonElement>("button");
@@ -68,7 +79,7 @@ resetDomAfterEach();
 
 test("단축키 탭은 화면 다음에 있고 기본 키와 바꿀 수 없는 키 묶음을 보인다", () => {
   const { client } = mountHotkeys();
-  const tabs = within(dialog()).getAllByRole("tab").map((t) => t.textContent?.trim() ?? "");
+  const tabs = within(dialog()).getAllByRole("tab").map((t) => t.querySelector(".truncate")?.textContent ?? "");
   expect(tabs.indexOf("단축키")).toBe(tabs.indexOf("화면") + 1);
   const p = panelWithContainer();
   expect(p.row("period:D").el.textContent).toContain("D");
@@ -146,6 +157,7 @@ test("단축키 설정을 열면 키가 없는 동작을 펼치지 않아도 봉
 test("숫자패드 + 키도 글자로 보인다", () => {
   const client = createTestQueryClient();
   render(<HotkeysMenuContent />);
+  showGroup("봉 주기");
   const addButton = screen.getByRole("button", { name: "10분에 키 추가" });
   fireEvent.click(addButton);
   fireEvent.keyDown(window, { key: "+", code: "NumpadAdd" });
