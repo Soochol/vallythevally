@@ -18,7 +18,6 @@ import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import { JournalAnalyticsView } from "./JournalAnalyticsView";
 import {
   aggregateSummary,
-  resolveNote,
   buildRoundTrips,
   computeHistoryQueryRange,
   computePeriodRange,
@@ -322,7 +321,7 @@ function JournalContent({ isAnalytics, publicMode, desktop }: ContentProps) {
 
   const visibleList = useMemo(
     () =>
-      filteredTrades.filter((t) => matchesQuick(t, quick, (trade) => isReviewed(resolveNote(trade, notes)))),
+      filteredTrades.filter((t) => matchesQuick(t, quick, (trade) => isReviewed(trade, notes[trade.id]))),
     [filteredTrades, quick, notes],
   );
 

@@ -27,7 +27,7 @@ export function JournalWherePart<V extends string>({ id, title, conclusion, tabl
   return (
     <article className="jrn-part" data-testid={`journal-where-${id}-card`}>
       <div className="jrn-part-lead">
-        <h3 className="page-section-title">{title}</h3>
+        <h3 className="page-part-title">{title}</h3>
         <ConclusionText segments={conclusion} testId={`journal-where-${id}-conclusion`} />
         {note}
         {table}

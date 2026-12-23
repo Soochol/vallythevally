@@ -6,6 +6,8 @@ import { isSellRule, type RuleSpec } from "./ruleModel";
 export type TradeBars =
   | { readonly kind: "loaded"; readonly bars: readonly JournalBar[] }
   | { readonly kind: "missing" }
+  | { readonly kind: "capped" }
+  | { readonly kind: "failed" }
   | { readonly kind: "pending" };
 
 export interface SimulationContext {
@@ -27,6 +29,8 @@ export interface Simulation {
   readonly total: number;
   readonly changedCount: number;
   readonly missingCount: number;
+  readonly cappedCount: number;
+  readonly failedCount: number;
   readonly pendingCount: number;
   readonly sellJudgedCount: number;
 }
@@ -34,18 +38,18 @@ export interface Simulation {
 interface Position {
   readonly buys: readonly JournalFill[];
   readonly sells: readonly { readonly fill: JournalFill; readonly qty: number }[];
-  readonly qty: number;
   readonly reduced: boolean;
 }
 
-interface Exit {
+interface Realised {
   readonly day: string;
   readonly minutes: number;
+  readonly pnl: number;
 }
 
 interface SellOutcome {
   readonly pnl: number;
-  readonly exit: Exit;
+  readonly realised: readonly Realised[];
   readonly changed: boolean;
 }
 
@@ -58,6 +62,7 @@ interface SellLimits {
 const MINUTES_PER_DAY = 24 * 60;
 const PRICE_MATCH_TOLERANCE = 0.02;
 const BAR_MATCH_MINUTES = 1;
+const EMPTY_QTY = 1e-9;
 
 export const minuteStamp = (day: string, minutes: number): number => (parseDayUtcMs(day) / 86_400_000) * MINUTES_PER_DAY + minutes;
 
@@ -81,24 +86,56 @@ function positionOf(trade: JournalTrade, rules: readonly RuleSpec[]): Position {
   const sells = [...trade.sells].sort(byTime);
   const first = buys[0];
   if (!reduce || first === undefined) {
-    return { buys, sells: sells.map((fill) => ({ fill, qty: fill.qty })), qty: trade.qty, reduced: false };
+    return { buys, sells: sells.map((fill) => ({ fill, qty: fill.qty })), reduced: false };
   }
   const share = first.qty / trade.qty;
-  return { buys: [first], sells: sells.map((fill) => ({ fill, qty: fill.qty * share })), qty: first.qty, reduced: true };
+  return { buys: [first], sells: sells.map((fill) => ({ fill, qty: fill.qty * share })), reduced: true };
 }
 
-function pnlOf(trade: JournalTrade, boughtQty: number, boughtValue: number, soldValue: number, afterCost: boolean): number {
-  const cost = afterCost && trade.qty > 0 ? (trade.cost * boughtQty) / trade.qty : 0;
-  return Math.round(soldValue - boughtValue - cost);
+class Holding {
+  qty = 0;
+  private value = 0;
+  readonly realised: Realised[] = [];
+
+  constructor(private readonly costPerShare: number) {}
+
+  get average(): number {
+    return this.qty > EMPTY_QTY ? this.value / this.qty : 0;
+  }
+
+  buy(fill: JournalFill): void {
+    this.qty += fill.qty;
+    this.value += fill.price * fill.qty;
+  }
+
+  sell(day: string, minutes: number, price: number, qty: number): void {
+    const average = this.average;
+    this.realised.push({ day, minutes, pnl: (price - average - this.costPerShare) * qty });
+    this.qty -= qty;
+    this.value -= average * qty;
+  }
 }
+
+const holdingOf = (trade: JournalTrade, afterCost: boolean): Holding =>
+  new Holding(afterCost && trade.qty > 0 ? trade.cost / trade.qty : 0);
+
+const realisedTotal = (realised: readonly Realised[]): number => Math.round(realised.reduce((sum, item) => sum + item.pnl, 0));
 
 function positionOutcome(trade: JournalTrade, position: Position, afterCost: boolean): SellOutcome {
-  const last = position.sells[position.sells.length - 1]?.fill;
-  const exit = { day: last?.day ?? trade.exitDay, minutes: last?.minutes ?? trade.exitMin };
-  if (!position.reduced) return { pnl: tradePnl(trade, afterCost), exit, changed: false };
-  const boughtValue = position.buys.reduce((sum, fill) => sum + fill.price * fill.qty, 0);
-  const soldValue = position.sells.reduce((sum, sell) => sum + sell.fill.price * sell.qty, 0);
-  return { pnl: pnlOf(trade, position.qty, boughtValue, soldValue, afterCost), exit, changed: true };
+  const holding = holdingOf(trade, afterCost);
+  const fills = [
+    ...position.buys.map((fill) => ({ fill, qty: fill.qty })),
+    ...position.sells,
+  ].sort((a, b) => byTime(a.fill, b.fill) || (a.fill.side === b.fill.side ? 0 : a.fill.side === "buy" ? -1 : 1));
+  for (const { fill, qty } of fills) {
+    if (fill.side === "buy") holding.buy(fill);
+    else holding.sell(fill.day, fill.minutes, fill.price, qty);
+  }
+  return {
+    pnl: position.reduced ? realisedTotal(holding.realised) : tradePnl(trade, afterCost),
+    realised: holding.realised,
+    changed: position.reduced,
+  };
 }
 
 function barIndexAt(bars: readonly JournalBar[], fill: JournalFill): number {
@@ -140,12 +177,10 @@ function sellRuleOutcome(
   const range = holdingBarRange(bars, trade);
   if (range === null) return null;
   const [entryIndex, exitIndex] = range;
+  if (entryIndex === exitIndex) return positionOutcome(trade, position, afterCost);
   const entry = position.buys[0]!;
   const entryStamp = minuteStamp(entry.day, entry.minutes);
-  let boughtQty = 0;
-  let boughtValue = 0;
-  let soldQty = 0;
-  let soldValue = 0;
+  const holding = holdingOf(trade, afterCost);
   let nextBuy = 0;
   let nextSell = 0;
   for (let index = entryIndex; index <= exitIndex; index += 1) {
@@ -153,54 +188,39 @@ function sellRuleOutcome(
     const stamp = minuteStamp(bar.day, bar.minutes);
     const isLast = index === exitIndex;
     const due = (fill: JournalFill) => isLast || minuteStamp(fill.day, fill.minutes) <= stamp;
-    while (nextBuy < position.buys.length && due(position.buys[nextBuy]!)) {
-      const fill = position.buys[nextBuy]!;
-      boughtQty += fill.qty;
-      boughtValue += fill.price * fill.qty;
-      nextBuy += 1;
+    const buysNow: JournalFill[] = [];
+    while (nextBuy < position.buys.length && due(position.buys[nextBuy]!)) buysNow.push(position.buys[nextBuy++]!);
+    const sellsNow: Position["sells"][number][] = [];
+    while (nextSell < position.sells.length && due(position.sells[nextSell]!.fill)) sellsNow.push(position.sells[nextSell++]!);
+    const exitAll = (price: number): SellOutcome => {
+      holding.sell(bar.day, bar.minutes, price, holding.qty);
+      return { pnl: realisedTotal(holding.realised), realised: holding.realised, changed: true };
+    };
+    if (index > entryIndex && holding.qty > EMPTY_QTY) {
+      if (limits.holdMinutes !== null && stamp - entryStamp >= limits.holdMinutes) return exitAll(bar.o);
+      const known = buysNow.length > 0 ? [bar.o] : [bar.o, ...sellsNow.map((sell) => sell.fill.price)];
+      const price = triggerPrice(known, bar.o, holding.average, limits);
+      if (price !== null) return exitAll(price);
     }
-    const held = boughtQty - soldQty;
-    const sellsNow: { readonly fill: JournalFill; readonly qty: number }[] = [];
-    while (nextSell < position.sells.length && due(position.sells[nextSell]!.fill)) {
-      sellsNow.push(position.sells[nextSell]!);
-      nextSell += 1;
-    }
-    if (held > 0 && boughtQty > 0) {
-      const average = boughtValue / boughtQty;
-      const price = triggerPrice(bar, index === entryIndex, sellsNow.map((sell) => sell.fill.price), stamp - entryStamp, average, limits);
-      if (price !== null) {
-        return {
-          pnl: pnlOf(trade, boughtQty, boughtValue, soldValue + held * price, afterCost),
-          exit: { day: bar.day, minutes: bar.minutes },
-          changed: true,
-        };
-      }
-    }
-    for (const sell of sellsNow) {
-      soldQty += sell.qty;
-      soldValue += sell.fill.price * sell.qty;
+    for (const fill of buysNow) holding.buy(fill);
+    for (const sell of sellsNow) holding.sell(sell.fill.day, sell.fill.minutes, sell.fill.price, sell.qty);
+    if (!isLast && holding.qty > EMPTY_QTY) {
+      const bought = buysNow.length > 0;
+      const price = triggerPrice(bought ? [bar.c] : [bar.h, bar.l], bought ? bar.c : bar.o, holding.average, limits);
+      if (price !== null) return exitAll(price);
     }
   }
   return positionOutcome(trade, position, afterCost);
 }
 
-function triggerPrice(
-  bar: JournalBar,
-  isEntryBar: boolean,
-  sellPrices: readonly number[],
-  elapsed: number,
-  average: number,
-  { stop, take, holdMinutes }: SellLimits,
-): number | null {
-  if (!isEntryBar && holdMinutes !== null && elapsed >= holdMinutes) return bar.o;
-  const seen = isEntryBar ? [bar.c] : sellPrices.length > 0 ? [bar.o, ...sellPrices] : [bar.h, bar.l];
+function triggerPrice(seen: readonly number[], reachedFrom: number, average: number, { stop, take }: SellLimits): number | null {
   if (stop !== null) {
     const level = average * (1 - stop / 100);
-    if (Math.min(...seen) <= level) return isEntryBar ? bar.c : Math.min(bar.o, level);
+    if (Math.min(...seen) <= level) return Math.min(reachedFrom, level);
   }
   if (take !== null) {
     const level = average * (1 + take / 100);
-    if (Math.max(...seen) >= level) return isEntryBar ? bar.c : Math.max(bar.o, level);
+    if (Math.max(...seen) >= level) return Math.max(reachedFrom, level);
   }
   return null;
 }
@@ -232,20 +252,19 @@ export function simulateRules(trades: readonly JournalTrade[], rules: readonly R
   const lossLimit = smallest(rules.flatMap((rule) => (rule.kind === "daily_loss" ? [rule.manwon * 10_000] : [])));
   const results: SimulatedTrade[] = [];
   const boughtByDay = new Map<string, number>();
-  const exitsByDay = new Map<string, { readonly minutes: number; readonly pnl: number }[]>();
-  let missingCount = 0;
-  let pendingCount = 0;
+  const realisedByDay = new Map<string, Realised[]>();
+  const unjudged = { missing: 0, capped: 0, failed: 0, pending: 0 };
   let sellJudgedCount = 0;
 
   for (const trade of ordered) {
     const bought = boughtByDay.get(trade.entryDay) ?? 0;
     const lost = lossLimit === null
       ? 0
-      : (exitsByDay.get(trade.entryDay) ?? []).reduce((sum, exit) => (exit.minutes <= trade.entryMin ? sum + exit.pnl : sum), 0);
+      : (realisedByDay.get(trade.entryDay) ?? []).reduce((sum, item) => (item.minutes <= trade.entryMin ? sum + item.pnl : sum), 0);
     const skipped =
       rules.some((rule) => skips(rule, trade, context))
       || (countLimit !== null && bought >= countLimit)
-      || (lossLimit !== null && lost <= -lossLimit);
+      || (lossLimit !== null && Math.round(lost) <= -lossLimit);
     if (skipped) {
       results.push({ trade, pnl: 0, skipped: true, changed: true });
       continue;
@@ -254,20 +273,21 @@ export function simulateRules(trades: readonly JournalTrade[], rules: readonly R
     let outcome = positionOutcome(trade, position, context.afterCost);
     if (sellRules) {
       const loaded = context.barsOf(trade);
-      if (loaded.kind === "pending") pendingCount += 1;
-      else {
-        const judged = loaded.kind === "loaded" ? sellRuleOutcome(trade, position, loaded.bars, limits, context.afterCost) : null;
-        if (judged === null) missingCount += 1;
-        else {
-          sellJudgedCount += 1;
-          outcome = judged;
-        }
+      const judged = loaded.kind === "loaded" ? sellRuleOutcome(trade, position, loaded.bars, limits, context.afterCost) : null;
+      if (judged !== null) {
+        sellJudgedCount += 1;
+        outcome = judged;
+      } else {
+        const reason = loaded.kind === "loaded" ? "missing" : loaded.kind;
+        if (reason === "pending" || !position.reduced) unjudged[reason] += 1;
       }
     }
     boughtByDay.set(trade.entryDay, bought + 1);
-    const exits = exitsByDay.get(outcome.exit.day);
-    if (exits === undefined) exitsByDay.set(outcome.exit.day, [{ minutes: outcome.exit.minutes, pnl: outcome.pnl }]);
-    else exits.push({ minutes: outcome.exit.minutes, pnl: outcome.pnl });
+    for (const item of outcome.realised) {
+      const day = realisedByDay.get(item.day);
+      if (day === undefined) realisedByDay.set(item.day, [item]);
+      else day.push(item);
+    }
     results.push({ trade, pnl: outcome.pnl, skipped: false, changed: outcome.changed });
   }
 
@@ -275,8 +295,10 @@ export function simulateRules(trades: readonly JournalTrade[], rules: readonly R
     trades: results,
     total: results.reduce((sum, result) => sum + result.pnl, 0),
     changedCount: results.filter((result) => result.changed).length,
-    missingCount,
-    pendingCount,
+    missingCount: unjudged.missing,
+    cappedCount: unjudged.capped,
+    failedCount: unjudged.failed,
+    pendingCount: unjudged.pending,
     sellJudgedCount,
   };
 }

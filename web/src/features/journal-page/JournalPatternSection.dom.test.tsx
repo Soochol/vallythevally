@@ -95,17 +95,17 @@ describe("JournalPatternSection", () => {
     const trade = TRADES[1]!;
     const onToggle = vi.fn();
     const { rerender } = render(
-      <JournalEntryCard periodTrades={[]} patternIndex={new Map()} trade={trade} reading={pattern.readings.get(trade.id)} status="ready" requested={false} afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />,
+      <JournalEntryCard sold periodTrades={[]} patternIndex={new Map()} trade={trade} reading={pattern.readings.get(trade.id)} status="ready" requested={false} afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />,
     );
     expect(screen.getByTestId("journal-entry-request")).toBeTruthy();
-    rerender(<JournalEntryCard periodTrades={[]} patternIndex={new Map()} trade={trade} reading={pattern.readings.get(trade.id)} status="ready" requested afterCost activeKey="board|코스닥" onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />);
+    rerender(<JournalEntryCard sold periodTrades={[]} patternIndex={new Map()} trade={trade} reading={pattern.readings.get(trade.id)} status="ready" requested afterCost activeKey="board|코스닥" onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />);
     expect(screen.getByTestId("journal-entry-axis-book").textContent).toContain("수집 대상 아님 · 이 매매는 이 축의 집계에서 뺐습니다");
     expect(screen.getByTestId("journal-entry-axis-intra").textContent).toContain("당일 고저 대비 위치 자료 없음");
     const tag = screen.getByTestId("journal-entry-tag-board");
     expect(tag.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(tag);
     expect(onToggle).toHaveBeenCalledWith("board|코스닥");
-    rerender(<JournalEntryCard periodTrades={[]} patternIndex={new Map()} trade={trade} reading={undefined} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />);
+    rerender(<JournalEntryCard sold periodTrades={[]} patternIndex={new Map()} trade={trade} reading={undefined} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={onToggle} />);
     expect(screen.getByTestId("journal-entry-state").textContent).toContain("맞는 진입 자리가 없습니다");
   });
 
@@ -117,7 +117,7 @@ describe("JournalPatternSection", () => {
     const context = { ...base.context, book: { state: "measured" as const, askTotal: 1_900, bidTotal: 1_900, asks: levels(70_100, 100), bids: levels(70_000, -100), snapshotAgeMs: 500 } };
     const reading = { context, bins: classifyEntry(context) };
     expect(reading.bins.get("wall")).toBe("벽 없음");
-    render(<JournalEntryCard periodTrades={[]} patternIndex={new Map()} trade={trade} reading={reading} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
+    render(<JournalEntryCard sold periodTrades={[]} patternIndex={new Map()} trade={trade} reading={reading} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
     expect(screen.getByTestId("journal-entry-book").querySelectorAll("[data-wall]")).toHaveLength(0);
     expect(screen.getByTestId("journal-entry-axis-book").textContent).toContain("호가비 (매도÷매수)");
   });
@@ -133,7 +133,7 @@ describe("JournalPatternSection", () => {
       flow: { state: "measured", source: "collected", programNetWonToEntry: 5_000, programNetWonLast10m: -250_000_000, programNetWonPrev30m: 0, programNetWonDay: null, valueWonDay: null },
     };
     const reading = { context, bins: classifyEntry(context) };
-    render(<JournalEntryCard periodTrades={[]} patternIndex={new Map()} trade={trade} reading={reading} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
+    render(<JournalEntryCard sold periodTrades={[]} patternIndex={new Map()} trade={trade} reading={reading} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
     const intra = screen.getByTestId("journal-entry-intra");
     expect(intra.textContent).toContain("VWAP");
     expect(intra.textContent).not.toContain("시가");
@@ -145,7 +145,7 @@ describe("JournalPatternSection", () => {
     expect(card.textContent).toContain("−2.5억");
     cleanup();
     const edge: EntryContext = { ...context, intraday: { ...context.intraday, valueWonToEntry: 150_000_000 }, flow: { ...context.flow, programNetWonToEntry: 99_999_999.6 } };
-    render(<JournalEntryCard periodTrades={[]} patternIndex={new Map()} trade={trade} reading={{ context: edge, bins: classifyEntry(edge) }} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
+    render(<JournalEntryCard sold periodTrades={[]} patternIndex={new Map()} trade={trade} reading={{ context: edge, bins: classifyEntry(edge) }} status="ready" requested afterCost activeKey={null} onRequest={vi.fn()} onRetry={vi.fn()} onToggle={vi.fn()} />);
     expect(screen.getByTestId("journal-entry-card").textContent).toContain("1.5억");
     expect(screen.getByTestId("journal-entry-card").textContent).toContain("+1.0억");
     expect(screen.getByTestId("journal-entry-card").textContent).not.toContain("10,000만");

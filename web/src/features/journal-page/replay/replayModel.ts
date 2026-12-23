@@ -1,4 +1,5 @@
 import { findBarIndexForFill } from "../journalChartOverlay";
+import { minuteStamp } from "../rules/ruleEngine";
 import type { JournalBar, JournalTf, JournalTrade } from "../journalTypes";
 
 export const REPLAY_TAIL_BARS = 15;
@@ -34,6 +35,36 @@ export function tradeAsOf(trade: JournalTrade, bars: readonly JournalBar[], tf: 
   const sellAmt = sells.reduce((sum, fill) => sum + fill.price * fill.qty, 0);
   const gross = Math.round(sellAmt + (qty - sold) * bar.c - buyAmt);
   return { ...trade, buys, sells, qty, buyAmt, avgBuy: buyAmt / qty, gross, net: gross };
+}
+
+export const AFTER_BUY_MINUTES = 5;
+
+export interface ReplayKnowledge {
+  readonly sold: boolean;
+  readonly afterBuy: boolean;
+}
+
+export const EVERYTHING_KNOWN: ReplayKnowledge = { sold: true, afterBuy: true };
+
+export function replayKnowledge(trade: JournalTrade, bars: readonly JournalBar[], tf: JournalTf, cut: number): ReplayKnowledge {
+  const lastBuy = trade.buys[trade.buys.length - 1];
+  const bar = bars[cut];
+  const window = replayWindow(trade, bars, tf);
+  if (lastBuy === undefined || bar === undefined || window === null) return EVERYTHING_KNOWN;
+  return {
+    sold: cut >= window.exit,
+    afterBuy: minuteStamp(bar.day, bar.minutes) >= minuteStamp(lastBuy.day, lastBuy.minutes) + AFTER_BUY_MINUTES,
+  };
+}
+
+export function shownPriceRange(bars: readonly JournalBar[], visible: { readonly from: number; readonly to: number }, cutTime: number) {
+  const shown = bars.slice(Math.max(0, Math.floor(visible.from)), Math.max(0, Math.ceil(visible.to) + 1)).filter((bar) => bar.t <= cutTime);
+  return shown.length === 0 ? null : { minValue: Math.min(...shown.map((bar) => bar.l)), maxValue: Math.max(...shown.map((bar) => bar.h)) };
+}
+
+export function replayFocusRange(entry: number, width: number) {
+  const from = entry - (width * 2) / 3;
+  return { from, to: from + width };
 }
 
 export interface ReplayStatus {

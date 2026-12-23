@@ -949,17 +949,18 @@ for (const [name, device] of [["390×844", PHONE], ["844×390 가로", PHONE_LAN
         await expectNoHorizontalScroll(page);
         await expectInputsReadable(page);
       };
-      await page.getByTestId("journal-pattern-section").scrollIntoViewIfNeeded();
-      for (const axis of PATTERN_AXES) {
-        await page.getByTestId(`journal-pattern-tab-${axis.id}`).click();
-        await expectPhoneRulesAt(page.getByTestId(`journal-pattern-axis-${axis.id}`));
-      }
+      const section = page.getByTestId("journal-pattern-section");
+      await section.scrollIntoViewIfNeeded();
+      await expect(section.getByRole("heading", { level: 2 })).toHaveText("내 매매패턴 분석");
+      await expect(page.getByTestId("journal-pattern-summary")).toContainText("많이 번 자리");
+      await expect(section.getByRole("group", { name: "자리 종류" })).toHaveCount(0);
+      const axisCards = page.locator("[data-testid^='journal-pattern-axis-']");
+      await expect(axisCards).toHaveCount(PATTERN_AXIS_COUNT);
+      for (let k = 0; k < PATTERN_AXIS_COUNT; k += 1) await expectPhoneRulesAt(axisCards.nth(k));
       await expectPhoneRulesAt(page.getByTestId("journal-pattern-cross-rows"));
     });
   });
-}
-
-function serveSessionMinuteBars(scenario: Scenario): void {
+}function serveSessionMinuteBars(scenario: Scenario): void {
   const held = ["2026-11-01", "2026-11-02"]
     .flatMap((day) => Array.from({ length: 720 }, (_, index) => Date.parse(`${day}T08:00:00+09:00`) / 1000 + index * 60))
     .map((t) => ({ t, o: 100_000, h: 400_000, l: 1_000, c: 100_000, v: 1 }));
@@ -1029,6 +1030,30 @@ test("다시 보기는 앞으로의 봉을 가리고 그 자리의 손익을 보
   await expect(replay.getByRole("button", { name: "닫기" })).toHaveCount(0);
   await expect(replay.getByRole("slider")).toBeEnabled();
   await expect(replay.getByTestId("journal-replay-status")).toContainText("판 값보다");
+});
+
+test("다시 보기에서 팔기 전에는 결과를 가리고, 판 봉에 닿으면 돌아온다", async ({ page, context, scenario, kiwoom, gateway }) => {
+  serveSessionMinuteBars(scenario);
+  await setupDirectJournal(page, context, scenario, kiwoom, gateway, DEFAULT_TODAY_DAYS, new Date("2026-11-02T20:00:00+09:00"));
+  const head = page.locator(".jrn-d-head");
+  const facts = page.locator(".jrn-d-stats").first();
+  const fills = page.locator(".jrn-fills tbody tr");
+  const slider = page.getByRole("slider", { name: "다시 보기 위치" });
+  await expect(head).toContainText("뒤 팔았습니다");
+  await expect(page.getByTestId("journal-replay-play")).toBeEnabled();
+
+  await slider.press("Home");
+  await expect(head).toContainText("에 샀습니다");
+  await expect(head.locator(".jrn-d-pnl-pair")).toHaveCount(0);
+  for (const hidden of ["판 값", "비용", "산 뒤 5분"]) await expect(facts).not.toContainText(hidden);
+  await expect(fills.filter({ hasText: "매도" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "눈에 띄는 점" })).toHaveCount(0);
+
+  await slider.press("End");
+  await expect(head).toContainText("뒤 팔았습니다");
+  await expect(head.locator(".jrn-d-pnl-pair")).toBeVisible();
+  await expect(facts).toContainText("판 값");
+  await expect(fills.filter({ hasText: "매도" })).not.toHaveCount(0);
 });
 
 test("단축키는 매매를 오가고 메모로 옮기며, 단축키 창을 닫으면 연 자리로 초점이 돌아온다", async ({ page, context, scenario, kiwoom, gateway }) => {

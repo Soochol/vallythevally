@@ -185,7 +185,7 @@ export function JournalStudioView({
 
   const glyphCap = useMemo(() => {
     if (visibleList.length === 0) return 5;
-    const reaches = visibleList.map((t) => Math.max(t.mfe, -t.mae, Math.abs(t.exitRet))).sort((a, b) => a - b);
+    const reaches = visibleList.map((t) => Math.max(t.afterBuy?.high ?? 0, -(t.afterBuy?.low ?? 0), Math.abs(t.exitRet))).sort((a, b) => a - b);
     return Math.max(1.2, reaches[Math.floor((reaches.length - 1) * 0.9)] ?? 5);
   }, [visibleList]);
 
@@ -248,15 +248,19 @@ export function JournalStudioView({
     () => pnlBuckets(bucketTrades, range, period.type, afterCost),
     [bucketTrades, range, period.type, afterCost],
   );
-  const reviewed = useCallback((trade: JournalTrade) => isReviewed(resolveNote(trade, notes)), [notes]);
+  const reviewed = useCallback((trade: JournalTrade) => isReviewed(trade, notes[trade.id]), [notes]);
   const reviewedCount = useMemo(() => filteredTrades.filter(reviewed).length, [filteredTrades, reviewed]);
   const ordered = useMemo(() => groups.flatMap((g) => g.trades), [groups]);
   const upcoming = selectedTrade === null ? null : nextUnreviewed(ordered, selectedTrade.id, reviewed);
   const replay = useReplay(selectedTrade, bars, activeTf);
-  const observed = useMemo(
-    () => (selectedTrade === null || replay.active ? [] : observations(selectedTrade, periodTrades, bars, activeTf, periodLabel, afterCost)),
-    [selectedTrade, replay.active, periodTrades, bars, activeTf, periodLabel, afterCost],
-  );
+  const unsold = replay.known.sold ? null : replay.shownTrade;
+  const shownHighlight = highlightFill === null || unsold === null || [...unsold.buys, ...unsold.sells].includes(highlightFill) ? highlightFill : null;
+  const observed = useMemo(() => {
+    if (selectedTrade === null || !replay.known.sold) return [];
+    const seenBars = replay.cutTime === null ? bars : bars.filter((bar) => bar.t <= replay.cutTime!);
+    const seenTrade = replay.known.afterBuy ? selectedTrade : { ...selectedTrade, afterBuy: null };
+    return observations(seenTrade, periodTrades, seenBars, activeTf, periodLabel, afterCost);
+  }, [selectedTrade, replay.known.sold, replay.known.afterBuy, replay.cutTime, periodTrades, bars, activeTf, periodLabel, afterCost]);
 
   const triggerFlash = () => {
     setSavedFlash(true);
@@ -392,7 +396,7 @@ export function JournalStudioView({
               <div className="jrn-detail-empty">거래를 선택하면 차트와 체결 내역이 표시됩니다</div>
             ) : (
               <>
-                <TradeDetailHead group={activeGroup} trade={selectedTrade} totals={activeTotals} tf={activeTf} onTf={setTf} position={position} />
+                <TradeDetailHead group={activeGroup} trade={selectedTrade} totals={activeTotals} tf={activeTf} onTf={setTf} position={position} sold={unsold === null} />
 
                 {activeGroup.trades.length > 1 && (
                   <div className="jrn-rt-tabs" role="group" aria-label="회차 선택" data-testid="journal-rt-tabs">
@@ -404,14 +408,17 @@ export function JournalStudioView({
                       onClick={() => selectGroup(activeGroup.key)}
                     >
                       <span>{`전체 ${activeGroup.trades.length}건`}</span>
-                      <span className={toneClass(activeGroup.net) ? `jrn-${toneClass(activeGroup.net)}` : ""}>
-                        {formatWon(activeGroup.net)}
-                      </span>
+                      {unsold === null && (
+                        <span className={toneClass(activeGroup.net) ? `jrn-${toneClass(activeGroup.net)}` : ""}>
+                          {formatWon(activeGroup.net)}
+                        </span>
+                      )}
                     </button>
                     {activeGroup.trades.map((t, idx) => {
                       const tp = tradePnl(t, afterCost);
                       const tr = tradeRetPct(t, afterCost);
-                      const dotTone = tp > 0 ? "up" : tp < 0 ? "dn" : "flat";
+                      const hidden = unsold !== null && selectedTrade?.id === t.id;
+                      const dotTone = hidden ? "flat" : tp > 0 ? "up" : tp < 0 ? "dn" : "flat";
                       const label = t.swing
                         ? `${idx + 1}회 스윙`
                         : `${idx + 1}회 ${formatMinutes(t.entryMin)}–${formatMinutes(t.exitMin)}`;
@@ -426,21 +433,21 @@ export function JournalStudioView({
                         >
                           <span className={`jrn-wl-dot jrn-wl-dot-${dotTone}`} aria-hidden="true" />
                           <span>{label}</span>
-                          <span className={toneClass(tr) ? `jrn-${toneClass(tr)}` : ""}>{formatPct(tr)}</span>
+                          {!hidden && <span className={toneClass(tr) ? `jrn-${toneClass(tr)}` : ""}>{formatPct(tr)}</span>}
                         </button>
                       );
                     })}
                   </div>
                 )}
 
-                <TradeFacts group={activeGroup} trade={selectedTrade} totals={activeTotals} />
+                <TradeFacts group={activeGroup} trade={selectedTrade} totals={activeTotals} unsold={unsold} afterBuySeen={replay.known.afterBuy} />
 
                 <JournalCandleChart
                   trades={activeTrades}
                   tf={activeTf}
                   today={today}
                   afterCost={afterCost}
-                  highlightFill={highlightFill}
+                  highlightFill={shownHighlight}
                   resetTick={resetTick}
                   replayCutTime={replay.cutTime}
                   replayTrade={replay.shownTrade}
@@ -449,7 +456,7 @@ export function JournalStudioView({
 
                 {selectedTrade !== null && <ReplayBar replay={replay} />}
 
-                <JournalForensicsPanel items={activeForensics} loading={forensicsLoading} />
+                {unsold === null && <JournalForensicsPanel items={activeForensics} loading={forensicsLoading} />}
 
                 <div className="jrn-d-foot">
                   {selectedTrade !== null && selectedNote !== null ? (
@@ -458,7 +465,7 @@ export function JournalStudioView({
                       note={selectedNote}
                       saveState={noteSaveState}
                       savedFlash={savedFlash}
-                      reviewed={isReviewed(selectedNote)}
+                      reviewed={reviewed(selectedTrade!)}
                       hasNext={upcoming !== null}
                       onToggleTag={toggleTag}
                       onMemo={writeMemo}
@@ -493,11 +500,11 @@ export function JournalStudioView({
                   <div className="jrn-d-side">
                     {selectedNote !== null && <Observations lines={observed} memo={selectedNote.memo} onMemo={writeMemo} />}
                     <FillsTable
-                      trades={activeTrades}
+                      trades={unsold === null ? activeTrades : [unsold]}
                       grouped={resolved.kind === "group"}
                       day={activeGroup.day}
-                      afterCost={afterCost}
-                      highlight={highlightFill}
+                      afterCost={afterCost && unsold === null}
+                      highlight={shownHighlight}
                       onHighlight={setHighlightFill}
                     />
                   </div>
@@ -510,6 +517,7 @@ export function JournalStudioView({
         {selectedTrade !== null && (
           <JournalEntryCard
             trade={selectedTrade}
+            sold={unsold === null}
             reading={pattern.readings.get(selectedTrade.id)}
             status={pattern.status}
             requested={patternRequested}

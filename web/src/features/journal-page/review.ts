@@ -3,7 +3,10 @@ import { dayShortLabel, formatMinutes, formatPct, formatWon, parseDayUtcMs, form
 import type { PatternConditionId, PatternIndex } from "./journalPatternConditions";
 import type { JournalBar, JournalNote, JournalPeriodType, JournalQuickFilter, JournalTf, JournalTrade } from "./journalTypes";
 
-export const isReviewed = (note: JournalNote): boolean => note.memo.trim() !== "" || note.tags.length > 0;
+export function isReviewed(trade: JournalTrade, saved: JournalNote | undefined): boolean {
+  if (saved === undefined) return false;
+  return saved.memo.trim() !== "" || saved.tags.some((tag) => !trade.defaultTags.includes(tag));
+}
 
 export function matchesQuick(trade: JournalTrade, quick: JournalQuickFilter, reviewed: (trade: JournalTrade) => boolean): boolean {
   if (quick === "intraday") return !trade.swing;
@@ -126,8 +129,9 @@ export function observations(
   afterCost: boolean,
 ): readonly string[] {
   const out: (string | null)[] = [afterSale(trade, bars, tf), averaging(trade)];
-  if (trade.measuredExcursion && trade.mfe >= 1 && trade.mfe - trade.exitRet >= 1) {
-    out.push(`수수료·세금을 빼기 전 값으로, 들고 있는 동안 ${formatPct(trade.mfe)}까지 올랐다가 ${formatPct(trade.exitRet)}에 팔았습니다`);
+  const high = trade.afterBuy?.high ?? 0;
+  if (high >= 1 && high - trade.exitRet >= 1) {
+    out.push(`수수료·세금을 빼기 전 값으로, 산 뒤 5분 안에 ${formatPct(high)}까지 올랐는데 ${formatPct(trade.exitRet)}에 팔았습니다`);
   }
   const same = periodTrades.filter((other) => other.code === trade.code);
   if (same.length > 1) {

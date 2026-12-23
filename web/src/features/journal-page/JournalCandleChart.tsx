@@ -1,4 +1,5 @@
 import { computeTradeFocusRange, RIGHT_OFFSET_BARS } from "./journalFocusRange";
+import { replayFocusRange, shownPriceRange } from "./replay/replayModel";
 import { synthesizeDemoBars } from "./demoBars";
 import {
   CandlestickSeries,
@@ -283,6 +284,21 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     }));
   };
 
+  const replayRange = (
+    range: { from: number; to: number },
+    bars: readonly JournalBar[],
+    drawnCut: number | null,
+    cut: number | null,
+  ) => {
+    const firstBuy = propsRef.current.trades[0]?.buys[0];
+    if (cut === null || firstBuy === undefined) return range;
+    const shown = findBarIndexByTime(bars, cut);
+    const entry = findBarIndexForFill(bars, firstBuy, propsRef.current.tf);
+    if (shown === entry && (drawnCut === null || drawnCut > (bars[entry + 1]?.t ?? cut))) return replayFocusRange(entry, range.to - range.from);
+    const overflow = shown + 1 - range.to;
+    return drawnCut !== null && drawnCut < cut && overflow > 0 ? { from: range.from + overflow, to: range.to + overflow } : range;
+  };
+
   const focusTrades = () => {
     const chart = chartRef.current;
     if (!chart || barsRef.current.length === 0) return;
@@ -426,10 +442,10 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       priceLineVisible: false,
       autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
         const range = chart.timeScale().getVisibleLogicalRange();
-        if (propsRef.current.replayCutTime === null || range === null) return original();
-        const visible = barsRef.current.slice(Math.max(0, Math.floor(range.from)), Math.max(0, Math.ceil(range.to) + 1));
-        if (visible.length === 0) return original();
-        return { priceRange: { minValue: Math.min(...visible.map((b) => b.l)), maxValue: Math.max(...visible.map((b) => b.h)) } };
+        const cut = propsRef.current.replayCutTime;
+        if (cut === null || range === null) return original();
+        const priceRange = shownPriceRange(barsRef.current, range, cut);
+        return priceRange === null ? original() : { priceRange };
       },
       upColor: tokens.candleUp,
       downColor: tokens.candleDown,
@@ -458,7 +474,10 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
 
     const daySeps = new DaySeparators(chart, {
       shown: () => isIntraday(TF_TO_PERIOD[propsRef.current.tf]),
-      bars: () => barsRef.current,
+      bars: () => {
+        const cut = propsRef.current.replayCutTime;
+        return cut === null ? barsRef.current : barsRef.current.filter((b) => b.t <= cut);
+      },
       color: () => tokensRef.current.daySep,
     });
     daySepsRef.current = daySeps;
@@ -728,17 +747,19 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   useEffect(() => {
     const chart = chartRef.current;
     const bars = barsRef.current;
-    if (drawnCutRef.current === replayCutTime) return;
+    const drawnCut = drawnCutRef.current;
+    if (drawnCut === replayCutTime) return;
     drawnCutRef.current = replayCutTime;
     if (!chart || bars.length === 0 || barsTfRef.current !== tf) return;
     const range = chart.timeScale().getVisibleLogicalRange();
     settingDataRef.current = true;
     try {
       drawBars(bars);
-      if (range !== null) chart.timeScale().setVisibleLogicalRange(range);
+      if (range !== null) chart.timeScale().setVisibleLogicalRange(replayRange(range, bars, drawnCut, replayCutTime));
     } finally {
       settingDataRef.current = false;
     }
+    daySepsRef.current?.sync();
     updateLegendForIndex(replayCutTime === null ? defaultLegendIndex(bars, trades, tf) : bars.length - 1);
   }, [replayCutTime]);
 

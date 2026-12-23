@@ -54,7 +54,7 @@ function TradeGlyph({ trade, cap }: { trade: JournalTrade; cap: number }) {
   const tone = trade.exitRet > 0 ? "up" : trade.exitRet < 0 ? "dn" : "flat";
   return (
     <svg width={GLYPH_WIDTH} height="20" aria-hidden="true">
-      {trade.measuredExcursion && <line className="jrn-g-line" x1={x(trade.mae)} x2={x(trade.mfe)} y1="10" y2="10" />}
+      {trade.afterBuy !== null && <line className="jrn-g-line" x1={x(trade.afterBuy.low)} x2={x(trade.afterBuy.high)} y1="10" y2="10" />}
       <line className="jrn-g-tick" x1={GLYPH_WIDTH / 2} x2={GLYPH_WIDTH / 2} y1="4" y2="16" />
       <line className={`jrn-g-run jrn-s-${tone}`} x1={GLYPH_WIDTH / 2} x2={x(trade.exitRet)} y1="10" y2="10" />
       <circle className={`jrn-f-${tone}`} cx={x(trade.exitRet)} cy="10" r="3.5" />
@@ -111,7 +111,7 @@ export function TradeList({
       </div>
       <div className="jrn-list-key" aria-hidden="true">
         <span>종목</span>
-        <span>산 뒤 최저, 판 값, 최고</span>
+        <span>산 뒤 5분 최저·최고, 판 값</span>
         <span>손익</span>
       </div>
 

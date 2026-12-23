@@ -26,6 +26,16 @@ export const PATTERN_AXES: readonly PatternAxis[] = [
   { id: "market", name: "시장 국면", question: "시장이 어떨 때 벌고 잃나" },
 ];
 
+export const PATTERN_AXIS_NUMBERS: Record<PatternAxisId, string> = {
+  daily: "04",
+  intra: "05",
+  flow: "06",
+  book: "07",
+  size: "08",
+  volume: "09",
+  market: "10",
+};
+
 export const PATTERN_CONDITIONS: readonly PatternCondition[] = [
   {
     id: "align",

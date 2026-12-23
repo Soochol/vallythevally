@@ -1,6 +1,7 @@
 import { toneClass } from "./journalEngine";
 import {
   PATTERN_AXES,
+  PATTERN_AXIS_NUMBERS,
   PATTERN_CONDITIONS,
   patternPairKey,
   type PatternCondition,
@@ -12,7 +13,7 @@ import { formatWhereWon, formatWinRate } from "./journalWhereModel";
 import { ConclusionText } from "./ConclusionText";
 import { TableHead } from "../ui/ColHead";
 
-function ConditionPicker({ label, value, onPick }: { readonly label: string; readonly value: PatternConditionId; readonly onPick: (id: PatternConditionId) => void }) {
+function ConditionPicker({ label, value, numbered, onPick }: { readonly numbered: boolean; readonly label: string; readonly value: PatternConditionId; readonly onPick: (id: PatternConditionId) => void }) {
   return (
     <label>
       {label}
@@ -23,7 +24,7 @@ function ConditionPicker({ label, value, onPick }: { readonly label: string; rea
         onChange={(e) => onPick(e.target.value as PatternConditionId)}
       >
         {PATTERN_AXES.map((axis) => (
-          <optgroup key={axis.id} label={axis.name}>
+          <optgroup key={axis.id} label={numbered ? `${PATTERN_AXIS_NUMBERS[axis.id]} ${axis.name}` : axis.name}>
             {PATTERN_CONDITIONS.filter((condition) => condition.axis === axis.id).map((condition) => (
               <option key={condition.id} value={condition.id}>
                 {condition.name}
@@ -41,11 +42,13 @@ function crossPressed(active: readonly PatternTerm[] | null, rows: PatternCondit
 }
 
 export function JournalPatternCrossCard({
+  numbered = false,
   cross,
   active,
   onPick,
   onToggle,
 }: {
+  readonly numbered?: boolean;
   readonly cross: PatternCross;
   readonly active: readonly PatternTerm[] | null;
   readonly onPick: (at: 0 | 1, id: PatternConditionId) => void;
@@ -57,14 +60,14 @@ export function JournalPatternCrossCard({
     <article className="jrn-v2-card" data-testid="journal-pattern-cross">
       <div className="jrn-v2-card-hd">
         <div className="jrn-v2-card-title-col">
-          <span className="jrn-v2-kicker">두 조건 겹쳐 보기</span>
+          <span className="jrn-v2-kicker">{numbered ? "11 · 두 조건 겹쳐 보기" : "두 조건 겹쳐 보기"}</span>
           <h3 className="page-section-title">어떤 조합에서 벌고 잃나</h3>
           <ConclusionText segments={buildCrossConclusion(cross)} testId="journal-pattern-conclusion-cross" />
         </div>
         <div className="jrn-pt-mx-ctl">
-          <ConditionPicker label="세로" value={rows.id} onPick={(id) => onPick(0, id)} />
+          <ConditionPicker numbered={numbered} label="세로" value={rows.id} onPick={(id) => onPick(0, id)} />
           <span aria-hidden="true">×</span>
-          <ConditionPicker label="가로" value={cols.id} onPick={(id) => onPick(1, id)} />
+          <ConditionPicker numbered={numbered} label="가로" value={cols.id} onPick={(id) => onPick(1, id)} />
         </div>
       </div>
       <div className="jrn-v2-card-body">

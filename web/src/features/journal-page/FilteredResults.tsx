@@ -1,7 +1,7 @@
 import { scrollBehavior } from "../../lib/motion";
 import { useMemo } from "react";
 import { hitHostOf } from "./hitHost";
-import { dayShortLabel, formatWon, toneClass, tradePnl } from "./journalEngine";
+import { dayShortLabel, formatWon, matchTradeFilter, toneClass, tradePnl } from "./journalEngine";
 import type { PatternIndex } from "./journalPatternConditions";
 import { useJournalStore } from "./journalStore";
 import type { JournalFilterKey, JournalFilters, JournalNote, JournalTrade } from "./journalTypes";
@@ -46,8 +46,13 @@ export function FilteredResults({ periodTrades, filteredTrades, notes, patterns,
   const filters = useJournalStore((s) => s.filters);
   const clearFilter = useJournalStore((s) => s.clearFilter);
   const { rules, add } = useJournalRules(demo);
-  const { run } = useRuleSimulation({ trades: periodTrades, notes, patterns, afterCost, barsOf: noBars });
   const offered = offeredRule(filters);
+  const offeredKey = offered?.key;
+  const tradesAfterOffer = useMemo(
+    () => (offeredKey === undefined ? [] : periodTrades.filter((trade) => matchTradeFilter(trade, { ...filters, [offeredKey]: null }, notes, afterCost, patterns))),
+    [periodTrades, filters, offeredKey, notes, afterCost, patterns],
+  );
+  const { run } = useRuleSimulation({ trades: tradesAfterOffer, notes, patterns, afterCost, barsOf: noBars });
   const difference = useMemo(() => (offered === null ? 0 : run([offered.spec]).difference), [run, filters]);
   if (hitHostOf(filters) === null) return null;
   const total = filteredTrades.reduce((sum, trade) => sum + tradePnl(trade, afterCost), 0);

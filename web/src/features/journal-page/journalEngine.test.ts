@@ -652,3 +652,39 @@ describe("journalEngine", () => {
     expect(useJournalStore.getState().periodGrain).toBe("day");
   });
 });
+
+describe("시간대 필터는 처음 산 시각의 구간이다", () => {
+  it("다른 구간에서 팔았어도 판 구간으로는 걸리지 않는다", () => {
+    const [bought] = buildRoundTrips([
+      {
+        day: "2026-11-02",
+        executions: [
+          { orderNo: "B", code: "005930", name: "삼성전자", side: "buy", quantity: 1, price: 1_000, time: "09:10:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+          { orderNo: "S", code: "005930", name: "삼성전자", side: "sell", quantity: 1, price: 1_100, time: "09:40:00", venue: "krx", mfePct: null, maePct: null, fillAt: null },
+        ],
+      },
+    ]);
+    const matches = (slot: number) => matchTradeFilter(bought!, { ...EMPTY_FILTERS, slot }, {}, false, new Map());
+    expect([matches(bought!.entrySlot), matches(bought!.exitSlot)]).toEqual([true, false]);
+    expect(bought!.entrySlot).not.toBe(bought!.exitSlot);
+  });
+});
+
+describe("산 뒤 5분 최저와 최고", () => {
+  const fillOf = (orderNo: string, side: "buy" | "sell", time: string, price: number, mfePct: number | null, maePct: number | null) =>
+    ({ orderNo, code: "005930", name: "삼성전자", side, quantity: 1, price, time, venue: "krx" as const, mfePct, maePct, fillAt: null });
+  const roundTrip = (buy: [number | null, number | null], sell: [number | null, number | null], sellPrice = 1_000) =>
+    buildRoundTrips([{ day: "2026-11-02", executions: [fillOf("B", "buy", "09:10:00", 1_000, ...buy), fillOf("S", "sell", "09:40:00", sellPrice, ...sell)] }])[0]!;
+
+  it("판 뒤에 오른 값은 최저를 바꾸지 않는다", () => {
+    expect(roundTrip([2, -1], [0, -40]).afterBuy).toEqual({ low: -1, high: 2 });
+  });
+
+  it("최고를 넘겨 판 손익은 최고를 바꾸지 않는다", () => {
+    expect(roundTrip([2, -1], [null, null], 1_100).afterBuy).toEqual({ low: -1, high: 2 });
+  });
+
+  it("잰 값이 없으면 비운다", () => {
+    expect(roundTrip([null, null], [3, -3]).afterBuy).toBeNull();
+  });
+});

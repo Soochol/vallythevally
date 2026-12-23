@@ -20,7 +20,6 @@ export interface RuleMinuteBars {
   readonly total: number;
   readonly loading: boolean;
   readonly failed: boolean;
-  readonly cappedTradeCount: number;
   readonly retry: () => void;
 }
 
@@ -31,7 +30,7 @@ const held = (request: BarRequest): boolean => {
 
 export function useRuleMinuteBars(trades: readonly JournalTrade[], wanted: boolean, demo: boolean, today: string): RuleMinuteBars {
   const [version, setVersion] = useState(0);
-  const [failed, setFailed] = useState(false);
+  const [failedKeys, setFailedKeys] = useState<ReadonlySet<string>>(new Set<string>());
   const [attempt, setAttempt] = useState(0);
   const plan = useMemo(() => planBarRequests(trades), [trades]);
   const planned = useMemo(() => new Set(plan.requests.map((request) => request.key)), [plan]);
@@ -46,7 +45,7 @@ export function useRuleMinuteBars(trades: readonly JournalTrade[], wanted: boole
   useEffect(() => {
     if (!wanted || demo) return;
     const controller = new AbortController();
-    setFailed(false);
+    setFailedKeys(new Set());
     const missing = plan.requests.filter((request) => !held(request));
     runBarQueue(
       missing,
@@ -55,7 +54,10 @@ export function useRuleMinuteBars(trades: readonly JournalTrade[], wanted: boole
         try {
           bars = await fetchTradeBars(request, today, controller.signal);
         } catch (error) {
-          if (!barsUnavailable(error)) throw error;
+          if (!barsUnavailable(error)) {
+            if (!controller.signal.aborted) setFailedKeys((keys) => new Set([...keys, request.key]));
+            return;
+          }
         }
         if (controller.signal.aborted) return;
         if (cache.size >= MAX_CACHED_GROUPS) cache.clear();
@@ -64,7 +66,7 @@ export function useRuleMinuteBars(trades: readonly JournalTrade[], wanted: boole
       },
       controller.signal,
     ).catch(() => {
-      if (!controller.signal.aborted) setFailed(true);
+      if (!controller.signal.aborted) setFailedKeys(new Set(missing.map((request) => request.key)));
     });
     return () => controller.abort();
   }, [wanted, demo, today, planKey, attempt]);
@@ -77,19 +79,20 @@ export function useRuleMinuteBars(trades: readonly JournalTrade[], wanted: boole
       }
       const found = cache.get(barKeyOf(trade));
       if (found !== undefined) return found.bars.length === 0 ? { kind: "missing" } : { kind: "loaded", bars: found.bars };
-      return planned.has(barKeyOf(trade)) ? { kind: "pending" } : { kind: "missing" };
+      if (failedKeys.has(barKeyOf(trade))) return { kind: "failed" };
+      return planned.has(barKeyOf(trade)) ? { kind: "pending" } : { kind: "capped" };
     },
-    [demoBars, planned, version],
+    [demoBars, planned, failedKeys, version],
   );
 
   const done = demo ? plan.requests.length : plan.requests.filter(held).length;
+  const failed = plan.requests.filter((request) => failedKeys.has(request.key) && !held(request)).length;
   return {
     barsOf,
     done,
     total: plan.requests.length,
-    loading: wanted && !demo && !failed && done < plan.requests.length,
-    failed: wanted && !demo && failed,
-    cappedTradeCount: demo ? 0 : plan.cappedTradeCount,
+    loading: wanted && !demo && done + failed < plan.requests.length,
+    failed: wanted && !demo && failed > 0,
     retry: () => setAttempt((value) => value + 1),
   };
 }

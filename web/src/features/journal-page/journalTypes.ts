@@ -103,14 +103,11 @@ export interface JournalTrade {
   readonly net: number;
   readonly avgBuy: number;
   readonly avgSell: number;
-  readonly mfe: number;
-  readonly mae: number;
-  readonly measuredExcursion: boolean;
+  readonly afterBuy: { readonly low: number; readonly high: number } | null;
   readonly exitRet: number;
   readonly styleIdx: 0 | 1 | 2;
   readonly entrySlot: number;
   readonly exitSlot: number;
-  readonly fillSlots: readonly number[];
   readonly pairIdx: number;
   readonly defaultTags: readonly string[];
   readonly defaultMemo: string;

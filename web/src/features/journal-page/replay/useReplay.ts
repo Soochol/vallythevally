@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { JournalBar, JournalTf, JournalTrade } from "../journalTypes";
-import { replayStatus, replayWindow, tradeAsOf, type ReplayStatus } from "./replayModel";
+import { EVERYTHING_KNOWN, replayKnowledge, replayStatus, replayWindow, tradeAsOf, type ReplayKnowledge, type ReplayStatus } from "./replayModel";
 
 export type ReplaySpeed = "1" | "2" | "4";
 
@@ -17,6 +17,7 @@ export interface Replay {
   readonly to: number;
   readonly shownTrade: JournalTrade | null;
   readonly status: ReplayStatus | null;
+  readonly known: ReplayKnowledge;
   readonly toggle: () => void;
   readonly step: (delta: number) => void;
   readonly seek: (position: number) => void;
@@ -26,7 +27,7 @@ export interface Replay {
 
 interface ReplayState {
   readonly key: string;
-  readonly position: number;
+  readonly cutTime: number;
   readonly playing: boolean;
 }
 
@@ -38,7 +39,8 @@ export function useReplay(trade: JournalTrade | null, bars: readonly JournalBar[
   const current = state !== null && state.key === key && window !== null ? state : null;
   const from = window?.entry ?? 0;
   const to = window?.end ?? 0;
-  const position = current === null ? to : Math.min(to, Math.max(from, current.position));
+  const heldAt = current === null ? -1 : bars.findIndex((bar) => bar.t === current.cutTime);
+  const position = current === null || heldAt < 0 ? to : Math.min(to, Math.max(from, heldAt));
   const playing = current?.playing === true && position < to;
 
   useEffect(() => {
@@ -46,18 +48,23 @@ export function useReplay(trade: JournalTrade | null, bars: readonly JournalBar[
   }, [key, state]);
 
   useEffect(() => {
-    if (!playing) return;
+    const next = bars[position + 1]?.t;
+    if (!playing || next === undefined) return;
     const timer = setTimeout(
-      () => setState((held) => (held === null ? held : { ...held, position: held.position + 1 })),
+      () => setState((held) => (held === null ? held : { ...held, cutTime: next })),
       BASE_STEP_MS / Number(speed),
     );
     return () => clearTimeout(timer);
-  }, [playing, position, speed]);
+  }, [playing, position, speed, bars]);
 
-  const move = useCallback(
-    (next: number) => setState({ key, position: Math.min(to, Math.max(from, next)), playing: false }),
-    [key, from, to],
+  const hold = useCallback(
+    (next: number, running: boolean) => {
+      const bar = bars[Math.min(to, Math.max(from, next))];
+      if (bar !== undefined) setState({ key, cutTime: bar.t, playing: running });
+    },
+    [bars, key, from, to],
   );
+  const move = useCallback((next: number) => hold(next, false), [hold]);
 
   return {
     available: window !== null,
@@ -69,11 +76,12 @@ export function useReplay(trade: JournalTrade | null, bars: readonly JournalBar[
     from,
     to,
     shownTrade: current === null || trade === null ? null : tradeAsOf(trade, bars, tf, position),
+    known: current === null || trade === null ? EVERYTHING_KNOWN : replayKnowledge(trade, bars, tf, position),
     status: window === null || trade === null ? null : replayStatus(trade, bars, tf, position),
     toggle: () => {
       if (window === null) return;
-      if (playing) setState({ key, position, playing: false });
-      else setState({ key, position: current === null || position >= to ? from : position, playing: true });
+      if (playing) hold(position, false);
+      else hold(current === null || position >= to ? from : position, true);
     },
     step: (delta) => move(position + delta),
     seek: move,

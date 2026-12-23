@@ -128,18 +128,19 @@ export function JournalRulesSection({ trades, periodTradeCount, notes, patterns,
           )}
           {bars.failed && (
             <p className="jrn-rule-note" role="alert">
-              분봉을 받지 못했습니다.{" "}
+              분봉을 받지 못했습니다.
+              {combined.failedCount > 0 && ` ${combined.failedCount}건은 실제 손익 그대로 넣었습니다.`}{" "}
               <button type="button" className="jrn-rule-link" onClick={bars.retry}>다시 시도</button>
             </p>
           )}
-          {sellRuleActive && !computing && combined.missingCount - bars.cappedTradeCount > 0 && (
+          {sellRuleActive && !computing && combined.missingCount > 0 && (
             <p className="jrn-rule-note" data-testid="journal-rule-missing">
-              분봉이 없거나 체결가와 맞지 않는 {combined.missingCount - bars.cappedTradeCount}건은 팔기 규칙에서 빼고 실제 손익 그대로 넣었습니다.
+              분봉이 없거나 체결가와 맞지 않는 {combined.missingCount}건은 팔기 규칙에서 빼고 실제 손익 그대로 넣었습니다.
             </p>
           )}
-          {sellRuleActive && bars.cappedTradeCount > 0 && (
+          {sellRuleActive && !computing && combined.cappedCount > 0 && (
             <p className="jrn-rule-note" data-testid="journal-rule-capped">
-              분봉은 최근 종목·날짜 120개까지만 받습니다. 그보다 앞선 {bars.cappedTradeCount}건은 실제 손익 그대로 넣었습니다.
+              분봉은 최근 종목·날짜 120개까지만 받습니다. 그보다 앞선 {combined.cappedCount}건은 실제 손익 그대로 넣었습니다.
             </p>
           )}
           {saveFailed && (

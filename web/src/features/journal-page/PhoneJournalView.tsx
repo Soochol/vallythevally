@@ -20,7 +20,8 @@ import {
   tradePnl,
   tradeRetPct,
 } from "./journalEngine";
-import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
+import type { JournalPatternData } from "./JournalPatternSection";
+import { PhoneJournalPatternSection } from "./PhoneJournalPatternSection";
 import { useJournalStore } from "./journalStore";
 import {
   DEFAULT_TAGS,
@@ -707,7 +708,7 @@ export function PhoneJournalView({
                     today={today}
                     onJumpToPeriod={handleJumpToPeriod}
                   />
-                  <JournalPatternSection
+                  <PhoneJournalPatternSection
                     periodTrades={periodTrades}
                     pattern={pattern}
                     filteredListCount={visibleList.length}

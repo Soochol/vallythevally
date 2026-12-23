@@ -37,15 +37,17 @@ const dayText = (day: string): string => {
 
 const toned = (value: number): string => (toneClass(value) === "" ? "" : `jrn-${toneClass(value)}`);
 
-function sentence(trade: JournalTrade | null, group: JournalSymbolGroup): string {
+function sentence(trade: JournalTrade | null, group: JournalSymbolGroup, sold: boolean): string {
   if (trade === null) return `${dayText(group.day)}에 ${group.trades.length}번 매매했습니다`;
   const bought = `${dayText(trade.entryDay)} ${DOW_KO[dayOfWeek(trade.entryDay)]} ${formatMinutes(trade.entryMin)}에 사서`;
+  if (!sold) return `${dayText(trade.entryDay)} ${DOW_KO[dayOfWeek(trade.entryDay)]} ${formatMinutes(trade.entryMin)}에 샀습니다`;
   return trade.swing
     ? `${bought} ${dayText(trade.exitDay)} ${formatMinutes(trade.exitMin)}에 팔았습니다`
     : `${bought} ${formatHoldDuration(trade)} 뒤 팔았습니다`;
 }
 
-export function TradeDetailHead({ group, trade, totals, tf, onTf, position }: {
+export function TradeDetailHead({ group, trade, totals, tf, onTf, position, sold }: {
+  sold: boolean;
   group: JournalSymbolGroup;
   trade: JournalTrade | null;
   totals: DetailTotals;
@@ -63,15 +65,17 @@ export function TradeDetailHead({ group, trade, totals, tf, onTf, position }: {
             <b className="page-section-title" data-testid="journal-detail-name">{group.name}</b>
             <span className="jrn-code">{nxt ? `${group.code} NXT` : group.code}</span>
           </div>
-          <p className="jrn-d-sentence">{sentence(trade, group)}</p>
+          <p className="jrn-d-sentence">{sentence(trade, group, sold)}</p>
         </div>
       </div>
       <div className="jrn-d-head-right">
         <div className="jrn-d-result">
-          <div className="jrn-d-pnl-pair">
-            <b className={toned(totals.net)}>{`${formatWon(totals.net)}원`}</b>
-            <span className={toned(totals.retPct)}>{formatPct(totals.retPct)}</span>
-          </div>
+          {sold && (
+            <div className="jrn-d-pnl-pair">
+              <b className={toned(totals.net)}>{`${formatWon(totals.net)}원`}</b>
+              <span className={toned(totals.retPct)}>{formatPct(totals.retPct)}</span>
+            </div>
+          )}
           {position !== null && (
             <div className="jrn-d-position" role="group" aria-label="거래 이동">
               <button type="button" className="jrn-icon-btn" aria-label="이전 거래" disabled={position.index === 0} onClick={() => position.onStep(-1)}>‹</button>
@@ -86,16 +90,36 @@ export function TradeDetailHead({ group, trade, totals, tf, onTf, position }: {
   );
 }
 
-export function TradeFacts({ group, trade, totals }: { group: JournalSymbolGroup; trade: JournalTrade | null; totals: DetailTotals }) {
+function AfterBuy({ trade }: { trade: JournalTrade }) {
+  if (trade.afterBuy === null) return null;
+  return (
+    <div>
+      <dt>산 뒤 5분 최저, 최고</dt>
+      <dd>
+        <span className="jrn-dn">{formatPct(trade.afterBuy.low)}</span>
+        {", "}
+        <span className="jrn-up">{formatPct(trade.afterBuy.high)}</span>
+      </dd>
+    </div>
+  );
+}
+
+export function TradeFacts({ group, trade, totals, unsold, afterBuySeen }: {
+  group: JournalSymbolGroup;
+  trade: JournalTrade | null;
+  totals: DetailTotals;
+  unsold: JournalTrade | null;
+  afterBuySeen: boolean;
+}) {
   return (
     <dl className="jrn-d-stats">
       <div>
-        <dt>평균 매수가, 판 값</dt>
-        <dd>{`${formatWon(totals.avgBuy, false)}원, ${formatWon(totals.avgSell, false)}원`}</dd>
+        <dt>{unsold === null ? "평균 매수가, 판 값" : "평균 매수가"}</dt>
+        <dd>{unsold === null ? `${formatWon(totals.avgBuy, false)}원, ${formatWon(totals.avgSell, false)}원` : `${formatWon(unsold.avgBuy, false)}원`}</dd>
       </div>
       <div>
         <dt>수량, 산 금액</dt>
-        <dd>{`${totals.qty.toLocaleString("ko-KR")}주, ${formatCompactWon(totals.buyAmt, false)}원`}</dd>
+        <dd>{`${(unsold ?? totals).qty.toLocaleString("ko-KR")}주, ${formatCompactWon((unsold ?? totals).buyAmt, false)}원`}</dd>
       </div>
       {trade === null ? (
         <>
@@ -109,25 +133,14 @@ export function TradeFacts({ group, trade, totals }: { group: JournalSymbolGroup
           </div>
         </>
       ) : (
+        afterBuySeen && <AfterBuy trade={trade} />
+      )}
+      {unsold === null && (
         <div>
-          <dt>보유 중 최저, 최고</dt>
-          <dd>
-            {trade.measuredExcursion ? (
-              <>
-                <span className="jrn-dn">{formatPct(trade.mae)}</span>
-                {", "}
-                <span className="jrn-up">{formatPct(trade.mfe)}</span>
-              </>
-            ) : (
-              "—"
-            )}
-          </dd>
+          <dt>비용</dt>
+          <dd>{`${formatWon(totals.cost, false)}원`}</dd>
         </div>
       )}
-      <div>
-        <dt>비용</dt>
-        <dd>{`${formatWon(totals.cost, false)}원`}</dd>
-      </div>
     </dl>
   );
 }

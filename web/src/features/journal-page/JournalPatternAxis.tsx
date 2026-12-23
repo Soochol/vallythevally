@@ -22,7 +22,7 @@ const STRIP_MIN_WIDTH = 280;
 const STRIP_HEIGHT = 64;
 const STRIP_PAD = 22;
 
-function coverageText(axis: PatternAxis, coverage: AxisCoverage): string {
+export function coverageText(axis: PatternAxis, coverage: AxisCoverage): string {
   const parts = [`측정 ${coverage.measured} / ${coverage.total}건`];
   for (const [note, label] of Object.entries(NOTE_LABELS) as [CoverageNote, string][]) {
     const count = coverage.notes[note] ?? 0;
@@ -33,7 +33,7 @@ function coverageText(axis: PatternAxis, coverage: AxisCoverage): string {
   return parts.join(" · ");
 }
 
-function ConditionBlock({ table, activeKey, onToggle }: { readonly table: PatternConditionTable; readonly activeKey: string | null; readonly onToggle: (key: string) => void }) {
+export function ConditionBlock({ table, activeKey, onToggle }: { readonly table: PatternConditionTable; readonly activeKey: string | null; readonly onToggle: (key: string) => void }) {
   const top = Math.max(...table.rows.map((row) => row.agg.n));
   const widest = Math.max(1, ...table.rows.map((row) => Math.abs(row.agg.net)));
   return (
@@ -81,7 +81,7 @@ function ConditionBlock({ table, activeKey, onToggle }: { readonly table: Patter
   );
 }
 
-function Strip({ axis, trades, readings, afterCost }: { readonly axis: PatternAxis; readonly trades: readonly JournalTrade[]; readonly readings: ReadonlyMap<string, PatternReading>; readonly afterCost: boolean }) {
+export function Strip({ axis, trades, readings, afterCost }: { readonly axis: PatternAxis; readonly trades: readonly JournalTrade[]; readonly readings: ReadonlyMap<string, PatternReading>; readonly afterCost: boolean }) {
   const plotRef = useRef<HTMLDivElement | null>(null);
   const width = usePlotWidth(plotRef, STRIP_MIN_WIDTH);
   const spec = PATTERN_STRIPS[axis.id];

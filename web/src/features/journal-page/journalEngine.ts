@@ -352,8 +352,8 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
     venue: Venue;
     buys: JournalFill[];
     sells: JournalFill[];
-    mfeCandidates: number[];
-    maeCandidates: number[];
+    buyHighs: number[];
+    buyLows: number[];
   }
   const active = new Map<string, PendingRoundTrip>();
   const trades: JournalTrade[] = [];
@@ -383,16 +383,11 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
 
     const entrySlot = slotIdxOf(firstBuy.minutes, rt.venue);
     const exitSlot = slotIdxOf(lastSell.minutes, rt.venue);
-    const slotSet = new Set<number>();
-    for (const f of rt.buys) slotSet.add(slotIdxOf(f.minutes, rt.venue));
-    for (const f of rt.sells) slotSet.add(slotIdxOf(f.minutes, rt.venue));
     const pairIdx = pairIdxOf(swing, rt.venue, entrySlot, exitSlot);
 
-    const allPrices = [...rt.buys.map((f) => f.price), ...rt.sells.map((f) => f.price)];
-    const highRet = avgBuy > 0 ? (Math.max(...allPrices) / avgBuy - 1) * 100 : 0;
-    const lowRet = avgBuy > 0 ? (Math.min(...allPrices) / avgBuy - 1) * 100 : 0;
-    const mfe = rt.mfeCandidates.length > 0 ? Math.max(highRet, exitRet, ...rt.mfeCandidates) : Math.max(0, highRet, exitRet);
-    const mae = rt.maeCandidates.length > 0 ? Math.min(lowRet, exitRet, ...rt.maeCandidates) : Math.min(0, lowRet, exitRet);
+    const afterBuy = rt.buyHighs.length > 0 && rt.buyLows.length > 0
+      ? { low: Math.min(...rt.buyLows), high: Math.max(...rt.buyHighs) }
+      : null;
 
     const tags: string[] = [];
     if (swing) tags.push("스윙");
@@ -427,14 +422,11 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
       net,
       avgBuy,
       avgSell,
-      mfe,
-      mae,
-      measuredExcursion: rt.mfeCandidates.length > 0 && rt.maeCandidates.length > 0,
+      afterBuy,
       exitRet,
       styleIdx,
       entrySlot,
       exitSlot,
-      fillSlots: [...slotSet],
       pairIdx,
       defaultTags: tags,
       defaultMemo: "",
@@ -467,7 +459,7 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
       const matched = Math.min(remSell, head.rem);
       let rt = active.get(f.code);
       if (rt === undefined) {
-        rt = { code: f.code, name: f.name, venue: f.venue, buys: [], sells: [], mfeCandidates: [], maeCandidates: [] };
+        rt = { code: f.code, name: f.name, venue: f.venue, buys: [], sells: [], buyHighs: [], buyLows: [] };
         active.set(f.code, rt);
       }
 
@@ -477,8 +469,8 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
       } else {
         rt.buys.push({ ...head.fill, qty: matched });
       }
-      if (head.mfePct !== null) rt.mfeCandidates.push(head.mfePct);
-      if (head.maePct !== null) rt.maeCandidates.push(head.maePct);
+      if (head.mfePct !== null) rt.buyHighs.push(head.mfePct);
+      if (head.maePct !== null) rt.buyLows.push(head.maePct);
 
       const lastSell = rt.sells[rt.sells.length - 1];
       if (lastSell !== undefined && lastSell.orderNo === f.orderNo && lastSell.day === f.day) {
@@ -495,8 +487,6 @@ export function buildRoundTrips(history: readonly StoredDayExecutions[]): readon
           fillAt: f.fillAt,
         });
       }
-      if (f.mfePct !== null) rt.mfeCandidates.push(f.mfePct);
-      if (f.maePct !== null) rt.maeCandidates.push(f.maePct);
 
       head.rem -= matched;
       remSell -= matched;
@@ -661,7 +651,7 @@ export function matchTradeFilter(
   patterns: PatternIndex,
   exceptKey: JournalFilterKey | null = null,
 ): boolean {
-  if (exceptKey !== "slot" && filters.slot !== null && !trade.fillSlots.includes(filters.slot)) return false;
+  if (exceptKey !== "slot" && filters.slot !== null && trade.entrySlot !== filters.slot) return false;
   if (exceptKey !== "pair" && filters.pair !== null && trade.pairIdx !== filters.pair) return false;
   if (exceptKey !== "matrixCell" && filters.matrixCell !== null && !matchesMatrixCell(trade, filters.matrixCell)) return false;
   if (exceptKey !== "hold" && filters.hold !== null && trade.holdBucket !== filters.hold) return false;
@@ -1246,8 +1236,7 @@ export function generateDemoTrades(anchorToday: string): readonly JournalTrade[]
       const avgBuy = buyAmt / totalQty;
       const avgSell = sellAmt / totalQty;
       const exitRet = (avgSell / avgBuy - 1) * 100;
-      const mfe = Math.max(exitRet, 0) + R() * 1.4;
-      const mae = Math.min(exitRet, 0) - R() * 1.1;
+      const afterBuy = { high: Math.max(exitRet, 0) + R() * 1.4, low: Math.min(exitRet, 0) - R() * 1.1 };
       const styleIdx: 0 | 1 | 2 = buys.length <= 1 ? 0 : buys[1]!.price >= buys[0]!.price ? 1 : 2;
       const holdDays = d1Idx - di;
       const holdMin = swing ? holdDays * 390 : Math.max(1, xm - em);
@@ -1288,14 +1277,11 @@ export function generateDemoTrades(anchorToday: string): readonly JournalTrade[]
         net,
         avgBuy,
         avgSell,
-        mfe,
-        mae,
-        measuredExcursion: true,
+        afterBuy,
         exitRet,
         styleIdx,
         entrySlot,
         exitSlot,
-        fillSlots: [...new Set([entrySlot, exitSlot])],
         pairIdx: pairIdxOf(swing, venue, entrySlot, exitSlot),
         defaultTags: tags,
         defaultMemo: isRecent ? (swing ? "일봉 추세 지지 확인 후 스윙 진입" : net >= 0 ? "시초 수급 돌파 확인 후 청산" : "기준선 이탈 구간 정리") : "",
