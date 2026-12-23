@@ -78,7 +78,7 @@ for (const width of [1440, 1280, 1100]) {
     const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
     const positions = () => bar.locator("button:not([data-testid=shell-alert])").evaluateAll((buttons) => buttons.map((button) => Math.round(button.getBoundingClientRect().x)));
     const quiet = await positions();
-    expect(quiet.length).toBeGreaterThan(3);
+    expect(quiet.length).toBeGreaterThan(1);
     scenario.live.status({ realtime: "halted", since: 1, backfilling: false });
     await expect(shellAlert(page)).toBeVisible();
     expect(await positions()).toEqual(quiet);

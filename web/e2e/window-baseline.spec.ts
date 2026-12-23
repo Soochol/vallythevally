@@ -18,6 +18,7 @@ const BODY_OPTIONAL_KINDS: ReadonlySet<WindowKind> = new Set(["news"]);
 const DEFAULT_BOOK_WIDTH_SIZE: Size = { w: 300, h: 420 };
 
 const BODY_SELECTORS: readonly string[] = [
+  "tbody tr[data-code] > .rk-rank",
   "li[data-code] .symbol-mark",
   "tbody tr[data-code] .symbol-mark",
   "[data-testid=trade-row]",
@@ -312,9 +313,11 @@ const measureBaseline = (frame: Locator, cellAligned: boolean, bodySelectors: re
       if (!match) continue;
       const rawLead = match.matches(".symbol-mark, .win-card")
         ? match.getBoundingClientRect().left
-        : useCell
-          ? firstCellLeft(match)
-          : firstGlyphLeft(match, match);
+        : match.matches(".rk-rank")
+          ? match.getBoundingClientRect().left + parseFloat(getComputedStyle(match).paddingLeft)
+          : useCell
+            ? firstCellLeft(match)
+            : firstGlyphLeft(match, match);
       body = { selector, lead: rawLead === null ? null : r1(rawLead - innerLeft) };
       break;
     }
