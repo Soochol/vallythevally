@@ -210,6 +210,7 @@ export const ListRow = memo(function ListRow({
         className="hm-list-row"
         data-variant={variant}
         data-code={row.code}
+        data-expected={expected ? "" : undefined}
         data-side={side}
         data-dragging={dragging ? "" : undefined}
         aria-label={expected ? `${row.name} ${priceText} ${rateText} 예상체결` : `${row.name} ${priceText} ${rateText}`}
