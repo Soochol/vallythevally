@@ -89,6 +89,7 @@ test.describe("장중 자동 갱신", () => {
 
     await setupLive(scenario, screener, page, "2026-11-09T10:00:00");
     await expect(rows(page)).toHaveCount(2);
+    expect(await rowOf(page, "110030").locator(".symbol-mark").boundingBox()).toMatchObject({ width: 30, height: 30 });
     await expect(rowOf(page, "110030")).toContainText("50,000");
     await expect(rowOf(page, "110030")).toContainText("+0.50%");
     await expect(panel(page).getByRole("button", { name: "중지" })).toHaveCount(0);

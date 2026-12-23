@@ -309,7 +309,7 @@ function FirstRun({ universe, queued }: { universe: number | null; queued: boole
       <div aria-hidden="true">
         {Array.from({ length: 6 }, (_, index) => (
           <div key={index} className="flex h-[var(--row-pair-h)] items-center gap-2 px-3">
-            <span className="size-[var(--mark-row)] flex-none rounded-full bg-raised" />
+            <span className="size-[var(--list-mark)] flex-none rounded-full bg-raised" />
             <span className="h-3 flex-1 rounded-s bg-raised" style={{ maxWidth: `${60 - (index % 3) * 12}%` }} />
             <span className="h-3 w-16 rounded-s bg-raised" />
             <span className="h-4 w-16 rounded-s bg-raised" />

@@ -3,9 +3,9 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { isIndexCode } from "../../lib/symbol";
 import { useSymbolLogo } from "../../stores/symbolLogos";
 
-export type SymbolMarkSize = "name" | "option" | "result" | "row" | "list";
+export type SymbolMarkSize = "name" | "option" | "result" | "list";
 
-const MARK_LETTERS: Record<SymbolMarkSize, number> = { name: 1, option: 1, result: 1, row: 1, list: 2 };
+const MARK_LETTERS: Record<SymbolMarkSize, number> = { name: 1, option: 1, result: 1, list: 2 };
 const NOT_LETTER = /[^\p{L}\p{N}]/gu;
 
 export function symbolMarkText(code: SymbolCode, name: string, size: SymbolMarkSize = "list"): string {

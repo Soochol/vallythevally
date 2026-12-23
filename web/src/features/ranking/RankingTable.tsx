@@ -73,7 +73,7 @@ function RankingTableRowFrame({ windowId, row, line, parts, activeRow, onChoose,
       onClick={() => onChoose(row)}
       onContextMenu={(e) => { e.preventDefault(); onOpenMenu(row.code, e.clientX, e.clientY); }}
     >
-      {parts.includes("mark") && <td><SymbolMark code={row.code} name={row.name} size="row" /></td>}
+      {parts.includes("mark") && <td><SymbolMark code={row.code} name={row.name} /></td>}
       {parts.includes("rank") && (
         <td className="rk-rank">
           <span>{row.rank}</span>

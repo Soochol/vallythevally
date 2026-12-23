@@ -23,7 +23,6 @@ test("종목명 옆과 검색 줄의 작은 글자 원은 첫 글자만 쓴다",
   expect(symbolMarkText("069500", "KODEX 200", "name")).toBe("K");
   expect(symbolMarkText("005930", "삼성전자", "option")).toBe("삼");
   expect(symbolMarkText("000660", "SK하이닉스", "result")).toBe("S");
-  expect(symbolMarkText("035420", "NAVER", "row")).toBe("N");
 });
 
 test("letterOnly가 true이면 로고가 있어도 로고를 요청하지 않고 글자 원을 그린다", () => {

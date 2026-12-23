@@ -53,6 +53,7 @@ test("순위 창이 좁아지면 등락 금액을 빼고 종목명 툴팁에 그
   const ranking = frame(page, "ranking");
   const first = ranking.getByTestId("ranking-row").first();
   await expect(first).toBeVisible();
+  expect(await first.locator(".symbol-mark").boundingBox()).toMatchObject({ width: 30, height: 30 });
   const change = first.locator('[data-col="priceChange"]');
   const name = first.locator("td.rk-name b");
 
