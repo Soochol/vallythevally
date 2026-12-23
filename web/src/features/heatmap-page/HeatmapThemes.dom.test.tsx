@@ -57,7 +57,7 @@ function boardFrom(doc: HeatmapThemes): HeatmapBoard {
 
 function setupHeatmap(
   initial: HeatmapThemes = INITIAL_THEMES,
-  options: { rejectPut?: boolean; catalog?: HeatmapCatalog | "error" } = {},
+  options: { rejectPut?: boolean; holdPut?: boolean; catalog?: HeatmapCatalog | "error" } = {},
 ) {
   let doc: HeatmapThemes = structuredClone(initial);
   const puts: HeatmapThemes[] = [];
@@ -89,6 +89,7 @@ function setupHeatmap(
       if (method === "PUT") {
         const body = json() as HeatmapThemes;
         puts.push(body);
+        if (options.holdPut) return new Promise<never>(() => {});
         if (options.rejectPut) {
           return { status: 500, body: { error: { code: "internal", message: "서버 저장 거부", reason: null, retryAt: null, manualActionRequired: false } } };
         }
@@ -178,6 +179,23 @@ test("테마 추가·인라인 종목 검색·이름 바꾸기(Esc 취소)·삭�
   fireEvent.keyDown(window, { key: "z", ctrlKey: true });
   expect(await screen.findByRole("region", { name: "지주 목록" })).toBeTruthy();
   client.clear();
+});
+
+test("편집으로 더한 종목의 테마 평균은 예상체결가가 아니라 마지막 체결로 계산한다", async () => {
+  const quote = (changeRate: number, source: "expected" | "realtime") => ({ symbol: "086520", price: 90_000, change: 0, changeRate, volume: 1, tradedMillionWon: 100_000, t: 1_794_186_000, source, venue: "combined" as const });
+  const added = { quote: quote(8, "expected"), lastTrade: quote(-1, "realtime"), limited: false, stale: false };
+  const empty = { quote: undefined, limited: false, stale: false };
+  const held = vi.spyOn(quoteBook, "get").mockImplementation((code) => (code === "086520" ? added : empty));
+  setupHeatmap({ revision: 100, themes: INITIAL_THEMES.themes.slice(0, 1) }, { holdPut: true });
+  const { client } = renderWithProviders(<HeatmapPage />, { route: "/heatmap?view=list" });
+  const chips = await screen.findByRole("region", { name: "반도체 목록" });
+  fireEvent.click(within(chips).getByRole("button", { name: "반도체 종목 추가" }));
+  fireEvent.change(within(chips).getByRole("searchbox", { name: "반도체 종목 검색" }), { target: { value: "에코프로" } });
+  fireEvent.click(await within(chips).findByRole("button", { name: /에코프로/ }));
+  await waitFor(() => expect(chips.querySelector('.hm-list-row[data-code="086520"]')).not.toBeNull());
+  expect(chips.querySelector(".hm-list-head")?.textContent).toContain("+1.00%");
+  client.clear();
+  held.mockRestore();
 });
 
 test("종목 행에 호버 × 버튼이 렌더링되지 않고 우클릭 메뉴 빼기와 상단 고정 헤더가 동작한다", async () => {

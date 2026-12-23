@@ -16,6 +16,7 @@ import {
 } from "../../ui/icons";
 import { ImportantNoticeBanner } from "../community/ImportantNoticeBanner";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { ExpectedMark } from "../phone-ui/PhoneStockRow";
 import { PhoneBottomBar, type PhoneBottomBarItems } from "../phone-shell/PhoneBottomBar";
 import { usePhoneShellChrome } from "../phone-shell/phoneChromeContext";
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
@@ -268,6 +269,7 @@ export function PhoneBoardListView({
                                       data-tone={quoteRateTone(rate)}
                                     >
                                       {formatPercent(rate)}
+                                      {sq?.expected && <ExpectedMark />}
                                     </span>
                                   )}
                                 </span>

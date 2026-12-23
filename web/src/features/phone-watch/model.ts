@@ -44,6 +44,7 @@ export interface GroupSummary {
   readonly count: number;
   readonly avgChangeRate: number | null;
   readonly direction: PhoneDirection;
+  readonly expected: boolean;
 }
 
 export interface PhoneWatchListPlanInput {
@@ -172,18 +173,20 @@ export function summarizeGroup(
 ): GroupSummary {
   let sum = 0;
   let valid = 0;
+  let expected = false;
   for (const code of codes) {
-    const rate = quoteOf(code)?.changeRate;
-    if (rate !== undefined && Number.isFinite(rate)) {
-      sum += rate;
+    const quote = quoteOf(code);
+    if (quote !== undefined && Number.isFinite(quote.changeRate)) {
+      sum += quote.changeRate;
       valid += 1;
+      expected ||= quote.source === "expected";
     }
   }
   if (valid === 0) {
-    return { count: codes.length, avgChangeRate: null, direction: "flat" };
+    return { count: codes.length, avgChangeRate: null, direction: "flat", expected };
   }
   const avg = sum / valid;
-  return { count: codes.length, avgChangeRate: avg, direction: direction(avg) };
+  return { count: codes.length, avgChangeRate: avg, direction: direction(avg), expected };
 }
 
 function scaledStrength(absValue: number, cap: number): number {

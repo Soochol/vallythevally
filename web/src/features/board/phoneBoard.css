@@ -201,6 +201,7 @@
 }
 
 .phone-board-sym-rate {
+  position: relative;
   color: var(--text-2);
 }
 

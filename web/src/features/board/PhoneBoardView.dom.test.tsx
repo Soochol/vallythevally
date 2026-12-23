@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { COMMUNITY_DISCLAIMER, type PostItem } from "../../api/community";
 import { useAccountStore } from "../../stores/account";
-import { quoteBook } from "../../stores/realtime";
 import { useUiStore } from "../../stores/ui";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
+import { stubQuoteBook } from "../../test/stubQuoteBook";
 import { stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { PhoneShellChromeProvider } from "../phone-shell";
@@ -309,24 +309,7 @@ test("휴대폰에서 /board?cat=notice로 진입하면 공지 목록 쿼리를 
 });
 
 test("휴대폰 글 목록은 REST 시세가 비어도 quoteBook 폴백으로 등락률을 표시한다", async () => {
-  vi.spyOn(quoteBook, "get").mockImplementation((code) =>
-    code === "000660"
-      ? {
-          quote: {
-            symbol: "000660",
-            price: 215_000,
-            change: 5_000,
-            changeRate: 2.38,
-            volume: 100,
-            t: 1_710_000_000,
-            source: "realtime",
-            venue: "combined",
-          },
-          limited: false,
-          stale: false,
-        }
-      : { quote: undefined, limited: false, stale: false },
-  );
+  stubQuoteBook().set("000660", "realtime", 2.38);
 
   stubFetch(({ pathname }) => {
     if (pathname === "/v1/community/inbox") return { body: { broadcasts: [] } };
@@ -349,9 +332,28 @@ test("휴대폰 글 목록은 REST 시세가 비어도 quoteBook 폴백으로 �
   });
 });
 
+test("휴대폰 글 목록의 등락률은 예상체결가에 *를 붙이고 같은 등락률의 첫 체결에 떼어낸다", async () => {
+  const book = stubQuoteBook();
+  book.set("000660", "expected", 2.38);
+  stubFetch(({ pathname }) => {
+    if (pathname === "/v1/community/inbox") return { body: { broadcasts: [] } };
+    if (pathname === "/v1/community/posts") return { body: { notices: [], posts: [SAMPLE_POST], total: 1, hasMore: false } };
+    if (pathname === "/api/quotes") return { body: [] };
+    return { body: {} };
+  });
+  renderBoard("/board");
+  await screen.findByTestId("phone-board-post");
+  const rate = () => document.querySelector('[data-symbol="000660"] .phone-board-sym-rate')?.parentElement?.textContent;
+  await waitFor(() => expect(rate()).toContain("+2.38%* 예상체결"));
+  act(() => book.set("000660", "realtime", 2.38));
+  expect(rate()).toContain("+2.38%");
+  expect(rate()).not.toContain("*");
+});
+
 test("휴대폰 글 상세의 종목 카드는 예상체결가에 *를 붙이고 체결가에는 붙이지 않는다", async () => {
-  const held = (symbol: string, source: "expected" | "realtime") => ({ quote: { symbol, price: 215_000, change: 5_000, changeRate: 2.38, volume: 100, t: 1_710_000_000, source, venue: "combined" as const }, limited: false, stale: false });
-  vi.spyOn(quoteBook, "get").mockImplementation((code) => held(code, code === "000660" ? "expected" : "realtime"));
+  const book = stubQuoteBook();
+  book.set("000660", "expected", 2.38);
+  book.set("005930", "realtime", 2.38);
   stubFetch(({ pathname }) => {
     if (pathname === "/v1/community/inbox") return { body: { broadcasts: [] } };
     if (pathname === "/v1/community/posts/post-1") return { body: { post: SAMPLE_POST, comments: [], disclaimer: COMMUNITY_DISCLAIMER } };

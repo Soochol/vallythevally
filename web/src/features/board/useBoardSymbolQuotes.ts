@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useSymbolInfos } from "../../api/queries";
 import { fetchQuotes } from "../../api/userData";
 import { liveQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
+import { useWatchQuotes } from "../../stores/watchQuote";
 
 export interface BoardSymbolQuote {
   readonly code: string;
@@ -52,12 +53,15 @@ export function useBoardSymbolQuotes(
     staleTime: 30_000,
   });
 
+  const watchQuotes = useWatchQuotes(codes);
+  useEffect(() => (active ? quoteBook.lease(codesKey.split(","), { tier: "heatmap" }) : undefined), [active, codesKey]);
+
   return useMemo(() => {
     const fetchedByCode = new Map((quotesQuery.data ?? []).map((item) => [item.symbol, item]));
     const result = new Map<string, BoardSymbolQuote>();
     for (const code of codes) {
-      const bookEntry = quoteBook.get(code);
-      const quote = liveQuoteOf(bookEntry) ?? fetchedByCode.get(code) ?? bookEntry.quote;
+      const bookEntry = watchQuotes.get(code);
+      const quote = (bookEntry ? liveQuoteOf(bookEntry) : undefined) ?? fetchedByCode.get(code) ?? bookEntry?.quote;
       result.set(code, {
         code,
         name: infoByCode.get(code)?.name ?? code,
@@ -67,5 +71,5 @@ export function useBoardSymbolQuotes(
       });
     }
     return result;
-  }, [codes, infoByCode, quotesQuery.data]);
+  }, [codes, infoByCode, quotesQuery.data, watchQuotes]);
 }
