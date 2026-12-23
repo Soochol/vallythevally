@@ -10,6 +10,7 @@ import { VENUE_LABEL, shownVenue } from "../../lib/venue";
 import { useKrxCloseFilledAt } from "../../stores/callAuctionSession";
 import { isKrxCloseFilledOnDay, kstDayOf, viForExpected } from "../../stores/expectedHistory";
 import { useSymbolRegularClosed } from "../../stores/marketClosed";
+import { useExpectedQuote } from "../../stores/liveExpected";
 import { tradedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useMarketSessionSeconds } from "../../api/serverClock";
@@ -202,7 +203,12 @@ export const TapeCell = memo(function TapeCell({
   const quotePrevClose = quote !== undefined && quote.price - quote.change > 0 ? quote.price - quote.change : null;
   const prevClose = quotePrevClose ?? feed.previousClose;
   const rate = quote !== undefined ? quote.changeRate : lastPrice !== null ? rateOf(lastPrice, prevClose) : null;
-  const headTone = rate !== null && rate > 0 ? "tm-up" : rate !== null && rate < 0 ? "tm-down" : "";
+  const ownExpected = useExpectedQuote(code, shown, active && !followsQuote);
+  const followedExpected = followsQuote && watchQuote.quote?.source === "expected" && (watchQuote.quote.venue === null || watchQuote.quote.venue === shown) ? watchQuote.quote : null;
+  const expectedQuote = followedExpected ?? ownExpected;
+  const headPrice = expectedQuote?.price ?? lastPrice;
+  const headRate = expectedQuote?.changeRate ?? rate;
+  const headTone = headRate !== null && headRate > 0 ? "tm-up" : headRate !== null && headRate < 0 ? "tm-down" : "";
 
   const expected = view?.expected ?? null;
   const expectedPrice = show.vi && expected !== null ? expected.price : null;
@@ -280,9 +286,11 @@ export const TapeCell = memo(function TapeCell({
         <span className="tm-card-spacer" />
         <span className="tm-quote">
           <span className={`tm-card-price ${headTone}`} data-testid={`tape-price-${index}`}>
-            {lastPrice !== null ? formatQuantity(lastPrice) : "—"}
+            {headPrice !== null ? formatQuantity(headPrice) : "—"}
+            {expectedQuote !== null && <span aria-hidden="true" title="예상체결가">*</span>}
           </span>
-          {rate !== null && <span className={`tm-card-rate ${headTone}`} data-testid={`tape-rate-${index}`}>{formatPercent(rate)}</span>}
+          {expectedQuote !== null && <span className="sr-only">예상체결</span>}
+          {headRate !== null && <span className={`tm-card-rate ${headTone}`} data-testid={`tape-rate-${index}`}>{formatPercent(headRate)}</span>}
         </span>
         <span className="tm-actions">
           <button
