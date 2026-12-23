@@ -25,7 +25,6 @@ export function formatPhoneGroupSummary(summary: HeatmapThemeSummary | null, row
 export interface PhoneHeatmapRowProps {
   readonly row: SnapshotRow;
   readonly liveQuote: Quote | null;
-  readonly expected: boolean;
   readonly side: "up" | "down" | "flat" | "none";
   readonly dragging: boolean;
   readonly dndEnabled: boolean;
@@ -44,7 +43,6 @@ export interface PhoneHeatmapRowProps {
 export function PhoneHeatmapRow({
   row,
   liveQuote,
-  expected,
   side,
   dragging,
   dndEnabled,
@@ -78,10 +76,8 @@ export function PhoneHeatmapRow({
           code={row.code}
           name={row.name}
           quote={liveQuote}
-          price={liveQuote?.price ?? row.price}
-          changeRate={liveQuote?.changeRate ?? row.changeRate}
+          saved={row}
           tradedMillionWon={liveQuote?.tradedMillionWon ?? row.tradedMillionWon}
-          expected={expected}
           className="hm-list-phone-stock"
           onClick={() => onSend(row)}
         />

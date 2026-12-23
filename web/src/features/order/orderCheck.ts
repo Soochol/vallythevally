@@ -41,6 +41,10 @@ export interface OrderCheckContext {
   readonly quotes?: OrderQuotes;
 }
 
+export interface PricedEntry extends OrderEntry {
+  readonly orderType: "limit" | typeof AFTER_HOURS_CLOSE_ENTRY;
+}
+
 export type OrderFix =
   | { readonly kind: "route_sor" }
   | { readonly kind: "funding_cash" }
@@ -63,6 +67,8 @@ export interface OrderCheck {
   readonly margin: number;
   readonly block: OrderBlock | null;
 }
+
+export type CheckPricedOrder = (entry: PricedEntry) => OrderCheck;
 
 const NO_QUOTES: OrderQuotes = { ask1: null, bid1: null, upperLimit: null, referencePrice: null };
 
@@ -116,7 +122,7 @@ export const afterHoursPriceBlock = (price: number | null): OrderBlock | null =>
 function blockOf(entry: OrderEntry, context: OrderCheckContext, price: number, maxQuantity: number | null, required: number): OrderBlock | null {
   const { buying, sellable } = context;
   const buy = entry.side === "buy";
-  if (context.nxtNotTraded) return { kind: "nxt_not_traded", label: "NXT 미거래 종목", text: REJECT_TEXT.nxt_unavailable, fix: { kind: "route_sor" } };
+  if (context.nxtNotTraded && entry.orderType !== AFTER_HOURS_CLOSE_ENTRY) return { kind: "nxt_not_traded", label: "NXT 미거래 종목", text: REJECT_TEXT.nxt_unavailable, fix: { kind: "route_sor" } };
   if (buy && buying !== null && creditIneligible(buying)) {
     return { kind: "credit_ineligible", label: "신용 불가 종목", text: buying.creditUnavailableReason ?? CREDIT_INELIGIBLE_TEXT, fix: { kind: "funding_cash" } };
   }

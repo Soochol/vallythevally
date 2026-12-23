@@ -44,7 +44,7 @@ describe("토스 IP 거절 WASM 엔진 가짜 시계 검증", () => {
       {
         engine,
         endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test/socket" },
-        tossBridge: { port: 43123, ticket: "synth-ticket" },
+        bridges: { kis: null, toss: { port: 43123, ticket: "synth-ticket" } },
         fetch: async (url) => {
           const path = new URL(url).pathname.replace(/^\/toss\/rest/, "");
           fetchedPaths.push(path);

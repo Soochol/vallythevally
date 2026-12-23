@@ -1,8 +1,8 @@
 import type { Broker } from "../../api/generated/contract/Broker";
 import { FRAME_BAD_KEY, FRAME_MARKET, FRAME_OUTPUTS, type EngineCommandWire, type EngineEvent, type EngineFailStage, type EngineHttpCall, type EngineHttpResult, type EngineInput, type EngineLike, type EngineOutput } from "./types";
 import type { EngineEndpoints } from "./endpoints";
-import { buildKisHttpRequest, isKisOrderPath, kisBridgeWsTarget, kisNextPageKey, type KisBridgeConfig } from "./kisBridge";
-import { buildTossHttpRequest, isTossOrderPath, tossBridgeWsTarget, type TossBridgeConfig } from "./tossBridge";
+import { type BrokerTransports, brokerTransports } from "./brokerTransport";
+import { NO_BRIDGES, openBridges, type ShellBridges } from "./shellBridges";
 
 export const HTTP_TIMEOUT_MS = 10_000;
 const MAX_TIMER_MS = 2_147_483_647;
@@ -20,8 +20,7 @@ export interface HostSocket {
 export interface HostDeps {
   readonly engine: EngineLike;
   readonly endpoints: EngineEndpoints;
-  readonly kisBridge?: KisBridgeConfig | null;
-  readonly tossBridge?: TossBridgeConfig | null;
+  readonly bridges?: ShellBridges;
   readonly fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<{ readonly status: number; readonly headers?: { get(name: string): string | null }; text(): Promise<string> }>;
   readonly openSocket: (url: string, protocols?: readonly string[]) => HostSocket;
   readonly now: () => number;
@@ -34,7 +33,6 @@ export interface HostDeps {
 }
 
 const SOCKET_OPEN = 1;
-const KIWOOM_ORDER_PATHS: ReadonlySet<string> = new Set(["/api/dostk/ordr", "/api/dostk/crdordr"]);
 
 function failed(stage: EngineFailStage, timedOut: boolean): EngineHttpResult {
   return { type: "failed", stage, timedOut };
@@ -51,26 +49,23 @@ export class EngineHost {
   private wake: unknown = null;
   private disposed = false;
   private faultCount = 0;
-  private kisBridge: KisBridgeConfig | null;
-  private tossBridge: TossBridgeConfig | null;
+  private transports: BrokerTransports;
 
   constructor(
     private readonly deps: HostDeps,
     private readonly onEvent: (event: EngineEvent) => void,
     private readonly onMarket: (batch: Uint8Array, timing?: { readonly t1: number; readonly t2: number }) => void,
   ) {
-    this.kisBridge = deps.kisBridge ?? null;
-    this.tossBridge = deps.tossBridge ?? null;
+    this.transports = brokerTransports(deps.endpoints, deps.bridges ?? NO_BRIDGES);
   }
 
   faults(): number {
     return this.faultCount;
   }
 
-  setBridges(kis: KisBridgeConfig | null, toss: TossBridgeConfig | null): void {
-    this.kisBridge = kis;
-    this.tossBridge = toss;
-    this.command({ type: "set_host_capabilities", kis: this.kisBridge !== null, toss: this.tossBridge !== null });
+  setBridges(bridges: ShellBridges): void {
+    this.transports = brokerTransports(this.deps.endpoints, bridges);
+    this.command({ type: "set_host_capabilities", ...openBridges(bridges) });
   }
 
   command(command: EngineCommandWire): void {
@@ -173,24 +168,12 @@ export class EngineHost {
   private open(key: string, broker: Broker, token?: string): void {
     const previous = this.sockets.get(key);
     if (previous) this.detach(previous);
-    let socket: HostSocket;
-    if (broker === "kis") {
-      if (this.kisBridge === null) {
-        this.dispatch({ type: "ws_closed", value: { key } });
-        return;
-      }
-      const target = kisBridgeWsTarget(this.kisBridge);
-      socket = this.deps.openSocket(target.url, target.protocols);
-    } else if (broker === "toss") {
-      if (this.tossBridge === null || !token) {
-        this.dispatch({ type: "ws_closed", value: { key } });
-        return;
-      }
-      const target = tossBridgeWsTarget(this.tossBridge, token);
-      socket = this.deps.openSocket(target.url, target.protocols);
-    } else {
-      socket = this.deps.openSocket(this.deps.endpoints.wsUrl);
+    const target = this.transports[broker]?.socket(token) ?? null;
+    if (target === null) {
+      this.dispatch({ type: "ws_closed", value: { key } });
+      return;
     }
+    const socket = this.deps.openSocket(target.url, target.protocols);
     this.sockets.set(key, socket);
     const live = () => this.sockets.get(key) === socket;
     socket.onopen = () => live() && this.dispatch({ type: "ws_opened", value: { key } });
@@ -221,43 +204,12 @@ export class EngineHost {
   }
 
   private fetchCall(call: EngineHttpCall, orderKey?: string): void {
-    const broker = call.broker ?? "kiwoom";
-    let url: string;
-    let method: "GET" | "POST";
-    let headers: Record<string, string>;
-    let body: string | undefined;
-    if (broker === "kis") {
-      if (this.kisBridge === null) {
-        this.dispatch({ type: "http", value: { id: call.id, result: failed("connect", false) } });
-        return;
-      }
-      const request = buildKisHttpRequest(this.kisBridge, call);
-      url = request.url;
-      method = request.method;
-      headers = request.headers;
-      body = request.body;
-    } else if (broker === "toss") {
-      if (this.tossBridge === null) {
-        this.dispatch({ type: "http", value: { id: call.id, result: failed("connect", false) } });
-        return;
-      }
-      const request = buildTossHttpRequest(this.tossBridge, call);
-      url = request.url;
-      method = request.method;
-      headers = request.headers;
-      body = request.body;
-    } else {
-      url = `${this.deps.endpoints.restUrl}${call.path}`;
-      method = "POST";
-      headers = { "api-id": call.apiId, "content-type": "application/json;charset=UTF-8" };
-      if (call.token !== null) headers.authorization = `Bearer ${call.token}`;
-      if (call.continueKey !== undefined) {
-        headers["cont-yn"] = "Y";
-        headers["next-key"] = call.continueKey;
-      }
-      body = call.body;
+    const transport = this.transports[call.broker ?? "kiwoom"];
+    if (transport === null) {
+      this.dispatch({ type: "http", value: { id: call.id, result: failed("connect", false) } });
+      return;
     }
-    const orderPath = broker === "kis" ? isKisOrderPath(call.path) : broker === "toss" ? isTossOrderPath(call.path) : KIWOOM_ORDER_PATHS.has(call.path);
+    const { url, ...request } = transport.request(call);
     const abort = new AbortController();
     let timedOut = false;
     const timer = this.deps.setTimer(() => {
@@ -266,27 +218,17 @@ export class EngineHost {
     }, HTTP_TIMEOUT_MS);
     if (orderKey !== undefined && this.deps.measure?.() && this.deps.epochNow) this.deps.onOrderSend?.(orderKey, this.deps.epochNow());
     void this.deps
-      .fetch(url, { method, headers, ...(body === undefined ? {} : { body }), signal: abort.signal })
+      .fetch(url, { ...request, signal: abort.signal })
       .then(
         async (response): Promise<EngineHttpResult> => {
           try {
-            const responseBody = await response.text();
-            const contYn = broker === "kiwoom" ? response.headers?.get("cont-yn") : null;
-            const rawKiwoomNext = contYn === "Y" ? response.headers?.get("next-key")?.trim() : "";
-            const nextKey = broker === "kis" ? kisNextPageKey(response.headers) : broker === "kiwoom" && rawKiwoomNext ? rawKiwoomNext : undefined;
-            const continuesWithoutKey = broker === "kiwoom" && contYn === "Y" && nextKey === undefined;
-            return {
-              type: "answered",
-              status: response.status,
-              body: responseBody,
-              ...(nextKey ? { nextKey } : {}),
-              ...(continuesWithoutKey ? { continuesWithoutKey: true } : {}),
-            };
+            const body = await response.text();
+            return { type: "answered", status: response.status, body, ...transport.pagingOf(response.headers) };
           } catch {
             return failed(timedOut ? "await_response" : "read_body", timedOut);
           }
         },
-        (): EngineHttpResult => (timedOut ? failed("await_response", true) : failed(orderPath ? "await_response" : "connect", false)),
+        (): EngineHttpResult => (timedOut ? failed("await_response", true) : failed(transport.carriesOrder(call.path) ? "await_response" : "connect", false)),
       )
       .then((result) => {
         this.deps.clearTimer(timer);

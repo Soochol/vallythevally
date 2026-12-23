@@ -1,34 +1,5 @@
-import type { InvestorUnit } from "./generated/InvestorUnit";
-import type { Period } from "./generated/Period";
-import type { Venue } from "./generated/Venue";
-import { isMinutePeriod, isPeriod } from "../lib/symbol";
-
-export type EngineMarketQuery =
-  | { readonly type: "bars"; readonly symbol: string; readonly venue: Venue | null; readonly period: Period; readonly before: number | null; readonly limit: number; readonly regularHours?: boolean }
-  | { readonly type: "trades"; readonly symbol: string; readonly venue: Venue; readonly limit: number; readonly pages: number; readonly minAmount: number }
-  | { readonly type: "order_book"; readonly symbol: string; readonly venue: Venue }
-  | { readonly type: "day_summary"; readonly symbol: string; readonly venue: Venue }
-  | { readonly type: "krx_close"; readonly symbol: string }
-  | { readonly type: "fundamentals"; readonly symbol: string }
-  | { readonly type: "program_trades"; readonly symbol: string; readonly pages: number | null; readonly cursor?: string }
-  | { readonly type: "foreign_holdings"; readonly symbol: string; readonly from: string; readonly to: string }
-  | { readonly type: "investor_net_shares"; readonly symbol: string; readonly from: string; readonly to: string }
-  | { readonly type: "investor_days"; readonly symbol: string; readonly from: string; readonly to: string; readonly unit: InvestorUnit }
-  | { readonly type: "kiwoom_themes"; readonly periodDays: number; readonly venue: Venue }
-  | { readonly type: "kiwoom_theme_members"; readonly code: string; readonly periodDays: number; readonly venue: Venue };
-
-export type EngineMarketQueryError =
-  | "not_connected"
-  | "rate_limited"
-  | "broker_unavailable"
-  | "beyond_direct_range"
-  | "invalid_request"
-  | "unknown_symbol"
-  | "cancelled";
-
-export type EngineMarketQueryOutcome =
-  | { readonly status: "ok"; readonly json: string }
-  | { readonly status: "err"; readonly reason: EngineMarketQueryError };
+import { isMinutePeriod } from "../lib/symbol";
+import { type EngineMarketQuery, readMarketQuery } from "./marketQuery";
 
 export const ONE_YEAR_SECS = 365 * 86_400;
 
@@ -55,15 +26,8 @@ export type MarketRouteDecision =
   | { readonly route: "direct"; readonly query: EngineMarketQuery }
   | { readonly route: "front_door"; readonly reason: FrontDoorReason };
 
-const STOCK_SYMBOL = /^[0-9A-Z]{6}$/;
-const INDEX_SYMBOL = /^IDX:[0-9]{3}$/;
-const THEME_CODE = /^[A-Za-z0-9]{1,6}$/;
-const KST_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SIGNED_INT = /^-?\d+$/;
 const UNSIGNED_INT = /^\d+$/;
-const MAX_PROGRAM_CURSOR_LENGTH = 340;
-const VENUES: ReadonlySet<string> = new Set<Venue>(["combined", "krx", "nxt"]);
-const INVESTOR_UNITS: ReadonlySet<string> = new Set<InvestorUnit>(["amount", "shares"]);
 const MICRO_SYMBOL_SUBPATHS: ReadonlySet<string> = new Set([
   "tick-cvd",
   "program-series",
@@ -77,56 +41,22 @@ const MICRO_SYMBOL_SUBPATHS: ReadonlySet<string> = new Set([
 ]);
 
 const frontDoor = (reason: FrontDoorReason): MarketRouteDecision => ({ route: "front_door", reason });
-const direct = (query: EngineMarketQuery): MarketRouteDecision => ({ route: "direct", query });
 
-const isVenue = (value: string | null): value is Venue => value !== null && VENUES.has(value);
-const isInvestorUnit = (value: string | null): value is InvestorUnit => value !== null && INVESTOR_UNITS.has(value);
-const isStockSymbol = (value: string): boolean => STOCK_SYMBOL.test(value);
-const isIndexSymbol = (value: string): boolean => INDEX_SYMBOL.test(value);
-
-function parseSignedInt(raw: string | null): number | null {
-  if (raw === null || !SIGNED_INT.test(raw)) return null;
-  const value = Number(raw);
-  return Number.isSafeInteger(value) ? value : null;
+function direct(raw: { readonly type: EngineMarketQuery["type"] } & Readonly<Record<string, unknown>>): MarketRouteDecision {
+  const query = readMarketQuery(raw);
+  return query === null ? frontDoor("other") : { route: "direct", query };
 }
 
-function parseUnsignedInt(raw: string | null): number | null {
-  if (raw === null || !UNSIGNED_INT.test(raw)) return null;
-  const value = Number(raw);
-  return Number.isSafeInteger(value) ? value : null;
+const integerOf = (raw: string, pattern: RegExp): number => (pattern.test(raw) ? Number(raw) : Number.NaN);
+
+function countParam<T>(params: URLSearchParams, name: string, fallback: T): number | T {
+  const raw = params.get(name);
+  return raw === null ? fallback : integerOf(raw, UNSIGNED_INT);
 }
 
-function isValidKstDate(value: string | null): value is string {
-  if (value === null) return false;
-  const match = KST_DATE.exec(value);
-  if (!match) return false;
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
-  const date = new Date(Date.UTC(year, month - 1, day));
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-}
-
-function parseDateRange(params: URLSearchParams): { readonly from: string; readonly to: string } | null {
-  const from = params.get("from");
-  const to = params.get("to");
-  if (!isValidKstDate(from) || !isValidKstDate(to) || from > to) return null;
-  return { from, to };
-}
-
-function parseOptionalVenue(params: URLSearchParams): Venue | null {
-  const raw = params.get("venue");
-  if (raw === null) return "combined";
-  return isVenue(raw) ? raw : null;
-}
-
-function parseThemePeriodDays(params: URLSearchParams): number | null {
-  const raw = params.get("periodDays") ?? params.get("days");
-  if (raw === null) return 1;
-  const parsed = parseUnsignedInt(raw);
-  return parsed !== null && parsed >= 1 && parsed <= 99 ? parsed : null;
-}
+const venueParam = (params: URLSearchParams): string => params.get("venue") ?? "combined";
+const themeDaysParam = (params: URLSearchParams): number => countParam(params, params.has("periodDays") ? "periodDays" : "days", 1);
+const rangeParams = (params: URLSearchParams) => ({ from: params.get("from"), to: params.get("to") });
 
 function safeDecode(segment: string): string | null {
   try {
@@ -136,47 +66,28 @@ function safeDecode(segment: string): string | null {
   }
 }
 
-export function effectiveRegularHours(venue: Venue | null, regularHoursOnly: boolean): boolean {
-  return regularHoursOnly && (venue === "combined" || venue === "krx");
-}
-
-function parseRegularParam(raw: string | null): boolean | null {
+function regularParam(params: URLSearchParams): boolean | string {
+  const raw = params.get("regular");
   if (raw === null || raw === "0" || raw === "false") return false;
-  if (raw === "1" || raw === "true") return true;
-  return null;
+  return raw === "1" || raw === "true" ? true : raw;
 }
 
 function classifyBars(params: URLSearchParams, nowSec: number): MarketRouteDecision {
-  const symbol = params.get("symbol");
-  const period = params.get("period");
-  if (symbol === null || period === null || !isPeriod(period)) return frontDoor("other");
-  let venue: Venue | null;
-  if (isStockSymbol(symbol)) {
-    const rawVenue = params.get("venue");
-    if (!isVenue(rawVenue)) return frontDoor("other");
-    venue = rawVenue;
-  } else if (isIndexSymbol(symbol)) {
-    if (params.has("venue")) return frontDoor("other");
-    venue = null;
-  } else {
-    return frontDoor("other");
-  }
   const rawBefore = params.get("before");
-  const before = rawBefore === null ? null : parseSignedInt(rawBefore);
-  if (rawBefore !== null && before === null) return frontDoor("other");
-  if (isMinutePeriod(period) && before !== null && nowSec - before > ONE_YEAR_SECS) {
+  const before = rawBefore === null ? null : integerOf(rawBefore, SIGNED_INT);
+  const decision = direct({
+    type: "bars",
+    symbol: params.get("symbol"),
+    venue: params.get("venue"),
+    period: params.get("period"),
+    before,
+    limit: countParam(params, "limit", 500),
+    regularHours: regularParam(params),
+  });
+  if (decision.route === "direct" && before !== null && nowSec - before > ONE_YEAR_SECS && isMinutePeriod(params.get("period")!)) {
     return frontDoor("minute_beyond_one_year");
   }
-  const rawLimit = params.get("limit");
-  const limit = rawLimit === null ? 500 : parseUnsignedInt(rawLimit);
-  if (limit === null || limit < 1 || limit > 1000) return frontDoor("other");
-  const regular = parseRegularParam(params.get("regular"));
-  if (regular === null) return frontDoor("other");
-  return direct(
-    effectiveRegularHours(venue, regular)
-      ? { type: "bars", symbol, venue, period, before, limit, regularHours: true }
-      : { type: "bars", symbol, venue, period, before, limit },
-  );
+  return decision;
 }
 
 function classifySymbolSubpath(code: string, rest: readonly string[], params: URLSearchParams): MarketRouteDecision {
@@ -190,64 +101,26 @@ function classifySymbolSubpath(code: string, rest: readonly string[], params: UR
   if (head === "move-reason") return frontDoor("shared_news");
   if (head === "etf") return frontDoor("etf");
   if (rest.length === 1 && MICRO_SYMBOL_SUBPATHS.has(head)) return frontDoor("micro_indicator");
-  if (rest.length !== 1 || !isStockSymbol(code)) return frontDoor("other");
+  if (rest.length !== 1) return frontDoor("other");
   switch (head) {
-    case "trades": {
-      const venue = parseOptionalVenue(params);
-      if (venue === null) return frontDoor("other");
-      const rawLimit = params.get("limit");
-      const limit = rawLimit === null ? 200 : parseUnsignedInt(rawLimit);
-      if (limit === null || limit < 1 || limit > 500) return frontDoor("other");
-      const rawPages = params.get("pages");
-      const pages = rawPages === null ? 30 : parseUnsignedInt(rawPages);
-      if (pages === null || pages < 1 || pages > 30) return frontDoor("other");
-      const rawMinAmount = params.get("min_amount");
-      const minAmount = rawMinAmount === null ? 0 : parseUnsignedInt(rawMinAmount);
-      if (minAmount === null) return frontDoor("other");
-      return direct({
-        type: "trades",
-        symbol: code,
-        venue,
-        limit,
-        pages,
-        minAmount,
-      });
-    }
-    case "order-book": {
-      const venue = parseOptionalVenue(params);
-      return venue === null ? frontDoor("other") : direct({ type: "order_book", symbol: code, venue });
-    }
-    case "day-summary": {
-      const venue = parseOptionalVenue(params);
-      return venue === null ? frontDoor("other") : direct({ type: "day_summary", symbol: code, venue });
-    }
+    case "trades":
+      return direct({ type: "trades", symbol: code, venue: venueParam(params), limit: countParam(params, "limit", 200), pages: countParam(params, "pages", 30), minAmount: countParam(params, "min_amount", 0) });
+    case "order-book":
+      return direct({ type: "order_book", symbol: code, venue: venueParam(params) });
+    case "day-summary":
+      return direct({ type: "day_summary", symbol: code, venue: venueParam(params) });
     case "krx-close":
       return direct({ type: "krx_close", symbol: code });
     case "fundamentals":
       return direct({ type: "fundamentals", symbol: code });
-    case "program-trades": {
-      const rawPages = params.get("pages");
-      const pages = rawPages === null ? null : parseUnsignedInt(rawPages);
-      if (rawPages !== null && (pages === null || pages < 1 || pages > 30)) return frontDoor("other");
-      const cursor = params.get("cursor");
-      if (cursor === null) return direct({ type: "program_trades", symbol: code, pages });
-      if (cursor.length === 0 || cursor.length > MAX_PROGRAM_CURSOR_LENGTH) return frontDoor("other");
-      return direct({ type: "program_trades", symbol: code, pages, cursor });
-    }
-    case "foreign-holdings": {
-      const range = parseDateRange(params);
-      return range === null ? frontDoor("other") : direct({ type: "foreign_holdings", symbol: code, from: range.from, to: range.to });
-    }
-    case "investor-net-shares": {
-      const range = parseDateRange(params);
-      return range === null ? frontDoor("other") : direct({ type: "investor_net_shares", symbol: code, from: range.from, to: range.to });
-    }
-    case "investor-days": {
-      const range = parseDateRange(params);
-      const unit = params.get("unit");
-      if (range === null || !isInvestorUnit(unit)) return frontDoor("other");
-      return direct({ type: "investor_days", symbol: code, from: range.from, to: range.to, unit });
-    }
+    case "program-trades":
+      return direct({ type: "program_trades", symbol: code, pages: countParam(params, "pages", null), cursor: params.get("cursor") ?? undefined });
+    case "foreign-holdings":
+      return direct({ type: "foreign_holdings", symbol: code, ...rangeParams(params) });
+    case "investor-net-shares":
+      return direct({ type: "investor_net_shares", symbol: code, ...rangeParams(params) });
+    case "investor-days":
+      return direct({ type: "investor_days", symbol: code, ...rangeParams(params), unit: params.get("unit") });
     default:
       return frontDoor("other");
   }
@@ -286,20 +159,10 @@ export function classifyMarketRequest(method: string, path: string, nowSec: numb
     if (code === null) return frontDoor("other");
     return classifySymbolSubpath(code, segments.slice(1), searchParams);
   }
-  if (pathname === "/api/kiwoom-themes") {
-    const periodDays = parseThemePeriodDays(searchParams);
-    const venue = parseOptionalVenue(searchParams);
-    if (periodDays === null || venue === null) return frontDoor("other");
-    return direct({ type: "kiwoom_themes", periodDays, venue });
-  }
+  if (pathname === "/api/kiwoom-themes") return direct({ type: "kiwoom_themes", periodDays: themeDaysParam(searchParams), venue: venueParam(searchParams) });
   if (pathname.startsWith("/api/kiwoom-themes/")) {
-    const rawCode = pathname.slice("/api/kiwoom-themes/".length);
-    if (rawCode.includes("/")) return frontDoor("other");
-    const code = safeDecode(rawCode);
-    const periodDays = parseThemePeriodDays(searchParams);
-    const venue = parseOptionalVenue(searchParams);
-    if (code === null || !THEME_CODE.test(code) || periodDays === null || venue === null) return frontDoor("other");
-    return direct({ type: "kiwoom_theme_members", code, periodDays, venue });
+    const code = safeDecode(pathname.slice("/api/kiwoom-themes/".length));
+    return direct({ type: "kiwoom_theme_members", code, periodDays: themeDaysParam(searchParams), venue: venueParam(searchParams) });
   }
   if (startsWithSegment(pathname, "/api/book-replay")) return frontDoor("book_replay");
   if (startsWithSegment(pathname, "/api/watch/micro")) return frontDoor("micro_indicator");

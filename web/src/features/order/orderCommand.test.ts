@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
+import type { OrderQuotes } from "./orderCheck";
 import type { OrderConfirmRequest } from "./OrderConfirm";
 import { UNSUPPORTED_TEXT } from "./statusText";
 import { createOrderCommands, type OrderCommandContext, type OrderCommandSink } from "./orderCommand";
-import type { BuyingPower } from "./orderRules";
+import type { Capacity, BuyingPower } from "./orderRules";
 import { BROKERS } from "../../lib/brokers";
 import { AMEND_UNSUPPORTED_TEXT } from "../../orders/order/orderCapabilities";
 import { REJECT_TEXT, REPLAY_LOCKED_TEXT, REPLAY_UNLOCK_LABEL, STALE_BOOK_TEXT } from "./statusText";
@@ -56,6 +57,7 @@ function makeSink() {
     clearBuyRatio: vi.fn(),
     disableBookReplay: vi.fn(),
     readPending: () => [],
+    capacityNow: (capacity) => capacity,
     nowMs: () => Date.UTC(2026, 10, 25, 1, 0, 0),
   };
   return { sink, confirms };
@@ -421,9 +423,9 @@ describe("createOrderCommands", () => {
   });
 
   it("주문 확인 창이 열린 동안 현금이 예약되면 확인을 눌러도 남은 현금 한도로 막는다", () => {
-    let extraReserved = 0;
+    let cashLeft = 8_596_000;
     const { sink, confirms } = makeSink();
-    const liveSink = { ...sink, readExtraCashReserved: () => extraReserved };
+    const liveSink = { ...sink, capacityNow: (capacity: Capacity) => ({ ...capacity, buying: cashBuying(cashLeft) }) };
     const ctx = makeContext({
       confirmOrders: true,
       quantity: 30,
@@ -433,17 +435,16 @@ describe("createOrderCommands", () => {
 
     commands.place("buy", 72_000);
     expect(confirms).toHaveLength(1);
-    extraReserved = 7_200_000;
+    cashLeft = 1_396_000;
     confirms[0]?.run();
     expect(sink.place).not.toHaveBeenCalled();
     expect(vi.mocked(sink.say).mock.calls[0]?.[0].text).toContain("현금 한도 1,396,000원을 넘습니다");
 
     commands.placeTyped(
       { side: "buy", orderType: "limit", price: 72_000, quantity: 10 },
-      { ask1: null, bid1: null, upperLimit: 93_600, referencePrice: 72_000 },
     );
     expect(confirms).toHaveLength(2);
-    extraReserved = 8_000_000;
+    cashLeft = 596_000;
     confirms[1]?.run();
     expect(sink.place).not.toHaveBeenCalled();
     expect(vi.mocked(sink.say).mock.calls[1]?.[0].text).toContain("현금 한도 596,000원을 넘습니다");
@@ -690,29 +691,30 @@ describe("1억원 이상 주문", () => {
     const quotesAsk1Fallback = { ask1: 85_000, bid1: 84_900, upperLimit: null, referencePrice: 70_000 };
     const marketBuy = { side: "buy" as const, orderType: "market" as const, price: null, quantity: 1_200 };
     const marketSell = { side: "sell" as const, orderType: "market" as const, price: null, quantity: 1_200 };
-    const context = (confirmOrders: boolean) => () =>
+    const context = (confirmOrders: boolean, quotes: OrderQuotes) => () =>
       makeContext({
         confirmOrders,
+        quotes,
         capacity: { sellableQuantity: 2_000, buying: cashBuying(1_000_000_000) },
       });
 
     const direct = makeSink();
-    createOrderCommands(context(false), direct.sink, NEVER_LOCKED).placeTyped(marketBuy, quotesWithRef);
+    createOrderCommands(context(false, quotesWithRef), direct.sink, NEVER_LOCKED).placeTyped(marketBuy);
     expect(direct.confirms).toHaveLength(0);
     expect(direct.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", orderType: "market", quantity: 1_200, confirmHighValue: true }));
 
     const noRef = makeSink();
-    createOrderCommands(context(false), noRef.sink, NEVER_LOCKED).placeTyped(marketBuy, quotesNoRef);
+    createOrderCommands(context(false, quotesNoRef), noRef.sink, NEVER_LOCKED).placeTyped(marketBuy);
     expect(noRef.confirms).toHaveLength(0);
     expect(noRef.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", orderType: "market", quantity: 1_200, confirmHighValue: true }));
 
     const askFallback = makeSink();
-    createOrderCommands(context(false), askFallback.sink, NEVER_LOCKED).placeTyped(marketBuy, quotesAsk1Fallback);
+    createOrderCommands(context(false, quotesAsk1Fallback), askFallback.sink, NEVER_LOCKED).placeTyped(marketBuy);
     expect(askFallback.confirms).toHaveLength(0);
     expect(askFallback.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", orderType: "market", quantity: 1_200, confirmHighValue: true }));
 
     const confirmed = makeSink();
-    createOrderCommands(context(true), confirmed.sink, NEVER_LOCKED).placeTyped(marketBuy, quotesWithRef);
+    createOrderCommands(context(true, quotesWithRef), confirmed.sink, NEVER_LOCKED).placeTyped(marketBuy);
     expect(confirmed.sink.place).not.toHaveBeenCalled();
     expect(confirmed.confirms).toHaveLength(1);
     expect(confirmed.confirms[0]).toMatchObject({ highValue: true, amount: 91_000 * 1_200 });
@@ -720,7 +722,7 @@ describe("1억원 이상 주문", () => {
     expect(confirmed.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "buy", orderType: "market", quantity: 1_200, confirmHighValue: true }));
 
     const sell = makeSink();
-    createOrderCommands(context(false), sell.sink, NEVER_LOCKED).placeTyped(marketSell, quotesWithRef);
+    createOrderCommands(context(false, quotesWithRef), sell.sink, NEVER_LOCKED).placeTyped(marketSell);
     expect(sell.sink.place).toHaveBeenCalledWith(expect.objectContaining({ side: "sell", orderType: "market", quantity: 1_200, confirmHighValue: false }));
   });
 });

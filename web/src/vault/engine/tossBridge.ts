@@ -1,3 +1,4 @@
+import type { BrokerTransport, TransportRequest } from "./brokerTransport";
 import type { EngineHttpCall } from "./types";
 
 export const TOSS_BRIDGE_TICKET_HEADER = "x-tikk-bridge-ticket";
@@ -11,13 +12,6 @@ const TOSS_ORDER_CHANGE_PATH = /^\/api\/v1\/orders\/[^/]+\/(?:modify|cancel)$/;
 export interface TossBridgeConfig {
   readonly port: number;
   readonly ticket: string;
-}
-
-export interface TossHttpRequest {
-  readonly url: string;
-  readonly method: "GET" | "POST";
-  readonly headers: Record<string, string>;
-  readonly body?: string;
 }
 
 export interface TossWsTarget {
@@ -52,7 +46,7 @@ export function tossBridgeWsTarget(config: TossBridgeConfig, token: string): Tos
   };
 }
 
-export function buildTossHttpRequest(config: TossBridgeConfig, call: EngineHttpCall): TossHttpRequest {
+export function buildTossHttpRequest(config: TossBridgeConfig, call: EngineHttpCall): TransportRequest {
   const method = call.method === "GET" ? "GET" : "POST";
   const headers: Record<string, string> = {
     [TOSS_BRIDGE_TICKET_HEADER]: config.ticket,
@@ -75,3 +69,10 @@ export function isTossOrderPath(path: string): boolean {
   const pathname = path.split("?")[0] ?? path;
   return pathname === "/api/v1/orders" || TOSS_ORDER_CHANGE_PATH.test(pathname);
 }
+
+export const tossTransport = (config: TossBridgeConfig): BrokerTransport => ({
+  request: (call) => buildTossHttpRequest(config, call),
+  socket: (token) => (token ? tossBridgeWsTarget(config, token) : null),
+  carriesOrder: isTossOrderPath,
+  pagingOf: () => ({}),
+});

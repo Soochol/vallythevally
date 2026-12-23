@@ -175,7 +175,7 @@ pub(crate) fn base_router(state: Arc<AppState>) -> Router {
         .merge(crate::premarket::routes())
         .merge(crate::expected_history::routes())
         .merge(crate::rankings::routes())
-        .merge(crate::market_overview::routes())
+        .merge(crate::market_overview::routes::<AppState>())
         .merge(crate::etf::routes())
         .merge(crate::symbol_logos::routes())
         .merge(crate::heatmap_board::routes(state.heatmap_quotes.clone()))

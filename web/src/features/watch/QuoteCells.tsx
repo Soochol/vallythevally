@@ -1,3 +1,4 @@
+import { isExpectedQuote } from "../../lib/expectedQuote";
 import { useEffect, useRef } from "react";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -92,7 +93,7 @@ export function QuoteCells({ code, columns, withChange, ids }: QuoteCellsProps) 
   const priced = useOpeningQuote(code, quote);
   const micro = useWatchMicro(code, columns.length > 0);
   const isIndex = isIndexCode(code);
-  const isExpected = priced?.source === "expected";
+  const isExpected = isExpectedQuote(priced);
   const rowDirection = priced ? direction(priced.change) : "flat";
   const priceTick = useTickFlash(code, priced?.price);
   const change = cellText("change", priced, micro, isIndex);

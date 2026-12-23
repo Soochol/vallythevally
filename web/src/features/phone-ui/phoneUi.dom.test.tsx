@@ -376,9 +376,7 @@ describe("HorizontalCandle과 PhoneStockRow", () => {
         tradedMillionWon={3150}
         signalText="외국인 3일"
         candle={{ open: 34000, high: 35000, low: 33800, price: 34800, prevClose: 34100 }}
-        price={34800}
-        changeRate={2.05}
-        expected
+        quote={{ symbol: "069500", price: 34_800, change: 700, changeRate: 2.05, volume: 0, t: 0, source: "expected", venue: "combined" }}
         onClick={onClick}
       />,
     );
@@ -405,8 +403,7 @@ describe("HorizontalCandle과 PhoneStockRow", () => {
         subText="순매수 +31.0억"
         tradedMillionWon={9999}
         candle={null}
-        price={72000}
-        changeRate={-1.2}
+        saved={{ price: 72000, changeRate: -1.2 }}
       />,
     );
     expect(row.querySelector(".phone-stock-row-sub")?.textContent).toBe("순매수 +31.0억");
@@ -417,8 +414,7 @@ describe("HorizontalCandle과 PhoneStockRow", () => {
       <PhoneStockRow
         code="999999"
         name="999999"
-        price={null}
-        changeRate={null}
+        saved={{ price: null, changeRate: null }}
         unknown
         unknownId="row-unknown"
       />,
@@ -430,8 +426,7 @@ describe("HorizontalCandle과 PhoneStockRow", () => {
       <PhoneStockRow
         code="005930"
         name="삼성전자"
-        price={72000}
-        changeRate={1.2}
+        saved={{ price: 72000, changeRate: 1.2 }}
         candle={{ open: 71000, high: 73000, low: 70000, price: 72000 }}
         hideMetrics
       />,

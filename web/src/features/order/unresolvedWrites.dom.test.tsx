@@ -79,7 +79,7 @@ test("정정·취소 결과 모름은 안내 문구만 한 번 보이고 미해�
   expect(orderInvalidations).toHaveLength(1);
 
   act(() => {
-    writes!.place({ side: "buy", price: BASE, quantity: 1, confirmHighValue: false, listedWhenIn: 0 });
+    writes!.place({ side: "buy", price: BASE, quantity: 1, confirmHighValue: false, listedWhenIn: 0, requiredAmount: BASE });
   });
   await waitFor(() => expect(placed).toHaveLength(1));
 
@@ -107,7 +107,7 @@ test("응답을 못 받은 주문이 늦은 결과로 풀리면 다시 보내기
 
   const { client, unmount } = renderWithProviders(<Harness />);
   act(() => {
-    writes!.place({ side: "buy", price: BASE, quantity: 1, confirmHighValue: false, listedWhenIn: 0 });
+    writes!.place({ side: "buy", price: BASE, quantity: 1, confirmHighValue: false, listedWhenIn: 0, requiredAmount: BASE });
   });
   await waitFor(() => expect(writes!.status?.action).toBeDefined());
   const key = placed[0]!.commandId;

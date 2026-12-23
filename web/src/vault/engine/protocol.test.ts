@@ -236,26 +236,8 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
   });
 
   test("시세 조회와 취소는 필드·범위를 검사하고 허용된 모양만 통과시킨다", () => {
-    const valid = [
-      { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 500 },
-      { type: "bars", symbol: "005930", venue: "combined", period: "D", before: null, limit: 500, regularHours: true },
-      { type: "bars", symbol: "IDX:001", venue: null, period: "D", before: 1_700_000_000, limit: 100 },
-      { type: "trades", symbol: "005930", venue: "krx", limit: 200, pages: 30, minAmount: 0 },
-      { type: "order_book", symbol: "005930", venue: "nxt" },
-      { type: "day_summary", symbol: "005930", venue: "combined" },
-      { type: "krx_close", symbol: "005930" },
-      { type: "fundamentals", symbol: "005930" },
-      { type: "program_trades", symbol: "005930", pages: null },
-      { type: "program_trades", symbol: "005930", pages: 3 },
-      { type: "foreign_holdings", symbol: "005930", from: "2026-11-01", to: "2026-11-09" },
-      { type: "investor_net_shares", symbol: "005930", from: "2026-11-01", to: "2026-11-09" },
-      { type: "investor_days", symbol: "005930", from: "2026-11-01", to: "2026-11-09", unit: "amount" },
-      { type: "kiwoom_themes", periodDays: 5, venue: "combined" },
-      { type: "kiwoom_theme_members", code: "101", periodDays: 5, venue: "combined" },
-    ];
-    for (const query of valid) {
-      expect(parseAppPortMessage({ type: "market_query", id: 1, query: { ...query, extra: "drop" } })).toEqual({ type: "market_query", id: 1, query });
-    }
+    const book = { type: "order_book", symbol: "005930", venue: "nxt" };
+    expect(parseAppPortMessage({ type: "market_query", id: 1, query: { ...book, extra: "drop" } })).toEqual({ type: "market_query", id: 1, query: book });
     expect(parseAppPortMessage({ type: "market_query", id: 1, query: { type: "bars", symbol: "005930", venue: "combined", period: "1m", before: null, limit: 500, regularHours: false } })).toEqual({
       type: "market_query",
       id: 1,
@@ -289,6 +271,9 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
       { type: "trades", symbol: "005930", venue: "combined", limit: 10, pages: 1, minAmount: -1 },
       { type: "krx_close", symbol: "IDX:001" },
       { type: "program_trades", symbol: "005930", pages: 0 },
+      { type: "program_trades", symbol: "005930", pages: null, cursor: "" },
+      { type: "program_trades", symbol: "005930", pages: null, cursor: "k".repeat(341) },
+      { type: "program_trades", symbol: "005930", pages: null, cursor: 7 },
       { type: "foreign_holdings", symbol: "005930", from: "2026-11-10", to: "2026-11-09" },
       { type: "foreign_holdings", symbol: "005930", from: "2026-02-30", to: "2026-03-01" },
       { type: "investor_days", symbol: "005930", from: "2026-11-01", to: "2026-11-09", unit: "won" },

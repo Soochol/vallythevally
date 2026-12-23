@@ -30,7 +30,6 @@ pub const OPS_READS_PER_SEC: i64 = 2;
 pub const OPS_READ_BURST: i64 = 10;
 pub const PRUNE_ABOVE_BUCKETS: usize = 10_000;
 const TOKEN: i64 = 60_000;
-pub const OPERATOR_SYMBOL_READS: [&str; 11] = ["day-summary", "krx-close", "fundamentals", "order-book", "trades", "trades/older", "program-trades", "program-series", "investor-net-shares", "investor-days", "foreign-holdings"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadClass {
@@ -53,9 +52,7 @@ impl ReadClass {
         if path == "/api/backtest/sweep" {
             return ReadClass::BacktestSweep;
         }
-        let operator_symbol_read = path.strip_prefix("/api/symbols/").and_then(|rest| rest.split_once('/')).is_some_and(|(_, tail)| OPERATOR_SYMBOL_READS.contains(&tail));
-        let operator_list = ["/api/bars", "/api/quotes", "/api/kiwoom-themes", "/api/news"].iter().any(|prefix| path == *prefix || path.strip_prefix(prefix).is_some_and(|rest| rest.starts_with('/')));
-        if operator_symbol_read || operator_list { ReadClass::Operator } else { ReadClass::Shared }
+        if shared_reads::reaches_operator_key(path) { ReadClass::Operator } else { ReadClass::Shared }
     }
 
     pub const fn is_fetched_by_open_windows(self) -> bool {

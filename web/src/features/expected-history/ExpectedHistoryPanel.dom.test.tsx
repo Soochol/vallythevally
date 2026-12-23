@@ -10,6 +10,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { ViState } from "../../api/generated/ViState";
 import { DialogFrame } from "../../ui/DialogParts";
 import type { LadderRow } from "../market-window/ladder";
+import { ladderInput } from "../../test/ladderInput";
 import { resolveLadderMarket } from "../market-window/ladderMarket";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import type { DockPlacement } from "./emptyRowDock";
@@ -777,7 +778,7 @@ describe("useExpectedSessionLatch", () => {
     expectedHistoryStore.clear();
 
     function BoundaryHarness({ nowSeconds, frameTime, nxtVi }: { nowSeconds: UnixSeconds; frameTime: UnixSeconds; nxtVi: ViState }) {
-      const market = resolveLadderMarket({
+      const market = resolveLadderMarket(ladderInput({
         book: {
           phase: "live",
           view: {
@@ -794,13 +795,12 @@ describe("useExpectedSessionLatch", () => {
         fundamentals: undefined,
         symbolKind: "common",
         replay: { kind: "live" },
-        vi: null,
         nxtVi,
         venue: "combined",
         nxtEnabled: true,
         nowSeconds,
         skipSpreadGap: false,
-      });
+      }));
       const viState = useViSession("005930", market.venueVi, market.expected, true, true, market.liveView?.t ?? null);
       return <div data-testid="vi-kind">{viState.kind}</div>;
     }

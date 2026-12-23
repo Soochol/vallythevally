@@ -1,3 +1,4 @@
+import { shownPriceOf } from "../../lib/expectedQuote";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import type { ChatMessageItem } from "../../api/community";
@@ -5,7 +6,7 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { getJson } from "../../api/http";
 import { useSymbolInfos } from "../../api/queries";
 import { fetchQuotes } from "../../api/userData";
-import { liveQuoteOf } from "../../stores/quoteBook";
+import { liveOrFetchedQuoteOf } from "../../stores/quoteBook";
 import { quoteBook } from "../../stores/realtime";
 import { useVenue } from "../../stores/ui";
 import { useWatchQuotes } from "../../stores/watchQuote";
@@ -141,18 +142,12 @@ export function useChatSymbolQuotes(
     );
     const result = new Map<string, ResolvedChatSymbol>();
     for (const [mentionKey, info] of resolvedInfoByKey.entries()) {
-      const bookEntry = watchQuotes.get(info.code);
-      const quote =
-        (bookEntry ? liveQuoteOf(bookEntry) : null) ??
-        fetchedByCode.get(info.code) ??
-        bookEntry?.quote ??
-        null;
-      const changeRate = quote?.changeRate ?? null;
+      const { changeRate, expected } = shownPriceOf(liveOrFetchedQuoteOf(watchQuotes.get(info.code), fetchedByCode.get(info.code)));
       result.set(mentionKey, {
         info,
         changeRate,
         tone: quoteRateTone(changeRate),
-        expected: quote?.source === "expected",
+        expected,
       });
     }
     return result;

@@ -11,7 +11,8 @@ import type { DeviceSigner } from "../feed/ticket";
 import type { DeskEvent } from "../vault/engine/types";
 import { OrderUnanswered } from "./unanswered";
 import { DirectOrders, memoryCommands } from "./orders";
-import { DirectCaller, type EngineAccountRow, type EngineChannel, EngineCaller, EngineTransport, ORDER_WAIT_MS, QUERY_WAIT_MS, type TransportDeps } from "./transport";
+import { DirectCaller, type EngineAccountRow, type EngineChannel, EngineCaller, EngineTransport, ORDER_WAIT_MS, type TransportDeps } from "./transport";
+import { QUERY_WAIT_MS } from "../vault/accountQuery";
 
 const NOW = Date.parse("2026-12-01T10:00:00+09:00");
 const KIWOOM = { broker: "kiwoom", brokerAccount: "5000000100" } as const;

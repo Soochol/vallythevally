@@ -96,8 +96,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
         <PhoneStockRow
           code={row.symbol}
           name={row.name}
-          price={row.close}
-          changeRate={row.changeRate}
+          saved={{ price: row.close, changeRate: row.changeRate }}
           candle={null}
           subText={formatScreenerRowSubtext(row, screen, activeExtra, asOf)}
           badges={badges}

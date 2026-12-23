@@ -6,7 +6,7 @@ import { ApiRequestError } from "../api/http";
 import type { Connection } from "../api/connection";
 import type { QuoteEvent } from "../feed/marketSocket";
 import type { QuoteTier } from "../feed/protocol";
-import { liveQuoteOf, QuoteBook } from "./quoteBook";
+import { liveOrFetchedQuoteOf, liveQuoteOf, QuoteBook } from "./quoteBook";
 
 const quote = (symbol: SymbolCode, price: number, source: Quote["source"] = "realtime"): Quote => ({
   symbol,
@@ -1198,6 +1198,18 @@ describe("QuoteBook", () => {
       expect(nextDayQuote?.high).toBeUndefined();
       expect(nextDayQuote?.low).toBeUndefined();
     });
+  });
+});
+
+describe("liveOrFetchedQuoteOf", () => {
+  const quoteAt = (price: number): Quote => ({ symbol: "005930", price, change: 0, changeRate: 0, volume: 1, t: 1, source: "polled", venue: "combined" });
+
+  test("실시간 시세, 받아 온 시세, 끊긴 시세 순서로 고른다", () => {
+    const [held, fetched] = [quoteAt(70_000), quoteAt(71_000)];
+    expect(liveOrFetchedQuoteOf({ quote: held, limited: false, stale: false }, fetched)).toBe(held);
+    expect(liveOrFetchedQuoteOf({ quote: held, limited: false, stale: true }, fetched)).toBe(fetched);
+    expect(liveOrFetchedQuoteOf({ quote: held, limited: false, stale: true }, undefined)).toBe(held);
+    expect(liveOrFetchedQuoteOf(undefined, undefined)).toBeUndefined();
   });
 });
 

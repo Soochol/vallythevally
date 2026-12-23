@@ -1,3 +1,4 @@
+import { isExpectedQuote } from "../../lib/expectedQuote";
 import { memo, type RefObject, useCallback, useEffect, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfo } from "../../api/queries";
@@ -59,7 +60,7 @@ const TableMetricCell = memo(function TableMetricCell({
       return (
         <PriceText>
           {quote && Number.isFinite(quote.price) ? formatPrice(quote.price, isIndex) : MISSING}
-          {quote?.source === "expected" && <ExpectedMark />}
+          {isExpectedQuote(quote) && <ExpectedMark />}
         </PriceText>
       );
     case "changeRate":

@@ -10,12 +10,11 @@ import { capabilitiesOf } from "./order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
 import { isBrokerAppOnlyHere } from "../shell";
 import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";
-import type { DeskEvent, EngineAccountQuery, EngineAccountTarget } from "../vault/engine/types";
+import { accountQueryOf, accountQueryWaitMs, type EngineAccountQuery, isAccountCall } from "../vault/accountQuery";
+import type { DeskEvent, EngineAccountTarget } from "../vault/engine/types";
 import { OrderUnanswered } from "./unanswered";
 import type { OrderCaller, OrderCallOptions } from "./orders";
 
-export const QUERY_WAIT_MS = 15_000;
-export const HISTORY_WAIT_MS = 60_000;
 export { ORDER_WAIT_MS };
 
 export type EngineChannel = Pick<EnginePort, "request" | "subscribe"> & { readonly isMeasuring?: boolean };
@@ -58,7 +57,7 @@ export class EngineTransport {
   }
 
   query(target: EngineAccountTarget, query: EngineAccountQuery): Promise<EngineAnswer> {
-    return this.send("query", { type: "query", target, query }, query.type === "fills_range" || query.type === "order_events" ? HISTORY_WAIT_MS : QUERY_WAIT_MS, false);
+    return this.send("query", { type: "query", target, query }, accountQueryWaitMs(query), false);
   }
 
   order(order: SignedOrder, confirmHighValue = false): Promise<EngineAnswer> {
@@ -202,17 +201,8 @@ export class EngineCaller implements OrderCaller {
   }
 
   async call(call: GatewayCall, options?: OrderCallOptions): Promise<GatewayOutcome> {
+    if (isAccountCall(call)) return this.runQuery(call.target, accountQueryOf(call));
     switch (call.type) {
-      case "balance":
-      case "holdings":
-      case "open_orders":
-      case "fills":
-      case "funds":
-        return this.runQuery(call.target, { type: call.type });
-      case "buying_power":
-        return this.runQuery(call.target, { type: "buying_power", symbol: call.symbol, price: call.price });
-      case "credit_buying_power":
-        return this.runQuery(call.target, { type: "credit_buying_power", symbol: call.symbol, price: call.price });
       case "order": {
         const answer = await this.transport.order(call.order, options?.confirmHighValue === true);
         if (answer.text !== undefined) this.notes.set(call.order.idempotencyKey, answer.text);
@@ -221,10 +211,6 @@ export class EngineCaller implements OrderCaller {
       case "order_switch":
       case "resolve_order":
         return unsupported();
-      case "fills_range":
-        return this.runQuery(call.target, { type: "fills_range", from: call.from, to: call.to });
-      case "order_events":
-        return this.runQuery(call.target, { type: "order_events", day: call.day });
       case "accounts":
         return { status: "ok", reply: { type: "accounts", items: this.items(), orderSwitch: true } };
       case "watch_account":
@@ -245,24 +231,8 @@ export class EngineCaller implements OrderCaller {
 const isWebAppOnly = (broker: BrokerAccountRef["broker"]): boolean => BROKER_PROFILE[broker].placement.web === "app_only";
 
 function targetOfCall(call: GatewayCall): BrokerAccountRef | null {
-  switch (call.type) {
-    case "balance":
-    case "holdings":
-    case "open_orders":
-    case "watch_account":
-    case "unwatch_account":
-    case "buying_power":
-    case "credit_buying_power":
-    case "funds":
-    case "fills":
-    case "fills_range":
-    case "order_events":
-      return call.target;
-    case "order":
-      return call.order.command.target;
-    default:
-      return null;
-  }
+  if (call.type === "order") return call.order.command.target;
+  return "target" in call ? call.target : null;
 }
 
 export interface DirectCallerDeps {

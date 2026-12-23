@@ -5,7 +5,7 @@ import type { Period } from "./generated/Period";
 import type { SymbolCode } from "./generated/SymbolCode";
 import type { UnixSeconds } from "./generated/UnixSeconds";
 import type { Venue } from "./generated/Venue";
-import { effectiveRegularHours } from "./directMarketRoute";
+import { effectiveRegularHours } from "./marketQuery";
 import { originOf, withoutCurrent } from "./savedSource";
 import { useOutageStore } from "./outage/outageStore";
 import { serverSecondsNow } from "./outage/upstreamOutage";

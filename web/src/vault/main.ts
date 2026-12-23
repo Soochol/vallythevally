@@ -5,8 +5,9 @@ import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeySh
 import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
 import type { EngineClient } from "./engine/client";
 import { parseVaultBroadcast, VAULT_CHANGED_CHANNEL, type VaultBroadcastMessage } from "./engine/keys";
-import { kisBridgeProbeUrl, type KisBridgeConfig } from "./engine/kisBridge";
-import { tossBridgeProbeUrl, type TossBridgeConfig } from "./engine/tossBridge";
+import { kisBridgeProbeUrl } from "./engine/kisBridge";
+import type { ShellBridges } from "./engine/shellBridges";
+import { tossBridgeProbeUrl } from "./engine/tossBridge";
 import { checkPublicIp } from "./engine/publicIp";
 import { startPageEngine } from "./engine/page";
 import { ENGINE_VERSION, parseCommand, VAULT_MAX_HEIGHT_PX, type DirectVaultCommand, type VaultBroker, type VaultReply, type VaultStatus, type VaultTheme, type VaultViewMode } from "./protocol";
@@ -99,8 +100,7 @@ export class Vault {
   private readonly prompt = element("section", { className: "vault-sync", hidden: true });
   private cancelPrompt: (() => void) | null = null;
   private engineClient: EngineClient | null = null;
-  private kisBridge: KisBridgeConfig | null = null;
-  private tossBridge: TossBridgeConfig | null = null;
+  private bridges: ShellBridges | undefined;
   private bridgeProbe: Promise<void> | null = null;
   private readonly vaultChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel(VAULT_CHANGED_CHANNEL) : null;
 
@@ -426,13 +426,10 @@ export class Vault {
         this.postVaultBroadcast({ type: "lock" });
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "shell_bridge": {
-        const bridge: KisBridgeConfig = { port: command.port, ticket: command.ticket };
-        const tossBridge: TossBridgeConfig | null =
-          command.tossPort !== undefined && command.tossTicket !== undefined
-            ? { port: command.tossPort, ticket: command.tossTicket }
-            : null;
-        this.kisBridge = bridge;
-        this.tossBridge = tossBridge;
+        const kis = { port: command.port, ticket: command.ticket };
+        const toss = command.tossPort !== undefined && command.tossTicket !== undefined ? { port: command.tossPort, ticket: command.tossTicket } : null;
+        const bridges: ShellBridges = { kis, toss };
+        this.bridges = bridges;
         const probeUrl = (url: string) =>
           fetch(url, {
             method: "OPTIONS",
@@ -442,15 +439,15 @@ export class Vault {
           })
             .then(() => undefined)
             .catch(() => undefined);
-        const probes = [probeUrl(kisBridgeProbeUrl(bridge))];
-        if (tossBridge !== null && tossBridge.port !== bridge.port) {
-          probes.push(probeUrl(tossBridgeProbeUrl(tossBridge)));
+        const probes = [probeUrl(kisBridgeProbeUrl(kis))];
+        if (toss !== null && toss.port !== kis.port) {
+          probes.push(probeUrl(tossBridgeProbeUrl(toss)));
         }
         const probe = Promise.all(probes).then(() => undefined);
         this.bridgeProbe = probe;
         await probe;
         if (this.bridgeProbe === probe) this.bridgeProbe = null;
-        this.engineClient?.setBridge(bridge, tossBridge);
+        this.engineClient?.setBridges(bridges);
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
       case "engine_hello": {
@@ -463,7 +460,7 @@ export class Vault {
           return this.reply({ type: "engine_unavailable", reason: "session_unavailable" });
         }
         if (this.bridgeProbe !== null) await this.bridgeProbe;
-        this.engine().hello(account, command.claimFirst === true, command.measure === true, command.place, this.kisBridge, this.tossBridge);
+        this.engine().hello(account, { claimFirst: command.claimFirst === true, measure: command.measure === true, place: command.place, bridges: this.bridges });
         return;
       }
       case "public_ip": {

@@ -2,7 +2,7 @@ import { type ChangeEvent, type FocusEvent, type KeyboardEvent, memo, type Mouse
 import { formatPrice } from "../../lib/format";
 import { createValueStore, useStoreValue, type ValueStore } from "../../lib/valueStore";
 import { FUNDING_LABEL } from "../../orders/order/funds";
-import { checkOrder, NO_BUYABLE_QUANTITY_TEXT, type OrderBlock } from "./orderCheck";
+import { AFTER_HOURS_CLOSE_ENTRY, type CheckPricedOrder, NO_BUYABLE_QUANTITY_TEXT, type OrderBlock } from "./orderCheck";
 import { type BuyingPower, buyQuantityForRatio, buyRatioLabel, type BuyRatioPercent, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay } from "./orderRules";
 import { AMOUNT_UNIT_WON, PRESET_MODES, type PresetMode } from "../../layout/windows/orderSettings";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -33,6 +33,7 @@ interface Props {
   readonly closeBasis?: string | null;
   readonly hoveredPrice?: ValueStore<number | null>;
   readonly buying: BuyingPower | null;
+  readonly checkPriced: CheckPricedOrder;
   readonly sellableRemaining: number | null;
   readonly hasHolding: boolean;
   readonly onMode: (mode: PresetMode) => void;
@@ -89,17 +90,17 @@ interface BuyRatioTitleInput {
   readonly label: string;
   readonly noPrice: boolean;
   readonly buying: BuyingPower | null;
-  readonly creditBlock: OrderBlock | null;
+  readonly refusal: OrderBlock | null;
   readonly maxQuantity: number | null;
   readonly quantity: number;
   readonly closeBasis: string | null;
   readonly referencePrice: number | null;
 }
 
-function buyRatioTitle({ label, noPrice, buying, creditBlock, maxQuantity, quantity, closeBasis, referencePrice }: BuyRatioTitleInput): string {
+function buyRatioTitle({ label, noPrice, buying, refusal, maxQuantity, quantity, closeBasis, referencePrice }: BuyRatioTitleInput): string {
   if (noPrice) return NO_REFERENCE_PRICE_TEXT;
   if (buying === null) return NO_BUYING_POWER_TEXT;
-  if (creditBlock !== null) return creditBlock.text;
+  if (refusal !== null) return refusal.text;
   if (maxQuantity === 0) return NO_BUYABLE_QUANTITY_TEXT;
   if (quantity === 0) return `${label} 계산 결과가 1주 미만입니다`;
   const shares = quantity.toLocaleString("ko-KR");
@@ -109,15 +110,15 @@ function buyRatioTitle({ label, noPrice, buying, creditBlock, maxQuantity, quant
     : `${funding} 매수가능 ${label} · ${closeText(closeBasis, referencePrice)} ${shares}주`;
 }
 
-function buildBuyRatioButtons(referencePrice: number | null, buying: BuyingPower | null, closeBasis: string | null): PresetButton[] {
+function buildBuyRatioButtons(referencePrice: number | null, buying: BuyingPower | null, checkPriced: CheckPricedOrder, closeBasis: string | null): PresetButton[] {
   const noPrice = referencePrice === null || !(referencePrice > 0);
-  const check = checkOrder({ side: "buy", orderType: "limit", price: referencePrice, quantity: 1 }, { buying, sellable: null, nxtNotTraded: false });
-  const creditBlock = check.block?.kind === "credit_ineligible" ? check.block : null;
-  const maxQuantity = noPrice || creditBlock !== null ? null : check.maxQuantity;
+  const check = checkPriced({ side: "buy", orderType: closeBasis === null ? "limit" : AFTER_HOURS_CLOSE_ENTRY, price: referencePrice, quantity: 1 });
+  const refusal = check.block?.kind === "credit_ineligible" || check.block?.kind === "nxt_not_traded" ? check.block : null;
+  const maxQuantity = noPrice || refusal !== null ? null : check.maxQuantity;
   return RATIO_PRESETS.map(({ percent, label }) => {
-    const quantity = !noPrice && buying !== null && creditBlock === null ? buyQuantityForRatio(referencePrice, buying.amount, percent) : 0;
-    const title = buyRatioTitle({ label, noPrice, buying, creditBlock, maxQuantity, quantity, closeBasis, referencePrice });
-    return { kind: "buyRatio", key: `buy:${percent}`, label, percent, disabled: noPrice || buying === null || creditBlock !== null || quantity <= 0, title };
+    const quantity = !noPrice && buying !== null && refusal === null ? buyQuantityForRatio(referencePrice, buying.amount, percent) : 0;
+    const title = buyRatioTitle({ label, noPrice, buying, refusal, maxQuantity, quantity, closeBasis, referencePrice });
+    return { kind: "buyRatio", key: `buy:${percent}`, label, percent, disabled: noPrice || buying === null || refusal !== null || quantity <= 0, title };
   });
 }
 
@@ -136,7 +137,7 @@ function buildSellRatioButtons(sellableRemaining: number | null, hasHolding: boo
   });
 }
 
-export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, amountPresets, amountPick, referencePrice, closeBasis = null, hoveredPrice, buying, sellableRemaining, hasHolding, onMode, onInput, onBuyRatio, onAmountPick, trailing }: Props) {
+export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, amountPresets, amountPick, referencePrice, closeBasis = null, hoveredPrice, buying, checkPriced, sellableRemaining, hasHolding, onMode, onInput, onBuyRatio, onAmountPick, trailing }: Props) {
   const field = useRef<HTMLInputElement>(null);
   const digitsBeforeCaret = useRef<number | null>(null);
   const [pickedSell, setPickedSell] = useState<{ readonly key: string; readonly value: string } | null>(null);
@@ -199,7 +200,7 @@ export const QuantityRow = memo(function QuantityRow({ input, mode, buyRatio, am
   const buttons = mode === "amount"
     ? buildAmountButtons(amountPresets, referencePrice, closeBasis)
     : mode === "buy"
-      ? buildBuyRatioButtons(referencePrice, buying, closeBasis)
+      ? buildBuyRatioButtons(referencePrice, buying, checkPriced, closeBasis)
       : buildSellRatioButtons(sellableRemaining, hasHolding);
   const pickPreset = (button: PresetButton) => {
     if (button.kind === "buyRatio") {

@@ -134,9 +134,7 @@ function RankStandardRow({
       kind={kind}
       subText={subText}
       quote={liveQuote}
-      price={liveQuote?.price ?? row.price}
-      changeRate={liveQuote?.changeRate ?? row.changeRate}
-      expected={liveQuote?.source === "expected"}
+      saved={row}
       data-rank-symbol={row.code}
       onClick={() => onSelect(row)}
     />
@@ -162,9 +160,7 @@ function RankWhaleStockRow({
       kind={kind}
       subText={formatWhaleRowSubtext(row)}
       quote={liveQuote}
-      price={liveQuote?.price ?? row.price}
-      changeRate={liveQuote?.changeRate ?? null}
-      expected={liveQuote?.source === "expected"}
+      saved={{ price: row.price }}
       data-rank-symbol={row.code}
       onClick={() => onSelect(row)}
     />

@@ -28,6 +28,7 @@ const LIVE_QUOTES: LadderQuotes = { asks: ASKS, bids: BIDS, lastPrice: BASE, pre
 const marketOf = (overrides: Partial<OrderSessionMarket> = {}): OrderSessionMarket => ({
   feed: { lastPrice: BASE, previousClose: BASE, receiving: true, rejected: null },
   liveQuotes: LIVE_QUOTES,
+  bounds: { lower: null, upper: null },
   replayLocked: false,
   symbolInfo: undefined,
   replay: { kind: "live" },
@@ -42,7 +43,7 @@ const FORM_ENTRY: SessionEntry = { quantity: 10 };
 
 const placeFromLadder = (session: OrderSession) => session.commands.place("buy", BASE);
 const placeFromForm = (session: OrderSession) =>
-  session.commands.placeTyped({ side: "buy", orderType: "limit", price: BASE, quantity: 10 }, { ask1: BASE + 100, bid1: BASE, upperLimit: null, referencePrice: BASE });
+  session.commands.placeTyped({ side: "buy", orderType: "limit", price: BASE, quantity: 10 });
 
 const WINDOWS = [
   ["호가주문창", LADDER_ENTRY, placeFromLadder],

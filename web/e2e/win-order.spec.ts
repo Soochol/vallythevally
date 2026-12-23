@@ -160,6 +160,8 @@ test("NXT에서 거래되지 않는 종목은 경로가 NXT일 때 단추에 경
   await openOrderWindow(page, scenario);
   await expect(routeButton(page)).toHaveAttribute("data-warn", "");
   await expect(routeButton(page)).toHaveAttribute("title", NXT_NOT_TRADED);
+  await cellAt(page, "buy", 70_000).hover();
+  await expect(cellAt(page, "buy", 70_000).getByTestId("order-preview")).toHaveAttribute("data-over", "");
   await cellAt(page, "buy", 70_000).dblclick();
   await expect(status(page)).toContainText(NXT_NOT_TRADED);
   expect(writesTo(api, "place")).toHaveLength(0);

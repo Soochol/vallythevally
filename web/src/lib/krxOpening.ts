@@ -1,3 +1,4 @@
+import { isExpectedQuote } from "./expectedQuote";
 import type { Quote } from "../api/generated/Quote";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { SymbolInfo } from "../api/generated/SymbolInfo";
@@ -38,5 +39,5 @@ export function isTodayPrice(
 ): boolean {
   const open = regularOpenAt(now, hours);
   if (quote.t >= open || (receivedAt !== null && receivedAt >= open)) return true;
-  return quote.source === "expected" && quote.t >= openingAuctionAt(now, hours);
+  return isExpectedQuote(quote) && quote.t >= openingAuctionAt(now, hours);
 }

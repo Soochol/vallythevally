@@ -1,14 +1,6 @@
 pub mod broker_book;
 mod cards;
 mod credit;
-pub(crate) use cards::{Params as OverviewParams, apply_premarket_index, apply_premarket_nxt_turnover, lengthen_flow, lengthen_turnover, live_period_of};
-pub(crate) use credit::shared_credit;
-pub(crate) use events::shared_themes;
-pub(crate) use featured::shared_featured;
-pub(crate) use global_indices::shared_global_indices;
-pub(crate) use us_index_futures::shared_us_index_futures;
-pub(crate) use net_leaders::shared_net_leaders;
-pub(crate) use shared::card as shared_card;
 pub mod derived;
 mod db_stamp;
 pub mod disclosures;
@@ -177,22 +169,22 @@ impl LiveNxtTradeState {
     }
 }
 
-pub fn routes() -> Router<Arc<AppState>> {
+pub fn routes<H: OverviewHost>() -> Router<Arc<H>> {
     Router::new()
-        .route("/api/market-overview/index", get(cards::index))
-        .route("/api/market-overview/sectors", get(cards::sectors))
-        .route("/api/market-overview/flow", get(cards::flow))
-        .route("/api/market-overview/flow/intraday", get(intraday::intraday_flow::<AppState>))
-        .route("/api/market-overview/turnover", get(cards::turnover))
-        .route("/api/market-overview/credit", get(credit::credit))
-        .route("/api/market-overview/streaks", get(cards::streaks))
-        .route("/api/market-overview/derived", get(derived::derived::<AppState>))
-        .route("/api/market-overview/pro", get(pro::pro::<AppState>))
-        .route("/api/market-overview/themes", get(events::themes))
-        .route("/api/market-overview/net-leaders", get(net_leaders::net_leaders))
-        .route("/api/market-overview/featured", get(featured::featured))
-        .route("/api/market-overview/global-indices", get(global_indices::global_indices))
-        .route("/api/market-overview/us-index-futures", get(us_index_futures::us_index_futures))
+        .route("/api/market-overview/index", get(cards::index::<H>))
+        .route("/api/market-overview/sectors", get(cards::sectors::<H>))
+        .route("/api/market-overview/flow", get(cards::flow::<H>))
+        .route("/api/market-overview/flow/intraday", get(intraday::intraday_flow::<H>))
+        .route("/api/market-overview/turnover", get(cards::turnover::<H>))
+        .route("/api/market-overview/credit", get(credit::credit::<H>))
+        .route("/api/market-overview/streaks", get(cards::streaks::<H>))
+        .route("/api/market-overview/derived", get(derived::derived::<H>))
+        .route("/api/market-overview/pro", get(pro::pro::<H>))
+        .route("/api/market-overview/themes", get(events::themes::<H>))
+        .route("/api/market-overview/net-leaders", get(net_leaders::net_leaders::<H>))
+        .route("/api/market-overview/featured", get(featured::featured::<H>))
+        .route("/api/market-overview/global-indices", get(global_indices::global_indices::<H>))
+        .route("/api/market-overview/us-index-futures", get(us_index_futures::us_index_futures::<H>))
 }
 
 #[derive(Default)]

@@ -106,8 +106,8 @@ test("취소 중인 주문은 겹치는 모두 취소가 다시 잡지 않고, �
   act(() => {
     view.writes().cancelPrices(groupsOf(one));
     view.writes().cancelPrices(groupsOf(one, two));
-    view.writes().place({ side: "buy", price: BASE, quantity: 1, confirmHighValue: false, listedWhenIn: 0 });
-    view.writes().place({ side: "buy", price: BASE, quantity: 1, confirmHighValue: false, listedWhenIn: 0 });
+    view.writes().place({ side: "buy", price: BASE, quantity: 1, confirmHighValue: false, listedWhenIn: 0, requiredAmount: BASE });
+    view.writes().place({ side: "buy", price: BASE, quantity: 1, confirmHighValue: false, listedWhenIn: 0, requiredAmount: BASE });
   });
 
   await waitFor(() => expect(broker.places).toHaveLength(2));

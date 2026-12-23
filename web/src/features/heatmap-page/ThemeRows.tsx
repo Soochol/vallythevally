@@ -1,3 +1,4 @@
+import { shownPriceOf } from "../../lib/expectedQuote";
 import { type DragEvent, memo, type RefObject, useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { formatKrwCompact, formatPercent, formatPrice } from "../../lib/format";
@@ -14,7 +15,6 @@ import type { SortMode } from "./settings";
 import type { ThemeChoice } from "./themeQuickEdit";
 import { TileMenu, type TileMenuState } from "./TileMenu";
 import type { InlineEditActions } from "./useHeatmapInlineEdit";
-import { rowNumbers } from "./widestNumbers";
 
 export const MIN_STOCK_RATE_SCALE = 5;
 const TRADED_SHARE_BAR_PX = 64;
@@ -96,7 +96,7 @@ function useLiveRowQuote(row: SnapshotRow) {
   const { code } = row;
   const subscribe = useMemo(() => (listener: () => void) => quoteBook.subscribe(code, listener), [code]);
   const { quote } = useSyncExternalStore(subscribe, () => quoteBook.get(code));
-  return { quote: quote ?? null, ...rowNumbers(row, quote) };
+  return { quote: quote ?? null, ...shownPriceOf(quote, row) };
 }
 
 export const ListRow = memo(function ListRow({
@@ -120,7 +120,7 @@ export const ListRow = memo(function ListRow({
   onTransferStock,
   onStockDragChange,
 }: RowProps) {
-  const { quote: liveQuote, price, rate, expected } = useLiveRowQuote(row);
+  const { quote: liveQuote, price, changeRate: rate, expected } = useLiveRowQuote(row);
   const [dragging, setDragging] = useState(false);
   const rateText = rate === null ? "–" : formatPercent(rate);
   const priceText = price === null ? "–" : formatPrice(price, false);
@@ -189,7 +189,6 @@ export const ListRow = memo(function ListRow({
       <PhoneHeatmapRow
         row={row}
         liveQuote={liveQuote}
-        expected={expected}
         side={side}
         dragging={dragging}
         dndEnabled={dndEnabled}

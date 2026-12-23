@@ -1,3 +1,4 @@
+import { isExpectedQuote } from "../../lib/expectedQuote";
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { usePublicMode } from "../../api/serverMode";
@@ -113,7 +114,7 @@ export default function PhoneHomeScreen({
   }, [activeIndexCard, onOpenStock]);
 
   const openWatchRow = (row: HomeWatchPreviewRow) => {
-    const traded = row.quote?.source === "expected" ? tradedQuoteOf(quoteBook.get(row.symbol)) : row;
+    const traded = isExpectedQuote(row.quote) ? tradedQuoteOf(quoteBook.get(row.symbol)) : row;
     onOpenStock(row.symbol, {
       context: {
         listSymbols: watchPreviewSymbols,
@@ -206,10 +207,8 @@ export default function PhoneHomeScreen({
                     tradedMillionWon={row.tradedMillionWon}
                     signalText={row.signalText}
                     quote={row.quote}
-                    price={row.price}
-                    changeRate={row.changeRate}
+                    saved={row}
                     direction={row.direction}
-                    expected={row.quote?.source === "expected"}
                     data-row=""
                     data-watch-symbol={row.symbol}
                     data-cross-confirmed={row.crossConfirmed ? "true" : undefined}

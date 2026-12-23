@@ -25,8 +25,6 @@ import {
   buyRatioLabel,
   type BuyRatioPercent,
   type Capacity,
-  type CashReserveBasis,
-  deductBuyingPower,
   type DragOutcome,
   type DragSource,
   needsHighValueConfirm,
@@ -58,6 +56,7 @@ export interface OrderCommandContext {
   readonly buyRatio?: BuyRatioPercent | null;
   readonly keepLastEntry: boolean;
   readonly capacity: Capacity;
+  readonly quotes?: OrderQuotes;
   readonly groups: ReadonlyMap<string, PriceGroup>;
   readonly openOrdersListedAt: number;
   readonly openOrders?: readonly TradingOpenOrder[];
@@ -76,13 +75,13 @@ export interface OrderCommandSink {
   readonly clearBuyRatio: () => void;
   readonly disableBookReplay: () => void;
   readonly readPending: () => readonly PendingWrite[];
-  readonly readExtraCashReserved?: (account: string | null, basis: CashReserveBasis | undefined) => number;
+  readonly capacityNow: (capacity: Capacity) => Capacity;
   readonly nowMs: () => number;
 }
 
 export interface OrderCommands {
   readonly place: (side: OrderSide, price: number, cappedQuantity?: number) => void;
-  readonly placeTyped: (entry: OrderEntry, quotes: OrderQuotes) => void;
+  readonly placeTyped: (entry: OrderEntry) => void;
   readonly placeAfterHours: (side: OrderSide, request: AfterHoursOrderRequest, cappedQuantity?: number) => void;
   readonly cancelOrders: (orders: readonly TradingOpenOrder[]) => void;
   readonly modifyOrders: (side: OrderSide, price: number, orders: readonly TradingOpenOrder[], to: number) => void;
@@ -105,16 +104,15 @@ export const NOTHING_TO_AMEND: OrderStatus = { tone: "info", text: "정정할 �
 const routesOf = (orders: readonly TradingOpenOrder[]): string => [...new Set(orders.map((order) => routeLabel(order.venue)))].join("·");
 const quantityOf = (orders: readonly TradingOpenOrder[]): number => orders.reduce((sum, order) => sum + order.openQuantity, 0);
 
-export const checkContextOf = (ctx: OrderCommandContext, quotes?: OrderQuotes): OrderCheckContext => ({
-  buying: ctx.capacity.buying,
-  sellable: ctx.capacity.sellableQuantity,
-  nxtNotTraded: ctx.nxtNotTraded,
+export const checkContextOf = ({ capacity, nxtNotTraded, quotes }: Pick<OrderCommandContext, "capacity" | "nxtNotTraded" | "quotes">): OrderCheckContext => ({
+  buying: capacity.buying,
+  sellable: capacity.sellableQuantity,
+  nxtNotTraded,
   quotes,
 });
 
 interface Submission {
   readonly entry: OrderEntry;
-  readonly contextOf: (ctx: OrderCommandContext) => OrderCheckContext;
   readonly route: string;
   readonly funding: OrderFunding;
   readonly evalPrice: number;
@@ -129,7 +127,6 @@ interface SizingRequest {
   readonly orderType: OrderEntryType;
   readonly price: number | null;
   readonly cappedQuantity: number | undefined;
-  readonly context: OrderCheckContext;
   readonly resend: (quantity: number) => void;
 }
 
@@ -187,20 +184,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
-  const liveCapacity = (ctx: OrderCommandContext): Capacity => {
-    const extra = sink.readExtraCashReserved?.(ctx.currentAccount?.ref ?? null, ctx.capacity.cashReserveBasis) ?? 0;
-    if (!(extra > 0)) return ctx.capacity;
-    return {
-      ...ctx.capacity,
-      buying: deductBuyingPower(ctx.capacity.buying, extra),
-      ...(ctx.capacity.cashBuying === undefined ? {} : { cashBuying: deductBuyingPower(ctx.capacity.cashBuying, extra) }),
-    };
-  };
-
-  const liveCheckContext = (ctx: OrderCommandContext, quotes?: OrderQuotes): OrderCheckContext => {
-    const capacity = liveCapacity(ctx);
-    return { buying: capacity.buying, sellable: capacity.sellableQuantity, nxtNotTraded: ctx.nxtNotTraded, quotes };
-  };
+  const checkContextNow = (ctx: OrderCommandContext): OrderCheckContext => checkContextOf({ ...ctx, capacity: sink.capacityNow(ctx.capacity) });
 
   const refuse = (ctx: OrderCommandContext, block: OrderBlock, resend: (quantity: number) => void) => {
     const fix = block.fix;
@@ -218,7 +202,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     const send = (confirmHighValue: boolean) => {
       guardNewOrder(() => {
         const latest = readContext();
-        const latestCheck = checkOrder(entry, submission.contextOf(latest));
+        const latestCheck = checkOrder(entry, checkContextNow(latest));
         if (latestCheck.block !== null) {
           refuse(latest, latestCheck.block, submission.resend);
           return;
@@ -246,7 +230,8 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     }
   };
 
-  const sizeOrder = (ctx: OrderCommandContext, { side, orderType, price, cappedQuantity, context, resend }: SizingRequest): Sizing | null => {
+  const sizeOrder = (ctx: OrderCommandContext, { side, orderType, price, cappedQuantity, resend }: SizingRequest): Sizing | null => {
+    const context = checkContextNow(ctx);
     const activeBuyRatio = cappedQuantity === undefined && side === "buy" ? (ctx.buyRatio ?? null) : null;
     const dynamicBuyRatio = activeBuyRatio !== null && context.buying !== null;
     const quantity = cappedQuantity ?? orderQuantityForPrice(side, price ?? 0, ctx.quantity, context.buying, activeBuyRatio);
@@ -274,13 +259,12 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const resend = (quantity: number) => place(side, price, quantity);
-      const sized = sizeOrder(ctx, { side, orderType: "limit", price, cappedQuantity, context: liveCheckContext(ctx), resend });
+      const sized = sizeOrder(ctx, { side, orderType: "limit", price, cappedQuantity, resend });
       if (sized === null) return;
       const { quantity } = sized.entry;
       const funding = ctx.funding ?? "cash";
       submit(ctx, {
         entry: sized.entry,
-        contextOf: (latest) => liveCheckContext(latest),
         route: routeLabel(ctx.orderVenue),
         funding,
         evalPrice: price,
@@ -289,7 +273,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         resend,
         request: (latest, check, confirmHighValue) => {
           const listedWhenIn = side === "sell" ? sellQuantityAtPrice(latest.groups, sink.readPending(), latest.code, price, latest.openOrdersListedAt) + quantity : 0;
-          return { side, price, quantity, confirmHighValue, margin: check.margin, listedWhenIn, funding };
+          return { side, price, quantity, confirmHighValue, requiredAmount: check.requiredAmount, margin: check.margin, listedWhenIn, funding };
         },
       });
     });
@@ -303,7 +287,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const totalOpen = orders.reduce((sum, order) => sum + order.openQuantity, 0);
-      const problem = side === "buy" ? amendBuyProblem(orders, to, liveCapacity(ctx)) : null;
+      const problem = side === "buy" ? amendBuyProblem(orders, to, sink.capacityNow(ctx.capacity)) : null;
       if (problem) {
         sink.say({ tone: "error", text: problem });
         return;
@@ -345,7 +329,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         return;
       }
       const { orders } = plan;
-      const problem = side === "buy" ? amendBuyProblem(orders, to, liveCapacity(ctx)) : null;
+      const problem = side === "buy" ? amendBuyProblem(orders, to, sink.capacityNow(ctx.capacity)) : null;
       if (problem) {
         sink.say({ tone: "error", text: problem });
         return;
@@ -462,7 +446,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
     });
   };
 
-  const placeTyped = (entry: OrderEntry, quotes: OrderQuotes) => {
+  const placeTyped = (entry: OrderEntry) => {
     guardNewOrder(() => {
       const ctx = readContext();
       const { side, orderType, price, quantity: orderQuantity } = entry;
@@ -476,8 +460,8 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
         sink.say({ tone: "error", text: "이 계좌는 선택한 주문 유형을 지원하지 않습니다" });
         return;
       }
-      const resend = (quantity: number) => placeTyped({ ...entry, quantity }, quotes);
-      const check = checkOrder(entry, liveCheckContext(ctx, quotes));
+      const resend = (quantity: number) => placeTyped({ ...entry, quantity });
+      const check = checkOrder(entry, checkContextNow(ctx));
       if (check.block !== null) {
         refuse(ctx, check.block, resend);
         return;
@@ -486,7 +470,6 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       const funding = ctx.funding ?? "cash";
       submit(ctx, {
         entry,
-        contextOf: (latest) => liveCheckContext(latest, quotes),
         route: routeLabel(ctx.orderVenue),
         funding,
         evalPrice: check.evaluationPrice,
@@ -497,7 +480,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
           const listedWhenIn = side === "sell" && isLimit
             ? sellQuantityAtPrice(latest.groups, sink.readPending(), latest.code, price!, latest.openOrdersListedAt) + orderQuantity
             : 0;
-          return { side, orderType, price: isLimit ? price! : 0, quantity: orderQuantity, confirmHighValue, margin: latestCheck.margin, listedWhenIn, funding };
+          return { side, orderType, price: isLimit ? price! : 0, quantity: orderQuantity, confirmHighValue, requiredAmount: latestCheck.requiredAmount, margin: latestCheck.margin, listedWhenIn, funding };
         },
       });
     });
@@ -512,8 +495,7 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       }
       const { session, closePrice, fillsFrom } = request;
       const resend = (quantity: number) => placeAfterHours(side, request, quantity);
-      const contextOf = (latest: OrderCommandContext): OrderCheckContext => ({ ...liveCheckContext(latest), nxtNotTraded: false });
-      const sized = sizeOrder(ctx, { side, orderType: AFTER_HOURS_CLOSE_ENTRY, price: closePrice, cappedQuantity, context: contextOf(ctx), resend });
+      const sized = sizeOrder(ctx, { side, orderType: AFTER_HOURS_CLOSE_ENTRY, price: closePrice, cappedQuantity, resend });
       if (sized === null) return;
       const { quantity } = sized.entry;
       const funding = ctx.funding ?? "cash";
@@ -521,14 +503,13 @@ export function createOrderCommands(readContext: () => OrderCommandContext, sink
       const evalPrice = sized.check.evaluationPrice;
       submit(ctx, {
         entry: sized.entry,
-        contextOf,
         route: "KRX",
         funding,
         evalPrice,
         detail: `${formatShares(quantity)} · ${afterHoursName(session)} 종가 ${formatPrice(evalPrice, false)}원`,
         usedBuyRatio: sized.usedBuyRatio,
         resend,
-        request: (_latest, check, confirmHighValue) => ({ side, price: 0, quantity, afterHours: placement, confirmHighValue, margin: check.margin, listedWhenIn: 0, funding }),
+        request: (_latest, check, confirmHighValue) => ({ side, price: 0, quantity, afterHours: placement, confirmHighValue, requiredAmount: check.requiredAmount, margin: check.margin, listedWhenIn: 0, funding }),
       });
     });
   };

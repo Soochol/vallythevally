@@ -5,10 +5,9 @@ use axum::extract::{Query, State};
 use axum::response::Json;
 
 use super::cards::Params;
-use super::{MarketOverviewCreditCard, MarketOverviewCreditDay, MarketOverviewPeriod};
+use super::{MarketOverviewCreditCard, MarketOverviewCreditDay, MarketOverviewPeriod, OverviewHost};
 use crate::api::Market;
-use crate::http::{ApiFailure, AppState};
-use crate::shared_data::SharedData;
+use crate::http::ApiFailure;
 use crate::shared_data::credit_days::CreditDayRecord;
 
 const BASE_DAYS: usize = 1;
@@ -23,14 +22,10 @@ pub(crate) fn credit_card(ledger: &[CreditDayRecord], market: Market, period: Ma
     Some(MarketOverviewCreditCard { market, period, days: days.split_off(kept) })
 }
 
-pub fn shared_credit(shared: &SharedData, query: &HashMap<String, String>) -> Result<Json<MarketOverviewCreditCard>, ApiFailure> {
-    let params = Params::parse(query)?;
-    let ledger = shared.credit_days.current().unwrap_or_default();
+pub async fn credit<H: OverviewHost>(State(host): State<Arc<H>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewCreditCard>, ApiFailure> {
+    let params = Params::parse(&query)?;
+    let ledger = host.overview_shared().credit_days.current().unwrap_or_default();
     credit_card(&ledger, params.market, params.period).map(Json).ok_or_else(|| crate::shared_reads::not_prepared("신용융자 잔고를 아직 받지 않았습니다"))
-}
-
-pub async fn credit(State(st): State<Arc<AppState>>, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewCreditCard>, ApiFailure> {
-    shared_credit(&st.shared_data, &query)
 }
 
 #[cfg(test)]
