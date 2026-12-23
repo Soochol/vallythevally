@@ -163,10 +163,13 @@ function createServerClockStore(
     timer = setTimeout(tick, nextDelayMs(nowMs));
   };
 
-  const notifyIfChanged = (nextSecond: UnixSeconds) => {
-    if (nextSecond === currentSecond) return;
+  const notify = (nextSecond: UnixSeconds) => {
     currentSecond = nextSecond;
     for (const listener of listeners) listener();
+  };
+
+  const notifyIfChanged = (nextSecond: UnixSeconds) => {
+    if (nextSecond !== currentSecond) notify(nextSecond);
   };
 
   const tick = () => {
@@ -192,7 +195,9 @@ function createServerClockStore(
         syncAndSchedule();
       });
       unsubscribeInvalidation = subscribeInvalidation?.(() => {
-        syncAndSchedule();
+        const nowMs = serverNow(useServerClock.getState().serverTimeOrigin);
+        notify(Math.floor(nowMs / 1000));
+        schedule(nowMs);
       });
     }
     return () => {
@@ -217,17 +222,22 @@ function createServerClockStore(
 }
 
 const serverSecondsStore = createServerClockStore(nextSecondDelayMs);
-const marketBoundaryStore = createServerClockStore(
-  (nowMs) =>
-    nextBoundaryDelayMs(
-      nowMs,
-      marketSessionBoundariesFor(tradingHoursForTime(Math.floor(nowMs / 1000), useServerCalendarStore.getState().tradingHours)),
-    ),
-  (onInvalidate) =>
-    useServerCalendarStore.subscribe((state, prev) => {
-      if (state.tradingHours !== prev.tradingHours) onInvalidate();
-    }),
-);
+const createMarketBoundaryStore = () =>
+  createServerClockStore(
+    (nowMs) =>
+      nextBoundaryDelayMs(
+        nowMs,
+        marketSessionBoundariesFor(tradingHoursForTime(Math.floor(nowMs / 1000), useServerCalendarStore.getState().tradingHours)),
+      ),
+    (onInvalidate) =>
+      useServerCalendarStore.subscribe((state, prev) => {
+        if (state.tradingHours !== prev.tradingHours) onInvalidate();
+      }),
+  );
+
+const marketBoundaryStore = createMarketBoundaryStore();
+
+export const subscribeMarketBoundary = createMarketBoundaryStore().subscribe;
 
 const futuresBoundaryStore = createServerClockStore((nowMs) => nextBoundaryDelayMs(nowMs, FUTURES_STATUS_BOUNDARIES_KST));
 

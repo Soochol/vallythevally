@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import { MARKET_SESSION_BOUNDARIES_KST, PRICE_LIMIT_REFRESHES_KST, afterHoursBoundariesKst, marketSessionBoundariesFor, priceLimitRefreshesKst, useMarketSessionSeconds, useServerClock, useServerSeconds } from "./serverClock";
+import { MARKET_SESSION_BOUNDARIES_KST, PRICE_LIMIT_REFRESHES_KST, afterHoursBoundariesKst, marketSessionBoundariesFor, priceLimitRefreshesKst, subscribeMarketBoundary, useMarketSessionSeconds, useServerClock, useServerSeconds } from "./serverClock";
 import { useServerCalendarStore } from "./serverMode";
 import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import { windowId } from "../layout/kinds";
@@ -185,4 +185,17 @@ test("BookWindow는 VI가 꺼진 정규장 60초 동안 타이머 재계산을 0
   spy.mockRestore();
   view.client.clear();
   view.unmount();
+});
+
+test("장 경계를 계속 구독하는 곳이 있어도 새로 여는 화면은 마지막 경계가 아니라 지금 시각을 읽는다", async () => {
+  vi.useFakeTimers({ now: Date.parse("2026-11-10T08:55:00+09:00") });
+  useServerClock.setState({ serverTimeOrigin: null });
+  const stop = subscribeMarketBoundary(() => {});
+  const opened = Date.parse("2026-11-10T10:30:00+09:00");
+  await vi.advanceTimersByTimeAsync(opened - Date.now());
+  const hook = renderHook(() => useMarketSessionSeconds(true, false));
+  const shown = hook.result.current;
+  hook.unmount();
+  stop();
+  expect(shown).toBe(opened / 1000);
 });

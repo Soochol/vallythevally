@@ -3,6 +3,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import type { Venue } from "../api/generated/Venue";
 import { nextQuoteRetryPlan, retryDelay, shouldRetry } from "../api/retry";
+import { subscribeMarketBoundary } from "../api/serverClock";
 import type { QuotePage } from "../api/userData";
 import type { Connection } from "../api/connection";
 import { QUOTE_TIER_PRIORITY } from "../feed/hub";
@@ -176,6 +177,7 @@ export class QuoteBook {
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private scheduled = false;
   private live = true;
+  private unsubscribeBoundary: (() => void) | undefined;
 
   constructor(private readonly deps: QuoteBookDeps) {
     deps.socket.onQuotes((e) => this.onEvent(e));
@@ -218,6 +220,8 @@ export class QuoteBook {
 
   clear(): void {
     this.cancelTimers();
+    this.unsubscribeBoundary?.();
+    this.unsubscribeBoundary = undefined;
     this.leases.clear();
     this.venue = "combined";
     this.watched = [];
@@ -512,6 +516,9 @@ export class QuoteBook {
         const known = this.expectedPrices.get(e.symbol);
         if (known !== undefined && known.t > e.t) return;
         this.expectedPrices.set(e.symbol, { price: e.price, previousClose: e.previousClose, t: e.t, stale: false });
+        this.unsubscribeBoundary ??= subscribeMarketBoundary(() => {
+          for (const code of this.expectedPrices.keys()) this.reshow(code);
+        });
         this.reshow(e.symbol);
         return;
       }
