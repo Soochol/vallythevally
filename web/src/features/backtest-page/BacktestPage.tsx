@@ -449,7 +449,7 @@ export function BacktestPage() {
               {result && curves && (
                 <div className="bt-curve-split" data-map={!minute && run.located && run.located.params.length > 0 ? "" : undefined} data-stale={stale ? "" : undefined}>
                   <div className="bt-curve">
-                    <EquityChart curves={curves} focus={focus} onFocus={setFocus} report={{ holdout: verdictReport?.segment?.splitDate ?? null }} />
+                    <EquityChart curves={curves} focus={focus} onFocus={setFocus} report={{ holdout: verdictReport?.segment?.splitDate ?? null, traded: hasTrades }} />
                     <div className="bt-curve-tools">
                       <button type="button" className="btn btn-sm" disabled={!pinned && !pinnable} onClick={() => (pinned ? setCompareTarget(null) : pin())}>
                         {pinned ? "겹친 곡선 풀기" : "지금 곡선 남겨 두기"}
@@ -497,7 +497,7 @@ export function BacktestPage() {
               {result && <TradeSection result={result} minute={minute} source={run.resultSource} month={monthOf(focus)} onClearMonth={() => setFocus(ALL)} stepper={tradeStepper} />}
               {result && curves && (
                 <div className="bt-tail page-section">
-                  <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />
+                  {hasTrades && <MonthlyHeatmap months={result.monthly} dates={curves.dates} focus={focus} onFocus={setFocus} />}
                   <CandidatesColumn minute={minute} current={current} candidates={candidatesState} onLoad={loadCandidates} onClose={closeCandidates} />
                 </div>
               )}

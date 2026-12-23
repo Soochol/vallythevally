@@ -132,6 +132,8 @@ export function rebased(values: Array<number | null>, span: Span): Array<number 
   return base === undefined ? window.map(() => null) : window.map((v) => (v === null ? null : (v / base) * 100));
 }
 
+export const plotted = (values: Array<number | null>, span: Span, fromCapital: boolean) => (fromCapital ? values.slice(span.from, span.to + 1) : rebased(values, span));
+
 export function niceTicks(lo: number, hi: number, count: number): number[] {
   const step0 = (hi - lo || Math.abs(hi) || 1) / count;
   const magnitude = 10 ** Math.floor(Math.log10(step0));

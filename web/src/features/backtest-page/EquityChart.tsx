@@ -4,7 +4,7 @@ import { Popover } from "../../ui/Popover";
 import { formatPercent } from "./compare";
 import { koreanDate } from "./report/josa";
 import { axisDate, endLabels, gainText, holdoutFrom } from "./report/chartLabels";
-import { ALL, dateTicks, episodes, episodeText, heightOf, narrowedSpan, niceTicks, rangeOf, rebased, valueScale, valueTicks, type Curves, type Episode, type Focus, type LineKey, type Span } from "./curves";
+import { ALL, dateTicks, episodes, episodeText, heightOf, narrowedSpan, niceTicks, plotted, rangeOf, valueScale, valueTicks, type Curves, type Episode, type Focus, type LineKey, type Span } from "./curves";
 import "./equityChart.css";
 
 const W = 1000;
@@ -36,12 +36,16 @@ interface EquityChartProps {
   curves: Curves;
   focus: Focus;
   onFocus: (focus: Focus) => void;
-  report?: { holdout: string | null };
+  report?: { holdout: string | null; traded: boolean };
 }
 
 export function EquityChart({ curves: given, focus, onFocus, report }: EquityChartProps) {
   const inReport = report !== undefined;
-  const curves = useMemo(() => (inReport && !given.pinned ? { ...given, lines: given.lines.map((line) => (line.key === "b" ? { ...line, label: "내 전략" } : line)) } : given), [given, inReport]);
+  const idle = report?.traded === false;
+  const curves = useMemo(() => {
+    if (idle) return { ...given, lines: given.lines.filter((line) => line.key === "bench"), drawdown: given.drawdown.map(() => null), illusion: null };
+    return inReport && !given.pinned ? { ...given, lines: given.lines.map((line) => (line.key === "b" ? { ...line, label: "내 전략" } : line)) } : given;
+  }, [given, inReport, idle]);
   const [hidden, setHidden] = useState<ReadonlySet<LineKey>>(new Set());
   const [log, setLog] = useState(false);
   const [hover, setHover] = useState<number | null>(null);
@@ -53,8 +57,9 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
   const narrowed = narrowedSpan(curves.dates, focus);
   const span = narrowed ?? { from: 0, to: curves.dates.length - 1 };
   const { from, to } = span;
+  const fromCapital = inReport && !narrowed;
   const drawn = useMemo(() => {
-    const series = curves.lines.filter((line) => !hidden.has(line.key)).map((line) => ({ line, values: rebased(line.values, { from, to }) }));
+    const series = curves.lines.filter((line) => !hidden.has(line.key)).map((line) => ({ line, values: plotted(line.values, { from, to }, fromCapital) }));
     const scale = valueScale(
       series.map((s) => s.values),
       log,
@@ -81,7 +86,7 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
       episodes: episodes(curves.dates, curves.drawdown, { from, to }, DEEPEST_SHOWN),
       dateTicks: dateTicks(curves.dates, { from, to }, 6),
     };
-  }, [curves, from, to, hidden, log]);
+  }, [curves, from, to, hidden, log, fromCapital]);
   if (curves.dates.length < 2) return <p className="bt-muted">수익곡선을 그릴 봉이 모자랍니다.</p>;
   const indexAt = (clientX: number) => {
     const box = area.current?.getBoundingClientRect();
@@ -169,7 +174,7 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
     </p>
   );
   const ends = report ? endLabels(drawn.series.map((s) => ({ key: s.line.key, name: s.line.label, values: s.values })), (value) => heightOf(drawn.scale, value)) : [];
-  const held = report ? holdoutFrom(curves.dates, report.holdout, { from, to }) : null;
+  const held = report && !idle ? holdoutFrom(curves.dates, report.holdout, { from, to }) : null;
   const deepest = drawn.episodes[0];
   return (
     <figure className="bt-chart" data-report={report ? "" : undefined} aria-label="수익곡선과 낙폭">
@@ -288,6 +293,7 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
             </ul>
           )}
         </div>
+        {!idle && (
         <div className="bt-plot-row">
           <div className="bt-plot-area">
             <svg className="bt-drawdown" viewBox={`0 0 ${W} ${UNDERWATER_H}`} preserveAspectRatio="none" role="img" aria-label="Underwater — 고점 대비 낙폭">
@@ -310,6 +316,7 @@ export function EquityChart({ curves: given, focus, onFocus, report }: EquityCha
           </div>
           <Axis ticks={drawn.depthTicks} label={(value) => (value === 0 ? "0%" : `−${value}%`)} />
         </div>
+        )}
         <div className="bt-plot-row">
           <div className="bt-axis-x" aria-hidden="true">
             {drawn.dateTicks.map((tick) => (

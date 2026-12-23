@@ -134,20 +134,22 @@ export function RuleSentenceView({ analysis, located, startedFrom, current, onTu
   };
   return (
     <div className="bt-rules">
-      <ul aria-label="전략 규칙">{shown.sentences.map(row)}</ul>
+      <ul aria-label="전략 규칙">
+        {shown.sentences.map(row)}
+        {shown.absent.length > 0 && (
+          <li className="bt-rule-adds">
+            {EXITS.filter((exit) => shown.absent.includes(exit.call)).map((exit) => (
+              <button key={exit.call} type="button" className="btn btn-sm" disabled={!current} onClick={() => add(exit.call)}>
+                {exit.label} 넣기
+              </button>
+            ))}
+          </li>
+        )}
+      </ul>
       {shown.asides.length > 0 && (
         <ul className="bt-rule-asides" aria-label="전략 조건">
           {shown.asides.map(row)}
         </ul>
-      )}
-      {shown.absent.length > 0 && (
-        <p className="bt-rule-adds">
-          {EXITS.filter((exit) => shown.absent.includes(exit.call)).map((exit) => (
-            <button key={exit.call} type="button" className="btn btn-sm" disabled={!current} onClick={() => add(exit.call)}>
-              {exit.label} 넣기
-            </button>
-          ))}
-        </p>
       )}
       {shown.unplaced.length > 0 && (
         <p className="bt-rule-extra">

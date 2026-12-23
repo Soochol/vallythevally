@@ -1,5 +1,6 @@
 import type { BacktestMetrics } from "../../api/generated/BacktestMetrics";
 import type { SweepAxis } from "../../api/generated/SweepAxis";
+import { mapPercent } from "./report/neighborMap";
 
 export type SweepMetric = "cagr" | "total" | "sharpe" | "mdd";
 
@@ -18,7 +19,7 @@ export function metricValue(metric: SweepMetric, m: BacktestMetrics): number | n
 export function metricText(metric: SweepMetric, value: number | null): string {
   if (value === null) return "—";
   if (metric === "sharpe") return value.toFixed(2).replace("-", "−");
-  return `${((metric === "mdd" ? -value : value) * 100).toFixed(1).replace("-", "−")}%`;
+  return mapPercent(metric === "mdd" ? -value : value);
 }
 
 const score = (metric: SweepMetric, value: number) => (metric === "mdd" ? -value : value);

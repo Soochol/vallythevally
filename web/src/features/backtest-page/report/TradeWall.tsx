@@ -24,6 +24,7 @@ export function TradeWall({ wall, columns, selected, onSelect }: Props) {
   const loss = Math.max(0, ...wall.groups.map((group) => -group.profit));
   const spread = gain + loss || 1;
   const zero = (gain / spread) * 100;
+  const reach = (profit: number) => (Math.abs(profit) / spread) * 100;
   const guides = wallGuides(scale);
   const chosen = candles.find((candle) => candle.index === selected) ?? null;
   const step = (by: number) => {
@@ -67,11 +68,14 @@ export function TradeWall({ wall, columns, selected, onSelect }: Props) {
               ))}
             </svg>
             <figcaption>
-              <span className="bt-wall-sum" aria-hidden="true">
-                <i data-negative={group.profit < 0 ? "" : undefined} style={group.profit < 0 ? { top: `${zero}%`, height: `${((-group.profit / spread) * 100).toFixed(1)}%` } : { bottom: `${100 - zero}%`, height: `${((group.profit / spread) * 100).toFixed(1)}%` }} />
-              </span>
-              <span className="bt-num" data-dir={group.profit < 0 ? "down" : group.profit > 0 ? "up" : undefined}>
-                {wonText(group.profit)}
+              <span className="bt-wall-sum">
+                <span className="bt-wall-band">
+                  <span className="bt-wall-base" style={{ top: `${zero}%` }} />
+                  <i aria-hidden="true" data-negative={group.profit < 0 ? "" : undefined} style={group.profit < 0 ? { top: `${zero}%`, height: `${reach(group.profit)}%` } : { bottom: `${100 - zero}%`, height: `${reach(group.profit)}%` }} />
+                  <span className="bt-num" data-dir={group.profit < 0 ? "down" : group.profit > 0 ? "up" : undefined} style={group.profit < 0 ? { top: `${zero + reach(group.profit)}%` } : { bottom: `${100 - zero + reach(group.profit)}%` }}>
+                    {wonText(group.profit)}
+                  </span>
+                </span>
               </span>
               <b title={group.label}>{group.label}</b>
               <span className="bt-num bt-muted">

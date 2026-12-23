@@ -181,6 +181,13 @@ export function RunBar({ run, failure, auto, minute, located, current, onEdit, o
           {failure}
         </p>
       )}
+      <div className="bt-runbar-warnings">
+        {warnings.map((warning) => (
+          <p key={warning} className="bt-runbar-warning">
+            {warning}
+          </p>
+        ))}
+      </div>
       <PeriodButtons located={located} current={current} onSet={(code) => located && onEdit(setPeriod(located, code))} />
       <SpanPicker located={located} current={current} today={kstToday(Date.now())} onSet={(start) => located && onEdit(setStart(located, start))} />
       <RunPill run={run} auto={auto} minute={minute} onRun={onRun} onCancel={onCancel} />
@@ -197,11 +204,6 @@ export function RunBar({ run, failure, auto, minute, located, current, onEdit, o
       <button type="button" className="btn btn-ghost btn-sm" aria-label="단축키" title="단축키 (?)" onClick={onKeys}>
         ?
       </button>
-      {warnings.map((warning) => (
-        <p key={warning} className="bt-runbar-warning">
-          {warning}
-        </p>
-      ))}
     </div>
   );
 }

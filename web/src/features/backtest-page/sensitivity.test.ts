@@ -26,7 +26,7 @@ test("MDD는 작을수록 좋은 칸이고, 칸이 하나뿐이면 판정하지 
   const lonely = emptyGrid(3, 3);
   lonely[0]![0] = at(0.1);
   expect(verdict(lonely, "cagr", X, Y)).toBeNull();
-  expect(metricText("mdd", 0.25)).toBe("−25.0%");
+  expect(metricText("mdd", 0.25)).toBe("−25%");
   expect(metricText("sharpe", 1.234)).toBe("1.23");
 });
 

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BacktestResult } from "../../api/generated/BacktestResult";
 import type { BacktestTrade } from "../../api/generated/BacktestTrade";
-import { ALL, curvesOf, dateTicks, episodes, episodeText, focusFits, heatOf, pickableMonths, heightOf, inMonth, lengthBetween, narrowedSpan, niceTicks, rangeOf, rebased, valueScale, valueTicks } from "./curves";
+import { ALL, curvesOf, dateTicks, episodes, episodeText, focusFits, heatOf, pickableMonths, heightOf, inMonth, lengthBetween, narrowedSpan, niceTicks, plotted, rangeOf, rebased, valueScale, valueTicks } from "./curves";
 
 const point = (date: string, equity: number, drawdown = 0) => ({ date, equity, drawdown });
 
@@ -169,4 +169,11 @@ test("달로 거른 거래는 그 달에 진입했거나 청산한 거래다", (
   expect(inMonth(trade("2024-03-02", null), "2024-03")).toBe(true);
   expect(inMonth(trade("2024-01-02", "2024-02-02"), "2024-03")).toBe(false);
   expect(inMonth(trade("2024-01-02", null), null)).toBe(true);
+});
+
+test("전체를 볼 때의 곡선 끝은 첫 점이 시작 자본과 달라도 총수익률과 같다", () => {
+  const curves = curvesOf(result({ equity: [point("2024-01-02", 1_100), point("2024-01-03", 1_200)] }), null);
+  const span = { from: 0, to: 1 };
+  expect(plotted(curves.lines[0]!.values, span, true).at(-1)).toBeCloseTo(120);
+  expect(plotted(curves.lines[0]!.values, span, false).at(-1)).toBeCloseTo((1_200 / 1_100) * 100);
 });

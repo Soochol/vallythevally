@@ -2,13 +2,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { sweepEvents } from "../../api/backtest";
 import type { BacktestParamSpec } from "../../api/generated/BacktestParamSpec";
 import type { SweepAxis } from "../../api/generated/SweepAxis";
-import { previewCells } from "./report/neighborMap";
+import { largestFirst, previewCells } from "./report/neighborMap";
 import type { NeighborCell } from "./verdict";
 import { failureText } from "./failureText";
 import { emptyGrid, metricText, metricValue, shades, SWEEP_METRICS, verdict, type Grid, type SweepMetric } from "./sensitivity";
 import { terrainOfSweep, type TerrainSummary } from "./verdict";
 import { newId } from "./drawer";
-import { TableHead } from "../ui/ColHead";
 
 interface Props {
   source: string;
@@ -194,23 +193,25 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
       {map && shaded && (
         <div className="bt-sweep-scroll">
           <table className="bt-sweep-grid" aria-label={`${map.y ? `${map.y.label} × ` : ""}${map.x.label} 감도`}>
-            <TableHead data-surface="page">
+            <thead className="sr-only">
               <tr>
-                <th scope="col">{map.y ? `${map.y.label} ↓ · ${map.x.label} →` : map.x.label}</th>
-                {map.x.values.map((v, index) => (
-                  <th key={v} scope="col" className="bt-num" data-group-edge={index === 0 ? "" : undefined}>
-                    {v}
+                <th scope="col">
+                  <span className="sr-only">{map.y ? `${map.y.label} ↓ · ${map.x.label} →` : map.x.label}</span>
+                </th>
+                {map.x.values.map((v) => (
+                  <th key={v} scope="col">
+                    <span className="sr-only">{v}</span>
                   </th>
                 ))}
               </tr>
-            </TableHead>
+            </thead>
             <tbody>
-              {map.grid.map((row, cy) => (
+              {(map.y ? largestFirst(map.y.values) : [0]).map((cy) => (
                 <tr key={cy}>
                   <th scope="row" className="bt-num">
                     {map.y ? map.y.values[cy] : ""}
                   </th>
-                  {row.map((cell, cx) => {
+                  {map.grid[cy]!.map((cell, cx) => {
                     const value = cell ? metricValue(metric, cell) : null;
                     const shade = shaded[cy]?.[cx] ?? null;
                     const where = map.y ? `${map.x.label} ${map.x.values[cx]}, ${map.y.label} ${map.y.values[cy]}` : `${map.x.label} ${map.x.values[cx]}`;
@@ -237,6 +238,20 @@ export function SweepPanel({ source, params, current, neighbors, checking, onApp
                 </tr>
               ))}
             </tbody>
+            <tfoot aria-hidden="true">
+              <tr>
+                <td />
+                {map.x.values.map((v) => (
+                  <td key={v} className="bt-num">
+                    {v}
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <td />
+                <td colSpan={map.x.values.length}>{map.y ? `가로 ${map.x.label}, 세로 ${map.y.label}` : map.x.label}</td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       )}

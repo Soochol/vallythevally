@@ -88,7 +88,7 @@ export function answer(source: string): BacktestResponse {
   const period = /period=("[^"]*")/.exec(source);
   const periodCode = period ? period[1]!.slice(1, -1) : "1D";
   const total = Math.round((hash(source) - 0.3) * 1000) / 1000;
-  const equity = Array.from({ length: 120 }, (_, i) => ({ date: `2025-${String(1 + Math.floor(i / 10)).padStart(2, "0")}-${String(1 + (i % 10)).padStart(2, "0")}`, equity: 1e8 * (1 + (total * i) / 119 + 0.02 * Math.sin(i / 5)), drawdown: Math.abs(0.02 * Math.sin(i / 5)) }));
+  const equity = Array.from({ length: 120 }, (_, i) => ({ date: `2025-${String(1 + Math.floor(i / 10)).padStart(2, "0")}-${String(1 + (i % 10)).padStart(2, "0")}`, equity: 1e8 * (1 + (total * i) / 119 + 0.02 * Math.sin(i / 5) * (1 - i / 119)), drawdown: Math.abs(0.02 * Math.sin(i / 5)) }));
   const result: BacktestResult = {
     generation: 7,
     name: "시험 전략",
@@ -170,3 +170,11 @@ export function serveBacktest(scenario: Scenario, traced: string[] = []): string
 }
 
 export const sweepMetrics = (cagr: number) => ({ startEquity: 1e8, endEquity: 1e8 * (1 + cagr), totalReturn: cagr * 2, cagr, maxDrawdown: 0.2 - cagr / 2, sharpe: cagr * 10, sortino: null, trades: 10, openTrades: 0, winRate: 0.5, payoffRatio: 1, profitFactor: 1.2, averageBarsHeld: 4, calmar: null, volatility: null, exposure: null, turnover: null, positions: 10, positionWinRate: 0.5, expectancy: null, averageReturn: null, sqn: null, averageWin: null, averageLoss: null, bestTrade: null, worstTrade: null, maxConsecutiveLosses: 0, longestDrawdownBars: 0, recoveryBars: null, monthlyWinRate: null });
+
+export function untraded(response: BacktestResponse): BacktestResponse {
+  if (response.kind !== "done") return response;
+  const { result } = response;
+  const flat = result.equity.map((p) => ({ date: p.date, equity: result.metrics.startEquity, drawdown: 0 }));
+  const metrics = { ...result.metrics, endEquity: result.metrics.startEquity, totalReturn: 0, cagr: 0, maxDrawdown: 0, trades: 0, openTrades: 0, positions: 0, winRate: null, positionWinRate: null };
+  return { ...response, result: { ...result, metrics, equity: flat, ghost: flat, monthly: result.monthly.map((m) => ({ ...m, value: 0 })), trades: [], tradeCount: 0, columns: columnsOf([]) } };
+}

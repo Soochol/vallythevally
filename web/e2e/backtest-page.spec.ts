@@ -6,7 +6,7 @@ import type { BacktestResult } from "../src/api/generated/BacktestResult";
 import type { BacktestTraceRequest } from "../src/api/generated/BacktestTraceRequest";
 import { cell, expect, fixedWait, test, withFirstChart, type Scenario, navigateUntilResponse } from "./harness";
 import { eventStream, serveAssist, statusOf, usageOf } from "./fixtures/assist";
-import { tradesOf, columnsOf, traceOf, answer, verdictAnswer, SETTINGS, sweepMetrics, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
+import { untraded, tradesOf, columnsOf, traceOf, answer, verdictAnswer, SETTINGS, sweepMetrics, serveVerdict, serveBacktest } from "./fixtures/backtest-data";
 
 const code = (page: Page) => page.getByRole("textbox", { name: "전략 코드" });
 async function openCode(page: Page) {
@@ -657,8 +657,8 @@ test("감도 지도는 두 param 축의 칸을 흘려 받아 칠하고 둘레가
   await expect(panel.getByRole("progressbar", { name: "계산 진행" })).toHaveText("9/9칸");
   const table = panel.getByRole("table", { name: "거래대금 배수 × 신고가 봉 수 감도" });
   await expect(table.locator("tbody tr")).toHaveCount(3);
-  await expect(table.getByRole("button", { name: "신고가 봉 수 60, 거래대금 배수 2: 25.0%" })).toBeVisible();
-  await expect(table.locator("td[data-best]")).toHaveText("25.0%");
+  await expect(table.getByRole("button", { name: "신고가 봉 수 60, 거래대금 배수 2: +25%" })).toBeVisible();
+  await expect(table.locator("td[data-best]")).toHaveText("+25%");
   await expect(panel.getByLabel("감도 판정")).toHaveText("가장 좋은 칸(신고가 봉 수 60 · 거래대금 배수 2)만 두드러지고 둘레는 떨어집니다. 지난 자료에만 맞춘 값일 수 있습니다.");
   await expect(signals(page).locator('li[data-signal="terrain"]')).toHaveAttribute("data-tone", "bad");
   await panel.getByLabel("지표").selectOption("sharpe");
@@ -1683,4 +1683,18 @@ test("계산 대기열이 가득 차 503이 오면 대기열 문장과 남은 �
   scenario.on("/api/backtest/run", () => ({ status: 503, body: refusalBody("kiwoom_unavailable", "백테스트 대기열이 가득 찼습니다. 잠시 뒤 다시 실행하세요", Math.floor(Date.now() / 1000) + 5) }));
   await page.goto("/backtest");
   await expect(page.getByRole("alert").filter({ hasText: "백테스트 대기열이 가득 찼습니다" })).toContainText(/\d+초 뒤 가능/);
+});
+
+test("살 조건이 한 번도 맞지 않으면 사고판 것처럼 보이는 것을 내지 않는다", async ({ page, scenario }) => {
+  serveVerdict(scenario);
+  scenario.on("/api/backtest/run", (request: Request) => ({ body: untraded(answer((request.postDataJSON() as BacktestRequest).source)) }));
+  await page.goto("/backtest");
+  await expect(headline(page)).toHaveText("살 조건이 한 번도 맞지 않았습니다");
+  await expect(page.locator("[data-versus]")).toHaveCount(1);
+  await expect(page.getByRole("list", { name: "곡선별 수익률" }).getByRole("listitem")).toHaveText([/^코스피 /]);
+  await expect(page.locator(".bt-holdout-label")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "월별 수익률" })).toHaveCount(0);
+  const trades = page.getByRole("region", { name: "매매", exact: true });
+  await expect(trades.getByRole("heading")).toHaveText("아직 판 거래가 없습니다");
+  await expect(trades.getByRole("button")).toHaveCount(0);
 });

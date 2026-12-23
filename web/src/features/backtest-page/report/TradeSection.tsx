@@ -105,19 +105,21 @@ export function TradeSection({ result, minute, source, month, onClearMonth, step
       <div className="bt-part-head">
         <div className="bt-part-row">
           <h2 className="page-section-title">{wallTitle(wall)}</h2>
-          <div className="bt-trade-tools">
-            {month !== null && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={onClearMonth}>
-                {month} 거르기 풀기
+          {result.tradeCount > 0 && (
+            <div className="bt-trade-tools">
+              {month !== null && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={onClearMonth}>
+                  {month} 거르기 풀기
+                </button>
+              )}
+              <Segmented<Grouping> label="늘어놓기" size="sm" mode="pressed" options={GROUPINGS} value={grouping} onChange={setGrouping} />
+              <button type="button" className="btn btn-ghost btn-sm" aria-expanded={tableOpen} onClick={() => setTableOpen((open) => !open)}>
+                {tableOpen ? "표 접기" : "표로 보기"}
               </button>
-            )}
-            <Segmented<Grouping> label="늘어놓기" size="sm" mode="pressed" options={GROUPINGS} value={grouping} onChange={setGrouping} />
-            <button type="button" className="btn btn-ghost btn-sm" aria-expanded={tableOpen} onClick={() => setTableOpen((open) => !open)}>
-              {tableOpen ? "표 접기" : "표로 보기"}
-            </button>
-          </div>
+            </div>
+          )}
         </div>
-        <p className="bt-part-lead">매매 한 건이 캔들 하나입니다. 산 값에서 시작해 판 값에서 끝나고, 꼬리는 들고 있는 동안 가장 높았던 때와 낮았던 때입니다.</p>
+        {result.tradeCount > 0 && <p className="bt-part-lead">매매 한 건이 캔들 하나입니다. 산 값에서 시작해 판 값에서 끝나고, 꼬리는 들고 있는 동안 가장 높았던 때와 낮았던 때입니다.</p>}
       </div>
       {wall.total > 0 && <TradeWall wall={wall} columns={result.columns} selected={selectedIndex} onSelect={chooseCandle} />}
       {tableOpen && (
