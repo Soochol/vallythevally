@@ -60,7 +60,7 @@ export class LiveExpected {
   }
 
   watch(code: SymbolCode, venue: Venue, listener: () => void): () => void {
-    if (venue === "nxt" || isIndexCode(code)) return () => {};
+    if (isIndexCode(code)) return () => {};
     const key = `${venue}:${code}`;
     const watched = this.symbols.get(key) ?? { code, venue, state: NOTHING, trade: null, expected: null, lost: new Set<Channel>(), listeners: new Set<() => void>(), stops: [] };
     this.symbols.set(key, watched);
@@ -75,10 +75,8 @@ export class LiveExpected {
     const { source } = this;
     if (source === null) return;
     const { code: symbol, venue } = watched;
-    watched.stops = [
-      source.subscribe({ channel: "quote", venue, symbol }, (event) => this.receive(watched, "quote", event)),
-      source.subscribe({ channel: "expected", venue: "combined", symbol }, (event) => this.receive(watched, "expected", event)),
-    ];
+    watched.stops = [source.subscribe({ channel: "quote", venue, symbol }, (event) => this.receive(watched, "quote", event))];
+    if (venue !== "nxt") watched.stops.push(source.subscribe({ channel: "expected", venue: "combined", symbol }, (event) => this.receive(watched, "expected", event)));
   }
 
   private close(watched: WatchedSymbol): void {
@@ -135,11 +133,19 @@ function lastTradeQuote(code: SymbolCode, venue: Venue, state: QuoteState | null
   return { symbol: code, venue, price, change: price - (previousClose ?? Number.NaN), changeRate: 0, volume: volume ?? 0, t, source: "realtime" };
 }
 
-export function useExpectedQuote(code: SymbolCode, venue: Venue, enabled: boolean): Quote | null {
-  const watched = enabled && venue !== "nxt" && !isIndexCode(code);
+function useLiveSymbol(code: SymbolCode, venue: Venue, watched: boolean): LiveSymbol {
   const watch = useCallback((listener: () => void) => (watched ? liveExpected.watch(code, venue, listener) : () => {}), [code, venue, watched]);
   const read = useCallback(() => (watched ? liveExpected.read(code, venue) : NOTHING), [code, venue, watched]);
-  const { trade, expected } = useSyncExternalStore(watch, read);
+  return useSyncExternalStore(watch, read);
+}
+
+export function useVenueTrade(code: SymbolCode, venue: Venue, enabled: boolean): QuoteState | null {
+  return useLiveSymbol(code, venue, enabled && !isIndexCode(code)).trade;
+}
+
+export function useExpectedQuote(code: SymbolCode, venue: Venue, enabled: boolean): Quote | null {
+  const watched = enabled && venue !== "nxt" && !isIndexCode(code);
+  const { trade, expected } = useLiveSymbol(code, venue, watched);
   const nxtEnabled = useSymbolInfo(watched ? code : null).data?.nxtEnabled;
   const tradingHours = useServerCalendarStore((state) => state.tradingHours);
   const now = useMarketSessionSeconds(expected !== null, false);

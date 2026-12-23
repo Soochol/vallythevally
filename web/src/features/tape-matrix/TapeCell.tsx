@@ -201,7 +201,8 @@ export const TapeCell = memo(function TapeCell({
   const quote = followsQuote && served !== undefined && (served.venue === null || served.venue === shown) ? served : undefined;
   const lastPrice = quote?.price ?? feed.lastPrice;
   const quotePrevClose = quote !== undefined && quote.price - quote.change > 0 ? quote.price - quote.change : null;
-  const prevClose = quotePrevClose ?? feed.previousClose;
+  const tradedPrevClose = lastTrade !== null && feed.lastPriceAt === lastTrade.t ? lastTrade.previousClose : null;
+  const prevClose = quotePrevClose ?? tradedPrevClose ?? feed.previousClose;
   const rate = quote !== undefined ? quote.changeRate : lastPrice !== null ? rateOf(lastPrice, prevClose) : null;
   const ownExpected = useExpectedQuote(code, shown, active && !followsQuote);
   const followedExpected = followsQuote && watchQuote.quote?.source === "expected" && (watchQuote.quote.venue === null || watchQuote.quote.venue === shown) ? watchQuote.quote : null;
