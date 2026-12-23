@@ -6,8 +6,7 @@ import { parseVaultAccountId, type VaultAccountId } from "../config";
 import { type EngineAppCommand, type EnginePlace } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
 import { engineKeySet, setEngineKeyDisabled } from "./keys";
-import { parseKisBridgeConfig, type KisBridgeConfig } from "./kisBridge";
-import { parseTossBridgeConfig, type TossBridgeConfig } from "./tossBridge";
+import { type AnnouncedBridges, announceBridges, NO_BRIDGES, openBridges, type ShellBridges } from "./shellBridges";
 import { OrderDesk } from "./orderDesk";
 import { APP_EVENT_TYPES, parseAppPortMessage, type ControlToWorker, type WorkerToApp } from "./portProtocol";
 import { QueryDesk } from "./queries";
@@ -46,8 +45,7 @@ export class EngineService {
   private readonly market: MarketFanout;
   private endpoints: EngineEndpoints | null = null;
   private auditOrigin: string | null = null;
-  private kisBridge: KisBridgeConfig | null = null;
-  private tossBridge: TossBridgeConfig | null = null;
+  private bridges: ShellBridges = NO_BRIDGES;
   private orderOrigin: EnginePlace = "web";
   private session: { readonly account: VaultAccountId; store: Promise<WorkerStore> | null } | null = null;
   private orderDesk: OrderDesk<PortTarget> | null = null;
@@ -65,8 +63,7 @@ export class EngineService {
         epochNow: () => this.epochNow(),
         beforeOrderSend: (key) => this.orderDesk?.markSendStarted(key) ?? Promise.resolve(false),
         onOrderSend: (key, atMs) => this.orderDesk?.noteOrderSend(key, atMs),
-        kisBridge: this.kisBridge,
-        tossBridge: this.tossBridge,
+        bridges: this.bridges,
       }),
       onEngineEvent: (event) => this.engineEvent(event),
       onMarketBatch: (batch, timing) => this.market.push(batch, timing),
@@ -101,22 +98,10 @@ export class EngineService {
         if (!appPort) return;
         const account = parseVaultAccountId(message.account);
         if (account === null) return;
-        return this.attachApp(
-          control,
-          appPort,
-          account,
-          message.endpoints,
-          message.auditOrigin,
-          message.claimFirst === true,
-          message.measure === true,
-          message.place,
-          message.kisBridge,
-          message.tossBridge,
-          message.tabLock,
-        );
+        return this.attachApp(control, appPort, account, message);
       }
       case "shell_bridge":
-        return this.applyBridges(message.bridge, message.tossBridge);
+        return this.applyBridges({ kis: message.bridge, toss: message.tossBridge });
       case "module":
         return this.loader.load(message.bytes, this.endpoints, this.auditOrigin);
       case "module_failed":
@@ -181,10 +166,7 @@ export class EngineService {
       const running = this.loader.running();
       if (this.locked || !running || session === null) return;
       const store = await this.openStore(session);
-      const { workerKeys, listing, appOnlyAccounts } = await engineKeySet(store, {
-        kis: this.kisBridge !== null,
-        toss: this.tossBridge !== null,
-      });
+      const { workerKeys, listing, appOnlyAccounts } = await engineKeySet(store, openBridges(this.bridges));
       const current = this.loader.running();
       if (this.locked || !current || this.session !== session || this.lockEpoch !== epoch) return;
       const accountEvents = this.roster.applyKeySet(workerKeys, listing, appOnlyAccounts, current);
@@ -237,38 +219,17 @@ export class EngineService {
     });
   }
 
-  private applyBridges(rawKis: KisBridgeConfig | undefined, rawToss: TossBridgeConfig | null | undefined): void {
-    const parsedKis = rawKis !== undefined ? parseKisBridgeConfig(rawKis) : this.kisBridge;
-    const parsedToss = rawToss === undefined ? this.tossBridge : rawToss === null ? null : parseTossBridgeConfig(rawToss);
-    if (rawKis !== undefined && parsedKis === null) return;
-    if (rawToss !== undefined && rawToss !== null && parsedToss === null) return;
-    const sameKis =
-      this.kisBridge === parsedKis ||
-      (this.kisBridge !== null && parsedKis !== null && this.kisBridge.port === parsedKis.port && this.kisBridge.ticket === parsedKis.ticket && this.kisBridge.env === parsedKis.env);
-    const sameToss =
-      this.tossBridge === parsedToss ||
-      (this.tossBridge !== null && parsedToss !== null && this.tossBridge.port === parsedToss.port && this.tossBridge.ticket === parsedToss.ticket);
-    this.kisBridge = parsedKis;
-    this.tossBridge = parsedToss;
+  private applyBridges(announced: AnnouncedBridges): void {
+    const next = announceBridges(this.bridges, announced);
+    if (next === this.bridges) return;
+    this.bridges = next;
     const engine = this.loader.running();
-    if (!engine || (sameKis && sameToss)) return;
-    engine.setBridges(this.kisBridge, this.tossBridge);
+    if (!engine) return;
+    engine.setBridges(next);
     void this.reloadKeys(true);
   }
 
-  private async attachApp(
-    control: ControlPort,
-    appPort: AppPort,
-    account: VaultAccountId,
-    endpoints: EngineEndpoints,
-    auditOrigin: string,
-    claimFirst: boolean,
-    measure: boolean,
-    place: EnginePlace | undefined,
-    kisBridge: KisBridgeConfig | undefined,
-    tossBridge: TossBridgeConfig | undefined,
-    tabLock: string | undefined,
-  ): Promise<void> {
+  private async attachApp(control: ControlPort, appPort: AppPort, account: VaultAccountId, attach: Extract<ControlToWorker, { type: "attach_app" }>): Promise<void> {
     if (this.session !== null && this.session.account !== account) {
       this.resetAccountSession();
     }
@@ -276,16 +237,16 @@ export class EngineService {
       this.session = { account, store: null };
     }
     this.loader.controls.add(control);
-    this.ensureAppPort(appPort, measure);
-    this.endpoints ??= endpoints;
-    this.auditOrigin ??= auditOrigin;
-    if (place === "app" && this.orderOrigin !== "app") {
+    this.ensureAppPort(appPort, attach.measure === true);
+    this.endpoints ??= attach.endpoints;
+    this.auditOrigin ??= attach.auditOrigin;
+    if (attach.place === "app" && this.orderOrigin !== "app") {
       this.orderOrigin = "app";
       this.orderDesk?.setOrigin("app");
     }
-    if (kisBridge !== undefined || tossBridge !== undefined) this.applyBridges(kisBridge, tossBridge);
-    this.watchAppPort(appPort, tabLock);
-    if (claimFirst && this.roster.enableClaimFirst()) {
+    this.applyBridges({ kis: attach.kisBridge, toss: attach.tossBridge });
+    this.watchAppPort(appPort, attach.tabLock);
+    if (attach.claimFirst === true && this.roster.enableClaimFirst()) {
       this.reconcile();
     }
     return this.loader.attach(control, appPort);

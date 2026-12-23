@@ -122,7 +122,7 @@ describe("EngineHost 한투 다리 실행", () => {
       Promise.reject(new TypeError("network reset")),
       Promise.reject(new TypeError("network reset")),
     ];
-    const host = new EngineHost({ ...rig.deps(() => responses.shift()!), kisBridge: BRIDGE }, () => undefined, () => undefined);
+    const host = new EngineHost({ ...rig.deps(() => responses.shift()!), bridges: { kis: BRIDGE, toss: null } }, () => undefined, () => undefined);
     const outputs: EngineOutput[] = [
       {
         type: "http",
@@ -219,7 +219,7 @@ describe("EngineHost 한투 다리 실행", () => {
     expect(rig.engine.inputs.map((item) => item.input)).toContainEqual({ type: "http", value: { id: 1, result: { type: "failed", stage: "connect", timedOut: false } } });
     expect(rig.engine.inputs.map((item) => item.input)).toContainEqual({ type: "ws_closed", value: { key: "KIS-1" } });
 
-    host.setBridges(BRIDGE, null);
+    host.setBridges({ kis: BRIDGE, toss: null });
     expect(rig.engine.inputs.at(-1)!.input).toEqual({ type: "command", value: { type: "set_host_capabilities", kis: true, toss: false } });
   });
 
@@ -229,7 +229,7 @@ describe("EngineHost 한투 다리 실행", () => {
     const host = new EngineHost(
       {
         ...rig.deps(() => Promise.resolve({ status: 200, text: () => Promise.resolve('{"access_token":"TOK-T"}') })),
-        tossBridge,
+        bridges: { kis: null, toss: tossBridge },
       },
       () => undefined,
       () => undefined,
@@ -272,7 +272,7 @@ describe("EngineHost 한투 다리 실행", () => {
     expect(rig.sockets[0]!.url).toBe("ws://127.0.0.1:43210/toss/ws");
     expect(rig.sockets[0]!.protocols).toEqual(["tikk-bridge.toss-ticket-01", "tikk-bearer.TOK-T"]);
 
-    host.setBridges(BRIDGE, tossBridge);
+    host.setBridges({ kis: BRIDGE, toss: tossBridge });
     expect(rig.engine.inputs.at(-1)!.input).toEqual({ type: "command", value: { type: "set_host_capabilities", kis: true, toss: true } });
   });
 });
@@ -304,7 +304,7 @@ describe("워커 한투 키 적재와 자리 app", () => {
 
     const engine: RunningEngine = {
       command: (command) => commands.push(command),
-      setBridges: (kis) => bridges.push(kis),
+      setBridges: ({ kis }) => bridges.push(kis),
       dispose: () => undefined,
     };
     const store: WorkerStore = {
@@ -333,7 +333,7 @@ describe("워커 한투 키 적재와 자리 app", () => {
         diagnostic: async () => true,
       }),
       startEngine: async (_bytes, _endpoints, _onEvent, _onMarket, hooks) => {
-        bridges.push(hooks.kisBridge ?? null);
+        bridges.push(hooks.bridges.kis);
         return engine;
       },
     });

@@ -1,8 +1,7 @@
 import type { VaultAccountId } from "../config";
 import type { EnginePlace, EngineUnavailableReason } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
-import type { KisBridgeConfig } from "./kisBridge";
-import type { TossBridgeConfig } from "./tossBridge";
+import type { ShellBridges } from "./shellBridges";
 import type { ControlToWorker, WorkerToControl } from "./portProtocol";
 
 export interface ClientControlPort {
@@ -35,6 +34,13 @@ export interface EngineClientSink {
   unavailable(reason: EngineUnavailableReason): void;
 }
 
+export interface HelloOptions {
+  readonly claimFirst?: boolean;
+  readonly measure?: boolean;
+  readonly place?: EnginePlace;
+  readonly bridges?: ShellBridges;
+}
+
 export class EngineClient {
   private control: ClientControlPort | null = null;
   private tabLockPromise: Promise<TabLockHandle> | null = null;
@@ -46,7 +52,7 @@ export class EngineClient {
     private readonly sink: EngineClientSink,
   ) {}
 
-  hello(account: VaultAccountId, claimFirst = false, measure = false, place?: EnginePlace, kisBridge?: KisBridgeConfig | null, tossBridge?: TossBridgeConfig | null): void {
+  hello(account: VaultAccountId, { claimFirst = false, measure = false, place, bridges }: HelloOptions = {}): void {
     if (!this.deps.openPort) return this.sink.unavailable("no_shared_worker");
     if (!this.control) {
       const port = this.deps.openPort();
@@ -66,8 +72,8 @@ export class EngineClient {
           ...(claimFirst ? { claimFirst } : {}),
           ...(measure ? { measure } : {}),
           ...(place === "app" ? { place } : {}),
-          ...(kisBridge ? { kisBridge } : {}),
-          ...(tossBridge ? { tossBridge } : {}),
+          ...(bridges?.kis ? { kisBridge: bridges.kis } : {}),
+          ...(bridges?.toss ? { tossBridge: bridges.toss } : {}),
           ...(tabLock ? { tabLock } : {}),
         },
         [workerPort],
@@ -85,8 +91,8 @@ export class EngineClient {
     });
   }
 
-  setBridge(bridge: KisBridgeConfig, tossBridge?: TossBridgeConfig | null): void {
-    this.control?.postMessage({ type: "shell_bridge", bridge, ...(tossBridge !== undefined ? { tossBridge } : {}) });
+  setBridges({ kis, toss }: ShellBridges): void {
+    if (kis !== null) this.control?.postMessage({ type: "shell_bridge", bridge: kis, tossBridge: toss });
   }
 
   lock(): void {

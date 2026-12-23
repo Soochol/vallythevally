@@ -63,7 +63,7 @@ describe("금고 페이지의 엔진 클라이언트(직통 포트 넘기기)", 
   test("인사하면 탭 잠금을 먼저 잡고 워커 포트를 넘기며 앱 쪽 포트를 부모에 건넨다", async () => {
     let released = 0;
     const r = rig({ tabLock: () => Promise.resolve({ name: "tikk-engine-tab:1", release: () => { released += 1; } }) });
-    r.client.hello(ACCOUNT, true, true);
+    r.client.hello(ACCOUNT, { claimFirst: true, measure: true });
     await Promise.resolve();
     await Promise.resolve();
     expect(r.opened()).toBe(1);

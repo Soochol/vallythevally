@@ -1,3 +1,4 @@
+import { openBridges } from "./shellBridges";
 import init, { EngineHandle } from "../../wasm/engine/engine.js";
 import { VaultStore } from "../store";
 import { EngineHost } from "./host";
@@ -85,14 +86,12 @@ const service = new EngineService({
   onVaultChange,
   startEngine: async (bytes, endpoints, onEvent, onMarket, hooks): Promise<RunningEngine> => {
     await init({ module_or_path: bytes });
-    const kisBridge = hooks.kisBridge ?? null;
-    const tossBridge = hooks.tossBridge ?? null;
+    const open = openBridges(hooks.bridges);
     const host = new EngineHost(
       {
-        engine: EngineHandle.withCapabilities(Date.now(), ENGINE_RETRY_MS, kisBridge !== null, tossBridge !== null),
+        engine: EngineHandle.withCapabilities(Date.now(), ENGINE_RETRY_MS, open.kis, open.toss),
         endpoints,
-        kisBridge,
-        tossBridge,
+        bridges: hooks.bridges,
         fetch: (url, request) => fetch(url, { ...request, credentials: "omit", referrerPolicy: "no-referrer" }),
         openSocket: (url, protocols) => (protocols && protocols.length > 0 ? new WebSocket(url, [...protocols]) : new WebSocket(url)),
         now: () => Date.now(),

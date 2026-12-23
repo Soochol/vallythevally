@@ -1,3 +1,4 @@
+import type { BrokerTransport, TransportRequest } from "./brokerTransport";
 import type { EngineHttpCall } from "./types";
 
 export const KIS_BRIDGE_TICKET_HEADER = "x-tikk-bridge-ticket";
@@ -17,13 +18,6 @@ export interface KisBridgeConfig {
   readonly port: number;
   readonly ticket: string;
   readonly env?: KisBridgeEnv;
-}
-
-export interface KisHttpRequest {
-  readonly url: string;
-  readonly method: "GET" | "POST";
-  readonly headers: Record<string, string>;
-  readonly body?: string;
 }
 
 export interface KisWsTarget {
@@ -58,7 +52,7 @@ export function kisBridgeProbeUrl(config: KisBridgeConfig): string {
   return kisBridgeRestUrl(config, KIS_BRIDGE_PROBE_PATH);
 }
 
-export function buildKisHttpRequest(config: KisBridgeConfig, call: EngineHttpCall): KisHttpRequest {
+export function buildKisHttpRequest(config: KisBridgeConfig, call: EngineHttpCall): TransportRequest {
   const method = call.method === "GET" ? "GET" : "POST";
   const headers: Record<string, string> = {
     [KIS_BRIDGE_TICKET_HEADER]: config.ticket,
@@ -86,3 +80,13 @@ export function isKisOrderPath(path: string): boolean {
   const pathname = path.split("?")[0] ?? path;
   return KIS_ORDER_PATHS.has(pathname);
 }
+
+export const kisTransport = (config: KisBridgeConfig): BrokerTransport => ({
+  request: (call) => buildKisHttpRequest(config, call),
+  socket: () => kisBridgeWsTarget(config),
+  carriesOrder: isKisOrderPath,
+  pagingOf: (headers) => {
+    const nextKey = kisNextPageKey(headers);
+    return nextKey === null ? {} : { nextKey };
+  },
+});
